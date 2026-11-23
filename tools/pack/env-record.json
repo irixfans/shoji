@@ -1,0 +1,16 @@
+{
+  "header": "000000000000000053484452000003f003040000656e76000000000000000000000000000000000000000000000000000000000076312e3000000000ce14138e",
+  "length": 1008,
+  "defaults": [
+    "AutoLoad=Yes",
+    "console=g",
+    "diskless=0",
+    "dbaud=9600",
+    "volume=80",
+    "sgilogo=y",
+    "monitor=h",
+    "TimeZone=PST8PDT",
+    "netaddr=192.0.2.1",
+    "crt_option=1"
+  ]
+}

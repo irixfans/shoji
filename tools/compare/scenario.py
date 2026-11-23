@@ -1,0 +1,163 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Capture one PROM scenario on QEMU's o2 through Launcher's `run prom`.
+
+    scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
+                [--limit N] [--stop-text TEXT | --stop-ic N] [--ram] [--tb]
+
+Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
+plugin's end record, quits QEMU over QMP, and writes into --out: the raw
+trace (trace.jsonl), the four state files, and meta.json with the Launcher and
+QEMU revisions, the command and the hashes. The raw trace is disposable and
+belongs in local scratch, never on shared storage.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+SETTINGS = ["password-clear-input=0", "rom-at29c040a-protection=disabled",
+            "rom-at29c040a-lower-lock=unlocked", "rom-at29c040a-upper-lock=unlocked"]
+STATE_FILES = ["node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"]
+UART_TX = "0x1f390007"
+POLL_SECONDS = 5
+
+
+def sha256(path: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def git_rev(tree: pathlib.Path) -> str:
+    out = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"],
+                         capture_output=True, text=True)
+    return out.stdout.strip() or "unknown"
+
+
+def tail_has_end(path: pathlib.Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 4096))
+            return b'{"k":"end"' in f.read()
+    except FileNotFoundError:
+        return False
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--origami", type=pathlib.Path, required=True,
+                    help="an Launcher checkout with tools/launcher and the dev plugin")
+    ap.add_argument("--qemu", type=pathlib.Path, required=True, help="a built QEMU tree")
+    ap.add_argument("--firmware", type=pathlib.Path, required=True, help="512 KiB flash image")
+    ap.add_argument("--out", type=pathlib.Path, required=True)
+    ap.add_argument("--limit", type=int, default=6_000_000, help="record cap (required)")
+    ap.add_argument("--stop-text", help="end once the console has sent this text")
+    ap.add_argument("--stop-ic", type=int, help="end at this instruction count")
+    ap.add_argument("--ram", action="store_true", help="also record RAM stores")
+    ap.add_argument("--tb", action="store_true", help="record each block's first run")
+    ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
+    ap.add_argument("--cpu", help="CPU offering, such as R10000")
+    a = ap.parse_args()
+    if bool(a.stop_text) == bool(a.stop_ic):
+        ap.error("give one of --stop-text and --stop-ic")
+    if a.firmware.stat().st_size != 0x80000:
+        ap.error("the flash image must be exactly 524288 bytes")
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    spec = ["dev", f"dev limit {a.limit}"]
+    if a.ram:
+        spec.append("dev ram")
+    if a.tb:
+        spec.append("dev tb")
+    if a.stop_text:
+        spec.append("dev stop text %s %s" % (UART_TX, a.stop_text.replace(" ", "\\040")))
+    else:
+        spec.append(f"dev stop ic {a.stop_ic}")
+    spec_path = a.out / "spec.txt"
+    spec_path.write_text("\n".join(spec) + "\n")
+
+    # Launcher wants the firmware under <assets-root>/assets/firmware.
+    root = a.out / "assets-root"
+    (root / "assets" / "firmware").mkdir(parents=True, exist_ok=True)
+    fw = root / "assets" / "firmware" / "image.bin"
+    shutil.copyfile(a.firmware, fw)
+
+    cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", "o2",
+           "--src", str(a.qemu), "--no-build", "--assets-root", str(root),
+           "--firmware", "assets/firmware/image.bin", "--emu-id", "42",
+           "--icount", "3", "--rtc", a.rtc, "--pc-trace", str(spec_path), "--background"]
+    for s in SETTINGS:
+        cmd += ["--set", s]
+    if a.cpu:
+        cmd += ["--cpu", a.cpu]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    m = re.search(r"^(prom-\d+T\d+-[0-9a-f]+)$", proc.stdout, re.M)
+    if proc.returncode or not m:
+        print(proc.stdout, proc.stderr, file=sys.stderr)
+        return 1
+    run = m.group(1)
+    run_dir = pathlib.Path(os.environ.get("LAUNCHER_RUNS", "/path/to/origami/runs")) / run
+    trace = run_dir / "pc-trace.txt.dev.jsonl"
+    print("run", run, flush=True)
+
+    deadline = time.time() + a.timeout
+    while not tail_has_end(trace):
+        if time.time() > deadline:
+            subprocess.run([str(a.origami / "tools" / "origami"), "stop", run])
+            print("timed out without an end record", file=sys.stderr)
+            return 1
+        time.sleep(POLL_SECONDS)
+    subprocess.run([str(a.origami / "tools" / "origami"), "qmp", run, "quit"],
+                   capture_output=True)
+    for _ in range(120):
+        st = subprocess.run([str(a.origami / "tools" / "origami"), "status", run],
+                            capture_output=True, text=True).stdout
+        if "\trunning\t" not in st:
+            break
+        time.sleep(1)
+    state = run_dir / "machine-state"
+    shutil.move(str(trace), a.out / "trace.jsonl")
+    hashes = {}
+    for f in STATE_FILES:
+        if (state / f).exists():
+            shutil.copyfile(state / f, a.out / f)
+            hashes[f] = sha256(a.out / f)
+    console = run_dir / "console"
+    if console.is_dir():
+        for log in console.glob("*.log"):
+            shutil.copyfile(log, a.out / ("console-" + log.name))
+    shutil.copyfile(run_dir / "qemu.stderr", a.out / "qemu.stderr")
+    run_json = json.loads((run_dir / "run.json").read_text())
+    meta = {
+        "schema": "shoji-scenario/1",
+        "command": cmd,
+        "spec": spec,
+        "origami_rev": git_rev(a.origami),
+        "qemu_rev": git_rev(a.qemu),
+        "firmware_sha256": sha256(a.firmware),
+        "run": run,
+        "state_sha256": hashes,
+        "trace_sha256": sha256(a.out / "trace.jsonl"),
+        "run_json": {k: run_json.get(k) for k in ("machine", "cpu", "clock", "qemu_args")},
+    }
+    (a.out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    print("done", a.out, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

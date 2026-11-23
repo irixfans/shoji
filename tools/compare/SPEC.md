@@ -1,0 +1,53 @@
+# prom-trace: what a PROM does to the machine
+
+A trace is the ordered list of requests the firmware makes of the hardware. Two PROMs that make
+the same requests in the same order, with the same values, behave the same for any hardware
+answering identically, so the comparison does not depend on how accurate the emulator is. It does
+not show that the model answers as hardware does.
+
+`scenario.py` captures a trace on QEMU's `o2` through Launcher's `run prom` and the pc-trace
+plugin's `dev` mode; `promtrace.py` compares two.
+
+## Raw trace (what the plugin writes)
+
+JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
+`{"k":"end","n":N,"ic":I,"stop":"text|ic|limit"}`. Every record has `n` (sequence), `ic`
+(instructions executed so far) and `k`:
+
+| `k` | Fields | Meaning |
+|---|---|---|
+| `io` | `pc` `va` `pa` `w` `d` `v` `dev` `rep`? `last`? `ic2`? | A load or store the machine serves as a device. `va` is the virtual address, whose segment is the cache attribute; `w` the width in bytes; `v` the value as an integer. A run of reads of one register with nothing logged between is one record: `v` the first value, `last` the final, `rep` the count. |
+| `cp0` | `pc` `op` `reg`? `sel`? `v`? | `mtc0`, `dmtc0` (register, select, the source register's value), `tlbwi`, `tlbwr`, `eret`. |
+| `cache` | `pc` `op` `va` | A `cache` instruction: the 5-bit op and the effective virtual address. |
+| `sync` | `pc` `stype` | A `sync`. |
+| `ram` | as `io`, no `dev` | A plain RAM store, with `dev ram`. |
+| `tb` | `va` `pa` `len` | The first run of a translation block, with `dev tb`. |
+| `xseg` | `from` `to` `fs` `ts` | A move between address segments, with `dev tb`. |
+
+## Channels
+
+`promtrace.py diff STOCK OURS` compares:
+
+- **Requests.** `io` (except RAM devices), `cp0`, `cache` and `sync` records in one ordered stream.
+  A write compares by width, virtual and physical address and value. A read compares by width and
+  address; the value read is only counted. A read of a time-dependent register (the CRIME timer,
+  MACE's UST, the DS1685's clock bytes) compares as "a read happened here"; a folded run of such
+  reads passes when ours lasts at least as long as stock's, less stock's average read-to-read step.
+  Program counter, sequence, instruction count and device name are attribution only.
+- **RAM stores** (`--ram`, traces made with `dev ram` and `dev tb`). The R10000 model serves the
+  cache-resident stack as a device (`r10k-staged-lines`), so its stores count here and its loads are
+  ignored. From reset to the first block outside the loader's segment; runs of three or more stores
+  at a constant address stride and value step fold into one record. `--allow` names a divergence
+  list of `ram LO HI reason` lines for stores that deliberately differ.
+- **Console.** The bytes written to the transmit register of MACE port A.
+- **State files.** `files` compares the four stores a run leaves; `--mask FILE[:LO-HI]` ignores bytes
+  that follow the virtual clock, because the host times the quit that ends a run.
+
+`selfcheck` confirms the plugin's register handles read right: the first CP0 record is
+`mtc0 12 0x24000000`.
+
+## Not covered
+
+Interrupts delivered, DMA done by devices, CP0 reads, the effect of `cache` and `tlbp`, and
+instructions that reach I/O through partial loads. A GPR is read as 4 or 8 bytes by CPU mode, so a
+value can differ in sign extension between two builds that agree on the low word.
