@@ -8,7 +8,7 @@
   promtrace.py norm  TRACE                     normalised requests, one per line
   promtrace.py stats TRACE                     record counts
   promtrace.py entries TRACE                   loader blocks first run after the hand-over
-  promtrace.py executed TRACE                  every loader block that ran
+  promtrace.py executed TRACE [--window LO HI] every block that ran in the loader or the windows
   promtrace.py selfcheck TRACE                 the first Status write carries its known value
   promtrace.py diff  STOCK OURS [options]      compare the channels, exit 1 on a divergence
   promtrace.py files STOCK_DIR OURS_DIR        compare the state files two runs left
@@ -43,6 +43,10 @@ O2_TIME = [(0x14000038, 0x14000038), (0x1F340000, 0x1F340000)] + [
 # stack as a device, so its loads and stores are RAM traffic, not requests.
 RAM_DEVICES = {"r10k-staged-lines"}
 
+# Header tags of the raw traces read here: QEMU's pc-trace plugin and iris's bus
+# trace. The tag is still being settled, so every accepted spelling lives here.
+SCHEMAS = ("prom-trace-draft/0", "prom-trace-draft/1", "pc-trace/0")
+
 
 def num(s):
     return int(s, 16) if isinstance(s, str) else s
@@ -52,7 +56,7 @@ def raw(path):
     """Yield the records of a raw trace up to its end record."""
     with open(path, encoding="utf-8") as f:
         header = json.loads(f.readline())
-        if not header.get("schema", "").startswith("prom-trace-draft/"):
+        if header.get("schema") not in SCHEMAS:
             raise SystemExit(f"{path}: not a prom-trace file")
         for line in f:
             rec = json.loads(line)
@@ -76,25 +80,66 @@ def until_outside(records, window=LOADER):
 
 
 def requests(records, time_regs=O2_TIME):
+    """Compared requests in order. Reads of one time-dependent register with
+    nothing compared in between are one request, whatever number of trace
+    records the plugin split them into: its `wait` is (elapsed, interval)."""
+    pend = None   # [key, text, pc, n, first, last, count, va, pa, w]
+
+    def flush():
+        nonlocal pend
+        if pend is None:
+            return None
+        key, text, pc, n, first, last, count = pend[:7]
+        wait = None
+        if count > 1:
+            gap = last - first
+            wait = (gap, -(-gap // (count - 1)))
+        pend = None
+        return Req(key, text, pc, n, wait, last)
+
     for rec in records:
         k, pc, n = rec["k"], num(rec.get("pc", 0)), rec.get("n")
         if k == "io" and rec.get("dev") in RAM_DEVICES:
             continue
+        timed = None
+        if k == "io" and rec["d"] == "r":
+            w, pa = rec["w"], num(rec["pa"])
+            va = num(rec["va"]) if "va" in rec else None
+            if any(lo <= pa <= hi for lo, hi in time_regs):
+                timed = (w, va, pa)
+        if timed is not None:
+            w, va, pa = timed
+            first = num(rec["v"])
+            last = num(rec.get("last", rec["v"]))
+            count = rec.get("rep", 1)
+            if pend is not None and pend[7:] == [va, pa, w]:
+                pend[5], pend[6] = last, pend[6] + count
+                continue
+            done = flush()
+            if done:
+                yield done
+            st = rec.get("status", "ok")
+            tag = "" if st == "ok" else " " + st
+            pend = [("r", w, va, pa, "time", st), "io r %d %s %#x time%s" % (w, va_text(va), pa, tag),
+                    pc, n, first, last, count, va, pa, w]
+            continue
+        if k not in ("io", "cp0", "cache", "sync"):
+            continue
+        done = flush()
+        if done:
+            yield done
         if k == "io":
-            w, va, pa = rec["w"], num(rec["va"]), num(rec["pa"])
+            w, pa = rec["w"], num(rec["pa"])
+            # iris records no virtual address; a missing one agrees with any (see agree)
+            va = num(rec["va"]) if "va" in rec else None
+            st = rec.get("status", "ok")
+            tag = "" if st == "ok" else " " + st
             if rec["d"] == "w":
                 v = num(rec["v"])
-                yield Req(("w", w, va, pa, v), "io w %d %#x %#x %#x" % (w, va, pa, v), pc, n, None, None)
-                continue
-            last = num(rec.get("last", rec["v"]))
-            if any(lo <= pa <= hi for lo, hi in time_regs):
-                wait = None
-                if rec.get("rep", 1) > 1:
-                    gap = last - num(rec["v"])
-                    wait = (gap, -(-gap // (rec["rep"] - 1)))
-                yield Req(("r", w, va, pa, "time"), "io r %d %#x %#x time" % (w, va, pa), pc, n, wait, last)
+                yield Req(("w", w, va, pa, v, st), "io w %d %s %#x %#x%s" % (w, va_text(va), pa, v, tag), pc, n, None, None)
             else:
-                yield Req(("r", w, va, pa), "io r %d %#x %#x" % (w, va, pa), pc, n, None, last)
+                last = num(rec.get("last", rec["v"]))
+                yield Req(("r", w, va, pa, st), "io r %d %s %#x%s" % (w, va_text(va), pa, tag), pc, n, None, last)
         elif k == "cp0":
             f = tuple(num(rec[x]) if x == "v" else rec[x] for x in ("op", "reg", "sel", "v") if x in rec)
             text = "cp0 " + " ".join(str(x) if i < 3 else "%#x" % x for i, x in enumerate(f))
@@ -104,10 +149,39 @@ def requests(records, time_regs=O2_TIME):
             yield Req(("cache", rec["op"], va), "cache %d %#x" % (rec["op"], va), pc, n, None, None)
         elif k == "sync":
             yield Req(("sync", rec.get("stype", 0)), "sync %d" % rec.get("stype", 0), pc, n, None, None)
+    done = flush()
+    if done:
+        yield done
+
+
+def va_text(va):
+    return "-" if va is None else "%#x" % va
+
+
+def agree(a, b):
+    """Keys agree element by element. None (a field one trace does not record)
+    agrees with anything, so an iris request matches the same QEMU request."""
+    return len(a) == len(b) and all(x == y or None in (x, y) for x, y in zip(a, b))
+
+
+def fold_polls(reqs):
+    """Consecutive reads of one register are one request: a status poll runs until a
+    condition holds and the number of reads depends on timing, which the two builds
+    do not share. The value read stays diagnostic, as for every read."""
+    prev = None
+    for r in reqs:
+        if prev is not None and r.key == prev.key and r.key[0] == "r" and r.wait is None and prev.wait is None:
+            prev = prev._replace(read=r.read)
+            continue
+        if prev is not None:
+            yield prev
+        prev = r
+    if prev is not None:
+        yield prev
 
 
 def same(stock, ours):
-    if stock.key != ours.key:
+    if not agree(stock.key, ours.key):
         return False
     if stock.wait and ours.wait:
         return ours.wait[0] >= stock.wait[0] - stock.wait[1]
@@ -137,12 +211,19 @@ def fold_stores(stores):
         i += 1
 
 
-def ram_stores(records, window=LOADER):
-    """RAM stores from reset up to the first block outside `window`."""
+FIRMWARE = (0x81000000, 0x82000000)
+
+
+def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False):
+    """RAM stores from reset up to the first block outside `window`, with
+    `until_firmware` up to the first block of the firmware, or with `whole_run`
+    to the end."""
     lo, hi = window
     for rec in records:
-        if rec["k"] == "tb" and not lo <= num(rec["va"]) & 0xFFFFFFFF < hi:
-            return
+        if rec["k"] == "tb" and not whole_run:
+            va = num(rec["va"]) & 0xFFFFFFFF
+            if (FIRMWARE[0] <= va < FIRMWARE[1]) if until_firmware else not lo <= va < hi:
+                return
         if rec["d" if "d" in rec else "k"] == "w" and (
                 rec["k"] == "ram" or rec["k"] == "io" and rec.get("dev") in RAM_DEVICES):
             yield rec["w"], num(rec["pa"]), num(rec["v"])
@@ -153,11 +234,6 @@ def console(records):
                  if r["k"] == "io" and r["d"] == "w" and r["w"] == 1 and num(r["pa"]) == UART_TX_PA)
 
 
-def span(run):
-    w, a, stride, count, v, step = run
-    return (a, a + stride * (count - 1) + w) if stride >= 0 else (a + stride * (count - 1), a + w)
-
-
 def fmt_run(run):
     w, a, stride, count, v, step = run
     if count == 1:
@@ -165,25 +241,64 @@ def fmt_run(run):
     return "%d x %d-byte stores from %#x stride %d, value %#x step %d" % (count, w, a, stride, v, step)
 
 
-def load_allow(path):
-    """Divergence list: `ram LO HI REASON...` lines; addresses are physical."""
+def load_allow(path, whole_run=False):
+    """Divergence list: `ram LO HI REASON...` lines; addresses are physical. `ramfw` lines
+    apply only to a whole-run comparison: the firmware's own memory."""
     allow = []
     for line in pathlib.Path(path).read_text().splitlines():
         f = line.split("#")[0].split(None, 3)
-        if f and f[0] == "ram":
+        if f and (f[0] == "ram" or f[0] == "ramfw" and whole_run):
             allow.append((int(f[1], 0), int(f[2], 0)))
     return allow
 
 
-def in_allowed(run, allow):
-    lo, hi = span(run)
-    return any(a <= lo and hi <= b for a, b in allow)
+def load_skips(path):
+    """The stock requests a build leaves out on purpose: `skip LO HI REASON`
+    names code addresses whose requests and stores are dropped from the stock
+    trace, `skipn LO HI REASON` stock record numbers (a call into a module
+    that is not rebuilt, with the shared helpers it called)."""
+    pcs, windows = [], []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "skip":
+            pcs.append((int(f[1], 0), int(f[2], 0)))
+        elif f and f[0] == "skipn":
+            windows.append((int(f[1], 0), int(f[2], 0)))
+    return pcs, sorted(windows)
+
+
+def drop_skipped(records, skips):
+    """The records of a trace outside the skipped code and windows. Block and
+    segment records stay, since they mark where the run is."""
+    pcs, windows = skips
+    if not pcs and not windows:
+        yield from records
+        return
+    for rec in records:
+        if rec["k"] in ("tb", "xseg"):
+            yield rec
+            continue
+        n = rec.get("n", 0)
+        if any(lo <= n <= hi for lo, hi in windows):
+            continue
+        if "pc" in rec and any(lo <= num(rec["pc"]) & 0xFFFFFFFF < hi for lo, hi in pcs):
+            continue
+        yield rec
+
+
+def drop_allowed(stores, allow):
+    """Stores outside every listed range. This runs before folding: a run of
+    stores through the stack's addresses splits at a different place when
+    the two builds' frames differ."""
+    return [s for s in stores if not any(a <= s[1] and s[1] + s[0] <= b for a, b in allow)]
 
 
 def cmd_diff(args):
     status = 0
     cut = until_outside if args.to_post1 else (lambda r: r)
-    a, b = requests(cut(raw(args.stock))), requests(cut(raw(args.ours)))
+    skips = load_skips(args.allow) if args.allow else ([], [])
+    a = fold_polls(requests(cut(drop_skipped(raw(args.stock), skips))))
+    b = fold_polls(requests(cut(raw(args.ours))))
     seen = collections.deque(maxlen=4)
     n, bad = 0, 0
     diag = 0
@@ -194,7 +309,7 @@ def cmd_diff(args):
                 print("   ", t)
             print(f"  stock {x.text}   (pc {x.pc:#x})")
             print(f"  ours  {y.text}   (pc {y.pc:#x})")
-            if x.key == y.key:
+            if agree(x.key, y.key):
                 print(f"  wait: stock {x.wait}, ours {y.wait}")
             bad = n
             break
@@ -209,14 +324,16 @@ def cmd_diff(args):
     status |= bool(bad)
 
     if args.ram:
-        allow = load_allow(args.allow) if args.allow else []
-        sa = list(fold_stores(ram_stores(raw(args.stock))))
-        sb = list(fold_stores(ram_stores(raw(args.ours))))
-        ka = [s for s in sa if not in_allowed(s, allow)]
-        kb = [s for s in sb if not in_allowed(s, allow)]
+        allow = load_allow(args.allow, args.whole_run) if args.allow else []
+        def kept(path):
+            every = list(ram_stores(drop_skipped(raw(path), skips) if path == args.stock else raw(path),
+                                    until_firmware=args.to_firmware, whole_run=args.whole_run))
+            return len(every), list(fold_stores(drop_allowed(every, allow)))
+        na, ka = kept(args.stock)
+        nb, kb = kept(args.ours)
         if ka == kb:
-            print(f"ram stores: identical, {len(ka)} records ({len(sa) - len(ka)} stock and "
-                  f"{len(sb) - len(kb)} ours excluded by the divergence list)")
+            print(f"ram stores: identical, {len(ka)} records ({na} stock and {nb} ours stores before "
+                  f"the divergence list removed those it names)")
         else:
             i = next((i for i, (x, y) in enumerate(zip(ka, kb)) if x != y), min(len(ka), len(kb)))
             print(f"ram stores: first divergence at record {i + 1} ({len(ka)} stock, {len(kb)} ours)")
@@ -256,12 +373,13 @@ def cmd_entries(args):
 
 
 def cmd_executed(args):
-    """Every block of the loader that ran, by first-run address (needs dev tb)."""
-    lo, hi = LOADER
+    """Every block that ran in the loader's range, or in each --window, by
+    first-run address (needs dev tb)."""
+    windows = [(num(lo), num(hi)) for lo, hi in args.window] or [LOADER]
     for rec in raw(args.trace):
         if rec["k"] == "tb":
             va = num(rec["va"]) & 0xFFFFFFFF
-            if lo <= va < hi:
+            if any(lo <= va < hi for lo, hi in windows):
                 print("%#x %d" % (va, rec["len"]))
     return 0
 
@@ -357,6 +475,8 @@ def main():
     s.set_defaults(fn=cmd_entries)
     s = sub.add_parser("executed")
     s.add_argument("trace")
+    s.add_argument("--window", nargs=2, action="append", default=[], metavar=("LO", "HI"),
+                   help="an address range to list (repeatable); the loader's by default")
     s.set_defaults(fn=cmd_executed)
     s = sub.add_parser("selfcheck")
     s.add_argument("trace")
@@ -370,6 +490,10 @@ def main():
     s.add_argument("--to-post1", action="store_true",
                    help="end both traces at the first block outside the loader (needs dev tb)")
     s.add_argument("--ram", action="store_true", help="also compare RAM stores (dev ram and dev tb traces)")
+    s.add_argument("--to-firmware", action="store_true",
+                   help="with --ram, compare stores up to the firmware's first block, not the loader's end")
+    s.add_argument("--whole-run", action="store_true",
+                   help="with --ram, compare stores to the end of the traces")
     s.add_argument("--allow", help="divergence list")
     s.set_defaults(fn=cmd_diff)
     s = sub.add_parser("files")

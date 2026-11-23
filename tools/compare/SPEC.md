@@ -39,6 +39,14 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   ignored. From reset to the first block outside the loader's segment; runs of three or more stores
   at a constant address stride and value step fold into one record. `--allow` names a divergence
   list of `ram LO HI reason` lines for stores that deliberately differ.
+  `--whole-run` compares them to the end of the traces, past the firmware's first block, and also applies
+  the list's `ramfw LO HI reason` lines, which exclude the firmware's own memory (statics, heap, stack).
+- **Skipped stock code.** A build that does not yet rebuild a module (the graphics console, say) leaves
+  that module's requests out. The divergence list names them in the stock trace: `skip LO HI reason`
+  drops requests and stores issued from code in `[LO, HI)`, and `skipn LO HI reason` those with record
+  numbers in `[LO, HI]`, which also takes the shared helpers (a delay, a doubleword store) the module
+  called. Record numbers belong to one stock capture, so such lines say which. Nothing is dropped from
+  our trace.
 - **Console.** The bytes written to the transmit register of MACE port A.
 - **State files.** `files` compares the four stores a run leaves; `--mask FILE[:LO-HI]` ignores bytes
   that follow the virtual clock, because the host times the quit that ends a run.

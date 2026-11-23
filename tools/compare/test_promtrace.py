@@ -1,5 +1,11 @@
 """Run: python3 -m unittest test_promtrace (from this directory)."""
+import argparse
+import json
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 import promtrace as p
 
@@ -44,6 +50,19 @@ class Requests(unittest.TestCase):
 
 
 class TimeRegisters(unittest.TestCase):
+    def test_reads_split_across_plugin_records_are_one_wait(self):
+        # The plugin starts a new record at a fixed instruction count, so a
+        # wait that straddles it arrives as two; the elapsed time is the sum.
+        one = reqs([self.poll(100, 200, 11)])
+        two = reqs([self.poll(100, 150, 6), self.poll(150, 200, 6)])
+        self.assertEqual(len(two), 1)
+        self.assertEqual(two[0].wait[0], one[0].wait[0])
+        self.assertTrue(p.same(one[0], two[0]))
+
+    def test_a_request_between_two_waits_keeps_them_apart(self):
+        recs = [self.poll(0, 10, 3), io("w", "0x20", "0x1"), self.poll(10, 20, 3)]
+        self.assertEqual(len(reqs(recs)), 3)
+
     def poll(self, first, last, rep):
         return io("r", "0x14000038", hex(first), w=8, rep=rep, last=hex(last))
 
@@ -81,10 +100,43 @@ class Stores(unittest.TestCase):
         recs = [io("w", "0xff8", "0x1", dev="r10k-staged-lines"), io("r", "0xff8", "0x1", dev="r10k-staged-lines")]
         self.assertEqual(list(p.ram_stores(iter(recs))), [(4, 0xFF8, 1)])
 
-    def test_the_divergence_list_excludes_contained_runs_only(self):
+    def test_a_divergence_report_can_print_a_run(self):
+        self.assertEqual(p.fmt_run((4, 0x10, 0, 1, 0x7, 0)), "4-byte store 0x10 <- 0x7")
+        self.assertIn("3 x 8-byte stores from 0x8", p.fmt_run((8, 8, 8, 3, 0, 0)))
+
+    def test_stores_stop_at_the_firmwares_first_block_when_asked(self):
+        recs = [{"k": "ram", "d": "w", "w": 4, "pa": "0x10", "v": "0x1"},
+                {"k": "tb", "va": "0xffffffffbfc04400"},
+                {"k": "ram", "d": "w", "w": 4, "pa": "0x14", "v": "0x2"},
+                {"k": "tb", "va": "0xffffffff81000000"},
+                {"k": "ram", "d": "w", "w": 4, "pa": "0x18", "v": "0x3"}]
+        self.assertEqual(list(p.ram_stores(iter(recs), until_firmware=True)), [(4, 0x10, 1), (4, 0x14, 2)])
+
+    def test_the_divergence_list_drops_contained_stores_before_folding(self):
         allow = [(0xF00, 0x1000)]
-        self.assertTrue(p.in_allowed((4, 0xFF0, 0, 1, 1, 0), allow))
-        self.assertFalse(p.in_allowed((8, 0xFF8, -8, 511, 1, 8), allow))
+        run = [(8, 0xEF8 + 8 * i, i) for i in range(4)]   # 0xef8 and 0xf00..0xf10, straddling the range
+        kept = p.drop_allowed(run, allow)
+        self.assertEqual(kept, [(8, 0xEF8, 0)])
+        self.assertEqual(p.drop_allowed([(8, 0xFFC, 0)], allow), [(8, 0xFFC, 0)])   # runs past the end: kept
+
+
+class Executed(unittest.TestCase):
+    def test_blocks_are_listed_in_the_loader_range_or_the_windows(self):
+        import argparse, contextlib, io as _io, json, tempfile
+        recs = [{"schema": "prom-trace-draft/1"}] + [
+            {"k": "tb", "va": va, "len": 8, "n": i} for i, va in
+            enumerate(["0xffffffffbfc00048", "0xffffffffbfc04448", "0xffffffffa0004000", "0xffffffff81000000"])]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as f:
+            f.write("\n".join(json.dumps(r) for r in recs) + "\n")
+            f.flush()
+            def listed(window):
+                out = _io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    p.cmd_executed(argparse.Namespace(trace=f.name, window=window))
+                return [line.split()[0] for line in out.getvalue().splitlines()]
+            self.assertEqual(listed([]), ["0xbfc00048"])
+            self.assertEqual(listed([["0xbfc04400", "0xbfc09144"], ["0xa0004000", "0xa0006150"]]),
+                             ["0xbfc04448", "0xa0004000"])
 
 
 class Console(unittest.TestCase):
@@ -93,5 +145,108 @@ class Console(unittest.TestCase):
         self.assertEqual(p.console(recs), b"ok")
 
 
+IRIS_HEADER = {"schema": "prom-trace-draft/0", "emulator": "iris", "version": "test",
+               "source": "bus trace", "limit": 1000, "fold": True}
+# Iris records carry no virtual address; a folded time-register read has rep and last.
+IRIS_RECS = [
+    {"k": "cp0", "pc": "0xbfc00010", "op": "mtc0", "reg": 12, "sel": 0, "v": "0x24000000"},
+    {"k": "io", "pc": "0xbfc00014", "pa": "0x1f390007", "w": 1, "d": "w", "v": "0x6f"},
+    {"k": "io", "pc": "0xbfc00018", "pa": "0x14000038", "w": 8, "d": "r", "v": "0x10", "rep": 3,
+     "last": "0x30", "ic2": 30},
+]
+# The same requests as QEMU's pc-trace writes them: a virtual address on each access.
+QEMU_HEADER = {"schema": "prom-trace-draft/1", "source": "pc-trace"}
+QEMU_RECS = [
+    {"k": "cp0", "pc": "0xbfc00010", "op": "mtc0", "reg": 12, "sel": 0, "v": "0x24000000"},
+    {"k": "io", "pc": "0xbfc00014", "pa": "0x1f390007", "va": "0xbf390007", "w": 1, "d": "w", "v": "0x6f"},
+    {"k": "io", "pc": "0xbfc00018", "pa": "0x14000038", "va": "0xb4000038", "w": 8, "d": "r", "v": "0x10",
+     "rep": 3, "last": "0x30", "ic2": 30},
+]
+
+
+def write_trace(directory, name, header, recs):
+    path = os.path.join(directory, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(header) + "\n")
+        for i, r in enumerate(recs, 1):
+            f.write(json.dumps({"n": i, "ic": 10 * i, **r}) + "\n")
+        f.write(json.dumps({"k": "end", "n": len(recs), "ic": 10 * len(recs)}) + "\n")
+    return path
+
+
+def diff(stock, ours):
+    args = argparse.Namespace(stock=stock, ours=ours, to_post1=False, ram=False, allow=None)
+    out = StringIO()
+    with redirect_stdout(out):
+        status = p.cmd_diff(args)
+    return status, out.getvalue()
+
+
+class IrisTraces(unittest.TestCase):
+    def test_an_iris_trace_parses_and_unknown_tags_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write_trace(d, "iris.jsonl", IRIS_HEADER, IRIS_RECS)
+            texts = [r.text for r in p.requests(p.raw(path))]
+            for tag in p.SCHEMAS:
+                write_trace(d, "tag.jsonl", dict(IRIS_HEADER, schema=tag), IRIS_RECS)
+                self.assertEqual(len(list(p.raw(os.path.join(d, "tag.jsonl")))), 3)
+            write_trace(d, "bad.jsonl", dict(IRIS_HEADER, schema="other/0"), IRIS_RECS)
+            with self.assertRaises(SystemExit):
+                list(p.raw(os.path.join(d, "bad.jsonl")))
+        self.assertEqual(texts, ["cp0 mtc0 12 0 0x24000000", "io w 1 - 0x1f390007 0x6f",
+                                 "io r 8 - 0x14000038 time"])
+
+    def test_an_iris_stream_and_a_qemu_stream_of_the_same_requests_agree(self):
+        with tempfile.TemporaryDirectory() as d:
+            iris = write_trace(d, "iris.jsonl", IRIS_HEADER, IRIS_RECS)
+            qemu = write_trace(d, "qemu.jsonl", QEMU_HEADER, QEMU_RECS)
+            status, out = diff(qemu, iris)
+        self.assertEqual(status, 0)
+        self.assertIn("requests: identical, 3", out)
+
+    def test_a_write_that_differs_is_reported_as_the_first_divergence(self):
+        changed = [dict(IRIS_RECS[1], v="0x70")] + IRIS_RECS[2:]
+        with tempfile.TemporaryDirectory() as d:
+            qemu = write_trace(d, "qemu.jsonl", QEMU_HEADER, QEMU_RECS)
+            iris = write_trace(d, "iris.jsonl", IRIS_HEADER, [IRIS_RECS[0]] + changed)
+            status, out = diff(qemu, iris)
+        self.assertEqual(status, 1)
+        self.assertIn("requests: first divergence at request 2", out)
+        self.assertIn("ours  io w 1 - 0x1f390007 0x70", out)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class Skips(unittest.TestCase):
+    def rec(self, n, pc, pa="0x20"):
+        return {"k": "io", "d": "w", "pa": pa, "va": pa, "v": "0x1", "w": 4, "n": n, "pc": pc}
+
+    def test_skipped_code_and_windows_leave_the_stock_trace(self):
+        import tempfile, pathlib
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "list"
+            f.write_text("skip 0x81010000 0x81011000 gbe\nskipn 100 200 a helper's calls\nram 0 1 x\n")
+            skips = p.load_skips(f)
+        recs = [self.rec(1, "0x81000000"), self.rec(2, "0x81010004"), self.rec(150, "0x81000000"),
+                self.rec(201, "0x81000000"), {"k": "tb", "va": "0x81010004", "n": 3}]
+        kept = [r["n"] for r in p.drop_skipped(recs, skips)]
+        self.assertEqual(kept, [1, 201, 3])
+
+    def test_the_whole_run_includes_stores_after_the_firmware_starts(self):
+        recs = [{"k": "tb", "va": "0x81000000", "n": 1},
+                {"k": "ram", "d": "w", "pa": "0x100", "v": "0x1", "w": 4, "n": 2}]
+        self.assertEqual(list(p.ram_stores(recs, until_firmware=True)), [])
+        self.assertEqual(list(p.ram_stores(recs, whole_run=True)), [(4, 0x100, 1)])
+
+
+class Polls(unittest.TestCase):
+    def test_a_poll_of_any_length_is_one_request(self):
+        poll = [io("r", "0x40", "0x1"), io("r", "0x40", "0x1"), io("r", "0x40", "0x0")]
+        self.assertEqual(len(list(p.fold_polls(reqs(poll)))), 1)
+        self.assertEqual(len(list(p.fold_polls(reqs(poll[:1])))), 1)
+
+    def test_a_write_or_another_register_ends_a_poll(self):
+        recs = [io("r", "0x40", "0x1"), io("w", "0x44", "0x1"), io("r", "0x40", "0x1"), io("r", "0x48", "0x1")]
+        self.assertEqual(len(list(p.fold_polls(reqs(recs)))), 4)
