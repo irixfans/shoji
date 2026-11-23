@@ -1,0 +1,11 @@
+#!/bin/bash
+# usage: ctr SCRATCH_DIR cmd...   Runs cmd in the spike image; SCRATCH_DIR at /w (rw),
+# the software mirror at /mirror (ro). Wine prefix lives in SCRATCH_DIR/prefix.
+set -eu
+scratch=$1; shift
+root=$(cd "$(dirname "$0")/../../../.." && pwd)
+mkdir -p "$scratch/prefix"
+exec "$root/tools/container-engine" run --rm --memory 8g --userns=keep-id \
+  -e WINEPREFIX=/w/prefix -e HOME=/w/home -e XDG_RUNTIME_DIR=/tmp/xdg \
+  -v "$scratch":/w -v "${NT_KITS:?set NT_KITS to the kit mirror}":/mirror:ro \
+  localhost/nt-mips-spike "$@"

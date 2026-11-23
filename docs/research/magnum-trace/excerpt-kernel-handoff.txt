@@ -1,0 +1,55 @@
+kernel image at 0x80647000 entry rva 0x90764 size 0x123000 -> entry 0x806d7764
+== kernel hit: pc=0x806d7764 a0=0x805e8000 a1=0x80001ff0 a2=0x0 a3=0x0 ra=0x806012e0 sp=0xffffffff805ff6c8
+   block[0x00..0x80]=08a45e80f03d5f8098805e8010815e8038bf5e80f8bf5e8000000d8000500d80605a0d80505c0d800020070000407780008a5e80683e5f80983e5f80903e5f80c03e5f80b0925e8020a55e80d03e5f8030fe5e80000000000000000000e07e800020000010000000002000001000000088bd738000300d80ee070000d3000000
+   str@+0x34 -> 0x805f3e68 'scsi(0)disk(0)rdisk(0)partition(2)'
+   str@+0x38 -> 0x805f3e98 'scsi(0)disk(0)rdisk(0)partition(1)'
+   str@+0x3c -> 0x805f3e90 '\\WINNT\\'
+   str@+0x40 -> 0x805f3ec0 '\\os\\winnt40\\'
+   str@+0x44 -> 0x805e92b0 ''
+   loadertree 0x805e8a0c{System/ArcSystem fl=0x0 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='Microsoft-Jazz'} cfg=0x0 len=1919117645
+   loadertree   0x805e8a54{Processor/CentralProcessor fl=0x0 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='Mips-R4000PC - Pr 4/0, Fp 5/0'} cfg=0x0 len=1936746829
+   loadertree     0x805e924c{Cache/PrimaryICache fl=0x0 v=1.2 key=0x1040001 aff=0xffffffff cfglen=0 id=''} cfg=0x0 len=0
+   loadertree     0x805e9284{Cache/PrimaryDCache fl=0x0 v=1.2 key=0x1040001 aff=0xffffffff cfglen=0 id=''} cfg=0x0 len=0
+   loadertree   0x805e8a9c{Adapter/MultiFunctionAdapter fl=0x0 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='Jazz-Internal Bus'} cfg=0x0 len=2054840650
+   loadertree     0x805e8ae4{Controller/DisplayController fl=0x50 v=1.2 key=0x0 aff=0xffffffff cfglen=32 id='Mips G364'} cfg=0x805e8b0c len=1
+   loadertree       0x805e8fe4{Peripheral/MonitorPeripheral fl=0x50 v=1.2 key=0x0 aff=0xffffffff cfglen=26 id='800x600'} cfg=0x805e900c len=1
+   loadertree     0x805e8b44{Controller/NetworkController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=70 id='SONIC'} cfg=0x805e8b6c len=131073
+   loadertree     0x805e8bc4{Controller/DiskController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=56 id='I82077'} cfg=0x805e8bec len=131073
+   loadertree       0x805e8c3c{Peripheral/FloppyDiskPeripheral fl=0x64 v=1.2 key=0x0 aff=0xffffffff cfglen=44 id=''} cfg=0x805e8c64 len=131073
+   loadertree     0x805e8c9c{Controller/KeyboardController fl=0x28 v=1.2 key=0x0 aff=0xffffffff cfglen=40 id='I8742'} cfg=0x805e8cc4 len=131073
+   loadertree       0x805e8d04{Peripheral/KeyboardPeripheral fl=0x28 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='PCAT_ENHANCED'} cfg=0x0 len=1413563216
+   loadertree     0x805e8d4c{Controller/PointerController fl=0x20 v=1.2 key=0x0 aff=0xffffffff cfglen=40 id='I8742'} cfg=0x805e8d74 len=131073
+   loadertree       0x805e8db4{Peripheral/PointerPeripheral fl=0x20 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='PS2 MOUSE'} cfg=0x0 len=540169040
+   loadertree     0x805e8df4{Controller/SerialController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=64 id='COM1'} cfg=0x805e8e1c len=131073
+   loadertree     0x805e8e74{Controller/SerialController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=64 id='COM2'} cfg=0x805e8e9c len=131073
+   loadertree     0x805e8ef4{Controller/ParallelController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=40 id='LPT1'} cfg=0x805e8f1c len=131073
+   loadertree     0x805e8f5c{Controller/AudioController fl=0x60 v=1.2 key=0x0 aff=0xffffffff cfglen=72 id='MAGNUM'} cfg=0x805e8f84 len=131073
+   loadertree   0x805e903c{Adapter/EisaAdapter fl=0x1 v=1.2 key=0x0 aff=0xffffffff cfglen=0 id='EISA'} cfg=0x0 len=131073
+   loadertree   0x805e909c{Adapter/ScsiAdapter fl=0x0 v=1.2 key=0x0 aff=0xffffffff cfglen=78 id='ESP216'} cfg=0x805e90c4 len=131073
+   loadertree     0x805e912c{Controller/CdromController fl=0x26 v=0.0 key=0x2 aff=0xffffffff cfglen=0 id='QEMU    QEMU CD-ROM     2.5+'} cfg=0x0 len=1431127377
+   loadertree       0x805e9214{Peripheral/FloppyDiskPeripheral fl=0x707a6 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id=''} cfg=0x0 len=0
+   loadertree     0x805e9184{Controller/DiskController fl=0x60 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id='QEMU    QEMU HARDDISK   2.5+'} cfg=0x0 len=1431127377
+   loadertree       0x805e91dc{Peripheral/DiskPeripheral fl=0x707e0 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id=''} cfg=0x0 len=0
+   loadermem FirmwarePermanent base=0x0 pages=0x2
+   loadermem FirmwareTemporary base=0x2 pages=0x5e
+   loadermem NlsData base=0x60 pages=0x24
+   loadermem HalCode base=0x84 pages=0xc
+   loadermem BootDriver base=0x90 pages=0x6
+   loadermem HalCode base=0x96 pages=0x5
+   loadermem BootDriver base=0x9b pages=0x32
+   loadermem StartupKernelStack base=0xcd pages=0x3
+   loadermem StartupPanicStack base=0xd0 pages=0x3
+   loadermem StartupPdrPage base=0xd3 pages=0x3
+   loadermem Free base=0xd6 pages=0x512
+   loadermem OsloaderHeap base=0x5e8 pages=0x10
+   loadermem OsloaderStack base=0x5f8 pages=0x8
+   loadermem LoadedProgram base=0x600 pages=0x47
+   loadermem SystemCode base=0x647 pages=0x123
+   loadermem HalCode base=0x76a pages=0xa
+   loadermem RegistryData base=0x774 pages=0x72
+   loadermem BootDriver base=0x7e6 pages=0x5
+   loadermem StartupDpcStack base=0x7eb pages=0x3
+   loadermem StartupPcrPage base=0x7ee pages=0x2
+   loadermem FirmwareTemporary base=0x7f0 pages=0xf
+   loadermem FirmwareTemporary base=0x7ff pages=0x1
+   loadermem Free base=0x800 pages=0x7800

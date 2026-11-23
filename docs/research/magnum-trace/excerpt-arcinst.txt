@@ -1,0 +1,25 @@
+1 Execute ra=0x80013f2c sp=0xffffffff8000b750 path='scsi(0)cdrom(2)fdisk(0)\\mips\\arcinst.exe' argc=1 argv=["'scsi(0)cdrom(2)fdisk(0)\\\\mips\\\\arcinst.exe'"] envp=["'CONSOLEIN=multi()key()keyboard()console()'", "'CONSOLEOUT=multi()video()monitor()console()'", "'FWSEARCHPATH=scsi()disk(0)rdisk()partition(1)'", "'SYSTEMPARTITION=scsi()disk(0)rdisk()partition(1)'", "'A:=multi()disk()fdisk()'"]
+2 Load ra=0x80019450 sp=0xffffffff8000b5b8 path='scsi(0)cdrom(2)fdisk(0)\\mips\\arcinst.exe' top=0x807f0000 entry*=0x8000b70c low*=0x8000b708
+353 Invoke ra=0x8001952c sp=0xffffffff8000b5b8 entry=0xa0600000 stack=0xa0600000 argc=1 argv=0x807f2004 envp=0x8000ba78
+452 GetParent ra=0xa0606270 sp=0xffffffffa05ffdb8 comp=0x807f2644{Peripheral/DiskPeripheral fl=0x707e0 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id=''}
+452   -> 0x807f2610 0x807f2610{Controller/DiskController fl=0x60 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id='QEMU    QEMU HARDDISK   2.5+'}
+453 GetParent ra=0xa06062f4 sp=0xffffffffa05ffdb8 comp=0x807f2610{Controller/DiskController fl=0x60 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id='QEMU    QEMU HARDDISK   2.5+'}
+453   -> 0x807f25dc 0x807f25dc{Adapter/ScsiAdapter fl=0x0 v=1.2 key=0x0 aff=0xffffffff cfglen=78 id='ESP216'}
+472 GetComponent ra=0xa0605df8 sp=0xffffffffa05ffd70 path='scsi(0)disk(0)rdisk(0)partition(0)'
+472   -> 0x807f2644 0x807f2644{Peripheral/DiskPeripheral fl=0x707e0 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id=''}
+497 GetFileInformation ra=0xa0605f00 sp=0xffffffffa05ffd70 fid=2(scsi(0)disk(0)rdisk(0)partition(0)) info*=0xa05ffd98
+497   -> ESUCCESS info=00000000000000000000008000000000000000000000000019000000000000000000000000000000000000000000000000000000000000000000000000000000
+499 GetComponent ra=0xa0605df8 sp=0xffffffffa05ffcd8 path='scsi(0)disk(0)rdisk(0)partition(0)'
+499   -> 0x807f2644 0x807f2644{Peripheral/DiskPeripheral fl=0x707e0 v=0.0 key=0x0 aff=0xffffffff cfglen=0 id=''}
+524 GetFileInformation ra=0xa0605f00 sp=0xffffffffa05ffcd8 fid=2(scsi(0)disk(0)rdisk(0)partition(0)) info*=0xa05ffd00
+524   -> ESUCCESS info=00000000000000000000008000000000000000000000000019000000000000000000000000000000000000000000000000000000000000000000000000000000
+2887 GetEnvironmentVariable ra=0xa0600d0c sp=0xffffffffa05ffe10 name='SystemPartition'
+2887   -> 0x8003f250 'scsi()disk(0)rdisk()partition(1)'
+2888 SetEnvironmentVariable ra=0xa0600dd4 sp=0xffffffffa05ffe10 name='SystemPartition' value='scsi()disk(0)rdisk()partition(1);scsi(0)disk(0)rdisk(0)partition(1)'
+2888   -> ESUCCESS
+456 Open ra=0xa0605d14 sp=0xffffffffa05ffe50 path='scsi(0)disk(0)rdisk(0)partition(0)' mode=2 fileid*=0xa05fff8c
+482 Open ra=0xa0605ed8 sp=0xffffffffa05ffd70 path='scsi(0)disk(0)rdisk(0)partition(0)' mode=0 fileid*=0xa05ffde0
+509 Open ra=0xa0605ed8 sp=0xffffffffa05ffcd8 path='scsi(0)disk(0)rdisk(0)partition(0)' mode=0 fileid*=0xa05ffd48
+526 Open ra=0xa0605d14 sp=0xffffffffa05ffd90 path='scsi(0)disk(0)rdisk(0)partition(0)' mode=2 fileid*=0xa05fff38
+1687 Open ra=0xa0605d14 sp=0xffffffffa05ffcc0 path='scsi(0)disk(0)rdisk(0)partition(0)' mode=2 fileid*=0xa05ffe18
+1704 Write ra=0xa06061b8 sp=0xffffffffa05ffd58 fid=2(scsi(0)disk(0)rdisk(0)partition(0)) buf=0x80202400 n=512 count*=0xa05ffdb8

@@ -1,0 +1,33 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+
+Unable to boot; press any key to continue:
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+> hinv
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> 

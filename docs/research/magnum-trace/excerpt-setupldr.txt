@@ -1,0 +1,17 @@
+1 Execute ra=0x80013f2c sp=0xffffffff8000b750 path='scsi(0)cdrom(2)fdisk(0)\\mips\\setupldr' argc=1 argv=["'scsi(0)cdrom(2)fdisk(0)\\\\mips\\\\setupldr'"] envp=["'CONSOLEIN=multi()key()keyboard()console()'", "'CONSOLEOUT=multi()video()monitor()console()'", "'FWSEARCHPATH=scsi()disk(0)rdisk()partition(1)'", "'A:=multi()disk()fdisk()'", "'LOADIDENTIFIER=Windows NT Workstation Version 4.00'", "'OSLOADER=scsi(0)disk(0)rdisk(0)partition(1)\\\\os\\\\winnt40\\\\osloader.exe'", "'OSLOADPARTITION=scsi(0)disk(0)rdisk(0)partition(2)'", "'OSLOADFILENAME=\\\\WINNT'", "'SYSTEMPARTITION=scsi(0)disk(0)rdisk(0)partition(1);scsi()disk(0)rdisk()partition(1)'", "'COUNTDOWN=30'", "'AUTOLOAD=YES'", "'LASTKNOWNGOOD=False'"]
+2 Load ra=0x80019450 sp=0xffffffff8000b5b8 path='scsi(0)cdrom(2)fdisk(0)\\mips\\setupldr' top=0x807f0000 entry*=0x8000b70c low*=0x8000b708
+1163 Invoke ra=0x8001952c sp=0xffffffff8000b5b8 entry=0x806017f0 stack=0x80600000 argc=1 argv=0x807f2004 envp=0x8000ba78
+2082 GetDisplayStatus ra=0x80606314 sp=0xffffffff805ffb30 fid=1(?)
+2082   -> 0x8003f150 status=06000400640025000704010000000000
+28016 GetEnvironmentVariable ra=0x80608270 sp=0xffffffff805ff8d0 name='CONSOLEOUT'
+28016   -> 0x8003f250 'multi()video()monitor()console()'
+kernel image at 0x80060000 entry rva 0x906ec size 0x127000 -> entry 0x800f06ec
+== kernel hit: pc=0x800f06ec a0=0x805e8000 a1=0x80001ff0 a2=0x0 a3=0x0 ra=0x80602aec sp=0xffffffff805ffb48
+   str@+0x34 -> 0x8077a9e0 'scsi(0)cdrom(2)fdisk(0)'
+   str@+0x38 -> 0x0 
+   str@+0x3c -> 0x8077a9f8 '\\mips\\'
+   str@+0x40 -> 0x0 
+   str@+0x44 -> 0x807853a8 '/nodebug'
+
+# call counts
+== calls: {'Seek': 1358, 'Read': 1358, 'GetRelativeTime': 1247, 'GetReadStatus': 1246, 'Write': 336, 'GetChild': 31, 'Open': 26, 'Close': 25, 'GetPeer': 24, 'GetMemoryDescriptor': 19, 'GetConfigurationData': 13, 'Execute': 1, 'Load': 1, 'Invoke': 1, 'GetDisplayStatus': 1, 'GetEnvironmentVariable': 1, 'FlushAllCaches': 1}

@@ -1,0 +1,22 @@
+dks0d1s0: volume header not valid
+Warning: unrecognized volume header type.
+Cannot connect to keyboard -- check the cable.
+Cannot open keyboard() for input
+Cannot connect to keyboard -- check the cable.
+Cannot open keyboard() for input
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 
