@@ -1,0 +1,32 @@
+[package]
+name = "devarc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+o2 = []
+ip27 = []
+# Indy (IP24) on iris, behind SGI's PROM and a big-endian stub; see stub/.
+ip22 = []
+# Log every call instead of throttling the busy ones.
+trace-all = []
+# Call the vector like a loaded program before booting.
+selftest = []
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "devarc"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

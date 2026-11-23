@@ -1,0 +1,25 @@
+[package]
+name = "devarc-indy-stub"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# stub: the big-endian program the stock PROM loads. hook: the little-endian
+# entry patched into the PROM's reset path. Both are development-only.
+[[bin]]
+name = "stub"
+path = "src/stub.rs"
+
+[[bin]]
+name = "hook"
+path = "src/hook.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

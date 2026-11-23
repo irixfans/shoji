@@ -1,0 +1,26 @@
+# Rust no_std firmware toolchain. Same rustup pin and nightly as the Iris build
+# image; adds rust-src for -Z build-std and llvm-tools for objcopy/objdump.
+FROM labhost/user-ci-bot/debian:bookworm-slim
+
+ARG RUST_NIGHTLY=nightly-2026-10-27
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN test "$(dpkg --print-architecture)" = amd64 \
+ && curl -fsSL -o /tmp/rustup-init \
+      https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
+ && echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  /tmp/rustup-init" \
+      | sha256sum -c - \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --no-modify-path --profile minimal \
+      --default-toolchain "$RUST_NIGHTLY" -c rust-src -c llvm-tools \
+ && rm /tmp/rustup-init \
+ && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
+ENV RUSTUP_TOOLCHAIN=$RUST_NIGHTLY

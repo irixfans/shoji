@@ -1,0 +1,53 @@
+# devarc
+
+A development-only ARC loader. It lets the windo2 (O2) and OrigiNT (Origin
+200/2000) HALs and drivers come up while the rebuilt SGI PROM is still being
+written. It is not the product firmware, is never shipped, and the rebuilt
+PROM replaces it.
+
+It presents the 32-bit little-endian ARC interface NT 4.0 for MIPS's osloader
+uses, boots from a RAM disk and starts `\os\winnt40\osloader.exe` from it.
+The contract is `docs/research/windows-nt-mips/arcs-vs-nt-arc.md` in Launcher.
+
+One crate: the ARC core in `src/arc`, plus a thin board layer each for the O2
+(`src/board/o2.rs`, MACE UART), the Origin 200 (`src/board/ip27.rs`, IOC3
+UART behind the Bridge) and the Indy (`src/board/ip22.rs`, Z85C30 channel B). RAM disk and environment live in RAM; nothing
+persists, no cache is initialised, and device access is emulator-only.
+
+## Build and run
+
+```sh
+CONTAINER_ENGINE=podman ./build.sh o2 OUT       # or ip27; FEATURES=,selftest adds a self-test
+./mkdisk.sh OUT NTWKS40A.iso [INSTALLED.raw]    # the RAM disk; Microsoft files stay out of git
+./run-qemu.py o2 qemu-system-mips64 OUT/flash-o2.bin OUT/ramdisk.img OUT/o2.log 20
+```
+
+`build.sh` builds in the toolchain container, writes `flash-BOARD.bin` and scans
+it for instructions an R5000 lacks. `mkdisk.sh` takes osloader, the kernel and a
+stock HAL from the NT 4.0 CD; the SYSTEM hive, boot drivers and NLS tables come
+from a raw image of an installed NT 4.0 MIPS disk, without which osloader stops
+at the missing hive.
+
+QEMU needs the O2 little-endian spike branch for `o2` and the Origin 200 NT-path
+spike branch for `origin200`; see the research notes beside the contract.
+The RAM disk goes at physical 0x4000000 through QEMU's `-device loader`.
+
+## Indy
+
+SGI's PROM stays in the chain, so the Indy layer is not a flash image. Build it
+with `./build.sh ip22 OUT`: `layer-ip22.bin` (MIPS III, little-endian, linked at
+physical 0x20000), `stub.elf` (the big-endian program the PROM loads) and
+`prom-patch.txt` (the reset-path jump and the hook, as image offset and word;
+no PROM bytes). Build the RAM disk with `mkdisk.sh` as above, then put `stub`,
+`layer` and `ramdisk` into one volume-header disk with iris's `mkvh`.
+
+`run-iris.py` starts iris, types `boot -f dksc(0,1,8)stub` at the PROM's
+Command Monitor and saves the console. The stub reads `layer` and `ramdisk`
+through the PROM, byte-swaps them into a bank the PROM mapped above 0x10000000,
+writes MEMCFG so that bank sits at physical 0 and calls the PROM's flip routine.
+The restart finds the hook at the patched reset path, which rewrites MEMCFG and
+enters the layer. Four banks (128, 128, 128, 64 MiB) are assumed, and the flip
+routine's address is the IP24 5.3 PROM's; a one-bank machine is not handled.
+
+It needs iris branch `spike/indy-devarc` (little-endian CPU mode, the
+`IRIS_SPIKE_LE_LANES` lane mirror and `IRIS_SPIKE_PROM_PATCH`).

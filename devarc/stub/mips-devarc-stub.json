@@ -1,0 +1,23 @@
+{
+  "arch": "mips",
+  "cpu": "mips3",
+  "crt-objects-fallback": "false",
+  "data-layout": "E-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
+  "disable-redzone": true,
+  "features": "+mips3,-gp64,+soft-float,+noabicalls",
+  "linker": "rust-lld",
+  "linker-flavor": "gnu-lld",
+  "llvm-abiname": "o32",
+  "llvm-target": "mips-unknown-none",
+  "max-atomic-width": 32,
+  "metadata": {
+    "description": "development-only Indy stub: big-endian MIPS III, o32",
+    "host_tools": false,
+    "std": false,
+    "tier": 3
+  },
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "target-endian": "big",
+  "target-pointer-width": 32
+}
