@@ -312,7 +312,9 @@ pushes dirty bands.
 - **Mode.** The stock PROM leaves 1280x1024, 8-bit colour index, colours 0 to 15 loaded; the first miniport reports that mode
   and loads a 256-entry palette. Other modes need VC2 timing tables (unknown); the 24-bit board's RGB mode follows.
 - **Shadow.** The firmware reserves 1.25 MiB contiguous, FirmwarePermanent, named in the display node; `videoprt` maps it
-  uncached as in windo2.
+  uncached as in windo2. The base is 1 MiB aligned and the 2 MiB pair behind it is reserved: `MmMapVideoDisplay` maps a video
+  range over 64 KiB with 1 MiB TLB pages and rounds the physical base down to one (observed: an unaligned shadow was drawn
+  0xC0000 bytes early). The layer puts it at the top of the first 256 MiB.
 - **Push.** Per dirty band of 16 lines (compared with a pool copy): block draw with host data, `xystarti` and `xyendi`, then one
   pixel per `hostrw0` word write in the top byte (`px << 24`), as Linux's logo path does (software expectation); `RWPACKED` is
   the first optimisation. A full frame is over a million FIFO writes unpacked: cost unknown, measured at milestone 6; the MC's
@@ -336,7 +338,7 @@ PROMs on iris into a durable note.
 | Network | Controller, NetworkController | `ec0` | Memory `0x1fbd4000` length `0x100`; Memory `0x1fb94000` length `0x4000`; Interrupt 0/3; 6-byte station address | the NDIS binding |
 | Keyboard, pointer | KeyboardController `pckbd`, PointerController `pcms`; peripherals `PCAT_ENHANCED`, `PS2 MOUSE` | as shown | **two** Port descriptors `0x1fbd9840` and `0x1fbd9844`, length 1 each, Flags 0 (memory), data the lower; Interrupt 2/4 on both | stock `[Map.Keyboard]`, `[Map.Mouse]` |
 | Serial | Controller, SerialController | `scc` (ours) | Port `0x1fbd9830` and `0x1fbd9838`, length 8; Interrupt 2/5; PCLK MHz | HAL debug port |
-| Display | Controller, DisplayController | PROM's Newport string (unknown; "Indy 24-bit" and "Indy 8-bit" are graphics builder names on the PROM page) | block below | `[Map.Display]` |
+| Display, a child of the multifunction adapter (observed: the video port's controller query finds nothing under the system node) | Controller, DisplayController | PROM's Newport string (unknown; "Indy 24-bit" and "Indy 8-bit" are graphics builder names on the PROM page) | block below | `[Map.Display]` |
 
 **Display data** (little-endian words): version 1; REX3 base `0x1f0f0000`; width, height, bits per pixel, bitplanes; XMAP9
 mode in use; shadow base and size (0 if none). **Platform data** (system node): version; board (0 Indy, 1 Indigo2); Config

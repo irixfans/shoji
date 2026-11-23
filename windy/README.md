@@ -40,8 +40,13 @@ shows the HAL banner, the kernel's version line and `STOP: 0x0000007B` (no boot 
 
 To boot from a disk, build one with `origint/guest/bigdisk.sh` (`MINIPORT=wdhpc3
 MINIPORT_SYS=wdhpc3.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL) and run with
-`DISK=DIR` (iris `spike/indy-nt-disk`): NT loads the miniport and stops at the missing display
-driver. To see the screen, build the layer with `FEATURES=,newport` and set `DEVARC_SHOT=file.png`:
+`DISK=DIR` (iris `spike/indy-nt-disk`): without a display driver NT loads the miniport and stops at the
+missing display driver. With `DISPLAY_SYS=newport.sys` and `DISABLE_SERVICES=Serial` (stock `serial.sys`
+crashes on the Zilog controller) the same boot reaches the logon screen, and the desktop after a
+Ctrl+Alt+Delete (iris `spike/indy-nt-display` adds `ps2 key delete`); the layer needs `FEATURES=,newport`
+for the display node and the shadow frame. `DEVARC_AFTER=N` with `DEVARC_MON="ps2 enter;wait 5;shot FILE"`
+drives the run by the clock, since the console is silent once Win32 starts.
+To see the screen, build the layer with `FEATURES=,newport` and set `DEVARC_SHOT=file.png`:
 iris runs with `--ci` and saves its screen, where the HAL's `HalDisplayString` text appears white on
 blue (the font comes from the loader block and the display node from the layer's tree; with no node
 the HAL is serial-only).

@@ -53,34 +53,36 @@ base, width, height, bits per pixel, bitplanes, XMAP9 mode in use, shadow base,
 shadow size. The miniport refuses to start (`ERROR_DEV_NOT_EXIST`) unless the
 mode is 1280x1024x8 and the shadow holds a frame.
 
-## Not yet run under NT
+## Run under NT
 
-Running it needs the Windy HAL (`HalTranslateBusAddress` for the `Internal` bus
-and uncached mappings of physical addresses below 512 MiB, `HalAcquireDisplayOwnership`,
-which `videoprt.sys` imports), an ARC tree with the `DisplayController` node
-above and the shadow reserved as firmware-permanent memory, and a setup image
-whose `TXTSETUP.SIF` `[Display]` entry and `Services\newport` key install and
-select the miniport with `framebuf.dll`.
+On iris's Indy (iris `spike/indy-nt-display`, the Windy HAL, `devarc` with the `newport` feature) it
+is the display service NT starts: the install's `jazzg364.sys` is replaced by it (`DISPLAY_SYS=` in
+`origint/guest/bigdisk.sh`; a new service key grows the SYSTEM hive and osloader calls it corrupt),
+and stock `framebuf.dll` draws into the shadow. The "Begin Logon" screen, the logon dialog and the
+desktop at 1280x1024, 256 colours, appear on the Newport screen
+([notebook](../../docs/notebooks/windy.md#2026-11-23)). Three things the layer and HAL must do for it:
 
-Unverified until it runs:
+- The display controller node sits under the multifunction adapter ("IP22-Internal Bus"), where
+  `IoQueryDeviceDescription` looks; under the system node the query returns nothing.
+- The shadow starts on a 1 MiB boundary of physical memory and the layer reserves 2 MiB:
+  `MmMapVideoDisplay` maps a video range over 64 KiB with 1 MiB TLB pages and rounds the physical
+  base down to one, so an unaligned shadow is drawn 0xC0000 bytes early over other memory.
+- The HAL's page-flush window must not sit at the index Wired names (see the notebook).
 
-- The cost of a tick. A band is 20480 word writes and a scan of 8 bands is 41 K
-  uncached reads; neither is measured. `TICK_MS`, `SCAN_BANDS` and `PUSH_BANDS`
-  are guesses. RWPACKED (four pixels a word) is the first speed-up.
-- Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a
-  little-endian CPU. The values here are the ones a big-endian driver writes
-  (Linux and NetBSD, and the REX3 specification's most-significant-first
-  layout); the design relies on the chips following the CPU's endian bit.
-- That block draw with colour from the host needs the SETUP write the
-  specification asks for (Linux's logo path omits it; it is sent here), and
-  that the console's 8-bit board leaves DRAWMODE1 compatible with colour index.
-- The by-value 64-bit arguments (`PHYSICAL_ADDRESS` to
-  `VideoPortGetDeviceBase`, `VideoPortMapMemory`; `LARGE_INTEGER` to
-  `KeSetTimerEx`). The first call's register use matches the shipped
-  `jazzg364.sys`'s; the others are not compared.
-- That `VideoPortVerifyAccessRanges` accepts the shadow range, which is RAM the
-  firmware reserved.
-- The XMAP9 mode-write strobe is stretched for the slowest pixel clock, and the
-  XMAP9 configuration register (8 or 24-bit system) is left as the firmware set it.
-- A refresher pass interrupted by a bug check can leave a block draw half
-  sent when the HAL starts drawing text.
+Unverified:
+
+- The cost of a tick. A band is 20480 word writes and a scan of 8 bands is 41 K uncached reads;
+  neither is measured (iris's clock says nothing about the real chip). `TICK_MS`, `SCAN_BANDS` and
+  `PUSH_BANDS` are guesses. RWPACKED (four pixels a word) is the first speed-up.
+- Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU. iris
+  draws the right colours, but it follows the byte order the model chose, not the chips.
+- The by-value 64-bit arguments (`PHYSICAL_ADDRESS` to `VideoPortGetDeviceBase`,
+  `VideoPortMapMemory`; `LARGE_INTEGER` to `KeSetTimerEx`) worked on this run, which does not say
+  they are laid out as the shipped drivers' are.
+- The XMAP9 mode-write strobe is stretched for the slowest pixel clock, and the XMAP9
+  configuration register (8 or 24-bit system) is left as the firmware set it.
+- A refresher pass interrupted by a bug check can leave a block draw half sent when the HAL starts
+  drawing text.
+- Whether the shadow's cache attributes are coherent on a real R4400SC: the miniport reads it
+  through an uncached mapping and `framebuf.dll` writes it through the one `VideoPortMapMemory`
+  makes. Whether iris models the cache state that would show a stale line was not checked.
