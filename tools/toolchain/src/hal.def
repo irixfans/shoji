@@ -1,0 +1,4 @@
+LIBRARY HAL
+EXPORTS
+    HalInitSystem
+    HalSpikeVersion

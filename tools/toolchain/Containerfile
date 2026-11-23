@@ -1,0 +1,9 @@
+# Build image for NT MIPS binaries: Wine (32-bit PE host),
+# 7z for the kit archives, pefile for dumping the outputs.
+FROM docker.io/library/debian:stable-slim
+RUN dpkg --add-architecture i386 \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      wine wine32 wine64 p7zip-full python3-pefile clang llvm lld binutils-multiarch xvfb xauth cabextract \
+ && rm -rf /var/lib/apt/lists/*
+ENV WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/wine
