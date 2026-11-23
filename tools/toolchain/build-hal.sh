@@ -1,0 +1,59 @@
+#!/bin/sh
+# usage: [FEATURES=a,b] build-hal.sh PORT [hal|smoke]   Runs in the toolchain image: /src is the shoji checkout
+# (ro), /w the work directory with the unpacked kits (tools/toolchain/extract.sh) and /w/out for
+# results. PORT is the directory of a port (windo2, originit) holding the cargo workspace, the
+# `hal` and `smoke` crates and optionally prebuild.sh, which is sourced before cargo runs.
+# rustc writes Microsoft MIPS COFF objects, tools/toolchain adds .pdata, LINK32 under Wine links.
+set -eu
+port=$1
+what=${2:-hal}
+T=/src/tools/toolchain
+K=/w/kits
+LINKDIR=$K/win32sdk35/MSTOOLS/BIN/I386
+export WINEPATH=$(winepath -w $LINKDIR)
+export CARGO_TARGET_DIR=/w/target CARGO_HOME=${CARGO_HOME:-/w/cargo-home}
+OUT=/w/out/$what
+rm -rf "$OUT" /w/b
+mkdir -p "$OUT/objs" /w/gen
+rm -rf /w/crates
+cp -r /src/crates /w/crates
+cp -r /src/$port /w/b
+[ -f /w/b/prebuild.sh ] && . /w/b/prebuild.sh
+
+cd /w/b
+# one codegen unit per function so the rlibs hold one object each, for ldmembers
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=10000
+rm -rf "$CARGO_TARGET_DIR/mipsel-nt-coff"
+cargo rustc -p "$what" ${FEATURES:+--features "$FEATURES"} --release --target $T/mipsel-nt-coff.json \
+  -Zbuild-std=core -Zjson-target-spec -- --emit obj
+rlibs=$(ls /w/target/mipsel-nt-coff/release/build/*/*/out/lib*.rlib)
+case $what in
+hal) sed -n '3,$s/^ *//p' /w/crates/hal-common/hal.def > "$OUT/roots.txt" ;;
+smoke) echo DriverEntry > "$OUT/roots.txt" ;;
+esac
+
+# LINK32 cannot read Rust archives: pull the members the image needs out of the rlibs
+python3 -I $T/ldmembers.py "$OUT/objs" "$OUT/roots.txt" $rlibs > "$OUT/imports.txt"
+python3 -I $T/mkpdata.py "$OUT/pdata.obj" "$OUT"/objs/*.obj
+
+# import library from a .def (the DDK's .lib files are not usable, see the toolchain notes)
+python3 -I $T/exports.py /w/nt4/MIPS/NTOSKRNL.EXE > /w/kernel-exports.txt
+python3 -I $T/mkdef.py "$OUT/imports.txt" /w/kernel-exports.txt > "$OUT/ntoskrnl.def"
+cd "$OUT"
+wine LIB32.EXE -out:ntimports.lib -machine:mips -def:ntoskrnl.def >/dev/null
+case $what in
+hal)
+  cp /w/crates/hal-common/hal.def .
+  cd objs && wine LIB32.EXE -out:../hal.lib -machine:mips -def:../hal.def *.obj >/dev/null 2>&1 || true
+  cd ..
+  wine $LINKDIR/LINK32.EXE -out:hal.dll -machine:mips -subsystem:native,4.00 -base:0x80010000 \
+    -align:0x1000 -dll -entry:HalInitSystem -version:4.00 -debug:none hal.exp objs/*.obj pdata.obj ntimports.lib
+  python3 -I $T/fixpe.py hal.dll --dll
+  ;;
+smoke)
+  wine $LINKDIR/LINK32.EXE -out:smoke.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
+    -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none objs/*.obj pdata.obj ntimports.lib
+  python3 -I $T/fixpe.py smoke.sys
+  ;;
+esac
+ls -l

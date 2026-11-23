@@ -1,0 +1,5 @@
+[package]
+name = "hal-common"
+version = "0.0.0"
+edition = "2021"
+description = "What every shoji HAL shares: the 69 export names and the IRQL tables built from a board's line map"

@@ -1,0 +1,5 @@
+[package]
+name = "ps2"
+version = "0.0.0"
+edition = "2021"
+description = "PS/2 keyboard scan code translation for the windo2 port driver"

@@ -1,0 +1,15 @@
+[package]
+name = "hal"
+version = "0.0.0"
+edition = "2021"
+description = "windo2 hal.dll for the SGI O2 (IP32, R5000)"
+
+[features]
+wide-native = ["o2hw/wide-native"]
+
+[dependencies]
+hal-common = { path = "../../crates/hal-common" }
+o2hw = { path = "../o2hw" }
+
+[dev-dependencies]
+o2hw = { path = "../o2hw", features = ["rec"] }

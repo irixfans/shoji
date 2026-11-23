@@ -1,0 +1,9 @@
+[workspace]
+members = ["o2hw", "hal", "ps2", "smoke"]
+# smoke is a driver: it builds only for the NT target
+default-members = ["o2hw", "hal", "ps2"]
+resolver = "2"
+
+[profile.release]
+panic = "abort"
+opt-level = 2

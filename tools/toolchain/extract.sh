@@ -18,4 +18,4 @@ x win32sdk35 "$M/ftp.zx.net.nz/Media/Microsoft/WIN32_SDK.iso"
 x win32sdk40b "$M/archive.org/download/winnt4-beta-2-msdn-release-build-1314/win32sdk-disc3.iso"
 x msdk       "$M/ftp.zx.net.nz/Media/Microsoft/MSDK.iso"
 x msvcnt     "$M/ftp.zx.net.nz/Media/Microsoft/MSVCNT.iso"
-7z x -y -o/w/nt4 "$M/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" MIPS/HALFXS.DLL >/dev/null
+7z x -y -o/w/nt4 "$M/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" MIPS/NTOSKRNL.EXE MIPS/NTKRNLMP.EXE "MIPS/HAL*.DLL" MIPS/OSLOADER.EX_ >/dev/null

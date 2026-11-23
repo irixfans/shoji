@@ -1,0 +1,140 @@
+//! Generates bindings for the NT 4.0 DDK subsets that are enabled as features.
+//!
+//! Input: `NT_DDK_FARM`, a directory of lower-case header trees made by
+//! `farm.sh` from the DDK kit. Output: `$OUT_DIR/<subset>.rs`, and an import
+//! definition file `<subset>.def` in `NT_DDK_DEF_DIR` (default `$OUT_DIR`) that
+//! the image build feeds to LIB32 to make an import library. Nothing is written
+//! into the source tree.
+use std::{env, fs, path::PathBuf};
+
+struct Subset {
+    name: &'static str,
+    /// Header, relative to this crate's `subsets/`.
+    header: &'static str,
+    /// Farm directories to search, in order.
+    include: &'static [&'static str],
+    /// Regexes of the items to generate (their dependencies come along).
+    allow: &'static [&'static str],
+    /// Image the functions are imported from, for the `.def` file.
+    image: &'static str,
+}
+
+const SUBSETS: &[Subset] = &[
+    Subset {
+        name: "scsiport",
+        header: "scsiport.h",
+        include: &["inc", "storage", "crt"],
+        allow: &[
+            "ScsiPort.*", "SCSI_.*", "SRB_.*", "SP_.*", "SCSISTAT_.*", "SCSIOP_.*",
+            "PORT_CONFIGURATION_INFORMATION", "ACCESS_RANGE", "HW_.*", "PHW_.*",
+            "CDB", "INQUIRYDATA", "SENSE_DATA", "SCSI_REQUEST_BLOCK", "INTERFACE_TYPE",
+            "BUS_DATA_TYPE", "DMA_.*", "SCSI_PHYSICAL_ADDRESS", "SCSI_NOTIFICATION_TYPE",
+            "REQUEST_COMPLETE", "NEXT_.*", "RESET_.*", "SCSI_ADAPTER_.*", "SCSI_WMI.*",
+        ],
+        image: "scsiport.sys",
+    },
+    Subset {
+        name: "kernel",
+        header: "kernel.h",
+        include: &["inc", "crt"],
+        allow: &[
+            "DbgPrint", "NTSTATUS", "STATUS_.*", "DRIVER_OBJECT", "DEVICE_OBJECT", "IRP",
+            "UNICODE_STRING", "PHYSICAL_ADDRESS", "LARGE_INTEGER", "KeStallExecutionProcessor",
+            "Ke(Query|Flush).*", "Rtl(Init|Write|Query|Zero|Move|Fill).*", "Io(Create|Delete).*",
+            "Mm(Get|Map|Unmap).*", "ExAllocatePool.*", "ExFreePool", "POOL_TYPE",
+        ],
+        image: "ntoskrnl.exe",
+    },
+    Subset {
+        name: "hal",
+        header: "hal.h",
+        include: &["inc", "crt"],
+        // The structures a HAL reads and fills, and the kernel functions the DDK declares that it
+        // imports. The HAL's own exports (Hal*, Io*Adapter*) are defined by the HAL, not imported;
+        // KeBugCheckEx is in hal-common.
+        allow: &[
+            "_?KPCR", "_?KPRCB", "_?MDL", "_?TIME_FIELDS", "_?LARGE_INTEGER", "_?LOADER_PARAMETER_BLOCK",
+            "_?CONFIGURATION_COMPONENT_DATA", "_?CONFIGURATION_COMPONENT", "_?KINTERRUPT",
+            "_?KTRAP_FRAME", "_?DRIVE_LAYOUT_INFORMATION", "_?DEVICE_DESCRIPTION", "_?INTERFACE_TYPE",
+            "_?BUS_DATA_TYPE", "_?CM_RESOURCE_LIST", "_?PCI_COMMON_CONFIG", "_?HAL_DISPATCH",
+            "KeRegisterBugCheckCallback", "MmMapIoSpace", "ExAllocatePool", "ExFreePool",
+            "MmGetPhysicalAddress",
+        ],
+        image: "ntoskrnl.exe",
+    },
+];
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=NT_DDK_FARM");
+    println!("cargo:rerun-if-env-changed=NT_DDK_DEF_DIR");
+    println!("cargo:rerun-if-changed=build.rs");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let def_dir = env::var("NT_DDK_DEF_DIR").map(PathBuf::from).unwrap_or_else(|_| out.clone());
+
+    for s in SUBSETS {
+        if env::var_os(format!("CARGO_FEATURE_{}", s.name.to_uppercase())).is_none() {
+            continue;
+        }
+        let farm = PathBuf::from(env::var("NT_DDK_FARM").unwrap_or_else(|_| {
+            panic!("feature `{}` needs NT_DDK_FARM: run nt/ddk/farm.sh on the DDK kit", s.name)
+        }));
+        let header = manifest.join("subsets").join(s.header);
+        println!("cargo:rerun-if-changed={}", header.display());
+
+        let mut b = bindgen::Builder::default()
+            .header(header.to_str().unwrap())
+            .formatter(bindgen::Formatter::Prettyplease)
+            .use_core()
+            .ctypes_prefix("crate::ctypes")
+            .layout_tests(false)
+            .wrap_unsafe_ops(false)
+            .derive_default(true)
+            .generate_comments(false)
+            .default_enum_style(bindgen::EnumVariation::Consts)
+            .clang_args([
+                // Parse as MIPS o32 little-endian; the DDK's own switches follow.
+                "-target", "mipsel-unknown-linux-gnu", "-mcpu=mips3", "-fms-extensions",
+                "-fms-compatibility", "-fshort-wchar", "-Wno-everything", "-D_MIPS_=1",
+                "-D_M_MRX000=4000", "-DWIN32", "-D_WIN32", "-D__unaligned=", "-DSTRICT",
+                "-D_InterlockedIncrement=ddk_II", "-D_InterlockedDecrement=ddk_ID",
+                "-D_InterlockedExchange=ddk_IX", "-D_InterlockedExchangeAdd=ddk_IXA",
+                "-D_InterlockedCompareExchange=ddk_ICX",
+            ]);
+        for d in s.include {
+            b = b.clang_arg(format!("-I{}", farm.join(d).display()));
+        }
+        for a in s.allow {
+            b = b.allowlist_function(a).allowlist_type(a).allowlist_var(a);
+        }
+        let bindings = b.generate().unwrap_or_else(|_| panic!("bindgen failed for {}", s.name));
+        let rs = out.join(format!("{}.rs", s.name));
+        bindings.write_to_file(&rs).unwrap();
+        let text = fs::read_to_string(&rs).unwrap();
+
+        // The linker needs an import library for the functions. Take their
+        // names from the generated extern block.
+        let mut def = format!("NAME {}\nEXPORTS\n", s.image);
+        let mut in_extern = false;
+        let mut names: Vec<&str> = Vec::new();
+        for l in text.lines() {
+            if l.ends_with("extern \"C\" {") && !l.starts_with(' ') {
+                in_extern = true;
+            } else if l == "}" {
+                in_extern = false;
+            } else if in_extern {
+                if let Some(n) = l.trim().strip_prefix("pub fn ").and_then(|l| l.split('(').next()) {
+                    names.push(n);
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        for n in names {
+            def.push_str(n);
+            def.push('\n');
+        }
+        fs::create_dir_all(&def_dir).unwrap();
+        fs::write(def_dir.join(format!("{}.def", s.name)), def).unwrap();
+    }
+}

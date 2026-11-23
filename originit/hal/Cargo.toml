@@ -1,0 +1,18 @@
+[package]
+name = "hal"
+version = "0.0.0"
+edition = "2021"
+description = "OrigiNT hal.dll for the SGI Origin 200 and Origin 2000 (IP27, R10000)"
+
+[features]
+spike-model = ["ip27hw/spike-model"]
+
+[dependencies]
+hal-common = { path = "../../crates/hal-common" }
+ip27hw = { path = "../ip27hw" }
+
+[dev-dependencies]
+ip27hw = { path = "../ip27hw", features = ["rec"] }
+
+[target.'cfg(target_os = "none")'.dependencies]
+nt-bindings = { path = "../../crates/nt-bindings", features = ["hal"] }

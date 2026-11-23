@@ -1,0 +1,10 @@
+[package]
+name = "o2hw"
+version = "0.0.0"
+edition = "2021"
+description = "O2 register access: byte-order rule, MMIO backend, recording backend for host tests"
+
+[features]
+rec = []
+# wide registers arrive in the register's own byte order (the spike QEMU model), not swapped
+wide-native = []

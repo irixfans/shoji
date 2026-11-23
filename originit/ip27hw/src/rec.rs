@@ -1,0 +1,184 @@
+//! The host-test double: logs every operation and answers device reads from a register file,
+//! a queue of canned values or a virtual clock that drives the Hub real-time counter and CP0 Count.
+use crate::map::{self, pi};
+use crate::Backend;
+use std::collections::{BTreeMap, VecDeque};
+use std::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    IoRead { pa: u64, bytes: u8 },
+    IoWrite { pa: u64, bytes: u8, v: u64 },
+    Sync,
+    RamStore64 { addr: u32, v: u64 },
+    Cache { op: u8, addr: u32 },
+    Nops(u32),
+    SetStatus(u32),
+    TlbWrite { index: u32, hi: u32, lo0: u64, lo1: u64 },
+    SetCount(u32),
+    SetCompare(u32),
+}
+
+pub struct Recorder {
+    pub ops: Vec<Op>,
+    pub status: u32,
+    pub prid: u32,
+    pub wired: u32,
+    pub entry_hi: u32,
+    /// Device registers by physical address and the raw value a load returns.
+    pub regs: BTreeMap<u64, u64>,
+    queued: BTreeMap<u64, VecDeque<u64>>,
+    /// Virtual time in nanoseconds; every device read and Count read advances it by `step_ns`.
+    pub now_ns: u64,
+    pub step_ns: u64,
+    /// Count ticks per second; zero disables the clock model and `count` returns `count_fixed`.
+    pub count_hz: u64,
+    count_zero: u64,
+    pub count_fixed: u32,
+    /// When set, a read of the Hub RT counter returns the virtual clock at `RT_HZ`.
+    pub rt_clock: bool,
+}
+
+impl Default for Recorder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Recorder {
+    pub fn new() -> Self {
+        Recorder {
+            ops: Vec::new(),
+            status: 0x2000_0001,
+            prid: 0x0900,
+            wired: 5,
+            entry_hi: 0,
+            regs: BTreeMap::new(),
+            queued: BTreeMap::new(),
+            now_ns: 0,
+            step_ns: 250,
+            count_hz: 0,
+            count_zero: 0,
+            count_fixed: 0,
+            rt_clock: false,
+        }
+    }
+
+    /// A recorder whose RT counter and Count follow one clock, Count at `count_hz`.
+    pub fn with_clock(count_hz: u64) -> Self {
+        Recorder { count_hz, rt_clock: true, ..Self::new() }
+    }
+
+    pub fn queue(&mut self, pa: u64, raw: u64) {
+        self.queued.entry(pa).or_default().push_back(raw);
+    }
+
+    pub fn io_reads(&self) -> Vec<(u64, u8)> {
+        self.ops.iter().filter_map(|o| if let Op::IoRead { pa, bytes } = *o { Some((pa, bytes)) } else { None }).collect()
+    }
+
+    pub fn io_writes(&self) -> Vec<(u64, u8, u64)> {
+        self.ops.iter().filter_map(|o| if let Op::IoWrite { pa, bytes, v } = *o { Some((pa, bytes, v)) } else { None }).collect()
+    }
+
+    pub fn cache_ops(&self) -> Vec<(u8, u32)> {
+        self.ops.iter().filter_map(|o| if let Op::Cache { op, addr } = *o { Some((op, addr)) } else { None }).collect()
+    }
+
+    pub fn tlb_writes(&self) -> Vec<(u32, u32, u64, u64)> {
+        self.ops.iter().filter_map(|o| if let Op::TlbWrite { index, hi, lo0, lo1 } = *o { Some((index, hi, lo0, lo1)) } else { None }).collect()
+    }
+
+    fn tick(&mut self) {
+        self.now_ns += self.step_ns;
+    }
+
+    fn count_now(&self) -> u64 {
+        (self.now_ns as u128 * self.count_hz as u128 / 1_000_000_000) as u64
+    }
+}
+
+impl Backend for Recorder {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.ops.push(Op::IoRead { pa, bytes });
+        self.tick();
+        if let Some(v) = self.queued.get_mut(&pa).and_then(|q| q.pop_front()) {
+            return v;
+        }
+        if self.rt_clock && pa == map::HUB_PI + pi::RT_COUNT {
+            // the register is read byte-reversed by a little-endian CPU (rule::HUB_REG_SWAP)
+            let rt = (self.now_ns as u128 * pi::RT_HZ as u128 / 1_000_000_000) as u64;
+            return if crate::rule::HUB_REG_SWAP { rt.swap_bytes() } else { rt };
+        }
+        let v = self.regs.get(&pa).copied().unwrap_or(0);
+        match bytes {
+            1 => v & 0xff,
+            2 => v & 0xffff,
+            4 => v & 0xffff_ffff,
+            _ => v,
+        }
+    }
+
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.ops.push(Op::IoWrite { pa, bytes, v });
+        self.regs.insert(pa, v);
+    }
+
+    fn sync(&mut self) {
+        self.ops.push(Op::Sync);
+    }
+
+    fn ram_store64(&mut self, addr: u32, v: u64) {
+        self.ops.push(Op::RamStore64 { addr, v });
+    }
+
+    fn cache(&mut self, op: u8, addr: u32) {
+        self.ops.push(Op::Cache { op, addr });
+    }
+
+    fn nops(&mut self, n: u32) {
+        self.ops.push(Op::Nops(n));
+    }
+
+    fn status(&mut self) -> u32 {
+        self.status
+    }
+
+    fn set_status(&mut self, v: u32) {
+        self.ops.push(Op::SetStatus(v));
+        self.status = v;
+    }
+
+    fn prid(&mut self) -> u32 {
+        self.prid
+    }
+
+    fn wired(&mut self) -> u32 {
+        self.wired
+    }
+
+    fn entry_hi(&mut self) -> u32 {
+        self.entry_hi
+    }
+
+    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u64, lo1: u64) {
+        self.ops.push(Op::TlbWrite { index, hi, lo0, lo1 });
+    }
+
+    fn count(&mut self) -> u32 {
+        self.tick();
+        if self.count_hz == 0 {
+            return self.count_fixed;
+        }
+        self.count_now().wrapping_sub(self.count_zero) as u32
+    }
+
+    fn set_count(&mut self, v: u32) {
+        self.ops.push(Op::SetCount(v));
+        self.count_zero = self.count_now().wrapping_sub(v as u64);
+    }
+
+    fn set_compare(&mut self, v: u32) {
+        self.ops.push(Op::SetCompare(v));
+    }
+}

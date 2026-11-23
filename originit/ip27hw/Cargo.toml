@@ -1,0 +1,10 @@
+[package]
+name = "ip27hw"
+version = "0.0.0"
+edition = "2021"
+description = "Origin 200 and 2000 register access: the KX window, byte-order rules, MMIO backend, recording backend for host tests"
+
+[features]
+rec = []
+# Run against the QEMU Origin 200 spike branch, which predates the Bridge little-endian change.
+spike-model = []

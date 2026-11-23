@@ -1,0 +1,5 @@
+[workspace]
+resolver = "2"
+members = ["crates/nt-bindings"]
+# tools/toolchain/rust-driver is the spike crate, built by its own script
+exclude = ["tools"]

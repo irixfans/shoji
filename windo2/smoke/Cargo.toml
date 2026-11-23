@@ -1,0 +1,5 @@
+[package]
+name = "smoke"
+version = "0.0.0"
+edition = "2021"
+description = "windo2 smoke driver: loads under NT, records that it ran, forces an exception"

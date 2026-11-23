@@ -5,7 +5,7 @@ RUN dpkg --add-architecture i386 \
  && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       wine wine32 wine64 p7zip-full python3-pefile clang llvm lld binutils-multiarch xvfb xauth cabextract \
-      curl ca-certificates mtools dosfstools genisoimage \
+      curl ca-certificates mtools dosfstools genisoimage libclang-dev \
  && rm -rf /var/lib/apt/lists/*
 ENV WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/wine
 
@@ -22,3 +22,12 @@ RUN curl -fsSL -o /tmp/rustup-init \
  && rm /tmp/rustup-init \
  && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
 ENV RUSTUP_TOOLCHAIN=$RUST_NIGHTLY
+
+# bindgen reads the DDK headers at build time (windo2/gen-bindings.sh); libclang comes with clang above.
+RUN cargo install bindgen-cli --locked --version 0.73.2 --root /usr/local/cargo \
+ && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
+ && chmod -R a+rwX "$CARGO_HOME"
+
+# hivex edits NT registry hives offline (windo2/guest-patch.sh).
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libhivex-bin \
+ && rm -rf /var/lib/apt/lists/*

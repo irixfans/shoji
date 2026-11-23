@@ -1,0 +1,16 @@
+[package]
+name = "nt-bindings"
+version = "0.0.0"
+edition = "2021"
+description = "NT 4.0 DDK bindings generated at build time from the kit headers; nothing from the DDK is committed"
+build = "build.rs"
+
+[features]
+default = []
+# One feature per subset; README.md says how to add one.
+kernel = []
+scsiport = []
+hal = []
+
+[build-dependencies]
+bindgen = "0.72"
