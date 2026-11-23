@@ -39,6 +39,11 @@ O2_TIME = [(0x14000038, 0x14000038), (0x1F340000, 0x1F340000)] + [
     (0x1F3A0007 + 0x100 * n,) * 2 for n in range(11)]
 
 
+# What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
+# DS1685 flag register and the two clocks.
+O2_IDLE_POLLS = {0x1F320018, 0x1F320038, 0x1F3A0C07, 0x14000038, 0x1F340000}
+
+
 # Regions that stand in for RAM: the R10000 model serves the cache-resident
 # stack as a device, so its loads and stores are RAM traffic, not requests.
 RAM_DEVICES = {"r10k-staged-lines"}
@@ -59,7 +64,10 @@ def raw(path):
         if header.get("schema") not in SCHEMAS:
             raise SystemExit(f"{path}: not a prom-trace file")
         for line in f:
-            rec = json.loads(line)
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                return      # a run cut short ends in a partial line
             if rec.get("k") == "end":
                 return
             yield rec
@@ -76,6 +84,20 @@ def until_outside(records, window=LOADER):
     for rec in records:
         if rec["k"] == "tb" and not lo <= num(rec["va"]) & 0xFFFFFFFF < hi:
             return
+        yield rec
+
+
+def until_idle(records, polls=O2_IDLE_POLLS):
+    """Records up to the last one that is not a read of `polls`: a machine waiting for input makes
+    a number of those reads that depends on how long it was left, which the two builds do not share."""
+    held = []
+    for rec in records:
+        # A block record is no request: a new block run while polling does not end the wait.
+        if rec["k"] in ("tb", "xseg") or (rec["k"] == "io" and rec["d"] == "r" and num(rec["pa"]) in polls):
+            held.append(rec)
+            continue
+        yield from held
+        held = []
         yield rec
 
 
@@ -164,10 +186,33 @@ def agree(a, b):
     return len(a) == len(b) and all(x == y or None in (x, y) for x, y in zip(a, b))
 
 
+TIMER_PA = 0x14000038
+
+
+def fold_delayed_polls(reqs):
+    """A poll that waits between reads (read, timer write, timer reads, read again) is one read,
+    like fold_polls': how many times it loops depends on timing. The timer writes must agree."""
+    reqs = list(reqs)
+    out, i = [], 0
+    while i < len(reqs):
+        r = reqs[i]
+        out.append(r)
+        if r.key[0] == "r" and i + 1 < len(reqs):
+            write = reqs[i + 1].key
+            while (i + 3 < len(reqs) and reqs[i + 1].key == write and write[0] == "w" and write[3] == TIMER_PA
+                   and reqs[i + 2].key[0] == "r" and reqs[i + 2].key[3] == TIMER_PA
+                   and reqs[i + 3].key == r.key):
+                i += 3
+                out[-1] = reqs[i]
+        i += 1
+    return out
+
+
 def fold_polls(reqs):
     """Consecutive reads of one register are one request: a status poll runs until a
     condition holds and the number of reads depends on timing, which the two builds
     do not share. The value read stays diagnostic, as for every read."""
+    reqs = fold_delayed_polls(reqs)
     prev = None
     for r in reqs:
         if prev is not None and r.key == prev.key and r.key[0] == "r" and r.wait is None and prev.wait is None:
@@ -297,8 +342,9 @@ def cmd_diff(args):
     status = 0
     cut = until_outside if args.to_post1 else (lambda r: r)
     skips = load_skips(args.allow) if args.allow else ([], [])
-    a = fold_polls(requests(cut(drop_skipped(raw(args.stock), skips))))
-    b = fold_polls(requests(cut(raw(args.ours))))
+    tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
+    a = fold_polls(requests(cut(drop_skipped(tail(raw(args.stock)), skips))))
+    b = fold_polls(requests(cut(tail(raw(args.ours)))))
     seen = collections.deque(maxlen=4)
     n, bad = 0, 0
     diag = 0
@@ -307,8 +353,8 @@ def cmd_diff(args):
             print(f"requests: first divergence at request {n}")
             for t in seen:
                 print("   ", t)
-            print(f"  stock {x.text}   (pc {x.pc:#x})")
-            print(f"  ours  {y.text}   (pc {y.pc:#x})")
+            print(f"  stock {x.text}   (pc {x.pc:#x}, record {x.n})")
+            print(f"  ours  {y.text}   (pc {y.pc:#x}, record {y.n})")
             if agree(x.key, y.key):
                 print(f"  wait: stock {x.wait}, ours {y.wait}")
             bad = n
@@ -495,6 +541,8 @@ def main():
     s.add_argument("--whole-run", action="store_true",
                    help="with --ram, compare stores to the end of the traces")
     s.add_argument("--allow", help="divergence list")
+    s.add_argument("--until-idle", action="store_true",
+                   help="end both traces at the last request that is not an input poll (a graphical console)")
     s.set_defaults(fn=cmd_diff)
     s = sub.add_parser("files")
     s.add_argument("stock")

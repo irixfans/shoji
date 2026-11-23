@@ -49,6 +49,35 @@ class Requests(unittest.TestCase):
         self.assertEqual(reqs([io("w", "0xff8", "0x1", dev="r10k-staged-lines")]), [])
 
 
+class Idle(unittest.TestCase):
+    def test_trailing_input_polls_are_dropped_and_earlier_ones_kept(self):
+        poll = io("r", "0x1f320018", "0x0")
+        recs = [poll, io("w", "0x20", "0x3"), poll, poll, io("r", "0x1f3a0c07", "0x0", w=1)]
+        self.assertEqual(list(p.until_idle(recs)), recs[:2])
+
+    def test_a_block_record_among_the_trailing_polls_does_not_end_the_wait(self):
+        poll = io("r", "0x1f320018", "0x0")
+        recs = [io("w", "0x20", "0x3"), poll, {"k": "tb", "va": "0x81000000", "pa": "0x1000000", "len": 4}, poll]
+        self.assertEqual(list(p.until_idle(recs)), recs[:1])
+
+    def test_a_trace_that_never_idles_is_unchanged(self):
+        recs = [io("w", "0x20", "0x3"), io("r", "0x30", "0x1")]
+        self.assertEqual(list(p.until_idle(recs)), recs)
+
+
+class DelayedPolls(unittest.TestCase):
+    def poll(self, n):
+        out = [io("r", "0x50", "0x1")]
+        for _ in range(n):
+            out += [io("w", "0x14000038", "0x0"), io("r", "0x14000038", "0x5", rep=3, last="0x9"), io("r", "0x50", "0x1")]
+        return list(p.fold_polls(reqs(out + [io("w", "0x60", "0x2")])))
+
+    def test_a_poll_with_delays_is_one_read_whatever_its_length(self):
+        a, b = self.poll(2), self.poll(7)
+        self.assertEqual([r.key for r in a], [r.key for r in b])
+        self.assertEqual(len(a), 2)
+
+
 class TimeRegisters(unittest.TestCase):
     def test_reads_split_across_plugin_records_are_one_wait(self):
         # The plugin starts a new record at a fixed instruction count, so a

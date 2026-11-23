@@ -7,6 +7,7 @@
 
     scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
                 [--limit N] [--stop-text TEXT | --stop-ic N] [--ram] [--tb]
+                [--screendump NAME]
 
 Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
@@ -69,6 +70,10 @@ def main() -> int:
     ap.add_argument("--ram", action="store_true", help="also record RAM stores")
     ap.add_argument("--tb", action="store_true", help="record each block's first run")
     ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--idle-timeout", type=int, default=120,
+                    help="seconds the trace may stop growing before the run counts as stalled")
+    ap.add_argument("--screendump", metavar="NAME",
+                    help="take a QMP screendump (a .ppm name) at the end record, into --out")
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
     a = ap.parse_args()
@@ -115,12 +120,26 @@ def main() -> int:
     print("run", run, flush=True)
 
     deadline = time.time() + a.timeout
+    stalled, last_size, last_move = False, -1, time.time()
     while not tail_has_end(trace):
-        if time.time() > deadline:
-            subprocess.run([str(a.origami / "tools" / "origami"), "stop", run])
-            print("timed out without an end record", file=sys.stderr)
-            return 1
+        size = trace.stat().st_size if trace.exists() else 0
+        if size != last_size:
+            last_size, last_move = size, time.time()
+        if time.time() > deadline or time.time() - last_move > a.idle_timeout:
+            # A build that reached code it does not have yet spins with no requests: keep what it wrote.
+            print("no end record: the run %s; keeping the partial trace" %
+                  ("timed out" if time.time() > deadline else "stalled"), file=sys.stderr)
+            stalled = True
+            break
         time.sleep(POLL_SECONDS)
+    if a.screendump:
+        shot = subprocess.run([str(a.origami / "tools" / "origami"), "screendump", run,
+                               "--no-wake", a.screendump], capture_output=True, text=True)
+        shot_file = run_dir / a.screendump
+        if shot.returncode or not shot_file.exists():
+            print("screendump failed", shot.stdout, shot.stderr, file=sys.stderr)
+        else:
+            shutil.copyfile(shot_file, a.out / a.screendump)
     subprocess.run([str(a.origami / "tools" / "origami"), "qmp", run, "quit"],
                    capture_output=True)
     for _ in range(120):
@@ -155,8 +174,8 @@ def main() -> int:
         "run_json": {k: run_json.get(k) for k in ("machine", "cpu", "clock", "qemu_args")},
     }
     (a.out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print("done", a.out, flush=True)
-    return 0
+    print("done", a.out, "(partial: no end record)" if stalled else "", flush=True)
+    return 2 if stalled else 0
 
 
 if __name__ == "__main__":
