@@ -416,8 +416,8 @@ console). A big-endian stage loaded on it can hand over to a little-endian stage
    little-endian words (the platform configuration data), clears `SYS_END` with a big-endian read-modify-write (B4), writes
    back all cached lines, prints a marker line on the console and stops.
 2. **Restart.** The harness (`tools/launcher nt run`) waits for the marker line and a QMP stop, sets the model's emulator-only
-   property that restarts the CPUs little-endian at an entry address in RAM (spike: `x-restart-little-endian`, with the
-   translated-block flush), then resumes. The guest cannot trigger it: a guest-writable register would invent hardware. The
+   properties that restart the CPUs little-endian at an entry address in RAM (landed: `x-cpu-byte-order` and
+   `x-restart-entry`, QEMU `bee53b3eb8f`, with the translated-block flush), then resumes. The guest cannot trigger it: a guest-writable register would invent hardware. The
    entry address replaces the reset vector, so the PROM image is not patched.
 3. **Little-endian stage.** For bring-up this is the development-only ARC loader (shoji branch `devarc`, in progress, never
    shipped); this design requires of it, on this machine: the polled IOC3 console, a polled **ISP1040 driver**, an MBR
@@ -437,9 +437,9 @@ the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md), which removes th
 1. **Bridge little-endian mode** per section 2 (B1 to B7), with non-palindromic tests at every width through an I/O-mode and
    a memory-mode device window, a configuration dword and the ISP1040 mailbox; a log line naming any ISP mailbox command the
    model rejects.
-2. **Emulator-only restart of the CPUs little-endian** with the translated-block flush (the spike's
-   `x-restart-little-endian`) as a reviewed machine option with an optional entry address, documented as not hardware.
-   Starting little-endian from reset (`x-little-endian`, spike) is the long-term path.
+2. **Emulator-only restart of the CPUs little-endian** with the translated-block flush, as a reviewed machine option with
+   an optional entry address, documented as not hardware: landed as `x-cpu-byte-order` and `x-restart-entry` (QEMU
+   `bee53b3eb8f`). Starting little-endian from reset is the long-term path.
 3. **A decision on Hub and Crossbow 64-bit registers for a little-endian CPU** (value-preserving or byte-reversed); OrigiNT
    works with either.
 4. **PCI option cards on `origin200`** (`-device` of `pcnet`, `tulip`, `VGA`, `bochs-display` at devices 5 to 7; not tried),
