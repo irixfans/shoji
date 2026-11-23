@@ -65,13 +65,22 @@ pub const EXTENDED: [u32; SLOT_WORDS] = [
 ];
 
 /// `KeFillLargeEntryTb` of build 1381: the CP0 writes up to its `tlbwi`, the two EntryLo moves among them.
+/// It sits at one address in NTOSKRNL.EXE and at another in NTKRNLMP.EXE (both loaded at 0x80060000).
 pub const LARGE_SITE: u32 = 0x8010_4078;
+pub const LARGE_SITE_MP: u32 = 0x8012_0480;
 const LARGE_STOCK: [u32; 7] = [0x40855000, 0x40862800, 0x40870000, 0x40881000, 0x40891800, 0, 0x42000002];
 /// The `nop` before the `tlbwi`, where the stub returns.
+#[cfg(test)]
 const LARGE_RESUME: u32 = LARGE_SITE + 4 * 5;
 
+/// The stub for the routine at `site`.
+pub const LARGE_FILL: [u32; 20] = large_fill(LARGE_SITE);
+pub const LARGE_FILL_MP: [u32; 20] = large_fill(LARGE_SITE_MP);
+
 /// Replaces the two EntryLo moves: the rule for t0 and t1, with t3 and t4 as scratch (only t2 and ra are live).
-pub const LARGE_FILL: [u32; 20] = [
+const fn large_fill(site: u32) -> [u32; 20] {
+    let resume = site + 4 * 5;
+    [
     0x00085880, // sll    t3, t0, 2
     0x05610006, // bgez   t3, +6
     0x3c0c2000, // lui    t4, 0x2000
@@ -90,9 +99,10 @@ pub const LARGE_FILL: [u32; 20] = [
     0x35290038, // ori    t1, t1, 0x38
     0x39290028, // xori   t1, t1, 0x28
     0x40a91800, // dmtc0  t1, EntryLo1
-    0x08000000 | (LARGE_RESUME & 0x0fff_ffff) >> 2, // j LARGE_RESUME
+    0x08000000 | (resume & 0x0fff_ffff) >> 2, // j resume
     0x00000000, // nop
-];
+    ]
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -127,20 +137,25 @@ pub fn install<B: Backend>(b: &mut B, g: &Geometry) -> Outcome {
 
 /// Points `KeFillLargeEntryTb` at `stub`, a copy of [`LARGE_FILL`] in the HAL's image.
 pub fn install_large<B: Backend>(b: &mut B, g: &Geometry, stub: u32) -> Outcome {
+    install_large_at(b, g, LARGE_SITE, stub)
+}
+
+/// The same for the routine at `site`, with a copy of the stub made for it.
+pub fn install_large_at<B: Backend>(b: &mut B, g: &Geometry, site: u32, stub: u32) -> Outcome {
     for (i, w) in LARGE_STOCK.iter().enumerate() {
-        if b.ram_load32(LARGE_SITE + 4 * i as u32) != *w {
+        if b.ram_load32(site + 4 * i as u32) != *w {
             return Outcome::Unknown(i);
         }
     }
-    if (stub ^ LARGE_SITE) >> 28 != 0 || stub % 4 != 0 {
+    if (stub ^ site) >> 28 != 0 || stub % 4 != 0 {
         return Outcome::Unknown(LARGE_STOCK.len());
     }
     let jump = 0x0800_0000 | (stub & 0x0fff_ffff) >> 2;
     // doubleword stores: the `a3` move (kept) and the jump, then the nop that fills its delay slot
     // and the one after it (kept)
-    b.ram_store64(LARGE_SITE + 4 * 2, LARGE_STOCK[2] as u64 | (jump as u64) << 32);
-    b.ram_store64(LARGE_SITE + 4 * 4, 0);
-    flush(b, g, LARGE_SITE + 4 * 2, LARGE_SITE + 4 * 6);
+    b.ram_store64(site + 4 * 2, LARGE_STOCK[2] as u64 | (jump as u64) << 32);
+    b.ram_store64(site + 4 * 4, 0);
+    flush(b, g, site + 4 * 2, site + 4 * 6);
     flush(b, g, stub, stub + 4 * LARGE_FILL.len() as u32);
     Outcome::Installed
 }
@@ -395,6 +410,22 @@ mod tests {
         let ops = r.cache_ops();
         assert!(ops.iter().any(|o| o.0 == HIT_INVALIDATE_I && o.1 == 0x8010_4080), "the patched line");
         assert!(ops.iter().any(|o| o.0 == HIT_INVALIDATE_I && (stub & !63) == o.1), "the stub's line");
+    }
+
+    #[test]
+    fn the_multiprocessor_kernels_routine_is_patched_where_it_is_and_resumes_there() {
+        let mut r = Recorder::new();
+        for (i, w) in LARGE_STOCK.iter().enumerate() {
+            r.ram.insert(LARGE_SITE_MP + 4 * i as u32, *w);
+        }
+        let stub = 0x8019_1230;
+        assert_eq!(install_large_at(&mut r, &Geometry::r10000(0), LARGE_SITE_MP, stub), Outcome::Installed);
+        assert_eq!(r.ram[&(LARGE_SITE_MP + 12)], 0x0800_0000 | (stub & 0x0fff_ffff) >> 2);
+        assert_eq!(LARGE_FILL_MP[18], 0x0800_0000 | ((LARGE_SITE_MP + 20) & 0x0fff_ffff) >> 2, "back to the nop before its tlbwi");
+        assert_eq!(&LARGE_FILL_MP[..18], &LARGE_FILL[..18], "the same rule");
+        // the uniprocessor kernel's address holds nothing of the routine here
+        let mut r = Recorder::new();
+        assert_eq!(install_large(&mut r, &Geometry::r10000(0), stub), Outcome::Unknown(0));
     }
 
     #[test]

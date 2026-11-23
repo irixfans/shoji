@@ -65,6 +65,7 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Ipi) => {
                 let cpu = pcr().Number as u8;
                 if irq::take_ipi(&mut b, cpu) {
+                    crate::exports::sync_io_pair();
                     KeIpiInterrupt(frame);
                 } else {
                     break;
@@ -80,7 +81,11 @@ static mut TICKS: u32 = 0;
 
 unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     let s = crate::exports::state();
-    s.clock.tick(b);
+    if pcr().Number == 0 {
+        s.clock.tick(b);
+    } else {
+        s.clock_b.tick(b);
+    }
     #[cfg(any(feature = "tick-log", feature = "trace"))]
     {
         TICKS += 1;

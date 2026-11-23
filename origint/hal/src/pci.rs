@@ -99,7 +99,7 @@ const ENTRY_IO: u64 = 0x17 | (1 << 62);
 /// Port I/O for stock miniports: two 4 KiB pages of PCI I/O space, wired at `IO_PAIR_VA`.
 /// `ScsiPortGetDeviceBase` returns the address `HalTranslateBusAddress` gives when the address
 /// space comes back non-zero, so a port is a plain pointer into this pair.
-#[derive(Default)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct IoPair {
     pages: [Option<u32>; 2],
 }
@@ -120,6 +120,19 @@ impl IoPair {
             }
         };
         Some(IO_PAIR_VA + i as u32 * PAGE + (addr & (PAGE - 1)))
+    }
+
+    /// Writes the wired entry again, for a processor that started after the pages were set.
+    pub fn replay<B: Backend>(&self, b: &mut B, w: &mut Windows) {
+        let lo = |pa: u64| ((pa >> 12) << 6) | ENTRY_IO;
+        let mut lo_of = [ENTRY_G; 2];
+        for (i, page) in self.pages.iter().enumerate() {
+            if let Some(page) = page {
+                let pa = w.physical(b, *page, Space::Io).expect("a wired page keeps its window");
+                lo_of[i] = lo(pa);
+            }
+        }
+        b.tlb_write_indexed(IO_ENTRY, IO_PAIR_VA, lo_of[0], lo_of[1]);
     }
 
     fn write<B: Backend>(&self, b: &mut B, w: &mut Windows, new: usize, new_pa: u64) {

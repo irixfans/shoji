@@ -36,7 +36,7 @@ IOC3 UART. Every export not built yet stops the machine with bug check `0x4f5249
 its ordinal as parameter 1: the adapter-less DMA calls, environment variables (the PROM's checksum
 rule is unread).
 
-Not run: the cache-error vector (QEMU models no caches), SMP, the calendar clock on the model.
+Not run: the cache-error vector (QEMU models no caches), the calendar clock on the model.
 A PCI display needs a card: QEMU's `VGA` in option slot 5 (devarc feature `display5`). Stock
 `vga.sys` probes the legacy VGA ports and never sets a mode here, and without a card its first port
 read is a bus error; `video/` is `originfb.sys`, a miniport for the card's linear frame buffer under
@@ -46,6 +46,13 @@ the refill extension, `hal/src/refill.rs`: `HalTranslateBusAddress` marks such a
 address bit 35, and the kernel's refills and its large-entry routine give a marked page the I/O
 attribute. Each patch is checked against the words of NTOSKRNL.EXE build 1381 and skipped, with a
 console line, if they differ.
+
+## Two processors
+
+`KERNEL_MP=1` in `guest/bigdisk.sh` installs `NTKRNLMP.EXE` as the kernel; with `DEVARC_SMP=2` (QEMU `-smp 2`) the
+second processor parks in devarc and `HalStartNextProcessor` starts it. The HAL gives it its own clock and IPI mask
+once it idles (the kernel rebuilds its interrupt table after `HalInitializeProcessor`), and a change to the wired port
+pair on one processor is sent to the other as an IPI.
 
 ## Guest run under devarc
 

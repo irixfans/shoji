@@ -6,6 +6,7 @@
 # a hive grown by a new bin is "corrupt" to osloader.
 # DISABLE_SERVICES="Serial ..." sets those services' Start to 4 (disabled), for drivers whose hardware this
 # machine's tree describes but does not have.
+# KERNEL_MP=1 boots the multiprocessor kernel, NTKRNLMP.EXE, as ntoskrnl.exe.
 # KBD_SYS=file installs that keyboard and mouse port driver in place of i8042prt.sys, whose service
 # (group "Keyboard Port") the install already has; the IOC3 has no 8042.
 # Runs in the toolchain image (mtools, hivex, cabextract, 7z). Writes OUTDIR/big.img, an MBR disk
@@ -31,7 +32,8 @@ for p in 1 2; do eval n=\$P$p; dd if=/dev/zero of="$w/p$p.img" bs=512 count=$n 2
 mformat -i "$w/p1.img" -T $P1 -h 4 -s 32 -c 4 -v SYSTEM ::
 mformat -i "$w/p2.img" -T $P2 -h 4 -s 32 -c 4 -v NTBOOT ::
 mmd -i "$w/p1.img" ::/os ::/os/winnt40
-7z e -y -o"$w" "$iso" MIPS/OSLOADER.EX_ MIPS/NTOSKRNL.EXE MIPS/VGAOEM.FON MIPS/QL10WNT.SYS >/dev/null
+7z e -y -o"$w" "$iso" MIPS/OSLOADER.EX_ MIPS/NTOSKRNL.EXE MIPS/NTKRNLMP.EXE MIPS/VGAOEM.FON MIPS/QL10WNT.SYS >/dev/null
+[ -z "${KERNEL_MP:-}" ] || cp "$w/NTKRNLMP.EXE" "$w/NTOSKRNL.EXE"
 (cd "$w" && cabextract -q OSLOADER.EX_)
 mcopy -i "$w/p1.img" "$w/osloader.exe" ::/os/winnt40/osloader.exe
 mcopy -i "$w/p1.img" "$hal" ::/os/winnt40/hal.dll
