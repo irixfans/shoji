@@ -34,6 +34,28 @@ const SUBSETS: &[Subset] = &[
         image: "scsiport.sys",
     },
     Subset {
+        name: "ndis",
+        header: "ndis.h",
+        include: &["inc", "network", "crt"],
+        allow: &[
+            "Ndis.*", "NDIS_.*", "PNDIS_.*", "NDIS30_.*", "W_.*", "Eth.*", "OID_.*", "MDL",
+            "PMDL", "CM_.*", "CmResourceType.*", "NdisMedium.*", "NdisHardware.*",
+            "NdisInterface.*", "NdisInterrupt.*", "K_NDIS_.*", "MDL_.*", "ETH_.*",
+        ],
+        image: "ndis.sys",
+    },
+    Subset {
+        name: "videoport",
+        header: "videoport.h",
+        include: &["inc", "video", "crt"],
+        allow: &[
+            "VideoPort.*", "VIDEO_.*", "PVIDEO_.*", "VP_.*", "PVP_STATUS", "STATUS_BLOCK",
+            "PSTATUS_BLOCK", "MINIPORT_.*", "PMINIPORT_.*", "K_IOCTL_VIDEO_.*", "ERROR_.*",
+            "NO_ERROR", "INTERFACE_TYPE", "PHYSICAL_ADDRESS", "VIDEO_DEVICE_DATA_TYPE",
+        ],
+        image: "videoprt.sys",
+    },
+    Subset {
         name: "kernel",
         header: "kernel.h",
         include: &["inc", "crt"],
@@ -42,6 +64,9 @@ const SUBSETS: &[Subset] = &[
             "UNICODE_STRING", "PHYSICAL_ADDRESS", "LARGE_INTEGER", "KeStallExecutionProcessor",
             "Ke(Query|Flush).*", "Rtl(Init|Write|Query|Zero|Move|Fill).*", "Io(Create|Delete).*",
             "Mm(Get|Map|Unmap).*", "ExAllocatePool.*", "ExFreePool", "POOL_TYPE",
+            "KeInitializeDpc", "KeInitializeSpinLock", "KeInitializeTimerEx", "KeSetTimerEx",
+            "KeCancelTimer", "KeAcquireSpinLock.*", "KeReleaseSpinLock.*", "KDPC", "KTIMER",
+            "KSPIN_LOCK", "KIRQL", "TIMER_TYPE", "CM_.*", "CmResourceType.*",
         ],
         image: "ntoskrnl.exe",
     },

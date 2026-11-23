@@ -1,0 +1,15 @@
+[package]
+name = "hal"
+version = "0.0.0"
+edition = "2021"
+description = "Windy halwindy.dll for the SGI Indy (IP24) and Indigo2 (IP22), R4x00"
+
+[dependencies]
+hal-common = { path = "../../crates/hal-common" }
+ip22hw = { path = "../../crates/ip22hw" }
+
+[dev-dependencies]
+ip22hw = { path = "../../crates/ip22hw", features = ["rec"] }
+
+[target.'cfg(target_os = "none")'.dependencies]
+nt-bindings = { path = "../../crates/nt-bindings", features = ["hal"] }

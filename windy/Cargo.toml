@@ -1,0 +1,10 @@
+[workspace]
+members = ["hal", "scsi", "net", "video"]
+# the miniport builds only for the NT target
+default-members = ["hal"]
+resolver = "2"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1

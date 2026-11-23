@@ -21,6 +21,20 @@ Each machine port lives in its own directory as its code lands:
 | `windy` | Indy and Indigo2 (IP24, IP22) |
 | `windigo` | Indigo (IP20) |
 
+| Path | Holds |
+|---|---|
+| `crates/nt-bindings` | NT 4.0 DDK bindings generated at build time from the kit headers ([README](crates/nt-bindings/README.md)) |
+| `crates/ip22hw` | Indy and Indigo2 register access and host-testable device logic (MC, IOC, INT3, RTC, caches, HPC3 SCSI and Ethernet DMA, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map) |
+| `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
+| `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
+| `windy/scsi` | the Indy's ScsiPort miniport, `wdhpc3.sys` |
+| `windy/net` | the Indy's NDIS miniport, `seeqhpc3.sys` |
+| `windy/video` | the Indy's VideoPort miniport for Newport, `newport.sys` |
+
+Host tests: `cargo test` in a checkout runs the `ip22hw` tests. The driver
+images are built in the toolchain container by `windy/scsi/build.sh`,
+`windy/net/build.sh` and `windy/video/build.sh`.
+
 `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
 compiler exists, so a compiler writes a mipsel object, and the NT 3.5 SDK's
 `LINK32.EXE` links it under Wine. rustc (LLVM 23) writes Microsoft MIPS COFF

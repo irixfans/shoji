@@ -1,0 +1,6 @@
+# The firmware targets are MIPS IV with 32-bit registers (-gp64 in the json):
+# with 64-bit registers LLVM passes an i64 in one register, not the o32 ABI.
+# The target comes from windo2/toolchain/build.sh, one per byte order.
+[unstable]
+build-std = ["core", "compiler_builtins"]
+json-target-spec = true

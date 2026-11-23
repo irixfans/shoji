@@ -1,0 +1,12 @@
+[package]
+name = "ip22hw"
+version = "0.0.0"
+edition = "2021"
+description = "Indy and Indigo2 register access and host-testable device logic: MC, HPC3 SCSI and Ethernet DMA, IOC and INT3, RTC, caches, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# The recording backend, for the HAL's host tests.
+rec = []

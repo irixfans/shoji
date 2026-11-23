@@ -11,6 +11,8 @@ default = []
 kernel = []
 scsiport = []
 hal = []
+ndis = []
+videoport = []
 
 [build-dependencies]
 bindgen = "0.72"

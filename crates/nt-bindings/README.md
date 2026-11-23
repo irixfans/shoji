@@ -5,7 +5,9 @@ headers are read from a kit you supply; no Microsoft header, library or
 generated output is ever committed.
 
 Each subset is a cargo feature: `kernel` (the `ntddk.h` slice drivers use),
-`scsiport` (the miniport interface) and `hal` (the structures and kernel imports a HAL uses) exist. NDIS and VideoPort are next.
+`scsiport` (the ScsiPort miniport interface), `hal` (the structures and kernel
+imports a HAL uses), `ndis` (NDIS 3.0 miniports, with the OIDs) and `videoport`
+(video miniports under `videoprt.sys`) exist.
 
 ## Using it
 
@@ -46,6 +48,12 @@ bindings; bindgen parses the headers as little-endian MIPS o32.
    `windy/scsi/src/lib.rs` has the pattern. The bindings compile on the host
    with host layouts, so the assertions only run in the MIPS build.
 5. Add the subset's expected imports to the driver's image check.
+
+Macros do not survive bindgen: in the DDK's non-x86 builds `NdisQueryBuffer`,
+`NdisMEthIndicateReceive` and friends are macros over `MDL` and `NDIS_MINIPORT_BLOCK`
+fields, so a driver writes the same few lines itself. `NDIS_STATUS_*` are cast
+macros; `subsets/ndis.h` runs them through an anonymous enum, which clang
+evaluates, and they come out as `K_NDIS_STATUS_*`.
 
 Variadic functions (`ScsiPortNotification`, `NdisWriteErrorLogEntry`) come out
 as C-variadic externs, which Rust can call. Calling-convention equivalence with

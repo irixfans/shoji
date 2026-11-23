@@ -26,6 +26,11 @@ pub mod scsiport {
     include!(concat!(env!("OUT_DIR"), "/scsiport.rs"));
 }
 
+#[cfg(feature = "videoport")]
+pub mod videoport {
+    include!(concat!(env!("OUT_DIR"), "/videoport.rs"));
+}
+
 #[cfg(feature = "kernel")]
 pub mod kernel {
     include!(concat!(env!("OUT_DIR"), "/kernel.rs"));
@@ -34,4 +39,9 @@ pub mod kernel {
 #[cfg(feature = "hal")]
 pub mod hal {
     include!(concat!(env!("OUT_DIR"), "/hal.rs"));
+}
+
+#[cfg(feature = "ndis")]
+pub mod ndis {
+    include!(concat!(env!("OUT_DIR"), "/ndis.rs"));
 }

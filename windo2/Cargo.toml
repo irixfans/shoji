@@ -1,9 +1,21 @@
 [workspace]
-members = ["o2hw", "hal", "ps2", "smoke"]
-# smoke is a driver: it builds only for the NT target
+members = ["o2hw", "hal", "ps2", "smoke", "hello"]
+# smoke is a driver and hello is firmware: they build only for their own targets
 default-members = ["o2hw", "hal", "ps2"]
 resolver = "2"
 
 [profile.release]
 panic = "abort"
 opt-level = 2
+
+# The firmware builds (toolchain/build.sh) use this, so the HAL keeps its own release settings.
+[profile.firmware]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

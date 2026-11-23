@@ -1,5 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/nt-bindings"]
-# tools/toolchain/rust-driver is the spike crate, built by its own script
-exclude = ["tools"]
+members = ["crates/nt-bindings", "crates/ip22hw"]
+default-members = ["crates/ip22hw"]
+# tools/toolchain/rust-driver is the spike crate, built by its own script; windy and the other
+# ports are workspaces of their own, built by the shared HAL scripts
+exclude = ["tools", "windy"]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1

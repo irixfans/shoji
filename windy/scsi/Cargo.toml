@@ -1,0 +1,12 @@
+[package]
+name = "windy-scsi"
+version = "0.0.0"
+edition = "2021"
+description = "ScsiPort miniport (wdhpc3.sys) for the WD33C93A behind the Indy's HPC3"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ip22hw = { path = "../../crates/ip22hw" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["scsiport"] }
