@@ -2,7 +2,8 @@
 
     SHOJI_SLOADER_BUILD=DIR python3 -m unittest test_asm
 
-DIR holds sloader.bin and sloader.elf from toolchain/build.sh. Needs unicorn
+DIR holds sloader.bin and sloader.elf from toolchain/build.sh, of the 4.18 or the 4.8 build
+(the ARCS routine addresses say which, and so which fixtures apply). Needs unicorn
 (sgi-retools' toolchain container has it) and a binutils `nm` for big-endian
 MIPS on PATH, or NM naming one. Skips without them.
 """
@@ -21,13 +22,14 @@ except ImportError as e:      # unicorn missing
     A = None
     WHY = str(e)
 
-FIXTURES = HERE / "asm-fixtures.json"
+# The first ARCS routine's address tells the releases apart.
+FIXTURES = {0xBFC015F0: ("4.18", HERE / "asm-fixtures.json"), 0xBFC01590: ("4.8", HERE / "asm-fixtures-4.8.json")}
 
 
-def loader_main(elf):
+def symbol(elf, name):
     nm = os.environ.get("NM", "mips64-linux-gnuabi64-nm")
     out = subprocess.run([nm, str(elf)], capture_output=True, text=True, check=True).stdout
-    return int(next(l.split()[0] for l in out.splitlines() if l.endswith(" loader_main")), 16)
+    return int(next(l.split()[0] for l in out.splitlines() if l.endswith(" " + name)), 16)
 
 
 @unittest.skipIf(A is None, "needs unicorn")
@@ -39,12 +41,14 @@ class Scenarios(unittest.TestCase):
         build = pathlib.Path(build)
         binary = (build / "sloader.bin").read_bytes()
         self.flash = binary + bytes([0xFF]) * (0x80000 - len(binary))
-        self.main = loader_main(build / "sloader.elf") | 0xFFFFFFFF00000000
+        elf = build / "sloader.elf"
+        self.rev, self.fixtures = FIXTURES[symbol(elf, "arcs_slot_2")]
+        self.main = symbol(elf, "loader_main") | 0xFFFFFFFF00000000
 
     def test_every_scenario_matches_the_recorded_stock_answer(self):
         import json
-        want = json.loads(FIXTURES.read_text())
-        for name, sc in A.scenarios(self.main).items():
+        want = json.loads(self.fixtures.read_text())
+        for name, sc in A.scenarios(self.main, self.rev).items():
             with self.subTest(name):
                 got = A.summarise(A.run_one(self.flash, sc))
                 got.pop("_full")

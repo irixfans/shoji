@@ -23,6 +23,23 @@ pub fn translate(interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64
     }
 }
 
+/// A device's I/O BAR and the memory BAR that mirrors its registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IoMirror {
+    pub io_base: u32,
+    pub io_len: u32,
+    pub mem_base: u32,
+}
+
+/// Translates a PCI I/O port into the matching offset in the device's memory BAR, for a machine
+/// model that has no PCI I/O window. Returns the CPU physical address.
+pub fn io_as_memory(mirrors: &[IoMirror], port: u64) -> Option<u64> {
+    mirrors
+        .iter()
+        .find(|m| port >= m.io_base as u64 && port < m.io_base as u64 + m.io_len as u64)
+        .map(|m| PCI_MEM_HIGH_BASE + m.mem_base as u64 + (port - m.io_base as u64))
+}
+
 /// A bus-master address for RAM at `phys` (below 256 MiB): physical plus the DMA view.
 pub fn dma_logical(phys: u64, view_base: u32) -> u64 {
     phys + view_base as u64
@@ -54,6 +71,14 @@ mod tests {
     fn other_buses_and_the_second_pci_bus_are_refused() {
         assert_eq!(translate(5, 1, 0, 0), None);
         assert_eq!(translate(1, 0, 0, 0), None);
+    }
+
+    #[test]
+    fn an_io_port_maps_to_the_same_offset_in_the_memory_bar() {
+        let m = [IoMirror { io_base: 0x1000, io_len: 0x100, mem_base: 0x8000_0000 }, IoMirror { io_base: 0x1100, io_len: 0x100, mem_base: 0x8000_1000 }];
+        assert_eq!(io_as_memory(&m, 0x1087), Some(0x2_8000_0087));
+        assert_eq!(io_as_memory(&m, 0x1100), Some(0x2_8000_1000));
+        assert_eq!(io_as_memory(&m, 0x1200), None);
     }
 
     #[test]

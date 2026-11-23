@@ -1,6 +1,6 @@
 """Record what SGI's segment finder answers for generated flash images.
 
-    record_segment.py STOCK_FLASH > ../sloader/tests/segment_expect.rs
+    record_segment.py [--rev 4.8] STOCK_FLASH > ../sloader/tests/segment_expect.rs
 
 Each case is a small image of segments, some damaged on purpose, laid out by
 `build()`. The same builder is in tests/segment.rs; the recorded answers
@@ -18,6 +18,8 @@ SIZE = 0x2000
 ALIGN = 0x100
 NAMES = [b"post1", b"firmware", b"post"]
 HANG = 0xFFFFFFFF
+# Entry points of SGI's finder per PROM release: next segment, find a name, find a name with a good body.
+ENTRIES = {"4.18": (0x17B8, 0x16D0, 0x1750), "4.8": (0x1758, 0x1670, 0x16F0)}
 
 # (name, offset, body words, damage); damage: "", "header", "body", "magic",
 # "odd-length", "empty-name"
@@ -64,7 +66,8 @@ def build(spec):
     return bytes(img)
 
 
-def record(flash, spec):
+def record(flash, spec, rev):
+    chain_at, find_at, checked_at = ENTRIES[rev]
     image = build(spec)
 
     def call(entry, *args):
@@ -87,18 +90,22 @@ def record(flash, spec):
     out = {"chain": [], "find": [], "checked": []}
     cur = 0
     for _ in range(12):
-        cur = call(0x17B8, desc, (0xFFFFFFFF00000000 | (BASE + cur)) if cur else 0)
+        cur = call(chain_at, desc, (0xFFFFFFFF00000000 | (BASE + cur)) if cur else 0)
         out["chain"].append(cur)
         if not cur or cur == HANG:
             break
     for i, n in enumerate(NAMES):
         np = 0xFFFFFFFF80003100 + 0x20 * i
-        out["find"].append(call(0x16D0, desc, np, 0))
-        out["checked"].append(call(0x1750, desc, np, 0))
+        out["find"].append(call(find_at, desc, np, 0))
+        out["checked"].append(call(checked_at, desc, np, 0))
     return out
 
 
 def main():
+    rev = "4.18"
+    if sys.argv[1] == "--rev":
+        rev = sys.argv[2]
+        del sys.argv[1:3]
     flash = open(sys.argv[1], "rb").read()
     print("// Recorded from the stock segment finder by windo2/prom/tools/record_segment.py.")
     print("// Offsets into the generated image; 0 means none, u32::MAX that stock loops without end. Do not edit.")
@@ -110,7 +117,7 @@ def main():
     print("}")
     print("pub const EXPECT: &[Expect] = &[")
     for name, spec in CASES.items():
-        o = record(flash, spec)
+        o = record(flash, spec, rev)
         print("    Expect { case: \"%s\", chain: &[%s], find: [%s], checked: [%s] }," % (
             name, ", ".join(hex(x) for x in o["chain"]), ", ".join(hex(x) for x in o["find"]),
             ", ".join(hex(x) for x in o["checked"])))

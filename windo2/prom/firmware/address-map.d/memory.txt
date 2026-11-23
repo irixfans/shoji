@@ -1,0 +1,56 @@
+# Memory, system parameter block, panic and shared-primitive ranges of the firmware segment
+# (stock 4.18, load address 0x81000000). One line per stock range: START END ITEM [note].
+# ITEM is a symbol of our ELF as address-map.txt in post1 defines it (`~` inlined, `-` stock
+# code nothing reaches and nothing rebuilds, `=` ran and did nothing visible). Inlining marks
+# come from a scratch build with every function referenced once; check_map.py settles them.
+0x81002a60 0x81002a68 =                                            empty hook, returns 0 (crash_hooks::crash_hook_noop)
+0x81002a68 0x81002ab0 crash_hooks::crash_hook_cpu_savecfg          prints, then spins; the rest to 0x81002ab0 is unreachable epilogue and padding
+0x81002ab0 0x81002ab8 ~crash_hooks::crash_hooks_fn_002ab0 returns 0
+0x81002ab8 0x81002af0 ~crash_hooks::crash_hook_ecc_error_decode prints, then spins; the tail is unreachable
+0x81002af0 0x81002af8 ~crash_hooks::crash_hooks_fn_002af0 returns
+0x81002af8 0x81002b00 -                                            padding
+0x81002b00 0x81002b18 =                                            empty hook before the init chain (crash_hooks::crash_hook_before_chain)
+0x81002b18 0x81002b30 =                                            empty hook after the init chain (crash_hooks::crash_hook_after_chain)
+0x81003ce4 0x81003cec ~memory_sizing::first_free_page_base returns 0
+0x81003cec 0x81003e4c ~memory_sizing::memory_size_bytes,~memory_sizing::size_from_banks
+0x81003e4c 0x81003ebc ~memory_sizing::create_initial_free_memory,~memory_sizing::free_memory_pages
+0x81003ebc 0x81003f04 ~memory_sizing::create_firmware_descriptors
+0x81003f04 0x81003f5c ~assert_panic::print_four_words              not run, no caller found
+0x81003f5c 0x81003fa4 ~assert_panic::assert_fail                   not run
+0x81004d70 0x81004d84 ~hw_primitives::read64_split
+0x81004d84 0x81004d9c ~hw_primitives::write64_join
+0x81004d9c 0x81004dac ~hw_primitives::crime_revision
+0x81004dac 0x81004dcc ~hw_primitives::io_sync_stub                 calls start::sync_bus
+0x81004e34 0x81004e50 ~hw_primitives::blink_error_forever_a not run
+0x81004e50 0x81004e6c ~hw_primitives::blink_error_forever_b not run
+0x81004e6c 0x81004e98 ~hw_primitives::toggle_leds_delay            not run
+0x81004e98 0x81004ed8 ~hw_primitives::set_leds                     calls start::lamps; SGI's returns without restoring its 64-byte frame
+0x81006240 0x81006280 ~hw_primitives::delay_us
+0x81006280 0x810062a8 -                                            second copies of write64_join and crime_revision, no caller
+0x81006fd0 0x81007010 ~hw_primitives::delay_us_second_copy
+0x81007010 0x810071b0 ~mem_clear_mte::clear_memory_mte,~mem_clear_mte::clear_with
+0x810071b0 0x81007220 ~mem_clear_mte::mte_pending_bytes,~mem_clear_mte::pending_bytes   not run
+0x81007220 0x810072b0 ~mem_clear_mte::mte_empty_stub               reads the status word once; the loop below is dead
+0x810072b0 0x81007418 ~mem_clear_mte::mte_window_split
+0x81007418 0x810074c8 mem_clear_mte::mte_wait_fifo_room
+0x810074c8 0x810074d0 -                                            padding
+0x810074d0 0x810074dc -                                            two return stubs, no caller
+0x810074e0 0x810074e8 ~mem_clear_mte::mte_not_busy_stub            not run
+0x81016410 0x81016448 memory_descriptors::GetMemoryDescriptor      ARCS vector 18, entered only by a loaded program
+0x81016448 0x81016568 ~memory_descriptors::init_memory_descriptors,~memory_descriptors::init   restart half (0x810164a0 to 0x81016550) not run
+0x81016568 0x81016684 memory_descriptors::split_type,~memory_descriptors::split_descriptor_type,~memory_descriptors::find_node
+0x81016684 0x810167a8 ~memory_descriptors::free_descriptor_range,~memory_descriptors::free_range   not run
+0x810167a8 0x81016950 memory_descriptors::add_descriptor,~memory_descriptors::add_free_descriptor
+0x810174d0 0x810174d8 spb_vectors::adapter_count_stub              returns 3; private vector entry 9
+0x810174d8 0x81017514 ~spb_vectors::build_spb
+0x81017514 0x810175b8 ~spb_vectors::copy_arcs_vector_tables
+0x81017de0 0x81017e1c ~hw_primitives::delay_ms                     not run
+0x8103a628 0x8103a670 ~crash_hooks::crash_hook_cpu_savecfg_b       not run; prints, then spins
+0x8103a670 0x8103a678 -                                            return stub, no caller
+0x8103a678 0x8103a680 panic_libsc_misc::current_cpu_number         private vector entry 10
+0x8103a680 0x8103a6a0 -                                            four return stubs, no caller
+0x8103a6a0 0x8103a6e0 ~panic_libsc_misc::close_all_then_return     not run, no caller found
+0x8103a6e0 0x8103a76c ~panic_libsc_misc::panic_notice              not run
+0x8103a76c 0x8103a7f0 ~panic_libsc_misc::panic                     not run
+0x8103aa38 0x8103aa78 ~panic_libsc_misc::print_file_offset         not run, no caller found
+0x8104101c 0x81041028 ~assert_panic::abort_trap                    not run

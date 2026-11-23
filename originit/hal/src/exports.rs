@@ -5,12 +5,11 @@
 use crate::cache::{self, Geometry, IoBuf};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
-use crate::pci::{self, IoPair, Windows};
+use crate::pci::{self, IoPacker, IoPair, MemPacker, Windows};
 use crate::platform::Platform;
-use crate::{clock, console, dma, irq, reset, rtc};
+use crate::{clock, console, dma, entry, irq, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use hal_common::stubs;
 use ip27hw::mmio::Mmio;
 use ip27hw::Backend;
 
@@ -20,10 +19,21 @@ const STATUS_SUCCESS: i32 = 0;
 /// `ORIG`: the bug check for a HAL export that is not built yet. Parameter 1 is its ordinal.
 const STUB_BUGCHECK: u32 = HAL_BUGCHECK;
 const WHY_NOT_INITIALISED: u32 = 0x100;
-const DATA_BUS_ERROR: u32 = 0x2e;
 const MDL_IO_PAGE_READ: i16 = 0x40;
-/// Pool type for the common buffer: cached, cache-aligned, non-paged (the Origin is coherent).
-const NON_PAGED_POOL_CACHE_ALIGNED: u32 = 4;
+
+/// One line on the UART per call of the exports that matter for bringing a driver up (feature `trace`).
+macro_rules! trace {
+    ($($a:tt)*) => {
+        #[cfg(feature = "trace")]
+        {
+            if let Some(u) = state_opt().and_then(|s| s.uart) {
+                let mut t = crate::fault::Text::new();
+                let _ = core::fmt::Write::write_fmt(&mut t, format_args!($($a)*));
+                console::put_str(&mut Mmio, u, t.bytes());
+            }
+        }
+    };
+}
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
@@ -31,35 +41,34 @@ fn panic(info: &PanicInfo) -> ! {
     bug_check(STUB_BUGCHECK, 0, line, 0, 0)
 }
 
-stubs! { STUB_BUGCHECK;
-    HalAllocateAdapterChannel = 4,
-    HalAssignSlotResources = 7,
-    HalGetBusData = 19,
-    HalGetBusDataByOffset = 20,
-    HalGetEnvironmentVariable = 22,
-    HalRequestIpi = 34,
-    HalSetBusData = 36,
-    HalSetBusDataByOffset = 37,
-    HalSetEnvironmentVariable = 39,
-    IoFlushAdapterBuffers = 53,
-    IoFreeAdapterChannel = 54,
-    IoFreeMapRegisters = 55,
-    IoMapTransfer = 56,
-}
+
 
 /// Everything the HAL keeps between calls.
-struct State {
-    platform: Platform,
+pub struct State {
+    pub platform: Platform,
     windows: Windows,
     io: IoPair,
-    enables: irq::Enables,
-    uart: Option<u64>,
+    pub enables: irq::Enables,
+    pub clock: clock::Clock,
+    io_packer: IoPacker,
+    mem_packer: MemPacker,
+    /// Bridge direct map register as the firmware left it.
+    direct_map: u32,
+    pub uart: Option<u64>,
     /// Physical address of the IOC3's memory BAR0 in the Bridge window.
     ioc3_bar: Option<u64>,
     reset_display: *mut c_void,
 }
 
 static mut STATE: Option<State> = None;
+
+pub fn state_opt() -> Option<&'static mut State> {
+    unsafe { (*(&raw mut STATE)).as_mut() }
+}
+
+pub fn state() -> &'static mut State {
+    st()
+}
 
 fn st() -> &'static mut State {
     match unsafe { (*(&raw mut STATE)).as_mut() } {
@@ -97,11 +106,6 @@ fn at_high<R>(f: impl FnOnce() -> R) -> R {
 
 // ---- start up ----
 
-/// A bus error before the decoding of the Hub's error registers exists (milestone 3).
-unsafe extern "C" fn bus_error(_record: *mut c_void, _frame: *mut c_void, _trap: *mut c_void, _lo: u32, _hi: u32) -> u8 {
-    bug_check(DATA_BUS_ERROR, 0, 0, 0, 0)
-}
-
 struct Kern;
 
 impl Kernel for Kern {
@@ -119,12 +123,16 @@ impl Kernel for Kern {
         p.IrqlMask = mask;
         p.IrqlTable = table;
     }
-    // The cache error routine is not installed: it must run uncached from a per-CPU area and
-    // log from there (milestone 3). A cache error today reaches the kernel's own handler.
     fn install_error_routines(&mut self) {
         let p = pcr();
-        p.DataBusError = Some(unsafe { core::mem::transmute(bus_error as *const () as usize) });
-        p.InstructionBusError = Some(unsafe { core::mem::transmute(bus_error as *const () as usize) });
+        p.DataBusError = Some(entry::bus_error);
+        p.InstructionBusError = Some(entry::bus_error);
+        unsafe { KeSetCacheErrorRoutine(entry::hal_cache_error_vector) };
+    }
+    fn install_interrupt_entries(&mut self) {
+        let p = pcr();
+        p.InterruptRoutine[irq::IRQL_DEVICE as usize] = Some(unsafe { core::mem::transmute(entry::hal_device_entry as unsafe extern "C" fn()) });
+        p.InterruptRoutine[irq::IRQL_IPI as usize] = Some(unsafe { core::mem::transmute(entry::hal_high_entry as unsafe extern "C" fn()) });
     }
     fn set_stall_scale(&mut self, scale: u32) {
         pcr().StallScaleFactor = scale;
@@ -140,14 +148,26 @@ impl Kernel for Kern {
     }
 }
 
+/// The platform words the firmware stage put on the system node, else the Origin 200 defaults.
+unsafe fn platform_from(loader_block: *mut c_void) -> Platform {
+    let root = *((loader_block as usize + LOADER_CONFIGURATION_ROOT) as *const *const ConfigNode);
+    if root.is_null() || (*root).data.is_null() {
+        return Platform::ORIGIN200;
+    }
+    let data = core::slice::from_raw_parts((*root).data, (*root).data_length as usize);
+    Platform::from_resource_list(data).unwrap_or(Platform::ORIGIN200)
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -> u8 {
+pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) -> u8 {
+    let mut b = Mmio;
     if phase != 0 {
+        // Phase 1: the clock starts. IP7 reaches the CPU once the kernel lowers IRQL.
+        let s = st();
+        s.clock = clock::Clock::arm(&mut b, s.clock.interval);
         return TRUE;
     }
-    // The firmware stage's platform block is not read yet (devarc has none): Origin 200 defaults.
-    let platform = Platform::ORIGIN200;
-    let mut b = Mmio;
+    let platform = platform_from(loader_block);
     match init::phase0(&mut b, &mut Kern, &platform) {
         Err(e) => bug_check(e.code, e.a, e.b, 0, 0),
         Ok(ph) => {
@@ -156,6 +176,10 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -
                 windows: ph.windows,
                 io: IoPair::default(),
                 enables: irq::Enables::default(),
+                clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
+                io_packer: IoPacker::new(pci::IO_BASE),
+                mem_packer: MemPacker::new(),
+                direct_map: dma::read_direct_map(&mut b, platform.bridge_widget),
                 uart: ph.uart,
                 ioc3_bar: ph.uart.map(|u| u - ip27hw::map::ioc3::UART_A),
                 reset_display: core::ptr::null_mut(),
@@ -264,22 +288,32 @@ pub unsafe extern "C" fn HalGetDmaAlignmentRequirement() -> u32 {
     g.d_line.max(g.s_line)
 }
 
+/// The pages an MDL describes, which follow its header.
+unsafe fn mdl_pages<'a>(mdl: *mut _MDL) -> &'a [u32] {
+    let m = &*mdl;
+    let n = ((m.ByteOffset + m.ByteCount + 4095) / 4096) as usize;
+    core::slice::from_raw_parts((mdl as *const u32).add(core::mem::size_of::<_MDL>() / 4), n)
+}
+
+/// A common buffer is cached, physically contiguous memory inside the Bridge direct map: the
+/// Origin is coherent, so no uncached alias is needed.
 #[no_mangle]
 pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32, logical: *mut LargeInt, _cached: u8) -> *mut c_void {
-    let va = ExAllocatePool(NON_PAGED_POOL_CACHE_ALIGNED, len);
+    let reg = st().direct_map;
+    // physical memory below 2 GiB: the direct map reaches at most that far above its base
+    let va = MmAllocateContiguousMemory(len, 0x7fff_ffff);
+    trace!("HAL: common buffer {} bytes at {:#x}\n", len, va as usize);
     if va.is_null() {
         return va;
     }
     let phys = MmGetPhysicalAddress(va).QuadPart as u64;
-    let end = phys + len as u64 - 1;
-    let reg = dma::read_direct_map(&mut Mmio, st().platform.bridge_widget);
-    match (dma::logical(phys, reg), dma::logical(end, reg)) {
+    match (dma::logical(phys, reg), dma::logical(phys + len as u64 - 1, reg)) {
         (Some(l), Some(_)) => {
             *logical = LargeInt::from_u64(l as u64);
             va
         }
         _ => {
-            ExFreePool(va);
+            MmFreeContiguousMemory(va);
             core::ptr::null_mut()
         }
     }
@@ -287,7 +321,7 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
 
 #[no_mangle]
 pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, _len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
-    ExFreePool(va);
+    MmFreeContiguousMemory(va);
 }
 
 #[no_mangle]
@@ -295,9 +329,65 @@ pub unsafe extern "C" fn HalFlushCommonBuffer() -> u8 {
     TRUE
 }
 
+static mut ADAPTER: dma::Adapter = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: 0 };
+/// What a `MapRegisterBase` points at: nothing is mapped, but drivers test it for non-NULL.
+static mut MAP_REGISTER_BASE: u32 = 0;
+
+/// Only bus masters exist on this machine: slave DMA has no controller. A scatter/gather master
+/// gets the one adapter.
 #[no_mangle]
-pub unsafe extern "C" fn HalGetAdapter(_desc: *mut c_void, _map_registers: *mut u32) -> *mut c_void {
-    core::ptr::null_mut()
+pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_registers: *mut u32) -> *mut c_void {
+    let d = &*desc;
+    trace!("HAL: get adapter master {} sg {} maxlen {}\n", d.Master, d.ScatterGather, d.MaximumLength);
+    if d.Master == 0 {
+        return core::ptr::null_mut();
+    }
+    let n = dma::map_registers(d.MaximumLength);
+    *map_registers = n;
+    (*(&raw mut ADAPTER)).map_registers = n;
+    (&raw mut ADAPTER).cast()
+}
+
+/// With no map registers there is nothing to wait for: the driver's routine runs at once, with
+/// the device, IRP and context the kernel left in the wait context block.
+#[no_mangle]
+pub unsafe extern "C" fn HalAllocateAdapterChannel(_adapter: *mut c_void, wcb: *mut _WAIT_CONTEXT_BLOCK, _registers: u32, routine: PDRIVER_CONTROL) -> i32 {
+    if let Some(f) = routine {
+        let w = &*wcb;
+        f(w.DeviceObject.cast(), w.CurrentIrp.cast(), (&raw mut MAP_REGISTER_BASE).cast(), w.DeviceContext);
+    }
+    STATUS_SUCCESS
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn IoFreeAdapterChannel(_adapter: *mut c_void) {}
+
+#[no_mangle]
+pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c_void, _registers: u32) {}
+
+/// A coherent machine has nothing to flush when a transfer ends.
+#[no_mangle]
+pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, _mdl: *mut _MDL, _base: *mut c_void, _va: *mut c_void, _len: u32, _write: u8) -> u8 {
+    TRUE
+}
+
+/// The physical run at `va`, as the Bridge's bus address, and its length in `*length`. A run
+/// outside the direct map cannot be reached by the device: stop rather than hand out a bad address.
+#[no_mangle]
+pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
+    let m = &*mdl;
+    let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    let reg = st().direct_map;
+    trace!("HAL: map transfer va {:#x} len {}\n", va as usize, *length);
+    let mut out: _LARGE_INTEGER = core::mem::zeroed();
+    match dma::map_run(&view, va as u32, *length).and_then(|(p, n)| dma::logical(p, reg).map(|l| (l, n))) {
+        Some((logical, n)) => {
+            *length = n;
+            out.QuadPart = logical as i64;
+        }
+        None => bug_check(init::HAL_BUGCHECK, init::WHY_DMA_RANGE, va as u32, *length, 0),
+    }
+    out
 }
 
 #[no_mangle]
@@ -314,6 +404,7 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, &mut s.io, interface, bus_number, addr, *space));
+    trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
             *space = sp;
@@ -322,6 +413,81 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
         }
         None => FALSE,
     }
+}
+
+const PCI_CONFIGURATION: u32 = 4;
+
+/// Configuration space of PCI bus 0 only: the Bridge has one bus and the other bus data types
+/// (EISA, POS, CMOS) do not exist here.
+unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, len: u32, write: bool) -> u32 {
+    if ty != PCI_CONFIGURATION || bus != 0 || len == 0 {
+        return 0;
+    }
+    let s = st();
+    let p = s.platform;
+    let n = at_high(|| {
+        if write {
+            pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
+        } else {
+            pci::config_read(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts_mut(buf as *mut u8, len as usize)) as u32
+        }
+    });
+    trace!("HAL: bus data {} slot {:#x} off {} len {} -> {}\n", if write { "set" } else { "get" }, slot, offset, len, n);
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32 {
+    bus_data(ty, bus, slot, buf, 0, len, false)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetBusDataByOffset(ty: u32, bus: u32, slot: u32, buf: *mut c_void, off: u32, len: u32) -> u32 {
+    bus_data(ty, bus, slot, buf, off, len, false)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalSetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32 {
+    bus_data(ty, bus, slot, buf, 0, len, true)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalSetBusDataByOffset(ty: u32, bus: u32, slot: u32, buf: *mut c_void, off: u32, len: u32) -> u32 {
+    bus_data(ty, bus, slot, buf, off, len, true)
+}
+
+const STATUS_NOT_FOUND: i32 = 0xc000_0225u32 as i32;
+const STATUS_INSUFFICIENT_RESOURCES: i32 = 0xc000_009au32 as i32;
+const STATUS_INVALID_PARAMETER: i32 = 0xc000_000du32 as i32;
+const PAGED_POOL: u32 = 1;
+
+/// Sizes and places the slot's BARs, turns the card on and returns its resources as a
+/// `CM_RESOURCE_LIST` in paged pool for the caller to free.
+#[no_mangle]
+pub unsafe extern "C" fn HalAssignSlotResources(
+    _registry: *mut c_void, _class: *mut c_void, _driver: *mut c_void, _device: *mut c_void,
+    bus_type: u32, bus: u32, slot: u32, resources: *mut *mut c_void,
+) -> i32 {
+    if bus_type != 5 || bus != 0 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let s = st();
+    let p = s.platform;
+    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, &mut s.io_packer, &mut s.mem_packer, slot));
+    trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
+    let a = match r {
+        Ok(a) => a,
+        Err(pci::AssignError::NoDevice) => return STATUS_NOT_FOUND,
+        Err(pci::AssignError::DoesNotFit(_)) => return STATUS_INSUFFICIENT_RESOURCES,
+    };
+    let len = pci::resource_list_len(&a);
+    let list = ExAllocatePool(PAGED_POOL, len as u32) as *mut u8;
+    if list.is_null() {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    pci::encode_resources(&a, bus, core::slice::from_raw_parts_mut(list, len));
+    *resources = list.cast();
+    STATUS_SUCCESS
 }
 
 #[no_mangle]
@@ -333,6 +499,8 @@ pub unsafe extern "C" fn HalAdjustResourceList(_list: *mut *mut c_void) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, _bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
+    trace!("HAL: interrupt vector for level {} vector {}\n", level, _vector);
+    // HalAssignSlotResources reports the Bridge pin as both level and vector
     match irq::from_bus_level(level) {
         Some((v, i)) => {
             *irql = i;
@@ -345,6 +513,7 @@ pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, _bus: u32, level
 
 #[no_mangle]
 pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: u32) -> u8 {
+    trace!("HAL: enable vector {:#x}\n", vector);
     match irq::source_of_vector(vector) {
         Some(src) => {
             let s = st();
@@ -381,6 +550,11 @@ pub unsafe extern "C" fn HalStopProfileInterrupt(_source: u32) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
+    irq::send_ipi(&mut Mmio, mask);
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalStartNextProcessor(_loader_block: *mut c_void, _state: *mut c_void) -> u8 {
@@ -441,6 +615,21 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     };
     at_high(|| rtc::write_time(&mut Mmio, bar0, &t));
     TRUE
+}
+
+// ---- boot variables: not built (the PROM's checksum rule is unread), reported as absent ----
+
+const ENOENT: u32 = 14;
+const EIO: u32 = 8;
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetEnvironmentVariable(_name: *const u8, _length: u16, _buffer: *mut u8) -> u32 {
+    ENOENT
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalSetEnvironmentVariable(_name: *const u8, _value: *const u8) -> u32 {
+    EIO
 }
 
 // ---- restart, display, debugger port ----

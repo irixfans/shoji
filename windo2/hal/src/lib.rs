@@ -1,6 +1,7 @@
 //! windo2: the NT 4.0 HAL for the SGI O2. The logic modules are generic over `o2hw::Backend`
 //! and tested on the host; `exports` (target only) wraps them.
 #![no_std]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 #[cfg(test)]
 extern crate std;
@@ -9,15 +10,22 @@ pub mod banner;
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod dma;
 pub mod display;
 pub mod env;
 pub mod irq;
 pub mod kd;
+pub mod pci;
 pub mod reset;
 pub mod rtc;
 
 #[cfg(target_os = "none")]
+#[macro_use]
+pub mod trace;
+#[cfg(target_os = "none")]
 mod exports;
+#[cfg(target_os = "none")]
+mod isr;
 #[cfg(target_os = "none")]
 mod nt;
 

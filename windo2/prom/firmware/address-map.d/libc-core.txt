@@ -1,0 +1,81 @@
+# libc-core: libc-string-mem, libc-strtol, libc-setjmp, libgcc-helpers, string-table, malloc-heap.
+# START END ITEM [note]: the stock 4.18 firmware range (run-time addresses) and the Rust item that does its work.
+# "not run" marks code the stock boot to the first menu prompt never executes; "not rebuilt" stops at crate::unreached.
+# The routines that carry a misleading stock name are listed in the module spec (spec-fw-libc-core).
+# libc-string-mem
+0x81040ae0 0x81040d28 fw_memmove                                    # assembly, instruction for instruction
+0x81040d28 0x81040dc4 fw_memset_zero                                # assembly, instruction for instruction
+0x81040dc4 0x81040edc ~libc_string_mem::memcpy_words # not run
+0x81045fe0 0x81046014 ~libc_string_mem::to_upper_via_table
+0x81046014 0x810460c0 libc_string_mem::strcasecmp
+0x810460c0 0x8104619c libc_string_mem::strncasecmp
+0x810461a0 0x8104629c ~libc_string_mem::libc_string_mem_fn_0461a0 # not run, not rebuilt: graphics console
+0x8104629c 0x810463b0 ~libc_string_mem::libc_string_mem_fn_04629c # not run, not rebuilt: graphics console
+0x81046be0 0x81046c34 ~libc_string_mem::strcat
+0x81046c34 0x81046c90 ~libc_string_mem::strcmp
+0x81046c90 0x81046cc4 ~libc_string_mem::strcpy
+0x81046cc4 0x81046cf4 ~libc_string_mem::strlen_046cc4
+0x81046cf4 0x81046d3c ~libc_string_mem::strdup
+0x81046d3c 0x81046dfc ~libc_string_mem::unlisted_code_046d3c # not run
+0x810472d0 0x8104735c ~libc_string_mem::strncmp
+0x8104735c 0x810473d4 ~libc_string_mem::strncpy
+0x810473d4 0x81047454 ~libc_string_mem::libc_string_mem_fn_0473d4 # not run
+0x81047454 0x8104747c ~libc_string_mem::strchr
+0x8104747c 0x810474a0 ~libc_string_mem::libc_string_mem_fn_04747c # not run
+# libc-strtol
+0x8103e600 0x8103e608 ~libc_strtol::empty_lock_release # not run
+0x8103e608 0x8103e610 ~libc_strtol::libc_strtol_fn_03e608 # not run
+0x8103e610 0x8103e618 ~libc_strtol::libc_strtol_fn_03e610 # not run
+0x8103e620 0x8103e6bc libc_strtol::add_64
+0x8103e6bc 0x8103e6f0 ~libc_strtol::add_32_to_64
+0x8103e6f0 0x8103e70c ~libc_strtol::libc_strtol_fn_03e6f0 # not run
+0x8103e70c 0x8103e718 ~libc_strtol::make_64_from_32
+0x8103e720 0x8103e778 ~libc_strtol::digit_value
+0x8103e778 0x8103e948 ~libc_strtol::strtoul_base
+0x8103e948 0x8103e968 ~libc_strtol::libc_strtol_fn_03e948 # not run
+0x8103e968 0x8103ec00 ~libc_strtol::strtoull_base # not run
+0x8103ec00 0x8103ec24 ~libc_strtol::atoi_hex_or_dec
+0x8103ec24 0x8103ecbc ~libc_strtol::libc_strtol_fn_03ec24 # not run
+0x8103ecbc 0x8103ed54 ~libc_strtol::libc_strtol_fn_03ecbc # not run
+0x8103ed54 0x8103ed74 ~libc_strtol::libc_strtol_fn_03ed54 # not run
+# libc-setjmp
+0x810464c0 0x810464fc fw_setjmp                                     # assembly, instruction for instruction
+0x810464fc 0x81046544 fw_longjmp                                    # not run; assembly, instruction for instruction
+# libgcc-helpers
+0x81041ae0 0x81041b44 ~libgcc_helpers::count_leading_zeros_64 # not run
+0x81041b44 0x81041cc0 ~libgcc_helpers::divmod_64_shift_subtract # not run
+0x81041cc0 0x81041e70 ~libgcc_helpers::divide_64_signed # not run
+0x81041e70 0x81041f94 ~libgcc_helpers::remainder_64_signed # not run; the unsigned quotient
+0x81041f94 0x81042138 ~libgcc_helpers::divide_64_unsigned # not run; the signed remainder
+0x81042138 0x8104225c ~libgcc_helpers::remainder_64_unsigned # not run
+0x8104225c 0x810422cc ~libgcc_helpers::divide_64_unsigned_wrapper # not run; the remainder with the divisor's sign
+0x81045e00 0x81045e94 ~libgcc_helpers::shift_left_64
+0x81045e94 0x81045f28 ~libgcc_helpers::shift_right_64
+0x81045f28 0x81045fd4 ~libgcc_helpers::divide_64 # not run; arithmetic shift right
+0x81048160 0x81048198 ~libgcc_helpers::mul_64 # not run
+0x810481a0 0x810482b0 ~libgcc_helpers::divmod_64_unsigned_core # not run
+0x810482b0 0x81048400 ~libgcc_helpers::divmod_64_fp_helper # not run
+# string-table
+0x8103aa80 0x8103aa94 ~string_table::strtab_init
+0x8103aa94 0x8103aaec string_table::strtab_set
+0x8103aaec 0x8103ab0c ~string_table::string_table_fn_03aaec # not run
+0x8103ab0c 0x8103ac18 string_table::strtab_find
+0x8103ac18 0x8103acd4 ~string_table::strtab_get_entry
+0x8103acd4 0x8103add0 string_table::strtab_delete                   # not run by the boot; compaction and strtab_from_list use it
+0x8103add0 0x8103aefc ~string_table::strtab_add
+0x8103aefc 0x8103afe4 ~string_table::strtab_delete_by_name # not run
+0x8103afe4 0x8103b030 ~string_table::unlisted_code_03afe4 # not run
+0x8103b034 0x8103b0e4 ~string_table::strtab_rebuild_compact # not run
+0x8103b0e4 0x8103b150 ~string_table::strtab_from_list # not run
+# malloc-heap
+0x8103b150 0x8103b1e4 ~malloc_heap::heap_init
+0x8103b1e4 0x8103b434 ~malloc_heap::malloc
+0x8103b434 0x8103b484 ~malloc_heap::heap_bump_alloc
+0x8103b484 0x8103b504 malloc_heap::free
+0x8103b504 0x8103b5d0 ~malloc_heap::realloc # not run
+0x8103b5d0 0x8103b5f0 ~malloc_heap::malloc_heap_fn_03b5d0 # not run
+0x8103b5f0 0x8103b63c ~malloc_heap::calloc # not run
+0x8103b63c 0x8103b714 ~malloc_heap::memalign # not run
+0x8103b714 0x8103b734 ~malloc_heap::free_alias_a # not run
+0x8103b734 0x8103b75c ~malloc_heap::malloc_aligned_dma # not run
+0x8103b75c 0x8103b77c ~malloc_heap::free_alias_b # not run

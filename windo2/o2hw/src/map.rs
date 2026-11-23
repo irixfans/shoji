@@ -18,6 +18,9 @@ pub const CRIME_CONTROL_COLD_RESET: u64 = 1 << 11;
 /// MACE PCI bridge revision word.
 pub const MACE_PCI_REV: u32 = kseg1(0x1f08_000c);
 
+/// MACE PCI bridge registers.
+pub const MACE_PCI: u32 = kseg1(0x1f08_0000);
+
 pub const MACE_ISA: u32 = kseg1(0x1f31_0000);
 pub const MACE_ISA_MISC: u32 = MACE_ISA + 0x08;
 pub const MACE_ISA_INT_STATUS: u32 = MACE_ISA + 0x10;

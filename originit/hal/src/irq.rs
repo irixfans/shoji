@@ -57,10 +57,10 @@ pub fn irql(s: Source) -> u8 {
     }
 }
 
-/// `HalGetInterruptVector` takes the bus level, which `HalAssignSlotResources` made the
-/// card's Interrupt Line byte: the Bridge pin.
+/// `HalGetInterruptVector` takes the bus level, which `HalAssignSlotResources` made the card's
+/// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports).
 pub fn from_bus_level(level: u32) -> Option<(u32, u8)> {
-    (level < bridge::PINS as u32).then(|| (vector(Source::Pin(level as u8)), IRQL_DEVICE))
+    (1..=bridge::PINS as u32).contains(&level).then(|| (vector(Source::Pin(level as u8 - 1)), IRQL_DEVICE))
 }
 
 /// The device behind each pin, for the Bridge's read-buffer flushing: pins 0 to 2 and 5 to 7 are
@@ -70,7 +70,7 @@ pub fn pin_device(p: &Platform, pin: u8) -> u8 {
 }
 
 /// The HAL's copy of what it enabled: neither the Bridge nor the Hub mask is read back.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub struct Enables {
     pub bridge: u32,
     /// First-bank mask of this CPU.
@@ -105,15 +105,25 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     }
 }
 
+/// The Bridge's interrupt destination: the Hub's widget and the XIO address of `PI_INT_PEND_MOD`
+/// split as the widget pair holds it (upper: widget in 19:16, address 47:32 in 15:0; lower:
+/// address 31:0) and the 10-bit compression the per-pin host register carries (address 47:38).
+pub fn destination(p: &Platform) -> (u32, u32, u32) {
+    let a = map::int_pend_mod_xio(p.nasid);
+    ((p.hub_widget as u32) << 16 | (a >> 32) as u32 & 0xffff, a as u32, (a >> 38) as u32 & 0x3ff)
+}
+
 /// Routes every pin to its Hub level and its device, in clear-packet mode so the Hub bit drops
-/// when the pin does. The destination address bits the firmware left in each host register
-/// are kept: only the level field changes (design 4.9).
+/// when the pin does. The HAL programs the whole destination itself: the firmware that came
+/// before it may not have (devarc does not), and it knows its node.
 pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
+    let (upper, lower, compressed) = destination(p);
+    rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_UPPER, upper);
+    rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_LOWER, lower);
     let mut devices = 0u32;
     for pin in 0..bridge::PINS {
-        let old = rule::bridge32(b, p.bridge_widget, bridge::int_host(pin));
-        let new = (old & !bridge::INT_HOST_LEVEL) | pin_level(pin) as u32;
-        rule::set_bridge32(b, p.bridge_widget, bridge::int_host(pin), new);
+        let host = compressed << 8 | pin_level(pin) as u32;
+        rule::set_bridge32(b, p.bridge_widget, bridge::int_host(pin), host);
         devices |= (pin_device(p, pin) as u32 & 7) << (3 * pin);
     }
     rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEVICE, devices);
@@ -154,17 +164,62 @@ impl Enables {
     }
 }
 
+/// What the IRQL 7 slot serves, by Cause line: the clock on IP7, a Hub error on IP6 and an
+/// interprocessor interrupt on IP3, in that order (the RT comparators on IP4 and IP5 are never
+/// enabled).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum High {
+    Clock,
+    HubError,
+    Ipi,
+}
+
+pub fn high_source(cause: u32) -> Option<High> {
+    if cause & (1 << 15) != 0 {
+        Some(High::Clock)
+    } else if cause & (1 << 14) != 0 {
+        Some(High::HubError)
+    } else if cause & (1 << 11) != 0 {
+        Some(High::Ipi)
+    } else {
+        None
+    }
+}
+
+/// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
+const PEND_MOD_SET: u64 = 0x100;
+
+/// Raises the IPI level of each CPU slice in `mask` (bit 0 slice A, bit 1 slice B).
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32) {
+    for cpu in 0..2u8 {
+        if mask & (1 << cpu) != 0 {
+            rule::set_hub64(b, map::HUB_PI + pi::INT_PEND_MOD, (IPI_LEVEL_BASE + cpu) as u64 | PEND_MOD_SET);
+        }
+    }
+}
+
+/// Takes this CPU's IPI: true if its level was pending, and then drops it.
+pub fn take_ipi<B: Backend>(b: &mut B, cpu: u8) -> bool {
+    let pending = rule::hub64(b, map::HUB_PI + pi::INT_PEND1);
+    if pending & (1 << cpu) == 0 {
+        return false;
+    }
+    rule::set_hub64(b, map::HUB_PI + pi::INT_PEND_MOD, (IPI_LEVEL_BASE + cpu) as u64);
+    true
+}
+
 /// Bound on one dispatch, so a source that never clears cannot hold the CPU at IRQL 3 forever.
 pub const MAX_ROUNDS: u32 = 16;
 
-/// The IP2 demultiplexer: reads the first pending bank, keeps what this CPU enabled and calls
-/// `service` with each vector, lowest level first, until nothing is left or `MAX_ROUNDS` passes.
+/// The IP2 demultiplexer: reads the first pending bank, keeps what `enabled` says this CPU enabled
+/// (asked again each round, since an ISR may disable its own source) and calls `service` with
+/// each vector, lowest level first, until nothing is left or `MAX_ROUNDS` passes.
 /// A source is cleared in its device; the Hub bit drops with the Bridge's clear packet, so
 /// nothing is written to the Hub here. Returns the number of vectors serviced.
-pub fn dispatch_bank0<B: Backend>(b: &mut B, e: &Enables, mut service: impl FnMut(u32)) -> u32 {
+pub fn dispatch_bank0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, mut service: impl FnMut(u32)) -> u32 {
     let mut n = 0;
     for _ in 0..MAX_ROUNDS {
-        let mut pending = rule::hub64(b, map::HUB_PI + pi::INT_PEND0) & e.hub0;
+        let mut pending = rule::hub64(b, map::HUB_PI + pi::INT_PEND0) & enabled();
         if pending == 0 {
             break;
         }
@@ -240,9 +295,10 @@ mod tests {
 
     #[test]
     fn bus_levels_are_pins() {
-        assert_eq!(from_bus_level(0), Some((0x30, 3)));
-        assert_eq!(from_bus_level(7), Some((0x37, 3)));
-        assert_eq!(from_bus_level(8), None);
+        assert_eq!(from_bus_level(1), Some((0x30, 3)));
+        assert_eq!(from_bus_level(8), Some((0x37, 3)));
+        assert_eq!(from_bus_level(0), None, "level 0 is no interrupt");
+        assert_eq!(from_bus_level(9), None);
     }
 
     #[test]
@@ -256,19 +312,29 @@ mod tests {
     }
 
     #[test]
-    fn program_pins_keeps_the_destination_and_sets_level_device_and_mode() {
+    fn the_destination_names_the_hub_and_its_interrupt_register() {
+        let (upper, lower, host) = destination(&P);
+        assert_eq!((upper, lower, host), (0x0000_8000, 0x0180_0090, 0x200));
+        let n5 = Platform { nasid: 5, hub_widget: 3, ..P };
+        let (upper, lower, host) = destination(&n5);
+        assert_eq!((upper, lower, host), (0x0003_8140, 0x0180_0090, 0x205));
+    }
+
+    #[test]
+    fn program_pins_writes_the_destination_level_device_and_mode() {
         let mut r = Recorder::new();
-        let host = |pin: u8| 0x0800_0000 + 0x130 + 8 * pin as u64;
-        r.regs.insert(host(0), 0x1_2a00 | 0x55); // firmware left address bits and a stale level
-        r.regs.insert(host(5), 0x0400);
+        let host = |pin: u8| 0x0800_0130 + 8 * pin as u64;
+        r.regs.insert(host(0), 0x55); // a stale level and no destination, as devarc leaves it
         program_pins(&mut r, &P);
         let w = r.io_writes();
-        assert_eq!(w[0], (host(0), 4, 0x1_2a00 | 16));
-        assert_eq!(w[5], (host(5), 4, 0x0400 | 21));
+        assert_eq!(w[0], (0x0800_0030, 4, 0x8000));
+        assert_eq!(w[1], (0x0800_0038, 4, 0x0180_0090));
+        assert_eq!(w[2], (host(0), 4, 0x2_0000 | 16));
+        assert_eq!(w[7], (host(5), 4, 0x2_0000 | 21));
         // device field: three bits per pin; pin 3 is the IOC3 SuperIO pin and names device 2
         let devs = (0 | 1 << 3 | 2 << 6 | 2 << 9 | 4 << 12 | 5 << 15 | 6 << 18 | 7 << 21) as u64;
-        assert_eq!(w[8], (0x0800_0120, 4, devs));
-        assert_eq!(w[9], (0x0800_0118, 4, 0xff));
+        assert_eq!(w[10], (0x0800_0120, 4, devs));
+        assert_eq!(w[11], (0x0800_0118, 4, 0xff));
     }
 
     #[test]
@@ -321,7 +387,7 @@ mod tests {
         r.queue(PEND0, ((1u64 << 5) | (1 << 17) | (1 << 19)).swap_bytes());
         r.queue(PEND0, 0);
         let mut seen = Vec::new();
-        let n = dispatch_bank0(&mut r, &e, |v| seen.push(v));
+        let n = dispatch_bank0(&mut r, || e.hub0, |v| seen.push(v));
         assert_eq!(seen, [0x31, 0x33]);
         assert_eq!(n, 2);
     }
@@ -334,7 +400,7 @@ mod tests {
         r.queue(PEND0, (1u64 << 18).swap_bytes());
         r.queue(PEND0, 0);
         let mut n = 0;
-        dispatch_bank0(&mut r, &e, |_| n += 1);
+        dispatch_bank0(&mut r, || e.hub0, |_| n += 1);
         assert_eq!(n, 2);
     }
 
@@ -344,8 +410,36 @@ mod tests {
         let e = Enables { hub0: 1 << 16, ..Default::default() };
         r.regs.insert(PEND0, (1u64 << 16).swap_bytes()); // stuck
         let mut n = 0;
-        dispatch_bank0(&mut r, &e, |_| n += 1);
+        dispatch_bank0(&mut r, || e.hub0, |_| n += 1);
         assert_eq!(n, MAX_ROUNDS);
         assert!(r.io_writes().is_empty(), "nothing is written to the Hub to acknowledge");
+    }
+
+    #[test]
+    fn the_high_slot_serves_the_clock_first_then_hub_errors_then_ipis() {
+        assert_eq!(high_source(1 << 15 | 1 << 14 | 1 << 11), Some(High::Clock));
+        assert_eq!(high_source(1 << 14 | 1 << 11), Some(High::HubError));
+        assert_eq!(high_source(1 << 11 | 1 << 10), Some(High::Ipi));
+        assert_eq!(high_source(1 << 10 | 1 << 8), None);
+        assert_eq!(high_source(1 << 13 | 1 << 12), None, "the RT comparator lines are never enabled");
+    }
+
+    #[test]
+    fn an_ipi_is_a_second_bank_level_per_target_cpu() {
+        let mut r = Recorder::new();
+        send_ipi(&mut r, 0b10);
+        send_ipi(&mut r, 0b01);
+        assert_eq!(r.io_writes(), [(0x0100_0090, 8, 0x141u64.swap_bytes()), (0x0100_0090, 8, 0x140u64.swap_bytes())]);
+    }
+
+    #[test]
+    fn taking_an_ipi_clears_only_a_pending_level() {
+        let mut r = Recorder::new();
+        assert!(!take_ipi(&mut r, 0));
+        assert!(r.io_writes().is_empty());
+        r.regs.insert(0x0100_00a0, 0b10u64.swap_bytes());
+        assert!(!take_ipi(&mut r, 0), "slice B's bit is not slice A's");
+        assert!(take_ipi(&mut r, 1));
+        assert_eq!(r.io_writes(), [(0x0100_0090, 8, 65u64.swap_bytes())]);
     }
 }

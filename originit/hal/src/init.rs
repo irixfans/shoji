@@ -29,6 +29,9 @@ pub struct BugCheck {
 /// `OrigiNT` bug checks the HAL raises itself, parameter 1 naming the cause.
 pub const HAL_BUGCHECK: u32 = 0x4f52_4947;
 pub const WHY_BRIDGE_BIG_ENDIAN: u32 = 1;
+pub const WHY_CACHE_ERROR: u32 = 2;
+pub const WHY_HUB_ERROR: u32 = 3;
+pub const WHY_DMA_RANGE: u32 = 4;
 
 pub trait Kernel {
     fn prcb_major_version(&self) -> u16;
@@ -37,6 +40,8 @@ pub trait Kernel {
     fn install_irql_tables(&mut self, mask: [u8; 32], table: [u8; 9]);
     /// The data and instruction bus error routines and the cache error routine.
     fn install_error_routines(&mut self);
+    /// The IRQL 3 and IRQL 7 slots of `PCR.InterruptRoutine`.
+    fn install_interrupt_entries(&mut self);
     fn set_stall_scale(&mut self, scale: u32);
     fn set_dma_io_coherency(&mut self, bits: u32);
     fn set_dispatch_table_version(&mut self, v: u32);
@@ -59,6 +64,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.set_process_ids(PROCESS_IDS);
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
     k.install_error_routines();
+    k.install_interrupt_entries();
 
     // The Bridge must be in its default system mode, and no device may swap bytes.
     let bridge_id = rule::bridge32(b, p.bridge_widget, bridge::ID);
@@ -123,6 +129,9 @@ mod tests {
         fn install_error_routines(&mut self) {
             self.log.push("errors".into());
         }
+        fn install_interrupt_entries(&mut self) {
+            self.log.push("entries".into());
+        }
         fn set_stall_scale(&mut self, s: u32) {
             self.log.push(std::format!("stall {s}"));
         }
@@ -172,9 +181,9 @@ mod tests {
         assert_eq!(log[0], "tb 64");
         assert_eq!(log[1], "pid 256");
         assert!(log[2].starts_with("irql 3 [255, 254, 252, 248, 248, 248, 248, 0, 0]"));
-        assert_eq!(log[3], "errors");
-        assert!(log[4].starts_with("stall 98") || log[4].starts_with("stall 97"), "{}", log[4]);
-        assert_eq!(&log[5..], ["dispatch 1", "increment 100000 10000", "coherency 7"]);
+        assert_eq!(&log[3..5], ["errors", "entries"]);
+        assert_eq!(log[5], "stall 98", "a 97.5 MHz Count rounds up");
+        assert_eq!(&log[6..], ["dispatch 1", "increment 100000 10000", "coherency 7"]);
         assert_eq!(ph.uart, Some(BR + 0x60_0000 + 0x2_0178));
         assert!((ph.cal.rate as i64 - 97_500_000).abs() < 100_000);
     }
@@ -184,7 +193,7 @@ mod tests {
         let mut r = machine();
         let mut k = Kern { major: 1, ..Default::default() };
         phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
-        let first_rt = r.ops.iter().position(|o| matches!(o, Op::SetCount(_))).unwrap();
+        let first_rt = r.ops.iter().position(|o| matches!(o, Op::IoRead { pa: 0x0103_0100, .. })).unwrap();
         let quiet = r.ops.iter().position(|o| *o == Op::IoWrite { pa: BR + 0x108, bytes: 4, v: 0 }).unwrap();
         assert!(quiet < first_rt, "Bridge INT_ENABLE is cleared first");
         assert!(r.ops.iter().all(|o| !matches!(o, Op::SetStatus(_))), "phase 0 never touches Status itself");

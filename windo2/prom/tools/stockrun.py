@@ -49,6 +49,7 @@ class Run:
         self.ram = []      # stores to the low RAM window
         self.pcs = []      # every executed address
         self.stop_at = set()
+        self.ram_in_ops = False   # also log low-RAM stores in `ops`, to see their order against CP0 writes
         self.max_insns = 5_000_000
         self.error = None
         for a, b in (ram or {}).items():
@@ -65,7 +66,10 @@ class Run:
         self.io.append(("w", size, addr, value & ((1 << (8 * size)) - 1)))
 
     def _ram_write(self, uc, access, addr, size, value, user):
-        self.ram.append((size, addr, value & ((1 << (8 * size)) - 1)))
+        value &= (1 << (8 * size)) - 1
+        self.ram.append((size, addr, value))
+        if self.ram_in_ops:
+            self.ops.append(("store", size, addr, value))
 
     def _code(self, uc, addr, size, user):
         self.pcs.append(addr)

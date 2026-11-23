@@ -6,6 +6,13 @@ description = "windo2 hal.dll for the SGI O2 (IP32, R5000)"
 
 [features]
 wide-native = ["o2hw/wide-native"]
+# one "tick" line on UART 1 per 100 clock interrupts
+tick-log = []
+# one line on UART 1 per traced HAL call
+trace = []
+# SPIKE ONLY: PCI I/O ports reach the device's memory BAR, for a model with no PCI I/O window.
+# Wrong for real hardware, which has the window; drop it when the model gains the window.
+pci-io-as-memory = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }

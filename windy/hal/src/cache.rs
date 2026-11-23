@@ -17,6 +17,8 @@ const TEMP_VA: u32 = 0xfffe_0000;
 /// EntryLo: valid and dirty. The cache attribute comes from the kernel's policy.
 const PTE_VALID_DIRTY: u32 = 6;
 const PTE_CACHED_NONCOHERENT: u32 = 3 << 3;
+/// Virtual address bits 14:12, the secondary cache's PIdx (R4000 manual, secondary cache tag).
+const PIDX_MASK: u32 = 0x7fff;
 /// The board cache's line, and the step of its wipe.
 const BOARD_LINE: u32 = 32;
 
@@ -63,6 +65,15 @@ impl Geometry {
         })
     }
 
+    /// As `of`, but a class B part without a secondary size is taken as primary-only: the cache
+    /// routines run before phase 0, when the kernel may not have the size yet, and must not stop.
+    pub fn of_or_primary(cpu: &Cpu, pte_cache: u32, s_size: u32) -> Geometry {
+        match Geometry::of(cpu, pte_cache, s_size) {
+            Ok(g) => g,
+            Err(_) => Geometry { s_size: 0, s_line: 0, ..Geometry::of(&Cpu { class: Class::A, ..*cpu }, pte_cache, 0).unwrap() },
+        }
+    }
+
     /// The primary sizes the kernel copied from the loader block, once it has them.
     pub fn with_kernel_sizes(self, d_size: u32, d_line: u32, i_size: u32, i_line: u32) -> Geometry {
         if d_size == 0 || d_line == 0 || i_size == 0 || i_line == 0 {
@@ -79,9 +90,12 @@ impl Geometry {
         self.i_size / self.i_ways
     }
 
-    /// Page colour: the virtual address bits that index the cache above the page offset.
+    /// Page colour: the virtual address bits that index the cache above the page offset, and at
+    /// least bits 14:12. A secondary cache records those as PIdx and raises a virtual coherency
+    /// exception when another mapping of the line differs in them, even if the primary index
+    /// does not use bit 14.
     fn color_mask(&self) -> u32 {
-        (self.d_way().max(self.i_way()) - 1) & !(PAGE - 1)
+        ((self.d_way().max(self.i_way()) - 1) | PIDX_MASK) & !(PAGE - 1)
     }
 }
 
@@ -224,10 +238,11 @@ pub fn zero_page<H: Hw>(h: &mut H, g: &Geometry, new_color: u32, old_color: u32,
 /// none must not be touched: the control window would bus error. Returns the size wiped.
 pub fn retire_board_cache<H: Hw>(h: &mut H, g: &Geometry) -> u32 {
     let pages = ip22hw::eeprom::read_word(h, ip22hw::eeprom::SCACHE_PAGES) as u32;
-    let size = pages * PAGE;
-    if size == 0 {
+    // all ones is an unprogrammed EEPROM, as iris's modules have, not a 256 MiB cache
+    if pages == 0 || pages == 0xffff {
         return 0;
     }
+    let size = pages * PAGE;
     sweep_dcache(h, g);
     h.board_cache(BoardCache::Wipe { first: 0, last: size - BOARD_LINE });
     h.board_cache(BoardCache::Disable);
@@ -313,6 +328,14 @@ mod tests {
     }
 
     #[test]
+    fn before_the_loader_gives_a_secondary_size_the_primaries_are_still_maintained() {
+        let config = (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4) | (1 << 22);
+        let cpu = ip22hw::cpu::decode(0x0450, config).unwrap();
+        assert_eq!(Geometry::of_or_primary(&cpu, 0, 0), G);
+        assert_eq!(Geometry::of_or_primary(&cpu, 0, 1 << 20), R4400SC);
+    }
+
+    #[test]
     fn the_two_way_parts_keep_their_ways() {
         let r4600 = ip22hw::cpu::decode(0x2012, (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4)).unwrap();
         assert_eq!(Geometry::of(&r4600, 0, 0), Ok(R4600));
@@ -372,12 +395,12 @@ mod tests {
     }
 
     #[test]
-    fn the_colour_has_only_the_bits_a_16_kib_cache_indexes() {
+    fn the_colour_keeps_bits_14_to_12_and_no_more() {
         let mut r = Recorder::new();
-        // bit 14 of the caller's address is not an index bit of a 16 KiB cache
-        purge_dcache_page(&mut r, &G, 0x7000_7000, 7, 64);
-        assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_2000, lo0: 0, lo1: (7 << 6) | 6 | (3 << 3) }));
-        assert_eq!(ops(&r), [(HIT_INVALIDATE_D, 0xfffe_3000), (HIT_INVALIDATE_D, 0xfffe_3020)]);
+        // bit 15 is neither an index bit nor part of PIdx, so it is dropped; bit 14 is kept
+        purge_dcache_page(&mut r, &G, 0x7000_f000, 7, 64);
+        assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_6000, lo0: 0, lo1: (7 << 6) | 6 | (3 << 3) }));
+        assert_eq!(ops(&r), [(HIT_INVALIDATE_D, 0xfffe_7000), (HIT_INVALIDATE_D, 0xfffe_7020)]);
     }
 
     #[test]
@@ -391,14 +414,26 @@ mod tests {
     fn change_color_acts_only_when_the_colour_changes() {
         let mut r = Recorder::new();
         change_color_page(&mut r, &G, 0x1000, 0x1000, 3);
-        change_color_page(&mut r, &G, 0x5000, 0x1000, 3);
-        assert!(r.ops.is_empty(), "0x5000 and 0x1000 are the same colour in a 16 KiB cache");
+        change_color_page(&mut r, &G, 0x9000, 0x1000, 3);
+        assert!(r.ops.is_empty(), "0x9000 and 0x1000 differ only in bit 15");
         change_color_page(&mut r, &G, 0x2000, 0x1000, 3);
         let c = ops(&r);
         // the old colour holds the stale lines: instruction purge first, then the data flush
         assert_eq!(c.len(), 256);
         assert!(c[..128].iter().all(|&(op, a)| op == HIT_INVALIDATE_I && a >> 12 == 0xfffe1));
         assert!(c[128..].iter().all(|&(op, a)| op == HIT_WRITEBACK_INVALIDATE_D && a >> 12 == 0xfffe1));
+    }
+
+    #[test]
+    fn a_colour_that_differs_in_bit_14_is_a_different_colour_even_on_a_16_kib_cache() {
+        // the secondary cache's PIdx covers bit 14, so a virtual coherency exception follows
+        // a page used at 0x1000 and then at 0x5000 unless its lines are dealt with
+        let mut r = Recorder::new();
+        change_color_page(&mut r, &R4400SC, 0x5000, 0x1000, 3);
+        assert!(!ops(&r).is_empty());
+        let mut r = Recorder::new();
+        zero_page(&mut r, &R4400SC, 0x5000, 0x5000, 11, || {});
+        assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_4000, lo0: 0, lo1: (11 << 6) | 6 | (3 << 3) }));
     }
 
     #[test]
@@ -531,15 +566,14 @@ mod tests {
     }
 
     #[test]
-    fn the_page_colour_has_the_bits_one_way_indexes() {
-        // R5000: way 16 KiB, bits 13:12. R4600: way 8 KiB, bit 12.
-        let mut r = Recorder::new();
-        flush_dcache_page(&mut r, &R5000, 0x7000_3000, 5, 32);
-        assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_2000, lo0: 0, lo1: (5 << 6) | 6 | (3 << 3) }));
-        assert_eq!(ops(&r), [(HIT_WRITEBACK_INVALIDATE_D, 0xfffe_3000)]);
-        let mut r = Recorder::new();
-        flush_dcache_page(&mut r, &R4600, 0x7000_3000, 5, 32);
-        assert_eq!(ops(&r), [(HIT_WRITEBACK_INVALIDATE_D, 0xfffe_1000)], "bit 13 is not a colour bit of an 8 KiB way");
+    fn the_page_colour_covers_one_way_and_bits_14_to_12() {
+        // R5000: way 16 KiB, bits 13:12, plus bit 14 for PIdx. R4600: way 8 KiB, bit 12, plus both.
+        for g in [R5000, R4600] {
+            let mut r = Recorder::new();
+            flush_dcache_page(&mut r, &g, 0x7000_5000, 5, 32);
+            assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_4000, lo0: 0, lo1: (5 << 6) | 6 | (3 << 3) }));
+            assert_eq!(ops(&r), [(HIT_WRITEBACK_INVALIDATE_D, 0xfffe_5000)]);
+        }
     }
 
     #[test]
@@ -570,6 +604,15 @@ mod tests {
         let wipe = r.ops.iter().position(|o| matches!(o, Op::BoardCache(BoardCache::Wipe { .. }))).unwrap();
         let last_index = r.ops.iter().rposition(|o| matches!(o, Op::Cache(..))).unwrap();
         assert!(last_index < wipe, "the primaries are written back first");
+    }
+
+    #[test]
+    fn a_blank_eeprom_word_is_not_a_board_cache() {
+        let mut r = Recorder::new();
+        r.count_step = 1000;
+        r.set_eeprom(&[(17, 0xffff)]);
+        assert_eq!(retire_board_cache(&mut r, &R5000), 0);
+        assert!(!r.ops.iter().any(|o| matches!(o, Op::BoardCache(_) | Op::Cache(..))));
     }
 
     #[test]

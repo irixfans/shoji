@@ -1,0 +1,68 @@
+# console: the serial driver, input ring, raw output, console open, signals, timeout, power-on message, autoboot check and the
+# maintenance menu. START END ITEM [note]; the format is post1/address-map.txt's. Stock ranges that the boot to the first prompt
+# does not run say "not run"; every routine is rebuilt, none is left as unreached.
+# console-serial
+0x81009560 0x810095e4 console_serial::serial_open
+0x810095e4 0x81009658 ~console_serial::serial_poll_receive
+0x81009658 0x81009788 ~console_serial::serial_ioctl not run
+0x81009788 0x81009900 ~console_serial::serial_read
+0x81009900 0x810099b8 console_serial::serial_driver_init
+0x810099b8 0x81009a18 ~console_serial::serial_read_status not run
+0x81009a18 0x81009ae0 console_serial::serial_driver_dispatch
+0x81009ae0 0x81009cb4 console_serial::serial_configure_port
+0x81009cb4 0x81009de0 console_serial::serial_hw_init
+0x81009de0 0x81009e6c ~console_serial::baud_next_higher not run
+0x81009e6c 0x81009f18 ~console_serial::baud_validate
+0x81009f18 0x81009f58 ~console_serial::baud_divisor
+0x81009f58 0x8100a074 console_serial::serial_rx_byte
+0x8100a074 0x8100a120 ~console_serial::serial_tx_byte
+0x8100a120 0x8100a18c ~console_serial::serial_tx_raw not run
+0x8100a18c 0x8100a2a0 ~console_serial::build_serial_nodes
+# console-input-ring
+0x81017ea0 0x81017f1c console_input_ring::console_interrupt_char  not run
+0x81017f1c 0x810180a0 console_input_ring::console_rx_handler  not run
+0x810180a0 0x810180d8 ~console_input_ring::console_ring_global_init
+0x810180d8 0x8101813c ~console_input_ring::console_ring_get not run
+0x8101813c 0x810181ac console_input_ring::console_ring_put  not run
+0x810181ac 0x810181d0 ~console_input_ring::console_ring_count not run
+0x810181d0 0x810181d8 console_input_ring::private_vector_11_return  not run
+# console-raw-output
+0x810393e0 0x8103948c console_raw_output::puts_raw_console  not run
+0x8103948c 0x810394cc console_raw_output::putc_raw_console  not run
+# console-open
+0x81016a90 0x81016b48 console_open::start_component_drivers
+0x81016b48 0x81016b84 ~console_open::start_all_drivers
+0x81016b84 0x81016d30 ~console_open::open_console
+0x81016d30 0x81016e3c console_open::select_console
+0x81017220 0x8101729c console_open::console_is_serial_query  tests "console is the display"; not run
+0x81046494 0x810464bc ~console_open::console_is_display
+# power-on-message
+0x8100df48 0x8100dfc4 ~power_on_message::print_poweron_message_by_console
+0x810202fc 0x81020350 ~power_on_message::diag_message_enabled not run
+0x81020350 0x8102040c ~power_on_message::print_poweron_message
+0x8102040c 0x81020448 ~power_on_message::redraw_poweron_window
+# signals
+0x8100e240 0x8100e2a0 ~signals::signals_init
+0x8100e2a0 0x8100e304 signals::signal_set_handler
+0x8100e304 0x8100e324 ~signals::signal_default_handler not run
+0x8100e324 0x8100e328 ~signals::unlisted_return_stub_00e324 not run
+0x8100e32c 0x8100e36c ~signals::signal_raise not run
+0x8100e36c 0x8100e39c ~signals::signal_next_pending
+0x8100e39c 0x8100e3f0 ~signals::signal_dispatch not run
+0x8100e3f0 0x8100e42c ~signals::lowest_set_bit
+# timeout-timer
+0x81023e90 0x81023e9c ~timeout_timer::timeout_clear
+0x81023e9c 0x81023f0c ~timeout_timer::timeout_arm not run
+0x81023f0c 0x81023f5c ~timeout_timer::timeout_check
+# autoboot-check
+0x81039ac0 0x81039bc8 autoboot_check::autoboot_check
+# menu-loop
+0x810000e0 0x810002b0 menu_loop::maintenance_menu_loop  the epilogue at 0x81000280 is not reached: the loop never ends
+0x810002b0 0x810002fc menu_loop::menu_signal_handler  not run
+0x810123f0 0x81012528 ~menu_loop::maintenance_menu_define
+0x810422d0 0x810423d8 ~menu_loop::run_menu
+0x810423d8 0x810423ec ~menu_loop::unlisted_code_0423d8 graphical button callback; not run
+0x810423ec 0x81042648 ~menu_loop::draw_menu
+0x81042648 0x8104286c ~menu_loop::read_menu_selection
+0x810463b0 0x81046414 menu_loop::graphical_menu_enabled
+0x81046414 0x81046494 ~menu_loop::set_console_menu_mode not run

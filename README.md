@@ -11,13 +11,15 @@ NT's loaders use.
 
 Work starts on emulated machines: QEMU's SGI models and the iris emulator.
 
+The plan, designs, research and engineering notebook are in [docs/](docs/README.md).
+
 ## Layout
 
 Each machine port lives in its own directory as its code lands:
 
 | Port | Machine |
 |---|---|
-| `windo2` | O2 (IP32) |
+| `windo2` | O2 (IP32); [the PROM rebuild](windo2/prom/README.md) is under way |
 | `windy` | Indy and Indigo2 (IP24, IP22) |
 | `windigo` | Indigo (IP20) |
 
@@ -35,7 +37,8 @@ Host tests: `cargo test` in a checkout runs the `ip22hw` tests. The driver
 images are built in the toolchain container by `windy/scsi/build.sh`,
 `windy/net/build.sh` and `windy/video/build.sh`.
 
-`tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
+`tools/pack` puts PROM segments back into a flash image and `tools/compare` captures and compares what a
+PROM does to QEMU's O2. `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
 compiler exists, so a compiler writes a mipsel object, and the NT 3.5 SDK's
 `LINK32.EXE` links it under Wine. rustc (LLVM 23) writes Microsoft MIPS COFF
 itself; clang 19 writes ELF, which `elf2coff.py` rewrites as COFF. The kits are

@@ -1,0 +1,879 @@
+reset
+call digit_value 0 | ret f423f | msgs  | st  | mem 
+call digit_value 1 | ret f423f | msgs  | st  | mem 
+call digit_value 2 | ret f423f | msgs  | st  | mem 
+call digit_value 3 | ret f423f | msgs  | st  | mem 
+call digit_value 4 | ret f423f | msgs  | st  | mem 
+call digit_value 5 | ret f423f | msgs  | st  | mem 
+call digit_value 6 | ret f423f | msgs  | st  | mem 
+call digit_value 7 | ret f423f | msgs  | st  | mem 
+call digit_value 8 | ret f423f | msgs  | st  | mem 
+call digit_value 9 | ret f423f | msgs  | st  | mem 
+call digit_value a | ret f423f | msgs  | st  | mem 
+call digit_value b | ret f423f | msgs  | st  | mem 
+call digit_value c | ret f423f | msgs  | st  | mem 
+call digit_value d | ret f423f | msgs  | st  | mem 
+call digit_value e | ret f423f | msgs  | st  | mem 
+call digit_value f | ret f423f | msgs  | st  | mem 
+call digit_value 10 | ret f423f | msgs  | st  | mem 
+call digit_value 11 | ret f423f | msgs  | st  | mem 
+call digit_value 12 | ret f423f | msgs  | st  | mem 
+call digit_value 13 | ret f423f | msgs  | st  | mem 
+call digit_value 14 | ret f423f | msgs  | st  | mem 
+call digit_value 15 | ret f423f | msgs  | st  | mem 
+call digit_value 16 | ret f423f | msgs  | st  | mem 
+call digit_value 17 | ret f423f | msgs  | st  | mem 
+call digit_value 18 | ret f423f | msgs  | st  | mem 
+call digit_value 19 | ret f423f | msgs  | st  | mem 
+call digit_value 1a | ret f423f | msgs  | st  | mem 
+call digit_value 1b | ret f423f | msgs  | st  | mem 
+call digit_value 1c | ret f423f | msgs  | st  | mem 
+call digit_value 1d | ret f423f | msgs  | st  | mem 
+call digit_value 1e | ret f423f | msgs  | st  | mem 
+call digit_value 1f | ret f423f | msgs  | st  | mem 
+call digit_value 20 | ret f423f | msgs  | st  | mem 
+call digit_value 21 | ret f423f | msgs  | st  | mem 
+call digit_value 22 | ret f423f | msgs  | st  | mem 
+call digit_value 23 | ret f423f | msgs  | st  | mem 
+call digit_value 24 | ret f423f | msgs  | st  | mem 
+call digit_value 25 | ret f423f | msgs  | st  | mem 
+call digit_value 26 | ret f423f | msgs  | st  | mem 
+call digit_value 27 | ret f423f | msgs  | st  | mem 
+call digit_value 28 | ret f423f | msgs  | st  | mem 
+call digit_value 29 | ret f423f | msgs  | st  | mem 
+call digit_value 2a | ret f423f | msgs  | st  | mem 
+call digit_value 2b | ret f423f | msgs  | st  | mem 
+call digit_value 2c | ret f423f | msgs  | st  | mem 
+call digit_value 2d | ret f423f | msgs  | st  | mem 
+call digit_value 2e | ret f423f | msgs  | st  | mem 
+call digit_value 2f | ret f423f | msgs  | st  | mem 
+call digit_value 30 | ret 0 | msgs  | st  | mem 
+call digit_value 31 | ret 1 | msgs  | st  | mem 
+call digit_value 32 | ret 2 | msgs  | st  | mem 
+call digit_value 33 | ret 3 | msgs  | st  | mem 
+call digit_value 34 | ret 4 | msgs  | st  | mem 
+call digit_value 35 | ret 5 | msgs  | st  | mem 
+call digit_value 36 | ret 6 | msgs  | st  | mem 
+call digit_value 37 | ret 7 | msgs  | st  | mem 
+call digit_value 38 | ret 8 | msgs  | st  | mem 
+call digit_value 39 | ret 9 | msgs  | st  | mem 
+call digit_value 3a | ret f423f | msgs  | st  | mem 
+call digit_value 3b | ret f423f | msgs  | st  | mem 
+call digit_value 3c | ret f423f | msgs  | st  | mem 
+call digit_value 3d | ret f423f | msgs  | st  | mem 
+call digit_value 3e | ret f423f | msgs  | st  | mem 
+call digit_value 3f | ret f423f | msgs  | st  | mem 
+call digit_value 40 | ret f423f | msgs  | st  | mem 
+call digit_value 41 | ret a | msgs  | st  | mem 
+call digit_value 42 | ret b | msgs  | st  | mem 
+call digit_value 43 | ret c | msgs  | st  | mem 
+call digit_value 44 | ret d | msgs  | st  | mem 
+call digit_value 45 | ret e | msgs  | st  | mem 
+call digit_value 46 | ret f | msgs  | st  | mem 
+call digit_value 47 | ret 10 | msgs  | st  | mem 
+call digit_value 48 | ret 11 | msgs  | st  | mem 
+call digit_value 49 | ret 12 | msgs  | st  | mem 
+call digit_value 4a | ret 13 | msgs  | st  | mem 
+call digit_value 4b | ret 14 | msgs  | st  | mem 
+call digit_value 4c | ret 15 | msgs  | st  | mem 
+call digit_value 4d | ret 16 | msgs  | st  | mem 
+call digit_value 4e | ret 17 | msgs  | st  | mem 
+call digit_value 4f | ret 18 | msgs  | st  | mem 
+call digit_value 50 | ret 19 | msgs  | st  | mem 
+call digit_value 51 | ret 1a | msgs  | st  | mem 
+call digit_value 52 | ret 1b | msgs  | st  | mem 
+call digit_value 53 | ret 1c | msgs  | st  | mem 
+call digit_value 54 | ret 1d | msgs  | st  | mem 
+call digit_value 55 | ret 1e | msgs  | st  | mem 
+call digit_value 56 | ret 1f | msgs  | st  | mem 
+call digit_value 57 | ret 20 | msgs  | st  | mem 
+call digit_value 58 | ret 21 | msgs  | st  | mem 
+call digit_value 59 | ret 22 | msgs  | st  | mem 
+call digit_value 5a | ret 23 | msgs  | st  | mem 
+call digit_value 5b | ret f423f | msgs  | st  | mem 
+call digit_value 5c | ret f423f | msgs  | st  | mem 
+call digit_value 5d | ret f423f | msgs  | st  | mem 
+call digit_value 5e | ret f423f | msgs  | st  | mem 
+call digit_value 5f | ret f423f | msgs  | st  | mem 
+call digit_value 60 | ret f423f | msgs  | st  | mem 
+call digit_value 61 | ret a | msgs  | st  | mem 
+call digit_value 62 | ret b | msgs  | st  | mem 
+call digit_value 63 | ret c | msgs  | st  | mem 
+call digit_value 64 | ret d | msgs  | st  | mem 
+call digit_value 65 | ret e | msgs  | st  | mem 
+call digit_value 66 | ret f | msgs  | st  | mem 
+call digit_value 67 | ret 10 | msgs  | st  | mem 
+call digit_value 68 | ret 11 | msgs  | st  | mem 
+call digit_value 69 | ret 12 | msgs  | st  | mem 
+call digit_value 6a | ret 13 | msgs  | st  | mem 
+call digit_value 6b | ret 14 | msgs  | st  | mem 
+call digit_value 6c | ret 15 | msgs  | st  | mem 
+call digit_value 6d | ret 16 | msgs  | st  | mem 
+call digit_value 6e | ret 17 | msgs  | st  | mem 
+call digit_value 6f | ret 18 | msgs  | st  | mem 
+call digit_value 70 | ret 19 | msgs  | st  | mem 
+call digit_value 71 | ret 1a | msgs  | st  | mem 
+call digit_value 72 | ret 1b | msgs  | st  | mem 
+call digit_value 73 | ret 1c | msgs  | st  | mem 
+call digit_value 74 | ret 1d | msgs  | st  | mem 
+call digit_value 75 | ret 1e | msgs  | st  | mem 
+call digit_value 76 | ret 1f | msgs  | st  | mem 
+call digit_value 77 | ret 20 | msgs  | st  | mem 
+call digit_value 78 | ret 21 | msgs  | st  | mem 
+call digit_value 79 | ret 22 | msgs  | st  | mem 
+call digit_value 7a | ret 23 | msgs  | st  | mem 
+call digit_value 7b | ret f423f | msgs  | st  | mem 
+call digit_value 7c | ret f423f | msgs  | st  | mem 
+call digit_value 7d | ret f423f | msgs  | st  | mem 
+call digit_value 7e | ret f423f | msgs  | st  | mem 
+call digit_value 7f | ret f423f | msgs  | st  | mem 
+call digit_value 80 | ret f423f | msgs  | st  | mem 
+call digit_value 81 | ret f423f | msgs  | st  | mem 
+call digit_value 82 | ret f423f | msgs  | st  | mem 
+call digit_value 83 | ret f423f | msgs  | st  | mem 
+call digit_value 84 | ret f423f | msgs  | st  | mem 
+call digit_value 85 | ret f423f | msgs  | st  | mem 
+call digit_value 86 | ret f423f | msgs  | st  | mem 
+call digit_value 87 | ret f423f | msgs  | st  | mem 
+call digit_value 88 | ret f423f | msgs  | st  | mem 
+call digit_value 89 | ret f423f | msgs  | st  | mem 
+call digit_value 8a | ret f423f | msgs  | st  | mem 
+call digit_value 8b | ret f423f | msgs  | st  | mem 
+call digit_value 8c | ret f423f | msgs  | st  | mem 
+call digit_value 8d | ret f423f | msgs  | st  | mem 
+call digit_value 8e | ret f423f | msgs  | st  | mem 
+call digit_value 8f | ret f423f | msgs  | st  | mem 
+call digit_value 90 | ret f423f | msgs  | st  | mem 
+call digit_value 91 | ret f423f | msgs  | st  | mem 
+call digit_value 92 | ret f423f | msgs  | st  | mem 
+call digit_value 93 | ret f423f | msgs  | st  | mem 
+call digit_value 94 | ret f423f | msgs  | st  | mem 
+call digit_value 95 | ret f423f | msgs  | st  | mem 
+call digit_value 96 | ret f423f | msgs  | st  | mem 
+call digit_value 97 | ret f423f | msgs  | st  | mem 
+call digit_value 98 | ret f423f | msgs  | st  | mem 
+call digit_value 99 | ret f423f | msgs  | st  | mem 
+call digit_value 9a | ret f423f | msgs  | st  | mem 
+call digit_value 9b | ret f423f | msgs  | st  | mem 
+call digit_value 9c | ret f423f | msgs  | st  | mem 
+call digit_value 9d | ret f423f | msgs  | st  | mem 
+call digit_value 9e | ret f423f | msgs  | st  | mem 
+call digit_value 9f | ret f423f | msgs  | st  | mem 
+call digit_value a0 | ret f423f | msgs  | st  | mem 
+call digit_value a1 | ret f423f | msgs  | st  | mem 
+call digit_value a2 | ret f423f | msgs  | st  | mem 
+call digit_value a3 | ret f423f | msgs  | st  | mem 
+call digit_value a4 | ret f423f | msgs  | st  | mem 
+call digit_value a5 | ret f423f | msgs  | st  | mem 
+call digit_value a6 | ret f423f | msgs  | st  | mem 
+call digit_value a7 | ret f423f | msgs  | st  | mem 
+call digit_value a8 | ret f423f | msgs  | st  | mem 
+call digit_value a9 | ret f423f | msgs  | st  | mem 
+call digit_value aa | ret f423f | msgs  | st  | mem 
+call digit_value ab | ret f423f | msgs  | st  | mem 
+call digit_value ac | ret f423f | msgs  | st  | mem 
+call digit_value ad | ret f423f | msgs  | st  | mem 
+call digit_value ae | ret f423f | msgs  | st  | mem 
+call digit_value af | ret f423f | msgs  | st  | mem 
+call digit_value b0 | ret f423f | msgs  | st  | mem 
+call digit_value b1 | ret f423f | msgs  | st  | mem 
+call digit_value b2 | ret f423f | msgs  | st  | mem 
+call digit_value b3 | ret f423f | msgs  | st  | mem 
+call digit_value b4 | ret f423f | msgs  | st  | mem 
+call digit_value b5 | ret f423f | msgs  | st  | mem 
+call digit_value b6 | ret f423f | msgs  | st  | mem 
+call digit_value b7 | ret f423f | msgs  | st  | mem 
+call digit_value b8 | ret f423f | msgs  | st  | mem 
+call digit_value b9 | ret f423f | msgs  | st  | mem 
+call digit_value ba | ret f423f | msgs  | st  | mem 
+call digit_value bb | ret f423f | msgs  | st  | mem 
+call digit_value bc | ret f423f | msgs  | st  | mem 
+call digit_value bd | ret f423f | msgs  | st  | mem 
+call digit_value be | ret f423f | msgs  | st  | mem 
+call digit_value bf | ret f423f | msgs  | st  | mem 
+call digit_value c0 | ret 89 | msgs  | st  | mem 
+call digit_value c1 | ret 8a | msgs  | st  | mem 
+call digit_value c2 | ret 8b | msgs  | st  | mem 
+call digit_value c3 | ret 8c | msgs  | st  | mem 
+call digit_value c4 | ret 8d | msgs  | st  | mem 
+call digit_value c5 | ret 8e | msgs  | st  | mem 
+call digit_value c6 | ret 8f | msgs  | st  | mem 
+call digit_value c7 | ret 90 | msgs  | st  | mem 
+call digit_value c8 | ret 91 | msgs  | st  | mem 
+call digit_value c9 | ret 92 | msgs  | st  | mem 
+call digit_value ca | ret 93 | msgs  | st  | mem 
+call digit_value cb | ret 94 | msgs  | st  | mem 
+call digit_value cc | ret 95 | msgs  | st  | mem 
+call digit_value cd | ret 96 | msgs  | st  | mem 
+call digit_value ce | ret 97 | msgs  | st  | mem 
+call digit_value cf | ret 98 | msgs  | st  | mem 
+call digit_value d0 | ret 99 | msgs  | st  | mem 
+call digit_value d1 | ret 9a | msgs  | st  | mem 
+call digit_value d2 | ret 9b | msgs  | st  | mem 
+call digit_value d3 | ret 9c | msgs  | st  | mem 
+call digit_value d4 | ret 9d | msgs  | st  | mem 
+call digit_value d5 | ret 9e | msgs  | st  | mem 
+call digit_value d6 | ret 9f | msgs  | st  | mem 
+call digit_value d7 | ret 80 | msgs  | st  | mem 
+call digit_value d8 | ret a1 | msgs  | st  | mem 
+call digit_value d9 | ret a2 | msgs  | st  | mem 
+call digit_value da | ret a3 | msgs  | st  | mem 
+call digit_value db | ret a4 | msgs  | st  | mem 
+call digit_value dc | ret a5 | msgs  | st  | mem 
+call digit_value dd | ret a6 | msgs  | st  | mem 
+call digit_value de | ret a7 | msgs  | st  | mem 
+call digit_value df | ret 88 | msgs  | st  | mem 
+call digit_value e0 | ret 89 | msgs  | st  | mem 
+call digit_value e1 | ret 8a | msgs  | st  | mem 
+call digit_value e2 | ret 8b | msgs  | st  | mem 
+call digit_value e3 | ret 8c | msgs  | st  | mem 
+call digit_value e4 | ret 8d | msgs  | st  | mem 
+call digit_value e5 | ret 8e | msgs  | st  | mem 
+call digit_value e6 | ret 8f | msgs  | st  | mem 
+call digit_value e7 | ret 90 | msgs  | st  | mem 
+call digit_value e8 | ret 91 | msgs  | st  | mem 
+call digit_value e9 | ret 92 | msgs  | st  | mem 
+call digit_value ea | ret 93 | msgs  | st  | mem 
+call digit_value eb | ret 94 | msgs  | st  | mem 
+call digit_value ec | ret 95 | msgs  | st  | mem 
+call digit_value ed | ret 96 | msgs  | st  | mem 
+call digit_value ee | ret 97 | msgs  | st  | mem 
+call digit_value ef | ret 98 | msgs  | st  | mem 
+call digit_value f0 | ret 99 | msgs  | st  | mem 
+call digit_value f1 | ret 9a | msgs  | st  | mem 
+call digit_value f2 | ret 9b | msgs  | st  | mem 
+call digit_value f3 | ret 9c | msgs  | st  | mem 
+call digit_value f4 | ret 9d | msgs  | st  | mem 
+call digit_value f5 | ret 9e | msgs  | st  | mem 
+call digit_value f6 | ret 9f | msgs  | st  | mem 
+call digit_value f7 | ret a0 | msgs  | st  | mem 
+call digit_value f8 | ret a1 | msgs  | st  | mem 
+call digit_value f9 | ret a2 | msgs  | st  | mem 
+call digit_value fa | ret a3 | msgs  | st  | mem 
+call digit_value fb | ret a4 | msgs  | st  | mem 
+call digit_value fc | ret a5 | msgs  | st  | mem 
+call digit_value fd | ret a6 | msgs  | st  | mem 
+call digit_value fe | ret a7 | msgs  | st  | mem 
+call digit_value ff | ret a8 | msgs  | st  | mem 
+poke 81500000 30783830303030303030303030303030303000
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500012 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 81500012 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500012 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:80000000 4:81500404:0 | mem 81500400:8000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 81500012 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:80000000 4:81500404:0 | mem 81500400:8000000000000000
+poke 81500000 4546373900
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff6 | msgs  | st 4:81500400:0 4:81500400:ef79 | mem 81500400:0000ef79aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe6 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:ef79 | mem 81500400:000000000000ef79
+poke 81500000 2d41477841472b397800
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff2 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe2 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+poke 81500000 36393530383930393435313100
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 8150000c | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:d689df6f | mem 81500400:d689df6faaaaaaaa
+call atoi_hex_or_dec 81500000 | ret d689df6f | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efffe | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:89094511 | mem 81500400:89094511aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 8150000c | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:a1 4:81500404:d689df6f | mem 81500400:000000a1d689df6f
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effee | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:6950 4:81500404:89094511 | mem 81500400:0000695089094511
+poke 81500000 3078453144426531443500
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500400:0 4:81500400:e1dbe1d5 | mem 81500400:e1dbe1d5aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret e1dbe1d5 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 8150000a | msgs  | st 4:81500400:0 4:81500400:e1dbe1d5 | mem 81500400:e1dbe1d5aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:e1dbe1d5 | mem 81500400:00000000e1dbe1d5
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 8150000a | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:e1dbe1d5 | mem 81500400:00000000e1dbe1d5
+poke 81500000 647a613630094300
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff3 | msgs  | st 4:81500400:0 4:81500400:d | mem 81500400:0000000daaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe3 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:d | mem 81500400:000000000000000d
+poke 81500000 20202d627838447a2d2d612d37785800
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500003 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call strtoull_base 81500000 81500400 | ret 81500003 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+poke 81500000 3132343133343231373100
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500400:0 4:81500400:49fd60db | mem 81500400:49fd60dbaaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 49fd60db | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efffc | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:41342171 | mem 81500400:41342171aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:49fd60db | mem 81500400:0000000049fd60db
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effec | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:12 4:81500404:41342171 | mem 81500400:0000001241342171
+poke 81500000 673462622062477a00
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff2 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe2 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+poke 81500000 3267382b384135653338433800
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500400:0 4:81500400:2 | mem 81500400:00000002aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 2 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff3 | msgs  | st 4:81500400:0 4:81500400:2 | mem 81500400:00000002aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:2 | mem 81500400:0000000000000002
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe3 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:2 | mem 81500400:0000000000000002
+poke 81500000 623333664400
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff7 | msgs  | st 4:81500400:0 4:81500400:b33fd | mem 81500400:000b33fdaaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe7 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:b33fd | mem 81500400:00000000000b33fd
+poke 81500000 3078643166386343374300
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500400:0 4:81500400:d1f8cc7c | mem 81500400:d1f8cc7caaaaaaaa
+call atoi_hex_or_dec 81500000 | ret d1f8cc7c | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 8150000a | msgs  | st 4:81500400:0 4:81500400:d1f8cc7c | mem 81500400:d1f8cc7caaaaaaaa
+call strtoull_base 81500000 81500400 | ret 8150000a | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:d1f8cc7c | mem 81500400:00000000d1f8cc7c
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 8150000a | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:d1f8cc7c | mem 81500400:00000000d1f8cc7c
+poke 81500000 324100
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500400:0 4:81500400:2 | mem 81500400:00000002aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 2 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff4 | msgs  | st 4:81500400:0 4:81500400:2a | mem 81500400:0000002aaaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:2 | mem 81500400:0000000000000002
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe4 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:2a | mem 81500400:000000000000002a
+poke 81500000 204562422d00
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff2 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe2 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+poke 81500000 3078343658397a46474100
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500004 | msgs  | st 4:81500400:0 4:81500400:46 | mem 81500400:00000046aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 46 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 81500004 | msgs  | st 4:81500400:0 4:81500400:46 | mem 81500400:00000046aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500004 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:46 | mem 81500400:0000000000000046
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 81500004 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:46 | mem 81500400:0000000000000046
+poke 81500000 3078374345443461454235353300
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 8150000d | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:d4aeb553 | mem 81500400:d4aeb553aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret d4aeb553 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 8150000d | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:d4aeb553 | mem 81500400:d4aeb553aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 8150000d | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:7ce 4:81500404:d4aeb553 | mem 81500400:000007ced4aeb553
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 8150000d | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:7ce 4:81500404:d4aeb553 | mem 81500400:000007ced4aeb553
+poke 81500000 2d3078390941423100
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500004 | msgs  | st 4:81500400:0 4:81500400:fffffff7 | mem 81500400:fffffff7aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret fffffff7 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff2 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500004 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:ffffffff 4:81500404:fffffff7 | mem 81500400:fffffffffffffff7
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe2 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+poke 81500000 39654344432d3000
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500400:0 4:81500400:9 | mem 81500400:00000009aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 9 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff7 | msgs  | st 4:81500400:0 4:81500400:9ecdc | mem 81500400:0009ecdcaaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500001 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:9 | mem 81500400:0000000000000009
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe7 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:9ecdc | mem 81500400:000000000009ecdc
+poke 81500000 4600
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500400:0 4:81500400:0 | mem 81500400:00000000aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 0 | msgs  | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 813efff3 | msgs  | st 4:81500400:0 4:81500400:f | mem 81500400:0000000faaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500000 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 813effe3 | msgs  | st 4:81500404:0 4:81500400:0 4:81500400:0 4:81500404:f | mem 81500400:000000000000000f
+poke 81500000 307837666532303462463637324630616265633300
+poke 81500400 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+call strtoul_base 81500000 81500400 | ret 81500014 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:2f0abec3 | mem 81500400:2f0abec3aaaaaaaa
+call atoi_hex_or_dec 81500000 | ret 2f0abec3 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st  | mem 
+call libc_strtol_fn_03ec24 81500000 81500400 | ret 81500014 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500400:0 4:81500400:2f0abec3 | mem 81500400:2f0abec3aaaaaaaa
+call strtoull_base 81500000 81500400 | ret 81500014 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500404:0 4:81500400:0 4:81500400:e204bf67 4:81500404:2f0abec3 | mem 81500400:e204bf672f0abec3
+call libc_strtol_fn_03ecbc 81500000 81500400 | ret 81500014 | msgs 5741524e494e473a20636f6e76657273696f6e206f766572666c6f770a | st 4:81500404:0 4:81500400:0 4:81500400:e204bf67 4:81500404:2f0abec3 | mem 81500400:e204bf672f0abec3
+call strtoul_base 0 81500400 | ret 0 | msgs  | st 4:81500400:0 | mem 81500400:000000002f0abec3
+call strtoull_base 0 81500400 | ret 0 | msgs  | st 4:81500404:0 4:81500400:0 | mem 81500400:0000000000000000
+call libc_strtol_fn_03e608  | ret 1 | msgs  | st  | mem 
+call libc_strtol_fn_03e610  | ret 0 | msgs  | st  | mem 
+poke 81500500 7ffffffeebc1aebb
+poke 81500510 b92880ab80000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:6bc1aebb 4:81500520:392880aa | mem 81500520:392880aa6bc1aebb
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:6bc1aebb 4:81500500:392880aa | mem 81500500:392880aa6bc1aebb
+poke 81500500 7ffffffeebc1aebb
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:6bc1aebb 4:81500510:392880aa | mem 81500510:392880aa6bc1aebb
+poke 81500510 b92880ab80000000
+call add_32_to_64 7ffffffe 81500510 | ret 0 | msgs  | st 4:81500514:fffffffe 4:81500510:b92880ab | mem 81500510:b92880abfffffffe
+call libc_strtol_fn_03e6f0 ebc1aebb 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:ebc1aebb | mem 81500520:ffffffffebc1aebb
+call make_64_from_32 b92880ab 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:b92880ab | mem 81500520:00000000b92880ab
+poke 81500500 f251153100000001
+poke 81500510 a95ac1e0effb3abe
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:effb3abf 4:81500520:9babd711 | mem 81500520:9babd711effb3abf
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:effb3abf 4:81500500:9babd711 | mem 81500500:9babd711effb3abf
+poke 81500500 f251153100000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:effb3abf 4:81500510:9babd711 | mem 81500510:9babd711effb3abf
+poke 81500510 a95ac1e0effb3abe
+call add_32_to_64 f2511531 81500510 | ret 0 | msgs  | st 4:81500514:e24c4fef 4:81500510:a95ac1e1 | mem 81500510:a95ac1e1e24c4fef
+call libc_strtol_fn_03e6f0 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+call make_64_from_32 a95ac1e0 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:a95ac1e0 | mem 81500520:00000000a95ac1e0
+poke 81500500 d5e24fcd93b12a62
+poke 81500510 c6380cc180000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:13b12a63 4:81500520:9c1a5c8f | mem 81500520:9c1a5c8f13b12a63
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:13b12a63 4:81500500:9c1a5c8f | mem 81500500:9c1a5c8f13b12a63
+poke 81500500 d5e24fcd93b12a62
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:13b12a63 4:81500510:9c1a5c8f | mem 81500510:9c1a5c8f13b12a63
+poke 81500510 c6380cc180000001
+call add_32_to_64 d5e24fcd 81500510 | ret 0 | msgs  | st 4:81500514:55e24fce 4:81500510:c6380cc2 | mem 81500510:c6380cc255e24fce
+call libc_strtol_fn_03e6f0 93b12a62 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:93b12a62 | mem 81500520:ffffffff93b12a62
+call make_64_from_32 c6380cc1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:c6380cc1 | mem 81500520:00000000c6380cc1
+poke 81500500 fb703daa7ffffffe
+poke 81500510 7fffffffa6305195
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:26305193 4:81500520:7b703daa | mem 81500520:7b703daa26305193
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:26305193 4:81500500:7b703daa | mem 81500500:7b703daa26305193
+poke 81500500 fb703daa7ffffffe
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:26305193 4:81500510:7b703daa | mem 81500510:7b703daa26305193
+poke 81500510 7fffffffa6305195
+call add_32_to_64 fb703daa 81500510 | ret 1 | msgs  | st 4:81500514:a1a08f3f 4:81500510:80000000 | mem 81500510:80000000a1a08f3f
+call libc_strtol_fn_03e6f0 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+call make_64_from_32 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+poke 81500500 90783bce12345678
+poke 81500510 65299f4a41fe4cb2
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:5432a32a 4:81500520:f5a1db18 | mem 81500520:f5a1db185432a32a
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:5432a32a 4:81500500:f5a1db18 | mem 81500500:f5a1db185432a32a
+poke 81500500 90783bce12345678
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:5432a32a 4:81500510:f5a1db18 | mem 81500510:f5a1db185432a32a
+poke 81500510 65299f4a41fe4cb2
+call add_32_to_64 90783bce 81500510 | ret 0 | msgs  | st 4:81500514:d2768880 4:81500510:65299f4a | mem 81500510:65299f4ad2768880
+call libc_strtol_fn_03e6f0 12345678 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:12345678 | mem 81500520:0000000012345678
+call make_64_from_32 65299f4a 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:65299f4a | mem 81500520:0000000065299f4a
+poke 81500500 ffffffff7fffffff
+poke 81500510 7fffffffb19a7711
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:319a7710 4:81500520:7fffffff | mem 81500520:7fffffff319a7710
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:319a7710 4:81500500:7fffffff | mem 81500500:7fffffff319a7710
+poke 81500500 ffffffff7fffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:319a7710 4:81500510:7fffffff | mem 81500510:7fffffff319a7710
+poke 81500510 7fffffffb19a7711
+call add_32_to_64 ffffffff 81500510 | ret 1 | msgs  | st 4:81500514:b19a7710 4:81500510:80000000 | mem 81500510:80000000b19a7710
+call libc_strtol_fn_03e6f0 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+call make_64_from_32 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+poke 81500500 c741f54780000001
+poke 81500510 ea36ae7d00000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:80000001 4:81500520:b178a3c4 | mem 81500520:b178a3c480000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:80000001 4:81500500:b178a3c4 | mem 81500500:b178a3c480000001
+poke 81500500 c741f54780000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:80000001 4:81500510:b178a3c4 | mem 81500510:b178a3c480000001
+poke 81500510 ea36ae7d00000000
+call add_32_to_64 c741f547 81500510 | ret 0 | msgs  | st 4:81500514:c741f547 4:81500510:ea36ae7d | mem 81500510:ea36ae7dc741f547
+call libc_strtol_fn_03e6f0 80000001 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:80000001 | mem 81500520:ffffffff80000001
+call make_64_from_32 ea36ae7d 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:ea36ae7d | mem 81500520:00000000ea36ae7d
+poke 81500500 7fffffffcf391c3c
+poke 81500510 592a28e9e582a682
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:b4bbc2be 4:81500520:d92a28e9 | mem 81500520:d92a28e9b4bbc2be
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:b4bbc2be 4:81500500:d92a28e9 | mem 81500500:d92a28e9b4bbc2be
+poke 81500500 7fffffffcf391c3c
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:b4bbc2be 4:81500510:d92a28e9 | mem 81500510:d92a28e9b4bbc2be
+poke 81500510 592a28e9e582a682
+call add_32_to_64 7fffffff 81500510 | ret 0 | msgs  | st 4:81500514:6582a681 4:81500510:592a28ea | mem 81500510:592a28ea6582a681
+call libc_strtol_fn_03e6f0 cf391c3c 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:cf391c3c | mem 81500520:ffffffffcf391c3c
+call make_64_from_32 592a28e9 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:592a28e9 | mem 81500520:00000000592a28e9
+poke 81500500 f6f37e797fffffff
+poke 81500510 c2b89ec300000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:80000000 4:81500520:b9ac1d3c | mem 81500520:b9ac1d3c80000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:80000000 4:81500500:b9ac1d3c | mem 81500500:b9ac1d3c80000000
+poke 81500500 f6f37e797fffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:80000000 4:81500510:b9ac1d3c | mem 81500510:b9ac1d3c80000000
+poke 81500510 c2b89ec300000001
+call add_32_to_64 f6f37e79 81500510 | ret 0 | msgs  | st 4:81500514:f6f37e7a 4:81500510:c2b89ec3 | mem 81500510:c2b89ec3f6f37e7a
+call libc_strtol_fn_03e6f0 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+call make_64_from_32 c2b89ec3 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:c2b89ec3 | mem 81500520:00000000c2b89ec3
+poke 81500500 9b9f062680000000
+poke 81500510 80000000948bda1c
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:148bda1c 4:81500520:1b9f0627 | mem 81500520:1b9f0627148bda1c
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:148bda1c 4:81500500:1b9f0627 | mem 81500500:1b9f0627148bda1c
+poke 81500500 9b9f062680000000
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:148bda1c 4:81500510:1b9f0627 | mem 81500510:1b9f0627148bda1c
+poke 81500510 80000000948bda1c
+call add_32_to_64 9b9f0626 81500510 | ret 0 | msgs  | st 4:81500514:302ae042 4:81500510:80000001 | mem 81500510:80000001302ae042
+call libc_strtol_fn_03e6f0 80000000 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:80000000 | mem 81500520:ffffffff80000000
+call make_64_from_32 80000000 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:80000000 | mem 81500520:0000000080000000
+poke 81500500 a3c1d037086230e0
+poke 81500510 8000000000000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:86230e1 4:81500520:23c1d037 | mem 81500520:23c1d037086230e1
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:86230e1 4:81500500:23c1d037 | mem 81500500:23c1d037086230e1
+poke 81500500 a3c1d037086230e0
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:86230e1 4:81500510:23c1d037 | mem 81500510:23c1d037086230e1
+poke 81500510 8000000000000001
+call add_32_to_64 a3c1d037 81500510 | ret 0 | msgs  | st 4:81500514:a3c1d038 4:81500510:80000000 | mem 81500510:80000000a3c1d038
+call libc_strtol_fn_03e6f0 86230e0 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:86230e0 | mem 81500520:00000000086230e0
+call make_64_from_32 80000000 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:80000000 | mem 81500520:0000000080000000
+poke 81500500 000000007645429b
+poke 81500510 ffffffffa8dcdba8
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:1f221e43 4:81500520:0 | mem 81500520:000000001f221e43
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:1f221e43 4:81500500:0 | mem 81500500:000000001f221e43
+poke 81500500 000000007645429b
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:1f221e43 4:81500510:0 | mem 81500510:000000001f221e43
+poke 81500510 ffffffffa8dcdba8
+call add_32_to_64 0 81500510 | ret 0 | msgs  | st 4:81500514:a8dcdba8 4:81500510:ffffffff | mem 81500510:ffffffffa8dcdba8
+call libc_strtol_fn_03e6f0 7645429b 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7645429b | mem 81500520:000000007645429b
+call make_64_from_32 ffffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:ffffffff | mem 81500520:00000000ffffffff
+poke 81500500 0000000055ea48af
+poke 81500510 7fffffff710a1e4c
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:c6f466fb 4:81500520:7fffffff | mem 81500520:7fffffffc6f466fb
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:c6f466fb 4:81500500:7fffffff | mem 81500500:7fffffffc6f466fb
+poke 81500500 0000000055ea48af
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:c6f466fb 4:81500510:7fffffff | mem 81500510:7fffffffc6f466fb
+poke 81500510 7fffffff710a1e4c
+call add_32_to_64 0 81500510 | ret 0 | msgs  | st 4:81500514:710a1e4c 4:81500510:7fffffff | mem 81500510:7fffffff710a1e4c
+call libc_strtol_fn_03e6f0 55ea48af 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:55ea48af | mem 81500520:0000000055ea48af
+call make_64_from_32 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+poke 81500500 123456788849e368
+poke 81500510 7ffffffe80000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:849e368 4:81500520:92345677 | mem 81500520:923456770849e368
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:849e368 4:81500500:92345677 | mem 81500500:923456770849e368
+poke 81500500 123456788849e368
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:849e368 4:81500510:92345677 | mem 81500510:923456770849e368
+poke 81500510 7ffffffe80000000
+call add_32_to_64 12345678 81500510 | ret 0 | msgs  | st 4:81500514:92345678 4:81500510:7ffffffe | mem 81500510:7ffffffe92345678
+call libc_strtol_fn_03e6f0 8849e368 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:8849e368 | mem 81500520:ffffffff8849e368
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 da79e0c7f0a44f1e
+poke 81500510 7ffffffe966fa982
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:8713f8a0 4:81500520:5a79e0c6 | mem 81500520:5a79e0c68713f8a0
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:8713f8a0 4:81500500:5a79e0c6 | mem 81500500:5a79e0c68713f8a0
+poke 81500500 da79e0c7f0a44f1e
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:8713f8a0 4:81500510:5a79e0c6 | mem 81500510:5a79e0c68713f8a0
+poke 81500510 7ffffffe966fa982
+call add_32_to_64 da79e0c7 81500510 | ret 0 | msgs  | st 4:81500514:70e98a49 4:81500510:7fffffff | mem 81500510:7fffffff70e98a49
+call libc_strtol_fn_03e6f0 f0a44f1e 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:f0a44f1e | mem 81500520:fffffffff0a44f1e
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 9364f32d12345678
+poke 81500510 76284858c18664ff
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:d3babb77 4:81500520:98d3b85 | mem 81500520:098d3b85d3babb77
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:d3babb77 4:81500500:98d3b85 | mem 81500500:098d3b85d3babb77
+poke 81500500 9364f32d12345678
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:d3babb77 4:81500510:98d3b85 | mem 81500510:098d3b85d3babb77
+poke 81500510 76284858c18664ff
+call add_32_to_64 9364f32d 81500510 | ret 0 | msgs  | st 4:81500514:54eb582c 4:81500510:76284859 | mem 81500510:7628485954eb582c
+call libc_strtol_fn_03e6f0 12345678 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:12345678 | mem 81500520:0000000012345678
+call make_64_from_32 76284858 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:76284858 | mem 81500520:0000000076284858
+poke 81500500 12345678ad8420a0
+poke 81500510 f5a1a4fcd69a4216
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:841e62b6 4:81500520:7d5fb75 | mem 81500520:07d5fb75841e62b6
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:841e62b6 4:81500500:7d5fb75 | mem 81500500:07d5fb75841e62b6
+poke 81500500 12345678ad8420a0
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:841e62b6 4:81500510:7d5fb75 | mem 81500510:07d5fb75841e62b6
+poke 81500510 f5a1a4fcd69a4216
+call add_32_to_64 12345678 81500510 | ret 0 | msgs  | st 4:81500514:e8ce988e 4:81500510:f5a1a4fc | mem 81500510:f5a1a4fce8ce988e
+call libc_strtol_fn_03e6f0 ad8420a0 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:ad8420a0 | mem 81500520:ffffffffad8420a0
+call make_64_from_32 f5a1a4fc 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:f5a1a4fc | mem 81500520:00000000f5a1a4fc
+poke 81500500 7ffffffe7fffffff
+poke 81500510 fb0ea867a929210d
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:2929210c 4:81500520:7b0ea866 | mem 81500520:7b0ea8662929210c
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:2929210c 4:81500500:7b0ea866 | mem 81500500:7b0ea8662929210c
+poke 81500500 7ffffffe7fffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:2929210c 4:81500510:7b0ea866 | mem 81500510:7b0ea8662929210c
+poke 81500510 fb0ea867a929210d
+call add_32_to_64 7ffffffe 81500510 | ret 0 | msgs  | st 4:81500514:2929210b 4:81500510:fb0ea868 | mem 81500510:fb0ea8682929210b
+call libc_strtol_fn_03e6f0 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+call make_64_from_32 fb0ea867 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:fb0ea867 | mem 81500520:00000000fb0ea867
+poke 81500500 cf8e124b100c2a16
+poke 81500510 ffffffff00000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:100c2a17 4:81500520:cf8e124a | mem 81500520:cf8e124a100c2a17
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:100c2a17 4:81500500:cf8e124a | mem 81500500:cf8e124a100c2a17
+poke 81500500 cf8e124b100c2a16
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:100c2a17 4:81500510:cf8e124a | mem 81500510:cf8e124a100c2a17
+poke 81500510 ffffffff00000001
+call add_32_to_64 cf8e124b 81500510 | ret 0 | msgs  | st 4:81500514:cf8e124c 4:81500510:ffffffff | mem 81500510:ffffffffcf8e124c
+call libc_strtol_fn_03e6f0 100c2a16 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:100c2a16 | mem 81500520:00000000100c2a16
+call make_64_from_32 ffffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:ffffffff | mem 81500520:00000000ffffffff
+poke 81500500 84ee58f72bcda55f
+poke 81500510 80000000b1dfb177
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:ddad56d6 4:81500520:4ee58f7 | mem 81500520:04ee58f7ddad56d6
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:ddad56d6 4:81500500:4ee58f7 | mem 81500500:04ee58f7ddad56d6
+poke 81500500 84ee58f72bcda55f
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:ddad56d6 4:81500510:4ee58f7 | mem 81500510:04ee58f7ddad56d6
+poke 81500510 80000000b1dfb177
+call add_32_to_64 84ee58f7 81500510 | ret 0 | msgs  | st 4:81500514:36ce0a6e 4:81500510:80000001 | mem 81500510:8000000136ce0a6e
+call libc_strtol_fn_03e6f0 2bcda55f 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:2bcda55f | mem 81500520:000000002bcda55f
+call make_64_from_32 80000000 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:80000000 | mem 81500520:0000000080000000
+poke 81500500 bd8ebbacb4deb636
+poke 81500510 9fad029deb3e4f2b
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:a01d0561 4:81500520:5d3bbe4a | mem 81500520:5d3bbe4aa01d0561
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:a01d0561 4:81500500:5d3bbe4a | mem 81500500:5d3bbe4aa01d0561
+poke 81500500 bd8ebbacb4deb636
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:a01d0561 4:81500510:5d3bbe4a | mem 81500510:5d3bbe4aa01d0561
+poke 81500510 9fad029deb3e4f2b
+call add_32_to_64 bd8ebbac 81500510 | ret 0 | msgs  | st 4:81500514:a8cd0ad7 4:81500510:9fad029e | mem 81500510:9fad029ea8cd0ad7
+call libc_strtol_fn_03e6f0 b4deb636 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:b4deb636 | mem 81500520:ffffffffb4deb636
+call make_64_from_32 9fad029d 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:9fad029d | mem 81500520:000000009fad029d
+poke 81500500 87b5dfac10aaa22e
+poke 81500510 000000003b74e83c
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:4c1f8a6a 4:81500520:87b5dfac | mem 81500520:87b5dfac4c1f8a6a
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:4c1f8a6a 4:81500500:87b5dfac | mem 81500500:87b5dfac4c1f8a6a
+poke 81500500 87b5dfac10aaa22e
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:4c1f8a6a 4:81500510:87b5dfac | mem 81500510:87b5dfac4c1f8a6a
+poke 81500510 000000003b74e83c
+call add_32_to_64 87b5dfac 81500510 | ret 0 | msgs  | st 4:81500514:c32ac7e8 4:81500510:0 | mem 81500510:00000000c32ac7e8
+call libc_strtol_fn_03e6f0 10aaa22e 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:10aaa22e | mem 81500520:0000000010aaa22e
+call make_64_from_32 0 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:0 | mem 81500520:0000000000000000
+poke 81500500 0000000000000000
+poke 81500510 7ffffffe0cb9a849
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:cb9a849 4:81500520:7ffffffe | mem 81500520:7ffffffe0cb9a849
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:cb9a849 4:81500500:7ffffffe | mem 81500500:7ffffffe0cb9a849
+poke 81500500 0000000000000000
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:cb9a849 4:81500510:7ffffffe | mem 81500510:7ffffffe0cb9a849
+poke 81500510 7ffffffe0cb9a849
+call add_32_to_64 0 81500510 | ret 0 | msgs  | st 4:81500514:cb9a849 4:81500510:7ffffffe | mem 81500510:7ffffffe0cb9a849
+call libc_strtol_fn_03e6f0 0 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:0 | mem 81500520:0000000000000000
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 e7e43e9549824eb2
+poke 81500510 000000010a55686f
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:53d7b721 4:81500520:e7e43e96 | mem 81500520:e7e43e9653d7b721
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:53d7b721 4:81500500:e7e43e96 | mem 81500500:e7e43e9653d7b721
+poke 81500500 e7e43e9549824eb2
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:53d7b721 4:81500510:e7e43e96 | mem 81500510:e7e43e9653d7b721
+poke 81500510 000000010a55686f
+call add_32_to_64 e7e43e95 81500510 | ret 0 | msgs  | st 4:81500514:f239a704 4:81500510:1 | mem 81500510:00000001f239a704
+call libc_strtol_fn_03e6f0 49824eb2 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:49824eb2 | mem 81500520:0000000049824eb2
+call make_64_from_32 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+poke 81500500 5a6de6c6b6db0cf1
+poke 81500510 591caf3d29a9fb16
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:e0850807 4:81500520:b38a9603 | mem 81500520:b38a9603e0850807
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:e0850807 4:81500500:b38a9603 | mem 81500500:b38a9603e0850807
+poke 81500500 5a6de6c6b6db0cf1
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:e0850807 4:81500510:b38a9603 | mem 81500510:b38a9603e0850807
+poke 81500510 591caf3d29a9fb16
+call add_32_to_64 5a6de6c6 81500510 | ret 0 | msgs  | st 4:81500514:8417e1dc 4:81500510:591caf3d | mem 81500510:591caf3d8417e1dc
+call libc_strtol_fn_03e6f0 b6db0cf1 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:b6db0cf1 | mem 81500520:ffffffffb6db0cf1
+call make_64_from_32 591caf3d 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:591caf3d | mem 81500520:00000000591caf3d
+poke 81500500 7ffffffe7ffffffe
+poke 81500510 e1f3c59c7ffffffe
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:fffffffc 4:81500520:61f3c59a | mem 81500520:61f3c59afffffffc
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:fffffffc 4:81500500:61f3c59a | mem 81500500:61f3c59afffffffc
+poke 81500500 7ffffffe7ffffffe
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:fffffffc 4:81500510:61f3c59a | mem 81500510:61f3c59afffffffc
+poke 81500510 e1f3c59c7ffffffe
+call add_32_to_64 7ffffffe 81500510 | ret 0 | msgs  | st 4:81500514:fffffffc 4:81500510:e1f3c59c | mem 81500510:e1f3c59cfffffffc
+call libc_strtol_fn_03e6f0 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+call make_64_from_32 e1f3c59c 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:e1f3c59c | mem 81500520:00000000e1f3c59c
+poke 81500500 1234567812345678
+poke 81500510 7ffffffe317e8fd3
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:43b2e64b 4:81500520:92345676 | mem 81500520:9234567643b2e64b
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:43b2e64b 4:81500500:92345676 | mem 81500500:9234567643b2e64b
+poke 81500500 1234567812345678
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:43b2e64b 4:81500510:92345676 | mem 81500510:9234567643b2e64b
+poke 81500510 7ffffffe317e8fd3
+call add_32_to_64 12345678 81500510 | ret 0 | msgs  | st 4:81500514:43b2e64b 4:81500510:7ffffffe | mem 81500510:7ffffffe43b2e64b
+call libc_strtol_fn_03e6f0 12345678 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:12345678 | mem 81500520:0000000012345678
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 7ffffffe212c2076
+poke 81500510 000000007fffffff
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:a12c2075 4:81500520:7ffffffe | mem 81500520:7ffffffea12c2075
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:a12c2075 4:81500500:7ffffffe | mem 81500500:7ffffffea12c2075
+poke 81500500 7ffffffe212c2076
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:a12c2075 4:81500510:7ffffffe | mem 81500510:7ffffffea12c2075
+poke 81500510 000000007fffffff
+call add_32_to_64 7ffffffe 81500510 | ret 0 | msgs  | st 4:81500514:fffffffd 4:81500510:0 | mem 81500510:00000000fffffffd
+call libc_strtol_fn_03e6f0 212c2076 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:212c2076 | mem 81500520:00000000212c2076
+call make_64_from_32 0 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:0 | mem 81500520:0000000000000000
+poke 81500500 5d7864ce3f0e0cd9
+poke 81500510 73aae7db12345678
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:51426351 4:81500520:d1234ca9 | mem 81500520:d1234ca951426351
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:51426351 4:81500500:d1234ca9 | mem 81500500:d1234ca951426351
+poke 81500500 5d7864ce3f0e0cd9
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:51426351 4:81500510:d1234ca9 | mem 81500510:d1234ca951426351
+poke 81500510 73aae7db12345678
+call add_32_to_64 5d7864ce 81500510 | ret 0 | msgs  | st 4:81500514:6facbb46 4:81500510:73aae7db | mem 81500510:73aae7db6facbb46
+call libc_strtol_fn_03e6f0 3f0e0cd9 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:3f0e0cd9 | mem 81500520:000000003f0e0cd9
+call make_64_from_32 73aae7db 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:73aae7db | mem 81500520:0000000073aae7db
+poke 81500500 381dafaeffffffff
+poke 81500510 7ffffffe8fab3c90
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:8fab3c8f 4:81500520:b81dafad | mem 81500520:b81dafad8fab3c8f
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:8fab3c8f 4:81500500:b81dafad | mem 81500500:b81dafad8fab3c8f
+poke 81500500 381dafaeffffffff
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:8fab3c8f 4:81500510:b81dafad | mem 81500510:b81dafad8fab3c8f
+poke 81500510 7ffffffe8fab3c90
+call add_32_to_64 381dafae 81500510 | ret 0 | msgs  | st 4:81500514:c7c8ec3e 4:81500510:7ffffffe | mem 81500510:7ffffffec7c8ec3e
+call libc_strtol_fn_03e6f0 ffffffff 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:ffffffff | mem 81500520:ffffffffffffffff
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 c8175f71ffffffff
+poke 81500510 ffffffffa6ac85b2
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:a6ac85b1 4:81500520:c8175f71 | mem 81500520:c8175f71a6ac85b1
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:a6ac85b1 4:81500500:c8175f71 | mem 81500500:c8175f71a6ac85b1
+poke 81500500 c8175f71ffffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:a6ac85b1 4:81500510:c8175f71 | mem 81500510:c8175f71a6ac85b1
+poke 81500510 ffffffffa6ac85b2
+call add_32_to_64 c8175f71 81500510 | ret 0 | msgs  | st 4:81500514:6ec3e523 4:81500510:0 | mem 81500510:000000006ec3e523
+call libc_strtol_fn_03e6f0 ffffffff 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:ffffffff | mem 81500520:ffffffffffffffff
+call make_64_from_32 ffffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:ffffffff | mem 81500520:00000000ffffffff
+poke 81500500 10efdef0bf28a935
+poke 81500510 82d043e500000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:bf28a935 4:81500520:93c022d5 | mem 81500520:93c022d5bf28a935
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:bf28a935 4:81500500:93c022d5 | mem 81500500:93c022d5bf28a935
+poke 81500500 10efdef0bf28a935
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:bf28a935 4:81500510:93c022d5 | mem 81500510:93c022d5bf28a935
+poke 81500510 82d043e500000000
+call add_32_to_64 10efdef0 81500510 | ret 0 | msgs  | st 4:81500514:10efdef0 4:81500510:82d043e5 | mem 81500510:82d043e510efdef0
+call libc_strtol_fn_03e6f0 bf28a935 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:bf28a935 | mem 81500520:ffffffffbf28a935
+call make_64_from_32 82d043e5 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:82d043e5 | mem 81500520:0000000082d043e5
+poke 81500500 1234567880000001
+poke 81500510 12345678485b5d79
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:c85b5d7a 4:81500520:2468acf0 | mem 81500520:2468acf0c85b5d7a
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:c85b5d7a 4:81500500:2468acf0 | mem 81500500:2468acf0c85b5d7a
+poke 81500500 1234567880000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:c85b5d7a 4:81500510:2468acf0 | mem 81500510:2468acf0c85b5d7a
+poke 81500510 12345678485b5d79
+call add_32_to_64 12345678 81500510 | ret 0 | msgs  | st 4:81500514:5a8fb3f1 4:81500510:12345678 | mem 81500510:123456785a8fb3f1
+call libc_strtol_fn_03e6f0 80000001 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:80000001 | mem 81500520:ffffffff80000001
+call make_64_from_32 12345678 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:12345678 | mem 81500520:0000000012345678
+poke 81500500 8ed37dca7fffffff
+poke 81500510 863e7bdaeff02bf2
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:6ff02bf1 4:81500520:1511f9a5 | mem 81500520:1511f9a56ff02bf1
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:6ff02bf1 4:81500500:1511f9a5 | mem 81500500:1511f9a56ff02bf1
+poke 81500500 8ed37dca7fffffff
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:6ff02bf1 4:81500510:1511f9a5 | mem 81500510:1511f9a56ff02bf1
+poke 81500510 863e7bdaeff02bf2
+call add_32_to_64 8ed37dca 81500510 | ret 0 | msgs  | st 4:81500514:7ec3a9bc 4:81500510:863e7bdb | mem 81500510:863e7bdb7ec3a9bc
+call libc_strtol_fn_03e6f0 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+call make_64_from_32 863e7bda 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:863e7bda | mem 81500520:00000000863e7bda
+poke 81500500 000000007fffffff
+poke 81500510 daa0d707ffffffff
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:7ffffffe 4:81500520:daa0d708 | mem 81500520:daa0d7087ffffffe
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:7ffffffe 4:81500500:daa0d708 | mem 81500500:daa0d7087ffffffe
+poke 81500500 000000007fffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:7ffffffe 4:81500510:daa0d708 | mem 81500510:daa0d7087ffffffe
+poke 81500510 daa0d707ffffffff
+call add_32_to_64 0 81500510 | ret 0 | msgs  | st 4:81500514:ffffffff 4:81500510:daa0d707 | mem 81500510:daa0d707ffffffff
+call libc_strtol_fn_03e6f0 7fffffff 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7fffffff | mem 81500520:000000007fffffff
+call make_64_from_32 daa0d707 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:daa0d707 | mem 81500520:00000000daa0d707
+poke 81500500 31410e5c00000001
+poke 81500510 571d3504635340f2
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 1 | msgs  | st 4:81500524:635340f3 4:81500520:885e4360 | mem 81500520:885e4360635340f3
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 1 | msgs  | st 4:81500504:635340f3 4:81500500:885e4360 | mem 81500500:885e4360635340f3
+poke 81500500 31410e5c00000001
+call add_64 81500500 81500510 81500510 | ret 1 | msgs  | st 4:81500514:635340f3 4:81500510:885e4360 | mem 81500510:885e4360635340f3
+poke 81500510 571d3504635340f2
+call add_32_to_64 31410e5c 81500510 | ret 0 | msgs  | st 4:81500514:94944f4e 4:81500510:571d3504 | mem 81500510:571d350494944f4e
+call libc_strtol_fn_03e6f0 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+call make_64_from_32 571d3504 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:571d3504 | mem 81500520:00000000571d3504
+poke 81500500 d2e749bd00000001
+poke 81500510 36889e34f0fd4b80
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:f0fd4b81 4:81500520:96fe7f1 | mem 81500520:096fe7f1f0fd4b81
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:f0fd4b81 4:81500500:96fe7f1 | mem 81500500:096fe7f1f0fd4b81
+poke 81500500 d2e749bd00000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:f0fd4b81 4:81500510:96fe7f1 | mem 81500510:096fe7f1f0fd4b81
+poke 81500510 36889e34f0fd4b80
+call add_32_to_64 d2e749bd 81500510 | ret 0 | msgs  | st 4:81500514:c3e4953d 4:81500510:36889e35 | mem 81500510:36889e35c3e4953d
+call libc_strtol_fn_03e6f0 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+call make_64_from_32 36889e34 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:36889e34 | mem 81500520:0000000036889e34
+poke 81500500 41ea1911ffffffff
+poke 81500510 0000000100000001
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:0 4:81500520:41ea1913 | mem 81500520:41ea191300000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:0 4:81500500:41ea1913 | mem 81500500:41ea191300000000
+poke 81500500 41ea1911ffffffff
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:0 4:81500510:41ea1913 | mem 81500510:41ea191300000000
+poke 81500510 0000000100000001
+call add_32_to_64 41ea1911 81500510 | ret 0 | msgs  | st 4:81500514:41ea1912 4:81500510:1 | mem 81500510:0000000141ea1912
+call libc_strtol_fn_03e6f0 ffffffff 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:ffffffff | mem 81500520:ffffffffffffffff
+call make_64_from_32 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+poke 81500500 ffffffff80000001
+poke 81500510 7ffffffe132f2d87
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:932f2d88 4:81500520:7ffffffd | mem 81500520:7ffffffd932f2d88
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:932f2d88 4:81500500:7ffffffd | mem 81500500:7ffffffd932f2d88
+poke 81500500 ffffffff80000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:932f2d88 4:81500510:7ffffffd | mem 81500510:7ffffffd932f2d88
+poke 81500510 7ffffffe132f2d87
+call add_32_to_64 ffffffff 81500510 | ret 0 | msgs  | st 4:81500514:132f2d86 4:81500510:7fffffff | mem 81500510:7fffffff132f2d86
+call libc_strtol_fn_03e6f0 80000001 81500520 | ret - | msgs  | st 4:81500520:ffffffff 4:81500524:80000001 | mem 81500520:ffffffff80000001
+call make_64_from_32 7ffffffe 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:7ffffffe | mem 81500520:000000007ffffffe
+poke 81500500 7ffffffe00000001
+poke 81500510 a2f1913f7fffffff
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500520 | ret 0 | msgs  | st 4:81500524:80000000 4:81500520:22f1913d | mem 81500520:22f1913d80000000
+poke 81500520 5a5a5a5a5a5a5a5a
+call add_64 81500500 81500510 81500500 | ret 0 | msgs  | st 4:81500504:80000000 4:81500500:22f1913d | mem 81500500:22f1913d80000000
+poke 81500500 7ffffffe00000001
+call add_64 81500500 81500510 81500510 | ret 0 | msgs  | st 4:81500514:80000000 4:81500510:22f1913d | mem 81500510:22f1913d80000000
+poke 81500510 a2f1913f7fffffff
+call add_32_to_64 7ffffffe 81500510 | ret 0 | msgs  | st 4:81500514:fffffffd 4:81500510:a2f1913f | mem 81500510:a2f1913ffffffffd
+call libc_strtol_fn_03e6f0 1 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:1 | mem 81500520:0000000000000001
+call make_64_from_32 a2f1913f 81500520 | ret - | msgs  | st 4:81500520:0 4:81500524:a2f1913f | mem 81500520:00000000a2f1913f

@@ -12,3 +12,7 @@ path = "src/lib.rs"
 name = "sloader"
 path = "src/main.rs"
 test = false
+
+[features]
+# Build PROM 4.8's loader instead of 4.18's: warm-start order and wait, one CPU test, other addresses.
+prom-4-8 = []

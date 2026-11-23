@@ -22,6 +22,12 @@ fn word(v: u32) -> u32 {
     if BRIDGE_WORD_SWAP { v.swap_bytes() } else { v }
 }
 
+/// The model's IOC3 SuperIO byte registers sit at the address XOR 3 once the Bridge is in
+/// little-endian system mode (measured on QEMU's Bridge little-endian branch: a byte store at
+/// UART+3 reached register 0); the spike branch's big-endian lanes need none. Whether hardware
+/// does is unknown.
+pub const SUPERIO_BYTE_XOR: u64 = if SPIKE_MODEL { 0 } else { 3 };
+
 pub fn hub64<B: Backend>(b: &mut B, pa: u64) -> u64 {
     let v = b.io_read(pa, 8);
     if HUB_REG_SWAP { v.swap_bytes() } else { v }

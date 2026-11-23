@@ -3,9 +3,9 @@ use hal_common::clock::{interval_ticks, next_compare, stall_scale, TIME_INCREMEN
 use ip27hw::map::{self, pi};
 use ip27hw::{rule, Backend};
 
-/// RT ticks one calibration sample waits for (2 ms at 1.25 MHz), and the number of samples.
+/// RT ticks one calibration window waits for (2 ms at 1.25 MHz), and the number of windows.
 pub const CAL_RT_TICKS: u64 = 2500;
-pub const CAL_SAMPLES: u32 = 4;
+pub const CAL_SAMPLES: u32 = 8;
 const RT_MASK: u64 = (1 << 52) - 1;
 /// RT reads one calibration sample may spend before the counter is called dead.
 const CAL_POLLS: u32 = if cfg!(test) { 100_000 } else { 10_000_000 };
@@ -14,32 +14,51 @@ pub fn rt_count<B: Backend>(b: &mut B) -> u64 {
     rule::hub64(b, map::HUB_PI + pi::RT_COUNT) & RT_MASK
 }
 
-/// Count ticks per second from the Count and RT deltas summed over the samples.
-pub fn count_rate(count_delta: u64, rt_delta: u64) -> u32 {
-    (count_delta * pi::RT_HZ / rt_delta) as u32
+/// Count ticks per second from a Count delta and a delta of twice the RT time (the sum of the
+/// two RT reads that bracket each Count read).
+pub fn count_rate(count_delta: u64, rt_sum_delta: u64) -> u32 {
+    (count_delta * 2 * pi::RT_HZ / rt_sum_delta) as u32
 }
 
-/// Measures the Count rate: zero Count, read the RT counter, wait for 2500 RT ticks, read Count;
-/// four samples summed. The RT delta is the one actually seen, so a late read costs only the
-/// latency of one device load against 2 ms. Returns 0 if the RT counter does not run.
+/// A Count read bracketed by two RT reads: its time is their midpoint, so the latency of the
+/// device loads cancels instead of lengthening one end of the window. Returns the Count value,
+/// the sum of the two RT values (twice the midpoint) and the width of the bracket in RT ticks:
+/// the midpoint is wrong by at most half of it, so a sample taken while the host stalled in
+/// the middle shows up as wide.
+fn sample<B: Backend>(b: &mut B) -> (u32, u64, u64) {
+    let before = rt_count(b);
+    let count = b.count();
+    let after = rt_count(b);
+    (count, before + after, after.wrapping_sub(before) & RT_MASK)
+}
+
+/// Measures the Count rate against the RT counter (1.25 MHz): eight windows of 2500 RT ticks
+/// (2 ms), each a bracketed Count sample at both ends. The window whose two brackets are
+/// narrowest wins: a window disturbed by the host (QEMU descheduled between an RT read and the
+/// Count read, which on a loaded machine moved the plain mean by 7 percent) has wide brackets
+/// and loses. Returns 0 if the RT counter does not run. A first version zeroed Count and read
+/// RT once at each end; that put the device-load latency on one end only and read 2.7 percent
+/// high on a 90 MHz Count.
 pub fn measure_count_rate<B: Backend>(b: &mut B) -> u32 {
-    let (mut counts, mut rts) = (0u64, 0u64);
+    let mut best: Option<(u64, u32)> = None;
     for _ in 0..CAL_SAMPLES {
-        b.set_count(0);
-        let t0 = rt_count(b);
-        let mut t = t0;
+        let (c0, r0, w0) = sample(b);
+        let start = r0 / 2;
         let mut polls = 0;
-        while t.wrapping_sub(t0) & RT_MASK < CAL_RT_TICKS {
+        while rt_count(b).wrapping_sub(start) & RT_MASK < CAL_RT_TICKS {
             polls += 1;
             if polls > CAL_POLLS {
                 return 0;
             }
-            t = rt_count(b);
         }
-        counts += b.count() as u64;
-        rts += t.wrapping_sub(t0) & RT_MASK;
+        let (c1, r1, w1) = sample(b);
+        let width = w0 + w1;
+        let rate = count_rate(c1.wrapping_sub(c0) as u64, r1.wrapping_sub(r0));
+        if best.map_or(true, |(bw, _)| width < bw) {
+            best = Some((width, rate));
+        }
     }
-    count_rate(counts, rts)
+    best.map_or(0, |(_, rate)| rate)
 }
 
 /// `PCR.StallScaleFactor` and the other numbers one calibration yields.
@@ -89,12 +108,45 @@ mod tests {
 
     #[test]
     fn the_rate_is_measured_against_the_rt_counter() {
-        for hz in [97_500_000u64, 100_000_000, 195_000_000 / 2, 150_000_000] {
+        for hz in [90_000_000u64, 97_500_000, 100_000_000, 150_000_000] {
             let mut r = Recorder::with_clock(hz);
             let rate = measure_count_rate(&mut r) as i64;
-            assert!((rate - hz as i64).abs() * 100 < hz as i64, "{hz}: measured {rate}");
             assert!((rate - hz as i64).abs() * 1000 < hz as i64, "within 0.1 percent: {hz} {rate}");
         }
+    }
+
+    #[test]
+    fn device_load_latency_does_not_bias_the_rate() {
+        // loads of 0.25 to 5 us against a 2 ms window
+        for step in [250, 1_000, 5_000] {
+            let mut r = Recorder::with_clock(90_000_000);
+            r.step_ns = step;
+            let rate = measure_count_rate(&mut r) as i64;
+            assert!((rate - 90_000_000).abs() * 1000 < 90_000_000, "step {step}: {rate}");
+        }
+    }
+
+    #[test]
+    fn a_window_the_host_disturbed_is_not_used() {
+        // a 200 us stall between an RT read and the Count read after it, in the end sample of
+        // windows 0, 3 and 5 (Count reads 1, 7 and 11): those windows read several percent off
+        let mut r = Recorder::with_clock(90_000_000);
+        r.hiccups = [1u64, 7, 11].iter().map(|&n| (n, 200_000)).collect();
+        let rate = measure_count_rate(&mut r) as i64;
+        assert!((rate - 90_000_000).abs() * 100 < 90_000_000, "within 1 percent: {rate}");
+        // and the same stalls would have moved a plain mean of the windows by more than that
+        let mut r = Recorder::with_clock(90_000_000);
+        r.hiccups = [1u64, 7, 11].iter().map(|&n| (n, 200_000)).collect();
+        let mut total = (0u64, 0u64);
+        for _ in 0..CAL_SAMPLES {
+            let (c0, r0, _) = sample(&mut r);
+            while rt_count(&mut r) - r0 / 2 < CAL_RT_TICKS {}
+            let (c1, r1, _) = sample(&mut r);
+            total.0 += c1.wrapping_sub(c0) as u64;
+            total.1 += r1 - r0;
+        }
+        let mean = count_rate(total.0, total.1) as i64;
+        assert!((mean - 90_000_000).abs() * 100 > 90_000_000, "the mean is off by over 1 percent: {mean}");
     }
 
     #[test]
@@ -105,11 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn each_sample_zeroes_count_and_waits_for_enough_rt_ticks() {
+    fn calibration_reads_only_the_rt_counter_and_never_writes_count() {
         let mut r = Recorder::with_clock(100_000_000);
         calibrate(&mut r);
-        let zeros = r.ops.iter().filter(|o| matches!(o, Op::SetCount(0))).count();
-        assert_eq!(zeros, 4);
+        assert!(!r.ops.iter().any(|o| matches!(o, Op::SetCount(_))));
         // every RT read is a doubleword at PI + 0x30100
         assert!(r.io_reads().iter().all(|&(pa, bytes)| pa == 0x0103_0100 && bytes == 8));
     }

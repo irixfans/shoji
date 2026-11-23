@@ -1,0 +1,87 @@
+# firmware segment, run-time addresses: ARCS I/O, path resolution, restart block, halt-vector stubs, the configuration
+# tree and the IP32 tree builders. START END ITEM [note]; the format is post1/address-map.txt's.
+# arcs-entry-stubs
+0x81000578 0x810005a4 arcs_entry_stubs::arcs_enter_interactive_stub    not run in the stock boot
+0x810005a4 0x810005d0 arcs_entry_stubs::arcs_halt_stub    not run in the stock boot
+0x810005d0 0x810005fc arcs_entry_stubs::arcs_powerdown_stub    not run in the stock boot
+0x810005fc 0x81000628 arcs_entry_stubs::arcs_restart_stub    not run in the stock boot
+0x81000628 0x81000654 arcs_entry_stubs::arcs_reboot_stub    not run in the stock boot
+# config-ip32
+0x81002c80 0x81002ca4 ~config_ip32::console_char_out_raw not run in the stock boot
+0x81002ca4 0x81002cd8 ~config_ip32::config_malloc_failed not run in the stock boot
+0x81002cd8 0x81002ce4 ~config_ip32::console_name_video not run in the stock boot
+0x81002ce4 0x81002cf0 ~config_ip32::console_name_serial0
+0x81002cf0 0x81002cfc ~config_ip32::console_name_keyboard not run in the stock boot
+0x81002cfc 0x81002d08 ~config_ip32::console_name_pointer not run in the stock boot
+0x81003524 0x8100354c ~config_ip32::log2_ceil
+0x81003660 0x81003730 ~config_ip32::cpu_identifier_by_prid
+0x81003730 0x810037fc ~config_ip32::fpu_identifier_by_prid
+0x810037fc 0x81003828 ~config_ip32::memory_component_key
+0x81003828 0x810039fc config_ip32::cache_component_key
+0x810039fc 0x81003a54 ~config_ip32::build_root_component
+0x81003a54 0x81003ce4 config_ip32::build_cpu_cache_memory
+# config-tree-core
+0x8100be70 0x8100bf24 ~config_tree_core::build_config_tree installer table holds the CPU/cache/memory and serial installers only
+0x8100bf24 0x8100bf30 ~config_tree_core::set_component_key stores the driver entry word; the name is the map's
+0x8100bf30 0x8100bfb8 ~config_tree_core::register_install_node not run in the stock boot
+0x8100bfb8 0x8100bfc0 config_tree_core::GetPeer
+0x8100bfc0 0x8100bfdc config_tree_core::GetChild
+0x8100bfdc 0x8100bfe4 config_tree_core::GetParent    not run in the stock boot
+0x8100bfe4 0x8100c030 config_tree_core::GetConfigurationData    not run in the stock boot
+0x8100c030 0x8100c2a4 config_tree_core::AddChild
+0x8100c2a4 0x8100c3a0 config_tree_core::DeleteComponent    not run in the stock boot
+0x8100c3a0 0x8100c3c0 config_tree_core::SaveConfiguration    not run; stops at the CRASH hook
+0x8100c3c0 0x8100c494 config_tree_core::walk_records
+0x810469bc 0x81046ab8 ~config_tree_core::find_component_by_class not run; stock overruns its 16-word result table
+0x81046ab8 0x81046b4c config_tree_core::find_component_by_type
+0x81046b4c 0x81046bd8 ~config_tree_core::find_component_by_key not run in the stock boot; counts nodes of a type; the name is the map's
+# arcs-io
+0x8100e900 0x8100ecc0 arcs_io::Open
+0x8100ecc0 0x8100ef64 arcs_io::Read    not run in the stock boot
+0x8100ef64 0x8100f0b8 arcs_io::Write
+0x8100f0b8 0x8100f180 arcs_io::Close
+0x8100f180 0x8100f23c arcs_io::Seek    not run in the stock boot
+0x8100f23c 0x8100f2fc arcs_io::GetDirectoryEntry    not run in the stock boot
+0x8100f2fc 0x8100f324 arcs_io::GetTime
+0x8100f324 0x8100f3c4 ~arcs_io::init_system_id stock stores the eight address characters to one byte; so does this
+0x8100f3c4 0x8100f3d0 arcs_io::GetSystemId    not run in the stock boot
+0x8100f3d0 0x8100f490 arcs_io::GetReadStatus    not run in the stock boot
+0x8100f490 0x8100f530 arcs_io::Mount    not run in the stock boot
+0x8100f530 0x8100f550 arcs_io::SetEnvironmentVariable    not run in the stock boot
+0x8100f550 0x8100f570 arcs_io::GetEnvironmentVariable    not run in the stock boot
+0x8100f570 0x8100f614 arcs_io::GetFileInformation    not run in the stock boot
+0x8100f614 0x8100f640 arcs_io::SetFileInformation    not run in the stock boot
+0x81016e3c 0x81016e64 ~arcs_io::clear_file_table
+0x81016e64 0x81016e9c ~arcs_io::alloc_io_buffers not run in the stock boot
+0x81016e9c 0x81016ebc ~arcs_io::free_io_buffer not run in the stock boot
+0x81016ebc 0x81016fe0 arcs_io::device_ioctl
+0x81016fe0 0x810170b4 arcs_io::idle_poll
+0x810170b4 0x81017148 arcs_io::alloc_file_entry
+0x81017148 0x81017170 ~arcs_io::get_file_entry
+0x81017170 0x810171c0 arcs_io::free_file_entry
+0x810171c0 0x81017220 arcs_io::fd_is_terminal
+0x8103a7f0 0x8103a818 ~arcs_io::console_query_ioctl asks the display question; the map says terminal
+0x8103a818 0x8103a868 arcs_io::close_stale_descriptors
+# arcs-path-resolve
+0x8100f640 0x8100f728 ~arcs_path_resolve::parse_key_list not run in the stock boot
+0x8100f728 0x8100f848 arcs_path_resolve::decode_adapter_prefix
+0x8100f848 0x8100f900 arcs_path_resolve::parse_one_component
+0x8100f900 0x8100f9c0 ~arcs_path_resolve::match_filesystem_keyword the mem and null handlers are not rebuilt yet
+0x8100f9c0 0x8100fb40 arcs_path_resolve::find_component_for_path
+0x8100fb40 0x8100fba8 arcs_path_resolve::GetComponent    not run in the stock boot
+0x8100fba8 0x8100feb8 arcs_path_resolve::resolve_path_and_driver
+0x8100fec0 0x8100ff1c ~arcs_path_resolve::init_filesystem_drivers filesystem registration routines not rebuilt yet: the table is empty
+0x8100ff1c 0x8100ffbc arcs_path_resolve::register_device_name
+0x8100ffbc 0x81010070 arcs_path_resolve::unregister_device_name    not run in the stock boot
+0x81010070 0x81010154 arcs_path_resolve::path_name_helper    not run in the stock boot
+0x81010154 0x810101e0 ~arcs_path_resolve::path_match_name not run in the stock boot
+# arcs-restart-block
+0x8103a964 0x8103aa38 ~arcs_restart_block::cpu_key_of_tree
+0x81047db0 0x81047dd8 ~arcs_restart_block::restart_block_helper_a not run
+0x81047dd8 0x81047e30 ~arcs_restart_block::restart_block_helper_b not run in the stock boot
+0x81047e30 0x81047e74 ~arcs_restart_block::restart_block_helper_c not run in the stock boot
+0x81047e80 0x81047f24 ~arcs_restart_block::build_restart_block
+0x81047f24 0x81047f70 ~arcs_restart_block::alloc_restart_block
+0x81047f70 0x81047fb8 ~arcs_restart_block::set_restart_flags
+0x81047fb8 0x81047ff4 ~arcs_restart_block::find_restart_block
+0x81047ff4 0x81048000 ~arcs_restart_block::restart_checksum_zero

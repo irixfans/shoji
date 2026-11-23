@@ -151,6 +151,11 @@ global_asm!(
     "  mfc0 $2, $15",
     "  jr $31",
     "  nop",
+    ".globl ip27hw_mfc0_cause",
+    "ip27hw_mfc0_cause:",
+    "  mfc0 $2, $13",
+    "  jr $31",
+    "  nop",
     ".globl ip27hw_mfc0_wired",
     "ip27hw_mfc0_wired:",
     "  mfc0 $2, $6",
@@ -179,10 +184,12 @@ global_asm!(
     "  nop",
     "  jr $31",
     "  nop",
-    // void ip27hw_tlbwi(index, hi, lo): `lo` points at EntryLo0 then EntryLo1, loaded as 64-bit
+    // void ip27hw_tlbwi(index, hi, lo): EntryHi is saved and restored (it carries the running
+    // process's ASID, which a TLB write must not change); `lo` points at EntryLo0 then EntryLo1, loaded as 64-bit
     // values (the I/O attribute is bits 63:62). PageMask is set to 4 KiB.
     ".globl ip27hw_tlbwi",
     "ip27hw_tlbwi:",
+    "  dmfc0 $10, $10",
     "  mtc0 $5, $10",
     "  ld $8, 0($6)",
     "  ld $9, 8($6)",
@@ -197,6 +204,9 @@ global_asm!(
     "  tlbwi",
     "  nop",
     "  nop",
+    "  nop",
+    "  nop",
+    "  dmtc0 $10, $10",
     "  nop",
     "  nop",
     "  jr $31",

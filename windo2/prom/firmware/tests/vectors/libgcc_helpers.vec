@@ -1,0 +1,493 @@
+reset
+reset
+call count_leading_zeros_64 1a2f271 8cd609a4 | ret 7 | msgs  | st  | mem 
+call shift_left_64 1a2f271 8cd609a4 0 6a | ret 58269000 0 | msgs  | st  | mem 
+call shift_right_64 1a2f271 8cd609a4 0 6a | ret 0 68bc | msgs  | st  | mem 
+call divide_64 1a2f271 8cd609a4 0 6a | ret 0 68bc | msgs  | st  | mem 
+call mul_64 1a2f271 8cd609a4 358 7e581b1f | ret 8857544c a94f76dc | msgs  | st  | mem 
+call divide_64_signed 1a2f271 8cd609a4 358 7e581b1f | ret 0 7d38 | msgs  | st  | mem 
+call remainder_64_signed 1a2f271 8cd609a4 358 7e581b1f | ret 0 7d38 | msgs  | st  | mem 
+call divide_64_unsigned 1a2f271 8cd609a4 358 7e581b1f | ret 164 e451f7dc | msgs  | st  | mem 
+call remainder_64_unsigned 1a2f271 8cd609a4 358 7e581b1f | ret 164 e451f7dc | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 1a2f271 8cd609a4 358 7e581b1f | ret 164 e451f7dc | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 1a2f271 8cd609a4 358 7e581b1f | ret - | msgs  | st  | mem 81500600:0000000000007d38 81500610:00000164e451f7dc
+call count_leading_zeros_64 0 7fffffff | ret 21 | msgs  | st  | mem 
+call shift_left_64 0 7fffffff 0 34 | ret fff00000 0 | msgs  | st  | mem 
+call shift_right_64 0 7fffffff 0 34 | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 7fffffff 0 34 | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 7fffffff 0 37f76d8e | ret 1bfbb6c6 c8089272 | msgs  | st  | mem 
+call divide_64_signed 0 7fffffff 0 37f76d8e | ret 0 2 | msgs  | st  | mem 
+call remainder_64_signed 0 7fffffff 0 37f76d8e | ret 0 2 | msgs  | st  | mem 
+call divide_64_unsigned 0 7fffffff 0 37f76d8e | ret 0 101124e3 | msgs  | st  | mem 
+call remainder_64_unsigned 0 7fffffff 0 37f76d8e | ret 0 101124e3 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 7fffffff 0 37f76d8e | ret 0 101124e3 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 7fffffff 0 37f76d8e | ret - | msgs  | st  | mem 81500600:0000000000000002 81500610:00000000101124e3
+call divmod_64_unsigned_core 81500600 81500610 0 7fffffff 0 37f76d8e | ret - | msgs  | st  | mem 81500600:0000000000000002 81500610:00000000101124e3
+call count_leading_zeros_64 7e9d9dbe 634d34b0 | ret 1 | msgs  | st  | mem 
+call shift_left_64 7e9d9dbe 634d34b0 0 41 | ret fd3b3b7c c69a6960 | msgs  | st  | mem 
+call shift_right_64 7e9d9dbe 634d34b0 0 41 | ret 3f4ecedf 31a69a58 | msgs  | st  | mem 
+call divide_64 7e9d9dbe 634d34b0 0 41 | ret 3f4ecedf 31a69a58 | msgs  | st  | mem 
+call mul_64 7e9d9dbe 634d34b0 0 80000000 | ret 31a69a58 0 | msgs  | st  | mem 
+call divide_64_signed 7e9d9dbe 634d34b0 0 80000000 | ret 0 fd3b3b7c | msgs  | st  | mem 
+call remainder_64_signed 7e9d9dbe 634d34b0 0 80000000 | ret 0 fd3b3b7c | msgs  | st  | mem 
+call divide_64_unsigned 7e9d9dbe 634d34b0 0 80000000 | ret 0 634d34b0 | msgs  | st  | mem 
+call remainder_64_unsigned 7e9d9dbe 634d34b0 0 80000000 | ret 0 634d34b0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 7e9d9dbe 634d34b0 0 80000000 | ret 0 634d34b0 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 7e9d9dbe 634d34b0 0 80000000 | ret - | msgs  | st  | mem 81500600:00000000fd3b3b7c 81500610:00000000634d34b0
+call count_leading_zeros_64 1d5 953728c0 | ret 17 | msgs  | st  | mem 
+call shift_left_64 1d5 953728c0 0 4d | ret 3ab2a6 e5180000 | msgs  | st  | mem 
+call shift_right_64 1d5 953728c0 0 4d | ret 0 eaca9b9 | msgs  | st  | mem 
+call divide_64 1d5 953728c0 0 4d | ret 0 eaca9b9 | msgs  | st  | mem 
+call mul_64 1d5 953728c0 faf3bab6 f03136bd | ret ed3c266b 991195c0 | msgs  | st  | mem 
+call divide_64_signed 1d5 953728c0 faf3bab6 f03136bd | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 1d5 953728c0 faf3bab6 f03136bd | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 1d5 953728c0 faf3bab6 f03136bd | ret 1d5 953728c0 | msgs  | st  | mem 
+call remainder_64_unsigned 1d5 953728c0 faf3bab6 f03136bd | ret 1d5 953728c0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 1d5 953728c0 faf3bab6 f03136bd | ret faf3bc8c 85685f7d | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 1d5 953728c0 faf3bab6 f03136bd | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:000001d5953728c0
+call divmod_64_unsigned_core 81500600 81500610 1d5 953728c0 faf3bab6 f03136bd | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:000001d5953728c0
+call count_leading_zeros_64 181736 40f806bf | ret b | msgs  | st  | mem 
+call shift_left_64 181736 40f806bf 0 59 | ret 6c81f00d 7e000000 | msgs  | st  | mem 
+call shift_right_64 181736 40f806bf 0 59 | ret 0 c0b9b20 | msgs  | st  | mem 
+call divide_64 181736 40f806bf 0 59 | ret 0 c0b9b20 | msgs  | st  | mem 
+call mul_64 181736 40f806bf 81f2fb38 a5d34c8e | ret 524522f0 560171f2 | msgs  | st  | mem 
+call divide_64_signed 181736 40f806bf 81f2fb38 a5d34c8e | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 181736 40f806bf 81f2fb38 a5d34c8e | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 181736 40f806bf 81f2fb38 a5d34c8e | ret 181736 40f806bf | msgs  | st  | mem 
+call remainder_64_unsigned 181736 40f806bf 81f2fb38 a5d34c8e | ret 181736 40f806bf | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 181736 40f806bf 81f2fb38 a5d34c8e | ret 820b126e e6cb534d | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 181736 40f806bf 81f2fb38 a5d34c8e | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0018173640f806bf
+call divmod_64_unsigned_core 81500600 81500610 181736 40f806bf 81f2fb38 a5d34c8e | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0018173640f806bf
+call count_leading_zeros_64 6ed99cfa 81967c91 | ret 1 | msgs  | st  | mem 
+call shift_left_64 6ed99cfa 81967c91 0 4e | ret 673ea065 9f244000 | msgs  | st  | mem 
+call shift_right_64 6ed99cfa 81967c91 0 4e | ret 1bb66 73ea0659 | msgs  | st  | mem 
+call divide_64 6ed99cfa 81967c91 0 4e | ret 1bb66 73ea0659 | msgs  | st  | mem 
+call mul_64 6ed99cfa 81967c91 6af27a4c 585e344e | ret b5d41bc5 a265682e | msgs  | st  | mem 
+call divide_64_signed 6ed99cfa 81967c91 6af27a4c 585e344e | ret 0 1 | msgs  | st  | mem 
+call remainder_64_signed 6ed99cfa 81967c91 6af27a4c 585e344e | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned 6ed99cfa 81967c91 6af27a4c 585e344e | ret 3e722ae 29384843 | msgs  | st  | mem 
+call remainder_64_unsigned 6ed99cfa 81967c91 6af27a4c 585e344e | ret 3e722ae 29384843 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 6ed99cfa 81967c91 6af27a4c 585e344e | ret 3e722ae 29384843 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 6ed99cfa 81967c91 6af27a4c 585e344e | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:03e722ae29384843
+call count_leading_zeros_64 7ffeed b2d99ac3 | ret 9 | msgs  | st  | mem 
+call shift_left_64 7ffeed b2d99ac3 0 1e | ret 6cb666b0 c0000000 | msgs  | st  | mem 
+call shift_right_64 7ffeed b2d99ac3 0 1e | ret 0 1fffbb6 | msgs  | st  | mem 
+call divide_64 7ffeed b2d99ac3 0 1e | ret 0 1fffbb6 | msgs  | st  | mem 
+call mul_64 7ffeed b2d99ac3 0 a | ret 4fff548 fc800b9e | msgs  | st  | mem 
+call divide_64_signed 7ffeed b2d99ac3 0 a | ret cccb1 5eaf5c46 | msgs  | st  | mem 
+call remainder_64_signed 7ffeed b2d99ac3 0 a | ret cccb1 5eaf5c46 | msgs  | st  | mem 
+call divide_64_unsigned 7ffeed b2d99ac3 0 a | ret 0 7 | msgs  | st  | mem 
+call remainder_64_unsigned 7ffeed b2d99ac3 0 a | ret 0 7 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 7ffeed b2d99ac3 0 a | ret 0 7 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 7ffeed b2d99ac3 0 a | ret - | msgs  | st  | mem 81500600:000cccb15eaf5c46 81500610:0000000000000007
+call divmod_64_unsigned_core 81500600 81500610 7ffeed b2d99ac3 0 a | ret - | msgs  | st  | mem 81500600:000cccb15eaf5c46 81500610:0000000000000007
+call count_leading_zeros_64 80000000 0 | ret 0 | msgs  | st  | mem 
+call shift_left_64 80000000 0 0 4c | ret 0 0 | msgs  | st  | mem 
+call shift_right_64 80000000 0 0 4c | ret 80000 0 | msgs  | st  | mem 
+call divide_64 80000000 0 0 4c | ret fff80000 0 | msgs  | st  | mem 
+call mul_64 80000000 0 dc1bb7dd 9a1eb648 | ret 0 0 | msgs  | st  | mem 
+call divide_64_signed 80000000 0 dc1bb7dd 9a1eb648 | ret 0 3 | msgs  | st  | mem 
+call remainder_64_signed 80000000 0 dc1bb7dd 9a1eb648 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 80000000 0 dc1bb7dd 9a1eb648 | ret ebacd867 31a3dd28 | msgs  | st  | mem 
+call remainder_64_unsigned 80000000 0 dc1bb7dd 9a1eb648 | ret 80000000 0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 80000000 0 dc1bb7dd 9a1eb648 | ret ebacd867 31a3dd28 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 80000000 0 dc1bb7dd 9a1eb648 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:8000000000000000
+call divmod_64_unsigned_core 81500600 81500610 80000000 0 dc1bb7dd 9a1eb648 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:8000000000000000
+call count_leading_zeros_64 11c8de4f 8e6f5ece | ret 3 | msgs  | st  | mem 
+call shift_left_64 11c8de4f 8e6f5ece 0 32 | ret 7b380000 0 | msgs  | st  | mem 
+call shift_right_64 11c8de4f 8e6f5ece 0 32 | ret 0 472 | msgs  | st  | mem 
+call divide_64 11c8de4f 8e6f5ece 0 32 | ret 0 472 | msgs  | st  | mem 
+call mul_64 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret da5cba14 3301a808 | msgs  | st  | mem 
+call divide_64_signed 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret 0 2 | msgs  | st  | mem 
+call remainder_64_signed 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret 0 2 | msgs  | st  | mem 
+call divide_64_unsigned 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret 48bc638 5f476416 | msgs  | st  | mem 
+call remainder_64_unsigned 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret 48bc638 5f476416 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret 48bc638 5f476416 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 11c8de4f 8e6f5ece 69e8c0b 9793fd5c | ret - | msgs  | st  | mem 81500600:0000000000000002 81500610:048bc6385f476416
+call count_leading_zeros_64 9a0c65d1 3a34d1b9 | ret 0 | msgs  | st  | mem 
+call shift_left_64 9a0c65d1 3a34d1b9 0 26 | ret 8d346e40 0 | msgs  | st  | mem 
+call shift_right_64 9a0c65d1 3a34d1b9 0 26 | ret 0 2683197 | msgs  | st  | mem 
+call divide_64 9a0c65d1 3a34d1b9 0 26 | ret ffffffff fe683197 | msgs  | st  | mem 
+call mul_64 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret a5cdb740 57ac3baa | msgs  | st  | mem 
+call divide_64_signed 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret 0 1 | msgs  | st  | mem 
+call remainder_64_signed 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret f6fef0e5 21977bbf | msgs  | st  | mem 
+call remainder_64_unsigned 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret 9a0c65d1 3a34d1b9 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret f6fef0e5 21977bbf | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:9a0c65d13a34d1b9
+call divmod_64_unsigned_core 81500600 81500610 9a0c65d1 3a34d1b9 a30d74ec 189d55fa | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:9a0c65d13a34d1b9
+call count_leading_zeros_64 0 fe4 | ret 34 | msgs  | st  | mem 
+call shift_left_64 0 fe4 0 7a | ret 90000000 0 | msgs  | st  | mem 
+call shift_right_64 0 fe4 0 7a | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 fe4 0 7a | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 fe4 1df48316 8102d51d | ret 173119a 110280d4 | msgs  | st  | mem 
+call divide_64_signed 0 fe4 1df48316 8102d51d | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 0 fe4 1df48316 8102d51d | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 0 fe4 1df48316 8102d51d | ret 0 fe4 | msgs  | st  | mem 
+call remainder_64_unsigned 0 fe4 1df48316 8102d51d | ret 0 fe4 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 fe4 1df48316 8102d51d | ret 0 fe4 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 fe4 1df48316 8102d51d | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0000000000000fe4
+call divmod_64_unsigned_core 81500600 81500610 0 fe4 1df48316 8102d51d | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0000000000000fe4
+call count_leading_zeros_64 f0d b68d45c6 | ret 14 | msgs  | st  | mem 
+call shift_left_64 f0d b68d45c6 0 42 | ret 3c36 da351718 | msgs  | st  | mem 
+call shift_right_64 f0d b68d45c6 0 42 | ret 3c3 6da35171 | msgs  | st  | mem 
+call divide_64 f0d b68d45c6 0 42 | ret 3c3 6da35171 | msgs  | st  | mem 
+call mul_64 f0d b68d45c6 0 9b | ret 91d4d 87893ee2 | msgs  | st  | mem 
+call divide_64_signed f0d b68d45c6 0 9b | ret 18 dcd79f01 | msgs  | st  | mem 
+call remainder_64_signed f0d b68d45c6 0 9b | ret 18 dcd79f01 | msgs  | st  | mem 
+call divide_64_unsigned f0d b68d45c6 0 9b | ret 0 2b | msgs  | st  | mem 
+call remainder_64_unsigned f0d b68d45c6 0 9b | ret 0 2b | msgs  | st  | mem 
+call divide_64_unsigned_wrapper f0d b68d45c6 0 9b | ret 0 2b | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 f0d b68d45c6 0 9b | ret - | msgs  | st  | mem 81500600:00000018dcd79f01 81500610:000000000000002b
+call divmod_64_unsigned_core 81500600 81500610 f0d b68d45c6 0 9b | ret - | msgs  | st  | mem 81500600:00000018dcd79f01 81500610:000000000000002b
+call count_leading_zeros_64 0 189 | ret 37 | msgs  | st  | mem 
+call shift_left_64 0 189 0 4b | ret 0 c4800 | msgs  | st  | mem 
+call shift_right_64 0 189 0 4b | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 189 0 4b | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 189 0 10001 | ret 0 1890189 | msgs  | st  | mem 
+call divide_64_signed 0 189 0 10001 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 0 189 0 10001 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 0 189 0 10001 | ret 0 189 | msgs  | st  | mem 
+call remainder_64_unsigned 0 189 0 10001 | ret 0 189 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 189 0 10001 | ret 0 189 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 189 0 10001 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0000000000000189
+call divmod_64_unsigned_core 81500600 81500610 0 189 0 10001 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0000000000000189
+call divmod_64_unsigned_core 81500600 81500610 0 189 0 10001 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:0000000000000189
+call count_leading_zeros_64 d24d848b e426801b | ret 0 | msgs  | st  | mem 
+call shift_left_64 d24d848b e426801b 0 2a | ret 9a006c00 0 | msgs  | st  | mem 
+call shift_right_64 d24d848b e426801b 0 2a | ret 0 349361 | msgs  | st  | mem 
+call divide_64 d24d848b e426801b 0 2a | ret ffffffff fff49361 | msgs  | st  | mem 
+call mul_64 d24d848b e426801b f2f9a76a 9c630849 | ret 9b258427 416c5fb3 | msgs  | st  | mem 
+call divide_64_signed d24d848b e426801b f2f9a76a 9c630849 | ret 0 3 | msgs  | st  | mem 
+call remainder_64_signed d24d848b e426801b f2f9a76a 9c630849 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned d24d848b e426801b f2f9a76a 9c630849 | ret f9608e4c efd6740 | msgs  | st  | mem 
+call remainder_64_unsigned d24d848b e426801b f2f9a76a 9c630849 | ret d24d848b e426801b | msgs  | st  | mem 
+call divide_64_unsigned_wrapper d24d848b e426801b f2f9a76a 9c630849 | ret f9608e4c efd6740 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 d24d848b e426801b f2f9a76a 9c630849 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:d24d848be426801b
+call divmod_64_unsigned_core 81500600 81500610 d24d848b e426801b f2f9a76a 9c630849 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:d24d848be426801b
+call count_leading_zeros_64 0 1ae | ret 37 | msgs  | st  | mem 
+call shift_left_64 0 1ae 0 74 | ret 1ae00000 0 | msgs  | st  | mem 
+call shift_right_64 0 1ae 0 74 | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 1ae 0 74 | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 1ae d1e29be a0d8401d | ret 8aa1e32 2b3bb0b6 | msgs  | st  | mem 
+call divide_64_signed 0 1ae d1e29be a0d8401d | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 0 1ae d1e29be a0d8401d | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 0 1ae d1e29be a0d8401d | ret 0 1ae | msgs  | st  | mem 
+call remainder_64_unsigned 0 1ae d1e29be a0d8401d | ret 0 1ae | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 1ae d1e29be a0d8401d | ret 0 1ae | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 1ae d1e29be a0d8401d | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00000000000001ae
+call divmod_64_unsigned_core 81500600 81500610 0 1ae d1e29be a0d8401d | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00000000000001ae
+call count_leading_zeros_64 99e6b195 bd0d201d | ret 0 | msgs  | st  | mem 
+call shift_left_64 99e6b195 bd0d201d 0 7c | ret d0000000 0 | msgs  | st  | mem 
+call shift_right_64 99e6b195 bd0d201d 0 7c | ret 0 9 | msgs  | st  | mem 
+call divide_64 99e6b195 bd0d201d 0 7c | ret ffffffff fffffff9 | msgs  | st  | mem 
+call mul_64 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 131f50ad ab295e59 | msgs  | st  | mem 
+call divide_64_signed 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 99e6b195 bd0d201d | msgs  | st  | mem 
+call remainder_64_unsigned 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 993a4ac 320a45b0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 99e6b195 bd0d201d 90530ce9 8b02da6d | ret 99e6b195 bd0d201d | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 99e6b195 bd0d201d 90530ce9 8b02da6d | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:0993a4ac320a45b0
+call count_leading_zeros_64 0 3b9aca07 | ret 22 | msgs  | st  | mem 
+call shift_left_64 0 3b9aca07 0 76 | ret 81c00000 0 | msgs  | st  | mem 
+call shift_right_64 0 3b9aca07 0 76 | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 3b9aca07 0 76 | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 3b9aca07 0 66 | ret 17 bfac7eca | msgs  | st  | mem 
+call divide_64_signed 0 3b9aca07 0 66 | ret 0 959891 | msgs  | st  | mem 
+call remainder_64_signed 0 3b9aca07 0 66 | ret 0 959891 | msgs  | st  | mem 
+call divide_64_unsigned 0 3b9aca07 0 66 | ret 0 41 | msgs  | st  | mem 
+call remainder_64_unsigned 0 3b9aca07 0 66 | ret 0 41 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 3b9aca07 0 66 | ret 0 41 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 3b9aca07 0 66 | ret - | msgs  | st  | mem 81500600:0000000000959891 81500610:0000000000000041
+call divmod_64_unsigned_core 81500600 81500610 0 3b9aca07 0 66 | ret - | msgs  | st  | mem 81500600:0000000000959891 81500610:0000000000000041
+call count_leading_zeros_64 4b2a1d31 b07cbe2e | ret 1 | msgs  | st  | mem 
+call shift_left_64 4b2a1d31 b07cbe2e 0 7b | ret 70000000 0 | msgs  | st  | mem 
+call shift_right_64 4b2a1d31 b07cbe2e 0 7b | ret 0 9 | msgs  | st  | mem 
+call divide_64 4b2a1d31 b07cbe2e 0 7b | ret 0 9 | msgs  | st  | mem 
+call mul_64 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret 23829e3a b7487d20 | msgs  | st  | mem 
+call divide_64_signed 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret 4b2a1d31 b07cbe2e | msgs  | st  | mem 
+call remainder_64_unsigned 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret 4b2a1d31 b07cbe2e | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret e3f0e0bd 59220e1e | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:4b2a1d31b07cbe2e
+call divmod_64_unsigned_core 81500600 81500610 4b2a1d31 b07cbe2e 98c6c38b a8a54ff0 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:4b2a1d31b07cbe2e
+call count_leading_zeros_64 fa1348a2 75829a37 | ret 0 | msgs  | st  | mem 
+call shift_left_64 fa1348a2 75829a37 0 59 | ret 44eb0534 6e000000 | msgs  | st  | mem 
+call shift_right_64 fa1348a2 75829a37 0 59 | ret 7d 9a4513a | msgs  | st  | mem 
+call divide_64 fa1348a2 75829a37 0 59 | ret fffffffd 9a4513a | msgs  | st  | mem 
+call mul_64 fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret 2824bd31 9ee5c4f0 | msgs  | st  | mem 
+call divide_64_signed fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret fa1348a2 75829a37 | msgs  | st  | mem 
+call remainder_64_unsigned fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret 2c5873d9 e5946fa7 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret fa1348a2 75829a37 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 fa1348a2 75829a37 cdbad4c8 8fee2a90 | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:2c5873d9e5946fa7
+call count_leading_zeros_64 f48188b5 4e8aadd9 | ret 0 | msgs  | st  | mem 
+call shift_left_64 f48188b5 4e8aadd9 0 1c | ret 54e8aadd 90000000 | msgs  | st  | mem 
+call shift_right_64 f48188b5 4e8aadd9 0 1c | ret f 48188b54 | msgs  | st  | mem 
+call divide_64 f48188b5 4e8aadd9 0 1c | ret ffffffff 48188b54 | msgs  | st  | mem 
+call mul_64 f48188b5 4e8aadd9 d3eca 28f4827e | ret 23ce9db0 af5dc2ce | msgs  | st  | mem 
+call divide_64_signed f48188b5 4e8aadd9 d3eca 28f4827e | ret ffffffff ffffff22 | msgs  | st  | mem 
+call remainder_64_signed f48188b5 4e8aadd9 d3eca 28f4827e | ret 0 1275 | msgs  | st  | mem 
+call divide_64_unsigned f48188b5 4e8aadd9 d3eca 28f4827e | ret fffdfc04 d293d71d | msgs  | st  | mem 
+call remainder_64_unsigned f48188b5 4e8aadd9 d3eca 28f4827e | ret 99f6f 659e2e43 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper f48188b5 4e8aadd9 d3eca 28f4827e | ret b3ace fb88599b | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 f48188b5 4e8aadd9 d3eca 28f4827e | ret - | msgs  | st  | mem 81500600:0000000000001275 81500610:00099f6f659e2e43
+call count_leading_zeros_64 1 b52ed072 | ret 1f | msgs  | st  | mem 
+call shift_left_64 1 b52ed072 0 4 | ret 1b 52ed0720 | msgs  | st  | mem 
+call shift_right_64 1 b52ed072 0 4 | ret 0 1b52ed07 | msgs  | st  | mem 
+call divide_64 1 b52ed072 0 4 | ret 0 1b52ed07 | msgs  | st  | mem 
+call mul_64 1 b52ed072 a9a1520 3bcffc69 | ret bbac6232 3791b6c2 | msgs  | st  | mem 
+call divide_64_signed 1 b52ed072 a9a1520 3bcffc69 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 1 b52ed072 a9a1520 3bcffc69 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 1 b52ed072 a9a1520 3bcffc69 | ret 1 b52ed072 | msgs  | st  | mem 
+call remainder_64_unsigned 1 b52ed072 a9a1520 3bcffc69 | ret 1 b52ed072 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 1 b52ed072 a9a1520 3bcffc69 | ret 1 b52ed072 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 1 b52ed072 a9a1520 3bcffc69 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00000001b52ed072
+call divmod_64_unsigned_core 81500600 81500610 1 b52ed072 a9a1520 3bcffc69 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00000001b52ed072
+call count_leading_zeros_64 418bca73 359b93a3 | ret 1 | msgs  | st  | mem 
+call shift_left_64 418bca73 359b93a3 0 5 | ret 31794e66 b3727460 | msgs  | st  | mem 
+call shift_right_64 418bca73 359b93a3 0 5 | ret 20c5e53 99acdc9d | msgs  | st  | mem 
+call divide_64 418bca73 359b93a3 0 5 | ret 20c5e53 99acdc9d | msgs  | st  | mem 
+call mul_64 418bca73 359b93a3 1 0 | ret 359b93a3 0 | msgs  | st  | mem 
+call divide_64_signed 418bca73 359b93a3 1 0 | ret 0 418bca73 | msgs  | st  | mem 
+call remainder_64_signed 418bca73 359b93a3 1 0 | ret 0 418bca73 | msgs  | st  | mem 
+call divide_64_unsigned 418bca73 359b93a3 1 0 | ret 0 359b93a3 | msgs  | st  | mem 
+call remainder_64_unsigned 418bca73 359b93a3 1 0 | ret 0 359b93a3 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 418bca73 359b93a3 1 0 | ret 0 359b93a3 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 418bca73 359b93a3 1 0 | ret - | msgs  | st  | mem 81500600:00000000418bca73 81500610:00000000359b93a3
+call count_leading_zeros_64 ffffffff fffffffe | ret 0 | msgs  | st  | mem 
+call shift_left_64 ffffffff fffffffe 0 26 | ret ffffff80 0 | msgs  | st  | mem 
+call shift_right_64 ffffffff fffffffe 0 26 | ret 0 3ffffff | msgs  | st  | mem 
+call divide_64 ffffffff fffffffe 0 26 | ret ffffffff ffffffff | msgs  | st  | mem 
+call mul_64 ffffffff fffffffe 0 3 | ret ffffffff fffffffa | msgs  | st  | mem 
+call divide_64_signed ffffffff fffffffe 0 3 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed ffffffff fffffffe 0 3 | ret 55555555 55555554 | msgs  | st  | mem 
+call divide_64_unsigned ffffffff fffffffe 0 3 | ret ffffffff fffffffe | msgs  | st  | mem 
+call remainder_64_unsigned ffffffff fffffffe 0 3 | ret 0 2 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper ffffffff fffffffe 0 3 | ret 0 1 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 ffffffff fffffffe 0 3 | ret - | msgs  | st  | mem 81500600:5555555555555554 81500610:0000000000000002
+call divmod_64_unsigned_core 81500600 81500610 ffffffff fffffffe 0 3 | ret - | msgs  | st  | mem 81500600:5555555555555554 81500610:0000000000000002
+call count_leading_zeros_64 1 0 | ret 1f | msgs  | st  | mem 
+call shift_left_64 1 0 0 13 | ret 80000 0 | msgs  | st  | mem 
+call shift_right_64 1 0 0 13 | ret 0 2000 | msgs  | st  | mem 
+call divide_64 1 0 0 13 | ret 0 2000 | msgs  | st  | mem 
+call mul_64 1 0 0 80000000 | ret 80000000 0 | msgs  | st  | mem 
+call divide_64_signed 1 0 0 80000000 | ret 0 2 | msgs  | st  | mem 
+call remainder_64_signed 1 0 0 80000000 | ret 0 2 | msgs  | st  | mem 
+call divide_64_unsigned 1 0 0 80000000 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_unsigned 1 0 0 80000000 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 1 0 0 80000000 | ret 0 0 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 1 0 0 80000000 | ret - | msgs  | st  | mem 81500600:0000000000000002 81500610:0000000000000000
+call count_leading_zeros_64 7 87821fba | ret 1d | msgs  | st  | mem 
+call shift_left_64 7 87821fba 0 61 | ret f043f74 0 | msgs  | st  | mem 
+call shift_right_64 7 87821fba 0 61 | ret 0 3 | msgs  | st  | mem 
+call divide_64 7 87821fba 0 61 | ret 0 3 | msgs  | st  | mem 
+call mul_64 7 87821fba 0 a | ret 4b 4b153d44 | msgs  | st  | mem 
+call divide_64_signed 7 87821fba 0 a | ret 0 c0c0365f | msgs  | st  | mem 
+call remainder_64_signed 7 87821fba 0 a | ret 0 c0c0365f | msgs  | st  | mem 
+call divide_64_unsigned 7 87821fba 0 a | ret 0 4 | msgs  | st  | mem 
+call remainder_64_unsigned 7 87821fba 0 a | ret 0 4 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 7 87821fba 0 a | ret 0 4 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 7 87821fba 0 a | ret - | msgs  | st  | mem 81500600:00000000c0c0365f 81500610:0000000000000004
+call divmod_64_unsigned_core 81500600 81500610 7 87821fba 0 a | ret - | msgs  | st  | mem 81500600:00000000c0c0365f 81500610:0000000000000004
+call count_leading_zeros_64 20ba7 f9103286 | ret e | msgs  | st  | mem 
+call shift_left_64 20ba7 f9103286 0 1a | ret 9fe440ca 18000000 | msgs  | st  | mem 
+call shift_right_64 20ba7 f9103286 0 1a | ret 0 82e9fe | msgs  | st  | mem 
+call divide_64 20ba7 f9103286 0 1a | ret 0 82e9fe | msgs  | st  | mem 
+call mul_64 20ba7 f9103286 63de9e8b feeae2dc | ret fde22beb 7901b728 | msgs  | st  | mem 
+call divide_64_signed 20ba7 f9103286 63de9e8b feeae2dc | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 20ba7 f9103286 63de9e8b feeae2dc | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 20ba7 f9103286 63de9e8b feeae2dc | ret 20ba7 f9103286 | msgs  | st  | mem 
+call remainder_64_unsigned 20ba7 f9103286 63de9e8b feeae2dc | ret 20ba7 f9103286 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 20ba7 f9103286 63de9e8b feeae2dc | ret 20ba7 f9103286 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 20ba7 f9103286 63de9e8b feeae2dc | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00020ba7f9103286
+call divmod_64_unsigned_core 81500600 81500610 20ba7 f9103286 63de9e8b feeae2dc | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:00020ba7f9103286
+call count_leading_zeros_64 7fffffff ffffffff | ret 1 | msgs  | st  | mem 
+call shift_left_64 7fffffff ffffffff 0 23 | ret fffffff8 0 | msgs  | st  | mem 
+call shift_right_64 7fffffff ffffffff 0 23 | ret 0 fffffff | msgs  | st  | mem 
+call divide_64 7fffffff ffffffff 0 23 | ret 0 fffffff | msgs  | st  | mem 
+call mul_64 7fffffff ffffffff 7b4ef05d dac54d0b | ret 4b10fa2 253ab2f5 | msgs  | st  | mem 
+call divide_64_signed 7fffffff ffffffff 7b4ef05d dac54d0b | ret 0 1 | msgs  | st  | mem 
+call remainder_64_signed 7fffffff ffffffff 7b4ef05d dac54d0b | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned 7fffffff ffffffff 7b4ef05d dac54d0b | ret 4b10fa2 253ab2f4 | msgs  | st  | mem 
+call remainder_64_unsigned 7fffffff ffffffff 7b4ef05d dac54d0b | ret 4b10fa2 253ab2f4 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 7fffffff ffffffff 7b4ef05d dac54d0b | ret 4b10fa2 253ab2f4 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 7fffffff ffffffff 7b4ef05d dac54d0b | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:04b10fa2253ab2f4
+call count_leading_zeros_64 0 8109 | ret 30 | msgs  | st  | mem 
+call shift_left_64 0 8109 0 21 | ret 10212 0 | msgs  | st  | mem 
+call shift_right_64 0 8109 0 21 | ret 0 0 | msgs  | st  | mem 
+call divide_64 0 8109 0 21 | ret 0 0 | msgs  | st  | mem 
+call mul_64 0 8109 0 1 | ret 0 8109 | msgs  | st  | mem 
+call divide_64_signed 0 8109 0 1 | ret 0 8109 | msgs  | st  | mem 
+call remainder_64_signed 0 8109 0 1 | ret 0 8109 | msgs  | st  | mem 
+call divide_64_unsigned 0 8109 0 1 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_unsigned 0 8109 0 1 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 0 8109 0 1 | ret 0 0 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 0 8109 0 1 | ret - | msgs  | st  | mem 81500600:0000000000008109 81500610:0000000000000000
+call divmod_64_unsigned_core 81500600 81500610 0 8109 0 1 | ret - | msgs  | st  | mem 81500600:0000000000008109 81500610:0000000000000000
+call count_leading_zeros_64 2246be27 c8b0154f | ret 2 | msgs  | st  | mem 
+call shift_left_64 2246be27 c8b0154f 0 46 | ret 91af89f2 2c0553c0 | msgs  | st  | mem 
+call shift_right_64 2246be27 c8b0154f 0 46 | ret 891af8 9f22c055 | msgs  | st  | mem 
+call divide_64 2246be27 c8b0154f 0 46 | ret 891af8 9f22c055 | msgs  | st  | mem 
+call mul_64 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret a1f4c11f c0cb753c | msgs  | st  | mem 
+call divide_64_signed 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret 2246be27 c8b0154f | msgs  | st  | mem 
+call remainder_64_unsigned 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret 2246be27 c8b0154f | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret 2246be27 c8b0154f | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:2246be27c8b0154f
+call divmod_64_unsigned_core 81500600 81500610 2246be27 c8b0154f 4a3bb5f3 f0bae004 | ret - | msgs  | st  | mem 81500600:0000000000000000 81500610:2246be27c8b0154f
+call count_leading_zeros_64 526c41f0 bac2f745 | ret 1 | msgs  | st  | mem 
+call shift_left_64 526c41f0 bac2f745 0 e | ret 107c2eb0 bdd14000 | msgs  | st  | mem 
+call shift_right_64 526c41f0 bac2f745 0 e | ret 149b1 7c2eb0b | msgs  | st  | mem 
+call divide_64 526c41f0 bac2f745 0 e | ret 149b1 7c2eb0b | msgs  | st  | mem 
+call mul_64 526c41f0 bac2f745 0 1 | ret 526c41f0 bac2f745 | msgs  | st  | mem 
+call divide_64_signed 526c41f0 bac2f745 0 1 | ret 526c41f0 bac2f745 | msgs  | st  | mem 
+call remainder_64_signed 526c41f0 bac2f745 0 1 | ret 526c41f0 bac2f745 | msgs  | st  | mem 
+call divide_64_unsigned 526c41f0 bac2f745 0 1 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_unsigned 526c41f0 bac2f745 0 1 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 526c41f0 bac2f745 0 1 | ret 0 0 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 526c41f0 bac2f745 0 1 | ret - | msgs  | st  | mem 81500600:526c41f0bac2f745 81500610:0000000000000000
+call divmod_64_unsigned_core 81500600 81500610 526c41f0 bac2f745 0 1 | ret - | msgs  | st  | mem 81500600:526c41f0bac2f745 81500610:0000000000000000
+call count_leading_zeros_64 ffffffff fffffffe | ret 0 | msgs  | st  | mem 
+call shift_left_64 ffffffff fffffffe 0 6 | ret ffffffff ffffff80 | msgs  | st  | mem 
+call shift_right_64 ffffffff fffffffe 0 6 | ret 3ffffff ffffffff | msgs  | st  | mem 
+call divide_64 ffffffff fffffffe 0 6 | ret ffffffff ffffffff | msgs  | st  | mem 
+call mul_64 ffffffff fffffffe 0 7be | ret ffffffff fffff084 | msgs  | st  | mem 
+call divide_64_signed ffffffff fffffffe 0 7be | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed ffffffff fffffffe 0 7be | ret 2110ca 86d879ed | msgs  | st  | mem 
+call divide_64_unsigned ffffffff fffffffe 0 7be | ret ffffffff fffffffe | msgs  | st  | mem 
+call remainder_64_unsigned ffffffff fffffffe 0 7be | ret 0 718 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper ffffffff fffffffe 0 7be | ret 0 7bc | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 ffffffff fffffffe 0 7be | ret - | msgs  | st  | mem 81500600:002110ca86d879ed 81500610:0000000000000718
+call divmod_64_unsigned_core 81500600 81500610 ffffffff fffffffe 0 7be | ret - | msgs  | st  | mem 81500600:002110ca86d879ed 81500610:0000000000000718
+call count_leading_zeros_64 d67dc434 15dd43f6 | ret 0 | msgs  | st  | mem 
+call shift_left_64 d67dc434 15dd43f6 0 79 | ret ec000000 0 | msgs  | st  | mem 
+call shift_right_64 d67dc434 15dd43f6 0 79 | ret 0 6b | msgs  | st  | mem 
+call divide_64 d67dc434 15dd43f6 0 79 | ret ffffffff ffffffeb | msgs  | st  | mem 
+call mul_64 d67dc434 15dd43f6 0 1 | ret d67dc434 15dd43f6 | msgs  | st  | mem 
+call divide_64_signed d67dc434 15dd43f6 0 1 | ret d67dc434 15dd43f6 | msgs  | st  | mem 
+call remainder_64_signed d67dc434 15dd43f6 0 1 | ret d67dc434 15dd43f6 | msgs  | st  | mem 
+call divide_64_unsigned d67dc434 15dd43f6 0 1 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_unsigned d67dc434 15dd43f6 0 1 | ret 0 0 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper d67dc434 15dd43f6 0 1 | ret 0 0 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 d67dc434 15dd43f6 0 1 | ret - | msgs  | st  | mem 81500600:d67dc43415dd43f6 81500610:0000000000000000
+call divmod_64_unsigned_core 81500600 81500610 d67dc434 15dd43f6 0 1 | ret - | msgs  | st  | mem 81500600:d67dc43415dd43f6 81500610:0000000000000000
+call count_leading_zeros_64 f3fa9d30 b32cb82e | ret 0 | msgs  | st  | mem 
+call shift_left_64 f3fa9d30 b32cb82e 0 33 | ret c1700000 0 | msgs  | st  | mem 
+call shift_right_64 f3fa9d30 b32cb82e 0 33 | ret 0 1e7f | msgs  | st  | mem 
+call divide_64 f3fa9d30 b32cb82e 0 33 | ret ffffffff fffffe7f | msgs  | st  | mem 
+call mul_64 f3fa9d30 b32cb82e 0 12fcbb79 | ret 8ad063de e3f4a7be | msgs  | st  | mem 
+call divide_64_signed f3fa9d30 b32cb82e 0 12fcbb79 | ret ffffffff 5dec6611 | msgs  | st  | mem 
+call remainder_64_signed f3fa9d30 b32cb82e 0 12fcbb79 | ret c d98161c8 | msgs  | st  | mem 
+call divide_64_unsigned f3fa9d30 b32cb82e 0 12fcbb79 | ret ffffffff f5260f25 | msgs  | st  | mem 
+call remainder_64_unsigned f3fa9d30 b32cb82e 0 12fcbb79 | ret 0 11b868a6 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper f3fa9d30 b32cb82e 0 12fcbb79 | ret 0 822ca9e | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 f3fa9d30 b32cb82e 0 12fcbb79 | ret - | msgs  | st  | mem 81500600:0000000cd98161c8 81500610:0000000011b868a6
+call count_leading_zeros_64 266784db 609f7e4b | ret 2 | msgs  | st  | mem 
+call shift_left_64 266784db 609f7e4b 0 e | ret e136d827 df92c000 | msgs  | st  | mem 
+call shift_right_64 266784db 609f7e4b 0 e | ret 999e 136d827d | msgs  | st  | mem 
+call divide_64 266784db 609f7e4b 0 e | ret 999e 136d827d | msgs  | st  | mem 
+call mul_64 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 8b1f4405 8405f0b6 | msgs  | st  | mem 
+call divide_64_signed 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 0 1 | msgs  | st  | mem 
+call remainder_64_signed 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 98809db 1fd7b5e9 | msgs  | st  | mem 
+call remainder_64_unsigned 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 98809db 1fd7b5e9 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 266784db 609f7e4b 1cdf7b00 40c7c862 | ret 98809db 1fd7b5e9 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 266784db 609f7e4b 1cdf7b00 40c7c862 | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:098809db1fd7b5e9
+call count_leading_zeros_64 80000000 0 | ret 0 | msgs  | st  | mem 
+call shift_left_64 80000000 0 0 51 | ret 0 0 | msgs  | st  | mem 
+call shift_right_64 80000000 0 0 51 | ret 4000 0 | msgs  | st  | mem 
+call divide_64 80000000 0 0 51 | ret ffffc000 0 | msgs  | st  | mem 
+call mul_64 80000000 0 4d9d51e3 81665259 | ret 80000000 0 | msgs  | st  | mem 
+call divide_64_signed 80000000 0 4d9d51e3 81665259 | ret ffffffff ffffffff | msgs  | st  | mem 
+call remainder_64_signed 80000000 0 4d9d51e3 81665259 | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned 80000000 0 4d9d51e3 81665259 | ret cd9d51e3 81665259 | msgs  | st  | mem 
+call remainder_64_unsigned 80000000 0 4d9d51e3 81665259 | ret 3262ae1c 7e99ada7 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper 80000000 0 4d9d51e3 81665259 | ret 1b3aa3c7 2cca4b2 | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 80000000 0 4d9d51e3 81665259 | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:3262ae1c7e99ada7
+call count_leading_zeros_64 ae822c61 a4d7a6aa | ret 0 | msgs  | st  | mem 
+call shift_left_64 ae822c61 a4d7a6aa 0 60 | ret a4d7a6aa 0 | msgs  | st  | mem 
+call shift_right_64 ae822c61 a4d7a6aa 0 60 | ret 0 ae822c61 | msgs  | st  | mem 
+call divide_64 ae822c61 a4d7a6aa 0 60 | ret ffffffff ae822c61 | msgs  | st  | mem 
+call mul_64 ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret 3e4b1560 62ee0432 | msgs  | st  | mem 
+call divide_64_signed ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret 0 0 | msgs  | st  | mem 
+call remainder_64_signed ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret 0 1 | msgs  | st  | mem 
+call divide_64_unsigned ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret ae822c61 a4d7a6aa | msgs  | st  | mem 
+call remainder_64_unsigned ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret 1ad89232 ed696af5 | msgs  | st  | mem 
+call divide_64_unsigned_wrapper ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret ae822c61 a4d7a6aa | msgs  | st  | mem 
+poke 81500600 a5a5a5a5a5a5a5a5
+poke 81500610 a5a5a5a5a5a5a5a5
+call divmod_64_shift_subtract 81500600 81500610 ae822c61 a4d7a6aa 93a99a2e b76e3bb5 | ret - | msgs  | st  | mem 81500600:0000000000000001 81500610:1ad89232ed696af5

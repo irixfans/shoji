@@ -15,6 +15,12 @@ extern "C" {
     pub fn KeSetTimeIncrement(max: u32, min: u32);
     pub fn KeSetDmaIoCoherency(bits: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
+    pub fn KeSetCacheErrorRoutine(routine: unsafe extern "C" fn());
+    pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
+    pub fn KeUpdateRunTime(trap_frame: *mut c_void);
+    pub fn KeIpiInterrupt(trap_frame: *mut c_void);
+    pub fn MmAllocateContiguousMemory(bytes: u32, highest_acceptable: u64) -> *mut c_void;
+    pub fn MmFreeContiguousMemory(base: *mut c_void);
 
     pub static KeNumberTbEntries: *mut u32;
     pub static KeNumberProcessIds: *mut u32;
@@ -41,3 +47,29 @@ const _: () = {
     assert!(offset_of!(_KPCR, AlignedCachePolicy) == 0x518);
     assert!(offset_of!(_KPCR, HalReserved) == 0x560);
 };
+
+/// A node of the loader's copy of the ARC configuration tree (`CONFIGURATION_COMPONENT_DATA`,
+/// NTDDK.H; the DDK does not declare it for drivers, so it is written out and its size checked).
+#[repr(C)]
+pub struct ConfigNode {
+    pub parent: *mut ConfigNode,
+    pub child: *mut ConfigNode,
+    pub sibling: *mut ConfigNode,
+    pub class: u32,
+    pub typ: u32,
+    pub flags: u32,
+    pub version: u16,
+    pub revision: u16,
+    pub key: u32,
+    pub affinity: u32,
+    pub data_length: u32,
+    pub identifier_length: u32,
+    pub identifier: *mut u8,
+    pub data: *mut u8,
+}
+
+/// `LoaderBlock->ConfigurationRoot`.
+pub const LOADER_CONFIGURATION_ROOT: usize = 0x30;
+
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<ConfigNode>() == 4 * 3 + 0x24 + 4);

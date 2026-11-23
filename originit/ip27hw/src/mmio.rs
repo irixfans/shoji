@@ -16,6 +16,7 @@ extern "C" {
     fn ip27hw_mfc0_status() -> u32;
     fn ip27hw_mtc0_status(v: u32);
     fn ip27hw_mfc0_prid() -> u32;
+    fn ip27hw_mfc0_cause() -> u32;
     fn ip27hw_mfc0_wired() -> u32;
     fn ip27hw_mfc0_entryhi() -> u32;
     fn ip27hw_mfc0_count() -> u32;
@@ -92,6 +93,9 @@ impl Backend for Mmio {
     }
     fn prid(&mut self) -> u32 {
         unsafe { ip27hw_mfc0_prid() }
+    }
+    fn cause(&mut self) -> u32 {
+        unsafe { ip27hw_mfc0_cause() }
     }
     fn wired(&mut self) -> u32 {
         unsafe { ip27hw_mfc0_wired() }

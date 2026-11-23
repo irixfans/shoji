@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "firmware"
+version = "0.0.0"
+
+[[package]]
 name = "hal"
 version = "0.0.0"
 dependencies = [
@@ -20,6 +24,10 @@ version = "0.0.0"
 
 [[package]]
 name = "o2hw"
+version = "0.0.0"
+
+[[package]]
+name = "post1"
 version = "0.0.0"
 
 [[package]]

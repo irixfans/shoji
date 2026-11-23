@@ -37,3 +37,9 @@ The smoke driver runs on NT 4.0 under QEMU `magnum`: copy the installed disk to 
 `guest-patch.sh DISK demand` (or `boot`), boot it with `qemu-system-mips64el -M magnum`, wait for
 the logon screen, and `guest-patch.sh DISK read` after QEMU exits. `Marker` and `Exception`
 in the service key say whether DriverEntry ran and the exception unwound.
+
+Spike-only: the hal feature `pci-io-as-memory` sends PCI I/O ports to a device's memory BAR because
+the spike QEMU model has no PCI I/O window. Real hardware has one; drop the feature when the model
+gains it. `scsi-boot-disk.sh` builds a SCSI boot disk for a stock miniport (aic78xx today). The o2
+model accepts no PCI card beyond its two AIC-7880s, so `symc810.sys` cannot be tried on an
+`lsi53c810` yet.

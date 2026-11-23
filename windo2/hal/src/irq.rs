@@ -75,6 +75,16 @@ pub fn from_bus_level(level: u32) -> Option<(u32, u8)> {
     irql(s).map(|i| (vector(s), i))
 }
 
+/// CRIME causes that report a hardware error; they are serviced before any device.
+const CRIME_ERRORS: [u8; 4] = [20, 21, 7, 30];
+
+/// The CRIME causes in `pending` in service order: errors first, then ascending.
+pub fn service_order(pending: u64) -> impl Iterator<Item = u8> {
+    let errors = CRIME_ERRORS.into_iter().filter(move |&b| pending & (1 << b) != 0);
+    let rest = (0..32u8).filter(move |&b| pending & (1 << b) != 0 && !CRIME_ERRORS.contains(&b));
+    errors.chain(rest)
+}
+
 /// The HAL's copy of the two enable registers, which are not read back.
 #[derive(Default)]
 pub struct Enables {
@@ -183,6 +193,15 @@ mod tests {
         for n in 0..32u8 {
             assert_eq!(irql(Source::Isa(n)), irql(Source::Crime(isa_parent(n))));
         }
+    }
+
+    #[test]
+    fn errors_are_serviced_before_devices() {
+        let pending = (1u64 << 9) | (1 << 8) | (1 << 21) | (1 << 3) | (1 << 30);
+        let order: std::vec::Vec<u8> = service_order(pending).collect();
+        assert_eq!(order, [21, 30, 3, 8, 9]);
+        assert_eq!(service_order(0).count(), 0);
+        assert_eq!(service_order(1 << 40).count(), 0);
     }
 
     #[test]

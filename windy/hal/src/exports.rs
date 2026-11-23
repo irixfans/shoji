@@ -51,8 +51,6 @@ stubs! { STUB_BUGCHECK;
 struct State {
     int3: Int3,
     enables: Enables,
-    geometry: Geometry,
-    count_hz: u32,
     reset_display: *mut c_void,
 }
 
@@ -65,6 +63,18 @@ fn st() -> &'static mut State {
         Some(s) => s,
         None => bug_check(STUB_BUGCHECK, WHY_NOT_INITIALISED, 0, 0, 0),
     }
+}
+
+/// The cache geometry from the CPU and what the kernel has put in the PCR. The kernel calls the
+/// cache routines before `HalInitSystem`, so nothing here may depend on phase 0 having run.
+fn geometry() -> Geometry {
+    let mut h = Mmio;
+    let Some(cpu) = ip22hw::cpu::decode(h.prid(), h.config()) else {
+        bug_check(HAL_BUGCHECK, init::WHY_UNSUPPORTED_CPU, h.prid(), 0, 0)
+    };
+    let p = pcr();
+    Geometry::of_or_primary(&cpu, p.AlignedCachePolicy, p.SecondLevelDcacheSize)
+        .with_kernel_sizes(p.FirstLevelDcacheSize, p.FirstLevelDcacheFillSize, p.FirstLevelIcacheSize, p.FirstLevelIcacheFillSize)
 }
 
 /// Runs `f` at HIGH_LEVEL: the register sequences below must not be interleaved with interrupts.
@@ -167,6 +177,8 @@ impl Kernel for Kern {
 #[no_mangle]
 pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -> u8 {
     if phase != 0 {
+        // The kernel zeroes Count after phase 0, so the Compare parked there matches soon after.
+        clock::park_compare(&mut Mmio);
         return TRUE;
     }
     let mut h = Mmio;
@@ -176,8 +188,6 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -
             *(&raw mut STATE) = Some(State {
                 int3: ph.int3,
                 enables: Enables::default(),
-                geometry: ph.geometry,
-                count_hz: ph.count_hz,
                 reset_display: core::ptr::null_mut(),
             });
             for &c in banner::format(&ph.banner).bytes() {
@@ -210,47 +220,47 @@ pub unsafe extern "C" fn HalProcessorIdle() {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalSweepDcache() {
-    cache::sweep_dcache(&mut Mmio, &st().geometry);
+    cache::sweep_dcache(&mut Mmio, &geometry());
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalSweepIcache() {
-    cache::sweep_icache(&mut Mmio, &st().geometry);
+    cache::sweep_icache(&mut Mmio, &geometry());
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalSweepDcacheRange(start: u32, len: u32) {
-    cache::sweep_dcache_range(&mut Mmio, &st().geometry, start, len);
+    cache::sweep_dcache_range(&mut Mmio, &geometry(), start, len);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalSweepIcacheRange(start: u32, len: u32) {
-    cache::sweep_icache_range(&mut Mmio, &st().geometry, start, len);
+    cache::sweep_icache_range(&mut Mmio, &geometry(), start, len);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalFlushDcachePage(color: u32, pfn: u32, len: u32) {
-    cache::flush_dcache_page(&mut Mmio, &st().geometry, color, pfn, len);
+    cache::flush_dcache_page(&mut Mmio, &geometry(), color, pfn, len);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalPurgeDcachePage(color: u32, pfn: u32, len: u32) {
-    cache::purge_dcache_page(&mut Mmio, &st().geometry, color, pfn, len);
+    cache::purge_dcache_page(&mut Mmio, &geometry(), color, pfn, len);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalPurgeIcachePage(color: u32, pfn: u32, len: u32) {
-    cache::purge_icache_page(&mut Mmio, &st().geometry, color, pfn, len);
+    cache::purge_icache_page(&mut Mmio, &geometry(), color, pfn, len);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalChangeColorPage(new_color: u32, old_color: u32, pfn: u32) {
-    cache::change_color_page(&mut Mmio, &st().geometry, new_color, old_color, pfn);
+    cache::change_color_page(&mut Mmio, &geometry(), new_color, old_color, pfn);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalZeroPage(new_color: u32, old_color: u32, pfn: u32) {
-    cache::zero_page(&mut Mmio, &st().geometry, new_color, old_color, pfn, || {
+    cache::zero_page(&mut Mmio, &geometry(), new_color, old_color, pfn, || {
         KeChangeColorPage(new_color as *mut c_void, old_color as *mut c_void, pfn)
     });
 }
@@ -272,14 +282,14 @@ pub unsafe extern "C" fn HalFlushIoBuffers(mdl: *mut _MDL, read: u8, dma: u8) {
         pages: &pages[..n.min(pages.len())],
         code: m.MdlFlags & MDL_IO_PAGE_READ != 0,
     };
-    cache::flush_io_buffers(&mut Mmio, &st().geometry, &buf, read != 0, dma != 0);
+    cache::flush_io_buffers(&mut Mmio, &geometry(), &buf, read != 0, dma != 0);
 }
 
 // ---- DMA and bus ----
 
 #[no_mangle]
 pub unsafe extern "C" fn HalGetDmaAlignmentRequirement() -> u32 {
-    st().geometry.d_line
+    geometry().d_line
 }
 
 /// Uncached pages: the HPC3 descriptor rings live here, and the DMA is not coherent.
@@ -427,7 +437,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(_loader_block: *mut c_void, _stat
 pub unsafe extern "C" fn KeQueryPerformanceCounter(frequency: *mut _LARGE_INTEGER) -> _LARGE_INTEGER {
     let total = (*(&raw mut PERF)).update(Mmio.count());
     if !frequency.is_null() {
-        (*frequency).QuadPart = st().count_hz as i64;
+        (*frequency).QuadPart = pcr().StallScaleFactor as i64 * 1_000_000;
     }
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
     out.QuadPart = total as i64;
@@ -491,7 +501,7 @@ const INTERACTIVE: u32 = 4;
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut h = Mmio;
-    let g = st().geometry;
+    let g = geometry();
     match routine {
         RESTART | REBOOT => reset::restart(&mut h, &g),
         INTERACTIVE => reset::return_to_prom(&mut h, &g),

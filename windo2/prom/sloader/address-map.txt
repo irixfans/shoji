@@ -1,0 +1,40 @@
+# First-stage loader: the stock 4.18 `sloader` segment's code, by address, and the
+# Rust item that does its work in ours. The stock image is the segment with sha256
+# 3c8276ac1c5e0ebf4989bdcf4fde341d2bc9e202b33cba0816fc7e0547408c90 (flash 0xbfc00000).
+# One line per stock range: START END ITEM [note]. ITEM is a symbol of our ELF with
+# the crate and generic arguments dropped (several, comma-separated, when our code is
+# split into labelled blocks), ~ before an item that was inlined into another and so has
+# no symbol, or - for stock code nothing reaches. `support` lines name symbols the
+# compiler adds that no stock range corresponds to.
+# tools/check_map.py reads this file.
+0xbfc00000 0xbfc00050 _start,first_entry  header, reset vector and its hop
+0xbfc00100 0xbfc00120 reenter       re-entry the firmware and the ARCS slots call
+0xbfc00200 0xbfc00210 vector_0
+0xbfc00280 0xbfc00290 vector_1
+0xbfc00300 0xbfc00310 vector_2
+0xbfc00380 0xbfc00390 vector_3
+0xbfc00390 0xbfc003a8 exception_dump
+0xbfc003a8 0xbfc00520 first_stage   cold or warm test, register and FPU zeroing
+0xbfc00520 0xbfc00628 battery_ram,counted,soft_reset  battery bytes, lamps, BEV and reason decode
+0xbfc00628 0xbfc00738 have_reason   CP0 setup, UARTs, ISA reset, cache, stack, main
+0xbfc00738 0xbfc00754 blink_slow
+0xbfc00754 0xbfc00770 blink_fast
+0xbfc00770 0xbfc0079c blink_toggle
+0xbfc0079c 0xbfc007e8 -             a stack test branched around at its first word, never called
+0xbfc007e8 0xbfc008f0 warm_entry,warm_wait  warm start and the XFER hand-off
+0xbfc008f0 0xbfc00a80 stack_in_cache,stack_r5000,stack_r10000,fill_stack  tags and the fill
+0xbfc00a80 0xbfc00b70 loader_main   finder calls, lamp clears, the call into post1
+0xbfc00b70 0xbfc015f0 ~serial::recover,serial::read_record,serial::rx,serial::print_dec,<serial::Frame>::word,<serial::Frame>::set_word  serial recovery loader and its UART and flash helpers
+0xbfc015f0 0xbfc0161c arcs_slot_2
+0xbfc0161c 0xbfc01648 arcs_slot_3
+0xbfc01648 0xbfc01674 arcs_slot_4
+0xbfc01674 0xbfc016a0 arcs_slot_5
+0xbfc016a0 0xbfc016d0 arcs_slot_6
+0xbfc016d0 0xbfc01750 segment::find_segment   with strlen at 0x1534 and strncmp at 0x1564
+0xbfc01750 0xbfc017b8 ~segment::find_checked  inlined into loader_main
+0xbfc017b8 0xbfc01874 segment::next_segment
+0xbfc01874 0xbfc018f4 ~segment::body_ok       inlined into find_checked
+0xbfc018f4 0xbfc019b0 segment::header_ok
+0xbfc019b0 0xbfc01d98 cache_init,init_r5000,init_rm7000  three CPU families
+0xbfc01d98 0xbfc01de0 -             a register-saving wrapper of cache_init, never called
+support core::panicking::panic_fmt core::panicking::panic_bounds_check core::panicking::panic_const::panic_const_div_by_zero compiler_builtins::mem::memset memset

@@ -29,5 +29,5 @@ RUN cargo install bindgen-cli --locked --version 0.73.2 --root /usr/local/cargo 
  && chmod -R a+rwX "$CARGO_HOME"
 
 # hivex edits NT registry hives offline (windo2/guest-patch.sh).
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libhivex-bin \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libhivex-bin python3-hivex \
  && rm -rf /var/lib/apt/lists/*

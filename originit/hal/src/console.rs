@@ -3,11 +3,13 @@
 //! divisor is not programmed: the UART clock is not known, so the firmware's rate stands.
 use crate::pci::{Space, Windows};
 use ip27hw::map::ioc3;
-use ip27hw::{rule, Backend};
+use ip27hw::rule::{self, SUPERIO_BYTE_XOR};
+use ip27hw::Backend;
 
-const THR_RBR: u64 = 0;
-const LSR: u64 = 5;
-const LCR: u64 = 3;
+/// Register offsets as the model places them ([`SUPERIO_BYTE_XOR`]).
+const THR_RBR: u64 = 0 ^ SUPERIO_BYTE_XOR;
+const LSR: u64 = 5 ^ SUPERIO_BYTE_XOR;
+const LCR: u64 = 3 ^ SUPERIO_BYTE_XOR;
 const LSR_DATA_READY: u8 = 0x01;
 const LSR_THR_EMPTY: u8 = 0x20;
 const LCR_8N1: u8 = 0x03;
@@ -54,14 +56,18 @@ mod tests {
 
     const U: u64 = 0x0860_0000 + 0x2_0178;
 
+    fn reg(n: u64) -> u64 {
+        U + (n ^ SUPERIO_BYTE_XOR)
+    }
+
     #[test]
     fn a_byte_waits_for_the_transmitter_then_writes_register_zero() {
         let mut r = Recorder::new();
-        r.queue(U + 5, 0x00);
-        r.queue(U + 5, 0x20);
+        r.queue(reg(5), 0x00);
+        r.queue(reg(5), 0x20);
         put_byte(&mut r, U, b'A');
-        assert_eq!(r.io_reads(), [(U + 5, 1), (U + 5, 1)]);
-        assert_eq!(r.io_writes(), [(U, 1, b'A' as u64)]);
+        assert_eq!(r.io_reads(), [(reg(5), 1), (reg(5), 1)]);
+        assert_eq!(r.io_writes(), [(reg(0), 1, b'A' as u64)]);
     }
 
     #[test]
@@ -75,7 +81,7 @@ mod tests {
     #[test]
     fn a_line_feed_is_sent_as_cr_lf() {
         let mut r = Recorder::new();
-        r.regs.insert(U + 5, 0x20);
+        r.regs.insert(reg(5), 0x20);
         put_str(&mut r, U, b"ok\n");
         let sent: Vec<u8> = r.io_writes().iter().map(|&(_, _, v)| v as u8).collect();
         assert_eq!(sent, b"ok\r\n");
@@ -85,8 +91,8 @@ mod tests {
     fn polling_returns_nothing_until_data_is_ready() {
         let mut r = Recorder::new();
         assert_eq!(poll_byte(&mut r, U), None);
-        r.queue(U + 5, 0x01);
-        r.queue(U, 0x41);
+        r.queue(reg(5), 0x01);
+        r.queue(reg(0), 0x41);
         assert_eq!(poll_byte(&mut r, U), Some(0x41));
     }
 
@@ -94,6 +100,6 @@ mod tests {
     fn init_sets_eight_data_bits_and_leaves_the_divisor() {
         let mut r = Recorder::new();
         init(&mut r, U);
-        assert_eq!(r.io_writes(), [(U + 3, 1, 3)]);
+        assert_eq!(r.io_writes(), [(reg(3), 1, 3)]);
     }
 }

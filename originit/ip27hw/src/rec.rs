@@ -23,14 +23,22 @@ pub struct Recorder {
     pub ops: Vec<Op>,
     pub status: u32,
     pub prid: u32,
+    pub cause: u32,
     pub wired: u32,
     pub entry_hi: u32,
     /// Device registers by physical address and the raw value a load returns.
     pub regs: BTreeMap<u64, u64>,
+    /// Registers whose stores keep only some bits: `(mask, fixed)` makes a store read back as
+    /// `(v & mask) | fixed`, as a PCI BAR does while it is sized.
+    pub masked: BTreeMap<u64, (u64, u64)>,
     queued: BTreeMap<u64, VecDeque<u64>>,
     /// Virtual time in nanoseconds; every device read and Count read advances it by `step_ns`.
     pub now_ns: u64,
     pub step_ns: u64,
+    /// Extra virtual time added before the nth Count read (counted from 0) returns: a host
+    /// that was descheduled between a device read and the Count read after it.
+    pub hiccups: Vec<(u64, u64)>,
+    count_reads: u64,
     /// Count ticks per second; zero disables the clock model and `count` returns `count_fixed`.
     pub count_hz: u64,
     count_zero: u64,
@@ -51,12 +59,16 @@ impl Recorder {
             ops: Vec::new(),
             status: 0x2000_0001,
             prid: 0x0900,
+            cause: 0,
             wired: 5,
             entry_hi: 0,
             regs: BTreeMap::new(),
+            masked: BTreeMap::new(),
             queued: BTreeMap::new(),
             now_ns: 0,
             step_ns: 250,
+            hiccups: Vec::new(),
+            count_reads: 0,
             count_hz: 0,
             count_zero: 0,
             count_fixed: 0,
@@ -102,6 +114,7 @@ impl Backend for Recorder {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         self.ops.push(Op::IoRead { pa, bytes });
         self.tick();
+
         if let Some(v) = self.queued.get_mut(&pa).and_then(|q| q.pop_front()) {
             return v;
         }
@@ -121,7 +134,11 @@ impl Backend for Recorder {
 
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
         self.ops.push(Op::IoWrite { pa, bytes, v });
-        self.regs.insert(pa, v);
+        let kept = match self.masked.get(&pa) {
+            Some(&(mask, fixed)) => (v & mask) | fixed,
+            None => v,
+        };
+        self.regs.insert(pa, kept);
     }
 
     fn sync(&mut self) {
@@ -153,6 +170,10 @@ impl Backend for Recorder {
         self.prid
     }
 
+    fn cause(&mut self) -> u32 {
+        self.cause
+    }
+
     fn wired(&mut self) -> u32 {
         self.wired
     }
@@ -167,6 +188,11 @@ impl Backend for Recorder {
 
     fn count(&mut self) -> u32 {
         self.tick();
+        let n = self.count_reads;
+        self.count_reads += 1;
+        if let Some(&(_, extra)) = self.hiccups.iter().find(|h| h.0 == n) {
+            self.now_ns += extra;
+        }
         if self.count_hz == 0 {
             return self.count_fixed;
         }

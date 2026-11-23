@@ -1,8 +1,11 @@
 """Reset-time scenarios for a first-stage loader image, run under Unicorn.
 
-    asm_scenarios.py record STOCK_FLASH OUT.json     record stock's answers
-    asm_scenarios.py check  FLASH FIXTURES.json      compare an image with them
-    asm_scenarios.py diff   STOCK_FLASH FLASH        run both and compare
+    asm_scenarios.py [--rev 4.8] record STOCK_FLASH OUT.json     record stock's answers
+    asm_scenarios.py [--rev 4.8] check  FLASH FIXTURES.json MAIN compare an image with them
+    asm_scenarios.py [--rev 4.8] diff   STOCK_FLASH FLASH MAIN   run both and compare
+
+--rev names the PROM release of the stock loader (4.18 by default); the two differ in where
+the code from the stack routine on sits, in the warm-start delay and in the CPU families.
 
 A scenario starts the image at an entry with CP0 values the code reads
 (PRId, Status, Config, LLAddr, ErrorEPC) patched in, scripts the device
@@ -29,6 +32,12 @@ CRIME_CONTROL, CRIME_TIMER = 0x14000008, 0x14000038
 BEV, SR_NMI = 0x400000, 0x180000
 XFER = 0x58464552
 R10K, R5K, RM52, RM7K = 0x0900, 0x2300, 0x2800, 0x2700
+
+# Per release: the loader main, the five ARCS routines the firmware patches in, the warm-start wait.
+REVS = {
+    "4.18": dict(main=0xA80, slots=(0x15F0, 0x161C, 0x1648, 0x1674, 0x16A0), delay=0x07F28008),
+    "4.8": dict(main=0xA20, slots=(0x1590, 0x15BC, 0x15E8, 0x1614, 0x1640), delay=0x07DE2900),
+}
 
 # CP0 constants a scenario can set, by register number.
 PRID, STATUS, CONFIG, LLADDR, ERROREPC = 15, 12, 16, 17, 30
@@ -58,13 +67,15 @@ def patch_mfc0(flash, values):
     return bytes(out)
 
 
-def scenarios(main):
+def scenarios(main, rev="4.18"):
     """`main` is the address where each image's loader main starts: the reset
     scenarios stop there, which is the end of everything this file covers."""
     s = {}
+    slots, delay = REVS[rev]["slots"], REVS[rev]["delay"]
     POST1 = main
     for name, prid, cfg in (("cold-r10000", R10K, 0x00010000), ("cold-r5000", R5K, 0x240),
-                            ("cold-rm52xx", RM52, 0x240), ("cold-rm7000", RM7K, 0x240)):
+                            ("cold-rm52xx", RM52, 0x240), ("cold-rm7000", RM7K, 0x240),
+                            ("cold-prid-other", 0x0B00, 0x240)):
         s[name] = dict(entry=0xFFFFFFFFBFC00000, cp0={PRID: prid, STATUS: BEV, CONFIG: cfg, LLADDR: 0, ERROREPC: 0},
                        reads={CRIME_CONTROL: [0x100]}, stop=[POST1], budget=1_500_000)
     for reason in (2, 3, 4, 5, 6, 7, 1, 0, 9):
@@ -77,14 +88,19 @@ def scenarios(main):
                       ("warm-no-xfer", {})):
         s[name] = dict(entry=0xFFFFFFFFBFC00000, cp0={PRID: R10K, STATUS: SR_NMI, CONFIG: 0, LLADDR: 0, ERROREPC: 0x9fc00000},
                        reads={CRIME_TIMER: [0, 0x7f28009, 0x7f28009 + 5]}, ram=ram, stop=[0xFFFFFFFFBFC03F00], budget=3000,
-                       short_waits=True, blink=not ram)
+                       short_waits=True, blink=not ram, ram_ops=True)
+    # The wait ends when the timer reaches the constant: one tick short, then on it.
+    s["warm-delay-edge"] = dict(
+        entry=0xFFFFFFFFBFC00000, cp0={PRID: R10K, STATUS: SR_NMI, CONFIG: 0, LLADDR: 0, ERROREPC: 0x9fc00000},
+        reads={CRIME_TIMER: [0, delay - 1, delay]}, ram={0x400: struct.pack(">I", XFER), 0x408: struct.pack(">I", 0xBFC03F00)},
+        stop=[0xFFFFFFFFBFC03F00], budget=3000, ram_ops=True)
     s["warm-second-time"] = dict(
         entry=0xFFFFFFFFBFC00000, cp0={PRID: R10K, STATUS: SR_NMI, CONFIG: 0, LLADDR: 0x7D83, ERROREPC: 0},
         reads={CRIME_TIMER: [0, 0x7f28009]}, ram={0x400: struct.pack(">I", XFER), 0x408: struct.pack(">I", 0xBFC03F00)},
         stop=[0xFFFFFFFFBFC03F00], budget=3000)
     s["soft-reset"] = dict(entry=0xFFFFFFFFBFC00000, cp0={PRID: R10K, STATUS: BEV | 0x100000, CONFIG: 0x00010000,
                            LLADDR: 0, ERROREPC: 0}, reads={CRIME_CONTROL: [0x100]}, stop=[POST1], budget=1_500_000)
-    for i, slot in enumerate((0x15F0, 0x161C, 0x1648, 0x1674, 0x16A0)):
+    for i, slot in enumerate(slots):
         s["slot-%d" % (i + 2)] = dict(entry=0xFFFFFFFFBFC00000 | slot, cp0={}, stop=[0xFFFFFFFFBFC00100], budget=100)
     for n, vec in enumerate((0x200, 0x280, 0x300, 0x380)):
         s["vector-%d-handler" % n] = dict(entry=0xFFFFFFFFBFC00000 | vec, cp0={}, regs={"s8": 0xFFFFFFFFBFC03F00},
@@ -97,6 +113,7 @@ def run_one(flash, sc):
     if sc.get("short_waits"):
         img = patch_delays(img)
     r = stockrun.Run(img, reads=sc.get("reads"), ram=sc.get("ram"))
+    r.ram_in_ops = sc.get("ram_ops", False)
     r.max_insns = sc.get("budget", 1_500_000)
     regs = {"t9": 0}
     regs.update(sc.get("regs", {}))
@@ -132,15 +149,20 @@ def summarise(res):
             "t9": res["t9"], "end": res["end"], "_full": res}
 
 
-STOCK_MAIN = 0xFFFFFFFFBFC00A80
+def stock_main(rev):
+    return 0xFFFFFFFFBFC00000 | REVS[rev]["main"]
 
 
 def main():
     """record STOCK OUT.json | check OURS FIXTURES.json OURS_MAIN | diff STOCK OURS OURS_MAIN"""
+    rev = "4.18"
+    if sys.argv[1] == "--rev":
+        rev = sys.argv[2]
+        del sys.argv[1:3]
     cmd = sys.argv[1]
     if cmd == "record":
         flash = open(sys.argv[2], "rb").read()
-        sc = scenarios(STOCK_MAIN)
+        sc = scenarios(stock_main(rev), rev)
         out = {}
         for n, s in sc.items():
             summary = summarise(run_one(flash, s))
@@ -151,12 +173,12 @@ def main():
         return
     stock_path, ours_path, ours_main = sys.argv[2], sys.argv[3], int(sys.argv[4], 0) | 0xFFFFFFFF00000000
     ours = open(ours_path, "rb").read()
-    sc_ours = scenarios(ours_main)
+    sc_ours = scenarios(ours_main, rev)
     if cmd == "check":
         want = json.load(open(stock_path))
     else:
         stock = open(stock_path, "rb").read()
-        want = {n: summarise(run_one(stock, s)) for n, s in scenarios(STOCK_MAIN).items()}
+        want = {n: summarise(run_one(stock, s)) for n, s in scenarios(stock_main(rev), rev).items()}
         for v in want.values():
             v.pop("_full")
     bad = 0

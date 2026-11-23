@@ -181,22 +181,281 @@ pub fn pack_io_bars(sizes: &[u32], base: u32, out: &mut [u32]) -> Option<()> {
     Some(())
 }
 
-/// Causes the Bridge raises for an access nobody claims; masked around each probe.
-const PCI_ERROR_CAUSES: u32 = 0x3f << 10;
-const INT_RESET_PCI_GROUP: u32 = 1;
+// ---- configuration data (HalGetBusData and friends) ----
 
-/// Reads the ID of `device`, or `None` if there is none. Devices 8 to 31 and the Origin 200's
-/// placeholder at 3 are not read; an empty slot may raise a PCI error on hardware, so those
-/// causes are masked and cleared around the read, as the PROM does (software expectation).
-pub fn probe<B: Backend>(b: &mut B, p: &Platform, bridge_enable: u32, device: u32) -> Option<u32> {
-    if device >= bridge::DEVICES as u32 || (p.board == Board::Origin200 && device == 3) {
-        return None;
+pub const CONFIG_SIZE: u32 = 256;
+const INVALID_VENDOR: u16 = 0xffff;
+
+/// A slot number as NT packs it: device in bits 4:0, function in bits 7:5.
+pub fn split_slot(slot: u32) -> (u32, u32) {
+    (slot & 31, (slot >> 5) & 7)
+}
+
+/// Whether a slot holds a card: the firmware stage's mask says so, and the HAL does not read a
+/// slot it did not mark (its configuration read would end in a bus error). Function 0 only: the function stride is not in the
+/// Bridge text read (design 4.8), so other functions answer as absent.
+fn present<B: Backend>(b: &mut B, p: &Platform, device: u32, function: u32) -> bool {
+    if function != 0 || device >= bridge::DEVICES as u32 || p.pci_present & (1 << device) == 0 || (p.board == Board::Origin200 && device == 3) {
+        return false;
     }
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, bridge_enable & !PCI_ERROR_CAUSES);
-    let id = rule::cfg32(b, p.bridge_widget, device as u8, 0);
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_RESET, INT_RESET_PCI_GROUP);
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, bridge_enable);
-    (id != 0xffff_ffff).then_some(id)
+    rule::cfg32(b, p.bridge_widget, device as u8, 0) as u16 != INVALID_VENDOR
+}
+
+/// Reads `buf.len()` bytes of configuration space at `offset`, as `HalGetBusDataByOffset` does:
+/// the bytes read, or for a slot with no card 2 bytes of 0xffff when the read starts at offset 0
+/// (the "no device here, keep scanning" answer) and otherwise 0. Dword reads only, so the
+/// configuration lane rule does not matter.
+pub fn config_read<B: Backend>(b: &mut B, p: &Platform, slot: u32, offset: u32, buf: &mut [u8]) -> usize {
+    let (device, function) = split_slot(slot);
+    if offset >= CONFIG_SIZE {
+        return 0;
+    }
+    if !present(b, p, device, function) {
+        if offset == 0 && buf.len() >= 2 {
+            buf[..2].copy_from_slice(&INVALID_VENDOR.to_le_bytes());
+            return 2;
+        }
+        return 0;
+    }
+    let n = buf.len().min((CONFIG_SIZE - offset) as usize);
+    let mut at = 0;
+    while at < n {
+        let pos = offset as usize + at;
+        let dword = rule::cfg32(b, p.bridge_widget, device as u8, (pos & !3) as u16).to_le_bytes();
+        let from = pos & 3;
+        let take = (4 - from).min(n - at);
+        buf[at..at + take].copy_from_slice(&dword[from..from + take]);
+        at += take;
+    }
+    n
+}
+
+/// Writes configuration space with read-merge-write dwords. The status half of the command
+/// dword is written as zero: a one there would clear a status bit.
+pub fn config_write<B: Backend>(b: &mut B, p: &Platform, slot: u32, offset: u32, data: &[u8]) -> usize {
+    let (device, function) = split_slot(slot);
+    if offset >= CONFIG_SIZE || !present(b, p, device, function) {
+        return 0;
+    }
+    let n = data.len().min((CONFIG_SIZE - offset) as usize);
+    let mut at = 0;
+    while at < n {
+        let pos = offset as usize + at;
+        let reg = (pos & !3) as u16;
+        let from = pos & 3;
+        let take = (4 - from).min(n - at);
+        let mut dword = rule::cfg32(b, p.bridge_widget, device as u8, reg).to_le_bytes();
+        dword[from..from + take].copy_from_slice(&data[at..at + take]);
+        let mut v = u32::from_le_bytes(dword);
+        if reg == 4 {
+            v &= 0xffff;
+        }
+        rule::set_cfg32(b, p.bridge_widget, device as u8, reg, v);
+        at += take;
+    }
+    n
+}
+
+// ---- resource assignment (HalAssignSlotResources) ----
+
+pub const BARS: usize = 6;
+
+/// The bus interrupt level NT sees for a Bridge pin: level 0 means "no interrupt" to stock
+/// miniports (ql10wnt refuses an adapter at level 0), so pin n is level n + 1.
+pub const fn bus_level(pin: u8) -> u32 {
+    pin as u32 + 1
+}
+const CMD: u16 = 4;
+const CMD_IO_MEM_MASTER: u32 = 7;
+const INTERRUPT_LINE: u16 = 0x3c;
+const COMMAND_ENABLE: u32 = 0x7;
+
+/// The Bridge pin a card's interrupt reaches: INTA at its own device number, INTB at the number
+/// with bit 2 flipped (OpenBSD, software expectation); the IOC3's SuperIO pin belongs to it.
+/// INTC and INTD are not routed here: `None`.
+pub fn interrupt_pin(p: &Platform, device: u8, int_pin: u8) -> Option<u8> {
+    if device == p.ioc3_device {
+        return Some(p.ioc3_pin);
+    }
+    match int_pin {
+        1 => Some(device),
+        2 => Some(device ^ 4),
+        _ => None,
+    }
+}
+
+/// First-fit placement of I/O BARs in the two pages of PCI I/O space the wired pair covers.
+pub struct IoPacker {
+    base: u32,
+    next: [u32; 2],
+}
+
+pub const IO_BASE: u32 = 0x0a00_0000;
+
+impl IoPacker {
+    pub const fn new(base: u32) -> IoPacker {
+        IoPacker { base, next: [base, base + PAGE] }
+    }
+    pub fn place(&mut self, size: u32) -> Option<u32> {
+        if !size.is_power_of_two() || size > PAGE {
+            return None;
+        }
+        (0..2).find_map(|p| {
+            let at = self.next[p].div_ceil(size) * size;
+            (at + size <= self.base + (p as u32 + 1) * PAGE).then(|| {
+                self.next[p] = at + size;
+                at
+            })
+        })
+    }
+}
+
+/// Bump allocator for PCI memory BARs the firmware did not place, one megabyte window each.
+pub struct MemPacker {
+    next: u32,
+}
+
+pub const MEM_BASE: u32 = 0x0c00_0000;
+
+impl MemPacker {
+    pub const fn new() -> MemPacker {
+        MemPacker { next: MEM_BASE }
+    }
+    pub fn place(&mut self, size: u32) -> Option<u32> {
+        if !size.is_power_of_two() || size > 1 << 20 {
+            return None;
+        }
+        let at = self.next.div_ceil(size) * size;
+        // a range may not straddle a megabyte: it needs one window
+        let at = if at >> 20 != (at + size - 1) >> 20 { (at + size) & !(size - 1) } else { at };
+        self.next = at + size;
+        Some(at)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assigned {
+    pub ports: [(u32, u32); BARS],
+    pub n_ports: usize,
+    pub mems: [(u32, u32); BARS],
+    pub n_mems: usize,
+    pub pin: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignError {
+    NoDevice,
+    /// A BAR that does not fit: its index.
+    DoesNotFit(usize),
+}
+
+/// Sizes the BARs of the card in `slot`, keeps the firmware's memory placements that a window
+/// already serves, places the rest, writes the BARs, enables I/O, memory and bus mastering and
+/// writes the bus interrupt level (the Bridge pin plus one: miniports read level 0 as "no
+/// interrupt") into the Interrupt Line byte so every reader sees one value.
+pub fn assign_slot<B: Backend>(b: &mut B, p: &Platform, w: &Windows, io: &mut IoPacker, mem: &mut MemPacker, slot: u32) -> Result<Assigned, AssignError> {
+    let (device, function) = split_slot(slot);
+    if !present(b, p, device, function) {
+        return Err(AssignError::NoDevice);
+    }
+    let (dev, widget) = (device as u8, p.bridge_widget);
+    let cmd = rule::cfg32(b, widget, dev, CMD);
+    // decoding off while the BARs are sized
+    rule::set_cfg32(b, widget, dev, CMD, cmd & 0xf8);
+    let mut out = Assigned { ports: [(0, 0); BARS], n_ports: 0, mems: [(0, 0); BARS], n_mems: 0, pin: None };
+    let mut i = 0;
+    while i < BARS {
+        let reg = 0x10 + 4 * i as u16;
+        let orig = rule::cfg32(b, widget, dev, reg);
+        rule::set_cfg32(b, widget, dev, reg, 0xffff_ffff);
+        let probe = rule::cfg32(b, widget, dev, reg);
+        rule::set_cfg32(b, widget, dev, reg, orig);
+        let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
+        if probe == 0 || probe == 0xffff_ffff {
+            i += 1;
+            continue;
+        }
+        if probe & 1 != 0 {
+            let size = (!(probe & !3 | 0xffff_0000)).wrapping_add(1) & 0xffff;
+            let size = if size == 0 { 0x1_0000 } else { size };
+            let at = io.place(size).ok_or(AssignError::DoesNotFit(i))?;
+            rule::set_cfg32(b, widget, dev, reg, at | 1);
+            out.ports[out.n_ports] = (at, size);
+            out.n_ports += 1;
+        } else {
+            let size = (!(probe & !0xf)).wrapping_add(1);
+            let old = orig & !0xf;
+            let kept = old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
+            let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
+            rule::set_cfg32(b, widget, dev, reg, at | (orig & 0xf));
+            if wide {
+                rule::set_cfg32(b, widget, dev, reg + 4, 0);
+            }
+            out.mems[out.n_mems] = (at, size);
+            out.n_mems += 1;
+        }
+        i += if wide { 2 } else { 1 };
+    }
+    let int_pin = rule::cfg32(b, widget, dev, INTERRUPT_LINE) >> 8 & 0xff;
+    out.pin = interrupt_pin(p, dev, int_pin as u8);
+    if let Some(pin) = out.pin {
+        let v = rule::cfg32(b, widget, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
+        rule::set_cfg32(b, widget, dev, INTERRUPT_LINE, v);
+    }
+    rule::set_cfg32(b, widget, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
+    Ok(out)
+}
+
+/// The `CM_RESOURCE_LIST` for one slot: one full descriptor for the PCI bus, ports, memory and
+/// an interrupt (level and vector are the bus level, which `HalGetInterruptVector` translates).
+/// Returns the length; `out` must hold [`resource_list_len`] bytes. Addresses are bus relative:
+/// the driver translates them.
+pub fn encode_resources(a: &Assigned, bus: u32, out: &mut [u8]) -> usize {
+    const PCI_BUS: u32 = 5;
+    const PORT: u8 = 1;
+    const INTERRUPT: u8 = 2;
+    const MEMORY: u8 = 3;
+    const EXCLUSIVE: u8 = 1;
+    const SHARED: u8 = 3;
+    let mut words = [0u32; 8 + 4 * (2 * BARS + 1)];
+    let mut n = 0;
+    let mut put = |v: u32| {
+        words[n] = v;
+        n += 1;
+    };
+    put(1); // CM_RESOURCE_LIST.Count
+    put(PCI_BUS); // InterfaceType
+    put(bus);
+    put(0x0001); // PartialResourceList Version 1, Revision 0
+    let count = a.n_ports + a.n_mems + a.pin.is_some() as usize;
+    put(count as u32);
+    // CM_RESOURCE_LIST header above is 5 words; the rest follows as descriptors of 4 words.
+    for &(start, len) in &a.ports[..a.n_ports] {
+        put(PORT as u32 | (EXCLUSIVE as u32) << 8 | 1 << 16); // flags: CM_RESOURCE_PORT_IO
+        put(start);
+        put(0);
+        put(len);
+    }
+    for &(start, len) in &a.mems[..a.n_mems] {
+        put(MEMORY as u32 | (EXCLUSIVE as u32) << 8); // flags: read/write
+        put(start);
+        put(0);
+        put(len);
+    }
+    if let Some(pin) = a.pin {
+        put(INTERRUPT as u32 | (SHARED as u32) << 8); // level sensitive
+        put(bus_level(pin));
+        put(bus_level(pin));
+        put(1); // affinity: CPU 0
+    }
+    for (i, w) in words[..n].iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    4 * n
+}
+
+pub fn resource_list_len(a: &Assigned) -> usize {
+    4 * (5 + 4 * (a.n_ports + a.n_mems + a.pin.is_some() as usize))
 }
 
 #[cfg(test)]
@@ -342,31 +601,156 @@ mod tests {
         assert_eq!(out, [0x0a00_0000, 0x0a00_1000]);
     }
 
-    #[test]
-    fn a_probe_masks_and_clears_the_pci_errors_around_the_read() {
-        let mut r = prom();
-        r.regs.insert(BR + 0x2_0000 + 0x1000, 0x1020_1077);
-        assert_eq!(probe(&mut r, &P, 0b1011, 1), Some(0x1020_1077));
-        let w = r.io_writes();
-        assert_eq!(w[0], (BR + 0x108, 4, 0b1011 & !(0x3f << 10)));
-        assert_eq!(w[1], (BR + 0x110, 4, 1));
-        assert_eq!(w[2], (BR + 0x108, 4, 0b1011));
-        assert_eq!(r.io_reads()[0], (BR + 0x2_1000, 4));
+    // ---- configuration data and resource assignment ----
+
+    const CFG: u64 = BR + 0x2_0000;
+
+    /// An ISP1040 as the PROM left it at device 0: I/O BAR0 0x08200001 (256 bytes), memory BAR1
+    /// 0x08200000 (4 KiB), INTA, command 0.
+    fn isp(r: &mut Recorder, device: u64) {
+        let c = CFG + device * 0x1000;
+        r.regs.insert(c, 0x1020_1077);
+        r.regs.insert(c + 4, 0x0200_0000); // status in the upper half
+        r.regs.insert(c + 0x10, 0x0820_0001);
+        r.masked.insert(c + 0x10, (0xffff_ff00, 1));
+        r.regs.insert(c + 0x14, 0x0820_0000);
+        r.masked.insert(c + 0x14, (0xffff_f000, 0));
+        r.regs.insert(c + 0x3c, 0x0000_0100 | 0x0f);
     }
 
     #[test]
-    fn an_empty_slot_reads_as_no_device_and_impossible_ones_are_not_touched() {
-        let mut r = Recorder::new();
-        r.regs.insert(BR + 0x2_0000 + 0x4000, 0xffff_ffff);
-        assert_eq!(probe(&mut r, &P, 0, 4), None);
+    fn a_read_returns_the_bytes_of_the_dwords_it_spans() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        let mut b = [0u8; 6];
+        assert_eq!(config_read(&mut r, &P, 0, 2, &mut b), 6);
+        assert_eq!(b, [0x20, 0x10, 0x00, 0x00, 0x00, 0x02]);
+        let mut all = [0u8; 300];
+        assert_eq!(config_read(&mut r, &P, 0, 0, &mut all), 256);
+        assert_eq!(config_read(&mut r, &P, 0, 256, &mut all), 0);
+        assert!(r.io_reads().iter().all(|&(_, bytes)| bytes == 4), "dword reads only");
+    }
+
+    #[test]
+    fn an_absent_card_answers_vendor_ffff_at_offset_zero_and_nothing_elsewhere() {
+        let mut r = prom();
+        r.regs.insert(CFG + 0x1000, 0xffff_ffff);
+        let mut b = [0u8; 8];
+        assert_eq!(config_read(&mut r, &P, 1, 0, &mut b), 2);
+        assert_eq!(b[..2], [0xff, 0xff]);
+        assert_eq!(config_read(&mut r, &P, 1, 4, &mut b), 0);
         let n = r.ops.len();
-        assert_eq!(probe(&mut r, &P, 0, 3), None, "the placeholder is skipped without a read");
-        assert_eq!(probe(&mut r, &P, 0, 9), None);
-        assert_eq!(probe(&mut r, &P, 0, 31), None);
+        assert_eq!(config_read(&mut r, &P, 3, 0, &mut b), 2, "the placeholder is skipped without a read");
+        assert_eq!(config_read(&mut r, &P, 4, 0, &mut b), 2, "so is a slot the firmware did not mark");
+        assert_eq!(config_read(&mut r, &P, 9, 0, &mut b), 2);
+        assert_eq!(config_read(&mut r, &P, 1 | 1 << 5, 0, &mut b), 2, "function 1 is not read");
         assert_eq!(r.ops.len(), n);
-        let o2k = Platform { board: Board::Origin2000, ..P };
-        r.regs.insert(BR + 0x2_0000 + 0x3000, 0xffff_ffff);
-        assert_eq!(probe(&mut r, &o2k, 0, 3), None);
-        assert!(r.ops.len() > n, "only the Origin 200 skips device 3");
+    }
+
+    #[test]
+    fn a_write_merges_bytes_and_never_clears_status_bits() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        assert_eq!(config_write(&mut r, &P, 0, 0x3c, &[0x03]), 1);
+        assert_eq!(r.regs[&(CFG + 0x3c)], 0x0000_0103);
+        assert_eq!(config_write(&mut r, &P, 0, 4, &[0x07]), 1);
+        assert_eq!(r.regs[&(CFG + 4)], 0x0000_0007, "status half written as zero");
+    }
+
+    #[test]
+    fn slots_split_into_device_and_function() {
+        assert_eq!(split_slot(2), (2, 0));
+        assert_eq!(split_slot(5 | 3 << 5), (5, 3));
+    }
+
+    #[test]
+    fn interrupt_pins_follow_the_slot_rules() {
+        assert_eq!(interrupt_pin(&P, 0, 1), Some(0));
+        assert_eq!(interrupt_pin(&P, 1, 1), Some(1));
+        assert_eq!(interrupt_pin(&P, 5, 1), Some(5));
+        assert_eq!(interrupt_pin(&P, 5, 2), Some(1));
+        assert_eq!(interrupt_pin(&P, 6, 2), Some(2));
+        assert_eq!(interrupt_pin(&P, 5, 3), None);
+        assert_eq!(interrupt_pin(&P, 2, 1), Some(3), "the IOC3 SuperIO pin");
+    }
+
+    #[test]
+    fn assignment_sizes_places_and_enables_a_scsi_card() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
+        assert_eq!(a.n_ports, 1);
+        assert_eq!(a.ports[0], (0x0a00_0000, 0x100));
+        assert_eq!(a.n_mems, 1);
+        assert_eq!(a.mems[0], (0x0820_0000, 0x1000), "the PROM's memory BAR is in window 0: kept");
+        assert_eq!(a.pin, Some(0));
+        assert_eq!(r.regs[&(CFG + 0x10)], 0x0a00_0001);
+        assert_eq!(r.regs[&(CFG + 0x14)], 0x0820_0000);
+        assert_eq!(r.regs[&(CFG + 0x3c)] & 0xff, 1, "the Interrupt Line byte is the bus level, pin 0 plus one");
+        assert_eq!(r.regs[&(CFG + 4)] & 7, 7, "I/O, memory and bus master on");
+        // decoding was off while the BARs were sized
+        let cmd: Vec<u64> = r.io_writes().iter().filter(|w| w.0 == CFG + 4).map(|w| w.2).collect();
+        assert_eq!(cmd.first(), Some(&0));
+    }
+
+    #[test]
+    fn two_cards_share_the_two_io_pages_and_a_nic_still_fits() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        isp(&mut r, 1);
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a0 = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
+        let a1 = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 1).unwrap();
+        assert_eq!((a0.ports[0].0, a1.ports[0].0), (0x0a00_0000, 0x0a00_0100));
+        assert_eq!(io.place(128), Some(0x0a00_0200));
+        assert_eq!(a1.pin, Some(1));
+    }
+
+    #[test]
+    fn a_memory_bar_the_firmware_left_outside_every_window_is_moved() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        r.regs.insert(CFG + 0x14, 0x7000_0000);
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
+        assert_eq!(a.mems[0], (MEM_BASE, 0x1000));
+    }
+
+    #[test]
+    fn an_absent_card_cannot_be_assigned() {
+        let mut r = prom();
+        r.regs.insert(CFG + 0x4000, 0xffff_ffff);
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        assert_eq!(assign_slot(&mut r, &P, &w, &mut io, &mut mem, 4), Err(AssignError::NoDevice));
+    }
+
+    #[test]
+    fn the_packers_refuse_what_does_not_fit() {
+        let mut io = IoPacker::new(IO_BASE);
+        assert_eq!(io.place(4096), Some(IO_BASE));
+        assert_eq!(io.place(4096), Some(IO_BASE + 4096));
+        assert_eq!(io.place(4), None);
+        let mut m = MemPacker::new();
+        assert_eq!(m.place(0x1000), Some(MEM_BASE));
+        assert_eq!(m.place(1 << 20), Some(MEM_BASE + (1 << 20)));
+        assert_eq!(m.place(2 << 20), None);
+    }
+
+    #[test]
+    fn the_resource_list_has_ports_memory_and_an_interrupt_in_ntdk_layout() {
+        let a = Assigned { ports: [(0x0a00_0000, 0x100), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(0x0820_0000, 0x1000), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_mems: 1, pin: Some(1) };
+        let mut out = [0u8; 128];
+        let n = encode_resources(&a, 0, &mut out);
+        assert_eq!(n, resource_list_len(&a));
+        let w: Vec<u32> = out[..n].chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        assert_eq!(&w[..5], &[1, 5, 0, 1, 3], "one full descriptor, PCI bus 0, three partials");
+        assert_eq!(&w[5..9], &[0x0001_0101, 0x0a00_0000, 0, 0x100], "port, exclusive, I/O flag");
+        assert_eq!(&w[9..13], &[0x0000_0103, 0x0820_0000, 0, 0x1000], "memory");
+        assert_eq!(&w[13..17], &[0x0000_0302, 2, 2, 1], "interrupt, shared, level = vector = pin 1 plus one");
     }
 }

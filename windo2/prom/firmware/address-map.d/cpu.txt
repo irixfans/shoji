@@ -1,0 +1,32 @@
+# firmware segment, run-time addresses: start-up, the CPU and its caches, the exception vectors. START END ITEM [note];
+# the format is post1/address-map.txt's.
+0x81000000 0x81000008 fw_start     the first word the loader jumps to
+0x81000048 0x810000b8 fw_entry     zero the RAM, set the stack, call the main sequence for ever
+0x81000370 0x81000488 fw_main      start-up in SGI's order; the status and BEV accessors are inlined
+0x81000488 0x81000498 =            two empty hooks of the main sequence
+0x81000498 0x81000504 start::init_chain
+0x81000504 0x81000530 ~fw_main     post-chain set-up: the graphical window redraw is a later stage
+0x81000530 0x81000578 start::patch_arcs_halt_vectors
+0x81000848 0x81000910 start::dispatch_start_reason
+0x81016950 0x81016a90 start::init_chain  the service initialisation, inlined into the init chain
+0x81004e04 0x81004e34 ~cpu::init     PRId with the second R5000 part number folded onto the first
+0x81022b80 0x81022ba8 ~fw_main       Status read and write
+0x810040c0 0x81004230 ~cpu::init CPU family dispatch
+0x81004230 0x81004694 -              cache size dump and range operations nothing reaches
+0x81004694 0x8100481c -
+0x8100481c 0x810049a4 ^              the range write-back used by DMA code of a later stage
+0x810049a4 0x81004b2c -
+0x81004b2c 0x81004d18 cpu::cache_wb_inval
+0x81004d18 0x81004d40 ~cpu::flush_all
+0x81004d40 0x81004d68 -
+0x81005c8c 0x81005cc0 ~cpu::init     copies the default cache routine pointers; the table is built in Rust
+0x81005fe0 0x81006008 ^              hit write-back-invalidate, data cache, called by DMA code of a later stage
+0x810060f8 0x81006120 ^              hit write-back-invalidate, secondary cache, the same
+0x810062b0 0x81006518 ~cpu::init R10000 cache geometry and routine table
+0x81006518 0x81006a4c cache_flush_all,cache_nothing,icache_index_inv,icache_fill_tags,icache_fill,icache_hit_inv_18,icache_hit_inv_1c,dcache_index_inv,dcache_set_tags,dcache_probe,dcache_op_19,dcache_op_1d,scache_index_inv,scache_set_tags,dcache_op_17,dcache_op_1b,dcache_op_1f,scache_probe  the R10000 cache routines, assembly at SGI's addresses
+0x81006a40 0x81006a4c ~hw::sync       SYNC helper
+0x810181e0 0x8101830c ~trap_vectors::init_exception_tables
+0x8101830c 0x81018314 =               empty hook
+0x810242b8 0x81024440 ~traps::install the stubs copied to the vectors and the parameter block's handler words
+0x81017d2c 0x81017dcc ~traps::install the vector stubs
+0x810175c0 0x81017d2c -               exception handlers not rebuilt: the general and TLB-miss handlers stop in halt

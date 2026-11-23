@@ -4,36 +4,53 @@ use o2hw::{rule, Backend};
 
 /// The CRIME timer runs at about 66.67 MHz (design 3.5; an approximation until measured).
 pub const CRIME_TIMER_HZ: u64 = 66_666_667;
-/// CRIME ticks one calibration sample waits for.
-pub const CAL_CRIME_TICKS: u64 = 23_496;
+/// CRIME ticks one calibration run waits for (3.5 ms; shorter runs are dominated by the jitter of
+/// the timer read under emulation).
+pub const CAL_CRIME_TICKS: u64 = 234_960;
 pub const CAL_SAMPLES: u64 = 4;
 /// Polls of the CRIME timer before a calibration run is abandoned.
 const CAL_POLLS: u32 = if cfg!(test) { 1000 } else { 10_000_000 };
 pub use hal_common::clock::{interval_ticks, next_compare, stall_scale, PerfCounter, TIME_INCREMENT};
+/// The R5000 O2's Count rate, used for the clock if the calibration finds no running timer.
+pub const NOMINAL_COUNT_HZ: u32 = 100_000_000;
 
-/// Count ticks per second from the Count deltas of `CAL_SAMPLES` runs of `CAL_CRIME_TICKS`.
-pub fn count_rate(deltas: &[u32; CAL_SAMPLES as usize]) -> u32 {
-    let sum: u64 = deltas.iter().map(|&d| d as u64).sum();
-    (sum * CRIME_TIMER_HZ / (CAL_SAMPLES * CAL_CRIME_TICKS)) as u32
+/// Count ticks per second from Count ticks and CRIME timer ticks measured over the same spans.
+pub fn count_rate(count_ticks: u64, timer_ticks: u64) -> u32 {
+    if timer_ticks == 0 {
+        return 0;
+    }
+    (count_ticks * CRIME_TIMER_HZ / timer_ticks) as u32
 }
 
-/// Measures the Count rate against the CRIME timer: zero Count, wait 23496 CRIME ticks, read
-/// Count, four times. `timer_wait` spins the CRIME timer; the caller owns the zeroing of Count.
-pub fn measure_count_rate<B: Backend>(b: &mut B) -> u32 {
-    let mut deltas = [0u32; CAL_SAMPLES as usize];
-    for d in deltas.iter_mut() {
-        let t0 = rule::read64(b, CRIME_TIMER) as u32;
-        let c0 = b.count();
+/// The CRIME timer and, taken around the (slow) timer read, the Count at that moment.
+fn stamp<B: Backend>(b: &mut B) -> (u32, u32) {
+    let before = b.count();
+    let timer = rule::read64(b, CRIME_TIMER) as u32;
+    let after = b.count();
+    (timer, before.wrapping_add(after.wrapping_sub(before) / 2))
+}
+
+/// Four runs of at least 234960 timer ticks; returns the Count and timer ticks that really passed,
+/// summed, or (0, 0) if the timer does not run. `stamp` centres Count on the slow timer read.
+pub fn measure_count_rate<B: Backend>(b: &mut B) -> (u64, u64) {
+    let (mut count, mut timer) = (0u64, 0u64);
+    for _ in 0..CAL_SAMPLES {
+        let (t0, c0) = stamp(b);
         let mut polls = 0;
-        while (rule::read64(b, CRIME_TIMER) as u32).wrapping_sub(t0) < CAL_CRIME_TICKS as u32 {
+        let (t1, c1) = loop {
+            let s = stamp(b);
+            if s.0.wrapping_sub(t0) >= CAL_CRIME_TICKS as u32 {
+                break s;
+            }
             polls += 1;
             if polls > CAL_POLLS {
-                return 0; // the timer does not run
+                return (0, 0);
             }
-        }
-        *d = b.count().wrapping_sub(c0);
+        };
+        count += c1.wrapping_sub(c0) as u64;
+        timer += t1.wrapping_sub(t0) as u64;
     }
-    count_rate(&deltas)
+    (count, timer)
 }
 
 /// Spins for `us` microseconds of Count at `scale` ticks per microsecond.
@@ -50,30 +67,32 @@ mod tests {
 
     #[test]
     fn a_100_mhz_count_calibrates_to_100_mhz() {
-        // 23496 CRIME ticks at 66.667 MHz is 352.44 us: 35244 Count ticks at 100 MHz
-        let rate = count_rate(&[35_244; 4]);
+        // 234960 CRIME ticks at 66.667 MHz is 3.5244 ms: 352440 Count ticks at 100 MHz
+        let rate = count_rate(4 * 352_440, 4 * CAL_CRIME_TICKS);
         assert!((rate as i64 - 100_000_000).abs() < 10_000, "{rate}");
         assert_eq!(stall_scale(rate), 100);
     }
 
     #[test]
-    fn calibration_reads_the_timer_until_enough_ticks_pass() {
+    fn calibration_uses_the_timer_ticks_that_really_passed() {
         let mut r = Recorder::new();
-        // the timer reads 0 for the first load of each run, then runs past the target
+        // each run: the timer reads 0, then 200 ticks past the target; Count runs 1.5 per timer tick
         for _ in 0..4 {
             r.queue_raw(64, CRIME_TIMER, 0);
-            r.queue_raw(64, CRIME_TIMER, rule::wire64(CAL_CRIME_TICKS));
+            r.queue_raw(64, CRIME_TIMER, rule::wire64(CAL_CRIME_TICKS + 200));
         }
-        r.count_step = 35_244;
-        let rate = measure_count_rate(&mut r);
-        assert!((rate as i64 - 100_000_000).abs() < 10_000, "{rate}");
+        r.count_step = (CAL_CRIME_TICKS + 200) as u32 * 3 / 4;
+        let (c, t) = measure_count_rate(&mut r);
+        let rate = count_rate(c, t);
+        let want = CRIME_TIMER_HZ as i64 * 3 / 2;
+        assert!((rate as i64 - want).abs() < want / 1000, "{rate}");
     }
 
     #[test]
     fn calibration_gives_up_when_the_timer_does_not_run() {
         let mut r = Recorder::new();
         r.set_reg64(CRIME_TIMER, 12345);
-        assert_eq!(measure_count_rate(&mut r), 0);
+        assert_eq!(measure_count_rate(&mut r), (0, 0));
     }
 
     #[test]

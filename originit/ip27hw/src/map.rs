@@ -31,6 +31,13 @@ pub mod pi {
     pub const FIRST_PIN_LEVEL: u8 = 16;
 }
 
+/// XIO address of the node's `PI_INT_PEND_MOD` as a Bridge's interrupt packet names it: I/O view
+/// (bit 47), the node number at 46:38, and the node-explicit register window `0x0180_0000 + 0x90`
+/// (the Hub model's inbound decode; Linux's IP27 setup builds the same address).
+pub const fn int_pend_mod_xio(nasid: u8) -> u64 {
+    (1 << 47) | ((nasid as u64) << 38) | 0x0180_0000 + pi::INT_PEND_MOD
+}
+
 pub const HUB_II_WIDGET_ID: u64 = HUB_II;
 /// Network interface port reset: bit 0 resets the whole Hub (written with the bits the PROM uses).
 pub const HUB_NI_PORT_RESET: u64 = HUB_NI + 0x08;
@@ -48,6 +55,8 @@ pub mod bridge {
     pub const STATUS: u64 = 0x008;
     pub const CONTROL: u64 = 0x020;
     pub const DIRECT_MAP: u64 = 0x080;
+    pub const INT_DEST_UPPER: u64 = 0x30;
+    pub const INT_DEST_LOWER: u64 = 0x38;
     pub const INT_STATUS: u64 = 0x100;
     pub const INT_ENABLE: u64 = 0x108;
     pub const INT_RESET: u64 = 0x110;

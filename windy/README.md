@@ -29,6 +29,16 @@ tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/h
 
 The image is `hal.dll`; install it as `halwindy.dll` and name it with `HAL=` in the loader options.
 
+## Running on iris
+
+`run-iris.sh` boots SGI's PROM, the devarc stub and layer, NT's `osloader` and kernel on iris's
+R4400SC Indy (iris branch `spike/indy-devarc`) with the HAL you name as `\os\winnt40\hal.dll` in the
+RAM disk. Build the layer with `devarc/build.sh ip22 OUT`, the RAM disk with `devarc/mkdisk.sh`
+(it needs the NT 4.0 CD and a raw image of an installed MIPS disk), then
+`TMPDIR=... IRIS=... DEVARC_OUT=OUT RAMDISK=DIR windy/run-iris.sh hal.dll console.log`. The console
+shows the HAL banner, the kernel's version line and `STOP: 0x0000007B` (no boot device driver yet),
+which is where the HAL's first milestones end.
+
 ## What milestone 1 covers
 
 The 69 exports with the shape, imports and function table of the media HALs, and the logic behind

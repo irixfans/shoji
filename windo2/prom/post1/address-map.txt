@@ -1,0 +1,74 @@
+# post1: the stock 4.18 `post1` segment's code, by address, and the Rust item that does its
+# work in ours. The stock image is the segment with sha256
+# 3c6959b2d398d8ee8e12a9ab911815adb31882e292dedad0937dd44eaf08506e (flash 0xbfc04400).
+# One line per stock range: START END ITEM [note]. ITEM is a symbol of our ELF with the
+# crate and generic arguments dropped (several, comma-separated, when our code is split
+# into labelled blocks), ~ before an item that was inlined into another and so has no
+# symbol, - for stock code nothing reaches, or = for stock code that runs and does
+# nothing a request shows (an empty print routine), which has no Rust item. `support`
+# lines name symbols the compiler adds that no stock range corresponds to.
+# The diagnostic (flash 0xbfc06fd0 to 0xbfc09120) runs from RAM at 0xa0004000; its ranges
+# are given at those addresses. The seven-word copy stub runs at 0x80010000.
+# tools/check_map.py reads this file.
+0xbfc04400 0xbfc04448 post1_start    header and the branch over it
+0xbfc04448 0xbfc046a0 post1_main,~mem::size,~memtest::test_and_save_stack,~mte::clear  the entry and the firmware load
+0xbfc046a0 0xbfc046f8 ~logic::refused   chunk refusal test
+0xbfc046f8 0xbfc04790 -
+0xbfc04790 0xbfc04d74 -             number printers
+0xbfc04d74 0xbfc04d90 =             empty print routine
+0xbfc04d90 0xbfc04fc4 -             delay loop, UART initialisation, character output
+0xbfc04fc4 0xbfc04fe0 copy_stub_start  the seven-word copy loop
+0xbfc04fe0 0xbfc05070 ~hw           CP0 accessors, one function each in SGI's
+0xbfc05070 0xbfc05094 ~memtest::test_and_save_stack  copy one doubleword to the uncached alias
+0xbfc05094 0xbfc05110 -             cache-op helpers
+0xbfc05110 0xbfc05350 ~memtest::test  register-saving wrapper and the first-page test
+0xbfc05350 0xbfc05574 -             strings and a dead stub
+0xbfc05574 0xbfc058b0 -             flash copy of the UART loopback test
+0xbfc058b0 0xbfc058f8 ~hw::wait_ust
+0xbfc058f8 0xbfc05934 -             a second wait routine nothing calls
+0xbfc05934 0xbfc05998 =             prints eight words
+0xbfc05998 0xbfc05a2c mem::unmap_bank
+0xbfc05a2c 0xbfc05ad4 ~mem::map_bank
+0xbfc05ad4 0xbfc060a0 ~mem::size,mem::blink_lamps  memory sizing
+0xbfc060a0 0xbfc060f8 ~memtest::test_and_save_stack
+0xbfc060f8 0xbfc061f0 ~boot::copy_diag
+0xbfc061f0 0xbfc06390 ~mte::clear   the clear loop
+0xbfc06390 0xbfc06400 -             free-slot count nothing calls
+0xbfc06400 0xbfc06490 ~mte::clear   wait for the engine
+0xbfc06490 0xbfc065f8 ~mte::map
+0xbfc065f8 0xbfc066b0 mte::wait_fifo
+0xbfc066b0 0xbfc066f0 ~mte::short_wait
+0xbfc066f0 0xbfc06708 ~mte::map
+0xbfc06708 0xbfc06718 ~mte::clear   engine presence from the CRIME revision
+0xbfc06718 0xbfc06740 -
+0xbfc06740 0xbfc06b28 cache_init,init_r5000,init_rm7000  the loader's own cache and TLB initialisation
+0xbfc06b28 0xbfc06b70 ~post1_main   register-saving wrapper of cache_init
+0xbfc06b70 0xbfc06fd0 -             strings and data
+0xbfc06fd0 0xbfc09120 diag_entry    the diagnostic's flash image, mapped at its RAM addresses below
+0xbfc09120 0xbfc09144 -             data and the balance word
+0x80010000 0x80010020 copy_stub_start  the stub as copied to RAM
+0xa0004000 0xa0004080 diag_entry
+0xa0004080 0xa00040b0 ~diag::prepare   TLB entry count by CPU family
+0xa00040b0 0xa0004104 ~diag::prepare   interrupt enable off; its on-twin nothing calls
+0xa0004104 0xa000413c -             a spin loop and an accessor
+0xa000413c 0xa0004174 ~diag::prepare   cache size, Config
+0xa0004174 0xa00041b0 -             EPC, CacheErr, Status, Cause accessors
+0xa00041b0 0xa0004238 ~diag::prepare   TLB register writers, tlbwi, TagLo
+0xa0004238 0xa0004278 -             TagLo read and two cache-op wrappers
+0xa0004278 0xa0004280 ~diag::prepare   cache 9
+0xa0004280 0xa0004290 -
+0xa0004290 0xa00042a4 ~diag::prepare   cache 0 and cache 3
+0xa00042a4 0xa00042c0 -
+0xa00042c0 0xa0004384 diag::uart_tests
+0xa0004384 0xa0004494 diag::scratch_test
+0xa0004494 0xa00047d0 diag::loopback
+0xa00047d0 0xa0004820 ~hw::wait_ust
+0xa0004820 0xa0004a50 -             delay loop, UART initialisation, character output
+0xa0004a50 0xa0005034 -             number printers
+0xa0005034 0xa0005050 =             empty print routine
+0xa0005050 0xa000528c -             eleven test stubs the table does not name
+0xa000528c 0xa0005404 diag::prepare
+0xa0005404 0xa000542c ~diag_entry   the table's last entry returns -1
+0xa000542c 0xa00054bc ~diag_entry   the table walker
+0xa00054bc 0xa0005b60 -             memory tests nothing calls
+0xa0005b60 0xa0006150 -             the test table and strings

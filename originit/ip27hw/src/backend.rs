@@ -36,6 +36,7 @@ pub trait Backend {
     fn status(&mut self) -> u32;
     fn set_status(&mut self, v: u32);
     fn prid(&mut self) -> u32;
+    fn cause(&mut self) -> u32;
     fn wired(&mut self) -> u32;
     fn entry_hi(&mut self) -> u32;
     /// Writes one TLB entry (4 KiB pages, PageMask 0) with 64-bit EntryLo values: the I/O

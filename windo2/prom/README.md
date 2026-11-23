@@ -1,0 +1,103 @@
+# windo2 PROM rebuild
+
+SGI's O2 PROM 4.18 (and 4.8), rebuilt in Rust a stage at a time and checked against the stock image
+by what it does to the machine. Today that is the first-stage loader (`sloader`, both releases): the
+reset sequence, the cache-resident stack, the segment finder, the hand-off to `post1` and the serial
+recovery loader; `post1` (4.18): memory sizing, the first-page test, the power-on diagnostic and
+the firmware copy; and, a module at a time, the 4.18 `firmware` segment (see below). The `env` and `version`
+segments are SGI's, unchanged. No SGI code or data is in this
+repository; images come from the user.
+
+| Path | What |
+|---|---|
+| `sloader/` | the crate; `address-map.txt` (4.8: `address-map-4.8.txt`) names each stock range and the Rust item that replaces it |
+| `sloader/tests/` | unit tests against answers recorded from the stock loader under Unicorn |
+| `post1/` | the crate; `address-map.txt` names each stock range and its Rust item; `tests/` has the host unit tests |
+| `firmware/` | the crate for the `firmware` segment; `address-map.d/` has one map file per module |
+| `firmware-modules.json` | the module map of the 4.18 firmware segment: which functions make up each module, what it depends on and which stage rebuilds it |
+| `tools/` | the recorders, the build checks and the map check |
+| `../../tools/pack` | puts segments back into a flash image |
+| `../../tools/compare` | captures a PROM run on QEMU's `o2` and compares two traces |
+
+Build and test, in containers (nothing is installed on the host; `CONTAINER_ENGINE` is Launcher's
+`tools/container-engine` or podman):
+
+```sh
+windo2/toolchain/test.sh sloader                       # cargo test
+windo2/toolchain/build.sh sloader mips-r5000-none OUT  # OUT/sloader.bin, sloader.elf
+```
+
+One source tree builds both releases. PROM 4.18 is the default; the cargo feature `prom-4-8` builds
+PROM 4.8's loader (`build.sh sloader mips-r5000-none OUT prom-4-8`, `test.sh sloader --features
+prom-4-8`). The checks that know addresses take `--rev 4.8` (`check_build.py`,
+`asm_scenarios.py`, `record_segment.py`), `check_map.py` takes `address-map-4.8.txt`, and the
+unit test picks the 4.18 or 4.8 recorded fixtures from the build under test. The 4.8 installer image
+is sha256 `820585be...`; its loader differs from 4.18's in the warm start, the CPU test and where
+the code from the stack routine on sits.
+
+Everything that needs the user's image takes its path or an unpack of it and skips without:
+
+```sh
+promkit unpack ip32prom.image --out UNPACK            # sgi-retools; 4.18 is sha256 11230c35...
+python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed.bin \
+    --replace sloader=OUT/sloader.bin --env console=d --env AutoLoad=No
+python3 tools/pack/check_image.py PROMKIT mixed.bin UNPACK/ip32prom.image.prom.json \
+    --replaced sloader --env console=d --env AutoLoad=No
+python3 windo2/prom/tools/check_build.py OUT/sloader.elf OUT/sloader.bin windo2/prom/sloader/src OBJDUMP NM
+python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed.bin \
+    --out CAPTURE --stop-text 'Option? '            # then tools/compare/promtrace.py diff
+```
+
+The Unicorn-based recorders (`tools/record_segment.py`, `tools/asm_scenarios.py record`) run in
+sgi-retools' toolchain container and regenerate the recorded answers from the stock image.
+
+post1 is built, packed and checked the same way, on the 4.18 image, with its own checks and map:
+
+```sh
+windo2/toolchain/test.sh post1
+windo2/toolchain/build.sh post1 mips-r5000-none OUT
+python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed.bin --replace post1=OUT/post1.bin \
+    --env console=d --env AutoLoad=No
+python3 windo2/prom/tools/check_post1.py OUT/post1.elf OUT/post1.bin windo2/prom/post1/src OBJDUMP NM
+python3 windo2/prom/tools/check_map.py --window 0xbfc04400 0xbfc09144 --window 0xa0004000 0xa0006150 \
+    windo2/prom/post1/address-map.txt OUT/post1.elf NM EXECUTED.txt   # promtrace.py executed STOCK_TRACE --window ...
+python3 tools/compare/promtrace.py diff STOCK_TRACE OURS_TRACE --ram --to-firmware \
+    --allow windo2/prom/divergences.txt
+```
+
+`tools/post1_scenarios.py` runs `post1` under Unicorn (`tools/post1_harness.py`) against scripted
+memory banks, CRIME and UARTs: failure paths and CPU families the model never takes. `diff STOCK OURS`
+compares two flash images scenario by scenario; `qemu-check` confirms the harness reproduces a QEMU
+trace of the stock image, so its verdicts mean something. `post1/tests/harness-fixtures.json` holds
+the recorded stock answers that `test_post1_harness.py` (with `SHOJI_STOCK_PROM`, `SHOJI_POST1_BUILD`)
+holds the build to. The harness runs a MIPS IV core model (`UC_CPU_MIPS64_VR5432`) because the rebuild
+uses `movz` and `movn`, and decodes memory accesses in its per-instruction hook: a Unicorn memory hook
+makes a branch whose delay slot stores run its target twice.
+
+## The firmware segment
+
+`firmware-modules.json` divides the 4.18 `firmware` segment into 91 modules. Slice 1 is the serial console path to
+the first `Option? ` of the text-mode menu with console=d and AutoLoad=No: start-up, CPU and cache set-up, exception
+vectors, the environment, memory sizing and clearing, the system parameter block and the ARCS vector, the serial
+driver and the path that opens it, the C library those use, the power-on message and the menu loop. What the stock
+boot also does before the menu and slice 1 does not rebuild yet (the graphics console, i2c, PCI, SCSI, ethernet,
+keyboard, audio, the other devices of the configuration tree) is named in `divergences.txt`, as stock requests the
+comparison leaves out; `tools/skipwin.py` writes those lines from the module map and a stock trace. The rebuilt
+firmware makes the same 529,659 requests as the stock one from reset to the first `Option? `, the same serial bytes
+and the same contract memory below 0x2000, on QEMU's `o2` (R10000), and leaves the `env` and `version` segments'
+bytes as it found them. `tools/check_modules.py` checks the map against the stock run's executed blocks, and
+`check_map.py` that every executed block has a Rust item (`firmware/address-map.d/`, concatenated).
+
+```sh
+windo2/toolchain/build.sh firmware mips-r5000-none OUT
+python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed.bin --replace sloader=SL.bin --replace post1=P1.bin \
+    --replace firmware=OUT/firmware.bin --env console=d --env AutoLoad=No
+python3 windo2/prom/tools/check_firmware.py OUT/firmware.elf OUT/firmware.bin windo2/prom/firmware/src OBJDUMP NM
+python3 tools/compare/promtrace.py diff STOCK_TRACE OURS_TRACE --ram --whole-run --allow windo2/prom/divergences.txt
+python3 windo2/prom/tools/check_map.py --window 0x81000000 0x81060000 MAP.txt OUT/firmware.elf NM EXECUTED.txt
+    # MAP.txt is `cat windo2/prom/firmware/address-map.d/*.txt`; EXECUTED.txt is promtrace.py executed on the stock
+    # trace, once with --window 0x81000000 0x81060000 and once with 0xa1000000 0xa1060000
+```
+
+The stock capture (`scenario.py ... --ram --tb --stop-text 'Option? '`, limit 40 million records) takes about four
+minutes for the rebuilt image and two for the stock one. Host tests: `windo2/toolchain/test.sh firmware`.

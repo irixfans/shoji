@@ -23,25 +23,33 @@ tools/toolchain/ctr $W sh /src/originit/build.sh hal     # $W/out/hal/hal.dll
 tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
 ```
 
-## What milestone 1 covers
+## What it covers
 
-Device access through the KX window and wired TLB entry 3 (port I/O pointers for stock
-miniports), Hub interrupt tables and dispatch, Count calibration against the Hub real-time
-counter, R10000 cache sweeps over both ways, coherent DMA, Bridge device-window allocation and
-the calendar clock (BCD, year pivot) and the phase 0 sequence with its banner on the IOC3 UART. Every export milestone 1 does not need
-stops the machine with bug check `0x4f524947` ("ORIG") and its ordinal as parameter 1.
+Device access through the KX window and wired TLB entry 3 (port-I/O pointers for stock miniports),
+Hub interrupt dispatch (IRQL 3 for every Bridge pin, IRQL 7 for the clock, Hub errors and IPIs),
+the Count/Compare clock calibrated against the Hub real-time counter, R10000 cache sweeps over both
+ways, coherent DMA with a bus-master adapter, PCI configuration data and slot resource assignment
+through Bridge device windows, the calendar clock and the phase 0 sequence with its banner on the
+IOC3 UART. Every export not built yet stops the machine with bug check `0x4f524947` ("ORIG") and
+its ordinal as parameter 1: the adapter-less DMA calls, environment variables (the PROM's checksum
+rule is unread).
 
-Not built yet: the clock and interrupt entry stubs (the entry convention is read from the
-kernel at milestone 3), the cache error routine, bus error decoding, environment variables
-(the PROM's checksum rule is unread), bus data, `HalAssignSlotResources`, adapters, IPIs.
+Not run: the cache-error vector (QEMU models no caches), SMP, the calendar clock on the model.
+Known not to work: VideoPort miniports. `videoprt.sys` hands the returned I/O pointer to
+`MmGetPhysicalAddress`, which stops the kernel in a page fault; `vga.sys` needs the memory-mapped
+refill extension anyway.
 
 ## Guest run under devarc
 
-Against QEMU's Origin 200 spike branch, which predates the Bridge little-endian change, build
-with `FEATURES=spike-model` (Bridge registers at slot offset 4, byte-swapped; the host tests
-of `hal` assume the default model, so run only `-p ip27hw` with `--features spike-model`). Copy
-`hal.dll` over `\os\winnt40\hal.dll` of the devarc RAM disk (partition 1 starts at sector 32:
-`mcopy -i ramdisk.img@@16384`), start it with `devarc/run-qemu.py ip27`, and the console shows
-`OrigiNT HAL (IP27): Hub ..., Bridge ... at widget 8, nasid 0, cpu A, Count ... Hz`. The HAL
-stops with its own bug check if the Bridge is still in big-endian system mode (Control bit 9):
-the stage before it must clear that bit.
+`guest/bigdisk.sh` builds an ISP1040 disk from an installed NT 4.0 MIPS disk, the CD and this HAL
+with `ql10wnt.sys` as a boot-start driver, and `guest/run.sh` starts devarc (`ip27`, with feature
+`bridge-le` for QEMU's Bridge little-endian mode) on QEMU's Origin 200. With a HAL built with
+`FEATURES=trace,tick-log` the console shows the banner, the HAL's bus calls, a `tick` line per
+clock interrupt and, with the display drivers removed (`novideo`), STOP `c0000143` for the missing
+display driver after the kernel has booted from the SCSI disk.
+
+Against QEMU's Origin 200 spike branch, which predates the Bridge little-endian change, build the
+HAL with `FEATURES=spike-model` and devarc without `bridge-le`; stock miniports do not work there
+(the model has no natural byte lanes). The host tests of `hal` assume the default model, so run
+only `-p ip27hw --features spike-model` for it. The HAL stops with its own bug check if the
+Bridge is still in big-endian system mode (Control bit 9): the stage before it must clear that bit.

@@ -1,0 +1,30 @@
+# Deliberate differences from the stock segments, for promtrace.py diff --allow.
+# ram LO HI REASON: stores at physical LO..HI that differ (the stack page, the RAM copy of the diagnostic).
+# ramfw LO HI REASON: the same, only for a whole-run comparison (the firmware's own memory).
+# skipn LO HI: stock records of a module not rebuilt yet (see tools/compare/SPEC.md).
+ram 0xc00 0x1000 call frames: compiled code spills and saves differently from SGI's (stock loader uses 132 bytes, ours 560; post1's frames sit below the loader's, down to 0xc48 with both rebuilt); the fill below 0xc00 is compared
+ram 0x1000 0x1100 post1: the last doubleword of the copied stack and the saved stack pointer sit above the loader's fill
+ram 0x4000 0x6150 post1: the RAM copy of the diagnostic holds our compiled code, not SGI's
+ram 0x1000000 0x1060000 firmware: the copy of our code and read-only data to RAM; SGI's bytes differ
+ramfw 0x2000 0x40000000 the firmware's own statics, heap, stack and tables are compared by the requests they cause; only the contract memory below 0x2000 is compared for the whole run
+ram 0x0 0x200 exception vectors: our stubs have SGI's shape but a different length each and a different handler address
+ram 0x1014 0x101c system parameter block: the general-exception and TLB-miss handler words hold the addresses of our code
+ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our functions
+
+# Stock code the first firmware slice does not rebuild: the graphics console, i2c, PCI, SCSI, ethernet, keyboard,
+# audio and the other devices of the configuration tree (modules marked later in firmware-modules.json).
+# These windows are record numbers of one stock capture (QEMU 31bd5b20a13, R10000 offering, stock image packed
+# with console=d and AutoLoad=No, trace sha256 1207d6b1c289cfb126246154f4ea0d7fff83cb1fb0858c63cfee6c1d1a0d40e1),
+# made by tools/skipwin.py with the helpers named in the README.
+skipn 1410768 1679835
+skipn 1811578 1829324
+skipn 1830642 2485799
+skipn 2486292 2486295
+skipn 2486615 2487062
+skipn 2488012 2488401
+skipn 2488434 2488434
+skipn 2488468 2488524
+skipn 2488551 2488551
+skipn 2488577 2488903
+skipn 2490249 2490484
+skipn 2982887 2982896

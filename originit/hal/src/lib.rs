@@ -2,6 +2,7 @@
 //! generic over [`ip27hw::Backend`] and run on the host against a recording backend; `exports`
 //! (target only) wraps them in the 69 names the kernel imports.
 #![no_std]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 #[cfg(test)]
 extern crate std;
@@ -12,12 +13,15 @@ pub mod irq;
 pub mod clock;
 pub mod pci;
 pub mod dma;
+pub mod fault;
 pub mod console;
 pub mod rtc;
 pub mod reset;
 pub mod banner;
 pub mod init;
 
+#[cfg(target_os = "none")]
+mod entry;
 #[cfg(target_os = "none")]
 mod exports;
 #[cfg(target_os = "none")]

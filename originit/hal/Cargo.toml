@@ -5,6 +5,10 @@ edition = "2021"
 description = "OrigiNT hal.dll for the SGI Origin 200 and Origin 2000 (IP27, R10000)"
 
 [features]
+# One 'tick N' line on the UART per clock interrupt, for the guest tests.
+tick-log = []
+# One line on the UART per bus, DMA and interrupt export call, for the guest tests.
+trace = []
 spike-model = ["ip27hw/spike-model"]
 
 [dependencies]

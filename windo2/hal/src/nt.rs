@@ -13,6 +13,8 @@ use core::ffi::c_void;
 // Kernel exports. A data import's symbol is its import slot, which holds the variable's address.
 extern "C" {
     pub fn KeSwapIrql(new: u8) -> u8;
+    pub fn ExAllocatePool(pool_type: u32, bytes: u32) -> *mut c_void;
+    pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
     pub fn KeSetTimeIncrement(max: u32, min: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
     pub fn MmGetPhysicalAddress(va: *mut c_void) -> LargeInt;
@@ -30,7 +32,7 @@ pub fn bug_check(code: u32, a: u32, b: u32, c: u32, d: u32) -> ! {
 
 /// A LARGE_INTEGER returned by value: the caller passes a hidden result pointer, as the
 /// Microsoft compiler's callers do.
-#[repr(C)]
+#[repr(C, align(8))]
 #[derive(Clone, Copy)]
 pub struct LargeInt {
     pub low: u32,

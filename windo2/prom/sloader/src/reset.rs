@@ -11,10 +11,17 @@
 //!
 //! Register use: `$a0` holds the start reason until it is saved in `$s7`;
 //! `$s0` is the base of the cache-resident area and `$sp` its top.
+//!
+//! With the `prom-4-8` feature the same text builds PROM 4.8's loader, which
+//! differs in the warm start (order of its stores, wait) and in telling only
+//! the R10000 family from everything else; `.if {prom48}` marks those places.
 
 use core::arch::global_asm;
 
 use crate::regs;
+
+const PROM_4_8: bool = cfg!(feature = "prom-4-8");
+const WARM_WAIT: u32 = if PROM_4_8 { 0x07de_2900 } else { 0x07f2_8008 };
 
 global_asm!(
     r#"
@@ -364,7 +371,8 @@ global_asm!(
     # ---- Warm start ---------------------------------------------------------
     # First time: save ErrorEPC and Status at 0x8000040c and 0x80000404, mark
     # LLAddr. Then wait on the CRIME timer; "XFER" at 0x80000400 jumps through
-    # the word at 0x80000408, anything else blinks fast.
+    # the word at 0x80000408, anything else blinks fast. 4.8 writes Status
+    # before it stores either word; 4.18 stores both first.
     warm_entry:
         mfc0    $k0, $17
         addi    $k0, $k0, -{warm_mark}
@@ -375,6 +383,28 @@ global_asm!(
         nop
         nop
         nop
+    .if {prom48}
+        mfc0    $k1, $12
+        nop
+        nop
+        lui     $k0, 0x3441
+        ori     $k0, $k0, 0x80
+        mtc0    $k0, $12
+        nop
+        nop
+        nop
+        lui     $k0, 0x8000
+        ori     $k0, $k0, 0x400
+        sw      $k1, 4($k0)
+        nop
+        nop
+        mfc0    $k1, $30
+        nop
+        nop
+        sw      $k1, 12($k0)
+        nop
+        nop
+    .else
         mfc0    $k1, $30
         nop
         nop
@@ -395,12 +425,13 @@ global_asm!(
         nop
         nop
         nop
+    .endif
     warm_wait:
         lui     $k0, {crime_hi}
         ori     $k0, $k0, {timer_lo}
         ld      $k1, 0($k0)
-        lui     $k0, 0x07f2
-        ori     $k0, $k0, 0x8008
+        lui     $k0, {warm_wait_hi}
+        ori     $k0, $k0, {warm_wait_lo}
         daddu   $k1, $k1, $k0
     1:
         lui     $k0, {crime_hi}
@@ -424,6 +455,7 @@ global_asm!(
 
     # ---- Cache and TLB initialisation ---------------------------------------
     # PRId bits 15:8: 0x23 and 0x28 R5000 and RM52xx, 0x27 RM7000, else R10000.
+    # 4.8: 9 is the R10000 family and every other value takes the R5000 path.
     .globl cache_init
     cache_init:
         mtc0    $0, $5
@@ -431,6 +463,11 @@ global_asm!(
         mfc0    $t0, $15
         andi    $t0, $t0, 0xff00
         srl     $t0, $t0, 8
+    .if {prom48}
+        li      $t1, 9
+        bne     $t0, $t1, init_r5000
+        nop
+    .else
         li      $t1, 0x23
         beq     $t0, $t1, init_r5000
         li      $t1, 0x28
@@ -438,6 +475,7 @@ global_asm!(
         li      $t1, 0x27
         beq     $t0, $t1, init_rm7000
         nop
+    .endif
 
         # R10000 family: 63 uncached-half entries, tags, then the fill sweeps.
         tlb_fill 0x3f, 0xa000
@@ -538,6 +576,7 @@ global_asm!(
         jr      $ra
         nop
 
+    .ifeq {prom48}
     # RM7000: as the R5000, Config bit 3 cleared too, data tag in TagHi.
     init_rm7000:
         tlb_fill 0x2f, 0x8000
@@ -570,6 +609,7 @@ global_asm!(
         lui     $at, 0x1000
         jr      $ra
         nop
+    .endif
 
     # ---- The cache-resident stack ------------------------------------------
     # Cache tags make 4 KiB at 0x80000000 act as RAM; it is then filled with
@@ -578,6 +618,12 @@ global_asm!(
     stack_in_cache:
         mfc0    $t0, $15
         andi    $t0, $t0, 0xff00
+    .if {prom48}
+        li      $t1, 9
+        srl     $t0, $t0, 8
+        beq     $t0, $t1, stack_r10000
+        nop
+    .else
         li      $t1, 0x23
         srl     $t0, $t0, 8
         beq     $t0, $t1, stack_r5000
@@ -600,6 +646,7 @@ global_asm!(
         nop
         b       fill_stack
         nop
+    .endif
     stack_r5000:
         mtc0    $0, $29
         move    $t0, $s0
@@ -664,6 +711,9 @@ global_asm!(
     uart_b_hi = const (regs::UART_B_BASE >> 16) + 1,
     fcr_lane = const regs::UART_FCR_LANE,
     warm_mark = const 0x7d83,
+    prom48 = const PROM_4_8 as usize,
+    warm_wait_hi = const WARM_WAIT >> 16,
+    warm_wait_lo = const WARM_WAIT & 0xffff,
 );
 
 // The five routines patched into ARCS slots 3 to 7; each re-enters with its
