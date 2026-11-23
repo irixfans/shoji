@@ -22,17 +22,19 @@ Each machine port lives in its own directory as its code lands:
 | `windigo` | Indigo (IP20) |
 
 `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
-compiler exists, so clang compiles for mipsel, `elf2coff.py` rewrites its ELF
-objects as Microsoft MIPS COFF, and the NT 3.5 SDK's `LINK32.EXE` links them
-under Wine. The kits are not in this repository. Point `NT_KITS` at a mirror
-that holds them and run:
+compiler exists, so a compiler writes a mipsel object, and the NT 3.5 SDK's
+`LINK32.EXE` links it under Wine. rustc (LLVM 23) writes Microsoft MIPS COFF
+itself; clang 19 writes ELF, which `elf2coff.py` rewrites as COFF. The kits are
+not in this repository. Point `NT_KITS` at a mirror that holds them and run:
 
 ```sh
 NT_KITS=/path/to/mirror tools/toolchain/build-all.sh "$(mktemp -d)"
 ```
 
-`extract.sh` lists the kit paths it expects under the mirror. Whether NT 4.0
-loads what this route builds is not yet tested.
+`extract.sh` lists the kit paths it expects under the mirror. The build makes a
+C driver (`cdrv.sys`) and a `no_std` Rust driver (`rustdrv.sys`, in
+`tools/toolchain/rust-driver`). Both load and run on NT 4.0 for MIPS under
+QEMU's `magnum` machine.
 
 ## Licence
 
