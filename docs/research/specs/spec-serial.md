@@ -1,8 +1,10 @@
 # The O2 PROM first-stage serial recovery loader (4.18 `sloader`)
 
+Reviewed against the shipped segments; the reviewed pages are in the chips repository, platforms/ip32/prom-sloader.md and prom-post1.md (commit 501222cc).
+
 Behaviour of the fallback the first stage runs when `post1` or `firmware` is
 missing, or `post1` returns. Everything below was read from the stock segment
-and checked against recorded runs of the stock code under Unicorn.
+and checked against recorded runs of the stock code under Unicorn (model behaviour, not hardware).
 
 ## Entry and loop
 

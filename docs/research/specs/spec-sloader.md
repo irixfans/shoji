@@ -1,12 +1,13 @@
 # O2 PROM first-stage loader (`sloader`, 4.18): what it does, in order
 
+Reviewed against the shipped segments; the reviewed pages are in the chips repository, platforms/ip32/prom-sloader.md and prom-post1.md (commit 501222cc).
+
 Proposed text for `platforms/ip32/prom-sloader.md`. Written from the shipped 4.18 segment (sha256
 `3c8276ac1c5e0ebf4989bdcf4fde341d2bc9e202b33cba0816fc7e0547408c90`, flash `0xbfc00000`,
 `0x4000` bytes) and from request traces of it on QEMU's `o2` (R10000 offering): the reset-time
-behaviour below matched, request for request, by a rebuild that was written from this description
-(1,389,216 requests from reset to the serial menu). Addresses are flash addresses. 4.8's loader
+behaviour below matched, request for request, by a rebuild that was written from this description. Addresses are flash addresses. 4.8's loader
 was not read for this page (**unknown** how it differs). Grades: **established** = read in the
-instructions and seen in the trace; **inferred** = what a register or value means.
+instructions and seen in the trace; **inferred** = what a register or value means. QEMU trace results are model behaviour, not hardware.
 
 ## Segment
 
@@ -25,10 +26,10 @@ the five ARCS routines are hand-written assembly.
 | `0xbfc00000` | reset vector |
 | `0xbfc00100` | re-entry with a reason code in `a0` and the caller's target address in `t9` |
 | `0xbfc00200`, `0x280`, `0x300`, `0x380` | boot-exception vectors (TLB refill, XTLB refill, cache error, general): with `s8` zero, spin after reading Status, Cause, CacheErr and EPC into `t0` to `t3`; otherwise `jr s8` with `a0` = 0, 1, 2, 3 |
-| `0xbfc015f0`, `0x161c`, `0x1648`, `0x1674`, `0x16a0` | five routines the firmware patches into ARCS slots 3 to 7: each calls `0xbfc00100` with `a0` = 2, 3, 4, 5, 6 and `a1` = 0, `t9` = `0xbfc00100` |
+| `0xbfc015f0`, `0x161c`, `0x1648`, `0x1674`, `0x16a0` | five routines the firmware patches into ARCS slots: `0xbfc015f0` into slot 7 (EnterInteractiveMode) with `a0` = 2, `0xbfc0161c` into slot 3 (Halt) with `a0` = 3, and `0x1648`, `0x1674`, `0x16a0` into slots 4 to 6 with `a0` = 4 to 6 (names inferred). Each calls `0xbfc00100` with `a1` = 0 and `t9` = `0xbfc00100` |
 
-The firmware also calls `0xbfc00100` itself with reason 7 (`0x81000348`, `0x81000830`). Nothing else in
-`post1` or the firmware names an address in this segment as a branch target (a scan of both for
+The firmware also calls `0xbfc00100` with reason 7 (`0x81000348`) and goes to the reset vector
+`0xbfc00000` from `0x81000830`. Apart from those two, nothing in `post1` or the firmware names an address in this segment as a branch target (a scan of both for
 `jal` and for `lui`/`ori` pairs; one data word at `0x81054f58` holds the flash base). In a cold boot to the
 serial menu the stock run enters no loader block after handing over (observed).
 
@@ -36,10 +37,12 @@ serial menu the stock run enters no loader block after handing over (observed).
 
 1. Read the 64-bit CRIME control register `0x14000008`. If Status bits 20:19 are both set, or the
    control register's bits 13:12 equal 3, take the warm path.
-2. Clear all 31 general registers and all 32 floating-point registers (Status is set to
-   `0x24000000`, CU1 and FR, for the FPU writes, FCSR cleared, then the old Status put back).
+2. Clear all 31 general registers and the low word of all 32 floating-point registers (`mtc1` writes
+   only the low word, so the high words keep their values; Status is set to `0x24000000`, CU1 and FR,
+   for the FPU writes, FCSR cleared, then the old Status put back).
 3. Write the eight bytes of `$t9` (zero on reset), low byte first, to the clock chip's battery RAM
-   bytes `0x37` to `0x3e` through the MACE ISA window (`0x1f3a0007 + 0x100*n`), one byte each.
+   bytes `0x37` to `0x3e` through the MACE ISA window (`0x1f3a0007 + 0x100*n`), one byte each. Bytes
+   `0x3b` to `0x3e` are always 0 (the shifts are 32-bit `srl`).
 4. Clear bits 5:4 of the 64-bit ISA miscellaneous register `0x1f310008` (read, write).
 5. If Status.BEV is set (power-on and soft resets): read battery byte `0x3f`, write it back plus
    one, and if Status.SR is clear write LLAddr := 0 (the start reason 0). If SR is set the byte is
@@ -58,15 +61,15 @@ serial menu the stock run enters no loader block after handing over (observed).
 
 `0xbfc00100`: LLAddr := `a0`; store `a0` as a doubleword at CRIME `0x14000270`; store zero at
 CRIME `0x14000200`; then run the reset sequence from step 3 with `t9` as the caller left it, so the
-battery bytes `0x37` to `0x3e` record the caller's `t9`: `00 01 c0 bf 00 00 00 00` when called through
-the slots. (CRIME `0x200` is the memory controller control word and `0x270` the ECC replace register in
+battery bytes `0x37` to `0x3a` record the caller's `t9`: `00 01 c0 bf` when called through
+the slots (`0x3b` to `0x3e` stay 0). (CRIME `0x200` is the memory controller control word and `0x270` the ECC replace register in
 the CRIME census; why a reason goes there is **unknown**.)
 
 ## Warm path (established, not seen in a run)
 
 First time (LLAddr not `0x7d83`): LLAddr := `0x7d83`; store ErrorEPC at `0x8000040c` and Status at
 `0x80000404`; Status := `0x34410080`. Always: read the CRIME timer `0x14000038`, add `0x07f28008` and poll
-it until it passes that (a delay of about half a second at the timer's rate); if the word at
+it until it passes that (a delay of about 2 s: the CRIME timer ticks at 66.67 MHz and the constant is 2 s of ticks); if the word at
 `0x80000400` equals `XFER` (`0x58464552`) jump to the address in the word at `0x80000408`; otherwise
 blink fast. What writes `XFER` is **unknown**; the NT plan notes that NT's start-up overwrites the word
 at `0x400`.
@@ -74,11 +77,11 @@ at `0x400`.
 ## Blink loops (established; the pattern's meaning is inferred)
 
 Forever: store `0x400` (slow, reason 1) or `0x800` (fast) to CRIME control, then toggle ISA misc bits
-5:4 (read, xor `0x30`, write) and wait. The wait is a countdown held in the upper half of a 64-bit
-register that a 32-bit decrement leaves unchanged in its low word, so it ends after one pass. Both
+5:4 (read, xor `0x30`, write) and wait. The wait is a countdown whose `addi` leaves the register at -1
+rather than unchanged, so it still ends after one pass. Both
 patterns therefore toggle as fast as the loop runs (**inferred** from the instructions; not seen).
 
-## Cache and TLB initialisation (established; R5000 and RM7000 branches read, not run on a model)
+## Cache and TLB initialisation (established; R5000 and RM7000 branches are shipped code run under Unicorn, what the code does, not hardware or QEMU)
 
 CPU family from PRId bits 15:8: `0x23` and `0x28` the R5000 and RM52xx, `0x27` the RM7000, any other
 value the R10000 family. All write PageMask := 0 and TagHi := 0 first.
@@ -93,8 +96,8 @@ value the R10000 family. All write PageMask := 0 and TagHi := 0 first.
   ways (the code means to test Config bit 13 for a 128-byte line but tests a bit of the size, so the
   step is always 64); then, with the three registers zeroed again, `cache 0x1d` and `cache 0x1c` over
   the first 16 KiB in steps of 4 bytes, and `cache 0x1f` over the secondary cache's first half in
-  steps of 16 bytes, each at both `+0` and `+1`. In the 4.18 R10000 run: 838,419 cache operations
-  to the menu, 16,769 before `post1` is entered.
+  steps of 16 bytes, each at both `+0` and `+1`. The R10000 path runs at least 17,920 cache
+  operations.
 - **R5000 and RM52xx**: 47 TLB entries (47 down to 1) in the cached half (EntryHi base
   `0xffffffff80000000`); Config.SE cleared; index-invalidate (`cache 0`) over the primary
   instruction cache (`0x1000 << Config[11:9]` bytes, 32-byte lines, from the top down), then
@@ -142,4 +145,6 @@ See the separate section appended by the translation of the fallback.
 ## Unknowns that remain
 
 The meaning of the CRIME writes at re-entry; what writes `XFER`; how the R5000 and RM7000 branches behave
-on hardware (read in the instructions and run under an instruction-level emulator only); the 4.8 loader.
+on hardware (Unicorn runs of the shipped code are not hardware or QEMU); whether the blink loop's `0x400` and `0x800` CRIME
+stores reset real hardware (they are the CRIME soft-reset and cold-reset stores the kernel uses); the
+4.8 loader.

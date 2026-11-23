@@ -256,8 +256,10 @@ of the same RAM offset, one byte-swapped and one native for sub-64-bit transfers
 pp.47-52). NT stays inside the low 256 MiB, so a page's CPU physical address equals its RAM offset and the PCI address is
 `offset + view`. A little-endian CPU and a little-endian PCI device agree on byte addresses, so the view that preserves
 them is right. The spec calls it the native view at `0x40000000`; the QEMU model reverses the two roles, an approximation
-in its MACE page. `PCI_DMA_VIEW_BASE` is the one constant: milestone 5 settles it against the model, a disagreement with
-the spec is reported to the model's owner, and on hardware it is unknown.
+in its MACE page. `PCI_DMA_VIEW_BASE` is the one constant. Measured on the model (stock aic78xx.sys, notebook entry of 2026-11-23): the
+`0x40000000` view reverses the bytes of byte accesses, so the sequencer's in-queue byte read back as the wrong one,
+while view 0 keeps them, and the constant is 0. A disagreement with the spec is reported to the model's owner; on
+hardware it is unknown.
 
 `HalGetAdapter(DeviceDescription)`: a 32-bit scatter/gather bus master (the AIC-7880 through `scsiport`) gets
 `IoMapTransfer` returning, per contiguous physical run, `physical + view` and the length. Hardware has no map registers,

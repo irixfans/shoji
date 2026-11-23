@@ -1,5 +1,9 @@
 # O2 PROM `firmware` segment (4.18): start-up, CPU and cache set-up, exception vectors
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-*.md (commit 41f1dda3).
+
+Trace and emulator results are model behaviour, not hardware.
+
 Proposed text for `platforms/ip32/prom-firmware-start.md`. Written from the shipped 4.18 firmware segment (sha256
 `9cfc303d...`, run-time base `0x81000000`) and the stock request trace on QEMU's `o2` (R10000 offering). A rebuild written
 from it makes the same CP0, cache, I/O requests, in the same order, as the stock run from the firmware's first instruction to
@@ -31,9 +35,9 @@ flag, sets `sp = 0xa13fc000`, and calls the main sequence with the saved argumen
    from `0x41400000` for size less `0x1400000` bytes, the firmware's three memory descriptors; the power-on message.
 9. The five halt vectors: `[firmware vector + 0x1c, 0xc, 0x10, 0x14, 0x18]` := the first stage's flash routines
    `0xbfc015f0, 0xbfc0161c, 0xbfc01648, 0xbfc01674, 0xbfc016a0` (reason codes 2 to 6).
-10. Dispatch on the start reason through a table of eight: reason 0 runs the audio/volume set-up (reads the MACE audio
+10. Dispatch on the start reason through a table of eight at `0x8104938c`: reasons 0 and 1 run the audio/volume set-up (reads the MACE audio
     doubleword at `0x1f300000`; a codec stops the rebuild), the autoboot check and the maintenance menu, which does not
-    return. The other reasons are later stages.
+    return. Reason 7 skips the audio set-up; reason 2 runs the menu only; reasons 3 to 6 take other routines.
 
 Services order (established): exception record init, heap init, console ring init, the vector-table copy, an empty hook, the
 print-lock stub, the configuration tree (root, CPU with its caches and FPU and the memory node, the serial ports; the display,
@@ -43,8 +47,8 @@ driver started, the system id, the console opened (ConsoleIn then ConsoleOut), t
 
 ## CPU family and caches (established; R10000 seen)
 
-PRId implementation 0x28 is read as 0x23. The family byte (PRId bits 15:8) selects the initialiser: 0x04, 0x09 and 0x0e (the
-R10000 family), 0x20 to 0x22, 0x23 (R5000), 0x27 (RM7000); anything else prints "Not supported CPU type" and asserts. The
+PRId implementation 0x28 is read as 0x23. The family byte (PRId bits 15:8) selects the initialiser: 0x04 has its own at `0x81005cc0`;
+0x09 and 0x0e go to the R10000 initialiser at `0x810062b0`; 0x20 to 0x22, 0x23 (R5000), 0x27 (RM7000); anything else prints "Not supported CPU type" and asserts. The
 firmware rebuilt here covers 0x09 and 0x0e; the others stop.
 
 R10000 initialiser (reads Config only; no request): primary instruction size `0x1000 << Config[31:29]`, data size
@@ -57,7 +61,7 @@ size. The routine table is filled with the R10000's cache operations (index inva
 FlushAllCaches runs `cache 0x14` on the uncached alias `0xa1006554`, jumps there, and walks the instruction, data and
 secondary caches from the top index down: instruction `cache 0,0(x)`, `cache 0,1(x)`, `cache 0x14,0(x)`; data
 `cache 1,0`, `cache 1,1`, `cache 0x14`; secondary `cache 3,0`, `cache 3,1`, `cache 0x14`. The alias address is a `cache`
-operand, so the routine sits at its address in the image: **observed** (537,642 cache requests).
+operand, so the routine sits at its address in the image: **observed** in the model trace.
 
 cache_wb_inval(address, length): an address whose top bits are 5 is meant to complain; the test as built (arithmetic shift
 masked with 3) can never be true. Otherwise start := (address & 0x5fffffff) | 0x80000000; a `sync`; one routine call per

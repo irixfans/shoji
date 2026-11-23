@@ -1,5 +1,9 @@
 # O2 PROM `firmware` segment (4.18): the environment store, flash segment finder, DS2502 ID chip, CPU clock and power-request poll
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-*.md (commit 41f1dda3).
+
+Trace and emulator results are model behaviour, not hardware.
+
 Written from the shipped 4.18 `firmware` segment (flat image loaded at `0x81000000`) and from the stock
 request trace of it on QEMU's `o2` (R10000 offering, console=d, AutoLoad=No) up to the first `Option? `.
 Addresses are run-time addresses. Grades: **established** = read in the instructions and either seen in
@@ -79,7 +83,7 @@ empty string. A lookup of a known name without a default therefore yields an emp
 | netpasswd_key | | TimeZone | PST8PDT |
 | netaddr | 192.0.2.1 | crt_option | 1 |
 
-(The table is in that order, left to right and down.) The stored order of a freshly created segment is
+(The table is in that order, left to right and down. 4.8's table has 25 rows, with no `crt_option`, and nine defaults, against 26 rows and ten defaults in 4.18.) The stored order of a freshly created segment is
 the order the defaults are set: AutoLoad, console, diskless, dbaud, volume, sgilogo, monitor, TimeZone,
 netaddr, crt_option.
 
@@ -116,7 +120,7 @@ in normal mode (a failure prints "Could not set environment variable %s\n" with 
 pointer. Then for each default row in table order whose name is not in the table and which has a default,
 force-set it (a failure prints "Could not set NVRAM variable %s.\n").
 
-**Defaults path** (`0x8100ac80`; not run in the stock boot, which seeds a body): force-set every default in
+**Defaults path** (`0x8100ac80`; the first-boot path, taken when the factory segment's body is empty): force-set every default in
 table order (failure: "Could not set environment variable %s.\n"), then create the segment at `0xbfc04000`
 with name `env`, version `v1.0` and the table's pool as the body, length 940. Success stores the segment
 pointer; failure prints "Could not save environment variables in FLASH.\n". When the segment exists but is
@@ -185,7 +189,7 @@ Assertion strings and the flash-update and create routines (`flash-write`) are o
 create routine is at `0x810394d0` (arguments: area, address, name, version, pool, length) and the update at
 `0x810396f0` (area, segment, body). The module map names them `strlen` and `flash_write_fn_0396f0`.
 
-## DS2502 ID chip and Ethernet address (established; 11,332 requests replayed)
+## DS2502 ID chip and Ethernet address (established; replayed against the trace)
 
 The chip sits on one wire. Two bits of the MACE ISA control word (`0xbf310008`, accessed as 64-bit loads
 and stores): bit 2 drives the line (clearing it pulls the line low), bit 3 reads it. The same word holds
@@ -219,8 +223,7 @@ the two lamps (bits 5:4). Every access is a doubleword read-modify-write that ke
   written (the buffer's last byte is zero from its initial value).
 
 **Observed:** the stock boot runs the address read twice (once from `env_init`, once from the Ethernet
-controller code), each 5,666 accesses of the control word and 3,368 delays (1 us: 1,117; 8 us: 1,112; 100
-us: 1,104; 90 us: 24; 60 us: 8; 15 us, 500 us, 1000 us once each). The model answered the board address
+controller code), each a run of control-word accesses and delays of 1, 8, 100, 90, 60, 15, 500 and 1000 us. The model answered the board address
 08:00:69:e1:02:a0. The stock presence loop read the word 13 times before the line dropped, so the read
 count is timing-dependent; every other request is fixed.
 
@@ -252,8 +255,7 @@ count is timing-dependent; every other request is fixed.
   read-modify-writes through the ISA window (register n at `0xbf3a0007 + 0x100 * n`): register A (`0x0a`) set
   bit 4 and bit 5 and clear bit 6; a bus sync (three doubleword reads: CRIME control, CRIME bank 0, the ISA
   control word); register `0x4b` clear bit 1; register `0x4b` set bits 7 and 0; register `0x4a` clear bits 1:0;
-  register A clear bit 4; sync; set the word at `0x81054264` to 1. Verified against the trace (10 byte accesses,
-  2 syncs), identical to `isa_setup` including that flag.
+  register A clear bit 4; sync; set the word at `0x81054264` to 1. Verified against the trace, identical to `isa_setup` including that flag.
 - `0x81003130`, the poll: does nothing while the flag is zero. Otherwise read register C (`0x0c`); when bit 7
   is clear, return (the common case: one byte read). When set: set register A bit 4 (selects the bank with the
   extended registers, **inferred** from the DS1685's layout), sync; read register `0x4a`, read it again, write it
@@ -264,16 +266,15 @@ count is timing-dependent; every other request is fixed.
 ## Verification
 
 - The finder, `env_entry_compare`, `env_name_match`, `env_find_equals`, `env_lookup`, `hex_digit_char`,
-  the CRC step and the rate rounding were run in the stock image under Unicorn on 1,985 random inputs (400
-  compare, 394 name split and find, 300 lookups, 300 CRC steps, 400 rounding cases, 148 finder queries on 120
-  random flash images with bad sums and names); the rebuild gave the same answer every time.
-- `env_load_from_flash` followed by 404 random `env_set` calls (modes 0, 1 and 2; empty values; the mirror
-  and read-only names; cases of names) on 60 random seeded segments, stock string table and save routine
+  the CRC step and the rate rounding were run in the stock image under Unicorn on random inputs (compare,
+  name split and find, lookups, CRC steps, rounding cases, and finder queries on random flash images with bad sums and names); the rebuild gave the same answer every time.
+- `env_load_from_flash` followed by random `env_set` calls (modes 0, 1 and 2; empty values; the mirror
+  and read-only names; cases of names) on random seeded segments, stock string table and save routine
   with the flash writers stubbed and recorded: the same return value, string table order, saved body and
   mirror words after every call (the rebuild's string table in that test is a list stand-in).
-- The one-wire code was replayed against the stock trace's 11,332 accesses (reads answered with the stock
+- The one-wire code was replayed against the stock trace (reads answered with the stock
   values): every read and every write value, in order. The delays' arguments come from reading the stock
-  code; the stock delay-routine call count per run (3,368) equals the rebuild's.
+  code; the stock delay-routine call count per run equals the rebuild's.
 - Not verified: the whole of `env_init` against the stock string-table routines (only the stand-in), the
   defaults path and its creation call, the failure messages, `GetRelativeTime` and the power-off branch of the
   poll (no stock run reaches them).

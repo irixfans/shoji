@@ -1,5 +1,9 @@
 # O2 PROM `firmware` segment (4.18): the ARCS interface, the configuration tree and the path resolver
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-*.md (commit 41f1dda3).
+
+Trace and emulator results are model behaviour, not hardware.
+
 What six groups of the firmware segment do, in our words: the ARCS I/O entries and the table of open files
 (arcs-io), path names and the choice of component and driver (arcs-path-resolve), the restart block
 (arcs-restart-block), the five halt-vector stubs (arcs-entry-stubs), the configuration tree and its walker
@@ -39,7 +43,7 @@ reads CRIME `+0x004` and the transfer-engine register at `0x15000400`; the Ether
 the MAC (`0x1f28xxxx`), runs the PHY management cycles and about 3400 CRIME-timer delays and reads the Ethernet
 address from the one-wire chip (ISA word `0x1f310008`, thousands of read-write pairs); the serial installer
 programs both UARTs (`0x1f390xxx` and `0x1f398xxx`, bytes); audio and the keyboard use the MACE audio and PS/2
-windows (`0x1f320xxx`, doublewords) with 17 thousand CRIME timer polls between them; PCI sets the bridge and probes
+windows (`0x1f320xxx`, doublewords) with many CRIME timer polls between them; PCI sets the bridge and probes
 configuration space (`0x1f080cf8` and `cfc`); the SCSI early set-up resets the Adaptec chip and writes its
 registers (`0x1a001xxx`, bytes). Only the first and the serial installer are rebuilt in this slice; the others
 are later modules, so a rebuilt segment lacks those requests unless they are added.

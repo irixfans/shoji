@@ -2,7 +2,7 @@
 
 Status: design, not implemented. It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
 toolchain, loops, install path and many HAL parts by reference. Revised after the [independent
-review](../research/review-originit-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
+review](../research/review-origint-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
 drivers. Nothing was built or run for it. OrigiNT lives in the shoji repository. Names are placeholders.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification states it), **observed** (a
@@ -145,20 +145,20 @@ BAR) into two 4 KiB pages, one per window, and logs and fails if they do not fit
 (`NdisMRegisterIoPortRange`), `serial.sys` and `videoprt.sys` treat a returned non-zero address space the same way; check
 each ([5](#5-drivers)).
 
-**(c) Memory-mapped consumers: a refill extension, deferred.** A driver that calls `MmMapIoSpace` (a display frame buffer,
-`NdisMMapIoSpace`) gets PTEs of attribute 0. Build this when the first such consumer arrives, not before. The HAL then (i)
-returns a physical address with **bit 35** set as a device marker (PTE bit 29: the kernel's FrameMask write of `0xf000`
-clears EntryLo bits 33:30 and leaves 29, **observed**, review `0x1226b8`; it caps device PAs and RAM at nasid 7) and (ii) at
-phase 0 overwrites the 14-word R10000 refill the kernel copied to `0x80000000` (`KiTbMissStartAddress9.x`, copied before
-`HalInitSystem`: **observed**, review). The replacement is a fixed, host-tested word list, not generated: the HAL compares
-the installed words against the known list for build 1381 and on any difference logs and keeps the stock refill. After the
-two `lwu` only `k0` and `k1` are free and both hold PTEs, so it tests PTE0 bit 29 (`sll k0,k1,2; bltz`), reloads the PTE
-address from TagLo (the kernel's own recovery state, set until the handler ends), and for a marked page clears the bit and
-builds EntryLo with UC = 1 and C = 2 by 64-bit `dmtc0` (`lui; dsll32; or` for bit 62). It must fit the slot before
-`0x80000080`; unassembled. `KeFillEntryTb` and the nested-miss path also load EntryLo from a PTE with `lw`; whether
-`MmMapIoSpace`'s PTE carries the dirty bit is untraced, so a test writes and reads a mapped I/O page after a forced TLB
-flush. Its cost is an instruction count on the model (an estimate: 6 to 8 more on the RAM path) and a measurement on
-hardware.
+**(c) Memory-mapped consumers: a refill extension, built.** A driver that calls `MmMapIoSpace` (a display frame buffer,
+`NdisMMapIoSpace`) gets PTEs of attribute 0. `HalTranslateBusAddress` returns a PCI memory address with **bit 35** set as a
+device marker (PTE bit 29: the kernel's FrameMask write of `0xf000` clears EntryLo bits 33:30 and leaves 29, **observed**,
+review `0x1226b8`; it caps device PAs and RAM at nasid 7), and at phase 0 the HAL (`origint/hal/src/refill.rs`) overwrites
+the kernel's R10000 refills with fixed, host-tested word lists, after comparing the installed words with build 1381's and
+keeping the stock code, with a console line, on any difference. For a marked PTE they clear the bit, set EntryLo bit 62
+(UC = 1) by `dmtc0` and force cache algorithm 2. Three things the first design missed, each found by running it
+(**observed**): NT runs with KX set, so a mapped kernel address takes the extended-TLB vector at `0x80000080`, whose body is
+the same refill behind a sign-extension check (two of its words become a jump to the first vector); the stock
+`mfc0 k1, BadVAddr`, which looks dead, is read by the kernel's nested-miss path when the PTE load itself misses, and that
+miss also rewrites Context, so the odd PTE is parked in EntryLo1 and not reloaded; and `MmMapVideoDisplay` (so
+`VideoPortMapMemory`) does not refill at all but writes a large wired entry in `KeFillLargeEntryTb`, whose two EntryLo moves
+the HAL replaces with a jump to a stub in its own image that applies the same rule. The common path gains about 8 instructions
+on the model (not measured, QEMU has no timing); the cost on hardware is unmeasured.
 
 Rejected: patching `scsiport`, `videoprt` or NDIS to call a HAL mapping routine (three Microsoft binaries edited on the
 patched CD); permanent KX; KSEG1 (wrong attribute).
@@ -285,7 +285,12 @@ as the Origin 200 (machine pages: **software expectation**). The HAL leaves the 
 and port 0's link status in the banner; the configuration data says widget 0 is a Crossbow, since on an Origin 200 it answers
 with the Bridge's identity (**observed**, model). The Bridge's interrupt and direct-map target is the Hub's widget number as
 the Crossbow numbers it: the HAL reads the Hub's widget id (`+0x400020`, low four bits: **established**, chips), compares it
-with what the PROM left, and writes only the per-pin address and vector. The bus error routine may decode the Crossbow error
+with what the PROM left, and writes only the per-pin address and vector. Without a PROM that register holds its reset value,
+1 (**observed**, QEMU under devarc), so when the platform words leave the Hub's widget to the HAL (`0xff`) the HAL reads the
+Crossbow's link status registers (widget 0, a 32-bit read at slot offset 4, byte-reversed) and takes the one port besides
+BaseIO that is up, 9 on the one-node deskside (**observed**; `ip27hw/src/xbow.rs`). The Hub's own widget does not answer a
+read through its own Crossbow in the model (a bus error), so its identity cannot be checked; with several candidates the HAL
+believes the Hub's register if it names one that is up, and otherwise stops with a bug check naming the ports that are. The bus error routine may decode the Crossbow error
 word (bits 27:24 name the failing port; **inferred**, its datasheet has suspended clearance).
 
 ### 4.10 Restart, RTC, environment and console
@@ -360,10 +365,14 @@ display: `s3.sys` is out (it imports `VideoPortInt10` and `VideoPortScanRom`, an
 **observed**); `cirrus.sys` imports no `Int10` but uses port, banked-memory and `VideoPortSetTrappedEmulatorPorts` calls
 (**observed**). **`vga.sys` is tried first, before any new miniport**: it is on the media, imports no `Int10`, only port,
 register and `VideoPortMapMemory` calls and `VideoPortSetTrappedEmulatorPorts` (**observed**, review), and setup's loader
-names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). Its frame
-buffer is a memory-mapped consumer and probably needs [4.3(c)](#4-3-reaching-devices) (not traced). If `vga.sys` fails, the
-fallback is a minimal new miniport for QEMU's `bochs-display` (linear frame buffer BAR, memory-mapped mode registers, no
-legacy ports or BIOS) under stock `videoprt.sys` and `framebuf.dll`.
+names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not
+work.** With the frame-buffer refill in place `vga.sys` still makes 44 port accesses and sets no mode, and its 128 KiB window
+at `0xa0000` would need the large-entry stub for a device that is not a frame buffer. The fallback is built:
+`origint/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
+registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`, one mode, 800x600 at 16 bits.
+QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
+draws nothing, and the frame buffer's byte order (`+0x604`, `0x1e1e1e1e`), which it otherwise takes from the target, so that
+every pixel came out byte-swapped. The logon screen appears on the Origin 200 and on the one-node Origin 2000.
 
 ## 6. Firmware
 

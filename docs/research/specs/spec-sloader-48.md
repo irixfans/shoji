@@ -1,12 +1,14 @@
 # O2 PROM first-stage loader (`sloader`, 4.8): how it differs from 4.18
 
+Reviewed against the shipped segments; the reviewed pages are in the chips repository, platforms/ip32/prom-sloader.md and prom-post1.md (commit 501222cc).
+
 Proposed addition to `platforms/ip32/prom-sloader.md`. Written from the shipped 4.8 segment (sha256
 `8deb3f0a05e7e268011002a0997dda8a17167b1dbcf07b6b9af61d4c678a5d26`, flash `0xbfc00000`, `0x4000`
 bytes, from the installer image with sha256
 `820585bed598df75dc2a1dda887b5cd336c560f0575aa065a7cdbc2edbccfab8`) set against the 4.18 segment
 (sha256 `3c8276ac1c5e0ebf4989bdcf4fde341d2bc9e202b33cba0816fc7e0547408c90`) described on the 4.18
 page. Addresses are flash addresses. Grades: **established** = read in the instructions of both
-segments and, where a run exists, seen in it; **inferred** = what a value or ordering means.
+segments and, where a run exists, seen in it; **inferred** = what a value or ordering means. QEMU trace results are model behaviour, not hardware.
 
 The 4.8 loader is the 4.18 loader with four changes. Everything else (segment header and version
 string `1.0`, the reset-time order of device, CP0 and cache requests on the R10000 family, the
@@ -15,11 +17,9 @@ loader) is the same code. Word for word, the differing words are branch and call
 addresses and the changes below.
 
 A rebuild of the 4.8 loader written from the 4.18 page plus the four changes below made the same
-requests as the stock 4.8 loader on QEMU's `o2` (R10000 offering), reset to the serial menu:
-1,401,981 compared requests (838,462 cache operations, 2,397 CP0 writes, 260,280 reads, 300,842
-writes, no `sync` in the 4.8 run), identical in order, address and written value, and the same
-console text and battery-RAM and flash-state files (clock-following bytes aside). The 4.18 rebuild
-made the same match with 1,402,141 requests (200 of them `sync`) in the same session.
+requests as the stock 4.8 loader on QEMU's `o2` (R10000 offering), reset to the serial menu, identical
+in order, address and written value, and the same console text and battery-RAM and flash-state files
+(clock-following bytes aside).
 
 ## Differences from 4.18
 
@@ -28,7 +28,7 @@ made the same match with 1,402,141 requests (200 of them `sync`) in the same ses
 | 4.18 | 4.8 | What |
 |---|---|---|
 | `0xbfc00000`, `0x100`, `0x200`, `0x280`, `0x300`, `0x380` | same | reset vector, re-entry, boot-exception vectors |
-| `0xbfc015f0`, `0x161c`, `0x1648`, `0x1674`, `0x16a0` | `0xbfc01590`, `0x15bc`, `0x15e8`, `0x1614`, `0x1640` | the five routines the firmware patches into ARCS slots 3 to 7 (`a0` = 2 to 6, each `jalr` to `0xbfc00100` with `a1` = 0) |
+| `0xbfc015f0`, `0x161c`, `0x1648`, `0x1674`, `0x16a0` | `0xbfc01590`, `0x15bc`, `0x15e8`, `0x1614`, `0x1640` | the five routines the firmware patches into ARCS slots, mapped as on 4.18 (`0xbfc015f0` into slot 7 with `a0` = 2, `0xbfc0161c` into slot 3 with `a0` = 3, the others into slots 4 to 6 with `a0` = 4 to 6; each `jalr` to `0xbfc00100` with `a1` = 0) |
 
 The 4.8 stack-in-cache routine starts at the same address as 4.18's (`0xbfc008f0`) but is `0x60`
 bytes shorter, because it has no RM7000 variant (below). From its end to the start of the cache and
@@ -46,7 +46,9 @@ the 4.8 `post1` and `firmware` segments for `j`/`jal` targets and `lui`/`ori`/`a
 `0xbfc00000` to `0xbfc03fff` found nothing else; `post1` holds no such reference at all. The flash
 window descriptor `{0xbfc00000, 0xbfc80000, 0x100, 0x80000}` appears as data in the firmware, as in
 4.18. So `0xbfc00100` and the five routine addresses are the whole contract (established, by scan;
-a run to the menu enters no other loader block after hand-off).
+a run to the menu enters no other loader block after hand-off). The 4.18 firmware also goes to the
+reset vector from `0x81000830`; this scan found no reference to `0xbfc00000` in 4.8, and why the two
+differ is **unknown**.
 
 ### 2. Warm start (established, not seen in a run)
 
@@ -61,11 +63,12 @@ plain register); why it was reordered is **unknown**.
 
 The wait on the CRIME timer (`0x14000038`, read as a doubleword, added to the first read, polled
 until it passes) is `0x07de2900` ticks (132,000,000) in 4.8 and `0x07f28008` (133,333,000) in 4.18. The
-`XFER` test and the jump through `0x80000408` are the same. The 4.18 page's "about half a second" depends
-on the timer's rate, which neither page establishes; the two waits differ by 1% (established, as
-instruction constants; the effect is that of the constants and nothing else).
+`XFER` test and the jump through `0x80000408` are the same. Both waits are about 2 s: the CRIME timer
+ticks at 66.67 MHz, so 4.18's constant is 2 x 66,666,500 ticks, and 4.8's is 2 s at 66 ticks per
+microsecond. The constants differ because the rate each assumes differs (**inferred**; the constants
+themselves are established).
 
-### 3. CPU family selection (established, R5000 path run under an instruction-level emulator only)
+### 3. CPU family selection (established; the R5000-style branches are shipped code run under Unicorn, what the code does, not hardware or QEMU)
 
 4.18 tests PRId bits 15:8: `0x23` and `0x28` take the R5000-style path, `0x27` the RM7000 path,
 anything else the R10000 path, both in the stack-in-cache routine and in the cache and TLB
@@ -94,17 +97,17 @@ segment's last word differs because the body sum differs.
 ## What was measured
 
 - Instruction-level scenarios (cold start on R10000, R5000, RM52xx, RM7000 and an unlisted PRId; the
-  start reasons 0 to 7 and 9; soft reset; warm start with and without `XFER`; warm start second
-  pass; the wait probed one tick short of its constant and on it; the five ARCS routines; the four
-  vectors) recorded from the stock 4.8 segment and reproduced by the rebuild. The RM7000 and
-  unlisted-PRId cold starts make the same 1,274 CP0 and cache operations as the R5000 one in 4.8,
-  where 4.18 makes 1,402 for the RM7000 and 59,358 for the unlisted value.
-- Runs to the serial menu: 4.8 stock reaches `Option? ` at 417,276 instructions to `post1`
-  (4.18: 417,410); the rebuilds take about 6,700 more instructions to reach `post1` because
-  compiled code is longer than SGI's.
+  start reasons 0 to 7 and 9; soft reset; warm start with and without `XFER`; warm start second pass; the
+  wait probed one tick short of its constant and on it; the five ARCS routines; the four vectors)
+  recorded from the stock 4.8 segment and reproduced by the rebuild. The R5000, RM52xx, RM7000 and
+  unlisted-PRId cold starts are the `cold-r5000`, `cold-rm52xx`, `cold-rm7000` and `cold-prid-other`
+  scenarios in `sloader/tests/asm-fixtures-4.8.json`: shipped code run under Unicorn (what the code
+  does; not hardware or QEMU).
+- Runs to the serial menu: the stock 4.8 segment and the rebuild both reach `Option? `. The rebuild
+  takes more instructions to reach `post1` because compiled code is longer than SGI's.
 
 ## Unknowns that remain
 
-Why 4.8 writes Status before it saves ErrorEPC and why the wait constant changed; which PRId values
+Why 4.8 writes Status before it saves ErrorEPC; which PRId values
 a 4.8 PROM was meant to run on; what 4.8's R5000-style path does on RM7000 hardware; whether any
 4.8 behaviour in the warm path is seen in practice (what writes `XFER` is unknown, as for 4.18).

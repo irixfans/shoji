@@ -1,5 +1,9 @@
 # O2 PROM `firmware` segment (4.18): memory, parameter block, panic and shared helpers
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-*.md (commit 41f1dda3).
+
+Trace and emulator results are model behaviour, not hardware.
+
 What eight small modules of the firmware segment do, in order, in our words. Written from the shipped
 4.18 segment at its run-time addresses (load `0x81000000`), from request traces of it on QEMU's `o2`
 (R10000 offering, console=d, AutoLoad=No) and from running the stock routines under an emulator on
@@ -24,7 +28,7 @@ Each later bank whose whole 64-bit value differs from bank 0's adds 128 MB if it
 else 32 MB; a bank that reads exactly like bank 0 adds nothing (inferred: an absent bank reads back
 as bank 0). The result is a 32-bit byte count (at most 1 GB). **Observed:** the model's registers read
 `0x100, 0x104 ... 0x11c`, so the total is `0x40000000`. The stock routine and the host model agree on
-45 register sets (the capture's, all-equal, all-zero, bank 0 alone, and random mixtures including
+register sets (the capture's, all-equal, all-zero, bank 0 alone, and random mixtures including
 values with bits above bit 8). Callers: the init chain (`init_chain` at `0x810004cc`), the first-free
 descriptor builder, and the configuration tree's memory component (`memory_component_key`).
 
@@ -52,7 +56,7 @@ FreeMemory 0x1400/0xec00 (seen in the emulator run of the stock routines).
 `+8` page count, `+12` magic `0x4b45565e`, `+16` next node address (0 ends the list). The first three
 words are the ARCS `MEMORYDESCRIPTOR` loaded programs see; the magic and next pointer are private.
 Types: 0 ExceptionBlock, 1 SystemParameterBlock, 2 FreeContiguous, 3 FreeMemory, 4 BadMemory,
-5 LoadedProgram, 6 FirmwareTemporary, 7 FirmwarePermanent (the strings at `0x81052da4` name them).
+5 LoadedProgram, 6 FirmwareTemporary, 7 FirmwarePermanent (the type names start at `0x81052ddc`; `0x81052da4` is the descriptor-dump format string).
 The list head is the word at `0x81061770`, in the firmware's zero-initialised data; the list is sorted
 by base page. Addresses and sizes in arguments are bytes; the node holds pages.
 
@@ -118,7 +122,7 @@ words; `mte_wait_fifo_room(5)`; then 32-bit stores to the engine: `+0x3030` star
 `start + chunk - 1`, `+0x3018` 0 (mode), `+0x3008` `0xffffffff` (fill, all ones), `+0x3800` `0x11`
 (command); then `mte_empty_stub` (one 32-bit read of `+0x4000`); `length -= chunk`, `start += chunk`.
 Engine base `0xb5000000` (physical `0x15000000`), held by SGI in a data word. **Established and
-observed** (trace: 8032 windows, the last ending at `0x7fffffff`). The request order in a window is: window-split status read, the
+observed** (trace: the last window ends at `0x7fffffff`). The request order in a window is: window-split status read, the
 page-table writes, the five-slot status read, the five register writes, the stub's status read.
 
 **mte_window_split(addr, len, 0x700, out)** (`0x810072b0`, established). `end = addr + len - 1`;

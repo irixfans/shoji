@@ -1,13 +1,15 @@
 # O2 PROM `post1` segment (4.18): what it does, in order
 
+Reviewed against the shipped segments; the reviewed pages are in the chips repository, platforms/ip32/prom-sloader.md and prom-post1.md (commit 501222cc).
+
 Proposed text for `platforms/ip32/prom-post1.md`. Written from the shipped 4.18 segment (sha256
 `3c6959b2d398...`, flash `0xbfc04400`, `0x4d44` bytes) and from request traces of it on QEMU's `o2`
-(R10000 offering). A rebuild written from this description made the same 1,402,141 device, CP0, cache
+(R10000 offering). A rebuild written from this description made the same device, CP0, cache
 and synchronisation requests, in the same order, as the stock segment from reset to the serial menu,
 and the same RAM stores outside the stack page and the RAM copy of the diagnostic (below). Addresses
 are flash addresses (`0xbfc04400` + offset) unless a RAM address is named. Grades: **established** =
 read in the instructions and seen in the trace; **observed** = seen in the trace only; **inferred** =
-what a register or value means. 4.8's `post1` is `0x4c34` bytes (its differences are at the end).
+what a register or value means. QEMU trace results are model behaviour, not hardware. 4.8's `post1` is `0x4c34` bytes (its differences are at the end).
 
 ## Segment
 
@@ -19,7 +21,7 @@ the power-on diagnostic that the code copies to RAM and runs there (`0xbfc06fd0`
 then `0x20` bytes of data and, at `0xbfc09140`, the balance word. The code and the diagnostic hold printing code,
 strings ("Bank%d = %dM", "pass 1: Copy bootstrap", "This is the end of post1", and the test names
 `mem_scache1` to `mem_scache10`, `pcache_init`, `scache_init`, `mem_init` and their `*_verify`
-routines), a UART loopback test and a second copy of it in the diagnostic's flash image. **Established:**
+routines), a UART loopback test. **Established:**
 every print call is an empty function in this build, so none of the text is ever written to a console
 (the serial transcript from reset to the menu holds none of it). Of the diagnostic's tests only the
 UART test is in the table the diagnostic walks (see below); the memory tests are never entered.
@@ -63,14 +65,13 @@ blink the lamps forever instead of returning.
 2. **Memory transfer engine clears memory** (function at `0xbfc061f0`, called with address
    `0x40000000` and length `0x8000`). Only when the CRIME identification register (`0x14000000`) low
    nibble is non-zero. The engine's page table (at `0x15001700`, four doublewords) is loaded from the
-   page numbers of the span (`0x80000000 |` the next page number, upper word all ones), at most
+   page numbers of the span (high word `0xffffffff`, low word `0x80000000 |` the second page number), at most
    `0x20000` bytes at a time, after waiting for free queue slots (**inferred**: the engine's status word at
    `0x15004000` holds the used-slot count in bits 24:18; the wait is a short timed loop on the CRIME timer,
-   zeroed first). Then the start and end addresses (`0x15003030`, `0x15003038`), mode `0` (`0x15003018`), fill
-   word `0xffffffff` (`0x15003008`) and the command `0x11` (`0x15003800`), then one read of the status
-   word. **Observed:** the model's engine status reads `0x1e000000`, `0x1e004104` and `0x1e009249`;
-   the fill word is all ones although the call's purpose looks like clearing (**unknown** whether the engine ignores
-   it in mode 0).
+   zeroed first). Then the start and end addresses (`0x15003030`, `0x15003038`), a fill value of `0` (`0x15003018`), a
+   byte mask of `0xffffffff` (`0x15003008`) and the command `0x11` (`0x15003800`), then one read of the
+   status word. **Observed:** the model's engine status reads `0x1e000000`, `0x1e004104` and `0x1e009249`.
+   The fill value is 0, so the call clears memory as its name says.
 3. **First-page test and stack move** (function at `0xbfc0518c`, called with address 0 and length
    `0x1000`). Through the uncached alias of physical RAM `0` to `0x1000`: for each of the four doubleword
    offsets `0x18`, `0x10`, `0x08`, `0` and each of 64 bit positions, write a walking one (bit 0 first), read
@@ -104,15 +105,16 @@ blink the lamps forever instead of returning.
      ISA bus; runs a scratch-register test of the two UARTs (`0x1f390000` and `0x1f398000`, one byte per
      register on the last lane, registers `0x100` apart): write `0x55`, read the other port's scratch register,
      read back; write `0xaa` and likewise; then `0xf0` and `0x0f` with the same cross-reads; then a read of
-     each of registers 0 to 6 of the port; the same for port B. A failure sets one of four bits in a result;
-     any non-zero result lights the lamps (`0x20`, a one-second wait on the MACE timer, `0x30`) and the test goes on. Then each port in turn
+     each of registers 0 to 6 of the port; the same for port B, except that its last pattern is `0xf0` again,
+     not `0x0f`. A failure sets one of four bits in a result;
+     any non-zero result lights the lamps (`0x20`, a wait of about 0.96 s on the MACE timer, `0x30`) and the test goes on. Then each port in turn
      (`0xa0004494`) goes into modem-control loopback: DLAB, scratch register `0x18`, divisor 12, 8N1, FIFO
      enable 1, interrupt enable 0, modem control `0x13`; drains up to 32 stale received bytes; then sends
      bytes 0 to 254 one at a time (polling the transmit-empty bit with up to 10,000 waits of 100 timer
      ticks, collecting any received byte after each send); waits 10,000 ticks; collects what is left (each
      extra byte after a wait); and checks that the first three bytes received are 0, 1, 2 and the rest
-     follow the counting sequence. The result is 0, or `0x100` plus the first wrong value, or `0x200` for
-     a port number other than 1 and 2. A port-A failure lights `0x20`, waits 1 s, writes `0x30`; a port-B failure
+     follow the counting sequence. The result is 0, or `0x100` plus the index of the first wrong byte, or `0x200` for
+     a port number other than 1 and 2. A port-A failure lights `0x20`, waits about 0.96 s, writes `0x30`; a port-B failure
      lights `0x20` twice. **Observed:** 255 bytes in and out of each port, and every wait ends at the
      first poll.
    - The memory tests named in the strings (`mem_scache1` to `10`, `pcache`, `scache`, `mem_init` and the
@@ -136,7 +138,8 @@ lamps (`0x30`, `0`, `0x30`, ...) with no return; a stuck bit in the first page, 
 same; a 32 MB or an empty bank 1 or 2 changes only the bank-control writes and the RAM-store pattern
 (**inferred** from the instructions: the model has no such bank); a CRIME identification register
 with a zero low nibble skips the engine; the R5000, RM52xx and RM7000 families take the short cache
-paths (about 10,000 cache operations to the firmware against 200,000 on the R10000); a firmware
+paths (`cpu-r5000`, `cpu-rm52xx` and `cpu-rm7000` in `post1/tests/harness-fixtures.json`: shipped code
+run under Unicorn, what the code does; not hardware or QEMU); a firmware
 segment whose type byte is not 3, with an unaligned address or length, or with a bad word sum returns 1 (the bad
 sum only after the chunks are copied). A UART that fails the scratch test or an echo test lights
 the lamps (`0x20`, then `0x30`; port 2: `0x20`, `0x20`, `0x30`) and the boot goes on. **Established by the
@@ -147,10 +150,11 @@ fires (the page's lower bound is 0 here), so a chunk lying over the stack page i
 
 ## Unknowns that remain
 
-- Whether the engine's fill word matters, and what the engine's status bits mean beyond the used-slot count.
+- What the engine's status bits mean beyond the used-slot count.
 - Which of the four scratch-test failure bits is which beyond the pattern that failed (they all give the same lamp pattern).
 - How the R5000, RM52xx and RM7000 branches (in both cache initialisations, the diagnostic's prepare routine and
-  the cache-op helper at `0xbfc050bc`) behave on hardware; the model run is R10000 only.
+  the cache-op helper at `0xbfc050bc`) behave on hardware; the Unicorn runs of them are shipped code (what
+  the code does; not hardware or QEMU), and the QEMU run is R10000 only.
 - The 128 MB / 32 MB / empty bank classification on real memory; the model reports eight 128 MB banks.
 - The overlap test's intent: it refuses a chunk only when the previous chunk ended below a range *and* this chunk
   starts above it, which looks inverted.
@@ -158,8 +162,7 @@ fires (the page's lower bound is 0 here), so a chunk lying over the stack page i
 ## 4.8 differences
 
 The 4.8 segment is `0x4c34` bytes, sha256 `ce7988abe296...`. It is the 4.18 code with: CPU families reduced
-to "R10000 family or not" (`PRId` family `9` takes the R10000 path in the cache and TLB initialisation and the
-cache-op helper; the `0x23`, `0x27` and `0x28` tests and the RM7000 path are absent, so an R5000 takes
+to "R10000 family or not" (`PRId` family `9` takes the R10000 path in the cache and TLB initialisation; the `0x23`, `0x27` and `0x28` tests and the RM7000 path are absent, so an R5000 takes
 the R5000 path as before and an RM7000 takes it as well); the data offsets shifted with the missing code;
-nothing else, by an instruction-level comparison (98.2% of instructions identical after address
-normalisation).
+nothing else, by an instruction-level comparison after address normalisation. In the 4.8 cache-op
+helper, `cache 0x15` sits in a delay slot and always runs; only `cache 0x17` depends on family 9.
