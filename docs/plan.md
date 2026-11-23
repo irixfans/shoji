@@ -102,14 +102,14 @@ From the shipped NT 4.0 kernels, loaders and HALs
 Byte order on these CPUs is latched at reset and cannot be changed by the
 running kernel. That single fact decides most of the table.
 
-| Machine | NT memory rules | Byte-order switch with SGI's PROM | Emulator verdict |
-|---|---|---|---|
-| O2 (IP32) | met: low 256 MiB alias at physical 0 | no: latched from the CPU module's mode PROM | **first target**, using our PROM rewrite |
-| Indy, Indigo2 R4x00 (IP24, IP22) | open: only a 512 KiB alias at 0, RAM from 128 MiB | yes: shown on iris with a 3-word reset-path patch | second, if RAM can be placed at 6 MiB |
-| Origin 200/2000, Onyx2 (IP27) | met: node 0 RAM at 0 | no | plausible, single node |
-| Origin 300/350, Tezro (IP35) | met: node 0 RAM at 0 | no | plausible, single node |
-| Octane (IP30), Indigo2 R10000 (IP28) | not met: RAM starts at 0x20000000 | no | out, unless an emulator-only wider low alias is accepted ([Octane study](research/octane-memory-escape.md)) |
-| Indigo2 R8000 (IP26) | ARC needs an R3000- or R4000-class CPU | n/a | out |
+| Machine | NT memory rules | Byte-order switch with SGI's PROM | Emulator verdict | Status on 2026-11-23 |
+|---|---|---|---|---|
+| O2 (IP32) | met: low 256 MiB alias at physical 0 | no: latched from the CPU module's mode PROM | **first target**, using our PROM rewrite | Kernel entry, clock and interrupts work under the windo2 HAL. Stock `aic78xx.sys` scans both empty SCSI buses and stops at 0x7B. It waits on the QEMU O2 model's disk and CD support and its little-endian lane mode ([windo2 notebook](notebooks/windo2.md)) |
+| Indy, Indigo2 R4x00 (IP24, IP22) | open: only a 512 KiB alias at 0, RAM from 128 MiB | yes: shown on iris with a 3-word reset-path patch | second, if RAM can be placed at 6 MiB | Desktop at 1280x1024 with 256 colours on iris ([windy notebook](notebooks/windy.md)) |
+| Origin 200/2000, Onyx2 (IP27) | met: node 0 RAM at 0 | no | plausible, single node | Origin 200: logon with one CPU on trunk QEMU (bee53b3eb8f), and the desktop with the IOC3 keyboard driver. NTKRNLMP runs on two CPUs to logon and desktop. One-node Origin 2000: logon with `baseio-preset=io6g`. Two-node Origin 2000: logon on one CPU; the second node's CPU is not yet used, because it needs a boot-master choice and node numbering ([origint notebook](notebooks/origint.md)) |
+| Origin 300/350, Tezro (IP35) | met: node 0 RAM at 0 | no | plausible, single node | Design written, unreviewed ([IP35 design](designs/ip35-nt-platform.md)) |
+| Octane (IP30), Indigo2 R10000 (IP28) | not met: RAM starts at 0x20000000 | no | out, unless an emulator-only wider low alias is accepted ([Octane study](research/octane-memory-escape.md)) | Design written, unreviewed. It needs an owner decision on the emulator-only alias ([Octane design](designs/octane-nt-platform.md)) |
+| Indigo2 R8000 (IP26) | ARC needs an R3000- or R4000-class CPU | n/a | out | n/a |
 
 ### O2
 
@@ -152,10 +152,12 @@ the PROM's own flip routine. A load-time patch of 3 reset-path words then
 lets a little-endian program run, with RAM intact
 ([spike note](research/spike-indy-endian-iris.md)).
 
-The blocker is RAM placement. NT's loader must sit at physical 6 MiB. The
-MC's bank base can name 0, but its address map gives that region to the
-512 KiB alias and EISA memory, and no source says which decode wins. The
-stock PROM never places a bank there.
+RAM placement is still open on hardware. NT's loader must sit at physical
+6 MiB. On iris a big-endian stub moves a bank to physical 0 and osloader runs
+at 0x600000 ([windy notebook](notebooks/windy.md)), but that is model
+behaviour. The MC's address map gives the low region to the 512 KiB alias and
+EISA memory, and no source says which decode wins. The stock PROM never
+places a bank there.
 
 ### Origin families (IP27, IP35)
 
@@ -169,8 +171,9 @@ needs, and the R10000 manual says a 32-bit kernel may set them
 What remains is the usual list: byte order, a HAL that maps devices through
 the TLB, chip models that handle a little-endian CPU, and drivers. No NT
 MIPS drivers exist for the IOC3, IOC4, ISP12160 or BCM5701. The Bridge chip
-has a documented little-endian mode, which our model stores but ignores.
-NT would run on node 0 only.
+has a documented little-endian mode. QEMU models it (landed as 3cbbfca1e46
+on `sgi-origami`), and NT boots from disk through it
+([origint notebook](notebooks/origint.md)). NT would run on node 0 only.
 
 ### Octane and R10000 Indigo2 (IP30, IP28)
 
@@ -345,10 +348,21 @@ Done, with notes in [the research directory](research/):
 
 ## Work in flight
 
+Status on 2026-11-23:
+
+- **PROM rebuild.** The O2 PROM rewrite has 53 of 91 modules. Its serial
+  transcript and device requests match stock's, and its graphical menu's
+  screendump is identical ([prom notebook](notebooks/prom.md)).
+- **Designs.** Eight designs are written and indexed in
+  [docs/README.md](README.md). The IP35, Octane and Indigo (IP20) designs
+  are unreviewed. The Octane design needs an owner decision on an
+  emulator-only low-memory alias.
+- **CI is parked.** Builds go through `tools/build`.
+
 | Work | Owner | Blocks |
 |---|---|---|
 | shoji's GitHub mirror, an earlier issue | owner | the mirror only |
-| Windy (Indy/Indigo2): design, WD33C93 SCSI miniport and shared NT bindings crate, then Seeq Ethernet | sgint agents | the third port |
+| Windy (Indy/Indigo2): desktop reached; Seeq Ethernet remains | sgint agents | the third port |
 | R5000 in QEMU's `o2` machine, on the O2 completion branch (QEMU an earlier change, Launcher an earlier change) | O2 model session | the primary verification target |
 | deterministic runs, access trace and frame hash in iris | onyx2-iris | the second target and Indy work |
 | renewed review of the rewritten pipeline design | graphics-arch and an independent reviewer | milestone 1 starting |
@@ -359,8 +373,9 @@ Done, with notes in [the research directory](research/):
    manual page, qtests and review.
 2. Building windo2: the HAL, drivers and install path designed in
    [the windo2 platform design](designs/windo2-nt-platform.md)
-   (unreviewed). Stock `aic78xx.sys` is the first SCSI choice. PS/2, serial,
-   GBE display and Ethernet drivers are new. Install is from an OEM floppy.
+   (unreviewed). The HAL reaches STOP 0x7B on the O2 model. Stock
+   `aic78xx.sys` is the first SCSI choice. PS/2, serial, GBE display and
+   Ethernet drivers are new. Install is from an OEM floppy.
 3. QEMU's O2 accepts one SCSI device, and NT setup needs a disk and a CD
    at once. The O2 model session has it in its standard-options work, with
    the MACE audio status-bit question. Nobody else patches `o2.c` or

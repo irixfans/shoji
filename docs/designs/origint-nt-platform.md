@@ -306,7 +306,8 @@ word (bits 27:24 name the failing port; **inferred**, its datasheet has suspende
 
 - **Start.** `HalStartNextProcessor` follows the NEC code: find a restart block with ProcessorReady set and ProcessorStart
   clear, fill its save area, set ProcessorStart (**observed**, halr98b reading 3.1). The shim parks CPU B on that block and
-  leaves `PI_CPU_ENABLE_B` alone: a released CPU would start at the big-endian reset vector.
+  leaves `PI_CPU_ENABLE_B` alone: a released CPU would start at the big-endian reset vector. (Built on devarc: QEMU starts both
+  CPUs at the reset vector and devarc parks the second on its block; see the notebook entry on the multiprocessor kernel.)
 - **Identity and IPI.** CPU slice from `PI_CPU_NUM` (`+0x20`, 0 for A: **observed**, spike); Count/Compare per CPU on its own
   IP7; `KeUpdateRunTime` on CPU B, `KeUpdateSystemTime` on A. `HalRequestIpi(mask)` writes level 64 or 65 (bank 1, unmasked
   only on the target) through `PI_INT_PEND_MOD`; the handler clears it and calls `KeIpiInterrupt`, as Linux does with its own
