@@ -9,6 +9,9 @@ o2 = []
 ip27 = []
 # Indy (IP24) on iris, behind SGI's PROM and a big-endian stub; see stub/.
 ip22 = []
+# The Bridge answers registers at the slot offset in natural byte order (QEMU's little-endian
+# Bridge mode), not the big-endian lanes the Origin 200 spike branch keeps.
+bridge-le = []
 # Log every call instead of throttling the busy ones.
 trace-all = []
 # Call the vector like a loaded program before booting.

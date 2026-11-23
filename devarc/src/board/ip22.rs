@@ -292,6 +292,8 @@ fn config() -> u32 {
 
 // The R4400 model's primary caches: 16 KiB each, 16-byte lines.
 const CACHE: u32 = cache_key(16 << 10, 16);
+// ... and the secondary cache of the R4400SC model: 1 MiB, 128-byte lines (Config.SB 3).
+const SECONDARY: u32 = cache_key(SC_BYTES, 128);
 const IO: u32 = INPUT | OUTPUT;
 
 static SCSI_CFG: [u8; 84] = resource_list(
@@ -316,14 +318,16 @@ pub static TREE: &[Spec] = &[
     node(1, CACHE_CLASS, PRIMARY_ICACHE, 0, CACHE, "\0", &[]),
     node(1, CACHE_CLASS, PRIMARY_DCACHE, 0, CACHE, "\0", &[]),
     node(1, PROCESSOR, FPU, 0, 0, "MIPS-R4400FPC\0", &[]),
+    // The loader reads this into the PCR: Config has the line size but not the size.
+    node(1, CACHE_CLASS, SECONDARY_CACHE, 0, SECONDARY, "\0", &[]),
     node(0, ADAPTER, SCSI_ADAPTER, 0, 0, "WD33C93\0", &SCSI_CFG),
-    node(5, CONTROLLER, DISK_CONTROLLER, IO, 2, "\0", &[]),
-    node(6, PERIPHERAL, DISK_PERIPHERAL, IO, 0, "DEVARC-RAMDISK\0", &[]),
+    node(6, CONTROLLER, DISK_CONTROLLER, IO, 2, "\0", &[]),
+    node(7, PERIPHERAL, DISK_PERIPHERAL, IO, 0, "DEVARC-RAMDISK\0", &[]),
     // The IOC's devices sit on a multifunction adapter, where i8042prt looks for them.
     node(0, ADAPTER, MULTI_ADAPTER, 0, 0, "IP22-Internal Bus\0", &[]),
-    node(8, CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "pckbd\0", &KBD_CFG),
-    node(9, PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED\0", &[]),
-    node(8, CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "pcms\0", &MOUSE_CFG),
-    node(11, PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE\0", &[]),
-    node(8, CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "scc\0", &SERIAL_CFG),
+    node(9, CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "pckbd\0", &KBD_CFG),
+    node(10, PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED\0", &[]),
+    node(9, CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "pcms\0", &MOUSE_CFG),
+    node(12, PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE\0", &[]),
+    node(9, CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "scc\0", &SERIAL_CFG),
 ];

@@ -18,6 +18,7 @@ pub const CPU: u32 = 1;
 pub const FPU: u32 = 2;
 pub const PRIMARY_ICACHE: u32 = 3;
 pub const PRIMARY_DCACHE: u32 = 4;
+pub const SECONDARY_CACHE: u32 = 7;
 pub const SCSI_ADAPTER: u32 = 10;
 pub const MULTI_ADAPTER: u32 = 12;
 pub const DISK_CONTROLLER: u32 = 13;

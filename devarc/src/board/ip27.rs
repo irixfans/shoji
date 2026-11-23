@@ -26,6 +26,12 @@ const BRIDGE_PHYS: u32 = 0x0800_0000;
 const VA_BRIDGE: u32 = 0xc200_0000;
 const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
+/// With the Bridge in little-endian system mode the model's byte registers are at the address
+/// XOR 3 (measured: a store at UART+3 reached register 0). The spike branch needs none.
+const UART_XOR: u32 = if BRIDGE_LE { 3 } else { 0 };
+const fn reg(n: u32) -> u32 {
+    UART + (n ^ UART_XOR)
+}
 
 /// One 16 MiB I/O page pair: EntryLo0 with the I/O bit (62) and the uncached
 /// attribute, EntryLo1 invalid. `dmtc0` works with KX clear.
@@ -54,58 +60,70 @@ unsafe fn map_io(index: u32, va: u32, pa: u32) {
     }
 }
 
-/// A Bridge register or PCI configuration dword: the model keeps the bytes of
-/// the big-endian lane, so the value goes in swapped.
+/// QEMU's Bridge with the little-endian system mode change answers 32-bit registers at the
+/// slot's own offset in natural byte order. The Origin 200 spike branch predates it: registers
+/// at slot offset 4, byte-swapped. Build with feature `bridge-le` for the former.
+const BRIDGE_LE: bool = cfg!(feature = "bridge-le");
+const REG_LANE: u32 = if BRIDGE_LE { 0 } else { 4 };
+
+fn word(v: u32) -> u32 {
+    if BRIDGE_LE { v } else { v.swap_bytes() }
+}
+
+/// A Bridge register or PCI configuration dword, in the model's byte order.
 unsafe fn bridge32(off: u32, v: u32) {
-    unsafe { write_volatile((VA_BRIDGE + off) as *mut u32, v.swap_bytes()) };
+    unsafe { write_volatile((VA_BRIDGE + off) as *mut u32, word(v)) };
 }
 
 /// What the hand-off stage owes the HAL: Bridge in default system mode (Control bit 9, SYS_END,
-/// clear) and no device swapping bytes (Device register bits 20, 19 and 13).
+/// clear) and no device swapping bytes (Device register bits 20, 19 and 13). The Bridge comes out
+/// of reset in big-endian system mode, so this runs first and with the big-endian lanes
+/// (registers at slot offset 4, byte-swapped); once SYS_END is clear a little-endian model
+/// answers at the slot offset in natural order, which [`bridge32`] uses under `bridge-le`.
 unsafe fn hand_off_bridge() {
     const SYS_END: u32 = 1 << 9;
     const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
-    unsafe {
-        let ctl = read_volatile((VA_BRIDGE + 0x20 + 4) as *const u32).swap_bytes();
-        bridge32(0x20 + 4, ctl & !SYS_END);
-        for dev in 0..8 {
-            let at = 0x200 + 8 * dev + 4;
-            let v = read_volatile((VA_BRIDGE + at) as *const u32).swap_bytes();
-            if v & DEV_SWAPS != 0 {
-                bridge32(at, v & !DEV_SWAPS);
-            }
+    let rd = |at: u32| unsafe { read_volatile((VA_BRIDGE + at + 4) as *const u32).swap_bytes() };
+    let wr = |at: u32, v: u32| unsafe { write_volatile((VA_BRIDGE + at + 4) as *mut u32, v.swap_bytes()) };
+    for dev in 0..8 {
+        let at = 0x200 + 8 * dev;
+        let v = rd(at);
+        if v & DEV_SWAPS != 0 {
+            wr(at, v & !DEV_SWAPS);
         }
     }
+    // last: from here on a little-endian model answers at the other lanes
+    wr(0x20, rd(0x20) & !SYS_END);
 }
 
 pub fn init() {
     unsafe {
         map_io(0, VA_BRIDGE, BRIDGE_PHYS);
+        hand_off_bridge();
         let cfg2 = 0x2_0000 + 2 * 0x1000;
         bridge32(cfg2 + 0x10, 0x1000_0000); // IOC3 BAR0
         bridge32(cfg2 + 0x04, 0x6); // memory and bus master
-        bridge32(0x200 + 8 * 2 + 4, 0x1100); // Bridge device(2) window
-        bridge32(0x80 + 4, 0); // direct map
+        bridge32(0x200 + 8 * 2 + REG_LANE, 0x1100); // Bridge device(2) window
+        bridge32(0x80 + REG_LANE, 0); // direct map
         bridge32(IOC3_WIN + 0x28, 0x0007_ae5e); // IOC3 chip control
-        write_volatile((UART + 3) as *mut u8, 0x03); // 8N1
-        hand_off_bridge();
+        write_volatile(reg(3) as *mut u8, 0x03); // 8N1
     }
 }
 
 pub fn put(b: u8) {
     unsafe {
-        while read_volatile((UART + 5) as *const u8) & 0x20 == 0 {}
-        write_volatile(UART as *mut u8, b);
+        while read_volatile(reg(5) as *const u8) & 0x20 == 0 {}
+        write_volatile(reg(0) as *mut u8, b);
     }
 }
 
 pub fn rx_ready() -> bool {
-    unsafe { read_volatile((UART + 5) as *const u8) & 1 != 0 }
+    unsafe { read_volatile(reg(5) as *const u8) & 1 != 0 }
 }
 
 pub fn get_blocking() -> u8 {
     while !rx_ready() {}
-    unsafe { read_volatile(UART as *const u8) }
+    unsafe { read_volatile(reg(0) as *const u8) }
 }
 
 pub fn cpu_name() -> &'static str {
@@ -121,13 +139,15 @@ const IO: u32 = INPUT | OUTPUT;
 
 /// The platform block the HAL reads from the system node: a partial resource list (version 1,
 /// revision 2) with one device-specific descriptor whose data is OrigiNT's platform words:
-/// version 1, board 1 (Origin 200), Bridge widget 8, Hub widget 0, nasid 0, one CPU slice,
-/// IOC3 interrupt pin 3, IOC3 device 2.
-const fn platform_config() -> [u8; 56] {
-    let words: [u32; 14] = [0x0002_0001, 1, 0x0000_0005, 32, 0, 0, 1, 1, 8, 0, 0, 1, 3, 2];
-    let mut b = [0u8; 56];
+/// version 2, board 1 (Origin 200), Bridge widget 8, Hub widget 0, nasid 0, one CPU slice,
+/// IOC3 interrupt pin 3, IOC3 device 2 and the mask of device slots holding a card. A real
+/// loader probes the slots (an empty one answers a configuration read with a bus error); this
+/// one knows the model's base machine: two ISP1040s and the IOC3 at devices 0 to 2.
+const fn platform_config() -> [u8; 60] {
+    let words: [u32; 15] = [0x0002_0001, 1, 0x0000_0005, 36, 0, 0, 2, 1, 8, 0, 0, 1, 3, 2, 0b0000_0111];
+    let mut b = [0u8; 60];
     let mut i = 0;
-    while i < 14 {
+    while i < 15 {
         let w = words[i].to_le_bytes();
         b[4 * i] = w[0];
         b[4 * i + 1] = w[1];
@@ -138,7 +158,7 @@ const fn platform_config() -> [u8; 56] {
     b
 }
 
-static PLATFORM_CFG: [u8; 56] = platform_config();
+static PLATFORM_CFG: [u8; 60] = platform_config();
 static SERIAL_CFG: [u8; 64] = serial_config(0xc2620178, 4, 0x19, 0x0040_9980);
 
 pub static TREE: &[Spec] = &[
@@ -151,4 +171,7 @@ pub static TREE: &[Spec] = &[
     node(5, CONTROLLER, DISK_CONTROLLER, IO, 0, "RAMDISK-CTL\0", &[]),
     node(6, PERIPHERAL, DISK_PERIPHERAL, IO, 0, "DEVARC-RAMDISK\0", &[]),
     node(5, CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART\0", &SERIAL_CFG),
+    // NT's IoQueryDeviceDescription finds the PCI bus in the registry copy of this tree, and
+    // scsiport looks for its adapters through it: without the node a PCI miniport is never asked.
+    node(0, ADAPTER, MULTI_ADAPTER, 0, 0, "PCI\0", &[]),
 ];
