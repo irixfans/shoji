@@ -1,0 +1,39 @@
+# shoji
+
+Windows NT 4.0 for MIPS on Silicon Graphics machines: the firmware, HALs and
+drivers NT needs to boot on hardware it never shipped for.
+
+SGI machines boot big-endian through SGI's ARCS PROM. NT for MIPS needs a
+little-endian CPU, Microsoft's ARC firmware interface, and a HAL for the
+machine. shoji provides those pieces. The firmware is a clean-room
+little-endian rebuild of SGI's PROM behaviour that presents the ARC interface
+NT's loaders use.
+
+Work starts on emulated machines: QEMU's SGI models and the iris emulator.
+
+## Layout
+
+Each machine port lives in its own directory as its code lands:
+
+| Port | Machine |
+|---|---|
+| `windo2` | O2 (IP32) |
+| `windy` | Indy and Indigo2 (IP24, IP22) |
+| `windigo` | Indigo (IP20) |
+
+`tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
+compiler exists, so clang compiles for mipsel, `elf2coff.py` rewrites its ELF
+objects as Microsoft MIPS COFF, and the NT 3.5 SDK's `LINK32.EXE` links them
+under Wine. The kits are not in this repository. Point `NT_KITS` at a mirror
+that holds them and run:
+
+```sh
+NT_KITS=/path/to/mirror tools/toolchain/build-all.sh "$(mktemp -d)"
+```
+
+`extract.sh` lists the kit paths it expects under the mirror. Whether NT 4.0
+loads what this route builds is not yet tested.
+
+## Licence
+
+BSD 3-Clause. See [LICENSE](LICENSE).
