@@ -4,7 +4,9 @@ use crate::cpu::Global;
 use crate::mem::{rd32, wr32};
 
 pub const SIGNATURE: u32 = 0x4254_5352;
-const WORDS: usize = 12;
+const WORDS: usize = 16;
+/// ARC header words before the save area; the save area is the rest.
+const HEADER_WORDS: usize = 10;
 pub const MAX_CPUS: usize = 4;
 const BLOCK_BYTES: u32 = (WORDS * 4) as u32;
 
@@ -26,9 +28,8 @@ pub fn chain(i: usize, id: u32, ready: bool) {
     b[6] = id;
     b[7] = if ready { 0x40 } else { 0 }; // BootStatus: ProcessorReady
     b[8] = 0;
-    b[9] = 0; // SaveAreaLength
-    b[10] = 0;
-    b[11] = 0;
+    b[9] = ((WORDS - HEADER_WORDS) * 4) as u32; // SaveAreaLength
+    // save area: word 0 is a0 and word 1 the entry address of a processor being started
     let sum = b.iter().fold(0u32, |s, w| s.wrapping_add(*w));
     b[8] = sum.wrapping_neg();
     if i > 0 {

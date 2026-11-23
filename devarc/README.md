@@ -31,7 +31,9 @@ at the missing hive.
 QEMU needs the O2 little-endian spike branch for `o2`. The IP27 boards run on
 `sgi-origami`: `run-qemu.py` starts the machine stopped and sets `x-cpu-byte-order little`
 (QEMU's `ip27.rst`, "Changing the processors' byte order"), so the flash image runs little-endian
-from the reset vector; `x-restart-entry` stays 0.
+from the reset vector; `x-restart-entry` stays 0. With `DEVARC_SMP=2` a second processor reads PI_CPU_NUM in
+the reset stub, parks on its ARC restart block and starts when the HAL sets ProcessorStart there: it takes `a0` and
+the entry address from the first two words of the block's save area.
 The RAM disk goes at physical 0x4000000 through QEMU's `-device loader`.
 
 ## Indy

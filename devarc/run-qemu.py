@@ -76,7 +76,7 @@ def main():
                    "-accel", "tcg,thread=single"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
-            cmd = [qemu, "-M", machine, "-m", "128M", "-smp", os.environ.get("DEVARC_SMP", "1"),
+            cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M"), "-smp", os.environ.get("DEVARC_SMP", "1"),
                    "-bios", flash, "-S"]
             if cpu:
                 cmd += ["-cpu", cpu]

@@ -13,6 +13,11 @@ const STATUS_HI: u32 = 0x2000;
 #[cfg(not(feature = "ip22"))]
 const STATUS_HI: u32 = 0x2040;
 
+#[cfg(feature = "ip27")]
+const IP27: u32 = 1;
+#[cfg(not(feature = "ip27"))]
+const IP27: u32 = 0;
+
 global_asm!(
     ".set noreorder",
     ".section .text.reset,\"ax\"",
@@ -21,6 +26,25 @@ global_asm!(
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",
+    // IP27: a processor whose PI_CPU_NUM is not 0 parks instead of running the loader
+    // (the Hub register is read through the KX window, 0x9200_0000_0000_0000 | pa)
+    ".if {ip27}",
+    "  .set mips3",
+    "  lui $9, 0x2040",
+    "  ori $9, $9, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0100",
+    "  ori $11, $11, 0x20",
+    "  or $10, $10, $11",
+    "  ld $12, 0($10)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  bnez $12, secondary",
+    "  nop",
+    ".endif",
     "  lui $29, 0xa006",
     "  lui $9, %hi(__bss_start)",
     "  addiu $9, $9, %lo(__bss_start)",
@@ -34,6 +58,39 @@ global_asm!(
     "  addiu $9, $9, 4",
     "2: j fw_main",
     "  nop",
+    // Wait for the SPB's restart blocks, take the second, mark it ready and wait for the HAL to
+    // set ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the
+    // save area and jumps there with interrupts off, in kernel mode with the FPU on.
+    ".if {ip27}",
+    "secondary:",
+    "  lui $9, 0xa000",
+    "  ori $9, $9, 0x1000",
+    "  lw $10, 0($9)",
+    "  lui $11, 0x5343",
+    "  ori $11, $11, 0x5241",
+    "  bne $10, $11, secondary",
+    "  nop",
+    "  lw $10, 12($9)",
+    "  beqz $10, secondary",
+    "  nop",
+    "  lw $10, 12($10)",
+    "  beqz $10, secondary",
+    "  nop",
+    "  lw $11, 28($10)",
+    "  ori $11, $11, 0x40",
+    "  sw $11, 28($10)",
+    "3: lw $11, 28($10)",
+    "  andi $11, $11, 0x100",
+    "  beqz $11, 3b",
+    "  nop",
+    "  lw $4, 40($10)",
+    "  lw $9, 44($10)",
+    "  lui $8, 0x2000",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $9",
+    "  nop",
+    ".endif",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
@@ -48,6 +105,7 @@ global_asm!(
     "  lui $29, 0xa005",
     ".text",
     status = const STATUS_HI,
+    ip27 = const IP27,
 );
 
 #[unsafe(no_mangle)]

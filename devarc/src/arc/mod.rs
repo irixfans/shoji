@@ -63,7 +63,9 @@ fn install_vector() {
 }
 
 fn install_spb() {
-    restart::chain(0, 0, true);
+    restart::chain(0, 0, false);
+    #[cfg(feature = "ip27")]
+    restart::chain(1, 1, false);
     unsafe {
         wr32(SPB, 0x5343_5241); // "ARCS" in little-endian memory
         wr32(SPB + 0x04, 0x48);
