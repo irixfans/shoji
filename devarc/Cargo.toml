@@ -12,6 +12,14 @@ ip22 = []
 # The Bridge answers registers at the slot offset in natural byte order (QEMU's little-endian
 # Bridge mode), not the big-endian lanes the Origin 200 spike branch keeps.
 bridge-le = []
+# With ip22: a display controller node for the Newport the iris run has (not headless).
+newport = []
+# A PCI display card (QEMU's VGA or bochs-display) in option slot 5: the loader gives it
+# memory and I/O decode, which a PROM does for the console display, and tells the HAL it is there.
+display5 = []
+# QEMU's one-node Origin 2000: the BaseIO Bridge is behind a Crossbow and its DMA and
+# interrupts must name the Hub's Crossbow widget (9), not widget 0.
+origin2000 = []
 # Log every call instead of throttling the busy ones.
 trace-all = []
 # Call the vector like a loaded program before booting.

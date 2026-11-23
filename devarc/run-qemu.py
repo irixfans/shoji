@@ -7,9 +7,10 @@
 
     run-qemu.py o2|ip27 QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
 
-O2 needs the register-test profile, which QEMU only allows under qtest, so the
-O2 command line carries a qtest socket nobody talks to. The disk image lands in
-RAM through the generic loader device.
+The O2 runs the product profile (R5000 module, 1 GiB) and devarc programs the CRIME
+banks itself. The disk image lands in RAM through the generic loader device.
+
+DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way.
 """
 import os
 import subprocess
@@ -17,7 +18,7 @@ import sys
 import tempfile
 import time
 
-DISK_AT = 0x4000000  # RAMDISK_PHYS in both board files
+DISK_AT = {"o2": 0xdfc000, "ip27": 0x4000000}  # RAMDISK_PHYS in the board files
 
 
 def monitor(path, cmd):
@@ -41,17 +42,23 @@ def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
     cpu = sys.argv[7] if len(sys.argv) > 7 else None
-    loader = ["-device", f"loader,file={disk},addr={DISK_AT:#x},force-raw=on"]
+    loader = ["-device", f"loader,file={disk},addr={DISK_AT[board]:#x},force-raw=on"]
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
         if board == "o2":
+            # The product profile: the R5000 module, 1 GiB and a stated flash state. Its flash
+            # part wants the whole 512 KiB image, so pad ours.
+            full = f"{d}/flash-full.bin"
+            open(full, "wb").write(open(flash, "rb").read().ljust(524288, b"\xee"))
             cmd = [qemu, "-M",
-                   f"o2,register-test-profile=on,password-clear-input=0,rom-image={flash},"
-                   "rom-size=524288,rom-offset=0,rom-pad-byte=238,x-little-endian=on",
-                   "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5", "-m", "128M",
-                   "-qtest", f"unix:{d}/qt,server=on,wait=off", "-qtest-log", "/dev/null",
+                   f"o2,password-clear-input=0,rom-image={full},rom-size=524288,rom-offset=0,"
+                   "rom-pad-byte=238,rom-at29c040a-protection=disabled,"
+                   "rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,"
+                   "emu-id=42,processor=r5000-200mhz-1mb,x-little-endian=on",
+                   "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5", "-m", "1G",
                    "-accel", "tcg,thread=single"]
         else:
-            cmd = [qemu, "-M", "origin200,x-little-endian=on", "-m", "128M", "-smp", "1",
+            machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
+            cmd = [qemu, "-M", f"{machine},x-little-endian=on", "-m", "128M", "-smp", "1",
                    "-bios", flash]
             if cpu:
                 cmd += ["-cpu", cpu]
@@ -76,7 +83,14 @@ def main():
                 c.sendall(text.encode().decode("unicode_escape").encode())
                 time.sleep(max(secs - float(delay), 0))
             else:
-                time.sleep(secs)
+                # DEVARC_SHOTS="SECONDS:PATH,...": a screendump at each time, then the usual wait
+                t0 = time.time()
+                for shot in sorted(os.environ.get("DEVARC_SHOTS", "").split(","), key=lambda x: float((x or "0:").split(":")[0])):
+                    if shot:
+                        at, path = shot.split(":", 1)
+                        time.sleep(max(float(at) - (time.time() - t0), 0))
+                        monitor(mon, "screendump " + path)
+                time.sleep(max(secs - (time.time() - t0), 0))
             regs = monitor(mon, "info registers")
             for extra in os.environ.get("DEVARC_HMP", "").split(";"):
                 if extra:

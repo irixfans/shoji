@@ -12,9 +12,17 @@ mkvh made from stub.elf, layer-ip22.bin and ramdisk.img. The script types the
 PROM's menu choices and `boot -f dksc(0,1,8)stub`, then watches the console.
 IRIS must be the iris branch with the little-endian CPU mode. DEVARC_MON is a
 list of monitor commands (";" separated), their output in SERIAL.LOG.mon; they
-run at the end, or as soon as the console shows DEVARC_AT.
+run at the end, or as soon as the console shows DEVARC_AT, after which the run goes
+on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts them N seconds
+after the start instead, and two of them are the script's own: `wait N` sleeps N seconds and
+`shot FILE` saves the screen (with DEVARC_SHOT set), so a guest with no serial output can be
+driven by the clock. DEVARC_DISK names a raw disk
+attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes.
+DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
+saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 """
 import os
+import json
 import socket
 import subprocess
 import sys
@@ -22,15 +30,37 @@ import tempfile
 import threading
 import time
 
-CONFIG = """headless = true
-no_audio = true
+CONFIG = """headless = {headless}
+{ci}no_audio = true
 banks = [128, 128, 128, 64]
 serial_socket_b = "{sock}"
 serial_log = "{log}"
 [scsi.1]
 path = "{vh}"
 cdrom = false
+{extra}"""
+
+CI = """ci = true
+ci_socket = "{sock}"
 """
+
+DISK = """[scsi.2]
+path = "{disk}"
+overlay = true
+"""
+
+
+def ci_call(path, req):
+    """One request on iris's CI socket; the socket appears a moment after the serial one."""
+    for _ in range(100):
+        if os.path.exists(path):
+            break
+        time.sleep(0.1)
+    c = socket.socket(socket.AF_UNIX)
+    c.settimeout(30)
+    c.connect(path)
+    c.sendall(json.dumps(req).encode() + b"\n")
+    return c.makefile().readline().strip()
 
 
 def main():
@@ -41,7 +71,11 @@ def main():
         cfg = f"{d}/iris.toml"
         if os.path.exists(log):
             os.unlink(log)
-        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh))
+        disk = os.environ.get("DEVARC_DISK")
+        extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
+        shot = os.environ.get("DEVARC_SHOT")
+        ci = CI.format(sock=f"{d}/ci") if shot else ""
+        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, headless="false" if shot else "true", ci=ci))
         env = dict(os.environ, IRIS_SPIKE_LE_LANES="1", IRIS_SPIKE_PROM_PATCH=f"{out}/prom-patch.txt")
         mport = 18000 + os.getpid() % 1000
         p = subprocess.Popen([iris, "--config", cfg, "--machine", "indy_ip24", "--clock-fixed-mhz", "75",
@@ -61,13 +95,19 @@ def main():
                 if os.path.exists(sock):
                     break
                 time.sleep(0.1)
+            if shot:  # --ci parks the CPU until told to start
+                ci_call(f"{d}/ci", {"cmd": "start"})
             c = socket.socket(socket.AF_UNIX)
             c.connect(sock)
             c.settimeout(0.5)
             seen = b""
             typed = 0
-            end = time.time() + secs
+            start = time.time()
+            end = start + secs
+            after = float(os.environ.get("DEVARC_AFTER", 0))
             while time.time() < end:
+                if after and time.time() > start + after:
+                    break
                 try:
                     seen += c.recv(65536)
                 except OSError:
@@ -85,6 +125,18 @@ def main():
                 m = socket.create_connection(("127.0.0.1", mport), timeout=5)
                 text = b""
                 for cmd in os.environ["DEVARC_MON"].split(";"):
+                    if cmd.startswith("wait "):
+                        # keep draining the monitor: a debug flag can flood its socket
+                        m.settimeout(0.5)
+                        for _ in range(int(float(cmd[5:]) * 2)):
+                            try:
+                                text += m.recv(1 << 20)
+                            except OSError:
+                                pass
+                        continue
+                    if cmd.startswith("shot "):
+                        print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(cmd[5:])}}))
+                        continue
                     m.sendall(cmd.encode() + b"\n")
                     time.sleep(1)
                     try:
@@ -92,6 +144,12 @@ def main():
                     except OSError:
                         pass
                 open(log + ".mon", "wb").write(text)
+                until = os.environ.get("DEVARC_UNTIL", "").encode()
+                # the log file is the record: the socket may have been dropped while nobody read it
+                while until and until not in open(log, "rb").read() and time.time() < end:
+                    time.sleep(0.5)
+            if shot:
+                print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(shot)}}))
         finally:
             p.kill()
             p.wait()

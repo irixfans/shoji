@@ -25,6 +25,16 @@ pub const BOOT_DEV: &str = "scsi(0)disk(2)rdisk(0)";
 /// The layer's image, stacks and the pages below stay out of NT's free memory:
 /// a restart re-enters the layer, and the HAL reads them.
 pub const PERMANENT_PAGES: (u32, u32) = (0x20, 0x64);
+/// The display miniport's shadow frame (1280x1024, one byte a pixel), kept out of NT's free memory.
+/// `MmMapVideoDisplay` maps in 1 MiB TLB pages and rounds the base down to one, so the shadow
+/// starts on a 1 MiB boundary and the 2 MiB pair behind it is reserved.
+#[cfg(feature = "newport")]
+pub const SHADOW_BYTES: u32 = 1280 * 1024;
+#[cfg(feature = "newport")]
+pub const SHADOW_RESERVE: u32 = 2 << 20;
+#[cfg(not(feature = "newport"))]
+pub const SHADOW_RESERVE: u32 = 0;
+pub const SHADOW_PHYS: u32 = RAM_BYTES - SHADOW_RESERVE;
 /// The R4400SC's secondary cache, 1 MiB in the iris model; the line comes from Config.SB.
 const SC_BYTES: u32 = 1 << 20;
 /// Config.SC set means no secondary cache.
@@ -109,6 +119,11 @@ unsafe fn index_all<const OP: u32>(size: u32, line: u32) {
 
 /// ARC FlushAllCaches: write back the primary D-cache and invalidate the I-cache
 /// by index, so what the loaders stored through KSEG0 is what the kernel runs.
+/// No memory setup of its own to check.
+pub fn memory_ok() -> bool {
+    true
+}
+
 pub fn flush_caches() {
     let cfg = config();
     unsafe {
@@ -312,6 +327,11 @@ static SERIAL_CFG: [u8; 80] = resource_list(
     [0x0002_0001, 10_000_000], // version, the IOC's default serial clock in Hz
 );
 
+/// Display data (design 5.6): version, REX3 base, width, height, bits per pixel, bitplanes, the
+/// XMAP9 mode in use (not read), shadow base and size.
+#[cfg(feature = "newport")]
+static DISPLAY_CFG: [u8; 60] = resource_list([], [1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES]);
+
 pub static TREE: &[Spec] = &[
     node(-1, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP22\0", &[]),
     node(0, PROCESSOR, CPU, 0, 0, "MIPS-R4400\0", &[]),
@@ -330,4 +350,7 @@ pub static TREE: &[Spec] = &[
     node(9, CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "pcms\0", &MOUSE_CFG),
     node(12, PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE\0", &[]),
     node(9, CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "scc\0", &SERIAL_CFG),
+    #[cfg(feature = "newport")]
+    // IoQueryDeviceDescription finds a controller only under the bus adapter, as on the Jazz trace.
+    node(9, CONTROLLER, 19, CONSOLE_OUT | OUTPUT, 0, "Newport\0", &DISPLAY_CFG),
 ];

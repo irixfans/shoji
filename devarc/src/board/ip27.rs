@@ -5,7 +5,7 @@ use crate::tree::*;
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
 
-pub const NAME: &str = "Origin 200 (IP27)";
+pub const NAME: &str = if cfg!(feature = "origin2000") { "Origin 2000 (IP27)" } else { "Origin 200 (IP27)" };
 pub const RAM_BYTES: u32 = 128 << 20;
 pub const RAMDISK_PHYS: u32 = 0x0400_0000;
 /// CP0 Count runs at half the 180 MHz CPU clock in the model (measured against the Hub RT
@@ -15,12 +15,18 @@ pub const COUNT_HZ: u32 = 90_000_000;
 pub const BOOT_DEV: &str = "multi(0)disk(0)rdisk(0)";
 /// Firmware pages that outlive the boot (none on this board).
 pub const PERMANENT_PAGES: (u32, u32) = (0, 0);
+pub const SHADOW_RESERVE: u32 = 0;
 
 /// Called once the tree and the environment exist.
 pub fn ready() {}
 
 /// ARC FlushAllCaches: nothing to write back, no cache is initialised here.
 pub fn flush_caches() {}
+
+/// No memory setup of its own to check.
+pub fn memory_ok() -> bool {
+    true
+}
 
 const BRIDGE_PHYS: u32 = 0x0800_0000;
 const VA_BRIDGE: u32 = 0xc200_0000;
@@ -104,9 +110,18 @@ pub fn init() {
         bridge32(cfg2 + 0x10, 0x1000_0000); // IOC3 BAR0
         bridge32(cfg2 + 0x04, 0x6); // memory and bus master
         bridge32(0x200 + 8 * 2 + REG_LANE, 0x1100); // Bridge device(2) window
-        bridge32(0x80 + REG_LANE, 0); // direct map
+        // direct map to the Hub; on an Origin 2000 the HAL fills in the Hub's widget
+        bridge32(0x80 + REG_LANE, if HUB_WIDGET == 0xff { 0 } else { HUB_WIDGET << 20 });
         bridge32(IOC3_WIN + 0x28, 0x0007_ae5e); // IOC3 chip control
         write_volatile(reg(3) as *mut u8, 0x03); // 8N1
+        if cfg!(feature = "display5") {
+            // Legacy VGA ports and 0xa0000 answer only with I/O and memory decode on; the
+            // frame buffer BAR (up to 4 MiB) and the register BAR go to free PCI memory.
+            let cfg5 = 0x2_0000 + 5 * 0x1000;
+            bridge32(cfg5 + 0x10, 0x0c00_0000);
+            bridge32(cfg5 + 0x18, 0x0c40_0000);
+            bridge32(cfg5 + 0x04, 0x7);
+        }
     }
 }
 
@@ -134,6 +149,16 @@ pub fn cpu_name() -> &'static str {
     }
 }
 
+/// Device slots holding a card: the base machine's, plus a display in slot 5 under `display5`.
+const SLOTS: u32 = if cfg!(feature = "display5") { 0b0010_0111 } else { 0b0000_0111 };
+/// The widget the Bridge's packets name to reach the Hub: any on a direct-attached Origin 200. On
+/// an Origin 2000 it is the Hub's Crossbow port (9 on QEMU's one-node deskside), which the HAL
+/// finds from the Crossbow's link status when the word says 0xff.
+const HUB_WIDGET: u32 = if cfg!(feature = "origin2000") { 0xff } else { 0 };
+/// Bridge pin of the IOC3's interrupt: 3 on the Origin 200's system board, 4 on a BaseIO.
+const IOC3_PIN: u32 = if cfg!(feature = "origin2000") { 4 } else { 3 };
+/// Platform block board kind: 1 Origin 200, 2 Origin 2000.
+const BOARD_KIND: u32 = if cfg!(feature = "origin2000") { 2 } else { 1 };
 const CACHE: u32 = cache_key(32 << 10, 32);
 const IO: u32 = INPUT | OUTPUT;
 
@@ -144,7 +169,7 @@ const IO: u32 = INPUT | OUTPUT;
 /// loader probes the slots (an empty one answers a configuration read with a bus error); this
 /// one knows the model's base machine: two ISP1040s and the IOC3 at devices 0 to 2.
 const fn platform_config() -> [u8; 60] {
-    let words: [u32; 15] = [0x0002_0001, 1, 0x0000_0005, 36, 0, 0, 2, 1, 8, 0, 0, 1, 3, 2, 0b0000_0111];
+    let words: [u32; 15] = [0x0002_0001, 1, 0x0000_0005, 36, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, 2, SLOTS];
     let mut b = [0u8; 60];
     let mut i = 0;
     while i < 15 {

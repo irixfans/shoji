@@ -1,5 +1,5 @@
 //! The ARC memory descriptor list, with ARC 1.2 type numbers.
-use crate::board::{PERMANENT_PAGES, RAMDISK_PHYS, RAM_BYTES};
+use crate::board::{PERMANENT_PAGES, RAMDISK_PHYS, RAM_BYTES, SHADOW_RESERVE};
 use crate::cpu::Global;
 use crate::disk;
 
@@ -71,7 +71,9 @@ pub fn rebuild(loaded: Option<(u32, u32)>) {
     }
     push(FREE_MEMORY, at, disk_lo);
     push(FIRMWARE_PERMANENT, disk_lo, disk_hi);
-    push(FREE_MEMORY, disk_hi, ram_end);
+    let shadow_lo = ram_end - (SHADOW_RESERVE >> 12);
+    push(FREE_MEMORY, disk_hi, shadow_lo);
+    push(FIRMWARE_PERMANENT, shadow_lo, ram_end);
 }
 
 pub fn next(cur: u32) -> u32 {

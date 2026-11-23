@@ -55,6 +55,7 @@ pub fn run() {
     let mut b = [0u8; 64];
     let (mut id, mut cnt) = (0u32, 0u32);
 
+    c.t("board memory decodes as programmed", crate::board::memory_ok());
     let comp = call1(15, on_disk(&mut b, b""));
     c.t("GetComponent names the RAM disk", comp != 0 && unsafe { rd32(comp + 4) } == 25);
     let ctl = call1(11, comp);
