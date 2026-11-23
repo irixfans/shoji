@@ -77,9 +77,14 @@ pub enum Under {
     Record(usize),
 }
 
+/// A record's third word: a display's probe, which hands out the display and, given a pointer,
+/// stores the display operations table there.
+pub type Probe = extern "C" fn(out: u32) -> u32;
+
 pub struct InstallRecord {
     pub routine: Installer,
     pub under: Under,
+    pub probe: Option<Probe>,
 }
 
 /// The serial driver's installer, with the calling convention the walker uses.
@@ -89,13 +94,25 @@ extern "C" fn serial_installer(parent: u32) {
 }
 
 /// The board's installers in SGI's order. The parts the boot to the first prompt does not need
-/// (the display, Ethernet, audio, keyboard, SCSI and PCI installers) are not rebuilt yet and
-/// are added here, with their tags, as they are.
+/// (Ethernet, audio, SCSI and PCI installers) are not rebuilt yet and are added here, with
+/// their tags, as they are.
 #[cfg(target_arch = "mips")]
-static INSTALL_RECORDS: [InstallRecord; 2] = [
-    InstallRecord { routine: crate::config_ip32::build_cpu_cache_memory, under: Under::Root },
-    InstallRecord { routine: serial_installer, under: Under::Root },
+static INSTALL_RECORDS: [InstallRecord; 4] = [
+    InstallRecord { routine: crate::config_ip32::build_cpu_cache_memory, under: Under::Root, probe: None },
+    InstallRecord {
+        routine: crate::gfx_crm_driver::install_crm_display,
+        under: Under::Root,
+        probe: Some(crate::gfx_crm_driver::display_probe),
+    },
+    InstallRecord { routine: serial_installer, under: Under::Root, probe: None },
+    InstallRecord { routine: crate::keyboard_ps2::install_ps2_nodes, under: Under::Root, probe: None },
 ];
+
+/// The install table, for the code that looks for a record's probe.
+#[cfg(target_arch = "mips")]
+pub fn install_records() -> &'static [InstallRecord] {
+    &INSTALL_RECORDS
+}
 
 /// Reset the tree, build the root, then run every installer: the table's, then the ones other
 /// installers queued, until none are left.

@@ -62,7 +62,7 @@ def main():
     for line in run(nm, elf).splitlines():
         parts = line.split()
         if len(parts) == 3:
-            syms[parts[2]] = int(parts[0], 16)
+            syms[parts[2]] = int(parts[0], 16) & 0xFFFFFFFF   # binutils 2.40 sign-extends
     word = lambda addr: struct.unpack(">I", image[addr - 0xBFC00000:addr - 0xBFC00000 + 4])[0]
     ok = syms.get("_start") == 0xBFC00000 and syms.get("reenter") == 0xBFC00100
     for slot, reason in SLOTS[rev].items():

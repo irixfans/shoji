@@ -3,7 +3,7 @@
 
     skipwin.py MODULES.json STOCK_TRACE [--helper MODULE]... [--lead MODULE]...
 
-A module the slice does not rebuild (slice `later` in the module map) still ran in the stock boot, and the
+A module the build does not rebuild (slice `later` in the module map; slices 1 and 2 are rebuilt) still ran in the stock boot, and the
 requests it made are not ours to match. They are not all issued from its own code: it calls shared helpers
 (a delay, a doubleword store, memset). So the stock trace is cut into windows from the first request
 made by omitted code to the last, and a window continues across the requests of the shared helpers
@@ -61,7 +61,7 @@ def main():
             return "L"
         if mod in helpers:
             return "H"
-        return "S" if sl != "1" else "K"
+        return "K" if sl in ("1", "2") else "S"
 
     windows, cur, uart = [], None, []
     with open(a.trace, encoding="utf-8") as f:

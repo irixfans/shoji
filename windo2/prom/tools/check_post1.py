@@ -50,7 +50,7 @@ def main():
     for line in run(nm, elf).splitlines():
         parts = line.split()
         if len(parts) == 3:
-            syms[parts[2]] = int(parts[0], 16)
+            syms[parts[2]] = int(parts[0], 16) & 0xFFFFFFFF   # binutils 2.40 sign-extends
     sections = {}
     for line in run(objdump, "-h", elf).splitlines():
         f = line.split()

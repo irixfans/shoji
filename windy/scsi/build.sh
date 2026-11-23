@@ -1,9 +1,9 @@
 #!/bin/sh
 # Runs inside the toolchain image with the scratch dir at /w (see tools/toolchain/ctr),
 # the kits unpacked in /w/kits by tools/toolchain/extract.sh, and this repository
-# checked out at /w/shoji. Builds /w/out/wdhpc3.sys and checks its shape.
+# mounted at /src. Builds /w/out/wdhpc3.sys and checks its shape.
 set -eu
-S=/w/shoji
+S=/src
 K=/w/kits
 LINKDIR=$K/win32sdk35/MSTOOLS/BIN/I386
 OUT=/w/out

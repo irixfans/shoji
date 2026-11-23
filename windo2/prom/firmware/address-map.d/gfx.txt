@@ -1,0 +1,50 @@
+# The graphical console: the CRM display driver, the terminal on the framebuffer, the console glue.
+# START END ITEM [note]; the format is address-map.txt's. Every stock routine of the three modules is rebuilt.
+# `~` marks a routine that is generic over `Hw` (the target's instance has no symbol of its own) or inlined; the last
+# four lines are routines the module map lists under power-off-reset that only touch the terminal's state.
+0x810200f0 0x810201a4 ~gfx_console_glue::gfx_console_glue_fn_0200f0,~gfx_console_glue::Mouse::push  mouse byte collector not run
+0x810201a4 0x810201f4 ~gfx_console_glue::gfx_console_glue_fn_0201a4  pointer device idle poll not run
+0x810201f4 0x8102028c ~gfx_console_glue::gfx_console_glue_fn_0201f4  open the pointer when the console is a display not run
+0x81020290 0x810202fc ~gfx_console_glue::gfx_console_glue_fn_020290
+0x8102f8a0 0x8102f8cc ~gfx_crm_driver::gfx_crm_driver_fn_02f8a0  GetMemoryDescriptor through the firmware vector not run
+0x8102f8d0 0x8102fae0 gfx_crm_driver::install_crm_display
+0x8102fae0 0x8102fb64 gfx_crm_driver::display_probe  the display record's probe
+0x8102fb70 0x8102fca4 gfx_crm_driver::init_display
+0x8102fca4 0x8102fce0 ~gfx_crm_driver::driver_print_char  the console's print sink while the display is open not run
+0x8102fce0 0x8102fd64 ~gfx_crm_driver::prepare_display
+0x8102fd64 0x8102fd90 ~gfx_crm_driver::gfx_crm_driver_fn_02fd64
+0x8102fd90 0x8102fda4 ~gfx_crm_driver::crm_empty_stub  the driver's start: clears the open count
+0x8102fda4 0x8102fdf0 ~gfx_crm_driver::open_display
+0x8102fdf0 0x8102ff04 gfx_crm_driver::open_unit
+0x8102ff04 0x8102ff2c ~gfx_crm_driver::close_display  not run
+0x8102ff2c 0x8102ff8c ~gfx_crm_driver::write_display
+0x8102ff8c 0x8103003c ~gfx_crm_driver::ioctl_display  not run
+0x8103003c 0x810300dc gfx_crm_driver::crm_driver_dispatch
+0x810300e0 0x81030170 gfx_crm_driver::hex_byte  not run
+0x81030170 0x810301e4 ~gfx_crm_driver::page_color_from_env,~gfx_crm_driver::page_color
+0x810301e4 0x81030270 ~gfx_crm_driver::contrast_color
+0x81030270 0x81030890 ~gfx_terminal::init_colormap
+0x81030890 0x810309a0 ~gfx_terminal::init_geometry
+0x810309a0 0x81030b70 gfx_terminal::select_mode
+0x81030b70 0x81030bd0 ~gfx_terminal::window_redraw  not run
+0x81030bd0 0x81030d5c gfx_terminal::draw_console_window
+0x81030d5c 0x81030e14 gfx_terminal::outline_rect  not run
+0x81030e14 0x810312ac gfx_terminal::draw_frame  not run
+0x810312ac 0x810317c4 gfx_terminal::refresh
+0x810317c4 0x8103188c gfx_terminal::insert_line  not run
+0x8103188c 0x81031a28 gfx_terminal::delete_line  not run
+0x81031a28 0x81031ab8 gfx_terminal::line_feed  not run
+0x81031ab8 0x81031dfc gfx_terminal::put_char  not run
+0x81031dfc 0x81031e28 ~gfx_terminal::param
+0x81031e28 0x81031ea4 ~gfx_terminal::set_cursor  not run
+0x81031ea4 0x810325f0 ~gfx_terminal::csi_command,~gfx_terminal::erase_display,~gfx_terminal::erase_line,~gfx_terminal::set_modes,~gfx_terminal::reset_modes,~gfx_terminal::set_attributes
+0x810325f0 0x81032650 ~gfx_terminal::reverse_index  not run
+0x81032650 0x810326b0 ~gfx_terminal::escape_command  not run
+0x810326b0 0x81032834 ~gfx_terminal::control_char  not run
+0x81032834 0x810328e8 gfx_terminal::init_fonts
+0x810328e8 0x810329b8 ~gfx_terminal::init_terminal
+0x810329b8 0x81032c00 gfx_terminal::write
+0x81032c00 0x81032c10 ~gfx_terminal::text_rows  a private-vector-neighbour the power-off-reset module map entry lists; terminal state; not run
+0x81032c10 0x81032c1c ~gfx_terminal::set_jump_buffer  listed under power-off-reset in the module map; not run
+0x81032c1c 0x81032c28 ~gfx_terminal::set_caption  listed under power-off-reset in the module map; not run
+0x81032c28 0x81032c34 gfx_terminal::private_vector_8  listed under power-off-reset in the module map; not run

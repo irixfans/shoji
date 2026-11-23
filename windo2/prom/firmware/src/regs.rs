@@ -59,9 +59,10 @@ pub const SPB_GE_VECTOR: u32 = 0x8000_1014;
 pub const SPB_UTLB_VECTOR: u32 = 0x8000_1018;
 pub const SPB_VECTORS_LEN: u32 = 0x80;
 
-/// The system parameter block's pointer to the firmware vector, and the
-/// vector entries the first stage's flash routines (reason codes 2 to 6) replace once the
-/// firmware is up (Halt, PowerDown, Restart, Reboot, EnterInteractiveMode).
+/// The system parameter block's pointer to the firmware vector, and the vector entries the first
+/// stage's flash routines replace once the firmware is up. Each routine passes its own reason
+/// code to the first stage: slot 3 (Halt) is 0xbfc0161c with reason 3, slot 7 (EnterInteractiveMode)
+/// is 0xbfc015f0 with reason 2.
 pub const SPB_FIRMWARE_VECTOR: u32 = 0xa000_1020;
 pub const FWV_HALT: u32 = 0x0c;
 pub const FWV_POWER_DOWN: u32 = 0x10;

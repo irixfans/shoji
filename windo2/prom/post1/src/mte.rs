@@ -1,5 +1,5 @@
 //! Clearing memory with CRIME's memory transfer engine: a four-entry page
-//! table of its own, start and end addresses, a fill word and a command.
+//! table of its own, start and end addresses, a fill value, a byte mask and a command.
 
 use crate::hw::*;
 use crate::regs::*;
@@ -8,8 +8,8 @@ const TLB: u32 = MTE_BASE + 0x1000;
 const TLB_OFFSET: u32 = 0x700;
 const DST_START: u32 = MTE_BASE + 0x3030;
 const DST_END: u32 = MTE_BASE + 0x3038;
-const MODE: u32 = MTE_BASE + 0x3018;
-const FILL: u32 = MTE_BASE + 0x3008;
+const FILL_VALUE: u32 = MTE_BASE + 0x3018;
+const BYTE_MASK: u32 = MTE_BASE + 0x3008;
 const COMMAND: u32 = MTE_BASE + 0x3800;
 const STATUS: u32 = MTE_BASE + 0x4000;
 const CMD_FILL: u32 = 0x11;
@@ -61,8 +61,8 @@ fn map(addr: u32, len: u32) -> u32 {
     mapped
 }
 
-/// Clear `len` bytes at physical `addr`, 128 KB at a time (the fill word
-/// SGI writes is all ones). Does nothing on CRIME revision 0.
+/// Clear `len` bytes at physical `addr`, 128 KB at a time: the fill value is
+/// 0 and the byte mask all ones. Does nothing on CRIME revision 0.
 pub fn clear(mut addr: u32, mut len: u32) {
     if (r64(CRIME_ID) & 0xf) as i64 <= 0 || len == 0 {
         return;
@@ -76,8 +76,8 @@ pub fn clear(mut addr: u32, mut len: u32) {
         let next = addr.wrapping_add(chunk);
         w32(DST_END, next.wrapping_sub(1));
         len = len.wrapping_sub(chunk);
-        w32(MODE, 0);
-        w32(FILL, ALL_ONES);
+        w32(FILL_VALUE, 0);
+        w32(BYTE_MASK, ALL_ONES);
         w32(COMMAND, CMD_FILL);
         // SGI's wait for the engine to go idle reads the status once and
         // never loops; the read stays.

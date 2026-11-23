@@ -1,0 +1,31 @@
+# gbe-display: the GBE display controller bring-up and the rendering engine's drawing operations.
+# START END ITEM [note]; the format is post1/address-map.txt's. Routines the boot to the first prompt
+# on the serial console does not run say "not run" (the graphical console runs them).
+# gbe-display
+0x8100c4a0 0x8100c554 ~gbe_display::target::gbe_map_registers
+0x8100c554 0x8100c584 ~gbe_display::target::crm_revision  not run
+0x8100c584 0x8100c6cc ~gbe_display::target::timing_from_edid  not run: the monitor's EDID picks the timing
+0x8100c6cc 0x8100c860 ~gbe_display::target::select_monitor_timing
+0x8100c860 0x8100cb38 ~gbe_display::target::reset_rendering_engine
+0x8100cb38 0x8100d1ac ~gbe_display::target::build_framebuffer_tables
+0x8100d1ac 0x8100d2e0 ~gbe_display::target::load_gamma_ramp
+0x8100d2e0 0x8100d358 ~gbe_display::target::no_reset_war_probe
+0x8100d358 0x8100d430 ~gbe_display::target::finish_bringup
+0x8100d430 0x8100dabc ~gbe_display::target::program_timing_and_dma
+0x8100dabc 0x8100db6c ~gbe_display::target::freeze_or_quiesce
+0x8100db6c 0x8100dd4c gbe_display::target::gbe_quiesce
+0x8100dd4c 0x8100dde4 ~gbe_display::target::wait_in_blank
+0x8100dde4 0x8100df48 gbe_display::target::display_init
+0x81023e58 0x81023e90 ~gbe_display::target::console_jumper_selects_display
+0x81039bd0 0x81039c88 ~gbe_display::target::gbe_display_fn_039bd0  not run: display on or off
+0x81039c88 0x81039cb4 ~gbe_display::target::unlisted_code_039c88  not run: set the foreground colour
+0x81039cb4 0x81039d88 ~gbe_display::target::gbe_display_fn_039cb4  not run: set a colour-map entry
+0x81039d88 0x81039e6c ~gbe_display::target::gbe_display_fn_039d88  not run: fill a rectangle
+0x81039e6c 0x81039f18 ~gbe_display::target::gbe_display_fn_039e6c  not run: draw a pixel
+0x81039f18 0x81039f30 ~gbe_display::target::unlisted_code_039f18  not run: move the pen
+0x81039f30 0x8103a258 ~gbe_display::target::gbe_display_fn_039f30  not run: draw a glyph
+0x8103a258 0x8103a5a8 ~gbe_display::target::gbe_display_fn_03a258  not run: copy a rectangle
+0x8103a5a8 0x8103a5c8 ~gbe_display::target::unlisted_code_03a5a8  not run: report the screen size
+0x8103a5c8 0x8103a600 ~gbe_display::target::gbe_display_cursor_position  not run: place the hardware cursor
+0x8103a600 0x8103a628 ~gbe_display::target::gbe_display_nothing  not run: the last table slot, returns 0
+support gbe_display::tlb_row_entry | assets::panic_unlisted

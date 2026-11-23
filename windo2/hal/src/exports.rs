@@ -206,20 +206,28 @@ pub unsafe extern "C" fn HalGetDmaAlignmentRequirement() -> u32 {
     geometry().d_line
 }
 
+/// Common buffers sit below 256 MiB, where CRIME and MACE leave RAM alone.
+const COMMON_BUFFER_LIMIT: u64 = 0x0fff_ffff;
+
+/// A bus master reaches the buffer as one run of bus addresses, so the pages must be physically
+/// contiguous, which MmAllocateNonCachedMemory does not promise. Take contiguous KSEG0 memory,
+/// write its cache lines back so none can overwrite the device's data later, and hand out the
+/// uncached KSEG1 alias.
 #[no_mangle]
 pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32, logical: *mut LargeInt, _cached: u8) -> *mut c_void {
     trace!("common_buffer");
-    let va = MmAllocateNonCachedMemory(len);
-    if !va.is_null() {
-        let phys = MmGetPhysicalAddress(va).as_u64();
-        *logical = LargeInt::from_u64(bus::dma_logical(phys, rule::PCI_DMA_VIEW_BASE));
+    let k0 = MmAllocateContiguousMemory(len, COMMON_BUFFER_LIMIT) as u32;
+    if k0 == 0 {
+        return core::ptr::null_mut();
     }
-    va
+    cache::sweep_dcache_range(&mut Mmio, &geometry(), k0, len);
+    *logical = LargeInt::from_u64(bus::dma_logical(bus::kseg_phys(k0), rule::PCI_DMA_VIEW_BASE));
+    bus::kseg1_alias(k0) as *mut c_void
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
-    MmFreeNonCachedMemory(va, len);
+pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, _len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
+    MmFreeContiguousMemory(bus::kseg0_of(va as u32) as *mut c_void);
 }
 
 #[no_mangle]
@@ -289,17 +297,6 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     trace!("translate if={} bus={} addr={:#x} space={}", interface, bus_number, addr, *space);
-    #[cfg(feature = "pci-io-as-memory")]
-    if interface == 5 && bus_number == 0 && *space == 1 {
-        return match bus::io_as_memory(core::slice::from_raw_parts((&raw const MIRRORS) as *const bus::IoMirror, MIRROR_COUNT), addr) {
-            Some(phys) => {
-                *space = 0;
-                *out = phys;
-                TRUE
-            }
-            None => FALSE,
-        };
-    }
     match bus::translate(interface, bus_number, addr, *space) {
         Some((phys, sp)) => {
             *space = sp;
@@ -313,8 +310,6 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
 const PCI_CONFIGURATION: u32 = 4;
 const STATUS_NO_SUCH_DEVICE: i32 = 0xc000_000eu32 as i32;
 static mut PCI_ALLOC: pci::Allocator = pci::Allocator::new();
-static mut MIRRORS: [bus::IoMirror; 4] = [bus::IoMirror { io_base: 0, io_len: 0, mem_base: 0 }; 4];
-static mut MIRROR_COUNT: usize = 0;
 
 unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut u8, offset: u32, len: u32, write: bool) -> u32 {
     if ty != PCI_CONFIGURATION || bus != 0 || offset >= 256 {
@@ -364,18 +359,6 @@ pub unsafe extern "C" fn HalSetBusDataByOffset(ty: u32, bus: u32, slot: u32, buf
     bus_data(ty, bus, slot, buf as *mut u8, off, len, true)
 }
 
-/// Remembers a device's I/O BAR with its memory BAR, for `pci-io-as-memory`.
-unsafe fn record_mirror(bars: &[pci::Bar]) {
-    let io = bars.iter().find(|b| b.kind == pci::Kind::Io);
-    let mem = bars.iter().find(|b| b.kind == pci::Kind::Memory);
-    if let (Some(io), Some(mem)) = (io, mem) {
-        if MIRROR_COUNT < 4 {
-            MIRRORS[MIRROR_COUNT] = bus::IoMirror { io_base: io.address, io_len: io.len, mem_base: mem.address };
-            MIRROR_COUNT += 1;
-        }
-    }
-}
-
 /// The device's BARs and interrupt as a resource list. BARs the firmware left unassigned are
 /// given addresses here (an approximation until the firmware does it).
 #[no_mangle]
@@ -396,7 +379,6 @@ pub unsafe extern "C" fn HalAssignSlotResources(
         }
         let mut bars = [pci::Bar { kind: pci::Kind::Io, address: 0, len: 0 }; 6];
         let n = pci::claim(&mut b, dev, func, &mut *(&raw mut PCI_ALLOC), &mut bars);
-        record_mirror(&bars[..n]);
         Some(pci::resource_list(bus, &bars[..n], pci::interrupt_bit(dev), &mut raw))
     });
     let Some(len) = len else { return STATUS_NO_SUCH_DEVICE };

@@ -40,7 +40,7 @@
 0x8100df48 0x8100dfc4 ~power_on_message::print_poweron_message_by_console
 0x810202fc 0x81020350 ~power_on_message::diag_message_enabled not run
 0x81020350 0x8102040c ~power_on_message::print_poweron_message
-0x8102040c 0x81020448 ~power_on_message::redraw_poweron_window
+0x8102040c 0x81020448 power_on_message::redraw_poweron_window
 # signals
 0x8100e240 0x8100e2a0 ~signals::signals_init
 0x8100e2a0 0x8100e304 signals::signal_set_handler
@@ -55,13 +55,13 @@
 0x81023e9c 0x81023f0c ~timeout_timer::timeout_arm not run
 0x81023f0c 0x81023f5c ~timeout_timer::timeout_check
 # autoboot-check
-0x81039ac0 0x81039bc8 autoboot_check::autoboot_check
+0x81039ac0 0x81039bc8 ~autoboot_check::autoboot_check
 # menu-loop
 0x810000e0 0x810002b0 menu_loop::maintenance_menu_loop  the epilogue at 0x81000280 is not reached: the loop never ends
 0x810002b0 0x810002fc menu_loop::menu_signal_handler  not run
 0x810123f0 0x81012528 ~menu_loop::maintenance_menu_define
 0x810422d0 0x810423d8 ~menu_loop::run_menu
-0x810423d8 0x810423ec ~menu_loop::unlisted_code_0423d8 graphical button callback; not run
+0x810423d8 0x810423ec menu_loop::unlisted_code_0423d8 graphical button callback; not run
 0x810423ec 0x81042648 ~menu_loop::draw_menu
 0x81042648 0x8104286c ~menu_loop::read_menu_selection
 0x810463b0 0x81046414 menu_loop::graphical_menu_enabled

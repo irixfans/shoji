@@ -171,14 +171,14 @@ fn tree_call(name: &str, a: &[u32]) -> Option<u32> {
             0
         }
         "build_config_tree_a" => {
-            build_config_tree_with(&[InstallRecord { routine: ip32::build_cpu_cache_memory, under: Under::Root }]);
+            build_config_tree_with(&[InstallRecord { routine: ip32::build_cpu_cache_memory, under: Under::Root, probe: None }]);
             0
         }
         "build_config_tree_b" => {
             build_config_tree_with(&[
-                InstallRecord { routine: ip32::build_cpu_cache_memory, under: Under::Root },
-                InstallRecord { routine: installer_0, under: Under::Root },
-                InstallRecord { routine: installer_1, under: Under::Record(0) },
+                InstallRecord { routine: ip32::build_cpu_cache_memory, under: Under::Root, probe: None },
+                InstallRecord { routine: installer_0, under: Under::Root, probe: None },
+                InstallRecord { routine: installer_1, under: Under::Record(0), probe: None },
             ]);
             0
         }

@@ -10,13 +10,13 @@ use crate::xmap9;
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 1024;
 /// The window offset REX3 wants so that (0, 0) is the screen's upper left.
-const XYWIN_BIAS: u32 = 4096 << 16 | 4096;
+pub const XYWIN_BIAS: u32 = 4096 << 16 | 4096;
 /// With this TOPSCAN, frame-buffer row 0 is the top scan line.
-const TOPSCAN_ROW0: u32 = 0x3ff;
+pub const TOPSCAN_ROW0: u32 = 0x3ff;
 
 /// Host pixel writes: colour index, 8 bits drawn, 8 bits per host pixel and one
 /// pixel per word (RWPACKED stays off), copy replaces.
-const HOST_DRAWMODE1: u32 =
+pub const HOST_DRAWMODE1: u32 =
     dm1::PLANES_RGB_CI | dm1::DRAW_DEPTH_8 | dm1::HOST_DEPTH_8 | dm1::COMPARE_ALL | dm1::LOGICOP_SRC;
 
 pub struct Newport<B: Backend> {

@@ -1,7 +1,72 @@
+use std::{env, fs, path::PathBuf};
+
+// The stock firmware segment's load map: run-time address range -> file offset shift.
+const CHUNKS: [(u32, u32, u32); 3] = [
+    (0x8100_0000, 0x8104_8e70, 0),
+    (0x8104_8e70, 0x8105_4100, 8),
+    (0x8105_4100, 0x8105_ffe0, 0x10),
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=link.ld");
-    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("mips") {
-        let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    println!("cargo:rerun-if-changed=assets.d");
+    println!("cargo:rerun-if-env-changed=SHOJI_PROM_FIRMWARE");
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("mips") {
+        let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
         println!("cargo:rustc-link-arg-bins=-T{dir}/link.ld");
     }
+    build_assets();
+}
+
+/// Copy the byte ranges listed in `assets.d/*.txt` (`NAME LO HI`, stock run-time addresses) out of the
+/// user's unpacked stock `firmware` segment into one blob, each range at an offset congruent to its
+/// address modulo 16. Without the segment the blob is zero-filled, so the crate still compiles and tests run.
+fn build_assets() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let stock = env::var("SHOJI_PROM_FIRMWARE").ok().map(|p| fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}")));
+    if let Some(s) = &stock {
+        assert_eq!(s.len(), 0x5fffc, "SHOJI_PROM_FIRMWARE is not the 4.18 firmware segment");
+    }
+    let mut ranges: Vec<(String, u32, u32)> = Vec::new();
+    let mut files: Vec<_> = fs::read_dir(manifest.join("assets.d"))
+        .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    for f in files {
+        println!("cargo:rerun-if-changed={}", f.display());
+        for line in fs::read_to_string(&f).unwrap().lines() {
+            let line = line.split('#').next().unwrap().trim();
+            if line.is_empty() {
+                continue;
+            }
+            let p: Vec<&str> = line.split_whitespace().collect();
+            let num = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
+            let (lo, hi) = (num(p[1]), num(p[2]));
+            assert!(lo < hi, "{}: empty range {line}", f.display());
+            ranges.push((p[0].to_string(), lo, hi));
+        }
+    }
+    let mut blob: Vec<u8> = Vec::new();
+    let mut table = String::from("pub static RANGES: &[(u32, u32, u32)] = &[\n");
+    for (_, lo, hi) in &ranges {
+        while blob.len() % 16 != (*lo as usize) % 16 {
+            blob.push(0);
+        }
+        let off = blob.len();
+        let (_, _, shift) = CHUNKS.iter().copied().find(|c| *lo >= c.0 && *lo < c.1).expect("range outside the segment");
+        assert!(*hi <= CHUNKS.iter().find(|c| *lo >= c.0 && *lo < c.1).unwrap().1, "range crosses a chunk");
+        match &stock {
+            Some(s) => blob.extend_from_slice(&s[(lo - 0x8100_0000 + shift) as usize..(hi - 0x8100_0000 + shift) as usize]),
+            None => blob.resize(blob.len() + (hi - lo) as usize, 0),
+        }
+        table += &format!("    ({lo:#x}, {hi:#x}, {off}),\n");
+    }
+    table += "];\n";
+    table += &format!("pub const LEN: usize = {};\npub const PRESENT: bool = {};\n", blob.len().max(16), stock.is_some());
+    if blob.is_empty() {
+        blob.resize(16, 0);
+    }
+    fs::write(out.join("assets.bin"), &blob).unwrap();
+    fs::write(out.join("assets_table.rs"), table).unwrap();
 }

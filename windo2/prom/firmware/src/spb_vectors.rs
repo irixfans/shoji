@@ -37,7 +37,7 @@ mod table {
             }
         )*};
     }
-    not_rebuilt!(load, invoke, execute, private_vector_1, loader_private_2, loader_private_3, loader_private_4, private_vector_8);
+    not_rebuilt!(load, invoke, execute, private_vector_1, loader_private_2, loader_private_3, loader_private_4);
 
     extern "C" fn flush_all_caches() {
         crate::cpu::flush_all();
@@ -95,7 +95,7 @@ mod table {
         path::register_device_name as *const (),
         path::unregister_device_name as *const (),
         crate::signals::signal_set_handler as *const (),
-        private_vector_8 as *const (),
+        crate::gfx_terminal::private_vector_8 as *const (),
         adapter_count_stub as *const (),
         crate::panic_libsc_misc::current_cpu_number as *const (),
         crate::console_input_ring::private_vector_11_return as *const (),

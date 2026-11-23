@@ -32,7 +32,11 @@ fn word(b: &[u8], i: usize) -> u32 {
 /// Find the first device-specific block that is a version 1 display block.
 /// Anything malformed stops the walk.
 pub fn parse(full: &[u8]) -> Option<DisplayConfig> {
-    let list = full.get(FULL_PREFIX..)?;
+    parse_list(full.get(FULL_PREFIX..)?)
+}
+
+/// The same from the bare resource list, as the loader block holds it.
+pub fn parse_list(list: &[u8]) -> Option<DisplayConfig> {
     let count = u32::from_le_bytes(list.get(4..8)?.try_into().ok()?) as usize;
     let mut at = HEADER;
     for _ in 0..count {

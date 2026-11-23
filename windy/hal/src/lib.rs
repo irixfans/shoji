@@ -2,6 +2,7 @@
 //! generic over [`ip22hw::hw::Hw`] and run on the host against a recording backend; `exports`
 //! (target only) wraps them in the 69 names the kernel imports.
 #![no_std]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 #[cfg(test)]
 extern crate std;
@@ -10,10 +11,15 @@ pub mod banner;
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod console;
 pub mod fault;
+pub mod font;
 pub mod init;
 pub mod irq;
+pub mod isr;
+pub mod loader;
 pub mod reset;
+pub mod selftest;
 
 #[cfg(target_os = "none")]
 mod exports;

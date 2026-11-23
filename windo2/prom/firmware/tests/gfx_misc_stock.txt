@@ -1,0 +1,229 @@
+hex 30 30 0
+hex 30 39 9
+hex 30 61 10
+hex 30 66 15
+hex 30 41 0
+hex 30 46 0
+hex 30 67 0
+hex 30 47 0
+hex 30 2f 0
+hex 30 3a 0
+hex 30 60 0
+hex 30 20 0
+hex 30 40 0
+hex 30 00 0
+hex 39 30 144
+hex 39 39 153
+hex 39 61 154
+hex 39 66 159
+hex 39 41 144
+hex 39 46 144
+hex 39 67 144
+hex 39 47 144
+hex 39 2f 144
+hex 39 3a 144
+hex 39 60 144
+hex 39 20 144
+hex 39 40 144
+hex 39 00 144
+hex 61 30 160
+hex 61 39 169
+hex 61 61 170
+hex 61 66 175
+hex 61 41 160
+hex 61 46 160
+hex 61 67 160
+hex 61 47 160
+hex 61 2f 160
+hex 61 3a 160
+hex 61 60 160
+hex 61 20 160
+hex 61 40 160
+hex 61 00 160
+hex 66 30 240
+hex 66 39 249
+hex 66 61 250
+hex 66 66 255
+hex 66 41 240
+hex 66 46 240
+hex 66 67 240
+hex 66 47 240
+hex 66 2f 240
+hex 66 3a 240
+hex 66 60 240
+hex 66 20 240
+hex 66 40 240
+hex 66 00 240
+hex 41 30 0
+hex 41 39 9
+hex 41 61 10
+hex 41 66 15
+hex 41 41 0
+hex 41 46 0
+hex 41 67 0
+hex 41 47 0
+hex 41 2f 0
+hex 41 3a 0
+hex 41 60 0
+hex 41 20 0
+hex 41 40 0
+hex 41 00 0
+hex 46 30 0
+hex 46 39 9
+hex 46 61 10
+hex 46 66 15
+hex 46 41 0
+hex 46 46 0
+hex 46 67 0
+hex 46 47 0
+hex 46 2f 0
+hex 46 3a 0
+hex 46 60 0
+hex 46 20 0
+hex 46 40 0
+hex 46 00 0
+hex 67 30 0
+hex 67 39 9
+hex 67 61 10
+hex 67 66 15
+hex 67 41 0
+hex 67 46 0
+hex 67 67 0
+hex 67 47 0
+hex 67 2f 0
+hex 67 3a 0
+hex 67 60 0
+hex 67 20 0
+hex 67 40 0
+hex 67 00 0
+hex 47 30 0
+hex 47 39 9
+hex 47 61 10
+hex 47 66 15
+hex 47 41 0
+hex 47 46 0
+hex 47 67 0
+hex 47 47 0
+hex 47 2f 0
+hex 47 3a 0
+hex 47 60 0
+hex 47 20 0
+hex 47 40 0
+hex 47 00 0
+hex 2f 30 0
+hex 2f 39 9
+hex 2f 61 10
+hex 2f 66 15
+hex 2f 41 0
+hex 2f 46 0
+hex 2f 67 0
+hex 2f 47 0
+hex 2f 2f 0
+hex 2f 3a 0
+hex 2f 60 0
+hex 2f 20 0
+hex 2f 40 0
+hex 2f 00 0
+hex 3a 30 0
+hex 3a 39 9
+hex 3a 61 10
+hex 3a 66 15
+hex 3a 41 0
+hex 3a 46 0
+hex 3a 67 0
+hex 3a 47 0
+hex 3a 2f 0
+hex 3a 3a 0
+hex 3a 60 0
+hex 3a 20 0
+hex 3a 40 0
+hex 3a 00 0
+hex 60 30 0
+hex 60 39 9
+hex 60 61 10
+hex 60 66 15
+hex 60 41 0
+hex 60 46 0
+hex 60 67 0
+hex 60 47 0
+hex 60 2f 0
+hex 60 3a 0
+hex 60 60 0
+hex 60 20 0
+hex 60 40 0
+hex 60 00 0
+hex 20 30 0
+hex 20 39 9
+hex 20 61 10
+hex 20 66 15
+hex 20 41 0
+hex 20 46 0
+hex 20 67 0
+hex 20 47 0
+hex 20 2f 0
+hex 20 3a 0
+hex 20 60 0
+hex 20 20 0
+hex 20 40 0
+hex 20 00 0
+hex 40 30 0
+hex 40 39 9
+hex 40 61 10
+hex 40 66 15
+hex 40 41 0
+hex 40 46 0
+hex 40 67 0
+hex 40 47 0
+hex 40 2f 0
+hex 40 3a 0
+hex 40 60 0
+hex 40 20 0
+hex 40 40 0
+hex 40 00 0
+hex 00 30 0
+hex 00 39 9
+hex 00 61 10
+hex 00 66 15
+hex 00 41 0
+hex 00 46 0
+hex 00 67 0
+hex 00 47 0
+hex 00 2f 0
+hex 00 3a 0
+hex 00 60 0
+hex 00 20 0
+hex 00 40 0
+hex 00 00 0
+contrast 0 0 0 7
+contrast 255 255 255 0
+contrast 96 96 112 7
+contrast 128 128 128 0
+contrast 127 127 127 7
+contrast 129 129 129 0
+contrast 224 160 192 0
+contrast 0 0 255 7
+contrast 255 0 0 7
+contrast 192 192 64 0
+contrast 160 160 160 0
+contrast 64 32 255 7
+pagecolor e0a0c0 1 224 160 192
+pagecolor 20 1 32 0 0
+pagecolor  1 0 0 0
+pagecolor ZZ 1 0 0 0
+pagecolor ABCDEF 1 0 0 0
+pagecolor 8f9a1b 1 143 154 27
+pagecolor ffffff 1 255 255 255
+pagecolor 00000 1 0 0 0
+pagecolor 1g2h3i 1 16 32 48
+mouse 09 03 02 -> 6 fffffffc 3
+mouse 0a fd fe -> none
+mouse 18 fd 02 -> fffffffa fffffffc 7
+mouse 28 03 fe -> 6 4 7
+mouse 38 fd fe -> fffffffa 4 7
+mouse 08 00 00 -> 0 0 7
+mouse 0f 7f 7f -> fe ffffff02 0
+mouse 08 80 80 -> none
+mouse 30 80 80 -> ffffff00 100 7
+mouse 1c 80 05 -> ffffff00 fffffff6 5
+mouse 07 01 01 -> 2 fffffffe 0
+mouse 08 fd 02 77 09 03 02 18 fd 02 08 01 01 08 ff ff -> 6 fffffffc 3; fffffffa fffffffc 7; 2 fffffffe 7

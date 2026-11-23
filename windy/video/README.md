@@ -8,10 +8,10 @@ entry points the video port calls, the register and shadow mappings and the
 refresher timer.
 
 Build and check the image (kits unpacked in `$W/kits` by
-`tools/toolchain/extract.sh`, this checkout at `$W/shoji`):
+`tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh
-NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /w/shoji/windy/video/build.sh
+NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/windy/video/build.sh
 ```
 
 It ends with `check-image.py`: machine `0x166`, native subsystem, relocations,

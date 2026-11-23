@@ -1,0 +1,26 @@
+# keyboard-ps2: the MACE PS/2 ports, the keyboard and pointer drivers and their tree nodes. START END ITEM [note]; the
+# format is console.txt's. "not run" marks stock ranges the console=d boot to the first prompt does not reach.
+# The key tables, the default scancode map and the layout list are data in keyboard_ps2_layouts, not code.
+support keyboard_ps2::add_node | keyboard_ps2::ring_byte | keyboard_ps2::select_scancode_set_3 | compiler_builtins::mem::memcpy | core::slice::index::slice_index_fail | memcmp | memcpy
+0x8101ebd0 0x8101ec98 ~keyboard_ps2::mouse_init            the pointer driver's init
+0x8101ec98 0x8101ecec ~keyboard_ps2::keyboard_init         the keyboard driver's init
+0x8101ecec 0x8101ed84 ~keyboard_ps2::device_open           not run
+0x8101ed84 0x8101ef3c ~keyboard_ps2::device_read           not run
+0x8101ef3c 0x8101f03c ~keyboard_ps2::device_poll           not run
+0x8101f03c 0x8101f0f8 ~keyboard_ps2::device_ioctl          not run
+0x8101f0f8 0x8101f160 ~keyboard_ps2::device_read_status    not run
+0x8101f160 0x8101f250 keyboard_ps2::ps2_driver_dispatch
+0x8101f250 0x8101f438 keyboard_ps2::poll_input             not run
+0x8101f438 0x8101f6b4 keyboard_ps2::decode_scancode,~keyboard_ps2_decode::Decoder::decode  not run
+0x8101f6b4 0x8101f740 ~keyboard_ps2::probe_mouse
+0x8101f740 0x8101f808 ~keyboard_ps2::probe_keyboard
+0x8101f808 0x8101f8a4 keyboard_ps2::mouse_port_init
+0x8101f8a4 0x8101f93c keyboard_ps2::keyboard_port_init     not run
+0x8101f93c 0x8101f97c keyboard_ps2::set_leds
+0x8101f97c 0x8101fa9c ~keyboard_ps2::wait_transmit_empty
+0x8101fa9c 0x8101fb78 ~keyboard_ps2::transmit_byte
+0x8101fb78 0x8101fd44 keyboard_ps2::send_wait_ack
+0x8101fd44 0x8101fe70 keyboard_ps2::drain_input
+0x8101fe70 0x8101ffb8 keyboard_ps2::install_ps2_nodes
+0x8101ffb8 0x810200b4 ~keyboard_ps2::keyboard_layout_lookup,~keyboard_ps2_decode::apply_layout
+0x810200c0 0x810200f0 ~keyboard_ps2::driver_record_hook_zero_state

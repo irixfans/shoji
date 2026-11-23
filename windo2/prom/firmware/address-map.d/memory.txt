@@ -12,7 +12,7 @@
 0x81002b00 0x81002b18 =                                            empty hook before the init chain (crash_hooks::crash_hook_before_chain)
 0x81002b18 0x81002b30 =                                            empty hook after the init chain (crash_hooks::crash_hook_after_chain)
 0x81003ce4 0x81003cec ~memory_sizing::first_free_page_base returns 0
-0x81003cec 0x81003e4c ~memory_sizing::memory_size_bytes,~memory_sizing::size_from_banks
+0x81003cec 0x81003e4c memory_sizing::memory_size_bytes,~memory_sizing::size_from_banks
 0x81003e4c 0x81003ebc ~memory_sizing::create_initial_free_memory,~memory_sizing::free_memory_pages
 0x81003ebc 0x81003f04 ~memory_sizing::create_firmware_descriptors
 0x81003f04 0x81003f5c ~assert_panic::print_four_words              not run, no caller found
@@ -22,7 +22,7 @@
 0x81004d9c 0x81004dac ~hw_primitives::crime_revision
 0x81004dac 0x81004dcc ~hw_primitives::io_sync_stub                 calls start::sync_bus
 0x81004e34 0x81004e50 ~hw_primitives::blink_error_forever_a not run
-0x81004e50 0x81004e6c ~hw_primitives::blink_error_forever_b not run
+0x81004e50 0x81004e6c hw_primitives::blink_error_forever_b not run; the display's reset-war probe ends here
 0x81004e6c 0x81004e98 ~hw_primitives::toggle_leds_delay            not run
 0x81004e98 0x81004ed8 ~hw_primitives::set_leds                     calls start::lamps; SGI's returns without restoring its 64-byte frame
 0x81006240 0x81006280 ~hw_primitives::delay_us
@@ -51,6 +51,6 @@
 0x8103a680 0x8103a6a0 -                                            four return stubs, no caller
 0x8103a6a0 0x8103a6e0 ~panic_libsc_misc::close_all_then_return     not run, no caller found
 0x8103a6e0 0x8103a76c ~panic_libsc_misc::panic_notice              not run
-0x8103a76c 0x8103a7f0 ~panic_libsc_misc::panic                     not run
+0x8103a76c 0x8103a7f0 panic_libsc_misc::panic                     not run
 0x8103aa38 0x8103aa78 ~panic_libsc_misc::print_file_offset         not run, no caller found
 0x8104101c 0x81041028 ~assert_panic::abort_trap                    not run

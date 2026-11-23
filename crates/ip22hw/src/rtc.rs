@@ -79,6 +79,11 @@ pub fn weekday(year: u16, month: u8, day: u8) -> u8 {
     ((y + y / 4 - y / 100 + y / 400 + T[(month - 1) as usize % 12] + day as u16) % 7) as u8
 }
 
+/// The seconds register alone, for a tick log: no freeze, so it can be read from an interrupt.
+pub fn seconds<H: Hw>(h: &mut H) -> Option<u8> {
+    unbcd(h.read8(reg(SECONDS)))
+}
+
 /// Reads the clock; `None` when a register is not valid BCD (a dead battery reads as garbage).
 pub fn read_time<H: Hw>(h: &mut H) -> Option<Time> {
     let cmd = h.read8(reg(COMMAND));
@@ -120,6 +125,16 @@ mod tests {
 
     fn rtc_reg(n: u32) -> u32 {
         RTC + 4 * n
+    }
+
+    #[test]
+    fn the_seconds_register_reads_alone_as_bcd() {
+        let mut r = Recorder::new();
+        r.set(8, rtc_reg(1), 0x59);
+        assert_eq!(seconds(&mut r), Some(59));
+        r.set(8, rtc_reg(1), 0x5a);
+        assert_eq!(seconds(&mut r), None);
+        assert_eq!(r.ops.len(), 2, "no freeze: one read each");
     }
 
     #[test]

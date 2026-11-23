@@ -29,6 +29,8 @@ SECTIONS {
 
   /* Zeroed at entry, not part of the segment. */
   .exc_save 0x81061d20 (NOLOAD) : { KEEP(*(.exc_save)) }
+  /* Statics too big to fit below .exc_save: the display record. */
+  .bss.late 0x81061d28 (NOLOAD) : { *(.bss.late) }
   .bss 0x81060000 (NOLOAD) : { *(.bss .bss.* COMMON) }
   /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) }
 }
@@ -39,3 +41,4 @@ ASSERT(ADDR(.text) + SIZEOF(.text) <= 0x81048e70, "code runs past the first chun
 ASSERT(ADDR(.rodata) + SIZEOF(.rodata) <= 0x81054100, "read-only data runs past its chunk")
 ASSERT(ADDR(.data) + SIZEOF(.data) <= 0x8105ffe0, "initialised data runs past its chunk")
 ASSERT(ADDR(.bss) + SIZEOF(.bss) <= 0x81072120, "RAM statics run into the heap's fixed addresses")
+ASSERT(ADDR(.bss.late) + SIZEOF(.bss.late) <= 0x81072120, "late RAM statics run into the heap's fixed addresses")

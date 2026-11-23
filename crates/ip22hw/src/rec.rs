@@ -16,6 +16,7 @@ pub enum Op {
     Cache(u8, u32),
     BoardCache(BoardCache),
     SetStatus(u32),
+    SetWired(u32),
     Tlb { index: u32, hi: u32, lo0: u32, lo1: u32 },
     SetCompare(u32),
 }
@@ -192,6 +193,10 @@ impl Hw for Recorder {
     }
     fn wired(&mut self) -> u32 {
         self.wired
+    }
+    fn set_wired(&mut self, v: u32) {
+        self.ops.push(Op::SetWired(v));
+        self.wired = v;
     }
     fn entry_hi(&mut self) -> u32 {
         self.entry_hi

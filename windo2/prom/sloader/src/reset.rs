@@ -204,7 +204,8 @@ global_asm!(
         mtc0    $v1, $12
         nop
 
-    # The clock chip's battery RAM bytes 0x37 to 0x3e take $t9, low byte first.
+    # Battery RAM bytes 0x37 to 0x3a take $t9, low byte first; 0x3b to 0x3e are
+    # always 0, because the shifts are 32-bit srl.
     battery_ram:
         lui     $t8, {rtc_hi}
         sb      $t9, 0x3707($t8)
@@ -352,8 +353,7 @@ global_asm!(
         blink 0x400
     blink_fast:
         blink 0x800
-    # The wait counter sits in the upper half of a 64-bit register, which the
-    # 32-bit decrement leaves alone: the wait ends after one pass, as in SGI's.
+    # The delay-slot addi turns the counter into -1, so the loop exits after one pass.
     blink_toggle:
         lui     $a0, {mace_hi}
         ld      $a1, 8($a0)
@@ -716,8 +716,8 @@ global_asm!(
     warm_wait_lo = const WARM_WAIT & 0xffff,
 );
 
-// The five routines patched into ARCS slots 3 to 7; each re-enters with its
-// reason, and the re-entry stores $t9 (the target) in battery RAM.
+// The five routines patched into ARCS slots: reason 2 at 0x15f0 is slot 7, reason 3 at 0x161c is
+// slot 3, and reasons 4 to 6 are slots 4 to 6. Each re-enters with its reason.
 global_asm!(
     r#"
     .set noreorder

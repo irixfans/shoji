@@ -50,6 +50,8 @@ pub trait Hw {
     fn config(&mut self) -> u32;
     fn prid(&mut self) -> u32;
     fn wired(&mut self) -> u32;
+    /// Writes Wired: entries below it are never chosen by `tlbwr`.
+    fn set_wired(&mut self, v: u32);
     fn entry_hi(&mut self) -> u32;
     /// Writes one TLB entry (4 KiB pages, PageMask 0).
     fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32);

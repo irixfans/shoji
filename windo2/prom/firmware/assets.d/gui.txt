@@ -1,0 +1,4 @@
+# NAME LO HI: the graphical menu toolkit's data in the stock firmware segment (run-time addresses)
+gui_icons 0x810558d0 0x81058644
+gui_dialog_marks 0x8105f47c 0x8105f5d4
+gui_tagline 0x8105fc90 0x8105ffdf

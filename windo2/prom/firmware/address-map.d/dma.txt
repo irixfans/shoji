@@ -1,0 +1,4 @@
+# dma-tile-pool: the free list of 64 KiB uncached tiles. START END ITEM [note]; the format is post1/address-map.txt's.
+0x81002b30 0x81002bac ~dma_tile_pool::dma_tile_pool_init
+0x81002bac 0x81002bdc ~dma_tile_pool::dma_tile_pool_fn_002bac  not run: takes the first free tile
+0x81002bdc 0x81002c70 ~dma_tile_pool::freeTile  not run: gives a tile back

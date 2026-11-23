@@ -29,7 +29,7 @@ FIXTURES = {0xBFC015F0: ("4.18", HERE / "asm-fixtures.json"), 0xBFC01590: ("4.8"
 def symbol(elf, name):
     nm = os.environ.get("NM", "mips64-linux-gnuabi64-nm")
     out = subprocess.run([nm, str(elf)], capture_output=True, text=True, check=True).stdout
-    return int(next(l.split()[0] for l in out.splitlines() if l.endswith(" " + name)), 16)
+    return int(next(l.split()[0] for l in out.splitlines() if l.endswith(" " + name)), 16) & 0xFFFFFFFF
 
 
 @unittest.skipIf(A is None, "needs unicorn")

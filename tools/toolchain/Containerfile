@@ -1,33 +1,12 @@
-# Build image for NT MIPS binaries: Wine (32-bit PE host),
-# 7z for the kit archives, pefile for dumping the outputs.
+# Build image for NT MIPS binaries and the firmware: Wine (32-bit PE host) and 7z for the kit
+# archives, Rust nightly with rust-src for build-std, GNU MIPS binutils and unicorn for the
+# image checks. install.sh does the work, so CI can run the same steps on a stock runner.
 FROM docker.io/library/debian:stable-slim
-RUN dpkg --add-architecture i386 \
- && apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      wine wine32 wine64 p7zip-full python3-pefile clang llvm lld binutils-multiarch xvfb xauth cabextract \
-      curl ca-certificates mtools dosfstools genisoimage libclang-dev \
- && rm -rf /var/lib/apt/lists/*
-ENV WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/wine
-
-# Rust nightly with rust-src, for build-std on a custom mipsel target. Pin and
-# checksum are the ones Launcher's tools/build-env/Containerfile.iris uses.
+ENV WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/wine SHOJI_NATIVE=1
 ARG RUST_NIGHTLY=nightly-2026-10-27
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-RUN curl -fsSL -o /tmp/rustup-init \
-      https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
- && echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  /tmp/rustup-init" | sha256sum -c - \
- && chmod +x /tmp/rustup-init \
- && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_NIGHTLY" -c rust-src \
- && rm /tmp/rustup-init \
- && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
-ENV RUSTUP_TOOLCHAIN=$RUST_NIGHTLY
-
-# bindgen reads the DDK headers at build time (windo2/gen-bindings.sh); libclang comes with clang above.
-RUN cargo install bindgen-cli --locked --version 0.73.2 --root /usr/local/cargo \
- && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
- && chmod -R a+rwX "$CARGO_HOME"
-
-# hivex edits NT registry hives offline (windo2/guest-patch.sh).
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libhivex-bin python3-hivex \
- && rm -rf /var/lib/apt/lists/*
+    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    RUSTUP_TOOLCHAIN=$RUST_NIGHTLY
+COPY install.sh /opt/shoji/install.sh
+RUN RUST_NIGHTLY=$RUST_NIGHTLY sh /opt/shoji/install.sh base
+RUN RUST_NIGHTLY=$RUST_NIGHTLY sh /opt/shoji/install.sh kits

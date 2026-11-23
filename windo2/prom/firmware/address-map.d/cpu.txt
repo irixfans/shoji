@@ -5,12 +5,12 @@
 0x81000370 0x81000488 fw_main      start-up in SGI's order; the status and BEV accessors are inlined
 0x81000488 0x81000498 =            two empty hooks of the main sequence
 0x81000498 0x81000504 start::init_chain
-0x81000504 0x81000530 ~fw_main     post-chain set-up: the graphical window redraw is a later stage
+0x81000504 0x81000530 fw_main     post-chain set-up: the window redraw after the vector patch
 0x81000530 0x81000578 start::patch_arcs_halt_vectors
 0x81000848 0x81000910 start::dispatch_start_reason
 0x81016950 0x81016a90 start::init_chain  the service initialisation, inlined into the init chain
 0x81004e04 0x81004e34 ~cpu::init     PRId with the second R5000 part number folded onto the first
-0x81022b80 0x81022ba8 ~fw_main       Status read and write
+0x81022b80 0x81022ba8 fw_main       Status read and write
 0x810040c0 0x81004230 ~cpu::init CPU family dispatch
 0x81004230 0x81004694 -              cache size dump and range operations nothing reaches
 0x81004694 0x8100481c -

@@ -4,6 +4,10 @@ version = "0.0.0"
 edition = "2021"
 description = "Windy halwindy.dll for the SGI Indy (IP24) and Indigo2 (IP22), R4x00"
 
+[features]
+# bring-up build: a line per clock tick and per interrupt, and test handlers behind five vectors
+selftest = []
+
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
 ip22hw = { path = "../../crates/ip22hw" }

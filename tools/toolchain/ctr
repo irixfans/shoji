@@ -1,13 +1,16 @@
 #!/bin/bash
-# usage: ctr WORK_DIR cmd...   Runs cmd in the toolchain image with WORK_DIR at
-# /w (rw), this checkout at /src (ro) and the kit mirror named by NT_KITS at /mirror (ro).
+# usage: ctr WORK_DIR cmd...   Runs cmd in the toolchain image with WORK_DIR at /w (rw) and this
+# checkout at /src (ro). NT_KITS, the software mirror root, is mounted at /mirror (ro) when set.
+# TOOLCHAIN_IMAGE picks the image (the kits image carries the kits at /opt/nt); CTR_MOUNTS adds
+# more -v arguments.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$1; shift
-: "${NT_KITS:?set NT_KITS to the software mirror root holding the DDK and SDK kits}"
 engine=${CONTAINER_ENGINE:-podman}
 mkdir -p "$work/prefix"
+mirror=()
+[ -z "${NT_KITS:-}" ] || mirror=(-v "$NT_KITS":/mirror:ro)
 exec "$engine" run --rm --memory 8g --userns=keep-id \
   -e WINEPREFIX=/w/prefix -e HOME=/w/home -e XDG_RUNTIME_DIR=/tmp/xdg -e CARGO_HOME=/w/cargo-home \
-  -v "$work":/w -v "$here/../..":/src:ro -v "$NT_KITS":/mirror:ro \
+  -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" ${CTR_MOUNTS:-} \
   "${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}" "$@"

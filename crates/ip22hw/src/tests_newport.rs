@@ -7,7 +7,7 @@ use crate::backend::Backend;
 use crate::cmap;
 use crate::newport::*;
 use crate::newport_cfg::{self, DisplayConfig};
-use crate::rex3::{dcb, reg, Rex3, Timeout, GO};
+use crate::rex3::{self, dcb, reg, Rex3, Timeout, GO};
 use crate::vc2;
 use crate::xmap9;
 
@@ -455,4 +455,18 @@ fn display_config_rejects_other_versions_and_short_data() {
     let mut cut = full(&[(5, block(&DISPLAY))]);
     cut.truncate(cut.len() - 4);
     assert_eq!(newport_cfg::parse(&cut), None);
+}
+
+#[test]
+fn the_bare_list_the_loader_holds_parses_like_the_full_descriptor() {
+    let cfg = full(&[(5, block(&DISPLAY))]);
+    assert_eq!(newport_cfg::parse_list(&cfg[newport_cfg::FULL_PREFIX..]), newport_cfg::parse(&cfg));
+    assert!(newport_cfg::parse_list(&cfg[newport_cfg::FULL_PREFIX..]).is_some());
+}
+
+#[test]
+fn the_hal_window_reaches_rex3_by_physical_address() {
+    let mut w = rex3::Window(crate::rec::Recorder::new());
+    w.write32(reg::XYSTARTI, 7);
+    assert_eq!(w.0.writes32(), [(rex3::INDY_BASE + reg::XYSTARTI, 7)]);
 }

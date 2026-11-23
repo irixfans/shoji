@@ -24,6 +24,7 @@ pub const HAL_BUGCHECK: u32 = 0x574e_4459;
 pub const WHY_UNSUPPORTED_CPU: u32 = 0x10;
 pub const WHY_COUNT_DOES_NOT_RUN: u32 = 0x12;
 pub const WHY_NO_SECONDARY_SIZE: u32 = 0x15;
+pub const WHY_DMA_RANGE: u32 = 0x16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BugCheck {

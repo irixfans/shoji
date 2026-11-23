@@ -1,0 +1,36 @@
+# crime-i2c: bit-banged i2c on the graphics engine's DDC and flat-panel line registers. START END ITEM [note]. The names the
+# display code calls are aliases (pub use) of the item named here, except flatpanel_scan and helper_a, which take an
+# address and are thin wrappers of ddc_read_edid and edid_header_ok. Stock never calls the command routine (0x81011704) or the brightness
+# step down, and no table points at them, so a linked image drops them unless something references them.
+0x810101e0 0x81010348 ~crime_i2c::ddc_read_edid crime_i2c_flatpanel_scan
+0x81010348 0x810103d4 ~crime_i2c::edid_header_ok crime_i2c_helper_a
+0x810103d4 0x81010564 ~crime_i2c::crime_i2c_fp_probe
+0x81010564 0x81010594 ~crime_i2c::probe_device_7e crime_i2c_start_wait
+0x81010594 0x810105f0 crime_i2c::panel_read_reg
+0x810105f0 0x81010648 crime_i2c::panel_write_reg not run
+0x81010648 0x81010694 ~crime_i2c::expander_read_panel_id
+0x81010694 0x810106ec crime_i2c::ddc_start
+0x810106ec 0x81010744 crime_i2c::panel_start
+0x81010744 0x8101079c crime_i2c::panel_start_send
+0x8101079c 0x81010804 crime_i2c::ddc_stop
+0x81010804 0x8101085c crime_i2c::panel_stop
+0x8101085c 0x81010930 ~crime_i2c::ddc_wait_scl_high
+0x81010930 0x810109cc ~crime_i2c::panel_wait_scl_high
+0x810109cc 0x81010d18 crime_i2c::ddc_write_byte
+0x81010d18 0x81010eb4 crime_i2c::panel_write_byte
+0x81010eb4 0x81010fb8 ~crime_i2c::ddc_read_byte
+0x81010fb8 0x810110b8 ~crime_i2c::panel_read_byte
+0x810110b8 0x810111c4 crime_i2c::panel_init crime_i2c_fn_0110b8; not run
+0x810111c4 0x8101120c ~crime_i2c::expander_set_bit2 crime_i2c_fn_0111c4; not run
+0x8101120c 0x81011230 crime_i2c::expander_all_high crime_i2c_fn_01120c; not run
+0x81011230 0x81011274 ~crime_i2c::expander_clear_bit2 crime_i2c_fn_011230; not run
+0x81011274 0x81011370 ~crime_i2c::panel_brightness_up not run
+0x81011370 0x81011468 ~crime_i2c::panel_brightness_down not run
+0x81011468 0x810114d8 ~crime_i2c::panel_set_reg register 0; not run
+0x810114d8 0x81011548 ~crime_i2c::panel_set_reg register 1; not run
+0x81011548 0x810115b8 ~crime_i2c::panel_set_reg register 2; not run
+0x810115b8 0x81011628 ~crime_i2c::panel_set_reg register 3; not run
+0x81011628 0x810116b4 ~crime_i2c::panel_set_control not run
+0x810116b4 0x81011704 ~crime_i2c::panel_set_mode not run
+0x81011704 0x81011898 ~crime_i2c::crime_i2c not run
+support crime_i2c::crime_i2c_flatpanel_scan | crime_i2c::crime_i2c_helper_a | crime_i2c::ack_seen | crime_i2c::panel_reg_write | crime_i2c::pulse_brightness | crime_i2c::wait_scl_high

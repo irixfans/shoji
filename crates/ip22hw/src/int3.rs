@@ -66,6 +66,17 @@ pub struct Enables {
     pub map0: u8,
 }
 
+impl Enables {
+    /// Whether `vector` is one the HAL has enabled.
+    pub fn is_enabled(&self, vector: u8) -> bool {
+        match vector {
+            v if v >= VEC_MAP => self.map0 >> (v - VEC_MAP) & 1 != 0,
+            v if v >= VEC_LOCAL1 => self.local1 >> (v - VEC_LOCAL1) & 1 != 0,
+            v => self.local0 >> (v - VEC_LOCAL0) & 1 != 0,
+        }
+    }
+}
+
 pub struct Int3 {
     base: u32,
 }
@@ -94,6 +105,17 @@ impl Int3 {
         // a write that must land is followed by a read of the same device (HPC3 2.3.1.1)
         let _ = self.r(h, L0_MASK);
         Enables::default()
+    }
+
+    /// IP4 and IP5: which of the two 8254 timers' interrupts are latched (bit 0, bit 1).
+    pub fn timers_pending<H: Hw>(&self, h: &mut H) -> u8 {
+        self.r(h, MAP_STAT) & 3
+    }
+
+    /// Clears the latched 8254 interrupts in `bits`; the write must land before the line is re-read.
+    pub fn clear_timers<H: Hw>(&self, h: &mut H, bits: u8) {
+        self.w(h, TIMER_CLEAR, bits & 3);
+        let _ = self.r(h, MAP_STAT);
     }
 
     /// Enables `vector`; false if it is not one the HAL permits.
@@ -219,6 +241,23 @@ mod tests {
         // a mappable summary with nothing enabled behind it serves nothing
         r.set(8, MAP_STAT, 0x40);
         assert_eq!(indy().local0_vector(&mut r, &e), None);
+    }
+
+    #[test]
+    fn a_vector_is_enabled_only_in_its_own_group() {
+        let e = Enables { local0: 0b10, local1: 0b0010_0000, map0: 0x10 };
+        assert!([0x21, 0x2d, 0x34].iter().all(|&v| e.is_enabled(v)));
+        assert!([0x20, 0x22, 0x29, 0x2c, 0x35, 0x31].iter().all(|&v| !e.is_enabled(v)));
+    }
+
+    #[test]
+    fn timer_interrupts_are_read_and_cleared_by_byte() {
+        let mut r = Recorder::new();
+        r.set(8, MAP_STAT, 0b0011_0010);
+        assert_eq!(indy().timers_pending(&mut r), 0b10);
+        indy().clear_timers(&mut r, 0b10);
+        assert!(r.writes8().contains(&(INT3 + 0x20, 0b10)));
+        assert!(r.ops.iter().all(|o| !matches!(o, Op::Read32(..) | Op::Write32(..))));
     }
 
     #[test]

@@ -18,6 +18,9 @@ extern "C" {
     pub fn KeSetTimeIncrement(max: u32, min: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
     pub fn MmGetPhysicalAddress(va: *mut c_void) -> LargeInt;
+    /// `highest` is the PHYSICAL_ADDRESS argument, passed in a2:a3 like any 64-bit value.
+    pub fn MmAllocateContiguousMemory(bytes: u32, highest: u64) -> *mut c_void;
+    pub fn MmFreeContiguousMemory(va: *mut c_void);
 
     pub static KeNumberTbEntries: *mut u32;
     pub static KeNumberProcessIds: *mut u32;

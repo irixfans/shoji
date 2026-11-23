@@ -1,14 +1,16 @@
 #!/bin/sh
 # usage: test.sh CRATE [CARGO TEST ARGS]
-# Runs a windo2 crate's host unit tests in the toolchain image.
+# Runs a windo2 crate's host unit tests in the toolchain image, or in place with SHOJI_NATIVE set.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-repo=$(dirname "$root")
+if [ -z "${SHOJI_NATIVE:-}" ]; then
+  w=$(mktemp -d)
+  trap 'rm -rf "$w"' EXIT
+  "$root/../tools/toolchain/ctr" "$w" sh /src/windo2/toolchain/test.sh "$@"
+  exit
+fi
 crate=$1
 shift
-engine=${CONTAINER_ENGINE:-podman}
-$engine build --memory 8g -t localhost/shoji-rust-fw -f "$here/Containerfile" "$here" >/dev/null
-$engine run --rm --memory 8g --userns=keep-id -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
-  -v "$repo":/src -e CARGO_TARGET_DIR=/tmp/target -w /src/windo2 \
-  localhost/shoji-rust-fw cargo test -p "$crate" "$@"
+cd "$root"
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/tmp/shoji-fw-target} exec cargo test -p "$crate" "$@"

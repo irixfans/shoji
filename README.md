@@ -33,24 +33,31 @@ Each machine port lives in its own directory as its code lands:
 | `windy/net` | the Indy's NDIS miniport, `seeqhpc3.sys` |
 | `windy/video` | the Indy's VideoPort miniport for Newport, `newport.sys` |
 
-Host tests: `cargo test` in a checkout runs the `ip22hw` tests. The driver
-images are built in the toolchain container by `windy/scsi/build.sh`,
-`windy/net/build.sh` and `windy/video/build.sh`.
+## Build and check
+
+`tools/build` runs every suite and builds and checks every image in the
+toolchain container, and exits non-zero if anything fails:
+
+```sh
+tools/build check                      # host tests, firmware and devarc builds and checks
+NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, with their image checks
+tools/build all                        # both; `tools/build --help` lists the single steps
+```
+
+The kits are not in this repository. `images` unpacks them from the `NT_KITS`
+mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)
+that has them baked in. forge runs `check` on every push
+(`.forge/workflows/checks.yml`); the kit steps wait for that image in a
+private registry (`.forge/workflows/kits.yml`).
 
 `tools/pack` puts PROM segments back into a flash image and `tools/compare` captures and compares what a
 PROM does to QEMU's O2. `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS
 compiler exists, so a compiler writes a mipsel object, and the NT 3.5 SDK's
 `LINK32.EXE` links it under Wine. rustc (LLVM 23) writes Microsoft MIPS COFF
 itself; clang 19 writes ELF, which `elf2coff.py` rewrites as COFF. The kits are
-not in this repository. Point `NT_KITS` at a mirror that holds them and run:
-
-```sh
-NT_KITS=/path/to/mirror tools/toolchain/build-all.sh "$(mktemp -d)"
-```
-
-`extract.sh` lists the kit paths it expects under the mirror. The build makes a
-C driver (`cdrv.sys`) and a `no_std` Rust driver (`rustdrv.sys`, in
-`tools/toolchain/rust-driver`). Both load and run on NT 4.0 for MIPS under
+not in this repository. `extract.sh` lists the kit paths it expects under the
+`NT_KITS` mirror. `tools/build spike` makes a C driver (`cdrv.sys`) and a
+`no_std` Rust driver (`rustdrv.sys`, in `tools/toolchain/rust-driver`). Both load and run on NT 4.0 for MIPS under
 QEMU's `magnum` machine.
 
 ## Licence

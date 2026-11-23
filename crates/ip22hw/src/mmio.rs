@@ -13,6 +13,7 @@ extern "C" {
     fn ip22hw_mfc0_entryhi() -> u32;
     fn ip22hw_mfc0_count() -> u32;
     fn ip22hw_mtc0_compare(v: u32);
+    fn ip22hw_mtc0_wired(v: u32);
     fn ip22hw_tlbwi(index: u32, hi: u32, lo0: u32, lo1: u32);
     fn ip22hw_cache_00(a: u32);
     fn ip22hw_cache_01(a: u32);
@@ -86,6 +87,9 @@ impl Hw for Mmio {
     }
     fn wired(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_wired() }
+    }
+    fn set_wired(&mut self, v: u32) {
+        unsafe { ip22hw_mtc0_wired(v) }
     }
     fn entry_hi(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_entryhi() }

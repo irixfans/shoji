@@ -18,9 +18,10 @@ pub enum PciByteRule {
 }
 pub const PCI_BYTE_RULE: PciByteRule = PciByteRule::Invariant;
 
-/// Bus-master addresses reach RAM through two views, `0` and `0x4000_0000`. Which one keeps
-/// byte addresses is unknown on hardware (approximation: the spec's native view).
-pub const PCI_DMA_VIEW_BASE: u32 = 0x4000_0000;
+/// Bus-master addresses reach RAM through two views, `0` and `0x4000_0000`. The model's view 0
+/// keeps byte addresses for byte accesses and its `0x4000_0000` view reverses them (the spec says
+/// the opposite); on hardware it is unknown (approximation: the model's view 0).
+pub const PCI_DMA_VIEW_BASE: u32 = 0;
 
 /// Pixel order inside one GBE fetch (unknown on hardware).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

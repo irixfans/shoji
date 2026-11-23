@@ -47,7 +47,7 @@ def main():
     for line in run(nm, elf).splitlines():
         parts = line.split()
         if len(parts) == 3:
-            syms[parts[2]] = int(parts[0], 16)
+            syms[parts[2]] = int(parts[0], 16) & 0xFFFFFFFF   # binutils 2.40 sign-extends
     ok = syms.get("fw_start") == BASE and syms.get("fw_entry") == ENTRY
     ok &= word(0) == 0x10000011 and word(8) == 0x53484452 and word(0xC) == LENGTH
     ok &= image[0x10:0x18] == b"\x08\x04\x03\x00" + image[0x14:0x18] and image[0x14:0x1C] == b"firmware"
@@ -68,7 +68,7 @@ def main():
     raw, deny = [], []
     for path in sorted(pathlib.Path(src).rglob("*.rs")):
         text = path.read_text().split("#[cfg(test)]")[0]
-        exempt = path.name in EXEMPT or path.name.endswith("_regs.rs") or "tests" in path.parts
+        exempt = (path.name in EXEMPT or path.name.endswith(("_regs.rs", "_tests.rs")) or "tests" in path.parts or "vendor" in path.parts)
         for n, line in enumerate(text.splitlines(), 1):
             code = line.split("//")[0]
             if not exempt and HEX.search(code):

@@ -28,13 +28,17 @@ impl Write for Line {
 }
 
 impl Line {
+    pub const fn new() -> Line {
+        Line { buf: [0; 160], len: 0 }
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
 }
 
 pub fn format(i: &Info) -> Line {
-    let mut l = Line { buf: [0; 160], len: 0 };
+    let mut l = Line::new();
     let board = match i.board {
         Board::Indy => "IP24 Indy",
         Board::Indigo2 => "IP22 Indigo2",

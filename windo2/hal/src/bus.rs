@@ -6,7 +6,8 @@ const PCI_BUS: u32 = 5;
 const SPACE_MEMORY: u32 = 0;
 const SPACE_IO: u32 = 1;
 
-/// PCI I/O window: 32 MiB at physical 0x1800_0000.
+/// PCI I/O window: 32 MiB at physical 0x1800_0000. The model reverses bytes within each aligned
+/// word (port a^3), so stock miniports' natural-address port reads need its little-endian lane mode.
 const PCI_IO_BASE: u64 = 0x1800_0000;
 const PCI_IO_SIZE: u64 = 32 << 20;
 /// PCI memory above 0x8000_0000 is reached through the high window: CPU = PCI + 2^33.
@@ -23,21 +24,18 @@ pub fn translate(interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64
     }
 }
 
-/// A device's I/O BAR and the memory BAR that mirrors its registers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IoMirror {
-    pub io_base: u32,
-    pub io_len: u32,
-    pub mem_base: u32,
+/// The uncached KSEG1 alias of a KSEG0 address, and the way back.
+pub fn kseg1_alias(kseg0: u32) -> u32 {
+    kseg0 | 0x2000_0000
 }
 
-/// Translates a PCI I/O port into the matching offset in the device's memory BAR, for a machine
-/// model that has no PCI I/O window. Returns the CPU physical address.
-pub fn io_as_memory(mirrors: &[IoMirror], port: u64) -> Option<u64> {
-    mirrors
-        .iter()
-        .find(|m| port >= m.io_base as u64 && port < m.io_base as u64 + m.io_len as u64)
-        .map(|m| PCI_MEM_HIGH_BASE + m.mem_base as u64 + (port - m.io_base as u64))
+pub fn kseg0_of(kseg1: u32) -> u32 {
+    kseg1 & !0x2000_0000
+}
+
+/// The physical address behind a KSEG0 or KSEG1 address.
+pub fn kseg_phys(addr: u32) -> u64 {
+    (addr & 0x1fff_ffff) as u64
 }
 
 /// A bus-master address for RAM at `phys` (below 256 MiB): physical plus the DMA view.
@@ -74,11 +72,17 @@ mod tests {
     }
 
     #[test]
-    fn an_io_port_maps_to_the_same_offset_in_the_memory_bar() {
-        let m = [IoMirror { io_base: 0x1000, io_len: 0x100, mem_base: 0x8000_0000 }, IoMirror { io_base: 0x1100, io_len: 0x100, mem_base: 0x8000_1000 }];
-        assert_eq!(io_as_memory(&m, 0x1087), Some(0x2_8000_0087));
-        assert_eq!(io_as_memory(&m, 0x1100), Some(0x2_8000_1000));
-        assert_eq!(io_as_memory(&m, 0x1200), None);
+    fn the_uncached_alias_keeps_the_physical_address() {
+        assert_eq!(kseg1_alias(0x8000_9000), 0xa000_9000);
+        assert_eq!(kseg0_of(0xa000_9000), 0x8000_9000);
+        assert_eq!(kseg_phys(0xa000_9000), 0x9000);
+        assert_eq!(kseg_phys(0x8000_9000), 0x9000);
+    }
+
+    #[test]
+    fn a_bus_master_address_is_the_ram_offset_in_the_view_that_keeps_byte_addresses() {
+        // measured on the model: through 0x4000_0000 a byte read of a^0 returned byte a^3
+        assert_eq!(dma_logical(0x0241_1b00, o2hw::rule::PCI_DMA_VIEW_BASE), 0x0241_1b00);
     }
 
     #[test]

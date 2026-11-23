@@ -5,14 +5,17 @@ use core::arch::global_asm;
 use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
-use crate::{arcs_io, arcs_restart_block, autoboot_check, config_tree_core, console_input_ring, console_open, cpu, env_core,
-    libc_stdio, libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors, memory_sizing, menu_loop,
-    power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer, trap_vectors, traps};
+use crate::{arcs_io, arcs_restart_block, autoboot_check, config_tree_core, console_input_ring, console_open, cpu,
+    dma_tile_pool, env_core, gbe_display, libc_stdio, libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors,
+    memory_sizing, menu_loop, power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer,
+    trap_vectors, traps, video_i2c_config};
 
 /// Why the first stage started the firmware: 0 is a cold start.
 const REASON_COLD: u32 = 0;
 const REASON_RESTART: u32 = 1;
 
+/// Non-zero from the entry code on (SGI's entry sets it before anything else runs).
+pub static RUNNING: Global<u32> = Global::new(1);
 /// 1 at the first entry; the descriptor and device set-up read it.
 pub static FIRST_START: Global<u32> = Global::new(0);
 /// Set once the ISA chips are set up.
@@ -172,22 +175,30 @@ fn init_firmware_services() {
     signals::signals_init();
 }
 
-/// The init chain: the services, then the memory map and the power-on message.
-fn init_chain() {
+/// The init chain: the tile pool and the display, the services, then the memory map and the power-on message.
+fn init_chain(reason: u32) {
+    dma_tile_pool::dma_tile_pool_init();
+    gbe_display::display_init(reason);
     init_firmware_services();
+    video_i2c_config::apply_av_timing();
     let size = memory_sizing::memory_size_bytes();
     mem_clear_mte::clear_memory_mte(CLEAR_START, size.wrapping_sub(CLEAR_RESERVE));
     memory_sizing::create_firmware_descriptors();
     power_on_message::print_poweron_message_by_console();
 }
 
-/// Jump-table dispatch on the start reason. A normal start (0) runs the
-/// autoboot check and the menu; the others are later stages.
+/// Jump-table dispatch on the start reason, falling through the stages: reasons 0 and 1 run the
+/// audio set-up, the autoboot check and the menu, 7 skips the audio, 2 runs the menu alone. Reasons
+/// 3 to 6 take routines that are not rebuilt yet.
 fn dispatch_start_reason(reason: u32) {
     match reason {
-        0 => {
-            av_volume_init(0);
-            autoboot_check::autoboot_check();
+        0 | 1 | 7 | 2 => {
+            if reason <= 1 {
+                av_volume_init(0);
+            }
+            if reason != 2 {
+                autoboot_check::autoboot_check();
+            }
             menu_loop::maintenance_menu_loop();
         }
         _ => crate::unreached("dispatch_start_reason"),
@@ -208,11 +219,12 @@ extern "C" fn fw_main(reason: u32, flag: u32) {
     if restarting {
         set_leds_off();
     }
-    init_chain();
+    init_chain(reason);
     if restarting {
         set_leds_off();
     }
     patch_arcs_halt_vectors();
+    power_on_message::redraw_poweron_window();
     dispatch_start_reason(reason);
     crate::unreached("main returned");
 }

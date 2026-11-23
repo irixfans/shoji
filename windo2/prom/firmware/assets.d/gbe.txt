@@ -1,0 +1,2 @@
+# the controller's cursor picture
+cursor_glyph 0x810587b0 0x81058830

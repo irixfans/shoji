@@ -99,5 +99,26 @@ python3 windo2/prom/tools/check_map.py --window 0x81000000 0x81060000 MAP.txt OU
     # trace, once with --window 0x81000000 0x81060000 and once with 0xa1000000 0xa1060000
 ```
 
+Slice 2 is the graphics console: GBE bring-up and its drawing operations, the DMA tile pool, the i2c bus and the video
+chips, the PS/2 keyboard and mouse, the CRM display driver, the graphics terminal and the GUI toolkit with the graphical
+menu (53 of the 91 modules are rebuilt). Its fonts, icons and logo are not in the repository: `build.rs` copies the byte
+ranges `assets.d/*.txt` names out of the user's unpacked stock segment (`SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin`
+for `windo2/toolchain/build.sh`; without it they read as zeros). The console=g run to the idle menu is compared with
+`--until-idle`, which drops the input polls the idle menu ends in, and the screendump `scenario.py --screendump
+shot.ppm` takes at the end is compared byte for byte with stock's:
+
+```sh
+python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed-g.bin --replace sloader=SL.bin --replace post1=P1.bin \
+    --replace firmware=OUT/firmware.bin --env console=g --env AutoLoad=No
+python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed-g.bin --out CAPTURE --stop-ic 900000000 \
+    --tb --limit 40000000 --screendump shot.ppm
+python3 tools/compare/promtrace.py diff STOCK_TRACE CAPTURE/trace.jsonl --until-idle --allow windo2/prom/divergences-g.txt
+cmp CAPTURE/shot.ppm STOCK_SHOT.ppm
+```
+
+The stock g capture is a 2.8 GB trace; keep its first 1.6 million records. `tools/skipwin.py` writes the skip windows of
+either capture; a few of the requests of omitted installers come from the shared delay and read helpers and are listed by
+hand in the divergence files.
+
 The stock capture (`scenario.py ... --ram --tb --stop-text 'Option? '`, limit 40 million records) takes about four
 minutes for the rebuilt image and two for the stock one. Host tests: `windo2/toolchain/test.sh firmware`.

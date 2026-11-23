@@ -75,6 +75,12 @@ global_asm!(
     "  nop",
     "  jr $31",
     "  nop",
+    ".globl ip22hw_mtc0_wired",
+    "ip22hw_mtc0_wired:",
+    "  mtc0 $4, $6",
+    "  nop",
+    "  jr $31",
+    "  nop",
     // void ip22hw_tlbwi(index, hi, lo0, lo1)
     ".globl ip22hw_tlbwi",
     "ip22hw_tlbwi:",

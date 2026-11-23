@@ -13,6 +13,7 @@ pub use nt_bindings::hal::*;
 extern "C" {
     pub fn KeSwapIrql(new: u8) -> u8;
     pub fn KeSetTimeIncrement(max: u32, min: u32);
+    pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
     pub fn KeSetCacheErrorRoutine(routine: unsafe extern "C" fn() -> !);
     pub fn MmAllocateNonCachedMemory(len: u32) -> *mut c_void;

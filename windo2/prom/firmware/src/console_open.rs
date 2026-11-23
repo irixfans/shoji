@@ -9,9 +9,9 @@ use crate::rt::Global;
 
 /// Bumped by `start_all_drivers` and copied into each request it builds.
 static START_GENERATION: Global<u32> = Global::new(0);
-/// Non-zero once a display driver is installed (written by the display driver).
+/// Non-zero once a display driver is installed (written by the display driver's open).
 pub static DISPLAY_DRIVER_PRESENT: Global<u32> = Global::new(0);
-/// The console display component, or null (written by the display driver).
+/// The toolkit's current display record, or null (written by the toolkit's set-display routine).
 pub static CONSOLE_DISPLAY: Global<u32> = Global::new(0);
 
 /// The component type byte's offset in the display record, and the value of a display console.
@@ -91,11 +91,10 @@ pub fn select_console(name: u32) {
     crate::string_table::strtab_set(CONSOLE_IN_VAR.as_ptr(), input, table);
 }
 
-/// Whether any install record carries a display driver. The display's installer is a later
-/// stage and is not in the install table, so none does.
+/// Whether any install record carries a display driver: the first record with a probe.
 #[cfg(target_arch = "mips")]
 fn display_install_present() -> bool {
-    false
+    crate::config_tree_core::install_records().iter().any(|r| r.probe.is_some())
 }
 
 /// Close descriptors 0 and 1 and open ConsoleIn then ConsoleOut, one retry with the console variable

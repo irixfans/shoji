@@ -5,8 +5,11 @@
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
+pub mod assets;
 pub mod regs;
 pub mod rt;
+#[cfg(test)]
+pub mod vendor;
 
 // Hardware access, start-up and the CPU.
 #[cfg(target_arch = "mips")]
@@ -86,14 +89,43 @@ pub mod signals;
 pub mod timeout_timer;
 pub mod autoboot_check;
 pub mod menu_loop;
+pub mod gui_toolkit;
+
+// The graphical console: the CRM display driver, the terminal on the framebuffer and the glue.
+pub mod gfx_crm_driver_regs;
+pub mod gfx_terminal_regs;
+pub mod gfx_terminal;
+pub mod gfx_crm_driver;
+pub mod gfx_console_glue;
+
+// The display: controller bring-up, drawing operations and the tile pool.
+pub mod dma_tile_pool_regs;
+pub mod dma_tile_pool;
+pub mod gbe_display_regs;
+pub mod gbe_display;
+
+// The monitor and flat-panel i2c bus, and the video chips' set-up.
+pub mod crime_i2c_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod crime_i2c;
+pub mod video_i2c_config_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod video_i2c_config;
+
+// The PS/2 keyboard and mouse.
+pub mod keyboard_ps2_regs;
+pub mod keyboard_ps2_layouts;
+pub mod keyboard_ps2_decode;
+#[cfg(target_arch = "mips")]
+pub mod keyboard_ps2;
 
 // Modules of later stages that the first slice calls by name.
 #[cfg(target_arch = "mips")]
 pub mod later;
 #[cfg(target_arch = "mips")]
 pub use later::{
-    boot_start_system, date_time, flash_write, gfx_console_glue, gfx_crm_driver, gui_toolkit, menu_actions,
-    monitor_commands, password, power_off_reset,
+    boot_start_system, date_time, flash_write, menu_actions, monitor_commands, password,
+    power_off_reset,
 };
 
 /// Stop with the CPU spinning: for a path the firmware does not do yet.

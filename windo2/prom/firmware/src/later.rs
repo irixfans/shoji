@@ -36,51 +36,13 @@ pub mod monitor_commands {
 pub mod boot_start_system {
     later! {
         start_system(a: u32, b: u32, c: *const u8) -> u32;
+        boot_start_system_fn_045d80(level: u32, fmt: *const u8, a: u32) -> u32;
     }
 }
 
 pub mod password {
     later! {
         check_prom_password() -> u32;
-    }
-}
-
-pub mod gui_toolkit {
-    later! {
-        gui_toolkit_fn_03bec8(a: *const u8, b: u32, c: u32) -> u32;
-        gui_toolkit_fn_03d4e4() -> u32;
-        gui_toolkit_fn_03ce0c(a: u32, b: u32, c: u32) -> u32;
-        gui_toolkit_fn_03d464(a: u32) -> u32;
-        gui_toolkit_fn_03cf2c(a: u32) -> u32;
-        gui_toolkit_fn_03cd04(a: u32) -> u32;
-        gui_toolkit_fn_03cb9c() -> u32;
-        gui_toolkit_fn_03cc80() -> u32;
-        gui_toolkit_fn_03d48c() -> u32;
-        gui_toolkit_fn_03d4f4() -> u32;
-        gui_toolkit_fn_03d580(a: u32, b: u32, c: u32, d: u32) -> u32;
-        gui_toolkit_fn_03d67c(a: u32) -> u32;
-        gui_toolkit_fn_03d71c(a: u32, b: u32) -> u32;
-        gui_toolkit_fn_03d78c(a: u32, b: u32, c: u32) -> u32;
-        gui_toolkit_fn_03ed80(a: u32, b: u32) -> u32;
-        gui_toolkit_fn_03edf0(a: *const u8, b: u32) -> u32;
-        gui_toolkit_fn_048a10() -> u32;
-    }
-    /// The picture of a menu button: none until the graphical menu is rebuilt (it comes from the
-    /// user's image at build time).
-    pub fn button_image(_item: u32) -> u32 {
-        0
-    }
-}
-
-pub mod gfx_console_glue {
-    later! {
-        gfx_console_glue_fn_020290() -> u32;
-    }
-}
-
-pub mod gfx_crm_driver {
-    later! {
-        gfx_crm_driver_fn_02fd64(a: *const u8, b: u32) -> u32;
     }
 }
 

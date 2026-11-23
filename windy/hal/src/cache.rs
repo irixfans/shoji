@@ -160,7 +160,8 @@ pub fn sweep_icache_range<H: Hw>(h: &mut H, g: &Geometry, start: u32, len: u32) 
 }
 
 /// Maps frame `pfn` at a window address of the same colour as `color`, at the current Wired
-/// index (a hit operation indexes by virtual address), and runs `f` on that address.
+/// index (a hit operation indexes by virtual address), and runs `f` on that address. Wired is raised
+/// past that index meanwhile: it is the first one `tlbwr` can pick, and a refill inside `f` would evict it.
 fn with_page<H: Hw, R>(h: &mut H, g: &Geometry, color: u32, pfn: u32, f: impl FnOnce(&mut H, u32) -> R) -> R {
     quiet(h, |h| {
         let lo = (pfn << 6) | PTE_VALID_DIRTY | g.pte_cache;
@@ -168,8 +169,11 @@ fn with_page<H: Hw, R>(h: &mut H, g: &Geometry, color: u32, pfn: u32, f: impl Fn
         let va = TEMP_VA | color;
         let asid = h.entry_hi() & 0xff;
         let index = h.wired();
+        h.set_wired(index + 1);
         h.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
-        f(h, va)
+        let r = f(h, va);
+        h.set_wired(index);
+        r
     })
 }
 
@@ -392,6 +396,19 @@ mod tests {
         assert_eq!(c.len(), 128);
         assert!(c.iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_D));
         assert_eq!((c[0].1, c[127].1), (0xfffe_2000, 0xfffe_2fe0));
+    }
+
+    #[test]
+    fn the_temporary_mapping_is_out_of_reach_of_tlbwr_while_it_is_used() {
+        let mut r = Recorder::new();
+        r.wired = 5;
+        flush_dcache_page(&mut r, &G, 0x1000, 0x2345, 64);
+        let ops: std::vec::Vec<&Op> = r.ops.iter().filter(|o| matches!(o, Op::SetWired(_) | Op::Tlb { .. } | Op::Cache(..))).collect();
+        assert_eq!(ops[0], &Op::SetWired(6), "Wired passes the index first: {ops:?}");
+        assert!(matches!(ops[1], Op::Tlb { index: 5, .. }));
+        assert!(ops[2..ops.len() - 1].iter().all(|o| matches!(o, Op::Cache(..))));
+        assert_eq!(ops[ops.len() - 1], &Op::SetWired(5), "and goes back after the last operation");
+        assert_eq!(r.wired, 5);
     }
 
     #[test]

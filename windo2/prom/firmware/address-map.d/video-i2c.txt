@@ -1,0 +1,21 @@
+# video-i2c-config: A/V timing: the videotiming, videoinput, videooutput and videogenlock variables, the two video chips on MACE's i2c
+# controller and the three MACE video blocks. START END ITEM [note]. The stock boot reaches only apply_av_timing and the
+# timing lookup (no videotiming variable is set, so it records videostatus=illegal_env_var and stops).
+0x810018f0 0x81001964 ~video_i2c_config::video_timing_name_lookup
+0x81001964 0x81001a10 ~video_i2c_config::video_input_lookup not run
+0x81001a10 0x81001a98 ~video_i2c_config::video_output_lookup not run
+0x81001a98 0x81001b44 ~video_i2c_config::video_genlock_lookup not run
+0x81001b44 0x81001b5c - three unreferenced return stubs (0x81001b44, 0x81001b4c, 0x81001b54), nothing to rebuild
+0x81001b5c 0x81001be0 ~video_i2c_config::wait_not_busy not run
+0x81001be0 0x81001ce0 video_i2c_config::wait_byte_done not run
+0x81001ce0 0x81001df4 video_i2c_config::take_bus not run
+0x81001df4 0x81001fd0 video_i2c_config::read_register not run
+0x81001fd0 0x810020cc video_i2c_config::send_address_and_register not run
+0x810020cc 0x810021c8 video_i2c_config::write_register not run
+0x810021c8 0x8100237c video_i2c_config::write_all_registers not run
+0x8100237c 0x81002404 ~video_i2c_config::find_entry not run
+0x81002404 0x8100245c video_i2c_config::chip_present not run
+0x8100245c 0x81002534 ~video_i2c_config::set_genlock_routing not run
+0x81002534 0x81002708 video_i2c_config::load_video_block not run
+0x81002708 0x81002a48 ~video_i2c_config::apply_av_timing
+support <video_i2c_config::Chip>::regs | core::slice::index::slice_index_fail | video_i2c_config::lookup | video_i2c_config::report

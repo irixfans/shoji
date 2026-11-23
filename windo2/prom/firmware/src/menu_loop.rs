@@ -223,7 +223,7 @@ pub fn draw_menu(menu: &Menu) {
                 gui::gui_toolkit_fn_03d71c(button, 1);
             }
             if item.image != 0 {
-                gui::gui_toolkit_fn_03d67c(button);
+                gui::gui_toolkit_fn_03d67c(button, item.image);
             }
             gui::gui_toolkit_fn_03d78c(button, unlisted_code_0423d8 as *const () as usize as u32, i as u32 + 1);
             gui::gui_toolkit_fn_03ed80(x + LABEL_DX, y as u32 + LABEL_DY);

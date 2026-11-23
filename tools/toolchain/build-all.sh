@@ -1,17 +1,186 @@
 #!/bin/bash
-# usage: build-all.sh WORK_DIR   Builds the image if missing, unpacks the kits,
-# then builds and checks the test driver and HAL into WORK_DIR.
-set -eu
-W=$1
+# usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
+# in the toolchain image, and exits non-zero if any step fails (the rest still run).
+#   check    host tests, firmware and devarc builds and checks: needs no kits
+#   images   HAL, driver and spike images with their image checks: needs the NT kits
+#   all      both (the default)
+# or single steps: tooling host-tests firmware devarc hals drivers spike. Two more commands build the
+# images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
+# NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
+# kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
+# by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
+set -u
 here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+CHECK="tooling host-tests firmware devarc"
+IMAGES="hals drivers spike"
+KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
+
+usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
+
+work=
+steps=()
+while [ $# -gt 0 ]; do
+  case $1 in
+  -w) work=$2; shift 2 ;;
+  -h | --help) usage ;;
+  check) steps+=($CHECK); shift ;;
+  images) steps+=($IMAGES); shift ;;
+  all) steps+=($CHECK $IMAGES); shift ;;
+  *) steps+=("$1"); shift ;;
+  esac
+done
+[ ${#steps[@]} -gt 0 ] || steps=($CHECK $IMAGES)
+for s in "${steps[@]}"; do
+  case " $CHECK $IMAGES image kits-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
+done
+
+needs_kits() { case " $IMAGES " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# ---- steps, run inside the toolchain image with the checkout at /src and the work directory at /w
+
+NM=mips-linux-gnu-nm
+OBJDUMP=mips-linux-gnu-objdump
+P=/src/windo2/prom
+TC=/src/windo2/toolchain
+
+in_tooling() {
+  export PYTHONDONTWRITEBYTECODE=1
+  (cd /src/tools/pack && python3 -m unittest test_pack)
+  (cd /src/tools/compare && python3 -m unittest test_promtrace)
+  (cd $P/tools && python3 -m unittest test_post1_harness)
+  python3 $P/tools/check_modules.py $P/firmware-modules.json
+}
+
+in_host_tests() {
+  for t in /src/*/test.sh; do sh "$t"; done
+  # ip27hw's second model
+  sh /src/origint/test.sh -p ip27hw --features spike-model
+  sh /src/tools/toolchain/test-host.sh .
+}
+
+in_firmware() {
+  export PYTHONDONTWRITEBYTECODE=1
+  o=/w/out/fw
+  for rev in 4.18 4.8; do
+    if [ $rev = 4.8 ]; then d=sloader48 f=prom-4-8; else d=sloader f=; fi
+    sh $TC/test.sh sloader ${f:+--features $f}
+    sh $TC/build.sh sloader mips-r5000-none $o/$d $f
+    python3 $P/tools/check_build.py --rev $rev $o/$d/sloader.elf $o/$d/sloader.bin $P/sloader/src $OBJDUMP $NM
+    (cd $P/sloader/tests && SHOJI_SLOADER_BUILD=$o/$d NM=$NM python3 -m unittest test_asm)
+  done
+  sh $TC/test.sh post1
+  sh $TC/build.sh post1 mips-r5000-none $o/post1
+  python3 $P/tools/check_post1.py $o/post1/post1.elf $o/post1/post1.bin $P/post1/src $OBJDUMP $NM
+  sh $TC/test.sh firmware
+  sh $TC/build.sh firmware mips-r5000-none $o/firmware
+  python3 $P/tools/check_firmware.py $o/firmware/firmware.elf $o/firmware/firmware.bin $P/firmware/src $OBJDUMP $NM
+}
+
+in_devarc() {
+  for b in o2 ip27 ip22; do sh /src/devarc/build.sh $b /w/out/devarc-$b; done
+  for b in o2 ip22; do FEATURES=,selftest sh /src/devarc/build.sh $b /w/out/devarc-$b-selftest; done
+}
+
+# the kits: from the kits image, or unpacked once from the mirror
+kits_ready() {
+  if [ -d /opt/nt/kits ]; then
+    ln -sfn /opt/nt/kits /w/kits
+    ln -sfn /opt/nt/nt4 /w/nt4
+  elif [ ! -e /w/.kits-done ]; then
+    [ -d /mirror ] || { echo "no kits: set NT_KITS to the mirror, or use the kits image" >&2; return 1; }
+    KITS="$KITS" sh /src/tools/toolchain/extract.sh && touch /w/.kits-done
+  fi
+}
+
+in_hals() {
+  kits_ready
+  for pre in /src/*/prebuild.sh; do
+    port=$(basename "$(dirname "$pre")")
+    sh /src/$port/build.sh hal
+    python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
+  done
+  sh /src/windo2/build.sh smoke
+}
+
+in_drivers() {
+  kits_ready
+  for b in /src/windy/*/build.sh /src/origint/video/build.sh; do sh "$b"; done
+}
+
+# the first drivers, C and Rust, and the spike HAL
+in_spike() {
+  kits_ready
+  T=/src/tools/toolchain
+  mkdir -p /w/spike
+  cp -r $T/build.sh $T/build-c.sh $T/build-rust.sh $T/mkinc.sh $T/elf2coff.py $T/peinfo.py $T/check-image.py \
+    $T/verify.sh $T/extract.sh $T/src /w/spike/
+  cp -r $T/rust-driver /w/
+  sh /w/spike/build.sh
+  sh /w/spike/verify.sh
+  sh /w/spike/build-c.sh
+  sh /w/spike/build-rust.sh
+}
+
+failed=()
+run_steps() {
+  for s in "$@"; do
+    echo "== $s"
+    ( set -e; "in_${s//-/_}" )
+    rc=$?
+    if [ $rc -eq 0 ]; then echo "-- $s ok"; else echo "-- $s FAILED ($rc)"; failed+=("$s"); fi
+  done
+  if [ ${#failed[@]} -gt 0 ]; then echo "FAILED: ${failed[*]}"; exit 1; fi
+}
+
+if [ -n "${SHOJI_NATIVE:-}" ]; then
+  [ -n "$work" ] || { echo "build-all: -w WORK_DIR is required inside the image" >&2; exit 2; }
+  mkdir -p "$work"
+  [ -e /src ] || ln -s "$repo" /src
+  [ -e /w ] || ln -s "$(cd "$work" && pwd)" /w
+  mkdir -p -m 700 /tmp/xdg
+  mkdir -p /w/home /w/prefix
+  export WINEPREFIX=/w/prefix HOME=/w/home XDG_RUNTIME_DIR=/tmp/xdg CARGO_HOME=/w/cargo-home
+  run_steps "${steps[@]}"
+  exit
+fi
+
+# ---- on the host: build what is asked, then run each step in the container
+
 engine=${CONTAINER_ENGINE:-podman}
-mkdir -p "$W/spike" "$W/home"
-cp -r "$here"/{build.sh,build-c.sh,build-rust.sh,mkinc.sh,elf2coff.py,peinfo.py,check-image.py,verify.sh,extract.sh,src} "$W/spike/"
-cp -r "$here/rust-driver" "$W/"
-"$engine" image exists localhost/shoji-toolchain ||
-  "$engine" build --memory 8g -t localhost/shoji-toolchain -f "$here/Containerfile" "$here"
-"$here/ctr" "$W" sh /w/spike/extract.sh
-"$here/ctr" "$W" sh /w/spike/build.sh
-"$here/ctr" "$W" sh /w/spike/verify.sh
-"$here/ctr" "$W" sh /w/spike/build-c.sh
-"$here/ctr" "$W" sh /w/spike/build-rust.sh
+toolchain=${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}
+kits_image=${SHOJI_KITS_IMAGE:-localhost/shoji-kits}
+build_toolchain() { "$engine" build --memory 8g -t "$toolchain" -f "$here/Containerfile" "$here"; }
+die() { echo "build-all: $*" >&2; exit 1; }
+
+[ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/shoji-build.XXXXXX")
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+echo "work directory $work"
+
+todo=()
+for s in "${steps[@]}"; do
+  case $s in
+  image) build_toolchain || die "image build failed" ;;
+  kits-image)
+    [ -n "${NT_KITS:-}" ] || die "kits-image needs NT_KITS, the mirror root"
+    build_toolchain || die "image build failed"
+    "$engine" build --memory 8g -v "$NT_KITS":/mirror:ro --build-arg TOOLCHAIN="$toolchain" \
+      -t "$kits_image" -f "$here/Containerfile.kits" "$here" || die "kits image build failed" ;;
+  *) todo+=("$s") ;;
+  esac
+done
+[ ${#todo[@]} -gt 0 ] || exit 0
+"$engine" image exists "$toolchain" || build_toolchain || die "image build failed"
+
+for s in "${todo[@]}"; do
+  if ! needs_kits "$s"; then img=$toolchain
+  elif [ -n "${NT_KITS:-}" ]; then img=$toolchain
+  else
+    "$engine" image exists "$kits_image" || { echo "-- $s FAILED: no kits (set NT_KITS or build the kits image)"; failed+=("$s"); continue; }
+    img=$kits_image
+  fi
+  TOOLCHAIN_IMAGE=$img "$here/ctr" "$work" bash /src/tools/toolchain/build-all.sh -w /w "$s" || failed+=("$s")
+done
+[ ${#failed[@]} -eq 0 ] || { echo "FAILED: ${failed[*]}"; exit 1; }
+echo "all steps ok"

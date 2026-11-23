@@ -1,0 +1,77 @@
+# gui-toolkit: windows, buttons, text fields, dialogs, the glyph drawing and the welcome screen. START END ITEM [note].
+# "not run" marks stock code the console=g boot to the idle menu does not reach; every routine is rebuilt (the frame, gradient, run-length and icon drawing live in frames, backdrop and icons).
+0x8103b780 0x8103b954 ~gui_toolkit::widgets::gui_toolkit_fn_03b780  not run
+0x8103b954 0x8103ba24 ~gui_toolkit::widgets::gui_toolkit_fn_03b954  not run
+0x8103ba24 0x8103bac8 ~gui_toolkit::widgets::gui_toolkit_fn_03ba24  not run
+0x8103bac8 0x8103bb04 ~gui_toolkit::widgets::gui_toolkit_fn_03bac8  not run
+0x8103bb04 0x8103bbe8 ~gui_toolkit::widgets::gui_toolkit_fn_03bb04  not run
+0x8103bbe8 0x8103bc94 gui_toolkit::widgets::dialog_handler
+0x8103bc94 0x8103bd9c ~gui_toolkit::widgets::gui_toolkit_fn_03bc94  not run
+0x8103bd9c 0x8103bddc ~gui_toolkit::widgets::dialog_button_pressed  not run
+0x8103bde0 0x8103bec8 ~gui_toolkit::widgets::gui_toolkit_fn_03bde0  not run
+0x8103bec8 0x8103c068 ~gui_toolkit::widgets::gui_toolkit_fn_03bec8
+0x8103c068 0x8103c2d0 ~gui_toolkit::widgets::draw_dialog
+0x8103c2d0 0x8103c500 ~gui_toolkit::widgets::gui_toolkit_fn_03c2d0
+0x8103c500 0x8103c5fc ~gui_toolkit::widgets::gui_toolkit_fn_03c500  not run
+0x8103c5fc 0x8103c6b4 ~gui_toolkit::widgets::gui_toolkit_fn_03c5fc  not run
+0x8103c6c0 0x8103c70c ~gui_toolkit::widgets::panel_handler  not run
+0x8103c70c 0x8103c7a8 ~gui_toolkit::widgets::gui_toolkit_fn_03c70c  not run
+0x8103c7a8 0x8103c818 ~gui_toolkit::widgets::gui_toolkit_fn_03c7a8  not run
+0x8103c818 0x8103ca94 ~gui_toolkit::widgets::gui_toolkit_fn_03c818
+0x8103caa0 0x8103cb9c gui_toolkit::screen::gui_toolkit_fn_03caa0
+0x8103cb9c 0x8103cbb4 ~gui_toolkit::screen::gui_toolkit_fn_03cb9c
+0x8103cbb4 0x8103cbd0 ~gui_toolkit::screen::suppress_logo  not run
+0x8103cbd0 0x8103cc24 ~gui_toolkit::screen::gui_toolkit_fn_03cbd0  not run
+0x8103cc24 0x8103cc80 ~gui_toolkit::widgets::free_all_windows
+0x8103cc80 0x8103cce0 gui_toolkit::widgets::gui_toolkit_fn_03cc80
+0x8103cce0 0x8103cd04 ~gui_toolkit::widgets::link_window
+0x8103cd04 0x8103ce0c gui_toolkit::widgets::gui_toolkit_fn_03cd04
+0x8103ce0c 0x8103cec4 gui_toolkit::widgets::gui_toolkit_fn_03ce0c
+0x8103cec4 0x8103cf2c ~gui_toolkit::widgets::gui_toolkit_fn_03cec4  not run
+0x8103cf2c 0x8103cf3c ~gui_toolkit::widgets::gui_toolkit_fn_03cf2c
+0x8103cf3c 0x8103cff0 gui_toolkit::widgets::segment_hits  not run
+0x8103cff0 0x8103d040 ~gui_toolkit::widgets::contains  not run
+0x8103d040 0x8103d108 ~gui_toolkit::widgets::overlaps  not run
+0x8103d108 0x8103d148 ~gui_toolkit::widgets::error
+0x8103d148 0x8103d464 ~gui_toolkit::widgets::gui_toolkit_fn_03d148
+0x8103d464 0x8103d48c ~gui_toolkit::widgets::gui_toolkit_fn_03d464
+0x8103d48c 0x8103d4e4 ~gui_toolkit::widgets::gui_toolkit_fn_03d48c
+0x8103d4e4 0x8103d4f4 ~gui_toolkit::screen::gui_toolkit_fn_03d4e4
+0x8103d4f4 0x8103d504 ~gui_toolkit::screen::gui_toolkit_fn_03d4f4
+0x8103d510 0x8103d580 gui_toolkit::widgets::button_handler
+0x8103d580 0x8103d61c gui_toolkit::widgets::gui_toolkit_fn_03d580
+0x8103d61c 0x8103d67c ~gui_toolkit::widgets::gui_toolkit_fn_03d61c  not run
+0x8103d67c 0x8103d684 ~gui_toolkit::widgets::gui_toolkit_fn_03d67c
+0x8103d684 0x8103d68c ~gui_toolkit::widgets::set_button_colour  not run
+0x8103d68c 0x8103d71c ~gui_toolkit::widgets::gui_toolkit_fn_03d68c  not run
+0x8103d71c 0x8103d760 ~gui_toolkit::widgets::gui_toolkit_fn_03d71c  not run
+0x8103d760 0x8103d78c ~gui_toolkit::widgets::gui_toolkit_fn_03d760  not run
+0x8103d78c 0x8103d798 ~gui_toolkit::widgets::gui_toolkit_fn_03d78c
+0x8103d798 0x8103dc90 ~gui_toolkit::widgets::draw_button
+0x8103dc90 0x8103dd08 ~gui_toolkit::text::gui_toolkit_fn_03dc90
+0x8103ed80 0x8103ed94 ~gui_toolkit::text::gui_toolkit_fn_03ed80
+0x8103ed94 0x8103edf0 ~gui_toolkit::text::label_handler
+0x8103edf0 0x8103eec4 ~gui_toolkit::text::gui_toolkit_fn_03edf0
+0x8103eec4 0x8103ef3c ~gui_toolkit::text::draw_label
+0x8103ef3c 0x8103efc4 ~gui_toolkit::text::gui_toolkit_fn_03ef3c  not run
+0x8103efc4 0x8103efe8 ~gui_toolkit::text::gui_toolkit_fn_03efc4  not run
+0x8103efe8 0x8103f054 ~gui_toolkit::text::gui_toolkit_fn_03efe8
+0x8103f054 0x8103f0e8 ~gui_toolkit::text::gui_toolkit_fn_03f054  not run
+0x8103f0e8 0x8103f1e8 ~gui_toolkit::text::gui_toolkit_fn_03f0e8
+0x8103f1e8 0x8103f34c ~gui_toolkit::text::gui_toolkit_fn_03f1e8
+0x81041060 0x810410c8 ~gui_toolkit::field::field_handler  not run
+0x810410c8 0x8104110c ~gui_toolkit::field::field_height  not run
+0x8104110c 0x810411c4 ~gui_toolkit::field::gui_toolkit_fn_04110c  not run
+0x810411c4 0x810411e8 ~gui_toolkit::field::gui_toolkit_fn_0411c4  not run
+0x810411e8 0x81041260 ~gui_toolkit::field::gui_toolkit_fn_0411e8  not run
+0x81041260 0x81041568 ~gui_toolkit::field::gui_toolkit_fn_041260  not run
+0x81041568 0x81041750 ~gui_toolkit::field::gui_toolkit_fn_041568  not run
+0x81041750 0x81041830 ~gui_toolkit::field::gui_toolkit_fn_041750  not run
+0x81041830 0x81041adc ~gui_toolkit::field::draw_field  not run
+0x810461a0 0x8104629c ~gui_toolkit::screen::gui_toolkit_fn_0461a0
+0x8104629c 0x810463b0 ~gui_toolkit::text::gui_toolkit_fn_04629c
+0x810486c0 0x81048774 ~gui_toolkit::icons::draw_icon
+0x81048780 0x8104887c ~gui_toolkit::screen::gui_toolkit_fn_048780
+0x8104887c 0x810488d8 ~gui_toolkit::screen::gui_toolkit_fn_04887c  not run
+0x810488d8 0x81048a10 ~gui_toolkit::screen::gui_toolkit_fn_0488d8
+0x81048a10 0x81048d28 gui_toolkit::screen::gui_toolkit_fn_048a10

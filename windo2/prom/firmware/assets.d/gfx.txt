@@ -1,0 +1,3 @@
+# NAME LO HI: the graphical console's four fonts (glyph bitmaps and entry tables) and the logo's run-length data
+gfx-fonts 0x8105b970 0x8105ed00
+gfx-logo 0x8105ed10 0x8105f14c

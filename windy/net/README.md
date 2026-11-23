@@ -7,10 +7,10 @@ runs on the host; this crate is the NT glue: the entry points NDIS calls, the
 register windows and the packet and buffer plumbing.
 
 Build and check the image (kits unpacked in `$W/kits` by
-`tools/toolchain/extract.sh`, this checkout at `$W/shoji`):
+`tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh
-NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /w/shoji/windy/net/build.sh
+NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/windy/net/build.sh
 ```
 
 It ends with `check-image.py`: machine `0x166`, native subsystem, relocations,

@@ -6,15 +6,19 @@ use crate::cache::{self, Geometry, GeometryError, IoBuf};
 use crate::fault::{self, Outcome, Probe};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
-use crate::{banner, bus, clock, irq, reset};
+use crate::isr::{self, Stats};
+use crate::console::Console;
+use crate::{banner, bus, clock, irq, loader, reset};
+use core::arch::global_asm;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use hal_common::clock::PerfCounter;
+use hal_common::clock::{PerfCounter, TIME_INCREMENT};
 use hal_common::stubs;
 use ip22hw::hw::Hw;
 use ip22hw::int3::{Enables, Int3};
 use ip22hw::ioc;
 use ip22hw::mmio::Mmio;
+use ip22hw::rex3;
 use ip22hw::rtc;
 
 const TRUE: u8 = 1;
@@ -23,7 +27,6 @@ const STATUS_SUCCESS: i32 = 0;
 const STATUS_NOT_SUPPORTED: i32 = 0xc000_00bbu32 as i32;
 const STUB_BUGCHECK: u32 = HAL_BUGCHECK;
 const WHY_NOT_INITIALISED: u32 = 0x100;
-const WHY_INTERRUPT_ENTRY: u32 = 0x13;
 const WHY_CACHE_ERROR: u32 = 0x14;
 const DATA_BUS_ERROR: u32 = 0x2e;
 const INSTRUCTION_BUS_ERROR: u32 = 0x2f;
@@ -36,26 +39,28 @@ fn panic(info: &PanicInfo) -> ! {
 }
 
 stubs! { STUB_BUGCHECK;
-    HalAllocateAdapterChannel = 4,
-    HalGetAdapter = 18,
     HalGetEnvironmentVariable = 22,
     HalRequestIpi = 34,
     HalSetEnvironmentVariable = 39,
-    IoFlushAdapterBuffers = 53,
-    IoFreeAdapterChannel = 54,
-    IoFreeMapRegisters = 55,
-    IoMapTransfer = 56,
 }
 
 /// Everything the HAL keeps between calls.
 struct State {
     int3: Int3,
     enables: Enables,
+    stats: Stats,
+    count_hz: u32,
     reset_display: *mut c_void,
+    console: Option<Console<'static, rex3::Window<Mmio>>>,
+    /// False while a video driver has the display; the next text takes it back.
+    hal_owns_display: bool,
 }
 
 static mut STATE: Option<State> = None;
+/// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
+static mut GLYPHS: crate::font::Rows = [[0; 16]; 256];
 static mut PERF: PerfCounter = PerfCounter::new();
+static mut CLOCK: clock::Clock = clock::Clock::new();
 static mut PROBE: Probe = Probe::new();
 
 fn st() -> &'static mut State {
@@ -109,16 +114,113 @@ unsafe extern "C" fn cache_error() -> ! {
     bug_check(STUB_BUGCHECK, WHY_CACHE_ERROR, 0, 0, 0)
 }
 
-/// The entry convention for the INT3 levels is read from the kernel at milestone 4. Until then
-/// the lines are masked, and one that fires stops the machine saying which.
-macro_rules! unsettled_entries {
-    ($($name:ident = $line:literal),*) => {
-        $(unsafe extern "C" fn $name() -> ! {
-            bug_check(STUB_BUGCHECK, WHY_INTERRUPT_ENTRY, $line, 0, 0)
-        })*
+// The kernel enters `InterruptRoutine[irql]` with the trap frame in s8 and takes an ordinary
+// return; each stub moves the frame into a0.
+macro_rules! entries {
+    ($($entry:ident => $isr:ident),*) => {
+        global_asm!(".set push", ".set noreorder", ".text",
+            $(concat!(".globl ", stringify!($entry), "\n", stringify!($entry), ":\n move $4, $30\n j ", stringify!($isr), "\n nop"),)*
+            ".set pop");
+        extern "C" { $(fn $entry();)* }
     };
 }
-unsettled_entries!(entry_ip2 = 2, entry_ip3 = 3, entry_ip45 = 45, entry_ip6 = 6, entry_ip7 = 7);
+entries!(windy_entry_ip2 => windy_isr_ip2, windy_entry_ip3 => windy_isr_ip3, windy_entry_ip45 => windy_isr_ip45,
+    windy_entry_ip6 => windy_isr_ip6, windy_entry_ip7 => windy_isr_ip7);
+
+/// Calls the routine the kernel connected to `vector`, with its own address in a0: the interrupt
+/// object's dispatch code finds the object from it.
+unsafe fn dispatch(vector: u8) {
+    #[cfg(feature = "selftest")]
+    {
+        LAST_VECTOR = vector;
+    }
+    if let Some(f) = pcr().InterruptRoutine[vector as usize] {
+        core::mem::transmute::<unsafe extern "C" fn(), unsafe extern "C" fn(usize)>(f)(f as usize);
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn windy_isr_ip2(_frame: *mut c_void) {
+    let s = st();
+    if let Some(v) = isr::local0(&mut Mmio, &s.int3, &s.enables, &mut s.stats) {
+        dispatch(v);
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn windy_isr_ip3(_frame: *mut c_void) {
+    let s = st();
+    if let Some(v) = isr::local1(&mut Mmio, &s.int3, &s.enables, &mut s.stats) {
+        dispatch(v);
+    }
+}
+
+/// The 8254 timers are parked, so anything here is spurious: acknowledge and count it.
+#[no_mangle]
+unsafe extern "C" fn windy_isr_ip45(_frame: *mut c_void) {
+    let s = st();
+    isr::timers(&mut Mmio, &s.int3, &mut s.stats);
+    #[cfg(feature = "selftest")]
+    {
+        at_high(|| puts(crate::selftest::spurious_line(s.stats.spurious_timer).bytes()));
+        EVENTS += 1;
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn windy_isr_ip6(_frame: *mut c_void) {
+    bus_error(DATA_BUS_ERROR);
+}
+
+#[no_mangle]
+unsafe extern "C" fn windy_isr_ip7(frame: *mut c_void) {
+    let now = (*(&raw mut CLOCK)).tick(&mut Mmio);
+    (*(&raw mut PERF)).update(now);
+    #[cfg(feature = "selftest")]
+    puts(crate::selftest::tick_line(ip22hw::rtc::seconds(&mut Mmio)).bytes());
+    KeUpdateSystemTime(frame, TIME_INCREMENT);
+}
+
+#[cfg(feature = "selftest")]
+unsafe fn puts(bytes: &[u8]) {
+    for &c in bytes {
+        ioc::scc_put(&mut Mmio, c);
+    }
+}
+
+/// Interrupts the test handlers have seen, and the vector the dispatcher last called.
+#[cfg(feature = "selftest")]
+static mut EVENTS: u32 = 0;
+#[cfg(feature = "selftest")]
+static mut LAST_VECTOR: u8 = 0;
+
+/// Prints the vector and the IRQL the kernel entered at, then masks the source: `ioc raise`
+/// leaves the level up, as an uncleared device would.
+#[cfg(feature = "selftest")]
+unsafe extern "C" fn selftest_isr(_object: usize) {
+    let (v, irql) = (LAST_VECTOR, pcr().CurrentIrql);
+    at_high(|| puts(crate::selftest::irq_line(v, irql).bytes()));
+    let s = st();
+    s.int3.disable(&mut Mmio, &mut s.enables, v);
+    EVENTS += 1;
+}
+
+/// Phase 1: connects the handlers, says it is ready and waits (up to a minute) for `ioc raise`.
+#[cfg(feature = "selftest")]
+unsafe fn selftest() {
+    for v in crate::selftest::VECTORS {
+        pcr().InterruptRoutine[v as usize] = Some(core::mem::transmute::<unsafe extern "C" fn(usize), unsafe extern "C" fn()>(selftest_isr));
+        HalEnableSystemInterrupt(v as u32, 0, 0);
+    }
+    at_high(|| puts(b"selftest: ready\r\n"));
+    for _ in 0..6000 {
+        if core::ptr::read_volatile(&raw const EVENTS) >= crate::selftest::EXPECTED {
+            break;
+        }
+        clock::stall(&mut Mmio, pcr().StallScaleFactor, 10_000);
+    }
+    at_high(|| puts(b"selftest: done\r\n"));
+}
 
 struct Kern;
 
@@ -148,11 +250,11 @@ impl Kernel for Kern {
         // The kernel calls slot IRQL for a line; slots 0 to 2 are its own software interrupts,
         // and IP4 and IP5 (the 8254 timers) share IRQL 5.
         let entries: [(usize, *const ()); 5] = [
-            (irq::LINE_IRQL[2] as usize, entry_ip2 as *const ()),
-            (irq::LINE_IRQL[3] as usize, entry_ip3 as *const ()),
-            (irq::LINE_IRQL[4] as usize, entry_ip45 as *const ()),
-            (irq::LINE_IRQL[6] as usize, entry_ip6 as *const ()),
-            (irq::LINE_IRQL[7] as usize, entry_ip7 as *const ()),
+            (irq::LINE_IRQL[2] as usize, windy_entry_ip2 as *const ()),
+            (irq::LINE_IRQL[3] as usize, windy_entry_ip3 as *const ()),
+            (irq::LINE_IRQL[4] as usize, windy_entry_ip45 as *const ()),
+            (irq::LINE_IRQL[6] as usize, windy_entry_ip6 as *const ()),
+            (irq::LINE_IRQL[7] as usize, windy_entry_ip7 as *const ()),
         ];
         for (slot, f) in entries {
             p.InterruptRoutine[slot] = Some(unsafe { core::mem::transmute(f as usize) });
@@ -175,10 +277,13 @@ impl Kernel for Kern {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -> u8 {
+pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) -> u8 {
     if phase != 0 {
-        // The kernel zeroes Count after phase 0, so the Compare parked there matches soon after.
-        clock::park_compare(&mut Mmio);
+        // The kernel zeroes Count after phase 0, so the clock starts from the Count it left.
+        (*(&raw mut CLOCK)).arm(&mut Mmio, st().count_hz);
+        (*(&raw mut PERF)).update(Mmio.count());
+        #[cfg(feature = "selftest")]
+        selftest();
         return TRUE;
     }
     let mut h = Mmio;
@@ -188,14 +293,38 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -
             *(&raw mut STATE) = Some(State {
                 int3: ph.int3,
                 enables: Enables::default(),
+                stats: Stats::new(),
+                count_hz: ph.count_hz,
                 reset_display: core::ptr::null_mut(),
+                console: open_console(loader_block as u32),
+                hal_owns_display: true,
             });
-            for &c in banner::format(&ph.banner).bytes() {
+            let line = banner::format(&ph.banner);
+            if let Some(c) = st().console.as_mut() {
+                c.write(line.bytes());
+            }
+            for &c in line.bytes() {
                 ioc::scc_put(&mut h, c);
             }
         }
     }
     TRUE
+}
+
+/// Newport text, when the loader's tree has a display controller and the loader gave a font.
+unsafe fn open_console(block: u32) -> Option<Console<'static, rex3::Window<Mmio>>> {
+    let mem = |a: u32| *(a as *const u8);
+    let mut cfg = [0u8; 128];
+    let n = loader::display_data(&mem, block, &mut cfg)?;
+    let d = ip22hw::newport_cfg::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
+    let font = loader::font_address(&mem, block);
+    if font == 0 {
+        return None;
+    }
+    // the resource's own size field, capped
+    let size = ((font + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let font = crate::font::Font::parse(core::slice::from_raw_parts(font as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    Console::new(rex3::Window(Mmio), font, d.width, d.height).ok()
 }
 
 #[no_mangle]
@@ -270,16 +399,21 @@ pub unsafe extern "C" fn KeFlushWriteBuffer() {
     Mmio.sync();
 }
 
+/// The page frame numbers an MDL describes, which follow its header.
+unsafe fn mdl_pages<'a>(mdl: *mut _MDL) -> &'a [u32] {
+    let m = &*mdl;
+    let n = ((m.ByteOffset + m.ByteCount + 4095) / 4096) as usize;
+    core::slice::from_raw_parts((mdl as *const u32).add(core::mem::size_of::<_MDL>() / 4), n)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn HalFlushIoBuffers(mdl: *mut _MDL, read: u8, dma: u8) {
     let m = &*mdl;
-    let pages = core::slice::from_raw_parts((mdl as *const u32).add(core::mem::size_of::<_MDL>() / 4), 16);
-    let n = ((m.ByteOffset + m.ByteCount + 4095) / 4096) as usize;
     let buf = IoBuf {
         start_va: m.StartVa as u32,
         byte_offset: m.ByteOffset,
         byte_count: m.ByteCount,
-        pages: &pages[..n.min(pages.len())],
+        pages: mdl_pages(mdl),
         code: m.MdlFlags & MDL_IO_PAGE_READ != 0,
     };
     cache::flush_io_buffers(&mut Mmio, &geometry(), &buf, read != 0, dma != 0);
@@ -315,6 +449,65 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
 #[no_mangle]
 pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
     MmFreeNonCachedMemory(va, len);
+}
+
+/// What `HalGetAdapter` returns: only scatter/gather bus masters exist (the HPC3), so the
+/// adapter holds nothing.
+static mut ADAPTER: u32 = 0;
+/// What a `MapRegisterBase` points at: nothing is mapped, but drivers test it for non-NULL.
+static mut MAP_REGISTER_BASE: u32 = 0;
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_registers: *mut u32) -> *mut c_void {
+    let d = &*desc;
+    if d.Master == 0 {
+        return core::ptr::null_mut();
+    }
+    *map_registers = hal_common::dma::map_registers(d.MaximumLength);
+    (&raw mut ADAPTER).cast()
+}
+
+/// There are no map registers to wait for: the driver's routine runs at once.
+#[no_mangle]
+pub unsafe extern "C" fn HalAllocateAdapterChannel(_adapter: *mut c_void, wcb: *mut _WAIT_CONTEXT_BLOCK, _registers: u32, routine: PDRIVER_CONTROL) -> i32 {
+    if let Some(f) = routine {
+        let w = &*wcb;
+        f(w.DeviceObject.cast(), w.CurrentIrp.cast(), (&raw mut MAP_REGISTER_BASE).cast(), w.DeviceContext);
+    }
+    STATUS_SUCCESS
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn IoFreeAdapterChannel(_adapter: *mut c_void) {}
+
+#[no_mangle]
+pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c_void, _registers: u32) {}
+
+/// The caches are not coherent with the HPC3: a read leaves stale lines to throw away.
+#[no_mangle]
+pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, _va: *mut c_void, _len: u32, write: u8) -> u8 {
+    if write == 0 {
+        HalFlushIoBuffers(mdl, TRUE, TRUE);
+    }
+    TRUE
+}
+
+/// The physical run at `va` is the bus address (design 4.5); the cache is made ready for the
+/// transfer first, written back for a device read of memory and invalidated for a write to it.
+#[no_mangle]
+pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, write: u8) -> _LARGE_INTEGER {
+    let m = &*mdl;
+    let view = hal_common::dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    let mut out: _LARGE_INTEGER = core::mem::zeroed();
+    match hal_common::dma::map_run(&view, va as u32, *length).and_then(|(p, n)| bus::dma_logical(p, n).map(|l| (l, n))) {
+        Some((logical, n)) => {
+            *length = n;
+            out.QuadPart = logical as i64;
+        }
+        None => bug_check(init::HAL_BUGCHECK, init::WHY_DMA_RANGE, va as u32, *length, 0),
+    }
+    HalFlushIoBuffers(mdl, (write == 0) as u8, TRUE);
+    out
 }
 
 #[no_mangle]
@@ -435,7 +628,8 @@ pub unsafe extern "C" fn HalStartNextProcessor(_loader_block: *mut c_void, _stat
 
 #[no_mangle]
 pub unsafe extern "C" fn KeQueryPerformanceCounter(frequency: *mut _LARGE_INTEGER) -> _LARGE_INTEGER {
-    let total = (*(&raw mut PERF)).update(Mmio.count());
+    // the clock interrupt updates PERF too, so a read must not be interrupted halfway
+    let total = at_high(|| (*(&raw mut PERF)).update(Mmio.count()));
     if !frequency.is_null() {
         (*frequency).QuadPart = pcr().StallScaleFactor as i64 * 1_000_000;
     }
@@ -510,10 +704,24 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
-/// Serial channel B for now: the Newport text path comes with milestone 3.
+/// Text goes to Newport when the loader described one, and always to serial channel B.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     let mut h = Mmio;
+    if let Some(state) = (*(&raw mut STATE)).as_mut() {
+        if let Some(c) = state.console.as_mut() {
+            if !state.hal_owns_display {
+                state.hal_owns_display = true;
+                if !state.reset_display.is_null() {
+                    let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
+                    let (cols, rows) = c.size();
+                    reset(cols, rows);
+                }
+                let _ = c.reclaim();
+            }
+            c.write(cstr(s));
+        }
+    }
     for &c in cstr(s) {
         if c == b'\n' {
             ioc::scc_put(&mut h, b'\r');
@@ -524,10 +732,11 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
-    *w = 80;
-    *h = 25;
-    *col = 0;
-    *row = 0;
+    let (cols, rows, c, r) = match st().console.as_ref() {
+        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        None => (80, 25, 0, 0),
+    };
+    (*w, *h, *col, *row) = (cols, rows, c, r);
 }
 
 #[no_mangle]
@@ -536,6 +745,7 @@ pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
+    st().hal_owns_display = false;
 }
 
 #[no_mangle]

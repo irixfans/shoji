@@ -4,7 +4,7 @@ use crate::memory_sizing_regs::*;
 
 const MB: u32 = 1 << 20;
 /// Bit 8 of a bank register: 128 MB parts, clear for 32 MB.
-const BANK_128MB: u64 = 0x100;
+pub(crate) const BANK_128MB: u64 = 0x100;
 /// The firmware lists no more than this much free memory.
 pub const FREE_MEMORY_LIMIT: u32 = 256 * MB;
 

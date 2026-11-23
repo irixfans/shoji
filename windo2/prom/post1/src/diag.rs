@@ -70,7 +70,7 @@ fn scratch_test() -> u32 {
 }
 
 /// Send bytes 0 to 254 through a port in loopback and check they return in
-/// order: 0, 0x100 | the first wrong value, or 0x200 for a bad port number.
+/// order: 0, 0x100 | the index of the first wrong byte, or 0x200 for a bad port number.
 #[inline(never)]
 #[unsafe(link_section = ".diag.text.loopback")]
 fn loopback(port: u32) -> u32 {

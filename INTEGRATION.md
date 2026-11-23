@@ -9,7 +9,7 @@ each commit as its author wrote it. Committer dates equal author dates.
 |---|---|---|---|
 | 1 | `main` | 62d1b20 | base |
 | 2 | `windo2-hal-m1` | 5b0173b | toolchain Rust image, windo2 HAL |
-| 3 | `originit-hal-m1` | 62e4077 | shared HAL crates, originit HAL (on 2) |
+| 3 | `originit-hal-m1` | 62e4077 | shared HAL crates, origint HAL (on 2) |
 | 4 | `windy-hal-m1` | 3bc7f67 | windy HAL, ip22hw, SCSI miniport (on 3) |
 | 5 | `windy-net` | 961bd24 | NDIS subset, Seeq 8003, `seeqhpc3.sys`: its 5 commits above `windy-scsi` |
 | 6 | `windy-video` | 06051bf | VideoPort subset, Newport, `newport.sys`: its 4 commits above `windy-net` |
@@ -21,7 +21,7 @@ each commit as its author wrote it. Committer dates equal author dates.
 | 12 | `promtrace-iris` | da962a5 | `tools/compare` reads iris bus traces |
 | 13 | `windy-hal-m2` | 74a1bfb | windy HAL: cache geometry from the CPU, page colouring, EEPROM board-cache fallback, an Indy boot script; the ip22 secondary cache in `devarc` |
 | 14 | `devarc-ip27-pci` | 2a4b7cb | ip27 PCI bus for NT, occupied slots for the HAL, QEMU's little-endian Bridge |
-| 15 | `originit-hal-m3` | 84a6bc9 | originit HAL: interrupts, clock, error vectors, PCI configuration, bus-master DMA; disk and guest run scripts |
+| 15 | `originit-hal-m3` | 84a6bc9 | origint HAL: interrupts, clock, error vectors, PCI configuration, bus-master DMA; disk and guest run scripts |
 
 `windy-scsi` (2fae13b) is not applied: `windy-hal-m1` carries its commits under
 new hashes. `m2-post1` (e7eff63) is not applied yet because it conflicts with
@@ -53,7 +53,7 @@ All in the project containers, kits copied from the `ddk40x`, `vc40x`,
 | Suite | Result |
 |---|---|
 | windo2 (`windo2/test.sh`) | 94 passed (hal 82, o2hw 4, ps2 8) |
-| originit (`originit/test.sh`) | 98 passed (hal 96, ip27hw 2); ip27hw also passes 2 with `--features spike-model` |
+| origint (`origint/test.sh`) | 98 passed (hal 96, ip27hw 2); ip27hw also passes 2 with `--features spike-model` |
 | windy hal (`windy/test.sh`) | 66 passed |
 | ip22hw (`test-host.sh .`) | 118 passed |
 | hal-common | 7 passed |
@@ -69,7 +69,7 @@ Images, each built from this tip:
 | Image | Check | Result |
 |---|---|---|
 | windo2 `hal.dll` | `check-hal.py` | all checks ok |
-| originit `hal.dll` | `check-hal.py` | all checks ok |
+| origint `hal.dll` | `check-hal.py` | all checks ok |
 | windy `hal.dll` (installed as `halwindy.dll`) | `check-hal.py` | all checks ok |
 | `smoke.sys` (windo2) | built | ok |
 | `wdhpc3.sys` | `windy/scsi/check-image.py` | image shape ok |
@@ -82,7 +82,7 @@ Images, each built from this tip:
 Comparisons against the source branches were made at ea73eca and not rerun since.
 Code sections of the three HAL images
 and of `wdhpc3.sys`, `seeqhpc3.sys` and `newport.sys` equal those built from
-`originit-hal-m1` (windo2, originit), `windy-hal-m1` (windy HAL, SCSI),
+`originit-hal-m1` (windo2, origint), `windy-hal-m1` (windy HAL, SCSI),
 `windy-net` and `windy-video`. The windo2 HAL differs from `windo2-hal-m1`'s
 because `originit-hal-m1` moved its shared code into `hal-common`. PE headers
 carry a timestamp, so whole-file hashes change between builds.

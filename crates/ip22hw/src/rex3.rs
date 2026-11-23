@@ -5,6 +5,7 @@
 //! doubleword store to one is not defined, so [`Backend`] has no 64-bit access.
 
 use crate::backend::Backend;
+use crate::hw::Hw;
 
 /// REX3 on an Indy: GIO slot 0 at 0x1f000000, registers at `+0xf0000`.
 pub const INDY_BASE: u32 = 0x1f0f_0000;
@@ -16,10 +17,13 @@ pub const GO: u32 = 0x800;
 pub mod reg {
     pub const DRAWMODE1: u32 = 0x0000;
     pub const DRAWMODE0: u32 = 0x0004;
+    pub const ZPATTERN: u32 = 0x0014;
     pub const SETUP: u32 = 0x0030;
+    pub const XYMOVE: u32 = 0x0114;
     pub const XYSTARTI: u32 = 0x0150;
     pub const XYENDI: u32 = 0x0154;
     pub const WRMASK: u32 = 0x0220;
+    pub const COLORI: u32 = 0x0224;
     pub const HOSTRW0: u32 = 0x0230;
     pub const DCBMODE: u32 = 0x0238;
     pub const DCBDATA0: u32 = 0x0240;
@@ -39,9 +43,15 @@ pub mod status {
 
 pub mod drawmode0 {
     pub const DRAW: u32 = 2;
+    pub const SCR2SCR: u32 = 3;
     pub const BLOCK: u32 = 1 << 2;
+    pub const DOSETUP: u32 = 1 << 5;
     /// Colour comes from HOSTRW, not the shade registers.
     pub const COLOR_HOST: u32 = 1 << 6;
+    pub const STOP_X: u32 = 1 << 8;
+    pub const STOP_Y: u32 = 1 << 9;
+    /// Each write to ZPATTERN's GO address draws one row, 1 bits in the colour, 0 bits left alone.
+    pub const EN_ZPATTERN: u32 = 1 << 12;
 }
 
 pub mod drawmode1 {
@@ -91,6 +101,28 @@ pub struct Timeout;
 
 /// Polls of `USER_STATUS` before a wait gives up.
 pub const POLL_LIMIT: u32 = 100_000;
+
+/// REX3 reached by physical address through a [`Hw`], for the HAL.
+pub struct Window<H: Hw>(pub H);
+
+impl<H: Hw> Backend for Window<H> {
+    fn read8(&mut self, off: u32) -> u8 {
+        self.0.read8(INDY_BASE + off)
+    }
+    fn write8(&mut self, off: u32, v: u8) {
+        self.0.write8(INDY_BASE + off, v)
+    }
+    fn read32(&mut self, off: u32) -> u32 {
+        self.0.read32(INDY_BASE + off)
+    }
+    fn write32(&mut self, off: u32, v: u32) {
+        self.0.write32(INDY_BASE + off, v)
+    }
+    fn sync(&mut self) {
+        self.0.sync()
+    }
+    fn stall_us(&mut self, _us: u32) {}
+}
 
 pub struct Rex3<B: Backend> {
     pub b: B,

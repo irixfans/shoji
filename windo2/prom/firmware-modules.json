@@ -1027,8 +1027,8 @@
     "MACE i2c",
     "video encoder"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-video-i2c.md"
   },
   {
    "id": "crash-hooks",
@@ -1151,8 +1151,8 @@
    "devices": [
     "CRIME memory"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gbe.md"
   },
   {
    "id": "config-ip32",
@@ -3793,8 +3793,8 @@
     "GBE (CRM)",
     "CRIME i2c"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gbe.md"
   },
   {
    "id": "power-on-message",
@@ -4620,8 +4620,8 @@
     "CRIME i2c",
     "flat-panel"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-video-i2c.md"
   },
   {
    "id": "pci",
@@ -6540,8 +6540,8 @@
    "devices": [
     "MACE PS/2 ports"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-keyboard.md"
   },
   {
    "id": "gfx-console-glue",
@@ -6593,8 +6593,8 @@
    "devices": [
     "GBE"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gfx-driver.md"
   },
   {
    "id": "net-stack",
@@ -8609,8 +8609,8 @@
    "devices": [
     "GBE"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gfx-driver.md"
   },
   {
    "id": "gfx-terminal",
@@ -8782,8 +8782,8 @@
    "devices": [
     "GBE framebuffer"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gfx-terminal.md"
   },
   {
    "id": "loader-elf64",
@@ -10180,8 +10180,8 @@
    "devices": [
     "GBE"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "2",
+   "spec": "specs/spec-fw-gui-toolkit.md"
   },
   {
    "id": "libc-strtol",
@@ -11554,6 +11554,6 @@
   "count libc-setjmp (slice 1): 2 functions, 1 executed, 60 executed bytes",
   "count libc-errno-strings (slice later): 3 functions, 0 executed, 0 executed bytes",
   "count boot-device-select (slice later): 2 functions, 0 executed, 0 executed bytes",
-  "spec: the behaviour specification of a rebuilt module, a file of docs/research/windows-nt-mips/specs/ in the Launcher repository; null for modules not rebuilt yet. Several modules share one file."
+  "spec: the behaviour specification of a rebuilt module, a file of docs/research/specs/; null for modules not rebuilt yet. Several modules share one file."
  ]
 }

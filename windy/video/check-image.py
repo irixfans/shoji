@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Image-shape check for the Windy video miniport.
-usage: check-image.py FILE.sys   (run with python3 -I; needs pefile)
+usage: check-image.py FILE.sys [--allow DLL:NAME,NAME...]   (run with python3 -I; needs pefile)
+
+`--allow` replaces the import lists of Windy's miniport with the one given (repeatable, one
+DLL each) for another miniport built the same way; only `VideoPortInitialize` is then required.
 
 Fails unless the image is a MIPS (0x166) native-subsystem PE with an entry
 point and relocations that imports only videoprt.sys and ntoskrnl.exe, only
@@ -29,7 +32,16 @@ REQUIRED = {
 # MIPS opcodes (top six bits) that store a doubleword: sd, sdl, sdr, sdc1
 DOUBLE_STORES = {0x3F: "sd", 0x2C: "sdl", 0x2D: "sdr", 0x3D: "sdc1"}
 
-pe = pefile.PE(sys.argv[1])
+args = sys.argv[1:]
+if "--allow" in args:
+    ALLOWED = {}
+    while "--allow" in args:
+        i = args.index("--allow")
+        dll, names = args[i + 1].split(":")
+        ALLOWED[dll] = set(names.split(","))
+        del args[i:i + 2]
+    REQUIRED = {"VideoPortInitialize"}
+pe = pefile.PE(args[0])
 fail = []
 print(f"machine        {pe.FILE_HEADER.Machine:#06x}")
 print(f"subsystem      {pe.OPTIONAL_HEADER.Subsystem}")

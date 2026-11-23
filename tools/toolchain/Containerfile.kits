@@ -1,0 +1,7 @@
+# The toolchain image with the NT kits unpacked into /opt/nt, so a build needs no mirror.
+# Private: the kits are Microsoft's and never enter git or a public registry. Build it with
+# `tools/build kits-image`, which mounts the mirror at /mirror for this one step.
+ARG TOOLCHAIN=localhost/shoji-toolchain
+FROM $TOOLCHAIN
+COPY extract.sh /opt/shoji/extract.sh
+RUN W=/opt/nt KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4" sh /opt/shoji/extract.sh

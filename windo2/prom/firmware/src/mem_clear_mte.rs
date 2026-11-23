@@ -7,7 +7,7 @@ const WINDOW: u32 = 0x2_0000;
 /// Engine page-table slots start this far into its table; slot n is at +8n.
 #[cfg(target_arch = "mips")]
 const SLOT_OFFSET: u32 = 0x700;
-const FILL_ALL_ONES: u32 = u32::MAX;
+const MASK_ALL_ONES: u32 = u32::MAX;
 const COMMAND_FILL: u32 = 0x11;
 /// Command-queue depth, and how many slots the status word reports in use (bits 24:18).
 const QUEUE_SLOTS: u32 = 64;
@@ -79,8 +79,8 @@ pub fn clear_with<E: Engine>(e: &mut E, mut start: u32, mut len: u32) {
         let next = start.wrapping_add(chunk);
         e.write(MTE_DST_END, next.wrapping_sub(1));
         len = len.wrapping_sub(chunk);
-        e.write(MTE_MODE, 0);
-        e.write(MTE_FILL, FILL_ALL_ONES);
+        e.write(MTE_FILL_VALUE, 0);
+        e.write(MTE_BYTE_MASK, MASK_ALL_ONES);
         e.write(MTE_COMMAND, COMMAND_FILL);
         mte_empty_stub_with(e);
         start = next;
@@ -216,8 +216,8 @@ mod tests {
                 Op::Status,
                 Op::Write(MTE_DST_START, base),
                 Op::Write(MTE_DST_END, base + 0x1_ffff),
-                Op::Write(MTE_MODE, 0),
-                Op::Write(MTE_FILL, 0xffff_ffff),
+                Op::Write(MTE_FILL_VALUE, 0),
+                Op::Write(MTE_BYTE_MASK, 0xffff_ffff),
                 Op::Write(MTE_COMMAND, 0x11),
                 Op::Status,
             ]);
