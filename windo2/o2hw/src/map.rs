@@ -20,6 +20,8 @@ pub const MACE_PCI_REV: u32 = kseg1(0x1f08_000c);
 
 /// MACE PCI bridge registers.
 pub const MACE_PCI: u32 = kseg1(0x1f08_0000);
+/// MACE PCI control: bits 0..7 let PCI interrupt pins 0..7 through to CRIME causes 8..15.
+pub const MACE_PCI_CONTROL: u32 = MACE_PCI + 0x08;
 
 pub const MACE_ISA: u32 = kseg1(0x1f31_0000);
 pub const MACE_ISA_MISC: u32 = MACE_ISA + 0x08;

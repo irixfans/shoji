@@ -48,6 +48,7 @@ in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
   (cd /src/tools/pack && python3 -m unittest test_pack)
   (cd /src/tools/compare && python3 -m unittest test_promtrace)
+  (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd $P/tools && python3 -m unittest test_post1_harness)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }

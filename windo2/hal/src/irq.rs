@@ -1,6 +1,6 @@
 //! Interrupt tables and sources (design 3.4). The kernel dispatches on Cause bits, so an
 //! IRQL is a property of the CPU line; CRIME's 32 causes are grouped onto IP2..IP6.
-use o2hw::map::{CRIME_INT_MASK, MACE_ISA_INT_MASK};
+use o2hw::map::{CRIME_INT_MASK, MACE_ISA_INT_MASK, MACE_PCI_CONTROL};
 use o2hw::{rule, Backend};
 
 /// IRQL of Cause line IP0..IP7. It must not decrease with the line number.
@@ -100,7 +100,14 @@ impl Enables {
                 rule::write64(b, MACE_ISA_INT_MASK, self.isa);
                 self.crime |= 1 << isa_parent(n);
             }
-            Source::Crime(n) => self.crime |= 1 << n,
+            Source::Crime(n) => {
+                if (8..16).contains(&n) {
+                    // the model's MACE masks every PCI pin until this register opens it
+                    let control = rule::read32(b, MACE_PCI_CONTROL);
+                    rule::write32(b, MACE_PCI_CONTROL, control | 1 << (n - 8));
+                }
+                self.crime |= 1 << n;
+            }
         }
         rule::write64(b, CRIME_INT_MASK, self.crime);
     }
@@ -220,6 +227,22 @@ mod tests {
         assert_eq!(r.stores64(), [(CRIME_INT_MASK, rule::wire64(1u64 << 8))]);
         e.disable(&mut r, Source::Crime(8));
         assert_eq!(r.stores64()[1], (CRIME_INT_MASK, 0));
+    }
+
+    #[test]
+    fn enabling_a_pci_cause_opens_its_mace_pin_and_keeps_the_other_control_bits() {
+        let mut r = Recorder::new();
+        r.set_reg32(MACE_PCI_CONTROL, 0xff00_0100);
+        let mut e = Enables::default();
+        e.enable(&mut r, Source::Crime(9));
+        assert_eq!(
+            r.ops[1],
+            o2hw::rec::Op::Store32(MACE_PCI_CONTROL, rule::wire32(0xff00_0102))
+        );
+        assert_eq!(r.stores64(), [(CRIME_INT_MASK, rule::wire64(1u64 << 9))]);
+        let mut r = Recorder::new();
+        e.enable(&mut r, Source::Crime(3));
+        assert!(r.ops.iter().all(|o| !matches!(o, o2hw::rec::Op::Store32(..))));
     }
 
     #[test]

@@ -63,7 +63,7 @@ pub struct Out {
 
 impl Out {
     pub fn as_slice(&self) -> &[u8] {
-        &self.bytes[..self.len as usize]
+        self.bytes.get(..self.len as usize).unwrap_or(&[])
     }
     fn one(a: u8) -> Out {
         let mut o = Out::default();
@@ -121,7 +121,7 @@ impl Translator {
                 self.extended(byte, 0x80)
             }
             State::Pause(n) => {
-                if byte != PAUSE_SET2[n as usize] {
+                if PAUSE_SET2.get(n as usize) != Some(&byte) {
                     self.state = State::Idle;
                     return none;
                 }

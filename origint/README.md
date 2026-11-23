@@ -62,7 +62,7 @@ BaseIO Bridge sits behind a Crossbow, and its DMA and interrupts must name the H
 widget (9 here). devarc leaves the platform block's `hub_widget` at `0xff` and the HAL finds the
 port from the Crossbow's link status (`ip27hw/src/xbow.rs`).
 
-Against QEMU's Origin 200 spike branch, which predates the Bridge little-endian change, build the
+Against an older QEMU Origin 200 branch that predates the Bridge little-endian change, build the
 HAL with `FEATURES=spike-model` and devarc without `bridge-le`; stock miniports do not work there
 (the model has no natural byte lanes). The host tests of `hal` assume the default model, so run
 only `-p ip27hw --features spike-model` for it. The HAL stops with its own bug check if the
