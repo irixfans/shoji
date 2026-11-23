@@ -1,5 +1,5 @@
 //! Origin 200 (IP27 software platform) on QEMU's origin200 machine with the
-//! little-endian switch. Console is the IOC3 UART behind the Bridge, reached
+//! little-endian restart. Console is the IOC3 UART behind the Bridge, reached
 //! through a TLB entry with the uncached I/O attribute; KSEG1 cannot reach it.
 use crate::tree::*;
 use core::arch::asm;
@@ -67,7 +67,7 @@ unsafe fn map_io(index: u32, va: u32, pa: u32) {
 }
 
 /// QEMU's Bridge with the little-endian system mode change answers 32-bit registers at the
-/// slot's own offset in natural byte order. The Origin 200 spike branch predates it: registers
+/// slot's own offset in natural byte order. Older Origin 200 branches predate it: registers
 /// at slot offset 4, byte-swapped. Build with feature `bridge-le` for the former.
 const BRIDGE_LE: bool = cfg!(feature = "bridge-le");
 const REG_LANE: u32 = if BRIDGE_LE { 0 } else { 4 };

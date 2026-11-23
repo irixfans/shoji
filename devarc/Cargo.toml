@@ -10,7 +10,7 @@ ip27 = []
 # Indy (IP24) on iris, behind SGI's PROM and a big-endian stub; see stub/.
 ip22 = []
 # The Bridge answers registers at the slot offset in natural byte order (QEMU's little-endian
-# Bridge mode), not the big-endian lanes the Origin 200 spike branch keeps.
+# Bridge mode), not the big-endian lanes the older Origin 200 branch keeps.
 bridge-le = []
 # With ip22: a display controller node for the Newport the iris run has (not headless).
 newport = []

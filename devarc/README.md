@@ -28,8 +28,10 @@ stock HAL from the NT 4.0 CD; the SYSTEM hive, boot drivers and NLS tables come
 from a raw image of an installed NT 4.0 MIPS disk, without which osloader stops
 at the missing hive.
 
-QEMU needs the O2 little-endian spike branch for `o2` and the Origin 200 NT-path
-spike branch for `origin200`; see the research notes beside the contract.
+QEMU needs the O2 little-endian spike branch for `o2`. The IP27 boards run on
+`sgi-origami`: `run-qemu.py` starts the machine stopped and sets `x-cpu-byte-order little`
+(QEMU's `ip27.rst`, "Changing the processors' byte order"), so the flash image runs little-endian
+from the reset vector; `x-restart-entry` stays 0.
 The RAM disk goes at physical 0x4000000 through QEMU's `-device loader`.
 
 ## Indy

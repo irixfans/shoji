@@ -10,7 +10,8 @@
 The O2 runs the product profile (R5000 module, 1 GiB) and devarc programs the CRIME
 banks itself. The disk image lands in RAM through the generic loader device.
 
-DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way.
+DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way and
+DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those times.
 """
 import os
 import subprocess
@@ -38,6 +39,23 @@ def monitor(path, cmd):
     return out.decode(errors="replace")
 
 
+def switch_little(mon):
+    """Restart every CPU little-endian at the reset vector, then run: the stage in flash is
+    little-endian code, so the machine is held (-S) until the order is set."""
+    for _ in range(100):
+        if os.path.exists(mon):
+            break
+        time.sleep(0.1)
+    monitor(mon, "qom-set /machine x-cpu-byte-order little")
+    for _ in range(100):
+        if "little" in monitor(mon, "qom-get /machine x-cpu-byte-order"):
+            break
+        time.sleep(0.1)
+    else:
+        raise SystemExit("run-qemu: the CPUs did not restart little-endian")
+    monitor(mon, "cont")
+
+
 def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
@@ -58,8 +76,8 @@ def main():
                    "-accel", "tcg,thread=single"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
-            cmd = [qemu, "-M", f"{machine},x-little-endian=on", "-m", "128M", "-smp", "1",
-                   "-bios", flash]
+            cmd = [qemu, "-M", machine, "-m", "128M", "-smp", os.environ.get("DEVARC_SMP", "1"),
+                   "-bios", flash, "-S"]
             if cpu:
                 cmd += ["-cpu", cpu]
         cmd += os.environ.get("DEVARC_QEMU_ARGS", "").split()
@@ -74,6 +92,8 @@ def main():
         cmd += ["-serial", "chardev:u"]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         try:
+            if board == "ip27":
+                switch_little(mon)
             if send:
                 import socket
                 delay, text = send.split(":", 1)
@@ -83,13 +103,21 @@ def main():
                 c.sendall(text.encode().decode("unicode_escape").encode())
                 time.sleep(max(secs - float(delay), 0))
             else:
-                # DEVARC_SHOTS="SECONDS:PATH,...": a screendump at each time, then the usual wait
+                # DEVARC_SHOTS="SECONDS:PATH,...": a screendump at each time; DEVARC_INPUT="SECONDS:HMP|...":
+                # monitor commands (sendkey, mouse_move) at each time; then the usual wait
                 t0 = time.time()
-                for shot in sorted(os.environ.get("DEVARC_SHOTS", "").split(","), key=lambda x: float((x or "0:").split(":")[0])):
+                events = []
+                for shot in os.environ.get("DEVARC_SHOTS", "").split(","):
                     if shot:
                         at, path = shot.split(":", 1)
-                        time.sleep(max(float(at) - (time.time() - t0), 0))
-                        monitor(mon, "screendump " + path)
+                        events.append((float(at), "screendump " + path))
+                for ev in os.environ.get("DEVARC_INPUT", "").split("|"):
+                    if ev:
+                        at, hmp = ev.split(":", 1)
+                        events.append((float(at), hmp))
+                for at, hmp in sorted(events, key=lambda e: e[0]):
+                    time.sleep(max(at - (time.time() - t0), 0))
+                    monitor(mon, hmp)
                 time.sleep(max(secs - (time.time() - t0), 0))
             regs = monitor(mon, "info registers")
             for extra in os.environ.get("DEVARC_HMP", "").split(";"):

@@ -15,8 +15,8 @@ out=$(cd "$out" && pwd)
 if [ -z "${SHOJI_NATIVE:-}" ]; then
   w=$(mktemp -d)
   trap 'rm -rf "$w"' EXIT
-  CTR_MOUNTS="-v $out:$out" FEATURES="${FEATURES:-}" "$here/../tools/toolchain/ctr" "$w" \
-    sh /src/devarc/build.sh "$board" "$out"
+  CTR_MOUNTS="-v $out:$out" "$here/../tools/toolchain/ctr" "$w" \
+    env FEATURES="${FEATURES:-}" sh /src/devarc/build.sh "$board" "$out"
   exit
 fi
 cd "$here"
