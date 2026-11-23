@@ -1,6 +1,6 @@
 [workspace]
-members = ["o2hw", "hal", "ps2", "smoke", "hello"]
-# smoke is a driver and hello is firmware: they build only for their own targets
+members = ["o2hw", "hal", "ps2", "smoke", "hello", "prom/sloader"]
+# smoke is a driver, hello and the sloader are firmware: they build only for their own targets
 default-members = ["o2hw", "hal", "ps2"]
 resolver = "2"
 

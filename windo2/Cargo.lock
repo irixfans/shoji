@@ -27,5 +27,9 @@ name = "ps2"
 version = "0.0.0"
 
 [[package]]
+name = "sloader"
+version = "0.0.0"
+
+[[package]]
 name = "smoke"
 version = "0.0.0"

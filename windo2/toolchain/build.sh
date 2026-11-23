@@ -13,10 +13,11 @@ $engine build --memory 8g -t localhost/shoji-rust-fw -f "$here/Containerfile" "$
 $engine run --rm --memory 8g --userns=keep-id -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
   -v "$root":/src -v "$out":/out -e CARGO_TARGET_DIR=/out/target -w /src \
   localhost/shoji-rust-fw sh -eu -c '
-    cargo build --profile firmware -p '"$crate"' --target targets/'"$target"'.json
+    cargo build --profile firmware -p '"$crate"' --target targets/'"$target"'.json \
+      -Zbuild-std=core,compiler_builtins -Zjson-target-spec
     elf=/out/target/'"$target"'/firmware/'"$crate"'
     cp "$elf" /out/'"$crate"'.elf
-    objcopy=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy
-    "$objcopy" -O binary /out/'"$crate"'.elf /out/'"$crate"'.bin
+    sysroot=$(rustc --print sysroot)
+    "$sysroot"/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy -O binary /out/'"$crate"'.elf /out/'"$crate"'.bin
   '
 ls -l "$out/$crate.bin"

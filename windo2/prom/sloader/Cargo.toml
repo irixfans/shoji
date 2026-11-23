@@ -1,0 +1,14 @@
+[package]
+name = "sloader"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "First-stage loader for the O2 PROM"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "sloader"
+path = "src/main.rs"
+test = false
