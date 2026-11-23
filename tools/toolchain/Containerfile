@@ -5,5 +5,20 @@ RUN dpkg --add-architecture i386 \
  && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       wine wine32 wine64 p7zip-full python3-pefile clang llvm lld binutils-multiarch xvfb xauth cabextract \
+      curl ca-certificates mtools dosfstools genisoimage \
  && rm -rf /var/lib/apt/lists/*
 ENV WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/wine
+
+# Rust nightly with rust-src, for build-std on a custom mipsel target. Pin and
+# checksum are the ones Launcher's tools/build-env/Containerfile.iris uses.
+ARG RUST_NIGHTLY=nightly-2026-10-27
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RUN curl -fsSL -o /tmp/rustup-init \
+      https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
+ && echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  /tmp/rustup-init" | sha256sum -c - \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_NIGHTLY" -c rust-src \
+ && rm /tmp/rustup-init \
+ && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
+ENV RUSTUP_TOOLCHAIN=$RUST_NIGHTLY
