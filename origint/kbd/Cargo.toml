@@ -1,0 +1,8 @@
+[package]
+name = "origint-kbd"
+version = "0.0.0"
+edition = "2021"
+description = "Keyboard and mouse port driver for the IOC3 PS/2 controller, under stock kbdclass.sys and mouclass.sys"
+
+[lib]
+crate-type = ["rlib"]

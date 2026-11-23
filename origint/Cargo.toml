@@ -1,5 +1,5 @@
 [workspace]
-members = ["ip27hw", "hal", "video"]
+members = ["ip27hw", "hal", "video", "kbd"]
 # the miniport builds only for the NT target
 default-members = ["ip27hw", "hal"]
 resolver = "2"

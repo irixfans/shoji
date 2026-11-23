@@ -8,6 +8,8 @@ R10000): a HAL and, later, the drivers NT needs. All Rust, `no_std`, built with 
 |---|---|
 | `ip27hw` | Every device access (through the KX window), CACHE operation and coprocessor 0 access. The byte-order rules, a hardware backend and a recording backend for host tests |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports |
+| `video` | `originfb.sys`, the display miniport for QEMU's `VGA` card |
+| `kbd` | `originkbd.sys`, the keyboard and mouse port driver for the IOC3's PS/2 block (installed as `i8042prt.sys`) |
 
 Shared with the other ports: `crates/hal-common` (export list, IRQL tables, clock arithmetic and
 the target-only helpers) and `crates/nt-bindings` (DDK structures, generated at build time).
@@ -50,7 +52,8 @@ console line, if they differ.
 `guest/bigdisk.sh` builds an ISP1040 disk from an installed NT 4.0 MIPS disk, the CD and this HAL
 with `ql10wnt.sys` as a boot-start driver, and `guest/run.sh` starts devarc (`ip27`, with feature
 `bridge-le` for QEMU's Bridge little-endian mode) on QEMU's Origin 200. `DISPLAY_SYS=originfb.sys`
-installs the display miniport, and `QEMU_EXTRA="-device VGA,romfile=,addr=5,vgamem_mb=1"` with
+installs the display miniport, `KBD_SYS=originkbd.sys` the input driver (`kbd/build.sh`; keys and mouse go in with
+`DEVARC_INPUT="SECONDS:sendkey ctrl-alt-delete|..."`), and `QEMU_EXTRA="-device VGA,romfile=,addr=5,vgamem_mb=1"` with
 devarc feature `display5` provides the card; the logon screen appears after about 200 s. With a HAL built with
 `FEATURES=trace,tick-log` the console shows the banner, the HAL's bus calls, a `tick` line per
 clock interrupt and, with the display drivers removed (`novideo`), STOP `c0000143` for the missing

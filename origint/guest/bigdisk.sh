@@ -6,6 +6,8 @@
 # a hive grown by a new bin is "corrupt" to osloader.
 # DISABLE_SERVICES="Serial ..." sets those services' Start to 4 (disabled), for drivers whose hardware this
 # machine's tree describes but does not have.
+# KBD_SYS=file installs that keyboard and mouse port driver in place of i8042prt.sys, whose service
+# (group "Keyboard Port") the install already has; the IOC3 has no 8042.
 # Runs in the toolchain image (mtools, hivex, cabextract, 7z). Writes OUTDIR/big.img, an MBR disk
 # in devarc's layout (partition 1 the loader's files, partition 2 a 100 MiB FAT with the whole
 # installed \WINNT), with this HAL and a boot-start ql10wnt service, and OUTDIR/ramdisk.img, the
@@ -66,6 +68,7 @@ done
 [ -n "${MINIPORT_SYS:-}" ] && cp "$MINIPORT_SYS" "$w/QL10WNT.SYS"
 mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sys"
 [ -z "${DISPLAY_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_SYS" ::/WINNT/system32/drivers/jazzg364.sys
+[ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
 mcopy -s -n -i "$w/p2.img" "$w/inst/winnt/"* ::/WINNT/ 2>/dev/null || true
 python3 -I - "$w" "$out" <<'PY'
 import struct, sys

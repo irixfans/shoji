@@ -3,7 +3,8 @@
 usage: check-image.py FILE.sys [--allow DLL:NAME,NAME...]   (run with python3 -I; needs pefile)
 
 `--allow` replaces the import lists of Windy's miniport with the one given (repeatable, one
-DLL each) for another miniport built the same way; only `VideoPortInitialize` is then required.
+DLL each) for another driver built the same way; only `VideoPortInitialize` is then required,
+or the names of `--require NAME,NAME...` when that is given.
 
 Fails unless the image is a MIPS (0x166) native-subsystem PE with an entry
 point and relocations that imports only videoprt.sys and ntoskrnl.exe, only
@@ -41,6 +42,10 @@ if "--allow" in args:
         ALLOWED[dll] = set(names.split(","))
         del args[i:i + 2]
     REQUIRED = {"VideoPortInitialize"}
+    if "--require" in args:
+        i = args.index("--require")
+        REQUIRED = set(args[i + 1].split(","))
+        del args[i:i + 2]
 pe = pefile.PE(args[0])
 fail = []
 print(f"machine        {pe.FILE_HEADER.Machine:#06x}")
