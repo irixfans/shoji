@@ -10,8 +10,8 @@ use crate::platform::Platform;
 use crate::{clock, console, dma, entry, irq, refill, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use ip27hw::mmio::Mmio;
-use ip27hw::Backend;
+use mmio::Mmio;
+use mmio::Backend;
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;
@@ -59,6 +59,8 @@ pub struct State {
     io_seen: [u32; 2],
     b_started: bool,
     b_ready: bool,
+    /// The node of the second processor when it is not on this node's Hub.
+    peer: Option<u8>,
     io_packer: IoPacker,
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
@@ -200,11 +202,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 io_seen: [0; 2],
                 b_started: false,
                 b_ready: false,
+                peer: None,
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, ph.platform.bridge_widget),
                 uart: ph.uart,
-                ioc3_bar: ph.uart.map(|u| u - ip27hw::map::ioc3::UART_A),
+                ioc3_bar: ph.uart.map(|u| u - ioc3::UART_A),
                 reset_display: core::ptr::null_mut(),
             });
             if let Some(u) = ph.uart {
@@ -250,6 +253,12 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     trace!("HAL: processor {} initialised\n", number);
 }
 
+/// The slice of its node's Hub that NT processor `number` is: the second processor is slice B
+/// of the first one's Hub, or slice A of another node's.
+pub unsafe fn slice_of(number: u8) -> u8 {
+    irq::target(number & 1, st().peer).1
+}
+
 /// The second processor's interrupts, once the kernel has finished with its PCR: the HAL's
 /// entries in `InterruptRoutine`, the error routines, its IPI mask and its clock.
 unsafe fn secondary_ready() {
@@ -259,7 +268,8 @@ unsafe fn secondary_ready() {
     k.install_error_routines();
     k.install_interrupt_entries();
     at_high(|| {
-        s.enables_b.enable(&mut b, &s.platform, 1, irq::Source::Ipi(1));
+        let slice = slice_of(1);
+        s.enables_b.enable(&mut b, &s.platform, slice, irq::Source::Ipi(slice));
         s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
         s.b_ready = true;
     });
@@ -495,7 +505,7 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
         let me = pcr().Number as usize & 1;
         s.io_gen = s.io_gen.wrapping_add(1);
         s.io_seen[me] = s.io_gen;
-        irq::send_ipi(&mut Mmio, 1 << (1 - me));
+        irq::send_ipi(&mut Mmio, 1 << (1 - me), me as u8, s.peer);
         let mut spins = 0u32;
         while core::ptr::read_volatile(&s.io_seen[1 - me]) != s.io_gen && s.b_ready && spins < 50_000_000 {
             spins += 1;
@@ -650,7 +660,7 @@ pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
-    irq::send_ipi(&mut Mmio, mask);
+    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8 & 1, st().peer);
 }
 
 #[no_mangle]
@@ -663,6 +673,11 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     const CONTEXT_A0: usize = 160;
     const CONTEXT_FIR: usize = 284;
     const LOADER_PRCB: usize = 28;
+    // a Hub with no slice B has no second processor: the firmware left the other one on the node
+    // it numbered 1 (devarc's Origin 2000 stage)
+    if hub::hub64(&mut Mmio, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1 == 0 {
+        st().peer = Some(1);
+    }
     let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
     let mut number = 0u8;
     while !rb.is_null() {
@@ -690,7 +705,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
 pub unsafe extern "C" fn KeQueryPerformanceCounter(frequency: *mut _LARGE_INTEGER) -> _LARGE_INTEGER {
     let count = clock::rt_count(&mut Mmio);
     if !frequency.is_null() {
-        (*frequency).QuadPart = ip27hw::map::pi::RT_HZ as i64;
+        (*frequency).QuadPart = hub::pi::RT_HZ as i64;
     }
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
     out.QuadPart = count as i64;

@@ -23,7 +23,6 @@ use ip22hw::scsi::{Completion, Config, Controller, Dir, Failure, Irq, Request};
 use nt_bindings::scsiport as sp;
 
 mod abi;
-mod mem;
 
 /// Physical windows the miniport maps, in access-range order: the WD33C93A
 /// and the HPC3 SCSI channel. GIO_MISC is the HAL's.

@@ -7,7 +7,6 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 |---|---|
 | `o2hw` | Every MMIO access, CACHE operation and coprocessor 0 access. One byte-order rule, a hardware backend and a recording backend for host tests |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports |
-| `ps2` | Scan code set 2 to set 1 translation for the keyboard driver |
 | `smoke` | A driver that checks the generated function table by unwinding an exception through it |
 
 ## Build and test

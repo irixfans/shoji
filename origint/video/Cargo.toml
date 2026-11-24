@@ -9,3 +9,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport"] }
+nt-mem = { path = "../../crates/nt-mem" }

@@ -12,10 +12,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT" "$DEF"
 
 export CARGO_TARGET_DIR=/w/target-nt-origint-kbd
-cd $S/origint
-cargo rustc -p origint-kbd --release --target $S/tools/toolchain/rust-driver/mipsel-nt-coff.json \
-  -Zbuild-std=core -Zjson-target-spec -- --emit obj
-cp "$(find /w/target-nt-origint-kbd -name "origint_kbd-*.o" -printf "%T@ %p\n" | sort -n | tail -1 | cut -d" " -f2)" $OUT/originkbd.obj
+sh $S/tools/toolchain/driver-objs.sh origint origint-kbd $OUT/originkbd-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
 cat > $DEF/ntoskrnl.def <<'DEFS'
@@ -45,7 +42,7 @@ export WINEPATH=$(winepath -w $LINKDIR)
 wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:$DEF/ntoskrnl.def
 wine LIB32.EXE -out:hal.lib -machine:mips -def:$DEF/hal.def
 wine $LINKDIR/LINK32.EXE -out:originkbd.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none originkbd.obj ntoskrnl.lib hal.lib
+  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none originkbd-build/objs/*.obj ntoskrnl.lib hal.lib
 python3 -I $S/tools/toolchain/fixpe.py originkbd.sys
 python3 -I $S/windy/video/check-image.py originkbd.sys \
   --allow ntoskrnl.exe:IoCreateDevice,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,MmMapIoSpace \

@@ -1,8 +1,7 @@
 //! DMA addresses (design 4.7). The Origin is cache coherent, so there is no cache work here
 //! (see `cache::DMA_COHERENCY`); Bridge maps PCI 0x8000_0000 and up to RAM through the 32-bit
 //! direct map, whose offset the firmware set.
-use ip27hw::map::bridge;
-use ip27hw::{rule, Backend};
+use mmio::Backend;
 
 /// Direct map register fields (Bridge spec Table 36): bit 17 adds 512 MiB when the offset is
 /// zero (it resets set); bits 16:0 are the RAM offset in 2 GiB units.
@@ -24,7 +23,7 @@ pub fn logical(p: u64, direct_reg: u32) -> Option<u32> {
 }
 
 pub fn read_direct_map<B: Backend>(b: &mut B, widget: u8) -> u32 {
-    rule::bridge32(b, widget, bridge::DIRECT_MAP)
+    bridge::bridge32(b, widget, bridge::DIRECT_MAP)
 }
 
 pub use hal_common::dma::{map_registers, map_run, Mdl, PAGE};
@@ -42,7 +41,7 @@ pub const ADAPTER_MAGIC: u32 = 0x4f52_4144; // "ORAD"
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
 
     #[test]
     fn a_page_below_2_gib_is_at_0x80000000_plus_its_address_when_the_offset_is_zero() {

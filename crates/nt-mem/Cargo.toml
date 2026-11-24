@@ -1,0 +1,5 @@
+[package]
+name = "nt-mem"
+version = "0.0.0"
+edition = "2021"
+description = "memcpy, memset, memmove and memcmp for NT driver images, which link no C runtime"

@@ -2,9 +2,8 @@
 //! stride 1 in the SuperIO window, used by `HalDisplayString` and the `KdPort*` routines. The
 //! divisor is not programmed: the UART clock is not known, so the firmware's rate stands.
 use crate::pci::{Space, Windows};
-use ip27hw::map::ioc3;
-use ip27hw::rule::{self, SUPERIO_BYTE_XOR};
-use ip27hw::Backend;
+use ioc3::SUPERIO_BYTE_XOR;
+use mmio::Backend;
 
 /// Register offsets as the model places them ([`SUPERIO_BYTE_XOR`]).
 const THR_RBR: u64 = 0 ^ SUPERIO_BYTE_XOR;
@@ -22,20 +21,20 @@ pub fn uart_a<B: Backend>(b: &mut B, w: &mut Windows, bar0: u32) -> Option<u64> 
 }
 
 pub fn init<B: Backend>(b: &mut B, uart: u64) {
-    rule::write8(b, uart + LCR, LCR_8N1);
+    mmio::write8(b, uart + LCR, LCR_8N1);
 }
 
 pub fn put_byte<B: Backend>(b: &mut B, uart: u64, c: u8) {
     for _ in 0..SPIN_LIMIT {
-        if rule::read8(b, uart + LSR) & LSR_THR_EMPTY != 0 {
+        if mmio::read8(b, uart + LSR) & LSR_THR_EMPTY != 0 {
             break;
         }
     }
-    rule::write8(b, uart + THR_RBR, c);
+    mmio::write8(b, uart + THR_RBR, c);
 }
 
 pub fn poll_byte<B: Backend>(b: &mut B, uart: u64) -> Option<u8> {
-    (rule::read8(b, uart + LSR) & LSR_DATA_READY != 0).then(|| rule::read8(b, uart + THR_RBR))
+    (mmio::read8(b, uart + LSR) & LSR_DATA_READY != 0).then(|| mmio::read8(b, uart + THR_RBR))
 }
 
 /// Text for `HalDisplayString`: a line feed becomes CR LF.
@@ -52,7 +51,7 @@ pub fn put_str<B: Backend>(b: &mut B, uart: u64, s: &[u8]) {
 mod tests {
     use super::*;
     use std::vec::Vec;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
 
     const U: u64 = 0x0860_0000 + 0x2_0178;
 

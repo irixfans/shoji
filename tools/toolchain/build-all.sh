@@ -49,14 +49,18 @@ in_tooling() {
   (cd /src/tools/pack && python3 -m unittest test_pack)
   (cd /src/tools/compare && python3 -m unittest test_promtrace)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
+  (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
+  python3 -I /src/tools/lint-mmio/lint-mmio
+  (cd /src/origint/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
 in_host_tests() {
   for t in /src/*/test.sh; do sh "$t"; done
-  # ip27hw's second model
-  sh /src/origint/test.sh -p ip27hw --features spike-model
+  # the Origin 200 spike branch's lane model, in the crates that carry it
+  sh /src/tools/toolchain/test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model
   sh /src/tools/toolchain/test-host.sh .
 }
 

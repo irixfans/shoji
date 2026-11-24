@@ -1,5 +1,5 @@
 //! OrigiNT: the NT 4.0 HAL for the SGI Origin 200 and Origin 2000 (IP27, R10000). Logic modules are
-//! generic over [`ip27hw::Backend`] and run on the host against a recording backend; `exports`
+//! generic over [`mmio::Backend`] and run on the host against a recording backend; `exports`
 //! (target only) wraps them in the 69 names the kernel imports.
 #![no_std]
 #![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]

@@ -2,8 +2,8 @@
 //! bank of the Hub; a Bridge pin raises Hub level `16 + pin`, vector `0x20 + level`. IPIs use
 //! the second bank on IP3. The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
-use ip27hw::map::{self, bridge, ioc3, pi};
-use ip27hw::{rule, Backend};
+use hub::pi;
+use mmio::Backend;
 
 /// IRQL of Cause line IP0..IP7 (NTDDK.H: `IPI_LEVEL` 7, `SYNCH_LEVEL` 6; the clock level is a
 /// choice). It must not decrease with the line number; `IrqlTable` follows as `ff fe fc f8 f8 f8 f8 00 00`.
@@ -88,20 +88,20 @@ fn mask_regs(cpu: u8) -> (u64, u64) {
 pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     for cpu in 0..2u8 {
         let (m0, m1) = mask_regs(cpu);
-        rule::set_hub64(b, map::HUB_PI + m0, 0);
-        rule::set_hub64(b, map::HUB_PI + m1, 0);
+        hub::set_hub64(b, hub::HUB_PI + m0, 0);
+        hub::set_hub64(b, hub::HUB_PI + m1, 0);
     }
     for (en, pend) in [(pi::RT_ENABLE_A, pi::RT_PEND_A), (pi::RT_ENABLE_B, pi::RT_PEND_B)] {
-        rule::set_hub64(b, map::HUB_PI + en, 0);
-        rule::set_hub64(b, map::HUB_PI + pend, 0);
+        hub::set_hub64(b, hub::HUB_PI + en, 0);
+        hub::set_hub64(b, hub::HUB_PI + pend, 0);
     }
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, 0);
+    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, 0);
     if let Some(bar) = ioc3_bar {
-        rule::write32(b, bar + ioc3::SIO_IEC, 0xffff_ffff);
+        mmio::write32(b, bar + ioc3::SIO_IEC, 0xffff_ffff);
     }
     // a level we own that is already pending is stale
     for pin in 0..bridge::PINS {
-        rule::set_hub64(b, map::HUB_PI + pi::INT_PEND_MOD, pin_level(pin) as u64);
+        hub::set_hub64(b, hub::HUB_PI + pi::INT_PEND_MOD, pin_level(pin) as u64);
     }
 }
 
@@ -109,7 +109,7 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
 /// split as the widget pair holds it (upper: widget in 19:16, address 47:32 in 15:0; lower:
 /// address 31:0) and the 10-bit compression the per-pin host register carries (address 47:38).
 pub fn destination(p: &Platform) -> (u32, u32, u32) {
-    let a = map::int_pend_mod_xio(p.nasid);
+    let a = hub::int_pend_mod_xio(p.nasid);
     ((p.hub_widget as u32) << 16 | (a >> 32) as u32 & 0xffff, a as u32, (a >> 38) as u32 & 0x3ff)
 }
 
@@ -118,16 +118,16 @@ pub fn destination(p: &Platform) -> (u32, u32, u32) {
 /// before it may not have (devarc does not), and it knows its node.
 pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
     let (upper, lower, compressed) = destination(p);
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_UPPER, upper);
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_LOWER, lower);
+    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_UPPER, upper);
+    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_LOWER, lower);
     let mut devices = 0u32;
     for pin in 0..bridge::PINS {
         let host = compressed << 8 | pin_level(pin) as u32;
-        rule::set_bridge32(b, p.bridge_widget, bridge::int_host(pin), host);
+        bridge::set_bridge32(b, p.bridge_widget, bridge::int_host(pin), host);
         devices |= (pin_device(p, pin) as u32 & 7) << (3 * pin);
     }
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_DEVICE, devices);
-    rule::set_bridge32(b, p.bridge_widget, bridge::INT_MODE, 0xff);
+    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEVICE, devices);
+    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_MODE, 0xff);
 }
 
 impl Enables {
@@ -136,13 +136,13 @@ impl Enables {
         match s {
             Source::Pin(pin) => {
                 self.bridge |= 1 << pin;
-                rule::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+                bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
                 self.hub0 |= 1 << pin_level(pin);
-                rule::set_hub64(b, map::HUB_PI + m0, self.hub0);
+                hub::set_hub64(b, hub::HUB_PI + m0, self.hub0);
             }
             Source::Ipi(c) => {
                 self.hub1 |= 1 << c;
-                rule::set_hub64(b, map::HUB_PI + m1, self.hub1);
+                hub::set_hub64(b, hub::HUB_PI + m1, self.hub1);
             }
         }
     }
@@ -152,13 +152,13 @@ impl Enables {
         match s {
             Source::Pin(pin) => {
                 self.hub0 &= !(1 << pin_level(pin));
-                rule::set_hub64(b, map::HUB_PI + m0, self.hub0);
+                hub::set_hub64(b, hub::HUB_PI + m0, self.hub0);
                 self.bridge &= !(1 << pin);
-                rule::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+                bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
-                rule::set_hub64(b, map::HUB_PI + m1, self.hub1);
+                hub::set_hub64(b, hub::HUB_PI + m1, self.hub1);
             }
         }
     }
@@ -189,22 +189,38 @@ pub fn high_source(cause: u32) -> Option<High> {
 /// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
 const PEND_MOD_SET: u64 = 0x100;
 
-/// Raises the IPI level of each CPU slice in `mask` (bit 0 slice A, bit 1 slice B).
-pub fn send_ipi<B: Backend>(b: &mut B, mask: u32) {
+/// Where NT processor `cpu` takes interrupts: its node and the slice on that node's Hub. A second
+/// processor on another node (`peer`) is that node's slice A.
+pub fn target(cpu: u8, peer: Option<u8>) -> (u8, u8) {
+    match (cpu, peer) {
+        (1, Some(nasid)) => (nasid, 0),
+        _ => (0, cpu),
+    }
+}
+
+/// Raises the IPI level of each NT processor in `mask` (bit n is processor n), sent by processor
+/// `me`. A processor on another node is reached through that node's Hub registers, named in the address.
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, me: u8, peer: Option<u8>) {
     for cpu in 0..2u8 {
         if mask & (1 << cpu) != 0 {
-            rule::set_hub64(b, map::HUB_PI + pi::INT_PEND_MOD, (IPI_LEVEL_BASE + cpu) as u64 | PEND_MOD_SET);
+            let (nasid, slice) = target(cpu, peer);
+            let at = if nasid == target(me, peer).0 {
+                hub::HUB_PI + pi::INT_PEND_MOD
+            } else {
+                (nasid as u64) << 32 | hub::HUB_NAMED + pi::INT_PEND_MOD
+            };
+            hub::set_hub64(b, at, (IPI_LEVEL_BASE + slice) as u64 | PEND_MOD_SET);
         }
     }
 }
 
 /// Takes this CPU's IPI: true if its level was pending, and then drops it.
 pub fn take_ipi<B: Backend>(b: &mut B, cpu: u8) -> bool {
-    let pending = rule::hub64(b, map::HUB_PI + pi::INT_PEND1);
+    let pending = hub::hub64(b, hub::HUB_PI + pi::INT_PEND1);
     if pending & (1 << cpu) == 0 {
         return false;
     }
-    rule::set_hub64(b, map::HUB_PI + pi::INT_PEND_MOD, (IPI_LEVEL_BASE + cpu) as u64);
+    hub::set_hub64(b, hub::HUB_PI + pi::INT_PEND_MOD, (IPI_LEVEL_BASE + cpu) as u64);
     true
 }
 
@@ -219,7 +235,7 @@ pub const MAX_ROUNDS: u32 = 16;
 pub fn dispatch_bank0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, mut service: impl FnMut(u32)) -> u32 {
     let mut n = 0;
     for _ in 0..MAX_ROUNDS {
-        let mut pending = rule::hub64(b, map::HUB_PI + pi::INT_PEND0) & enabled();
+        let mut pending = hub::hub64(b, hub::HUB_PI + pi::INT_PEND0) & enabled();
         if pending == 0 {
             break;
         }
@@ -237,7 +253,7 @@ pub fn dispatch_bank0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, m
 mod tests {
     use super::*;
     use std::vec::Vec;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
 
     const P: Platform = Platform::ORIGIN200;
     const PEND0: u64 = 0x0100_0098;
@@ -427,9 +443,25 @@ mod tests {
     #[test]
     fn an_ipi_is_a_second_bank_level_per_target_cpu() {
         let mut r = Recorder::new();
-        send_ipi(&mut r, 0b10);
-        send_ipi(&mut r, 0b01);
+        send_ipi(&mut r, 0b10, 0, None);
+        send_ipi(&mut r, 0b01, 0, None);
         assert_eq!(r.io_writes(), [(0x0100_0090, 8, 0x141u64.swap_bytes()), (0x0100_0090, 8, 0x140u64.swap_bytes())]);
+    }
+
+    #[test]
+    fn a_processor_on_another_node_is_that_nodes_slice_a_through_its_named_registers() {
+        let mut r = Recorder::new();
+        send_ipi(&mut r, 0b10, 0, Some(1));
+        send_ipi(&mut r, 0b01, 1, Some(1));
+        send_ipi(&mut r, 0b10, 1, Some(1));
+        assert_eq!(
+            r.io_writes(),
+            [
+                (0x1_0180_0090, 8, 0x140u64.swap_bytes()),
+                (0x0180_0090, 8, 0x140u64.swap_bytes()),
+                (0x0100_0090, 8, 0x140u64.swap_bytes()),
+            ]
+        );
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! The host-test double: logs every operation and answers device reads from a register file,
 //! a queue of canned values or a virtual clock that drives the Hub real-time counter and CP0 Count.
-use crate::map::{self, pi};
 use crate::Backend;
 use std::collections::{BTreeMap, VecDeque};
 use std::vec::Vec;
@@ -18,6 +17,15 @@ pub enum Op {
     TlbWrite { index: u32, hi: u32, lo0: u64, lo1: u64 },
     SetCount(u32),
     SetCompare(u32),
+}
+
+/// A free-running counter register the recorder answers from its virtual clock: its address, its
+/// rate and whether a little-endian CPU reads it byte-reversed.
+#[derive(Clone, Copy, Debug)]
+pub struct RtClock {
+    pub pa: u64,
+    pub hz: u64,
+    pub swapped: bool,
 }
 
 pub struct Recorder {
@@ -44,8 +52,8 @@ pub struct Recorder {
     pub count_hz: u64,
     count_zero: u64,
     pub count_fixed: u32,
-    /// When set, a read of the Hub RT counter returns the virtual clock at `RT_HZ`.
-    pub rt_clock: bool,
+    /// When set, a read of this register returns the virtual clock.
+    pub rt_clock: Option<RtClock>,
     /// RAM words by address: what `ram_load32` returns, and what `ram_store64` writes.
     pub ram: BTreeMap<u32, u32>,
 }
@@ -75,14 +83,14 @@ impl Recorder {
             count_hz: 0,
             count_zero: 0,
             count_fixed: 0,
-            rt_clock: false,
+            rt_clock: None,
             ram: BTreeMap::new(),
         }
     }
 
-    /// A recorder whose RT counter and Count follow one clock, Count at `count_hz`.
-    pub fn with_clock(count_hz: u64) -> Self {
-        Recorder { count_hz, rt_clock: true, ..Self::new() }
+    /// A recorder whose real-time counter register and Count follow one clock, Count at `count_hz`.
+    pub fn with_clock(count_hz: u64, rt: RtClock) -> Self {
+        Recorder { count_hz, rt_clock: Some(rt), ..Self::new() }
     }
 
     pub fn queue(&mut self, pa: u64, raw: u64) {
@@ -122,10 +130,9 @@ impl Backend for Recorder {
         if let Some(v) = self.queued.get_mut(&pa).and_then(|q| q.pop_front()) {
             return v;
         }
-        if self.rt_clock && pa == map::HUB_PI + pi::RT_COUNT {
-            // the register is read byte-reversed by a little-endian CPU (rule::HUB_REG_SWAP)
-            let rt = (self.now_ns as u128 * pi::RT_HZ as u128 / 1_000_000_000) as u64;
-            return if crate::rule::HUB_REG_SWAP { rt.swap_bytes() } else { rt };
+        if let Some(rt) = self.rt_clock.filter(|rt| rt.pa == pa) {
+            let v = (self.now_ns as u128 * rt.hz as u128 / 1_000_000_000) as u64;
+            return if rt.swapped { v.swap_bytes() } else { v };
         }
         let v = self.regs.get(&pa).copied().unwrap_or(0);
         match bytes {

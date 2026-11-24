@@ -6,13 +6,16 @@ R10000): a HAL and, later, the drivers NT needs. All Rust, `no_std`, built with 
 
 | Crate | What |
 |---|---|
-| `ip27hw` | Every device access (through the KX window), CACHE operation and coprocessor 0 access. The byte-order rules, a hardware backend and a recording backend for host tests |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports |
 | `video` | `originfb.sys`, the display miniport for QEMU's `VGA` card |
 | `kbd` | `originkbd.sys`, the keyboard and mouse port driver for the IOC3's PS/2 block (installed as `i8042prt.sys`) |
 
 Shared with the other ports: `crates/hal-common` (export list, IRQL tables, clock arithmetic and
-the target-only helpers) and `crates/nt-bindings` (DDK structures, generated at build time).
+the target-only helpers) and `crates/nt-bindings` (DDK structures, generated at build time). The
+chips are crates of their own: `crates/mmio` (every device access through the KX window, CACHE
+operation and coprocessor 0 access, as a trait with a hardware and a recording implementation),
+`crates/hub`, `crates/bridge`, `crates/xbow` and `crates/ioc3` (register maps and the byte-order rule
+for each), and `crates/ps2` for the scan-code table `originkbd.sys` uses.
 
 ## Build and test
 
@@ -70,10 +73,10 @@ On QEMU's one-node Origin 2000 (`DEVARC_MACHINE=origin2000,topology=origin2000-d
 devarc feature `origin2000`) the same boot runs unchanged except for one platform word: the
 BaseIO Bridge sits behind a Crossbow, and its DMA and interrupts must name the Hub's Crossbow
 widget (9 here). devarc leaves the platform block's `hub_widget` at `0xff` and the HAL finds the
-port from the Crossbow's link status (`ip27hw/src/xbow.rs`).
+port from the Crossbow's link status (`crates/xbow`).
 
 Against an older QEMU Origin 200 branch that predates the Bridge little-endian change, build the
 HAL with `FEATURES=spike-model` and devarc without `bridge-le`; stock miniports do not work there
 (the model has no natural byte lanes). The host tests of `hal` assume the default model, so run
-only `-p ip27hw --features spike-model` for it. The HAL stops with its own bug check if the
+only `test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model` for it. The HAL stops with its own bug check if the
 Bridge is still in big-endian system mode (Control bit 9): the stage before it must clear that bit.

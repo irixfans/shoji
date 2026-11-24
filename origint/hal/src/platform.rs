@@ -1,7 +1,6 @@
 //! The platform configuration data (design 6.1): little-endian words on the ARC system node that
 //! tell the HAL what the firmware stage found. The layout is a placeholder agreed with the
 //! firmware stage; without the block (devarc today) the Origin 200 defaults apply.
-use ip27hw::map::bridge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Board {
@@ -38,7 +37,7 @@ impl Platform {
         nasid: 0,
         cpu_slices: 1,
         ioc3_pin: 3,
-        ioc3_device: ip27hw::map::ioc3::DEVICE,
+        ioc3_device: ioc3::DEVICE,
         pci_present: 0b0000_0111,
     };
 

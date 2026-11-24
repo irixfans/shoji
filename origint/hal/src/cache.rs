@@ -1,8 +1,8 @@
 //! R10000 cache maintenance (design 4.6; NEC's HAL is the structure, see halr98b-reading). The
 //! kernel has no CACHE instructions, so all of it is here. QEMU models no caches, so the tests
 //! below, against a recording backend, are the only check before hardware.
-use ip27hw::backend::{cacheop::*, STATUS_QUIET};
-use ip27hw::Backend;
+use mmio::{cacheop::*, STATUS_QUIET};
+use mmio::Backend;
 
 pub const PAGE: u32 = 4096;
 pub const KSEG0: u32 = 0x8000_0000;
@@ -211,7 +211,7 @@ pub fn flush_io_buffers<B: Backend>(b: &mut B, g: &Geometry, buf: &IoBuf, read: 
 mod tests {
     use super::*;
     use std::vec::Vec;
-    use ip27hw::rec::{Op, Recorder};
+    use mmio::rec::{Op, Recorder};
 
     const G: Geometry = Geometry::r10000(0);
     const G2: Geometry = Geometry::r10000(1 << 20);
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn the_temporary_mapping_is_out_of_reach_of_tlbwr_while_it_is_used() {
-        use ip27hw::rec::Op;
+        use mmio::rec::Op;
         let mut r = Recorder::new();
         r.wired = 5;
         flush_dcache_page(&mut r, &G, 0x1000, 0x2345, 64);

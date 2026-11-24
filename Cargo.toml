@@ -1,7 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/nt-bindings", "crates/ip22hw", "crates/hal-common"]
-default-members = ["crates/ip22hw", "crates/hal-common"]
+members = ["crates/nt-bindings", "crates/ip22hw", "crates/hal-common", "crates/ps2", "crates/nt-mem", "crates/mmio", "crates/hub", "crates/xbow", "crates/bridge", "crates/ioc3"]
+# nt-mem defines memcpy, so a host test binary must not link it
+default-members = ["crates/ip22hw", "crates/hal-common", "crates/ps2", "crates/mmio", "crates/hub", "crates/xbow", "crates/bridge", "crates/ioc3"]
 # tools/toolchain/rust-driver is the spike crate, built by its own script; windy and the other
 # ports are workspaces of their own, built by the shared HAL scripts
 exclude = ["tools", "windy", "devarc"]

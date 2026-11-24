@@ -16,14 +16,14 @@ macro_rules! cache_op {
     };
 }
 
-cache_op!("ip27hw_cache_00", "0x00");
-cache_op!("ip27hw_cache_01", "0x01");
-cache_op!("ip27hw_cache_03", "0x03");
-cache_op!("ip27hw_cache_10", "0x10");
-cache_op!("ip27hw_cache_11", "0x11");
-cache_op!("ip27hw_cache_13", "0x13");
-cache_op!("ip27hw_cache_15", "0x15");
-cache_op!("ip27hw_cache_17", "0x17");
+cache_op!("mmio_cache_00", "0x00");
+cache_op!("mmio_cache_01", "0x01");
+cache_op!("mmio_cache_03", "0x03");
+cache_op!("mmio_cache_10", "0x10");
+cache_op!("mmio_cache_11", "0x11");
+cache_op!("mmio_cache_13", "0x13");
+cache_op!("mmio_cache_15", "0x15");
+cache_op!("mmio_cache_17", "0x17");
 
 // The KX window: Status is saved, set to CU1|KX with the interrupt mask, EXL and ERL clear (NEC's
 // HalpReadPhysicalAddr pattern), one access runs at the xkphys I/O address
@@ -69,15 +69,15 @@ macro_rules! kx_read {
     };
 }
 
-kx_read!("ip27hw_io_rd8", "lbu");
-kx_read!("ip27hw_io_rd16", "lhu");
-kx_read!("ip27hw_io_rd32", "lwu");
+kx_read!("mmio_io_rd8", "lbu");
+kx_read!("mmio_io_rd16", "lhu");
+kx_read!("mmio_io_rd32", "lwu");
 
 global_asm!(
     ".set push", ".set noreorder", ".set mips3", ".text",
-    // u64 ip27hw_io_rd64(lo, hi): one `ld`, result in v0 (low) and v1 (high).
-    ".globl ip27hw_io_rd64",
-    "ip27hw_io_rd64:",
+    // u64 mmio_io_rd64(lo, hi): one `ld`, result in v0 (low) and v1 (high).
+    ".globl mmio_io_rd64",
+    "mmio_io_rd64:",
     kx_head!(),
     "  ld $2, 0($10)\n  nop\n  dsra32 $3, $2, 0\n  sll $2, $2, 0\n",
     kx_tail!(),
@@ -98,39 +98,39 @@ macro_rules! kx_write {
     };
 }
 
-kx_write!("ip27hw_io_wr8", "sb");
-kx_write!("ip27hw_io_wr16", "sh");
-kx_write!("ip27hw_io_wr32", "sw");
+kx_write!("mmio_io_wr8", "sb");
+kx_write!("mmio_io_wr16", "sh");
+kx_write!("mmio_io_wr32", "sw");
 
 global_asm!(
     ".set push", ".set noreorder", ".set mips3", ".text",
-    // void ip27hw_io_wr64(lo, hi, vlo, vhi): one `sd`.
-    ".globl ip27hw_io_wr64",
-    "ip27hw_io_wr64:",
+    // void mmio_io_wr64(lo, hi, vlo, vhi): one `sd`.
+    ".globl mmio_io_wr64",
+    "mmio_io_wr64:",
     kx_head!(),
     "  dsll32 $12, $7, 0\n  dsll32 $13, $6, 0\n  dsrl32 $13, $13, 0\n  or $12, $12, $13\n",
     "  sd $12, 0($10)\n",
     kx_tail!(),
-    // void ip27hw_ram_sd(addr, lo, hi): one aligned `sd` to RAM.
-    ".globl ip27hw_ram_sd",
-    "ip27hw_ram_sd:",
+    // void mmio_ram_sd(addr, lo, hi): one aligned `sd` to RAM.
+    ".globl mmio_ram_sd",
+    "mmio_ram_sd:",
     "  dsll32 $3, $6, 0",
     "  dsll32 $2, $5, 0",
     "  dsrl32 $2, $2, 0",
     "  or $3, $3, $2",
     "  jr $31",
     "  sd $3, 0($4)",
-    // u32 ip27hw_ram_lw(addr): one aligned `lw` from RAM.
-    ".globl ip27hw_ram_lw",
-    "ip27hw_ram_lw:",
+    // u32 mmio_ram_lw(addr): one aligned `lw` from RAM.
+    ".globl mmio_ram_lw",
+    "mmio_ram_lw:",
     "  jr $31",
     "  lw $2, 0($4)",
-    ".globl ip27hw_sync",
-    "ip27hw_sync:",
+    ".globl mmio_sync",
+    "mmio_sync:",
     "  jr $31",
     "  sync",
-    ".globl ip27hw_nops",
-    "ip27hw_nops:",
+    ".globl mmio_nops",
+    "mmio_nops:",
     "1:",
     "  beqz $4, 2f",
     "  nop",
@@ -139,66 +139,66 @@ global_asm!(
     "2:",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_status",
-    "ip27hw_mfc0_status:",
+    ".globl mmio_mfc0_status",
+    "mmio_mfc0_status:",
     "  mfc0 $2, $12",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mtc0_status",
-    "ip27hw_mtc0_status:",
+    ".globl mmio_mtc0_status",
+    "mmio_mtc0_status:",
     "  mtc0 $4, $12",
     "  nop",
     "  nop",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_prid",
-    "ip27hw_mfc0_prid:",
+    ".globl mmio_mfc0_prid",
+    "mmio_mfc0_prid:",
     "  mfc0 $2, $15",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_cause",
-    "ip27hw_mfc0_cause:",
+    ".globl mmio_mfc0_cause",
+    "mmio_mfc0_cause:",
     "  mfc0 $2, $13",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_wired",
-    "ip27hw_mfc0_wired:",
+    ".globl mmio_mfc0_wired",
+    "mmio_mfc0_wired:",
     "  mfc0 $2, $6",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mtc0_wired",
-    "ip27hw_mtc0_wired:",
+    ".globl mmio_mtc0_wired",
+    "mmio_mtc0_wired:",
     "  mtc0 $4, $6",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_entryhi",
-    "ip27hw_mfc0_entryhi:",
+    ".globl mmio_mfc0_entryhi",
+    "mmio_mfc0_entryhi:",
     "  mfc0 $2, $10",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mfc0_count",
-    "ip27hw_mfc0_count:",
+    ".globl mmio_mfc0_count",
+    "mmio_mfc0_count:",
     "  mfc0 $2, $9",
     "  jr $31",
     "  nop",
-    ".globl ip27hw_mtc0_count",
-    "ip27hw_mtc0_count:",
+    ".globl mmio_mtc0_count",
+    "mmio_mtc0_count:",
     "  mtc0 $4, $9",
     "  nop",
     "  jr $31",
     "  nop",
     // Writing Compare also clears a pending IP7.
-    ".globl ip27hw_mtc0_compare",
-    "ip27hw_mtc0_compare:",
+    ".globl mmio_mtc0_compare",
+    "mmio_mtc0_compare:",
     "  mtc0 $4, $11",
     "  nop",
     "  jr $31",
     "  nop",
-    // void ip27hw_tlbwi(index, hi, lo): EntryHi is saved and restored (it carries the running
+    // void mmio_tlbwi(index, hi, lo): EntryHi is saved and restored (it carries the running
     // process's ASID, which a TLB write must not change); `lo` points at EntryLo0 then EntryLo1, loaded as 64-bit
     // values (the I/O attribute is bits 63:62). PageMask is set to 4 KiB.
-    ".globl ip27hw_tlbwi",
-    "ip27hw_tlbwi:",
+    ".globl mmio_tlbwi",
+    "mmio_tlbwi:",
     "  dmfc0 $10, $10",
     "  mtc0 $5, $10",
     "  ld $8, 0($6)",

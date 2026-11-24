@@ -2,8 +2,7 @@
 //! selector inside the 16 MiB small window at `widget << 24`: no Hub big window is involved. The
 //! HAL keeps a table of the eight windows, and reaches port I/O through two wired TLB pages.
 use crate::platform::{Board, Platform};
-use ip27hw::map::{self, bridge};
-use ip27hw::{rule, Backend};
+use mmio::Backend;
 
 pub const WINDOWS: usize = 8;
 /// Window `n` of a Bridge resets to this PCI megabyte (the PROM's sanity check asserts it).
@@ -46,7 +45,7 @@ impl Windows {
     pub fn from_bridge<B: Backend>(b: &mut B, widget: u8) -> Windows {
         let mut w = [Window { base_mib: 0, memory: true, claimed: false }; WINDOWS];
         for (slot, win) in w.iter_mut().enumerate() {
-            let reg = rule::bridge32(b, widget, bridge::device(slot as u8));
+            let reg = bridge::bridge32(b, widget, bridge::device(slot as u8));
             win.base_mib = (reg & bridge::DEV_WINDOW_BASE) as u16;
             win.memory = reg & bridge::DEV_MEMORY_SPACE != 0;
             win.claimed = win.base_mib != reset_base(slot);
@@ -69,10 +68,10 @@ impl Windows {
         let base = (addr >> 20) as u16;
         self.w[slot] = Window { base_mib: base, memory: space == Space::Memory, claimed: true };
         let reg = bridge::device(slot as u8);
-        let old = rule::bridge32(b, self.widget, reg);
+        let old = bridge::bridge32(b, self.widget, reg);
         let keep = old & !(bridge::DEV_WINDOW_BASE | bridge::DEV_MEMORY_SPACE);
         let new = keep | base as u32 | if space == Space::Memory { bridge::DEV_MEMORY_SPACE } else { 0 };
-        rule::set_bridge32(b, self.widget, reg, new);
+        bridge::set_bridge32(b, self.widget, reg, new);
         Some(slot)
     }
 
@@ -83,7 +82,7 @@ impl Windows {
             None => self.alloc(b, addr, space)?,
         };
         let within = addr - ((self.w[slot].base_mib as u32) << 20);
-        Some(map::widget_base(self.widget) + window_offset(slot) as u64 + within as u64)
+        Some(hub::widget_base(self.widget) + window_offset(slot) as u64 + within as u64)
     }
 }
 
@@ -212,7 +211,7 @@ fn present<B: Backend>(b: &mut B, p: &Platform, device: u32, function: u32) -> b
     if function != 0 || device >= bridge::DEVICES as u32 || p.pci_present & (1 << device) == 0 || (p.board == Board::Origin200 && device == 3) {
         return false;
     }
-    rule::cfg32(b, p.bridge_widget, device as u8, 0) as u16 != INVALID_VENDOR
+    bridge::cfg32(b, p.bridge_widget, device as u8, 0) as u16 != INVALID_VENDOR
 }
 
 /// Reads `buf.len()` bytes of configuration space at `offset`, as `HalGetBusDataByOffset` does:
@@ -235,7 +234,7 @@ pub fn config_read<B: Backend>(b: &mut B, p: &Platform, slot: u32, offset: u32, 
     let mut at = 0;
     while at < n {
         let pos = offset as usize + at;
-        let dword = rule::cfg32(b, p.bridge_widget, device as u8, (pos & !3) as u16).to_le_bytes();
+        let dword = bridge::cfg32(b, p.bridge_widget, device as u8, (pos & !3) as u16).to_le_bytes();
         let from = pos & 3;
         let take = (4 - from).min(n - at);
         buf[at..at + take].copy_from_slice(&dword[from..from + take]);
@@ -258,13 +257,13 @@ pub fn config_write<B: Backend>(b: &mut B, p: &Platform, slot: u32, offset: u32,
         let reg = (pos & !3) as u16;
         let from = pos & 3;
         let take = (4 - from).min(n - at);
-        let mut dword = rule::cfg32(b, p.bridge_widget, device as u8, reg).to_le_bytes();
+        let mut dword = bridge::cfg32(b, p.bridge_widget, device as u8, reg).to_le_bytes();
         dword[from..from + take].copy_from_slice(&data[at..at + take]);
         let mut v = u32::from_le_bytes(dword);
         if reg == 4 {
             v &= 0xffff;
         }
-        rule::set_cfg32(b, p.bridge_widget, device as u8, reg, v);
+        bridge::set_cfg32(b, p.bridge_widget, device as u8, reg, v);
         at += take;
     }
     n
@@ -373,17 +372,17 @@ pub fn assign_slot<B: Backend>(b: &mut B, p: &Platform, w: &Windows, io: &mut Io
         return Err(AssignError::NoDevice);
     }
     let (dev, widget) = (device as u8, p.bridge_widget);
-    let cmd = rule::cfg32(b, widget, dev, CMD);
+    let cmd = bridge::cfg32(b, widget, dev, CMD);
     // decoding off while the BARs are sized
-    rule::set_cfg32(b, widget, dev, CMD, cmd & 0xf8);
+    bridge::set_cfg32(b, widget, dev, CMD, cmd & 0xf8);
     let mut out = Assigned { ports: [(0, 0); BARS], n_ports: 0, mems: [(0, 0); BARS], n_mems: 0, pin: None };
     let mut i = 0;
     while i < BARS {
         let reg = 0x10 + 4 * i as u16;
-        let orig = rule::cfg32(b, widget, dev, reg);
-        rule::set_cfg32(b, widget, dev, reg, 0xffff_ffff);
-        let probe = rule::cfg32(b, widget, dev, reg);
-        rule::set_cfg32(b, widget, dev, reg, orig);
+        let orig = bridge::cfg32(b, widget, dev, reg);
+        bridge::set_cfg32(b, widget, dev, reg, 0xffff_ffff);
+        let probe = bridge::cfg32(b, widget, dev, reg);
+        bridge::set_cfg32(b, widget, dev, reg, orig);
         let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
         if probe == 0 || probe == 0xffff_ffff {
             i += 1;
@@ -393,7 +392,7 @@ pub fn assign_slot<B: Backend>(b: &mut B, p: &Platform, w: &Windows, io: &mut Io
             let size = (!(probe & !3 | 0xffff_0000)).wrapping_add(1) & 0xffff;
             let size = if size == 0 { 0x1_0000 } else { size };
             let at = io.place(size).ok_or(AssignError::DoesNotFit(i))?;
-            rule::set_cfg32(b, widget, dev, reg, at | 1);
+            bridge::set_cfg32(b, widget, dev, reg, at | 1);
             out.ports[out.n_ports] = (at, size);
             out.n_ports += 1;
         } else {
@@ -401,22 +400,22 @@ pub fn assign_slot<B: Backend>(b: &mut B, p: &Platform, w: &Windows, io: &mut Io
             let old = orig & !0xf;
             let kept = old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
             let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
-            rule::set_cfg32(b, widget, dev, reg, at | (orig & 0xf));
+            bridge::set_cfg32(b, widget, dev, reg, at | (orig & 0xf));
             if wide {
-                rule::set_cfg32(b, widget, dev, reg + 4, 0);
+                bridge::set_cfg32(b, widget, dev, reg + 4, 0);
             }
             out.mems[out.n_mems] = (at, size);
             out.n_mems += 1;
         }
         i += if wide { 2 } else { 1 };
     }
-    let int_pin = rule::cfg32(b, widget, dev, INTERRUPT_LINE) >> 8 & 0xff;
+    let int_pin = bridge::cfg32(b, widget, dev, INTERRUPT_LINE) >> 8 & 0xff;
     out.pin = interrupt_pin(p, dev, int_pin as u8);
     if let Some(pin) = out.pin {
-        let v = rule::cfg32(b, widget, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
-        rule::set_cfg32(b, widget, dev, INTERRUPT_LINE, v);
+        let v = bridge::cfg32(b, widget, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
+        bridge::set_cfg32(b, widget, dev, INTERRUPT_LINE, v);
     }
-    rule::set_cfg32(b, widget, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
+    bridge::set_cfg32(b, widget, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
     Ok(out)
 }
 
@@ -476,7 +475,7 @@ pub fn resource_list_len(a: &Assigned) -> usize {
 mod tests {
     use super::*;
     use std::vec::Vec;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
 
     const P: Platform = Platform::ORIGIN200;
     const BR: u64 = 0x0800_0000;

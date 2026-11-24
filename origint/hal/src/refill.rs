@@ -1,8 +1,8 @@
 //! Device pages (design 4.3(c)): `HalTranslateBusAddress` marks a PCI memory page with physical address bit 35, PTE bit 29, and
 //! each kernel path that loads a PTE into EntryLo clears the mark and sets UC = 1 (bit 62) and cache algorithm 2.
 use crate::cache::Geometry;
-use ip27hw::backend::cacheop::{HIT_INVALIDATE_I, HIT_WRITEBACK_INVALIDATE_D};
-use ip27hw::Backend;
+use mmio::cacheop::{HIT_INVALIDATE_I, HIT_WRITEBACK_INVALIDATE_D};
+use mmio::Backend;
 
 /// The kernel copies its refill here before `HalInitSystem`.
 pub const VECTOR: u32 = 0x8000_0000;
@@ -173,7 +173,7 @@ fn flush<B: Backend>(b: &mut B, g: &Geometry, start: u32, end: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
     use std::vec::Vec;
 
     const K0: usize = 26;

@@ -10,8 +10,6 @@ use core::ptr;
 
 use nt_bindings::videoport as vp;
 
-#[path = "../../../windy/scsi/src/mem.rs"]
-mod mem;
 
 const VENDOR: u16 = 0x1234;
 const DEVICE: u16 = 0x1111;

@@ -3,7 +3,7 @@
 usage: check-image.py FILE.sys   (run with python3 -I; needs pefile)
 
 Fails unless the image is a MIPS (0x166) native-subsystem PE with an entry
-point and relocations that imports only ndis.sys and ntoskrnl.exe, only names
+point and relocations that imports only ndis.sys and hal.dll, only names
 the miniport is expected to use."""
 import sys
 import pefile
@@ -19,7 +19,7 @@ ALLOWED = {
         "NdisMSendResourcesAvailable", "EthFilterDprIndicateReceive",
         "EthFilterDprIndicateReceiveComplete",
     },
-    "ntoskrnl.exe": {"KeStallExecutionProcessor"},
+    "hal.dll": {"KeStallExecutionProcessor"},
 }
 REQUIRED = {
     "NdisInitializeWrapper", "NdisMRegisterMiniport", "NdisMRegisterInterrupt",

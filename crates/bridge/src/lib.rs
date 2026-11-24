@@ -1,14 +1,51 @@
-//! The byte-order choices, in one place (OrigiNT design, sections 2 and 4.1). Each constant is a
-//! hardware or model unknown that one line settles.
-use crate::map::{self, bridge};
-use crate::Backend;
+//! The Origin Bridge (XIO to PCI): registers, configuration space and device windows (Bridge spec
+//! tables 31 to 43), and the byte-order choices for a little-endian CPU (OrigiNT design, sections 2
+//! and 4.1). Each constant is a hardware or model unknown that one line settles.
+#![no_std]
 
-/// A little-endian CPU reads a 64-bit Hub register byte-reversed in the model; hardware
-/// probably preserves the doubleword (inferred, R10000 lane rule). Swap until that is settled.
-pub const HUB_REG_SWAP: bool = true;
+#[cfg(any(test, feature = "rec"))]
+extern crate std;
+
+use mmio::Backend;
+
+pub const WIDGET: u8 = 8;
+pub const ID: u64 = 0x000;
+pub const STATUS: u64 = 0x008;
+pub const CONTROL: u64 = 0x020;
+pub const DIRECT_MAP: u64 = 0x080;
+/// Direct map bits 23:20: the widget of the Hub the mapped RAM is behind.
+pub const DIRECT_WIDGET: u32 = 0xf << 20;
+pub const INT_DEST_UPPER: u64 = 0x30;
+pub const INT_DEST_LOWER: u64 = 0x38;
+pub const INT_STATUS: u64 = 0x100;
+pub const INT_ENABLE: u64 = 0x108;
+pub const INT_RESET: u64 = 0x110;
+pub const INT_MODE: u64 = 0x118;
+pub const INT_DEVICE: u64 = 0x120;
+pub const fn int_host(pin: u8) -> u64 {
+    0x130 + 8 * pin as u64
+}
+pub const fn device(n: u8) -> u64 {
+    0x200 + 8 * n as u64
+}
+pub const CFG0_BASE: u64 = 0x2_0000;
+pub const CFG_DEVICE_STRIDE: u64 = 0x1000;
+pub const CFG_FUNCTION_STRIDE: u64 = 0x100;
+pub const DEVICES: u8 = 8;
+pub const PINS: u8 = 8;
+pub const WINDOW_BASE: u64 = 0x20_0000;
+/// Control bit 9: little-endian system mode (`SYS_END`); the HAL requires it clear.
+pub const CONTROL_SYS_END: u32 = 1 << 9;
+pub const DEV_MEMORY_SPACE: u32 = 1 << 12;
+pub const DEV_WINDOW_BASE: u32 = 0xfff;
+/// Bridge maps PCI 0x8000_0000 and up to RAM through the 32-bit direct map.
+pub const PCI_DIRECT_BASE: u32 = 0x8000_0000;
+/// Interrupt host register: level in bits 7:0, destination address bits in 17:8.
+pub const INT_HOST_LEVEL: u32 = 0xff;
+
 /// The QEMU Origin 200 spike branch predates the Bridge little-endian change: its Bridge keeps
 /// the big-endian lanes, so a 32-bit register sits at slot offset 4 and reads byte-swapped, and
-/// configuration lanes are `offset ^ (4 - size)`. Build with `spike-model` to run against it.
+/// configuration lanes are `offset ^ (4 - size)`. Build with `spike-model` to run against it (the `ioc3` crate takes the same feature).
 pub const SPIKE_MODEL: bool = cfg!(feature = "spike-model");
 /// Where a Bridge 32-bit register sits within its 8-byte slot for a little-endian CPU
 /// (model approximation: slot offset 0, Bridge LE change B5).
@@ -22,23 +59,8 @@ fn word(v: u32) -> u32 {
     if BRIDGE_WORD_SWAP { v.swap_bytes() } else { v }
 }
 
-/// The model's IOC3 SuperIO byte registers sit at the address XOR 3 once the Bridge is in
-/// little-endian system mode (measured on QEMU's Bridge little-endian branch: a byte store at
-/// UART+3 reached register 0); the spike branch's big-endian lanes need none. Whether hardware
-/// does is unknown.
-pub const SUPERIO_BYTE_XOR: u64 = if SPIKE_MODEL { 0 } else { 3 };
-
-pub fn hub64<B: Backend>(b: &mut B, pa: u64) -> u64 {
-    let v = b.io_read(pa, 8);
-    if HUB_REG_SWAP { v.swap_bytes() } else { v }
-}
-
-pub fn set_hub64<B: Backend>(b: &mut B, pa: u64, v: u64) {
-    b.io_write(pa, 8, if HUB_REG_SWAP { v.swap_bytes() } else { v });
-}
-
 pub fn bridge_base(widget: u8) -> u64 {
-    map::widget_base(widget)
+    hub::widget_base(widget)
 }
 
 pub fn bridge32<B: Backend>(b: &mut B, widget: u8, reg: u64) -> u32 {
@@ -52,9 +74,9 @@ pub fn set_bridge32<B: Backend>(b: &mut B, widget: u8, reg: u64, v: u32) {
 /// Physical address of configuration register `reg` of `device`, function `func`.
 pub fn cfg_addr(widget: u8, device: u8, func: u8, reg: u16) -> u64 {
     bridge_base(widget)
-        + bridge::CFG0_BASE
-        + device as u64 * bridge::CFG_DEVICE_STRIDE
-        + func as u64 * bridge::CFG_FUNCTION_STRIDE
+        + CFG0_BASE
+        + device as u64 * CFG_DEVICE_STRIDE
+        + func as u64 * CFG_FUNCTION_STRIDE
         + reg as u64
 }
 
@@ -82,32 +104,16 @@ pub fn set_cfg8<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16, v: u8) 
     b.io_write(cfg_addr(widget, device, 0, lane(reg, 1)), 1, v as u64);
 }
 
-/// Plain device-space accesses at natural lanes (Bridge LE change B1).
-pub fn read8<B: Backend>(b: &mut B, pa: u64) -> u8 {
-    b.io_read(pa, 1) as u8
-}
-pub fn write8<B: Backend>(b: &mut B, pa: u64, v: u8) {
-    b.io_write(pa, 1, v as u64)
-}
-pub fn read32<B: Backend>(b: &mut B, pa: u64) -> u32 {
-    b.io_read(pa, 4) as u32
-}
-pub fn write32<B: Backend>(b: &mut B, pa: u64, v: u32) {
-    b.io_write(pa, 4, v as u64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rec::Recorder;
+    use mmio::rec::Recorder;
 
     #[test]
-    fn the_hub_register_is_swapped_and_a_bridge_register_goes_through_the_rule() {
+    fn a_bridge_register_goes_through_the_rule() {
         let mut r = Recorder::new();
-        set_hub64(&mut r, 0x0100_0090, 0x0102);
-        assert_eq!(r.io_writes(), [(0x0100_0090, 8, 0x0102u64.swap_bytes())]);
         set_bridge32(&mut r, 8, 0x108, 0x0000_0003);
-        let (pa, bytes, v) = r.io_writes()[1];
+        let (pa, bytes, v) = r.io_writes()[0];
         assert_eq!((pa, bytes), (0x0800_0108 + BRIDGE_REG_LANE, 4));
         assert_eq!(v, if SPIKE_MODEL { 0x0300_0000 } else { 3 });
         assert_eq!(bridge32(&mut r, 8, 0x108), 3);

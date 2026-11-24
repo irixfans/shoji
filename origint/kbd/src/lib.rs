@@ -10,12 +10,6 @@ use core::mem::size_of;
 use core::panic::PanicInfo;
 use core::ptr::{null_mut, read_volatile, write_volatile};
 
-#[path = "../../../windy/scsi/src/mem.rs"]
-mod mem;
-// the translation table is windo2's; --emit obj links no dependency, so it is a module here
-#[path = "../../../windo2/ps2/src/lib.rs"]
-mod ps2;
-
 type NtStatus = i32;
 const SUCCESS: NtStatus = 0;
 const UNSUCCESSFUL: NtStatus = 0xc000_0001u32 as i32;

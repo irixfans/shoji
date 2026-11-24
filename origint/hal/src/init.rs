@@ -6,8 +6,8 @@ use crate::console;
 use crate::irq;
 use crate::pci::Windows;
 use crate::platform::{Platform, HUB_WIDGET_AUTO};
-use ip27hw::map::{self, bridge, ioc3, pi};
-use ip27hw::{rule, xbow, Backend};
+use hub::pi;
+use mmio::Backend;
 
 pub const MISMATCHED_HAL: u32 = 0x79;
 /// TLB entries and ASIDs of the R10000 (the kernel sets 64 for implementation 9).
@@ -72,14 +72,14 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_interrupt_entries();
 
     // The Bridge must be in its default system mode, and no device may swap bytes.
-    let bridge_id = rule::bridge32(b, p.bridge_widget, bridge::ID);
-    if rule::bridge32(b, p.bridge_widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
+    let bridge_id = bridge::bridge32(b, p.bridge_widget, bridge::ID);
+    if bridge::bridge32(b, p.bridge_widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: bridge_id });
     }
     for slot in 0..bridge::DEVICES {
-        let old = rule::bridge32(b, p.bridge_widget, bridge::device(slot));
+        let old = bridge::bridge32(b, p.bridge_widget, bridge::device(slot));
         if old & DEV_SWAPS != 0 {
-            rule::set_bridge32(b, p.bridge_widget, bridge::device(slot), old & !DEV_SWAPS);
+            bridge::set_bridge32(b, p.bridge_widget, bridge::device(slot), old & !DEV_SWAPS);
         }
     }
     let found;
@@ -88,8 +88,8 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
             Some(w) => {
                 found = Platform { hub_widget: w, ..*p };
                 // the firmware that left the widget to us has not pointed the direct map at it
-                let dm = rule::bridge32(b, p.bridge_widget, bridge::DIRECT_MAP);
-                rule::set_bridge32(b, p.bridge_widget, bridge::DIRECT_MAP, dm & !bridge::DIRECT_WIDGET | (w as u32) << 20);
+                let dm = bridge::bridge32(b, p.bridge_widget, bridge::DIRECT_MAP);
+                bridge::set_bridge32(b, p.bridge_widget, bridge::DIRECT_MAP, dm & !bridge::DIRECT_WIDGET | (w as u32) << 20);
                 &found
             }
             None => return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_NO_HUB_WIDGET, b: xbow::alive_links(b) as u32 }),
@@ -98,7 +98,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         p
     };
     let mut windows = Windows::from_bridge(b, p.bridge_widget);
-    let bar0 = rule::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
+    let bar0 = bridge::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
     let uart = console::uart_a(b, &mut windows, bar0);
     let ioc3_bar = uart.map(|u| u - ioc3::UART_A);
     irq::quiesce(b, p, ioc3_bar);
@@ -113,9 +113,9 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     let banner = crate::banner::Info {
         bridge_id,
         bridge_widget: p.bridge_widget,
-        hub_id: rule::hub64(b, map::HUB_II_WIDGET_ID) as u32,
+        hub_id: hub::hub64(b, hub::HUB_II_WIDGET_ID) as u32,
         nasid: p.nasid,
-        cpu: (rule::hub64(b, map::HUB_PI + pi::CPU_NUM) & 1) as u8,
+        cpu: (hub::hub64(b, hub::HUB_PI + pi::CPU_NUM) & 1) as u8,
         count_hz: cal.rate,
     };
     Ok(Phase0 { platform: *p, cal, windows, uart, banner })
@@ -125,7 +125,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
 mod tests {
     use super::*;
     use std::vec::Vec;
-    use ip27hw::rec::{Op, Recorder};
+    use mmio::rec::{Op, Recorder};
 
     #[derive(Default)]
     struct Kern {
@@ -171,7 +171,7 @@ mod tests {
     /// The Origin 200 after the PROM and the shim: Bridge ID, SYS_END clear, IOC3 BAR0 at
     /// 0x08600000 behind window 2, a 97.5 MHz Count.
     fn machine() -> Recorder {
-        let mut r = Recorder::with_clock(97_500_000);
+        let mut r = hub::recorder_with_clock(97_500_000);
         r.regs.insert(BR, 0x4c00_206d);
         r.regs.insert(BR + 0x20, 0x7f00_31ff);
         for slot in 0..8u64 {

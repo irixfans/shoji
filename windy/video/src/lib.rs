@@ -22,8 +22,6 @@ use ip22hw::rex3;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 
-#[path = "../../scsi/src/mem.rs"]
-mod mem;
 
 /// The only mode: 1280x1024, 8 bits per pixel, colour index.
 const GEO: Geometry = Geometry::INDY;

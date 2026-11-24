@@ -18,8 +18,6 @@ use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
 
 mod abi;
-#[path = "../../scsi/src/mem.rs"]
-mod mem;
 
 /// What the Indy's configuration tree carries; used where it carries nothing.
 const CHANNELS: (u32, u32) = (0x1fb9_4000, 0x4000);

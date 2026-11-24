@@ -1,7 +1,7 @@
 //! Count/Compare clock and its calibration against the Hub real-time counter (design 4.5).
 use hal_common::clock::{interval_ticks, next_compare, stall_scale, TIME_INCREMENT};
-use ip27hw::map::{self, pi};
-use ip27hw::{rule, Backend};
+use hub::pi;
+use mmio::Backend;
 
 /// RT ticks one calibration window waits for (2 ms at 1.25 MHz), and the number of windows.
 pub const CAL_RT_TICKS: u64 = 2500;
@@ -11,7 +11,7 @@ const RT_MASK: u64 = (1 << 52) - 1;
 const CAL_POLLS: u32 = if cfg!(test) { 100_000 } else { 10_000_000 };
 
 pub fn rt_count<B: Backend>(b: &mut B) -> u64 {
-    rule::hub64(b, map::HUB_PI + pi::RT_COUNT) & RT_MASK
+    hub::hub64(b, hub::HUB_PI + pi::RT_COUNT) & RT_MASK
 }
 
 /// Count ticks per second from a Count delta and a delta of twice the RT time (the sum of the
@@ -104,12 +104,12 @@ pub fn stall<B: Backend>(b: &mut B, scale: u32, us: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip27hw::rec::{Op, Recorder};
+    use mmio::rec::{Op, Recorder};
 
     #[test]
     fn the_rate_is_measured_against_the_rt_counter() {
         for hz in [90_000_000u64, 97_500_000, 100_000_000, 150_000_000] {
-            let mut r = Recorder::with_clock(hz);
+            let mut r = hub::recorder_with_clock(hz);
             let rate = measure_count_rate(&mut r) as i64;
             assert!((rate - hz as i64).abs() * 1000 < hz as i64, "within 0.1 percent: {hz} {rate}");
         }
@@ -119,7 +119,7 @@ mod tests {
     fn device_load_latency_does_not_bias_the_rate() {
         // loads of 0.25 to 5 us against a 2 ms window
         for step in [250, 1_000, 5_000] {
-            let mut r = Recorder::with_clock(90_000_000);
+            let mut r = hub::recorder_with_clock(90_000_000);
             r.step_ns = step;
             let rate = measure_count_rate(&mut r) as i64;
             assert!((rate - 90_000_000).abs() * 1000 < 90_000_000, "step {step}: {rate}");
@@ -130,12 +130,12 @@ mod tests {
     fn a_window_the_host_disturbed_is_not_used() {
         // a 200 us stall between an RT read and the Count read after it, in the end sample of
         // windows 0, 3 and 5 (Count reads 1, 7 and 11): those windows read several percent off
-        let mut r = Recorder::with_clock(90_000_000);
+        let mut r = hub::recorder_with_clock(90_000_000);
         r.hiccups = [1u64, 7, 11].iter().map(|&n| (n, 200_000)).collect();
         let rate = measure_count_rate(&mut r) as i64;
         assert!((rate - 90_000_000).abs() * 100 < 90_000_000, "within 1 percent: {rate}");
         // and the same stalls would have moved a plain mean of the windows by more than that
-        let mut r = Recorder::with_clock(90_000_000);
+        let mut r = hub::recorder_with_clock(90_000_000);
         r.hiccups = [1u64, 7, 11].iter().map(|&n| (n, 200_000)).collect();
         let mut total = (0u64, 0u64);
         for _ in 0..CAL_SAMPLES {
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn calibration_reads_only_the_rt_counter_and_never_writes_count() {
-        let mut r = Recorder::with_clock(100_000_000);
+        let mut r = hub::recorder_with_clock(100_000_000);
         calibrate(&mut r);
         assert!(!r.ops.iter().any(|o| matches!(o, Op::SetCount(_))));
         // every RT read is a doubleword at PI + 0x30100
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn calibration_gives_the_stall_scale_and_the_ten_millisecond_interval() {
-        let mut r = Recorder::with_clock(100_000_000);
+        let mut r = hub::recorder_with_clock(100_000_000);
         let c = calibrate(&mut r);
         assert!((c.rate as i64 - 100_000_000).abs() < 100_000);
         assert_eq!(c.stall_scale, c.rate.div_ceil(1_000_000));
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn stall_waits_the_requested_ticks() {
-        let mut r = Recorder::with_clock(100_000_000);
+        let mut r = hub::recorder_with_clock(100_000_000);
         stall(&mut r, 100, 5);
         assert!(r.count() >= 500);
     }

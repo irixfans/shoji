@@ -6,13 +6,17 @@
 # a hive grown by a new bin is "corrupt" to osloader.
 # DISABLE_SERVICES="Serial ..." sets those services' Start to 4 (disabled), for drivers whose hardware this
 # machine's tree describes but does not have.
+# IGNORE_SERVICES="Ncr53c9x ..." sets those services' ErrorControl to 0 (ignore), in place with hivepatch.py,
+# so a driver that fails to load here ends with an event log entry and no "Service Control Manager" box.
+# hivexsh on the Jazz SCSI service's key (Start 4, or ErrorControl 0) gave STOP 0x1E on the Indy; on the
+# Origin 200 and 2000 DISABLE_SERVICES="Ncr53c9x Serial" boots.
 # KERNEL_MP=1 boots the multiprocessor kernel, NTKRNLMP.EXE, as ntoskrnl.exe.
 # KBD_SYS=file installs that keyboard and mouse port driver in place of i8042prt.sys, whose service
 # (group "Keyboard Port") the install already has; the IOC3 has no 8042.
 # Runs in the toolchain image (mtools, hivex, cabextract, 7z). Writes OUTDIR/big.img, an MBR disk
-# in devarc's layout (partition 1 the loader's files, partition 2 a 100 MiB FAT with the whole
+# in devarc's layout (partition 1 the loader's files, partition 2 a 200 MiB FAT with the whole
 # installed \WINNT), with this HAL and a boot-start ql10wnt service, and OUTDIR/ramdisk.img, the
-# first 28 MiB of it for devarc's RAM disk (the loader's files are copied first, so the prefix
+# first 28 MiB (RAMDISK_KIB) of it for devarc's RAM disk (the loader's files are copied first, so the prefix
 # holds all of them). INSTALLED.raw is a raw image of an NT 4.0 MIPS install whose D: is at
 # sector 12320 (the magnum spike's); `novideo` removes the display drivers' services so Win32
 # start-up stops at "DISPLAY_DRIVER.DLL missing" rather than in the VGA miniport (the HAL's
@@ -27,17 +31,17 @@ w=$(mktemp -d "${TMPDIR:-/tmp}/bigdisk.XXXXXX")
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$out" "$w/inst"
 mcopy -s -n -i "$inst" ::winnt "$w/inst/"
-P1=4096 P2=204800
+P1=4096 P2=409600
 for p in 1 2; do eval n=\$P$p; dd if=/dev/zero of="$w/p$p.img" bs=512 count=$n 2>/dev/null; done
 mformat -i "$w/p1.img" -T $P1 -h 4 -s 32 -c 4 -v SYSTEM ::
-mformat -i "$w/p2.img" -T $P2 -h 4 -s 32 -c 4 -v NTBOOT ::
+mformat -i "$w/p2.img" -T $P2 -h 4 -s 32 -c 8 -v NTBOOT ::
 mmd -i "$w/p1.img" ::/os ::/os/winnt40
 7z e -y -o"$w" "$iso" MIPS/OSLOADER.EX_ MIPS/NTOSKRNL.EXE MIPS/NTKRNLMP.EXE MIPS/VGAOEM.FON MIPS/QL10WNT.SYS >/dev/null
 [ -z "${KERNEL_MP:-}" ] || cp "$w/NTKRNLMP.EXE" "$w/NTOSKRNL.EXE"
 (cd "$w" && cabextract -q OSLOADER.EX_)
 mcopy -i "$w/p1.img" "$w/osloader.exe" ::/os/winnt40/osloader.exe
 mcopy -i "$w/p1.img" "$hal" ::/os/winnt40/hal.dll
-mmd -i "$w/p2.img" ::/WINNT ::/WINNT/system ::/WINNT/system32 ::/WINNT/system32/config ::/WINNT/system32/drivers
+mmd -i "$w/p2.img" ::/TEMP ::/WINNT ::/WINNT/system ::/WINNT/system32 ::/WINNT/system32/config ::/WINNT/system32/drivers
 mcopy -i "$w/p2.img" "$w/NTOSKRNL.EXE" ::/WINNT/system32/ntoskrnl.exe
 mcopy -i "$w/p2.img" "$w/VGAOEM.FON" ::/WINNT/system/vgaoem.fon
 mcopy -i "$w/p2.img" "$hal" ::/WINNT/system32/hal.dll
@@ -56,8 +60,25 @@ if [ "$novideo" = novideo ]; then
     fi
   done
 fi
+# the install's display setting is 8 bits per pixel, the miniport's mode 16 ("Invalid Display Settings" otherwise)
+if [ -n "${DISPLAY_SYS:-}" ]; then
+  printf 'cd %s\nsetval 1\nDefaultSettings.BitsPerPel\ndword:16\ncommit\n' '\ControlSet001\Hardware Profiles\0001\System\CurrentControlSet\Services\Jazzg364\Device0' | hivexsh -w "$w/system"
+fi
+# a 50 MB paging file in place of the install's 139 MB; without one logon shows "Limited Virtual Memory"
+python3 -I - "$w/system" <<'PY'
+import hivex, sys
+h = hivex.Hivex(sys.argv[1], write=True)
+n = h.root()
+for k in ["ControlSet001", "Control", "Session Manager", "Memory Management"]:
+    n = h.node_get_child(n, k)
+h.node_set_value(n, {"key": "PagingFiles", "t": 7, "value": "D:\\pagefile.sys 050\0\0".encode("utf-16-le")})
+h.commit(None)
+PY
 for s in ${DISABLE_SERVICES:-}; do
   printf 'cd %s\\%s\nsetval 1\nStart\ndword:4\ncommit\n' "$svc" "$s" | hivexsh -w "$w/system"
+done
+for s in ${IGNORE_SERVICES:-}; do
+  python3 -I "$(dirname "$0")/hivepatch.py" "$w/system" "$svc\\$s" ErrorControl 0
 done
 mcopy -i "$w/p2.img" "$w/system" ::/WINNT/system32/config/system
 for f in c_1252.nls c_437.nls l_intl.nls; do
@@ -73,12 +94,14 @@ mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sy
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
 mcopy -s -n -i "$w/p2.img" "$w/inst/winnt/"* ::/WINNT/ 2>/dev/null || true
 python3 -I - "$w" "$out" <<'PY'
-import struct, sys
+import os, struct, sys
 w, out = sys.argv[1:3]
 p1 = open(f"{w}/p1.img", "rb").read()
 p2 = open(f"{w}/p2.img", "rb").read()
 mbr = bytearray(512)
 mbr[0x1b8:0x1bc] = struct.pack("<I", 0x44455641)
+ram = int(os.environ.get("RAMDISK_KIB", 28 * 1024)) << 10  # the RAM disk holds this much of the disk
+mbr[0x1b0:0x1b4] = struct.pack("<I", ram)
 def ent(i, typ, start, n):
     mbr[446 + 16 * i:462 + 16 * i] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", typ, b"\xfe\xff\xff", start, n)
 ent(0, 0x01, 32, len(p1) // 512)
@@ -87,6 +110,6 @@ mbr[510:512] = b"\x55\xaa"
 with open(f"{out}/big.img", "wb") as f:
     f.write(mbr); f.write(b"\0" * (32 * 512 - 512)); f.write(p1); f.write(p2)
 with open(f"{out}/ramdisk.img", "wb") as f, open(f"{out}/big.img", "rb") as g:
-    f.write(g.read(28 << 20))
+    f.write(g.read(ram))
 PY
 ls -l "$out/big.img" "$out/ramdisk.img"

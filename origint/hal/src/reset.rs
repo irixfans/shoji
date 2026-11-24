@@ -1,13 +1,12 @@
 //! Restart and halt (design 4.10). The Hub reset is what the PROM and Linux do; the machine
 //! comes back big-endian and the PROM runs again.
 use crate::cache::{self, Geometry};
-use ip27hw::map;
-use ip27hw::{rule, Backend};
+use mmio::Backend;
 
 /// Flushes the caches and resets the whole Hub. The caller spins afterwards.
 pub fn whole_hub_reset<B: Backend>(b: &mut B, g: &Geometry) {
     cache::sweep_dcache(b, g);
-    rule::set_hub64(b, map::HUB_NI_PORT_RESET, map::PORT_RESET_WHOLE_HUB);
+    hub::set_hub64(b, hub::HUB_NI_PORT_RESET, hub::PORT_RESET_WHOLE_HUB);
     b.sync();
 }
 
@@ -16,7 +15,7 @@ pub const SAFE_TO_TURN_OFF: &[u8] = b"\nIt is now safe to turn off your computer
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip27hw::rec::{Op, Recorder};
+    use mmio::rec::{Op, Recorder};
 
     #[test]
     fn restart_writes_back_the_caches_then_resets_the_hub() {

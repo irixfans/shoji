@@ -2,7 +2,7 @@
 //! the top eight bytes of its 32 KiB. BCD, byte accesses, no century byte: years 70 to 99 are
 //! 19xx and 0 to 69 are 20xx (the PROM's own rule is **unknown**). The part and window are
 //! established (chips, prom-environment); the register layout is a software expectation.
-use ip27hw::{rule, Backend};
+use mmio::Backend;
 
 /// Offset of the clock's eight bytes from the IOC3 memory BAR0.
 pub const CLOCK: u64 = 0x8_0000 + 0x7ff8;
@@ -51,13 +51,13 @@ fn plausible(t: &Time) -> bool {
 /// Reads the time, `None` if the registers hold no valid date (a dead battery reads zeros).
 pub fn read_time<B: Backend>(b: &mut B, bar0: u64) -> Option<Time> {
     let at = |n: u64| bar0 + CLOCK + n;
-    let control = rule::read8(b, at(CONTROL));
-    rule::write8(b, at(CONTROL), control | READ);
+    let control = mmio::read8(b, at(CONTROL));
+    mmio::write8(b, at(CONTROL), control | READ);
     let mut r = [0u8; 8];
     for (n, v) in r.iter_mut().enumerate().skip(1) {
-        *v = rule::read8(b, at(n as u64));
+        *v = mmio::read8(b, at(n as u64));
     }
-    rule::write8(b, at(CONTROL), control & !READ);
+    mmio::write8(b, at(CONTROL), control & !READ);
     let t = Time {
         second: from_bcd(r[SECONDS as usize] & 0x7f)?,
         minute: from_bcd(r[MINUTES as usize] & 0x7f)?,
@@ -74,8 +74,8 @@ pub fn read_time<B: Backend>(b: &mut B, bar0: u64) -> Option<Time> {
 /// is left running.
 pub fn write_time<B: Backend>(b: &mut B, bar0: u64, t: &Time) {
     let at = |n: u64| bar0 + CLOCK + n;
-    let control = rule::read8(b, at(CONTROL));
-    rule::write8(b, at(CONTROL), control | WRITE);
+    let control = mmio::read8(b, at(CONTROL));
+    mmio::write8(b, at(CONTROL), control | WRITE);
     let regs = [
         (SECONDS, to_bcd(t.second) & !STOP),
         (MINUTES, to_bcd(t.minute)),
@@ -86,15 +86,15 @@ pub fn write_time<B: Backend>(b: &mut B, bar0: u64, t: &Time) {
         (YEAR, to_bcd((t.year % 100) as u8)),
     ];
     for (n, v) in regs {
-        rule::write8(b, at(n), v);
+        mmio::write8(b, at(n), v);
     }
-    rule::write8(b, at(CONTROL), control & !WRITE);
+    mmio::write8(b, at(CONTROL), control & !WRITE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip27hw::rec::Recorder;
+    use mmio::rec::Recorder;
     use std::vec::Vec;
 
     const BAR: u64 = 0x0860_0000;

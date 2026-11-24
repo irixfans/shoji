@@ -10,3 +10,4 @@ crate-type = ["rlib"]
 [dependencies]
 ip22hw = { path = "../../crates/ip22hw" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }

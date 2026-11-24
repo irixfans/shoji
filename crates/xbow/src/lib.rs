@@ -1,7 +1,12 @@
 //! The Origin 2000's Crossbow, widget 0: which port is this node's Hub. The Hub's own widget register holds only
 //! its reset value until a PROM writes it, so the link status registers say which ports are up.
-use crate::map;
-use crate::{rule, Backend};
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+use hub::{hub64, widget_base, HUB_II, HUB_REG_SWAP};
+use mmio::Backend;
 
 /// Crossbow port n is widget `FIRST_WIDGET + n`.
 pub const FIRST_WIDGET: u8 = 8;
@@ -10,12 +15,12 @@ const LINK_STATUS: u64 = 0x100 + 0x10;
 const LINK_STRIDE: u64 = 0x40;
 const LINK_ALIVE: u32 = 1 << 31;
 /// The Hub's widget control register, in its I/O block; the low four bits are its widget number once a PROM has set it.
-const HUB_WIDGET_CONTROL: u64 = map::HUB_II + 0x20;
+const HUB_WIDGET_CONTROL: u64 = HUB_II + 0x20;
 
 /// A Crossbow register answers a 32-bit read at offset 4 of its slot only, reversed for a little-endian CPU.
 fn reg32<B: Backend>(b: &mut B, reg: u64) -> u32 {
-    let v = b.io_read(map::widget_base(0) + reg + 4, 4) as u32;
-    if rule::HUB_REG_SWAP { v.swap_bytes() } else { v }
+    let v = b.io_read(widget_base(0) + reg + 4, 4) as u32;
+    if HUB_REG_SWAP { v.swap_bytes() } else { v }
 }
 
 /// Bit n set: the link to widget `FIRST_WIDGET + n` is up.
@@ -28,7 +33,7 @@ pub fn alive_links<B: Backend>(b: &mut B) -> u8 {
 pub fn hub_widget<B: Backend>(b: &mut B, io_widget: u8) -> Option<u8> {
     let up = alive_links(b) as u32;
     let mine = up & !(1 << io_widget.checked_sub(FIRST_WIDGET)?);
-    let programmed = (rule::hub64(b, HUB_WIDGET_CONTROL) & 0xf) as u8;
+    let programmed = (hub64(b, HUB_WIDGET_CONTROL) & 0xf) as u8;
     let named = programmed.checked_sub(FIRST_WIDGET).filter(|&n| n < LINKS && mine & 1 << n != 0);
     match (mine.count_ones(), named) {
         (1, _) => Some(FIRST_WIDGET + mine.trailing_zeros() as u8),
@@ -40,7 +45,7 @@ pub fn hub_widget<B: Backend>(b: &mut B, io_widget: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rec::Recorder;
+    use mmio::rec::Recorder;
 
     /// QEMU's one-node Origin 2000 under devarc: ports 0 and 1 up, 2 to 7 failed (0x20), the Hub's
     /// widget register at its reset value 0x4001 (read by the probe in the notebook).

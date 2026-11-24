@@ -2,6 +2,9 @@
 //! for them. Plain byte loops: the crate is `no_builtins`, so LLVM does not
 //! turn these loops back into calls to themselves.
 
+#![no_std]
+#![no_builtins]
+
 use core::ffi::c_void;
 
 #[no_mangle]

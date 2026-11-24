@@ -1,0 +1,17 @@
+[package]
+name = "bridge"
+version = "0.0.0"
+edition = "2021"
+description = "The Origin Bridge (XIO to PCI): register map, configuration cycles and the byte-order rule for a little-endian CPU"
+
+[features]
+# Run against the QEMU Origin 200 spike branch, which predates the Bridge little-endian change.
+spike-model = []
+rec = ["mmio/rec"]
+
+[dependencies]
+mmio = { path = "../mmio" }
+hub = { path = "../hub" }
+
+[dev-dependencies]
+mmio = { path = "../mmio", features = ["rec"] }

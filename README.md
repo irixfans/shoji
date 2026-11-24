@@ -27,6 +27,8 @@ Each machine port lives in its own directory as its code lands:
 |---|---|
 | `crates/nt-bindings` | NT 4.0 DDK bindings generated at build time from the kit headers ([README](crates/nt-bindings/README.md)) |
 | `crates/ip22hw` | Indy and Indigo2 register access and host-testable device logic (MC, IOC, INT3, RTC, caches, HPC3 SCSI and Ethernet DMA, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map) |
+| `crates/mmio`, `hub`, `bridge`, `xbow`, `ioc3` | the Origin chips: register access with a recording backend for host tests, then each chip's map and byte-order rule |
+| `crates/ps2`, `crates/nt-mem` | the PS/2 scan-code table and the memory routines NT driver images need; drivers link them as archive members |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
 | `windy/scsi` | the Indy's ScsiPort miniport, `wdhpc3.sys` |

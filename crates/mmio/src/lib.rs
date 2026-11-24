@@ -1,4 +1,21 @@
-//! The raw operations the HAL needs from the CPU and the bus.
+//! Device and CPU access for the machines that reach their devices through 64-bit physical
+//! addresses (the Origins): the [`Backend`] trait, the hardware implementation ([`Mmio`], MIPS only)
+//! and the recording double for host tests ([`rec::Recorder`], feature `rec`). Chip crates take a
+//! `Backend`; no HAL issues a device load or store, a CACHE operation or a coprocessor 0 access itself.
+#![no_std]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
+
+#[cfg(any(test, feature = "rec"))]
+extern crate std;
+
+#[cfg(target_arch = "mips")]
+mod asm;
+#[cfg(target_arch = "mips")]
+mod hw;
+#[cfg(target_arch = "mips")]
+pub use hw::Mmio;
+#[cfg(any(test, feature = "rec"))]
+pub mod rec;
 
 /// CACHE operation codes the R10000 defines (R10000 manual, table 10-1). The unified secondary
 /// cache has no instruction-side variants: 0x02 and 0x12 are undefined and never issued.
@@ -49,4 +66,18 @@ pub trait Backend {
     fn count(&mut self) -> u32;
     fn set_count(&mut self, v: u32);
     fn set_compare(&mut self, v: u32);
+}
+
+/// Plain device-space accesses at natural lanes (Bridge LE change B1).
+pub fn read8<B: Backend>(b: &mut B, pa: u64) -> u8 {
+    b.io_read(pa, 1) as u8
+}
+pub fn write8<B: Backend>(b: &mut B, pa: u64, v: u8) {
+    b.io_write(pa, 1, v as u64)
+}
+pub fn read32<B: Backend>(b: &mut B, pa: u64) -> u32 {
+    b.io_read(pa, 4) as u32
+}
+pub fn write32<B: Backend>(b: &mut B, pa: u64, v: u32) {
+    b.io_write(pa, 4, v as u64)
 }

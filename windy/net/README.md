@@ -14,7 +14,7 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/windy/net/build.sh
 ```
 
 It ends with `check-image.py`: machine `0x166`, native subsystem, relocations,
-no `.bss`, and imports from `ndis.sys` and `ntoskrnl.exe` only, from a fixed
+no `.bss`, and imports from `ndis.sys` and `hal.dll` only, from a fixed
 list of names.
 
 Design: NDIS 3.0 characteristics (NT 4.0 takes them, and every NDIS call is an

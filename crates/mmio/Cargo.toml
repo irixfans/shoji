@@ -1,0 +1,9 @@
+[package]
+name = "mmio"
+version = "0.0.0"
+edition = "2021"
+description = "Device and CPU access for the Origins: the Backend trait, the hardware implementation through the KX window and a recording double for host tests"
+
+[features]
+# The recording backend, for host tests.
+rec = []

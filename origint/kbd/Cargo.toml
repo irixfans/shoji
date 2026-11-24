@@ -6,3 +6,7 @@ description = "Keyboard and mouse port driver for the IOC3 PS/2 controller, unde
 
 [lib]
 crate-type = ["rlib"]
+
+[dependencies]
+nt-mem = { path = "../../crates/nt-mem" }
+ps2 = { path = "../../crates/ps2" }

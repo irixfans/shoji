@@ -10,9 +10,8 @@ use crate::nt::*;
 use crate::{fault, irq};
 use core::arch::global_asm;
 use core::ffi::c_void;
-use ip27hw::map;
-use ip27hw::mmio::Mmio;
-use ip27hw::{rule, Backend};
+use mmio::Mmio;
+use mmio::Backend;
 
 global_asm!(
     ".set push", ".set noreorder", ".set mips3", ".text",
@@ -63,7 +62,7 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Clock) => clock_tick(&mut b, frame),
             Some(irq::High::HubError) => hub_error(&mut b),
             Some(irq::High::Ipi) => {
-                let cpu = pcr().Number as u8;
+                let cpu = crate::exports::slice_of(pcr().Number as u8);
                 if irq::take_ipi(&mut b, cpu) {
                     crate::exports::sync_io_pair();
                     KeIpiInterrupt(frame);
@@ -105,8 +104,8 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
             let w = s.platform.bridge_widget;
             let mut t = fault::Text::new();
             let _ = core::fmt::Write::write_fmt(&mut t, format_args!("pend0 {:#x} mask0 {:#x} bridge status {:#x} enable {:#x}\n",
-                rule::hub64(b, map::HUB_PI + ip27hw::map::pi::INT_PEND0), s.enables.hub0,
-                rule::bridge32(b, w, ip27hw::map::bridge::INT_STATUS), rule::bridge32(b, w, ip27hw::map::bridge::INT_ENABLE)));
+                hub::hub64(b, hub::HUB_PI + hub::pi::INT_PEND0), s.enables.hub0,
+                bridge::bridge32(b, w, bridge::INT_STATUS), bridge::bridge32(b, w, bridge::INT_ENABLE)));
             crate::console::put_str(b, u, t.bytes());
         }
     }
@@ -120,14 +119,14 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
 /// Reads and clears this CPU's Hub error registers, prints what they say and returns whether
 /// one was latched.
 pub unsafe fn report_hub_error(b: &mut Mmio) -> bool {
-    let cpu = pcr().Number as u8;
-    let pending = rule::hub64(b, map::HUB_PI + fault::PI_ERR_INT_PEND);
-    let status = rule::hub64(b, map::HUB_PI + fault::pi_status0_clear_reg(cpu));
+    let cpu = crate::exports::slice_of(pcr().Number as u8);
+    let pending = hub::hub64(b, hub::HUB_PI + fault::PI_ERR_INT_PEND);
+    let status = hub::hub64(b, hub::HUB_PI + fault::pi_status0_clear_reg(cpu));
     if let Some(u) = crate::exports::state_opt().and_then(|s| s.uart) {
         crate::console::put_str(b, u, fault::describe_pi(pending, status).bytes());
     }
     // the error bits are write-one-to-clear
-    rule::set_hub64(b, map::HUB_PI + fault::PI_ERR_INT_PEND, pending);
+    hub::set_hub64(b, hub::HUB_PI + fault::PI_ERR_INT_PEND, pending);
     fault::decode_pi_status0(status).is_some()
 }
 
