@@ -69,7 +69,7 @@ decide ([7](#7-what-qemu-s-origin-models-need), item 3). The same holds for the 
 |---|---|---|---|
 | `0` to `0x1fff_ffff`, node 0 RAM | KSEG0 cached, KSEG1 uncached | RAM at page 0 as NT needs; more banks above | software expectation |
 | `0x0100_0000` I/O space | KX window | own node's Hub registers (`PI` at `+0`, `MD +0x200000`, `II +0x400000`, `NI +0x600000`); `PI_RT_COUNT` at `+0x30100` | software expectation; chips Hub page |
-| `widget << 24` I/O space | KX window; wired entries for device windows | widget small window (16 MiB): the Bridge face at widget 8 on both machines, its registers, configuration space and device windows | software expectation; Origin 200 **observed** (console address) |
+| `widget << 24` I/O space | KX window for the HAL; one wired 16 MiB page for drivers | widget small window (16 MiB): the Bridge face at widget 8 on both machines, its registers, configuration space and device windows | software expectation; Origin 200 **observed** (console address) |
 
 Hub big windows are not used: PCI goes through Bridge device windows ([4.8](#4-8-pci-and-bus-address-translation)).
 
@@ -115,7 +115,7 @@ firmware's K0 becomes the cache field of every PTE (**observed**; the stock word
 
 ### 4.3 Reaching devices
 
-Three mechanisms, by use, behind one `ip27hw` API.
+Two mechanisms, by use. The HAL patches no NT code.
 
 **(a) KX window: every HAL-internal access.** `io_ld(pa)` and `io_sd(pa, v)`: save Status, write the fixed value `0x20000080`
 (CU1 and KX; IE, the interrupt mask, EXL and ERL all clear, so the window is not interruptible), hazard nops as NEC, one `ld`
@@ -127,41 +127,58 @@ which handles sign-extended compatibility addresses and sends others to `KiInval
 stays a leaf anyway. NMI and cache error remain possible; a data bus error inside it is a HAL bug. Cost: two `mtc0 Status`
 per access, reported at milestone 3 as an instruction count (QEMU has no timing).
 
-**(b) Wired TLB entry 4: port-I/O for stock miniports.** The kernel wires five entries (Wired = 5), but only index 4 is the
-HAL's: `MmMapVideoDisplay` fills index 3 with a large-page pair for any video mapping over 64 KiB, and the kernel rewrites
-index 2 on every context switch (**observed**, OrigiNT milestone 5 `mips_tlb_write` trace). `KiFlushRandomTb` flushes only from Wired upward, so `KeFlushEntireTb` and `KeFlushCurrentTb` leave them
-alone (**observed**, review `0xaf294`). The kernel leaves `0xffffc000` to `0xffffdfff` to the HAL, one even/odd pair of 4 KiB
-pages (**observed**; the pair `HALFXS` uses). The HAL writes entry 4 with `dmtc0` and `tlbwi` (**observed** sequence, spike)
-to map that pair onto two pages of Bridge device windows in I/O mode, with global, valid, dirty, C = 2 and UC = 1 (the I/O
-attribute; `KeFillFixedEntryTb` cannot be used, it takes a 32-bit PTE). Memory-mapped consumers need the refill extension
-(c).
+**(b) A wired 16 MiB page onto the Bridge small window: every driver access.** No 32-bit PTE can carry the I/O attribute
+(EntryLo bits 63:62), so no page `MmMapIoSpace` builds reaches a widget. NT's own contract gives the HAL a way round:
+`HalTranslateBusAddress` may return AddressSpace = 1, "already a usable kernel pointer, map nothing", and the three stock port
+libraries honour it (**observed**, disassembly of build 1381: `VIDEOPRT.SYS` `pVideoPortGetDeviceBase` tests bit 0 and skips
+`MmMapVideoDisplay` and `MmMapIoSpace`; `NDIS.SYS` `NdisMapIoSpace` and `SCSIPORT.SYS` `ScsiPortGetDeviceBase` skip
+`MmMapIoSpace` on any non-zero value; the replan records the addresses). The HAL returns exactly 1, for memory and port
+addresses alike, and a pointer into the page it wires itself (`origint/hal/src/wired.rs`):
 
-Stock miniports on `scsiport` then need no `MmMapIoSpace`. `ScsiPortGetDeviceBase` (`SCSIPORT.SYS` `0x10610`) calls
-`HalTranslateBusAddress` with an in/out address space; if the HAL leaves it non-zero, `scsiport` returns the translated
-address as the base pointer and never maps it (`lw t1,56(sp); bnez t1`: **observed**, review). On MIPS
-`ScsiPortReadPortUshort` is a plain `lhu`, so a pointer works: `HalTranslateBusAddress` returns an address in the
-`0xffffc000` pair with AddressSpace 1. `HalAssignSlotResources` packs the I/O BARs (two 256-byte ISP BARs, a 128-byte NIC
-BAR) into two 4 KiB pages, one per window, and logs and fails if they do not fit. Not verified: that `ndis.sys`
-(`NdisMRegisterIoPortRange`), `serial.sys` and `videoprt.sys` treat a returned non-zero address space the same way; check
-each ([5](#5-drivers)).
+- **Virtual range.** At `HalInitSystem` phase 1, when `MmMapIoSpace` works, the HAL maps 64 MiB less 4 KiB at a physical
+  address outside RAM (the widget's own, `0x0800_0000` for widget 8), keeps the 32 MiB-aligned half and returns the rest
+  with `MmUnmapIoSpace`. The kernel's page table then holds PTEs for a range the TLB always answers, so nothing is ever
+  loaded from them. If the pool cannot give 64 MiB the HAL stops with its own bug check (`0x4f524947`, parameter 1 = 6).
+  Observed on the uniprocessor kernel with 128 MiB: the pair-aligned range came back at `0xf6000000`.
+- **Entry.** Wired entry 4, the one the kernel leaves (`KiFlushRandomTb` flushes from Wired upward, so no kernel flush
+  touches it; entries 2 and 3 are the kernel's: entry 2 on every context switch, entry 3 for `MmMapVideoDisplay`, which the
+  stock port libraries no longer call). PageMask 16 MiB, global, valid, dirty, cache algorithm 2, UC = 1. The even page maps
+  the Bridge small window (`widget << 24`), the odd page is invalid until a second window needs it.
+- **Every processor.** `HalInitializeProcessor` writes the same entries on each processor, after the kernel's start-up flush
+  of the fixed entries; the translated pointers are the same on both, so nothing is synchronised later. The entry does not
+  change after start-up: only the Bridge's own window registers do, and those are not in the TLB.
 
-**(c) Memory-mapped consumers: a refill extension, built.** A driver that calls `MmMapIoSpace` (a display frame buffer,
-`NdisMMapIoSpace`) gets PTEs of attribute 0. `HalTranslateBusAddress` returns a PCI memory address with **bit 35** set as a
-device marker (PTE bit 29: the kernel's FrameMask write of `0xf000` clears EntryLo bits 33:30 and leaves 29, **observed**,
-review `0x1226b8`; it caps device PAs and RAM at nasid 7), and at phase 0 the HAL (`origint/hal/src/refill.rs`) overwrites
-the kernel's R10000 refills with fixed, host-tested word lists, after comparing the installed words with build 1381's and
-keeping the stock code, with a console line, on any difference. For a marked PTE they clear the bit, set EntryLo bit 62
-(UC = 1) by `dmtc0` and force cache algorithm 2. Three things the first design missed, each found by running it
-(**observed**): NT runs with KX set, so a mapped kernel address takes the extended-TLB vector at `0x80000080`, whose body is
-the same refill behind a sign-extension check (two of its words become a jump to the first vector); the stock
-`mfc0 k1, BadVAddr`, which looks dead, is read by the kernel's nested-miss path when the PTE load itself misses, and that
-miss also rewrites Context, so the odd PTE is parked in EntryLo1 and not reloaded; and `MmMapVideoDisplay` (so
-`VideoPortMapMemory`) does not refill at all but writes a large wired entry in `KeFillLargeEntryTb`, whose two EntryLo moves
-the HAL replaces with a jump to a stub in its own image that applies the same rule. The common path gains about 8 instructions
-on the model (not measured, QEMU has no timing); the cost on hardware is unmeasured.
+The refill rewrite and the `KeFillLargeEntryTb` stub of the first design (bit 35 as a device mark, three patched kernel
+paths, build-1381 addresses) are gone.
+
+What it costs, and what it does not do:
+
+- **User-mode device mappings stop working.** `VideoPortMapMemory` with a process handle goes through `ZwMapViewOfSection`
+  and builds ordinary PTEs. `originfb.sys` takes the system-space path only, and `framebuf.dll` under it draws through the
+  kernel's pointer.
+- A driver that calls `MmMapIoSpace` on a translated address without testing the returned address space breaks (`serial.sys`
+  and `vga.sys` are unchecked). `originkbd.sys` is ours and tests it.
+- **Wired budget.** Each 16 MiB page is half an entry. Per processor, Wired after `HalInitializeProcessor`:
+
+  | Configuration | Pages | Entries from 4 | Wired | During a page flush | State |
+  |---|---|---|---|---|---|
+  | Origin 200, BaseIO Bridge only | small window | 4 | 5 | 6 | **observed** (`origin200-desktop`, `origin200-mp-desktop`) |
+  | Origin 2000, BaseIO only | small window | 4 | 5 | 6 | **observed** (`origin2000-desktop`) |
+  | Origin 200 with RAD4 | small window, BAR2 slice | 4 | 5 | 6 | derived, no RAD4 miniport yet |
+  | Origin 2000, BaseIO and an XIO PCI carrier | two small windows | 4 | 5 | 6 | derived, the HAL drives one Bridge |
+  | Origin 2000, BaseIO, carrier and RAD4 | two small windows, BAR2 slice | 4, 5 | 6 | 7 | derived |
+
+  A host test asserts the Wired the first row names after the HAL's install and `wired::wired_for` states the others; the Origin checks run
+  `bootcheck tlb` over a `mips_tlb_write` trace: the HAL writes entry 4 and nothing below it, nothing else writes entry 4
+  after the kernel's last flush of the fixed entries, and every processor holds the same entries. The page-flush window of
+  [4.6](#4-6-r10000-caches) raises Wired by one for the length of the operation and sits at the index Wired names, so it is
+  always above the HAL's permanent entries.
+- **The HAL owns their consistency.** No kernel flush clears a stale HAL entry. The entries never change after start-up, so
+  there is nothing to keep consistent on this machine; a design that retargets one must rewrite it on every processor.
 
 Rejected: patching `scsiport`, `videoprt` or NDIS to call a HAL mapping routine (three Microsoft binaries edited on the
-patched CD); permanent KX; KSEG1 (wrong attribute).
+patched CD); permanent KX; KSEG1 (wrong attribute); a kernel refill and large-entry rewrite (the first design: it patched
+code at fixed build-1381 addresses in two kernels).
 
 ### 4.4 Interrupts
 
@@ -265,8 +282,8 @@ PCI I/O address bits 31:20) and one in memory mode, so legacy VGA fits: I/O `0x3
 
 The HAL keeps a window allocator: eight windows, each a 1 MiB aligned PCI range and a space bit; windows the PROM programmed
 stay until `HalAssignSlotResources` moves their BARs. `HalTranslateBusAddress(PCIBus 0, ...)` returns the window's address in
-the small window plus `(address & 0xfffff)`, or for a port address the wired-entry pointer of
-[4.3(b)](#4-3-reaching-devices). The PROM's BARs (Origin 200: ISP1040 BAR0 `0x08200001` I/O, BAR1 `0x08200000` memory; IOC3
+the small window plus `(address & 0xfffff)` as a pointer into the wired page of
+[4.3(b)](#4-3-reaching-devices), with address space 1, for memory and port addresses alike. The PROM's BARs (Origin 200: ISP1040 BAR0 `0x08200001` I/O, BAR1 `0x08200000` memory; IOC3
 BAR0 `0x08600000`: **observed**, spike) are kept if they fit; otherwise `HalAssignSlotResources` assigns from the free range
 and sets I/O, memory and bus-master enable.
 
@@ -277,6 +294,18 @@ on hardware a master abort may raise a bus error or the Bridge error interrupt (
 causes and clears them around each probe, as the PROM does (**software expectation**). Origin 200 devices: 0 and 1 ISP1040, 2
 IOC3, 3 a placeholder skipped without a read, 5 to 7 option slots (**observed**; 3 **inferred**). The Origin 2000 BaseIO has
 IOC3s at 2 and 6, RAD1 audio at 7 and no option slots (QEMU `baseio.rst`).
+
+**A BAR larger than a device window goes through a Hub big window, not a device window.** A device window is 1 MiB (2 MiB
+for devices 0 and 1), so a 16 MiB BAR such as RAD4's BAR2 cannot sit behind one, and remapping windows a slice at a time
+defeats a linear frame buffer. The HAL instead writes one memory-space entry of the local Hub's `IIO_ITTE` table (I/O offset
+`0x01000000 + 0x400160 + 8 * n`, n = 0 to 6, leaving entry 0, which the PROM uses for widget 0): bits 4:0 the slice, bits 11:8
+the Bridge's widget, bit 12 clear. The Bridge's translated window at widget offset `0x40000000` is PCI memory from address 0,
+so for a BAR at PCI address P below 1 GiB and 16 MiB aligned the slice is `2 + (P >> 29)` and the window's I/O-space address is
+`0x20000000 * (n + 1) + (P & 0x1fffffff)` from the I/O base. The odd page of the wired pair ([4.3(b)](#4-3-reaching-devices))
+maps that 16 MiB and `HalTranslateBusAddress` returns a pointer into it, again with address space 1. The layout is **software
+expectation** (Linux `asm/sn/io.h`, QEMU `hub.rst`), the Bridge's large range **inferred** (`bridge.rst`); QEMU's qtests reach
+RAD4's BAR2 through such an entry (held pull request an earlier change). Not built: no HAL has programmed an `ITTE` entry,
+and no NT run has used it.
 
 ### 4.9 Crossbow (stage 2)
 
@@ -367,8 +396,8 @@ display: `s3.sys` is out (it imports `VideoPortInt10` and `VideoPortScanRom`, an
 (**observed**). **`vga.sys` is tried first, before any new miniport**: it is on the media, imports no `Int10`, only port,
 register and `VideoPortMapMemory` calls and `VideoPortSetTrappedEmulatorPorts` (**observed**, review), and setup's loader
 names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not
-work.** With the frame-buffer refill in place `vga.sys` still makes 44 port accesses and sets no mode, and its 128 KiB window
-at `0xa0000` would need the large-entry stub for a device that is not a frame buffer. The fallback is built:
+work.** With the first design's frame-buffer refill in place `vga.sys` still made 44 port accesses and sets no mode, and its 128 KiB window
+at `0xa0000` would have needed the large-entry stub for a device that is not a frame buffer; the stub is gone and the window would now be a pointer like any other. The fallback is built:
 `origint/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
 registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`, one mode, 800x600 at 16 bits.
 QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
@@ -469,19 +498,18 @@ stage without NT.
 | 10 | 3 | Second CPU | with `NTKRNLMP.EXE` as the kernel, `KeNumberProcessors` is 2 (printed by the smoke driver); an IPI test runs a function on each CPU through `KeIpiGenericCall`-style paths; a TLB shootdown test remaps a page under a reader on the other CPU and sees the change; both CPUs take clock ticks; the disk test of milestone 4 runs while both are busy | L3 |
 
 Later: more than one node. One test per unknown, each written to fail if the policy is wrong rather than the model: Bridge
-register lane, configuration lane, Hub swap, the clock level, and, when [4.3(c)](#4-3-reaching-devices) is built, a mapped
-I/O page read compared with the KX-window read of the same address.
+register lane, configuration lane, Hub swap, the clock level, and, a read through the wired page compared with the KX-window read of the same address.
 
 ## 9. Risks and unknowns
 
 | # | Item | Rating | Effect | What settles it |
 |---|---|---|---|---|
-| 1 | `ndis.sys`, `serial.sys` and `videoprt.sys` may not honour a returned non-zero address space | unknown | NIC, serial and display need the refill extension or new code | check each ([4.3](#4-3-reaching-devices)); milestones 6 and 8 |
+| 1 | `serial.sys` may not honour a returned non-zero address space (`ndis.sys`, `scsiport.sys` and `videoprt.sys` do: disassembly; `scsiport` and `videoprt` also run) | `ndis.sys` observed in the binary only; `serial.sys` unknown | a NIC or serial port with a driver that maps the pointer again needs new code | `ndis.sys` and `serial.sys` on a model that has them; milestones 6 and 8 |
 | 2 | Bridge A.2 tables read from OCR; device-window lanes in I/O mode, configuration cycles and register lane for little-endian | inferred / approximation | stock drivers and config reads | the Bridge change's manual page and milestone 5 |
 | 3 | DMA in little-endian mode never run; the ISP mailbox sequence of `ql10wnt.sys` untested on the model | unknown | ISP queues, NIC rings, disk | milestones 5 and 4 |
 | 4 | Clock IRQL and `HalpIpi` entry convention | unknown | stage 3 lost IPIs | reading `NTKRNLMP.EXE` at milestone 3 |
 | 5 | Netboot of the shim ELF and PROM `Load` limits on the model; handover works only in the emulator; what drives R10000 mode bits at reset is unknown | inferred / unknown | shim placement; the shim path is model-only | milestone 2; the rebuilt PROM |
-| 6 | R12000 takes the generic kernel path (no FrameMask write, sign-extending refill); LL/SC erratum on rev 2.6; NEC's `nop` padding | unknown | hardware or R12000 only | R10000 errata sheets (not read); a model R12000 |
+| 6 | R12000 takes the generic kernel path (no FrameMask write); LL/SC erratum on rev 2.6; NEC's `nop` padding | unknown | hardware or R12000 only | R10000 errata sheets (not read); a model R12000 |
 | 7 | NT boot variables without PROM fields; two-digit RTC year rule | unknown | restart and clock date | the write-and-reboot test of milestone 3 |
 
 ## 10. Sources and exposure
@@ -491,5 +519,4 @@ Read: the [plan](../plan.md), the research notes (`ip27-feasibility`, the Origin
 pipeline](prom-rust-pipeline.md); the Bridge ASIC specification rev 4.0 (OCR); the Launcher datasheets for the Bridge, BaseIO,
 IOC3, Crossbow and Origin 2000 reset mode; chips `738d9874`; QEMU `hub.rst`, `baseio.rst` and the Hub and Bridge models at
 `31bd5b20a13`; shipped NT 4.0 MIPS binaries and `TXTSETUP.SIF`. No IRIX source, leaked Windows source or restricted software
-store was read. Not verified: the Bridge configuration function stride, address-space handling in `ndis.sys`, `serial.sys`
-and `videoprt.sys`, the refill replacement (never assembled), and whatever in 5.3 and 6.2 rests on running guests.
+store was read. Not verified: the Bridge configuration function stride, address-space handling in `ndis.sys` and `serial.sys` at run time, and whatever in 5.3 and 6.2 rests on running guests.

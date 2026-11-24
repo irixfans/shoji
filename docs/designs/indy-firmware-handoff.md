@@ -1,8 +1,9 @@
 # Indy firmware: the PROM hook, and what the ARC stage must provide
 
-Status: the hook and its loader option are built and tested on iris. The Indy half of work area F
-(logon with devarc absent) is **not met**: it needs the product ARC stage (work area D), which has not
-started. This note is the hand-off. Ratings follow the replan's scale: established, observed (in iris, not
+Status: the hook and its loader option are built and tested on iris, and the product ARC stage
+([ntarc](../../ntarc/README.md), work area D) now starts the Indy behind it with devarc absent: one boot
+reaches the desktop ([section below](#what-the-ntarc-stage-does-about-the-eight-points)). The Indy half of
+work area F (10 of 10 boots, a restart from NT, a boot variable surviving it) is still **not met**. This note is the hand-off. Ratings follow the replan's scale: established, observed (in iris, not
 hardware), software expectation, inferred, approximation, unknown. Every "observed" below is a result of
 the iris model.
 
@@ -85,13 +86,32 @@ are the same condition. The hook only gets a little-endian program running under
    MEMCFG write ([design 7.2](windy-nt-platform.md#72-the-hand-off)). D's first stage must handle it or
    refuse the machine.
 
+## What the ntarc stage does about the eight points
+
+Observed in iris `spike/indy-prom-hook` (`10b8fad0f`), one boot of `STAGE=ntarc tools/bootcheck/boot indy-desktop`
+([log](../notebooks/windy/indy-desktop-ntarc.boot.txt), [desktop](../notebooks/windy/indy-desktop-ntarc.png)).
+
+| # | Point | State |
+|---|---|---|
+| 1 | A first stage under the stock PROM | done: `devarc/stub` built with its `ntarc` feature stages the layer and the environment seed `ntenv`, with no RAM disk |
+| 2 | The entry contract | done: the layer is the hook's entry, its stack, Status and exception handlers as the note says; it initialises caches and the TLB itself |
+| 3 | The ARC call set | done and unit-tested on the host (`crates/ntarc`); `setupldr` and the CD path are tested only against the NT CD's file system, not run |
+| 4 | A disk path of its own | done: targets are probed with the WD33C93A and read through the HPC3's DMA channel, by the controller code the NT miniport uses, 512-byte sectors; a CD at id 4 is not exercised |
+| 5 | A real tree | partly: the disks and CD-ROMs come from probing; the primary caches are the model's 16 KiB with 16-byte lines, the secondary cache is the model's 1 MiB (EEPROM word 17 is not decoded), and the display node is a build option |
+| 6 | One environment store | the NT block, in a firmware-permanent page after the hand-off block, seeded from `ntenv`; the Indy HAL still has no `HalSetEnvironmentVariable`, so what the block survives is untested |
+| 7 | Both ways out | `Restart` and `Reboot` write `WR_ST`, which re-enters through the hook (the re-entry itself is observed with devarc); `SIN` is not handled; nothing has called either from NT |
+| 8 | A single-bank Indy | not done |
+
+The Indy's DMA is not cache coherent and osloader reads into KSEG0, so the stage reads the disk into an uncached buffer and copies it out
+(the first run failed `Open` of `partition(1)` on a stale line).
+
 ## Acceptance against work area F
 
 | F's criterion | Result |
 |---|---|
-| Logon, devarc absent, 10 of 10 boots | not met: needs D. With devarc present the Indy check passes through the new option, 3 of 3 boots ([notebook](../notebooks/windy.md)) |
+| Logon, devarc absent, 10 of 10 boots | not met: 1 of 1 with the ntarc stage; 3 of 3 with devarc present ([notebook](../notebooks/windy.md)) |
 | `HalReturnToFirmware(Reboot)` returns to firmware and boots again | not shown from NT on the Indy (no run reaches the Shut Down dialog). The hook's re-entry after `WR_ST` is observed in iris with devarc present, the restart written from the monitor, and tested under Unicorn |
-| A boot variable set from NT survives the restart | not met: the Indy HAL has no `HalSetEnvironmentVariable`, and D defines the store |
+| A boot variable set from NT survives the restart | not met: the Indy HAL has no `HalSetEnvironmentVariable`; the store (the NT block) exists |
 | A committed, rated divergence list | below |
 
 ## Divergences
