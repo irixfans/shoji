@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Image-shape check for the Windy video miniport.
-usage: check-image.py FILE.sys [--allow DLL:NAME,NAME...]   (run with python3 -I; needs pefile)
+usage: check-image.py FILE.sys [--allow DLL:NAME,NAME...] [--allow-sd]   (run with python3 -I; needs pefile)
 
 `--allow` replaces the import lists of Windy's miniport with the one given (repeatable, one
 DLL each) for another driver built the same way; only `VideoPortInitialize` is then required,
@@ -9,7 +9,8 @@ or the names of `--require NAME,NAME...` when that is given.
 Fails unless the image is a MIPS (0x166) native-subsystem PE with an entry
 point and relocations that imports only videoprt.sys and ntoskrnl.exe, only
 names the miniport is expected to use, and has no doubleword store in its code
-(REX3 registers are 64-bit pairs and take word stores only)."""
+(REX3 registers are 64-bit pairs and take word stores only). `--allow-sd` permits `sd` for a
+driver whose device wants doubleword accesses (the O2's MACE)."""
 import struct
 import sys
 import pefile
@@ -34,6 +35,9 @@ REQUIRED = {
 DOUBLE_STORES = {0x3F: "sd", 0x2C: "sdl", 0x2D: "sdr", 0x3D: "sdc1"}
 
 args = sys.argv[1:]
+ALLOW_SD = "--allow-sd" in args
+if ALLOW_SD:
+    args.remove("--allow-sd")
 if "--allow" in args:
     ALLOWED = {}
     while "--allow" in args:
@@ -82,7 +86,7 @@ code = text.get_data()
 bad = {}
 for i in range(0, len(code) - 3, 4):
     op = struct.unpack_from("<I", code, i)[0] >> 26
-    if op in DOUBLE_STORES:
+    if op in DOUBLE_STORES and not (ALLOW_SD and op == 0x3F):
         bad.setdefault(DOUBLE_STORES[op], []).append(text.VirtualAddress + i)
 print(f"code           {len(code)} bytes, doubleword stores: {sum(map(len, bad.values()))}")
 for name, at in bad.items():

@@ -3,7 +3,7 @@
 //! cache size in 4 KiB pages, 0 for none.
 
 use crate::hw::Hw;
-use crate::mc;
+use mc;
 
 const EEROM: u32 = 0x30;
 const EPROT: u32 = 0x01;

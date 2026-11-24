@@ -4,6 +4,12 @@ version = "0.0.0"
 edition = "2021"
 description = "The IOC3 on the Origin's Bridge: SuperIO and interrupt register map and the byte lane rule for its byte registers"
 
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }
+
 [features]
 # Same meaning as bridge's feature of the name.
 spike-model = []

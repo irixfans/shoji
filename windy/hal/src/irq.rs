@@ -1,7 +1,7 @@
 //! Interrupt tables and `HalGetInterruptVector` (design 4.2). The kernel dispatches on Cause
 //! bits, so an IRQL is a property of the CPU line; INT3 collects its sources onto IP2 and IP3.
-//! The sources, vectors and demultiplexers are `ip22hw::int3`.
-use ip22hw::int3;
+//! The sources, vectors and demultiplexers are `ioc2::int3`.
+use ioc2::int3;
 
 /// IRQL of Cause line IP0..IP7: software, INT3 local 0 and mappable, local 1, the two 8254
 /// timers, bus error, Count/Compare. It must not decrease with the line number.

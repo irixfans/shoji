@@ -1,8 +1,12 @@
 //! Memory controller registers (MC specification, sections 4 and 5). Each is 64 bits wide
 //! and answers at two word addresses; a little-endian CPU uses the even one.
+#![no_std]
 
-use crate::hw::Hw;
-use crate::map::{MC, MC_RPSS};
+use mmio::Io;
+
+/// The register block and the refresh-period counter, the same on the Indy and the Indigo2.
+pub const MC: u32 = 0x1fa0_0000;
+pub const MC_RPSS: u32 = MC + 0x1000;
 
 pub const CPUCTRL0: u32 = 0x00;
 pub const SYSID: u32 = 0x18;
@@ -25,21 +29,21 @@ fn even(off: u32) -> u32 {
     MC + (off & !4)
 }
 
-pub fn read<H: Hw>(h: &mut H, off: u32) -> u32 {
+pub fn read<H: Io>(h: &mut H, off: u32) -> u32 {
     h.read32(even(off))
 }
 
-pub fn write<H: Hw>(h: &mut H, off: u32, v: u32) {
+pub fn write<H: Io>(h: &mut H, off: u32, v: u32) {
     h.write32(even(off), v);
 }
 
 /// Read-modify-write: the other control bits (INT_EN, watchdog, endian) stay as they are.
-pub fn set_cpuctrl0_bits<H: Hw>(h: &mut H, bits: u32) {
+pub fn set_cpuctrl0_bits<H: Io>(h: &mut H, bits: u32) {
     let v = read(h, CPUCTRL0);
     write(h, CPUCTRL0, v | bits);
 }
 
-pub fn revision<H: Hw>(h: &mut H) -> u32 {
+pub fn revision<H: Io>(h: &mut H) -> u32 {
     read(h, SYSID) & 0xf
 }
 
@@ -58,7 +62,7 @@ impl BusError {
     }
 }
 
-pub fn read_bus_error<H: Hw>(h: &mut H) -> BusError {
+pub fn read_bus_error<H: Io>(h: &mut H) -> BusError {
     BusError {
         cpu_addr: read(h, CPU_ERROR_ADDR),
         cpu_status: read(h, CPU_ERROR_STATUS),
@@ -68,50 +72,12 @@ pub fn read_bus_error<H: Hw>(h: &mut H) -> BusError {
 }
 
 /// A write of zero to either status register clears it (software expectation: Linux).
-pub fn clear_bus_error<H: Hw>(h: &mut H) {
+pub fn clear_bus_error<H: Io>(h: &mut H) {
     write(h, CPU_ERROR_STATUS, 0);
     write(h, GIO_ERROR_STATUS, 0);
 }
 
 /// The refresh-period counter, 100 ns per tick.
-pub fn rpss<H: Hw>(h: &mut H) -> u32 {
+pub fn rpss<H: Io>(h: &mut H) -> u32 {
     h.read32(MC_RPSS)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::map::MC;
-    use crate::rec::{Op, Recorder};
-
-    #[test]
-    fn mc_registers_use_the_even_word() {
-        let mut r = Recorder::new();
-        r.set(32, MC + 0x18, 0x0000_0005);
-        assert_eq!(revision(&mut r), 5);
-        // asking for the big-endian word address reaches the same register
-        read(&mut r, SYSID + 4);
-        assert_eq!(r.ops, [Op::Read32(MC + 0x18, 5), Op::Read32(MC + 0x18, 5)]);
-    }
-
-
-    #[test]
-    fn a_cpuctrl0_update_keeps_the_other_bits() {
-        let mut r = Recorder::new();
-        r.set(32, MC, cpuctrl0::INT_EN | 0x40);
-        set_cpuctrl0_bits(&mut r, cpuctrl0::WR_ST);
-        assert_eq!(r.writes32(), [(MC, cpuctrl0::INT_EN | 0x40 | cpuctrl0::WR_ST)]);
-    }
-
-    #[test]
-    fn a_bus_error_is_read_then_cleared_by_writing_zero() {
-        let mut r = Recorder::new();
-        r.set(32, MC + 0xe0, 0x1234_5678);
-        r.set(32, MC + 0xe8, 0x40);
-        let e = read_bus_error(&mut r);
-        assert!(e.pending());
-        assert_eq!((e.cpu_addr, e.cpu_status), (0x1234_5678, 0x40));
-        clear_bus_error(&mut r);
-        assert_eq!(r.writes32(), [(MC + 0xe8, 0), (MC + 0xf8, 0)]);
-    }
 }

@@ -1,0 +1,8 @@
+[package]
+name = "ds1386"
+version = "0.0.0"
+edition = "2021"
+description = "The Dallas DS1386 and DS1286 real-time clock: BCD time read and write"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

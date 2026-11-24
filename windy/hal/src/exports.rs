@@ -15,11 +15,12 @@ use core::panic::PanicInfo;
 use hal_common::clock::{PerfCounter, TIME_INCREMENT};
 use hal_common::stubs;
 use ip22hw::hw::Hw;
-use ip22hw::int3::{Enables, Int3};
-use ip22hw::ioc;
+use mmio::Io;
+use ioc2::int3::{Enables, Int3};
+use ioc2::ioc;
 use ip22hw::mmio::Mmio;
 use ip22hw::rex3;
-use ip22hw::rtc;
+use ds1386 as rtc;
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;
@@ -177,7 +178,7 @@ unsafe extern "C" fn windy_isr_ip7(frame: *mut c_void) {
     let now = (*(&raw mut CLOCK)).tick(&mut Mmio);
     (*(&raw mut PERF)).update(now);
     #[cfg(feature = "selftest")]
-    puts(crate::selftest::tick_line(ip22hw::rtc::seconds(&mut Mmio)).bytes());
+    puts(crate::selftest::tick_line(ds1386::seconds(&mut Mmio)).bytes());
     KeUpdateSystemTime(frame, TIME_INCREMENT);
 }
 

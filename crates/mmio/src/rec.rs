@@ -1,6 +1,6 @@
 //! The host-test double: logs every operation and answers device reads from a register file,
 //! a queue of canned values or a virtual clock that drives the Hub real-time counter and CP0 Count.
-use crate::Backend;
+use crate::{Backend, Io};
 use std::collections::{BTreeMap, VecDeque};
 use std::vec::Vec;
 
@@ -122,7 +122,7 @@ impl Recorder {
     }
 }
 
-impl Backend for Recorder {
+impl Io for Recorder {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         self.ops.push(Op::IoRead { pa, bytes });
         self.tick();
@@ -155,7 +155,9 @@ impl Backend for Recorder {
     fn sync(&mut self) {
         self.ops.push(Op::Sync);
     }
+}
 
+impl Backend for Recorder {
     fn ram_store64(&mut self, addr: u32, v: u64) {
         self.ops.push(Op::RamStore64 { addr, v });
         self.ram.insert(addr, v as u32);

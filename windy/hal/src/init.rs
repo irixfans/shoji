@@ -8,9 +8,9 @@ use ip22hw::backend::{Layout, Regs};
 use ip22hw::cpu::{self, Class};
 use ip22hw::hpc3;
 use ip22hw::hw::Hw;
-use ip22hw::int3::Int3;
-use ip22hw::ioc::{self, Board};
-use ip22hw::{mc, timer};
+use ioc2::int3::Int3;
+use ioc2::ioc::{self, Board};
+use ip22hw::timer;
 
 pub const MISMATCHED_HAL: u32 = 0x79;
 /// R4000, R4400 and R5000 have 48 TLB entries (established), the R4600 too (inferred).

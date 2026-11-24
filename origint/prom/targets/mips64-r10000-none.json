@@ -1,0 +1,26 @@
+{
+  "abi": "abi64",
+  "arch": "mips64",
+  "cpu": "mips4",
+  "crt-objects-fallback": "false",
+  "data-layout": "E-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128",
+  "disable-redzone": true,
+  "executables": true,
+  "target-endian": "big",
+  "features": "+mips4,+noabicalls",
+  "linker": "rust-lld",
+  "linker-flavor": "gnu-lld",
+  "llvm-abiname": "n64",
+  "llvm-target": "mips64-unknown-none",
+  "max-atomic-width": 64,
+  "metadata": {
+    "description": "SGI Origin PROM: big-endian R10000, MIPS IV, n64",
+    "host_tools": false,
+    "std": false,
+    "tier": 3
+  },
+  "os": "none",
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "target-pointer-width": 64
+}

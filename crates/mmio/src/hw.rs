@@ -1,5 +1,5 @@
 //! The hardware backend.
-use crate::Backend;
+use crate::{Backend, Io};
 
 extern "C" {
     fn mmio_io_rd8(lo: u32, hi: u32) -> u64;
@@ -37,7 +37,7 @@ extern "C" {
 
 pub struct Mmio;
 
-impl Backend for Mmio {
+impl Io for Mmio {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         let (lo, hi) = (pa as u32, (pa >> 32) as u32);
         unsafe {
@@ -65,6 +65,9 @@ impl Backend for Mmio {
     fn sync(&mut self) {
         unsafe { mmio_sync() }
     }
+}
+
+impl Backend for Mmio {
     fn ram_store64(&mut self, addr: u32, v: u64) {
         unsafe { mmio_ram_sd(addr, v as u32, (v >> 32) as u32) }
     }

@@ -1,9 +1,10 @@
-//! Port driver for the IOC3's PS/2 keyboard and mouse controller, in place of `i8042prt.sys`
-//! (the IOC3 has no 8042). It makes `\Device\KeyboardPort0` and `\Device\PointerPort0`, takes the
-//! class drivers' connect requests and, from a 15 ms timer, reads the two receive registers and
-//! calls the class service callbacks. Polled: no IOC3 interrupt is enabled.
+//! Port driver for a PS/2 keyboard and mouse controller without an 8042, in place of `i8042prt.sys`:
+//! the IOC3 (default) or, with the `mace` feature, the O2's MACE. It makes `\Device\KeyboardPort0`
+//! and `\Device\PointerPort0`, takes the class drivers' connect requests and, from a 15 ms timer,
+//! reads the two receive paths and calls the class service callbacks. Polled: no interrupt is enabled.
 #![no_std]
 #![no_builtins]
+#![cfg_attr(feature = "mace", feature(asm_experimental_arch))]
 
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -224,47 +225,184 @@ fn say_hex(tag: &[u8], v: u32) {
     say(&line);
 }
 
-// The IOC3's PS/2 block, in words from the memory BAR.
-const CTRL: usize = 0x9c / 4;
-const RX_KBD: usize = 0xa0 / 4;
-const RX_MOU: usize = 0xa4 / 4;
-const TX_KBD: usize = 0xa8 / 4;
-const TX_MOU: usize = 0xac / 4;
-/// Clamp each port's clock after three characters, as Linux does: the device waits in itself.
-const CLAMP_3: u32 = 3 << 22;
-const IOC3_VENDOR: u16 = 0x10a9;
-const IOC3_DEVICE: u16 = 0x0003;
+/// The two PS/2 ports, as `hw` numbers them.
+const KBD_PORT: usize = 0;
+const MOU_PORT: usize = 1;
 
-unsafe fn rd(i: usize) -> u32 {
-    read_volatile(g().regs.add(i))
-}
-unsafe fn wr(i: usize, v: u32) {
-    write_volatile(g().regs.add(i), v)
+#[cfg(not(feature = "mace"))]
+mod hw {
+    //! The IOC3's PS/2 block, in words from the memory BAR.
+    use super::*;
+
+    const CTRL: usize = 0x9c / 4;
+    const RX: [usize; 2] = [0xa0 / 4, 0xa4 / 4];
+    const TX: [usize; 2] = [0xa8 / 4, 0xac / 4];
+    /// Clamp each port's clock after three characters, as Linux does: the device waits in itself.
+    const CLAMP_3: u32 = 3 << 22;
+    const IOC3_VENDOR: u16 = 0x10a9;
+    const IOC3_DEVICE: u16 = 0x0003;
+
+    unsafe fn rd(i: usize) -> u32 {
+        read_volatile(g().regs.add(i))
+    }
+    unsafe fn wr(i: usize, v: u32) {
+        write_volatile(g().regs.add(i), v)
+    }
+
+    /// The IOC3's memory BAR0 as a bus address, from the first slot that holds the chip.
+    unsafe fn find_bar() -> Option<u32> {
+        let mut cfg = [0u32; 64];
+        for slot in 0..8 {
+            let n = HalGetBusData(4, 0, slot, cfg.as_mut_ptr().cast(), 256);
+            if n >= 0x14 && cfg[0] as u16 == IOC3_VENDOR && (cfg[0] >> 16) as u16 == IOC3_DEVICE {
+                return Some(cfg[4] & !0xf);
+            }
+        }
+        None
+    }
+
+    pub unsafe fn map() -> NtStatus {
+        let Some(bar) = find_bar() else {
+            say(b"originkbd: no IOC3\n");
+            return NO_SUCH_DEVICE;
+        };
+        let mut space = 0u32;
+        let mut pa = 0i64;
+        if HalTranslateBusAddress(5, 0, bar as i64, &mut space, &mut pa) == 0 {
+            say(b"originkbd: cannot translate the IOC3 BAR\n");
+            return UNSUCCESSFUL;
+        }
+        g().regs = MmMapIoSpace(pa, 0x1000, 0).cast();
+        if g().regs.is_null() {
+            say(b"originkbd: cannot map the IOC3\n");
+            return UNSUCCESSFUL;
+        }
+        say_hex(b"originkbd: IOC3 at bus address ", bar);
+        wr(CTRL, CLAMP_3);
+        SUCCESS
+    }
+
+    pub unsafe fn send(port: usize, b: u8) {
+        wr(TX[port], b as u32);
+    }
+
+    /// The characters a receive register holds, oldest first (slot 2 is the oldest).
+    pub unsafe fn recv(port: usize) -> ([u8; 8], usize) {
+        let v = rd(RX[port]);
+        let mut out = [0u8; 8];
+        let mut n = 0;
+        for slot in (0..3).rev() {
+            if v & 1 << (29 + slot) != 0 {
+                // the loop runs three times at most, so n stays below 3
+                unsafe { *out.get_unchecked_mut(n) = (v >> (8 * slot)) as u8 };
+                n += 1;
+            }
+        }
+        (out, n)
+    }
 }
 
-/// The characters a receive register holds, oldest first (slot 2 is the oldest).
-fn chars(v: u32) -> ([u8; 3], usize) {
-    let mut out = [0u8; 3];
-    let mut n = 0;
-    for slot in (0..3).rev() {
-        if v & 1 << (29 + slot) != 0 {
-            // the loop runs three times at most, so n stays below 3
-            unsafe { *out.get_unchecked_mut(n) = (v >> (8 * slot)) as u8 };
+#[cfg(feature = "mace")]
+mod hw {
+    //! The O2's MACE PS/2 ports: 64-bit big-endian registers (transmit buffer, receive buffer with
+    //! the status in bits 15:8, control, status) 0x20 apart from 0x1f320000, doubleword accesses, the
+    //! value swapped for a little-endian CPU. The register layout, the bit positions and the transmit
+    //! sequence (wait for the buffer to empty, clear control, 100 us, write the byte, set transmit and
+    //! clock enable) are SGI's PROM's, from `windo2/prom/firmware/src/keyboard_ps2.rs` (the shipped
+    //! 4.18 segment), and the public Linux `maceps2.c`.
+    use super::*;
+    use core::arch::asm;
+
+    const BASE: i64 = 0x1f32_0000;
+    const PORT_STRIDE: usize = 0x20;
+    const TX: usize = 0x00;
+    const RX: usize = 0x08;
+    const CTRL: usize = 0x10;
+    const STATUS: usize = 0x18;
+    const TX_EMPTY: u64 = 1 << 3;
+    const RX_FULL: u64 = 1 << 4;
+    /// Transmit enable and clock enable; the other bits stay clear.
+    const CTRL_RUN: u64 = 1 << 1 | 1 << 4;
+
+    unsafe fn ld(p: *const u8) -> u64 {
+        let (hi, lo): (u32, u32);
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "ld {t}, 0({a})",
+            "dsra32 {hi}, {t}, 0",
+            "sll {lo}, {t}, 0",
+            ".set pop",
+            a = in(reg) p, t = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+            options(nostack),
+        );
+        u64::from_be((u64::from(hi) << 32) | u64::from(lo))
+    }
+
+    unsafe fn sd(p: *mut u8, v: u64) {
+        let v = v.to_be();
+        let (hi, lo) = ((v >> 32) as u32, v as u32);
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "dsll32 {t}, {hi}, 0",
+            "dsll32 {u}, {lo}, 0",
+            "dsrl32 {u}, {u}, 0",
+            "or {t}, {t}, {u}",
+            "sd {t}, 0({a})",
+            ".set pop",
+            a = in(reg) p, hi = in(reg) hi, lo = in(reg) lo, t = out(reg) _, u = out(reg) _,
+            options(nostack),
+        );
+    }
+
+    fn port(i: usize) -> *mut u8 {
+        unsafe { (g().regs as *mut u8).add(i * PORT_STRIDE) }
+    }
+
+    pub unsafe fn map() -> NtStatus {
+        g().regs = MmMapIoSpace(BASE, 0x1000, 0).cast();
+        if g().regs.is_null() {
+            say(b"originkbd: cannot map the MACE PS/2 ports\n");
+            return UNSUCCESSFUL;
+        }
+        for i in 0..2 {
+            sd(port(i).add(CTRL), CTRL_RUN);
+        }
+        SUCCESS
+    }
+
+    pub unsafe fn send(i: usize, b: u8) {
+        for _ in 0..1000 {
+            if ld(port(i).add(STATUS)) & TX_EMPTY != 0 {
+                break;
+            }
+            KeStallExecutionProcessor(10);
+        }
+        sd(port(i).add(CTRL), 0);
+        KeStallExecutionProcessor(100);
+        sd(port(i).add(TX), b as u64);
+        sd(port(i).add(CTRL), CTRL_RUN);
+    }
+
+    /// Every byte waiting, up to eight; each read of the receive buffer frees the next.
+    pub unsafe fn recv(i: usize) -> ([u8; 8], usize) {
+        let mut out = [0u8; 8];
+        let mut n = 0;
+        while n < 8 && ld(port(i).add(STATUS)) & RX_FULL != 0 {
+            unsafe { *out.get_unchecked_mut(n) = ld(port(i).add(RX)) as u8 };
             n += 1;
         }
+        (out, n)
     }
-    (out, n)
 }
 
-/// Sends a command byte to a port and reads its reply for about `ms` milliseconds, `want` bytes
-/// at most; the replies come back through `out`.
-unsafe fn command(tx: usize, rx: usize, cmd: u8, ms: u32, out: &mut [u8; 8]) -> usize {
-    wr(tx, cmd as u32);
+/// Sends a command byte to a port and collects its replies for about `ms` milliseconds.
+unsafe fn command(port: usize, cmd: u8, ms: u32, out: &mut [u8; 8]) -> usize {
+    hw::send(port, cmd);
     let mut n = 0;
     for _ in 0..ms {
         KeStallExecutionProcessor(1000);
-        let (c, k) = chars(rd(rx));
-        for &b in &c[..k] {
+        let (c, k) = hw::recv(port);
+        for &b in unsafe { c.get_unchecked(..k) } {
             if n < out.len() {
                 out[n] = b;
                 n += 1;
@@ -275,15 +413,14 @@ unsafe fn command(tx: usize, rx: usize, cmd: u8, ms: u32, out: &mut [u8; 8]) -> 
 }
 
 unsafe fn init_devices() {
-    wr(CTRL, CLAMP_3);
     let mut r = [0u8; 8];
-    let n = command(TX_KBD, RX_KBD, 0xff, 100, &mut r);
+    let n = command(KBD_PORT, 0xff, 100, &mut r);
     say_hex(b"originkbd: keyboard reset replies ", n as u32 | (r[0] as u32) << 8 | (r[1] as u32) << 16);
-    let n = command(TX_KBD, RX_KBD, 0xf4, 20, &mut r);
+    let n = command(KBD_PORT, 0xf4, 20, &mut r);
     say_hex(b"originkbd: keyboard enable replies ", n as u32 | (r[0] as u32) << 8);
-    let n = command(TX_MOU, RX_MOU, 0xff, 100, &mut r);
+    let n = command(MOU_PORT, 0xff, 100, &mut r);
     say_hex(b"originkbd: mouse reset replies ", n as u32 | (r[0] as u32) << 8 | (r[1] as u32) << 16 | (r[2] as u32) << 24);
-    let n = command(TX_MOU, RX_MOU, 0xf4, 20, &mut r);
+    let n = command(MOU_PORT, 0xf4, 20, &mut r);
     say_hex(b"originkbd: mouse enable replies ", n as u32 | (r[0] as u32) << 8);
 }
 
@@ -305,11 +442,11 @@ unsafe extern "C" fn poll(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mut c_void,
         return;
     }
     // keyboard: set 2 bytes to set 1 key events
-    let (c, k) = chars(rd(RX_KBD));
+    let (c, k) = hw::recv(KBD_PORT);
     let mut keys = [KeyData { unit: 0, make: 0, flags: 0, reserved: 0, extra: 0 }; 24];
     let mut nk = 0;
     let t = g().translator.get_or_insert_with(ps2::Translator::new);
-    for &b in &c[..k] {
+    for &b in unsafe { c.get_unchecked(..k) } {
         let out = t.feed(b);
         let s = out.as_slice();
         let mut e0 = false;
@@ -338,11 +475,11 @@ unsafe extern "C" fn poll(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mut c_void,
         }
     }
     // mouse: three-byte packets
-    let (c, k) = chars(rd(RX_MOU));
+    let (c, k) = hw::recv(MOU_PORT);
     let mut moves = [MouseData { unit: 0, flags: 0, button_flags: 0, button_data: 0, raw_buttons: 0, x: 0, y: 0, extra: 0 }; 8];
     let mut nm = 0;
     let ms = &mut g().mouse;
-    for &b in &c[..k] {
+    for &b in unsafe { c.get_unchecked(..k) } {
         if ms.n == 0 && b & 0x08 == 0 {
             continue;
         }
@@ -466,18 +603,6 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
     }
 }
 
-/// The IOC3's memory BAR0 as a bus address, from the first slot that holds the chip.
-unsafe fn find_bar() -> Option<u32> {
-    let mut cfg = [0u32; 64];
-    for slot in 0..8 {
-        let n = HalGetBusData(4, 0, slot, cfg.as_mut_ptr().cast(), 256);
-        if n >= 0x14 && cfg[0] as u16 == IOC3_VENDOR && (cfg[0] >> 16) as u16 == IOC3_DEVICE {
-            return Some(cfg[4] & !0xf);
-        }
-    }
-    None
-}
-
 unsafe fn make_device(driver: *mut c_void, name: *const u16, mouse: bool) -> *mut c_void {
     let mut u = UnicodeString { length: 0, max: 0, buffer: null_mut() };
     RtlInitUnicodeString(&mut u, name);
@@ -508,22 +633,10 @@ unsafe fn device_map(key: *const u16, name: *const u16) {
 
 #[no_mangle]
 pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
-    let Some(bar) = find_bar() else {
-        say(b"originkbd: no IOC3\n");
-        return NO_SUCH_DEVICE;
-    };
-    let mut space = 0u32;
-    let mut pa = 0i64;
-    if HalTranslateBusAddress(5, 0, bar as i64, &mut space, &mut pa) == 0 {
-        say(b"originkbd: cannot translate the IOC3 BAR\n");
-        return UNSUCCESSFUL;
+    let st = hw::map();
+    if st != SUCCESS {
+        return st;
     }
-    g().regs = MmMapIoSpace(pa, 0x1000, 0).cast();
-    if g().regs.is_null() {
-        say(b"originkbd: cannot map the IOC3\n");
-        return UNSUCCESSFUL;
-    }
-    say_hex(b"originkbd: IOC3 at bus address ", bar);
     init_devices();
 
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();

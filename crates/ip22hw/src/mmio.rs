@@ -30,22 +30,33 @@ extern "C" {
 
 pub struct Mmio;
 
-impl Hw for Mmio {
-    fn read8(&mut self, phys: u32) -> u8 {
-        unsafe { read_volatile((KSEG1 | phys) as *const u8) }
+impl mmio::Io for Mmio {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        let va = KSEG1 | pa as u32;
+        unsafe {
+            match bytes {
+                1 => read_volatile(va as *const u8) as u64,
+                4 => read_volatile(va as *const u32) as u64,
+                _ => panic!("device access width"),
+            }
+        }
     }
-    fn write8(&mut self, phys: u32, v: u8) {
-        unsafe { write_volatile((KSEG1 | phys) as *mut u8, v) }
-    }
-    fn read32(&mut self, phys: u32) -> u32 {
-        unsafe { read_volatile((KSEG1 | phys) as *const u32) }
-    }
-    fn write32(&mut self, phys: u32, v: u32) {
-        unsafe { write_volatile((KSEG1 | phys) as *mut u32, v) }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        let va = KSEG1 | pa as u32;
+        unsafe {
+            match bytes {
+                1 => write_volatile(va as *mut u8, v as u8),
+                4 => write_volatile(va as *mut u32, v as u32),
+                _ => panic!("device access width"),
+            }
+        }
     }
     fn sync(&mut self) {
         unsafe { ip22hw_sync() }
     }
+}
+
+impl Hw for Mmio {
     fn ram_store32(&mut self, va: u32, v: u32) {
         unsafe { write_volatile(va as *mut u32, v) }
     }

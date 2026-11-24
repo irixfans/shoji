@@ -1,7 +1,7 @@
 //! What each CPU line does once the kernel has entered the HAL (design 4.2): the INT3 demultiplexers
 //! pick one source per interrupt, and the line stays up if more wait, so the kernel re-enters.
 use ip22hw::hw::Hw;
-use ip22hw::int3::{Enables, Int3};
+use ioc2::int3::{Enables, Int3};
 
 /// Interrupts the HAL could not attribute to anything it enabled.
 #[derive(Default)]
@@ -44,7 +44,7 @@ pub fn timers<H: Hw>(h: &mut H, int3: &Int3, st: &mut Stats) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ip22hw::ioc::Board;
+    use ioc2::ioc::Board;
     use ip22hw::map::INT3;
     use ip22hw::rec::{Op, Recorder};
 

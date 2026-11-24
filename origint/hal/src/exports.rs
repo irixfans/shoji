@@ -11,7 +11,7 @@ use crate::{clock, console, dma, entry, irq, refill, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use mmio::Mmio;
-use mmio::Backend;
+use mmio::{Backend, Io};
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;

@@ -4,7 +4,7 @@
 #   check    host tests, firmware and devarc builds and checks: needs no kits
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
@@ -12,7 +12,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc"
+CHECK="tooling host-tests firmware devarc ip27prom"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 
@@ -46,7 +46,7 @@ TC=/src/windo2/toolchain
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay)
   (cd /src/tools/compare && python3 -m unittest test_promtrace)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
@@ -82,8 +82,14 @@ in_firmware() {
   python3 $P/tools/check_firmware.py $o/firmware/firmware.elf $o/firmware/firmware.bin $P/firmware/src $OBJDUMP $NM
 }
 
+# the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section
+in_ip27prom() {
+  sh /src/origint/prom/build.sh /w/out/ip27prom
+}
+
 in_devarc() {
   for b in o2 ip27 ip22; do sh /src/devarc/build.sh $b /w/out/devarc-$b; done
+  python3 -I /src/devarc/stub/test_hook.py /w/out/devarc-ip22/prom-patch.txt
   for b in o2 ip22; do FEATURES=,selftest sh /src/devarc/build.sh $b /w/out/devarc-$b-selftest; done
 }
 
@@ -111,6 +117,7 @@ in_hals() {
 in_drivers() {
   kits_ready
   for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh /src/windo2/video/build.sh; do sh "$b"; done
+  sh /src/origint/kbd/build.sh mace
 }
 
 # the first drivers, C and Rust, and the spike HAL

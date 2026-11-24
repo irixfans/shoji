@@ -2,7 +2,7 @@
 //! HAL reads and clears them. A probe of a chip that may be absent (SCSI channel 1 on an Indy)
 //! turns the error into "not there" instead of a bug check.
 use ip22hw::hw::Hw;
-use ip22hw::mc::{self, BusError};
+use mc::{self, BusError};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {

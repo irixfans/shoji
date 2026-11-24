@@ -3,7 +3,7 @@
 //! because of bug"), so counters 0 and 1 are only parked.
 
 use crate::hw::Hw;
-use crate::int3::Int3;
+use ioc2::int3::Int3;
 use crate::map::IOC;
 
 const COUNTER2: u32 = IOC + 0xb8;
@@ -47,12 +47,12 @@ pub fn sample<H: Hw>(h: &mut H) -> Sample {
     h.write8(CONTROL, CW_C2_MODE0);
     h.write8(COUNTER2, C2_LOAD as u8);
     h.write8(COUNTER2, (C2_LOAD >> 8) as u8);
-    let (count0, rpss0) = (h.count(), crate::mc::rpss(h));
+    let (count0, rpss0) = (h.count(), mc::rpss(h));
     let (mut count1, mut rpss1, mut v);
     loop {
         v = latch2(h);
         count1 = h.count();
-        rpss1 = crate::mc::rpss(h);
+        rpss1 = mc::rpss(h);
         // mode 0 counts down; above the load means it went through zero
         if v <= C2_STOP_AT || v > C2_LOAD {
             break;

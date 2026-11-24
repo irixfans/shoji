@@ -1,0 +1,8 @@
+[package]
+name = "mc"
+version = "0.0.0"
+edition = "2021"
+description = "The SGI memory controller: bus error latches, CPU control and the refresh counter"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

@@ -20,14 +20,10 @@ pub mod enet_info;
 pub mod hpc3;
 pub mod hpc3_enet;
 pub mod hw;
-pub mod int3;
-pub mod ioc;
 pub mod map;
-pub mod mc;
 pub mod newport;
 pub mod newport_cfg;
 pub mod rex3;
-pub mod rtc;
 pub mod scsi;
 pub mod seeq;
 pub mod timer;
@@ -44,6 +40,12 @@ pub mod rec;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ds1386;
+#[cfg(test)]
+mod tests_ioc2;
+#[cfg(test)]
+mod tests_mc;
 #[cfg(test)]
 mod tests_enet;
 #[cfg(test)]

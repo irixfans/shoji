@@ -1,7 +1,7 @@
 //! Restart, return to the PROM and power-off (design 4.8).
 use crate::cache::{sweep_dcache, Geometry};
 use ip22hw::hw::Hw;
-use ip22hw::{ioc, mc};
+use ioc2::ioc;
 
 pub const SAFE_TO_TURN_OFF: &[u8] = b"\r\nIt is now safe to turn off your computer.\r\n";
 

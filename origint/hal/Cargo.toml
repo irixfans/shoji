@@ -18,6 +18,7 @@ hub = { path = "../../crates/hub" }
 xbow = { path = "../../crates/xbow" }
 bridge = { path = "../../crates/bridge" }
 ioc3 = { path = "../../crates/ioc3" }
+m48t35 = { path = "../../crates/m48t35" }
 
 [dev-dependencies]
 mmio = { path = "../../crates/mmio", features = ["rec"] }

@@ -26,8 +26,9 @@ Each machine port lives in its own directory as its code lands:
 | Path | Holds |
 |---|---|
 | `crates/nt-bindings` | NT 4.0 DDK bindings generated at build time from the kit headers ([README](crates/nt-bindings/README.md)) |
-| `crates/ip22hw` | Indy and Indigo2 register access and host-testable device logic (MC, IOC, INT3, RTC, caches, HPC3 SCSI and Ethernet DMA, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map) |
-| `crates/mmio`, `hub`, `bridge`, `xbow`, `ioc3` | the Origin chips: register access with a recording backend for host tests, then each chip's map and byte-order rule |
+| `crates/ip22hw` | Indy and Indigo2 register access and host-testable device logic (caches, HPC3 SCSI and Ethernet DMA, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map), and the recorder the chip tests below run over |
+| `crates/mc`, `crates/ioc2`, `crates/ds1386` | the Indy and Indigo2's memory controller, IOC2 with INT3, and real-time clock |
+| `crates/mmio`, `hub`, `bridge`, `xbow`, `ioc3`, `m48t35` | register access (`Io`, and the Origin's `Backend` with a recording backend for host tests), then each chip's map and byte-order rule; the IOC3 includes its UART and the M48T35 its clock |
 | `crates/ps2`, `crates/nt-mem` | the PS/2 scan-code table and the memory routines NT driver images need; drivers link them as archive members |
 | `crates/gbe` | the O2 display's firmware data and the shadow-to-tile refresher, host-tested |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |

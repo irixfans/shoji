@@ -1,0 +1,61 @@
+# IP27 CPU PROM rebuild
+
+SGI's Origin 200 and Origin 2000 CPU PROM (6.156, big-endian R10000), rebuilt in Rust a function at a
+time and checked against the stock image by what it does to the machine on QEMU's `origin200`. The
+method is [the PROM pipeline design](../../docs/designs/prom-rust-pipeline.md); the O2's rebuild is
+[windo2/prom](../../windo2/prom/README.md). No SGI code or data is in this repository: images come from
+the user.
+
+The PROM is one flat segment of 908,752 bytes that runs from flash, first through the reset-vector
+alias (`0xffffffffbfc00000`), then, after its own TLB entry, through a mapped window at
+`0xc00000001fc00000`; both show the same flash bytes. The rebuild keeps SGI's layout. Every rebuilt
+function is a Rust function with the section `.text.fn_<flash offset>` (`.text.k1.fn_<offset>` to link
+it at the reset-vector alias), and `build.rs` places it at SGI's address for that function, so code
+pointers the PROM stores and every jump into it still land. A function SGI's image has and the rebuild
+does not yet is called through the symbol `fn_<offset>`; its bytes stay the user's. `functions.txt` lists
+every function start and its size, from the image's own control flow.
+
+| Path | What |
+|---|---|
+| `src/` | the Rust, a module per behaviour group |
+| `src/pk_*.rs` | one module per work package: a flash range each (below) |
+| `functions.txt` | flash offset, size and neutral name of every function |
+| `targets/mips64-r10000-none.json` | big-endian MIPS IV, n64 |
+| `build.sh` | builds `ip27prom.elf` in the toolchain image |
+| `../../tools/pack/overlay.py` | lays the ELF's functions over the user's unpacked payload |
+| `../../tools/compare` | captures a run on QEMU's `origin200` and compares two traces |
+
+```sh
+promkit unpack ip27prom.img --out UNPACK          # sgi-retools; 6.156 is sha256 0dbd5d5f...
+origint/prom/build.sh OUT                          # OUT/ip27prom.elf
+python3 tools/pack/overlay.py UNPACK/segments/ip27prom.bin OUT/ip27prom.elf origint/prom/functions.txt hybrid.bin
+python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin200 --firmware hybrid.bin \
+    --out CAPTURE --limit 4000000 --tb --ram --stop-text 'Nov 18, 2003'
+python3 tools/compare/promtrace.py --machine origin200 diff STOCK_TRACE CAPTURE/trace.jsonl --ram --whole-run \
+    --allow origint/prom/divergences.txt
+```
+
+Traces are 450 MB for the first 2.94 million requests: keep them in scratch and delete them after the
+comparison.
+
+## Work packages
+
+| Module | Flash range |
+|---|---|
+| `pk_a` | `0x00000`-`0x01a58`: vector table, reset vector, exception vector, reset assembly |
+| `pk_b` | `0x01cd8`-`0x034ec` |
+| `pk_c` | `0x034ec`-`0x06674` |
+| `pk_d` | `0x0a630`-`0x0adcc`, `0x12820`-`0x12c94`, `0x157fc`-`0x16728`, `0x1bc5c`-`0x1be24`, `0x2ac3c`-`0x2ad8c`, `0x326e8`-`0x328ac`, `0x4cf50`-`0x4cfa8` |
+| `pk_e` | `0x1878c`-`0x1bb4c` |
+| `pk_f` | `0x25c88`-`0x2716c` |
+| `pk_g` | `0x2716c`-`0x27ddc` |
+| `pk_h` | `0x371ac`-`0x3e07c` |
+| `pk_i` | `0x3e7cc`-`0x41efc` |
+| `pk_j` | `0x4421c`-`0x474a8` |
+| `pk_k` | `0x5399c`-`0x54e84` |
+| `pk_l` | `0x55590`-`0x57e78` |
+| `pk_m` | `0x57e78`-`0x595cc` |
+| `pk_n` | `0x595cc`-`0x5af80` |
+
+The ranges are the functions stock executes from reset to the end of the banner line. A function is
+rebuilt whole, including paths that run never or only later.

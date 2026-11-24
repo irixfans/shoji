@@ -1,0 +1,8 @@
+[package]
+name = "ioc2"
+version = "0.0.0"
+edition = "2021"
+description = "The IOC2 I/O controller of the Indy and Indigo2: system ID, serial channel B, the 8254 and the INT3 interrupt controller"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

@@ -1,7 +1,4 @@
-//! The raw operations the HAL needs from the CPU and the bus. Device registers are reached by
-//! physical address; the hardware backend uses KSEG1. There is no 64-bit access and no byte
-//! swap: word registers keep their value and 8-bit registers are byte accesses at word
-//! offset +0 (design section 3).
+//! The raw operations the HAL needs from the CPU: CACHE, coprocessor 0 and the TLB.
 
 /// CACHE operation codes (R4000/R4400/R4600/R5000 primary caches).
 pub mod cacheop {
@@ -31,15 +28,11 @@ pub enum BoardCache {
 /// Status the HAL runs cache and TLB loops under: CU1 only, interrupts off.
 pub const STATUS_QUIET: u32 = 0x2000_0000;
 
-pub trait Hw {
-    /// 8-bit device register: `lbu` at word offset +0.
-    fn read8(&mut self, phys: u32) -> u8;
-    fn write8(&mut self, phys: u32, v: u8);
-    /// Word register: `lw`/`sw`, value as is.
-    fn read32(&mut self, phys: u32) -> u32;
-    fn write32(&mut self, phys: u32, v: u32);
-    /// Completes earlier uncached stores.
-    fn sync(&mut self);
+/// What the HAL asks of the CPU and the board besides device registers, which are [`mmio::Io`]:
+/// the hardware backend reaches them through KSEG1 with 8- and 32-bit accesses only (no 64-bit
+/// access and no byte swap: word registers keep their value and 8-bit registers are byte accesses
+/// at word offset +0, design section 3).
+pub trait Hw: mmio::Io {
     /// A plain cached store to RAM, not a device register.
     fn ram_store32(&mut self, va: u32, v: u32);
     fn cache(&mut self, op: u8, va: u32);

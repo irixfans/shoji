@@ -1,0 +1,3 @@
+[build]
+# SGI's functions start on 4-byte boundaries; LLVM's preferred 8 would pad ours off their addresses.
+rustflags = ["-Cllvm-args=-align-all-functions=2"]

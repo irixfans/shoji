@@ -4,6 +4,12 @@ version = "0.0.0"
 edition = "2021"
 description = "Indy and Indigo2 register access and host-testable device logic: MC, HPC3 SCSI and Ethernet DMA, IOC and INT3, RTC, caches, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map"
 
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+mc = { path = "../mc" }
+ioc2 = { path = "../ioc2" }
+ds1386 = { path = "../ds1386" }
+
 [lib]
 path = "src/lib.rs"
 

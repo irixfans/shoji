@@ -1,0 +1,24 @@
+[package]
+name = "ip27prom"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rebuild of SGI's IP27 CPU PROM, a function at a time, placed where SGI's functions sit"
+
+# Its own workspace: the HAL crates in ../ build for NT and the host, this one for the PROM target only.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ip27prom"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false

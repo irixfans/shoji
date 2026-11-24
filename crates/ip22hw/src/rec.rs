@@ -139,36 +139,51 @@ fn check32(addr: u32) {
     assert!(!(MC..MC + 0x1000).contains(&addr) || addr & 4 == 0, "MC register {addr:#x}: a little-endian CPU uses the even word");
 }
 
-impl Hw for Recorder {
-    fn read8(&mut self, phys: u32) -> u8 {
-        check8(phys);
-        let v = self.load(8, phys) as u8;
-        self.ops.push(Op::Read8(phys, v));
-        v
-    }
-    fn write8(&mut self, phys: u32, v: u8) {
-        check8(phys);
-        self.ops.push(Op::Write8(phys, v));
-    }
-    fn read32(&mut self, phys: u32) -> u32 {
-        check32(phys);
-        let v = match &self.eeprom {
-            Some(e) if phys == EEROM => e.read(),
-            _ => self.load(32, phys),
-        };
-        self.ops.push(Op::Read32(phys, v));
-        v
-    }
-    fn write32(&mut self, phys: u32, v: u32) {
-        check32(phys);
-        if let (Some(e), true) = (&mut self.eeprom, phys == EEROM) {
-            e.write(v);
+impl mmio::Io for Recorder {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        let phys = pa as u32;
+        match bytes {
+            1 => {
+                check8(phys);
+                let v = self.load(8, phys) as u8;
+                self.ops.push(Op::Read8(phys, v));
+                v as u64
+            }
+            4 => {
+                check32(phys);
+                let v = match &self.eeprom {
+                    Some(e) if phys == EEROM => e.read(),
+                    _ => self.load(32, phys),
+                };
+                self.ops.push(Op::Read32(phys, v));
+                v as u64
+            }
+            _ => panic!("device access width {bytes}"),
         }
-        self.ops.push(Op::Write32(phys, v));
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        let phys = pa as u32;
+        match bytes {
+            1 => {
+                check8(phys);
+                self.ops.push(Op::Write8(phys, v as u8));
+            }
+            4 => {
+                check32(phys);
+                if let (Some(e), true) = (&mut self.eeprom, phys == EEROM) {
+                    e.write(v as u32);
+                }
+                self.ops.push(Op::Write32(phys, v as u32));
+            }
+            _ => panic!("device access width {bytes}"),
+        }
     }
     fn sync(&mut self) {
         self.ops.push(Op::Sync);
     }
+}
+
+impl Hw for Recorder {
     fn ram_store32(&mut self, va: u32, v: u32) {
         self.ops.push(Op::RamStore32(va, v));
     }
@@ -221,6 +236,7 @@ impl Hw for Recorder {
 mod tests {
     use super::*;
     use crate::map::{INT3, MC};
+    use mmio::Io;
 
     #[test]
     #[should_panic(expected = "8-bit device")]

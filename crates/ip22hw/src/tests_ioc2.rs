@@ -1,0 +1,177 @@
+//! IOC and INT3 tests, over the Indy recorder, which enforces the byte-lane rules.
+
+mod ioc {
+    #[cfg(test)]
+    mod tests {
+        use ioc2::ioc::*;
+        use crate::rec::{Op, Recorder};
+
+        const SYSID_ADDR: u32 = 0x1fbd_9858;
+
+        #[test]
+        fn the_board_comes_from_bit_0_of_the_system_id() {
+            assert_eq!(Board::from_sysid(0x20), Board::Indy);
+            assert_eq!(Board::from_sysid(0x03), Board::Indigo2);
+            assert_eq!(revisions(0x6a), (3, 5));
+            assert_eq!(Board::Indy.int_base(), 0x1fbd_9880);
+            let mut r = Recorder::new();
+            r.set(8, SYSID_ADDR, 0x21);
+            assert_eq!(sysid(&mut r), 0x21);
+        }
+
+
+        #[test]
+        fn serial_output_waits_for_the_transmitter_and_writes_one_byte() {
+            let mut r = Recorder::new();
+            r.queue(8, SCC_B_CMD, 0);
+            r.set(8, SCC_B_CMD, 4);
+            scc_put(&mut r, b'x');
+            assert_eq!(r.writes8(), [(SCC_B_DATA, b'x')]);
+            assert_eq!(r.ops.iter().filter(|o| matches!(o, Op::Read8(..))).count(), 2);
+        }
+
+        #[test]
+        fn power_off_clears_the_supply_bit_and_no_interrupt_bit() {
+            let mut r = Recorder::new();
+            power_off(&mut r);
+            assert_eq!(r.writes8(), [(PANEL, 0)]);
+        }
+    }
+
+}
+
+mod int3 {
+    #[cfg(test)]
+    mod tests {
+        use ioc2::int3::*;
+        use ioc2::ioc::Board;
+        use crate::map::INT3;
+        use crate::rec::{Op, Recorder};
+
+        const L0_STAT: u32 = INT3;
+        const L0_MASK: u32 = INT3 + 4;
+        const L1_STAT: u32 = INT3 + 8;
+        const MAP_STAT: u32 = INT3 + 0x10;
+        const MAP_MASK0: u32 = INT3 + 0x14;
+
+        fn indy() -> Int3 {
+            Int3::new(Board::Indy)
+        }
+
+        #[test]
+        fn quiesce_masks_everything_by_byte_and_clears_both_timer_interrupts() {
+            let mut r = Recorder::new();
+            let e = indy().quiesce(&mut r);
+            assert_eq!(e, Enables::default());
+            let w = r.writes8();
+            assert!(w.contains(&(L0_MASK, 0)) && w.contains(&(INT3 + 0x0c, 0)) && w.contains(&(MAP_MASK0, 0)));
+            assert!(w.contains(&(INT3 + 0x20, 3)));
+            // the last write is followed by a read of the same device
+            assert!(matches!(r.ops.last(), Some(Op::Read8(a, _)) if *a == L0_MASK));
+        }
+
+        #[test]
+        fn local0_serves_the_highest_enabled_bit_and_ignores_masked_ones() {
+            let mut r = Recorder::new();
+            let e = Enables { local0: 0b0000_0110, ..Default::default() };
+            r.set(8, L0_STAT, 0b0001_1110);
+            assert_eq!(indy().local0_vector(&mut r, &e), Some(0x22));
+            // the status is read by byte: the word at that address is never touched
+            assert!(r.ops.iter().all(|o| !matches!(o, Op::Read32(..))));
+        }
+
+        #[test]
+        fn an_empty_local0_dispatch_counts_as_bit_0() {
+            let mut r = Recorder::new();
+            assert_eq!(indy().local0_vector(&mut r, &Enables::default()), Some(0x20));
+        }
+
+        #[test]
+        fn local0_bit_7_leads_to_the_mappable_status() {
+            let mut r = Recorder::new();
+            let e = Enables { local0: 0x80, map0: 0x30, ..Default::default() };
+            r.set(8, L0_STAT, 0x80);
+            r.set(8, MAP_STAT, 0x10);
+            assert_eq!(indy().local0_vector(&mut r, &e), Some(0x34));
+            r.set(8, MAP_STAT, 0x30);
+            assert_eq!(indy().local0_vector(&mut r, &e), Some(0x35));
+            // a mappable summary with nothing enabled behind it serves nothing
+            r.set(8, MAP_STAT, 0x40);
+            assert_eq!(indy().local0_vector(&mut r, &e), None);
+        }
+
+        #[test]
+        fn a_vector_is_enabled_only_in_its_own_group() {
+            let e = Enables { local0: 0b10, local1: 0b0010_0000, map0: 0x10 };
+            assert!([0x21, 0x2d, 0x34].iter().all(|&v| e.is_enabled(v)));
+            assert!([0x20, 0x22, 0x29, 0x2c, 0x35, 0x31].iter().all(|&v| !e.is_enabled(v)));
+        }
+
+        #[test]
+        fn timer_interrupts_are_read_and_cleared_by_byte() {
+            let mut r = Recorder::new();
+            r.set(8, MAP_STAT, 0b0011_0010);
+            assert_eq!(indy().timers_pending(&mut r), 0b10);
+            indy().clear_timers(&mut r, 0b10);
+            assert!(r.writes8().contains(&(INT3 + 0x20, 0b10)));
+            assert!(r.ops.iter().all(|o| !matches!(o, Op::Read32(..) | Op::Write32(..))));
+        }
+
+        #[test]
+        fn local1_serves_panel_and_ac_fail_only_when_enabled() {
+            let mut r = Recorder::new();
+            r.set(8, L1_STAT, 0b0010_0010);
+            let e = Enables { local1: 0b0000_0010, ..Default::default() };
+            assert_eq!(indy().local1_vector(&mut r, &e), Some(0x29));
+            let e = Enables { local1: 0b0010_0010, ..Default::default() };
+            assert_eq!(indy().local1_vector(&mut r, &e), Some(0x2d));
+            assert_eq!(indy().local1_vector(&mut r, &Enables::default()), None);
+        }
+
+        #[test]
+        fn enabling_a_mappable_source_also_enables_the_local0_summary_until_the_last_is_gone() {
+            let mut r = Recorder::new();
+            let mut e = Enables::default();
+            let i = indy();
+            assert!(i.enable(&mut r, &mut e, 0x34));
+            assert!(i.enable(&mut r, &mut e, 0x35));
+            assert_eq!((e.map0, e.local0), (0x30, 0x80));
+            i.disable(&mut r, &mut e, 0x34);
+            assert_eq!((e.map0, e.local0), (0x20, 0x80));
+            i.disable(&mut r, &mut e, 0x35);
+            assert_eq!((e.map0, e.local0), (0, 0));
+            assert_eq!(r.writes8().last(), Some(&(L0_MASK, 0)));
+        }
+
+        #[test]
+        fn sources_the_hal_does_not_permit_stay_masked() {
+            let mut r = Recorder::new();
+            let mut e = Enables::default();
+            for v in [0x20u8, 0x24, 0x27, 0x2c, 0x2f, 0x33, 0x36, 0x37, 0x40] {
+                assert!(!indy().enable(&mut r, &mut e, v), "{v:#x}");
+            }
+            assert!(r.ops.is_empty());
+        }
+
+        #[test]
+        fn arc_level_and_vector_select_the_hal_vector_and_irql() {
+            assert_eq!(from_arc(0, 1), Some((0x21, 3)));
+            assert_eq!(from_arc(0, 2), Some((0x22, 3)));
+            assert_eq!(from_arc(1, 1), Some((0x29, 4)));
+            assert_eq!(from_arc(2, 4), Some((0x34, 3)));
+            assert_eq!(from_arc(2, 5), Some((0x35, 3)));
+            assert_eq!(from_arc(3, 1), None);
+            assert_eq!(from_arc(0, 6), None);
+        }
+
+        #[test]
+        fn irqls_never_decrease_with_the_cpu_line() {
+            // IP2 serves local 0 and the mappable group at 3; IP3 serves local 1 at 4
+            for &(v, irql) in ENABLED.iter() {
+                let line_irql = if (0x28..0x30).contains(&v) { 4 } else { 3 };
+                assert_eq!(irql, line_irql, "{v:#x}");
+            }
+        }
+    }
+
+}

@@ -1,6 +1,6 @@
 //! The one line the HAL prints on serial channel B when phase 0 ends (design 4.1 step 5).
 use core::fmt::{self, Write};
-use ip22hw::ioc::Board;
+use ioc2::ioc::Board;
 
 pub struct Info {
     pub board: Board,

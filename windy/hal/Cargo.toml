@@ -11,6 +11,10 @@ selftest = []
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
 ip22hw = { path = "../../crates/ip22hw" }
+ds1386 = { path = "../../crates/ds1386" }
+ioc2 = { path = "../../crates/ioc2" }
+mc = { path = "../../crates/mc" }
+mmio = { path = "../../crates/mmio", default-features = false }
 
 [dev-dependencies]
 ip22hw = { path = "../../crates/ip22hw", features = ["rec"] }
