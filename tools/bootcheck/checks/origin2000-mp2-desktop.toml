@@ -1,0 +1,39 @@
+name = "origin2000-mp2-desktop"
+about = """Two-node Origin 2000, one processor per node, NT's multiprocessor kernel. The second node's memory is not given to NT, so the kernel still reports 64 MB."""
+run = "tools/bootcheck/boot origin2000-mp2-desktop"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'Hub on the other node numbered 1'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'originkbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'originkbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'originkbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"

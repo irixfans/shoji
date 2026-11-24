@@ -1,0 +1,53 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Say whether two PE images are the same program.
+
+usage: imgcmp A.dll B.dll
+
+The linker stamps each image (and a DLL's export directory) with a build time, and the header with a checksum; every other byte of a deterministic
+build matches. A crate move that changes no behaviour usually changes no code, so this is the
+cheapest evidence that it did not: exit 0 if the images differ in nothing else, 1 and the first
+differing offsets if they do.
+"""
+import struct
+import sys
+
+
+def masked(path: str) -> bytearray:
+    data = bytearray(open(path, "rb").read())
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise SystemExit(f"imgcmp: {path} is not a PE image")
+    data[pe + 8:pe + 12] = bytes(4)    # TimeDateStamp
+    data[pe + 24 + 64:pe + 24 + 68] = bytes(4)  # CheckSum
+    # a DLL's export directory carries its own time stamp
+    opt = pe + 24
+    nsec = struct.unpack_from("<H", data, pe + 6)[0]
+    rva = struct.unpack_from("<I", data, opt + 96)[0]
+    sec = opt + struct.unpack_from("<H", data, pe + 20)[0]
+    for i in range(nsec):
+        vsize, va, rawsize, raw = struct.unpack_from("<IIII", data, sec + 40 * i + 8)
+        if rva and va <= rva < va + max(vsize, rawsize):
+            at = raw + rva - va + 4
+            data[at:at + 4] = bytes(4)
+    return data
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print(__doc__.split("\n\n")[1])
+        return 2
+    a, b = masked(sys.argv[1]), masked(sys.argv[2])
+    if a == b:
+        print("imgcmp: identical apart from the time stamp and checksum")
+        return 0
+    n = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
+    print(f"imgcmp: DIFFER: sizes {len(a)} and {len(b)}, {len(n)} differing bytes, first at {[hex(i) for i in n[:8]]}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

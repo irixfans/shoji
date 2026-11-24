@@ -1,0 +1,178 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Compare a boot against a named check file.
+
+usage:
+  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]...
+  bootcheck hash IMAGE x,y,w,h
+  bootcheck png SRC DST
+
+A check file stands in for a golden transcript. It lists marker lines the serial console must
+show, in order, and for each named screenshot the SHA-256 of a pixel crop. Images are PPM (QEMU's
+screendump) or PNG (iris). `hash` prints the digest to put in a check file.
+"""
+import argparse
+import hashlib
+import pathlib
+import re
+import struct
+import sys
+import tomllib
+import zlib
+
+
+def read_image(path: pathlib.Path) -> tuple[int, int, bytes]:
+    """Width, height and packed RGB bytes of a PPM (P6) or 8-bit PNG."""
+    data = path.read_bytes()
+    if data[:2] == b"P6":
+        toks, i = [], 2
+        while len(toks) < 3:
+            while data[i:i + 1].isspace():
+                i += 1
+            if data[i:i + 1] == b"#":
+                i = data.index(b"\n", i)
+                continue
+            j = i
+            while not data[j:j + 1].isspace():
+                j += 1
+            toks.append(int(data[i:j]))
+            i = j
+        w, h, maxv = toks
+        if maxv != 255:
+            raise ValueError(f"{path}: PPM max value {maxv}")
+        return w, h, data[i + 1:i + 1 + w * h * 3]
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return _png(data, path)
+    raise ValueError(f"{path}: not a PPM or PNG")
+
+
+def _png(data: bytes, path) -> tuple[int, int, bytes]:
+    i, idat, plte = 8, b"", None
+    while i < len(data):
+        n, kind = struct.unpack(">I4s", data[i:i + 8])
+        body = data[i + 8:i + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
+        elif kind == b"PLTE":
+            plte = body
+        elif kind == b"IDAT":
+            idat += body
+        i += 12 + n
+    if depth != 8 or interlace or ctype not in (2, 3, 6):
+        raise ValueError(f"{path}: PNG depth {depth} type {ctype} interlace {interlace} unsupported")
+    bpp = {2: 3, 3: 1, 6: 4}[ctype]
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if f == 1:
+                line[x] = (line[x] + a) & 255
+            elif f == 2:
+                line[x] = (line[x] + b) & 255
+            elif f == 3:
+                line[x] = (line[x] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                line[x] = (line[x] + pr) & 255
+        rows.append(line)
+        prev = line
+    out = bytearray()
+    for line in rows:
+        if ctype == 2:
+            out += line
+        elif ctype == 6:
+            for x in range(w):
+                out += line[4 * x:4 * x + 3]
+        else:
+            for x in range(w):
+                out += plte[3 * line[x]:3 * line[x] + 3]
+    return w, h, bytes(out)
+
+
+def write_png(path: pathlib.Path, w: int, h: int, rgb: bytes) -> None:
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    raw = b"".join(b"\0" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
+    w, h, rgb = read_image(path)
+    x, y, cw, ch = crop
+    if x < 0 or y < 0 or x + cw > w or y + ch > h:
+        raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+    m = hashlib.sha256()
+    for row in range(y, y + ch):
+        m.update(rgb[(row * w + x) * 3:(row * w + x + cw) * 3])
+    return m.hexdigest()
+
+
+def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path]) -> list[str]:
+    """Problems found, empty if the boot matches."""
+    problems = []
+    text = log.read_bytes().decode("latin-1").replace("\r", "")
+    pos = 0
+    for m in check.get("marker", []):
+        found = re.compile(m["re"]).search(text, pos)
+        if not found:
+            problems.append(f"marker not found after offset {pos}: {m['re']}")
+            continue
+        pos = found.end()
+    for s in check.get("screen", []):
+        name = s["shot"]
+        if name not in shots:
+            problems.append(f"no screenshot named {name}")
+            continue
+        got = crop_hash(shots[name], s["crop"])
+        if got != s["sha256"]:
+            problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {s['sha256']}")
+    return problems
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    v = sub.add_parser("verify")
+    v.add_argument("check", type=pathlib.Path)
+    v.add_argument("--log", type=pathlib.Path, required=True)
+    v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
+    h = sub.add_parser("hash")
+    h.add_argument("image", type=pathlib.Path)
+    h.add_argument("crop", help="x,y,w,h")
+    c = sub.add_parser("png", help="convert a PPM or PNG screenshot to an RGB PNG, to commit or view")
+    c.add_argument("src", type=pathlib.Path)
+    c.add_argument("dst", type=pathlib.Path)
+    a = ap.parse_args()
+    if a.cmd == "png":
+        write_png(a.dst, *read_image(a.src))
+        return 0
+    if a.cmd == "hash":
+        print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
+        return 0
+    check = tomllib.loads(a.check.read_text())
+    shots = {}
+    for s in a.shot:
+        name, _, path = s.partition("=")
+        shots[name] = pathlib.Path(path)
+    problems = verify(check, a.log, shots)
+    for p in problems:
+        print(f"bootcheck: {check['name']}: {p}")
+    print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,21 @@
+#!/bin/bash
+# usage: stage-build WORK BUILD   Builds each port's HAL and the drivers the boot checks install, in the toolchain
+# image with the kits baked in, and copies them to BUILD/hals/PORT.dll and BUILD/drivers/*.sys (what `boot` reads).
+# build-all.sh leaves only the last HAL in out/hal, so the HALs are built one port at a time here.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=$(cd "$1" && pwd) build=$2
+export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
+mkdir -p "$build/hals" "$build/drivers"
+build=$(cd "$build" && pwd)
+ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$work" env SHOJI_NATIVE=1 "$@"; }
+[ -e "$work/kits" ] || { ctr sh -c 'ln -sfn /opt/nt/kits /w/kits; ln -sfn /opt/nt/nt4 /w/nt4'; }
+for port in origint windy windo2; do
+  ctr sh /src/$port/build.sh hal >"$build/hal-$port.log" 2>&1
+  cp "$work/out/hal/hal.dll" "$build/hals/$port.dll"
+done
+ctr sh -c 'for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh; do sh "$b"; done' >"$build/drivers.log" 2>&1
+cp "$work/out/kbd/originkbd.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" "$work/out/wdhpc3.sys" \
+  "$work/out/seeqhpc3.sys" "$build/drivers/"
+sha256sum "$build"/hals/* "$build"/drivers/*

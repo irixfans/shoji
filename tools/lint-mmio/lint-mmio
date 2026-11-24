@@ -1,0 +1,148 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Fail if a machine HAL issues raw device access.
+
+usage: lint-mmio [--update-baseline] [HAL_DIR...]
+
+A machine HAL names its chips and calls their crates; it never touches a device itself. In each HAL's
+non-test code this flags a volatile access, an inline-assembly block, and a hex literal that falls in
+the machine's device address windows. Hits already in lint-mmio.baseline are tolerated, per file and
+per kind, so the count can only go down: move the code into a chip crate, then run --update-baseline.
+"""
+import argparse
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+BASELINE = HERE / "lint-mmio.baseline"
+
+# machine HAL -> device windows [lo, hi) a literal must not fall in, outside tests
+HALS = {
+    "origint/hal": [(0x0100_0000, 0x1_0000_0000), (0x1_0000_0000, 1 << 64)],
+    "windo2/hal": [(0x1400_0000, 0x2000_0000)],
+    "windy/hal": [(0x1fa0_0000, 0x2000_0000)],
+}
+
+VOLATILE = re.compile(r"\b(?:read|write)_volatile\b")
+ASM = re.compile(r"\b(?:global_asm|asm|naked_asm)!")
+HEX = re.compile(r"\b0x([0-9a-fA-F][0-9a-fA-F_]*)")
+
+
+def strip(text: str) -> str:
+    """Drop comments, string literals and #[cfg(test)] items, keeping line numbers."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i)
+            j = n if j < 0 else j + 2
+            out.append("\n" * text.count("\n", i, j))
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j += 1
+            out.append('""' + "\n" * text.count("\n", i, j))
+            i = j
+        elif text.startswith("#[cfg(test)]", i):
+            j = text.find("{", i)
+            semi = text.find(";", i)
+            if j < 0 or (0 <= semi < j):
+                j = semi if semi >= 0 else n
+                end = j + 1
+            else:
+                depth, k = 0, j
+                while k < n:
+                    if text[k] == "{":
+                        depth += 1
+                    elif text[k] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    k += 1
+                end = k + 1
+            out.append("\n" * text.count("\n", i, end))
+            i = end
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def scan(hal: str, windows) -> dict[tuple[str, str], int]:
+    hits: dict[tuple[str, str], int] = {}
+    for path in sorted((ROOT / hal / "src").rglob("*.rs")):
+        rel = str(path.relative_to(ROOT))
+        code = strip(path.read_text())
+        for kind, rx in (("volatile", VOLATILE), ("asm", ASM)):
+            k = len(rx.findall(code))
+            if k:
+                hits[(rel, kind)] = k
+        k = 0
+        for m in HEX.finditer(code):
+            v = int(m.group(1).replace("_", ""), 16)
+            if any(lo <= v < hi for lo, hi in windows):
+                k += 1
+        if k:
+            hits[(rel, "address")] = k
+    return hits
+
+
+def read_baseline() -> dict[tuple[str, str], int]:
+    base = {}
+    if BASELINE.exists():
+        for line in BASELINE.read_text().splitlines():
+            if line.strip() and not line.startswith("#"):
+                path, kind, count = line.split()
+                base[(path, kind)] = int(count)
+    return base
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--update-baseline", action="store_true")
+    ap.add_argument("hals", nargs="*", help="HAL directories (default: every machine HAL)")
+    a = ap.parse_args()
+    hals = a.hals or list(HALS)
+    hits = {}
+    for h in hals:
+        if h not in HALS:
+            ap.error(f"{h} is not a machine HAL in this tree: {', '.join(HALS)}")
+        hits.update(scan(h, HALS[h]))
+    if a.update_baseline:
+        keep = {k: v for k, v in read_baseline().items() if not any(k[0].startswith(h + "/") for h in hals)}
+        keep.update(hits)
+        BASELINE.write_text(
+            "# lint-mmio: tolerated hits per file and kind; only ever shrinks. Run lint-mmio --update-baseline\n"
+            + "".join(f"{p} {k} {c}\n" for (p, k), c in sorted(keep.items()))
+        )
+        print(f"lint-mmio: baseline written, {sum(keep.values())} hits in {len(keep)} entries")
+        return 0
+    base = read_baseline()
+    bad = 0
+    for (path, kind), count in sorted(hits.items()):
+        allowed = base.get((path, kind), 0)
+        if count > allowed:
+            print(f"lint-mmio: {path}: {count} {kind} hits, baseline allows {allowed}")
+            bad += 1
+    for (path, kind), allowed in sorted(base.items()):
+        if any(path.startswith(h + "/") for h in hals) and hits.get((path, kind), 0) < allowed:
+            print(f"lint-mmio: note: {path} has fewer {kind} hits than its baseline; run --update-baseline")
+    total = sum(hits.values())
+    print(f"lint-mmio: {'FAILED' if bad else 'ok'} ({total} tolerated hits in {len(hals)} HAL(s))")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

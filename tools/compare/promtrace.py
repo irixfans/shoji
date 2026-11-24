@@ -50,7 +50,7 @@ RAM_DEVICES = {"r10k-staged-lines"}
 
 # Header tags of the raw traces read here: QEMU's pc-trace plugin and iris's bus
 # trace. The tag is still being settled, so every accepted spelling lives here.
-SCHEMAS = ("prom-trace-draft/0", "prom-trace-draft/1", "pc-trace/0")
+SCHEMAS = ("prom-trace-draft/0", "prom-trace-draft/1", "pc-trace/0", "iris-bus-trace/1")
 
 
 def num(s):
