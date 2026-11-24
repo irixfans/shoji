@@ -7,6 +7,7 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 |---|---|
 | `o2hw` | Every MMIO access, CACHE operation and coprocessor 0 access. One byte-order rule, a hardware backend and a recording backend for host tests |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports |
+| `video` | `gbe.sys`, the VideoPort miniport for GBE under stock `videoprt.sys` and `framebuf.dll` |
 | `smoke` | A driver that checks the generated function table by unwinding an exception through it |
 
 ## Build and test
@@ -25,6 +26,23 @@ Rust archives (LINK32 cannot read them), adds one `.pdata` object, makes the imp
 library from a generated `.def`, links with `LINK32` under Wine and fixes the header.
 Structure layouts come from bindgen over the DDK headers in the kit: nothing from the kits
 is committed.
+
+`windo2/video/build.sh` builds `gbe.sys`; install it as the hive's `jazzg364.sys` service with `bigdisk.sh`
+(`DISPLAY_SYS=`). The keyboard and mouse driver is `origint/kbd` built with `build.sh mace`
+(`o2kbd.sys`, installed over `i8042prt.sys` with `KBD_SYS=`). Run devarc built with `FEATURES=,gbe` for
+the display node and the shadow frame.
+
+## Booting from a SCSI disk
+
+`bigdisk.sh` (in `origint/guest`) builds the disk: `MINIPORT=aic78xx MINIPORT_SYS=AIC78XX.SYS`
+(the stock driver from the NT CD), `DISPLAY_SYS=gbe.sys KBD_SYS=o2kbd.sys`,
+`DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x`, and `RAMDISK_KIB=18448`: the O2's RAM disk must end
+below 32 MiB, where the model's memory ends before CRIME's banks are programmed, and the MBR carries how
+much of the disk the RAM disk holds. Attach the full image to the model with
+`DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0"`
+and run `devarc/run-qemu.py o2 ... ramdisk.img` with a devarc built `FEATURES=,gbe`. It needs the O2 model's
+scatter-gather fix (QEMU `aic-sg-20261123`). Keys and mouse go in with the monitor's `sendkey` and
+`mouse_move`; the logon screen takes `ctrl-alt-delete` and `ret`.
 
 ## Guest tests
 

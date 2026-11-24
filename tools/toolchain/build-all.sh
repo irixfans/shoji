@@ -110,7 +110,7 @@ in_hals() {
 
 in_drivers() {
   kits_ready
-  for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh; do sh "$b"; done
+  for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh /src/windo2/video/build.sh; do sh "$b"; done
 }
 
 # the first drivers, C and Rust, and the spike HAL
