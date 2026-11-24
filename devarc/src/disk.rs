@@ -44,7 +44,10 @@ pub fn init() -> bool {
             end = end.max((start + len) * 512);
         }
     }
-    *SIZE.m() = end;
+    // A disk bigger than RAM is loaded in part; the MBR's bytes 0x1b0.. say how much, so the
+    // memory map does not reserve the rest.
+    let loaded = le32(&mbr[0x1b0..]);
+    *SIZE.m() = if loaded != 0 { end.min(loaded) } else { end };
     true
 }
 

@@ -23,6 +23,7 @@ pub const SCSI_ADAPTER: u32 = 10;
 pub const MULTI_ADAPTER: u32 = 12;
 pub const DISK_CONTROLLER: u32 = 13;
 pub const SERIAL_CONTROLLER: u32 = 17;
+pub const DISPLAY_CONTROLLER: u32 = 19;
 pub const POINTER_CONTROLLER: u32 = 21;
 pub const KEYBOARD_CONTROLLER: u32 = 22;
 pub const DISK_PERIPHERAL: u32 = 25;

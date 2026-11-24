@@ -18,6 +18,11 @@ const IP27: u32 = 1;
 #[cfg(not(feature = "ip27"))]
 const IP27: u32 = 0;
 
+#[cfg(feature = "origin2000")]
+const O2K: u32 = 1;
+#[cfg(not(feature = "origin2000"))]
+const O2K: u32 = 0;
+
 global_asm!(
     ".set noreorder",
     ".section .text.reset,\"ax\"",
@@ -27,7 +32,10 @@ global_asm!(
     "  lui $8, {status}",
     "  mtc0 $8, $12",
     // IP27: a processor whose PI_CPU_NUM is not 0 parks instead of running the loader
-    // (the Hub register is read through the KX window, 0x9200_0000_0000_0000 | pa)
+    // (the Hub register is read through the KX window, 0x9200_0000_0000_0000 | pa). On the
+    // Origin 2000 every node's first processor reads 0, so only the node in slot 1 (slot
+    // identity 7 in MD_SLOTID_USTAT, the eight-processor module's first slot) runs it; $14
+    // says whether this processor is on another node.
     ".if {ip27}",
     "  .set mips3",
     "  lui $9, 0x2040",
@@ -40,6 +48,20 @@ global_asm!(
     "  ori $11, $11, 0x20",
     "  or $10, $10, $11",
     "  ld $12, 0($10)",
+    "  move $14, $0",
+    ".if {o2k}",
+    "  lui $11, 0x9200",
+    "  dsll32 $11, $11, 0",
+    "  lui $13, 0x0122",
+    "  ori $13, $13, 0x48",
+    "  or $11, $11, $13",
+    "  ld $13, 0($11)",
+    // a little-endian processor reads a Hub doubleword byte-swapped: the low byte is the top one
+    "  dsrl32 $13, $13, 24",
+    "  andi $13, $13, 7",
+    "  xori $14, $13, 7",
+    "  or $12, $12, $14",
+    ".endif",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
     "  bnez $12, secondary",
@@ -63,6 +85,39 @@ global_asm!(
     // save area and jumps there with interrupts off, in kernel mode with the FPU on.
     ".if {ip27}",
     "secondary:",
+    // On another node this processor's low 64 MiB is its own node's memory until its Hub has a
+    // node number (the master's vector write) and the cached alias (PI_CALIAS_SIZE) is off.
+    ".if {o2k}",
+    "  beqz $14, 4f",
+    "  nop",
+    "  lui $9, 0x2040",
+    "  ori $9, $9, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0160",
+    "  or $10, $10, $11",
+    "5: ld $12, 0($10)",
+    // NI_STATUS_REV_ID bits 16:8, in the swapped doubleword
+    "  dsrl32 $13, $12, 16",
+    "  andi $13, $13, 0xff",
+    "  dsrl32 $11, $12, 8",
+    "  andi $11, $11, 1",
+    "  or $13, $13, $11",
+    "  beqz $13, 5b",
+    "  nop",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0100",
+    "  ori $11, $11, 0x28",
+    "  or $10, $10, $11",
+    "  sd $0, 0($10)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  move $14, $0",
+    "4:",
+    ".endif",
     "  lui $9, 0xa000",
     "  ori $9, $9, 0x1000",
     "  lw $10, 0($9)",
@@ -106,6 +161,7 @@ global_asm!(
     ".text",
     status = const STATUS_HI,
     ip27 = const IP27,
+    o2k = const O2K,
 );
 
 #[unsafe(no_mangle)]

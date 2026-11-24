@@ -13,12 +13,17 @@ pub const RAMDISK_PHYS: u32 = 0x0400_0000;
 pub const COUNT_HZ: u32 = 90_000_000;
 /// ARC name of the RAM disk, whose partitions follow.
 pub const BOOT_DEV: &str = "multi(0)disk(0)rdisk(0)";
-/// Firmware pages that outlive the boot (none on this board).
-pub const PERMANENT_PAGES: (u32, u32) = (0, 0);
+/// Firmware pages that outlive the boot: .bss, where the restart blocks are.
+pub const PERMANENT_PAGES: (u32, u32) = (2, 4);
 pub const SHADOW_RESERVE: u32 = 0;
 
 /// Called once the tree and the environment exist.
-pub fn ready() {}
+pub fn ready() {
+    #[cfg(feature = "origin2000")]
+    if *NODE1.m() {
+        crate::p!("Hub on the other node numbered 1\n");
+    }
+}
 
 /// ARC FlushAllCaches: nothing to write back, no cache is initialised here.
 pub fn flush_caches() {}
@@ -29,6 +34,9 @@ pub fn memory_ok() -> bool {
 }
 
 const BRIDGE_PHYS: u32 = 0x0800_0000;
+const HUB_PHYS: u32 = 0x0100_0000;
+const VA_HUB: u32 = 0xc400_0000;
+const NI: u32 = VA_HUB + 0x60_0000;
 const VA_BRIDGE: u32 = 0xc200_0000;
 const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
@@ -102,9 +110,56 @@ unsafe fn hand_off_bridge() {
     wr(0x20, rd(0x20) & !SYS_END);
 }
 
+/// Hub registers are doublewords that a little-endian processor reads and writes byte-swapped.
+#[cfg(feature = "origin2000")]
+unsafe fn hub_rd(a: u32) -> u64 {
+    unsafe { crate::cpu::ld64(a).swap_bytes() }
+}
+
+#[cfg(feature = "origin2000")]
+unsafe fn hub_wr(a: u32, v: u64) {
+    unsafe { crate::cpu::sd64(a, v.swap_bytes()) }
+}
+
+/// One vector PIO operation (how firmware reaches a Hub with no node number) over route 0, the
+/// Hub across the cable. `op` 0 reads, 1 writes; `reg` is the offset in the NI block.
+#[cfg(feature = "origin2000")]
+unsafe fn vector(op: u64, reg: u64, data: u64) -> Option<u64> {
+    unsafe {
+        hub_wr(NI + 0x380, 0); // clear the status
+        hub_wr(NI + 0x208, 0); // route: the Hub on the other end of the cable
+        hub_wr(NI + 0x210, data);
+        hub_wr(NI + 0x200, reg | op); // launches
+        for _ in 0..100_000 {
+            let st = hub_rd(NI + 0x300);
+            if st >> 63 != 0 {
+                return if st & 7 == 4 { None } else { Some(hub_rd(NI + 0x310)) };
+            }
+        }
+    }
+    None
+}
+
+/// Gives the Hub on the other end of the cable node number 1 (every Hub comes up as node 0), so
+/// its processor can see this node's memory. Returns whether a Hub answered.
+#[cfg(feature = "origin2000")]
+unsafe fn number_partner() -> bool {
+    const NODE_SHIFT: u32 = 8;
+    const NODE_MASK: u64 = 0x1ff << NODE_SHIFT;
+    unsafe {
+        let Some(status) = vector(0, 0, 0) else { return false };
+        vector(1, 0, (status & !NODE_MASK) | 1 << NODE_SHIFT).is_some()
+    }
+}
+
 pub fn init() {
     unsafe {
         map_io(0, VA_BRIDGE, BRIDGE_PHYS);
+        #[cfg(feature = "origin2000")]
+        {
+            map_io(1, VA_HUB, HUB_PHYS);
+            *NODE1.m() = number_partner();
+        }
         hand_off_bridge();
         let cfg2 = 0x2_0000 + 2 * 0x1000;
         bridge32(cfg2 + 0x10, 0x1000_0000); // IOC3 BAR0
@@ -124,6 +179,10 @@ pub fn init() {
         }
     }
 }
+
+/// Set when a second node was found and numbered.
+#[cfg(feature = "origin2000")]
+static NODE1: crate::cpu::Global<bool> = crate::cpu::Global::new(false);
 
 pub fn put(b: u8) {
     unsafe {

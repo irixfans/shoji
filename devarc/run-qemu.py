@@ -71,8 +71,8 @@ def main():
                    f"o2,password-clear-input=0,rom-image={full},rom-size=524288,rom-offset=0,"
                    "rom-pad-byte=238,rom-at29c040a-protection=disabled,"
                    "rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,"
-                   "emu-id=42,processor=r5000-200mhz-1mb,x-little-endian=on",
-                   "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5", "-m", "1G",
+                   "emu-id=42,processor=r5000-200mhz-1mb",
+                   "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5,big-endian=off", "-m", "1G",
                    "-accel", "tcg,thread=single"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000

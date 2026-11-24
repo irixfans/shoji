@@ -48,7 +48,8 @@ pub fn rebuild(loaded: Option<(u32, u32)>) {
     *COUNT.m() = 0;
     let ram_end = RAM_BYTES.min(RAM_CAP) >> 12;
     let (disk_lo, disk_hi) = if disk::size() != 0 {
-        (RAMDISK_PHYS >> 12, (RAMDISK_PHYS + disk::size()).div_ceil(4096))
+        // the MBR's partitions can run past the RAM the image was loaded into
+        (RAMDISK_PHYS >> 12, (RAMDISK_PHYS + disk::size()).div_ceil(4096).min(ram_end))
     } else {
         (ram_end, ram_end)
     };
@@ -60,7 +61,9 @@ pub fn rebuild(loaded: Option<(u32, u32)>) {
         // Restart code and the pages the HAL reads stay out of NT's free memory.
         push(FIRMWARE_TEMPORARY, 2, perm_lo);
         push(FIRMWARE_PERMANENT, perm_lo, perm_hi);
-        at = perm_hi;
+        // the loader puts the kernel at the first free page, which the HAL's patch sites assume is 0x60
+        at = FIRMWARE_END_PAGE.max(perm_hi);
+        push(FIRMWARE_TEMPORARY, perm_hi, at);
     } else {
         push(FIRMWARE_TEMPORARY, 2, FIRMWARE_END_PAGE);
     }
