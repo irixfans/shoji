@@ -1,0 +1,25 @@
+; probe: one marker SCSI driver and one marker HAL
+[Disks]
+d1 = "Probe marker disk", \marker.tag, \
+
+[Defaults]
+scsi = MARKER
+computer = MARKHAL
+
+[scsi]
+MARKER = "Probe Marker SCSI Adapter", marker
+
+[Files.scsi.MARKER]
+driver = d1, marker.sys, MARKER
+
+[Config.MARKER]
+value = "", Tag, REG_DWORD, 1
+
+[HardwareIds.scsi.MARKER]
+id = "PCI\VEN_1234&DEV_5678", "MARKER"
+
+[Computer]
+MARKHAL = "Probe Marker Jazz HAL", markhal
+
+[Files.computer.MARKHAL]
+hal = d1, markhal.dll

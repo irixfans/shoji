@@ -4,6 +4,7 @@
 - Designs, in [designs/](designs/):
   - [windo2-nt-platform.md](designs/windo2-nt-platform.md): O2 (IP32), R5000
   - [windy-nt-platform.md](designs/windy-nt-platform.md): Indy and Indigo2 (IP22, IP24)
+  - [indy-firmware-handoff.md](designs/indy-firmware-handoff.md): the Indy PROM hook and what the ARC stage must provide
   - [windigo-nt-platform.md](designs/windigo-nt-platform.md): Indigo R4000 (IP20)
   - [origint-nt-platform.md](designs/origint-nt-platform.md): Origin 200, Origin 2000 and Onyx2 (IP27)
   - [ip35-nt-platform.md](designs/ip35-nt-platform.md): Origin 300 and 350, Tezro and the other IP35 machines

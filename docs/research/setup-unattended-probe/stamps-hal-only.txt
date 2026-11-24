@@ -1,0 +1,5 @@
+HAL-stamp
+0xffffffff80667088
+1 pattern found.
+DRIVER-stamp
+Pattern not found.

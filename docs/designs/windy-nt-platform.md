@@ -206,7 +206,7 @@ Indy 8-bit board variant needs different DCB writes: unknown.
 
 | `HalReturnToFirmware` | Action |
 |---|---|
-| Restart, Reboot | flush caches, read-modify-write CPUCTRL0 **`WR_ST`** (bit 16): restarts the CPU, re-reads the CPU-config EEPROM, and refresh continues so RAM stays; the spec says it resets "most of MC", so whether `MEMCFG` survives is **unknown** (MC 5.1). The hook **rewrites `MEMCFG` itself** from constants in the patch area before it reads the marker, so it holds either way. It then finds the layer's marker in a FirmwarePermanent page (not physical `0x400`, which NT overwrites and the stock PROM uses) and re-enters the layer |
+| Restart, Reboot | flush caches, read-modify-write CPUCTRL0 **`WR_ST`** (bit 16): restarts the CPU, re-reads the CPU-config EEPROM, and refresh continues so RAM stays; the spec says it resets "most of MC", so whether `MEMCFG` survives is **unknown** (MC 5.1); iris keeps it, and the hook relies on that (writing `MEMCFG` from the hook broke the stock path in iris, [hand-off](indy-firmware-handoff.md#divergences)). The hook finds the layer's marker in a FirmwarePermanent page (not physical `0x400`, which NT overwrites and the stock PROM uses) and re-enters the layer |
 | Return to PROM | CPUCTRL0 **`SIN`** (bit 9), "same effect as cycling power" (MC 5.1; the PROM re-sizes memory, so `MEMCFG` is not a question; Linux restarts this way: software expectation). The stock PROM then boots normally |
 | Halt, power down | print "safe to turn off", disable the RTC watchdog, clear the front-panel power bit in a loop (software expectation, Linux `ip22-reset.c`) |
 
@@ -367,7 +367,7 @@ layer, HAL and every miniport depend on it, so each chip has one implementation 
 |---|---|---|
 | Stock PROM | ROM, big-endian | initialises memory, MC, HPC3, SCSI, Newport; autoloads the stub from the volume header |
 | BE stub | RAM, big-endian ELF | reads the environment and tree through ARCS, stages payloads, remaps RAM, flips the CPU |
-| Reset-path patch and hook | PROM image | applied at load time; rewrites `MEMCFG`, then jumps to the layer if the hand-off marker is present, else runs the stock flip (spike: observed in iris) |
+| Reset-path patch and hook | PROM image | applied at load time by iris's hash-pinned `prom_patch` option; jumps to the layer if the hand-off marker is present, else runs the stock flip and leaves everything as the PROM had it (observed in iris; [hand-off](indy-firmware-handoff.md)) |
 | Indy layer | RAM, little-endian | ARC services, then `Execute` of `osloader` or `setupldr` |
 
 **Two disks.** The PROM reads only the SGI volume header, NT's loaders only MBR disks, and both want sector 0. So the boot disk
@@ -509,7 +509,7 @@ IP22 runs, class B and C caches, EISA, RAM above 256 MiB, a hybrid disk.
 | # | Item | Rating | Effect | What settles it |
 |---|---|---|---|---|
 | 1 | Does the MC decode a bank at base 0, and what becomes of the alias | unknown (iris: approximation) | no RAM at 6 MiB; the loader cannot run | store and load at `0x600000` after a base-0 write on an Indy (the owner has none) |
-| 2 | Hand-off on hardware: ROM patch, EEPROM write, MC re-read of its LITTLE bit on `WR_ST`, bit 17 against 18, whether `WR_ST` resets `MEMCFG` | unknown | the path is emulator-only; restart loses RAM unless the hook rewrites `MEMCFG` | hardware, or a second MC document |
+| 2 | Hand-off on hardware: ROM patch, EEPROM write, MC re-read of its LITTLE bit on `WR_ST`, bit 17 against 18, whether `WR_ST` resets `MEMCFG` | unknown | the path is emulator-only; if `WR_ST` resets `MEMCFG`, a restart finds no marker and falls to the PROM menu | hardware, or a second MC document |
 | 3 | Byte lane `+0` for a little-endian CPU on every 8-bit chip | inferred | every 8-bit register | capture on a little-endian R4x00 Indy |
 | 4 | `i8042prt` with two ports and a shared interrupt | observed (ports); inferred (shared ISRs) | fallback port driver | milestone 6 with a mouse byte |
 | 5 | Single-bank remap: stack, dirty lines, the flip routine's callees | unknown | the one-bank Indy cannot start | milestone 2 one-bank run |

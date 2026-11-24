@@ -1,0 +1,4 @@
+HAL-stamp
+DRIVER-stamp
+0xffffffff806f8088
+1 pattern found.
