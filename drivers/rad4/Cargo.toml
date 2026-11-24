@@ -1,0 +1,13 @@
+[package]
+name = "rad4-drv"
+version = "0.0.0"
+edition = "2021"
+description = "VideoPort miniport (rad4.sys) for the PsiTech RAD4, under stock videoprt.sys and framebuf.dll"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport"] }
+nt-mem = { path = "../../crates/nt-mem" }
+rad4 = { path = "../../crates/rad4" }

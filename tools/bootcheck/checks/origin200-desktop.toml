@@ -1,5 +1,5 @@
 name = "origin200-desktop"
-about = """Origin 200 (QEMU origin200), uniprocessor kernel, Jazz-made disk, ql10wnt, originfb on QEMU's VGA card in slot 5, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 800x600x16."""
+about = """Origin 200 (QEMU origin200), uniprocessor kernel, Jazz-made disk, ql10wnt, rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
 run = "tools/bootcheck/boot origin200-desktop"
 
 [[marker]]
@@ -26,11 +26,11 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 
 # the taskbar's Start button, drawn once the desktop is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"

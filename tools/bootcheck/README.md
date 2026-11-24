@@ -7,7 +7,7 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 
 | Check | Machine | Emulator |
 |---|---|---|
-| `origin200-desktop` | Origin 200, uniprocessor kernel | QEMU |
+| `origin200-desktop` | Origin 200, uniprocessor kernel, a PsiTech RAD4 under `rad4.sys` at 1280 x 1024 x 32 | QEMU |
 | `origin200-mp-desktop` | Origin 200, two processors | QEMU |
 | `origin2000-desktop` | one-node Origin 2000 | QEMU |
 | `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node | QEMU |
@@ -44,5 +44,5 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   checksum. A change that only moves code between crates should leave every HAL and driver identical.
 
 Run with `localhost/shoji-kits` as `TOOLCHAIN_IMAGE` and leave `TMPDIR` unset for the container steps,
-which makes wine segfault. QEMU's VGA card needs `vgamem_mb=1` to fit a Bridge device window. Boots
+which makes wine segfault. QEMU's VGA card (the other Origin checks' display) needs `vgamem_mb=1` to fit a Bridge device window; the RAD4's BAR2 goes through a Hub big window instead. Boots
 recorded from main are in `docs/notebooks/shared/bootcheck/`.

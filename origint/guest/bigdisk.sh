@@ -1,6 +1,8 @@
 #!/bin/sh
 # usage: bigdisk.sh INSTALLED.raw NTWKS40A.iso HAL.DLL OUTDIR [novideo]
 # MINIPORT=name MINIPORT_SYS=file installs that boot-start SCSI miniport instead of the CD's ql10wnt.
+# DISPLAY_MODE="WIDTH HEIGHT BITS HZ" is the mode that miniport starts in (the registry's DefaultSettings; default 16 bits
+# per pixel, the size the miniport picks).
 # DISPLAY_SYS=file installs that display miniport as jazzg364.sys, the service the Magnum install runs
 # with framebuf.dll, and removes every other display service as `novideo` does. The registry gains no key:
 # a hive grown by a new bin is "corrupt" to osloader.
@@ -72,7 +74,12 @@ if [ "$novideo" = novideo ]; then
 fi
 # the install's display setting is 8 bits per pixel, the miniport's mode 16 ("Invalid Display Settings" otherwise)
 if [ -n "${DISPLAY_SYS:-}" ]; then
-  printf 'cd %s\nsetval 1\nDefaultSettings.BitsPerPel\ndword:16\ncommit\n' '\ControlSet001\Hardware Profiles\0001\System\CurrentControlSet\Services\Jazzg364\Device0' | hivexsh -w "$w/system"
+  if [ -n "${DISPLAY_MODE:-}" ]; then
+    set -- $DISPLAY_MODE
+    printf 'cd %s\nsetval 4\nDefaultSettings.BitsPerPel\ndword:%s\nDefaultSettings.XResolution\ndword:%s\nDefaultSettings.YResolution\ndword:%s\nDefaultSettings.VRefresh\ndword:%s\ncommit\n' '\ControlSet001\Hardware Profiles\0001\System\CurrentControlSet\Services\Jazzg364\Device0' "$3" "$1" "$2" "$4" | hivexsh -w "$w/system"
+  else
+    printf 'cd %s\nsetval 1\nDefaultSettings.BitsPerPel\ndword:16\ncommit\n' '\ControlSet001\Hardware Profiles\0001\System\CurrentControlSet\Services\Jazzg364\Device0' | hivexsh -w "$w/system"
+  fi
 fi
 # a 50 MB paging file in place of the install's 139 MB; without one logon shows "Limited Virtual Memory"
 python3 -I - "$w/system" <<'PY'
