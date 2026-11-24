@@ -18,13 +18,13 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'originkbd: keyboard reset replies 00aafa02'
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
 
 [[marker]]
-re = 'originkbd: mouse reset replies 00aafa03'
+re = 'ioc3kbd: mouse reset replies 00aafa03'
 
 [[marker]]
-re = 'originkbd: ready'
+re = 'ioc3kbd: ready'
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]

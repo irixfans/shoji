@@ -86,6 +86,8 @@ def main() -> int:
                     help="take a QMP screendump (a .ppm name) at the end record, into --out")
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="a further launcher setting, such as ec=3 for an R5000 offering")
     a = ap.parse_args()
     if bool(a.stop_text) == bool(a.stop_ic):
         ap.error("give one of --stop-text and --stop-ic")
@@ -119,6 +121,8 @@ def main() -> int:
     for s in mc["settings"]:
         cmd += ["--set", s]
     cmd += mc["extra"]
+    for s in a.set:
+        cmd += ["--set", s]
     if a.cpu:
         cmd += ["--cpu", a.cpu]
     proc = subprocess.run(cmd, capture_output=True, text=True)

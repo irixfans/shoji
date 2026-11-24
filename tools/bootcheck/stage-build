@@ -15,7 +15,7 @@ for port in origint windy windo2; do
   ctr sh /src/$port/build.sh hal >"$build/hal-$port.log" 2>&1
   cp "$work/out/hal/hal.dll" "$build/hals/$port.dll"
 done
-ctr sh -c 'for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh; do sh "$b"; done' >"$build/drivers.log" 2>&1
-cp "$work/out/kbd/originkbd.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" "$work/out/wdhpc3.sys" \
-  "$work/out/seeqhpc3.sys" "$build/drivers/"
+ctr sh -c 'for b in /src/drivers/*/build.sh /src/origint/video/build.sh; do sh "$b"; done' >"$build/drivers.log" 2>&1
+cp "$work/out/ioc3kbd/ioc3kbd.sys" "$work/out/macekbd/macekbd.sys" "$work/out/ioc3ser/ioc3ser.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" \
+  "$work/out/wd33c93.sys" "$work/out/seeq8003.sys" "$work/out/gbe.sys" "$build/drivers/"
 sha256sum "$build"/hals/* "$build"/drivers/*

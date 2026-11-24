@@ -1,0 +1,135 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""The host side of the serial port check: a pattern file, and a run that types into an NT command window.
+
+usage:
+  serialtest pattern DIR              writes DIR/PAT.BIN (4096 bytes) and DIR/PATZ_PAD.BIN (the same, a Ctrl-Z, padding)
+  serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
+
+`run` starts origint/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
+host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE";
+seconds from the run's start) and records what the guest writes to port B in OUTDIR/b.rx, with a
+timestamp for each chunk in OUTDIR/b.stamps. Screenshots are OUTDIR/NAME.ppm. The caller's QEMU_EXTRA and
+DEVARC_* environment pass through.
+"""
+import hashlib
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+KEYS = {" ": "spc", "\n": "ret", ":": "shift-semicolon", "\\": "backslash", ".": "dot", ",": "comma", "-": "minus",
+        "=": "equal", "/": "slash", "_": "shift-minus", ">": "shift-dot"}
+KEY_GAP = 0.7  # seconds between typed characters
+
+
+def pattern() -> bytes:
+    """64 lines of 62 printable characters and a CR LF, so ASCII-mode copying leaves them alone."""
+    return b"".join(
+        f"{i:02d} {''.join(chr(0x21 + (i * 7 + j) % 94) for j in range(59))}\r\n".encode() for i in range(64))
+
+
+def keyname(c: str) -> str:
+    if c in KEYS:
+        return KEYS[c]
+    return "shift-" + c.lower() if c.isupper() else c
+
+
+def parse(script: pathlib.Path):
+    events, sends = [], []
+    for line in script.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        t, kind, arg = line.split(" ", 2)
+        t = float(t)
+        if kind == "type":
+            events += [(t + KEY_GAP * i, "sendkey " + keyname(c)) for i, c in enumerate(arg)]
+        elif kind == "key":
+            events.append((t, "sendkey " + arg))
+        elif kind == "shot":
+            events.append((t, f"screendump @OUT@/{arg}.ppm"))
+        elif kind == "host-send":
+            sends.append((t, arg))
+        else:
+            raise SystemExit(f"serialtest: unknown line {line!r}")
+    return sorted(events), sorted(sends)
+
+
+def run(script, out, qemu, flash, disk, log, secs):
+    out = pathlib.Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    events, sends = parse(pathlib.Path(script))
+    sock = out / "b.sock"
+    sock.unlink(missing_ok=True)
+    rx, stamps = bytearray(), []
+    t0 = [time.time()]
+
+    def host():
+        c, start = None, time.time()
+        while c is None and time.time() - start < 120:
+            try:
+                c = socket.socket(socket.AF_UNIX)
+                c.connect(str(sock))
+            except OSError:
+                c = None
+                time.sleep(0.2)
+        if c is None:
+            return
+        c.settimeout(0.2)
+        pending = list(sends)
+        while time.time() - t0[0] < secs + 5:
+            while pending and time.time() - t0[0] >= pending[0][0]:
+                data = pathlib.Path(pending.pop(0)[1].replace("@OUT@", str(out))).read_bytes()
+                c.sendall(data)
+                stamps.append((time.time() - t0[0], "sent", len(data)))
+            try:
+                d = c.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not d:
+                break
+            rx.extend(d)
+            stamps.append((time.time() - t0[0], "rx", len(rx)))
+
+    th = threading.Thread(target=host, daemon=True)
+    th.start()
+    env = dict(os.environ)
+    env["QEMU_EXTRA"] = f"{env.get('QEMU_EXTRA', '')} -chardev socket,id=sb,path={sock},server=on,wait=off"
+    env["DEVARC_SERIAL_B"] = "chardev:sb"
+    env["DEVARC_INPUT"] = "|".join(f"{t:.1f}:{h.replace('@OUT@', str(out))}" for t, h in events)
+    t0[0] = time.time()
+    subprocess.run(["sh", str(REPO / "origint/guest/run.sh"), qemu, flash, disk, log, str(int(secs))], env=env, check=False)
+    th.join(10)
+    (out / "b.rx").write_bytes(rx)
+    (out / "b.stamps").write_text("".join(f"{s}\n" for s in stamps))
+    print(f"serialtest: {len(rx)} bytes arrived on port B")
+
+
+def main() -> int:
+    a = sys.argv[1:]
+    if len(a) == 2 and a[0] == "pattern":
+        d = pathlib.Path(a[1])
+        d.mkdir(parents=True, exist_ok=True)
+        p = pattern()
+        (d / "PAT.BIN").write_bytes(p)
+        (d / "PATZ_PAD.BIN").write_bytes(p + b"\x1a" + b"x" * (200_000 - len(p) - 1))
+        print(hashlib.sha256(p).hexdigest())
+        return 0
+    if len(a) == 8 and a[0] == "run":
+        run(*a[1:3], *a[3:7], float(a[7]))
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

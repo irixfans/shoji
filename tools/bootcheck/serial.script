@@ -1,0 +1,40 @@
+# Keystrokes and host sends for the origin200-serial check, seconds from the run's start (see serialtest).
+# Log on, open a command window, then move the pattern file both ways over COM1 (the IOC3's port B).
+245 key ctrl-alt-delete
+268 key ret
+300 key esc
+304 key esc
+308 key esc
+312 key esc
+316 key esc
+325 key ctrl-esc
+330 key r
+334 type cmd
+342 key ret
+350 key esc
+356 shot cmd
+# NT to host at 9600 baud, then at 115200
+360 type mode com1:9600,n,8,1
+378 key ret
+383 key esc
+385 type copy d:\pat.bin com1
+408 key ret
+423 key esc
+425 type mode com1:115200,n,8,1
+448 key ret
+453 key esc
+455 type copy d:\pat.bin com1
+478 key ret
+# host to NT: the pattern, a Ctrl-Z and padding, because copy reads a whole buffer before it looks for the Ctrl-Z
+493 key esc
+495 type copy com1 d:\rx.bin
+518 key ret
+530 host-send @OUT@/PATZ_PAD.BIN
+# the read of the padding takes tens of seconds, and a command typed meanwhile loses characters when copy ends
+605 key esc
+610 type fc /b d:\rx.bin d:\pat.bin > com1
+650 key ret
+660 key esc
+662 type dir d:\rx.bin > com1
+688 key ret
+710 shot done

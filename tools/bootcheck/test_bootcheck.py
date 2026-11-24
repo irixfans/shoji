@@ -81,5 +81,82 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(len(self.run_log(log, [r"banner A", r"Version 4\.0"])), 1)
 
 
+class BlobTest(unittest.TestCase):
+    def run_blob(self, data, blob):
+        with tempfile.TemporaryDirectory() as d:
+            log, f = pathlib.Path(d) / "log", pathlib.Path(d) / "b"
+            log.write_bytes(b"")
+            f.write_bytes(data)
+            return bc.verify({"name": "t", "blob": [dict(name="p", **blob)]}, log, {}, {"p": f})
+
+    def test_a_range_matches_its_hash(self):
+        data = b"A" * 4 + b"B" * 4
+        self.assertEqual(self.run_blob(data, dict(offset=4, length=4, sha256=hashlib.sha256(b"B" * 4).hexdigest())), [])
+
+    def test_a_changed_byte_fails_the_hash(self):
+        data = b"A" * 3 + b"X" + b"B" * 4
+        self.assertEqual(len(self.run_blob(data, dict(offset=0, length=4, sha256=hashlib.sha256(b"A" * 4).hexdigest()))), 1)
+
+    def test_a_short_blob_fails(self):
+        self.assertEqual(len(self.run_blob(b"AA", dict(offset=0, length=4, sha256=hashlib.sha256(b"AA").hexdigest()))), 1)
+
+    def test_text_after_the_offset_matches_a_pattern(self):
+        self.assertEqual(self.run_blob(b"no match here, FC: no differences encountered\r\n", dict(offset=4, re=r"no differences")), [])
+        self.assertEqual(len(self.run_blob(b"differences at 0x10", dict(offset=0, re=r"no differences"))), 1)
+
+
+def tlb(cpu, idx, lo0=0, lo1=0, hi=0xc0000fff80000000, mask=0, pc=0xffffffff800ff2e4):
+    return f"mips_tlb_write cpu {cpu} idx {idx} entryhi {hi:#x} lo0 {lo0:#x} lo1 {lo1:#x} pagemask {mask:#x} pc {pc:#x}"
+
+
+HAL = dict(lo0=0x4000000000200017, lo1=1, hi=0xc0000ffff6000000, mask=0x1ffe000, pc=0xffffffff8019a57c)
+
+
+class TlbTest(unittest.TestCase):
+    def problems(self, lines, wired=5):
+        return bc.tlb_problems(bc.tlb_writes("\n".join(lines)), wired)
+
+    def boot(self, cpus=(0,)):
+        """Each processor flushes the fixed entries, then the HAL writes entry 4."""
+        out = []
+        for c in cpus:
+            out += [tlb(c, i) for i in range(8)] + [tlb(c, 4, **HAL), tlb(c, 2, lo0=0x40a8af, hi=0xc0000fffffffe000, pc=0xffffffff800fe958)]
+        return out
+
+    def test_one_entry_per_processor_passes(self):
+        self.assertEqual(self.problems(self.boot()), [])
+        self.assertEqual(self.problems(self.boot((0, 1))), [])
+
+    def test_trace_prefix_is_ignored(self):
+        self.assertEqual(self.problems(["12345@0.5:" + line for line in self.boot()]), [])
+
+    def test_a_missing_entry_on_the_second_processor_fails(self):
+        lines = self.boot() + [tlb(1, i) for i in range(8)]
+        self.assertTrue(any("cpu 1" in p for p in self.problems(lines)))
+
+    def test_a_flush_of_the_fixed_entries_after_the_hal_wrote_them_fails(self):
+        lines = self.boot() + [tlb(0, i) for i in range(5)]
+        self.assertTrue(any("no HAL entry after its last flush" in p for p in self.problems(lines)))
+
+    def test_a_kernel_write_into_a_hal_index_fails(self):
+        lines = self.boot() + [tlb(0, 4, lo0=0x40a8af, pc=0xffffffff80111208)]
+        self.assertTrue(any("index 4 written after" in p for p in self.problems(lines)))
+
+    def test_a_hal_write_below_index_4_fails(self):
+        lines = self.boot() + [tlb(0, 3, **HAL)]
+        self.assertTrue(any("below index 4" in p for p in self.problems(lines)))
+
+    def test_the_budget_is_checked(self):
+        self.assertTrue(any("budget" in p for p in self.problems(self.boot(), wired=6)))
+
+    def test_entries_that_differ_between_processors_fail(self):
+        other = dict(HAL, hi=0xc0000ffff8000000)
+        lines = self.boot() + [tlb(1, i) for i in range(8)] + [tlb(1, 4, **other)]
+        self.assertTrue(any("different HAL entries" in p for p in self.problems(lines)))
+
+    def test_a_trace_with_no_hal_entry_fails(self):
+        self.assertEqual(self.problems([tlb(0, i) for i in range(8)]), ["no HAL wired entry was written"])
+
+
 if __name__ == "__main__":
     unittest.main()

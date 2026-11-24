@@ -6,13 +6,17 @@
 """Compare a boot against a named check file.
 
 usage:
-  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]...
+  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]...
   bootcheck hash IMAGE x,y,w,h
   bootcheck png SRC DST
+  bootcheck tlb TRACE --wired N [--user-device FILE]
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
-show, in order, and for each named screenshot the SHA-256 of a pixel crop. Images are PPM (QEMU's
-screendump) or PNG (iris). `hash` prints the digest to put in a check file.
+show, in order, and for each named screenshot the SHA-256 of a pixel crop. A named blob is bytes a host
+captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
+must match after `offset`. Images are PPM (QEMU's
+screendump) or PNG (iris). `hash` prints the digest to put in a check file. `tlb` checks the HAL's wired TLB
+entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`).
 """
 import argparse
 import hashlib
@@ -120,7 +124,7 @@ def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
     return m.hexdigest()
 
 
-def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path]) -> list[str]:
+def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None) -> list[str]:
     """Problems found, empty if the boot matches."""
     problems = []
     text = log.read_bytes().decode("latin-1").replace("\r", "")
@@ -139,6 +143,87 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path]) -> li
         got = crop_hash(shots[name], s["crop"])
         if got != s["sha256"]:
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {s['sha256']}")
+    for b in check.get("blob", []):
+        name = b["name"]
+        if name not in (blobs or {}):
+            problems.append(f"no blob named {name}")
+            continue
+        data = blobs[name].read_bytes()[b.get("offset", 0):]
+        if "sha256" in b:
+            got = hashlib.sha256(data[:b["length"]]).hexdigest()
+            if len(data) < b["length"] or got != b["sha256"]:
+                problems.append(f"blob {name} bytes {b.get('offset', 0)}+{b['length']}: hash {got} of {min(len(data), b['length'])} bytes, check file has {b['sha256']}")
+        elif not re.search(b["re"], data.decode("latin-1")):
+            problems.append(f"blob {name} after offset {b.get('offset', 0)}: no match for {b['re']}")
+    return problems
+
+
+TLB_LINE = re.compile(
+    r"mips_tlb_write cpu (\d+) idx (\d+) entryhi (0x[0-9a-f]+) lo0 (0x[0-9a-f]+) lo1 (0x[0-9a-f]+) pagemask (0x[0-9a-f]+) pc (0x[0-9a-f]+)")
+FIRST_HAL_ENTRY = 4
+KSEG1 = 0xffff_ffff_a000_0000
+IO_ATTRIBUTE = 1  # EntryLo bits 63:62, which no 32-bit PTE can carry: only the HAL's entries have them
+
+
+def tlb_writes(text: str) -> list[dict]:
+    out = []
+    for line in text.splitlines():
+        m = TLB_LINE.search(line)
+        if m:
+            cpu, idx = int(m[1]), int(m[2])
+            hi, lo0, lo1, mask, pc = (int(m[i], 16) for i in range(3, 8))
+            out.append(dict(cpu=cpu, idx=idx, hi=hi, lo0=lo0, lo1=lo1, mask=mask, pc=pc))
+    return out
+
+
+def is_hal_entry(w: dict) -> bool:
+    return w["idx"] >= FIRST_HAL_ENTRY and (w["lo0"] >> 62 == IO_ATTRIBUTE or w["lo1"] >> 62 == IO_ATTRIBUTE)
+
+
+def is_flush(w: dict) -> bool:
+    """KiFlushFixedTb's write: both halves invalid and empty."""
+    return w["lo0"] == 0 and w["lo1"] == 0 and w["mask"] == 0
+
+
+def tlb_problems(writes: list[dict], wired: int) -> list[str]:
+    """The wired-entry rules of the patch-free HAL, over a trace of the writes to indices below 8 (the HAL
+    entries and the page-flush window sit there; the random entries above are not needed).
+
+    - the HAL's entries (I/O attribute, index 4 or above) are written on every processor that writes anything,
+      and the highest index is `wired - 1`;
+    - after a processor's last flush of the fixed entries, nothing but the HAL writes a HAL index
+      (the page-flush window is above them, at the Wired index) and the HAL's entries have been written;
+    - the HAL writes no index below 4 (the firmware before the kernel runs is not the HAL);
+    - every processor holds the same HAL entries.
+    """
+    problems = []
+    cpus = sorted({w["cpu"] for w in writes})
+    hal = [w for w in writes if is_hal_entry(w)]
+    if not hal:
+        return ["no HAL wired entry was written"]
+    for w in writes:
+        if w["idx"] < FIRST_HAL_ENTRY and (w["lo0"] >> 62 == IO_ATTRIBUTE or w["lo1"] >> 62 == IO_ATTRIBUTE) and w["pc"] < KSEG1:
+            problems.append(f"cpu {w['cpu']}: a write below index {FIRST_HAL_ENTRY} carries the I/O attribute (pc {w['pc']:#x})")
+    top = max(w["idx"] for w in hal)
+    if top != wired - 1:
+        problems.append(f"the HAL's highest entry is {top}, the budget is Wired = {wired}")
+    sets = {}
+    for cpu in cpus:
+        mine = [w for w in writes if w["cpu"] == cpu]
+        flushes = [i for i, w in enumerate(mine) if w["idx"] < wired and is_flush(w)]
+        last = flushes[-1] if flushes else -1
+        after = mine[last + 1:]
+        entries = {(w["idx"], w["hi"], w["lo0"], w["lo1"], w["mask"]) for w in after if is_hal_entry(w)}
+        if not entries:
+            problems.append(f"cpu {cpu}: no HAL entry after its last flush of the fixed entries")
+        for w in after:
+            if FIRST_HAL_ENTRY <= w["idx"] < wired and not is_hal_entry(w):
+                problems.append(f"cpu {cpu}: index {w['idx']} written after the HAL's entries, not by the HAL (pc {w['pc']:#x})")
+        sets[cpu] = entries
+    first = sets[cpus[0]]
+    for cpu in cpus[1:]:
+        if sets[cpu] != first:
+            problems.append(f"cpu {cpu} holds different HAL entries from cpu {cpus[0]}")
     return problems
 
 
@@ -149,9 +234,14 @@ def main() -> int:
     v.add_argument("check", type=pathlib.Path)
     v.add_argument("--log", type=pathlib.Path, required=True)
     v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
+    v.add_argument("--blob", action="append", default=[], metavar="NAME=FILE")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
+    t = sub.add_parser("tlb", help="check the HAL's wired entries against a mips_tlb_write trace")
+    t.add_argument("trace", type=pathlib.Path)
+    t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
+    t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
     c = sub.add_parser("png", help="convert a PPM or PNG screenshot to an RGB PNG, to commit or view")
     c.add_argument("src", type=pathlib.Path)
     c.add_argument("dst", type=pathlib.Path)
@@ -159,6 +249,16 @@ def main() -> int:
     if a.cmd == "png":
         write_png(a.dst, *read_image(a.src))
         return 0
+    if a.cmd == "tlb":
+        writes = tlb_writes(a.trace.read_text())
+        problems = tlb_problems(writes, a.wired)
+        if a.user_device and a.user_device.read_text().strip():
+            n = len(a.user_device.read_text().splitlines())
+            problems.append(f"{n} write(s) map a user address to a device page: a user-mode device mapping was made")
+        for p in problems:
+            print(f"bootcheck: tlb: {p}")
+        print(f"bootcheck: tlb: {'FAILED' if problems else 'ok'} ({len(writes)} writes, cpus {sorted({w['cpu'] for w in writes})})")
+        return 1 if problems else 0
     if a.cmd == "hash":
         print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
         return 0
@@ -167,7 +267,8 @@ def main() -> int:
     for s in a.shot:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
-    problems = verify(check, a.log, shots)
+    blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
+    problems = verify(check, a.log, shots, blobs)
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
     print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")

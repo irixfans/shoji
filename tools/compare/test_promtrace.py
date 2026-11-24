@@ -23,7 +23,7 @@ class Origin200Waits(unittest.TestCase):
 
     def setUp(self):
         p.set_profile("origin200")
-        self.addCleanup(lambda: (p.PROFILE.update(group=False, rt=None), setattr(p, "TIME_REGS", p.O2_TIME)))
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, rt=None, slack=0), setattr(p, "TIME_REGS", p.O2_TIME)))
 
     def loop(self, n, start):
         recs = []
@@ -42,6 +42,11 @@ class Origin200Waits(unittest.TestCase):
         b = reqs(self.loop(3, 100) + [io("w", "0x20", "0x1")])
         self.assertFalse(p.same(a[0], b[0]))
 
+    def test_a_wait_a_few_ticks_short_is_inside_the_slack(self):
+        a = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])     # 96 ticks from first to last read
+        b = reqs(self.loop(8, 100) + [io("w", "0x20", "0x1")])     # 84: 12 short of stock's
+        self.assertTrue(p.same(a[0], b[0]))
+
     def test_a_stored_copy_of_the_counter_compares_as_the_counter(self):
         def run(now):
             recs = [io("r", "0x20001030100", hex(now), w=8),
@@ -50,6 +55,38 @@ class Origin200Waits(unittest.TestCase):
             return list(p.ram_stores(recs, whole_run=True))
         self.assertEqual(run(0x65e37), run(0x65e44))
         self.assertEqual(run(0x65e37)[1], (8, 0x103950, 0x1234))
+
+    def test_a_stored_code_address_compares_as_the_function_holding_it(self):
+        p.FUNCTIONS[:] = [0x0, 0x800, 0x2000]
+        self.addCleanup(p.FUNCTIONS.clear)
+        def run(v):
+            return list(p.ram_stores([{"k": "ram", "d": "w", "pa": "0x103000", "v": hex(v), "w": 8, "n": 1}], whole_run=True))
+        base = 0xC00000001FC00000
+        self.assertEqual(run(base + 0x2010), run(base + 0x2044))
+        self.assertNotEqual(run(base + 0x2010), run(base + 0x1fc0))
+        self.assertEqual(run(0x1234), [(8, 0x103000, 0x1234)])
+
+    def test_stores_issued_by_a_listed_function_are_not_compared(self):
+        recs = [{"k": "ram", "d": "w", "pa": "0x103000", "v": "0x5", "w": 8, "n": 1, "pc": "0xc00000001fc5ad90"},
+                {"k": "ram", "d": "w", "pa": "0x103008", "v": "0x6", "w": 8, "n": 2, "pc": "0xc00000001fc01000"}]
+        self.assertEqual(list(p.ram_stores(recs, whole_run=True, skip_pcs=[(0x5ad88, 0x5ae10)])),
+                         [(8, 0x103008, 6)])
+
+    def test_a_stored_address_in_the_overflow_tail_compares_as_its_function(self):
+        p.FUNCTIONS[:] = [0x0, 0x2000]
+        p.OVERFLOW[:] = [(0xdde00, 0xde000, 0x2000)]
+        self.addCleanup(p.FUNCTIONS.clear)
+        self.addCleanup(p.OVERFLOW.clear)
+        base = 0xC00000001FC00000
+        self.assertEqual(p.code_token(base + 0xdde40), p.code_token(base + 0x2088))
+
+    def test_a_listed_write_compares_without_its_value(self):
+        def run(v):
+            rec = io("w", "0x10010000000", v, w=8, pc="0xc00000001fc0a830")
+            return list(p.requests(p.mask_values([rec], [(0x10010000000, 0xa6dc, 0xa888)])))
+        self.assertTrue(p.same(run("0xf")[0], run("0xf0")[0]))
+        other = io("w", "0x10010000000", "0xf", w=8, pc="0xc00000001fc01000")
+        self.assertEqual(list(p.mask_values([other], [(0x10010000000, 0xa6dc, 0xa888)]))[0]["v"], "0xf")
 
     def test_the_console_is_the_iocs_data_register(self):
         recs = [io("w", "0x20008620178", "0x49", w=1), io("w", "0x20008620170", "0x49", w=1)]
@@ -70,6 +107,16 @@ class Requests(unittest.TestCase):
     def test_the_cache_attribute_is_part_of_the_request(self):
         a = reqs([io("w", "0x20", "0x3", va="0xa0000020")])[0]
         self.assertFalse(p.same(a, reqs([io("w", "0x20", "0x3", va="0x80000020")])[0]))
+
+    def test_unnamed_io_in_a_lowio_range_is_ram_traffic(self):
+        low = io("w", "0x1014", "0x3", dev="")
+        try:
+            p.LOW_IO[:] = [(0, 0x2000)]
+            self.assertEqual(reqs([low]), [])
+            self.assertEqual(len(reqs([io("w", "0x1014", "0x3", dev="uart")])), 1)
+        finally:
+            p.LOW_IO[:] = []
+        self.assertEqual(len(reqs([low])), 1)
 
     def test_pc_count_and_device_are_not_compared(self):
         a = reqs([io("w", "0x20", "0x3", pc="0x1", n=1, ic=5, dev="x")])[0]

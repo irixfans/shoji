@@ -46,6 +46,15 @@ class Overlay(unittest.TestCase):
         rc, out = self.run_overlay([(".text.k1.fn_00020", 0xffffffffbfc00020, b"\x22" * 8)])
         self.assertEqual((rc, out[0x20:0x28]), (0, b"\x22" * 8))
 
+    def test_an_overflow_function_sits_in_the_tail_behind_a_jump(self):
+        stock = bytes([0xaa]) * 0xdddd0
+        rc, out = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001fcdde00, b"\x44" * 12)], stock)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0xdddd0:0xdde00], b"\xff" * 0x30)
+        self.assertEqual(out[0x20:0x24], struct.pack(">I", 2 << 26 | 0xfcdde00 >> 2))
+        self.assertEqual(out[0x24:0x28], bytes(4))
+        self.assertEqual(out[0xdde00:0xdde0c], b"\x44" * 12)
+
     def test_a_function_that_does_not_fit_is_refused(self):
         rc, _ = self.run_overlay([(".text.fn_00020", 0xc00000001fc00020, b"\x33" * 12)])
         self.assertEqual(rc, 1)

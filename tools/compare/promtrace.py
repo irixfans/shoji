@@ -23,6 +23,7 @@ average read-to-read interval. Values read from other registers are not
 compared. The divergence list (--allow) names deliberate differences.
 """
 import argparse
+import bisect
 import collections
 import hashlib
 import json
@@ -45,8 +46,45 @@ O2_TIME = [(0x14000038, 0x14000038), (0x1F340000, 0x1F340000)] + [
 IP27_TIME = [(0x20001030100,) * 2, (0x20001a20000,) * 2, (0x20001a20008,) * 2]
 IP27_RT_COUNTER = 0x20001030100
 IP27_UART_TX_PA = 0x20008620178
-PROFILE = {"group": False, "rt": None}
+# A wait that runs to a deadline measured from an earlier stamp starts later or sooner by however many
+# instructions the build ran in between: one counter tick is about 100 instructions on the model.
+IP27_WAIT_SLACK = 16
+PROFILE = {"group": False, "rt": None, "slack": 0}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
+CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
+OVERFLOW = []       # (lo, hi, function offset) of functions that sit in the flash tail (--ovf-map)
+FUNCTIONS = []      # sorted function start offsets of the PROM, for the origin200 profile (--functions)
+FN_TOKEN = 0x7F00000000000000
+
+
+def load_functions(path):
+    for line in pathlib.Path(path).read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            FUNCTIONS.append(int(line.split()[0], 16))
+    FUNCTIONS.sort()
+
+
+def load_overflow(path):
+    for line in pathlib.Path(path).read_text().splitlines():
+        if line.strip():
+            lo, hi, off = (int(x, 16) for x in line.split())
+            OVERFLOW.append((lo, hi, off))
+
+
+def code_token(v):
+    """A stored code address (a return address, a function pointer) as the function holding it: SGI's
+    build and ours put different instructions at different offsets inside one function, but the function
+    is the same. Anything that is not a PROM code address is returned unchanged."""
+    if not FUNCTIONS:
+        return v
+    for base in CODE_ALIASES:
+        for lo, hi, off in OVERFLOW:
+            if base + lo <= v < base + hi:
+                return FN_TOKEN | off
+        if base <= v < base + 0x78000:
+            i = bisect.bisect_right(FUNCTIONS, v - base) - 1
+            return FN_TOKEN | FUNCTIONS[i] if i >= 0 else v
+    return v
 
 
 def set_profile(name):
@@ -55,7 +93,7 @@ def set_profile(name):
     if name == "origin200":
         UART_TX_PA = IP27_UART_TX_PA
         TIME_REGS = IP27_TIME
-        PROFILE.update(group=True, rt=IP27_RT_COUNTER)
+        PROFILE.update(group=True, rt=IP27_RT_COUNTER, slack=IP27_WAIT_SLACK)
 
 
 # What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
@@ -66,6 +104,19 @@ O2_IDLE_POLLS = {0x1F320018, 0x1F320038, 0x1F3A0C07, 0x14000038, 0x1F340000}
 # Regions that stand in for RAM: the R10000 model serves the cache-resident
 # stack as a device, so its loads and stores are RAM traffic, not requests.
 RAM_DEVICES = {"r10k-staged-lines"}
+# Physical ranges (from `lowio` lines of the divergence list) where unnamed io records are RAM too: the R5000
+# offering serves the early low page that way.
+LOW_IO = []
+
+
+def is_ram_io(rec):
+    """An io record that is RAM traffic: a staged-lines device or an unnamed record in a `lowio` range."""
+    if rec.get("dev") in RAM_DEVICES:
+        return True
+    if rec.get("dev", "") == "" and LOW_IO and "pa" in rec:
+        pa = num(rec["pa"])
+        return any(lo <= pa < hi for lo, hi in LOW_IO)
+    return False
 
 # Header tags of the raw traces read here: QEMU's pc-trace plugin and iris's bus
 # trace. The tag is still being settled, so every accepted spelling lives here.
@@ -158,7 +209,7 @@ def requests(records, time_regs=None):
 
     for rec in records:
         k, pc, n = rec["k"], num(rec.get("pc", 0)), rec.get("n")
-        if k == "io" and rec.get("dev") in RAM_DEVICES:
+        if k == "io" and is_ram_io(rec):
             continue
         timed = None
         if k == "io" and rec["d"] == "r":
@@ -278,7 +329,7 @@ def same(stock, ours):
     if not agree(stock.key, ours.key):
         return False
     if stock.wait and ours.wait:
-        return ours.wait[0] >= stock.wait[0] - stock.wait[1]
+        return ours.wait[0] >= stock.wait[0] - max(stock.wait[1], PROFILE["slack"])
     return True
 
 
@@ -308,13 +359,15 @@ def fold_stores(stores):
 FIRMWARE = (0x81000000, 0x82000000)
 
 
-def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False):
+def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=()):
     """RAM stores from reset up to the first block outside `window`, with
     `until_firmware` up to the first block of the firmware, or with `whole_run`
     to the end."""
     lo, hi = window
     rt, last_rt = PROFILE["rt"], None
     for rec in records:
+        if skip_pcs and rec["k"] == "ram" and any(lo <= num(rec["pc"]) & 0xFFFFF < hi for lo, hi in skip_pcs):
+            continue
         if rt is not None and rec["k"] == "io" and rec["d"] == "r" and num(rec["pa"]) == rt:
             last_rt = num(rec.get("last", rec["v"]))
         if rec["k"] == "tb" and not whole_run:
@@ -322,11 +375,11 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False):
             if (FIRMWARE[0] <= va < FIRMWARE[1]) if until_firmware else not lo <= va < hi:
                 return
         if rec["d" if "d" in rec else "k"] == "w" and (
-                rec["k"] == "ram" or rec["k"] == "io" and rec.get("dev") in RAM_DEVICES):
+                rec["k"] == "ram" or rec["k"] == "io" and is_ram_io(rec)):
             v = num(rec["v"])
             # A store of the value the real-time counter just returned holds a time, which moves with
             # the instruction count of the build under test: compare it as "the counter's value".
-            yield rec["w"], num(rec["pa"]), RT_VALUE if v and v == last_rt else v
+            yield rec["w"], num(rec["pa"]), RT_VALUE if v and v == last_rt else code_token(v)
 
 
 def console(records):
@@ -350,6 +403,38 @@ def load_allow(path, whole_run=False):
         if f and (f[0] == "ram" or f[0] == "ramfw" and whole_run):
             allow.append((int(f[1], 0), int(f[2], 0)))
     return allow
+
+
+def load_ramfn(path):
+    """`ramfn LO HI REASON...` lines: flash offsets of code whose RAM stores are not compared, for a
+    function that stores a time it computed from the counter (the value follows the build's instruction
+    count). SGI's functions and ours sit at the same offsets, so one range names both."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "ramfn":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def load_reqval(path):
+    """`reqval PA PCLO PCHI REASON...` lines: the value of a write to physical address PA issued from
+    flash offsets [PCLO, PCHI) is not compared. For a value SGI's code takes from a stack word it never
+    wrote, which compiled Rust cannot reproduce; the write itself, its place and width still are."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 4)
+        if f and f[0] == "reqval":
+            out.append((int(f[1], 0), int(f[2], 0), int(f[3], 0)))
+    return out
+
+
+def mask_values(records, rules):
+    for rec in records:
+        if rules and rec["k"] == "io" and rec["d"] == "w" and any(
+                num(rec["pa"]) == pa and lo <= num(rec["pc"]) & 0xFFFFF < hi for pa, lo, hi in rules):
+            rec = dict(rec, v="0x0")
+        yield rec
 
 
 def load_skips(path):
@@ -393,13 +478,25 @@ def drop_allowed(stores, allow):
     return [s for s in stores if not any(a <= s[1] and s[1] + s[0] <= b for a, b in allow)]
 
 
+def load_lowio(path):
+    """`lowio LO HI REASON` lines: physical ranges where unnamed io records stand in for RAM."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "lowio":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
 def cmd_diff(args):
     status = 0
     cut = until_outside if args.to_post1 else (lambda r: r)
     skips = load_skips(args.allow) if args.allow else ([], [])
+    LOW_IO[:] = load_lowio(args.allow) if args.allow else []
     tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
-    a = fold_polls(requests(cut(drop_skipped(tail(raw(args.stock)), skips))))
-    b = fold_polls(requests(cut(tail(raw(args.ours)))))
+    rules = load_reqval(args.allow) if args.allow else []
+    a = fold_polls(requests(cut(drop_skipped(tail(mask_values(raw(args.stock), rules)), skips))))
+    b = fold_polls(requests(cut(tail(mask_values(raw(args.ours), rules)))))
     seen = collections.deque(maxlen=4)
     n, bad = 0, 0
     diag = 0
@@ -426,9 +523,10 @@ def cmd_diff(args):
 
     if args.ram:
         allow = load_allow(args.allow, args.whole_run) if args.allow else []
+        skip_pcs = load_ramfn(args.allow) if args.allow else []
         def kept(path):
             every = list(ram_stores(drop_skipped(raw(path), skips) if path == args.stock else raw(path),
-                                    until_firmware=args.to_firmware, whole_run=args.whole_run))
+                                    until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs))
             return len(every), list(fold_stores(drop_allowed(every, allow)))
         na, ka = kept(args.stock)
         nb, kb = kept(args.ours)
@@ -567,6 +665,10 @@ def cmd_refs(args):
 def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--functions", help="origin200: the rebuild's functions.txt, so a stored code address "
+                   "compares as the function it lies in")
+    p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
+                   "compares as the function it stands for")
     p.add_argument("--machine", default="o2", choices=("o2", "origin200"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -614,6 +716,10 @@ def main():
     s.set_defaults(fn=cmd_refs)
     args = p.parse_args()
     set_profile(args.machine)
+    if args.functions:
+        load_functions(args.functions)
+    if args.ovf_map:
+        load_overflow(args.ovf_map)
     sys.exit(args.fn(args) or 0)
 
 

@@ -6,14 +6,17 @@
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
 stock function's whole range is cleared to zero words first, then ours is written at the start, and ours
-must fit. Other loadable sections (`.rodata*`) are written at their address's flash offset (its low 20
-bits). OUT.bin is the stock payload with those changes, the same length. A report of what was replaced
-goes to stdout. Nothing of SGI's is read except STOCK.bin.
+must fit. A `.text.ovf.fn_<offset>` section is a function that did not fit: it sits in the flash tail and a
+jump written at SGI's address (the rest of the range cleared) enters it. Other loadable sections (`.rodata*`) are written at their address's flash offset (its low 20
+bits). OUT.bin is the stock payload with those changes; it grows (erased bytes) only to reach the flash tail. A report of what was replaced
+goes to stdout, and OUT.bin.ovf lists the flash ranges of overflow functions with the offset of
+the function each stands for. Nothing of SGI's is read except STOCK.bin.
 """
 import struct
 import sys
 
 FLASH_MASK = 0xFFFFF
+TAIL_END = 0xE0000      # the environment sectors start here
 
 
 def sections(elf):
@@ -36,6 +39,12 @@ def sections(elf):
     return out
 
 
+def grow(stock, end):
+    """Extend the payload with erased flash up to `end`: the tail past SGI's payload is free space."""
+    if len(stock) < end:
+        stock.extend(b"\xff" * (end - len(stock)))
+
+
 def function_sizes(path):
     sizes = {}
     for line in open(path):
@@ -54,9 +63,23 @@ def main(argv):
     sizes = function_sizes(argv[3])
     errors = []
     replaced = []
+    overflow = []       # (start, end, function offset) of each overflow function
+    later = []
     for name, addr, data in sections(elf):
         flash = addr & FLASH_MASK
-        if ".fn_" in name:
+        if ".ovf.fn_" in name:
+            # Larger than SGI's function: ours sits in free flash (the tail, or the cleared remains of
+            # rebuilt functions) and a jump at SGI's address enters it. Written after everything else.
+            fn = "fn_" + name.rsplit("fn_", 1)[1]
+            if fn not in sizes:
+                errors.append("%s: no such function in the list" % name)
+            elif sizes[fn][1] < 8:
+                errors.append("%s: SGI's function has no room for the jump" % name)
+            elif flash + len(data) > TAIL_END:
+                errors.append("%s: runs past the flash tail" % name)
+            else:
+                later.append((name, fn, addr, data))
+        elif ".fn_" in name:
             fn = "fn_" + name.rsplit("fn_", 1)[1]
             if fn not in sizes:
                 errors.append("%s: no such function in the list" % name)
@@ -71,18 +94,33 @@ def main(argv):
                 stock[off:off + len(data)] = data
                 replaced.append((fn, len(data), size))
         elif name.startswith(".rodata"):
-            if flash + len(data) > len(stock):
-                errors.append("%s: runs past the end of the payload" % name)
+            if flash + len(data) > TAIL_END:
+                errors.append("%s: runs past the flash tail" % name)
             else:
+                grow(stock, flash + len(data))
                 stock[flash:flash + len(data)] = data
                 replaced.append((name, len(data), None))
         else:
             errors.append("%s: not a section the overlay places" % name)
+    for name, fn, addr, data in later:
+        off, size = sizes[fn]
+        stock[off:off + size] = bytes(size)
+    for name, fn, addr, data in later:
+        off, size = sizes[fn]
+        flash = addr & FLASH_MASK
+        stock[off:off + 4] = struct.pack(">I", 2 << 26 | (addr & 0x0FFFFFFF) >> 2)
+        grow(stock, flash + len(data))
+        stock[flash:flash + len(data)] = data
+        replaced.append((fn, len(data), size))
+        overflow.append((flash, flash + len(data), off))
     for e in errors:
         print("overlay: " + e, file=sys.stderr)
     if errors:
         return 1
     open(argv[4], "wb").write(stock)
+    with open(argv[4] + ".ovf", "w") as f:       # for the comparer: code in the tail stands for its function
+        for lo, hi, off in sorted(overflow):
+            f.write("%#x %#x %#x\n" % (lo, hi, off))
     fns = [r for r in replaced if r[2] is not None]
     print("overlay: %d functions replaced (%d of SGI's bytes cleared, %d written)" %
           (len(fns), sum(r[2] for r in fns), sum(r[1] for r in fns)))

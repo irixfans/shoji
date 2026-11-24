@@ -1,0 +1,51 @@
+name = "origin200-serial"
+about = """Origin 200 (QEMU origin200), uniprocessor kernel, Jazz-made disk, ioc3ser.sys in place of serial.sys, with the IOC3's port B on a host socket. NT's own mode and copy commands move a 4 KiB pattern file to the host at 9600 and at 115200 baud and read it back from the host; fc says the copy is identical. Port B is COM1; port A stays the HAL's console. The model does not pace its transmitter, so a transfer takes a fraction of a second at either rate, and the rate is shown by the divisor writes in the QEMU trace."""
+run = "tools/bootcheck/boot origin200-serial"
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address'
+
+[[marker]]
+re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+# what the guest wrote to port B: the pattern at 9600, the pattern at 115200, then fc's and dir's output
+[[blob]]
+name = "com1"
+offset = 0
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 4096
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 8192
+re = 'FC: no differences encountered'
+
+[[blob]]
+name = "com1"
+offset = 8192
+re = '4,096 rx\.bin'
+
+# the divisors the driver wrote: 460800 / 9600 = 48 (0x30), 460800 / 115200 = 4, and the pre-divider 6
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x30'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x04'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 7 <- 0x06'
