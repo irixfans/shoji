@@ -132,3 +132,5 @@ Not run before the banner: `fn_05ea8` with bit 0 set; `fn_05ef8` for a nonzero s
 SGI's, so as unverified as SGI's code); `fn_06430` with a negative value and `fn_06220` with a null string (Unicorn covers the first, not
 the second). Registers a Rust helper leaves other than `v0` differ from SGI's; a caller that relied on them would diverge (none does in
 the banner run).
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_05ea8` with bit 0 of the flags word set, on both sides of its comparison with 5 (the helper returns 4 and 5); `fn_06430` with negative values in bases 10 and 16, including the most negative; `fn_06220` with a null string for positive, negative and short widths and with a length cap. All match SGI's requests, calls and output buffers. `fn_05ef8`'s nonzero-slice path and `fn_05f40` past its first test stay read-only.

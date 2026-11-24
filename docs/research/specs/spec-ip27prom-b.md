@@ -106,6 +106,8 @@ The FP-check failure paths, the handler-in-f2 jump and the f1 == 0 branch of the
 cache self-tests. The routines at `0x2174`, `0x2334`, `0x2788`, `0x2934`, `0x2a60`, `0x2b54`, `0x2c48` and `0x2d3c` are not executed by the
 stock run up to the banner and are not rebuilt; they stay SGI's bytes.
 
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_0296c` with a handler address in `f2` (the jump through it), with `f1` clear (bit 53 of `NI_SCRATCH_REG1`, then the report through `0x2788`) and with `f1` set (EXL cleared, jump through `0x5aea4`): the rebuilt bytes equal SGI's. The FP-check failure paths and the cache self-test mismatch returns stay read-only.
+
 ## Function boundaries added to functions.txt
 
 The old entry at `0x230c` (0xa30 bytes) held eight routines the start heuristic merged: `0x230c` (link warm reset), `0x2334` (node I2C

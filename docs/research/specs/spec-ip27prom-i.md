@@ -168,3 +168,5 @@ Paths the stock run never takes, read only: `fn_3e9ac` steps 1, 2 and 4's re-ini
 `0x93d3d` and everything but the IOC3, its second and later reads of the widget ID word, and its two message calls; `fn_3f410`'s
 failed-NIC return and its two returns of 1; `fn_3ff10` from step 5 on and the printing branches; `fn_40368`'s timeout branch (the fault
 path itself runs five times); `fn_41538`'s `out` branch, prefixes other than 13 and the fallback prints.
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_3f410` with a failed NIC read, with each part-number search hitting (the two returns of 1) and with neither, with the NIC's GPIO bit set and clear: every register access and callee call matches. `fn_3e9ac`, `fn_3eebc`, `fn_3ff10` and `fn_41538` stay read-only.

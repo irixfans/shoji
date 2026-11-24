@@ -71,3 +71,7 @@ Reads the 32-bit word at `+4` of the widget's window in the node's I/O space (un
 - The reader returns 0 on every path, so none of its callers' error messages can print. The rebuild keeps the callers' error paths, but the compiler removes the ones it can prove dead.
 - The probe's error path, the look-up's failure copy, the 8-bit and 16-bit buses, the scrambled write on any open but the eighth, and the end-of-log wrap in the walk never run in the stock boot; they are verified by reading and, for the reader, the log walker, the writer and the string copy, by running SGI's bytes under an instruction emulator against the rebuild's rules on generated inputs.
 - `fn_129a4` and `fn_12bc4` (the ranges' other functions) and `fn_326e8`, `fn_0a888`, `fn_0ab68` and the other functions of the ranges never run before the banner and stay SGI's bytes. `functions.txt` splits `fn_12820`, `fn_12b14` and `fn_326e8` where the heuristic joined two functions.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_2ac3c` on the halfword bus (kind 1), the byte bus (kind 2), kind 3 and kind 0 with unaligned offsets, a zero length and a negative length (8 scenarios): every device read and every byte stored match. The probe's error path, the look-up's failure copy, the scrambled write on any open but the eighth and the log wrap stay read-only.

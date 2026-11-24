@@ -206,3 +206,7 @@ end pointer is stored; the result is negated for `-`.
 - `fn_55590`, `fn_5566c` and `fn_57afc` were also run against SGI's bytes under Unicorn (VR5432 model) on random strings,
   including the whitespace, sign, `0b`, octal and odd-base cases: 4,000, 2,000 and 6,000 inputs (twice, with and without an end
   pointer, for `strtoul`), results and end pointers identical.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_5706c` with revision 1 and with revision 2 of the network interface (the other port parameter): every register access matches. The rest of the list above stays read-only. `fn_56610`'s other consoles and `fn_5714c`'s processor combinations were not scripted.

@@ -139,6 +139,8 @@ bytes being identical to SGI's: the NMI path, the soft-reset hand-off, the mode-
 failure paths (0xa6, still running after the reset write), the stop after codes 0x83 and 0x84, the kernel-restart skip,
 the stop after the main routine returns, and the machine-type-0 indicator pair.
 
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). The NMI path (Status.SR and Status.NMI set at reset) with ErrorEPC in each of the three PROM windows and outside them, for slice A and slice B, 8 scenarios; each reaches `0x2420` or `0x2510` as read above. The rebuilt bytes equal SGI's, so this shows that the scenarios drive the path, not an independent check. The other paths listed above stay read-only.
+
 ## Not covered here
 
 What the called routines do (0x01cd8 CPU/cache set-up, 0x0230c, 0x05914 TLB set-up, 0x5ac50, 0x030d4, 0x032b0, 0x03470,

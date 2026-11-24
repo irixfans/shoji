@@ -77,3 +77,5 @@ because the trial stops there):
 
 The trial stops at the end of the banner line, so every path of the main routine after 0x59258 and every path not taken before it
 (the DIP-switch menu, the failure paths of every helper, `DisableIO`, 0x57e78 with a variable set) is checked by reading only.
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_585a8` for processors 0 to 4 with and without the scratch bits set: matches. The scenarios for the main routine (`DisableIO` found or missing, the DIP-switch menu run or skipped, a stuck real-time counter) are in `tools/ip27prom-diff/scenarios.py` and skip until an ELF rebuilds `fn_58c3c`; run on SGI's bytes they reach those paths.

@@ -147,3 +147,7 @@ side under an instruction-level emulator with every call stubbed and every devic
 callee-saved registers were identical, and between them the runs executed every instruction of SGI's functions except dead code
 (`fn_444b0` 0x448b4, a branch that cannot be taken after the 1000-count loop; `fn_461fc` 0x46288, a table-range test that is always
 true). The fill was compared the same way over 1,712 alignments and lengths. This shows the rebuild matches SGI's code, not the hardware.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_47364` for 9 combinations of alignment and length that take the byte, doubleword and 32-byte block paths (lengths 7, 8, 9, 20, 31, 32, 45, 70 and 100): the order, width and value of every store match.

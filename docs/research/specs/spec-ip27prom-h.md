@@ -215,3 +215,7 @@ SGI's callees run at the same stack depth; where the build needed a different si
 cannot match SGI's are declared in `origint/prom/divergences.d/h.txt`: the functions' own frames (spill slots and
 the slots SGI's callees fill), and dead registers that SGI's callees spill (sprintf varargs, fault-catcher buffers,
 saved temporaries), whose values depend on the temporaries the rebuilt code leaves in `a4-a7`, `t0-t3`, `at` and `v1`.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_371ac` on a PIC (the first part number, the second after the first fails, and a part number with the wrong maker, which takes the Bridge branch) and on an XBridge, and `fn_37314` with the LSB clear, an unknown part, both and a valid id (the two messages with their arguments): all match. The PIC-versus-Bridge choice is therefore shown, not only read.

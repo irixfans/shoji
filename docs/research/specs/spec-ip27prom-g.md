@@ -178,3 +178,5 @@ different number of instructions than SGI's (the jump into the flash tail alone 
 No path marked "not run" above can be shown by the trial. The rebuilt bodies were cross-checked against the instructions for each: the
 verbose and keep-going combinations, the stale-FIFO exits, the fault paths and the no-base exits of both diagnostics, mode 4, and the
 non-IOC3 and already-filled cases of 0x27bdc.
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_27bdc` with a non-IOC3 identity word, with the console record already filled, with the second record already filled and with `fn_3ff10` returning 0: every device read, record store and callee call matches. The diagnostics' verbose, keep-going and fault paths stay read-only.

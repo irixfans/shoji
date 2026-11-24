@@ -184,3 +184,5 @@ Read but not run before the banner: the done path of `fn_18b08` (returns 1), ret
 loop error, family 9 branches of `fn_1ae84` and `fn_1b80c`, CRC error paths, `fn_1b180` statuses 1 to 6 and
 the data-not-available branches, `fn_1b088`'s `?`/space/`.` rewrites except the characters in the real strings,
 `fn_1b008` with `n <= 0`, `fn_19fd8` with a full ring, the wrap branch of `fn_19e08` and its error returns.
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_1b008` with `n` of 0, below 0 and 5, and `fn_1b088` on text with `:`, `;`, `0xff`, control bytes, high bytes, spaces, an all-space run and a zero count (the lone space): every store matches. The log ring and the 1-wire error paths stay read-only.

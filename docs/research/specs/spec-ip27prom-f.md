@@ -131,3 +131,7 @@ against the stock routine on 319 path strings.
   `sp 0x103800`, and one stale argument register `fn_56610` spills.
 - A zero baud rate traps in both builds (the divide is the same instruction pair); a zero module field or a format string that
   runs off its end behaves as in SGI's code.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_27074`'s poll loop with the data byte ready after 3 reads, after 999 (the last poll) and with none ready in 1000 (the timeout message and the data byte read afterwards), on port B's register pair (and the timeout on port A's): all device reads, delays and message calls match. The formatted-output paths, `fn_26e34`'s parses and the UART set-up stay as graded above.

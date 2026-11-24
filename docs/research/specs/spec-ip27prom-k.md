@@ -194,3 +194,5 @@ the stop on a bus error), the 0x541c0 error returns (-100, -111, -112 other than
 0x546b0, the non-empty ring path of 0x54794, and the downward and misaligned cases of 0x549dc (checked against a host copy of the
 algorithm on random inputs, not against SGI's bytes). 0x541c0 and 0x5435c sit in the flash tail behind a jump because the Rust
 is larger than SGI's functions.
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_549dc` with overlapping downward copies (aligned and odd), misaligned downward and upward copies, a zero length and an aligned multi-block copy, against SGI's bytes rather than a host copy: the order, width and value of every store match. The snapshot, keyword, error-return and ring paths stay read-only.

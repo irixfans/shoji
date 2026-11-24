@@ -55,3 +55,7 @@ remote node), 0x5acd4 and 0x5acfc (clear and set bit 0 of `PI_RT_LOCAL_CTRL`), 0
 `PI_RT_COUNT` runs from the store in 0x5ac50. The PROM stamps later events with 0x5ad4c's microsecond value, so every instruction
 executed after that store, in any rebuilt routine, moves those stamps; the stock run is the reference for instruction count as
 well as order. A rebuild with a shorter delay loop moved a stored stamp by 24 microseconds.
+
+## Unverified paths covered by the differential harness
+
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_5ad88` for 0, 1, 100 and 5,000 microseconds against a ticking counter: every counter read and the return value match. `fn_5aee4` with the image's flag word set (the arming does nothing; the rebuilt bytes equal SGI's) was run as well. The zero-divisor trap in `fn_5ac50` is not modelled.
