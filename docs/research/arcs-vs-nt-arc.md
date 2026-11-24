@@ -1,11 +1,20 @@
 # SGI ARCS against what NT 4.0 MIPS uses: interface specification for a little-endian PROM
 
-Corrected after independent review (review-arcs-vs-nt-arc.md).
-
 Analysis, no code. Question: for a clean-room little-endian rewrite of the O2 (IP32) and Indy
 (IP22/IP24) PROMs that behaves like SGI's PROM but boots Windows NT 4.0 for MIPS, where does SGI's
 ARCS differ from the ARC interface NT's loaders use, and what must the rewrite do about each
-difference. Nothing here is reviewed independently, and nothing is implemented.
+difference. Nothing is implemented.
+
+**Status: independently reviewed twice** ([review-arcs-vs-nt-arc.md](review-arcs-vs-nt-arc.md)). Neither
+reviewer wrote the document. The first review re-derived the call set, descriptor, console, restart and
+byte-order claims from the shipped images and its corrections are folded in. The second review rechecked
+those corrections and the call counts, and corrected the errors listed at the end of that file. Its
+evidence: the NT side from `SETUPLDR`, `ARCINST.EXE`, `NTOSKRNL.EXE` and the unpacked `OSLOADER.EXE` on
+`NTWKS40A.iso` (the `SETUPLDR`, `NTOSKRNL.EXE` and `OSLOADER.EXE` hashes match REQ), the SGI side from the O2 PROM 4.18 (`11230c35...`) and, for the type
+names, the Indigo2 5.3 Rev E image, the 13, 14 and 13 distinct calls and the read and seek statistics from
+the raw magnum trace logs rather than the trace note, and the spec numbers from ARC 1.2. Claims that rest
+only on the chips pages, the REQ note's Ghidra reading, hardware or bus behaviour, and the experiments in
+section 12 keep their grades and were not re-derived.
 
 The comparison is call by call (section 3), structure by structure (sections 2, 4, 5, 6), then the
 environment, loading, console, restart and byte-order consequences (sections 7 to 11). Section 12
@@ -35,7 +44,8 @@ observed in the NT 4.0 boot trace on QEMU `magnum` under Microsoft's own PROM.
 
 chips was fetched before reading; `origin/main` was `d4953ad9`. The cited pages are at the commits
 shown. P32, P22, P20 and BO are reviewed readings per the plan; the new facts marked B-... are from the
-disassembly listed in section 13 and are not reviewed.
+disassembly listed in section 13 and were checked against the images by both reviews, except the items the
+review lists as not verified.
 
 Names of nodes or identifiers proposed here are placeholders for the owner to decide.
 
@@ -92,9 +102,9 @@ block".
 
 | Offset | Field | ARC 1.2 | SGI IP32 / IP22 / IP24 (32-bit) | SGI IP20 | Jazz (NT works) | VisWS 1.1005 | What NT reads | Rewrite |
 |---|---|---|---|---|---|---|---|---|
-| 0x00 | Signature | `0x53435241` | same | same | same | same | not tested by `SETUPLDR` (no use of the constant in its code or data, E, B-SL); `OSLOADER` not rechecked (I) | store the same integer, so little-endian memory holds the bytes `ARCS` |
-| 0x04 | Length | bytes in the block | `0x48` | `0x48` | `0x3c` (1 adapter) | `0x48` | not read (I) | keep `0x48` |
-| 0x08 | Version | 1 | 1 | 1 | 1 | 1 | `SETUPLDR` reads it as a halfword and passes when it is above 1, or 1 with revision at least 2 (E, B-SL `0x806062c4`-`0x806062e4`) | keep 1; halfword store |
+| 0x00 | Signature | `0x53435241` | same | same | same | same | not tested by `SETUPLDR`, `OSLOADER` or `ARCINST`: no use of the constant, and no read at `+0` through `0x80001000` (E, B-SL and the same scan of the other two) | store the same integer, so little-endian memory holds the bytes `ARCS` |
+| 0x04 | Length | bytes in the block | `0x48` | `0x48` | `0x3c` (1 adapter) | `0x48` | not read by any of the three (E, same scan) | keep `0x48` |
+| 0x08 | Version | 1 | 1 | 1 | 1 | 1 | `SETUPLDR` reads it as a halfword and passes when it is above 1, or 1 with revision at least 2 (E, B-SL `0x806062c4`-`0x806062e4`); `OSLOADER` and `ARCINST` never read it | keep 1; halfword store |
 | 0x0a | Revision | 2 | 10 | 10 | 2 | 10 | read by `SETUPLDR` with the version; SGI's 10 passes (E, B-SL) | keep 10; halfword store (section 11) |
 | 0x0c | RestartBlock | pointer or 0 | 0 | 0 | 0 | later non-zero (VW) | `OSLOADER` formats the CPU identifier "Pr x/y, Fp x/y" when it is 0; kernel copies it into the PRCB (E, REQ 1.1, 4.6) | 0 (restart not supported), as SGI |
 | 0x10 | DebugBlock | pointer or 0 | 0 | 0 | 0 | 0 | not read | 0 |
@@ -139,7 +149,7 @@ RAM and the routines are in the ROM (`0xbfc...`) (E P32, P22, P20).
 | Slot (offset) | Call | SGI (IP32, IP22/24, IP20) | Jazz | NT 4 calls it |
 |---|---|---|---|---|
 | 0-2 (0x00-0x08) | Load, Invoke, Execute | present | present | firmware only |
-| 3-6 (0x0c-0x18) | Halt, PowerDown, Restart, Reboot | present | present | not reached in the trace (`setupldr` references Restart on an error path, E TRACE 3) |
+| 3-6 (0x0c-0x18) | Halt, PowerDown, Restart, Reboot | present | present | not reached in the trace (`setupldr` calls Restart at three sites, after a message and a key wait on error paths, E REQ 4.1 and the second review's scan of the image) |
 | 7 (0x1c) | EnterInteractiveMode | present | present | never |
 | 8 (0x20) | reserved | 0 | 0 | never |
 | 9-11 | GetPeer, GetChild, GetParent | present | present | GetPeer, GetChild: all three programs; GetParent: `arcinst` |
@@ -182,10 +192,10 @@ results are TRACE 3 and 3.1 (E, Jazz) unless noted. "osl" is `osloader`, "sl" is
 | GetRelativeTime | osl sl | seconds counter, polled in the boot-menu countdown with `GetReadStatus` | present (E P32 `0x81003360`) | U | keep; must tick at 1 Hz in real time |
 | Open | osl sl ai | `(path, mode, &id)`; modes 0 read, 1 write (console out), 2 read/write (arcinst). Paths seen: console, `scsi(0)disk(0)rdisk(0)partition(0/1/2)`, `scsi(0)cdrom(2)fdisk(0)` and `...partition(0)`. Returns the smallest free id | nine ARC open modes (E P32 `0x8100e900`); console ids 0 and 1 pre-opened and kept open; path vocabulary `scsi disk rdisk partition serial video keyboard pointer network multi eisa cdrom fdisk` (E P20); `partition(n)` numbers DVH slices (I, section 7) | C | resolve MBR `partition(n)` and ARC `partition(0)`; resolve FAT and ISO paths for `Execute`; accept the console path forms NT may build; ids per ARC (smallest free, so a second console `Open` returns 2 and 3; setupldr and arcinst assume 0 and 1, section 9) |
 | Close | all | after each file system pass | present (E P32 `0x8100f0b8`) | U | keep |
-| Read | all | all file data: FAT, NTFS, CDFS are parsed by the loader over raw reads. **Byte granular**: 84 of 417 reads in an installed boot have lengths that are not multiples of 512 (62, 288, 640, ... 25032); the CD uses 2048 | `Read` exists (E P32 `0x8100ecc0`); behaviour for unaligned byte counts on raw devices not read (U) | C | serve any offset and length on a partition or the whole disk, as ARC p.87 requires ("all read operations are treated as byte reads"); bounce through a sector buffer |
+| Read | all | all file data: FAT, NTFS, CDFS are parsed by the loader over raw reads. **Byte granular**: 84 of 417 reads in an installed boot have lengths that are not multiples of 512 (2, 12, 50, 62, 288, ... 29528); the CD is read mostly in 2048-byte units | `Read` exists (E P32 `0x8100ecc0`); behaviour for unaligned byte counts on raw devices not read (U) | C | serve any offset and length on a partition or the whole disk, as ARC p.87 requires ("all read operations are treated as byte reads"); bounce through a sector buffer |
 | Seek | all | before every read; `(id, LARGEINTEGER*, mode)`; **mode is always 0** (absolute); 92 of 417 seeks are off a 512-byte boundary | modes 0 and 1 only, others return EINVAL (7); position is a 64-bit pair whose **first word is the high half** on the big-endian PROM (E B-P32 `0x8100f180`-`0x8100f208`: the sign test is on the first word) | C | byte granular, 64-bit; read the pair as a native little-endian `{LowPart, HighPart}` (ARC p.89), which also fixes the word order trap in section 11 |
 | GetReadStatus | osl sl | key poll on the console input id; the "spacebar" prompt only ever polls | present (E P32 `0x8100f3d0`) | U | keep; return EAGAIN (3) with no key, ESUCCESS (0) with one (ARC p.87) |
-| Write | all | console out id 1 with 8-bit CSI (`0x9b`) sequences, plain text, `\r\n`; also raw partition writes by arcinst (343 in one run) | console parser accepts `0x9b` and `ESC [`; SGR handles 0, 1, 4, 7 only (section 9); writes to raw devices exist (P22 opcode 4) | C | add SGR 30-37 and 40-47; keep everything else; raw writes unchanged |
+| Write | all | console out id 1 with 8-bit CSI (`0x9b`) sequences, plain text, `\r\n`; arcinst also writes raw partitions, but only 3 of its 343 `Write`s (two of 512 bytes, one of 22016) go to a disk, the other 340 are console output | console parser accepts `0x9b` and `ESC [`; SGR handles 0, 1, 4, 7 only (section 9); writes to raw devices exist (P22 opcode 4) | C | add SGR 30-37 and 40-47; keep everything else; raw writes unchanged |
 | GetEnvironmentVariable | osl (`LastKnownGood`), sl (`CONSOLEOUT`), ai (`SystemPartition`) | pointer to a NUL-terminated string in firmware memory; `NULL` if absent; names are case-insensitive in ARC (p.94) | case-insensitive lowercase compare, returns pointer past the `=` (E B-P32 `0x8100f550`, `0x81040850`, `0x810408b4`) | U | keep |
 | SetEnvironmentVariable | ai | `SystemPartition=scsi()disk(0)rdisk()partition(1);scsi(0)disk(0)rdisk(0)partition(1)` (semicolon list, 67-character value) | known names persist; a name not in the default table or the stored list is kept only with the `-p` option; in IP22/24 values must fit fixed NVRAM fields (SystemPartition 48 bytes) (persistence I, ENV32 and ENV22; field sizes E, ENV22) | C | persist the variable names NT sets (section 6); accept lists |
 | GetFileInformation | ai | `FILEINFORMATION` for a partition: start, end, current, type, attributes. Returned end `2 GiB`, type `0x19` = disk peripheral (TRACE 3) | present (E P32 `0x8100f570`); request packet opcode `0x11` on IP22 (I, from the P22 page) | C | return the MBR partition's byte range; DVH range on SGI-labelled disks |
@@ -218,8 +228,10 @@ loaders depend on (E, Jazz, TRACE 4.2):
 * `Execute(path, argc, argv, envp)` then `Load(path, TopAddress, &entry, &low)` then
   `Invoke(entry, stack, argc, argv, envp)`.
 * Loaded at the image's link address (physical `0x600000`, `LoadedProgram` descriptor), stack pointer
-  at the load address minus 16 (`0xffffffff805ffff0`), `a0 = argc`, `a1 = argv`, `a2 = envp`, argv and
-  envp strings in KSEG0 above the program (Jazz: `0x807f2004`), registers otherwise not meaningful.
+  at the load address minus 16 (`0xffffffff805ffff0`), `a0 = argc`, `a1 = argv`, `a2 = envp`, argv
+  strings in KSEG0 above the program (Jazz: `0x807f2004`; envp was an array in firmware low memory,
+  `0x8000ba78`), registers otherwise not meaningful. The Jazz firmware passed `osloader` eight arguments
+  (its own path and seven `NAME=value` strings) and `setupldr` and `arcinst` only their own path (`argc = 1`).
 * `OSLOADER` builds its heap and stack from the top `0x18` pages of a free block (E, REQ 2). It
   prefers a free block (type 2 or 7) that ends where the loaded program begins. If that block is absent
   or has fewer than `0x18` pages, it takes the first free block of at least `0x18` pages (E, osloader
@@ -228,7 +240,7 @@ loaders depend on (E, Jazz, TRACE 4.2):
 SGI side: `Execute` loads the program into a free descriptor and invokes it with the caller's
 arguments (`0x81014c6c` calls Load at `0x81014858` with a top address taken from the descriptor a free-region helper (`0x8103f830`) returns, then Invoke at `0x8101499c` with a zero stack argument, E B-P32). `Load` converts the link
 address to physical with `0x1fffffff` and verifies that region is free before reading (E B-P32,
-`0x81015364`-`0x810153e0`; message "section would overwrite an already loaded program"). It reads
+`0x81015374`-`0x810153e0`; message "section would overwrite an already loaded program"). It reads
 text and data by the a.out header fields (text start, size; data start, size) in the file order of an
 OMAGIC image (E B-P32 `0x810154c4`-`0x81015700`). The unmodified build honours the link address, which
 is what NT needs (I; the alternative relocation path at `0x81015818` was not read).
@@ -282,6 +294,7 @@ numbers that prints SGI's strings, so output is unchanged. The ternary cache (RM
 vendor type beyond 37: ARC p.62 reserves 38 and up for additions, and NT looks cache nodes up by exact
 type so an unknown one is ignored (I). An unrenumbered tree would show NT a memory node as a TC adapter on IP32
 (class 3, type 9) or an EISA adapter on IP22 (class 3, type 8, which `OSLOADER` special-cases), and a CD-ROM controller as a peripheral with a serial-controller type number (class 5, type 17), so this is mandatory, not cosmetic.
+The tail of the peripheral list is not a uniform shift: ARC puts `OtherPeripheral` at 34, before `LinePeripheral` 35 and `NetworkPeripheral` 36, while SGI lists terminal, line, network and then other last (IP22: 34, 35, 36, 37; IP32: 35, 36, 37, 40), so the name table needs per-type entries there, not one offset (E, B-P32 name table `0x8105f62c`, B-P22 name list, ARC p.62).
 
 ### 4.2 What NT's loaders and setup read
 
@@ -368,7 +381,7 @@ What NT needs the list to say (E, REQ 2 and 4.4; E Jazz, TRACE 4.5):
 | SystemPartition | system partition path | empty default | `@4/48` | argv; also the HAL partition, and the HAL path is the directory part of `OSLOADER` (I from TRACE 4.6: HAL device `partition(1)`, HAL path `\os\winnt40\` against the loader's own path) |
 | OSLoader | full path of the loader | empty default | `@0x34/18` | argv `OSLOADER=`; Jazz value is a full path with the directory |
 | OSLoadPartition | partition holding the OS | empty | `@0x82/48` | argv; root device of the system |
-| OSLoadFilename | for NT, **the root directory of the tree** (`\WINNT`), not the kernel (ARC p.56) | empty | `@0x46/28` | argv; `OSLOADER` appends `\System32\ntoskrnl.exe` (E REQ 4.2) |
+| OSLoadFilename | ARC p.56 defines it as the program to load; NT uses it as **the root directory of the tree** (`\WINNT`), not the kernel | empty | `@0x46/28` | argv; `OSLOADER` appends `\System32\ntoskrnl.exe` (E REQ 4.2) |
 | OSLoadOptions | options string | empty | `@0x62/12` | argv; `HAL=`, `KERNEL=`, `SOS`, `/nodebug` (E REQ 4.2) |
 | LoadIdentifier | label of a load set | **absent** | absent | not read by `OSLOADER` (E REQ 4.2); menu text only |
 | AutoLoad | `Yes` starts the load | `Yes` | `Yes` | n/a |
@@ -385,7 +398,9 @@ There is no `LoadIdentifier` or `FWSearchPath`. NT's `OSLOADER` parses
 exactly: `consolein consoleout systempartition osloadpartition osloadfilename osloadoptions osloader`
 (E REQ 4.2), so SGI's seven names are sufficient. `SETUPLDR` parses the OS-load three; both match by
 the `NAME=` prefix, so the rewrite must pass them as `NAME=value` strings in `argv` after the program
-path, as ARC p.100 sets out.
+path, as ARC p.100 sets out, when it starts `OSLOADER`. The Jazz firmware passed `SETUPLDR` and `ARCINST`
+only their own path (`argc = 1`, E TRACE 4.3) and setup ran, so for those two the strings are optional
+(the loader block `SETUPLDR` built still carried `/nodebug` as its load options, E TRACE 4.6, so it supplies its own defaults).
 
 ### 6.2 How NT forms its boot path
 
@@ -443,8 +458,8 @@ This is the part with no SGI equivalent. Sources: P32/P22 for the SGI side, TRAC
 
 | Need (NT) | SGI today | Rewrite |
 |---|---|---|
-| `scsi(a)disk(b)rdisk(0)partition(n)` and `...partition(0)` | SGI path vocabulary matches ARC's; `partition(n)` indexes the SGI volume header slice table; `partition(8)` is the header, `0` the root slice (E for the strings `partition(8)` and `%spartition(%d)` in B-P32; the meanings are I) | open by ARC rules on a disk without an SGI label: `partition(0)` is the whole disk, `partition(n)` the nth MBR entry (ARC p.75). On a disk with a volume header (magic `0x0be5a941` at sector 0, E B-P32 `0x810173a8`) keep SGI's slice meaning. A single detection at `Open` time decides |
-| Read a file from FAT (the system partition) for `Load`, so `osloader.exe` can run | **no sign of FAT, ISO 9660 or EFS in the image**: the only label magic the code compares is the volume header's (`0x0be5a941` at three sites, E B-P32 `0x810173ac`, `0x810480f4`, `0x81048114`); the string `CD001`, the EFS magics and the MBR signature test `0xaa55` are absent from a byte and immediate scan (I: computed constants are not excluded). Network boot and the volume header are the file sources (E strings: bootp, tftp, "no volume header on device") | **new**: a FAT reader (12/16 at least, long names not needed for `\os\winnt40\osloader.exe`; NT's installer creates 8.3 names, I) |
+| `scsi(a)disk(b)rdisk(0)partition(n)` and `...partition(0)` | SGI path vocabulary matches ARC's; `partition(n)` indexes the SGI volume header slice table; `partition(8)` is the header, `0` the root slice (E for the strings `partition(8)` and `%spartition(%d)` in B-P32; the meanings are I) | open by ARC rules on a disk without an SGI label: `partition(0)` is the whole disk, `partition(n)` the nth MBR entry (ARC p.75). On a disk with a volume header (magic `0x0be5a941` at sector 0, E B-P32 `0x810173b0`) keep SGI's slice meaning. A single detection at `Open` time decides |
+| Read a file from FAT (the system partition) for `Load`, so `osloader.exe` can run | **no sign of FAT, ISO 9660 or EFS in the image**: the only label magic the code compares is the volume header's (`0x0be5a941` at three sites, E B-P32 `0x810173b0`, `0x810480f8`, `0x81048118`); the string `CD001`, the EFS magics and the MBR signature test `0xaa55` are absent from a byte and immediate scan (I: computed constants are not excluded). Network boot and the volume header are the file sources (E strings: bootp, tftp, "no volume header on device") | **new**: a FAT reader (12/16 at least, long names not needed for `\os\winnt40\osloader.exe`; NT's installer creates 8.3 names, I) |
 | Read `\mips\setupldr` and `arcinst` from the NT CD | same absence of ISO 9660 | **new**: ISO 9660 reader with the `cdrom(n)fdisk(0)` path form (E TRACE 3.1). SGI's own CDs are volume-header CDs (the PROM menu loads `sashARCS` from `partition(8)`, E P32 "Boot menu"), unaffected |
 | NTFS and NT disk layout reads | the loaders parse FAT, NTFS, CDFS themselves over raw reads (E TRACE 3.1) | nothing, as long as raw byte access works |
 | Byte-granular raw I/O | request packets and a driver call; granularity of `Read` not read (U) | Section 3.2 `Read`/`Seek` |
@@ -459,10 +474,10 @@ monitor's `boot` and `ls` already pass whole paths to `Execute` and `Open` (E P3
 
 | Item | ARC (p.50, 77) | SGI | NT's images | Rewrite must |
 |---|---|---|---|---|
-| File type | MIPS COFF, `MIPSELMAGIC 0x162`, optional header `OMAGIC` (0407), no gp, no shared libraries, local relocations only | accepts ECOFF; message "Illegal f_magic number ... expected MIPSELMAGIC or MIPSEBMAGIC" and "Illegal a_magic number ..., expected OMAGIC" (E B-P32 strings at `0x55524`, `0x5572c`); also ELF ("binary is ELF", unknown class errors, E strings); IP20 accepts big-endian `0x160 0x163 0x140` and little-endian swapped `0x162 0x166 0x142` (E P20) | little-endian ECOFF, magic `0x166` (R4000), `OMAGIC`, link address `0x80600000`; `SETUPLDR` sections: `.text`, `.bss` (flagged as data, with file contents), `.rdata`, `.data`, `.rsrc` (E B-SL header dump) | accept `0x166` and `0x162` as native; run the image whose byte order equals the PROM's |
+| File type | MIPS COFF, `MIPSELMAGIC 0x162`, optional header `OMAGIC` (0407), no gp, no shared libraries, local relocations only | accepts ECOFF; message "Illegal f_magic number ... expected MIPSELMAGIC or MIPSEBMAGIC" and "Illegal a_magic number ..., expected OMAGIC" (E B-P32 strings at `0x55524`, `0x5572c`); also ELF ("binary is ELF", unknown class errors, E strings); IP20 accepts big-endian `0x160 0x163 0x140` and little-endian swapped `0x162 0x166 0x142` (E P20) | little-endian ECOFF, magic `0x166` (R4000), `OMAGIC`, link address `0x80600000` (`ARCINST` is linked in KSEG1 at `0xa0600000`, the same physical `0x600000`); `SETUPLDR` sections: `.text`, `.bss` (flagged as data, with file contents), `.rdata`, `.data`, `.rsrc` (E B-SL header dump) | accept `0x166` and `0x162` as native; run the image whose byte order equals the PROM's |
 | PE images (`MZ`) | not ARC | rejected; no PE check exists (E P20) | not needed for the loaders, which are ECOFF; the kernel and HAL are PE but are loaded by `OSLOADER`, not the PROM | nothing |
 | Opposite endian | n/a | "WARNING: file loaded but not executed: opposite endian"; IP20 sets the flag for any little-endian magic without comparing the CPU (E P20); the same string is in the O2 image (E strings) | `Execute` of a little-endian image must run | **invert**: LE PROM executes LE images, prints the same warning for BE ones (sash and IRIX are BE) |
-| Where it loads | at its link address when it carries no relocation; stack in the FreeContiguous region below it | by the link address masked to physical (E B-P32 `0x81015364`) and a free-region check | loads at `0x600000` (`0x80600000` is KSEG0), expects free memory below | keep; descriptor split as in section 5 |
+| Where it loads | at its link address when it carries no relocation; stack in the FreeContiguous region below it | by the link address masked to physical (E B-P32 `0x81015374`) and a free-region check | loads at `0x600000` (`0x80600000` is KSEG0), expects free memory below | keep; descriptor split as in section 5 |
 | Reading the image | headers in file order | by the a.out header's text and data fields (E B-P32 `0x810154c4`) | `SETUPLDR` header has text `0x1b600` bytes and data `0x28c00` contiguous, bss size 0 (E B-SL) | read headers natively; the loader no longer needs the swap helpers SGI uses for the opposite order |
 | bss | zeroed by the loader | not read (U) | bss size 0 | zero it per ARC |
 | Entry and args | `Main(argc, argv, envp)` | as ARC | as section 3.4 | as section 3.4 |
@@ -605,7 +620,7 @@ and then only as a proposal.
 
 Method: Capstone (MIPS64, big-endian for the PROMs, little-endian for `SETUPLDR`) over the held
 images, with the address mapping P32 and IN32 use (O2: text is image offset plus `0x80ff6d00`, read-only data `0x80ff6cf8`, initialised data `0x80ff6cf0`, after the 4.18 image's `0x100`-byte header, with an 8-byte `{address, length}` record before each chunk; flash code at `0xbfc00000 + flash offset`, image offset minus `0x100`). The text base was
-checked against P32's entry function: the branch at file `0x9300` reaches file `0x9348`, which is `0x81000048` under this base. Other instruction addresses inside functions were not rechecked against it and may be 8 bytes low. Scripts and output stayed in scratch; no decompiler output is reproduced here.
+checked against P32's entry function: the branch at file `0x9300` reaches file `0x9348`, which is `0x81000048` under this base. The first review corrected the instruction addresses that had been quoted 8 bytes low, and the second spot-checked the cited ones: the vector table at `0x81058840` (data base `0x80ff6cf0`, not the read-only base) lists every vector entry address quoted in section 3. Scripts and output stayed in scratch; no decompiler output is reproduced here.
 
 | Fact | Address, image |
 |---|---|
@@ -616,12 +631,12 @@ checked against P32's entry function: the branch at file `0x9300` reaches file `
 | Seek: modes 0 and 1, first word is high | `0x8100f180`-`0x8100f224`; B-P32 |
 | Volume header magic is the only label magic; no `CD001`, EFS, `0xaa55` | scan of code immediates and image bytes; B-P32 |
 | `ls` error "no recognizable file system on device" | `0x81047d3c`; B-P32 |
-| Load honours the link address, loads by a.out header | `0x81015364`-`0x810153e0`, `0x810154c4`-`0x81015700`; B-P32 |
+| Load honours the link address, loads by a.out header | `0x81015374`-`0x810153e0`, `0x810154c4`-`0x81015700`; B-P32 |
 | Vector entries 3-7 call `0xbfc00100` with reasons 3, 4, 5, 6, 2 | `0xbfc015f0`-`0xbfc016c4`; B-P32 |
 | `SETUPLDR` skips `GetDisplayStatus` unless the version test passes and length is above `0x90`; defaults 80 by 25 | `0x806062b4`-`0x8060632c`; `.data` `0x80640b34`, `0x80640b38`; B-SL |
 | `SETUPLDR` does not reference the `ARCS` signature | search of code and data; B-SL |
 | Same ESC / `0x9b` test pair in the Indigo2 image | `0xbfc35828`-`0xbfc35854`; B-P22 |
 
-Not done: the NT `OSLOADER` image (cabinet, no extractor here) was not re-read; its facts are REQ's.
-No physical machine was touched. No restricted source, the Windows Research Kernel or leaked NT source
+The NT `OSLOADER` image was unpacked from its cabinet for the reviews (`b906a56c...`, as in REQ); the `OSLOADER`
+addresses quoted above are from it. No physical machine was touched. No restricted source, the Windows Research Kernel or leaked NT source
 was read.

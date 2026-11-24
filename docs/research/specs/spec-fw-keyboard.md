@@ -1,11 +1,14 @@
 # O2 PROM `firmware` segment (4.18): PS/2 keyboard and mouse driver (module keyboard-ps2)
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-keyboard.md (commit 7e43e2f8).
+
 Written from the shipped 4.18 `firmware` segment (flat image loaded at `0x81000000`, run-time addresses), from the
 stock request trace of QEMU's `o2` (R10000 offering, console=d, AutoLoad=No) up to the first `Option? `, and from
 running the stock decoder and layout routines under an instruction-level emulator (Unicorn, MIPS IV) against the
 rebuild. Grades: **established** = read in the instructions and reproduced by the stock-versus-rebuild comparison;
 **observed** = seen in the trace; **inferred** = what a name or value means; **not run** = read in the instructions,
-never executed by the stock boot to the prompt, so only read, not compared.
+never executed by the stock boot to the prompt, so only read, not compared. Defect claims that rest on an emulator run
+(the fr_CH overrun) are graded from the instructions and were not re-run in review.
 
 Rebuilt in `windo2/prom/firmware/src/{keyboard_ps2,keyboard_ps2_decode,keyboard_ps2_layouts,keyboard_ps2_regs}.rs`.
 The module map names three of the 22 routines correctly (`install_ps2_nodes`, `keyboard_layout_lookup`,
@@ -45,8 +48,8 @@ and lock state follow keys pressed while the firmware is busy.
 
 `probe_keyboard` (0x8101f740; run): drain port 0; send `0xf5` (disable) until the answer is not `0xaa`; no answer
 (`0xffffffff`) returns 13. Else drain, then set scancode set 3: `0xf0 3`, `0xfa` (all keys repeat), `0xfc 0x14`
-and `0xfc 0x76` (caps lock and num lock send make and break); returns 0. The word at `0x81054260` that stock tests
-before the drain holds 0 in the image and no store to it was found (the crash hook it would call does nothing).
+and `0xfc 0x76` (caps lock and num lock send make and break); returns 0. Stock calls through the word at `0x81054260` before the drain. The entry
+stub stores 1 there (`0x8100007c`), and the routine it calls (`0x81002a60`) returns 0 at once.
 
 `probe_mouse` (0x8101f6b4; run): drain port 1, send `0xf6` (set defaults), once more if the answer is not `0xfa`
 (two sends at most, each with the retry rule); then, on `0xfa`, drain and send `0xf3 0x28` (sample rate 40);
@@ -71,7 +74,7 @@ revision 10 and affinity 1. The node-present flags persist across installs: a se
 
 The install table has one more PS/2 entry, the record hook (`0x810200c0`) with tag 0. The walker only runs entries whose
 tag equals the one it was called with (1 from the top, an entry's own address when it recurses), so the tag-0 entries
-never run from the table (established from the walker's code). The hook runs from the pointer driver's init
+never run from the table (inferred from the walker's code). The hook runs from the pointer driver's init
 (see below), once per start of the drivers.
 
 ## The driver entry (`ps2_driver_dispatch`, 0x8101f160)
@@ -105,11 +108,11 @@ Operation 0 (init): pointer, `mouse_init`; keyboard, `keyboard_init`. 1 open. 2 
   resets the keyboard, loops 0x40000; receive-full reads the byte: `0xaa` or `0xfc` (self-test result) resets the
   keyboard and returns 0; otherwise the byte is returned.
 
-## Scancode translation (`keyboard_ps2_decode`; established, compared under emulation)
+## Scancode translation (`keyboard_ps2_decode`; established in outline, inferred in detail)
 
 Input is scancode set 3. `0xf0` marks the next scancode as a release. Codes of `0x8e` and above are ignored.
 State: previous code, modifier word, LED word. Each key is a 12-byte record: scancode (halfword), flags, and four
-NUL-ended strings: plain, shifted, control, alt. A map from scancode to record index (149 halfwords, 142 used) is
+NUL-ended strings: plain, shifted, control, alt. A map from scancode to record index (142 halfwords) is
 set up by `keyboard_layout_lookup` and zero until then. Flags: 1 keypad, 2 letter, 4 modifier, 8 lock, `0x10` and
 `0x20` caps lock recases an accented letter. Modifier word: 1 num lock, 2 caps lock, `0x18` alt, `0x60` shift,
 `0x180` control.
@@ -125,11 +128,12 @@ Layouts: `keyboard_layout_lookup` (0x8101ffb8; run) copies the default map, then
 US, DE, FR, IT, DK, ES, de_CH, SE, FI, GB, BE, NO, PT, JP, fr_CH, D, d, F, f, sets the map entry of each key in that
 layout's record range. D and d map to the de_CH range; F and f to fr_CH; an unknown name leaves the default; US has
 no range. The ranges are off by two in the shipped table: each starts two records before its own keys, so it applies
-the last two keys of the layout stored before it and misses its own last two (observed in the recorded maps: DE leaves
+the last two keys of the layout stored before it and misses its own last two (inferred from the table; the recorded maps show DE leaves
 out its `+ *` and keypad `,` keys, which only the FR range, starting at them, sets). The range of fr_CH, F and f starts
-at two placeholder records for scancodes 147 and 148, which the 142-entry map has no slot for; stock writes those two
-halfwords past the map into whatever statics follow. The rebuild keeps the ranges as they are and gives the map two
-spare slots instead.
+at two placeholder records for scancodes 147 and 148, which the 142-entry map has no slot for. Stock stores those two
+halfwords at `0x8106230e` and `0x81062310`, past the map's end at `0x81062304`. The second hits the high half of the
+word at `0x81062310`, which the console code at `0x810201b4` and `0x810201f8` loads as a pointer (graded from the
+instructions). The rebuild keeps the ranges as they are and gives the map two spare slots (149 halfwords) instead.
 
 ## What the stock boot runs, console=d
 
@@ -142,5 +146,5 @@ decoder (it runs under emulation only).
 
 - The `RX_SHIFTED` rule and its source bit are SGI's; on this model the bit is 0. What hardware sets bit 4 of that
   register is unknown.
-- The out-of-range map writes (fr_CH, F, f) land in unrelated statics in stock; not reproduced.
+- The out-of-range map writes (fr_CH, F, f) at `0x8106230e` and `0x81062310` are graded from the instructions; the emulator run that showed them was not repeated in review.
 - Rebuilt paths that stock never ran have been read against the instructions, not run against QEMU.

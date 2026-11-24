@@ -1,5 +1,7 @@
 # O2 PROM `firmware` segment (4.18): the flat-panel and monitor i2c bus, and the video chips' timing set-up
 
+Reviewed against the shipped segment; the reviewed pages are in the chips repository, platforms/ip32/prom-firmware-video-i2c.md (commit 7e43e2f8).
+
 Written from the shipped 4.18 `firmware` segment (flat image loaded at `0x81000000`) and from the stock request
 trace of it on QEMU's `o2` (R10000 offering, console=d, AutoLoad=No) up to the first `Option? `. Addresses are
 run-time addresses. Grades: **established** = read in the instructions and either seen in the trace or
@@ -20,7 +22,7 @@ two buses through two word registers: offset 8 is the monitor's DDC bus, offset 
 same way, as QEMU's model of the engine implements them: a write of bit 0 set pulls SDA low, bit 1 set pulls SCL
 low, clear releases the line (open drain); a read returns the same two bits with 1 meaning the line is low (SDA
 bit 0, SCL bit 1), so a released line reads 0 (**established**: the stock accesses replay against the
-rebuilt code, see Tests). Every line change is followed by a 10 microsecond delay.
+rebuilt code, see Tests). Every line change is followed by a 10 microsecond delay. The GBE page records a reset value of 1 for both registers, which does not fit this polarity unless reset leaves the lines low. That conflict is an open item, not resolved here.
 
 Values written, in the order the routines use them: start condition 0, 1, 3 (SCL and SDA high, SDA low, SCL low);
 stop condition 3, 1, 0; a one bit 2, 0, then 2 again after SCL has been seen high; a zero bit 3, 1, then 3.
@@ -81,19 +83,20 @@ in its all-high state. The state sits at `0x81060c20`; the rebuilt code keeps it
   mode line. Returns 1 only if every write was acknowledged.
 - `0x8101120c` writes `0xff` to the expander; `0x810111c4` reads the expander and writes it back with bit 2 set;
   `0x81011230` with bit 2 cleared. Callers use the pair for the 7of9 panel (**inferred**).
-- Brightness up (`0x81011274`) and down (`0x81011370`): repeat count times a four-step pulse on the expander
+- Brightness up (`0x81011274`) and down (`0x81011370`) (inferred, read once): repeat count times a four-step pulse on the expander
   (up `0xe6 0xe4 0xe6 0xe7`, down `0xe2 0xe0 0xe2 0xe7`, each with bit 3 added when the mode line is on) and
   move the counter one step, not past 100 or below 0.
 - `0x81011468`, `0x810114d8`, `0x81011548`, `0x810115b8`: remember a value, then write it to register 0, 1, 2 or 3
   of the chip at `0x82` (start, address `0x82`, register number, value, stop). `0x81011628` does the same for
-  register 8, remembering whether bit 5 of the value was set.
-- `0x810116b4`: turns the mode line on (`0xef` to the expander) or off (`0xe7`) and remembers it.
+  register 8, remembering whether bit 5 of the value was set (inferred, read once).
+- `0x810116b4`: turns the mode line on (`0xef` to the expander) or off (`0xe7`) and remembers it (inferred, read once).
 - `0x81011704` (`crime_i2c`): command interface over a three-word request (command, pointer to an argument word,
   result). Commands 0 start-up, 1 all-high, 2 and 3 brightness up and down by the argument, 4 to 7 set register 0
   to 3, 8 set register 8, 9 to 14 read back counter, registers, flag, 15 set the mode line, 16 read it back; the
   result goes in the third word and the routine returns 0. Any other command prints `crime_i2c: Unknown command
-  %d` (always, not only when verbose) and returns 7. Nothing in the image calls it, and no table points at it
-  (**established**, searched for the address as a constant and as a call).
+  %d` (always, not only when verbose) and returns 7. Established for the dispatch bound and commands 0 to 8; the read-back
+  commands (9 to 16) are inferred, read once. Nothing in the image calls it: the whole segment was searched for the address
+  as a call, an immediate and a data word, and none holds it (**established**).
 
 What a device at `0x70` or `0x82` is, and what each bit of the expander does, is **unknown**; the names in the
 rebuilt code follow how the values are used.
@@ -173,7 +176,7 @@ The offsets are read from the instructions.
 
 1. Read `videostatus`; look up timing, input, output and genlock in that order, stopping at the first -1.
 2. If any is -1: set `videostatus` to `illegal_env_var` (unless it already holds that) and return.
-3. Probe the 0x88 chip, then the 0x48 chip; if either is absent set `av_error` and return.
+3. Probe the 0x88 chip, then the 0x48 chip; if either is absent set `videostatus` to the text `av_error` and return.
 4. Take the NTSC or PAL tables. Input bit 0 set (svideo): or 7 into register 2 and `0x80` into register 9 of the 0x48
    chip's table entries for this timing, and count the input down by one. Output bit `0x800` set (colorbars): set
    the 0x88 chip's register `0x3a` entry to `0x80` and drop the bit.
@@ -205,3 +208,7 @@ The tables are changed in place and the changes stay: a second call ors again.
 factory-environment path (one `env_set`, no controller access), the exact controller access order of a register
 write, absent chips, the timeouts, whole-chip register writes (one transfer per run, bus released), the single-register
 path, and the full set-up for NTSC with svideo, colorbars, analog genlock and a `videovhw_cfg`, and for PAL.
+
+## Open items
+
+- The GBE i2c register polarity: the PROM writes 1 to pull a line low, but the GBE page records a reset value of 1 for both registers. Which polarity the hardware follows is unknown.

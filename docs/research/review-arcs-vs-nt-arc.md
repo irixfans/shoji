@@ -138,3 +138,69 @@ grades, counts or examples.
 4. Console input must send `0x9b` (8-bit CSI) function-key sequences; setupldr tests the single byte (row 49).
 5. Keep a working `Restart` slot: setupldr calls it on an error path (row 1).
 6. Fix the document: address constant, `GetComponent` hedge, SetEnvironmentVariable value length (67), Indy NVRAM medium, CD-ROM row, CSI/"CD-ROM as other-controller" examples, ARC p.75, IP30 grade, VisWS "exactly" (rows 6, 13, 28, 29, 35, 36, 58, 68, 76).
+
+## Second review
+
+A second independent evidence review of [arcs-vs-nt-arc.md](arcs-vs-nt-arc.md) after the corrections above
+were folded in, requested because the NT ARC stage work waits on it. The reviewer wrote neither the document
+nor the first review, edited the document, the plan's section 4.1 and this file, and touched no physical machine.
+No restricted source, leaked Windows source or Windows Research Kernel was read.
+
+Evidence, all read-only: `SETUPLDR` (`2b0b64ea...`), `ARCINST.EXE`, `NTOSKRNL.EXE` (`538c47cc...`) and
+`OSLOADER.EXE` unpacked from `OSLOADER.EX_` (`b906a56c...`), all from `NTWKS40A.iso`, disassembled with
+Capstone (little-endian MIPS64); the O2 PROM 4.18 `ip32prom.image` (`11230c35...`) and the Indigo2 5.3 Rev E
+image, disassembled big-endian with the address mapping of the section above (data `+0x80ff6cf0`, read-only data
+`+0x80ff6cf8`, text `+0x80ff6d00`, flash `+0xbfbfff00`); the raw magnum trace logs `01-arcinst`, `08-setupldr`
+and `09-installed-boot-final` (counted with a script, not read from the trace note); `TXTSETUP.SIF`; ARC 1.2
+pages 50, 56, 60 to 62, 75, 85, 95, 98, 100, 105 and 110.
+
+### Confirmed by re-derivation
+
+* **The 19 and the 11 / 7 / 1 split.** The logs show 13 distinct entries in the installed boot (`osloader`),
+  14 in `setupldr` (adds `GetDisplayStatus`) and 13 in `arcinst` (adds `GetParent`, `GetComponent`,
+  `GetFileInformation`, `SetEnvironmentVariable`, `GetTime` over the loaders): 19 in all. The 19 rows of
+  section 3.2 are exactly those; 11 U, 7 C and 1 N sum to 19, and the `osloader` subset is 8 U and 5 C.
+  Load, Invoke and Execute are not among the 19.
+* **Static call sites.** A scan of `jalr` through the vector gives `osloader` 14 entries (the 13 plus `GetTime`),
+  `setupldr` 16 (adds `GetTime`, `Restart` at `0x80602b3c`, `0x8060539c`, `0x806067b8`, each after a message and
+  a key wait, and `GetDisplayStatus`) and `arcinst` 15; the union is 20 with `Restart`. Row 1 above stands.
+* **SPB reads.** The loaders read only `+0x0c`, `+0x1c`, `+0x20` (`osloader`), `+0x08`, `+0x0a`, `+0x0c`, `+0x1c`,
+  `+0x20` (`setupldr`) and `+0x20` (`arcinst`), so signature and length are never read by any of them.
+* **Rows 13 to 16, 19, 21, 24, 26, 30 (name table), 31, 32, 35 (the `osloader` side), 36 to 40, 47 to 49, 53, 60 to 62,
+  66 and 76** were re-derived from the images and agree with the first review, including the address mapping, the vector table at
+  `0x81058840` (every entry the document names), the five flash stubs and which vector slot each patches
+  (slot 7 gets reason 2, slots 3 to 6 get 3 to 6), the `osloader` descriptor walk (one `LoadedProgram` needed,
+  adjacency to the load address preferred, not required), the EISA special case for class 3 type 8, the
+  `setupldr` key reader testing for the single byte `0x9b`, the CD-ROM node builder (controller 17, peripheral 27),
+  the `0xbfc00300` store at physical `0x400` in the kernel start-up, and the opposite-endian flag.
+* The IP22 type-name table, found at file `0x7b138` (indexed from 3), has the numbers in section 4.1.
+* The 67-character `SystemPartition` value, `GetFileInformation` returning end 2 GiB for the disk and 6 MiB for
+  the system partition, type `0x19`, and `partition(0)` meaning "unpartitioned" (ARC p.75).
+
+### Corrected by the second review
+
+| # | Claim | Correction |
+|---|---|---|
+| 77 | 3.2 `Write`: "raw partition writes by arcinst (343 in one run)" | 343 is all of arcinst's `Write` calls; 340 go to FileID 1 (console), 3 go to a disk (512, 512 and 22016 bytes). |
+| 78 | 3.4: argv and envp strings "in KSEG0 above the program" | argv is (`0x807f2004`); envp was an array in firmware low memory (`0x8000ba78`, osloader entry registers). |
+| 79 | 6.1: the `NAME=value` strings must be passed in argv | Needed for `osloader` (argc 8). The Jazz firmware passed `setupldr` and `arcinst` only their own path (argc 1) and both ran; the setup loader block still carried `/nodebug`. |
+| 80 | 3.2 `Read`: sizes "62, 288, 640, ... 25032" in an installed boot | 640 never occurs in the installed boot (it occurs in `setupldr` runs); the unaligned lengths there are 2, 12, 50, 62, 288 up to 29528. The 417 / 92 / 84 counts are right. |
+| 81 | Addresses still quoted low after row 76 | Label-magic compares are at `0x810173b0`, `0x810480f8`, `0x81048118` (the document had `0x810173a8` or `ac`, `0x810480f4`, `0x81048114`); the link-address mask in `Load` starts at `0x81015374`, not `0x81015364`. |
+| 82 | Signature and length "not rechecked" or "not read (I)" | Both are never read by `osloader`, `setupldr` or `arcinst` (E, scan); version and revision are read by `setupldr` only. |
+| 83 | 4.1: renumbering by name table | The tail of the peripheral list is not a uniform shift: ARC has `OtherPeripheral` 34 before `LinePeripheral` 35 and `NetworkPeripheral` 36; SGI lists terminal, line, network, other (IP22 34 to 37, IP32 35, 36, 37, 40). The name table needs per-type entries. |
+| 84 | 3.1 cites "E TRACE 3" for `setupldr` referencing `Restart` | The trace note does not establish it; REQ 4.1 does and the scan confirms three sites. |
+| 85 | 6.1: `OSLoadFilename` "for NT the root directory ... (ARC p.56)" | ARC p.56 defines it as the program to load; the root-directory use is NT's. |
+| 86 | Section 8: NT images link at `0x80600000` | `ARCINST` links at KSEG1 `0xa0600000` (same physical `0x600000`). |
+| 87 | Status lines: "nothing is reviewed independently", "B-... facts not reviewed", "OSLOADER was not re-read" | Stale after the first review; replaced with the review status and evidence. |
+| 88 | Plan 4.1: "7 changed (including Load, Invoke and Execute)" | The 7 changed entries are `GetMemoryDescriptor`, `Open`, `Read`, `Seek`, `Write`, `SetEnvironmentVariable` and `GetFileInformation`; the plan sentence is fixed, and `docs/plan.md` no longer calls the note unreviewed. |
+
+Two slips in [the trace note](spike-magnum-arc-trace.md) were found and left alone: it lists 640 among the sizes
+of the installed boot's reads (row 80), and its "126 / 1247" `GetRelativeTime` call counts are 129 for `osloader`
+(126 is its `GetReadStatus` count) and 1247 for `setupldr`.
+
+### Not re-derived
+
+Everything that rests only on the chips pages (IP20, IP22 environment store, console-input pages, VisWS,
+IP27 kernel), the REQ note's Ghidra reading of the HALs, the ENV persistence rules, the flash checksum rows
+(57), the first-boot defaults routine, `hinv` behaviour (71), hardware and bus claims (72), `GetTime`'s year basis
+and the 15 experiments in section 12. Their grades in the document stand as the first review left them.

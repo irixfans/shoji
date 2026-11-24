@@ -231,7 +231,7 @@ The rewrite is SGI's PROM behaviour, rebuilt little-endian. It keeps the
 same menus, `hinv`, environment and configuration tree, and presents the
 ARC interface NT expects. The comparison of SGI's ARCS with what NT uses
 ([comparison note](research/arcs-vs-nt-arc.md),
-unreviewed) is its specification:
+reviewed twice) is its specification:
 
 - Of the 19 vector entries NT calls, 11 carry over unchanged. Seven need a
   semantic change: byte-granular `Read` and `Seek`, MBR partitions in
