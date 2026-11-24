@@ -121,7 +121,7 @@ Every one is `ii = 0x9200000001c00000 + (nasid << 32)` plus a register offset, w
 (`K` = 11812 when the high nibble is 5; else 11836 if the machine-type word is zero, 11820 if not) and returns the low byte
 (observed: the Origin 200 path, `K` = 11820). `fn_461fc(v)`: if the machine-type word is non-zero it returns `2 - (bit 7 of v)`
 (observed); else it reads the configuration-flags word and indexes `0x1fcd4cc8 - 11896 + 4 * (v & 7)` if bit 0 is clear, `- 11864` if
-set (inferred). `fn_45184` = `fn_450f4(fn_5485c() & 0xff)`; `fn_45424` calls `fn_45184` unchanged. The tables hold per-slot bytes and are
+set (inferred). `fn_45184(node)` = `fn_450f4(fn_5485c(node) & 0xff)`; `fn_45424(node)` calls `fn_45184` with the same `a0`. The tables hold per-slot bytes and are
 not copied here: the user's image supplies them.
 
 ## fn_47364 and fn_4667c: fill and zero (0x47364, 0x4667c, established, called from many places)

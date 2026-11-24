@@ -23,11 +23,14 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
 * **Each OEM item needs its own line in `winnt.sif`.** `ComputerType = "<name>", OEM` loads the OEM
   HAL and nothing else; `[MassStorageDrivers]` with `"<name>" = OEM` loads the OEM driver and
   nothing else. `[Defaults]` in `txtsetup.oem` does not select either. O.
-* **New blocker found: unattended text-mode Setup crashes once a hard-disk system partition
-  exists.** STOP 0x3B in `setupdd.sys`, with Microsoft's own sample answer file too. On a disk with
-  no partition it stops cleanly at "No valid system partitions". Interactive Setup passes the same
-  disk. Root cause not found (section 5). O. This blocks the rest of G (a hands-off install
-  through GUI mode) on this model until it is understood.
+* **The STOP 0x3B is explained and avoided: Setup's unattended mode only works on a disk that already holds a
+  local source.** `SpPtDoPartitionSelection` picks its default target from one global, set in only one place: when
+  `winnt.sif` has `[data] MsDosInitiated = "1"` and some partition holds a `\$WIN_NT$.~LS` directory, that partition
+  becomes the target. Without it the global is NULL and the unattended path reads through it. So `winnt.exe`'s staging
+  is not optional here (section 5). With the staging and the answer file
+  [`winnt-unattended.sif`](setup-unattended-probe/winnt-unattended.sif), text-mode Setup ran start to finish with no key
+  pressed, loaded and installed the OEM HAL and driver, GUI-mode Setup then completed, and the installed system reached the
+  logon screen. O.
 
 ## 2. Setup
 
@@ -91,39 +94,108 @@ Not varied: whether `marker.tag`, the `[Config]` and `[HardwareIds]` sections, o
 field of the `[scsi]` and `[Computer]` lines are needed. All were present in every run that loaded
 the files. U.
 
-## 5. The unattended crash
+## 5. The unattended crash: cause, and what avoids it
 
-* Conditions: `\MIPS\WINNT.SIF` present and a hard-disk system partition present. Every answer
-  file tried crashes: the full OEM one, a minimal `OemPreinstall = no` one, Microsoft's sample
-  `UNATTEND.TXT` ([shot](../notebooks/shared/setup-probe/unattended-stop-3b-microsoft-sample.png)),
-  with `ConfirmHardware = yes`, with `WINNT.SIF` also at the root, with a formatted `D:`, with an
-  empty `\$WIN_NT$.~LS\MIPS` on `D:`. Both QEMU builds. O.
-* The stop is SYSTEM_SERVICE_EXCEPTION (0x3B). Reading the guest with gdb after it: exception code
-  0xC0000005, a read of address 4, at `setupdd.sys` RVA `0x1E08C`. The CD's `SETUPDD.DBG` names the
-  function `SpPtDoPartitionSelection`, offset `0x60`, called only from `SpPtPrepareDisks`. The
-  instruction loads a pointer through its first argument and reads a field of it; the argument
-  points at NULL. O.
-* So in unattended mode Setup asks for a default target partition and none was supplied. Interactive
-  Setup supplies one. What supplies it unattended is unknown: the local-source directory
-  `\$WIN_NT$.~LS` that Microsoft's `winnt.exe` creates is a candidate (I), but an empty one did not
-  help. U.
-* Local source on the hard disk: with a copy of the whole `\MIPS` directory and `WINNT.SIF` in
-  `D:\$WIN_NT$.~LS\MIPS`, `setupldr` started from there
-  (`scsi(0)disk(0)rdisk(0)partition(2)\$WIN_NT$.~LS\MIPS\setupldr`) reads the `winnt.sif` beside
-  it, then fails to find `txtsetup.oem` (error 18) with `$OEM$` at the `D:` root, at the CD root,
-  or both ([shot](../notebooks/shared/setup-probe/hdd-source-oem-error-18.png)). Where it looks in
-  that layout is unknown. U.
+Read from the shipped `setupdd.sys` (MIPS, build 1381, `TimeDateStamp 0x325ed08f`) with `mips-linux-gnu-objdump` on its
+`.text`, function names from the CD's `SETUPDD.DBG`, and confirmed by running; no source was opened. Offsets are RVAs
+(image base `0x10000`).
+
+* **The stop.** Reproduced on a hand-made disk with the crash's conditions (an arcinst-style system partition and a blank
+  D:, a `WINNT.SIF` with a plain `[Unattended]` section; [shot](../notebooks/shared/setup-probe/unattended-stop-3b-no-local-source.png)).
+  `SpPtDoPartitionSelection` (`0x1e02c`) takes a pointer to a region pointer and, at `+0x60`, loads the
+  field at offset 4 of the region it points to; `SpPtPrepareDisks` (`0x22a50`) passes it the address of a local. O.
+* **Where the pointer comes from.** In `SpPtPrepareDisks`, when the `[Unattended]` section exists (a flag set by
+  `SpIsWinntOrUnattended`, `0x245a0`), the loop skips the menu and feeds the function an Enter key and the global at
+  `0x517dc`, "the target region". The interactive path shows the menu with a default instead and the user's choice
+  fills the local. I.
+* **That global has one writer.** `SpPtDetermineRegionSpace` (`0x1fc34`) stores a region into it when a flag at `0x517c1`
+  is set and the region contains a directory named by a string at `0x47f98`, which holds `\$win_nt$.~ls`. The flag is set by
+  `SpIsWinntOrUnattended` from `[data] MsDosInitiated` in `winnt.sif` (any non-zero decimal). With the flag clear, or
+  no such directory, the global stays NULL and unattended Setup crashes. The strings `msdosinitiated`, `floppyless` and
+  `skipmissingfiles` sit together in `setupdd.sys`'s data. O (the crash and the working run), I (the exact
+  branch conditions, read from the disassembly, not each one run).
+* **So the earlier "empty `\$WIN_NT$.~LS` did not help" is explained**: that answer file had no `MsDosInitiated`.
+* **The mode changes where Setup reads from.** With the flag set, the install source is the local source and the CD is
+  not consulted for files. Traced with `jazz/gdbtrace.py` (a breakpoint on `SpLoadSetupTextFile`), the paths opened are
+  `\device\harddisk0\partition2\$win_nt$.~ls\size.sif`, `...\mips\setupp.ini` and
+  `...\$OEM$\TEXTMODE\txtsetup.oem` (partition2 is D:, the first logical partition). Other files come from `...~ls\mips\`
+  (`SourceDisksNames` says `\mips`). `KBDUS.DLL` is looked for in `\$WIN_NT$.~LS` itself, not in `\mips`. O.
+
+What must be on D: before Setup starts, each found by a failure ([shots](../notebooks/shared/setup-probe/)):
+
+| Layout | Result |
+|---|---|
+| `\$WIN_NT$.~LS` empty | past the crash; "Setup was unable to verify drive C:" and D: (autochk is not found), then every file copy fails ([shot](../notebooks/shared/setup-probe/local-source-empty-unable-to-verify-c.png)). The verify failure was seen with an empty source and a partition table with other CHS fields; the two causes were not separated |
+| the CD's `\MIPS` files in `\$WIN_NT$.~LS\MIPS` only | "Setup could not load the keyboard layout file KBDUS.DLL" ([shot](../notebooks/shared/setup-probe/local-source-under-mips-only-kbdus-not-found.png)) |
+| the files in `\$WIN_NT$.~LS` itself | keyboard layout loads, then "unable to copy the file kbdclass.sys", every file: the copy path adds `\mips` |
+| files in `\$WIN_NT$.~LS\MIPS` and `KBDUS.DLL` in `\$WIN_NT$.~LS` | text mode runs to the end |
+| as above with `OemPreinstall = yes` and no `\$WIN_NT$.~LS\$OEM$\TEXTMODE` | "A problem exists with the OEM Setup Information File ... Line 1 contains a syntax error" ([shot](../notebooks/shared/setup-probe/local-source-without-oem-dir-syntax-error.png)): text-mode Setup reads `txtsetup.oem` again from the local source, on top of `setupldr` reading it from the CD |
+
+* **The partition table's geometry matters.** A disk made with `sfdisk` (255 heads, 63 sectors) made Setup stop with
+  "performed maintenance on your hard disk(s) that requires a reboot"
+  ([shot](../notebooks/shared/setup-probe/partition-table-chs-mismatch-maintenance-reboot.png)); the table of an arcinst
+  disk (64 heads, 32 sectors, copied entry by entry) did not. [`mkdisk.sh`](setup-unattended-probe/mkdisk.sh) writes
+  that table. O.
+* **Hands-off needs two more keys.** After text mode, Setup waits at "This portion of Setup has completed successfully.
+  Press ENTER" ([shot](../notebooks/shared/setup-probe/text-mode-done-waits-for-enter.png)) unless `[Unattended]` has
+  `NoWaitAfterTextMode = 1` (the key name is in `setupdd.sys`; it works). GUI mode asked only for the Administrator
+  password ([shot](../notebooks/shared/setup-probe/gui-administrator-password-page.png)) until `[GuiUnattended]` had
+  `OEMBlankAdminPassword = 1` (name from `syssetup.dll`), after `ProductId` under `[UserData]` had answered the CD-key page.
+  The final "Windows NT 4.00 has been installed successfully" dialog still waits for a click on Restart Computer; no key
+  in either DLL's strings skips it. O.
+* **To repeat it.** `mkdisk.sh DISK.raw`, then `mklocalsrc.sh DISK.raw WORKDIR TEXTMODE_DIR` (with `NT_CD` set), a CD made by
+  `mkiso.sh` from a stage directory holding `MIPS/WINNT.SIF` and `$OEM$/TEXTMODE/`, then `jazz/start.sh NAME DISK.raw CD.iso` with
+  `WORK`, `PROM` (the Jazz PROM) and `NVRAM` (a PROM environment with `SYSTEMPARTITION` set, as `arcinst` leaves it) in the environment.
+  `jazz/gdbtrace.py` attaches to the QEMU gdb socket `start.sh` makes. The harness runs the host's `qemu-system-mips64el`, not the
+  launcher: `tools/launcher run` has no `magnum` subcommand on `main` (the trace's launcher gap 2).
+* **Proof run.** `jazz/start.sh` on `mkdisk.sh` + `mklocalsrc.sh` with the OEM set below and
+  [`winnt-unattended.sif`](setup-unattended-probe/winnt-unattended.sif) (`ComputerType` and `MassStorageDrivers` as
+  OEM, the stamped marker HAL and marker driver of section 2). After the line `cd:\mips\setupldr` and Enter no key was
+  sent to text mode, which copied the files, wrote the boot entry and reset the guest by itself (the Jazz PROM then spins
+  in its LED loop, so the next step was a cold start of QEMU, as in the trace's quirk 2). On the disk afterwards,
+  `\os\winnt40\hal.dll` on the system partition has the marker HAL's stamp `0x12345678` and `\WINNT\system32\drivers\marker.sys`
+  exists. GUI mode needed no key until the closing dialog ([shot](../notebooks/shared/setup-probe/unattended-installed-successfully.png)),
+  which one Enter closed; the next cold start reached "Press Ctrl+Alt+Delete to log on"
+  ([shot](../notebooks/shared/setup-probe/unattended-install-logon-screen.png)). One shift key was pressed per screenshot
+  to wake QEMU's stale display; the guest read no other input. O. The marker driver's service entry in the registry
+  was not read back.
+
+Not settled: whether `setupldr` started from the hard disk's local source (the earlier "error 18" run) looks for
+`$OEM$` somewhere this pass did not try; whether a non-zero `[data]` flag other than `MsDosInitiated` would also
+set the region; that `size.sif`'s absence is harmless (Setup ran without one). U.
 
 ## 6. What it means for G
 
-* Step 1 passes: the replan's CD route (answer file plus `$OEM$\TEXTMODE`, no floppy) loads our HAL
-  and our mass-storage driver. The CD-preparation tool must put `WINNT.SIF` in `\MIPS` and
-  `$OEM$\TEXTMODE` at the root, with `ComputerType = "<our HAL>", OEM` and one
-  `[MassStorageDrivers]` line per OEM driver. The probe kept the stock Jazz adapter as a `RETAIL`
-  line there; whether a section without it still finds the disk is untested (U).
-* The next question is the partition-selection crash, because step 3's acceptance (a hands-off
-  install on an empty disk) cannot pass while it stands. Candidates to try first: what a
-  `$WIN_NT$.~LS` and `$WIN_NT$.~BT` pair must contain for the unattended path to pick a region, and
-  whether the crash is a model fault (an interactive run reaches the same code with a region).
-* The replan names `ComputerType` matching `[Map.Computer]` as the HAL selector; this probe shows
-  the OEM override works without touching `TXTSETUP.SIF`, which is what principle 3 needs.
+* Step 1 passes, and so does the blocker behind it, with one change to the plan's picture: the CD route needs a
+  prepared disk. Text-mode Setup's unattended mode cannot run from the CD alone on the Jazz machine; it needs
+  `\$WIN_NT$.~LS` on a partition, with `\MIPS`, `KBDUS.DLL` and `\$OEM$\TEXTMODE` in it, which is what `winnt.exe`
+  stages. The CD-preparation tool of step 3 therefore also writes that tree onto the target disk (about 75 MB
+  from the CD, plus the OEM set), and still puts `WINNT.SIF` in `\MIPS` and `$OEM$\TEXTMODE` at the CD root (`setupldr` reads those).
+  The acceptance "on an empty disk, arcinst makes the system partition" becomes: arcinst (or `mkdisk.sh`'s table) makes it
+  and the tool stages the source. Not tried: leaving the stock `NCR 53C9X` line out of `[MassStorageDrivers]`.
+* The replan names `ComputerType` matching `[Map.Computer]` as the HAL selector; the OEM override works without touching
+  `TXTSETUP.SIF`, which is what principle 3 needs, in the CD layout and in the local-source one.
+* The Origin 200 needs the same disk and answer file with its own OEM set; section 7 is how far that got.
+
+## 7. The Origin 200 through ntarc: how far text mode gets
+
+A first attempt, one run, to see where it stops. QEMU sgi-origami `fcb8415d77e` (`origin200`, 128 MiB, an ISP1040 with the disk at
+target 1 and the NT CD at target 4), the NT ARC stage built from this tree's `ntarc/` with one local, unlanded change: when the
+store has no `OSLOADER`, it sets `OSLOADER=scsi(0)cdrom(4)fdisk(0)\mips\setupldr`, `SYSTEMPARTITION=scsi(0)disk(1)rdisk(0)partition(1)` and
+`AutoLoad=Yes`. The disk is `mkdisk.sh` plus `mklocalsrc.sh`; the CD carries the answer file (`winnt-unattended.sif` with
+`ComputerType = "SGI Origin 200 (IP27)", OEM`, no `[MassStorageDrivers]`) and an OEM set of one: `origint.dll` (this tree's HAL, built
+by `tools/bootcheck/stage-build`) and a `txtsetup.oem` with a `[Computer]` entry. No keyboard or display OEM driver was supplied.
+
+* `setupldr` started from the CD through the stage and ran the whole load list: its progress line names "SGI Origin 200 (IP27)", the
+  OEM HAL's description, next to "QLogic PCI SCSI Host Adapter" (the stock `ql10wnt`, detected from the tree), "Video Driver"
+  and "Keyboard Driver". The kernel started on the OEM HAL (`OrigiNT HAL (IP27): Hub ... Bridge ... nasid 0, cpu A`). O.
+* Text mode then stopped: `STOP 0x0000001E (0xC0000005, 0x80265ED4, 0x00000001, 0x00000002)` in `atdisk.sys`, the stock ESDI/IDE
+  disk driver that `setupldr` loads from `[DiskDrivers.Load]` in `TXTSETUP.SIF` unconditionally ([log](../notebooks/shared/setup-probe/origin200-setup-text-mode.boot.txt)). The
+  faulting instruction (RVA `0x4ED4`, disassembled from the CD's `ATDISK.SYS`) is a store of `0xAA` to
+  byte 2 of a controller base held in the device extension; the stop's fourth parameter says the address was 2, so the base is NULL. Why
+  atdisk has no base on this machine (a failed translation of its ISA ports by the HAL, or no controller entry in the ARC tree) was not
+  traced. U. The Jazz-made installs the boot checks use do not stop there; why was not looked into.
+* So on the Origin 200 the next work is the HAL's or the tree's behaviour for the IDE driver's probe, not Setup's answer file. The screen
+  stayed blank although a video driver was loaded (the tree has no display node), so every line above is from the console serial
+  log; keyboard and display are open questions for text mode on this machine too. Not run: a second attempt, the Origin 2000, the Indy, or
+  any step after the stop (so nothing is known about partition selection or the copy on the Origin). U.

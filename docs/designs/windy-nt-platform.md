@@ -220,7 +220,8 @@ the same pivot (unknown on hardware).
 ([arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) 6.3), too small for NT paths, and the same fields boot our stub.
 **Decision: NT's variables never go in the PROM's block.** `HalSetEnvironmentVariable` writes a small block in a
 FirmwarePermanent page, which the layer reads after a `WR_ST` restart; the builder seeds the default from a file on the
-volume-header disk, so a power cycle returns to it. Setup's one `SetEnvironmentVariable` for `SystemPartition` (arcs-vs-nt-arc
+volume-header disk, so a power cycle returns to it. The block's layout and code are the NT ARC stage's (`ntarc::env`), which
+the HAL shares (`windy/hal/src/bootvars.rs`; the page comes from the system node's platform words). Setup's one `SetEnvironmentVariable` for `SystemPartition` (arcs-vs-nt-arc
 6.3) is lost at a power cycle, so the builder pre-seeds the final layout. The PROM block and the station address (`eaddr`,
 offset 250) are read, never written.
 

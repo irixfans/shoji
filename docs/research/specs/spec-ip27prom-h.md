@@ -29,7 +29,7 @@ Crosstalk widget on a node.
 | 0x38f24 | 116 | Formats and sends one L1 display command. |
 | 0x38f98 | 72 | Turns a nibble into a digit character and sends it. |
 | 0x3978c | 456 | The I2C arbiter: waits for the bus-free code on a node's junk-bus UART. |
-| 0x3a980 | 88 | Reads a token through a reader record (left as SGI's bytes, see below). |
+| 0x3a980 | 88 | Reads a token through a reader record (hand assembly, see below). |
 | 0x3aaf0 | 64 | `strcat`. |
 | 0x3bc04 | 108 | Shows a byte as two hex digits on the L1 display. |
 | 0x3c674 | 172 | Copies a substring one byte at a time with a pause after each. |
@@ -179,7 +179,7 @@ are skipped to the next `;`. Observed with the key "Laser" on a bridge name.
 
 **0x3a980 and 0x3e054.** The reader record is at least 24 bytes: pointer at +0, length at +8, words at +16 and +20.
 0x3e054 clears +20 and +16, stores the length and the pointer, then calls 0x1ad18 (record) and returns its result.
-0x3a980 (source `a0`, length `a1`, output `a2`; the stock run calls it once; not rebuilt, because the Rust needs 128 bytes of frame where SGI's has 112 and every callee would run at a different stack depth) stores a zero byte through `a2`, initialises a record on its stack
+0x3a980 (source `a0`, length `a1`, output `a2`; the stock run calls it once; rebuilt as hand assembly with SGI's 112-byte frame, because a Rust frame of 128 bytes would put 0x3e054 and 0x1b180 at a different stack depth) stores a zero byte through `a2`, initialises a record on its stack
 with 0x3e054 and, if that is not negative, calls 0x1b180 (record, `a2`) until it returns non-zero. Observed once.
 
 ## 1-wire

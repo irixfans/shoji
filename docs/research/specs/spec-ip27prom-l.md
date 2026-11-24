@@ -113,6 +113,12 @@ by `0x28`, then `fn_45440(n, 0)`, `fn_453d0(n, fn_45424(n))`, `fn_45390(n)`; whe
 `fn_45350(5000000)`; `fn_45334(n, 0)` returning -1 gives 0, else the result of `fn_451ec(n, that)`. Observed on the Origin 200
 model: machine-type word 1, no delay call.
 
+The node goes to `fn_45424` in `a0` and SGI's wrapper chain (`fn_45424`, `fn_45184`) passes it unchanged to `fn_5485c`, which reads the
+slot identity at `(a0 << 32) + 0x1a20048` (established: the stock run reads `0x1a20048` of node 0 and gets `0x95`). A call that leaves `a0` to
+chance reads another node's slot: with `a0` at the low word `0xffffffff` the trace shows the exception vector run at once after the
+store of `0x4001` to the widget control register, with `0x91ffffff01a20048` stored as the bad address (observed). No catch is armed in
+this stretch (inferred: the only arm before the banner is in `fn_56b9c`), so the run ends before the banner.
+
 ## fn_5706c: reset the network-interface registers (0x5706c-0x5714c, established)
 
 No arguments. Doubleword stores, in this order: `NI_STATUS_REV_ID` `0x20000`; `NI+0x10` 1; `NI+0x18` `0x03fffffe000f00f0`;
