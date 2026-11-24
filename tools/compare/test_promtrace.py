@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -234,6 +235,130 @@ class Stores(unittest.TestCase):
         self.assertEqual(p.drop_allowed([(8, 0xFFC, 0)], allow), [(8, 0xFFC, 0)])   # runs past the end: kept
 
 
+def store_word(op, base, rt=2, imm=16):
+    return op << 26 | base << 21 | rt << 16 | imm
+
+
+class OwnFrame(unittest.TestCase):
+    """A store through sp writes its function's own frame; any other store must still match."""
+    BASE = 0xC00000001FC00000
+    STACK = 0x103000
+
+    def image(self, *words):
+        return b"".join(w.to_bytes(4, "big") for w in words)
+
+    def own(self, words, own=((0, 0x100),), loc=(), stk=(), overflow=()):
+        return p.OwnFrame((list(own), list(loc), list(stk)), self.image(*words), overflow)
+
+    def test_each_integer_store_through_sp_is_recognised_and_through_another_register_is_not(self):
+        for op in (0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x38, 0x3C, 0x3F):     # sb sh swl sw sdl sdr swr sc scd sd
+            self.assertTrue(p.sp_store(store_word(op, 29)), hex(op))
+            self.assertFalse(p.sp_store(store_word(op, 30)), hex(op))     # fp is not sp
+            self.assertFalse(p.sp_store(store_word(op, 4)), hex(op))
+
+    def test_only_stores_count(self):
+        for op in (0x23, 0x37, 0x09, 0x24, 0x39):       # lw ld addiu lbu swc1
+            self.assertFalse(p.sp_store(store_word(op, 29)), hex(op))
+        self.assertFalse(p.sp_store(0x03A0F825))        # move ra, sp
+        self.assertFalse(p.sp_store(store_word(0x3F, 4, rt=29)))     # sp as the value stored
+
+    def test_an_sp_store_inside_a_range_is_dropped_and_counted(self):
+        own = self.own([store_word(0x3F, 29), store_word(0x3F, 4)])
+        self.assertEqual(own(self.BASE, self.STACK), p.DROP)
+        self.assertIsNone(own(self.BASE + 4, self.STACK))
+        self.assertEqual(own.counts["ramown"], 1)
+
+    def test_an_sp_store_outside_every_range_is_kept(self):
+        own = self.own([store_word(0x3F, 29)] * 2, own=[(4, 8)])
+        self.assertIsNone(own(self.BASE, self.STACK))
+        self.assertEqual(own(self.BASE + 4, self.STACK), p.DROP)
+
+    def test_the_reset_vector_alias_and_a_pc_outside_the_image_are_handled(self):
+        own = self.own([store_word(0x2B, 29)])
+        self.assertEqual(own(0xFFFFFFFFBFC00000, self.STACK), p.DROP)
+        self.assertIsNone(own(0x81000000, self.STACK))                 # firmware in RAM: not flash code
+        self.assertIsNone(own(self.BASE + 0x1000, self.STACK))         # past the image
+
+    def test_a_store_in_the_overflow_tail_counts_as_the_function_it_stands_for(self):
+        words = [0, 0, store_word(0x3F, 29), store_word(0x3F, 4)]
+        own = self.own(words, own=[(0x100, 0x200)], overflow=[(8, 16, 0x180)])
+        self.assertEqual(own(self.BASE + 8, self.STACK), p.DROP)
+        self.assertIsNone(own(self.BASE + 12, self.STACK))
+        self.assertIsNone(self.own(words, own=[(0x100, 0x200)])(self.BASE + 8, self.STACK))      # stock has no overflow
+
+    def test_ramloc_compares_a_store_into_the_window_by_width_and_value_alone(self):
+        own = self.own([store_word(0x3F, 4)] * 2, own=[], loc=[(0, 4, self.STACK, self.STACK + 0x1000)])
+        self.assertEqual(own(self.BASE, self.STACK + 8), p.NO_ADDRESS)
+        self.assertIsNone(own(self.BASE, 0x2000))                       # the same code, elsewhere in memory
+        self.assertIsNone(own(self.BASE + 4, self.STACK + 8))           # other code, same place
+
+    def test_ramstk_drops_a_store_into_the_window(self):
+        own = self.own([store_word(0x3F, 4)], own=[], stk=[(0, 4, self.STACK, self.STACK + 0x1000)])
+        self.assertEqual(own(self.BASE, self.STACK + 8), p.DROP)
+        self.assertEqual(own.counts["ramstk"], 1)
+
+    def test_the_stack_rules_are_read_from_the_divergence_list(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("ram 0x10 0x20 x\nramown 0x0 0x78000 every function's own frame\nramfn 1 2 y\n"
+                    "ramloc 0x5ae70 0x5af80 0x103000 0x104000 a pointer into a caller's frame\n"
+                    "ramstk 0x58438 0x5847c 0x103000 0x104000 a stack address as the value\n")
+            f.flush()
+            self.assertEqual(p.load_ramown(f.name), ([(0, 0x78000)], [(0x5ae70, 0x5af80, 0x103000, 0x104000)],
+                                                     [(0x58438, 0x5847c, 0x103000, 0x104000)]))
+            with self.assertRaises(SystemExit):
+                p.own_frame(f.name, None)
+        self.assertIsNone(p.own_frame(None, None))
+
+    def ram(self, i, pc, v, pa=None):
+        return {"k": "ram", "d": "w", "w": 8, "pa": hex(self.STACK + 8 * i if pa is None else pa), "v": hex(v),
+                "pc": hex(self.BASE + pc), "n": i}
+
+    def stores(self, own, recs, **kw):
+        return list(p.ram_stores(recs, whole_run=True, own=own, **kw))
+
+    def test_a_pointer_store_into_a_frame_is_compared_and_an_sp_store_is_not(self):
+        stock = self.own([store_word(0x3F, 29), store_word(0x3F, 4)])      # a local through sp, a callee's through a0
+        def run(first, second):
+            return self.stores(stock, [self.ram(0, 0, first), self.ram(1, 4, second)])
+        self.assertEqual(run(7, 9), [(8, self.STACK + 8, 9)])
+        self.assertEqual(run(8, 9), run(7, 9))          # the sp store's value may differ
+        self.assertNotEqual(run(7, 10), run(7, 9))      # the pointer store's may not
+
+    def test_a_ramloc_store_moves_with_its_frame_but_not_with_its_value(self):
+        own = self.own([store_word(0x3F, 4)], own=[], loc=[(0, 4, self.STACK, self.STACK + 0x1000)])
+        self.assertEqual(self.stores(own, [self.ram(0, 0, 5)]), self.stores(own, [self.ram(3, 0, 5)]))
+        self.assertNotEqual(self.stores(own, [self.ram(0, 0, 5)]), self.stores(own, [self.ram(0, 0, 6)]))
+
+    def test_a_listed_function_in_the_overflow_tail_is_skipped_and_one_inside_its_range_is_not(self):
+        skip = [(0x100, 0x200)]
+        recs = [self.ram(0, 0xe0, 1), self.ram(1, 0x10, 2)]      # the overflow code of 0x180, other code at 0x10
+        self.assertEqual(self.stores(None, recs, skip_pcs=skip, overflow=[(0xe0, 0xf0, 0x180)]), [(8, self.STACK + 8, 2)])
+        recs = [self.ram(0, 0x120, 1)]                           # other function's overflow code sitting inside 0x100..0x200
+        self.assertEqual(self.stores(None, recs, skip_pcs=skip, overflow=[(0x120, 0x130, 0x40)]), [(8, self.STACK, 1)])
+
+    def test_the_diff_reports_how_many_stores_each_side_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            image = os.path.join(d, "image.bin")
+            with open(image, "wb") as f:
+                f.write(self.image(store_word(0x3F, 29), store_word(0x3F, 4)))
+            allow = os.path.join(d, "allow.txt")
+            with open(allow, "w") as f:
+                f.write("ramown 0 0x100 every function's own frame\n")
+            def run(first, second):
+                args = argparse.Namespace(stock=write_trace(d, "a.jsonl", QEMU_HEADER, [self.ram(0, 0, 7), self.ram(1, 4, 9)]),
+                                          ours=write_trace(d, "b.jsonl", QEMU_HEADER, [self.ram(0, 0, first), self.ram(1, 4, second)]),
+                                          to_post1=False, ram=True, allow=allow, to_firmware=False, whole_run=True,
+                                          ovf_map=None, stock_image=image, ours_image=image)
+                out = StringIO()
+                with redirect_stdout(out):
+                    status = p.cmd_diff(args)
+                return status, out.getvalue()
+            status, out = run(8, 9)
+            self.assertEqual(status, 0)
+            self.assertIn("ramown 1 stock and 1 ours stores", out)
+            self.assertEqual(run(8, 10)[0], 1)
+
+
 class Executed(unittest.TestCase):
     def test_blocks_are_listed_in_the_loader_range_or_the_windows(self):
         import argparse, contextlib, io as _io, json, tempfile
@@ -259,7 +384,50 @@ class Console(unittest.TestCase):
         self.assertEqual(p.console(recs), b"ok")
 
 
-IRIS_HEADER = {"schema": "prom-trace-draft/0", "emulator": "iris", "version": "test",
+class ConsoleMask(unittest.TestCase):
+    RULES = [re.compile(r"in\s(\d+)\susec")]
+    A = b"Found 3 objects (1 2) in 1234 usec\nOK\n"
+
+    def test_a_masked_pair_differing_only_in_the_digits_is_equal(self):
+        b = b"Found 3 objects (1 2) in 999 usec\nOK\n"
+        self.assertEqual(p.mask_console(self.A, self.RULES), p.mask_console(b, self.RULES))
+
+    def test_a_changed_word_on_the_masked_line_still_differs(self):
+        b = b"Found 3 items (1 2) in 1234 usec\nOK\n"
+        self.assertNotEqual(p.mask_console(self.A, self.RULES), p.mask_console(b, self.RULES))
+
+    def test_a_changed_line_elsewhere_still_differs(self):
+        b = b"Found 3 objects (1 2) in 999 usec\nFAIL\n"
+        self.assertNotEqual(p.mask_console(self.A, self.RULES), p.mask_console(b, self.RULES))
+
+    def test_no_rule_leaves_the_console_alone(self):
+        self.assertEqual(p.mask_console(self.A, []), self.A)
+
+    def test_the_directive_is_read_from_a_divergence_list_and_applied_to_the_console(self):
+        with tempfile.TemporaryDirectory() as d:
+            allow = os.path.join(d, "allow.txt")
+            with open(allow, "w", encoding="utf-8") as f:
+                f.write("ram 0 1 x\nconmask in\\s(\\d+)\\susec Hub counter ticks\n")
+            self.assertEqual(p.load_conmask(allow)[0].pattern, r"in\s(\d+)\susec")
+            bad = os.path.join(d, "bad.txt")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("conmask in\\susec no group\n")
+            with self.assertRaises(SystemExit):
+                p.load_conmask(bad)
+            outs = []
+            for text in (self.A, b"Found 3 objects (1 2) in 999 usec\nOK\n"):
+                rec = [io("w", hex(p.UART_TX_PA), hex(c), w=1) for c in text]
+                outs.append(write_trace(d, "con-%d.jsonl" % len(outs), QEMU_HEADER, rec))
+            for allow_path, want in ((allow, "identical"), (None, "differs")):
+                args = argparse.Namespace(stock=outs[0], ours=outs[1], to_post1=False, ram=False, allow=allow_path)
+                out = StringIO()
+                with redirect_stdout(out):
+                    p.cmd_diff(args)
+                console = [line for line in out.getvalue().splitlines() if line.startswith("console:")]
+                self.assertTrue(console[0].startswith("console: " + want), console)
+
+
+IRIS_HEADER ={"schema": "prom-trace-draft/0", "emulator": "iris", "version": "test",
                "source": "bus trace", "limit": 1000, "fold": True}
 # Iris records carry no virtual address; a folded time-register read has rep and last.
 IRIS_RECS = [

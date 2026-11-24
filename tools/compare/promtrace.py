@@ -28,6 +28,7 @@ import collections
 import hashlib
 import json
 import pathlib
+import re
 import signal
 import struct
 import sys
@@ -359,15 +360,22 @@ def fold_stores(stores):
 FIRMWARE = (0x81000000, 0x82000000)
 
 
-def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=()):
+def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=(), own=None, overflow=()):
     """RAM stores from reset up to the first block outside `window`, with
     `until_firmware` up to the first block of the firmware, or with `whole_run`
-    to the end."""
+    to the end. `own` (an OwnFrame) applies the stack rules; `overflow` maps code in the flash tail to the
+    function it stands for, for `skip_pcs`."""
     lo, hi = window
     rt, last_rt = PROFILE["rt"], None
     for rec in records:
-        if skip_pcs and rec["k"] == "ram" and any(lo <= num(rec["pc"]) & 0xFFFFF < hi for lo, hi in skip_pcs):
-            continue
+        hit = None
+        if rec["k"] == "ram":
+            off = flash_offset(num(rec["pc"])) if skip_pcs else None
+            if off is not None and any(lo <= named_offset(off, overflow) < hi for lo, hi in skip_pcs):
+                continue
+            hit = own(num(rec["pc"]), num(rec["pa"])) if own else None
+            if hit == DROP:
+                continue
         if rt is not None and rec["k"] == "io" and rec["d"] == "r" and num(rec["pa"]) == rt:
             last_rt = num(rec.get("last", rec["v"]))
         if rec["k"] == "tb" and not whole_run:
@@ -379,12 +387,40 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, sk
             v = num(rec["v"])
             # A store of the value the real-time counter just returned holds a time, which moves with
             # the instruction count of the build under test: compare it as "the counter's value".
-            yield rec["w"], num(rec["pa"]), RT_VALUE if v and v == last_rt else code_token(v)
+            yield rec["w"], NO_ADDRESS if hit == NO_ADDRESS else num(rec["pa"]), RT_VALUE if v and v == last_rt else code_token(v)
 
 
 def console(records):
     return bytes(num(r["v"]) & 0xFF for r in records
                  if r["k"] == "io" and r["d"] == "w" and r["w"] == 1 and num(r["pa"]) == UART_TX_PA)
+
+
+def load_conmask(path):
+    """`conmask REGEX REASON` lines: REGEX (no spaces) names console lines whose first group is masked."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 2)
+        if f and f[0] == "conmask":
+            rx = re.compile(f[1])
+            if rx.groups < 1:
+                raise SystemExit(f"{path}: conmask {f[1]!r} has no group to mask")
+            out.append(rx)
+    return out
+
+
+def mask_console(data, rules):
+    """The console bytes with the first group of each line a rule matches replaced by a placeholder."""
+    if not rules:
+        return data
+    lines = []
+    for line in data.split(b"\n"):
+        text = line.decode("latin-1")
+        for rx in rules:
+            m = rx.search(text)
+            if m and m.start(1) >= 0:
+                text = text[:m.start(1)] + "<n>" + text[m.end(1):]
+        lines.append(text.encode("latin-1"))
+    return b"\n".join(lines)
 
 
 def fmt_run(run):
@@ -415,6 +451,78 @@ def load_ramfn(path):
         if f and f[0] == "ramfn":
             out.append((int(f[1], 0), int(f[2], 0)))
     return out
+
+
+STORE_OPS = {0x28: "sb", 0x29: "sh", 0x2A: "swl", 0x2B: "sw", 0x2C: "sdl", 0x2D: "sdr", 0x2E: "swr",
+             0x38: "sc", 0x3C: "scd", 0x3F: "sd"}
+SP = 29
+FLASH_SIZE = 0x100000
+DROP = "drop"       # what an OwnFrame answers for a store that is not compared
+NO_ADDRESS = -1     # the address a store compares at when only its width and value count
+
+
+def sp_store(word):
+    """Whether an instruction word stores through the stack pointer (integer stores only)."""
+    return word >> 26 in STORE_OPS and (word >> 21) & 31 == SP
+
+
+def flash_offset(pc):
+    """The flash offset a PROM code address reaches through either alias, or None for any other address."""
+    for base in CODE_ALIASES:
+        if 0 <= pc - base < FLASH_SIZE:
+            return pc - base
+    return None
+
+
+def named_offset(off, overflow=()):
+    """`off`, or the function an address in the overflow tail stands for."""
+    return next((fn for lo, hi, fn in overflow if lo <= off < hi), off)
+
+
+def load_ramown(path):
+    """The stack rules of a divergence list: ramown LO HI, ramloc and ramstk PCLO PCHI ALO AHI (SPEC.md)."""
+    own, loc, stk = [], [], []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 5)
+        if f and f[0] == "ramown":
+            own.append((int(f[1], 0), int(f[2], 0)))
+        elif f and f[0] in ("ramloc", "ramstk"):
+            (loc if f[0] == "ramloc" else stk).append(tuple(int(x, 0) for x in f[1:5]))
+    return own, loc, stk
+
+
+class OwnFrame:
+    """The stack rules applied to one store: DROP, NO_ADDRESS or None. Overflow code counts as its function."""
+
+    def __init__(self, rules, image, overflow=()):
+        self.own, self.loc, self.stk = rules
+        self.image, self.overflow = image, overflow
+        self.counts = {"ramown": 0, "ramloc": 0, "ramstk": 0}
+
+    def __call__(self, pc, pa):
+        off = flash_offset(pc)
+        if off is None:
+            return None
+        named = named_offset(off, self.overflow)
+        if any(lo <= named < hi for lo, hi in self.own) and off + 4 <= len(self.image) \
+                and sp_store(struct.unpack_from(">I", self.image, off)[0]):
+            self.counts["ramown"] += 1
+            return DROP
+        for kind, rules, answer in (("ramstk", self.stk, DROP), ("ramloc", self.loc, NO_ADDRESS)):
+            if any(lo <= named < hi and alo <= pa < ahi for lo, hi, alo, ahi in rules):
+                self.counts[kind] += 1
+                return answer
+        return None
+
+
+def own_frame(allow, image_path, overflow=()):
+    """The OwnFrame for one run, or None when the list has no stack rule."""
+    rules = load_ramown(allow) if allow else ([], [], [])
+    if not any(rules):
+        return None
+    if rules[0] and not image_path:
+        raise SystemExit("the divergence list has ramown lines: give --stock-image and --ours-image")
+    return OwnFrame(rules, pathlib.Path(image_path).read_bytes() if image_path else b"", overflow)
 
 
 def load_reqval(path):
@@ -524,15 +632,20 @@ def cmd_diff(args):
     if args.ram:
         allow = load_allow(args.allow, args.whole_run) if args.allow else []
         skip_pcs = load_ramfn(args.allow) if args.allow else []
-        def kept(path):
+        ovf = OVERFLOW if args.ovf_map else ()
+        own = (own_frame(args.allow, getattr(args, "stock_image", None)),
+               own_frame(args.allow, getattr(args, "ours_image", None), ovf))
+        def kept(path, own, overflow):
             every = list(ram_stores(drop_skipped(raw(path), skips) if path == args.stock else raw(path),
-                                    until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs))
+                                    until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
+                                    own=own, overflow=overflow))
             return len(every), list(fold_stores(drop_allowed(every, allow)))
-        na, ka = kept(args.stock)
-        nb, kb = kept(args.ours)
+        na, ka = kept(args.stock, own[0], ())
+        nb, kb = kept(args.ours, own[1], ovf)
+        left = "".join(f"\n  {k} {own[0].counts[k]} stock and {own[1].counts[k]} ours stores" for k in own[0].counts) if own[0] else ""
         if ka == kb:
             print(f"ram stores: identical, {len(ka)} records ({na} stock and {nb} ours stores before "
-                  f"the divergence list removed those it names)")
+                  f"the ram lines)" + (f"; stack rules applied to:{left}" if left else ""))
         else:
             i = next((i for i, (x, y) in enumerate(zip(ka, kb)) if x != y), min(len(ka), len(kb)))
             print(f"ram stores: first divergence at record {i + 1} ({len(ka)} stock, {len(kb)} ours)")
@@ -542,11 +655,13 @@ def cmd_diff(args):
                 print("  ours ", fmt_run(r))
             status = 1
     ca, cb = console(raw(args.stock)), console(raw(args.ours))
-    if ca == cb:
+    conmask = load_conmask(args.allow) if args.allow else []
+    ma, mb = mask_console(ca, conmask), mask_console(cb, conmask)
+    if ma == mb:
         print(f"console: identical, {len(ca)} bytes")
     else:
-        i = next((i for i, (x, y) in enumerate(zip(ca, cb)) if x != y), min(len(ca), len(cb)))
-        print(f"console: differs at byte {i}: stock {ca[i:i + 20]!r}, ours {cb[i:i + 20]!r}")
+        i = next((i for i, (x, y) in enumerate(zip(ma, mb)) if x != y), min(len(ma), len(mb)))
+        print(f"console: differs at byte {i}: stock {ma[i:i + 20]!r}, ours {mb[i:i + 20]!r}")
         status = 1
     return status
 
@@ -700,6 +815,8 @@ def main():
     s.add_argument("--whole-run", action="store_true",
                    help="with --ram, compare stores to the end of the traces")
     s.add_argument("--allow", help="divergence list")
+    s.add_argument("--stock-image", help="origin200: the stock run's PROM image, to decode the stores a ramown line names")
+    s.add_argument("--ours-image", help="origin200: the image under test (with --ovf-map for its overflow code)")
     s.add_argument("--until-idle", action="store_true",
                    help="end both traces at the last request that is not an input poll (a graphical console)")
     s.set_defaults(fn=cmd_diff)

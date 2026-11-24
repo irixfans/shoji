@@ -41,6 +41,13 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   list of `ram LO HI reason` lines for stores that deliberately differ.
   `--whole-run` compares them to the end of the traces, past the firmware's first block, and also applies
   the list's `ramfw LO HI reason` lines, which exclude the firmware's own memory (statics, heap, stack).
+- **Stack rules** (origin200, `--stock-image` and `--ours-image` name the two PROM images). A ram record
+  carries the pc of its store, so a rule can read the instruction there. `ramown LO HI reason` drops the
+  stores through sp by code in flash offsets `[LO, HI)`: they write the storing function's own frame,
+  which rebuilt code lays out its own way. A store through any other register, even into the stack, still
+  compares. Two lines declare the pointer stores that then differ, by code range and memory window
+  (`ramloc PCLO PCHI ALO AHI reason` compares them by width and value without the address, `ramstk ...`
+  not at all). Code in the overflow tail (`--ovf-map`) counts as the function it stands for, as for `ramfn`.
 - **Skipped stock code.** A build that does not yet rebuild a module (the graphics console, say) leaves
   that module's requests out. The divergence list names them in the stock trace: `skip LO HI reason`
   drops requests and stores issued from code in `[LO, HI)`, and `skipn LO HI reason` those with record

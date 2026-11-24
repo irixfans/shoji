@@ -24,6 +24,7 @@ BASELINE = HERE / "lint-mmio.baseline"
 # machine HAL -> device windows [lo, hi) a literal must not fall in, outside tests
 HALS = {
     "origint/hal": [(0x0100_0000, 0x1_0000_0000), (0x1_0000_0000, 1 << 64)],
+    "ip35/hal": [(0x0100_0000, 0x1_0000_0000), (0x1_0000_0000, 1 << 64)],
     "windo2/hal": [(0x1400_0000, 0x2000_0000)],
     "windy/hal": [(0x1fa0_0000, 0x2000_0000)],
 }
