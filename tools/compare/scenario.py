@@ -3,11 +3,11 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Capture one PROM scenario on QEMU's o2 through Launcher's `run prom`.
+"""Capture one PROM scenario on QEMU's o2 or origin200 through Launcher's `run prom`.
 
     scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
-                [--limit N] [--stop-text TEXT | --stop-ic N] [--ram] [--tb]
-                [--screendump NAME]
+                [--machine o2|origin200] [--limit N]
+                [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
 
 Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
@@ -28,8 +28,17 @@ import time
 
 SETTINGS = ["password-clear-input=0", "rom-at29c040a-protection=disabled",
             "rom-at29c040a-lower-lock=unlocked", "rom-at29c040a-upper-lock=unlocked"]
-STATE_FILES = ["node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"]
-UART_TX = "0x1f390007"
+# Per machine: the flash size the image must have, the physical address of the console's transmit
+# register (what `--stop-text` watches), the state files read back at the end, and extra run options.
+MACHINES = {
+    "o2": dict(flash=0x80000, uart="0x1f390007", settings=SETTINGS,
+               state=["node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"], extra=[]),
+    # One processor: the plugin's dev mode records one vCPU only. The IOC3 UART's data register is
+    # at offset 0x178 of the base I/O bridge's window (widget 8).
+    "origin200": dict(flash=None, uart="0x20008620178", settings=[],
+                      state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw", "module0-nvram.raw"],
+                      extra=["--cpus", "1"]),
+}
 POLL_SECONDS = 5
 
 
@@ -62,7 +71,8 @@ def main() -> int:
     ap.add_argument("--origami", type=pathlib.Path, required=True,
                     help="an Launcher checkout with tools/launcher and the dev plugin")
     ap.add_argument("--qemu", type=pathlib.Path, required=True, help="a built QEMU tree")
-    ap.add_argument("--firmware", type=pathlib.Path, required=True, help="512 KiB flash image")
+    ap.add_argument("--machine", default="o2", choices=sorted(MACHINES))
+    ap.add_argument("--firmware", type=pathlib.Path, required=True, help="flash image (o2: 512 KiB)")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument("--limit", type=int, default=6_000_000, help="record cap (required)")
     ap.add_argument("--stop-text", help="end once the console has sent this text")
@@ -79,8 +89,9 @@ def main() -> int:
     a = ap.parse_args()
     if bool(a.stop_text) == bool(a.stop_ic):
         ap.error("give one of --stop-text and --stop-ic")
-    if a.firmware.stat().st_size != 0x80000:
-        ap.error("the flash image must be exactly 524288 bytes")
+    mc = MACHINES[a.machine]
+    if mc["flash"] and a.firmware.stat().st_size != mc["flash"]:
+        ap.error("the flash image must be exactly %d bytes" % mc["flash"])
     a.out.mkdir(parents=True, exist_ok=True)
 
     spec = ["dev", f"dev limit {a.limit}"]
@@ -89,7 +100,7 @@ def main() -> int:
     if a.tb:
         spec.append("dev tb")
     if a.stop_text:
-        spec.append("dev stop text %s %s" % (UART_TX, a.stop_text.replace(" ", "\\040")))
+        spec.append("dev stop text %s %s" % (mc["uart"], a.stop_text.replace(" ", "\\040")))
     else:
         spec.append(f"dev stop ic {a.stop_ic}")
     spec_path = a.out / "spec.txt"
@@ -101,12 +112,13 @@ def main() -> int:
     fw = root / "assets" / "firmware" / "image.bin"
     shutil.copyfile(a.firmware, fw)
 
-    cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", "o2",
+    cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", a.machine,
            "--src", str(a.qemu), "--no-build", "--assets-root", str(root),
            "--firmware", "assets/firmware/image.bin", "--emu-id", "42",
            "--icount", "3", "--rtc", a.rtc, "--pc-trace", str(spec_path), "--background"]
-    for s in SETTINGS:
+    for s in mc["settings"]:
         cmd += ["--set", s]
+    cmd += mc["extra"]
     if a.cpu:
         cmd += ["--cpu", a.cpu]
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -151,7 +163,7 @@ def main() -> int:
     state = run_dir / "machine-state"
     shutil.move(str(trace), a.out / "trace.jsonl")
     hashes = {}
-    for f in STATE_FILES:
+    for f in mc["state"]:
         if (state / f).exists():
             shutil.copyfile(state / f, a.out / f)
             hashes[f] = sha256(a.out / f)

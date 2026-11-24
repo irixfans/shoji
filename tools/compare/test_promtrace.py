@@ -18,6 +18,44 @@ def reqs(recs):
     return list(p.requests(recs))
 
 
+class Origin200Waits(unittest.TestCase):
+    """The Origin 200's start-up polls the real-time counter and two Hub registers in one loop."""
+
+    def setUp(self):
+        p.set_profile("origin200")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, rt=None), setattr(p, "TIME_REGS", p.O2_TIME)))
+
+    def loop(self, n, start):
+        recs = []
+        for i in range(n):
+            recs += [io("r", "0x20001a20008", "0x81", w=8), io("r", "0x20001030100", hex(start + i * 12), w=8)]
+        return recs
+
+    def test_a_loop_over_the_timed_registers_is_one_wait(self):
+        a = reqs(self.loop(5, 100) + [io("w", "0x20", "0x1")])
+        b = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])
+        self.assertEqual(len(a), 2)
+        self.assertTrue(p.same(a[0], b[0]))
+
+    def test_a_shorter_wait_than_stock_s_fails(self):
+        a = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])
+        b = reqs(self.loop(3, 100) + [io("w", "0x20", "0x1")])
+        self.assertFalse(p.same(a[0], b[0]))
+
+    def test_a_stored_copy_of_the_counter_compares_as_the_counter(self):
+        def run(now):
+            recs = [io("r", "0x20001030100", hex(now), w=8),
+                    {"k": "ram", "d": "w", "pa": "0x103948", "v": hex(now), "w": 8, "n": 2},
+                    {"k": "ram", "d": "w", "pa": "0x103950", "v": "0x1234", "w": 8, "n": 3}]
+            return list(p.ram_stores(recs, whole_run=True))
+        self.assertEqual(run(0x65e37), run(0x65e44))
+        self.assertEqual(run(0x65e37)[1], (8, 0x103950, 0x1234))
+
+    def test_the_console_is_the_iocs_data_register(self):
+        recs = [io("w", "0x20008620178", "0x49", w=1), io("w", "0x20008620170", "0x49", w=1)]
+        self.assertEqual(p.console(recs), b"I")
+
+
 class Requests(unittest.TestCase):
     def test_reads_compare_by_register_not_by_value(self):
         a, b = reqs([io("r", "0x10", "0x1")]), reqs([io("r", "0x10", "0x2")])

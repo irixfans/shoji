@@ -1,0 +1,59 @@
+"""Run: python3 -m unittest test_overlay (from this directory)."""
+import os
+import struct
+import tempfile
+import unittest
+
+import overlay
+
+
+def elf(secs):
+    """A big-endian ELF64 with the given (name, addr, data) PROGBITS sections and nothing else."""
+    names = b"\0" + b"".join(n.encode() + b"\0" for n, _, _ in secs) + b".shstrtab\0"
+    body = b"".join(d for _, _, d in secs)
+    hdr = 0x40
+    data_off = hdr
+    str_off = data_off + len(body)
+    sh_off = (str_off + len(names) + 7) & ~7
+    shs = [bytes(64)]
+    pos, noff = data_off, 1
+    for n, a, d in secs:
+        shs.append(struct.pack(">IIQQQQIIQQ", noff, 1, 6, a, pos, len(d), 0, 0, 4, 0))
+        pos += len(d)
+        noff += len(n) + 1
+    shs.append(struct.pack(">IIQQQQIIQQ", noff, 3, 0, 0, str_off, len(names), 0, 0, 1, 0))
+    head = b"\x7fELF" + bytes([2, 2, 1]) + bytes(9) + struct.pack(">HHIQQQIHHHHHH", 2, 8, 1, 0, 0, sh_off, 0, 64, 0, 0, 64, len(shs), len(shs) - 1)
+    return head + body + names + bytes(sh_off - str_off - len(names)) + b"".join(shs)
+
+
+class Overlay(unittest.TestCase):
+    def run_overlay(self, secs, stock=bytes([0xaa]) * 0x40):
+        with tempfile.TemporaryDirectory() as d:
+            paths = [os.path.join(d, n) for n in ("stock", "elf", "fns", "out")]
+            open(paths[0], "wb").write(stock)
+            open(paths[1], "wb").write(elf(secs))
+            open(paths[2], "w").write("# c\n0x10 0x10 fn_00010\n0x20 0x8 fn_00020\n")
+            rc = overlay.main(["overlay", *paths])
+            return rc, open(paths[3], "rb").read() if rc == 0 else None
+
+    def test_a_function_replaces_its_range_and_the_rest_of_the_range_is_cleared(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x10:0x20], b"\x11" * 8 + bytes(8))
+        self.assertEqual(out[0x20:], bytes([0xaa]) * 0x20)
+
+    def test_the_reset_alias_lands_at_the_same_flash_offset(self):
+        rc, out = self.run_overlay([(".text.k1.fn_00020", 0xffffffffbfc00020, b"\x22" * 8)])
+        self.assertEqual((rc, out[0x20:0x28]), (0, b"\x22" * 8))
+
+    def test_a_function_that_does_not_fit_is_refused(self):
+        rc, _ = self.run_overlay([(".text.fn_00020", 0xc00000001fc00020, b"\x33" * 12)])
+        self.assertEqual(rc, 1)
+
+    def test_a_function_at_the_wrong_address_is_refused(self):
+        rc, _ = self.run_overlay([(".text.fn_00010", 0xc00000001fc00014, b"\x33" * 4)])
+        self.assertEqual(rc, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

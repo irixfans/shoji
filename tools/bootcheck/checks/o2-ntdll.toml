@@ -1,0 +1,21 @@
+name = "o2-ntdll"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU), Jazz-made disk on the first AIC-7880 with stock aic78xx.sys as the boot miniport. The kernel reads SystemRoot from that disk and Win32 starts, then stops for want of a display driver (the O2's GBE miniport is not on this branch yet). The stop is a Win32 start-up failure, so ntdll.dll has loaded; the serial console does not name it (inferred). This becomes o2-desktop once the O2 shows a desktop."""
+run = "tools/bootcheck/boot o2-ntdll"
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'windo2 HAL: CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'STOP: c0000143 \{Missing System File\}'
+
+[[marker]]
+re = 'DISPLAY_DRIVER\.DLL is bad or missing'

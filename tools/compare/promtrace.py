@@ -39,6 +39,25 @@ O2_TIME = [(0x14000038, 0x14000038), (0x1F340000, 0x1F340000)] + [
     (0x1F3A0007 + 0x100 * n,) * 2 for n in range(11)]
 
 
+# The Origin 200's: the Hub's real-time counter and the two Hub registers its start-up code polls in the
+# same loops (they change with every read, as the counter does). Reads of any of them, in any order
+# with nothing compared between, are one timed wait; elapsed time comes from the counter's values.
+IP27_TIME = [(0x20001030100,) * 2, (0x20001a20000,) * 2, (0x20001a20008,) * 2]
+IP27_RT_COUNTER = 0x20001030100
+IP27_UART_TX_PA = 0x20008620178
+PROFILE = {"group": False, "rt": None}
+RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
+
+
+def set_profile(name):
+    """Select the machine whose registers the comparison knows: o2 (the default) or origin200."""
+    global UART_TX_PA, TIME_REGS
+    if name == "origin200":
+        UART_TX_PA = IP27_UART_TX_PA
+        TIME_REGS = IP27_TIME
+        PROFILE.update(group=True, rt=IP27_RT_COUNTER)
+
+
 # What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
 # DS1685 flag register and the two clocks.
 O2_IDLE_POLLS = {0x1F320018, 0x1F320038, 0x1F3A0C07, 0x14000038, 0x1F340000}
@@ -101,11 +120,18 @@ def until_idle(records, polls=O2_IDLE_POLLS):
         yield rec
 
 
-def requests(records, time_regs=O2_TIME):
+TIME_REGS = O2_TIME
+
+
+def requests(records, time_regs=None):
     """Compared requests in order. Reads of one time-dependent register with
     nothing compared in between are one request, whatever number of trace
     records the plugin split them into: its `wait` is (elapsed, interval)."""
+    time_regs = TIME_REGS if time_regs is None else time_regs
     pend = None   # [key, text, pc, n, first, last, count, va, pa, w]
+    grouped = PROFILE["group"]
+    pas = set()
+    rt = [None, None, 0]    # the counter's first and last value, and how many reads of it
 
     def flush():
         nonlocal pend
@@ -113,6 +139,17 @@ def requests(records, time_regs=O2_TIME):
             return None
         key, text, pc, n, first, last, count = pend[:7]
         wait = None
+        if grouped:
+            key = ("r", "time-group", frozenset(pas))
+            text = "io r time-group " + " ".join("%#x" % a for a in sorted(pas))
+            first, last, count = rt
+            pas.clear()
+            rt[:] = [None, None, 0]
+            if count and count > 1:
+                gap = last - first
+                wait = (gap, -(-gap // (count - 1)))
+            pend = None
+            return Req(key, text, pc, n, wait, last)
         if count > 1:
             gap = last - first
             wait = (gap, -(-gap // (count - 1)))
@@ -134,7 +171,15 @@ def requests(records, time_regs=O2_TIME):
             first = num(rec["v"])
             last = num(rec.get("last", rec["v"]))
             count = rec.get("rep", 1)
-            if pend is not None and pend[7:] == [va, pa, w]:
+            if grouped:
+                pas.add(pa)
+                if pa == PROFILE["rt"]:
+                    rt[0] = first if rt[0] is None else rt[0]
+                    rt[1] = last
+                    rt[2] += count
+                if pend is not None:
+                    continue
+            elif pend is not None and pend[7:] == [va, pa, w]:
                 pend[5], pend[6] = last, pend[6] + count
                 continue
             done = flush()
@@ -142,6 +187,10 @@ def requests(records, time_regs=O2_TIME):
                 yield done
             st = rec.get("status", "ok")
             tag = "" if st == "ok" else " " + st
+            if grouped:
+                pas.add(pa)
+                if pa == PROFILE["rt"]:
+                    rt[:] = [first, last, count]
             pend = [("r", w, va, pa, "time", st), "io r %d %s %#x time%s" % (w, va_text(va), pa, tag),
                     pc, n, first, last, count, va, pa, w]
             continue
@@ -264,14 +313,20 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False):
     `until_firmware` up to the first block of the firmware, or with `whole_run`
     to the end."""
     lo, hi = window
+    rt, last_rt = PROFILE["rt"], None
     for rec in records:
+        if rt is not None and rec["k"] == "io" and rec["d"] == "r" and num(rec["pa"]) == rt:
+            last_rt = num(rec.get("last", rec["v"]))
         if rec["k"] == "tb" and not whole_run:
             va = num(rec["va"]) & 0xFFFFFFFF
             if (FIRMWARE[0] <= va < FIRMWARE[1]) if until_firmware else not lo <= va < hi:
                 return
         if rec["d" if "d" in rec else "k"] == "w" and (
                 rec["k"] == "ram" or rec["k"] == "io" and rec.get("dev") in RAM_DEVICES):
-            yield rec["w"], num(rec["pa"]), num(rec["v"])
+            v = num(rec["v"])
+            # A store of the value the real-time counter just returned holds a time, which moves with
+            # the instruction count of the build under test: compare it as "the counter's value".
+            yield rec["w"], num(rec["pa"]), RT_VALUE if v and v == last_rt else v
 
 
 def console(records):
@@ -512,6 +567,8 @@ def cmd_refs(args):
 def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--machine", default="o2", choices=("o2", "origin200"),
+                   help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("norm")
     s.add_argument("trace")
@@ -556,6 +613,7 @@ def main():
     s.add_argument("--hi", default="0xbfc04000")
     s.set_defaults(fn=cmd_refs)
     args = p.parse_args()
+    set_profile(args.machine)
     sys.exit(args.fn(args) or 0)
 
 

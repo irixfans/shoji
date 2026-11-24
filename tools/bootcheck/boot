@@ -2,12 +2,15 @@
 # usage: boot CHECK [HAL.DLL]   Boots one machine from a Jazz-made NT disk with the current HAL and drivers,
 # and compares the serial console and screenshots with tools/bootcheck/checks/CHECK.toml.
 #   CHECK  one of origin200-desktop origin200-mp-desktop origin2000-desktop origin2000-mp2-desktop indy-desktop
+#          o2-ntdll (the O2: stock aic78xx.sys reads the disk and Win32 starts; no display driver yet, so it ends at
+#          STOP c0000143; becomes o2-desktop once the O2 shows a desktop)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
 # Environment (all absolute paths):
 #   WORK       scratch directory for outputs (made with tools/launcher scratch new); runs land in $WORK/boot/CHECK
 #   BUILD      directory holding hals/{origint,windy}.dll and drivers/{originkbd,originfb,newport,wdhpc3}.sys
 #              (build-all.sh's out directory, `tools/bootcheck/stage-build` copies them)
 #   QEMU       qemu-system-mips64 for the Origin checks
+#   QEMU_O2    for o2-ntdll: a build of the O2 branches (little-endian CPU property, SCSI disks, AIC-7880 scatter-gather fix)
 #   IRIS       directory holding iris and mkvh, for indy-desktop
 #   INSTALLED  raw image of the Jazz-made NT install (D: at sector 12320)
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
@@ -27,7 +30,7 @@ mkdir -p "$WORK/ctr-$check/home"
 iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 export CTR_MOUNTS="-v $INSTALLED:/installed.raw:ro -v $out:/o"
 
-secs=${SECS:-480} machine="" mp="" smp=1 mem=128M
+secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features=""
 case $check in
 origin200-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1" ;;
 origin200-mp-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
@@ -35,7 +38,8 @@ origin2000-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin2000-mp2-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
-indy-desktop) port=windy ;;
+indy-desktop) port=windy features=",newport" ;;
+o2-ntdll) port=windo2 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 qemu_extra="${qemu_extra:-} ${BOOT_QEMU_EXTRA:-}"
@@ -43,15 +47,18 @@ hal=${2:-$BUILD/hals/$port.dll}
 [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
 
 # the loader: devarc for the board, its features fixed inside the toolchain image
-board=ip27; [ $port = windy ] && board=ip22
+board=ip27; [ $port = windy ] && board=ip22; [ $port = windo2 ] && board=o2
 cp "$hal" "$out/hal.dll"
-ctr env SHOJI_NATIVE=1 FEATURES="${features:-,newport}" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
+ctr env SHOJI_NATIVE=1 FEATURES="$features" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
   || { tail -20 "$out/devarc-build.log"; exit 1; }
 
 # the disk: this HAL and drivers on the Jazz-made install
 if [ $port = origint ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/originkbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$BUILD/drivers/originkbd.sys" "$out/"
+elif [ $port = windo2 ]; then
+  disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
+  ctr sh -c "cd /tmp && 7z e -y $iso MIPS/AIC78XX.SYS >/dev/null && cp AIC78XX.SYS /o/AIC78XX.SYS"
 else
   disk_env=(MINIPORT=wdhpc3 MINIPORT_SYS=/o/wdhpc3.sys DISPLAY_SYS=/o/newport.sys DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
   cp "$BUILD/drivers/newport.sys" "$BUILD/drivers/wdhpc3.sys" "$out/"
@@ -61,7 +68,13 @@ ctr env "${disk_env[@]}" ${mp:+KERNEL_MP=1} sh /src/origint/guest/bigdisk.sh /in
 
 # the run: keys at fixed times; screenshots named for the check file
 export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
-if [ $port = origint ]; then
+if [ $port = windo2 ]; then
+  : "${QEMU_O2:?}"
+  secs=${SECS:-300}
+  DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" \
+    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/devarc/flash-o2.bin" "$out/disk/ramdisk.img" "$out/serial.log" $secs
+  shotargs=""
+elif [ $port = origint ]; then
   # the Begin Logon box appears at 150 to 230 s, later on a busy host (the two-node boot missed Ctrl+Alt+Delete at 210 s)
   shots="200:$out/logon.ppm,262:$out/logon-dialog.ppm,$((secs - 20)):$out/desktop.ppm"
   keys="245:sendkey ctrl-alt-delete|268:sendkey ret"
