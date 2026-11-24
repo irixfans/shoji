@@ -1,6 +1,14 @@
 # The IP35 port: NT 4.0 for MIPS on the Origin 300, Origin 3000 family, Onyx 3000, Fuel, Origin 350, Onyx 350 and Tezro
 
-Status: design, not implemented, not reviewed. Nothing was built or run for it. It is the IP35 counterpart of the
+Status: stage 1 started, not reviewed. The Origin 300 HAL, the `ntarc` front-end and `crates/bedrock` exist (shoji, 2026-11-24).
+On QEMU's `origin300` NT 4.0 starts through the NT ARC stage, prints the HAL's banner, and reaches STOP 0x7B with `ql10wnt` off, or,
+with the held option-slot interrupt change (QEMU an earlier change), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
+card. The [ip35 notebook](../notebooks/ip35.md) has the evidence and says what is unverified. Everything else here is still a design:
+no keyboard, serial or network driver, no second processor, no Fuel, Origin 350 or Origin 3000. Differences from this design that the
+first runs forced: the stage, not devarc, is the firmware (a RAM disk cannot be loaded, since no RAM answers before the Bedrock's
+memory configuration is written, section 6.1); the HAL treats head E as PCI bus 0 and head F's IOC3 as private to itself, with one wired
+pair for both heads; and Q4 splits into card placement, which the model accepts, and slot interrupts, which are the held change. It
+is the IP35 counterpart of the
 [OrigiNT design](origint-nt-platform.md) and follows it in structure; where a part is unchanged it says so and links
 there rather than repeating it. The port lives in the shoji repository. Names of new crates and drivers are placeholders.
 
