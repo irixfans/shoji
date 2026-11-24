@@ -164,7 +164,7 @@ What it costs, and what it does not do:
   |---|---|---|---|---|---|
   | Origin 200, BaseIO Bridge only | small window | 4 | 5 | 6 | **observed** (`origin200-desktop`, `origin200-mp-desktop`) |
   | Origin 2000, BaseIO only | small window | 4 | 5 | 6 | **observed** (`origin2000-desktop`) |
-  | Origin 200 with RAD4 | small window, BAR2 slice | 4 | 5 | 6 | derived, no RAD4 miniport yet |
+  | Origin 200 with RAD4 | small window, BAR2 slice | 4 | 5 | 6 | **observed** (`origin200-desktop`: Wired 5 is derived from the entry count; the RAD4 reaches the desktop through the odd page) |
   | Origin 2000, BaseIO and an XIO PCI carrier | two small windows | 4 | 5 | 6 | derived, the HAL drives one Bridge |
   | Origin 2000, BaseIO, carrier and RAD4 | two small windows, BAR2 slice | 4, 5 | 6 | 7 | derived |
 
@@ -270,6 +270,13 @@ value (the HAL reads it). `HalGetAdapter` returns a scatter/gather bus-master ad
 `HalAllocateCommonBuffer`'s `LogicalAddress` both return `P + 0x8000_0000` (the second is what `ScsiPortGetUncachedExtension`
 is expected to use; not traced). There are no map registers, and common buffers come from memory below 2 GiB.
 
+**The IOC3 swaps DMA words.** The HAL clears every Device register's swap bits at phase 0, so DMA is a byte stream, which suits the
+little-endian ISP1040. The IOC3's Ethernet engine reads and writes descriptors big-endian, and QEMU's IOC3 model reverses each
+aligned 32-bit word of its DMA view (the Bridge's clear swap bit undoes that in a big-endian system, which is why IRIX and Linux leave
+the bits clear for it). Behind the little-endian Bridge the model read `cmd 0x0002103c` as `0x3c100200`; the HAL now sets the IOC3
+slot's two DMA swap bits and the driver stores big-endian descriptors and byte frames. **Approximation**: the chip's own lane
+placement is unknown, and the choice rests on the model's composition and on OpenBSD's and Linux's use of the bits.
+
 ### 4.8 PCI and bus address translation
 
 **PCI memory and I/O go through Bridge device windows, not the Hub big windows.** A device window is an address selector
@@ -304,8 +311,11 @@ so for a BAR at PCI address P below 1 GiB and 16 MiB aligned the slice is `2 + (
 `0x20000000 * (n + 1) + (P & 0x1fffffff)` from the I/O base. The odd page of the wired pair ([4.3(b)](#4-3-reaching-devices))
 maps that 16 MiB and `HalTranslateBusAddress` returns a pointer into it, again with address space 1. The layout is **software
 expectation** (Linux `asm/sn/io.h`, QEMU `hub.rst`), the Bridge's large range **inferred** (`bridge.rst`); QEMU's qtests reach
-RAD4's BAR2 through such an entry (held pull request an earlier change). Not built: no HAL has programmed an `ITTE` entry,
-and no NT run has used it.
+RAD4's BAR2 through such an entry (held pull request an earlier change). **Built and observed** (`bridge::pci::plan_big`, `hub::big`): at
+phase 1 the first processor finds a present card with a 2 to 16 MiB memory BAR, writes it at PCI `0x30000000`, aims window 1 at slice 3
+of the Bridge and every processor maps the window with the odd page of its wired pair. `HalTranslateBusAddress` returns a pointer into
+that page for any address in the BAR, `HalAssignSlotResources` keeps the BAR where it is, and `rad4.sys` draws NT's desktop through it
+on QEMU's `origin200` (`fcb8415d77e`). One such BAR is placed; a second needs another pair.
 
 ### 4.9 Crossbow (stage 2)
 
@@ -380,13 +390,15 @@ chips). Verdict: stock `serial.sys`, untested. The debug port and console need o
 
 ### 5.4 Network
 
-| Choice | Verdict | Evidence |
-|---|---|---|
-| `amdpcn.sys` plus QEMU's `pcnet` (AMD 79C970A) in an option slot | **stock, tried beside `dc21x4`** | `AMDPCN.SYS` is on the media (`TXTSETUP.SIF` line 174); `pcnet` is the older, well-exercised NT-era model (**inferred**, not run) |
-| `dc21x4.sys` plus QEMU's `tulip` (DC21143, device id `0x0019`, 21142 family) | **stock, tried beside `amdpcn`** | imports `NdisMRegisterIoPortRange`, `NdisMPciAssignResources` and no `NdisMMapIoSpace` (**observed**), so it needs the port-I/O route and a check of how `ndis.sys` treats the address space; also `IoMapTransfer`, `IoFlushAdapterBuffers`, `HalGetDmaAlignmentRequirement`, `KeFlushWriteBuffer`, `NdisMAllocateSharedMemory`. Strings name DC21040, DC21041, DC21140 and DC21142 |
-
-Neither was run, so neither is chosen on strings alone: milestone 8 tests both. The Origin 2000 BaseIO has no option slots,
-so the NIC test does not repeat there.
+**`ioc3net.sys`, ours, over the IOC3's Ethernet MAC: observed.** On QEMU's `origin200` with the Jazz-made install's TCP/IP (192.0.2.1/24)
+bound to it, NT's `ping -n 10` to a host on a tap device got ten replies and the host's `ping -c 10` got ten from NT. The driver is
+an NDIS 3.0 miniport (the chip logic is [`ioc3-eth`](../../crates/ioc3-eth), written from OpenBSD's `iec(4)` and Linux's `ioc3-eth`; the
+OID answers are [`ndis-eth`](../../crates/ndis-eth)). What the run taught, each by a failed boot: `ndis.sys`'s `NdisMMapIoSpace` fails before it reaches the HAL when the adapter's key lacks `BusType`
+and `BusNumber` (the disk builder gives `BusType` 5; whether the Jazz adapter's 0 would do was not tried);
+`NdisMAllocateSharedMemory` returns NULL until a bus master has asked for map registers, which is what creates the DMA adapter; INTA of the IOC3 is
+the Bridge pin of its device number (the HAL's bus level is the pin plus one); and the IOC3's DMA needs the swap bits of 4.7. The station
+address is a `NetworkAddress` registry value: the chip's one-wire part is not read. Stock `amdpcn.sys` and `dc21x4.sys` remain untried
+and are no longer needed for the Origin 200.
 
 ### 5.5 Display
 
@@ -403,6 +415,12 @@ registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `fr
 QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
 draws nothing, and the frame buffer's byte order (`+0x604`, `0x1e1e1e1e`), which it otherwise takes from the target, so that
 every pixel came out byte-swapped. The logon screen appears on the Origin 200 and on the one-node Origin 2000.
+
+**`rad4.sys`, ours, for the PsiTech RAD4: observed.** The Origin 200's desktop check now runs on a RAD4 in slot 5 at 1280x1024, 32 bits a pixel,
+under stock `framebuf.dll`, which draws straight into the card's BAR2 through the HAL's big-window page (4.8) with no shadow. The miniport programs the
+PLL, the horizontal and vertical timing banks, the RGB561's tables and the plane mask in the order PsiTech's IRIX driver does (the
+[`rad4`](../../crates/rad4) crate, from the psitech repository's reading of that driver); QEMU's model is the test bench. All 13 modes are offered; no
+hardware pointer, interrupt or DMA. The other Origin checks keep the Bochs VGA fixture.
 
 ## 6. Firmware
 
