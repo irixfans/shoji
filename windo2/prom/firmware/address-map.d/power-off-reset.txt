@@ -1,0 +1,8 @@
+# power-off-reset: the hard and soft reset requests, power-off through the real-time clock and the off command. START END ITEM
+# [note]; the format is console.txt's. None of them runs in a boot to the menu; the replay of tests/power_off_reset_stock.txt checks them.
+# 0x81032c00 to 0x81032c34, which the module map also lists here, are the graphics terminal's and are mapped in gfx.txt.
+support power_off_reset::off | power_off_reset::power_off_pass | power_off_reset::bcd
+0x81002e24 0x81002e50 ~power_off_reset::cpu_harreset  not run, no caller yet; the panic after the request is unreachable
+0x81002e50 0x81002e7c ~power_off_reset::cpu_softreset  not run, no caller; as cpu_harreset
+0x81002f60 0x81003130 power_off_reset::power_off      not run; never returns, the tail from 0x81003100 is an unreachable epilogue
+0x81032c40 0x81032df4 ~power_off_reset::off_command   not run; called through the command table once the monitor is rebuilt

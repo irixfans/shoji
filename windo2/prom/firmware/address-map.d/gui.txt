@@ -1,15 +1,16 @@
 # gui-toolkit: windows, buttons, text fields, dialogs, the glyph drawing and the welcome screen. START END ITEM [note].
 # "not run" marks stock code the console=g boot to the idle menu does not reach; every routine is rebuilt (the frame, gradient, run-length and icon drawing live in frames, backdrop and icons).
-0x8103b780 0x8103b954 ~gui_toolkit::widgets::gui_toolkit_fn_03b780  not run
-0x8103b954 0x8103ba24 ~gui_toolkit::widgets::gui_toolkit_fn_03b954  not run
+support gui_toolkit::field::redraw_all
+0x8103b780 0x8103b954 gui_toolkit::widgets::gui_toolkit_fn_03b780  not run
+0x8103b954 0x8103ba24 gui_toolkit::widgets::gui_toolkit_fn_03b954  not run
 0x8103ba24 0x8103bac8 ~gui_toolkit::widgets::gui_toolkit_fn_03ba24  not run
 0x8103bac8 0x8103bb04 ~gui_toolkit::widgets::gui_toolkit_fn_03bac8  not run
 0x8103bb04 0x8103bbe8 ~gui_toolkit::widgets::gui_toolkit_fn_03bb04  not run
 0x8103bbe8 0x8103bc94 gui_toolkit::widgets::dialog_handler
 0x8103bc94 0x8103bd9c ~gui_toolkit::widgets::gui_toolkit_fn_03bc94  not run
-0x8103bd9c 0x8103bddc ~gui_toolkit::widgets::dialog_button_pressed  not run
+0x8103bd9c 0x8103bddc gui_toolkit::widgets::dialog_button_pressed  not run
 0x8103bde0 0x8103bec8 ~gui_toolkit::widgets::gui_toolkit_fn_03bde0  not run
-0x8103bec8 0x8103c068 ~gui_toolkit::widgets::gui_toolkit_fn_03bec8
+0x8103bec8 0x8103c068 gui_toolkit::widgets::gui_toolkit_fn_03bec8
 0x8103c068 0x8103c2d0 ~gui_toolkit::widgets::draw_dialog
 0x8103c2d0 0x8103c500 ~gui_toolkit::widgets::gui_toolkit_fn_03c2d0
 0x8103c500 0x8103c5fc ~gui_toolkit::widgets::gui_toolkit_fn_03c500  not run
@@ -40,7 +41,7 @@
 0x8103d4f4 0x8103d504 ~gui_toolkit::screen::gui_toolkit_fn_03d4f4
 0x8103d510 0x8103d580 gui_toolkit::widgets::button_handler
 0x8103d580 0x8103d61c gui_toolkit::widgets::gui_toolkit_fn_03d580
-0x8103d61c 0x8103d67c ~gui_toolkit::widgets::gui_toolkit_fn_03d61c  not run
+0x8103d61c 0x8103d67c gui_toolkit::widgets::gui_toolkit_fn_03d61c  not run
 0x8103d67c 0x8103d684 ~gui_toolkit::widgets::gui_toolkit_fn_03d67c
 0x8103d684 0x8103d68c ~gui_toolkit::widgets::set_button_colour  not run
 0x8103d68c 0x8103d71c ~gui_toolkit::widgets::gui_toolkit_fn_03d68c  not run
@@ -66,7 +67,7 @@
 0x810411e8 0x81041260 ~gui_toolkit::field::gui_toolkit_fn_0411e8  not run
 0x81041260 0x81041568 ~gui_toolkit::field::gui_toolkit_fn_041260  not run
 0x81041568 0x81041750 ~gui_toolkit::field::gui_toolkit_fn_041568  not run
-0x81041750 0x81041830 ~gui_toolkit::field::gui_toolkit_fn_041750  not run
+0x81041750 0x81041830 gui_toolkit::field::gui_toolkit_fn_041750  not run
 0x81041830 0x81041adc ~gui_toolkit::field::draw_field  not run
 0x810461a0 0x8104629c ~gui_toolkit::screen::gui_toolkit_fn_0461a0
 0x8104629c 0x810463b0 ~gui_toolkit::text::gui_toolkit_fn_04629c

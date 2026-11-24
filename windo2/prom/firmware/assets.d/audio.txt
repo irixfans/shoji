@@ -1,0 +1,2 @@
+# NAME LO HI: the start-up tunes' voice records (32 bytes each, back to back)
+audio_tunes 0x81054394 0x81054b94

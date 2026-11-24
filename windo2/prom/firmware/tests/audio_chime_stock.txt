@@ -1,0 +1,44 @@
+# Tune player and codec power-up of the stock 4.18 firmware (0x81000994 and 0x81001590) under Unicorn,
+# against a scripted audio block. Columns: case, script, then the number of events, FNV-1a/64 of the
+# event lines, of the sound RAM and ring tile, and the allocation pointer after (offset in the sound RAM).
+case absent tune=11 args=- volume=80 audiopass=- reg0=0,0 present=0 seed=0 -> ret=- events=1 ehash=67f423903793f356 mem=4a5592bf8194a325 bump=-
+case normal tune=11 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=46 ehash=34f4bd927f8f2e23 mem=4a5592bf8194a325 bump=0
+case busy-twice tune=11 args=- volume=80 audiopass=- reg0=8000,8000,0,0 present=1 seed=0 -> ret=- events=56 ehash=831340c39c864ced mem=4a5592bf8194a325 bump=0
+case busy-always tune=11 args=- volume=80 audiopass=- reg0=8000 present=1 seed=0 -> ret=- events=19 ehash=17505f3355a6c8b6 mem=4a5592bf8194a325 bump=-
+case power-slow tune=11 args=- volume=80 audiopass=- reg0=0,4000,0 present=1 seed=0 -> ret=- events=51 ehash=61ac4d0ae454b4d1 mem=4a5592bf8194a325 bump=0
+case power-fail tune=11 args=- volume=80 audiopass=- reg0=0,4000,4000 present=1 seed=0 -> ret=- events=27 ehash=ff5f4066ae7598fd mem=4a5592bf8194a325 bump=-
+case audiopass-1 tune=11 args=- volume=80 audiopass=1 reg0=0,0 present=1 seed=0 -> ret=- events=49 ehash=c442decb13a71293 mem=4a5592bf8194a325 bump=0
+case audiopass-0 tune=11 args=- volume=80 audiopass=0 reg0=0,0 present=1 seed=0 -> ret=- events=46 ehash=34f4bd927f8f2e23 mem=4a5592bf8194a325 bump=0
+case volume-0 tune=11 args=- volume=0 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=2 ehash=1dc384de56fd432d mem=4a5592bf8194a325 bump=-
+case volume-300 tune=11 args=- volume=300 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=46 ehash=2e0aba82edb1ee23 mem=4a5592bf8194a325 bump=0
+case volume-negative tune=11 args=- volume=-5 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=46 ehash=7dcb1813a71a7fe3 mem=4a5592bf8194a325 bump=0
+case volume-hex tune=11 args=- volume=0x20 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=46 ehash=628c55efaadf5293 mem=4a5592bf8194a325 bump=0
+case tune-0 tune=0 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1196 ehash=baaed9a05d243fbf mem=2a3d541447ce09eb bump=798a0
+case tune-1 tune=1 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1214 ehash=1d252d9584b0deae mem=95d958dc5552a5ac bump=7b210
+case tune-2 tune=2 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1352 ehash=164b5de1fa3c2f59 mem=d3012afc0efc069a bump=89ec0
+case tune-3 tune=3 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1334 ehash=f3adadc433f8998c mem=3f69075250cb5da2 bump=87e90
+case tune-4 tune=4 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1209 ehash=2a488ec7a90e4579 mem=f789c27ed49451b4 bump=7ada0
+case tune-5 tune=5 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1214 ehash=1d252d9584b0deae mem=ebd23679f0a29e2f bump=7b210
+case tune-6 tune=6 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1218 ehash=7bda156544ca57c8 mem=24aef9b060c31bdb bump=7bed0
+case tune-7 tune=7 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1299 ehash=9001f124f0bd7009 mem=209e02a8afb988d4 bump=84720
+case tune-8 tune=8 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1196 ehash=baaed9a05d243fbf mem=e4e5fbc5ea1139cf bump=798a0
+case tune-9 tune=9 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1196 ehash=baaed9a05d243fbf mem=e4e5fbc5ea1139cf bump=798a0
+case tune-10 tune=10 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=- events=1196 ehash=baaed9a05d243fbf mem=44a82d508d620df6 bump=798a0
+case play-3 tune=11 args=play/3 volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=0 events=1334 ehash=f3adadc433f8998c mem=3f69075250cb5da2 bump=87e90
+case play-hex tune=11 args=play/0x2 volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=0 events=1352 ehash=164b5de1fa3c2f59 mem=d3012afc0efc069a bump=89ec0
+case play-12 tune=11 args=play/12 volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=0 events=46 ehash=34f4bd927f8f2e23 mem=4a5592bf8194a325 bump=0
+case play-none tune=11 args=play volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=ffffffff events=0 ehash=cbf29ce484222325 mem=4a5592bf8194a325 bump=-
+case play-two tune=11 args=play/1/2 volume=80 audiopass=- reg0=0,0 present=1 seed=0 -> ret=ffffffff events=0 ehash=cbf29ce484222325 mem=4a5592bf8194a325 bump=-
+case tune-6-seed tune=6 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=12345678 -> ret=- events=1218 ehash=7bda156544ca57c8 mem=8010ea4702684a52 bump=7bed0
+case tune-4-seed-2 tune=4 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=fffffff0 -> ret=- events=1209 ehash=2a488ec7a90e4579 mem=21d94cfe0d0c21aa bump=7ada0
+case tune-0-boot-seed tune=0 args=- volume=80 audiopass=- reg0=0,0 present=1 seed=810443f0 -> ret=- events=1196 ehash=baaed9a05d243fbf mem=d42d0476bdb00b23 bump=798a0
+# The pluck routine (0x81001368) on voice records of our own: columns as the cases'; the output buffer
+# is the first 4 KiB of the sound RAM, the delay line sits `work` bytes into it.
+voice odd length=5 samples=7 offset=0 amp=447a0000 terms=3f7d70a4,3f000000,3ecccccd,3f19999a work=800 seed=0 -> mem=1db8b58481bc7f28 seed-after=181b
+voice even length=6 samples=8 offset=3 amp=447a0000 terms=3f733333,3f000000,3f000000,3f000000 work=800 seed=1234 -> mem=27da34e1d8c58f82 seed-after=c19b06b0
+voice length-1 length=1 samples=5 offset=0 amp=43fa0000 terms=3f800000,3f000000,3e99999a,3f333333 work=800 seed=7 -> mem=05721c1e0dd6f0ca seed-after=e6362a99
+voice three length=4 samples=3 offset=1 amp=4788b800 terms=3f666666,3e4ccccd,3f4ccccd,3f19999a work=800 seed=ffffffff -> mem=6d84eb39a189e95c seed-after=ffffffff
+voice lead-3 length=7 samples=64 offset=0 amp=460ca000 terms=3f7d70a4,3f000000,3f000000,3f000000 work=800 seed=63 -> mem=58abd2c814abdf83 seed-after=33e44548
+voice overrun length=12 samples=161 offset=0 amp=45fa0000 terms=3f7ae148,3f000000,3f000000,3f000000 work=400 seed=5 -> mem=36fc3343ffbfda83 seed-after=5
+voice overflow length=9 samples=40 offset=0 amp=4f32d05e terms=3f800000,3f000000,3f000000,3f000000 work=800 seed=b -> mem=ca718afeb4de5ca9 seed-after=e9c2c773
+voice nan length=8 samples=20 offset=0 amp=7fc00000 terms=3f800000,3f000000,3f000000,3f000000 work=800 seed=3 -> mem=ec3634e8709440a5 seed-after=3

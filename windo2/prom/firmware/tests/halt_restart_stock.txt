@@ -1,0 +1,103 @@
+string assert_expr 494d504f535349424c45
+string assert_file 66696e69742e63
+string power_off_text 0a0a4f6b617920746f20706f776572206f6666207468652073797374656d206e6f772e0a0a507265737320524553455420627574746f6e20746f20726573746172742e
+string restart_text 0a0a4f6b617920746f20706f776572206f6666207468652073797374656d206e6f772e0a0a507265737320616e79206b657920746f20726573746172742e
+string unable_to_boot 556e61626c6520746f20626f6f743b20707265737320616e79206b657920746f20636f6e74696e75653a20
+== power_off_message_text
+console_is_display
+printf_console power_off_text
+getchar_console
+putchar_console 10
+cpu_harreset
+== power_off_message_display
+console_is_display
+graphical_menu_enabled
+dialog power_off_text none 0 3
+cpu_harreset
+== power_off_message_graphical
+console_is_display
+graphical_menu_enabled
+set_console_menu_mode 1 1
+dialog power_off_text none 0 3
+cpu_harreset
+== power_off
+power_off 81050000
+== restart_message_text
+graphical_menu_enabled
+dialog restart_text [1,-1] 0 3
+graphical_menu_enabled
+autoboot_check
+maintenance_menu_loop
+== restart_message_graphical
+graphical_menu_enabled
+set_console_menu_mode 1 1
+dialog restart_text [1,-1] 0 3
+graphical_menu_enabled
+set_console_menu_mode 0 2
+autoboot_check
+maintenance_menu_loop
+== unable_to_boot_text_failed
+graphical_menu_enabled
+terminal_attribute_on
+terminal_hide_cursor
+start_system 0 0 0
+putchar_console 10
+console_mode_switch 1 1
+terminal_show_cursor
+printf_with_newline unable_to_boot
+getchar_console
+putchar_console 10
+enter_interactive
+== unable_to_boot_text_started
+graphical_menu_enabled
+terminal_attribute_on
+terminal_hide_cursor
+start_system 0 0 0
+enter_interactive
+== unable_to_boot_graphical_failed
+graphical_menu_enabled
+set_console_menu_mode 1 0
+start_system 0 0 0
+putchar_console 10
+console_mode_switch 1 1
+terminal_show_cursor
+printf_with_newline unable_to_boot
+getchar_console
+putchar_console 10
+enter_interactive
+== unable_to_boot_verbose_failed
+terminal_attribute_on
+terminal_hide_cursor
+start_system 0 0 0
+putchar_console 10
+console_mode_switch 1 1
+terminal_show_cursor
+printf_with_newline unable_to_boot
+getchar_console
+putchar_console 10
+enter_interactive
+== restart_first_stage
+first_stage 7 0
+== dispatch_power_off_message
+console_is_display
+printf_console power_off_text
+getchar_console
+putchar_console 10
+cpu_harreset
+assert_fail assert_expr assert_file 593
+== dispatch_power_off
+power_off 81050000
+assert_fail assert_expr assert_file 593
+== dispatch_restart_message
+graphical_menu_enabled
+dialog restart_text [1,-1] 0 3
+graphical_menu_enabled
+autoboot_check
+maintenance_menu_loop
+== dispatch_unable_to_boot
+graphical_menu_enabled
+terminal_attribute_on
+terminal_hide_cursor
+start_system 0 0 0
+enter_interactive
+assert_fail assert_expr assert_file 593

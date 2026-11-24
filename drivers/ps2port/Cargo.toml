@@ -1,0 +1,12 @@
+[package]
+name = "ps2port"
+version = "0.0.0"
+edition = "2021"
+description = "NT keyboard and mouse port driver core for PS/2 controllers without an 8042, under stock kbdclass.sys and mouclass.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nt-mem = { path = "../../crates/nt-mem" }
+ps2 = { path = "../../crates/ps2" }

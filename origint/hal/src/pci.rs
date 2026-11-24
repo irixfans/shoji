@@ -1,6 +1,6 @@
 //! PCI through the Bridge device windows (design 4.3 and 4.8). A device window is an address
 //! selector inside the 16 MiB small window at `widget << 24`: no Hub big window is involved. The
-//! HAL keeps a table of the eight windows, and reaches port I/O through two wired TLB pages.
+//! HAL keeps a table of the eight windows; drivers reach them through one wired 16 MiB page (`wired`).
 use crate::platform::{Board, Platform};
 use mmio::Backend;
 
@@ -86,89 +86,32 @@ impl Windows {
     }
 }
 
-/// The virtual pair the kernel leaves to the HAL, in wired entry 4. Entry 3 is the kernel's: its
-/// large-page fill for `MmMapVideoDisplay` writes index 3 and would drop the pair.
-pub const IO_PAIR_VA: u32 = 0xffff_c000;
-pub const IO_ENTRY: u32 = 4;
 const PAGE: u32 = 4096;
-const ENTRY_G: u64 = 1;
-/// Global, valid, dirty, cache algorithm 2 (uncached), and UC = 1 in bits 63:62: the I/O attribute.
-const ENTRY_IO: u64 = 0x17 | (1 << 62);
-
-/// Port I/O for stock miniports: two 4 KiB pages of PCI I/O space, wired at `IO_PAIR_VA`.
-/// `ScsiPortGetDeviceBase` returns the address `HalTranslateBusAddress` gives when the address
-/// space comes back non-zero, so a port is a plain pointer into this pair.
-#[derive(Default, Clone, Copy, PartialEq)]
-pub struct IoPair {
-    pages: [Option<u32>; 2],
-}
-
-impl IoPair {
-    /// A pointer for PCI I/O address `addr`, wiring a page for it if needed. `None` when both
-    /// pages are taken by other 4 KiB pages or no window is free.
-    pub fn pointer<B: Backend>(&mut self, b: &mut B, w: &mut Windows, addr: u32) -> Option<u32> {
-        let page = addr & !(PAGE - 1);
-        let i = match self.pages.iter().position(|p| *p == Some(page)) {
-            Some(i) => i,
-            None => {
-                let i = self.pages.iter().position(|p| p.is_none())?;
-                let pa = w.physical(b, page, Space::Io)?;
-                self.pages[i] = Some(page);
-                self.write(b, w, i, pa);
-                i
-            }
-        };
-        Some(IO_PAIR_VA + i as u32 * PAGE + (addr & (PAGE - 1)))
-    }
-
-    /// Writes the wired entry again, for a processor that started after the pages were set.
-    pub fn replay<B: Backend>(&self, b: &mut B, w: &mut Windows) {
-        let lo = |pa: u64| ((pa >> 12) << 6) | ENTRY_IO;
-        let mut lo_of = [ENTRY_G; 2];
-        for (i, page) in self.pages.iter().enumerate() {
-            if let Some(page) = page {
-                let pa = w.physical(b, *page, Space::Io).expect("a wired page keeps its window");
-                lo_of[i] = lo(pa);
-            }
-        }
-        b.tlb_write_indexed(IO_ENTRY, IO_PAIR_VA, lo_of[0], lo_of[1]);
-    }
-
-    fn write<B: Backend>(&self, b: &mut B, w: &mut Windows, new: usize, new_pa: u64) {
-        let lo = |pa: u64| ((pa >> 12) << 6) | ENTRY_IO;
-        let mut lo_of = [ENTRY_G; 2];
-        for i in 0..2 {
-            if i == new {
-                lo_of[i] = lo(new_pa);
-            } else if let Some(page) = self.pages[i] {
-                let pa = w.physical(b, page, Space::Io).expect("a wired page keeps its window");
-                lo_of[i] = lo(pa);
-            }
-        }
-        b.tlb_write_indexed(IO_ENTRY, IO_PAIR_VA, lo_of[0], lo_of[1]);
-    }
-}
-
-const INTERNAL: u32 = 0;
 const PCI_BUS: u32 = 5;
+const INTERNAL: u32 = 0;
 pub const SPACE_MEMORY: u32 = 0;
 pub const SPACE_IO: u32 = 1;
 
-/// `HalTranslateBusAddress` for PCI bus 0 and the internal bus. A port address becomes a
-/// pointer into the wired pair with address space 1: `ScsiPortGetDeviceBase` returns such a
-/// pointer without calling `MmMapIoSpace`. A memory address becomes its physical address in the
-/// Bridge small window with the device mark, which the refill extension (`refill`) turns into the
-/// I/O attribute: ordinary PTEs cannot reach the window without it.
-pub fn translate<B: Backend>(b: &mut B, w: &mut Windows, io: &mut IoPair, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
+/// Where the HAL's wired entry maps the Bridge small window: `va` is the 16 MiB page's virtual address and
+/// `small_window` its physical one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SmallWindow {
+    pub va: u32,
+    pub small_window: u64,
+}
+
+/// `HalTranslateBusAddress` for PCI bus 0 and the internal bus. A PCI port or memory address becomes a pointer into
+/// the wired small window with address space 1: `ScsiPortGetDeviceBase`, `NdisMapIoSpace` and
+/// `VideoPortGetDeviceBase` return such a pointer without calling `MmMapIoSpace`. `None` before the HAL has its
+/// range.
+pub fn translate<B: Backend>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
     match (interface, bus) {
         (INTERNAL, 0) => Some((addr, SPACE_MEMORY)),
         (PCI_BUS, 0) if addr <= u32::MAX as u64 => {
-            let addr = addr as u32;
-            if space == SPACE_IO {
-                io.pointer(b, w, addr).map(|p| (p as u64, SPACE_IO))
-            } else {
-                w.physical(b, addr, Space::Memory).map(|pa| (pa | crate::refill::DEVICE_MARK, SPACE_MEMORY))
-            }
+            let small = small?;
+            let kind = if space == SPACE_IO { Space::Io } else { Space::Memory };
+            let pa = w.physical(b, addr as u32, kind)?;
+            crate::wired::pointer(small.va, 0, small.small_window, pa).map(|p| (p as u64, SPACE_IO))
         }
         _ => None,
     }
@@ -552,52 +495,29 @@ mod tests {
         assert_eq!(w.physical(&mut r, 0x200 << 20, Space::Memory), None);
     }
 
+    const SMALL: SmallWindow = SmallWindow { va: 0xc400_0000, small_window: BR };
+
     #[test]
-    fn port_io_goes_through_a_wired_entry_with_the_io_attribute() {
+    fn translation_hands_out_pointers_into_the_wired_window_with_address_space_1() {
         let mut r = prom();
         let mut w = Windows::from_bridge(&mut r, 8);
-        let mut io = IoPair::default();
-        let ptr = io.pointer(&mut r, &mut w, 0x0a00_0010).unwrap();
-        assert_eq!(ptr, 0xffff_c010);
-        let t = r.tlb_writes();
-        assert_eq!(t.len(), 1);
-        let (index, hi, lo0, lo1) = t[0];
-        assert_eq!((index, hi), (4, 0xffff_c000));
-        let pa = BR + 0x70_0000;
-        assert_eq!(lo0, ((pa >> 12) << 6) | 0x17 | (1 << 62));
-        assert_eq!(lo0 >> 62, 1, "UC = 1");
-        assert_eq!((lo0 >> 3) & 7, 2, "cache algorithm 2");
-        assert_eq!(lo1, 1, "the odd page stays invalid");
-        // the same page again: no second TLB write
-        assert_eq!(io.pointer(&mut r, &mut w, 0x0a00_0ff0), Some(0xffff_cff0));
-        assert_eq!(r.tlb_writes().len(), 1);
+        let t = |r: &mut Recorder, w: &mut Windows, i, bus, a, sp| translate(r, w, Some(SMALL), i, bus, a, sp);
+        // a port in a new window 3, a memory address in the PROM's window 2: the same space, the same pointer base
+        assert_eq!(t(&mut r, &mut w, 5, 0, 0x0a00_0040, SPACE_IO), Some((0xc400_0000 + 0x70_0040, 1)));
+        assert_eq!(t(&mut r, &mut w, 5, 0, 0x0860_0000, SPACE_MEMORY), Some((0xc400_0000 + 0x60_0000, 1)));
+        assert_eq!(t(&mut r, &mut w, 0, 0, 0x0100_0000, SPACE_MEMORY), Some((0x0100_0000, 0)), "the internal bus is unchanged");
+        assert_eq!(t(&mut r, &mut w, 5, 1, 0, SPACE_IO), None, "one PCI bus");
+        assert_eq!(t(&mut r, &mut w, 1, 0, 0, SPACE_IO), None);
+        assert_eq!(t(&mut r, &mut w, 5, 0, 1 << 32, SPACE_MEMORY), None);
+        assert!(r.tlb_writes().is_empty(), "the entries are written at start-up, never by a translation");
     }
 
     #[test]
-    fn a_second_page_takes_the_odd_half_and_keeps_the_first() {
+    fn nothing_translates_before_the_wired_range_exists() {
         let mut r = prom();
         let mut w = Windows::from_bridge(&mut r, 8);
-        let mut io = IoPair::default();
-        io.pointer(&mut r, &mut w, 0x0a00_0000).unwrap();
-        assert_eq!(io.pointer(&mut r, &mut w, 0x0a00_1008), Some(0xffff_d008));
-        let t = r.tlb_writes();
-        assert_eq!(t.len(), 2);
-        assert_eq!(t[1].2, t[0].2, "page 0 is rewritten as it was");
-        assert_eq!(t[1].3, (((BR + 0x70_1000) >> 12) << 6) | 0x17 | (1 << 62));
-        assert_eq!(io.pointer(&mut r, &mut w, 0x0a00_2000), None, "a third page does not fit");
-    }
-
-    #[test]
-    fn translation_hands_out_pointers_for_ports_and_physical_addresses_for_memory() {
-        let mut r = prom();
-        let mut w = Windows::from_bridge(&mut r, 8);
-        let mut io = IoPair::default();
-        assert_eq!(translate(&mut r, &mut w, &mut io, 5, 0, 0x0a00_0040, SPACE_IO), Some((0xffff_c040, 1)));
-        assert_eq!(translate(&mut r, &mut w, &mut io, 5, 0, 0x0860_0000, SPACE_MEMORY), Some((BR + 0x60_0000 + (1 << 35), 0)));
-        assert_eq!(translate(&mut r, &mut w, &mut io, 0, 0, 0x0100_0000, SPACE_MEMORY), Some((0x0100_0000, 0)));
-        assert_eq!(translate(&mut r, &mut w, &mut io, 5, 1, 0, SPACE_IO), None, "one PCI bus");
-        assert_eq!(translate(&mut r, &mut w, &mut io, 1, 0, 0, SPACE_IO), None);
-        assert_eq!(translate(&mut r, &mut w, &mut io, 5, 0, 1 << 32, SPACE_MEMORY), None);
+        assert_eq!(translate(&mut r, &mut w, None, 5, 0, 0x0860_0000, SPACE_MEMORY), None);
+        assert_eq!(translate(&mut r, &mut w, None, 0, 0, 0x1000, SPACE_MEMORY), Some((0x1000, 0)));
     }
 
     #[test]

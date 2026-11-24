@@ -1,0 +1,12 @@
+[package]
+name = "ntglue"
+version = "0.0.0"
+edition = "2021"
+description = "What the IOC3 drivers share: console lines, status codes, IRP offsets and finding and mapping the IOC3 through the HAL"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ioc3 = { path = "../../crates/ioc3" }
+nt-mem = { path = "../../crates/nt-mem" }

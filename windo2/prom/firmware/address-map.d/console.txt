@@ -55,7 +55,7 @@
 0x81023e9c 0x81023f0c ~timeout_timer::timeout_arm not run
 0x81023f0c 0x81023f5c ~timeout_timer::timeout_check
 # autoboot-check
-0x81039ac0 0x81039bc8 ~autoboot_check::autoboot_check
+0x81039ac0 0x81039bc8 autoboot_check::autoboot_check
 # menu-loop
 0x810000e0 0x810002b0 menu_loop::maintenance_menu_loop  the epilogue at 0x81000280 is not reached: the loop never ends
 0x810002b0 0x810002fc menu_loop::menu_signal_handler  not run

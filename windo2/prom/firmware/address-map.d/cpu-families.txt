@@ -1,0 +1,45 @@
+# cpu-families: the cache set-up of the R4000/R4400, R4600/R4700, R5000/RM52xx and RM7000, and the default cache routines.
+# START END ITEM [note]; the format is post1/address-map.txt's. The family dispatch (0x810040c0) and the R10000 set-up are in cpu.txt.
+# Only the R10000 family runs in the stock boot the map is checked against; the rest is "not run" there.
+0x81005770 0x810058a0 ~cache_r5000::init              not run: family 0x23 (R5000, RM52xx), cache variables from Config and the optional secondary cache
+0x810058a0 0x81005950 r5000_flush_all                 not run: runs from the uncached alias; no cache operand is its own address
+0x81005950 0x81005a34 r5000_probe                     not run: no caller
+0x81005a34 0x81005a40 -                               padding
+0x81005a40 0x81005b14 r4x00_flush_all                 not run: runs from the uncached alias, the secondary cache too
+0x81005b14 0x81005b98 ~cache_config_decode::decode_config_cache_sizes   not run on the R10000
+0x81005b98 0x81005c88 r4x00_scache_size               not run: the secondary-cache size probe from the uncached alias; its line-size test is in cache_r4x00::init
+0x81005c88 0x81005c8c -                               padding
+0x81005cc0 0x81005d48 ~cache_r4x00::init              not run: family 0x04 (R4000, R4400)
+0x81005d48 0x81005e20 r4x00_probe                     not run: no caller
+0x81005e20 0x81005e28 cache_op_nop
+0x81005e28 0x81005e50 cache_op_index_invalidate_i
+0x81005e50 0x81005e78 cache_op_index_load_tag_i
+0x81005e78 0x81005ea0 cache_op_index_store_tag_i
+0x81005ea0 0x81005ec8 cache_op_hit_invalidate_i
+0x81005ec8 0x81005ef0 cache_op_fill_i
+0x81005ef0 0x81005f18 cache_op_fill_i_second
+0x81005f18 0x81005f40 cache_op_index_wb_inval_d
+0x81005f40 0x81005f68 cache_op_index_load_tag_d
+0x81005f68 0x81005f90 cache_op_index_store_tag_d
+0x81005f90 0x81005fb8 cache_op_create_dirty_exclusive_d
+0x81005fb8 0x81005fe0 cache_op_hit_invalidate_d
+0x81005fe0 0x81006008 cache_op_hit_wb_inval_d   hit write-back-invalidate: the routine DMA code of a later stage calls through the table
+0x81006008 0x81006030 cache_op_hit_wb_inval_d_second
+0x81006030 0x81006058 cache_op_index_wb_inval_s
+0x81006058 0x81006080 cache_op_index_load_tag_s
+0x81006080 0x810060a8 cache_op_index_store_tag_s
+0x810060a8 0x810060d0 cache_op_create_dirty_exclusive_s
+0x810060d0 0x810060f8 cache_op_hit_invalidate_s
+0x810060f8 0x81006120 cache_op_hit_wb_inval_s   hit write-back-invalidate: the routine DMA code of a later stage calls through the table
+0x81006120 0x81006148 cache_op_hit_wb_inval_s_second
+0x81006148 0x81006170 cache_op_hit_set_virtual_sd
+0x81006170 0x81006240 ~cache_r46xx::init           not run: families 0x20 to 0x22 (R4600, R4700)
+0x81006a4c 0x81006aac rm7000_icache_index_inv         not run: the RM7000 index invalidate over every way (the module map files it under cache-r10000)
+0x81006aac 0x81006b0c rm7000_dcache_index_inv         not run: the same for the data cache
+0x81006b0c 0x81006b70 ~cache_rm7000::init             not run: family 0x27 (RM7000)
+0x81006b70 0x81006b7c -                               padding
+0x81006b7c 0x81006c60 rm7000_reset_tags               not run: the tag clear and Config writes from the uncached alias
+0x81006c60 0x81006d78 ~cache_rm7000::init             not run: the geometry decode and the table fill that follow the tag clear
+0x81006d78 0x81006e24 rm7000_flush_all                not run: runs from the uncached alias, with a sync before each cache operation
+0x81006e24 0x81006fd0 rm7000_probe                    not run: no caller
+support <cpu::Real as cache_select::Hw>::slot

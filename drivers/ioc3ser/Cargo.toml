@@ -1,0 +1,14 @@
+[package]
+name = "ioc3ser"
+version = "0.0.0"
+edition = "2021"
+description = "ioc3ser.sys: serial port driver for the IOC3's port B (COM1), in place of serial.sys, which cannot address the IOC3's byte lanes"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ioc3 = { path = "../../crates/ioc3" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

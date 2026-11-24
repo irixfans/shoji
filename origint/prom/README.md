@@ -59,3 +59,25 @@ comparison.
 
 The ranges are the functions stock executes from reset to the end of the banner line. A function is
 rebuilt whole, including paths that run never or only later.
+
+## Status
+
+205 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt
+(`python3 -I tools/modmap.py`): the hybrid image makes the same 264,171 compared requests and the same
+80 console bytes as stock on QEMU's `origin200` with one processor, and
+the same RAM stores outside the stack ranges `divergences.d/` declares. Left as SGI's bytes: the main
+routine at `0x58c3c` (Rust is 420 bytes over SGI's and needs SGI's 1,184-byte frame), the reader at
+`0x3a980` (frame 16 bytes over) and `0x56d68`, behind the `wip-56d68` feature because the integrated
+image takes a bus error there that SGI's code catches. `ip27prom.code.json` (the sgi-prom code file,
+`promkit code`) and `modules.json` (`tools/modmap.py --json`) describe the functions and packages.
+
+Rules a rebuilt function lives by, each learned from a divergence:
+
+- `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>` (`.text.k1.` before the
+  PROM's TLB entry, `.text.ovf.` when Rust is bigger than SGI's function; `build.rs` checks the first two).
+- SGI's frame size, padded if need be: SGI's callees read stack words nobody wrote.
+- SGI's instruction count where code runs after the Hub counter starts and before a timed wait.
+- Calls to other functions go through `extern` `fn_<offset>`, never by a Rust path across packages.
+
+Regenerating the code file: `promkit unpack` the image, then
+`promkit code PROM.json --segment ip27prom --hand functions.txt --exact --executed executed.txt --out ip27prom.code.json`.

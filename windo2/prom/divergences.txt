@@ -17,8 +17,18 @@ ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our funct
 # with console=d and AutoLoad=No, trace sha256 1207d6b1c289cfb126246154f4ea0d7fff83cb1fb0858c63cfee6c1d1a0d40e1),
 # made by tools/skipwin.py with the helpers named in the README.
 skipn 1811728 1829324
-skipn 1830642 1830645
-skipn 1831563 2485799
+skipn 1831563 1831588
+skipn 1831625 1831636
+skipn 1832122 1832552
+skipn 1832558 1832570
+skipn 1832607 1832621
+skipn 1832635 1832686
+skipn 1832692 1974151
+skipn 1974164 1974588
+skipn 1974593 1974602
+skipn 1974627 1974635
+skipn 1974648 1974690
+skipn 1974695 2485797
 skipn 2486292 2486295
 skipn 2486683 2487062
 skipn 2488434 2488434
@@ -26,7 +36,9 @@ skipn 2488468 2488524
 skipn 2488551 2488551
 skipn 2488577 2488903
 skipn 2490249 2490314
-skipn 2982887 2982896
-# By hand: the audio installer's first request, the presence read, comes from the shared 64-bit read helper, which
-# skipwin counts as rebuilt code.
-skipn 1830647 1830647
+# By hand: stock's SCSI attach code (scsi-adaptec, not rebuilt) calls the PCI configuration routines, which
+# skipwin counts as rebuilt code. Drop these lines when scsi-adaptec is rebuilt.
+skipn 1832554 1832633
+skipn 1832688 1832690
+skipn 1974590 1974645
+skipn 1974692 1974694

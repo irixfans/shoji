@@ -1,4 +1,4 @@
-# libc-core: libc-string-mem, libc-strtol, libc-setjmp, libgcc-helpers, string-table, malloc-heap.
+# libc-core: libc-string-mem, libc-strtol, libc-setjmp, libgcc-helpers, string-table, malloc-heap, libc-errno-strings.
 # START END ITEM [note]: the stock 4.18 firmware range (run-time addresses) and the Rust item that does its work.
 # "not run" marks code the stock boot to the first menu prompt never executes; "not rebuilt" stops at crate::unreached.
 # The routines that carry a misleading stock name are listed in the module spec (spec-fw-libc-core).
@@ -79,3 +79,7 @@
 0x8103b714 0x8103b734 ~malloc_heap::free_alias_a # not run
 0x8103b734 0x8103b75c ~malloc_heap::malloc_aligned_dma # not run
 0x8103b75c 0x8103b77c ~malloc_heap::free_alias_b # not run
+# libc-errno-strings
+0x81046550 0x810465b0 ~libc_errno_strings::libc_errno_strings_fn_046550 # not run
+0x810465b0 0x810465f4 ~libc_errno_strings::libc_errno_strings_fn_0465b0 # not run
+0x81046600 0x81046658 ~libc_errno_strings::libc_errno_strings_fn_046600 # not run

@@ -1,0 +1,14 @@
+[package]
+name = "macekbd"
+version = "0.0.0"
+edition = "2021"
+description = "macekbd.sys: keyboard and mouse port driver for the O2's MACE PS/2 ports, in place of i8042prt.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mace = { path = "../../crates/mace" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ps2port = { path = "../ps2port" }

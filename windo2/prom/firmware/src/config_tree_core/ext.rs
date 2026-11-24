@@ -214,11 +214,11 @@ mod target {
             dcache_size: *DCACHE_SIZE.get(),
             scache_size: *SCACHE_SIZE.get(),
             scache_size_copy: *SCACHE_SIZE_COPY.get(),
-            tcache_size: 0,
+            tcache_size: *TCACHE_SIZE.get(),
             icache_line: *ICACHE_LINE.get(),
             dcache_line: *DCACHE_LINE.get(),
             scache_line: *SCACHE_LINE.get(),
-            tcache_line: 0,
+            tcache_line: *TCACHE_LINE.get(),
         }
     }
 }

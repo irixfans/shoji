@@ -1,0 +1,20 @@
+# loader-elf32: the 32-bit ELF loader the boot loader calls after the ELF magic and class 1. START END ITEM [note]; the
+# format is console.txt's. The stock relocation code leaves by a long jump to the start of the section routine; the
+# Rust returns the same code (`relocation_abort`). The rest of the file is run under an emulator, see the spec.
+0x8102bfb0 0x8102c1c8 loader_elf32::read_at
+0x8102c1c8 0x8102c228 loader_elf32::read_alloc
+0x8102c228 0x8102c5b4 loader_elf32::load_segments
+0x8102c5b4 0x8102c714 loader_elf32::find_entry_symbol
+0x8102c714 0x8102d308 loader_elf32::load_relocatable,~loader_elf32::switch_section,~loader_elf32::release_table
+0x8102d308 0x8102d5d0 loader_elf32::load_elf32
+0x8102d5d0 0x8102d5f8 ~loader_elf32::relocation_abort    the long jump to the section routine's setjmp, as a returned code
+0x8102d5f8 0x8102d71c loader_elf32::find_paired_lo16
+0x8102d71c 0x8102d744 ~loader_elf32::jump_leaves_region
+0x8102d744 0x8102d83c ~loader_elf32::read_field
+0x8102d83c 0x8102d92c ~loader_elf32::write_field
+0x8102d92c 0x8102da28 loader_elf32::symbol_value
+0x8102da28 0x8102da98 ~loader_elf32::addend_from_rela
+0x8102da98 0x8102dc4c ~loader_elf32::addend_from_field
+0x8102dc4c 0x8102e020 loader_elf32::relocate_section
+0x8102e020 0x8102e30c loader_elf32::apply_relocation
+support loader_elf32::sys::target::printf | loader_elf32::sys::target::putchar | loader_elf32::sys::target::report | loader_elf32::sys::target::list_init | loader_elf32::sys::target::flush_all | loader_elf32::sys::target::set_kernname | loader_elf32::sys::target::fs_driver | loader_elf32::sys::target::tftp_driver | loader_elf32::sys::target::open | loader_elf32::sys::target::close | loader_elf32::sys::target::seek | loader_elf32::sys::target::read | loader_elf32::sys::target::top_free_descriptor | loader_elf32::sys::target::fits_free | loader_elf32::sys::target::overlaps_loaded

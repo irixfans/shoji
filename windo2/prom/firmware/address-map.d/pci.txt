@@ -1,0 +1,19 @@
+# pci: the MACE PCI bridge, its configuration access, the driver registry and the slot scan. START END ITEM [note]; the format is
+# console.txt's. The routines "not run" are in no table and have no caller in the stock image; they are rebuilt for the drivers the
+# SCSI and Ethernet groups register and are checked by the replay of tests/pci_stock.txt. Inlined or dropped by the linker while
+# nothing calls them: the support line lets them become symbols once the drivers do.
+support pci::unregister_driver | pci::ids_match | pci::pci_find_reg | pci::byte_lane_flip | pci::bar_size_from_mask | pci::window_size | pci::pci_get_cfg | pci::release_devices | pci::add_device_tag | pci::remove_device_tag | pci::pci_bridge_ctrl_init | pci::pci_register
+0x810118a0 0x81011974 ~pci::pci_register
+0x81011974 0x81011a74 ~pci::unregister_driver  not run: no caller
+0x81011a74 0x81011ac8 ~pci::ids_match
+0x81011ac8 0x81011bb4 ~pci::pci_find_reg
+0x81011bb4 0x81011c10 ~pci::byte_lane_flip  not run: no caller
+0x81011c14 0x81011c4c ~pci::bar_size_from_mask
+0x81011c4c 0x81011c74 ~pci::window_size
+0x81011c74 0x81011d88 ~pci::pci_get_cfg
+0x81011d88 0x81011f28 pci::pci_put_cfg
+0x81011f28 0x8101221c pci::pci_startup
+0x8101221c 0x810122e4 ~pci::release_devices  not run: no caller
+0x810122e4 0x81012344 ~pci::add_device_tag  not run: no caller
+0x81012344 0x810123e4 ~pci::remove_device_tag  not run: no caller
+0x81023e30 0x81023e58 ~pci::pci_bridge_ctrl_init

@@ -54,7 +54,7 @@ pub(super) fn call(name: &str, a: &[u32]) -> Option<u32> {
         "get_component" => path::get_component(a[0]),
         "resolve_path_and_driver" => path::resolve_path_and_driver(a[0], a[1]),
         "init_filesystem_drivers" => {
-            path::init_filesystem_drivers();
+            path::init_filesystems(&[]);
             0
         }
         "register_device_name" => path::register_device_name(a[0], a[1], a[2]),

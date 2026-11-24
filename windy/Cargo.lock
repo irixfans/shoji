@@ -188,10 +188,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nt-mem"
-version = "0.0.0"
-
-[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -282,30 +278,3 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
-
-[[package]]
-name = "windy-net"
-version = "0.0.0"
-dependencies = [
- "ip22hw",
- "nt-bindings",
- "nt-mem",
-]
-
-[[package]]
-name = "windy-scsi"
-version = "0.0.0"
-dependencies = [
- "ip22hw",
- "nt-bindings",
- "nt-mem",
-]
-
-[[package]]
-name = "windy-video"
-version = "0.0.0"
-dependencies = [
- "ip22hw",
- "nt-bindings",
- "nt-mem",
-]

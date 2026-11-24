@@ -1,0 +1,8 @@
+# pk_i: the stack frames of fn_3e9ac, fn_3eebc, fn_3f410, fn_3f6b8, fn_3ff10, fn_40368 and fn_41538. Each
+# Rust frame has SGI's size, so callees run at the same addresses; the saved registers, locals and the
+# buffers SGI's callees fill sit at other offsets inside it. Physical addresses.
+ram 0x1032b0 0x103570 stack frames of the rebuilt pk_i functions
+# The frames of SGI's callees under fn_3ff10 (hardware-graph and nvram lookups) save the registers it keeps live.
+ram 0x103150 0x1032b0 callee frames below fn_3ff10: copies of its callee-saved registers and arguments
+# fn_5435c stores a time derived from the Hub counter; the pk_i functions before it shift that time by a tick or two.
+ramfn 0x5435c 0x546b0 fn_5435c: a stored timestamp, offset by the instruction count of the rebuilt code before it

@@ -1,5 +1,5 @@
 [workspace]
-members = ["hal", "video", "kbd"]
+members = ["hal", "video"]
 # the miniport builds only for the NT target
 default-members = ["hal"]
 resolver = "2"

@@ -1,0 +1,42 @@
+# Deliberate differences from the stock segments, for promtrace.py diff --allow.
+# ram LO HI REASON: stores at physical LO..HI that differ (the stack page, the RAM copy of the diagnostic).
+# ramfw LO HI REASON: the same, only for a whole-run comparison (the firmware's own memory).
+# skipn LO HI: stock records of a module not rebuilt yet (see tools/compare/SPEC.md).
+ram 0xc00 0x1000 call frames: compiled code spills and saves differently from SGI's (stock loader uses 132 bytes, ours 560; post1's frames sit below the loader's, down to 0xc48 with both rebuilt); the fill below 0xc00 is compared
+ram 0x1000 0x1100 post1: the last doubleword of the copied stack and the saved stack pointer sit above the loader's fill
+ram 0x4000 0x6150 post1: the RAM copy of the diagnostic holds our compiled code, not SGI's
+ram 0x1000000 0x1060000 firmware: the copy of our code and read-only data to RAM; SGI's bytes differ
+ramfw 0x2000 0x40000000 the firmware's own statics, heap, stack and tables are compared by the requests they cause; only the contract memory below 0x2000 is compared for the whole run
+ram 0x0 0x200 exception vectors: our stubs have SGI's shape but a different length each and a different handler address
+ram 0x1014 0x101c system parameter block: the general-exception and TLB-miss handler words hold the addresses of our code
+ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our functions
+lowio 0x0 0x2000 the R5000 offering serves the early low page as unnamed io records
+
+# The same for the R5000 run (R5000 offering, ec=3 ep=5 test inputs, console=d, AutoLoad=No): record numbers of
+# the stock capture on that offering, made by tools/skipwin.py with the default helpers.
+skipn 1503615 1521187
+skipn 1523428 1523453
+skipn 1523490 1523501
+skipn 1523987 1524415
+skipn 1524421 1524433
+skipn 1524470 1524486
+skipn 1524500 1524551
+skipn 1524557 1566575
+skipn 1566588 1567012
+skipn 1567017 1567026
+skipn 1567051 1567059
+skipn 1567070 1567112
+skipn 1567117 1705376
+skipn 1705873 1705876
+skipn 1706264 1706643
+skipn 1708010 1708010
+skipn 1708042 1708098
+skipn 1708125 1708125
+skipn 1708151 1708477
+skipn 1709821 1709884
+# By hand: stock's SCSI attach code (scsi-adaptec, not rebuilt) calls the PCI configuration routines, which
+# skipwin counts as rebuilt code. Drop these lines when scsi-adaptec is rebuilt.
+skipn 1524417 1524498
+skipn 1524553 1524555
+skipn 1567014 1567069
+skipn 1567114 1567116

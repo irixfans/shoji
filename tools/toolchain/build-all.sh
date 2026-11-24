@@ -1,10 +1,10 @@
 #!/bin/bash
 # usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
-#   check    host tests, firmware and devarc builds and checks: needs no kits
+#   check    host tests, firmware, devarc and ntarc builds and checks: needs no kits
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom ntarc hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
@@ -12,7 +12,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom"
+CHECK="tooling host-tests firmware devarc ip27prom ntarc"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 
@@ -93,6 +93,12 @@ in_devarc() {
   for b in o2 ip22; do FEATURES=,selftest sh /src/devarc/build.sh $b /w/out/devarc-$b-selftest; done
 }
 
+in_ntarc() {
+  sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27
+  FEATURES=,origin2000 sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27-o2k
+  FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
+}
+
 # the kits: from the kits image, or unpacked once from the mirror
 kits_ready() {
   if [ -d /opt/nt/kits ]; then
@@ -116,8 +122,7 @@ in_hals() {
 
 in_drivers() {
   kits_ready
-  for b in /src/windy/*/build.sh /src/origint/video/build.sh /src/origint/kbd/build.sh /src/windo2/video/build.sh; do sh "$b"; done
-  sh /src/origint/kbd/build.sh mace
+  for b in /src/drivers/*/build.sh /src/origint/video/build.sh; do sh "$b"; done
 }
 
 # the first drivers, C and Rust, and the spike HAL

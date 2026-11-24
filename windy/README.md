@@ -6,9 +6,8 @@ drivers NT needs. All Rust, `no_std`, built with the toolchain in `tools/toolcha
 | Crate | What |
 |---|---|
 | `hal` | `halwindy.dll`: logic modules generic over `ip22hw::hw::Hw`, and the 69 exports |
-| `scsi` | `wdhpc3.sys`, the WD33C93A ScsiPort miniport ([README](scsi/README.md)) |
-| `net` | `seeqhpc3.sys`, the Seeq 8003 NDIS miniport ([README](net/README.md)) |
-| `video` | `newport.sys`, the Newport VideoPort miniport ([README](video/README.md)) |
+
+The Indy's drivers (`wd33c93.sys`, `seeq8003.sys`, `newport.sys`) are in [`drivers`](../drivers/README.md).
 
 Shared with the other ports: `crates/ip22hw` (every register access, CACHE and coprocessor 0
 operation, and the chip logic, with a recording backend), `crates/hal-common` (export list, IRQL
@@ -38,8 +37,8 @@ RAM disk. Build the layer with `devarc/build.sh ip22 OUT`, the RAM disk with `de
 `TMPDIR=... IRIS=... DEVARC_OUT=OUT RAMDISK=DIR windy/run-iris.sh hal.dll console.log`. The console
 shows the HAL banner, the kernel's version line and `STOP: 0x0000007B` (no boot device driver).
 
-To boot from a disk, build one with `origint/guest/bigdisk.sh` (`MINIPORT=wdhpc3
-MINIPORT_SYS=wdhpc3.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL) and run with
+To boot from a disk, build one with `origint/guest/bigdisk.sh` (`MINIPORT=wd33c93
+MINIPORT_SYS=wd33c93.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL) and run with
 `DISK=DIR` (iris `spike/indy-nt-disk`): without a display driver NT loads the miniport and stops at the
 missing display driver. With `DISPLAY_SYS=newport.sys`, `DISABLE_SERVICES=Serial` (stock `serial.sys`
 crashes on the Zilog controller) and `IGNORE_SERVICES=Ncr53c9x` (the Jazz SCSI driver fails to load here, which

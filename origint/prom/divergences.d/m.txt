@@ -1,0 +1,13 @@
+ram 0x1031a0 0x1031a8 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x1031d8 0x1031f0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103220 0x103228 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103258 0x103270 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103288 0x1032b0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103308 0x103330 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x1037c0 0x1037c8 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103870 0x103878 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103888 0x103890 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x1038a8 0x1038b0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x1038d0 0x103930 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103948 0x103960 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ram 0x103980 0x103b60 callee-saved registers and frame slots of the rebuilt functions and of the routines they call

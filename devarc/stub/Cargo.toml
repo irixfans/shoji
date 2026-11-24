@@ -14,6 +14,10 @@ path = "src/stub.rs"
 name = "hook"
 path = "src/hook.rs"
 
+[features]
+# The NT ARC stage (ntarc/) instead of devarc: no RAM disk; stage the environment seed `ntenv`.
+ntarc = []
+
 [profile.release]
 opt-level = "s"
 lto = true

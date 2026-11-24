@@ -128,7 +128,7 @@ static KEYWORDS: [Keyword; 2] = [
 
 /// The routines that register the filesystems' names, in SGI's order (disk volume header,
 /// network file transfer, tape volume): added as those parts are rebuilt.
-static FILESYSTEM_INITS: [extern "C" fn(); 0] = [];
+static FILESYSTEM_INITS: [extern "C" fn(); 1] = [crate::fs_dvh::dvh_init];
 
 /// What `parse_key_list` found: where the text goes on after the closing bracket (0 when the
 /// list is malformed) and the numbers.
@@ -394,8 +394,13 @@ fn locate(path: u32, entry: u32) -> u32 {
 
 /// Empty the list of device names, then run each filesystem's registration routine.
 pub fn init_filesystem_drivers() {
+    init_filesystems(&FILESYSTEM_INITS);
+}
+
+/// `init_filesystem_drivers` with the routines given: the recorded stock run had none to call.
+pub fn init_filesystems(inits: &[extern "C" fn()]) {
     *DEVICE_NAMES.get() = 0;
-    for init in &FILESYSTEM_INITS {
+    for init in inits {
         init();
     }
 }

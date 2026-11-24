@@ -751,8 +751,8 @@
     "MACE ISA RTC (power off)",
     "first-stage loader in flash"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-halt-restart.md"
   },
   {
    "id": "audio-chime",
@@ -882,7 +882,7 @@
     "MACE audio",
     "HAL2 audio chip"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -1484,7 +1484,7 @@
     "CRIME",
     "MACE ISA RTC"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -1671,8 +1671,8 @@
     "flash",
     "MACE ISA control word"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-flash-write.md"
   },
   {
    "id": "memory-sizing",
@@ -1800,8 +1800,8 @@
    "devices": [
     "flash"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-fw-version-segment.md"
   },
   {
    "id": "cache-select",
@@ -2092,7 +2092,7 @@
    "devices": [
     "R5000 CP0"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -2180,7 +2180,7 @@
    "devices": [
     "R4x00 CP0"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -2389,7 +2389,7 @@
    "devices": [
     "R4600 CP0"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -2552,7 +2552,7 @@
    "devices": [
     "RM7000 CP0"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -4748,7 +4748,7 @@
    "devices": [
     "MACE PCI bridge"
    ],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -5598,7 +5598,7 @@
     "trap-vectors"
    ],
    "devices": [],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -8234,7 +8234,7 @@
     "monitor-commands"
    ],
    "devices": [],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -10618,7 +10618,7 @@
     "libc-string-mem"
    ],
    "devices": [],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -10885,7 +10885,7 @@
     "signals"
    ],
    "devices": [],
-   "slice": "later",
+   "slice": "3",
    "spec": null
   },
   {
@@ -11400,8 +11400,8 @@
     "libc-string-mem"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-libc-errno-strings.md"
   },
   {
    "id": "boot-device-select",

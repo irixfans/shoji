@@ -43,10 +43,12 @@ class Fw:
                 return out
             out += c
 
-    def call(self, addr, args=()):
+    def call(self, addr, args=(), stack=()):
         """An o32 call with up to four register arguments; returns when the routine reaches the sentinel."""
         for i, a in enumerate(args):
             self.mu.reg_write(getattr(mc, "UC_MIPS_REG_%d" % (4 + i)), se(a & 0xFFFFFFFF))
+        for i, a in enumerate(stack):
+            self.w32(STACK - 0x100 + 0x10 + 4 * i, a)
         self.mu.reg_write(mc.UC_MIPS_REG_29, se(STACK - 0x100))
         self.mu.reg_write(mc.UC_MIPS_REG_31, se(SENTINEL))
         self.mu.emu_start(se(addr), se(SENTINEL))

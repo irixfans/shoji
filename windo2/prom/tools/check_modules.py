@@ -4,7 +4,7 @@
     check_modules.py MODULES.json [EXECUTED.txt]
 
   - no two functions overlap and every function lies in one of its module's ranges;
-  - every module has a slice of 1, 2, later or none, and depends only on modules that exist;
+  - every module has a slice of 1, 2, 3, later or none, and depends only on modules that exist;
   - with EXECUTED.txt (promtrace.py executed STOCK_TRACE --window 0x81000000 0x81060000: the blocks
     the stock boot ran) every executed block lies in a function the map marks executed, and no
     function marked executed has none.
@@ -23,7 +23,7 @@ def main():
     bad = []
     funcs = []
     for m in mp["modules"]:
-        if m["slice"] not in ("1", "2", "later", "none"):
+        if m["slice"] not in ("1", "2", "3", "later", "none"):
             bad.append("%s: slice %r" % (m["id"], m["slice"]))
         for d in m.get("depends", []):
             if d not in mods:

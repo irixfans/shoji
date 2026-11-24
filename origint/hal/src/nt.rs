@@ -21,6 +21,7 @@ extern "C" {
     pub fn KeIpiInterrupt(trap_frame: *mut c_void);
     pub fn MmAllocateContiguousMemory(bytes: u32, highest_acceptable: u64) -> *mut c_void;
     pub fn MmFreeContiguousMemory(base: *mut c_void);
+    pub fn MmUnmapIoSpace(base: *mut c_void, bytes: u32);
 
     pub static KeNumberTbEntries: *mut u32;
     pub static KeNumberProcessIds: *mut u32;

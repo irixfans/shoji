@@ -125,6 +125,26 @@ fn stage(argv0: *const u8, name: &[u8], phys: u32) -> u32 {
     len
 }
 
+/// The environment seed: zero the page first, so the file's end is a NUL, then read `ntenv` into it.
+#[cfg(feature = "ntarc")]
+fn seed(argv0: *const u8) {
+    let at = 0xa000_0000 | BANK1_OLD | SEED_PHYS;
+    for i in 0..SEED_SIZE / 4 {
+        unsafe { write_volatile((at + 4 * i) as *mut u32, 0) };
+    }
+    let mut p = [0u8; 64];
+    let n = path_of(argv0, b"ntenv", &mut p);
+    match load(&p[..n], at) {
+        Some(len) if len < SEED_SIZE => {
+            write(b"devarc: environment seed ");
+            hex(len);
+            write(b" bytes\r\n");
+            swap_words(at, len);
+        }
+        _ => write(b"devarc: no environment seed\r\n"),
+    }
+}
+
 /// The PROM's `scsihostid` variable, a decimal number; 0 when unset.
 fn scsihostid() -> u32 {
     let get: extern "C" fn(*const u8) -> *const u8 = unsafe { core::mem::transmute(arcs(30)) };
@@ -145,7 +165,10 @@ extern "C" fn stub_main(argc: u32, argv: *const *const u8) -> ! {
     write(b"\r\ndevarc indy stub: staging the layer and a RAM disk\r\n");
     let argv0 = if argc > 0 { unsafe { *argv } } else { core::ptr::null() };
     stage(argv0, b"layer", LAYER_PHYS);
+    #[cfg(not(feature = "ntarc"))]
     stage(argv0, b"ramdisk", RAMDISK_PHYS);
+    #[cfg(feature = "ntarc")]
+    seed(argv0);
 
     // The block goes where bank 1 sits now, so the remap puts it at HANDOFF_PHYS.
     let h = (0xa000_0000 | BANK1_OLD | HANDOFF_PHYS) as *mut u32;

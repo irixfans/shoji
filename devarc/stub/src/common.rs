@@ -22,6 +22,11 @@ pub const LAYER_ENTRY: u32 = 0xa002_0000;
 pub const LAYER_STACK: u32 = 0xa006_0000;
 pub const LAYER_STATUS: u32 = 0x2000_0000; // CU1, interrupts off, BEV clear
 
+/// The NT ARC stage's environment seed: a text file of NAME=VALUE lines from the volume-header disk,
+/// zero-padded, in the page after the boot-variable block. A power cycle returns to it.
+pub const SEED_PHYS: u32 = HANDOFF_PHYS + 0x2000;
+pub const SEED_SIZE: u32 = 0x1c00;
+
 /// The stock IP24 5.3 PROM's flip routine and the reset-path word the hook returns to.
 pub const PROM_FLIP: u32 = 0xbfc0_a810;
 pub const PROM_CONTINUE: u32 = 0xbfc0_03fc;

@@ -3,7 +3,7 @@
 
     skipwin.py MODULES.json STOCK_TRACE [--helper MODULE]... [--lead MODULE]...
 
-A module the build does not rebuild (slice `later` in the module map; slices 1 and 2 are rebuilt) still ran in the stock boot, and the
+A module the build does not rebuild (slice `later` in the module map; every other slice is rebuilt) still ran in the stock boot, and the
 requests it made are not ours to match. They are not all issued from its own code: it calls shared helpers
 (a delay, a doubleword store, memset). So the stock trace is cut into windows from the first request
 made by omitted code to the last, and a window continues across the requests of the shared helpers
@@ -21,10 +21,12 @@ UART_TX = 0x1F390007
 
 
 # Rebuilt modules whose requests inside an omitted stretch belong to it: delays, cache operations,
-# string, heap and print routines, the tree and file-table primitives.
-HELPERS = ["hw-primitives", "cache-op-stubs", "cache-select", "cache-r10000", "libc-string-mem", "malloc-heap",
-           "libgcc-helpers", "env-core", "config-tree-core", "libc-stdio", "arcs-restart-block", "libc-strtol",
-           "cpu-clock", "string-table", "print-lock", "crash-hooks", "arcs-io", "console-open"]
+# string, heap and print routines, the tree and file-table primitives. Each CPU family's cache routines
+# count: stock's SCSI code flushes buffers through whichever family the machine runs.
+HELPERS = ["hw-primitives", "cache-op-stubs", "cache-select", "cache-r10000", "cache-r5000", "cache-r4x00",
+           "cache-r46xx", "cache-rm7000", "libc-string-mem", "malloc-heap", "libgcc-helpers", "env-core",
+           "config-tree-core", "libc-stdio", "arcs-restart-block", "libc-strtol", "cpu-clock", "string-table",
+           "print-lock", "crash-hooks", "arcs-io", "console-open"]
 LEAD = ["ds2502-onewire"]
 
 
@@ -61,7 +63,7 @@ def main():
             return "L"
         if mod in helpers:
             return "H"
-        return "K" if sl in ("1", "2") else "S"
+        return "S" if sl == "later" else "K"
 
     windows, cur, uart = [], None, []
     with open(a.trace, encoding="utf-8") as f:

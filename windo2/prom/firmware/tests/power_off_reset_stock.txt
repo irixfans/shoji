@@ -1,0 +1,1346 @@
+# SGI's reset, power-off and off-command routines run under Unicorn (tests/record/power_off_reset_stock.py): per
+# scenario the setup lines and calls, then the clock accesses, bus syncs, delays, console text and calls of each call.
+scenario resets
+call harreset
+  reset hard
+  panic cpu_harreset: Can not reset the system\n
+call softreset
+  reset soft
+  panic cpu_softreset: Can not reset the system\n
+end
+scenario poweroff_a_00
+rtcmem 0x0a 0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_10
+rtcmem 0x0a 0x10
+limit 3
+call poweroff 0
+  r 0a 10
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 30
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_20
+rtcmem 0x0a 0x20
+limit 3
+call poweroff 0
+  r 0a 20
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_40
+rtcmem 0x0a 0x40
+limit 3
+call poweroff 0
+  r 0a 40
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_50
+rtcmem 0x0a 0x50
+limit 3
+call poweroff 0
+  r 0a 50
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 30
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_80
+rtcmem 0x0a 0x80
+limit 3
+call poweroff 0
+  r 0a 80
+  w 0a b0
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a a0
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_bf
+rtcmem 0x0a 0xbf
+limit 3
+call poweroff 0
+  r 0a bf
+  w 0a bf
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a bf
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_c5
+rtcmem 0x0a 0xc5
+limit 3
+call poweroff 0
+  r 0a c5
+  w 0a b5
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a a5
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_a_ff
+rtcmem 0x0a 0xff
+limit 3
+call poweroff 0
+  r 0a ff
+  w 0a bf
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a bf
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_enables_00
+rtcmem 0x4b 0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_set_enables_00
+rtcmem 0x4b 0x0
+limit 3
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_enables_02
+rtcmem 0x4b 0x2
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 02
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_set_enables_02
+rtcmem 0x4b 0x2
+limit 3
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 02
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_enables_5a
+rtcmem 0x4b 0x5a
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 5a
+  w 4b 58
+  r 4b 58
+  w 4b d9
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_set_enables_5a
+rtcmem 0x4b 0x5a
+limit 3
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 5a
+  w 4b db
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_enables_ff
+rtcmem 0x4b 0xff
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b ff
+  w 4b fd
+  r 4b fd
+  w 4b fd
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_wake_set_enables_ff
+rtcmem 0x4b 0xff
+limit 3
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b ff
+  w 4b ff
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_flags_00
+rtcmem 0x4a 0x0
+rtc 0x4a 0x0,0x0,0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_flags_03
+rtcmem 0x4a 0x3
+rtc 0x4a 0x3,0x3,0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 03
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 03
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario poweroff_flags_09
+rtcmem 0x4a 0x9
+rtc 0x4a 0x9,0x9,0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 09
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 09
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario poweroff_flags_f4
+rtcmem 0x4a 0xf4
+rtc 0x4a 0xf4,0xf4,0x0
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a f4
+  w 4a f4
+  sync
+  delay 1000000
+  r 4a f4
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_flags_stay_set
+rtc 0x4a 3,3,3,3,1,1,1,1,2,2,0,0
+limit 8
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 03
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 03
+  r 4a 03
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 03
+  r 4a 01
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 01
+  r 4a 01
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 01
+  r 4a 02
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 02
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_flags_clear_after_two_reads
+rtc 0x4a 0,0,0,0
+rtcmem 0x4a 0x01
+limit 3
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_two_passes
+limit 6
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 81
+  w 4b 81
+  r 4b 81
+  w 4b 81
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_two_passes_wake
+limit 6
+call poweroff 1
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 83
+  w 4b 83
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_arg_values
+limit 3
+call poweroff 2
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_arg_high
+limit 3
+call poweroff 0x80000000
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_panel_0_b6000000
+mem 0x810557c0 0x0
+mem 0x81060a88 0xb6000000
+limit 6
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 81
+  w 4b 81
+  r 4b 81
+  w 4b 81
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_panel_1_b6000000
+mem 0x810557c0 0x1
+mem 0x81060a88 0xb6000000
+limit 6
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  expander 0xb6000000
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 81
+  w 4b 81
+  r 4b 81
+  w 4b 81
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  expander 0xb6000000
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_panel_1_0
+mem 0x810557c0 0x1
+mem 0x81060a88 0x0
+limit 6
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  expander 0x0
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 81
+  w 4b 81
+  r 4b 81
+  w 4b 81
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  expander 0x0
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario poweroff_panel_5_12345678
+mem 0x810557c0 0x5
+mem 0x81060a88 0x12345678
+limit 6
+call poweroff 0
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  expander 0x12345678
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+  w 0a 30
+  sync
+  r 4b 81
+  w 4b 81
+  r 4b 81
+  w 4b 81
+  r 4a 08
+  w 4a 08
+  sync
+  delay 1000000
+  r 4a 08
+  expander 0x12345678
+  r 4a 08
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario off_plain
+limit 4
+call off 1
+  delay 10000
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 00
+  r 4b 00
+  w 4b 81
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+  printf  *** Power supply did not shut down ***\n
+  delay 1000000
+end
+scenario off_argc_0
+call off 0
+  delay 10000
+  ret 0xffffffff
+end
+scenario off_argc_3
+argv a b c
+call off 3
+  delay 10000
+  ret 0xffffffff
+end
+scenario off_argc_5
+argv a b c d e
+call off 5
+  delay 10000
+  ret 0xffffffff
+end
+scenario off_argc_high
+call off 0xffffffff
+  delay 10000
+  ret 0xffffffff
+end
+scenario off_time
+argv off 9611231530
+parse 0 1996 11 23 15 30 0
+limit 3
+call off 2
+  delay 10000
+  parse 9611231530
+  printf Setting alarm to 23 15 30\n
+  w 05 15
+  w 03 30
+  w 49 23
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_time_small
+argv off 0101000000
+parse 0 0 1 1 0 0 0
+limit 3
+call off 2
+  delay 10000
+  parse 0101000000
+  printf Setting alarm to 1 0 0\n
+  w 05 00
+  w 03 00
+  w 49 01
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_time_large
+argv off x
+parse 0 2099 12 31 123 99 59
+limit 3
+call off 2
+  delay 10000
+  parse x
+  printf Setting alarm to 31 123 99\n
+  w 05 c3
+  w 03 99
+  w 49 31
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_time_positive_answer
+argv off x
+parse 5 2000 6 7 8 9 10
+limit 3
+call off 2
+  delay 10000
+  parse x
+  printf Setting alarm to 7 8 9\n
+  w 05 08
+  w 03 09
+  w 49 07
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_time_refused
+argv off x
+parse -1 2000 6 7 8 9 10
+call off 2
+  delay 10000
+  parse x
+  ret 0xffffffff
+end
+scenario off_time_refused_other
+argv off x
+parse -7 2000 6 7 8 9 10
+call off 2
+  delay 10000
+  parse x
+  ret 0xffffffff
+end
+scenario off_args_12_5_30
+argv off 12 5 30
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 12 5 30\n
+  w 05 05
+  w 03 30
+  w 49 12
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_1_2_3
+argv off 1 2 3
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 1 2 3\n
+  w 05 02
+  w 03 03
+  w 49 01
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_0_0_0
+argv off 0 0 0
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 0 0 0\n
+  w 05 00
+  w 03 00
+  w 49 00
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_31_23_59
+argv off 31 23 59
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 31 23 59\n
+  w 05 23
+  w 03 59
+  w 49 31
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_99_99_99
+argv off 99 99 99
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 99 99 99\n
+  w 05 99
+  w 03 99
+  w 49 99
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_0x1f_0x0a_0x3b
+argv off 0x1f 0x0a 0x3b
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 31 10 59\n
+  w 05 10
+  w 03 59
+  w 49 31
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_100_200_300
+argv off 100 200 300
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 100 200 300\n
+  w 05 40
+  w 03 e0
+  w 49 a0
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_m1_m2_m3
+argv off -1 -2 -3
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to -1 -2 -3\n
+  w 05 fe
+  w 03 fd
+  w 49 ff
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_7_08_9
+argv off 7 08 9
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 7 0 9\n
+  w 05 00
+  w 03 09
+  w 49 07
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_123456_7_1000000
+argv off 123456 7 1000000
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 123456 7 1000000\n
+  w 05 07
+  w 03 00
+  w 49 96
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end
+scenario off_args_10_20_30
+argv off 10 20 30
+limit 3
+call off 4
+  delay 10000
+  printf Setting alarm to 10 20 30\n
+  w 05 20
+  w 03 30
+  w 49 10
+  sync
+  r 0a 00
+  w 0a 30
+  sync
+  r 4b 00
+  w 4b 83
+  r 4a 00
+  w 4a 00
+  sync
+  delay 1000000
+  r 4a 00
+  r 4a 00
+  w 4a 08
+  w 0a 20
+  sync
+  delay 1000000
+end

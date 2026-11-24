@@ -1,0 +1,17 @@
+# Stack frames of the rebuilt promlog and flash functions. The Rust frames save registers in another
+# order and place locals elsewhere than SGI's; fn_1bc5c also zeroes the blank flash context SGI leaves
+# as stack garbage, and SGI's memcpy (fn_549dc) copies that context, so the copy differs too.
+ram 0x1030e8 0x103120 fn_0a630,fn_2ac3c frames of the last two promlog opens (sp 0x1031f0 and 0x1032a8)
+ram 0x10312c 0x103258 fn_1bc5c,fn_0acdc,fn_12820,fn_12b14,fn_1642c,fn_16680,fn_2ac3c,fn_549dc frames of the last two promlog opens
+ram 0x103260 0x103270 fn_1bc5c,fn_16680 frame of the second-last promlog open
+ram 0x1038c8 0x103aa0 fn_1bc5c,fn_0acdc,fn_12820,fn_12b14,fn_1642c,fn_16680,fn_2ac3c,fn_327f8,fn_32740,fn_549dc frames of the first six promlog opens and the console writes
+ram 0x103aa8 0x103ab0 fn_549dc the blank context fn_1bc5c copies into the real one
+ram 0x103ac0 0x103ae0 fn_549dc the blank context fn_1bc5c copies into the real one
+ram 0x103ae8 0x103af8 fn_549dc the blank context fn_1bc5c copies into the real one
+ram 0x103b00 0x103b08 fn_549dc the blank context fn_1bc5c copies into the real one
+ram 0x103b10 0x103b20 fn_157fc frame of the widget ID read
+ram 0x103b30 0x103b40 fn_157fc frame of the widget ID read
+# SGI's flash-log open (fn_1bc5c) resets the chip through a context whose scrambled-lines word it never wrote;
+# on the eighth open the word is stale stack (erased-flash 0xff from the previous header buffer) and SGI writes
+# 0x0f, where the rebuild's zeroed context writes 0xf0. The write, its address and width are still compared.
+reqval 0x10010000000 0xa6dc 0xa888 stale stack word in SGI's flash-log reset

@@ -64,7 +64,6 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Ipi) => {
                 let cpu = crate::exports::slice_of(pcr().Number as u8);
                 if irq::take_ipi(&mut b, cpu) {
-                    crate::exports::sync_io_pair();
                     KeIpiInterrupt(frame);
                 } else {
                     break;

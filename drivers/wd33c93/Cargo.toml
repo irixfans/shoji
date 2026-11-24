@@ -1,0 +1,13 @@
+[package]
+name = "wd33c93-drv"
+version = "0.0.0"
+edition = "2021"
+description = "ScsiPort miniport (wd33c93.sys) for the WD33C93A behind the Indy's HPC3"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ip22hw = { path = "../../crates/ip22hw" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["scsiport"] }
+nt-mem = { path = "../../crates/nt-mem" }

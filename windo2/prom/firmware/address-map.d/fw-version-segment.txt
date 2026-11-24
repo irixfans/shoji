@@ -1,0 +1,2 @@
+# fw-version-segment: START END ITEM [note]; `~` until a caller is rebuilt, so the linker drops it.
+0x81003fa4 0x810040b8 ~fw_version_segment::fw_version_segment_fn_003fa4  the version finder; the version command reaches it

@@ -1,0 +1,40 @@
+# scsi-tape and fw-version-segment: START END ITEM [note]; the format is post1/address-map.txt's. Nothing here runs in the boot to the menu, and nothing calls it yet, so the linker drops it: each item is marked `~` until its callers are rebuilt.
+# scsi-tape
+0x81035818 0x81035838 ~scsi_tape::scsi_tape_fn_035818  not run, the unit id word
+0x81035838 0x81035950 ~scsi_tape::scsi_tape_fn_035838  not run, seek to a block
+0x81035950 0x81035ad4 ~scsi_tape::scsi_tape_fn_035950  not run, open
+0x81035ad4 0x81035b3c ~scsi_tape::scsi_tape_fn_035ad4  not run, close
+0x81035b3c 0x81035c54 ~scsi_tape::scsi_tape_fn_035b3c  not run, read and write
+0x81035c54 0x81035d6c ~scsi_tape::scsi_tape_fn_035c54  not run, read status
+0x81035d6c 0x81035e1c ~scsi_tape::scsi_tape_fn_035d6c  not run, the driver entry
+0x81035e1c 0x81035f0c ~scsi_tape::scsi_tape_fn_035e1c  not run, the drive table lookup
+0x81035f0c 0x81035f3c ~scsi_tape::scsi_tape_fn_035f0c  not run, forgets every unit
+0x81035f3c 0x8103636c ~scsi_tape::scsi_tape_fn_035f3c  not run, finds or makes a unit
+0x8103636c 0x810363f0 ~scsi_tape::scsi_tape_fn_03636c  not run, mode sense after open
+0x810363f0 0x810365f8 ~scsi_tape::scsi_tape_fn_0363f0  not run, open the unit
+0x810365f8 0x8103699c ~scsi_tape::scsi_tape_fn_0365f8  not run, close the unit
+0x8103699c 0x81037034 ~scsi_tape::scsi_tape_fn_03699c  not run, one read or write request
+0x81037034 0x81037348 ~scsi_tape::scsi_tape_fn_037034  not run, runs a command; the builders below are its Command variants
+0x81037348 0x810373e4 ~scsi_tape::unlisted_code_037348  not run, inquiry builder
+0x810373e8 0x810375d4 ~scsi_tape::scsi_tape_fn_0373e8  not run, mode select builder
+0x810375d4 0x81037660 ~scsi_tape::unlisted_code_0375d4  not run, test unit ready builder
+0x81037660 0x810377a4 ~scsi_tape::scsi_tape_fn_037660  not run
+0x810377a8 0x81037868 ~scsi_tape::scsi_tape_fn_0377a8  not run, rewind builder
+0x81037868 0x8103794c ~scsi_tape::unlisted_code_037868  not run, space builder
+0x8103794c 0x81037abc ~scsi_tape::scsi_tape_fn_03794c  not run
+0x81037abc 0x81037b54 ~scsi_tape::scsi_tape_fn_037abc  not run
+0x81037b54 0x81037c04 ~scsi_tape::scsi_tape_fn_037b54  not run
+0x81037c08 0x81037cac ~scsi_tape::scsi_tape_fn_037c08  not run, request sense
+0x81037cac 0x81037ce8 ~scsi_tape::unlisted_code_037cac  not run, prevent and allow removal builder
+0x81037ce8 0x81037da4 ~scsi_tape::scsi_tape_fn_037ce8  not run
+0x81037da8 0x81038478 ~scsi_tape::scsi_tape_fn_037da8  not run, sense decode by drive style
+0x81038478 0x810384b4 ~scsi_tape::scsi_tape_fn_038478  not run, drive style test
+0x810384b4 0x81038c78 ~scsi_tape::scsi_tape_fn_0384b4  not run, sense key handler
+0x81038c78 0x81038cc0 ~scsi_tape::scsi_tape_fn_038c78  not run, id word conversion
+0x81038cc0 0x81039020 ~scsi_tape::scsi_tape_fn_038cc0  not run, block size probe
+0x81039020 0x81039150 ~scsi_tape::scsi_tape_fn_039020  not run, load and set up the drive
+0x81039150 0x810391a8 ~scsi_tape::scsi_tape_fn_039150  not run, notice, block larger than asked
+0x810391a8 0x81039208 ~scsi_tape::scsi_tape_fn_0391a8  not run, notice, block size mismatch
+0x81039208 0x81039268 ~scsi_tape::notice  not run, notice printer
+# fw-version-segment
+0x81003fa4 0x810040b8 ~fw_version_segment::fw_version_segment_fn_003fa4  not run, the text of the version segment

@@ -1,0 +1,11 @@
+[package]
+name = "ntarc"
+version = "0.0.0"
+edition = "2024"
+description = "The NT ARC stage's logic: the ARC calls NT's loaders make, over disks, file systems, a configuration tree and an environment store"
+
+[dependencies]
+
+[features]
+# A line on the console for each firmware call.
+trace = []

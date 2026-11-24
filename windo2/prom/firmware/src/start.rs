@@ -6,7 +6,8 @@ use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
 use crate::{arcs_io, arcs_restart_block, autoboot_check, config_tree_core, console_input_ring, console_open, cpu,
-    dma_tile_pool, env_core, gbe_display, libc_stdio, libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors,
+    dma_tile_pool, env_core, gbe_display, halt_restart, libc_stdio, libc_strtol, malloc_heap, mem_clear_mte,
+    memory_descriptors,
     memory_sizing, menu_loop, power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer,
     trap_vectors, traps, video_i2c_config};
 
@@ -125,19 +126,6 @@ fn isa_setup() {
     *ISA_READY.get() = 1;
 }
 
-/// Read the audio block's presence bit.
-fn audio_present() -> bool {
-    r64(MACE_AUDIO) & AUDIO_PRESENT != 0
-}
-
-/// The volume and chime set-up of a normal start. Nothing in the first slice
-/// has audio hardware to drive, so a present codec stops here.
-fn av_volume_init(_reason: u32) {
-    if audio_present() {
-        crate::unreached("av_volume_init");
-    }
-}
-
 /// Replace five firmware-vector entries with the first stage's flash routines.
 fn patch_arcs_halt_vectors() {
     let vector = r32(SPB_FIRMWARE_VECTOR);
@@ -189,18 +177,19 @@ fn init_chain(reason: u32) {
 
 /// Jump-table dispatch on the start reason, falling through the stages: reasons 0 and 1 run the
 /// audio set-up, the autoboot check and the menu, 7 skips the audio, 2 runs the menu alone. Reasons
-/// 3 to 6 take routines that are not rebuilt yet.
+/// 3 to 6 run the halt and restart handlers.
 fn dispatch_start_reason(reason: u32) {
     match reason {
         0 | 1 | 7 | 2 => {
             if reason <= 1 {
-                av_volume_init(0);
+                crate::audio_chime::av_volume_init(0);
             }
             if reason != 2 {
                 autoboot_check::autoboot_check();
             }
             menu_loop::maintenance_menu_loop();
         }
+        3..=6 => halt_restart::dispatch_halt_reason(reason),
         _ => crate::unreached("dispatch_start_reason"),
     }
 }

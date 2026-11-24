@@ -35,6 +35,8 @@ pub const WHY_DMA_RANGE: u32 = 4;
 /// The platform words ask for the Hub's Crossbow port and no single port besides the BaseIO is up.
 /// Parameter 2 is the mask of ports that are.
 pub const WHY_NO_HUB_WIDGET: u32 = 5;
+/// Phase 1 could not reserve the 64 MiB of system PTEs the wired window is cut from.
+pub const WHY_NO_WIRED_RANGE: u32 = 6;
 
 pub trait Kernel {
     fn prcb_major_version(&self) -> u16;

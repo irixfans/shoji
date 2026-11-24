@@ -10,7 +10,7 @@ pub mod ext;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod sim;
 #[cfg(all(test, not(target_arch = "mips")))]
-mod tests;
+pub(crate) mod tests;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod tests_io;
 #[cfg(all(test, not(target_arch = "mips")))]
@@ -97,7 +97,7 @@ extern "C" fn serial_installer(parent: u32) {
 /// (Ethernet, audio, SCSI and PCI installers) are not rebuilt yet and are added here, with
 /// their tags, as they are.
 #[cfg(target_arch = "mips")]
-static INSTALL_RECORDS: [InstallRecord; 4] = [
+static INSTALL_RECORDS: [InstallRecord; 6] = [
     InstallRecord { routine: crate::config_ip32::build_cpu_cache_memory, under: Under::Root, probe: None },
     InstallRecord {
         routine: crate::gfx_crm_driver::install_crm_display,
@@ -105,7 +105,9 @@ static INSTALL_RECORDS: [InstallRecord; 4] = [
         probe: Some(crate::gfx_crm_driver::display_probe),
     },
     InstallRecord { routine: serial_installer, under: Under::Root, probe: None },
+    InstallRecord { routine: crate::audio_chime::install_audio, under: Under::Root, probe: None },
     InstallRecord { routine: crate::keyboard_ps2::install_ps2_nodes, under: Under::Root, probe: None },
+    InstallRecord { routine: crate::pci::pci_startup, under: Under::Root, probe: None },
 ];
 
 /// The install table, for the code that looks for a record's probe.

@@ -1,0 +1,8 @@
+# flash-write: the word programmer, the write-enable switch and the two routines that lay a segment down. START END ITEM [note];
+# the format is console.txt's. The first three are the routines the flash area's table points at.
+0x81003450 0x810034e0 flash_write::write_word
+0x810034e0 0x810034e8 ~flash_write::finish   an empty step
+0x810034e8 0x81003520 ~flash_write::set_write_enable
+0x810394d0 0x810396f0 flash_write::create_segment   the module map names it strlen
+0x810396f0 0x81039928 flash_write::update_segment
+support flash_write::finish | flash_write::set_write_enable

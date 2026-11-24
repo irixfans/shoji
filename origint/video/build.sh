@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the toolchain image with the scratch dir at /w (see tools/toolchain/ctr), the kits
 # unpacked in /w/kits by tools/toolchain/extract.sh, and this repository mounted at /src. Builds
-# /w/out/video/originfb.sys and checks its shape. It reuses windy's memory routines and image check.
+# /w/out/video/originfb.sys and checks its shape. It uses the shared VideoPort image check.
 set -eu
 S=/src
 K=/w/kits
@@ -23,5 +23,5 @@ wine LIB32.EXE -out:videoprt.lib -machine:mips -def:$DEF/videoport.def
 wine $LINKDIR/LINK32.EXE -out:originfb.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none originfb-build/objs/*.obj videoprt.lib
 python3 -I $S/tools/toolchain/fixpe.py originfb.sys
-python3 -I $S/windy/video/check-image.py originfb.sys \
+python3 -I $S/tools/toolchain/check-videoport.py originfb.sys \
   --allow videoprt.sys:VideoPortInitialize,VideoPortGetBusData,VideoPortGetAccessRanges,VideoPortGetDeviceBase,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortReadRegisterUshort,VideoPortWriteRegisterUshort,VideoPortReadRegisterUchar,VideoPortWriteRegisterUchar,VideoPortReadRegisterUlong,VideoPortWriteRegisterUlong

@@ -8,7 +8,8 @@ use super::*;
 use crate::config_ip32 as ip32;
 use std::sync::Mutex;
 
-static SERIAL: Mutex<()> = Mutex::new(());
+/// Held by tests that change the device-name list or the other statics the path tests record.
+pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
 fn reset_all() {
     sim::reset();

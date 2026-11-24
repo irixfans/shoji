@@ -1,0 +1,8 @@
+# pk_k: stack slots of the system-controller exchange (fn_541c0, fn_5435c): the Rust frames keep SGI's
+# sizes but not its slot order, and SGI spills argument registers in the transfer loops that Rust does not.
+ram 0x1036f8 0x103700 fn_541c0/fn_5435c frame slots
+ram 0x103708 0x103710 fn_541c0/fn_5435c frame slots
+ram 0x103750 0x1037b0 fn_541c0/fn_5435c frame slots
+# Argument registers a4-a7 that SGI's variadic wrappers (fn_57844, fn_581b4) spill unused: they hold
+# whatever fn_5435c left in them, and Rust leaves other values.
+ram 0x103b58 0x103b60 stale a4-a7 spill

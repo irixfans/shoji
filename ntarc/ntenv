@@ -1,0 +1,4 @@
+# The Indy's environment seed: NAME=VALUE lines the stub reads from the volume-header disk. A power
+# cycle returns the NT block to these. OSLOADER and the partitions are found on the disks and kept
+# in the block when it holds none.
+AUTOLOAD=Yes

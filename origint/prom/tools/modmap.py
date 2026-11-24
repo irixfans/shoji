@@ -37,9 +37,11 @@ def load():
             ran.append((int(a, 16), int(a, 16) + int(n, 16)))
     done = set()
     for p in (HERE / "src").rglob("*.rs"):
-        done.update(int(m, 16) for m in re.findall(r'link_section = "\.text\.(?:k1\.)?fn_([0-9a-f]+)"', p.read_text()))
-        for m in re.findall(r'\.section \.text\.(?:k1\.)?fn_([0-9a-f]+)', p.read_text()):
-            done.add(int(m, 16))
+        lines = p.read_text().splitlines()
+        for i, line in enumerate(lines):
+            m = re.search(r'(?:link_section = "|\.section )\.text\.(?:k1\.|ovf\.)?fn_([0-9a-f]+)', line)
+            if m and not any("cfg(feature" in x for x in lines[max(0, i - 8):i + 1]):
+                done.add(int(m.group(1), 16))
     return fns, ran, done
 
 

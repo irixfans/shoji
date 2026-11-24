@@ -5,9 +5,9 @@
 use crate::cache::{self, Geometry, IoBuf};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
-use crate::pci::{self, IoPacker, IoPair, MemPacker, Windows};
+use crate::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
-use crate::{clock, console, dma, entry, irq, refill, reset, rtc};
+use crate::{clock, console, dma, entry, irq, reset, rtc, wired};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use mmio::Mmio;
@@ -47,17 +47,14 @@ fn panic(info: &PanicInfo) -> ! {
 pub struct State {
     pub platform: Platform,
     windows: Windows,
-    io: IoPair,
+    /// The wired small window once phase 1 has reserved its virtual range.
+    small: Option<SmallWindow>,
     pub enables: irq::Enables,
     pub clock: clock::Clock,
-    /// The second processor's own Count/Compare clock and IPI mask, and what it has seen of the port pair.
+    /// The second processor's own Count/Compare clock and IPI mask.
     pub clock_b: clock::Clock,
     enables_b: irq::Enables,
     stall_scale: u32,
-    /// Bumped when the wired port pair changes; each processor's last seen value.
-    io_gen: u32,
-    io_seen: [u32; 2],
-    b_started: bool,
     b_ready: bool,
     /// The node of the second processor when it is not on this node's Hub.
     peer: Option<u8>,
@@ -115,11 +112,27 @@ fn at_high<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
-/// The code `KeFillLargeEntryTb` is sent to (`refill::install_large`); it must stay in the image.
-#[used]
-static LARGE_FILL: [u32; 20] = refill::LARGE_FILL;
-#[used]
-static LARGE_FILL_MP: [u32; 20] = refill::LARGE_FILL_MP;
+/// The range comes from the kernel's system PTE pool through `MmMapIoSpace`.
+struct PtePool;
+
+impl wired::Reserve for PtePool {
+    fn map(&mut self, pa: u64, len: u32) -> Option<u32> {
+        let mut at: _LARGE_INTEGER = unsafe { core::mem::zeroed() };
+        at.QuadPart = pa as i64;
+        let va = unsafe { MmMapIoSpace(at, len, 0) };
+        (!va.is_null()).then_some(va as u32)
+    }
+    fn unmap(&mut self, va: u32, len: u32) {
+        unsafe { MmUnmapIoSpace(va as *mut c_void, len) }
+    }
+}
+
+/// This processor's wired entries; the range must exist.
+unsafe fn install_wired(s: &State, b: &mut Mmio) {
+    if let Some(sw) = s.small {
+        wired::install(b, sw.va, &[Some(sw.small_window)]);
+    }
+}
 
 // ---- start up ----
 
@@ -179,8 +192,21 @@ unsafe fn platform_from(loader_block: *mut c_void) -> Platform {
 pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) -> u8 {
     let mut b = Mmio;
     if phase != 0 {
-        // Phase 1: the clock starts. IP7 reaches the CPU once the kernel lowers IRQL.
+        // Phase 1: the memory manager is up, so the wired range can be reserved; then the clock starts.
+        // IP7 reaches the CPU once the kernel lowers IRQL.
         let s = st();
+        // every processor runs phase 1: the first reserves the range, each writes its own entry
+        if s.small.is_none() {
+            let widget = hub::widget_base(s.platform.bridge_widget);
+            match wired::reserve(&mut PtePool, widget) {
+                Some(va) => {
+                    s.small = Some(SmallWindow { va, small_window: widget });
+                    trace!("HAL: wired window at {:#x}\n", va);
+                }
+                None => bug_check(HAL_BUGCHECK, init::WHY_NO_WIRED_RANGE, 0, 0, 0),
+            }
+        }
+        at_high(|| install_wired(s, &mut b));
         s.clock = clock::Clock::arm(&mut b, s.clock.interval);
         s.enables.enable(&mut b, &s.platform, 0, irq::Source::Ipi(0));
         return TRUE;
@@ -192,15 +218,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             *(&raw mut STATE) = Some(State {
                 platform: ph.platform,
                 windows: ph.windows,
-                io: IoPair::default(),
+                small: None,
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
                 clock_b: clock::Clock { interval: ph.cal.interval, compare: 0 },
                 enables_b: irq::Enables::default(),
                 stall_scale: ph.cal.stall_scale,
-                io_gen: 0,
-                io_seen: [0; 2],
-                b_started: false,
                 b_ready: false,
                 peer: None,
                 io_packer: IoPacker::new(pci::IO_BASE),
@@ -213,20 +236,6 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
                 console::put_str(&mut b, u, crate::banner::format(&ph.banner).bytes());
-            }
-            let g = geometry();
-            // the routine is at one address in the uniprocessor kernel and another in the multiprocessor one
-            let large = match refill::install_large(&mut b, &g, LARGE_FILL.as_ptr() as u32) {
-                refill::Outcome::Unknown(_) => refill::install_large_at(&mut b, &g, refill::LARGE_SITE_MP, LARGE_FILL_MP.as_ptr() as u32),
-                done => done,
-            };
-            if let Some(u) = ph.uart {
-                if let refill::Outcome::Unknown(_) = refill::install(&mut b, &g) {
-                    console::put_str(&mut b, u, b"HAL: TLB refill is not build 1381's, stock refill kept\n");
-                }
-                if let refill::Outcome::Unknown(_) = large {
-                    console::put_str(&mut b, u, b"HAL: KeFillLargeEntryTb is not build 1381's, left alone\n");
-                }
             }
         }
     }
@@ -246,10 +255,7 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
     k.set_stall_scale(s.stall_scale);
-    at_high(|| {
-        s.io.replay(&mut b, &mut s.windows);
-        s.io_seen[1] = s.io_gen;
-    });
+    at_high(|| install_wired(s, &mut b));
     trace!("HAL: processor {} initialised\n", number);
 }
 
@@ -274,17 +280,6 @@ unsafe fn secondary_ready() {
         s.b_ready = true;
     });
     trace!("HAL: processor 1 takes interrupts\n");
-}
-
-/// The processor that did not write the port pair rewrites its own wired entry (IPI handler).
-pub unsafe fn sync_io_pair() {
-    let s = st();
-    let me = pcr().Number as usize & 1;
-    if s.io_seen[me] != s.io_gen {
-        s.io_seen[me] = s.io_gen;
-        s.io.replay(&mut Mmio, &mut s.windows);
-        trace!("HAL: processor {} port pair synced\n", me);
-    }
 }
 
 #[no_mangle]
@@ -497,20 +492,8 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
-    let before = s.io;
-    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, &mut s.io, interface, bus_number, addr, *space));
-    if s.b_started && s.io != before {
-        // the miniport may run its next port access on the other processor: it rewrites its wired
-        // entry in its IPI handler, and this waits (bounded) until it has
-        let me = pcr().Number as usize & 1;
-        s.io_gen = s.io_gen.wrapping_add(1);
-        s.io_seen[me] = s.io_gen;
-        irq::send_ipi(&mut Mmio, 1 << (1 - me), me as u8, s.peer);
-        let mut spins = 0u32;
-        while core::ptr::read_volatile(&s.io_seen[1 - me]) != s.io_gen && s.b_ready && spins < 50_000_000 {
-            spins += 1;
-        }
-    }
+    let small = s.small;
+    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, interface, bus_number, addr, *space));
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
@@ -689,7 +672,6 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
             *prcb.add(16) = number;
             *(prcb.add(24) as *mut u32) = rb as u32;
-            st().b_started = true;
             core::ptr::write_volatile(rb.add(7), status | START);
             trace!("HAL: starting processor {} at {:#x}\n", number, *(ctx.add(CONTEXT_FIR) as *const u32));
             return TRUE;

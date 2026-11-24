@@ -1,0 +1,3589 @@
+case r10000-1m prid=0x930 config=0x6c010000
+R 15 0x930
+R 15 0x930
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x6c010000
+W ISize 0x8000
+W ILine 0x40
+W IMask 0x3f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W SSize 0x100000
+W SSizeCopy 0x100000
+W SLine 0x40
+W SMask 0x3f
+W DmaMask 0x3f
+W DHalf 0x4000
+W IHalf 0x4000
+W SHalf 0x80000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv
+W T3 icache_fill
+W T8 icache_hit_inv_18
+W T9 icache_hit_inv_1c
+W T5 icache_fill_tags
+W T6 cache_nothing
+W T10 dcache_index_inv
+W T13 dcache_set_tags
+W T16 dcache_probe
+W T18 dcache_op_19
+W T19 dcache_op_1d
+W T20 scache_index_inv
+W T23 scache_set_tags
+W T26 dcache_op_17
+W T28 dcache_op_1b
+W T29 dcache_op_1f
+W T30 cache_flush_all
+W T31 scache_probe
+W Kind 0x2
+W Ready 0x1
+end
+case r10000-512k-l128 prid=0x930 config=0x6c002000
+R 15 0x930
+R 15 0x930
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x6c002000
+W ISize 0x8000
+W ILine 0x40
+W IMask 0x3f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W SSize 0x80000
+W SSizeCopy 0x80000
+W SLine 0x80000
+W SMask 0x7ffff
+W DmaMask 0x7ffff
+W DHalf 0x4000
+W IHalf 0x4000
+W SHalf 0x40000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv
+W T3 icache_fill
+W T8 icache_hit_inv_18
+W T9 icache_hit_inv_1c
+W T5 icache_fill_tags
+W T6 cache_nothing
+W T10 dcache_index_inv
+W T13 dcache_set_tags
+W T16 dcache_probe
+W T18 dcache_op_19
+W T19 dcache_op_1d
+W T20 scache_index_inv
+W T23 scache_set_tags
+W T26 dcache_op_17
+W T28 dcache_op_1b
+W T29 dcache_op_1f
+W T30 cache_flush_all
+W T31 scache_probe
+W Kind 0x2
+W Ready 0x1
+end
+case r10000-16m prid=0x930 config=0x6c050000
+R 15 0x930
+R 15 0x930
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x6c050000
+W ISize 0x8000
+W ILine 0x40
+W IMask 0x3f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W SSize 0x1000000
+W SSizeCopy 0x1000000
+W SLine 0x40
+W SMask 0x3f
+W DmaMask 0x3f
+W DHalf 0x4000
+W IHalf 0x4000
+W SHalf 0x800000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv
+W T3 icache_fill
+W T8 icache_hit_inv_18
+W T9 icache_hit_inv_1c
+W T5 icache_fill_tags
+W T6 cache_nothing
+W T10 dcache_index_inv
+W T13 dcache_set_tags
+W T16 dcache_probe
+W T18 dcache_op_19
+W T19 dcache_op_1d
+W T20 scache_index_inv
+W T23 scache_set_tags
+W T26 dcache_op_17
+W T28 dcache_op_1b
+W T29 dcache_op_1f
+W T30 cache_flush_all
+W T31 scache_probe
+W Kind 0x2
+W Ready 0x1
+end
+case r10000-4k-l128 prid=0x930 config=0x32000
+R 15 0x930
+R 15 0x930
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x32000
+W ISize 0x1000
+W ILine 0x40
+W IMask 0x3f
+W DSize 0x1000
+W DLine 0x20
+W DMask 0x1f
+W SSize 0x400000
+W SSizeCopy 0x400000
+W SLine 0x400000
+W SMask 0x3fffff
+W DmaMask 0x3fffff
+W DHalf 0x800
+W IHalf 0x800
+W SHalf 0x200000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv
+W T3 icache_fill
+W T8 icache_hit_inv_18
+W T9 icache_hit_inv_1c
+W T5 icache_fill_tags
+W T6 cache_nothing
+W T10 dcache_index_inv
+W T13 dcache_set_tags
+W T16 dcache_probe
+W T18 dcache_op_19
+W T19 dcache_op_1d
+W T20 scache_index_inv
+W T23 scache_set_tags
+W T26 dcache_op_17
+W T28 dcache_op_1b
+W T29 dcache_op_1f
+W T30 cache_flush_all
+W T31 scache_probe
+W Kind 0x2
+W Ready 0x1
+end
+case r12000-2m prid=0xe23 config=0x4a020000
+R 15 0xe23
+R 15 0xe23
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x4a020000
+W ISize 0x4000
+W ILine 0x40
+W IMask 0x3f
+W DSize 0x4000
+W DLine 0x20
+W DMask 0x1f
+W SSize 0x200000
+W SSizeCopy 0x200000
+W SLine 0x40
+W SMask 0x3f
+W DmaMask 0x3f
+W DHalf 0x2000
+W IHalf 0x2000
+W SHalf 0x100000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv
+W T3 icache_fill
+W T8 icache_hit_inv_18
+W T9 icache_hit_inv_1c
+W T5 icache_fill_tags
+W T6 cache_nothing
+W T10 dcache_index_inv
+W T13 dcache_set_tags
+W T16 dcache_probe
+W T18 dcache_op_19
+W T19 dcache_op_1d
+W T20 scache_index_inv
+W T23 scache_set_tags
+W T26 dcache_op_17
+W T28 dcache_op_1b
+W T29 dcache_op_1f
+W T30 cache_flush_all
+W T31 scache_probe
+W Kind 0x2
+W Ready 0x1
+end
+case r5000-no-scache prid=0x2310 config=0x206f0
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-512k prid=0x2310 config=0x6f0
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x6f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W SSize 0x80000
+W SSizeCopy 0x80000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-1m-line16 prid=0x2310 config=0x1006c0
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x1006c0
+W ISize 0x8000
+W ILine 0x10
+W IMask 0xf
+W DSize 0x8000
+W DLine 0x10
+W DMask 0xf
+W DmaMask 0xf
+W DHalf 0x4000
+W IHalf 0x4000
+W SSize 0x100000
+W SSizeCopy 0x100000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-2m prid=0x2310 config=0x2006f0
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x2006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W SSize 0x200000
+W SSizeCopy 0x200000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-ss-reserved prid=0x2310 config=0x3006f0
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x3006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-small-l prid=0x2310 config=0x20050
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x20050
+W ISize 0x1000
+W ILine 0x10
+W IMask 0xf
+W DSize 0x2000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x1000
+W IHalf 0x800
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r5000-stray-bits prid=0x2310 config=0xffffffff
+R 15 0x2310
+R 15 0x2310
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0xffffffff
+W ISize 0x80000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x80000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x40000
+W IHalf 0x40000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case rm5200-1m prid=0x2810 config=0x1006f0
+R 15 0x2810
+R 15 0x2810
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x1006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W SSize 0x100000
+W SSizeCopy 0x100000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case rm5271-2m prid=0x2830 config=0x2006f0
+R 15 0x2830
+R 15 0x2830
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x2006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W SSize 0x200000
+W SSizeCopy 0x200000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case rm5271-no-scache prid=0x2830 config=0x206f0
+R 15 0x2830
+R 15 0x2830
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r4600 prid=0x2020 config=0x204b0
+R 15 0x2020
+R 15 0x2020
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x204b0
+W ISize 0x4000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x4000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x2000
+W IHalf 0x2000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r4700 prid=0x2120 config=0x206f0
+R 15 0x2120
+R 15 0x2120
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x4000
+W IHalf 0x4000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r4700-l16 prid=0x2120 config=0x206c0
+R 15 0x2120
+R 15 0x2120
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206c0
+W ISize 0x8000
+W ILine 0x10
+W IMask 0xf
+W DSize 0x8000
+W DLine 0x10
+W DMask 0xf
+W DmaMask 0xf
+W DHalf 0x4000
+W IHalf 0x4000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r46xx-0x22 prid=0x2220 config=0x2002a0
+R 15 0x2220
+R 15 0x2220
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x2002a0
+W ISize 0x2000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x4000
+W DLine 0x10
+W DMask 0xf
+W DmaMask 0xf
+W DHalf 0x2000
+W IHalf 0x1000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r4600-stray-bits prid=0x2020 config=0xffffffff
+R 15 0x2020
+R 15 0x2020
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0xffffffff
+W ISize 0x80000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x80000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W DHalf 0x40000
+W IHalf 0x40000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r5000_flush_all
+W T31 r5000_probe
+W Kind 0x0
+W Ready 0x1
+end
+case r4400-512k-sb0 prid=0x450 config=0x6f0 sc_size=0x80000
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x6f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W SLine 0x4
+W SMask 0x3
+W DmaMask 0x3
+~ n=12 sha1=44c3dc5df76d last_read=0x8008000
+~M 29 0x0
+~C 0x0 0x80000000
+~C 0x1 0x80000000
+~C 0x3 0x80000000
+~M 28 0x8000000
+~C 0xb 0x80000000
+~C 0x1 0x80080000
+~C 0x3 0x80080000
+~M 28 0x8008000
+~C 0xb 0x80080000
+~C 0x7 0x80000000
+~R 28 0x8008000
+W SSize 0x80000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4400-1m-sb1 prid=0x450 config=0x4006f0 sc_size=0x100000
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x4006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W SLine 0x8
+W SMask 0x7
+W DmaMask 0x7
+~ n=18 sha1=ab7c7bba3370 last_read=0x8010000
+~M 29 0x0
+~C 0x0 0x80000000
+~C 0x1 0x80000000
+~C 0x3 0x80000000
+~M 28 0x8000000
+~C 0xb 0x80000000
+~C 0x1 0x80080000
+~C 0x3 0x80080000
+~M 28 0x8008000
+~C 0xb 0x80080000
+~C 0x7 0x80000000
+~R 28 0x8000000
+~C 0x1 0x80100000
+~C 0x3 0x80100000
+~M 28 0x8010000
+~C 0xb 0x80100000
+~C 0x7 0x80000000
+~R 28 0x8010000
+W SSize 0x100000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4400-2m-sb2 prid=0x450 config=0x8006f0 sc_size=0x200000
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x8006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W SLine 0x10
+W SMask 0xf
+W DmaMask 0xf
+~ n=30 sha1=6430a1a304ba last_read=0x8020000
+~M 29 0x0
+~C 0x0 0x80000000
+~C 0x1 0x80000000
+~C 0x3 0x80000000
+~M 28 0x8000000
+~C 0xb 0x80000000
+~C 0x1 0x80080000
+~C 0x3 0x80080000
+~M 28 0x8008000
+~C 0xb 0x80080000
+~C 0x7 0x80000000
+~R 28 0x8000000
+~C 0x1 0x80100000
+~C 0x3 0x80100000
+~M 28 0x8010000
+~C 0xb 0x80100000
+~C 0x7 0x80000000
+~R 28 0x8000000
+~C 0x1 0x80180000
+~C 0x3 0x80180000
+~M 28 0x8018000
+~C 0xb 0x80180000
+~C 0x7 0x80000000
+~R 28 0x8000000
+~C 0x1 0x80200000
+~C 0x3 0x80200000
+~M 28 0x8020000
+~C 0xb 0x80200000
+~C 0x7 0x80000000
+~R 28 0x8020000
+W SSize 0x200000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4400-4m-sb3 prid=0x450 config=0xc006f0 sc_size=0x400000
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0xc006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+~ n=54 sha1=cfeca8204926 last_read=0x8040000
+W SSize 0x400000
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4400-no-scache prid=0x450 config=0x206f0
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4000-l16 prid=0x430 config=0x20480
+R 15 0x430
+R 15 0x430
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x20480
+W ISize 0x4000
+W ILine 0x10
+W IMask 0xf
+W DSize 0x4000
+W DLine 0x10
+W DMask 0xf
+W DmaMask 0xf
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case r4400-stray-bits prid=0x450 config=0xffffffff
+R 15 0x450
+R 15 0x450
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0xffffffff
+W ISize 0x80000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x80000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_index_wb_inval_s
+W T21 cache_op_index_load_tag_s
+W T22 cache_op_index_store_tag_s
+W T23 cache_op_create_dirty_exclusive_s
+W T24 cache_op_hit_invalidate_s
+W T25 cache_op_hit_wb_inval_s
+W T26 cache_op_hit_wb_inval_s_second
+W T27 cache_op_hit_set_virtual_sd
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T30 r4x00_flush_all
+W T31 r4x00_probe
+W Kind 0x1
+W Ready 0x1
+end
+case rm7000-onchip-and-2m prid=0x2720 config=0x2006f0
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x2006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x2000
+~ n=8201 sha1=99481fcb8fc8 last_read=0x2006f0
+W TSize 0x40000
+W TLine 0x20
+W SSize 0x200000
+W SSizeCopy 0x200000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W Kind 0x0
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case rm7000-onchip-only prid=0x2720 config=0x206f0
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x2000
+~ n=8201 sha1=268f4525998b last_read=0x206f0
+W TSize 0x40000
+W TLine 0x20
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case rm7000-no-onchip prid=0x2720 config=0x800206f0
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x800206f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x2000
+~ n=8201 sha1=a04e71dd23f7 last_read=0x800206f0
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case rm7000-no-onchip-1m prid=0x2720 config=0x801006f0
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x801006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x2000
+~ n=8201 sha1=7394d22b83b9 last_read=0x801006f0
+W SSize 0x100000
+W SSizeCopy 0x100000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W Kind 0x0
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case rm7000-tertiary-reserved prid=0x2720 config=0x3006f0
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0x3006f0
+W ISize 0x8000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x8000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x2000
+~ n=8201 sha1=75814a7076bb last_read=0x3006f0
+W TSize 0x40000
+W TLine 0x20
+W SSize 0x400000
+W SSizeCopy 0x400000
+W SLine 0x20
+W SMask 0x1f
+W DmaMask 0x1f
+W Kind 0x0
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case rm7000-stray-bits prid=0x2720 config=0xffffffff
+R 15 0x2720
+R 15 0x2720
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+R 16 0xffffffff
+W ISize 0x80000
+W ILine 0x20
+W IMask 0x1f
+W DSize 0x80000
+W DLine 0x20
+W DMask 0x1f
+W DmaMask 0x1f
+W WayStride 0x20000
+~ n=8201 sha1=ea4cd25bd531 last_read=0xffffeff7
+W T0 cache_op_index_invalidate_i
+W T1 cache_op_index_load_tag_i
+W T2 cache_op_index_store_tag_i
+W T3 cache_op_nop
+W T4 cache_op_hit_invalidate_i
+W T5 cache_op_fill_i
+W T6 cache_op_fill_i_second
+W T7 cache_op_nop
+W T8 cache_op_nop
+W T9 cache_op_nop
+W T10 cache_op_index_wb_inval_d
+W T11 cache_op_index_load_tag_d
+W T12 cache_op_index_store_tag_d
+W T13 cache_op_create_dirty_exclusive_d
+W T14 cache_op_hit_invalidate_d
+W T15 cache_op_hit_wb_inval_d
+W T16 cache_op_hit_wb_inval_d_second
+W T17 cache_op_nop
+W T18 cache_op_nop
+W T19 cache_op_nop
+W T20 cache_op_nop
+W T21 cache_op_nop
+W T22 cache_op_nop
+W T23 cache_op_nop
+W T24 cache_op_nop
+W T25 cache_op_nop
+W T26 cache_op_nop
+W T27 cache_op_nop
+W T28 cache_op_nop
+W T29 cache_op_nop
+W T0 icache_index_inv_ways
+W T10 dcache_index_inv_ways
+W T30 rm7000_flush_all
+W T31 rm7000_probe
+W Ready 0x1
+end
+case unsupported-0x0b prid=0xb00 config=0x240
+R 15 0xb00
+R 15 0xb00
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+CALL printf 0x81049b30 0xb
+CALL assert 0x81049b5c 0x81049b68 0xe9
+W Ready 0x1
+end
+case unsupported-0x28-zero-impl prid=0x0 config=0x0
+R 15 0x0
+R 15 0x0
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+CALL printf 0x81049b30 0x0
+CALL assert 0x81049b5c 0x81049b68 0xe9
+W Ready 0x1
+end
+case unsupported-0x24 prid=0x2400 config=0x0
+R 15 0x2400
+R 15 0x2400
+W SSizeCopy 0x0
+W SSize 0x0
+W DSize 0x0
+W ISize 0x0
+W SLine 0x0
+W DLine 0x0
+W ILine 0x0
+W SMask 0x0
+W DMask 0x0
+W IMask 0x0
+W SHalf 0x0
+W IHalf 0x0
+W DHalf 0x0
+W Kind 0x0
+W WayStride 0x0
+CALL printf 0x81049b30 0x24
+CALL assert 0x81049b5c 0x81049b68 0xe9
+W Ready 0x1
+end
+scenario r5000_flush_all-g32
+n=2049 sha1=8cef1e025a6c
+C 0x0 0x80007fe0
+C 0x0 0x80007fc0
+C 0x0 0x80007fa0
+...
+C 0x1 0x80000020
+C 0x1 0x80000000
+ret 0x0
+end
+scenario r4x00_flush_all-g32
+n=2049 sha1=8cef1e025a6c
+C 0x0 0x80007fe0
+C 0x0 0x80007fc0
+C 0x0 0x80007fa0
+...
+C 0x1 0x80000020
+C 0x1 0x80000000
+ret 0x0
+end
+scenario rm7000_flush_all-g32
+n=4097 sha1=d2788bc04179
+S
+C 0x0 0x80007fe0
+S
+...
+S
+C 0x1 0x80000000
+ret 0x0
+end
+scenario r5000_flush_all-g16
+n=1537 sha1=f97032412919
+C 0x0 0x80003ff0
+C 0x0 0x80003fe0
+C 0x0 0x80003fd0
+...
+C 0x1 0x80000010
+C 0x1 0x80000000
+ret 0x0
+end
+scenario r4x00_flush_all-g16
+n=1537 sha1=f97032412919
+C 0x0 0x80003ff0
+C 0x0 0x80003fe0
+C 0x0 0x80003fd0
+...
+C 0x1 0x80000010
+C 0x1 0x80000000
+ret 0x0
+end
+scenario rm7000_flush_all-g16
+n=3073 sha1=0d069ea79d87
+S
+C 0x0 0x80003ff0
+S
+...
+S
+C 0x1 0x80000000
+ret 0x0
+end
+scenario r5000_flush_all-g32s
+n=1537 sha1=bd3a7d818b18
+C 0x0 0x80007fe0
+C 0x0 0x80007fc0
+C 0x0 0x80007fa0
+...
+C 0x1 0x80000020
+C 0x1 0x80000000
+ret 0x0
+end
+scenario r4x00_flush_all-g32s
+n=17921 sha1=10af0444af59
+C 0x0 0x80007fe0
+C 0x0 0x80007fc0
+C 0x0 0x80007fa0
+...
+C 0x3 0x80000020
+C 0x3 0x80000000
+ret 0x0
+end
+scenario rm7000_flush_all-g32s
+n=3073 sha1=45d66b027516
+S
+C 0x0 0x80007fe0
+S
+...
+S
+C 0x1 0x80000000
+ret 0x0
+end
+scenario cache_op_nop-80001234-g32
+ret 0x0
+end
+scenario cache_op_nop-80001234-g32s
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-80001234-g32
+C 0x0 0x80001220
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-80001234-g32s
+C 0x0 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-80001234-g32
+C 0x4 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-80001234-g32s
+C 0x4 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-80001234-g32
+C 0x8 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-80001234-g32s
+C 0x8 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-80001234-g32
+C 0x10 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-80001234-g32s
+C 0x10 0x80001220
+ret 0x0
+end
+scenario cache_op_fill_i-80001234-g32
+C 0x14 0x80001220
+ret 0x0
+end
+scenario cache_op_fill_i-80001234-g32s
+C 0x14 0x80001220
+ret 0x0
+end
+scenario cache_op_fill_i_second-80001234-g32
+C 0x14 0x80001220
+ret 0x0
+end
+scenario cache_op_fill_i_second-80001234-g32s
+C 0x14 0x80001220
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-80001234-g32
+C 0x1 0x80001220
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-80001234-g32s
+C 0x1 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-80001234-g32
+C 0x5 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-80001234-g32s
+C 0x5 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-80001234-g32
+C 0x9 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-80001234-g32s
+C 0x9 0x80001220
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-80001234-g32
+C 0xd 0x80001220
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-80001234-g32s
+C 0xd 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-80001234-g32
+C 0x11 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-80001234-g32s
+C 0x11 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-80001234-g32
+C 0x15 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-80001234-g32s
+C 0x15 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-80001234-g32
+C 0x15 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-80001234-g32s
+C 0x15 0x80001220
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-80001234-g32
+C 0x3 0x80001220
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-80001234-g32s
+C 0x3 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-80001234-g32
+C 0x7 0x80001220
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-80001234-g32s
+C 0x7 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-80001234-g32
+C 0xb 0x80001220
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-80001234-g32s
+C 0xb 0x80001220
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-80001234-g32
+C 0xf 0x80001220
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-80001234-g32s
+C 0xf 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-80001234-g32
+C 0x13 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-80001234-g32s
+C 0x13 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-80001234-g32
+C 0x17 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-80001234-g32s
+C 0x17 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-80001234-g32
+C 0x17 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-80001234-g32s
+C 0x17 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-80001234-g32
+C 0x1f 0x80001220
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-80001234-g32s
+C 0x1f 0x80001220
+ret 0x0
+end
+scenario rm7000_icache_index_inv-80001234-g32
+C 0x0 0x80001220
+C 0x0 0x80003220
+C 0x0 0x80005220
+C 0x0 0x80007220
+ret 0x0
+end
+scenario rm7000_icache_index_inv-80001234-g32s
+C 0x0 0x80001220
+C 0x0 0x80003220
+C 0x0 0x80005220
+C 0x0 0x80007220
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-80001234-g32
+C 0x1 0x80001220
+C 0x1 0x80003220
+C 0x1 0x80005220
+C 0x1 0x80007220
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-80001234-g32s
+C 0x1 0x80001220
+C 0x1 0x80000220
+C 0x1 0x80003220
+C 0x1 0x80002220
+ret 0x0
+end
+scenario cache_op_nop-a0005678-g32
+ret 0x0
+end
+scenario cache_op_nop-a0005678-g32s
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-a0005678-g32
+C 0x0 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-a0005678-g32s
+C 0x0 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-a0005678-g32
+C 0x4 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-a0005678-g32s
+C 0x4 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-a0005678-g32
+C 0x8 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-a0005678-g32s
+C 0x8 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-a0005678-g32
+C 0x10 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-a0005678-g32s
+C 0x10 0xa0005660
+ret 0x0
+end
+scenario cache_op_fill_i-a0005678-g32
+C 0x14 0xa0005660
+ret 0x0
+end
+scenario cache_op_fill_i-a0005678-g32s
+C 0x14 0xa0005660
+ret 0x0
+end
+scenario cache_op_fill_i_second-a0005678-g32
+C 0x14 0xa0005660
+ret 0x0
+end
+scenario cache_op_fill_i_second-a0005678-g32s
+C 0x14 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-a0005678-g32
+C 0x1 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-a0005678-g32s
+C 0x1 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-a0005678-g32
+C 0x5 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-a0005678-g32s
+C 0x5 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-a0005678-g32
+C 0x9 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-a0005678-g32s
+C 0x9 0xa0005660
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-a0005678-g32
+C 0xd 0xa0005660
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-a0005678-g32s
+C 0xd 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-a0005678-g32
+C 0x11 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-a0005678-g32s
+C 0x11 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-a0005678-g32
+C 0x15 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-a0005678-g32s
+C 0x15 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-a0005678-g32
+C 0x15 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-a0005678-g32s
+C 0x15 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-a0005678-g32
+C 0x3 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-a0005678-g32s
+C 0x3 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-a0005678-g32
+C 0x7 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-a0005678-g32s
+C 0x7 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-a0005678-g32
+C 0xb 0xa0005660
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-a0005678-g32s
+C 0xb 0xa0005660
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-a0005678-g32
+C 0xf 0xa0005660
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-a0005678-g32s
+C 0xf 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-a0005678-g32
+C 0x13 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-a0005678-g32s
+C 0x13 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-a0005678-g32
+C 0x17 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-a0005678-g32s
+C 0x17 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-a0005678-g32
+C 0x17 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-a0005678-g32s
+C 0x17 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-a0005678-g32
+C 0x1f 0xa0005660
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-a0005678-g32s
+C 0x1f 0xa0005660
+ret 0x0
+end
+scenario rm7000_icache_index_inv-a0005678-g32
+C 0x0 0xa0005660
+C 0x0 0xa0007660
+C 0x0 0xa0001660
+C 0x0 0xa0003660
+ret 0x0
+end
+scenario rm7000_icache_index_inv-a0005678-g32s
+C 0x0 0xa0005660
+C 0x0 0xa0007660
+C 0x0 0xa0001660
+C 0x0 0xa0003660
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-a0005678-g32
+C 0x1 0xa0005660
+C 0x1 0xa0007660
+C 0x1 0xa0001660
+C 0x1 0xa0003660
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-a0005678-g32s
+C 0x1 0xa0005660
+C 0x1 0xa0004660
+C 0x1 0xa0007660
+C 0x1 0xa0006660
+ret 0x0
+end
+scenario cache_op_nop-80000000-g32
+ret 0x0
+end
+scenario cache_op_nop-80000000-g32s
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-80000000-g32
+C 0x0 0x80000000
+ret 0x0
+end
+scenario cache_op_index_invalidate_i-80000000-g32s
+C 0x0 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-80000000-g32
+C 0x4 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_i-80000000-g32s
+C 0x4 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-80000000-g32
+C 0x8 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_i-80000000-g32s
+C 0x8 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-80000000-g32
+C 0x10 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_i-80000000-g32s
+C 0x10 0x80000000
+ret 0x0
+end
+scenario cache_op_fill_i-80000000-g32
+C 0x14 0x80000000
+ret 0x0
+end
+scenario cache_op_fill_i-80000000-g32s
+C 0x14 0x80000000
+ret 0x0
+end
+scenario cache_op_fill_i_second-80000000-g32
+C 0x14 0x80000000
+ret 0x0
+end
+scenario cache_op_fill_i_second-80000000-g32s
+C 0x14 0x80000000
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-80000000-g32
+C 0x1 0x80000000
+ret 0x0
+end
+scenario cache_op_index_wb_inval_d-80000000-g32s
+C 0x1 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-80000000-g32
+C 0x5 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_d-80000000-g32s
+C 0x5 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-80000000-g32
+C 0x9 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_d-80000000-g32s
+C 0x9 0x80000000
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-80000000-g32
+C 0xd 0x80000000
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_d-80000000-g32s
+C 0xd 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-80000000-g32
+C 0x11 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_d-80000000-g32s
+C 0x11 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-80000000-g32
+C 0x15 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d-80000000-g32s
+C 0x15 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-80000000-g32
+C 0x15 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_d_second-80000000-g32s
+C 0x15 0x80000000
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-80000000-g32
+C 0x3 0x80000000
+ret 0x0
+end
+scenario cache_op_index_wb_inval_s-80000000-g32s
+C 0x3 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-80000000-g32
+C 0x7 0x80000000
+ret 0x0
+end
+scenario cache_op_index_load_tag_s-80000000-g32s
+C 0x7 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-80000000-g32
+C 0xb 0x80000000
+ret 0x0
+end
+scenario cache_op_index_store_tag_s-80000000-g32s
+C 0xb 0x80000000
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-80000000-g32
+C 0xf 0x80000000
+ret 0x0
+end
+scenario cache_op_create_dirty_exclusive_s-80000000-g32s
+C 0xf 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-80000000-g32
+C 0x13 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_invalidate_s-80000000-g32s
+C 0x13 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-80000000-g32
+C 0x17 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s-80000000-g32s
+C 0x17 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-80000000-g32
+C 0x17 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_wb_inval_s_second-80000000-g32s
+C 0x17 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-80000000-g32
+C 0x1f 0x80000000
+ret 0x0
+end
+scenario cache_op_hit_set_virtual_sd-80000000-g32s
+C 0x1f 0x80000000
+ret 0x0
+end
+scenario rm7000_icache_index_inv-80000000-g32
+C 0x0 0x80000000
+C 0x0 0x80002000
+C 0x0 0x80004000
+C 0x0 0x80006000
+ret 0x0
+end
+scenario rm7000_icache_index_inv-80000000-g32s
+C 0x0 0x80000000
+C 0x0 0x80002000
+C 0x0 0x80004000
+C 0x0 0x80006000
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-80000000-g32
+C 0x1 0x80000000
+C 0x1 0x80002000
+C 0x1 0x80004000
+C 0x1 0x80006000
+ret 0x0
+end
+scenario rm7000_dcache_index_inv-80000000-g32s
+C 0x1 0x80000000
+C 0x1 0x80001000
+C 0x1 0x80002000
+C 0x1 0x80003000
+ret 0x0
+end
+scenario r5000_probe-none-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-state0-g32
+C 0x5 0x80004000
+R 28 0x400
+C 0x5 0x80004000
+R 28 0x400
+ret 0x0
+end
+scenario r5000_probe-hit1-g32
+C 0x5 0x80004000
+R 28 0x4c0
+ret 0x1
+end
+scenario r5000_probe-hit-second-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x4c0
+ret 0x1
+end
+scenario r5000_probe-hit-third-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-hit-last-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-wrong-address-g32
+C 0x5 0x80004000
+R 28 0x5c0
+C 0x5 0x80004000
+R 28 0x5c0
+ret 0x0
+end
+scenario r5000_probe-r4x00-second-hit-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x1000
+ret 0x0
+end
+scenario r5000_probe-r4x00-s-state-g32
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004000
+R 28 0x500
+ret 0x0
+end
+scenario r5000_probe-none-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-state0-g32s
+C 0x5 0x80004000
+R 28 0x400
+C 0x5 0x80006000
+R 28 0x400
+ret 0x0
+end
+scenario r5000_probe-hit1-g32s
+C 0x5 0x80004000
+R 28 0x4c0
+ret 0x1
+end
+scenario r5000_probe-hit-second-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x4c0
+ret 0x1
+end
+scenario r5000_probe-hit-third-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-hit-last-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x0
+ret 0x0
+end
+scenario r5000_probe-wrong-address-g32s
+C 0x5 0x80004000
+R 28 0x5c0
+C 0x5 0x80006000
+R 28 0x5c0
+ret 0x0
+end
+scenario r5000_probe-r4x00-second-hit-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x1000
+ret 0x0
+end
+scenario r5000_probe-r4x00-s-state-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80006000
+R 28 0x500
+ret 0x0
+end
+scenario r4x00_probe-none-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-state0-g32
+C 0x5 0x80004000
+R 28 0x400
+ret 0x0
+end
+scenario r4x00_probe-hit1-g32
+C 0x5 0x80004000
+R 28 0x4c0
+ret 0x1
+end
+scenario r4x00_probe-hit-second-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-hit-third-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-hit-last-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-wrong-address-g32
+C 0x5 0x80004000
+R 28 0x5c0
+ret 0x0
+end
+scenario r4x00_probe-r4x00-second-hit-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-r4x00-s-state-g32
+C 0x5 0x80004000
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-none-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-state0-g32s
+C 0x5 0x80004000
+R 28 0x400
+C 0x5 0x80004001
+R 28 0x400
+ret 0x1
+end
+scenario r4x00_probe-hit1-g32s
+C 0x5 0x80004000
+R 28 0x4c0
+ret 0x1
+end
+scenario r4x00_probe-hit-second-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x4c0
+ret 0x1
+end
+scenario r4x00_probe-hit-third-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-hit-last-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x0
+ret 0x0
+end
+scenario r4x00_probe-wrong-address-g32s
+C 0x5 0x80004000
+R 28 0x5c0
+C 0x5 0x80004001
+R 28 0x5c0
+ret 0x1
+end
+scenario r4x00_probe-r4x00-second-hit-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x1000
+ret 0x0
+end
+scenario r4x00_probe-r4x00-s-state-g32s
+C 0x5 0x80004000
+R 28 0x0
+C 0x5 0x80004001
+R 28 0x500
+ret 0x1
+end
+scenario rm7000_probe-none-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80000000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80002000
+R 28 0x0
+R 29 0x0
+ret 0x0
+end
+scenario rm7000_probe-state0-g32
+S
+C 0x5 0x80004000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80006000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80000000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80002000
+R 28 0x400
+R 29 0x400
+ret 0x0
+end
+scenario rm7000_probe-hit1-g32
+S
+C 0x5 0x80004000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-second-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-third-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80000000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-last-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80000000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80002000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-wrong-address-g32
+S
+C 0x5 0x80004000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80006000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80000000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80002000
+R 28 0x5c0
+R 29 0x500
+ret 0x0
+end
+scenario rm7000_probe-r4x00-second-hit-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x1000
+R 29 0x0
+S
+C 0x5 0x80000000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80002000
+R 28 0x1000
+R 29 0x0
+ret 0x0
+end
+scenario rm7000_probe-r4x00-s-state-g32
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x500
+R 29 0x0
+S
+C 0x5 0x80000000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80002000
+R 28 0x0
+R 29 0x0
+ret 0x0
+end
+scenario rm7000_probe-none-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80007000
+R 28 0x0
+R 29 0x0
+ret 0x0
+end
+scenario rm7000_probe-state0-g32s
+S
+C 0x5 0x80004000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80005000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80006000
+R 28 0x400
+R 29 0x400
+S
+C 0x5 0x80007000
+R 28 0x400
+R 29 0x400
+ret 0x0
+end
+scenario rm7000_probe-hit1-g32s
+S
+C 0x5 0x80004000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-second-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-third-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-hit-last-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80007000
+R 28 0x4c0
+R 29 0x400
+ret 0x1
+end
+scenario rm7000_probe-wrong-address-g32s
+S
+C 0x5 0x80004000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80005000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80006000
+R 28 0x5c0
+R 29 0x500
+S
+C 0x5 0x80007000
+R 28 0x5c0
+R 29 0x500
+ret 0x0
+end
+scenario rm7000_probe-r4x00-second-hit-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x1000
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80007000
+R 28 0x1000
+R 29 0x0
+ret 0x0
+end
+scenario rm7000_probe-r4x00-s-state-g32s
+S
+C 0x5 0x80004000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80005000
+R 28 0x500
+R 29 0x0
+S
+C 0x5 0x80006000
+R 28 0x0
+R 29 0x0
+S
+C 0x5 0x80007000
+R 28 0x0
+R 29 0x0
+ret 0x0
+end

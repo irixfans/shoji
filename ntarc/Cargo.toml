@@ -1,0 +1,40 @@
+[package]
+name = "ntarc-stage"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The NT ARC stage as firmware for one machine: ip27 is the Origin 200 and 2000 on QEMU, ip22 the Indy on iris"
+
+[features]
+# Exactly one machine.
+ip27 = ["dep:m48t35", "dep:mmio"]
+# The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
+ip22 = ["dep:ip22hw"]
+# With ip22: a display controller node for the Newport the iris run has (not headless).
+newport = []
+# The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
+origin2000 = []
+# A line on the console for each firmware call.
+trace = ["ntarc/trace"]
+
+[dependencies]
+ntarc = { path = "../crates/ntarc" }
+m48t35 = { path = "../crates/m48t35", optional = true }
+mmio = { path = "../crates/mmio", default-features = false, optional = true }
+ip22hw = { path = "../crates/ip22hw", optional = true }
+
+[[bin]]
+name = "ntarc-stage"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

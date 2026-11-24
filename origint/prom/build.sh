@@ -21,6 +21,15 @@ mkdir -p "$tree"
 cp -r "$here"/. "$tree"/
 cd "$tree"
 export CARGO_TARGET_DIR=$out/target
-cargo build --release --target targets/mips64-r10000-none.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec
-cp "$out/target/mips64-r10000-none/release/ip27prom" "$out/ip27prom.elf"
+build() { cargo build --release --target targets/mips64-r10000-none.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec; }
+elf=$out/target/mips64-r10000-none/release/ip27prom
+# Pass one measures the overflow functions in the flash tail; pass two links each in the free flash
+# ovf_layout.py chose for it (the tail alone is too small once every package has rebuilt its functions).
+rm -f ovf-layout.txt
+build
+if python3 -I -c 'import sys; sys.exit(0 if b".text.ovf." in open(sys.argv[1], "rb").read() else 1)' "$elf" 2>/dev/null; then
+  python3 -I "$here/tools/ovf_layout.py" "$elf" functions.txt ovf-layout.txt
+  build
+fi
+cp "$elf" "$out/ip27prom.elf"
 ls -l "$out/ip27prom.elf"

@@ -1,0 +1,90 @@
+//! `macekbd.sys`: the port driver core over the O2's MACE PS/2 ports, which take doubleword accesses.
+#![no_std]
+#![no_builtins]
+#![feature(asm_experimental_arch)]
+
+use core::arch::asm;
+use core::ffi::c_void;
+use core::panic::PanicInfo;
+use mmio::Io;
+use ps2port::{say, Chip, NtStatus, KeStallExecutionProcessor, SUCCESS, UNSUCCESSFUL};
+
+const NAME: &str = "macekbd";
+
+/// The mapped ports, `ps2port::regs()`: a physical address given to the chip code is an offset into it.
+struct Mapped;
+
+impl Io for Mapped {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        if bytes != 8 {
+            return 0;
+        }
+        let (hi, lo): (u32, u32);
+        unsafe {
+            asm!(
+                ".set push", ".set noat", ".set mips3",
+                "ld {t}, 0({a})",
+                "dsra32 {hi}, {t}, 0",
+                "sll {lo}, {t}, 0",
+                ".set pop",
+                a = in(reg) ps2port::regs().add(pa as usize), t = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+                options(nostack),
+            );
+        }
+        (u64::from(hi) << 32) | u64::from(lo)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        if bytes != 8 {
+            return;
+        }
+        let (hi, lo) = ((v >> 32) as u32, v as u32);
+        unsafe {
+            asm!(
+                ".set push", ".set noat", ".set mips3",
+                "dsll32 {t}, {hi}, 0",
+                "dsll32 {u}, {lo}, 0",
+                "dsrl32 {u}, {u}, 0",
+                "or {t}, {t}, {u}",
+                "sd {t}, 0({a})",
+                ".set pop",
+                a = in(reg) ps2port::regs().add(pa as usize), hi = in(reg) hi, lo = in(reg) lo, t = out(reg) _, u = out(reg) _,
+                options(nostack),
+            );
+        }
+    }
+    fn sync(&mut self) {}
+}
+
+struct Mace;
+
+impl Chip for Mace {
+    const NAME: &'static str = NAME;
+
+    unsafe fn map() -> NtStatus {
+        ps2port::set_regs(ps2port::MmMapIoSpace(mace::ps2::BASE as i64, 0x1000, 0).cast());
+        if ps2port::regs().is_null() {
+            say(NAME, "cannot map the MACE PS/2 ports");
+            return UNSUCCESSFUL;
+        }
+        mace::ps2::init(&mut Mapped, 0);
+        SUCCESS
+    }
+
+    unsafe fn send(port: usize, byte: u8) {
+        mace::ps2::send(&mut Mapped, 0, port, byte, |us| unsafe { KeStallExecutionProcessor(us) });
+    }
+
+    unsafe fn recv(port: usize) -> ([u8; 8], usize) {
+        mace::ps2::recv(&mut Mapped, 0, port)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
+    ps2port::driver_entry::<Mace>(driver)
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}

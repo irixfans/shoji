@@ -8,7 +8,7 @@
 extern crate std;
 
 pub mod cache;
-pub mod refill;
+pub mod wired;
 pub mod platform;
 pub mod irq;
 pub mod clock;

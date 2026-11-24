@@ -194,9 +194,9 @@ global_asm!(
     "  nop",
     "  jr $31",
     "  nop",
-    // void mmio_tlbwi(index, hi, lo): EntryHi is saved and restored (it carries the running
+    // void mmio_tlbwi(index, hi, lo, mask): EntryHi is saved and restored (it carries the running
     // process's ASID, which a TLB write must not change); `lo` points at EntryLo0 then EntryLo1, loaded as 64-bit
-    // values (the I/O attribute is bits 63:62). PageMask is set to 4 KiB.
+    // values (the I/O attribute is bits 63:62). PageMask is `mask`, and goes back to 4 KiB after the write.
     ".globl mmio_tlbwi",
     "mmio_tlbwi:",
     "  dmfc0 $10, $10",
@@ -205,7 +205,7 @@ global_asm!(
     "  ld $9, 8($6)",
     "  dmtc0 $8, $2",
     "  dmtc0 $9, $3",
-    "  mtc0 $0, $5",
+    "  mtc0 $7, $5",
     "  mtc0 $4, $0",
     "  nop",
     "  nop",
@@ -216,6 +216,7 @@ global_asm!(
     "  nop",
     "  nop",
     "  nop",
+    "  mtc0 $0, $5",
     "  dmtc0 $10, $10",
     "  nop",
     "  nop",

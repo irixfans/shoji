@@ -1,0 +1,53 @@
+# scsi-disk: the SCSI glue, the generic command layer and the dksc disk driver. START END ITEM [note]; the format is
+# post1/address-map.txt's. None of it runs in the stock boot to the menu (no disk beyond the installer's probe).
+# Replayed against the stock routines under an emulator: tests/scsi_stock.txt. The three routines at 0x8102714c,
+# 0x81027154 and 0x81027280 are the ARP cache's, which sit among the disk driver's.
+# scsi-glue
+0x81022a20 0x81022a74 ~scsi_glue::scsi_glue_fn_022a20    not run in the stock boot
+0x81022a74 0x81022a98 ~scsi_glue::scsi_glue_fn_022a74    not run in the stock boot
+0x81022a98 0x81022abc ~scsi_glue::scsi_glue_fn_022a98    not run in the stock boot
+0x81022abc 0x81022b00 ~scsi_glue::scsi_glue_fn_022abc    not run in the stock boot
+0x81022b00 0x81022b3c ~scsi_glue::scsi_glue_fn_022b00    not run in the stock boot
+0x81022b3c 0x81022b5c ~scsi_glue::scsi_glue_fn_022b3c    not run in the stock boot
+0x81022b5c 0x81022b7c ~scsi_glue::scsi_glue_fn_022b5c    not run in the stock boot
+# disk-dksc
+0x8102714c 0x81027154 ~disk_dksc::disk_dksc_fn_02714c    ARP cache: clear an entry
+0x81027154 0x81027274 ~disk_dksc::disk_dksc_fn_027154    ARP cache: find or claim an entry
+0x81027280 0x81027288 ~disk_dksc::unlisted_return_stub_027280    answers 1
+0x81027288 0x810272c8 ~disk_dksc::disk_dksc_fn_027288    not run in the stock boot
+0x810272c8 0x81027380 ~disk_dksc::disk_dksc_fn_0272c8    not run in the stock boot
+0x81027380 0x810273a4 ~disk_dksc::disk_dksc_fn_027380    not run in the stock boot
+0x810273a4 0x81027404 ~disk_dksc::disk_dksc_fn_0273a4    not run in the stock boot
+0x81027404 0x81027450 ~disk_dksc::disk_dksc_fn_027404    not run in the stock boot
+0x81027450 0x81027578 ~disk_dksc::dkscstrategy    not run in the stock boot
+0x81027578 0x810275c8 ~disk_dksc::disk_dksc_fn_027578    not run in the stock boot
+0x810275c8 0x81027664 ~disk_dksc::disk_dksc_fn_0275c8    not run in the stock boot
+0x81027664 0x810276c8 ~disk_dksc::disk_dksc_fn_027664    not run in the stock boot
+0x810276c8 0x810277ec ~disk_dksc::disk_dksc_fn_0276c8    not run in the stock boot
+0x810277ec 0x81027840 ~disk_dksc::disk_dksc_fn_0277ec    not run in the stock boot
+0x81027840 0x81027884 ~disk_dksc::disk_dksc_fn_027840    not run in the stock boot
+0x81027884 0x810278fc ~disk_dksc::disk_dksc_fn_027884    not run in the stock boot
+0x810278fc 0x81027cb0 ~disk_dksc::disk_dksc_fn_0278fc,~disk_dksc::probe_new_unit    not run in the stock boot
+0x81027cb0 0x81027de4 ~disk_dksc::disk_dksc_fn_027cb0    not run in the stock boot
+0x81027de4 0x810283ac ~disk_dksc::disk_dksc_fn_027de4,~disk_dksc::ioctl_command    not run in the stock boot
+0x810283ac 0x81028690 ~disk_dksc::disk_dksc_fn_0283ac,~disk_dksc::start_transfer    not run in the stock boot
+# scsi-command-layer
+0x81028690 0x81028774 ~scsi_command_layer::scsi_command_layer_fn_028690,~scsi_command_layer::set_block_and_count    not run in the stock boot
+0x81028774 0x81028948 ~scsi_command_layer::scsi_command_layer_fn_028774    not run in the stock boot
+0x81028948 0x81028adc ~scsi_command_layer::reqsense    not run in the stock boot
+0x81028adc 0x81028c0c ~scsi_command_layer::scsi_command_layer_fn_028adc    not run in the stock boot
+0x81028c0c 0x81028d58 ~scsi_command_layer::scsi_command_layer_fn_028c0c    not run in the stock boot
+0x81028d58 0x81028ed8 ~scsi_command_layer::scsi_command_layer_fn_028d58    not run in the stock boot
+0x81028ed8 0x8102904c ~scsi_command_layer::scsi_command_layer_fn_028ed8    not run in the stock boot
+0x8102904c 0x81029414 ~scsi_command_layer::scsi_command_layer_fn_02904c,~scsi_command_layer::decode_sense    not run in the stock boot
+0x81029414 0x810294c4 ~scsi_command_layer::scsi_command_layer_fn_029414    not run in the stock boot
+0x810294c4 0x81029550 ~scsi_command_layer::scsi_command_layer_fn_0294c4    not run in the stock boot
+0x81029550 0x81029704 ~scsi_command_layer::scsi_command_layer_fn_029550    not run in the stock boot
+0x81029704 0x810297e8 ~scsi_command_layer::scsi_command_layer_fn_029704    not run in the stock boot
+0x810297e8 0x8102985c ~scsi_command_layer::scsi_command_layer_fn_0297e8    not run in the stock boot
+0x8102985c 0x8102987c ~scsi_command_layer::scsi_command_layer_fn_02985c    not run in the stock boot
+0x8102987c 0x8102989c ~scsi_command_layer::scsi_command_layer_fn_02987c    not run in the stock boot
+0x8102989c 0x8102992c ~scsi_command_layer::scsi_command_layer_fn_02989c    not run in the stock boot
+0x8102992c 0x810299b0 ~scsi_command_layer::scsi_command_layer_fn_02992c    not run in the stock boot
+0x810299b0 0x81029b4c ~scsi_command_layer::scsi_command_layer_fn_0299b0,~scsi_command_layer::read_mode_data    not run in the stock boot
+0x81029b4c 0x81029c40 ~scsi_command_layer::scsi_command_layer_fn_029b4c    not run in the stock boot

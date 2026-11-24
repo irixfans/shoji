@@ -60,7 +60,8 @@ def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
     cpu = sys.argv[7] if len(sys.argv) > 7 else None
-    loader = ["-device", f"loader,file={disk},addr={DISK_AT[board]:#x},force-raw=on"]
+    # "-" for a stage that reads its disk from the SCSI bus and has no RAM disk
+    loader = [] if disk == "-" else ["-device", f"loader,file={disk},addr={DISK_AT[board]:#x},force-raw=on"]
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
         if board == "o2":
             # The product profile: the R5000 module, 1 GiB and a stated flash state. Its flash
@@ -90,6 +91,9 @@ def main():
         else:
             cmd += ["-chardev", f"file,id=u,path={log}"]
         cmd += ["-serial", "chardev:u"]
+        # DEVARC_SERIAL_B: a chardev spec for the second serial port (the IOC3's port B, NT's COM1 under ioc3ser)
+        if os.environ.get("DEVARC_SERIAL_B"):
+            cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         try:
             if board == "ip27":

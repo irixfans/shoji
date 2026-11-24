@@ -103,7 +103,7 @@ pub fn crime_id() -> u64 {
 /// The O2's GBE display, brought up as SGI's PROM does: the same registers in the same order with the
 /// values its timing table and formulas give for the 1024x768 60 Hz entry (read in the shipped 4.18
 /// `firmware` segment, reproduced in `windo2/prom/firmware/src/gbe_display.rs`, whose names this follows).
-/// Differences, none from the QEMU model: the pixel clock is 20 MHz, the tiles and list sit at the top of
+/// Differences, none from the QEMU model: the tiles and list sit at the top of
 /// RAM where this loader keeps them, the monitor and flat-panel probes are skipped (the panel constants
 /// are the PROM's for no panel) and no delay is taken (the PLL lock time).
 #[cfg(feature = "gbe")]
@@ -174,11 +174,11 @@ mod gbe {
         htotal: 1344, hblank_start: 1024, hblank_end: 1344, hsync_start: 1048, hsync_end: 1184,
         vtotal: 806, vblank_start: 768, vblank_end: 806, vsync_start: 771, vsync_end: 777,
     };
-    /// The PROM's entry has m 13, n 2, p 1 (65 MHz; 48 thousand lines a second, which starved the
-    /// emulated CPU); these give 20 MHz = 20 * 4 / (1 * 2^2).
-    const PLL_M: i32 = 4;
-    const PLL_N: i32 = 1;
-    const PLL_P: i32 = 2;
+    /// The PROM's divisors for this entry: 65 MHz = 20 * 13 / (2 * 2^1). Wants QEMU's lazy GBE
+    /// line counter (738ace99c6e or later); the eager one starved the CPU at this rate.
+    const PLL_M: i32 = 13;
+    const PLL_N: i32 = 2;
+    const PLL_P: i32 = 1;
 
     // GBE is a big-endian device: a 32-bit access from the little-endian CPU reads and writes
     // the value byte-swapped.

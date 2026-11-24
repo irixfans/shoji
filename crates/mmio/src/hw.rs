@@ -24,7 +24,7 @@ extern "C" {
     fn mmio_mfc0_count() -> u32;
     fn mmio_mtc0_count(v: u32);
     fn mmio_mtc0_compare(v: u32);
-    fn mmio_tlbwi(index: u32, hi: u32, lo: *const u64);
+    fn mmio_tlbwi(index: u32, hi: u32, lo: *const u64, mask: u32);
     fn mmio_cache_00(a: u32);
     fn mmio_cache_01(a: u32);
     fn mmio_cache_03(a: u32);
@@ -114,9 +114,9 @@ impl Backend for Mmio {
     fn entry_hi(&mut self) -> u32 {
         unsafe { mmio_mfc0_entryhi() }
     }
-    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u64, lo1: u64) {
+    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
         let lo = [lo0, lo1];
-        unsafe { mmio_tlbwi(index, hi, lo.as_ptr()) }
+        unsafe { mmio_tlbwi(index, hi, lo.as_ptr(), mask) }
     }
     fn count(&mut self) -> u32 {
         unsafe { mmio_mfc0_count() }

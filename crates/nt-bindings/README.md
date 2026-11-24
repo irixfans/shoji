@@ -24,7 +24,7 @@ imports a HAL uses), `ndis` (NDIS 3.0 miniports, with the OIDs) and `videoport`
 `build.rs` writes `<subset>.rs`, included as `nt_bindings::<subset>`, and
 `<subset>.def`. The `.def` lists the functions the generated extern block
 declares; feed it to `LIB32.EXE -def:` to make the import library, as
-`windy/scsi/build.sh` does. Our own `.def` is used instead of the DDK's
+`drivers/wd33c93/build.sh` does. Our own `.def` is used instead of the DDK's
 `.lib` files because linker 2.42 lays out the DDK's import members 16 bytes
 apart, so the loader would resolve only the first import (see the toolchain
 spike notes).
@@ -45,7 +45,7 @@ bindings; bindgen parses the headers as little-endian MIPS o32.
    header (a probe with `sizeof` and `offsetof` through
    `clang -target mipsel-unknown-linux-gnu -emit-llvm`), and put the numbers in
    `const` assertions in the driver, gated on `target_pointer_width = "32"`.
-   `windy/scsi/src/lib.rs` has the pattern. The bindings compile on the host
+   `drivers/wd33c93/src/lib.rs` has the pattern. The bindings compile on the host
    with host layouts, so the assertions only run in the MIPS build.
 5. Add the subset's expected imports to the driver's image check.
 

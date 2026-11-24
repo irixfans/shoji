@@ -1,0 +1,17 @@
+# fs-dvh: the volume header filesystem: the partition-type filesystem the path names open, and the header checks the disk
+# driver shares. START END ITEM [note]; the format is console.txt's. Only the entry routine is an out-of-line symbol: the rest
+# are reached through it or have no caller yet (the disk driver's), so the compiler inlines them.
+0x8102e310 0x8102e340 ~fs_dvh::dvh_init
+0x8102e340 0x8102e42c fs_dvh::dvh_entry
+0x8102e42c 0x8102e4e0 ~fs_dvh::dvh_probe
+0x8102e4e0 0x8102e73c ~fs_dvh::dvh_open
+0x8102e73c 0x8102e8b0 ~fs_dvh::dvh_directory_entry
+0x8102e8b0 0x8102eb98 ~fs_dvh::dvhread
+0x8102eb98 0x8102ee10 ~fs_dvh::dvhwrite
+0x8102ee10 0x8102ee4c ~fs_dvh::dvh_read_status
+0x8102ee4c 0x8102ee80 ~fs_dvh::dvh_close
+0x8102ee80 0x8102ef24 ~fs_dvh::dvh_file_information
+0x81048000 0x81048030 ~fs_dvh::volume_header_checksum
+0x81048030 0x810480e8 ~fs_dvh::volume_header_swap_fields
+0x810480e8 0x8104815c ~fs_dvh::volume_header_valid
+support fs_dvh::control | fs_dvh::device | fs_dvh::fail | fs_dvh::read_failed | fs_dvh::write_failed | fs_dvh::sys::target::debug_level | fs_dvh::sys::target::probe_header | fs_dvh::sys::target::open_header | fs_dvh::sys::target::swap_words | fs_dvh::sys::target::swap_halfwords

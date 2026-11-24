@@ -29,13 +29,13 @@ Each machine port lives in its own directory as its code lands:
 | `crates/ip22hw` | Indy and Indigo2 register access and host-testable device logic (caches, HPC3 SCSI and Ethernet DMA, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map), and the recorder the chip tests below run over |
 | `crates/mc`, `crates/ioc2`, `crates/ds1386` | the Indy and Indigo2's memory controller, IOC2 with INT3, and real-time clock |
 | `crates/mmio`, `hub`, `bridge`, `xbow`, `ioc3`, `m48t35` | register access (`Io`, and the Origin's `Backend` with a recording backend for host tests), then each chip's map and byte-order rule; the IOC3 includes its UART and the M48T35 its clock |
+| `crates/mace` | the O2's MACE PS/2 ports (the rest of MACE is still in `o2hw`) |
 | `crates/ps2`, `crates/nt-mem` | the PS/2 scan-code table and the memory routines NT driver images need; drivers link them as archive members |
 | `crates/gbe` | the O2 display's firmware data and the shadow-to-tile refresher, host-tested |
+| `crates/ntarc`, `ntarc` | the NT ARC stage: its logic (the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores), host-tested, and a front-end per machine that starts from a disk it reads itself ([README](ntarc/README.md)); `devarc` stays the bootstrap |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
-| `windy/scsi` | the Indy's ScsiPort miniport, `wdhpc3.sys` |
-| `windy/net` | the Indy's NDIS miniport, `seeqhpc3.sys` |
-| `windy/video` | the Indy's VideoPort miniport for Newport, `newport.sys` |
+| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd` and `macekbd` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser` and `ioc3net` ([README](drivers/README.md)) |
 
 ## Build and check
 

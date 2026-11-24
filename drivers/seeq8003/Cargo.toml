@@ -1,0 +1,13 @@
+[package]
+name = "seeq8003-drv"
+version = "0.0.0"
+edition = "2021"
+description = "NDIS 3.0 miniport (seeq8003.sys) for the Seeq 8003 behind the Indy's HPC3 Ethernet DMA"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ip22hw = { path = "../../crates/ip22hw" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }

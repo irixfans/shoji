@@ -1,0 +1,9 @@
+# libc-endian-cksum: the byte swaps and the Internet checksum. START END ITEM [note]; the format is console.txt's.
+# Nothing in the stock boot reaches these, and no rebuilt caller does yet; the support line lets them become symbols
+# once a network or loader caller does. The checksum is checked by the replay of tests/monitor_stock.txt.
+support libc_endian_cksum::libc_endian_cksum_fn_040edc | libc_endian_cksum::libc_endian_cksum_fn_040f54 | libc_endian_cksum::libc_endian_cksum_fn_040f6c | libc_endian_cksum::libc_endian_cksum_fn_040f94 | libc_endian_cksum::libc_endian_cksum_fn_040fdc
+0x81040edc 0x81040f54 ~libc_endian_cksum::libc_endian_cksum_fn_040edc  not run
+0x81040f54 0x81040f6c ~libc_endian_cksum::libc_endian_cksum_fn_040f54  not run
+0x81040f6c 0x81040f94 ~libc_endian_cksum::libc_endian_cksum_fn_040f6c  not run
+0x81040f94 0x81040fdc ~libc_endian_cksum::libc_endian_cksum_fn_040f94  not run
+0x81040fdc 0x8104100c ~libc_endian_cksum::libc_endian_cksum_fn_040fdc  not run

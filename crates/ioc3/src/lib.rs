@@ -114,3 +114,247 @@ mod tests {
         assert_eq!(r.io_writes(), [(reg(3), 1, 3)]);
     }
 }
+
+/// The 16550 behind each serial port, by programmed I/O, with its registers at the address XOR 3
+/// ([`SUPERIO_BYTE_XOR`]). The 460.8 kbaud base is SGI's manual's rating for these ports.
+pub mod uart {
+    use super::{SUPERIO_BYTE_XOR, UART_A, UART_B};
+    use mmio::Io;
+
+    /// Port B's UART: the one an operating system can take, port A being the console and debugger port.
+    pub const PORT_B: u64 = UART_B;
+    pub const PORT_A: u64 = UART_A;
+
+    const RBR_THR_DLL: u64 = 0;
+    const IER_DLM: u64 = 1;
+    const IIR_FCR: u64 = 2;
+    const LCR: u64 = 3;
+    const MCR: u64 = 4;
+    const LSR: u64 = 5;
+    const MSR: u64 = 6;
+    /// With the divisor latch open, a write here sets the clock pre-divider (twice the divide wanted).
+    const SCR_PREDIVIDER: u64 = 7;
+
+    pub const LSR_DATA_READY: u8 = 0x01;
+    pub const LSR_OVERRUN: u8 = 0x02;
+    pub const LSR_PARITY: u8 = 0x04;
+    pub const LSR_FRAMING: u8 = 0x08;
+    pub const LSR_BREAK: u8 = 0x10;
+    pub const LSR_THR_EMPTY: u8 = 0x20;
+    pub const LSR_TX_EMPTY: u8 = 0x40;
+    pub const LCR_DLAB: u8 = 0x80;
+    pub const MCR_DTR: u8 = 0x01;
+    pub const MCR_RTS: u8 = 0x02;
+    pub const MCR_OUT2: u8 = 0x08;
+    pub const MCR_LOOP: u8 = 0x10;
+    /// Enable the FIFOs and clear both.
+    pub const FCR_ENABLE_CLEAR: u8 = 0x07;
+    /// The reference clock after the pre-divider: 22.1184 MHz / 3 / 16.
+    pub const BASE_BAUD: u32 = 460_800;
+    /// The pre-divider value both the PROM and IRIX leave: twice a divide of 3.
+    pub const PREDIVIDER: u8 = 6;
+    pub const FIFO_DEPTH: usize = 16;
+
+    fn r(uart: u64, n: u64) -> u64 {
+        uart + (n ^ SUPERIO_BYTE_XOR)
+    }
+
+    /// The divisor for `baud`, rounded to nearest; `None` outside what the latch holds.
+    pub fn divisor(baud: u32) -> Option<u16> {
+        if baud == 0 || baud > BASE_BAUD {
+            return None;
+        }
+        let d = (BASE_BAUD + baud / 2) / baud;
+        u16::try_from(d).ok().filter(|&d| d != 0)
+    }
+
+    /// The line control register for NT's stop bits (0 one, 1 one and a half, 2 two), parity (0 none,
+    /// 1 odd, 2 even, 3 mark, 4 space) and word length (5 to 8); `None` for an invalid mix.
+    pub fn line_control(stop: u8, parity: u8, word: u8) -> Option<u8> {
+        let w = word.checked_sub(5).filter(|&w| w < 4)?;
+        let s = match (stop, word) {
+            (0, _) => 0,
+            (1, 5) | (2, 6..=8) => 4,
+            _ => return None,
+        };
+        let p = match parity {
+            0 => 0x00,
+            1 => 0x08,
+            2 => 0x18,
+            3 => 0x28,
+            4 => 0x38,
+            _ => return None,
+        };
+        Some(w | s | p)
+    }
+
+    /// Opens the latch, sets the pre-divider and the divisor, and closes it on `lcr`.
+    pub fn set_baud<B: Io>(b: &mut B, uart: u64, divisor: u16, lcr: u8) {
+        b.write8(r(uart, LCR), lcr | LCR_DLAB);
+        b.write8(r(uart, SCR_PREDIVIDER), PREDIVIDER);
+        b.write8(r(uart, RBR_THR_DLL), divisor as u8);
+        b.write8(r(uart, IER_DLM), (divisor >> 8) as u8);
+        b.write8(r(uart, LCR), lcr);
+    }
+
+    pub fn set_line_control<B: Io>(b: &mut B, uart: u64, lcr: u8) {
+        b.write8(r(uart, LCR), lcr);
+    }
+
+    /// No interrupt enabled, FIFOs on and empty, the modem lines as `mcr` says.
+    pub fn reset<B: Io>(b: &mut B, uart: u64, mcr: u8) {
+        b.write8(r(uart, IER_DLM), 0);
+        b.write8(r(uart, IIR_FCR), FCR_ENABLE_CLEAR);
+        b.write8(r(uart, MCR), mcr);
+    }
+
+    pub fn set_modem_control<B: Io>(b: &mut B, uart: u64, mcr: u8) {
+        b.write8(r(uart, MCR), mcr);
+    }
+
+    pub fn modem_status<B: Io>(b: &mut B, uart: u64) -> u8 {
+        b.read8(r(uart, MSR))
+    }
+
+    pub fn line_status<B: Io>(b: &mut B, uart: u64) -> u8 {
+        b.read8(r(uart, LSR))
+    }
+
+    pub fn put<B: Io>(b: &mut B, uart: u64, c: u8) {
+        b.write8(r(uart, RBR_THR_DLL), c);
+    }
+
+    pub fn get<B: Io>(b: &mut B, uart: u64) -> u8 {
+        b.read8(r(uart, RBR_THR_DLL))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use mmio::rec::Recorder;
+
+        const U: u64 = 0x0860_0000 + PORT_B;
+
+        fn at(n: u64) -> u64 {
+            r(U, n)
+        }
+
+        #[test]
+        fn the_usual_rates_divide_the_460800_clock_exactly() {
+            assert_eq!(divisor(9600), Some(48));
+            assert_eq!(divisor(115_200), Some(4));
+            assert_eq!(divisor(460_800), Some(1));
+            assert_eq!(divisor(300), Some(1536));
+        }
+
+        #[test]
+        fn rates_the_latch_cannot_hold_are_refused() {
+            assert_eq!(divisor(0), None);
+            assert_eq!(divisor(921_600), None);
+            assert_eq!(divisor(1), None, "460800 does not fit 16 bits");
+        }
+
+        #[test]
+        fn line_control_encodes_word_stop_and_parity() {
+            assert_eq!(line_control(0, 0, 8), Some(0x03));
+            assert_eq!(line_control(2, 2, 7), Some(0x1e));
+            assert_eq!(line_control(1, 0, 5), Some(0x04));
+            assert_eq!(line_control(1, 0, 8), None, "one and a half stop bits need five data bits");
+            assert_eq!(line_control(0, 5, 8), None);
+            assert_eq!(line_control(0, 0, 9), None);
+        }
+
+        #[test]
+        fn setting_the_baud_opens_the_latch_around_the_predivider_and_divisor() {
+            let mut r = Recorder::new();
+            set_baud(&mut r, U, 4, 0x03);
+            assert_eq!(
+                r.io_writes(),
+                [(at(3), 1, 0x83), (at(7), 1, 6), (at(0), 1, 4), (at(1), 1, 0), (at(3), 1, 0x03)]
+            );
+        }
+
+        #[test]
+        fn reset_disables_interrupts_and_clears_the_fifos() {
+            let mut r = Recorder::new();
+            reset(&mut r, U, MCR_DTR | MCR_RTS | MCR_OUT2);
+            assert_eq!(r.io_writes(), [(at(1), 1, 0), (at(2), 1, 7), (at(4), 1, 0x0b)]);
+        }
+    }
+}
+
+/// The keyboard and mouse controller, in words from the card's memory BAR0 (offsets and receive
+/// slots as Linux's driver has them).
+pub mod ps2 {
+    use mmio::Io;
+
+    pub const VENDOR: u16 = 0x10a9;
+    pub const DEVICE_ID: u16 = 0x0003;
+
+    pub const CTRL: u64 = 0x9c;
+    const RX: [u64; 2] = [0xa0, 0xa4];
+    const TX: [u64; 2] = [0xa8, 0xac];
+    /// Clamp each port's clock after three characters.
+    pub const CLAMP_3: u32 = 3 << 22;
+
+    pub fn init<B: Io>(b: &mut B, bar: u64) {
+        b.write32(bar + CTRL, CLAMP_3);
+    }
+
+    pub fn send<B: Io>(b: &mut B, bar: u64, port: usize, byte: u8) {
+        b.write32(bar + TX[port & 1], byte as u32);
+    }
+
+    /// The characters a receive register holds, oldest first: three slots, the oldest in the top
+    /// byte, each with a valid bit at 29 + slot.
+    pub fn recv<B: Io>(b: &mut B, bar: u64, port: usize) -> ([u8; 3], usize) {
+        let v = b.read32(bar + RX[port & 1]);
+        let mut out = [0u8; 3];
+        let mut n = 0;
+        for slot in (0..3).rev() {
+            if let (true, Some(o)) = (v & 1 << (29 + slot) != 0, out.get_mut(n)) {
+                *o = (v >> (8 * slot)) as u8;
+                n += 1;
+            }
+        }
+        (out, n)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use mmio::rec::Recorder;
+
+        const BAR: u64 = 0x0860_0000;
+
+        #[test]
+        fn init_clamps_both_ports_after_three_characters() {
+            let mut r = Recorder::new();
+            init(&mut r, BAR);
+            assert_eq!(r.io_writes(), [(BAR + 0x9c, 4, 3 << 22)]);
+        }
+
+        #[test]
+        fn each_port_has_its_own_transmit_register() {
+            let mut r = Recorder::new();
+            send(&mut r, BAR, 0, 0xff);
+            send(&mut r, BAR, 1, 0xf4);
+            assert_eq!(r.io_writes(), [(BAR + 0xa8, 4, 0xff), (BAR + 0xac, 4, 0xf4)]);
+        }
+
+        #[test]
+        fn the_oldest_slot_comes_out_first() {
+            let mut r = Recorder::new();
+            // slots 2 and 0 hold characters, slot 1 is empty
+            r.regs.insert(BAR + 0xa0, 1 << 31 | 1 << 29 | 0xaa << 16 | 0xfa);
+            assert_eq!(recv(&mut r, BAR, 0), ([0xaa, 0xfa, 0], 2));
+        }
+
+        #[test]
+        fn an_empty_register_gives_nothing() {
+            let mut r = Recorder::new();
+            r.regs.insert(BAR + 0xa4, 0xdead_beef & !(7 << 29));
+            assert_eq!(recv(&mut r, BAR, 1).1, 0);
+        }
+    }
+}

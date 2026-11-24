@@ -13,6 +13,9 @@
 # KERNEL_MP=1 boots the multiprocessor kernel, NTKRNLMP.EXE, as ntoskrnl.exe.
 # KBD_SYS=file installs that keyboard and mouse port driver in place of i8042prt.sys, whose service
 # (group "Keyboard Port") the install already has; the IOC3 has no 8042.
+# SERIAL_SYS=file installs that serial port driver in place of serial.sys, whose service the install already has
+# (leave Serial out of DISABLE_SERVICES).
+# PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # Runs in the toolchain image (mtools, hivex, cabextract, 7z). Writes OUTDIR/big.img, an MBR disk
 # in devarc's layout (partition 1 the loader's files, partition 2 a 200 MiB FAT with the whole
 # installed \WINNT), with this HAL and a boot-start ql10wnt service, and OUTDIR/ramdisk.img, the
@@ -92,6 +95,8 @@ done
 mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sys"
 [ -z "${DISPLAY_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_SYS" ::/WINNT/system32/drivers/jazzg364.sys
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
+[ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys
+for f in ${PUT_FILES:-}; do mcopy -o -i "$w/p2.img" "$f" "::/$(basename "$f")"; done
 mcopy -s -n -i "$w/p2.img" "$w/inst/winnt/"* ::/WINNT/ 2>/dev/null || true
 python3 -I - "$w" "$out" <<'PY'
 import os, struct, sys

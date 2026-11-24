@@ -1,0 +1,19 @@
+# audio-chime: the MACE audio block's presence test and tree installer, the codec power-up, the tune player with its
+# plucked-string synthesiser, the `play` command and the byte-pair swap. START END ITEM [note]. Only the first, second and
+# fourth routines run in the stock boot (QEMU's o2 has no audio block); the rest are "not run".
+0x81000910 0x81000934 ~audio_chime::audio_present
+0x81000934 0x8100098c audio_chime::install_audio
+0x8100098c 0x81000994 = empty routine `play` calls after a tune; not run
+0x81000994 0x81000d6c audio_chime::av_volume_init the tune player (volume, codec, buffer, ring feed); inlined into the start-up
+0x81000d6c 0x81000d90 ~audio_chime::bump_alloc not run
+0x81000d90 0x81000e08 ~audio_chime::synthesise not run
+0x81000e08 0x81001368 ~audio_chime::fill_noise not run
+0x81001368 0x81001590 ~audio_chime::pluck not run
+0x81001590 0x810017f4 ~audio_chime::codec_power_up not run
+0x810017f4 0x81001878 audio_chime::codec_read not run
+0x81001878 0x810018e8 audio_chime::codec_write not run
+0x81039268 0x810393d4 ~audio_chime::play_tune_sequence not run; swaps byte pairs (the disk driver calls it); linked only once a caller is rebuilt
+0x81039930 0x81039980 ~audio_chime::play_command not run; linked only once the monitor's table is rebuilt
+# The single-precision soft-float routines the synthesiser calls.
+support __addsf3 | __divsf3 | __fixsfsi | __floatsisf | __floatunsisf | __gesf2 | __gtsf2 | __ltsf2 | __mulsf3 | __subsf3 | __unordsf2 | compiler_builtins::float::add::__addsf3 | compiler_builtins::float::cmp::cmp | compiler_builtins::float::conv::__fixsfsi | compiler_builtins::float::conv::__floatsisf | compiler_builtins::float::div::__divsf3 | compiler_builtins::float::mul::__mulsf3
+support audio_chime::swap_pairs | audio_chime::trunc_w_s | audio_chime::noise_step | audio_chime::shadow | audio_chime::command | audio_chime::load | audio_chime::store | audio_chime::ext::pcm_base

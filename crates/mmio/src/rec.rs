@@ -14,7 +14,7 @@ pub enum Op {
     Nops(u32),
     SetStatus(u32),
     SetWired(u32),
-    TlbWrite { index: u32, hi: u32, lo0: u64, lo1: u64 },
+    TlbWrite { index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64 },
     SetCount(u32),
     SetCompare(u32),
 }
@@ -110,7 +110,7 @@ impl Recorder {
     }
 
     pub fn tlb_writes(&self) -> Vec<(u32, u32, u64, u64)> {
-        self.ops.iter().filter_map(|o| if let Op::TlbWrite { index, hi, lo0, lo1 } = *o { Some((index, hi, lo0, lo1)) } else { None }).collect()
+        self.ops.iter().filter_map(|o| if let Op::TlbWrite { index, hi, lo0, lo1, .. } = *o { Some((index, hi, lo0, lo1)) } else { None }).collect()
     }
 
     fn tick(&mut self) {
@@ -206,8 +206,8 @@ impl Backend for Recorder {
         self.entry_hi
     }
 
-    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u64, lo1: u64) {
-        self.ops.push(Op::TlbWrite { index, hi, lo0, lo1 });
+    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
+        self.ops.push(Op::TlbWrite { index, hi, mask, lo0, lo1 });
     }
 
     fn count(&mut self) -> u32 {

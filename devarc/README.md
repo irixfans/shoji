@@ -1,6 +1,6 @@
 # devarc
 
-A development-only ARC loader. It lets the windo2 (O2) and OrigiNT (Origin
+A development-only ARC loader. The product stage, which reads its disk itself, is [`ntarc`](../ntarc/README.md). It lets the windo2 (O2) and OrigiNT (Origin
 200/2000) HALs and drivers come up while the rebuilt SGI PROM is still being
 written. It is not the product firmware, is never shipped, and the rebuilt
 PROM replaces it.

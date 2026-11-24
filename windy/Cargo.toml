@@ -1,5 +1,5 @@
 [workspace]
-members = ["hal", "scsi", "net", "video"]
+members = ["hal"]
 # the miniport builds only for the NT target
 default-members = ["hal"]
 resolver = "2"

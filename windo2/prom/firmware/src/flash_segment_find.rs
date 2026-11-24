@@ -4,24 +4,29 @@
 use crate::regs::KSEG1;
 
 /// The flash area the finder walks: the first byte, the end, the step headers
-/// sit on, and the part's size.
+/// sit on, and the part's size; then the routines that program it.
 #[repr(C)]
 pub struct FlashArea {
     pub start: usize,
     pub end: usize,
     pub step: usize,
     pub size: usize,
+    pub write_word: fn(usize, u32, *mut u32),
+    pub finish: fn(),
+    pub write_enable: fn(u32),
+}
+
+impl FlashArea {
+    pub const fn new(start: usize, end: usize, step: usize, size: usize) -> Self {
+        use crate::flash_write::{finish, set_write_enable, write_word};
+        Self { start, end, step, size, write_word, finish, write_enable: set_write_enable }
+    }
 }
 
 /// The boot flash as the CPU sees it, uncached.
 pub const FLASH_BASE: usize = (KSEG1 as usize) | (0x1fc0 << 16);
 
-pub static FLASH_AREA: FlashArea = FlashArea {
-    start: FLASH_BASE,
-    end: FLASH_BASE + 0x80000,
-    step: 0x100,
-    size: 0x80000,
-};
+pub static FLASH_AREA: FlashArea = FlashArea::new(FLASH_BASE, FLASH_BASE + 0x80000, 0x100, 0x80000);
 
 const SHDR: u32 = u32::from_be_bytes(*b"SHDR");
 const HEADER_LEN: usize = 0x40;
@@ -174,7 +179,7 @@ pub(crate) mod tests {
 
     fn area(flash: &Flash) -> FlashArea {
         let start = flash.0.as_ptr() as usize;
-        FlashArea { start, end: start + flash.0.len(), step: 0x100, size: flash.0.len() }
+        FlashArea::new(start, start + flash.0.len(), 0x100, flash.0.len())
     }
 
     #[test]

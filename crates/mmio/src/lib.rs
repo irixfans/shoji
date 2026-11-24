@@ -101,7 +101,11 @@ pub trait Backend: Io {
     fn entry_hi(&mut self) -> u32;
     /// Writes one TLB entry (4 KiB pages, PageMask 0) with 64-bit EntryLo values: the I/O
     /// attribute sits in bits 63:62, out of reach of `KeFillFixedEntryTb`'s 32-bit PTE.
-    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u64, lo1: u64);
+    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u64, lo1: u64) {
+        self.tlb_write_sized(index, hi, 0, lo0, lo1)
+    }
+    /// The same with a PageMask, for the R10000's larger pages.
+    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64);
     fn count(&mut self) -> u32;
     fn set_count(&mut self, v: u32);
     fn set_compare(&mut self, v: u32);

@@ -1,0 +1,2 @@
+# NAME LO HI: the tab pane's bitmaps, the pointer tables to them and the lists that pick them (text prompts)
+tab_bitmaps 0x8105f6f0 0x8105fa04

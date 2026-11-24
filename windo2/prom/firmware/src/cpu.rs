@@ -1,19 +1,20 @@
-//! CPU identification and the R10000 family's cache set-up: the sizes read
-//! from Config, the table of cache operations, and the routines behind it.
+//! CPU identification and the cache set-up's connection to the machine: the cache variables, the table of
+//! cache operations, and the R10000 family's routines.
 //!
-//! The routines are assembly in the order and with the operands SGI's have,
-//! because the sequence of `cache` and CP0 requests is what the machine sees.
-//! They are linked where SGI's are: the flush runs from the uncached alias of
-//! its own loop, and that address is an operand.
+//! The initialisers (`cache_select` and the family modules) are written against `cache_select::Hw`; `Real`
+//! is the machine. The R10000's routines are assembly in the order and with the operands SGI's have,
+//! because the sequence of `cache` and CP0 requests is what the machine sees. They are linked where SGI's
+//! are: the flush runs from the uncached alias of its own loop, and that address is an operand.
 
 use core::arch::global_asm;
 
+use crate::cache_select::{Hw, Routine, Word};
 use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
 
-/// Cache geometry: sizes, line sizes, index masks and the halves the flush
-/// loops start from. The assembly reads these by name.
+/// Cache geometry: sizes, line sizes, index masks and the halves the flush loops start from. The assembly
+/// reads these by name.
 macro_rules! cache_words {
     ($($name:ident),*) => {$(
         #[unsafe(no_mangle)]
@@ -21,44 +22,29 @@ macro_rules! cache_words {
     )*};
 }
 cache_words!(
-    ICACHE_SIZE, DCACHE_SIZE, SCACHE_SIZE, SCACHE_SIZE_COPY, ICACHE_LINE, DCACHE_LINE, SCACHE_LINE,
-    ICACHE_MASK, DCACHE_MASK, SCACHE_MASK, DCACHE_HALF, DCACHE_HALF_COPY, SCACHE_HALF, ICACHE_HALF
+    ICACHE_SIZE, DCACHE_SIZE, SCACHE_SIZE, SCACHE_SIZE_COPY, TCACHE_SIZE, ICACHE_LINE, DCACHE_LINE, SCACHE_LINE,
+    TCACHE_LINE, ICACHE_MASK, DCACHE_MASK, SCACHE_MASK, DCACHE_HALF, ICACHE_HALF, SCACHE_HALF, WAY_STRIDE
 );
 
 /// Set once the CPU is initialised.
+#[unsafe(no_mangle)]
 pub static CPU_READY: Global<u32> = Global::new(0);
-/// 2 when the CPU's cache operations are the R10000 family's.
+/// 0 for the R4600/R4700/R5000/RM7000 cache operations, 1 for the R4000/R4400's, 2 for the R10000 family's;
+/// the range operations visit the secondary cache only when it is not 0.
 #[unsafe(no_mangle)]
 pub static CACHE_KIND: Global<u32> = Global::new(0);
 
 /// One routine of the table: takes an address, or ignores it.
 pub type CacheOp = unsafe extern "C" fn(u32);
 
-/// The cache-operation table. A slot is named for the operation its R10000
-/// routine does; `unsupported_cache_op` fills the ones that routine set no
-/// meaning for.
-pub struct CacheOps {
-    pub icache_index_inv: CacheOp,
-    pub icache_fill: CacheOp,
-    pub icache_fill_tags: CacheOp,
-    pub icache_hit_inv_18: CacheOp,
-    pub icache_hit_inv_1c: CacheOp,
-    pub nothing: CacheOp,
-    pub dcache_index_inv: CacheOp,
-    pub dcache_set_tags: CacheOp,
-    pub dcache_probe: CacheOp,
-    pub dcache_op_19: CacheOp,
-    pub dcache_op_1d: CacheOp,
-    pub scache_index_inv: CacheOp,
-    pub scache_set_tags: CacheOp,
-    pub dcache_op_17: CacheOp,
-    pub dcache_op_1b: CacheOp,
-    pub dcache_op_1f: CacheOp,
-    pub flush_all: CacheOp,
-    pub scache_probe: CacheOp,
-}
+/// The cache-operation table: addresses of routines, the flush-all and the probe in the last two slots.
+#[unsafe(no_mangle)]
+pub static CACHE_TABLE: Global<[u32; 32]> = Global::new([0; 32]);
 
-pub static OPS: Global<Option<CacheOps>> = Global::new(None);
+/// The slots the range operation calls.
+const SLOT_ICACHE_INDEX_INV: usize = 0;
+const SLOT_DCACHE_INDEX_INV: usize = 10;
+const SLOT_SCACHE_INDEX_INV: usize = 20;
 
 unsafe extern "C" {
     fn cache_flush_all(a: u32);
@@ -81,17 +67,140 @@ unsafe extern "C" {
     fn scache_probe(a: u32);
 }
 
-/// A table slot no routine has been written for: stop where it is visible.
-unsafe extern "C" fn unsupported_cache_op(_: u32) {
-    crate::halt();
+/// The address of a table routine.
+fn address(r: Routine) -> u32 {
+    use crate::{cache_op_stubs as s, cache_r4x00 as r4, cache_r5000 as r5, cache_rm7000 as rm};
+    (match r {
+        Routine::Nop => s::cache_op_nop as *const () as usize,
+        Routine::IndexInvalidateI => s::cache_op_index_invalidate_i as *const () as usize,
+        Routine::IndexLoadTagI => s::cache_op_index_load_tag_i as *const () as usize,
+        Routine::IndexStoreTagI => s::cache_op_index_store_tag_i as *const () as usize,
+        Routine::HitInvalidateI => s::cache_op_hit_invalidate_i as *const () as usize,
+        Routine::FillI => s::cache_op_fill_i as *const () as usize,
+        Routine::FillISecond => s::cache_op_fill_i_second as *const () as usize,
+        Routine::IndexWbInvalD => s::cache_op_index_wb_inval_d as *const () as usize,
+        Routine::IndexLoadTagD => s::cache_op_index_load_tag_d as *const () as usize,
+        Routine::IndexStoreTagD => s::cache_op_index_store_tag_d as *const () as usize,
+        Routine::CreateDirtyExclusiveD => s::cache_op_create_dirty_exclusive_d as *const () as usize,
+        Routine::HitInvalidateD => s::cache_op_hit_invalidate_d as *const () as usize,
+        Routine::HitWbInvalD => s::cache_op_hit_wb_inval_d as *const () as usize,
+        Routine::HitWbInvalDSecond => s::cache_op_hit_wb_inval_d_second as *const () as usize,
+        Routine::IndexWbInvalS => s::cache_op_index_wb_inval_s as *const () as usize,
+        Routine::IndexLoadTagS => s::cache_op_index_load_tag_s as *const () as usize,
+        Routine::IndexStoreTagS => s::cache_op_index_store_tag_s as *const () as usize,
+        Routine::CreateDirtyExclusiveS => s::cache_op_create_dirty_exclusive_s as *const () as usize,
+        Routine::HitInvalidateS => s::cache_op_hit_invalidate_s as *const () as usize,
+        Routine::HitWbInvalS => s::cache_op_hit_wb_inval_s as *const () as usize,
+        Routine::HitWbInvalSSecond => s::cache_op_hit_wb_inval_s_second as *const () as usize,
+        Routine::HitSetVirtualSd => s::cache_op_hit_set_virtual_sd as *const () as usize,
+        Routine::R10kFlushAll => cache_flush_all as *const () as usize,
+        Routine::R10kIcacheIndexInv => icache_index_inv as *const () as usize,
+        Routine::R10kIcacheFillTags => icache_fill_tags as *const () as usize,
+        Routine::R10kIcacheFill => icache_fill as *const () as usize,
+        Routine::R10kIcacheHitInv18 => icache_hit_inv_18 as *const () as usize,
+        Routine::R10kIcacheHitInv1c => icache_hit_inv_1c as *const () as usize,
+        Routine::R10kNothing => cache_nothing as *const () as usize,
+        Routine::R10kDcacheIndexInv => dcache_index_inv as *const () as usize,
+        Routine::R10kDcacheSetTags => dcache_set_tags as *const () as usize,
+        Routine::R10kDcacheProbe => dcache_probe as *const () as usize,
+        Routine::R10kDcacheOp19 => dcache_op_19 as *const () as usize,
+        Routine::R10kDcacheOp1d => dcache_op_1d as *const () as usize,
+        Routine::R10kScacheIndexInv => scache_index_inv as *const () as usize,
+        Routine::R10kScacheSetTags => scache_set_tags as *const () as usize,
+        Routine::R10kDcacheOp17 => dcache_op_17 as *const () as usize,
+        Routine::R10kDcacheOp1b => dcache_op_1b as *const () as usize,
+        Routine::R10kDcacheOp1f => dcache_op_1f as *const () as usize,
+        Routine::R10kScacheProbe => scache_probe as *const () as usize,
+        Routine::R5000FlushAll => r5::r5000_flush_all as *const () as usize,
+        Routine::R5000Probe => r5::r5000_probe as *const () as usize,
+        Routine::R4x00FlushAll => r4::r4x00_flush_all as *const () as usize,
+        Routine::R4x00Probe => r4::r4x00_probe as *const () as usize,
+        Routine::Rm7000FlushAll => rm::rm7000_flush_all as *const () as usize,
+        Routine::Rm7000Probe => rm::rm7000_probe as *const () as usize,
+        Routine::Rm7000IcacheIndexInv => rm::rm7000_icache_index_inv as *const () as usize,
+        Routine::Rm7000DcacheIndexInv => rm::rm7000_dcache_index_inv as *const () as usize,
+    }) as u32
 }
 
-fn ops() -> &'static CacheOps {
-    OPS.get().as_ref().expect("cpu::init has not run")
+/// The machine under the cache initialisers: the real variables, table and CP0.
+struct Real;
+
+impl Real {
+    fn word(w: Word) -> &'static Global<u32> {
+        match w {
+            Word::ISize => &ICACHE_SIZE,
+            Word::DSize => &DCACHE_SIZE,
+            Word::SSize => &SCACHE_SIZE,
+            Word::SSizeCopy => &SCACHE_SIZE_COPY,
+            Word::TSize => &TCACHE_SIZE,
+            Word::ILine => &ICACHE_LINE,
+            Word::DLine => &DCACHE_LINE,
+            Word::SLine => &SCACHE_LINE,
+            Word::TLine => &TCACHE_LINE,
+            Word::IMask => &ICACHE_MASK,
+            Word::DMask => &DCACHE_MASK,
+            Word::SMask => &SCACHE_MASK,
+            Word::DHalf => &DCACHE_HALF,
+            Word::IHalf => &ICACHE_HALF,
+            Word::SHalf => &SCACHE_HALF,
+            Word::WayStride => &WAY_STRIDE,
+            Word::Kind => &CACHE_KIND,
+            Word::Ready => &CPU_READY,
+            Word::DmaMask => unreachable!(),
+        }
+    }
 }
 
-/// The CPU family byte: PRId bits 15:8, with the R5000's second part number
-/// (0x28) folded onto the first (0x23).
+impl Hw for Real {
+    fn read_prid(&mut self) -> u32 {
+        prid_normalised()
+    }
+
+    fn read_config(&mut self) -> u32 {
+        config()
+    }
+
+    fn get(&self, w: Word) -> u32 {
+        *Self::word(w).get()
+    }
+
+    fn set(&mut self, w: Word, v: u32) {
+        if w == Word::DmaMask {
+            crate::malloc_heap::set_dma_align_mask(v);
+        } else {
+            *Self::word(w).get() = v;
+        }
+    }
+
+    fn slot(&mut self, i: usize, r: Routine) {
+        CACHE_TABLE.get()[i] = address(r);
+    }
+
+    fn unsupported_cpu(&mut self, family: u32) {
+        unsafe { crate::libc_stdio::printf_console(crate::cache_select::UNSUPPORTED_FORMAT.as_ptr(), family) };
+        crate::assert_panic::assert_fail(
+            crate::cache_select::ASSERT_EXPR.as_ptr(),
+            crate::cache_select::ASSERT_FILE.as_ptr(),
+            crate::cache_select::ASSERT_LINE,
+        );
+    }
+
+    fn r4x00_scache_size(&mut self) -> u32 {
+        unsafe { crate::cache_r4x00::r4x00_scache_size() }
+    }
+
+    fn rm7000_reset_tags(&mut self) -> u32 {
+        unsafe { crate::cache_rm7000::rm7000_reset_tags() }
+    }
+}
+
+/// The routine in table slot `i`.
+fn op(i: usize) -> CacheOp {
+    unsafe { core::mem::transmute::<usize, CacheOp>(CACHE_TABLE.get()[i] as usize) }
+}
+
+/// The CPU family byte: PRId bits 15:8, with the R5000's second part number (0x28) folded onto the first
+/// (0x23).
 pub fn family() -> u32 {
     (prid_normalised() >> 8) & 0xff
 }
@@ -99,71 +208,18 @@ pub fn family() -> u32 {
 /// PRId with the second R5000 part number rewritten to the first.
 pub fn prid_normalised() -> u32 {
     let id = prid();
-    if id & 0xff00 == PRID_RM5200 { (id & 0xff) | PRID_R5000 } else { id }
+    crate::cache_select::normalise_prid(id, prid())
 }
 
 /// Read the cache geometry from Config and select the cache routines.
+#[inline(never)]
 pub fn init() {
-    match family() {
-        FAMILY_R10000 | FAMILY_R12000 => init_r10000(),
-        // The other CPU families' set-up is not rebuilt yet.
-        _ => crate::halt(),
-    }
-    *CPU_READY.get() = 1;
-}
-
-fn init_r10000() {
-    let config = config();
-    *ICACHE_SIZE.get() = 0x1000 << (config >> 29);
-    *ICACHE_LINE.get() = 0x40;
-    *ICACHE_MASK.get() = 0x3f;
-    *DCACHE_SIZE.get() = 0x1000 << ((config >> 26) & 7);
-    *DCACHE_LINE.get() = 0x20;
-    *DCACHE_MASK.get() = 0x1f;
-    let sel = (config >> 16) & 7;
-    // SGI's code spins here for a secondary-cache field it has no size for.
-    while sel > 5 {}
-    let ssize = 0x80000u32 << sel;
-    *SCACHE_SIZE.get() = ssize;
-    *SCACHE_SIZE_COPY.get() = ssize;
-    // With Config bit 13 set SGI's code leaves the whole cache size in the
-    // line-size word; it is kept.
-    let sline = if (config >> 13) & 1 != 0 { ssize } else { 0x40 };
-    *SCACHE_LINE.get() = sline;
-    *SCACHE_MASK.get() = sline.wrapping_sub(1);
-    crate::malloc_heap::set_dma_align_mask(sline.wrapping_sub(1));
-    *DCACHE_HALF.get() = *DCACHE_SIZE.get() >> 1;
-    *DCACHE_HALF_COPY.get() = *DCACHE_SIZE.get() >> 1;
-    *SCACHE_HALF.get() = ssize >> 1;
-    *ICACHE_HALF.get() = *DCACHE_SIZE.get() >> 1;
-    let none: CacheOp = unsupported_cache_op;
-    let has_scache = ssize != 0;
-    *OPS.get() = Some(CacheOps {
-        icache_index_inv,
-        icache_fill,
-        icache_fill_tags,
-        icache_hit_inv_18,
-        icache_hit_inv_1c,
-        nothing: cache_nothing,
-        dcache_index_inv,
-        dcache_set_tags,
-        dcache_probe,
-        dcache_op_19,
-        dcache_op_1d,
-        scache_index_inv: if has_scache { scache_index_inv } else { none },
-        scache_set_tags: if has_scache { scache_set_tags } else { none },
-        dcache_op_17: if has_scache { dcache_op_17 } else { none },
-        dcache_op_1b: if has_scache { dcache_op_1b } else { none },
-        dcache_op_1f: if has_scache { dcache_op_1f } else { none },
-        flush_all: cache_flush_all,
-        scache_probe,
-    });
-    *CACHE_KIND.get() = 2;
+    crate::cache_select::init(&mut Real);
 }
 
 /// SGI's FlushAllCaches.
 pub fn flush_all() {
-    unsafe { (ops().flush_all)(0) }
+    unsafe { op(crate::cache_select::SLOT_FLUSH_ALL)(0) }
 }
 
 /// Write back and invalidate the lines of every cache that hold `len` bytes
@@ -171,23 +227,22 @@ pub fn flush_all() {
 pub fn cache_wb_inval(addr: u32, len: u32) {
     let start = (addr & CACHE_ADDR_MASK) | KSEG0;
     let end = start.wrapping_add(len);
-    let ops = ops();
-    let line_loop = |line: u32, mask: u32, op: CacheOp| {
+    let line_loop = |line: u32, mask: u32, slot: usize| {
         let last = end & !mask;
         let mut p = start & !mask;
         sync();
         loop {
-            unsafe { op(p) };
+            unsafe { op(slot)(p) };
             p = p.wrapping_add(line);
             if last < p {
                 break;
             }
         }
     };
-    line_loop(*ICACHE_LINE.get(), *ICACHE_MASK.get(), ops.icache_index_inv);
-    line_loop(*DCACHE_LINE.get(), *DCACHE_MASK.get(), ops.dcache_index_inv);
+    line_loop(*ICACHE_LINE.get(), *ICACHE_MASK.get(), SLOT_ICACHE_INDEX_INV);
+    line_loop(*DCACHE_LINE.get(), *DCACHE_MASK.get(), SLOT_DCACHE_INDEX_INV);
     if *SCACHE_SIZE.get() != 0 && *CACHE_KIND.get() != 0 {
-        line_loop(*SCACHE_LINE.get(), *SCACHE_MASK.get(), ops.scache_index_inv);
+        line_loop(*SCACHE_LINE.get(), *SCACHE_MASK.get(), SLOT_SCACHE_INDEX_INV);
     }
 }
 

@@ -1,0 +1,8 @@
+# halt-restart: the start reasons 3 to 6 (power off, restart, unable to boot, restart through the first stage). START END ITEM
+# [note]; the format is console.txt's. None of them runs in a boot to the menu; the replay of tests/halt_restart_stock.txt checks them.
+support halt_restart::dispatch_halt_reason
+0x81000654 0x810006d4 halt_restart::reason_power_off_message  not run in a boot to the menu
+0x810006d4 0x810006f4 halt_restart::reason_power_off          not run
+0x810006f4 0x81000768 halt_restart::reason_restart_message    not run
+0x81000768 0x81000820 halt_restart::reason_unable_to_boot     not run
+0x81000820 0x81000848 halt_restart::reason_restart_first_stage  not run

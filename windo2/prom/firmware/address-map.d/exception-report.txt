@@ -1,0 +1,10 @@
+# exception-report: the reports for exceptions no handler takes over, and the handler tables. START END ITEM [note]; the
+# format is console.txt's. The field tables the printf reads are in exception_report::tables; see the spec.
+0x81018514 0x8101867c exception_report::install_exception_handler
+0x8101867c 0x810187b0 exception_report::remove_exception_handler
+0x810187b0 0x8101883c exception_report::fill_all_exception_handlers
+0x8101883c 0x810188cc exception_report::unexpected_exception
+0x810188cc 0x81018d70 exception_report::report_exception
+0x81018d70 0x81018d98 exception_report::report_current_exception
+0x81018d98 0x81018fe0 exception_report::report_saved_regs
+0x81018fe0 0x81019154 exception_report::cache_error_decode

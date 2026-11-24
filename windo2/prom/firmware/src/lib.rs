@@ -43,6 +43,8 @@ pub mod crash_hooks;
 #[cfg(any(target_arch = "mips", test))]
 pub mod flash_segment_find;
 #[cfg(any(target_arch = "mips", test))]
+pub mod fw_version_segment;
+#[cfg(any(target_arch = "mips", test))]
 pub mod ds2502_onewire;
 #[cfg(any(target_arch = "mips", test))]
 pub mod cpu_clock;
@@ -56,6 +58,8 @@ pub mod print_lock;
 pub mod libc_stdio;
 pub mod libc_string_mem;
 pub mod libc_strtol;
+pub mod libc_endian_cksum;
+pub mod libc_errno_strings;
 pub mod libc_setjmp;
 pub mod libgcc_helpers;
 pub mod string_table;
@@ -119,14 +123,166 @@ pub mod keyboard_ps2_decode;
 #[cfg(target_arch = "mips")]
 pub mod keyboard_ps2;
 
-// Modules of later stages that the first slice calls by name.
+// Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
 #[cfg(target_arch = "mips")]
 pub mod later;
+// stub: menu-actions
 #[cfg(target_arch = "mips")]
-pub use later::{
-    boot_start_system, date_time, flash_write, menu_actions, monitor_commands, password,
-    power_off_reset,
-};
+pub use later::menu_actions;
+
+// stub: monitor-commands
+#[cfg(target_arch = "mips")]
+pub use later::monitor_commands;
+
+// stub: boot-start-system
+#[cfg(target_arch = "mips")]
+pub use later::boot_start_system;
+
+// stub: password
+#[cfg(target_arch = "mips")]
+pub use later::password;
+
+pub mod power_off_reset_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod power_off_reset;
+#[cfg(all(test, not(target_arch = "mips")))]
+mod power_off_reset_tests;
+
+// stub: date-time
+#[cfg(target_arch = "mips")]
+pub use later::date_time;
+
+// stub: memory-commands
+#[cfg(target_arch = "mips")]
+pub use later::memory_commands;
+
+// stub: env-commands
+#[cfg(target_arch = "mips")]
+pub use later::env_commands;
+
+// stub: hinv
+#[cfg(target_arch = "mips")]
+pub use later::hinv;
+
+pub mod audio_chime_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod audio_chime;
+
+// stub: mace-ec
+#[cfg(target_arch = "mips")]
+pub use later::mace_ec;
+
+pub mod pci_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod pci;
+#[cfg(all(test, not(target_arch = "mips")))]
+mod pci_world_tests;
+
+// stub: arcs-loader
+#[cfg(target_arch = "mips")]
+pub use later::arcs_loader;
+
+// stub: boot-env-defaults
+#[cfg(target_arch = "mips")]
+pub use later::boot_env_defaults;
+
+// stub: scsi-adaptec
+#[cfg(target_arch = "mips")]
+pub use later::scsi_adaptec;
+
+// stub: net-stack
+#[cfg(target_arch = "mips")]
+pub use later::net_stack;
+
+// stub: loader-reloc
+#[cfg(target_arch = "mips")]
+pub use later::loader_reloc;
+
+// stub: net-boot
+#[cfg(target_arch = "mips")]
+pub use later::net_boot;
+
+// stub: loader-elf64
+#[cfg(target_arch = "mips")]
+pub use later::loader_elf64;
+
+pub mod scsi_tape_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod scsi_tape;
+
+// stub: boot-device-select
+#[cfg(target_arch = "mips")]
+pub use later::boot_device_select;
+
+// Rebuilt modules, one section per group so that groups merge without conflicts.
+
+// -- group: cpu-families --
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_select;
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_config_decode;
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_r5000;
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_r46xx;
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_r4x00;
+#[cfg(any(target_arch = "mips", test))]
+pub mod cache_rm7000;
+#[cfg(target_arch = "mips")]
+pub mod cache_op_stubs;
+
+// -- group: monitor-core --
+
+// -- group: monitor-memory-env --
+
+// -- group: monitor-security --
+#[cfg(any(target_arch = "mips", test))]
+pub mod flash_write;
+
+// -- group: boot-menu --
+pub mod text_prompts_regs;
+pub mod text_prompts;
+pub mod text_prompts_panes;
+#[cfg(test)]
+mod text_prompts_calls_tests;
+#[cfg(target_arch = "mips")]
+pub mod text_prompts_target;
+
+// -- group: boot-loaders --
+pub mod fs_dvh_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod fs_dvh;
+pub mod fs_tpd_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod fs_tpd;
+
+// -- group: elf-loaders --
+#[cfg(any(target_arch = "mips", test))]
+pub mod exception_report;
+pub mod loader_elf32_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod loader_elf32;
+
+// -- group: halt-restart --
+pub mod halt_restart_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod halt_restart;
+
+// -- group: scsi --
+pub mod scsi_command_layer_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod scsi_ext;
+#[cfg(any(target_arch = "mips", test))]
+pub mod scsi_glue;
+#[cfg(any(target_arch = "mips", test))]
+pub mod disk_dksc;
+#[cfg(any(target_arch = "mips", test))]
+pub mod scsi_command_layer;
+#[cfg(test)]
+mod scsi_stock_tests;
+
+// -- group: later-devices --
 
 /// Stop with the CPU spinning: for a path the firmware does not do yet.
 #[cfg(target_arch = "mips")]

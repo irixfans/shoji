@@ -445,7 +445,7 @@ mod ext {
         crate::string_table::string_table_fn_03aaec(name, t)
     }
 
-    /// Create a flash segment (the routine the map names `strlen` at 0x810394d0).
+    /// Create a flash segment (0x810394d0).
     pub fn flash_create_segment(
         area: &crate::flash_segment_find::FlashArea,
         at: usize,
@@ -454,12 +454,12 @@ mod ext {
         pool: *mut u8,
         length: u32,
     ) -> i32 {
-        crate::flash_write::strlen(area as *const _ as u32, at as u32, name, version, pool as u32, length) as i32
+        crate::flash_write::create_segment(area, at, name, version, pool, length) as i32
     }
 
     /// Rewrite a flash segment's body (0x810396f0).
     pub fn flash_update_segment(area: &crate::flash_segment_find::FlashArea, seg: *const u8, body: *const u8) -> i32 {
-        crate::flash_write::flash_write_fn_0396f0(area as *const _ as u32, seg as u32, body as u32) as i32
+        crate::flash_write::update_segment(area, seg, body) as i32
     }
 
     use crate::flash_segment_find::{FLASH_AREA, FlashArea};
@@ -529,7 +529,7 @@ mod ext {
         WORLD.with(|w| {
             let w = w.borrow();
             let start = w.flash.as_ref().unwrap().0.as_ptr() as usize;
-            Box::leak(Box::new(FlashArea { start, end: start + 0x8000, step: 0x100, size: 0x8000 }))
+            Box::leak(Box::new(FlashArea::new(start, start + 0x8000, 0x100, 0x8000)))
         })
     }
     pub fn flash_create_segment(

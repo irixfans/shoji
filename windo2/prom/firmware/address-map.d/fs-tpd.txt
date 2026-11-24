@@ -1,0 +1,14 @@
+# fs-tpd: the tape directory filesystem. START END ITEM [note]; the format is console.txt's. The Rust is run against the
+# stock routines under an emulator, see the spec. The directory check and lookup it calls belong to net-boot.
+0x8102ef30 0x8102ef60 fs_tpd::tpd_init
+0x8102ef60 0x8102f050 fs_tpd::tpd_entry    entry point of the filesystem
+0x8102f050 0x8102f0e0 fs_tpd::new_context    the context of an open file
+0x8102f0e0 0x8102f118 fs_tpd::free_context
+0x8102f118 0x8102f200 fs_tpd::probe
+0x8102f200 0x8102f344 fs_tpd::open_file
+0x8102f344 0x8102f4e4 fs_tpd::read_directory
+0x8102f4e4 0x8102f768 fs_tpd::read_file
+0x8102f768 0x8102f7a8 fs_tpd::read_status
+0x8102f7a8 0x8102f7e4 fs_tpd::close_file
+0x8102f7e4 0x8102f8a0 fs_tpd::file_information
+support fs_tpd::sys::target::register_name | fs_tpd::sys::target::directory_check | fs_tpd::sys::target::directory_find
