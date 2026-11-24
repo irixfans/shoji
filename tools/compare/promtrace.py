@@ -20,7 +20,9 @@ the RAM stores from reset to the first block outside the loader's segment.
 A read of a time-dependent register compares as "a read happened here"; a
 wait on one passes when ours lasts at least as long as stock's, less stock's
 average read-to-read interval. Values read from other registers are not
-compared. The divergence list (--allow) names deliberate differences.
+compared. The divergence list (--allow) names deliberate differences: stores (`ram`, `ramfw`), stock
+requests left out (`skip`, `skipn`), unnamed io that is RAM (`lowio`) and, when omitted installers move
+the firmware heap, `heap LO HI` and `heapbyte PA`, which make heap pointers in requests compare equal.
 """
 import argparse
 import bisect
@@ -586,6 +588,36 @@ def drop_allowed(stores, allow):
     return [s for s in stores if not any(a <= s[1] and s[1] + s[0] <= b for a, b in allow)]
 
 
+def load_heap(path):
+    """`heap LO HI REASON` physical range of the firmware heap, `heapbyte PA REASON` a one-byte device
+    register that receives a heap pointer a byte at a time."""
+    ranges, byte_regs = [], set()
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "heap":
+            ranges.append((int(f[1], 0), int(f[2], 0)))
+        elif f and f[0] == "heapbyte":
+            byte_regs.add(int(f[1], 0))
+    return ranges, byte_regs
+
+
+def wild_heap(reqs, heap):
+    """Requests with heap pointers wild: a cache address, a value written or a pointer byte compares equal
+    to any other heap pointer. Omitted installers allocate, so the two builds' heaps sit apart."""
+    ranges, byte_regs = heap
+
+    def ptr(x):
+        if not isinstance(x, int) or x >> 32 not in (0, 0xFFFFFFFF) or (x & 0xFFFFFFFF) >> 29 not in (0, 4, 5):
+            return False
+        return any(lo <= x & 0x1FFFFFFF < hi for lo, hi in ranges)
+
+    for r in reqs:
+        k = r.key
+        if k[0] == "w" and k[1] == 1 and k[3] in byte_regs:
+            k = k[:4] + ("heap",) + k[5:]
+        yield r._replace(key=k[:2] + tuple("heap" if ptr(e) else e for e in k[2:]))
+
+
 def load_lowio(path):
     """`lowio LO HI REASON` lines: physical ranges where unnamed io records stand in for RAM."""
     out = []
@@ -603,8 +635,11 @@ def cmd_diff(args):
     LOW_IO[:] = load_lowio(args.allow) if args.allow else []
     tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
     rules = load_reqval(args.allow) if args.allow else []
+    heap = load_heap(args.allow) if args.allow else ([], set())
     a = fold_polls(requests(cut(drop_skipped(tail(mask_values(raw(args.stock), rules)), skips))))
     b = fold_polls(requests(cut(tail(mask_values(raw(args.ours), rules)))))
+    if heap[0]:
+        a, b = wild_heap(a, heap), wild_heap(b, heap)
     seen = collections.deque(maxlen=4)
     n, bad = 0, 0
     diag = 0

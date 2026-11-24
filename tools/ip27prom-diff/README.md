@@ -1,0 +1,38 @@
+# IP27 PROM differential harness
+
+Runs one function of SGI's IP27 CPU PROM and the rebuild's version of it on the same synthetic inputs and compares what
+they do. It covers the paths the stock boot never takes, which every work package's spec lists as unverified.
+
+Both images run under Unicorn: the user's `ip27prom.bin` (promkit's `segments/`), and that payload with the rebuilt
+ELF laid over it by `tools/pack/overlay.py`. Loads, stores, CP0 moves, cache ops and `sync` are answered from a Python
+model, so both runs see the same scripted device reads, RAM and CP0. A run leaves a trace of device accesses and RAM
+stores (address, width, value, order), calls into stubbed callees with their arguments, CP0 and cache requests, the
+return value, callee-saved registers and declared output buffers. Stores into the function's own stack frame are not
+compared, because the rebuild's frame differs by design. Callees are stubs unless a scenario runs them for real.
+
+| File | What |
+|---|---|
+| `harness.py` | the machine model, `Scenario`, `Stub`, comparison and the mutation check |
+| `scenarios.py` | one or more scenarios per work package, each naming the unverified path it drives |
+| `run.py` | `run.py PAYLOAD ELF [--only TEXT] [-v] [--events] [--mutate]` |
+| `test_harness.py` | engine tests on hand-encoded code, then every scenario and a mutation check against the user's files |
+
+The scenario tests skip without `IP27PROM_PAYLOAD` and `IP27PROM_ELF`; the engine tests need only unicorn. In the toolchain
+image, `IP27PROM_PAYLOAD=/path/ip27prom.bin tools/build check` runs the scenarios against the ELF the `ip27prom` step builds.
+
+A scenario ends as:
+
+- `pass`: the traces match. `identical`: they match and the rebuild's bytes equal SGI's (hand assembly), so only the scenario's
+  reach is shown.
+- `diverge`: a finding against the rebuild. `documented`: a divergence the scenario declares in `expect_divergence`; it
+  turns `stale` once the divergence is fixed, so the declaration cannot outlive it.
+- `skip`: the ELF leaves that function as SGI's bytes. The scenario still runs on SGI's bytes and must reach its path.
+- `unreached`: SGI's run never produced a `reach` event, so the scenario does not drive the path it claims.
+
+`--mutate` changes each immediate of the rebuilt function in turn and counts how many a scenario notices. The test requires
+a catch for every function in `MUTATION_FUNCTIONS`.
+
+Limits. A callee stub that takes pointers into the caller's frame must log through a `view`, because the rebuild's
+frame layout differs. A stub is the scenario author's claim about the callee's effects; `quiet` stubs are
+not logged at all. Unaligned device accesses, TLB operations, `eret`, `syscall` and `break` are not modelled and raise
+a harness error. Timing is not compared: instruction counts differ, and the PROM's counter-timed waits are scripted.

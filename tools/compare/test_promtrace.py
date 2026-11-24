@@ -523,6 +523,24 @@ class Skips(unittest.TestCase):
         self.assertEqual(list(p.ram_stores(recs, whole_run=True)), [(4, 0x100, 1)])
 
 
+class HeapPointers(unittest.TestCase):
+    HEAP = ([(0x1073040, 0x10f3040)], {0x1A00103E})
+
+    def wild(self, recs):
+        return [r.key for r in p.wild_heap(p.requests(recs), self.HEAP)]
+
+    def test_heap_pointers_compare_equal_wherever_the_heap_put_them(self):
+        a = self.wild([io("w", "0x1a001050", "0x1074100"), {"k": "cache", "op": 21, "va": "0xffffffff81074100", "n": 1}])
+        b = self.wild([io("w", "0x1a001050", "0x1073f00"), {"k": "cache", "op": 21, "va": "0xffffffff81073f00", "n": 1}])
+        self.assertEqual(a, b)
+
+    def test_other_values_and_the_pointer_byte_register_are_still_compared(self):
+        self.assertNotEqual(self.wild([io("w", "0x1a001050", "0x20")]), self.wild([io("w", "0x1a001050", "0x21")]))
+        self.assertNotEqual(self.wild([io("w", "0x1a001050", "0x1074100")]), self.wild([io("w", "0x1a001050", "0x30")]))
+        self.assertEqual(self.wild([io("w", "0x1a00103e", "0x41", w=1)]), self.wild([io("w", "0x1a00103e", "0x3f", w=1)]))
+        self.assertNotEqual(self.wild([io("w", "0x1a00103d", "0x41", w=1)]), self.wild([io("w", "0x1a00103d", "0x3f", w=1)]))
+
+
 class Polls(unittest.TestCase):
     def test_a_poll_of_any_length_is_one_request(self):
         poll = [io("r", "0x40", "0x1"), io("r", "0x40", "0x1"), io("r", "0x40", "0x0")]

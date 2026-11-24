@@ -63,6 +63,26 @@ class Overlay(unittest.TestCase):
         rc, _ = self.run_overlay([(".text.fn_00010", 0xc00000001fc00014, b"\x33" * 4)])
         self.assertEqual(rc, 1)
 
+    def payload(self, zero_sum=True):
+        """0xdd710 bytes whose first 0x400 sum to zero modulo 256 (or to one), as the PROM's checks expect."""
+        stock = bytearray([0xAA]) * 0xDD710
+        stock[0xDD700:0xDD710] = struct.pack(">QQ", 0xC00000001FC00400, 0xC00000001FC00000)
+        stock[0x100] = (-(sum(stock[:0x400]) - 0xAA) + (0 if zero_sum else 1)) & 0xFF
+        return bytes(stock)
+
+    def test_the_byte_sum_stays_zero_through_an_unused_cleared_word(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=self.payload())
+        self.assertEqual(rc, 0)
+        self.assertEqual(sum(out[:0x400]) & 0xFF, 0)
+        self.assertEqual(out[0x10:0x18], b"\x11" * 8)
+        self.assertEqual(out[0x18:0x1C], bytes(4))      # the cleared words after our code: the fix goes in the last
+        self.assertNotEqual(out[0x1F], 0)
+
+    def test_a_payload_that_does_not_sum_to_zero_is_left_alone(self):
+        stock = self.payload(zero_sum=False)
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=stock)
+        self.assertEqual(out[0x18:0x20], bytes(8))
+
 
 if __name__ == "__main__":
     unittest.main()

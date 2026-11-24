@@ -1,0 +1,208 @@
+"""Harness self-tests on hand-encoded code (no SGI bytes), then the scenarios against the user's payload.
+
+    python3 -m unittest test_harness        (in the toolchain image, which has unicorn)
+
+The payload tests skip without IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (the rebuild's
+ip27prom.elf, from origint/prom/build.sh).
+"""
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+try:
+    import harness as H
+except ImportError:            # no unicorn outside the toolchain image
+    H = None
+
+FUNCTIONS = os.path.join(HERE, "..", "..", "origint", "prom", "functions.txt")
+HW, DEV = 0x9200000001600108, 0x9200000001600110
+
+
+def i_(op, rs, rt, imm):
+    return op << 26 | rs << 21 | rt << 16 | imm & 0xFFFF
+
+
+def r_(rs, rt, rd, fn, sh=0):
+    return rs << 21 | rt << 16 | rd << 11 | sh << 6 | fn
+
+
+def li(rt, v):
+    return i_(0x0D, 0, rt, v)                     # ori rt, zero, v
+
+
+def lui(rt, v):
+    return i_(0x0F, 0, rt, v)
+
+
+JR_RA = r_(31, 0, 0, 8)
+NOP = 0
+SW, LW, SD, LD, SB, LL, SC = [(lambda op: lambda b, rt, o: i_(op, b, rt, o))(op) for op in (0x2B, 0x23, 0x3F, 0x37, 0x28, 0x30, 0x38)]
+DSLL32 = lambda rd, rt, sh: r_(0, rt, rd, 0x3C, sh)
+OR = lambda rd, rs, rt: r_(rs, rt, rd, 0x25)
+ADDU = lambda rd, rs, rt: r_(rs, rt, rd, 0x21)
+DADDIU = lambda rt, rs, v: i_(0x19, rs, rt, v)
+BEQ = lambda rs, rt, off: i_(4, rs, rt, off)
+BNEL = lambda rs, rt, off: i_(0x15, rs, rt, off)
+JAL = lambda off: 3 << 26 | ((H.KSEG1 + off) & 0x0FFFFFFF) >> 2
+MFC0 = lambda rt, rd, sel=0: 0x40000000 | rt << 16 | rd << 11 | sel
+MTC0 = lambda rt, rd, sel=0: 0x40800000 | rt << 16 | rd << 11 | sel
+CACHE = lambda op, base, off: i_(0x2F, base, op, off)
+SYNC = 0x0F
+MOVZ = lambda rd, rs, rt: r_(rs, rt, rd, 0x0A)
+
+
+def image(*funcs):
+    """A flash image with each (offset, [words]) placed."""
+    img = bytearray(0x1000)
+    for off, words in funcs:
+        img[off:off + 4 * len(words)] = struct.pack(">%dI" % len(words), *words)
+    return bytes(img)
+
+
+def hw_base(rt, tmp=1):
+    """rt = 0x9200000001600108 (a Hub register address, written the way the PROM builds one)."""
+    return [lui(rt, 0x9200), DSLL32(rt, rt, 0), lui(tmp, 0x160), i_(0x0D, tmp, tmp, 0x108), OR(rt, rt, tmp)]
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class EngineTests(unittest.TestCase):
+    fns = {0x100: "callee", 0x200: "other", 0x0: "fn_0"}
+
+    def run_fn(self, words, **kw):
+        img = image((0x0, words), (0x100, [JR_RA, NOP]))
+        scn = H.Scenario("t", 0, **kw)
+        return H.run_one(img, scn, self.fns)
+
+    def test_return_and_args(self):
+        t = self.run_fn([ADDU(2, 4, 5), JR_RA, NOP], args=(3, 4))
+        self.assertEqual((t.ret, t.error), (7, None))
+
+    def test_device_accesses_in_order_with_widths(self):
+        w = hw_base(8) + [LW(8, 9, 0), SD(8, 9, 8), li(10, 0x55), SB(8, 10, 0), LD(8, 11, 8), ADDU(2, 9, 11), JR_RA, NOP]
+        t = self.run_fn(w, dev={HW: 0x12345678, HW + 8: [0x1111, 0x2222]})
+        self.assertEqual(t.events, [("DR", HW, 4, 0x12345678), ("DW", HW + 8, 8, 0x12345678),
+                                    ("DW", HW, 1, 0x55), ("DR", HW + 8, 8, 0x1111)])
+        self.assertEqual(t.ret, 0x12345678 + 0x1111)
+
+    def test_unscripted_device_read_returns_zero_and_a_script_repeats_its_last_value(self):
+        w = hw_base(8) + [LW(8, 9, 0), LW(8, 9, 0), LW(8, 9, 0), JR_RA, NOP]
+        t = self.run_fn(w, dev={HW: [1, 2]})
+        self.assertEqual([e[3] for e in t.events], [1, 2, 2])
+
+    def test_sign_extension_comes_from_the_instruction(self):
+        t = self.run_fn(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: 0x80000000})
+        self.assertEqual(t.ret, 0xFFFFFFFF80000000)
+        t = self.run_fn(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: 0x80000000}, ret_bits=32)
+        self.assertEqual(t.ret, 0x80000000)
+
+    def test_ram_stores_are_logged_except_the_own_frame(self):
+        w = [DADDIU(29, 29, -32), SD(29, 4, 8), lui(8, 0x8010), SW(8, 5, 0x40), DADDIU(29, 29, 32), JR_RA, NOP]
+        scn = dict(args=(0xAA, 0xBB), ram=[(0xFFFFFFFF80100000, 0xFFFFFFFF80101000)], out=[(0xFFFFFFFF80100040, 4)])
+        t = self.run_fn(w, **scn)
+        self.assertEqual(t.events, [("W", 0xFFFFFFFF80100040, 4, 0xBB)])
+        self.assertEqual(t.out, [struct.pack(">I", 0xBB)])
+
+    def test_a_store_above_the_frame_window_is_logged(self):
+        t = self.run_fn([SW(29, 4, 0x100), JR_RA, NOP], args=(9,))
+        self.assertEqual([e[:3] for e in t.events], [("W", H.STACK_TOP - 0x1000 + 0x100, 4)])
+
+    def test_stubbed_callee_logs_arguments_and_returns_its_value(self):
+        w = [DADDIU(29, 29, -16), SD(29, 31, 0), JAL(0x100), NOP, ADDU(2, 2, 2), LD(29, 31, 0), JR_RA, DADDIU(29, 29, 16)]
+        t = self.run_fn(w, args=(7, 8), stubs={0x100: H.Stub(ret=[5, 9], args=2, name="callee")})
+        self.assertEqual(t.events, [("CALL", "callee", 7, 8)])
+        self.assertEqual(t.ret, 10)
+
+    def test_branch_likely_nullifies_a_store_in_its_delay_slot(self):
+        # bnel a0, zero, +1 with the store in the delay slot: not taken when a0 is zero, so the store does not run
+        w = hw_base(8) + [li(9, 7), BNEL(4, 0, 1), SW(8, 9, 0), JR_RA, NOP]
+        self.assertEqual(self.run_fn(w, args=(0,)).events, [])
+        self.assertEqual(self.run_fn(w, args=(1,)).events, [("DW", HW, 4, 7)])
+
+    def test_cp0_cache_and_sync_are_logged_and_cp0_reads_are_scripted(self):
+        w = [MFC0(8, 15), MTC0(8, 11), MFC0(9, 11), CACHE(0x14, 8, 0x10), SYNC, ADDU(2, 8, 9), JR_RA, NOP]
+        t = self.run_fn(w, cp0={(15, 0): 0x0F000300})
+        self.assertEqual(t.events, [("MF", 15, 0, 0x0F000300), ("MT", 11, 0, 0x0F000300), ("MF", 11, 0, 0x0F000300),
+                                    ("C", 0x14, 0x0F000310), ("S",)])
+        self.assertEqual(t.ret, 0x1E000600)
+
+    def test_a_cp0_write_does_not_touch_the_emulator_status_register(self):
+        w = [li(8, 0), MTC0(8, 12)] + hw_base(9) + [LW(9, 2, 0), JR_RA, NOP]
+        t = self.run_fn(w, dev={HW: 4})
+        self.assertEqual((t.ret, t.error), (4, None))
+
+    def test_load_linked_store_conditional(self):
+        base = 0xFFFFFFFF80100000
+        w = [lui(8, 0x8010), LL(8, 9, 0), i_(9, 9, 9, 1), SC(8, 9, 0), ADDU(2, 9, 0), JR_RA, NOP]
+        t = self.run_fn(w, ram=[(base, base + 0x1000)], init=[(base, struct.pack(">I", 41))])
+        self.assertEqual(t.ret, 1)
+        self.assertEqual(t.events, [("W", base, 4, 42)])
+
+    def test_conditional_move_runs(self):
+        t = self.run_fn([li(2, 1), MOVZ(2, 4, 5), JR_RA, NOP], args=(9, 0))
+        self.assertEqual(t.ret, 9)
+
+    def test_a_jump_through_the_mapped_alias_lands_in_flash(self):
+        w = [lui(8, 0xC000), DSLL32(8, 8, 0), lui(9, 0x1FC0), i_(0x0D, 9, 9, 0x300), OR(8, 8, 9), r_(8, 0, 0, 8), NOP]
+        img = image((0, w), (0x300, [li(2, 0x77), JR_RA, NOP]))
+        t = H.run_one(img, H.Scenario("t", 0), {0: "fn_0"})
+        self.assertEqual((t.ret, t.error), (0x77, None))
+
+    def test_a_loop_that_never_ends_is_reported(self):
+        t = self.run_fn([BEQ(0, 0, -1), NOP], budget=500)
+        self.assertIn("did not return", t.error)
+
+    def test_compare_names_the_first_differing_event(self):
+        a = H.Trace([("DW", 1, 4, 5)], 0, {}, [], 1, None)
+        b = H.Trace([("DW", 1, 4, 6)], 0, {}, [], 1, None)
+        self.assertIn("event 0", H.compare(a, b)[0])
+        b = H.Trace([("DW", 1, 4, 5), ("S",)], 1, {}, [], 1, None)
+        self.assertEqual(len(H.compare(a, b)), 2)
+
+    def test_check_flags_a_changed_constant_in_the_rebuilt_image(self):
+        stock = image((0, hw_base(8) + [li(9, 7), SW(8, 9, 0), JR_RA, NOP]))
+        ours = image((0, hw_base(8) + [li(9, 8), SW(8, 9, 0), JR_RA, NOP]))
+        scn = H.Scenario("t", 0)
+        out = H.check(scn, stock, ours, {0: "fn_0"}, {0: 0x40})
+        self.assertEqual(out.status, "diverge")
+        self.assertIn("0x7", out.detail[0])
+        self.assertEqual(H.check(scn, stock, stock, {0: "fn_0"}, {0: 0x40}).status, "identical")
+
+
+class PayloadTests(unittest.TestCase):
+    """The scenarios against the user's payload and the rebuilt ELF."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.payload = os.environ.get("IP27PROM_PAYLOAD")
+        cls.elf = os.environ.get("IP27PROM_ELF")
+        if H is None or not (cls.payload and cls.elf and os.path.exists(cls.payload) and os.path.exists(cls.elf)):
+            raise unittest.SkipTest("needs IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (origint/prom/build.sh)")
+        import scenarios
+        cls.scn = scenarios
+        cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"))
+
+    def test_every_scenario_passes_or_is_a_documented_divergence(self):
+        bad = []
+        ran = 0
+        for s in self.scn.ALL:
+            o = self.session.check(s)
+            ran += o.status != "skip"
+            if o.status in ("diverge", "stale", "unreached"):
+                bad.append("%s: %s %s" % (s.name, o.status, "; ".join(o.detail)))
+        self.assertEqual(bad, [])
+        self.assertGreater(ran, 0)
+
+    def test_a_changed_constant_in_a_rebuilt_function_is_caught(self):
+        report = self.session.mutation_report(self.scn.MUTATION_SCENARIOS)
+        self.assertEqual(set(report), set(self.scn.MUTATION_FUNCTIONS) & self.session.rebuilt)
+        self.assertEqual([hex(f) for f, (tried, caught) in report.items() if not caught], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

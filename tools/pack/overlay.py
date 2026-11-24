@@ -11,12 +11,17 @@ jump written at SGI's address (the rest of the range cleared) enters it. Other l
 bits). OUT.bin is the stock payload with those changes; it grows (erased bytes) only to reach the flash tail. A report of what was replaced
 goes to stdout, and OUT.bin.ovf lists the flash ranges of overflow functions with the offset of
 the function each stands for. Nothing of SGI's is read except STOCK.bin.
+
+The PROM sums the bytes of its image when it copies itself to RAM and stops unless the sum is zero modulo
+256 (the image's length is the difference of the two address words at LEN_WORD and START_WORD). If STOCK.bin
+has that property, so does OUT.bin: one byte of an unused, cleared word is set to make up the difference.
 """
 import struct
 import sys
 
 FLASH_MASK = 0xFFFFF
 TAIL_END = 0xE0000      # the environment sectors start here
+LEN_WORD, START_WORD = 0xDD700, 0xDD708     # where the PROM keeps the end and the start address of its image
 
 
 def sections(elf):
@@ -45,6 +50,30 @@ def grow(stock, end):
         stock.extend(b"\xff" * (end - len(stock)))
 
 
+def keep_checksum(stock, orig, cleared, written):
+    """Set one byte so the image sums to zero modulo 256 as `orig` does, over the length its address words
+    give. The byte is the last of the highest word that lies in a cleared function range and holds none
+    of our code. Returns its offset, or None when nothing is needed or `orig` has no such sum."""
+    if len(orig) < START_WORD + 8:
+        return None
+    end, start = (struct.unpack_from(">Q", orig, o)[0] for o in (LEN_WORD, START_WORD))
+    n = end - start
+    if not 0 < n <= len(orig) or sum(orig[:n]) & 0xFF:
+        return None
+    fix = (-sum(stock[:n])) & 0xFF
+    if not fix:
+        return None
+    free = bytearray(n)
+    for ranges, v in ((cleared, 1), (written, 0)):
+        for lo, hi in ranges:
+            free[lo:min(hi, n)] = bytes([v]) * max(0, min(hi, n) - lo)
+    for a in range((n & ~3) - 4, -1, -4):
+        if all(free[a:a + 4]):
+            stock[a + 3] = fix
+            return a + 3
+    raise SystemExit("overlay: no unused word to hold the checksum byte")
+
+
 def function_sizes(path):
     sizes = {}
     for line in open(path):
@@ -65,6 +94,8 @@ def main(argv):
     replaced = []
     overflow = []       # (start, end, function offset) of each overflow function
     later = []
+    orig = bytes(stock)
+    cleared, written = [], []       # flash ranges of replaced functions, and of what we wrote
     for name, addr, data in sections(elf):
         flash = addr & FLASH_MASK
         if ".ovf.fn_" in name:
@@ -93,6 +124,8 @@ def main(argv):
                 stock[off:off + size] = bytes(size)
                 stock[off:off + len(data)] = data
                 replaced.append((fn, len(data), size))
+                cleared.append((off, off + size))
+                written.append((off, off + len(data)))
         elif name.startswith(".rodata"):
             if flash + len(data) > TAIL_END:
                 errors.append("%s: runs past the flash tail" % name)
@@ -100,11 +133,13 @@ def main(argv):
                 grow(stock, flash + len(data))
                 stock[flash:flash + len(data)] = data
                 replaced.append((name, len(data), None))
+                written.append((flash, flash + len(data)))
         else:
             errors.append("%s: not a section the overlay places" % name)
     for name, fn, addr, data in later:
         off, size = sizes[fn]
         stock[off:off + size] = bytes(size)
+        cleared.append((off, off + size))
     for name, fn, addr, data in later:
         off, size = sizes[fn]
         flash = addr & FLASH_MASK
@@ -113,10 +148,12 @@ def main(argv):
         stock[flash:flash + len(data)] = data
         replaced.append((fn, len(data), size))
         overflow.append((flash, flash + len(data), off))
+        written += [(off, off + 8), (flash, flash + len(data))]
     for e in errors:
         print("overlay: " + e, file=sys.stderr)
     if errors:
         return 1
+    fix = keep_checksum(stock, orig, cleared, written)
     open(argv[4], "wb").write(stock)
     with open(argv[4] + ".ovf", "w") as f:       # for the comparer: code in the tail stands for its function
         for lo, hi, off in sorted(overflow):
@@ -124,6 +161,8 @@ def main(argv):
     fns = [r for r in replaced if r[2] is not None]
     print("overlay: %d functions replaced (%d of SGI's bytes cleared, %d written)" %
           (len(fns), sum(r[2] for r in fns), sum(r[1] for r in fns)))
+    if fix is not None:
+        print("overlay: checksum byte set at %#x" % fix)
     return 0
 
 
