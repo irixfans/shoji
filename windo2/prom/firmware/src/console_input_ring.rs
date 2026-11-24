@@ -94,6 +94,13 @@ impl InputRing {
 
 /// The NUL-terminated list of interrupt characters (0x81061788).
 pub static INTERRUPT_CHARS: Global<*const u8> = Global::new(core::ptr::null());
+/// Replace the list's address, returning the old one: what the console ioctl 0x740a does, as stock
+/// keeps the ioctl's word and the list pointer in one place.
+pub fn swap_interrupt_chars(new: u32) -> u32 {
+    let old = *INTERRUPT_CHARS.get() as usize as u32;
+    *INTERRUPT_CHARS.get() = new as usize as *const u8;
+    old
+}
 /// The routine that checks a character against that list; returns non-zero when it consumed it.
 pub static INTERRUPT_CHECK: Global<Option<fn(u8) -> u32>> = Global::new(None);
 /// Non-zero: XOFF does not hold output. Set through the console ioctl of the device layer.
@@ -276,6 +283,15 @@ mod tests {
         assert_eq!(crate::signals::signal_next_pending(), 1);
         *INTERRUPT_CHARS.get() = core::ptr::null();
         assert_eq!(console_interrupt_char(0x03), 0);
+    }
+
+    #[test]
+    fn the_ioctl_swaps_the_interrupt_list_address() {
+        let _guard = crate::signals::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *INTERRUPT_CHARS.get() = core::ptr::null();
+        assert_eq!(swap_interrupt_chars(0x1000), 0);
+        assert_eq!(swap_interrupt_chars(0), 0x1000);
+        assert!(INTERRUPT_CHARS.get().is_null());
     }
 
     #[test]

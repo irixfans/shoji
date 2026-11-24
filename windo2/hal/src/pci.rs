@@ -1,8 +1,5 @@
 //! PCI configuration through the MACE bridge and slot resources (design 3.8).
-use o2hw::{map, rule, Backend};
-
-const CONFIG_ADDRESS: u32 = map::MACE_PCI + 0xcf8;
-const CONFIG_DATA: u32 = map::MACE_PCI + 0xcfc;
+use crate::Backend;
 /// Devices 7 and up have no IDSEL line behind the bridge: the HAL answers for them.
 pub const LAST_DEVICE: u32 = 6;
 pub const NO_DEVICE: u32 = 0xffff_ffff;
@@ -25,16 +22,16 @@ pub fn read32<B: Backend>(b: &mut B, dev: u32, func: u32, reg: u32) -> u32 {
     if dev > LAST_DEVICE || func > 7 {
         return NO_DEVICE;
     }
-    rule::write32(b, CONFIG_ADDRESS, address(dev, func, reg));
-    rule::read32(b, CONFIG_DATA)
+    mace::pci::set_config_address(b, address(dev, func, reg));
+    mace::pci::config_data(b)
 }
 
 pub fn write32<B: Backend>(b: &mut B, dev: u32, func: u32, reg: u32, v: u32) {
     if dev > LAST_DEVICE || func > 7 {
         return;
     }
-    rule::write32(b, CONFIG_ADDRESS, address(dev, func, reg));
-    rule::write32(b, CONFIG_DATA, v);
+    mace::pci::set_config_address(b, address(dev, func, reg));
+    mace::pci::set_config_data(b, v);
 }
 
 pub fn present<B: Backend>(b: &mut B, dev: u32, func: u32) -> bool {
@@ -183,10 +180,12 @@ pub fn resource_list(bus: u32, bars: &[Bar], irq: Option<u32>, out: &mut [u8]) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use o2hw::rec::{Op, Recorder};
+    use crate::testutil::*;
+    use crime::rule::wire32;
+    use mace::pci::{CONFIG_ADDRESS, CONFIG_DATA};
 
-    fn cfg_ops(r: &Recorder) -> std::vec::Vec<(u32, u32)> {
-        r.ops.iter().filter_map(|o| if let Op::Store32(a, v) = o { Some((*a, rule::wire32(*v))) } else { None }).collect()
+    fn cfg_ops(r: &Recorder) -> std::vec::Vec<(u64, u32)> {
+        writes(r, 4).into_iter().map(|(a, v)| (a, wire32(v as u32))).collect()
     }
 
     #[test]
@@ -198,7 +197,7 @@ mod tests {
     #[test]
     fn a_read_writes_the_mechanism_one_address_then_reads_the_data_port() {
         let mut r = Recorder::new();
-        r.set_reg32(CONFIG_DATA, 0x8078_9004);
+        set32(&mut r, CONFIG_DATA, 0x8078_9004);
         assert_eq!(read32(&mut r, 2, 0, 0), 0x8078_9004);
         assert_eq!(cfg_ops(&r), [(CONFIG_ADDRESS, 2 << 11)]);
         read32(&mut r, 1, 3, 0x45);
@@ -218,7 +217,7 @@ mod tests {
     #[test]
     fn byte_reads_pick_their_lane() {
         let mut r = Recorder::new();
-        r.set_reg32(CONFIG_DATA, 0x4433_2211);
+        set32(&mut r, CONFIG_DATA, 0x4433_2211);
         let mut b = [0u8; 3];
         read_bytes(&mut r, 1, 0, 1, &mut b);
         assert_eq!(b, [0x22, 0x33, 0x44]);
@@ -227,7 +226,7 @@ mod tests {
     #[test]
     fn partial_writes_merge_and_the_status_half_is_not_written_back() {
         let mut r = Recorder::new();
-        r.set_reg32(CONFIG_DATA, 0xffff_0000);
+        set32(&mut r, CONFIG_DATA, 0xffff_0000);
         write_bytes(&mut r, 1, 0, COMMAND, &[0x07]);
         let last = *cfg_ops(&r).last().unwrap();
         assert_eq!(last, (CONFIG_DATA, 0x0000_0007));
@@ -235,9 +234,10 @@ mod tests {
 
     /// A device whose BAR0 is a 256-byte I/O window (reset 1) and BAR1 a 4 KiB memory window.
     fn aic(r: &mut Recorder) {
-        // probes read back the size mask; the recorder returns the same for every register, so
-        // test one BAR at a time through `claim` on a tailored recorder
-        r.set_reg32(CONFIG_DATA, 0);
+        // probes read back the size mask; the one data register serves every BAR, so queue the
+        // values for one BAR and let everything else read as zero (writes to it are not kept)
+        set32(r, CONFIG_DATA, 0);
+        r.masked.insert(CONFIG_DATA, (0, 0));
     }
 
     #[test]
@@ -245,8 +245,8 @@ mod tests {
         let mut r = Recorder::new();
         aic(&mut r);
         // BAR0 only: first read old (1), then 0xffffff01 probe, then old again
-        r.queue_raw(32, CONFIG_DATA, rule::wire32(1) as u64); // old BAR0
-        r.queue_raw(32, CONFIG_DATA, rule::wire32(0xffff_ff01) as u64); // probe
+        r.queue(CONFIG_DATA, wire32(1) as u64); // old BAR0
+        r.queue(CONFIG_DATA, wire32(0xffff_ff01) as u64); // probe
         let mut bars = [Bar { kind: Kind::Io, address: 0, len: 0 }; 6];
         let mut a = Allocator::new();
         let n = claim(&mut r, 1, 0, &mut a, &mut bars);

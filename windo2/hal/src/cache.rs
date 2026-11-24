@@ -1,9 +1,10 @@
 //! R5000 cache maintenance (design 3.6, 3.7). The kernel has no CACHE instructions, so
 //! all of it is here. The secondary cache is off: no routine touches it. QEMU is cache
 //! coherent, so a missing flush passes every guest test; the tests below are the defence.
-use o2hw::backend::{cacheop::*, STATUS_QUIET};
-use o2hw::map::KSEG0;
-use o2hw::Backend;
+use crate::Backend;
+use mips_cpu::{cacheop::*, hit_range, quiet, sweep};
+
+const KSEG0: u32 = 0x8000_0000;
 
 pub const PAGE: u32 = 4096;
 /// Virtual window the page routines map the target page into (bits 14:12 carry its colour).
@@ -26,24 +27,6 @@ pub struct Geometry {
 impl Geometry {
     /// R5000: 32 KiB two-way primary caches with 32-byte lines, cached noncoherent (K0 = 3).
     pub const R5000: Geometry = Geometry { d_size: 32 * 1024, d_line: 32, i_size: 32 * 1024, i_line: 32, pte_cache: 3 << 3 };
-}
-
-/// Runs `f` with interrupts off and Status as the cache loops need it.
-fn quiet<B: Backend, R>(b: &mut B, f: impl FnOnce(&mut B) -> R) -> R {
-    let saved = b.status();
-    b.set_status(STATUS_QUIET);
-    let r = f(b);
-    b.set_status(saved);
-    r
-}
-
-fn sweep<B: Backend>(b: &mut B, op: u8, start: u32, len: u32, line: u32) {
-    let mut a = start;
-    let end = start + len;
-    while a < end {
-        b.cache(op, a);
-        a += line;
-    }
 }
 
 /// One pass over the cache size in KSEG0 reaches both ways: the way is address bit 14.
@@ -72,15 +55,9 @@ fn with_page<B: Backend, R>(b: &mut B, g: &Geometry, color: u32, pfn: u32, f: im
         let va = TEMP_VA | color;
         let asid = b.entry_hi() & 0xff;
         let index = b.wired();
-        b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
+        b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0 as u64, lo1 as u64);
         f(b, va)
     })
-}
-
-fn hit_range<B: Backend>(b: &mut B, op: u8, va: u32, len: u32, line: u32) {
-    let start = va & !(line - 1);
-    let end = (va + len + line - 1) & !(line - 1);
-    sweep(b, op, start, end - start, line);
 }
 
 /// Writes back and invalidates `len` bytes at the page's colour address `color`.
@@ -166,7 +143,8 @@ pub fn flush_io_buffers<B: Backend>(b: &mut B, g: &Geometry, buf: &IoBuf, read: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use o2hw::rec::{Op, Recorder};
+    use crate::testutil::*;
+    use mips_cpu::STATUS_QUIET;
 
     const G: Geometry = Geometry::R5000;
 
@@ -217,9 +195,9 @@ mod tests {
         r.wired = 5;
         r.entry_hi = 0x1234_56ab;
         flush_dcache_page(&mut r, &G, 0x7000_2000, 0x1234, PAGE);
-        let tlb: std::vec::Vec<_> = r.ops.iter().filter(|o| matches!(o, Op::Tlb { .. })).collect();
+        let tlb: std::vec::Vec<_> = r.ops.iter().filter(|o| matches!(o, Op::TlbWrite { .. })).collect();
         // colour 0x2000: even page, so EntryLo0 maps it
-        assert_eq!(tlb, [&Op::Tlb { index: 5, hi: 0xfffe_2000 | 0xab, lo0: (0x1234 << 6) | 6 | (3 << 3), lo1: 0 }]);
+        assert_eq!(tlb, [&Op::TlbWrite { index: 5, hi: 0xfffe_2000 | 0xab, mask: 0, lo0: (0x1234 << 6) | 6 | (3 << 3), lo1: 0 }]);
         let c = ops(&r);
         assert_eq!(c.len(), 128);
         assert!(c.iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_D));
@@ -231,7 +209,7 @@ mod tests {
     fn odd_pages_use_entrylo1() {
         let mut r = Recorder::new();
         purge_dcache_page(&mut r, &G, 0x3000, 7, 64);
-        assert!(r.ops.contains(&Op::Tlb { index: 0, hi: 0xfffe_2000, lo0: 0, lo1: (7 << 6) | 6 | (3 << 3) }));
+        assert!(r.ops.contains(&Op::TlbWrite { index: 5, hi: 0xfffe_2000, mask: 0, lo0: 0, lo1: (7 << 6) | 6 | (3 << 3) }));
         assert_eq!(ops(&r), [(HIT_INVALIDATE_D, 0xfffe_3000), (HIT_INVALIDATE_D, 0xfffe_3020)]);
     }
 
@@ -264,11 +242,11 @@ mod tests {
         let c = ops(&r);
         assert_eq!(c.len(), 128);
         assert!(c.iter().all(|&(op, _)| op == CREATE_DIRTY_EXCLUSIVE_D));
-        let stores = r.ops.iter().filter(|o| matches!(o, Op::RamStore32(_, 0))).count();
+        let stores = r.ops.iter().filter(|o| matches!(o, Op::RamStore32 { v: 0, .. })).count();
         assert_eq!(stores, 1024);
         // a line is claimed before its first word is written
-        let first_cache = r.ops.iter().position(|o| matches!(o, Op::Cache(..))).unwrap();
-        let first_store = r.ops.iter().position(|o| matches!(o, Op::RamStore32(..))).unwrap();
+        let first_cache = r.ops.iter().position(|o| matches!(o, Op::Cache { .. })).unwrap();
+        let first_store = r.ops.iter().position(|o| matches!(o, Op::RamStore32 { .. })).unwrap();
         assert!(first_cache < first_store);
     }
 
@@ -337,6 +315,6 @@ mod tests {
         let c = ops(&r);
         assert_eq!(c.iter().filter(|&&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_D).count(), 1024);
         assert_eq!(c.iter().filter(|&&(op, _)| op == INDEX_INVALIDATE_I).count(), 1024);
-        assert!(!r.ops.iter().any(|o| matches!(o, Op::Tlb { .. })));
+        assert!(!r.ops.iter().any(|o| matches!(o, Op::TlbWrite { .. })));
     }
 }

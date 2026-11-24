@@ -8,6 +8,8 @@ description = "NDIS 3.0 miniport (seeq8003.sys) for the Seeq 8003 behind the Ind
 crate-type = ["rlib"]
 
 [dependencies]
-ip22hw = { path = "../../crates/ip22hw" }
+hpc3 = { path = "../../crates/hpc3" }
+mmio = { path = "../../crates/mmio", default-features = false }
+seeq8003 = { path = "../../crates/seeq8003" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }

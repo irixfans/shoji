@@ -27,12 +27,8 @@ skipn 1567017 1567026
 skipn 1567051 1567059
 skipn 1567070 1567112
 skipn 1567117 1705376
-skipn 1705873 1705876
-skipn 1706264 1706643
-skipn 1708010 1708010
-skipn 1708042 1708098
-skipn 1708125 1708125
-skipn 1708151 1708477
+skipn 1706284 1706350
+skipn 1708175 1708477
 skipn 1709821 1709884
 # By hand: stock's SCSI attach code (scsi-adaptec, not rebuilt) calls the PCI configuration routines, which
 # skipwin counts as rebuilt code. Drop these lines when scsi-adaptec is rebuilt.

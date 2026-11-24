@@ -10,3 +10,6 @@ default = ["kx"]
 kx = []
 # The recording backend, for host tests.
 rec = []
+
+[dependencies]
+mips-cpu = { path = "../mips-cpu" }

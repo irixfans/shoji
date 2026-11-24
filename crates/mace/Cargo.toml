@@ -2,10 +2,11 @@
 name = "mace"
 version = "0.0.0"
 edition = "2021"
-description = "The O2's MACE: its PS/2 keyboard and mouse ports (the rest of the chip is still in o2hw)"
+description = "The O2's MACE: the PCI bridge, the ISA interrupt block, the byte-wide devices and the PS/2 keyboard and mouse ports"
 
 [dependencies]
 mmio = { path = "../mmio", default-features = false }
+crime = { path = "../crime" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", default-features = false, features = ["rec"] }

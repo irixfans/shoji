@@ -1,6 +1,6 @@
 #!/bin/sh
-# usage: build.sh BOARD OUTDIR   BOARD is ip27 or ip22. Builds the NT ARC stage for that machine
-# into OUTDIR, in the toolchain image. ip27 gives flash-ip27.bin, a raw image from the reset vector.
+# usage: build.sh BOARD OUTDIR   BOARD is ip27, ip35 or ip22. Builds the NT ARC stage for that machine
+# into OUTDIR, in the toolchain image. ip27 and ip35 give flash-BOARD.bin, a raw image from the reset vector.
 # ip22 gives layer-ip22.bin (the little-endian image the PROM's hook enters, at physical 0x20000)
 # and stub.elf (the big-endian program the stock PROM loads, from devarc/stub with its `ntarc`
 # feature), and prom-patch.txt, the hook's load-time patch of the PROM (devarc's, unchanged).

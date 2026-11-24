@@ -4,7 +4,7 @@ use crate::cache;
 use crate::clock::{self, Calibration};
 use crate::console;
 use crate::irq;
-use crate::pci::Windows;
+use bridge::pci::Windows;
 use crate::platform::{Platform, HUB_WIDGET_AUTO};
 use hub::pi;
 use mmio::Backend;

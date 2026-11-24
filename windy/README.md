@@ -9,8 +9,7 @@ drivers NT needs. All Rust, `no_std`, built with the toolchain in `tools/toolcha
 
 The Indy's drivers (`wd33c93.sys`, `seeq8003.sys`, `newport.sys`) are in [`drivers`](../drivers/README.md).
 
-Shared with the other ports: `crates/ip22hw` (every register access, CACHE and coprocessor 0
-operation, and the chip logic, with a recording backend), `crates/hal-common` (export list, IRQL
+Shared with the other ports: `crates/ip22hw` (the `Hw` trait with its hardware and recording backends), `crates/mips-cpu` (CACHE, coprocessor 0 and the wired TLB loops), the chip crates (`hpc3`, `wd33c93`, `seeq8003`, `newport`, `eeprom`, `mc`, `ioc2`, `ds1386`), `crates/hal-common` (export list, IRQL
 tables, clock arithmetic, target-only helpers) and `crates/nt-bindings` (DDK structures, generated at
 build time).
 

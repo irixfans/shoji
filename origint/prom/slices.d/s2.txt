@@ -1,0 +1,56 @@
+Slice 2: from the end of the banner line to the DONE after "Copying PROM code to memory", on QEMU origin200 with one processor.
+
+Inputs
+  PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
+  QEMU            sgi-origami d48d8dabc8b, build-fast
+  Launcher         the pc-trace dev mode from an earlier change and 4622 (tools/launcher run prom)
+  Stop text       'Copying PROM code to memory ...............\t\tDONE' (s2.env); the tabs are the console's bytes
+  Cap             12,000,000 records; the stop fires at record 4,830,142, so the cap never binds
+
+Stock captures (two runs with the same settings, byte compared)
+  stock-a, stock-b  trace.jsonl identical (cmp exit 0), sha256 bf6b922f492cd94dba53bc373a40ccdc178f1afc685ecc5683fee7b0a1c03c6a (both, and the run from s2.env)
+  records           4,830,142 (the end record's n; 4,830,144 lines with header and end)
+  trace size        733,284,591 bytes
+  normalised lines  499,381 (promtrace.py norm); the banner slice's trace gives 264,211 lines, the trial's count 264,171
+  console bytes     200 (the UART transmit writes in the trace, from the banner's 80 onward); the console log file
+                    keeps a few bytes printed after the stop and differs by run (230 bytes in stock-a and stock-b,
+                    185 in the run from s2.env), so the comparer reads the trace, not that file
+  RAM stores        1,608,655 in the trace; 1,335,954 of them from four functions at 0x0fed8, 0x10234, 0x103c0, 0x1088c
+  wall time         capture 75 s (stock-a), 91 s (stock-b), 76 s (run from s2.env); banner capture 78 s
+
+Reproduction from the committed env file
+  The run from s2.env matches stock-a: the trace is identical (cmp exit 0). Its console log differs only in the
+  tail after the stop, as above.
+
+Trials
+  banner slice, old defaults (STOCK_TRACE = the banner capture, 2,942,547 records)
+    requests: identical, 264171; ram stores: identical, 664 records after the divergence list; console: identical, 80 bytes
+    wall time 211 s, including the crate build
+  slice 2, the committed env file, on the banner's 205 rebuilt functions
+    stalls at the copy check. The first RAM divergence is at record 286,463, the copy of the PROM's own code into
+    RAM. The PROM then sums the copied bytes; the rebuilt image's sum has the low byte 0xe3, where the stock image's
+    sum has 0x00, so the PROM prints "PROM checksum is incorrect" and "PROM copy to memory failed" and never reaches
+    the stop text. The first request divergence (499,291) follows from that path.
+    wall time 530 s, including the crate build and the wait for the idle limit.
+  Sums of the first 0xdddd0 bytes of the flash file: stock 0x526d900 (low byte 0x00), rebuilt image 0x51d1fe3 (low
+  byte 0xe3). The PROM printed sum=0x51d20e3 for its copy, 0x100 more than the file sum; not explained.
+  Open decision: the copied code always differs from SGI's bytes wherever a rebuilt function lies in the copied
+  range, so this slice cannot pass with any rebuilt function there, and the checksum byte needs a choice (a
+  byte fixed up by the packer, a skip window over the copy, or a stop before the copy). Not decided here.
+
+Memory test
+  The test is not a tens-of-millions problem: 1.6 million RAM stores and 4.8 million records in total. The functions
+  it runs (none rebuilt) sit in the range between pk_d's two parts, 0x0adcc to 0x12820, which no package covers:
+  0x0fed8, 0x10234, 0x103c0, 0x1088c, 0x10d78. The function at 0x05668 makes 113,600 RAM stores and 113,600 writes to
+  the backdoor directory device. No cut is proposed here.
+
+Coverage (executed.d/s2.txt, cumulative from reset)
+  3,073 blocks (banner: 2,365); 258 functions executed (banner: 208); 50 of them first run in this slice, none rebuilt.
+  205 of the 258 are rebuilt (banner's 205); 53 are not (see python3 -I tools/modmap.py --unrebuilt s2).
+
+functions.txt
+  No correction. Three checks found no start the table misses: block starts after a return that are not function
+  starts (all six are branch targets inside an entry); bal or jal targets outside the table (four are bal
+  return-address captures at +0x10 of 0x30-byte dispatch entries, not functions; the fifth, 0x9f730, is outside
+  the slice's blocks); and frame set-ups in the middle of an entry (each follows a lookup in the same entry, and
+  no branch or call reaches it).

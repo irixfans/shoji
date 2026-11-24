@@ -5,9 +5,7 @@
 use super::sim::script;
 use super::*;
 use crate::config_tree_core::ext::{reset, take_log, with};
-use std::sync::Mutex;
-
-static SERIAL: Mutex<()> = Mutex::new(());
+use crate::signals::TEST_LOCK as SERIAL;
 
 const STOCK: &str = include_str!("../../tests/loader_elf32_stock.txt");
 

@@ -1,0 +1,184 @@
+//! Decoding of the errors the HAL reports (design 4.2 step 3): the Hub processor-interface
+//! error registers for bus errors and Cause IP6, and CacheErr for a cache error. Pure functions;
+//! the printing and the bug check are the callers'.
+use core::fmt::{self, Write};
+
+/// `PI_ERR_STATUS0` (processor A at `0x430`, clearing read at `0x438`; processor B at `0x450` and
+/// `0x458`): bit 63 valid, 62 overrun, 61:25 failing address, 24:17 message command, 5:3
+/// request number, 2:0 error type (Hub datasheet, hub-processor-interface). The names of the
+/// type codes are not established, so the number is reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PiError {
+    pub overrun: bool,
+    pub address: u64,
+    pub command: u8,
+    pub request: u8,
+    pub kind: u8,
+}
+
+pub fn decode_pi_status0(v: u64) -> Option<PiError> {
+    (v >> 63 != 0).then(|| PiError {
+        overrun: v >> 62 & 1 != 0,
+        address: (v >> 25) & ((1 << 37) - 1),
+        command: (v >> 17) as u8,
+        request: (v >> 3) as u8 & 7,
+        kind: v as u8 & 7,
+    })
+}
+
+pub fn pi_status0_reg(cpu: u8) -> u64 {
+    if cpu == 0 { 0x430 } else { 0x450 }
+}
+
+/// Offset of the clearing alias of `PI_ERR_STATUS0`: a read clears the register.
+pub fn pi_status0_clear_reg(cpu: u8) -> u64 {
+    pi_status0_reg(cpu) + 8
+}
+
+pub const PI_ERR_INT_PEND: u64 = 0x400;
+
+pub struct Text {
+    buf: [u8; 160],
+    len: usize,
+}
+
+impl Text {
+    pub fn new() -> Text {
+        Text { buf: [0; 160], len: 0 }
+    }
+    pub fn bytes(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Write for Text {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let n = s.len().min(self.buf.len() - self.len);
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        if n == s.len() { Ok(()) } else { Err(fmt::Error) }
+    }
+}
+
+pub fn describe_pi(pending: u64, status0: u64) -> Text {
+    let mut t = Text::new();
+    match decode_pi_status0(status0) {
+        Some(e) => {
+            let _ = write!(
+                t,
+                "HAL: Hub error pending {:#x}: address {:#x}, command {:#x}, request {}, type {}{}\n",
+                pending, e.address, e.command, e.request, e.kind, if e.overrun { ", overrun" } else { "" }
+            );
+        }
+        None => {
+            let _ = write!(t, "HAL: Hub error pending {:#x}: no error status latched\n", pending);
+        }
+    }
+    t
+}
+
+/// What `CacheErr` says failed: bits 31:30 select the structure (NEC's HAL reads them this way:
+/// 0 primary instruction, 1 primary data, 2 secondary, 3 system interface).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheSource {
+    PrimaryI,
+    PrimaryD,
+    Secondary,
+    SystemInterface,
+}
+
+pub fn cache_source(cache_err: u32) -> CacheSource {
+    match cache_err >> 30 {
+        0 => CacheSource::PrimaryI,
+        1 => CacheSource::PrimaryD,
+        2 => CacheSource::Secondary,
+        _ => CacheSource::SystemInterface,
+    }
+}
+
+/// The state the cache-error vector saves before anything cached runs.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct CacheErrState {
+    pub error_epc: u64,
+    pub cache_err: u64,
+    pub err_ctl: u64,
+    pub tag_lo: u64,
+    pub config: u64,
+    pub prid: u64,
+    pub status: u64,
+    pub cause: u64,
+}
+
+pub fn describe_cache(s: &CacheErrState) -> Text {
+    let mut t = Text::new();
+    let src = match cache_source(s.cache_err as u32) {
+        CacheSource::PrimaryI => "primary instruction cache",
+        CacheSource::PrimaryD => "primary data cache",
+        CacheSource::Secondary => "secondary cache",
+        CacheSource::SystemInterface => "system interface",
+    };
+    let _ = write!(
+        t,
+        "HAL: cache error in {}: CacheErr {:#x} ErrCtl {:#x} ErrorEPC {:#x} TagLo {:#x}\n",
+        src, s.cache_err, s.err_ctl, s.error_epc, s.tag_lo
+    );
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::string::String;
+
+    fn text(t: &Text) -> String {
+        String::from_utf8(t.bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_status_with_the_valid_bit_decodes_every_field() {
+        let v = 1u64 << 63 | 1 << 62 | 0x1234_5678u64 << 25 | 0xa5 << 17 | 5 << 3 | 3;
+        let e = decode_pi_status0(v).unwrap();
+        assert_eq!(e, PiError { overrun: true, address: 0x1234_5678, command: 0xa5, request: 5, kind: 3 });
+    }
+
+    #[test]
+    fn a_status_without_the_valid_bit_is_no_error() {
+        assert_eq!(decode_pi_status0(0x0fff_ffff_ffff_ffff), None);
+    }
+
+    #[test]
+    fn processor_b_has_its_own_registers() {
+        assert_eq!((pi_status0_reg(0), pi_status0_clear_reg(0)), (0x430, 0x438));
+        assert_eq!((pi_status0_reg(1), pi_status0_clear_reg(1)), (0x450, 0x458));
+    }
+
+    #[test]
+    fn the_hub_message_names_the_address_and_type() {
+        let v = 1u64 << 63 | 0x4000u64 << 25 | 2;
+        let s = text(&describe_pi(0x10, v));
+        assert_eq!(s, "HAL: Hub error pending 0x10: address 0x4000, command 0x0, request 0, type 2\n");
+        assert!(text(&describe_pi(0x10, 0)).contains("no error status latched"));
+    }
+
+    #[test]
+    fn cache_err_bits_31_30_pick_the_structure() {
+        assert_eq!(cache_source(0x0000_0000), CacheSource::PrimaryI);
+        assert_eq!(cache_source(0x4000_0000), CacheSource::PrimaryD);
+        assert_eq!(cache_source(0x8000_0000), CacheSource::Secondary);
+        assert_eq!(cache_source(0xc000_0000), CacheSource::SystemInterface);
+    }
+
+    #[test]
+    fn the_cache_message_carries_the_saved_registers() {
+        let s = CacheErrState { cache_err: 0x4000_0123, err_ctl: 7, error_epc: 0x8001_0000, ..Default::default() };
+        let m = text(&describe_cache(&s));
+        assert!(m.starts_with("HAL: cache error in primary data cache: CacheErr 0x40000123 ErrCtl 0x7 ErrorEPC 0x80010000"));
+    }
+}

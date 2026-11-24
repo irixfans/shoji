@@ -1,0 +1,1 @@
+ramown 0x0 0x78000 stores through sp write the storing function's own frame

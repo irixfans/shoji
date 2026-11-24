@@ -71,6 +71,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eeprom"
+version = "0.0.0"
+dependencies = [
+ "mc",
+ "mips-cpu",
+ "mmio",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -87,17 +96,29 @@ name = "hal"
 version = "0.0.0"
 dependencies = [
  "ds1386",
+ "eeprom",
  "hal-common",
+ "hpc3",
  "ioc2",
  "ip22hw",
  "mc",
+ "mips-cpu",
  "mmio",
+ "newport",
  "nt-bindings",
+ "ntarc",
 ]
 
 [[package]]
 name = "hal-common"
 version = "0.0.0"
+
+[[package]]
+name = "hpc3"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "ioc2"
@@ -113,7 +134,9 @@ dependencies = [
  "ds1386",
  "ioc2",
  "mc",
+ "mips-cpu",
  "mmio",
+ "newport",
 ]
 
 [[package]]
@@ -167,8 +190,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
 name = "mmio"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
+
+[[package]]
+name = "newport"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "nom"
@@ -186,6 +223,10 @@ version = "0.0.0"
 dependencies = [
  "bindgen",
 ]
+
+[[package]]
+name = "ntarc"
+version = "0.0.0"
 
 [[package]]
 name = "prettyplease"

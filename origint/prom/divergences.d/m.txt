@@ -1,13 +1,6 @@
-ram 0x1031a0 0x1031a8 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x1031d8 0x1031f0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103220 0x103228 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103258 0x103270 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103288 0x1032b0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103308 0x103330 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x1037c0 0x1037c8 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103870 0x103878 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103888 0x103890 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x1038a8 0x1038b0 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x1038d0 0x103930 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103948 0x103960 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
-ram 0x103980 0x103b60 callee-saved registers and frame slots of the rebuilt functions and of the routines they call
+ramstk 0x57e78 0x580e8 0x103000 0x104000 fn_57e78: ours stores a local through a pointer where SGI uses sp
+ramstk 0x580e8 0x581b4 0x103000 0x104000 fn_580e8: ours stores locals through computed pointers where SGI uses sp
+ramstk 0x582e8 0x583b8 0x103000 0x104000 fn_582e8: ours stores locals through computed pointers where SGI uses sp
+ramstk 0x58438 0x5847c 0x103000 0x104000 fn_58438: ours stores a local through a pointer where SGI uses sp
+ramstk 0x5862c 0x5878c 0x103000 0x104000 fn_5862c: ours stores locals through computed pointers where SGI uses sp
+ramstk 0x58b60 0x58c3c 0x103000 0x104000 fn_58b60: ours stores locals through computed pointers where SGI uses sp

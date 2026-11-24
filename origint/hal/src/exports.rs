@@ -5,13 +5,15 @@
 use crate::cache::{self, Geometry, IoBuf};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
-use crate::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
+use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
-use crate::{clock, console, dma, entry, irq, reset, rtc, wired};
+use crate::{clock, console, dma, entry, irq, reset, rtc};
+use mips_cpu::wired;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
+use mips_cpu::Cp0;
 use mmio::Mmio;
-use mmio::{Backend, Io};
+use mmio::Io;
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;
@@ -514,7 +516,7 @@ unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, 
         return 0;
     }
     let s = st();
-    let p = s.platform;
+    let p = s.platform.slots();
     let n = at_high(|| {
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
@@ -562,7 +564,7 @@ pub unsafe extern "C" fn HalAssignSlotResources(
         return STATUS_INVALID_PARAMETER;
     }
     let s = st();
-    let p = s.platform;
+    let p = s.platform.slots();
     let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, &mut s.io_packer, &mut s.mem_packer, slot));
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {

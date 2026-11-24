@@ -1,20 +1,12 @@
-//! O2 register access. Nothing else in windo2 issues an MMIO load or store.
-//! `Backend` is the raw access, `Mmio` the hardware, `Recorder` the host-test double.
+//! The O2's hardware backend: device registers through KSEG1 (the chips are in `crime` and `mace`),
+//! and the R5000's CACHE, coprocessor 0 and TLB operations through hand-written assembly.
 #![no_std]
 #![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
-
-#[cfg(any(test, feature = "rec"))]
-extern crate std;
-
-pub mod backend;
-pub mod map;
-pub mod rule;
 
 #[cfg(target_arch = "mips")]
 mod asm;
 #[cfg(target_arch = "mips")]
-pub mod mmio;
-#[cfg(any(test, feature = "rec"))]
-pub mod rec;
+mod mmio;
 
-pub use backend::Backend;
+#[cfg(target_arch = "mips")]
+pub use mmio::Mmio;

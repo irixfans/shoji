@@ -3,26 +3,9 @@
 version = 4
 
 [[package]]
-name = "ds1386"
+name = "hpc3"
 version = "0.0.0"
 dependencies = [
- "mmio",
-]
-
-[[package]]
-name = "ioc2"
-version = "0.0.0"
-dependencies = [
- "mmio",
-]
-
-[[package]]
-name = "ip22hw"
-version = "0.0.0"
-dependencies = [
- "ds1386",
- "ioc2",
- "mc",
  "mmio",
 ]
 
@@ -34,15 +17,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "mc"
+name = "mips-cpu"
 version = "0.0.0"
-dependencies = [
- "mmio",
-]
 
 [[package]]
 name = "mmio"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
 
 [[package]]
 name = "ntarc"
@@ -52,8 +35,17 @@ version = "0.0.0"
 name = "ntarc-stage"
 version = "0.0.0"
 dependencies = [
- "ip22hw",
+ "hpc3",
  "m48t35",
  "mmio",
  "ntarc",
+ "wd33c93",
+]
+
+[[package]]
+name = "wd33c93"
+version = "0.0.0"
+dependencies = [
+ "hpc3",
+ "mmio",
 ]

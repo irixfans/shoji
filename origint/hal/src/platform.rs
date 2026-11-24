@@ -68,6 +68,19 @@ impl Platform {
     }
 }
 
+impl Platform {
+    /// The Bridge's slots as the PCI code sees them. The Origin 200's slot 3 holds a placeholder.
+    pub fn slots(&self) -> bridge::pci::Slots {
+        bridge::pci::Slots {
+            widget: self.bridge_widget,
+            present: self.pci_present,
+            skip: (self.board == Board::Origin200).then_some(3),
+            ioc3_device: self.ioc3_device,
+            ioc3_pin: self.ioc3_pin,
+        }
+    }
+}
+
 /// `CmResourceTypeDeviceSpecific` in a `CM_PARTIAL_RESOURCE_DESCRIPTOR`.
 const DEVICE_SPECIFIC: u8 = 5;
 

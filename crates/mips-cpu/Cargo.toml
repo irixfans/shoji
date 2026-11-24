@@ -1,0 +1,5 @@
+[package]
+name = "mips-cpu"
+version = "0.0.0"
+edition = "2021"
+description = "What the HALs ask of a MIPS CPU: coprocessor 0 and CACHE operations, the loops built on them and the wired TLB entries, for the R4000 class and the R10000 family"

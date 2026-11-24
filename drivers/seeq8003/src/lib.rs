@@ -1,5 +1,5 @@
 //! NDIS 3.0 miniport for the Seeq 8003 behind the Indy's HPC3 Ethernet DMA. The
-//! ring, interrupt and request logic is in `ip22hw`; this is the NDIS glue. The
+//! ring, interrupt and request logic is in `seeq8003` and `hpc3`; this is the NDIS glue. The
 //! rings are uncached shared memory, so nothing is flushed; send copies and
 //! completes at once, receive indicates from the ring buffer. One adapter.
 #![no_std]
@@ -10,10 +10,11 @@ use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
 use core::ptr::{self, addr_of_mut};
 
-use ip22hw::backend::{Backend, Layout, Regs};
-use ip22hw::enet::{self, Block, Nic, Rx, Shared, HEADER, MAX_FRAME, SHARED_BYTES};
-use ip22hw::enet_cfg;
-use ip22hw::enet_info::{self as info, Adapter as InfoAdapter, Consts, Oid, Reply, Set, SetError, Settings};
+use hpc3::{Layout, Regs};
+use mmio::Block as RegBlock;
+use seeq8003::enet::{self, Block, Nic, Rx, Shared, HEADER, MAX_FRAME, SHARED_BYTES};
+use seeq8003::enet_cfg;
+use seeq8003::enet_info::{self as info, Adapter as InfoAdapter, Consts, Oid, Reply, Set, SetError, Settings};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
 
@@ -23,7 +24,7 @@ mod abi;
 const CHANNELS: (u32, u32) = (0x1fb9_4000, 0x4000);
 const CHIP: (u32, u32) = (0x1fbd_4000, 0x100);
 const IRQ: (u32, u32) = (0, 3);
-/// HPC3 offsets the windows start at, for `Backend`'s block-relative offsets.
+/// HPC3 offsets the windows start at, for `RegBlock`'s block-relative offsets.
 const CHANNELS_BASE: u32 = Layout::ENET.dma;
 const CHIP_BASE: u32 = Layout::ENET.wd;
 
@@ -90,7 +91,7 @@ impl NtBackend {
     }
 }
 
-impl Backend for NtBackend {
+impl RegBlock for NtBackend {
     fn read8(&mut self, off: u32) -> u8 {
         unsafe { self.at(off).read_volatile() }
     }
@@ -581,7 +582,7 @@ fn panic(_: &PanicInfo) -> ! {
     loop {}
 }
 
-// The ip22hw constants that stand for DDK values must agree with the DDK.
+// The seeq8003 constants that stand for DDK values must agree with the DDK.
 const _: () = {
     assert!(enet::filter::DIRECTED == nd::NDIS_PACKET_TYPE_DIRECTED);
     assert!(enet::filter::MULTICAST == nd::NDIS_PACKET_TYPE_MULTICAST);

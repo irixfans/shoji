@@ -1,5 +1,6 @@
 //! The hardware backend.
 use crate::{Backend, Io};
+use mips_cpu::{Cache, Cp0, Tlb64};
 
 extern "C" {
     fn mmio_io_rd8(lo: u32, hi: u32) -> u64;
@@ -20,6 +21,7 @@ extern "C" {
     fn mmio_mfc0_cause() -> u32;
     fn mmio_mfc0_wired() -> u32;
     fn mmio_mtc0_wired(v: u32);
+    fn mmio_mtc0_framemask(v: u32);
     fn mmio_mfc0_entryhi() -> u32;
     fn mmio_mfc0_count() -> u32;
     fn mmio_mtc0_count(v: u32);
@@ -74,8 +76,23 @@ impl Backend for Mmio {
     fn ram_load32(&mut self, addr: u32) -> u32 {
         unsafe { mmio_ram_lw(addr) }
     }
+    fn nops(&mut self, n: u32) {
+        unsafe { mmio_nops(n) }
+    }
+    fn cause(&mut self) -> u32 {
+        unsafe { mmio_mfc0_cause() }
+    }
+    fn set_count(&mut self, v: u32) {
+        unsafe { mmio_mtc0_count(v) }
+    }
+    fn set_frame_mask(&mut self, v: u32) {
+        unsafe { mmio_mtc0_framemask(v) }
+    }
+}
+
+impl Cache for Mmio {
     fn cache(&mut self, op: u8, addr: u32) {
-        use crate::cacheop::*;
+        use mips_cpu::cacheop::*;
         unsafe {
             match op {
                 INDEX_INVALIDATE_I => mmio_cache_00(addr),
@@ -90,9 +107,9 @@ impl Backend for Mmio {
             }
         }
     }
-    fn nops(&mut self, n: u32) {
-        unsafe { mmio_nops(n) }
-    }
+}
+
+impl Cp0 for Mmio {
     fn status(&mut self) -> u32 {
         unsafe { mmio_mfc0_status() }
     }
@@ -101,9 +118,6 @@ impl Backend for Mmio {
     }
     fn prid(&mut self) -> u32 {
         unsafe { mmio_mfc0_prid() }
-    }
-    fn cause(&mut self) -> u32 {
-        unsafe { mmio_mfc0_cause() }
     }
     fn wired(&mut self) -> u32 {
         unsafe { mmio_mfc0_wired() }
@@ -114,17 +128,17 @@ impl Backend for Mmio {
     fn entry_hi(&mut self) -> u32 {
         unsafe { mmio_mfc0_entryhi() }
     }
-    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
-        let lo = [lo0, lo1];
-        unsafe { mmio_tlbwi(index, hi, lo.as_ptr(), mask) }
-    }
     fn count(&mut self) -> u32 {
         unsafe { mmio_mfc0_count() }
     }
-    fn set_count(&mut self, v: u32) {
-        unsafe { mmio_mtc0_count(v) }
-    }
     fn set_compare(&mut self, v: u32) {
         unsafe { mmio_mtc0_compare(v) }
+    }
+}
+
+impl Tlb64 for Mmio {
+    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
+        let lo = [lo0, lo1];
+        unsafe { mmio_tlbwi(index, hi, lo.as_ptr(), mask) }
     }
 }

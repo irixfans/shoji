@@ -1,5 +1,5 @@
 //! ScsiPort miniport for the WD33C93A behind the Indy's HPC3. The controller
-//! logic is in `ip22hw`; this crate is the NT glue: the entry points ScsiPort calls,
+//! logic is in `wd33c93` and `hpc3`; this crate is the NT glue: the entry points ScsiPort calls,
 //! the register window, and the SRB to request mapping.
 //!
 //! Cache handling for data buffers is left to ScsiPort and the HAL: the adapter
@@ -17,9 +17,10 @@ use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
 use core::ptr;
 
-use ip22hw::backend::{Backend, Layout, Regs};
-use ip22hw::dma::{self, Desc};
-use ip22hw::scsi::{Completion, Config, Controller, Dir, Failure, Irq, Request};
+use hpc3::dma::{self, Desc};
+use hpc3::{Layout, Regs};
+use mmio::Block;
+use wd33c93::controller::{Completion, Config, Controller, Dir, Failure, Irq, Request};
 use nt_bindings::scsiport as sp;
 
 mod abi;
@@ -59,7 +60,7 @@ impl NtBackend {
     }
 }
 
-impl Backend for NtBackend {
+impl Block for NtBackend {
     fn read8(&mut self, off: u32) -> u8 {
         unsafe { sp::ScsiPortReadRegisterUchar(self.at(off)) }
     }

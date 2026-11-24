@@ -6,12 +6,7 @@ const PCI_BUS: u32 = 5;
 const SPACE_MEMORY: u32 = 0;
 const SPACE_IO: u32 = 1;
 
-/// PCI I/O window: 32 MiB at physical 0x1800_0000. The model reverses bytes within each aligned
-/// word (port a^3), so stock miniports' natural-address port reads need its little-endian lane mode.
-const PCI_IO_BASE: u64 = 0x1800_0000;
-const PCI_IO_SIZE: u64 = 32 << 20;
-/// PCI memory above 0x8000_0000 is reached through the high window: CPU = PCI + 2^33.
-const PCI_MEM_HIGH_BASE: u64 = 0x2_0000_0000;
+use mace::pci::{IO_BASE as PCI_IO_BASE, IO_SIZE as PCI_IO_SIZE, MEM_HIGH_BASE as PCI_MEM_HIGH_BASE};
 
 /// Returns the CPU physical address and the address space it is in, or `None` for a bus
 /// or range the O2 does not have.
@@ -35,7 +30,7 @@ pub fn kseg0_of(kseg1: u32) -> u32 {
 
 /// The physical address behind a KSEG0 or KSEG1 address.
 pub fn kseg_phys(addr: u32) -> u64 {
-    (addr & 0x1fff_ffff) as u64
+    (addr & (u32::MAX >> 3)) as u64
 }
 
 /// A bus-master address for RAM at `phys` (below 256 MiB): physical plus the DMA view.
@@ -82,7 +77,7 @@ mod tests {
     #[test]
     fn a_bus_master_address_is_the_ram_offset_in_the_view_that_keeps_byte_addresses() {
         // measured on the model: through 0x4000_0000 a byte read of a^0 returned byte a^3
-        assert_eq!(dma_logical(0x0241_1b00, o2hw::rule::PCI_DMA_VIEW_BASE), 0x0241_1b00);
+        assert_eq!(dma_logical(0x0241_1b00, mace::pci::DMA_VIEW_BASE), 0x0241_1b00);
     }
 
     #[test]

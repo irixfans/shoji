@@ -1,0 +1,39 @@
+# net-stack: the network stack: the Ethernet device entry, sockets, mbufs, UDP, IP and ARP. START END ITEM [note]; the format is
+# console.txt's. Nothing in the build calls the routines but the start-up pair (mbuf_init, net_clear_state), so the linker drops the
+# rest and the items are `~`: the support line lets them become symbols once the Ethernet installer and the loaders call them.
+# arp_cache_clear and arp_cache_alloc are ARP routines the module map first placed in disk-dksc.
+0x81020450 0x810204d8 ~net_stack::net_init
+0x810204d8 0x81020518 ~net_stack::find_free_interface
+0x81020518 0x81020608 ~net_stack::probe_interfaces
+0x81020608 0x8102072c ~net_stack::net_open
+0x8102072c 0x8102078c ~net_stack::net_poll
+0x8102078c 0x810209bc ~net_stack::ifstrategy,~net_stack::strategy_bound    the bound-socket part is a helper in the Rust
+0x810209bc 0x81020a0c ~net_stack::net_read_status
+0x81020a0c 0x81020b54 ~net_stack::net_ioctl
+0x81020b54 0x81020bf0 ~net_stack::net_close
+0x81020bf0 0x81020c9c ~net_stack::format_mac
+0x81020c9c 0x81020d5c ~net_stack::net_driver_dispatch    the device entry the Ethernet installer registers
+0x81020d60 0x81020d88 ~net_stack::net_clear_state
+0x81020d88 0x81020e08 ~net_stack::socket_bind
+0x81020e08 0x81020e6c ~net_stack::socket_find
+0x81020e6c 0x81020f1c ~net_stack::free_socket
+0x81020f1c 0x81020fd4 ~net_stack::socket_enqueue
+0x81020fd4 0x81020ff0 ~net_stack::socket_dequeue
+0x81020ff0 0x81021200 ~net_stack::ip_input,~net_stack::drop_packet
+0x81021200 0x81021350 ~net_stack::ip_output
+0x81021350 0x81021520 ~net_stack::udp_input
+0x81021520 0x810216f0 ~net_stack::udp_output
+0x810216f0 0x810217bc ~net_stack::in_cksum
+0x810217bc 0x810217f0 ~net_stack::drop_reason
+0x810251d0 0x810251ec ~net_stack::mbuf_init
+0x810251ec 0x81025314 ~net_stack::mbuf_alloc
+0x81025314 0x810253e4 ~net_stack::mbuf_free
+0x81026830 0x8102685c ~net_stack::arp_init
+0x8102685c 0x810268c8 ~net_stack::arp_flush
+0x810268c8 0x810268f0 ~net_stack::arp_timeout    the signal handler of the ARP wait
+0x810268f0 0x81026ba8 ~net_stack::arp_whohas,~net_stack::arp_request_and_wait    one round of the wait is a helper in the Rust
+0x81026ba8 0x81026e50 ~net_stack::arp_resolve
+0x81026e50 0x8102714c ~net_stack::arp_input
+0x8102714c 0x81027154 ~net_stack::arp_cache_clear
+0x81027154 0x81027274 ~net_stack::arp_cache_alloc,~net_stack::arp_bucket,~net_stack::arp_lookup    the bucket hash and lookup are inlined in stock's callers
+support net_stack::arp_base | net_stack::arp_bucket | net_stack::arp_cache_alloc | net_stack::arp_cache_clear | net_stack::arp_flush | net_stack::arp_init | net_stack::arp_input | net_stack::arp_lookup | net_stack::arp_request_and_wait | net_stack::arp_resolve | net_stack::arp_timeout | net_stack::arp_whohas | net_stack::drop_packet | net_stack::drop_reason | net_stack::find_free_interface | net_stack::format_mac | net_stack::free_socket | net_stack::iface_slot | net_stack::ifstrategy | net_stack::in_cksum | net_stack::ip_input | net_stack::ip_output | net_stack::mbuf_alloc | net_stack::mbuf_free | net_stack::mbuf_init | net_stack::net_clear_state | net_stack::net_close | net_stack::net_driver_dispatch | net_stack::net_init | net_stack::net_ioctl | net_stack::net_open | net_stack::net_poll | net_stack::net_read_status | net_stack::probe_interfaces | net_stack::s16 | net_stack::socket_bind | net_stack::socket_dequeue | net_stack::socket_enqueue | net_stack::socket_entry | net_stack::socket_find | net_stack::strategy_bound | net_stack::udp_input | net_stack::udp_output | net_sys::target::r8 | net_sys::target::r16 | net_sys::target::r32 | net_sys::target::w8 | net_sys::target::w16 | net_sys::target::w32 | net_sys::target::addr_of | net_sys::target::static_addr | net_sys::target::code_addr | net_sys::target::with_stack_words | net_sys::target::call1 | net_sys::target::call3 | net_sys::target::ec_init | net_sys::target::ec_probe | net_sys::target::ec_open | net_sys::target::ec_close | net_sys::target::driver_count | net_sys::target::driver | net_sys::target::memmove | net_sys::target::memset_zero | net_sys::target::memcmp | net_sys::target::min_signed | net_sys::target::malloc | net_sys::target::free | net_sys::target::malloc_dma | net_sys::target::free_dma | net_sys::target::printf | net_sys::target::sprintf | net_sys::target::panic | net_sys::target::env_debug | net_sys::target::env_verbose | net_sys::target::env_udpcksum | net_sys::target::timeout_arm | net_sys::target::signal_set_handler | net_sys::target::idle_poll | net_sys::target::jump_guard | net_sys::target::longjmp | net_sys::target::inet_lnaof | net_sys::target::inet_ntoa | net_sys::target::cksum_sum | net_sys::target::swap16

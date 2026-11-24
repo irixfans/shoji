@@ -6,8 +6,8 @@ use crate::{clock, irq};
 use crate::trace;
 use core::arch::global_asm;
 use core::ffi::c_void;
-use o2hw::mmio::Mmio;
-use o2hw::{map, rule, Backend};
+use mips_cpu::Cp0;
+use o2hw::Mmio;
 
 global_asm!(
     ".set push",
@@ -88,7 +88,7 @@ unsafe fn dispatch(vector: u32) {
 pub unsafe extern "C" fn w2_line_isr(_trap_frame: *mut c_void) {
     let mut b = Mmio;
     for _ in 0..16 {
-        let pending = rule::read64(&mut b, map::CRIME_INT_STATUS) & (*(&raw const ENABLES)).crime;
+        let pending = crime::int_status(&mut b) & (*(&raw const ENABLES)).crime;
         if pending == 0 {
             return;
         }
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn w2_line_isr(_trap_frame: *mut c_void) {
         for bit in irq::service_order(pending) {
             if (4..=6).contains(&bit) {
                 // a group: its children are in the MACE ISA status
-                let isa = rule::read64(&mut b, map::MACE_ISA_INT_STATUS) & (*(&raw const ENABLES)).isa;
+                let isa = mace::isa::int_status(&mut b) & (*(&raw const ENABLES)).isa;
                 for n in (0..32u8).filter(|&n| irq::isa_parent(n) == bit && isa & (1 << n) != 0) {
                     dispatch(irq::vector(irq::Source::Isa(n)));
                 }

@@ -171,6 +171,13 @@ global_asm!(
     "  mtc0 $4, $6",
     "  jr $31",
     "  nop",
+    // FrameMask, CP0 register 21: the R10000 family's mask of EntryLo frame-number bits.
+    ".globl mmio_mtc0_framemask",
+    "mmio_mtc0_framemask:",
+    "  mtc0 $4, $21",
+    "  nop",
+    "  jr $31",
+    "  nop",
     ".globl mmio_mfc0_entryhi",
     "mmio_mfc0_entryhi:",
     "  mfc0 $2, $10",

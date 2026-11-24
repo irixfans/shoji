@@ -1,7 +1,6 @@
 //! DS1685 calendar clock (design 3.11). Registers are one per 256 bytes in byte lane 7.
-use o2hw::map::RTC;
-use o2hw::rule::{dev_byte, read8, write8};
-use o2hw::Backend;
+use crate::Backend;
+use mace::dev::{self, RTC};
 
 const SEC: u32 = 0;
 const MIN: u32 = 2;
@@ -48,11 +47,11 @@ pub fn bin_to_bcd(v: u8) -> u8 {
 }
 
 fn reg<B: Backend>(b: &mut B, n: u32) -> u8 {
-    read8(b, dev_byte(RTC, n))
+    dev::read(b, RTC, n)
 }
 
 fn put<B: Backend>(b: &mut B, n: u32, v: u8) {
-    write8(b, dev_byte(RTC, n), v)
+    dev::write(b, RTC, n, v)
 }
 
 /// Reads the century from bank 1, leaving the bank bit as it was.
@@ -124,7 +123,11 @@ pub fn write_time<B: Backend>(b: &mut B, t: &Time) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use o2hw::rec::{Op, Recorder};
+    use crate::testutil::*;
+
+    fn at_reg(n: u32) -> u64 {
+        dev::reg(RTC, n)
+    }
 
     #[test]
     fn bcd_round_trips() {
@@ -136,12 +139,12 @@ mod tests {
     }
 
     fn chip(r: &mut Recorder, rb: u8, regs: &[(u32, u8)], century: u8) {
-        r.set_reg8(dev_byte(RTC, REG_A), 0);
-        r.set_reg8(dev_byte(RTC, REG_B), rb);
+        set8(r, at_reg(REG_A), 0);
+        set8(r, at_reg(REG_B), rb);
         for &(n, v) in regs {
-            r.set_reg8(dev_byte(RTC, n), v);
+            set8(r, at_reg(n), v);
         }
-        r.set_reg8(dev_byte(RTC, CENTURY), century);
+        set8(r, at_reg(CENTURY), century);
     }
 
     #[test]
@@ -183,10 +186,10 @@ mod tests {
     fn waits_out_the_update_in_progress_flag() {
         let mut r = Recorder::new();
         chip(&mut r, B_DM | B_24H, &[], 20);
-        r.queue_raw(8, dev_byte(RTC, REG_A), A_UIP as u64);
-        r.queue_raw(8, dev_byte(RTC, REG_A), A_UIP as u64);
+        r.queue(at_reg(REG_A), A_UIP as u64);
+        r.queue(at_reg(REG_A), A_UIP as u64);
         read_time(&mut r).unwrap();
-        let polls = r.ops.iter().filter(|o| matches!(o, Op::Load8(a, _) if *a == dev_byte(RTC, REG_A))).count();
+        let polls = r.io_reads().iter().filter(|(a, _)| *a == at_reg(REG_A)).count();
         assert!(polls >= 3);
     }
 
@@ -194,10 +197,10 @@ mod tests {
     fn reading_the_century_restores_the_bank_bit() {
         let mut r = Recorder::new();
         chip(&mut r, B_DM | B_24H, &[], 20);
-        r.set_reg8(dev_byte(RTC, REG_A), 0x20);
+        set8(&mut r, at_reg(REG_A), 0x20);
         read_time(&mut r).unwrap();
-        let a_writes: std::vec::Vec<u8> =
-            r.stores8().iter().filter(|(a, _)| *a == dev_byte(RTC, REG_A)).map(|&(_, v)| v).collect();
+        let a_writes: std::vec::Vec<u64> =
+            writes(&r, 1).iter().filter(|(a, _)| *a == at_reg(REG_A)).map(|&(_, v)| v).collect();
         assert_eq!(a_writes, [0x30, 0x20]);
     }
 
@@ -207,10 +210,10 @@ mod tests {
         chip(&mut r, B_24H, &[], 0); // BCD, 24-hour
         let t = Time { year: 2026, month: 11, day: 23, hour: 13, minute: 34, second: 56, weekday: 3 };
         write_time(&mut r, &t);
-        let w = r.stores8();
-        let at = |n: u32| w.iter().find(|(a, _)| *a == dev_byte(RTC, n)).map(|&(_, v)| v);
-        assert_eq!(w.first(), Some(&(dev_byte(RTC, REG_B), B_24H | B_SET)));
-        assert_eq!(w.last(), Some(&(dev_byte(RTC, REG_B), B_24H)));
+        let w = writes(&r, 1);
+        let at = |n: u32| w.iter().find(|(a, _)| *a == at_reg(n)).map(|&(_, v)| v as u8);
+        assert_eq!(w.first(), Some(&(at_reg(REG_B), (B_24H | B_SET) as u64)));
+        assert_eq!(w.last(), Some(&(at_reg(REG_B), B_24H as u64)));
         assert_eq!(at(SEC), Some(0x56));
         assert_eq!(at(HOUR), Some(0x13));
         assert_eq!(at(YEAR), Some(0x26));

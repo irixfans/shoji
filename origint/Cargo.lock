@@ -42,6 +42,7 @@ name = "bridge"
 version = "0.0.0"
 dependencies = [
  "hub",
+ "mips-cpu",
  "mmio",
 ]
 
@@ -92,6 +93,7 @@ dependencies = [
  "hub",
  "ioc3",
  "m48t35",
+ "mips-cpu",
  "mmio",
  "nt-bindings",
  "xbow",
@@ -166,8 +168,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
 name = "mmio"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
 
 [[package]]
 name = "nom"

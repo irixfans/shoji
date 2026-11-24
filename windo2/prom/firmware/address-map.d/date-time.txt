@@ -1,0 +1,16 @@
+# date-time: the date command, the clock read and set, the seconds arithmetic. START END ITEM; the helpers the
+# Rust keeps as functions are `support` names. Covered by tests/date_time_stock.txt (date_time_tests.rs).
+0x8100e430 0x8100e784 ~date_time::parse_date
+0x8100e784 0x8100e888 ~date_time::date_command
+0x8100e888 0x8100e900 ~date_time::epoch_command
+0x81026150 0x8102627c ~date_time::set_clock
+0x8102627c 0x810263d8 ~date_time::rtc_get_time
+0x810263d8 0x8102650c ~date_time::seconds_since_epoch
+0x8102650c 0x81026610 ~date_time::weekday
+0x81026610 0x81026630 ~date_time::rtc_read_byte_wrapper
+0x81026630 0x81026670 ~date_time::bcd_from_binary
+0x81026670 0x81026784 date_time::rtc_read_all
+0x81026784 0x81026800 date_time::rtc_init_clock
+0x81026800 0x81026824 ~date_time::scratch_read
+0x8103a868 0x8103a964 ~date_time::time_to_seconds
+support date_time::count_bad_clock | date_time::pair | date_time::scratch | date_time::print_time | date_time::clock_buf_addr | date_time::scratch_addr | date_time::ext::rtc_read | date_time::ext::rtc_write | date_time::ext::r8 | date_time::ext::w8 | date_time::ext::r16 | date_time::ext::w16 | date_time::ext::r32 | date_time::ext::get_time | date_time::ext::clock_buf | date_time::ext::scratch_time | date_time::ext::strlen | date_time::ext::str_is | date_time::ext::is_digit | date_time::ext::static_addr | date_time::ext::print0 | date_time::ext::print_time | date_time::ext::print_decimal

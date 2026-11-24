@@ -5,11 +5,11 @@ use core::arch::global_asm;
 use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
-use crate::{arcs_io, arcs_restart_block, autoboot_check, config_tree_core, console_input_ring, console_open, cpu,
-    dma_tile_pool, env_core, gbe_display, halt_restart, libc_stdio, libc_strtol, malloc_heap, mem_clear_mte,
-    memory_descriptors,
-    memory_sizing, menu_loop, power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer,
-    trap_vectors, traps, video_i2c_config};
+use crate::{arcs_io, arcs_loader, arcs_restart_block, autoboot_check, boot_env_defaults, config_tree_core,
+    console_input_ring, console_open, cpu, dma_tile_pool, env_core, gbe_display, halt_restart, libc_stdio,
+    libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors, memory_sizing, menu_loop, net_stack,
+    power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer, trap_vectors, traps,
+    video_i2c_config};
 
 /// Why the first stage started the firmware: 0 is a cold start.
 const REASON_COLD: u32 = 0;
@@ -154,10 +154,14 @@ fn init_firmware_services() {
         libc_strtol::strtoul_base(env_core::getenv(b"_udpcksum\0".as_ptr()), env_core::ENV_UDPCKSUM.as_ptr());
     }
     memory_descriptors::init_memory_descriptors();
+    arcs_loader::loader_list_init();
     timeout_timer::timeout_clear();
     arcs_restart_block::build_restart_block();
     arcs_io::clear_file_table();
     console_open::start_all_drivers();
+    net_stack::mbuf_init();
+    net_stack::net_clear_state();
+    boot_env_defaults::check_boot_variables();
     arcs_io::init_system_id();
     console_open::open_console();
     signals::signals_init();

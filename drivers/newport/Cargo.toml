@@ -8,6 +8,7 @@ description = "VideoPort miniport (newport.sys) for the Indy's Newport graphics,
 crate-type = ["rlib"]
 
 [dependencies]
-ip22hw = { path = "../../crates/ip22hw" }
+newport = { path = "../../crates/newport" }
+mmio = { path = "../../crates/mmio", default-features = false }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }

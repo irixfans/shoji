@@ -1,14 +1,6 @@
-# Package e (flash 0x1878c-0x1bb4c). Physical addresses. Frame sizes of the rebuilt routines equal SGI's,
-# so only values differ: where the compiler keeps a spilled value, which callee-saved registers a frame
-# saves, and what those registers held when an unchanged routine below saved them in its own frame.
-ram 0x103230 0x103240 NIC bit-bang frames: registers the rebuilt search (fn_18b08) held when the bus operation below saved them
-ram 0x103260 0x103480 NIC read chain (fn_1b180, fn_1b80c, fn_1ae84, fn_1ad44, fn_1b008, fn_1b088, fn_1ac6c): their saved registers and spills, and those saved by SGI's byte reader and writer below them; fn_1ac6c has no frame (SGI builds a digit table there)
-ram 0x1034c8 0x1034f0 NIC read chain: top of fn_1b180's frame and the caller's saved registers
-ram 0x103700 0x103708 console log path: registers saved by the unchanged routines called from fn_19fd8/fn_19e08
-ram 0x103720 0x103738 console log path: as above
-ram 0x103780 0x103790 console log path: as above
-ram 0x1037d8 0x103810 console log path: as above
-ram 0x103880 0x1038d0 console log path: as above
-ram 0x103908 0x103933 console log path: as above
-ram 0x103978 0x103a20 console log path: frames of fn_19e08, fn_19fd8 and fn_1a5c0 (saved registers and spills) and the registers saved below them
-ram 0x103b18 0x103b20 console log path: a register saved in the caller's frame above fn_1a5c0
+ramloc 0x18b08 0x18cec 0x103000 0x104000 fn_18b08: pointer stores into a rebuilt caller's frame, which has other offsets
+ramloc 0x1ac6c 0x1acec 0x103000 0x104000 fn_1ac6c: pointer stores into a rebuilt caller's frame, which has other offsets
+ramloc 0x1ae84 0x1b008 0x103000 0x104000 fn_1ae84: pointer stores into a rebuilt caller's frame, which has other offsets
+ramloc 0x1b008 0x1b088 0x103000 0x104000 fn_1b008: pointer stores into a rebuilt caller's frame, which has other offsets
+ramloc 0x1b088 0x1b180 0x103000 0x104000 fn_1b088: pointer stores into a rebuilt caller's frame, which has other offsets
+ramloc 0x1b80c 0x1badc 0x103000 0x104000 fn_1b80c: pointer stores into a rebuilt caller's frame, which has other offsets

@@ -707,6 +707,9 @@ pub extern "C" fn device_ioctl(fd: u32, request: u32, arg: u32) -> u32 {
             w32(arg, u32::from(r32(r32(entry + E_COMPONENT) + TYPE) == TYPE_DISPLAY));
             0
         }
+        #[cfg(target_arch = "mips")]
+        IOCTL_SET_740A => crate::console_input_ring::swap_interrupt_chars(arg),
+        #[cfg(not(target_arch = "mips"))]
         IOCTL_SET_740A => core::mem::replace(IOCTL_740A_VALUE.get(), arg),
         IOCTL_SET_740B => core::mem::replace(IOCTL_740B_FLAG.get(), u32::from(arg == 0)),
         IOCTL_IS_TERMINAL => {

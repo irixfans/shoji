@@ -348,12 +348,12 @@ pub fn maintenance_menu_define() {
         items[i].image = crate::gui_toolkit::button_image(i as u32);
         items[i].flags |= add_flags;
     };
-    define(0, ITEM_START_SYSTEM, act::menu_actions_fn_012528, 0, items);
-    define(1, ITEM_INSTALL, act::menu_actions_fn_0125a8, ITEM_PASSWORD, items);
-    define(2, ITEM_DIAGNOSTICS, act::menu_actions_fn_012678, ITEM_PASSWORD, items);
-    define(3, ITEM_RECOVER, act::menu_actions_fn_0129f4, ITEM_PASSWORD, items);
-    define(4, ITEM_MONITOR, act::menu_actions_fn_012988, ITEM_PASSWORD, items);
-    define(5, ITEM_KEYBOARD, act::menu_actions_fn_012ac4, ITEM_GRAPHICAL_ONLY, items);
+    define(0, ITEM_START_SYSTEM, act::start_system_item, 0, items);
+    define(1, ITEM_INSTALL, act::install_item, ITEM_PASSWORD, items);
+    define(2, ITEM_DIAGNOSTICS, act::diagnostics_item, ITEM_PASSWORD, items);
+    define(3, ITEM_RECOVER, act::recover_item, ITEM_PASSWORD, items);
+    define(4, ITEM_MONITOR, act::monitor_item, ITEM_PASSWORD, items);
+    define(5, ITEM_KEYBOARD, act::keyboard_item, ITEM_GRAPHICAL_ONLY, items);
 }
 
 /// The Ctrl-C and Esc handler: a new line, the timeout signal ignored from now on, and back to the

@@ -64,7 +64,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ds1386"
+name = "crime"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -96,7 +96,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
-name = "ioc2"
+name = "hpc3"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -127,16 +127,6 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ntglue",
-]
-
-[[package]]
-name = "ip22hw"
-version = "0.0.0"
-dependencies = [
- "ds1386",
- "ioc2",
- "mc",
- "mmio",
 ]
 
 [[package]]
@@ -174,6 +164,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "mace"
 version = "0.0.0"
 dependencies = [
+ "crime",
  "mmio",
 ]
 
@@ -185,13 +176,6 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ps2port",
-]
-
-[[package]]
-name = "mc"
-version = "0.0.0"
-dependencies = [
- "mmio",
 ]
 
 [[package]]
@@ -207,14 +191,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
 name = "mmio"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
+
+[[package]]
+name = "newport"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "newport-drv"
 version = "0.0.0"
 dependencies = [
- "ip22hw",
+ "mmio",
+ "newport",
  "nt-bindings",
  "nt-mem",
 ]
@@ -324,12 +323,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
 
 [[package]]
+name = "seeq8003"
+version = "0.0.0"
+dependencies = [
+ "hpc3",
+ "mmio",
+]
+
+[[package]]
 name = "seeq8003-drv"
 version = "0.0.0"
 dependencies = [
- "ip22hw",
+ "hpc3",
+ "mmio",
  "nt-bindings",
  "nt-mem",
+ "seeq8003",
 ]
 
 [[package]]
@@ -356,12 +365,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "wd33c93"
+version = "0.0.0"
+dependencies = [
+ "hpc3",
+ "mmio",
+]
+
+[[package]]
 name = "wd33c93-drv"
 version = "0.0.0"
 dependencies = [
- "ip22hw",
+ "hpc3",
+ "mmio",
  "nt-bindings",
  "nt-mem",
+ "wd33c93",
 ]
 
 [[package]]

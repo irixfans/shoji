@@ -133,7 +133,7 @@ mod ext {
         crate::crime_i2c::expander_all_high(base);
     }
     pub fn parse_time(out: &mut [u16; 7], text: u32) -> i32 {
-        crate::date_time::date_time_fn_00e430(out.as_mut_ptr() as usize as u32, text, 0, 0) as i32
+        crate::date_time::parse_date(out.as_mut_ptr() as usize as u32, text)
     }
     pub fn atoi(text: u32) -> u32 {
         crate::libc_strtol::atoi_hex_or_dec(text as usize as *const u8)

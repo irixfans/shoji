@@ -39,12 +39,12 @@ mod target {
 
     /// The loader's error line: the file name, then the message with its two arguments.
     pub fn report(path: u32, fmt: &'static [u8], a: u32, b: u32) {
-        crate::arcs_loader::arcs_loader_fn_015e2c(path, static_addr(fmt), a, b);
+        crate::arcs_loader::arcs_loader_fn_015e2c(path, static_addr(fmt), a, b, 0);
     }
 
     /// Tell the boot loader which range of memory now holds a program: 0 or an error code.
     pub fn list_init(low: u32, high: u32) -> u32 {
-        crate::arcs_loader::arcs_loader_fn_014de0(low, high, 0, 0)
+        crate::arcs_loader::arcs_loader_fn_014de0(low, high)
     }
 
     pub fn flush_all() {

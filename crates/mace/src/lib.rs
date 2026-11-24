@@ -1,6 +1,110 @@
-//! The O2's MACE ISA-side peripherals. Only the PS/2 ports are here so far; the interrupt, PCI and UART
-//! code is still in `o2hw` and moves in when the O2 HAL's register layer does.
+//! The O2's MACE: the PCI bridge, the ISA-side interrupt block and the byte-wide devices behind it
+//! (serial ports, real-time clock, boot flash), and the PS/2 ports. Wide registers follow CRIME's
+//! byte-order rule ([`crime::rule`]).
 #![no_std]
+
+use crime::rule::{read32, read64, write32, write64};
+use mmio::Io;
+
+/// MACE ISA block: miscellaneous control and the ISA interrupt status and mask.
+pub mod isa {
+    use super::*;
+
+    pub const BASE: u64 = 0x1f31_0000;
+    pub const MISC: u64 = BASE + 0x08;
+    pub const INT_STATUS: u64 = BASE + 0x10;
+    pub const INT_MASK: u64 = BASE + 0x18;
+    /// Miscellaneous control bit 0: boot flash write enable.
+    pub const MISC_FLASH_WRITE: u64 = 1;
+
+    pub fn misc<B: Io>(b: &mut B) -> u64 {
+        read64(b, MISC)
+    }
+    pub fn set_misc<B: Io>(b: &mut B, v: u64) {
+        write64(b, MISC, v)
+    }
+    pub fn int_status<B: Io>(b: &mut B) -> u64 {
+        read64(b, INT_STATUS)
+    }
+    pub fn set_int_mask<B: Io>(b: &mut B, v: u64) {
+        write64(b, INT_MASK, v)
+    }
+}
+
+/// MACE PCI bridge: revision, control and the configuration-cycle address and data registers.
+pub mod pci {
+    use super::*;
+
+    pub const BASE: u64 = 0x1f08_0000;
+    /// PCI I/O window: 32 MiB at physical 0x1800_0000. The model reverses bytes within each aligned
+    /// word (port a^3), so stock miniports' natural-address port reads need its little-endian lane mode.
+    pub const IO_BASE: u64 = 0x1800_0000;
+    pub const IO_SIZE: u64 = 32 << 20;
+    /// PCI memory above 0x8000_0000 is reached through the high window: CPU = PCI + 2^33.
+    pub const MEM_HIGH_BASE: u64 = 0x2_0000_0000;
+    pub const REVISION: u64 = BASE + 0x0c;
+    /// Control: bits 0..7 let PCI interrupt pins 0..7 through to CRIME causes 8..15.
+    pub const CONTROL: u64 = BASE + 0x08;
+    pub const CONFIG_ADDRESS: u64 = BASE + 0xcf8;
+    pub const CONFIG_DATA: u64 = BASE + 0xcfc;
+    /// Bus-master addresses reach RAM through two views, `0` and `0x4000_0000`. The model's view 0
+    /// keeps byte addresses for byte accesses and its `0x4000_0000` view reverses them (the spec says
+    /// the opposite); on hardware it is unknown (approximation: the model's view 0).
+    pub const DMA_VIEW_BASE: u32 = 0;
+
+    pub fn revision<B: Io>(b: &mut B) -> u32 {
+        read32(b, REVISION)
+    }
+    pub fn control<B: Io>(b: &mut B) -> u32 {
+        read32(b, CONTROL)
+    }
+    pub fn set_control<B: Io>(b: &mut B, v: u32) {
+        write32(b, CONTROL, v)
+    }
+    pub fn set_config_address<B: Io>(b: &mut B, v: u32) {
+        write32(b, CONFIG_ADDRESS, v)
+    }
+    pub fn config_data<B: Io>(b: &mut B) -> u32 {
+        read32(b, CONFIG_DATA)
+    }
+    pub fn set_config_data<B: Io>(b: &mut B, v: u32) {
+        write32(b, CONFIG_DATA, v)
+    }
+}
+
+/// Byte-wide devices in the ISA window (the serial ports, the clock): register `n` of a device sits
+/// in one lane of its own doubleword, 256 bytes apart.
+pub mod dev {
+    use super::*;
+
+    /// Where a byte-wide device's register sits inside its doubleword (unknown on hardware;
+    /// software expectation: MACE reading, the byte is lane 7).
+    pub const BYTE_POS: u64 = 7;
+    /// Spacing of byte-wide devices in the MACE ISA window.
+    pub const BYTE_STRIDE: u64 = 0x100;
+
+    pub const UART1: u64 = 0x1f39_0000;
+    pub const UART2: u64 = 0x1f39_8000;
+    pub const RTC: u64 = 0x1f3a_0000;
+
+    /// Address of register `n` of the device at `base`.
+    pub const fn reg(base: u64, n: u32) -> u64 {
+        base + BYTE_STRIDE * n as u64 + BYTE_POS
+    }
+
+    pub fn read<B: Io>(b: &mut B, base: u64, n: u32) -> u8 {
+        b.read8(reg(base, n))
+    }
+    pub fn write<B: Io>(b: &mut B, base: u64, n: u32, v: u8) {
+        b.write8(reg(base, n), v)
+    }
+}
+
+/// The boot flash, which holds the PROM environment segment.
+pub mod flash {
+    pub const BASE: u64 = 0x1fc0_0000;
+    pub const ENV: u64 = BASE + 0x4000;
+}
 
 /// The two PS/2 ports: 64-bit big-endian registers 0x20 apart from physical 0x1f320000, so every access
 /// swaps. Layout and transmit sequence are the shipped PROM's (`keyboard_ps2.rs`) and Linux `maceps2.c`'s.
@@ -116,5 +220,28 @@ pub mod ps2 {
             r.queue(BASE + 0x18, be(0));
             assert_eq!(recv(&mut r, BASE, 0), ([0xfa, 0xaa, 0, 0, 0, 0, 0, 0], 2));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmio::rec::{Op, Recorder};
+
+    #[test]
+    fn byte_device_registers_sit_in_lane_seven() {
+        assert_eq!(dev::reg(dev::RTC, 0), 0x1f3a_0007);
+        assert_eq!(dev::reg(dev::RTC, 0x0b), 0x1f3a_0b07);
+        assert_eq!(dev::reg(dev::UART1, 5), 0x1f39_0507);
+    }
+
+    #[test]
+    fn the_isa_mask_and_pci_control_follow_the_wide_register_rule() {
+        let mut r = Recorder::new();
+        isa::set_int_mask(&mut r, 0x0102_0304_0506_0708);
+        pci::set_control(&mut r, 0x1122_3344);
+        assert_eq!(r.ops[0], Op::IoWrite { pa: isa::INT_MASK, bytes: 8, v: crime::rule::wire64(0x0102_0304_0506_0708) });
+        assert_eq!(r.ops[1], Op::IoWrite { pa: pci::CONTROL, bytes: 4, v: crime::rule::wire32(0x1122_3344) as u64 });
+        assert_eq!(pci::control(&mut r), 0x1122_3344);
     }
 }

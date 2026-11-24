@@ -2,7 +2,7 @@
 //! as host-testable logic. A machine front-end supplies the disks, console and memory behind the
 //! [`Platform`] trait and builds the configuration tree; this crate holds the rest.
 #![cfg_attr(not(test), no_std)]
-#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
+#![cfg_attr(all(target_arch = "mips", feature = "fw"), feature(asm_experimental_arch))]
 
 pub mod disk;
 pub mod fat;
@@ -15,7 +15,7 @@ pub mod restart;
 pub mod stage;
 pub mod tree;
 
-#[cfg(target_arch = "mips")]
+#[cfg(all(target_arch = "mips", feature = "fw"))]
 pub mod fw;
 
 #[cfg(test)]

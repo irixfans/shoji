@@ -1,7 +1,6 @@
 //! Interrupt tables and sources (design 3.4). The kernel dispatches on Cause bits, so an
 //! IRQL is a property of the CPU line; CRIME's 32 causes are grouped onto IP2..IP6.
-use o2hw::map::{CRIME_INT_MASK, MACE_ISA_INT_MASK, MACE_PCI_CONTROL};
-use o2hw::{rule, Backend};
+use crate::Backend;
 
 /// IRQL of Cause line IP0..IP7. It must not decrease with the line number.
 pub const LINE_IRQL: [u8; 8] = [1, 2, 3, 4, 5, 5, 6, 7];
@@ -97,26 +96,26 @@ impl Enables {
         match s {
             Source::Isa(n) => {
                 self.isa |= 1 << n;
-                rule::write64(b, MACE_ISA_INT_MASK, self.isa);
+                mace::isa::set_int_mask(b, self.isa);
                 self.crime |= 1 << isa_parent(n);
             }
             Source::Crime(n) => {
                 if (8..16).contains(&n) {
                     // the model's MACE masks every PCI pin until this register opens it
-                    let control = rule::read32(b, MACE_PCI_CONTROL);
-                    rule::write32(b, MACE_PCI_CONTROL, control | 1 << (n - 8));
+                    let control = mace::pci::control(b);
+                    mace::pci::set_control(b, control | 1 << (n - 8));
                 }
                 self.crime |= 1 << n;
             }
         }
-        rule::write64(b, CRIME_INT_MASK, self.crime);
+        crime::set_int_mask(b, self.crime);
     }
 
     pub fn disable<B: Backend>(&mut self, b: &mut B, s: Source) {
         match s {
             Source::Isa(n) => {
                 self.isa &= !(1 << n);
-                rule::write64(b, MACE_ISA_INT_MASK, self.isa);
+                mace::isa::set_int_mask(b, self.isa);
                 let group = isa_parent(n);
                 if !(0..32u8).any(|k| isa_parent(k) == group && self.isa & (1 << k) != 0) {
                     self.crime &= !(1 << group);
@@ -124,14 +123,15 @@ impl Enables {
             }
             Source::Crime(n) => self.crime &= !(1 << n),
         }
-        rule::write64(b, CRIME_INT_MASK, self.crime);
+        crime::set_int_mask(b, self.crime);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use o2hw::rec::Recorder;
+    use crate::testutil::*;
+    use crime::rule::{wire32, wire64};
 
     #[test]
     fn irql_never_decreases_with_the_line() {
@@ -224,25 +224,22 @@ mod tests {
         let mut r = Recorder::new();
         let mut e = Enables::default();
         e.enable(&mut r, Source::Crime(8));
-        assert_eq!(r.stores64(), [(CRIME_INT_MASK, rule::wire64(1u64 << 8))]);
+        assert_eq!(writes(&r, 8), [(crime::INT_MASK, wire64(1u64 << 8))]);
         e.disable(&mut r, Source::Crime(8));
-        assert_eq!(r.stores64()[1], (CRIME_INT_MASK, 0));
+        assert_eq!(writes(&r, 8)[1], (crime::INT_MASK, 0));
     }
 
     #[test]
     fn enabling_a_pci_cause_opens_its_mace_pin_and_keeps_the_other_control_bits() {
         let mut r = Recorder::new();
-        r.set_reg32(MACE_PCI_CONTROL, 0xff00_0100);
+        set32(&mut r, mace::pci::CONTROL, 0xff00_0100);
         let mut e = Enables::default();
         e.enable(&mut r, Source::Crime(9));
-        assert_eq!(
-            r.ops[1],
-            o2hw::rec::Op::Store32(MACE_PCI_CONTROL, rule::wire32(0xff00_0102))
-        );
-        assert_eq!(r.stores64(), [(CRIME_INT_MASK, rule::wire64(1u64 << 9))]);
+        assert_eq!(r.ops[1], Op::IoWrite { pa: mace::pci::CONTROL, bytes: 4, v: wire32(0xff00_0102) as u64 });
+        assert_eq!(writes(&r, 8), [(crime::INT_MASK, wire64(1u64 << 9))]);
         let mut r = Recorder::new();
         e.enable(&mut r, Source::Crime(3));
-        assert!(r.ops.iter().all(|o| !matches!(o, o2hw::rec::Op::Store32(..))));
+        assert!(r.ops.iter().all(|o| !matches!(o, Op::IoWrite { bytes: 4, .. })));
     }
 
     #[test]
@@ -257,7 +254,7 @@ mod tests {
         assert_eq!(e.crime, 1 << 5);
         e.disable(&mut r, Source::Isa(11));
         assert_eq!(e.crime, 0);
-        assert_eq!(r.stores64()[0], (MACE_ISA_INT_MASK, rule::wire64(1u64 << 9)));
-        assert_eq!(r.stores64()[1], (CRIME_INT_MASK, rule::wire64(1u64 << 5)));
+        assert_eq!(writes(&r, 8)[0], (mace::isa::INT_MASK, wire64(1u64 << 9)));
+        assert_eq!(writes(&r, 8)[1], (crime::INT_MASK, wire64(1u64 << 5)));
     }
 }

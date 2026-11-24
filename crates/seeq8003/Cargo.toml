@@ -1,0 +1,9 @@
+[package]
+name = "seeq8003"
+version = "0.0.0"
+edition = "2021"
+description = "The Seeq 8003 (80C03) Ethernet controller behind the HPC3: registers, the NIC logic over the HPC3 channels, NDIS information and resource parsing"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+hpc3 = { path = "../hpc3" }

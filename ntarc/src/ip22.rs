@@ -10,9 +10,10 @@ use core::arch::{asm, global_asm};
 use core::mem::MaybeUninit;
 use core::ptr::{read_volatile, write_volatile};
 
-use ip22hw::backend::{Backend, Layout as HpcLayout, Regs};
-use ip22hw::dma::{self, Desc};
-use ip22hw::scsi::{Config, Controller, Dir, Irq, Request};
+use hpc3::dma::{self, Desc};
+use hpc3::{Layout as HpcLayout, Regs};
+use mmio::Block;
+use wd33c93::controller::{Config, Controller, Dir, Irq, Request};
 use ntarc::disk::Disk;
 use ntarc::env::{Env, NvBlock, Store};
 use ntarc::fw::{self, Global};
@@ -356,7 +357,7 @@ fn guarded_read(addr: u32) -> Option<u32> {
 
 /// The HPC3 block, first chip, physical 0x1fb80000.
 struct HpcWin;
-impl Backend for HpcWin {
+impl Block for HpcWin {
     fn read8(&mut self, off: u32) -> u8 {
         unsafe { read_volatile((0xbfb8_0000 + off) as *const u8) }
     }
@@ -548,7 +549,7 @@ fn boot() -> ! {
 
     // the SCSI bus: descriptors little-endian for this CPU, the controller reset, then every target
     let mut regs = Regs::new(HpcWin, HpcLayout::SCSI0);
-    ip22hw::hpc3::set_descriptor_endian_little(&mut regs);
+    hpc3::set_descriptor_endian_little(&mut regs);
     *CTL.m() = MaybeUninit::new(Controller::new(regs, Config::INDY));
     if ctl().init().is_err() {
         ntarc::p!("the WD33C93A did not reset\n");

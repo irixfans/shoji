@@ -96,6 +96,7 @@ in_devarc() {
 in_ntarc() {
   sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27
   FEATURES=,origin2000 sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27-o2k
+  sh /src/ntarc/build.sh ip35 /w/out/ntarc-ip35
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
 }
 
@@ -122,7 +123,7 @@ in_hals() {
 
 in_drivers() {
   kits_ready
-  for b in /src/drivers/*/build.sh /src/origint/video/build.sh; do sh "$b"; done
+  for b in /src/drivers/*/build.sh /src/origint/video/build.sh /src/tools/bootcheck/envtest/build.sh; do sh "$b"; done
 }
 
 # the first drivers, C and Rust, and the spike HAL

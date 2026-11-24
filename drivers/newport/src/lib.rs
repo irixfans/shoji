@@ -1,6 +1,6 @@
 //! VideoPort miniport for Newport graphics on the Indy, run under stock
 //! `videoprt.sys` and `framebuf.dll`. The mode, palette and pixel-push logic is
-//! in `ip22hw`; this crate is the NT glue: the entry points the video port
+//! in `newport`; this crate is the NT glue: the entry points the video port
 //! calls, the register and shadow-buffer mappings, and the refresher timer.
 //!
 //! `framebuf.dll` draws into a linear buffer, which Newport does not have. The
@@ -15,10 +15,10 @@ use core::panic::PanicInfo;
 use core::ptr;
 use core::slice;
 
-use ip22hw::backend::Backend;
-use ip22hw::newport::{Geometry, Newport, Refresher, HEIGHT, WIDTH};
-use ip22hw::newport_cfg::{self, DisplayConfig};
-use ip22hw::rex3;
+use mmio::Block;
+use newport::{Geometry, Newport, Refresher, HEIGHT, WIDTH};
+use newport::config::{self as newport_cfg, DisplayConfig};
+use newport::rex3;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 
@@ -40,7 +40,7 @@ const PUSH_BANDS: u32 = 2;
 /// mapping is uncached, so plain volatile word accesses stay in order.
 struct Window(*mut u8);
 
-impl Backend for Window {
+impl Block for Window {
     fn read8(&mut self, off: u32) -> u8 {
         unsafe { self.0.add(off as usize).read_volatile() }
     }
@@ -447,8 +447,8 @@ const _: () = {
     assert!(size_of::<nk::KTIMER>() == 40);
     assert!(size_of::<nk::KSPIN_LOCK>() == 4);
     // the resource list layout `newport_cfg` reads
-    assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == ip22hw::enet_cfg::DESC);
-    assert!(offset_of!(nk::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == ip22hw::enet_cfg::HEADER);
+    assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == newport::config::DESC);
+    assert!(offset_of!(nk::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == newport::config::HEADER);
     assert!(offset_of!(nk::CM_FULL_RESOURCE_DESCRIPTOR, PartialResourceList) == newport_cfg::FULL_PREFIX);
-    assert!(nk::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as u8 == ip22hw::enet_cfg::TYPE_DEVICE_SPECIFIC);
+    assert!(nk::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as u8 == newport::config::TYPE_DEVICE_SPECIFIC);
 };

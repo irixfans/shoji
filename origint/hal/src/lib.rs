@@ -8,11 +8,9 @@
 extern crate std;
 
 pub mod cache;
-pub mod wired;
 pub mod platform;
 pub mod irq;
 pub mod clock;
-pub mod pci;
 pub mod dma;
 pub mod fault;
 pub mod console;

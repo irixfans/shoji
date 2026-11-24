@@ -1,7 +1,7 @@
 //! R10000 cache maintenance (design 4.6; NEC's HAL is the structure, see halr98b-reading). The
 //! kernel has no CACHE instructions, so all of it is here. QEMU models no caches, so the tests
 //! below, against a recording backend, are the only check before hardware.
-use mmio::{cacheop::*, STATUS_QUIET};
+use mips_cpu::{cacheop::*, hit_range, quiet, wired};
 use mmio::Backend;
 
 pub const PAGE: u32 = 4096;
@@ -39,15 +39,6 @@ impl Geometry {
     pub const fn r10000(s_size: u32) -> Geometry {
         Geometry { d_size: 32 << 10, d_line: 32, i_size: 32 << 10, i_line: 64, s_size, s_line: if s_size == 0 { 0 } else { 128 }, pte_cache: 5 << 3 }
     }
-}
-
-/// Runs `f` with interrupts off and Status as the cache loops need it.
-fn quiet<B: Backend, R>(b: &mut B, f: impl FnOnce(&mut B) -> R) -> R {
-    let saved = b.status();
-    b.set_status(STATUS_QUIET);
-    let r = f(b);
-    b.set_status(saved);
-    r
 }
 
 /// An index operation at `a` on every way, each followed by the padding.
@@ -94,30 +85,18 @@ pub fn sweep_icache_range<B: Backend>(b: &mut B, g: &Geometry, start: u32, len: 
 }
 
 /// Maps frame `pfn` at a window address of the same colour as `color`, at the current Wired
-/// index (a hit operation indexes by virtual address), and runs `f` on that address. Wired is raised
-/// past that index meanwhile: it is the first `tlbwr` can pick, and a refill inside `f` would evict it.
+/// index (a hit operation indexes by virtual address), and runs `f` on that address.
 fn with_page<B: Backend, R>(b: &mut B, g: &Geometry, color: u32, pfn: u32, f: impl FnOnce(&mut B, u32) -> R) -> R {
     quiet(b, |b| {
         let lo = ((pfn as u64) << 6) | PTE_VALID_DIRTY | g.pte_cache as u64;
         let (lo0, lo1) = if color & 0x1000 != 0 { (0, lo) } else { (lo, 0) };
         let va = TEMP_VA | color;
         let asid = b.entry_hi() & 0xff;
-        let index = b.wired();
-        b.set_wired(index + 1);
-        b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
-        let r = f(b, va);
-        b.set_wired(index);
-        r
+        wired::with_temp_entry(b, |b, index| {
+            b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
+            f(b, va)
+        })
     })
-}
-
-fn hit_range<B: Backend>(b: &mut B, op: u8, va: u32, len: u32, line: u32) {
-    let mut a = va & !(line - 1);
-    let end = (va + len + line - 1) & !(line - 1);
-    while a < end {
-        b.cache(op, a);
-        a += line;
-    }
 }
 
 /// Writes back and invalidates `len` bytes at the page's colour address `color`: through the
@@ -210,6 +189,7 @@ pub fn flush_io_buffers<B: Backend>(b: &mut B, g: &Geometry, buf: &IoBuf, read: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mips_cpu::STATUS_QUIET;
     use std::vec::Vec;
     use mmio::rec::{Op, Recorder};
 

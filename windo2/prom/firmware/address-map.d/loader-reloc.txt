@@ -1,0 +1,17 @@
+# loader-reloc: the loader for relocatable COFF objects the boot loader calls for a file with relocation and symbol records.
+# START END ITEM [note]; the format is console.txt's. Stock leaves a failed load by a long jump to the setjmp in the entry
+# routine; the Rust returns the failure instead (`fail`). No routine runs in the boot to the first prompt.
+0x810217f0 0x8102187c loader_reloc::release
+0x8102187c 0x810218e8 loader_reloc::read_at
+0x810218e8 0x81021b48 loader_reloc::place_sections
+0x81021b48 0x81021d88 loader_reloc::read_tables
+0x81021d88 0x810222d8 loader_reloc::apply_record,~loader_reloc::external_move,~loader_reloc::internal_move
+0x810222d8 0x81022414 loader_reloc::relocate_all
+0x81022414 0x810224dc loader_reloc::load_relocatable
+0x810224dc 0x81022534 loader_reloc::fail    the long jump to the entry routine's setjmp, as a returned failure
+0x81022534 0x81022578 loader_reloc::alloc
+0x81022578 0x810225c4 loader_reloc::read_exact
+0x810225c4 0x8102272c loader_reloc::print_storage_class
+0x8102272c 0x81022850 loader_reloc::print_error_text
+0x81022850 0x81022a20 loader_reloc::print_section_type
+support loader_reloc::sys::target::printf | loader_reloc::sys::target::flush_all | loader_reloc::sys::target::seek | loader_reloc::sys::target::read

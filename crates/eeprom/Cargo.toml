@@ -1,0 +1,10 @@
+[package]
+name = "eeprom"
+version = "0.0.0"
+edition = "2021"
+description = "The Indy's CPU-config EEPROM, a 93C56-style serial part on the MC's EEROM register"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+mips-cpu = { path = "../mips-cpu" }
+mc = { path = "../mc" }

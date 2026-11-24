@@ -62,13 +62,11 @@ rebuilt whole, including paths that run never or only later.
 
 ## Status
 
-205 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt
+207 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt
 (`python3 -I tools/modmap.py`): the hybrid image makes the same 264,171 compared requests and the same
 80 console bytes as stock on QEMU's `origin200` with one processor, and
-the same RAM stores outside the stack ranges `divergences.d/` declares. Left as SGI's bytes: the main
-routine at `0x58c3c` (Rust is 420 bytes over SGI's and needs SGI's 1,184-byte frame), the reader at
-`0x3a980` (frame 16 bytes over) and `0x56d68`, behind the `wip-56d68` feature because the integrated
-image takes a bus error there that SGI's code catches. `ip27prom.code.json` (the sgi-prom code file,
+the same RAM stores apart from those through sp (a function's own frame) and the pointer stores `divergences.d/` declares. Left as SGI's bytes: the main
+routine at `0x58c3c` (Rust is 420 bytes over SGI's and needs SGI's 1,184-byte frame). The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over. `ip27prom.code.json` (the sgi-prom code file,
 `promkit code`) and `modules.json` (`tools/modmap.py --json`) describe the functions and packages.
 
 Rules a rebuilt function lives by, each learned from a divergence:

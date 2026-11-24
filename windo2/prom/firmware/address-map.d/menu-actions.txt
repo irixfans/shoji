@@ -1,0 +1,26 @@
+# menu-actions: what the System Maintenance Menu's items do and the dialogs that ask where the install tools are. START END ITEM
+# [note]; the format is console.txt's. The stock boot never runs any of it: the items run only when the user picks one.
+# The text of the failure messages and device descriptions is built by menu_actions_choices, which the stock routines at
+# 0x81012ec0 and 0x810130c4 are replayed against.
+# The toolkit and console routines these dialogs call are symbols now; before, the linker had dropped or inlined them.
+support <menu_actions_choices::Text>::number | <menu_actions_choices::Text>::copy_to | config_tree_core::find_component_by_key | core::panicking::panic_const::panic_const_div_by_zero | gui_toolkit::field::field_handler | gui_toolkit::field::gui_toolkit_fn_041260 | gui_toolkit::field::gui_toolkit_fn_041750 | gui_toolkit::field::redraw_all | gui_toolkit::frames::dialog_frame | gui_toolkit::text::target::gui_toolkit_fn_03edf0 | gui_toolkit::widgets::dialog_button_pressed | gui_toolkit::widgets::gui_toolkit_fn_03b780 | gui_toolkit::widgets::gui_toolkit_fn_03b954 | gui_toolkit::widgets::gui_toolkit_fn_03bb04 | gui_toolkit::widgets::gui_toolkit_fn_03bc94 | gui_toolkit::widgets::gui_toolkit_fn_03bec8 | gui_toolkit::widgets::gui_toolkit_fn_03c70c | gui_toolkit::widgets::gui_toolkit_fn_03cec4 | gui_toolkit::widgets::gui_toolkit_fn_03d61c | gui_toolkit::widgets::panel_handler | libc_stdio::console::clear_text_screen | libc_stdio::console::console_mode_switch | libc_stdio::console::line_editor
+0x81012528 0x810125a8 menu_actions::start_system_item    not run
+0x810125a8 0x81012678 menu_actions::install_item         not run
+0x81012678 0x8101269c menu_actions::diagnostics_item     not run
+0x8101269c 0x81012988 ~menu_actions::run_diagnostics     not run
+0x81012988 0x810129f4 menu_actions::monitor_item         not run
+0x810129f4 0x81012ac4 menu_actions::recover_item         not run
+0x81012ac4 0x81012ec0 menu_actions::keyboard_item        not run
+0x81012ec0 0x81012ff8 menu_actions::report_load_failure not run
+0x81012ff8 0x810130c4 menu_actions::show_message_and_wait not run
+0x810130c4 0x81013304 menu_actions::describe_device     not run
+0x81013304 0x81013628 menu_actions::ask_remote_source    not run
+0x81013628 0x810136c4 menu_actions::ask_for_media        not run
+0x810136c4 0x810136d4 menu_actions::dialog_button        not run
+0x810136d4 0x81013ed8 menu_actions::install_dialog       not run
+0x81013ed8 0x81013f00 menu_actions::text_dialog_interrupt not run
+0x81013f00 0x81014588 menu_actions::text_dialog          not run
+0x81014588 0x81014638 menu_actions::collect_devices      not run
+0x81014638 0x8101466c ~menu_actions::add_to_drive_list   not run
+0x8101466c 0x810147e8 menu_actions::load_and_run_tools   not run
+0x810147e8 0x8101482c ~menu_actions::print_escape_hint   not run

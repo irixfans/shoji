@@ -2,9 +2,9 @@ extern crate std;
 use std::vec;
 use std::vec::Vec;
 
-use crate::enet::{filter, Stats, RING, SLOT};
-use crate::enet_cfg::{parse, Resources};
-use crate::enet_info::*;
+use seeq8003::enet::{filter, Stats, RING, SLOT};
+use seeq8003::enet_cfg::{parse, Resources};
+use seeq8003::enet_info::*;
 
 const MAC: [u8; 6] = [0x08, 0x00, 0x69, 0x12, 0x34, 0x56];
 const K: Consts = Consts { medium_802_3: 0, hardware_ready: 0, media_connected: 0, mac_options: 0x0f, driver_version: 0x0300 };

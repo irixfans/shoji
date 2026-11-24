@@ -1,0 +1,9 @@
+[package]
+name = "wd33c93"
+version = "0.0.0"
+edition = "2021"
+description = "The WD33C93A SCSI controller behind the HPC3: registers, commands, status decoding and the controller state machine"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+hpc3 = { path = "../hpc3" }

@@ -327,9 +327,6 @@ pub unsafe extern "C" fn xtalk_probe_widget(nasid: u64, con: u64, probe_only: u6
     }
 }
 
-// Off: with the I/O-interface helpers rebuilt (package j) this function makes the PROM take a bus error
-// it should catch (the integrated image stops before the banner); SGI's bytes run instead.
-#[cfg(feature = "wip-56d68")]
 /// 0x56d68: brings up the network link of the node an address belongs to. Returns 0 when the node
 /// has no link to bring up or none is found, else fn_451ec's result.
 #[unsafe(export_name = "rb_fn_56d68")]
@@ -348,6 +345,7 @@ pub unsafe extern "C" fn node_link_bringup(addr: u64) -> u64 {
         let v = rd64(w + 920);
         wr64(w + 920, (v & !0x7f00) | 0x2800);
         fn_45440(n, 0);
+        // fn_45424 passes a0 on to fn_5485c: it names the node whose slot id is read.
         let v = fn_45424(n);
         fn_453d0(n, v);
         fn_45390(n);

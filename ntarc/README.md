@@ -16,6 +16,7 @@ was found.
 | Feature | Machine | How it starts |
 |---|---|---|
 | `ip27` | Origin 200 (`origin2000`: the one-node Origin 2000) on QEMU | the flash image runs little-endian from the reset vector (`x-cpu-byte-order little`, set by `devarc/run-qemu.py`) |
+| `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
 ## What each front-end does
@@ -27,10 +28,18 @@ was found.
   (`scsi(0)disk(1)rdisk(0)`, `scsi(0)cdrom(4)fdisk(0)`), the IOC3's serial port, the `PCI` bus node NT's
   scsiport looks for, and the system node's platform block for the HAL. The environment is the PROM's
   own store, the Timekeeper NVRAM behind its checksum, read and written in place.
-- **Indy.** Probes the WD33C93A's targets with `ip22hw`'s controller (the code the NT miniport uses)
+- **Origin 300.** Writes the Bedrock memory configuration (bank 0, 256 MiB) before it touches RAM, with the other processor waiting
+  for it, maps both XBridge heads with one even-odd TLB pair, hands each to the HAL in its default system mode, brings up the
+  IO-8's IOC3 on head F for the console, probes head E's slots and starts each ISP1040 option card it finds there as the
+  Origin 200's stage does. The code sits in `.text`, not at the reset vector: QEMU patches the PROM's configuration block, bytes
+  `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash.
+  The model's base topology wires no interrupt from head E's slots, so the stage polls and NT's `ql10wnt` cannot finish a command.
+- **Indy.** Probes the WD33C93A's targets with the `wd33c93` crate's controller (the code the NT miniport uses)
   and reads through the HPC3's DMA channel. The environment is an NT block in a firmware-permanent
   page, seeded from `ntenv` on the volume-header disk; a `WR_ST` keeps it, a power cycle returns to
-  the seed.
+  the seed. The Indy HAL reads and writes the same page (`HalGetEnvironmentVariable`,
+  `HalSetEnvironmentVariable`, over `ntarc::env` built without the `fw` feature), so a variable NT sets
+  is there after NT's restart.
 
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
@@ -40,6 +49,7 @@ variables it derives in the store. NT Setup (work area G) writes these itself on
 
 ```sh
 sh ntarc/build.sh ip27 OUT                    # FEATURES=,origin2000 for the Origin 2000; ,trace logs every call
+sh ntarc/build.sh ip35 OUT                    # the Origin 300
 FEATURES=,newport sh ntarc/build.sh ip22 OUT  # layer-ip22.bin and stub.elf
 ```
 

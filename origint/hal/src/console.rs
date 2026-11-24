@@ -1,6 +1,6 @@
 //! The IOC3 UART as the HAL's console and debugger port (design 4.10), used by `HalDisplayString`
 //! and the `KdPort*` routines. The register logic is in the `ioc3` crate; this finds the UART.
-use crate::pci::{Space, Windows};
+use bridge::pci::{Space, Windows};
 use mmio::Backend;
 
 pub use ioc3::{init, poll_byte, put_byte, put_str};

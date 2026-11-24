@@ -1,0 +1,21 @@
+name = "origin300-logon"
+about = """Origin 300 (QEMU origin300 with QEMU an earlier change, which wires head E's option slots to its pins), uniprocessor kernel, Jazz-made disk read through an ISP1040 and booted by ql10wnt, originfb on QEMU's VGA card in head E's second slot. The kernel starts Win32 and shows the Begin Logon screen at 800x600x16 with the Service Control Manager's box for the drivers whose hardware this machine does not describe. No keyboard reaches NT: the IOC3 is on head F, which NT does not see as a bus yet."""
+run = "tools/bootcheck/boot origin300-logon"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Service Control Manager's box over the Begin Logon window: title bar, icon, message and button
+[[screen]]
+shot = "logon"
+crop = [160, 264, 488, 116]
+sha256 = "3a47ab743a4283abe9f0f4db3ac55a7021f88b8dde58d698098158ceb009a2de"

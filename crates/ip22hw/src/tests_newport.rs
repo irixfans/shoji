@@ -3,13 +3,11 @@ use std::collections::HashMap;
 use std::vec;
 use std::vec::Vec;
 
-use crate::backend::Backend;
-use crate::cmap;
-use crate::newport::*;
-use crate::newport_cfg::{self, DisplayConfig};
-use crate::rex3::{self, dcb, reg, Rex3, Timeout, GO};
-use crate::vc2;
-use crate::xmap9;
+use mmio::Block;
+use newport::config::{self as newport_cfg, DisplayConfig};
+use newport::rex3::{self, dcb, reg, Rex3, Timeout, GO};
+use newport::{cmap, vc2, xmap9};
+use newport::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
@@ -104,7 +102,7 @@ impl Fake {
     }
 }
 
-impl Backend for Fake {
+impl Block for Fake {
     fn read8(&mut self, off: u32) -> u8 {
         panic!("byte read {off:#x}");
     }
@@ -278,7 +276,7 @@ fn band_push_sends_each_pixel_in_the_top_byte_of_a_word_in_memory_order() {
 
 #[test]
 fn the_display_path_makes_only_aligned_word_accesses() {
-    // Backend has no doubleword access; the fake also refuses byte accesses.
+    // Block has no doubleword access; the fake also refuses byte accesses.
     let geo = geometry();
     let (shadow, mut copy) = buffers(geo);
     copy.iter_mut().for_each(|w| *w = 0);
@@ -466,7 +464,7 @@ fn the_bare_list_the_loader_holds_parses_like_the_full_descriptor() {
 
 #[test]
 fn the_hal_window_reaches_rex3_by_physical_address() {
-    let mut w = rex3::Window(crate::rec::Recorder::new());
+    let mut w = crate::window::Rex3Window(crate::rec::Recorder::new());
     w.write32(reg::XYSTARTI, 7);
     assert_eq!(w.0.writes32(), [(rex3::INDY_BASE + reg::XYSTARTI, 7)]);
 }

@@ -1,0 +1,57 @@
+//! XMAP9 pixel-format chips (XMAP9 specification 3.1). Two sit on the display
+//! bus, one per pixel column parity, and take the same writes.
+
+use mmio::Block;
+use crate::rex3::{dcb, Rex3, Timeout};
+
+pub mod crs {
+    pub const FIFO_AVAIL: u32 = 2;
+    pub const CURSOR_CMAP_MSB: u32 = 3;
+    pub const MODE_TABLE: u32 = 5;
+    pub const MODE_ADDR: u32 = 7;
+}
+
+/// Mode-register entries; the display ID from the VC2 picks one.
+pub const ENTRIES: u32 = 32;
+
+/// One entry: colour index, 8 bits per pixel, colour map base 0, gamma bypassed
+/// so the palette reaches the DAC unchanged.
+pub const MODE_CI8: u32 = 0x404;
+
+/// Mode writes cross from the GIO clock to the pixel clock without an
+/// acknowledge, so the strobe is stretched for the slowest pixel clock.
+const WRITE_TIMING: u32 = dcb::cycles(12, 12, 0);
+const READ_TIMING: u32 = dcb::cycles(2, 1, 3);
+
+/// Polls for a free mode-table FIFO slot: entries only drain in blanking.
+const FIFO_POLLS: u32 = 400_000;
+
+pub fn write_reg<B: Block>(r: &mut Rex3<B>, slave: u32, crs: u32, v: u8) {
+    r.dcb_write(dcb::mode(slave, crs, WRITE_TIMING | dcb::W1), (v as u32) << 24);
+}
+
+pub fn read_reg<B: Block>(r: &mut Rex3<B>, slave: u32, crs: u32) -> u8 {
+    (r.dcb_read(dcb::mode(slave, crs, READ_TIMING | dcb::W1)) >> 24) as u8
+}
+
+/// Wait until both chips have a free FIFO slot (0 means full).
+fn wait_fifo<B: Block>(r: &mut Rex3<B>) -> Result<(), Timeout> {
+    r.wait_backend_idle()?;
+    for chip in [dcb::XMAP0, dcb::XMAP1] {
+        let mut polls = 0;
+        while read_reg(r, chip, crs::FIFO_AVAIL) & 7 == 0 {
+            polls += 1;
+            if polls == FIFO_POLLS {
+                return Err(Timeout);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The entry number rides in the top byte of one four-byte write.
+pub fn write_mode<B: Block>(r: &mut Rex3<B>, entry: u32, mode: u32) -> Result<(), Timeout> {
+    wait_fifo(r)?;
+    r.dcb_write(dcb::mode(dcb::XMAP_ALL, crs::MODE_TABLE, WRITE_TIMING | dcb::W4), entry << 24 | (mode & 0xff_ffff));
+    Ok(())
+}

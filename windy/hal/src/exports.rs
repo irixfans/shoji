@@ -8,18 +8,20 @@ use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use crate::isr::{self, Stats};
 use crate::console::Console;
-use crate::{banner, bus, clock, irq, loader, reset};
+use crate::{banner, bootvars, bus, clock, irq, loader, reset};
 use core::arch::global_asm;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use hal_common::clock::{PerfCounter, TIME_INCREMENT};
 use hal_common::stubs;
 use ip22hw::hw::Hw;
+use mips_cpu::Cp0;
 use mmio::Io;
 use ioc2::int3::{Enables, Int3};
 use ioc2::ioc;
+use ntarc::env::Env;
 use ip22hw::mmio::Mmio;
-use ip22hw::rex3;
+use newport::rex3;
 use ds1386 as rtc;
 
 const TRUE: u8 = 1;
@@ -40,9 +42,7 @@ fn panic(info: &PanicInfo) -> ! {
 }
 
 stubs! { STUB_BUGCHECK;
-    HalGetEnvironmentVariable = 22,
     HalRequestIpi = 34,
-    HalSetEnvironmentVariable = 39,
 }
 
 /// Everything the HAL keeps between calls.
@@ -52,9 +52,11 @@ struct State {
     stats: Stats,
     count_hz: u32,
     reset_display: *mut c_void,
-    console: Option<Console<'static, rex3::Window<Mmio>>>,
+    console: Option<Console<'static, ip22hw::window::Rex3Window<Mmio>>>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
+    /// Physical address and size of the boot-variable page the ARC stage named, if it did.
+    boot_vars: Option<(u32, u32)>,
 }
 
 static mut STATE: Option<State> = None;
@@ -62,6 +64,7 @@ static mut STATE: Option<State> = None;
 static mut GLYPHS: crate::font::Rows = [[0; 16]; 256];
 static mut PERF: PerfCounter = PerfCounter::new();
 static mut CLOCK: clock::Clock = clock::Clock::new();
+static mut BOOT_ENV: Env = Env::new();
 static mut PROBE: Probe = Probe::new();
 
 fn st() -> &'static mut State {
@@ -75,7 +78,7 @@ fn st() -> &'static mut State {
 /// cache routines before `HalInitSystem`, so nothing here may depend on phase 0 having run.
 fn geometry() -> Geometry {
     let mut h = Mmio;
-    let Some(cpu) = ip22hw::cpu::decode(h.prid(), h.config()) else {
+    let Some(cpu) = mips_cpu::r4000::decode(h.prid(), h.config()) else {
         bug_check(HAL_BUGCHECK, init::WHY_UNSUPPORTED_CPU, h.prid(), 0, 0)
     };
     let p = pcr();
@@ -270,7 +273,7 @@ impl Kernel for Kern {
     fn set_time_increment(&mut self, max: u32, min: u32) {
         unsafe { KeSetTimeIncrement(max, min) }
     }
-    fn geometry(&self, cpu: &ip22hw::cpu::Cpu) -> Result<Geometry, GeometryError> {
+    fn geometry(&self, cpu: &mips_cpu::r4000::Cpu) -> Result<Geometry, GeometryError> {
         let p = pcr();
         Geometry::of(cpu, p.AlignedCachePolicy, p.SecondLevelDcacheSize)
             .map(|g| g.with_kernel_sizes(p.FirstLevelDcacheSize, p.FirstLevelDcacheFillSize, p.FirstLevelIcacheSize, p.FirstLevelIcacheFillSize))
@@ -299,6 +302,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 reset_display: core::ptr::null_mut(),
                 console: open_console(loader_block as u32),
                 hal_owns_display: true,
+                boot_vars: boot_vars_page(loader_block as u32),
             });
             let line = banner::format(&ph.banner);
             if let Some(c) = st().console.as_mut() {
@@ -312,12 +316,20 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     TRUE
 }
 
+/// The boot-variable page the ARC stage put in the system node's platform words.
+unsafe fn boot_vars_page(block: u32) -> Option<(u32, u32)> {
+    let mem = |a: u32| *(a as *const u8);
+    let mut data = [0u8; 64];
+    let n = loader::system_data(&mem, block, &mut data)?;
+    bootvars::page_of(&data[..n])
+}
+
 /// Newport text, when the loader's tree has a display controller and the loader gave a font.
-unsafe fn open_console(block: u32) -> Option<Console<'static, rex3::Window<Mmio>>> {
+unsafe fn open_console(block: u32) -> Option<Console<'static, ip22hw::window::Rex3Window<Mmio>>> {
     let mem = |a: u32| *(a as *const u8);
     let mut cfg = [0u8; 128];
     let n = loader::display_data(&mem, block, &mut cfg)?;
-    let d = ip22hw::newport_cfg::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
+    let d = newport::config::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
     let font = loader::font_address(&mem, block);
     if font == 0 {
         return None;
@@ -325,7 +337,7 @@ unsafe fn open_console(block: u32) -> Option<Console<'static, rex3::Window<Mmio>
     // the resource's own size field, capped
     let size = ((font + 2) as *const u32).read_unaligned().min(0x4000) as usize;
     let font = crate::font::Font::parse(core::slice::from_raw_parts(font as *const u8, size), &mut *(&raw mut GLYPHS))?;
-    Console::new(rex3::Window(Mmio), font, d.width, d.height).ok()
+    Console::new(ip22hw::window::Rex3Window(Mmio), font, d.width, d.height).ok()
 }
 
 #[no_mangle]
@@ -677,6 +689,27 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     if at_high(|| rtc::write_time(&mut Mmio, &t)) { TRUE } else { FALSE }
 }
 
+// ---- boot variables ----
+
+/// The NT block's page, through KSEG1 as the stage uses it.
+unsafe fn boot_vars() -> Option<&'static mut [u8]> {
+    let (phys, size) = (*(&raw mut STATE)).as_ref()?.boot_vars?;
+    Some(core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, size as usize))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
+    let Some(page) = boot_vars() else { return bootvars::ENOENT };
+    let out = core::slice::from_raw_parts_mut(buffer, length as usize);
+    at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), cstr(name), out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
+    let Some(page) = boot_vars() else { return bootvars::EIO };
+    at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)))
+}
+
 // ---- restart, display, debugger port ----
 
 unsafe fn cstr<'a>(p: *const u8) -> &'a [u8] {
@@ -698,7 +731,7 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut h = Mmio;
     let g = geometry();
     match routine {
-        RESTART | REBOOT => reset::restart(&mut h, &g),
+        RESTART | REBOOT => reset::restart(&mut h, &g, routine),
         INTERACTIVE => reset::return_to_prom(&mut h, &g),
         HALT | POWER_OFF | _ => reset::halt(&mut h),
     }

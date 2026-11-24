@@ -7,6 +7,8 @@ include!(concat!(env!("OUT_DIR"), "/assets_table.rs"));
 #[repr(C, align(16))]
 struct Blob([u8; LEN]);
 
+// In the data chunk: the read-only chunk has SGI's length and is full without the 30 KB of bitmaps.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".data.assets"))]
 static BLOB: Blob = Blob(*include_bytes!(concat!(env!("OUT_DIR"), "/assets.bin")));
 
 /// The byte `addr` names in the stock segment's run-time layout, which must lie in a listed range.

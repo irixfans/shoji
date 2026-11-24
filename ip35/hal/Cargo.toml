@@ -1,0 +1,27 @@
+[package]
+name = "hal"
+version = "0.0.0"
+edition = "2021"
+description = "NT hal.dll for the SGI Origin 300 (IP35 software platform, IP45 board, R14000)"
+
+[features]
+# One 'tick N' line on the UART per clock interrupt, for the guest tests.
+tick-log = []
+# One line on the UART per bus, DMA and interrupt export call, for the guest tests.
+trace = []
+
+[dependencies]
+hal-common = { path = "../../crates/hal-common" }
+mmio = { path = "../../crates/mmio" }
+mips-cpu = { path = "../../crates/mips-cpu" }
+bedrock = { path = "../../crates/bedrock" }
+bridge = { path = "../../crates/bridge" }
+ioc3 = { path = "../../crates/ioc3" }
+m48t35 = { path = "../../crates/m48t35" }
+
+[dev-dependencies]
+mmio = { path = "../../crates/mmio", features = ["rec"] }
+bedrock = { path = "../../crates/bedrock", features = ["rec"] }
+
+[target.'cfg(target_os = "none")'.dependencies]
+nt-bindings = { path = "../../crates/nt-bindings", features = ["hal"] }

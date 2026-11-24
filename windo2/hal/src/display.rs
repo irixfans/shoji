@@ -1,6 +1,6 @@
 //! GBE tile geometry for the boot display (design 3.9). The firmware leaves GBE running with a
 //! tile list; the HAL only reads it. Tiles are 64 KiB: 128 rows of 512 bytes.
-use o2hw::rule::{PixelOrder, GBE_PIXEL_ORDER};
+use gbe::{PixelOrder, PIXEL_ORDER as GBE_PIXEL_ORDER};
 
 pub const TILE_ROWS: u32 = 128;
 pub const TILE_ROW_BYTES: u32 = 512;

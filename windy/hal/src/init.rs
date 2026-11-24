@@ -4,9 +4,8 @@ use crate::banner::Info;
 use crate::cache::{self, Geometry, GeometryError};
 use crate::{clock, irq};
 use hal_common::clock::{stall_scale, TIME_INCREMENT};
-use ip22hw::backend::{Layout, Regs};
-use ip22hw::cpu::{self, Class};
-use ip22hw::hpc3;
+use hpc3::{Layout, Regs};
+use mips_cpu::r4000::{self as cpu, Class};
 use ip22hw::hw::Hw;
 use ioc2::int3::Int3;
 use ioc2::ioc::{self, Board};
@@ -93,7 +92,7 @@ pub fn phase0<H: Hw, K: Kernel>(h: &mut H, k: &mut K) -> Result<Phase0, BugCheck
     //    descriptors little-endian
     let int3 = Int3::new(board);
     timer::park(h, &int3);
-    let mut regs = Regs::new(hpc3::Window { hw: &mut *h, count_hz: 0 }, Layout::SCSI0);
+    let mut regs = Regs::new(ip22hw::window::Hpc3Window { hw: &mut *h, count_hz: 0 }, Layout::SCSI0);
     hpc3::set_descriptor_endian_little(&mut regs);
 
     // 5. the clock

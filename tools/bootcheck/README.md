@@ -12,7 +12,10 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `origin2000-desktop` | one-node Origin 2000 | QEMU |
 | `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node | QEMU |
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
+| `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
+| `origin300-logon` | Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card | QEMU with an earlier change (head E's interrupts) as well |
 | `indy-desktop` | Indy | iris |
+| `indy-restart` | Indy: a native program (`envtest`, in `autochk.exe`'s place) sets a boot variable through the kernel's system-environment calls, Start > Shut Down > Restart brings NT back to logon and the desktop through the PROM's hook, and the program reads the variable again | iris |
 | `o2-ntdll` | O2: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
 
 - `bootcheck verify CHECK --log SERIAL.LOG --shot NAME=IMAGE` compares one boot with a check file;
@@ -26,6 +29,8 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   writes a HAL index after the kernel's last flush of the fixed entries, and every processor holds the same entries.
   With `--user-device FILE` (a trace of writes that map a user address to a device page) it also fails if any user-mode
   device mapping was made. `TLB_TRACE=1 boot CHECK` records both traces for an Origin check and runs the check.
+- `envtest` is the native program of `indy-restart` (built by `stage-build` to `BUILD/tests/autochk.exe`, installed by `bigdisk.sh`'s `AUTOCHK`):
+  it prints `ENVTEST:` lines on the HAL's console for the boot variable `NTENVTEST`, absent on a first boot and kept across a restart.
 - `stage-build WORK BUILD` builds each port's HAL and the drivers the checks install.
 - `imgcmp A B` says whether two PE images differ in anything but the linker's time stamp and
   checksum. A change that only moves code between crates should leave every HAL and driver identical.

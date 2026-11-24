@@ -597,6 +597,40 @@ pub unsafe extern "C" fn reader_init(st: u64, ptr: u64, len: u64) -> i64 {
     }
 }
 
+// 0x3a980: reads a token through a reader record (spec-ip27prom-h.md). Hand assembly: a Rust frame of 128
+// bytes would move the stack depth that fn_3e054 and fn_1b180 run at, since SGI's frame is 112.
+core::arch::global_asm!(
+    ".section .text.fn_3a980,\"ax\"",
+    ".set noreorder",
+    ".set noat",
+    ".global fn_3a980",
+    "fn_3a980:",
+    "move $1, $5",
+    "daddiu $29, $29, -112",
+    "sb $0, 0($6)",
+    "move $2, $4",
+    "daddiu $4, $29, 0",
+    "move $5, $2",
+    "sd $16, 96($29)",
+    "move $16, $6",
+    "sd $31, 104($29)",
+    "jal fn_3e054",
+    "move $6, $1",
+    "bltz $2, 2f",
+    "nop",
+    "daddiu $4, $29, 0",
+    "1:",
+    "jal fn_1b180",
+    "move $5, $16",
+    "beqz $2, 1b",
+    "daddiu $4, $29, 0",
+    "2:",
+    "ld $31, 104($29)",
+    "ld $16, 96($29)",
+    "jr $31",
+    "daddiu $29, $29, 112",
+);
+
 /// strcat: appends `src` to `dst` and returns `dst`.
 #[inline(never)]
 #[unsafe(export_name = "rb_fn_3aaf0")]

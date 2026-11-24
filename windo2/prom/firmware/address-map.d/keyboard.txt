@@ -22,5 +22,5 @@ support keyboard_ps2::add_node | keyboard_ps2::ring_byte | keyboard_ps2::select_
 0x8101fb78 0x8101fd44 keyboard_ps2::send_wait_ack
 0x8101fd44 0x8101fe70 keyboard_ps2::drain_input
 0x8101fe70 0x8101ffb8 keyboard_ps2::install_ps2_nodes
-0x8101ffb8 0x810200b4 ~keyboard_ps2::keyboard_layout_lookup,~keyboard_ps2_decode::apply_layout
+0x8101ffb8 0x810200b4 keyboard_ps2::keyboard_layout_lookup,~keyboard_ps2_decode::apply_layout
 0x810200c0 0x810200f0 ~keyboard_ps2::driver_record_hook_zero_state

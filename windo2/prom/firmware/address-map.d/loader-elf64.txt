@@ -1,0 +1,20 @@
+# loader-elf64: the 64-bit ELF loader the ARCS loader calls for an ELF file of class 2: file reads, executables,
+# relocatable objects and the relocation helpers. START END ITEM [note]; the format is post1/address-map.txt's.
+# Nothing in the stock boot reaches it; the rebuilt module is linked once the ARCS loader calls it.
+0x81032e00 0x81033018 loader_elf64::read_file_range    not run in the stock boot
+0x81033018 0x81033078 loader_elf64::read_file_range_alloc    not run in the stock boot
+0x81033078 0x810335e0 loader_elf64::load_executable    not run in the stock boot
+0x810335e0 0x81033728 loader_elf64::find_start_symbol    not run in the stock boot
+0x81033728 0x810343c4 loader_elf64::load_relocatable    not run in the stock boot
+0x810343c4 0x810346c4 loader_elf64::load_elf64    not run in the stock boot; the map's name is loader_elf64_fn_0343c4
+0x810346d0 0x810346f8 ~loader_elf64::fail    not run in the stock boot; a longjmp to the relocator's setjmp, here an Err
+0x810346f8 0x81034818 ~loader_elf64::find_lo16    not run in the stock boot
+0x81034818 0x81034870 ~loader_elf64::region_mismatch    not run in the stock boot
+0x81034870 0x81034974 ~loader_elf64::fetch_operand    not run in the stock boot
+0x81034974 0x81034a70 ~loader_elf64::store_operand    not run in the stock boot
+0x81034a70 0x81034ba8 ~loader_elf64::symbol_value    not run in the stock boot
+0x81034ba8 0x81034c30 ~loader_elf64::rela_accumulate    not run in the stock boot
+0x81034c30 0x81034e90 ~loader_elf64::rel_accumulate    not run in the stock boot
+0x81034e90 0x810353a8 loader_elf64::apply_relocs,~loader_elf64::relocate    not run in the stock boot; setjmp here, the loop in relocate
+0x810353a8 0x81035810 ~loader_elf64::apply_reloc_op    not run in the stock boot
+0x81035810 0x81035818 loader_elf64::unlisted_return_stub_035810    not run in the stock boot

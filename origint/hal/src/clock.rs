@@ -104,6 +104,7 @@ pub fn stall<B: Backend>(b: &mut B, scale: u32, us: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mips_cpu::Cp0;
     use mmio::rec::{Op, Recorder};
 
     #[test]

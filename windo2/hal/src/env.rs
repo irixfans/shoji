@@ -1,8 +1,8 @@
 //! The boot flash "env" segment: a header and a body that each sum to zero, big-endian
 //! (chips `platforms/ip32/prom-environment.md`). Edited in RAM, programmed in 256-byte pages.
-use o2hw::map::{FLASH_ENV, MACE_ISA_MISC, MACE_ISA_MISC_FLASH_WRITE};
-use o2hw::rule::{read64, read8, write64, write8};
-use o2hw::Backend;
+use crate::Backend;
+use mace::flash::ENV as FLASH_ENV;
+use mace::isa::{self, MISC_FLASH_WRITE};
 
 pub const HEADER_LEN: usize = 0x40;
 const MAGIC: u32 = 0x5348_4452; // "SHDR"
@@ -150,11 +150,11 @@ pub fn set(seg: &mut [u8], len: usize, name: &[u8], value: &[u8]) -> Result<(), 
 /// Reads the segment from flash into `seg` and validates it.
 pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
     for i in 0..HEADER_LEN.min(seg.len()) {
-        seg[i] = read8(b, FLASH_ENV + i as u32);
+        seg[i] = b.read8(FLASH_ENV + i as u64);
     }
     let len = segment_len(seg)?;
     for i in HEADER_LEN..len {
-        seg[i] = read8(b, FLASH_ENV + i as u32);
+        seg[i] = b.read8(FLASH_ENV + i as u64);
     }
     validate(&seg[..len])
 }
@@ -162,15 +162,15 @@ pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
 /// Programs the segment under the flash write enable, polling the last byte of each full page.
 /// A short last page is not polled: the chip programs it once loads stop.
 pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvError> {
-    let misc = read64(b, MACE_ISA_MISC);
-    write64(b, MACE_ISA_MISC, misc | MACE_ISA_MISC_FLASH_WRITE);
+    let misc = isa::misc(b);
+    isa::set_misc(b, misc | MISC_FLASH_WRITE);
     let mut result = Ok(());
     for (i, &byte) in seg[..len].iter().enumerate() {
-        let a = FLASH_ENV + i as u32;
-        write8(b, a, byte);
+        let a = FLASH_ENV + i as u64;
+        b.write8(a, byte);
         if (i + 1) % PAGE == 0 {
             let mut polls = 0;
-            while read8(b, a) != byte {
+            while b.read8(a) != byte {
                 polls += 1;
                 if polls > POLLS {
                     result = Err(EnvError::Flash);
@@ -182,7 +182,7 @@ pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvE
             }
         }
     }
-    write64(b, MACE_ISA_MISC, misc);
+    isa::set_misc(b, misc);
     b.sync();
     result
 }
@@ -190,8 +190,9 @@ pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use o2hw::rec::{Op, Recorder};
-    use o2hw::rule;
+    use crate::testutil::*;
+    use crime::rule::wire64;
+    use mace::isa::MISC;
     use std::vec::Vec;
 
     const LEN: usize = 0x3f0;
@@ -288,16 +289,16 @@ mod tests {
         let s = blank();
         let mut r = Recorder::new();
         for (i, &v) in s.iter().enumerate() {
-            r.set_reg8(FLASH_ENV + i as u32, v);
+            set8(&mut r, FLASH_ENV + i as u64, v);
         }
         let mut buf = [0u8; 1024];
         assert_eq!(load(&mut r, &mut buf), Ok(LEN));
         assert_eq!(&buf[..LEN], &s[..]);
-        r.set_reg8(FLASH_ENV + 0x50, 0);
+        set8(&mut r, FLASH_ENV + 0x50, 0);
         assert_eq!(load(&mut r, &mut buf), Err(EnvError::BadChecksum));
         let mut blank_flash = Recorder::new();
         for i in 0..64 {
-            blank_flash.set_reg8(FLASH_ENV + i, 0xff);
+            set8(&mut blank_flash, FLASH_ENV + i, 0xff);
         }
         assert_eq!(load(&mut blank_flash, &mut buf), Err(EnvError::BadHeader));
     }
@@ -306,23 +307,22 @@ mod tests {
     fn programming_writes_every_byte_with_flash_write_enabled() {
         let s = blank();
         let mut r = Recorder::new();
-        r.set_reg64(MACE_ISA_MISC, 0x10);
+        set64(&mut r, MISC, 0x10);
         // the last byte of each full page reads back as written after one busy read
         for page in 0..(LEN / PAGE) {
-            let a = FLASH_ENV + (page * PAGE + PAGE - 1) as u32;
-            r.queue_raw(8, a, !s[page * PAGE + PAGE - 1] as u64);
-            r.set_raw(8, a, s[page * PAGE + PAGE - 1] as u64);
+            let a = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
+            r.queue(a, !s[page * PAGE + PAGE - 1] as u64);
         }
         program(&mut r, &s, LEN).unwrap();
-        let w = r.stores8();
+        let w = writes(&r, 1);
         assert_eq!(w.len(), LEN);
-        assert_eq!(w[0], (FLASH_ENV, s[0]));
-        assert_eq!(w[LEN - 1], (FLASH_ENV + LEN as u32 - 1, s[LEN - 1]));
-        let wide = r.stores64();
-        assert_eq!(wide, [(MACE_ISA_MISC, rule::wire64(0x11)), (MACE_ISA_MISC, rule::wire64(0x10))]);
+        assert_eq!(w[0], (FLASH_ENV, s[0] as u64));
+        assert_eq!(w[LEN - 1], (FLASH_ENV + LEN as u64 - 1, s[LEN - 1] as u64));
+        let wide = writes(&r, 8);
+        assert_eq!(wide, [(MISC, wire64(0x11)), (MISC, wire64(0x10))]);
         // the write enable is on before the first byte and off after the last
-        let first_byte = r.ops.iter().position(|o| matches!(o, Op::Store8(..))).unwrap();
-        let on = r.ops.iter().position(|o| matches!(o, Op::Store64(..))).unwrap();
+        let first_byte = r.ops.iter().position(|o| matches!(o, Op::IoWrite { bytes: 1, .. })).unwrap();
+        let on = r.ops.iter().position(|o| matches!(o, Op::IoWrite { bytes: 8, .. })).unwrap();
         assert!(on < first_byte);
     }
 
@@ -331,12 +331,12 @@ mod tests {
         let s = blank();
         let mut r = Recorder::new();
         for page in 0..(LEN / PAGE) {
-            let last = FLASH_ENV + (page * PAGE + PAGE - 1) as u32;
-            r.set_raw(8, last, s[page * PAGE + PAGE - 1] as u64);
+            let last = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
+            set8(&mut r, last, s[page * PAGE + PAGE - 1]);
         }
         program(&mut r, &s, LEN).unwrap();
-        let polls: Vec<u32> = r.ops.iter().filter_map(|o| if let Op::Load8(a, _) = o { Some(*a) } else { None }).collect();
-        let expect: Vec<u32> = (0..LEN / PAGE).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u32).collect();
+        let polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1).map(|r| r.0).collect();
+        let expect: Vec<u64> = (0..LEN / PAGE).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u64).collect();
         assert_eq!(polls, expect);
     }
 
@@ -344,8 +344,9 @@ mod tests {
     fn a_page_that_never_completes_fails_the_write_and_restores_the_enable() {
         let s = blank();
         let mut r = Recorder::new();
-        r.set_raw(8, FLASH_ENV + 255, !s[255] as u64);
+        // a byte that reads back as something other than what was written
+        r.masked.insert(FLASH_ENV + 255, (0, !s[255] as u64));
         assert_eq!(program(&mut r, &s, LEN), Err(EnvError::Flash));
-        assert_eq!(r.stores64().last().unwrap().1, 0);
+        assert_eq!(writes(&r, 8).last().unwrap().1, 0);
     }
 }

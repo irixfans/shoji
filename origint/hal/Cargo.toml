@@ -14,6 +14,7 @@ spike-model = ["bridge/spike-model", "ioc3/spike-model"]
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
 mmio = { path = "../../crates/mmio" }
+mips-cpu = { path = "../../crates/mips-cpu" }
 hub = { path = "../../crates/hub" }
 xbow = { path = "../../crates/xbow" }
 bridge = { path = "../../crates/bridge" }

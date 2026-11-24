@@ -120,5 +120,22 @@ The stock g capture is a 2.8 GB trace; keep its first 1.6 million records. `tool
 either capture; a few of the requests of omitted installers come from the shared delay and read helpers and are listed by
 hand in the divergence files.
 
+Slice 3 is the integration slice: modules rebuilt on their own branches and merged here (30 of the 91). They are the
+cache routines of the R5000, R4x00, R46xx and RM7000, the MACE PCI bridge, the three program loaders and the ARCS loader,
+the flash writer, the reset, power-off and halt handlers, the exception reports, the audio chime, the SCSI glue, command
+layer, disk and tape drivers, the volume header and tape directory filesystems, the network stack and loaders, the menu
+items, the install-drive choice, the text prompts, the date command and the clock, the boot variable check, and a few
+libc pieces. With the first two slices that makes 82 rebuilt. Not rebuilt: the monitor's commands, the hardware inventory,
+the password check, the MACE Ethernet driver, the SCSI controller driver and the start-system path. The three request
+comparisons matched stock before the date and clock was rebuilt: 528,793 requests to the first `Option? ` on console=d, 609,387 to the idle menu on
+console=g (screendump identical), and 221,704 on the R5000 offering, which has its own list, `divergences-r5.txt`.
+The boot variable check is called from the start-up. On console=d its build makes the same 528,793 requests and 477 serial bytes
+as a build of trunk without it; the RAM stores differ first at a jump target in the copied image, since the new code moves
+functions.
+`tools/run/` holds the scripts that pack, capture and compare (`run-d.sh`, `run-g.sh`, `run-r5.sh`, `dlg.sh` for a
+console dialogue); they read the scratch, build and QEMU paths from `M5_RUN`, `M5_BUILD`, `M5_ORIGAMI`, `M5_QEMU` and
+`M5_QEMU_R5K`. `divergences*.txt` carry by-hand lines for stock's SCSI attach code, which calls the PCI configuration
+routines; drop them when the SCSI controller driver is rebuilt.
+
 The stock capture (`scenario.py ... --ram --tb --stop-text 'Option? '`, limit 40 million records) takes about four
 minutes for the rebuilt image and two for the stock one. Host tests: `windo2/toolchain/test.sh firmware`.

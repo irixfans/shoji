@@ -1,0 +1,8 @@
+[package]
+name = "hpc3"
+version = "0.0.0"
+edition = "2021"
+description = "The HPC3 (Indy, Indigo2): register layer, SCSI channel registers, DMA descriptor chains and the Ethernet channels"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

@@ -126,10 +126,6 @@ pub mod keyboard_ps2;
 // Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
 #[cfg(target_arch = "mips")]
 pub mod later;
-// stub: menu-actions
-#[cfg(target_arch = "mips")]
-pub use later::menu_actions;
-
 // stub: monitor-commands
 #[cfg(target_arch = "mips")]
 pub use later::monitor_commands;
@@ -147,10 +143,6 @@ pub mod power_off_reset_regs;
 pub mod power_off_reset;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod power_off_reset_tests;
-
-// stub: date-time
-#[cfg(target_arch = "mips")]
-pub use later::date_time;
 
 // stub: memory-commands
 #[cfg(target_arch = "mips")]
@@ -178,41 +170,13 @@ pub mod pci;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod pci_world_tests;
 
-// stub: arcs-loader
-#[cfg(target_arch = "mips")]
-pub use later::arcs_loader;
-
-// stub: boot-env-defaults
-#[cfg(target_arch = "mips")]
-pub use later::boot_env_defaults;
-
 // stub: scsi-adaptec
 #[cfg(target_arch = "mips")]
 pub use later::scsi_adaptec;
 
-// stub: net-stack
-#[cfg(target_arch = "mips")]
-pub use later::net_stack;
-
-// stub: loader-reloc
-#[cfg(target_arch = "mips")]
-pub use later::loader_reloc;
-
-// stub: net-boot
-#[cfg(target_arch = "mips")]
-pub use later::net_boot;
-
-// stub: loader-elf64
-#[cfg(target_arch = "mips")]
-pub use later::loader_elf64;
-
 pub mod scsi_tape_regs;
 #[cfg(any(target_arch = "mips", test))]
 pub mod scsi_tape;
-
-// stub: boot-device-select
-#[cfg(target_arch = "mips")]
-pub use later::boot_device_select;
 
 // Rebuilt modules, one section per group so that groups merge without conflicts.
 
@@ -235,12 +199,27 @@ pub mod cache_op_stubs;
 // -- group: monitor-core --
 
 // -- group: monitor-memory-env --
+pub mod date_time_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod date_time;
+#[cfg(test)]
+pub mod date_time_tests;
 
 // -- group: monitor-security --
 #[cfg(any(target_arch = "mips", test))]
 pub mod flash_write;
 
 // -- group: boot-menu --
+pub mod menu_actions_regs;
+pub mod menu_actions_choices;
+#[cfg(target_arch = "mips")]
+pub mod menu_actions;
+pub mod boot_device_select_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod boot_device_select;
+pub mod boot_env_defaults_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod boot_env_defaults;
 pub mod text_prompts_regs;
 pub mod text_prompts;
 pub mod text_prompts_panes;
@@ -250,6 +229,16 @@ mod text_prompts_calls_tests;
 pub mod text_prompts_target;
 
 // -- group: boot-loaders --
+pub mod arcs_loader_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod loader_ext;
+#[cfg(any(target_arch = "mips", test))]
+pub mod arcs_loader;
+#[cfg(all(test, not(target_arch = "mips")))]
+mod arcs_loader_tests;
+pub mod loader_reloc_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod loader_reloc;
 pub mod fs_dvh_regs;
 #[cfg(any(target_arch = "mips", test))]
 pub mod fs_dvh;
@@ -263,6 +252,27 @@ pub mod exception_report;
 pub mod loader_elf32_regs;
 #[cfg(any(target_arch = "mips", test))]
 pub mod loader_elf32;
+// -- group: net-stack --
+pub mod net_stack_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod net_sys;
+#[cfg(any(target_arch = "mips", test))]
+pub mod net_stack;
+#[cfg(test)]
+mod net_model_tests;
+#[cfg(test)]
+mod net_stack_tests;
+pub mod net_boot_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod net_boot;
+#[cfg(test)]
+mod net_boot_tests;
+
+
+pub mod loader_elf64_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod loader_elf64;
+
 
 // -- group: halt-restart --
 pub mod halt_restart_regs;

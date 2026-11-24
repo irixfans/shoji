@@ -1,0 +1,20 @@
+[package]
+name = "envtest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "A native NT program the Indy restart check runs in place of autochk.exe: reads and sets one boot variable through the kernel's system-environment calls"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nt-mem = { path = "../../../crates/nt-mem" }
+
+# built for the NT target only, by build.sh
+[workspace]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+codegen-units = 1

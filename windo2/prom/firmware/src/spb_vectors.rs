@@ -25,11 +25,12 @@ unsafe impl<const N: usize> Sync for Vector<N> {}
 mod table {
     use super::*;
     use crate::{
-        arcs_entry_stubs as stubs, arcs_io as io, arcs_path_resolve as path, config_tree_core as tree,
+        arcs_entry_stubs as stubs, arcs_io as io, arcs_loader as loader, arcs_path_resolve as path,
+        config_tree_core as tree,
     };
 
-    /// The loader and a few private entries belong to later parts of the firmware; they stop
-    /// the machine visibly if a program calls them.
+    /// The private entry that belongs to a later part of the firmware stops the machine
+    /// visibly if a program calls it.
     macro_rules! not_rebuilt {
         ($($name:ident),*) => {$(
             extern "C" fn $name() -> ! {
@@ -37,7 +38,7 @@ mod table {
             }
         )*};
     }
-    not_rebuilt!(load, invoke, execute, private_vector_1, loader_private_2, loader_private_3, loader_private_4);
+    not_rebuilt!(private_vector_1);
 
     extern "C" fn flush_all_caches() {
         crate::cpu::flush_all();
@@ -47,9 +48,9 @@ mod table {
 
     /// The ARCS firmware vector in ARCS order; entries 8 and 19 are unused.
     pub static FIRMWARE: Vector<FIRMWARE_VECTOR_ENTRIES> = Vector([
-        load as *const (),
-        invoke as *const (),
-        execute as *const (),
+        loader::arcs_loader_fn_014858 as *const (),
+        loader::arcs_loader_fn_01499c as *const (),
+        loader::warning as *const (),
         stubs::arcs_halt_stub as *const (),
         stubs::arcs_powerdown_stub as *const (),
         stubs::arcs_restart_stub as *const (),
@@ -89,9 +90,9 @@ mod table {
     pub static PRIVATE: Vector<PRIVATE_VECTOR_ENTRIES> = Vector([
         io::device_ioctl as *const (),
         private_vector_1 as *const (),
-        loader_private_2 as *const (),
-        loader_private_3 as *const (),
-        loader_private_4 as *const (),
+        loader::arcs_loader_fn_014928 as *const (),
+        loader::arcs_loader_fn_014c48 as *const (),
+        loader::arcs_loader_fn_014db8 as *const (),
         path::register_device_name as *const (),
         path::unregister_device_name as *const (),
         crate::signals::signal_set_handler as *const (),

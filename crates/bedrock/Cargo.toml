@@ -1,0 +1,15 @@
+[package]
+name = "bedrock"
+version = "0.0.0"
+edition = "2021"
+description = "The IP35 node's Bedrock: register map and the byte-order rule for its 64-bit registers"
+
+[features]
+# recorder_with_clock, for host tests of crates that read the Bedrock's real-time counter
+rec = ["mmio/rec"]
+
+[dependencies]
+mmio = { path = "../mmio" }
+
+[dev-dependencies]
+mmio = { path = "../mmio", features = ["rec"] }

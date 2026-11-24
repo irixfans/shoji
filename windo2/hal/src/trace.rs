@@ -1,7 +1,7 @@
 //! Debug trace: one line on UART 1 per traced HAL call (feature `trace`).
 use crate::kd;
 use core::fmt::Write;
-use o2hw::mmio::Mmio;
+use o2hw::Mmio;
 
 struct Uart;
 

@@ -1,0 +1,158 @@
+//! REX3, the Newport graphics engine's host interface (REX3 specification
+//! 3.1 and 3.13). Offsets are from the register window, `INDY_BASE` on an Indy.
+//!
+//! Every access is a 32-bit word: REX3 registers are 64-bit pairs and a
+//! doubleword store to one is not defined, so [`Block`] has no 64-bit access.
+
+use mmio::Block;
+
+/// REX3 on an Indy: GIO slot 0 at 0x1f000000, registers at `+0xf0000`.
+pub const INDY_BASE: u32 = 0x1f0f_0000;
+/// Length of the register window.
+pub const WINDOW: u32 = 0x1_0000;
+/// OR into a register offset to issue the primitive when the register is written.
+pub const GO: u32 = 0x800;
+
+pub mod reg {
+    pub const DRAWMODE1: u32 = 0x0000;
+    pub const DRAWMODE0: u32 = 0x0004;
+    pub const ZPATTERN: u32 = 0x0014;
+    pub const SETUP: u32 = 0x0030;
+    pub const XYMOVE: u32 = 0x0114;
+    pub const XYSTARTI: u32 = 0x0150;
+    pub const XYENDI: u32 = 0x0154;
+    pub const WRMASK: u32 = 0x0220;
+    pub const COLORI: u32 = 0x0224;
+    pub const HOSTRW0: u32 = 0x0230;
+    pub const DCBMODE: u32 = 0x0238;
+    pub const DCBDATA0: u32 = 0x0240;
+    pub const TOPSCAN: u32 = 0x1320;
+    pub const XYWIN: u32 = 0x1324;
+    pub const CLIPMODE: u32 = 0x1328;
+    /// Reads do not clear the interrupt bits, unlike `STATUS` at 0x1338.
+    pub const USER_STATUS: u32 = 0x133c;
+}
+
+pub mod status {
+    pub const GFX_BUSY: u32 = 1 << 3;
+    pub const BACK_BUSY: u32 = 1 << 4;
+    pub const GFIFO_LEVEL: u32 = 0x3f << 7;
+    pub const BFIFO_LEVEL: u32 = 0x1f << 13;
+}
+
+pub mod drawmode0 {
+    pub const DRAW: u32 = 2;
+    pub const SCR2SCR: u32 = 3;
+    pub const BLOCK: u32 = 1 << 2;
+    pub const DOSETUP: u32 = 1 << 5;
+    /// Colour comes from HOSTRW, not the shade registers.
+    pub const COLOR_HOST: u32 = 1 << 6;
+    pub const STOP_X: u32 = 1 << 8;
+    pub const STOP_Y: u32 = 1 << 9;
+    /// Each write to ZPATTERN's GO address draws one row, 1 bits in the colour, 0 bits left alone.
+    pub const EN_ZPATTERN: u32 = 1 << 12;
+}
+
+pub mod drawmode1 {
+    /// RGB or colour-index planes.
+    pub const PLANES_RGB_CI: u32 = 1;
+    pub const DRAW_DEPTH_8: u32 = 1 << 3;
+    pub const HOST_DEPTH_8: u32 = 1 << 8;
+    pub const COMPARE_ALL: u32 = 7 << 12;
+    pub const LOGICOP_SRC: u32 = 3 << 28;
+}
+
+/// CLIPMODE with no screen masks and CID checking off (CIDMATCH = 0xf).
+pub const CLIPMODE_OFF: u32 = 0xf << 9;
+
+/// Display control bus: the DCBMODE fields (3.1.1.7) and slave addresses (3.13).
+pub mod dcb {
+    pub const VC2: u32 = 0;
+    /// Both colour maps; write only.
+    pub const CMAP_ALL: u32 = 1;
+    /// Both XMAP9s; write only.
+    pub const XMAP_ALL: u32 = 4;
+    pub const XMAP0: u32 = 5;
+    pub const XMAP1: u32 = 6;
+
+    /// Bytes taken from each DCBDATA word: the most significant ones.
+    pub const W4: u32 = 0;
+    pub const W1: u32 = 1;
+    pub const W2: u32 = 2;
+    pub const W3: u32 = 3;
+    pub const CRS_INC: u32 = 1 << 3;
+    pub const ASYNC_ACK: u32 = 1 << 12;
+    pub const SWAP_ENDIAN: u32 = 1 << 28;
+
+    /// Strobe timing in GIO clocks, for slaves that do not acknowledge.
+    pub const fn cycles(setup: u32, hold: u32, width: u32) -> u32 {
+        setup << 23 | hold << 18 | width << 13
+    }
+
+    pub const fn mode(slave: u32, crs: u32, flags: u32) -> u32 {
+        flags | crs << 4 | slave << 7
+    }
+}
+
+/// A status poll ran out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timeout;
+
+/// Polls of `USER_STATUS` before a wait gives up.
+pub const POLL_LIMIT: u32 = 100_000;
+
+pub struct Rex3<B: Block> {
+    pub b: B,
+}
+
+impl<B: Block> Rex3<B> {
+    pub fn new(b: B) -> Self {
+        Rex3 { b }
+    }
+
+    #[inline]
+    pub fn set(&mut self, r: u32, v: u32) {
+        self.b.write32(r, v);
+    }
+
+    /// Write a register at its GO address.
+    #[inline]
+    pub fn go(&mut self, r: u32, v: u32) {
+        self.b.write32(r | GO, v);
+    }
+
+    #[inline]
+    pub fn get(&mut self, r: u32) -> u32 {
+        self.b.read32(r)
+    }
+
+    fn wait(&mut self, mask: u32) -> Result<(), Timeout> {
+        for _ in 0..POLL_LIMIT {
+            if self.get(reg::USER_STATUS) & mask == 0 {
+                return Ok(());
+            }
+        }
+        Err(Timeout)
+    }
+
+    /// The drawing pipeline and its FIFO are empty.
+    pub fn wait_graphics_idle(&mut self) -> Result<(), Timeout> {
+        self.wait(status::GFX_BUSY | status::GFIFO_LEVEL)
+    }
+
+    /// The display control bus FIFO is empty and the bus idle.
+    pub fn wait_backend_idle(&mut self) -> Result<(), Timeout> {
+        self.wait(status::BACK_BUSY | status::BFIFO_LEVEL)
+    }
+
+    pub fn dcb_write(&mut self, mode: u32, data: u32) {
+        self.set(reg::DCBMODE, mode);
+        self.set(reg::DCBDATA0, data);
+    }
+
+    /// The slave's data comes back in the top bytes of the word.
+    pub fn dcb_read(&mut self, mode: u32) -> u32 {
+        self.set(reg::DCBMODE, mode);
+        self.get(reg::DCBDATA0)
+    }
+}

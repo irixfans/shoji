@@ -6,7 +6,9 @@
 #[cfg(any(test, feature = "rec"))]
 extern crate std;
 
-use mmio::Backend;
+use mmio::Io;
+
+pub mod pci;
 
 pub const WIDGET: u8 = 8;
 pub const ID: u64 = 0x000;
@@ -63,11 +65,11 @@ pub fn bridge_base(widget: u8) -> u64 {
     hub::widget_base(widget)
 }
 
-pub fn bridge32<B: Backend>(b: &mut B, widget: u8, reg: u64) -> u32 {
+pub fn bridge32<B: Io>(b: &mut B, widget: u8, reg: u64) -> u32 {
     word(b.io_read(bridge_base(widget) + reg + BRIDGE_REG_LANE, 4) as u32)
 }
 
-pub fn set_bridge32<B: Backend>(b: &mut B, widget: u8, reg: u64, v: u32) {
+pub fn set_bridge32<B: Io>(b: &mut B, widget: u8, reg: u64, v: u32) {
     b.io_write(bridge_base(widget) + reg + BRIDGE_REG_LANE, 4, word(v) as u64);
 }
 
@@ -84,23 +86,23 @@ fn lane(reg: u16, bytes: u8) -> u16 {
     if CONFIG_LANE_XOR { reg ^ (4 - bytes as u16) } else { reg }
 }
 
-pub fn cfg32<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16) -> u32 {
+pub fn cfg32<B: Io>(b: &mut B, widget: u8, device: u8, reg: u16) -> u32 {
     word(b.io_read(cfg_addr(widget, device, 0, lane(reg, 4)), 4) as u32)
 }
 
-pub fn set_cfg32<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16, v: u32) {
+pub fn set_cfg32<B: Io>(b: &mut B, widget: u8, device: u8, reg: u16, v: u32) {
     b.io_write(cfg_addr(widget, device, 0, lane(reg, 4)), 4, word(v) as u64);
 }
 
-pub fn cfg16<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16) -> u16 {
+pub fn cfg16<B: Io>(b: &mut B, widget: u8, device: u8, reg: u16) -> u16 {
     b.io_read(cfg_addr(widget, device, 0, lane(reg, 2)), 2) as u16
 }
 
-pub fn cfg8<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16) -> u8 {
+pub fn cfg8<B: Io>(b: &mut B, widget: u8, device: u8, reg: u16) -> u8 {
     b.io_read(cfg_addr(widget, device, 0, lane(reg, 1)), 1) as u8
 }
 
-pub fn set_cfg8<B: Backend>(b: &mut B, widget: u8, device: u8, reg: u16, v: u8) {
+pub fn set_cfg8<B: Io>(b: &mut B, widget: u8, device: u8, reg: u16, v: u8) {
     b.io_write(cfg_addr(widget, device, 0, lane(reg, 1)), 1, v as u64);
 }
 

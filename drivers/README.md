@@ -23,6 +23,6 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 leaves port A to the HAL as the console and debugger port. It runs a loopback test of both rates when it loads, and `tools/bootcheck/boot origin200-serial`
 moves a pattern file over COM1 with NT's own `mode` and `copy`.
 
-Chip register logic lives in `crates/` (`ioc3::ps2`, `mace::ps2`, `ip22hw`, `gbe`) and is tested on the host
+Chip register logic lives in `crates/` (`ioc3::ps2`, `mace::ps2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
 against a recording backend; these crates hold only the NT glue. `origint/video` (`originfb.sys`, for QEMU's
 Bochs VGA card) stays with the Origin port as a test fixture: no SGI machine has that card.

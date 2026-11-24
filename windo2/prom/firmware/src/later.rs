@@ -11,31 +11,6 @@ macro_rules! later {
     )*};
 }
 
-pub mod menu_actions {
-    later! {
-        menu_actions_fn_01269c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_012ec0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_012ff8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_0130c4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_013304(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_013628(a: u32, b: u32, c: u32, d: u32) -> u32;
-        unlisted_code_0136c4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_0136d4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_013ed8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_013f00(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_014588(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_014638(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_01466c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_0147e8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        menu_actions_fn_012528() -> u32;
-        menu_actions_fn_0125a8() -> u32;
-        menu_actions_fn_012678() -> u32;
-        menu_actions_fn_0129f4() -> u32;
-        menu_actions_fn_012988() -> u32;
-        menu_actions_fn_012ac4() -> u32;
-    }
-}
-
 pub mod monitor_commands {
     later! {
         version_command(a: u32, b: u32, c: u32, d: u32) -> u32;
@@ -91,24 +66,6 @@ pub mod password {
         passwd_command(argc: u32, argv: *mut *mut u8, env: u32, table: u32) -> u32;
         resetpw_command(argc: u32, argv: *mut *mut u8, env: u32, table: u32) -> u32;
         check_prom_password() -> u32;
-    }
-}
-
-pub mod date_time {
-    later! {
-        date_time_fn_00e430(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_time_fn_00e888(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_time_fn_026150(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_time_fn_0263d8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        unlisted_code_02650c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        rtc_read_byte_wrapper(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_time_fn_026630(a: u32, b: u32, c: u32, d: u32) -> u32;
-        rtc_read_all(a: u32, b: u32, c: u32, d: u32) -> u32;
-        rtc_init_clock(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_time_fn_026800(a: u32, b: u32, c: u32, d: u32) -> u32;
-        time_to_seconds(a: u32, b: u32, c: u32, d: u32) -> u32;
-        date_command(argc: u32, argv: *mut *mut u8, env: u32, table: u32) -> u32;
-        rtc_get_time(a: u32);
     }
 }
 
@@ -195,33 +152,6 @@ pub mod mace_ec {
         mace_ec_fn_009330(a: u32, b: u32, c: u32, d: u32) -> u32;
         mace_ec_fn_0094c0(a: u32, b: u32, c: u32, d: u32) -> u32;
         mace_ec_test(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod arcs_loader {
-    later! {
-        loader_list_init(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_014858(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_014928(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_01499c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_014c48(a: u32, b: u32, c: u32, d: u32) -> u32;
-        warning(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_014db8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_014de0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loadbin(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_0154c4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_015818(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loadit(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_015b08(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_015b64(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_015cc4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arcs_loader_fn_015e2c(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod boot_env_defaults {
-    later! {
-        check_boot_variables(a: u32, b: u32, c: u32, d: u32) -> u32;
     }
 }
 
@@ -338,121 +268,9 @@ pub mod scsi_adaptec {
     }
 }
 
-pub mod net_stack {
-    later! {
-        net_init(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_0204d8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020518(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020608(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_02072c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        ifstrategy(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_0209bc(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020a0c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020b54(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020bf0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_driver_dispatch(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_clear_state(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020d88(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020e08(a: u32, b: u32, c: u32, d: u32) -> u32;
-        _free_socket(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020f1c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020fd4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_020ff0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_021200(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_021350(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_021520(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_0216f0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_0217bc(a: u32, b: u32, c: u32, d: u32) -> u32;
-        mbuf_init(a: u32, b: u32, c: u32, d: u32) -> u32;
-        warning_0251ec(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_025314(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arp_init(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_02685c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_0268c8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        arpwhohas(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_026ba8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_stack_fn_026e50(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod loader_reloc {
-    later! {
-        loader_reloc_fn_0217f0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_02187c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_0218e8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_021b48(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_021d88(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_0222d8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_022414(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_0224dc(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_022534(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_022578(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_0225c4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_02272c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_reloc_fn_022850(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod net_boot {
-    later! {
-        tftp_init(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_029cd8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftp_helper(a: u32, b: u32, c: u32, d: u32) -> u32;
-        bootpopen(a: u32, b: u32, c: u32, d: u32) -> u32;
-        bootpread(a: u32, b: u32, c: u32, d: u32) -> u32;
-        bootpclose(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02ad34(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02adfc(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02ae24(a: u32, b: u32, c: u32, d: u32) -> u32;
-        bootp(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftp(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftpread(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02b48c(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftprecv(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftpack(a: u32, b: u32, c: u32, d: u32) -> u32;
-        tftpabort(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02ba80(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bb54(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bbc0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bcc0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bd60(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bed8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        net_boot_fn_02bf48(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod loader_elf64 {
-    later! {
-        loader_elf64_fn_032e00(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_033018(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_033078(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_0335e0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_033728(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_0343c4(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_0346d0(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_0346f8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034818(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034870(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034974(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034a70(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034ba8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034c30(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_034e90(a: u32, b: u32, c: u32, d: u32) -> u32;
-        loader_elf64_fn_0353a8(a: u32, b: u32, c: u32, d: u32) -> u32;
-        unlisted_return_stub_035810(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
 pub mod libc_endian_cksum {
     later! {
         unlisted_return_stub_04100c(a: u32, b: u32, c: u32, d: u32) -> u32;
         unlisted_code_041028(a: u32, b: u32, c: u32, d: u32) -> u32;
-    }
-}
-
-pub mod boot_device_select {
-    later! {
-        partition(a: u32, b: u32, c: u32, d: u32) -> u32;
-        warning(a: u32, b: u32, c: u32, d: u32) -> u32;
     }
 }

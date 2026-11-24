@@ -1,6 +1,7 @@
 //! The host-test double: logs every operation and answers device reads from a register file,
 //! a queue of canned values or a virtual clock that drives the Hub real-time counter and CP0 Count.
 use crate::{Backend, Io};
+use mips_cpu::{Cache, Cp0, RamStore32, Tlb64};
 use std::collections::{BTreeMap, VecDeque};
 use std::vec::Vec;
 
@@ -10,10 +11,12 @@ pub enum Op {
     IoWrite { pa: u64, bytes: u8, v: u64 },
     Sync,
     RamStore64 { addr: u32, v: u64 },
+    RamStore32 { addr: u32, v: u32 },
     Cache { op: u8, addr: u32 },
     Nops(u32),
     SetStatus(u32),
     SetWired(u32),
+    SetFrameMask(u32),
     TlbWrite { index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64 },
     SetCount(u32),
     SetCompare(u32),
@@ -168,14 +171,31 @@ impl Backend for Recorder {
         self.ram.get(&addr).copied().unwrap_or(0)
     }
 
-    fn cache(&mut self, op: u8, addr: u32) {
-        self.ops.push(Op::Cache { op, addr });
-    }
-
     fn nops(&mut self, n: u32) {
         self.ops.push(Op::Nops(n));
     }
 
+    fn cause(&mut self) -> u32 {
+        self.cause
+    }
+
+    fn set_count(&mut self, v: u32) {
+        self.ops.push(Op::SetCount(v));
+        self.count_zero = self.count_now().wrapping_sub(v as u64);
+    }
+
+    fn set_frame_mask(&mut self, v: u32) {
+        self.ops.push(Op::SetFrameMask(v));
+    }
+}
+
+impl Cache for Recorder {
+    fn cache(&mut self, op: u8, addr: u32) {
+        self.ops.push(Op::Cache { op, addr });
+    }
+}
+
+impl Cp0 for Recorder {
     fn status(&mut self) -> u32 {
         self.status
     }
@@ -187,10 +207,6 @@ impl Backend for Recorder {
 
     fn prid(&mut self) -> u32 {
         self.prid
-    }
-
-    fn cause(&mut self) -> u32 {
-        self.cause
     }
 
     fn wired(&mut self) -> u32 {
@@ -206,10 +222,6 @@ impl Backend for Recorder {
         self.entry_hi
     }
 
-    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
-        self.ops.push(Op::TlbWrite { index, hi, mask, lo0, lo1 });
-    }
-
     fn count(&mut self) -> u32 {
         self.tick();
         let n = self.count_reads;
@@ -223,12 +235,20 @@ impl Backend for Recorder {
         self.count_now().wrapping_sub(self.count_zero) as u32
     }
 
-    fn set_count(&mut self, v: u32) {
-        self.ops.push(Op::SetCount(v));
-        self.count_zero = self.count_now().wrapping_sub(v as u64);
-    }
-
     fn set_compare(&mut self, v: u32) {
         self.ops.push(Op::SetCompare(v));
+    }
+}
+
+impl Tlb64 for Recorder {
+    fn tlb_write_sized(&mut self, index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64) {
+        self.ops.push(Op::TlbWrite { index, hi, mask, lo0, lo1 });
+    }
+}
+
+impl RamStore32 for Recorder {
+    fn ram_store32(&mut self, addr: u32, v: u32) {
+        self.ops.push(Op::RamStore32 { addr, v });
+        self.ram.insert(addr, v);
     }
 }

@@ -1,0 +1,5 @@
+# boot-device-select: the path of an install drive and the question that picks one. START END ITEM [note]; the format is
+# console.txt's. Nothing in the stock boot reaches either routine; the Rust is checked against the stock routines under an
+# emulator, see the spec. The stock 0x81046740 walks `count` entries even past its 16-word table; the Rust walks the 16 kept.
+0x81046658 0x81046740 boot_device_select::drive_path
+0x81046740 0x810469bc boot_device_select::choose_install_drive

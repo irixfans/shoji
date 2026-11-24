@@ -1,9 +1,9 @@
 //! Boot text on Newport (design 4.7), drawn as Linux's console does: a block fill per cell, then
 //! a stipple row per scan line. A full screen scrolls with a screen-to-screen copy.
 use crate::font::Font;
-use ip22hw::backend::Backend;
-use ip22hw::newport::{CONSOLE_PALETTE, HOST_DRAWMODE1, TOPSCAN_ROW0, XYWIN_BIAS};
-use ip22hw::rex3::{self, drawmode0 as dm0, reg, Rex3, Timeout};
+use mmio::Block;
+use newport::{CONSOLE_PALETTE, HOST_DRAWMODE1, TOPSCAN_ROW0, XYWIN_BIAS};
+use newport::rex3::{self, drawmode0 as dm0, reg, Rex3, Timeout};
 
 const BACKGROUND: u32 = 4;
 const FOREGROUND: u32 = 15;
@@ -11,7 +11,7 @@ const TAB: u32 = 8;
 const IDLE_TRIES: u32 = 64;
 const BLOCK: u32 = dm0::BLOCK | dm0::DOSETUP | dm0::STOP_X | dm0::STOP_Y;
 
-pub struct Console<'a, B: Backend> {
+pub struct Console<'a, B: Block> {
     rex: Rex3<B>,
     font: Font<'a>,
     cols: u32,
@@ -20,7 +20,7 @@ pub struct Console<'a, B: Backend> {
     row: u32,
 }
 
-impl<'a, B: Backend> Console<'a, B> {
+impl<'a, B: Block> Console<'a, B> {
     /// Takes over the display at `width` x `height` pixels.
     pub fn new(b: B, font: Font<'a>, width: u32, height: u32) -> Result<Self, Timeout> {
         let mut c = Console { rex: Rex3::new(b), cols: width / font.width, rows: height / font.height, font, col: 0, row: 0 };
@@ -39,7 +39,7 @@ impl<'a, B: Backend> Console<'a, B> {
         c.rex.set(reg::WRMASK, 0xffff_ffff);
         c.rex.set(reg::DRAWMODE1, HOST_DRAWMODE1);
         for (i, rgb) in CONSOLE_PALETTE.iter().enumerate() {
-            ip22hw::cmap::set_entry(&mut c.rex, i as u16, *rgb)?;
+            newport::cmap::set_entry(&mut c.rex, i as u16, *rgb)?;
         }
         c.clear()
     }
@@ -142,7 +142,7 @@ mod tests {
     #[derive(Default)]
     struct Fake(Vec<(u32, u32)>);
 
-    impl Backend for Fake {
+    impl Block for Fake {
         fn read8(&mut self, _: u32) -> u8 {
             0
         }

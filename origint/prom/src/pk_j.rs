@@ -76,7 +76,7 @@ unsafe extern "C" {
     fn fn_44dcc(nasid: u64) -> i64;
     fn fn_157fc(a0: u64, a1: u64, a2: u64) -> u64;
     fn fn_548b0(name: u64, flags: u64);
-    fn fn_5485c() -> u64;
+    fn fn_5485c(node: u64) -> u64;
     fn fn_549b8() -> u64;
     fn fn_57844(fmt: u64, ...) -> u64;
     fn fn_58a40(name: u64, code: u64, msg: u64);
@@ -185,12 +185,12 @@ pub unsafe extern "C" fn slot_table_byte(code: u64) -> u64 {
     }
 }
 
-/// 0x45184: the slot table byte for the local slot code.
+/// 0x45184: the slot table byte for the slot code of `node`.
 #[unsafe(export_name = "rb_fn_45184")]
 #[unsafe(link_section = ".text.fn_45184")]
 #[inline(never)]
-pub unsafe extern "C" fn local_slot_table_byte() -> u64 {
-    unsafe { slot_table_byte(fn_5485c() & 0xff) & 0xff }
+pub unsafe extern "C" fn local_slot_table_byte(node: u64) -> u64 {
+    unsafe { slot_table_byte(fn_5485c(node) & 0xff) & 0xff }
 }
 
 // 0x451ac: clear CRB registers a, b, c, d (0x400 + 0x20 per entry) of the 15 entries of node a0. Hand assembly: the
@@ -287,12 +287,12 @@ pub unsafe extern "C" fn ii_wcr_set_nibble(nasid: u64, v: u64) {
     }
 }
 
-/// 0x45424: the local slot table byte, through a wrapper SGI keeps separate.
+/// 0x45424: the slot table byte of `node`, through a wrapper SGI keeps separate.
 #[unsafe(export_name = "rb_fn_45424")]
 #[unsafe(link_section = ".text.fn_45424")]
 #[inline(never)]
-pub unsafe extern "C" fn local_slot_table_byte_wrapper() -> u64 {
-    unsafe { local_slot_table_byte() }
+pub unsafe extern "C" fn local_slot_table_byte_wrapper(node: u64) -> u64 {
+    unsafe { local_slot_table_byte(node) }
 }
 
 /// 0x45440: widget control bit 17 = `v`, then wait.

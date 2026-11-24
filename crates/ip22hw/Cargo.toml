@@ -2,13 +2,21 @@
 name = "ip22hw"
 version = "0.0.0"
 edition = "2021"
-description = "Indy and Indigo2 register access and host-testable device logic: MC, HPC3 SCSI and Ethernet DMA, IOC and INT3, RTC, caches, WD33C93A, Seeq 8003, Newport REX3, VC2, XMAP9 and colour map"
+description = "The Indy and Indigo2 platform: the Hw trait with its hardware and recording backends, the memory map, the timer calibration and the adapters that reach the chip crates' register blocks"
 
 [dependencies]
 mmio = { path = "../mmio", default-features = false }
+mips-cpu = { path = "../mips-cpu" }
 mc = { path = "../mc" }
+newport = { path = "../newport" }
 ioc2 = { path = "../ioc2" }
 ds1386 = { path = "../ds1386" }
+
+[dev-dependencies]
+hpc3 = { path = "../hpc3" }
+wd33c93 = { path = "../wd33c93" }
+seeq8003 = { path = "../seeq8003" }
+eeprom = { path = "../eeprom" }
 
 [lib]
 path = "src/lib.rs"

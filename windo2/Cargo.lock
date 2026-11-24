@@ -3,14 +3,30 @@
 version = 4
 
 [[package]]
+name = "crime"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "firmware"
+version = "0.0.0"
+
+[[package]]
+name = "gbe"
 version = "0.0.0"
 
 [[package]]
 name = "hal"
 version = "0.0.0"
 dependencies = [
+ "crime",
+ "gbe",
  "hal-common",
+ "mace",
+ "mips-cpu",
+ "mmio",
  "o2hw",
 ]
 
@@ -23,8 +39,31 @@ name = "hello"
 version = "0.0.0"
 
 [[package]]
+name = "mace"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mmio",
+]
+
+[[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
+name = "mmio"
+version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
+
+[[package]]
 name = "o2hw"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+ "mmio",
+]
 
 [[package]]
 name = "post1"

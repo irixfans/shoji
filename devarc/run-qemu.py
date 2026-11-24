@@ -5,10 +5,12 @@
 # ///
 """Run the loader on QEMU and save the serial console.
 
-    run-qemu.py o2|ip27 QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
+    run-qemu.py o2|ip27|ip35 QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
 
 The O2 runs the product profile (R5000 module, 1 GiB) and devarc programs the CRIME
-banks itself. The disk image lands in RAM through the generic loader device.
+banks itself. The disk image lands in RAM through the generic loader device. The Origin 300
+(ip35) takes no RAM disk: its node RAM answers only once the stage has written the Bedrock's
+memory configuration, so a loader device would write into nothing. Pass "-" and a stage that reads its disk.
 
 DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way and
 DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those times.
@@ -20,6 +22,8 @@ import tempfile
 import time
 
 DISK_AT = {"o2": 0xdfc000, "ip27": 0x4000000}  # RAMDISK_PHYS in the board files
+# The Origin 300 machine takes a PROM image of exactly this size (QEMU prom-image.rst).
+IP35_PROM_BYTES = 1476264
 
 
 def monitor(path, cmd):
@@ -75,6 +79,12 @@ def main():
                    "emu-id=42,processor=r5000-200mhz-1mb",
                    "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5,big-endian=off", "-m", "1G",
                    "-accel", "tcg,thread=single"]
+        elif board == "ip35":
+            full = f"{d}/flash-full.bin"
+            open(full, "wb").write(open(flash, "rb").read().ljust(IP35_PROM_BYTES, b"\xff"))
+            cmd = [qemu, "-M", os.environ.get("DEVARC_MACHINE", "origin300"), "-cpu", cpu or "R14000",
+                   "-m", os.environ.get("DEVARC_MEM", "512M"), "-smp", os.environ.get("DEVARC_SMP", "2"),
+                   "-bios", full, "-S"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
             cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M"), "-smp", os.environ.get("DEVARC_SMP", "1"),
@@ -90,13 +100,15 @@ def main():
             cmd += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
         else:
             cmd += ["-chardev", f"file,id=u,path={log}"]
+        if board == "ip35":
+            cmd += ["-serial", "null"]  # the L1 is the first serial line; the IOC3's port A follows
         cmd += ["-serial", "chardev:u"]
         # DEVARC_SERIAL_B: a chardev spec for the second serial port (the IOC3's port B, NT's COM1 under ioc3ser)
         if os.environ.get("DEVARC_SERIAL_B"):
             cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         try:
-            if board == "ip27":
+            if board in ("ip27", "ip35"):
                 switch_little(mon)
             if send:
                 import socket

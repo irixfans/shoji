@@ -5,8 +5,9 @@ use crate::nt::*;
 use crate::{banner, bus, clock, dma, env, irq, kd, pci, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use o2hw::mmio::Mmio;
-use o2hw::{map, rule, Backend};
+use mips_cpu::Cp0;
+use mmio::Io;
+use o2hw::Mmio;
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;
@@ -84,8 +85,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -
     let (count_ticks, timer_ticks) = clock::measure_count_rate(&mut b);
     let rate = clock::count_rate(count_ticks, timer_ticks);
     p.StallScaleFactor = clock::stall_scale(rate);
-    let crime = rule::read64(&mut b, map::CRIME_ID);
-    let mace = rule::read32(&mut b, map::MACE_PCI_REV);
+    let crime = crime::id(&mut b);
+    let mace = mace::pci::revision(&mut b);
     for &c in banner::banner(crime, mace, rate, count_ticks, timer_ticks).as_bytes() {
         kd::put_byte(&mut b, c);
     }
@@ -221,7 +222,7 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
         return core::ptr::null_mut();
     }
     cache::sweep_dcache_range(&mut Mmio, &geometry(), k0, len);
-    *logical = LargeInt::from_u64(bus::dma_logical(bus::kseg_phys(k0), rule::PCI_DMA_VIEW_BASE));
+    *logical = LargeInt::from_u64(bus::dma_logical(bus::kseg_phys(k0), mace::pci::DMA_VIEW_BASE));
     bus::kseg1_alias(k0) as *mut c_void
 }
 
@@ -268,7 +269,7 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
     trace!("map_transfer va={:#x} len={:#x} -> {:#x}+{:#x} w={}", current_va, *length, r.phys, r.len, write_to_device);
     *length = r.len;
     flush_range(mdl, current_va, r.len, write_to_device == 0, true);
-    LargeInt::from_u64(bus::dma_logical(r.phys as u64, rule::PCI_DMA_VIEW_BASE))
+    LargeInt::from_u64(bus::dma_logical(r.phys as u64, mace::pci::DMA_VIEW_BASE))
 }
 
 #[no_mangle]

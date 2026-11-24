@@ -636,12 +636,12 @@ mod ext {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::ext::*;
     use super::*;
     use crate::flash_segment_find::tests::{Flash, env_segment};
 
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use crate::signals::TEST_LOCK as LOCK;
 
     /// The variables tools/pack/pack.py writes for `--env console=d --env AutoLoad=No`.
     const SEEDED: [&str; 10] = [

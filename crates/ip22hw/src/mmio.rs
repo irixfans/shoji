@@ -1,5 +1,6 @@
 //! The hardware backend: device registers through KSEG1, CACHE and coprocessor 0 through asm.
-use crate::hw::{cacheop::*, BoardCache, Hw};
+use crate::hw::{BoardCache, Hw};
+use mips_cpu::{cacheop::*, Cache, Cp0, RamStore32};
 use crate::map::KSEG1;
 use core::ptr::{read_volatile, write_volatile};
 
@@ -56,10 +57,7 @@ impl mmio::Io for Mmio {
     }
 }
 
-impl Hw for Mmio {
-    fn ram_store32(&mut self, va: u32, v: u32) {
-        unsafe { write_volatile(va as *mut u32, v) }
-    }
+impl Cache for Mmio {
     fn cache(&mut self, op: u8, va: u32) {
         unsafe {
             match op {
@@ -69,29 +67,21 @@ impl Hw for Mmio {
                 HIT_INVALIDATE_I => ip22hw_cache_10(va),
                 HIT_INVALIDATE_D => ip22hw_cache_11(va),
                 HIT_WRITEBACK_INVALIDATE_D => ip22hw_cache_15(va),
-                INDEX_WRITEBACK_INVALIDATE_SD => ip22hw_cache_03(va),
-                HIT_INVALIDATE_SD => ip22hw_cache_13(va),
-                HIT_WRITEBACK_INVALIDATE_SD => ip22hw_cache_17(va),
+                INDEX_WRITEBACK_INVALIDATE_S => ip22hw_cache_03(va),
+                HIT_INVALIDATE_S => ip22hw_cache_13(va),
+                HIT_WRITEBACK_INVALIDATE_S => ip22hw_cache_17(va),
                 _ => panic!("unsupported CACHE operation"),
             }
         }
     }
-    fn board_cache(&mut self, op: BoardCache) {
-        unsafe {
-            match op {
-                BoardCache::Wipe { first, last } => ip22hw_sc_wipe(first, last),
-                BoardCache::Disable => ip22hw_sc_disable(),
-            }
-        }
-    }
+}
+
+impl Cp0 for Mmio {
     fn status(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_status() }
     }
     fn set_status(&mut self, v: u32) {
         unsafe { ip22hw_mtc0_status(v) }
-    }
-    fn config(&mut self) -> u32 {
-        unsafe { ip22hw_mfc0_config() }
     }
     fn prid(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_prid() }
@@ -105,13 +95,33 @@ impl Hw for Mmio {
     fn entry_hi(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_entryhi() }
     }
-    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
-        unsafe { ip22hw_tlbwi(index, hi, lo0, lo1) }
-    }
     fn count(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_count() }
     }
     fn set_compare(&mut self, v: u32) {
         unsafe { ip22hw_mtc0_compare(v) }
+    }
+}
+
+impl RamStore32 for Mmio {
+    fn ram_store32(&mut self, va: u32, v: u32) {
+        unsafe { write_volatile(va as *mut u32, v) }
+    }
+}
+
+impl Hw for Mmio {
+    fn board_cache(&mut self, op: BoardCache) {
+        unsafe {
+            match op {
+                BoardCache::Wipe { first, last } => ip22hw_sc_wipe(first, last),
+                BoardCache::Disable => ip22hw_sc_disable(),
+            }
+        }
+    }
+    fn config(&mut self) -> u32 {
+        unsafe { ip22hw_mfc0_config() }
+    }
+    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
+        unsafe { ip22hw_tlbwi(index, hi, lo0, lo1) }
     }
 }

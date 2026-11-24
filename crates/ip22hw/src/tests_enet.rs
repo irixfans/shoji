@@ -6,11 +6,12 @@ use std::rc::Rc;
 use std::vec;
 use std::vec::Vec;
 
-use crate::backend::*;
-use crate::dma::{BCNT, EOX, EOXP, RX_OWN, TXD, TX_QUEUED, XIE};
-use crate::enet::*;
-use crate::hpc3_enet::{self as hpc, ctrl, pair, reg as hreg, reset, RX, TX};
-use crate::seeq::{control, reg as sreg, rx_cmd, rx_stat, tx_cmd, tx_stat};
+use hpc3::*;
+use mmio::Block as RegBlock;
+use hpc3::dma::{BCNT, EOX, EOXP, RX_OWN, TXD, TX_QUEUED, XIE};
+use seeq8003::enet::*;
+use hpc3::enet::{self as hpc, ctrl, pair, reg as hreg, reset, RX, TX};
+use seeq8003::{control, reg as sreg, rx_cmd, rx_stat, tx_cmd, tx_stat};
 
 const PA: u32 = 0x0100_0000;
 const SEEQ: u32 = Layout::ENET.wd;
@@ -164,7 +165,7 @@ impl Fake {
     }
 }
 
-impl Backend for Fake {
+impl RegBlock for Fake {
     fn read8(&mut self, off: u32) -> u8 {
         assert!(off >= SEEQ && off < SEEQ + 0x20, "8-bit read outside the Seeq: {off:#x}");
         assert!(off & 3 == 0, "Seeq register read at lane +{}: only +0 reaches bits 7:0", off & 3);

@@ -5,7 +5,7 @@ edition = "2021"
 description = "windo2 hal.dll for the SGI O2 (IP32, R5000)"
 
 [features]
-wide-native = ["o2hw/wide-native"]
+wide-native = ["crime/wide-native"]
 # one "tick" line on UART 1 per 100 clock interrupts
 tick-log = []
 # one line on UART 1 per traced HAL call
@@ -13,7 +13,14 @@ trace = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
-o2hw = { path = "../o2hw" }
+mmio = { path = "../../crates/mmio", default-features = false }
+mips-cpu = { path = "../../crates/mips-cpu" }
+crime = { path = "../../crates/crime" }
+mace = { path = "../../crates/mace" }
+gbe = { path = "../../crates/gbe" }
 
 [dev-dependencies]
-o2hw = { path = "../o2hw", features = ["rec"] }
+mmio = { path = "../../crates/mmio", default-features = false, features = ["rec"] }
+
+[target.'cfg(target_os = "none")'.dependencies]
+o2hw = { path = "../o2hw" }

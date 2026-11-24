@@ -1,0 +1,2 @@
+# boot-env-defaults: the boot variables the start-up fills in when they are unset. START END ITEM; the format is console.txt's.
+0x810172d8 0x810174cc boot_env_defaults::check_boot_variables

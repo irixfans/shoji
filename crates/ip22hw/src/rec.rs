@@ -1,6 +1,7 @@
 //! A recording backend: host tests run HAL and chip code against it and assert what it did. It
 //! enforces the byte rules of design section 3, so a violation fails the test that commits it.
 use crate::hw::{BoardCache, Hw};
+use mips_cpu::{Cache, Cp0, RamStore32};
 use crate::map::{is_byte_device, MC};
 use std::collections::{BTreeMap, VecDeque};
 use std::vec::Vec;
@@ -183,25 +184,19 @@ impl mmio::Io for Recorder {
     }
 }
 
-impl Hw for Recorder {
-    fn ram_store32(&mut self, va: u32, v: u32) {
-        self.ops.push(Op::RamStore32(va, v));
-    }
+impl Cache for Recorder {
     fn cache(&mut self, op: u8, va: u32) {
         self.ops.push(Op::Cache(op, va));
     }
-    fn board_cache(&mut self, op: BoardCache) {
-        self.ops.push(Op::BoardCache(op));
-    }
+}
+
+impl Cp0 for Recorder {
     fn status(&mut self) -> u32 {
         self.status
     }
     fn set_status(&mut self, v: u32) {
         self.status = v;
         self.ops.push(Op::SetStatus(v));
-    }
-    fn config(&mut self) -> u32 {
-        self.config
     }
     fn prid(&mut self) -> u32 {
         self.prid
@@ -216,9 +211,6 @@ impl Hw for Recorder {
     fn entry_hi(&mut self) -> u32 {
         self.entry_hi
     }
-    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
-        self.ops.push(Op::Tlb { index, hi, lo0, lo1 });
-    }
     fn count(&mut self) -> u32 {
         if let Some(v) = self.counts.pop_front() {
             self.count = v;
@@ -229,6 +221,24 @@ impl Hw for Recorder {
     }
     fn set_compare(&mut self, v: u32) {
         self.ops.push(Op::SetCompare(v));
+    }
+}
+
+impl RamStore32 for Recorder {
+    fn ram_store32(&mut self, va: u32, v: u32) {
+        self.ops.push(Op::RamStore32(va, v));
+    }
+}
+
+impl Hw for Recorder {
+    fn board_cache(&mut self, op: BoardCache) {
+        self.ops.push(Op::BoardCache(op));
+    }
+    fn config(&mut self) -> u32 {
+        self.config
+    }
+    fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
+        self.ops.push(Op::Tlb { index, hi, lo0, lo1 });
     }
 }
 

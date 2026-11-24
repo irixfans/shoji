@@ -2,7 +2,8 @@
 
 `seeq8003.sys`, an NDIS 3.0 Ethernet miniport for the Seeq 8003 behind the
 Indy's HPC3 Ethernet DMA. The ring, interrupt and request logic is in
-[`crates/ip22hw`](../../crates/ip22hw) (`enet`, `enet_info`, `enet_cfg`) and
+[`crates/seeq8003`](../../crates/seeq8003) (`enet`, `enet_info`, `enet_cfg`) over
+[`crates/hpc3`](../../crates/hpc3) and
 runs on the host; this crate is the NT glue: the entry points NDIS calls, the
 register windows and the packet and buffer plumbing.
 
@@ -38,7 +39,7 @@ not a mapped nonpaged MDL fails the send.
 Not yet run under NT. Running it needs the Windy HAL (interrupt level 0 vector
 3 through `HalGetInterruptVector`, `HalAllocateCommonBuffer` giving uncached
 memory on this machine, GIO_MISC bit 1 set with
-`ip22hw::hpc3::set_descriptor_endian_little`), an ARC tree with a
+`hpc3::set_descriptor_endian_little`), an ARC tree with a
 `NetworkController` node (`Memory 0x1fbd4000/0x100`, `Memory 0x1fb94000/0x4000`,
 `Interrupt 0/3`, the 6-byte station address from PROM NVRAM offset 250 as
 device-specific data), and a setup image whose `TXTSETUP.SIF` and

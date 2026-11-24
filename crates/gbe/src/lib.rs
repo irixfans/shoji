@@ -2,6 +2,14 @@
 //! configuration tree and the copy of a linear shadow frame into GBE's 64 KiB tiles.
 #![no_std]
 
+/// Pixel order inside one GBE fetch (unknown on hardware).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PixelOrder {
+    LeftmostAtLowAddress,
+    LeftmostAtHighAddress,
+}
+pub const PIXEL_ORDER: PixelOrder = PixelOrder::LeftmostAtLowAddress;
+
 /// A tile is 128 rows of 512 bytes.
 pub const TILE_ROWS: usize = 128;
 pub const TILE_ROW_BYTES: usize = 512;

@@ -24,6 +24,26 @@ pub fn font_address(mem: &impl Fn(u32) -> u8, block: u32) -> u32 {
     word(mem, block + OEM_FONT_FILE)
 }
 
+/// Component `n`'s configuration data, copied into `out`; returns its length.
+fn data_of(mem: &impl Fn(u32) -> u8, n: u32, out: &mut [u8]) -> Option<usize> {
+    let (len, data) = (word(mem, n + DATA_LENGTH) as usize, word(mem, n + DATA));
+    if data == 0 || len > out.len() {
+        return None;
+    }
+    for (i, b) in out[..len].iter_mut().enumerate() {
+        *b = mem(data + i as u32);
+    }
+    Some(len)
+}
+
+/// The system node's configuration data (the ARC stage's platform words), copied into `out`.
+pub fn system_data(mem: &impl Fn(u32) -> u8, block: u32, out: &mut [u8]) -> Option<usize> {
+    match word(mem, block + CONFIGURATION_ROOT) {
+        0 => None,
+        n => data_of(mem, n, out),
+    }
+}
+
 /// The first display controller's configuration data, copied into `out`; returns its length.
 pub fn display_data(mem: &impl Fn(u32) -> u8, block: u32, out: &mut [u8]) -> Option<usize> {
     let mut n = word(mem, block + CONFIGURATION_ROOT);
@@ -32,14 +52,7 @@ pub fn display_data(mem: &impl Fn(u32) -> u8, block: u32, out: &mut [u8]) -> Opt
             return None;
         }
         if word(mem, n + CLASS) == CONTROLLER_CLASS && word(mem, n + TYPE) == DISPLAY_CONTROLLER {
-            let (len, data) = (word(mem, n + DATA_LENGTH) as usize, word(mem, n + DATA));
-            if data == 0 || len > out.len() {
-                return None;
-            }
-            for (i, b) in out[..len].iter_mut().enumerate() {
-                *b = mem(data + i as u32);
-            }
-            return Some(len);
+            return data_of(mem, n, out);
         }
         // pre-order: down if there is a child, else across, else up to the next sibling
         let mut next = word(mem, n + CHILD);
@@ -92,6 +105,21 @@ mod tests {
         assert_eq!(display_data(&mem, BASE, &mut out), Some(4));
         assert_eq!(out[..4], 0x1234_5678u32.to_le_bytes());
         assert_eq!(font_address(&mem, BASE), BASE + 0x800);
+    }
+
+    #[test]
+    fn the_system_node_data_is_copied_and_a_node_without_data_gives_none() {
+        let mut m = tree();
+        put(&mut m.0, BASE + 0x100 + DATA_LENGTH, 4);
+        put(&mut m.0, BASE + 0x100 + DATA, BASE + 0x400);
+        let mem = |a: u32| m.0[(a - BASE) as usize];
+        let mut out = [0u8; 16];
+        assert_eq!(system_data(&mem, BASE, &mut out), Some(4));
+        assert_eq!(out[..4], 0x1234_5678u32.to_le_bytes());
+        assert_eq!(system_data(&mem, BASE, &mut [0u8; 2]), None);
+        let m = tree();
+        let mem = |a: u32| m.0[(a - BASE) as usize];
+        assert_eq!(system_data(&mem, BASE, &mut out), None);
     }
 
     #[test]

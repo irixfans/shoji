@@ -11,10 +11,15 @@ selftest = []
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
 ip22hw = { path = "../../crates/ip22hw" }
+hpc3 = { path = "../../crates/hpc3" }
+newport = { path = "../../crates/newport" }
+eeprom = { path = "../../crates/eeprom" }
 ds1386 = { path = "../../crates/ds1386" }
 ioc2 = { path = "../../crates/ioc2" }
 mc = { path = "../../crates/mc" }
+mips-cpu = { path = "../../crates/mips-cpu" }
 mmio = { path = "../../crates/mmio", default-features = false }
+ntarc = { path = "../../crates/ntarc", default-features = false }
 
 [dev-dependencies]
 ip22hw = { path = "../../crates/ip22hw", features = ["rec"] }

@@ -7,9 +7,10 @@
 //! shipped R4600 HAL sweeps at +0x2000) and bit 14 on the R5000's 16 KiB ways (the VR5000 manual
 //! gives 32 KiB two-way caches; NetBSD strides by the way size). Class B has a combined
 //! secondary cache that CACHE reaches.
-use ip22hw::cpu::{Class, Cpu};
-use ip22hw::hw::{cacheop::*, BoardCache, Hw, STATUS_QUIET};
+use ip22hw::hw::{BoardCache, Hw};
 use ip22hw::map::KSEG0;
+use mips_cpu::r4000::{Class, Cpu};
+use mips_cpu::{cacheop::*, hit_range, quiet, sweep, wired};
 
 pub const PAGE: u32 = 4096;
 /// Virtual window the page routines map the target page into; bits 15:12 carry its colour.
@@ -99,24 +100,6 @@ impl Geometry {
     }
 }
 
-/// Runs `f` with interrupts off and Status as the cache loops need it.
-fn quiet<H: Hw, R>(h: &mut H, f: impl FnOnce(&mut H) -> R) -> R {
-    let saved = h.status();
-    h.set_status(STATUS_QUIET);
-    let r = f(h);
-    h.set_status(saved);
-    r
-}
-
-fn sweep<H: Hw>(h: &mut H, op: u8, start: u32, len: u32, line: u32) {
-    let mut a = start;
-    let end = start + len;
-    while a < end {
-        h.cache(op, a);
-        a += line;
-    }
-}
-
 /// An index operation on every line of `len` bytes from the index in `start`, in every way. The
 /// index wraps within a way, so a range never spills into the way bit; the way bit is then set
 /// in turn, as the CACHE instruction selects the way with it.
@@ -137,7 +120,7 @@ pub fn sweep_dcache<H: Hw>(h: &mut H, g: &Geometry) {
     quiet(h, |h| {
         sweep(h, INDEX_WRITEBACK_INVALIDATE_D, KSEG0, g.d_size, g.d_line);
         if g.s_line != 0 {
-            sweep(h, INDEX_WRITEBACK_INVALIDATE_SD, KSEG0, g.s_size, g.s_line);
+            sweep(h, INDEX_WRITEBACK_INVALIDATE_S, KSEG0, g.s_size, g.s_line);
         }
     });
 }
@@ -150,7 +133,7 @@ pub fn sweep_dcache_range<H: Hw>(h: &mut H, g: &Geometry, start: u32, len: u32) 
     quiet(h, |h| {
         sweep_ways(h, INDEX_WRITEBACK_INVALIDATE_D, start, len, g.d_line, g.d_way(), g.d_ways);
         if g.s_line != 0 {
-            sweep_ways(h, INDEX_WRITEBACK_INVALIDATE_SD, start, len, g.s_line, g.s_size, 1);
+            sweep_ways(h, INDEX_WRITEBACK_INVALIDATE_S, start, len, g.s_line, g.s_size, 1);
         }
     });
 }
@@ -160,27 +143,18 @@ pub fn sweep_icache_range<H: Hw>(h: &mut H, g: &Geometry, start: u32, len: u32) 
 }
 
 /// Maps frame `pfn` at a window address of the same colour as `color`, at the current Wired
-/// index (a hit operation indexes by virtual address), and runs `f` on that address. Wired is raised
-/// past that index meanwhile: it is the first one `tlbwr` can pick, and a refill inside `f` would evict it.
+/// index (a hit operation indexes by virtual address), and runs `f` on that address.
 fn with_page<H: Hw, R>(h: &mut H, g: &Geometry, color: u32, pfn: u32, f: impl FnOnce(&mut H, u32) -> R) -> R {
     quiet(h, |h| {
         let lo = (pfn << 6) | PTE_VALID_DIRTY | g.pte_cache;
         let (lo0, lo1) = if color & 0x1000 != 0 { (0, lo) } else { (lo, 0) };
         let va = TEMP_VA | color;
         let asid = h.entry_hi() & 0xff;
-        let index = h.wired();
-        h.set_wired(index + 1);
-        h.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
-        let r = f(h, va);
-        h.set_wired(index);
-        r
+        wired::with_temp_entry(h, |h, index| {
+            h.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0, lo1);
+            f(h, va)
+        })
     })
-}
-
-fn hit_range<H: Hw>(h: &mut H, op: u8, va: u32, len: u32, line: u32) {
-    let start = va & !(line - 1);
-    let end = (va + len + line - 1) & !(line - 1);
-    sweep(h, op, start, end - start, line);
 }
 
 /// The primary operation, then the secondary one over the same bytes if there is a secondary
@@ -196,15 +170,15 @@ fn hit_page<H: Hw>(h: &mut H, g: &Geometry, color: u32, pfn: u32, len: u32, prim
 
 /// Writes back and invalidates `len` bytes at the page's colour address `color`.
 pub fn flush_dcache_page<H: Hw>(h: &mut H, g: &Geometry, color: u32, pfn: u32, len: u32) {
-    hit_page(h, g, color, pfn, len, HIT_WRITEBACK_INVALIDATE_D, g.d_line, HIT_WRITEBACK_INVALIDATE_SD);
+    hit_page(h, g, color, pfn, len, HIT_WRITEBACK_INVALIDATE_D, g.d_line, HIT_WRITEBACK_INVALIDATE_S);
 }
 
 pub fn purge_dcache_page<H: Hw>(h: &mut H, g: &Geometry, color: u32, pfn: u32, len: u32) {
-    hit_page(h, g, color, pfn, len, HIT_INVALIDATE_D, g.d_line, HIT_INVALIDATE_SD);
+    hit_page(h, g, color, pfn, len, HIT_INVALIDATE_D, g.d_line, HIT_INVALIDATE_S);
 }
 
 pub fn purge_icache_page<H: Hw>(h: &mut H, g: &Geometry, color: u32, pfn: u32, len: u32) {
-    hit_page(h, g, color, pfn, len, HIT_INVALIDATE_I, g.i_line, HIT_INVALIDATE_SD);
+    hit_page(h, g, color, pfn, len, HIT_INVALIDATE_I, g.i_line, HIT_INVALIDATE_S);
 }
 
 /// A page moves to another colour: its stale lines are at the old colour.
@@ -241,7 +215,7 @@ pub fn zero_page<H: Hw>(h: &mut H, g: &Geometry, new_color: u32, old_color: u32,
 /// under DMA. Its size is word 17 of the CPU-config EEPROM in pages, 0 for none, and a module with
 /// none must not be touched: the control window would bus error. Returns the size wiped.
 pub fn retire_board_cache<H: Hw>(h: &mut H, g: &Geometry) -> u32 {
-    let pages = ip22hw::eeprom::read_word(h, ip22hw::eeprom::SCACHE_PAGES) as u32;
+    let pages = eeprom::read_word(h, eeprom::SCACHE_PAGES) as u32;
     // all ones is an unprogrammed EEPROM, as iris's modules have, not a 256 MiB cache
     if pages == 0 || pages == 0xffff {
         return 0;
@@ -299,6 +273,7 @@ pub fn flush_io_buffers<H: Hw>(h: &mut H, g: &Geometry, buf: &IoBuf, read: bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mips_cpu::STATUS_QUIET;
     use ip22hw::rec::{Op, Recorder};
 
     /// R4400PC: 16 KiB direct-mapped primaries, 32-byte lines.
@@ -317,7 +292,7 @@ mod tests {
     #[test]
     fn the_geometry_comes_from_a_class_a_part_only() {
         let config = (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4) | (1 << 17);
-        let cpu = ip22hw::cpu::decode(0x0450, config).unwrap();
+        let cpu = mips_cpu::r4000::decode(0x0450, config).unwrap();
         assert_eq!(Geometry::of(&cpu, 0, 0), Ok(G));
         // a loader's secondary size means nothing to a part without one
         assert_eq!(Geometry::of(&cpu, 0, 1 << 20), Ok(G));
@@ -326,7 +301,7 @@ mod tests {
     #[test]
     fn a_secondary_cache_part_needs_the_size_from_the_loader() {
         let config = (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4) | (1 << 22);
-        let cpu = ip22hw::cpu::decode(0x0450, config).unwrap();
+        let cpu = mips_cpu::r4000::decode(0x0450, config).unwrap();
         assert_eq!(Geometry::of(&cpu, 0, 0), Err(GeometryError::NoSecondarySize));
         assert_eq!(Geometry::of(&cpu, 0, 1 << 20), Ok(R4400SC));
     }
@@ -334,16 +309,16 @@ mod tests {
     #[test]
     fn before_the_loader_gives_a_secondary_size_the_primaries_are_still_maintained() {
         let config = (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4) | (1 << 22);
-        let cpu = ip22hw::cpu::decode(0x0450, config).unwrap();
+        let cpu = mips_cpu::r4000::decode(0x0450, config).unwrap();
         assert_eq!(Geometry::of_or_primary(&cpu, 0, 0), G);
         assert_eq!(Geometry::of_or_primary(&cpu, 0, 1 << 20), R4400SC);
     }
 
     #[test]
     fn the_two_way_parts_keep_their_ways() {
-        let r4600 = ip22hw::cpu::decode(0x2012, (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4)).unwrap();
+        let r4600 = mips_cpu::r4000::decode(0x2012, (2 << 9) | (2 << 6) | (1 << 5) | (1 << 4)).unwrap();
         assert_eq!(Geometry::of(&r4600, 0, 0), Ok(R4600));
-        let r5000 = ip22hw::cpu::decode(0x2321, (3 << 9) | (3 << 6) | (1 << 5) | (1 << 4)).unwrap();
+        let r5000 = mips_cpu::r4000::decode(0x2321, (3 << 9) | (3 << 6) | (1 << 5) | (1 << 4)).unwrap();
         assert_eq!(Geometry::of(&r5000, 0, 0), Ok(R5000));
     }
 
@@ -649,9 +624,9 @@ mod tests {
         sweep_dcache(&mut r, &R4400SC);
         let c = ops(&r);
         assert_eq!(c.iter().filter(|&&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_D).count(), 512);
-        let sd = index_addrs(&r, INDEX_WRITEBACK_INVALIDATE_SD);
+        let sd = index_addrs(&r, INDEX_WRITEBACK_INVALIDATE_S);
         assert_eq!((sd.len(), sd[0], sd[1], *sd.last().unwrap()), (32768, 0x8000_0000, 0x8000_0020, 0x800f_ffe0));
-        let first_sd = c.iter().position(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_SD).unwrap();
+        let first_sd = c.iter().position(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_S).unwrap();
         assert!(c[..first_sd].iter().all(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_D), "primary first");
     }
 
@@ -659,7 +634,7 @@ mod tests {
     fn the_secondary_line_size_sets_the_stride() {
         let mut r = Recorder::new();
         sweep_dcache(&mut r, &Geometry { s_size: 1 << 20, s_line: 128, ..G });
-        let sd = index_addrs(&r, INDEX_WRITEBACK_INVALIDATE_SD);
+        let sd = index_addrs(&r, INDEX_WRITEBACK_INVALIDATE_S);
         assert_eq!((sd.len(), sd[1] - sd[0]), (8192, 128));
     }
 
@@ -670,7 +645,7 @@ mod tests {
         let c = ops(&r);
         assert_eq!(c.len(), 128 + 128);
         assert!(c[..128].iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_D));
-        assert!(c[128..].iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_SD));
+        assert!(c[128..].iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_S));
         assert_eq!((c[128].1, c[255].1), (0xfffe_1000, 0xfffe_1fe0));
     }
 
@@ -678,7 +653,7 @@ mod tests {
     fn a_secondary_line_of_128_bytes_takes_a_quarter_of_the_hit_operations() {
         let mut r = Recorder::new();
         purge_dcache_page(&mut r, &Geometry { s_size: 1 << 20, s_line: 128, ..G }, 0, 3, PAGE);
-        assert_eq!(ops(&r).iter().filter(|&&(op, _)| op == HIT_INVALIDATE_SD).count(), 32);
+        assert_eq!(ops(&r).iter().filter(|&&(op, _)| op == HIT_INVALIDATE_S).count(), 32);
     }
 
     #[test]
@@ -687,7 +662,7 @@ mod tests {
         purge_icache_page(&mut r, &R4400SC, 0, 3, 0x40);
         assert_eq!(ops(&r), [
             (HIT_INVALIDATE_I, 0xfffe_0000), (HIT_INVALIDATE_I, 0xfffe_0020),
-            (HIT_INVALIDATE_SD, 0xfffe_0000), (HIT_INVALIDATE_SD, 0xfffe_0020),
+            (HIT_INVALIDATE_S, 0xfffe_0000), (HIT_INVALIDATE_S, 0xfffe_0020),
         ]);
     }
 
@@ -695,7 +670,7 @@ mod tests {
     fn a_secondary_cache_range_sweep_indexes_it_by_physical_address() {
         let mut r = Recorder::new();
         sweep_dcache_range(&mut r, &R4400SC, 0x0012_3460, 0x20);
-        assert_eq!(ops(&r), [(INDEX_WRITEBACK_INVALIDATE_D, 0x8000_3460), (INDEX_WRITEBACK_INVALIDATE_SD, 0x8002_3460)]);
+        assert_eq!(ops(&r), [(INDEX_WRITEBACK_INVALIDATE_D, 0x8000_3460), (INDEX_WRITEBACK_INVALIDATE_S, 0x8002_3460)]);
     }
 
     #[test]
@@ -711,7 +686,7 @@ mod tests {
         let mut r = Recorder::new();
         flush_io_buffers(&mut r, &R4400SC, &buf(&[0u32; 5], 0, 0x4000, false), false, true);
         assert!(r.ops.iter().any(|o| matches!(o, Op::Tlb { .. })), "16 KiB is the primary's size but not the secondary's");
-        assert!(!ops(&r).iter().any(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_SD));
-        assert_eq!(ops(&r).iter().filter(|&&(op, _)| op == HIT_WRITEBACK_INVALIDATE_SD).count(), 512);
+        assert!(!ops(&r).iter().any(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_S));
+        assert_eq!(ops(&r).iter().filter(|&&(op, _)| op == HIT_WRITEBACK_INVALIDATE_S).count(), 512);
     }
 }

@@ -8,6 +8,7 @@
 extern crate std;
 
 pub mod banner;
+pub mod bootvars;
 pub mod bus;
 pub mod cache;
 pub mod clock;

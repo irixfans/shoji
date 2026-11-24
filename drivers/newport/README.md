@@ -2,8 +2,8 @@
 
 `newport.sys`, a VideoPort miniport for the Indy's Newport graphics, run under
 stock `videoprt.sys` and `framebuf.dll`. The mode, palette and pixel-push logic
-is in [`crates/ip22hw`](../../crates/ip22hw) (`rex3`, `vc2`, `xmap9`, `cmap`,
-`newport`, `newport_cfg`) and runs on the host; this crate is the NT glue: the
+is in [`crates/newport`](../../crates/newport) (`rex3`, `vc2`, `xmap9`, `cmap`,
+`config`) and runs on the host; this crate is the NT glue: the
 entry points the video port calls, the register and shadow mappings and the
 refresher timer.
 

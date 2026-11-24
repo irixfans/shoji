@@ -2,11 +2,12 @@ extern crate std;
 use std::collections::VecDeque;
 use std::vec::Vec;
 
-use crate::backend::*;
-use crate::dma::{self, Desc};
-use crate::hpc3::{ctrl, set_descriptor_endian_little, Reg as Hpc, GIO_MISC, GIO_MISC_DESC_LITTLE};
-use crate::scsi::*;
-use crate::wd33c93::{aux, cmd, reg, st};
+use hpc3::*;
+use mmio::Block;
+use hpc3::dma::{self, Desc};
+use hpc3::{ctrl, set_descriptor_endian_little, Reg as Hpc, GIO_MISC, GIO_MISC_DESC_LITTLE};
+use wd33c93::controller::*;
+use wd33c93::{aux, cmd, reg, st, WdRegs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
@@ -63,7 +64,7 @@ impl Fake {
     }
 }
 
-impl Backend for Fake {
+impl Block for Fake {
     fn read8(&mut self, off: u32) -> u8 {
         let v = if off == WD {
             self.aux()
@@ -430,6 +431,6 @@ fn reset_drops_the_running_request() {
 
 #[test]
 fn timeout_register_follows_the_clock() {
-    assert_eq!(crate::wd33c93::timeout_value(250, 20), 63);
-    assert_eq!(crate::wd33c93::timeout_value(1000, 20), 250);
+    assert_eq!(wd33c93::timeout_value(250, 20), 63);
+    assert_eq!(wd33c93::timeout_value(1000, 20), 250);
 }

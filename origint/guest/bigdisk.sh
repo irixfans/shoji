@@ -16,6 +16,8 @@
 # SERIAL_SYS=file installs that serial port driver in place of serial.sys, whose service the install already has
 # (leave Serial out of DISABLE_SERVICES).
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
+# AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
+# (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
 # Runs in the toolchain image (mtools, hivex, cabextract, 7z). Writes OUTDIR/big.img, an MBR disk
 # in devarc's layout (partition 1 the loader's files, partition 2 a 200 MiB FAT with the whole
 # installed \WINNT), with this HAL and a boot-start ql10wnt service, and OUTDIR/ramdisk.img, the
@@ -97,6 +99,7 @@ mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sy
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
 [ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys
 for f in ${PUT_FILES:-}; do mcopy -o -i "$w/p2.img" "$f" "::/$(basename "$f")"; done
+[ -z "${AUTOCHK:-}" ] || mcopy -o -i "$w/p2.img" "$AUTOCHK" ::/WINNT/system32/autochk.exe
 mcopy -s -n -i "$w/p2.img" "$w/inst/winnt/"* ::/WINNT/ 2>/dev/null || true
 python3 -I - "$w" "$out" <<'PY'
 import os, struct, sys

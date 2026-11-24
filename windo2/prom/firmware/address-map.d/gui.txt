@@ -44,7 +44,7 @@ support gui_toolkit::field::redraw_all
 0x8103d61c 0x8103d67c gui_toolkit::widgets::gui_toolkit_fn_03d61c  not run
 0x8103d67c 0x8103d684 ~gui_toolkit::widgets::gui_toolkit_fn_03d67c
 0x8103d684 0x8103d68c ~gui_toolkit::widgets::set_button_colour  not run
-0x8103d68c 0x8103d71c ~gui_toolkit::widgets::gui_toolkit_fn_03d68c  not run
+0x8103d68c 0x8103d71c gui_toolkit::widgets::gui_toolkit_fn_03d68c  not run
 0x8103d71c 0x8103d760 ~gui_toolkit::widgets::gui_toolkit_fn_03d71c  not run
 0x8103d760 0x8103d78c ~gui_toolkit::widgets::gui_toolkit_fn_03d760  not run
 0x8103d78c 0x8103d798 ~gui_toolkit::widgets::gui_toolkit_fn_03d78c

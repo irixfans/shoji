@@ -2,7 +2,7 @@
 name = "bridge"
 version = "0.0.0"
 edition = "2021"
-description = "The Origin Bridge (XIO to PCI): register map, configuration cycles and the byte-order rule for a little-endian CPU"
+description = "The Origin Bridge (XIO to PCI): register map, configuration cycles, the byte-order rule for a little-endian CPU, and the PCI device window table, configuration data and resource assignment HalGetBusData and HalAssignSlotResources need"
 
 [features]
 # Run against the QEMU Origin 200 spike branch, which predates the Bridge little-endian change.
@@ -12,6 +12,7 @@ rec = ["mmio/rec"]
 [dependencies]
 mmio = { path = "../mmio" }
 hub = { path = "../hub" }
+mips-cpu = { path = "../mips-cpu" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", features = ["rec"] }

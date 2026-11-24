@@ -1,0 +1,15 @@
+[package]
+name = "crime"
+version = "0.0.0"
+edition = "2021"
+description = "The O2's CRIME: its registers, and the byte-order rule the CRIME and MACE bus gives a little-endian CPU"
+
+[features]
+# wide registers arrive in the register's own byte order (the spike QEMU model), not swapped
+wide-native = []
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }
