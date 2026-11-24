@@ -10,7 +10,7 @@
 OUTDIR is the build output (prom-patch.txt); VH.IMG is the volume-header disk
 mkvh made from stub.elf, layer-ip22.bin and ramdisk.img. The script types the
 PROM's menu choices and `boot -f dksc(0,1,8)stub`, then watches the console.
-IRIS must be the iris branch with the little-endian CPU mode. DEVARC_MON is a
+IRIS must be the iris branch with the little-endian CPU mode and `prom_patch` (spike/indy-prom-hook). DEVARC_MON is a
 list of monitor commands (";" separated), their output in SERIAL.LOG.mon; they
 run at the end, or as soon as the console shows DEVARC_AT, after which the run goes
 on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts them N seconds
@@ -30,7 +30,8 @@ import tempfile
 import threading
 import time
 
-CONFIG = """headless = {headless}
+CONFIG = """prom_patch = "{patch}"
+headless = {headless}
 {ci}no_audio = true
 banks = [128, 128, 128, 64]
 serial_socket_b = "{sock}"
@@ -75,8 +76,8 @@ def main():
         extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
         shot = os.environ.get("DEVARC_SHOT")
         ci = CI.format(sock=f"{d}/ci") if shot else ""
-        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, headless="false" if shot else "true", ci=ci))
-        env = dict(os.environ, IRIS_SPIKE_LE_LANES="1", IRIS_SPIKE_PROM_PATCH=f"{out}/prom-patch.txt")
+        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot else "true", ci=ci))
+        env = dict(os.environ)
         mport = 18000 + os.getpid() % 1000
         p = subprocess.Popen([iris, "--config", cfg, "--machine", "indy_ip24", "--clock-fixed-mhz", "75",
                               "--monitor-port", str(mport)],

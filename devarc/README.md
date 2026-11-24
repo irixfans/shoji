@@ -41,17 +41,20 @@ The RAM disk goes at physical 0x4000000 through QEMU's `-device loader`.
 SGI's PROM stays in the chain, so the Indy layer is not a flash image. Build it
 with `./build.sh ip22 OUT`: `layer-ip22.bin` (MIPS III, little-endian, linked at
 physical 0x20000), `stub.elf` (the big-endian program the PROM loads) and
-`prom-patch.txt` (the reset-path jump and the hook, as image offset and word;
-no PROM bytes). Build the RAM disk with `mkdisk.sh` as above, then put `stub`,
+`prom-patch.txt` (the reset-path jump and the hook, as image offset and word,
+headed by the blake3 of the IP24 5.3 Rev B10 PROM it is for; no PROM bytes).
+`stub/test_hook.py` runs the hook under Unicorn (`tools/build check` runs it). Build the RAM disk with `mkdisk.sh` as above, then put `stub`,
 `layer` and `ramdisk` into one volume-header disk with iris's `mkvh`.
 
 `run-iris.py` starts iris, types `boot -f dksc(0,1,8)stub` at the PROM's
 Command Monitor and saves the console. The stub reads `layer` and `ramdisk`
 through the PROM, byte-swaps them into a bank the PROM mapped above 0x10000000,
 writes MEMCFG so that bank sits at physical 0 and calls the PROM's flip routine.
-The restart finds the hook at the patched reset path, which rewrites MEMCFG and
-enters the layer. Four banks (128, 128, 128, 64 MiB) are assumed, and the flip
+The restart finds the hook at the patched reset path, which enters the layer if
+the hand-off block is in RAM and otherwise runs the PROM's own flip. Four banks (128, 128, 128, 64 MiB) are assumed, and the flip
 routine's address is the IP24 5.3 PROM's; a one-bank machine is not handled.
 
-It needs iris branch `spike/indy-devarc` (little-endian CPU mode, the
-`IRIS_SPIKE_LE_LANES` lane mirror and `IRIS_SPIKE_PROM_PATCH`).
+It needs iris branch `spike/indy-prom-hook` (little-endian CPU mode, the lane
+mirror, and the `prom_patch` option, which refuses a PROM whose hash is not the
+patch's). [The hand-off note](../docs/designs/indy-firmware-handoff.md) says what
+a product ARC stage must provide in place of this layer.
