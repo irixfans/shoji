@@ -1,0 +1,13 @@
+# boot-start-system: Start System, the boot, single and go commands and the boot variable text routines. START END ITEM [note];
+# the format is console.txt's. The stock boot never reaches any of it before the first prompt; the host tests run the text
+# routines against SGI's under an emulator (tests/record/boot_start_system.py).
+0x81045a20 0x81045d80 boot_start_system::start_system,~boot_start_system_parse::start_failure
+0x81045d80 0x81045dd0 boot_start_system::boot_start_system_fn_045d80
+0x810474a0 0x81047570 boot_start_system::single_command
+0x81047570 0x81047740 boot_start_system::boot_start_system_fn_047570,~boot_start_system_parse::next_candidate,~boot_start_system_parse::list_variables,~boot_start_system_parse::Candidates::restart,~boot_start_system_parse::Candidates::next
+0x81047740 0x810478bc boot_start_system::boot_start_system_fn_047740,boot_start_system_parse::next_word
+0x810478c0 0x810479f8 boot_start_system::go_command
+0x81047a00 0x81047cc0 boot_start_system::boot_command,~boot_start_system_parse::scan_boot_args
+0x81047cc0 0x81047db0 boot_start_system::boot_start_system_fn_047cc0,~boot_start_system_parse::load_failure
+0x81048d30 0x81048e70 boot_start_system::boot_start_system_fn_048d30,~boot_start_system_parse::partition_text
+support core::panicking::panic_const::panic_const_div_by_zero | libc_stdio::console::printf_to_console

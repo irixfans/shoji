@@ -1,0 +1,9 @@
+# firmware segment, run-time addresses: the environment monitor commands. START END ITEM; the format is
+# post1/address-map.txt's. The private vector stays a stub in later.txt.
+0x8100aec8 0x8100b0ec env_commands::resetenv_command
+0x8100b138 0x8100b2c4 env_commands::setenv_command
+0x8100b2c4 0x8100b350 env_commands::unsetenv_command
+0x8100b350 0x8100b3b4 ~env_commands::print_named
+0x8100b3b4 0x8100b4c4 env_commands::printenv_command
+0x8100b4c4 0x8100b4f8 env_commands::assert_env_843
+0x8100b4f8 0x8100b52c env_commands::assert_env_853

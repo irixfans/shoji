@@ -1,10 +1,11 @@
 """Record SGI's command-monitor parsing routines, the error text, the byte swaps and the checksum
 under Unicorn. Writes tests/monitor_stock.txt, which the monitor_commands, libc_errno_strings,
-libc_endian_cksum and hinv unit tests replay.
+libc_endian_cksum and hinv unit tests replay, and tools/check_firmware.py reads the command table from.
 
     tools/re-run --workspace DIR python3 rec/monitor_stock.py > monitor_stock.txt
 
-DIR/rec holds uc.py, fw418.flat and this script. getenv is replaced by a stub that saves the name
+DIR/rec holds uc.py, fw418.flat (made by fw418_flat.py from the promkit segment) and this script.
+getenv is replaced by a stub that saves the name
 it was asked for and returns the word at ENV_VALUE; the failure routine (0x8103f7f8) is a hook that
 records its message and stops. Every record is one line, bytes in hex.
 """
@@ -20,6 +21,10 @@ EXPAND = 0x8103F350
 NEXT_WORD = 0x8103E160
 FAIL = 0x8103F7F8
 GETENV = 0x81040850
+RANGE_STATUS = 0x81039980
+GET_DESCRIPTOR = 0x81016410
+HEAD = 0x80710000          # the head the descriptor stub hands out
+NODES = 0x80660000
 SCALE32 = 0x81046E00
 SCALE64 = 0x81046EB8
 RANGE = 0x8103E4C8
@@ -176,6 +181,38 @@ def find_records(m):
         print("find %s => %d" % (hx(n), -1 if r == 0 else (r - TABLE) // 12))
 
 
+def table_records(m):
+    """The command table as stock built it: name, handler address and usage text of every entry, then its end."""
+    for i in range(29):
+        a = TABLE + 12 * i
+        name, handler, usage = word(m.fw, a), word(m.fw, a + 4), word(m.fw, a + 8)
+        print("cmd %d %s %08x %s" % (i, hx(m.cstr_at(name)), handler, hx(m.cstr_at(usage))))
+
+
+def range_status_records(m):
+    """0x81039980 over scripted descriptor lists. The routine that hands out descriptors is replaced by
+    one that returns HEAD for 0 and the next pointer (offset 16) otherwise."""
+    for i, w in enumerate((0x3C018071, 0x14800003, 0, 0x03E00008, 0x8C220000, 0x03E00008, 0x8C820010)):
+        m.fw.w32(GET_DESCRIPTOR + 4 * i, w)
+    lists = [[], [(1, 0, 0x100)], [(3, 0, 0x100), (1, 0x100, 0x100)], [(1, 0x10, 0x10), (2, 0x30, 0x10)],
+             [(2, 0x7FFF0, 0x20)], [(1, 0x10, 0)]]
+    addrs = [0x7FFFFFFF, 0x80000000, 0x80000FFF, 0x80010000, 0x80100000, 0x800FFFFF, 0x80300000, 0x9FFFFFFF, 0xA0000000,
+             0xA0011000, 0xBFFFFFFF, 0xC0000000, 0x00010000, 0x80100FFF, 0x80030000, 0x800FFF00, 0x1FFFFFFF]
+    lens = [0, 1, 0x1000, 0x10000, 0x100000, 0xFFFFF000, 0xFFFFFFFF]
+    for n, nodes in enumerate(lists):
+        for k, (typ, base, count) in enumerate(nodes):
+            a = NODES + 0x20 * k
+            m.fw.w32(a, typ)
+            m.fw.w32(a + 4, base)
+            m.fw.w32(a + 8, count)
+            m.fw.w32(a + 16, a + 0x20 if k + 1 < len(nodes) else 0)
+        m.fw.w32(HEAD, NODES if nodes else 0)
+        print("nodes %d %s" % (n, ",".join("%d:%d:%d" % x for x in nodes) or "-"))
+        for addr in addrs:
+            for length in lens:
+                print("rangestatus %d %08x %08x => %08x" % (n, addr, length, m.run(RANGE_STATUS, (addr, length))))
+
+
 def errno_records(m):
     for code in list(range(-3, 42)) + [0x7FFFFFFF, 0x80000000]:
         r = m.run(ERRNO, (code & 0xFFFFFFFF,))
@@ -225,6 +262,9 @@ def main():
     errno_records(m)
     endian_records(m)
     path_records(m)
+    table_records(m)
+    m = Machine()
+    range_status_records(m)
 
 
 main()

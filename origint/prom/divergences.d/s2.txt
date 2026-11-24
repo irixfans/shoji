@@ -1,0 +1,2 @@
+ramstk 0x2b948 0x2b9ac 0x103000 0x104000 fn_2b948: SGI's code copies a ten-word frame of which six words nobody wrote, so they hold stale words that follow the rebuilt callers' frames
+ramfn 0x4d61c 0x4d6a4 fn_4d61c: a stored deadline, the Hub counter plus 200000, offset by the instruction count of the rebuilt code before it

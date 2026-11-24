@@ -57,9 +57,9 @@ const MSG_SET_FAILED_STORED: &[u8] = b"Could not set environment variable %s\n\0
 const MSG_SET_FAILED_NVRAM: &[u8] = b"Could not set NVRAM variable %s.\n\0";
 
 /// A variable with its default; none for a name that starts unset.
-struct Default {
-    name: &'static [u8],
-    value: Option<&'static [u8]>,
+pub(crate) struct Default {
+    pub(crate) name: &'static [u8],
+    pub(crate) value: Option<&'static [u8]>,
 }
 
 const fn var(name: &'static [u8], value: Option<&'static [u8]>) -> Default {
@@ -67,7 +67,7 @@ const fn var(name: &'static [u8], value: Option<&'static [u8]>) -> Default {
 }
 
 /// The known variable names in SGI's order, 0x810552f4.
-static DEFAULTS: [Default; 26] = [
+pub(crate) static DEFAULTS: [Default; 26] = [
     var(b"OSLoadOptions\0", None),
     var(b"SystemPartition\0", None),
     var(b"OSLoadPartition\0", None),
@@ -132,7 +132,7 @@ pub static ENV_TABLE_PTR: Global<*mut u8> = Global::new(core::ptr::null_mut());
 /// The eaddr variable's text, until the ID chip is read.
 pub static EADDR_TEXT: Global<[u8; 18]> = Global::new(*b"ff:ff:ff:ff:ff:ff\0");
 
-fn table() -> *mut u8 {
+pub(crate) fn table() -> *mut u8 {
     ENV_TABLE.as_ptr().cast()
 }
 
@@ -420,7 +420,7 @@ pub fn env_entry_compare(name: *const u8, entry: *const u8) -> *const u8 {
 }
 
 #[cfg(not(test))]
-mod ext {
+pub(crate) mod ext {
     pub fn assert_fail(expr: *const u8, file: *const u8, line: u32) -> ! {
         crate::assert_panic::assert_fail(expr, file, line);
         crate::halt()
@@ -490,7 +490,7 @@ mod ext {
 }
 
 #[cfg(test)]
-mod ext {
+pub(crate) mod ext {
     use crate::flash_segment_find::tests::{Flash, env_segment};
     use crate::flash_segment_find::FlashArea;
     use std::cell::RefCell;
@@ -499,6 +499,8 @@ mod ext {
     /// string table that keeps its entries in a list.
     #[derive(Default)]
     pub struct World {
+        /// The result the flash writer gives.
+        pub flash_rc: i32,
         pub flash: Option<Box<Flash>>,
         pub entries: Vec<Vec<u8>>,
         pub created: Vec<(usize, Vec<String>)>,
@@ -554,8 +556,11 @@ mod ext {
     }
     pub fn flash_update_segment(_area: &FlashArea, _seg: *const u8, body: *const u8) -> i32 {
         let body = unsafe { core::slice::from_raw_parts(body, 940) }.to_vec();
-        WORLD.with(|w| w.borrow_mut().updated.push(body));
-        0
+        WORLD.with(|w| {
+            let mut w = w.borrow_mut();
+            w.updated.push(body);
+            w.flash_rc
+        })
     }
     pub fn print(fmt: *const u8) {
         WORLD.with(|w| w.borrow_mut().printed.push(text(fmt)));
@@ -600,8 +605,22 @@ mod ext {
             e.len() > name.len() && e[..name.len()].eq_ignore_ascii_case(name) && e.as_bytes()[name.len()] == b'='
         })
     }
+    /// Mirrors the entries into the pool bytes, which resetenv writes to the flash.
+    fn sync_pool(entries: &[Vec<u8>]) {
+        let pool = unsafe { super::table().add(188) };
+        unsafe { core::ptr::write_bytes(pool, 0, 940) };
+        let mut at = 0;
+        for e in entries {
+            unsafe { core::ptr::copy_nonoverlapping(e.as_ptr(), pool.add(at), e.len()) };
+            at += e.len();
+        }
+    }
     pub fn strtab_init(_t: *mut u8) {
-        WORLD.with(|w| w.borrow_mut().entries.clear());
+        WORLD.with(|w| {
+            let mut w = w.borrow_mut();
+            w.entries.clear();
+            sync_pool(&w.entries);
+        });
     }
     pub fn strtab_remove(name: *const u8, _t: *mut u8) {
         WORLD.with(|w| {
@@ -609,6 +628,7 @@ mod ext {
             if let Some(i) = find(&w.entries, &text(name)) {
                 w.entries.remove(i);
             }
+            sync_pool(&w.entries);
         });
     }
     pub fn strtab_set(name: *const u8, value: *const u8, t: *mut u8) {
@@ -619,7 +639,11 @@ mod ext {
         });
         strtab_remove(name, t);
         let entry = format!("{}={}\0", old.unwrap_or_else(|| text(name)), text(value)).into_bytes();
-        WORLD.with(|w| w.borrow_mut().entries.push(entry));
+        WORLD.with(|w| {
+            let mut w = w.borrow_mut();
+            w.entries.push(entry);
+            sync_pool(&w.entries);
+        });
     }
     pub fn strtab_get_entry(name: *const u8, _t: *mut u8) -> *const u8 {
         WORLD.with(|w| {

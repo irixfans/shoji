@@ -60,9 +60,9 @@
 0x8103aa94 0x8103aaec string_table::strtab_set
 0x8103aaec 0x8103ab0c ~string_table::string_table_fn_03aaec # not run
 0x8103ab0c 0x8103ac18 string_table::strtab_find
-0x8103ac18 0x8103acd4 ~string_table::strtab_get_entry
+0x8103ac18 0x8103acd4 string_table::strtab_get_entry
 0x8103acd4 0x8103add0 string_table::strtab_delete                   # not run by the boot; compaction and strtab_from_list use it
-0x8103add0 0x8103aefc ~string_table::strtab_add
+0x8103add0 0x8103aefc string_table::strtab_add
 0x8103aefc 0x8103afe4 ~string_table::strtab_delete_by_name # not run
 0x8103afe4 0x8103b030 ~string_table::unlisted_code_03afe4 # not run
 0x8103b034 0x8103b0e4 ~string_table::strtab_rebuild_compact # not run
@@ -75,11 +75,11 @@
 0x8103b504 0x8103b5d0 ~malloc_heap::realloc # not run
 0x8103b5d0 0x8103b5f0 ~malloc_heap::malloc_heap_fn_03b5d0 # not run
 0x8103b5f0 0x8103b63c ~malloc_heap::calloc # not run
-0x8103b63c 0x8103b714 ~malloc_heap::memalign # not run
+0x8103b63c 0x8103b714 malloc_heap::memalign # not run
 0x8103b714 0x8103b734 ~malloc_heap::free_alias_a # not run
 0x8103b734 0x8103b75c ~malloc_heap::malloc_aligned_dma # not run
 0x8103b75c 0x8103b77c ~malloc_heap::free_alias_b # not run
 # libc-errno-strings
 0x81046550 0x810465b0 ~libc_errno_strings::libc_errno_strings_fn_046550 # not run
-0x810465b0 0x810465f4 ~libc_errno_strings::libc_errno_strings_fn_0465b0 # not run
+0x810465b0 0x810465f4 libc_errno_strings::libc_errno_strings_fn_0465b0 # not run
 0x81046600 0x81046658 ~libc_errno_strings::libc_errno_strings_fn_046600 # not run

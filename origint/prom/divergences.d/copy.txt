@@ -1,0 +1,1 @@
+ram 0x1a00000 0x1adde00 the PROM's copy of itself in RAM: the stores write the hybrid's bytes, which differ from SGI's where a function is rebuilt (tools/copycheck.py checks the content)

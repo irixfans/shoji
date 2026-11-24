@@ -9,7 +9,17 @@ of an overflow function after the 8-byte jump that enters it, and the unused end
 Best fit, largest function first. OUT.txt has one `fn_<offset> 0x<address>` line per function; build.rs
 reads it (ovf-layout.txt) and links each function there. The code is position independent inside the
 flash window (jumps and calls encode the low 28 bits of the address), so the second link is the same size.
+
+The PROM copies flash 0 up to COPY_END to RAM and then runs the same addresses from the copy, so flash
+past COPY_END is not there for code that runs after the copy. Only the functions listed in pre_copy.txt
+(next to FUNCTIONS.txt; tools/precopy.py writes it) are known to run before the copy alone and may go
+there; any other overflow function goes below COPY_END, and the build fails when none has room.
+
+extra_holes.txt (next to FUNCTIONS.txt) lists more free flash as `0x<start> 0x<end>` lines. Holes that touch
+or overlap are one hole, so a function may use the cleared end of one function and the start of the next.
 """
+import glob
+import os
 import pathlib
 import sys
 
@@ -18,11 +28,74 @@ import overlay  # noqa: E402
 
 MAPPED = 0xC00000001FC00000
 TAIL = (0xDDE00, 0xE0000)
+# The end of the PROM's copy of itself: the length word at flash 0xdd700 less the start word at 0xdd708
+# (0xdddd0), rounded up to the 64 bytes its copy loop moves. Flash from here on is not in the RAM copy.
+COPY_END = 0xDDE00
+
+
+def pre_copy_only(path):
+    """The functions pre_copy.txt lists (`0x<offset> fn_<offset>` lines): none when the file is missing."""
+    if not os.path.exists(path):
+        return set()
+    return {line.split()[1] for line in open(path) if line.strip() and not line.startswith("#")}
+
+
+def executed_ranges(folder):
+    """(start, end) of each block a captured run executed: executed.txt and executed.d/*.txt beside FUNCTIONS.txt."""
+    out = []
+    for path in [os.path.join(folder, "executed.txt")] + glob.glob(os.path.join(folder, "executed.d", "*.txt")):
+        if os.path.exists(path):
+            for line in open(path):
+                if line.strip() and not line.startswith("#"):
+                    off, n = (int(x, 16) for x in line.split()[:2])
+                    out.append((off, off + n))
+    return out
+
+
+def extra_ranges(path, executed):
+    """The ranges of extra_holes.txt. None may hold a block a captured run executes; the rest is the file's word."""
+    if not os.path.exists(path):
+        return []
+    out = []
+    for line in open(path):
+        if not line.strip() or line.startswith("#"):
+            continue
+        lo, hi = (int(x, 16) for x in line.split()[:2])
+        if not 0 <= lo < hi <= TAIL[1]:
+            raise SystemExit("ovf_layout: %s: bad range %s" % (path, line.strip()))
+        for a, b in executed:
+            if a < hi and lo < b:
+                raise SystemExit("ovf_layout: %s: %#x-%#x holds the executed block at %#x" % (path, lo, hi, a))
+        out.append((lo, hi))
+    return out
+
+
+def merge_holes(holes):
+    """Holes that touch or overlap become one."""
+    out = []
+    for lo, hi in sorted(holes):
+        if out and lo <= out[-1][1]:
+            out[-1] = (out[-1][0], max(hi, out[-1][1]))
+        else:
+            out.append((lo, hi))
+    return out
+
+
+def split_at_copy_end(holes):
+    """Holes cut at COPY_END, so each lies wholly in flash the copy takes or wholly in flash it leaves out."""
+    out = []
+    for lo, hi in holes:
+        if lo < COPY_END < hi:
+            out += [(lo, COPY_END), (COPY_END, hi)]
+        else:
+            out.append((lo, hi))
+    return out
 
 
 def main(argv):
     elf = open(argv[1], "rb").read()
     sizes = overlay.function_sizes(argv[2])
+    folder = os.path.dirname(argv[2])
     ovf, holes = {}, [TAIL]
     for name, addr, data in overlay.sections(elf):
         if ".fn_" not in name:
@@ -34,14 +107,23 @@ def main(argv):
             holes.append((off + 8, off + size))
         elif len(data) < size:
             holes.append(((off + len(data) + 3) & ~3, off + size))
-    holes = sorted((lo, hi) for lo, hi in holes if hi - lo >= 4)
+    holes += extra_ranges(os.path.join(folder, "extra_holes.txt"), executed_ranges(folder))
+    # Merge first, or the pieces either side of COPY_END would join again.
+    holes = sorted((lo, hi) for lo, hi in split_at_copy_end(merge_holes(holes)) if hi - lo >= 4)
+    free_before = sum(hi - lo for lo, hi in holes if hi <= COPY_END)
+    early = pre_copy_only(os.path.join(folder, "pre_copy.txt"))
     placed = {}
-    for fn, n in sorted(ovf.items(), key=lambda kv: -kv[1]):
+    # Functions that may run after the copy choose first, among the flash the copy takes; the ones that
+    # run only before it then prefer the flash it leaves out.
+    for fn, n in sorted(ovf.items(), key=lambda kv: (kv[0] in early, -kv[1])):
         n = (n + 3) & ~3
-        fit = [(hi - lo, lo, hi) for lo, hi in holes if hi - lo >= n]
+        fit = [(hi - lo, lo, hi) for lo, hi in holes if hi - lo >= n and (fn in early or hi <= COPY_END)]
         if not fit:
-            raise SystemExit("ovf_layout: no free flash for %s (%d bytes)" % (fn, n))
-        _, lo, hi = min(fit)
+            largest = max([hi - lo for lo, hi in holes if hi <= COPY_END], default=0)
+            raise SystemExit("ovf_layout: no free flash below %#x for %s (%d bytes), which can run after the copy; "
+                             "the largest hole below it is %d bytes" % (COPY_END, fn, n, largest))
+        left_out = [f for f in fit if f[1] >= COPY_END]
+        _, lo, hi = min(left_out if fn in early and left_out else fit)
         holes.remove((lo, hi))
         placed[fn] = lo
         if hi - (lo + n) >= 4:
@@ -49,8 +131,14 @@ def main(argv):
     with open(argv[3], "w") as f:
         for fn in sorted(placed):
             f.write("%s %#x\n" % (fn, MAPPED + placed[fn]))
-    print("ovf_layout: %d functions, %d bytes placed, %d bytes of holes left" %
-          (len(placed), sum((ovf[f] + 3) & ~3 for f in placed), sum(hi - lo for lo, hi in holes)))
+    late = [fn for fn in placed if fn not in early]
+    left = [hi - lo for lo, hi in holes if hi <= COPY_END]
+    print("ovf_layout: %d functions, %d bytes placed, %d bytes of holes left; the %d that can run after the copy "
+          "are all below %#x" % (len(placed), sum((ovf[f] + 3) & ~3 for f in placed), sum(hi - lo for lo, hi in holes),
+                             len(late), COPY_END))
+    print("ovf_layout: capacity below %#x: %d bytes free, %d bytes of overflow after the copy placed, %d bytes "
+          "left, largest hole %d bytes" % (COPY_END, free_before, sum((ovf[f] + 3) & ~3 for f in late), sum(left),
+                                           max(left, default=0)))
     return 0
 
 

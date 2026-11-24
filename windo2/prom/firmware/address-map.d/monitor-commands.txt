@@ -1,0 +1,25 @@
+# monitor-commands: the command monitor (prompt loop, line parser, command table and its small commands). START END ITEM [note];
+# the format is console.txt's. The command table is data and has no item. How each routine was checked is in
+# docs/research/specs/spec-fw-monitor-commands.md.
+support arcs_io::get_directory_entry | arcs_io::seek | arcs_loader::swap_file_header | fw_version_segment::assert_fail | loader_elf64::sys::free_descriptor_at | loader_elf64::sys::printf | net_boot::set_destination | libc_stdio::console::line_editor | later::audio_chime::play_command | later::boot_start_system::boot_command | later::boot_start_system::go_command | later::boot_start_system::single_command | later::date_time::date_command | later::env_commands::printenv_command | later::env_commands::resetenv_command | later::env_commands::setenv_command | later::env_commands::unsetenv_command | later::hinv::hinv_command | later::memory_commands::checksum_command | later::memory_commands::dump_command | later::memory_commands::fill_command | later::memory_commands::get_command | later::memory_commands::put_command | later::password::passwd_command | later::password::resetpw_command | later::power_off_reset::off_command
+0x810002fc 0x8100033c monitor_commands::version_command
+0x8100033c 0x81000368 monitor_commands::init_command
+0x81039980 0x81039a80 ~monitor_commands::monitor_command_helper_39980
+0x81039a80 0x81039ab4 monitor_commands::reboot_command
+0x8103dec0 0x8103e0d4 monitor_commands::monitor_command_loop
+0x8103e0d4 0x8103e160 monitor_commands::monitor_commands_fn_03e0d4,~monitor_commands::split_words
+0x8103e160 0x8103e30c ~monitor_commands::next_word
+0x8103e30c 0x8103e390 monitor_commands::monitor_commands_fn_03e30c
+0x8103e390 0x8103e3bc ~monitor_commands::print_usage
+0x8103e3bc 0x8103e4c8 monitor_commands::help_command
+0x8103e4c8 0x8103e5f8 ~monitor_commands::monitor_commands_fn_03e4c8
+0x8103f350 0x8103f644 monitor_commands::monitor_commands_fn_03f350,monitor_commands::expand_variables
+0x8103f644 0x8103f734 ~monitor_commands::variable_name
+0x8103f734 0x8103f7f8 ~monitor_commands::quote_text
+0x8103f7f8 0x8103f830 monitor_commands::monitor_commands_fn_03f7f8
+0x81045510 0x810455c8 monitor_commands::auto_command
+0x81045dd0 0x81045df4 monitor_commands::exit_command
+0x81046e00 0x81046e98 ~monitor_commands::monitor_commands_fn_046e00
+0x81046e98 0x81046eb8 ~monitor_commands::monitor_commands_fn_046e98
+0x81046eb8 0x81046f88 ~monitor_commands::monitor_commands_fn_046eb8
+0x81048400 0x810486c0 monitor_commands::ls_command

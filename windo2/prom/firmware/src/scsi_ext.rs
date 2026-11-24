@@ -56,16 +56,16 @@ mod target {
 
     // The Adaptec driver. Stock passes the sub-channel (and a leftover second argument).
     pub fn doscsi(sub: u32) {
-        crate::scsi_adaptec::doscsi(sub, 0, 0, 0);
+        crate::scsi_adaptec::doscsi(sub);
     }
     pub fn alloc_subchannel(controller: u32, target: u32, lun: u32) -> u32 {
-        crate::scsi_adaptec::allocsubchannel(controller, target, lun, 0)
+        crate::scsi_adaptec::allocsubchannel(controller, target, lun)
     }
     pub fn free_subchannel(sub: u32) {
-        crate::scsi_adaptec::freesubchannel(sub, sub, 0, 0);
+        crate::scsi_adaptec::freesubchannel(sub);
     }
     pub fn adaptec_019914(sub: u32, flag: u32) {
-        crate::scsi_adaptec::scsi_adaptec_fn_019914(sub, flag, 0, 0);
+        crate::scsi_adaptec::scsi_adaptec_fn_019914(sub, flag);
     }
 
     pub fn volume_header_valid(buffer: u32) -> u32 {

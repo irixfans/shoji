@@ -91,16 +91,16 @@ mod target {
 
     /// The memory descriptor of the largest free area, or 0.
     pub fn top_free_descriptor() -> u32 {
-        crate::hinv::hinv_fn_03f830(0, 0, 0, 0)
+        crate::hinv::hinv_fn_03f830()
     }
 
     /// Whether a free memory area starts at or below `addr` and is at least `len` long.
     pub fn fits_free(addr: u32, len: u32) -> bool {
-        crate::hinv::hinv_fn_03f8b4(addr, len, 0, 0) != 0
+        crate::hinv::hinv_fn_03f8b4(addr, len) != 0
     }
 
     /// Nonzero when no memory descriptor holds the range or the one that does is not free.
     pub fn overlaps_loaded(addr: u32, len: u32) -> u32 {
-        crate::monitor_commands::monitor_command_helper_39980(addr, len, 0, 0)
+        crate::monitor_commands::monitor_command_helper_39980(addr, len)
     }
 }

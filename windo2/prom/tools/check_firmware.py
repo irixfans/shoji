@@ -11,6 +11,8 @@
   raw address no hexadecimal literal of 8 digits or more outside the regs
               files and the assembly blocks
   denylist    no decompiler-generated identifier in any source
+  monitor     the command table has stock's entries in stock's order: names, usage text,
+              and for each handler the item the address map puts at stock's handler address
 
 Exit status 1 when a check fails.
 """
@@ -29,6 +31,54 @@ CACHE_ROUTINES = 0x81006518
 ENTRY = 0x81000048
 CODE_SECTIONS = [".text.entry", ".text.cacheops", ".text"]
 EXEMPT = ("regs.rs", "cpu.rs", "start.rs", "traps.rs", "hw.rs")   # assembly blocks, register files
+
+
+def image_text(image, addr):
+    """The text at a run-time address of the rodata or data chunk."""
+    off = addr - 0x81048E70 + 0x48E78 if addr < 0x81054100 else addr - 0x81054100 + 0x54110
+    return image[off:image.index(b"\0", off)]
+
+
+def monitor_table(image, nm, elf, src):
+    """The mismatches between the built command table and the entries recorded from stock's."""
+    tests = pathlib.Path(src).parent / "tests" / "monitor_stock.txt"
+    stock = [l.split() for l in tests.read_text().splitlines() if l.startswith("cmd ")]
+    items = {}
+    for path in sorted((pathlib.Path(src).parent / "address-map.d").glob("*.txt")):
+        for line in path.read_text().splitlines():
+            f = line.split("#")[0].split(None, 3)
+            if len(f) < 3 or not f[0].startswith("0x"):
+                continue
+            if f[2] == "^":     # not rebuilt: the stub under SGI's name in the later module
+                module, name = f[3].split()[:2]
+                item = "later::%s::%s" % (module.replace("-", "_"), name)
+            else:
+                item = f[2].split(",")[0].lstrip("~")
+            items.setdefault(int(f[0], 16), item)
+    where = {}
+    for line in run(nm, "-C", elf).splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3:
+            where.setdefault(parts[2].replace("firmware::", "", 1), int(parts[0], 16) & 0xFFFFFFFF)
+    base = where.get("monitor_commands::COMMANDS")
+    if base is None:
+        return ["monitor_commands::COMMANDS is not in the image"]
+    bad = []
+    word = lambda a: struct.unpack(">I", image[a - 0x81054100 + 0x54110:][:4])[0]
+    for row in stock:
+        i, name, usage = int(row[1]), row[2], row[4]
+        a = base + 12 * i
+        got_name = word(a)
+        have = (image_text(image, got_name).hex() if got_name else "-", image_text(image, word(a + 8)).hex() or "-")
+        if have != (name, usage):
+            bad.append("entry %d: text differs from stock's" % i)
+            continue
+        handler = int(row[3], 16)
+        if handler:
+            item = items.get(handler)
+            if item is None or where.get(item) != word(a + 4):
+                bad.append("entry %d: handler is not the item at stock %#x (%s)" % (i, handler, item))
+    return bad
 
 
 def main():
@@ -77,6 +127,8 @@ def main():
                 deny.append("%s:%d: %s" % (path, n, line.strip()))
     check("raw address", not raw, "\n  ".join([""] + raw[:8]))
     check("denylist", not deny, "\n  ".join([""] + deny[:8]))
+    bad = monitor_table(image, nm, elf, src)
+    check("monitor", not bad, "\n  ".join([""] + bad[:8]))
     sys.exit(1 if failures else 0)
 
 

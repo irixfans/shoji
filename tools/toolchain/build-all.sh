@@ -9,6 +9,8 @@
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
 # by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
+# IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
+# (tools/ip27prom-diff) against the ELF it builds; without it they skip.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -47,6 +49,7 @@ TC=/src/windo2/toolchain
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
   (cd /src/tools/pack && python3 -m unittest test_pack test_overlay)
+  (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
@@ -54,6 +57,7 @@ in_tooling() {
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/origint/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
+  (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
@@ -84,7 +88,9 @@ in_firmware() {
 
 # the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section
 in_ip27prom() {
+  export PYTHONDONTWRITEBYTECODE=1
   sh /src/origint/prom/build.sh /w/out/ip27prom
+  (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
 }
 
 in_devarc() {
@@ -98,6 +104,8 @@ in_ntarc() {
   FEATURES=,origin2000 sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27-o2k
   sh /src/ntarc/build.sh ip35 /w/out/ntarc-ip35
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
+  sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
+  FEATURES=,aic-fifo-first sh /src/ntarc/build.sh o2 /w/out/ntarc-o2-fifo-first
 }
 
 # the kits: from the kits image, or unpacked once from the mirror
@@ -198,7 +206,9 @@ for s in "${todo[@]}"; do
     "$engine" image exists "$kits_image" || { echo "-- $s FAILED: no kits (set NT_KITS or build the kits image)"; failed+=("$s"); continue; }
     img=$kits_image
   fi
-  TOOLCHAIN_IMAGE=$img "$here/ctr" "$work" bash /src/tools/toolchain/build-all.sh -w /w "$s" || failed+=("$s")
+  mounts=${CTR_MOUNTS:-}
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP27PROM_PAYLOAD:/ip27prom.bin:ro -e IP27PROM_PAYLOAD=/ip27prom.bin"
+  CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$work" bash /src/tools/toolchain/build-all.sh -w /w "$s" || failed+=("$s")
 done
 [ ${#failed[@]} -eq 0 ] || { echo "FAILED: ${failed[*]}"; exit 1; }
 echo "all steps ok"

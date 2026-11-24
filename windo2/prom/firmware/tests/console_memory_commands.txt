@@ -1,0 +1,60 @@
+# Command monitor lines for the memory commands, typed at the serial console of QEMU's o2 (R10000, console=d,
+# AutoLoad=No) after "Option? 5", one line at a time, each waiting for the next "> ". tools/run/mem-dialogues.sh
+# plays each block on the stock 4.18 PROM and on the build under test and compares the console bytes. 0x80300000
+# and up is free RAM. A `checksum` over the system parameter block is left out: its entry-point words are the
+# addresses of each build's own routines, so it differs by construction.
+get 0x80001000
+get -b 0x80001000
+get -h 0x80001002
+get -d 0x80001000
+get zz
+get
+get -x 0x80001000
+put -w 0x80300000 0x11223344
+get 0x80300000
+put -b 0x80300001 0xaa
+get -w 0x80300000
+put -h 0x80300002 0xbeef
+get -w 0x80300000
+put -d 0x80300008 -1
+dump -b 0x80300000#20
+put 0xbfc00000 1
+put 0xbfc70000 1
+get -b 0xbfc00000
+put
+put 0x80300000
+put zz 1
+checksum 0x80300000#16
+checksum 0x80300000:0x80300020
+checksum
+checksum zzz
+# --
+fill -b -v 0x5a 0x80300100#10
+dump -b 0x80300100#16
+fill -h -v 0x1234 0x80300120#3
+fill -w -v 0xcafef00d 0x80300130#3
+fill -d -v 0x11223344 0x80300140#3
+dump -w 0x80300100#24
+dump -d 0x80300100#8
+dump -c -b 0x80300100#32
+dump -t -h 0x80300120#8
+dump -u -b 0x80300100#16
+dump -o -w 0x80300130#4
+dump -B -b 0x80300100#4
+dump
+dump -x -w
+dump 0x80300000#0x40
+dump -b 0x80300200#0x60
+fill -b -v 7 0x80300200#0x40
+dump -b 0x80300200#0x60
+fill 0x80300300#16
+fill -v zz 0x80300300#1
+fill -x 0x80300300#1
+fill
+fill -b -v 1 0xbfc70004#2
+dump -z
+dump 0x80300000:0x80300010
+dump -h
+checksum 0x80300100#0x30
+checksum 0x80300200#64
+get -b 0x80300205

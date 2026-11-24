@@ -1,0 +1,2 @@
+# NAME LO HI: the Adaptec chip's sequencer program (1696 bytes), loaded into the chip at attach and verified by reading it back
+scsi_adaptec_sequencer 0x810596c0 0x81059d60

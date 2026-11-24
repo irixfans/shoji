@@ -107,10 +107,11 @@ struct Keyword {
     handler: KeywordHandler,
 }
 
-// 0x81055810: the handlers belong to the memory and password code, which is not rebuilt yet.
-unsafe extern "C" fn memory_file_keyword(_: *mut u32, _: u32, _: u32) -> u32 {
-    not_rebuilt("mem() device")
-}
+// 0x81055810: `mem` is the memory commands' device; `null` is the password module's, which only builds for the
+// target.
+#[cfg(target_arch = "mips")]
+use crate::password::null_device_keyword;
+#[cfg(not(target_arch = "mips"))]
 unsafe extern "C" fn null_device_keyword(_: *mut u32, _: u32, _: u32) -> u32 {
     not_rebuilt("null() device")
 }
@@ -122,7 +123,7 @@ fn not_rebuilt(what: &'static str) -> ! {
     panic!("{what}")
 }
 static KEYWORDS: [Keyword; 2] = [
-    Keyword { name: b"mem\0", length: 3, handler: memory_file_keyword },
+    Keyword { name: b"mem\0", length: 3, handler: crate::memory_commands::memory_keyword },
     Keyword { name: b"null\0", length: 4, handler: null_device_keyword },
 ];
 

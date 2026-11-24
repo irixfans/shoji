@@ -43,8 +43,15 @@ pub(super) fn call(name: &str, a: &[u32]) -> Option<u32> {
         "mount" => io::mount(a[0], a[1]),
         "get_file_information" => io::get_file_information(a[0], a[1]),
         "SetFileInformation" => io::SetFileInformation(a[0], a[1], a[2]),
-        "get_environment_variable" => io::get_environment_variable(a[0]),
-        "set_environment_variable" => io::set_environment_variable(a[0], a[1]),
+        // The environment store is process-wide; the env_core tests hold this lock while they use it.
+        "get_environment_variable" => {
+            let _env = crate::signals::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            io::get_environment_variable(a[0])
+        }
+        "set_environment_variable" => {
+            let _env = crate::signals::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            io::set_environment_variable(a[0], a[1])
+        }
         "GetTime" => io::GetTime(),
         "GetSystemId" => io::GetSystemId(),
         "init_system_id" => {

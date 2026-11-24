@@ -596,6 +596,7 @@ fn boot() -> ! {
         pr("Hub on the other node numbered 1\n");
     }
 
+    const RAD4_VENDOR: u16 = 0x12d1;
     let slots = probe_slots();
     let mut mask = 0u32;
     for (d, s) in slots.iter().enumerate() {
@@ -605,9 +606,10 @@ fn boot() -> ! {
         }
     }
 
-    // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display
+    // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display;
+    // a RAD4's 16 MiB BAR2 does not fit a device window, so the HAL places that card
     for (d, s) in slots.iter().enumerate() {
-        if s.present && s.class >> 16 == 3 {
+        if s.present && s.class >> 16 == 3 && s.vendor != RAD4_VENDOR {
             unsafe {
                 bridge32(cfg(d as u32, 0x10), 0x0c00_0000);
                 bridge32(cfg(d as u32, 0x18), 0x0c40_0000);

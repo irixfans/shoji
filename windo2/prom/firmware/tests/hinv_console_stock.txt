@@ -1,0 +1,197 @@
+Command Monitor.  Type "exit" to return to the menu.
+> hinv
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> hinv -v
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> hinv -t
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0
+    peripheral monitor key 0
+  controller network 110Base-TX revision 2 key 0
+    peripheral network ICS1890-3 key 0
+  controller serial MACE-16550 key 0
+    peripheral line key 0
+  controller serial MACE-16550 key 1
+    peripheral line key 0
+  controller keyboard pckbd key 0
+    peripheral keyboard key 0
+  controller pointer pcms key 0
+    peripheral pointer key 0
+  adapter PCI MACE-PCI key 0
+    adapter SCSI ADP7880 key 0
+    adapter SCSI ADP7880 key 1
+> hinv -t -p
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0
+  p: video(0)
+    peripheral monitor key 0
+    p: video(0)monitor(0)
+  controller network 110Base-TX revision 2 key 0
+  p: network(0)
+    peripheral network ICS1890-3 key 0
+    p: network(0)network(0)
+  controller serial MACE-16550 key 0
+  p: serial(0)
+    peripheral line key 0
+    p: serial(0)line(0)
+  controller serial MACE-16550 key 1
+  p: serial(1)
+    peripheral line key 0
+    p: serial(1)line(0)
+  controller keyboard pckbd key 0
+  p: key(0)
+    peripheral keyboard key 0
+    p: key(0)keyboard(0)
+  controller pointer pcms key 0
+  p: pointer(0)
+    peripheral pointer key 0
+    p: pointer(0)pointer(0)
+  adapter PCI MACE-PCI key 0
+  p: pci(0)
+    adapter SCSI ADP7880 key 0
+    p: pci(0)scsi(0)
+    adapter SCSI ADP7880 key 1
+    p: pci(0)scsi(1)
+> hinv -t -v
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0 ( ConsoleOut Output )
+    peripheral monitor key 0
+  controller network 110Base-TX revision 2 key 0
+  v: net SGI-MH MACE-EC - type: Ethernet MTU: 1500 HW: 8:0:69:e1:2:a0
+    peripheral network ICS1890-3 key 0 ( Input Output )
+  controller serial MACE-16550 key 0
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+  controller serial MACE-16550 key 1
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+  controller keyboard pckbd key 0
+    peripheral keyboard key 0 ( ReadOnly ConsoleIn Input )
+  controller pointer pcms key 0
+    peripheral pointer key 0 ( ReadOnly Input )
+  adapter PCI MACE-PCI key 0
+    adapter SCSI ADP7880 key 0
+    adapter SCSI ADP7880 key 1
+> hinv -t -v -p
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0 ( ConsoleOut Output )
+  p: video(0)
+    peripheral monitor key 0
+    p: video(0)monitor(0)
+  controller network 110Base-TX revision 2 key 0
+  v: net SGI-MH MACE-EC - type: Ethernet MTU: 1500 HW: 8:0:69:e1:2:a0
+  p: network(0)
+    peripheral network ICS1890-3 key 0 ( Input Output )
+    p: network(0)network(0)
+  controller serial MACE-16550 key 0
+  p: serial(0)
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+    p: serial(0)line(0)
+  controller serial MACE-16550 key 1
+  p: serial(1)
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+    p: serial(1)line(0)
+  controller keyboard pckbd key 0
+  p: key(0)
+    peripheral keyboard key 0 ( ReadOnly ConsoleIn Input )
+    p: key(0)keyboard(0)
+  controller pointer pcms key 0
+  p: pointer(0)
+    peripheral pointer key 0 ( ReadOnly Input )
+    p: pointer(0)pointer(0)
+  adapter PCI MACE-PCI key 0
+  p: pci(0)
+    adapter SCSI ADP7880 key 0
+    p: pci(0)scsi(0)
+    adapter SCSI ADP7880 key 1
+    p: pci(0)scsi(1)
+> hinv -p
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> hinv -b
+> hinv -v -t -p -v
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0 ( ConsoleOut Output )
+  p: video(0)
+    peripheral monitor key 0
+    p: video(0)monitor(0)
+  controller network 110Base-TX revision 2 key 0
+  v: net SGI-MH MACE-EC - type: Ethernet MTU: 1500 HW: 8:0:69:e1:2:a0
+  p: network(0)
+    peripheral network ICS1890-3 key 0 ( Input Output )
+    p: network(0)network(0)
+  controller serial MACE-16550 key 0
+  p: serial(0)
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+    p: serial(0)line(0)
+  controller serial MACE-16550 key 1
+  p: serial(1)
+    peripheral line key 0 ( ConsoleIn ConsoleOut Input Output )
+    p: serial(1)line(0)
+  controller keyboard pckbd key 0
+  p: key(0)
+    peripheral keyboard key 0 ( ReadOnly ConsoleIn Input )
+    p: key(0)keyboard(0)
+  controller pointer pcms key 0
+  p: pointer(0)
+    peripheral pointer key 0 ( ReadOnly Input )
+    p: pointer(0)pointer(0)
+  adapter PCI MACE-PCI key 0
+  p: pci(0)
+    adapter SCSI ADP7880 key 0
+    p: pci(0)scsi(0)
+    adapter SCSI ADP7880 key 1
+    p: pci(0)scsi(1)
+> hinv -x
+Usage: inventory:        hinv [-v] [-t [-p]]
+> hinv -t -x
+Usage: inventory:        hinv [-v] [-t [-p]]
+> hinv -tv
+Usage: inventory:        hinv [-v] [-t [-p]]
+> hinv foo
+Usage: inventory:        hinv [-v] [-t [-p]]

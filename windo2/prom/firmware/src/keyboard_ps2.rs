@@ -135,6 +135,7 @@ static TRANSLATE: Global<u32> = Global::new(0);
 /// set (once, from a bit of the ISA ring-base register).
 static RX_SHIFTED: Global<i32> = Global::new(-1);
 /// The keyboard's characters.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 static KEYBOARD_RING: Global<InputRing> = Global::new(InputRing::new());
 
 /// Choose the scancode map for the keybd variable: the default, then the named layout's keys.

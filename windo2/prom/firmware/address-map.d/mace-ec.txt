@@ -1,0 +1,32 @@
+# mace-ec: the MACE Ethernet driver, from the PHY probe to the transmit and receive rings. START END ITEM [note]; the format is
+# console.txt's. The boot runs the installer, the controller and PHY-name helpers, the probe, the MDIO read and the driver's init;
+# every other routine is checked by the replay of tests/mace_ec_stock.txt. Inlined or dropped by the linker while nothing calls
+# them: the support line lets them become symbols once the network stack does.
+support ds2502_onewire::ds2502_get_eaddr | mace_ec::mdio_wait | mace_ec::partner_mode | mace_ec::ec_reset_interface | mace_ec::ec_mdio_read | mace_ec::mdio_write | mace_ec::mdio_update | mace_ec::ec_mdio_probe | mace_ec::phy_set_up | mace_ec::controller_up | mace_ec::tx_reap | mace_ec::tx_queue | mace_ec::ec_output | mace_ec::ec_control | mace_ec::rx_deliver | mace_ec::rx_reap | mace_ec::ec_poll | mace_ec::mace_ec_open | mace_ec::mace_ec_close | mace_ec::mace_ec_init | mace_ec::unit_status | mace_ec::latch_mac_revision | mace_ec::probe_phy | mace_ec::ec_phy_name | mace_ec::ec_build_peripheral | mace_ec::selftest_empty_first | mace_ec::rx_fifo_selftest | mace_ec::selftest_empty_last | mace_ec::mace_ec_test | mace_ec::print_flags | mace_ec::ifp
+0x810074f0 0x81007518 ~mace_ec::ec_reset_interface
+0x81007518 0x810075b4 ~mace_ec::ec_mdio_read
+0x810075b4 0x81007650 ~mace_ec::mdio_write  not run
+0x81007650 0x810076a0 ~mace_ec::mdio_update  not run
+0x810076a0 0x81007834 ~mace_ec::ec_mdio_probe
+0x81007834 0x81007c2c ~mace_ec::phy_set_up  not run; the link-mode helper is inlined here
+0x81007c2c 0x8100803c ~mace_ec::controller_up  not run
+0x8100803c 0x810083a8 ~mace_ec::tx_reap  not run
+0x810083a8 0x81008658 ~mace_ec::tx_queue  not run
+0x81008658 0x810087d0 ~mace_ec::ec_output  not run; the interface's output entry
+0x810087d0 0x81008838 ~mace_ec::ec_control  not run; the interface's ioctl entry
+0x81008838 0x810088ec ~mace_ec::rx_deliver  not run
+0x810088ec 0x81008cd4 ~mace_ec::rx_reap  not run
+0x81008cd4 0x81008d4c ~mace_ec::ec_poll  not run; the interface's poll entry
+0x81008d4c 0x81008ea0 ~mace_ec::mace_ec_open  not run
+0x81008ea0 0x81008fac ~mace_ec::mace_ec_close  not run
+0x81008fac 0x81009010 ~mace_ec::mace_ec_init
+0x81009010 0x81009028 ~mace_ec::unit_status  not run
+0x81009028 0x81009074 ~mace_ec::latch_mac_revision
+0x81009074 0x810090a4 ~mace_ec::probe_phy
+0x810090a4 0x81009198 ~mace_ec::ec_phy_name
+0x81009198 0x81009248 ~mace_ec::ec_build_peripheral
+0x81009248 0x81009328 mace_ec::mace_ec_install
+0x81009328 0x81009330 ~mace_ec::selftest_empty_first  not run; returns 0
+0x81009330 0x810094c0 ~mace_ec::rx_fifo_selftest  not run
+0x810094c0 0x810094c8 ~mace_ec::selftest_empty_last  not run; returns 0
+0x810094c8 0x81009560 ~mace_ec::mace_ec_test  not run

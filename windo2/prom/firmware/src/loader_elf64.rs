@@ -160,13 +160,13 @@ mod sys {
         crate::libc_stdio::putchar_console(c);
     }
     pub fn largest_free_descriptor() -> u32 {
-        crate::hinv::hinv_fn_03f830(0, 0, 0, 0)
+        crate::hinv::hinv_fn_03f830()
     }
     pub fn free_descriptor_at(addr: u32, size: u32) -> u32 {
-        crate::hinv::hinv_fn_03f8b4(addr, size, 0, 0)
+        crate::hinv::hinv_fn_03f8b4(addr, size)
     }
     pub fn range_status(addr: u32, size: u32) -> u32 {
-        crate::monitor_commands::monitor_command_helper_39980(addr, size, 0, 0)
+        crate::monitor_commands::monitor_command_helper_39980(addr, size)
     }
     pub fn register_image(start: u32, end: u32) -> u32 {
         crate::arcs_loader::arcs_loader_fn_014de0(start, end)

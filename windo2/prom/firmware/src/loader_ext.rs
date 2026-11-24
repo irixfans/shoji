@@ -143,32 +143,35 @@ mod target {
     // Routines of stages that are not rebuilt yet, called by their module map names.
     #[inline(always)]
     pub fn free_memory_descriptor() -> u32 {
-        crate::hinv::hinv_fn_03f830(0, 0, 0, 0)
+        crate::hinv::hinv_fn_03f830()
     }
     #[inline(always)]
     pub fn fits_free_memory(base: u32, size: u32) -> u32 {
-        crate::hinv::hinv_fn_03f8b4(base, size, 0, 0)
+        crate::hinv::hinv_fn_03f8b4(base, size)
     }
     #[inline(always)]
     pub fn path_variable_list(path: u32) -> u32 {
-        crate::monitor_commands::monitor_commands_fn_03f350(path, 0, 0, 0)
+        crate::monitor_commands::monitor_commands_fn_03f350(path as usize as *const u8, 0) as usize as u32
     }
     #[inline(always)]
     pub fn split_path_list(list: u32, table: u32) -> u32 {
-        crate::monitor_commands::monitor_commands_fn_03e0d4(list, table, 0, 0)
+        crate::monitor_commands::monitor_commands_fn_03e0d4(list as usize as *const u8, table as usize as *mut u8)
     }
     #[inline(always)]
     pub fn range_unusable(start: u32, size: u32) -> u32 {
-        crate::monitor_commands::monitor_command_helper_39980(start, size, 0, 0)
+        crate::monitor_commands::monitor_command_helper_39980(start, size)
     }
     #[inline(always)]
     pub fn default_path_variable() -> u32 {
-        crate::boot_start_system::boot_start_system_fn_048d30(0, 0, 0, 0)
+        crate::boot_start_system::boot_start_system_fn_048d30()
     }
     #[inline(always)]
-    pub fn run_program(argc: u32, argv: u32, envp: u32, entry: u32, _stack: u32) -> u32 {
-        // Stock passes the stack address as a fifth argument; the stub takes four.
-        crate::memory_commands::memory_commands_fn_0163a0(argc, argv, envp, entry)
+    pub fn run_program(argc: u32, argv: u32, envp: u32, entry: u32, stack: u32) -> u32 {
+        // SAFETY: `entry` is the address of a program the loader just placed in memory.
+        unsafe {
+            let func = core::mem::transmute::<usize, extern "C" fn(u32, u32, u32, u32) -> u32>(entry as usize);
+            crate::memory_commands::memory_commands_fn_0163a0(argc, argv, envp, func, stack)
+        }
     }
     #[inline(always)]
     pub fn prompt_retry(a: u32, b: u32, c: u32) -> u32 {

@@ -1,0 +1,17 @@
+[package]
+name = "ioc3net-drv"
+version = "0.0.0"
+edition = "2021"
+description = "NDIS 3.0 miniport (ioc3net.sys) for the IOC3's Ethernet MAC"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ioc3 = { path = "../../crates/ioc3" }
+ioc3-eth = { path = "../../crates/ioc3-eth" }
+mmio = { path = "../../crates/mmio", default-features = false }
+ndis-eth = { path = "../../crates/ndis-eth" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

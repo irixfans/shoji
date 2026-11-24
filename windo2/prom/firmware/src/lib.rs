@@ -52,6 +52,8 @@ pub mod cpu_clock;
 pub mod rtc_init_poll;
 #[cfg(any(target_arch = "mips", test))]
 pub mod env_core;
+#[cfg(any(target_arch = "mips", test))]
+pub mod env_commands;
 
 // The C library.
 pub mod print_lock;
@@ -126,17 +128,13 @@ pub mod keyboard_ps2;
 // Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
 #[cfg(target_arch = "mips")]
 pub mod later;
-// stub: monitor-commands
-#[cfg(target_arch = "mips")]
-pub use later::monitor_commands;
+pub mod monitor_commands_regs;
+pub mod monitor_commands;
 
-// stub: boot-start-system
+pub mod password_scramble;
+pub mod password_regs;
 #[cfg(target_arch = "mips")]
-pub use later::boot_start_system;
-
-// stub: password
-#[cfg(target_arch = "mips")]
-pub use later::password;
+pub mod password;
 
 pub mod power_off_reset_regs;
 #[cfg(any(target_arch = "mips", test))]
@@ -144,25 +142,13 @@ pub mod power_off_reset;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod power_off_reset_tests;
 
-// stub: memory-commands
-#[cfg(target_arch = "mips")]
-pub use later::memory_commands;
-
-// stub: env-commands
-#[cfg(target_arch = "mips")]
-pub use later::env_commands;
-
-// stub: hinv
-#[cfg(target_arch = "mips")]
-pub use later::hinv;
-
 pub mod audio_chime_regs;
 #[cfg(any(target_arch = "mips", test))]
 pub mod audio_chime;
 
-// stub: mace-ec
-#[cfg(target_arch = "mips")]
-pub use later::mace_ec;
+pub mod mace_ec_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod mace_ec;
 
 pub mod pci_regs;
 #[cfg(any(target_arch = "mips", test))]
@@ -170,9 +156,17 @@ pub mod pci;
 #[cfg(all(test, not(target_arch = "mips")))]
 mod pci_world_tests;
 
-// stub: scsi-adaptec
+// The Adaptec AIC-7880 SCSI driver.
+pub mod scsi_adaptec_regs;
+pub mod scsi_adaptec_text;
 #[cfg(target_arch = "mips")]
-pub use later::scsi_adaptec;
+pub mod scsi_adaptec_ext;
+#[cfg(target_arch = "mips")]
+pub mod scsi_adaptec;
+#[cfg(target_arch = "mips")]
+pub mod scsi_adaptec_phases;
+#[cfg(target_arch = "mips")]
+pub mod scsi_adaptec_negotiate;
 
 pub mod scsi_tape_regs;
 #[cfg(any(target_arch = "mips", test))]
@@ -205,6 +199,13 @@ pub mod date_time;
 #[cfg(test)]
 pub mod date_time_tests;
 
+// -- group: hinv --
+pub mod hinv;
+
+pub mod memory_commands_regs;
+#[cfg(any(target_arch = "mips", test))]
+pub mod memory_commands;
+
 // -- group: monitor-security --
 #[cfg(any(target_arch = "mips", test))]
 pub mod flash_write;
@@ -227,6 +228,12 @@ pub mod text_prompts_panes;
 mod text_prompts_calls_tests;
 #[cfg(target_arch = "mips")]
 pub mod text_prompts_target;
+pub mod boot_start_system_regs;
+pub mod boot_start_system_parse;
+#[cfg(test)]
+pub mod boot_start_system_tests;
+#[cfg(target_arch = "mips")]
+pub mod boot_start_system;
 
 // -- group: boot-loaders --
 pub mod arcs_loader_regs;

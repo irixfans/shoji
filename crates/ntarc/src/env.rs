@@ -366,6 +366,176 @@ impl<M: ByteMem> Store for Ip27Nvram<M> {
     }
 }
 
+/// The O2's boot flash, read a byte at a time and programmed a 256-byte sector at a time.
+pub trait Flash {
+    fn rd(&mut self, off: u32) -> u8;
+    /// Erase and program the sector at `off` (a multiple of 256); false when it does not read back.
+    fn program(&mut self, off: u32, sector: &[u8; 256]) -> bool;
+}
+
+/// The O2 PROM's `env` segment: header and body each sum to zero as big-endian words, in a 0x400-byte
+/// slot at 0x4000; a name already stored keeps its spelling, which the PROM matches exactly.
+pub struct O2Env<F: Flash> {
+    pub f: F,
+}
+
+const SEG_AT: u32 = 0x4000;
+const SLOT: usize = 0x400;
+const SEG_LEN: usize = 0x3f0;
+const HDR: usize = 0x40;
+const SHDR: u32 = 0x5348_4452;
+/// The PROM's defaults for a flash with no (or a damaged) segment.
+const O2_DEFAULTS: &[&[u8]] = &[
+    b"AutoLoad=Yes", b"console=g", b"diskless=0", b"dbaud=9600", b"volume=80", b"sgilogo=y",
+    b"monitor=h", b"TimeZone=PST8PDT", b"netaddr=192.0.2.1", b"crt_option=1",
+];
+
+fn be(seg: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes([seg[at], seg[at + 1], seg[at + 2], seg[at + 3]])
+}
+
+fn words(seg: &[u8], from: usize, to: usize) -> u32 {
+    (from..to).step_by(4).fold(0u32, |a, i| a.wrapping_add(be(seg, i)))
+}
+
+/// Recompute the two balancing words.
+fn seal(seg: &mut [u8; SLOT]) {
+    seg[HDR - 4..HDR].fill(0);
+    let h = words(seg, 0, HDR).wrapping_neg();
+    seg[HDR - 4..HDR].copy_from_slice(&h.to_be_bytes());
+    seg[SEG_LEN - 4..SEG_LEN].fill(0);
+    let b = words(seg, HDR, SEG_LEN).wrapping_neg();
+    seg[SEG_LEN - 4..SEG_LEN].copy_from_slice(&b.to_be_bytes());
+}
+
+fn seg_valid(seg: &[u8; SLOT]) -> bool {
+    be(seg, 8) == SHDR && be(seg, 12) as usize == SEG_LEN && words(seg, 0, HDR) == 0 && words(seg, HDR, SEG_LEN) == 0
+}
+
+/// The strings of the body as (start, end) offsets, the end before the NUL.
+fn strings(seg: &[u8; SLOT]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let mut at = HDR;
+    core::iter::from_fn(move || {
+        if at >= SEG_LEN - 4 || seg[at] == 0 {
+            return None;
+        }
+        let start = at;
+        while at < SEG_LEN - 4 && seg[at] != 0 {
+            at += 1;
+        }
+        let e = (start, at);
+        at += 1;
+        Some(e)
+    })
+}
+
+/// Rewrite the body from `parts` (each a whole `NAME=VALUE`), sealed; false when it does not fit.
+fn rebuild(seg: &mut [u8; SLOT], parts: &[&[u8]]) -> bool {
+    let need: usize = parts.iter().map(|p| p.len() + 1).sum::<usize>() + 1;
+    if HDR + need > SEG_LEN - 4 {
+        return false;
+    }
+    seg[HDR..SEG_LEN - 4].fill(0);
+    let mut at = HDR;
+    for p in parts {
+        seg[at..at + p.len()].copy_from_slice(p);
+        at += p.len() + 1;
+    }
+    seal(seg);
+    true
+}
+
+impl<F: Flash> O2Env<F> {
+    fn read_slot(&mut self) -> [u8; SLOT] {
+        let mut seg = [0u8; SLOT];
+        for (i, b) in seg.iter_mut().enumerate() {
+            *b = self.f.rd(SEG_AT + i as u32);
+        }
+        seg
+    }
+
+    /// The slot goes back a sector at a time; the bytes after the segment stay erased.
+    fn write_slot(&mut self, seg: &[u8; SLOT]) -> bool {
+        let mut out = [0xffu8; SLOT];
+        out[..SEG_LEN].copy_from_slice(&seg[..SEG_LEN]);
+        (0..SLOT / 256).all(|i| {
+            let s: &[u8; 256] = out[256 * i..256 * i + 256].try_into().expect("a sector");
+            let off = SEG_AT + 256 * i as u32;
+            (0..256).all(|j| self.f.rd(off + j) == s[j as usize]) || self.f.program(off, s)
+        })
+    }
+
+    /// The PROM's own segment for a flash that has none.
+    fn fresh() -> [u8; SLOT] {
+        let mut seg = [0u8; SLOT];
+        seg[8..12].copy_from_slice(&SHDR.to_be_bytes());
+        seg[12..16].copy_from_slice(&(SEG_LEN as u32).to_be_bytes());
+        seg[0x10] = 3;
+        seg[0x11] = 4;
+        seg[0x14..0x17].copy_from_slice(b"env");
+        seg[0x34..0x38].copy_from_slice(b"v1.0");
+        rebuild(&mut seg, O2_DEFAULTS);
+        seg
+    }
+}
+
+impl<F: Flash> Store for O2Env<F> {
+    fn load(&mut self, env: &mut Env) {
+        let mut seg = self.read_slot();
+        if !seg_valid(&seg) {
+            seg = Self::fresh();
+            self.write_slot(&seg);
+        }
+        for (s, e) in strings(&seg) {
+            if let Some((n, v)) = split(&seg[s..e]) {
+                env.set(n, v);
+            }
+        }
+    }
+
+    fn save(&mut self, _env: &Env, name: &[u8], value: &[u8]) -> bool {
+        let seg = self.read_slot();
+        if !seg_valid(&seg) {
+            return false;
+        }
+        let mut kept: [&[u8]; 48] = [&[]; 48];
+        let mut n = 0;
+        let mut spelled = [0u8; 160];
+        let mut sp = 0;
+        for (s, e) in strings(&seg) {
+            let Some((have, _)) = split(&seg[s..e]) else { continue };
+            if have.eq_ignore_ascii_case(name) {
+                // keep the stored spelling
+                if have.len() <= 63 && sp == 0 {
+                    spelled[..have.len()].copy_from_slice(have);
+                    sp = have.len();
+                }
+            } else if n < kept.len() {
+                kept[n] = &seg[s..e];
+                n += 1;
+            }
+        }
+        let mut entry = [0u8; 224];
+        let name = if sp != 0 { &spelled[..sp] } else { name };
+        let len = name.len() + 1 + value.len();
+        if len > entry.len() {
+            return false;
+        }
+        entry[..name.len()].copy_from_slice(name);
+        entry[name.len()] = b'=';
+        entry[name.len() + 1..len].copy_from_slice(value);
+        if !value.is_empty() {
+            kept[n] = &entry[..len];
+            n += 1;
+        }
+        let mut next = seg;
+        if !rebuild(&mut next, &kept[..n]) {
+            return false;
+        }
+        self.write_slot(&next)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +640,99 @@ mod tests {
         n.reinit();
         n.m.0[0x046f] = 0x55;
         assert!(n.valid());
+    }
+
+    struct Flash512(std::vec::Vec<u8>, std::vec::Vec<u32>);
+    impl Flash for Flash512 {
+        fn rd(&mut self, off: u32) -> u8 {
+            self.0[off as usize]
+        }
+        fn program(&mut self, off: u32, sector: &[u8; 256]) -> bool {
+            self.0[off as usize..off as usize + 256].copy_from_slice(sector);
+            self.1.push(off);
+            true
+        }
+    }
+
+    fn o2(fill: u8) -> O2Env<Flash512> {
+        O2Env { f: Flash512(std::vec![fill; 0x80000], std::vec![]) }
+    }
+
+    #[test]
+    fn a_blank_flash_gets_the_proms_segment_and_the_defaults() {
+        let mut n = o2(0xff);
+        let mut e = Env::new();
+        n.load(&mut e);
+        assert_eq!(n.f.1, [0x4000, 0x4100, 0x4200, 0x4300]);
+        assert_eq!(e.get(b"AutoLoad"), Some(&b"Yes"[..]));
+        assert_eq!(e.get(b"netaddr"), Some(&b"192.0.2.1"[..]));
+        let seg = n.read_slot();
+        assert!(seg_valid(&seg));
+        // the PROM's own header sum and body sum for these defaults
+        assert_eq!(be(&seg, 0x3c), 0xce14_138e);
+        assert_eq!(be(&seg, SEG_LEN - 4), 0xc11f_b2ba);
+        assert!(n.f.0[0x43f0..0x4400].iter().all(|&b| b == 0xff));
+    }
+
+    #[test]
+    fn a_valid_segment_is_read_and_not_rewritten() {
+        let mut n = o2(0xff);
+        n.load(&mut Env::new());
+        n.f.1.clear();
+        let mut e = Env::new();
+        n.load(&mut e);
+        assert!(n.f.1.is_empty());
+        assert_eq!(e.get(b"console"), Some(&b"g"[..]));
+    }
+
+    #[test]
+    fn a_damaged_segment_is_replaced() {
+        let mut n = o2(0xff);
+        n.load(&mut Env::new());
+        n.f.0[0x4050] ^= 1;
+        let mut e = Env::new();
+        n.load(&mut e);
+        assert!(seg_valid(&n.read_slot()));
+        assert_eq!(e.get(b"AutoLoad"), Some(&b"Yes"[..]));
+    }
+
+    #[test]
+    fn a_save_adds_nt_names_keeps_spelling_and_rewrites_only_what_changed() {
+        let mut n = o2(0xff);
+        n.load(&mut Env::new());
+        n.f.1.clear();
+        let e = Env::new();
+        assert!(n.save(&e, b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"));
+        assert!(n.save(&e, b"AUTOLOAD", b"No"));
+        assert!(n.save(&e, b"dbaud", b""));
+        assert!(seg_valid(&n.read_slot()));
+        let mut back = Env::new();
+        n.load(&mut back);
+        assert_eq!(back.get(b"osloader"), Some(&b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"[..]));
+        assert_eq!(back.get(b"AutoLoad"), Some(&b"No"[..]));
+        assert!(back.get(b"dbaud").is_none());
+        assert!(back.iter().any(|(n, _)| n == b"AutoLoad"), "stored spelling kept");
+        assert!(!back.iter().any(|(n, _)| n == b"AUTOLOAD"));
+        // the sectors past the body are untouched
+        assert!(n.f.1.iter().all(|&o| (0x4000..0x4400).contains(&o)));
+    }
+
+    #[test]
+    fn a_body_that_does_not_fit_is_refused_and_leaves_the_flash_alone() {
+        let mut n = o2(0xff);
+        n.load(&mut Env::new());
+        let e = Env::new();
+        let mut refused = false;
+        for k in 0..6 {
+            let name = std::format!("V{k}");
+            let before = n.f.0.clone();
+            if !n.save(&e, name.as_bytes(), &[b'a'; 200]) {
+                assert_eq!(n.f.0, before);
+                refused = true;
+                break;
+            }
+        }
+        assert!(refused);
+        assert!(seg_valid(&n.read_slot()));
     }
 }

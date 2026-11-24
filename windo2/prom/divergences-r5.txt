@@ -12,27 +12,4 @@ ram 0x1014 0x101c system parameter block: the general-exception and TLB-miss han
 ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our functions
 lowio 0x0 0x2000 the R5000 offering serves the early low page as unnamed io records
 
-# The same for the R5000 run (R5000 offering, ec=3 ep=5 test inputs, console=d, AutoLoad=No): record numbers of
-# the stock capture on that offering, made by tools/skipwin.py with the default helpers.
-skipn 1503615 1521187
-skipn 1523428 1523453
-skipn 1523490 1523501
-skipn 1523987 1524415
-skipn 1524421 1524433
-skipn 1524470 1524486
-skipn 1524500 1524551
-skipn 1524557 1566575
-skipn 1566588 1567012
-skipn 1567017 1567026
-skipn 1567051 1567059
-skipn 1567070 1567112
-skipn 1567117 1705376
-skipn 1706284 1706350
-skipn 1708175 1708477
-skipn 1709821 1709884
-# By hand: stock's SCSI attach code (scsi-adaptec, not rebuilt) calls the PCI configuration routines, which
-# skipwin counts as rebuilt code. Drop these lines when scsi-adaptec is rebuilt.
-skipn 1524417 1524498
-skipn 1524553 1524555
-skipn 1567014 1567069
-skipn 1567114 1567116
+# No skip windows on the R5000 offering either: the stock run is compared whole.

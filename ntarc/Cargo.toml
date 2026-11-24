@@ -3,17 +3,22 @@ name = "ntarc-stage"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "The NT ARC stage as firmware for one machine: ip27 is the Origin 200 and 2000 on QEMU, ip35 the Origin 300, ip22 the Indy on iris"
+description = "The NT ARC stage as firmware for one machine: ip27 is the Origin 200 and 2000 on QEMU, ip35 the Origin 300, ip22 the Indy on iris, o2 the O2 on QEMU"
 
 [features]
 # Exactly one machine.
 ip27 = ["dep:m48t35", "dep:mmio"]
 # The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
 ip35 = ["dep:m48t35", "dep:mmio"]
+# The O2 (IP32) on QEMU, little-endian from reset.
+o2 = []
 # The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
 ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio"]
 # With ip22: a display controller node for the Newport the iris run has (not headless).
 newport = []
+# With o2: the AIC-7880 sequencer's command phase fills the data FIFO before SCSIEN is set, which QEMU's
+# model needs and the part does not.
+aic-fifo-first = []
 # The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
 # A line on the console for each firmware call.

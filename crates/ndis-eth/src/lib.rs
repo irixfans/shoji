@@ -1,11 +1,53 @@
-//! What an NDIS miniport answers: query and set requests keyed by our own `Oid`
-//! names. The driver maps the DDK's numbers and enums in, so none live here.
+//! What an NDIS 3.0 Ethernet miniport answers: query and set requests keyed by our own `Oid`
+//! names, whatever the adapter. The driver maps the DDK's numbers and enums in, so none live
+//! here.
+#![no_std]
 
-use crate::enet::{filter, Stats, HEADER, MAX_FRAME, RING, SLOT};
+#[cfg(test)]
+extern crate std;
+#[cfg(test)]
+mod tests;
 
+pub const HEADER: usize = 14;
+pub const MAX_FRAME: usize = 1514;
 pub const MAX_MCAST: usize = 32;
 const MAX_LOOKAHEAD: u32 = (MAX_FRAME - HEADER) as u32;
-const VENDOR: &[u8] = b"SGI HPC3 Seeq 8003 Ethernet\0";
+
+/// NDIS packet filter bits, as documented; the driver asserts them against the DDK's.
+pub mod filter {
+    pub const DIRECTED: u32 = 0x01;
+    pub const MULTICAST: u32 = 0x02;
+    pub const ALL_MULTICAST: u32 = 0x04;
+    pub const BROADCAST: u32 = 0x08;
+    pub const PROMISCUOUS: u32 = 0x20;
+    pub const SUPPORTED: u32 = DIRECTED | MULTICAST | ALL_MULTICAST | BROADCAST | PROMISCUOUS;
+}
+
+/// The counters a miniport reports; an adapter fills in what its chip counts.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counters {
+    pub tx_ok: u32,
+    pub tx_err: u32,
+    pub rx_ok: u32,
+    pub rx_err: u32,
+    /// Frames lost to a full ring or a chip FIFO overflow.
+    pub rx_no_buffer: u32,
+    /// Frames with an alignment (dribble or framing) error.
+    pub rx_align: u32,
+    pub collisions: u32,
+    pub max_collisions: u32,
+    pub late_collisions: u32,
+}
+
+/// What differs between adapters: the vendor string (NUL terminated), the link speed in units of
+/// 100 bit/s and the buffer sizes reported to protocols.
+#[derive(Clone, Copy)]
+pub struct Profile {
+    pub vendor: &'static [u8],
+    pub link_speed: u32,
+    pub buffer_space: u32,
+    pub block_size: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Oid {
@@ -138,7 +180,8 @@ fn word(d: &[u8]) -> Result<u32, SetError> {
 pub struct Adapter<'a> {
     pub mac: [u8; 6],
     pub settings: &'a Settings,
-    pub stats: Stats,
+    pub stats: Counters,
+    pub profile: Profile,
     /// The DDK's numbers for every `Oid` this adapter lists.
     pub supported: &'a [u32],
     pub k: Consts,
@@ -181,13 +224,12 @@ pub fn query(oid: Oid, a: &Adapter, out: &mut [u8]) -> Reply {
         Oid::MediaSupported | Oid::MediaInUse => put32(out, a.k.medium_802_3),
         Oid::MaximumLookahead => put32(out, MAX_LOOKAHEAD),
         Oid::MaximumFrameSize => put32(out, MAX_LOOKAHEAD),
-        // in units of 100 bit/s
-        Oid::LinkSpeed => put32(out, 100_000),
-        Oid::TransmitBufferSpace | Oid::ReceiveBufferSpace => put32(out, (RING * SLOT) as u32),
-        Oid::TransmitBlockSize | Oid::ReceiveBlockSize => put32(out, SLOT as u32),
+        Oid::LinkSpeed => put32(out, a.profile.link_speed),
+        Oid::TransmitBufferSpace | Oid::ReceiveBufferSpace => put32(out, a.profile.buffer_space),
+        Oid::TransmitBlockSize | Oid::ReceiveBlockSize => put32(out, a.profile.block_size),
         // the vendor code, then one byte of our own (0)
         Oid::VendorId => put32(out, u32::from_le_bytes([a.mac[0], a.mac[1], a.mac[2], 0])),
-        Oid::VendorDescription => put(out, VENDOR),
+        Oid::VendorDescription => put(out, a.profile.vendor),
         Oid::CurrentPacketFilter => put32(out, a.settings.filter),
         Oid::CurrentLookahead => put32(out, a.settings.lookahead),
         Oid::DriverVersion => put(out, &a.k.driver_version.to_le_bytes()),
@@ -213,7 +255,7 @@ pub fn query(oid: Oid, a: &Adapter, out: &mut [u8]) -> Reply {
         }
         Oid::MaximumListSize => put32(out, MAX_MCAST as u32),
         Oid::RcvErrorAlignment => put32(out, s.rx_align),
-        // approximations: the Seeq reports collisions per interrupt, not per frame
+        // the adapter says whether these are per frame or per interrupt
         Oid::XmitOneCollision => put32(out, s.collisions),
         Oid::XmitMoreCollisions => put32(out, s.max_collisions + s.late_collisions),
         Oid::ProtocolOptions => Reply::NotSupported,

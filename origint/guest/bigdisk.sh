@@ -15,6 +15,11 @@
 # (group "Keyboard Port") the install already has; the IOC3 has no 8042.
 # SERIAL_SYS=file installs that serial port driver in place of serial.sys, whose service the install already has
 # (leave Serial out of DISABLE_SERVICES).
+# NET_SYS=file installs that NDIS miniport in place of sonic.sys, the driver of the Jazz adapter that the
+# install's network setup left in the hive (service Sonic, adapter Sonic1, with TCP/IP bound to it); NET_MAC=12 hex digits
+# sets that adapter's NetworkAddress, for a miniport that cannot read its station address from the chip. NET_SYS also
+# sets the adapter's BusType to 5 (PCI), as a PCI adapter's key has: ndis.sys's mapping routine failed before it reached the HAL when the
+# key had no bus type (the Jazz adapter's own 0, internal, was not tried with a PCI miniport).
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
 # (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
@@ -79,6 +84,19 @@ for k in ["ControlSet001", "Control", "Session Manager", "Memory Management"]:
 h.node_set_value(n, {"key": "PagingFiles", "t": 7, "value": "D:\\pagefile.sys 050\0\0".encode("utf-16-le")})
 h.commit(None)
 PY
+if [ -n "${NET_SYS:-}" ]; then
+  python3 -I - "$w/system" "${NET_MAC:-}" <<'PY'
+import hivex, struct, sys
+h = hivex.Hivex(sys.argv[1], write=True)
+n = h.root()
+for k in ["ControlSet001", "Services", "Sonic1", "Parameters"]:
+    n = h.node_get_child(n, k)
+h.node_set_value(n, {"key": "BusType", "t": 4, "value": struct.pack("<I", 5)})
+if sys.argv[2]:
+    h.node_set_value(n, {"key": "NetworkAddress", "t": 1, "value": (sys.argv[2] + "\0").encode("utf-16-le")})
+h.commit(None)
+PY
+fi
 for s in ${DISABLE_SERVICES:-}; do
   printf 'cd %s\\%s\nsetval 1\nStart\ndword:4\ncommit\n' "$svc" "$s" | hivexsh -w "$w/system"
 done
@@ -97,6 +115,7 @@ done
 mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sys"
 [ -z "${DISPLAY_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_SYS" ::/WINNT/system32/drivers/jazzg364.sys
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
+[ -z "${NET_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$NET_SYS" ::/WINNT/system32/drivers/sonic.sys
 [ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys
 for f in ${PUT_FILES:-}; do mcopy -o -i "$w/p2.img" "$f" "::/$(basename "$f")"; done
 [ -z "${AUTOCHK:-}" ] || mcopy -o -i "$w/p2.img" "$AUTOCHK" ::/WINNT/system32/autochk.exe

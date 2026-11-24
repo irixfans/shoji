@@ -1,0 +1,24 @@
+# memory-commands: the monitor's get, put, dump, fill and checksum commands, the one-value access routines and number
+# printer under them, and the mem() device. START END ITEM [note]; the format is console.txt's. The cache write-back
+# and bus-sync routines they call belong to cpu and hw-primitives.
+0x8100a2a0 0x8100a34c ~memory_commands::set_memory
+0x8100a34c 0x8100a558 memory_commands::fill_command
+0x8100b530 0x8100b5b8 memory_commands::get_memory
+0x8100b5b8 0x8100b9c0 memory_commands::dump_command
+0x8100b9c0 0x8100b9f4 ~memory_commands::signed_value
+0x8100b9f4 0x8100bb3c ~memory_commands::digit_count
+0x8100bb3c 0x8100be10 ~memory_commands::print_number
+0x8100be10 0x8100be40 ~memory_commands::log2_floor
+0x8100be40 0x8100be68 ~memory_commands::print_error
+0x81015e80 0x81015f50 ~memory_commands::device::open_region
+0x81015f50 0x81016014 memory_commands::device::transfer
+0x81016014 0x810161ec memory_commands::device::copy_with_width
+0x810161ec 0x81016230 ~memory_commands::device::region_for
+0x81016230 0x810162cc memory_commands::device::memory_driver
+0x810162cc 0x8101639c memory_commands::device::memory_keyword
+0x810163a0 0x81016408 ~memory_commands::device::stack::call_on_stack  the call on a given stack, assembly
+0x81023ca0 0x81023cd4 ~memory_commands::flash_range_hit
+0x81024fa0 0x810250c0 memory_commands::get_command
+0x810250c0 0x810251cc memory_commands::put_command
+0x8103dd10 0x8103deb8 memory_commands::checksum_command
+support memory_commands::device::stack::flush_all_caches | arcs_path_resolve::parse_key_list | core::panicking::panic_const::panic_const_div_by_zero

@@ -496,7 +496,7 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let small = s.small;
-    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, interface, bus_number, addr, *space));
+    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space));
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     }
     let s = st();
     let p = s.platform.slots();
-    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, &mut s.io_packer, &mut s.mem_packer, slot));
+    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, None, &mut s.io_packer, &mut s.mem_packer, slot));
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {
         Ok(a) => a,

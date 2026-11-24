@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Image-shape check for the Windy NDIS miniport.
-usage: check-ndis.py FILE.sys   (run with python3 -I; needs pefile)
+usage: check-ndis.py FILE.sys [--allow DLL:NAME,NAME]...   (run with python3 -I; needs pefile)
 
 Fails unless the image is a MIPS (0x166) native-subsystem PE with an entry
 point and relocations that imports only ndis.sys and hal.dll, only names
@@ -25,6 +25,13 @@ REQUIRED = {
     "NdisInitializeWrapper", "NdisMRegisterMiniport", "NdisMRegisterInterrupt",
     "NdisMAllocateSharedMemory", "EthFilterDprIndicateReceive", "KeStallExecutionProcessor",
 }
+
+# a driver that uses more of NDIS (PCI slot access, say) names the extra imports it allows
+args = sys.argv[2:]
+while args[:1] == ["--allow"]:
+    dll, names = args[1].split(":")
+    ALLOWED.setdefault(dll, set()).update(names.split(","))
+    args = args[2:]
 
 pe = pefile.PE(sys.argv[1])
 fail = []

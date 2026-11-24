@@ -5,12 +5,12 @@
 0x81029ca0 0x81029cd8 net_boot::tftp_init
 0x81029cd8 0x81029de4 net_boot::tftp_dispatch
 0x81029de4 0x81029e30 net_boot::tftp_helper
-0x81029e30 0x8102a988 net_boot::bootpopen,~net_boot::open_file,~net_boot::bootp_find_server
+0x81029e30 0x8102a988 net_boot::bootpopen,~net_boot::open_file,net_boot::bootp_find_server
 0x8102a988 0x8102ac80 net_boot::bootpread,~net_boot::spinner_done,~net_boot::file_position
 0x8102ac80 0x8102ad34 net_boot::bootpclose
 0x8102ad34 0x8102adfc net_boot::bootp_build
 0x8102adfc 0x8102ae24 net_boot::wait_timeout
-0x8102ae24 0x8102afbc net_boot::bootp_exchange,~net_boot::wait_done,~net_boot::device_io_count,~net_boot::read_packet
+0x8102ae24 0x8102afbc net_boot::bootp_exchange,net_boot::wait_done,~net_boot::device_io_count,~net_boot::read_packet
 0x8102afbc 0x8102b0d4 net_boot::bootp_accept
 0x8102b0d4 0x8102b374 net_boot::tftp_open
 0x8102b374 0x8102b48c net_boot::tftpread

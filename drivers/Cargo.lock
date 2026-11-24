@@ -110,6 +110,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ioc3-eth"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
 name = "ioc3kbd"
 version = "0.0.0"
 dependencies = [
@@ -117,6 +125,19 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ps2port",
+]
+
+[[package]]
+name = "ioc3net-drv"
+version = "0.0.0"
+dependencies = [
+ "ioc3",
+ "ioc3-eth",
+ "mmio",
+ "ndis-eth",
+ "nt-bindings",
+ "nt-mem",
+ "ntglue",
 ]
 
 [[package]]
@@ -200,6 +221,10 @@ version = "0.0.0"
 dependencies = [
  "mips-cpu",
 ]
+
+[[package]]
+name = "ndis-eth"
+version = "0.0.0"
 
 [[package]]
 name = "newport"
@@ -328,6 +353,7 @@ version = "0.0.0"
 dependencies = [
  "hpc3",
  "mmio",
+ "ndis-eth",
 ]
 
 [[package]]
@@ -336,6 +362,7 @@ version = "0.0.0"
 dependencies = [
  "hpc3",
  "mmio",
+ "ndis-eth",
  "nt-bindings",
  "nt-mem",
  "seeq8003",

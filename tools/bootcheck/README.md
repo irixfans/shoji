@@ -14,16 +14,24 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
 | `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
 | `origin300-logon` | Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card | QEMU with an earlier change (head E's interrupts) as well |
+| `origin200-net` | Origin 200 with `ioc3net.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in a private network namespace (`netns`, no root) whose host side is 192.0.2.1; NT's `ping -n 10` writes to COM1 and the host pings the guest ten times | QEMU |
 | `indy-desktop` | Indy | iris |
 | `indy-restart` | Indy: a native program (`envtest`, in `autochk.exe`'s place) sets a boot variable through the kernel's system-environment calls, Start > Shut Down > Restart brings NT back to logon and the desktop through the PROM's hook, and the program reads the variable again | iris |
-| `o2-ntdll` | O2: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
+| `o2-ntdll` | O2 under devarc: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
+| `o2-desktop` | O2 under the NT ARC stage (`STAGE=ntarc` only): the stage reads the disk, `gbe.sys` and `macekbd.sys` give the logon dialog and the desktop | QEMU O2 branches |
 
 - `bootcheck verify CHECK --log SERIAL.LOG --shot NAME=IMAGE` compares one boot with a check file;
   `bootcheck hash IMAGE x,y,w,h` prints the digest to put in one; `bootcheck png` converts a screenshot.
 - `boot CHECK` runs the whole thing with the existing launchers: devarc, `origint/guest/bigdisk.sh`
   on a Jazz-made install, `devarc/run-qemu.py` or `windy/run-iris.sh`, then `verify`. The header of the
-  script lists the environment it needs. A run takes about eight minutes. `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122`, `738ace99c6e` or later).
+  script lists the environment it needs. A run takes about eight minutes. `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122`, `738ace99c6e` or later); `o2-desktop` takes about ten.
 - `serialtest` is the host side of `origin200-serial`: the pattern file, the keystroke script (`serial.script`) and the socket on port B. `verify --blob NAME=FILE` checks bytes a host captured from a guest port against `[[blob]]` entries (a hash of a range, or a pattern).
+- `origin200-net` needs `INSTALLED` to be a Jazz-made install that has NT's networking. Make it once: boot the install on
+  QEMU's `magnum` machine (`-nic user,model=dp83932`, the NT CD as `-cdrom`), log on, run `control ncpa.cpl`, say yes to
+  installing networking, pick the "ARC Built-in Ethernet Adapter" from the list, keep TCP/IP, answer No to DHCP, enter
+  192.0.2.1 and mask 255.255.255.0, give the CD's path (`E:\MIPS`) when asked, accept the workgroup, and restart.
+  `qctl` sends the keys and takes the screenshots. The install then has the service `Sonic` and the adapter `Sonic1` with
+  TCP/IP bound to it, and `bigdisk.sh` (`NET_SYS`) puts our miniport in `sonic.sys`'s place.
 - `bootcheck tlb TRACE --wired N` checks the HAL's wired TLB entries against QEMU's `mips_tlb_write` trace of the
   indices below 8: the HAL writes entry 4 (and the highest HAL index is `N - 1`) and nothing below it, nothing else
   writes a HAL index after the kernel's last flush of the fixed entries, and every processor holds the same entries.

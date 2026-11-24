@@ -6,7 +6,6 @@
 
 pub mod enet;
 pub mod enet_cfg;
-pub mod enet_info;
 
 use hpc3::Regs;
 use mmio::Block;

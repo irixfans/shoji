@@ -75,6 +75,7 @@ pub static MBUF_FREE_COUNT: Global<u32> = Global::new(0);
 pub static MBUF_REJECTS: Global<u32> = Global::new(0);
 /// The ARP cache, the entry used last, the next entry to give up and the jump buffer the timeout
 /// returns through.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 pub static ARP_CACHE: Global<[u32; 285]> = Global::new([0; 285]);
 pub static ARP_LAST: Global<u32> = Global::new(0);
 pub static ARP_EVICT: Global<u32> = Global::new(0);

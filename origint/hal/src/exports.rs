@@ -51,6 +51,8 @@ pub struct State {
     windows: Windows,
     /// The wired small window once phase 1 has reserved its virtual range.
     small: Option<SmallWindow>,
+    /// A BAR too big for a device window, placed by phase 1 and mapped by the odd page of the wired pair.
+    big: Option<pci::Big>,
     pub enables: irq::Enables,
     pub clock: clock::Clock,
     /// The second processor's own Count/Compare clock and IPI mask.
@@ -132,7 +134,7 @@ impl wired::Reserve for PtePool {
 /// This processor's wired entries; the range must exist.
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
-        wired::install(b, sw.va, &[Some(sw.small_window)]);
+        wired::install(b, sw.va, &[Some(sw.small_window), s.big.map(|g| g.io_page)]);
     }
 }
 
@@ -207,6 +209,10 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 }
                 None => bug_check(HAL_BUGCHECK, init::WHY_NO_WIRED_RANGE, 0, 0, 0),
             }
+            // a BAR no device window holds (RAD4's BAR2) goes through a Hub big window and the pair's odd page
+            let slots = s.platform.slots();
+            s.big = at_high(|| pci::plan_big(&mut b, &slots));
+            trace!("HAL: big BAR {:x?}\n", s.big);
         }
         at_high(|| install_wired(s, &mut b));
         s.clock = clock::Clock::arm(&mut b, s.clock.interval);
@@ -221,6 +227,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 platform: ph.platform,
                 windows: ph.windows,
                 small: None,
+                big: None,
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
                 clock_b: clock::Clock { interval: ph.cal.interval, compare: 0 },
@@ -495,7 +502,7 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let small = s.small;
-    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, interface, bus_number, addr, *space));
+    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, s.big, interface, bus_number, addr, *space));
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
@@ -565,7 +572,7 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     }
     let s = st();
     let p = s.platform.slots();
-    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, &mut s.io_packer, &mut s.mem_packer, slot));
+    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, s.big, &mut s.io_packer, &mut s.mem_packer, slot));
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {
         Ok(a) => a,

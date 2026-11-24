@@ -23,7 +23,7 @@
 0x8104417c 0x81044274 libc_stdio::console::puts_console
 0x81044274 0x810442dc ~libc_stdio::format::putstring_callback
 0x810442dc 0x81044454 libc_stdio::console::printf_console
-0x81044454 0x810445c4 ~libc_stdio::console::printf_console_buffered
+0x81044454 0x810445c4 libc_stdio::console::printf_console_buffered
 0x810445c4 0x81044634 ~libc_stdio::console::sprintf_putc
 0x81044634 0x810446b8 libc_stdio::console::sprintf
 0x810446b8 0x810446c4 ~libc_stdio::console::set_print_state_word
@@ -40,14 +40,14 @@
 0x81045730 0x81045744 ~libc_stdio::console::set_output_column
 0x81045744 0x8104577c ~libc_stdio::console::clear_text_screen
 0x8104577c 0x810457ac libc_stdio::console::terminal_hide_cursor
-0x810457ac 0x810457dc ~libc_stdio::console::terminal_show_cursor
+0x810457ac 0x810457dc libc_stdio::console::terminal_show_cursor
 0x810457dc 0x81045814 libc_stdio::console::terminal_attribute_on
 0x81045814 0x8104584c ~libc_stdio::console::terminal_attribute_off
 0x8104584c 0x810458f0 libc_stdio::console::printf_with_newline_handling
 0x810458f0 0x81045900 ~libc_stdio::console::set_center_mode_on
 0x81045900 0x8104590c ~libc_stdio::console::set_center_mode_off
 0x8104590c 0x810459ec libc_stdio::console::print_padded_line
-0x810459f0 0x81045a20 ~libc_stdio::console::jump_to_saved_context
+0x810459f0 0x81045a20 libc_stdio::console::jump_to_saved_context
 0x81046f90 0x8104700c libc_stdio::console::count_cpu_nodes
 0x8104700c 0x81047034 ~libc_stdio::console::count_cpus_in_tree
 0x81047034 0x8104708c ~libc_stdio::console::libsc_init_cpu_state

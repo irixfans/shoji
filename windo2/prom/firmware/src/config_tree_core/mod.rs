@@ -94,19 +94,21 @@ extern "C" fn serial_installer(parent: u32) {
 }
 
 /// The board's installers in SGI's order. The parts the boot to the first prompt does not need
-/// (Ethernet, audio, SCSI and PCI installers) are not rebuilt yet and are added here, with
+/// (audio and SCSI installers) are not rebuilt yet and are added here, with
 /// their tags, as they are.
 #[cfg(target_arch = "mips")]
-static INSTALL_RECORDS: [InstallRecord; 6] = [
+static INSTALL_RECORDS: [InstallRecord; 8] = [
     InstallRecord { routine: crate::config_ip32::build_cpu_cache_memory, under: Under::Root, probe: None },
     InstallRecord {
         routine: crate::gfx_crm_driver::install_crm_display,
         under: Under::Root,
         probe: Some(crate::gfx_crm_driver::display_probe),
     },
+    InstallRecord { routine: crate::mace_ec::mace_ec_install, under: Under::Root, probe: None },
     InstallRecord { routine: serial_installer, under: Under::Root, probe: None },
     InstallRecord { routine: crate::audio_chime::install_audio, under: Under::Root, probe: None },
     InstallRecord { routine: crate::keyboard_ps2::install_ps2_nodes, under: Under::Root, probe: None },
+    InstallRecord { routine: crate::scsi_adaptec::adp78_earlyinit_installer, under: Under::Root, probe: None },
     InstallRecord { routine: crate::pci::pci_startup, under: Under::Root, probe: None },
 ];
 

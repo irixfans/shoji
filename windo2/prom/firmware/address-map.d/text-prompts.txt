@@ -3,8 +3,8 @@
 0x81042870 0x81042a0c text_prompts_target::wait_for_key,~text_prompts::poll_key
 0x81042a0c 0x81042a34 text_prompts_target::wait_interrupted
 0x81042a40 0x81042a84 text_prompts::host_part
-0x81042a84 0x81042cf0 text_prompts::parse_dotted_address,~text_prompts::parse_address_value
-0x81042cf0 0x81042d3c text_prompts::address_text,~text_prompts::dotted_quad
+0x81042a84 0x81042cf0 text_prompts::parse_dotted_address,text_prompts::parse_address_value
+0x81042cf0 0x81042d3c text_prompts::address_text,text_prompts::dotted_quad
 0x81042d40 0x81042da0 text_prompts_target::pane_handler,~text_prompts_panes::pane_event
 0x81042da0 0x81042e14 text_prompts_target::tab_handler,~text_prompts_panes::tab_event
 0x81042e14 0x81042ed0 text_prompts_target::pane_new,text_prompts_panes::new_pane

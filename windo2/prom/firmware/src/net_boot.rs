@@ -91,10 +91,12 @@ const FMT_TPD_ENTRY: &[u8] = b"\t%s\t%d bytes @ block %d\n\0";
 const TEXT_SLASH: &[u8] = b"/\0";
 
 /// The TFTP records, one per controller.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 pub static RECORDS: Global<[u32; 48]> = Global::new([0; 48]);
 /// The last transaction number BOOTP and TFTP used (0 until the first).
 pub static TRANSACTION: Global<u32> = Global::new(0);
 /// Where the timeout signal returns to during a BOOTP or TFTP wait.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 pub static WAIT_JUMP: Global<[u32; 13]> = Global::new([0; 13]);
 
 fn records() -> u32 {

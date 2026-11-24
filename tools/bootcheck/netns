@@ -1,0 +1,5 @@
+#!/bin/sh
+# usage: netns CMD...   Runs CMD in a new user and network namespace that holds one tap device, tap0, at 192.0.2.1/24:
+# a private host for a guest's network card, with no root and no effect on the host's network. The user is mapped to
+# root inside, so the tap can be made; files stay the caller's.
+exec unshare -Urn sh -c 'ip link set lo up && ip tuntap add dev tap0 mode tap && ip addr add 192.0.2.1/24 dev tap0 && ip link set tap0 up && exec "$@"' sh "$@"

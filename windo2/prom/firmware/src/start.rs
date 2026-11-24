@@ -5,7 +5,7 @@ use core::arch::global_asm;
 use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
-use crate::{arcs_io, arcs_loader, arcs_restart_block, autoboot_check, boot_env_defaults, config_tree_core,
+use crate::{arcs_io, arcs_loader, arcs_restart_block, autoboot_check, boot_env_defaults, config_tree_core, date_time,
     console_input_ring, console_open, cpu, dma_tile_pool, env_core, gbe_display, halt_restart, libc_stdio,
     libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors, memory_sizing, menu_loop, net_stack,
     power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer, trap_vectors, traps,
@@ -165,6 +165,8 @@ fn init_firmware_services() {
     arcs_io::init_system_id();
     console_open::open_console();
     signals::signals_init();
+    // SGI's set-up ends by reading the clock and dropping the result.
+    date_time::time_to_seconds();
 }
 
 /// The init chain: the tile pool and the display, the services, then the memory map and the power-on message.

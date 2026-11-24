@@ -1,0 +1,159 @@
+== resetenv
+ret 0
+call select_console 0
+call cpufreq_string
+call eaddr_to_string
+call check_boot_variables
+flash AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== setenv AutoLoad Yes
+ret 0
+table console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes
+== setenv console g
+ret 0
+table diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g
+== setenv -f diskless 1
+ret 0
+flash dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|AutoLoad=Yes|console=g|diskless=1
+table dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1
+== setenv -p monitor h
+ret 0
+table dbaud=9600|volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h
+== setenv -x a b
+ret 1
+table dbaud=9600|volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h
+== setenv dbaud 9600
+ret 0
+arcs open serial(0) mode 2 -> 0
+arcs ioctl fd 7 req 0x7404 arg 0 -> 0
+arcs close fd 7 -> 0
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600
+== setenv rbaud 19200 open fails
+ret 0
+arcs open serial(1) mode 2 -> 1
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600|rbaud=19200
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600|rbaud=19200
+== setenv cpufreq 999 (read-only)
+ret 0
+print Environment variable "cpufreq" is informative only and cannot be changed.\n
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600|rbaud=19200
+== setenv AutoLoad (argc 2)
+ret 1
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600|rbaud=19200
+== setenv a b c d e
+ret 1
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|diskless=1|monitor=h|dbaud=9600|rbaud=19200
+== setenv diskless 2 flash fails
+ret 0
+print Error updating environment variables in FLASH\n
+print Error writing "diskless" to the non-volatile RAM.\nVariable "diskless" is not saved in the permanent environment.\n
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2
+== printenv
+ret 0
+print volume=80\n
+print sgilogo=y\n
+print TimeZone=PST8PDT\n
+print netaddr=192.0.2.1\n
+print crt_option=1\n
+print cpufreq=180\n
+print eaddr=08:00:69:e1:02:a0\n
+print AutoLoad=Yes\n
+print console=g\n
+print monitor=h\n
+print dbaud=9600\n
+print rbaud=19200\n
+print diskless=2\n
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2
+== printenv AutoLoad passwd_key missing
+ret 0
+print AutoLoad=Yes\n
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2
+== setenv passwd_key secret
+ret 0
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret
+== setenv netpasswd_key hush
+ret 0
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== printenv (all)
+ret 0
+print volume=80\n
+print sgilogo=y\n
+print TimeZone=PST8PDT\n
+print netaddr=192.0.2.1\n
+print crt_option=1\n
+print cpufreq=180\n
+print eaddr=08:00:69:e1:02:a0\n
+print AutoLoad=Yes\n
+print console=g\n
+print monitor=h\n
+print dbaud=9600\n
+print rbaud=19200\n
+print diskless=2\n
+print netpasswd_key=hush\n
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|AutoLoad=Yes|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== unsetenv AutoLoad
+ret 0
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== unsetenv console extra (argc 3)
+ret 1
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== unsetenv cpufreq (read-only)
+ret 0
+print Environment variable "cpufreq" is informative only and cannot be changed.\n
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|console=g|monitor=h|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== unsetenv monitor (flash fails)
+ret 0
+print Error updating environment variables in FLASH\n
+print Error writing "monitor" to the non-volatile RAM.\nVariable "monitor" is not saved in the permanent environment.\n
+flash volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|console=g|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+table volume=80|sgilogo=y|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|cpufreq=180|eaddr=08:00:69:e1:02:a0|console=g|dbaud=9600|rbaud=19200|diskless=2|passwd_key=secret|netpasswd_key=hush
+== resetenv keeps the password keys
+ret 0
+call select_console 0
+call cpufreq_string
+call eaddr_to_string
+call check_boot_variables
+flash AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== printenv after resetenv
+ret 0
+print AutoLoad=Yes\n
+print console=g\n
+print diskless=0\n
+print dbaud=9600\n
+print volume=80\n
+print sgilogo=y\n
+print monitor=h\n
+print TimeZone=PST8PDT\n
+print netaddr=192.0.2.1\n
+print crt_option=1\n
+print netpasswd_key=hush\n
+print cpufreq=180\n
+print eaddr=08:00:69:e1:02:a0\n
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== setenv -f cpufreq 999 (flag, read-only)
+ret 0
+print Environment variable "cpufreq" is informative only and cannot be changed.\n
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== setenv -p cpufreq 999 (keep flag, read-only)
+ret 0
+print Environment variable "cpufreq" is informative only and cannot be changed.\n
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== printenv passwd_key (named, hidden)
+ret 0
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== printenv netpasswd_key (named, hidden)
+ret 0
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== assert env.c line 843
+ret 0
+call assert_fail 0 env.c 843
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0
+== assert env.c line 853
+ret 0
+call assert_fail 0 env.c 853
+table AutoLoad=Yes|console=g|diskless=0|dbaud=9600|volume=80|sgilogo=y|monitor=h|TimeZone=PST8PDT|netaddr=192.0.2.1|crt_option=1|netpasswd_key=hush|passwd_key=secret|cpufreq=180|eaddr=08:00:69:e1:02:a0

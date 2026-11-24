@@ -1,0 +1,9 @@
+[package]
+name = "ioc3-eth"
+version = "0.0.0"
+edition = "2021"
+description = "The IOC3's Ethernet MAC: descriptor rings, transmit, receive, filter, MII link check and interrupt latch, host-tested"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+ndis-eth = { path = "../ndis-eth" }

@@ -80,16 +80,17 @@ mod target {
     }
 
     fn ec_init() {
-        crate::mace_ec::mace_ec_init(0, 0, 0, 0);
+        crate::mace_ec::mace_ec_init();
     }
     fn ec_probe(unit: u32) -> i32 {
-        crate::mace_ec::mace_ec_fn_009010(unit, 0, 0, 0) as i32
+        crate::mace_ec::unit_status(unit)
     }
     fn ec_open(entry: u32) -> u32 {
-        crate::mace_ec::mace_ec_open(entry, 0, 0, 0)
+        crate::mace_ec::mace_ec_open(entry)
     }
-    fn ec_close(entry: u32) -> u32 {
-        crate::mace_ec::mace_ec_close(entry, 0, 0, 0)
+    fn ec_close(_entry: u32) -> u32 {
+        crate::mace_ec::mace_ec_close();
+        0
     }
     /// The drivers: the one Ethernet controller.
     static DRIVERS: [super::NetDriver; 1] = [super::NetDriver { init: ec_init, probe: ec_probe, open: ec_open, close: ec_close }];

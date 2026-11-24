@@ -633,8 +633,8 @@
     "string-table"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-monitor-commands.md"
   },
   {
    "id": "arcs-entry-stubs",
@@ -2844,8 +2844,8 @@
     "MACE Ethernet (MAC-110)",
     "PHY"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-mace-ec.md"
   },
   {
    "id": "console-serial",
@@ -3186,8 +3186,8 @@
     "monitor-commands"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-memory-commands.md"
   },
   {
    "id": "env-core",
@@ -3442,8 +3442,8 @@
     "string-table"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-env-commands.md"
   },
   {
    "id": "config-tree-core",
@@ -6356,8 +6356,8 @@
     "MACE PCI",
     "Adaptec AIC-7880"
    ],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-scsi-adaptec.md"
   },
   {
    "id": "keyboard-ps2",
@@ -7499,8 +7499,8 @@
     "malloc-heap"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-password.md"
   },
   {
    "id": "disk-dksc",
@@ -10393,8 +10393,8 @@
     "panic-libsc-misc"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-hinv.md"
   },
   {
    "id": "libc-string-mem",
@@ -11324,8 +11324,8 @@
     "text-prompts"
    ],
    "devices": [],
-   "slice": "later",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-boot-start-system.md"
   },
   {
    "id": "libc-setjmp",

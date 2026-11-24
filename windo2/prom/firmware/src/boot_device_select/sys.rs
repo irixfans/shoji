@@ -16,7 +16,7 @@ pub fn printf3(fmt: &'static [u8], a: u32, b: u32, c: u32) {
 mod target {
     /// The hardware inventory's path builder: the path of a node in its buffer, 0 when empty.
     pub fn hinv_path(node: u32) -> u32 {
-        crate::hinv::hinv_fn_0456e4(node, 0, 0, 0)
+        crate::hinv::hinv_fn_0456e4(node) as usize as u32
     }
 
     pub fn getenv(name: &'static [u8]) -> u32 {

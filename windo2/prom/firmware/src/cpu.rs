@@ -246,6 +246,68 @@ pub fn cache_wb_inval(addr: u32, len: u32) {
     }
 }
 
+/// The table slots the range operation below calls: hit write-back and invalidate of the primary data
+/// cache (the slot's line size is `DCACHE_LINE`) and of the secondary cache.
+const SLOT_DCACHE_HIT_WB_INV: usize = 14;
+const SLOT_SCACHE_HIT_WB_INV: usize = 24;
+
+/// The probe the table's last slot holds, called with the range's bounds.
+fn cache_probe(a: u32, b: u32, c: u32, d: u32) -> u32 {
+    let f = unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(u32, u32, u32, u32) -> u32>(CACHE_TABLE.get()[crate::cache_select::SLOT_PROBE] as usize) };
+    unsafe { f(a, b, c, d) }
+}
+
+/// Copy `[from, to)` through the uncached alias: the partial lines at the ends of a range that will be
+/// invalidated are written back to memory first.
+fn copy_through_uncached(mut from: u32, to: u32) {
+    while from < to {
+        let byte = r8(from);
+        w8(from | KSEG1, byte);
+        from = from.wrapping_add(1);
+    }
+}
+
+/// SGI's range operation for a buffer the device writes: make memory current at the edges (when the probe
+/// says those lines are dirty), then walk the data and secondary caches by hit operations.
+#[cfg_attr(feature = "fixture", inline(never))]
+pub fn cache_range_op_a(addr: u32, len: u32) {
+    let start = (addr & 0x5fff_ffff) | KSEG0;
+    let end = start.wrapping_add(len);
+    let secondary = *SCACHE_SIZE.get() != 0 && *CACHE_KIND.get() != 0;
+    let (mask, line) = if secondary { (*SCACHE_MASK.get(), *SCACHE_LINE.get()) } else { (*DCACHE_MASK.get(), *DCACHE_LINE.get()) };
+    let end_line = end & !mask;
+    let first_line = start & !mask;
+    let limit = end_line.wrapping_add(line);
+    if cache_probe(start, limit, start, end) != 0 && first_line < start {
+        copy_through_uncached(first_line, start);
+    }
+    if cache_probe(end_line, limit, start, end) != 0 && end < limit {
+        copy_through_uncached(end, limit);
+    }
+    let mask = !*DCACHE_MASK.get();
+    let (last, mut p) = (end & mask, start & mask);
+    sync();
+    loop {
+        unsafe { op(SLOT_DCACHE_HIT_WB_INV)(p) };
+        p = p.wrapping_add(*DCACHE_LINE.get());
+        if last < p {
+            break;
+        }
+    }
+    if secondary {
+        let mask = !*SCACHE_MASK.get();
+        let (last, mut p) = (end & mask, start & mask);
+        sync();
+        loop {
+            unsafe { op(SLOT_SCACHE_HIT_WB_INV)(p) };
+            p = p.wrapping_add(*SCACHE_LINE.get());
+            if last < p {
+                break;
+            }
+        }
+    }
+}
+
 global_asm!(
     r#"
     .set noreorder

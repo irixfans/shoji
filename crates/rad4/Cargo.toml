@@ -1,0 +1,8 @@
+[package]
+name = "rad4"
+version = "0.0.0"
+edition = "2021"
+description = "PsiTech RAD4 (PLX 9060 bus interface, RGB561 RAMDAC, 8 MiB frame buffer): the mode table, timing words and register sequences, host-tested"
+
+[lib]
+path = "src/lib.rs"

@@ -15,6 +15,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `gbe` | `gbe.sys` | O2 GBE | VideoPort miniport |
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
+| `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |
 | `ps2port` | none | the port driver core the two above share; a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
 

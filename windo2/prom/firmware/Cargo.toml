@@ -12,3 +12,7 @@ path = "src/lib.rs"
 name = "firmware"
 path = "src/main.rs"
 test = false
+
+[features]
+# Keeps every routine of the Adaptec driver a symbol, so the fixture can enter each one.
+fixture = []

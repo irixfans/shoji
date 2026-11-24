@@ -17,6 +17,7 @@ was found.
 |---|---|---|
 | `ip27` | Origin 200 (`origin2000`: the one-node Origin 2000) on QEMU | the flash image runs little-endian from the reset vector (`x-cpu-byte-order little`, set by `devarc/run-qemu.py`) |
 | `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
+| `o2` | O2 (IP32) on QEMU | the flash image runs little-endian from the reset vector (the CPU is `big-endian=off`, as `devarc/run-qemu.py` sets it), so there is no byte-order switch |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
 ## What each front-end does
@@ -41,6 +42,20 @@ was found.
   `HalSetEnvironmentVariable`, over `ntarc::env` built without the `fw` feature), so a variable NT sets
   is there after NT's restart.
 
+- **O2.** Programs the CRIME memory banks and takes the MACE ISA bus out of reset, as devarc does. Finds the two AIC-7880s at PCI
+  devices 1 and 2 through the MACE bridge, gives each an I/O window and bus mastering, and drives them from `src/aic.rs`, a polled
+  initiator written from OpenBSD's `ahc` driver: chip reset, scratch RAM, the on-chip SCB list, the host queues and the sequencer program
+  (`src/aic7880_seq.rs`, OpenBSD's firmware with its patch table applied for this part by `aic7880-seq.py`, BSD licence). It probes targets 0 to 6 of the
+  first controller and 0 to 15 (not 7, its own) of the second with INQUIRY and READ CAPACITY; an empty target ends in the 32 ms selection
+  time-out and a reset and restart of the part. The tree has an `AIC78XX` SCSI adapter per controller (the name
+  `osloader` takes the miniport's file from), the `PCI` node NT's scsiport looks for, MACE UART A, and the display under an
+  `IP32-Internal Bus` adapter. The GBE comes up as the PROM brings it up for 1024 by 768 at 60 Hz (`src/gbe.rs`, its pixel clock the PROM's 65 MHz).
+  The environment is the PROM's own `env` segment at 0x4000 of the boot flash (checksummed header and body, big-endian words), created
+  with the PROM's defaults when the flash has none and kept sector by sector. The AT29C040A cannot be read while it programs, so the
+  load and the wait run from a RAM routine copied at start, with a RAM exception vector that skips a store the model refuses (it ends
+  a load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes) and a verify-and-retry in the caller. At
+  the loaders' `FlushAllCaches` the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
+
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
 variables it derives in the store. NT Setup (work area G) writes these itself once it runs here.
@@ -51,10 +66,11 @@ variables it derives in the store. NT Setup (work area G) writes these itself on
 sh ntarc/build.sh ip27 OUT                    # FEATURES=,origin2000 for the Origin 2000; ,trace logs every call
 sh ntarc/build.sh ip35 OUT                    # the Origin 300
 FEATURES=,newport sh ntarc/build.sh ip22 OUT  # layer-ip22.bin and stub.elf
+FEATURES=,aic-fifo-first sh ntarc/build.sh o2 OUT  # flash-o2.bin; the feature is explained below
 ```
 
-`tools/bootcheck/boot` runs a check with the stage when `STAGE=ntarc` is set, for the Origin checks:
-the stage reads the Jazz-made install's `big.img` through the emulated ISP1040, with no RAM disk.
+`tools/bootcheck/boot` runs a check with the stage when `STAGE=ntarc` is set, for the Origin, Indy and `o2-desktop` checks:
+the stage reads the Jazz-made install's `big.img` through the emulated ISP1040, WD33C93A or AIC-7880, with no RAM disk.
 
 ## Divergences from SGI's firmware and from real hardware
 
@@ -70,4 +86,8 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The Origin tree has no display controller node and the Indy's comes from the `newport` feature, not from probing | approximation |
 | The Origin NVRAM's `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field and stay in RAM; the replan's file on the system partition is not built | not done |
 | The Indy stage keeps the clock fixed (no DS1386 read) | not done |
+| The O2's AIC-7880 runs the stock sequencer program except for the command phase when built with `aic-fifo-first` (what `o2-desktop` builds): the data FIFO is filled with the CDB before SCSIEN is set, the order the same firmware uses on AHC_SCB_BTT parts. QEMU's model refuses the stock order (`DFDAT mixed with SCSI data path`, reported to the O2 model session); the part does not need the change. Drop the feature when the model takes the stock order | approximation (emulator only) |
+| The AIC-7880 is started with no SEEPROM or BIOS settings: SCSI ID 7, termination on, 32 ms selection time-out (the part's default is 256 ms), asynchronous narrow transfers, no disconnect or tags | approximation |
+| The O2 stage hands NT 128 MiB (banks 0 and 1 of the eight programmed are not sized by probing) and the GBE's 4 MiB shadow, tiles and tile list at the top of it; the R5000's secondary cache has no node and no cache is initialised | approximation |
+| The O2 stage reads no calendar clock (the DS1685 is not touched) and assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |
 | The stage has no menu or command monitor: it autoboots when `AutoLoad` is on and stops otherwise | by design |

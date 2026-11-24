@@ -1,0 +1,5 @@
+[package]
+name = "ndis-eth"
+version = "0.0.0"
+edition = "2021"
+description = "What an NDIS 3.0 Ethernet miniport answers to query and set requests, and the packet filter bits, independent of the adapter"

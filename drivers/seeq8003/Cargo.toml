@@ -10,6 +10,7 @@ crate-type = ["rlib"]
 [dependencies]
 hpc3 = { path = "../../crates/hpc3" }
 mmio = { path = "../../crates/mmio", default-features = false }
+ndis-eth = { path = "../../crates/ndis-eth" }
 seeq8003 = { path = "../../crates/seeq8003" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }

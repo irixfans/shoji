@@ -7,3 +7,4 @@ description = "The Seeq 8003 (80C03) Ethernet controller behind the HPC3: regist
 [dependencies]
 mmio = { path = "../mmio", default-features = false }
 hpc3 = { path = "../hpc3" }
+ndis-eth = { path = "../ndis-eth" }

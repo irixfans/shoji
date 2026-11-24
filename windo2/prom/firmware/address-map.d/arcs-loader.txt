@@ -6,14 +6,14 @@
 0x81014928 0x8101499c arcs_loader::arcs_loader_fn_014928  private vector 2, Load from the top of free memory; not run
 0x8101499c 0x81014c48 arcs_loader::arcs_loader_fn_01499c  ARCS Invoke, vector 1; not run
 0x81014c48 0x81014c6c arcs_loader::arcs_loader_fn_014c48  private vector 3, Invoke; not run
-0x81014c6c 0x81014db8 ~arcs_loader::warning  ARCS Execute, vector 2; not run
+0x81014c6c 0x81014db8 arcs_loader::warning  ARCS Execute, vector 2; not run
 0x81014db8 0x81014de0 arcs_loader::arcs_loader_fn_014db8  private vector 4, Execute at the file's own addresses; not run
 0x81014de0 0x81014e24 ~arcs_loader::arcs_loader_fn_014de0  for the ELF loaders; not run
 0x81014e24 0x810154c4 ~arcs_loader::loadbin  not run
 0x810154c4 0x81015818 ~arcs_loader::arcs_loader_fn_0154c4  OMAGIC a.out reader; not run
-0x81015818 0x8101594c ~arcs_loader::arcs_loader_fn_015818  relocatable COFF; not run
+0x81015818 0x8101594c arcs_loader::arcs_loader_fn_015818  relocatable COFF; not run
 0x8101594c 0x81015b08 ~arcs_loader::loadit  not run
-0x81015b08 0x81015b64 ~arcs_loader::arcs_loader_fn_015b08  start the loaded program; not run
+0x81015b08 0x81015b64 arcs_loader::arcs_loader_fn_015b08  start the loaded program; not run
 0x81015b64 0x81015cc4 ~arcs_loader::arcs_loader_fn_015b64  add a load-list node; not run
 0x81015cc4 0x81015e2c ~arcs_loader::arcs_loader_fn_015cc4  free a load-list node; not run
-0x81015e2c 0x81015e78 ~arcs_loader::arcs_loader_fn_015e2c  `Cannot load PATH.` report; not run
+0x81015e2c 0x81015e78 arcs_loader::arcs_loader_fn_015e2c  `Cannot load PATH.` report; not run

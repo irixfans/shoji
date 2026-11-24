@@ -1,0 +1,108 @@
+# scsi-adaptec: the Adaptec AIC-7880 SCSI driver, the PCI-attached controller of the O2's integral SCSI. START END ITEM [note]; the
+# format is console.txt's. "not run" marks routines the boot to the first prompt never reaches (negotiation, the abort and reset
+# recovery, the Optima queue's request-sense and abort routines): the spec says how each was checked, which is the Unicorn
+# comparison in tests/record/adaptec_compare.py. The wrappers below take the hook words' calls and the driver's calls into other
+# modules; SGI has no routine for them.
+support later::disk_dksc::disk_dksc_fn_0272c8 | later::scsi_tape::scsi_tape_fn_035d6c | scsi_adaptec_ext::add_child | scsi_adaptec_ext::cache_range_op_a | scsi_adaptec_ext::cache_wb_inval_range | scsi_adaptec_ext::calloc | scsi_adaptec_ext::calloc_dma | scsi_adaptec_ext::config_malloc_failed | scsi_adaptec_ext::delay_us | scsi_adaptec_ext::flush_all_caches | scsi_adaptec_ext::free | scsi_adaptec_ext::getenv | scsi_adaptec_ext::malloc | scsi_adaptec_ext::set_component_key | scsi_adaptec_phases::adp_helper_k_hook | scsi_adaptec_phases::adp_optima_enque_hook | scsi_adaptec_phases::optimarequestsense_hook | scsi_adaptec_phases::scsi_adaptec_fn_01d870_hook | scsi_adaptec_phases::scsi_adaptec_fn_01dce8_hook | scsi_adaptec_phases::scsi_adaptec_fn_01e028_hook | scsi_adaptec_phases::unlisted_code_01deec_hook
+0x81019170 0x810192cc ~scsi_adaptec::adp78_earlyinit,scsi_adaptec::adp78_earlyinit_installer
+0x810192cc 0x81019484 scsi_adaptec::adp78attach
+0x81019484 0x810194b4 scsi_adaptec::adp78detach  not run
+0x810194b4 0x810194e4 scsi_adaptec::scsi_adaptec_fn_0194b4  not run
+0x810194e4 0x8101963c scsi_adaptec::allocsubchannel
+0x8101963c 0x81019750 scsi_adaptec::freesubchannel
+0x81019750 0x81019868 scsi_adaptec::doscsi
+0x81019868 0x81019910 ~scsi_adaptec_phases::unlisted_code_019868  not run
+0x81019914 0x81019920 ~scsi_adaptec_phases::scsi_adaptec_fn_019914  not run
+0x81019920 0x8101992c ~scsi_adaptec::adp_stub_i
+0x8101992c 0x81019ac4 ~scsi_adaptec::scsi_inq
+0x81019ac4 0x81019c44 ~scsi_adaptec::scsi_inq_019ac4  not run
+0x81019c44 0x81019e74 ~scsi_adaptec::adp_poll_command_complete
+0x81019e74 0x8101a0c0 ~scsi_adaptec::adp_scb_completed
+0x8101a0c0 0x8101a0cc ~scsi_adaptec::adp_stub_a
+0x8101a0cc 0x8101a0d4 ~scsi_adaptec::adp_stub_b
+0x8101a0d4 0x8101a268 ~scsi_adaptec::adp78_reset_chip
+0x8101a268 0x8101a2c4 ~scsi_adaptec::adp_pci_write_cfg
+0x8101a2c4 0x8101a424 ~scsi_adaptec::init_cfp_struct
+0x8101a424 0x8101a674 ~scsi_adaptec::adp78_set_host_id
+0x8101a674 0x8101a6d4 ~scsi_adaptec::adp_stub_h
+0x8101a6d4 0x8101a7ec ~scsi_adaptec::adp_cache_inval_for_dma
+0x8101a7ec 0x8101a8cc ~scsi_adaptec::adp_dma_mapbp
+0x8101a8cc 0x8101aae0 ~scsi_adaptec::adp_dma_map
+0x8101aae0 0x8101ab50 ~scsi_adaptec::convert_hastatus
+0x8101ab50 0x8101abc0 ~scsi_adaptec::scsi_adaptec_fn_01ab50  not run
+0x8101abc0 0x8101ac30 scsi_adaptec::scsi_adaptec_fn_01abc0  not run
+0x8101ac30 0x8101ae5c ~scsi_adaptec::adp_reset_channel_and_bus
+0x8101ae5c 0x8101af78 ~scsi_adaptec::adp_pci_read_helper
+0x8101af78 0x8101afb0 ~scsi_adaptec_phases::scsi_adaptec_fn_01af78  not run
+0x8101afb0 0x8101afe8 ~scsi_adaptec_phases::scsi_adaptec_fn_01afb0  not run
+0x8101afe8 0x8101b014 ~scsi_adaptec_phases::scsi_adaptec_fn_01afe8  not run
+0x8101b014 0x8101b030 ~scsi_adaptec_phases::unlisted_code_01b014  not run
+0x8101b030 0x8101b0d4 scsi_adaptec_phases::scsi_adaptec_fn_01b030  not run
+0x8101b0d4 0x8101b2a0 scsi_adaptec_phases::adp_reset_channel
+0x8101b2a0 0x8101b424 ~scsi_adaptec_negotiate::scsi_adaptec_fn_01b2a0  not run
+0x8101b424 0x8101b550 ~scsi_adaptec_negotiate::scsi_adaptec_fn_01b424  not run
+0x8101b550 0x8101b654 scsi_adaptec_phases::adp_reset_bus_helper
+0x8101b654 0x8101b6e0 scsi_adaptec_negotiate::scsi_adaptec_fn_01b654  not run
+0x8101b6e0 0x8101b860 ~scsi_adaptec_negotiate::scsi_adaptec_fn_01b6e0  not run
+0x8101b860 0x8101ba20 scsi_adaptec_negotiate::ph_targetabort  not run
+0x8101ba20 0x8101ba30 ~scsi_adaptec_phases::scsi_adaptec_fn_01ba20  not run
+0x8101ba30 0x8101ba4c ~scsi_adaptec_phases::unlisted_code_01ba30  not run
+0x8101ba4c 0x8101bc64 scsi_adaptec_negotiate::scsi_adaptec_fn_01ba4c  not run
+0x8101bc64 0x8101bcd0 ~scsi_adaptec_phases::ph_setneednego  not run
+0x8101bcd0 0x8101bf20 scsi_adaptec_negotiate::ph_negotiate  not run
+0x8101bf20 0x8101bff4 scsi_adaptec_negotiate::scsi_adaptec_fn_01bf20  not run
+0x8101bff4 0x8101c194 scsi_adaptec_negotiate::ph_syncnego  not run
+0x8101c194 0x8101c378 ~scsi_adaptec_negotiate::ph_widenego  not run
+0x8101c378 0x8101ca30 ~scsi_adaptec_negotiate::ph_extmsgi  not run
+0x8101ca30 0x8101cc5c scsi_adaptec_negotiate::scsi_adaptec_fn_01ca30  not run
+0x8101cc5c 0x8101cd8c ~scsi_adaptec_negotiate::ph_handlemsgi  not run
+0x8101cd8c 0x8101cea4 ~scsi_adaptec_phases::adp_int_selto
+0x8101cea4 0x8101cf3c ~scsi_adaptec_phases::scsi_adaptec_fn_01cea4  not run
+0x8101cf3c 0x8101d048 ~scsi_adaptec_phases::ph_intfree  not run
+0x8101d048 0x8101d088 ~scsi_adaptec_phases::scsi_adaptec_fn_01d048  not run
+0x8101d088 0x8101d198 scsi_adaptec_phases::scsi_adaptec_fn_01d088  not run
+0x8101d198 0x8101d1c8 ~scsi_adaptec_phases::unlisted_code_01d198  not run
+0x8101d1cc 0x8101d270 ~scsi_adaptec_phases::adp_pause_sequencer
+0x8101d270 0x8101d2b8 ~scsi_adaptec_phases::adp_clear_error_bit
+0x8101d2b8 0x8101d370 ~scsi_adaptec_phases::scsi_adaptec_fn_01d2b8  not run
+0x8101d370 0x8101d3d4 scsi_adaptec_phases::adp_read_intstat
+0x8101d3d4 0x8101d458 ~scsi_adaptec_phases::adp_helper_j
+0x8101d458 0x8101d538 scsi_adaptec_phases::scsi_adaptec_fn_01d458  not run
+0x8101d538 0x8101d6f4 scsi_adaptec_negotiate::ph_logfast20map  not run
+0x8101d700 0x8101d870 ~scsi_adaptec_phases::adp_optima_enque
+0x8101d870 0x8101d904 ~scsi_adaptec_negotiate::scsi_adaptec_fn_01d870  not run
+0x8101d904 0x8101da4c scsi_adaptec_negotiate::scsi_adaptec_fn_01d904  not run
+0x8101da4c 0x8101db64 ~scsi_adaptec_negotiate::ph_optimacmdcomplete  not run
+0x8101db64 0x8101dc9c ~scsi_adaptec_negotiate::optimarequestsense  not run
+0x8101dc9c 0x8101dca8 ~scsi_adaptec_phases::unlisted_code_01dc9c  not run
+0x8101dca8 0x8101dce8 ~scsi_adaptec_phases::adp_helper_k
+0x8101dce8 0x8101dd28 ~scsi_adaptec_phases::scsi_adaptec_fn_01dce8  not run
+0x8101dd28 0x8101dd30 ~scsi_adaptec_phases::unlisted_return_stub_01dd28  not run
+0x8101dd30 0x8101deec ~scsi_adaptec_phases::adp_optima_ptr_arrays
+0x8101deec 0x8101defc ~scsi_adaptec_phases::unlisted_code_01deec  not run
+0x8101defc 0x8101e028 scsi_adaptec_phases::adp_mov_ptr_to_scratch
+0x8101e028 0x8101e3bc ~scsi_adaptec_negotiate::scsi_adaptec_fn_01e028  not run
+0x8101e3c0 0x8101e43c ~scsi_adaptec::adp_add_scsi_adapter_node
+0x8101e43c 0x8101e4a8 ~scsi_adaptec::scsi_adaptec_fn_01e43c  not run
+0x8101e4a8 0x8101e630 ~scsi_adaptec::scsi_adaptec_fn_01e4a8  not run
+0x8101e630 0x8101ebc8 ~scsi_adaptec::adp_scan_targets
+0x81024570 0x810245d0 ~scsi_adaptec_phases::adp_scb_dispatch
+0x810245d0 0x81024688 ~scsi_adaptec_phases::scsi_adaptec_fn_0245d0  not run
+0x81024688 0x81024a5c ~scsi_adaptec_phases::adp_abnormal_interrupt
+0x81024a5c 0x81024a70 ~scsi_adaptec_phases::adp_stub_c
+0x81024a70 0x81024aa8 ~scsi_adaptec_phases::adp_stub_d
+0x81024aa8 0x81024b00 scsi_adaptec_phases::adp_helper_e
+0x81024b00 0x81024b84 scsi_adaptec_phases::adp_helper_f
+0x81024b84 0x81024bb0 ~scsi_adaptec_phases::scsi_adaptec_fn_024b84  not run
+0x81024bb0 0x81024bd0 ~scsi_adaptec_phases::scsi_adaptec_fn_024bb0  not run
+0x81024bd0 0x81024c08 ~scsi_adaptec_phases::scsi_adaptec_fn_024bd0  not run
+0x81024c08 0x81024c90 ~scsi_adaptec_phases::scsi_adaptec_fn_024c08  not run
+0x81024c90 0x81024dd0 ~scsi_adaptec_phases::adp_isr_helper
+0x81024dd0 0x81024e60 ~scsi_adaptec_phases::unlisted_code_024dd0  not run
+0x81024e60 0x81024eac ~scsi_adaptec_phases::adp_helper_g
+0x81024eac 0x81024f9c ~scsi_adaptec_negotiate::scsi_adaptec_fn_024eac  not run
+0x810256d0 0x81025748 ~scsi_adaptec_ext::adp_swizzle_helper
+0x81025748 0x81025860 ~scsi_adaptec::osm_swizzle  not run
+0x81025860 0x81025868 ~scsi_adaptec_ext::adp_read_u8
+0x81025868 0x81025874 ~scsi_adaptec_ext::adp_write_u8
+0x81025874 0x810258a0 ~scsi_adaptec_phases::unlisted_return_stub_025874  not run

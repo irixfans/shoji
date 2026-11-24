@@ -16,7 +16,7 @@ mod target {
 
     /// The hardware inventory's path builder: the path of a node, in the buffer it returns.
     pub fn hinv_path(node: u32) -> u32 {
-        crate::hinv::hinv_fn_0456e4(node, 0, 0, 0)
+        crate::hinv::hinv_fn_0456e4(node) as usize as u32
     }
 
     /// Set the variable to a copy of the string at `value`.

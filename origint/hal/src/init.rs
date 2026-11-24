@@ -18,6 +18,10 @@ pub const TIME_INCREMENT_MIN: u32 = 10_000;
 
 /// Bridge Device register swap bits: translated, direct and programmed (bits 20, 19, 13).
 const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
+/// The DMA swap bits alone. The IOC3 gets them set: its DMA reads and writes memory in a big-endian
+/// word layout, which with a little-endian Bridge only a word reversal at the Bridge turns into a byte
+/// stream (QEMU's IOC3 model composes it that way; the chip's own lane placement is not known).
+const DEV_DMA_SWAPS: u32 = (1 << 20) | (1 << 19);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BugCheck {
@@ -80,8 +84,9 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, p.bridge_widget, bridge::device(slot));
-        if old & DEV_SWAPS != 0 {
-            bridge::set_bridge32(b, p.bridge_widget, bridge::device(slot), old & !DEV_SWAPS);
+        let want = old & !DEV_SWAPS | if slot == p.ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        if want != old {
+            bridge::set_bridge32(b, p.bridge_widget, bridge::device(slot), want);
         }
     }
     let found;
@@ -269,6 +274,17 @@ mod tests {
         phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
         assert_eq!(r.regs[&(BR + 0x208)], 0x1800_1084);
         assert_eq!(r.regs[&(BR + 0x200)], 0x1800_1082, "an untouched register is not rewritten");
+    }
+
+    #[test]
+    fn the_ioc3_swaps_dma_words_and_no_other_device_swaps() {
+        let mut r = machine();
+        r.regs.insert(BR + 0x200 + 8 * 2, 0x1800_1084);
+        r.regs.insert(BR + 0x200 + 8 * 5, (0x1800_1084 | DEV_DMA_SWAPS) as u64);
+        let mut k = Kern { major: 1, ..Default::default() };
+        phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
+        assert_eq!(r.regs[&(BR + 0x200 + 8 * 2)], (0x1800_1084 | DEV_DMA_SWAPS) as u64, "device 2 is the IOC3");
+        assert_eq!(r.regs[&(BR + 0x200 + 8 * 5)], 0x1800_1084, "a card does not");
     }
 
     #[test]

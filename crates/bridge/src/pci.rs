@@ -109,6 +109,25 @@ const INTERNAL: u32 = 0;
 pub const SPACE_MEMORY: u32 = 0;
 pub const SPACE_IO: u32 = 1;
 
+/// A memory BAR too big for a Bridge device window, placed in the Bridge's large PCI memory range and reached through a
+/// Hub big window (design 4.8): one at most, the odd page of the HAL's first wired pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Big {
+    pub slot: u32,
+    /// The BAR's PCI address and size.
+    pub pci: u32,
+    pub size: u32,
+    /// Hub big window entry used, and the physical address of the 16 MiB page that maps the BAR.
+    pub window: u32,
+    pub io_page: u64,
+}
+
+/// BARs from this size up do not fit a device window (1 MiB, 2 MiB for devices 0 and 1).
+pub const BIG_MIN: u32 = 2 << 20;
+/// The first 16 MiB-aligned PCI address of the large range the HAL places a big BAR at; 16 MiB is the wired page.
+pub const BIG_BASE: u32 = 0x3000_0000;
+pub const BIG_MAX: u32 = 16 << 20;
+
 /// Where the HAL's wired entry maps the Bridge small window: `va` is the 16 MiB page's virtual address and
 /// `small_window` its physical one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,11 +140,16 @@ pub struct SmallWindow {
 /// the wired small window with address space 1: `ScsiPortGetDeviceBase`, `NdisMapIoSpace` and
 /// `VideoPortGetDeviceBase` return such a pointer without calling `MmMapIoSpace`. `None` before the HAL has its
 /// range.
-pub fn translate<B: Io>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
+pub fn translate<B: Io>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, big: Option<Big>, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
     match (interface, bus) {
         (INTERNAL, 0) => Some((addr, SPACE_MEMORY)),
         (PCI_BUS, 0) if addr <= u32::MAX as u64 => {
             let small = small?;
+            if let Some(g) = big.filter(|g| space != SPACE_IO && (g.pci as u64..g.pci as u64 + g.size as u64).contains(&addr)) {
+                // the odd page of the wired pair maps the big window
+                let pa = g.io_page + (addr as u32 - g.pci) as u64;
+                return wired::pointer(small.va, 1, g.io_page, pa).map(|p| (p as u64, SPACE_IO));
+            }
             let kind = if space == SPACE_IO { Space::Io } else { Space::Memory };
             let pa = w.physical(b, addr as u32, kind)?;
             wired::pointer(small.va, 0, small.small_window, pa).map(|p| (p as u64, SPACE_IO))
@@ -306,6 +330,45 @@ impl MemPacker {
     }
 }
 
+/// Finds the first memory BAR of a present card that no device window can hold (2 to 16 MiB), writes it at
+/// `BIG_BASE` and aims Hub big window `FIRST` at the slice of the Bridge's large range that holds it. The BAR's
+/// decode is off while it moves; `assign_slot` turns it on.
+pub fn plan_big<B: Io>(b: &mut B, s: &Slots) -> Option<Big> {
+    for device in 0..crate::DEVICES as u32 {
+        if !present(b, s, device, 0) {
+            continue;
+        }
+        let (dev, widget) = (device as u8, s.widget);
+        let cmd = crate::cfg32(b, widget, dev, CMD);
+        crate::set_cfg32(b, widget, dev, CMD, cmd & 0xf8);
+        let mut i = 0;
+        while i < BARS {
+            let reg = 0x10 + 4 * i as u16;
+            let orig = crate::cfg32(b, widget, dev, reg);
+            crate::set_cfg32(b, widget, dev, reg, 0xffff_ffff);
+            let probe = crate::cfg32(b, widget, dev, reg);
+            crate::set_cfg32(b, widget, dev, reg, orig);
+            let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
+            if probe & 1 == 0 && probe != 0 && probe != 0xffff_ffff {
+                let size = (!(probe & !0xf)).wrapping_add(1);
+                if (BIG_MIN..=BIG_MAX).contains(&size) && size.is_power_of_two() {
+                    crate::set_cfg32(b, widget, dev, reg, BIG_BASE | (orig & 0xf));
+                    if wide {
+                        crate::set_cfg32(b, widget, dev, reg + 4, 0);
+                    }
+                    let n = hub::big::FIRST;
+                    hub::big::aim(b, n, widget, hub::big::bridge_slice(BIG_BASE));
+                    crate::set_cfg32(b, widget, dev, CMD, cmd);
+                    return Some(Big { slot: device, pci: BIG_BASE, size, window: n, io_page: hub::big::io_address(n, BIG_BASE) });
+                }
+            }
+            i += if wide { 2 } else { 1 };
+        }
+        crate::set_cfg32(b, widget, dev, CMD, cmd);
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assigned {
     pub ports: [(u32, u32); BARS],
@@ -326,7 +389,7 @@ pub enum AssignError {
 /// already serves, places the rest, writes the BARs, enables I/O, memory and bus mastering and
 /// writes the bus interrupt level (the Bridge pin plus one: miniports read level 0 as "no
 /// interrupt") into the Interrupt Line byte so every reader sees one value.
-pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, io: &mut IoPacker, mem: &mut MemPacker, slot: u32) -> Result<Assigned, AssignError> {
+pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, io: &mut IoPacker, mem: &mut MemPacker, slot: u32) -> Result<Assigned, AssignError> {
     let (device, function) = split_slot(slot);
     if !present(b, s, device, function) {
         return Err(AssignError::NoDevice);
@@ -358,7 +421,8 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, io: &mut IoPacker, 
         } else {
             let size = (!(probe & !0xf)).wrapping_add(1);
             let old = orig & !0xf;
-            let kept = old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
+            let in_big = big.is_some_and(|g| g.slot == slot && g.pci == old && g.size == size);
+            let kept = in_big || old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
             let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
             crate::set_cfg32(b, widget, dev, reg, at | (orig & 0xf));
             if wide {
@@ -520,7 +584,7 @@ mod tests {
     fn translation_hands_out_pointers_into_the_wired_window_with_address_space_1() {
         let mut r = prom();
         let mut w = Windows::from_bridge(&mut r, 8);
-        let t = |r: &mut Recorder, w: &mut Windows, i, bus, a, sp| translate(r, w, Some(SMALL), i, bus, a, sp);
+        let t = |r: &mut Recorder, w: &mut Windows, i, bus, a, sp| translate(r, w, Some(SMALL), None, i, bus, a, sp);
         // a port in a new window 3, a memory address in the PROM's window 2: the same space, the same pointer base
         assert_eq!(t(&mut r, &mut w, 5, 0, 0x0a00_0040, SPACE_IO), Some((0xc400_0000 + 0x70_0040, 1)));
         assert_eq!(t(&mut r, &mut w, 5, 0, 0x0860_0000, SPACE_MEMORY), Some((0xc400_0000 + 0x60_0000, 1)));
@@ -535,8 +599,8 @@ mod tests {
     fn nothing_translates_before_the_wired_range_exists() {
         let mut r = prom();
         let mut w = Windows::from_bridge(&mut r, 8);
-        assert_eq!(translate(&mut r, &mut w, None, 5, 0, 0x0860_0000, SPACE_MEMORY), None);
-        assert_eq!(translate(&mut r, &mut w, None, 0, 0, 0x1000, SPACE_MEMORY), Some((0x1000, 0)));
+        assert_eq!(translate(&mut r, &mut w, None, None, 5, 0, 0x0860_0000, SPACE_MEMORY), None);
+        assert_eq!(translate(&mut r, &mut w, None, None, 0, 0, 0x1000, SPACE_MEMORY), Some((0x1000, 0)));
     }
 
     #[test]
@@ -632,7 +696,7 @@ mod tests {
         isp(&mut r, 0);
         let w = Windows::from_bridge(&mut r, 8);
         let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
-        let a = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
+        let a = assign_slot(&mut r, &P, &w, None, &mut io, &mut mem, 0).unwrap();
         assert_eq!(a.n_ports, 1);
         assert_eq!(a.ports[0], (0x0a00_0000, 0x100));
         assert_eq!(a.n_mems, 1);
@@ -654,8 +718,8 @@ mod tests {
         isp(&mut r, 1);
         let w = Windows::from_bridge(&mut r, 8);
         let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
-        let a0 = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
-        let a1 = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 1).unwrap();
+        let a0 = assign_slot(&mut r, &P, &w, None, &mut io, &mut mem, 0).unwrap();
+        let a1 = assign_slot(&mut r, &P, &w, None, &mut io, &mut mem, 1).unwrap();
         assert_eq!((a0.ports[0].0, a1.ports[0].0), (0x0a00_0000, 0x0a00_0100));
         assert_eq!(io.place(128), Some(0x0a00_0200));
         assert_eq!(a1.pin, Some(1));
@@ -668,8 +732,86 @@ mod tests {
         r.regs.insert(CFG + 0x14, 0x7000_0000);
         let w = Windows::from_bridge(&mut r, 8);
         let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
-        let a = assign_slot(&mut r, &P, &w, &mut io, &mut mem, 0).unwrap();
+        let a = assign_slot(&mut r, &P, &w, None, &mut io, &mut mem, 0).unwrap();
         assert_eq!(a.mems[0], (MEM_BASE, 0x1000));
+    }
+
+    /// A RAD4's registers: BAR0 128 bytes, BAR2 16 MiB (both sized by their masks), in slot 5.
+    fn rad4(r: &mut Recorder) {
+        let c = CFG + 5 * 0x1000;
+        r.regs.insert(c, 0x0104_12d1);
+        r.regs.insert(c + 4, 0);
+        r.regs.insert(c + 0x10, 0);
+        r.masked.insert(c + 0x10, (0xffff_ff80, 0));
+        r.regs.insert(c + 0x18, 0);
+        r.masked.insert(c + 0x18, (0xff00_0000, 0));
+        r.regs.insert(c + 0x3c, 0x0000_0100);
+    }
+
+    fn with_rad4() -> Recorder {
+        let mut r = prom();
+        rad4(&mut r);
+        r
+    }
+
+    const WITH_5: Slots = Slots { present: 1 << 5, ..P };
+
+    #[test]
+    fn a_16_mib_bar_is_placed_in_the_large_range_and_a_hub_big_window_aimed_at_it() {
+        let mut r = with_rad4();
+        let g = plan_big(&mut r, &WITH_5).unwrap();
+        assert_eq!(g, Big { slot: 5, pci: 0x3000_0000, size: 16 << 20, window: 1, io_page: 0x5000_0000 });
+        assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 0x18)], 0x3000_0000);
+        assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 0x10)], 0, "the 128-byte BAR is the packer's");
+        // the entry: slice 3 of widget 8, written byte-swapped as every Hub doubleword
+        let wrote: Vec<_> = r.io_writes().into_iter().filter(|w| w.0 == hub::big::itte(1)).collect();
+        assert_eq!(wrote, [(hub::big::itte(1), 8, hub::big::entry(8, 3).swap_bytes())]);
+        // decoding was off while it moved and is back as it was
+        let cmd: Vec<u64> = r.io_writes().iter().filter(|w| w.0 == CFG + 5 * 0x1000 + 4).map(|w| w.2).collect();
+        assert_eq!(cmd, [0, 0]);
+    }
+
+    #[test]
+    fn no_big_bar_means_no_window() {
+        let mut r = prom();
+        isp(&mut r, 0);
+        assert_eq!(plan_big(&mut r, &Slots { present: 1, ..P }), None);
+        assert!(r.io_writes().iter().all(|w| w.0 != hub::big::itte(1)));
+    }
+
+    #[test]
+    fn a_big_bar_translates_into_the_odd_page_and_nothing_else_does() {
+        let mut r = with_rad4();
+        let g = plan_big(&mut r, &WITH_5);
+        let mut w = Windows::from_bridge(&mut r, 8);
+        let t = |r: &mut Recorder, w: &mut Windows, a, sp| translate(r, w, Some(SMALL), g, 5, 0, a, sp);
+        assert_eq!(t(&mut r, &mut w, 0x3000_0000, SPACE_MEMORY), Some((0xc400_0000 + (16 << 20) as u64, SPACE_IO)));
+        assert_eq!(t(&mut r, &mut w, 0x307f_fffc, SPACE_MEMORY), Some((0xc400_0000 + (16 << 20) as u64 + 0x7f_fffc, SPACE_IO)));
+        assert_eq!(t(&mut r, &mut w, 0x30ff_ffff, SPACE_MEMORY), Some((0xc400_0000 + (32 << 20) as u64 - 1, SPACE_IO)));
+        // a port address at the same number is not the BAR
+        let io = t(&mut r, &mut w, 0x3000_0000, SPACE_IO).unwrap().0;
+        assert!(io < 0xc400_0000 + (16 << 20) as u64, "the small page, not the big one");
+    }
+
+    #[test]
+    fn assignment_keeps_the_big_bar_and_places_the_small_one() {
+        let mut r = with_rad4();
+        let g = plan_big(&mut r, &WITH_5);
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &WITH_5, &w, g, &mut io, &mut mem, 5).unwrap();
+        assert_eq!(a.n_mems, 2);
+        assert_eq!(a.mems[0].1, 128);
+        assert_eq!(a.mems[1], (0x3000_0000, 16 << 20));
+        assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 4)] & 7, 7);
+    }
+
+    #[test]
+    fn without_a_plan_a_big_bar_does_not_fit() {
+        let mut r = with_rad4();
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        assert_eq!(assign_slot(&mut r, &WITH_5, &w, None, &mut io, &mut mem, 5), Err(AssignError::DoesNotFit(2)));
     }
 
     #[test]
@@ -678,7 +820,7 @@ mod tests {
         r.regs.insert(CFG + 0x4000, 0xffff_ffff);
         let w = Windows::from_bridge(&mut r, 8);
         let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
-        assert_eq!(assign_slot(&mut r, &P, &w, &mut io, &mut mem, 4), Err(AssignError::NoDevice));
+        assert_eq!(assign_slot(&mut r, &P, &w, None, &mut io, &mut mem, 4), Err(AssignError::NoDevice));
     }
 
     #[test]

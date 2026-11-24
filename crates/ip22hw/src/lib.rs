@@ -34,6 +34,6 @@ mod tests_eeprom;
 #[cfg(test)]
 mod tests_enet;
 #[cfg(test)]
-mod tests_enet_info;
+mod tests_enet_cfg;
 #[cfg(test)]
 mod tests_newport;

@@ -12,9 +12,9 @@ use core::ptr::{self, addr_of_mut};
 
 use hpc3::{Layout, Regs};
 use mmio::Block as RegBlock;
-use seeq8003::enet::{self, Block, Nic, Rx, Shared, HEADER, MAX_FRAME, SHARED_BYTES};
+use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings};
+use seeq8003::enet::{self, Block, Nic, Rx, Shared, HEADER, MAX_FRAME, RING, SHARED_BYTES, SLOT};
 use seeq8003::enet_cfg;
-use seeq8003::enet_info::{self as info, Adapter as InfoAdapter, Consts, Oid, Reply, Set, SetError, Settings};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
 
@@ -76,6 +76,8 @@ const fn supported() -> [u32; OIDS.len()] {
     n
 }
 static SUPPORTED: [u32; OIDS.len()] = supported();
+
+const PROFILE: Profile = Profile { vendor: b"SGI HPC3 Seeq 8003 Ethernet\0", link_speed: 100_000, buffer_space: (RING * SLOT) as u32, block_size: SLOT as u32 };
 
 /// The register windows from NDIS. `Layout` offsets are from the HPC3 block, so
 /// the window is chosen by range and rebased; accesses are plain volatile.
@@ -512,7 +514,8 @@ unsafe extern "C" fn mp_query(
     let ia = InfoAdapter {
         mac: a.nic.mac(),
         settings: &a.settings,
-        stats: a.nic.stats,
+        stats: a.nic.stats.into(),
+        profile: PROFILE,
         supported: &SUPPORTED,
         k: Consts {
             medium_802_3: nd::_NDIS_MEDIUM_NdisMedium802_3 as u32,
@@ -584,11 +587,11 @@ fn panic(_: &PanicInfo) -> ! {
 
 // The seeq8003 constants that stand for DDK values must agree with the DDK.
 const _: () = {
-    assert!(enet::filter::DIRECTED == nd::NDIS_PACKET_TYPE_DIRECTED);
-    assert!(enet::filter::MULTICAST == nd::NDIS_PACKET_TYPE_MULTICAST);
-    assert!(enet::filter::ALL_MULTICAST == nd::NDIS_PACKET_TYPE_ALL_MULTICAST);
-    assert!(enet::filter::BROADCAST == nd::NDIS_PACKET_TYPE_BROADCAST);
-    assert!(enet::filter::PROMISCUOUS == nd::NDIS_PACKET_TYPE_PROMISCUOUS);
+    assert!(ndis_eth::filter::DIRECTED == nd::NDIS_PACKET_TYPE_DIRECTED);
+    assert!(ndis_eth::filter::MULTICAST == nd::NDIS_PACKET_TYPE_MULTICAST);
+    assert!(ndis_eth::filter::ALL_MULTICAST == nd::NDIS_PACKET_TYPE_ALL_MULTICAST);
+    assert!(ndis_eth::filter::BROADCAST == nd::NDIS_PACKET_TYPE_BROADCAST);
+    assert!(ndis_eth::filter::PROMISCUOUS == nd::NDIS_PACKET_TYPE_PROMISCUOUS);
     assert!(enet_cfg::TYPE_INTERRUPT as i32 == nd::_CM_RESOURCE_TYPE_CmResourceTypeInterrupt as i32);
     assert!(enet_cfg::TYPE_MEMORY as i32 == nd::_CM_RESOURCE_TYPE_CmResourceTypeMemory as i32);
     assert!(enet_cfg::TYPE_DEVICE_SPECIFIC as i32 == nd::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as i32);

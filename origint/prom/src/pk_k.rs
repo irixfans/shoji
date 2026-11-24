@@ -535,81 +535,81 @@ pub unsafe extern "C" fn i2c_transfer(
         wr64(c, addr);
         let deadline = start.wrapping_add(timeout);
         wr64(c + S1, S1_START);
-        // Wait for PIN to clear. A bus error or the deadline ends the transaction with a stop and
-        // `$late`; the status read last is what the expression yields.
-        macro_rules! done {
-            ($late:expr) => {{
+        // Wait for PIN to clear. A bus error or the deadline ends the transaction: every exit past
+        // here, success too, sends one stop and returns its code (shared, to fit the free flash).
+        let rc: i32 = 'xfer: {
+            macro_rules! done {
+                ($late:expr) => {{
+                    loop {
+                        let st = rd64(c + S1) & 0xff;
+                        if st & S1_ERROR != 0 {
+                            break 'xfer -2;
+                        }
+                        if !st & S1_PIN != 0 {
+                            break st;
+                        }
+                        if deadline < fn_5ad4c() {
+                            break 'xfer $late;
+                        }
+                    }
+                }};
+            }
+            if done!(-6) & S1_NACK != 0 {
+                break 'xfer -3;
+            }
+            if tx_len > 0 {
+                let mut p = tx;
+                let mut left = tx_len;
                 loop {
-                    let st = rd64(c + S1) & 0xff;
-                    if st & S1_ERROR != 0 {
-                        wr64(c + S1, S1_STOP);
-                        return -2;
+                    wr64(c, lbu(p) as u64);
+                    let st = done!(-7);
+                    let n = lw(tx_count as u64);
+                    sw(tx_count as u64, n.wrapping_add(1));
+                    p += 1;
+                    left -= 1;
+                    if st & S1_NACK != 0 || left == 0 {
+                        break;
                     }
-                    if !st & S1_PIN != 0 {
-                        break st;
-                    }
-                    if deadline < fn_5ad4c() {
-                        wr64(c + S1, S1_STOP);
-                        return $late;
-                    }
-                }
-            }};
-        }
-        if done!(-6) & S1_NACK != 0 {
-            wr64(c + S1, S1_STOP);
-            return -3;
-        }
-        if tx_len > 0 {
-            let mut p = tx;
-            let end = tx + tx_len as u64;
-            loop {
-                wr64(c, lbu(p) as u64);
-                let st = done!(-7);
-                let n = lw(tx_count as u64);
-                sw(tx_count as u64, n.wrapping_add(1));
-                p += 1;
-                if st & S1_NACK != 0 || p == end {
-                    break;
                 }
             }
-        }
-        wr64(c + S1, S1_REPEAT_START);
-        wr64(c, addr | 1);
-        if done!(-6) & S1_NACK != 0 {
-            wr64(c + S1, S1_STOP);
-            return -3;
-        }
-        let mut rx_max = rx_max;
-        if rx_max == 1 {
-            wr64(c + S1, S1_LAST_BYTE);
-        }
-        let _ = rd64(c);
-        if rx_max > 0 {
-            let mut i: i32 = 0;
-            let mut q = rx;
-            loop {
-                let _ = done!(-9);
-                if i == rx_max.wrapping_sub(2) {
-                    wr64(c + S1, S1_LAST_BYTE);
-                }
-                wr8(q, rd64(c) as u8);
-                if i == 0 && rx_extra >= 0 {
-                    rx_max = rx_extra.wrapping_add(lbu(rx) as i32);
-                }
-                i += 1;
-                let n = lw(rx_count as u64);
-                q += 1;
-                sw(rx_count as u64, n.wrapping_add(1));
-                if i >= rx_max {
-                    break;
+            wr64(c + S1, S1_REPEAT_START);
+            wr64(c, addr | 1);
+            if done!(-6) & S1_NACK != 0 {
+                break 'xfer -3;
+            }
+            let mut rx_max = rx_max;
+            if rx_max == 1 {
+                wr64(c + S1, S1_LAST_BYTE);
+            }
+            let _ = rd64(c);
+            if rx_max > 0 {
+                let mut i: i32 = 0;
+                let mut q = rx;
+                loop {
+                    let _ = done!(-9);
+                    if i == rx_max.wrapping_sub(2) {
+                        wr64(c + S1, S1_LAST_BYTE);
+                    }
+                    wr8(q, rd64(c) as u8);
+                    if i == 0 && rx_extra >= 0 {
+                        rx_max = rx_extra.wrapping_add(lbu(rx) as i32);
+                    }
+                    i += 1;
+                    let n = lw(rx_count as u64);
+                    q += 1;
+                    sw(rx_count as u64, n.wrapping_add(1));
+                    if i >= rx_max {
+                        break;
+                    }
                 }
             }
-        }
-        wr64(c + S1, S1_REPEAT_START);
-        wr64(c, 0xfe);
-        let _ = done!(-6);
+            wr64(c + S1, S1_REPEAT_START);
+            wr64(c, 0xfe);
+            let _ = done!(-6);
+            0
+        };
         wr64(c + S1, S1_STOP);
-        0
+        rc
     }
 }
 

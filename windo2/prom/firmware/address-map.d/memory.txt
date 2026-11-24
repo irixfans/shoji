@@ -20,7 +20,7 @@
 0x81004d70 0x81004d84 ~hw_primitives::read64_split
 0x81004d84 0x81004d9c ~hw_primitives::write64_join
 0x81004d9c 0x81004dac ~hw_primitives::crime_revision
-0x81004dac 0x81004dcc ~hw_primitives::io_sync_stub                 calls start::sync_bus
+0x81004dac 0x81004dcc hw_primitives::io_sync_stub                 calls start::sync_bus
 0x81004e34 0x81004e50 ~hw_primitives::blink_error_forever_a not run
 0x81004e50 0x81004e6c hw_primitives::blink_error_forever_b not run; the display's reset-war probe ends here
 0x81004e6c 0x81004e98 ~hw_primitives::toggle_leds_delay            not run
@@ -38,8 +38,8 @@
 0x810074e0 0x810074e8 ~mem_clear_mte::mte_not_busy_stub            not run
 0x81016410 0x81016448 memory_descriptors::GetMemoryDescriptor      ARCS vector 18, entered only by a loaded program
 0x81016448 0x81016568 ~memory_descriptors::init_memory_descriptors,~memory_descriptors::init   restart half (0x810164a0 to 0x81016550) not run
-0x81016568 0x81016684 memory_descriptors::split_type,~memory_descriptors::split_descriptor_type,~memory_descriptors::find_node
-0x81016684 0x810167a8 ~memory_descriptors::free_descriptor_range,~memory_descriptors::free_range   not run
+0x81016568 0x81016684 memory_descriptors::split_type,~memory_descriptors::split_descriptor_type,memory_descriptors::find_node
+0x81016684 0x810167a8 ~memory_descriptors::free_descriptor_range,memory_descriptors::free_range   not run
 0x810167a8 0x81016950 memory_descriptors::add_descriptor,~memory_descriptors::add_free_descriptor
 0x810174d0 0x810174d8 spb_vectors::adapter_count_stub              returns 3; private vector entry 9
 0x810174d8 0x81017514 ~spb_vectors::build_spb

@@ -71,7 +71,63 @@ pub const HUB_II_WIDGET_ID: u64 = HUB_II;
 pub const HUB_NI_PORT_RESET: u64 = HUB_NI + 0x08;
 pub const PORT_RESET_WHOLE_HUB: u64 = 0x81;
 
+/// The Hub's I/O big windows (software expectation: Linux `asm/sn/io.h`, QEMU `hub.rst`): a table of seven
+/// `IIO_ITTE` entries, each aiming a 512 MiB window of the node's I/O space at a widget. A memory-space
+/// entry holds the slice of the widget's address space in bits 4:0 and the widget in bits 11:8; slices 2 and 3
+/// of a Bridge are PCI memory from address 0 (the Bridge's large range, inferred).
+pub mod big {
+    use super::HUB_II;
+    pub const ITTE: u64 = HUB_II + 0x160;
+    /// Entry 0 serves widget 0 for the PROM; the HAL leaves it alone.
+    pub const FIRST: u32 = 1;
+    pub const ENTRIES: u32 = 7;
+    pub const WINDOW: u64 = 0x2000_0000;
+    pub const fn itte(n: u32) -> u64 {
+        ITTE + 8 * n as u64
+    }
+    /// The entry that aims window `n` at `slice` of `widget`'s memory space.
+    pub const fn entry(widget: u8, slice: u8) -> u64 {
+        (slice as u64 & 0x1f) | (widget as u64 & 0xf) << 8
+    }
+    /// The slice of a Bridge's address space holding PCI memory address `pci` below 1 GiB: slices 2 and 3
+    /// are PCI `0` to `0x3fff_ffff`, 512 MiB each.
+    pub const fn bridge_slice(pci: u32) -> u8 {
+        2 + (pci >> 29) as u8
+    }
+    /// Aims window `n` (1 to 7) at `slice` of `widget`'s memory space.
+    pub fn aim<B: mmio::Io>(b: &mut B, n: u32, widget: u8, slice: u8) {
+        let v = entry(widget, slice);
+        b.write64(itte(n), if super::HUB_REG_SWAP { v.swap_bytes() } else { v });
+    }
+    /// Where PCI address `pci` appears in the node's I/O space through window `n` aimed at `bridge_slice(pci)`.
+    pub const fn io_address(n: u32, pci: u32) -> u64 {
+        WINDOW * (n as u64 + 1) + (pci & 0x1fff_ffff) as u64
+    }
+}
+
 /// Small window of widget `w`: 16 MiB at `w << 24`.
 pub const fn widget_base(w: u8) -> u64 {
     (w as u64) << 24
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_at_pci_0x30000000_through_window_1_of_widget_8() {
+        assert_eq!(big::itte(1), 0x0140_0168, "I/O offset 0x01000000 + 0x400160 + 8");
+        assert_eq!(big::bridge_slice(0x3000_0000), 3);
+        assert_eq!(big::bridge_slice(0x1000_0000), 2);
+        assert_eq!(big::entry(8, 3), 0x803);
+        assert_eq!(big::io_address(1, 0x3000_0000), 0x5000_0000);
+        assert_eq!(big::io_address(1, 0x30ff_fffc), 0x50ff_fffc);
+    }
+
+    #[test]
+    fn aiming_a_window_writes_the_byte_swapped_entry_to_its_table_slot() {
+        let mut r = mmio::rec::Recorder::new();
+        big::aim(&mut r, 1, 8, 3);
+        assert_eq!(r.io_writes(), [(0x0140_0168, 8, 0x803u64.swap_bytes())]);
+    }
 }

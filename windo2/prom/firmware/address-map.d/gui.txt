@@ -9,7 +9,7 @@ support gui_toolkit::field::redraw_all
 0x8103bbe8 0x8103bc94 gui_toolkit::widgets::dialog_handler
 0x8103bc94 0x8103bd9c ~gui_toolkit::widgets::gui_toolkit_fn_03bc94  not run
 0x8103bd9c 0x8103bddc gui_toolkit::widgets::dialog_button_pressed  not run
-0x8103bde0 0x8103bec8 ~gui_toolkit::widgets::gui_toolkit_fn_03bde0  not run
+0x8103bde0 0x8103bec8 gui_toolkit::widgets::gui_toolkit_fn_03bde0  not run
 0x8103bec8 0x8103c068 gui_toolkit::widgets::gui_toolkit_fn_03bec8
 0x8103c068 0x8103c2d0 ~gui_toolkit::widgets::draw_dialog
 0x8103c2d0 0x8103c500 ~gui_toolkit::widgets::gui_toolkit_fn_03c2d0

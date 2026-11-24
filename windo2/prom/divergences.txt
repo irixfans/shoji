@@ -11,30 +11,4 @@ ram 0x0 0x200 exception vectors: our stubs have SGI's shape but a different leng
 ram 0x1014 0x101c system parameter block: the general-exception and TLB-miss handler words hold the addresses of our code
 ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our functions
 
-# Stock code the graphics console slice still leaves out: PCI, SCSI, ethernet, audio and the other devices of the
-# configuration tree (modules marked later in firmware-modules.json). The display, i2c and keyboard are rebuilt.
-# These windows are record numbers of one stock capture (QEMU 3cbbfca1e46, R10000 offering, stock image packed
-# with console=d and AutoLoad=No, trace sha256 1207d6b1c289cfb126246154f4ea0d7fff83cb1fb0858c63cfee6c1d1a0d40e1),
-# made by tools/skipwin.py with the helpers named in the README.
-skipn 1811728 1829324
-skipn 1831563 1831588
-skipn 1831625 1831636
-skipn 1832122 1832552
-skipn 1832558 1832570
-skipn 1832607 1832621
-skipn 1832635 1832686
-skipn 1832692 1974151
-skipn 1974164 1974588
-skipn 1974593 1974602
-skipn 1974627 1974635
-skipn 1974648 1974690
-skipn 1974695 2485797
-skipn 2486703 2486769
-skipn 2488601 2488903
-skipn 2490249 2490314
-# By hand: stock's SCSI attach code (scsi-adaptec, not rebuilt) calls the PCI configuration routines, which
-# skipwin counts as rebuilt code. Drop these lines when scsi-adaptec is rebuilt.
-skipn 1832554 1832633
-skipn 1832688 1832690
-skipn 1974590 1974645
-skipn 1974692 1974694
+# No skip windows: every module the stock run reaches is rebuilt, so it is compared whole.

@@ -38,16 +38,7 @@ const PBUF: usize = 0;
 const CNT: usize = 4;
 const NEXT: usize = 8;
 
-/// NDIS packet filter bits, as documented; the driver asserts them against
-/// the DDK's.
-pub mod filter {
-    pub const DIRECTED: u32 = 0x01;
-    pub const MULTICAST: u32 = 0x02;
-    pub const ALL_MULTICAST: u32 = 0x04;
-    pub const BROADCAST: u32 = 0x08;
-    pub const PROMISCUOUS: u32 = 0x20;
-    pub const SUPPORTED: u32 = DIRECTED | MULTICAST | ALL_MULTICAST | BROADCAST | PROMISCUOUS;
-}
+pub use ndis_eth::filter;
 
 /// The receive match mode a filter needs. The Seeq has no multicast hash we
 /// use: any multicast interest takes all of them and NDIS screens the list.
@@ -107,6 +98,22 @@ pub struct Stats {
     pub max_collisions: u32,
     pub late_collisions: u32,
     pub underruns: u32,
+}
+
+impl From<Stats> for ndis_eth::Counters {
+    fn from(s: Stats) -> Self {
+        ndis_eth::Counters {
+            tx_ok: s.tx_ok,
+            tx_err: s.tx_err,
+            rx_ok: s.rx_ok,
+            rx_err: s.rx_err,
+            rx_no_buffer: s.rx_no_buffer,
+            rx_align: s.rx_align,
+            collisions: s.collisions,
+            max_collisions: s.max_collisions,
+            late_collisions: s.late_collisions,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Default)]

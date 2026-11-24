@@ -10,14 +10,16 @@ usage:
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
 
 `run` starts origint/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
-host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE";
-seconds from the run's start) and records what the guest writes to port B in OUTDIR/b.rx, with a
+host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE",
+"SECONDS host-run NAME COMMAND ARGS..." which runs a host command and keeps its output in OUTDIR/NAME; seconds
+from the run's start) and records what the guest writes to port B in OUTDIR/b.rx, with a
 timestamp for each chunk in OUTDIR/b.stamps. Screenshots are OUTDIR/NAME.ppm. The caller's QEMU_EXTRA and
 DEVARC_* environment pass through.
 """
 import hashlib
 import os
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -43,7 +45,7 @@ def keyname(c: str) -> str:
 
 
 def parse(script: pathlib.Path):
-    events, sends = [], []
+    events, sends, runs = [], [], []
     for line in script.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
@@ -57,15 +59,17 @@ def parse(script: pathlib.Path):
             events.append((t, f"screendump @OUT@/{arg}.ppm"))
         elif kind == "host-send":
             sends.append((t, arg))
+        elif kind == "host-run":
+            runs.append((t, *arg.split(" ", 1)))
         else:
             raise SystemExit(f"serialtest: unknown line {line!r}")
-    return sorted(events), sorted(sends)
+    return sorted(events), sorted(sends), sorted(runs)
 
 
 def run(script, out, qemu, flash, disk, log, secs):
     out = pathlib.Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    events, sends = parse(pathlib.Path(script))
+    events, sends, runs = parse(pathlib.Path(script))
     sock = out / "b.sock"
     sock.unlink(missing_ok=True)
     rx, stamps = bytearray(), []
@@ -100,8 +104,17 @@ def run(script, out, qemu, flash, disk, log, secs):
             rx.extend(d)
             stamps.append((time.time() - t0[0], "rx", len(rx)))
 
+    def host_runs():
+        for t, name, cmd in runs:
+            while time.time() - t0[0] < t:
+                time.sleep(0.2)
+            with open(out / name, "wb") as f:
+                subprocess.run(shlex.split(cmd), stdout=f, stderr=subprocess.STDOUT, check=False)
+
     th = threading.Thread(target=host, daemon=True)
     th.start()
+    th2 = threading.Thread(target=host_runs, daemon=True)
+    th2.start()
     env = dict(os.environ)
     env["QEMU_EXTRA"] = f"{env.get('QEMU_EXTRA', '')} -chardev socket,id=sb,path={sock},server=on,wait=off"
     env["DEVARC_SERIAL_B"] = "chardev:sb"
@@ -109,6 +122,7 @@ def run(script, out, qemu, flash, disk, log, secs):
     t0[0] = time.time()
     subprocess.run(["sh", str(REPO / "origint/guest/run.sh"), qemu, flash, disk, log, str(int(secs))], env=env, check=False)
     th.join(10)
+    th2.join(10)
     (out / "b.rx").write_bytes(rx)
     (out / "b.stamps").write_text("".join(f"{s}\n" for s in stamps))
     print(f"serialtest: {len(rx)} bytes arrived on port B")

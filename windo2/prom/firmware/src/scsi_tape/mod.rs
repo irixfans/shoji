@@ -16,8 +16,10 @@ pub static MAX_ADAPTER: Global<u32> = Global::new(0);
 /// The tape's position in blocks since the last rewind, or -1 when it is not known.
 static POSITION: Global<u32> = Global::new(0);
 /// The units, by adapter row and target.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 static UNIT_TABLE: Global<[u32; ADAPTER_ROWS * TARGETS]> = Global::new([0; ADAPTER_ROWS * TARGETS]);
 /// The request block a read or write fills and hands to `scsi_tape_fn_03699c`.
+#[cfg_attr(target_arch = "mips", unsafe(link_section = ".bss.late"))]
 static IO_REQUEST: Global<[u32; (REQUEST_SIZE / 4) as usize]> = Global::new([0; (REQUEST_SIZE / 4) as usize]);
 
 const INVALID: u32 = u32::MAX;
@@ -153,16 +155,16 @@ fn fail_request(req: u32) {
 #[cfg(not(test))]
 mod ext {
     pub fn doscsi(sub: u32) {
-        crate::scsi_adaptec::doscsi(sub, 0, 0, 0);
+        crate::scsi_adaptec::doscsi(sub);
     }
     pub fn alloc_subchannel(adapter: u32, target: u32) -> u32 {
-        crate::scsi_adaptec::allocsubchannel(adapter, target, 0, 0)
+        crate::scsi_adaptec::allocsubchannel(adapter, target, 0)
     }
     pub fn free_subchannel(sub: u32) {
-        crate::scsi_adaptec::freesubchannel(sub, 0, 0, 0);
+        crate::scsi_adaptec::freesubchannel(sub);
     }
     pub fn set_sub_flag(sub: u32, on: u32) {
-        crate::scsi_adaptec::scsi_adaptec_fn_019914(sub, on, 0, 0);
+        crate::scsi_adaptec::scsi_adaptec_fn_019914(sub, on);
     }
     pub fn request_done(req: u32) {
         crate::scsi_glue::scsi_glue_fn_022b00(req);

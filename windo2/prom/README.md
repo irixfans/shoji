@@ -120,22 +120,38 @@ The stock g capture is a 2.8 GB trace; keep its first 1.6 million records. `tool
 either capture; a few of the requests of omitted installers come from the shared delay and read helpers and are listed by
 hand in the divergence files.
 
-Slice 3 is the integration slice: modules rebuilt on their own branches and merged here (30 of the 91). They are the
+Slice 3 is the integration slice: modules rebuilt on their own branches and merged here (38 of the 91). They are the
 cache routines of the R5000, R4x00, R46xx and RM7000, the MACE PCI bridge, the three program loaders and the ARCS loader,
 the flash writer, the reset, power-off and halt handlers, the exception reports, the audio chime, the SCSI glue, command
-layer, disk and tape drivers, the volume header and tape directory filesystems, the network stack and loaders, the menu
-items, the install-drive choice, the text prompts, the date command and the clock, the boot variable check, and a few
-libc pieces. With the first two slices that makes 82 rebuilt. Not rebuilt: the monitor's commands, the hardware inventory,
-the password check, the MACE Ethernet driver, the SCSI controller driver and the start-system path. The three request
-comparisons matched stock before the date and clock was rebuilt: 528,793 requests to the first `Option? ` on console=d, 609,387 to the idle menu on
-console=g (screendump identical), and 221,704 on the R5000 offering, which has its own list, `divergences-r5.txt`.
-The boot variable check is called from the start-up. On console=d its build makes the same 528,793 requests and 477 serial bytes
-as a build of trunk without it; the RAM stores differ first at a jump target in the copied image, since the new code moves
-functions.
+layer, disk and tape drivers, the Adaptec controller driver, the volume header and tape directory filesystems, the network
+stack and loaders, the MACE Ethernet driver, the menu items, the install-drive choice, the text prompts, the date command
+and the clock, the boot variable check, the password commands and prompt, the command monitor with its memory, environment
+and hardware inventory commands, Start System with boot, single and go, and a few libc pieces. With the first two slices
+that makes 90 of the 91 rebuilt; the 91st is an older copy of the platform file that nothing calls. One stub is left
+inside a rebuilt module: private vector 1 in the environment commands, whose source table the build cannot copy.
+The three request comparisons match stock with no skip windows: 1,117,965 requests to the first `Option? ` on console=d,
+1,198,559 to the idle menu on console=g (screendump identical), and 338,799 on the R5000 offering, which has its own list,
+`divergences-r5.txt`. The divergence lists hold only the declared RAM differences.
+The boot variable check is called from the start-up. The start-up's last call reads the clock and drops the result, as
+SGI's does; the comparison caught it missing once the clock was rebuilt.
+The password check runs when a menu item is chosen. On console=d, `dlg.sh` plays Install System Software against stock with no
+password, with one seeded (`SEED`, `CLEAR_INPUT=1`) and with the bypass jumper on; the consoles matched when the check landed,
+and the Install screen with Esc still matches now that the Ethernet installer is rebuilt. The monitor with `hinv` matches too.
 `tools/run/` holds the scripts that pack, capture and compare (`run-d.sh`, `run-g.sh`, `run-r5.sh`, `dlg.sh` for a
-console dialogue); they read the scratch, build and QEMU paths from `M5_RUN`, `M5_BUILD`, `M5_ORIGAMI`, `M5_QEMU` and
-`M5_QEMU_R5K`. `divergences*.txt` carry by-hand lines for stock's SCSI attach code, which calls the PCI configuration
-routines; drop them when the SCSI controller driver is rebuilt.
+console dialogue, `mon-dialogues.sh` for the command monitor, `mem-dialogues.sh` for its memory commands and
+`boot-dialogues.sh` for Start System, boot, single and go); they read the scratch, build and QEMU paths from `M5_RUN`,
+`M5_BUILD`, `M5_ORIGAMI`, `M5_QEMU` and `M5_QEMU_R5K`.
 
 The stock capture (`scenario.py ... --ram --tb --stop-text 'Option? '`, limit 40 million records) takes about four
 minutes for the rebuilt image and two for the stock one. Host tests: `windo2/toolchain/test.sh firmware`.
+
+The Adaptec SCSI driver (`scsi-adaptec`) is in slice 3, with the PCI scan that calls it, so the boot's stock requests from
+the PCI scan on are compared like any other.
+
+The routines the boot never runs (negotiation, abort, request sense) are checked one by one against the stock ones under
+Unicorn: build with `--features fixture`, then run `firmware/tests/record/adaptec_compare.py` in the toolchain container (the
+spec has the commands):
+
+```sh
+SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh windo2/toolchain/build.sh firmware mips-r5000-none OUT fixture
+```

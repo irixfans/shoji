@@ -1,0 +1,13 @@
+# hinv: stock 4.18 ranges of the hinv command, its tree printer and the memory descriptor helpers (module hinv).
+# START END ITEM [note]; the format is address-map.d/memory.txt's.
+0x8103f830 0x8103f8b4 hinv::target::hinv_fn_03f830
+0x8103f8b4 0x8103f954 ~hinv::target::hinv_fn_03f8b4
+0x8103f954 0x8103faf8 ~hinv::target::hinv_fn_03f954
+0x8103fb00 0x8103fc50 hinv::target::hinv_command
+0x8103fc50 0x8103fe44 ~hinv::target::print_component_data
+0x8103fe44 0x810401b8 ~hinv::target::print_component_raw
+0x810401b8 0x81040778 ~hinv::target::hinv_print_summary
+0x81040778 0x81040808 hinv::target::hinv_fn_040778
+0x810455d0 0x81045644 ~hinv::target::hinv_fn_0455d0
+0x81045644 0x810456e4 hinv::target::hinv_fn_045644
+0x810456e4 0x81045730 ~hinv::target::hinv_fn_0456e4

@@ -408,7 +408,7 @@ pub fn run_diagnostics() -> u32 {
     let mut rc = 0;
     let mut reached_cd = false;
     if cd != 0 {
-        let path = crate::hinv::hinv_fn_0456e4(cd, 0, 0, 0) as usize as *mut u8;
+        let path = crate::hinv::hinv_fn_0456e4(cd) as usize as *mut u8;
         set_center_mode_on();
         unsafe { printf_with_newline_handling(text(CHECKING_FOR_CD), path) };
         crate::libc_string_mem::strcpy(command.as_mut_ptr(), path);

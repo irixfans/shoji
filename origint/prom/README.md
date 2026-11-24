@@ -76,6 +76,11 @@ Rules a rebuilt function lives by, each learned from a divergence:
 - SGI's frame size, padded if need be: SGI's callees read stack words nobody wrote.
 - SGI's instruction count where code runs after the Hub counter starts and before a timed wait.
 - Calls to other functions go through `extern` `fn_<offset>`, never by a Rust path across packages.
+- Overflow code that can run after the PROM copies itself to RAM must sit below flash `0xdde00`, the end of the copy
+  (`tools/ovf_layout.py` places it and fails the build when it cannot). `pre_copy.txt` lists the functions seen only
+  before the copy, which may use the tail above it; `tools/precopy.py` regenerates it from a stock capture.
+- The PROM sums its image after the copy and stops unless the sum is zero modulo 256, so `overlay.py` sets one byte
+  of an unused cleared word. `COPY_CHECK=1 tools/trial.sh` also checks that the RAM copy equals the image.
 
 Regenerating the code file: `promkit unpack` the image, then
 `promkit code PROM.json --segment ip27prom --hand functions.txt --exact --executed executed.txt --out ip27prom.code.json`.
