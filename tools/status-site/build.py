@@ -12,11 +12,13 @@ OUT = pathlib.Path(sys.argv[2])
 MACHINES = [
     ("Origin 200", "origint", "origin200", "OrigiNT"),
     ("Origin 2000", "origint", "origin2000", "OrigiNT"),
+    ("Origin 300", "ip35", "origin300", "OrigiNT (IP35)"),
+    ("Octane", "octane", "octane", "OrigiNT (IP30), emulator only"),
     ("Indy", "windy", "indy", "Windy"),
     ("O2", "windo2", "o2", "windo2"),
     ("O2 PROM rebuild", "prom", "", "PROM"),
 ]
-NOTEBOOKS = ["origint", "windy", "windo2", "prom", "shared"]
+NOTEBOOKS = ["origint", "windy", "windo2", "ip35", "octane", "prom", "shared"]
 
 def git(*a):
     return subprocess.run(["git", "-C", str(REPO), *a], check=True, capture_output=True).stdout

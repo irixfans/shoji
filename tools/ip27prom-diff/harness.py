@@ -528,7 +528,7 @@ def rebuilt_offsets(elf_path):
         secs = _overlay().sections(f.read())
     for name, _, _ in secs:
         if ".fn_" in name:
-            out.add(int(name.rsplit("fn_", 1)[1], 16))
+            out.add(int(name.rsplit("fn_", 1)[1].split(".")[0], 16))
     return out
 
 

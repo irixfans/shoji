@@ -55,6 +55,18 @@ class Overlay(unittest.TestCase):
         self.assertEqual(out[0x24:0x28], bytes(4))
         self.assertEqual(out[0xdde00:0xdde0c], b"\x44" * 12)
 
+    def test_a_second_piece_is_written_with_no_jump_of_its_own(self):
+        stock = bytes([0xaa]) * 0xdddd0
+        rc, out = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001fcdde00, b"\x44" * 12),
+                                    (".text.ovf.fn_00020.post", 0xc00000001fc00030, b"\x55" * 8)], stock)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x20:0x24], struct.pack(">I", 2 << 26 | 0xfcdde00 >> 2))
+        self.assertEqual(out[0x30:0x38], b"\x55" * 8)
+
+    def test_a_second_piece_without_a_first_is_refused(self):
+        rc, _ = self.run_overlay([(".text.ovf.fn_00020.post", 0xc00000001fc00030, b"\x55" * 8)])
+        self.assertEqual(rc, 1)
+
     def test_a_function_that_does_not_fit_is_refused(self):
         rc, _ = self.run_overlay([(".text.fn_00020", 0xc00000001fc00020, b"\x33" * 12)])
         self.assertEqual(rc, 1)

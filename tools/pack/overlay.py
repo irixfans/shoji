@@ -7,7 +7,8 @@ STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the r
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
 stock function's whole range is cleared to zero words first, then ours is written at the start, and ours
 must fit. A `.text.ovf.fn_<offset>` section is a function that did not fit: it sits in the flash tail and a
-jump written at SGI's address (the rest of the range cleared) enters it. Other loadable sections (`.rodata*`) are written at their address's flash offset (its low 20
+jump written at SGI's address (the rest of the range cleared) enters it; one that continues in a second piece
+(`.text.ovf.fn_<offset>.<word>`) has no jump of its own for that piece. Other loadable sections (`.rodata*`) are written at their address's flash offset (its low 20
 bits). OUT.bin is the stock payload with those changes; it grows (erased bytes) only to reach the flash tail. A report of what was replaced
 goes to stdout, and OUT.bin.ovf lists the flash ranges of overflow functions with the offset of
 the function each stands for. Nothing of SGI's is read except STOCK.bin.
@@ -102,8 +103,10 @@ def main(argv):
             # Larger than SGI's function: ours sits in free flash (the tail, or the cleared remains of
             # rebuilt functions) and a jump at SGI's address enters it. Written after everything else.
             fn = "fn_" + name.rsplit("fn_", 1)[1]
-            if fn not in sizes:
+            if fn.split(".")[0] not in sizes:
                 errors.append("%s: no such function in the list" % name)
+            elif "." in fn:
+                later.append((name, fn, addr, data))
             elif sizes[fn][1] < 8:
                 errors.append("%s: SGI's function has no room for the jump" % name)
             elif flash + len(data) > TAIL_END:
@@ -136,19 +139,27 @@ def main(argv):
                 written.append((flash, flash + len(data)))
         else:
             errors.append("%s: not a section the overlay places" % name)
+    entered = {fn for _, fn, _, _ in later if "." not in fn}
     for name, fn, addr, data in later:
-        off, size = sizes[fn]
-        stock[off:off + size] = bytes(size)
-        cleared.append((off, off + size))
+        if "." in fn and fn.split(".")[0] not in entered:
+            errors.append("%s: no first piece of %s" % (name, fn.split(".")[0]))
+        elif "." not in fn:
+            off, size = sizes[fn]
+            stock[off:off + size] = bytes(size)
+            cleared.append((off, off + size))
     for name, fn, addr, data in later:
-        off, size = sizes[fn]
+        off, size = sizes[fn.split(".")[0]]
         flash = addr & FLASH_MASK
-        stock[off:off + 4] = struct.pack(">I", 2 << 26 | (addr & 0x0FFFFFFF) >> 2)
+        if "." in fn:       # a second piece: no jump at SGI's address, it is entered from the first piece
+            replaced.append((fn, len(data), None))
+        else:
+            stock[off:off + 4] = struct.pack(">I", 2 << 26 | (addr & 0x0FFFFFFF) >> 2)
+            replaced.append((fn, len(data), size))
+            written.append((off, off + 8))
         grow(stock, flash + len(data))
         stock[flash:flash + len(data)] = data
-        replaced.append((fn, len(data), size))
         overflow.append((flash, flash + len(data), off))
-        written += [(off, off + 8), (flash, flash + len(data))]
+        written.append((flash, flash + len(data)))
     for e in errors:
         print("overlay: " + e, file=sys.stderr)
     if errors:
