@@ -14,5 +14,5 @@ path = "src/main.rs"
 test = false
 
 [features]
-# Keeps every routine of the Adaptec driver a symbol, so the fixture can enter each one.
+# Keeps every routine of the Adaptec driver and of the second platform-file copy a symbol, so the comparisons can enter each one.
 fixture = []

@@ -6,7 +6,7 @@
 0x81040ae0 0x81040d28 fw_memmove                                    # assembly, instruction for instruction
 0x81040d28 0x81040dc4 fw_memset_zero                                # assembly, instruction for instruction
 0x81040dc4 0x81040edc ~libc_string_mem::memcpy_words # not run
-0x81045fe0 0x81046014 ~libc_string_mem::to_upper_via_table
+0x81045fe0 0x81046014 libc_string_mem::to_upper_via_table  a call, not inlined: each call costs the time the flash model measures
 0x81046014 0x810460c0 libc_string_mem::strcasecmp
 0x810460c0 0x8104619c libc_string_mem::strncasecmp
 0x810461a0 0x8104629c ~libc_string_mem::libc_string_mem_fn_0461a0 # not run, not rebuilt: graphics console

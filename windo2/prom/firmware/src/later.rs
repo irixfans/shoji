@@ -17,12 +17,6 @@ pub mod env_private {
     }
 }
 
-pub mod trap_vectors {
-    later! {
-        reset_exception_state();
-    }
-}
-
 pub mod libc_endian_cksum {
     later! {
         unlisted_return_stub_04100c(a: u32, b: u32, c: u32, d: u32) -> u32;

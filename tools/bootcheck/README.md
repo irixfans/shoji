@@ -25,6 +25,10 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `o2-ntdll` | O2 under devarc: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
 | `o2-desktop` | O2 under the NT ARC stage (`STAGE=ntarc` only): the stage reads the disk, `gbe.sys` and `macekbd.sys` give the logon dialog and the desktop | QEMU O2 branches |
 
+- `BOOT_SCREEN="S1 S2 ..." boot CHECK` also takes a screendump of the HAL's boot text at each of those seconds (`boot-S.ppm`; `.png` on the Indy), for
+  the Origin 200 on its RAD4 and the Indy on Newport. A HAL built with its `stop-test` feature (`FEATURES=stop-test sh origint/build.sh hal`, passed as `boot`'s second argument)
+  bug-checks when the video driver has taken the display (the Origin's 15 s of clock ticks after, so a mode set has happened), which shows the blue STOP screen; the check then fails, as it should.
+  `DISPLAY_MODE="1024 768 32 60"` starts `rad4.sys` in another mode.
 - `bootcheck verify CHECK --log SERIAL.LOG --shot NAME=IMAGE` compares one boot with a check file;
   `bootcheck hash IMAGE x,y,w,h` prints the digest to put in one; `bootcheck gate CHECK SHOT` prints a screen's
   crop and digest as the run script waits for it; `bootcheck png` converts a screenshot.

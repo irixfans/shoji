@@ -244,6 +244,35 @@ pub fn unexpected_exception() {
     sys::panic_text(MSG_UNEXPECTED);
 }
 
+/// Stock 0x8101839c: run the handler the exception's cause selects. A cause code other than 0 calls that
+/// fault table entry; code 0 is an interrupt (except in a cache error) and calls the interrupt table's entry
+/// for each pending line the Status mask lets through, highest first. The handlers' results are or-ed.
+#[cfg(target_arch = "mips")]
+pub extern "C" fn decode_exception_cause() -> u32 {
+    let rec = record(sys::current_cpu());
+    let cause = r32(rec + CAUSE);
+    let code = (cause & EXC_MASK) >> 2;
+    let call = |entry: u32| -> u32 {
+        let handler: extern "C" fn() -> u32 = unsafe { core::mem::transmute(entry as usize) };
+        handler()
+    };
+    if code != 0 {
+        return call(r32(table_entry(sys::fault_table(), code)));
+    }
+    if r32(rec + CODE) == 5 {
+        return 0;
+    }
+    let pending = (cause >> 8) & 0xff;
+    let enabled = (r32(rec + STATUS) >> 8) & 0xff;
+    let mut result = 0;
+    for line in (0..INT_ENTRIES).rev() {
+        if pending >> line & 1 != 0 && enabled >> line & 1 != 0 {
+            result |= call(r32(table_entry(sys::int_table(), line)));
+        }
+    }
+    result
+}
+
 /// Stock 0x81018d70: report the exception of the CPU the caller runs on.
 pub fn report_current_exception() {
     report_exception(sys::current_cpu());

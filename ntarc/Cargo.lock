@@ -3,7 +3,27 @@
 version = 4
 
 [[package]]
+name = "bridge"
+version = "0.0.0"
+dependencies = [
+ "hub",
+ "mips-cpu",
+ "mmio",
+]
+
+[[package]]
+name = "hal-display"
+version = "0.0.0"
+
+[[package]]
 name = "hpc3"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "hub"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -28,6 +48,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "newport"
+version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
+]
+
+[[package]]
 name = "ntarc"
 version = "0.0.0"
 
@@ -35,11 +63,23 @@ version = "0.0.0"
 name = "ntarc-stage"
 version = "0.0.0"
 dependencies = [
+ "bridge",
  "hpc3",
+ "hub",
  "m48t35",
  "mmio",
+ "newport",
  "ntarc",
+ "rad4",
  "wd33c93",
+]
+
+[[package]]
+name = "rad4"
+version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
 ]
 
 [[package]]

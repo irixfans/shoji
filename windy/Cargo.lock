@@ -98,6 +98,7 @@ dependencies = [
  "ds1386",
  "eeprom",
  "hal-common",
+ "hal-display",
  "hpc3",
  "ioc2",
  "ip22hw",
@@ -111,6 +112,10 @@ dependencies = [
 
 [[package]]
 name = "hal-common"
+version = "0.0.0"
+
+[[package]]
+name = "hal-display"
 version = "0.0.0"
 
 [[package]]
@@ -204,6 +209,7 @@ dependencies = [
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "hal-display",
  "mmio",
 ]
 

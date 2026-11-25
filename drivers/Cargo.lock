@@ -96,6 +96,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "hal-display"
+version = "0.0.0"
+
+[[package]]
 name = "hpc3"
 version = "0.0.0"
 dependencies = [
@@ -230,6 +234,7 @@ version = "0.0.0"
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "hal-display",
  "mmio",
 ]
 
@@ -315,6 +320,10 @@ dependencies = [
 [[package]]
 name = "rad4"
 version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
+]
 
 [[package]]
 name = "rad4-drv"

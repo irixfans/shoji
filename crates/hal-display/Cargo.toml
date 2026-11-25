@@ -1,0 +1,12 @@
+[package]
+name = "hal-display"
+version = "0.0.0"
+edition = "2021"
+description = "The HAL's boot text console over a small per-head backend trait, the generic linear frame buffer head, and the loader block's display node and font"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# A synthetic font for the backends' tests.
+fixture = []

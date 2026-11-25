@@ -56,6 +56,8 @@ pub fn ctype_flags(c: i32) -> u32 {
 
 /// Case-folds an upper-case letter through the swap table; anything else is
 /// returned unchanged. (The stock name says upper; the table maps upper to lower.)
+// Stays a call as in SGI's: resetenv's flash timing depends on the instruction count of the compares.
+#[inline(never)]
 pub fn to_upper_via_table(c: i32) -> i32 {
     if ctype_flags(c) & 1 != 0 { CTYPE[(c + 0x102) as usize] as i32 } else { c }
 }

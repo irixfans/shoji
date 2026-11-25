@@ -5,4 +5,8 @@ edition = "2021"
 description = "Newport graphics (Indy, Indigo2): the REX3 host interface, VC2, XMAP9 and the colour map, and the 8-bit colour-index display driver logic"
 
 [dependencies]
+hal-display = { path = "../hal-display" }
 mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+hal-display = { path = "../hal-display", features = ["fixture"] }

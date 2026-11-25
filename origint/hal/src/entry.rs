@@ -110,6 +110,13 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     {
         TICKS += 1;
     }
+    #[cfg(feature = "stop-test")]
+    if crate::exports::STOP_TICKS != 0 && pcr().Number == 0 {
+        crate::exports::STOP_TICKS += 1;
+        if crate::exports::STOP_TICKS >= crate::exports::STOP_AFTER_TICKS {
+            crate::exports::stop_test_bug_check();
+        }
+    }
     #[cfg(feature = "tick-log")]
     {
         if let Some(u) = s.uart {

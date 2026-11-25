@@ -28,6 +28,8 @@ SECTIONS {
   .tail 0x81070020 : AT(0x8105fff0) { LONG(0x81000000) LONG(0) LONG(0) }
 
   /* Zeroed at entry, not part of the segment. */
+  /* The CPU record and register frame, where SGI's are: the report prints the addresses. */
+  .gpda 0x81061838 (NOLOAD) : { KEEP(*(.gpda)) }
   .exc_save 0x81061d20 (NOLOAD) : { KEEP(*(.exc_save)) }
   /* Statics too big to fit below .exc_save: the display record. */
   .bss.late 0x81061d28 (NOLOAD) : { *(.bss.late) }
@@ -40,5 +42,7 @@ ASSERT(ADDR(.text.cacheops) + SIZEOF(.text.cacheops) <= 0x81006a50, "cache routi
 ASSERT(ADDR(.text) + SIZEOF(.text) <= 0x81048e70, "code runs past the first chunk")
 ASSERT(ADDR(.rodata) + SIZEOF(.rodata) <= 0x81054100, "read-only data runs past its chunk")
 ASSERT(ADDR(.data) + SIZEOF(.data) <= 0x8105ffe0, "initialised data runs past its chunk")
+ASSERT(ADDR(.gpda) + SIZEOF(.gpda) <= 0x81061d20, "the exception record runs into the save word")
+ASSERT(ADDR(.bss) + SIZEOF(.bss) <= 0x81061838, "RAM statics run into the exception record")
 ASSERT(ADDR(.bss) + SIZEOF(.bss) <= 0x81072120, "RAM statics run into the heap's fixed addresses")
 ASSERT(ADDR(.bss.late) + SIZEOF(.bss.late) <= 0x81072120, "late RAM statics run into the heap's fixed addresses")

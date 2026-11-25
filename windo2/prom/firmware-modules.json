@@ -7065,7 +7065,7 @@
   {
    "id": "ip32-alt-copy",
    "title": "Second copy of the platform file (IP32.c)",
-   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it; its strings carry IP32.c where the live copy says IP32k.c. Inferred dead code.",
+   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it and nothing refers to its flash table; its strings carry IP32.c where the live copy says IP32k.c. Dead code.",
    "ranges": [
     [
      "0x81022c40",
@@ -7308,8 +7308,8 @@
     "power-off-reset"
    ],
    "devices": [],
-   "slice": "none",
-   "spec": null
+   "slice": "3",
+   "spec": "specs/spec-fw-ip32-alt-copy.md"
   },
   {
    "id": "timeout-timer",

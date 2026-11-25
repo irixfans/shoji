@@ -1,6 +1,7 @@
 //! The IOC3 (device 2 on the Origin 200 Bridge): its byte-wide SuperIO window and interrupt registers,
 //! relative to the card's memory BAR0, and the polled UART the HAL uses as console and debugger port
-//! (design 4.10). The divisor is not programmed: the UART clock is not known, so the firmware's rate stands.
+//! (design 4.10). The console keeps the divisor the firmware set, since the UART clock is not known; `set_baud`
+//! programs one for `ioc3ser.sys`.
 #![no_std]
 
 use mmio::Io;

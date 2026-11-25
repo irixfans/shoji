@@ -6,3 +6,11 @@ description = "PsiTech RAD4 (PLX 9060 bus interface, RGB561 RAMDAC, 8 MiB frame 
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+hal-display = { path = "../hal-display" }
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+hal-display = { path = "../hal-display", features = ["fixture"] }
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }

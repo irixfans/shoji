@@ -120,14 +120,16 @@ The stock g capture is a 2.8 GB trace; keep its first 1.6 million records. `tool
 either capture; a few of the requests of omitted installers come from the shared delay and read helpers and are listed by
 hand in the divergence files.
 
-Slice 3 is the integration slice: modules rebuilt on their own branches and merged here (38 of the 91). They are the
+Slice 3 is the integration slice: modules rebuilt on their own branches and merged here (39 of the 91). They are the
 cache routines of the R5000, R4x00, R46xx and RM7000, the MACE PCI bridge, the three program loaders and the ARCS loader,
 the flash writer, the reset, power-off and halt handlers, the exception reports, the audio chime, the SCSI glue, command
 layer, disk and tape drivers, the Adaptec controller driver, the volume header and tape directory filesystems, the network
 stack and loaders, the MACE Ethernet driver, the menu items, the install-drive choice, the text prompts, the date command
 and the clock, the boot variable check, the password commands and prompt, the command monitor with its memory, environment
 and hardware inventory commands, Start System with boot, single and go, and a few libc pieces. With the first two slices
-that makes 90 of the 91 rebuilt; the 91st is an older copy of the platform file that nothing calls. One stub is left
+that makes 91 of the 91 rebuilt. The 91st is an older copy of the platform file that nothing calls, so it is not in the image: the
+`fixture` build keeps its routines and `tests/record/ip32_alt_copy_compare.py` checks them against SGI's under Unicorn (12,800 scenarios,
+no difference; see `spec-fw-ip32-alt-copy.md`). One stub is left
 inside a rebuilt module: private vector 1 in the environment commands, whose source table the build cannot copy.
 The three request comparisons match stock with no skip windows: 1,117,965 requests to the first `Option? ` on console=d,
 1,198,559 to the idle menu on console=g (screendump identical), and 338,799 on the R5000 offering, which has its own list,

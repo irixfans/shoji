@@ -10,9 +10,13 @@ tick-log = []
 # One line on the UART per bus, DMA and interrupt export call, for the guest tests.
 trace = []
 spike-model = ["bridge/spike-model", "ioc3/spike-model"]
+# Bug-check 15 s of clock ticks after a video driver takes the display, to see the STOP screen on the head. Off in every shipped build.
+stop-test = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
+hal-display = { path = "../../crates/hal-display" }
+rad4 = { path = "../../crates/rad4" }
 mmio = { path = "../../crates/mmio" }
 mips-cpu = { path = "../../crates/mips-cpu" }
 hub = { path = "../../crates/hub" }

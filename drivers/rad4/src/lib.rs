@@ -108,6 +108,17 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     1
 }
 
+/// For a bug check: back to the mode the stage left, which the HAL's text screen draws in. The HAL clears the screen itself.
+unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    let d = ext(e);
+    if d.mode as usize != rad4::BOOT_MODE {
+        d.mode = rad4::BOOT_MODE as u32;
+        rad4::program_mode(d, &MODES[rad4::BOOT_MODE], DEFAULT_SYNC);
+    }
+    rad4::open_mask(d);
+    1
+}
+
 fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION, index: u32) {
     let mode = &MODES[index as usize];
     m.Length = size_of::<vp::VIDEO_MODE_INFORMATION>() as u32;
@@ -252,6 +263,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
     hw.HwFindAdapter = Some(find_adapter);
     hw.HwInitialize = Some(initialize);
     hw.HwInterrupt = None;
+    hw.HwResetHw = Some(reset_hw);
     hw.HwStartIO = Some(start_io);
     hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;
     vp::VideoPortInitialize(driver, registry, &mut hw, ptr::null_mut())

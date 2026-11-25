@@ -28,4 +28,11 @@
 0x8101830c 0x81018314 =               empty hook
 0x810242b8 0x81024440 ~traps::install the stubs copied to the vectors and the parameter block's handler words
 0x81017d2c 0x81017dcc ~traps::install the vector stubs
-0x810175c0 0x81017d2c -               exception handlers not rebuilt: the general and TLB-miss handlers stop in halt
+0x810175c0 0x810176b8 exception_general,exception_xtlb_miss,exception_cache_error  the general, extended-TLB and cache-error entries; not run except the general one's TLB-miss path
+0x810176b8 0x81017ab4 exception_utlb  the user TLB-miss entry, and the context save all four entries share
+0x81017ab8 0x81017d2c exception_context_restore  not run: every exception the boot takes ends in the panic
+0x81017dd0 0x81017dd8 -               a branch to itself
+0x81018314 0x8101831c =               empty routine
+0x81018320 0x8101836c ~exception_report::sys::target::reset_exception_state  runs on the way to the panic
+0x8101836c 0x8101839c ~flash_write::ext::set_nofault  stores the record's jump-buffer word; the flash writer does it through that item
+0x8101839c 0x81018514 exception_report::decode_exception_cause

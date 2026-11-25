@@ -14,11 +14,14 @@ const FRAME_BYTES: usize = 0x2e8;
 const RECORD_MAGIC: u32 = 0xad_acab;
 const RECORD_NO_OWNER: u32 = u32::MAX;
 
+#[repr(C)]
 pub struct ExceptionRecord {
     pub words: [u32; RECORD_WORDS],
     pub frame: [u8; FRAME_BYTES],
 }
 
+/// At SGI's address: the report prints it, and the vector code reaches the record through it.
+#[unsafe(link_section = ".gpda")]
 pub static EXCEPTION_RECORD: Global<ExceptionRecord> =
     Global::new(ExceptionRecord { words: [0; RECORD_WORDS], frame: [0; FRAME_BYTES] });
 
@@ -29,6 +32,7 @@ const BOOT_CPU: u32 = 0;
 /// the ids it hands out, the default stack and frame, and the magic word.
 pub fn init_exception_tables() {
     noop_exception_hook();
+    crate::exception_report::init_tables();
     let r = EXCEPTION_RECORD.get();
     let frame = r.frame.as_ptr() as u32;
     let w = &mut r.words;

@@ -4,8 +4,12 @@
 //! display node's configuration data.
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 pub mod cmap;
 pub mod config;
+pub mod display;
 pub mod rex3;
 pub mod vc2;
 pub mod xmap9;

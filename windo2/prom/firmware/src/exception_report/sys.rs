@@ -46,6 +46,10 @@ mod target {
     use crate::rt::Global;
     use crate::trap_vectors::EXCEPTION_RECORD;
 
+    /// The record words reset clears: byte offsets 0x4c and 0x34.
+    const JMP_BUF_WORD: usize = 0x13;
+    const DEPTH_WORD: usize = 0xd;
+
     static FAULT: Global<[u32; 32]> = Global::new([0; 32]);
     static INT: Global<[u32; 8]> = Global::new([0; 8]);
     static CACHE: Global<[u32; 3]> = Global::new([0; 3]);
@@ -145,8 +149,13 @@ mod target {
         loop {}
     }
 
-    /// Stock's exception-state reset is not rebuilt yet, so this stops the machine where it is called.
+    /// Stock 0x81018320: forget the exception being reported, stop the time-out timer and clear the CPU's saved
+    /// jump buffer and nesting count.
     pub fn reset_exception_state() {
-        crate::later::trap_vectors::reset_exception_state()
+        clear_current();
+        crate::timeout_timer::timeout_clear();
+        let words = &mut EXCEPTION_RECORD.get().words;
+        words[JMP_BUF_WORD] = 0;
+        words[DEPTH_WORD] = 0;
     }
 }

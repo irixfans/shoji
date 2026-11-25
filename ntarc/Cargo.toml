@@ -7,7 +7,7 @@ description = "The NT ARC stage as firmware for one machine: ip27 is the Origin 
 
 [features]
 # Exactly one machine.
-ip27 = ["dep:m48t35", "dep:mmio"]
+ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4"]
 # The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
 ip35 = ["dep:m48t35", "dep:mmio"]
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
@@ -17,7 +17,7 @@ o2 = []
 # The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
 ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio"]
 # With ip22: a display controller node for the Newport the iris run has (not headless).
-newport = []
+newport = ["dep:newport"]
 # With o2: the AIC-7880 sequencer's command phase fills the data FIFO before SCSIEN is set, which QEMU's
 # model needs and the part does not.
 aic-fifo-first = []
@@ -32,6 +32,10 @@ m48t35 = { path = "../crates/m48t35", optional = true }
 mmio = { path = "../crates/mmio", default-features = false, optional = true }
 hpc3 = { path = "../crates/hpc3", optional = true }
 wd33c93 = { path = "../crates/wd33c93", optional = true }
+newport = { path = "../crates/newport", optional = true }
+bridge = { path = "../crates/bridge", optional = true }
+hub = { path = "../crates/hub", optional = true }
+rad4 = { path = "../crates/rad4", optional = true }
 
 [[bin]]
 name = "ntarc-stage"

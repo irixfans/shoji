@@ -11,17 +11,19 @@ configuration data: a version 1 block with the REX3 base, size, depth and XMAP9 
 **Hardware.** Newport on the Indy. The REX3 base is `0x1f0f0000`. The code cites REX3 specifications 3.1 and 3.13,
 and VC2 and XMAP9 specification 3.1. Unsure: which Newport board revision the code was checked against.
 
-**Consumer.** `drivers/newport`, which builds `newport.sys`, a VideoPort miniport.
+**Boot text.** `display` is Newport as a `hal_display::Head`: a block fill per cell, then a stipple row per scan line, and a screen-to-screen copy to scroll. The Indy's HAL draws its blue boot text through it ([design](../../docs/designs/hal-boot-display.md)).
+
+**Consumers.** `drivers/newport`, which builds `newport.sys`, a VideoPort miniport, and the Indy's HAL (`windy/hal`).
 
 **Sources.** The REX3, VC2 and XMAP9 specifications, read as published manuals.
 
 Chips reading repository: the commit the windy design pins (`07d75a13`). The pages were not re-read for this README.
 
-**Build and test.** The crate has no tests of its own. Its code runs under the host tests of `ip22hw`
+**Build and test.** `display` has three tests of its own. The rest of the code runs under the host tests of `ip22hw`
 (`tests_newport.rs`):
 
 ```sh
-tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p ip22hw
+tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p ip22hw -p newport
 ```
 
 Run it after `tools/build image`, in a new empty directory for `WORK`.

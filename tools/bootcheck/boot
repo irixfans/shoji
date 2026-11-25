@@ -31,6 +31,7 @@
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
 #   STAGE  devarc (the default) or ntarc: the product ARC stage instead of devarc, with no RAM disk, for the
 #          Origin, Indy and o2-desktop checks. It reads the disk through the ISP1040, the WD33C93A or the AIC-7880.
+#   BOOT_SCREEN  space-separated seconds: also take a screendump of the boot text at each (boot-SECONDS.ppm, .png on the Indy)
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
@@ -126,7 +127,7 @@ elif [ $port = origint ]; then
   if [ "$display" = rad4 ]; then
     # RAD4 in place of the VGA fixture: its miniport takes jazzg364.sys's place and starts at 1280 x 1024, 32 bits
     cp "$BUILD/drivers/rad4.sys" "$out/"
-    disk_env=(DISPLAY_SYS=/o/rad4.sys "DISPLAY_MODE=1280 1024 32 60" KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
+    disk_env=(DISPLAY_SYS=/o/rad4.sys "DISPLAY_MODE=${DISPLAY_MODE:-1280 1024 32 60}" KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   fi
   if [ -n "$serial" ]; then
     # ioc3ser.sys takes serial.sys's place, so the Serial service stays on; the pattern files go to D:
@@ -227,6 +228,7 @@ elif [ $port = origint ]; then
   gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
   shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
   keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+  for t in ${BOOT_SCREEN:-}; do shots="$t:$out/boot-$t.ppm,$shots"; done
   QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
     DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_RAMDISK=$([ $stage = ntarc ] && echo - || echo "$out/disk/ramdisk.img") \
@@ -238,6 +240,14 @@ else
   secs=420
   cad="ps2 key ctrl down;ps2 key alt down;ps2 key delete down;wait 1;ps2 key delete up;ps2 key alt up;ps2 key ctrl up"
   keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter;wait 150;shot $out/desktop.png"
+  after=150
+  if [ -n "${BOOT_SCREEN:-}" ]; then
+    # the monitor's clock starts at the first time; each later one waits the difference, and the keys keep their 150 s
+    prev= pre=
+    for t in $BOOT_SCREEN; do pre="${pre}${prev:+wait $((t - prev));}shot $out/boot-$t.png;"; prev=$t; done
+    after=${BOOT_SCREEN%% *}
+    keys="${pre}wait $((150 - prev));$keys"
+  fi
   if [ $check = indy-restart ]; then
     # Ctrl+Esc opens the Start menu, U picks Shut Down, Alt+R the restart choice, Enter answers Yes; the second boot
     # is given 150 s to reach its logon screen, as the first is
@@ -245,7 +255,7 @@ else
     keys="$keys;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 3;shot $out/start-menu.png;ps2 type u;wait 5;ps2 key alt down;ps2 type r;ps2 key alt up;wait 2;shot $out/shutdown-dialog.png;ps2 enter"
     keys="$keys;wait 150;shot $out/restart-logon.png;$cad;wait 12;shot $out/restart-logon-dialog.png;ps2 enter;wait 150;shot $out/restart-desktop.png"
   fi
-  DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=150 DEVARC_MON="$keys" DEVARC_UNTIL="" \
+  DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="" \
     sh "$repo/windy/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
   shotargs="--shot logon-dialog=$out/logon-dialog.png --shot desktop=$out/desktop.png"
   [ $check != indy-restart ] || shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png"

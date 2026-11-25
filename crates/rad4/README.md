@@ -15,6 +15,8 @@ The PsiTech RAD4 display card: the mode table (13 modes, 32 bits a pixel), the t
 - The PLX 9060 and IBM RGB561 data sheets, as the crate's header cites them.
 - PsiTech's owner's guide, release 1.3, from the Library cache, for the Origin 200 and Origin 2000 slot rules.
 
-**Build and test.** `tools/build -w DIR check` runs the 11 host tests.
+**Boot text.** `display` is the board as a boot text head: the display node's data (`SGI-RAD4`, the frame buffer's address in the Hub's I/O space and the mode), the frame buffer as a `hal_display::linear::Surface`, and `IoBus`, which lets the firmware stage run `start` through the KX window. The Origin 200's HAL draws its blue boot text through it ([design](../../docs/designs/hal-boot-display.md)); `BOOT_MODE` is the mode the stage programs and `rad4.sys` returns to for a bug check.
+
+**Build and test.** `tools/build -w DIR check` runs the 14 host tests.
 
 **Design and notes.** [OrigiNT design](../../docs/designs/origint-nt-platform.md), sections 4.8 and 5.5. Notebook: [origint](../../docs/notebooks/origint.md), 2026-11-24.

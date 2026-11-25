@@ -1,5 +1,6 @@
 //! The OEM font osloader leaves in memory: a Windows FNT resource (version 2 or 3), fixed pitch,
-//! up to 8 pixels wide. Glyph rows are copied out because the loader's memory is reused.
+//! up to 8 pixels wide. Glyph rows are copied out because the loader's memory is reused. The font
+//! is Microsoft's `vgaoem.fon` from the NT CD; no glyph data is in this repository.
 
 const MAX_HEIGHT: usize = 16;
 
@@ -51,8 +52,9 @@ impl<'a> Font<'a> {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// A synthetic FNT and glyph storage for tests here and in the backends' crates.
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture {
     use super::*;
     use std::vec;
     use std::vec::Vec;
@@ -78,6 +80,13 @@ pub(crate) mod tests {
         }
         b
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::{fnt, rows};
+    use super::*;
+    use std::vec;
 
     #[test]
     fn glyph_rows_come_from_the_character_table() {

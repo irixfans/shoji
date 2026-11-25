@@ -7,9 +7,12 @@ description = "Windy halwindy.dll for the SGI Indy (IP24) and Indigo2 (IP22), R4
 [features]
 # bring-up build: a line per clock tick and per interrupt, and test handlers behind five vectors
 selftest = []
+# Bug-check when a video driver takes the display, to see the STOP screen on the head. Off in every shipped build.
+stop-test = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
+hal-display = { path = "../../crates/hal-display" }
 ip22hw = { path = "../../crates/ip22hw" }
 hpc3 = { path = "../../crates/hpc3" }
 newport = { path = "../../crates/newport" }

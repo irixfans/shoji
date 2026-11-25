@@ -6,6 +6,7 @@
 use core::arch::global_asm;
 
 use crate::cpu::cache_wb_inval;
+pub use crate::exception_vectors::{exception_cache_error, exception_general, exception_utlb, exception_xtlb_miss};
 use crate::regs::*;
 use crate::hw::*;
 
@@ -61,8 +62,7 @@ global_asm!(
         lui     $26, %hi(exception_save)
         addiu   $26, $26, %lo(exception_save)
         sw      $1, 0($26)
-        lui     $26, %hi(exception_xtlb_miss)
-        addiu   $26, $26, %lo(exception_xtlb_miss)
+        la      $26, exception_xtlb_miss
         jalr    $27, $26
         nop
         eret
@@ -72,8 +72,8 @@ global_asm!(
         lui     $26, %hi(exception_save)
         addiu   $26, $26, %lo(exception_save)
         sw      $1, 0($26)
-        lui     $26, %hi(exception_cache_error)
-        lw      $26, %lo(exception_cache_error)($26)
+        lui     $26, %hi({cache_vec})
+        lw      $26, %lo({cache_vec})($26)
         jalr    $27, $26
         nop
         eret
@@ -82,35 +82,17 @@ global_asm!(
     "#,
     spb_ge = const SPB_GE_VECTOR,
     spb_utlb = const SPB_UTLB_VECTOR,
+    cache_vec = sym CACHE_ERROR_VECTOR,
 );
+
+/// The address the cache-error stub jumps to: the handler's uncached alias, set by `install`.
+pub static CACHE_ERROR_VECTOR: crate::rt::Global<u32> = crate::rt::Global::new(0);
 
 /// Where a stub leaves the register it borrows. It sits where SGI's does, because the stubs
 /// carry its address and are compared as RAM contents.
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".exc_save")]
 pub static exception_save: crate::rt::Global<[u32; 2]> = crate::rt::Global::new([0; 2]);
-
-/// The handler for exceptions nothing has taken over: not rebuilt yet, so the
-/// machine stops where it is visible.
-#[unsafe(no_mangle)]
-pub extern "C" fn exception_xtlb_miss() {
-    crate::halt();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn exception_cache_error() {
-    crate::halt();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn exception_general() {
-    crate::halt();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn exception_utlb() {
-    crate::halt();
-}
 
 fn copy_stub(start: &'static u32, end: &'static u32, to: u32) {
     let mut src = start as *const u32;
@@ -126,6 +108,7 @@ fn copy_stub(start: &'static u32, end: &'static u32, to: u32) {
 /// Copy the stubs to the vectors, point the block's handler words at the
 /// firmware's handlers and flush both from the data cache.
 pub fn install() {
+    *CACHE_ERROR_VECTOR.get() = exception_cache_error as usize as u32 | KSEG1;
     unsafe {
         copy_stub(&vector_utlb, &vector_utlb_end, VECTOR_UTLB);
         copy_stub(&vector_xtlb, &vector_xtlb_end, VECTOR_XTLB);

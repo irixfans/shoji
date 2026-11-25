@@ -12,13 +12,10 @@ pub mod bootvars;
 pub mod bus;
 pub mod cache;
 pub mod clock;
-pub mod console;
 pub mod fault;
-pub mod font;
 pub mod init;
 pub mod irq;
 pub mod isr;
-pub mod loader;
 pub mod reset;
 pub mod selftest;
 

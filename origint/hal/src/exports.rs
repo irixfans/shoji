@@ -8,6 +8,8 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
 use crate::{clock, console, dma, entry, irq, reset, rtc};
+use hal_display::{font, loader, Console};
+use hal_display::linear::Linear;
 use mips_cpu::wired;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
@@ -21,6 +23,9 @@ const STATUS_SUCCESS: i32 = 0;
 /// `ORIG`: the bug check for a HAL export that is not built yet. Parameter 1 is its ordinal.
 const STUB_BUGCHECK: u32 = HAL_BUGCHECK;
 const WHY_NOT_INITIALISED: u32 = 0x100;
+/// A `stop-test` build's bug check, to see the STOP screen.
+#[cfg(feature = "stop-test")]
+const WHY_STOP_TEST: u32 = 0x101;
 const MDL_IO_PAGE_READ: i16 = 0x40;
 
 /// One line on the UART per call of the exports that matter for bringing a driver up (feature `trace`).
@@ -70,9 +75,19 @@ pub struct State {
     /// Physical address of the IOC3's memory BAR0 in the Bridge window.
     ioc3_bar: Option<u64>,
     reset_display: *mut c_void,
+    /// The boot text on the machine's display, when the loader's tree describes one this HAL has a head for.
+    screen: Option<Screen>,
+    /// False while a video driver has the display; the next text takes it back.
+    hal_owns_display: bool,
 }
 
+type Screen = Console<'static, Linear<rad4::display::Framebuffer<Mmio>>>;
+
 static mut STATE: Option<State> = None;
+/// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
+static mut GLYPHS: font::Rows = [[0; 16]; 256];
+/// The console's character cells: 24 KB of zeroes in the image's bss, not on the kernel stack.
+static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
 
 pub fn state_opt() -> Option<&'static mut State> {
     unsafe { (*(&raw mut STATE)).as_mut() }
@@ -245,14 +260,39 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 uart: ph.uart,
                 ioc3_bar: ph.uart.map(|u| u - ioc3::UART_A),
                 reset_display: core::ptr::null_mut(),
+                screen: open_screen(loader_block as u32),
+                hal_owns_display: true,
             });
+            let line = crate::banner::format(&ph.banner);
+            if let Some(c) = st().screen.as_mut() {
+                c.write(line.bytes());
+            }
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
-                console::put_str(&mut b, u, crate::banner::format(&ph.banner).bytes());
+                console::put_str(&mut b, u, line.bytes());
             }
         }
     }
     TRUE
+}
+
+/// The boot text head the loader's display controller names, when this HAL has one for it and the loader gave a font.
+unsafe fn open_screen(block: u32) -> Option<Screen> {
+    let mem = |a: u32| *(a as *const u8);
+    let (mut ident, mut cfg) = ([0u8; 16], [0u8; 128]);
+    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut cfg)?;
+    if &ident[..i] != rad4::display::IDENTIFIER.as_bytes() {
+        return None;
+    }
+    let d = rad4::display::Config::parse_list(&cfg[..n])?;
+    let at = loader::font_address(&mem, block);
+    if at == 0 {
+        return None;
+    }
+    // the resource's own size field, capped
+    let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    Console::new(rad4::display::head(Mmio, &d), font, &mut *(&raw mut CELLS)).ok()
 }
 
 #[no_mangle]
@@ -797,19 +837,35 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Text goes to the head the loader described, if any, and always to the UART.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
-    if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
-        console::put_str(&mut Mmio, u, cstr(s));
+    if let Some(state) = (*(&raw mut STATE)).as_mut() {
+        if let Some(c) = state.screen.as_mut() {
+            if !state.hal_owns_display {
+                state.hal_owns_display = true;
+                if !state.reset_display.is_null() {
+                    let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
+                    let (cols, rows) = c.size();
+                    reset(cols, rows);
+                }
+                let _ = c.reclaim();
+            }
+            c.write(cstr(s));
+        }
+        if let Some(u) = state.uart {
+            console::put_str(&mut Mmio, u, cstr(s));
+        }
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
-    *w = 80;
-    *h = 25;
-    *col = 0;
-    *row = 0;
+    let (cols, rows, c, r) = match state_opt().and_then(|s| s.screen.as_ref()) {
+        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        None => (80, 25, 0, 0),
+    };
+    (*w, *h, *col, *row) = (cols, rows, c, r);
 }
 
 #[no_mangle]
@@ -818,6 +874,23 @@ pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
+    st().hal_owns_display = false;
+    // not at once: win32k sets its mode after this call, and a STOP must show the HAL taking back a changed mode
+    #[cfg(feature = "stop-test")]
+    {
+        STOP_TICKS = 1;
+    }
+}
+
+/// A `stop-test` build's clock ticks since the video port took the display (0: not yet), counted by the clock
+/// interrupt, which bug-checks at `STOP_AFTER_TICKS`.
+#[cfg(feature = "stop-test")]
+pub static mut STOP_TICKS: u32 = 0;
+#[cfg(feature = "stop-test")]
+pub const STOP_AFTER_TICKS: u32 = 1500;
+#[cfg(feature = "stop-test")]
+pub fn stop_test_bug_check() -> ! {
+    bug_check(HAL_BUGCHECK, WHY_STOP_TEST, 0, 0, 0)
 }
 
 #[no_mangle]

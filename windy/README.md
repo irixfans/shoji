@@ -48,7 +48,7 @@ drives the run by the clock, since the console is silent once Win32 starts.
 To see the screen, build the layer with `FEATURES=,newport` and set `DEVARC_SHOT=file.png`:
 iris runs with `--ci` and saves its screen, where the HAL's `HalDisplayString` text appears white on
 blue (the font comes from the loader block and the display node from the layer's tree; with no node
-the HAL is serial-only).
+or one the HAL has no head for, it is serial-only).
 
 ## What milestone 1 covers
 
@@ -82,9 +82,8 @@ its ordinal as parameter 1: adapters and map registers, environment variables, I
 has no cache routines for, or an R4000SC or R4400SC whose loader gave no secondary cache size (the
 size is not in Config), stops phase 0 the same way, with the cause in parameter 1.
 
-Not built yet: the Newport text path for `HalDisplayString` (it needs the OEM font from the loader
-block and REX3 stipple drawing), the cache error routine's logging, EISA, and the boot-variable
-page.
+Not built yet: the cache error routine's logging and EISA. `HalDisplayString` draws on Newport through
+the shared boot console ([design](../docs/designs/hal-boot-display.md)).
 
 ## Checking the clock and interrupts on iris
 

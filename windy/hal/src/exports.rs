@@ -7,8 +7,8 @@ use crate::fault::{self, Outcome, Probe};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use crate::isr::{self, Stats};
-use crate::console::Console;
-use crate::{banner, bootvars, bus, clock, irq, loader, reset};
+use crate::{banner, bootvars, bus, clock, irq, reset};
+use hal_display::{font, loader, Console};
 use core::arch::global_asm;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
@@ -52,7 +52,7 @@ struct State {
     stats: Stats,
     count_hz: u32,
     reset_display: *mut c_void,
-    console: Option<Console<'static, ip22hw::window::Rex3Window<Mmio>>>,
+    console: Option<Console<'static, newport::display::Display<ip22hw::window::Rex3Window<Mmio>>>>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
     /// Physical address and size of the boot-variable page the ARC stage named, if it did.
@@ -61,7 +61,9 @@ struct State {
 
 static mut STATE: Option<State> = None;
 /// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
-static mut GLYPHS: crate::font::Rows = [[0; 16]; 256];
+static mut GLYPHS: font::Rows = [[0; 16]; 256];
+/// The console's character cells: 24 KB of zeroes in the image's bss, not on the kernel stack.
+static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
 static mut PERF: PerfCounter = PerfCounter::new();
 static mut CLOCK: clock::Clock = clock::Clock::new();
 static mut BOOT_ENV: Env = Env::new();
@@ -324,11 +326,14 @@ unsafe fn boot_vars_page(block: u32) -> Option<(u32, u32)> {
     bootvars::page_of(&data[..n])
 }
 
-/// Newport text, when the loader's tree has a display controller and the loader gave a font.
-unsafe fn open_console(block: u32) -> Option<Console<'static, ip22hw::window::Rex3Window<Mmio>>> {
+/// Newport text, when the loader's tree has a Newport display controller and the loader gave a font.
+unsafe fn open_console(block: u32) -> Option<Console<'static, newport::display::Display<ip22hw::window::Rex3Window<Mmio>>>> {
     let mem = |a: u32| *(a as *const u8);
-    let mut cfg = [0u8; 128];
-    let n = loader::display_data(&mem, block, &mut cfg)?;
+    let (mut ident, mut cfg) = ([0u8; 16], [0u8; 128]);
+    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut cfg)?;
+    if &ident[..i] != newport::display::IDENTIFIER.as_bytes() {
+        return None;
+    }
     let d = newport::config::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
     let font = loader::font_address(&mem, block);
     if font == 0 {
@@ -336,8 +341,9 @@ unsafe fn open_console(block: u32) -> Option<Console<'static, ip22hw::window::Re
     }
     // the resource's own size field, capped
     let size = ((font + 2) as *const u32).read_unaligned().min(0x4000) as usize;
-    let font = crate::font::Font::parse(core::slice::from_raw_parts(font as *const u8, size), &mut *(&raw mut GLYPHS))?;
-    Console::new(ip22hw::window::Rex3Window(Mmio), font, d.width, d.height).ok()
+    let font = font::Font::parse(core::slice::from_raw_parts(font as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    let head = newport::display::Display::new(ip22hw::window::Rex3Window(Mmio), d.width, d.height);
+    Console::new(head, font, &mut *(&raw mut CELLS)).ok()
 }
 
 #[no_mangle]
@@ -780,6 +786,8 @@ pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
     st().hal_owns_display = false;
+    #[cfg(feature = "stop-test")]
+    bug_check(HAL_BUGCHECK, 0x101, 0, 0, 0);
 }
 
 #[no_mangle]

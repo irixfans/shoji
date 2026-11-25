@@ -596,7 +596,6 @@ fn boot() -> ! {
         pr("Hub on the other node numbered 1\n");
     }
 
-    const RAD4_VENDOR: u16 = 0x12d1;
     let slots = probe_slots();
     let mut mask = 0u32;
     for (d, s) in slots.iter().enumerate() {
@@ -609,7 +608,7 @@ fn boot() -> ! {
     // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display;
     // a RAD4's 16 MiB BAR2 does not fit a device window, so the HAL places that card
     for (d, s) in slots.iter().enumerate() {
-        if s.present && s.class >> 16 == 3 && s.vendor != RAD4_VENDOR {
+        if s.present && s.class >> 16 == 3 && s.vendor != rad4::VENDOR {
             unsafe {
                 bridge32(cfg(d as u32, 0x10), 0x0c00_0000);
                 bridge32(cfg(d as u32, 0x18), 0x0c40_0000);
@@ -617,6 +616,11 @@ fn boot() -> ! {
             }
         }
     }
+
+    #[cfg(not(feature = "origin2000"))]
+    let rad4 = bring_up_rad4(&slots, mask);
+    #[cfg(feature = "origin2000")]
+    let rad4 = None;
 
     // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
     let mut found: [(usize, u32, u8, [u8; 28], u32, u32); 8] = [(0, 0, 0, [0; 28], 0, 0); 8];
@@ -682,7 +686,7 @@ fn boot() -> ! {
         ],
         nfixed: 4,
     };
-    build_tree(st, &found[..nfound], mask);
+    build_tree(st, &found[..nfound], mask, rad4);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -710,9 +714,32 @@ fn boot() -> ! {
     loop {}
 }
 
+/// The RAD4 as a PROM leaves its console display: BAR2 in the Bridge's large range behind Hub big window 1 (the
+/// HAL's own placement, so it keeps it), BAR0 behind the slot's device window, and the boot mode programmed by the
+/// miniport's register sequence. Returns what the display node carries.
+#[cfg(not(feature = "origin2000"))]
+fn bring_up_rad4(slots: &[Slot; 8], mask: u32) -> Option<rad4::display::Config> {
+    /// A megabyte of PCI memory for the bus interface registers, clear of the ISPs'.
+    const BAR0_PCI: u32 = 0x1060_0000;
+    let d = slots.iter().position(|s| s.present && s.vendor == rad4::VENDOR && s.device == rad4::DEVICE)? as u32;
+    let mut io = mmio::Mmio;
+    let found = bridge::pci::Slots { widget: (BRIDGE_PHYS >> 24) as u8, present: mask as u8, skip: None, ioc3_device: IOC3_DEV as u8, ioc3_pin: 3 };
+    let big = bridge::pci::plan_big(&mut io, &found).filter(|b| b.slot == d)?;
+    unsafe {
+        bridge32(cfg(d, 0x10), BAR0_PCI);
+        bridge32(0x200 + 8 * d, 0x1000 | (BAR0_PCI >> 20));
+        bridge32(cfg(d, 0x04), 0x6);
+    }
+    let mut bus = rad4::display::IoBus { io, bar0: u64::from(BRIDGE_PHYS) + u64::from(bridge::pci::window_offset(d as usize)), bar2: big.io_page };
+    let mode = &rad4::MODES[rad4::BOOT_MODE];
+    rad4::start(&mut bus, mode, rad4::DEFAULT_SYNC);
+    ntarc::p!("RAD4 in slot {}: {}x{}, frame buffer at I/O address {:#x}\n", d, mode.width, mode.height, big.io_page);
+    Some(rad4::display::Config::for_mode(big.io_page as u32, rad4::BOOT_MODE))
+}
+
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32) {
+fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, rad4: Option<rad4::display::Config>) {
     let t = &mut st.tree;
     let cfg = platform_config(slot_mask);
     let (ic, dc) = cache_keys();
@@ -737,7 +764,12 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let n = resource_list(&mut res, &[(1, [0xc262_0178, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
     t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART", &res[..n]).expect("tree");
-    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    if let Some(c) = rad4 {
+        let mut disp = [0u8; 56];
+        let d = resource_list(&mut disp, &[], &c.words());
+        t.add(Some(pci), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
+    }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;

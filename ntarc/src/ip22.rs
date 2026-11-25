@@ -713,6 +713,6 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     {
         let mut disp = [0u8; 60];
         let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES]);
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, "Newport", &disp[..d]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, newport::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

@@ -9,6 +9,7 @@
 extern crate std;
 #[cfg(test)]
 mod tests;
+pub mod display;
 
 pub const VENDOR: u16 = 0x12d1;
 pub const DEVICE: u16 = 0x0104;
@@ -80,6 +81,9 @@ pub const MODES: [Mode; 13] = [
     m(1920, 1080, 75, [591, 111, 8, 43], [1125, 45, 3, 3], [0xe6, 0x11]),
     m(1024, 1024, 60, [332, 76, 6, 14], [1064, 40, 4, 3], [0xa6, 0x14]),
 ];
+
+/// The mode the firmware stage programs and the HAL's text screen draws in: index 0, 1280x1024 at 60 Hz.
+pub const BOOT_MODE: usize = 0;
 
 impl Mode {
     pub const fn stride(&self) -> u32 {

@@ -1,5 +1,5 @@
-//! What the HAL reads from the loader block: the OEM font and the display controller's
-//! configuration data. `mem` reads one byte of the loader's memory at a KSEG0 address.
+//! What the HAL reads from the loader block: the OEM font and the display controller's identifier
+//! and configuration data. `mem` reads one byte of the loader's memory at a KSEG0 address.
 
 /// `LOADER_PARAMETER_BLOCK.ConfigurationRoot` and `.OemFontFile` (MIPS o32).
 const CONFIGURATION_ROOT: u32 = 0x30;
@@ -10,6 +10,8 @@ const SIBLING: u32 = 8;
 const CLASS: u32 = 0xc;
 const TYPE: u32 = 0x10;
 const DATA_LENGTH: u32 = 0x24;
+const IDENTIFIER_LENGTH: u32 = 0x28;
+const IDENTIFIER: u32 = 0x2c;
 const DATA: u32 = 0x30;
 const CONTROLLER_CLASS: u32 = 4;
 const DISPLAY_CONTROLLER: u32 = 19;
@@ -44,15 +46,30 @@ pub fn system_data(mem: &impl Fn(u32) -> u8, block: u32, out: &mut [u8]) -> Opti
     }
 }
 
-/// The first display controller's configuration data, copied into `out`; returns its length.
-pub fn display_data(mem: &impl Fn(u32) -> u8, block: u32, out: &mut [u8]) -> Option<usize> {
+/// A component's identifier, copied into `out` without a trailing NUL; returns its length.
+fn identifier_of(mem: &impl Fn(u32) -> u8, n: u32, out: &mut [u8]) -> usize {
+    let (len, at) = (word(mem, n + IDENTIFIER_LENGTH) as usize, word(mem, n + IDENTIFIER));
+    if at == 0 {
+        return 0;
+    }
+    let len = (0..len.min(out.len())).find(|&i| mem(at + i as u32) == 0).unwrap_or(len.min(out.len()));
+    for (i, b) in out[..len].iter_mut().enumerate() {
+        *b = mem(at + i as u32);
+    }
+    len
+}
+
+/// The first display controller: its identifier into `ident` and its configuration data into `data`;
+/// returns their lengths. A node with no data gives none.
+pub fn display_node(mem: &impl Fn(u32) -> u8, block: u32, ident: &mut [u8], data: &mut [u8]) -> Option<(usize, usize)> {
     let mut n = word(mem, block + CONFIGURATION_ROOT);
     for _ in 0..MAX_NODES {
         if n == 0 {
             return None;
         }
         if word(mem, n + CLASS) == CONTROLLER_CLASS && word(mem, n + TYPE) == DISPLAY_CONTROLLER {
-            return data_of(mem, n, out);
+            let d = data_of(mem, n, data)?;
+            return Some((identifier_of(mem, n, ident), d));
         }
         // pre-order: down if there is a child, else across, else up to the next sibling
         let mut next = word(mem, n + CHILD);
@@ -91,6 +108,9 @@ mod tests {
         put(&mut m, BASE + 0x300 + DATA_LENGTH, 4);
         put(&mut m, BASE + 0x300 + DATA, BASE + 0x400);
         put(&mut m, BASE + 0x400, 0x1234_5678);
+        put(&mut m, BASE + 0x300 + IDENTIFIER_LENGTH, 9);
+        put(&mut m, BASE + 0x300 + IDENTIFIER, BASE + 0x500);
+        m[0x500..0x509].copy_from_slice(b"SGI-RAD4\0");
         put(&mut m, BASE + OEM_FONT_FILE, BASE + 0x800);
         Tree(m)
     }
@@ -98,13 +118,23 @@ mod tests {
     struct Tree(std::vec::Vec<u8>);
 
     #[test]
-    fn the_display_node_is_found_past_its_sibling_and_its_data_copied() {
+    fn the_display_node_is_found_past_its_sibling_with_its_identifier_and_data_copied() {
         let m = tree();
         let mem = |a: u32| m.0[(a - BASE) as usize];
-        let mut out = [0u8; 16];
-        assert_eq!(display_data(&mem, BASE, &mut out), Some(4));
+        let (mut id, mut out) = ([0u8; 16], [0u8; 16]);
+        assert_eq!(display_node(&mem, BASE, &mut id, &mut out), Some((8, 4)));
+        assert_eq!(&id[..8], b"SGI-RAD4");
         assert_eq!(out[..4], 0x1234_5678u32.to_le_bytes());
         assert_eq!(font_address(&mem, BASE), BASE + 0x800);
+    }
+
+    #[test]
+    fn an_identifier_longer_than_the_buffer_is_cut() {
+        let m = tree();
+        let mem = |a: u32| m.0[(a - BASE) as usize];
+        let (mut id, mut out) = ([0u8; 4], [0u8; 16]);
+        assert_eq!(display_node(&mem, BASE, &mut id, &mut out), Some((4, 4)));
+        assert_eq!(&id, b"SGI-");
     }
 
     #[test]
@@ -127,11 +157,11 @@ mod tests {
         let mut m = tree();
         put(&mut m.0, BASE + 0x300 + TYPE, 21);
         let mem = |a: u32| m.0[(a - BASE) as usize];
-        assert_eq!(display_data(&mem, BASE, &mut [0u8; 16]), None);
+        assert_eq!(display_node(&mem, BASE, &mut [0u8; 16], &mut [0u8; 16]), None);
         let mut l = tree();
         put(&mut l.0, BASE + 0x300 + TYPE, 21);
         put(&mut l.0, BASE + 0x300 + SIBLING, BASE + 0x200);
         let mem = |a: u32| l.0[(a - BASE) as usize];
-        assert_eq!(display_data(&mem, BASE, &mut [0u8; 16]), None);
+        assert_eq!(display_node(&mem, BASE, &mut [0u8; 16], &mut [0u8; 16]), None);
     }
 }

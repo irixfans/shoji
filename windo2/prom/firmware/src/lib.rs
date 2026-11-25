@@ -21,6 +21,8 @@ pub mod start;
 #[cfg(target_arch = "mips")]
 pub mod traps;
 #[cfg(target_arch = "mips")]
+pub mod exception_vectors;
+#[cfg(target_arch = "mips")]
 pub mod cpu_regs_access;
 #[cfg(target_arch = "mips")]
 pub mod trap_vectors;
@@ -74,6 +76,9 @@ pub mod config_tree_core_regs;
 pub mod config_tree_core;
 #[cfg(any(target_arch = "mips", test))]
 pub mod config_ip32;
+pub mod ip32_alt_copy_regs;
+#[cfg(target_arch = "mips")]
+pub mod ip32_alt_copy;
 #[cfg(any(target_arch = "mips", test))]
 pub mod arcs_restart_block;
 #[cfg(any(target_arch = "mips", test))]
