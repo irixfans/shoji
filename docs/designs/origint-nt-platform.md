@@ -1,9 +1,11 @@
 # OrigiNT: the NT 4.0 platform layer for the SGI Origin 200, Origin 2000 and Onyx2 (IP27, R10000)
 
-Status: design, not implemented. It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
+Status: built and run on QEMU's `sgi-origami` branch, not on hardware. The Origin 200 and the one-node Origin 2000 reach the
+NT desktop, and the two-processor Origin 200 and two-node Origin 2000 pass 64 of 64 runs each ([Origin notebook](../notebooks/origint.md), 2026-11-24).
+It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
 toolchain, loops, install path and many HAL parts by reference. Revised after the [independent
 review](../research/review-origint-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
-drivers. Nothing was built or run for it. OrigiNT lives in the shoji repository. Names are placeholders.
+drivers. OrigiNT lives in the shoji repository. Names are placeholders.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification states it), **observed** (a
 shipped binary, capture or command run shows it), **software expectation** (a public driver or manual assumes it),
@@ -71,7 +73,7 @@ decide ([7](#7-what-qemu-s-origin-models-need), item 3). The same holds for the 
 | `0x0100_0000` I/O space | KX window | own node's Hub registers (`PI` at `+0`, `MD +0x200000`, `II +0x400000`, `NI +0x600000`); `PI_RT_COUNT` at `+0x30100` | software expectation; chips Hub page |
 | `widget << 24` I/O space | KX window for the HAL; one wired 16 MiB page for drivers | widget small window (16 MiB): the Bridge face at widget 8 on both machines, its registers, configuration space and device windows | software expectation; Origin 200 **observed** (console address) |
 
-Hub big windows are not used: PCI goes through Bridge device windows ([4.8](#4-8-pci-and-bus-address-translation)).
+Hub big windows carry one BAR, RAD4's BAR2; other PCI goes through Bridge device windows ([4.8](#4-8-pci-and-bus-address-translation)).
 
 A 32-bit kernel cannot form I/O-space addresses itself. KSEG1 is attribute 3 (uncached memory) and never reaches a widget
 (**observed**, spike: a KSEG1 read of the Bridge ID took a bus error). NT's 32-bit PTE is loaded with `lwu`, so every mapped
@@ -279,7 +281,7 @@ placement is unknown, and the choice rests on the model's composition and on Ope
 
 ### 4.8 PCI and bus address translation
 
-**PCI memory and I/O go through Bridge device windows, not the Hub big windows.** A device window is an address selector
+**PCI memory and I/O go through Bridge device windows, except a BAR too large for one (below).** A device window is an address selector
 (Bridge spec Table 42: `DEV_IO_MEM` and `DEV_OFF` per window register, 1 MiB granule, 2 MiB for devices 0 and 1) and lives
 inside the 16 MiB small window at `widget << 24` (`0x0800_0000` for widget 8), so no Hub table entry is involved. The PROM
 already programs them (spike: device 0 = `0x18001082`, memory mode, `DEV_OFF` `0x082`) and the model implements both modes
@@ -386,7 +388,10 @@ The IOC3 port is a 16550 with byte registers at stride 1 in the SuperIO window, 
 default stride (software expectation: windo2 4.4). Its `SerialController` ARC node declares an I/O-port resource, so it takes
 the [4.3(b)](#4-3-reaching-devices) route if `serial.sys` honours a returned address space (not verified). Whether the PIO
 path interrupts through `SIO_IR` bits 6 and 15 or only the SuperIO pin is **unknown** (IRIX uses a DMA ring: **observed**,
-chips). Verdict: stock `serial.sys`, untested. The debug port and console need only polled access and are the HAL's.
+chips). Verdict: `ioc3ser.sys` ([`drivers/ioc3ser`](../../drivers/ioc3ser)), a polled driver installed as `serial.sys`. On QEMU it moves a
+4 KiB file both ways over the Origin 200's COM1 ([shared notebook](../notebooks/shared.md), 2026-11-24). Stock `serial.sys` never touched the IOC3's
+UART in a 330 s trace there, so it was not used; the byte-lane cause is inferred. The Origin 2000 has not run it. The debug port and console need only
+polled access and are the HAL's.
 
 ### 5.4 Network
 
@@ -402,7 +407,7 @@ and are no longer needed for the Origin 200.
 
 ### 5.5 Display
 
-Headless is the default: `HalDisplayString` goes to the UART and a boot-start smoke driver reports over serial. With a PCI
+Headless is the default: `HalDisplayString` goes to the UART and a boot-start smoke driver reports over serial. When the stage's configuration tree has a RAD4 display controller, the HAL also paints the blue boot text on it ([the boot display design](hal-boot-display.md)). With a PCI
 display: `s3.sys` is out (it imports `VideoPortInt10` and `VideoPortScanRom`, an x86 BIOS call only NEC's HAL carries:
 **observed**); `cirrus.sys` imports no `Int10` but uses port, banked-memory and `VideoPortSetTrappedEmulatorPorts` calls
 (**observed**). **`vga.sys` is tried first, before any new miniport**: it is on the media, imports no `Int10`, only port,

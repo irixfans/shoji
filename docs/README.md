@@ -1,7 +1,9 @@
 # Documentation
 
+- [running.md](running.md): how to build and boot each machine that reaches the NT desktop, with `tools/build` and `tools/bootcheck`.
 - [plan.md](plan.md): the working plan for Windows NT 4.0 on SGI machines.
 - Designs, in [designs/](designs/):
+  - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware
   - [windo2-nt-platform.md](designs/windo2-nt-platform.md): O2 (IP32), R5000
   - [windy-nt-platform.md](designs/windy-nt-platform.md): Indy and Indigo2 (IP22, IP24)
   - [indy-firmware-handoff.md](designs/indy-firmware-handoff.md): the Indy PROM hook and what the ARC stage must provide
@@ -9,6 +11,7 @@
   - [origint-nt-platform.md](designs/origint-nt-platform.md): Origin 200, Origin 2000 and Onyx2 (IP27)
   - [ip35-nt-platform.md](designs/ip35-nt-platform.md): Origin 300 and 350, Tezro and the other IP35 machines
   - [octane-nt-platform.md](designs/octane-nt-platform.md): Octane and Octane2 (IP30)
+  - [hal-boot-display.md](designs/hal-boot-display.md): the HAL's blue boot text screen: the console, the per-head backend trait, the ARC display node
   - [big-iron-graphics.md](designs/big-iron-graphics.md): IMPACT, VPro and InfiniteReality display drivers and boot-display backends
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware

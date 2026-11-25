@@ -51,9 +51,8 @@ a shipped binary does as "established"; here that is **observed**, and what the 
 gr4's `devices/re4/2d-transactions.md` cites a later community revision of the same driver, which I did not fetch. Paths inside a tag are relative to that repository.
 
 What I did not read: the restricted source tree, the Library, any leaked Windows source or the WRK. gr4 carries a
-vendor-source submodule; I did not open it. No wording or table is copied from a repository page. The `hal-boot-display.md`
-design (the backend trait) was not on `origin/main` when this was written; section 3.3 states what a backend needs
-without the trait's names, and must be reconciled with it when it lands. I ran no guest and no emulator for this document.
+vendor-source submodule; I did not open it. No wording or table is copied from a repository page. The [boot display design](hal-boot-display.md)
+(the backend trait) landed after this one was written; its "what later heads need" table maps section 3.3 onto the trait's names. I ran no guest and no emulator for this document.
 
 ## 3. What every family needs
 

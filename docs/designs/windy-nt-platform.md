@@ -1,6 +1,6 @@
 # Windy: the NT 4.0 platform layer for the SGI Indy (IP24) and R4x00 Indigo2 (IP22)
 
-Status: design, not implemented. Revised after an [independent review](../research/review-windy-nt-platform.md).
+Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Revised after an [independent review](../research/review-windy-nt-platform.md).
 It is the IP22/IP24 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its toolchain, loops and patched-CD
 install (windo2 sections 1.2 and 5.2 to 5.6). Windy lives in the shoji repository; emulation on iris comes first. The boot chain
 is the [plan's](../plan.md): SGI's PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to
@@ -199,7 +199,7 @@ little-endian CPU are undocumented (unknown).
 `HalDisplayString` depends on no driver. The stock PROM initialises Newport for `console=g`; the display node carries mode and
 register base ([5.6](#56-the-configuration-tree)). The HAL draws with REX3 as Linux's console does: block draw for the
 background, then per glyph row a stipple write (`zpattern`, the row in the top byte) over an 8x16 cell, colours 0 to 15 through
-`colori` (software expectation). All REX3 stores are words. The font arrives through the loader block as windo2 3.9. Whether the
+`colori` (software expectation). All REX3 stores are words. The font arrives through the loader block as windo2 3.9. The console and the font parser are shared with the other HALs and REX3 is one backend under them ([the boot display design](hal-boot-display.md)). Whether the
 Indy 8-bit board variant needs different DCB writes: unknown.
 
 ### 4.8 Restart, RTC and NVRAM
@@ -355,9 +355,10 @@ HAL crate, shared with windo2 and OrigiNT.
 
 **`ip22hw`** (`crates/ip22hw`). Register access and the logic that must be host-testable, behind one `Backend` trait with three
 implementations: real MMIO (`global_asm!`), recording, and iris trace. Primitives are `read32`, `write32`, `mc32`, `dev8`, `sync`
-and a bus-error probe, with no lane or word-swap switch (the section 3 rules are fixed). It holds typed blocks for MC, HPC3,
-IOC, INT2/INT3, 8254, SCC, RTC, the 93C56 reader and a REX3 subset, and the logic: descriptor-chain builder, WD33C93A command
-layer, Seeq ring, RTC BCD and year pivot, cache-class decode, interrupt demultiplexer tables, REX3 text and band streams. The
+and a bus-error probe, with no lane or word-swap switch (the section 3 rules are fixed). The chip register blocks and their
+logic live in one crate per chip (`crates/mc`, `hpc3`, `ioc2`, `ds1386`, `eeprom`, `newport`, `seeq8003`, `wd33c93`; see the
+[crate table](../../README.md)). `ip22hw` keeps the `Hw` backends, the memory map, timer calibration, the adapters that let the chip
+crates see a `mmio::Block`, and the recorder their tests run over ([README](../../crates/ip22hw/README.md)). The
 layer, HAL and every miniport depend on it, so each chip has one implementation and one set of host tests.
 
 ## 7. Firmware

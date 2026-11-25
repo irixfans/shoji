@@ -1,6 +1,6 @@
 # windo2: the NT 4.0 platform layer for the SGI O2 (IP32, R5000)
 
-Status: design, not implemented. Revised after an independent
+Status: built and run on QEMU's O2 to the desktop, through the NT ARC stage with no devarc, not on hardware ([O2 notebook](../notebooks/windo2.md), 2026-11-24). Revised after an independent
 [review](../research/review-windo2-nt-platform.md); the revision has not been reviewed again. It turns the
 [research notes](../research/) and the [plan](../plan.md) into one buildable design for
 the HAL, the drivers needed to install NT and reach a desktop, and the install path. windo2 lives in the shoji repository.
@@ -299,6 +299,8 @@ bus-master enable in the command register if the firmware left any off.
 
 `HalDisplayString` carries the boot banner and the blue screen and must not depend on any driver.
 
+The shared console, the `Head` trait a GBE backend implements and the node-to-backend choice are in [the boot display design](hal-boot-display.md); the GBE head is not written yet.
+
 - **State and tiling.** The firmware leaves GBE running with the tile list in firmware-permanent memory, and the HAL reads
   mode, depth, tile list address and entry view from the display controller's configuration data
   ([6.2](#6-2-pinned-interface-contracts)); no node means serial only. Tiles are 64 KiB, 128 rows of 512 bytes, 512, 256 or
@@ -406,11 +408,9 @@ imports only `WIN32K.SYS` and matches the DDK sample under `src/video/displays/f
 the mapped linear buffer at 8, 16, 24 and 32 bpp and declines pointer shapes so the engine draws a software cursor
 (observed). windo2 ships no GDI driver.
 
-**Miniport.** Registers through the `Internal` bus at `0x16000000`. Modes 640x480 and 1024x768 at 8, 16 and 32 bpp, 8-bit
-palette through the colour registers; the mode the firmware left is the reset mode. For 32 bpp it reports the colour masks
-that make a little-endian store land as GBE wants (red mask `0x000000ff`, red at the lowest byte address), so GDI draws
-final pixels with no per-pixel swizzle (established for the format, inferred for the ordering; see the pixel-order unknown
-in 3.9).
+**Miniport.** Registers through the `Internal` bus at `0x16000000`. It offers one mode, the one the firmware left running, at
+8 bits a pixel, with the 8-bit colour map loaded through the colour registers. It does not program the timing or the pixel
+clock. The 16 and 32 bpp modes and their colour masks are not implemented ([`drivers/gbe/README.md`](../../drivers/gbe/README.md)).
 
 **Shadow buffer.** The engine draws into mapped video memory with a linear stride and GBE needs 64 KiB tiles; the two
 coincide only for a 512-pixel-wide 8-bit mode. So the miniport presents a linear shadow and a refresher copies it into the
@@ -425,9 +425,10 @@ tiles.
   see stale lines. It never writes the shadow, and writes tiles through KSEG1.
 - *Dirty bands.* Stock `framebuf.dll` reports nothing, so the refresher keeps a private copy in pool memory, compares the
   shadow against it in bands of 16 scan lines, and copies only changed bands to the tiles and the copy.
-- *Budget.* A full pass reads 3 MiB uncached at 1024x768x32. The refresher runs on a DPC timer at up to 15 Hz and starts
-  the next pass only after the last finishes, so a slow pass lowers the rate rather than starving the system. The cost on
-  hardware is unknown and measured at milestone 4.
+- *Budget.* The refresher runs on a 33 ms DPC timer. Each tick scans up to 16 bands from a cursor that wraps round the
+  screen and stops after pushing four changed ones; a band left over stays dirty for the next tick
+  ([`crates/gbe`](../../crates/gbe), [`drivers/gbe`](../../drivers/gbe)). With nothing changed, 1024x768 (48 bands) takes three
+  ticks, about 100 ms, to scan. The cost on hardware is unknown and measured at milestone 4.
 
 
 

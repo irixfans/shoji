@@ -28,8 +28,8 @@ Eight stock routines, a set of three handler tables, and the data the formatted 
 - **Register-dump flag**: one word at 0x81058a58, initially 1. Nonzero makes a report dump the saved registers.
 - **Current-exception word**: 0x81061824, cleared at the start of each report.
 
-Every entry starts out as the default handler. The Rust sets the entries in `init_tables()`; nothing calls it
-yet, because the trap set-up that would is not rebuilt.
+Every entry starts out as the default handler. The Rust sets the entries in `init_tables()`, which the trap
+set-up (`init_exception_tables`) calls.
 
 The per-CPU record is 0x200 bytes at 0x81061838 for the boot CPU (CPU 0 is the only one). The word offsets the
 reports use:
@@ -83,8 +83,38 @@ Run when a table entry is taken as an exception.
    with value 1. This does not return.
 3. Otherwise: report the exception (below), reset the exception state, and panic with `Unexpected exception`.
 
-The reset is stock's trap-vectors routine, which is not rebuilt. The Rust calls a stub that stops the machine
-where it is called.
+The reset (0x81018320) takes the report's current-exception word and the time-out timer back to idle and clears the
+record's jump-buffer and nesting words. It is `sys::reset_exception_state`.
+
+## The vector code and the dispatch (4.18 firmware, 0x810175c0 to 0x81017d2c and 0x8101839c)
+
+The four vector stubs at the bottom of RAM jump to four entries, which share one body (rebuilt in
+`exception_vectors.rs`; **established** by reading the instructions, **observed** by running a read and a write
+TLB miss on QEMU's `o2` against the stock PROM, see below).
+
+- **Entries**: general (kind 1), user TLB miss (2), extended TLB miss (4) and cache error (5). Each saves the
+  interrupted `ra`, the stub's saved `at` and `v0` into the record (offsets 0x3c, 0x08, 0x0c), puts its kind in
+  `v0` and falls into the body. The general entry first checks for a `break 1` at the exception address (one word
+  on from it in a branch delay slot), and when the parameter block names a debug hook (the word at 0x80001010 and
+  the hook word at +4 are both non-zero) jumps to the hook instead.
+- **Body**: saves the kind, EPC, Status, BadVAddr, Cause, `sp`, CacheErr and ErrorEPC into the record (a cache
+  error also sets Status bit 16). It takes the record's stack word (offset 0x44) as the stack, aligned down to 16
+  bytes, and when no exception is already being handled (the nesting word at 0x24 is not 1) sets that word and saves
+  the whole context into the frame the record points at: the 31 registers (with `k0` and `k1` marked 0xbad00bad and
+  0xbad11bad), HI and LO, the CP0 registers, the floating-point registers and control words when Status.CU1 is set,
+  and, outside the R4600, R4700, R5000, RM7000 and RM5200, the watch registers and XContext. On those five parts
+  stock stores the two watch words as zero into the **record** at 0x150 and 0x154, not into the frame (kept). It
+  then clears the interrupt-enable and exception-level bits of Status and calls the dispatch.
+- **Dispatch** (0x8101839c, `decode_exception_cause`): a cause code above 0 calls the fault table's entry for
+  it. Code 0 is an interrupt: except in a cache error, each line from 7 down to 0 that is both pending in Cause
+  and enabled in Status calls the interrupt table's entry, and the results are or-ed. The default entry never
+  returns: it reports and panics.
+- **Restore** (0x81017ab8): reloads the context from the frame in the reverse order, clears the nesting word, takes
+  EPC from the frame and returns through the `ra` the entry saved (not through `eret`; the stub's `eret` after the
+  call is never reached). Not run: nothing the boot does returns from an exception.
+
+The record and the frame sit at SGI's addresses (0x81061838 and 0x81061a38), which the report prints, so the
+linker script places them there.
 
 ## Report
 
@@ -171,6 +201,9 @@ never printed), the cause register (through `EXC`, with `CE` shifted down by 28)
   the frame area that follows the boot record, which is where the trap set-up already puts the frame. Reachable
   only if the frame pointer is zero, which the trap set-up does not leave.
 - The tables and the flag are Rust statics, initialised by `init_tables()`. Stock has them in the image.
+- On the vector code, the entry of the cache-error stub loads the handler's address from a word `traps::install`
+  sets (stock keeps the word at 0x810625b0 and sets it the same way), and the stack fallback the body uses when the
+  record names none is a Rust static holding the same top as the record's.
 - `read_fcr31` reads the register with an inline `cfc1`.
 - Strings are the stock bytes, copied as C strings.
 
@@ -201,4 +234,9 @@ and flag after each call. Making fill-all start at entry 0 fails it.
 - `reset_exception_state` and `cfc1`'s value on hardware. The FCR31 value in the recording is a fixed test
   value; the Rust reads the register.
 - Timing and the behaviour of the spin and ECC hook on hardware.
-- No boot exercises these routines yet. The first case that does will be the trap set-up rebuild.
+- The restore routine, the nested-exception path, the cache-error and extended-TLB entries and the interrupt
+  dispatch have not run. The general entry has: `dump -b 0xa0000000 0x40` (the second argument is read as an
+  address, 0x40, and loading from it takes a read TLB miss) and `fill -b -v 1 0x40#4` (a write TLB miss) print
+  the stock report and panic with `Unexpected exception`. The console is identical to stock's except the lines the
+  compiled code decides: the exception PC and RA, the saved registers, and the BD bit of Cause when the faulting
+  store sits in a delay slot. (QEMU `sgi-origami` `bee53b3eb8f`, console=d, R10000, stock image `11230c35...`.)

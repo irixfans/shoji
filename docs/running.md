@@ -1,0 +1,258 @@
+# Running the machines that reach the NT desktop
+
+This page says how to build and boot each machine in this tree that reaches the NT 4.0 desktop, with `tools/build` and
+`tools/bootcheck`. The facts come from the check files in [`tools/bootcheck/checks`](../tools/bootcheck/checks), the
+READMEs and the notebooks. Where a fact rests on one of those alone, the page says so, and what is unsure is marked.
+Every result is from an emulator. None of these machines has been run on real hardware.
+
+## What reaches the desktop
+
+| Machine | Checks | Emulator | Firmware path | Result |
+|---|---|---|---|---|
+| Indy (IP24) | `indy-desktop`, `indy-restart` | iris, branch `spike/indy-prom-hook` | the stock PROM with a hook, then the ARC stage | logon and desktop; a restart keeps a boot variable |
+| O2 (IP32) | `o2-desktop` | QEMU O2 branches, `738ace99c6e` or later | the ARC stage | logon and desktop |
+| Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage | logon and desktop, one and two processors |
+| Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
+| Origin 2000, one node (IP27) | `origin2000-desktop` | the same | the same | logon and desktop |
+| Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors |
+| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen) | the ARC stage | the Begin Logon screen, on one or two processors; no keyboard, no desktop |
+| Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage | logon and desktop, one processor |
+
+`origin300-stop7b` is the Origin 300 check that expects a kernel stop with `ql10wnt` switched off. `o2-ntdll` runs the O2
+under devarc up to its missing display driver, the step before `o2-desktop`.
+
+## Build and boot
+
+Build the checks' inputs once. `tools/build check` needs no kits. `NT_KITS=<mirror> tools/build images` builds the HALs
+and drivers and needs the NT 4.0 kits, which are not in this repository. `tools/bootcheck/stage-build WORK BUILD` builds
+each port's HAL, the drivers the checks install and the Indy restart check's test program, and copies them to `BUILD`.
+
+`tools/bootcheck/boot CHECK` then builds the disk, runs the machine and compares the serial console and screenshots with
+the check file. It reads these variables, all absolute paths:
+
+- `WORK`: a scratch directory for outputs and runs.
+- `BUILD`: the directory `stage-build` filled.
+- `INSTALLED`: a raw image of a Jazz-made NT 4.0 MIPS install, made by installing NT 4.0 on QEMU's `magnum` machine with
+  Microsoft's PROM (the shared notebook, 2026-11-22).
+- `NT_KITS`: the software mirror, for the NT 4.0 CD.
+- `IRIS`, `QEMU`, `QEMU_O2`: the emulator for each machine (below).
+- `STAGE`: `devarc` (the default) or `ntarc`. The ARC stage is the product route; devarc is the bootstrap.
+- `SECS`: caps the run length.
+
+The toolchain runs in the `localhost/shoji-kits` image by default (`TOOLCHAIN_IMAGE`). Leave `TMPDIR` unset for the
+container steps: it makes wine segfault. A check takes about eight minutes on the Origin, about ten for the O2, and the
+Indy desktop run is capped at 420 seconds (the restart check at 720).
+
+## Indy (IP24) on iris
+
+The checks are `indy-desktop` and `indy-restart`. Iris is the emulator. `IRIS` names the directory holding `iris` and
+`mkvh`, built from the `spike/indy-prom-hook` branch, which needs iris's `prom_patch` option.
+
+The firmware is SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), which loads the big-endian stub
+from the volume-header disk. The stub hands over to the ARC stage (the `ip22` front-end in [ntarc](../ntarc/README.md)).
+Without `STAGE=ntarc` the check runs under devarc. The notebook's ten runs used `STAGE=ntarc`, with the devarc directory
+empty on the disk.
+
+The disk is the Jazz-made install on the WD33C93A (`wd33c93.sys`, which the boot script names `wdhpc3`). The display is
+`newport.sys` at 1280 by 1024, 8 bits. The keyboard is the stock `i8042prt.sys` on the Indy's own 8042. Stock
+`serial.sys` is switched off, because it crashes on the Indy's Zilog controller.
+
+```sh
+STAGE=ntarc IRIS=/path/to/iris-dir WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot indy-desktop
+```
+
+It works: logon and the desktop, in ten of ten runs. In three of three runs, Start, Shut Down and Restart returns NT to logon
+and the desktop, and a boot variable NT set before the restart is still there after it.
+
+Not shown: the HAL's return to the PROM from NT (`SIN`); a one-bank Indy; the IP22 5.3 Rev E PROM; a CD at id 4; anything
+on hardware.
+
+Proof: the [Indy notebook](notebooks/windy.md), 2026-11-24. Screenshots: [desktop](notebooks/windy/indy-desktop-ntarc.png),
+[restart logon dialog](notebooks/windy/indy-restart-logon-dialog.png),
+[restart desktop](notebooks/windy/indy-restart-desktop.png). Boot logs:
+[ten desktop runs](notebooks/windy/indy-desktop-ntarc-10-boots.boot.txt),
+[one restart run](notebooks/windy/indy-restart-ntarc.boot.txt).
+
+## O2 (IP32)
+
+The check is `o2-desktop`, which needs `STAGE=ntarc`. `QEMU_O2` names the `qemu-system-mips64` binary built from the O2
+branches, `sgi-origami-o2-unified-20261122` at `738ace99c6e` or later.
+
+The firmware is the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)). The flash image is ours. It runs
+little-endian from reset, because QEMU's CPU is set `big-endian=off`, and the stage writes NT's boot variables into the
+PROM's environment segment in the boot flash. The stock PROM is not used. This is emulator-only. The rebuilt PROM is the
+route to hardware, and it is not shown yet.
+
+The disk is the Jazz-made install on the first AIC-7880, read by the stock `aic78xx.sys`. The display is `gbe.sys` and the
+keyboard `macekbd.sys`. The stage's AIC-7880 driver builds with `aic-fifo-first`, because QEMU's model refuses the stock
+command phase.
+
+```sh
+STAGE=ntarc QEMU_O2=/path/to/qemu-system-mips64 WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-desktop
+```
+
+It works: the logon dialog and the desktop, in four runs of about 520 seconds each, on a host at a load average of about
+230.
+
+Not shown: a run on a quiet host; the CD path (`setupldr`), since no CD was on the bus; the stage's AIC-7880 start (SCSI
+ID 7, no SEEPROM, a 32 ms selection timeout), which the ARC stage README rates as an approximation; anything on hardware.
+
+Proof: the [O2 notebook](notebooks/windo2.md), 2026-11-24. Screenshots:
+[logon dialog](notebooks/windo2/o2-desktop-ntarc-logon-dialog.png),
+[desktop](notebooks/windo2/o2-desktop-ntarc-desktop.png). Boot log:
+[o2-desktop-ntarc.boot.txt](notebooks/windo2/o2-desktop-ntarc.boot.txt).
+
+## Origin 200 (IP27)
+
+The checks are `origin200-desktop`, `origin200-mp-desktop`, `origin200-serial` and `origin200-net`. The emulator is QEMU's
+`sgi-origami` branch at `fcb8415d77e`, the commit the notebook records, named by `QEMU`.
+
+The firmware is devarc by default, or the ARC stage with `STAGE=ntarc` (no RAM disk). Either way the flash image is ours
+and runs little-endian through QEMU's byte-order setting (`x-cpu-byte-order little`, which `devarc/run-qemu.py` sets). The
+stock PROM is not used. This is emulator-only, and the route to hardware is open.
+
+The disk is the Jazz-made install on the ISP1040, read by the stock `ql10wnt.sys`. The keyboard is `ioc3kbd.sys`. The
+display is `rad4.sys` on a PsiTech RAD4 in slot 5 for `origin200-desktop` (1280 by 1024, 32 bits), and QEMU's VGA card
+with `originfb.sys` for the other checks. `origin200-serial` puts `ioc3ser.sys` in place of `serial.sys`, with the IOC3's
+port B as COM1. `origin200-net` puts `ioc3net.sys` in place of the Jazz adapter's driver.
+
+```sh
+tools/bootcheck/boot origin200-desktop
+STAGE=ntarc tools/bootcheck/boot origin200-desktop
+tools/bootcheck/boot origin200-mp-desktop          # two processors
+tools/bootcheck/boot origin200-serial
+```
+
+`origin200-net` needs an install that already has TCP/IP. Make it once, as the [bootcheck README](../tools/bootcheck/README.md)
+describes, and set `INSTALLED` to it. The check sends ten pings from NT to the host and ten from the host to NT.
+
+It works: the desktop on the RAD4 and on the VGA card, with one and with two processors. The notebook records 128 of 128
+passes for each multiprocessor check after its fixes (2026-11-24). Under `-accel tcg,thread=single` the Origin boots still
+stopped in 29 of 32 runs with 0x3B, so the checks use the default MTTCG. COM1 moved a 4 KiB file both ways at 9600 and at
+115200 baud. Ping got ten replies each way.
+
+Not shown: the station address (it comes from a `NetworkAddress` registry value; the chip's one-wire part is not read); TCP
+under load; multicast; the other 12 RAD4 modes.
+
+Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
+[RAD4 desktop](notebooks/origint/origin200-rad4-desktop.png),
+[ARC stage desktop](notebooks/origint/origin200-desktop-ntarc.png),
+[two processors, ARC stage](notebooks/origint/origin200-mp-desktop-ntarc.png),
+[ping](notebooks/origint/origin200-net-ping.png),
+[serial, after the copies](notebooks/shared/drivers/origin200-serial-done.png). Boot logs:
+[RAD4](notebooks/origint/origin200-rad4-desktop.boot.txt),
+[net](notebooks/origint/origin200-net.boot.txt),
+[serial](notebooks/shared/drivers/origin200-serial.boot.txt).
+
+## Origin 2000 (IP27)
+
+The checks are `origin2000-desktop` (one node) and `origin2000-mp2-desktop` (two nodes, one processor each, 256 MiB, NT's
+multiprocessor kernel). The emulator is QEMU's `origin2000` machine at `fcb8415d77e`, in the `origin2000-deskside` topology
+with the IO6G BaseIO. The firmware is as for the Origin 200, devarc or `STAGE=ntarc`. The disk is read by `ql10wnt.sys`.
+
+The display is QEMU's VGA card with `originfb.sys`. The keyboard is `ioc3kbd.sys`, on the IO6G.
+
+```sh
+tools/bootcheck/boot origin2000-desktop
+tools/bootcheck/boot origin2000-mp2-desktop
+```
+
+It works: the logon dialog and the desktop on one node and on two. The notebook records 128 of 128 passes for the two-node
+check after its fixes (2026-11-24).
+
+Not shown: the RAD4-KM in the XIO PCI carrier (the QEMU side is held, an earlier change); the serial and network drivers on this
+machine; memory on the second node, which NT does not get (the check's note says the kernel reports 64 MB).
+
+Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
+[one node, ARC stage](notebooks/origint/origin2000-desktop-ntarc.png),
+[two nodes](notebooks/origint/origin2000-mp2-patch-free.png),
+[two nodes, after the interrupt fix](notebooks/origint/origin2000-mp2-s8-fix-desktop.png). Boot logs:
+[two nodes](notebooks/origint/origin2000-mp2-patch-free.boot.txt),
+[one node, ARC stage](notebooks/origint/origin2000-desktop-ntarc.boot.txt).
+
+## Origin 300 (IP35)
+
+The checks are `origin300-logon`, `origin300-mp-logon` (two processors) and `origin300-stop7b`. The emulator is QEMU's
+`origin300` at `d48d8dabc8b`, with the IP35 byte-order restart (an earlier change) and the XBridge little-endian mode (an earlier change), both
+landed. The two logon checks also need held draft an earlier change, which wires head E's option slots to their interrupts. The
+notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked.
+
+The firmware is always the ARC stage, which the boot script forces for IP35. The stage writes the Bedrock's memory
+configuration before it touches RAM, and devarc's RAM disk cannot run here. The image is emulator-only.
+
+The disk is the Jazz-made install behind an ISP1040 option card in head E, read by `ql10wnt.sys`. `origin300-logon` puts
+QEMU's VGA card in head E's second slot with `originfb.sys`. The IOC3 is on head F, presented to NT as PCI bus 1 in the
+two-processor check; the one-processor logon check has no drivers on it.
+
+```sh
+tools/bootcheck/boot origin300-logon
+tools/bootcheck/boot origin300-mp-logon
+tools/bootcheck/boot origin300-stop7b
+```
+
+It works: NT starts, the HAL reports the Count rate (about 250 MHz), and the logon check reaches the Begin Logon screen with
+the Service Control Manager's box for the drivers the machine does not describe. With `ql10wnt` off, the kernel stops with
+0x7B and C0000034 (the boot device's ARC name has no driver), which is what `origin300-stop7b` expects.
+
+On two processors, `origin300-mp-logon` runs NT's multiprocessor kernel. The IOC3 is on PCI bus 1, where `ioc3kbd.sys` and
+`ioc3ser.sys` find it, and the serial loopback passes at 9600 and 115200 baud. The screen shows Begin Logon with no Service
+Control Manager box over it (notebook, 2026-11-24, later entry).
+
+Not shown: the desktop; a keyboard. The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there; the
+board's keyboard and mouse are USB devices on the Lucent OHCI at head F, and a polled OHCI driver is recorded in the design
+but not started. Device interrupts on the second processor are not enabled. On the base topology, without an earlier change,
+`ql10wnt` waits for an interrupt that never arrives.
+
+Proof: the [IP35 notebook](notebooks/ip35.md), 2026-11-24. Screenshots:
+[Begin Logon](notebooks/ip35/origin300-logon.png),
+[two processors](notebooks/ip35/origin300-mp-logon.png). Boot logs:
+[logon](notebooks/ip35/origin300-logon.boot.txt),
+[two processors](notebooks/ip35/origin300-mp-logon.boot.txt),
+[stop 0x7B](notebooks/ip35/origin300-stop7b.boot.txt).
+
+## Octane and Octane2 (IP30)
+
+The checks are `octane-desktop` and `octane2-desktop`, which reach the desktop, and `octane-logon`, which reaches the Begin
+Logon screen with the Service Control Manager's box. `octane-stop7b` is the Octane check that stops with 0x7B and `ql10wnt`
+switched off. The emulator is QEMU's `octane` or `octane2` machine on the `sgi-origami` branch at `e5dd758b28e` (an earlier change,
+merged), set as `QEMU`. The boot script runs the machine with `-M octane,x-heart-bank-wrap=on` and sets
+`x-cpu-byte-order little`, which restarts the CPU at the reset vector in flash.
+
+The firmware is always the ARC stage's `ip30` front-end ([ntarc](../ntarc/README.md)), which the boot script forces. It replaces
+the PROM at the reset vector, so the stock PROM is not used. The disk is the Jazz-made install on the onboard ISP1040, read by
+`ql10wnt.sys`. The keyboard is `ioc3kbd.sys` on the IOC3. The display is QEMU's VGA card with `originfb.sys` in the onboard
+Bridge's slot 5. No Octane has that slot, so the card is a fixture.
+
+This is emulator only. A real Octane has no RAM at physical 0 and does not start little-endian. The route relies on two QEMU
+properties for that: the bank wrap, which lets RAM answer at physical 0 once the stage rewrites HEART's bank descriptor, and
+the restart. The replan accepts this under ruling 15.
+
+```sh
+tools/bootcheck/boot octane-desktop
+tools/bootcheck/boot octane2-desktop
+```
+
+It works: the Logon Information dialog and the desktop, on one processor. `octane` is an R10000 with 128 MiB. `octane2` is an
+R12000 with 256 MiB, of which NT gets 255 MiB because HEART's registers lie in the rest. `octane-stop7b` stops with 0x7B and
+C0000034, since nothing serves the boot device's ARC name, which is what it expects.
+
+Not shown: a restart. QEMU's HEART has no cold-reset bit, so `HalReturnToFirmware` does nothing on the model. Also: more than
+one RAM bank; a second processor; the IOC3's serial ports and Ethernet; the PCI module, graphics boards and audio; anything on
+hardware.
+
+Proof: the [Octane notebook](notebooks/octane.md), 2026-11-24. Screenshots:
+[logon dialog](notebooks/octane/octane-logon-dialog.png), [desktop](notebooks/octane/octane-desktop.png),
+[Octane2 desktop](notebooks/octane/octane2-desktop.png). Boot logs:
+[octane-desktop](notebooks/octane/octane-desktop.boot.txt), [octane2-desktop](notebooks/octane/octane2-desktop.boot.txt),
+[octane-stop7b](notebooks/octane/octane-stop7b.boot.txt).
+
+## What no check covers
+
+- Real hardware. Every result above is from an emulator.
+- The firmware route to each real machine. The Origin, O2, Origin 300 and Octane images are ours and start little-endian through
+  QEMU's settings. The rebuilt PROM and the IP35 PROM route are the next steps, per the [replan](plans/replan.md), section 4.
+- Origin 2000 RAD4-KM display, and the Origin 2000's serial and network drivers.
+- Origin 300 keyboard and desktop.
+
+The designs for each machine are in [designs/](designs/), and the engineering notebooks are linked from
+[notebooks/README.md](notebooks/README.md).
