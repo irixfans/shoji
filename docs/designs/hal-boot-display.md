@@ -15,7 +15,8 @@ HalDisplayString -> Console (cells, cursor, tab, scroll, white on blue, the font
                       -> Head trait (reset, fill, glyph cell, copy rows up)
                            -> Newport (REX3 commands)       crates/newport
                            -> Linear<Surface> (32-bit pixels) crates/hal-display; the RAD4's Surface in crates/rad4
-                           -> later: GBE, IMPACT, VPro, InfiniteReality
+                           -> GBE (8-bit colour index in 64 KiB tiles) crates/gbe
+                           -> later: IMPACT, VPro, InfiniteReality
 ```
 
 `crates/hal-display` holds the shared layer.
@@ -39,8 +40,10 @@ HalDisplayString -> Console (cells, cursor, tab, scroll, white on blue, the font
   Colours cross the trait as RGB. A colour-mapped head loads its two entries in `reset`; a true-colour head packs them.
   The trait holds no pointer to pixels: Newport draws through REX3 command registers, and IMPACT and InfiniteReality
   through a command FIFO or a token page. A head returns `Fault` when the hardware stops answering and the console drops
-  the rest of the string (serial still gets it). Locking is the HAL's: the console is not reentrant, and an SMP HAL
-  takes one lock around `HalDisplayString`.
+  the rest of the string (serial still gets it). Locking is the HAL's: the console is not reentrant, so each HAL takes
+  one `hal_display::lock::Lock` around `HalDisplayString` and the other display exports. The lock spins a bounded
+  number of tries and then takes the lock anyway, so a bug check that finds the other processor stopped with it held
+  still draws; it is safe at any IRQL because it never sleeps and never waits for a holder that cannot run.
 - **`Linear<S: Surface>`** is the one generic backend for heads the CPU can store pixels into: width, height, stride and a
   32-bit pixel format (the bit position of each 8-bit channel), over a `Surface` that reads and writes 32-bit words at
   byte offsets. RAD4 is the first user. A VGA-style linear buffer fits it by supplying a `Surface`; a 16-bit or
@@ -74,7 +77,7 @@ identifier strings beside their `KeFindConfigurationEntry` lookup (inferred; the
 | Indy | Newport | `Newport`: REX3 base, size, depth, shadow | HAL on the shared console (observed on iris) |
 | Origin 200 | PsiTech RAD4 | `SGI-RAD4`: frame buffer address in the Hub's I/O space, size, stride, depth, mode index | stage brings the card up, HAL draws (observed on QEMU) |
 | Origin 200 with the QEMU VGA fixture, Origin 2000 | none | none | serial only: the fixture is no SGI display and nothing draws on it |
-| O2 | GBE | `SGI-CRM, Rev B/C`: tiles, size, depth, shadow | node exists; no head written yet |
+| O2 | GBE | `SGI-CRM, Rev B/C`: size, depth, tile list, view, shadow | stage brings the board up, HAL draws into the tiles (observed on QEMU) |
 | Origin 300 | none | none | serial only |
 
 ### RAD4 on the Origin 200
@@ -88,6 +91,29 @@ draws through the KX window at phase 0, before it has a wired page, and at phase
 so the picture stays up. The sequence is the miniport's, which comes from the psitech repository's reading of the IRIX
 driver; QEMU's model is the test bench (replan ruling 24).
 
+### GBE on the O2
+
+The stage already brought GBE up at 1024x768, 8 bits a pixel, and wrote its node (the block `gbe::parse_list` reads). The HAL
+builds `gbe::display::Display` over `o2hw::Mmio`: it reads the tile list the node names (16-bit big-endian entries, the
+upper half of each 64 KiB tile's address) and draws 8-bit colour indices into the tiles with 32-bit stores through KSEG1;
+the shadow frame and the refresher belong to `gbe.sys` and are not touched. `reset` sets window mode 0 to 8-bit colour
+index, loads colour-map entries 0 (background) and 1 (foreground) with the miniport's FIFO wait, and clears. A pixel is a
+byte at `(tile base) + (y mod 128) * 512 + (x mod 512)`, leftmost pixel at the lowest address; the pixel order inside a
+256-bit fetch is the one open point and `gbe::PIXEL_ORDER` is the only place it lives (unknown on hardware). `gbe.sys`'s
+`HwResetHw` stops its refresher without a lock or a wait, so a STOP after logon is not overwritten by a stale shadow.
+
+## What the kernel asks of the geometry
+
+Read in the NT 4.0 MIPS kernel's bug check screen (`ntoskrnl.exe`, service pack 1; the code around image offset `0xbcb0c`),
+not from any source. After the register dump the kernel calls `HalQueryDisplayParameters` for width, height and the
+cursor. If the width is 105 columns or more it prints the loaded-driver list as a second pane: for each driver it calls
+`HalSetDisplayParameters(80, row)`, which places the cursor, then `HalDisplayString` with a line of at most 80 columns,
+starting at row 1; it stops at the last row and finally puts the cursor back where the query found it. Below 105
+columns the same code skips the list (read, not run). So the kernel formats for an 80-column pane and relies on the HAL
+to honour the cursor call; reporting the real size is right, and the driver list that had run together at the right edge
+of the 160-column RAD4 screen was a HAL that ignored `HalSetDisplayParameters`, not a missing wrap. The console already
+wraps at the last column; `Console::set_cursor` keeps a requested position on the screen.
+
 ## Handing the display over
 
 The Indy HAL's pattern, now every HAL's:
@@ -96,13 +122,16 @@ The Indy HAL's pattern, now every HAL's:
 2. The next `HalDisplayString` (the kernel calls it for a bug check) calls `reset(cols, rows)` if one was given, then
    `Console::reclaim`, then draws. The reset callback is the miniport's `HwResetHw`: Newport's restores its 16 text
    colours; `rad4.sys` programs the boot mode again if the user picked another one, so the HAL's text fits the screen.
-3. `HalQueryDisplayParameters` reports the console's columns, rows and cursor.
+3. `HalQueryDisplayParameters` reports the console's columns, rows and cursor, and `HalSetDisplayParameters(column, row)`
+   moves the cursor ([what the kernel does with them](#what-the-kernel-asks-of-the-geometry)).
 
 ## What later heads need
 
 The [big-iron graphics design](big-iron-graphics.md) holds each family's facts and ratings; its section 3.3 lists what a boot
 display backend needs and sections 4.4, 5.4 and 6.5 give each family's. Here is how that maps onto the trait, so none of it
-changes the shared layer. It is all to be written from our reverse-engineering repositories (ruling 24), never from an
+changes the shared layer, except that the heads need to know a video driver has run (STOP screens after logon,
+[big-iron section 3.4](big-iron-graphics.md#34-stop-screens-after-logon)): one default method the HAL calls after the miniport's
+reset routine, which Newport, RAD4 and `Linear` leave as a no-op. It is all to be written from our reverse-engineering repositories (ruling 24), never from an
 emulator's engine.
 
 | Need | In this design |
@@ -132,7 +161,7 @@ What an MGRAS (IMPACT) head concretely needs, in addition to those rows:
 ## Debugging
 
 A feature of each HAL (`stop-test`), off by default and off in every shipped build, bug-checks once the video port has taken the
-display (`HalAcquireDisplayOwnership`): at once on the Indy, 15 s of clock ticks later on the Origin 200 so that win32k has set
+display (`HalAcquireDisplayOwnership`): at once on the Indy, 15 s of clock ticks later on the Origin 200 and the O2 so that win32k has set
 its mode first. The kernel then prints its STOP screen through `HalDisplayString`, which takes the display back from the video
 driver exactly as a real driver fault would. Serial gets the same text. `tools/bootcheck/boot`
 takes `BOOT_SCREEN` (seconds) for screen dumps of the boot text.
@@ -140,12 +169,14 @@ takes `BOOT_SCREEN` (seconds) for screen dumps of the boot text.
 ## Acceptance
 
 - Host tests: the console against a recording head (cursor, tab, wrap, scroll by copy and by repaint, reclaim, a dead head,
-  a screen that does not fit), `Linear` against a memory surface (packing, glyph, fill, copy), the Newport head's REX3 writes,
-  the loader walk with an identifier, and the RAD4's data block and text.
+  a screen that does not fit, a placed cursor), `Linear` against a memory surface (packing, glyph, fill, copy), the Newport
+  head's REX3 writes, the loader walk with an identifier, the RAD4's data block and text, the GBE head over a byte-addressed
+  memory (tile addressing across tile boundaries, colour entries, glyph, copy) and the lock (free, held by a frozen owner, waited for).
 - Boot checks stay green: `origin200-desktop`, `origin200-mp-desktop`, `origin2000-desktop`, `origin2000-mp2-desktop`,
   `origin200-net` and `indy-desktop` with `STAGE=ntarc`, and `o2-desktop` if O2 code changes.
 - Notebook entries with serial logs and screen dumps: the Origin 200's mid-boot screen on the RAD4, one deliberate STOP
-  screen, and the Indy's boot screen after the move.
+  screen, and the Indy's boot screen after the move; the O2's boot screen and STOP screen on the GBE; the Origin 200's STOP
+  screen with the driver list in its second pane.
 
 ## Unknown
 
@@ -153,4 +184,6 @@ takes `BOOT_SCREEN` (seconds) for screen dumps of the boot text.
   32-bit store into BAR2 on a little-endian CPU on real hardware: the HAL uses the same 32-bit stores as `rad4.sys`, so it
   is only as right as the driver is.
 - The identifiers real SGI firmware reports for these controllers.
-- Two processors drawing at once: nothing locks the console yet. The Origin 200's boot text comes from the first processor.
+- Two processors drawing at once: the lock is host-tested and the HALs take it, but no run made two processors interleave, and
+  its wait bound (2^26 tries, on the order of a second) was chosen, not measured.
+- The GBE's pixel order inside a fetch, and whether a real O2 leaves the same tile list and window mode that the stage writes.

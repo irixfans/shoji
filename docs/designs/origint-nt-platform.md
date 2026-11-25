@@ -270,7 +270,19 @@ Bridge maps PCI `0x8000_0000` to `0xffff_ffff` to system memory through the 32-b
 Table 41), so a page at physical *P* below 2 GiB has PCI address `0x8000_0000 + P` with the offset register at the PROM's
 value (the HAL reads it). `HalGetAdapter` returns a scatter/gather bus-master adapter; `IoMapTransfer` and
 `HalAllocateCommonBuffer`'s `LogicalAddress` both return `P + 0x8000_0000` (the second is what `ScsiPortGetUncachedExtension`
-is expected to use; not traced). There are no map registers, and common buffers come from memory below 2 GiB.
+is expected to use; not traced). Common buffers come from memory below 2 GiB.
+
+**Memory the direct map does not reach is mapped through the translation table.** The direct window is 2 GiB at one offset, so
+on a two-node Origin 2000 it covers node 0's memory and a page of node 1 (physical 4 GiB and up) is out of its reach. PCI
+`0x4000_0000` to `0x7fff_ffff` is translated: PCI bits 29:12 index the Bridge's 128 internal entries (control bit 21 clear for
+4 KiB pages), each holding the page's address in bits 47:12, the Hub's widget in 11:8, and the coherent (1) and valid (0) bits
+(**established**, Bridge spec tables 51 and 52, and the Linux and OpenBSD register headers). The 128 entries are the map
+registers: `HalGetAdapter` reports at most 64 to a driver, `HalAllocateAdapterChannel` hands a run of them to the driver's routine
+(queueing requests until a run is free, under a kernel spin lock) and acts on its `KeepObject` or `DeallocateObject` answer,
+`IoMapTransfer` writes the entries for a run the direct map does not reach and returns one contiguous bus address for the
+whole span, and `IoFreeMapRegisters` clears them. A run inside the direct map takes no entry. **Approximation**: whether a
+little-endian processor stores a 64-bit entry byte-reversed is not in the specification; the HAL follows what the QEMU Bridge
+does (`bridge::ATE_STORE_REVERSED`).
 
 **The IOC3 swaps DMA words.** The HAL clears every Device register's swap bits at phase 0, so DMA is a byte stream, which suits the
 little-endian ISP1040. The IOC3's Ethernet engine reads and writes descriptors big-endian, and QEMU's IOC3 model reverses each

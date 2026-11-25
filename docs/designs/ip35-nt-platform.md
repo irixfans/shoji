@@ -4,19 +4,24 @@ Status: stage 1 runs on QEMU's `origin300` to the Begin Logon screen, on one or 
 On QEMU's `origin300` NT 4.0 starts through the NT ARC stage, prints the HAL's banner, and reaches STOP 0x7B with `ql10wnt` off, or,
 with the held option-slot interrupt change (QEMU an earlier change), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
 card, on one or two processors (the second on the other processor interface, section 4.8). The [ip35 notebook](../notebooks/ip35.md) has the
-evidence and says what is unverified. Everything else here is still a design: no keyboard (the Origin 300 has no PS/2 ports, section 5.2),
-no network driver, no Fuel, Origin 350 or Origin 3000. Differences from this design that the
+evidence and says what is unverified. A Cad Duo (an IOC3 card) in head E's option slot gives the Origin 300 its keyboard (section 5.2) and a logged-in desktop. Everything else here is still a design: no network driver, no Fuel, Origin 350 or Origin 3000. Differences from this design that the
 first runs forced: the stage, not devarc, is the firmware (a RAM disk cannot be loaded, since no RAM answers before the Bedrock's
 memory configuration is written, section 6.1); the HAL treats head E as PCI bus 0 and head F, with the IOC3, as PCI bus 1, with one wired
 pair for both heads; and Q4 splits into card placement, which the model accepts, and slot interrupts, which are the held change.
 The PIC machines (Origin 350, Onyx 350, Tezro) were designed on 2026-11-24 from the reverse-engineering repositories (chips
 `2ff3c09d`, sysco `e83d547`) and QEMU's manual pages at `ef0dfe233d2`: sections 2.3, 3.3, 4.9, 5.6, 6.4 and 7.1 cover them, and sections
-12 and 13 list the reverse-engineering requests and the owner's decisions. Nothing of them is built or run. The PIC's little-endian
-mode rests on an inference from three independent sets of public driver behaviour, not on a specification, and the earlier gate
-on it is now a list of what QEMU's PIC must show (section 7.1). It
+12 and 13 list the reverse-engineering requests and the owner's decisions. Nothing of them is built or run. The graphics-architecture
+session answered requests RE-1 to RE-14 on 2026-11-25, and the answers are folded in below, replacing the claims they corrected:
+the PIC slots, Tezro widgets and memory bring-up at chips `5dc62fca`; the PIC's `sys_end`, bus mode, direct map and interrupt
+destinations at `444dd76c`; the IOC4, ISP12160 and BCM5701 pages at `e6fdb188`; the USB OHCI controller at `2b5d0f0b`; and the reset
+mode bits at `5d409c92`. All of them are reviewed. The PIC's little-endian
+mode still rests on an inference from three independent sets of public driver behaviour, not on a specification; the owner has
+decided to build on it now as an approximation, with the reverse engineering that could confirm it to follow as soon as possible
+(section 13), and the earlier gate on it is a list of what QEMU's PIC must show (section 7.1). It
 is the IP35 counterpart of the
 [OrigiNT design](origint-nt-platform.md) and follows it in structure; where a part is unchanged it says so and links
-there rather than repeating it. The port lives in the shoji repository. Names of new crates and drivers are placeholders.
+there rather than repeating it. The port lives in the shoji repository. Names of new crates and drivers are proposals until the
+owner names them (section 13).
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification states it), **observed** (a
 shipped binary, capture or command run shows it), **software expectation** (a public driver or manual assumes it),
@@ -33,7 +38,7 @@ split into two I/O families that matter more to NT than the node does:
 | Family | Machines (QEMU name) | Bridge | Onboard I/O | Option PCI slots in the model |
 |---|---|---|---|---|
 | XBridge | Origin 300 (`origin300`), Fuel (`fuel`), Origin 3000 and Onyx 3000 (`origin3000`, I/O in a separate brick) | XBridge, heads at widgets 14 (E) and 15 (F) | IO8: ISP12160, IOC3 (UARTs, PS/2, Ethernet, clock), OHCI | Origin 300 head E devices 1 and 2 (**established**, owner's guide; empty by default) |
-| PIC | Origin 350 (`origin350`), Onyx 350 (`onyx350`), Tezro (`tezro`) | PIC, two PCI-X heads at widget 15 (Tezro two- and four-processor boards: a second PIC at widget 11) | IO9: IOC4 (UARTs, PS/2, ATA, clock), ISP12160, BCM5701 | head 1 devices 1 to 4, and on the Origin 350 and Onyx 350 head 0 device 2 (**inferred**, section 3.3). The spike's refused card sat at device 5, outside the 1 to 4 the PIC model allows (**observed** in the model's source; not re-run) |
+| PIC | Origin 350 (`origin350`), Onyx 350 (`onyx350`), Tezro (`tezro`) | PIC, two PCI-X heads at widget 15 (Tezro two- and four-processor boards: a second PIC at widget 11) | IO9: IOC4 (UARTs, PS/2, ATA, clock), ISP12160, BCM5701 | head 1 devices 1 to 4 (head 1 device 2 is a card slot on the Origin 350: **inferred**), and on the Origin 350 and Onyx 350 head 0 device 2 (**inferred**, section 3.3). The spike's refused card sat at device 5, outside the 1 to 4 the PIC model allows (**observed** in the model's source; not re-run) |
 
 ## 1. Scope and shape
 
@@ -46,13 +51,15 @@ Stages, in order, each a QEMU boot with an acceptance test ([section 8](#8-miles
    so it waits for the new SCSI miniport of [section 5.1](#5-1-scsi).
 3. **Origin 350, Onyx 350 and Tezro**: PIC, IOC4 and the onboard ISP12160 and BCM5701. Designed in [sections 2.3](#2-3-pic)
    and [3.3](#3-3-the-pic-machines-pci-layout) to [4.9](#4-9-deltas-for-the-pic-machines). The PIC's little-endian behaviour
-   is inferred, not specified, so building waits on QEMU showing the points of [section 7.1](#7-1-what-the-pic-model-must-show).
-   The Origin 350 and the one-processor Tezro come first; the Tezro's second PIC (widget 11) is the last step.
+   is inferred, not specified. The owner has decided to build on it now as an approximation (section 13), so the stage starts
+   without waiting, and the points of [section 7.1](#7-1-what-the-pic-model-must-show) are what QEMU must show before the milestone 8
+   tests can pass. The Origin 350 and the one-processor Tezro come first; the Tezro's second PIC (widget 11) is the last step.
 4. **Origin 3000 and Onyx 3000 node 0**: a C-brick cabled to an I-brick's XBridge. Same chips as stage 1, different
    widget numbering.
 5. **Two or more CPUs of one node.**
 
-Out of scope: more than one node, NUMAlink and routers, VPro (Odyssey) and InfiniteReality graphics, IOC4 ATA, USB,
+Out of scope: more than one node, NUMAlink and routers, VPro (Odyssey) and InfiniteReality graphics, IOC4 ATA (open: decision 5),
+USB beyond the Origin 300's input,
 audio, the L1 as a console, power management and real hardware. The owner's Origin 350 is a later concern; the
 byte-order question that decides it is in [section 2.1](#2-1-the-cpu).
 
@@ -60,12 +67,12 @@ byte-order question that decides it is in [section 2.1](#2-1-the-cpu).
 |---|---|---|
 | HAL (`hal.dll`) | the 69 HAL exports, R14000 and R16000 caches, Bedrock interrupts and clock, XBridge and PIC PCI, restart, RTC | new, mostly OrigiNT's code over a Bedrock register layer |
 | `ql10wnt.sys` over `scsiport.sys` with an ISP1040 card in head E | SCSI, stage 1 | stock |
-| ISP12160 SCSI miniport | onboard SCSI, stages 2 to 4 | new |
+| ISP12160 SCSI miniport (`ql12160.sys`, proposed) | onboard SCSI, stages 2 to 4 | new |
 | IOC3 keyboard and mouse port driver | PS/2 on the Fuel's IOC3 and the IOC4 (stage 3); **not the Origin 300**, whose IO-8 has no PS/2 ports ([section 5.2](#5-2-keyboard-and-mouse)) | OrigiNT's, with a second register base |
 | OHCI host controller and HID keyboard port driver | the Origin 300's keyboard and mouse (USB on head F device 5) | new, not started |
 | `serial.sys` on IOC3 or IOC4 UARTs | serial ports | stock, untested |
 | `amdpcn.sys` or `dc21x4.sys` with a NIC in head E | network, stage 1 | stock |
-| IOC3 Ethernet and BCM5701 NDIS miniports | onboard network | new, later |
+| IOC3 Ethernet and BCM5701 NDIS miniports (`ioc3net.sys`, `b57nt4.sys` proposed) | onboard network | new, later |
 | `originfb.sys` with QEMU's `VGA` in head E | display | OrigiNT's, unchanged |
 | NT ARC stage front-end for IP35 (`ntarc/src/ip35.rs`) | firmware stage, in place of devarc | exists for the Origin 300; the PIC family adds rows (section 6.4) |
 
@@ -82,10 +89,17 @@ soft float; `ld` and `sd` work in 32-bit kernel mode on the R14000 and R16000 (*
 | R10000-family kernel byte order is mode bit 15, loaded at power-on or cold reset; a soft reset keeps it; Status RE affects user mode only | established for R10000 and R12000; inferred for R14000 and R16000 (no manual held) | R10000 user's manual v2.0 p.160 to 165, 247 to 248, 256; feasibility note section 1.1 |
 | Every IP35 processor board in the model's catalogue carries bit 15 set in its mode word | observed | feasibility note section 1.2 |
 | The IP35 PROM loads a mode word from flash offset `0x64`, writes it to Config and compares bits 15:0 and 24:16 with the read-back | established within PROM addresses `0x1fc00400` to `0x1fc00720` | feasibility note section 1.2 |
-| What drives the mode bits at reset on IP35 (a board-coded part, Bedrock replaying the flash or EEPROM word, or a writable Config bit 15) | **unknown** | feasibility note hypotheses A, B and C |
+| The processor latches Config bits 24:0 from the system interface at a power-on or cold reset, and a soft reset keeps them | established (R10000 manual) | chips `platforms/ip35/reset-mode-bits.md` |
+| The mode word's home is the 80-byte configuration record at flash `0x60`, word at `0x64`; the only writers found are the flash programmers: the IP35 PROM's `setmodebits` command takes a raw hexadecimal word from a prompt, stores it unmasked, and reflashes the node, and nothing writes a Bedrock register to apply it. The field prompts never touch bit 15 | established (PROM 6.210 and 6.211 read in full) | chips `platforms/ip35/reset-mode-bits.md` |
+| The Bedrock replays the flash word onto the processor interface at each cold reset | **inferred** (no register names a mode word; a board strap that overrode the flash word is not excluded) | chips `platforms/ip35/reset-mode-bits.md` |
+| The Bedrock or the crossbar has no host byte-order control (RE-1): a name search of the shipped Bedrock headers finds no endian, swap or lane field, and the crossbar names bytes by data section whatever the host. An unnamed control stays **unknown** | established for the names searched | chips `platforms/ip35/reset-mode-bits.md` |
+| SGI never ran an IP27 or IP35 machine little-endian, as far as anything held shows: every mode-word row and every PROM image is big-endian, and no PROM tests Config bit 15 | established as an absence in what is held | chips `platforms/ip35/reset-mode-bits.md`, `software/firmware/byte-order.md` |
 
-So on real IP35 hardware there is no known route from SGI's PROM to a little-endian CPU, exactly as on IP27. The
-emulator gets one through a property that is not hardware.
+So on real IP35 hardware a route exists in principle but is unproven. A node flashed through the stock PROM's raw-entry prompt with
+bit 15 clear would come up little-endian at the next cold reset if the Bedrock replays the flash word, and the stock PROM, which
+is big-endian code, could not then run on it; only a little-endian PROM of our own (section 6.3) could. If the bits are strapped
+the stock PROM reports progress code `0xb4` and disables the processor. No source decides between the two, which is why section 9 risk 1 stays
+open and no hardware test is proposed. The emulator gets a little-endian CPU through a property that is not hardware.
 
 **QEMU's landed property does not reach IP35.** `x-cpu-byte-order` and `x-restart-entry` (QEMU `bee53b3eb8f`, manual
 page "Changing the processors' byte order" on the IP27 page) restart every CPU in the chosen order, optionally at a RAM
@@ -130,7 +144,7 @@ putting its pieces together are marked as ours. The controls that decide byte pl
 
 | Control | Where | What software does with it | Rating |
 |---|---|---|---|
-| System endianness, `sys_end` | Control (`+0x20`) bit 9 | SGI's header names the bit and does not state its sense. IRIX's attach never writes it. The IP35 PROM's bridge check expects Control's top bytes to be `0x0f0032` or `0x0f0042`, which has bit 9 set (**inferred**; the page doubts the check runs on a PIC). The SN2 PROM, whose host is a little-endian Itanium, clears it by read-modify-write (SAL_B `0xffab0d2c`, snprom 10.54) | name **established**; sense "clear = little-endian" **inferred** (above, plus the XBridge spec's Table 42, "1 = big" and reset 1, for the sibling) |
+| System endianness, `sys_end` | Control (`+0x20`) bit 9 | SGI's header names the bit and does not state its sense. IRIX's attach never writes it. The IP35 PROM **sets** it: its crossbar-port attach stores `0x0f003200` with the widget number in the low bits to Control for every port widget (a part `0xd100` also gets a second copy at `+0x800024`), and its `bridge_sanity` then compares Control's top bytes with that value or `0x0f004200`, a check that runs for a PIC on the widget-init path and compares against the value the PROM just stored, so it says nothing about the chip's reset state. The SN2 PROM, whose host is a little-endian Itanium, clears it by read-modify-write (SAL_B `0xffab0d2c`, snprom 10.54) | name **established**; the PROMs' behaviour established as code; sense "clear = little-endian" **inferred** (the two firmwares do opposite things to the bit, plus the XBridge spec's Table 42, "1 = big" and reset 1, for the sibling) |
 | PIO swap through a device window | Device(n) (`+0x200 + 8n`) bit 13, `dev_swap` | IRIX sets it for a byte-stream window and clears it otherwise; windows are shared only between requests that agree | **established** as software behaviour; effect inferred |
 | PIO swap to the PCI memory alias | Control bit 22, `mem_swap` | IRIX sets it for a byte-stream request on the `0x4000_0000` alias and refuses a later request for the other mode | same |
 | 32-bit direct DMA swap | Device(n) bit 19, `swap_direct` | big-endian hosts: on for ordinary little-endian cards (IRIX's byte-stream flag, OpenBSD, MIPS Linux), off for IOC3, IOC4 and RAD1; SGI's little-endian Linux asks for it on the IOC4 | **established** as driver behaviour; the lane effect inferred |
@@ -164,8 +178,8 @@ ISP12160, the BCM5701, option cards), and the IOC4's byte registers reached thro
 | 64-bit data phases under a swapper or `sys_end` (no citable source; the Broadcom guide says the 5701 is internally 64-bit big-endian, established for 32-bit phases only) | rings and descriptors that a device moves as doublewords | the first drivers need none: the IOC4 runs polled with ring DMA off, and the BCM5701 and ISP12160 take 32-bit fields from a plain bus under rule R; section 8 milestone 12 tests it |
 | Configuration-cycle lanes for sub-word accesses | `ConfigLane` (X4) | the HAL does 32-bit configuration reads and writes only, as the stock PROM does, and edits sub-word fields by read-modify-write |
 | Reset values of every PIC register (only the interrupt enable has a stated one) | `sys_end` at reset | the HAL writes every register it relies on and reads Control back |
-| Which mode a head runs in, PCI or PCI-X, and where it is read | the 32-bit direct DMA window does not exist in PCI-X mode (SGI's Linux for the SN2 PIC) | section 4.6 and 3.3; request RE-5 |
-| Whether the Bedrock, not only the PIC, has a host-order setting | the whole route | request RE-1 and risk 1; the owner-approved trace of the PROM's mode-bit writer covers the CPU side |
+| Which mode a head runs in, PCI or PCI-X | the 32-bit direct DMA window does not exist in PCI-X mode (SGI's Linux for the SN2 PIC) | answered (RE-5): widget status `+0x08` bit 33, 1 = PCI-X, read at attach by IRIX and the SN2 PROM; the speed is Control bits 5:4. The IO9's bus is conventional PCI at 66 MHz in the one capture that prints it (**observed**); a bus holding only PCI-X cards runs PCI-X at 100 MHz. The HAL reads bit 33 of each head (section 4.6, decision 6) |
+| Whether the Bedrock, not only the PIC, has a host-order setting | the whole route | no control found by name in the Bedrock headers (RE-1, section 2.1); an unnamed one stays unknown, and risk 1 |
 
 No physical test is proposed. `chips` already records a one-read proposal for the bit 19 sense on an Origin 350 (its
 "PIC direct-window lane sense" question); it needs the owner's agreement as a proposal, and the owner's Origin 350 is out of
@@ -223,7 +237,8 @@ for HAL accesses, wired TLB entry 4 for port I/O, and the refill extension for m
 ### 3.3 The PIC machines' PCI layout
 
 Sources are the `chips` pages `devices/pic`, `devices/ioc4`, `questions/ip35-io9-pci-wiring.md`, `questions/tezro-io-topology.md`,
-`questions/tezro-ti-bridge.md` and `questions/tezro-widget-11.md` (commit `2ff3c09d`), and QEMU's `pic.rst` and `ip53.rst`.
+`questions/tezro-ti-bridge.md` and `questions/tezro-widget-11.md` (commit `2ff3c09d`), then `platforms/ip35/pic-option-connector-map.md`,
+`tezro-widgets.md` and `pic-alias-big-window.md` and the PIC page's bus-mode section (`5dc62fca` and `444dd76c`), and QEMU's `pic.rst` and `ip53.rst`.
 
 **The chip.** One PIC is one crossbar widget with two PCI heads: head 0's registers start at widget offset 0 and head 1's at
 `+0x80_0000` (**software expectation**: IRIX attach, OpenBSD, SGI's Linux headers). Its identity word at `+0` carries
@@ -235,9 +250,13 @@ so the HAL touches PIC registers with `ld` and `sd` alone.
 **Where the PICs are.** The Origin 350's PIC is at widget 15 in the one published log (**observed**). A Tezro two- or
 four-processor board has two PICs, at widgets 11 and 15: the stock PROM walks the crossbar at widget 0 of the node's
 XIO port, finds a PIC at both and prints "Found PIC" for each (**established**, public PROM capture, PROM 6.210); every published
-inventory lists the same interface board at widgets 11 and 15 (**established**, thirteen records). Whether the second PIC has
-its own crossbar, what widget 0's part is on a Tezro and whether a one-processor Tezro has one PIC or two are **unknown**
-(RE-12). QEMU fits one PIC at widget 15 on every board but the two- and four-processor Tezro, as a model choice. The stage reads each candidate widget's
+inventory lists the same interface board at widgets 11 and 15 (**established**, thirteen records). RE-12 narrowed the rest. The
+second PIC's part is a PIC (`0xd102` or `0xd112`, which the PROM cannot tell apart; **established** that it is one), and it probably
+has its own crossbar behind link 11 that the host never addresses as a widget 0 (**inferred**). Widget 0's part on a Tezro is **unknown**
+among `0x0000`, `0xd000` and `0xd100`, with `0xd100` the supported reading (**inferred**): a PIC is itself a multi-port crossbar, so a separate
+classic crossbar chip ahead of it is unlikely. A one-processor Tezro has one PIC at widget 15 (**inferred**: its two buses fit one PIC's two heads, and the
+rackmount Tezro draws one PIC; no one-processor inventory was found). Widget 12 is the graphics board in all thirteen records, and widget 13 a video board in two;
+widgets 8, 9, 10 (the Bedrock) and 14 are never listed. QEMU fits one PIC at widget 15 on every board but the two- and four-processor Tezro, as a model choice. The stage reads each candidate widget's
 identity word and takes only those that answer as a PIC. The Bedrock enters the crossbar at widget `0xa`, or `0xb` on the
 captured Onyx 350 (section 4.4).
 
@@ -248,7 +267,7 @@ captured Onyx 350 (section 4.4).
 | Configuration, type 0 | `+0x2_0000 + device * 0x1000 + function * 0x100 + register`; device 0 is the PIC itself, so internal slot *n* is configuration device *n* + 1 and four devices answer, 1 to 4. The stock PROM scans windows 0 to 7 and no more | software expectation (IRIX, PROM, OpenBSD, SGI's Linux header) |
 | Configuration, type 1 | `+0x2_8000`, bus and device from the selector at `+0xc8` | software expectation |
 | Device windows | four per head: 0 and 1 at `+0x20_0000` and `+0x40_0000`, 2 MiB each; 2 and 3 at `+0x60_0000` and `+0x70_0000`, 1 MiB each. Device(n) bit 12 chooses memory or I/O, bits 11:0 are the base in 1 MiB units. I/O BARs are reachable only here | software expectation |
-| Memory aliases | `0x4000_0000` and `0x8000_0000` on head 0, `0xc000_0000` and `0x1_0000_0000` on head 1; no I/O alias. On an Itanium node an alias needs a big window; how a Bedrock reaches one is **unknown** (RE-4) | defined by SGI's header, unused by the PROM |
+| Memory aliases | `0x4000_0000` (32-bit space) and `0x8000_0000` (64-bit space) on head 0, `0xc000_0000` and `0x1_0000_0000` on head 1, each up to 1 GiB; no I/O alias. The IP35 kernel reaches one through a **big window**: a node window is one of six translation entries of the I/O block, each covering a 512 MiB slice of the widget's address space. The entry for window *n* sits at `0x9200_0000_01c0_0000 + (nasid << 33) + 0x160 + 8n` and takes `(widget & 0xf) << 8 \| ((address >> 29) & 0x1f)`, read back at once; the processor then reaches the slice at `0x9200_0000_2000_0000 + (nasid << 33) + (n << 29)` plus the low 29 bits. The 5-bit slice field reaches 16 GiB of widget address space, and at most five windows can be held fixed (shareable), so one stays free. For widget 15, head 0 memory at PCI `0x10_0000` is entry value `0xf02`, and head 1 at PCI `0x20_0000` is `0xf06`. A request that ends above 16 MiB of the widget takes this path; a smaller one gets the widget's permanent small window | established (kernel binary and the public source agree); defined by SGI's header, unused by the PROM |
 | Direct DMA | PCI `0x8000_0000` to `0xffff_ffff` maps node memory from the direct-map register (`+0x80`: widget in bits 23:20, offset in 16:0); absent in PCI-X mode | software expectation (SGI's Linux, OpenBSD) |
 | Interrupts | eight input pins; INTA of device *d* reaches pin *d* - 1, INTB and INTD reach `(d - 1)` xor 4, INTC reaches pin *d* - 1 | established as IRIX and PROM behaviour; the board wiring of INTB to INTD is **unknown** |
 
@@ -260,15 +279,20 @@ window need an alias, so the first option cards are ones with 1 MiB or smaller B
 | Machine | Head | Device | Part | Basis |
 |---|---|---|---|---|
 | Origin 350, Onyx 350, Tezro | 0 | 1 | IOC4 `10a9:100a`, revision `0x53` (`0x4f` in one Tezro capture), pin 0 | **established**: every captured IP53 inventory |
-| Origin 350, Onyx 350 | 0 | 2 | nothing listed in seven captures; a USB OHCI adapter in one further Origin 350 PROM capture | established for the captures. That device 2 is a second connector on the IO9's bus is **inferred** |
-| Tezro | 0 | 2 | a TI PCI-to-PCI bridge `104c:ac28`, on all five published Tezro listings and no Origin 350 | presence **established**; what is behind it is **unknown** (the tower's audio chip `1412:1724` is **inferred**) |
+| Origin 350, Onyx 350 | 0 | 2 | nothing listed in seven captures; an option card in two further Origin 350 PROM captures (a two-function USB OHCI card, a second SCSI controller) | established for the captures. That device 2 is the second connector of the IO9's bus (bus 1 slot 2, conventional PCI at 66 MHz or slower because it shares the IO9's bus) is **inferred**: it is the only select line the IO9 leaves unused |
+| Tezro | 0 | 2 | a TI PCI-to-PCI bridge `104c:ac28`, on all five published Tezro listings and no Origin 350 | presence **established**; what is behind it is **unknown**. On the tower, bus 1 has one slot (the IO9), so device 2 is the bridge and not a connector (**inferred**); the bridge most likely feeds the I/O daughtercard's audio (**inferred**; the tower's audio chip `1412:1724` is also inferred) |
 | all | 0 | 3 | ISP12160 `1077:1216`, revision 6, pin 2 | **established** |
 | all | 0 | 4 | BCM5701 `14e4:1645`, PCI revision `0x15` (chip id `0x0105`), pin 3 | **established** for the Origin 350 and Tezro captures; the model reports `0x00` |
-| all | 1 | 1 to 4 | the free PCI-X connectors. One Tezro capture with cards fills head 1's devices 1 and 3, and widget 11's 1 and 2. Which device numbers a connector uses on each board is **unknown** (RE-4) | captures: established; wiring unknown |
+| Origin 350, Onyx 350 | 1 | 1 and 2 (PCI-X, up to 100 MHz) | the guide's bus 2 slots 1 and 2. Device 2 is a card slot: a published two-module inventory lists an added gigabit card as "PCI bus 2 slot 2" on a slot number that is the device number there. The other connector is device 1 by the same slot-equals-device rule | **inferred**; the guides give no wiring |
+| Tezro tower, one processor | 1 | 1 to 3 | head 1 of widget 15, with three slots (device 4 unused): captures show cards at `pci-x/1/2` and at head 1 ids 1 and 3 | inferred |
+| Tezro tower, two or four processors | widget 11 | 1 and 2 on each head | buses 3 and 4 are widget 11's two heads, two slots each; which bus is head 0 is **unknown** | inferred (one capture lists adapters at ids 1 and 2 without the head) |
+| Tezro rackmount | 0 and 1 | as the Origin 350 | the same riser layout; the optional audio card sits in bus 2 slot 1 | inferred |
 
-The Origin 350 guide gives four slots on two buses, two each, with the IO9 in bus 1 slot 1 (007-4566-001 p. 69); the Tezro
-tower has four on one processor and eight on two or four (007-4564-001 p. 38 to 39). The IO9's three chips take devices 1, 3 and 4
-of a head, so device 2 of that bus is free for a second connector (**inferred**; one capture shows a USB adapter there).
+The Origin 350 guide gives four slots on two buses, two each, with the IO9 in bus 1 slot 1 (007-4566-001, printed pages 70 and 110); the Tezro
+tower has four on one processor and eight, in four buses, on two or four (007-4564-001 p. 38 to 39). A guide "bus" is a PIC head and a guide
+"slot" is the configuration device number, both established for bus 1 and inferred for the rest. The IO9 is one full-length card in bus 1 slot 1 whose three
+chips answer as devices 1, 3 and 4, so one connector drives three device-select lines; device 2 of that bus is the second connector on the Origin
+350 and rackmount Tezro (**inferred**). The Onyx 350 is taken as the same compute module (inferred: no Onyx 350 guide was read for this).
 
 **Behind the TI bridge.** The stock PROM never configures or scans behind it, and its listing of a Tezro shows nothing there
 whatever is fitted. IRIX's PCI-to-PCI bridge driver does (secondary bus numbers from 16 up, hardware-graph names `ppb_16`) and
@@ -276,9 +300,15 @@ refuses unless the host bus is multi-master, which for a PIC means PCI-X. The HA
 programs nothing behind it and gives NT no secondary bus. So the Tezro tower's onboard audio is out of reach, which is out of
 scope already.
 
-**PCI or PCI-X.** The ISP12160's data sheet gives a 66 MHz, 64-bit PCI 2.1 part, so a head carrying it runs conventional PCI
-(**inferred**); IRIX's bridge gate implies PCI-X for a head with a bridge behind it (**inferred**). The two guesses are about
-different boards. The model's buses are conventional PCI and model no PCI-X mode, so it cannot show the difference (RE-5).
+**PCI or PCI-X.** A head's mode is read from widget status (`+0x08`) bit 33, 1 meaning PCI-X; IRIX's attach and the SN2 PROM both read it, and
+SGI's Linux for the SN2 takes it from the firmware's bus description instead. The speed is Control (`+0x20`) bits 5:4 in both modes (**established**). The
+mode follows what is on the bus: a PCI card and a PCI-X card on one bus both run PCI, and a bus holding only PCI-X cards runs PCI-X at 66, 100 or 133 MHz.
+In PCI-X mode IRIX gives every DMA request the 64-bit-address flag and returns no 32-bit direct window, and SGI's Linux agrees (`pcibr_dmatrans_direct32`
+returns 0). The one capture that prints a mode per bus is an Origin 350 pair on PROM 6.211: the IO9's bus is PCI at 66 MHz (also the guide's statement,
+007-4566-001 p. 110), and the second bus, with a dual-U320 SCSI card and a gigabit card, is PCI-X at 100 MHz (**observed**, one capture each). So an IO9 bus
+is conventional PCI and has the 32-bit direct window; an option bus fitted only with PCI-X cards does not. The Tezro and Onyx 350 heads are **inferred** the
+same for the IO9's head and **unknown** for the others. The model's buses are conventional PCI and model no PCI-X mode, so it cannot show the difference
+(P10). The ISP12160's data sheet (a 66 MHz, 64-bit PCI 2.1 part) agrees with the IO9 bus being conventional.
 
 **TLB mapping.** One PIC widget is 16 MiB (two heads of 8 MiB). A wired entry maps two 16 MiB pages and their physical pages
 need not be adjacent, so widget 15 as the first page and widget 11 as the second share the one pair the Origin 300's heads
@@ -337,7 +367,9 @@ their word lists are checked again against what the generic path installs.
 
 Device windows: the XBridge has OrigiNT's Bridge device windows (two 2 MiB, six 1 MiB from `+0x200000`, I/O or memory
 mode per window: software expectation, QEMU `xbridge.rst`), so the window allocator carries over. A PIC head spans
-8 MiB with the same window scheme (observed, IP35 spike), and its second head sits `0x800000` above the first.
+8 MiB with the same window scheme (observed, IP35 spike), and its second head sits `0x800000` above the first. A BAR larger than a
+device window is reached through a Bedrock big window and the PIC's memory alias (section 3.3, where the entry arithmetic is); the first option
+cards still have BARs of 1 MiB or less, and the HAL gains the big-window route when a larger card is wanted.
 
 ### 4.4 Interrupts
 
@@ -353,9 +385,18 @@ code, observed end to end on the PIC model by the IP35 spike):
 
 A bridge pin raises a Bedrock level by a write to the node's interrupt-pending-modify register. On the XBridge the
 destination registers carry the Bedrock's crossbar widget in bits 51:48 (software expectation; QEMU `ip35.rst`
-"Interrupt send"); on the PIC the per-pin destination is a 64-bit address and level (observed, IP35 spike). The HAL
-keeps OrigiNT's rule (level = 16 + pin on the first head, + 8 per further head; bus level = pin + 1 for miniports) and
-checks the chosen levels against those the stock PROM uses before trusting them.
+"Interrupt send"). On the PIC the per-pin destination (`+0x130 + 8n`) holds the **vector, the Bedrock level, in bits 55:48 and the
+address in bits 47:0** (RE-11, established as what IRIX writes; **established** that SGI's Linux 5.3 retargets only bits 47:0 and its 2.4 writes the
+whole word with 63:56 zero, and only IRIX leaves 63:56 alone). The address is `(nasid << 39) + 0x0000_8000_0180_0000 + 0x90` for a processor on
+the node's first interrupt-pending interface and `+ 0x20_0090` for the second (**established** arithmetic; the reading of the nasid and interface fields
+is inferred), which for node 0 is `0x8000_0180_0090`; the PIC sends a set packet to it when a pin goes active, and the data word is **inferred** to be `0x100` or-ed with the vector.
+The model's reading of the pin word as the level in bits 63:48 is wrong for every writer (P11). The per-head widget destination is **not settled**:
+IRIX 6.5.30 writes `+0x38` as one 64-bit register with the target widget in bits 51:48 (the Bedrock's own widget, 0xa on a Tezro and 0xb on an Onyx 350), and the PROM's
+self-test and SGI's Linux 2.4 write a Bridge-style `+0x30` and `+0x34` pair, so which the PIC implements is **unknown**; the HAL follows IRIX. The PROM's `+0x3c` store is
+always `0x0180_0090`; `0x01a0_0090` is the node register its self-test polls. There is no arithmetic from pin to level: IRIX's allocator takes one free level per
+pin from the target processor, avoiding the hardwired levels 0 to 9, 103 to 106 and 121 to 127, and every device on a pin shares it. The HAL
+keeps OrigiNT's rule (level = 16 + pin on the first head, + 8 per further head, so 16 to 31 for one PIC and up to 47 for two; bus level = pin + 1 for
+miniports), which clears the reserved ranges, and checks the chosen levels against those the stock PROM uses before trusting them.
 
 The Bedrock's entry widget differs by machine: `0xa` on the Origin 300 and Fuel models (approximation for the Origin
 300, observed for the Fuel), `0xb` on the `onyx350` profile and unknown on a real Origin 350. Under the stock PROM the
@@ -387,15 +428,21 @@ system memory (**established**, XBridge spec p.174, 181 to 183), so a page at ph
 `0x8000_0000 + P` with the direct-map register as the firmware left it. The PIC's direct-32 swap control has the
 opposite sense to the XBridge's in the model (an approximation on its manual page); under rule R (section 2.3) the model's
 PIC sense, clear leaving bytes alone and set reversing each word, is the one a little-endian host wants, so the PIC DMA
-path takes its own test (section 4.9). The PIC has no direct window in PCI-X mode. Little-endian DMA has never been run on
-either model.
+path takes its own test (section 4.9). The PIC has no direct window in PCI-X mode, and the mode is readable (widget status bit 33, section 3.3), so the HAL reads it per head and
+refuses DMA it cannot place. For node 0 the direct-map register is `0x00a0_0000` on a Tezro and `0x00b0_0000` on an Onyx 350 (the Bedrock's widget in bits 23:20,
+offset 0, bit 17 clear): the IP35 PROM writes it (head init, as a four-byte store to `+0x84`) and IRIX writes the same value by a 64-bit read-modify-write
+(**established**), so a model needs the widget field and nothing more. The window serves PCI `0x8000_0000` to `0xffff_ffff` as the first 2 GiB of the node's memory.
+IRIX's own ISP12160 and BCM5701 drivers do not use this window but the 64-bit direct form: bits 63:60 the target widget, 59 prefetch, 58 precise, 57 the
+second virtual channel, 56 barrier, 55 swap and 47:0 the physical address (**established** as what software sets; the meanings of precise and the channel bit
+are **inferred** from the XBridge's Table 88 and the byte positions under swap are unknown). Our drivers use the 32-bit window on a conventional-PCI head, as the IOC4's
+IDE driver does in IRIX. Little-endian DMA has never been run on either model.
 
 ### 4.7 Restart, RTC, environment and console
 
 | Item | Design |
 |---|---|
 | Restart | Bedrock local reset: NI port reset bit 2, or local-block soft reset bit 0 (software expectation; both reset the node in the model). The machine comes back big-endian and the harness repeats the start. A firmware request word in local-block scratch 2 (`0x608010`, magic `0x0ead0000` plus a command) exists for the stock PROM; which register the IP35 PROM reads on a warm reset is **unknown**, so the HAL does not rely on it |
-| Calendar clock | Origin 300 and Fuel: a 32 KiB M48T35-compatible part on the IOC3 byte bus at `+0x80000`, clock in the top eight bytes, the same code as OrigiNT (an approximation in the model; the real Origin 300 part is unknown and the Fuel board carries a DS1742W). IP53: a DS1744-compatible part at IOC4 BAR0 `+0x80000`, the same top-eight-byte layout (approximation in the model). One routine with a base address. The model starts a blank clock at a 1968 year base (OpenBSD's IP35 rule); NT's two-digit year pivot is OrigiNT's open item |
+| Calendar clock | Origin 300 and Fuel: a 32 KiB M48T35-compatible part on the IOC3 byte bus at `+0x80000`, clock in the top eight bytes, the same code as OrigiNT (an approximation in the model; the real Origin 300 part is unknown and the Fuel board carries a DS1742W). IP53: a clock and NVRAM part on the IOC4's byte bus at BAR0 `+0x80000` (the same part holds both), 32 KiB or more as the PROM uses it, clock in the top eight bytes (an M48T35 or DS1744 map; the part itself is **unknown**, and the DS1744 is a fit, not a fact), reached with byte accesses at offset xor 3 (approximation in the model). One routine with a base address. The model starts a blank clock at a 1968 year base (OpenBSD's IP35 rule); NT's two-digit year pivot is OrigiNT's open item |
 | Boot variables | the stock PROM keeps its settings in boot flash, not in the clock part's RAM (QEMU `ip35.rst`); the field layout is **unknown**, so the port keeps every NT variable in a small file on the system partition, as OrigiNT does for the variables the IP27 NVRAM lacks |
 | Console | Origin 300 and Fuel: IOC3 UART A, OrigiNT's code. IP53: IOC4 UART 0, a 16550-compatible byte window (section 4.9 has the lanes and bring-up; the spike's print from a little-endian stub came from a model with no little-endian PIC mode and is not evidence for hardware). Never the L1 UART: it carries a framed protocol, raw stores print nothing, and only 64-bit accesses work (observed, IP35 spike) |
 
@@ -414,20 +461,20 @@ also be the restart entry's first test. IPIs use bank 1 levels unmasked only on 
 ### 4.9 Deltas for the PIC machines
 
 Sections 4.1 to 4.8 hold for the Origin 350, Onyx 350 and Tezro except as below. One HAL serves both families, as it does the
-Origin 300 and Fuel: the platform block's board kind selects the bridge accessor. The `bridge` crate gains a PIC revision, as the
-replan names it.
+Origin 300 and Fuel: the platform block's board kind selects the bridge accessor, and the HAL is named like the PROM, `hal-ip35`, with
+a model id per board (decision 8). The PIC's registers go in a crate `pic` (a proposal; the replan's wording was a PIC revision inside `bridge`).
 
 | Area | Delta | Rating |
 |---|---|---|
-| Register access | `ld` and `sd` only, at the register's own offset: no 32-bit word view, so X6 does not arise. The identity read masks the doubleword's low 32 bits; QEMU's model answers with the register in the high word today (P2) | software expectation (SGI's erratum; SN2 PROM reads at `+0`) |
+| Register access | `ld` and `sd` only, at the register's own offset: no 32-bit word view, so X6 does not arise. The identity read masks the doubleword's low 32 bits; QEMU's model answers with the register in the high word today (P2). The IP35 PROM does make four-byte accesses to the PIC window (Control's low word at `+0x24`, the direct map's at `+0x84`), so a four-byte access is not refused by the chip, only unsupported as a half-store of a 64-bit register (SGI's erratum) | software expectation (SGI's erratum; SN2 PROM reads at `+0`); established as PROM code for the four-byte stores |
 | Platform block | a new version and board kind for the IP53 family: the PIC widgets (15, or 11 and 15), a populated-device mask per head, the IOC4's head, device and pin, and the Bedrock's widget. The stage fills it; the HAL never probes | design |
-| Bring-up of a head, in order | read the identity and refuse any part but `0xd102` or `0xd112` at revisions 1 to 3; Control: widget number in 3:0, the head's bus number in 55:48, bits 62:61 and 47:40 clear, 31:30 set, 29 set unless revision 1, 21 clear (4 KiB pages, as the PROM leaves them), then **bit 9 clear last**, then read Control back; `+0x108` 0, `+0x110` all ones, `+0x128` 0; direct map `+0x80` offset 0 and the widget field (23:20) set to the Bedrock's widget; response buffers `+0x280` and `+0x288`; on revision 1 only, request timeout `+0x28` = `0x750`; every swap bit clear (Control 22, Device 13 and 19); Device(n) from the window allocator. Every write is 64-bit. The sequence is the union of IRIX's attach and the SN2 PROM's set-up, both written out on the `chips` PIC page; the stock IP35 PROM writes no Device word | software expectation for each write; the order, and bit 9, are ours |
-| Interrupts | OrigiNT's rule, one level per pin: 16 + pin on the first head, + 8 per later head, the Tezro's second PIC after the first. Per-pin destination `+0x130 + 8n` and widget `+0x38` bits 51:48 point at the Bedrock; the enable is `+0x108` bit *n*. The IOC4's one pin fans out through a second demultiplexer on its two status words (section 4.4). The format of the destination word (level bits against SGI's vector in 55:48) is RE-11 | pin to level is a choice; the rest software expectation |
+| Bring-up of a head, in order | read the identity and refuse any part but `0xd102` or `0xd112` at revisions 1 to 3; read widget status `+0x08` bit 33 and record the head's mode (decision 6); Control: widget number in 3:0, the head's bus number in 55:48, bits 62:61 and 47:40 clear, 31:30 set, 29 set unless revision 1, 21 clear (4 KiB pages, as the PROM leaves them), then **bit 9 clear last**, then read Control back; `+0x108` 0, `+0x110` all ones, `+0x128` 0; direct map `+0x80` offset 0 and the widget field (23:20) set to the Bedrock's widget; response buffers `+0x280` and `+0x288`; on revision 1 only, request timeout `+0x28` = `0x750`; every swap bit clear (Control 22, Device 13 and 19); Device(n) from the window allocator. Every write is 64-bit. The sequence is the union of IRIX's attach and the SN2 PROM's set-up, both written out on the `chips` PIC page; the stock IP35 PROM writes no Device word | software expectation for each write; the order, and bit 9, are ours |
+| Interrupts | OrigiNT's rule, one level per pin: 16 + pin on the first head, + 8 per later head, the Tezro's second PIC after the first. Per-pin destination `+0x130 + 8n`: the level in bits 55:48 and the Bedrock's interrupt-pending-modify address in 47:0, written by read-modify-write so 63:56 stay as they were; widget `+0x38` bits 51:48 point at the Bedrock (the IRIX layout, section 4.4); the enable is `+0x108` bit *n*. The IOC4's one pin fans out through a second demultiplexer on its two status words (section 4.4) | pin to level is a choice; the destination word established as IRIX's writes; the widget register layout unknown |
 | **End-of-dispatch force** | a PIC sends one packet when a pin goes active, not while it stays active, and does not resend. After a level's handlers return, the HAL reads status (`+0x100`) and, if the pin is still active, writes force-with-pin (`+0x1c0 + 8n`). IRIX and SGI's SN2 Linux both do this. QEMU's model keeps a held input as a level source, so a test that skips the force would pass on it and could hang on silicon | **established** as both consumers' behaviour; the chip's behaviour inferred |
-| DMA | direct 32-bit window, PCI address `0x8000_0000 + P`, for every page NT can see (RAM at 0 and bank 1 at 1 GiB sit inside the window's 2 GiB), swappers off under rule R, so the XBridge's DMA path carries over with the PIC's registers. Unavailable if a head runs PCI-X (RE-5). Drivers see a plain little-endian bus | rule R inferred; window software expectation |
-| Byte lanes for devices | ordinary functions at natural addresses and values (rule R). The IOC4 numbers its bytes big-endian across the lanes, so its byte-wide registers (16550, RTC) sit at `offset xor 3` for a little-endian CPU, as the IOC3's do behind the Bridge (observed) and as SGI's Linux on an Itanium lays the IOC4's UART registers out mirrored against IRIX's. Its 32-bit registers stay at their offsets with their values. One constant, `Ioc4ByteLane`, holds the xor | **inferred**. The spike's plain-offset UART print came from a model with no little-endian PIC mode, so it is not evidence either way (P3) |
-| Console | IOC4 UART 0 at BAR0 + `0x380`. With no PROM the HAL gives the IOC4 its BAR in a device window, sets the command register (memory and master; IRIX also sets parity and SERR, `0x146`), then writes the PROM's sequence: `+0x20` 0 then `0xf`, `+0x38` 0, `+0x30` `0x1000f0`, then, as IRIX and SGI's Linux do, serial-mode pin 4 to 0 (RS-232), and programs the divisor. The UART's input clock is 33.33 or 66.67 MHz by board and is not read from a register the sources agree on, so the HAL measures it as SGI's Linux does (external-interrupt toggle against a reference) with the Bedrock real-time counter as the reference. Ring DMA stays off | PROM and Linux sequence: established as code; clock source unknown (RE-10) |
-| Calendar clock | a DS1744-class part at BAR0 + `0x80000`, clock in the top eight bytes (`+0x87ff8`), reached through `Ioc4ByteLane`. The HAL probes the layout as the PROM's monitor does (zero to byte `0xb`, `0xff` to byte 6, `0x80` to byte `0xb`; byte 6 reading back `0xff` selects the M48T35 and DS174x map). Year base: IRIX and OpenBSD use 1968 for these bytes and the PROM's monitor 1970; the HAL takes 1968, which agrees with the model | software expectation; the part on a real IO9 is **unknown** (RE-9) |
+| DMA | direct 32-bit window, PCI address `0x8000_0000 + P`, for every page NT can see (RAM at 0 and bank 1 at 1 GiB sit inside the window's 2 GiB), swappers off under rule R, so the XBridge's DMA path carries over with the PIC's registers. Unavailable if a head runs PCI-X, which the HAL reads from widget status bit 33 and refuses DMA it cannot place. Drivers see a plain little-endian bus | rule R inferred; window software expectation; the mode register established |
+| Byte lanes for devices | ordinary functions at natural addresses and values (rule R). The IOC4 numbers its bytes big-endian across the lanes, so its byte-wide registers sit at `offset xor 3` for a little-endian CPU, as the IOC3's do behind the Bridge (observed) and as SGI's Linux on an Itanium lays the IOC4's UART registers out mirrored against IRIX's (**established**, register by register: IRIX's register *r* of a UART is at `+r`, Linux's at `+(r xor 3)`). The xor applies to the **UART blocks** (`0x380` to `0x39f`) **and the byte-bus window** (`0x80000` up) **only**. The ATA task file is a different case, not an xor 3: each register is the low byte of a 32-bit slot, reached by a byte access at the slot base on a little-endian host (no driver here). Everything else, including the keyboard and mouse registers, the serial ring and the interrupt words, is a 32-bit access at its plain offset with its value kept. One constant, `Ioc4ByteLane`, holds the xor | the xor **inferred** (layouts established, the rule that fixes the lane inferred). The spike's plain-offset UART print came from a model with no little-endian PIC mode, so it is not evidence either way (P3) |
+| Console | IOC4 UART 0 at BAR0 + `0x380`. With no PROM the HAL gives the IOC4 its BAR in a device window, sets the command register (memory and master; IRIX also sets parity and SERR, `0x146`), then writes the PROM's sequence: `+0x20` 0 then `0xf`, `+0x38` 0, `+0x30` `0x1000f0`, then, as IRIX and SGI's Linux do, serial-mode pin 4 to 0 (RS-232), and programs the divisor. **The UART's input clock comes from the PIC**: the HAL reads Control bits 5:4 of the PIC the IOC4 sits behind and takes 33,333,333 Hz for 0 and 66,666,667 Hz for any other value, falling back to 66,666,667 Hz if it cannot read it; it does not read the IOC4's `+0x24`, which only OpenBSD reads for this. The divisor is the clock plus eight times the baud rate, divided by sixteen times the baud rate and cut to 16 bits, as IRIX and the PROM compute it, refused if the rate it gives is more than 1 percent, **of that resulting rate**, from the request (9600 baud is 434 at 66.67 MHz and 217 at 33.33; 115200 is 36 and 18). The IO9's bus speed field is unknown, but every nonzero code gives 66.67 MHz, which is the **inferred** clock on all three machines. The PROM's early UART set-up is a fixed divisor of 429, 9615 baud from a nominal 66 MHz, and reads `+5`, `+0`, `+5` and `+6` at its end, after writing `+6`, `+7` and FIFO control and the first PROM banner on a real IO9 implies a 66 MHz clock (**inferred**). Ring DMA stays off | PROM and IRIX sequence and the clock source: established as code (the PIC field's meaning inferred) |
+| Calendar clock | the IOC4 byte bus's device 0 at BAR0 + `0x80000`, clock in the top eight bytes (`+0x87ff8`: control `+0x7ff8`, then BCD seconds, minutes, hours, weekday, date, month and year), reached through `Ioc4ByteLane`. **Layout 1, with no probe**: IRIX takes it for an IOC4 without probing, and the PROM's monitor probe lands on it for any M48T35-family part, so the HAL does not run the probe (which writes bytes `0xb` and 6). Read: write `0x40` to the control byte, read the six BCD fields, write 0; write: `0x80`, the fields, 0 to the weekday, 0. **Year base 1968**: IRIX's kernel, OpenBSD and the 2015 Linux IP35 port use it, and the PROM's monitor 1970, so a clock IRIX set reads two years late in the PROM; the HAL takes 1968, which agrees with the model | layout and base: established as code; the part on a real IO9 is **unknown** (answered RE-9: no source names it) |
 | Wired entries | one pair covers both PIC widgets (section 3.3) | inferred |
 | Behind the TI bridge | not scanned; the bridge is reported and left alone | design |
 | CPUs | `origin350` needs four; the first runs park three, as the Origin 300's first runs parked one before section 4.8's second processor started | observed (spike) |
@@ -455,14 +502,19 @@ graphics.
 notebook). QEMU's `qlogic-isp1040` at a head E device is accepted (observed, ip35 notebook; the slot interrupts are
 the held part of Q4). `symc810.sys` with QEMU's 53C810 model is a second stock candidate (not tried).
 
-**Stages 2 to 4: a new ISP12160 miniport**, `ql12160.sys` (the owner's ruling 2 names it beside `ql10wnt.sys`), on
+**Stages 2 to 4: a new ISP12160 miniport**, `ql12160.sys` (a proposed name beside `ql10wnt.sys`; the owner's ruling 2 names it), on
 `scsiport` with two buses, polled at first and then interrupt-driven on pin 2 of its head (section 3.3). Its sources, in
 the owner's order (ruling 24):
 
-1. `chips` `devices/isp12160` and `devices/isp1040`: the mailbox opcodes the shipped programs send (abort device `0x16`,
-   bus reset `0x18`, selection timeout `0x31`, load and dump RAM), the bus constants and the ISP1040 register map graded
-   from Linux's header. **No ISP12160 host register map is held** ("not known" on that page), so a register unit for the part
-   is RE-7.
+1. `chips` `devices/isp12160` (reviewed, `e6fdb188`): the host register unit RE-7 asked for. The default register bank, the three banked windows,
+   the HCCR commands, the mailbox protocol and the mailbox command list in the order the sources send them, 64-byte request and response entries
+   with the 64-bit-address types, and the NVRAM layout, graded against IRIX's header and the shipped object, OpenBSD's `qlw(4)`, NetBSD's `isp(4)`
+   and Linux's `qla1280`. No QLogic programming manual is held, and no source states a register's reset value. The parallel SCSI chips have **no init-control block**
+   in host memory (the Fibre Channel parts do): initialisation is the mailbox commands plus the two queue-init commands. Three IRIX
+   facts the page corrected: the shipped 6.5.30 object **never sends the HCCR BIOS command `0x9000`** (the 6.5.7 source and both BSDs do, and Linux ORs it into one write), and the
+   miniport may follow either since all work on this chip family; burst mode is set only in the registers at `0x80` and `0xc0`, not `0xa0`; and a command that does not use mailbox 4 or 5 must not load them,
+   because they double as the queue pointers, which IRIX's routine honours by skipping mailbox 4 for `0x53`, `0x32` and `0x38` and mailbox 5 for `0x09` and `0x38`
+   (the skip is read from the code; that it protects the pointers is inferred).
 2. OpenBSD's `qlw(4)` and NetBSD's `isp(4)`, both of which list the 12160 and are BSD-licensed: the driver is adapted from
    them with attribution.
 3. Linux's `qla1280` for facts only, the ISP12160A data sheet and the QLA12160 guide (Library).
@@ -470,9 +522,13 @@ the owner's order (ruling 24):
 
 QEMU's `qlogic-isp` model is a test bench: it executes no RISC microcode and accepts a download, so the miniport runs on the
 model without firmware, which a real part cannot do. Where `qlw` and the model disagree the model is checked against `qlw`.
-On hardware the chip needs its microcode loaded by the host (IRIX's controller object carries a 27,706-byte image);
-its redistribution terms are **unknown** (owner decision 3). The stage's polled initiator (`ntarc/src/isp.rs`, ISP1040
-only) moves into a chip crate `isp` that the stage and the miniport share, as `wd33c93` is shared on the Indy, and gains
+On hardware the chip needs its microcode loaded by the host. **Owner decision (settled): the miniport ships QLogic's public firmware, not IRIX's.** IRIX's controller object carries a
+27,706-byte image (banner "ISP1216 Firmware Version 10.04"), SGI's copy, which is not redistributable. The public image is firmware 10.04.42 (18 April 2003) in Linux's
+`linux-firmware` as `qlogic/12160.bin` (14,025 words, length word `0x36c9`; 14,022 of its words equal the BSDs' 10.04.41 image), listed as redistributable under the
+three-clause BSD licence with QLogic's copyright, which permits redistribution in binary form if the notice and disclaimer are reproduced in the documentation (QLogic's own original publication is not established beyond a 2015 commit message in that repository, and Linux's earlier file list called the image "allegedly GPLv2+, but no source visible"). So the driver
+package carries the image and the licence text, and the load address is `0x1000` as for IRIX's. That the public build runs on an IO9's chip is expected (Linux and the BSDs run it on this
+chip family), not observed. The stage's polled initiator (`ntarc/src/isp.rs`, ISP1040
+only) moves into a chip crate `qlisp` (a proposed name) that the stage and the miniport share, as `wd33c93` is shared on the Indy, and gains
 the 12160 variant. Both channels are probed, targets 0 to 15; which channel serves the internal disks and which the external
 connector is **unknown**. Rejected: patching `ql10wnt.sys`'s identifier to `1216`. It would load against the model and fail on any
 real ISP12160, whose firmware and channel registers differ (inferred), and it edits a Microsoft binary.
@@ -481,18 +537,34 @@ real ISP12160, whose firmware and channel registers differ (inferred), and it ed
 
 **The Origin 300's IO-8 has no PS/2 ports** (**observed**: an OpenBSD boot of an Origin 300, via QEMU's IOC3 page), so OrigiNT's IOC3 port driver has
 nothing to talk to there: on the model, mapped through PCI bus 1, its reset replies are all zero. The board's keyboard and mouse are USB, on the Lucent OHCI
-(`11c1:5802`, two ports) at head F device 5. NT 4.0 has no USB stack, so the Origin 300's input needs a polled OHCI driver presenting a boot-protocol HID
-keyboard to the keyboard class driver, shaped like `ioc3kbd` (sources: the OpenHCI 1.0a specification, the Lucent USS-312 data sheet and OpenBSD's `ohci.c` and
-`ukbd.c`). Milestone 6's keyboard test moves to that driver on the Origin 300; the Fuel's IOC3 does carry PS/2 and keeps the text below. The IOC3 itself is PCI
+(`11c1:5802`, two ports) at head F device 5, function 0: PCI revision `0x10` (revision C in the USS-312 data sheet), OHCI 1.0 with the legacy-support bit set, as two
+OpenBSD boots of an Origin 300 print (**established**). Its interrupt is XBridge input 5 (INTA of device 5): a **software expectation**, the number OpenBSD and IRIX derive from the pin
+and the device number and OpenBSD prints on all three captures, with delivery shown only on a Fuel carrying the OPTi part. The Onyx 300 guide's example hardware paths put **a hub on
+root-hub port 1, with the keyboard on its port 1 and the mouse on its port 2** (printed as `usb/1/1/keyboard` and `usb/1/2/mouse`); the Origin 300 uses the same I/O board (**inferred**),
+so the driver must enumerate through a hub and cannot assume a device on a root port. NT 4.0 has no USB stack, so the Origin 300's input needs a polled OHCI driver with a small
+hub driver, presenting a boot-protocol HID keyboard to the keyboard class driver, shaped like `ioc3kbd` (sources: the OpenHCI 1.0a specification, the Lucent USS-312 data sheet and OpenBSD's `ohci.c` and
+`ukbd.c`). What IRIX does to this controller that the specification does not say, from the IP35 kernel's USB objects (**established** as code): reset the controller, wait 10 microseconds, write
+`HcControl` 0, wait 10 ms, point the communication area at host memory, write `HcControl` `0x3c`, set the largest data packet and periodic start from the frame interval, go operational, clear every pending
+interrupt and enable `0xc000001b`; write root-hub descriptor A `0x900` (per-port power switching and over-current reporting) and descriptor B `0xffff0000`, clear every port's power, then power the ports one at a time
+waiting up to a second for each to read back; use 32-bit accesses through base address register 0; and, for a Lucent `5801` or `5802` on a bridge, raise the bridge's PCI retry hold field to 4 (and write a Hub timeout field, `0x4e20`, whose effect is unknown). The stage
+sets the XBridge retry hold on head F as IRIX does; why the part needs it is unknown, and the model does not. Milestone 6's keyboard test moves to that driver on the Origin 300; the Fuel's IOC3 does carry PS/2 and keeps the text below. The IOC3 itself is PCI
 bus 1 for NT (head F), so the serial and clock drivers reach it; its interrupt is not routed and the drivers poll.
+
+**The owner's choice for keyboard input is a Cad Duo** (an IOC3 card, SGI part 030-1155-, with PS/2 keyboard and mouse and Ethernet) in head E's option slot, as
+the Origin 2000's input may also be (replan ruling 8). QEMU's `sgi-ioc3` is that card (its IOC3 page rates the population from OpenBSD and Linux); with the QEMU change
+that routes its SuperIO line to INTB of its slot, `-device sgi-ioc3,bus=head-e.0,addr=2` is all the model needs. The card is PCI bus 0 for NT, so the HAL needs nothing new:
+the NT ARC stage gives an IOC3 card in head E BAR0 at a PCI megabyte of its own, memory and bus-master decode and the slot's device window, as a PROM would, and
+`ioc3kbd.sys` scans buses 0 and 1 and takes the first IOC3 whose keyboard port answers a reset, passing over the IO-8's. The driver polls, so the card's interrupt is unused.
+Slots: the riser has two, both wanted by interrupts (the ISP1040 bench disk and the Cad Duo take devices 1 and 2), so the bench display sits in device 3, which the
+real riser does not have. The OHCI route above stays the Origin 300's own input.
 
 For the PIC machines, whose IO9 does carry PS/2 (and, with an IOC3 chip backend, the Fuel):
 
 OrigiNT's IOC3 port driver ([OrigiNT 5.2](origint-nt-platform.md#5-2-ioc3-keyboard-and-mouse-new)) with an IOC4 chip
-backend in the shared `ps2port` core (placeholder name `ioc4kbd.sys`). IRIX's driver uses the same structure and constants at
+backend in the shared `ps2port` core (proposed name `ioc4kbd.sys`). IRIX's driver uses the same structure and constants at
 `0x200` to `0x210` as its IOC3 code at `0x9c` to `0xac` (control, keyboard and mouse receive, keyboard and mouse transmit;
-**established** as code), and OpenBSD shares one header between the two chips, so the register logic is the IOC3's with a new
-base. Two differences: the interrupt is bit 6 of the IOC4's other status word, where the IOC3's is a bit of its parent word
+**established** as code), and OpenBSD's `iof(4)` attaches a PS/2 controller (`iockbc`, shared with the IOC3, 32-bit accesses only) beneath the IOC4 along with its serial ports and clock,
+so the register logic is the IOC3's with a new base. Two differences: the interrupt is bit 6 of the IOC4's other status word, where the IOC3's is a bit of its parent word
 (section 4.4), and the base comes from the ARC node's platform data. The words are 32-bit and keep their values on a
 little-endian CPU. Which controller port reaches which connector is **unknown**, so the driver does what the stock PROM
 does: it sends read-ID (`0xf2`) to both ports and takes the keyboard (`0xfa`, `0xab`, `0x83`) and the mouse (`0xfa`,
@@ -503,29 +575,37 @@ to set 1 conversion is the `ps2` crate's. QEMU's IOC4 attaches a PS/2 keyboard a
 ### 5.3 Serial
 
 The Origin 300's IOC3 ports use `ioc3ser.sys`, since stock `serial.sys` cannot address the IOC byte lanes (inferred); the IOC4
-needs the same, as its UARTs sit at `offset xor 3` (section 4.9). A polled driver for the IOC4's ports 1 to 3, placeholder
+needs the same, as its UARTs sit at `offset xor 3` (section 4.9). A polled driver for the IOC4's ports 1 to 3, proposed
 name `ioc4ser.sys`, built as `ioc3ser` is: a 10 ms timer drains the receiver into a ring, and the IOC4's ring DMA is not
 used, which also keeps the IOC4's DMA byte order out of the first drivers. The HAL owns port 0 as the console and debug port.
 Each port's RS-232 mode is a general-purpose pin (4 to 7 for ports 0 to 3) the driver sets to 0 (**established**, SGI's
-Linux and IRIX). The input clock is 33.33 or 66.67 MHz by board (RE-10). Acceptance is replan work area C's: a 4 KiB
+Linux and IRIX). The input clock is read from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. Acceptance is replan work area C's: a 4 KiB
 pattern both ways at 9600 and 115200 baud on each port.
 
 ### 5.4 Network
 
 Stage 1: `amdpcn.sys` with QEMU `pcnet`, or `dc21x4.sys` with `tulip`, in head E, as OrigiNT tests them (neither run).
 Onboard network is new work in a later stage: an IOC3 Ethernet NDIS miniport (`ioc3net.sys`, built and run on the Origin 200) for
-the XBridge family, and for the PIC family a BCM5701 NDIS 3.0 miniport, placeholder name `bcm5701.sys`, built as `seeq8003` and
-`ioc3net` are. The part on the IO9 is `14e4:1645` at PCI revision `0x15` (chip id `0x0105`), on pin 3, in the captured
+the XBridge family, and for the PIC family a BCM5701 NDIS 3.0 miniport, proposed name `b57nt4.sys`, built as `seeq8003` and
+`ioc3net` are. The part on the IO9 is `14e4:1645` at PCI revision `0x15` (chip id `0x0105`, config `0x68` bits 31:16), on pin 3, in the captured
 Origin 350 and Tezro listings (**established**); the model reports revision `0x00`. Its sources, in the owner's order: `chips`
-holds the IO9 wiring, the `tg3` driver contract for the sibling BCM5704 and the doorbell-to-completion question (the IRIX driver
-programs host coalescing mode `0x402` and a receive tick starting at 28 microseconds), but **no BCM5701 page** (RE-8);
-then OpenBSD's `bge(4)`, BSD-licensed, as the skeleton; Linux's `tg3` for facts, Broadcom's programmer's reference
-(57XX-PG105-R, in the Library) for registers, and IRIX's Broadcom driver behaviour through `chips`. Facts the driver needs and
-the sources give: `tg3` refuses a 5700-to-5704 part without a PCI-X capability even on a conventional bus, so the model must
-present one (P8); the chip is internally 64-bit big-endian and its host-swap bits are set by the little-endian-host path of
-`bge`, which under rule R is the ordinary one, with the 64-bit-phase question of section 2.3 open. The station address
-comes from the chip's NVRAM interface if the model has one and from the registry as `ioc3net`'s does otherwise; IRIX prints
-addresses in SGI's `08:00:69` block (**observed**). Acceptance is replan work area C's: ten of ten ICMP echoes each way
+`devices/bcm5701` (reviewed, `e6fdb188`), which now holds what RE-8 asked for, then OpenBSD's `bge(4)`, BSD-licensed, as the skeleton; Linux's `tg3` for facts, Broadcom's programmer's
+reference (57XX-PG105-R, in the Library) for registers, and IRIX's Broadcom driver behaviour through `chips`. Facts the driver needs, from that page:
+
+- **Identity.** Key quirks on the chip id read from config `0x68`, never on the PCI revision byte (PG105 and the capture disagree on the byte for a B5). IRIX refuses a controller without an
+  SGI subsystem id (`10a9:8010` to `8012` for this part, which one the IO9 carries is unrecorded), so the NT miniport matches the Broadcom ids and does not require one.
+- **Station address and NVRAM.** The chip's boot code fills the MAC address registers at BAR `+0x410` from the board's serial EEPROM after reset, and IRIX reads them back; the BCM5701 has **no NVRAM interface** (PG105 marks the block not applicable
+  and IRIX skips its strap register for this device). So the miniport reads the address from the registers and the registry is the fallback, as `ioc3net`'s is. IRIX prints addresses in SGI's `08:00:69` block (**observed**). The PHY is the integrated one at MII address 1.
+- **Swaps.** IRIX sets the miscellaneous host control word with its swap bits on (`0xba`) and puts none in the mode word, leaving the byte order to the PIC's DMA flags. `tg3` refuses a 5700-to-5704 part with no PCI-X capability even on a conventional bus, so the model must present one (P8). The chip is internally 64-bit big-endian; under rule R
+  the ordinary little-endian-host path of `bge` applies, with the 64-bit-phase question of section 2.3 open.
+- **DMA control word** (config `0x6c`): IRIX builds it from `0x76400080` for this device, so it writes **`0x765b0480` on a conventional-PCI bus and `0x764b0080` on PCI-X**, with the memory-read-multiple bit `0x400000` set, as `tg3` does for the 5700 and 5701. It adds assert-all-byte-enables (`0x800000`) only for the 5704 and 5800. The earlier
+  readings `0x761b0480` and `0x760b0080` were wrong.
+- **Coalescing.** The host coalescing mode register is written `0x402` and then `|= 0x100` (the 32-byte status block size, because the chip id is not in the `0x70xx` or `0x71xx` families), so **`HOSTCC_MODE` ends `0x502`**. At a standard MTU the tick and frame registers take the defaults:
+  receive 900 microseconds and 130 frames, send 4500 microseconds and 64 frames; above a 1500-byte MTU, 336, 32, 256 and 32. The adaptive scheme with a 28-microsecond receive tick that was read earlier is dead code in IRIX's object.
+- **Rings.** A standard receive ring, the jumbo ring only above a 1500-byte MTU, the mini ring off, one send ring of 512 entries and one receive-return ring of 2048, send descriptors in host memory.
+- **B5 quirks.** `tg3` and OpenBSD force 32-bit DMA reads (GRC mode bit 15) and align receive buffers in PCI-X; IRIX applies neither. Whether the IO9 needs them is unknown.
+
+Acceptance is replan work area C's: ten of ten ICMP echoes each way
 through QEMU's user-mode network backend. QEMU's `bcm570x` model is the test target, a bench and not a specification.
 
 ### 5.5 Display
@@ -538,19 +618,20 @@ devices 1 to 4 of both heads, so a VGA in a head 1 device window should work onc
 
 ### 5.6 The driver set for the PIC machines
 
-Names are placeholders; naming goes to the owner (decision 2). Each driver's register logic lives in a chip crate tested on the
+Names are proposals; naming goes to the owner (decision 2). Each driver's register logic lives in a chip crate tested on the
 host against the recording backend, and the driver holds only the NT glue, as in `drivers/README.md`.
 
 | Driver | Drives | NT port | First source after our reverse-engineering repositories | Milestone |
 |---|---|---|---|---|
-| `ql12160.sys` | ISP12160, both channels | ScsiPort miniport | OpenBSD `qlw(4)`, NetBSD `isp(4)` | 8, 7 |
-| `ioc4kbd.sys` | IOC4 keyboard and mouse | keyboard and mouse port driver on `ps2port` | OpenBSD's shared IOC keyboard header; the IOC3 driver | 11 |
-| `ioc4ser.sys` | IOC4 UARTs 1 to 3 | serial port driver | the `ioc3ser` driver; SGI's Linux for the IOC4's pins and clock | 11 |
-| `bcm5701.sys` | BCM5701 | NDIS 3.0 miniport | OpenBSD `bge(4)`; Broadcom's programmer's reference | 12 |
+| `ql12160.sys` | ISP12160, both channels | ScsiPort miniport over a `qlisp` chip crate | OpenBSD `qlw(4)`, NetBSD `isp(4)`; QLogic's public firmware | 8, 7 |
+| `ioc4kbd.sys` | IOC4 keyboard and mouse | keyboard and mouse port driver on `ps2port` | OpenBSD's `iof(4)` and its `iockbc`; the IOC3 driver | 11 |
+| `ioc4ser.sys` | IOC4 UARTs 1 to 3 | serial port driver | the `ioc3ser` driver; OpenBSD's `com_iof`; SGI's Linux for the IOC4's pins | 11 |
+| `b57nt4.sys` | BCM5701 | NDIS 3.0 miniport over a `bcm5701` chip crate | OpenBSD `bge(4)`; Broadcom's programmer's reference | 12 |
 
-The IOC4's ATA channel has no driver here: no NT driver exists on the CD (`atapi.sys` is a PC IDE miniport), the model does
+OpenBSD does drive the IOC4 (`iof(4)`: the four 16550 ports, the PS/2 controller and the clock), and has no driver for its ATA channel, serial ring DMA, GPIO pins or external
+interrupt; NetBSD has no IOC4 driver (chips `devices/ioc4/openbsd.md`; the earlier "no OpenBSD driver" statement was half wrong). The IOC4's ATA channel has no driver here: no NT driver exists on the CD (`atapi.sys` is a PC IDE miniport), the model does
 not implement ATA, and the ring and descriptor DMA it needs is the part of the IOC4 whose byte order is least understood
-(section 2.3). It stays out of scope; owner decision 5 asks whether it stays there.
+(section 2.3). Its task-file lanes differ from the xor-3 rule (section 4.9). Whether it stays out of scope is still open (decision 5).
 
 ## 6. Firmware
 
@@ -598,17 +679,23 @@ tool. What the stage does on an Origin 350, Onyx 350 or Tezro, in order:
 2. **Memory.** Write the Bedrock memory configuration before touching RAM. The PROM's decode (`chips`
    `questions/ip35-prom-memory-bank-config.md`) takes four byte lanes of two banks each, enables in bits 1:0 and one size
    code in bits 7:4, with code 5 meaning 1 GiB; bank 0 alone at 1 GiB is therefore `0x51`, where the Origin 300's 256 MiB was `0x31`
-   (**inferred** from the decode and the Bedrock page's code list). NT is told about bank 0 and, to stay inside KSEG0, no more than
+   (**inferred** from the decode and the Bedrock page's code list). What the PROM itself does is now ordered (RE-13, `5dc62fca`, PROM 6.210, with 6.211 instruction for
+   instruction the same): it **never brings up bank 0 alone**, and no source says which of its steps are required. It enables eight banks
+   in a test layout (code 5 each, bits 58:56 set to 7, bit 61), probes the DIMM sockets and sizes each bank with directory-carrier accesses, then writes the final layout, with the data and directory ECC-ignore bits
+   set around the first tests. Around the word it first issues the DDR initialisation commands (two batches, 78 microseconds apart, with the refresh interval set between them: 7.81 microseconds, `7810 * clock / 1e9` in clocks with bit 63 enabling it) and
+   later relaxes refresh to 15.62 microseconds for smaller DIMMs. A reduction that keeps what is on the access path to bank 0, **inferred and untested**: the two command batches
+   with the refresh enable and wait between them, the ECC-ignore bits left set until RAM and directory have been written once, then the final word for bank 0 alone (`0x51` with the high bits as the
+   test layout carries them), then the ECC bits cleared. The model needs only the final word. Whether the commands precede or follow it on silicon is unknown. NT is told about bank 0 and, to stay inside KSEG0, no more than
    its first 512 MiB (section 3.1).
 3. **Bridge and console.** For each PIC widget the platform block names: identity check, head bring-up in section 4.9's order,
    BARs from the window allocator, the IOC4's bring-up and polled UART 0 as console. The stage maps the widgets with the one even-odd
    pair of section 3.3.
 4. **Disks.** Probe head 0's ISP12160 (both channels, targets 0 to 15) and any ISP1040 option card in a head 1 device, with
-   the `isp` crate; INQUIRY and READ CAPACITY as the Origin 300's stage does. The tree gets one adapter node per channel; whether
+   the `qlisp` crate; INQUIRY and READ CAPACITY as the Origin 300's stage does. The tree gets one adapter node per channel; whether
    NT's `scsi(n)` numbering wants a node per channel is checked at milestone 7 (**unverified**).
 5. **Tree and hand-off.** The ARC system node carries the platform block (next version, section 4.9), the `PCI` bus nodes
    scsiport looks for (one per head, in NT's bus numbering), the IOC4's serial port and the memory descriptors. The ARC
-   identifier is `SGI-IP35` as on the Origin 300 unless the owner chooses one per board (decision 2). The environment is
+   identifier is the proposed platform name `SGI-IP35` as on the Origin 300 plus a board id for each machine (decision 2). The environment is
    RAM only: the IP35 PROM keeps its own in boot flash. `HalReturnToFirmware` resets the node and the harness repeats the start.
 
 The stage reads each candidate widget's identity word and takes only PICs, so the Tezro's two- and four-processor board needs
@@ -629,9 +716,10 @@ Each item is a QEMU change with its own manual page edits and qtests. Ratings ar
 | Q5 | PIC little-endian system mode behind Control bit 9, to rule R of section 2.3: ordinary functions at natural lanes with values kept, a 64-bit register's low word at `+0`, swappers reversing each 32-bit word | the SN2 PROM clears bit 9; IRIX, OpenBSD and SGI's Linux agree with rule R in both byte orders | approximation, labelled so on the PIC page, with the discriminating test (a PIC specification's tables, or one read on silicon) named there |
 | Q6 | Little-endian DMA tests for the XBridge and PIC: ISP queue entries and NIC rings | none yet | unknown until run |
 | Q7 | IOC4 byte-wide registers (16550, byte bus) mirrored within each word when Control bit 9 is clear; 32-bit registers unchanged | SGI's Linux on an Itanium lays the UART registers out mirrored against IRIX's | inferred; replaces the model's present "self-ordered, address kept" rule for a little-endian host |
-| Q8 | BCM5701 at PCI revision `0x15`, chip id `0x0105`, with a PCI-X capability | captured Origin 350 and Tezro listings; `tg3` probe contract | established for the revision; software expectation for the capability |
+| Q8 | BCM5701 at PCI revision `0x15`, chip id `0x0105` (config `0x68`), with a PCI-X capability | captured Origin 350 and Tezro listings; `tg3` probe contract | established for the revision; software expectation for the capability |
 | Q9 | A configuration-space-only TI PCI-to-PCI bridge `104c:ac28` at head 0 device 2 of the Tezro boards, so the HAL's rule not to scan behind it has something to meet | five Tezro listings, TI's data manual | established for presence; the class code is inferred from TI's manual |
-| Q10 | PCI or PCI-X mode of each PIC head reported where software reads it, and no direct 32-bit window in PCI-X mode | SGI's Linux for the SN2 PIC | software expectation; where the chip reports it is RE-5 |
+| Q10 | PCI or PCI-X mode of each PIC head reported in widget status (`+0x08`) bit 33, and no direct 32-bit window in PCI-X mode | IRIX attach and the SN2 PROM read the bit; SGI's Linux for the SN2 PIC | established for where software reads it; software expectation for the window |
+| Q11 | The PIC's per-pin interrupt destination read as the vector in bits 55:48 and the address in 47:0, not the level in 63:48 | what IRIX, SGI's Linux 2.4 and 5.3 all write | established as the writers' behaviour; a model bug to fix |
 
 Q1 and Q2 have landed (QEMU `d48d8dabc8b`, an earlier change and 2430) and Q4's card placement on the Origin 300 is accepted; its slot
 interrupts are held an earlier change. QEMU leads: none of these lands in shoji. The emulator change for the XBridge was the first
@@ -642,7 +730,8 @@ dependency of stage 1, as the Bridge change was for OrigiNT; Q5 and Q7 are the f
 Before shoji builds on QEMU's PIC, each of these has a qtest or a launch on the page that carries its rating. They are what
 the design needs of the model, not claims about hardware; every one is an **approximation** or **inferred** and is labelled so.
 The model today stores Control bit 9 and ignores it, applies the big-endian lane rule for processor accesses, answers a 64-bit
-identity read with the register in the high word and models only conventional PCI (QEMU `pic.rst`, **observed**).
+identity read with the register in the high word, reads a pin's destination word as the level in bits 63:48 (wrong for every
+real writer, P11) and models only conventional PCI (QEMU `pic.rst`, **observed**).
 
 | # | The model must show | Why the design needs it | Test |
 |---|---|---|---|
@@ -655,9 +744,10 @@ identity read with the register in the high word and models only conventional PC
 | P7 | an input held active across two handler runs raises one packet, and a force-with-pin write after the handler raises the next | the HAL's end-of-dispatch force | qtest: hold a pin, clear the Bedrock pending bit, observe no packet, force, observe one |
 | P8 | the BCM5701 at revision `0x15` with a PCI-X capability, and a device model (Q9) for the bridge | the driver's probe; the HAL's no-scan rule | probe from the stage |
 | P9 | little-endian DMA through the direct window with bit 19 clear (bytes kept) and set (each word reversed), for a 32-bit and a REQ64 slot, with an ISP request ring and a BCM5701 ring | rule R's DMA half; Q6 | qtest, then milestones 8 and 12 |
-| P10 | the PIC reports its bus mode and the 32-bit direct window refuses in PCI-X mode | RE-5, Q10 | qtest, once RE-5 names the register |
+| P10 | widget status bit 33 reports a head's bus mode and the 32-bit direct window refuses in PCI-X mode | RE-5, Q10 | qtest on the status register and the direct window |
+| P11 | a pin's destination word is read as the vector in bits 55:48 and the address in 47:0, with 63:56 untouched; QEMU's PIC reads bits 63:48 as the level, which is a **model bug** for every writer (IRIX, SGI's Linux 2.4 and 5.3) | RE-11, Q11 | qtest writing the IRIX layout and checking the level the Bedrock receives |
 
-P1 to P5 and P7 must hold before stage 3 starts; the rest before the milestone that uses them. Where the model's answer would pass a
+Stage 3 starts now on rule R as an approximation (decision 1). P1 to P5, P7 and P11 must hold before milestone 8's tests can pass; the rest before the milestone that uses them. Where the model's answer would pass a
 test that real hardware plausibly fails, as with P7's held pin, the test is written to fail the other way too.
 
 ## 8. Milestones and acceptance tests
@@ -677,7 +767,7 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | 9 | 4 | Origin 3000 | milestones 2, 3 and 5 repeat on a one-node `origin3000` composition with the I-brick's XBridge; the HAL derives the Bedrock's widget and reports it | L1, L3 |
 | 10 | 5 | Second CPU | OrigiNT milestone 10 on `origin300` with two CPUs: `KeNumberProcessors` 2, IPIs, TLB shootdown, both CPUs ticking, disk test under load | L3 |
 | 11 | 3 | IOC4 keys and serial | `ioc4kbd` delivers keyboard scancodes typed into QEMU's IOC4 PS/2 to NT's keyboard class, on either controller port, and a mouse report; `ioc4ser` moves a 4 KiB pattern both ways at 9600 and 115200 baud on each of COM ports for IOC4 ports 1 to 3, with the HAL console still on port 0 | L3 |
-| 12 | 3 | BCM5701 and DMA order | `bcm5701.sys` passes ten of ten ICMP echoes each way through the user-mode network backend; the disk and network smoke tests run together under load with every swapper clear; a run with Device bit 19 set on the BCM5701's slot is shown to fail, so rule R's DMA half is tested both ways | L3 |
+| 12 | 3 | BCM5701 and DMA order | `b57nt4.sys` passes ten of ten ICMP echoes each way through the user-mode network backend; the disk and network smoke tests run together under load with every swapper clear; a run with Device bit 19 set on the BCM5701's slot is shown to fail, so rule R's DMA half is tested both ways | L3 |
 | 13 | 3 | Tezro, two PICs | `tezro-ip53` with PICs at widgets 11 and 15: the stage finds both, the HAL maps them with one wired pair, an option card in a widget 11 head is found, interrupts arrive from both PICs, and the TI bridge at head 0 device 2 is reported and left unscanned | L1, L3 |
 
 
@@ -685,21 +775,21 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 
 | # | Item | Rating | Effect | What settles it |
 |---|---|---|---|---|
-| 1 | Real IP35 hardware has no known route to a little-endian CPU | unknown | the port is emulator-only until settled | the IP35 PROM's `setmodebits` writer and reset path read from the shipped image; an R14000 or R16000 manual stating Config bit 15 access; a hardware test only by proposal to the owner |
-| 2 | PIC little-endian lanes, configuration cycles and DMA | inferred (rule R, section 2.3); 64-bit phases and sub-word configuration unknown | stage 3 rests on an approximation | a PIC specification; the SN2 PROM's clear of bit 9 and SGI's Linux are read and give rule R, not a measurement; RE-1 and RE-2 |
+| 1 | Real IP35 hardware: a route to a little-endian CPU exists only if the Bedrock replays the flash mode word at a cold reset, and nothing shows it does | inferred (the writer is read in full; the replay is not shown, and a strap is not excluded) | the port is emulator-only until settled | a Bedrock or node-board specification, or a cold reset with a changed flash word (physical, by proposal to the owner only); an R14000 or R16000 manual stating Config bit 15 access |
+| 2 | PIC little-endian lanes, configuration cycles and DMA | inferred (rule R, section 2.3); 64-bit phases and sub-word configuration unknown | stage 3 rests on an approximation | a PIC specification; the SN2 PROM's clear of bit 9, the IP35 PROM's set of it and SGI's Linux are read and give rule R, not a measurement (RE-1 and RE-2 are answered; the answer is that nothing more can be read) |
 | 3 | XBridge configuration cycles and register offsets for a little-endian system (X4, X6), and 64-bit slot DMA (X5) | unknown / inferred | config reads, HAL init, head E DMA | read Tables 117, 120 to 123 and 128 to 132 as images; milestone 4 |
 | 4 | The generic kernel path on R14000 and R16000: FrameMask on silicon, the exception-table slot, `lw` sign extension in `KeFillEntryTb` | unknown | wrong physical addresses or a mishandled exception | milestone 3; R14000 or R16000 documentation |
 | 5 | Whether head E accepts option cards in the model | observed: accepted (ip35 notebook); the interrupts are held an earlier change | none for stage 1 | Q4 |
 | 6 | NT 4.0 MIPS above 512 MiB of RAM | unknown | IP53 machines use half their bank 0 | a test describing bank 1 at 1 GiB |
-| 7 | ISP12160 microcode for hardware | unknown | the miniport works only on the model | the licence of the public microcode image; owner decision 3; RE-7 |
+| 7 | ISP12160 microcode for hardware: QLogic's public image (10.04.42) is a later build than IRIX's and has not run on an IO9's chip | settled by the owner (decision 3); that it runs on silicon is expected, not observed | the miniport works on the model whatever the image; on hardware only if the public build runs | a run on an Origin 350; the licence notice carried with the driver |
 | 8 | Bedrock entry widget on a real Origin 350 | unknown | interrupts and DMA aimed at the wrong widget on hardware | a published Origin 350 PROM trace or inventory |
 | 9 | IP35 PROM boot-variable layout in flash | unknown | variables live in a file, not where the PROM keeps them | the PROM clone's reading |
-| 10 | The IOC4's byte registers and byte bus on a little-endian CPU: `offset xor 3` against the model's plain offset | inferred | the console and clock read garbage or nothing on first run, or work on the model and fail on silicon | P3; RE-3; the model's lane rule is changed (Q7) |
-| 11 | A PIC head's mode, PCI or PCI-X, and the missing 32-bit direct window in PCI-X | unknown | DMA fails on a real IO9 though it passes on the model, which has no PCI-X | RE-5; the HAL reads the mode and refuses to start DMA it cannot place |
+| 10 | The IOC4's UART and byte-bus registers on a little-endian CPU: `offset xor 3` against the model's plain offset (the layouts are established, the rule that fixes the lane inferred) | inferred | the console and clock read garbage or nothing on first run, or work on the model and fail on silicon | P3; the model's lane rule is changed (Q7) |
+| 11 | The missing 32-bit direct window on a PCI-X head, on a head other than the IO9's (whose mode is conventional PCI in the one capture that prints it) | the register is established (widget status bit 33); the mode of a Tezro or Onyx 350 head other than the IO9's is unknown | DMA fails on an option bus of PCI-X cards though it passes on the model, which has no PCI-X | the HAL reads the bit and refuses to start DMA it cannot place (decision 6); P10 |
 | 12 | The end-of-dispatch force: the model re-asserts held pins, the chip may not | inferred | a lost interrupt that only silicon shows | P7's test fails the other way too; the HAL always forces |
-| 13 | The BCM5701's 64-bit data phases and its quirks at revision `0x15` in PCI-X | unknown | descriptor and ring layout wrong on silicon | RE-8; milestone 12 |
-| 14 | What is behind the Tezro's TI bridge, and whether a one-processor Tezro has one PIC or two | unknown | the second PIC and the tower's audio are unreachable or misplaced | RE-12; stage reads identities instead of assuming |
-| 15 | The real memory-configuration sequence beyond the one word the model needs (the PROM writes many registers around it) | unknown | the stage's start works on the model and hangs on silicon | RE-13; the stage claims no more than the model |
+| 13 | The BCM5701's 64-bit data phases and whether the IO9 needs the B5 quirks (32-bit DMA reads, receive alignment in PCI-X) | unknown | descriptor and ring layout wrong on silicon | milestone 12; the page records the words IRIX programs and the quirks the public drivers apply |
+| 14 | What is behind the Tezro's TI bridge (most likely the tower's audio, inferred), widget 0's part on a Tezro, and whether a one-processor Tezro has one PIC (inferred) or two | unknown / inferred | the second PIC and the tower's audio are unreachable or misplaced | a verbose PROM capture of a Tezro, or an IRIX `/hw` listing; stage reads identities instead of assuming |
+| 15 | Whether the memory-configuration reduction of section 6.4 is enough: the PROM never brings up bank 0 alone and no source says which of its steps are required | unknown; the PROM's order is the shortest known-good one | the stage's start works on the model and hangs on silicon | a Bedrock memory-controller specification, or a trace of a real node's first accesses; the stage claims no more than the model |
 
 ## 10. What is shared and what is new
 
@@ -710,8 +800,8 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | HAL: exports, IRQL tables, clock ISR, caches, DMA adapter, window allocator, IOC3 UART and RTC, restart block SMP | yes | refill extension gains the generic-template word list; interrupt sources; restart register | FrameMask and TLB count writes; IOC4 demultiplexer, UART and RTC base |
 | `originfb.sys`, IOC3 keyboard driver | yes | keyboard driver gains an IOC4 chip backend in `ps2port` | |
 | devarc ARC core | yes | | none: the NT ARC stage replaced the board layer (section 6.1) |
-| NT ARC stage (`ntarc` `ip35`) | the ARC calls, ECOFF loader, FAT and ISO readers | the Origin 300 constants become a board table | the PIC rows: IOC4 console, PIC bring-up, ISP12160 probe; the `isp` chip crate shared with the miniport |
-| Drivers | | | `ql12160.sys`; `ioc4kbd.sys`, `ioc4ser.sys`; later IOC3 Ethernet (also wanted by OrigiNT) and `bcm5701.sys` (section 5.6) |
+| NT ARC stage (`ntarc` `ip35`) | the ARC calls, ECOFF loader, FAT and ISO readers | the Origin 300 constants become a board table | the PIC rows: IOC4 console, PIC bring-up, ISP12160 probe; the `qlisp` chip crate shared with the miniport |
+| Drivers | | | `ql12160.sys`; `ioc4kbd.sys`, `ioc4ser.sys`; later IOC3 Ethernet (also wanted by OrigiNT) and `b57nt4.sys` (section 5.6); all proposed names |
 | QEMU | Bridge change as the pattern | restart properties extended (Q1, landed) | XBridge and PIC little-endian modes (Q2, Q5); IOC4 lanes (Q7); option slots (Q4); the BCM5701's revision and a bridge model (Q8, Q9) |
 
 ## 11. Sources and exposure
@@ -737,50 +827,53 @@ repositories, and was not opened. Facts are restated in our own words with their
 diagnostic table or vendor-internal identifier is reproduced. QEMU was read, not launched: the slot-5 finding comes from the
 model's source and qtests.
 
+The 2026-11-25 fold read the pages the graphics-architecture session named, again from the bare mirror: in `chips` at `444dd76c` (each topic
+at the reviewed commit named where used) `devices/{pic,ioc4,isp12160,bcm5701,lucent_ohci}` and `platforms/ip35/{reset-mode-bits,
+pic-option-connector-map,tezro-widgets,pic-alias-big-window,prom-memory-bringup,usb-ohci}.md` with `software/firmware/byte-order.md`. I re-read no
+binary and ran nothing. The reviews the session reports are its own, not mine, and I did not check the pages' sources.
+
 ## 12. Reverse-engineering requests
 
-For the graphics-arch session. Each is a question the design needs answered in `chips` (or `sysco`) before the milestone
-named; the route is software unless it says otherwise. Answers should carry the repository's grades.
+For the graphics-arch session. All fourteen were answered on 2026-11-25 and reviewed; the answers are folded into the sections named, and each line says
+what is still open. The commits are in `chips`: `5dc62fca` (RE-4, RE-12, RE-13), `444dd76c` (RE-2, RE-5, RE-6, RE-11), `e6fdb188` (RE-3, RE-7, RE-8, RE-9,
+RE-10, RE-14) and `5d409c92` (RE-1). USB, which was not asked, is `2b5d0f0b`.
 
-| # | Ask | Needed by | Route |
-|---|---|---|---|
-| RE-1 | Does the Bedrock or the crossbar have any host byte-order control, and what route sets the CPU's mode bits on IP35? Read the shipped IP35 PROM's mode-bit writer (`setmodebits`) and the reset path for writes to Config, as the owner's ruling 10 approves | section 2.1, risk 1 | PROM 6.210 and 6.211 |
-| RE-2 | State the PIC's `sys_end` in the PIC page: join the SN2 PROM's read-modify-write clear of Control bit 9 (the PIC page's PROM table calls the meaning "not named in the headers read", its register unit names it `sys_end`), IRIX's never writing it, and the IP35 PROM's check expecting it set. Search the SN2 PROM, its SAL runtime and SGI's 2.4 Linux for any set of Device bits 19 or 13 or Control bit 22 on a little-endian host, and list what each driver class asked of `endian_set` there | rule R, section 2.3 | SN2 PROM, SGI Linux 2.4 and 5.3 |
-| RE-3 | The IOC4 on a little-endian host: the mirrored offsets of the 16550 registers in SGI's Linux layout against IRIX's, the byte-bus (clock) accessors on Itanium, the ATA task-file lane on a little-endian host, and whether any IOC4 register is lane-dependent besides the UARTs | `Ioc4ByteLane`, Q7, milestones 8 and 11 | SGI Linux 5.3 and 2.4 IOC4 and IDE drivers |
-| RE-4 | The PIC machines' connector map: which device numbers the option connectors use on each head of the Origin 350, Onyx 350 and each Tezro board, with the riser and interface board; and how a Bedrock reaches a PIC's `0x4000_0000` and `0xc000_0000` aliases (an Itanium node needs a big window) | section 3.3, option cards | guides 007-4566-001 and 007-4564-001 drawings, captures, the IP35 kernel's window mapper |
-| RE-5 | Which PCI mode each PIC head runs on the IO9, the Tezro and the Onyx 350, and where software reads it (Control bits 5:4 are read as a speed field with unstated codes; the widget status register) | section 3.3, P10, risk 11 | IRIX bus-info routines, PROM output |
-| RE-6 | The direct-map register values IRIX and the IP35 PROM write for node 0 (widget and offset fields), the 64-bit direct attribute bits IRIX sets on an IP53 and what each means (barrier, virtual channel, prefetch, swap) | section 4.9 DMA | IRIX's PCI bridge driver, the PROM |
-| RE-7 | An `isp12160` host-register unit: the banked register map, the request and response queue entry formats, the init-control block, mailbox operands for load RAM, execute firmware and initialise, taken from `qlw`, `isp`, `qla1280` and IRIX's controller object, plus the licence terms of the public microcode image | `ql12160.sys`, owner decision 3 | OpenBSD `qlw`, NetBSD `isp`, Linux firmware licence |
-| RE-8 | A BCM5701 page: ids and the B5 revision, the NVRAM and station-address route on the IO9, the PHY at MII address 1, what IRIX's driver programs (mode and swap words, coalescing, rings) in our own words, and the PCI-X quirks at revision `0x15` | `bcm5701.sys`, risk 13 | Broadcom PG105, `tg3`, `bge`, IRIX's Broadcom driver |
-| RE-9 | The IO9 and Tezro NVRAM and clock: the part, its map (probe layout 1 or 2), the byte lanes, and the year base IRIX and the PROM's monitor use (1968 against 1970) | section 4.9 clock | IRIX clock code, PROM monitor, guide 007-4660 |
-| RE-10 | How the IOC4's UART input clock is chosen on the Origin 350, Onyx 350 and Tezro (33.33 or 66.67 MHz), and whether `+0x24` bits 3:0 or the PIC's speed field tell software | console divisor | IRIX's IOC4 serial driver, SGI Linux |
-| RE-11 | What a PIC pin's destination word holds for a Bedrock target as IRIX writes it on IP53: the level, vector and widget fields (the model uses level in bits 63:48; SGI's Linux puts the vector in 55:48), and the pin to Bedrock level rule | section 4.4 and 4.9 | IRIX's PCI bridge and interrupt-connect code |
-| RE-12 | Tezro widgets: widget 0's part, the second PIC's part and crossbar, a one-processor board's PIC count, and what the TI bridge carries | section 3.3, milestone 13 | PROM walk, captures, an `/hw` listing |
-| RE-13 | The shortest memory-configuration sequence that makes bank 0 answer on an IP53 node, and every register the PROM writes around the word (`+0x780008`) before RAM is used, with the timing question the Bedrock page already carries | section 6.4, risk 15 | PROM 6.210 reset path |
-| RE-14 | Page hygiene: the IOC4 page says no OpenBSD or NetBSD IOC4 driver exists and cites OpenBSD's `iof` files for IOC4 behaviour; list exactly which OpenBSD files drive the IOC4 so the driver's reading list is right | section 5.6 | the OpenBSD tree |
+| # | Ask | Status |
+|---|---|---|
+| RE-1 | Any host byte-order control in the Bedrock or crossbar, and what sets the CPU's mode bits on IP35 | **Answered**, `5d409c92`: no control found by name; the only writers are the PROM's flash programmers, which take effect at the next cold reset if the Bedrock replays the flash word (inferred) (section 2.1). Open: the replay itself, and an unnamed control |
+| RE-2 | State the PIC's `sys_end` | **Answered**, `444dd76c`: the SN2 PROM clears it, the IP35 PROM sets it (to a value its `bridge_sanity` then compares, so the compare says nothing about reset state), IRIX never writes it; the sense is inferred from the two firmwares and the sibling specifications (section 2.3). Open: a PIC specification |
+| RE-3 | The IOC4 on a little-endian host | **Answered**, `e6fdb188`: the UART and byte-bus registers are lane-dependent (xor 3 inferred, layouts established), the ATA task file is a different case, and nothing else is (section 4.9). Open: the xor on silicon |
+| RE-4 | The PIC machines' connector map and how a Bedrock reaches the aliases | **Answered**, `5dc62fca`: the map (section 3.3) and the big-window route with its arithmetic (section 3.3). Open: the second Tezro PIC's heads, INTB and INTD wiring, the Onyx 350's guide |
+| RE-5 | Which PCI mode each head runs and where software reads it | **Answered**, `444dd76c`: widget status bit 33, speed in Control bits 5:4 (section 3.3, 4.6). Open: the mode of a Tezro or Onyx 350 head other than the IO9's, the chip's sensing, whether status bits 35:34 duplicate Control 5:4 |
+| RE-6 | The direct-map values and the 64-bit direct attributes | **Answered**, `444dd76c`: node 0's direct map is the Bedrock's widget in bits 23:20 and nothing else, and the attribute bits and per-driver values are listed (section 4.6). Open: what bit 58 does, the byte positions under swap, an IP53 kernel |
+| RE-7 | An ISP12160 host-register unit and the microcode licence | **Answered**, `e6fdb188`: the unit, with no init-control block for this part, and the licence of the public image (section 5.1, decision 3). Open: every reset value, the meanings of set-PCI-control and set-system-parameter, and the clock-rate unit |
+| RE-8 | A BCM5701 page | **Answered**, `e6fdb188`: ids, station address route, PHY, the words IRIX programs and the quirks (section 5.4). Open: the 64-bit data phases, the subsystem id on the IO9, which B5 quirks the IO9 needs |
+| RE-9 | The IO9 NVRAM and clock | **Answered**, `e6fdb188`: layout 1 with no probe, byte accesses at xor 3, year base 1968 against the PROM's 1970 (section 4.9). Open: the part |
+| RE-10 | The IOC4 UART input clock | **Answered**, `e6fdb188`: from the PIC's Control bits 5:4, not the IOC4's `+0x24` (section 4.9). Open: the IO9 bus's speed code and the meaning of codes other than 0 |
+| RE-11 | A PIC pin's destination word for a Bedrock target | **Answered**, `444dd76c`: vector in 55:48, address in 47:0 (section 4.4, P11). Open: bits 63:56, the data word the PIC sends, the level range IRIX picks from, the widget destination register's layout |
+| RE-12 | Tezro widgets | **Answered**, `5dc62fca`: section 3.3. Open: widget 0's part, the second PIC's part and crossbar, the one-processor PIC count, what the TI bridge carries |
+| RE-13 | The shortest memory-configuration sequence | **Answered**, `5dc62fca`: the PROM's full order with its waits, and an untested reduction (section 6.4). Open: which steps silicon requires |
+| RE-14 | Which OpenBSD files drive the IOC4 | **Answered**, `e6fdb188`: `iof(4)` and its children; NetBSD has none (section 5.6) |
 
-## 13. Decisions only the owner can make
+## 13. Decisions
 
-Naming goes to the owner always. Where the design had to pick, the pick is the lean; none is applied to anything but this text.
+Naming goes to the owner always. The owner settled four decisions on 2026-11-25, recorded first; the rest are leans, and none is applied to anything but this text.
 
-1. **Build stage 3 on rule R?** The PIC machines' little-endian behaviour is inferred from public driver behaviour and cannot
-   be tested on silicon. Lean: build it in QEMU as a labelled approximation and call the machines emulator-only, as Octane's
-   alias is (ruling 15), until RE-1 and RE-2 or a specification change the rating. The alternative is to wait.
-2. **Names.** Crates: a PIC revision inside `bridge` (the replan's wording) or a crate `pic`; `ioc4`, `isp` and `bcm5701`.
-   Drivers: `ioc4kbd.sys`, `ioc4ser.sys`, `bcm5701.sys` beside `ql12160.sys` (ruling 2). ARC identifier: `SGI-IP35` shared with the
-   Origin 300 as today, or one per board, `SGI-IP53` and `SGI-IP59` (ruling 3 says one per board). Lean: `ioc4`, `isp`, `bcm5701`,
-   a `pic` revision inside `bridge`, and one identifier per board.
-3. **ISP12160 microcode on hardware.** The model needs none. Options: load it at run time from the user's own IRIX media (the
-   pattern of ruling 21), from a redistributable image if RE-7 finds the licence allows it, or leave the miniport
-   model-only. Lean: run-time loading from the user's media, and say so in the miniport's notes.
+**Settled.**
+
+1. **Build stage 3 on rule R, as an approximation, now,** with the reverse engineering that could confirm it as soon as possible. The PIC machines are emulator-only (as Octane's alias is, ruling 15) until
+   RE-1 and RE-2 or a specification change the rating. Their little-endian behaviour stays **inferred** and the model's version of it is labelled an **approximation** on the QEMU page.
+3. **ISP12160 microcode: ship QLogic's public firmware, not IRIX's.** The BSD-3-licensed 12160 image from `linux-firmware` (`qlogic/12160.bin`, version 10.04.42), with its licence notice reproduced in the driver's documentation (section 5.1). IRIX's image is not
+   used and not copied from the user's media for this part.
+6. **PCI-X.** Conventional PCI first, with the HAL reading widget status bit 33 of each head and refusing DMA it cannot place (section 3.3).
+8. **One HAL for the XBridge and PIC families,** named like the PROM (`ip35`), with a model id per board in the platform block.
+
+**Open, with leans.**
+
+2. **Names.** All are proposals. Crates: `pic`, `qlisp`, `bcm5701` (with `ioc4`). Drivers: `ql12160.sys`, `b57nt4.sys`, `ioc4kbd.sys` and `ioc4ser.sys`. Platform identifier: `SGI-IP35` plus a board id.
 4. **Order within stage 3.** Origin 350 and one-processor Tezro first, the two-PIC Tezro last, the Onyx 350 following the Origin 350.
 5. **Does the IOC4's ATA channel stay out?** It needs a driver that does not exist on the CD, a model that does not implement
    it and the IOC4's descriptor DMA, whose byte order is the least settled. Lean: out, until a disk or DVD on that channel
-   is wanted.
-6. **PCI-X.** Accept a conventional-PCI-only first pass (the model has no PCI-X) with the HAL refusing DMA it cannot place, or
-   require RE-5 first. Lean: the first.
+   is wanted. This decision stays open.
 7. **A physical read.** `chips` records a one-read test of Device bit 19 on the Origin 350. This design proposes none; the
    rules need your agreement to any proposal, and rule R does not depend on it for the model.
-8. **One HAL or two.** The design makes one HAL for the XBridge and PIC families, selected by the platform block, as the
-   replan's `hal-ip35` implies. Lean: one; say so if you want a separate HAL per board.
-

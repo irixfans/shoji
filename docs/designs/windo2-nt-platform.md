@@ -299,7 +299,8 @@ bus-master enable in the command register if the firmware left any off.
 
 `HalDisplayString` carries the boot banner and the blue screen and must not depend on any driver.
 
-The shared console, the `Head` trait a GBE backend implements and the node-to-backend choice are in [the boot display design](hal-boot-display.md); the GBE head is not written yet.
+The shared console, the `Head` trait a GBE backend implements and the node-to-backend choice are in [the boot display design](hal-boot-display.md); the GBE head is `gbe::display` (8-bit colour index into the tiles; the HAL's `HalDisplayString` draws on it, observed on QEMU in the
+[O2 notebook](../notebooks/windo2.md), 2026-11-25).
 
 - **State and tiling.** The firmware leaves GBE running with the tile list in firmware-permanent memory, and the HAL reads
   mode, depth, tile list address and entry view from the display controller's configuration data

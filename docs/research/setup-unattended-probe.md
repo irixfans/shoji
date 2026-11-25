@@ -43,7 +43,7 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
   [magnum trace](spike-magnum-arc-trace.md). The PROM NVRAM was copied from that trace's installed
   disk, so the boot menu holds its Start entries.
 * CD: `NTWKS40A.iso` (sha256 `5380dfd982055d6e...`). Probe CDs are copies with extra files
-  overlaid by [`mkiso.sh`](setup-unattended-probe/mkiso.sh). Everything on them is the user's CD
+  overlaid by [`mkiso.sh`](../../tools/ntsetup/mkiso.sh). Everything on them is the user's CD
   plus our files; none is published (replan 5.1). Rewriting with `xorriso` kept every name except
   one in a non-MIPS directory (`DUMPLEXBCE.DLL` became `DUMPLEXB.DLL`). O.
 * Disk: 2 GiB qcow2 under the launcher's per-run overlay. Blank, or with a 6 MB system partition
@@ -134,7 +134,7 @@ What must be on D: before Setup starts, each found by a failure ([shots](../note
 * **The partition table's geometry matters.** A disk made with `sfdisk` (255 heads, 63 sectors) made Setup stop with
   "performed maintenance on your hard disk(s) that requires a reboot"
   ([shot](../notebooks/shared/setup-probe/partition-table-chs-mismatch-maintenance-reboot.png)); the table of an arcinst
-  disk (64 heads, 32 sectors, copied entry by entry) did not. [`mkdisk.sh`](setup-unattended-probe/mkdisk.sh) writes
+  disk (64 heads, 32 sectors, copied entry by entry) did not. [`mkdisk.sh`](../../tools/ntsetup/mkdisk.sh) writes
   that table. O.
 * **Hands-off needs two more keys.** After text mode, Setup waits at "This portion of Setup has completed successfully.
   Press ENTER" ([shot](../notebooks/shared/setup-probe/text-mode-done-waits-for-enter.png)) unless `[Unattended]` has

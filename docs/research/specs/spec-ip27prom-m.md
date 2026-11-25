@@ -152,8 +152,15 @@ Three runs of the hybrid image match stock: the banner trial (264,171 requests, 
 slice-2 run to the end of the copy (499,303 requests, 4,965 RAM-store records, 200 bytes, and the RAM copy equals the image) and
 the run past the copy to `Discovering local IO` (5,822,940 requests, 222 bytes, no RAM compare). They all take the master path on
 one processor. Checked by reading only (and, for the first four, by the harness below): the DIP-switch menu, `DisableIO`, the
-`LastModule` path of a zero machine word, the stuck real-time counter, the slave pass (every branch on "not the master"), the
-failure branches of the helpers, the diagnostic-level and `HUB_ERR_STS_WAR` branches the traces do not take, and the RAM stores
+stuck real-time counter, the failure branches of the helpers, the diagnostic-level and `HUB_ERR_STS_WAR` branches the traces do not take (the `LastModule` path of a zero machine word, the
+`Origin200Module` path and the slave pass are in the harness too, below), and the RAM stores
 of step 10, which no run compares.
 
 **Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_585a8` for processors 0 to 4 with and without the scratch bits set: matches. The four scenarios for the main routine (`DisableIO` found or missing, the DIP-switch menu run or skipped, a stuck real-time counter, in `tools/ip27prom-diff/scenarios.py`) pass on the rebuild: the traces of device accesses, calls and non-frame stores equal SGI's.
+
+The harness also runs the main routine with the machine word at flash 0x90 zero (the module number is looked up as `LastModule`) and non-zero
+(`Origin200Module`), and as a processor that is not the console master with each of the two: the slave takes every "not the master" branch, runs
+through the post-copy code and ends at the jump into the RAM copy (`0x45f8`), with the callees stubbed at their real argument counts so that stale
+argument registers do not show. All four pass: the traces of device accesses, calls and non-frame stores equal SGI's. Two things stay out of
+reach: the slave's read of a stale frame word is zero on both sides in the harness, and a stock trace of a second processor needs a plugin that
+records more than one vCPU.

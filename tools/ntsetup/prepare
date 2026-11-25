@@ -1,0 +1,37 @@
+#!/bin/bash
+# usage: prepare OUTDIR   Makes what unattended Setup needs on the Origin 200: OUTDIR/setup.iso, the user's NT 4.0 MIPS CD with our
+# answer file, OEM set and keyboard driver laid over it, and OUTDIR/disk.raw, a disk as arcinst leaves it (a system partition and D:)
+# with the local source Setup reads in unattended mode staged on D:. Both stay private: they hold Microsoft's files.
+# Environment (absolute paths):
+#   NT_CD  the NT 4.0 Workstation MIPS CD image
+#   HAL    the Origin HAL (hal.dll), put on the OEM disk as origint.dll
+#   KBD    the keyboard and mouse port driver (ioc3kbd.sys): text-mode Setup loads i8042prt.sys from the CD whatever the
+#          machine has, and the IOC3 has no 8042, so the CD copy carries this driver under that name
+#   SIF    the answer file (default origint/setup/winnt.sif)
+# Needs xorriso and mtools.
+set -eu
+out=$1
+: "${NT_CD:?}" "${HAL:?}" "${KBD:?}"
+export NT_CD
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+sif=${SIF:-$repo/origint/setup/winnt.sif}
+mkdir -p "$out"
+rm -rf "$out/cd" "$out/lsw" "$out/oem"
+mkdir -p "$out/cd/MIPS" "$out/cd/\$OEM\$/TEXTMODE" "$out/lsw" "$out/oem"
+
+# the OEM set, which text mode reads from the CD (setupldr) and from the local source on D: (setupdd)
+cp "$repo/origint/setup/txtsetup.oem" "$out/oem/"
+cp "$HAL" "$out/oem/origint.dll"
+cp "$out/oem"/* "$out/cd/\$OEM\$/TEXTMODE/"
+cp "$sif" "$out/cd/MIPS/WINNT.SIF"
+cp "$KBD" "$out/cd/MIPS/I8042PRT.SYS"
+
+rm -f "$out/setup.iso"
+sh "$here/mkiso.sh" "$out/setup.iso" "$out/cd" >/dev/null 2>&1
+# the local source comes from the CD copy, so the installed system gets the same keyboard driver
+sh "$here/mkdisk.sh" "$out/disk.raw"
+NT_CD=$out/setup.iso sh "$here/mklocalsrc.sh" "$out/disk.raw" "$out/lsw" "$out/oem" >/dev/null
+chmod -R u+w "$out/lsw"
+rm -rf "$out/lsw" "$out/cd"
+echo "prepare: $out/setup.iso $out/disk.raw"

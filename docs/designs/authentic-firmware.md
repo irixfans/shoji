@@ -7,7 +7,7 @@ Property and option names are placeholders until the owner names them.
 Ratings are the six of QEMU's SGI manual pages: established, observed, software expectation, inferred, approximation, unknown.
 
 Read against: shoji `main` `0648d66`, chips `27632d03` (`software/firmware/byte-order.md`, `devices/mc`, `platforms/ip27`,
-`platforms/ip35`), QEMU `sgi-origami` `e5dd758b28e` for property names, and the iris `spike/indy-prom-hook` facts as
+`platforms/ip35`), and for the reset byte-order answers in section 7, chips `b7867f57` (Indy, O2, Octane) and `5d409c92` (Origin, Fuel, Tezro), QEMU `sgi-origami` `e5dd758b28e` for property names, and the iris `spike/indy-prom-hook` facts as
 recorded in [indy-firmware-handoff](indy-firmware-handoff.md).
 
 ## Summary
@@ -89,7 +89,9 @@ What is known about the latch:
 | Every held IP20, IP22 and IP24 PROM, after the reset vector, writes Config, reads it back, tests bit 15 and calls one flip routine only when the CPU is little-endian. The routine reads EEPROM word 0, XORs `0x8400` (bits 15 and 10), writes it back and stores `0x10000` to CPUCTRL0 (`WR_ST`). It has one caller, and it is the only writer of the byte-order bit in the PROM | established (chips `software/firmware/byte-order.md`, six images, listings read) |
 | IP22 5.3 Rev E: test at `0xbfc003e8`, flip at `0xbfc01f00`. IP24 5.3 Rev B10: test at `0xbfc003e8`, flip at `0xbfc0a810`, call at `0xbfc003f4` in both | established |
 | CPUCTRL0 bit 18 is the MC's little-endian select, bit 16 is `WR_ST`, bit 19 a warm reset. Linux's names for bits 17 and 18 are wrong | established (MC specification section 5.1, NetBSD `imcreg.h`) |
-| `WR_ST` restarts the CPU and re-reads the EEPROM while DRAM refresh continues | `WR_ST` and refresh: established. That it re-reads the EEPROM: software expectation (the PROM relies on it) |
+| `WR_ST` restarts the CPU and re-reads the EEPROM while DRAM refresh continues | `WR_ST` and refresh: established. That it re-reads the EEPROM: software expectation. The PROM source shows the intent (chips `b7867f57`), and no hardware run confirms it |
+| A little-endian rebuild must set CPUCTRL0 bit 18 (`LITTLE`) itself. The stock flip stores only `0x10000` (`WR_ST`), which leaves bit 18 clear | inferred (chips `b7867f57`, `devices/mc`). The requirement is not stated verbatim in the held pages |
+| The stock repair path may hang on a little-endian CPU. Its EEPROM accesses use the big-endian address, and `eerom_hold` has no timeout | inferred (chips `b7867f57`, IP22 reset page). Whether the access faults, is ignored, works, or hangs is unknown |
 | Whether `WR_ST` leaves MEMCFG alone. The specification says it resets "most of" the MC | unknown |
 | The little-endian restart after a wrong-way flip heals itself: the stock PROM flips the EEPROM back at the next reset | observed (iris), inferred for hardware |
 | R5000 and R4600 modules: where they take byte order (R5000 has a BigEndian pin, R4600 manual not held) | unknown |
@@ -137,6 +139,7 @@ What is known about the latch:
 | A hobbyist report shows a replaceable serial mode PROM on an RM5271 O2 module | observed for that module, inferred for the owner's |
 | Everything behind CRIME is big-endian by wiring. CRIME's revision history lists "Remove Support for Little Endian" | established. What a little-endian CPU gets from CRIME, MACE and GBE: unknown |
 | No shipped O2 PROM tests Config bit 15 or writes a mode word | established for the start-up, inferred for the rest of the image |
+| CRIME 1.5 has no pin that writes the R10000's mode ROM, and the PROM never writes a byte-order control | established for CRIME 1.5 and the PROM (chips `b7867f57`, `platforms/ip32/reset-byte-order`). In-circuit rewrite is inferred from the missing pin. Unknown for CRIME 1.1 to 1.4, the `BigEndian` strap and the part fitted |
 
 There is no authentic software route on the O2. The only way to a little-endian O2 is a module whose mode ROM says so, which
 is a hardware change. Ruling 11 declines it, so step 4 here is a declared module population, modelled as a hardware input
@@ -183,7 +186,7 @@ Steps and tests:
 | Step | Work | Discriminating test |
 |---|---|---|
 | 1 | Continue the hybrid image past `Discovering local IO`: the rest of discovery, node numbering and boot-CPU election for two nodes (ruling 14), memory, KLCONFIG, console, the menu, Start System. Then a standalone image. The IO6 PROM after (ruling 13) | The comparer, to each new milestone, on `origin200`, then a two-node `origin2000` |
-| 2 | Little-endian build. The word at `0x64` has bit 15 clear. Flash records are read with explicit big-endian accessors. The research note's dual-order reset vector is needed on hardware, where a fetch from flash is not known to be byte-invariant | An LE-strapped CPU reaches the same milestone with equal requests. A big-endian CPU with the little-endian word stops with `0xb4`, exactly as the stock PROM does on any mismatch. Both directions must hold |
+| 2 | Little-endian build. The word at `0x64` has bit 15 clear. Flash records are read with explicit big-endian accessors. The research note's dual-order reset vector is needed on hardware, where a fetch from flash is not known to be byte-invariant | An LE-strapped CPU reaches the same milestone with equal requests. A big-endian CPU with the little-endian word stores `0xb4` and calls the stock disable routine, exactly as the stock PROM does on any mismatch. Whether the CPU then halts on silicon is unknown, so the test checks the progress code and the routine call only. Both directions must hold |
 | 3 | `ntarc`'s IP27 logic replaces the ARCS and loader modules. Its Bridge mapping, guarded RAM sizing and slot probing are deleted. The ISP1040 path reuses the PROM's driver (RE-8 asks whether it carries the part's microcode, which `ntarc` cannot supply) | Option off equals step 2. On: `origin200-desktop`, `origin2000-desktop`, restart and boot-variable checks |
 | 4 | Blocked on RE-6. Meanwhile the property stays and is labelled | See section 5 |
 
@@ -207,6 +210,12 @@ What is known ([byte-order-reset-ip27-ip35](../research/byte-order-reset-ip27-ip
 | The IP35 PROM never resets on its first pass (the flag test branches to the next instruction) | observed |
 | The L1 controller drives per-node reset. Its firmware was read for strings and tables only | unread |
 | All 29 rows of the board table have bit 15 set | observed |
+| The R10000 latches SysAD[24:0] into Config at cold reset. A soft reset keeps them | established (R10000 manual pp. 160 to 163, chips `5d409c92`, IP35 reset-mode-bits page) |
+| The Hub (IP27) or Bedrock (IP35) replays the flash word onto SysAD at each cold reset. A board strap is the unknown alternative | replay: inferred. Strap: unknown. No source, binary or manual held excludes a strap (chips `5d409c92`) |
+| IRIX `flash` keeps a cleared bit 15 on its default path. Only `-f` and `-F` force it to 1 | established for the prompts read in the IRIX 6.5.30 `flash` (chips `5d409c92`). The routine that composes `HubModeBits` was not read |
+| `setmodebits` stores the node's soft-reset register after flashing and prints "reset required". A soft reset does not reload the mode bits, so the change applies only at a cold reset | established for the store (6.210 handler, step 6) and for the soft-reset rule (R10000 manual p. 163), both in chips `5d409c92` |
+| The `0xb4` check compares Config bits 24:0 (mask `0x01ffffff`) with the flash word after `mtc0` and `mfc0`. A mismatch stores `0xb4` and calls a routine that disables the CPU | established for the compare and the call. Whether the disable halts the CPU on silicon is unknown |
+| No byte-order control is named in the Bedrock headers or the PROM and IRIX code read | Named absence only. An unnamed control is unknown (chips `5d409c92`) |
 
 Steps and tests as for the Origin 200, on PROM 6.210, after the IP27 pipeline has run. The QEMU change that the IP35 stage also
 needs is not byte order. QEMU overwrites the image's configuration block with a record the real PROM builds from board
@@ -226,6 +235,7 @@ What is known:
 | HEART drives the mode bits at cold reset. Where it gets the word is undocumented and no known HEART bit selects byte order. HEART STATUS bit 8 reads set (big-endian) on the owner's Octane2 | established that the bit reads set (OCTANE Technical Report p. 2-16, a read), unknown for the source |
 | MODE bit 23 `COLD_RST` and bit 22 `SW_RST`. Linux restarts an Octane with `COLD_RST`. The PROM sets `SW_RST` and polls. Whether either reloads the mode word | software expectation for the uses, unknown for the reload |
 | None of 21 PROM images tests Config bit 15 or writes a mode word. The PROM tells soft reset and NMI from cold by Status.SR | established (listings), inferred absent for the rest of each image |
+| HEART STATUS bit 8 (`BIG_ENDIAN`) is only ever read. No PROM image or shipped tree writes it, and the 23 Config reads test no bit 15 | inferred for the "only read" part: a mask scan of the HEART census, not a reading of every caller (chips `b7867f57`). Whether `SW_RST` or `COLD_RST` reloads the mode word is unknown |
 | Below 512 MiB the only RAM is a 16 KiB window at 0, so NT's loader and kernel have no RAM at physical 0 | established for the owner's board |
 
 Ruling 15 makes the Octane emulator-only, for the RAM and not the byte order. What stays authentic once steps 1 to 3 exist:
@@ -308,6 +318,24 @@ Answers go in chips with its grades, from permitted sources only. Needed-by name
 | RE-7 | IP35: the same for Bedrock nodes. Read the L1 controller firmware's per-node reset for any mode, EEPROM-record or tap handling, the nested BaseIO image, who reads the board EEPROM text record at power-on and what `CpuCfg0Reg` feeds, whether a flash-and-reset or a power cycle applies a `setmodebits` change, and why class `0x4000` refuses. Also the layout of the board EEPROM text record for the model | IP35 step 4, and removing QEMU's configuration-block overwrite |
 | RE-8 | Do the IP27 and IP35 PROMs carry ISP1040 and ISP12160 microcode, and how do they load it (mailbox sequence, checksum)? | Layer disk back end on a real part |
 | RE-9 | IP30: the source of HEART STATUS bit 8, what `COLD_RST` and `SW_RST` reset and whether the CPUs re-latch (the PROM routine at `0xbfc30b6c` sets `SW_RST`), and any text on the width or wrap of a HEART bank base field | Octane step 4 and the alias question |
+
+### Answers received
+
+Chips commits `b7867f57` (IP22, IP32, IP30) and `5d409c92` (IP27, IP35). Each answer is partial, so each request stays open.
+Nothing here closes an RE request outright.
+
+| Request | Answered in part | Still open |
+|---|---|---|
+| RE-2 | Indy EEROM word 0 holds the MC endian bit (15) and the R4000 EndBit (10), and firmware can rewrite it through the MC (`b7867f57`) | Whether bit 18 reloads from the EEPROM on `WR_ST`: the PROM source shows the intent, no hardware confirms it. The three leading MC bits, word 17, and the R4600 and R5000 variants |
+| RE-5 | CRIME 1.5 has no mode-ROM write pin (`b7867f57`, established for the R10000 path) | The R5000 stream layout and `EndBit` and `BigEndian` wiring on the module. Whether CRIME 1.1 wires `Big_Endian`. Which CRIME revision removed little-endian support. Whether the part is rewritable in circuit |
+| RE-6 | The R10000 latches SysAD[24:0] at cold reset and a soft reset keeps them (established). Replay is inferred and a board strap is the unknown alternative (`5d409c92`, IP35). IRIX `flash` keeps a cleared bit 15 on its default path (`5d409c92`). The flash store is at `+0x64` in the record at `0x60` to `0xaf` | Which agent drives the mode bits on the Hub. The IP27 `get_endian` routine, which the 4.9 to 5.19 images name and which was not located. The whole-Hub reset at `0x81` and what it resets, including the CPUs. The reset-kind table for each source. The IP27 grade is the same reasoning as IP35's, not separately read |
+| RE-7 | `setmodebits` soft-resets the node after flashing, and a soft reset does not reload the mode bits, so the change applies only at a cold reset (`5d409c92`, IP35). No byte-order control is named in the Bedrock. The L1 firmware sets no mode bits (strings only, `5d409c92`) | Whether a Bedrock cold reset applies the flashed word (replay, inferred). Whether the L1 per-node reset handles mode or EEPROM records (controller not read in full). What `CpuCfg0Reg` feeds. The BaseIO image. The board EEPROM text record layout |
+| RE-9 | No shipped PROM or tree writes HEART STATUS bit 8. Software only reads it (inferred, mask scan, `b7867f57`) | The source of the bit. Whether `SW_RST` or `COLD_RST` reloads the mode word. The width or wrap of the bank base field |
+
+Not in RE-1 to RE-9. Whether the stock repair path hangs on a little-endian CPU (section 3.1, inferred, unknown whether it
+hangs). The owner should decide whether it becomes RE-10.
+
+RE-1, RE-3, RE-4 and RE-8 received nothing from these commits.
 
 ## 8. What can start
 
