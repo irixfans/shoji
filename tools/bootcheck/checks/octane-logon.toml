@@ -1,0 +1,21 @@
+name = "octane-logon"
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, originfb on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16 with the Service Control Manager's box for the drivers whose hardware this machine does not describe."""
+run = "tools/bootcheck/boot octane-logon"
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Service Control Manager's box over the Begin Logon window: title bar, icon, message and button
+[[screen]]
+shot = "logon"
+crop = [160, 264, 488, 116]
+sha256 = "3a47ab743a4283abe9f0f4db3ac55a7021f88b8dde58d698098158ceb009a2de"

@@ -25,19 +25,41 @@ global_asm!(
     "  move $4, $30",
     "  j hal_high_interrupt",
     "  nop",
+    // hal_call_s8(target, a0, a1, frame): calls target(a0, a1) with $30 (s8) = frame.
+    ".globl hal_call_s8",
+    "hal_call_s8:",
+    "  addiu $29, $29, -32",
+    "  sw $31, 28($29)",
+    "  sw $30, 24($29)",
+    "  move $25, $4",
+    "  move $4, $5",
+    "  move $5, $6",
+    "  jalr $25",
+    "  move $30, $7",
+    "  lw $30, 24($29)",
+    "  lw $31, 28($29)",
+    "  jr $31",
+    "  addiu $29, $29, 32",
     ".set pop",
 );
 
 extern "C" {
     pub fn hal_device_entry();
     pub fn hal_high_entry();
+    fn hal_call_s8(target: usize, a0: usize, a1: usize, frame: usize);
+}
+
+/// The kernel's interrupt dispatch leaves the trap frame in s8 and `KeIpiInterrupt` saves
+/// floating-point state through it; compiled HAL code reuses s8, so it is set for these calls.
+unsafe fn ipi_interrupt(frame: *mut c_void) {
+    hal_call_s8(KeIpiInterrupt as usize, frame as usize, 0, frame as usize);
 }
 
 /// IRQL 3: every device interrupt from the Bridge arrives on IP2. Each pending, enabled Hub level
 /// is a vector `0x20 + level`; the connected `KINTERRUPT`'s dispatch code is in
 /// `InterruptRoutine[vector]` and takes its own address as its argument.
 #[no_mangle]
-pub unsafe extern "C" fn hal_device_interrupt(_frame: *mut c_void) {
+pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     let s = crate::exports::state();
     irq::dispatch_bank0(&mut Mmio, || s.enables.hub0, |vector| {
         #[cfg(feature = "trace")]
@@ -47,8 +69,8 @@ pub unsafe extern "C" fn hal_device_interrupt(_frame: *mut c_void) {
             crate::console::put_str(&mut Mmio, u, t.bytes());
         }
         if let Some(f) = pcr().InterruptRoutine[vector as usize] {
-            let f: unsafe extern "C" fn(usize) = core::mem::transmute(f);
-            f(f as usize);
+            let f = f as usize;
+            hal_call_s8(f, f, 0, frame as usize);
         }
     });
 }
@@ -64,7 +86,7 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Ipi) => {
                 let cpu = crate::exports::slice_of(pcr().Number as u8);
                 if irq::take_ipi(&mut b, cpu) {
-                    KeIpiInterrupt(frame);
+                    ipi_interrupt(frame);
                 } else {
                     break;
                 }

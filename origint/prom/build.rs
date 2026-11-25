@@ -47,7 +47,11 @@ fn sections(dir: &Path, out: &mut Vec<String>) {
                 for part in text.split(prefix).skip(1) {
                     let hex: String = part.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
                     if !hex.is_empty() {
-                        out.push(format!("{prefix}{hex}"));
+                        // An overflow function may continue in a second piece, `.text.ovf.fn_<offset>.<word>`.
+                        let rest = part[hex.len()..].strip_prefix('.').filter(|_| prefix == ".text.ovf.fn_");
+                        let piece: String = rest.map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric()).collect()).unwrap_or_default();
+                        let dot = if piece.is_empty() { "" } else { "." };
+                        out.push(format!("{prefix}{hex}{dot}{piece}"));
                     }
                 }
             }

@@ -39,7 +39,10 @@ pub const MD: u64 = NODE + 0x78_0000;
 
 /// Processor interface registers (offsets from `PI`).
 pub mod pi {
+    /// The second processor interface's registers are the first one's at this offset.
+    pub const PI1_OFFSET: u64 = 0x20_0000;
     pub const CPU_NUM: u64 = 0x20;
+    pub const CPU_PRESENT_A: u64 = 0x40;
     pub const CPU_PRESENT_B: u64 = 0x48;
     pub const INT_PEND_MOD: u64 = 0x90;
     pub const INT_PEND0: u64 = 0x98;
@@ -60,6 +63,16 @@ pub mod pi {
     /// First level free for bridge pins: pending-0 bits 0 to 6 are the Bedrock's own (graphics
     /// flow control 1 and 2, the L1's UART 4, coherency 5 and 6).
     pub const FIRST_PIN_LEVEL: u8 = 16;
+}
+
+/// Bit shift of the node number in a processor's physical address for the node-named register
+/// window (OpenBSD `hub.h` `REMOTE_HUB_ADDR`, software expectation).
+pub const NASID_SHIFT: u32 = 33;
+
+/// A processor-interface register of node `nasid`'s interface `pi` by name, not by whichever
+/// interface the issuing processor sits on (the local window reaches the sender's own).
+pub const fn named(nasid: u8, pi: u8, reg: u64) -> u64 {
+    ((nasid as u64) << NASID_SHIFT) | NODE_NAMED + pi as u64 * pi::PI1_OFFSET + reg
 }
 
 /// Memory and directory registers (offsets from `MD`).
@@ -113,6 +126,13 @@ mod tests {
     fn the_interrupt_packet_names_the_node_from_bit_39() {
         assert_eq!(int_pend_mod_xio(0), (1 << 47) | 0x0180_0090);
         assert_eq!(int_pend_mod_xio(1), (1 << 47) | (1 << 39) | 0x0180_0090);
+    }
+
+    #[test]
+    fn a_named_register_picks_its_interface_whatever_processor_asks() {
+        assert_eq!(named(0, 0, pi::INT_PEND_MOD), 0x0180_0090);
+        assert_eq!(named(0, 1, pi::INT_PEND_MOD), 0x01a0_0090);
+        assert_eq!(named(1, 0, pi::INT_PEND_MOD), 0x2_0180_0090);
     }
 
     #[test]

@@ -14,6 +14,11 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
 | `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
 | `origin300-logon` | Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card | QEMU with an earlier change (head E's interrupts) as well |
+| `origin300-mp-logon` | Origin 300 on two processors (NTKRNLMP; interface 0 and interface 1, slot A each), the IOC3 on PCI bus 1: `ioc3kbd.sys` and `ioc3ser.sys` find it, the serial loopback test passes, the logon screen shows (the IO-8 has no PS/2 ports, so nothing answers it) | QEMU with an earlier change as well |
+| `octane-stop7b` | Octane (IP30): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage. Emulator-only | QEMU with the Octane bank wrap and byte-order restart (an earlier change) |
+| `octane-logon` | Octane booting from its onboard ISP1040 on HEART's interrupts to the logon screen on QEMU's VGA card in the Bridge's slot 5 (a fixture) | QEMU with an earlier change |
+| `octane-desktop` | Octane with `ioc3kbd.sys` and the DS1687 clock: Ctrl+Alt+Delete and Return reach the desktop | QEMU with an earlier change |
+| `octane2-desktop` | the same on the Octane2 (R12000, 256 MiB of which 255 MiB are given to NT) | QEMU with an earlier change |
 | `origin200-net` | Origin 200 with `ioc3net.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in a private network namespace (`netns`, no root) whose host side is 192.0.2.1; NT's `ping -n 10` writes to COM1 and the host pings the guest ten times | QEMU |
 | `indy-desktop` | Indy | iris |
 | `indy-restart` | Indy: a native program (`envtest`, in `autochk.exe`'s place) sets a boot variable through the kernel's system-environment calls, Start > Shut Down > Restart brings NT back to logon and the desktop through the PROM's hook, and the program reads the variable again | iris |
@@ -21,10 +26,14 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `o2-desktop` | O2 under the NT ARC stage (`STAGE=ntarc` only): the stage reads the disk, `gbe.sys` and `macekbd.sys` give the logon dialog and the desktop | QEMU O2 branches |
 
 - `bootcheck verify CHECK --log SERIAL.LOG --shot NAME=IMAGE` compares one boot with a check file;
-  `bootcheck hash IMAGE x,y,w,h` prints the digest to put in one; `bootcheck png` converts a screenshot.
+  `bootcheck hash IMAGE x,y,w,h` prints the digest to put in one; `bootcheck gate CHECK SHOT` prints a screen's
+  crop and digest as the run script waits for it; `bootcheck png` converts a screenshot.
 - `boot CHECK` runs the whole thing with the existing launchers: devarc, `origint/guest/bigdisk.sh`
   on a Jazz-made install, `devarc/run-qemu.py` or `windy/run-iris.sh`, then `verify`. The header of the
-  script lists the environment it needs. A run takes about eight minutes. `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122`, `738ace99c6e` or later); `o2-desktop` takes about ten.
+  script lists the environment it needs. A run takes about eight minutes. The Origin checks press
+  Ctrl+Alt+Delete when the Begin Logon box shows and take their screenshots when the check file's crops
+  match (`bootcheck gate`), so a slow host stretches the run instead of missing its keys; `SECS` caps it.
+  `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122`, `738ace99c6e` or later); `o2-desktop` takes about ten.
 - `serialtest` is the host side of `origin200-serial`: the pattern file, the keystroke script (`serial.script`) and the socket on port B. `verify --blob NAME=FILE` checks bytes a host captured from a guest port against `[[blob]]` entries (a hash of a range, or a pattern).
 - `origin200-net` needs `INSTALLED` to be a Jazz-made install that has NT's networking. Make it once: boot the install on
   QEMU's `magnum` machine (`-nic user,model=dp83932`, the NT CD as `-cdrom`), log on, run `control ncpa.cpl`, say yes to

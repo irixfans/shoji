@@ -58,6 +58,12 @@ class Layout(unittest.TestCase):
         self.assertIn("capacity below 0xdde00: 784 bytes free, 736 bytes of overflow after the copy placed, "
                       "48 bytes left, largest hole 24 bytes", out.getvalue())
 
+    def test_a_second_piece_is_placed_on_its_own_and_adds_no_hole(self):
+        fns = "0x00100 0x1000 fn_00100\n"
+        secs = [(".text.ovf.fn_00100", 0xF00), (".text.ovf.fn_00100.post", 0x300)]
+        placed = self.run_layout(fns, secs, extra="0x2000 0x2400\n")
+        self.assertEqual((placed["fn_00100"], placed["fn_00100.post"]), (0x108, 0x2000))
+
     def test_an_extra_range_holds_a_function_that_fits_nowhere_else(self):
         self.assertEqual(self.run_layout("0x00100 0x80 fn_00100\n", [(".text.ovf.fn_00100", 0x300)],
                                          extra="0x1000 0x1400\n")["fn_00100"], 0x1000)

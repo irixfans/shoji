@@ -83,17 +83,26 @@ fn mask_regs(cpu: u8) -> (u64, u64) {
     if cpu == 0 { (pi::INT_MASK0_A, pi::INT_MASK1_A) } else { (pi::INT_MASK0_B, pi::INT_MASK1_B) }
 }
 
+/// A processor's two mask registers by name, so any processor can set any other's.
+fn named_masks(p: &Platform, at: Position) -> (u64, u64) {
+    let (m0, m1) = mask_regs(at.slot());
+    (bedrock::named(p.nasid, at.interface(), m0), bedrock::named(p.nasid, at.interface(), m1))
+}
+
 /// Phase 0, before Status.IE is ever set: everything the firmware stage may have left armed is
 /// masked and cleared. IOC3 sources are masked at the card (`SIO_IEC`).
 pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
-    for cpu in 0..2u8 {
-        let (m0, m1) = mask_regs(cpu);
-        bedrock::set_bedrock64(b, bedrock::PI + m0, 0);
-        bedrock::set_bedrock64(b, bedrock::PI + m1, 0);
-    }
-    for (en, pend) in [(pi::RT_ENABLE_A, pi::RT_PEND_A), (pi::RT_ENABLE_B, pi::RT_PEND_B)] {
-        bedrock::set_bedrock64(b, bedrock::PI + en, 0);
-        bedrock::set_bedrock64(b, bedrock::PI + pend, 0);
+    // the boot processor is on interface 0, whose window is also the local one
+    for pi_base in [bedrock::PI, bedrock::PI + pi::PI1_OFFSET] {
+        for cpu in 0..2u8 {
+            let (m0, m1) = mask_regs(cpu);
+            bedrock::set_bedrock64(b, pi_base + m0, 0);
+            bedrock::set_bedrock64(b, pi_base + m1, 0);
+        }
+        for (en, pend) in [(pi::RT_ENABLE_A, pi::RT_PEND_A), (pi::RT_ENABLE_B, pi::RT_PEND_B)] {
+            bedrock::set_bedrock64(b, pi_base + en, 0);
+            bedrock::set_bedrock64(b, pi_base + pend, 0);
+        }
     }
     bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, 0);
     bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, 0);
@@ -132,34 +141,34 @@ pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
 }
 
 impl Enables {
-    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, cpu: u8, s: Source) {
-        let (m0, m1) = mask_regs(cpu);
+    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position, s: Source) {
+        let (m0, m1) = named_masks(p, at);
         match s {
             Source::Pin(pin) => {
                 self.bridge |= 1 << pin;
                 bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
                 self.hub0 |= 1 << pin_level(pin);
-                bedrock::set_bedrock64(b, bedrock::PI + m0, self.hub0);
+                bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::Ipi(c) => {
                 self.hub1 |= 1 << c;
-                bedrock::set_bedrock64(b, bedrock::PI + m1, self.hub1);
+                bedrock::set_bedrock64(b, m1, self.hub1);
             }
         }
     }
 
-    pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, cpu: u8, s: Source) {
-        let (m0, m1) = mask_regs(cpu);
+    pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position, s: Source) {
+        let (m0, m1) = named_masks(p, at);
         match s {
             Source::Pin(pin) => {
                 self.hub0 &= !(1 << pin_level(pin));
-                bedrock::set_bedrock64(b, bedrock::PI + m0, self.hub0);
+                bedrock::set_bedrock64(b, m0, self.hub0);
                 self.bridge &= !(1 << pin);
                 bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
-                bedrock::set_bedrock64(b, bedrock::PI + m1, self.hub1);
+                bedrock::set_bedrock64(b, m1, self.hub1);
             }
         }
     }
@@ -190,27 +199,28 @@ pub fn high_source(cause: u32) -> Option<High> {
 /// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
 const PEND_MOD_SET: u64 = 0x100;
 
-/// Where NT processor `cpu` takes interrupts: its node and the slice on that node's Hub. A second
-/// processor on another node (`peer`) is that node's slice A.
-pub fn target(cpu: u8, peer: Option<u8>) -> (u8, u8) {
-    match (cpu, peer) {
-        (1, Some(nasid)) => (nasid, 0),
-        _ => (0, cpu),
+/// Where a processor sits on the node: the value of its CPU number register, bit 0 the slot (A or
+/// B) within its processor interface and bit 1 the interface (software expectation: `hubpi.h`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position(pub u8);
+
+impl Position {
+    pub const fn slot(self) -> u8 {
+        self.0 & 1
+    }
+    pub const fn interface(self) -> u8 {
+        (self.0 >> 1) & 1
     }
 }
 
-/// Raises the IPI level of each NT processor in `mask` (bit n is processor n), sent by processor
-/// `me`. A processor on another node is reached through that node's Hub registers, named in the address.
-pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, me: u8, peer: Option<u8>) {
-    for cpu in 0..2u8 {
+/// Raises the IPI level of each NT processor in `mask` (bit n is the processor at `at[n]`). A
+/// processor can name any interface only through the node-named registers: the local window
+/// reaches the sender's own interface.
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, at: [Position; 2], nasid: u8) {
+    for (cpu, pos) in at.iter().enumerate() {
         if mask & (1 << cpu) != 0 {
-            let (nasid, slice) = target(cpu, peer);
-            let at = if nasid == target(me, peer).0 {
-                bedrock::PI + pi::INT_PEND_MOD
-            } else {
-                (nasid as u64) << 32 | bedrock::NODE_NAMED + pi::INT_PEND_MOD
-            };
-            bedrock::set_bedrock64(b, at, (IPI_LEVEL_BASE + slice) as u64 | PEND_MOD_SET);
+            let reg = bedrock::named(nasid, pos.interface(), pi::INT_PEND_MOD);
+            bedrock::set_bedrock64(b, reg, (IPI_LEVEL_BASE + pos.slot()) as u64 | PEND_MOD_SET);
         }
     }
 }
@@ -356,27 +366,35 @@ mod tests {
     fn enabling_a_pin_sets_the_bridge_and_this_cpus_hub_mask() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, 0, Source::Pin(1));
-        e.enable(&mut r, &P, 0, Source::Pin(3));
+        e.enable(&mut r, &P, Position(0), Source::Pin(1));
+        e.enable(&mut r, &P, Position(0), Source::Pin(3));
         let w = r.io_writes();
         assert_eq!(w[0], (E + 0x108, 4, 0b10));
-        assert_eq!(w[1], (0x0100_00a8, 8, (1u64 << 17).swap_bytes()));
-        assert_eq!(w[3], (0x0100_00a8, 8, ((1u64 << 17) | (1 << 19)).swap_bytes()));
-        e.disable(&mut r, &P, 0, Source::Pin(1));
+        assert_eq!(w[1], (0x0180_00a8, 8, (1u64 << 17).swap_bytes()));
+        assert_eq!(w[3], (0x0180_00a8, 8, ((1u64 << 17) | (1 << 19)).swap_bytes()));
+        e.disable(&mut r, &P, Position(0), Source::Pin(1));
         let w = r.io_writes();
-        assert_eq!(w[4], (0x0100_00a8, 8, (1u64 << 19).swap_bytes()), "the Hub bit goes first");
+        assert_eq!(w[4], (0x0180_00a8, 8, (1u64 << 19).swap_bytes()), "the Hub bit goes first");
         assert_eq!(w[5], (E + 0x108, 4, 0b1000));
     }
 
     #[test]
-    fn cpu_b_uses_its_own_mask_registers_and_an_ipi_the_second_bank() {
+    fn a_slot_b_processor_uses_its_own_mask_registers_and_an_ipi_the_second_bank() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, 1, Source::Pin(0));
-        e.enable(&mut r, &P, 1, Source::Ipi(1));
+        e.enable(&mut r, &P, Position(1), Source::Pin(0));
+        e.enable(&mut r, &P, Position(1), Source::Ipi(1));
         let w = r.io_writes();
-        assert_eq!(w[1].0, 0x0100_00b8);
-        assert_eq!(w[2], (0x0100_00c0, 8, 2u64.swap_bytes()));
+        assert_eq!(w[1].0, 0x0180_00b8);
+        assert_eq!(w[2], (0x0180_00c0, 8, 2u64.swap_bytes()));
+    }
+
+    #[test]
+    fn a_processor_on_the_second_interface_is_set_up_through_that_interfaces_registers() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut r, &P, Position(2), Source::Ipi(0));
+        assert_eq!(r.io_writes(), [(0x01a0_00b0, 8, 1u64.swap_bytes())]);
     }
 
     #[test]
@@ -386,6 +404,7 @@ mod tests {
         let w = r.io_writes();
         for reg in [0xa8, 0xb0, 0xb8, 0xc0] {
             assert!(w.contains(&(0x0100_0000 + reg, 8, 0)), "mask {reg:#x}");
+            assert!(w.contains(&(0x0120_0000 + reg, 8, 0)), "interface 1 mask {reg:#x}");
         }
         assert!(w.contains(&(0x0100_0140, 8, 0)) && w.contains(&(0x0100_0148, 8, 0)), "RT comparators off");
         assert!(w.contains(&(E + 0x108, 4, 0)) && w.contains(&(0x0f00_0108, 4, 0)), "both heads' pins off");
@@ -440,27 +459,19 @@ mod tests {
     }
 
     #[test]
-    fn an_ipi_is_a_second_bank_level_per_target_cpu() {
+    fn an_ipi_is_a_second_bank_level_in_the_target_interface() {
         let mut r = Recorder::new();
-        send_ipi(&mut r, 0b10, 0, None);
-        send_ipi(&mut r, 0b01, 0, None);
-        assert_eq!(r.io_writes(), [(0x0100_0090, 8, 0x141u64.swap_bytes()), (0x0100_0090, 8, 0x140u64.swap_bytes())]);
+        let at = [Position(0), Position(2)];
+        send_ipi(&mut r, 0b10, at, 0);
+        send_ipi(&mut r, 0b01, at, 0);
+        assert_eq!(r.io_writes(), [(0x01a0_0090, 8, 0x140u64.swap_bytes()), (0x0180_0090, 8, 0x140u64.swap_bytes())]);
     }
 
     #[test]
-    fn a_processor_on_another_node_is_that_nodes_slice_a_through_its_named_registers() {
+    fn the_second_slot_of_an_interface_takes_the_next_level() {
         let mut r = Recorder::new();
-        send_ipi(&mut r, 0b10, 0, Some(1));
-        send_ipi(&mut r, 0b01, 1, Some(1));
-        send_ipi(&mut r, 0b10, 1, Some(1));
-        assert_eq!(
-            r.io_writes(),
-            [
-                (0x1_0180_0090, 8, 0x140u64.swap_bytes()),
-                (0x0180_0090, 8, 0x140u64.swap_bytes()),
-                (0x0100_0090, 8, 0x140u64.swap_bytes()),
-            ]
-        );
+        send_ipi(&mut r, 0b10, [Position(0), Position(1)], 0);
+        assert_eq!(r.io_writes(), [(0x0180_0090, 8, 0x141u64.swap_bytes())]);
     }
 
     #[test]

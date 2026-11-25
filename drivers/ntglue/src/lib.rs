@@ -106,13 +106,17 @@ pub unsafe fn complete(irp: *mut c_void, status: NtStatus, info: u32) -> NtStatu
     status
 }
 
-/// The IOC3's memory BAR0 as a bus address, from the first slot on bus 0 that holds the chip.
-pub unsafe fn find_ioc3() -> Option<u32> {
+/// The PCI bus holding the IOC3 and its memory BAR0 as a bus address, from the first slot that holds
+/// the chip. The Origin 300's IOC3 is on bus 1 (its second XBridge head); a HAL with one bus answers
+/// nothing for bus 1.
+pub unsafe fn find_ioc3() -> Option<(u32, u32)> {
     let mut cfg = [0u32; 64];
-    for slot in 0..8 {
-        let n = HalGetBusData(4, 0, slot, cfg.as_mut_ptr().cast(), 256);
-        if n >= 0x14 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
-            return Some(cfg[4] & !0xf);
+    for bus in 0..2 {
+        for slot in 0..8 {
+            let n = HalGetBusData(4, bus, slot, cfg.as_mut_ptr().cast(), 256);
+            if n >= 0x14 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
+                return Some((bus, cfg[4] & !0xf));
+            }
         }
     }
     None
@@ -120,13 +124,13 @@ pub unsafe fn find_ioc3() -> Option<u32> {
 
 /// Finds the IOC3, translates its BAR0 and maps `len` bytes of it; says why on failure.
 pub unsafe fn map_ioc3(name: &str, len: u32) -> Result<*mut u8, NtStatus> {
-    let Some(bar) = find_ioc3() else {
+    let Some((bus, bar)) = find_ioc3() else {
         say(name, "no IOC3");
         return Err(NO_SUCH_DEVICE);
     };
     let mut space = 0u32;
     let mut pa = 0i64;
-    if HalTranslateBusAddress(5, 0, bar as i64, &mut space, &mut pa) == 0 {
+    if HalTranslateBusAddress(5, bus, bar as i64, &mut space, &mut pa) == 0 {
         say(name, "cannot translate the IOC3 BAR");
         return Err(UNSUCCESSFUL);
     }

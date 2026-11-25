@@ -27,8 +27,22 @@ cache_op!("mmio_cache_17", "0x17");
 
 // The KX window: Status is saved, set to CU1|KX with the interrupt mask, EXL and ERL clear (NEC's
 // HalpReadPhysicalAddr pattern), one access runs at the xkphys I/O address
-// 0x9200_0000_0000_0000 | pa, and Status is restored. a0/a1 are the low and high words of pa.
+// 0x9200_0000_0000_0000 | pa (the Octane: 0x9000_0000_0000_0000, plain uncached, feature
+// `uncached-xkphys`), and Status is restored. a0/a1 are the low and high words of pa.
 // The address is built in t2 ($10); t0 ($8) keeps the old Status.
+#[cfg(not(feature = "uncached-xkphys"))]
+macro_rules! kx_window {
+    () => {
+        "  lui $11, 0x9200\n"
+    };
+}
+#[cfg(feature = "uncached-xkphys")]
+macro_rules! kx_window {
+    () => {
+        "  lui $11, 0x9000\n"
+    };
+}
+
 macro_rules! kx_head {
     () => {
         concat!(
@@ -41,7 +55,7 @@ macro_rules! kx_head {
             "  dsll32 $11, $4, 0\n",
             "  dsrl32 $11, $11, 0\n",
             "  or $10, $10, $11\n",
-            "  lui $11, 0x9200\n",
+            kx_window!(),
             "  dsll32 $11, $11, 0\n",
             "  or $10, $10, $11\n",
         )

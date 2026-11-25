@@ -23,10 +23,12 @@ pub struct Platform {
     /// must not, since an empty slot's configuration read ends in a bus error that NT 4.0's
     /// kernel turns into a bug check.
     pub pci_present: u8,
+    /// The same for the IOC3 head, which NT sees as PCI bus 1.
+    pub io_present: u8,
 }
 
-pub const VERSION: u32 = 3;
-pub const WORDS: usize = 10;
+pub const VERSION: u32 = 4;
+pub const WORDS: usize = 11;
 
 impl Platform {
     pub const ORIGIN300: Platform = Platform {
@@ -39,11 +41,12 @@ impl Platform {
         ioc3_pin: 0,
         ioc3_device: 4,
         pci_present: 0b0000_0000,
+        io_present: 0b0001_0000,
     };
 
     /// Words: version, board kind (3 Origin 300), PCI head widget, IOC3 head widget, Bedrock
-    /// widget, nasid, CPU slice count, IOC3 pin, IOC3 device, the mask of occupied device slots
-    /// on the PCI head. `None` when the block is short, of another version or names a value out of
+    /// widget, nasid, CPU slice count, IOC3 pin, IOC3 device, the masks of occupied device slots
+    /// on the PCI head and on the IOC3 head. `None` when the block is short, of another version or names a value out of
     /// range, so a bad block is not half used.
     pub fn parse(w: &[u32]) -> Option<Platform> {
         if w.len() < WORDS || w[0] != VERSION {
@@ -65,6 +68,7 @@ impl Platform {
             ioc3_pin: small(w[7], bridge::PINS as u32 - 1)?,
             ioc3_device: small(w[8], bridge::DEVICES as u32 - 1)?,
             pci_present: small(w[9], 0xff)?,
+            io_present: small(w[10], 0xff)?,
         })
     }
 }
@@ -74,6 +78,13 @@ impl Platform {
     /// the IOC3's and nothing is skipped.
     pub fn slots(&self) -> bridge::pci::Slots {
         bridge::pci::Slots { widget: self.bridge_widget, present: self.pci_present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 }
+    }
+}
+
+impl Platform {
+    /// The IOC3 head's slots: PCI bus 1, where the IOC3 is.
+    pub fn io_slots(&self) -> bridge::pci::Slots {
+        bridge::pci::Slots { widget: self.io_widget, present: self.io_present, skip: None, ioc3_device: self.ioc3_device, ioc3_pin: self.ioc3_pin }
     }
 }
 
@@ -109,28 +120,29 @@ impl Platform {
 mod tests {
     use super::*;
 
-    const DEFAULT: [u32; WORDS] = [3, 3, 14, 15, 0xa, 0, 1, 0, 4, 0];
+    const DEFAULT: [u32; WORDS] = [4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10];
 
     #[test]
     fn a_block_parses_into_the_platform() {
-        let p = Platform::parse(&[3, 3, 14, 15, 0xa, 0, 2, 1, 4, 0x06]).unwrap();
+        let p = Platform::parse(&[4, 3, 14, 15, 0xa, 0, 2, 1, 4, 0x06, 0x32]).unwrap();
         assert_eq!((p.bridge_widget, p.io_widget, p.bedrock_widget, p.cpu_slices, p.ioc3_pin), (14, 15, 0xa, 2, 1));
-        assert_eq!(p.pci_present, 0x06);
+        assert_eq!((p.pci_present, p.io_present), (0x06, 0x32));
         assert_eq!(Platform::parse(&DEFAULT), Some(Platform::ORIGIN300));
     }
 
     #[test]
     fn a_bad_block_is_refused_whole() {
         assert_eq!(Platform::parse(&DEFAULT[..4]), None);
-        assert_eq!(Platform::parse(&[2, 3, 14, 15, 0xa, 0, 1, 0, 4, 0]), None, "the Origin 200's layout");
-        assert_eq!(Platform::parse(&[3, 1, 14, 15, 0xa, 0, 1, 0, 4, 0]), None, "no such board");
-        assert_eq!(Platform::parse(&[3, 3, 0, 15, 0xa, 0, 1, 0, 4, 0]), None, "no PCI head");
-        assert_eq!(Platform::parse(&[3, 3, 14, 0, 0xa, 0, 1, 0, 4, 0]), None, "no IOC3 head");
-        assert_eq!(Platform::parse(&[3, 3, 14, 13, 0xa, 0, 1, 0, 4, 0]), None, "the heads are not an even-odd pair");
-        assert_eq!(Platform::parse(&[3, 3, 13, 14, 0xa, 0, 1, 0, 4, 0]), None, "an odd PCI head");
-        assert_eq!(Platform::parse(&[3, 3, 14, 15, 0xa, 0, 3, 0, 4, 0]), None, "three CPU slices");
-        assert_eq!(Platform::parse(&[3, 3, 14, 15, 0xa, 0, 1, 8, 4, 0]), None, "pin out of range");
-        assert_eq!(Platform::parse(&[3, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x1ff]), None, "slot mask out of range");
+        assert_eq!(Platform::parse(&[3, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "the first Origin 300 layout");
+        assert_eq!(Platform::parse(&[4, 1, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no such board");
+        assert_eq!(Platform::parse(&[4, 3, 0, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no PCI head");
+        assert_eq!(Platform::parse(&[4, 3, 14, 0, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no IOC3 head");
+        assert_eq!(Platform::parse(&[4, 3, 14, 13, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "the heads are not an even-odd pair");
+        assert_eq!(Platform::parse(&[4, 3, 13, 14, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "an odd PCI head");
+        assert_eq!(Platform::parse(&[4, 3, 14, 15, 0xa, 0, 3, 0, 4, 0, 0x10]), None, "three CPU slices");
+        assert_eq!(Platform::parse(&[4, 3, 14, 15, 0xa, 0, 1, 8, 4, 0, 0x10]), None, "pin out of range");
+        assert_eq!(Platform::parse(&[4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x1ff, 0x10]), None, "slot mask out of range");
+        assert_eq!(Platform::parse(&[4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x1ff]), None, "IOC3 head slot mask out of range");
     }
 
     fn list(words: &[u32]) -> std::vec::Vec<u8> {
@@ -139,9 +151,9 @@ mod tests {
 
     #[test]
     fn the_block_the_stage_publishes_parses_out_of_its_resource_list() {
-        let d = list(&[0x0002_0001, 1, 5, 40, 0, 0, 3, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x02]);
+        let d = list(&[0x0002_0001, 1, 5, 44, 0, 0, 4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x02, 0x32]);
         let p = Platform::from_resource_list(&d).unwrap();
-        assert_eq!((p.bridge_widget, p.io_widget, p.ioc3_device, p.pci_present), (14, 15, 4, 0x02));
+        assert_eq!((p.bridge_widget, p.io_widget, p.ioc3_device, p.pci_present, p.io_present), (14, 15, 4, 0x02, 0x32));
     }
 
     #[test]

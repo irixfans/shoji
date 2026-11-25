@@ -1,0 +1,15 @@
+[package]
+name = "heart"
+version = "0.0.0"
+edition = "2021"
+description = "The Octane's HEART: register map, interrupt vector arithmetic and bank descriptors"
+
+[features]
+# recorder_with_clock, for host tests of crates that read HEART's counter
+rec = ["mmio/rec"]
+
+[dependencies]
+mmio = { path = "../mmio" }
+
+[dev-dependencies]
+mmio = { path = "../mmio", features = ["rec"] }

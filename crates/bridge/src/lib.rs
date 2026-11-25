@@ -61,8 +61,12 @@ fn word(v: u32) -> u32 {
     if BRIDGE_WORD_SWAP { v.swap_bytes() } else { v }
 }
 
+/// Where widget 0's 16 MiB small window sits: at 0 on the Origins, whose widget windows are `widget << 24`
+/// of the node's I/O space, and at `0x10000000` on the Octane (feature `octane-map`).
+pub const SMALL_WINDOW_BASE: u64 = if cfg!(feature = "octane-map") { 0x1000_0000 } else { 0 };
+
 pub fn bridge_base(widget: u8) -> u64 {
-    hub::widget_base(widget)
+    SMALL_WINDOW_BASE + hub::widget_base(widget)
 }
 
 pub fn bridge32<B: Io>(b: &mut B, widget: u8, reg: u64) -> u32 {

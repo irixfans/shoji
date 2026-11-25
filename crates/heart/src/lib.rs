@@ -1,0 +1,182 @@
+//! HEART, the Octane's processor interface and memory controller (widget 8): the register blocks NT
+//! uses, the interrupt vector arithmetic and the bank descriptors. Registers are 64-bit big-endian and
+//! reached through the KX window by physical address, as the Hub's are.
+#![no_std]
+
+#[cfg(any(test, feature = "rec"))]
+extern crate std;
+
+use mmio::Io;
+
+/// A little-endian CPU reads and writes a HEART doubleword byte-reversed in the model; whether the
+/// chip does is unknown (OrigiNT's Hub has the same open question). One constant settles it.
+pub const HEART_REG_SWAP: bool = true;
+
+pub fn heart64<B: Io>(b: &mut B, pa: u64) -> u64 {
+    let v = b.io_read(pa, 8);
+    if HEART_REG_SWAP { v.swap_bytes() } else { v }
+}
+
+pub fn set_heart64<B: Io>(b: &mut B, pa: u64, v: u64) {
+    b.io_write(pa, 8, if HEART_REG_SWAP { v.swap_bytes() } else { v });
+}
+
+/// HEART as a Crossbow widget, and the processor-interface block (software expectation: OpenBSD
+/// `ip30.h`, Linux `heart.h`).
+pub const WIDGET: u8 = 8;
+pub const PI: u64 = 0x0ff0_0000;
+/// The widget's own register window (small window of widget 8): identification word at offset 0.
+pub const WIDGET_ID: u64 = 0x1800_0000;
+
+pub mod pi {
+    pub const MODE: u64 = 0x0;
+    pub const BANK0: u64 = 0x20;
+    pub const BANKS: u32 = 4;
+    pub const IMR0: u64 = 0x1_0000;
+    pub const SET_ISR: u64 = 0x1_0020;
+    pub const CLR_ISR: u64 = 0x1_0028;
+    pub const ISR: u64 = 0x1_0030;
+    pub const IMSR: u64 = 0x1_0038;
+    pub const CAUSE: u64 = 0x1_0040;
+    pub const COUNT: u64 = 0x2_0000;
+    pub const COMPARE: u64 = 0x3_0000;
+    pub const PRID: u64 = 0x5_0000;
+    /// The 52-bit counter's rate (established for revision F, 12.5011 MHz measured; the model keeps 12.5 MHz).
+    pub const COUNT_HZ: u64 = 12_500_000;
+    pub const COUNT_MASK: u64 = (1 << 52) - 1;
+}
+
+/// HEART MODE bit that asks for a cold reset (software expectation: Linux `ip30-power.c`).
+pub const MODE_COLD_RESET: u64 = 1 << 23;
+
+/// Interrupt vectors in five levels, one per Cause line IP2 to IP6 (software expectation: Linux
+/// `heart.h`, OpenBSD `xheartreg.h`): 0 to 15, 16 to 31, 32 to 49, the timer at 50, errors 51 to 63.
+pub const fn level_of(vector: u8) -> u8 {
+    match vector {
+        0..=15 => 0,
+        16..=31 => 1,
+        32..=49 => 2,
+        50 => 3,
+        _ => 4,
+    }
+}
+
+/// The Cause bit the level's line is (IP2 is Cause bit 10).
+pub const fn cause_bit(level: u8) -> u32 {
+    1 << (10 + level as u32)
+}
+
+/// The vectors the HAL gives Bridge pins 0 to 7: level 0, clear of the vectors Linux and the PROM use
+/// (the PROM unmasks 0, 2 to 5; Linux reserves 41, 46 to 49, 57 and the error bits).
+pub const PIN_VECTOR_BASE: u8 = 8;
+
+pub const fn pin_vector(pin: u8) -> u8 {
+    PIN_VECTOR_BASE + pin
+}
+
+pub const fn vector_pin(vector: u8) -> Option<u8> {
+    if vector >= PIN_VECTOR_BASE && vector < PIN_VECTOR_BASE + 8 { Some(vector - PIN_VECTOR_BASE) } else { None }
+}
+
+/// A Bridge interrupt packet reaches HEART as a Crosstalk write to widget 8, address `0x80`
+/// (the destination OpenBSD and Linux program into the onboard Bridge).
+pub const INT_DEST_ADDRESS: u32 = 0x80;
+
+/// The Bridge's interrupt destination pair for HEART: upper holds the widget in bits 19:16 and address
+/// bits 47:32, lower the address bits 31:0.
+pub const fn int_destination() -> (u32, u32) {
+    ((WIDGET as u32) << 16, INT_DEST_ADDRESS)
+}
+
+/// Memory bank descriptors (32-bit words at `pi::BANK0`): bit 31 valid, bits 21:16 the size in 32 MiB
+/// units less one, bits 8:0 the base in 32 MiB units above `0x20000000`.
+pub mod bank {
+    pub const VALID: u32 = 1 << 31;
+    pub const UNIT: u64 = 32 << 20;
+    pub const BASE_MASK: u32 = 0x1ff;
+    /// The base that, with `x-heart-bank-wrap` in QEMU, puts a bank at physical 0 (not hardware).
+    pub const WRAP_BASE: u32 = 0x1f0;
+
+    pub const fn valid(d: u32) -> bool {
+        d & VALID != 0
+    }
+
+    pub const fn bytes(d: u32) -> u64 {
+        if valid(d) { (((d >> 16) & 0x3f) as u64 + 1) * UNIT } else { 0 }
+    }
+
+    /// Where the processor sees the bank: `0x20000000` plus the base, modulo 2^34.
+    pub const fn phys(d: u32) -> u64 {
+        (0x2000_0000 + (d & BASE_MASK) as u64 * UNIT) & ((1 << 34) - 1)
+    }
+
+    /// The descriptor with its base moved to the wrap.
+    pub const fn wrapped(d: u32) -> u32 {
+        (d & !BASE_MASK) | (((d & BASE_MASK) + WRAP_BASE) & BASE_MASK)
+    }
+}
+
+/// A recorder whose HEART counter and CP0 Count follow one clock, Count at `count_hz`.
+#[cfg(any(test, feature = "rec"))]
+pub fn recorder_with_clock(count_hz: u64) -> mmio::rec::Recorder {
+    mmio::rec::Recorder::with_clock(count_hz, mmio::rec::RtClock { pa: PI + pi::COUNT, hz: pi::COUNT_HZ, swapped: HEART_REG_SWAP })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmio::rec::Recorder;
+
+    #[test]
+    fn vectors_fall_into_the_five_levels_by_cause_line() {
+        assert_eq!([level_of(0), level_of(15), level_of(16), level_of(31), level_of(32), level_of(49)], [0, 0, 1, 1, 2, 2]);
+        assert_eq!([level_of(50), level_of(51), level_of(63)], [3, 4, 4]);
+        assert_eq!([cause_bit(0), cause_bit(1), cause_bit(4)], [1 << 10, 1 << 11, 1 << 14]);
+    }
+
+    #[test]
+    fn bridge_pins_take_level_0_vectors_the_prom_leaves_alone() {
+        for pin in 0..8 {
+            let v = pin_vector(pin);
+            assert_eq!(level_of(v), 0);
+            assert_eq!(vector_pin(v), Some(pin));
+            assert!(![0, 2, 3, 4, 5].contains(&v), "the PROM's device bits");
+        }
+        assert_eq!(vector_pin(7), None);
+        assert_eq!(vector_pin(16), None);
+    }
+
+    #[test]
+    fn the_destination_names_widget_8_and_offset_0x80() {
+        assert_eq!(int_destination(), (0x0008_0000, 0x80));
+    }
+
+    #[test]
+    fn a_256_mib_bank_wraps_to_physical_zero() {
+        let d = 0x8147_0000;
+        assert_eq!(bank::bytes(d), 256 << 20);
+        assert_eq!(bank::phys(d), 0x2000_0000);
+        let w = bank::wrapped(d);
+        assert_eq!(w, 0x8147_01f0);
+        assert_eq!(bank::phys(w), 0, "base 0x1f0 lands at 2^34, which is physical 0");
+        assert_eq!(bank::phys(bank::wrapped(0x8107_0008)), 0x1000_0000, "a second bank follows the first");
+        assert!(!bank::valid(0));
+        assert_eq!(bank::bytes(0), 0);
+    }
+
+    #[test]
+    fn a_register_goes_byte_reversed_to_the_model() {
+        let mut r = Recorder::new();
+        set_heart64(&mut r, PI + pi::IMR0, 0x0102);
+        assert_eq!(r.io_writes(), [(PI + pi::IMR0, 8, 0x0102u64.swap_bytes())]);
+        assert_eq!(heart64(&mut r, PI + pi::IMR0), 0x0102);
+    }
+
+    #[test]
+    fn the_counter_reads_through_the_clock_model() {
+        let mut r = recorder_with_clock(97_500_000);
+        let a = heart64(&mut r, PI + pi::COUNT);
+        let b = heart64(&mut r, PI + pi::COUNT);
+        assert!(b >= a);
+    }
+}

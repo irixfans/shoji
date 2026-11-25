@@ -1,4 +1,4 @@
-//! `ioc3kbd.sys`: the port driver core over the IOC3's PS/2 block, found by its PCI IDs on bus 0.
+//! `ioc3kbd.sys`: the port driver core over the IOC3's PS/2 block, found by its PCI IDs on bus 0 or 1.
 #![no_std]
 #![no_builtins]
 
@@ -34,13 +34,16 @@ impl Io for Mapped {
     fn sync(&mut self) {}
 }
 
-/// The IOC3's memory BAR0 as a bus address, from the first slot that holds the chip.
-unsafe fn find_bar() -> Option<u32> {
+/// The IOC3's PCI bus and memory BAR0 as a bus address, from the first slot that holds the chip
+/// (the Origin 300's is on bus 1, its second XBridge head; a HAL with one bus answers nothing there).
+unsafe fn find_bar() -> Option<(u32, u32)> {
     let mut cfg = [0u32; 64];
-    for slot in 0..8 {
-        let n = ps2port::HalGetBusData(4, 0, slot, cfg.as_mut_ptr().cast(), 256);
-        if n >= 0x14 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
-            return Some(cfg[4] & !0xf);
+    for bus in 0..2 {
+        for slot in 0..8 {
+            let n = ps2port::HalGetBusData(4, bus, slot, cfg.as_mut_ptr().cast(), 256);
+            if n >= 0x14 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
+                return Some((bus, cfg[4] & !0xf));
+            }
         }
     }
     None
@@ -52,13 +55,13 @@ impl Chip for Ioc3 {
     const NAME: &'static str = NAME;
 
     unsafe fn map() -> NtStatus {
-        let Some(bar) = find_bar() else {
+        let Some((bus, bar)) = find_bar() else {
             say(NAME, "no IOC3");
             return NO_SUCH_DEVICE;
         };
         let mut space = 0u32;
         let mut pa = 0i64;
-        if ps2port::HalTranslateBusAddress(5, 0, bar as i64, &mut space, &mut pa) == 0 {
+        if ps2port::HalTranslateBusAddress(5, bus, bar as i64, &mut space, &mut pa) == 0 {
             say(NAME, "cannot translate the IOC3 BAR");
             return UNSUCCESSFUL;
         }

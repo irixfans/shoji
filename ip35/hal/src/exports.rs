@@ -49,6 +49,8 @@ fn panic(info: &PanicInfo) -> ! {
 pub struct State {
     pub platform: Platform,
     windows: Windows,
+    /// The IOC3 head's device windows, PCI bus 1.
+    windows_io: Windows,
     /// The wired small windows (PCI head, then IOC3 head) once phase 1 has reserved their virtual range.
     small: Option<SmallWindow>,
     pub enables: irq::Enables,
@@ -58,8 +60,8 @@ pub struct State {
     enables_b: irq::Enables,
     stall_scale: u32,
     b_ready: bool,
-    /// The node of the second processor when it is not on this node's Hub.
-    peer: Option<u8>,
+    /// Where NT's two processors sit on the node, from their CPU number registers.
+    at: [irq::Position; 2],
     io_packer: IoPacker,
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
@@ -210,8 +212,13 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             }
         }
         at_high(|| install_wired(s, &mut b));
-        s.clock = clock::Clock::arm(&mut b, s.clock.interval);
-        s.enables.enable(&mut b, &s.platform, 0, irq::Source::Ipi(0));
+        // The second processor's clock and IPI mask wait for `secondary_ready`: its HAL interrupt
+        // entries do not exist yet, and a line raised before they do is never cleared.
+        if pcr().Number == 0 {
+            s.clock = clock::Clock::arm(&mut b, s.clock.interval);
+            let slot = slice_of(0);
+            s.enables.enable(&mut b, &s.platform, s.at[0], irq::Source::Ipi(slot));
+        }
         return TRUE;
     }
     let platform = platform_from(loader_block);
@@ -221,6 +228,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             *(&raw mut STATE) = Some(State {
                 platform: ph.platform,
                 windows: ph.windows,
+                windows_io: Windows::from_bridge(&mut b, ph.platform.io_widget),
                 small: None,
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
@@ -228,7 +236,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 enables_b: irq::Enables::default(),
                 stall_scale: ph.cal.stall_scale,
                 b_ready: false,
-                peer: None,
+                at: [irq::Position(bedrock::bedrock64(&mut b, bedrock::PI + bedrock::pi::CPU_NUM) as u8), irq::Position(0)],
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, ph.platform.bridge_widget),
@@ -254,6 +262,7 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
         return;
     }
     let mut b = Mmio;
+    init::secondary(&mut b);
     let s = st();
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
@@ -262,10 +271,9 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     trace!("HAL: processor {} initialised\n", number);
 }
 
-/// The slice of its node's Hub that NT processor `number` is: the second processor is slice B
-/// of the first one's Hub, or slice A of another node's.
+/// The slot (A or B) of its processor interface that NT processor `number` occupies.
 pub unsafe fn slice_of(number: u8) -> u8 {
-    irq::target(number & 1, st().peer).1
+    st().at[number as usize & 1].slot()
 }
 
 /// The second processor's interrupts, once the kernel has finished with its PCR: the HAL's
@@ -278,7 +286,7 @@ unsafe fn secondary_ready() {
     k.install_interrupt_entries();
     at_high(|| {
         let slice = slice_of(1);
-        s.enables_b.enable(&mut b, &s.platform, slice, irq::Source::Ipi(slice));
+        s.enables_b.enable(&mut b, &s.platform, s.at[1], irq::Source::Ipi(slice));
         s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
         s.b_ready = true;
     });
@@ -496,7 +504,14 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let small = s.small;
-    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space));
+    let r = at_high(|| match bus_number {
+        // bus 1 is the IOC3 head, the second page of the wired pair
+        1 => {
+            let io = small.map(|w| SmallWindow { va: w.va + wired::PAGE, small_window: bedrock::widget_base(s.platform.io_widget) });
+            pci::translate(&mut Mmio, &mut s.windows_io, io, None, interface, 0, addr, *space)
+        }
+        _ => pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space),
+    });
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
@@ -510,14 +525,14 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
 
 const PCI_CONFIGURATION: u32 = 4;
 
-/// Configuration space of PCI bus 0 only: the Bridge has one bus and the other bus data types
-/// (EISA, POS, CMOS) do not exist here.
+/// Configuration space of PCI bus 0, the option-card head, and bus 1, the IOC3 head; the other
+/// bus data types (EISA, POS, CMOS) do not exist here.
 unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, len: u32, write: bool) -> u32 {
-    if ty != PCI_CONFIGURATION || bus != 0 || len == 0 {
+    if ty != PCI_CONFIGURATION || bus > 1 || len == 0 {
         return 0;
     }
     let s = st();
-    let p = s.platform.slots();
+    let p = if bus == 0 { s.platform.slots() } else { s.platform.io_slots() };
     let n = at_high(|| {
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
@@ -610,7 +625,7 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
     match irq::source_of_vector(vector) {
         Some(src) => {
             let s = st();
-            at_high(|| s.enables.enable(&mut Mmio, &s.platform, 0, src));
+            at_high(|| s.enables.enable(&mut Mmio, &s.platform, s.at[0], src));
             TRUE
         }
         None => FALSE,
@@ -621,7 +636,7 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
     if let Some(src) = irq::source_of_vector(vector) {
         let s = st();
-        at_high(|| s.enables.disable(&mut Mmio, &s.platform, 0, src));
+        at_high(|| s.enables.disable(&mut Mmio, &s.platform, s.at[0], src));
     }
 }
 
@@ -646,7 +661,8 @@ pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
-    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8 & 1, st().peer);
+    let s = st();
+    irq::send_ipi(&mut Mmio, mask, s.at, s.platform.nasid);
 }
 
 #[no_mangle]
@@ -659,11 +675,13 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     const CONTEXT_A0: usize = 160;
     const CONTEXT_FIR: usize = 284;
     const LOADER_PRCB: usize = 28;
-    // a Hub with no slice B has no second processor: the firmware left the other one on the node
-    // it numbered 1 (devarc's Origin 2000 stage)
-    if bedrock::bedrock64(&mut Mmio, bedrock::PI + bedrock::pi::CPU_PRESENT_B) & 1 == 0 {
-        st().peer = Some(1);
+    // The firmware parks the node's other processor; it is the first fitted position that is not
+    // this one (the Origin 300 fits interface 0 slot A and interface 1 slot A).
+    let s = st();
+    if let Some(pos) = other_position(&mut Mmio, s.at[0]) {
+        s.at[1] = pos;
     }
+    trace!("HAL: processors at {:#x} and {:#x}\n", s.at[0].0, s.at[1].0);
     let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
     let mut number = 0u8;
     while !rb.is_null() {
@@ -683,6 +701,14 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
         number += 1;
     }
     FALSE
+}
+
+/// The lowest fitted processor position other than `me`.
+fn other_position<B: mmio::Backend>(b: &mut B, me: irq::Position) -> Option<irq::Position> {
+    (0..4u8).filter(|&n| n != me.0).find(|&n| {
+        let reg = bedrock::named(0, n >> 1, bedrock::pi::CPU_PRESENT_A + 8 * (n & 1) as u64);
+        bedrock::bedrock64(b, reg) & 1 != 0
+    }).map(irq::Position)
 }
 
 /// The Hub real-time counter, shared by the node's CPUs, at 1.25 MHz.

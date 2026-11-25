@@ -8,6 +8,8 @@ description = "Device register access (Io), and for the Origins the CPU operatio
 default = ["kx"]
 # The hardware backend for the Origins: device space through the KX window, CACHE and coprocessor 0.
 kx = []
+# The Octane's plain uncached xkphys (0x9000...) in place of the Origins' I/O attribute (0x9200...).
+uncached-xkphys = []
 # The recording backend, for host tests.
 rec = []
 

@@ -1,0 +1,52 @@
+# shoji: rules for agents
+
+shoji holds the firmware, HALs and drivers that run Windows on SGI machines.
+Start with [README.md](README.md), then [docs/README.md](docs/README.md).
+Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2026-11-23); they outrank this file.
+
+## Landing
+
+- Work in a worktree made by Launcher's `tools/launcher worktree new NAME --repo shoji`,
+  and release it with `tools/launcher release` when done.
+- Land on `main` directly; there are no pull requests. Rebase onto `origin/main`, run
+  `tools/build check` (and `tools/build images` for HAL or driver changes), and run the boot
+  checks your change can affect. Push as a separate command, never chained after a rebase or a check.
+- Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.
+- Commit messages: lowercase component-prefixed imperative subjects, bodies that say why,
+  committer date equal to author date, no AI trailers.
+- Never commit homelab host names, paths or addresses; the `denylist` check fails on them.
+
+## Size and comments
+
+- A fix is the smallest change that fixes the observed failure, with one or two focused tests.
+- Code comments are one or two lines of why. Rationale, measurements and history go in the
+  commit message.
+
+## Finished means documented
+
+A piece of work is finished only when:
+- its crate or driver README says what it is, which product and chip revision it serves,
+  its sources, and how to build and test it;
+- its design doc and the replan's status lines are current;
+- its notebook entry under `docs/notebooks/` has the boot log and screenshots. The proof
+  for a machine is a logged-in desktop with System Properties or winmsd showing the SGI
+  system details, not a logon screen. Record the failed attempts too.
+
+## Sources
+
+- MIPS drivers follow ruling 24: our reverse-engineering repositories first, then BSD
+  drivers (adaptable with attribution), Linux (facts only), shipped IRIX binaries
+  (behaviour only), datasheets and PROM behaviour. QEMU and iris are test benches, never
+  specifications.
+- Rebuilds of SGI firmware go shipped binary, then a spec in our words under
+  `docs/research/specs`, then Rust. Raw decompiler output is never committed.
+- Never open IRIX source, leaked Windows source or the Windows Research Kernel. The one exception
+  is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.
+- The Visual Workstation port translates SGI's HAL and drivers by the spec route (ruling 25).
+
+## Agents and models
+
+- Fan-outs run as workflows. An agent never starts its own helper.
+- Use the cheapest model that can do the job: Haiku for inventories, READMEs and log reading;
+  Sonnet for HAL, driver, QEMU and design work; Opus only after a Sonnet attempt has stalled.
+- Run long commands in the foreground. Only kill processes you started.

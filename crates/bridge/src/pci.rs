@@ -83,7 +83,7 @@ impl Windows {
             None => self.alloc(b, addr, space)?,
         };
         let within = addr - ((self.w[slot].base_mib as u32) << 20);
-        Some(hub::widget_base(self.widget) + window_offset(slot) as u64 + within as u64)
+        Some(crate::bridge_base(self.widget) + window_offset(slot) as u64 + within as u64)
     }
 }
 

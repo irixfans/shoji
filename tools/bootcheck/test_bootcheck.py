@@ -3,6 +3,8 @@ import importlib.machinery
 import importlib.util
 import pathlib
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import zlib
@@ -60,6 +62,20 @@ class ImageTest(unittest.TestCase):
         (self.p / "a.ppm").write_bytes(b"P6\n5 4\n255\n" + self.rgb)
         with self.assertRaises(ValueError):
             bc.crop_hash(self.p / "a.ppm", [3, 0, 3, 1])
+
+
+class GateTest(unittest.TestCase):
+    def test_the_gate_is_the_check_files_crop_and_hash(self):
+        check = HERE / "checks" / "origin200-desktop.toml"
+        got = subprocess.run([sys.executable, str(HERE / "bootcheck"), "gate", str(check), "logon-dialog"], capture_output=True, text=True, check=True).stdout
+        s = next(s for s in bc.tomllib.loads(check.read_text())["screen"] if s["shot"] == "logon-dialog")
+        self.assertEqual(got.strip(), "+".join(map(str, s["crop"])) + "+" + s["sha256"])
+
+
+    def test_the_begin_logon_box_is_a_gate_too(self):
+        check = HERE / "checks" / "origin200-mp-desktop.toml"
+        got = subprocess.run([sys.executable, str(HERE / "bootcheck"), "gate", str(check), "begin-logon"], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(got.split("+")[:4], ["236", "160", "326", "120"])
 
 
 class VerifyTest(unittest.TestCase):

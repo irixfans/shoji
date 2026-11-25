@@ -7,6 +7,8 @@ description = "The Origin Bridge (XIO to PCI): register map, configuration cycle
 [features]
 # Run against the QEMU Origin 200 spike branch, which predates the Bridge little-endian change.
 spike-model = []
+# The Octane: widget small windows start at 0x10000000 instead of 0.
+octane-map = []
 rec = ["mmio/rec"]
 
 [dependencies]

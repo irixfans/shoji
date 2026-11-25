@@ -12,7 +12,7 @@ mkdir -p "$build/hals" "$build/drivers" "$build/tests"
 build=$(cd "$build" && pwd)
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$work" env SHOJI_NATIVE=1 "$@"; }
 [ -e "$work/kits" ] || { ctr sh -c 'ln -sfn /opt/nt/kits /w/kits; ln -sfn /opt/nt/nt4 /w/nt4'; }
-for port in origint ip35 windy windo2; do
+for port in origint ip35 ip30 windy windo2; do
   ctr sh /src/$port/build.sh hal >"$build/hal-$port.log" 2>&1
   cp "$work/out/hal/hal.dll" "$build/hals/$port.dll"
 done

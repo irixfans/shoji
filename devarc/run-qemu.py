@@ -5,7 +5,7 @@
 # ///
 """Run the loader on QEMU and save the serial console.
 
-    run-qemu.py o2|ip27|ip35 QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
+    run-qemu.py o2|ip27|ip35|ip30 QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
 
 The O2 runs the product profile (R5000 module, 1 GiB) and devarc programs the CRIME
 banks itself. The disk image lands in RAM through the generic loader device. The Origin 300
@@ -13,8 +13,12 @@ banks itself. The disk image lands in RAM through the generic loader device. The
 memory configuration, so a loader device would write into nothing. Pass "-" and a stage that reads its disk.
 
 DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way and
-DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those times.
+DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those times. A time may carry a gate,
+"SECONDS@X+Y+W+H+SHA256:...": the event waits until that crop of the screen hashes to SHA256 (the digest
+`bootcheck hash` prints), at most until SECONDS-20 of the run, so a slow host does not miss its keys. With
+DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
 """
+import hashlib
 import os
 import subprocess
 import sys
@@ -30,7 +34,7 @@ def monitor(path, cmd):
     """One HMP command over the monitor socket; the guest's registers at exit."""
     import socket
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout(5)
+    s.settimeout(60)
     s.connect(path)
     s.recv(4096)
     s.sendall(cmd.encode() + b"\n")
@@ -41,6 +45,30 @@ def monitor(path, cmd):
     except OSError:
         pass
     return out.decode(errors="replace")
+
+
+def crop_sha(path, x, y, w, h):
+    """SHA-256 of a crop of a P6 screendump, as `bootcheck hash` computes it."""
+    _, dims, _, rgb = open(path, "rb").read().split(b"\n", 3)
+    iw = int(dims.split()[0])
+    m = hashlib.sha256()
+    for row in range(y, y + h):
+        m.update(rgb[(row * iw + x) * 3:(row * iw + x + w) * 3])
+    return m.hexdigest()
+
+
+def wait_screen(mon, gate, deadline, tmp):
+    """Polls the screen until the gate's crop matches or the deadline passes."""
+    x, y, w, h, sha = gate.split("+")
+    while time.time() < deadline:
+        monitor(mon, "screendump " + tmp)
+        try:
+            if crop_sha(tmp, int(x), int(y), int(w), int(h)) == sha:
+                time.sleep(2)  # let the window finish drawing
+                return
+        except (OSError, ValueError, IndexError):
+            pass
+        time.sleep(3)
 
 
 def switch_little(mon):
@@ -79,6 +107,13 @@ def main():
                    "emu-id=42,processor=r5000-200mhz-1mb",
                    "-cpu", cpu or "R5000,r5000-ec=3,r5000-ep=5,big-endian=off", "-m", "1G",
                    "-accel", "tcg,thread=single"]
+        elif board == "ip30":
+            # the Octane's flash holds the stage at its reset vector; its RAM answers at physical 0 only with
+            # the emulator-only bank wrap, and the CPU restarts little-endian into the stage
+            cmd = [qemu, "-M", os.environ.get("DEVARC_MACHINE", "octane") + ",x-heart-bank-wrap=on",
+                   "-m", os.environ.get("DEVARC_MEM", "128M"), "-bios", flash, "-S"]
+            if cpu:
+                cmd += ["-cpu", cpu]
         elif board == "ip35":
             full = f"{d}/flash-full.bin"
             open(full, "wb").write(open(flash, "rb").read().ljust(IP35_PROM_BYTES, b"\xff"))
@@ -108,7 +143,7 @@ def main():
             cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         try:
-            if board in ("ip27", "ip35"):
+            if board in ("ip27", "ip35", "ip30"):
                 switch_little(mon)
             if send:
                 import socket
@@ -126,15 +161,19 @@ def main():
                 for shot in os.environ.get("DEVARC_SHOTS", "").split(","):
                     if shot:
                         at, path = shot.split(":", 1)
-                        events.append((float(at), "screendump " + path))
+                        events.append((at, "screendump " + path))
                 for ev in os.environ.get("DEVARC_INPUT", "").split("|"):
                     if ev:
                         at, hmp = ev.split(":", 1)
-                        events.append((float(at), hmp))
-                for at, hmp in sorted(events, key=lambda e: e[0]):
-                    time.sleep(max(at - (time.time() - t0), 0))
+                        events.append((at, hmp))
+                for at, hmp in sorted(events, key=lambda e: float(e[0].split("@")[0])):
+                    at, _, gate = at.partition("@")
+                    time.sleep(max(float(at) - (time.time() - t0), 0))
+                    if gate:
+                        wait_screen(mon, gate, t0 + secs - 20, f"{d}/gate.ppm")
                     monitor(mon, hmp)
-                time.sleep(max(secs - (time.time() - t0), 0))
+                stop = os.environ.get("DEVARC_STOP_AFTER")
+                time.sleep(float(stop) if stop else max(secs - (time.time() - t0), 0))
             regs = monitor(mon, "info registers")
             for extra in os.environ.get("DEVARC_HMP", "").split(";"):
                 if extra:

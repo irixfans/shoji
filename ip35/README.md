@@ -26,8 +26,8 @@ tools/toolchain/ctr $W sh /src/ip35/build.sh hal     # $W/out/hal/hal.dll
 ## What it covers
 
 Phase 0 of `HalInitSystem` over both XBridge heads (head E, widget 14: the option slots NT sees as PCI bus 0;
-head F, widget 15: the IO-8's IOC3, ISP12160 and OHCI), one wired even-odd TLB pair that maps both small
-windows, FrameMask, the Count/Compare clock calibrated against the Bedrock real-time counter, interrupt
+head F, widget 15: the IO-8's IOC3, ISP12160 and OHCI, PCI bus 1 for configuration reads and address translation), one wired even-odd TLB pair that maps both small
+windows, FrameMask (also on the second processor), a second processor on the other Bedrock interface (IPIs and masks through the node-named registers), the Count/Compare clock calibrated against the Bedrock real-time counter, interrupt
 dispatch from the Bedrock's first pending bank, coherent DMA through head E's direct map, PCI configuration
 and resource assignment through head E's device windows, the IOC3's UART as console and its M48T35 clock,
 and the node's local reset for a restart.
@@ -36,8 +36,7 @@ and the node's local reset for a restart.
 
 - Head E's interrupts: the model's base `origin300` wires none, so `ql10wnt` waits for a command that
   completes but never interrupts.
-- A second processor. The code that addresses one still assumes the Origin 200's layout (slice B of the same
-  interface); on the Origin 300 the second processor is on the other interface.
-- IOC3 devices on head F as NT devices: no keyboard, serial or Ethernet driver reaches them, since NT sees
-  head E only.
+- Device interrupts on the second processor (they are enabled for the first only), more than two processors, and an IPI or load test.
+- IOC3 devices on head F beyond polled drivers: `ioc3ser.sys` and `ioc3kbd.sys` find the IOC3 on bus 1, but its interrupt is not routed and the
+  Origin 300's IO-8 has no PS/2 ports, so a keyboard needs a USB OHCI driver (design 5.2). No resource assignment for bus 1.
 - Fuel, Origin 350, Origin 3000 and the PIC family.

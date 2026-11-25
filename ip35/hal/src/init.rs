@@ -88,6 +88,12 @@ fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<u32, Bu
     Ok(id)
 }
 
+/// What every further processor needs of the mask: FrameMask is per processor, and a processor
+/// the HAL does not write it on enters kernel-written entries with the PTE's software bits.
+pub fn secondary<B: Backend>(b: &mut B) {
+    b.set_frame_mask(FRAME_MASK);
+}
+
 pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Result<Phase0, BugCheck> {
     let major = k.prcb_major_version();
     if major != 1 {
@@ -226,6 +232,13 @@ mod tests {
         let mask = r.ops.iter().position(|o| *o == Op::SetFrameMask(FRAME_MASK)).unwrap();
         let first_device = r.ops.iter().position(|o| matches!(o, Op::IoRead { .. })).unwrap();
         assert!(mask < first_device);
+    }
+
+    #[test]
+    fn a_further_processor_gets_the_frame_mask_too() {
+        let mut r = machine();
+        secondary(&mut r);
+        assert_eq!(r.ops, [Op::SetFrameMask(FRAME_MASK)]);
     }
 
     #[test]

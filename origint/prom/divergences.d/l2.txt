@@ -1,0 +1,7 @@
+# pk_l2 (flash 0x55590-0x57e78, second slice). Physical addresses.
+# fn_56548's probe faults in a delay slot and the exception handler stores the EPC; the function sits in
+# overflow flash, so the address differs. The write, its place and width are still compared.
+reqval 0x20001000020 0x29a0 0x29a4 EPC of the bus error taken in fn_56548's delay-slot probe
+ramloc 0x28460 0x287ec 0x103ad0 0x103b10 fn_28460: stores the bank probe's flag word, a local of fn_566c8, which Rust places at another offset
+ramstk 0x562cc 0x56548 0x103650 0x103b48 fn_562cc: ours stores its frame's locals through computed pointers where SGI uses sp
+ramstk 0x55a98 0x55e9c 0x103a80 0x103b20 fn_55a98: ours stores its frame's locals through computed pointers where SGI uses sp

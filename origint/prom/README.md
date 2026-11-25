@@ -56,18 +56,27 @@ comparison.
 | `pk_l` | `0x55590`-`0x57e78` |
 | `pk_m` | `0x57e78`-`0x595cc` |
 | `pk_n` | `0x595cc`-`0x5af80` |
+| `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
 The ranges are the functions stock executes from reset to the end of the banner line. A function is
 rebuilt whole, including paths that run never or only later.
 
 ## Status
 
-207 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt
+208 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt
 (`python3 -I tools/modmap.py`): the hybrid image makes the same 264,171 compared requests and the same
 80 console bytes as stock on QEMU's `origin200` with one processor, and
-the same RAM stores apart from those through sp (a function's own frame) and the pointer stores `divergences.d/` declares. Left as SGI's bytes: the main
-routine at `0x58c3c` (Rust is 420 bytes over SGI's and needs SGI's 1,184-byte frame). The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over. `ip27prom.code.json` (the sgi-prom code file,
+the same RAM stores apart from those through sp (a function's own frame) and the pointer stores `divergences.d/` declares.
+The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over. `ip27prom.code.json` (the sgi-prom code file,
 `promkit code`) and `modules.json` (`tools/modmap.py --json`) describe the functions and packages.
+
+The main routine at `0x58c3c` is the exception to the rules below. SGI's callees need its 1,184-byte frame at SGI's
+address, and its Rust is larger than the function, so `src/pk_main.rs` makes the frame and saves registers in SGI's
+order in assembly, and runs a body that has no frame of its own: it keeps its state in SGI's spill slots and reaches
+SGI's code through inline assembly. `tools/check_frameless.py` fails the build if the compiler gives the body a frame,
+a callee-saved register, or a value in `$at` across a call. It is larger than any one hole below the copy end, so it
+is an overflow function in two pieces, `.text.ovf.fn_58c3c` and `.text.ovf.fn_58c3c.post` (the code from the copy on);
+`ovf_layout.py` places each, and `overlay.py` writes the entry jump for the first only.
 
 Rules a rebuilt function lives by, each learned from a divergence:
 

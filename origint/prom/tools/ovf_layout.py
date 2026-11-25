@@ -6,9 +6,10 @@
 ELF is a build that put every overflow function in the flash tail, only to measure them. Free flash is the
 tail (0xdde00 to the environment sectors at 0xe0000) and the cleared remains of rebuilt functions: the range
 of an overflow function after the 8-byte jump that enters it, and the unused end of a function that fit.
-Best fit, largest function first. OUT.txt has one `fn_<offset> 0x<address>` line per function; build.rs
-reads it (ovf-layout.txt) and links each function there. The code is position independent inside the
-flash window (jumps and calls encode the low 28 bits of the address), so the second link is the same size.
+A function may continue in a second piece, `.text.ovf.fn_<offset>.<word>`: it is placed on its own, has no SGI range
+to clear and no entry jump (the first piece jumps to it). Best fit, largest function first. OUT.txt has one
+`fn_<offset>[.<word>] 0x<address>` line per piece; build.rs reads it (ovf-layout.txt) and links each piece there.
+The code is position independent inside the flash window (jumps and calls encode the low 28 bits of the address), so the second link is the same size.
 
 The PROM copies flash 0 up to COPY_END to RAM and then runs the same addresses from the copy, so flash
 past COPY_END is not there for code that runs after the copy. Only the functions listed in pre_copy.txt
@@ -101,10 +102,11 @@ def main(argv):
         if ".fn_" not in name:
             continue
         fn = "fn_" + name.rsplit("fn_", 1)[1]
-        off, size = sizes[fn]
+        off, size = sizes[fn.split(".")[0]]
         if ".ovf." in name:
             ovf[fn] = len(data)
-            holes.append((off + 8, off + size))
+            if "." not in fn:      # a second piece has no SGI range of its own
+                holes.append((off + 8, off + size))
         elif len(data) < size:
             holes.append(((off + len(data) + 3) & ~3, off + size))
     holes += extra_ranges(os.path.join(folder, "extra_holes.txt"), executed_ranges(folder))

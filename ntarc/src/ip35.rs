@@ -414,13 +414,13 @@ fn cache_keys() -> (u32, u32) {
 }
 
 /// The platform block the HAL reads from the system node: a partial resource list with one
-/// device-specific descriptor holding these words: layout version 3, board kind (3, Origin 300),
-/// the head whose slots NT sees as PCI bus 0 and the head holding the IOC3, the Bedrock's crossbar
-/// widget, nasid, CPU slice count, the IOC3's pin and device, and the mask of the PCI head's
-/// slots holding a card.
-fn platform_config(slots: u32) -> [u8; 64] {
-    let words: [u32; 16] = [0x0002_0001, 1, 0x0000_0005, 40, 0, 0, 3, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots];
-    let mut b = [0u8; 64];
+/// device-specific descriptor holding these words: layout version 4, board kind (3, Origin 300),
+/// the head whose slots NT sees as PCI bus 0 and the head holding the IOC3 (PCI bus 1), the
+/// Bedrock's crossbar widget, nasid, CPU slice count, the IOC3's pin and device, and the masks
+/// of the two heads' slots holding a card.
+fn platform_config(slots: u32, io_slots: u32) -> [u8; 68] {
+    let words: [u32; 17] = [0x0002_0001, 1, 0x0000_0005, 44, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots];
+    let mut b = [0u8; 68];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -464,6 +464,12 @@ fn boot() -> ! {
         }
     }
     let slots = probe_slots(VA_HEAD_E);
+    let mut io_mask = 0u32;
+    for (d, s) in io_slots.iter().enumerate() {
+        if s.present {
+            io_mask |= 1 << d;
+        }
+    }
     let mut mask = 0u32;
     for (d, s) in slots.iter().enumerate() {
         if s.present {
@@ -547,7 +553,7 @@ fn boot() -> ! {
         ],
         nfixed: 4,
     };
-    build_tree(st, &found[..nfound], mask);
+    build_tree(st, &found[..nfound], mask, io_mask);
 
     // the environment lives in RAM: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -577,9 +583,9 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32) {
+fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32) {
     let t = &mut st.tree;
-    let cfg = platform_config(slot_mask);
+    let cfg = platform_config(slot_mask, io_mask);
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",

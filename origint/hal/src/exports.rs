@@ -215,8 +215,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             trace!("HAL: big BAR {:x?}\n", s.big);
         }
         at_high(|| install_wired(s, &mut b));
-        s.clock = clock::Clock::arm(&mut b, s.clock.interval);
-        s.enables.enable(&mut b, &s.platform, 0, irq::Source::Ipi(0));
+        // The second processor's clock and IPI mask wait for `secondary_ready`: its HAL interrupt
+        // entries do not exist yet, and a line raised before they do is never cleared.
+        if pcr().Number == 0 {
+            s.clock = clock::Clock::arm(&mut b, s.clock.interval);
+            s.enables.enable(&mut b, &s.platform, 0, irq::Source::Ipi(0));
+        }
         return TRUE;
     }
     let platform = platform_from(loader_block);

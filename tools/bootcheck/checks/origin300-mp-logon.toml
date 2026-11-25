@@ -1,0 +1,43 @@
+name = "origin300-mp-logon"
+about = """Origin 300 (QEMU origin300 with an earlier change), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe) on its two processors, which sit on different processor interfaces (CPU numbers 0 and 2). The disk is read through an ISP1040 and the display is QEMU's VGA card, both in head E (PCI bus 0). The IOC3 is on head F, which the HAL presents as PCI bus 1: ioc3kbd.sys and ioc3ser.sys find it there, and the serial driver's loopback test passes through the mapped registers. The IO-8 has no PS/2 ports, so the keyboard port driver sees no device and the logon screen cannot be answered yet (a USB keyboard on the board's OHCI is the Origin 300's own path)."""
+run = "tools/bootcheck/boot origin300-mp-logon"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: IOC3 at bus address 10000000'
+
+# the IO-8 board has no PS/2 ports: the bank decodes and nothing answers
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00000000'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address 10000000'
+
+[[marker]]
+re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+# the Begin Logon box with nothing over it: title bar, icon, message
+[[screen]]
+shot = "logon"
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"

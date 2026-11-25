@@ -17,6 +17,7 @@ was found.
 |---|---|---|
 | `ip27` | Origin 200 (`origin2000`: the one-node Origin 2000) on QEMU | the flash image runs little-endian from the reset vector (`x-cpu-byte-order little`, set by `devarc/run-qemu.py`) |
 | `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
+| `ip30` | Octane and Octane2 (`octane`, `octane2` with `x-heart-bank-wrap`) on QEMU | as `ip27`; the first thing it does is write HEART's bank descriptors with the wrapped base, without which no RAM answers at physical 0 |
 | `o2` | O2 (IP32) on QEMU | the flash image runs little-endian from the reset vector (the CPU is `big-endian=off`, as `devarc/run-qemu.py` sets it), so there is no byte-order switch |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
@@ -35,6 +36,11 @@ was found.
   Origin 200's stage does. The code sits in `.text`, not at the reset vector: QEMU patches the PROM's configuration block, bytes
   `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash.
   The model's base topology wires no interrupt from head E's slots, so the stage polls and NT's `ql10wnt` cannot finish a command.
+- **Octane and Octane2.** Adds `0x1f0` to the base of each valid HEART bank descriptor (32-bit words at `0x0ff00020`, byte-reversed for a little-endian CPU)
+  before it touches RAM, so the bank lies at physical 0 (QEMU's emulator-only `x-heart-bank-wrap`), clears the Bridge's byte swapping as the Origin stages
+  do, points its direct map at HEART with the offset that reaches the wrapped bank, brings up the IOC3's UART, probes the Bridge's four slots (two ISP1040s,
+  the IOC3, the audio chip) and starts each ISP1040 as the Origin stage does. Every device is reached through KSEG1. RAM is the banks' size up to
+  `0x0ff00000`, where HEART's registers begin. The calendar clock is not read and the environment is RAM only.
 - **Indy.** Probes the WD33C93A's targets with the `wd33c93` crate's controller (the code the NT miniport uses)
   and reads through the HPC3's DMA channel. The environment is an NT block in a firmware-permanent
   page, seeded from `ntenv` on the volume-header disk; a `WR_ST` keeps it, a power cycle returns to
@@ -65,6 +71,7 @@ variables it derives in the store. NT Setup (work area G) writes these itself on
 ```sh
 sh ntarc/build.sh ip27 OUT                    # FEATURES=,origin2000 for the Origin 2000; ,trace logs every call
 sh ntarc/build.sh ip35 OUT                    # the Origin 300
+sh ntarc/build.sh ip30 OUT                    # the Octane and Octane2
 FEATURES=,newport sh ntarc/build.sh ip22 OUT  # layer-ip22.bin and stub.elf
 FEATURES=,aic-fifo-first sh ntarc/build.sh o2 OUT  # flash-o2.bin; the feature is explained below
 ```
@@ -90,4 +97,6 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The AIC-7880 is started with no SEEPROM or BIOS settings: SCSI ID 7, termination on, 32 ms selection time-out (the part's default is 256 ms), asynchronous narrow transfers, no disconnect or tags | approximation |
 | The O2 stage hands NT 128 MiB (banks 0 and 1 of the eight programmed are not sized by probing) and the GBE's 4 MiB shadow, tiles and tile list at the top of it; the R5000's secondary cache has no node and no cache is initialised | approximation |
 | The O2 stage reads no calendar clock (the DS1685 is not touched) and assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |
+| The Octane stage replaces the stock PROM and starts at the reset vector in flash after QEMU's byte-order restart, as the Origin stages do; the design's route (the stock PROM netboots a big-endian stage that hands over) is not used. It needs `x-heart-bank-wrap`: the bank descriptors it writes put RAM at physical 0, which no evidence says any HEART does | approximation (emulator only) |
+| The Octane stage gives NT the RAM below HEART's registers (up to 255 MiB), though a larger bank exists, and reads no calendar clock | approximation |
 | The stage has no menu or command monitor: it autoboots when `AutoLoad` is on and stops otherwise | by design |

@@ -1,0 +1,11 @@
+[package]
+name = "ds1687"
+version = "0.0.0"
+edition = "2021"
+description = "The Octane's DS1685/DS1687 real-time clock behind the IOC3 byte bus: time and date read and write"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }

@@ -8,6 +8,7 @@
 usage:
   bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]...
   bootcheck hash IMAGE x,y,w,h
+  bootcheck gate CHECK.toml SHOT      (SHOT: a screen, or begin-logon)
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
 
@@ -238,6 +239,9 @@ def main() -> int:
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
+    g = sub.add_parser("gate", help="print a check's screen as X+Y+W+H+SHA256, the form run-qemu.py waits for")
+    g.add_argument("check", type=pathlib.Path)
+    g.add_argument("shot")
     t = sub.add_parser("tlb", help="check the HAL's wired entries against a mips_tlb_write trace")
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
@@ -263,6 +267,10 @@ def main() -> int:
         print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
         return 0
     check = tomllib.loads(a.check.read_text())
+    if a.cmd == "gate":
+        s = check["begin_logon"] if a.shot == "begin-logon" else next(s for s in check["screen"] if s["shot"] == a.shot)
+        print("+".join(str(n) for n in s["crop"]) + "+" + s["sha256"])
+        return 0
     shots = {}
     for s in a.shot:
         name, _, path = s.partition("=")

@@ -31,5 +31,6 @@ if python3 -I -c 'import sys; sys.exit(0 if b".text.ovf." in open(sys.argv[1], "
   python3 -I "$here/tools/ovf_layout.py" "$elf" functions.txt ovf-layout.txt
   build
 fi
+python3 -I "$here/tools/check_frameless.py" "$elf"
 cp "$elf" "$out/ip27prom.elf"
 ls -l "$out/ip27prom.elf"

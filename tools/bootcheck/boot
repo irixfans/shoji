@@ -4,6 +4,11 @@
 #   CHECK  one of origin200-desktop origin200-mp-desktop origin2000-desktop origin2000-mp2-desktop indy-desktop
 #          origin300-stop7b (the Origin 300: the kernel banner and STOP 0x7B with ql10wnt switched off)
 #          origin300-logon (the Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card; needs QEMU an earlier change)
+#          origin300-mp-logon (the same on two processors, with ioc3kbd.sys and ioc3ser.sys finding the IOC3 on PCI bus 1; the IO-8 has no PS/2 ports)
+#          octane-stop7b (the Octane under QEMU's emulator-only bank wrap: the kernel banner and STOP 0x7B with ql10wnt switched off)
+#          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
+#          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
+#          octane2-desktop (the Octane2, an R12000 and 256 MiB, the same way)
 #          indy-restart (the Indy: a native program sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; needs BUILD/tests/autochk.exe)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32; the other Origin checks use QEMU's VGA)
@@ -44,7 +49,7 @@ mkdir -p "$WORK/ctr-$check/home"
 iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 export CTR_MOUNTS="-v $INSTALLED:/installed.raw:ro -v $out:/o"
 
-secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features="" serial="" display=""
+secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features="" serial="" display="" desktop=""
 case $check in
 origin200-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
 origin200-mp-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
@@ -55,7 +60,16 @@ origin2000-mp2-desktop) port=origint features=",bridge-le,display5,origin2000"; 
 origin200-net) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
 origin200-serial) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=1 secs=740 ;;
 origin300-stop7b) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-150} ;;
+octane-stop7b) port=ip30 machine=octane mem=128M secs=${SECS:-150} ;;
+octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
+octane-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
+octane2-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
 origin300-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1
+  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
+origin300-mp-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1 kbd=1 mp=1
   qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
 indy-desktop|indy-restart) port=windy features=",newport" ;;
 o2-ntdll) port=windo2 ;;
@@ -67,13 +81,13 @@ hal=${2:-$BUILD/hals/$port.dll}
 [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
 
 # the loader: devarc for the board, its features fixed inside the toolchain image
-board=ip27; [ $port = windy ] && board=ip22; [ $port = windo2 ] && board=o2; [ $port = ip35 ] && board=ip35
+board=ip27; [ $port = windy ] && board=ip22; [ $port = windo2 ] && board=o2; [ $port = ip35 ] && board=ip35; [ $port = ip30 ] && board=ip30
 cp "$hal" "$out/hal.dll"
 stage=${STAGE:-devarc}
-[ $port = ip35 ] && stage=ntarc
+[ $port = ip35 ] || [ $port = ip30 ] && stage=ntarc
 [ $check != o2-desktop ] || [ $stage = ntarc ] || { echo "boot: o2-desktop runs under STAGE=ntarc only" >&2; exit 2; }
 if [ $stage = ntarc ]; then
-  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $check = o2-desktop ] || { echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and o2-desktop checks only" >&2; exit 2; }
+  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || [ $check = o2-desktop ] || { echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and o2-desktop checks only" >&2; exit 2; }
   # aic-fifo-first: QEMU's AIC-7880 refuses the stock sequencer's command phase (ntarc/README.md, divergences)
   nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; o2-desktop) nfeatures=",aic-fifo-first" ;; esac
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh $board /o/ntarc >"$out/ntarc-build.log" 2>&1 \
@@ -89,8 +103,22 @@ fi
 if [ $port = ip35 ] && [ -n "${display:-}" ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$out/"
+  if [ -n "${kbd:-}" ]; then
+    # the IOC3 is on PCI bus 1, found by ioc3kbd.sys in i8042prt.sys's place and by ioc3ser.sys in serial.sys's
+    disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys SERIAL_SYS=/o/ioc3ser.sys "DISABLE_SERVICES=Ncr53c9x")
+    cp "$BUILD/drivers/ioc3kbd.sys" "$BUILD/drivers/ioc3ser.sys" "$out/"
+  fi
 elif [ $port = ip35 ]; then
   # without QEMU an earlier change the model wires no interrupt for head E's option slots, so ql10wnt's first command never completes
+  disk_env=("DISABLE_SERVICES=Ncr53c9x Serial ql10wnt")
+elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
+  disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
+  cp "$BUILD/drivers/originfb.sys" "$BUILD/drivers/ioc3kbd.sys" "$out/"
+elif [ $port = ip30 ] && [ -n "${display:-}" ]; then
+  disk_env=(DISPLAY_SYS=/o/originfb.sys "DISABLE_SERVICES=Ncr53c9x Serial")
+  cp "$BUILD/drivers/originfb.sys" "$out/"
+elif [ $port = ip30 ]; then
+  # ql10wnt is off, so the kernel ends at STOP 0x7B
   disk_env=("DISABLE_SERVICES=Ncr53c9x Serial ql10wnt")
 elif [ $port = origint ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
@@ -155,8 +183,24 @@ elif [ $port = ip35 ]; then
     DEVARC_QEMU_ARGS="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 ${qemu_extra:-}" \
     python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs
   shotargs=${display:+--shot logon=$out/logon.ppm}
+elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
+  # as the Origin checks: each step waits for the screen it needs
+  gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
+  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
+  keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+  DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+    DEVARC_QEMU_ARGS="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 ${qemu_extra:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
+  shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+elif [ $port = ip30 ]; then
+  # the Octane reads its disk through the first onboard ISP1040; its RAM answers at physical 0 only with the bank wrap
+  DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SHOTS=${display:+$((secs - 20)):$out/logon.ppm} \
+    DEVARC_QEMU_ARGS="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 ${qemu_extra:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
+  shotargs=${display:+--shot logon=$out/logon.ppm}
 elif [ $port = origint ]; then
-  # the Begin Logon box appears at 150 to 230 s, later on a busy host (the two-node boot missed Ctrl+Alt+Delete at 210 s)
+  # The Begin Logon box appears after 150 s, much later on a busy host, so each step waits for the screen it needs
+  # (a gate, see devarc/run-qemu.py) and the run ends once the desktop shows; SECS only caps it.
   if [ -n "${TLB_TRACE:-}" ]; then
     rm -f "$out/tlb.fifo"; mkfifo "$out/tlb.fifo"
     # tlb-low.log: indices below 8. tlb-user-device.log: valid entries mapping a user address (below 2 GiB) to a page of the
@@ -169,8 +213,6 @@ elif [ $port = origint ]; then
     : >"$out/tlb-user-device.log"
     qemu_extra="$qemu_extra -D $out/tlb.fifo -trace enable=mips_tlb_write"
   fi
-  shots="200:$out/logon.ppm,262:$out/logon-dialog.ppm,$((secs - 20)):$out/desktop.ppm"
-  keys="245:sendkey ctrl-alt-delete|268:sendkey ret"
   if [ "$serial" = net ]; then
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
       "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
@@ -181,8 +223,12 @@ elif [ $port = origint ]; then
       "$here/serialtest" run "$here/serial.script" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--blob com1=$out/b.rx --blob trace=$out/trace.txt"
   else
+  secs=${SECS:-900}
+  gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
+  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
+  keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
   QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
-    DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
+    DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_RAMDISK=$([ $stage = ntarc ] && echo - || echo "$out/disk/ramdisk.img") \
     sh "$repo/origint/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
   shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
