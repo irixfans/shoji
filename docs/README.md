@@ -9,6 +9,7 @@
   - [origint-nt-platform.md](designs/origint-nt-platform.md): Origin 200, Origin 2000 and Onyx2 (IP27)
   - [ip35-nt-platform.md](designs/ip35-nt-platform.md): Origin 300 and 350, Tezro and the other IP35 machines
   - [octane-nt-platform.md](designs/octane-nt-platform.md): Octane and Octane2 (IP30)
+  - [big-iron-graphics.md](designs/big-iron-graphics.md): IMPACT, VPro and InfiniteReality display drivers and boot-display backends
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
 - [research/](research/): specifications, feasibility studies, reviews and spike results behind the designs.

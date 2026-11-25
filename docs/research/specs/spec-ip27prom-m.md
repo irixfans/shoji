@@ -47,35 +47,113 @@ size, so its callees see SGI's stack addresses (the frame sizes are 208 for 0x57
 
 ## The main routine (0x58c3c-0x5a7a0)
 
-Entered once, from 0x019cc, with the mapped window active. In order (graded **established** up to the banner, **inferred** after it
-because the trial stops there):
+Entered once, from 0x019cc, with the mapped window active; returns the value of its last call. Graded **established** where a
+stock trace runs the code and the rebuild's run matches it, **inferred** elsewhere (read from the instructions only). Three traces
+cover it: the banner trial (reset to the end of the banner line), the slice-2 capture (the banner to `Copying PROM code to memory
+... DONE`) and the run on to `Discovering local IO`, which the hybrid image follows request for request.
 
-1. Progress word 13, then the `DisableIO` variable: found sets bit 34 of the IIO scratch register. Table entry 0x74cc8 + 24 goes
-   into FP register 3. Seven doublewords at Hub 0x210000, 0x210010, 0x210018, 0x210020, 0x210028, 0x210030, 0x210038 are cleared
-   (the PROM's own state words; the one at 0x210018 holds the I/O scan's slot bits). A 500-count spin must move the real-time
-   counter, else the routine reports it (0x588e0).
-2. 0x5878c (rendezvous), progress 40, 0x5862c, progress 56 and 0 (the progress word is cleared), then on the master: progress 76,
-   0x58520 and 0x5847c(nasid, 5,000,000), progress 77.
-3. Context: FP register 5 = 0xa800000000104000; 0x58438; callback and entry walk (0x583b8 with the callback at 0x5aa38);
-   `NI` register 0x10 = -2, ID bytes (0x582e8), `NI` 0x10 = 1; on the master the display names ("        " and "P%2d M%2d" from the
-   module and slot bytes) via 0x5820c; 0x580e8.
-4. Boot flag bit 17 selects IIO scratch bit 32. Unless flag bit 56 is set run 0x57e78. The module number comes from the ID byte,
-   or from the `Origin200Module`/`LastModule` variable (parsed by 0x57afc), or from the NI scratch register 1 (top byte) on a
-   non-master. 0x57894 builds the 56-byte record used by the I/O scan. A DIP-switch menu is printed when flag bit 17 is clear.
-5. The memory-configuration register (`MD_MEMORY_CONFIG`, Hub 0x200018) is rewritten from the PROM data words at flash 0x88, 0x8c
-   and 0x9c; PI error-stack registers 0x418/0x420 are read and cleared; the NI/IO state is initialised; PI_CRB_SFACTOR (0x38) gets
-   8192 and Hub 0x2000b0/b8 get bit 62. When the I/O scratch bit 34 is clear the I/O scan runs (0x56d68, 0x56b9c, 0x56ad0,
-   0x56a24) and sets bit 33.
-6. The banner `\n\nIP27 PROM %s\n` (0x57844 with the version string at 0x74cc8) and the master/slave CPU lines.
-7. After the banner (never reached by the trace): PROM length, BSS length and flash count; the hub clock; the hub I/O status; the
-   revision/module line; the previous-run LED line; memory configuration; the diagnostic level, DIP-switch reports and the
-   cache-test level; the NI scratch registers 0 and 1; the two passes (master first, then the slave) that scan eight slots through
-   0x55e9c and 0x55a98 and set the bits of the state word at Hub 0x210018; the `DisableA`/`DisableB` bookkeeping; node context
-   for the second CPU bank; the final call into the copy of the PROM that runs from RAM (0x45f8).
+### Frame
+
+The frame is 1,184 bytes and its callees depend on where it is: some read stack words nobody wrote (the trap described for the
+routines above), so every call runs at SGI's stack pointer and the rebuild keeps SGI's offsets. Offsets from the frame base:
+
+| Offset | Holds |
+|---|---|
+| 0, 8, 16 | the three stack arguments of the ten-argument print of the cache-test registers |
+| 32 | 16-byte record read from the node's ID device (byte 8: module number, byte 12: slot) |
+| 48 | the display name text `P%2d M%2d` |
+| 96, 120 | words: no module number known; module number |
+| 104, 128 | module variable text (`Origin200Module` or `LastModule`) |
+| 144 | 56-byte record built by 0x57894 and filled by the I/O scan; its word at +40 stands in for a missing Hub NIC |
+| 200, 208, 212 | DIP-switch text; the I/O scan result a slave reads (a slave never writes it: a stale word); the halfword 0x566c8 returns |
+| 216, 248 | four pointers each: names of the diagnostic levels, names of the boot stop points |
+| 280, 312 | `OverrideNIC` text; the NIC value |
+| 320, 328, 336 | output of 0x55fd8; bit 29 of the memory configuration as read; text of the slots that passed |
+| 352, 360 | the two words 0x55e9c returns for a bank |
+| 368-440, 568-720 | `DisableA`/`DisableB` value, early-init count and "Enabling CPU" texts; the module text; the `Premium` text |
+| 728-871, 872 | ten words of cache-test state and the failure text; an output word of 0x54924 |
+| 880-1023, 1040-1095, 1160-1175 | SGI's compiler temporaries. The rebuild keeps its own state words here. No callee reads them: **inferred**, because the 63 address-taken slots (`sp` + offset) reach at most offset 872 and the routine has no indirect call |
+| 1024, 1032, 1096-1152 | the saved registers; stored in the order `s8` (offset 1024), `ra`, `s0`, `s3`, `s6`, `s5`, `s7`, `s4`, `s1`, `s2` |
+
+The stock run's first store into the stack page is the save of `s8` at 0x103f60 (value 0); a trial compares it. The comparer
+leaves out stores whose base register is `sp` (a function's own frame) and compares the rest, so a store SGI makes through a
+pointer into its own frame (the slot text at offset 336, 0x599a8) has to be a pointer store in the rebuild too.
+
+### Steps
+
+1. Progress word 13 (stored in the progress word of this CPU, `PI` + 0x108 + 8 * number, then 0x5ab14), then the `DisableIO`
+   variable: found sets bit 34 of the IIO scratch register. Table entry 0x74cc8 + 24 goes into FP register 3 (0x58b30). Seven
+   doublewords at Hub 0x210000, 0x210010, 0x210018, 0x210020, 0x210028, 0x210030 and 0x210038 are cleared (the PROM's own state
+   words; 0x210018 later holds the memory scan's bits). The real-time counter is read, 0x45bc spins 500 counts and the counter is
+   read again; if it did not advance, the routine prints `rt_clock_test` and reports error 135 (0x588e0). Established.
+2. 0x5878c (CPU rendezvous; the result is kept for step 9), progress 40, 0x5862c (heartbeat wait, called between most steps),
+   progress 56, the progress word cleared, progress 0. The master then runs progress 76, 0x58520 and 0x5847c(nasid, 5,000,000),
+   progress 77. Established.
+3. Context: FP register 5 = 0xa800000000104000; 0x58438; the entry walk (0x583b8, callback 0x5aa38); `NI` register 0x10 = -2, the ID
+   record (0x582e8), `NI` 0x10 = 1; on the master the blank display name, then `P%2d M%2d` from the slot and module bytes (0x5820c);
+   0x580e8 folds the module bytes into the boot flags. Established.
+4. Boot flag bit 17 clears or sets bit 32 of the IIO scratch register (read-modify-write). Unless flag bit 56 is set, 0x57e78
+   runs. Established.
+5. Module number (master): the ID byte when the machine word at flash 0x90 is zero and the byte is non-zero. Otherwise the number
+   parsed (0x57afc) from `LastModule` (word zero) or `Origin200Module` (word non-zero), default "0"; a zero ID byte with a zero
+   machine word also sets the no-module word. The traced Origin 200 takes the variable path (established; no variable is set).
+   The ID record is built (0x57894); when 0x57a7c reports a record, flag bit 19 is set. The DIP-switch menu (four help lines, the
+   prompt, 0x57558 with 5,000,000, the parse 0x57afc whose result goes to flag bits 63:48 together with bit 17) runs when flag bit
+   17 is clear: inferred, the trace has the bit set. Established except the menu.
+6. Flag bit 62 prints the DIP-switch notice and sets bit 34 of the IIO scratch register. `MD_MEMORY_CONFIG` (Hub 0x200018) is
+   rewritten from the flash data words 0x9c, 0x8c, 0x88: a field from 0x9c at bit 44 (1 when the word is zero), 0x8c at bit 49, the
+   constant 5 at bit 35, bit 29 when the word at 0x88 is zero. The PI error-stack words 0x418 and 0x420 are read and cleared (a
+   cache-error signature 0x0ead in bits 27:16 with bit 8 set calls 0x573dc(2) and raises the flag step 9 reports). Progress 14, 15,
+   87 (0x572d8), 88 (0x57288), 89 (0x5714c); `PI_CRB_SFACTOR` gets 8192 and Hub 0x2000b0/b8 get bit 62; a slot byte in 1..63 without
+   `NoPFwar` calls 0x56e5c(8). Established.
+7. The I/O scan (master, IIO scratch bit 34 clear): progress 82, `Starting PROM Boot process`, 0x56d68 on the PI base (a negative
+   result reports error 160), progress 86; a slave takes the result from its frame. A positive result runs progress 83, the level
+   from the flags, 0x56b9c, 0x56ad0 (progress 84) and, when that does not fail, bit 33 of the IIO scratch register and 0x56a24.
+   Established (the scan runs in the trace).
+8. The banner `\n\nIP27 PROM %s\n` (0x57844, the version string at 0x74cc8), then `Local master CPU %C revision: %x` (a slave
+   prints its own revision line). Established; the trial ends at this line.
+9. After the banner, to the call of 0x55738 (established by the slice-2 trace; 956 of the routine's 1,753 words run, the master
+   path only): the PROM and BSS lengths and the flash count; the hub clock split at 1,000,000; the Hub I/O status;
+   hub revision, module, its source (`MSC` or `PROM backup`) and slot; the error PC, and the other CPU's last LEDs when non-zero;
+   `Configuring memory`; the diagnostic level, stop point and DIP-switch notices from the boot flags; the two `HUB_ERR_STS_WAR`
+   checks (0x56548); NI scratch register 1 (module number, no-module flag, Hub revision, bank-0 flag, bytes 8 and 9 of the table
+   entry, the console choice and the I/O-found bit) and register 0 (the Hub NIC: `OverrideNIC`, 0x562cc, the stand-in or a random
+   value); then the two memory passes (master, then slave), eight slots each through 0x55e9c and 0x55a98, which set bit 0 and bit
+   slot + 1 of Hub 0x210018 for a disabled bank (a 256 MB bank on a 180 or 195 MHz node, or a bank that fails its test); the
+   `DisableMemMask` variable; the no-RAM and bank-swap messages; `Copying PROM code to memory`, then 0x55738.
+10. After 0x55738 (established by the run past the copy: the hybrid image's requests equal stock's up to `Discovering local IO`,
+   5,822,940 of them, and the console bytes too; RAM stores are not compared there; the master path only): the `UALIAS` switch messages and 0x059a0; `DisableA` and `DisableB` with their early-init counts
+   (a first field of 32 counts failures; the entry text is rewritten with the count plus one); `ForceConsole`; the module variable
+   rewritten; 0x54f1c and the `PROM clear failed` report; 0x54e84; the `Verbose` word at the end of the image (cleared, read back,
+   set to 1 when the variable exists); the `Premium` variable; the node context of the other CPU bank; the secondary-cache test
+   (0x035f4) and its failure report; and the last call, 0x45f8, into the copy of the PROM that runs from RAM.
+
+### Quirks the rebuild keeps
+
+The second read of the machine word; the slave's read of a stale frame word; the read-back of the `Verbose` word the routine has just
+cleared; the order of the Hub reads in a call's delay slot (read before the call); the 500-count spin between two counter reads;
+and the call count of 0x5862c and 0x585a8.
+
+### The rebuild
+
+`src/pk_main.rs`. The routine is larger in Rust than SGI's 7,012 bytes (8,356 bytes: 6,184 before the copy, 2,172 from it on), so it
+is an overflow function in two pieces. The first piece starts with an assembly entry that makes SGI's frame and saves the
+registers in SGI's order, then jumps to a body that has no frame of its own: it keeps its state in SGI's spill slots and reaches
+SGI's code through inline assembly, so the compiler cannot move the stack pointer or hold a value in a register a callee clobbers
+(`tools/check_frameless.py` checks the build). The body ends with a jump to the second piece, which holds everything from the
+call of 0x55738 on and ends in SGI's epilogue. The copy of the PROM into RAM takes flash only below 0xdde00 and the routine goes
+on running from that copy, so both pieces must lie below it: `ovf_layout.py` puts the first in the cleared remains of the
+routine's own range (0x58c44-0x5a7a0, 7,004 bytes) and the second in the zero padding after the image header (0x74ed8). The extra
+jump costs two instructions between the last two calls before the copy.
 
 ## Not verified
 
-The trial stops at the end of the banner line, so every path of the main routine after 0x59258 and every path not taken before it
-(the DIP-switch menu, the failure paths of every helper, `DisableIO`, 0x57e78 with a variable set) is checked by reading only.
+Three runs of the hybrid image match stock: the banner trial (264,171 requests, 3,591 RAM-store records, 80 console bytes), the
+slice-2 run to the end of the copy (499,303 requests, 4,965 RAM-store records, 200 bytes, and the RAM copy equals the image) and
+the run past the copy to `Discovering local IO` (5,822,940 requests, 222 bytes, no RAM compare). They all take the master path on
+one processor. Checked by reading only (and, for the first four, by the harness below): the DIP-switch menu, `DisableIO`, the
+`LastModule` path of a zero machine word, the stuck real-time counter, the slave pass (every branch on "not the master"), the
+failure branches of the helpers, the diagnostic-level and `HUB_ERR_STS_WAR` branches the traces do not take, and the RAM stores
+of step 10, which no run compares.
 
-**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_585a8` for processors 0 to 4 with and without the scratch bits set: matches. The scenarios for the main routine (`DisableIO` found or missing, the DIP-switch menu run or skipped, a stuck real-time counter) are in `tools/ip27prom-diff/scenarios.py` and skip until an ELF rebuilds `fn_58c3c`; run on SGI's bytes they reach those paths.
+**Covered by the differential harness** (`tools/ip27prom-diff`: SGI's bytes and the rebuild's run on scripted inputs, callees stubbed, the traces compared; results on the rebuild at this commit). `fn_585a8` for processors 0 to 4 with and without the scratch bits set: matches. The four scenarios for the main routine (`DisableIO` found or missing, the DIP-switch menu run or skipped, a stuck real-time counter, in `tools/ip27prom-diff/scenarios.py`) pass on the rebuild: the traces of device accesses, calls and non-frame stores equal SGI's.
