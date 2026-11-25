@@ -67,6 +67,16 @@ class Layout(unittest.TestCase):
         self.assertEqual(set(flash[0x400:]), {0xFF})
 
 
+class Append(unittest.TestCase):
+    def test_appended_segment_has_good_sums_the_name_and_the_body(self):
+        seg = pack.appended_segment("ntarc", b"\x01\x02\x03\x04\x05")
+        pack.check_segment("ntarc", seg)
+        self.assertEqual(seg[0x10], 5)
+        self.assertEqual(seg[0x14:0x19], b"ntarc")
+        self.assertEqual(seg[0x40:0x45], b"\x01\x02\x03\x04\x05")
+        self.assertEqual(len(seg), 0x40 + 8 + 4)
+
+
 class Env(unittest.TestCase):
     HEADER = struct.pack(">8x4sIBBBx4x", b"SHDR", 0x3F0, 3, 4, 0) + b"env".ljust(0x20, b"\0") + b"v1.0".ljust(8, b"\0") + bytes(4)
 

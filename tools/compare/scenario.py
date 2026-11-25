@@ -86,6 +86,8 @@ def main() -> int:
                     help="take a QMP screendump (a .ppm name) at the end record, into --out")
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
+    ap.add_argument("--le", action="store_true",
+                    help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="a further launcher setting, such as ec=3 for an R5000 offering")
     a = ap.parse_args()
@@ -101,6 +103,9 @@ def main() -> int:
         spec.append("dev ram")
     if a.tb:
         spec.append("dev tb")
+    if a.le:
+        spec.append("dev le")
+        a.set.append("big-endian=off")
     if a.stop_text:
         spec.append("dev stop text %s %s" % (mc["uart"], a.stop_text.replace(" ", "\\040")))
     else:

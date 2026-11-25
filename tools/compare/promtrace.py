@@ -20,7 +20,7 @@ the RAM stores from reset to the first block outside the loader's segment.
 A read of a time-dependent register compares as "a read happened here"; a
 wait on one passes when ours lasts at least as long as stock's, less stock's
 average read-to-read interval. Values read from other registers are not
-compared. The divergence list (--allow) names deliberate differences: stores (`ram`, `ramfw`), stock
+compared, except for a poll on the origin200 profile (SPEC.md, Polls). The divergence list (--allow) names deliberate differences: stores (`ram`, `ramfw`), stock
 requests left out (`skip`, `skipn`), unnamed io that is RAM (`lowio`) and, when omitted installers move
 the firmware heap, `heap LO HI` and `heapbyte PA`, which make heap pointers in requests compare equal.
 """
@@ -43,16 +43,18 @@ O2_TIME = [(0x14000038, 0x14000038), (0x1F340000, 0x1F340000)] + [
     (0x1F3A0007 + 0x100 * n,) * 2 for n in range(11)]
 
 
-# The Origin 200's: the Hub's real-time counter and the two Hub registers its start-up code polls in the
-# same loops (they change with every read, as the counter does). Reads of any of them, in any order
-# with nothing compared between, are one timed wait; elapsed time comes from the counter's values.
+# The Origin 200 times its waits on the Hub's real-time counter. The junk-bus UART's status and data registers
+# share a polling loop with it and answer by the counter's phase, so reads of the three with nothing between
+# are one wait, compared by registers. Other polls compare by pass (fold_passes, SPEC.md).
 IP27_TIME = [(0x20001030100,) * 2, (0x20001a20000,) * 2, (0x20001a20008,) * 2]
 IP27_RT_COUNTER = 0x20001030100
+# A Hub timer that counts after it is loaded: a poll's value of it is not compared, nor are flash reads (the PROM's own bytes).
+IP27_FREE_RUNNING = (0x20001a000a8,)
 IP27_UART_TX_PA = 0x20008620178
 # A wait that runs to a deadline measured from an earlier stamp starts later or sooner by however many
 # instructions the build ran in between: one counter tick is about 100 instructions on the model.
 IP27_WAIT_SLACK = 16
-PROFILE = {"group": False, "rt": None, "slack": 0}
+PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": ()}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
 CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
 OVERFLOW = []       # (lo, hi, function offset) of functions that sit in the flash tail (--ovf-map)
@@ -96,7 +98,7 @@ def set_profile(name):
     if name == "origin200":
         UART_TX_PA = IP27_UART_TX_PA
         TIME_REGS = IP27_TIME
-        PROFILE.update(group=True, rt=IP27_RT_COUNTER, slack=IP27_WAIT_SLACK)
+        PROFILE.update(group=True, passes=True, rt=IP27_RT_COUNTER, slack=IP27_WAIT_SLACK, free=IP27_FREE_RUNNING)
 
 
 # What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
@@ -130,8 +132,29 @@ def num(s):
     return int(s, 16) if isinstance(s, str) else s
 
 
-def raw(path):
-    """Yield the records of a raw trace up to its end record."""
+def by_address(rec):
+    """A little-endian CPU's record in address order: a value of a load or store wider than a byte is the
+    byte reversal of what a big-endian CPU moves for the same bytes at the same address. Register moves
+    (cp0) are not memory and stay as they are, except that Config's byte-order bit (15) is set: the strap
+    that makes the CPU little-endian is not something the PROM writes, so a write of Config carries the
+    bit it read, and the comparison takes the big-endian CPU's value."""
+    if rec.get("k") == "cp0" and rec.get("reg") == 16 and rec.get("op") in ("mtc0", "dmtc0") and "v" in rec:
+        rec["v"] = num(rec["v"]) | 0x8000
+    if rec.get("k") in ("io", "ram") and rec.get("w", 1) > 1:
+        w = rec["w"]
+        for f in ("v", "last"):
+            if f in rec:
+                v = num(rec[f]) & ((1 << 8 * w) - 1)
+                rec[f] = int.from_bytes(v.to_bytes(w, "little"), "big")
+    return rec
+
+
+LE_WRITES = []      # (physical address, bits) from `lewrite` lines of the divergence list
+
+
+def raw(path, little=False):
+    """Yield the records of a raw trace up to its end record. With `little`, the trace is of a
+    little-endian CPU and its values are put in address order (by_address)."""
     with open(path, encoding="utf-8") as f:
         header = json.loads(f.readline())
         if header.get("schema") not in SCHEMAS:
@@ -143,12 +166,20 @@ def raw(path):
                 return      # a run cut short ends in a partial line
             if rec.get("k") == "end":
                 return
+            if little:
+                rec = by_address(rec)
+                if LE_WRITES and rec["k"] == "io" and rec["d"] == "w":
+                    for pa, bits in LE_WRITES:
+                        if num(rec["pa"]) == pa:
+                            rec["v"] = num(rec["v"]) | bits
             yield rec
 
 
-class Req(collections.namedtuple("Req", "key text pc n wait read")):
+class Req(collections.namedtuple("Req", "key text pc n wait read first count data", defaults=(None, 1, False))):
     """A compared request. `key` decides equality; `wait` is (elapsed, interval)
-    for a run of time-register reads; `read` is the value read, diagnostic only."""
+    for a run of time-register reads; `read` is the last value read and `first` the first of a run of
+    `count` reads; `data` marks a read of the PROM's own bytes. Values are diagnostic, except for a poll
+    (same) and a pass (fold_passes)."""
 
 
 def until_outside(records, window=LOADER):
@@ -156,6 +187,14 @@ def until_outside(records, window=LOADER):
     lo, hi = window
     for rec in records:
         if rec["k"] == "tb" and not lo <= num(rec["va"]) & 0xFFFFFFFF < hi:
+            return
+        yield rec
+
+
+def until_firmware(records):
+    """Records up to the first block of the firmware segment (needs a dev tb trace)."""
+    for rec in records:
+        if rec["k"] == "tb" and FIRMWARE[0] <= num(rec["va"]) & 0xFFFFFFFF < FIRMWARE[1]:
             return
         yield rec
 
@@ -197,18 +236,19 @@ def requests(records, time_regs=None):
             key = ("r", "time-group", frozenset(pas))
             text = "io r time-group " + " ".join("%#x" % a for a in sorted(pas))
             first, last, count = rt
+            counter_only = pas == {PROFILE["rt"]}
             pas.clear()
             rt[:] = [None, None, 0]
-            if count and count > 1:
+            pend = None
+            if counter_only and count > 1:
                 gap = last - first
                 wait = (gap, -(-gap // (count - 1)))
-            pend = None
-            return Req(key, text, pc, n, wait, last)
+            return Req(key, text, pc, n, wait, last, first, count)
         if count > 1:
             gap = last - first
             wait = (gap, -(-gap // (count - 1)))
         pend = None
-        return Req(key, text, pc, n, wait, last)
+        return Req(key, text, pc, n, wait, last, first, count)
 
     for rec in records:
         k, pc, n = rec["k"], num(rec.get("pc", 0)), rec.get("n")
@@ -264,7 +304,8 @@ def requests(records, time_regs=None):
                 yield Req(("w", w, va, pa, v, st), "io w %d %s %#x %#x%s" % (w, va_text(va), pa, v, tag), pc, n, None, None)
             else:
                 last = num(rec.get("last", rec["v"]))
-                yield Req(("r", w, va, pa, st), "io r %d %s %#x%s" % (w, va_text(va), pa, tag), pc, n, None, last)
+                yield Req(("r", w, va, pa, st), "io r %d %s %#x%s" % (w, va_text(va), pa, tag), pc, n, None, last,
+                          num(rec["v"]), rec.get("rep", 1), "flash" in rec.get("dev", ""))
         elif k == "cp0":
             f = tuple(num(rec[x]) if x == "v" else rec[x] for x in ("op", "reg", "sel", "v") if x in rec)
             text = "cp0 " + " ".join(str(x) if i < 3 else "%#x" % x for i, x in enumerate(f))
@@ -311,15 +352,59 @@ def fold_delayed_polls(reqs):
     return out
 
 
+def is_plain_read(r):
+    return r.key[0] == "r" and len(r.key) == 5
+
+
+def is_counter_read(r):
+    return r.key[:2] == ("r", "time-group") and r.key[2] == {PROFILE["rt"]}
+
+
+def fold_passes(reqs):
+    """A pass is the reads since the last counter read or non-read request, with the counter read that ends it,
+    keyed by registers and values. fold_polls folds equal passes in a row, whatever their count. A lone
+    counter read stays a timed wait."""
+    free = PROFILE["free"]
+    buf = []
+
+    def blind(x):
+        return x.key[3] in free or x.data
+
+    def flush():
+        out = list(buf)
+        buf.clear()
+        return out
+
+    for r in reqs:
+        if is_plain_read(r):
+            if buf and buf[-1].key == r.key:    # the plugin splits a long run of one register's reads
+                buf[-1] = buf[-1]._replace(read=r.read, count=buf[-1].count + r.count)
+            else:
+                buf.append(r)
+        elif is_counter_read(r) and buf:
+            reads = tuple((x.key[1:], () if blind(x) else (x.first, x.read)) for x in buf)
+            text = "io r pass " + " ".join("%#x=%s" % (x.key[3], "-" if blind(x) else "%#x/%#x" % (x.first, x.read))
+                                         for x in buf)
+            yield Req(("r", "pass", reads), text, buf[0].pc, buf[0].n, None, None)
+            buf.clear()
+        else:
+            yield from flush()
+            yield r
+    yield from flush()
+
+
 def fold_polls(reqs):
     """Consecutive reads of one register are one request: a status poll runs until a
     condition holds and the number of reads depends on timing, which the two builds
-    do not share. The value read stays diagnostic, as for every read."""
+    do not share. The values stay diagnostic, except that two polls must agree on the first and last
+    value read (same)."""
     reqs = fold_delayed_polls(reqs)
+    if PROFILE["passes"]:
+        reqs = fold_passes(reqs)
     prev = None
     for r in reqs:
         if prev is not None and r.key == prev.key and r.key[0] == "r" and r.wait is None and prev.wait is None:
-            prev = prev._replace(read=r.read)
+            prev = prev._replace(read=r.read, count=prev.count + r.count)
             continue
         if prev is not None:
             yield prev
@@ -333,6 +418,9 @@ def same(stock, ours):
         return False
     if stock.wait and ours.wait:
         return ours.wait[0] >= stock.wait[0] - max(stock.wait[1], PROFILE["slack"])
+    if PROFILE["passes"] and is_plain_read(stock) and max(stock.count, ours.count) > 1 \
+            and stock.key[3] not in PROFILE["free"] and not stock.data:
+        return (stock.first, stock.read) == (ours.first, ours.read)
     return True
 
 
@@ -539,6 +627,18 @@ def load_reqval(path):
     return out
 
 
+def load_lewrite(path):
+    """`lewrite PA BITS REASON...` lines: a write to physical address PA by the little-endian CPU carries
+    BITS the big-endian one wrote. For a read-only status bit (CRIME control bit 8, the CPU's byte order)
+    that the PROM writes back as it read it: the strap, not the PROM, decides it."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "lewrite":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
 def mask_values(records, rules):
     for rec in records:
         if rules and rec["k"] == "io" and rec["d"] == "w" and any(
@@ -628,40 +728,92 @@ def load_lowio(path):
     return out
 
 
+def resync(a, b, i, j, k=12, reach=3000):
+    """After a divergence at a[i], b[j]: the smallest (da, db) such that the next `k` requests from a[i+da] and
+    b[j+db] agree one for one, searching `reach` requests on either side; None when there is none."""
+    def run(x, y):
+        return all(same(a[x + t], b[y + t]) for t in range(k))
+    index = {}
+    for db in range(min(reach, len(b) - j - k)):
+        index.setdefault(b[j + db].key[:5], []).append(db)
+    best = None
+    for da in range(min(reach, len(a) - i - k)):
+        for db in index.get(a[i + da].key[:5], ()):
+            if best is not None and da + db >= best[0] + best[1]:
+                continue
+            if run(i + da, j + db):
+                best = (da, db)
+        if best is not None and da >= best[0] + best[1]:
+            break
+    return best
+
+
+def diverge_windows(a, b, k=12, reach=3000):
+    """Walk two request lists, resynchronising after each divergence: the list of (index in a, index in b,
+    requests of a left out, requests of b left out)."""
+    out, i, j = [], 0, 0
+    while i < len(a) and j < len(b):
+        if same(a[i], b[j]):
+            i += 1
+            j += 1
+            continue
+        found = resync(a, b, i, j, k, reach)
+        if found is None:
+            out.append((i, j, len(a) - i, len(b) - j))
+            break
+        out.append((i, j) + found)
+        i, j = i + found[0], j + found[1]
+    return out
+
+
 def cmd_diff(args):
     status = 0
-    cut = until_outside if args.to_post1 else (lambda r: r)
+    cut = until_outside if args.to_post1 else until_firmware if getattr(args, "to_firmware", False) and not getattr(args, "whole_run", False) else (lambda r: r)
+    LE_WRITES[:] = load_lewrite(args.allow) if args.allow else []
     skips = load_skips(args.allow) if args.allow else ([], [])
     LOW_IO[:] = load_lowio(args.allow) if args.allow else []
     tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
     rules = load_reqval(args.allow) if args.allow else []
     heap = load_heap(args.allow) if args.allow else ([], set())
-    a = fold_polls(requests(cut(drop_skipped(tail(mask_values(raw(args.stock), rules)), skips))))
-    b = fold_polls(requests(cut(tail(mask_values(raw(args.ours), rules)))))
+    a = fold_polls(requests(cut(drop_skipped(tail(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules)), skips))))
+    b = fold_polls(requests(cut(tail(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
-    seen = collections.deque(maxlen=4)
-    n, bad = 0, 0
-    diag = 0
-    for n, (x, y) in enumerate(zip(a, b), 1):
-        if not same(x, y):
-            print(f"requests: first divergence at request {n}")
-            for t in seen:
-                print("   ", t)
-            print(f"  stock {x.text}   (pc {x.pc:#x}, record {x.n})")
-            print(f"  ours  {y.text}   (pc {y.pc:#x}, record {y.n})")
-            if agree(x.key, y.key):
-                print(f"  wait: stock {x.wait}, ours {y.wait}")
-            bad = n
-            break
-        diag += x.read is not None and y.read is not None and x.read != y.read
-        seen.append(x.text)
-    if not bad:
-        if next(a, None) is not None or next(b, None) is not None:
-            print(f"requests: one side ends after {n}; the other continues")
-            bad = n + 1
-        else:
-            print(f"requests: identical, {n}; {diag} reads returned a different value (diagnostic)")
+    if getattr(args, "resync", False):
+        a, b = list(a), list(b)
+        windows = diverge_windows(a, b)
+        print(f"requests: {len(a)} stock, {len(b)} ours, {len(windows)} divergence windows"
+              f" ({sum(w[2] for w in windows)} stock and {sum(w[3] for w in windows)} ours requests inside them)")
+        for n, (i, j, da, db) in enumerate(windows[:getattr(args, "show", 20)], 1):
+            regs = sorted({x.text.split()[3] for x in a[i:i + da] + b[j:j + db] if x.text.startswith("io")})
+            print(f"  window {n}: stock request {i + 1} (pc {a[i].pc:#x}), -{da} stock +{db} ours; registers {' '.join(regs[:8])}")
+        if windows:
+            status = 1
+    if not getattr(args, "resync", False):
+        seen = collections.deque(maxlen=4)
+        n, bad = 0, 0
+        diag = 0
+        for n, (x, y) in enumerate(zip(a, b), 1):
+            if not same(x, y):
+                print(f"requests: first divergence at request {n}")
+                for t in seen:
+                    print("   ", t)
+                print(f"  stock {x.text}   (pc {x.pc:#x}, record {x.n})")
+                print(f"  ours  {y.text}   (pc {y.pc:#x}, record {y.n})")
+                if agree(x.key, y.key):
+                    print(f"  wait: stock {x.wait}, ours {y.wait}")
+                bad = n
+                break
+            diag += x.read is not None and y.read is not None and x.read != y.read
+            seen.append(x.text)
+        if not bad:
+            if next(a, None) is not None or next(b, None) is not None:
+                print(f"requests: one side ends after {n}; the other continues")
+                bad = n + 1
+            else:
+                print(f"requests: identical, {n}; {diag} reads returned a different value (diagnostic)")
+    else:
+        bad = 0
     status |= bool(bad)
 
     if args.ram:
@@ -671,7 +823,8 @@ def cmd_diff(args):
         own = (own_frame(args.allow, getattr(args, "stock_image", None)),
                own_frame(args.allow, getattr(args, "ours_image", None), ovf))
         def kept(path, own, overflow):
-            every = list(ram_stores(drop_skipped(raw(path), skips) if path == args.stock else raw(path),
+            le = getattr(args, "stock_le", False) if path == args.stock else getattr(args, "ours_le", False)
+            every = list(ram_stores(drop_skipped(raw(path, le), skips) if path == args.stock else raw(path, le),
                                     until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
                                     own=own, overflow=overflow))
             return len(every), list(fold_stores(drop_allowed(every, allow)))
@@ -689,7 +842,7 @@ def cmd_diff(args):
             for r in kb[max(0, i - 2):i + 3]:
                 print("  ours ", fmt_run(r))
             status = 1
-    ca, cb = console(raw(args.stock)), console(raw(args.ours))
+    ca, cb = console(raw(args.stock, getattr(args, "stock_le", False))), console(raw(args.ours, getattr(args, "ours_le", False)))
     conmask = load_conmask(args.allow) if args.allow else []
     ma, mb = mask_console(ca, conmask), mask_console(cb, conmask)
     if ma == mb:
@@ -849,11 +1002,16 @@ def main():
                    help="with --ram, compare stores up to the firmware's first block, not the loader's end")
     s.add_argument("--whole-run", action="store_true",
                    help="with --ram, compare stores to the end of the traces")
-    s.add_argument("--allow", help="divergence list")
+    s.add_argument("--allow", action="append", help="divergence list; a second one adds its lines to the first")
     s.add_argument("--stock-image", help="origin200: the stock run's PROM image, to decode the stores a ramown line names")
     s.add_argument("--ours-image", help="origin200: the image under test (with --ovf-map for its overflow code)")
     s.add_argument("--until-idle", action="store_true",
                    help="end both traces at the last request that is not an input poll (a graphical console)")
+    s.add_argument("--stock-le", action="store_true", help="the first trace is of a little-endian CPU (compare by byte address)")
+    s.add_argument("--ours-le", action="store_true", help="the second trace is of a little-endian CPU (compare by byte address)")
+    s.add_argument("--resync", action="store_true",
+                   help="after a request divergence find where the two runs agree again and report each window")
+    s.add_argument("--show", type=int, default=20, help="with --resync, how many windows to list")
     s.set_defaults(fn=cmd_diff)
     s = sub.add_parser("files")
     s.add_argument("stock")
@@ -872,6 +1030,12 @@ def main():
         load_functions(args.functions)
     if args.ovf_map:
         load_overflow(args.ovf_map)
+    if isinstance(getattr(args, "allow", None), list):
+        import tempfile
+        joined = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        joined.write("".join(pathlib.Path(a).read_text() + "\n" for a in args.allow))
+        joined.close()
+        args.allow = joined.name
     sys.exit(args.fn(args) or 0)
 
 

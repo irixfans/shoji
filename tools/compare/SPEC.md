@@ -34,6 +34,19 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   MACE's UST, the DS1685's clock bytes) compares as "a read happened here"; a folded run of such
   reads passes when ours lasts at least as long as stock's, less stock's average read-to-read step.
   Program counter, sequence, instruction count and device name are attribution only.
+- **Polls (origin200).** A poll runs as many passes as its build is early or late by, so how often it
+  loops is not compared; what it read is. A run of reads of one register is one event whose first and
+  last value (all the plugin records of a folded run) must equal the other trace's. A loop that reads
+  the counter each pass is a sequence of passes: the reads up to and including a counter read, with
+  their values. Equal passes in a row are one, so the poll is the distinct passes it went through, with
+  the last one, which holds the value that ended it, and everything after it still compared. A wait on
+  the counter alone keeps the elapsed-ticks rule above. The junk-bus UART's status and data answer by the
+  counter's phase on the model (a code that cycles with it, and the length of a pass depends on the code),
+  so reads of them and the counter are one wait compared by registers, with no elapsed rule. The Hub timer
+  at `0x1a000a8` (loaded, then counting) and reads of the flash (the PROM's own bytes, which differ where
+  code is rebuilt) compare by presence only. Not checked: the values between a folded run's first and
+  last, which the plugin does not record; and how long a poll waited (a loop that exits too early on a
+  value that agrees is not seen).
 - **RAM stores** (`--ram`, traces made with `dev ram` and `dev tb`). The R10000 model serves the
   cache-resident stack as a device (`r10k-staged-lines`), so its stores count here and its loads are
   ignored. From reset to the first block outside the loader's segment; runs of three or more stores

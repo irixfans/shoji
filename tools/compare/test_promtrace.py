@@ -20,33 +20,104 @@ def reqs(recs):
 
 
 class Origin200Waits(unittest.TestCase):
-    """The Origin 200's start-up polls the real-time counter and two Hub registers in one loop."""
+    """The Origin 200's start-up polls a Hub register and the real-time counter in one loop."""
 
     def setUp(self):
         p.set_profile("origin200")
-        self.addCleanup(lambda: (p.PROFILE.update(group=False, rt=None, slack=0), setattr(p, "TIME_REGS", p.O2_TIME)))
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()), setattr(p, "TIME_REGS", p.O2_TIME)))
 
-    def loop(self, n, start):
-        recs = []
-        for i in range(n):
-            recs += [io("r", "0x20001a20008", "0x81", w=8), io("r", "0x20001030100", hex(start + i * 12), w=8)]
-        return recs
+    STATUS, UART_STATUS, UART_DATA, NI, TIMER = "0x20001400150", "0x20001a20008", "0x20001a20000", "0x20001600000", "0x20001a000a8"
 
-    def test_a_loop_over_the_timed_registers_is_one_wait(self):
-        a = reqs(self.loop(5, 100) + [io("w", "0x20", "0x1")])
-        b = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])
-        self.assertEqual(len(a), 2)
-        self.assertTrue(p.same(a[0], b[0]))
+    def poll(self, values, passes, reg=None, start=100):
+        """Passes of one register's read and a counter read. `values` is (value, passes at it) pairs, scaled by `passes`."""
+        recs, t = [], start
+        for v, n in values:
+            for _ in range(n * passes):
+                recs += [io("r", reg or self.STATUS, v, w=8), io("r", "0x20001030100", hex(t), w=8)]
+                t += 12
+        return recs + [io("w", "0x20", "0x1")]
 
-    def test_a_shorter_wait_than_stock_s_fails(self):
-        a = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])
-        b = reqs(self.loop(3, 100) + [io("w", "0x20", "0x1")])
-        self.assertFalse(p.same(a[0], b[0]))
+    def folded(self, recs):
+        return list(p.fold_polls(reqs(recs)))
 
-    def test_a_wait_a_few_ticks_short_is_inside_the_slack(self):
-        a = reqs(self.loop(9, 100) + [io("w", "0x20", "0x1")])     # 96 ticks from first to last read
-        b = reqs(self.loop(8, 100) + [io("w", "0x20", "0x1")])     # 84: 12 short of stock's
-        self.assertTrue(p.same(a[0], b[0]))
+    def same(self, stock, ours):
+        a, b = self.folded(stock), self.folded(ours)
+        return len(a) == len(b) and all(p.same(x, y) for x, y in zip(a, b))
+
+    def test_a_poll_is_one_request_whatever_its_length(self):
+        a, b = self.folded(self.poll([("0x81", 1)], 5)), self.folded(self.poll([("0x81", 1)], 40))
+        self.assertEqual((len(a), len(b)), (2, 2))
+        self.assertTrue(self.same(self.poll([("0x81", 1)], 5), self.poll([("0x81", 1)], 40)))
+        self.assertTrue(self.same(self.poll([("0x81", 1)], 40), self.poll([("0x81", 1)], 5)))
+
+    def test_the_link_up_wait_is_covered_without_a_timed_entry_of_its_own(self):
+        link = lambda n: self.poll([("0x10020030", 1)], n, reg=self.NI)
+        self.assertTrue(self.same(link(5), link(400)))
+
+    def test_every_distinct_value_and_the_value_that_ends_the_poll_must_match(self):
+        stock = self.poll([("0x81", 3), ("0x83", 1)], 4)
+        self.assertTrue(self.same(stock, self.poll([("0x81", 1), ("0x83", 1)], 9)))
+        self.assertFalse(self.same(stock, self.poll([("0x81", 3), ("0x85", 1)], 4)), "ends on another value")
+        self.assertFalse(self.same(stock, self.poll([("0x81", 3)], 4)), "fewer distinct values")
+        self.assertFalse(self.same(stock, self.poll([("0x81", 3), ("0x82", 1), ("0x83", 1)], 4)), "more distinct values")
+        self.assertFalse(self.same(stock, self.poll([("0x83", 1)], 4)), "starts on a later value")
+
+    def test_a_pass_with_two_reads_repeats_as_a_whole(self):
+        def poll(n):
+            recs = []
+            for i in range(n):
+                recs += [io("r", self.STATUS, "0x89", w=8), io("r", self.NI, "0x10020030", w=8), io("r", "0x20001030100", hex(100 + i), w=8)]
+            return recs + [io("w", "0x20", "0x1")]
+        self.assertTrue(self.same(poll(3), poll(300)))
+
+    def test_the_junk_bus_uart_is_one_wait_with_the_counter_whatever_its_codes_and_passes(self):
+        def poll(code, n, reads):
+            recs = []
+            for i in range(n):
+                recs += [io("r", self.UART_STATUS, "0x89", w=8), io("r", self.UART_DATA, code, w=8)] * reads
+                recs += [io("r", "0x20001030100", hex(100 + i), w=8)]
+            return recs + [io("w", "0x20", "0x1")]
+        self.assertTrue(self.same(poll("0xe1", 4000, 2), poll("0xe0", 300, 1)))
+        self.assertEqual(len(self.folded(poll("0xe1", 40, 2))), 2)
+        stock = poll("0xe1", 4, 1)
+        self.assertFalse(self.same(stock, [io("r", self.UART_STATUS, "0x89", w=8), io("r", "0x20001030100", "0x100", w=8),
+                                          io("w", "0x20", "0x1")]), "a different set of registers")
+
+    def test_a_timer_that_counts_does_not_compare_its_values(self):
+        for reg in (self.TIMER,):
+            self.assertTrue(self.same(self.poll([("0xe2", 1), ("0xe3", 1)], 4, reg=reg), self.poll([("0xe4", 1)], 9, reg=reg)), reg)
+        self.assertFalse(self.same(self.poll([("0xe2", 1)], 4, reg=self.TIMER), self.poll([("0xe2", 1)], 4, reg=self.STATUS)))
+
+    def test_a_read_of_the_flash_is_the_proms_own_bytes_and_does_not_compare(self):
+        def copy(word):
+            return [io("r", "0x10010000008", word, w=8, dev="sn0.node0.flash.hub"), io("r", "0x20001030100", "0x100", w=8),
+                    io("w", "0x20", "0x1")]
+        self.assertTrue(self.same(copy("0x3c01"), copy("0x4408")))
+
+    def test_a_folded_run_compares_by_its_first_and_last_value(self):
+        def run(first, last, rep, reg="0x20001400150"):
+            return [io("r", reg, first, w=8, rep=rep, last=last), io("w", "0x20", "0x1")]
+        self.assertTrue(self.same(run("0x0", "0x1", 4), run("0x0", "0x1", 4000)))
+        self.assertFalse(self.same(run("0x0", "0x1", 4), run("0x0", "0x3", 4)))
+        self.assertFalse(self.same(run("0x0", "0x1", 4), run("0x2", "0x1", 4)))
+        self.assertFalse(self.same(run("0x0", "0x1", 4), [io("r", "0x20001400150", "0x1", w=8), io("w", "0x20", "0x1")]))
+        self.assertTrue(self.same([io("r", "0x20001400150", "0x1", w=8)], [io("r", "0x20001400150", "0x2", w=8)]), "single reads stay diagnostic")
+        self.assertTrue(self.same(run("0x1", "0x4", 4, self.TIMER), run("0x1", "0x9", 8, self.TIMER)), "a counting timer")
+
+    def test_a_run_the_plugin_split_is_one_run(self):
+        split = [io("r", self.STATUS, "0x81", w=8, rep=2, last="0x81"), io("r", self.STATUS, "0x81", w=8), io("r", "0x20001030100", "0x100", w=8)]
+        self.assertEqual(len(self.folded(split + [io("w", "0x20", "0x1")])), 2)
+
+    def test_a_wait_on_the_counter_alone_still_runs_as_long_as_stock_s(self):
+        def counter(n):
+            return [io("r", "0x20001030100", hex(100 + i * 12), w=8) for i in range(n)] + [io("w", "0x20", "0x1")]
+        self.assertTrue(self.same(counter(9), counter(40)))
+        self.assertFalse(self.same(counter(9), counter(3)))
+        self.assertTrue(self.same(counter(9), counter(8)), "a few ticks short is inside the slack")
+
+    def test_a_write_ends_a_pass(self):
+        recs = [io("r", self.STATUS, "0x1", w=8), io("w", "0x20", "0x1"), io("r", "0x20001030100", "0x100", w=8)]
+        self.assertEqual([r.key[1] for r in self.folded(recs)].count("pass"), 0)
 
     def test_a_stored_copy_of_the_counter_compares_as_the_counter(self):
         def run(now):
@@ -92,6 +163,51 @@ class Origin200Waits(unittest.TestCase):
     def test_the_console_is_the_iocs_data_register(self):
         recs = [io("w", "0x20008620178", "0x49", w=1), io("w", "0x20008620170", "0x49", w=1)]
         self.assertEqual(p.console(recs), b"I")
+
+
+class ByAddress(unittest.TestCase):
+    """A little-endian CPU's trace compares with a big-endian one by the bytes at each address."""
+
+    def test_a_wide_value_is_byte_reversed_and_a_byte_is_not(self):
+        wide = p.by_address(io("w", "0x20", "0x44332211", w=4))
+        self.assertEqual(wide["v"], 0x11223344)
+        self.assertEqual(p.by_address(io("w", "0x20", "0xb1", w=1))["v"], "0xb1")
+        self.assertEqual(p.by_address(io("r", "0x20", "0xb100000000000000", w=8, last="0x0100000000000000"))["last"], 1)
+
+    def test_the_same_bytes_at_the_same_address_agree(self):
+        big = reqs([io("w", "0x14000008", "0xb1", w=8)])[0]
+        little = reqs([p.by_address(io("w", "0x14000008", "0xb100000000000000", w=8))])[0]
+        self.assertTrue(p.same(big, little))
+        self.assertFalse(p.same(big, reqs([io("w", "0x14000008", "0xb100000000000000", w=8)])[0]))
+
+    def test_a_register_move_is_not_reversed(self):
+        rec = {"k": "cp0", "op": "mtc0", "reg": 12, "v": "0x34410080"}
+        self.assertEqual(p.by_address(dict(rec)), rec)
+
+    def test_a_config_write_takes_the_big_endian_cpus_byte_order_bit(self):
+        rec = {"k": "cp0", "op": "mtc0", "reg": 16, "v": "0x6c190603"}
+        self.assertEqual(p.by_address(rec)["v"], 0x6c198603)
+
+
+class Resync(unittest.TestCase):
+    """A run that polls one time fewer finds its way back to the other."""
+
+    def run_of(self, values):
+        return reqs([io("w", hex(0x100 + v), hex(v)) for v in values])
+
+    def test_a_missing_stretch_is_one_window(self):
+        stock = self.run_of(list(range(40)))
+        ours = self.run_of(list(range(10)) + list(range(25, 40)))
+        self.assertEqual(p.diverge_windows(stock, ours), [(10, 10, 15, 0)])
+
+    def test_runs_that_agree_have_no_window(self):
+        stock = self.run_of(list(range(30)))
+        self.assertEqual(p.diverge_windows(stock, self.run_of(list(range(30)))), [])
+
+    def test_an_extra_stretch_is_counted_on_our_side(self):
+        stock = self.run_of(list(range(10)) + list(range(25, 40)))
+        ours = self.run_of(list(range(40)))
+        self.assertEqual(p.diverge_windows(stock, ours), [(10, 10, 0, 15)])
 
 
 class Requests(unittest.TestCase):

@@ -220,7 +220,7 @@ class Machine:
         pend, self.pend = self.pend, []
         for p in pend:
             p()
-        if pc == SENTINEL:
+        if pc == SENTINEL or flash_offset(pc) == FLASH - 0x10:    # a return through another alias of the flash still ends the run
             self.done = True
             self.mu.emu_stop()
             return

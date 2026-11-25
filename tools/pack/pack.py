@@ -7,6 +7,7 @@
 
     pack.py PROM.json OUT [--replace NAME=FILE]... [--fix NAME]...
                           [--env NAME=VALUE]... [--keep-env]
+                          [--append NAME=FILE]...
 
 PROM.json is a promkit `sgi-prom` file (promkit unpack); its segments are
 read from the files it names, in its order. --replace swaps a segment's
@@ -14,6 +15,9 @@ bytes for FILE. A replaced segment has its two sums recomputed (the linker
 leaves them zero); every other segment must already carry good sums, and the
 packer refuses the image otherwise. --fix NAME recomputes the sums of an
 unreplaced segment too.
+
+--append NAME=FILE adds a segment after the last one, with FILE as its body. The O2's NT ARC layer
+is such a segment: the PROM finds it by name and copies the body to RAM.
 
 --env NAME=VALUE seeds a variable in the env segment, written in the layout
 the PROM itself writes on first boot (the stock segment's layout is
@@ -151,9 +155,22 @@ def load_segments(prom_json: pathlib.Path) -> list[tuple[str, bytes]]:
             for s in prom["segments"]]
 
 
+def appended_segment(name: str, body: bytes) -> bytes:
+    """A segment with SGI's header around `body`: type byte 0, the name at +0x14, the last word kept for the balance."""
+    body = body + bytes(-len(body) % 4) + bytes(4)
+    head = bytearray(0x40)
+    head[8:12] = MAGIC
+    head[12:16] = struct.pack(">I", 0x40 + len(body))
+    head[16:20] = bytes([len(name), 4, 0, 0])
+    head[20:20 + len(name)] = name.encode()
+    head[0x34:0x37] = b"1.0"
+    return fix_sums(bytes(head) + body)
+
+
 def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
          fix: set[str], env_seeds: dict[str, str],
-         env_record: pathlib.Path | None) -> bytes:
+         env_record: pathlib.Path | None,
+         append: list[tuple[str, pathlib.Path]] = ()) -> bytes:
     segs = load_segments(prom_json)
     names = [n for n, _ in segs]
     for n in list(replace) + list(fix):
@@ -173,6 +190,10 @@ def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
             data += bytes([FILL]) * (slot - len(data))
         check_segment(name, data)
         final.append(data)
+    for name, path in append:
+        seg = appended_segment(name, path.read_bytes())
+        check_segment(name, seg)
+        final.append(seg)
     return build_flash(final)
 
 
@@ -183,6 +204,7 @@ def main() -> int:
     ap.add_argument("--replace", action="append", default=[], metavar="NAME=FILE")
     ap.add_argument("--fix", action="append", default=[], metavar="NAME")
     ap.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
+    ap.add_argument("--append", action="append", default=[], metavar="NAME=FILE")
     ap.add_argument("--env-record", type=pathlib.Path,
                     default=pathlib.Path(__file__).with_name("env-record.json"))
     a = ap.parse_args()
@@ -192,7 +214,8 @@ def main() -> int:
             {k: pathlib.Path(v) for k, _, v in (r.partition("=") for r in a.replace)},
             set(a.fix),
             {k: v for k, _, v in (e.partition("=") for e in a.env)},
-            a.env_record)
+            a.env_record,
+            [(n, pathlib.Path(f)) for n, _, f in (r.partition("=") for r in a.append)])
     except PackError as e:
         print(f"pack: {e}", file=sys.stderr)
         return 1

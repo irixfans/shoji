@@ -712,6 +712,727 @@ for name, config, node, mode, dest, rets in (
         dev_default=lambda m, a, w, c=config: c if a & 0xFFFFFFFF == 0x01A00018 else 0, stubs=setup_stubs(node, rets), out=[(BUF, 8)],
         note="memory-controller bit 29 set around the tests and restored; a remote node skips its first page; either test failing returns -1"))
 
+# ---- package r: the cache clear, the uncached-alias jumps, the jump to a program, and the node helpers of the run past the copy
+
+NODE_RAM = 0x9600000000000000
+NODE_WIN = [(NODE_RAM, NODE_RAM + 0x40000), (NODE_RAM + 0x200000000, NODE_RAM + 0x200040000)]
+for size in (0x1000, 0x80, 0x100):
+    add(Scenario(
+        "r.fn_03aac.invalidate_secondary_cache_%x" % size, 0x3AAC, regs={"gp": GP}, stubs={0x3070: Stub(size, 0, "fn_03070")},
+        ret_bits=0, note="the index-invalidate loop over both ways for a secondary cache of this size"))
+for fn, a, b in ((0x59A0, 61, 2), (0x5A1C, 60, 3)):
+    add(Scenario(
+        "r.fn_%05x.enter_uncached" % fn, fn, regs={"gp": GP}, stubs={0x57F0: Stub(0, 5, "fn_057f0")},
+        ret_bits=0, note="the body runs through the uncached alias and returns through the mapped one"))
+for flags in range(8):
+    for stack in (0, BUF + 0x800):
+        add(Scenario(
+            "r.fn_045f8.jump_to_program_flags%d_stack%d" % (flags, 1 if stack else 0), 0x45F8,
+            args=(ptr(PUTC), 0x1234, 0x5678, flags, stack), ram=RAM, regs={"gp": GP},
+            stubs={0x3470: Stub(0, 0, "fn_03470"), 0x34EC: Stub(0, 0, "fn_034ec"), 0x356C: Stub(0, 0, "fn_0356c"),
+                   PUTC: Stub(0x77, 2, "entry")}, note="each cache clean-up flag; the stack pointer replaced when given"))
+for addr in (0, 0x123456, 0x9600000312345678, M64):
+    add(Scenario("r.fn_3e4c0.window_offset_%x" % addr, 0x3E4C0, args=(addr,), note="low 20 bits or the window"))
+add(Scenario("r.fn_3e758.reset_command_words", 0x3E758, args=(BUF,), ram=RAM, ret_bits=0, out=[(BUF, 0x100)],
+             init=[(BUF, bytes(range(256)))], note="seven words cleared, then the two command words set"))
+add(Scenario("r.fn_3e78c.pulse_command_words", 0x3E78C, args=(BUF,), ram=RAM, ret_bits=0, out=[(BUF, 0x100)],
+             init=[(BUF, bytes(range(256)))], stubs={0x5AD88: Stub(0, 1, "fn_5ad88")}, note="the command words pulsed with a 2 microsecond wait"))
+for index in (0, 1, 3):
+    add(Scenario("r.fn_3e87c.fill_letters_%d" % index, 0x3E87C, args=(BUF, index), ram=BIG, ret_bits=0,
+                 out=[(BUF + (index << 11), 1024)], note="126 doublewords of four letters, the first letter stepping 0, 4, 8"))
+for count in (0, 1, 3, -1 & M64, 0x40000000):
+    add(Scenario("r.fn_3e8f4.clear_blocks_%x" % count, 0x3E8F4, args=(BUF, count), ram=BIG, ret_bits=0,
+                 init=[(BUF, bytes([0xAA]) * 0x4000)], out=[(BUF, 0x4000)], note="the count in kilobytes; a count whose doubleword count is not positive clears nothing"))
+for serial in (0, 0x123456789ABC, M64):
+    add(Scenario("r.fn_3e34c.scramble_serial_%x" % serial, 0x3E34C, args=(serial, BUF + 0x10), ram=RAM, ret_bits=0,
+                 out=[(BUF + 0x10, 8)], note="eight bytes of the biased serial in SGI's order"))
+for word, part, want in ((0, 0xD000, 0), (1, 0xD000, 1), (1, 0x1234, 0)):
+    add(Scenario("r.fn_50fc0.widget_is_plain_if_enabled_%d_%x" % (word, part), 0x50FC0, args=(8,), regs={"gp": GP},
+                 dev={0x9000000010000090: word}, stubs={0x3722C: Stub(want, 1, "fn_3722c")}, note="the machine word gates the part test"))
+for index in (0, 3, 100):
+    add(Scenario(
+        "r.fn_511d4.init_table_entry_%d" % index, 0x511D4, args=(2, index), ram=NODE_WIN, regs={"gp": GP}, ret_bits=0,
+        init=[(NODE_RAM + 0x200002000 + 168, struct.pack(">Q", 0x240)), (NODE_RAM + 0x200002000 + 136, struct.pack(">Q", 0x8000))],
+        out=[(NODE_RAM + 0x200008000 + index * 0x240, 48)], note="the entry at start plus index times stride gets the tag, zero, ones, zero"))
+for ret in (0, 5, -1 & M64):
+    add(Scenario("r.fn_51228.run_46494_%x" % ret, 0x51228, args=(1, 2, 3, 4), stubs={0x46494: Stub(ret, 4, "fn_46494")},
+                 note="the result of the callee is returned"))
+
+
+def heap_node(nasid, limits, nexts, magic=0xBEEDBABE, k3_limit=0, k3_next=0):
+    """A node's table in its RAM window: the root word at +0x2048, the root, the descriptor table and a fourth descriptor."""
+    w = NODE_RAM + (nasid << 32)
+    root, table = 0x10000, 0x10100
+    init = [(w + 0x2048, struct.pack(">Q", root)), (w + root, struct.pack(">Q", magic)), (w + root + 12, struct.pack(">I", table - root))]
+    for k in range(3):
+        init.append((w + table + 12 * k + 4, struct.pack(">II", limits[k] & 0xFFFFFFFF, nexts[k] & 0xFFFFFFFF)))
+    d3 = 0x10200
+    init.append((w + table + 16, struct.pack(">I", d3 - 16)))        # the fourth descriptor's place is read from word 16
+    init.append((w + d3 + 4, struct.pack(">II", k3_limit & 0xFFFFFFFF, k3_next & 0xFFFFFFFF)))
+    return init, w, table
+
+
+for name, kind, size, limits, nexts in (
+        ("kind0_fits", 0, 20, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300)),
+        ("kind1_fits", 1, 192, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300)),
+        ("kind2_fits", 2, 33, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300)),
+        ("kind1_full", 1, 192, (0x1000, 0x2000, 0x3000), (0x100, 0x1F40, 0x300)),
+        ("kind1_exact", 1, 0x10 + 8 * 3, (0x1000, 0x400, 0x3000), (0x100, 0x3E8, 0x300)),
+        ("kind4_unknown", 4, 8, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300)),
+        ("kind0_negative_next", 0, 8, (0x1000, 0x2000, 0x3000), (-0x10, 0x200, 0x300))):
+    init, w, table = heap_node(2, limits, nexts)
+    add(Scenario("r.fn_41b8c.heap_alloc_" + name, 0x41B8C, args=(2, kind, size), ram=NODE_WIN, init=init, regs={"gp": GP},
+                 out=[(w + table, 64)], note="the next-free word of a heap moves by the rounded size and a header; full or unknown fails"))
+init, w, table = heap_node(2, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300), k3_limit=0x5000, k3_next=0x400)
+for size in (8, 100):
+    add(Scenario("r.fn_41b8c.heap_alloc_kind3_%d" % size, 0x41B8C, args=(2, 3, size), ram=NODE_WIN, init=init, regs={"gp": GP},
+                 out=[(w + 0x10200, 16)], note="heap 3 sits where word 16 of the table says"))
+init, w, table = heap_node(2, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300), magic=0xBEEDBAB0)
+add(Scenario("r.fn_41b8c.heap_alloc_bad_magic", 0x41B8C, args=(2, 0, 8), ram=NODE_WIN, init=init, regs={"gp": GP}, stubs={0x57844: printf_stub("fn_57844")},
+             note="the wrong magic prints the node and fails"))
+init, w, table = heap_node(0, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300))
+add(Scenario("r.fn_41b8c.heap_alloc_local_node", 0x41B8C, args=(M64, 0, 8), ram=NODE_WIN, init=init, regs={"gp": GP},
+             stubs={0x5AC1C: Stub(0, 0, "fn_5ac1c")}, out=[(w + table, 64)], note="-1 means the node the code runs on"))
+init, w, table = heap_node(2, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300))
+REC2 = BUF + 0x100
+for count in (0, 3):
+    add(Scenario("r.fn_41d20.add_board_entry_count%d" % count, 0x41D20, args=(2, REC2), ram=NODE_WIN + RAM, init=init + [(REC2 + 23, bytes([count])), (REC2 + 10, struct.pack(">H", 0x00C0)), (w + 0x10400, bytes([0xCC]) * 64)],
+                 regs={"gp": GP}, stubs={0x41B8C: Stub(0x10400, 3, "fn_41b8c")}, out=[(REC2, 64), (w + 0x10400, 64)], note="the room's offset goes in the table, the count rises, the entry starts with fixed fields"))
+add(Scenario("r.fn_41d20.add_board_entry_full", 0x41D20, args=(2, REC2), ram=NODE_WIN + RAM, regs={"gp": GP}, stubs={0x41B8C: Stub(M64, 3, "fn_41b8c")},
+             out=[(REC2, 64)], note="a full heap returns 0 and writes nothing"))
+for name, entry, probe, second in (("probe", 0x10400, 1, 0x10500), ("no_probe", 0x10400, 0, 0x10500), ("second_fails", 0x10400, 1, M64), ("no_entry", 0, 0, 0)):
+    init, w, table = heap_node(2, (0x1000, 0x2000, 0x3000), (0x100, 0x200, 0x300))
+    add(Scenario("r.fn_41efc.make_board_entry_" + name, 0x41EFC, args=(0x9200000200000000, REC2, 3, 0x2A, probe), ram=NODE_WIN + RAM,
+                 init=[(REC2 + 32, struct.pack(">h", 2)), (w + 0x10400, bytes([0xCC]) * 64)], regs={"gp": GP},
+                 dev_default=lambda m, a, wd: 0x5B if a == 0x9200000200000000 + (3 << 12) + 0x20008 else 0,
+                 stubs={0x41D20: Stub(NODE_RAM + 0x200000000 + entry if entry else 0, 2, "fn_41d20"),
+                        0x41B8C: Stub(second, 3, "fn_41b8c"), 0x57844: printf_stub("fn_57844")},
+                 out=[(w + 0x10400, 64)], note="the entry's fields, the optional register read, the second block"))
+
+# ---- package r, second slice: the node's heap tables, board lists and Hub register reads
+
+R12B14 = 0x12B14
+for ret, word in ((-3 & M64, 0x80000000), (0, 0x80000000), (0, 0xE0000000), (0, 0x40000000), (0, 0xA0000000), (1, 0x60000000 | 0x80000000)):
+    add(Scenario("r.fn_127dc.record_mode_%x_%x" % (ret & 0xFFFF, word), 0x127DC, args=(BUF,), ram=RAM, init=[(BUF + 136, struct.pack(">I", word))],
+                 stubs={R12B14: Stub(ret, 1, "fn_12b14")}, note="a negative error from the record check, the missing top bit, and each mode"))
+for kind in (0, 1, 2, 3, 9):
+    add(Scenario("r.fn_46360.heap_size_%d" % kind, 0x46360, args=(kind,), regs={"gp": GP}, stubs={0x57844: printf_stub("fn_57844")},
+                 note="each heap's size; another kind prints it and gives -1"))
+for name, off in (("ok", 0x10400), ("full", M64)):
+    add(Scenario("r.fn_4629c.new_board_record_" + name, 0x4629C, args=(2,), ram=NODE_WIN, init=[(NODE_RAM + 0x200010400, bytes([0xCC]) * 160)],
+                 regs={"gp": GP}, stubs={0x41B8C: Stub(off, 3, "fn_41b8c")}, out=[(NODE_RAM + 0x200010400, 160)],
+                 note="the defaults of a board record, the 24 cleared words after it, and the 0 returned when the heap is full"))
+for limit in (0x400000, 0x1000000):
+    w = NODE_RAM + (2 << 32)
+    add(Scenario("r.fn_463d0.start_node_table_%x" % limit, 0x463D0, args=(2,), ram=NODE_WIN, ret_bits=0, regs={"gp": GP},
+                 init=[(w + 0x2000 + 72, struct.pack(">Q", 0x10000)), (w + 0x2000 + 88, struct.pack(">Q", limit))],
+                 out=[(w + 0x10000, 128), (w + limit - 0x1000, 0x1000)] if limit < 0x30000 else [(w + 0x10000, 128)],
+                 note="the magic, the table offsets and the heap 3 descriptor at the end of the node's memory"))
+
+
+def node_for_46494(limit):
+    w = NODE_RAM + (2 << 32)
+    return w, [(w + 0x2000 + 72, struct.pack(">Q", 0x10000)), (w + 0x2000 + 88, struct.pack(">Q", limit)), (w + 0x2000 + 92, struct.pack(">I", 0x400)),
+               (w + 0x10000 + 12, struct.pack(">I", 0x100)), (w + 0x10000 + 0x100 + 16, struct.pack(">I", 0x2000)), (w + 0x10000 + 0x100 + 24, struct.pack(">I", 0x6000))]
+
+
+for name, limit, sizes in (("fits", 0x100000, (2112, 25344, 17160)), ("negative_size", 0x100000, (-1, 25344, 17160)),
+                           ("second_overflows", 0x10100, (2112, 25344, 17160)), ("all_overflow", 0x10000, (2112, 25344, 17160))):
+    w, init = node_for_46494(limit)
+    n = [0]
+
+    def size_stub(machine, args, sizes=sizes):
+        return sizes[args[0] % 3] & M64
+
+    add(Scenario("r.fn_46494.init_node_heaps_" + name, 0x46494, args=(2,), ram=NODE_WIN, init=init, ret_bits=0, regs={"gp": GP},
+                 stubs={0x569CC: printf_stub("fn_569cc"), 0x57844: printf_stub("fn_57844"), 0x4667C: Stub(0, 2, "fn_4667c"), 0x463D0: Stub(0, 1, "fn_463d0"), 0x46360: Stub(size_stub, 1, "fn_46360"),
+                        0x5AC1C: Stub(2, 0, "fn_5ac1c")},
+                 out=[(w + 0x10000 + 0x100, 48), (w + 0x10000 + 0x180, 32)], note="three heaps one after another, the overflow line, then the midpoint and the heap 3 descriptor"))
+add(Scenario("r.fn_46494.init_node_heaps_local", 0x46494, args=(M64,), ram=NODE_WIN, init=node_for_46494(0x100000)[1], ret_bits=0, regs={"gp": GP},
+             stubs={0x569CC: printf_stub("fn_569cc"), 0x57844: printf_stub("fn_57844"), 0x4667C: Stub(0, 2, "fn_4667c"), 0x463D0: Stub(0, 1, "fn_463d0"), 0x46360: Stub(1000, 1, "fn_46360"),
+                    0x5AC1C: Stub(2, 0, "fn_5ac1c")},
+             out=[(NODE_RAM + (2 << 32) + 0x10100, 48)], note="-1 means the node the code runs on"))
+
+
+def board_record(rec_addr, nasid, offsets):
+    init = [(rec_addr + 23, bytes([len(offsets)]))]
+    for i, o in enumerate(offsets):
+        init.append((rec_addr + 36 + 4 * i, struct.pack(">I", o)))
+    return init
+
+
+REC3 = NODE_RAM + (2 << 32) + 0x20000
+ENT = [0x20400, 0x20500, 0x20600, 0x20700]
+ents = [NODE_RAM + (2 << 32) + o for o in ENT]
+kinds = (5, 7, 5, 9)
+for name, frm, kind in (("first_of_kind", 0, 5), ("after_first", ents[0], 5), ("after_middle", ents[1], 5), ("after_last", ents[3], 5), ("none_left", ents[2], 5),
+                        ("kind_absent", 0, 11), ("unknown_from", NODE_RAM + 0x1234, 5)):
+    init = board_record(REC3, 2, ENT)
+    for e, k in zip(ENT, kinds):
+        init.append((NODE_RAM + (2 << 32) + e, bytes([k])))
+    add(Scenario("r.fn_474a8.next_board_entry_" + name, 0x474A8, args=(REC3, frm, kind), ram=NODE_WIN, init=init, regs={"gp": GP},
+                 stubs={0x57844: printf_stub("fn_57844")}, note="the first entry of the kind, the next after a given entry, none left, an entry not in the list"))
+add(Scenario("r.fn_474a8.next_board_entry_empty", 0x474A8, args=(REC3, 0, 5), ram=NODE_WIN, init=board_record(REC3, 2, []), regs={"gp": GP},
+             note="an empty list gives 0"))
+add(Scenario("r.fn_474a8.next_board_entry_empty_from", 0x474A8, args=(REC3, ents[0], 5), ram=NODE_WIN, init=board_record(REC3, 2, []), regs={"gp": GP},
+             stubs={0x57844: printf_stub("fn_57844")}, note="a from-entry in an empty list prints and gives 0"))
+w2 = NODE_RAM + (2 << 32)
+for reg408, w396 in ((0, 0), (0, 0x1234), (1 << 13, 0x1000), (1 << 13, 0x1234), (0x5 << 13, 0x1800), (0x40 << 13, 0x20000), (0x40 << 13, 0x24000), (1 << 40, 0x123456)):
+    add(Scenario("r.fn_475d0.node_memory_shape_%x_%x" % (reg408 >> 13, w396), 0x475D0, args=(2, BUF, BUF + 8), ram=NODE_WIN + RAM, ret_bits=0,
+                 init=[(w2 + 0x2000 + 408, struct.pack(">Q", reg408)), (w2 + 0x2000 + 396, struct.pack(">I", w396))], out=[(BUF, 16)],
+                 note="the bit length of the shifted register selects the power of two the size is rounded by"))
+for a0, a1, a2 in ((0x0000000300000000, 0x12, 0x34), (0x0000000100000000, 0xFF, 0x1FF), (0x0000000200000000, 0x80, 0x01), (0x0000000000000000, 0, 0)):
+    add(Scenario("r.fn_40264.read_block_flag_%x_%x_%x" % (a0 >> 32, a1, a2), 0x40264, args=(a0, a1, a2), dev_default=lambda m, a, w: 0x0099AABB if True else 0,
+                 reach=(("DR",),), note="the register address built from the node, block and widget; bit 7 of byte 2 of the word"))
+    add(Scenario("r.fn_40264.read_block_flag_clear_%x_%x_%x" % (a0 >> 32, a1, a2), 0x40264, args=(a0, a1, a2), dev_default=lambda m, a, w: 0x00110000,
+                 reach=(("DR",),), note="the flag clear"))
+for a0, a1, a2, a3 in ((0x300000000, 0x12, 1, 0x34), (0x100000000, 0xFF, 0, 0x1FF), (0x200000000, 0x80, 1, 0x01), (0, 0, 0, 0)):
+    add(Scenario("r.fn_402e8.read_block_word_%x_%x_%x_%x" % (a0 >> 32, a1, a2, a3), 0x402E8, args=(a0, a1, a2, a3), dev_default=lambda m, a, w: 0x8899AABB,
+                 reach=(("DR",),), note="the address built from node, block, a high bit and widget; the word at +8"))
+for name, used, limit_end, ret in (("fits", 0x100, 0x100000, 0x777), ("does_not_fit", 0xFFFF00, 0x100000, 0x777)):
+    add(Scenario("r.fn_40510.node_alloc_checked_" + name, 0x40510, args=(2, 0x40), ram=NODE_WIN, ret_bits=64,
+                 init=[(w2 + 0x2000 + 72, struct.pack(">Q", 0x20000)), (w2 + 0x2000 + 88, struct.pack(">Q", limit_end)),
+                       (w2 + (((0x20000 + limit_end - 3065) & ~7) + 16), struct.pack(">I", used))] if limit_end + 0x20000 < 0x40000 else
+                      [(w2 + 0x2000 + 72, struct.pack(">Q", 0x20000)), (w2 + 0x2000 + 88, struct.pack(">Q", 0x10000)),
+                       (w2 + (((0x30000 - 3065) & ~7) + 16), struct.pack(">I", used))],
+                 stubs={0x39F0C: Stub(ret, 2, "fn_39f0c")}, note="the allocator word plus the length is below the end of memory or not"))
+add(Scenario("r.fn_3f7cc.drain_hub_requests_idle", 0x3F7CC, args=(2,), dev_default=lambda m, a, w: 0x30030 if a == 0x9200000201C003A8 else 0, ret_bits=0, regs={"gp": GP},
+             stubs={0x5AD88: Stub(0, 1, "fn_5ad88"), 0x57844: printf_stub("fn_57844")}, reach=(("DR",),), note="bits 7:4 and 19:16 equal: nothing to do"))
+for name, after_equal in (("cleared", True), ("still_pending", False)):
+    def status(m, a, w, after_equal=after_equal):
+        if a == 0x9200000201C003A8:
+            m.q_reads = getattr(m, "q_reads", 0) + 1
+            if m.q_reads == 1:
+                return (0b101 << 36) | 0x20 | 0x30000
+            return 0x30030 if after_equal else 0x20020
+        if 0x9200000201C00400 <= a < 0x9200000201C00400 + 0x200:
+            return 0x1234500
+        return 0xA5
+    add(Scenario("r.fn_3f7cc.drain_hub_requests_" + name, 0x3F7CC, args=(2,), dev_default=status, ret_bits=0, regs={"gp": GP},
+                 stubs={0x5AD88: Stub(0, 1, "fn_5ad88"), 0x57844: printf_stub("fn_57844")}, reach=(("DR",),),
+                 note="two pending requests read their targets 100 microseconds apart, then the flags are checked again"))
+
+# ---- package s: the flash layer's verify, program, poll and identify routines and the promlog's variable writer
+
+FDEV = 0x9200000002000000                       # a flash chip's window: not RAM, so every access is a device request
+CTX = BUF                                       # the flash context
+NAMEB, VALB, SRCB = BUF + 0x400, BUF + 0x500, BUF + 0x600
+
+
+def pat(a):
+    return (a * 31 + 7) & 0xFF
+
+
+def fctx(kind, scrambled=0, hook=0, extra=()):
+    """A flash context: base pointer, bus kind, hook, scrambled flag."""
+    return [(CTX, struct.pack(">Q", FDEV)), (CTX + 8, struct.pack(">I", kind)), (CTX + 16, struct.pack(">Q", hook)),
+            (CTX + 88, struct.pack(">I", scrambled))] + list(extra)
+
+
+def flash_dev(kind, cur=None):
+    """Device reads for a bus of this kind: the byte at a device address is pat(address) or what `cur` says."""
+    get = cur or pat
+
+    def rd(m, ea, w):
+        if kind in (0, 3):
+            a = ea
+            return int.from_bytes(bytes(get(a + i) for i in range(w)), "big")
+        if kind == 1:
+            return 0xA500 | get(ea)
+        return int.from_bytes(bytes(get(ea + i) for i in range(w)), "big")
+    return rd
+
+
+def src_for(kind, off, n, flip=None):
+    """The source bytes a verify of `n` bytes at `off` matches, with byte `flip` changed."""
+    out = bytearray()
+    for j in range(n):
+        out.append(pat(FDEV + (2 * (off + j) if kind == 1 else off + j)))
+    if flip is not None and flip < n:
+        out[flip] ^= 0x40
+    return bytes(out)
+
+
+for kind in (0, 1, 2, 3, 4):
+    for off, n, flip in ((0, 1, None), (0, 8, None), (3, 13, None), (5, 11, 4), (13, 20, None), (13, 20, 19), (7, 9, 0), (0, 0, None), (2, 5, 2)):
+        add(Scenario(
+            "s.fn_09c4c.verify_kind%d_off%d_len%d_flip%s" % (kind, off, n, flip), 0x9C4C, args=(CTX, off, SRCB + 1, n), ram=RAM,
+            init=fctx(kind) + [(SRCB, bytes([0x99]) + src_for(kind, off, n, flip) + bytes([0x77] * 4))], dev_default=flash_dev(kind),
+            reach=(("DR",),) if n and kind < 4 else (), note="the device words compared with the source bytes, a difference giving -4"))
+for kind, n in ((0, -1 & M64), (0, 0x100000000), (2, -1 & M64), (1, 0x100000001), (3, 0x7FFFFFFF)):
+    add(Scenario("s.fn_09c4c.verify_kind%d_len%x" % (kind, n), 0x9C4C, args=(CTX, 4, SRCB, n), ram=RAM,
+                 init=fctx(kind) + [(SRCB, bytes([0x55] * 64))], dev_default=flash_dev(kind),
+                 note="a length that is negative or wraps in 32 bits"))
+
+PROG_STUBS = {0xA6DC: Stub(0, 3, "fn_0a6dc"), 0xA164: Stub(0, 3, "fn_0a164")}
+
+
+def prog_cur(erased, equal, base_kind):
+    """The current content of the part: erased (0xff) except where `equal` names logical positions already holding the source."""
+    def get(a):
+        return 0xFF
+    return get
+
+
+for kind in (0, 1, 2, 3):
+    for idx, n, mode in ((0, 4, "erased"), (3, 5, "erased"), (2, 6, "equal"), (1, 4, "toggle"), (0, 1, "erased"), (4, 0, "erased")):
+        if kind == 2 and (n % 2 or idx % 2):
+            n += n % 2
+            idx -= idx % 2
+        src = bytes((0x12 + 17 * j) & 0xFF for j in range(max(n, 1)))
+        if kind == 2:
+            src = bytes(((0x31 + 5 * j) | 0x80 if j % 2 == 0 else (0x10 + j)) & 0xFF for j in range(max(n, 1)))
+
+        def cur(a, mode=mode, src=src, idx=idx, kind=kind):
+            j = ((a - FDEV) // (2 if kind == 1 else 1)) - idx
+            if mode == "equal" and 0 <= j < len(src) and j % 2 == 0:
+                return src[j]
+            if mode == "toggle" and 0 <= j < len(src) and j == 1:
+                return 0x00
+            return 0xFF
+        add(Scenario(
+            "s.fn_09e64.program_kind%d_idx%d_len%d_%s" % (kind, idx, n, mode), 0x9E64, args=(CTX, idx, SRCB + 2, n), ram=RAM,
+            init=fctx(kind) + [(SRCB, bytes([0xEE, 0xEF]) + src)], dev_default=flash_dev(kind, cur), stubs=PROG_STUBS,
+            reach=(("CALL", "fn_0a164"),) if (n and mode != "toggle" and kind < 3) else (),
+            note="erased bytes are programmed with the unlock sequence and polled; equal ones skipped; a bit to set again gives -3"))
+for kind in (0, 1, 2):
+    for pr in (-2, -5):
+        add(Scenario("s.fn_09e64.program_kind%d_poll_fails_%d" % (kind, pr & 0xFF), 0x9E64, args=(CTX, 0, SRCB, 4), ram=RAM,
+                     init=fctx(kind) + [(SRCB, bytes([0x12, 0x34, 0x56, 0x78]))], dev_default=flash_dev(kind, lambda a: 0xFF),
+                     stubs={0xA6DC: Stub(0, 3, "fn_0a6dc"), 0xA164: Stub([0, pr & M64], 3, "fn_0a164")},
+                     reach=(("CALL", "fn_0a164"),), note="the second byte's poll fails: its error is returned"))
+add(Scenario("s.fn_09e64.program_kind2_odd_source", 0x9E64, args=(CTX, 0, SRCB + 1, 4), ram=RAM, init=fctx(2) + [(SRCB, bytes(16))],
+             dev_default=flash_dev(2), stubs=PROG_STUBS, note="an odd source address gives -7"))
+add(Scenario("s.fn_09e64.program_kind2_odd_length", 0x9E64, args=(CTX, 0, SRCB, 3), ram=RAM, init=fctx(2) + [(SRCB, bytes(16))],
+             dev_default=flash_dev(2), stubs=PROG_STUBS, note="an odd length gives -7"))
+for n in (-1 & M64,):
+    for kind in (0, 1, 2):
+        add(Scenario("s.fn_09e64.program_kind%d_len%x" % (kind, n), 0x9E64, args=(CTX, 0, SRCB, n), ram=RAM, init=fctx(kind) + [(SRCB, bytes(16))],
+                     dev_default=flash_dev(kind), stubs=PROG_STUBS, note="a length that is not positive programs nothing"))
+
+HOOK = ptr(PUTC)
+for kind in (0, 1, 2, 3):
+    for scr in (0, 1):
+        for name, seq in (("match_first", [0x5A]), ("flag_then_match", [0x10 ^ 0x20 if not scr else 0x04 | 0x08, 0x5A]),
+                          ("flag_then_mismatch", [0x24 if scr else 0x24, 0x77]), ("waits_then_match", [0x11, 0x13, 0x5A])):
+            for hook, hret in ((0, None), (HOOK, [0]), (HOOK, [0, 1]), (HOOK, [1])):
+                if hook and len(hret) == 2 and name == "match_first":
+                    continue
+                words = {}
+                a = FDEV + 0x42
+
+                def mk(seq=list(seq), kind=kind):
+                    def rd(m, ea, w):
+                        s = m.state.setdefault("seq", list(seq))
+                        v = s[0] if len(s) == 1 else s.pop(0)
+                        if kind == 0:
+                            return v << 8 if w == 4 else v
+                        return (0xC300 | v) if kind == 1 and w == 2 else v
+                    return rd
+                add(Scenario(
+                    "s.fn_0a164.poll_kind%d_scr%d_%s_hook%d" % (kind, scr, name, len(hret) if hret else 0), 0xA164, args=(CTX, 0x42, 0x5A), ram=RAM,
+                    init=fctx(kind, scr, hook), dev_default=mk(), stubs={PUTC: Stub(hret or 0, 1, "hook")} if hook else {},
+                    budget=20000, reach=(("DR",),) if kind < 3 and not (hook and hret == [1]) else (),
+                    note="the byte read back equals the wanted one, or the timeout flag is set, or the hook cancels"))
+
+for ra, rb in ((0, 0), (-3 & M64, 0), (0, -4 & M64), (-3 & M64, -4 & M64)):
+    add(Scenario("s.fn_1be24.program_then_verify_%x_%x" % (ra & 0xFF, rb & 0xFF), 0x1BE24, args=(CTX, 5, SRCB, 9),
+                 stubs={0x9E64: Stub(ra, 4, "fn_09e64"), 0x9C4C: Stub(rb, 4, "fn_09c4c")}, reach=(("CALL", "fn_09e64"),),
+                 note="the programmer's error is returned, else the verifier's, else 0"))
+
+IDS = [(1, 0x22DA), (32, 0xD7), (4, 0x22DA), (173, 213), (32, 241), (1, 213), (1, 173), (1, 5), (7, 7), (32, 1), (4, 1), (173, 1), (1, 0xD7), (0, 0)]
+for kind in (0, 1, 2, 3):
+    for scr in (0, 1):
+        for a, b in IDS:
+            if kind == 0 and (a > 255 or b > 255):
+                continue
+            if kind == 0:
+                ra, rb = (int(f"{a:08b}"[::-1], 2), int(f"{b:08b}"[::-1], 2)) if scr else (a, b)
+                dev = {FDEV: (ra << 24) | (rb << 16)}
+            else:
+                dev = {FDEV: a, FDEV + 2: b}
+            add(Scenario("s.fn_0a888.identify_kind%d_scr%d_%x_%x" % (kind, scr, a, b), 0xA888, args=(CTX, BUF + 0x300, BUF + 0x308), ram=RAM,
+                         init=fctx(kind, scr) + [(BUF + 0x300, bytes([0x9A] * 16))], dev=dev, out=[(BUF, 0x120), (BUF + 0x300, 16)],
+                         stubs={0xADAC: Stub(0, 1, "fn_0adac"), 0xA6DC: Stub(0, 3, "fn_0a6dc")},
+                         note="the autoselect codes: known parts return 0 (some set kind 2), others -6; a scrambled bus is bit-reversed"))
+for rets, label in (([0], "first"), ([5, 0], "second"), ([5, 7], "neither")):
+    add(Scenario("s.fn_2ad8c.identify_either_bus_" + label, 0x2AD8C, args=(CTX, BUF + 0x300, BUF + 0x308), ram=RAM, init=fctx(0, 3),
+                 out=[(CTX, 0x60)], stubs={0xA888: Stub(rets, 3, "fn_0a888")}, reach=(("CALL", "fn_0a888"),),
+                 note="the scrambled flag is cleared, then set for the second try, and cleared again when both fail"))
+
+def in_frame(m, args):
+    """The call's arguments with every pointer into the caller's stack frame replaced by a mark (the frames differ by design)."""
+    return tuple("frame" if isinstance(a, int) and 0xFFFFFFFF80EF0000 <= a < 0xFFFFFFFF80F00000 else a for a in args)
+
+
+def frame_printf(m, args):
+    return in_frame(m, printf_view(m, args))
+
+
+def fstub(ret, n, name):
+    return Stub(ret, n, name, in_frame)
+
+
+HDR = lambda valid, kind, nlen, vlen, stamp=0: (valid << 31) | (kind << 29) | (stamp << 28) | (nlen << 24) | (vlen << 16)
+for r0, hdr, nm, vl, r1, r2, label in (
+        (-4 & M64, HDR(1, 0, 3, 5), NAMEB, VALB, 0, 0, "bad_cursor"),
+        (0, HDR(0, 0, 3, 5), NAMEB, VALB, 0, 0, "not_valid"),
+        (0, HDR(1, 3, 3, 5), NAMEB, VALB, 0, 0, "end_marker"),
+        (0, HDR(1, 0, 3, 5), NAMEB, VALB, 0, 0, "both"),
+        (0, HDR(1, 1, 15, 127), NAMEB, VALB, 0, 0, "longest"),
+        (0, HDR(1, 2, 3, 5), 0, VALB, 0, 0, "value_only"),
+        (0, HDR(1, 2, 3, 5), NAMEB, 0, 0, 0, "name_only"),
+        (0, HDR(1, 2, 3, 5), 0, 0, 0, 0, "neither"),
+        (0, HDR(1, 0, 3, 5), NAMEB, VALB, -1 & M64, 0, "name_read_fails"),
+        (0, HDR(1, 0, 3, 5), NAMEB, VALB, 0, -2 & M64, "value_read_fails")):
+    add(Scenario("s.fn_16194.read_log_entry_" + label, 0x16194, args=(CTX, nm, vl), ram=RAM, regs={"gp": GP},
+                 init=fctx(0, 0, 0, [(CTX + 132, struct.pack(">I", 0x1040)), (CTX + 136, struct.pack(">I", hdr)), (NAMEB, bytes([0x77] * 32)), (VALB, bytes([0x66] * 160))]),
+                 out=[(NAMEB, 32), (VALB, 160)],
+                 stubs={0x12B14: Stub(r0, 1, "fn_12b14"), 0x2AC3C: Stub([r1, r2] if nm else [r2], 4, "fn_2ac3c"), 0x1C09C: Stub(0x9000000010004000, 1, "fn_1c09c"),
+                        0x57844: printf_stub("fn_57844")},
+                 note="the entry's name and value read through 0x2ac3c, each ended with a zero; errors print and give -1"))
+
+for pos, kind, here, steps, matches in (
+        (0x100, 0, 0, [0], [0]), (0x1500, 0, 0, [0], [0]), (0x1500, 2, 0, [0], [0]), (0x1500, 98, 0, [0], [0]), (0x3000, 0, 0, [0], [0]),
+        (0x1500, 0, 3, [0], [0]), (0x1500, 0, 99, [0], [0]), (0x1500, 5, 99, [0, 0], [1, 0]), (0x1500, 98, 5, [0], [1, 1, 0]),
+        (0x1500, 5, 5, [0], [1, 0]), (0x1500, 5, 6, [0, 0], [1, 0]), (0x1500, 5, 6, [-3 & M64], [0]), (0x1500, 98, 5, [0, -7 & M64], [1, 1])):
+    add(Scenario("s.fn_16320.find_log_entry_pos%x_kind%d_here%d_%d_%d" % (pos, kind, here, len(steps), len(matches)), 0x16320, args=(CTX, NAMEB, kind), ram=RAM,
+                 init=fctx(0, 0, 0, [(CTX + 116, struct.pack(">I", 0x100)), (CTX + 124, struct.pack(">I", 0x1000)), (CTX + 128, struct.pack(">I", 0x2000)),
+                                      (CTX + 132, struct.pack(">I", pos))]),
+                 out=[(CTX + 116, 32)], stubs={0x127DC: Stub(here, 1, "fn_127dc"), 0x12820: Stub(steps, 2, "fn_12820"), 0x16194: Stub(0, 3, "fn_16194", view=lambda m, a: (a[0], "buffer", a[2])),
+                                               0x4791C: Stub(matches, 2, "fn_4791c", view=lambda m, a: ("buffer", a[1]))},
+                 note="the cursor wraps to bank 0 from the second bank; the loop steps until the name matches"))
+
+for pos, bank0, r12, hdr, last in ((0x1040, 0x100, 0, HDR(1, 0, 3, 5), 0), (0x1040, 0x100, -3 & M64, HDR(1, 0, 3, 5), 0), (0x1040, 0x100, 0, HDR(1, 3, 3, 5), 0), (0x40, 0x100, 5, HDR(1, 1, 3, 5), 7)):
+    add(Scenario("s.fn_1257c.rewind_log_%x_%x" % (r12 & 0xFF, hdr >> 29), 0x1257C, args=(CTX,), ram=RAM,
+                 init=fctx(0, 0, 0, [(CTX + 116, struct.pack(">I", bank0)), (CTX + 132, struct.pack(">I", pos)), (CTX + 136, struct.pack(">I", hdr))]),
+                 out=[(CTX + 128, 16)], stubs={0x12B14: Stub(r12, 1, "fn_12b14"), 0x12820: Stub(last, 2, "fn_12820")},
+                 note="the cursor to the start of bank 0, then the first live entry unless the log is empty"))
+
+for flags in range(8):
+    for skip, count, steps, reads, label in ((2, 3, 0, 0, "clean"), (0, 2, 0, 0, "zero_skip"), (None, 2, 0, 0, "no_skip")):
+        add(Scenario("s.fn_125e8.list_log_flags%d_%s" % (flags, label), 0x125E8, args=(CTX, flags, 0), ram=RAM, regs={"gp": GP},
+                     init=fctx(0), stubs={0x32CBC: Stub([count, skip if skip is not None else 5, 3][:3], 1, "fn_32cbc"), 0x5AC1C: Stub(1, 0, "fn_5ac1c"),
+                                         0x1BC5C: fstub(0, 3, "fn_1bc5c"), 0x1257C: fstub(0, 1, "fn_1257c"), 0x1642C: fstub(0, 2, "fn_1642c"),
+                                         0x1240C: fstub(0, 2, "fn_1240c"), 0x16194: fstub(0, 3, "fn_16194"), 0x32D30: fstub([1, 1, 0], 2, "fn_32d30"),
+                                         0x57844: Stub(0, 8, "fn_57844", frame_printf), 0x12820: fstub(0, 2, "fn_12820"), 0x164C4: Stub(0x9000000010004000, 1, "fn_164c4")},
+                     reach=(("CALL", "fn_1bc5c"),), note="flags choose the count, the skip and the node; the loop prints each entry"))
+for open_r, rewind_r, skip_r, entry_r, test, step_r, label in (
+        (-1 & M64, 0, 0, 0, 1, 0, "open_fails"), (0, -5 & M64, 0, 0, 1, 0, "rewind_empty"), (0, -9 & M64, 0, 0, 1, 0, "rewind_error"),
+        (0, 0, -5 & M64, 0, 1, 0, "skip_runs_out"), (0, 0, 0, -5 & M64, 1, 0, "first_entry_empty"), (0, 0, 0, -4 & M64, 1, 0, "first_entry_error"),
+        (0, 0, 0, 0, 0, 0, "mask_stops"), (0, 0, 0, 0, 1, -5 & M64, "step_runs_out"), (0, 0, 0, 0, 1, -6 & M64, "step_error")):
+    add(Scenario("s.fn_125e8.list_log_" + label, 0x125E8, args=(CTX, 2 | 1, 0), ram=RAM, regs={"gp": GP}, init=fctx(0),
+                 stubs={0x32CBC: Stub([3, 2], 1, "fn_32cbc"), 0x5AC1C: Stub(1, 0, "fn_5ac1c"), 0x1BC5C: fstub(open_r, 3, "fn_1bc5c"),
+                        0x1257C: fstub(rewind_r, 1, "fn_1257c"), 0x1642C: fstub(skip_r, 2, "fn_1642c"), 0x1240C: fstub(skip_r, 2, "fn_1240c"),
+                        0x16194: fstub(entry_r, 3, "fn_16194"), 0x32D30: fstub(test, 2, "fn_32d30"), 0x57844: Stub(0, 8, "fn_57844", frame_printf),
+                        0x12820: fstub(step_r, 2, "fn_12820"), 0x164C4: Stub(0x9000000010004000, 1, "fn_164c4")},
+                 note="each stop of the list: an error other than -5 is printed"))
+
+for pos, hi, lo0, r1257, hdrs, r12820 in (
+        (0x100, 0x1000, 0x100, 0, [HDR(1, 0, 3, 5)], [0]), (0x0F80, 0x1000, 0x100, 0, [HDR(1, 0, 3, 5), HDR(1, 1, 4, 9), HDR(0, 1, 4, 9), HDR(1, 2, 2, 2), HDR(1, 3, 0, 0)], [0, 0, 0, 0, 0]),
+        (0x0F80, 0x1000, 0x100, -2 & M64, [HDR(1, 0, 3, 5)], [0]), (0x0FFC, 0x1000, 0x100, 0, [HDR(1, 3, 0, 0)], [0]),
+        (0x0FFC, 0x1000, 0x100, 0, [HDR(1, 0, 15, 127), HDR(1, 3, 0, 0)], [0, 0]), (0x0FFC, 0x1000, 0x100, 0, [HDR(1, 0, 3, 5)], [-4 & M64]),
+        (0x0FFC, 0x1000, 0x100, 0, [-6 & M64], [0])):
+    stub12b = [0 if isinstance(h, int) and h > 0 else h for h in hdrs]
+    state = {}
+    add(Scenario("s.fn_12ec8.make_room_pos%x_%d" % (pos, len(hdrs)), 0x12EC8, args=(CTX, NAMEB, VALB), ram=RAM,
+                 init=fctx(0, 0, 0, [(CTX + 116, struct.pack(">I", lo0)), (CTX + 120, struct.pack(">I", hi)), (CTX + 124, struct.pack(">I", 0x1100)),
+                                      (CTX + 128, struct.pack(">I", 0x2000)), (CTX + 132, struct.pack(">I", pos)), (NAMEB, b"abc\0"), (VALB, b"hello\0")]),
+                 out=[(CTX + 128, 16)], stubs={0x1257C: Stub(r1257, 1, "fn_1257c"), 0x54E20: Stub(strlen_stub, 1, "fn_54e20"),
+                                               0x12B14: Stub(lambda m, a: (m.model.write(CTX + 136, struct.pack(">I", hdrs[min(m.state.setdefault("n", 0), len(hdrs) - 1)] & 0xFFFFFFFF)) or m.state.__setitem__("n", m.state["n"] + 1) or 0) if hdrs[0] >= 0 else -6 & M64, 1, "fn_12b14"),
+                                               0x12820: Stub(r12820, 2, "fn_12820")},
+                 note="the cursor moves to bank 0 and the log is walked to its end to see whether the entry fits"))
+
+for name, value, kind, write, rets in (("check", "v", 1, 0, [0, 0, 0]), ("write", "vv", 2, 1, [0, 0, 0]), ("long_name", "v", 0, 1, [0, 0, 0]),
+                                       ("fail1_write", "v", 0, 1, [-3 & M64]), ("fail2_check", "v", 0, 0, [0, -3 & M64]), ("fail3_check_other", "v", 3, 0, [0, 0, -4 & M64]),
+                                       ("fail3_write", "v", 3, 1, [0, 0, -4 & M64])):
+    for nlen in (3, 16, 15):
+        for vlen in (5, 128, 127):
+            if (nlen, vlen) not in ((3, 5), (16, 5), (15, 127), (3, 128)):
+                continue
+            add(Scenario("s.fn_130c0.write_log_entry_%s_n%d_v%d" % (name, nlen, vlen), 0x130C0, args=(CTX, NAMEB, VALB, kind, write), ram=RAM, regs={"gp": GP},
+                         init=fctx(0, 0, 0, [(CTX + 108, struct.pack(">I", 0x3)), (CTX + 132, struct.pack(">I", 0x1000)), (CTX + 136, struct.pack(">I", 0xDEADBEEF)),
+                                              (NAMEB, b"n" * nlen + b"\0"), (VALB, b"v" * vlen + b"\0")]),
+                         out=[(CTX + 128, 16)],
+                         stubs={0x54E20: Stub(strlen_stub, 1, "fn_54e20"), 0x1BE24: Stub(rets, 4, "fn_1be24"), 0x5C10: Stub(rets, 4, "fn_05c10"),
+                                0x1C09C: Stub(0x9000000010004000, 1, "fn_1c09c"), 0x57844: printf_stub("fn_57844")},
+                         note="the header word of the entry, and the three writes or checks through the write or check routine"))
+
+for r1642, r16320, c1, c2, r13010, r12ec8, r12c94, c3, label in (
+        (-4 & M64, 0, 0, 0, 0, 0, 0, 0, "lookup_error"), (0, 0, 0, 1, 0, 0, 0, 0, "found_in_place_ok"), (0, 0, 0, 0, 0, 0, 0, 0, "found_needs_rewrite"),
+        (0, 0, -3 & M64, 0, 0, 0, 0, 0, "found_check_fails"), (0, -5 & M64, 0, 0, 0, 0, 0, 0, "name_missing"), (0, -6 & M64, 0, 0, 0, 0, 0, 0, "name_error"),
+        (-5 & M64, 0, 0, 0, 0, 0, 0, 0, "empty_log"), (-5 & M64, 0, 0, 0, -3 & M64, 0, 0, 0, "empty_log_clean_fails"), (-5 & M64, 0, 0, 0, 0, -8 & M64, 0, 0, "full_bank"),
+        (-5 & M64, 0, 0, 0, 0, -8 & M64, -2 & M64, 0, "full_bank_swap_fails"), (-5 & M64, 0, 0, 0, 0, -9 & M64, 0, 0, "no_room"), (-5 & M64, 0, 0, 0, 0, 0, 0, 0, "append")):
+    add(Scenario("s.fn_132e8.set_log_variable_" + label, 0x132E8, args=(CTX, NAMEB, VALB), ram=RAM, init=fctx(0),
+                 stubs={0x1642C: Stub(r1642, 2, "fn_1642c"), 0x16320: Stub(r16320, 3, "fn_16320"), 0x130C0: Stub([c1, c2, c3], 5, "fn_130c0"),
+                        0x13010: Stub(r13010, 1, "fn_13010"), 0x12EC8: Stub(r12ec8, 3, "fn_12ec8"), 0x12C94: Stub(r12c94, 1, "fn_12c94")},
+                 note="a variable that is found is rewritten in place or appended; a full bank is compacted first"))
+
+# ---- package t: the identity chip read, the letter-pattern check and the request block set-up
+
+for word, rets, label in ((BUF + 0x40, [0], "ok"), (0, [0], "ok_no_word"), (BUF + 0x40, [5, 0], "second_try"), (BUF + 0x40, [5, 6], "both_fail"), (BUF + 0x40, [-1 & M64, -1 & M64], "negative")):
+    add(Scenario("t.fn_3e3d8.read_identity_" + label + ("_word" if word else ""), 0x3E3D8, args=(0x1234, word, BUF + 0x80), ram=RAM, regs={"gp": GP},
+                 init=[(BUF + 0x40, b"\xAA" * 8)], out=[(BUF + 0x40, 8)],
+                 stubs={0x3E07C: Stub(rets, 3, "fn_3e07c"), 0x57844: printf_stub("fn_57844")}, reach=(("CALL", "fn_3e07c"),),
+                 note="the word set to 0x200000, the chip read until it answers or twice"))
+
+
+def ded8(families, give_up_at=None):
+    def f(m, args):
+        n = m.model.calls.get(0x3DED8, 1) - 1
+        if give_up_at is not None and n >= give_up_at:
+            return -9 & M64
+        fam = families[min(n, len(families) - 1)]
+        m.model.write(args[2], bytes([fam]))
+        m.model.write(args[3], bytes([0x77]))
+        return 0
+    return f
+
+
+def ddf0(reply, errat=None):
+    def f(m, args):
+        n = m.model.calls.get(0x3DDF0, 1) - 1
+        if errat is not None and n == errat:
+            return -4 & M64
+        return reply[n % 14]
+    return f
+
+
+def dd68(good_first, good_second):
+    def f(m, args):
+        n = m.model.calls.get(0x3DD68, 1) - 1
+        which = good_first if n < 13 else good_second
+        if n % 13 == 12:
+            m.model.write(args[1], struct.pack(">H", 0xB001 if which else 0x1234))
+        return 0
+    return f
+
+
+REPLY = [141, 10, 1, 2, 3, 4, 5, 0x66, 0x77, 0x88, 0x99, 0xA1, 0xB2, 0xC3]
+SER_STUBS = lambda fam, reply, r054=0, r5c=(0, 0, 0), errat=None, ok1=True, ok2=True, extra=None: {
+    0x3E054: Stub(r054, 3, "fn_3e054", in_frame), 0x3DED8: Stub(ded8(fam), 4, "fn_3ded8", in_frame),
+    0x3DE5C: Stub(list(r5c), 2, "fn_3de5c", in_frame), 0x3DDF0: Stub(ddf0(reply, errat), 1, "fn_3ddf0", in_frame),
+    0x3DD68: Stub(dd68(ok1, ok2), 2, "fn_3dd68", in_frame), 0x57844: Stub(0, 8, "fn_57844", frame_printf)}
+for fam in (0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 136, 137, 138, 144, 145, 146, 255):
+    add(Scenario("t.fn_3e07c.read_serial_family%d" % fam, 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP},
+                 init=[(BUF + 0x100, bytes([0xEE] * 8))], out=[(BUF + 0x100, 8)], stubs=SER_STUBS([fam, 4], REPLY), reach=(("CALL", "fn_3dd68"),),
+                 note="a family code the routine does not know is skipped, one it knows is read"))
+add(Scenario("t.fn_3e07c.read_serial_no_buffer", 0x3E07C, args=(0x9000000010005BC8, 0x55, 0), ram=RAM, regs={"gp": GP}, stubs=SER_STUBS([4], REPLY),
+             reach=(("CALL", "fn_57844"),), note="no output buffer prints a line and gives 6"))
+for r054 in (-3 & M64, 2, 0x7FFF):
+    add(Scenario("t.fn_3e07c.read_serial_probe_%x" % (r054 & 0xFFFF), 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP},
+                 stubs=SER_STUBS([4], REPLY, r054=r054), note="a probe error is passed on; a positive one prints two lines and gives 4"))
+add(Scenario("t.fn_3e07c.read_serial_ded8_error", 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP},
+             stubs={**SER_STUBS([4], REPLY), 0x3DED8: Stub(-9 & M64, 4, "fn_3ded8", in_frame)}, note="an error from the identifier read is returned"))
+for which in range(3):
+    r5c = [0, 0, 0]
+    r5c[which] = -2 & M64
+    add(Scenario("t.fn_3e07c.read_serial_command_%d_fails" % which, 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP},
+                 stubs=SER_STUBS([4], REPLY, r5c=r5c), note="an error from the read command is returned"))
+for errat in (0, 7, 13):
+    add(Scenario("t.fn_3e07c.read_serial_byte_%d_fails" % errat, 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP},
+                 stubs=SER_STUBS([4], REPLY, errat=errat), note="an error from a byte read is returned"))
+for name, reply, ok1, ok2 in (("bad_first_byte", [140] + REPLY[1:], True, True), ("bad_second_byte", REPLY[:1] + [11] + REPLY[2:], True, True),
+                              ("bad_crc", REPLY, False, True), ("bad_second_crc", REPLY, True, False)):
+    add(Scenario("t.fn_3e07c.read_serial_" + name, 0x3E07C, args=(0x9000000010005BC8, 0x55, BUF + 0x100), ram=RAM, regs={"gp": GP}, budget=2000000,
+                 init=[(BUF + 0x100, bytes([0xEE] * 8))], out=[(BUF + 0x100, 8)],
+                 stubs={**SER_STUBS([4, 4], reply, ok1=ok1, ok2=ok2), 0x3DED8: Stub(ded8([4, 4, 10], 2), 4, "fn_3ded8", in_frame)},
+                 note="a reply that fails a check sends the routine to read the next chip; the next one is good only when the stub says"))
+
+LET = BUF + 0x2000
+LET_WIN = [(BUF, BUF + 0x20000)]
+
+
+def letters(index, words, base=LET):
+    """The 126 doublewords at base + index * 2048 + 1024: the letters of 0x3e87c's pattern, with `low` for the low half."""
+    out = bytearray()
+    k = 0
+    for i in range(126):
+        x = 0 if k == 12 else k
+        low = words.get(i, 0xC0C0C0C0)
+        hi = (((x + 65) << 24) | ((x + 66) << 16) | ((x + 67) << 8) | (x + 68)) & 0xFFFFFFFF
+        if i in words and words[i] is None:
+            hi ^= 0x01000000
+            low = 0xC0C0C0C0
+        out += struct.pack(">II", hi, low if low is not None else 0xC0C0C0C0)
+        k = x + 4
+    return base + index * 2048 + 1024, bytes(out)
+
+
+for index in (0, 1, 3):
+    for name, bad in (("clean", {}), ("low_bits_ignored", {3: 0xC1C1C1C1, 9: 0xFEFEFEFE}), ("one_bad", {5: 0x40404040}), ("bad_letter", {7: None}),
+                      ("four_bad", {1: 0x40404040, 2: 0x40404040, 60: 0x40404040, 125: 0x40404040}), ("many_bad", {i: 0x40404040 for i in range(0, 126, 3)}),
+                      ("last_bad", {125: 0x40404040})):
+        for verbose in (0, 1):
+            for go_on in (0, 1):
+                if index != 1 and (name not in ("clean", "one_bad", "many_bad") or (verbose, go_on) not in ((0, 1), (1, 0), (1, 1))):
+                    continue
+                addr, data = letters(index, bad)
+                add(Scenario("t.fn_3e4d8.check_letters_i%d_%s_v%d_g%d" % (index, name, verbose, go_on), 0x3E4D8, args=(verbose, go_on, LET, index, 0xABCD), ram=LET_WIN,
+                             init=[(addr, data)], regs={"gp": GP}, stubs={0x57844: Stub(0, 8, "fn_57844", printf_view)},
+                             note="the letters compared under the mask; the scan stops after four bad words, or the first when not going on"))
+
+for rec, addr, reg in ((0x9600000200000000 + 0x1000, 0x123456, 0x5A), (0x9600000000000000 + 0x2000, 0x7654321FF, 0xF3), (0x9600000100000000 + 0x40, 0, 0x10)):
+    for ret in (0x1A23456, 0x1A00000, 0x01A0000012345678):
+        node = (rec >> 32) & 0xFF
+        add(Scenario("t.fn_3e6c8.setup_request_block_%x_%x" % (node, ret & 0xFFFF), 0x3E6C8, args=(rec, addr), ram=[(rec & ~0xFFF, (rec & ~0xFFF) + 0x1000)], ret_bits=0,
+                     init=[(rec + 28, bytes([0x99] * 224))], out=[(rec + 28, 224)], dev={0x9200000001C00020 + (node << 32): reg},
+                     stubs={0x3E4C0: Stub(ret, 1, "fn_3e4c0")}, reach=(("DR",),),
+                     note="the words of the request block from the address and the Hub register's low nibble"))
+
+# ---- package u: hand assembly
+
+for taglo, taghi, label in ((0xDEAD, 0xBEEF, "tag_way0_differs"), (0, 0, "reads_zero")):
+    add(Scenario("u.fn_035f4.test_secondary_cache_" + label, 0x35F4, args=(BUF + 0x700,), ram=RAM, regs={"gp": GP}, out=[(BUF + 0x700, 80)],
+                 stubs={0x3070: Stub(0x200, 0, "fn_03070")}, cp0={(28, 0): taglo, (29, 0): taghi}, budget=400000, reach=(("CALL", "fn_03070"),),
+                 note="the tag pattern is stored and read back: a tag that does not read back stops the test with 18 and the registers"))
+
+# ---- package t, continued: the board entries
+
+REC, ENT = BUF + 0x100, BUF + 0x1000
+BOARD_RAM = RAM + NODE_WIN
+
+
+def io_id(base, slot):
+    return (base + ((slot << 12) & 0xFFFFFFFF) + 0x20008) & M64
+
+
+for base, slot, ty, ent, heap, idv in ((0x9200000200000000, 3, 7, ENT, 0x1234, 0x1A2B3C4D), (0x9200000000000000, 0, 255, ENT, 0xFFFFFFFF, 0x55),
+                                       (0x92000001FF000000, 0x15, 1, 0, 0, 0), (0x9200000300000000, 0x7FFFF, 2, ENT, -1 & M64, 0xFFFFFF80)):
+    add(Scenario("t.fn_3ed94.new_board_entry_%x_%x_%x" % (base >> 24 & 0xFFFF, slot, ent & 1), 0x3ED94, args=(base, REC, slot, ty), ram=RAM, regs={"gp": GP},
+                 init=[(REC + 32, struct.pack(">h", 5)), (ENT, bytes([0xAB] * 192))], out=[(ENT, 192)],
+                 dev={io_id(base, slot): idv}, stubs={0x41D20: Stub(ent, 2, "fn_41d20"), 0x41B8C: Stub(heap, 3, "fn_41b8c"), 0x57844: printf_stub("fn_57844")},
+                 reach=(("CALL", "fn_41d20"),), note="the fields of a new board entry; no entry or no heap prints a line"))
+
+
+def board_pages(match, hi):
+    """Node 0's page registers and root so that the entry lookup of 0x3f1a8 finds a live node with the high byte `hi` or does not."""
+    w = NODE_RAM
+    init = [(w + 0x2000 + 72, struct.pack(">Q", 0x10000)), (w + 0x10000 + 16, struct.pack(">I", 0x10200)), (w + 0x20200, struct.pack(">Q", 1 if match != "empty" else 0)),
+            (w + 0x20200 + 34, bytes([hi if match == "match" else hi ^ 1]))]
+    return init
+
+
+for match, base, slot, heap in (("match", 0x9200000200000000, 3, 0x77), ("other", 0x9200000200000000, 3, 0x77), ("empty", 0x9200000500000000, 9, 0x77), ("match", 0x92000001AB000000, 0x21, -1 & M64)):
+    for ent in (ENT, 0):
+        if ent == 0 and match != "match":
+            continue
+        add(Scenario("t.fn_3f1a8.new_board_entry_pair_%s_%x_%d" % (match, (base >> 24) & 0xFF, 1 if ent else 0), 0x3F1A8, args=(base, REC, slot), ram=BOARD_RAM, regs={"gp": GP},
+                     init=board_pages(match, (base >> 24) & 0xFF) + [(REC + 32, struct.pack(">h", 5)), (REC + 9, b"\x01"), (ENT, bytes([0xAB] * 192))],
+                     out=[(ENT, 192), (REC + 9, 1)], dev={io_id(base, slot): 0x9ABC},
+                     stubs={0x41D20: Stub(ent, 2, "fn_41d20"), 0x5AC1C: Stub(0, 0, "fn_5ac1c"), 0x41B8C: Stub(heap, 3, "fn_41b8c"), 0x569CC: Stub(0, 8, "fn_569cc", printf_view),
+                            0x57844: printf_stub("fn_57844")}, reach=(("CALL", "fn_41d20"),),
+                     note="the twin entries; the table lookup decides which line is printed and whether bit 4 of the record's byte 9 is set"))
+
+MW, OPTW = 0x9000000010000090, 0x90000000100000A8
+N2 = NODE_RAM + 0x200000000
+
+for mw in (0, 1):
+    for sel in (0, 1, 2, 5, -1 & M64):
+        for case in ("good", "no_record", "bad_kind", "empty_list"):
+            if mw == 0 and (sel != 0 or case != "good"):
+                continue
+            if case != "good" and sel not in (0, 5):
+                continue
+            rec = N2 + 0x30000
+            ent = N2 + 0x31000
+            init = [(N2 + 0x2000 + 72, struct.pack(">Q", 0x10000)), (N2 + 0x10000 + 20, struct.pack(">I", 0x8000 if case != "no_record" else 0)),
+                    (rec + 23, bytes([2])), (rec + 36, struct.pack(">III", 0x1000, 0x1100, 0x31000 - 0x200000000 & 0xFFFFFFFF if False else 0x31000)),
+                    (rec + 36, struct.pack(">I", 0 if case == "empty_list" else 0x1000)), (ent, bytes([26 if case != "bad_kind" else 7])), (ent + 56, bytes(16))]
+            add(Scenario("t.fn_3f4e4.file_identity_mw%d_sel%x_%s" % (mw, sel & 0xFF, case), 0x3F4E4, args=(0x9200000200000000, sel), ram=BOARD_RAM + [(N2, N2 + 0x40000)], regs={"gp": GP}, ret_bits=0,
+                         init=init + [(rec + 36 + 8, struct.pack(">I", 0x31000))], dev={MW: mw}, out=[(ent + 56, 16)],
+                         stubs={0x3E3D8: Stub(lambda m, a, sel=sel: (m.model.write(a[2], bytes([1, 2, 3, 4, 5, 6])) or (0 if sel < 4 else 9)), 3, "fn_3e3d8", in_frame),
+                                0x45884: Stub(0 if case == "no_record" else rec, 2, "fn_45884"), 0x3E34C: Stub(0, 2, "fn_3e34c", in_frame), 0x57844: printf_stub("fn_57844")},
+                         reach=(("CALL", "fn_3e3d8"),) if mw else (), note="the serial of the node's first board from the identity chip; a missing record or kind prints a line"))
+
+for mw, optw, r50, case in ((0, 0, 0, "flag_clear"), (0, 1, 0, "flag_set"), (1, 0, 0, "mw_no_widget"), (1, 0, 5, "mw_widget_flag_clear"), (1, 1, 5, "mw_widget_flag_set"), (0, 0, 0, "no_record")):
+    for x in (0x9200000200000000 + 0xAB000000, 0x9200000000000000):
+        add(Scenario("t.fn_41410.new_board_record_%s_%x" % (case, (x >> 32) & 0xFF), 0x41410, args=(x,), ram=RAM, regs={"gp": GP},
+                     init=[(REC, bytes([0xCC] * 32))], out=[(REC, 32)], dev={MW: mw, OPTW: optw},
+                     stubs={0x4629C: Stub(0 if case == "no_record" else REC, 1, "fn_4629c"), 0x50FC0: Stub(r50, 1, "fn_50fc0"), 0x5485C: Stub(0x5A, 1, "fn_5485c"),
+                            0x41B68: Stub(0x77, 1, "fn_41b68"), 0x419CC: Stub(0x6E, 2, "fn_419cc"), 0x458EC: Stub(-3 & M64, 2, "fn_458ec"), 0x57844: printf_stub("fn_57844")},
+                     reach=(("DR",),) if case != "no_record" else (), note="the board number from the registers or the option flag, then the record handed to 0x458ec"))
+
+# ---- package v: the board record list and the memory range, log variable wrappers
+
+N2 = NODE_RAM + 0x200000000
+LIST_RAM = RAM + NODE_WIN
+chain = [(N2 + 0x1000, bytes([0, 0, 0, 0, 0, 1]) + bytes(2) + bytes(8)), (N2 + 0x2000, bytes([0, 0, 0, 0, 0, 2])), (N2 + 0x3000, bytes([0, 0, 0, 0, 0, 3]))]
+CH_INIT = [(N2 + 0x1000, struct.pack(">I", 0x2000)), (N2 + 0x1005, b"\x01"), (N2 + 0x2000, struct.pack(">I", 0x3000)), (N2 + 0x2005, b"\x02"), (N2 + 0x3000, struct.pack(">I", 0)), (N2 + 0x3005, b"\x03")]
+for head, kind in ((0, 1), (N2 + 0x1000, 1), (N2 + 0x1000, 2), (N2 + 0x1000, 3), (N2 + 0x1000, 9), (N2 + 0x3000, 3), (N2 + 0x2000, 1)):
+    add(Scenario("v.fn_45884.find_in_list_%x_%d" % (head & 0xFFFF, kind), 0x45884, args=(head, kind), ram=LIST_RAM, init=CH_INIT, ret_bits=64,
+                 note="the list is walked through each node's own window until a record of the kind is found"))
+for nasid, kindb, head, chainlen in ((2, 1, 0, 0), (2, 1, 0x20000, 1), (2, 1, 0x20000, 3), (2, 2, 0x20000, 2), (0, 1, 0x20000, 2), (2, 1, 0x20000, 0)):
+    w = NODE_RAM + (nasid << 32)
+    init = [(w + 0x2000 + 72, struct.pack(">Q", 0x10000)), (w + 0x10000 + 20, struct.pack(">I", head))]
+    for i in range(chainlen):
+        init.append((w + 0x20000 + i * 0x100, struct.pack(">I", 0x20000 + (i + 1) * 0x100 if i + 1 < chainlen else 0)))
+    init += [(REC + 4, bytes([kindb])), (REC + 150, struct.pack(">h", 2))]
+    out = [(w + 0x10000 + 16, 8)] + [(w + 0x20000 + i * 0x100, 4) for i in range(max(chainlen, 1))]
+    add(Scenario("v.fn_458ec.append_to_list_n%d_k%d_h%x_c%d" % (nasid, kindb, head, chainlen), 0x458EC, args=(nasid, REC + 0x80000000 * 0 + 0), ram=RAM + NODE_WIN, init=init + [(REC, bytes(64))],
+                 out=out, ret_bits=64, note="the record's low 32 bits at the end of the node's chain, or at the table when it is empty; a record of kind 2 gives its own node"))
+
+for io, r1, r2, flag in ((0, 0, 0, 0), (1, 0, 0, 0x55), (0, -2 & M64, 0, 1), (1, 0, -7 & M64, 1), (0, 5, 5, 0)):
+    for node in (0, 2):
+        add(Scenario("v.fn_54f1c.clear_prom_ranges_io%d_%d_%d_n%d" % (io, r1 & 0xFF, r2 & 0xFF, node), 0x54F1C, args=(flag,), regs={"gp": GP}, ret_bits=64,
+                     dev_default=lambda m, a, w, io=io: (0x10000000 if io else 0), stubs={0x5AC1C: Stub(node, 0, "fn_5ac1c"), 0x47668: Stub([r1, r2], 5, "fn_47668"),
+                                                                                         0x569CC: Stub(0, 8, "fn_569cc", printf_view)}, reach=(("CALL", "fn_47668"),),
+                     note="the PROM's two ranges cleared in the node's RAM; the first failure gives -1"))
+LOGC = BUF + 0x800
+for flags in (0, 4, 8, 12):
+    for r_open, r_find, r_find2, r_del, label in ((0, 0, 0, 0, "ok"), (-4 & M64, 0, 0, 0, "open_fails"), (0, -5 & M64, 0, 0, "name_not_found"), (0, 0, -5 & M64, 0, "second_not_found"),
+                                                   (0, 0, 0, -9 & M64, "delete_fails")):
+        add(Scenario("v.fn_55030.unset_variable_f%d_%s" % (flags, label), 0x55030, args=(3, NAMEB, flags), ram=RAM, regs={"gp": GP}, init=[(NAMEB, b"abc\0")],
+                     stubs={0x1BC5C: Stub(r_open, 3, "fn_1bc5c", in_frame), 0x1642C: Stub(r_find, 2, "fn_1642c", in_frame), 0x16320: Stub(r_find2, 3, "fn_16320", in_frame),
+                            0x13010: Stub(r_del, 1, "fn_13010", in_frame), 0x164C4: Stub(0x9000000010004000, 1, "fn_164c4"), 0x57844: Stub(0, 8, "fn_57844", frame_printf)},
+                     reach=(("CALL", "fn_1bc5c"),), note="the variable is found and deleted; an error is printed when bit 2 of the flags is set"))
+for flags in (0, 4):
+    for r_open, special, r_a, r_b, label in ((0, 99, 0, 0, "plain_ok"), (0, 99, -3 & M64, 0, "plain_fails"), (0, 0, 0, 0, "first_special"), (0, 1, 0, -6 & M64, "second_special_fails"),
+                                              (0, 2, 0, 0, "third_special"), (-4 & M64, 99, 0, 0, "open_fails")):
+        def cmp(m, a, special=special):
+            n = m.model.calls.get(0x4791C, 1) - 1
+            return 0 if n == special else 1
+        add(Scenario("v.fn_55104.set_variable_f%d_%s" % (flags, label), 0x55104, args=(3, NAMEB, VALB, flags), ram=RAM, regs={"gp": GP}, init=[(NAMEB, b"abc\0"), (VALB, b"v\0")],
+                     stubs={0x546B0: Stub(0, 2, "fn_546b0"), 0x556D8: Stub(0, 1, "fn_556d8"), 0x1BC5C: Stub(r_open, 3, "fn_1bc5c", in_frame),
+                            0x4791C: Stub(cmp, 2, "fn_4791c"), 0x13434: Stub(r_a, 3, "fn_13434", in_frame), 0x132E8: Stub(r_b if special == 1 else r_a, 3, "fn_132e8", in_frame),
+                            0x164C4: Stub(0x9000000010004000, 1, "fn_164c4"), 0x57844: Stub(0, 8, "fn_57844", frame_printf)},
+                     reach=(("CALL", "fn_546b0"),), note="the variable is set under the PROM's lock, special names through 0x13434; an error is printed when bit 2 is set"))
+
+
+for size, shift in ((0x40000, 0), (0x100000, 1), (0x2000000, 5), (0, 3), (0xFFFFF000, 20)):
+    for flags in (0, 1):
+        def shape(m, args, size=size, shift=shift):
+            m.model.write(args[1], struct.pack(">II", size, shift))
+            return 0
+        add(Scenario("v.fn_51244.file_memory_shape_%x_%d_f%d" % (size, shift, flags), 0x51244, args=(2,), regs={"gp": GP}, ret_bits=0,
+                     dev_default=lambda m, a, w, flags=flags: flags, stubs={0x475D0: Stub(shape, 3, "fn_475d0", in_frame)}, reach=(("DW",),) if flags else (),
+                     note="the memory shape filed in three globals, the first two only when their enable words are set"))
+for nasid in (0, 2, 0x7F):
+    add(Scenario("v.fn_512d8.fill_page_registers_%x" % nasid, 0x512D8, args=(nasid,), regs={"gp": GP}, ret_bits=0, ram=[(NODE_RAM + (nasid << 32), NODE_RAM + (nasid << 32) + 0x4000)],
+                 out=[(NODE_RAM + (nasid << 32) + 0x2000, 0x1C0)], init=[(NODE_RAM + (nasid << 32) + 0x2000, bytes([0x5A] * 0x1C0))],
+                 note="the page's registers filled with the layout constants and the global"))
+for io, r1, r2, r3, flag in ((0, 0, 0, 0, 0), (1, 0, 0, 0, 3), (0, -2 & M64, 0, 0, 1), (0, 0, -3 & M64, 0, 1), (1, 0, 0, -4 & M64, 0)):
+    for node in (0, 2):
+        add(Scenario("v.fn_513b0.clear_load_ranges_io%d_%d_%d_%d_n%d" % (io, r1 & 0xFF, r2 & 0xFF, r3 & 0xFF, node), 0x513B0, args=(flag,), regs={"gp": GP}, ret_bits=64,
+                     dev_default=lambda m, a, w, io=io: (0x10000000 if io else 0), stubs={0x5AC1C: Stub(node, 0, "fn_5ac1c"), 0x47668: Stub([r1, r2, r3], 5, "fn_47668")},
+                     reach=(("CALL", "fn_47668"),), note="three ranges cleared in the node's RAM; the first failure gives -1"))
+
+import scenarios_w  # noqa: E402,F401  (seeded random scenarios of package w)
+import scenarios_x  # noqa: E402,F401  (and of package x)
+import scenarios_y  # noqa: E402,F401  (and of package y)
+import scenarios_z  # noqa: E402,F401  (and of package z)
+import scenarios_aa  # noqa: E402,F401  (and of package aa)
+import scenarios_ab  # noqa: E402,F401  (and of package ab)
+import scenarios_ac  # noqa: E402,F401  (and of package ac)
+import scenarios_ad  # noqa: E402,F401  (and of package ad)
+import scenarios_ae  # noqa: E402,F401  (and of package ae)
+import scenarios_af  # noqa: E402,F401  (and of package af)
+import scenarios_ag  # noqa: E402,F401  (and of package ag)
+
 # Functions whose scenarios the mutation test works through: each immediate of the rebuilt function is changed in turn.
-MUTATION_FUNCTIONS = (0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8, 0x46A90, 0x37FE0, 0x2A840, 0x4D61C, 0xFED8, 0x2BA34, 0x47668)
-MUTATION_SCENARIOS = [s for s in ALL if s.function in MUTATION_FUNCTIONS]
+MUTATION_FUNCTIONS = (0x45884, 0x458EC, 0x54F1C, 0x55030, 0x55104, 0x51244, 0x512D8, 0x513B0, 0x3E3D8, 0x3E07C, 0x3E4D8, 0x3E6C8, 0x9C4C, 0x9E64, 0xA164, 0xA888, 0x16194, 0x16320, 0x1257C, 0x125E8, 0x12EC8, 0x130C0, 0x132E8, 0x2AD8C, 0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8, 0x46A90, 0x37FE0, 0x2A840, 0x4D61C, 0xFED8, 0x2BA34, 0x47668, 0x41B8C, 0x41D20, 0x3E87C, 0x3E34C, 0x511D4, 0x46494, 0x474A8, 0x475D0, 0x4629C, 0x463D0, 0x3F7CC,
+                      0x456C4, 0x459EC, 0x45AD8, 0x45D04, 0x45F18, 0x40594, 0x40E84, 0x43274, 0x3F900, 0x406BC, 0x50AD4, 0x50D6C, 0x50FF8,
+                      0x47308, 0x23504, 0x23664, 0x50910, 0x23740, 0x47174, 0x507F4, 0x50340, 0x504F4, 0x4FE4C, 0x514C4, 0x1FF64, 0x4EFCC, 0x4FD54, 0x54D88,
+                      0x46790, 0x46B84, 0x46F64, 0x470A0, 0x4F118, 0x4F414, 0x4B438, 0x4B5FC, 0x4B70C, 0x4B778, 0x4C61C, 0x4C980, 0x4D320, 0x4D3BC, 0x4D6A4, 0x4EBB8, 0x25B38, 0x25BD0, 0x4E888, 0x4DD10, 0x4CAEC)
+# The seeded random scenarios of package w are many; the first eight of each function are enough to notice a changed constant.
+MUTATION_SCENARIOS = [s for s in ALL if s.function in MUTATION_FUNCTIONS and not (".fuzz" in s.name and int(s.name.rsplit(".fuzz", 1)[1]) >= 8)]
