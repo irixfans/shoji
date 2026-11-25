@@ -1,8 +1,7 @@
 # The Octane port: NT 4.0 for MIPS on the SGI Octane and Octane2 (IP30)
 
-Status: design, not implemented, unreviewed. Nothing was built or run for it. It depends on one decision only the owner can
-make ([section 3](#3-the-decision-the-owner-must-make)); every later section assumes the route that decision would approve and
-says so. Names are placeholders: "the Octane port" throughout.
+Status: the owner approved the alias (replan ruling 15; QEMU an earlier change is merged), and the port is started: see the [octane notebook](../notebooks/octane.md)
+for what runs and where it differs from this design. The text below is the design as written, unreviewed. Names are placeholders: "the Octane port" throughout.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification or a measurement on the owner's
 Octane2 states it), **observed** (a shipped binary, capture, model source or run shows it), **software expectation** (a public

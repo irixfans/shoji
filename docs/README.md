@@ -17,5 +17,7 @@
   - [windo2.md](notebooks/windo2.md): O2 (IP32)
   - [windy.md](notebooks/windy.md): Indy and Indigo2 on iris
   - [origint.md](notebooks/origint.md): Origin 200 and 2000 (IP27)
+  - [ip35.md](notebooks/ip35.md): Origin 300 (IP35)
+  - [octane.md](notebooks/octane.md): Octane and Octane2 (IP30), emulator only
   - [prom.md](notebooks/prom.md): the PROM-to-Rust pipeline
   - [shared.md](notebooks/shared.md): NT 4.0 MIPS facts, the toolchain, ARC and ARCS
