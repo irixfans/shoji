@@ -175,27 +175,57 @@ set the region; that `size.sif`'s absence is harmless (Setup ran without one). U
   and the tool stages the source. Not tried: leaving the stock `NCR 53C9X` line out of `[MassStorageDrivers]`.
 * The replan names `ComputerType` matching `[Map.Computer]` as the HAL selector; the OEM override works without touching
   `TXTSETUP.SIF`, which is what principle 3 needs, in the CD layout and in the local-source one.
-* The Origin 200 needs the same disk and answer file with its own OEM set; section 7 is how far that got.
+* The Origin 200 needs the same disk and answer file with its own OEM set; section 7 carries it to the desktop.
 
-## 7. The Origin 200 through ntarc: how far text mode gets
+## 7. The Origin 200 through ntarc: Setup to the desktop
 
-A first attempt, one run, to see where it stops. QEMU sgi-origami `fcb8415d77e` (`origin200`, 128 MiB, an ISP1040 with the disk at
-target 1 and the NT CD at target 4), the NT ARC stage built from this tree's `ntarc/` with one local, unlanded change: when the
-store has no `OSLOADER`, it sets `OSLOADER=scsi(0)cdrom(4)fdisk(0)\mips\setupldr`, `SYSTEMPARTITION=scsi(0)disk(1)rdisk(0)partition(1)` and
-`AutoLoad=Yes`. The disk is `mkdisk.sh` plus `mklocalsrc.sh`; the CD carries the answer file (`winnt-unattended.sif` with
-`ComputerType = "SGI Origin 200 (IP27)", OEM`, no `[MassStorageDrivers]`) and an OEM set of one: `origint.dll` (this tree's HAL, built
-by `tools/bootcheck/stage-build`) and a `txtsetup.oem` with a `[Computer]` entry. No keyboard or display OEM driver was supplied.
+The same disk, answer file and OEM HAL as the Jazz run, now on the Origin 200 through the NT ARC stage, with no key sent but the
+Enter that closes GUI mode's last dialog and the logon keys (`tools/bootcheck/boot origin200-setup`, rated O throughout; QEMU
+sgi-origami `fcb8415d77e`, `origin200`, 128 MiB, an ISP1040 with the disk at target 1 and the CD at target 4, QEMU's VGA card in slot 5).
+The answer file is [`origint/setup/winnt.sif`](../../origint/setup/winnt.sif) and the OEM set one HAL
+([`txtsetup.oem`](../../origint/setup/txtsetup.oem)); [`tools/ntsetup/prepare`](../../tools/ntsetup/prepare) makes the CD copy and the disk.
+Console and screenshots: [boot log](../notebooks/shared/setup-probe/origin200-setup.boot.txt).
 
-* `setupldr` started from the CD through the stage and ran the whole load list: its progress line names "SGI Origin 200 (IP27)", the
-  OEM HAL's description, next to "QLogic PCI SCSI Host Adapter" (the stock `ql10wnt`, detected from the tree), "Video Driver"
-  and "Keyboard Driver". The kernel started on the OEM HAL (`OrigiNT HAL (IP27): Hub ... Bridge ... nasid 0, cpu A`). O.
-* Text mode then stopped: `STOP 0x0000001E (0xC0000005, 0x80265ED4, 0x00000001, 0x00000002)` in `atdisk.sys`, the stock ESDI/IDE
-  disk driver that `setupldr` loads from `[DiskDrivers.Load]` in `TXTSETUP.SIF` unconditionally ([log](../notebooks/shared/setup-probe/origin200-setup-text-mode.boot.txt)). The
-  faulting instruction (RVA `0x4ED4`, disassembled from the CD's `ATDISK.SYS`) is a store of `0xAA` to
-  byte 2 of a controller base held in the device extension; the stop's fourth parameter says the address was 2, so the base is NULL. Why
-  atdisk has no base on this machine (a failed translation of its ISA ports by the HAL, or no controller entry in the ARC tree) was not
-  traced. U. The Jazz-made installs the boot checks use do not stop there; why was not looked into.
-* So on the Origin 200 the next work is the HAL's or the tree's behaviour for the IDE driver's probe, not Setup's answer file. The screen
-  stayed blank although a video driver was loaded (the tree has no display node), so every line above is from the console serial
-  log; keyboard and display are open questions for text mode on this machine too. Not run: a second attempt, the Origin 2000, the Indy, or
-  any step after the stop (so nothing is known about partition selection or the copy on the Origin). U.
+Each stop on the way, and what fixed it:
+
+* **No loader to start.** On a blank disk the PROM's NVRAM says `OSLOADER=sash`. The stage now starts `\mips\setupldr` from the CD when no disk
+  holds an NT layout (the replan's "reset into autoboot"), and the system partition defaults to the first disk's partition 1, where `arcinst`
+  makes it.
+* **STOP 0x1E in `atdisk.sys`, the question the first attempt left open.** `setupldr` loads `atdisk.sys` from `[DiskDrivers.Load]` whatever the machine
+  has. Its start-up asks the HAL to translate the ISA ports `0x1f0` and friends (interface type 1). The Origin HAL refuses ISA, `atdisk` goes
+  on with a NULL controller base and `AtControllerPresent` (RVA `0x4ed4`) stores `0xaa` at base + 2: parameters `0xC0000005, ..., 1, 2`, the
+  stop of the first attempt. It probes those because the tree names no AT controller (I). Accepting the translation as a
+  Bridge window address was tried and the first access to such a port ended in a data bus error (STOP 0x2E), so the machine's honest answer, no ISA
+  bus, stays. The fix is the configuration information the HAL owns: `HalReportResourceUsage` sets `AtDiskPrimaryAddressClaimed` and
+  `AtDiskSecondaryAddressClaimed`, and text mode goes on ([excerpt](../notebooks/shared/setup-probe/origin200-atdisk-isa-translation.boot.txt)). That the claim is what makes `atdisk` skip its default probe is
+  inferred from the effect (the stop is gone), not read from `atdisk`'s disassembly. U.
+* **No keyboard.** `setupldr` loads `i8042prt.sys` from the CD; the IOC3 has no 8042, so stock `i8042prt` finds nothing and Setup says "did not find a keyboard"
+  ([shot](../notebooks/shared/setup-probe/origin200-setup-keyboard-not-found.png)). The CD copy carries our `ioc3kbd.sys` under that name, and the
+  local source on D: copies it from there, so the installed system has it too.
+* **No display identifier.** With no display controller in the tree Setup stops at "Value 0 on the line in section [Display] with key VGA."
+  ([shot](../notebooks/shared/setup-probe/origin200-setup-display-key-missing.png)); with one whose identifier matches nothing it asks for a video adapter.
+  The stage names the PCI display card `S3`, which `[Map.Display]` maps to stock `vga.sys`, and QEMU's VGA card then runs at 640 x 480 on
+  Setup's `[Display]` answers. A display miniport on the OEM disk (our `originfb.sys` with `framebuf.dll`, as the boot checks use) was tried
+  and stopped Setup with "Illegal or missing file types specified in section Files.Display" until a `dll` line was added, then again with the
+  same "VGA" key. The RAD4, the real display, is
+  not mapped for Setup yet.
+* **STOP 0x3B while copying files.** With no keyboard controller in the tree, `SpAddSectionFilesToCopyList` looks up the keyboard section with a NULL key
+  ([log](../notebooks/shared/setup-probe/origin200-setup-stop-3b-no-keyboard-controller.boot.txt)). The tree now has the IOC3's PS/2 keyboard (`PCAT_ENHANCED`)
+  and mouse (`PS2 MOUSE`), the identifiers `[Map.Keyboard]` and `[Map.Mouse]` use.
+* **Restart.** `HalReturnToFirmware` writes the Hub port reset, which brings the processors back big-endian. `devarc/run-qemu.py` flips
+  `x-cpu-byte-order` back each time (the emulator's stand-in for the byte-order the real PROM sets).
+* **Boot variables.** Text mode sets eight variables through `HalSetEnvironmentVariable`, as a `new;old` list (`OSLOADER=...\osloader.exe;sash`).
+  The Origin HAL stored none (EIO); it now writes the PROM's NVRAM through the stage's own code, and the stage boots the first element of a list.
+* **`ntoskrnl.exe` missing.** The installed `\WINNT` is on D:, a logical drive: `partition(2)`. The stage numbered only primary partitions.
+  Logical drives now follow the primaries, as NT's numbering has them.
+
+Then GUI mode ran unattended and ended at "Windows NT 4.00 has been installed successfully"
+([shot](../notebooks/shared/setup-probe/origin200-setup-install-done.png)); one Enter restarts, the installed system showed the Begin Logon box and, after
+Ctrl+Alt+Delete, the Logon Information dialog ([shot](../notebooks/shared/setup-probe/origin200-setup-logon-dialog.png)) and, with the blank Administrator password
+the answer file sets, the desktop ([shot](../notebooks/shared/setup-probe/origin200-setup-desktop.png)). `Welcome to Windows NT` opens at first logon;
+`OemSkipWelcome` does not cover it.
+
+Not run: the Origin 2000, the Indy and the O2 (the Indy needs CD-ROM support in iris), the interactive path, and Setup with the RAD4 as the
+display or the IOC3 Ethernet adapter as a network adapter. The whole check ran start to finish once on the rebased tree and passed; an
+earlier full run on the tree before its last rebase matched every marker and the install screen and failed only on a logon crop whose hash was
+still a placeholder.

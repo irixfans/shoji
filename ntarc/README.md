@@ -63,6 +63,14 @@ was found.
   a load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes) and a verify-and-retry in the caller. At
   the loaders' `FlushAllCaches` the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
 
+When no disk holds an NT system either and a CD holds `\mips\setupldr`, the stage sets `OSLOADER` to it and `AutoLoad` to yes, so the machine
+starts NT Setup as the firmware's "run a program" would (the loader and `AutoLoad` stay in RAM; the system partition, the first disk's
+partition 1, goes to the store because Setup reads it). `HalSetEnvironmentVariable` in the Origin HAL writes the same NVRAM through
+`ntarc::env`, so the variables Setup sets are what the stage reads at the next restart, taking the first element of a `new;old` list.
+`partition(n)` numbers the primary partitions and then the logical drives of the extended partition, as NT does. On the Origin 200 the
+tree carries the IOC3's PS/2 keyboard (`PCAT_ENHANCED`) and mouse (`PS2 MOUSE`) and, for a PCI display card that is not a RAD4, a display
+controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`.
+
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
 variables it derives in the store. NT Setup (work area G) writes these itself once it runs here.
