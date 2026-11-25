@@ -3,3 +3,10 @@ name = "gbe"
 version = "0.0.0"
 edition = "2021"
 description = "GBE display logic for the O2 miniport: the firmware's display data and the shadow-to-tile refresher"
+
+[dependencies]
+hal-display = { path = "../hal-display" }
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+hal-display = { path = "../hal-display", features = ["fixture"] }

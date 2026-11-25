@@ -24,18 +24,19 @@ was found.
 ## What each front-end does
 
 - **Origin 200 and 2000.** Maps the Bridge, hands it to the HAL in the state the HAL expects, probes
-  the eight PCI slots under a bus-error guard, sizes RAM by guarded reads, starts each ISP1040
+  the eight PCI slots under a bus-error guard, sizes RAM by guarded reads (on a two-node Origin 2000 the second node's too, from 4 GiB, offered to NT as a second free block), starts each ISP1040
   it finds (polled initiator in `src/isp.rs`) and probes targets 0 to 7 with INQUIRY and READ CAPACITY.
   The tree has a SCSI adapter per card with a disk or CD-ROM controller and peripheral per target
   (`scsi(0)disk(1)rdisk(0)`, `scsi(0)cdrom(4)fdisk(0)`), the IOC3's serial port, the `PCI` bus node NT's
-  scsiport looks for, and the system node's platform block for the HAL. The environment is the PROM's
+  scsiport looks for, a processor node (with caches and FPU) for each CPU the Hub says it has, and the system node's platform block for the HAL. The environment is the PROM's
   own store, the Timekeeper NVRAM behind its checksum, read and written in place.
 - **Origin 300.** Writes the Bedrock memory configuration (bank 0, 256 MiB) before it touches RAM, with the other processor waiting
   for it, maps both XBridge heads with one even-odd TLB pair, hands each to the HAL in its default system mode, brings up the
   IO-8's IOC3 on head F for the console, probes head E's slots and starts each ISP1040 option card it finds there as the
   Origin 200's stage does. The code sits in `.text`, not at the reset vector: QEMU patches the PROM's configuration block, bytes
   `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash.
-  The model's base topology wires no interrupt from head E's slots, so the stage polls and NT's `ql10wnt` cannot finish a command.
+  An IOC3 card there (a Cad Duo) gets BAR0, memory and bus-master decode and a device window of its own, so `ioc3kbd.sys` can reach its PS/2 ports.
+  The model's base topology wires head E's interrupts only with QEMU an earlier change; without it `ql10wnt` cannot finish a command.
 - **Octane and Octane2.** Adds `0x1f0` to the base of each valid HEART bank descriptor (32-bit words at `0x0ff00020`, byte-reversed for a little-endian CPU)
   before it touches RAM, so the bank lies at physical 0 (QEMU's emulator-only `x-heart-bank-wrap`), clears the Bridge's byte swapping as the Origin stages
   do, points its direct map at HEART with the offset that reaches the wrapped bank, brings up the IOC3's UART, probes the Bridge's four slots (two ISP1040s,
@@ -73,7 +74,7 @@ sh ntarc/build.sh ip27 OUT                    # FEATURES=,origin2000 for the Ori
 sh ntarc/build.sh ip35 OUT                    # the Origin 300
 sh ntarc/build.sh ip30 OUT                    # the Octane and Octane2
 FEATURES=,newport sh ntarc/build.sh ip22 OUT  # layer-ip22.bin and stub.elf
-FEATURES=,aic-fifo-first sh ntarc/build.sh o2 OUT  # flash-o2.bin; the feature is explained below
+sh ntarc/build.sh o2 OUT                      # flash-o2.bin; needs QEMU's AIC-7880 embedded-CDB fix
 ```
 
 `tools/bootcheck/boot` runs a check with the stage when `STAGE=ntarc` is set, for the Origin, Indy and `o2-desktop` checks:
@@ -93,7 +94,6 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The Origin tree has no display controller node and the Indy's comes from the `newport` feature, not from probing | approximation |
 | The Origin NVRAM's `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field and stay in RAM; the replan's file on the system partition is not built | not done |
 | The Indy stage keeps the clock fixed (no DS1386 read) | not done |
-| The O2's AIC-7880 runs the stock sequencer program except for the command phase when built with `aic-fifo-first` (what `o2-desktop` builds): the data FIFO is filled with the CDB before SCSIEN is set, the order the same firmware uses on AHC_SCB_BTT parts. QEMU's model refuses the stock order (`DFDAT mixed with SCSI data path`, reported to the O2 model session); the part does not need the change. Drop the feature when the model takes the stock order | approximation (emulator only) |
 | The AIC-7880 is started with no SEEPROM or BIOS settings: SCSI ID 7, termination on, 32 ms selection time-out (the part's default is 256 ms), asynchronous narrow transfers, no disconnect or tags | approximation |
 | The O2 stage hands NT 128 MiB (banks 0 and 1 of the eight programmed are not sized by probing) and the GBE's 4 MiB shadow, tiles and tile list at the top of it; the R5000's secondary cache has no node and no cache is initialised | approximation |
 | The O2 stage reads no calendar clock (the DS1685 is not touched) and assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |

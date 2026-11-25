@@ -54,3 +54,8 @@ functions.txt
   return-address captures at +0x10 of 0x30-byte dispatch entries, not functions; the fifth, 0x9f730, is outside
   the slice's blocks); and frame set-ups in the middle of an entry (each follows a lookup in the same entry, and
   no branch or call reaches it).
+
+  the memory pattern tests and their drivers rebuilt (pk_q: 0x0fed8, 0x10234, 0x103c0, 0x1088c, 0x10d78, 0x2ba34, 0x2be74, 0x47668), 258 of 258 rebuilt
+    requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+    stock captured again on QEMU e5dd758b28e (sha256 bf6b922f..., the same as the earlier captures)
+    first attempt, scans in Rust: diverged at ram record 4,804, the scans' stores of the access address through a register (divergences.d/q.txt)

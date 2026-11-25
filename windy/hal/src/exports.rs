@@ -744,9 +744,13 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Serialises the screen and serial channel B; a holder that never leaves (a bug check from an interrupt) is taken over.
+static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
 /// Text goes to Newport when the loader described one, and always to serial channel B.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     let mut h = Mmio;
     if let Some(state) = (*(&raw mut STATE)).as_mut() {
         if let Some(c) = state.console.as_mut() {
@@ -772,6 +776,7 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     let (cols, rows, c, r) = match st().console.as_ref() {
         Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
         None => (80, 25, 0, 0),
@@ -780,7 +785,12 @@ pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
+pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = st().console.as_mut() {
+        c.set_cursor(column, row);
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {

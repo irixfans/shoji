@@ -23,6 +23,7 @@ Each machine port lives in its own directory as its code lands:
 | `windo2` | O2 (IP32); [the PROM rebuild](windo2/prom/README.md) is under way |
 | `windy` | Indy and Indigo2 (IP24, IP22) |
 | `windigo` | Indigo (IP20) |
+| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64), from the visws effort |
 
 | Path | Holds |
 |---|---|
@@ -37,9 +38,9 @@ Each machine port lives in its own directory as its code lands:
 | `crates/gbe` | the O2 display's firmware data and the shadow-to-tile refresher, host-tested |
 | `crates/ntarc`, `ntarc` | the NT ARC stage: its logic (the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores), host-tested, and a front-end per machine that starts from a disk it reads itself ([README](ntarc/README.md)); `devarc` stays the bootstrap |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
-| `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport` and `rad4` carry their heads |
+| `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport`, `rad4` and `gbe` carry their heads |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
-| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd` and `macekbd` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser` and `ioc3net` ([README](drivers/README.md)) |
+| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd` and `macekbd` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net` and `macenet` ([README](drivers/README.md)) |
 
 ## Build and check
 

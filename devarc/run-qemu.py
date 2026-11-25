@@ -17,9 +17,19 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 "SECONDS@X+Y+W+H+SHA256:...": the event waits until that crop of the screen hashes to SHA256 (the digest
 `bootcheck hash` prints), at most until SECONDS-20 of the run, so a slow host does not miss its keys. With
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
+DEVARC_SEQ="DELAY:COMMAND|..." runs monitor commands one after another, each DELAY seconds after the one before finished
+(the first after the start), and a gate ("DELAY@X+Y+W+H+SHA256") holds a command until the screen matches as above; a
+`host FILE CMD ARGS...` command starts a host program with its output in FILE, so a script can follow the guest
+without guessing how slow the host is.
+DEVARC_SCRIPT="STEP|STEP|..." runs after the timed events: the steps `bootcheck proof` writes (see `run_script` in
+tools/bootcheck/bootcheck), which wait for screens, send keys, type text and save screendumps. If one never finishes the
+screen is saved in SERIAL.LOG.failed.ppm.
 """
 import hashlib
+import importlib.machinery
+import importlib.util
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -57,7 +67,7 @@ def crop_sha(path, x, y, w, h):
     return m.hexdigest()
 
 
-def wait_screen(mon, gate, deadline, tmp):
+def wait_screen(mon, board, gate, deadline, tmp):
     """Polls the screen until the gate's crop matches or the deadline passes."""
     x, y, w, h, sha = gate.split("+")
     while time.time() < deadline:
@@ -68,7 +78,37 @@ def wait_screen(mon, gate, deadline, tmp):
                 return
         except (OSError, ValueError, IndexError):
             pass
-        time.sleep(3)
+        idle(mon, board, 3)
+
+
+def bootcheck():
+    """tools/bootcheck/bootcheck as a module, for its script runner."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bootcheck", "bootcheck")
+    loader = importlib.machinery.SourceFileLoader("bootcheck", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("bootcheck", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class Console:
+    """The monitor as the script runner's keyboard and screen."""
+    ext = "ppm"
+    # QEMU key names for the characters a typed step may hold; letters and digits are their own names
+    NAMES = {" ": "spc", "\\": "backslash", ".": "dot", ",": "comma", "/": "slash", "-": "minus", ":": "shift-semicolon", "_": "shift-minus"}
+
+    def __init__(self, mon, gap):
+        self.mon, self.gap = mon, gap
+
+    def screen(self, path):
+        monitor(self.mon, "screendump " + path)
+
+    def key(self, name):
+        monitor(self.mon, "sendkey " + name)
+
+    def type(self, text):
+        for c in text:
+            self.key(self.NAMES.get(c, c))
+            time.sleep(self.gap)
 
 
 def switch_little(mon):
@@ -86,6 +126,17 @@ def switch_little(mon):
     else:
         raise SystemExit("run-qemu: the CPUs did not restart little-endian")
     monitor(mon, "cont")
+
+
+def idle(mon, board, seconds):
+    """Sleeps. On the Origin boards it also puts the processors back little-endian after a restart the guest asked for:
+    a Hub port reset brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code."""
+    end = time.time() + seconds
+    while end > time.time():
+        time.sleep(min(end - time.time(), 0.3))
+        if board in ("ip27", "ip35") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
+            print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
+            switch_little(mon)
 
 
 def main():
@@ -142,17 +193,18 @@ def main():
         if os.environ.get("DEVARC_SERIAL_B"):
             cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+        hosts = []
         try:
             if board in ("ip27", "ip35", "ip30"):
                 switch_little(mon)
             if send:
                 import socket
                 delay, text = send.split(":", 1)
-                time.sleep(float(delay))
+                idle(mon, board, float(delay))
                 c = socket.socket(socket.AF_UNIX)
                 c.connect(f"{d}/ser")
                 c.sendall(text.encode().decode("unicode_escape").encode())
-                time.sleep(max(secs - float(delay), 0))
+                idle(mon, board, max(secs - float(delay), 0))
             else:
                 # DEVARC_SHOTS="SECONDS:PATH,...": a screendump at each time; DEVARC_INPUT="SECONDS:HMP|...":
                 # monitor commands (sendkey, mouse_move) at each time; then the usual wait
@@ -168,18 +220,38 @@ def main():
                         events.append((at, hmp))
                 for at, hmp in sorted(events, key=lambda e: float(e[0].split("@")[0])):
                     at, _, gate = at.partition("@")
-                    time.sleep(max(float(at) - (time.time() - t0), 0))
+                    idle(mon, board, max(float(at) - (time.time() - t0), 0))
+                    if gate:
+                        wait_screen(mon, board, gate, t0 + secs - 20, f"{d}/gate.ppm")
+                    monitor(mon, hmp)
+                for step in os.environ.get("DEVARC_SEQ", "").split("|"):
+                    if not step:
+                        continue
+                    at, hmp = step.split(":", 1)
+                    at, _, gate = at.partition("@")
+                    time.sleep(float(at))
                     if gate:
                         wait_screen(mon, gate, t0 + secs - 20, f"{d}/gate.ppm")
-                    monitor(mon, hmp)
+                    if hmp.startswith("host "):
+                        out, cmd = hmp[5:].split(" ", 1)
+                        hosts.append(subprocess.Popen(shlex.split(cmd), stdin=subprocess.DEVNULL, stdout=open(out, "wb"),
+                                                      stderr=subprocess.STDOUT))
+                    else:
+                        monitor(mon, hmp)
+                if os.environ.get("DEVARC_SCRIPT"):
+                    bc = bootcheck()
+                    bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
                 stop = os.environ.get("DEVARC_STOP_AFTER")
-                time.sleep(float(stop) if stop else max(secs - (time.time() - t0), 0))
+                idle(mon, board, float(stop) if stop else max(secs - (time.time() - t0), 0))
             regs = monitor(mon, "info registers")
             for extra in os.environ.get("DEVARC_HMP", "").split(";"):
                 if extra:
                     regs += "\n== " + extra + "\n" + monitor(mon, extra)
             open(log + ".regs", "w").write(regs)
         finally:
+            for h in hosts:
+                if h.poll() is None:
+                    h.kill()
             p.kill()
             p.wait()
 

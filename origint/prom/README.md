@@ -56,9 +56,11 @@ comparison.
 | `pk_l` | `0x55590`-`0x57e78` |
 | `pk_m` | `0x57e78`-`0x595cc` |
 | `pk_n` | `0x595cc`-`0x5af80` |
+| `pk_p` | scattered helpers slice 2 runs (`0x2826c`-`0x28460`, `0x2a840`, `0x2af60`-`0x2afd4`, `0x3296c`, `0x37fe0`, `0x46a90`, `0x4d28c`, `0x4d61c`, `0x53698`-`0x53870`, `0x548b0`, `0x5a908`, and from slice 3 `0x03f58`, `0x3722c`, `0x39f0c`, `0x4791c`, `0x54888`, `0x54d54`, `0x54e84`) |
+| `pk_q` | the memory pattern tests and their drivers (`0x0fed8`, `0x10234`, `0x103c0`, `0x1088c`, `0x10d78`, `0x2ba34`, `0x2be74`, `0x47668`) |
 | `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
-The ranges are the functions stock executes from reset to the end of the banner line. A function is
+The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
 rebuilt whole, including paths that run never or only later.
 
 ## Status
@@ -67,6 +69,8 @@ rebuilt whole, including paths that run never or only later.
 (`python3 -I tools/modmap.py`): the hybrid image makes the same 264,171 compared requests and the same
 80 console bytes as stock on QEMU's `origin200` with one processor, and
 the same RAM stores apart from those through sp (a function's own frame) and the pointer stores `divergences.d/` declares.
+Slice 2 (to the end of the copy) has 258 executed functions, all rebuilt (the last eight, the memory pattern tests and the routines that drive them, are `pk_q`).
+Hand assembly stands where the timed waits need SGI's instruction count: `0x2826c`, `0x28290`, `0x2b948` and `0x5a908`.
 The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over. `ip27prom.code.json` (the sgi-prom code file,
 `promkit code`) and `modules.json` (`tools/modmap.py --json`) describe the functions and packages.
 

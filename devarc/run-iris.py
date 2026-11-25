@@ -20,7 +20,12 @@ driven by the clock. DEVARC_DISK names a raw disk
 attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes.
 DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
+DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
+tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
+branch spike/indy-ps2-tab for Tab. If a step never finishes the screen is saved in SERIAL.LOG.failed.png.
 """
+import importlib.machinery
+import importlib.util
 import os
 import json
 import socket
@@ -62,6 +67,43 @@ def ci_call(path, req):
     c.connect(path)
     c.sendall(json.dumps(req).encode() + b"\n")
     return c.makefile().readline().strip()
+
+
+def bootcheck():
+    """tools/bootcheck/bootcheck as a module, for its script runner."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bootcheck", "bootcheck")
+    loader = importlib.machinery.SourceFileLoader("bootcheck", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("bootcheck", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class Console:
+    """The monitor as the script runner's keyboard and screen."""
+    ext = "png"
+    KEYS = {"ctrl-esc": ["ps2 key ctrl down", "ps2 esc", "ps2 key ctrl up"], "esc": ["ps2 esc"], "ret": ["ps2 enter"],
+            "ctrl-tab": ["ps2 key ctrl down", "ps2 key tab down", "ps2 key tab up", "ps2 key ctrl up"]}
+
+    def __init__(self, m, d):
+        self.m, self.d = m, d
+
+    def cmd(self, c):
+        self.m.sendall(c.encode() + b"\n")
+        time.sleep(1)
+        try:
+            return self.m.recv(1 << 20)
+        except OSError:
+            return b""
+
+    def screen(self, path):
+        ci_call(f"{self.d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(path)}})
+
+    def key(self, name):
+        for c in self.KEYS.get(name) or [f"ps2 type {name}"]:
+            self.cmd(c)
+
+    def type(self, text):
+        self.cmd(f"ps2 type {text}")
 
 
 def main():
@@ -144,6 +186,9 @@ def main():
                         text += m.recv(1 << 20)
                     except OSError:
                         pass
+                if os.environ.get("DEVARC_SCRIPT"):
+                    bc = bootcheck()
+                    bc.run_script(os.environ["DEVARC_SCRIPT"], Console(m, d), end, log + ".failed.png")
                 open(log + ".mon", "wb").write(text)
                 until = os.environ.get("DEVARC_UNTIL", "").encode()
                 # the log file is the record: the socket may have been dropped while nobody read it

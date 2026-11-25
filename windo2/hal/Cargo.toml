@@ -10,6 +10,8 @@ wide-native = ["crime/wide-native"]
 tick-log = []
 # one line on UART 1 per traced HAL call
 trace = []
+# Bug-check when a video driver takes the display, to see the STOP screen. Off in every shipped build.
+stop-test = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
@@ -18,6 +20,7 @@ mips-cpu = { path = "../../crates/mips-cpu" }
 crime = { path = "../../crates/crime" }
 mace = { path = "../../crates/mace" }
 gbe = { path = "../../crates/gbe" }
+hal-display = { path = "../../crates/hal-display" }
 
 [dev-dependencies]
 mmio = { path = "../../crates/mmio", default-features = false, features = ["rec"] }

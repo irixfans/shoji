@@ -7,7 +7,7 @@ use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
-use crate::{clock, console, dma, entry, irq, reset, rtc};
+use crate::{bootvars, clock, console, dma, entry, irq, reset, rtc};
 use hal_display::{font, loader, Console};
 use hal_display::linear::Linear;
 use mips_cpu::wired;
@@ -340,8 +340,14 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
     TRUE
 }
 
+/// No ISA bus, so no AT disk ports: their translation fails and the `atdisk.sys` that `setupldr` always loads would
+/// store through a NULL base. Claimed addresses make it skip its default probe.
 #[no_mangle]
-pub unsafe extern "C" fn HalReportResourceUsage() {}
+pub unsafe extern "C" fn HalReportResourceUsage() {
+    let info = IoGetConfigurationInformation();
+    (*info).AtDiskPrimaryAddressClaimed = TRUE;
+    (*info).AtDiskSecondaryAddressClaimed = TRUE;
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalProcessorIdle() {
@@ -471,12 +477,50 @@ pub unsafe extern "C" fn HalFlushCommonBuffer() -> u8 {
     TRUE
 }
 
-static mut ADAPTER: dma::Adapter = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: 0 };
-/// What a `MapRegisterBase` points at: nothing is mapped, but drivers test it for non-NULL.
-static mut MAP_REGISTER_BASE: u32 = 0;
+const ADAPTERS: usize = 16;
+static mut ADAPTER_POOL: [dma::Adapter; ADAPTERS] = [const { dma::Adapter { magic: 0, map_registers: 0, held: (0, 0) } }; ADAPTERS];
+/// The map registers (translation entries) and the requests waiting for them, under one lock.
+static mut REGISTERS: dma::Registers<Waiter> = dma::Registers::new();
+static mut MAP_LOCK: u32 = 0;
 
-/// Only bus masters exist on this machine: slave DMA has no controller. A scatter/gather master
-/// gets the one adapter.
+/// A request waiting for map registers.
+#[derive(Clone, Copy)]
+struct Waiter {
+    adapter: *mut dma::Adapter,
+    wcb: *mut _WAIT_CONTEXT_BLOCK,
+    registers: u32,
+    routine: PDRIVER_CONTROL,
+}
+
+/// `IO_ALLOCATION_ACTION`: what a driver's routine says to do with the channel and registers it ran with
+/// (`DeallocateObjectKeepRegisters`, 3, keeps them for `IoFreeMapRegisters`).
+const KEEP_OBJECT: i32 = 1;
+const DEALLOCATE_OBJECT: i32 = 2;
+
+fn widgets() -> (u8, u8) {
+    let p = &st().platform;
+    (p.bridge_widget, p.hub_widget)
+}
+
+/// Runs `f` with the registers locked. The driver routines are never called under the lock.
+unsafe fn locked<R>(f: impl FnOnce(&mut dma::Registers<Waiter>) -> R) -> R {
+    let mut old = 0u8;
+    KeAcquireSpinLock(&raw mut MAP_LOCK, &mut old);
+    let r = f(&mut *(&raw mut REGISTERS));
+    KeReleaseSpinLock(&raw mut MAP_LOCK, old);
+    r
+}
+
+/// A `MapRegisterBase` is the first entry plus one, so it is never NULL.
+fn base_token(first: u32) -> *mut c_void {
+    (first as usize + 1) as *mut c_void
+}
+fn token_base(t: *mut c_void) -> Option<u32> {
+    (t as usize).checked_sub(1).map(|v| v as u32)
+}
+
+/// Only bus masters exist on this machine: slave DMA has no controller. The adapter reports no more
+/// map registers than one request may hold, so a driver limits its transfers to what the table can map.
 #[no_mangle]
 pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_registers: *mut u32) -> *mut c_void {
     let d = &*desc;
@@ -484,28 +528,74 @@ pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_regis
     if d.Master == 0 {
         return core::ptr::null_mut();
     }
-    let n = dma::map_registers(d.MaximumLength);
+    let n = dma::map_registers(d.MaximumLength).min(dma::MAX_REQUEST);
     *map_registers = n;
-    (*(&raw mut ADAPTER)).map_registers = n;
-    (&raw mut ADAPTER).cast()
+    let pool = &mut *(&raw mut ADAPTER_POOL);
+    match pool.iter_mut().find(|a| a.magic == 0) {
+        Some(a) => {
+            *a = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: n, held: (0, 0) };
+            (a as *mut dma::Adapter).cast()
+        }
+        None => core::ptr::null_mut(),
+    }
 }
 
-/// With no map registers there is nothing to wait for: the driver's routine runs at once, with
-/// the device, IRP and context the kernel left in the wait context block.
+/// Calls the driver's routine with `first` entries as its map registers and acts on its answer.
+unsafe fn run_request(adapter: *mut dma::Adapter, wcb: *mut _WAIT_CONTEXT_BLOCK, registers: u32, first: u32, routine: PDRIVER_CONTROL) {
+    let Some(f) = routine else { return };
+    let w = &*wcb;
+    let action = f(w.DeviceObject.cast(), w.CurrentIrp.cast(), base_token(first), w.DeviceContext) as i32;
+    trace!("HAL: channel registers {}+{} action {}\n", first, registers, action);
+    match action {
+        KEEP_OBJECT => (*adapter).held = (first, registers),
+        DEALLOCATE_OBJECT => free_registers(first, registers),
+        _ => {}
+    }
+}
+
+/// Gives `registers` entries back (clearing them) and starts the oldest waiting requests that now fit.
+unsafe fn free_registers(first: u32, registers: u32) {
+    trace!("HAL: free registers {}+{}\n", first, registers);
+    let (bridge_widget, _) = widgets();
+    dma::clear_entries(&mut Mmio, bridge_widget, first, registers);
+    locked(|r| r.free(first, registers));
+    while let Some((w, at)) = locked(|r| r.next_ready(|w| w.registers)) {
+        run_request(w.adapter, w.wcb, w.registers, at, w.routine);
+    }
+}
+
+/// The routine runs at once if the table has a run of `registers` free entries and no earlier request
+/// is waiting, and otherwise when earlier requests give theirs back.
 #[no_mangle]
-pub unsafe extern "C" fn HalAllocateAdapterChannel(_adapter: *mut c_void, wcb: *mut _WAIT_CONTEXT_BLOCK, _registers: u32, routine: PDRIVER_CONTROL) -> i32 {
-    if let Some(f) = routine {
-        let w = &*wcb;
-        f(w.DeviceObject.cast(), w.CurrentIrp.cast(), (&raw mut MAP_REGISTER_BASE).cast(), w.DeviceContext);
+pub unsafe extern "C" fn HalAllocateAdapterChannel(adapter: *mut c_void, wcb: *mut _WAIT_CONTEXT_BLOCK, registers: u32, routine: PDRIVER_CONTROL) -> i32 {
+    let adapter = adapter.cast::<dma::Adapter>();
+    if registers > bridge::ATE_ENTRIES {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    match locked(|r| r.request(registers, Waiter { adapter, wcb, registers, routine })) {
+        dma::Request::Granted(first) => run_request(adapter, wcb, registers, first, routine),
+        dma::Request::Queued => {}
+        dma::Request::Full => return STATUS_INSUFFICIENT_RESOURCES,
     }
     STATUS_SUCCESS
 }
 
+/// Frees what a `KeepObject` routine held.
 #[no_mangle]
-pub unsafe extern "C" fn IoFreeAdapterChannel(_adapter: *mut c_void) {}
+pub unsafe extern "C" fn IoFreeAdapterChannel(adapter: *mut c_void) {
+    let a = &mut *adapter.cast::<dma::Adapter>();
+    let (first, n) = core::mem::replace(&mut a.held, (0, 0));
+    if n != 0 {
+        free_registers(first, n);
+    }
+}
 
 #[no_mangle]
-pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c_void, _registers: u32) {}
+pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, base: *mut c_void, registers: u32) {
+    if let Some(first) = token_base(base) {
+        free_registers(first, registers);
+    }
+}
 
 /// A coherent machine has nothing to flush when a transfer ends.
 #[no_mangle]
@@ -513,19 +603,24 @@ pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, _mdl: *mut
     TRUE
 }
 
-/// The physical run at `va`, as the Bridge's bus address, and its length in `*length`. A run
-/// outside the direct map cannot be reached by the device: stop rather than hand out a bad address.
+/// The bus address of the run at `va` and its length in `*length`: through the direct map when the
+/// pages are in it, otherwise through the request's translation entries, which also join scattered
+/// pages into one run. A run nothing reaches stops the machine rather than hand out a bad address.
 #[no_mangle]
-pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
+pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
     let reg = st().direct_map;
-    trace!("HAL: map transfer va {:#x} len {}\n", va as usize, *length);
+    trace!("HAL: map transfer va {:#x} len {} base {:#x}\n", va as usize, *length, base as usize);
+    let first = token_base(base).filter(|&f| f < bridge::ATE_ENTRIES);
+    let entries = first.map_or(0, |f| bridge::ATE_ENTRIES - f);
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
-    match dma::map_run(&view, va as u32, *length).and_then(|(p, n)| dma::logical(p, reg).map(|l| (l, n))) {
-        Some((logical, n)) => {
-            *length = n;
-            out.QuadPart = logical as i64;
+    match dma::map(&view, va as u32, *length, reg, first.unwrap_or(0), entries) {
+        Some(got) => {
+            let (bridge_widget, hub_widget) = widgets();
+            dma::write_entries(&mut Mmio, bridge_widget, hub_widget, &view, &got);
+            *length = got.len;
+            out.QuadPart = got.pci as i64;
         }
         None => bug_check(init::HAL_BUGCHECK, init::WHY_DMA_RANGE, va as u32, *length, 0),
     }
@@ -791,19 +886,26 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     TRUE
 }
 
-// ---- boot variables: not built (the PROM's checksum rule is unread), reported as absent ----
+// ---- boot variables: the PROM's environment in the NVRAM ----
 
-const ENOENT: u32 = 14;
-const EIO: u32 = 8;
+/// The RAM copy: names the PROM keeps no field for, and the working set of a get or set.
+static mut BOOT_ENV: ntarc::env::Env = ntarc::env::Env::new();
 
 #[no_mangle]
-pub unsafe extern "C" fn HalGetEnvironmentVariable(_name: *const u8, _length: u16, _buffer: *mut u8) -> u32 {
-    ENOENT
+pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
+    let Some(bar0) = st().ioc3_bar else { return bootvars::ENOENT };
+    let out = core::slice::from_raw_parts_mut(buffer, length as usize);
+    let r = at_high(|| bootvars::get(&mut Mmio, bar0 + rtc::NVRAM, &mut *(&raw mut BOOT_ENV), cstr(name), out));
+    trace!("HAL: get variable {:?} -> {}\n", core::str::from_utf8(cstr(name)), r);
+    r
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetEnvironmentVariable(_name: *const u8, _value: *const u8) -> u32 {
-    EIO
+pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
+    let Some(bar0) = st().ioc3_bar else { return bootvars::EIO };
+    let r = at_high(|| bootvars::set(&mut Mmio, bar0 + rtc::NVRAM, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
+    trace!("HAL: set variable {:?} = {:?} -> {}\n", core::str::from_utf8(cstr(name)), core::str::from_utf8(cstr(value)), r);
+    r
 }
 
 // ---- restart, display, debugger port ----
@@ -837,9 +939,13 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Serialises the screen and the UART between processors; a stopped holder is taken over after a bounded wait.
+static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
 /// Text goes to the head the loader described, if any, and always to the UART.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     if let Some(state) = (*(&raw mut STATE)).as_mut() {
         if let Some(c) = state.screen.as_mut() {
             if !state.hal_owns_display {
@@ -861,6 +967,7 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     let (cols, rows, c, r) = match state_opt().and_then(|s| s.screen.as_ref()) {
         Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
         None => (80, 25, 0, 0),
@@ -869,7 +976,12 @@ pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
+pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = state_opt().and_then(|s| s.screen.as_mut()) {
+        c.set_cursor(column, row);
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {

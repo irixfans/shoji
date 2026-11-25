@@ -85,20 +85,58 @@ pub struct Extent {
     pub len: u64,
 }
 
-/// ARC `partition(n)` on an MBR disk: the four primary entries in table order. Empty slots are
-/// `None`. Extended partitions are not followed.
-pub fn mbr_partitions(d: &mut dyn Disk, scratch: &mut [u8; MAX_SECTOR]) -> Result<[Option<Extent>; 4], u32> {
+/// The most partitions `mbr_partitions` reports: four primaries at most, and logical drives after them.
+pub const MAX_PARTITIONS: usize = 8;
+
+fn extended(typ: u8) -> bool {
+    matches!(typ, 0x05 | 0x0f | 0x85)
+}
+
+/// ARC `partition(n)` on an MBR disk, numbered as NT numbers them: the primary partitions in table order, then the
+/// logical drives of the first extended partition in chain order. The extended partition itself is not one. Empty
+/// slots are `None`.
+pub fn mbr_partitions(d: &mut dyn Disk, scratch: &mut [u8; MAX_SECTOR]) -> Result<[Option<Extent>; MAX_PARTITIONS], u32> {
+    let mut out = [None; MAX_PARTITIONS];
     let mut mbr = [0u8; 512];
     if read_bytes(d, 0, &mut mbr, scratch)? != 512 || mbr[510] != 0x55 || mbr[511] != 0xaa {
-        return Ok([None; 4]);
+        return Ok(out);
     }
-    let mut out = [None; 4];
-    for (i, o) in out.iter_mut().enumerate() {
-        let e = &mbr[446 + 16 * i..462 + 16 * i];
-        let (start, len) = (u32::from_le_bytes([e[8], e[9], e[10], e[11]]), u32::from_le_bytes([e[12], e[13], e[14], e[15]]));
-        if e[4] != 0 && len != 0 {
-            *o = Some(Extent { start: u64::from(start) * 512, len: u64::from(len) * 512 });
+    let entry = |sec: &[u8; 512], i: usize| {
+        let e = &sec[446 + 16 * i..462 + 16 * i];
+        (e[4], u64::from(u32::from_le_bytes([e[8], e[9], e[10], e[11]])), u64::from(u32::from_le_bytes([e[12], e[13], e[14], e[15]])))
+    };
+    let (mut n, mut ext) = (0, None);
+    for i in 0..4 {
+        let (typ, start, len) = entry(&mbr, i);
+        if typ == 0 || len == 0 {
+            continue;
         }
+        if extended(typ) {
+            ext = ext.or(Some(start));
+        } else {
+            out[n] = Some(Extent { start: start * 512, len: len * 512 });
+            n += 1;
+        }
+    }
+    // each extended boot record holds one logical drive (relative to itself) and the link to the next (relative to the
+    // extended partition's start)
+    let Some(ext) = ext else { return Ok(out) };
+    let mut ebr = ext;
+    while n < MAX_PARTITIONS {
+        let mut sec = [0u8; 512];
+        if read_bytes(d, ebr * 512, &mut sec, scratch)? != 512 || sec[510] != 0x55 || sec[511] != 0xaa {
+            break;
+        }
+        let (typ, start, len) = entry(&sec, 0);
+        if typ != 0 && len != 0 {
+            out[n] = Some(Extent { start: (ebr + start) * 512, len: len * 512 });
+            n += 1;
+        }
+        let (typ, next, _) = entry(&sec, 1);
+        if !extended(typ) || next == 0 {
+            break;
+        }
+        ebr = ext + next;
     }
     Ok(out)
 }

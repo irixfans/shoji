@@ -7,10 +7,7 @@ use core::ptr::{read_volatile, write_volatile};
 use ntarc::disk::Disk;
 use ntarc::status::*;
 
-use crate::aic7880_seq::{SEQ, SEQ_FIFO_FIRST};
-
-/// QEMU's model refuses the stock command phase, which fills the data FIFO after SCSIEN is set.
-const PROGRAM: &[u32] = if cfg!(feature = "aic-fifo-first") { &SEQ_FIFO_FIRST } else { &SEQ };
+use crate::aic7880_seq::SEQ;
 
 // registers (aic7xxx.reg)
 const SCSISEQ: u32 = 0x00;
@@ -300,7 +297,7 @@ impl Aic {
         self.w(SEQCTL, PERRORDIS | FAILDIS | FASTMODE | LOADRAM);
         self.w(SEQADDR0, 0);
         self.w(SEQADDR1, 0);
-        for ins in PROGRAM {
+        for ins in &SEQ {
             for b in ins.to_le_bytes() {
                 self.w(SEQRAM, u32::from(b));
             }

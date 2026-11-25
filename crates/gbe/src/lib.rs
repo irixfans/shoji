@@ -2,6 +2,8 @@
 //! configuration tree and the copy of a linear shadow frame into GBE's 64 KiB tiles.
 #![no_std]
 
+pub mod display;
+
 /// Pixel order inside one GBE fetch (unknown on hardware).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PixelOrder {
@@ -48,7 +50,11 @@ fn word(b: &[u8], i: usize) -> u32 {
 /// Find the first version 1 display block in the full resource descriptor the video port hands
 /// over. Anything malformed stops the walk.
 pub fn parse(full: &[u8]) -> Option<Config> {
-    let list = full.get(FULL_PREFIX..)?;
+    parse_list(full.get(FULL_PREFIX..)?)
+}
+
+/// The same for the bare resource list, as the configuration tree's node holds it (what the HAL reads from the loader).
+pub fn parse_list(list: &[u8]) -> Option<Config> {
     let count = u32::from_le_bytes(list.get(4..8)?.try_into().ok()?) as usize;
     let mut at = HEADER;
     for _ in 0..count {

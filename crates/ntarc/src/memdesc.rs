@@ -41,8 +41,9 @@ impl MemMap {
     }
 
     /// Rebuild: `fixed` is `(first page, end page, type)`; `loaded` the pages a program was loaded
-    /// into, which carve out of free memory.
-    pub fn rebuild(&mut self, ram_pages: u32, fixed: &[(u32, u32, u32)], loaded: Option<(u32, u32)>) {
+    /// into, which carve out of free memory; `extra` is `(first page, pages)` of RAM far above the
+    /// rest (another node's), all free.
+    pub fn rebuild(&mut self, ram_pages: u32, fixed: &[(u32, u32, u32)], loaded: Option<(u32, u32)>, extra: (u32, u32)) {
         self.n = 0;
         let end = ram_pages.min(RAM_CAP_PAGES);
         let mut at = 0;
@@ -55,6 +56,9 @@ impl MemMap {
         }
         if end > at {
             self.free(at, end, loaded);
+        }
+        if extra.1 > 0 && extra.0 >= end {
+            self.push(FREE_MEMORY, extra.0, extra.0 + extra.1);
         }
     }
 
@@ -110,7 +114,7 @@ mod tests {
     #[test]
     fn gaps_are_free_memory_in_arc_numbers() {
         let mut m = MemMap::new();
-        m.rebuild(0x8000, FIXED, None);
+        m.rebuild(0x8000, FIXED, None, (0, 0));
         assert_eq!(m.list()[3], Desc { typ: FREE_MEMORY, base: 0x60, pages: 0x7f00 - 0x60 });
         assert_eq!(m.list()[4].typ, FIRMWARE_PERMANENT);
     }
@@ -118,7 +122,7 @@ mod tests {
     #[test]
     fn a_loaded_program_splits_the_free_block() {
         let mut m = MemMap::new();
-        m.rebuild(0x8000, FIXED, Some((0x600, 0x700)));
+        m.rebuild(0x8000, FIXED, Some((0x600, 0x700)), (0, 0));
         let t: [u32; 7] = core::array::from_fn(|i| m.list()[i].typ);
         assert_eq!(t, [0, 1, 5, 2, 4, 2, 6]);
         assert_eq!(m.list()[4], Desc { typ: LOADED_PROGRAM, base: 0x600, pages: 0x100 });
@@ -127,14 +131,24 @@ mod tests {
     #[test]
     fn ram_past_256_mib_is_not_offered() {
         let mut m = MemMap::new();
-        m.rebuild(0x10_0000, &FIXED[..3], None);
+        m.rebuild(0x10_0000, &FIXED[..3], None, (0, 0));
         assert_eq!(m.list().last().unwrap().base + m.list().last().unwrap().pages, RAM_CAP_PAGES);
+    }
+
+    #[test]
+    fn another_nodes_ram_is_free_memory_after_the_first_nodes() {
+        let mut m = MemMap::new();
+        m.rebuild(0x8000, FIXED, None, (0x10_0000, 0x8000));
+        assert_eq!(*m.list().last().unwrap(), Desc { typ: FREE_MEMORY, base: 0x10_0000, pages: 0x8000 });
+        assert_eq!(m.list().len(), 6);
+        m.rebuild(0x8000, FIXED, None, (0x4000, 0x8000));
+        assert_eq!(m.list().len(), 5, "a block that overlaps the first is not offered");
     }
 
     #[test]
     fn next_walks_the_list_and_refuses_a_foreign_pointer() {
         let mut m = MemMap::new();
-        m.rebuild(0x8000, FIXED, None);
+        m.rebuild(0x8000, FIXED, None, (0, 0));
         m.link(0x8000_2000);
         let a = m.next(0);
         assert_eq!(a, m.base);

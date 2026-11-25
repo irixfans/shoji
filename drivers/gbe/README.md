@@ -12,6 +12,10 @@ private copy. Each tick scans up to 16 bands and copies at most 4 changed bands 
 mode, the one the firmware left running, at 8 bits a pixel. It sets the window mode to 8-bit colour index and loads the
 colour map; it does not program the timing or the pixel clock.
 
+`HwResetHw` is the HAL's hand-over for a bug check: it stops the refresher, without a lock or a wait, so the HAL's STOP text (drawn into
+the tiles by the `gbe` crate's `display` head, which also reloads the two colours it uses) is not overwritten by a stale shadow. It
+has no other effect; the head repaints the whole screen.
+
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh

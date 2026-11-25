@@ -1,0 +1,42 @@
+Slice 3: from the end of the copy to the DONE after "Discovering local IO", on QEMU origin200 with one processor.
+
+Inputs
+  PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
+  QEMU            sgi-origami e5dd758b28e, build-fast
+  Launcher         the pc-trace dev mode of an earlier change (head 52f0093bc28) merged onto main f630f380154 (merge
+                  f4426df3b07), in a private worktree
+  Stop text       'Discovering local IO ......................\t\tDONE' (s3.env)
+  Cap             20,000,000 records; the stop fires at record 9,500,473
+
+Stock captures (two runs with the same settings, byte compared; no RAM stores)
+  stock-a, stock-b  trace.jsonl identical (cmp exit 0), sha256 b02ef546fe102a75... (first 16 digits)
+  records           9,500,473; 495,872,141 instructions
+  console bytes     251 (the UART transmit writes in the trace)
+
+RAM stores
+  Not compared past the copy. With them the trace reaches only 219 million of the 496 million instructions in 40,000,000
+  records (6 GB): the second memory test (the four pattern tests at 0x0fed8, 0x10234, 0x103c0 and 0x1088c) alone makes
+  hundreds of thousands of stores per call. The per-instruction store check of slice 2 stands for the code it covers.
+
+Trials (RAM=0)
+  the 250 rebuilt functions of the tree this file lands with (pk_p included)
+    requests: identical, 5829912; console: identical, 251 bytes
+  the same, with fn_4d61c adding 200,000 to the deadline instead of 250,000
+    diverges at request 5,827,954 once the deadline passes a second time (the UART status read the link check makes
+    comes 25 million instructions after the last, not 31); slice 2 never passes it twice, so it cannot see this
+  the same, with pre_copy.txt as slice 2 left it
+    diverges at request 5,827,954: fn_3da74 sat in the flash tail above the copy end and ran after the copy, so the
+    PROM executed zeros and took an exception. tools/precopy.py over the slice-3 capture moves 19 functions out of
+    the pre-copy list
+
+  seven more leaf routines (pk_p: 0x03f58, 0x3722c, 0x39f0c, 0x4791c, 0x54888, 0x54d54, 0x54e84), 257 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records,
+    200 bytes, both RAM copies equal the image)
+
+  the eight memory pattern tests and drivers (pk_q), 265 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again as above)
+    first attempt, scans in Rust: diverges at request 499,349, a timed wait of 1,170 ticks where stock's is 1,717; the scans are assembly at
+    SGI's instruction count per iteration now
+
+Coverage (executed.d/s3.txt, cumulative from reset)
+  4,128 blocks; 336 functions executed; 265 rebuilt, 71 not (python3 -I tools/modmap.py --unrebuilt s3).

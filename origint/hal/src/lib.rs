@@ -15,6 +15,7 @@ pub mod dma;
 pub mod fault;
 pub mod console;
 pub mod rtc;
+pub mod bootvars;
 pub mod reset;
 pub mod banner;
 pub mod init;

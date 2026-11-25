@@ -162,6 +162,39 @@ pub fn mkdisk(vols: &[&[u8]]) -> Vec<u8> {
     d
 }
 
+/// An MBR disk as `arcinst` leaves one: a primary partition, then an extended partition whose logical drives sit behind a chain
+/// of extended boot records (each drive 64 sectors after its record, the next record after the drive).
+pub fn mkdisk_ext(primary: &[u8], logicals: &[&[u8]]) -> Vec<u8> {
+    let sectors = |v: &[u8]| (v.len() / 512) as u32;
+    let ext = (64 + sectors(primary)).div_ceil(64) * 64;
+    let mut at = ext;
+    let mut recs = Vec::new();
+    for v in logicals {
+        recs.push((at, 64 + sectors(v)));
+        at = (at + 64 + sectors(v)).div_ceil(64) * 64;
+    }
+    let mut d = std::vec![0u8; at as usize * 512];
+    let put = |d: &mut Vec<u8>, sec: u32, i: usize, typ: u8, start: u32, n: u32| {
+        let o = sec as usize * 512 + 446 + 16 * i;
+        d[o + 4] = typ;
+        d[o + 8..][..4].copy_from_slice(&start.to_le_bytes());
+        d[o + 12..][..4].copy_from_slice(&n.to_le_bytes());
+        d[sec as usize * 512 + 510] = 0x55;
+        d[sec as usize * 512 + 511] = 0xaa;
+    };
+    put(&mut d, 0, 0, 6, 64, sectors(primary));
+    d[64 * 512..][..primary.len()].copy_from_slice(primary);
+    put(&mut d, 0, 1, 5, ext, at - ext);
+    for (k, ((rec, _), v)) in recs.iter().zip(logicals).enumerate() {
+        put(&mut d, *rec, 0, 6, 64, sectors(v));
+        d[(*rec as usize + 64) * 512..][..v.len()].copy_from_slice(v);
+        if let Some((next, _)) = recs.get(k + 1) {
+            put(&mut d, *rec, 1, 5, next - ext, 0);
+        }
+    }
+    d
+}
+
 /// A level-1 ISO 9660 image with the given files, each under its directories.
 pub fn mkiso(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut v = std::vec![0u8; 40 * 2048];

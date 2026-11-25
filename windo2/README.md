@@ -6,7 +6,7 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 | Crate | What |
 |---|---|
 | `o2hw` | The hardware backend: device access through KSEG1 and the R5000's CACHE, coprocessor 0 and TLB operations. The chips are in `crates/crime` (with the CRIME and MACE byte-order rule) and `crates/mace`; host tests run over `mmio`'s recorder |
-| `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports |
+| `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports. `HalDisplayString` also draws the blue boot text on the GBE ([design](../docs/designs/hal-boot-display.md)); `FEATURES=stop-test` bug-checks 15 s of clock ticks after a video driver takes the display, for a STOP screen dump (off in every shipped build) |
 | `video` | `gbe.sys`, the VideoPort miniport for GBE under stock `videoprt.sys` and `framebuf.dll` |
 | `smoke` | A driver that checks the generated function table by unwinding an exception through it |
 

@@ -16,6 +16,10 @@ version = "0.0.0"
 [[package]]
 name = "gbe"
 version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
+]
 
 [[package]]
 name = "hal"
@@ -24,6 +28,7 @@ dependencies = [
  "crime",
  "gbe",
  "hal-common",
+ "hal-display",
  "mace",
  "mips-cpu",
  "mmio",
@@ -32,6 +37,10 @@ dependencies = [
 
 [[package]]
 name = "hal-common"
+version = "0.0.0"
+
+[[package]]
+name = "hal-display"
 version = "0.0.0"
 
 [[package]]

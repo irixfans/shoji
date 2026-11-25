@@ -83,7 +83,7 @@ const SUBSETS: &[Subset] = &[
             "_?KTRAP_FRAME", "_?DRIVE_LAYOUT_INFORMATION", "_?DEVICE_DESCRIPTION", "_?INTERFACE_TYPE",
             "_?BUS_DATA_TYPE", "_?CM_RESOURCE_LIST", "_?PCI_COMMON_CONFIG", "_?HAL_DISPATCH",
             "KeRegisterBugCheckCallback", "MmMapIoSpace", "ExAllocatePool", "ExFreePool",
-            "MmGetPhysicalAddress",
+            "MmGetPhysicalAddress", "IoGetConfigurationInformation", "_?IO_CONFIGURATION_INFORMATION",
         ],
         image: "ntoskrnl.exe",
     },

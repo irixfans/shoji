@@ -5,6 +5,7 @@ use crate::nt::*;
 use crate::{banner, bus, clock, dma, env, irq, kd, pci, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
+use hal_display::{font, loader, Console};
 use mips_cpu::Cp0;
 use mmio::Io;
 use o2hw::Mmio;
@@ -49,6 +50,36 @@ fn geometry() -> Geometry {
 use crate::isr::{self, ENABLES, PERF, COUNT_RATE, CLOCK_INTERVAL};
 static mut RESET_DISPLAY: *mut c_void = core::ptr::null_mut();
 
+type Screen = Console<'static, gbe::display::Display<Mmio>>;
+/// The boot text on the GBE, when the loader's tree describes it and gives a font.
+static mut SCREEN: Option<Screen> = None;
+/// False while a video driver has the display; the next text takes it back.
+static mut HAL_OWNS_DISPLAY: bool = true;
+/// The font's glyph rows and the console's character cells, in bss rather than on the kernel stack.
+static mut GLYPHS: font::Rows = [[0; 16]; 256];
+static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
+/// Serialises the screen and the serial port; a holder that never leaves (a bug check from an interrupt) is taken over.
+static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
+/// The boot text head the loader's display controller names, when it is the GBE and the loader gave a font.
+unsafe fn open_screen(block: u32) -> Option<Screen> {
+    let mem = |a: u32| *(a as *const u8);
+    let (mut ident, mut data) = ([0u8; 32], [0u8; 128]);
+    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut data)?;
+    if &ident[..i] != gbe::display::IDENTIFIER.as_bytes() {
+        return None;
+    }
+    let head = gbe::display::Display::new(Mmio, gbe::parse_list(&data[..n])?)?;
+    let at = loader::font_address(&mem, block);
+    if at == 0 {
+        return None;
+    }
+    // the resource's own size field, capped
+    let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    Console::new(head, font, &mut *(&raw mut CELLS)).ok()
+}
+
 /// Runs `f` at HIGH_LEVEL: the register sequences below must not be interleaved with interrupts.
 fn at_high<R>(f: impl FnOnce() -> R) -> R {
     unsafe {
@@ -62,7 +93,7 @@ fn at_high<R>(f: impl FnOnce() -> R) -> R {
 // ---- start up ----
 
 #[no_mangle]
-pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -> u8 {
+pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) -> u8 {
     if phase != 0 {
         isr::arm_clock();
         trace!("phase 1");
@@ -87,7 +118,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, _loader_block: *mut c_void) -
     p.StallScaleFactor = clock::stall_scale(rate);
     let crime = crime::id(&mut b);
     let mace = mace::pci::revision(&mut b);
-    for &c in banner::banner(crime, mace, rate, count_ticks, timer_ticks).as_bytes() {
+    SCREEN = open_screen(loader_block as u32);
+    let line = banner::banner(crime, mace, rate, count_ticks, timer_ticks);
+    if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
+        c.write(line.as_bytes());
+    }
+    for &c in line.as_bytes() {
         kd::put_byte(&mut b, c);
     }
     COUNT_RATE = if rate == 0 { clock::NOMINAL_COUNT_HZ } else { rate };
@@ -586,8 +622,22 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Text goes to the GBE when the loader described it, and always to the serial port.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
+        if !HAL_OWNS_DISPLAY {
+            HAL_OWNS_DISPLAY = true;
+            if !RESET_DISPLAY.is_null() {
+                let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(RESET_DISPLAY);
+                let (cols, rows) = c.size();
+                reset(cols, rows);
+            }
+            let _ = c.reclaim();
+        }
+        c.write(cstr(s));
+    }
     let mut b = Mmio;
     for &c in cstr(s) {
         if c == b'\n' {
@@ -599,18 +649,31 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
-    *w = 80;
-    *h = 25;
-    *col = 0;
-    *row = 0;
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    let (cols, rows, c, r) = match (*(&raw const SCREEN)).as_ref() {
+        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        None => (80, 25, 0, 0),
+    };
+    (*w, *h, *col, *row) = (cols, rows, c, r);
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
+pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
+        c.set_cursor(column, row);
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     RESET_DISPLAY = reset;
+    HAL_OWNS_DISPLAY = false;
+    // not at once: the kernel should have the video driver running when the STOP comes
+    #[cfg(feature = "stop-test")]
+    {
+        crate::isr::STOP_TICKS = 1;
+    }
 }
 
 #[no_mangle]

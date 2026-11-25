@@ -18,9 +18,6 @@ o2 = []
 ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio"]
 # With ip22: a display controller node for the Newport the iris run has (not headless).
 newport = ["dep:newport"]
-# With o2: the AIC-7880 sequencer's command phase fills the data FIFO before SCSIEN is set, which QEMU's
-# model needs and the part does not.
-aic-fifo-first = []
 # The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
 # A line on the console for each firmware call.

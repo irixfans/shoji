@@ -39,6 +39,24 @@ pub struct Counters {
     pub late_collisions: u32,
 }
 
+/// The Ethernet CRC of the address with its bits fed the way BSD's `ether_crc32_be` does; the top
+/// six bits select a bit of the 64-bit multicast hash.
+pub fn mcast_hash(addr: &[u8; 6]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in addr {
+        let mut d = b;
+        for _ in 0..8 {
+            let carry = (crc >> 31) ^ (d as u32 & 1);
+            crc <<= 1;
+            d >>= 1;
+            if carry != 0 {
+                crc = (crc ^ 0x04c1_1db7) | carry;
+            }
+        }
+    }
+    crc >> 26
+}
+
 /// What differs between adapters: the vendor string (NUL terminated), the link speed in units of
 /// 100 bit/s and the buffer sizes reported to protocols.
 #[derive(Clone, Copy)]

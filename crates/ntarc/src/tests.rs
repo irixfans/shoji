@@ -164,6 +164,7 @@ fn layout() -> Layout {
             (0, 0, 0),
         ],
         nfixed: 5,
+        extra: (0, 0),
     }
 }
 
@@ -188,8 +189,10 @@ fn program() -> Vec<u8> {
 fn machine() -> (Stage, Fake) {
     let sys = mkfat(16, 5000, 2, false, &[("\\os\\winnt40\\osloader.exe", &program()), ("\\os\\winnt40\\hal.dll", b"HAL")]);
     let os = mkfat(16, 5000, 2, true, &[("\\WINNT\\system32\\ntoskrnl.exe", &pattern(9000, 8)), ("\\WINNT\\system32\\config\\system", &pattern(3000, 9))]);
-    let hd = mkdisk(&[&sys, &os]);
-    let cd = mkiso(&[("\\mips\\setupldr", &program())]);
+    machine_on(mkdisk(&[&sys, &os]), mkiso(&[("\\mips\\setupldr", &program())]))
+}
+
+fn machine_on(hd: Vec<u8>, cd: Vec<u8>) -> (Stage, Fake) {
     let mut st = Stage::new(layout());
     let sys_n = st.tree.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
     let scsi = st.tree.add(Some(sys_n), ADAPTER, SCSI_ADAPTER, 0, 0, "QL10WNT", &[]).unwrap();
@@ -231,6 +234,23 @@ fn a_program_may_not_load_over_the_stage() {
     let sys = mkfat(16, 5000, 2, false, &[("\\os\\winnt40\\osloader.exe", &f)]);
     p.disks[0] = MemDisk { ss: 512, data: mkdisk(&[&sys]), reads: 0 };
     assert_eq!(st.load(&mut p, LOADER).err(), Some(ENOMEM));
+}
+
+#[test]
+fn logical_drives_follow_the_primaries_and_the_extended_partition_is_not_one() {
+    let sys = mkfat(12, 200, 1, false, &[("\\os\\winnt40\\osloader.exe", &program())]);
+    let a = mkfat(16, 5000, 2, false, &[("\\WINNT\\system32\\ntoskrnl.exe", &pattern(9000, 3))]);
+    let b = mkfat(16, 5000, 2, false, &[("\\X.TXT", &pattern(100, 4))]);
+    let (mut st, mut p) = machine_on(mkdisk_ext(&sys, &[&a, &b]), mkiso(&[("\\mips\\setupldr", &program())]));
+    let kernel = b"scsi(0)disk(1)rdisk(0)partition(2)\\WINNT\\system32\\ntoskrnl.exe";
+    let id = st.open(&mut p, kernel, 0).unwrap();
+    assert_eq!(st.info(id).unwrap().end, 9000);
+    assert!(st.open(&mut p, b"scsi(0)disk(1)rdisk(0)partition(3)\\X.TXT", 0).is_ok(), "the second logical drive is partition 3");
+    assert_eq!(st.open(&mut p, b"scsi(0)disk(1)rdisk(0)partition(4)", 0).err(), Some(ENOENT));
+    // first boot finds the NT layout across a primary and a logical drive
+    st.env.set(b"OSLOADER", b"sash");
+    assert!(st.derive_boot(&mut p, &mut Volatile));
+    assert_eq!(st.env.get(b"OSLOADPARTITION"), Some(&b"scsi(0)disk(1)rdisk(0)partition(2)"[..]));
 }
 
 #[test]
@@ -307,6 +327,46 @@ fn first_boot_finds_the_nt_layout_and_keeps_it_in_the_store() {
     assert_eq!(st.env.get(b"OSLOADFILENAME"), Some(&b"\\X"[..]));
 }
 
+/// A store that records what it is asked to keep.
+#[derive(Default)]
+struct Kept(Vec<(Vec<u8>, Vec<u8>)>);
+impl crate::env::Store for Kept {
+    fn load(&mut self, _: &mut crate::env::Env) {}
+    fn save(&mut self, _: &crate::env::Env, name: &[u8], value: &[u8]) -> bool {
+        self.0.push((name.to_vec(), value.to_vec()));
+        true
+    }
+}
+
+#[test]
+fn with_no_nt_system_setup_runs_from_the_cd_and_only_the_system_partition_is_stored() {
+    let blank = mkfat(12, 200, 1, false, &[]);
+    let (mut st, mut p) = machine_on(mkdisk(&[&blank]), mkiso(&[("\\mips\\setupldr", &program())]));
+    st.env.set(b"OSLOADER", b"sash");
+    st.env.set(b"SYSTEMPARTITION", b"dksc(0,1,8)");
+    assert!(!st.derive_boot(&mut p, &mut Volatile));
+    let mut kept = Kept::default();
+    assert!(st.derive_setup(&mut p, &mut kept));
+    assert_eq!(kept.0, [(b"SYSTEMPARTITION".to_vec(), b"scsi(0)disk(1)rdisk(0)partition(1)".to_vec())]);
+    assert_eq!(st.env.get(b"OSLOADER"), Some(&b"scsi(0)cdrom(4)fdisk(0)\\mips\\setupldr"[..]));
+    assert_eq!(st.env.get(b"SYSTEMPARTITION"), Some(&b"scsi(0)disk(1)rdisk(0)partition(1)"[..]));
+    assert_eq!(st.env.get(b"AutoLoad"), Some(&b"Yes"[..]));
+    st.open(&mut p, st.env.get(b"OSLOADER").unwrap().to_vec().as_slice(), 0).unwrap();
+}
+
+#[test]
+fn setup_does_not_start_over_an_installed_system_or_without_its_loader() {
+    let (mut st, mut p) = machine();
+    st.env.set(b"OSLOADER", b"sash");
+    assert!(st.derive_boot(&mut p, &mut Volatile));
+    assert!(!st.derive_setup(&mut p, &mut Volatile), "the NT layout is already set up to boot");
+    let blank = mkfat(12, 200, 1, false, &[]);
+    let (mut st, mut p) = machine_on(mkdisk(&[&blank]), mkiso(&[("\\mips\\other", &program())]));
+    st.env.set(b"OSLOADER", b"sash");
+    assert!(!st.derive_setup(&mut p, &mut Volatile), "a CD without \\mips\\setupldr");
+    assert_eq!(st.env.get(b"OSLOADER"), Some(&b"sash"[..]));
+}
+
 #[test]
 fn argv_names_the_program_then_the_seven_variables() {
     let (mut st, mut p) = machine();
@@ -318,6 +378,18 @@ fn argv_names_the_program_then_the_seven_variables() {
     assert_ne!(argv, 0);
     assert_ne!(envp, 0);
     assert!(st.env.get(b"LASTKNOWNGOOD").is_some());
+}
+
+#[test]
+fn a_variable_setup_extended_boots_its_first_alternative() {
+    let (mut st, _) = machine();
+    st.env.set(b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe;sash");
+    st.env.set(b"OSLOADFILENAME", b"\\WINNT;unix");
+    st.env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1);dksc(0,1,8)");
+    assert_eq!(st.env.first(b"osloader"), Some(LOADER));
+    st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
+    assert_eq!(st.env.get(b"FWSEARCHPATH"), Some(&b"scsi(0)disk(1)rdisk(0)partition(1)"[..]));
+    assert_eq!(st.env.first(b"OSLOADFILENAME"), Some(&b"\\WINNT"[..]));
 }
 
 #[test]

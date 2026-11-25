@@ -44,12 +44,40 @@ pub fn year_from_two_digits(y: u8) -> u16 {
     if y >= 70 { 1900 + y as u16 } else { 2000 + y as u16 }
 }
 
+/// What the year cell counts: two-digit years with a pivot at 70, or cell years from a base year
+/// (the IP35 machines' IRIX and OpenBSD use 1968, so 2026 is cell 58; the IP27 machines' OpenBSD 1970).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Years {
+    Pivot70,
+    Base(u16),
+}
+
+impl Years {
+    fn year(self, cell: u8) -> u16 {
+        match self {
+            Years::Pivot70 => year_from_two_digits(cell),
+            Years::Base(b) => b + cell as u16,
+        }
+    }
+    fn cell(self, year: u16) -> u8 {
+        match self {
+            Years::Pivot70 => (year % 100) as u8,
+            Years::Base(b) => (year.wrapping_sub(b) % 100) as u8,
+        }
+    }
+}
+
 fn plausible(t: &Time) -> bool {
-    (1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60 && t.second < 60 && t.weekday < 7
+    (1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60 && t.second < 60
 }
 
 /// Reads the time, `None` if the registers hold no valid date (a dead battery reads zeros).
 pub fn read_time<B: Io>(b: &mut B, base: u64) -> Option<Time> {
+    read_time_with(b, base, Years::Pivot70)
+}
+
+/// [`read_time`] with the year cell read as `years` says.
+pub fn read_time_with<B: Io>(b: &mut B, base: u64, years: Years) -> Option<Time> {
     let at = |n: u64| base + n;
     let control = b.read8(at(CONTROL));
     b.write8(at(CONTROL), control | READ);
@@ -62,10 +90,14 @@ pub fn read_time<B: Io>(b: &mut B, base: u64) -> Option<Time> {
         second: from_bcd(r[SECONDS as usize] & 0x7f)?,
         minute: from_bcd(r[MINUTES as usize] & 0x7f)?,
         hour: from_bcd(r[HOURS as usize] & 0x3f)?,
-        weekday: (r[DAY as usize] & 7).wrapping_sub(1),
+        // NT ignores the weekday, and QEMU's model leaves the cell at 0 until a guest writes it
+        weekday: match (r[DAY as usize] & 7).wrapping_sub(1) {
+            w @ 0..=6 => w,
+            _ => 0,
+        },
         day: from_bcd(r[DATE as usize] & 0x3f)?,
         month: from_bcd(r[MONTH as usize] & 0x1f)?,
-        year: year_from_two_digits(from_bcd(r[YEAR as usize])?),
+        year: years.year(from_bcd(r[YEAR as usize])?),
     };
     plausible(&t).then_some(t)
 }
@@ -73,6 +105,11 @@ pub fn read_time<B: Io>(b: &mut B, base: u64) -> Option<Time> {
 /// Sets the time: the registers are frozen with W while they are written, and the oscillator
 /// is left running.
 pub fn write_time<B: Io>(b: &mut B, base: u64, t: &Time) {
+    write_time_with(b, base, t, Years::Pivot70)
+}
+
+/// [`write_time`] with the year cell written as `years` says.
+pub fn write_time_with<B: Io>(b: &mut B, base: u64, t: &Time, years: Years) {
     let at = |n: u64| base + n;
     let control = b.read8(at(CONTROL));
     b.write8(at(CONTROL), control | WRITE);
@@ -83,7 +120,7 @@ pub fn write_time<B: Io>(b: &mut B, base: u64, t: &Time) {
         (DAY, t.weekday + 1),
         (DATE, to_bcd(t.day)),
         (MONTH, to_bcd(t.month)),
-        (YEAR, to_bcd((t.year % 100) as u8)),
+        (YEAR, to_bcd(years.cell(t.year))),
     ];
     for (n, v) in regs {
         b.write8(at(n), v);
@@ -116,6 +153,23 @@ mod tests {
         assert_eq!(year_from_two_digits(99), 1999);
         assert_eq!(year_from_two_digits(0), 2000);
         assert_eq!(year_from_two_digits(26), 2026);
+    }
+
+    #[test]
+    fn an_unset_weekday_cell_is_not_a_bad_clock() {
+        let mut r = Recorder::new();
+        for (n, v) in [(1, 0x08), (2, 0x11), (3, 0x07), (4, 0x00), (5, 0x25), (6, 0x11), (7, 0x26)] {
+            r.regs.insert(C + n, v);
+        }
+        assert_eq!(read_time(&mut r, C).map(|t| (t.day, t.weekday)), Some((25, 0)));
+    }
+
+    #[test]
+    fn a_year_base_counts_cell_years_from_it() {
+        assert_eq!(Years::Base(1968).year(58), 2026);
+        assert_eq!(Years::Base(1968).cell(2026), 58);
+        assert_eq!(Years::Base(1968).cell(2067), 99);
+        assert_eq!(Years::Base(1968).cell(2068), 0);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the Origin 200 and Origin 2000: the HAL. Setup names it by ComputerType in winnt.sif.
+[Disks]
+d1 = "SGI Origin 200 support disk", \origint.tag, \
+
+[Defaults]
+computer = SGI_IP27
+
+[Computer]
+SGI_IP27 = "SGI Origin 200 (IP27)", SGI_IP27
+
+[Files.computer.SGI_IP27]
+hal = d1, origint.dll

@@ -346,7 +346,7 @@ pub fn dump() {
     p!("memory descriptors:\n");
     let names = ["ExceptionBlock", "SystemParameterBlock", "FreeMemory", "BadMemory", "LoadedProgram", "FirmwareTemporary", "FirmwarePermanent"];
     for d in stage().mem.list() {
-        p!("  type {} {:<20} base {:#010x} size {:#x} ({} KiB)\n", d.typ, names[d.typ as usize], d.base << 12, d.pages << 12, d.pages * 4);
+        p!("  type {} {:<20} base {:#010x} size {:#x} ({} KiB)\n", d.typ, names[d.typ as usize], u64::from(d.base) << 12, u64::from(d.pages) << 12, d.pages * 4);
     }
     p!("configuration tree:\n");
     let _ = stage().tree.dump(&mut Out(plat()));

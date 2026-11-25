@@ -447,6 +447,7 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: 5,
+        extra: (0, 0),
     };
     build_tree(st, &found[..nfound]);
 

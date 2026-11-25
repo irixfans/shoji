@@ -44,6 +44,41 @@ pub const DEV_WINDOW_BASE: u32 = 0xfff;
 pub const PCI_DIRECT_BASE: u32 = 0x8000_0000;
 /// Interrupt host register: level in bits 7:0, destination address bits in 17:8.
 pub const INT_HOST_LEVEL: u32 = 0xff;
+/// Control bit 21: translation pages are 16 KiB; clear they are 4 KiB.
+pub const CONTROL_PAGE_16K: u32 = 1 << 21;
+
+/// The translated DMA window: PCI 0x4000_0000 up to the direct map, one entry per page (bridge spec 4.3).
+pub const PCI_TRANSLATED_BASE: u32 = 0x4000_0000;
+/// The internal translation RAM: 128 eight-byte entries (an external SSRAM would extend it).
+pub const ATE_RAM: u64 = 0x1_0000;
+pub const ATE_ENTRIES: u32 = 128;
+pub const ATE_PAGE: u32 = 4096;
+/// Translation entry fields: valid, coherent, the target widget in 11:8 and XIO address bits 47:12.
+pub const ATE_VALID: u64 = 1;
+pub const ATE_COHERENT: u64 = 2;
+const ATE_ADDRESS: u64 = 0xffff_ffff_f000;
+
+/// A valid translation entry for the page at physical address `phys`, behind `widget` (the Hub).
+pub fn ate(phys: u64, widget: u8) -> u64 {
+    phys & ATE_ADDRESS | (widget as u64 & 0xf) << 8 | ATE_COHERENT | ATE_VALID
+}
+
+/// Whether a little-endian processor's 64-bit store of a translation entry must be byte-reversed. The QEMU
+/// Bridge keeps the table big-endian in both system modes (its page, "Translation table"); the specification
+/// places the low word of a 64-bit little-endian transfer in data bits 31:0, which reads as natural order, and
+/// says nothing about this table. Model approximation; one line settles it.
+pub const ATE_STORE_REVERSED: bool = true;
+
+/// PCI address of byte `offset` of translation entry `index`'s page.
+pub fn translated_pci(index: u32, offset: u32) -> u32 {
+    PCI_TRANSLATED_BASE + index * ATE_PAGE + offset
+}
+
+/// Writes translation entry `index` (0 clears it).
+pub fn set_ate<B: Io>(b: &mut B, widget: u8, index: u32, entry: u64) {
+    let v = if ATE_STORE_REVERSED { entry.swap_bytes() } else { entry };
+    b.io_write(bridge_base(widget) + ATE_RAM + 8 * index as u64, 8, v);
+}
 
 /// The QEMU Origin 200 spike branch predates the Bridge little-endian change: its Bridge keeps
 /// the big-endian lanes, so a 32-bit register sits at slot offset 4 and reads byte-swapped, and
@@ -123,6 +158,22 @@ mod tests {
         assert_eq!((pa, bytes), (0x0800_0108 + BRIDGE_REG_LANE, 4));
         assert_eq!(v, if SPIKE_MODEL { 0x0300_0000 } else { 3 });
         assert_eq!(bridge32(&mut r, 8, 0x108), 3);
+    }
+
+    #[test]
+    fn an_entry_carries_the_page_the_widget_and_the_valid_bit() {
+        assert_eq!(ate(0x1_0012_3456, 9), 0x1_0012_3000 | 0x900 | 3);
+        assert_eq!(ate(0x0000_2000, 0), 0x2000 | 3);
+    }
+
+    #[test]
+    fn an_entry_is_stored_as_one_doubleword_at_its_slot() {
+        let mut r = Recorder::new();
+        set_ate(&mut r, 8, 5, 0x1_0000_1903);
+        let (pa, bytes, v) = r.io_writes()[0];
+        assert_eq!((pa, bytes), (0x0801_0028, 8));
+        assert_eq!(v, if ATE_STORE_REVERSED { 0x1_0000_1903u64.swap_bytes() } else { 0x1_0000_1903 });
+        assert_eq!(translated_pci(5, 0x234), 0x4000_5234);
     }
 
     #[test]

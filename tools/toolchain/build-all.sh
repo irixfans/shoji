@@ -106,7 +106,6 @@ in_ntarc() {
   sh /src/ntarc/build.sh ip30 /w/out/ntarc-ip30
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
   sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
-  FEATURES=,aic-fifo-first sh /src/ntarc/build.sh o2 /w/out/ntarc-o2-fifo-first
 }
 
 # the kits: from the kits image, or unpacked once from the mirror

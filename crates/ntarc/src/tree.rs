@@ -65,6 +65,7 @@ pub struct Component {
     pub key: u32,
     pub affinity: u32,
     pub cfg_size: u32,
+    /// The identifier's bytes with its NUL, 0 for none: NT's loader copies exactly this many and adds no terminator.
     pub id_len: u32,
     pub id: u32,
 }
@@ -141,7 +142,7 @@ impl Tree {
             key,
             affinity: 0xffff_ffff,
             cfg_size: cfg.len() as u32,
-            id_len: id.len() as u32,
+            id_len: if id.is_empty() { 0 } else { id.len() as u32 + 1 },
             id: self.id_used as u32,
         };
         self.links[i] = Link { cfg_off: self.cfg_used as u16, ..NOLINK };
@@ -161,6 +162,18 @@ impl Tree {
             }
         }
         Some(i)
+    }
+
+    /// Add `n` processors under `sys`, each with its primary caches and FPU as ARC firmware lists them; the key is
+    /// the processor number, which NT names its CentralProcessor and FloatingPointProcessor registry keys by.
+    pub fn add_cpus(&mut self, sys: usize, n: u32, name: &str, fpu: &str, icache: u32, dcache: u32) -> Option<()> {
+        for key in 0..n {
+            let cpu = self.add(Some(sys), PROCESSOR, CPU, 0, key, name, &[])?;
+            self.add(Some(cpu), CACHE, PRIMARY_ICACHE, 0, icache, "", &[])?;
+            self.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, dcache, "", &[])?;
+            self.add(Some(cpu), PROCESSOR, FPU, 0, key, fpu, &[])?;
+        }
+        Some(())
     }
 
     /// Mark component `i` as the block device `disk` (a peripheral Open can read).
@@ -196,7 +209,8 @@ impl Tree {
     pub fn identifier(&self, i: usize) -> &str {
         let ids = self.base + offset_of!(Tree, ids) as u32;
         let off = if self.nodes[i].id >= ids { (self.nodes[i].id - ids) as usize } else { self.nodes[i].id as usize };
-        core::str::from_utf8(&self.ids[off..off + self.nodes[i].id_len as usize]).unwrap_or("?")
+        let len = self.nodes[i].id_len.saturating_sub(1) as usize;
+        core::str::from_utf8(&self.ids[off..off + len]).unwrap_or("?")
     }
 
     /// The guest address of component `i`.
@@ -443,6 +457,38 @@ mod tests {
         assert_eq!(offset_of!(Component, id), 0x20);
         let t = sample();
         assert_eq!(t.component(0).id, 0x8000_1000 + offset_of!(Tree, ids) as u32);
+    }
+
+    #[test]
+    fn an_identifier_is_handed_out_with_its_nul_inside_the_length() {
+        let t = sample();
+        let (c, ids) = (t.component(0), offset_of!(Tree, ids) as u32 + 0x8000_1000);
+        assert_eq!(c.id_len, 9);
+        let off = (c.id - ids) as usize;
+        assert_eq!(&t.ids[off..off + c.id_len as usize], b"SGI-IP27\0");
+        assert_eq!(t.component(2).id_len, 0, "a node with no identifier names none");
+        assert_eq!(t.identifier(0), "SGI-IP27");
+    }
+
+    #[test]
+    fn every_processor_gets_a_node_with_its_caches_and_fpu() {
+        let mut t = Tree::new();
+        let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
+        t.add_cpus(sys, 2, "MIPS-R10000", "MIPS-R10000FPC", 7, 8).unwrap();
+        t.link(0x8000_1000);
+        let mut cpu = t.child(t.child(0));
+        for key in 0..2 {
+            let i = t.index(cpu).unwrap();
+            assert_eq!((t.component(i).typ, t.component(i).key, t.identifier(i)), (CPU, key, "MIPS-R10000"));
+            let (ic, dc) = (t.child(cpu), t.peer(t.child(cpu)));
+            let fpu = t.peer(dc);
+            assert_eq!(t.component(t.index(ic).unwrap()).key, 7);
+            assert_eq!(t.component(t.index(dc).unwrap()).key, 8);
+            let f = t.index(fpu).unwrap();
+            assert_eq!((t.component(f).typ, t.component(f).key, t.identifier(f)), (FPU, key, "MIPS-R10000FPC"));
+            cpu = t.peer(cpu);
+        }
+        assert_eq!(cpu, 0);
     }
 
     #[test]

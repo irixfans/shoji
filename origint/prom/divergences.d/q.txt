@@ -1,0 +1,1 @@
+ramstk 0xfed8 0x10a34 0x103000 0x104000 the pattern tests' scan loops store each access address in the catcher's frame word through a register, not sp

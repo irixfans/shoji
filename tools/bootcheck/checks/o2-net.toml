@@ -1,0 +1,55 @@
+name = "o2-net"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage, a Jazz-made disk with the NT network install (TCP/IP at 192.0.2.1/24 on the Jazz adapter Sonic1), macenet.sys in place of sonic.sys, stock aic78xx.sys, gbe.sys and macekbd.sys, and the machine's Ethernet on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping, run from the Run box with its output redirected to D:, sends ten echoes of 32 bytes and ten of 1400 to the host (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines, read back from the disk image); the host pings the guest ten times each way too; the packet capture holds ten echoes and ten replies each way."""
+run = "STAGE=ntarc tools/bootcheck/boot o2-net"
+
+[[marker]]
+re = 'ntarc: NT ARC stage'
+
+[[marker]]
+re = 'scsi\(0\) target 1: '
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macenet: MAC registers at '
+
+[[marker]]
+re = 'macenet: up, bus level'
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [348, 216, 328, 122]
+sha256 = "5eb6694ec4d1a4bb47afff46f66055eec8ad71fc49bdb30f549f79b5b43b03bc"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [320, 184, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 741, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[[blob]]
+name = "guest"
+re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 10\.77\.0\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'

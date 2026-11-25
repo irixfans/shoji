@@ -34,9 +34,10 @@ and the node's local reset for a restart.
 
 ## What it does not cover yet
 
-- Head E's interrupts: the model's base `origin300` wires none, so `ql10wnt` waits for a command that
-  completes but never interrupts.
+- Head E's interrupts without QEMU an earlier change: the base `origin300` wired none, so `ql10wnt` waited for a command that
+  completed but never interrupted. The drivers here poll the Cad Duo's keyboard, so its own interrupt (INTB, level not routed) is unused.
 - Device interrupts on the second processor (they are enabled for the first only), more than two processors, and an IPI or load test.
 - IOC3 devices on head F beyond polled drivers: `ioc3ser.sys` and `ioc3kbd.sys` find the IOC3 on bus 1, but its interrupt is not routed and the
-  Origin 300's IO-8 has no PS/2 ports, so a keyboard needs a USB OHCI driver (design 5.2). No resource assignment for bus 1.
+  Origin 300's IO-8 has no PS/2 ports. The keyboard is a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot, which is PCI bus 0: the
+  stage sets up its BAR and window, the HAL's bus 0 code serves it unchanged and `ioc3kbd.sys` takes it. No resource assignment for bus 1.
 - Fuel, Origin 350, Origin 3000 and the PIC family.

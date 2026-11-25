@@ -1,4 +1,5 @@
-//! `ioc3kbd.sys`: the port driver core over the IOC3's PS/2 block, found by its PCI IDs on bus 0 or 1.
+//! `ioc3kbd.sys`: the port driver core over the IOC3's PS/2 block, found by its PCI IDs on bus 0 or 1; with more than one
+//! IOC3 it takes the first whose keyboard port answers.
 #![no_std]
 #![no_builtins]
 
@@ -34,15 +35,20 @@ impl Io for Mapped {
     fn sync(&mut self) {}
 }
 
-/// The IOC3's PCI bus and memory BAR0 as a bus address, from the first slot that holds the chip
-/// (the Origin 300's is on bus 1, its second XBridge head; a HAL with one bus answers nothing there).
-unsafe fn find_bar() -> Option<(u32, u32)> {
+/// The `nth` IOC3 in bus order, as its PCI bus and memory BAR0 as a bus address. The Origin 300's
+/// own is on bus 1, its second XBridge head, and a Cad Duo in an option slot is on bus 0; a HAL with
+/// one bus answers nothing for bus 1.
+unsafe fn find_bar(nth: usize) -> Option<(u32, u32)> {
     let mut cfg = [0u32; 64];
+    let mut seen = 0;
     for bus in 0..2 {
         for slot in 0..8 {
             let n = ps2port::HalGetBusData(4, bus, slot, cfg.as_mut_ptr().cast(), 256);
             if n >= 0x14 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
-                return Some((bus, cfg[4] & !0xf));
+                if seen == nth {
+                    return Some((bus, cfg[4] & !0xf));
+                }
+                seen += 1;
             }
         }
     }
@@ -51,14 +57,9 @@ unsafe fn find_bar() -> Option<(u32, u32)> {
 
 struct Ioc3;
 
-impl Chip for Ioc3 {
-    const NAME: &'static str = NAME;
-
-    unsafe fn map() -> NtStatus {
-        let Some((bus, bar)) = find_bar() else {
-            say(NAME, "no IOC3");
-            return NO_SUCH_DEVICE;
-        };
+impl Ioc3 {
+    /// Maps one chip's registers and enables its ports.
+    unsafe fn map_at(bus: u32, bar: u32) -> NtStatus {
         let mut space = 0u32;
         let mut pa = 0i64;
         if ps2port::HalTranslateBusAddress(5, bus, bar as i64, &mut space, &mut pa) == 0 {
@@ -74,6 +75,44 @@ impl Chip for Ioc3 {
         say_hex(NAME, "IOC3 at bus address ", Some(bar));
         ioc3::ps2::init(&mut Mapped, 0);
         SUCCESS
+    }
+
+    /// Whether the mapped chip's keyboard port answers a reset: the Origin 300's IO-8 carries an IOC3 with no PS/2 ports.
+    unsafe fn has_keyboard() -> bool {
+        Self::send(0, 0xff);
+        for _ in 0..100 {
+            ps2port::KeStallExecutionProcessor(1000);
+            if Self::recv(0).1 != 0 {
+                // let the rest of the reset reply arrive, so the port's own reset starts clean
+                ps2port::KeStallExecutionProcessor(20_000);
+                for _ in 0..8 {
+                    Self::recv(0);
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl Chip for Ioc3 {
+    const NAME: &'static str = NAME;
+
+    /// The first IOC3 whose keyboard port answers, else the first one found.
+    unsafe fn map() -> NtStatus {
+        let Some(first) = find_bar(0) else {
+            say(NAME, "no IOC3");
+            return NO_SUCH_DEVICE;
+        };
+        let mut n = 0;
+        while let Some((bus, bar)) = find_bar(n) {
+            let st = Self::map_at(bus, bar);
+            if st != SUCCESS || Self::has_keyboard() {
+                return st;
+            }
+            n += 1;
+        }
+        Self::map_at(first.0, first.1)
     }
 
     unsafe fn send(port: usize, byte: u8) {

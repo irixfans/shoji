@@ -1,6 +1,8 @@
 name = "indy-desktop"
 about = """Indy (iris indy_ip24, R4400SC), Jazz-made disk, our WD33C93A miniport, newport.sys on stock framebuf.dll. Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
 run = "tools/bootcheck/boot indy-desktop"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
@@ -22,3 +24,76 @@ sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
 shot = "desktop"
 crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [397, 361, 486, 62]
+sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 816, 340, 60]
+sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [92, 92, 402, 76]
+sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+
+# Windows NT Diagnostics: title, menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [426, 290, 428, 88]
+sha256 = "e4c412bcc27179f753c4de4507c77a8c30f79ea861478115f64f442791c44d7a"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [426, 290, 428, 88]
+sha256 = "5880808900cee42ab239cd6a6fd1d1286a54e5919c6097db12c421eec2cb77ae"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 357, 200, 34]
+sha256 = "b65d91d68a2dd48cf8288000bcc2cb73d3b38b4a85dd354126ee7ecb108930ab"
+
+# the identifier's first eight characters (what follows is not checked)
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 392, 45, 15]
+sha256 = "dc685f2d308a4b3359df60c0e20a6a0b27b8feb81205c034b165f0a2556eeada"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 410, 200, 16]
+sha256 = "09b758556d0d989698f1399c8dc0a993703dd3320b9a8a01c7ca8ac7de8a5d12"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [458, 545, 220, 40]
+sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+
+# the identifier's first eight characters
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [558, 408, 46, 17]
+sha256 = "142753c6164ab294c952382a7c9c756b16f709fbb2f7862e100fb03f95020ba2"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [504, 607, 120, 16]
+sha256 = "0cd01bd7facf844415ad5ce7d593d5345a55dcc93407bd8d9dde9d516032105e"
+

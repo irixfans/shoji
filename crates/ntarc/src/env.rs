@@ -51,6 +51,12 @@ impl Env {
         self.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v)
     }
 
+    /// The value up to its first `;`: ARC keeps several alternatives in one variable, newest first, and NT's Setup writes
+    /// `new;old` (`OSLOADER=...\osloader.exe;sash`), which a boot picks the first of.
+    pub fn first(&self, name: &[u8]) -> Option<&[u8]> {
+        self.get(name).map(|v| v.split(|&c| c == b';').next().unwrap_or(v))
+    }
+
     /// The guest address of the value's first byte, which is NUL-terminated.
     pub fn ptr(&self, name: &[u8]) -> Option<u32> {
         self.entries().find_map(|(o, l)| {

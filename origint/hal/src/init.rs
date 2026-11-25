@@ -82,6 +82,11 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     if bridge::bridge32(b, p.bridge_widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: bridge_id });
     }
+    // map registers are 4 KiB translation pages
+    let ctl = bridge::bridge32(b, p.bridge_widget, bridge::CONTROL);
+    if ctl & bridge::CONTROL_PAGE_16K != 0 {
+        bridge::set_bridge32(b, p.bridge_widget, bridge::CONTROL, ctl & !bridge::CONTROL_PAGE_16K);
+    }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, p.bridge_widget, bridge::device(slot));
         let want = old & !DEV_SWAPS | if slot == p.ioc3_device { DEV_DMA_SWAPS } else { 0 };
@@ -274,6 +279,16 @@ mod tests {
         phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
         assert_eq!(r.regs[&(BR + 0x208)], 0x1800_1084);
         assert_eq!(r.regs[&(BR + 0x200)], 0x1800_1082, "an untouched register is not rewritten");
+    }
+
+    #[test]
+    fn translation_pages_are_4_kib() {
+        let mut r = machine();
+        let ctl = BR + bridge::CONTROL + bridge::BRIDGE_REG_LANE;
+        r.regs.insert(ctl, 0x0020_1000);
+        let mut k = Kern { major: 1, ..Default::default() };
+        phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
+        assert_eq!(r.regs[&ctl], 0x1000, "bit 21 clears, the rest stays");
     }
 
     #[test]

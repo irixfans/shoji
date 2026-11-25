@@ -1,5 +1,5 @@
 # functions the stock run executes only before the PROM copies itself to RAM, as far as it was
-# captured (to the console text 'Discovering local IO'); tools/precopy.py writes this and ovf_layout.py reads it
+# captured (to the console text 'Discovering local IO ... DONE'); tools/precopy.py writes this and ovf_layout.py reads it
 0x00000 fn_00000
 0x00380 fn_00380
 0x00800 fn_00800
@@ -20,14 +20,12 @@
 0x041ac fn_041ac
 0x041bc fn_041bc
 0x04234 fn_04234
-0x045bc fn_045bc
 0x05668 fn_05668
 0x056e0 fn_056e0
 0x057f0 fn_057f0
 0x058e0 fn_058e0
 0x05914 fn_05914
 0x059a0 fn_059a0
-0x05bc8 fn_05bc8
 0x06430 fn_06430
 0x06464 fn_06464
 0x06600 fn_06600
@@ -42,17 +40,13 @@
 0x26c1c fn_26c1c
 0x26d3c fn_26d3c
 0x26d78 fn_26d78
-0x26e34 fn_26e34
-0x27024 fn_27024
 0x27054 fn_27054
 0x27074 fn_27074
 0x2712c fn_2712c
 0x2716c fn_2716c
 0x276c4 fn_276c4
-0x27abc fn_27abc
 0x27ae0 fn_27ae0
 0x27b28 fn_27b28
-0x27b80 fn_27b80
 0x27bdc fn_27bdc
 0x2826c fn_2826c
 0x28290 fn_28290
@@ -71,20 +65,7 @@
 0x37df0 fn_37df0
 0x37e30 fn_37e30
 0x37fe0 fn_37fe0
-0x3c674 fn_3c674
-0x3c720 fn_3c720
-0x3da74 fn_3da74
 0x3e7cc fn_3e7cc
-0x3e824 fn_3e824
-0x3e918 fn_3e918
-0x3e9ac fn_3e9ac
-0x3eebc fn_3eebc
-0x3f410 fn_3f410
-0x3f6b8 fn_3f6b8
-0x3ff10 fn_3ff10
-0x40368 fn_40368
-0x41538 fn_41538
-0x41990 fn_41990
 0x4421c fn_4421c
 0x444b0 fn_444b0
 0x44cb8 fn_44cb8

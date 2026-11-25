@@ -13,9 +13,6 @@ an Ultra wide initiator on a chip with no command channel and no queue registers
 (AHC_PAGESCBS), no PCI cache line set. It applies the patch table, rebases jump targets, fills in the
 downloadable constants and compresses each instruction for the pre-Ultra2 sequencer.
 
-It also writes SEQ_FIFO_FIRST: the same program with the command phase filling the data FIFO before
-SCSIEN is set (the order the firmware uses for AHC_SCB_BTT chips). QEMU's model refuses the stock
-order (DFDAT written with SCSIEN set), so the stage's `aic-fifo-first` feature selects this one.
 """
 import re
 import sys
@@ -119,13 +116,6 @@ def main():
             w = imm | src << 8 | dst << 16 | ret << 24 | op << 25
         assert src < 256 and w < 1 << 32
         out.append(w)
-    # p_command_embedded: mvi DFCNTRL SCSIEN|SDMAEN|DIRECTION|FIFORESET; copy_to_fifo_6 x2; or DFCNTRL FIFOFLUSH
-    DFCNTRL, ALLZEROS = 0x93, 0x6a
-    i = out.index(0x35 | ALLZEROS << 8 | DFCNTRL << 16)
-    assert out[i + 3] == 0x02 | DFCNTRL << 8 | DFCNTRL << 16 and out[i + 1] == out[i + 2]
-    first = list(out)
-    first[i] = 0x05 | ALLZEROS << 8 | DFCNTRL << 16
-    first[i + 3] = 0x32 | DFCNTRL << 8 | DFCNTRL << 16
     seq = open(sys.argv[2]).read()
     lic = seq[seq.index("Copyright"):seq.index("$FreeBSD")]
     lic = "\n".join(l[3:].rstrip() if l.startswith(" * ") else l.lstrip(" *").rstrip() for l in lic.split("\n")).rstrip()
@@ -136,13 +126,10 @@ def main():
     for l in lic.split("\n"):
         print(("//! " + l).rstrip())
     print()
-    for name, words in (("SEQ", out), ("SEQ_FIFO_FIRST", first)):
-        if name != "SEQ":
-            print()
-        print(f"pub const {name}: [u32; {len(words)}] = [")
-        for k in range(0, len(words), 6):
-            print("    " + ", ".join(f"{w:#010x}" for w in words[k:k + 6]) + ",")
-        print("];")
+    print(f"pub const SEQ: [u32; {len(out)}] = [")
+    for k in range(0, len(out), 6):
+        print("    " + ", ".join(f"{w:#010x}" for w in out[k:k + 6]) + ",")
+    print("];")
 
 
 main()

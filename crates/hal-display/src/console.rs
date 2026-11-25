@@ -56,6 +56,12 @@ impl<'a, H: Head> Console<'a, H> {
         (self.col, self.row)
     }
 
+    /// Puts the cursor at (`col`, `row`), kept on the screen: what the kernel's `HalSetDisplayParameters` asks.
+    pub fn set_cursor(&mut self, col: u32, row: u32) {
+        self.col = col.min(self.cols - 1);
+        self.row = row.min(self.rows - 1);
+    }
+
     pub fn clear(&mut self) -> Result<(), Fault> {
         self.col = 0;
         self.row = 0;
@@ -206,6 +212,17 @@ mod tests {
         assert_eq!(c.cursor(), (0, 2));
         c.write(b"\n");
         assert_eq!(c.cursor(), (0, 2));
+    }
+
+    #[test]
+    fn the_cursor_can_be_placed_and_stays_on_the_screen() {
+        let (mut r, mut cells) = (tests::rows(), [0u8; 12]);
+        let mut c = console(&mut r, &mut cells, true);
+        c.set_cursor(2, 1);
+        c.write(b"\x01");
+        assert_eq!(c.head.calls, [Call::Glyph(16, 12, 8, 1)]);
+        c.set_cursor(99, 99);
+        assert_eq!(c.cursor(), (3, 2));
     }
 
     #[test]

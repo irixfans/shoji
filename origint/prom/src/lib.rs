@@ -23,6 +23,8 @@ pub mod pk_i;
 pub mod pk_j;
 pub mod pk_k;
 pub mod pk_o;
+pub mod pk_p;
+pub mod pk_q;
 pub mod pk_l;
 pub mod pk_l2;
 pub mod pk_m;

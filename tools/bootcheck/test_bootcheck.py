@@ -97,6 +97,125 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(len(self.run_log(log, [r"banner A", r"Version 4\.0"])), 1)
 
 
+class ProofTest(unittest.TestCase):
+    def check(self, **extra):
+        def gate(name):
+            return dict(name=name, crop=[1, 2, 3, 4], sha256=name)
+
+        screen = [dict(shot="desktop", crop=[0, 9, 8, 7], sha256="desk")]
+        return dict(name="t", screen=screen, proof=[gate(n) for n in ("welcome", "run", "sysdm", "winmsd-version", "winmsd-system")],
+                    proof_dismiss=["welcome"], **extra)
+
+    def test_every_step_waits_for_the_screen_it_needs(self):
+        steps = bc.proof_script(self.check(), "/o").split("|")
+        self.assertEqual(steps[0], "gate 0+9+8+7+desk 600")
+        self.assertEqual(steps[1:3], ["gate 1+2+3+4+welcome 600", "key esc"])
+        self.assertEqual([s for s in steps if s.startswith("shot")], ["shot /o/sysdm.ppm", "shot /o/winmsd-version.ppm", "shot /o/winmsd-system.ppm"])
+        self.assertEqual(steps.count("key ctrl-esc"), 2)
+        self.assertIn("type control sysdm.cpl", steps)
+        self.assertIn("type winmsd", steps)
+        self.assertIn("key ctrl-tab", steps)
+        for i, s in enumerate(steps):
+            if s.startswith(("shot", "type")):
+                self.assertTrue(steps[i - 2].startswith("gate") or steps[i - 1].startswith("gate"), steps[i - 2:i + 1])
+
+    def test_the_screens_take_the_emulators_extension(self):
+        self.assertIn("shot /o/sysdm.png", bc.proof_script(self.check(), "/o", "png").split("|"))
+
+    def test_proof_screens_are_checked_only_when_the_stage_ran(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "log").write_bytes(b"")
+            (d / "a.ppm").write_bytes(b"P6\n2 1\n255\n" + bytes(6))
+            check = {"name": "t", "screen": [dict(shot="sysdm", proof=True, crop=[0, 0, 2, 1], sha256="0" * 64)]}
+            self.assertEqual(bc.verify(check, d / "log", {}), [])
+            self.assertEqual(len(bc.verify(check, d / "log", {}, proof=True)), 1)
+            self.assertTrue(bc.verify(check, d / "log", {"sysdm": d / "a.ppm"}, proof=True)[0].startswith("screen sysdm"))
+
+    def test_a_screen_may_list_the_hashes_two_stages_give(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "log").write_bytes(b"")
+            (d / "a.ppm").write_bytes(b"P6\n2 1\n255\n" + bytes(6))
+            got = bc.crop_hash(d / "a.ppm", [0, 0, 2, 1])
+            check = {"name": "t", "screen": [dict(shot="s", crop=[0, 0, 2, 1], sha256=["0" * 64, got])]}
+            self.assertEqual(bc.verify(check, d / "log", {"s": d / "a.ppm"}), [])
+            check["screen"][0]["sha256"] = ["0" * 64, "1" * 64]
+            self.assertEqual(len(bc.verify(check, d / "log", {"s": d / "a.ppm"})), 1)
+
+    def test_the_check_files_with_a_proof_stage_make_a_script(self):
+        for f in sorted((HERE / "checks").glob("*.toml")):
+            check = bc.tomllib.loads(f.read_text())
+            if check.get("proof"):
+                self.assertTrue(bc.proof_script(check, "/o").startswith("gate "), f.name)
+
+
+class FakeConsole:
+    """A screen that shows each of `screens` (RGB of a 1x1 image) in turn, then the last one, and the keys sent to it."""
+    ext = "ppm"
+
+    def __init__(self, *screens):
+        self.screens, self.seen, self.sent = list(screens), 0, []
+
+    def screen(self, path):
+        pathlib.Path(path).write_bytes(b"P6\n1 1\n255\n" + bytes(self.screens[min(self.seen, len(self.screens) - 1)]))
+        self.seen += 1
+
+    def key(self, name):
+        self.sent.append(name)
+
+    def type(self, text):
+        self.sent.append("type " + text)
+
+
+class ScriptTest(unittest.TestCase):
+    RED, BLUE = (255, 0, 0), (0, 0, 255)
+    GATE = "0+0+1+1+" + hashlib.sha256(bytes((0, 0, 255))).hexdigest()
+
+    def run_script(self, script, drv, deadline=1000):
+        now = [0.0]
+
+        def sleep(s):
+            now[0] += s
+
+        with tempfile.TemporaryDirectory() as d:
+            failed = pathlib.Path(d) / "failed.ppm"
+            ok = bc.run_script(script, drv, deadline, str(failed), sleep, lambda: now[0])
+            return ok, failed.exists(), now[0]
+
+    def test_a_gate_waits_for_the_screen_and_the_steps_follow_it(self):
+        drv = FakeConsole(self.RED, self.RED, self.BLUE)
+        ok, failed, _ = self.run_script(f"gate {self.GATE} 100|key ret|type ab", drv)
+        self.assertEqual((ok, failed, drv.screens and drv.sent), (True, False, ["ret", "type ab"]))
+        self.assertEqual(drv.seen, 3)
+
+    def test_a_gate_that_never_shows_saves_the_screen_and_ends_the_script(self):
+        drv = FakeConsole(self.RED)
+        ok, failed, now = self.run_script(f"gate {self.GATE} 20|key ret", drv)
+        self.assertEqual((ok, failed, drv.sent), (False, True, []))
+        self.assertGreaterEqual(now, 20)
+
+    def test_a_retry_sends_its_keys_and_starts_again_at_the_label(self):
+        drv = FakeConsole(self.RED, self.RED, self.BLUE)
+        ok, _, _ = self.run_script(f"label a|key open|gate {self.GATE} 2 retry a 2 esc,esc|key done", drv)
+        self.assertEqual((ok, drv.sent), (True, ["open", "esc", "esc", "open", "done"]))
+
+    def test_the_retries_run_out(self):
+        drv = FakeConsole(self.RED)
+        ok, failed, _ = self.run_script(f"label a|key open|gate {self.GATE} 4 retry a 1|key done", drv)
+        self.assertEqual((ok, failed, drv.sent), (False, True, ["open", "open"]))
+
+    def test_the_run_deadline_ends_the_retries(self):
+        drv = FakeConsole(self.RED)
+        ok, _, _ = self.run_script(f"label a|key open|gate {self.GATE} 4 retry a 50", drv, deadline=30)
+        self.assertFalse(ok)
+        self.assertLess(drv.sent.count("open"), 10)
+
+    def test_an_unknown_step_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.run_script("jump 3", FakeConsole(self.RED))
+
+
 class BlobTest(unittest.TestCase):
     def run_blob(self, data, blob):
         with tempfile.TemporaryDirectory() as d:
@@ -119,6 +238,42 @@ class BlobTest(unittest.TestCase):
     def test_text_after_the_offset_matches_a_pattern(self):
         self.assertEqual(self.run_blob(b"no match here, FC: no differences encountered\r\n", dict(offset=4, re=r"no differences")), [])
         self.assertEqual(len(self.run_blob(b"differences at 0x10", dict(offset=0, re=r"no differences"))), 1)
+
+
+def echo_frame(src, dst, typ, ident, seq):
+    ip = bytes([0x45, 0, 0, 28, 0, 0, 0, 0, 64, 1, 0, 0]) + bytes(src) + bytes(dst)
+    icmp = bytes([typ, 0, 0, 0]) + struct.pack(">HH", ident, seq)
+    return bytes(12) + b"\x08\x00" + ip + icmp
+
+
+def pcap(frames):
+    out = bytearray(struct.pack("<IHHiIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1))
+    for f in frames:
+        out += struct.pack("<IIII", 0, 0, len(f), len(f)) + f
+    return bytes(out)
+
+
+class PcapTest(unittest.TestCase):
+    G, H = (10, 77, 0, 2), (10, 77, 0, 1)
+
+    def counts(self, frames, a, b):
+        return bc.echo_counts(bc.icmp_echoes(pcap(frames)), ".".join(map(str, a)), ".".join(map(str, b)))
+
+    def test_requests_and_their_replies_are_counted_per_direction(self):
+        frames = []
+        for i in range(10):
+            frames += [echo_frame(self.G, self.H, 8, 1, i), echo_frame(self.H, self.G, 0, 1, i)]
+            frames += [echo_frame(self.H, self.G, 8, 7, i), echo_frame(self.G, self.H, 0, 7, i)]
+        self.assertEqual(self.counts(frames, self.G, self.H), (10, 10))
+        self.assertEqual(self.counts(frames, self.H, self.G), (10, 10))
+
+    def test_an_unanswered_request_is_not_a_reply(self):
+        frames = [echo_frame(self.G, self.H, 8, 1, 0), echo_frame(self.G, self.H, 8, 1, 1), echo_frame(self.H, self.G, 0, 1, 1)]
+        self.assertEqual(self.counts(frames, self.G, self.H), (2, 1))
+
+    def test_other_traffic_is_ignored(self):
+        arp = bytes(12) + b"\x08\x06" + bytes(30)
+        self.assertEqual(bc.icmp_echoes(pcap([arp])), [])
 
 
 def tlb(cpu, idx, lo0=0, lo1=0, hi=0xc0000fff80000000, mask=0, pc=0xffffffff800ff2e4):

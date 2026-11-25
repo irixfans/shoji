@@ -601,6 +601,7 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: if shadow_pages == 0 { 4 } else { 5 },
+        extra: (0, 0),
     };
     build_tree(st, &found[..n], [1, 0, cfg, w17, hid, BOOT_VARS_PHYS, BOOT_VARS_SIZE, RESTART_PHYS]);
 

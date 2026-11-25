@@ -1,0 +1,10 @@
+[package]
+name = "mace-eth"
+version = "0.0.0"
+edition = "2021"
+description = "The O2's MACE Ethernet MAC-110: transmit ring, receive cluster FIFO, filter, MII link check and interrupt latch, host-tested"
+
+[dependencies]
+crime = { path = "../crime" }
+mmio = { path = "../mmio", default-features = false }
+ndis-eth = { path = "../ndis-eth" }

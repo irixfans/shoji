@@ -6,17 +6,20 @@
 """Compare a boot against a named check file.
 
 usage:
-  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]...
+  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]... [--proof]
   bootcheck hash IMAGE x,y,w,h
   bootcheck gate CHECK.toml SHOT      (SHOT: a screen, or begin-logon)
+  bootcheck proof CHECK.toml OUTDIR [ppm|png]
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
+  bootcheck pcap FILE --guest IP --host IP --count N
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
 show, in order, and for each named screenshot the SHA-256 of a pixel crop. A named blob is bytes a host
 captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
 must match after `offset`. Images are PPM (QEMU's
-screendump) or PNG (iris). `hash` prints the digest to put in a check file. `tlb` checks the HAL's wired TLB
+screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that opens System
+Properties and Windows NT Diagnostics on the desktop and saves a screen of each (see `proof_script`). `tlb` checks the HAL's wired TLB
 entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`).
 """
 import argparse
@@ -25,6 +28,8 @@ import pathlib
 import re
 import struct
 import sys
+import tempfile
+import time
 import tomllib
 import zlib
 
@@ -125,8 +130,9 @@ def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
     return m.hexdigest()
 
 
-def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None) -> list[str]:
-    """Problems found, empty if the boot matches."""
+def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
+           proof: bool = False) -> list[str]:
+    """Problems found, empty if the boot matches. A screen marked `proof = true` is checked only when the proof stage ran."""
     problems = []
     text = log.read_bytes().decode("latin-1").replace("\r", "")
     pos = 0
@@ -138,12 +144,15 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         pos = found.end()
     for s in check.get("screen", []):
         name = s["shot"]
+        if s.get("proof") and not proof:
+            continue
         if name not in shots:
             problems.append(f"no screenshot named {name}")
             continue
         got = crop_hash(shots[name], s["crop"])
-        if got != s["sha256"]:
-            problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {s['sha256']}")
+        want = s["sha256"] if isinstance(s["sha256"], list) else [s["sha256"]]
+        if got not in want:
+            problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")
     for b in check.get("blob", []):
         name = b["name"]
         if name not in (blobs or {}):
@@ -157,6 +166,129 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         elif not re.search(b["re"], data.decode("latin-1")):
             problems.append(f"blob {name} after offset {b.get('offset', 0)}: no match for {b['re']}")
     return problems
+
+
+def icmp_echoes(pcap: bytes) -> list[tuple[str, str, int, int, int]]:
+    """(source, destination, type, id, sequence) of each ICMP echo request (8) and reply (0) in a classic pcap of
+    Ethernet frames, in capture order."""
+    magic = pcap[:4]
+    if magic == b"\xd4\xc3\xb2\xa1":
+        end = "<"
+    elif magic == b"\xa1\xb2\xc3\xd4":
+        end = ">"
+    else:
+        raise ValueError("not a classic pcap")
+    if struct.unpack(end + "I", pcap[20:24])[0] != 1:
+        raise ValueError("pcap link type is not Ethernet")
+    out, i = [], 24
+    while i + 16 <= len(pcap):
+        caplen = struct.unpack(end + "I", pcap[i + 8:i + 12])[0]
+        f = pcap[i + 16:i + 16 + caplen]
+        i += 16 + caplen
+        if len(f) < 42 or f[12:14] != b"\x08\x00" or f[14] >> 4 != 4 or f[23] != 1:
+            continue
+        ihl = (f[14] & 15) * 4
+        icmp = f[14 + ihl:]
+        if len(icmp) >= 8 and icmp[0] in (0, 8):
+            ident, seq = struct.unpack(">HH", icmp[4:8])
+            out.append((".".join(map(str, f[26:30])), ".".join(map(str, f[30:34])), icmp[0], ident, seq))
+    return out
+
+
+def echo_counts(echoes, a: str, b: str) -> tuple[int, int]:
+    """Echo requests from a to b, and how many of them b answered (same id and sequence, first reply only)."""
+    asked = {(i, s) for src, dst, t, i, s in echoes if (src, dst, t) == (a, b, 8)}
+    answered = {(i, s) for src, dst, t, i, s in echoes if (src, dst, t) == (b, a, 0)}
+    return len(asked), len(asked & answered)
+
+
+def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
+    """The steps (see `run_script`) that show System Properties and Windows NT Diagnostics.
+
+    Each dialog is waited for by a crop of its frame (`[[proof]]` entries, by name), so a slow guest stretches the run, and
+    a step whose screen never shows (a key the guest dropped) is tried again twice. The `proof_dismiss` screens (first-logon
+    boxes) get Esc first. Control Panel's applet is opened with `control sysdm.cpl` because the bare name has no
+    association; Diagnostics' System tab is Ctrl+Tab from the Version tab. The screens are saved as OUT/sysdm,
+    winmsd-version and winmsd-system.
+    """
+    gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+             for g in check.get("screen", []) + check.get("proof", []) if not g.get("proof")}
+
+    def wait(name, seconds=600, label=None, keys="esc,esc"):
+        return f"gate {gates[name]} {seconds}" + (f" retry {label} 2 {keys}" if label else "")
+
+    steps = [wait("desktop")]
+    for name in check.get("proof_dismiss", []):
+        steps += [wait(name), "key esc"]
+    for command, name in (("control sysdm.cpl", "sysdm"), ("winmsd", "winmsd-version")):
+        steps += [f"label {name}", "key ctrl-esc", "key r", wait("run", 180, name), f"type {command}", "key ret",
+                  wait(name, 240, name), f"shot {out}/{name}.{ext}"]
+        if name == "sysdm":
+            steps.append("key esc")
+    steps += ["label tab", "key ctrl-tab", wait("winmsd-system", 120, "tab", ""), f"shot {out}/winmsd-system.{ext}", "key ret"]
+    return "|".join(steps)
+
+
+KEY_GAP = 1.0  # seconds between keys: a loaded guest drops keys it has not read yet
+
+
+def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> bool:
+    """Polls the screen until the crop in `spec` (X+Y+W+H+SHA256) hashes to its digest, or `until` passes."""
+    x, y, w, h, sha = spec.split("+")
+    while True:
+        drv.screen(tmp)
+        try:
+            if crop_hash(pathlib.Path(tmp), [int(x), int(y), int(w), int(h)]) == sha:
+                sleep(2)  # let the window finish drawing
+                return True
+        except (OSError, ValueError, IndexError, struct.error, zlib.error):
+            pass  # no screen yet, or one still being written
+        if clock() >= until:
+            return False
+        sleep(3)
+
+
+def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep, clock=time.time) -> bool:
+    """Runs the steps of `proof_script` one after the other on `drv`, which the emulator's launcher provides: `ext` (the
+    format `screen` saves), `screen(path)`, `key(name)` and `type(text)`. The steps are `gate SPEC SECONDS [retry LABEL N
+    [KEY,KEY]]`, which waits for that part of the screen and, when it never shows, sends the keys and starts again at
+    `label LABEL` (N times in all) or else saves the screen to `failed` and ends the script; `label NAME`, `key NAME`,
+    `type TEXT`, `shot PATH` and `wait SECONDS`. True if every step ran."""
+    steps = [s for s in script.split("|") if s]
+    labels = {s.split(" ", 1)[1]: i for i, s in enumerate(steps) if s.startswith("label ")}
+    left, i = {}, 0
+    with tempfile.TemporaryDirectory() as d:
+        while i < len(steps):
+            verb, _, arg = steps[i].partition(" ")
+            i += 1
+            if verb == "gate":
+                spec, cap, *retry = arg.split(" ")
+                retry = retry[1:]  # after the word "retry": LABEL N [KEYS]
+                if screen_shows(drv, spec, min(deadline, clock() + float(cap)), f"{d}/gate.{drv.ext}", sleep, clock):
+                    continue
+                if retry and left.setdefault(retry[0], int(retry[1])) > 0 and clock() < deadline:
+                    left[retry[0]] -= 1
+                    for k in retry[2].split(",") if len(retry) > 2 else []:
+                        if k:
+                            drv.key(k)
+                            sleep(KEY_GAP)
+                    i = labels[retry[0]]
+                    continue
+                print(f"bootcheck: screen {spec} never showed, script ends; the screen is in {failed}", file=sys.stderr)
+                drv.screen(failed)
+                return False
+            if verb == "key":
+                drv.key(arg)
+                sleep(KEY_GAP)
+            elif verb == "type":
+                drv.type(arg)
+            elif verb == "shot":
+                drv.screen(arg)
+            elif verb == "wait":
+                sleep(float(arg))
+            elif verb != "label":
+                raise ValueError(f"unknown script step {steps[i - 1]!r}")
+    return True
 
 
 TLB_LINE = re.compile(
@@ -236,9 +368,14 @@ def main() -> int:
     v.add_argument("--log", type=pathlib.Path, required=True)
     v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
     v.add_argument("--blob", action="append", default=[], metavar="NAME=FILE")
+    v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
+    pr = sub.add_parser("proof", help="print the DEVARC_SCRIPT that opens System Properties and winmsd and saves their screens")
+    pr.add_argument("check", type=pathlib.Path)
+    pr.add_argument("out")
+    pr.add_argument("ext", nargs="?", default="ppm", choices=["ppm", "png"])
     g = sub.add_parser("gate", help="print a check's screen as X+Y+W+H+SHA256, the form run-qemu.py waits for")
     g.add_argument("check", type=pathlib.Path)
     g.add_argument("shot")
@@ -246,6 +383,11 @@ def main() -> int:
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
     t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
+    p = sub.add_parser("pcap", help="count ICMP echoes answered each way in a packet capture")
+    p.add_argument("pcap", type=pathlib.Path)
+    p.add_argument("--guest", required=True)
+    p.add_argument("--host", required=True)
+    p.add_argument("--count", type=int, required=True, help="answered echoes wanted each way")
     c = sub.add_parser("png", help="convert a PPM or PNG screenshot to an RGB PNG, to commit or view")
     c.add_argument("src", type=pathlib.Path)
     c.add_argument("dst", type=pathlib.Path)
@@ -253,6 +395,15 @@ def main() -> int:
     if a.cmd == "png":
         write_png(a.dst, *read_image(a.src))
         return 0
+    if a.cmd == "pcap":
+        echoes = icmp_echoes(a.pcap.read_bytes())
+        bad = False
+        for who, (src, dst) in (("guest to host", (a.guest, a.host)), ("host to guest", (a.host, a.guest))):
+            asked, answered = echo_counts(echoes, src, dst)
+            print(f"bootcheck: pcap: {who}: {asked} echo requests, {answered} answered")
+            bad |= answered < a.count
+        print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
+        return 1 if bad else 0
     if a.cmd == "tlb":
         writes = tlb_writes(a.trace.read_text())
         problems = tlb_problems(writes, a.wired)
@@ -267,6 +418,9 @@ def main() -> int:
         print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
         return 0
     check = tomllib.loads(a.check.read_text())
+    if a.cmd == "proof":
+        print(proof_script(check, a.out, a.ext))
+        return 0
     if a.cmd == "gate":
         s = check["begin_logon"] if a.shot == "begin-logon" else next(s for s in check["screen"] if s["shot"] == a.shot)
         print("+".join(str(n) for n in s["crop"]) + "+" + s["sha256"])
@@ -276,7 +430,7 @@ def main() -> int:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
-    problems = verify(check, a.log, shots, blobs)
+    problems = verify(check, a.log, shots, blobs, a.proof)
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
     print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")

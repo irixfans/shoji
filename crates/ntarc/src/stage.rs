@@ -155,12 +155,15 @@ pub struct Layout {
     /// code, data and stack, and what must outlive the boot.
     pub fixed: [(u32, u32, u32); 8],
     pub nfixed: usize,
+    /// `(first page, pages)` of free RAM beyond the first block, on another node: `(0, 0)` for none.
+    pub extra: (u32, u32),
 }
 
 impl Layout {
-    pub const EMPTY: Layout = Layout { ram_pages: 0, fixed: [(0, 0, 0); 8], nfixed: 0 };
+    pub const EMPTY: Layout = Layout { ram_pages: 0, fixed: [(0, 0, 0); 8], nfixed: 0, extra: (0, 0) };
 }
 
+const SETUPLDR: &[u8] = b"\\mips\\setupldr";
 const ARG_BYTES: usize = 1024;
 const ARGS: usize = 16;
 const ENVP: usize = 48;
@@ -225,7 +228,7 @@ impl Stage {
 
     fn rebuild_memory(&mut self) {
         let l = &self.layout;
-        self.mem.rebuild(l.ram_pages, &l.fixed[..l.nfixed], self.loaded);
+        self.mem.rebuild(l.ram_pages, &l.fixed[..l.nfixed], self.loaded, l.extra);
     }
 
     // ---- files
@@ -543,7 +546,7 @@ impl Stage {
         };
         push(&mut self.arg_strs, &mut self.argv, &[path]);
         for name in ["OSLOADER", "SYSTEMPARTITION", "OSLOADFILENAME", "OSLOADPARTITION", "OSLOADOPTIONS", "CONSOLEIN", "CONSOLEOUT"] {
-            let val = self.env.get(name.as_bytes()).unwrap_or(b"");
+            let val = self.env.first(name.as_bytes()).unwrap_or(b"");
             push(&mut self.arg_strs, &mut self.argv, &[name.as_bytes(), b"=", val]);
         }
         self.argv[n] = 0;
@@ -590,6 +593,36 @@ impl Stage {
         true
     }
 
+    /// With no NT system to boot, start NT's Setup loader from the CD when one holds `\mips\setupldr`, as
+    /// the firmware's "run a program" menu would. The system partition defaults to the first hard disk's first
+    /// partition, where `arcinst` puts it, and is kept in the store as `arcinst` would, since Setup reads it from there;
+    /// the loader and `AutoLoad` are RAM only, Setup writes the boot variables it wants.
+    pub fn derive_setup(&mut self, p: &mut dyn Platform, store: &mut dyn Store) -> bool {
+        if self.env.get(b"OSLOADER").is_some_and(|v| v.contains(&b'(')) {
+            return false;
+        }
+        let mut path = Buf::<160>::new();
+        let cd = (0..p.ndisks()).find(|&d| {
+            p.disk(d).sector_size() == 2048 && iso::Iso::mount(p.disk(d), &mut self.scratch).is_ok_and(|i| i.lookup(p.disk(d), &mut self.scratch, SETUPLDR).is_ok())
+        });
+        if !cd.is_some_and(|d| self.tree.disk_path(d, &mut path)) {
+            return false;
+        }
+        let _ = path.write_str(core::str::from_utf8(SETUPLDR).unwrap_or(""));
+        self.env.set(b"OSLOADER", path.as_bytes());
+        self.env.set(b"AutoLoad", b"Yes");
+        // the PROM's own default, IRIX's `dksc(0,1,8)`, is not an ARC partition path
+        if !self.env.get(b"SYSTEMPARTITION").is_some_and(|v| v.windows(10).any(|w| w.eq_ignore_ascii_case(b"partition("))) {
+            let first = (0..p.ndisks()).find(|&d| p.disk(d).sector_size() == 512 && disk::mbr_partitions(p.disk(d), &mut self.scratch).is_ok_and(|ps| ps[0].is_some()));
+            let mut sys = Buf::<96>::new();
+            if first.is_some_and(|d| self.tree.disk_path(d, &mut sys)) {
+                let _ = sys.write_str("partition(1)");
+                self.env_set(store, b"SYSTEMPARTITION", sys.as_bytes());
+            }
+        }
+        true
+    }
+
     /// The first (disk, partition) holding `path`, trying `prefer`'s disk first.
     fn find_file(&mut self, p: &mut dyn Platform, path: &[u8], prefer: Option<usize>) -> Option<(usize, u32)> {
         let n = p.ndisks();
@@ -618,7 +651,7 @@ impl Stage {
         self.env.set(b"LOADIDENTIFIER", b"Windows NT Workstation Version 4.00");
         if self.env.get(b"FWSEARCHPATH").is_none() {
             let mut sys = Buf::<160>::new();
-            let _ = sys.write_str(core::str::from_utf8(self.env.get(b"SYSTEMPARTITION").unwrap_or(b"")).unwrap_or(""));
+            let _ = sys.write_str(core::str::from_utf8(self.env.first(b"SYSTEMPARTITION").unwrap_or(b"")).unwrap_or(""));
             self.env.set(b"FWSEARCHPATH", sys.as_bytes());
         }
     }

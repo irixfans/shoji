@@ -35,6 +35,8 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 const IOC3_DEV: u32 = 4;
 const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_HEAD_F + IOC3_WIN + 0x20178; // byte registers, stride 1
+/// Where the first IOC3 card's BAR0 goes on head E, past the display's and the ISP1040s'.
+const IOC3_CARD_PCI: u32 = 0x1100_0000;
 /// The Bedrock's entry widget as the XBridge's packets name it (the model's host-widget default).
 const BEDROCK_WIDGET: u32 = 0xa;
 /// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
@@ -489,6 +491,22 @@ fn boot() -> ! {
         }
     }
 
+    // an IOC3 card (a Cad Duo's keyboard, mouse and Ethernet): BAR0 and the slot's device window at a PCI megabyte of its own
+    let mut ioc3_cards = 0u32;
+    for (d, s) in slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x10a9 && s.device == 0x0003) {
+            continue;
+        }
+        let pci = IOC3_CARD_PCI + 0x10_0000 * ioc3_cards;
+        unsafe {
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x10), pci);
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_E, 0x200 + 8 * d as u32, 0x1000 | (pci >> 20));
+        }
+        ntarc::p!("IOC3 card in slot {} at PCI {:#x}\n", d, pci);
+        ioc3_cards += 1;
+    }
+
     // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
     let mut found: [(usize, u32, u8, [u8; 28], u32, u32); 8] = [(0, 0, 0, [0; 28], 0, 0); 8];
     let mut nfound = 0;
@@ -552,6 +570,7 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: 4,
+        extra: (0, 0),
     };
     build_tree(st, &found[..nfound], mask, io_mask);
 

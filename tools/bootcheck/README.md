@@ -11,6 +11,7 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `origin200-mp-desktop` | Origin 200, two processors | QEMU |
 | `origin2000-desktop` | one-node Origin 2000 | QEMU |
 | `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node | QEMU |
+| `origin200-setup` | Origin 200 running NT Setup itself, unattended, through the NT ARC stage: the stage starts `setupldr` from the CD, text mode loads our HAL as the OEM HAL and copies the files, the guest restarts twice (GUI mode, then the installed system) and the check logs on to the desktop at 640 x 480 on QEMU's VGA card. The CD copy and the disk come from `tools/ntsetup/prepare`; no `INSTALLED` | QEMU |
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
 | `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
 | `origin300-logon` | Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card | QEMU with an earlier change (head E's interrupts) as well |
@@ -19,16 +20,27 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `octane-logon` | Octane booting from its onboard ISP1040 on HEART's interrupts to the logon screen on QEMU's VGA card in the Bridge's slot 5 (a fixture) | QEMU with an earlier change |
 | `octane-desktop` | Octane with `ioc3kbd.sys` and the DS1687 clock: Ctrl+Alt+Delete and Return reach the desktop | QEMU with an earlier change |
 | `octane2-desktop` | the same on the Octane2 (R12000, 256 MiB of which 255 MiB are given to NT) | QEMU with an earlier change |
+| `origin300-desktop` | Origin 300 on two processors with a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot 2: `ioc3kbd.sys` passes over the IO-8's IOC3 (no PS/2 ports) and takes the card's, Ctrl+Alt+Delete and Return reach the desktop, and the taskbar clock reads the IO-8's calendar | QEMU with an earlier change and the IOC3 card's INTB change (qemu branch `sgi-origami-o300-cadduo`) |
 | `origin200-net` | Origin 200 with `ioc3net.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in a private network namespace (`netns`, no root) whose host side is 192.0.2.1; NT's `ping -n 10` writes to COM1 and the host pings the guest ten times | QEMU |
 | `indy-desktop` | Indy | iris |
 | `indy-restart` | Indy: a native program (`envtest`, in `autochk.exe`'s place) sets a boot variable through the kernel's system-environment calls, Start > Shut Down > Restart brings NT back to logon and the desktop through the PROM's hook, and the program reads the variable again | iris |
 | `o2-ntdll` | O2 under devarc: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
+| `o2-net` | O2 with `macenet.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in the same kind of private namespace; NT's `ping -n 10` (started from the Run box, output redirected to D: and read back from the disk image) and the host's ten pings both ways, with the packet capture counted | QEMU O2 branches |
 | `o2-desktop` | O2 under the NT ARC stage (`STAGE=ntarc` only): the stage reads the disk, `gbe.sys` and `macekbd.sys` give the logon dialog and the desktop | QEMU O2 branches |
 
 - `BOOT_SCREEN="S1 S2 ..." boot CHECK` also takes a screendump of the HAL's boot text at each of those seconds (`boot-S.ppm`; `.png` on the Indy), for
-  the Origin 200 on its RAD4 and the Indy on Newport. A HAL built with its `stop-test` feature (`FEATURES=stop-test sh origint/build.sh hal`, passed as `boot`'s second argument)
+  the Origin 200 on its RAD4, the Indy on Newport and the O2 (`o2-desktop`) on the GBE. A HAL built with its `stop-test` feature (`FEATURES=stop-test sh origint/build.sh hal`, passed as `boot`'s second argument)
   bug-checks when the video driver has taken the display (the Origin's 15 s of clock ticks after, so a mode set has happened), which shows the blue STOP screen; the check then fails, as it should.
   `DISPLAY_MODE="1024 768 32 60"` starts `rad4.sys` in another mode.
+- The desktop checks of every machine with a keyboard (`origin200-desktop`, `origin200-mp-desktop`, `origin2000-desktop`,
+  `origin2000-mp2-desktop`, `origin300-desktop`, `octane-desktop`, `octane2-desktop`, `indy-desktop`, `o2-desktop`) end with a proof stage: after the desktop, Ctrl+Esc and R open the Run
+  box, `control sysdm.cpl` opens System Properties (General tab, with the processor, the HAL's identifier and the memory), and
+  `winmsd` opens Windows NT Diagnostics, whose Version and System tabs are saved too. Each step waits for the screen it
+  needs (a crop hash of the Run box or a dialog's title bar and tabs, the `[[proof]]` entries of the check file), so a slow host
+  stretches the run. `origin300-desktop` types it on the Cad Duo's keyboard. `PROOF=0 boot CHECK` leaves it out.
+  The screens' crops of the processors, the identifier, the memory size and the kernel type (`proof = true` entries) are verified
+  too. On the Origin and Octane checks the identifier crop covers the whole line and every processor has a row crop, so junk after
+  the identifier or a missing processor fails the check. `bootcheck proof CHECK OUTDIR` prints the script, `devarc/run-qemu.py` and `devarc/run-iris.py` run it (`DEVARC_SCRIPT`).
 - `bootcheck verify CHECK --log SERIAL.LOG --shot NAME=IMAGE` compares one boot with a check file;
   `bootcheck hash IMAGE x,y,w,h` prints the digest to put in one; `bootcheck gate CHECK SHOT` prints a screen's
   crop and digest as the run script waits for it; `bootcheck png` converts a screenshot.
@@ -37,9 +49,11 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   script lists the environment it needs. A run takes about eight minutes. The Origin checks press
   Ctrl+Alt+Delete when the Begin Logon box shows and take their screenshots when the check file's crops
   match (`bootcheck gate`), so a slow host stretches the run instead of missing its keys; `SECS` caps it.
-  `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122`, `738ace99c6e` or later); `o2-desktop` takes about ten.
+  `QEMU_O2` names a build of the O2 branches (`sgi-origami-o2-unified-20261122` with the AIC-7880 embedded-CDB commit `95cc855e628`, which the stock sequencer needs); `o2-desktop` takes about ten.
 - `serialtest` is the host side of `origin200-serial`: the pattern file, the keystroke script (`serial.script`) and the socket on port B. `verify --blob NAME=FILE` checks bytes a host captured from a guest port against `[[blob]]` entries (a hash of a range, or a pattern).
-- `origin200-net` needs `INSTALLED` to be a Jazz-made install that has NT's networking. Make it once: boot the install on
+- `serialtest seq` turns a script of delays, screen gates, keys, typed text and host commands into the `DEVARC_SEQ` text that `devarc/run-qemu.py` runs against the monitor, for a machine with no serial port the guest can use (`o2-net.script`).
+  `bootcheck pcap` counts the ICMP echoes each way in a capture and the replies to them.
+- `origin200-net` and `o2-net` need `INSTALLED` to be a Jazz-made install that has NT's networking. Make it once: boot the install on
   QEMU's `magnum` machine (`-nic user,model=dp83932`, the NT CD as `-cdrom`), log on, run `control ncpa.cpl`, say yes to
   installing networking, pick the "ARC Built-in Ethernet Adapter" from the list, keep TCP/IP, answer No to DHCP, enter
   192.0.2.1 and mask 255.255.255.0, give the CD's path (`E:\MIPS`) when asked, accept the workgroup, and restart.

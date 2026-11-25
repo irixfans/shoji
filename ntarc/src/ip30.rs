@@ -474,6 +474,7 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: 4,
+        extra: (0, 0),
     };
     build_tree(st, &found[..nfound], mask);
 

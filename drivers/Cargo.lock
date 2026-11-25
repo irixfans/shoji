@@ -79,6 +79,10 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "gbe"
 version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
+]
 
 [[package]]
 name = "gbe-drv"
@@ -194,6 +198,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mace-eth"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
 name = "macekbd"
 version = "0.0.0"
 dependencies = [
@@ -201,6 +214,18 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ps2port",
+]
+
+[[package]]
+name = "macenet-drv"
+version = "0.0.0"
+dependencies = [
+ "mace-eth",
+ "mmio",
+ "ndis-eth",
+ "nt-bindings",
+ "nt-mem",
+ "ntglue",
 ]
 
 [[package]]

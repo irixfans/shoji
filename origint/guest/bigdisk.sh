@@ -20,8 +20,8 @@
 # NET_SYS=file installs that NDIS miniport in place of sonic.sys, the driver of the Jazz adapter that the
 # install's network setup left in the hive (service Sonic, adapter Sonic1, with TCP/IP bound to it); NET_MAC=12 hex digits
 # sets that adapter's NetworkAddress, for a miniport that cannot read its station address from the chip. NET_SYS also
-# sets the adapter's BusType to 5 (PCI), as a PCI adapter's key has: ndis.sys's mapping routine failed before it reached the HAL when the
-# key had no bus type (the Jazz adapter's own 0, internal, was not tried with a PCI miniport).
+# sets the adapter's BusType to NET_BUSTYPE (default 5, PCI, as a PCI adapter's key has): ndis.sys's mapping routine failed before it
+# reached the HAL when the key had no bus type. A miniport on the internal bus (macenet) asks for 0.
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
 # (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
@@ -92,13 +92,13 @@ h.node_set_value(n, {"key": "PagingFiles", "t": 7, "value": "D:\\pagefile.sys 05
 h.commit(None)
 PY
 if [ -n "${NET_SYS:-}" ]; then
-  python3 -I - "$w/system" "${NET_MAC:-}" <<'PY'
+  python3 -I - "$w/system" "${NET_MAC:-}" "${NET_BUSTYPE:-5}" <<'PY'
 import hivex, struct, sys
 h = hivex.Hivex(sys.argv[1], write=True)
 n = h.root()
 for k in ["ControlSet001", "Services", "Sonic1", "Parameters"]:
     n = h.node_get_child(n, k)
-h.node_set_value(n, {"key": "BusType", "t": 4, "value": struct.pack("<I", 5)})
+h.node_set_value(n, {"key": "BusType", "t": 4, "value": struct.pack("<I", int(sys.argv[3]))})
 if sys.argv[2]:
     h.node_set_value(n, {"key": "NetworkAddress", "t": 1, "value": (sys.argv[2] + "\0").encode("utf-16-le")})
 h.commit(None)

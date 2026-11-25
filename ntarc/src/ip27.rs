@@ -24,9 +24,7 @@ const FIRMWARE_END_PAGE: u32 = 0x60;
 const PERMANENT_PAGES: (u32, u32) = (2, 4);
 
 const BRIDGE_PHYS: u32 = 0x0800_0000;
-#[cfg(feature = "origin2000")]
 const HUB_PHYS: u32 = 0x0100_0000;
-#[cfg(feature = "origin2000")]
 const VA_HUB: u32 = 0xc400_0000;
 #[cfg(feature = "origin2000")]
 const NI: u32 = VA_HUB + 0x60_0000;
@@ -243,7 +241,6 @@ fn prid() -> u32 {
     v
 }
 
-#[cfg(feature = "origin2000")]
 unsafe fn ld64(addr: u32) -> u64 {
     let (hi, lo): (u32, u32);
     unsafe {
@@ -300,6 +297,30 @@ unsafe fn map_io(index: u32, va: u32, pa: u32) {
             ".set pop",
             pm = in(reg) 0x01ff_e000u32, va = in(reg) va, lo = in(reg) lo, ix = in(reg) index,
             t = out(reg) _, u = out(reg) _,
+            options(nostack),
+        );
+    }
+}
+
+/// One 16 MiB page of RAM, uncached, at physical `pa` (36 bits): the stage's way to reach another node's memory.
+#[cfg(feature = "origin2000")]
+unsafe fn map_ram(index: u32, va: u32, pa: u64) {
+    let lo = ((pa >> 6) as u32) | 0x17;
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "mtc0 {pm}, $5",
+            "mtc0 {va}, $10",
+            "dmtc0 {lo}, $2",
+            "li {u}, 1",
+            "mtc0 {u}, $3",
+            "mtc0 {ix}, $0",
+            "nop", "nop", "nop", "nop",
+            "tlbwi",
+            "nop", "nop", "nop", "nop",
+            ".set pop",
+            pm = in(reg) 0x01ff_e000u32, va = in(reg) va, lo = in(reg) lo, ix = in(reg) index,
+            u = out(reg) _,
             options(nostack),
         );
     }
@@ -374,7 +395,6 @@ unsafe fn hand_off_bridge() {
 }
 
 /// Hub registers are doublewords that a little-endian processor reads and writes byte-swapped.
-#[cfg(feature = "origin2000")]
 unsafe fn hub_rd(a: u32) -> u64 {
     unsafe { ld64(a).swap_bytes() }
 }
@@ -532,6 +552,33 @@ fn size_ram() -> u32 {
     lo << 20
 }
 
+/// Where the second node's RAM starts: node 1 sits one 4 GiB node stride up.
+#[cfg(feature = "origin2000")]
+const NODE1_BASE: u64 = 1 << 32;
+#[cfg(feature = "origin2000")]
+const VA_PROBE: u32 = 0xc600_0000;
+
+/// The top of node 1's RAM at 1 MiB granularity below 256 MiB, found like `size_ram`: the first
+/// address that takes a bus error. Beyond that the model maps mirrors of the Hub's own memory
+/// windows, so the search stops where `size_ram`'s does.
+#[cfg(feature = "origin2000")]
+fn size_node1() -> u32 {
+    let readable = |off: u32| {
+        unsafe { map_ram(2, VA_PROBE, NODE1_BASE + u64::from(off & !0xff_ffff)) };
+        guarded_read(VA_PROBE + (off & 0xff_ffff)).is_some()
+    };
+    let (mut lo, mut hi) = (0u32, 256u32); // MiB known good, MiB limit
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if readable((mid << 20) - 4) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo << 20
+}
+
 /// CPU name from the processor id.
 fn cpu_name() -> &'static str {
     match prid() >> 8 & 0xff {
@@ -561,6 +608,16 @@ fn platform_config(slots: u32) -> [u8; 60] {
     b
 }
 
+/// Processors the HAL can start: slice B of this Hub, or the one on the Hub numbered 1 (two restart blocks).
+fn cpu_count() -> u32 {
+    let slice_b = unsafe { hub_rd(VA_HUB + hub::pi::CPU_PRESENT_B as u32) } & 1 != 0;
+    #[cfg(feature = "origin2000")]
+    let partner = *NODE1.m();
+    #[cfg(not(feature = "origin2000"))]
+    let partner = false;
+    1 + u32::from(slice_b || partner)
+}
+
 fn trim(id: &[u8]) -> &str {
     let s = core::str::from_utf8(id).unwrap_or("");
     s.trim_end_matches(|c: char| c == ' ' || c == '\0')
@@ -570,9 +627,9 @@ fn boot() -> ! {
     let plat = PLAT.m();
     unsafe {
         map_io(0, VA_BRIDGE, BRIDGE_PHYS);
+        map_io(1, VA_HUB, HUB_PHYS);
         #[cfg(feature = "origin2000")]
         {
-            map_io(1, VA_HUB, HUB_PHYS);
             *NODE1.m() = number_partner();
         }
         hand_off_bridge();
@@ -592,8 +649,12 @@ fn boot() -> ! {
     plat.ram_bytes = size_ram();
     ntarc::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
     #[cfg(feature = "origin2000")]
+    let mut node1_bytes = 0;
+    #[cfg(feature = "origin2000")]
     if *NODE1.m() {
         pr("Hub on the other node numbered 1\n");
+        node1_bytes = size_node1();
+        ntarc::p!("node 1 RAM {} MiB at {:#x}\n", node1_bytes >> 20, NODE1_BASE);
     }
 
     let slots = probe_slots();
@@ -685,8 +746,12 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: 4,
+        #[cfg(feature = "origin2000")]
+        extra: ((NODE1_BASE >> 12) as u32, node1_bytes >> 12),
+        #[cfg(not(feature = "origin2000"))]
+        extra: (0, 0),
     };
-    build_tree(st, &found[..nfound], mask, rad4);
+    build_tree(st, &found[..nfound], mask, rad4, &slots);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -694,13 +759,15 @@ fn boot() -> ! {
     fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(PLAT.m(), NVSTORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
+    } else if st.derive_setup(PLAT.m(), NVSTORE.m()) {
+        pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);
     ntarc::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
     fw::dump();
 
     let auto = st.env.get(b"AutoLoad").is_some_and(|v| v.first().is_some_and(|c| c.eq_ignore_ascii_case(&b'y')));
-    let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
+    let Some(path) = st.env.first(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
         pr("nothing to boot\n");
         loop {}
     };
@@ -739,7 +806,7 @@ fn bring_up_rad4(slots: &[Slot; 8], mask: u32) -> Option<rad4::display::Config> 
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, rad4: Option<rad4::display::Config>) {
+fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, rad4: Option<rad4::display::Config>, slots: &[Slot; 8]) {
     let t = &mut st.tree;
     let cfg = platform_config(slot_mask);
     let (ic, dc) = cache_keys();
@@ -756,19 +823,29 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         _ => "MIPS-R10000FPC",
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &cfg).expect("tree");
-    let cpu = t.add(Some(sys), PROCESSOR, CPU, 0, 0, name, &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_ICACHE, 0, ic, "", &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, dc, "", &[]).expect("tree");
-    t.add(Some(cpu), PROCESSOR, FPU, 0, 0, fpu, &[]).expect("tree");
+    t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
     let mut res = [0u8; 64];
     let n = resource_list(&mut res, &[(1, [0xc262_0178, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
     t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART", &res[..n]).expect("tree");
+    // The keyboard and mouse on the IOC3's PS/2 ports, named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them:
+    // Setup leaves a keyboard it cannot find without a driver key and stops at a NULL string when it copies files.
+    let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+    let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
     if let Some(c) = rad4 {
         let mut disp = [0u8; 56];
         let d = resource_list(&mut disp, &[], &c.words());
         t.add(Some(pci), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
+    } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
+        // Any other display card is named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a
+        // menu for a display it cannot identify, and its OEM disk cannot name one.
+        let mut data = [0u8; 48];
+        let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
+        let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP27-Internal Bus", &[]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
     }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {

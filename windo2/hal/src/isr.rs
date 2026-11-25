@@ -39,6 +39,12 @@ pub static mut PERF: clock::PerfCounter = clock::PerfCounter::new();
 pub static mut ENABLES: irq::Enables = irq::Enables { crime: 0, isa: 0 };
 #[cfg(feature = "tick-log")]
 static mut TICKS: u32 = 0;
+/// A `stop-test` build's clock ticks since the video port took the display (0: not yet); the clock interrupt
+/// bug-checks at `STOP_AFTER_TICKS`.
+#[cfg(feature = "stop-test")]
+pub static mut STOP_TICKS: u32 = 0;
+#[cfg(feature = "stop-test")]
+const STOP_AFTER_TICKS: u32 = 1500;
 
 /// IRQL 3..6 go to the demultiplexer, 7 to the clock.
 pub unsafe fn install() {
@@ -70,6 +76,13 @@ pub unsafe extern "C" fn w2_clock_isr(trap_frame: *mut c_void) {
             for &c in b"tick\r\n" {
                 crate::kd::put_byte(&mut b, c);
             }
+        }
+    }
+    #[cfg(feature = "stop-test")]
+    if STOP_TICKS != 0 {
+        STOP_TICKS += 1;
+        if STOP_TICKS >= STOP_AFTER_TICKS {
+            bug_check(0x5749_4e32, 0x101, 0, 0, 0);
         }
     }
     KeUpdateSystemTime(trap_frame, clock::TIME_INCREMENT);
