@@ -400,6 +400,26 @@ for name, flags, over, note in (
         reach=REACH_MAIN[name], note=note))
 
 
+def looked_up(off):
+    """The environment lookup (fn_58b60) was asked for the variable whose name is at flash offset `off`."""
+    return lambda e: e[:2] == ("CALL", "fn_58b60") and e[3] == 0xC00000001FC00000 + off
+
+
+# The module variable the main routine reads depends on the machine word at flash 0x90 (zero: LastModule), and
+# a processor that is not the console master takes the slave branches.
+for name, word, master, want, note in (
+        ("last_module", 0, 1, looked_up(0x5E170), "machine word zero: the module number comes from LastModule"),
+        ("origin200_module", 1, 1, looked_up(0x5E160), "machine word set: the module number comes from Origin200Module"),
+        ("slave_last_module", 0, 0, ("CALL", "fn_045f8"), "not the console master, machine word zero: the slave runs to the jump into the RAM copy"),
+        ("slave_origin200_module", 1, 0, ("CALL", "fn_045f8"), "not the console master, machine word set: the slave runs to the jump into the RAM copy")):
+    add(Scenario(
+        "m.fn_58c3c.main_routine_" + name, 0x58C3C, regs={"gp": GP}, ram=MAIN_RAM, budget=600000, ret_bits=0,
+        stubs=main_stubs({0x3F80: Stub(0x20000, 0, quiet=True), 0x585A8: Stub(master, 0), 0x411C: Stub(0, 1), 0x56548: Stub(0, 0), 0x55918: Stub(0, 1), 0x5571C: Stub(0, 1), 0x556D8: Stub(0, 1),
+               0x569CC: Stub(0, 1, view=lambda m, a: printf_view(m, a[:1])[:1]), 0x57384: Stub(0, 1), 0x35F4: Stub(0, 1), 0x548B0: Stub(0, 2), 0x356C: Stub(0, 1),
+               0x5AA80: Stub(0, 0), 0x54888: Stub(0, 1), 0x3070: Stub(0, 0), 0x59A0: Stub(0, 0), 0x5A1C: Stub(0, 0), 0x54E84: Stub(0, 1)}),
+        dev_default=lambda m, a, w, word=word: word if a == 0x9000000010000090 else 0, reach=(want if callable(want) else want,), note=note))
+
+
 def reg_reads(values, ret=0):
     """A register-read helper (fn_53954): the next scripted doubleword is stored through its fourth argument."""
     def stub(machine, args):
@@ -444,6 +464,254 @@ for i in range(30):
         init=[(TXT, b"x="), (TXT + 0x100, text)], out=[(TXT, 64), (TXT + 0x100, 48)], ret_bits=0,
         stubs={0x54E20: Stub(strlen_stub, 1)}, reach=(("CALL", "fn_54e20"),), note="a random text with the characters it rewrites"))
 
+# ---- package p: the helpers slice 2 runs that no earlier package took
+
+MD = 0x9200000001A00000                        # node 0's memory-and-directory registers
+M64 = (1 << 64) - 1
+for kind in (-3, -1, 0, 4, 10, 11, 40):
+    add(Scenario(
+        "p.fn_282e0.bank_type_name_%d" % kind, 0x282E0, args=(kind & M64,), regs={"gp": GP},
+        note="a type inside the table of names, and one each side of it"))
+for i in range(24):
+    v = rnd.getrandbits(24) | (rnd.randrange(4) << 32) | ((rnd.getrandbits(8) << 40) if i % 3 else 0)
+    add(Scenario("p.fn_46a90.swap_size_fields_%d" % i, 0x46A90, args=(v,), note="bits 33:32 zero or not, random size fields"))
+for i, (r0, r1, r2, r3) in enumerate((
+        (0, 0, 0, 0), (1 << 63, 0, 0, 0), (1 << 62, 0, 0, 0), (1 << 61, 0, 0, 0), (1 << 60, 0, 0, 0), (0, 1 << 63, 0, 0),
+        (0, 1 << 62, 0, 0), (0, 1 << 61, 0, 0), (0, 0, 1 << 63, 0), (0, 0, 1 << 62, 0), (0, 0, 0, 0x2AA), (0, 0, 0, 0x155),
+        (M64, M64, M64, M64))):
+    add(Scenario(
+        "p.fn_37fe0.count_errors_registers_%d" % i, 0x37FE0, args=(0, 0), regs={"gp": GP},
+        dev={MD + 0x50: r0, MD + 0x70: r1, MD + 0x60: r2, MD + 0x80: r3}, reach=(("DR", MD + 0x50),),
+        note="each flag bit, the bits beside them, and all set"))
+    add(Scenario(
+        "p.fn_37fe0.count_errors_record_%d" % i, 0x37FE0, args=(0, BUF), ram=RAM, regs={"gp": GP},
+        init=[(BUF, struct.pack(">8Q", 0, r0, 0, r1, 0, r2, 0, r3))], note="the same words from a record, no register read"))
+for i in range(6):
+    byte = (0x00, 0x01, 0x03, 0x06, 0x08, 0x0C, 0x0F, 0x10)[i]
+    add(Scenario(
+        "p.fn_3296c.check_status_byte_%02x" % byte, 0x3296C, ram=RAM, regs={"gp": GP}, init=[(BUF + 5, bytes([byte]))],
+        stubs={0x3FEC: Stub(BUF, 0, quiet=True), 0x328AC: Stub(0, 1, "fn_328ac")}, note="no error bits, then each message"))
+for cpu in (0, 1):
+    for bit in (0, 5, 63, 64, 65, 127):
+        for name, fn in (("clear", 0x53698), ("set", 0x53870)):
+            add(Scenario(
+                "p.fn_%x.interrupt_mask_%s_cpu_%d_bit_%d" % (fn, name, cpu, bit), fn, args=(bit,), regs={"gp": GP}, ret_bits=0, stubs={0x5AA80: Stub(cpu, 0)},
+                dev={LOCAL + 0xA8: 0x1111111111111111, LOCAL + 0xB0: 0x2222222222222222, LOCAL + 0xB8: 0x3333333333333333,
+                     LOCAL + 0xC0: 0x4444444444444444}, reach=(("DR",),), note="both processors, both register pairs"))
+for name, reads, want in (("third_read_matches", [0, 0, 0x400, 0x400], 1024), ("bits_differ", [0x400 | 0x4000, 0], 1024),
+                          ("never", [0], 1024)):
+    add(Scenario(
+        "p.fn_537e4.wait_register_13_" + name, 0x537E4, args=(0x4400, want), regs={"gp": GP}, stubs={0x411C: Stub(reads, 1)},
+        note="the match, a match whose bits 13:10 differ from the wanted value, and 64 misses"))
+add(Scenario(
+    "p.fn_5a908.timer_base_word", 0x5A908, regs={"gp": GP}, dev={0x9000000010000078: 195_000_000}, reach=(("DR",),),
+    note="the clock rate in the flash window sets the timer base"))
+for i in range(16):
+    off, ln = (i * 3) % 16, (0, 1, 5, 9, 1023, 1024, 1025, 2100, 3000, 7, 2048, 2049, 4097, 8, 64, 100)[i]
+    add(Scenario(
+        "p.fn_2a840.byte_sum_%d" % i, 0x2A840, args=(BUF + 0x100 + off, ln), ram=RAM, regs={"gp": GP}, real=(0x3EBC,),
+        init=[(BUF + 0x100, bytes(rnd.randrange(256) for _ in range(5000)))], note="every head alignment, whole blocks, a tail"))
+FLAG = BUF + 0x40
+for name, probes, pairs, alias, want_note in (
+        ("first_probe_negative", [-1], [], 0, "a negative first probe returns 0"),
+        ("largest_class_alias", [1, 1], [0], 1, "the first offset passes and the alias check reports 1: class 6"),
+        ("largest_class_no_alias", [1, 1], [0], 0, "the first offset passes and the alias check does not: class 7"),
+        ("third_offset", [1, 0, 0, 1], [1, 1, 0], 0, "two offsets fail the pattern pair, the third passes: class 5"),
+        ("flag_differs_then_none", [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0], [0, 0, 0, 0, 0], 0, "every second probe differs: class 2"),
+        ("pairs_always_fail", [1], [1, 1, 1, 1, 1], 0, "no offset takes the pattern pair: class 2")):
+    add(Scenario(
+        "p.fn_28460.probe_bank_class_" + name, 0x28460, args=(0x9600000100000000, FLAG), ram=RAM, out=[(FLAG, 4)], regs={"gp": GP},
+        stubs={0x28290: Stub(probes, 1), 0x2826C: Stub(pairs or [1], 2), 0x2812C: Stub(alias, 1)}, note=want_note))
+for name, rec_none, expected in (("quiet", 0, 0), ("errors", 1, 1)):
+    for fn, nargs in ((0x2AF60, 1), (0x2AFD4, 2)):
+        add(Scenario(
+            "p.fn_%x.report_errors_%s" % (fn, name), fn, args=(0x0000000300000123, 0x77)[:nargs], regs={"gp": GP},
+            stubs={0x37FE0: Stub(expected, 2), 0x57844: printf_stub("fn_57844"), 0x2B3E0: Stub(0, 2), 0x2B948: Stub(0, 2)},
+            note="no error flag, then flags set: the line, the clears, -1"))
+
+for name, deadline, link, state in (("not_due", 5000, 0, 0), ("due_no_link", 1000, 0, 0), ("due_link_other_state", 1000, 1, 2),
+                                   ("due_link_state_3", 1000, 1, 3)):
+    add(Scenario(
+        "p.fn_4d61c.poll_link_" + name, 0x4D61C, args=(BUF,), ram=RAM, regs={"gp": GP}, out=[(BUF, 8)],
+        init=[(BUF, struct.pack(">Q", deadline))],
+        stubs={0x5AD4C: Stub(2000, 0), 0x39070: Stub(link, 0), 0x3812C: Stub(state, 0), 0x57844: printf_stub("fn_57844")},
+        note="the deadline test and the 250,000 microsecond step; the link line only when the state is 3"))
+
+for i, (a, b) in enumerate(((BUF, BUF + 0x40), (BUF + 0x10, BUF + 0x10))):
+    add(Scenario(
+        "p.fn_4791c.str_compare_unbounded_%d" % i, 0x4791C, args=(a, b), stubs={0x3726C: Stub(-1, 3)}, ret_bits=64,
+        note="the length argument is 0x7fffffff"))
+for part in (0, 0xD000, 0x1234, 0xFFFF, 0xD001):
+    add(Scenario(
+        "p.fn_3722c.widget_part_is_plain_%x" % part, 0x3722C, args=(8,), stubs={0x45334: Stub((part << 12) | 0x5A5, 2)},
+        note="part 0 and 0xd000 are plain; any other is not"))
+for len_ in (0, 1, 8, 0x1234, 0xFFFFFFF9):
+    add(Scenario(
+        "p.fn_39f0c.directory_bump_%x" % len_, 0x39F0C, args=(3, len_), ret_bits=64,
+        dev_default=lambda m, a, w: {0x9600000300002048: 0x4000, 0x9600000300002058: 0x1000}.get(a, 0x77), reach=(("DR",),),
+        note="the allocator word at the sum of two limits: rounding and the stored result"))
+add(Scenario(
+    "p.fn_54888.copy_status_block", 0x54888, args=(BUF,), regs={"gp": GP}, stubs={0x549DC: Stub(7, 3)}, ret_bits=64,
+    note="16 bytes to the status block"))
+add(Scenario(
+    "p.fn_54d54.copy_table_to_node", 0x54D54, regs={"gp": GP}, stubs={0x5AC1C: Stub(2, 0), 0x549DC: Stub(0, 3)}, ret_bits=64,
+    note="the node number goes in bits 39:32 of the destination"))
+for name, entry in (("with_entry", ptr(PUTC)), ("without_entry", 0)):
+    add(Scenario(
+        "p.fn_54e84.call_table_entry_6_" + name, 0x54E84, args=(0xA, 5, 6, 7), ram=RAM, init=[(BUF + 0x30, struct.pack(">Q", entry))],
+        stubs={0x3F98: Stub(BUF, 0, quiet=True), PUTC: Stub(0x99, 4)}, ret_bits=64,
+        note="the routine of word 6 of the table runs with the caller's argument registers, or nothing"))
+
+# ---- package q: the memory pattern tests and the routines that drive them
+
+BIG = [(BUF, BUF + 0x40000)]                   # room for a range that spans two 64 KB blocks
+REC = BUF + 0x30000                            # the error record the caller supplies
+
+
+def no_args(machine, args):
+    return ()
+
+
+def q_stubs(deadline=0):
+    """The catcher, the error report, the deadline poll and the 'too many errors' print, with frame addresses left out."""
+    return {0x5AEE4: Stub(0, 2, "fn_5aee4", no_args), 0x5AF4C: Stub(0, 1, "fn_5af4c", no_args), 0x2B948: Stub(0, 2, "fn_2b948"),
+            0x2B050: Stub(0, 3, "fn_2b050"), 0x4D61C: Stub(deadline, 1, "fn_4d61c", no_args), 0xFEA4: Stub(0, 0, "fn_0fea4")}
+
+
+def series_bytes(first, step, words, mask=M64):
+    return b"".join(struct.pack(">Q", (first + i * step) & mask) for i in range(words))
+
+
+Q_PI_MARK = LOCAL + 0x20
+Q_SIZES = ((0x100, "small"), (0x10040, "two_blocks"), (0x28, "odd_length"), (0x10, "one_pair"))
+for size, tag in Q_SIZES:
+    words = size // 8
+    good = series_bytes(0x1111, 0x0101, words + 2)
+    add(Scenario(
+        "q.fn_0fed8.verify_series_%s" % tag, 0xFED8, args=(BUF, BUF + size, 0x1111, 0x0101, 0xFFFF, REC, 5), ram=BIG, regs={"gp": GP},
+        init=[(BUF, good)], stubs=q_stubs(), out=[(REC, 40)],
+        note="a clean range: whole 64 KB blocks, one deadline poll per block, an odd length rounded up"))
+    add(Scenario(
+        "q.fn_10234.fill_series_%s" % tag, 0x10234, args=(BUF, BUF + size, 0x1111, 0x0101, 1 << 63, REC), ram=BIG, regs={"gp": GP},
+        stubs=q_stubs(), out=[(BUF, size + 16), (REC, 40)], note="the series stored with the high bit set; the last pair of an odd length"))
+    for name, bad in (("word0", 0), ("word1", 1), ("last", words - 1)):
+        data = bytearray(series_bytes(0x1111, 0x0101, words + 2))
+        data[bad * 8:bad * 8 + 8] = struct.pack(">Q", 0xBAD0)
+        add(Scenario(
+            "q.fn_0fed8.verify_series_%s_bad_%s" % (tag, name), 0xFED8, args=(BUF, BUF + size, 0x1111, 0x0101, 0xFFFF, REC, 5),
+            ram=BIG, regs={"gp": GP}, init=[(BUF, bytes(data))], stubs=q_stubs(), out=[(REC, 40)], reach=(("CALL", "fn_2b050"),),
+            note="one bad word, first, second of a pair and last: the record, the marker write, the report"))
+add(Scenario(
+    "q.fn_0fed8.verify_series_errors_reach_max", 0xFED8, args=(BUF, BUF + 0x100, 0x1111, 0x0101, 0xFFFF, REC, 2), ram=BIG, regs={"gp": GP},
+    init=[(BUF, bytes(0x100))], stubs=q_stubs(), out=[(REC, 40)], reach=(("CALL", "fn_0fea4"),),
+    note="every word wrong with a limit of two errors: the second prints and returns -1"))
+add(Scenario(
+    "q.fn_0fed8.verify_series_deadline_after_error", 0xFED8, args=(BUF, BUF + 0x100, 0x1111, 0x0101, 0xFFFF, REC, 9), ram=BIG, regs={"gp": GP},
+    init=[(BUF, bytes(0x100))], stubs=q_stubs(deadline=1), out=[(REC, 40)], reach=(("CALL", "fn_4d61c"),),
+    note="a bad word, then the deadline poll reports it has passed: -1"))
+add(Scenario(
+    "q.fn_0fed8.verify_series_deadline_after_block", 0xFED8, args=(BUF, BUF + 0x100, 0x1111, 0x0101, 0xFFFF, REC, 9), ram=BIG, regs={"gp": GP},
+    init=[(BUF, series_bytes(0x1111, 0x0101, 40))], stubs=q_stubs(deadline=1), reach=(("CALL", "fn_4d61c"),),
+    note="a clean block, then the deadline poll reports it has passed: -1"))
+add(Scenario(
+    "q.fn_0fed8.verify_series_empty", 0xFED8, args=(BUF + 0x40, BUF + 0x40, 0x1111, 0x0101, 0xFFFF, REC, 9), ram=BIG, regs={"gp": GP},
+    stubs=q_stubs(), note="an empty range"))
+add(Scenario(
+    "q.fn_10234.fill_series_empty", 0x10234, args=(BUF + 0x40, BUF + 0x40, 0x1111, 0x0101, 0, REC), ram=BIG, regs={"gp": GP}, stubs=q_stubs(),
+    note="an empty range"))
+add(Scenario(
+    "q.fn_10234.fill_series_deadline", 0x10234, args=(BUF, BUF + 0x100, 0x1111, 0x0101, 0, REC), ram=BIG, regs={"gp": GP},
+    stubs=q_stubs(deadline=1), out=[(BUF, 0x100)], note="the deadline poll after the first block reports it has passed"))
+for size, tag in Q_SIZES:
+    good = b"".join(struct.pack(">Q", 0x5555 if i % 2 == 0 else 0xAAAA) for i in range(size // 8 + 4))
+    add(Scenario(
+        "q.fn_103c0.verify_alternating_%s" % tag, 0x103C0, args=(BUF, BUF + size, 0x5555, 0xAAAA, 0xFFFF, REC, 5), ram=BIG, regs={"gp": GP},
+        init=[(BUF, good)], stubs=q_stubs(), out=[(REC, 40)], note="a clean range"))
+    add(Scenario(
+        "q.fn_1088c.fill_alternating_%s" % tag, 0x1088C, args=(BUF, BUF + size, 0x5555, 0xAAAA, 1 << 63, REC), ram=BIG, regs={"gp": GP},
+        stubs=q_stubs(), out=[(BUF, size + 32), (REC, 40)], note="even and odd doublewords of each 32 bytes, the high bit set"))
+    for k in (0, 1, 2, 3):
+        data = bytearray(good)
+        data[k * 8:k * 8 + 8] = struct.pack(">Q", 0xBAD0)
+        add(Scenario(
+            "q.fn_103c0.verify_alternating_%s_bad_word%d" % (tag, k), 0x103C0, args=(BUF, BUF + size, 0x5555, 0xAAAA, 0xFFFF, REC, 5),
+            ram=BIG, regs={"gp": GP}, init=[(BUF, bytes(data))], stubs=q_stubs(), out=[(REC, 40)], reach=(("CALL", "fn_2b050"),),
+            note="each doubleword of the first group wrong in turn"))
+add(Scenario(
+    "q.fn_103c0.verify_alternating_errors_reach_max", 0x103C0, args=(BUF, BUF + 0x100, 0x5555, 0xAAAA, 0xFFFF, REC, 3), ram=BIG,
+    regs={"gp": GP}, init=[(BUF, bytes(0x100))], stubs=q_stubs(), out=[(REC, 40)], reach=(("CALL", "fn_0fea4"),),
+    note="every word wrong with a limit of three errors"))
+add(Scenario(
+    "q.fn_103c0.verify_alternating_deadline_after_error", 0x103C0, args=(BUF, BUF + 0x100, 0x5555, 0xAAAA, 0xFFFF, REC, 9), ram=BIG,
+    regs={"gp": GP}, init=[(BUF, bytes(0x100))], stubs=q_stubs(deadline=1), out=[(REC, 40)], reach=(("CALL", "fn_4d61c"),),
+    note="a bad word, then the deadline has passed"))
+add(Scenario(
+    "q.fn_1088c.fill_alternating_deadline", 0x1088C, args=(BUF, BUF + 0x100, 0x5555, 0xAAAA, 0, REC), ram=BIG, regs={"gp": GP},
+    stubs=q_stubs(deadline=1), out=[(BUF, 0x100)], note="the deadline poll after the first block reports it has passed"))
+
+# The drivers run their steps in order and stop at the first that fails; the callees are stubs.
+QD_STEPS = {0x10A34: 7, 0x1088C: 6, 0x103C0: 7, 0x10234: 6, 0xFED8: 7}
+
+
+def failing_at(k):
+    """Stubs for every pattern routine that share one count of calls (kept on the machine, so each run starts at 0)
+    and fail the k-th (None: none do)."""
+    def stub(arity, name):
+        def ret(machine, args):
+            n = getattr(machine, "q_calls", 0)
+            machine.q_calls = n + 1
+            return -1 if n == k else 0
+        return Stub(ret, arity, name)
+    return {off: stub(n, "fn_%05x" % off) for off, n in QD_STEPS.items()}
+
+
+def driver_stubs(k, with_rec=False):
+    st = failing_at(k)
+    st[0x569CC] = printf_stub("fn_569cc")
+    st[0x2B948] = Stub(0, 2, "fn_2b948")
+    return st
+
+
+for wide in (0, 1):
+    for mode, calls in ((0, 6), (1, 13), (2, 0), (7, 13)):
+        for k in ([None] + list(range(calls)) if mode in (0, 1) else [None]):
+            add(Scenario(
+                "q.fn_10d78.test_directory_wide%d_mode%d_%s" % (wide, mode, "ok" if k is None else "fail_%d" % k), 0x10D78,
+                args=(wide, 0x9000000100000000, 0x9000000100010000, mode, REC, 4), regs={"gp": GP}, stubs=driver_stubs(k),
+                note="each pass in order with the masks for the word width; the first failure stops the run and the node's state is read last"))
+for mode, calls in ((0, 6), (1, 13), (2, 0)):
+    for k in ([None] + list(range(calls)) if mode in (0, 1) else [None]):
+        add(Scenario(
+            "q.fn_2ba34.test_memory_mode%d_%s" % (mode, "ok" if k is None else "fail_%d" % k), 0x2BA34,
+            args=(0x9600000100000000, 0x9600000100010000, mode, REC, 4), regs={"gp": GP}, stubs=driver_stubs(k),
+            note="each pass in order with SGI's table of patterns; the first failure stops the run"))
+for ret in (-5, 0, 7):
+    add(Scenario(
+        "q.fn_2be74.test_directory_of_%d" % ret, 0x2BE74, args=(1, 0x9600000100002000, 0x9600000100012000, 0, REC, 4), regs={"gp": GP},
+        stubs={0x10D78: Stub(ret, 6, "fn_10d78")}, note="the directory range of the memory; a negative result becomes -1, anything else 0"))
+def setup_stubs(node, rets):
+    return {0x5AC1C: Stub(node, 0, "fn_5ac1c"), 0x5571C: Stub(0, 1, "fn_5571c"), 0x556D8: Stub(0, 1, "fn_556d8"),
+            0x569CC: printf_stub("fn_569cc"), 0x4D28C: Stub(0, 3, "fn_4d28c"), 0x47364: Stub(0, 3, "fn_47364"),
+            0x2BE74: Stub(rets[0], 6, "fn_2be74", lambda m, a: (a[0], a[1], a[2], a[3], a[5])),
+            0x2BA34: Stub(rets[1], 5, "fn_2ba34", lambda m, a: (a[0], a[1], a[2], a[4])), 0x2B948: Stub(0, 2, "fn_2b948"),
+            0x3AAC: Stub(0, 0, "fn_03aac")}
+
+
+for name, config, node, mode, dest, rets in (
+        ("local_clear_bit", 0x1E4FA80F000004, 0, 0, 0x9600000000200000, (0, 0)),
+        ("local_bit_set", 0x1E4FA80F000004 | 0x20000000, 0, 0, 0x9600000000200000, (0, 0)),
+        ("remote_page_zero", 0x1E4FA80F000004, 2, 0, 0x9600000200000000, (0, 0)),
+        ("remote_not_page_zero", 0x1E4FA80F000004, 2, 0, 0x9600000200100000, (0, 0)),
+        ("mode_2", 0x1E4FA80F000004, 0, 2, 0x9600000000200000, (0, 0)),
+        ("mode_1", 0x1E4FA80F000004, 0, 1, 0x9600000000200000, (0, 0)),
+        ("directory_fails", 0x1E4FA80F000004, 0, 0, 0x9600000000200000, (-1, 0)),
+        ("memory_fails", 0x1E4FA80F000004, 0, 0, 0x9600000000200000, (0, -1)),
+        ("uncached_alias", 0x1E4FA80F000004, 0, 2, 0xA800000000200000, (0, 0))):
+    add(Scenario(
+        "q.fn_47668.prepare_destination_" + name, 0x47668, args=(BUF, dest, 0x1234, 1, mode), regs={"gp": GP}, ram=RAM,
+        dev_default=lambda m, a, w, c=config: c if a & 0xFFFFFFFF == 0x01A00018 else 0, stubs=setup_stubs(node, rets), out=[(BUF, 8)],
+        note="memory-controller bit 29 set around the tests and restored; a remote node skips its first page; either test failing returns -1"))
+
 # Functions whose scenarios the mutation test works through: each immediate of the rebuilt function is changed in turn.
-MUTATION_FUNCTIONS = (0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8)
+MUTATION_FUNCTIONS = (0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8, 0x46A90, 0x37FE0, 0x2A840, 0x4D61C, 0xFED8, 0x2BA34, 0x47668)
 MUTATION_SCENARIOS = [s for s in ALL if s.function in MUTATION_FUNCTIONS]
