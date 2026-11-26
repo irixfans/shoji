@@ -1,0 +1,13 @@
+//! SGI's Indy and Indigo2 PROM (IP24 5.3 Rev B10 first, IP22 5.3 Rev E after it) rebuilt in Rust, a function at a time.
+//!
+//! The method and layout are the IP27 and IP35 rebuilds' (`origint/prom`, `ip35/prom`): each rebuilt function carries
+//! the section `.text.fn_<offset>` (`.text.k1.fn_<offset>` when it must be linked at the reset-vector alias) and the
+//! export name `rb_fn_<offset>`; `build.rs` places the section at SGI's address for that function, and a function not
+//! rebuilt yet stays SGI's bytes in the user's image and is called through the symbol `fn_<offset>`. The code is
+//! 32-bit (o32) and runs from the flash window at `0x9fc00000` and `0xbfc00000`.
+#![no_std]
+#![feature(asm_experimental_arch)]
+
+pub mod hw;
+// One module per work package, named for the flash range it covers (see README.md).
+pub mod pk_a;

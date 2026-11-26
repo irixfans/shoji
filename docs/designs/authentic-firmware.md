@@ -146,7 +146,7 @@ Steps and tests:
 
 | Step | Work | Discriminating test |
 |---|---|---|
-| 1 | Rebuild IP24 5.3 Rev B10 and IP22 5.3 Rev E, reset to the first console line first, as IP27 did | Request traces equal to the stock run in iris. iris is the only target, so agreement shows the same requests to the model and nothing about hardware. It needs iris's structured access trace for the Indy, which this design does not know to exist (RE-4 and the iris owner) |
+| 1 | Rebuild IP24 5.3 Rev B10 and IP22 5.3 Rev E, reset to the first console line first, as IP27 did | Request traces equal to the stock run in iris. iris is the only target, so agreement shows the same requests to the model and nothing about hardware. It needs iris's bus trace (`iris-bus-trace/1`, branch `det/prom-trace`, `ci_clock` build); slice 1 is captured twice and rebuilt in part ([windy/prom](../../windy/prom/README.md), RE-4's inputs are still wanted for the later slices) |
 | 2 | One reset-path difference: the Config.BE test inverted, so a big-endian start flips EEPROM word 0 to little-endian and restarts. The flip routine is reused. The EEPROM then holds the little-endian bit across power cycles | (a) Cold start, EEPROM big-endian: the PROM flips, restarts little-endian and reaches the menu. (b) Cold start, EEPROM little-endian: no flip. (c) Control: the stock PROM, EEPROM little-endian, flips back (observed). The PROM's own NVRAM bytes after a scripted session equal the big-endian build's |
 | 3 | Layer behind the build option. The stub, the hook and the NT environment block retire | Option off equals step 2. Option on: `indy-desktop` with no volume-header disk, 10 of 10 boots, and the restart check |
 | 4 | Already in iris as a spike: EEPROM word 0 read at cold start and re-read on `WR_ST`, `WRST` not re-reading | A test of each reset kind and of the MC's bit 18 following the EEPROM |
@@ -430,7 +430,7 @@ Second round, chips up to `c52e766d`, with the commit that carries each fact:
   option and the option-off test on the machines that already have a rebuild.
 - Blocked on RE: the Indy rebuild (RE-1, RE-4), any step 4 model of Origin, IP35 and Octane (RE-6, RE-7, RE-9), the Indy's
   step 4 as hardware-faithful iris (RE-2, RE-3).
-- Blocked on others: the Indy trace needs iris's access trace. The O2 latch belongs to the O2 model session.
+- Blocked on others: the Indy's bus trace is on an iris branch, not main. The O2 latch belongs to the O2 model session.
 
 ## 9. Decisions for the owner
 

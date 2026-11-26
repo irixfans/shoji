@@ -1,0 +1,25 @@
+{
+  "arch": "mips",
+  "cpu": "mips3",
+  "crt-objects-fallback": "false",
+  "data-layout": "E-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
+  "disable-redzone": true,
+  "executables": true,
+  "target-endian": "big",
+  "features": "+mips3,-gp64,+soft-float,+noabicalls",
+  "linker": "rust-lld",
+  "linker-flavor": "gnu-lld",
+  "llvm-abiname": "o32",
+  "llvm-target": "mips-unknown-none",
+  "max-atomic-width": 32,
+  "metadata": {
+    "description": "SGI Indy and Indigo2 PROM: big-endian R4000 family, MIPS III, o32",
+    "host_tools": false,
+    "std": false,
+    "tier": 3
+  },
+  "os": "none",
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "target-pointer-width": 32
+}

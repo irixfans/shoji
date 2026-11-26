@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run the PROM differential scenarios: SGI's function against the rebuild's on the same inputs.
 
-    run.py [--machine ip27|ip35] PAYLOAD ELF [--only TEXT] [-v] [--mutate]
+    run.py [--machine ip27|ip35|ip24] PAYLOAD ELF [--only TEXT] [-v] [--mutate]
 
-PAYLOAD is promkit's segments/ip27prom.bin (or ip35prom.bin) and ELF the rebuild (origint/prom/build.sh or
-ip35/prom/build.sh). Prints one line per
+PAYLOAD is promkit's segments/ip27prom.bin (or ip35prom.bin, or the Indy's 512 KiB image) and ELF the rebuild
+(origint/prom/build.sh, ip35/prom/build.sh or windy/prom/build.sh). Prints one line per
 scenario: pass, identical (the rebuild's bytes equal SGI's), documented (a declared divergence still happens),
 skip (the ELF does not rebuild that function), or DIVERGE with the first differences. Exits 1 on any
 divergence, stale documentation or unreached path. Needs unicorn (the toolchain image).
@@ -19,7 +19,8 @@ sys.path.insert(0, HERE)
 import harness as H  # noqa: E402
 
 FUNCTIONS = {"ip27": os.path.join(HERE, "..", "..", "origint", "prom", "functions.txt"),
-             "ip35": os.path.join(HERE, "..", "..", "ip35", "prom", "functions.txt")}
+             "ip35": os.path.join(HERE, "..", "..", "ip35", "prom", "functions.txt"),
+             "ip24": os.path.join(HERE, "..", "..", "windy", "prom", "functions.txt")}
 
 
 def main(argv):
@@ -34,7 +35,7 @@ def main(argv):
     a = ap.parse_args(argv)
     H.use_profile(a.machine)
     # The scenario modules register themselves on import, so the machine's own are imported after the profile is set.
-    scenarios = __import__("scenarios" if a.machine == "ip27" else "scenarios_ip35")
+    scenarios = __import__({"ip27": "scenarios", "ip35": "scenarios_ip35", "ip24": "scenarios_ip24"}[a.machine])
     with tempfile.TemporaryDirectory(prefix="ip27prom-diff-") as d:
         s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"))
         bad = 0

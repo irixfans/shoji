@@ -1,0 +1,17 @@
+Slice 1: from reset to the first console line, on iris's indy_ip24, the stock IP24 5.3 Rev B10 PROM.
+
+Inputs
+  PROM image      ip24prom-5.3revB10.bin, 524,288 bytes, sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
+  iris            det/prom-trace a2d7e3c84, built with --features developer,ci_clock (not on iris main)
+  Machine         indy_ip24, R4400, --clock-fixed-mhz 75, banks 128/128/128/64 MiB, a 64 MiB empty disk at SCSI 1, no graphics, fresh NVRAM and EEPROM files
+  Stop text       'Running power-on diagnostics...' on the console's data register (physical 0x1fbd9837); the trace is cut after the byte that completes it
+
+Stock captures (two runs, same settings)
+  stock-a, stock-b  129,885 records, 202,224,323 instructions, trace sha256 9097543f3c6ee9e6... : the two traces are byte for byte identical.
+                    27,295 normalised requests, 26,474 RAM stores (7,479 after folding), 62 console bytes. The EEPROM files are identical; the NVRAM files
+                    differ in byte 0 (the DS1386's first register, probably the host's timing of the save; masked).
+  executed          785 block starts in 135 functions, 33,904 bytes of the 304,128 bytes of code (executed.d/s1.txt, from stock-a)
+
+Hybrid (28 functions rebuilt, 26 of them executed here)
+  hyb1-a, hyb1-b    129,921 records, 202,224,454 instructions, trace sha256 differs from stock's; the two hybrid traces are byte for byte identical. The 36 extra records (24 reads,
+                    12 writes) and the 131 extra instructions are not itemised: the requests, once polls and uncached RAM traffic are folded, are the same 27,295.
