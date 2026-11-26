@@ -1,0 +1,24 @@
+[package]
+name = "ip30prom"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rebuild of SGI's IP30 (Octane) PROM, a function at a time, placed where SGI's functions sit"
+
+# Its own workspace: the HAL in ../ builds for NT and the host, this one for the PROM target only.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ip30prom"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
