@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lay the rebuilt PROM functions over the user's stock IP27 PROM payload.
 
-    overlay.py STOCK.bin ELF FUNCTIONS.txt OUT.bin
+    overlay.py [--profile ip27|ip35] STOCK.bin ELF FUNCTIONS.txt OUT.bin
 
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
@@ -13,16 +13,36 @@ bits). OUT.bin is the stock payload with those changes; it grows (erased bytes) 
 goes to stdout, and OUT.bin.ovf lists the flash ranges of overflow functions with the offset of
 the function each stands for. Nothing of SGI's is read except STOCK.bin.
 
-The PROM sums the bytes of its image when it copies itself to RAM and stops unless the sum is zero modulo
+The IP27 PROM sums the bytes of its image when it copies itself to RAM and stops unless the sum is zero modulo
 256 (the image's length is the difference of the two address words at LEN_WORD and START_WORD). If STOCK.bin
 has that property, so does OUT.bin: one byte of an unused, cleared word is set to make up the difference.
+The profile (default ip27) picks that rule and the flash's size: ip35 has no such sum yet (none is known), a
+flash reached through the 4 MiB boot window at 0x1fc00000, and its free tail runs from the payload's end to the
+window's end at 0x400000 (the environment store lies beyond it, at 0x9e0000).
 """
 import struct
 import sys
 
-FLASH_MASK = 0xFFFFF
-TAIL_END = 0xE0000      # the environment sectors start here
-LEN_WORD, START_WORD = 0xDD700, 0xDD708     # where the PROM keeps the end and the start address of its image
+PROFILES = {
+    # where the free tail ends (the environment sectors or the window's end); where the PROM
+    # keeps the end and the start address of its image, or None when it sums nothing
+    "ip27": dict(tail_end=0xE0000, sum_words=(0xDD700, 0xDD708)),
+    "ip35": dict(tail_end=0x400000, sum_words=None),
+}
+TAIL_END = 0xE0000
+LEN_WORD, START_WORD = 0xDD700, 0xDD708
+
+
+def flash_offset(addr):
+    """The flash offset of a PROM address through any alias: the boot window is 0x1fc00000 of the physical map."""
+    return (addr & 0x1FFFFFFF) - 0x1FC00000
+
+
+def set_profile(name):
+    global TAIL_END, LEN_WORD, START_WORD
+    prof = PROFILES[name]
+    TAIL_END = prof["tail_end"]
+    LEN_WORD, START_WORD = prof["sum_words"] or (None, None)
 
 
 def sections(elf):
@@ -55,7 +75,7 @@ def keep_checksum(stock, orig, cleared, written):
     """Set one byte so the image sums to zero modulo 256 as `orig` does, over the length its address words
     give. The byte is the last of the highest word that lies in a cleared function range and holds none
     of our code. Returns its offset, or None when nothing is needed or `orig` has no such sum."""
-    if len(orig) < START_WORD + 8:
+    if LEN_WORD is None or len(orig) < START_WORD + 8:
         return None
     end, start = (struct.unpack_from(">Q", orig, o)[0] for o in (LEN_WORD, START_WORD))
     n = end - start
@@ -86,6 +106,11 @@ def function_sizes(path):
 
 
 def main(argv):
+    argv = list(argv)
+    set_profile("ip27")
+    if len(argv) > 2 and argv[1] == "--profile":
+        set_profile(argv[2])
+        del argv[1:3]
     if len(argv) != 5:
         raise SystemExit(__doc__)
     stock = bytearray(open(argv[1], "rb").read())
@@ -98,7 +123,7 @@ def main(argv):
     orig = bytes(stock)
     cleared, written = [], []       # flash ranges of replaced functions, and of what we wrote
     for name, addr, data in sections(elf):
-        flash = addr & FLASH_MASK
+        flash = flash_offset(addr)
         if ".ovf.fn_" in name:
             # Larger than SGI's function: ours sits in free flash (the tail, or the cleared remains of
             # rebuilt functions) and a jump at SGI's address enters it. Written after everything else.
@@ -149,7 +174,7 @@ def main(argv):
             cleared.append((off, off + size))
     for name, fn, addr, data in later:
         off, size = sizes[fn.split(".")[0]]
-        flash = addr & FLASH_MASK
+        flash = flash_offset(addr)
         if "." in fn:       # a second piece: no jump at SGI's address, it is entered from the first piece
             replaced.append((fn, len(data), None))
         else:

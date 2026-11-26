@@ -26,16 +26,22 @@ def elf(secs):
     return head + body + names + bytes(sh_off - str_off - len(names)) + b"".join(shs)
 
 
-class Overlay(unittest.TestCase):
+class Fixture:
+    """The overlay run shared by the profiles' tests."""
+    profile = []
+
     def run_overlay(self, secs, stock=bytes([0xaa]) * 0x40):
         with tempfile.TemporaryDirectory() as d:
             paths = [os.path.join(d, n) for n in ("stock", "elf", "fns", "out")]
             open(paths[0], "wb").write(stock)
             open(paths[1], "wb").write(elf(secs))
             open(paths[2], "w").write("# c\n0x10 0x10 fn_00010\n0x20 0x8 fn_00020\n")
-            rc = overlay.main(["overlay", *paths])
+            rc = overlay.main(["overlay", *self.profile, *paths])
             return rc, open(paths[3], "rb").read() if rc == 0 else None
 
+
+
+class Overlay(Fixture, unittest.TestCase):
     def test_a_function_replaces_its_range_and_the_rest_of_the_range_is_cleared(self):
         rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)])
         self.assertEqual(rc, 0)
@@ -93,6 +99,30 @@ class Overlay(unittest.TestCase):
     def test_a_payload_that_does_not_sum_to_zero_is_left_alone(self):
         stock = self.payload(zero_sum=False)
         rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=stock)
+        self.assertEqual(out[0x18:0x20], bytes(8))
+
+
+class Ip35Profile(Fixture, unittest.TestCase):
+    """The IP35 PROM image is 1.4 MB with a 16 MiB flash window and no sum of its own."""
+    profile = ["--profile", "ip35"]
+
+    def test_a_function_above_one_megabyte_keeps_its_offset(self):
+        stock = bytes([0xaa]) * 0x1686a8
+        rc, out = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001fd68700, b"\x44" * 12)], stock)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x20:0x24], struct.pack(">I", 2 << 26 | 0xfd68700 >> 2))
+        self.assertEqual(out[0x168700:0x16870c], b"\x44" * 12)
+
+    def test_the_tail_ends_at_the_boot_windows_end(self):
+        stock = bytes([0xaa]) * 0x1686a8
+        rc, _ = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001ffffffa, b"\x44" * 12)], stock)
+        self.assertEqual(rc, 1)
+
+    def test_no_byte_sum_is_kept(self):
+        stock = bytearray([0xAA]) * 0xDD710
+        stock[0xDD700:0xDD710] = struct.pack(">QQ", 0xC00000001FC00400, 0xC00000001FC00000)
+        stock[0x100] = (-(sum(stock[:0x400]) - 0xAA)) & 0xFF
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=bytes(stock))
         self.assertEqual(out[0x18:0x20], bytes(8))
 
 

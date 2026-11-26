@@ -20,6 +20,7 @@ from unicorn import UC_ARCH_MIPS, UC_HOOK_CODE, UC_MODE_BIG_ENDIAN, UC_MODE_MIPS
 
 M64 = (1 << 64) - 1
 FLASH = 0x100000
+PROFILE = "ip27"
 KSEG1 = 0xFFFFFFFFBFC00000
 # Every address spelling of the flash the PROM uses; data loads from any of them read the payload.
 FLASH_ALIASES = (KSEG1, 0xFFFFFFFF9FC00000, 0xC00000001FC00000, 0x900000001FC00000, 0x980000001FC00000)
@@ -51,6 +52,15 @@ ACCESS = {
 
 class HarnessError(Exception):
     """The scenario asked for something the harness cannot model: a bad scenario, not a divergence."""
+
+
+def use_profile(name):
+    """Pick the PROM the harness runs: ip27 (a 1 MiB flash window) or ip35 (the 4 MiB boot window, which holds
+    the 1.4 MB IP35 payload). tools/pack/overlay.py takes the same name."""
+    global PROFILE, FLASH, SENTINEL
+    PROFILE = name
+    FLASH = {"ip27": 0x100000, "ip35": 0x400000}[name]
+    SENTINEL = KSEG1 + FLASH - 0x10
 
 
 def sext(v, bits):
@@ -507,7 +517,7 @@ def hybrid(payload_path, elf_path, functions_path, out_path):
     ov = _overlay()
     with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
         warnings.simplefilter("ignore", ResourceWarning)       # overlay.py leaves its files to the garbage collector
-        rc = ov.main(["overlay", payload_path, elf_path, functions_path, out_path])
+        rc = ov.main(["overlay", "--profile", PROFILE, payload_path, elf_path, functions_path, out_path])
     if rc:
         raise HarnessError("overlay refused the ELF")
     with open(out_path, "rb") as f:

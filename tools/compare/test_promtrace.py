@@ -666,3 +666,99 @@ class Polls(unittest.TestCase):
     def test_a_write_or_another_register_ends_a_poll(self):
         recs = [io("r", "0x40", "0x1"), io("w", "0x44", "0x1"), io("r", "0x40", "0x1"), io("r", "0x48", "0x1")]
         self.assertEqual(len(list(p.fold_polls(reqs(recs)))), 4)
+
+
+class Origin300Folds(unittest.TestCase):
+    """The Origin 300's plugin folds a repeated poll pass into a `rep` record and a run of cache operations into
+    one `cache` record; the comparison sees the last pass and the run's length and hash."""
+
+    def setUp(self):
+        p.set_profile("origin300")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()),
+                                 setattr(p, "TIME_REGS", p.O2_TIME), setattr(p, "CODE_END", 0x78000),
+                                 setattr(p, "FLASH_SIZE", 0x100000), setattr(p, "UART_TX_PA", 0x1F390007)))
+
+    def trace(self, records):
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps({"schema": "prom-trace-draft/1"}) + "\n")
+            for n, r in enumerate(records, 1):
+                f.write(json.dumps({"n": n, "ic": n, **r}) + "\n")
+            f.write(json.dumps({"k": "end", "n": len(records), "ic": 0, "stop": "ic"}) + "\n")
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    LOCK, RT = "0x20001790010", "0x20001030100"
+
+    def read(self, pa, v):
+        return {"k": "io", "d": "r", "pa": pa, "va": pa, "v": v, "w": 8, "pc": "0x1000"}
+
+    def rep(self, passes, last):
+        return {"k": "rep", "len": len(last), "rep": passes, "last": last, "ic2": 0}
+
+    def test_a_rep_record_stands_for_its_last_pass(self):
+        recs = [self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x10"),
+                self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x20"),
+                self.rep(900, [self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x9000")]),
+                {"k": "io", "d": "w", "pa": "0x20", "va": "0x20", "v": "0x1", "w": 8, "pc": "0x1004"}]
+        out = list(p.raw(self.trace(recs)))
+        self.assertEqual([r["k"] for r in out], ["io"] * 7)
+        self.assertEqual(out[5]["v"], "0x9000")
+
+    def test_a_poll_folded_into_a_rep_record_compares_with_the_same_poll_unfolded_by_its_passes(self):
+        def poll(passes):
+            recs = []
+            for t in range(passes):
+                recs += [self.read(self.LOCK, "0x10000"), self.read(self.RT, hex(16 + t))]
+            return recs
+        end = [{"k": "io", "d": "w", "pa": "0x20", "va": "0x20", "v": "0x1", "w": 8, "pc": "0x1004"}]
+        short = poll(3) + end
+        long_folded = poll(2) + [self.rep(400, [self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x3000")])] + end
+        a = list(p.fold_polls(p.requests(p.raw(self.trace(short)))))
+        b = list(p.fold_polls(p.requests(p.raw(self.trace(long_folded)))))
+        self.assertEqual(len(a), len(b))
+        self.assertTrue(all(p.same(x, y) for x, y in zip(a, b)))
+
+    def test_a_lock_that_reads_another_value_in_the_last_pass_is_a_different_poll(self):
+        good = [self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x10"),
+                self.read(self.LOCK, "0x10000"), self.read(self.RT, "0x20")]
+        bad = good[:2] + [self.read(self.LOCK, "0x0"), self.read(self.RT, "0x20")]
+        a = list(p.fold_polls(p.requests(p.raw(self.trace(good)))))
+        b = list(p.fold_polls(p.requests(p.raw(self.trace(bad)))))
+        self.assertFalse(len(a) == len(b) and all(p.same(x, y) for x, y in zip(a, b)))
+
+    def test_a_cache_run_compares_by_its_length_and_hash(self):
+        run = lambda n, h: {"k": "cache", "pc": "0x1000", "op": 11, "va": "0x0", "rep": n, "h": h, "ic2": 0}
+        a, b = reqs(p.raw(self.trace([run(100, "0xabc")]))), reqs(p.raw(self.trace([run(100, "0xabc")])))
+        c, d = reqs(p.raw(self.trace([run(101, "0xabc")]))), reqs(p.raw(self.trace([run(100, "0xabd")])))
+        self.assertTrue(p.same(a[0], b[0]))
+        self.assertFalse(p.same(a[0], c[0]))
+        self.assertFalse(p.same(a[0], d[0]))
+
+    def test_the_profile_names_the_bedrock_counter_and_the_io_board_uart(self):
+        self.assertEqual((p.PROFILE["rt"], p.UART_TX_PA), (0x20001030100, p.IP35_UART_TX_PA))
+
+
+class PerRegister(unittest.TestCase):
+    def trace(self, records):
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps({"schema": "prom-trace-draft/1"}) + "\n")
+            for r in records:
+                f.write(json.dumps(r) + "\n")
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def w(self, pa, v, dev="d"):
+        return {"k": "io", "d": "w", "pa": pa, "v": v, "w": 8, "dev": dev}
+
+    def test_two_processors_interleaved_differently_still_agree_per_register(self):
+        import perreg
+        a = self.trace([self.w("0x10", "0x1"), self.w("0x20", "0x2"), self.w("0x10", "0x3")])
+        b = self.trace([self.w("0x20", "0x2"), self.w("0x10", "0x1"), self.w("0x10", "0x3")])
+        self.assertEqual(perreg.compare(a, b)[1:2], (2,))
+        self.assertEqual(perreg.compare(a, b)[2], [])
+
+    def test_a_different_value_in_one_register_is_reported(self):
+        import perreg
+        a = self.trace([self.w("0x10", "0x1"), self.w("0x20", "0x2")])
+        b = self.trace([self.w("0x10", "0x1"), self.w("0x20", "0x9")])
+        self.assertEqual([k[1] for k, _, _ in perreg.compare(a, b)[2]], [0x20])

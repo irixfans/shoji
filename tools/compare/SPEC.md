@@ -5,7 +5,7 @@ the same requests in the same order, with the same values, behave the same for a
 answering identically, so the comparison does not depend on how accurate the emulator is. It does
 not show that the model answers as hardware does.
 
-`scenario.py` captures a trace on QEMU's `o2` through Launcher's `run prom` and the pc-trace
+`scenario.py` captures a trace on QEMU's `o2`, `origin200` or `origin300` through Launcher's `run prom` and the pc-trace
 plugin's `dev` mode; `promtrace.py` compares two.
 
 ## Raw trace (what the plugin writes)
@@ -20,6 +20,8 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
 | `cp0` | `pc` `op` `reg`? `sel`? `v`? | `mtc0`, `dmtc0` (register, select, the source register's value), `tlbwi`, `tlbwr`, `eret`. |
 | `cache` | `pc` `op` `va` | A `cache` instruction: the 5-bit op and the effective virtual address. |
 | `sync` | `pc` `stype` | A `sync`. |
+| `rep` | `len` `rep` `last` | origin300: a poll loop that reads `len` registers a pass (two to four) repeated `rep` passes with the same shape (pc, address, width, device, value; a timer register's value is not part of the shape). `last` holds the last pass's `io` bodies. `raw()` reads it as those records. |
+| `cache` with `h` | `pc` `op` `va` `rep` `h` | origin300 (`dev foldcache`): a run of `rep` cache operations and cache tag or data register writes (`cp0` 28 and 29) with no other record between them. `va` and `op` are the first's; `h` hashes each one's operation and address. Compares by `rep` and `h`. |
 | `ram` | as `io`, no `dev` | A plain RAM store, with `dev ram`. |
 | `tb` | `va` `pa` `len` | The first run of a translation block, with `dev tb`. |
 | `xseg` | `from` `to` `fs` `ts` | A move between address segments, with `dev tb`. |
@@ -73,6 +75,13 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
 
 `selfcheck` confirms the plugin's register handles read right: the first CP0 record is
 `mtc0 12 0x24000000`.
+
+## Origin 300
+
+`--machine origin300` (QEMU's `origin300`, two processors, the Bedrock real-time counter at `0x20001030100` as the time register). The console
+is a buffer of byte stores in the node's shared data page, so `scenario.py` stops on a text written anywhere in physical `0x103000` to `0x105000`.
+The two captures of one stock image are not identical (the first difference is the length of the first secondary-cache sweep), so `diff`
+of two Origin 300 traces is not a pass-or-fail check yet and `perreg.py` gives the weaker register-by-register comparison.
 
 ## Not covered
 

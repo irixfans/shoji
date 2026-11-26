@@ -3,10 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Capture one PROM scenario on QEMU's o2 or origin200 through Launcher's `run prom`.
+"""Capture one PROM scenario on QEMU's o2, origin200 or origin300 through Launcher's `run prom`.
 
     scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
-                [--machine o2|origin200] [--limit N]
+                [--machine o2|origin200|origin300] [--limit N] [--assets DIR]
                 [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
 
 Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
@@ -30,15 +30,26 @@ SETTINGS = ["password-clear-input=0", "rom-at29c040a-protection=disabled",
             "rom-at29c040a-lower-lock=unlocked", "rom-at29c040a-upper-lock=unlocked"]
 # Per machine: the flash size the image must have, the physical address of the console's transmit
 # register (what `--stop-text` watches), the state files read back at the end, and extra run options.
+ORIGIN300_PAYLOAD = "firmware/6.5.30/ip35prom.payload.bin"
 MACHINES = {
     "o2": dict(flash=0x80000, uart="0x1f390007", settings=SETTINGS,
                state=["node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"], extra=[]),
+    # The Origin 300's console is a buffer the PROM fills in its shared data page (`uart` is a range: any byte
+    # of it counts for --stop-text); it has two processors, of which the plugin records the first.
+    "origin300": dict(flash=None, uart="0x103000-0x105000", settings=[],
+                      state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw"], extra=[], payload=ORIGIN300_PAYLOAD,
+                      # the PROM sweeps its caches and waits on two counters, millions of records unfolded. A far
+                      # instruction stop is there because the plugin's per-vCPU counter faults in QEMU's generated
+                      # code on two vCPUs without a stop on the count (segmentation fault; cause not found).
+                      spec=["dev foldcache", "dev timer 0x20001030100", "dev stop ic 90000000000"]),
     # One processor: the plugin's dev mode records one vCPU only. The IOC3 UART's data register is
     # at offset 0x178 of the base I/O bridge's window (widget 8).
     "origin200": dict(flash=None, uart="0x20008620178", settings=[],
                       state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw", "module0-nvram.raw"],
                       extra=["--cpus", "1"]),
 }
+# The Origin 300 launch takes only its catalogue PROM path, whose hash it checks. A run of another image names
+# it in LAUNCHER_PROM_HYBRID, which a private Launcher change reads after that check (see the prom notebook).
 POLL_SECONDS = 5
 
 
@@ -88,6 +99,9 @@ def main() -> int:
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
+    ap.add_argument("--assets", type=pathlib.Path,
+                    default=pathlib.Path(os.environ["LAUNCHER_ASSETS"]) if os.environ.get("LAUNCHER_ASSETS") else None,
+                    help="origin300: the user's assets directory (default $LAUNCHER_ASSETS)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="a further launcher setting, such as ec=3 for an R5000 offering")
     a = ap.parse_args()
@@ -103,6 +117,7 @@ def main() -> int:
         spec.append("dev ram")
     if a.tb:
         spec.append("dev tb")
+    spec += mc.get("spec", [])
     if a.le:
         spec.append("dev le")
         a.set.append("big-endian=off")
@@ -115,13 +130,19 @@ def main() -> int:
 
     # Launcher wants the firmware under <assets-root>/assets/firmware.
     root = a.out / "assets-root"
-    (root / "assets" / "firmware").mkdir(parents=True, exist_ok=True)
-    fw = root / "assets" / "firmware" / "image.bin"
-    shutil.copyfile(a.firmware, fw)
+    if "payload" in mc:
+        if not a.assets:
+            ap.error("%s needs --assets (or LAUNCHER_ASSETS)" % a.machine)
+        root = a.assets.parent
+        os.environ["LAUNCHER_PROM_HYBRID"] = str(a.firmware.resolve())
+        fw_args = []
+    else:
+        (root / "assets" / "firmware").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(a.firmware, root / "assets" / "firmware" / "image.bin")
+        fw_args = ["--firmware", "assets/firmware/image.bin"]
 
     cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", a.machine,
-           "--src", str(a.qemu), "--no-build", "--assets-root", str(root),
-           "--firmware", "assets/firmware/image.bin", "--emu-id", "42",
+           "--src", str(a.qemu), "--no-build", "--assets-root", str(root), *fw_args, "--emu-id", "42",
            "--icount", "3", "--rtc", a.rtc, "--pc-trace", str(spec_path), "--background"]
     for s in mc["settings"]:
         cmd += ["--set", s]

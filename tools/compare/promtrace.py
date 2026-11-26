@@ -54,12 +54,20 @@ IP27_UART_TX_PA = 0x20008620178
 # A wait that runs to a deadline measured from an earlier stamp starts later or sooner by however many
 # instructions the build ran in between: one counter tick is about 100 instructions on the model.
 IP27_WAIT_SLACK = 16
+# The Origin 300's Bedrock times its waits on the same real-time counter register. Its console is the base I/O
+# board's IOC3 UART on the second PCI bridge: the transmit register is the byte lane the PROM writes (UART_TX_PA).
+IP35_TIME = [(0x20001030100,) * 2]
+IP35_RT_COUNTER = 0x20001030100
+IP35_UART_TX_PA = 0x2000F820178
+IP35_WAIT_SLACK = 16
+IP35_CODE_END = 0x8BBB0     # where the CPU PROM's code ends and the base I/O image's gzip begins
 PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": ()}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
 CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
 OVERFLOW = []       # (lo, hi, function offset) of functions that sit in the flash tail (--ovf-map)
 FUNCTIONS = []      # sorted function start offsets of the PROM, for the origin200 profile (--functions)
 FN_TOKEN = 0x7F00000000000000
+CODE_END = 0x78000    # the end of the PROM's code, for code_token (the IP27 PROM's; set_profile)
 
 
 def load_functions(path):
@@ -86,19 +94,25 @@ def code_token(v):
         for lo, hi, off in OVERFLOW:
             if base + lo <= v < base + hi:
                 return FN_TOKEN | off
-        if base <= v < base + 0x78000:
+        if base <= v < base + CODE_END:
             i = bisect.bisect_right(FUNCTIONS, v - base) - 1
             return FN_TOKEN | FUNCTIONS[i] if i >= 0 else v
     return v
 
 
 def set_profile(name):
-    """Select the machine whose registers the comparison knows: o2 (the default) or origin200."""
-    global UART_TX_PA, TIME_REGS
+    """Select the machine whose registers the comparison knows: o2 (the default), origin200 or origin300."""
+    global UART_TX_PA, TIME_REGS, CODE_END, FLASH_SIZE
     if name == "origin200":
         UART_TX_PA = IP27_UART_TX_PA
         TIME_REGS = IP27_TIME
         PROFILE.update(group=True, passes=True, rt=IP27_RT_COUNTER, slack=IP27_WAIT_SLACK, free=IP27_FREE_RUNNING)
+    elif name == "origin300":
+        UART_TX_PA = IP35_UART_TX_PA
+        TIME_REGS = IP35_TIME
+        PROFILE.update(group=True, passes=True, rt=IP35_RT_COUNTER, slack=IP35_WAIT_SLACK, free=())
+        CODE_END = IP35_CODE_END
+        FLASH_SIZE = 0x1000000
 
 
 # What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
@@ -166,6 +180,12 @@ def raw(path, little=False):
                 return      # a run cut short ends in a partial line
             if rec.get("k") == "end":
                 return
+            if rec.get("k") == "rep":
+                # A poll's repeated passes: the plugin swallowed all but the last, which stands for them
+                # (SPEC.md, Folded passes). Equal passes in a row are one to the comparison anyway.
+                for part in rec["last"]:
+                    yield dict(part, n=rec["n"], ic=rec["ic"])
+                continue
             if little:
                 rec = by_address(rec)
                 if LE_WRITES and rec["k"] == "io" and rec["d"] == "w":
@@ -310,6 +330,11 @@ def requests(records, time_regs=None):
             f = tuple(num(rec[x]) if x == "v" else rec[x] for x in ("op", "reg", "sel", "v") if x in rec)
             text = "cp0 " + " ".join(str(x) if i < 3 else "%#x" % x for i, x in enumerate(f))
             yield Req(("cp0",) + f, text, pc, n, None, None)
+        elif k == "cache" and "h" in rec:
+            # A run of cache operations and cache tag writes the plugin folded: how many, and a hash of each
+            # one's operation and address (SPEC.md, Cache runs).
+            yield Req(("cache", "run", rec["rep"], num(rec["h"])), "cache run %d ops hash %s" % (rec["rep"], rec["h"]),
+                      pc, n, None, None)
         elif k == "cache":
             va = num(rec["va"])
             yield Req(("cache", rec["op"], va), "cache %d %#x" % (rec["op"], va), pc, n, None, None)
@@ -968,11 +993,11 @@ def cmd_refs(args):
 def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--functions", help="origin200: the rebuild's functions.txt, so a stored code address "
+    p.add_argument("--functions", help="origin200 and origin300: the rebuild's functions.txt, so a stored code address "
                    "compares as the function it lies in")
     p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
                    "compares as the function it stands for")
-    p.add_argument("--machine", default="o2", choices=("o2", "origin200"),
+    p.add_argument("--machine", default="o2", choices=("o2", "origin200", "origin300"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("norm")
