@@ -1,5 +1,5 @@
 name = "origin300-desktop"
-about = """Origin 300 (QEMU origin300 with an earlier change and the IOC3 card's INTB wiring), NT's multiprocessor kernel on its two processors. The disk is read through an ISP1040 in head E device 1, a Cad Duo (an IOC3 card with PS/2 ports) is in device 2, and QEMU's VGA card (a bench display, the riser has no third slot) is in device 3. ioc3kbd.sys finds the IO-8's IOC3 on PCI bus 1, which has no PS/2 ports, passes it over and takes the Cad Duo's on bus 0. Ctrl+Alt+Delete and Return reach the desktop."""
+about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring), NT's multiprocessor kernel on its two processors. The disk is read through an ISP1040 in head E device 1, a Cad Duo (an IOC3 card with PS/2 ports) is in device 2, and QEMU's VGA card (a bench display, the riser has no third slot) is in device 3. ioc3kbd.sys finds the IO-8's IOC3 on PCI bus 1, which has no PS/2 ports, passes it over and takes the Cad Duo's on bus 0. Ctrl+Alt+Delete and Return reach the desktop."""
 run = "tools/bootcheck/boot origin300-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

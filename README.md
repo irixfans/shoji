@@ -16,14 +16,17 @@ that reaches the NT desktop, see [docs/running.md](docs/running.md).
 
 ## Layout
 
-Each machine port lives in its own directory as its code lands:
+Each machine port lives in its own directory:
 
 | Port | Machine |
 |---|---|
 | `windo2` | O2 (IP32); [the PROM rebuild](windo2/prom/README.md) is under way |
 | `windy` | Indy and Indigo2 (IP24, IP22) |
-| `windigo` | Indigo (IP20) |
-| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64), from the visws effort |
+| `origint` | Origin 200 and 2000 (IP27 software platform) |
+| `ip35` | Origin 300 (IP35 software platform) |
+| `ip30` | Octane and Octane2 (IP30 software platform) |
+| `windigo` | Indigo (IP20); planned, not present |
+| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64); planned, not present |
 
 | Path | Holds |
 |---|---|
@@ -42,6 +45,9 @@ Each machine port lives in its own directory as its code lands:
 | `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport`, `rad4` and `gbe` carry their heads |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
 | `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net` and `macenet` ([README](drivers/README.md)) |
+| `devarc` | the development ARC loader the early spikes booted from; bootstrap, not product firmware ([README](devarc/README.md)) |
+| `tools` | the build, check and boot scripts: `tools/build`, `tools/bootcheck`, `tools/ntsetup` and the rest |
+| `docs` | the plan, designs, research, decisions and notebooks ([index](docs/README.md)) |
 
 ## Build and check
 

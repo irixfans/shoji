@@ -12,7 +12,7 @@
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
 #          octane2-desktop (the Octane2, an R12000 and 256 MiB, the same way)
 #          origin300-desktop (the same on two processors with a Cad Duo, an IOC3 card, in head E's option slot 2: its PS/2 ports
-#          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and the Cad Duo change on it)
+#          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and an earlier change, the Cad Duo change stacked on it)
 #          indy-restart (the Indy: a native program sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; needs BUILD/tests/autochk.exe)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32; the other Origin checks use QEMU's VGA)
