@@ -61,6 +61,13 @@ IP35_RT_COUNTER = 0x20001030100
 IP35_UART_TX_PA = 0x2000F820178
 IP35_WAIT_SLACK = 16
 IP35_CODE_END = 0x8BBB0     # where the CPU PROM's code ends and the base I/O image's gzip begins
+# The Octane's HEART counts on its own register at physical 0xff20000; its console is the onboard IOC3's UART 0, whose
+# transmit byte is written through the Bridge window. Waits are timed on the counter as the Origins' are.
+IP30_TIME = [(0xFF20000,) * 2]
+IP30_RT_COUNTER = 0xFF20000
+IP30_UART_TX_PA = 0x1F620178
+IP30_WAIT_SLACK = 16
+IP30_CODE_END = 0x921C0     # where the main PROM's code ends and its data begins
 # The Indy under iris times its waits on the memory controller's refresh counter. iris's trace has no device names,
 # so the PROM's own flash and the RAM, which the CPU reaches uncached early on, are named here by physical range.
 INDY_TIME = [(0x1FA01004,) * 2]
@@ -111,12 +118,17 @@ def code_token(v):
 
 
 def set_profile(name):
-    """Select the machine whose registers the comparison knows: o2 (the default), origin200, origin300 or indy."""
+    """Select the machine whose registers the comparison knows: o2 (the default), octane, origin200, origin300 or indy."""
     global UART_TX_PA, TIME_REGS, CODE_END, FLASH_SIZE
     if name == "origin200":
         UART_TX_PA = IP27_UART_TX_PA
         TIME_REGS = IP27_TIME
         PROFILE.update(group=True, passes=True, rt=IP27_RT_COUNTER, slack=IP27_WAIT_SLACK, free=IP27_FREE_RUNNING)
+    elif name == "octane":
+        UART_TX_PA = IP30_UART_TX_PA
+        TIME_REGS = IP30_TIME
+        PROFILE.update(group=True, passes=True, rt=IP30_RT_COUNTER, slack=IP30_WAIT_SLACK, free=())
+        CODE_END = IP30_CODE_END
     elif name == "origin300":
         UART_TX_PA = IP35_UART_TX_PA
         TIME_REGS = IP35_TIME
@@ -1041,11 +1053,11 @@ def cmd_refs(args):
 def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--functions", help="origin200 and origin300: the rebuild's functions.txt, so a stored code address "
+    p.add_argument("--functions", help="octane, origin200 and origin300: the rebuild's functions.txt, so a stored code address "
                    "compares as the function it lies in")
     p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
                    "compares as the function it stands for")
-    p.add_argument("--machine", default="o2", choices=("o2", "origin200", "origin300", "indy", "indigo2"),
+    p.add_argument("--machine", default="o2", choices=("o2", "octane", "origin200", "origin300", "indy", "indigo2"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("norm")

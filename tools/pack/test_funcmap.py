@@ -54,6 +54,26 @@ class Starts(unittest.TestCase):
         text = funcmap.format_list([0, 0x400, 0x1228], 0x2000, "h")
         self.assertEqual(text.splitlines()[1:], ["0x00000 0x400 fn_00000", "0x00400 0xe28 fn_00400", "0x01228 0xdd8 fn_01228"])
 
+    def test_code_ranges_skip_the_data_between_them_and_end_a_function_at_the_range_end(self):
+        # code 0-0x20, data 0x20-0x40 with a word that looks like a call, code 0x40-0x60 with a return at 0x48
+        ws = [NOP] * 8 + [jal(0x50)] + [NOP] * 7 + [NOP, NOP, JR_RA, NOP, NOP, NOP, NOP, NOP]
+        ranges = [(0, 0x20), (0x40, 0x60)]
+        starts, calls = funcmap.scan(seg(ws), 0x60, slots=0x10, ranges=ranges)
+        self.assertEqual((starts, calls), ([0, 0x40, 0x50], []))
+        self.assertEqual(funcmap.format_list(starts, 0x60, "h", ranges=ranges).splitlines()[1:],
+                         ["0x00000 0x20 fn_00000", "0x00040 0x10 fn_00040", "0x00050 0x10 fn_00050"])
+
+    def test_a_second_table_span_gives_its_slot_targets_as_starts(self):
+        ws = [NOP] * 8 + [j(0x40), NOP] + [NOP] * 5 + [NOP] * 8 + [NOP, JR_RA, NOP]
+        starts, _ = funcmap.scan(seg(ws), len(ws) * 4, slots=[(0x20, 0x30)])
+        self.assertIn(0x40, starts)
+
+    def test_a_call_into_the_gap_is_not_a_start(self):
+        ws = [jal(0x30), NOP] + [NOP] * 14 + [NOP] * 8
+        starts, calls = funcmap.scan(seg(ws), 0x60, slots=0x10, ranges=[(0, 0x20), (0x40, 0x60)])
+        self.assertNotIn(0x30, starts)
+        self.assertEqual(calls, [])
+
 
 class Text(unittest.TestCase):
     TEXT = [0x0D0A4E6F, 0x20757361, 0x626C6520, 0x6D656D6F, 0x72790000]       # "\r\nNo usable memory"

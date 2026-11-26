@@ -784,6 +784,34 @@ class Origin300Folds(unittest.TestCase):
         self.assertEqual((p.PROFILE["rt"], p.UART_TX_PA), (0x20001030100, p.IP35_UART_TX_PA))
 
 
+class OctaneProfile(unittest.TestCase):
+    """The Octane times its waits on HEART's counter and writes its console through the IOC3's UART 0."""
+
+    def setUp(self):
+        p.set_profile("octane")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()),
+                                 setattr(p, "TIME_REGS", p.O2_TIME), setattr(p, "CODE_END", 0x78000),
+                                 setattr(p, "UART_TX_PA", 0x1F390007)))
+
+    def test_the_profile_names_heart_s_counter_and_the_iocs_uart(self):
+        self.assertEqual((p.PROFILE["rt"], p.UART_TX_PA, p.CODE_END), (0xFF20000, 0x1F620178, 0x921C0))
+
+    def test_a_poll_of_a_heart_register_is_one_request_whatever_its_length(self):
+        def poll(passes):
+            recs = []
+            for t in range(passes):
+                recs += [io("r", "0xff00080", "0x118", w=8), io("r", "0xff20000", hex(100 + 12 * t), w=8)]
+            return recs + [io("w", "0xff00000", "0x1", w=8)]
+        a, b = (list(p.fold_polls(reqs(poll(n)))) for n in (4, 30))
+        self.assertEqual((len(a), len(b)), (2, 2))
+        self.assertTrue(all(p.same(x, y) for x, y in zip(a, b)))
+
+    def test_a_poll_of_another_value_is_a_different_poll(self):
+        poll = lambda v: [io("r", "0xff00080", v, w=8), io("r", "0xff20000", "0x10", w=8), io("w", "0xff00000", "0x1", w=8)]
+        a, b = (list(p.fold_polls(reqs(poll(v)))) for v in ("0x118", "0x119"))
+        self.assertFalse(all(p.same(x, y) for x, y in zip(a, b)))
+
+
 class PerRegister(unittest.TestCase):
     def trace(self, records):
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:

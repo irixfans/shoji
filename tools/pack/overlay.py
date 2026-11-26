@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lay the rebuilt PROM functions over the user's stock IP27 PROM payload.
 
-    overlay.py [--profile ip27|ip35|ip24] STOCK.bin ELF FUNCTIONS.txt OUT.bin
+    overlay.py [--profile ip27|ip30|ip35|ip24] STOCK.bin ELF FUNCTIONS.txt OUT.bin
 
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
@@ -29,6 +29,8 @@ PROFILES = {
     # keeps the end and the start address of its image, or None when it sums nothing
     "ip27": dict(tail_end=0xE0000, sum_words=(0xDD700, 0xDD708)),
     "ip35": dict(tail_end=0x400000, sum_words=None),
+    # The Octane's flash is 1 MiB on QEMU's octane; the fitted part is not identified, so the tail is the model's.
+    "ip30": dict(tail_end=0x100000, sum_words=None),
     # the last 1,536 bytes of the Indy PROM's 512 KiB are all the free flash it has: the boot badge's (docs/designs/prom-boot-art.md)
     "ip24": dict(tail_end=0x7FA00, sum_words=None),
 }

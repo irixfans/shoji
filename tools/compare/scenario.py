@@ -3,10 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Capture one PROM scenario on QEMU's o2, origin200 or origin300 through Launcher's `run prom`, or on iris's Indy.
+"""Capture one PROM scenario on QEMU's o2, octane, origin200 or origin300 through Launcher's `run prom`, or on iris's Indy.
 
     scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
-                [--machine o2|origin200|origin300] [--limit N] [--assets DIR]
+                [--machine o2|octane|origin200|origin300] [--limit N] [--assets DIR]
                 [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
     scenario.py --iris BIN --machine indy|indigo2 --firmware PROM.bin --out DIR --stop-text TEXT
                 [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR]
@@ -56,6 +56,12 @@ MACHINES = {
                       # instruction stop is there because the plugin's per-vCPU counter faults in QEMU's generated
                       # code on two vCPUs without a stop on the count (segmentation fault; cause not found).
                       spec=["dev foldcache", "dev timer 0x20001030100", "dev stop ic 90000000000"]),
+    # The Octane: one processor. The console is the onboard IOC3's UART 0, whose transmit byte the PROM writes
+    # through the Bridge's window 2 (`uart`); HEART's counter at 0xff20000 is the time register. The PROM sweeps its
+    # caches and polls HEART's registers for as long as the memory sets up, so the plugin folds both.
+    "octane": dict(flash=None, uart="0x1f620178", settings=[],
+                   state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw"], extra=[],
+                   spec=["dev foldcache", "dev timer 0xff20000"]),
     # One processor: the plugin's dev mode records one vCPU only. The IOC3 UART's data register is
     # at offset 0x178 of the base I/O bridge's window (widget 8).
     "indy": dict(emulator="iris", iris_machine="indy_ip24", flash=INDY["flash"], uart=INDY["uart"], state=INDY["state"]),

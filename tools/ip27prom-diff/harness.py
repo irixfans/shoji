@@ -55,12 +55,12 @@ class HarnessError(Exception):
 
 
 def use_profile(name):
-    """Pick the PROM the harness runs: ip27 (a 1 MiB flash window), ip35 (the 4 MiB boot window, which holds
+    """Pick the PROM the harness runs: ip27 or ip30 (a 1 MiB flash), ip35 (the 4 MiB boot window, which holds
     the 1.4 MB IP35 payload) or ip24 (the Indy and Indigo2's 512 KiB, 32-bit code). tools/pack/overlay.py takes
     the same name."""
     global PROFILE, FLASH, SENTINEL
     PROFILE = name
-    FLASH = {"ip27": 0x100000, "ip35": 0x400000, "ip24": 0x80000}[name]
+    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000}[name]
     SENTINEL = KSEG1 + FLASH - 0x10
 
 

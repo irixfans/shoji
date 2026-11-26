@@ -172,5 +172,21 @@ class Ip35Profile(Fixture, unittest.TestCase):
         self.assertEqual(out[0x18:0x20], bytes(8))
 
 
+class Ip30Profile(Fixture, unittest.TestCase):
+    """The Octane PROM runs from the cached alias 0x9fc00000 and sums nothing; its 1 MiB flash is the model's."""
+    profile = ["--profile", "ip30"]
+
+    def test_a_function_at_the_cached_alias_replaces_the_function_at_its_offset(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xffffffff9fc00010, b"\x11" * 8)], stock=bytes([0xaa]) * 0xd6ad0)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x10:0x18], b"\x11" * 8)
+        self.assertEqual(out[0x18:0x20], bytes(8))
+
+    def test_the_tail_ends_at_the_flash_end(self):
+        stock = bytes([0xaa]) * 0xd6ad0
+        rc, _ = self.run_overlay([(".text.ovf.fn_00020", 0xffffffff9fcffffa, b"\x44" * 12)], stock)
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
