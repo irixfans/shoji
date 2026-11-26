@@ -9,12 +9,12 @@ first runs forced: the stage, not devarc, is the firmware (a RAM disk cannot be 
 memory configuration is written, section 6.1); the HAL treats head E as PCI bus 0 and head F, with the IOC3, as PCI bus 1, with one wired
 pair for both heads; and Q4 splits into card placement, which the model accepts, and slot interrupts, which are the held change.
 The PIC machines (Origin 350, Onyx 350, Tezro) were designed on 2026-11-24 from the reverse-engineering repositories (chips
-`2ff3c09d`, sysco `e83d547`) and QEMU's manual pages at `ef0dfe233d2`: sections 2.3, 3.3, 4.9, 5.6, 6.4 and 7.1 cover them, and sections
+`5be6baeb`, sysco `e83d547`) and QEMU's manual pages at `ef0dfe233d2`: sections 2.3, 3.3, 4.9, 5.6, 6.4 and 7.1 cover them, and sections
 12 and 13 list the reverse-engineering requests and the owner's decisions. Nothing of them is built or run. The graphics-architecture
 session answered requests RE-1 to RE-14 on 2026-11-25, and the answers are folded in below, replacing the claims they corrected:
-the PIC slots, Tezro widgets and memory bring-up at chips `5dc62fca`; the PIC's `sys_end`, bus mode, direct map and interrupt
-destinations at `444dd76c`; the IOC4, ISP12160 and BCM5701 pages at `e6fdb188`; the USB OHCI controller at `2b5d0f0b`; and the reset
-mode bits at `5d409c92`. All of them are reviewed. The PIC's little-endian
+the PIC slots, Tezro widgets and memory bring-up at chips `69a99653`; the PIC's `sys_end`, bus mode, direct map and interrupt
+destinations at `3381d666`; the IOC4, ISP12160 and BCM5701 pages at `5577ffe4`; the USB OHCI controller at `0b4d0baf`; and the reset
+mode bits at `348a7751`. All of them are reviewed. The PIC's little-endian
 mode still rests on an inference from three independent sets of public driver behaviour, not on a specification; the owner has
 decided to build on it now as an approximation, with the reverse engineering that could confirm it to follow as soon as possible
 (section 13), and the earlier gate on it is a list of what QEMU's PIC must show (section 7.1). It
@@ -137,7 +137,7 @@ The Bridge's little-endian mode was implemented in `sgi-bridge.c` (QEMU `43e83b0
 
 ### 2.3 PIC
 
-No PIC specification is held. The reverse-engineering repository `chips` has a PIC page (`devices/pic`, commit `2ff3c09d`)
+No PIC specification is held. The reverse-engineering repository `chips` has a PIC page (`devices/pic`, commit `5be6baeb`)
 built from the IRIX 6.5.30 IP35 objects, the IP35 and SN2 PROMs and public Linux and OpenBSD code. Its rule is that a
 sibling chip's specification never fills a PIC field, so the table below keeps its grades, and the inferences made here by
 putting its pieces together are marked as ours. The controls that decide byte placement:
@@ -237,8 +237,8 @@ for HAL accesses, wired TLB entry 4 for port I/O, and the refill extension for m
 ### 3.3 The PIC machines' PCI layout
 
 Sources are the `chips` pages `devices/pic`, `devices/ioc4`, `questions/ip35-io9-pci-wiring.md`, `questions/tezro-io-topology.md`,
-`questions/tezro-ti-bridge.md` and `questions/tezro-widget-11.md` (commit `2ff3c09d`), then `platforms/ip35/pic-option-connector-map.md`,
-`tezro-widgets.md` and `pic-alias-big-window.md` and the PIC page's bus-mode section (`5dc62fca` and `444dd76c`), and QEMU's `pic.rst` and `ip53.rst`.
+`questions/tezro-ti-bridge.md` and `questions/tezro-widget-11.md` (commit `5be6baeb`), then `platforms/ip35/pic-option-connector-map.md`,
+`tezro-widgets.md` and `pic-alias-big-window.md` and the PIC page's bus-mode section (`69a99653` and `3381d666`), and QEMU's `pic.rst` and `ip53.rst`.
 
 **The chip.** One PIC is one crossbar widget with two PCI heads: head 0's registers start at widget offset 0 and head 1's at
 `+0x80_0000` (**software expectation**: IRIX attach, OpenBSD, SGI's Linux headers). Its identity word at `+0` carries
@@ -506,7 +506,7 @@ the held part of Q4). `symc810.sys` with QEMU's 53C810 model is a second stock c
 `scsiport` with two buses, polled at first and then interrupt-driven on pin 2 of its head (section 3.3). Its sources, in
 the owner's order (ruling 24):
 
-1. `chips` `devices/isp12160` (reviewed, `e6fdb188`): the host register unit RE-7 asked for. The default register bank, the three banked windows,
+1. `chips` `devices/isp12160` (reviewed, `5577ffe4`): the host register unit RE-7 asked for. The default register bank, the three banked windows,
    the HCCR commands, the mailbox protocol and the mailbox command list in the order the sources send them, 64-byte request and response entries
    with the 64-bit-address types, and the NVRAM layout, graded against IRIX's header and the shipped object, OpenBSD's `qlw(4)`, NetBSD's `isp(4)`
    and Linux's `qla1280`. No QLogic programming manual is held, and no source states a register's reset value. The parallel SCSI chips have **no init-control block**
@@ -589,7 +589,7 @@ Onboard network is new work in a later stage: an IOC3 Ethernet NDIS miniport (`i
 the XBridge family, and for the PIC family a BCM5701 NDIS 3.0 miniport, proposed name `b57nt4.sys`, built as `seeq8003` and
 `ioc3net` are. The part on the IO9 is `14e4:1645` at PCI revision `0x15` (chip id `0x0105`, config `0x68` bits 31:16), on pin 3, in the captured
 Origin 350 and Tezro listings (**established**); the model reports revision `0x00`. Its sources, in the owner's order: `chips`
-`devices/bcm5701` (reviewed, `e6fdb188`), which now holds what RE-8 asked for, then OpenBSD's `bge(4)`, BSD-licensed, as the skeleton; Linux's `tg3` for facts, Broadcom's programmer's
+`devices/bcm5701` (reviewed, `5577ffe4`), which now holds what RE-8 asked for, then OpenBSD's `bge(4)`, BSD-licensed, as the skeleton; Linux's `tg3` for facts, Broadcom's programmer's
 reference (57XX-PG105-R, in the Library) for registers, and IRIX's Broadcom driver behaviour through `chips`. Facts the driver needs, from that page:
 
 - **Identity.** Key quirks on the chip id read from config `0x68`, never on the PCI revision byte (PG105 and the capture disagree on the byte for a B5). IRIX refuses a controller without an
@@ -679,7 +679,7 @@ tool. What the stage does on an Origin 350, Onyx 350 or Tezro, in order:
 2. **Memory.** Write the Bedrock memory configuration before touching RAM. The PROM's decode (`chips`
    `questions/ip35-prom-memory-bank-config.md`) takes four byte lanes of two banks each, enables in bits 1:0 and one size
    code in bits 7:4, with code 5 meaning 1 GiB; bank 0 alone at 1 GiB is therefore `0x51`, where the Origin 300's 256 MiB was `0x31`
-   (**inferred** from the decode and the Bedrock page's code list). What the PROM itself does is now ordered (RE-13, `5dc62fca`, PROM 6.210, with 6.211 instruction for
+   (**inferred** from the decode and the Bedrock page's code list). What the PROM itself does is now ordered (RE-13, `69a99653`, PROM 6.210, with 6.211 instruction for
    instruction the same): it **never brings up bank 0 alone**, and no source says which of its steps are required. It enables eight banks
    in a test layout (code 5 each, bits 58:56 set to 7, bit 61), probes the DIMM sockets and sizes each bank with directory-carrier accesses, then writes the final layout, with the data and directory ECC-ignore bits
    set around the first tests. Around the word it first issues the DDR initialisation commands (two batches, 78 microseconds apart, with the refresh interval set between them: 7.81 microseconds, `7810 * clock / 1e9` in clocks with bit 63 enabling it) and
@@ -815,7 +815,7 @@ Launcher PIC datasheet and its CPU word view amendment. The NT 4.0 Workstation C
 XBridge spec is cited through the IP35 spike's reading, not re-read here. No IRIX source, restricted software store,
 leaked Windows source or Windows Research Kernel was opened. Not verified by any run: everything in sections 4 to 8.
 
-For the PIC machines (2026-11-24) the design also read the reverse-engineering repositories `chips` (`2ff3c09d`) and `sysco`
+For the PIC machines (2026-11-24) the design also read the reverse-engineering repositories `chips` (`5be6baeb`) and `sysco`
 (`e83d547`), from the host's bare mirrors exported to a scratch directory: in `chips` the pages `devices/{pic,pic1,ioc4,isp12160,
 isp1040,bcm5704,ds1744,crosstalk,shub_ii}`, `platforms/sn2/io9-board.md`, `platforms/ip35/{origin300-head-e-option-slots,
 prom-console-input,prom-tod-clock}.md` and the questions named in section 3.3 and `ip35-prom-memory-bank-config.md`; QEMU
@@ -827,7 +827,7 @@ repositories, and was not opened. Facts are restated in our own words with their
 diagnostic table or vendor-internal identifier is reproduced. QEMU was read, not launched: the slot-5 finding comes from the
 model's source and qtests.
 
-The 2026-11-25 fold read the pages the graphics-architecture session named, again from the bare mirror: in `chips` at `444dd76c` (each topic
+The 2026-11-25 fold read the pages the graphics-architecture session named, again from the bare mirror: in `chips` at `3381d666` (each topic
 at the reviewed commit named where used) `devices/{pic,ioc4,isp12160,bcm5701,lucent_ohci}` and `platforms/ip35/{reset-mode-bits,
 pic-option-connector-map,tezro-widgets,pic-alias-big-window,prom-memory-bringup,usb-ohci}.md` with `software/firmware/byte-order.md`. I re-read no
 binary and ran nothing. The reviews the session reports are its own, not mine, and I did not check the pages' sources.
@@ -835,25 +835,25 @@ binary and ran nothing. The reviews the session reports are its own, not mine, a
 ## 12. Reverse-engineering requests
 
 For the graphics-arch session. All fourteen were answered on 2026-11-25 and reviewed; the answers are folded into the sections named, and each line says
-what is still open. The commits are in `chips`: `5dc62fca` (RE-4, RE-12, RE-13), `444dd76c` (RE-2, RE-5, RE-6, RE-11), `e6fdb188` (RE-3, RE-7, RE-8, RE-9,
-RE-10, RE-14) and `5d409c92` (RE-1). USB, which was not asked, is `2b5d0f0b`.
+what is still open. The commits are in `chips`: `69a99653` (RE-4, RE-12, RE-13), `3381d666` (RE-2, RE-5, RE-6, RE-11), `5577ffe4` (RE-3, RE-7, RE-8, RE-9,
+RE-10, RE-14) and `348a7751` (RE-1). USB, which was not asked, is `0b4d0baf`.
 
 | # | Ask | Status |
 |---|---|---|
-| RE-1 | Any host byte-order control in the Bedrock or crossbar, and what sets the CPU's mode bits on IP35 | **Answered**, `5d409c92`: no control found by name; the only writers are the PROM's flash programmers, which take effect at the next cold reset if the Bedrock replays the flash word (inferred) (section 2.1). Open: the replay itself, and an unnamed control |
-| RE-2 | State the PIC's `sys_end` | **Answered**, `444dd76c`: the SN2 PROM clears it, the IP35 PROM sets it (to a value its `bridge_sanity` then compares, so the compare says nothing about reset state), IRIX never writes it; the sense is inferred from the two firmwares and the sibling specifications (section 2.3). Open: a PIC specification |
-| RE-3 | The IOC4 on a little-endian host | **Answered**, `e6fdb188`: the UART and byte-bus registers are lane-dependent (xor 3 inferred, layouts established), the ATA task file is a different case, and nothing else is (section 4.9). Open: the xor on silicon |
-| RE-4 | The PIC machines' connector map and how a Bedrock reaches the aliases | **Answered**, `5dc62fca`: the map (section 3.3) and the big-window route with its arithmetic (section 3.3). Open: the second Tezro PIC's heads, INTB and INTD wiring, the Onyx 350's guide |
-| RE-5 | Which PCI mode each head runs and where software reads it | **Answered**, `444dd76c`: widget status bit 33, speed in Control bits 5:4 (section 3.3, 4.6). Open: the mode of a Tezro or Onyx 350 head other than the IO9's, the chip's sensing, whether status bits 35:34 duplicate Control 5:4 |
-| RE-6 | The direct-map values and the 64-bit direct attributes | **Answered**, `444dd76c`: node 0's direct map is the Bedrock's widget in bits 23:20 and nothing else, and the attribute bits and per-driver values are listed (section 4.6). Open: what bit 58 does, the byte positions under swap, an IP53 kernel |
-| RE-7 | An ISP12160 host-register unit and the microcode licence | **Answered**, `e6fdb188`: the unit, with no init-control block for this part, and the licence of the public image (section 5.1, decision 3). Open: every reset value, the meanings of set-PCI-control and set-system-parameter, and the clock-rate unit |
-| RE-8 | A BCM5701 page | **Answered**, `e6fdb188`: ids, station address route, PHY, the words IRIX programs and the quirks (section 5.4). Open: the 64-bit data phases, the subsystem id on the IO9, which B5 quirks the IO9 needs |
-| RE-9 | The IO9 NVRAM and clock | **Answered**, `e6fdb188`: layout 1 with no probe, byte accesses at xor 3, year base 1968 against the PROM's 1970 (section 4.9). Open: the part |
-| RE-10 | The IOC4 UART input clock | **Answered**, `e6fdb188`: from the PIC's Control bits 5:4, not the IOC4's `+0x24` (section 4.9). Open: the IO9 bus's speed code and the meaning of codes other than 0 |
-| RE-11 | A PIC pin's destination word for a Bedrock target | **Answered**, `444dd76c`: vector in 55:48, address in 47:0 (section 4.4, P11). Open: bits 63:56, the data word the PIC sends, the level range IRIX picks from, the widget destination register's layout |
-| RE-12 | Tezro widgets | **Answered**, `5dc62fca`: section 3.3. Open: widget 0's part, the second PIC's part and crossbar, the one-processor PIC count, what the TI bridge carries |
-| RE-13 | The shortest memory-configuration sequence | **Answered**, `5dc62fca`: the PROM's full order with its waits, and an untested reduction (section 6.4). Open: which steps silicon requires |
-| RE-14 | Which OpenBSD files drive the IOC4 | **Answered**, `e6fdb188`: `iof(4)` and its children; NetBSD has none (section 5.6) |
+| RE-1 | Any host byte-order control in the Bedrock or crossbar, and what sets the CPU's mode bits on IP35 | **Answered**, `348a7751`: no control found by name; the only writers are the PROM's flash programmers, which take effect at the next cold reset if the Bedrock replays the flash word (inferred) (section 2.1). Open: the replay itself, and an unnamed control |
+| RE-2 | State the PIC's `sys_end` | **Answered**, `3381d666`: the SN2 PROM clears it, the IP35 PROM sets it (to a value its `bridge_sanity` then compares, so the compare says nothing about reset state), IRIX never writes it; the sense is inferred from the two firmwares and the sibling specifications (section 2.3). Open: a PIC specification |
+| RE-3 | The IOC4 on a little-endian host | **Answered**, `5577ffe4`: the UART and byte-bus registers are lane-dependent (xor 3 inferred, layouts established), the ATA task file is a different case, and nothing else is (section 4.9). Open: the xor on silicon |
+| RE-4 | The PIC machines' connector map and how a Bedrock reaches the aliases | **Answered**, `69a99653`: the map (section 3.3) and the big-window route with its arithmetic (section 3.3). Open: the second Tezro PIC's heads, INTB and INTD wiring, the Onyx 350's guide |
+| RE-5 | Which PCI mode each head runs and where software reads it | **Answered**, `3381d666`: widget status bit 33, speed in Control bits 5:4 (section 3.3, 4.6). Open: the mode of a Tezro or Onyx 350 head other than the IO9's, the chip's sensing, whether status bits 35:34 duplicate Control 5:4 |
+| RE-6 | The direct-map values and the 64-bit direct attributes | **Answered**, `3381d666`: node 0's direct map is the Bedrock's widget in bits 23:20 and nothing else, and the attribute bits and per-driver values are listed (section 4.6). Open: what bit 58 does, the byte positions under swap, an IP53 kernel |
+| RE-7 | An ISP12160 host-register unit and the microcode licence | **Answered**, `5577ffe4`: the unit, with no init-control block for this part, and the licence of the public image (section 5.1, decision 3). Open: every reset value, the meanings of set-PCI-control and set-system-parameter, and the clock-rate unit |
+| RE-8 | A BCM5701 page | **Answered**, `5577ffe4`: ids, station address route, PHY, the words IRIX programs and the quirks (section 5.4). Open: the 64-bit data phases, the subsystem id on the IO9, which B5 quirks the IO9 needs |
+| RE-9 | The IO9 NVRAM and clock | **Answered**, `5577ffe4`: layout 1 with no probe, byte accesses at xor 3, year base 1968 against the PROM's 1970 (section 4.9). Open: the part |
+| RE-10 | The IOC4 UART input clock | **Answered**, `5577ffe4`: from the PIC's Control bits 5:4, not the IOC4's `+0x24` (section 4.9). Open: the IO9 bus's speed code and the meaning of codes other than 0 |
+| RE-11 | A PIC pin's destination word for a Bedrock target | **Answered**, `3381d666`: vector in 55:48, address in 47:0 (section 4.4, P11). Open: bits 63:56, the data word the PIC sends, the level range IRIX picks from, the widget destination register's layout |
+| RE-12 | Tezro widgets | **Answered**, `69a99653`: section 3.3. Open: widget 0's part, the second PIC's part and crossbar, the one-processor PIC count, what the TI bridge carries |
+| RE-13 | The shortest memory-configuration sequence | **Answered**, `69a99653`: the PROM's full order with its waits, and an untested reduction (section 6.4). Open: which steps silicon requires |
+| RE-14 | Which OpenBSD files drive the IOC4 | **Answered**, `5577ffe4`: `iof(4)` and its children; NetBSD has none (section 5.6) |
 
 ## 13. Decisions
 

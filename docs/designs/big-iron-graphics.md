@@ -50,7 +50,7 @@ a shipped binary does as "established"; here that is **observed**, and what the 
 | gr4 | `gr4`, branch `origami-re`, IMPACT | `390b3e0` | `5914884` (reviewed) |
 | odsy | `odsy`, VPro | `aa560398` | `e4a086c7` (reviewed) |
 | kona | `kona`, InfiniteReality | `653fd5be` | `4e14bb94` (reviewed) |
-| chips | `chips`, widget identity, crossbar, PROM console, XIO graphics DMA | `2ff3c09d` | `e55f6f15` (reviewed) |
+| chips | `chips`, widget identity, crossbar, PROM console, XIO graphics DMA | `5be6baeb` | `ff94218e` (reviewed) |
 | OpenBSD | `openbsd/src` at `7011342f6a72`, the last commit before the `sgi` port was retired (`sys/arch/sgi/dev/impact.c` revision 1.12, `impactreg.h`, `impactvar.h`; `sys/arch/sgi/xbow/impact_xbow.c`, `odyssey.c`, `odysseyreg.h`) | as listed |
 
 gr4's `devices/re4/2d-transactions.md` cites a later community revision of the same driver, which I did not fetch. Paths inside a tag are relative to that repository.
@@ -455,7 +455,7 @@ the PROM's per-character command order; and byte order on a little-endian host.
 - **Wired pages.** Each XIO graphics board costs one half of a 16 MiB wired pair on IP27. The IP27 design must state the
   count per configuration (replan 3.2); an Onyx2 with two pipes adds one page more.
 - **DMA addresses.** All three boards present the host's physical address unchanged, so the Hub, crossbar and XBridge translate
-  nothing and none of the Bridge family's mapped, direct or 64-bit forms is involved (chips `e55f6f15`). What differs is the board's own table: the
+  nothing and none of the Bridge family's mapped, direct or 64-bit forms is involved (chips `ff94218e`). What differs is the board's own table: the
   InfiniteReality map RAM (16 KiB pages, code 1), VPro's 128-byte descriptors, IMPACT's translation table (64-bit entries on IP27,
   32-bit on IP30). The HAL's DMA code so far serves the Bridge and the IOC3, and has no call that hands a graphics widget a
   physical address with the node number in it (bit 33 up on IP35, bit 32 or 31 on IP27 by mode). Every DMA push waits on that; text does not.
@@ -572,7 +572,7 @@ corrected, and the line under each request names the commit and what is still op
     plan on 1024 words (section 6.1). Open: the true FIFO size and what an overflow loses.
 15. **InfiniteReality, DMA.** **Answered**, kona `4e14bb94`: map RAM entry layout, the `0x9000` bits, the address form (section 6.2).
     Open: reset contents and the parity rule.
-16. **IP35 XIO DMA** (all three). **Answered**, chips `e55f6f15` (`platforms/ip35/xio-graphics-dma.md`): the physical address
+16. **IP35 XIO DMA** (all three). **Answered**, chips `ff94218e` (`platforms/ip35/xio-graphics-dma.md`): the physical address
     unchanged, with the node number from bit 33; the widget names its target in its own register (section 7). Open: the node field's width,
     and the widget-side address forms of IMPACT and VPro on IP35.
 

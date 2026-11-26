@@ -1,0 +1,246 @@
+# Boot-screen art for the rebuilt PROMs: options
+
+Status: options only (option A has since been picked; its badge is redone in [Badge variants](#badge-variants-for-option-a)). No PROM code is written and nothing here is named; the on-screen
+text ("Custom PROM") is a placeholder until the owner names the work. The three options are
+mockups drawn over real screendumps of the rebuilt O2 PROM's graphical console
+([menu](../notebooks/prom/o2-menu-rebuilt.png), and the
+[start-up dialog](../notebooks/prom/o2-prom-starting-up-20261123.png), which was captured from the
+stock 4.18 image before any module was rebuilt; the rebuilt menu draws byte for byte like stock's,
+the rebuilt start-up dialog has not been captured).
+
+The goal is a small, period-correct accent that says "this PROM is a custom build that can start
+IRIX or Windows NT" without imitating SGI's own marks, and without moving or hiding anything the stock
+screen shows.
+
+![The three menu mockups at half size: plaque, lattice, rail](prom-boot-art/overview.png)
+
+## Summary
+
+| | A. Plaque | B. Lattice | C. Rail |
+|---|---|---|---|
+| What | a raised plate under "WELCOME TO", twin-pane emblem, two lines of text | an engraved lattice in the empty upper right, tone on tone, with a caption | a thin toolbar along the top edge with two target lamps |
+| Screen area | 372 by 76 pixels (2.2% of the screen) | 584 by 528 pixels of faint lines (23%), caption | 1,232 by 39 pixels (3.7%) |
+| New palette entries | 4 | 0 | 2 |
+| Art data in flash | about 0.13 KB | about 0.1 KB | about 0.05 KB |
+| Code (estimate, unbuilt) | about 0.5 KB | about 0.5 KB | about 0.4 KB |
+| Fill calls at start-up | 38 | 5,372 | 45 |
+| Says "custom" and "IRIX / NT" | yes, plainly | yes, in small type | yes, as two lamps |
+| Looks like controls | no | no | yes (risk) |
+
+Recommendation: A. It is the only option that is both clearly legible and small, it reuses the stock
+dialog bevel code so it looks like the PROM's own furniture, and it sits on the menu's left margin where
+the eye already goes. B is the quietest but too faint to carry the message by itself and costs about 5,000
+extra fill calls. C reads as a row of buttons that do nothing.
+
+## What the PROM can draw
+
+All of this is from the O2 rebuild in [windo2/prom](../../windo2/prom/README.md); ratings are the manual
+pages' (observed means read in the rebuild's source and its captures).
+
+- **8-bit indexed colour, one 256-entry map** (observed). `gfx_terminal.rs` sets the entries: black,
+  white and primaries at 0 to 7, greys at 35 to 39 (the dialog bevels use 0x23 to 0x27), tinted pairs at
+  20 to 32, the tagline yellow (48), the logo purple (49, 75/0/131) and its shadow (50, 95/95/146), and a
+  160-step background ramp at 0x60 to 0xff. The screendumps re-index exactly to this map (every pixel but
+  the pointer's white). **55 entries are unused**: 11 to 13, 15 to 19, 33, 34, 40 to 47 and 59 to 95. The
+  mockups use at most four.
+- **Primitives** (`gui_toolkit/device.rs`): set the colour index, fill a rectangle, move the pen, blit a
+  one-bit bitmap in the current colour, and draw text from the four console fonts, whose glyph tables start at space (0x20). No anti-aliasing, no blending, no full-colour images. The y axis points up.
+- **Helpers worth reusing**: `dialog_frame` and `button_frame` (the four-ring bevels), `grey_panel`, and the
+  run-length row drawer the logo uses (the logo's data is 1,084 bytes).
+- **Where to hook**: `gui_toolkit_fn_048a10` (0x81048a10) paints the gradient and, unless the logo is off,
+  the logo, tagline and "WELCOME TO". Art drawn at the end of its logo branch is under every window the PROM
+  draws afterwards (the start-up dialog, the install dialog) and disappears wherever the stock logo does: the
+  install dialog and the "Unable to boot" console window have no logo, so they stay exactly as stock.
+- **Layout comes from the screen width**: `welcome_layout` has one layout under 1,051 pixels (1,024 by 768)
+  and one above. The mockups are 1,280 by 1,024 only.
+- **Space** (observed in the notebook entry for the menu items; re-measure at build): the O2 firmware
+  segment's three RAM chunks have fixed lengths. The read-only chunk is full (47,036 bytes wanted of 45,712);
+  the initialised-data chunk held 30,866 of 48,864 bytes, so about 18 KB is free there, and art data and
+  strings belong in it. The code chunk's headroom has not been measured here; the link asserts will say.
+  The IP27 PROM is one 908,752-byte segment whose free flash is nearly spent: after the overflow routines
+  are placed, 10,368 bytes remain in holes of 472 bytes at most.
+
+## The period look
+
+Looked at: the stock O2 4.18 menu and start-up dialog (our captures, above), the stock Octane and Indy 5.3
+PROM screens and IRIX 6.5 desktops from our emulator's gallery and the iris repository's journey
+assets (`octane2-vpro-prom`, `irix-desktop-octane2-v12`), and our own NT 4 desktop proofs. The Library
+search for screenshots found no image holdings (its hits were the graphics source map and manual PDFs); the
+user-interface guidelines manual was not opened. Everything below is observed in those captures.
+
+- Hard Motif-style bevels: light top and left, dark bottom and right, four one-pixel rings, greys of
+  213, 170, 128 and 85.
+- Flat colour, hard pixel edges, no gradients except the background ramp.
+- A light periwinkle to slate-violet background, wordmarks in deep purple (75/0/131) with a muted shadow offset
+  down and right, letter-spaced capitals for "WELCOME TO", a yellow italic sans tagline, bold serif menu text.
+- IRIX desktops are teal with a speckle texture; the NT 4 desktop is flat teal. Teal and violet are therefore
+  period colours for both worlds, and the emblem below uses them.
+
+Original art only: the emblem is two tall panes (one violet, one teal) with a two-by-three lattice cut into
+each, a shoji-screen nod. It is not a cube, not a four-pane flag, not a lettermark, and no pixel of it comes
+from SGI's or Microsoft's artwork. The stock logo, tagline and icons are untouched.
+
+## Option A: plaque
+
+![A, menu](prom-boot-art/a-plaque-menu.png)
+![A, start-up](prom-boot-art/a-plaque-starting-up.png)
+
+A grey raised plate in the stock dialog's bevel, aligned to the menu's left margin (x = 150) under "WELCOME
+TO", 42 pixels clear of it and 64 pixels from the stock logo. Left: the emblem in a sunken well. Right:
+"Custom PROM" in the bold serif menu font and "boots IRIX or Windows NT" in the small sans font.
+
+- **Drawn with**: `dialog_frame`, a three-ring well, eight rectangle records for the panes and their
+  lattice, two strings. No bitmaps.
+- **Size**: 8 records of 9 bytes (colour, four coordinates) = 72 bytes, strings 37, four palette entries 16:
+  about 0.13 KB of data; code about 0.5 KB (estimate from comparable rebuilt routines; nothing built). For
+  scale, the same changed pixels as one-bit layers in the logo's run-length format would be 5,541 bytes in 10
+  layers, so the helper route is about eight times smaller.
+- **Colours**: violet (118/78/190), its light line (178/150/232), teal (24/140/150), its light line
+  (112/208/212); the rest are stock entries.
+- **Risk**: low. It overlaps nothing the PROM draws on these two screens. It needs a second layout for
+  1,024 by 768 (not drawn).
+
+## Badge variants for option A
+
+Option A (the plaque) is chosen; its badge is being redone as a late-1990s "powered" mark: the lattice
+emblem or a wordmark and a one-word claim, with no OS names and no "boots ..." line. "shoji" is the
+owner's working name. All seven sit where the plaque sits (x = 150, from y = 868) and cover nothing the stock
+screen draws.
+
+![Seven badges on the O2 menu](prom-boot-art/badges/overview.png)
+
+**What made the era's marks look the way they did** (our reading; the images themselves were not
+retrievable from public text sources, so this is from the screens we hold and from memory of the period,
+not a survey). A partner badge was a sticker on a product, so it was a closed lockup, not a logo on a page:
+a framed plate, a pill or a ribbon, small enough to sit on a bezel or in a corner of an advert. The
+chip-maker programmes ([Digital's 1997 Alpha campaign](https://adage.com/article/news/dec-touts-computer-chip-10-mil-brand-push-alpha-s-strategy-mimics-intel-s-larger-inside-blitzes/67881)
+copied Intel's "inside" model, whose mark was a tilted, hand-lettered lowercase word in a swirl) put the
+maker's name in a heavy forward-leaning sans, with "powered" or "inside" demoted to a small tag. The
+conventions: italic or sheared heavy type that implies speed, a swoosh or orbit line crossing the lockup, a
+dark or saturated plate with a one-to-two-pixel bevel, chrome-gradient letters with a dark horizon line,
+a four-point glint on a corner, a drop shadow offset down and right, and a thin outline round white
+type. Windows-era "Designed for" marks were plainer: a boxed two-line stack with a rule. SGI's own
+1996 to 1999 screens (ours, above) use spaced capitals, deep violet with a muted shadow, and a yellow italic
+tagline; the badges borrow the shadow and the yellow, not any shape.
+
+**Drawing.** Rectangles, stepped chamfers and slanted plates are fills; wordmarks, the round shapes and the
+chrome bands are one-bit masks drawn in the logo's run-length row format, one layer per colour. Italics are
+a shear applied to the mask in code, so the PROM carries no italic font. The mockups cut the masks from DejaVu
+Sans Bold (stand-in; the final badge is the masks, not the font). Shadows and outlines draw the same mask
+again at an offset, so they cost a draw call, not data. Nothing is built: sizes are the script's counts of
+run-length bytes (12-byte header per layer), 9 bytes per explicit rectangle and 4 per new palette entry;
+"fills" is the number of rectangle calls, for scale against the 1,024 of the background ramp.
+
+| | Variant | Pixels | New palette entries | Art data | Fills |
+|---|---|---|---|---|---|
+| 1 | chip sticker, "shoji" with a lattice window and a "POWERED" strap | 262 by 76 | 4 | 0.75 KB | 162 |
+| 2 | ticket, "powered by shoji", slanted ends, violet and light halves | 352 by 64 | 1 | 0.90 KB | 360 |
+| 3 | moon window, pure wordmark with the "o" a round lattice window, "FIRMWARE" rule | 170 by 104 | 2 | 1.45 KB | 14 |
+| 4 | dual-endian, mirror-symmetric hex plate: BE violet, LE teal, "shoji" between | 348 by 72 | 4 | 2.81 KB | 4 |
+| 5 | speed banner, "TURN IT ON. TURN IT UP." with racing stripes and a small "shoji firmware" tag | 372 by 74 | 3 | 1.21 KB | 235 |
+| 6 | seal and ribbon, round medal with a window, swallow-tail ribbon "shoji" and a yellow italic "firmware" | 297 by 80 | 4 | 2.04 KB | 114 |
+| 7 | chrome capitals, "SHOJI" with a horizon-line chrome face, swoosh and a "powered" tag | 183 by 79 | 3 | 1.73 KB | 0 |
+
+Each has the badge alone at 4x beside its full-menu image, under
+[`prom-boot-art/badges/`](prom-boot-art/badges/): `N-name-menu.png` and `N-name-4x.png`. Variants 1, 5 (small
+tag) and 6 carry the lattice window as an emblem, 3 makes it the "o", and 2, 4 and 7 are type only; 3 and 7 have
+no plate. Colours beyond the stock entries are violet and teal tints and a darker violet or two; chrome (7)
+adds two blue-greys to the stock greys.
+
+Not checked: any of this on the PROM itself, fill and blit time, the 1,024 by 768 layout, and whether the
+slogan in variant 5 is wanted at all (it is the only text in the set that makes a claim).
+
+## Option B: lattice
+
+![B, menu](prom-boot-art/b-lattice-menu.png)
+![B, start-up](prom-boot-art/b-lattice-starting-up.png)
+
+A shoji-style grid of engraved lines (a dark band and a light edge) across the empty upper right, each line
+a few shades off the background, with a letter-spaced "CUSTOM PROM" in the welcome line's purple-over-shadow
+style and "boots IRIX or Windows NT" under it. The start-up dialog sits on top of it.
+
+- **Drawn with**: fills only. Each line's colour is the background ramp's index at that row minus 22 (dark)
+  or plus 16 (light), so the lines follow the gradient with no new palette entry. The cost is that vertical
+  lines take one fill per row: 5,372 fills against 1,024 for the gradient. Alternative: six bands of fixed
+  colour, about 60 fills and 12 palette entries.
+- **Size**: strings about 40 bytes, parameters about 24; code about 0.5 KB (estimate). As bitmaps it is not
+  viable: the per-row colours make 125 one-bit layers, 69,912 bytes in the logo's format.
+- **Risk**: the message is carried by 15-pixel type; the lattice alone says nothing. Fill time was not
+  measured (QEMU or hardware). If the PROM repaints only the gradient behind a closed dialog, the lattice
+  under the start-up dialog would be wiped there; whether it does is not checked.
+
+## Option C: rail
+
+![C, menu](prom-boot-art/c-rail-menu.png)
+![C, start-up](prom-boot-art/c-rail-starting-up.png)
+
+A toolbar-style bar 14 pixels below the top edge: "Custom PROM" at the left, two small recessed wells at the
+right, "IRIX" with a violet lamp and "Windows NT" with a teal one. The lamps are static; no menu item or key
+changes them.
+
+- **Drawn with**: `dialog_frame`, the well, two lamp rectangles, three strings.
+- **Size**: 2 records (18 bytes), strings 28, two palette entries 8: about 0.05 KB; code about 0.4 KB
+  (estimate). As layers: 4,302 bytes in 8 layers.
+- **Risk**: it looks interactive and is not. It is the heaviest of the three on screen, and the top rows can
+  be lost to CRT overscan (the 14-pixel margin is a guess; no tube was checked).
+
+## Serial-only consoles
+
+![Serial banner, IP27 and O2](prom-boot-art/serial-banner.png)
+
+All three options share one text line, printed once: `Custom PROM: boots IRIX or Windows NT`. On the IP27
+CPU PROM it goes right after the version line; on the O2 with `console=d` it goes above "System Maintenance
+Menu" (that position is a mockup, the print site is not located).
+
+- **IP27**: about 39 bytes of string plus a small print call, roughly 0.1 KB. It fits one of the remaining
+  holes (472 bytes at most). The IP27 rebuild is compared with stock by serial bytes and device requests, so
+  a build carrying the line needs a declared divergence or a build switch that leaves it out of the
+  comparison build.
+- **IP35**: the CPU PROM rebuild is only starting ([sources](../research/ip35-prom-sources.md)), so there is
+  nothing to change yet; the same line applies when its banner path exists.
+- **Graphics on Origin machines**: the IP27 CPU PROM the rebuild covers prints only on the serial port. Its
+  successor, the base I/O PROM (loaded after "Loading BASEIO prom"), is a second image that is not rebuilt, so
+  graphical art there waits for it. For the IP35 the sources note puts the graphics console (VPro) in that
+  nested base I/O image too. For the IP27 where the graphics code lives was not checked.
+- **Indy**: the Indy stays on the stock PROM plus a load-time patch
+  ([design](indy-firmware-handoff.md)); its screens share this look, but art would have to ride in the patch.
+  Not designed here.
+
+## Keeping the stock comparison
+
+The rebuild's checks compare the O2 screendump byte for byte with stock and the serial output with stock.
+Any art breaks both on purpose. Build it behind a switch that is off in the comparison build and on in the
+image, and add the art build's own screendump as a new reference. The switch's name is a naming question.
+
+## Not verified
+
+- Nothing was built or run on a machine or QEMU; code sizes are estimates and fill times are unmeasured.
+- The mockups use stand-in typefaces (DejaVu) at the stock fonts' sizes, not the PROM's glyphs, and the
+  start-up dialog capture is stock's.
+- Whether the rebuilt PROM starts IRIX today, and whether NT starts from it on each machine, was not checked
+  here; the caption states the goal.
+- Overlap with other stock windows (the Install dialog has no logo, so it would have no art) and the
+  1,024 by 768 layout were read from source and one capture, not run.
+
+## Questions for the owner
+
+1. **Name.** What, if anything, replaces the placeholder "Custom PROM", and in the build switch? Naming is
+   yours; nothing here proposes one.
+2. **OS names on screen.** The text names IRIX and Windows NT, third-party marks used to say what boots.
+   Acceptable, or should the line be generic ("boots your operating systems")?
+3. **Any imitation of SGI marks.** Default is none: no cube, no logo, no purple-with-shadow wordmark of our
+   own, and "Silicon Graphics" stays only where stock draws it. Say if you want anything closer.
+4. **The claim.** "boots IRIX or Windows NT" is the goal. Keep it as the caption now, or use "for IRIX and
+   Windows NT" until each machine's PROM does both?
+5. **Where it shows.** Welcome screens only (menu, start-up), as the stock logo does, or also text screens?
+   Per machine (one caption per build) or one caption everywhere?
+6. **Emblem colours.** Violet and teal are the proposal; any colour or motif you would rather avoid?
+
+## Reproduce
+
+```sh
+uv run --script docs/designs/prom-boot-art/render.py OUTDIR
+```
+
+From the repository root. It reads the two captures under `docs/notebooks/prom/`, needs the DejaVu fonts at
+`/usr/share/fonts/truetype/dejavu/`, and writes the eight images (and `stats.json`, the counts quoted above) and, under `OUTDIR/badges/`, the badge variants' menu images, 4x crops, overview sheet and their own `stats.json`.

@@ -46,7 +46,7 @@ window.
 Method: Ghidra 12.1.3 (the retools Ghidra image, retools `795639c`) for function
 recovery and decompilation, used for navigation only; every address and branch quoted
 below was re-read in `objdump` output and a Capstone listing. The reverse-engineering
-repository `chips` (commit `7f0a1bd2`) was read afterwards for register names and to
+repository `chips` (commit `92788a9e`) was read afterwards for register names and to
 compare; its PROM-config notes agree with every address here that they also cover.
 
 ## The reset path (observed)

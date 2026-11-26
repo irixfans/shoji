@@ -13,8 +13,8 @@ Every result is from an emulator. None of these machines has been run on real ha
 | O2 (IP32) | `o2-desktop` | QEMU O2 branches, `738ace99c6e` or later | the ARC stage | logon and desktop |
 | Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage | logon and desktop, one and two processors |
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
-| Origin 2000, one node (IP27) | `origin2000-desktop` | the same | the same | logon and desktop |
-| Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors |
+| Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage only | logon and desktop on a RAD4-KM in the XIO PCI carrier |
+| Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors, the same display |
 | Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen) | the ARC stage | the Begin Logon screen, on one or two processors; no keyboard, no desktop |
 | Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage | logon and desktop, one processor |
 
@@ -147,23 +147,35 @@ Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
 ## Origin 2000 (IP27)
 
 The checks are `origin2000-desktop` (one node) and `origin2000-mp2-desktop` (two nodes, one processor each, 256 MiB, NT's
-multiprocessor kernel). The emulator is QEMU's `origin2000` machine at `fcb8415d77e`, in the `origin2000-deskside` topology
-with the IO6G BaseIO. The firmware is as for the Origin 200, devarc or `STAGE=ntarc`. The disk is read by `ql10wnt.sys`.
+multiprocessor kernel). The emulator is QEMU's `origin2000` machine from `sgi-origami` at `0b261798b42` or later, in the
+`origin2000-deskside` topology with the IO6G BaseIO. The firmware is the ARC stage, `STAGE=ntarc` (devarc does not know the PCI
+carrier). The disk is read by `ql10wnt.sys`.
 
-The display is QEMU's VGA card with `originfb.sys`. The keyboard is `ioc3kbd.sys`, on the IO6G.
+The display is `rad4.sys` on a PsiTech RAD4-KM, PsiTech's own Origin 2000 card, in the XIO PCI carrier in slot 2 (QEMU's
+`-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km`, which `tools/bootcheck/boot` adds),
+at 1280 by 1024, 32 bits. The carrier is a second Bridge, PCI bus 1. The keyboard is `ioc3kbd.sys`, on the IO6G.
 
 ```sh
-tools/bootcheck/boot origin2000-desktop
-tools/bootcheck/boot origin2000-mp2-desktop
+STAGE=ntarc tools/bootcheck/boot origin2000-desktop
+STAGE=ntarc tools/bootcheck/boot origin2000-mp2-desktop
 ```
 
-It works: the logon dialog and the desktop on one node and on two. The notebook records 128 of 128 passes for the two-node
-check after its fixes (2026-11-24).
+It works: the logon dialog and the desktop on the RAD4-KM on one node and on two, System Properties and winmsd naming `SGI-IP27`, and
+the HAL's boot text and a deliberate STOP screen on the card (2026-11-25). The notebook records 128 of 128 passes for the two-node
+check on the earlier VGA fixture, after its fixes (2026-11-24); the RAD4-KM runs are single boots.
 
-Not shown: the RAD4-KM in the XIO PCI carrier (the QEMU side is held, an earlier change); the serial and network drivers on this
-machine; memory on the second node, which NT does not get (the check's note says the kernel reports 64 MB).
+Not shown: repeated boots on the RAD4-KM; the carrier's interrupts and DMA, and a second card in it; the serial and network drivers on
+this machine; a real carrier or card.
 
-Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
+Proof: the [Origin notebook](notebooks/origint.md), 2026-11-25. Screenshots:
+[logon dialog](notebooks/origint/origin2000-rad4km-logon-dialog-20261125.png),
+[desktop](notebooks/origint/origin2000-rad4km-desktop-20261125.png),
+[System Properties](notebooks/origint/origin2000-rad4km-sysdm-20261125.png),
+[boot text](notebooks/origint/origin2000-rad4km-boot-text-20261125.png),
+[STOP screen](notebooks/origint/origin2000-rad4km-stop-20261125.png),
+[two nodes](notebooks/origint/origin2000-mp2-rad4km-desktop-20261125.png). Boot logs:
+[one node](notebooks/origint/origin2000-rad4km-desktop.boot.txt),
+[two nodes](notebooks/origint/origin2000-mp2-rad4km-desktop.boot.txt). Earlier, on the VGA fixture, 2026-11-24:
 [one node, ARC stage](notebooks/origint/origin2000-desktop-ntarc.png),
 [two nodes](notebooks/origint/origin2000-mp2-patch-free.png),
 [two nodes, after the interrupt fix](notebooks/origint/origin2000-mp2-s8-fix-desktop.png). Boot logs:

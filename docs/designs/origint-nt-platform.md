@@ -139,13 +139,15 @@ addresses alike, and a pointer into the page it wires itself (`origint/hal/src/w
 
 - **Virtual range.** At `HalInitSystem` phase 1, when `MmMapIoSpace` works, the HAL maps 64 MiB less 4 KiB at a physical
   address outside RAM (the widget's own, `0x0800_0000` for widget 8), keeps the 32 MiB-aligned half and returns the rest
-  with `MmUnmapIoSpace`. The kernel's page table then holds PTEs for a range the TLB always answers, so nothing is ever
+  with `MmUnmapIoSpace`. A configuration that needs a second entry (an XIO PCI carrier's Bridge, then a big-window BAR as well)
+  maps 96 MiB less 4 KiB and keeps the 64 MiB that are 32 MiB-aligned (`wired::reserve_pairs`). The kernel's page table then holds PTEs for a range the TLB always answers, so nothing is ever
   loaded from them. If the pool cannot give 64 MiB the HAL stops with its own bug check (`0x4f524947`, parameter 1 = 6).
   Observed on the uniprocessor kernel with 128 MiB: the pair-aligned range came back at `0xf6000000`.
 - **Entry.** Wired entry 4, the one the kernel leaves (`KiFlushRandomTb` flushes from Wired upward, so no kernel flush
   touches it; entries 2 and 3 are the kernel's: entry 2 on every context switch, entry 3 for `MmMapVideoDisplay`, which the
   stock port libraries no longer call). PageMask 16 MiB, global, valid, dirty, cache algorithm 2, UC = 1. The even page maps
-  the Bridge small window (`widget << 24`), the odd page is invalid until a second window needs it.
+  the Bridge small window (`widget << 24`), the odd page is invalid until a second window needs it. The pages go in this order, two to
+  an entry from entry 4: the BaseIO Bridge's small window, a carrier Bridge's small window if there is one, and the page of a big-window BAR if there is one.
 - **Every processor.** `HalInitializeProcessor` writes the same entries on each processor, after the kernel's start-up flush
   of the fixed entries; the translated pointers are the same on both, so nothing is synchronised later. The entry does not
   change after start-up: only the Bridge's own window registers do, and those are not in the TLB.
@@ -167,8 +169,8 @@ What it costs, and what it does not do:
   | Origin 200, BaseIO Bridge only | small window | 4 | 5 | 6 | **observed** (`origin200-desktop`, `origin200-mp-desktop`) |
   | Origin 2000, BaseIO only | small window | 4 | 5 | 6 | **observed** (`origin2000-desktop`) |
   | Origin 200 with RAD4 | small window, BAR2 slice | 4 | 5 | 6 | **observed** (`origin200-desktop`: Wired 5 is derived from the entry count; the RAD4 reaches the desktop through the odd page) |
-  | Origin 2000, BaseIO and an XIO PCI carrier | two small windows | 4 | 5 | 6 | derived, the HAL drives one Bridge |
-  | Origin 2000, BaseIO, carrier and RAD4 | two small windows, BAR2 slice | 4, 5 | 6 | 7 | derived |
+  | Origin 2000, BaseIO and an XIO PCI carrier | two small windows | 4 | 5 | 6 | derived (the HAL serves the carrier as PCI bus 1, 4.8) |
+  | Origin 2000, BaseIO, carrier and a RAD4-KM on it | two small windows, BAR2 slice | 4, 5 | 6 | 7 | **observed** (`origin2000-desktop` and `origin2000-mp2-desktop`: entry 4 maps widgets 8 and 12, entry 5 the Hub big window page, on both processors) |
 
   A host test asserts the Wired the first row names after the HAL's install and `wired::wired_for` states the others; the Origin checks run
   `bootcheck tlb` over a `mips_tlb_write` trace: the HAL writes entry 4 and nothing below it, nothing else writes entry 4
@@ -331,6 +333,16 @@ of the Bridge and every processor maps the window with the odd page of its wired
 that page for any address in the BAR, `HalAssignSlotResources` keeps the BAR where it is, and `rad4.sys` draws NT's desktop through it
 on QEMU's `origin200` (`fcb8415d77e`). One such BAR is placed; a second needs another pair.
 
+**A second Bridge is a second PCI bus.** The Origin 2000's XIO PCI carrier (slot 2, widget 12) holds its own Bridge, so it is PCI bus 1: its
+device windows, its PCI address space and so its BAR packers are its own. The stage describes it as a second `PCI` node (key 1) in the
+configuration tree, which is what makes `videoprt` call a PCI display miniport for bus 1 (with one `PCI` node it asked for bus 0 only: **observed**),
+and appends the carrier's widget and slot mask to the platform words. `HalGetBusData`, `HalTranslateBusAddress` and `HalAssignSlotResources`
+then answer for bus 1 from the carrier's own state; the carrier's small window is the second page of the wired range, and a big-window BAR on it
+the third (4.3(b)). Interrupt pins on the carrier are not routed, so a card there gets no interrupt resource, and the Bridge's direct map and DMA are not set up
+for it: a RAD4 needs neither. **Observed** with QEMU's RAD4-KM in the carrier (`io2-pci-0`, PCI device 0): the stage puts BAR2 at PCI `0x30000000`
+behind Hub big window 1 aimed at widget 12, the HAL paints its boot text and STOP screens there, and `rad4.sys` finds the card on bus 1. The carrier's device
+numbers 0 to 2 are the model's approximation (QEMU's `pci-expansion` page), not a measurement of a real carrier.
+
 ### 4.9 Crossbow (stage 2)
 
 The Origin 2000 puts a Crossbow between Hub and BaseIO: BaseIO is Crossbow port 0, widget 8, so the same `0x0800_0000` window
@@ -343,7 +355,8 @@ with what the PROM left, and writes only the per-pin address and vector. Without
 Crossbow's link status registers (widget 0, a 32-bit read at slot offset 4, byte-reversed) and takes the one port besides
 BaseIO that is up, 9 on the one-node deskside (**observed**; `ip27hw/src/xbow.rs`). The Hub's own widget does not answer a
 read through its own Crossbow in the model (a bus error), so its identity cannot be checked; with several candidates the HAL
-believes the Hub's register if it names one that is up, and otherwise stops with a bug check naming the ports that are. The bus error routine may decode the Crossbow error
+believes the Hub's register if it names one that is up, and otherwise stops with a bug check naming the ports that are. A PCI carrier in
+XIO slot 2 (widget 12) is a third port that is up; the platform words name its widget, and the search leaves it out as it does the BaseIO's. The bus error routine may decode the Crossbow error
 word (bits 27:24 name the failing port; **inferred**, its datasheet has suspended clearance).
 
 ### 4.10 Restart, RTC, environment and console
@@ -437,7 +450,11 @@ every pixel came out byte-swapped. The logon screen appears on the Origin 200 an
 under stock `framebuf.dll`, which draws straight into the card's BAR2 through the HAL's big-window page (4.8) with no shadow. The miniport programs the
 PLL, the horizontal and vertical timing banks, the RGB561's tables and the plane mask in the order PsiTech's IRIX driver does (the
 [`rad4`](../../crates/rad4) crate, from the psitech repository's reading of that driver); QEMU's model is the test bench. All 13 modes are offered; no
-hardware pointer, interrupt or DMA. The other Origin checks keep the Bochs VGA fixture.
+hardware pointer, interrupt or DMA. **The Origin 2000's display is a RAD4-KM in the XIO PCI carrier: observed** (2026-11-25): `origin2000-desktop` and
+`origin2000-mp2-desktop` reach the logon dialog and the desktop at 1280x1024x32 with System Properties and winmsd naming `SGI-IP27`, the HAL's boot text and a
+deliberate STOP screen are legible on it, and the same `rad4.sys` is used (the access ranges are requested with the card's own device id, `0105`).
+Ruling 7 names the card cage and ruling 8 allows PsiTech's own Origin 2000 card; PsiTech's owner's guide pairs the RAD4-KM with the Origin 2000
+(QEMU's `psitech-rad4` page rates that established). The Origin 200 multiprocessor, serial and network checks keep the Bochs VGA fixture.
 
 ## 6. Firmware
 
