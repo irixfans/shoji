@@ -1,0 +1,18 @@
+# Hand-set function starts for tools/pack/funcmap.py, offsets in the 6.210 segment. The reset-vector table
+# is one `j` and a delay slot a vector; 0x60 to 0xaf is the CPU configuration record (data, which the emulator
+# rewrites at load), not a function.
+0x8
+0x10
+0x18
+0x20
+0x28
+0x30
+0x38
+0x40
+0x48
+0x50
+0x58
+0x60
+0xb0
+0x100
+0x380

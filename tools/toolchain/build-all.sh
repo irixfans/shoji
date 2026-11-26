@@ -4,17 +4,18 @@
 #   check    host tests, firmware, devarc and ntarc builds and checks: needs no kits
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom ntarc hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom ip35prom ntarc hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
 # by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
-# (tools/ip27prom-diff) against the ELF it builds; without it they skip.
+# (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
+# for the ip35prom step.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom ntarc"
+CHECK="tooling host-tests firmware devarc ip27prom ip35prom ntarc"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 
@@ -48,7 +49,7 @@ TC=/src/windo2/toolchain
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap)
   (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
@@ -95,6 +96,17 @@ in_ip27prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/origint/prom/build.sh /w/out/ip27prom
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
+}
+
+# the IP35 CPU PROM rebuild: builds, and the differential scenarios run against SGI's payload when the user supplies it
+in_ip35prom() {
+  export PYTHONDONTWRITEBYTECODE=1
+  sh /src/ip35/prom/build.sh /w/out/ip35prom
+  if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
+    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom/ip35prom.elf
+  else
+    echo "ip35prom: IP35PROM_PAYLOAD not set, the differential scenarios skip"
+  fi
 }
 
 in_devarc() {
@@ -213,6 +225,7 @@ for s in "${todo[@]}"; do
   fi
   mounts=${CTR_MOUNTS:-}
   [ -z "${IP27PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP27PROM_PAYLOAD:/ip27prom.bin:ro -e IP27PROM_PAYLOAD=/ip27prom.bin"
+  [ -z "${IP35PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP35PROM_PAYLOAD:/ip35prom.bin:ro -e IP35PROM_PAYLOAD=/ip35prom.bin"
   CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$work" bash /src/tools/toolchain/build-all.sh -w /w "$s" || failed+=("$s")
 done
 [ ${#failed[@]} -eq 0 ] || { echo "FAILED: ${failed[*]}"; exit 1; }

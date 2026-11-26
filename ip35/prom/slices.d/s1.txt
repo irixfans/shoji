@@ -1,0 +1,17 @@
+Slice 1: from reset to the banner line, on QEMU origin300 (two processors, 512 MiB), the stock IP35 PROM 6.210.
+
+Inputs
+  PROM payload    segments/ip35prom.bin of the 6.210 image (promkit unpack; segment sha256 55492438...)
+  QEMU            sgi-origami 0b261798b42, build-fast
+  Launcher         main c96aec7cf14 with an earlier change's head fa2f2fdb537 merged, plus private changes (the plugin's folds, a stop text over
+                  a range, vCPU 0 only; a hybrid image taken from LAUNCHER_PROM_HYBRID)
+  Stop text       'Aug 26, 2004' over physical 0x103000-0x105000 (s1.env)
+
+Stock captures (two runs, same settings)
+  stock-a         620,597 records, 2,568,763,041 instructions on vCPU 0, trace sha256 b8e674d24f2a8448...
+  stock-b         trace sha256 68d18a73b692422b...: NOT identical to stock-a (first difference at record 254, the length of the first
+                  secondary-cache sweep: 6,007 against 11,794 operations). Flash, NVRAM and NVRAM clock files and the console text are identical.
+  executed        5,113 block starts in 288 functions, 94,528 bytes of the 572,336 (executed.d/s1.txt, from stock-a)
+
+Hybrid (17 functions rebuilt, 14 of them executed here)
+  hyb2            491,364 records, reaches the banner (stop text), trace sha256 5471ef1b443e502c...
