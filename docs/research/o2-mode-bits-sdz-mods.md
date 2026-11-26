@@ -23,8 +23,8 @@ does), **inferred** (follows from cited facts, nobody states it), **unknown**.
    unverified by anything in their repository.
 4. **Dual-boot IRIX and NT on one O2 is therefore possible only on an R5000-class module,
    and only with a hardware modification** (desolder the module's mode PROM, fit the
-   emulator). Ruling 11 forbids that, and its text names "O2 mode PROM" as the case it
-   means. Whether the O2 chipset then runs a little-endian CPU is separately unknown.
+   emulator). Ruling 11 as amended allows that (D-0010): on 2026-11-26 the owner said to assume the
+   O2 mode PROM can be modded as sdz did. Whether the O2 chipset then runs a little-endian CPU is separately unknown.
 
 The ISP project programs the 512 KiB system flash and is useful for the PROM-layout work, but
 it says nothing about CPU mode.
@@ -199,14 +199,12 @@ The ISP is a USB bridge to the O2's 512 KiB parallel flash (an 8-bit-wide, 5 V A
 |---|---|---|
 | Stock hardware, R10000 or R12000 module | **No** | The word is a reset-time bus protocol driven by module hardware (CRIME's serial ROM per spec, FPGA or straps per sdz). No register changes it. Status reverse-endian is user-mode only. |
 | Stock hardware, R5000-class module | **No** by evidence | Only the mode PROM and the CPU's `BigEndian` pin decide it; nothing held shows that pin being driven by software. A software path exists only if the module routes that pin to something the system can drive: unknown. |
-| sdz emulator fitted, R5000-class module | **Mechanically yes** | Per-boot choice by USB serial (section 3). It needs the module's `BigEndian` pin low, a rebuilt PROM that behaves in either order (the existing byte-order notes cover the reset-vector point), and a little-endian-capable CRIME/MACE/GBE path: documented as unsupported, B3 in `o2-feasibility.md`. **This is a hardware modification, which ruling 11 forbids.** Ruling 23 also says the goal is hardware-authentic models, not running on real hardware. |
+| sdz emulator fitted, R5000-class module | **Mechanically yes** | Per-boot choice by USB serial (section 3). It needs the module's `BigEndian` pin low, a rebuilt PROM that behaves in either order (the existing byte-order notes cover the reset-vector point), and a little-endian-capable CRIME/MACE/GBE path: documented as unsupported, B3 in `o2-feasibility.md`. **This is a hardware modification, which ruling 11 as amended allows (D-0010).** Ruling 23 also says the goal is hardware-authentic models, not running on real hardware. |
 | Emulator, same rebuilt PROM | **Yes, as a model parameter** | The byte order is the machine's reset input, not something the PROM chooses. That matches how `o2-little-endian.md` already treats it. It is a declared divergence from what a stock module offers. |
 
-For the owner: the conflict is narrow and explicit. "Same PROM, IRIX big-endian and NT
+For the owner: the rule conflict is settled. "Same PROM, IRIX big-endian and NT
 little-endian, on one real O2" needs an R5000-class module and a fitted mode-PROM emulator,
-which is exactly the modification ruling 11 excludes. Either ruling 11 gets an exception for
-the O2 mode PROM (the replan's open question 11 names it), or "boots both" means the
-emulator model only.
+which ruling 11 now allows (D-0010). What remains open is the module's `BigEndian` pin, so "boots both" on a real O2 turns on that.
 
 ## What would settle the unknowns
 

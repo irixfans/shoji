@@ -1,24 +1,30 @@
 # D-0028: Names for the Visual Workstation port, the QLogic and Broadcom chip crates, USB, and the PIC crates and drivers
 
-- Date: 2026-11-24 and 2026-11-25 (vixnt, usbohci.sys); later names per the maintainer's brief
+- Date: 2026-11-24 to 2026-11-26
 - Decided by: owner (naming always goes to the owner)
-- Status: partly recorded in the designs; see the inconsistency list in the program plan
+- Status: in force; the designs that still list the proposals are for their owners to update
 
 ## Context
 
-Naming goes to the owner. The IP35 design lists proposals and the USB design names `usbohci.sys` under ruling 2.
+Naming goes to the owner. The IP35 design lists proposals, and the USB design names `usbohci.sys` under ruling 2.
 
 ## Decision
 
-`vixnt` is the Visual Workstation port directory (ruling 25). `usbohci.sys` is the USB host controller, core, hub and HID boot class in one image, with `usbstor.sys` later. The brief names `qlogic-isp` and `bcm570x` for the QLogic and Broadcom parts and a set of names for the PIC crates and drivers; the IP35 design still lists the proposals `qlisp`, `bcm5701`, `pic`, `ql12160.sys`, `b57nt4.sys`, `ioc4kbd.sys` and `ioc4ser.sys`.
+Owner decisions of 2026-11-26:
+
+- Crates: `pic`, `qlogic-isp` (not `qlisp`) and `bcm570x` (not `bcm5701`).
+- Drivers: `ql12160.sys`, `bcm570x.sys` (not `b57nt4.sys`), `ioc4kbd.sys`, `ioc4ser.sys` and `usbohci.sys`.
+- Port directory: `vixnt`, the Visual Workstation port (ruling 25).
+
+`usbohci.sys` was named on 2026-11-25: the host controller, core, hub and HID boot class in one image, with `usbstor.sys` later.
 
 ## Alternatives rejected
 
-Applying a name before the owner gives it.
+Applying a name before the owner gives it. The proposals `qlisp`, `bcm5701` and `b57nt4.sys` are not used.
 
 ## Consequences
 
-Until the designs are updated, the two sets of names disagree. Code uses the names that exist (`crates/ohci`, `drivers/usbohci`).
+The IP35 design (section 13) still lists the superseded proposals until its owner updates it. Code uses the names that exist (`crates/ohci`, `drivers/usbohci`).
 
 ## Links
 

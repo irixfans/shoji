@@ -1,7 +1,7 @@
 # D-0027: The rebuilt PROMs' boot screen carries a period "powered" badge, variant 7
 
 - Date: 2026-11-25 (plaque chosen), 2026-11-26 (variant 7)
-- Decided by: owner (variant 7 per the maintainer's brief)
+- Decided by: owner, 2026-11-26
 - Status: in force for the design; nothing is built
 
 ## Context
@@ -18,7 +18,7 @@ Options B (lattice) and C (rail); variants 1 to 6.
 
 ## Consequences
 
-The prom-boot-art design still lists all seven variants as open mockups and does not record this choice, which is an inconsistency to fix when the design is next edited. Not checked on a PROM: fill and blit time and the 1,024 by 768 layout.
+The prom-boot-art design records this choice; the other six variants stay in it for comparison. Not checked on a PROM: fill and blit time and the 1,024 by 768 layout.
 
 ## Links
 

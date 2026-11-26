@@ -15,7 +15,7 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
 | Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage at reset only (proving path); target as the Origin 200 | logon and desktop on a RAD4-KM in the XIO PCI carrier |
 | Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors, the same display |
-| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen) | the ARC stage at reset (proving path); target: the stock PROM plus the chain loader (`origin300-prom-desktop`, landing) | the Begin Logon screen, on one or two processors; no keyboard, no desktop |
+| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen; an earlier change on it for the Cad Duo) | the ARC stage at reset (proving path); target: the stock PROM plus the chain loader (`origin300-prom-desktop`, landing) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
 | Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage at reset (proving path); target: a little-endian module and PROM rebuild, not started | logon and desktop, one processor |
 
 Firmware order (owner direction 2026-11-26, [replan section 4](plans/replan.md#4-firmware-the-authentic-route-per-machine)): the target on each
@@ -190,9 +190,10 @@ Proof: the [Origin notebook](notebooks/origint.md), 2026-11-25. Screenshots:
 
 ## Origin 300 (IP35)
 
-The checks are `origin300-logon`, `origin300-mp-logon` (two processors) and `origin300-stop7b`. The emulator is QEMU's
+The checks are `origin300-logon`, `origin300-mp-logon` (two processors), `origin300-desktop` (a Cad Duo keyboard), `origin300-usb` (the board's USB keyboard and mouse) and `origin300-stop7b`. The emulator is QEMU's
 `origin300` at `d48d8dabc8b`, with the IP35 byte-order restart (an earlier change) and the XBridge little-endian mode (an earlier change), both
-landed. The two logon checks also need held draft an earlier change, which wires head E's option slots to their interrupts. The
+landed. The logon checks also need held draft an earlier change, which wires head E's option slots to their interrupts, and
+`origin300-desktop` needs an earlier change on it, which wires the Cad Duo's interrupt. The
 notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked.
 
 The firmware here is always the ARC stage at reset (the proving path), which the boot script forces for IP35. The stage writes the Bedrock's memory
@@ -216,9 +217,9 @@ On two processors, `origin300-mp-logon` runs NT's multiprocessor kernel. The IOC
 `ioc3ser.sys` find it, and the serial loopback passes at 9600 and 115200 baud. The screen shows Begin Logon with no Service
 Control Manager box over it (notebook, 2026-11-24, later entry).
 
-Not shown: the desktop; a keyboard. The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there; the
-board's keyboard and mouse are USB devices on the Lucent OHCI at head F, and a polled OHCI driver is recorded in the design
-but not started. Device interrupts on the second processor are not enabled. On the base topology, without an earlier change,
+The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there. Input comes from a Cad Duo
+(`origin300-desktop`) or from the board's USB keyboard and mouse on the Lucent OHCI at head F (`origin300-usb`, which runs
+`usbohci.sys` on our USB stack; the driver polls, and the interrupt route is not known). Device interrupts on the second processor are not enabled. On the base topology, without an earlier change,
 `ql10wnt` waits for an interrupt that never arrives.
 
 Proof: the [IP35 notebook](notebooks/ip35.md), 2026-11-24. Screenshots:

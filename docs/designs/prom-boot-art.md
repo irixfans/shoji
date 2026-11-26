@@ -1,6 +1,6 @@
 # Boot-screen art for the rebuilt PROMs: options
 
-Status: options only (option A has since been picked; its badge is redone in [Badge variants](#badge-variants-for-option-a)). No PROM code is written and nothing here is named; the on-screen
+Status: options only. Option A (the plaque) was picked, and the owner chose badge variant 7 on 2026-11-26 ([D-0027](../decisions/D-0027-boot-badge-variant-7.md)); see [Badge variants](#badge-variants-for-option-a). No PROM code is written and nothing here is named; the on-screen
 text ("Custom PROM") is a placeholder until the owner names the work. The three options are
 mockups drawn over real screendumps of the rebuilt O2 PROM's graphical console
 ([menu](../notebooks/prom/o2-menu-rebuilt.png), and the
@@ -102,8 +102,7 @@ TO", 42 pixels clear of it and 64 pixels from the stock logo. Left: the emblem i
 
 ## Badge variants for option A
 
-Option A (the plaque) is chosen; its badge is being redone as a late-1990s "powered" mark: the lattice
-emblem or a wordmark and a one-word claim, with no OS names and no "boots ..." line. "shoji" is the
+Option A (the plaque) is chosen. Its badge is a late-1990s "powered" mark with no OS names and no "boots ..." line. The owner chose variant 7 (chrome capitals, "SHOJI" and a "powered" tag) on 2026-11-26 ([D-0027](../decisions/D-0027-boot-badge-variant-7.md)); the other six stay for comparison. "shoji" is the
 owner's working name. All seven sit where the plaque sits (x = 150, from y = 868) and cover nothing the stock
 screen draws.
 

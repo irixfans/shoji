@@ -1,6 +1,6 @@
 # Authentic firmware: the route by which each machine reaches NT
 
-Status: design; step 3 for the O2 is built (section 3.2), nothing else. The near-term route is chain-loading from the stock PROM (section 1.2, [chain-load](chain-load.md)), which the owner put first on 2026-11-26. Section 11 designs the dual-boot PROM, the end state. Not independently reviewed. QEMU and iris were read, not run. Every "observed" below is a
+Status: design; the O2's step 3 (section 3.2) and the Indy's route (section 3.1) are built, nothing else. The near-term route is chain-loading from the stock PROM (section 1.2, [chain-load](chain-load.md)), which the owner put first on 2026-11-26. Section 11 designs the dual-boot PROM, the end state. Not independently reviewed. QEMU and iris were read, not run. Every "observed" below is a
 reading of a shipped binary or a result in the notebooks, and each emulator result is a result of that model, not of hardware.
 Property and option names are placeholders until the owner names them.
 
@@ -95,7 +95,7 @@ so the switch it writes is the one section 11.1 item 3 designs.
 |---|---|---|---|
 | Indy (IP24), Indigo2 (IP22) | SGI's stock PROM, patched at load by iris (one reset-path word and a 24-word hook, the image of a modified PROM chip), which loads a big-endian stub and then `ntarc` (the primary route, built) | The stub calls the PROM's own flip routine: EEPROM word 0 XOR `0x8400`, then `WR_ST`. The hook catches the little-endian restart | The patch (ruling 12 accepts it), the stub, iris's sub-word lane mirror (approximation), an NT environment block beside the PROM's own store |
 | O2 (IP32) | The Rust PROM rebuild (the primary route) or, as the proving path, `ntarc` as the whole flash image. The rebuild (90 of 91 modules, equal to stock to the menu, [prom notebook](../notebooks/prom.md)) built little-endian with `ntarc` as a segment of its image behind the `nt-arc` option (R5000 module: `o2-prom-desktop`) | `big-endian=off` on the CPU | The PROM itself (CRIME banks, MACE and the SCSI controller are set up by `ntarc`, not by SGI's code), the CPU property, little-endian chipset behaviour (approximation) |
-| Origin 200, 2000 (IP27) | `ntarc` as the flash image (proving path; the chain loader is the primary route and is not built). The IP27 PROM rebuild is a hybrid that equals stock through `Discovering local IO` (5,822,940 requests) | `x-cpu-byte-order=little` before the first instruction | The PROM's Hub, Bridge, memory and PCI set-up, RAM size found by guarded reads, the property |
+| Origin 200, 2000 (IP27) | `ntarc` as the flash image (proving path; the chain loader is the primary route and is not built). The IP27 PROM rebuild is a hybrid that equals stock through slice 5 (to `Checking partitioning information`); slice 6, to `Loading BASEIO prom ..... DONE`, is in progress | `x-cpu-byte-order=little` before the first instruction | The PROM's Hub, Bridge, memory and PCI set-up, RAM size found by guarded reads, the property |
 | Origin 300/350, Fuel, Tezro (IP35 family) | `ntarc` in flash (proving path; the chain loader is the primary route and is not built). The rebuild is starting | as the Origin 200 | As above, and QEMU overwrites bytes `0x60` to `0xaf` of the image with a configuration record the real PROM builds from board EEPROM |
 | Octane (IP30) | `ntarc` in flash (proving path until a little-endian rebuild exists). No rebuild started | as the Origin 200 | As above, and a HEART bank descriptor that only works with `x-heart-bank-wrap` |
 
@@ -135,8 +135,8 @@ Can the hook go? It cannot while the stock PROM is the only code at the reset ve
 precedes the Config test and the flip call: no RAM read, no restart block, no marker. A boot shim alone would be thrown back to
 big-endian at the next restart. The hook goes when step 2 lands, because our PROM image then holds the reset path. The
 stub goes at the same time: a little-endian PROM with the ARC layer loads NT directly. On hardware, replacing the PROM is a part
-swap. Ruling 11, as amended on 2026-11-25, allows swapping a socketed or plug-in part (a programmed PROM chip) and still forbids board
-rework, so the Indy's hardware route is open if its PROM is socketed (not established here). The divergence list says "PROM image replaced".
+swap. Ruling 11, as amended on 2026-11-25, allows the PROM swap, and on 2026-11-26 the owner said to assume the PROMs can be modded as sdz-mods did,
+so the Indy's hardware route is open (whether its PROM is socketed is not established here). The divergence list says "PROM image replaced".
 
 Residual use of the existing mechanism: the chips table gives the flip call at `0xbfc003f4` in all six images, so the patch
 could be extended to IP22 Rev E and the other revisions with no new reading. It is worth doing only if those PROMs are needed
@@ -175,7 +175,7 @@ What is known about the latch:
 
 There is no authentic software route on the O2. The only way to a little-endian O2 is a module whose mode ROM says so, which
 is a hardware change. Step 4 here is a declared module population, modelled as a hardware input rather than a CPU flag. Ruling 11 as
-amended allows it only if the module's mode PROM is a plug-in part (section 11.2.2). Ruling 23 defers the module photograph that would say whether the owner's module has a replaceable PROM.
+amended allows it: the owner said to assume the module's mode PROM can be modded as sdz-mods did, desoldering included (D-0010, section 11.2.2). Ruling 23 defers the module photograph that would say whether the owner's module has a replaceable PROM.
 
 Steps and tests:
 
@@ -366,7 +366,7 @@ This replaces the emulator-only properties:
 
 Until evidence names the source, the model takes a labelled board input. For the Fuel and Octane no model of "the flash word is
 replayed" should be written ahead of RE-7 and RE-9, because it would invent hardware behaviour. The Origin 200, 2000, 300 and 350 are the
-exception: the chain loader needs the replay, so it is modelled (held QEMU an earlier change, with a `strap` setting) and rated inferred (section 11.6, item 6).
+exception: the chain loader needs the replay, so it is modelled (QEMU an earlier change, in the merge queue, with a `strap` setting) and rated inferred (section 11.6, item 6).
 
 ## 6. What stays declared at the end
 
@@ -426,7 +426,7 @@ Second round, chips up to `c52e766d`, with the commit that carries each fact:
 ## 8. What can start
 
 - Ready first: the chain loader on the Origins (section 1.2, [chain-load](chain-load.md)). The Indy's is built.
-- Ready now: the O2's step 2 (nothing blocks it), the IP27 hybrid beyond `Discovering local IO`, and the layer's build
+- Ready now: the O2's step 2 (nothing blocks it), the IP27 hybrid's slice 6 (beyond `Checking partitioning information`), and the layer's build
   option and the option-off test on the machines that already have a rebuild.
 - Blocked on RE: the Indy rebuild (RE-1, RE-4), any step 4 model of Origin, IP35 and Octane (RE-6, RE-7, RE-9), the Indy's
   step 4 as hardware-faithful iris (RE-2, RE-3).
@@ -446,7 +446,7 @@ Second round, chips up to `c52e766d`, with the commit that carries each fact:
 
 - Nothing was built or run. No emulator ran for this note. Section 1.2 follows the owner's direction of 2026-11-26 and the section 11 pages. [chain-load](chain-load.md) was not on `main` when this was written and was not read. The Origin replay is inferred, and the IP27 flash room for the boot block and entry is not measured here.
 - The QEMU property names and `reset-mode` behaviour come from reading `sgi-cpu.c` and the machine files, not from a run. The
-  Octane design says an earlier change merged while the replan calls it held, and this note did not check.
+  an earlier change is merged; the replan and the Octane design now both say so (confirmed by the maintainer, 2026-11-26).
 - iris facts are from [indy-firmware-handoff](indy-firmware-handoff.md) and the spike note, not from the iris tree.
 - Chips was read through a fetched `origin/main`. Its byte-order page is a pattern scan plus hand-read listings, and says so.
 - That the PROMs' own device modules can back the ARC layer, and that they carry ISP microcode, are expectations.
@@ -559,13 +559,10 @@ orders, which on the O2 and Octane depends on the open CRIME and HEART questions
 | **Discriminating test** | The entry picks the build from Config.BE under each `x-cpu-byte-order` setting; nothing about a latch |
 
 **O2 and ruling 11.** Owner amendment of 2026-11-25: swapping socketed or plug-in parts is allowed (a programmed PROM chip on the Indy, an O2
-CPU-module mode-PROM emulator such as sdz-mods'), and board rework such as cutting traces or soldering stays forbidden. The sdz-mods note
+CPU-module mode-PROM emulator such as sdz-mods'), and board rework such as cutting traces or soldering stayed forbidden until the 2026-11-26 ruling below. The sdz-mods note
 (unreviewed) finds no software path on a stock O2. Its emulator replaces the R5000-class module's eight-pin serial mode PROM and
 sends a 256-bit stream whose bit 8 is the byte order. It also needs the module's `BigEndian` pin low, which no held document settles.
-**Whether the O2 route falls inside the amended rule turns on one fact: the note describes that PROM as a one-time-programmable
-eight-pin part in a small-outline package, and if it is socketed the emulator plugs in, but if it must be desoldered that is board
-rework.** Nothing held says which. The sdz installation photographs would show it and are not held, and ruling 23 deferred the owner's
-own module photograph. The R10000 and R12000 are outside the emulator: its authors say those modules are strapped on the SysAD bus,
+**Settled 2026-11-26: assume the O2 module's mode PROM can be modded as sdz-mods did.** The part is a soldered eight-pin small-outline PROM (RE-O2-4), so fitting the emulator desolders it, and the owner accepts that (D-0010). The R10000 and R12000 are outside the emulator: its authors say those modules are strapped on the SysAD bus,
 which is their statement only and disagrees with CRIME 1.5's serial-ROM design, so the R10000 word's source is design intent
 against reports. The Indy's route is a programmed PROM chip, allowed if its PROM is socketed, and no shipped software reprograms an
 IP22 or IP24 PROM in place (chips; the part type is unknown). The IP27, IP35 and O2 flash are reflashed by SGI's own tools, so a
@@ -640,7 +637,7 @@ Owner decisions, given directly:
 
 maintainer call, open to the owner's change:
 
-6. **The Origin latch in QEMU:** modelled now, since the chain loader needs it (held QEMU an earlier change), with a `strap` setting beside it so
+6. **The Origin latch in QEMU:** modelled now, since the chain loader needs it (QEMU an earlier change, in the merge queue), with a `strap` setting beside it so
    both outcomes are tested. The model is of a hardware mechanism, not a flip by property. Replay is inferred and a strap is disfavoured, not excluded; `time_const` at 0x60 has no software
    reader, which favours a hardware reader.
 
