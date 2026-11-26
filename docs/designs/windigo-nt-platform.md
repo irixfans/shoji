@@ -5,6 +5,8 @@ Indy and Indigo2, follows its structure and reuses its toolchain, boot chain, sh
 agree. This document says only where the Indigo differs and what that costs. The boot chain is the [plan's](../plan.md): SGI's
 PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to physical 0, the PROM's own flip routine restarts the
 CPU little-endian, and a reset-path patch hands control to a little-endian layer of the development-only ARC loader (`devarc`).
+Firmware route (owner direction 2026-11-26): as the Indy, the stock PROM on a modified chip with the hook (target; no emulator models an
+Indigo yet) and a rebuilt PROM later; see [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom).
 Names are placeholders until the owner names them. The R3000 Indigo (IP12) is out of scope: it has no MC, and NT 4.0 needs an
 R4000-class CPU.
 

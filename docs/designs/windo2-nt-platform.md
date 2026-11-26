@@ -8,6 +8,13 @@ The firmware (a Rust rebuild of SGI's O2 PROM, [pipeline design](prom-rust-pipel
 separate efforts; [section 6](#6-what-this-layer-needs-from-its-neighbours) lists what windo2 needs from each. Names are
 placeholders until the owner names them.
 
+Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
+the O2 has no stock-PROM chain loader, since the stock big-endian PROM cannot run on a little-endian CPU. The target is a CPU module whose
+mode PROM says little-endian (QEMU's `big-endian=off` at power-on models that variant) with our 1:1 Rust rebuild of the PROM built
+little-endian and the ARC layer inside it: built and at the desktop on the R5000 module (`o2-prom-desktop`). **`ntarc` as the whole flash
+image (proven, being retired)** is how `o2-desktop` runs. **Rebuilt PROM** is the primary route here, and its remaining work is in
+[prom-rebuilds](../plans/prom-rebuilds.md).
+
 Ratings are the six of QEMU's SGI manual pages (`docs/devel/sgi-manual-pages.rst` in the QEMU repository): **established**
 (a published specification states it), **observed** (a shipped binary, capture or command run shows it), **software
 expectation** (a public driver or manual assumes it), **inferred**, **approximation** (a stated model choice) and

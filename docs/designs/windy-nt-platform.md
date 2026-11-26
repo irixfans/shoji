@@ -1,12 +1,19 @@
 # Windy: the NT 4.0 platform layer for the SGI Indy (IP24) and R4x00 Indigo2 (IP22)
 
-Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Revised after an [independent review](../research/review-windy-nt-platform.md).
+Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Setup from the CD does not yet run: the stage starts `setupldr` from an iris CD and the OEM HAL and
+miniport load, then text mode stops at the kernel banner in a TLB-invalid loop ([shared notebook](../notebooks/shared.md), 2026-11-26). Revised after an [independent review](../research/review-windy-nt-platform.md).
 It is the IP22/IP24 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its toolchain, loops and patched-CD
 install (windo2 sections 1.2 and 5.2 to 5.6). Windy lives in the shoji repository; emulation on iris comes first. The boot chain
 is the [plan's](../plan.md): SGI's PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to
 physical 0, the PROM's own flip routine restarts the CPU little-endian, and a reset-path patch hands control to a little-endian
 layer, the Indy half of the development-only ARC loader (shoji branch `devarc`, never shipped). The product firmware is a
 separate effort. Names are placeholders until the owner names them.
+
+Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
+**stock PROM plus chain loader (target, built)**: SGI's PROM on a modified chip that carries the reset-path word and the 24-word hook (a
+socketed-part swap, which ruling 11 as amended allows; iris loads the chip image as its PROM), a big-endian stub on the volume header, the
+real EEROM write and `WR_ST`. The Indy is the pattern [chain-load](chain-load.md) generalises. There is no `ntarc`-at-reset form of the
+Indy. **Rebuilt PROM (later)** replaces the chip image and the hook ([authentic-firmware, section 3.1](authentic-firmware.md#31-indy-and-indigo2)).
 
 Ratings are the six of QEMU's SGI manual pages (`docs/devel/sgi-manual-pages.rst` in the QEMU repository): **established**
 (a published specification states it), **observed** (a shipped binary, capture or run shows it), **software expectation**

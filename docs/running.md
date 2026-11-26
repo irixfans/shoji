@@ -9,14 +9,19 @@ Every result is from an emulator. None of these machines has been run on real ha
 
 | Machine | Checks | Emulator | Firmware path | Result |
 |---|---|---|---|---|
-| Indy (IP24) | `indy-desktop`, `indy-restart` | iris, branch `spike/indy-prom-hook` | the stock PROM with a hook, then the ARC stage | logon and desktop; a restart keeps a boot variable |
-| O2 (IP32) | `o2-desktop` | QEMU O2 branches, `738ace99c6e` or later | the ARC stage | logon and desktop |
-| Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage | logon and desktop, one and two processors |
+| Indy (IP24) | `indy-desktop`, `indy-restart` | iris, branch `spike/indy-prom-hook` | the stock PROM with a hook, then the ARC stage (the target route, built) | logon and desktop; a restart keeps a boot variable |
+| O2 (IP32) | `o2-desktop`; `o2-prom-desktop` | QEMU O2 branches, `738ace99c6e` or later | `o2-desktop`: the ARC stage at reset (proving path). `o2-prom-desktop`: the little-endian PROM rebuild with the layer inside (the target route, R5000 only) | logon and desktop |
+| Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage, at reset (proving path). Target: the stock PROM plus the chain loader (`origin200-prom-desktop`, landing) | logon and desktop, one and two processors |
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
-| Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage only | logon and desktop on a RAD4-KM in the XIO PCI carrier |
+| Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage at reset only (proving path); target as the Origin 200 | logon and desktop on a RAD4-KM in the XIO PCI carrier |
 | Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors, the same display |
-| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen) | the ARC stage | the Begin Logon screen, on one or two processors; no keyboard, no desktop |
-| Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage | logon and desktop, one processor |
+| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen) | the ARC stage at reset (proving path); target: the stock PROM plus the chain loader (`origin300-prom-desktop`, landing) | the Begin Logon screen, on one or two processors; no keyboard, no desktop |
+| Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage at reset (proving path); target: a little-endian module and PROM rebuild, not started | logon and desktop, one processor |
+
+Firmware order (owner direction 2026-11-26, [replan section 4](plans/replan.md#4-firmware-the-authentic-route-per-machine)): the target on each
+machine is the route that uses its real hardware mechanism, and the checks that name a stock PROM (`*-prom-desktop`, [chain-load](designs/chain-load.md))
+are landing. The reset-vector boots in this table are the current proving path, kept green until the target check replaces each and then retired.
+The `*-prom-desktop` names are placeholders until those checks land; only `o2-prom-desktop` exists today.
 
 `origin300-stop7b` is the Origin 300 check that expects a kernel stop with `ql10wnt` switched off. `o2-ntdll` runs the O2
 under devarc up to its missing display driver, the step before `o2-desktop`.
@@ -48,7 +53,7 @@ Indy desktop run is capped at 420 seconds (the restart check at 720).
 The checks are `indy-desktop` and `indy-restart`. Iris is the emulator. `IRIS` names the directory holding `iris` and
 `mkvh`, built from the `spike/indy-prom-hook` branch, which needs iris's `prom_patch` option.
 
-The firmware is SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), which loads the big-endian stub
+The firmware is SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook; the image of a modified PROM chip), which loads the big-endian stub
 from the volume-header disk. The stub hands over to the ARC stage (the `ip22` front-end in [ntarc](../ntarc/README.md)).
 Without `STAGE=ntarc` the check runs under devarc. The notebook's ten runs used `STAGE=ntarc`, with the devarc directory
 empty on the disk.
@@ -78,10 +83,11 @@ Proof: the [Indy notebook](notebooks/windy.md), 2026-11-24. Screenshots: [deskto
 The check is `o2-desktop`, which needs `STAGE=ntarc`. `QEMU_O2` names the `qemu-system-mips64` binary built from the O2
 branches, `sgi-origami-o2-unified-20261122` at `738ace99c6e` or later.
 
-The firmware is the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)). The flash image is ours. It runs
-little-endian from reset, because QEMU's CPU is set `big-endian=off`, and the stage writes NT's boot variables into the
-PROM's environment segment in the boot flash. The stock PROM is not used. This is emulator-only. The rebuilt PROM is the
-route to hardware, and it is not shown yet.
+The firmware here is the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)), the current proving path. The flash image is ours.
+It runs little-endian from reset, because QEMU's CPU is set `big-endian=off` (the model of a little-endian CPU module), and the stage writes
+NT's boot variables into the PROM's environment segment in the boot flash. The stock PROM is not used. The target route is the check
+`o2-prom-desktop`: the little-endian rebuild of SGI's PROM with the layer inside it, which reaches the desktop on the R5000 module
+([notebook](notebooks/prom.md)) and not yet on the R10000.
 
 The disk is the Jazz-made install on the first AIC-7880, read by the stock `aic78xx.sys`. The display is `gbe.sys` and the
 keyboard `macekbd.sys`. The stage's AIC-7880 driver builds with `aic-fifo-first`, because QEMU's model refuses the stock
@@ -107,9 +113,9 @@ Proof: the [O2 notebook](notebooks/windo2.md), 2026-11-24. Screenshots:
 The checks are `origin200-desktop`, `origin200-mp-desktop`, `origin200-serial` and `origin200-net`. The emulator is QEMU's
 `sgi-origami` branch at `fcb8415d77e`, the commit the notebook records, named by `QEMU`.
 
-The firmware is devarc by default, or the ARC stage with `STAGE=ntarc` (no RAM disk). Either way the flash image is ours
-and runs little-endian through QEMU's byte-order setting (`x-cpu-byte-order little`, which `devarc/run-qemu.py` sets). The
-stock PROM is not used. This is emulator-only, and the route to hardware is open.
+The firmware here is devarc by default, or the ARC stage with `STAGE=ntarc` (no RAM disk): the current proving path. Either way the flash
+image is ours and runs little-endian through QEMU's byte-order setting (`x-cpu-byte-order little`, which `devarc/run-qemu.py` sets), and the
+stock PROM is not used. The target is the stock PROM plus the chain loader ([chain-load](designs/chain-load.md)), landing.
 
 The disk is the Jazz-made install on the ISP1040, read by the stock `ql10wnt.sys`. The keyboard is `ioc3kbd.sys`. The
 display is `rad4.sys` on a PsiTech RAD4 in slot 5 for `origin200-desktop` (1280 by 1024, 32 bits), and QEMU's VGA card
@@ -148,8 +154,8 @@ Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
 
 The checks are `origin2000-desktop` (one node) and `origin2000-mp2-desktop` (two nodes, one processor each, 256 MiB, NT's
 multiprocessor kernel). The emulator is QEMU's `origin2000` machine from `sgi-origami` at `0b261798b42` or later, in the
-`origin2000-deskside` topology with the IO6G BaseIO. The firmware is the ARC stage, `STAGE=ntarc` (devarc does not know the PCI
-carrier). The disk is read by `ql10wnt.sys`.
+`origin2000-deskside` topology with the IO6G BaseIO. The firmware is the ARC stage at reset, `STAGE=ntarc` (the proving path; devarc does not know the PCI
+carrier). The target is the stock PROM plus the chain loader, landing. The disk is read by `ql10wnt.sys`.
 
 The display is `rad4.sys` on a PsiTech RAD4-KM, PsiTech's own Origin 2000 card, in the XIO PCI carrier in slot 2 (QEMU's
 `-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km`, which `tools/bootcheck/boot` adds),
@@ -189,8 +195,8 @@ The checks are `origin300-logon`, `origin300-mp-logon` (two processors) and `ori
 landed. The two logon checks also need held draft an earlier change, which wires head E's option slots to their interrupts. The
 notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked.
 
-The firmware is always the ARC stage, which the boot script forces for IP35. The stage writes the Bedrock's memory
-configuration before it touches RAM, and devarc's RAM disk cannot run here. The image is emulator-only.
+The firmware here is always the ARC stage at reset (the proving path), which the boot script forces for IP35. The stage writes the Bedrock's memory
+configuration before it touches RAM, and devarc's RAM disk cannot run here. The target is the stock PROM plus the chain loader, landing.
 
 The disk is the Jazz-made install behind an ISP1040 option card in head E, read by `ql10wnt.sys`. `origin300-logon` puts
 QEMU's VGA card in head E's second slot with `originfb.sys`. The IOC3 is on head F, presented to NT as PCI bus 1 in the
@@ -231,7 +237,7 @@ merged), set as `QEMU`. The boot script runs the machine with `-M octane,x-heart
 `x-cpu-byte-order little`, which restarts the CPU at the reset vector in flash.
 
 The firmware is always the ARC stage's `ip30` front-end ([ntarc](../ntarc/README.md)), which the boot script forces. It replaces
-the PROM at the reset vector, so the stock PROM is not used. The disk is the Jazz-made install on the onboard ISP1040, read by
+the PROM at the reset vector, so the stock PROM is not used. This is the proving path; the target is a little-endian module and a rebuilt PROM, not started. The disk is the Jazz-made install on the onboard ISP1040, read by
 `ql10wnt.sys`. The keyboard is `ioc3kbd.sys` on the IOC3. The display is QEMU's VGA card with `originfb.sys` in the onboard
 Bridge's slot 5. No Octane has that slot, so the card is a fixture.
 
@@ -261,8 +267,9 @@ Proof: the [Octane notebook](notebooks/octane.md), 2026-11-24. Screenshots:
 ## What no check covers
 
 - Real hardware. Every result above is from an emulator.
-- The firmware route to each real machine. The Origin, O2, Origin 300 and Octane images are ours and start little-endian through
-  QEMU's settings. The rebuilt PROM and the IP35 PROM route are the next steps, per the [replan](plans/replan.md), section 4.
+- The target firmware route on each machine other than the Indy. The Origin, O2 (except `o2-prom-desktop`), Origin 300 and Octane boots above are
+  the proving path: our image at the reset vector, started little-endian through QEMU's settings. The chain loader, then the rebuilt
+  PROMs, are the next steps, per the [replan](plans/replan.md), section 4.
 - Origin 2000 RAD4-KM display, and the Origin 2000's serial and network drivers.
 - Origin 300 keyboard and desktop.
 

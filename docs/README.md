@@ -1,8 +1,11 @@
 # Documentation
 
+- [architecture.md](architecture.md): how the system fits together: the layers, how each machine boots from power-on to the NT desktop, byte order, display, input, disk and network per machine, and the source rules. Start here.
+- [plans/program.md](plans/program.md): the program plan: goals, workstreams with status and owners, the dependency graph and long poles, acceptance checks, the decisions log and the open inconsistencies between documents.
+- [decisions/](decisions/README.md): one short record per significant decision, with its date, who decided and the alternatives rejected.
 - [running.md](running.md): how to build and boot each machine that reaches the NT desktop, with `tools/build` and `tools/bootcheck`.
-- [plan.md](plan.md): the working plan for Windows NT 4.0 on SGI machines.
-- [plans/replan.md](plans/replan.md): the replan and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps.
+- [plan.md](plan.md): the first plan (2026-11-22), kept as history.
+- [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps.
 - Designs, in [designs/](designs/):
   - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware
   - [setup-media-and-disks.md](designs/setup-media-and-disks.md): NT Setup per machine, the install media, the dual-boot disk layout and the two OSes' boot variables

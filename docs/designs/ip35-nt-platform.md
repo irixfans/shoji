@@ -1,5 +1,9 @@
 # The IP35 port: NT 4.0 for MIPS on the Origin 300, Origin 3000 family, Onyx 3000, Fuel, Origin 350, Onyx 350 and Tezro
 
+Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
+and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**; **`ntarc` at the reset vector (proven, being retired)**, which is
+what runs below; **rebuilt PROM (later)**, section 6.3. Sections 6.1 and 6.2 predate this order.
+
 Status: stage 1 runs on QEMU's `origin300` to the Begin Logon screen, on one or two processors ([IP35 notebook](../notebooks/ip35.md), 2026-11-24). The notebook records no independent review. The Origin 300 HAL, the `ntarc` front-end and `crates/bedrock` exist.
 On QEMU's `origin300` NT 4.0 starts through the NT ARC stage, prints the HAL's banner, and reaches STOP 0x7B with `ql10wnt` off, or,
 with the held option-slot interrupt change (QEMU an earlier change), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
@@ -635,9 +639,9 @@ not implement ATA, and the ring and descriptor DMA it needs is the part of the I
 
 ## 6. Firmware
 
-### 6.1 First: devarc
+### 6.1 First: devarc (the proving path)
 
-As on IP27, the development-only ARC loader comes first. Its IP35 board layer is new and does more than the IP27 one,
+As on IP27, the development-only ARC loader came first. Its IP35 board layer is new and does more than the IP27 one,
 because no PROM has run. **Status:** on the Origin 300 the NT ARC stage (`ntarc/`, feature `ip35`) did this instead, because
 devarc's RAM disk cannot be loaded when no RAM answers before the memory configuration is written; the steps below are the
 stage's, minus the RAM disk, and `devarc/src/board/ip35.rs` was never written. Section 6.4 is the stage on the PIC machines.
@@ -653,13 +657,15 @@ stage's, minus the RAM disk, and `devarc/src/board/ip35.rs` was never written. S
 
 The devarc board files and their checks are `devarc/src/board/ip35.rs` (placeholder) beside `ip27.rs`.
 
-### 6.2 Later: the stock PROM and a handover
+### 6.2 Target: the stock PROM and the chain loader
 
-With Q1, the stock IP35 PROM can run to its menu, load a big-endian stage that writes the handover block, and the
-harness restarts the CPUs little-endian at a RAM entry, as OrigiNT section 6.2 describes. This keeps the PROM's memory,
-bridge and PCI setup. It is emulator-only, like the IP27 handover.
+The stock IP35 PROM runs to its menu and boots a big-endian shim from a volume header, as OrigiNT section 6.2 describes. The shim
+reflashes a dual-order boot block and our little-endian entry (clearing bit 15 of the mode word at `+0x64`) and cold-resets; the
+hardware's replay of the word is inferred, and `setmodebits` is the observed precedent for the write. This keeps the PROM's memory,
+bridge and PCI set-up. It needs no emulator property once QEMU models the replay (held an earlier change), and the model must stop overwriting
+bytes `0x60` to `0xaf` (RE-7). The harness restart of the CPUs at a RAM entry (Q1) is the proving path. Design: [chain-load](chain-load.md).
 
-### 6.3 Last: the PROM clone
+### 6.3 Later: the PROM clone
 
 The rebuilt IP35 PROM of the [PROM pipeline](prom-rust-pipeline.md) (stock PROM 6.210, 1,476,264 bytes) replaces both,
 after the O2's. Its little-endian variant does not by itself make real hardware boot NT: the CPU's byte order on IP35

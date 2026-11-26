@@ -1,5 +1,7 @@
 # Windows NT 4.0 for MIPS on SGI machines
 
+> The first plan, kept as history. [plans/program.md](plans/program.md) is the current plan and [architecture.md](architecture.md) the current architecture. The text below is from 2026-11-22: "nothing here is implemented" and "plans stay in Origami" are no longer true.
+
 Started 2026-11-22. This is the working plan for running Windows NT 4.0 for
 MIPS on emulated SGI machines. It records the owner's decisions, what the
 discovery work has established, and what is still open. Nothing here is

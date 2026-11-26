@@ -2,10 +2,20 @@
 
 Status: built and run on QEMU's `sgi-origami` branch, not on hardware. The Origin 200 and the one-node Origin 2000 reach the
 NT desktop, and the two-processor Origin 200 and two-node Origin 2000 pass 64 of 64 runs each ([Origin notebook](../notebooks/origint.md), 2026-11-24).
+Unattended NT Setup also runs from the CD to the installed desktop on the Origin 200 and the one-node Origin 2000
+(`origin200-setup`, `origin2000-setup`, one run each, ending on System Properties and Windows NT Diagnostics; [shared notebook](../notebooks/shared.md), 2026-11-26).
 It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
 toolchain, loops, install path and many HAL parts by reference. Revised after the [independent
 review](../research/review-origint-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
 drivers. OrigiNT lives in the shoji repository. Names are placeholders.
+
+Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
+and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**: the stock PROM boots a big-endian shim from a volume header,
+which reflashes a dual-order boot block and our little-endian entry, clears mode-word bit 15 and cold-resets, and our entry runs the stage's
+front-end and the layer (the hardware's replay of the word is inferred). **`ntarc` at the reset vector (proven, being retired)**: the stage
+runs in place of the PROM with an emulator byte-order property, which is how the desktop was reached. **Rebuilt PROM (later)**: the IP27
+and IP35 rebuilds of the [PROM pipeline](prom-rust-pipeline.md). The firmware sections below predate this order; where they call the
+shim-and-restart route interim or emulator-only, read it with this note.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification states it), **observed** (a
 shipped binary, capture or command run shows it), **software expectation** (a public driver or manual assumes it),
@@ -486,6 +496,10 @@ OrigiNT HAL; `QL10WNT` matches the stock `[Map.SCSI]` line; keyboard and pointer
 
 ### 6.2 Near term: a shim on the stock PROM handover
 
+This is now the target route and is being built as the chain loader ([chain-load](chain-load.md)). Its restart differs from the
+harness restart described in step 2: the shim writes the dual-order boot block and our little-endian entry into free flash, clears the
+mode word's bit 15 and cold-resets, so the CPU comes up little-endian through the hardware's replay (inferred) and no emulator property
+is needed. The netboot below stays a way to run the shim without a disk.
 The stock IP27 PROM runs to its menu in the model and has done the hard part (memory, Hub, Crossbow, Bridge, PCI assignment,
 console). A big-endian stage loaded on it can hand over to a little-endian stage with Bridge, IOC3 and RAM state intact
 ([spike](../research/spike-origin200-nt-path.md), **observed** in the model).

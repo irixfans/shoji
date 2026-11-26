@@ -300,7 +300,7 @@ merits are real: it is found by name, it lives in the region IRIX already reserv
 a large entry is copied by every header edit, may be relocated, and needs the header partition enlarged before IRIX's partitions exist. Those costs are only partly measured (the
 public tool's behaviour is read, SGI's is documented in two paragraphs, and `fx`, `xlv_make` and the installer are unknown), so the design does not dismiss P2. The window reader
 takes a locator, and one locator is a RAW partition and the other a directory name (4.5.10). Build P1 first. P2 is promoted for a platform if the measurements in 4.5.10 pass on
-the shipped IRIX binaries, and the Indy interim, whose stub and layer already live in the header, is the first place to try it.
+the shipped IRIX binaries, and the Indy under the stock PROM, whose stub and layer already live in the header, is the first place to try it.
 
 Rejected: a directory entry that only points at a RAW partition. Both dvhtools treat every entry with a non-zero length as a file inside the header: the public one reads it and writes it
 back at its packed position, which would overwrite whatever the pointer named.
@@ -378,7 +378,7 @@ shows the foreign regions as unknown partitions (inferred; the interactive path 
   the directory. "Repair NT window" rescans RAW partitions for an MBR and restores the fill word and checksum (for a file window, 4.5.10 describes the scan). A relabel that frees the
   partition loses the NT data.
 - **dvhtool.** Adding or removing a header file leaves a RAW window and the fill word alone (observed in the public port), unlike a window held as a directory file (4.5.10).
-- **The Indy interim.** Under the stock PROM the stub and layer are directory files in the same header, and the layer reads the window as above, so one disk works there too.
+- **The Indy under the stock PROM** (its primary route until a rebuild). Under the stock PROM the stub and layer are directory files in the same header, and the layer reads the window as above, so one disk works there too.
 
 #### 4.5.8 What it costs
 

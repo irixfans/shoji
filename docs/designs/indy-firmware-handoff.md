@@ -1,5 +1,9 @@
 # Indy firmware: the PROM hook, and what the ARC stage must provide
 
+Firmware route (owner direction 2026-11-26): this is the pattern the other machines' chain loader
+([chain-load](chain-load.md)) generalises. The hook is the image of a modified PROM chip (amended ruling 11 allows a programmed
+chip), and iris loads that image as its PROM. The rest of this note is written as the patch-at-load form it was built in.
+
 Status: the hook and its loader option are built and tested on iris, and the product ARC stage
 ([ntarc](../../ntarc/README.md), work area D) starts the Indy behind it with devarc absent. The Indy half of
 work area F is met on iris (10 of 10 boots, a restart from NT's Start menu back to logon, a boot variable set by

@@ -229,3 +229,29 @@ Not run: the Origin 2000, the Indy and the O2 (the Indy needs CD-ROM support in 
 display or the IOC3 Ethernet adapter as a network adapter. The whole check ran start to finish once on the rebased tree and passed; an
 earlier full run on the tree before its last rebase matched every marker and the install screen and failed only on a logon crop whose hash was
 still a placeholder.
+
+## 8. The Origin 2000, the O2 and the Indy
+
+The same answer file shape and OEM mechanism on the other three machines
+([notebook, 2026-11-26](../notebooks/shared.md); [`tools/ntsetup`](../../tools/ntsetup/README.md) lists each machine's media). All rated O
+(observed in one run) unless marked.
+
+* **One-node Origin 2000: nothing new.** The Origin 200's stage, HAL, answer file and OEM set run unchanged on QEMU's `origin2000` machine
+  with QEMU's VGA card on the BaseIO's bridge, and reach the desktop (`origin2000-setup`).
+* **The first logon of a Setup-made system opens the Welcome box over the desktop**, and it drops a first Esc while it is still loading,
+  so the proof stage sends Esc twice with a pause.
+* **O2.** `windo2/setup` holds its answer file and OEM set: the HAL and, because the media's `[Map.SCSI]` has no `aic78xx` line, a
+  `[MassStorageDrivers]` entry that names the stock driver. What the stage's tree and the HAL needed:
+  * a display node `G364` ahead of `SGI-CRM, Rev B/C`, carrying the same configuration words: Setup takes the first display controller and maps `G364` to
+    `jazzg364.sys` plus `framebuf.dll`, which the media fills with `gbe.sys`; without it Setup lists video adapters;
+  * the MACE PS/2 keyboard and mouse nodes under `PCAT_ENHANCED` and `PS2 MOUSE`;
+  * no serial controller node. Stock `serial.sys` stopped with 0x2E at the MACE UART's third register (256-byte spacing); that it reads the node's port as consecutive registers is inferred;
+  * the AT disk ports claimed in `HalReportResourceUsage`, as on the Origin (inferred from its effect on the Origin; on the O2 it was added before the first run, so its effect there was not seen on its own);
+  * `HalSetEnvironmentVariable` padding and polling the flash `env` segment's short last page (before it, Setup's eight boot-variable writes ended in "cannot add a selection to your computer's list of available operating systems"; inferred cause: a read during the part's programming cycle);
+  * a machine reset on the HAL's `windo2 HAL: cold reset` line, done by the bench because the model does not act on CRIME's cold-reset bit (approximation of the bench, not of the guest).
+
+  The check also runs with `-icount` because the flash model's 150 us load window is measured in virtual time (a busy host broke it once, observed).
+* **Indy: text mode stops after the kernel banner (unresolved).** The stage reads the CD (after selecting 2048-byte blocks with MODE SELECT) and `setupldr` loads the OEM HAL,
+  `wd33c93.sys`, `newport.sys` as `jazzg364.sys` and every boot driver. The kernel then repeats a TLB-invalid load fault at `0xC1040000`, with a TLB entry for it
+  whose valid bit is clear and no SCSI command in flight. Claiming the AT disk ports did not change it. Not known: which routine asks for the page or why the
+  kernel cannot make it valid. Next step: breakpoints on the bug-check entry and the fault path with correct kernel symbols.

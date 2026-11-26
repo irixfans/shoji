@@ -1,7 +1,12 @@
 # The Octane port: NT 4.0 for MIPS on the SGI Octane and Octane2 (IP30)
 
 Status: the owner approved the alias (replan ruling 15; QEMU an earlier change is merged), and the port is started: see the [octane notebook](../notebooks/octane.md)
-for what runs and where it differs from this design. The text below is the design as written, unreviewed. Names are placeholders: "the Octane port" throughout.
+for what runs and where it differs from this design. The text below is the design as written, unreviewed.
+Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
+the target is the O2's shape, a little-endian module variant and a little-endian rebuild of the IP30 PROM with the ARC layer inside
+(not started); a stock-PROM chain loader does not apply, since a stock big-endian PROM cannot run on a little-endian CPU. **`ntarc` at the
+reset vector (proven, being retired)** is what runs today and stays as the proving path until then; **rebuilt PROM (later)** is the
+target's second half. Section 8 below describes the older netboot-and-restart hand-off. Names are placeholders: "the Octane port" throughout.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification or a measurement on the owner's
 Octane2 states it), **observed** (a shipped binary, capture, model source or run shows it), **software expectation** (a public
@@ -259,6 +264,8 @@ so the window allocator needs a widget number and nothing else.
 
 ## 8. Firmware
 
+Read first the route in the status note at the top. What follows is the earlier plan, kept for its detail.
+
 **devarc first.** OrigiNT's chain carries over: stock IP30 PROM, big-endian ELF64 stage netbooted from the harness's TFTP
 directory (the PROM boots only 64-bit ELF of its own byte order: inferred from its strings), handover block, harness
 restart little-endian into devarc in the alias. New for IP30, all in devarc's board layer:
@@ -275,7 +282,7 @@ restart little-endian into devarc in the alias. New for IP30, all in devarc's bo
 The SPB at `0x1000`, the exception vectors and the GDA and CPU records SGI places at `0x400` and `0x600` all lie inside the
 original 16 KiB. NT overwrites `0x400` with its vector copy; nothing reads SGI's records after the handover.
 
-Long term, the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md) removes the handover, as for every machine.
+The rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md) is the target, with a little-endian module variant, and removes the handover.
 For the Octane it would also need HEART memory bring-up, which the chips repository documents only partly (density
 decoding unknown).
 
