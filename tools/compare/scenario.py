@@ -3,17 +3,26 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Capture one PROM scenario on QEMU's o2, origin200 or origin300 through Launcher's `run prom`.
+"""Capture one PROM scenario on QEMU's o2, origin200 or origin300 through Launcher's `run prom`, or on iris's Indy.
 
     scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
                 [--machine o2|origin200|origin300] [--limit N] [--assets DIR]
                 [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
+    scenario.py --iris BIN --machine indy|indigo2 --firmware PROM.bin --out DIR --stop-text TEXT
+                [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR]
 
 Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
 trace (trace.jsonl), the four state files, and meta.json with the Launcher and
 QEMU revisions, the command and the hashes. The raw trace is disposable and
 belongs in local scratch, never on shared storage.
+
+The Indy and Indigo2 (IP24 and IP22 PROMs) run only on iris, a `ci_clock` build with the bus trace (iris branch det/prom-trace,
+`cargo build --release --bin iris --features developer,ci_clock`). The machine starts parked under --ci, the
+trace is switched on, and the machine started, so the trace begins at the reset vector. iris has no stop
+call in the trace, so the run goes on until the console shows the stop text and the trace is then cut after
+the console byte that completes it: stock and rebuilt runs end at the same logical point whatever the host's
+timing was. The state files are the DS1386's NVRAM and the CPU board's EEPROM, both fresh for each run.
 """
 import argparse
 import hashlib
@@ -22,10 +31,15 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 
+# The Indy under iris: the console is the second serial channel's data register on the peripheral bus, the
+# banks the run configures, and the files it leaves.
+INDY = dict(uart=0x1FBD9837, flash=0x80000, state=["nvram.bin", "nveeprom.bin"], banks=[128, 128, 128, 64])
 SETTINGS = ["password-clear-input=0", "rom-at29c040a-protection=disabled",
             "rom-at29c040a-lower-lock=unlocked", "rom-at29c040a-upper-lock=unlocked"]
 # Per machine: the flash size the image must have, the physical address of the console's transmit
@@ -44,6 +58,8 @@ MACHINES = {
                       spec=["dev foldcache", "dev timer 0x20001030100", "dev stop ic 90000000000"]),
     # One processor: the plugin's dev mode records one vCPU only. The IOC3 UART's data register is
     # at offset 0x178 of the base I/O bridge's window (widget 8).
+    "indy": dict(emulator="iris", iris_machine="indy_ip24", flash=INDY["flash"], uart=INDY["uart"], state=INDY["state"]),
+    "indigo2": dict(emulator="iris", iris_machine="indigo2_ip22", flash=INDY["flash"], uart=INDY["uart"], state=INDY["state"]),
     "origin200": dict(flash=None, uart="0x20008620178", settings=[],
                       state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw", "module0-nvram.raw"],
                       extra=["--cpus", "1"]),
@@ -77,11 +93,123 @@ def tail_has_end(path: pathlib.Path) -> bool:
         return False
 
 
+def cut_after_text(raw: pathlib.Path, out: pathlib.Path, pa: int, text: bytes):
+    """Copy the trace up to the record whose console byte completes `text`, then an end record. Returns
+    (records kept, instruction count at the cut), or None when the text never appears."""
+    seen = b""
+    with open(raw, encoding="utf-8") as src, open(out, "w", encoding="utf-8") as dst:
+        dst.write(src.readline())
+        for line in src:
+            dst.write(line)
+            if '"k":"io"' not in line or '"d":"w"' not in line:
+                continue
+            r = json.loads(line)
+            if r["k"] == "io" and r["d"] == "w" and r["w"] == 1 and int(r["pa"], 16) == pa:
+                seen = (seen + bytes([int(r["v"], 16) & 0xFF]))[-len(text):]
+                if seen == text:
+                    dst.write('{"k":"end","n":%d,"ic":%d,"stop":"text"}\n' % (r["n"], r["ic"]))
+                    return r["n"], r["ic"]
+    return None
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def run_iris(a, mc) -> int:
+    """One scenario on iris's Indy: see the module doc. The run's files live in a short directory under the
+    per-user runtime storage (a UNIX socket path is limited to about 100 characters) and are copied out."""
+    run = pathlib.Path(tempfile.mkdtemp(prefix="indy-", dir=os.environ.get("XDG_RUNTIME_DIR") or "/tmp"))
+    try:
+        (run / "disk.raw").write_bytes(b"")
+        os.truncate(run / "disk.raw", 64 << 20)
+        shutil.copyfile(a.firmware, run / "prom.bin")
+        cfg = ['headless = true', 'ci = true', f'ci_socket = "{run}/ci"', 'no_audio = true',
+               f'banks = {INDY["banks"]}', f'serial_socket_b = "{run}/ser"', f'serial_log = "{run}/console.log"',
+               'serial_log_overwrite = true', f'nvram = "{run}/nvram.bin"', f'nveeprom = "{run}/nveeprom.bin"',
+               '[scsi.1]', f'path = "{run}/disk.raw"', 'cdrom = false']
+        (run / "iris.toml").write_text("\n".join(cfg) + "\n")
+        port = free_port()
+        cmd = [str(a.iris), "--config", str(run / "iris.toml"), "--machine", mc["iris_machine"], "--prom", str(run / "prom.bin"),
+               "--clock-fixed-mhz", "75", "--monitor-port", str(port)]
+        if a.cpu:
+            cmd += ["--cpu", a.cpu]
+        print("run", " ".join(cmd), flush=True)
+        proc = subprocess.Popen(cmd, cwd=run, stdin=subprocess.DEVNULL, stdout=open(run / "iris.out", "w"),
+                                stderr=subprocess.STDOUT)
+        raw = run / "trace.raw"
+        try:
+            for _ in range(200):
+                if (run / "ci").exists():
+                    break
+                time.sleep(0.1)
+            mon = socket.create_connection(("127.0.0.1", port), timeout=10)
+
+            def monitor(line):
+                mon.sendall(line.encode() + b"\n")
+                time.sleep(0.5)
+                try:
+                    return mon.recv(1 << 16).decode(errors="replace")
+                except OSError:
+                    return ""
+            monitor("bus trace start %s limit %d%s%s" % (raw, a.limit, " ram" if a.ram else "", " blocks" if a.tb else ""))
+            ci = socket.socket(socket.AF_UNIX)
+            ci.connect(str(run / "ci"))
+            ci.sendall(b'{"cmd":"start"}\n')
+            ci.makefile().readline()
+            want = a.stop_text.encode()
+            deadline = time.time() + a.timeout
+            while time.time() < deadline:
+                time.sleep(1)
+                log = (run / "console.log").read_bytes() if (run / "console.log").exists() else b""
+                if want in log or "ended at its limit" in monitor("bus trace status"):
+                    break
+            monitor("bus trace stop")
+            # iris writes the stores only when told: the DS1386's NVRAM (the Indy) and the EEPROM (the Indigo2)
+            monitor("rtc save %s/nvram.bin" % run)
+            monitor("nveeprom save %s/nveeprom.bin" % run)
+        finally:
+            proc.kill()
+            proc.wait()
+        cut = cut_after_text(raw, a.out / "trace.jsonl", mc["uart"], a.stop_text.encode())
+        if cut is None:
+            print("the console never showed %r within the trace" % a.stop_text, file=sys.stderr)
+            return 1
+        hashes = {}
+        for f in mc["state"]:
+            if (run / f).exists():
+                shutil.copyfile(run / f, a.out / f)
+                hashes[f] = sha256(a.out / f)
+        shutil.copyfile(run / "console.log", a.out / "console.txt")
+        meta = {
+            "schema": "shoji-scenario/1",
+            "command": cmd,
+            "spec": ["bus trace", "limit %d" % a.limit] + (["ram"] if a.ram else []) + (["blocks"] if a.tb else []),
+            "iris_rev": git_rev(a.iris_src) if a.iris_src else "unknown",
+            "iris_features": (lambda r: (r.stdout + r.stderr).splitlines()[:1])(
+                subprocess.run([str(a.iris), "--machine", "help"], capture_output=True, text=True)),
+            "firmware_sha256": sha256(a.firmware),
+            "stop_text": a.stop_text,
+            "records": cut[0], "instructions": cut[1],
+            "state_sha256": hashes,
+            "trace_sha256": sha256(a.out / "trace.jsonl"),
+        }
+        (a.out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+        print("done", a.out, "records", cut[0], "instructions", cut[1], flush=True)
+        return 0
+    finally:
+        shutil.rmtree(run, ignore_errors=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--origami", type=pathlib.Path, required=True,
-                    help="an Launcher checkout with tools/launcher and the dev plugin")
-    ap.add_argument("--qemu", type=pathlib.Path, required=True, help="a built QEMU tree")
+    ap.add_argument("--origami", type=pathlib.Path,
+                    help="an Launcher checkout with tools/launcher and the dev plugin (QEMU machines)")
+    ap.add_argument("--qemu", type=pathlib.Path, help="a built QEMU tree (QEMU machines)")
+    ap.add_argument("--iris", type=pathlib.Path, help="the iris binary, a ci_clock build with the bus trace (indy)")
+    ap.add_argument("--iris-src", type=pathlib.Path, help="the iris checkout it was built from, for the revision in meta.json")
     ap.add_argument("--machine", default="o2", choices=sorted(MACHINES))
     ap.add_argument("--firmware", type=pathlib.Path, required=True, help="flash image (o2: 512 KiB)")
     ap.add_argument("--out", type=pathlib.Path, required=True)
@@ -111,6 +239,12 @@ def main() -> int:
     if mc["flash"] and a.firmware.stat().st_size != mc["flash"]:
         ap.error("the flash image must be exactly %d bytes" % mc["flash"])
     a.out.mkdir(parents=True, exist_ok=True)
+    if mc.get("emulator") == "iris":
+        if not a.iris or not a.stop_text:
+            ap.error("%s runs on iris: give --iris and --stop-text" % a.machine)
+        return run_iris(a, mc)
+    if not a.origami or not a.qemu:
+        ap.error("%s runs on QEMU: give --origami and --qemu" % a.machine)
 
     spec = ["dev", f"dev limit {a.limit}"]
     if a.ram:

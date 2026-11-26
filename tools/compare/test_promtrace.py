@@ -613,6 +613,52 @@ class IrisTraces(unittest.TestCase):
         self.assertIn("ours  io w 1 - 0x1f390007 0x70", out)
 
 
+class IndyProfile(unittest.TestCase):
+    """The Indy and Indigo2 under iris: a trace with no device names, uncached RAM as io records, and the PROM's flash window."""
+
+    def setUp(self):
+        saved = (dict(p.PROFILE), p.UART_TX_PA, p.TIME_REGS, p.CODE_END, p.FLASH_SIZE, list(p.STATE_FILES))
+        p.set_profile("indy")
+
+        def restore():
+            p.PROFILE.clear()
+            p.PROFILE.update(saved[0])
+            p.UART_TX_PA, p.TIME_REGS, p.CODE_END, p.FLASH_SIZE = saved[1:5]
+            p.STATE_FILES[:] = saved[5]
+        self.addCleanup(restore)
+
+    def store(self, n, pc, pa, v):
+        return {"k": "io", "d": "w", "pa": pa, "v": v, "w": 4, "n": n, "pc": pc}
+
+    def test_the_profile_names_the_console_the_counter_and_the_state_files(self):
+        self.assertEqual((p.UART_TX_PA, p.PROFILE["rt"], p.STATE_FILES), (0x1FBD9837, 0x1FA01004, ["nvram.bin", "nveeprom.bin"]))
+
+    def test_unnamed_io_in_the_ram_ranges_is_ram_and_other_io_is_a_request(self):
+        self.assertTrue(p.is_ram_io(io("w", "0x87fef2c", "0x1")))
+        self.assertTrue(p.is_ram_io(io("w", "0x20000100", "0x1")))
+        self.assertFalse(p.is_ram_io(io("w", "0x1fa00004", "0x1")))
+        texts = [r.text for r in reqs([io("w", "0x87fef2c", "0x1"), io("w", "0x1fa00004", "0x1")])]
+        self.assertEqual(len(texts), 1)
+        self.assertTrue(texts[0].endswith("0x1fa00004 0x1"), texts)
+
+    def test_a_read_of_the_proms_own_bytes_is_data_whose_value_is_not_compared(self):
+        rec = io("r", "0x1fc4ca78", "0x41", w=1)
+        self.assertTrue(p.is_flash_io(rec))
+        self.assertFalse(p.is_flash_io(io("r", "0x1fbd9833", "0x4", w=1)))
+
+    def test_a_ramfn_range_drops_a_store_of_iris_ram_and_a_neighbour_stays(self):
+        recs = [self.store(1, "0xffffffffbfc31284", "0x87fef3c", "0x47868c6"), self.store(2, "0xffffffffbfc31288", "0x87fef40", "0x5")]
+        kept = list(p.ram_stores(recs, whole_run=True, skip_pcs=[(0x31284, 0x31288)]))
+        self.assertEqual(kept, [(4, 0x87fef40, 5)])
+
+    def test_stores_a_poll_loop_makes_each_pass_fold_to_one_copy_and_nothing_else_does(self):
+        a, b, c = (4, 0x87fed2c, 0x9fc203f4), (4, 0x87fed30, 2), (4, 0x87fee60, 0)
+        self.assertEqual(p.fold_repeats([a, b, a, b, a, b, c]), [a, b, c])
+        self.assertEqual(p.fold_repeats([a, b, a, b, c]), p.fold_repeats([a, b, c]) and [a, b, c])
+        self.assertNotEqual(p.fold_repeats([a, b, c]), p.fold_repeats([a, c, c]))
+        self.assertEqual(p.fold_repeats([a, b, (4, 0x87fed2c, 0x9fc20410), b]), [a, b, (4, 0x87fed2c, 0x9fc20410), b])
+
+
 if __name__ == "__main__":
     unittest.main()
 

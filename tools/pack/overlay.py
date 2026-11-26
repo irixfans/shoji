@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lay the rebuilt PROM functions over the user's stock IP27 PROM payload.
 
-    overlay.py [--profile ip27|ip35] STOCK.bin ELF FUNCTIONS.txt OUT.bin
+    overlay.py [--profile ip27|ip35|ip24] STOCK.bin ELF FUNCTIONS.txt OUT.bin
 
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
@@ -18,7 +18,8 @@ The IP27 PROM sums the bytes of its image when it copies itself to RAM and stops
 has that property, so does OUT.bin: one byte of an unused, cleared word is set to make up the difference.
 The profile (default ip27) picks that rule and the flash's size: ip35 has no such sum yet (none is known), a
 flash reached through the 4 MiB boot window at 0x1fc00000, and its free tail runs from the payload's end to the
-window's end at 0x400000 (the environment store lies beyond it, at 0x9e0000).
+window's end at 0x400000 (the environment store lies beyond it, at 0x9e0000). ip24 (the Indy and Indigo2 PROM) is a
+512 KiB flat image of 32-bit code, so its ELF is 32-bit; it has no sum, and its free tail (the last 1,536 bytes, from 0x7fa00) is kept for the boot badge.
 """
 import struct
 import sys
@@ -28,6 +29,8 @@ PROFILES = {
     # keeps the end and the start address of its image, or None when it sums nothing
     "ip27": dict(tail_end=0xE0000, sum_words=(0xDD700, 0xDD708)),
     "ip35": dict(tail_end=0x400000, sum_words=None),
+    # the last 1,536 bytes of the Indy PROM's 512 KiB are all the free flash it has: the boot badge's (docs/designs/prom-boot-art.md)
+    "ip24": dict(tail_end=0x7FA00, sum_words=None),
 }
 TAIL_END = 0xE0000
 LEN_WORD, START_WORD = 0xDD700, 0xDD708
@@ -46,14 +49,21 @@ def set_profile(name):
 
 
 def sections(elf):
-    """(name, addr, bytes) for each allocated section with contents of a big-endian ELF64."""
-    if elf[:4] != b"\x7fELF" or elf[4] != 2 or elf[5] != 2:
-        raise SystemExit("not a big-endian ELF64 file")
-    shoff, = struct.unpack_from(">Q", elf, 0x28)
-    shentsize, shnum, shstrndx = struct.unpack_from(">HHH", elf, 0x3A)
+    """(name, addr, bytes) for each allocated section with contents of a big-endian ELF32 or ELF64."""
+    if elf[:4] != b"\x7fELF" or elf[4] not in (1, 2) or elf[5] != 2:
+        raise SystemExit("not a big-endian ELF file")
+    wide = elf[4] == 2
+    if wide:
+        shoff, = struct.unpack_from(">Q", elf, 0x28)
+        shentsize, shnum, shstrndx = struct.unpack_from(">HHH", elf, 0x3A)
+        fmt = ">IIQQQQ"
+    else:
+        shoff, = struct.unpack_from(">I", elf, 0x20)
+        shentsize, shnum, shstrndx = struct.unpack_from(">HHH", elf, 0x2E)
+        fmt = ">IIIIII"
     hdrs = []
     for i in range(shnum):
-        name, typ, flags, addr, off, size = struct.unpack_from(">IIQQQQ", elf, shoff + i * shentsize)
+        name, typ, flags, addr, off, size = struct.unpack_from(fmt, elf, shoff + i * shentsize)
         hdrs.append((name, typ, flags, addr, off, size))
     stroff = hdrs[shstrndx][4]
     out = []

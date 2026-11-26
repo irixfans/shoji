@@ -26,6 +26,24 @@ def elf(secs):
     return head + body + names + bytes(sh_off - str_off - len(names)) + b"".join(shs)
 
 
+def elf32(secs):
+    """A big-endian ELF32 with the given (name, addr, data) PROGBITS sections, as the 32-bit Indy PROM links."""
+    names = b"\0" + b"".join(n.encode() + b"\0" for n, _, _ in secs) + b".shstrtab\0"
+    body = b"".join(d for _, _, d in secs)
+    hdr = 0x34
+    str_off = hdr + len(body)
+    sh_off = (str_off + len(names) + 3) & ~3
+    shs = [bytes(40)]
+    pos, noff = hdr, 1
+    for n, a, d in secs:
+        shs.append(struct.pack(">IIIIIIIIII", noff, 1, 6, a, pos, len(d), 0, 0, 4, 0))
+        pos += len(d)
+        noff += len(n) + 1
+    shs.append(struct.pack(">IIIIIIIIII", noff, 3, 0, 0, str_off, len(names), 0, 0, 1, 0))
+    head = b"\x7fELF" + bytes([1, 2, 1]) + bytes(9) + struct.pack(">HHIIIIIHHHHHH", 2, 8, 1, 0, 0, sh_off, 0, 0x34, 0, 0, 40, len(shs), len(shs) - 1)
+    return head + body + names + bytes(sh_off - str_off - len(names)) + b"".join(shs)
+
+
 class Fixture:
     """The overlay run shared by the profiles' tests."""
     profile = []
@@ -39,6 +57,34 @@ class Fixture:
             rc = overlay.main(["overlay", *self.profile, *paths])
             return rc, open(paths[3], "rb").read() if rc == 0 else None
 
+
+
+class Ip24Profile(Fixture, unittest.TestCase):
+    """The Indy and Indigo2 PROM: a 32-bit ELF, sections at the reset-vector alias, a 512 KiB flash and no sum."""
+    profile = ["--profile", "ip24"]
+
+    def run_elf32(self, secs, stock):
+        with tempfile.TemporaryDirectory() as d:
+            paths = [os.path.join(d, n) for n in ("stock", "elf", "fns", "out")]
+            open(paths[0], "wb").write(stock)
+            open(paths[1], "wb").write(elf32(secs))
+            open(paths[2], "w").write("# c\n0x10 0x10 fn_00010\n0x20 0x8 fn_00020\n")
+            rc = overlay.main(["overlay", *self.profile, *paths])
+            return rc, open(paths[3], "rb").read() if rc == 0 else None
+
+    def test_a_32_bit_function_lands_at_its_flash_offset_through_the_reset_alias(self):
+        rc, out = self.run_elf32([(".text.fn_00010", 0xbfc00010, b"\x11" * 8)], bytes([0xaa]) * 0x40)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x10:0x20], b"\x11" * 8 + bytes(8))
+        self.assertEqual(out[0x20:], bytes([0xaa]) * 0x20)
+
+    def test_a_function_larger_than_sgis_is_refused(self):
+        rc, _ = self.run_elf32([(".text.fn_00020", 0xbfc00020, b"\x22" * 12)], bytes([0xaa]) * 0x40)
+        self.assertEqual(rc, 1)
+
+    def test_a_function_at_the_wrong_address_is_refused(self):
+        rc, _ = self.run_elf32([(".text.fn_00010", 0xbfc00014, b"\x22" * 8)], bytes([0xaa]) * 0x40)
+        self.assertEqual(rc, 1)
 
 
 class Overlay(Fixture, unittest.TestCase):

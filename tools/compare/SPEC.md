@@ -6,7 +6,7 @@ answering identically, so the comparison does not depend on how accurate the emu
 not show that the model answers as hardware does.
 
 `scenario.py` captures a trace on QEMU's `o2`, `origin200` or `origin300` through Launcher's `run prom` and the pc-trace
-plugin's `dev` mode; `promtrace.py` compares two.
+plugin's `dev` mode, or on iris's `indy` and `indigo2` through its bus trace; `promtrace.py` compares two.
 
 ## Raw trace (what the plugin writes)
 
@@ -82,6 +82,23 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
 is a buffer of byte stores in the node's shared data page, so `scenario.py` stops on a text written anywhere in physical `0x103000` to `0x105000`.
 The two captures of one stock image are not identical (the first difference is the length of the first secondary-cache sweep), so `diff`
 of two Origin 300 traces is not a pass-or-fail check yet and `perreg.py` gives the weaker register-by-register comparison.
+
+## Indy and Indigo2 (iris)
+
+`--machine indy` (and `indigo2`, the same profile): iris's `ci_clock` build with the bus trace (`iris-bus-trace/1`, branch `det/prom-trace`), the only emulator that runs
+either machine. The trace has no device names and no virtual addresses, and the CPU's uncached accesses to RAM come as `io` records, so the profile names
+physical ranges: RAM (`0` to `0x1f000000` and `0x20000000` up) is not a request, and reads of the PROM's own window (`0x1fc00000` to `0x1fc80000`) are data whose value is
+not compared. The time register is the memory controller's refresh counter (`0x1fa01004`), the console the second serial channel's data register (`0x1fbd9837`).
+`scenario.py` cuts the trace after the console byte that completes the stop text, so two builds end at the same logical point whatever the host did.
+
+With `ci_clock` two stock captures of one image are identical (the whole trace, byte for byte); the state files differ in the DS1386's hundredths-of-a-second
+byte, which `files --mask nvram.bin:0-14` ignores. Differences the profile adds to the channels above:
+
+- **RAM stores** come from the `io` records in the RAM ranges, so `ramfn`, `ramown` and the other stack rules reach them too. A block of up to eight store records that repeats
+  back to back is one copy (`fold_repeats`): a poll loop that calls a delay routine makes its frame stores once a pass, and how many passes it runs depends on how early or late
+  the build is. Both builds are folded alike; what is hidden is how often a loop ran, not what it stored.
+- **Values that follow the instruction count** (CP0 Count and Random saved into a block) are named by `ramfn LO HI reason` ranges of one store each in the divergence list.
+  iris's trace does not record CP0 reads, so the comparer cannot tell such a store from another by value.
 
 ## Not covered
 

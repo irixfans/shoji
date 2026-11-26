@@ -55,5 +55,29 @@ class Starts(unittest.TestCase):
         self.assertEqual(text.splitlines()[1:], ["0x00000 0x400 fn_00000", "0x00400 0xe28 fn_00400", "0x01228 0xdd8 fn_01228"])
 
 
+class Text(unittest.TestCase):
+    TEXT = [0x0D0A4E6F, 0x20757361, 0x626C6520, 0x6D656D6F, 0x72790000]       # "\r\nNo usable memory"
+
+    def test_a_string_pool_is_a_data_entry_and_the_function_after_it_starts_where_the_text_ends(self):
+        ws = [JR_RA, NOP] + self.TEXT + [NOP, NOP, 0x3C020040, JR_RA, NOP]
+        # the pool is its own entry and the code after it starts at the first word that is not zero
+        blocks = funcmap.text_blocks(seg(ws), len(ws) * 4)
+        self.assertEqual(blocks, [(8, 0x24)])
+
+    def test_a_call_looking_word_inside_the_text_is_not_a_start(self):
+        ws = [JR_RA, NOP] + self.TEXT + [NOP, NOP, 0x3C020040, JR_RA, NOP]
+        ws[3] = jal(0x14)              # a word of the pool that reads as a call into the pool itself: the pool starts after it
+        starts, data, _ = funcmap.plan(seg(ws), len(ws) * 4, slots=0x4, text=True)
+        self.assertEqual((starts, data), ([0, 0x10, 0x24], {0x10}))
+
+    def test_code_with_a_few_printable_bytes_is_not_text(self):
+        ws = [0x3C020040, 0x24420020, 0x03E00008, NOP] * 3
+        self.assertEqual(funcmap.text_blocks(seg(ws), len(ws) * 4), [])
+
+    def test_the_list_names_a_text_run_data(self):
+        text = funcmap.format_list([0, 8, 0x2C], 0x40, "h", data={8})
+        self.assertEqual(text.splitlines()[1:], ["0x00000 0x8 fn_00000", "0x00008 0x24 data_00008", "0x0002c 0x14 fn_0002c"])
+
+
 if __name__ == "__main__":
     unittest.main()

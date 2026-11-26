@@ -61,7 +61,17 @@ IP35_RT_COUNTER = 0x20001030100
 IP35_UART_TX_PA = 0x2000F820178
 IP35_WAIT_SLACK = 16
 IP35_CODE_END = 0x8BBB0     # where the CPU PROM's code ends and the base I/O image's gzip begins
-PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": ()}
+# The Indy under iris times its waits on the memory controller's refresh counter. iris's trace has no device names,
+# so the PROM's own flash and the RAM, which the CPU reaches uncached early on, are named here by physical range.
+INDY_TIME = [(0x1FA01004,) * 2]
+INDY_RT_COUNTER = 0x1FA01004
+INDY_UART_TX_PA = 0x1FBD9837
+INDY_WAIT_SLACK = 16
+INDY_CODE_END = 0x4A8A0     # where the PROM's code ends and its strings and tables begin
+INDY_FLASH = (0x1FC00000, 0x1FC80000)
+INDY_RAM = [(0, 0x1F000000), (0x20000000, 0x30000000)]
+INDY_STATE = ("nvram.bin", "nveeprom.bin")
+PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": (), "flash": None, "ram": ()}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
 CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
 OVERFLOW = []       # (lo, hi, function offset) of functions that sit in the flash tail (--ovf-map)
@@ -101,7 +111,7 @@ def code_token(v):
 
 
 def set_profile(name):
-    """Select the machine whose registers the comparison knows: o2 (the default), origin200 or origin300."""
+    """Select the machine whose registers the comparison knows: o2 (the default), origin200, origin300 or indy."""
     global UART_TX_PA, TIME_REGS, CODE_END, FLASH_SIZE
     if name == "origin200":
         UART_TX_PA = IP27_UART_TX_PA
@@ -113,6 +123,14 @@ def set_profile(name):
         PROFILE.update(group=True, passes=True, rt=IP35_RT_COUNTER, slack=IP35_WAIT_SLACK, free=())
         CODE_END = IP35_CODE_END
         FLASH_SIZE = 0x1000000
+    elif name in ("indy", "indigo2"):
+        UART_TX_PA = INDY_UART_TX_PA
+        TIME_REGS = INDY_TIME
+        PROFILE.update(group=True, passes=True, rt=INDY_RT_COUNTER, slack=INDY_WAIT_SLACK, free=(),
+                       flash=INDY_FLASH, ram=INDY_RAM)
+        CODE_END = INDY_CODE_END
+        FLASH_SIZE = 0x80000
+        STATE_FILES[:] = INDY_STATE
 
 
 # What the graphical menu's idle loop reads while it waits for a key: the PS/2 status registers, the
@@ -123,19 +141,27 @@ O2_IDLE_POLLS = {0x1F320018, 0x1F320038, 0x1F3A0C07, 0x14000038, 0x1F340000}
 # Regions that stand in for RAM: the R10000 model serves the cache-resident
 # stack as a device, so its loads and stores are RAM traffic, not requests.
 RAM_DEVICES = {"r10k-staged-lines"}
+STATE_FILES = ["node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"]   # the profile's `files` check
 # Physical ranges (from `lowio` lines of the divergence list) where unnamed io records are RAM too: the R5000
 # offering serves the early low page that way.
 LOW_IO = []
 
 
 def is_ram_io(rec):
-    """An io record that is RAM traffic: a staged-lines device or an unnamed record in a `lowio` range."""
+    """An io record that is RAM traffic: a staged-lines device, an unnamed record in a `lowio` range, or (the
+    Indy) any record in the profile's RAM ranges."""
     if rec.get("dev") in RAM_DEVICES:
         return True
-    if rec.get("dev", "") == "" and LOW_IO and "pa" in rec:
+    if rec.get("dev", "") == "" and (LOW_IO or PROFILE["ram"]) and "pa" in rec:
         pa = num(rec["pa"])
-        return any(lo <= pa < hi for lo, hi in LOW_IO)
+        return any(lo <= pa < hi for lo, hi in LOW_IO) or any(lo <= pa < hi for lo, hi in PROFILE["ram"])
     return False
+
+
+def is_flash_io(rec):
+    """An io record that reads the PROM's own bytes: a flash device, or (the Indy) its physical window."""
+    lo_hi = PROFILE["flash"]
+    return "flash" in rec.get("dev", "") or bool(lo_hi) and "pa" in rec and lo_hi[0] <= num(rec["pa"]) < lo_hi[1]
 
 # Header tags of the raw traces read here: QEMU's pc-trace plugin and iris's bus
 # trace. The tag is still being settled, so every accepted spelling lives here.
@@ -325,7 +351,7 @@ def requests(records, time_regs=None):
             else:
                 last = num(rec.get("last", rec["v"]))
                 yield Req(("r", w, va, pa, st), "io r %d %s %#x%s" % (w, va_text(va), pa, tag), pc, n, None, last,
-                          num(rec["v"]), rec.get("rep", 1), "flash" in rec.get("dev", ""))
+                          num(rec["v"]), rec.get("rep", 1), is_flash_io(rec))
         elif k == "cp0":
             f = tuple(num(rec[x]) if x == "v" else rec[x] for x in ("op", "reg", "sel", "v") if x in rec)
             text = "cp0 " + " ".join(str(x) if i < 3 else "%#x" % x for i, x in enumerate(f))
@@ -472,6 +498,26 @@ def fold_stores(stores):
         i += 1
 
 
+def fold_repeats(items, longest=8):
+    """A block of up to `longest` records that repeats back to back becomes one copy: the stores a poll loop makes
+    each pass (a saved return address, a frame word) come as many times as the build is early or late by. Applied
+    to both builds' lists alike, so it hides how often a loop ran and nothing about what it stored."""
+    out, i = [], 0
+    while i < len(items):
+        for n in range(1, longest + 1):
+            if i + 2 * n <= len(items) and items[i:i + n] == items[i + n:i + 2 * n]:
+                j = i + n
+                while j + n <= len(items) and items[j:j + n] == items[i:i + n]:
+                    j += n
+                out.extend(items[i:i + n])
+                i = j
+                break
+        else:
+            out.append(items[i])
+            i += 1
+    return out
+
+
 FIRMWARE = (0x81000000, 0x82000000)
 
 
@@ -484,7 +530,8 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, sk
     rt, last_rt = PROFILE["rt"], None
     for rec in records:
         hit = None
-        if rec["k"] == "ram":
+        # iris serves the Indy's uncached RAM as io records, which the stack rules and `ramfn` lines then reach too.
+        if rec["k"] == "ram" or PROFILE["ram"] and rec["k"] == "io" and is_ram_io(rec):
             off = flash_offset(num(rec["pc"])) if skip_pcs else None
             if off is not None and any(lo <= named_offset(off, overflow) < hi for lo, hi in skip_pcs):
                 continue
@@ -852,7 +899,8 @@ def cmd_diff(args):
             every = list(ram_stores(drop_skipped(raw(path, le), skips) if path == args.stock else raw(path, le),
                                     until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
                                     own=own, overflow=overflow))
-            return len(every), list(fold_stores(drop_allowed(every, allow)))
+            kept = list(fold_stores(drop_allowed(every, allow)))
+            return len(every), fold_repeats(kept) if PROFILE["ram"] else kept
         na, ka = kept(args.stock, own[0], ())
         nb, kb = kept(args.ours, own[1], ovf)
         left = "".join(f"\n  {k} {own[0].counts[k]} stock and {own[1].counts[k]} ours stores" for k in own[0].counts) if own[0] else ""
@@ -948,7 +996,7 @@ def cmd_files(args):
         lo, _, hi = rng.partition("-")
         masks[name].append((int(lo or 0), int(hi) if hi else 1 << 30))
     status = 0
-    for name in ("node0-flash.raw", "node0-flash-state.raw", "nvram0.raw", "nvram0-clock.raw"):
+    for name in STATE_FILES:
         a, b = (bytearray((pathlib.Path(d) / name).read_bytes()) for d in (args.stock, args.ours))
         diff = [i for i in range(max(len(a), len(b))) if a[i:i + 1] != b[i:i + 1]]
         left = [i for i in diff if not any(lo <= i < hi for lo, hi in masks[name])]
@@ -997,7 +1045,7 @@ def main():
                    "compares as the function it lies in")
     p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
                    "compares as the function it stands for")
-    p.add_argument("--machine", default="o2", choices=("o2", "origin200", "origin300"),
+    p.add_argument("--machine", default="o2", choices=("o2", "origin200", "origin300", "indy", "indigo2"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("norm")
