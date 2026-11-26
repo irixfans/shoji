@@ -42,12 +42,13 @@ impl Bus for DevExt {
     }
 }
 
-/// The device's slot: the first on the bus whose ids are a RAD4's or RAD4-KM's.
-unsafe fn find_slot(e: vp::PVOID) -> Option<u32> {
-    (0..32).find(|&slot| {
+/// The device's slot and PCI device id: the first on the bus whose ids are a RAD4's or RAD4-KM's.
+unsafe fn find_slot(e: vp::PVOID) -> Option<(u32, u16)> {
+    (0..32).find_map(|slot| {
         let mut id = 0u32;
         let got = vp::VideoPortGetBusData(e, vp::_BUS_DATA_TYPE_PCIConfiguration, slot, (&mut id as *mut u32).cast(), 0, 4);
-        got == 4 && id as u16 == rad4::VENDOR && matches!((id >> 16) as u16, rad4::DEVICE | rad4::DEVICE_KM)
+        let device = (id >> 16) as u16;
+        (got == 4 && id as u16 == rad4::VENDOR && matches!(device, rad4::DEVICE | rad4::DEVICE_KM)).then_some((slot, device))
     })
 }
 
@@ -63,12 +64,12 @@ unsafe extern "C" fn find_adapter(
     if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
-    let Some(mut slot) = find_slot(e) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let Some((mut slot, mut device)) = find_slot(e) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
 
     // BAR0 (the bus interface) and BAR2 (frame buffer and board registers), in whichever order the HAL lists them; the
     // RAD4-KM's keyboard BAR is not ours
     let mut ranges: [vp::VIDEO_ACCESS_RANGE; 4] = core::mem::zeroed();
-    let (mut vendor, mut device) = (rad4::VENDOR, rad4::DEVICE);
+    let mut vendor = rad4::VENDOR;
     let st = vp::VideoPortGetAccessRanges(
         e, 0, ptr::null_mut(), 4, ranges.as_mut_ptr(),
         (&mut vendor as *mut u16).cast(), (&mut device as *mut u16).cast(), &mut slot,

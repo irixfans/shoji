@@ -454,4 +454,4 @@ mod ext {
 
 #[cfg(all(test, not(target_arch = "mips")))]
 #[path = "pci_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -51,15 +51,21 @@ pub trait Reserve {
 /// Reserves a pair-aligned range of `PAIR` bytes and frees what it does not keep. `pa` is any 4 KiB-aligned
 /// physical address outside RAM.
 pub fn reserve<R: Reserve>(r: &mut R, pa: u64) -> Option<u32> {
-    let len = 2 * PAIR - 4096;
+    reserve_pairs(r, pa, 1)
+}
+
+/// The same for `pairs` adjacent pairs, one entry each: the pool is asked for one pair more than is kept.
+pub fn reserve_pairs<R: Reserve>(r: &mut R, pa: u64, pairs: u32) -> Option<u32> {
+    let len = (pairs + 1) * PAIR - 4096;
     let base = r.map(pa, len)? & !0xfff;
     let aligned = base.next_multiple_of(PAIR);
     if aligned > base {
         r.unmap(base, aligned - base);
     }
     let end = base + len;
-    if end > aligned + PAIR {
-        r.unmap(aligned + PAIR, end - (aligned + PAIR));
+    let keep_end = aligned + pairs * PAIR;
+    if end > keep_end {
+        r.unmap(keep_end, end - keep_end);
     }
     Some(aligned)
 }
@@ -155,6 +161,16 @@ mod tests {
         let freed: u32 = p.freed.iter().map(|f| f.1).sum();
         assert_eq!(freed + PAIR, 2 * PAIR - 4096, "everything but the pair is returned");
         assert!(p.freed.iter().all(|f| f.0 >= got.start && f.0 + f.1 <= got.end && (f.0 + f.1 <= kept.start || f.0 >= kept.end)));
+    }
+
+    #[test]
+    fn two_pairs_are_one_aligned_range_of_64_mib() {
+        let mut p = Pool { next: 0xc300_1000, freed: Default::default() };
+        let va = reserve_pairs(&mut p, 0x0800_0000, 2).unwrap();
+        assert_eq!(va % PAIR, 0);
+        let freed: u32 = p.freed.iter().map(|f| f.1).sum();
+        assert_eq!(freed + 2 * PAIR, 3 * PAIR - 4096, "everything but the two pairs is returned");
+        assert!(p.freed.iter().all(|f| f.0 + f.1 <= va || f.0 >= va + 2 * PAIR));
     }
 
     #[test]

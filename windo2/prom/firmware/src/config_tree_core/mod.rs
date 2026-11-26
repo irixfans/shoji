@@ -253,6 +253,32 @@ pub extern "C" fn AddChild(parent: u32, component: u32, data: u32) -> u32 {
     node
 }
 
+/// AddChild for a component the firmware declares as a `repr(C)` struct of nine words (the version and
+/// revision are two halfwords of the fourth), which a little-endian CPU holds in its own order.
+#[cfg(target_arch = "mips")]
+pub fn add_struct_child(parent: u32, component: *const u32, data: u32) -> u32 {
+    if !cfg!(target_endian = "little") {
+        return AddChild(parent, component as usize as u32, data);
+    }
+    let mut words = [0u32; 9];
+    for (i, w) in words.iter_mut().enumerate() {
+        *w = unsafe { component.add(i).read() };
+    }
+    words[3] = words[3].rotate_left(16);
+    add_words_child(parent, words, data)
+}
+
+/// AddChild for nine words in the CPU's own order, the version and revision packed in the fourth.
+#[cfg(target_arch = "mips")]
+pub fn add_words_child(parent: u32, mut words: [u32; 9], data: u32) -> u32 {
+    if cfg!(target_endian = "little") {
+        for w in words.iter_mut() {
+            *w = crate::be::Be::be(*w);
+        }
+    }
+    AddChild(parent, words.as_ptr() as usize as u32, data)
+}
+
 /// A private copy of the identifier; false when out of memory.
 fn copy_identifier(node: u32, component: u32) -> bool {
     let length = r32(component + IDENT_LENGTH);

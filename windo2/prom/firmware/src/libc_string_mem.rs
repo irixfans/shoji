@@ -588,7 +588,7 @@ pub mod ram {
         }
         #[inline(always)]
         pub fn lw(a: u32) -> u32 {
-            unsafe { core::ptr::read_volatile(a as usize as *const u32) }
+            crate::be::Be::be(unsafe { core::ptr::read_volatile(a as usize as *const u32) })
         }
         #[inline(always)]
         pub fn sb(a: u32, v: u32) {
@@ -596,7 +596,7 @@ pub mod ram {
         }
         #[inline(always)]
         pub fn sw(a: u32, v: u32) {
-            unsafe { core::ptr::write_volatile(a as usize as *mut u32, v) }
+            unsafe { core::ptr::write_volatile(a as usize as *mut u32, crate::be::Be::be(v)) }
         }
         /// A byte store the host stand-ins for the assembly routines use.
         pub fn sb_quiet(a: u32, v: u32) {

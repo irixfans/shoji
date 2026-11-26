@@ -9,6 +9,7 @@ ENTRY(fw_start)
 SECTIONS {
   .text.header 0x81000000 : AT(0x81000000) { KEEP(*(.text.header)) }
   .text.entry 0x81000048 : AT(0x81000048) { KEEP(*(.text.entry)) }
+/*LE_LOW*/
   /* The cache routines sit where SGI's do: one `cache` operand is the address of the flush loop. */
   .text.cacheops 0x81006518 : AT(0x81006518) { KEEP(*(.text.cacheops)) }
   .text 0x81006a50 : AT(0x81006a50) { *(.text .text.*) }
@@ -16,16 +17,16 @@ SECTIONS {
   /* The records are file bytes only: the loader reads them from the segment and
      never copies them, so their addresses are parked out of the way. */
   .rodata.record 0x81070000 : AT(0x81048e70) {
-    LONG(0x81048e70) LONG(0xb290)
+    BYTE((0x81048e70) >> 24) BYTE(((0x81048e70) >> 16) & 0xff) BYTE(((0x81048e70) >> 8) & 0xff) BYTE((0x81048e70) & 0xff) BYTE((0xb290) >> 24) BYTE(((0xb290) >> 16) & 0xff) BYTE(((0xb290) >> 8) & 0xff) BYTE((0xb290) & 0xff)
   }
   .rodata 0x81048e70 : AT(0x81048e78) { *(.rodata .rodata.*) }
 
   .data.record 0x81070010 : AT(0x81054108) {
-    LONG(0x81054100) LONG(0xbee0)
+    BYTE((0x81054100) >> 24) BYTE(((0x81054100) >> 16) & 0xff) BYTE(((0x81054100) >> 8) & 0xff) BYTE((0x81054100) & 0xff) BYTE((0xbee0) >> 24) BYTE(((0xbee0) >> 16) & 0xff) BYTE(((0xbee0) >> 8) & 0xff) BYTE((0xbee0) & 0xff)
   }
   .data 0x81054100 : AT(0x81054110) { *(.data .data.*) }
 
-  .tail 0x81070020 : AT(0x8105fff0) { LONG(0x81000000) LONG(0) LONG(0) }
+  .tail 0x81070020 : AT(0x8105fff0) { BYTE((0x81000000) >> 24) BYTE(((0x81000000) >> 16) & 0xff) BYTE(((0x81000000) >> 8) & 0xff) BYTE((0x81000000) & 0xff) LONG(0) LONG(0) }
 
   /* Zeroed at entry, not part of the segment. */
   /* The CPU record and register frame, where SGI's are: the report prints the addresses. */

@@ -99,7 +99,8 @@ fn copy_stub(start: &'static u32, end: &'static u32, to: u32) {
     let end = end as *const u32;
     let mut dst = to;
     while src != end {
-        w32(dst, unsafe { src.read() });
+        // Instruction words move as they are, whatever the order of the CPU.
+        unsafe { core::ptr::write_volatile(dst as *mut u32, src.read()) };
         src = unsafe { src.add(1) };
         dst += 4;
     }

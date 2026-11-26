@@ -82,12 +82,12 @@ proof = true
 crop = [295, 357, 200, 34]
 sha256 = "6363d0caf0397c58cacdff0556e48c09cd995a7bb71a5f9b4ae3a8187734c17c"
 
-# the identifier's first eight characters (what follows is not checked)
+# the identifier
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [312, 392, 45, 15]
-sha256 = "8093dd7e131daa1d00252f4da654aed9a817e2e109fb060cc3bb4b43926e1623"
+crop = [312, 392, 150, 15]
+sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
 
 # the memory size
 [[screen]]
@@ -103,12 +103,12 @@ proof = true
 crop = [218, 333, 220, 40]
 sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
 
-# the identifier's first eight characters
+# the identifier
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [318, 196, 46, 17]
-sha256 = "ec37c3378807603811f5e1b4361efec438e9b63a841da421e4cac481fe153e3c"
+crop = [318, 196, 150, 17]
+sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
 
 # the first processor
 [[screen]]
@@ -117,3 +117,9 @@ proof = true
 crop = [264, 395, 120, 16]
 sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
 
+# the second processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 409, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"

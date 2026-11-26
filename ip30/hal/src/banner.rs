@@ -1,6 +1,9 @@
 //! The one line the HAL prints on the IOC3 UART when phase 0 ends (design 6).
 use core::fmt::{self, Write};
 
+/// The HAL's name: the banner's first words, and the name winmsd shows.
+pub const NAME: &str = "OrigiNT HAL (IP30)";
+
 pub struct Info {
     pub bridge_id: u32,
     pub bridge_widget: u8,
@@ -32,7 +35,7 @@ pub fn format(i: &Info) -> Line {
     let mut l = Line { buf: [0; 160], len: 0 };
     let _ = write!(
         l,
-        "OrigiNT HAL (IP30): HEART {:#010x}, Bridge {:#010x} at widget {}, Count {} Hz\n",
+        "{NAME}: HEART {:#010x}, Bridge {:#010x} at widget {}, Count {} Hz\n",
         i.heart_id,
         i.bridge_id,
         i.bridge_widget,

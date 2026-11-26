@@ -40,7 +40,9 @@ built yet stops the machine with bug check `0x4f524947` ("ORIG") and its ordinal
 `HalReportResourceUsage` marks the AT disk ports claimed: the machine has no ISA bus, and stock `atdisk.sys`, which `setupldr` always loads,
 would otherwise probe the ports through a failed translation and store through a NULL base.
 
-Not run: the cache-error vector (QEMU models no caches), the calendar clock on the model.
+The calendar clock is read at the model's byte lanes (address XOR 3, as the IOC3's UARTs) with the year counted from 1970
+(the IP27 machines' OpenBSD base; the model's cell is 56 for 2026), through `m48t35::Lanes`; whether a real IOC3 does the same is unknown.
+Not run: the cache-error vector (QEMU models no caches).
 A PCI display needs a card: QEMU's `VGA` in option slot 5 (devarc feature `display5`). Stock
 `vga.sys` probes the legacy VGA ports and never sets a mode here, and without a card its first port
 read is a bus error; `video/` is `originfb.sys`, a miniport for the card's linear frame buffer under
@@ -73,6 +75,13 @@ devarc feature `origin2000`) the same boot runs unchanged except for one platfor
 BaseIO Bridge sits behind a Crossbow, and its DMA and interrupts must name the Hub's Crossbow
 widget (9 here). devarc leaves the platform block's `hub_widget` at `0xff` and the HAL finds the
 port from the Crossbow's link status (`crates/xbow`).
+
+An XIO PCI carrier (the Origin 2000's PCI card cage, in XIO slot 2) is a second Bridge and PCI bus 1. The platform block's two optional
+words, its widget and slot mask, switch it on: phase 0 holds it to the BaseIO Bridge's rules (default system mode, no device swapping
+bytes), `HalGetBusData`, `HalTranslateBusAddress` and `HalAssignSlotResources` answer for bus 1 from its own device windows and BAR
+packers, and the Crossbow's Hub search leaves its port out. It takes one more half-entry of wired TLB (the carrier's small window), and a
+16 MiB BAR on it (a RAD4-KM's BAR2) another, so Wired is 6 (design 4.3 and 4.8). Its interrupt pins are not routed. The Origin 2000 boot
+checks put a RAD4-KM in it and need the ARC stage (`ntarc/`), which finds the carrier; devarc does not.
 
 Against an older QEMU Origin 200 branch that predates the Bridge little-endian change, build the
 HAL with `FEATURES=spike-model` and devarc without `bridge-le`; stock miniports do not work there

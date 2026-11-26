@@ -1,0 +1,28 @@
+Slice 4: from the DONE after "Discovering local IO" to the DONE after "Discovering NUMAlink connectivity", on QEMU origin200 with one processor.
+
+Inputs
+  PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
+  QEMU            sgi-origami e5dd758b28e, build-fast
+  Launcher         the pc-trace dev mode of an earlier change (head fa2f2fdb537) merged onto main ee896ade4d4 (merge da7111b0c72),
+                  in a private worktree
+  Stop text       '*** Local network link down\r\nDONE' (s4.env): the console prints "Discovering NUMAlink connectivity ...",
+                  "Local hub NUMAlink is down.", "*** Local network link down", then DONE
+  Cap             60,000,000 records; the stop fires at record 18,549,569
+
+Stock captures (two runs with the same settings, byte compared; no RAM stores)
+  stock-a, stock-b  trace.jsonl identical (cmp exit 0), sha256 cea18d0703ae0eca..., 3,010,445,620 bytes
+  records           18,549,569; 624,213,116 instructions
+  What follows on the console (not part of the slice): "Found 1 objects (1 hubs, 0 routers) in 22 usec", "Waiting for peers to
+  complete discovery", "Testing/Initializing all memory", "Checking partitioning information", "Loading BASEIO prom", then the BASEIO
+  banner and the System Maintenance Menu, all within 38 million records on this machine.
+
+Coverage (executed.d/s4.txt, cumulative from reset)
+  4,307 blocks; 348 functions executed, 12 more than slice 3 has: fn_23504, fn_23664, fn_23740, fn_2df18, fn_4fe4c, fn_50320, fn_50340,
+  fn_504f4, fn_507f4, fn_50910, fn_47174, fn_47308 (python3 -I tools/modmap.py --unrebuilt s4 lists the ones not yet rebuilt: 346 of 348 are Rust, 0x514c4 and 0x5289c are left).
+
+Trials (RAM=0)
+  the 346 rebuilt functions of this tree (pk_w and pk_x included)
+    requests: identical, 5830577; console: identical, 413 bytes
+  the 321 rebuilt functions of main before pk_w, and this tree with the comparer as before
+    diverges at request 14,758,949: stock leaves the link-up wait and the rebuild polls the network interface status 17,650 times more (the rebuild
+    runs 1.88 million fewer instructions before the wait's deadline stamp); IP27_TIME in tools/compare/promtrace.py now counts that register as timed

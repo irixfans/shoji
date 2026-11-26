@@ -63,9 +63,26 @@ pub fn irql_table(line_irql: &[u8; 8]) -> [u8; 9] {
     t
 }
 
+/// The UTF-16 units of `name` in `out`, for the UNICODE_STRING that `IoReportHalResourceUsage` takes.
+pub fn utf16_name(name: &str, out: &mut [u16]) -> usize {
+    let mut n = 0;
+    for (slot, unit) in out.iter_mut().zip(name.encode_utf16()) {
+        *slot = unit;
+        n += 1;
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf16_name_copies_every_unit_of_the_name() {
+        let mut out = [0u16; 32];
+        let n = utf16_name("OrigiNT HAL (IP27)", &mut out);
+        assert_eq!(std::string::String::from_utf16(&out[..n]).unwrap(), "OrigiNT HAL (IP27)");
+    }
 
     #[test]
     fn export_names_are_the_def_file_in_ordinal_order() {

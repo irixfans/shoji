@@ -11,6 +11,7 @@ pub mod status;
 pub mod coff;
 pub mod env;
 pub mod memdesc;
+pub mod promsvc;
 pub mod restart;
 pub mod stage;
 pub mod tree;

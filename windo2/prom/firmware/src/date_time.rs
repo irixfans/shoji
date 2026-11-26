@@ -353,10 +353,10 @@ mod ext {
         crate::hw::w8(a, v)
     }
     pub fn r16(a: u32) -> u16 {
-        unsafe { core::ptr::read_volatile(a as usize as *const u16) }
+        crate::be::Be::be(unsafe { core::ptr::read_volatile(a as usize as *const u16) })
     }
     pub fn w16(a: u32, v: u16) {
-        unsafe { core::ptr::write_volatile(a as usize as *mut u16, v) }
+        unsafe { core::ptr::write_volatile(a as usize as *mut u16, crate::be::Be::be(v)) }
     }
     pub fn r32(a: u32) -> u32 {
         crate::hw::r32(a)

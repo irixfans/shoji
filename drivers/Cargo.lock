@@ -303,6 +303,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohci"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "usb",
+]
+
+[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -437,6 +445,29 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "usb"
+version = "0.0.0"
+
+[[package]]
+name = "usbhid"
+version = "0.0.0"
+dependencies = [
+ "usb",
+]
+
+[[package]]
+name = "usbohci"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "nt-mem",
+ "ohci",
+ "ps2port",
+ "usb",
+ "usbhid",
+]
 
 [[package]]
 name = "wd33c93"

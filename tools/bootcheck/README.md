@@ -3,14 +3,14 @@
 Boot checks stand in for golden transcripts. A check file in `checks/` names a machine's boot and what
 must be true of it: marker lines the serial console shows in order, and the SHA-256 of a pixel crop
 of each named screenshot (the Logon Information dialog, the taskbar's Start button). The crops avoid
-anything that changes between runs: clocks, the pointer, the dialogs that follow first logon.
+anything that changes between runs: clocks, the pointer, the dialogs that follow first logon, the hand animated in the Begin Logon box.
 
 | Check | Machine | Emulator |
 |---|---|---|
 | `origin200-desktop` | Origin 200, uniprocessor kernel, a PsiTech RAD4 under `rad4.sys` at 1280 x 1024 x 32 | QEMU |
 | `origin200-mp-desktop` | Origin 200, two processors | QEMU |
-| `origin2000-desktop` | one-node Origin 2000 | QEMU |
-| `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node | QEMU |
+| `origin2000-desktop` | one-node Origin 2000, a PsiTech RAD4-KM in the XIO PCI carrier (PCI bus 1, widget 12) under `rad4.sys` at 1280 x 1024 x 32; `STAGE=ntarc` only | QEMU `sgi-origami` with an earlier change's catalogue slots |
+| `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node, the same display; `STAGE=ntarc` only | QEMU as above |
 | `origin200-setup` | Origin 200 running NT Setup itself, unattended, through the NT ARC stage: the stage starts `setupldr` from the CD, text mode loads our HAL as the OEM HAL and copies the files, the guest restarts twice (GUI mode, then the installed system) and the check logs on to the desktop at 640 x 480 on QEMU's VGA card. The CD copy and the disk come from `tools/ntsetup/prepare`; no `INSTALLED` | QEMU |
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
 | `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
@@ -21,11 +21,13 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `octane-desktop` | Octane with `ioc3kbd.sys` and the DS1687 clock: Ctrl+Alt+Delete and Return reach the desktop | QEMU with an earlier change |
 | `octane2-desktop` | the same on the Octane2 (R12000, 256 MiB of which 255 MiB are given to NT) | QEMU with an earlier change |
 | `origin300-desktop` | Origin 300 on two processors with a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot 2: `ioc3kbd.sys` passes over the IO-8's IOC3 (no PS/2 ports) and takes the card's, Ctrl+Alt+Delete and Return reach the desktop, and the taskbar clock reads the IO-8's calendar | QEMU with an earlier change and the IOC3 card's INTB change (qemu branch `sgi-origami-o300-cadduo`) |
+| `origin300-usb` | Origin 300 on two processors with `usbohci.sys` in the keyboard port driver's place: the IO-8's OpenHCI on PCI bus 1 enumerates QEMU's `usb-kbd` and `usb-mouse` (one of them behind a hub the model adds); Ctrl+Alt+Delete, Enter, a Start button click, the Run box and `winmsd` are all USB input | QEMU with an earlier change as well |
 | `origin200-net` | Origin 200 with `ioc3net.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in a private network namespace (`netns`, no root) whose host side is 192.0.2.1; NT's `ping -n 10` writes to COM1 and the host pings the guest ten times | QEMU |
 | `indy-desktop` | Indy | iris |
 | `indy-restart` | Indy: a native program (`envtest`, in `autochk.exe`'s place) sets a boot variable through the kernel's system-environment calls, Start > Shut Down > Restart brings NT back to logon and the desktop through the PROM's hook, and the program reads the variable again | iris |
 | `o2-ntdll` | O2 under devarc: stock `aic78xx.sys` reads the disk, Win32 starts, stops for want of a display driver | QEMU O2 branches |
 | `o2-net` | O2 with `macenet.sys` in place of the Jazz adapter's driver: TCP/IP at 192.0.2.1, the machine's Ethernet on a tap device in the same kind of private namespace; NT's `ping -n 10` (started from the Run box, output redirected to D: and read back from the disk image) and the host's ten pings both ways, with the packet capture counted | QEMU O2 branches |
+| `o2-prom-desktop` | O2 from the little-endian rebuild of SGI's PROM 4.18 with the NT ARC layer as a segment of its image (`windo2/prom`, `nt-arc`), no separate stage: the PROM starts, autoboots and hands Start System to the layer, which reads the disk through the PROM's SCSI layer. Needs `PROM_UNPACK`, the promkit unpack of the stock image | QEMU O2 branches |
 | `o2-desktop` | O2 under the NT ARC stage (`STAGE=ntarc` only): the stage reads the disk, `gbe.sys` and `macekbd.sys` give the logon dialog and the desktop | QEMU O2 branches |
 
 - `BOOT_SCREEN="S1 S2 ..." boot CHECK` also takes a screendump of the HAL's boot text at each of those seconds (`boot-S.ppm`; `.png` on the Indy), for
@@ -33,7 +35,7 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   bug-checks when the video driver has taken the display (the Origin's 15 s of clock ticks after, so a mode set has happened), which shows the blue STOP screen; the check then fails, as it should.
   `DISPLAY_MODE="1024 768 32 60"` starts `rad4.sys` in another mode.
 - The desktop checks of every machine with a keyboard (`origin200-desktop`, `origin200-mp-desktop`, `origin2000-desktop`,
-  `origin2000-mp2-desktop`, `origin300-desktop`, `octane-desktop`, `octane2-desktop`, `indy-desktop`, `o2-desktop`) end with a proof stage: after the desktop, Ctrl+Esc and R open the Run
+  `origin2000-mp2-desktop`, `origin300-desktop`, `octane-desktop`, `octane2-desktop`, `indy-desktop`, `o2-desktop`, `o2-prom-desktop`) end with a proof stage: after the desktop, Ctrl+Esc and R open the Run
   box, `control sysdm.cpl` opens System Properties (General tab, with the processor, the HAL's identifier and the memory), and
   `winmsd` opens Windows NT Diagnostics, whose Version and System tabs are saved too. Each step waits for the screen it
   needs (a crop hash of the Run box or a dialog's title bar and tabs, the `[[proof]]` entries of the check file), so a slow host
@@ -71,5 +73,5 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   checksum. A change that only moves code between crates should leave every HAL and driver identical.
 
 Run with `localhost/shoji-kits` as `TOOLCHAIN_IMAGE` and leave `TMPDIR` unset for the container steps,
-which makes wine segfault. QEMU's VGA card (the other Origin checks' display) needs `vgamem_mb=1` to fit a Bridge device window; the RAD4's BAR2 goes through a Hub big window instead. Boots
+which makes wine segfault. QEMU's VGA card (the Origin 200's other checks' display) needs `vgamem_mb=1` to fit a Bridge device window; the RAD4's BAR2 goes through a Hub big window instead. Boots
 recorded from main are in `docs/notebooks/shared/bootcheck/`.

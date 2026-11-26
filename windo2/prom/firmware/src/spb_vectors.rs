@@ -112,7 +112,7 @@ pub extern "C" fn adapter_count_stub() -> u32 {
 /// One 16-bit store to uncached memory.
 #[cfg(target_arch = "mips")]
 fn w16(a: u32, v: u16) {
-    unsafe { core::ptr::write_volatile(a as *mut u16, v) }
+    unsafe { core::ptr::write_volatile(a as *mut u16, crate::be::Be::be(v)) }
 }
 
 /// Copy `n` code addresses from `table` to `to`, ascending, one word each.

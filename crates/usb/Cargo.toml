@@ -1,0 +1,9 @@
+[package]
+name = "usb"
+version = "0.0.0"
+edition = "2021"
+description = "USB core for the NT 4.0 drivers: descriptors, standard and hub requests, enumeration of the root hub and external hubs over a host controller trait"
+
+[features]
+# A simulated topology (std) that host controller crates test against.
+sim = []

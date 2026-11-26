@@ -434,7 +434,7 @@ mod target {
         for i in 0..count {
             let entry = TILE_LIST_VIRT + (first + i) * 2;
             let page = (TILE_FIRST >> 16) + first + i;
-            unsafe { core::ptr::write_volatile(entry as *mut u16, page as u16) };
+            unsafe { core::ptr::write_volatile(entry as *mut u16, crate::be::Be::be(page as u16)) };
         }
     }
 
@@ -693,6 +693,19 @@ mod target {
         }
     }
 
+    /// The display bring-up of `display_init` for a console that is not the display, which the NT ARC layer asks for.
+    #[cfg(feature = "nt-arc")]
+    pub fn bring_up_display() {
+        gbe_quiesce();
+        select_monitor_timing();
+        reset_rendering_engine();
+        load_gamma_ramp();
+        freeze_or_quiesce();
+        build_framebuffer_tables();
+        program_timing_and_dma();
+        finish_bringup();
+    }
+
     // The drawing operations the console driver calls through its table. Each takes the rendering
     // engine's base as its first argument and waits for room in the engine's queue before writing.
 
@@ -829,7 +842,7 @@ mod target {
         w32(base + RE_PLANE_MASK_B, RE_MASK_ALL);
         w32(base + RE_PRIM_MODE, RE_PRIM_MODE_E);
         let pair = |x: i32, y: i32| ((x as u32) << 16) | y as u32;
-        let half = |at: u32| u32::from(unsafe { core::ptr::read(at as usize as *const u16) });
+        let half = |at: u32| u32::from(crate::be::Be::be(unsafe { core::ptr::read(at as usize as *const u16) }));
         if width < 0x11 {
             while rows > 0 {
                 w32(base + RE_STIPPLE_MODE, RE_STIPPLE_ON);
@@ -995,7 +1008,15 @@ mod target {
 
     /// The address of the operations table, as stock's probe stores it for the display driver.
     pub fn display_ops_table() -> u32 {
-        OPS_TABLE.0.as_ptr() as usize as u32
+        if !crate::be::LE_MIPS {
+            return OPS_TABLE.0.as_ptr() as usize as u32;
+        }
+        // The terminal reads the table through the bus accessors, so it must hold big-endian words.
+        static OPS_BE: Global<[u32; 10]> = Global::new([0; 10]);
+        for (i, f) in OPS_TABLE.0.iter().enumerate() {
+            OPS_BE.get()[i] = crate::be::Be::be(*f as usize as u32);
+        }
+        OPS_BE.as_ptr() as usize as u32
     }
 }
 

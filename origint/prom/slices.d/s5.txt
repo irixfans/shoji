@@ -1,0 +1,29 @@
+Slice 5: from the DONE after "Discovering NUMAlink connectivity" to the line "Checking partitioning information", on QEMU origin200 with one processor.
+
+Inputs
+  PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
+  QEMU            sgi-origami e5dd758b28e, build-fast
+  Launcher         the pc-trace dev mode of an earlier change (head fa2f2fdb537) merged onto main c96aec7cf14 (merge ef5522db110),
+                  in a private worktree; the plugin built from that tree against the QEMU tree's plugin header
+  Stop text       'Checking partitioning information' (s5.env): the console prints "Found 1 objects (1 hubs, 0 routers) in 22 usec",
+                  "Waiting for peers to complete discovery", "No other nodes present; becoming global master", "Global master is
+                  /hw/module/0/slot/MotherBoard", "Testing/Initializing all memory" and then the stop line. The line's own dots,
+                  DONE and "No other nodes present; becoming partition master" come after the stop.
+  Cap             60,000,000 records; the stop fires at record 23,316,881
+
+Stock captures (two runs with the same settings, byte compared; no RAM stores)
+  stock-a, stock-b  trace.jsonl identical (cmp exit 0), sha256 5e54f7fdece09505..., 3,845,066,668 bytes
+  records           23,316,881; 907,855,273 instructions
+  The same QEMU and plugin reproduce the earlier captures: slice 2 bf6b922f..., slice 3 b02ef546..., slice 4 cea18d07...
+
+Coverage (executed.d/s5.txt, cumulative from reset)
+  4,849 blocks; 377 functions executed, 30 more than slice 4 has (python3 -I tools/modmap.py --unrebuilt s5 lists the ones not rebuilt).
+  The start-up sequence at 0x514c4 runs 3,852 of its 8,660 bytes in this slice (1,144 in slice 4) and ends inside 0x4b438.
+
+Trials (RAM=0)
+  the hybrid with 0x514c4 rebuilt (pk_y), pre_copy.txt as slice 4 left it
+    diverges at request 5,831,351: 0x57474 runs for the first time after the copy, and pre_copy.txt had put it in the flash tail
+    above the copy end, so the RAM copy held zeros there and the PROM took an exception into its reset path
+    (tools/precopy.py over the slice-5 capture takes ten functions out of the pre-copy list, 0x57474 among them)
+  the same with pre_copy.txt from the slice-5 capture
+    requests: identical, 10,136,588; console: identical, 699 bytes (see the notebook entry for the final tree)

@@ -130,7 +130,14 @@ pub fn atoi_hex_or_dec(s: u32) -> u32 {
 
 #[inline(never)]
 pub fn add_child(parent: u32, component: u32, data: u32) -> u32 {
-    crate::config_tree_core::AddChild(parent, component, data)
+    if !cfg!(target_endian = "little") {
+        return crate::config_tree_core::AddChild(parent, component, data);
+    }
+    let mut words = [0u32; 9];
+    for (i, w) in words.iter_mut().enumerate() {
+        *w = unsafe { (component as usize as *const u32).add(i).read() };
+    }
+    crate::config_tree_core::add_words_child(parent, words, data)
 }
 
 #[inline(never)]

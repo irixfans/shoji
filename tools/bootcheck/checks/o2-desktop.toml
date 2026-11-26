@@ -113,6 +113,13 @@ proof = true
 crop = [430, 280, 46, 17]
 sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
 
+# the HAL's name
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [430, 298, 80, 17]
+sha256 = "f41cf73e803470416d0ece803cdbef899a197210c68e2a8b3db677e0053a1af3"
+
 # the first processor
 [[screen]]
 shot = "winmsd-system"

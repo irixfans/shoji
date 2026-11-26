@@ -37,16 +37,20 @@ impl Line {
     }
 }
 
+/// The HAL's name on this board: the banner's first words, and the name winmsd shows.
+pub fn name(board: Board) -> &'static str {
+    match board {
+        Board::Indy => "Windy HAL (IP24 Indy)",
+        Board::Indigo2 => "Windy HAL (IP22 Indigo2)",
+    }
+}
+
 pub fn format(i: &Info) -> Line {
     let mut l = Line::new();
-    let board = match i.board {
-        Board::Indy => "IP24 Indy",
-        Board::Indigo2 => "IP22 Indigo2",
-    };
     let _ = write!(
         l,
-        "Windy HAL ({board}): MC rev {}, IOC {}.{}, {}, Count {} Hz",
-        i.mc_rev, i.ioc_chip_rev, i.ioc_board_rev, i.cpu, i.count_hz
+        "{}: MC rev {}, IOC {}.{}, {}, Count {} Hz",
+        name(i.board), i.mc_rev, i.ioc_chip_rev, i.ioc_board_rev, i.cpu, i.count_hz
     );
     if let Some(hz) = i.disagrees {
         let _ = write!(l, " (MC counter says {hz} Hz)");

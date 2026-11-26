@@ -13,6 +13,11 @@ name = "firmware"
 path = "src/main.rs"
 test = false
 
+[dependencies]
+ntarc = { path = "../../../crates/ntarc", default-features = false, optional = true }
+
 [features]
+# The NT ARC layer: Start System first offers the boot to the flash segment `ntarc` (build the layer with ntarc/build.sh o2prom).
+nt-arc = ["dep:ntarc"]
 # Keeps every routine of the Adaptec driver and of the second platform-file copy a symbol, so the comparisons can enter each one.
 fixture = []

@@ -1,5 +1,7 @@
 //! Target-only pieces every HAL image needs: the processor control region's address, the
-//! kernel's `KeBugCheckEx`, a by-value `LARGE_INTEGER` and the stub macro.
+//! kernel's `KeBugCheckEx` and `IoReportHalResourceUsage`, a by-value `LARGE_INTEGER` and the stub macro.
+
+use core::ffi::c_void;
 
 /// The processor control region sits at a fixed address.
 pub const PCR_BASE: usize = 0xffff_f000;
@@ -7,6 +9,27 @@ pub const IRQL_HIGH: u8 = 8;
 
 extern "C" {
     pub fn KeBugCheckEx(code: u32, a: u32, b: u32, c: u32, d: u32);
+    pub fn IoReportHalResourceUsage(name: *mut UnicodeString, raw: *mut c_void, translated: *mut c_void, size: u32);
+}
+
+/// The DDK's UNICODE_STRING, for the HAL's name.
+#[repr(C)]
+pub struct UnicodeString {
+    pub length: u16,
+    pub maximum_length: u16,
+    pub buffer: *mut u16,
+}
+
+/// Creates `RESOURCEMAP\Hardware Abstraction Layer\<name>`, which winmsd's System tab reads the
+/// HAL's name from. The lists are empty: the HAL does not report its resources yet.
+pub unsafe fn report_hal_name(name: &str) {
+    let mut units = [0u16; 64];
+    let n = crate::utf16_name(name, &mut units);
+    let mut hal = UnicodeString { length: (2 * n) as u16, maximum_length: (2 * units.len()) as u16, buffer: units.as_mut_ptr() };
+    // A CM_RESOURCE_LIST with no full descriptors: its Count, 0.
+    let mut empty = [0u32; 1];
+    let list = empty.as_mut_ptr() as *mut c_void;
+    IoReportHalResourceUsage(&mut hal, list, list, 4);
 }
 
 /// Stops the machine. The kernel's `KeBugCheckEx` does not say it never returns.

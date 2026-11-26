@@ -32,19 +32,19 @@ unsafe extern "C" {
 
 // Offsets in the flash context, SGI's own layout (the first 104 bytes are copied whole). The two
 // banks are the log's two sectors: entries start 0x100 into each, and `CTX_POS` is the read cursor.
-const CTX_BASE: u64 = 0;
-const CTX_WIDTH: u64 = 8;
-const CTX_SCRAMBLED: u64 = 88;
-const CTX_SECTOR: u64 = 104;
-const CTX_STAMP: u64 = 108;
-const CTX_FLAG: u64 = 112;
-const CTX_BANK0_LO: u64 = 116;
-const CTX_BANK0_HI: u64 = 120;
-const CTX_BANK1_LO: u64 = 124;
-const CTX_BANK1_HI: u64 = 128;
-const CTX_POS: u64 = 132;
-const CTX_HEADER: u64 = 136;
-const CTX_SIZE: u64 = 104;
+pub(crate) const CTX_BASE: u64 = 0;
+pub(crate) const CTX_WIDTH: u64 = 8;
+pub(crate) const CTX_SCRAMBLED: u64 = 88;
+pub(crate) const CTX_SECTOR: u64 = 104;
+pub(crate) const CTX_STAMP: u64 = 108;
+pub(crate) const CTX_FLAG: u64 = 112;
+pub(crate) const CTX_BANK0_LO: u64 = 116;
+pub(crate) const CTX_BANK0_HI: u64 = 120;
+pub(crate) const CTX_BANK1_LO: u64 = 124;
+pub(crate) const CTX_BANK1_HI: u64 = 128;
+pub(crate) const CTX_POS: u64 = 132;
+pub(crate) const CTX_HEADER: u64 = 136;
+pub(crate) const CTX_SIZE: u64 = 104;
 
 /// "PLOG", the magic word at +16 of each sector header; the sequence number is at +24.
 const PLOG_MAGIC: u32 = 0x504c_4f47;

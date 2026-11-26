@@ -37,6 +37,7 @@ const IRP_MJ_CLOSE: usize = 2;
 const IRP_MJ_DEVICE_CONTROL: usize = 14;
 const IRP_MJ_INTERNAL_DEVICE_CONTROL: usize = 15;
 const IRP_MJ_CLEANUP: usize = 18;
+const IRP_MJ_SHUTDOWN: usize = 16;
 const DO_BUFFERED_IO: u32 = 4;
 const FILE_DEVICE_8042_PORT: u32 = 0x27;
 
@@ -170,6 +171,7 @@ fn g() -> &'static mut Globals {
 extern "C" {
     fn IoCreateDevice(driver: *mut c_void, ext: u32, name: *const UnicodeString, ty: u32, chars: u32, excl: u8, out: *mut *mut c_void) -> NtStatus;
     fn IofCompleteRequest(irp: *mut c_void, boost: i8);
+    fn IoRegisterShutdownNotification(dev: *mut c_void) -> NtStatus;
     fn RtlInitUnicodeString(dst: *mut UnicodeString, src: *const u16);
     fn RtlWriteRegistryValue(rel: u32, path: *const u16, name: *const u16, ty: u32, data: *const c_void, len: u32) -> NtStatus;
     fn KeInitializeDpc(dpc: *mut c_void, routine: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void), ctx: *mut c_void);
@@ -252,10 +254,36 @@ const MOU_PORT: usize = 1;
 pub trait Chip {
     /// The driver's name, which prefixes its console lines.
     const NAME: &'static str;
+    /// False for a chip whose devices are not PS/2 (USB): no device reset at start-up, and the
+    /// poll takes [`Chip::events`] instead of [`Chip::recv`].
+    const PS2: bool = true;
+    /// True for a chip that must be stopped before the machine restarts ([`Chip::shutdown`]).
+    const SHUTDOWN: bool = false;
     unsafe fn map() -> NtStatus;
-    unsafe fn send(port: usize, byte: u8);
+    unsafe fn send(_port: usize, _byte: u8) {}
     /// The bytes a port has received, oldest first, up to eight.
-    unsafe fn recv(port: usize) -> ([u8; 8], usize);
+    unsafe fn recv(_port: usize) -> ([u8; 8], usize) {
+        ([0; 8], 0)
+    }
+    /// Key and pointer events a non-PS/2 chip has collected, oldest first.
+    unsafe fn events(_key: &mut dyn FnMut(Key), _mouse: &mut dyn FnMut(Pointer)) {}
+    unsafe fn shutdown() {}
+}
+
+/// A key event as the keyboard class driver wants it: scan code set 1, the 0xe0 prefix as a flag.
+#[derive(Clone, Copy)]
+pub struct Key {
+    pub code: u8,
+    pub extended: bool,
+    pub released: bool,
+}
+
+/// Relative pointer movement, y positive down, and the buttons now down (bit 0 left, 1 right, 2 middle).
+#[derive(Clone, Copy)]
+pub struct Pointer {
+    pub buttons: u8,
+    pub dx: i32,
+    pub dy: i32,
 }
 
 /// Sends a command byte to a port and collects its replies for about `ms` milliseconds.
@@ -293,6 +321,17 @@ struct MouseState {
     buttons: u8,
 }
 
+/// The class driver's button transition flags for the buttons in `changed`, given those now down.
+fn button_flags(changed: u8, now: u8) -> u16 {
+    let mut bf = 0u16;
+    for (bit, down, up) in [(1u8, 1u16, 2u16), (2, 4, 8), (4, 0x10, 0x20)] {
+        if changed & bit != 0 {
+            bf |= if now & bit != 0 { down } else { up };
+        }
+    }
+    bf
+}
+
 type KeyService = unsafe extern "C" fn(*mut c_void, *mut KeyData, *mut KeyData, *mut u32);
 type MouseService = unsafe extern "C" fn(*mut c_void, *mut MouseData, *mut MouseData, *mut u32);
 
@@ -305,6 +344,30 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
     let (c, k) = C::recv(KBD_PORT);
     let mut keys = [KeyData { unit: 0, make: 0, flags: 0, reserved: 0, extra: 0 }; 24];
     let mut nk = 0;
+    let mut moves = [MouseData { unit: 0, flags: 0, button_flags: 0, button_data: 0, raw_buttons: 0, x: 0, y: 0, extra: 0 }; 8];
+    let mut nm = 0;
+    if !C::PS2 {
+        C::events(
+            &mut |e| {
+                if nk < keys.len() {
+                    keys[nk].make = e.code as u16;
+                    keys[nk].flags = if e.released { KEY_BREAK } else { 0 } | if e.extended { KEY_E0 } else { 0 };
+                    nk += 1;
+                }
+            },
+            &mut |e| {
+                if nm < moves.len() {
+                    let ms = &mut g().mouse;
+                    moves[nm].button_flags = button_flags(e.buttons ^ ms.buttons, e.buttons);
+                    moves[nm].raw_buttons = e.buttons as u32;
+                    moves[nm].x = e.dx;
+                    moves[nm].y = e.dy;
+                    ms.buttons = e.buttons;
+                    nm += 1;
+                }
+            },
+        );
+    }
     let t = g().translator.get_or_insert_with(ps2::Translator::new);
     for &b in unsafe { c.get_unchecked(..k) } {
         let out = t.feed(b);
@@ -336,8 +399,6 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
     }
     // mouse: three-byte packets
     let (c, k) = C::recv(MOU_PORT);
-    let mut moves = [MouseData { unit: 0, flags: 0, button_flags: 0, button_data: 0, raw_buttons: 0, x: 0, y: 0, extra: 0 }; 8];
-    let mut nm = 0;
     let ms = &mut g().mouse;
     for &b in unsafe { c.get_unchecked(..k) } {
         if ms.n == 0 && b & 0x08 == 0 {
@@ -354,13 +415,7 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
         let dx = ms.bytes[1] as i32 - if h & 0x10 != 0 { 256 } else { 0 };
         let dy = ms.bytes[2] as i32 - if h & 0x20 != 0 { 256 } else { 0 };
         let now = h & 7;
-        let changed = now ^ ms.buttons;
-        let mut bf = 0u16;
-        for (bit, down, up) in [(1u8, 1u16, 2u16), (2, 4, 8), (4, 0x10, 0x20)] {
-            if changed & bit != 0 {
-                bf |= if now & bit != 0 { down } else { up };
-            }
-        }
+        let bf = button_flags(now ^ ms.buttons, now);
         ms.buttons = now;
         if nm < moves.len() {
             moves[nm].button_flags = bf;
@@ -386,6 +441,11 @@ unsafe fn complete(irp: *mut c_void, status: NtStatus, info: u32) -> NtStatus {
     *p.add(IRP_INFORMATION).cast::<u32>() = info;
     IofCompleteRequest(irp, 0);
     status
+}
+
+unsafe extern "C" fn dispatch_shutdown<C: Chip>(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    C::shutdown();
+    complete(irp, SUCCESS, 0)
 }
 
 unsafe extern "C" fn dispatch_open_close(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
@@ -497,7 +557,9 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     if st != SUCCESS {
         return st;
     }
-    init_devices::<C>();
+    if C::PS2 {
+        init_devices::<C>();
+    }
 
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_open_close as *const () as usize;
@@ -505,12 +567,18 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     *mf.add(IRP_MJ_CLEANUP) = dispatch_open_close as *const () as usize;
     *mf.add(IRP_MJ_DEVICE_CONTROL) = dispatch_control as *const () as usize;
     *mf.add(IRP_MJ_INTERNAL_DEVICE_CONTROL) = dispatch_control as *const () as usize;
+    if C::SHUTDOWN {
+        *mf.add(IRP_MJ_SHUTDOWN) = dispatch_shutdown::<C> as *const () as usize;
+    }
 
     g().kbd_dev = make_device(driver, wstr!("\\Device\\KeyboardPort0"), false);
     g().mou_dev = make_device(driver, wstr!("\\Device\\PointerPort0"), true);
     if g().kbd_dev.is_null() || g().mou_dev.is_null() {
         say(C::NAME, "cannot create the port devices");
         return UNSUCCESSFUL;
+    }
+    if C::SHUTDOWN {
+        IoRegisterShutdownNotification(g().kbd_dev);
     }
     device_map(wstr!("KeyboardPort"), wstr!("\\Device\\KeyboardPort0"));
     device_map(wstr!("PointerPort"), wstr!("\\Device\\PointerPort0"));

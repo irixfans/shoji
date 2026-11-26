@@ -28,19 +28,19 @@ mod target {
         u32::from(unsafe { read_volatile(a as *const u8) })
     }
     pub fn r16(a: u32) -> u32 {
-        u32::from(unsafe { read_volatile(a as *const u16) })
+        u32::from(crate::be::Be::be(unsafe { read_volatile(a as *const u16) }))
     }
     pub fn r32(a: u32) -> u32 {
-        unsafe { read_volatile(a as *const u32) }
+        crate::be::Be::be(unsafe { read_volatile(a as *const u32) })
     }
     pub fn w8(a: u32, v: u32) {
         unsafe { write_volatile(a as *mut u8, v as u8) }
     }
     pub fn w16(a: u32, v: u32) {
-        unsafe { write_volatile(a as *mut u16, v as u16) }
+        unsafe { write_volatile(a as *mut u16, crate::be::Be::be(v as u16)) }
     }
     pub fn w32(a: u32, v: u32) {
-        unsafe { write_volatile(a as *mut u32, v) }
+        unsafe { write_volatile(a as *mut u32, crate::be::Be::be(v)) }
     }
 
     /// The address of a firmware variable.

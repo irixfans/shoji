@@ -1,0 +1,16 @@
+[package]
+name = "usbohci"
+version = "0.0.0"
+edition = "2021"
+description = "usbohci.sys: OpenHCI USB host controller driver with the USB core, hubs and HID boot keyboard and mouse, presented to kbdclass.sys and mouclass.sys as a port driver"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ohci = { path = "../../crates/ohci" }
+ps2port = { path = "../ps2port" }
+usb = { path = "../../crates/usb" }
+usbhid = { path = "../../crates/usbhid" }

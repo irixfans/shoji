@@ -5,7 +5,7 @@ use super::device::{OnDevice, Pen, Screen, HANDLE, OPS};
 use super::mem::*;
 use super::backdrop::*;
 use super::text::{draw_text, LABEL_X, LABEL_Y};
-use super::widgets::{gui_toolkit_fn_03d148, list_head, LIST};
+use super::widgets::{gui_toolkit_fn_03d148, list_head};
 use crate::console_open::CONSOLE_DISPLAY;
 use crate::menu_loop::CONSOLE_MENU_MODE;
 
@@ -63,8 +63,8 @@ pub fn gui_toolkit_fn_03caa0(device: u32) -> u32 {
     let d = *CONSOLE_DISPLAY.get();
     *OPS.get() = ld(d + DEVICE_OPS);
     *HANDLE.get() = ld(d + DEVICE_HANDLE);
-    LIST.get().next = list_head();
-    LIST.get().prev = list_head();
+    super::widgets::set_list_next(list_head());
+    super::widgets::set_list_prev(list_head());
     *LABEL_X.get() = 0;
     *LABEL_Y.get() = 0;
     let var = crate::env_core::getenv(SGILOGO_VAR.as_ptr());

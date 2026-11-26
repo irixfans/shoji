@@ -5,6 +5,8 @@
 #          origin300-stop7b (the Origin 300: the kernel banner and STOP 0x7B with ql10wnt switched off)
 #          origin300-logon (the Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card; needs QEMU an earlier change)
 #          origin300-mp-logon (the same on two processors, with ioc3kbd.sys and ioc3ser.sys finding the IOC3 on PCI bus 1; the IO-8 has no PS/2 ports)
+#          origin300-usb (the Origin 300's own input: usbohci.sys finds the IO-8's OpenHCI controller on PCI bus 1, and QEMU's usb-kbd and
+#          usb-mouse log on and click Next Tip, then System Properties and winmsd open; needs QEMU an earlier change)
 #          octane-stop7b (the Octane under QEMU's emulator-only bank wrap: the kernel banner and STOP 0x7B with ql10wnt switched off)
 #          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
@@ -22,6 +24,8 @@
 #          o2-ntdll (the O2 under devarc with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
 #          it ends at STOP c0000143)
 #          o2-desktop (the O2 with gbe.sys and macekbd.sys, to the desktop; STAGE=ntarc only)
+#          o2-prom-desktop (the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its image, on the
+#          R5000 module: no separate ARC stage; needs PROM_UNPACK)
 #          o2-net (the O2 with macenet.sys in place of the Jazz adapter's driver, on a tap device in a private network namespace:
 #          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; STAGE=ntarc only)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
@@ -43,6 +47,8 @@
 #            Windows NT Diagnostics opened by keys after the desktop, a screen of each (see README.md)
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
+#   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
+#                the rebuilt PROM's graphical console copies at build time
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 # Runs the existing launchers (origint/guest/bigdisk.sh, devarc/build.sh, devarc/run-qemu.py, windy/run-iris.sh)
 # in the toolchain image where they need it. Leave TMPDIR unset for them: it makes wine segfault.
@@ -83,13 +89,17 @@ if [ $check = origin200-setup ]; then
   exit
 fi
 
+# the Origin 2000's display: a RAD4-KM in the PCI carrier in XIO slot 2 (PsiTech's own Origin 2000 card; ruling 7 and 8)
+o2k_rad4km="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
+# Wired after the HAL's entries: the Bridge's small window and BAR2 share one entry; a carrier's Bridge adds a second
+wired=5
 secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features="" serial="" display="" desktop=""
 case $check in
 origin200-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
 origin200-mp-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
-origin2000-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"
+origin2000-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
-origin2000-mp2-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"
+origin2000-mp2-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
 origin200-net) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
 origin200-serial) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=1 secs=740 ;;
@@ -101,6 +111,8 @@ octane-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 de
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
 octane2-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
+origin300-usb) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} display=1 usb=1 mp=1
+  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse -rtc base=2026-11-25T11:30:00,clock=vm" ;;
 origin300-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1
   qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
 origin300-mp-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1 kbd=1 mp=1
@@ -112,6 +124,7 @@ origin300-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} 
 indy-desktop|indy-restart) port=windy features=",newport" ;;
 o2-ntdll) port=windo2 ;;
 o2-desktop) port=windo2 ;;
+o2-prom-desktop) port=windo2 ;;
 o2-net) port=windo2 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
@@ -134,8 +147,26 @@ board=ip27; [ $port = windy ] && board=ip22; [ $port = windo2 ] && board=o2; [ $
 cp "$hal" "$out/hal.dll"
 stage=${STAGE:-devarc}
 [ $port = ip35 ] || [ $port = ip30 ] && stage=ntarc
-case $check in o2-desktop|o2-net) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
-if [ $stage = ntarc ]; then
+[ $check = o2-prom-desktop ] && stage=prom
+case $check in o2-desktop|o2-net|origin2000-desktop|origin2000-mp2-desktop) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
+if [ $stage = prom ]; then
+  # the O2 PROM rebuilt little-endian, with the NT ARC layer as a segment of its image (nt-arc build option)
+  : "${PROM_UNPACK:?}"
+  mkdir -p "$out/prom"
+  for crate in sloader post1 firmware; do
+    env -u TMPDIR SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin sh "$repo/windo2/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
+      $([ $crate = firmware ] && echo nt-arc) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
+  done
+  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2prom /o/ntarc >"$out/ntarc-build.log" 2>&1 \
+    || { tail -20 "$out/ntarc-build.log"; exit 1; }
+  # NT's boot variables are seeded, so the first start does not rewrite the flash env segment; the console is the serial line
+  python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+    --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
+    --append ntarc="$out/ntarc/flash-o2prom.bin" --env console=d --env AutoLoad=Yes --env monitor=l \
+    --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)' --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' \
+    --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)' --env 'OSLoadFilename=\WINNT' --env OSLoadOptions= >"$out/pack.log" 2>&1 \
+    || { tail -5 "$out/pack.log"; exit 1; }
+elif [ $stage = ntarc ]; then
   [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
   nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; esac
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh $board /o/ntarc >"$out/ntarc-build.log" 2>&1 \
@@ -151,7 +182,11 @@ fi
 if [ $port = ip35 ] && [ -n "${display:-}" ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$out/"
-  if [ -n "${kbd:-}" ]; then
+  if [ -n "${usb:-}" ]; then
+    # usbohci.sys takes i8042prt.sys's place and finds the IO-8's OpenHCI controller on PCI bus 1; the keyboard and mouse are USB
+    disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/usbohci.sys SERIAL_SYS=/o/ioc3ser.sys "DISABLE_SERVICES=Ncr53c9x")
+    cp "$BUILD/drivers/usbohci.sys" "$BUILD/drivers/ioc3ser.sys" "$out/"
+  elif [ -n "${kbd:-}" ]; then
     # the IOC3 is on PCI bus 1, found by ioc3kbd.sys in i8042prt.sys's place and by ioc3ser.sys in serial.sys's
     disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys SERIAL_SYS=/o/ioc3ser.sys "DISABLE_SERVICES=Ncr53c9x")
     cp "$BUILD/drivers/ioc3kbd.sys" "$BUILD/drivers/ioc3ser.sys" "$out/"
@@ -195,7 +230,7 @@ elif [ $port = origint ]; then
   fi
 elif [ $port = windo2 ]; then
   disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
-  if [ $check = o2-desktop ] || [ $check = o2-net ]; then
+  if [ $check = o2-desktop ] || [ $check = o2-net ] || [ $check = o2-prom-desktop ]; then
     # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off
     disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS DISPLAY_SYS=/o/gbe.sys "DISPLAY_MODE=1024 768 8 60" KBD_SYS=/o/macekbd.sys DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
     cp "$BUILD/drivers/gbe.sys" "$BUILD/drivers/macekbd.sys" "$out/"
@@ -238,7 +273,7 @@ if [ $port = windo2 ]; then
     "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
   else
-  if [ $check = o2-desktop ]; then
+  if [ $check = o2-desktop ] || [ $check = o2-prom-desktop ]; then
     # each step waits for the screen it needs (see the Origin checks below); SECS only caps the run
     secs=${SECS:-900}
     gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
@@ -249,11 +284,27 @@ if [ $port = windo2 ]; then
     export DEVARC_STOP_AFTER=5
     proof_stage
   fi
+  flash=$out/devarc/flash-o2.bin
+  [ $stage = prom ] && flash=$out/prom.bin
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
-  DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" \
-    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/devarc/flash-o2.bin" \
-    "$([ $stage = ntarc ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
+  DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 ${BOOT_QEMU_EXTRA:-}" \
+    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" \
+    "$([ $stage != devarc ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
   fi
+elif [ $port = ip35 ] && [ -n "${usb:-}" ]; then
+  # Ctrl+Alt+Delete and Enter log on, all typed on the USB keyboard. The USB mouse is slammed into the bottom left corner and
+  # moved onto the Welcome box's Next Tip button, which it clicks; the proof stage takes over. The guest clock is fixed to
+  # mid-day: in the host's midnight hour NT opened an Invalid System Time box here (see the ip35 notebook).
+  gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
+  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
+  keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+  # measured on QEMU's usb-mouse: 285 counts right and 157 up from the corner put the pointer on Next Tip (NT's acceleration, inferred)
+  seq="5@$(gate desktop):mouse_move -3000 3000|3:mouse_move 285 0|2:mouse_move 0 -157|2:mouse_button 1|1:mouse_button 0|3:screendump $out/next-tip.ppm"
+  shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot next-tip=$out/next-tip.ppm"
+  proof_stage
+  DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_SEQ=$seq DEVARC_STOP_AFTER=2 \
+    DEVARC_QEMU_ARGS="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 ${qemu_extra:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs
 elif [ $port = ip35 ]; then
   # the Origin 300 reads its disk through an ISP1040 option card in head E's first slot
   isp_args="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0"
@@ -296,11 +347,12 @@ elif [ $port = origint ]; then
   if [ -n "${TLB_TRACE:-}" ]; then
     rm -f "$out/tlb.fifo"; mkfifo "$out/tlb.fifo"
     # tlb-low.log: indices below 8. tlb-user-device.log: valid entries mapping a user address (below 2 GiB) to a page of the
-    # Bridge small window (physical 0x08000000 to 0x08ffffff, page frame 0x8000 to 0x8fff) or to memory marked as a device (bit 35).
+    # Bridge small window (physical 0x08000000 to 0x08ffffff, page frame 0x8000 to 0x8fff), a carrier's (0x0c000000 to 0x0cffffff),
+    # a Hub big window (0x40000000 to 0xffffffff) or to memory marked as a device (bit 35).
     gawk '$5 <= 7 { print > lows; fflush(lows) }
       { hi = strtonum($7); if (hi < 2147483648) for (i = 9; i <= 11; i += 2) {
           lo = and(strtonum($i), 0x3fffffff); pfn = rshift(lo, 6)
-          if (and(lo, 2) && ((pfn >= 0x8000 && pfn < 0x9000) || pfn >= 0x800000)) { print > users; fflush(users); break } } }' \
+          if (and(lo, 2) && ((pfn >= 0x8000 && pfn < 0x9000) || (pfn >= 0xc000 && pfn < 0xd000) || (pfn >= 0x40000 && pfn < 0x100000) || pfn >= 0x800000)) { print > users; fflush(users); break } } }' \
       lows="$out/tlb-low.log" users="$out/tlb-user-device.log" "$out/tlb.fifo" &
     : >"$out/tlb-user-device.log"
     qemu_extra="$qemu_extra -D $out/tlb.fifo -trace enable=mips_tlb_write"
@@ -357,5 +409,5 @@ fi
 "$here/bootcheck" verify "$here/checks/$check.toml" --log "$out/serial.log" $shotargs
 if [ -n "${TLB_TRACE:-}" ] && [ $port = origint ]; then
   wait
-  "$here/bootcheck" tlb "$out/tlb-low.log" --wired "${TLB_WIRED:-5}" --user-device "$out/tlb-user-device.log"
+  "$here/bootcheck" tlb "$out/tlb-low.log" --wired "${TLB_WIRED:-$wired}" --user-device "$out/tlb-user-device.log"
 fi

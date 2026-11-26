@@ -56,8 +56,11 @@ pub struct State {
     windows: Windows,
     /// The wired small window once phase 1 has reserved its virtual range.
     small: Option<SmallWindow>,
-    /// A BAR too big for a device window, placed by phase 1 and mapped by the odd page of the wired pair.
+    /// A BAR too big for a device window, placed by phase 1 and mapped by a wired page of its own, and the PCI bus it is on.
     big: Option<pci::Big>,
+    big_bus: u32,
+    /// PCI bus 1, the Origin 2000's PCI carrier, when the platform has one.
+    carrier: Option<CarrierBus>,
     pub enables: irq::Enables,
     pub clock: clock::Clock,
     /// The second processor's own Count/Compare clock and IPI mask.
@@ -79,6 +82,16 @@ pub struct State {
     screen: Option<Screen>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
+}
+
+/// The carrier's Bridge as a PCI bus of its own: device windows and BAR packers are per Bridge.
+struct CarrierBus {
+    slots: bridge::pci::Slots,
+    windows: Windows,
+    /// The wired page that maps its small window, once phase 1 has the range.
+    small: Option<SmallWindow>,
+    io_packer: IoPacker,
+    mem_packer: MemPacker,
 }
 
 type Screen = Console<'static, Linear<rad4::display::Framebuffer<Mmio>>>;
@@ -146,10 +159,22 @@ impl wired::Reserve for PtePool {
     }
 }
 
-/// This processor's wired entries; the range must exist.
+/// This processor's wired entries; the range must exist. The pages are the primary Bridge's small window, the carrier's if
+/// there is one, then the big BAR's.
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
-        wired::install(b, sw.va, &[Some(sw.small_window), s.big.map(|g| g.io_page)]);
+        let mut pages = [None; 3];
+        let mut n = 1;
+        pages[0] = Some(sw.small_window);
+        if let Some(c) = s.carrier.as_ref().and_then(|c| c.small) {
+            pages[n] = Some(c.small_window);
+            n += 1;
+        }
+        if let Some(g) = s.big {
+            pages[n] = Some(g.io_page);
+            n += 1;
+        }
+        wired::install(b, sw.va, &pages[..n]);
     }
 }
 
@@ -217,17 +242,31 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // every processor runs phase 1: the first reserves the range, each writes its own entry
         if s.small.is_none() {
             let widget = hub::widget_base(s.platform.bridge_widget);
-            match wired::reserve(&mut PtePool, widget) {
+            // a BAR no device window holds (RAD4's BAR2) goes through a Hub big window and a wired page of its own
+            let slots = s.platform.slots();
+            s.big = at_high(|| pci::plan_big(&mut b, &slots));
+            if s.big.is_none() {
+                if let Some(cs) = s.platform.carrier_slots() {
+                    s.big = at_high(|| pci::plan_big(&mut b, &cs));
+                    s.big_bus = 1;
+                }
+            }
+            trace!("HAL: big BAR {:x?} on bus {}\n", s.big, s.big_bus);
+            let bridges = 1 + s.carrier.is_some() as u32;
+            match wired::reserve_pairs(&mut PtePool, widget, wired::pairs(bridges, s.big.is_some() as u32)) {
                 Some(va) => {
                     s.small = Some(SmallWindow { va, small_window: widget });
+                    if let Some(c) = s.carrier.as_mut() {
+                        let base = bridge::bridge_base(c.slots.widget);
+                        c.small = Some(SmallWindow { va: va + wired::PAGE, small_window: base });
+                    }
+                    if let Some(g) = s.big.as_mut() {
+                        g.va = va + bridges * wired::PAGE;
+                    }
                     trace!("HAL: wired window at {:#x}\n", va);
                 }
                 None => bug_check(HAL_BUGCHECK, init::WHY_NO_WIRED_RANGE, 0, 0, 0),
             }
-            // a BAR no device window holds (RAD4's BAR2) goes through a Hub big window and the pair's odd page
-            let slots = s.platform.slots();
-            s.big = at_high(|| pci::plan_big(&mut b, &slots));
-            trace!("HAL: big BAR {:x?}\n", s.big);
         }
         at_high(|| install_wired(s, &mut b));
         // The second processor's clock and IPI mask wait for `secondary_ready`: its HAL interrupt
@@ -247,6 +286,14 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 windows: ph.windows,
                 small: None,
                 big: None,
+                big_bus: 0,
+                carrier: ph.carrier_windows.zip(ph.platform.carrier_slots()).map(|(windows, slots)| CarrierBus {
+                    slots,
+                    windows,
+                    small: None,
+                    io_packer: IoPacker::new(pci::IO_BASE),
+                    mem_packer: MemPacker::new(),
+                }),
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
                 clock_b: clock::Clock { interval: ph.cal.interval, compare: 0 },
@@ -347,6 +394,7 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
     let info = IoGetConfigurationInformation();
     (*info).AtDiskPrimaryAddressClaimed = TRUE;
     (*info).AtDiskSecondaryAddressClaimed = TRUE;
+    report_hal_name(crate::banner::NAME);
 }
 
 #[no_mangle]
@@ -640,8 +688,18 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
-    let small = s.small;
-    let r = at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, s.big, interface, bus_number, addr, *space));
+    let big = |bus| s.big.filter(|_| s.big_bus == bus);
+    let r = match (interface, bus_number, s.carrier.as_mut()) {
+        // the carrier's Bridge, PCI bus 1: translated as the first bus of its own wired page
+        (5, 1, Some(c)) => {
+            let (small, big) = (c.small, big(1));
+            at_high(|| pci::translate(&mut Mmio, &mut c.windows, small, big, interface, 0, addr, *space))
+        }
+        _ => {
+            let (small, big) = (s.small, big(0));
+            at_high(|| pci::translate(&mut Mmio, &mut s.windows, small, big, interface, bus_number, addr, *space))
+        }
+    };
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
         Some((phys, sp)) => {
@@ -655,14 +713,22 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
 
 const PCI_CONFIGURATION: u32 = 4;
 
-/// Configuration space of PCI bus 0 only: the Bridge has one bus and the other bus data types
-/// (EISA, POS, CMOS) do not exist here.
+/// The slots of PCI bus 0 (the Bridge) and bus 1 (the carrier's Bridge, if the platform has one): a Bridge has one bus and
+/// the other bus data types (EISA, POS, CMOS) do not exist here.
+fn bus_slots(s: &State, bus: u32) -> Option<bridge::pci::Slots> {
+    match bus {
+        0 => Some(s.platform.slots()),
+        1 => s.carrier.as_ref().map(|c| c.slots),
+        _ => None,
+    }
+}
+
 unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, len: u32, write: bool) -> u32 {
-    if ty != PCI_CONFIGURATION || bus != 0 || len == 0 {
+    if ty != PCI_CONFIGURATION || len == 0 {
         return 0;
     }
     let s = st();
-    let p = s.platform.slots();
+    let Some(p) = bus_slots(s, bus) else { return 0 };
     let n = at_high(|| {
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
@@ -670,7 +736,7 @@ unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, 
             pci::config_read(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts_mut(buf as *mut u8, len as usize)) as u32
         }
     });
-    trace!("HAL: bus data {} slot {:#x} off {} len {} -> {}\n", if write { "set" } else { "get" }, slot, offset, len, n);
+    trace!("HAL: bus data {} bus {} slot {:#x} off {} len {} -> {}\n", if write { "set" } else { "get" }, bus, slot, offset, len, n);
     n
 }
 
@@ -706,18 +772,28 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     _registry: *mut c_void, _class: *mut c_void, _driver: *mut c_void, _device: *mut c_void,
     bus_type: u32, bus: u32, slot: u32, resources: *mut *mut c_void,
 ) -> i32 {
-    if bus_type != 5 || bus != 0 {
+    let s = st();
+    if bus_type != 5 || bus_slots(s, bus).is_none() {
         return STATUS_INVALID_PARAMETER;
     }
-    let s = st();
-    let p = s.platform.slots();
-    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, s.big, &mut s.io_packer, &mut s.mem_packer, slot));
+    let big = s.big.filter(|_| s.big_bus == bus);
+    let r = match s.carrier.as_mut() {
+        Some(c) if bus == 1 => at_high(|| pci::assign_slot(&mut Mmio, &c.slots, &c.windows, big, &mut c.io_packer, &mut c.mem_packer, slot)),
+        _ => {
+            let p = s.platform.slots();
+            at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, big, &mut s.io_packer, &mut s.mem_packer, slot))
+        }
+    };
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
-    let a = match r {
+    let mut a = match r {
         Ok(a) => a,
         Err(pci::AssignError::NoDevice) => return STATUS_NOT_FOUND,
         Err(pci::AssignError::DoesNotFit(_)) => return STATUS_INSUFFICIENT_RESOURCES,
     };
+    if bus == 1 {
+        // this HAL routes only the primary Bridge's interrupt pins
+        a.pin = None;
+    }
     let len = pci::resource_list_len(&a);
     let list = ExAllocatePool(PAGED_POOL, len as u32) as *mut u8;
     if list.is_null() {

@@ -313,6 +313,11 @@ class TlbTest(unittest.TestCase):
         lines = self.boot() + [tlb(0, 4, lo0=0x40a8af, pc=0xffffffff80111208)]
         self.assertTrue(any("index 4 written after" in p for p in self.problems(lines)))
 
+    def test_a_refill_at_the_second_hal_index_before_the_hal_raises_wired_passes(self):
+        early = [tlb(0, i) for i in range(8)] + [tlb(0, 5, lo0=0x4000112f, pc=0xffffffff800000bc), tlb(0, 4, **HAL), tlb(0, 5, **dict(HAL, lo0=0x4000000001400017, lo1=1))]
+        self.assertEqual(self.problems(early, wired=6), [])
+        self.assertTrue(any("index 5 written after" in p for p in self.problems(early + [tlb(0, 5, lo0=0x4000112f, pc=0xffffffff800000bc)], wired=6)))
+
     def test_a_hal_write_below_index_4_fails(self):
         lines = self.boot() + [tlb(0, 3, **HAL)]
         self.assertTrue(any("below index 4" in p for p in self.problems(lines)))

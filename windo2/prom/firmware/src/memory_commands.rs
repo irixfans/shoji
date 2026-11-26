@@ -524,10 +524,10 @@ mod ext {
         unsafe { read_volatile(a as usize as *const u8) }
     }
     pub fn r16(a: u32) -> u16 {
-        unsafe { read_volatile(a as usize as *const u16) }
+        crate::be::Be::be(unsafe { read_volatile(a as usize as *const u16) })
     }
     pub fn r32(a: u32) -> u32 {
-        unsafe { read_volatile(a as usize as *const u32) }
+        crate::be::Be::be(unsafe { read_volatile(a as usize as *const u32) })
     }
     pub fn r64(a: u32) -> u64 {
         crate::hw::r64(a)
@@ -536,10 +536,10 @@ mod ext {
         unsafe { write_volatile(a as usize as *mut u8, v) }
     }
     pub fn w16(a: u32, v: u16) {
-        unsafe { write_volatile(a as usize as *mut u16, v) }
+        unsafe { write_volatile(a as usize as *mut u16, crate::be::Be::be(v)) }
     }
     pub fn w32(a: u32, v: u32) {
-        unsafe { write_volatile(a as usize as *mut u32, v) }
+        unsafe { write_volatile(a as usize as *mut u32, crate::be::Be::be(v)) }
     }
     pub fn flush(addr: u32, len: u32) {
         crate::cpu::cache_wb_inval(addr, len);

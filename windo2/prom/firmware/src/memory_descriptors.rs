@@ -216,10 +216,10 @@ struct Firmware;
 #[cfg(target_arch = "mips")]
 impl Heap for Firmware {
     fn read(&self, a: u32) -> u32 {
-        unsafe { (a as *const u32).read() }
+        crate::be::Be::be(unsafe { (a as *const u32).read() })
     }
     fn write(&mut self, a: u32, v: u32) {
-        unsafe { (a as *mut u32).write(v) }
+        unsafe { (a as *mut u32).write(crate::be::Be::be(v)) }
     }
     fn head(&self) -> u32 {
         *MEMORY_DESCRIPTOR_HEAD.get()

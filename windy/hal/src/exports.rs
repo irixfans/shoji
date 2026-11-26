@@ -8,6 +8,7 @@ use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use crate::isr::{self, Stats};
 use crate::{banner, bootvars, bus, clock, irq, reset};
+use ioc2::ioc::Board;
 use hal_display::{font, loader, Console};
 use core::arch::global_asm;
 use core::ffi::c_void;
@@ -57,6 +58,7 @@ struct State {
     hal_owns_display: bool,
     /// Physical address and size of the boot-variable page the ARC stage named, if it did.
     boot_vars: Option<(u32, u32)>,
+    board: Board,
 }
 
 static mut STATE: Option<State> = None;
@@ -305,6 +307,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 console: open_console(loader_block as u32),
                 hal_owns_display: true,
                 boot_vars: boot_vars_page(loader_block as u32),
+                board: ph.board,
             });
             let line = banner::format(&ph.banner);
             if let Some(c) = st().console.as_mut() {
@@ -355,7 +358,9 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalReportResourceUsage() {}
+pub unsafe extern "C" fn HalReportResourceUsage() {
+    report_hal_name(banner::name(st().board));
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalProcessorIdle() {

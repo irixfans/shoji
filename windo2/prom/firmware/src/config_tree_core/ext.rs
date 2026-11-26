@@ -30,19 +30,19 @@ mod target {
         u32::from(unsafe { read_volatile(a as *const u8) })
     }
     pub fn r16(a: u32) -> u32 {
-        u32::from(unsafe { read_volatile(a as *const u16) })
+        u32::from(crate::be::Be::be(unsafe { read_volatile(a as *const u16) }))
     }
     pub fn r32(a: u32) -> u32 {
-        unsafe { read_volatile(a as *const u32) }
+        crate::be::Be::be(unsafe { read_volatile(a as *const u32) })
     }
     pub fn w8(a: u32, v: u32) {
         unsafe { write_volatile(a as *mut u8, v as u8) }
     }
     pub fn w16(a: u32, v: u32) {
-        unsafe { write_volatile(a as *mut u16, v as u16) }
+        unsafe { write_volatile(a as *mut u16, crate::be::Be::be(v as u16)) }
     }
     pub fn w32(a: u32, v: u32) {
-        unsafe { write_volatile(a as *mut u32, v) }
+        unsafe { write_volatile(a as *mut u32, crate::be::Be::be(v)) }
     }
 
     /// The address of a constant string (or table).
@@ -55,7 +55,7 @@ mod target {
     /// length, identifier address.
     pub fn component_template(words: [u32; 9]) -> u32 {
         static TEMPLATE: crate::rt::Global<[u32; 9]> = crate::rt::Global::new([0; 9]);
-        *TEMPLATE.get() = words;
+        *TEMPLATE.get() = words.map(crate::be::Be::be);
         TEMPLATE.as_ptr() as u32
     }
 
@@ -112,6 +112,8 @@ mod target {
     pub fn strtoul(s: u32) -> (u32, u32) {
         let mut value = 0u32;
         let end = strtoul_base(s, &mut value as *mut u32 as usize as u32);
+        let mut value = value;
+        crate::be::be_cell(&mut value);
         (value, end)
     }
     /// 64-bit `a + b` of two position pairs into `out`, and `v` added to the pair at `pair`.

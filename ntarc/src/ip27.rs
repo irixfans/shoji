@@ -29,6 +29,9 @@ const VA_HUB: u32 = 0xc400_0000;
 #[cfg(feature = "origin2000")]
 const NI: u32 = VA_HUB + 0x60_0000;
 const VA_BRIDGE: u32 = 0xc200_0000;
+/// The small window of a second Bridge, on an XIO board behind the Crossbow (the Origin 2000's PCI carrier), in a 32 MiB pair of its own.
+#[cfg(feature = "origin2000")]
+const VA_CARRIER: u32 = 0xc800_0000;
 const IOC3_DEV: u32 = 2;
 const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
@@ -371,18 +374,22 @@ impl ByteMem for Nv {
 /// With the Bridge in little-endian system mode the model answers 32-bit registers at the slot's
 /// own offset in natural byte order.
 unsafe fn bridge32(off: u32, v: u32) {
-    unsafe { write_volatile((VA_BRIDGE + off) as *mut u32, v) };
+    unsafe { bridge32_at(VA_BRIDGE, off, v) };
+}
+
+unsafe fn bridge32_at(va: u32, off: u32, v: u32) {
+    unsafe { write_volatile((va + off) as *mut u32, v) };
 }
 
 /// What the hand-off stage owes the HAL: Bridge in default system mode (Control bit 9, SYS_END,
 /// clear) and no device swapping bytes (Device register bits 20, 19 and 13). The Bridge comes out of
 /// reset in big-endian system mode, so this runs first and with the big-endian lanes (registers at
 /// slot offset 4, byte-swapped); once SYS_END is clear the model answers at the slot offset.
-unsafe fn hand_off_bridge() {
+unsafe fn hand_off_bridge(va: u32) {
     const SYS_END: u32 = 1 << 9;
     const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
-    let rd = |at: u32| unsafe { read_volatile((VA_BRIDGE + at + 4) as *const u32).swap_bytes() };
-    let wr = |at: u32, v: u32| unsafe { write_volatile((VA_BRIDGE + at + 4) as *mut u32, v.swap_bytes()) };
+    let rd = |at: u32| unsafe { read_volatile((va + at + 4) as *const u32).swap_bytes() };
+    let wr = |at: u32, v: u32| unsafe { write_volatile((va + at + 4) as *mut u32, v.swap_bytes()) };
     for dev in 0..8 {
         let at = 0x200 + 8 * dev;
         let v = rd(at);
@@ -464,17 +471,55 @@ struct Slot {
 }
 
 /// Read every slot's identity with the bus-error guard; an empty slot answers with a fault.
-fn probe_slots() -> [Slot; 8] {
+fn probe_slots(va: u32) -> [Slot; 8] {
     let mut s = [Slot::default(); 8];
     for (d, slot) in s.iter_mut().enumerate() {
-        let Some(id) = guarded_read(VA_BRIDGE + cfg(d as u32, 0)) else { continue };
+        let Some(id) = guarded_read(va + cfg(d as u32, 0)) else { continue };
         if id == 0xffff_ffff || id == 0 {
             continue;
         }
-        let class = guarded_read(VA_BRIDGE + cfg(d as u32, 8)).unwrap_or(0) >> 8;
+        let class = guarded_read(va + cfg(d as u32, 8)).unwrap_or(0) >> 8;
         *slot = Slot { present: true, vendor: id as u16, device: (id >> 16) as u16, class };
     }
     s
+}
+
+/// A second Bridge on the Origin 2000's Crossbow: the PCI Carrier Assembly in XIO slot 2, widget 12 on QEMU. Widgets 8
+/// and 9 are the BaseIO and the Hub, so the search starts past them.
+#[cfg(feature = "origin2000")]
+struct Carrier {
+    widget: u8,
+    slots: [Slot; 8],
+    mask: u32,
+}
+
+/// The Bridge part number, bits 27:12 of its identification register.
+#[cfg(feature = "origin2000")]
+const BRIDGE_PART: u32 = 0xc002;
+
+/// Maps and hands off the first widget past the BaseIO's and the Hub's that answers as a Bridge; a port with nothing behind
+/// it takes a bus error.
+#[cfg(feature = "origin2000")]
+fn find_carrier() -> Option<Carrier> {
+    for widget in 10..16u32 {
+        unsafe { map_io(3, VA_CARRIER, widget << 24) };
+        // out of reset the Bridge is big-endian: its registers sit at slot offset 4, byte-swapped
+        let Some(id) = guarded_read(VA_CARRIER + 4).map(u32::swap_bytes) else { continue };
+        if id >> 12 & 0xffff != BRIDGE_PART {
+            continue;
+        }
+        unsafe { hand_off_bridge(VA_CARRIER) };
+        let slots = probe_slots(VA_CARRIER);
+        let mut mask = 0;
+        for (d, s) in slots.iter().enumerate() {
+            if s.present {
+                mask |= 1 << d;
+                ntarc::p!("carrier (widget {}) slot {}: {:04x}:{:04x} class {:06x}\n", widget, d, s.vendor, s.device, s.class);
+            }
+        }
+        return Some(Carrier { widget: widget as u8, slots, mask });
+    }
+    None
 }
 
 // ---- the platform
@@ -525,7 +570,7 @@ impl Platform for Ip27 {
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
     fn rtc(&mut self) -> Option<Time> {
-        let t = m48t35::read_time(&mut Bus, u64::from(BRIDGE_PHYS + IOC3_WIN + 0x80000 + 0x7ff8))?;
+        let t = m48t35::read_time_with(&mut m48t35::Lanes(&mut Bus, 3), u64::from(BRIDGE_PHYS + IOC3_WIN + 0x80000 + 0x7ff8), m48t35::Years::Base(1970))?;
         Some(Time { year: t.year, month: u16::from(t.month), day: u16::from(t.day), hour: u16::from(t.hour), minute: u16::from(t.minute), second: u16::from(t.second) })
     }
     fn exit(&mut self, why: Exit) -> ! {
@@ -598,10 +643,11 @@ fn cache_keys() -> (u32, u32) {
 }
 
 /// The platform block the HAL reads from the system node: OrigiNT's platform words (version 2, board
-/// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card).
-fn platform_config(slots: u32) -> [u8; 60] {
-    let words: [u32; 15] = [0x0002_0001, 1, 0x0000_0005, 36, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots];
-    let mut b = [0u8; 60];
+/// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card, the second Bridge's widget (0 for none)
+/// and its mask).
+fn platform_config(slots: u32, carrier: (u32, u32)) -> [u8; 68] {
+    let words: [u32; 17] = [0x0002_0001, 1, 0x0000_0005, 44, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1];
+    let mut b = [0u8; 68];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -632,7 +678,7 @@ fn boot() -> ! {
         {
             *NODE1.m() = number_partner();
         }
-        hand_off_bridge();
+        hand_off_bridge(VA_BRIDGE);
         // the IOC3: BAR0, memory and bus master, its device window, chip control, 8N1
         bridge32(cfg(IOC3_DEV, 0x10), 0x1000_0000);
         bridge32(cfg(IOC3_DEV, 0x04), 0x6);
@@ -657,7 +703,7 @@ fn boot() -> ! {
         ntarc::p!("node 1 RAM {} MiB at {:#x}\n", node1_bytes >> 20, NODE1_BASE);
     }
 
-    let slots = probe_slots();
+    let slots = probe_slots(VA_BRIDGE);
     let mut mask = 0u32;
     for (d, s) in slots.iter().enumerate() {
         if s.present {
@@ -678,10 +724,16 @@ fn boot() -> ! {
         }
     }
 
-    #[cfg(not(feature = "origin2000"))]
-    let rad4 = bring_up_rad4(&slots, mask);
     #[cfg(feature = "origin2000")]
-    let rad4 = None;
+    let carrier = find_carrier();
+    #[cfg(feature = "origin2000")]
+    let carrier_words = carrier.as_ref().map_or((0, 0), |c| (u32::from(c.widget), c.mask));
+    #[cfg(not(feature = "origin2000"))]
+    let carrier_words = (0, 0);
+    // a PROM's console display is the first RAD4 it finds; the BaseIO's slots come before the carrier's
+    let rad4 = bring_up_rad4(8, VA_BRIDGE, &slots, mask, IOC3_DEV as u8).map(|c| (c, 0));
+    #[cfg(feature = "origin2000")]
+    let rad4 = rad4.or_else(|| carrier.as_ref().and_then(|c| bring_up_rad4(c.widget, VA_CARRIER, &c.slots, c.mask, 0xff)).map(|c| (c, 1)));
 
     // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
     let mut found: [(usize, u32, u8, [u8; 28], u32, u32); 8] = [(0, 0, 0, [0; 28], 0, 0); 8];
@@ -751,7 +803,7 @@ fn boot() -> ! {
         #[cfg(not(feature = "origin2000"))]
         extra: (0, 0),
     };
-    build_tree(st, &found[..nfound], mask, rad4, &slots);
+    build_tree(st, &found[..nfound], mask, carrier_words, rad4, &slots);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -781,34 +833,35 @@ fn boot() -> ! {
     loop {}
 }
 
-/// The RAD4 as a PROM leaves its console display: BAR2 in the Bridge's large range behind Hub big window 1 (the
-/// HAL's own placement, so it keeps it), BAR0 behind the slot's device window, and the boot mode programmed by the
-/// miniport's register sequence. Returns what the display node carries.
-#[cfg(not(feature = "origin2000"))]
-fn bring_up_rad4(slots: &[Slot; 8], mask: u32) -> Option<rad4::display::Config> {
+/// The RAD4 or RAD4-KM as a PROM leaves its console display: BAR2 in the Bridge's large range behind Hub big window 1
+/// (the HAL's own placement, so it keeps it), BAR0 behind the slot's device window, and the boot mode programmed by the
+/// miniport's register sequence. The card sits on the Bridge at `widget` (small window mapped at `va`). Returns what the
+/// display node carries.
+fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device: u8) -> Option<rad4::display::Config> {
     /// A megabyte of PCI memory for the bus interface registers, clear of the ISPs'.
     const BAR0_PCI: u32 = 0x1060_0000;
-    let d = slots.iter().position(|s| s.present && s.vendor == rad4::VENDOR && s.device == rad4::DEVICE)? as u32;
+    let d = slots.iter().position(|s| s.present && s.vendor == rad4::VENDOR && matches!(s.device, rad4::DEVICE | rad4::DEVICE_KM))? as u32;
     let mut io = mmio::Mmio;
-    let found = bridge::pci::Slots { widget: (BRIDGE_PHYS >> 24) as u8, present: mask as u8, skip: None, ioc3_device: IOC3_DEV as u8, ioc3_pin: 3 };
+    let found = bridge::pci::Slots { widget, present: mask as u8, skip: None, ioc3_device, ioc3_pin: 3 };
     let big = bridge::pci::plan_big(&mut io, &found).filter(|b| b.slot == d)?;
     unsafe {
-        bridge32(cfg(d, 0x10), BAR0_PCI);
-        bridge32(0x200 + 8 * d, 0x1000 | (BAR0_PCI >> 20));
-        bridge32(cfg(d, 0x04), 0x6);
+        bridge32_at(va, cfg(d, 0x10), BAR0_PCI);
+        bridge32_at(va, 0x200 + 8 * d, 0x1000 | (BAR0_PCI >> 20));
+        bridge32_at(va, cfg(d, 0x04), 0x6);
     }
-    let mut bus = rad4::display::IoBus { io, bar0: u64::from(BRIDGE_PHYS) + u64::from(bridge::pci::window_offset(d as usize)), bar2: big.io_page };
+    let mut bus = rad4::display::IoBus { io, bar0: u64::from(bridge::bridge_base(widget)) + u64::from(bridge::pci::window_offset(d as usize)), bar2: big.io_page };
     let mode = &rad4::MODES[rad4::BOOT_MODE];
     rad4::start(&mut bus, mode, rad4::DEFAULT_SYNC);
-    ntarc::p!("RAD4 in slot {}: {}x{}, frame buffer at I/O address {:#x}\n", d, mode.width, mode.height, big.io_page);
+    ntarc::p!("RAD4 in slot {} of the Bridge at widget {}: {}x{}, frame buffer at I/O address {:#x}\n", d, widget, mode.width, mode.height, big.io_page);
     Some(rad4::display::Config::for_mode(big.io_page as u32, rad4::BOOT_MODE))
 }
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
-/// PCI miniport for its adapter.
-fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, rad4: Option<rad4::display::Config>, slots: &[Slot; 8]) {
+/// PCI miniport for its adapter. `rad4` is the display card's node data and the PCI bus it is on; a carrier's Bridge is a
+/// second `PCI` node (key 1), which is how videoprt comes to ask a miniport about bus 1.
+fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, slots: &[Slot; 8]) {
     let t = &mut st.tree;
-    let cfg = platform_config(slot_mask);
+    let cfg = platform_config(slot_mask, carrier);
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",
@@ -835,10 +888,11 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
     t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
-    if let Some(c) = rad4 {
+    let pci1 = (carrier.0 != 0).then(|| t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "PCI", &[]).expect("tree"));
+    if let Some((c, bus)) = rad4 {
         let mut disp = [0u8; 56];
         let d = resource_list(&mut disp, &[], &c.words());
-        t.add(Some(pci), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
+        t.add(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
         // Any other display card is named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a
         // menu for a display it cannot identify, and its OEM disk cannot name one.

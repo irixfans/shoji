@@ -19,7 +19,8 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |
-| `ps2port` | none | the port driver core the two above share; a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
+| `usbohci` | `usbohci.sys` | the OpenHCI USB controller of the Origin 300's IO-8 (Lucent 11c1:5802), with the USB core, hubs and HID boot keyboard and mouse ([README](usbohci/README.md)) | keyboard and mouse port driver, in `i8042prt.sys`'s place |
+| `ps2port` | none | the port driver core the three above share (PS/2 chips or, for `usbohci`, USB events); a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
 
 `ntglue` is what the IOC3 drivers share: console lines, status codes, IRP offsets, and finding and mapping the IOC3 through the HAL.
 `ioc3ser` is polled (a 10 ms timer drains the receiver into a 4 KB ring; reads and writes sleep between polls; no interrupt is enabled) and

@@ -271,6 +271,28 @@ fn type_mode(component_type: u32) -> u32 {
     }
 }
 
+/// A word the caller of an ARCS call supplies or collects (a file number, a count, a position). The cell is
+/// the caller's own memory, so it is in the CPU's order; the tables the PROM keeps for itself are big-endian.
+#[cfg(target_arch = "mips")]
+fn cell_r(a: u32) -> u32 {
+    unsafe { (a as usize as *const u32).read() }
+}
+
+#[cfg(target_arch = "mips")]
+fn cell_w(a: u32, v: u32) {
+    unsafe { (a as usize as *mut u32).write(v) }
+}
+
+#[cfg(not(target_arch = "mips"))]
+fn cell_r(a: u32) -> u32 {
+    r32(a)
+}
+
+#[cfg(not(target_arch = "mips"))]
+fn cell_w(a: u32, v: u32) {
+    w32(a, v)
+}
+
 /// ARCS Open: the file number in `*out` (-1 when it fails) and 0, or an error code.
 #[allow(non_snake_case)]
 pub extern "C" fn Open(path: *const u8, mode: u32, out: *mut u32) -> u32 {
@@ -278,7 +300,7 @@ pub extern "C" fn Open(path: *const u8, mode: u32, out: *mut u32) -> u32 {
 }
 
 pub fn open(path: u32, mode: u32, out: u32) -> u32 {
-    w32(out, u32::MAX);
+    cell_w(out, u32::MAX);
     if path == 0 {
         return EINVAL;
     }
@@ -349,7 +371,7 @@ pub fn open(path: u32, mode: u32, out: u32) -> u32 {
     }
     w32(entry + E_POSITION, 0);
     w32(entry + E_POSITION_LOW, 0);
-    w32(out, r32(entry + E_SLOT));
+    cell_w(out, r32(entry + E_SLOT));
     0
 }
 
@@ -388,17 +410,17 @@ pub fn read(fd: u32, buf: u32, count: u32, out: u32) -> u32 {
         w32(entry + E_FS_OP, FS_OP_READ);
         w32(entry + E_COUNT, count);
         if call1(fs_driver, entry + E_FS_OP) == 0 {
-            w32(out, r32(entry + E_COUNT));
+            cell_w(out, r32(entry + E_COUNT));
             return 0;
         }
-        w32(out, 0);
+        cell_w(out, 0);
         return driver_error(entry, EIO);
     }
     if count != 0 && read_blocks(entry, buf, count) != 0 {
-        w32(out, 0);
+        cell_w(out, 0);
         return driver_error(entry, EIO);
     }
-    w32(out, count);
+    cell_w(out, count);
     0
 }
 
@@ -485,10 +507,10 @@ pub fn write(fd: u32, buf: u32, count: u32, out: u32) -> u32 {
         rc
     };
     if rc != 0 {
-        w32(out, 0);
+        cell_w(out, 0);
         return driver_error(entry, EIO);
     }
-    w32(out, r32(entry + E_COUNT));
+    cell_w(out, r32(entry + E_COUNT));
     0
 }
 
@@ -525,9 +547,17 @@ pub fn seek(fd: u32, pos: u32, mode: u32) -> u32 {
         return EBADF;
     }
     let (high, low) = match mode {
-        0 => (r32(pos), r32(pos + 4)),
-        1 => with_stack_words::<2, _>(|sum| {
-            add_64(entry + E_POSITION, pos, sum);
+        0 => (cell_r(pos), cell_r(pos + 4)),
+        1 => with_stack_words::<4, _>(|sum| {
+            // add_64 reads big-endian words; the caller's pair is in the CPU's order.
+            let pair = if cfg!(target_endian = "little") {
+                w32(sum + 8, cell_r(pos));
+                w32(sum + 12, cell_r(pos + 4));
+                sum + 8
+            } else {
+                pos
+            };
+            add_64(entry + E_POSITION, pair, sum);
             (r32(sum), r32(sum + 4))
         }),
         _ => return EINVAL,
@@ -536,8 +566,8 @@ pub fn seek(fd: u32, pos: u32, mode: u32) -> u32 {
         w32(entry + E_POSITION, high);
         w32(entry + E_POSITION_LOW, low);
     }
-    w32(pos, r32(entry + E_POSITION));
-    w32(pos + 4, r32(entry + E_POSITION_LOW));
+    cell_w(pos, r32(entry + E_POSITION));
+    cell_w(pos + 4, r32(entry + E_POSITION_LOW));
     0
 }
 
@@ -581,7 +611,7 @@ pub fn get_directory_entry(fd: u32, buf: u32, count: u32, out: u32) -> u32 {
     w32(entry + E_FS_OP, FS_OP_DIRECTORY_ENTRY);
     w32(entry + E_COUNT, count);
     let rc = call1(r32(entry + E_FS_DRIVER), entry + E_FS_OP);
-    w32(out, r32(entry + E_COUNT));
+    cell_w(out, r32(entry + E_COUNT));
     if rc != 0 { r32(entry + E_ERROR) } else { 0 }
 }
 

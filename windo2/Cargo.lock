@@ -12,6 +12,9 @@ dependencies = [
 [[package]]
 name = "firmware"
 version = "0.0.0"
+dependencies = [
+ "ntarc",
+]
 
 [[package]]
 name = "gbe"
@@ -65,6 +68,10 @@ version = "0.0.0"
 dependencies = [
  "mips-cpu",
 ]
+
+[[package]]
+name = "ntarc"
+version = "0.0.0"
 
 [[package]]
 name = "o2hw"

@@ -31,6 +31,13 @@ const HEAD_E_PHYS: u32 = 0x0e00_0000;
 const HEAD_F_PHYS: u32 = 0x0f00_0000;
 const VA_HEAD_E: u32 = 0xc200_0000;
 const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
+/// The Bedrock's own 16 MiB window; the node-named register block (`0x0180_0000`) holds each processor
+/// interface's presence registers, which say how many processors the node has.
+const HUB_PHYS: u32 = 0x0100_0000;
+const VA_HUB: u32 = 0xc400_0000;
+const NODE_NAMED: u32 = 0x0180_0000;
+const PI1_OFFSET: u32 = 0x20_0000;
+const CPU_PRESENT_A: u32 = 0x40;
 /// The IO-8's IOC3 is device 4 of head F, reached through window 2.
 const IOC3_DEV: u32 = 4;
 const IOC3_WIN: u32 = 0x60_0000;
@@ -39,6 +46,16 @@ const UART: u32 = VA_HEAD_F + IOC3_WIN + 0x20178; // byte registers, stride 1
 const IOC3_CARD_PCI: u32 = 0x1100_0000;
 /// The Bedrock's entry widget as the XBridge's packets name it (the model's host-widget default).
 const BEDROCK_WIDGET: u32 = 0xa;
+/// PCI class code of an OpenHCI controller (serial bus, USB, OpenHCI), and where its BAR0 goes on
+/// head F: a megabyte clear of the IOC3's.
+const CLASS_OHCI: u32 = 0x000c_0310;
+const OHCI_BAR: u32 = 0x1010_0000;
+/// IRIX raises the bridge's PCI retry hold to 4 (bus timeout register 0xc0, bits 20:16) for a Lucent
+/// 11c1:5801 or 5802 on it; OpenBSD says the USS-302 and USS-312 need a longer one. Software expectation.
+const LUCENT_VENDOR: u16 = 0x11c1;
+const BUS_TIMEOUT: u32 = 0xc0;
+const RETRY_HOLD_MASK: u32 = 0x1f_0000;
+const RETRY_HOLD: u32 = 4 << 16;
 /// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
 const IOC3_PIN: u32 = 0;
 
@@ -226,9 +243,9 @@ fn prid() -> u32 {
 }
 
 /// One 32 MiB even-odd pair of 16 MiB I/O pages with the uncached I/O attribute (EntryLo bits 63:62
-/// and cache algorithm 2). `dmtc0` works with KX clear.
+/// and cache algorithm 2); `pa1` 0 leaves the odd page invalid. `dmtc0` works with KX clear.
 unsafe fn map_io_pair(index: u32, va: u32, pa0: u32, pa1: u32) {
-    let (lo0, lo1) = ((pa0 >> 6) | 0x17, (pa1 >> 6) | 0x17);
+    let (lo0, lo1) = ((pa0 >> 6) | 0x17, if pa1 == 0 { 1 } else { (pa1 >> 6) | 0x17 });
     unsafe {
         asm!(
             ".set push", ".set noat", ".set mips3",
@@ -250,6 +267,33 @@ unsafe fn map_io_pair(index: u32, va: u32, pa0: u32, pa1: u32) {
             options(nostack),
         );
     }
+}
+
+/// A 64-bit load, as the low and high words.
+unsafe fn ld64(addr: u32) -> u64 {
+    let (hi, lo): (u32, u32);
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "ld {t}, 0({a})",
+            "dsra32 {hi}, {t}, 0",
+            "sll {lo}, {t}, 0",
+            ".set pop",
+            a = in(reg) addr, t = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+            options(nostack),
+        );
+    }
+    (u64::from(hi) << 32) | u64::from(lo)
+}
+
+/// Processors the HAL can start: those fitted in the node's four positions (two interfaces, slots A and
+/// B; a little-endian processor reads the registers byte-reversed), up to the two restart blocks published.
+fn cpu_count() -> u32 {
+    let fitted = (0..4).filter(|&n| {
+        let reg = NODE_NAMED + (n >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (n & 1);
+        unsafe { ld64(VA_HUB + (reg - HUB_PHYS)) }.swap_bytes() & 1 != 0
+    });
+    (fitted.count() as u32).clamp(1, 2)
 }
 
 /// Device space as `mmio::Io` for the chip crates: the two heads' small windows are mapped at
@@ -384,7 +428,7 @@ impl Platform for Ip35 {
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
     fn rtc(&mut self) -> Option<Time> {
-        let t = m48t35::read_time(&mut Bus, u64::from(HEAD_F_PHYS + IOC3_WIN + 0x80000 + 0x7ff8))?;
+        let t = m48t35::read_time_with(&mut m48t35::Lanes(&mut Bus, 3), u64::from(HEAD_F_PHYS + IOC3_WIN + 0x80000 + 0x7ff8), m48t35::Years::Base(1968))?;
         Some(Time { year: t.year, month: u16::from(t.month), day: u16::from(t.day), hour: u16::from(t.hour), minute: u16::from(t.minute), second: u16::from(t.second) })
     }
     fn exit(&mut self, why: Exit) -> ! {
@@ -441,6 +485,7 @@ fn boot() -> ! {
     let plat = PLAT.m();
     unsafe {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
+        map_io_pair(1, VA_HUB, HUB_PHYS, 0);
         hand_off_bridge(VA_HEAD_E);
         hand_off_bridge(VA_HEAD_F);
         // both heads' direct maps aim at the Bedrock's crossbar widget
@@ -463,6 +508,20 @@ fn boot() -> ! {
     for (d, s) in io_slots.iter().enumerate() {
         if s.present {
             ntarc::p!("head F slot {}: {:04x}:{:04x} class {:06x}\n", d, s.vendor, s.device, s.class);
+        }
+    }
+    // the IO-8's OpenHCI controller: BAR0 in a megabyte of its own, memory decode and bus mastering,
+    // as a PROM leaves a device its own drivers use; `usbohci.sys` takes it from there
+    for (d, s) in io_slots.iter().enumerate() {
+        if s.present && s.class == CLASS_OHCI {
+            unsafe {
+                bridge32(VA_HEAD_F, cfg(d as u32, 0x10), OHCI_BAR);
+                bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+                if s.vendor == LUCENT_VENDOR && matches!(s.device, 0x5801 | 0x5802) {
+                    let t = read_volatile((VA_HEAD_F + BUS_TIMEOUT) as *const u32);
+                    bridge32(VA_HEAD_F, BUS_TIMEOUT, t & !RETRY_HOLD_MASK | RETRY_HOLD);
+                }
+            }
         }
     }
     let slots = probe_slots(VA_HEAD_E);
@@ -619,10 +678,7 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         _ => "MIPS-R10000FPC",
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", &cfg).expect("tree");
-    let cpu = t.add(Some(sys), PROCESSOR, CPU, 0, 0, name, &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_ICACHE, 0, ic, "", &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, dc, "", &[]).expect("tree");
-    t.add(Some(cpu), PROCESSOR, FPU, 0, 0, fpu, &[]).expect("tree");
+    t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
     let mut res = [0u8; 64];
     let n = resource_list(&mut res, &[(1, [UART, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");

@@ -110,6 +110,46 @@ pub struct IoRequest {
     pub flags: u32,
 }
 
+impl IoRequest {
+    /// The request at `at` as this CPU holds it: the device layer keeps the request in big-endian words.
+    /// Identity on a big-endian CPU.
+    pub unsafe fn load(at: *const IoRequest) -> IoRequest {
+        let mut r = unsafe { core::ptr::read(at) };
+        if crate::be::LE_MIPS {
+            r.op = r.op.swap_bytes();
+            r.buffer = r.buffer.swap_bytes();
+            r.count = r.count.swap_bytes();
+            r.status = r.status.swap_bytes();
+            r.unit = r.unit.swap_bytes();
+            r.flags = r.flags.swap_bytes();
+        }
+        r
+    }
+
+    /// Put the six fields back in the device layer's order.
+    pub unsafe fn store(&self, at: *mut IoRequest) {
+        if crate::be::LE_MIPS {
+            for (field, v) in [(0x00u32, self.op), (0x0c, self.buffer), (0x10, self.count as u32), (0x20, self.status),
+                (0x24, self.unit as u32), (0x2c, self.flags)] {
+                unsafe { ((at as usize + field as usize) as *mut u32).write(v.swap_bytes()) };
+            }
+        } else {
+            unsafe { core::ptr::write(at, core::ptr::read(self)) };
+        }
+    }
+}
+
+/// Run `f` on the request at `req`, in this CPU's order, and put it back afterwards.
+pub fn with_request<R>(req: *mut IoRequest, f: impl FnOnce(*mut IoRequest) -> R) -> R {
+    if !crate::be::LE_MIPS {
+        return f(req);
+    }
+    let mut local = unsafe { IoRequest::load(req) };
+    let result = f(&mut local);
+    unsafe { local.store(req) };
+    result
+}
+
 /// The two ports' input rings.
 pub static RINGS: Global<[InputRing; NPORTS as usize]> = Global::new([InputRing::new(), InputRing::new()]);
 /// Ports in use: 0 until `serial_driver_init` first runs, then 2.
@@ -208,6 +248,9 @@ pub fn serial_configure_port(unit: u32) {
     let baud = &mut BAUD.get()[unit as usize];
     if !valid.is_null() {
         let end = crate::libc_strtol::strtoul_base(valid, baud as *mut i32 as *mut u32);
+        let mut cell = *baud as u32;
+        crate::be::be_cell(&mut cell);
+        *baud = cell as i32;
         if unsafe { *end } == 0 && baud_divisor(*baud) > 0 {
             return;
         }
@@ -439,6 +482,11 @@ pub fn serial_driver_init(req: *mut IoRequest) -> u32 {
 /// The driver entry the serial peripherals are registered with: dispatch on the request's operation.
 #[cfg(target_arch = "mips")]
 pub extern "C" fn serial_driver_dispatch(_component: u32, req: *mut IoRequest) -> u32 {
+    with_request(req, serial_dispatch)
+}
+
+#[cfg(target_arch = "mips")]
+fn serial_dispatch(req: *mut IoRequest) -> u32 {
     let r = unsafe { &mut *req };
     match r.op {
         OP_INIT => serial_driver_init(req),
@@ -511,16 +559,16 @@ const COMPONENT_KEY_OFFSET: u32 = 0x10;
 /// entry serves.
 #[cfg(target_arch = "mips")]
 pub fn build_serial_nodes(parent: u32) -> u32 {
-    use crate::config_tree_core::{AddChild, set_component_key};
+    use crate::config_tree_core::set_component_key;
     serial_driver_init(core::ptr::null_mut());
     for unit in 0..NPORTS {
-        let controller = AddChild(parent, &CONTROLLER_TEMPLATE as *const _ as u32, 0);
+        let controller = crate::config_tree_core::add_struct_child(parent, &CONTROLLER_TEMPLATE as *const _ as *const u32, 0);
         if controller == 0 {
             crate::assert_panic::assert_fail(CONTROLLER_ASSERT.as_ptr(), SOURCE_FILE.as_ptr(), 621);
             return STATUS_OK;
         }
         crate::hw::w32(controller + COMPONENT_KEY_OFFSET, unit);
-        let peripheral = AddChild(controller, &PERIPHERAL_TEMPLATE as *const _ as u32, 0);
+        let peripheral = crate::config_tree_core::add_struct_child(controller, &PERIPHERAL_TEMPLATE as *const _ as *const u32, 0);
         if peripheral == 0 {
             crate::assert_panic::assert_fail(PERIPHERAL_ASSERT.as_ptr(), SOURCE_FILE.as_ptr(), 625);
             return STATUS_OK;

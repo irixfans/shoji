@@ -235,6 +235,8 @@ fn watched(a: u32) -> bool {
 
 #[test]
 fn routines_do_what_stock_does() {
+    // CTRLS is the PCI bridge's controller limit, which the PCI scenarios also set
+    let _g = crate::pci::tests::lock();
     let mut scenario = String::new();
     let (mut calls, mut checked) = (0, 0);
     let mut lines = STOCK.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).peekable();
@@ -295,4 +297,10 @@ fn routines_do_what_stock_does() {
         }
     }
     assert!(calls >= 100, "{calls} calls, {checked} lines checked");
+}
+
+/// Stock keeps one word for the controller limit: the PCI bridge set-up stores it and the disk driver's open tests it.
+#[test]
+fn the_disk_driver_reads_the_limit_the_pci_set_up_stores() {
+    assert!(std::ptr::eq(CONTROLLER_COUNT.as_ptr(), crate::pci::SCSI_CONTROLLER_LIMIT.as_ptr()));
 }

@@ -36,8 +36,15 @@ re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc3ser: COM1 is the IOC3's port B"
 
-# the Begin Logon box with nothing over it: title bar, icon, message
+# the Begin Logon box with nothing over it: title bar, then the message and the rest of the box. The hand
+# pressing Ctrl+Alt+Delete on its left (x 268 to 315, y 195 to 238) is animated, so a whole-box hash flips
+# between two frames within one boot; the crops stop either side of it.
 [[screen]]
 shot = "logon"
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [236, 160, 326, 30]
+sha256 = "dd06f79e9023980d44b7b8e60a6c9c0ec0f84760ba2ba4878d615e8e44c59e03"
+
+[[screen]]
+shot = "logon"
+crop = [330, 190, 232, 90]
+sha256 = "1e7ea56f8d9747c2847e8b452517830f5800b9285266ecba0297a3ae55d71f6e"

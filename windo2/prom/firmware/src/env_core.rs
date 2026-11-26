@@ -473,11 +473,11 @@ pub(crate) mod ext {
 
     /// The entry count and the `i`th entry of a string table, read from its words.
     pub fn strtab_count(tab: *mut u8) -> u32 {
-        unsafe { tab.cast::<u32>().add(TABLE_COUNT_WORD).read() }
+        crate::be::Be::be(unsafe { tab.cast::<u32>().add(TABLE_COUNT_WORD).read() })
     }
 
     pub fn strtab_entry(tab: *mut u8, i: u32) -> *const u8 {
-        unsafe { tab.cast::<u32>().add(i as usize).read() as *const u8 }
+        crate::be::Be::be(unsafe { tab.cast::<u32>().add(i as usize).read() }) as *const u8
     }
 
     pub fn print(fmt: *const u8) {

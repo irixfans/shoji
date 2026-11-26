@@ -151,6 +151,8 @@ pub fn start_system(wait: u32, message: u32, notice: *const u8) -> u32 {
             break 'start 0;
         }
         set_center_mode_off();
+        #[cfg(feature = "nt-arc")]
+        crate::nt_arc::start();
         let mut candidate = boot_start_system_fn_047570(1);
         let mut table = new_strtab();
         while !candidate.is_null() {
@@ -317,8 +319,8 @@ pub fn boot_command(argc: u32, argv: *mut *mut u8, _env: u32, _table: u32) -> u3
             if memory == 0 {
                 return NO_MEMORY;
             }
-            let base = unsafe { ((memory as usize + MEMORY_RECORD_BASE as usize) as *const u32).read() };
-            let pages = unsafe { ((memory as usize + MEMORY_RECORD_PAGES as usize) as *const u32).read() };
+            let base = crate::be::Be::be(unsafe { ((memory as usize + MEMORY_RECORD_BASE as usize) as *const u32).read() });
+            let pages = crate::be::Be::be(unsafe { ((memory as usize + MEMORY_RECORD_PAGES as usize) as *const u32).read() });
             // The loader stores a word through the last argument, so it needs a place to put it.
             let mut scratch = 0u32;
             loader::load(program, load_top(base, pages), BOOT_ENTRY.as_ptr() as usize as u32, &mut scratch as *mut u32 as usize as u32)

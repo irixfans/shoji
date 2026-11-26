@@ -19,6 +19,7 @@ was found.
 | `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
 | `ip30` | Octane and Octane2 (`octane`, `octane2` with `x-heart-bank-wrap`) on QEMU | as `ip27`; the first thing it does is write HEART's bank descriptors with the wrapped base, without which no RAM answers at physical 0 |
 | `o2` | O2 (IP32) on QEMU | the flash image runs little-endian from the reset vector (the CPU is `big-endian=off`, as `devarc/run-qemu.py` sets it), so there is no byte-order switch |
+| `o2prom` | O2 (IP32) on QEMU, as a segment of the little-endian rebuild of SGI's PROM (`windo2/prom`, build option `nt-arc`) | the PROM's Start System copies the segment to RAM and calls it; the PROM has done the hardware set-up |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
 ## What each front-end does
@@ -28,13 +29,19 @@ was found.
   it finds (polled initiator in `src/isp.rs`) and probes targets 0 to 7 with INQUIRY and READ CAPACITY.
   The tree has a SCSI adapter per card with a disk or CD-ROM controller and peripheral per target
   (`scsi(0)disk(1)rdisk(0)`, `scsi(0)cdrom(4)fdisk(0)`), the IOC3's serial port, the `PCI` bus node NT's
-  scsiport looks for, a processor node (with caches and FPU) for each CPU the Hub says it has, and the system node's platform block for the HAL. The environment is the PROM's
-  own store, the Timekeeper NVRAM behind its checksum, read and written in place.
+  scsiport looks for, a processor node (with caches and FPU) for each CPU the Hub says it has, and the system node's platform block for the HAL.
+  On the Origin 2000 it also looks at the Crossbow's ports past the BaseIO's and the Hub's for a second Bridge (the PCI carrier in XIO slot 2,
+  widget 12 on QEMU): it maps that Bridge's small window, hands it to the HAL as it does the first, probes its slots and, for a PsiTech
+  RAD4 or RAD4-KM in them, brings the card up as it does on the Origin 200 (BAR2 behind Hub big window 1 aimed at that Bridge). The carrier is a
+  second `PCI` node (key 1) with the display controller under it, which is how `videoprt` comes to ask `rad4.sys` about PCI bus 1, and the platform block names its widget and slot mask. The environment is the PROM's
+  own store, the Timekeeper NVRAM behind its checksum, read and written in place. `GetTime` reads the M48T35 at the model's
+  byte lanes (address XOR 3) with the year counted from 1970; no boot calls it, so only the crate's test covers it.
 - **Origin 300.** Writes the Bedrock memory configuration (bank 0, 256 MiB) before it touches RAM, with the other processor waiting
   for it, maps both XBridge heads with one even-odd TLB pair, hands each to the HAL in its default system mode, brings up the
-  IO-8's IOC3 on head F for the console, probes head E's slots and starts each ISP1040 option card it finds there as the
+  IO-8's IOC3 on head F for the console, describes a processor node (with caches and FPU) for each of the node's four
+  processor positions the Bedrock says is fitted (two at most), probes head E's slots and starts each ISP1040 option card it finds there as the
   Origin 200's stage does. The code sits in `.text`, not at the reset vector: QEMU patches the PROM's configuration block, bytes
-  `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash.
+  `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash. `GetTime` reads the IO-8's M48T35 the same way with the year from 1968.
   An IOC3 card there (a Cad Duo) gets BAR0, memory and bus-master decode and a device window of its own, so `ioc3kbd.sys` can reach its PS/2 ports.
   The model's base topology wires head E's interrupts only with QEMU an earlier change; without it `ql10wnt` cannot finish a command.
 - **Octane and Octane2.** Adds `0x1f0` to the base of each valid HEART bank descriptor (32-bit words at `0x0ff00020`, byte-reversed for a little-endian CPU)
@@ -62,6 +69,18 @@ was found.
   load and the wait run from a RAM routine copied at start, with a RAM exception vector that skips a store the model refuses (it ends
   a load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes) and a verify-and-retry in the caller. At
   the loaders' `FlushAllCaches` the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
+
+- **O2 inside the PROM (`o2prom`).** The layer of [authentic-firmware](../docs/designs/authentic-firmware.md) step 3. It does none of the above
+  hardware set-up. It takes the console (the PROM's ARCS `Write` and `Read`, so `console=g` shows the loader on the graphical terminal),
+  the disks (the controllers and targets of the PROM's tree, opened by its `dksc` unit code and read through its SCSI layer, which needs no SGI
+  volume header), the environment (the PROM's string table and its flash writer) and the display (the PROM's GBE state; the PROM's own bring-up runs first
+  when the console is serial) from a table of C functions the PROM passes in (`crates/ntarc/src/promsvc.rs`). It keeps what NT's contract needs and
+  the PROM does not leave: the parameter block, vector, tree, memory list and environment in NT's order, the AIC-7880s put back in
+  reset after the last read with an I/O window and bus mastering for the HAL's slot assignment, and the PROM's own pages (0xd50000 to 0x1700000)
+  reported firmware-permanent. If `OSLOADER` is not an ARC device path it looks for the NT layout on the disks as the stand-alone stage does
+  and keeps the variables in the PROM's environment; with nothing to start it returns and the PROM tries its own candidates. It is built with
+  `sh ntarc/build.sh o2prom OUT` (`flash-o2prom.bin`, the body of the segment `tools/pack/pack.py --append` adds) and the firmware with
+  `windo2/toolchain/build.sh firmware mipsel-r5000-none OUT nt-arc`.
 
 When no disk holds an NT system either and a CD holds `\mips\setupldr`, the stage sets `OSLOADER` to it and `AutoLoad` to yes, so the machine
 starts NT Setup as the firmware's "run a program" would (the loader and `AutoLoad` stay in RAM; the system partition, the first disk's
@@ -108,3 +127,6 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The Octane stage replaces the stock PROM and starts at the reset vector in flash after QEMU's byte-order restart, as the Origin stages do; the design's route (the stock PROM netboots a big-endian stage that hands over) is not used. It needs `x-heart-bank-wrap`: the bank descriptors it writes put RAM at physical 0, which no evidence says any HEART does | approximation (emulator only) |
 | The Octane stage gives NT the RAM below HEART's registers (up to 255 MiB), though a larger bank exists, and reads no calendar clock | approximation |
 | The stage has no menu or command monitor: it autoboots when `AutoLoad` is on and stops otherwise | by design |
+| `o2prom` hands NT the first 128 MiB and marks 0xd50000 to 0x1700000 (the PROM's code, heap, tiles and tile list, the layer's data and the display's shadow frame) firmware-permanent; the stage's `FirmwareTemporary` is not used, since the layer re-enters the PROM to halt or restart | approximation |
+| `o2prom` runs on the R5000 module. On the R10000 module the kernel and HAL run but file reads by NT's own driver come back wrong (a different image fails its checksum each run); the stand-alone stage on the R10000 stops earlier with STOP 0xA in the HAL. Cause not found; `windo2`'s design lists the R10000 as out of scope | unknown |
+| `o2prom` writes the flash `env` segment through the PROM's rewrite routine when it derives boot variables. On a loaded host under QEMU that routine hung in its wait for a page (cause not shown: the model ends a page load whose bytes arrive more than 150 us apart), and with `-icount 3` it reported "NO VALID FLASH SEGMENT" and kept the variables in RAM; the check seeds the variables in the image | approximation (emulator timing) |

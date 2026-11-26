@@ -38,5 +38,22 @@ Trials (RAM=0)
     first attempt, scans in Rust: diverges at request 499,349, a timed wait of 1,170 ticks where stock's is 1,717; the scans are assembly at
     SGI's instruction count per iteration now
 
+  sixteen more (pk_r: the cache clear, the alias jumps, the jump to a program, the node's heap and board entries), 281 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records, 200 bytes)
+
+  eleven more (pk_r: the node's heap tables, board lists and Hub register reads), 292 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records, 200 bytes)
+
+  twelve more (pk_s: the flash layer's verify, program, poll and identify routines and the promlog's variable writer), 304 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records, 200 bytes)
+  nine more (pk_t: the identity chip, the letter-pattern check and the board entry builders; pk_u: the secondary cache test), 313 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records, 200 bytes)
+  eight more (pk_v: the board record list, the memory ranges' set-up and the promlog's variable wrappers), 321 rebuilt
+    requests: identical, 5829912; console: identical, 251 bytes (slice 2 again: 499,303 requests, 4,965 RAM-store records, 200 bytes)
+
+  thirteen more (pk_w: the KLCONFIG component builders, the PCI device probe, the IOC3 serial DMA diagnostic and the discovery wrappers), 334 rebuilt
+    requests: identical, 5829909; console: identical, 251 bytes (slice 2 again: 499,301 requests, 4,965 RAM-store records, 200 bytes, both RAM copies equal the image;
+    both counts are lower than before because the network interface status joined the timed registers of the comparer)
+
 Coverage (executed.d/s3.txt, cumulative from reset)
-  4,128 blocks; 336 functions executed; 265 rebuilt, 71 not (python3 -I tools/modmap.py --unrebuilt s3).
+  4,128 blocks; 336 functions executed; 334 rebuilt, 2 not (python3 -I tools/modmap.py --unrebuilt s3).

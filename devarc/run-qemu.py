@@ -231,7 +231,7 @@ def main():
                     at, _, gate = at.partition("@")
                     time.sleep(float(at))
                     if gate:
-                        wait_screen(mon, gate, t0 + secs - 20, f"{d}/gate.ppm")
+                        wait_screen(mon, board, gate, t0 + secs - 20, f"{d}/gate.ppm")
                     if hmp.startswith("host "):
                         out, cmd = hmp[5:].split(" ", 1)
                         hosts.append(subprocess.Popen(shlex.split(cmd), stdin=subprocess.DEVNULL, stdout=open(out, "wb"),

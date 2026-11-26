@@ -24,6 +24,41 @@ pub fn list_head() -> u32 {
     LIST.as_ptr() as usize as u32
 }
 
+// The head record is addressed like a window, through the memory accessors, so it holds big-endian words on a
+// little-endian build.
+#[cfg(target_arch = "mips")]
+pub fn list_next() -> u32 {
+    ld(list_head())
+}
+#[cfg(target_arch = "mips")]
+pub fn list_prev() -> u32 {
+    ld(list_head() + 4)
+}
+#[cfg(target_arch = "mips")]
+pub fn set_list_next(v: u32) {
+    st(list_head(), v)
+}
+#[cfg(target_arch = "mips")]
+pub fn set_list_prev(v: u32) {
+    st(list_head() + 4, v)
+}
+#[cfg(not(target_arch = "mips"))]
+pub fn list_next() -> u32 {
+    LIST.get().next
+}
+#[cfg(not(target_arch = "mips"))]
+pub fn list_prev() -> u32 {
+    LIST.get().prev
+}
+#[cfg(not(target_arch = "mips"))]
+pub fn set_list_next(v: u32) {
+    LIST.get().next = v
+}
+#[cfg(not(target_arch = "mips"))]
+pub fn set_list_prev(v: u32) {
+    LIST.get().prev = v
+}
+
 /// Non-zero once the firmware's start-up has finished; the pointer is ignored until then.
 pub use crate::start::RUNNING;
 
@@ -148,17 +183,17 @@ pub fn free_window(p: u32) {
 
 /// 0x8103cce0: put a window at the head of the list, with no parent.
 pub fn link_window(w: u32) {
-    let l = LIST.get();
+    let first = list_next();
     st(w + W_PREV, list_head());
-    st(w + W_NEXT, l.next);
-    st(l.next + W_PREV, w);
-    l.next = w;
+    st(w + W_NEXT, first);
+    st(first + W_PREV, w);
+    set_list_next(w);
     st(w + W_PARENT, 0);
 }
 
 /// 0x8103cc24: free every window.
 pub fn free_all_windows() {
-    let mut w = LIST.get().next;
+    let mut w = list_next();
     if w != list_head() {
         loop {
             let next = ld(w + W_NEXT);
@@ -175,11 +210,11 @@ pub fn free_all_windows() {
 pub fn gui_toolkit_fn_03cc80() -> u32 {
     let d = *CONSOLE_DISPLAY.get();
     if d != 0 {
-        if LIST.get().next != 0 {
+        if list_next() != 0 {
             free_all_windows();
         }
-        LIST.get().prev = list_head();
-        LIST.get().next = list_head();
+        set_list_prev(list_head());
+        set_list_next(list_head());
         st16(d + DEVICE_FLAGS, ld16(d + DEVICE_FLAGS) & 0xfffd);
     }
     0
@@ -193,7 +228,7 @@ pub fn gui_toolkit_fn_03d464(w: u32) -> u32 {
 
 /// 0x8103d48c: draw every window, the oldest first.
 pub fn gui_toolkit_fn_03d48c() -> u32 {
-    let mut w = LIST.get().prev;
+    let mut w = list_prev();
     if w != list_head() {
         loop {
             call_handler(w, EVENT_DRAW);
@@ -253,7 +288,7 @@ pub fn gui_toolkit_fn_03cd04(w: u32) -> u32 {
     if flags & F_OPAQUE != 0 {
         let d = *CONSOLE_DISPLAY.get();
         gui_toolkit_fn_0461a0(d, x0 as u32, y0 as u32, x1 as u32, y1 as u32);
-        let mut p = LIST.get().next;
+        let mut p = list_next();
         while p != list_head() {
             if overlaps(p, x0, y0, x1, y1) {
                 call_handler(p, EVENT_DRAW);
@@ -274,7 +309,7 @@ pub fn gui_toolkit_fn_03ce0c(w: u32, x: u32, y: u32) -> u32 {
     st(w + W_X1, (x + (ldi(w + W_X1) - old_x)) as u32);
     st(w + W_Y0, y as u32);
     st(w + W_Y1, (y + (ldi(w + W_Y1) - old_y)) as u32);
-    let mut p = LIST.get().next;
+    let mut p = list_next();
     while p != list_head() {
         if ld(p + W_PARENT) == w {
             gui_toolkit_fn_03ce0c(p, (ldi(p + W_X0) + (old_x - x)) as u32, (ldi(p + W_Y0) + (y - old_y)) as u32);
@@ -338,7 +373,7 @@ pub fn handle_pointer(dx: i32, dy: i32, buttons: u32) {
     if mode != 0 && previous & 7 != 7 {
         mode = -1;
     }
-    let mut w = LIST.get().next;
+    let mut w = list_next();
     if w == list_head() {
         return;
     }

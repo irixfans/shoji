@@ -1234,19 +1234,19 @@ impl Hw for Target {
         unsafe { *(a as usize as *const u8) }
     }
     fn r16(&self, a: u32) -> u16 {
-        unsafe { *(a as usize as *const u16) }
+        crate::be::Be::be(unsafe { *(a as usize as *const u16) })
     }
     fn r32(&self, a: u32) -> u32 {
-        unsafe { *(a as usize as *const u32) }
+        crate::be::Be::be(unsafe { *(a as usize as *const u32) })
     }
     fn w8(&mut self, a: u32, v: u8) {
         unsafe { *(a as usize as *mut u8) = v }
     }
     fn w16(&mut self, a: u32, v: u16) {
-        unsafe { *(a as usize as *mut u16) = v }
+        unsafe { *(a as usize as *mut u16) = crate::be::Be::be(v) }
     }
     fn w32(&mut self, a: u32, v: u32) {
-        unsafe { *(a as usize as *mut u32) = v }
+        unsafe { *(a as usize as *mut u32) = crate::be::Be::be(v) }
     }
     fn display(&self) -> u32 {
         display_address()

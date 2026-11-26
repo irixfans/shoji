@@ -544,11 +544,11 @@ pub fn run_command(base: u32, cmd: u32, arg: &dyn Fn() -> u32) -> Option<u32> {
 /// Returns 0, or 7 for a command it does not know.
 pub fn crime_i2c(base: u32, request: u32) -> u32 {
     let req = request as *mut u32;
-    let cmd = unsafe { *req };
-    let arg = || unsafe { *(*req.add(1) as *const u32) };
+    let cmd = crate::be::Be::be(unsafe { *req });
+    let arg = || crate::be::Be::be(unsafe { *(crate::be::Be::be(*req.add(1)) as *const u32) });
     match run_command(base, cmd, &arg) {
         Some(v) => {
-            unsafe { *req.add(2) = v };
+            unsafe { *req.add(2) = crate::be::Be::be(v) };
             0
         }
         None => {

@@ -986,11 +986,11 @@ mod ext {
     pub use crate::hw::{r8, r32, r64, w8, w32, w64};
 
     pub fn r16(a: u32) -> u16 {
-        unsafe { core::ptr::read_volatile(a as *const u16) }
+        crate::be::Be::be(unsafe { core::ptr::read_volatile(a as *const u16) })
     }
 
     pub fn w16(a: u32, v: u16) {
-        unsafe { core::ptr::write_volatile(a as *mut u16, v) }
+        unsafe { core::ptr::write_volatile(a as *mut u16, crate::be::Be::be(v)) }
     }
 
     pub fn delay_us(us: u32) {
@@ -1086,7 +1086,7 @@ mod ext {
     }
 
     pub fn add_child(parent: u32, component: &Component, data: u32) -> u32 {
-        crate::config_tree_core::AddChild(parent, component as *const Component as usize as u32, data)
+        crate::config_tree_core::add_struct_child(parent, component as *const Component as *const u32, data)
     }
 
     pub fn set_net_driver_key(node: u32) {

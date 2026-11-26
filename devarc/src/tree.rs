@@ -36,8 +36,8 @@ pub const CONSOLE_OUT: u32 = 16;
 pub const INPUT: u32 = 32;
 pub const OUTPUT: u32 = 64;
 
-/// One tree node as the board describes it. `id` ends in a NUL that is not
-/// counted in the identifier length.
+/// One tree node as the board describes it. `id` ends in a NUL, which the
+/// identifier length counts: NT's loader copies that many bytes and adds no terminator.
 pub struct Spec {
     pub parent: i8,
     pub class: u32,
@@ -187,7 +187,7 @@ pub fn build(specs: &[Spec]) {
         nd.key = s.key;
         nd.affinity = 0xffff_ffff;
         nd.cfg_size = s.cfg.len() as u32;
-        nd.id_len = s.id.len() as u32 - 1;
+        nd.id_len = if s.id.len() > 1 { s.id.len() as u32 } else { 0 };
         nd.id = s.id.as_ptr() as u32;
         nd.cfg = s.cfg.as_ptr() as u32;
         nd.parent = if s.parent < 0 { 0 } else { addr(s.parent as usize) };

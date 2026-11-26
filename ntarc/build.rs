@@ -4,6 +4,8 @@ fn main() {
         "link-ip27.ld"
     } else if std::env::var_os("CARGO_FEATURE_O2").is_some() {
         "link-o2.ld"
+    } else if std::env::var_os("CARGO_FEATURE_O2PROM").is_some() {
+        "link-o2prom.ld"
     } else {
         "link-ip22.ld"
     };
@@ -11,4 +13,5 @@ fn main() {
     println!("cargo:rerun-if-changed=link-ip27.ld");
     println!("cargo:rerun-if-changed=link-ip22.ld");
     println!("cargo:rerun-if-changed=link-o2.ld");
+    println!("cargo:rerun-if-changed=link-o2prom.ld");
 }

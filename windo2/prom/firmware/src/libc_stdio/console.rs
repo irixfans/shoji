@@ -581,8 +581,8 @@ pub fn jump_to_saved_context(_a: u32, _b: u32) -> ! {
 
 /// The processor nodes at and below `node`.
 pub fn count_cpu_nodes(node: u32) -> u32 {
-    let class = unsafe { *(node as usize as *const u32) };
-    let kind = unsafe { *((node + 4) as usize as *const u32) };
+    let class = crate::be::Be::be(unsafe { *(node as usize as *const u32) });
+    let kind = crate::be::Be::be(unsafe { *((node + 4) as usize as *const u32) });
     let mut count = u32::from(class == 1 && kind == 1);
     let mut child = crate::config_tree_core::GetChild(node);
     while child != 0 {

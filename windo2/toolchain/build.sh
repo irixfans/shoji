@@ -22,6 +22,9 @@ if [ -z "${SHOJI_NATIVE:-}" ]; then
   exit
 fi
 cd "$root"
+# A little-endian firmware segment reverses the bytes of every word it moves and does not fit SGI's layout
+# at -Os; -Oz does.
+case $crate-$target in firmware-mipsel*) export CARGO_PROFILE_FIRMWARE_OPT_LEVEL=z ;; esac
 export CARGO_TARGET_DIR=$out/target
 cargo build --profile firmware -p "$crate" --target targets/"$target".json ${features:+--features "$features"} \
   -Zbuild-std=core,compiler_builtins -Zjson-target-spec

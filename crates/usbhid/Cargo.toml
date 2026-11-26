@@ -1,0 +1,8 @@
+[package]
+name = "usbhid"
+version = "0.0.0"
+edition = "2021"
+description = "USB HID boot keyboard and mouse for the NT 4.0 drivers: report parsing, usage to scan code set 1, and binding to the interrupt pipes"
+
+[dependencies]
+usb = { path = "../usb" }

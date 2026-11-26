@@ -84,6 +84,10 @@ in_firmware() {
   sh $TC/test.sh firmware
   sh $TC/build.sh firmware mips-r5000-none $o/firmware
   python3 $P/tools/check_firmware.py $o/firmware/firmware.elf $o/firmware/firmware.bin $P/firmware/src $OBJDUMP $NM
+  # the same sources, little-endian
+  for c in sloader post1 firmware; do sh $TC/build.sh $c mipsel-r5000-none $o/$c-le; done
+  # with the NT ARC layer's hand-over (the layer itself is the ntarc step's o2prom build)
+  sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-arc nt-arc
 }
 
 # the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section
@@ -106,6 +110,7 @@ in_ntarc() {
   sh /src/ntarc/build.sh ip30 /w/out/ntarc-ip30
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
   sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
+  sh /src/ntarc/build.sh o2prom /w/out/ntarc-o2prom
 }
 
 # the kits: from the kits image, or unpacked once from the mirror

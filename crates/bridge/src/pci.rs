@@ -110,10 +110,12 @@ pub const SPACE_MEMORY: u32 = 0;
 pub const SPACE_IO: u32 = 1;
 
 /// A memory BAR too big for a Bridge device window, placed in the Bridge's large PCI memory range and reached through a
-/// Hub big window (design 4.8): one at most, the odd page of the HAL's first wired pair.
+/// Hub big window (design 4.8): one at most, in a 16 MiB page the HAL wires (`va`, which the planner leaves 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Big {
     pub slot: u32,
+    /// The virtual address of the wired page that maps the BAR, for the HAL to fill in.
+    pub va: u32,
     /// The BAR's PCI address and size.
     pub pci: u32,
     pub size: u32,
@@ -146,7 +148,7 @@ pub fn translate<B: Io>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, 
         (PCI_BUS, 0) if addr <= u32::MAX as u64 => {
             let small = small?;
             if let Some(g) = big.filter(|g| space != SPACE_IO && (g.pci as u64..g.pci as u64 + g.size as u64).contains(&addr)) {
-                // the odd page of the wired pair maps the big window
+                // the HAL's wired page for the big window
                 let pa = g.io_page + (addr as u32 - g.pci) as u64;
                 return wired::pointer(small.va, 1, g.io_page, pa).map(|p| (p as u64, SPACE_IO));
             }
@@ -359,7 +361,7 @@ pub fn plan_big<B: Io>(b: &mut B, s: &Slots) -> Option<Big> {
                     let n = hub::big::FIRST;
                     hub::big::aim(b, n, widget, hub::big::bridge_slice(BIG_BASE));
                     crate::set_cfg32(b, widget, dev, CMD, cmd);
-                    return Some(Big { slot: device, pci: BIG_BASE, size, window: n, io_page: hub::big::io_address(n, BIG_BASE) });
+                    return Some(Big { slot: device, va: 0, pci: BIG_BASE, size, window: n, io_page: hub::big::io_address(n, BIG_BASE) });
                 }
             }
             i += if wide { 2 } else { 1 };
@@ -760,7 +762,7 @@ mod tests {
     fn a_16_mib_bar_is_placed_in_the_large_range_and_a_hub_big_window_aimed_at_it() {
         let mut r = with_rad4();
         let g = plan_big(&mut r, &WITH_5).unwrap();
-        assert_eq!(g, Big { slot: 5, pci: 0x3000_0000, size: 16 << 20, window: 1, io_page: 0x5000_0000 });
+        assert_eq!(g, Big { slot: 5, va: 0, pci: 0x3000_0000, size: 16 << 20, window: 1, io_page: 0x5000_0000 });
         assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 0x18)], 0x3000_0000);
         assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 0x10)], 0, "the 128-byte BAR is the packer's");
         // the entry: slice 3 of widget 8, written byte-swapped as every Hub doubleword
@@ -780,9 +782,9 @@ mod tests {
     }
 
     #[test]
-    fn a_big_bar_translates_into_the_odd_page_and_nothing_else_does() {
+    fn a_big_bar_translates_into_its_own_page_and_nothing_else_does() {
         let mut r = with_rad4();
-        let g = plan_big(&mut r, &WITH_5);
+        let g = plan_big(&mut r, &WITH_5).map(|g| Big { va: 0xc400_0000 + (16 << 20), ..g });
         let mut w = Windows::from_bridge(&mut r, 8);
         let t = |r: &mut Recorder, w: &mut Windows, a, sp| translate(r, w, Some(SMALL), g, 5, 0, a, sp);
         assert_eq!(t(&mut r, &mut w, 0x3000_0000, SPACE_MEMORY), Some((0xc400_0000 + (16 << 20) as u64, SPACE_IO)));

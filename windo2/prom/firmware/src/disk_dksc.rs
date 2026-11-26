@@ -13,8 +13,8 @@ use crate::scsi_glue::{
     scsi_glue_fn_022a74, scsi_glue_fn_022a98, scsi_glue_fn_022abc, scsi_glue_fn_022b00, scsi_glue_fn_022b5c, DISK_ERROR,
 };
 
-/// The number of SCSI controllers the PCI set-up found; the PCI code stores it.
-pub static CONTROLLER_COUNT: Global<u32> = Global::new(0);
+/// The word the PCI bridge set-up stores its SCSI controller limit in (stock reads and writes one word).
+pub use crate::pci::SCSI_CONTROLLER_LIMIT as CONTROLLER_COUNT;
 /// Set once the lock table has been initialised.
 pub static LOCKS_READY: Global<u32> = Global::new(0);
 /// Which entry of a full address-resolution bucket goes next.
@@ -35,7 +35,7 @@ pub fn media_flags() -> u32 {
     state_addr() + STATE_MEDIA
 }
 
-fn unit_slot(controller: u32, target: u32) -> u32 {
+pub(crate) fn unit_slot(controller: u32, target: u32) -> u32 {
     state_addr() + STATE_UNITS + (controller << 6) + (target << 2)
 }
 

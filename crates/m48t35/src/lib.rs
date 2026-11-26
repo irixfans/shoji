@@ -67,6 +67,23 @@ impl Years {
     }
 }
 
+/// Byte accesses land at the address XOR `xor` (3 in QEMU's model once the Bridge or XBridge is in little-endian
+/// system mode, as the IOC3's UARTs do; observed in a trace of the model's clock reads). Wrap the bus in this
+/// so the register functions can name the registers by offset.
+pub struct Lanes<'a, B>(pub &'a mut B, pub u64);
+
+impl<B: Io> Io for Lanes<'_, B> {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.0.io_read(if bytes == 1 { pa ^ self.1 } else { pa }, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.0.io_write(if bytes == 1 { pa ^ self.1 } else { pa }, bytes, v)
+    }
+    fn sync(&mut self) {
+        self.0.sync()
+    }
+}
+
 fn plausible(t: &Time) -> bool {
     (1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60 && t.second < 60
 }
@@ -183,6 +200,17 @@ mod tests {
         let w = r.io_writes();
         assert_eq!(w.first(), Some(&(C, 1, 0x40)), "R set before the read-out");
         assert_eq!(w.last(), Some(&(C, 1, 0x00)), "and cleared after");
+    }
+
+    #[test]
+    fn lanes_put_each_byte_register_at_its_address_xor_3() {
+        let mut r = Recorder::new();
+        for (n, v) in [(1, 0x45), (2, 0x30), (3, 0x13), (4, 0x02), (5, 0x23), (6, 0x11), (7, 0x58)] {
+            r.regs.insert((C + n) ^ 3, v);
+        }
+        let t = read_time_with(&mut Lanes(&mut r, 3), C, Years::Base(1968)).unwrap();
+        assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), (2026, 11, 23, 13, 30, 45));
+        assert_eq!(r.io_writes().first(), Some(&(C ^ 3, 1, 0x40)), "R goes to the control register's lane");
     }
 
     #[test]

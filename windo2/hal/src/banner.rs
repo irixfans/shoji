@@ -1,6 +1,9 @@
 //! The line HalInitSystem writes to UART 1 once the hardware has been read (design 3.2, step 9).
 use core::fmt::{self, Write};
 
+/// The HAL's name: the banner's first words, and the name winmsd shows.
+pub const NAME: &str = "windo2 HAL";
+
 /// Longest banner, with its CR LF.
 pub const MAX: usize = 160;
 
@@ -31,7 +34,7 @@ impl Banner {
 /// measured Count rate, 0 if the calibration timed out.
 pub fn banner(crime_id: u64, mace_rev: u32, count_hz: u32, count_ticks: u64, timer_ticks: u64) -> Banner {
     let mut b = Banner { buf: [0; MAX], len: 0 };
-    let _ = write!(b, "windo2 HAL: CRIME id {:#04x}, MACE rev {:#x}, Count ", crime_id & 0xff, mace_rev);
+    let _ = write!(b, "{NAME}: CRIME id {:#04x}, MACE rev {:#x}, Count ", crime_id & 0xff, mace_rev);
     if count_hz == 0 {
         let _ = write!(b, "rate unknown\r\n");
     } else {

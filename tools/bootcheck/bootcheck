@@ -324,8 +324,8 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
 
     - the HAL's entries (I/O attribute, index 4 or above) are written on every processor that writes anything,
       and the highest index is `wired - 1`;
-    - after a processor's last flush of the fixed entries, nothing but the HAL writes a HAL index
-      (the page-flush window is above them, at the Wired index) and the HAL's entries have been written;
+    - after a processor's last flush of the fixed entries and the HAL's first entry, nothing but the HAL writes a HAL
+      index (the page-flush window is above them, at the Wired index) and the HAL's entries have been written;
     - the HAL writes no index below 4 (the firmware before the kernel runs is not the HAL);
     - every processor holds the same HAL entries.
     """
@@ -349,8 +349,11 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
         entries = {(w["idx"], w["hi"], w["lo0"], w["lo1"], w["mask"]) for w in after if is_hal_entry(w)}
         if not entries:
             problems.append(f"cpu {cpu}: no HAL entry after its last flush of the fixed entries")
+        # until the HAL raises Wired the kernel's random range still starts at 5, so a refill may land on a higher HAL index first
+        started = False
         for w in after:
-            if FIRST_HAL_ENTRY <= w["idx"] < wired and not is_hal_entry(w):
+            started = started or is_hal_entry(w)
+            if started and FIRST_HAL_ENTRY <= w["idx"] < wired and not is_hal_entry(w):
                 problems.append(f"cpu {cpu}: index {w['idx']} written after the HAL's entries, not by the HAL (pc {w['pc']:#x})")
         sets[cpu] = entries
     first = sets[cpus[0]]

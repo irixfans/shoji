@@ -36,22 +36,22 @@ pub(crate) mod mem {
     use core::ptr::{read_volatile, write_volatile};
 
     pub fn ld(a: u32) -> u32 {
-        unsafe { read_volatile(a as usize as *const u32) }
+        crate::be::Be::be(unsafe { read_volatile(a as usize as *const u32) })
     }
     pub fn st(a: u32, v: u32) {
-        unsafe { write_volatile(a as usize as *mut u32, v) }
+        unsafe { write_volatile(a as usize as *mut u32, crate::be::Be::be(v)) }
     }
     pub fn ldi(a: u32) -> i32 {
         ld(a) as i32
     }
     pub fn ld16(a: u32) -> u16 {
-        unsafe { read_volatile(a as usize as *const u16) }
+        crate::be::Be::be(unsafe { read_volatile(a as usize as *const u16) })
     }
     pub fn ldh(a: u32) -> i16 {
         ld16(a) as i16
     }
     pub fn st16(a: u32, v: u16) {
-        unsafe { write_volatile(a as usize as *mut u16, v) }
+        unsafe { write_volatile(a as usize as *mut u16, crate::be::Be::be(v)) }
     }
     pub fn ld8(a: u32) -> u8 {
         unsafe { read_volatile(a as usize as *const u8) }

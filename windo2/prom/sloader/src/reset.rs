@@ -21,6 +21,9 @@ use core::arch::global_asm;
 use crate::regs;
 
 const PROM_4_8: bool = cfg!(feature = "prom-4-8");
+/// A little-endian CPU reaches the same bytes at the same addresses as a big-endian one, so every doubleword
+/// or word the hardware defines is byte-reversed in the register (see `hw.rs`).
+const LE: bool = cfg!(target_endian = "little");
 const WARM_WAIT: u32 = if PROM_4_8 { 0x07de_2900 } else { 0x07f2_8008 };
 
 global_asm!(
@@ -29,6 +32,70 @@ global_asm!(
     .set noat
     .set mips3
     .set hardfloat
+
+    # \d := \s byte-reversed as a word. \d, \s, \t differ; $at is scratch.
+    .macro bswap32 d, s, t
+        srl     \d, \s, 24
+        sll     \t, \s, 24
+        or      \d, \d, \t
+        srl     \t, \s, 8
+        andi    \t, \t, 0xff00
+        or      \d, \d, \t
+        sll     \t, \s, 8
+        lui     $at, 0xff
+        and     \t, \t, $at
+        or      \d, \d, \t
+    .endm
+
+    # \d := \s byte-reversed as a doubleword. \d may be \s; \a, \b, \c are scratch.
+    .macro bswap64 d, s, a, b, c
+        dsra32  \a, \s, 0
+        sll     \b, \s, 0
+        bswap32 \d, \b, \c
+        dsll32  \d, \d, 0
+        bswap32 \b, \a, \c
+        dsll32  \b, \b, 0
+        dsrl32  \b, \b, 0
+        or      \d, \d, \b
+    .endm
+
+    # \rd := a doubleword whose low word, as a big-endian CPU holds it, is \imm: the constant for a mask
+    # or a store to a device register.
+    .macro dword rd, imm
+    .if {le}
+        li      \rd, (((\imm) & 0xff) << 24) | (((\imm) & 0xff00) << 8) | (((\imm) >> 8) & 0xff00) | (((\imm) >> 24) & 0xff)
+        dsll32  \rd, \rd, 0
+    .else
+        li      \rd, \imm
+    .endif
+    .endm
+
+    # A word of memory in the big-endian layout the firmware reads. The little-endian build uses $t0 to $t2 on
+    # the warm start, which the big-endian one does not touch.
+    .macro sw_be rt, off
+    .if {le}
+        bswap32 $t0, \rt, $t1
+        sw      $t0, \off
+    .else
+        sw      \rt, \off
+    .endif
+    .endm
+    .macro lw_be rt, off
+        lw      \rt, \off
+    .if {le}
+        bswap32 $t0, \rt, $t1
+        move    \rt, $t0
+    .endif
+    .endm
+
+    # A segment header word, in the big-endian order SGI's tools and the loader read.
+    .macro beword x
+    .if {le}
+        .byte   ((\x) >> 24) & 0xff, ((\x) >> 16) & 0xff, ((\x) >> 8) & 0xff, (\x) & 0xff
+    .else
+        .word   \x
+    .endif
+    .endm
 
     # Zero TagHi, TagLo and the ECC register in the order a sweep wants.
     .macro tags_zero first, second, third
@@ -109,7 +176,7 @@ global_asm!(
         nop
     .org 0x08
         .ascii  "SHDR"
-        .word   {length}                # segment length
+        beword  {length}                # segment length
         .byte   7, 3, 1, 0              # name length, version length, type
         .ascii  "sloader"
     .org 0x34
@@ -128,7 +195,12 @@ global_asm!(
     reenter:
         mtc0    $a0, $17
         lui     $t8, {crime_hi}
+    .if {le}
+        bswap64 $t0, $a0, $t1, $t2, $t3
+        sd      $t0, {ecc_replace_lo}($t8)
+    .else
         sd      $a0, {ecc_replace_lo}($t8)
+    .endif
         lui     $t8, {crime_hi}
         addiu   $t8, $t8, {mc_control_lo}
         b       battery_ram
@@ -174,8 +246,14 @@ global_asm!(
         nop
         lui     $k0, {crime_hi}
         ld      $k0, {control_lo}($k0)
+    .if {le}
+        dword   $k1, 0x3000
+        and     $k0, $k0, $k1
+        xor     $k0, $k0, $k1
+    .else
         andi    $k0, $k0, 0x3000
         addi    $k0, $k0, -0x3000
+    .endif
         beqz    $k0, warm_entry
         nop
     .irp reg, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
@@ -228,7 +306,7 @@ global_asm!(
         # Clear the two lamp bits of the ISA miscellaneous register.
         lui     $t8, {mace_hi}
         ld      $t9, 8($t8)
-        li      $t8, 0x30
+        dword   $t8, 0x30
         nor     $t8, $t8, $0
         and     $t9, $t9, $t8
         lui     $t8, {mace_hi}
@@ -302,7 +380,7 @@ global_asm!(
         addiu   $t8, $t8, -0x8000
         sb      $t9, {fcr_lane}($t8)
         lui     $t9, {mace_hi}
-        li      $t8, 0x400
+        dword   $t8, 0x400
         addiu   $at, $t9, 0x7fff
         sd      $t8, 1($at)
         addiu   $at, $t9, 0x7fff
@@ -313,7 +391,7 @@ global_asm!(
         sd      $t8, 0x4021($at)
         # Reset the ISA bus: ring base bit 0 high, a short wait, low.
         lui     $t8, {mace_hi}
-        li      $t9, 1
+        dword   $t9, 1
         sd      $t9, 0($t8)
         li      $t9, 0x100
     1:
@@ -342,7 +420,7 @@ global_asm!(
     .macro blink pattern
     1:
         lui     $a0, {crime_hi}
-        li      $a1, \pattern
+        dword   $a1, \pattern
         addiu   $a0, $a0, {control_lo}
         bal     blink_toggle
         sd      $a1, 0($a0)
@@ -359,7 +437,12 @@ global_asm!(
         ld      $a1, 8($a0)
         lui     $a2, 8
         addiu   $a0, $a0, 8
+    .if {le}
+        dword   $a3, 0x30
+        xor     $a1, $a1, $a3
+    .else
         xori    $a1, $a1, 0x30
+    .endif
         sd      $a1, 0($a0)
         dsll32  $a2, $a2, 0
     1:
@@ -395,13 +478,13 @@ global_asm!(
         nop
         lui     $k0, 0x8000
         ori     $k0, $k0, 0x400
-        sw      $k1, 4($k0)
+        sw_be   $k1, 4($k0)
         nop
         nop
         mfc0    $k1, $30
         nop
         nop
-        sw      $k1, 12($k0)
+        sw_be   $k1, 12($k0)
         nop
         nop
     .else
@@ -410,13 +493,13 @@ global_asm!(
         nop
         lui     $k0, 0x8000
         ori     $k0, $k0, 0x400
-        sw      $k1, 12($k0)
+        sw_be   $k1, 12($k0)
         nop
         nop
         mfc0    $k1, $12
         nop
         nop
-        sw      $k1, 4($k0)
+        sw_be   $k1, 4($k0)
         nop
         nop
         lui     $k0, 0x3441
@@ -430,6 +513,9 @@ global_asm!(
         lui     $k0, {crime_hi}
         ori     $k0, $k0, {timer_lo}
         ld      $k1, 0($k0)
+    .if {le}
+        bswap64 $k1, $k1, $t0, $t1, $t2
+    .endif
         lui     $k0, {warm_wait_hi}
         ori     $k0, $k0, {warm_wait_lo}
         daddu   $k1, $k1, $k0
@@ -437,19 +523,22 @@ global_asm!(
         lui     $k0, {crime_hi}
         ori     $k0, $k0, {timer_lo}
         ld      $k0, 0($k0)
+    .if {le}
+        bswap64 $k0, $k0, $t0, $t1, $t2
+    .endif
         dsub    $k0, $k1, $k0
         bgtz    $k0, 1b
         nop
         lui     $k0, 0x8000
         ori     $k0, $k0, 0x400
-        lw      $k0, 0($k0)
+        lw_be   $k0, 0($k0)
         lui     $k1, 0x5846
         ori     $k1, $k1, 0x4552
         bne     $k0, $k1, blink_fast
         nop
         lui     $k0, 0x8000
         ori     $k0, $k0, 0x400
-        lw      $k0, 8($k0)
+        lw_be   $k0, 8($k0)
         jr      $k0
         nop
 
@@ -693,6 +782,9 @@ global_asm!(
     1:
         nor     $t1, $t0, $0
         addiu   $t2, $t0, -8
+    .if {le}
+        bswap64 $t1, $t1, $t3, $t4, $t5
+    .endif
         sd      $t1, 0($t0)
         bne     $t2, $s0, 1b
         move    $t0, $t2
@@ -712,6 +804,7 @@ global_asm!(
     fcr_lane = const regs::UART_FCR_LANE,
     warm_mark = const 0x7d83,
     prom48 = const PROM_4_8 as usize,
+    le = const LE as usize,
     warm_wait_hi = const WARM_WAIT >> 16,
     warm_wait_lo = const WARM_WAIT & 0xffff,
 );

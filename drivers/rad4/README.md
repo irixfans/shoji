@@ -1,7 +1,7 @@
 # rad4
 
-`rad4.sys`, a VideoPort miniport for the PsiTech RAD4 (PCI `12d1:0104`; the RAD4-KM `0105` is matched too, without its
-keyboard and mouse controller) under stock `videoprt.sys` and `framebuf.dll`. The mode table, timing words and register
+`rad4.sys`, a VideoPort miniport for the PsiTech RAD4 (PCI `12d1:0104`) and the RAD4-KM (`0105`, the card PsiTech sold for the
+Origin 2000; its keyboard and mouse controller is not driven) under stock `videoprt.sys` and `framebuf.dll`. The mode table, timing words and register
 sequences are in [`crates/rad4`](../../crates/rad4) and run on the host; this crate is the VideoPort glue.
 
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
@@ -22,4 +22,9 @@ What the registers do beyond what the IRIX driver writes is unknown (the psitech
 card has not been seen: the sync option bits, the banks' depth, the PLL's lock at mode 9's range code and the plane mask's
 effect on the overlay byte are the open ones.
 
-Run: `tools/bootcheck/boot origin200-desktop` (a RAD4 in slot 5 of QEMU's `origin200`).
+The card is found on whichever PCI bus `videoprt` names: bus 0 on the Origin 200 (slot 5) and bus 1 on the Origin 2000, where
+the card sits in the XIO PCI carrier behind a second Bridge (the stage describes that Bridge as a second `PCI` node, which is
+what makes `videoprt` ask). The access ranges are requested with the device id the scan found, since the RAD4-KM's is not the RAD4's.
+
+Run: `tools/bootcheck/boot origin200-desktop` (a RAD4 in slot 5 of QEMU's `origin200`) and
+`tools/bootcheck/boot origin2000-desktop` (a RAD4-KM in the PCI carrier of QEMU's `origin2000`).

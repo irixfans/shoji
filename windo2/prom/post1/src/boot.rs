@@ -32,7 +32,7 @@ global_asm!(
         nop
     .org 0x08
         .ascii  "SHDR"
-        .word   {length}
+        .byte   ({length} >> 24) & 0xff, ({length} >> 16) & 0xff, ({length} >> 8) & 0xff, {length} & 0xff
         .byte   5, 3, 1, 0
         .ascii  "post1"
     .org 0x34
@@ -77,6 +77,39 @@ fn current_sp() -> u32 {
     sp
 }
 
+/// Save the stack pointer as a doubleword at 0x1008 of the cache-resident area (in the layout a big-endian
+/// CPU stores it), then move the stack to the uncached alias.
+#[inline(always)]
+unsafe fn save_sp_and_alias_stack() {
+    if cfg!(target_endian = "little") {
+        let v = i64::from(current_sp() as i32).to_be() as u64;
+        unsafe {
+            asm!(
+                ".set push", ".set mips3", ".set noat",
+                "dsll32 {t}, {h}, 0",
+                "dsll32 {u}, {l}, 0",
+                "dsrl32 {u}, {u}, 0",
+                "or {t}, {t}, {u}",
+                "sd {t}, 0x1008({base})",
+                "or $sp, $sp, {base}",
+                ".set pop",
+                base = in(reg) KSEG1, h = in(reg) (v >> 32) as u32, l = in(reg) v as u32,
+                t = out(reg) _, u = out(reg) _, options(nostack, preserves_flags)
+            );
+        }
+    } else {
+        unsafe {
+            asm!(
+                ".set push", ".set mips3", ".set noat",
+                "sd $sp, 0x1008({base})",
+                "or $sp, $sp, {base}",
+                ".set pop",
+                base = in(reg) KSEG1, options(nostack, preserves_flags)
+            );
+        }
+    }
+}
+
 /// Copy the diagnostic to RAM with a stub that runs from RAM, as SGI's does.
 fn copy_diag() {
     w64(CRIME_CONTROL, r64(CRIME_CONTROL) & !1);
@@ -98,13 +131,7 @@ pub extern "C" fn post1_main(reason: u32, firmware: u32, battery: i32) -> u32 {
     memtest::test_and_save_stack();
     // Move the stack to DRAM's uncached alias before the cache init drops the cached copy.
     unsafe {
-        asm!(
-            ".set push", ".set mips3", ".set noat",
-            "sd $sp, 0x1008({base})",
-            "or $sp, $sp, {base}",
-            ".set pop",
-            base = in(reg) KSEG1, options(nostack, preserves_flags)
-        );
+        save_sp_and_alias_stack();
         cache_init();
     }
     copy_diag();
@@ -137,6 +164,11 @@ pub extern "C" fn post1_main(reason: u32, firmware: u32, battery: i32) -> u32 {
 
 /// The saved stack pointer must survive the diagnostic.
 fn saved_sp_intact() -> bool {
+    if cfg!(target_endian = "little") {
+        let saved = r64(KSEG1 + 0x1008);
+        let sp = i64::from(current_sp() as i32) as u64;
+        return saved == sp ^ 0x2000_0000;
+    }
     let bad: u32;
     unsafe {
         asm!(

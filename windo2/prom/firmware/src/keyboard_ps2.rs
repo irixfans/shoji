@@ -545,6 +545,10 @@ fn device_read_status(req: &mut IoRequest, is_mouse: bool) -> u32 {
 /// The driver entry both peripherals are registered with: dispatch on the request's operation.
 pub extern "C" fn ps2_driver_dispatch(component: u32, req: *mut IoRequest) -> u32 {
     let is_mouse = r32(component + TYPE) == TYPE_POINTER;
+    crate::console_serial::with_request(req, |req| ps2_dispatch(req, is_mouse))
+}
+
+fn ps2_dispatch(req: *mut IoRequest, is_mouse: bool) -> u32 {
     let r = unsafe { &mut *req };
     match r.op {
         OP_INIT if is_mouse => mouse_init(r),

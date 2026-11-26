@@ -1,6 +1,9 @@
 //! Device, CP0, TLB and cache access. Doubleword accesses are assembly
 //! because a 64-bit volatile is two word accesses under o32. Everything is
 //! `inline(always)` so RAM-resident code never calls into flash.
+//!
+//! Words and doublewords on the bus are big-endian, and a little-endian CPU reaches the same bytes
+//! at the same addresses, so these accessors reverse each one: callers see a big-endian CPU's values.
 
 use core::arch::asm;
 
@@ -16,12 +19,12 @@ pub fn w8(a: u32, v: u8) {
 
 #[inline(always)]
 pub fn r32(a: u32) -> u32 {
-    unsafe { core::ptr::read_volatile(a as *const u32) }
+    u32::from_be(unsafe { core::ptr::read_volatile(a as *const u32) })
 }
 
 #[inline(always)]
 pub fn w32(a: u32, v: u32) {
-    unsafe { core::ptr::write_volatile(a as *mut u32, v) }
+    unsafe { core::ptr::write_volatile(a as *mut u32, v.to_be()) }
 }
 
 #[inline(always)]
@@ -38,11 +41,12 @@ pub fn r64(a: u32) -> u64 {
             options(nostack, preserves_flags)
         );
     }
-    (u64::from(hi) << 32) | u64::from(lo)
+    u64::from_be((u64::from(hi) << 32) | u64::from(lo))
 }
 
 #[inline(always)]
 pub fn w64(a: u32, v: u64) {
+    let v = v.to_be();
     unsafe {
         asm!(
             ".set push", ".set mips3", ".set noat",

@@ -12,6 +12,7 @@ pub mod rt;
 pub mod vendor;
 
 // Hardware access, start-up and the CPU.
+pub mod be;
 #[cfg(target_arch = "mips")]
 pub mod hw;
 #[cfg(target_arch = "mips")]
@@ -129,6 +130,10 @@ pub mod keyboard_ps2_layouts;
 pub mod keyboard_ps2_decode;
 #[cfg(target_arch = "mips")]
 pub mod keyboard_ps2;
+
+// The NT ARC layer's hand-over, behind a build option.
+#[cfg(all(feature = "nt-arc", target_arch = "mips"))]
+pub mod nt_arc;
 
 // Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
 #[cfg(target_arch = "mips")]

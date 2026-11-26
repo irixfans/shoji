@@ -28,11 +28,15 @@ pub fn alive_links<B: Backend>(b: &mut B) -> u8 {
     (0..LINKS).fold(0, |m, n| m | ((reg32(b, LINK_STATUS + n as u64 * LINK_STRIDE) & LINK_ALIVE != 0) as u8) << n)
 }
 
-/// The Hub's widget: the one port besides the BaseIO's that is up, else the one its own register names that is up.
-/// Hubs cannot be told apart by identity: the Hub's widget bus-errors a read through its own Crossbow (model).
-pub fn hub_widget<B: Backend>(b: &mut B, io_widget: u8) -> Option<u8> {
+/// The Hub's widget: the one port besides the BaseIO's and the `other` Bridge's (a PCI carrier) that is up, else the one
+/// its own register names that is up. Hubs cannot be told apart by identity: the Hub's widget bus-errors a read through its
+/// own Crossbow (model).
+pub fn hub_widget<B: Backend>(b: &mut B, io_widget: u8, other: Option<u8>) -> Option<u8> {
     let up = alive_links(b) as u32;
-    let mine = up & !(1 << io_widget.checked_sub(FIRST_WIDGET)?);
+    let mut mine = up & !(1 << io_widget.checked_sub(FIRST_WIDGET)?);
+    if let Some(o) = other {
+        mine &= !(1 << o.checked_sub(FIRST_WIDGET)?);
+    }
     let programmed = (hub64(b, HUB_WIDGET_CONTROL) & 0xf) as u8;
     let named = programmed.checked_sub(FIRST_WIDGET).filter(|&n| n < LINKS && mine & 1 << n != 0);
     match (mine.count_ones(), named) {
@@ -68,16 +72,22 @@ mod tests {
 
     #[test]
     fn the_hub_is_the_one_port_up_besides_the_baseio() {
-        assert_eq!(hub_widget(&mut deskside(&[0, 1], 0x4001), 8), Some(9));
-        assert_eq!(hub_widget(&mut deskside(&[0, 3], 0x4001), 8), Some(11), "wherever it is wired");
+        assert_eq!(hub_widget(&mut deskside(&[0, 1], 0x4001), 8, None), Some(9));
+        assert_eq!(hub_widget(&mut deskside(&[0, 3], 0x4001), 8, None), Some(11), "wherever it is wired");
+    }
+
+    #[test]
+    fn a_pci_carrier_is_not_the_hub() {
+        assert_eq!(hub_widget(&mut deskside(&[0, 1, 4], 0x4001), 8, Some(12)), Some(9));
+        assert_eq!(hub_widget(&mut deskside(&[0, 1, 4], 0x4001), 8, None), None, "unnamed, three ports are up");
     }
 
     #[test]
     fn two_candidates_need_the_hubs_own_register_and_none_is_a_failure() {
-        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x4001), 8), None, "the reset value names no port");
-        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x400a), 8), Some(10), "a PROM-programmed Hub names its port");
-        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x4000 | 12), 8), None, "a port that is down is not named");
-        assert_eq!(hub_widget(&mut deskside(&[0], 0x4001), 8), None, "nothing else is up");
-        assert_eq!(hub_widget(&mut deskside(&[1], 0x4001), 7), None, "BaseIO is not a Crossbow widget");
+        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x4001), 8, None), None, "the reset value names no port");
+        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x400a), 8, None), Some(10), "a PROM-programmed Hub names its port");
+        assert_eq!(hub_widget(&mut deskside(&[0, 1, 2], 0x4000 | 12), 8, None), None, "a port that is down is not named");
+        assert_eq!(hub_widget(&mut deskside(&[0], 0x4001), 8, None), None, "nothing else is up");
+        assert_eq!(hub_widget(&mut deskside(&[1], 0x4001), 7, None), None, "BaseIO is not a Crossbow widget");
     }
 }

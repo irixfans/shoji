@@ -3,21 +3,14 @@
 #![no_std]
 #![no_main]
 
-#[cfg(not(any(feature = "ip27", feature = "ip22", feature = "ip35", feature = "ip30", feature = "o2")))]
-compile_error!("select a machine feature: ip27, ip22, ip35, ip30 or o2");
-#[cfg(any(
-    all(feature = "ip27", feature = "ip22"),
-    all(feature = "ip27", feature = "ip35"),
-    all(feature = "ip27", feature = "o2"),
-    all(feature = "ip22", feature = "ip35"),
-    all(feature = "ip22", feature = "o2"),
-    all(feature = "ip35", feature = "o2"),
-    all(feature = "ip30", feature = "ip27"),
-    all(feature = "ip30", feature = "ip22"),
-    all(feature = "ip30", feature = "ip35"),
-    all(feature = "ip30", feature = "o2")
-))]
-compile_error!("select one machine feature");
+#[cfg(not(any(feature = "ip27", feature = "ip22", feature = "ip35", feature = "ip30", feature = "o2", feature = "o2prom")))]
+compile_error!("select a machine feature: ip27, ip22, ip35, ip30, o2 or o2prom");
+// at most one machine: the features are pairwise exclusive
+const _: () = assert!(
+    cfg!(feature = "ip27") as u8 + cfg!(feature = "ip22") as u8 + cfg!(feature = "ip35") as u8 + cfg!(feature = "ip30") as u8
+        + cfg!(feature = "o2") as u8 + cfg!(feature = "o2prom") as u8 == 1,
+    "select one machine feature"
+);
 
 #[cfg(feature = "o2")]
 mod aic;
@@ -25,6 +18,8 @@ mod aic;
 mod aic7880_seq;
 #[cfg(feature = "o2")]
 mod gbe;
+#[cfg(any(feature = "o2", feature = "o2prom"))]
+mod o2tree;
 #[cfg(feature = "ip22")]
 mod ip22;
 #[cfg(feature = "ip27")]
@@ -37,6 +32,8 @@ mod ip35;
 mod isp;
 #[cfg(feature = "o2")]
 mod o2;
+#[cfg(feature = "o2prom")]
+mod o2prom;
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {

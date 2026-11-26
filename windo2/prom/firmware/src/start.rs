@@ -38,14 +38,15 @@ global_asm!(
         nop
     .org 0x08
         .ascii  "SHDR"
-        .word   {length}
+        .byte   ({length} >> 24) & 0xff, ({length} >> 16) & 0xff, ({length} >> 8) & 0xff, {length} & 0xff
         .byte   8, 4, 3, 0
         .ascii  "firmware"
     .org 0x34
         .ascii  "4.18"
     .org 0x3c
         .word   0
-        .word   0x81000000, {text_len}
+        .byte   0x81, 0x00, 0x00, 0x00
+        .byte   ({text_len} >> 24) & 0xff, ({text_len} >> 16) & 0xff, ({text_len} >> 8) & 0xff, {text_len} & 0xff
 
     # Zero the RAM the firmware owns through its uncached alias, set the
     # stack and run the main sequence for ever. Nothing here may use the

@@ -3,8 +3,9 @@
 //!
 //! Code that touches the machine is generic over [`Hw`], so the same source
 //! runs on the target ([`Mmio`]) and against a recording stand-in in unit
-//! tests. Nothing here is byte-order dependent: the loader never reads a
-//! multi-byte field out of a byte buffer except through `from_be_bytes`.
+//! tests. A word on the bus is a big-endian word: flash headers, MACE and CRIME registers are
+//! defined that way, and a little-endian CPU reaches the same bytes at the same addresses, so
+//! `Mmio` reverses each word it moves and the loader sees the values a big-endian CPU would.
 
 pub trait Hw {
     fn r8(&mut self, addr: u32) -> u8;
@@ -34,7 +35,7 @@ mod target {
         }
         #[inline(always)]
         fn r32(&mut self, a: u32) -> u32 {
-            unsafe { read_volatile(a as *const u32) }
+            u32::from_be(unsafe { read_volatile(a as *const u32) })
         }
         #[inline(always)]
         fn w8(&mut self, a: u32, v: u8) {
@@ -42,7 +43,7 @@ mod target {
         }
         #[inline(always)]
         fn w32(&mut self, a: u32, v: u32) {
-            unsafe { write_volatile(a as *mut u32, v) }
+            unsafe { write_volatile(a as *mut u32, v.to_be()) }
         }
         fn call(&mut self, entry: u32, a0: u32, a1: u32, a2: i32) -> u32 {
             let f: extern "C" fn(u32, u32, i32) -> u32 = unsafe { core::mem::transmute(entry) };

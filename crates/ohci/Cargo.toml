@@ -1,0 +1,13 @@
+[package]
+name = "ohci"
+version = "0.0.0"
+edition = "2021"
+description = "OpenHCI 1.0a USB host controller (the Origin 300 IO-8's Lucent 11c1:5802 and any other OHCI): registers, descriptor lists and transfers behind the USB core's host controller trait"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+usb = { path = "../usb" }
+
+[dev-dependencies]
+usb = { path = "../usb", features = ["sim"] }
+usbhid = { path = "../usbhid" }

@@ -148,7 +148,7 @@ pub extern "C" fn install_crm_display(parent: u32) {
     if id != CRIME_ID_REV_1_1 {
         return;
     }
-    let controller = AddChild(parent, &CONTROLLER_TEMPLATE as *const _ as usize as u32, 0);
+    let controller = crate::config_tree_core::add_struct_child(parent, &CONTROLLER_TEMPLATE as *const _ as *const u32, 0);
     if controller == 0 {
         // Stock goes on to store through address 0x10 and faults.
         crate::config_ip32::config_malloc_failed(CRM_NAME.as_ptr() as usize as u32);
@@ -164,7 +164,7 @@ pub extern "C" fn install_crm_display(parent: u32) {
     w32(controller + NODE_ID_LENGTH, ID_LENGTH);
     *CRM_REVISION.get() = revision;
     set_component_key(controller, crm_driver_dispatch as *const () as usize as u32);
-    if AddChild(controller, &MONITOR_TEMPLATE as *const _ as usize as u32, 0) == 0 {
+    if crate::config_tree_core::add_struct_child(controller, &MONITOR_TEMPLATE as *const _ as *const u32, 0) == 0 {
         crate::config_ip32::config_malloc_failed(MONITOR_NAME.as_ptr() as usize as u32);
     }
 }
@@ -211,6 +211,8 @@ pub fn init_display(again: u32) -> u32 {
         let mut size = [0u32; 2];
         let mut hw = Target;
         hw.ops(d, OPS_GET_SIZE, &[handle, size.as_mut_ptr() as usize as u32, size.as_mut_ptr().wrapping_add(1) as usize as u32]);
+        // The operation stores the two sizes through the bus accessors, big-endian words.
+        size = size.map(crate::be::Be::be);
         hw.ops(d, OPS_INIT, &[handle, 1]);
         w32(d + crate::gfx_terminal::off::WIDTH, size[0]);
         w32(d + crate::gfx_terminal::off::HEIGHT, size[1]);

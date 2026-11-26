@@ -1,0 +1,8 @@
+# What a little-endian CPU's run adds to the big-endian lists, for
+#   promtrace.py diff ... --ours-le --allow LIST --allow this
+# The values of loads and stores are compared by the bytes at each address, and Config writes carry the
+# byte-order bit the strap set, so what is left is listed here or reported as a window by --resync.
+# lewrite PA BITS REASON: a write to PA carries BITS the big-endian CPU's write did.
+# ram LO HI REASON: stores that differ (as in divergences.txt).
+lewrite 0x14000008 0x100 CRIME control bit 8 reads the CPU's byte order (0 little-endian); the PROM writes the register back as it read it
+ram 0x10000 0x1001c post1: the seven instruction words of the copy loop run from RAM, encoded in the CPU's byte order

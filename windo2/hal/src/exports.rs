@@ -144,7 +144,9 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalReportResourceUsage() {}
+pub unsafe extern "C" fn HalReportResourceUsage() {
+    hal_common::target::report_hal_name(banner::NAME);
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalProcessorIdle() {

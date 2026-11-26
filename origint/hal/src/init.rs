@@ -62,8 +62,32 @@ pub struct Phase0 {
     pub platform: Platform,
     pub cal: Calibration,
     pub windows: Windows,
+    /// The carrier Bridge's device windows, when the platform has one.
+    pub carrier_windows: Option<Windows>,
     pub uart: Option<u64>,
     pub banner: crate::banner::Info,
+}
+
+/// Checks that a Bridge is in its default system mode with 4 KiB translation pages, and clears the swap bits of its devices
+/// (the IOC3's device keeps the DMA ones). Returns its identification register.
+fn prepare_bridge<B: Backend>(b: &mut B, widget: u8, ioc3_device: Option<u8>) -> Result<u32, BugCheck> {
+    let id = bridge::bridge32(b, widget, bridge::ID);
+    if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
+        return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id });
+    }
+    // map registers are 4 KiB translation pages
+    let ctl = bridge::bridge32(b, widget, bridge::CONTROL);
+    if ctl & bridge::CONTROL_PAGE_16K != 0 {
+        bridge::set_bridge32(b, widget, bridge::CONTROL, ctl & !bridge::CONTROL_PAGE_16K);
+    }
+    for slot in 0..bridge::DEVICES {
+        let old = bridge::bridge32(b, widget, bridge::device(slot));
+        let want = old & !DEV_SWAPS | if Some(slot) == ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        if want != old {
+            bridge::set_bridge32(b, widget, bridge::device(slot), want);
+        }
+    }
+    Ok(id)
 }
 
 pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Result<Phase0, BugCheck> {
@@ -78,25 +102,13 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_interrupt_entries();
 
     // The Bridge must be in its default system mode, and no device may swap bytes.
-    let bridge_id = bridge::bridge32(b, p.bridge_widget, bridge::ID);
-    if bridge::bridge32(b, p.bridge_widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
-        return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: bridge_id });
-    }
-    // map registers are 4 KiB translation pages
-    let ctl = bridge::bridge32(b, p.bridge_widget, bridge::CONTROL);
-    if ctl & bridge::CONTROL_PAGE_16K != 0 {
-        bridge::set_bridge32(b, p.bridge_widget, bridge::CONTROL, ctl & !bridge::CONTROL_PAGE_16K);
-    }
-    for slot in 0..bridge::DEVICES {
-        let old = bridge::bridge32(b, p.bridge_widget, bridge::device(slot));
-        let want = old & !DEV_SWAPS | if slot == p.ioc3_device { DEV_DMA_SWAPS } else { 0 };
-        if want != old {
-            bridge::set_bridge32(b, p.bridge_widget, bridge::device(slot), want);
-        }
+    let bridge_id = prepare_bridge(b, p.bridge_widget, Some(p.ioc3_device))?;
+    if let Some(c) = p.carrier {
+        prepare_bridge(b, c.widget, None)?;
     }
     let found;
     let p = if p.hub_widget == HUB_WIDGET_AUTO as u8 {
-        match xbow::hub_widget(b, p.bridge_widget) {
+        match xbow::hub_widget(b, p.bridge_widget, p.carrier.map(|c| c.widget)) {
             Some(w) => {
                 found = Platform { hub_widget: w, ..*p };
                 // the firmware that left the widget to us has not pointed the direct map at it
@@ -110,6 +122,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         p
     };
     let mut windows = Windows::from_bridge(b, p.bridge_widget);
+    let carrier_windows = p.carrier.map(|c| Windows::from_bridge(b, c.widget));
     let bar0 = bridge::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
     let uart = console::uart_a(b, &mut windows, bar0);
     let ioc3_bar = uart.map(|u| u - ioc3::UART_A);
@@ -130,7 +143,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         cpu: (hub::hub64(b, hub::HUB_PI + pi::CPU_NUM) & 1) as u8,
         count_hz: cal.rate,
     };
-    Ok(Phase0 { platform: *p, cal, windows, uart, banner })
+    Ok(Phase0 { platform: *p, cal, windows, carrier_windows, uart, banner })
 }
 
 #[cfg(test)]
@@ -260,6 +273,20 @@ mod tests {
         r.regs.insert(0x100 + 0x40 + 0x10 + 4, 0x20u64.swap_bytes() >> 32);
         let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &auto).err().unwrap();
         assert_eq!(e, BugCheck { code: HAL_BUGCHECK, a: WHY_NO_HUB_WIDGET, b: 1 });
+    }
+
+    #[test]
+    fn the_carrier_bridge_is_held_to_the_same_rules() {
+        let carrier = Platform { carrier: Some(crate::platform::Carrier { widget: 12, present: 1 }), ..Platform::ORIGIN200 };
+        let mut r = machine();
+        r.regs.insert(0x0c00_0020, 0x7f00_31ff);
+        r.regs.insert(0x0c00_0200, (0x1800_1000 | DEV_SWAPS) as u64);
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &carrier).ok().unwrap();
+        assert_eq!(r.regs[&0x0c00_0200], 0x1800_1000, "its device swap bits clear");
+        assert!(ph.carrier_windows.is_some());
+        r.regs.insert(0x0c00_0020, 0x7f00_33ff);
+        let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &carrier).err().unwrap();
+        assert_eq!((e.code, e.a), (HAL_BUGCHECK, WHY_BRIDGE_BIG_ENDIAN));
     }
 
     #[test]

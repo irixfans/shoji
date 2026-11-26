@@ -58,6 +58,22 @@ comparison.
 | `pk_n` | `0x595cc`-`0x5af80` |
 | `pk_p` | scattered helpers slice 2 runs (`0x2826c`-`0x28460`, `0x2a840`, `0x2af60`-`0x2afd4`, `0x3296c`, `0x37fe0`, `0x46a90`, `0x4d28c`, `0x4d61c`, `0x53698`-`0x53870`, `0x548b0`, `0x5a908`, and from slice 3 `0x03f58`, `0x3722c`, `0x39f0c`, `0x4791c`, `0x54888`, `0x54d54`, `0x54e84`) |
 | `pk_q` | the memory pattern tests and their drivers (`0x0fed8`, `0x10234`, `0x103c0`, `0x1088c`, `0x10d78`, `0x2ba34`, `0x2be74`, `0x47668`) |
+| `pk_r` | the cache clear, the alias jumps, the jump to a program, the node's heap and board entries (`0x03aac`, `0x059a0`, `0x05a1c`, `0x045f8`, `0x3e34c`-`0x3e8f4`, `0x41b8c`-`0x41efc`, `0x50fc0`, `0x511d4`, `0x51228`, and the node's heap tables and board lists `0x127dc`, `0x3f7cc`, `0x40264`, `0x402e8`, `0x40510`, `0x4629c`-`0x46494`, `0x474a8`, `0x475d0`) |
+| `pk_s` | the flash layer's verify, program, poll and identify routines and the promlog's variable writer (`0x09c4c`, `0x09e64`, `0x0a164`, `0x0a888`, `0x1be24`, `0x2ad8c`, and `0x1257c`-`0x132e8`, `0x16194`, `0x16320`) |
+| `pk_t` | the node's identity chip read, the letter-pattern check, the request block and the board entry builders (`0x3e07c`, `0x3e3d8`, `0x3e4d8`, `0x3e6c8`, `0x3ed94`, `0x3f1a8`, `0x3f4e4`, `0x41410`) |
+| `pk_u` | hand assembly that stays SGI's instructions: the secondary cache test (`0x035f4`) |
+| `pk_v` | the board record list, the memory ranges' set-up and the promlog's variable wrappers (`0x45884`, `0x458ec`, `0x51244`, `0x512d8`, `0x513b0`, `0x54f1c`, `0x55030`, `0x55104`) |
+| `pk_w` | the KLCONFIG component builders and the PCI device probe: the Bridge, hub, memory and CPU records and the IOC3 serial DMA diagnostic (`0x3f900`, `0x40594`, `0x406bc`, `0x40e84`, `0x43274`, `0x456c4`, `0x459ec`, `0x45ad8`, `0x45d04`, `0x45f18`, `0x50ad4`, `0x50d6c`, `0x50ff8`) |
+| `pk_x` | the NUMAlink link wait and discovery records and the Hub's link and block-transfer diagnostics (`0x2df18`, `0x23504`, `0x23664`, `0x23740`, `0x47174`, `0x47308`, `0x4fe4c`, `0x50320`, `0x50340`, `0x504f4`, `0x507f4`, `0x50910`) |
+| `pk_y` | the start-up sequence after the memory copy, `0x514c4`-`0x53698` (one routine; the file used to list it as `0x514c4` and `0x5289c`) |
+| `pk_z` | leaf routines of slice 5 (`0x045d4`, `0x05a98`, `0x1ff64`, `0x4efcc`, `0x4fd54`, `0x54d88`) |
+| `pk_aa` | the memory-disable list and the routing lookup cache (`0x46790`, `0x46b84`) |
+| `pk_ab` | the widget 0 probe and the neighbour probe, the global barrier and the master election (`0x46f64`, `0x470a0`, `0x4f118`, `0x4f414`) |
+| `pk_ac` | the partition checks and the memory-bank settings (`0x4b438`, `0x4b5fc`, `0x4b70c`, `0x4b778`) |
+| `pk_ad` | the partition variables and the NUMAlink port settings (`0x4c61c`, `0x4c980`, `0x4d320`, `0x4d3bc`, `0x4d6a4`) |
+| `pk_ae` | the topology dump and the router sweep (`0x25b38`, `0x25bd0`, `0x4e888`, `0x4ebb8`) |
+| `pk_af` | the routing tables (`0x4dd10`) |
+| `pk_ag` | the memory bank tests (`0x4caec`) |
 | `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
@@ -73,6 +89,17 @@ Slice 2 (to the end of the copy) has 258 executed functions, all rebuilt (the la
 Hand assembly stands where the timed waits need SGI's instruction count: `0x2826c`, `0x28290`, `0x2b948` and `0x5a908`.
 The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over. `ip27prom.code.json` (the sgi-prom code file,
 `promkit code`) and `modules.json` (`tools/modmap.py --json`) describe the functions and packages.
+
+Slice 3 (to `Discovering local IO`, 335 executed functions) and slice 4 (to the NUMAlink discovery, 347) are all rebuilt, and so is the start-up
+sequence at `0x514c4` that runs through all of slice 5 (`pk_y`, 8,660 bytes: the file used to list it as two functions, `0x514c4` and `0x5289c`, but the second
+is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 377 executed functions) has 373 rebuilt and 4 left (`0x4bccc`, `0x4d8a8`, `0x4def0` and `0x4e640`, which is the out-of-line tail of `0x4def0`).
+Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 434 executed functions, [notes](slices.d/s6.txt)) has 373 rebuilt and 61 left (`python3 -I tools/modmap.py --unrebuilt s6`). After that line the base I/O PROM,
+a separate image the CPU PROM loads and runs, prints the menu.
+`ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list still follows slice 5: slice 6's capture takes 0x03ebc and 0x2a840 out of it (`tools/precopy.py`).
+Free flash is nearly spent. With 0x4d8a8 left as SGI's bytes, `ovf_layout.py` places 53,724 bytes of overflow after the copy in 64,700 free bytes below the copy's end, and the 10,368 left are in holes of 472 bytes at most.
+0x4d8a8's Rust (1,320 bytes, SGI's 1,128) cannot be placed whole: the holes that can take a function of 1,184 bytes or more are 0x4d8a8's own range (1,120), 1,228, 1,348, 1,984, 3,880 and the ranges of `0x514c4` and `0x58c3c`,
+and the seven overflow functions that large with 0x4d8a8 have no assignment to them (checked exhaustively). A function of 1,120 bytes or less fits, and so does a second piece of up to 472 (see [the notebook](../../docs/notebooks/prom.md)), so write it as a main piece in its own range and a helper
+section `.text.ovf.fn_4d8a8.<word>`. A smaller opt-level does not help (`z` saves 1.1 percent of the overflow code and breaks the link).
 
 The main routine at `0x58c3c` is the exception to the rules below. SGI's callees need its 1,184-byte frame at SGI's
 address, and its Rust is larger than the function, so `src/pk_main.rs` makes the frame and saves registers in SGI's

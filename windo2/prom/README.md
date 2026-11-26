@@ -157,3 +157,33 @@ spec has the commands):
 ```sh
 SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh windo2/toolchain/build.sh firmware mips-r5000-none OUT fixture
 ```
+
+## Little-endian build
+
+The O2's byte order is a strap on the CPU module's mode ROM, which software cannot change, so a little-endian O2 is a
+declared module population (QEMU: the catalogue setting `big-endian=off`). Every crate builds for it from the same source:
+`windo2/toolchain/build.sh CRATE mipsel-r5000-none OUT` (the firmware is built at -Oz and two big modules sit in the
+25 KiB below the cache routines, because a reversal at every word does not fit SGI's first chunk at -Os).
+
+Rule: a little-endian CPU reaches the same bytes at the same addresses and reads them in its own order. Words on a
+bus (CRIME, MACE, GBE, flash headers) and the tables SGI defines (the system parameter block, ARCS tables, file entries,
+the env segment) stay big-endian, so the accessors in `hw.rs`, `be.rs` and the loaders' `hw.rs` reverse each word; they
+are the identity on a big-endian build. Memory that only Rust touches stays in the CPU's order, and a few records are
+copied across the boundary (the driver request in `console_serial.rs`, tree components in `config_tree_core`).
+
+```sh
+LE=1 windo2/prom/tools/run/run-d.sh SHOJI_DIR OUT/firmware.bin TAG     # with the little-endian sloader and post1 in $O
+LE=1 windo2/prom/tools/run/run-g.sh SHOJI_DIR OUT/firmware.bin TAG
+```
+
+`LE=1` starts the CPU little-endian, decodes its trace by byte address (`--ours-le`), adds `divergences-le.txt` and lists each
+divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the Launcher plugin
+([patch](../../docs/notebooks/prom/o2-le/pc-trace-dev-le.patch)).
+
+## NT ARC layer (build option)
+
+`windo2/toolchain/build.sh firmware mipsel-r5000-none OUT nt-arc` builds the little-endian firmware with `nt_arc.rs`, and Start System then
+first offers the boot to the flash segment `ntarc`. The segment is the body `ntarc/build.sh o2prom OUT` makes (`flash-o2prom.bin`), added after
+`version` with `python3 tools/pack/pack.py ... --append ntarc=FILE`. The PROM copies it to RAM (the layer is linked for RAM, not for a flash address) and calls it with a table of its own console, SCSI, environment and cache routines (`crates/ntarc/src/promsvc.rs`); the layer builds NT's
+tables and runs the loader named by `OSLOADER`. With the option off the image is the plain rebuild. The design is the O2 section of
+[authentic-firmware](../../docs/designs/authentic-firmware.md); `tools/bootcheck/boot o2-prom-desktop` boots NT from such an image.

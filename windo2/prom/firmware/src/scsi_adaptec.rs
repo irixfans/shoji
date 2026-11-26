@@ -76,6 +76,10 @@ pub fn adp78_earlyinit(_parent: u32) -> u32 {
         rec[6] = 0;
         rec[7] = 0;
         rec[8] = 0;
+        // The PCI layer reads the record through the bus accessors, big-endian words.
+        for w in rec.iter_mut() {
+            *w = crate::be::Be::be(*w);
+        }
         let record = rec.as_ptr() as usize as u32;
         if pci_register(record) != 0 {
             printf(MSG_REGISTER_FAILED, &[static_addr(name)]);
