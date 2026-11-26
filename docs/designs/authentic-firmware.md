@@ -491,9 +491,9 @@ orders, which on the O2 and Octane depends on the open CRIME and HEART questions
 |---|---|
 | **How firmware picks the order for the next reset** | Not by firmware, as far as the held pages show. R10000: a 64-bit mode word in a serial ROM on the CPU module, read by CRIME at power-on and at CRIME cold reset (control bit 11); CRIME 1.5 has no pin that writes the ROM, so software cannot change it (established, chips page `platforms/ip32/reset-byte-order.md`, `e84aae76` to `8969537e`). R5000 family: `ModeIn` stream bit 8 (`EndBit`) ORed with a `BigEndian` pin, re-read only on a cold `VccOk` reset. CRIME 1.1 has no mode-stream pin, so that stream does not pass through CRIME. Module wiring unknown (RE-5) (chips `c083ed27`). CRIME 1.5 has a DCOK output that may feed the R5000's VccOk (inferred), and whether control bit 11 pulses it is unknown. The emulator's firmware flip is an approximation for modelling, not evidence that the hardware cannot flip the order |
 | **One image holding both?** | **Yes with deflate.** The flash is 512 KiB (`0x80000`). Stock uses `0x69588` (431,496 bytes), leaving 92,792, and our little-endian build with the 47 KB layer is about as large again, so two builds uncompressed need about 902 KB. Measured on our builds, the two firmware segments compress to 152,310 and 153,012 bytes (deflate), and the whole dual layout comes to about 368 KB, 70 percent of the part (section 11.3). The compressed bodies are expanded where `post1` copies `firmware`. Whether a little-endian CPU's first fetch finds a jump depends on CRIME (unknown, chips `c083ed27`). A separate little-endian build is necessary but not shown sufficient, because CRIME's and HEART's little-endian lane handling is unknown |
-| **How the user chooses** | Outside the machine today, from the machine once an extended emulator exists (section 11.8). The route is the sdz-mods CPU PROM emulator with a little-endian profile. As published it has a USB setup menu that stores one profile and sends it at the next cold reset, no jumper and no input from the running O2, and the profile is not a toggle (`docs/research/o2-mode-bits-sdz-mods.md`, `c64a72f`). Phase 1: `setenv` of the OS-choice variable records the request and tells the user to switch the module's profile and power-cycle. Phase 2: an extended emulator with two stored profiles and a serial link from the O2 lets `setenv` select the profile and trigger the cold reset, from IRIX as well as from the PROM. It covers R5000-class modules and not the R10000 or R12000. The image carries both builds and its entry follows Config.BE |
+| **How the user chooses** | Outside the machine today, from the machine once an extended emulator exists (section 11.8). The route is the sdz-mods CPU PROM emulator with a little-endian profile. As published it has a USB setup menu that stores one profile and sends it at the next cold reset, no jumper and no input from the running O2, and the profile is not a toggle (`docs/research/o2-mode-bits-sdz-mods.md`, `c64a72f`). Phase 1: `setenv` of the OS-choice variable records the request and tells the user to switch the module's profile and power-cycle. Phase 2: an extended emulator with two stored profiles and a serial link from the O2 lets `setenv` select the profile and trigger a power cycle, from IRIX as well as from the PROM. It covers R5000-class modules and not the R10000 or R12000. The image carries both builds and its entry follows Config.BE |
 | **How the choice survives** | Nothing for firmware to keep: the module's ROM is the state. Each image keeps its own flash `env` segment |
-| **What the emulator must model** | A module property holding the mode word, latched at power-on and CRIME bit 11, kept on soft reset, with bit 8 following it (section 5). For phase 2 a host-side test double on serial port 2 that answers the select commands and writes the property at the next cold reset, labelled an approximation (section 11.8) |
+| **What the emulator must model** | A module property holding the mode word, latched at power-on and CRIME bit 11, kept on soft reset, with bit 8 following it (section 5). For phase 2 a host-side test double on serial port 2 that answers the select commands and writes the property at the next power-up, labelled an approximation (section 11.8) |
 | **Discriminating test** | Big-endian-strapped module boots the big-endian image identically to stock; a little-endian-strapped module boots the little-endian image; both with the entry reading Config.BE. Flash-budget check: a build that cannot fit fails the pack step |
 
 #### 11.2.3 Origin 200 and 2000 (IP27)
@@ -645,28 +645,31 @@ What the O2 can drive from software, from chips:
 | CRIME has no general-purpose output in its register map (the rendering-engine chapter of the specification is an empty stub, so this is the map as transcribed) | established |
 | MACE: red and green LED enables (bits 5:4) and the NIC line's drive and sample bits (bits 3:2) in the miscellaneous control register at `+0x310008`; two 16550 serial channels, whose test bases in the diagnostic are `0x390000` and `0x398000` (roles inferred); a parallel port; PS/2; one I2C block; no USB block among its eight register windows | established, inferred |
 | A software cold reset is CRIME control bit 11, which the shipped hard-reset routine stores as `0x800` | established |
-| Whether bit 11 pulses CRIME's `DCOK` output, which may feed the R5000's `VccOk`, and so makes the CPU re-read its mode stream | unknown |
-| The machine powers itself off (`cpu_powerdown`) and can wake from a calendar-clock alarm (`set_autopoweron`); the roles are inferred from routine names | inferred |
+| CRIME 1.5's cold reset (bit 11) leaves `DCOK` asserted, so as far as the specification shows the processor's power-OK input stays high and it does not re-read its mode stream. CRIME 1.1 is unknown, and which net drives the R5000's `VccOk` is unknown (chips `platforms/ip32/cpu-module-connector.md` at `d87503c6`) | established for 1.5; unknown otherwise |
+| The only restart known to re-read the mode stream is a power cycle. Repeated bit-11 resets as a trigger are unverified | established for the power cycle (manual and code); unverified for repeated resets |
+| The machine powers itself off (`cpu_powerdown`) and wakes from a calendar alarm: `set_autopoweron` fills in only the hour and minute, ignores seconds and matches any date, so the wake is at the next matching minute, up to a day later | software expectation (code) |
+| The front-panel reset button cuts power and restores it at once (owner's guide glossary). That this drops the module's `VccOk` is inferred | established for the cut; inferred for `VccOk` |
 
 #### The candidate channels
 
 | | Wires added | Direction | IRIX can use it | Our PROM can use it | Depends on |
 |---|---|---|---|---|---|
-| **A. Reset-pulse code** on the existing output-enable net: the O2 issues a short burst of cold resets, the emulator counts output-enable falls inside a time window | none | O2 to emulator, a few bits | no: only code that runs right after a reset can make the burst, so IRIX leaves a note for the PROM to act on | yes, in its first stage | output-enable following a software-triggerable reset (RE-O2-1, RE-O2-2), and a place for the note that IRIX can write (unknown) |
-| **B. One serial control line** (a modem-control output of port 2) to a spare emulator input | one wire, a clamp, a new input pad | O2 to emulator, one bit with pulse widths | yes, `ioctl` on `/dev/ttyd2` | yes | which control lines reach the rear connector (RE-O2-5), a routed spare pad |
+| **A. Reset-pulse code** on the existing output-enable net: the O2 issues a short burst of cold resets, the emulator counts output-enable falls inside a time window | none | O2 to emulator, a few bits | no: only code that runs right after a reset can make the burst, so IRIX leaves a note for the PROM to act on | yes, in its first stage | repeated bit-11 resets re-reading the stream, which is unverified (and the power cycle is the only known trigger, so no burst is known to work); a place for the note that IRIX can write (unknown) |
+| **B. One serial control line** (RTS of port 2) to a spare emulator input | one wire, a clamp, a new input pad | O2 to emulator, one bit with pulse widths | partly: RTS only, by `TCXONC` 2 and 3 on a `ttyf` open; DTR has no route; whether a user's `TCXONC` reaches the driver is untraced | yes | a routed spare pad; the lines are now known to reach the connector (RE-O2-5 answered) |
 | **C. Serial data link**: O2 serial port 2 transmit and receive to a UART on the emulator | a cable from the rear port to the board, an RS-232 level transceiver on the board | both ways, acknowledged | yes, any program that can write a tty | yes, the PROM's console driver drives port 1 and port 2 is the same 16550 (inferred) | a revised board; the connector's signal levels (RE-O2-5) |
 | Rejected: a tap on an LED, the NIC line or I2C | solder wires to the motherboard, riser or front panel | | | | board rework, which ruling 11 forbids |
 | Rejected: USB from the O2 | | | | | no USB host in MACE (established) |
 | Rejected: the parallel port | a 25-way cable for one bit | | | | works, and is worse than C |
 
-**Proposal.** The target is C, and A is investigated first because the research it needs costs nothing and it needs no hardware if it works. B is dropped: it needs the same
-board revision as C and says less.
+**Proposal.** The target is C. A is set aside: the trigger is now known to be a power cycle, and no pulse train of cold resets is known to re-read the stream. B is dropped: it needs
+the same board revision as C, and its one line (RTS) carries less than the text protocol.
 
 C is the least invasive route that gives what the owner asked. Nothing on the O2 is cut or soldered beyond what fitting the emulator already needs, the cable plugs into an existing
-port, IRIX needs no new software (a `tty` and `echo`), and the reply lets the PROM wait for an acknowledgement before it resets. It also keeps the owner's rule that the variable is a
+port, the reply lets the PROM wait for an acknowledgement before it powers off, and the port is an RS-232 DB-9 that the O2 already drives. It also keeps the owner's rule that the variable is a
 live view with no stored copy on the O2: the selected profile lives in the emulator's flash, a read of the variable is the byte order the CPU reports (Config.BE), and a write sends
-the select command and then resets. A needs a mailbox on the O2 (IRIX has to leave the request somewhere the PROM reads), which is a stored copy, and it is one-way and unacknowledged;
-what it gains is no cable and no board change, so it stays as the fallback for a user who will not add a cable.
+the select command and then powers the machine off with an alarm one minute ahead. IRIX needs a small program to do the power-off, since no user command for the kernel's
+power-off and alarm routines is held (unknown). A would need a mailbox on the O2 (IRIX has to leave the request somewhere the PROM reads), which is a stored copy, and it is one-way and unacknowledged.
+What it gains is no cable and no board change; it is set aside until a repeated-reset trigger is shown to work.
 
 #### The protocol (our own, placeholder name MSP)
 
@@ -677,10 +680,11 @@ The protocol is ours; sdz-mods' firmware is the starting code, not the specifica
 - **Commands** (one text line each, so `echo` works): select a slot, read the active slot and the stream's byte-order bit, read the firmware version. A reply line follows each:
   `OK` with the value, or `ERR` with a reason. A select of an empty or invalid slot is refused. An unknown line is ignored.
 - **Order of events.** The emulator changes its slot in RAM, writes its flash while output-enable is high and no stream request is pending (a sector erase runs with interrupts off and
-  would miss one), then replies. The O2 resets only after the reply.
-- **Transport.** Serial 9600 8N1 (the rate is a placeholder). The pulse transport (A) maps the same two commands to a burst count.
+  would miss one), then replies. The O2 powers off only after the reply.
+- **Transport.** Port 2 at 19200 8N1, the rate the PROM already uses on that port (a placeholder until the emulator's UART is chosen). The data lines carry the text; RTS may be
+  a strobe, but nothing depends on it.
 - **Recovery.** The USB menu and the board's switch (the existing boot-select button) always work, and a damaged flash record falls back to slot 0. A request that does not take
-  effect is visible: the PROM compares Config.BE after the reset, tries three times, and prints that the emulator did not change the order.
+  effect is visible: the PROM compares Config.BE after the power-up, tries three times, and prints that the emulator did not change the order.
 
 #### What changes in sdz-mods' tree
 
@@ -698,35 +702,43 @@ The protocol is ours; sdz-mods' firmware is the starting code, not the specifica
 1. If the CPU already runs the requested order, say so and stop.
 2. Otherwise record the request in the PROM's own variable store, and print: the machine runs big-endian; Windows NT needs the CPU module's mode PROM set to little-endian, which the
    firmware cannot do; set the module's little-endian profile (on the sdz-mods emulator, over its USB menu, which works with the machine on or off), then power-cycle the machine.
-   A warm `init` is not enough, since the CPU re-reads its mode stream only on a cold reset (whether CRIME's software cold reset does that is open, RE-O2-2).
-3. Do not reset. A reset would return to the same order.
+   A warm `init` is not enough. CRIME 1.5's cold reset (bit 11) leaves `DCOK` asserted, and only a power cycle is known to make the CPU re-read its stream (chips
+   `platforms/ip32/cpu-module-connector.md`, RE-O2-2).
+3. Do not reset. A reset, bit 11 included, would return to the same order.
 4. `printenv OSBOOT` still shows what the CPU runs, and adds one line while a request is pending. At each start the PROM prints a banner line while the request disagrees with the CPU, and
    drops the request once they agree. `unsetenv` and `resetenv` drop it. The request is a note for the user and the banner, and no boot decision reads it.
 5. The "Start Windows NT" menu item does the same. A stock module that has no emulator gets the same message, because the PROM cannot tell the two apart (no readback exists).
-6. In QEMU the harness sets the module property and cold-resets, an approximation that is logged as one.
+6. In QEMU the harness sets the module property and power-cycles, an approximation that is logged as one.
 
-**Phase 2a: research.** Answer RE-O2-1 to RE-O2-5. If output-enable follows a reset the O2 can trigger, build channel A in the emulator firmware first, since it needs no hardware.
+**Phase 2a: research.** Done: RE-O2-1 to RE-O2-5 are answered at chips `d87503c6` (section below). Channel A is set aside, since no known trigger gives a pulse train.
 
-**Phase 2b: the extended emulator.** The firmware and board changes above. `setenv OSBOOT nt` then sends the select command on serial port 2 and waits for the reply, resets (CRIME control
-bit 11, or, if RE-O2-2 says that does not re-read the stream, a power-off with a calendar-clock wake), and checks Config.BE after the restart. With no reply inside two seconds it falls back
-to the phase 1 message, so one variable works on every O2. From IRIX the same action is one command line, for example `echo SELECT 1 > /dev/ttyd2` followed by `reboot`. The write goes to the emulator's flash; no copy of
-the choice is kept on the O2.
+**Phase 2b: the extended emulator.** The firmware and board changes above. `setenv OSBOOT nt` then sends the select command on serial port 2 and waits for the reply. With a reply, the
+PROM sets the calendar alarm for the next minute, powers the machine off with `cpu_powerdown`, and checks Config.BE after the power-up. The alarm matches only hour and minute, so a
+wake one minute ahead works only if the power-off finishes inside that minute; otherwise the wake comes up to a day late. The PROM writes the alarm fields itself, as the kernel's
+`set_autopoweron` does (whether the stock PROM has such a routine is unknown). With no reply inside two seconds it falls back to the phase 1 message, so one variable works on every
+O2. From IRIX the same action needs a small program that sends the select and then calls the kernel's power-off and alarm routines; no user command for them is held (unknown).
+A plain `echo SELECT 1 > /dev/ttyd2` followed by `reboot` does not work: the kernel's reboot goes through the PROM's reboot entry with no reset, so the stream is not re-read. The write
+goes to the emulator's flash; no copy of the choice is kept on the O2.
+
+The flow assumes the emulator is still powered at the wake. It draws power from the module's supply pad, and whether that supply stays on through a power-off is not documented, so
+this is the first thing a hardware check must settle.
 
 #### What QEMU models
 
 The module property already stands in for the emulator's active profile. Phase 2 adds a host-side test double on serial port 2 that answers the commands and writes the property at the next
-cold reset. It is an approximation, labelled as one, since a stock O2 has no such device.
+power-up. It is an approximation, labelled as one, since a stock O2 has no such device.
 
 #### Tests
 
-- Phase 1, in QEMU: `setenv OSBOOT nt` leaves the order alone, prints the instruction, records the request; the next start prints the banner; setting the property and cold-resetting clears it.
+- Phase 1, in QEMU: `setenv OSBOOT nt` leaves the order alone, prints the instruction, records the request; the next start prints the banner; setting the property and power-cycling clears it.
 - Phase 2, in QEMU with the double: `setenv OSBOOT nt` reaches the little-endian menu; `setenv OSBOOT irix` returns to IRIX; a double that never answers gives the phase 1 message.
 - Firmware, on a board (a hardware check the owner has to approve): the stream the extended firmware sends for slot 0 equals the stock firmware's for the same profile, bit for bit, and
-  a select between two resets changes only which stream follows.
+  a select between two power-ups changes only which stream follows.
 
-#### Requests to graphics-arch (O2 channel)
+#### Requests to graphics-arch (O2 channel): answered
 
-Answers go in chips with their grades, from permitted sources, documents only. They extend RE-5 and the open items in section 7.
+Answered at chips `d87503c6` (the cpu-module-connector and rear-serial-ports pages), from permitted sources, documents only. They extend RE-5 and the open items in section 7.
+Where an answer leaves part of a question open, the list below says which part.
 
 | # | Ask | Needed by |
 |---|---|---|
@@ -736,10 +748,29 @@ Answers go in chips with their grades, from permitted sources, documents only. T
 | RE-O2-4 | The mode PROM itself: manufacturer, part number, pinout, one-time or flash, supply voltage, and whether each module type has it socketed or soldered. Its data sheet gives the electrical levels our board must meet and settles whether the footprint cable fits without rework (ruling 11) | the board revision |
 | RE-O2-5 | Which signals reach the O2's rear serial connectors, their levels, and the pin table (the owner's guide may carry it): transmit, receive, ground, and which modem-control lines | channel C and B |
 
-Not verified here: that the PROM position's output-enable is a reset-derived signal, that the second 16550 is free and driven like the first, that a power-off with an alarm wake gives a cold
-start of the module, that IRIX leaves `ttyd2` unused (no `getty` on it by default is a recollection), and everything about the extended board. A scope or logic-analyser capture of the
-mode-PROM position during a cold reset on a real module would answer the first; it is a physical test and needs the owner's agreement under the repository's rules, which this
-design does not assume.
+#### Answers (chips `d87503c6`)
+
+- **RE-O2-1 and RE-O2-3, partly answered.** Pad 1 is ModeIn and pad 2 is ModeClock (both inferred). Pad 3 is output enable, active high, and must go active by the `VccOk`
+  rise; its net is unknown, and so is pad 4 (chip enable). Pad 5 is ground (inferred) and pad 8 is supply, voltage unknown. On the XC1700E pinout pads 6 and 7 are the cascade output
+  and the programming voltage (inferred from pin order); on a module their nets are unknown, and they are not free wires. No held document lists the module connector's signals.
+  The chips page lists what the connector must carry, inferred from the pin lists.
+- **RE-O2-2, answered.** CRIME 1.5: a cold reset leaves `DCOK` asserted, and only a power-on asserts it (established, from the specification's text). CRIME 1.1 is unknown, and
+  so is whether `DCOK` reaches `VccOk`. Repeated bit-11 resets as a trigger are unverified. The writers of bit 11 are the PROM's hard-reset loop at flash `0xbfc00754` and libsk's
+  routine behind the ide `reset` builtin; the IRIX kernel has none (Linux's ip32 reset does store it). Only a power cycle is known to re-read the stream.
+- **RE-O2-4, answered.** An eight-lead small-outline part, soldered with no socket, under an SGI label: `1455-003` on the R5000 module, `1562-001` at U5 on the RM-series module
+  (observed for package and label). The pad order matches the XC1700 family, the likely shape (inferred). Manufacturer, part number, programming type and supply voltage are unknown.
+  Fitting the emulator therefore means soldering to the module; the owner's ruling, "assume we can mod both like sdz did", covers it.
+- **RE-O2-5, answered.** The rear ports are 9-pin D-subs with the PC RS-232 pinout, all nine pins: 1 DCD, 2 RD, 3 TD, 4 DTR, 5 ground, 6 DSR, 7 RTS, 8 CTS, 9 RI (established).
+  They are not DIN-8. Levels are RS-232 class (established); line-driver parts and measured swing are unknown. Port 2 is the second 16550 at `0x398000`, `ttyd2` in IRIX and
+  unit 1 in the PROM, which drives it at 19200 8N1 with DTR and RTS raised (established for PROM 4.18). In IRIX 6.5.7 the driver sets DTR and RTS at port start, and a hangup close
+  clears both (not when `console` starts with `d`). RTS alone can be toggled by `TCXONC` 2 and 3 on a `ttyf` open; DTR has no on-demand route. Whether a user's `TCXONC` reaches
+  the driver unchanged is untraced. The 6.5.22 and 6.5.30 drivers were not read.
+
+Not verified here: that the emulator stays powered through a power-off (its supply is the module's pad, and the pad's supply is not documented); that a power-off with an alarm
+wake gives a cold start of the module; that the front-panel cut drops `VccOk` (inferred); that repeated bit-11 resets re-read the stream; that the pad 3 net is reset-derived; that
+port 2 is free for the emulator; that IRIX leaves `ttyd2` unused (no `getty` on it by default is a recollection); and everything about the extended board. A scope capture of `VccOk`,
+`DCOK` and the mode clock across a power cycle and across a bit-11 write on a real module would settle most of these. It is a physical test and needs the owner's agreement under the
+repository's rules, which this design does not assume.
 
 ## Sources
 
@@ -753,4 +784,4 @@ design does not assume.
 the [ntarc README](../../ntarc/README.md), and chips `software/firmware/byte-order.md`, `devices/mc`,
 `platforms/ip27/node-configuration.md`, `platforms/ip27/power-and-reset-domains.md`, `platforms/ip35/boot-flash.md`,
 `devices/heart`, and for section 11 `platforms/ip22/dual-boot.md`, `platforms/ip27/dual-boot.md`, `platforms/ip35/dual-boot.md`,
-[o2-mode-bits-sdz-mods](../research/o2-mode-bits-sdz-mods.md), `platforms/ip32/reset-byte-order.md` and `platforms/ip30/reset-byte-order.md`, and for section 11.8 `devices/crime`, `devices/mace` and the sdz-mods tree under `prom/sdz-mods/` in the Library. No IRIX source, restricted store, leaked Windows source or WRK was opened.
+[o2-mode-bits-sdz-mods](../research/o2-mode-bits-sdz-mods.md), `platforms/ip32/reset-byte-order.md` and `platforms/ip30/reset-byte-order.md`, and for section 11.8 `devices/crime`, `devices/mace`, `platforms/ip32/cpu-module-connector.md` and `platforms/ip32/rear-serial-ports.md` (both at `d87503c6`), and the sdz-mods tree under `prom/sdz-mods/` in the Library. No IRIX source, restricted store, leaked Windows source or WRK was opened.
