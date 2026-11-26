@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the O2: the HAL. Setup names it by ComputerType in winnt.sif.
+[Disks]
+d1 = "SGI O2 support disk", \windo2.tag, \
+
+[Defaults]
+computer = SGI_IP32
+
+[Computer]
+SGI_IP32 = "SGI O2 (IP32)", SGI_IP32
+
+[Files.computer.SGI_IP32]
+hal = d1, windo2.dll

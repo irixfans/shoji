@@ -445,13 +445,15 @@ fn boot() -> ! {
     fw::install(1, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(PLAT.m(), STORE.m()) {
         ntarc::p!("boot variables derived from the NT layout on disk\n");
+    } else if st.derive_setup(PLAT.m(), STORE.m()) {
+        ntarc::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);
     ntarc::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
     fw::dump();
 
     let auto = st.env.get(b"AutoLoad").is_some_and(|v| v.first().is_some_and(|c| c.eq_ignore_ascii_case(&b'y')));
-    let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
+    let Some(path) = st.env.first(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
         ntarc::p!("nothing to boot\n");
         loop {}
     };

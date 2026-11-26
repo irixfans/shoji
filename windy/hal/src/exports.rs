@@ -332,11 +332,8 @@ unsafe fn boot_vars_page(block: u32) -> Option<(u32, u32)> {
 /// Newport text, when the loader's tree has a Newport display controller and the loader gave a font.
 unsafe fn open_console(block: u32) -> Option<Console<'static, newport::display::Display<ip22hw::window::Rex3Window<Mmio>>>> {
     let mem = |a: u32| *(a as *const u8);
-    let (mut ident, mut cfg) = ([0u8; 16], [0u8; 128]);
-    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut cfg)?;
-    if &ident[..i] != newport::display::IDENTIFIER.as_bytes() {
-        return None;
-    }
+    let mut cfg = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, newport::display::IDENTIFIER.as_bytes(), &mut cfg)?;
     let d = newport::config::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
     let font = loader::font_address(&mem, block);
     if font == 0 {
@@ -357,8 +354,13 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
     TRUE
 }
 
+/// No ISA bus, so no AT disk ports: the `atdisk.sys` that `setupldr` always loads would probe addresses nothing answers.
+/// Claimed addresses make it skip its default probe.
 #[no_mangle]
 pub unsafe extern "C" fn HalReportResourceUsage() {
+    let info = IoGetConfigurationInformation();
+    (*info).AtDiskPrimaryAddressClaimed = TRUE;
+    (*info).AtDiskSecondaryAddressClaimed = TRUE;
     report_hal_name(banner::name(st().board));
 }
 

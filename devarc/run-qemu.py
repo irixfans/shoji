@@ -44,7 +44,7 @@ def monitor(path, cmd):
     """One HMP command over the monitor socket; the guest's registers at exit."""
     import socket
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout(60)
+    s.settimeout(600)
     s.connect(path)
     s.recv(4096)
     s.sendall(cmd.encode() + b"\n")
@@ -128,19 +128,35 @@ def switch_little(mon):
     monitor(mon, "cont")
 
 
+RESTART_LINE = b"windo2 HAL: cold reset"
+LOG = None
+restarts = 0
+
+
 def idle(mon, board, seconds):
     """Sleeps. On the Origin boards it also puts the processors back little-endian after a restart the guest asked for:
-    a Hub port reset brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code."""
+    a Hub port reset brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code.
+    On the O2 it resets the machine when the HAL says it set CRIME's cold-reset bit, which the model refuses to act on."""
+    global restarts
     end = time.time() + seconds
     while end > time.time():
         time.sleep(min(end - time.time(), 0.3))
+        if board == "o2" and LOG and os.path.exists(LOG):
+            seen = open(LOG, "rb").read().count(RESTART_LINE)
+            if seen > restarts:
+                restarts = seen
+                print("run-qemu: the guest asked for a cold reset; the machine is reset", file=sys.stderr)
+                monitor(mon, "system_reset")
+                monitor(mon, "cont")  # the machine was started with -S, and a reset stops it again
         if board in ("ip27", "ip35") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
             print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
             switch_little(mon)
 
 
 def main():
+    global LOG
     board, qemu, flash, disk, log = sys.argv[1:6]
+    LOG = log
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
     cpu = sys.argv[7] if len(sys.argv) > 7 else None
     # "-" for a stage that reads its disk from the SCSI bus and has no RAM disk

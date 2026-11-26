@@ -207,8 +207,8 @@ def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
 
     Each dialog is waited for by a crop of its frame (`[[proof]]` entries, by name), so a slow guest stretches the run, and
     a step whose screen never shows (a key the guest dropped) is tried again twice. The `proof_dismiss` screens (first-logon
-    boxes) get Esc first. Control Panel's applet is opened with `control sysdm.cpl` because the bare name has no
-    association; Diagnostics' System tab is Ctrl+Tab from the Version tab. The screens are saved as OUT/sysdm,
+    boxes) get Esc first, and again after a pause (a box still loading drops the first key). Control Panel's applet is
+    opened with `control sysdm.cpl` because the bare name has no association; Diagnostics' System tab is Ctrl+Tab from the Version tab. The screens are saved as OUT/sysdm,
     winmsd-version and winmsd-system.
     """
     gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
@@ -219,7 +219,7 @@ def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
 
     steps = [wait("desktop")]
     for name in check.get("proof_dismiss", []):
-        steps += [wait(name), "key esc"]
+        steps += [wait(name), "key esc", "wait 4", "key esc"]
     for command, name in (("control sysdm.cpl", "sysdm"), ("winmsd", "winmsd-version")):
         steps += [f"label {name}", "key ctrl-esc", "key r", wait("run", 180, name), f"type {command}", "key ret",
                   wait(name, 240, name), f"shot {out}/{name}.{ext}"]

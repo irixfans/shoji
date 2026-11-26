@@ -10,6 +10,12 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 | `video` | `gbe.sys`, the VideoPort miniport for GBE under stock `videoprt.sys` and `framebuf.dll` |
 | `smoke` | A driver that checks the generated function table by unwinding an exception through it |
 
+Setup: `windo2/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the O2 (HAL as the OEM HAL, stock `aic78xx.sys`
+asked for by name; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk, the `o2-setup` check in [tools/bootcheck](../tools/bootcheck/README.md)
+runs it). The HAL claims the AT disk ports in `HalReportResourceUsage` for the `atdisk.sys` that `setupldr` always loads, writes the PROM's flash
+`env` segment through `HalSetEnvironmentVariable` (the short last page padded and polled), and prints `windo2 HAL: cold reset` before it sets CRIME's
+cold-reset bit, a line QEMU's model needs a bench to act on (see the notebook, 2026-11-26).
+
 ## Build and test
 
 Unpack the kits once (`tools/toolchain/extract.sh`, see the top-level README), then, with

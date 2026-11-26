@@ -18,7 +18,8 @@ disks and RAM. It also has:
 The default `fw` feature adds the firmware's C entry points over one global stage. The Indy HAL builds
 the crate without it, to read and write its environment store.
 
-The machine front-ends are in [`ntarc/`](../../ntarc/README.md).
+The machine front-ends are in [`ntarc/`](../../ntarc/README.md). The crate is the layer behind a chain loader or inside a rebuilt PROM
+([chain-load](../../docs/designs/chain-load.md)); the front-ends that start at the reset vector are bootstrap.
 
 ## Hardware
 

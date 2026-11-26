@@ -35,9 +35,9 @@ pub fn build(st: &mut ntarc::stage::Stage, found: &[Found], prid: u32, display: 
     t.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, CACHE_KEY, "", &[]).expect("tree");
     t.add(Some(cpu), PROCESSOR, FPU, 0, 0, fpu_name, &[]).expect("tree");
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
-    let mut ser = [0u8; 64];
-    let n = resource_list(&mut ser, &[(1, [UART, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
-    t.add(Some(pci), CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "MACE-UART-A", &ser[..n]).expect("tree");
+    // No serial controller node: stock serial.sys, which Setup installs, takes a node's port as consecutive byte registers and a
+    // MACE UART's are 256 bytes apart, so its first access ended in a data bus error (STOP 0x2E). The stage's console and
+    // the HAL's debug port are the UART without it.
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;
@@ -58,5 +58,14 @@ pub fn build(st: &mut ntarc::stage::Stage, found: &[Found], prid: u32, display: 
     let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP32-Internal Bus", &[]).expect("tree");
     let mut disp = [0u8; 56];
     let d = resource_list(&mut disp, &[], display);
-    t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, "SGI-CRM, Rev B/C", &disp[..d]).expect("tree");
+    // Setup knows no GBE: it takes the first display controller and picks a driver by [Map.Display], and the frame-buffer
+    // entry "G364" is the one that names only a miniport and leaves the display driver to framebuf.dll. The miniport takes
+    // the first node's data too, so it carries the same words; the HAL finds the GBE node by its name.
+    t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "G364", &disp[..d]).expect("tree");
+    t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, "SGI-CRM, Rev B/C", &disp[..d]).expect("tree");
+    // the MACE PS/2 ports, named as [Map.Keyboard] and [Map.Mouse] name them: Setup stops at a NULL string without them
+    let kb = t.add(Some(bus), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "MACE-PS2", &[]).expect("tree");
+    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+    let mouse = t.add(Some(bus), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "MACE-PS2", &[]).expect("tree");
+    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
 }

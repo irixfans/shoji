@@ -59,17 +59,15 @@ fn identifier_of(mem: &impl Fn(u32) -> u8, n: u32, out: &mut [u8]) -> usize {
     len
 }
 
-/// The first display controller: its identifier into `ident` and its configuration data into `data`;
-/// returns their lengths. A node with no data gives none.
-pub fn display_node(mem: &impl Fn(u32) -> u8, block: u32, ident: &mut [u8], data: &mut [u8]) -> Option<(usize, usize)> {
+/// The first display controller node `pred` accepts, in tree order.
+fn find_display(mem: &impl Fn(u32) -> u8, block: u32, pred: impl Fn(u32) -> bool) -> Option<u32> {
     let mut n = word(mem, block + CONFIGURATION_ROOT);
     for _ in 0..MAX_NODES {
         if n == 0 {
             return None;
         }
-        if word(mem, n + CLASS) == CONTROLLER_CLASS && word(mem, n + TYPE) == DISPLAY_CONTROLLER {
-            let d = data_of(mem, n, data)?;
-            return Some((identifier_of(mem, n, ident), d));
+        if word(mem, n + CLASS) == CONTROLLER_CLASS && word(mem, n + TYPE) == DISPLAY_CONTROLLER && pred(n) {
+            return Some(n);
         }
         // pre-order: down if there is a child, else across, else up to the next sibling
         let mut next = word(mem, n + CHILD);
@@ -81,6 +79,25 @@ pub fn display_node(mem: &impl Fn(u32) -> u8, block: u32, ident: &mut [u8], data
         n = next;
     }
     None
+}
+
+/// The first display controller: its identifier into `ident` and its configuration data into `data`;
+/// returns their lengths. A node with no data gives none.
+pub fn display_node(mem: &impl Fn(u32) -> u8, block: u32, ident: &mut [u8], data: &mut [u8]) -> Option<(usize, usize)> {
+    let n = find_display(mem, block, |_| true)?;
+    let d = data_of(mem, n, data)?;
+    Some((identifier_of(mem, n, ident), d))
+}
+
+/// The display controller whose identifier is `name`: its configuration data into `data`; returns the length. For a tree
+/// with a second display node ahead of it, which another reader (Setup) takes as the first.
+pub fn display_node_named(mem: &impl Fn(u32) -> u8, block: u32, name: &[u8], data: &mut [u8]) -> Option<usize> {
+    let n = find_display(mem, block, |n| {
+        let mut id = [0u8; 32];
+        let len = identifier_of(mem, n, &mut id);
+        &id[..len] == name
+    })?;
+    data_of(mem, n, data)
 }
 
 #[cfg(test)]
@@ -126,6 +143,34 @@ mod tests {
         assert_eq!(&id[..8], b"SGI-RAD4");
         assert_eq!(out[..4], 0x1234_5678u32.to_le_bytes());
         assert_eq!(font_address(&mem, BASE), BASE + 0x800);
+    }
+
+    #[test]
+    fn a_display_node_is_found_by_name_past_another_one() {
+        let mut m = tree();
+        // root -> cpu 0x200 -> display "G364" 0x600 (with data too) -> display "SGI-RAD4" 0x300
+        put(&mut m.0, BASE + 0x200 + SIBLING, BASE + 0x600);
+        put(&mut m.0, BASE + 0x600, BASE + 0x100);
+        put(&mut m.0, BASE + 0x600 + CLASS, CONTROLLER_CLASS);
+        put(&mut m.0, BASE + 0x600 + TYPE, DISPLAY_CONTROLLER);
+        put(&mut m.0, BASE + 0x600 + SIBLING, BASE + 0x300);
+        put(&mut m.0, BASE + 0x600 + DATA_LENGTH, 4);
+        put(&mut m.0, BASE + 0x600 + DATA, BASE + 0x700);
+        put(&mut m.0, BASE + 0x700, 0x9abc_def0);
+        put(&mut m.0, BASE + 0x600 + IDENTIFIER_LENGTH, 5);
+        put(&mut m.0, BASE + 0x600 + IDENTIFIER, BASE + 0x720);
+        m.0[0x720..0x725].copy_from_slice(b"G364\0");
+        let mem = |a: u32| m.0[(a - BASE) as usize];
+        let mut out = [0u8; 16];
+        assert_eq!(display_node_named(&mem, BASE, b"SGI-RAD4", &mut out), Some(4));
+        assert_eq!(out[..4], 0x1234_5678u32.to_le_bytes());
+        assert_eq!(display_node_named(&mem, BASE, b"G364", &mut out), Some(4));
+        assert_eq!(out[..4], 0x9abc_def0u32.to_le_bytes());
+        assert_eq!(display_node_named(&mem, BASE, b"SGI-RAD", &mut out), None);
+        // the unnamed lookup still takes the first
+        let mut id = [0u8; 16];
+        assert_eq!(display_node(&mem, BASE, &mut id, &mut out), Some((4, 4)));
+        assert_eq!(&id[..4], b"G364");
     }
 
     #[test]

@@ -19,8 +19,10 @@
 #          origin200-net (the Origin 200 with ioc3net.sys in place of the Jazz adapter's driver, on a tap device in a private
 #          network namespace: ping both ways, 10 echoes each; needs INSTALLED to be an install with TCP/IP, see README)
 #          origin200-serial (the Origin 200 with ioc3ser.sys: a pattern file moved over COM1 both ways, by NT's mode and copy)
-#          origin200-setup (NT Setup itself on the Origin 200, unattended: text mode, GUI mode and the first boot of what it
-#          installed to the desktop, through the NT ARC stage; needs no INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
+#          origin200-setup, origin2000-setup (NT Setup itself on the Origin 200 and on the one-node Origin 2000, unattended: text mode,
+#          GUI mode and the first boot of what it installed to the desktop and the proof stage, through the NT ARC stage; needs no
+#          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
+#          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, gbe.sys as the frame-buffer miniport, macekbd.sys; needs QEMU_O2)
 #          o2-ntdll (the O2 under devarc with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
 #          it ends at STOP c0000143)
 #          o2-desktop (the O2 with gbe.sys and macekbd.sys, to the desktop; STAGE=ntarc only)
@@ -57,7 +59,7 @@ check=$1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 : "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}"
-[ $check = origin200-setup ] || : "${INSTALLED:?}"
+case $check in origin200-setup|origin2000-setup|o2-setup|indy-setup) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
@@ -66,12 +68,28 @@ mkdir -p "$WORK/ctr-$check/home"
 iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 export CTR_MOUNTS="${INSTALLED:+-v $INSTALLED:/installed.raw:ro} -v $out:/o"
 
-if [ $check = origin200-setup ]; then
-  # Setup on the Origin 200: the stage starts setupldr from the CD, the answer file runs text mode and GUI mode, the guest restarts
-  # twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the installed system, logged on
+# the proof stage: after the desktop, System Properties and Windows NT Diagnostics (bootcheck proof). A check file with
+# [[proof]] screens has it; PROOF=0 leaves it out. The caller's secs and shotargs are extended here.
+proof=""; [ "${PROOF:-1}" = 0 ] || ! grep -q '^\[\[proof\]\]' "$here/checks/$check.toml" || proof=1
+proof_stage() {
+  [ -n "$proof" ] || return 0
+  ext=ppm; [ "${port:-}" = windy ] && ext=png
+  DEVARC_SCRIPT=$("$here/bootcheck" proof "$here/checks/$check.toml" "$out" $ext); export DEVARC_SCRIPT
+  secs=${SECS:-1800}
+  shotargs="$shotargs --proof --shot sysdm=$out/sysdm.$ext --shot winmsd-version=$out/winmsd-version.$ext --shot winmsd-system=$out/winmsd-system.$ext"
+}
+
+case $check in origin200-setup|origin2000-setup)
+  # Setup on the Origin 200 and the one-node Origin 2000: the stage starts setupldr from the CD, the answer file runs text mode and
+  # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
+  # installed system, logged on, then the proof stage
   : "${QEMU:?}"
-  [ "${STAGE:-ntarc}" = ntarc ] || { echo "boot: origin200-setup runs under STAGE=ntarc only" >&2; exit 2; }
-  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh ip27 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
+  [ "${STAGE:-ntarc}" = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; }
+  port=origint machine=origin200 nfeatures=""
+  if [ $check = origin2000-setup ]; then
+    machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000"
+  fi
+  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh ip27 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
     || { tail -20 "$out/ntarc-build.log"; exit 1; }
   NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/origint.dll} KBD=$BUILD/drivers/ioc3kbd.sys "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
@@ -81,11 +99,41 @@ if [ $check = origin200-setup ]; then
   # each step waits for the screen it needs (a gate, see devarc/run-qemu.py), so a slow host stretches the run
   shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
   keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
-  DEVARC_MACHINE=origin200 DEVARC_MEM=128M DEVARC_SMP=1 DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+  shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  proof_stage
+  DEVARC_MACHINE=$machine DEVARC_MEM=128M DEVARC_SMP=1 DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=scsi.0,scsi-id=4,drive=c0 -device VGA,romfile=,addr=5,vgamem_mb=1" \
     python3 "$repo/devarc/run-qemu.py" ip27 "$QEMU" "$out/ntarc/flash-ip27.bin" - "$out/serial.log" $secs
-  "$here/bootcheck" verify "$here/checks/$check.toml" --log "$out/serial.log" \
-    --shot install-done="$out/install-done.ppm" --shot logon-dialog="$out/logon-dialog.ppm" --shot desktop="$out/desktop.ppm"
+  # shellcheck disable=SC2086
+  "$here/bootcheck" verify "$here/checks/$check.toml" --log "$out/serial.log" $shotargs
+  exit ;;
+esac
+
+if [ $check = o2-setup ]; then
+  # Setup on the O2: the stage starts setupldr from the CD, text mode and GUI mode run unattended, and the guest restarts twice.
+  # The model does not act on CRIME's cold-reset bit, so run-qemu.py resets the machine when the HAL says it set it.
+  : "${QEMU_O2:?}"
+  [ "${STAGE:-ntarc}" = ntarc ] || { echo "boot: o2-setup runs under STAGE=ntarc only" >&2; exit 2; }
+  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
+    || { tail -20 "$out/ntarc-build.log"; exit 1; }
+  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/windo2.dll} HAL_NAME=windo2.dll KBD=$BUILD/drivers/macekbd.sys \
+    DISPLAY_SYS=$BUILD/drivers/gbe.sys SETUP=$repo/windo2/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+    || { tail -20 "$out/prepare.log"; exit 1; }
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  gate() { "$here/bootcheck" gate "$here/checks/$check.toml" "$1"; }
+  secs=${SECS:-3000}
+  shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
+  keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
+  shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  port=windo2
+  proof_stage
+  # -icount: the flash model ends a page load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes
+  # without it (the HAL's env write then ended in STOP 0x2E at the flash). An approximation of the part's timing, not hardware.
+  DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
+    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/ntarc/flash-o2.bin" - "$out/serial.log" $secs
+  # shellcheck disable=SC2086
+  "$here/bootcheck" verify "$here/checks/$check.toml" --log "$out/serial.log" $shotargs
   exit
 fi
 
@@ -129,16 +177,6 @@ o2-net) port=windo2 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 qemu_extra="${qemu_extra:-} ${BOOT_QEMU_EXTRA:-}"
-# the proof stage: after the desktop, System Properties and Windows NT Diagnostics (bootcheck proof). A check file with
-# [[proof]] screens has it; PROOF=0 leaves it out. The caller's secs and shotargs are extended here.
-proof=""; [ "${PROOF:-1}" = 0 ] || ! grep -q '^\[\[proof\]\]' "$here/checks/$check.toml" || proof=1
-proof_stage() {
-  [ -n "$proof" ] || return 0
-  ext=ppm; [ $port = windy ] && ext=png
-  DEVARC_SCRIPT=$("$here/bootcheck" proof "$here/checks/$check.toml" "$out" $ext); export DEVARC_SCRIPT
-  secs=${SECS:-1800}
-  shotargs="$shotargs --proof --shot sysdm=$out/sysdm.$ext --shot winmsd-version=$out/winmsd-version.$ext --shot winmsd-system=$out/winmsd-system.$ext"
-}
 hal=${2:-$BUILD/hals/$port.dll}
 [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
 

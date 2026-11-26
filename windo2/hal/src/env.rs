@@ -159,13 +159,20 @@ pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
     validate(&seg[..len])
 }
 
-/// Programs the segment under the flash write enable, polling the last byte of each full page.
-/// A short last page is not polled: the chip programs it once loads stop.
+/// Programs the segment under the flash write enable, polling the last byte of each page. A short last page is filled
+/// out with what the flash holds: its programming cycle starts when loads stop, and a read during it returns toggling
+/// bits, so only a polled page leaves the flash readable.
 pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvError> {
+    let end = len.next_multiple_of(PAGE);
+    let mut tail = [0u8; PAGE];
+    for i in len..end {
+        tail[i - len] = b.read8(FLASH_ENV + i as u64);
+    }
     let misc = isa::misc(b);
     isa::set_misc(b, misc | MISC_FLASH_WRITE);
     let mut result = Ok(());
-    for (i, &byte) in seg[..len].iter().enumerate() {
+    for i in 0..end {
+        let byte = if i < len { seg[i] } else { tail[i - len] };
         let a = FLASH_ENV + i as u64;
         b.write8(a, byte);
         if (i + 1) % PAGE == 0 {
@@ -308,16 +315,19 @@ mod tests {
         let s = blank();
         let mut r = Recorder::new();
         set64(&mut r, MISC, 0x10);
-        // the last byte of each full page reads back as written after one busy read
-        for page in 0..(LEN / PAGE) {
+        // the last byte of each page reads back as written after one busy read
+        for page in 0..LEN.div_ceil(PAGE) {
             let a = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
-            r.queue(a, !s[page * PAGE + PAGE - 1] as u64);
+            let v = if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 };
+            r.queue(a, !v as u64);
         }
         program(&mut r, &s, LEN).unwrap();
         let w = writes(&r, 1);
-        assert_eq!(w.len(), LEN);
+        assert_eq!(w.len(), LEN.next_multiple_of(PAGE));
         assert_eq!(w[0], (FLASH_ENV, s[0] as u64));
         assert_eq!(w[LEN - 1], (FLASH_ENV + LEN as u64 - 1, s[LEN - 1] as u64));
+        // the rest of the last page is written back as it was read
+        assert_eq!(w[LEN], (FLASH_ENV + LEN as u64, 0));
         let wide = writes(&r, 8);
         assert_eq!(wide, [(MISC, wire64(0x11)), (MISC, wire64(0x10))]);
         // the write enable is on before the first byte and off after the last
@@ -327,17 +337,18 @@ mod tests {
     }
 
     #[test]
-    fn each_full_page_is_polled_and_the_short_page_is_not() {
+    fn every_page_is_polled_including_the_short_last_one() {
         let s = blank();
         let mut r = Recorder::new();
-        for page in 0..(LEN / PAGE) {
+        for page in 0..LEN.div_ceil(PAGE) {
             let last = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
-            set8(&mut r, last, s[page * PAGE + PAGE - 1]);
+            set8(&mut r, last, if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 });
         }
         program(&mut r, &s, LEN).unwrap();
-        let polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1).map(|r| r.0).collect();
-        let expect: Vec<u64> = (0..LEN / PAGE).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u64).collect();
-        assert_eq!(polls, expect);
+        let polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1 && (r.0 - FLASH_ENV) % PAGE as u64 == PAGE as u64 - 1).map(|r| r.0).collect();
+        let expect: Vec<u64> = (0..LEN.div_ceil(PAGE)).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u64).collect();
+        // the read of the tail before the first store comes first
+        assert!(polls.ends_with(&expect), "{polls:x?}");
     }
 
     #[test]

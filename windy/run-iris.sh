@@ -10,6 +10,7 @@
 #   NTARC_OUT   ntarc/build.sh ip22 output, for the NT ARC stage instead of devarc: the volume header
 #               holds stub, layer and the environment seed ntenv, with no RAM disk, and the stage reads
 #               DISK's big.img through the Indy's SCSI controller. DEVARC_OUT is then NTARC_OUT.
+#   DEVARC_CDROM  optional: an ISO the Indy sees as a CD-ROM at SCSI id 4 (NT Setup's CD)
 # TMPDIR names a scratch directory. Run from a checkout with the toolchain image built; mcopy runs in it through tools/toolchain/ctr.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

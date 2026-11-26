@@ -12,6 +12,8 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 | `origin2000-desktop` | one-node Origin 2000, a PsiTech RAD4-KM in the XIO PCI carrier (PCI bus 1, widget 12) under `rad4.sys` at 1280 x 1024 x 32; `STAGE=ntarc` only | QEMU `sgi-origami` with an earlier change's catalogue slots |
 | `origin2000-mp2-desktop` | two-node Origin 2000, one processor per node, the same display; `STAGE=ntarc` only | QEMU as above |
 | `origin200-setup` | Origin 200 running NT Setup itself, unattended, through the NT ARC stage: the stage starts `setupldr` from the CD, text mode loads our HAL as the OEM HAL and copies the files, the guest restarts twice (GUI mode, then the installed system) and the check logs on to the desktop at 640 x 480 on QEMU's VGA card. The CD copy and the disk come from `tools/ntsetup/prepare`; no `INSTALLED` | QEMU |
+| `origin2000-setup` | the same Setup run on the one-node Origin 2000 (QEMU `origin2000`, deskside topology, io6g BaseIO), ending in the proof stage on the installed system | QEMU |
+| `o2-setup` | NT Setup itself on the O2, unattended, through the NT ARC stage: text mode loads our HAL as the OEM HAL, stock `aic78xx.sys`, `gbe.sys` under the frame-buffer entry's name and `macekbd.sys` under `i8042prt.sys`'s; the guest restarts twice (`run-qemu.py` resets the machine when the HAL says it set CRIME's cold-reset bit, which the model does not act on) and the installed system logs on at 1024 x 768 on the GBE, then the proof stage. The CD copy and disk come from `tools/ntsetup/prepare` | QEMU O2 branches |
 | `origin200-serial` | Origin 200 with `ioc3ser.sys`: a 4 KiB pattern file moved over COM1 (the IOC3's port B, on a host socket) both ways, at 9600 and 115200 baud, by NT's `mode` and `copy`; `fc` checks the copy | QEMU |
 | `origin300-stop7b` | Origin 300 (IP35): the kernel banner and STOP 0x7B, ql10wnt off, through the NT ARC stage | QEMU with the IP35 byte-order restart and the XBridge little-endian mode |
 | `origin300-logon` | Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card | QEMU with an earlier change (head E's interrupts) as well |
@@ -35,7 +37,7 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   bug-checks when the video driver has taken the display (the Origin's 15 s of clock ticks after, so a mode set has happened), which shows the blue STOP screen; the check then fails, as it should.
   `DISPLAY_MODE="1024 768 32 60"` starts `rad4.sys` in another mode.
 - The desktop checks of every machine with a keyboard (`origin200-desktop`, `origin200-mp-desktop`, `origin2000-desktop`,
-  `origin2000-mp2-desktop`, `origin300-desktop`, `octane-desktop`, `octane2-desktop`, `indy-desktop`, `o2-desktop`, `o2-prom-desktop`) end with a proof stage: after the desktop, Ctrl+Esc and R open the Run
+  `origin2000-mp2-desktop`, `origin300-desktop`, `octane-desktop`, `octane2-desktop`, `indy-desktop`, `o2-desktop`, `o2-prom-desktop`, and the Setup checks `origin200-setup`, `origin2000-setup`, `o2-setup`) end with a proof stage: after the desktop, Ctrl+Esc and R open the Run
   box, `control sysdm.cpl` opens System Properties (General tab, with the processor, the HAL's identifier and the memory), and
   `winmsd` opens Windows NT Diagnostics, whose Version and System tabs are saved too. Each step waits for the screen it
   needs (a crop hash of the Run box or a dialog's title bar and tabs, the `[[proof]]` entries of the check file), so a slow host

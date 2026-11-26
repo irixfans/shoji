@@ -1,7 +1,7 @@
 # shoji: rules for agents
 
 shoji holds the firmware, HALs and drivers that run Windows on SGI machines.
-Start with [README.md](README.md), then [docs/README.md](docs/README.md).
+Start with [README.md](README.md), then [docs/README.md](docs/README.md): [the architecture](docs/architecture.md) and [the program plan](docs/plans/program.md) first.
 Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2026-11-23); they outrank this file.
 
 ## Landing
@@ -27,7 +27,7 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
 A piece of work is finished only when:
 - its crate or driver README says what it is, which product and chip revision it serves,
   its sources, and how to build and test it;
-- its design doc and the replan's status lines are current;
+- its design doc and the program plan's workstream status (`docs/plans/program.md`) are current;
 - its notebook entry under `docs/notebooks/` has the boot log and screenshots. The proof
   for a machine is a logged-in desktop with System Properties or winmsd showing the SGI
   system details, not a logon screen. Record the failed attempts too.

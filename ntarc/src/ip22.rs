@@ -578,7 +578,16 @@ fn boot() -> ! {
             }
             scsi(target, &[0, 0, 0, 0, 0, 0], Dir::None, 0, 0);
         }
-        let (last, bs) = cap.unwrap_or((0, 512));
+        let (mut last, mut bs) = cap.unwrap_or((0, 512));
+        // The PROM leaves a CD-ROM on 512-byte blocks, SGI's setting for IRIX. The ISO reader and NT's loaders want 2048, so
+        // select it (SCSI-2 MODE SELECT, one block descriptor) and read the capacity again.
+        if typ == 5 && bs != 2048 {
+            SCRATCH.m()[..12].copy_from_slice(&[0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 8, 0]);
+            if scsi(target, &[0x15, 0x10, 0, 0, 12, 0], Dir::Out, buf, 12) && scsi(target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], Dir::In, buf, 8) {
+                let s = &SCRATCH.m();
+                (last, bs) = (u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]]));
+            }
+        }
         found[n] = (target, typ, id, last, bs);
         plat.disks[n] = Some(WdDisk { target, ss: bs, sectors: u64::from(last) + 1 });
         ntarc::p!("scsi(0) target {}: {} {} MiB, {}-byte blocks\n", target, trim(&id), (u64::from(last) + 1) * u64::from(bs) >> 20, bs);
@@ -618,6 +627,8 @@ fn boot() -> ! {
     fw::install(1, 0x8000_0180, 0x8000_0000);
     if st.derive_boot(PLAT.m(), nv) {
         ntarc::p!("boot variables derived from the NT layout on disk\n");
+    } else if st.derive_setup(PLAT.m(), nv) {
+        ntarc::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     nv.save(&st.env, b"", b"");
@@ -631,7 +642,7 @@ fn boot() -> ! {
     fw::dump();
 
     let auto = st.env.get(b"AutoLoad").is_some_and(|v| v.first().is_some_and(|c| c.eq_ignore_ascii_case(&b'y')));
-    let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
+    let Some(path) = st.env.first(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
         ntarc::p!("nothing to boot\n");
         loop {}
     };
@@ -714,6 +725,10 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     {
         let mut disp = [0u8; 60];
         let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES]);
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, newport::display::IDENTIFIER, &disp[..d]).expect("tree");
+        // Setup takes the first display controller and picks a driver by [Map.Display]: the frame-buffer entry "G364" names only a
+        // miniport and leaves the display driver to framebuf.dll. The miniport takes the first node's data, so it carries the same
+        // words, and the HAL finds the Newport node by its name.
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "G364", &disp[..d]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, newport::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

@@ -64,11 +64,8 @@ static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
 /// The boot text head the loader's display controller names, when it is the GBE and the loader gave a font.
 unsafe fn open_screen(block: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
-    let (mut ident, mut data) = ([0u8; 32], [0u8; 128]);
-    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut data)?;
-    if &ident[..i] != gbe::display::IDENTIFIER.as_bytes() {
-        return None;
-    }
+    let mut data = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, gbe::display::IDENTIFIER.as_bytes(), &mut data)?;
     let head = gbe::display::Display::new(Mmio, gbe::parse_list(&data[..n])?)?;
     let at = loader::font_address(&mem, block);
     if at == 0 {
@@ -143,8 +140,13 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
     TRUE
 }
 
+/// No ISA bus, so no AT disk ports: their translation fails and the `atdisk.sys` that `setupldr` always loads would
+/// store through a NULL base. Claimed addresses make it skip its default probe.
 #[no_mangle]
 pub unsafe extern "C" fn HalReportResourceUsage() {
+    let info = IoGetConfigurationInformation();
+    (*info).AtDiskPrimaryAddressClaimed = TRUE;
+    (*info).AtDiskSecondaryAddressClaimed = TRUE;
     hal_common::target::report_hal_name(banner::NAME);
 }
 
@@ -613,7 +615,13 @@ const INTERACTIVE: u32 = 4;
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     match routine {
-        RESTART | REBOOT | INTERACTIVE => reset::cold_reset(&mut b, &geometry()),
+        RESTART | REBOOT | INTERACTIVE => {
+            // the line a bench waits for: QEMU's CRIME does not act on the cold-reset bit
+            for &c in b"\r\nwindo2 HAL: cold reset\r\n" {
+                kd::put_byte(&mut b, c);
+            }
+            reset::cold_reset(&mut b, &geometry())
+        }
         _ => {
             for &c in b"\r\nIt is now safe to turn off your computer.\r\n" {
                 kd::put_byte(&mut b, c);

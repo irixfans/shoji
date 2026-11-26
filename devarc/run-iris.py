@@ -17,7 +17,7 @@ on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts
 after the start instead, and two of them are the script's own: `wait N` sleeps N seconds and
 `shot FILE` saves the screen (with DEVARC_SHOT set), so a guest with no serial output can be
 driven by the clock. DEVARC_DISK names a raw disk
-attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes.
+attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, and DEVARC_CDROM an ISO at id 4.
 DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
@@ -53,6 +53,11 @@ ci_socket = "{sock}"
 DISK = """[scsi.2]
 path = "{disk}"
 overlay = true
+"""
+
+CDROM = """[scsi.4]
+path = "{iso}"
+cdrom = true
 """
 
 
@@ -116,6 +121,8 @@ def main():
             os.unlink(log)
         disk = os.environ.get("DEVARC_DISK")
         extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
+        if os.environ.get("DEVARC_CDROM"):
+            extra += CDROM.format(iso=os.path.abspath(os.environ["DEVARC_CDROM"]))
         shot = os.environ.get("DEVARC_SHOT")
         ci = CI.format(sock=f"{d}/ci") if shot else ""
         open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot else "true", ci=ci))

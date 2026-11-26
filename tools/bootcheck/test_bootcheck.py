@@ -109,7 +109,7 @@ class ProofTest(unittest.TestCase):
     def test_every_step_waits_for_the_screen_it_needs(self):
         steps = bc.proof_script(self.check(), "/o").split("|")
         self.assertEqual(steps[0], "gate 0+9+8+7+desk 600")
-        self.assertEqual(steps[1:3], ["gate 1+2+3+4+welcome 600", "key esc"])
+        self.assertEqual(steps[1:5], ["gate 1+2+3+4+welcome 600", "key esc", "wait 4", "key esc"])
         self.assertEqual([s for s in steps if s.startswith("shot")], ["shot /o/sysdm.ppm", "shot /o/winmsd-version.ppm", "shot /o/winmsd-system.ppm"])
         self.assertEqual(steps.count("key ctrl-esc"), 2)
         self.assertIn("type control sysdm.cpl", steps)

@@ -1,10 +1,15 @@
 # ntarc
 
 The NT ARC stage: the ARC firmware interface NT 4.0 MIPS's `osloader`, `setupldr` and `arcinst`
-call, as a little-endian stage that sits after a firmware hand-off. It is the product component
-of work area D; devarc, which it supersedes machine by machine, stays a bootstrap. The call list
-and the differences from SGI's ARCS are in
+call, as a little-endian layer that sits behind a chain loader or inside a rebuilt PROM. It is the
+product component of work area D. The call list and the differences from SGI's ARCS are in
 [arcs-vs-nt-arc](../docs/research/arcs-vs-nt-arc.md).
+
+Its role (owner direction 2026-11-26, [chain-load](../docs/designs/chain-load.md)): the layer is what
+the stock PROM's chain loader stages, and what a rebuilt PROM carries (`o2prom`, `ip22`). The
+stand-alone front-ends that start at the reset vector (`ip27`, `ip35`, `ip30`, `o2`) are bootstrap and
+a proving tool: they ran NT before a chain loader existed, and each retires when its machine's chain-loaded
+or rebuilt-PROM check is green. devarc is bootstrap too.
 
 The logic is the crate [`crates/ntarc`](../crates/ntarc) and runs on the host under `cargo test`:
 the 19 calls the loaders make over a byte-granular disk layer, MBR partitions, FAT12/16/32 and
@@ -13,7 +18,7 @@ ARC 1.2 types, the environment and its stores, and the ECOFF loader. This direct
 per machine: reset or hand-off, the console, the disks found by probing and the tree built from what
 was found.
 
-| Feature | Machine | How it starts |
+| Feature | Machine | How it starts (reset-vector rows are the proving path) |
 |---|---|---|
 | `ip27` | Origin 200 (`origin2000`: the one-node Origin 2000) on QEMU | the flash image runs little-endian from the reset vector (`x-cpu-byte-order little`, set by `devarc/run-qemu.py`) |
 | `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
@@ -90,6 +95,15 @@ partition 1, goes to the store because Setup reads it). `HalSetEnvironmentVariab
 tree carries the IOC3's PS/2 keyboard (`PCAT_ENHANCED`) and mouse (`PS2 MOUSE`) and, for a PCI display card that is not a RAD4, a display
 controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`.
 
+The O2 and the Indy do the same when no disk holds an NT system and a CD holds `\mips\setupldr`. Three things differ. The O2's tree has no
+serial controller node: stock `serial.sys`, which Setup installs, reads a node's port as consecutive byte registers, and a MACE UART's are 256
+bytes apart, so its first access ended in a data bus error (STOP 0x2E); the stage's own console needs no node. The O2's and the Indy's trees
+carry a display controller named `G364` ahead of the real one, with the same configuration words: Setup takes the first display node and
+maps `G364` to `jazzg364.sys` plus `framebuf.dll`, so the media carries our `gbe.sys` or `newport.sys` under that name, and each HAL finds its own
+node by identifier. The O2's tree also has the MACE PS/2 keyboard and mouse. The Indy stage selects 2048-byte blocks on a CD-ROM with MODE SELECT,
+because the PROM leaves the drive on SGI's 512-byte setting and the ISO reader and NT's loaders need 2048 (observed on iris: the first probe
+read 512).
+
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
 variables it derives in the store. NT Setup (work area G) writes these itself once it runs here.
@@ -121,6 +135,7 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The Origin tree has no display controller node and the Indy's comes from the `newport` feature, not from probing | approximation |
 | The Origin NVRAM's `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field and stay in RAM; the replan's file on the system partition is not built | not done |
 | The Indy stage keeps the clock fixed (no DS1386 read) | not done |
+| The O2 `env` flash segment's short last page is padded with what the flash holds and polled like the others, because the AT29C040A starts its programming cycle when loads stop and a read during it returns toggling bits, so an unpolled page left the flash unreadable to the next load (observed: STOP 0x2E in the HAL at the first read) | inferred from the part's data sheet behaviour and the model's trace |
 | The AIC-7880 is started with no SEEPROM or BIOS settings: SCSI ID 7, termination on, 32 ms selection time-out (the part's default is 256 ms), asynchronous narrow transfers, no disconnect or tags | approximation |
 | The O2 stage hands NT 128 MiB (banks 0 and 1 of the eight programmed are not sized by probing) and the GBE's 4 MiB shadow, tiles and tile list at the top of it; the R5000's secondary cache has no node and no cache is initialised | approximation |
 | The O2 stage reads no calendar clock (the DS1685 is not touched) and assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |

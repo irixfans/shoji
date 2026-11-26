@@ -13,6 +13,10 @@ Shared with the other ports: `crates/ip22hw` (the `Hw` trait with its hardware a
 tables, clock arithmetic, target-only helpers) and `crates/nt-bindings` (DDK structures, generated at
 build time).
 
+Setup: `windy/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the Indy (HAL and `wd33c93.sys` as OEM files, `newport.sys`
+as the frame-buffer entry's miniport; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk). `windy/run-iris.sh` takes the CD as `DEVARC_CDROM`.
+Not working: text mode reaches the kernel banner and then repeats a TLB-invalid fault on one system-space page, `0xC1040000`, forever; the cause is not found (notebook, 2026-11-26).
+
 ## Build and test
 
 Unpack the kits once (`tools/toolchain/extract.sh`, see the top-level README), then, with `W` a
