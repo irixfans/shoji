@@ -6,7 +6,7 @@ registers hold, and returns compare in their low 32 bits.
 """
 import random
 
-from harness import Scenario, SENTINEL, Stub
+from harness import Scenario, SENTINEL, STACK_TOP, Stub
 
 ALL = []
 
@@ -437,3 +437,155 @@ for i, (recs, cbs) in enumerate((([0], [0]), ([3, 0], [0]), ([3, 4, 5, 0], [0, 0
     add(Scenario(name="d.walk_entries.%d" % i, function=0x115F0, args=(CB, 0x5555), ret_bits=R32, ram=RAMD,
                  stubs={0x11508: Stub(recs, 3, view=frame_view), 0x2F000: Stub(cbs, 3, view=frame_view)},
                  note="the callback runs for each record until it returns nonzero, which is returned; zero when the records run out"))
+
+
+# ---- package e: more routines of the first slice
+
+VEC = (0xFFFFFFFF80000000, 0xFFFFFFFF80002000)
+RAME = RAMD + [VEC]
+SP0 = STACK_TOP - 0x1000                           # the stack pointer at entry
+TB = BUF + 0x1000                                  # an environment table (count at +772, pool pointer at +768)
+
+
+def write_words(words):
+    return lambda m, a: (m.model.write(a[0], b"".join(be(w) for w in words)), len(words))[1]
+
+
+for n in (0x08000000, 0x02000000, 0x04000000, 0x20000000, 0x3E000000):
+    add(Scenario(name="e.tlb_wire_memory.%x" % n, function=0x01A00, ret_bits=0, regs={"f2": n}, reach=(("TLBWI",),),
+                 note="PageMask, then one entry per 32 MiB of f2's top seven bits, each pair mapping its range one to one"))
+
+for i, (f0, f3, banks) in enumerate(((4, 22, [0, 0, 0, 0]), (4, 22, [0x1F55, 0x0F11, 0x0722, 0x0333]), (5, 22, [0x1F55, 0x0F11, 0x0722, 0x0333]),
+                                     (4, 22, [0x1F01, 0x1F02, 0x1F03, 0x1F04]), (5, 24, [0x1F01, 0x1F02, 0x1F03, 0x1F04]), (5, 22, [0, 0x0F77, 0, 0x0F88]),
+                                     (4, 24, [0x0766, 0, 0x0766, 0x0766]), (4, 22, [0x1E55, 0x0E11, 0x0F22, 0x1F33]), (4, 0, [0x1F01, 0x1F02, 0x0F03, 0]),
+                                     (5, 16, [0x1F01, 0x1F02, 0x1F03, 0x1F04]))):
+    add(Scenario(name="e.place_banks.%d" % i, function=0x018A8, ret_bits=0, regs={"f0": f0, "f3": f3}, ram=RAME,
+                 stubs={0x019D4: Stub(lambda m, a, b=banks: b[a[0] & 3], 1), 0x01984: Stub(0, 2), 0x01A5C: Stub(0, 0)},
+                 note="sizes 32 down by halves; a bank whose size field is one less gets the next base from the pair of counters by f0 and f3"))
+
+for i, (s1, s2, n) in enumerate(((b"abc", b"ABC", 3), (b"abc", b"abd", 3), (b"abc", b"abd", 2), (b"abc", b"ab", 5), (b"ab", b"abc", 5), (b"", b"", 4),
+                                 (b"a", b"b", 1), (b"a", b"b", 0), (b"abc", b"abd", s64(-1)), (b"Hello", b"hello", 9), (b"ab", b"ab", 2), (b"x", b"", 3), (b"a\x01b", b"a\x01c", 5))):
+    add(Scenario(name="e.strncmp_mapped.%d" % i, function=0x4485C, args=(BUF, BUF + 0x100, n), ret_bits=R32, ram=RAME, stubs={0x44770: LOWER},
+                 init=[(BUF, s1 + b"\0"), (BUF + 0x100, s2 + b"\0")], note="up to n bytes compared through the mapping routine; a common NUL or n equal bytes gives 0"))
+
+NV = 0xFFFFFFFFBFBE0900
+
+
+def wordtext(text, noise=0):
+    return b"".join(be(noise << 8 | c) if c else be(0) for c in text)
+
+
+for i, (text, noise) in enumerate(((b"ab=cd\0", 0), (b"ab=cd\0", 0xAB0000), (b"ab\0", 0), (b"=x\0", 0), (b"abc=\0", 0), (b"\0", 0),
+                                   (b"a" * 127 + b"=v\0", 0), (b"a" * 128 + b"=v\0", 0), (b"k=" + b"v" * 127 + b"\0", 0), (b"k=" + b"v" * 128 + b"\0", 0), (b"ab=cd", 0))):
+    add(Scenario(name="e.read_nvram_record.%d" % i, function=0x11508, args=(BUF, BUF + 0x800, BUF + 0x900), ret_bits=R32, ram=RAME,
+                 init=[(BUF, wordtext(text, noise) + b"\xCC" * 8), (BUF + 0x800, b"\xAA" * 160), (BUF + 0x900, b"\xAA" * 160)],
+                 out=[(BUF + 0x800, 160), (BUF + 0x900, 160)], note="name and value copied from the words' low bytes; the pointer past the value, or 0 on an empty record, no value or 128 bytes"))
+add(Scenario(name="e.read_nvram_record.limit", function=0x11508, args=(0xFFFFFFFFBFBE2900, BUF + 0x800, BUF + 0x900), ret_bits=R32, ram=RAME, note="at the end of the window, 0"))
+add(Scenario(name="e.read_nvram_record.name_to_limit", function=0x11508, args=(0xFFFFFFFFBFBE28F0, BUF + 0x800, BUF + 0x900), ret_bits=R32, ram=RAME,
+             dev_default=lambda m, a, w: 0x41, out=[(BUF + 0x800, 32)], note="a name that runs into the end of the window gives 0"))
+add(Scenario(name="e.read_nvram_record.value_to_limit", function=0x11508, args=(0xFFFFFFFFBFBE28F0, BUF + 0x800, BUF + 0x900), ret_bits=R32, ram=RAME,
+             dev={0xFFFFFFFFBFBE28F0: 0x41, 0xFFFFFFFFBFBE28F4: 0x3D}, dev_default=lambda m, a, w: 0x42, out=[(BUF + 0x900, 32)],
+             note="a value that runs into the end of the window gives 0"))
+
+TIMER0, TIMER1 = 0xFFFFFFFFBFBD903B, 0xFFFFFFFFBFBD98BB
+for i, (strap, ra, vals) in enumerate(((0x00, None, [0x10, 0x27, 0x10, 0x27]), (0x00, None, [0x00, 0x10, 0x34, 0x12]), (0x00, None, [1, 2, 0x11, 0x27, 0x00, 0x10, 0x00, 0x10]),
+                        (0x28, None, [0x10, 0x27, 0x10, 0x27]), (0x3E, None, [0, 0, 0xFF, 0x0F]), (0x20, None, []), (0x22, 0xFFFFFFFF9FC7FFF0, []), (0x24, None, [0x10, 0x27, 0x50, 0x20]), (0x01, None, [0x10, 0x27, 0x10, 0x27]))):
+    add(Scenario(name="e.timer_elapsed_ticks.%d.%02x" % (i, strap), function=0x31490, ret_bits=R32, regs={} if ra is None else {"ra": ra},
+                 dev={PBUS_REG: strap, TIMER0: vals or 0, TIMER1: vals or 0}, reach=(() if strap & 0x20 and (strap & 0x1E) < 4 else (("DW",),)),
+                 note="strapping bit 5 and the field pick the chip (or the fixed 300 and 20 by the return address's segment); the second latched count is subtracted from 10000, too large starts over"))
+
+for strap in (0x00, 0x08, 0xFF, 0xF7):
+    for v in (0, 0x3, 0xFFFFFFFF):
+        add(Scenario(name="e.pbus_setup.%02x.%x" % (strap, v), function=0x00A3C, ret_bits=0, dev={PBUS_REG - 0xC: strap, 0xFFFFFFFFBFBB0004: v},
+                     note="bit 1 cleared and bit 0 set in one register; strapping bit 3 picks the words at 0xbfb91014 and 0xbfbdd600"))
+
+for i, (a, b) in enumerate((([], []), ([0x11, 0x22], []), ([], [0x33]), ([0x11, 0x22], [0x33, 0x44]), ([0x55], [0x66]), ([], [s64(-1)]))):
+    add(Scenario(name="e.collect_devices.%d" % i, function=0x04228, args=(BUF + 0x400, BUF + 0x500), ret_bits=R32, ram=RAME,
+                 stubs={0x041D4: Stub(0, 0), 0x17068: Stub(write_words(a), 1, view=lambda m, x: ("frame",)), 0x198E4: Stub(write_words(b) if b != [s64(-1)] else s64(-1), 1, view=lambda m, x: ("frame",))},
+                 init=[(BUF + 0x400, b"\xAA" * 24), (BUF + 0x500, b"\xAA" * 24)], out=[(BUF + 0x400, 24), (BUF + 0x500, 24)],
+                 note="the first routine's entries get kind 1 and the second's kind 2, in order; the count of all is returned"))
+
+TBLC = 0x55830
+NAME = BUF + 0x200
+for i, (arg, found, patch) in enumerate(((NAME, b"d\0", []), (NAME, b"x\0", []), (NAME, b"\0", []), (0, b"d\0", []), (0, 0, []),
+                                        (NAME, b"d\0", [patch_word(TBLC, 0)]), (NAME, b"x\0", [patch_word(TBLC, 0)]),
+                                        (NAME, b"x\0", [patch_word(TBLC + 20, 0), patch_word(TBLC + 24, 0), patch_word(TBLC + 32, 0)]),
+                                        (NAME, b"x\0", [patch_word(TBLC + 20, 0), patch_word(TBLC + 24, 0)]))):
+    add(Scenario(name="e.set_console_vars.%d" % i, function=0x0CA28, args=(arg,), ret_bits=0, ram=RAME, patch=patch, init=[(NAME, found or b"")],
+                 stubs={0x3E400: Stub(NAME if found else 0, 1), 0x43404: Stub(0, 3), 0x0BE04: Stub(0x111, 0), 0x0BDEC: Stub(0x222, 0), 0x0BDF8: Stub(0x333, 0)},
+                 note="the table walk stops at a nonzero third word or the end; a zero one or a name starting d takes one value for both calls, else two"))
+
+ENT = [b"PATH=/bin", b"HOME=/", b"TERM=xterm"]
+
+
+def env_table(entries, count=None):
+    init = [(TB, b"".join(be(BUF + 0x2000 + 0x40 * i) for i in range(len(entries))) + be(0)), (TB + 772, be(len(entries) if count is None else count))]
+    return init + [(BUF + 0x2000 + 0x40 * i, e + b"\0") for i, e in enumerate(entries)]
+
+
+for i, (name, ents, buf) in enumerate(((b"HOME", ENT, BUF + 0x800), (b"PATH", ENT, BUF + 0x800), (b"TERM", ENT, BUF + 0x800), (b"home", ENT, BUF + 0x800),
+                                       (b"PA", ENT, BUF + 0x800), (b"XYZ", ENT, BUF + 0x800), (b"HOME", ENT, 0), (b"HOMEX", ENT, BUF + 0x800), (b"A" * 80, [b"A" * 80 + b"=1"], BUF + 0x800),
+                                       (b"A" * 78, [b"A" * 78 + b"=1"], BUF + 0x800), (b"A" * 79, [b"A" * 79 + b"=1"], BUF + 0x800), (b"X", [], BUF + 0x800), (b"k", [b"k=1"], BUF + 0x800))):
+    add(Scenario(name="e.env_unset.%d" % i, function=0x43484, args=(BUF + 0x100, TB, buf), ret_bits=0, ram=RAME, real=(0x441D0, 0x4485C), stubs={0x44770: LOWER, 0x44ACC: Stub(0, 3)},
+                 init=[(BUF + 0x100, name + b"\0"), (BUF + 0x800, b"\xAA" * 100)] + env_table(ents), out=[(TB, 40), (TB + 768, 8), (BUF + 0x800, 100)],
+                 note="an entry beginning name= is removed, later ones shift down and the count falls; the name is copied to the buffer when it is given and shorter than 79"))
+
+for i, (devs, r62, r63, r2c) in enumerate((([], 0, 0, 1), ([(0x11, 1)], 0, 0, 1), ([(0x11, 1)], s64(-1), 0, 1), ([(0x11, 2)], 0, 0, 1), ([(0x11, 2)], 0, s64(-1), 1),
+                                         ([(0x11, 1), (0x22, 2)], 0, 0, 0), ([(0x11, 1), (0x22, 2)], 0, 0, 5), ([(0x11, 3)], s64(-1), s64(-1), 1), ([(0x11, 1), (0x22, 1)], [0, s64(-1)], 0, 1))):
+    def listing(m, a, devs=devs):
+        m.model.write(a[0], b"".join(be(d) for d, k in devs))
+        m.model.write(a[1], b"".join(be(k) for d, k in devs))
+        return len(devs)
+    add(Scenario(name="e.init_devices.%d" % i, function=0x040B0, ret_bits=R32, ram=RAME,
+                 stubs={0x3DF58: Stub(lambda m, a: (m.model.write(a[0], bytes(a[1])), 0)[1], 2), 0x04228: Stub(listing, 2, view=lambda m, a: ("frame", "frame")),
+                        0x062C4: Stub(r62, 1), 0x06350: Stub(r63, 1), 0x2C9AC: Stub(r2c, 0)},
+                 note="1 with no devices; each kind-1 or kind-2 device is set up, a negative result flags the run; 2 when flagged or the last check is zero, else 0"))
+
+CFGW = (0xFFFFFFFFA87C7AD8, 0xFFFFFFFFA87C7AE0, 0xFFFFFFFFA87C7AE8, 0xFFFFFFFFA87C7B08)
+ENDS = ((BUF, 0x80), (BUF, 0x60), (BUF + 7, 88), (BUF, 0x40), (BUF + 4, 0x3C))
+for i, (v0, t7, t4, t6, addr, n) in enumerate(((1, 1, 0, 0x10000, BUF + 8, 0x100), (1, 1, 0, 0x10000, BUF, 0x20), (1, 0, 0, 0x10000, BUF + 4, 0x50), (0, 1, 0, 0x10000, BUF + 4, 0x50),
+                                                (1, 1, 0, 0, BUF + 8, 0x100), (1, 0, 0, 0, BUF + 8, 0x35), (0, 1, 0, 0, BUF + 3, 0x35), (0, 0, 0, 0, BUF, 0x40), (0, 0, 0, 0x8000, BUF, 0x40),
+                                                (1, 1, 5, 0x10000, BUF, 0x40), (1, 1, 0, 0x10000, 0xFFFFFFFFA0100000, 0x40), (1, 1, 0, 0, BUF + 8, 0), (1, 1, 0, 0x10000, BUF + 8, 0x10)) + tuple((1, 1, 0, t6, a, n) for t6 in (0x10000, 0) for a, n in ENDS)):
+    add(Scenario(name="e.flush_cache_range.%d" % i, function=0x0E14C, args=(addr, n), ret_bits=0, ram=RAME, stubs={0x0E590: Stub(0, 2)},
+                 init=[(CFGW[0], be(v0)), (CFGW[1], be(t7)), (CFGW[2], be(t4)), (CFGW[3], be(t6))],
+                 note="not KSEG0 returns; a set word at 0xa87c7ae8 jumps to the other routine; else cache ops 1 and 0 by their flags over 32 or 16-byte lines, with the xor partner when the word is set"))
+
+for i, (s, width, prec, pad) in enumerate(((b"abc", 0, 0, 0x20), (b"abc", 6, 0, 0x30), (b"abc", s64(-6), 0, 0x2A), (b"abcdef", 3, 0, 0x20), (b"abcdef", 8, 4, 0x20), (b"abcdef", s64(-8), 4, 0x20),
+                                          (b"ab", 5, 9, 0x20), (b"abcdef", 0, s64(-1), 0x20), (b"", 3, 0, 0x2E), (None, 10, 0, 0x20), (None, s64(-10), 3, 0x20), (b"abc", 3, 0, 0x20), (b"abc", s64(-3), 0, 0x20))):
+    add(Scenario(name="e.put_padded.%d" % i, function=0x3D978, args=(CB, BUF if s is not None else 0, width, prec), ret_bits=0, ram=RAME, stubs={0x2F000: Stub(0, 1)},
+                 init=[(BUF, (s or b"") + b"\0" + b"zzzzzz"), (SP0 + 16, be(pad))],
+                 note="the string (or its null-pointer text) goes through the callback, cut at prec bytes, padded left for a positive width and right for a negative one"))
+
+for i, (cnt, pool, nm, val, c439, e3c) in enumerate(((0, 100, b"ab", b"cdef", None, None), (3, 100, b"ab", b"cdef", None, None), (30, 100, b"", b"", None, None), (31, 100, b"ab", b"cd", None, None),
+                                                    (3, 764, b"ab", b"cd", 200, None), (3, 764, b"ab", b"cd", 764, None), (3, 750, b"ab", b"cd", None, None), (3, 761, b"ab", b"cd", None, None), (3, 762, b"ab", b"cd", 100, None))):
+    if c439 is None:
+        hook = Stub(0, 1)
+    else:
+        hook = Stub(lambda m, a, c=c439: (m.model.write(TB + 768, be(TB + c)), 0)[1], 1, view=lambda m, a: ("table",))
+    add(Scenario(name="e.env_set.%d" % i, function=0x43764, args=(BUF, BUF + 0x100, TB), ret_bits=R32, ram=RAME, real=(0x441D0,),
+                 stubs={0x3CAC0: Stub(0, 1), 0x439CC: hook, 0x4419C: Stub(0, 2), 0x44100: Stub(0, 2)},
+                 init=[(BUF, nm + b"\0"), (BUF + 0x100, val + b"\0"), (TB + 768, be(TB + pool)), (TB + 772, be(cnt))], out=[(TB, 0x80), (TB + 760, 24)],
+                 note="at 31 entries or a full pool an error call and -1; a short pool runs the compaction first; else the pointer, the zero end and the count are stored, name, = and value appended"))
+
+RTC = 0xFFFFFFFFBFBE0000
+for i, (write, vals) in enumerate(((0, [0x15, 0x45, 0xFF, 0xFF, 0xFF, 0x99, 0xFF]), (0, [0, 0, 0, 0, 0, 0, 0]), (1, [0xFFFFFFFF] * 7), (1, [1, 2, 0xC3, 0xC4, 0xE5, 6, 0xF7]), (0, [1, 2, 3, 4, 5, 6, 7]), (1, [1, 2, 3, 4, 5, 6, 7]))):
+    regs = {0x2C: 0xFFFFFFFF if i < 3 else 0, 0x24: 0xA5A5A5A5, 0x38: 0xFFFFFFFF}
+    regs.update({0x04: vals[0], 0x08: vals[1], 0x10: vals[2], 0x20: vals[3], 0x24: vals[4] if not write else 0xA5A5A5A5, 0x28: vals[5], 0x18: vals[6]})
+    add(Scenario(name="e.rtc_transfer.%d" % i, function=0x0D9C8, args=(write, BUF), ret_bits=R32, ram=RAME, dev={RTC + k: v for k, v in regs.items()},
+                 init=[(BUF, bytes(vals[k] & 0xFF for k in range(7)) if write else b"\xAA" * 7)], out=[(BUF, 8)],
+                 note="the control word's bit 7 is cleared around reading seven clock words into the buffer (masked) or writing them back; a read returns the month word"))
+
+REC1 = 0xFFFFFFFFA87421E0
+for i, (port, name_p, first, div, verbose) in enumerate(((0, 0x1, 0, 5, 0), (0, 0x1, 0, 0, 0), (0, 0x1, 0, s64(-4), 1), (0, 0, 0, 5, 1), (0, 0x1, 0x30, 5, 1),
+                                                           (1, 0x1, 0, 5, 0), (1, 0, 0, 0, 1), (1, 0x1, 0x31, 5, 1), (2, 0x1, 0, 5, 1), (1, 0, 0, 3, 0))):
+    rec = REC1 + port * 1052
+    add(Scenario(name="e.default_baud.%d" % i, function=0x1F91C, args=(port,), ret_bits=0, ram=RAME,
+                 stubs={0x3E400: Stub(BUF if name_p else 0, 1), 0x42710: Stub(BUF + 0x40, 1), 0x1FF90: Stub(div, 1), 0x3CAC0: Stub(0, 2)},
+                 init=[(BUF, b"x\0"), (BUF + 0x40, bytes([first, 0])), (rec, be(0xDEADBEEF)), (0xFFFFFFFFA8746D60, be(verbose))], out=[(rec, 4)],
+                 note="a port's variable is looked up and parsed; a valid divisor keeps the word, else 9600 for port 0 or 1200, with a warning when the flag is set"))
+
+for i, fill in enumerate((0xAA, 0x00)):
+    add(Scenario(name="e.install_vectors.%d" % i, function=0x0EDF8, ret_bits=0, ram=RAME, stubs={0x0E14C: Stub(0, 2)},
+                 init=[(P, bytes([fill]) * 0x200)] + [(0xFFFFFFFF80000000 + k, bytes([fill]) * 0x40) for k in (0, 0x80, 0x100, 0x180, 0x1000)],
+                 out=[(P + 0x30, 0x50), (0xFFFFFFFF80000000, 0x30), (0xFFFFFFFF80000080, 0x30), (0xFFFFFFFF80000100, 0x30), (0xFFFFFFFF80000180, 0x30), (0xFFFFFFFF80001010, 12)],
+                 note="three words of the record cleared, four 48-byte vector stubs copied from flash, two flash addresses stored, the ranges flushed"))

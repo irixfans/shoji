@@ -385,6 +385,8 @@ class Machine:
                 keep = self.mu.reg_read(mc.UC_MIPS_REG_CP0_STATUS) if rd == 12 else 0
                 self.w(rt, keep)
                 self.pend.append(lambda: self.w(rt, old))
+        elif rs >= 16 and (w & 0x3F) == 2:                 # tlbwi
+            self.log("TLBWI")
         elif rs >= 16:
             raise HarnessError("CP0 operation %#x (tlb, eret) is not modelled" % (w & 0x3F))
 
