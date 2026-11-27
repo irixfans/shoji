@@ -16,7 +16,7 @@ use mmio::Io;
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings, HEADER, MAX_FRAME};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
-use ntglue::{say, say_hex};
+use ntglue::{dbg, dbg_hex};
 
 const NAME: &str = "macenet";
 
@@ -260,12 +260,12 @@ unsafe extern "C" fn mp_initialize(
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfaceInternal);
 
     let Some(mac) = registry_mac(cfg) else {
-        say(NAME, "no NetworkAddress in the registry");
+        dbg(NAME, "no NetworkAddress in the registry");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
     let mut regs: *mut c_void = ptr::null_mut();
     if nd::NdisMMapIoSpace(&mut regs, handle, phys(mace_eth::BASE as u32), MAP_LEN) != OK {
-        say(NAME, "cannot map the MAC");
+        dbg(NAME, "cannot map the MAC");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
 
@@ -273,7 +273,7 @@ unsafe extern "C" fn mp_initialize(
     // is one common buffer), so one register of a frame's size is enough
     if nd::NdisMAllocateMapRegisters(handle, 0, 1, 1, MAX_FRAME as u32) != OK {
         nd::NdisMUnmapIoSpace(handle, regs, MAP_LEN);
-        say(NAME, "no DMA adapter");
+        dbg(NAME, "no DMA adapter");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
     let shared_len = (SHARED_BYTES + SHARED_ALIGN) as u32;
@@ -289,11 +289,11 @@ unsafe extern "C" fn mp_initialize(
     };
     if shared_va.is_null() || high(shared_pa) != 0 || low(shared_pa) as u64 + shared_len as u64 > 1 << 32 {
         release(!shared_va.is_null());
-        say(NAME, "no shared memory below 4 GiB");
+        dbg(NAME, "no shared memory below 4 GiB");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
-    say_hex(NAME, "MAC registers at ", Some(mace_eth::BASE as u32));
-    say_hex(NAME, "ring block at bus address ", Some(low(shared_pa)));
+    dbg_hex(NAME, "MAC registers at ", Some(mace_eth::BASE as u32));
+    dbg_hex(NAME, "ring block at bus address ", Some(low(shared_pa)));
     let skew = (SHARED_ALIGN as u32 - low(shared_pa) % SHARED_ALIGN as u32) % SHARED_ALIGN as u32;
     let blk = Block { va: shared_va.cast::<u8>().add(skew as usize), bus: low(shared_pa) + skew };
 
@@ -317,7 +317,7 @@ unsafe extern "C" fn mp_initialize(
 
     let st = nd::NdisMRegisterInterrupt(&mut a.interrupt, handle, LEVEL, LEVEL, 1, 0, nd::_KINTERRUPT_MODE_LevelSensitive);
     if st != OK {
-        say_hex(NAME, "interrupt registration failed ", Some(st as u32));
+        dbg_hex(NAME, "interrupt registration failed ", Some(st as u32));
         release(true);
         return st;
     }
@@ -326,14 +326,14 @@ unsafe extern "C" fn mp_initialize(
         nd::NdisMDeregisterAdapterShutdownHandler(handle);
         nd::NdisMDeregisterInterrupt(&mut a.interrupt);
         release(true);
-        say(NAME, "chip init failed");
+        dbg(NAME, "chip init failed");
         return status(nd::K_NDIS_STATUS_HARD_ERRORS);
     }
     match a.nic.phy() {
-        Some(p) => say_hex(NAME, "PHY at MII address ", Some(p as u32)),
-        None => say(NAME, "no PHY answered"),
+        Some(p) => dbg_hex(NAME, "PHY at MII address ", Some(p as u32)),
+        None => dbg(NAME, "no PHY answered"),
     }
-    say_hex(NAME, "up, bus level ", Some(LEVEL));
+    dbg_hex(NAME, "up, bus level ", Some(LEVEL));
     LIVE = true;
     *selected = idx as u32;
     OK

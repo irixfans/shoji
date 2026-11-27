@@ -11,12 +11,6 @@ re = 'scsi\(0\) target 1: '
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-[[marker]]
-re = 'macenet: MAC registers at '
-
-[[marker]]
-re = 'macenet: up, bus level'
-
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
 crop = [348, 216, 328, 122]

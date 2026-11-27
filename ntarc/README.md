@@ -25,6 +25,7 @@ was found.
 | `ip30` | Octane and Octane2 (`octane`, `octane2` with `x-heart-bank-wrap`) on QEMU | as `ip27`; the first thing it does is write HEART's bank descriptors with the wrapped base, without which no RAM answers at physical 0 |
 | `o2` | O2 (IP32) on QEMU | the flash image runs little-endian from the reset vector (the CPU is `big-endian=off`, as `devarc/run-qemu.py` sets it), so there is no byte-order switch |
 | `o2prom` | O2 (IP32) on QEMU, as a segment of the little-endian rebuild of SGI's PROM (`windo2/prom`, build option `nt-arc`) | the PROM's Start System copies the segment to RAM and calls it; the PROM has done the hardware set-up |
+| `ip27` with `chain` (build `ip27chain`) | Origin 200 on QEMU, behind SGI's stock PROM | the chain loader's shim stages this image in RAM and the node flash's dual-order boot block jumps to it after the little-endian restart; it takes the saved record, installs its exception vectors in RAM and restores the Hub's memory configuration. [chain-load](../docs/designs/chain-load.md) |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
 ## What each front-end does
@@ -97,10 +98,11 @@ controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`.
 
 The O2 and the Indy do the same when no disk holds an NT system and a CD holds `\mips\setupldr`. Three things differ. The O2's tree has no
 serial controller node: stock `serial.sys`, which Setup installs, reads a node's port as consecutive byte registers, and a MACE UART's are 256
-bytes apart, so its first access ended in a data bus error (STOP 0x2E); the stage's own console needs no node. The O2's and the Indy's trees
-carry a display controller named `G364` ahead of the real one, with the same configuration words: Setup takes the first display node and
-maps `G364` to `jazzg364.sys` plus `framebuf.dll`, so the media carries our `gbe.sys` or `newport.sys` under that name, and each HAL finds its own
-node by identifier. The O2's tree also has the MACE PS/2 keyboard and mouse. The Indy stage selects 2048-byte blocks on a CD-ROM with MODE SELECT,
+bytes apart, so its first access ended in a data bus error (STOP 0x2E); the stage's own console needs no node. The Indy's tree has none either: with
+the SCC's control and data pair named as ports, the same driver stopped the first boot of the Setup-made system (STOP 0x1E). The O2's and the Indy's trees
+carry a display controller named `G364` ahead of the real one, with the same configuration words: `setupldr` takes the display by `[Map.Display]` and
+asks the user about an identifier it does not know, with no answer-file key, so the stand-in maps to `jazzg364.sys` plus `framebuf.dll`, the media
+carries our `gbe.sys` or `newport.sys` under that name, and each HAL finds its own node by identifier (a stand-in, rated approximation). The O2's tree also has the MACE PS/2 keyboard and mouse. The Indy stage selects 2048-byte blocks on a CD-ROM with MODE SELECT,
 because the PROM leaves the drive on SGI's 512-byte setting and the ISO reader and NT's loaders need 2048 (observed on iris: the first probe
 read 512).
 

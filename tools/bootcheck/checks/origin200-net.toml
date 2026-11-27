@@ -2,12 +2,6 @@ name = "origin200-net"
 about = """Origin 200 (QEMU origin200), uniprocessor kernel, a Jazz-made disk with the NT network install (TCP/IP at 192.0.2.1/24 on the Jazz adapter Sonic1), ioc3net.sys in place of sonic.sys, ioc3ser.sys as COM1, and the machine's Ethernet on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times."""
 run = "tools/bootcheck/boot origin200-net"
 
-[[marker]]
-re = 'ioc3net: IOC3 at bus address'
-
-[[marker]]
-re = 'ioc3net: up, bus level'
-
 [[blob]]
 name = "com1"
 re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'

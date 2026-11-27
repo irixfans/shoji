@@ -4,6 +4,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Board {
     Origin300,
+    Fuel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +45,7 @@ impl Platform {
         io_present: 0b0001_0000,
     };
 
-    /// Words: version, board kind (3 Origin 300), PCI head widget, IOC3 head widget, Bedrock
+    /// Words: version, board kind (3 Origin 300, 5 Fuel), PCI head widget, IOC3 head widget, Bedrock
     /// widget, nasid, CPU slice count, IOC3 pin, IOC3 device, the masks of occupied device slots
     /// on the PCI head and on the IOC3 head. `None` when the block is short, of another version or names a value out of
     /// range, so a bad block is not half used.
@@ -54,6 +55,7 @@ impl Platform {
         }
         let board = match w[1] {
             3 => Board::Origin300,
+            5 => Board::Fuel,
             _ => return None,
         };
         let small = |v: u32, max: u32| (v <= max).then_some(v as u8);
@@ -131,10 +133,17 @@ mod tests {
     }
 
     #[test]
+    fn the_fuel_block_names_the_fuel() {
+        let p = Platform::parse(&[4, 5, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]).unwrap();
+        assert_eq!((p.board, p.cpu_slices), (Board::Fuel, 1));
+    }
+
+    #[test]
     fn a_bad_block_is_refused_whole() {
         assert_eq!(Platform::parse(&DEFAULT[..4]), None);
         assert_eq!(Platform::parse(&[3, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "the first Origin 300 layout");
         assert_eq!(Platform::parse(&[4, 1, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no such board");
+        assert_eq!(Platform::parse(&[4, 4, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "the Octane's kind is not this HAL's");
         assert_eq!(Platform::parse(&[4, 3, 0, 15, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no PCI head");
         assert_eq!(Platform::parse(&[4, 3, 14, 0, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "no IOC3 head");
         assert_eq!(Platform::parse(&[4, 3, 14, 13, 0xa, 0, 1, 0, 4, 0, 0x10]), None, "the heads are not an even-odd pair");

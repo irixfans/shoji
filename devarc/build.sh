@@ -30,11 +30,11 @@ if [ "$board" = ip22 ]; then
   cp "$elf" "$out/layer-ip22.elf"
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/layer-ip22.elf" "$out/layer-ip22.bin"
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/layer-ip22.elf" mips3
-  (cd "$here/stub" && cargo build --release)
-  st=$out/target/mips-devarc-stub/release
+  (cd "$here/../chainload/ip22" && cargo build --release)
+  st=$out/target/mips-chainload/release
   cp $st/stub "$out/stub.elf"
   "$bin"/llvm-objcopy -O binary --only-section=.text $st/hook "$out/hook.bin"
-  sh "$here/stub/mkpatch.sh" "$out/hook.bin" > "$out/prom-patch.txt"
+  sh "$here/../chainload/ip22/mkpatch.sh" "$out/hook.bin" > "$out/prom-patch.txt"
   ls -l "$out/stub.elf" "$out/hook.bin" "$out/prom-patch.txt"
 else
   cp "$elf" "$out/flash-$board.elf"

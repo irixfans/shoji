@@ -1,10 +1,11 @@
 #!/bin/bash
 # usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
-#   check    host tests, firmware, devarc and ntarc builds and checks: needs no kits
+#   check    host tests, firmware, devarc and ntarc builds and checks: needs no kits (hals-x86 runs when the
+#            x86 kits and media are there, else prints "skipped: kits missing" and passes)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
@@ -16,9 +17,11 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc"
+CHECK="tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
+# the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
+KITS_X86="wdk71 ddk03 xpsp3 w2ksp4 xp64sp2"
 
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
 
@@ -52,8 +55,9 @@ in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
   (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap)
   (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
-  (cd /src/tools/compare && python3 -m unittest test_promtrace)
+  (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
+  (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
@@ -134,7 +138,7 @@ in_ip24prom() {
 
 in_devarc() {
   for b in o2 ip27 ip22; do sh /src/devarc/build.sh $b /w/out/devarc-$b; done
-  python3 -I /src/devarc/stub/test_hook.py /w/out/devarc-ip22/prom-patch.txt
+  python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt
   for b in o2 ip22; do FEATURES=,selftest sh /src/devarc/build.sh $b /w/out/devarc-$b-selftest; done
 }
 
@@ -143,6 +147,10 @@ in_ntarc() {
   FEATURES=,origin2000 sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27-o2k
   sh /src/ntarc/build.sh ip35 /w/out/ntarc-ip35
   sh /src/ntarc/build.sh ip30 /w/out/ntarc-ip30
+  sh /src/ntarc/build.sh ip27chain /w/out/ntarc-ip27chain
+  sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
+  sh /src/ntarc/build.sh ip35chain /w/out/ntarc-ip35chain
+  sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
   sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
   sh /src/ntarc/build.sh o2prom /w/out/ntarc-o2prom
@@ -157,6 +165,28 @@ kits_ready() {
     [ -d /mirror ] || { echo "no kits: set NT_KITS to the mirror, or use the kits image" >&2; return 1; }
     KITS="$KITS" sh /src/tools/toolchain/extract.sh && touch /w/.kits-done
   fi
+}
+
+# the vixnt do-nothing HALs (XP SP3, Windows 2000 SP4, XP x64 SP2) against their stock export surfaces
+in_hals_x86() {
+  if [ ! -d /mirror ]; then
+    for k in $KITS_X86; do [ -d /opt/nt/kits/$k ] || { echo "skipped: kits missing ($k)"; return 0; }; done
+    [ -e /w/kits ] || ln -sfn /opt/nt/kits /w/kits
+  else
+    for k in $KITS_X86; do
+      [ -d /w/kits/$k ] || KITS=$k sh /src/tools/toolchain/extract.sh
+    done
+  fi
+  ran=0
+  for t in xp-sp3:wdk71,xpsp3 w2k-sp4:ddk03,w2ksp4 xp64-sp2:wdk71,xp64sp2; do
+    need=${t#*:}
+    if [ -d /w/kits/${need%,*} ] && [ -d /w/kits/${need#*,} ]; then
+      echo "-- ${t%:*}"; sh /src/tools/toolchain/build-hal-x86.sh "${t%:*}"; ran=$((ran + 1))
+    else
+      echo "skipped: ${t%:*}: kits missing (${need/,/ })"
+    fi
+  done
+  [ $ran -gt 0 ] || echo "skipped: kits missing"
 }
 
 in_hals() {

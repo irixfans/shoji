@@ -18,7 +18,7 @@ for port in origint ip35 ip30 windy windo2; do
 done
 ctr sh -c 'for b in /src/drivers/*/build.sh /src/origint/video/build.sh; do sh "$b"; done' >"$build/drivers.log" 2>&1
 cp "$work/out/ioc3kbd/ioc3kbd.sys" "$work/out/ioc3net.sys" "$work/out/macenet.sys" "$work/out/rad4/rad4.sys" "$work/out/macekbd/macekbd.sys" "$work/out/ioc3ser/ioc3ser.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" \
-  "$work/out/wd33c93.sys" "$work/out/seeq8003.sys" "$work/out/gbe.sys" "$work/out/usbohci/usbohci.sys" "$build/drivers/"
+  "$work/out/wd33c93.sys" "$work/out/seeq8003.sys" "$work/out/gbe.sys" "$work/out/usbohci/usbohci.sys" "$work/out/ql12160.sys" "$build/drivers/"
 ctr sh /src/tools/bootcheck/envtest/build.sh >"$build/envtest.log" 2>&1
 cp "$work/out/envtest/autochk.exe" "$build/tests/"
 sha256sum "$build"/hals/* "$build"/drivers/* "$build"/tests/*

@@ -22,6 +22,7 @@
 # sets that adapter's NetworkAddress, for a miniport that cannot read its station address from the chip. NET_SYS also
 # sets the adapter's BusType to NET_BUSTYPE (default 5, PCI, as a PCI adapter's key has): ndis.sys's mapping routine failed before it
 # reached the HAL when the key had no bus type. A miniport on the internal bus (macenet) asks for 0.
+# Without NET_SYS a network install's Sonic service (no hardware here) gets ErrorControl 0, as IGNORE_SERVICES does.
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
 # (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
@@ -110,6 +111,11 @@ done
 for s in ${IGNORE_SERVICES:-}; do
   python3 -I "$(dirname "$0")/hivepatch.py" "$w/system" "$svc\\$s" ErrorControl 0
 done
+# a network install's Jazz adapter service (auto-start, ErrorControl 1) has no hardware without NET_SYS: its failure raises the
+# "Service Control Manager" box over the logon screen
+if [ -z "${NET_SYS:-}" ] && printf 'cd %s\nls\n' "$svc" | hivexsh "$w/system" | grep -qix Sonic; then
+  python3 -I "$(dirname "$0")/hivepatch.py" "$w/system" "$svc\\Sonic" ErrorControl 0
+fi
 mcopy -i "$w/p2.img" "$w/system" ::/WINNT/system32/config/system
 for f in c_1252.nls c_437.nls l_intl.nls; do
   mcopy -i "$inst" ::winnt/system32/$f "$w/$f"

@@ -18,7 +18,7 @@ Stock captures (two runs with the same settings, byte compared; no RAM stores)
   The same QEMU and plugin reproduce the earlier captures: slice 2 bf6b922f..., slice 3 b02ef546..., slice 4 cea18d07..., slice 5 5e54f7fd...
 
 Coverage (executed.d/s6.txt, cumulative from reset)
-  434 functions executed, 57 more than slice 5 has (python3 -I tools/modmap.py --unrebuilt s6 lists the ones not rebuilt: 61 on this tree).
+  433 functions executed (434 while 0x4def0 and 0x4e640 were listed as two), 57 more than slice 5 has (python3 -I tools/modmap.py --unrebuilt s6 lists the ones not rebuilt: 30 on this tree).
   tools/precopy.py over the slice 5 and 6 captures takes 0x03ebc and 0x2a840 out of pre_copy.txt: both run after the copy.
 
 Trials (RAM=0)

@@ -1,0 +1,7 @@
+[package]
+name = "qlogic-isp"
+version = "0.0.0"
+edition = "2021"
+description = "The QLogic ISP12160 (dual-channel Ultra3 SCSI, PCI 1077:1216): mailbox protocol, request and response queues and SCSI command entries over a register window"
+
+[dependencies]

@@ -1,0 +1,13 @@
+[package]
+name = "ql12160-drv"
+version = "0.0.0"
+edition = "2021"
+description = "ScsiPort miniport (ql12160.sys) for the QLogic ISP12160 on the IP35 machines' onboard head"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nt-bindings = { path = "../../crates/nt-bindings", features = ["scsiport"] }
+nt-mem = { path = "../../crates/nt-mem" }
+qlogic-isp = { path = "../../crates/qlogic-isp" }

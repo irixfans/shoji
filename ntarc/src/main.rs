@@ -3,6 +3,12 @@
 #![no_std]
 #![no_main]
 
+#[cfg(all(feature = "chain", not(any(feature = "ip27", feature = "ip35"))))]
+compile_error!("the chain feature is an Origin entered from the boot block: build it with ip27 or ip35");
+
+#[cfg(all(feature = "fuel", not(feature = "ip35")))]
+compile_error!("the fuel feature is a board of the ip35 stage");
+
 #[cfg(not(any(feature = "ip27", feature = "ip22", feature = "ip35", feature = "ip30", feature = "o2", feature = "o2prom")))]
 compile_error!("select a machine feature: ip27, ip22, ip35, ip30, o2 or o2prom");
 // at most one machine: the features are pairwise exclusive
@@ -30,6 +36,8 @@ mod ip30;
 mod ip35;
 #[cfg(any(feature = "ip27", feature = "ip35", feature = "ip30"))]
 mod isp;
+#[cfg(feature = "fuel")]
+mod isp12160;
 #[cfg(feature = "o2")]
 mod o2;
 #[cfg(feature = "o2prom")]

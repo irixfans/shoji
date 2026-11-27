@@ -1,0 +1,25 @@
+Slice 1: from reset to the first console line, on QEMU's octane, the stock IP30 PROM 4.17.
+
+Inputs
+  PROM image      IP30prom.bin from the IRIX 6.5.30 media, 879,312 bytes, sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
+  QEMU            sgi-origami b5d0e2ed2da, build-fast
+  Launcher         main 802c0993ff4 with an earlier change's head fa2f2fdb537 merged and the folds patch (docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)
+                  applied; private worktree, not landed
+  Machine         octane, one processor, --icount 3, --rtc vm,base=2026-01-01T00:00:00, --emu-id 42, fresh NVRAM and clock files
+  Trace           dev ram, dev tb, dev foldcache, dev timer 0xff20000 (HEART's counter), limit 40,000,000 records (s1.env)
+  Stop text       'reinitializing.' on the IOC3's UART 0 transmit register (physical 0x1f620178); the first console line is
+                  "NVRAM checksum is incorrect: reinitializing." The run goes on to print "WARNING: Bad/Uninitialized Flash Persistant Data
+                  Storage Header" and "Re-Initializing PDS" before it is stopped; those are outside the slice.
+
+Stock captures (two runs, same settings)
+  stock-a, stock-b  16,944,315 records, 39,141,492 instructions, trace sha256 ae253684f10b70a3..., the two traces byte for byte identical.
+                    271,136 normalised requests; 16,671,263 RAM stores (24,198 after folding); 49 console bytes. The flash and the NVRAM
+                    files are identical but for byte 0 of the NVRAM and bytes 8 and 16 of the clock file (the clock chip's sub-second
+                    counters, set by the host's timing of the quit; masked). All but 25,119 of the RAM stores are the memory clear, `fn_31bb4`: 1,040,384 passes of 16 doubleword stores.
+  executed          1,847 block starts in 193 functions, 56,512 bytes of the 501,788 bytes of code (executed.d/s1.txt, from stock-a)
+
+Hybrid (162 functions rebuilt, 159 of them executed here)
+  hyb-a, hyb-b      16,944,310 records, 39,141,800 instructions (308 more than stock), trace sha256 60dcd579cd1bc536..., the two hybrid traces byte for byte
+                    identical. The 5 fewer records are not itemised: the requests, once polls and cache runs are folded, are the same 271,136.
+                    The stock capture was repeated for this group with the same trace sha256. (The first 92 functions' hybrid: 39,142,707 instructions, sha256 aa85f0e5...;
+                    the first 127: 39,141,810, 9ea227a5...)

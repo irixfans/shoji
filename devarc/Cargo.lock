@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "chainload"
+version = "0.0.0"
+
+[[package]]
 name = "devarc"
 version = "0.0.0"
+dependencies = [
+ "chainload",
+]

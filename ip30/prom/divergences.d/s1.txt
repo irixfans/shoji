@@ -1,0 +1,6 @@
+# Divergences of the rebuilt IP30 PROM from SGI's in slice 1 (reset to the first console line), for tools/compare/promtrace.py.
+# A rebuilt routine is faithful in requests, so what is listed is a value that follows the build's instruction count.
+# The exception handler's register save stores Count (and any counter that steps with each instruction); rebuilt leaf
+# routines run a different number of instructions than SGI's, so the stored value differs.
+ramfn 0x4ebc8 0x4ebcc the saved Count register
+ramfn 0x4eb74 0x4eb78 the saved Random register (it steps with every instruction run)

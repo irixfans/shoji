@@ -1,0 +1,33 @@
+# chainload/ip35
+
+The Origin 300 shim (also the Origin 350, Fuel and Tezro, which share the IP35 PROM): a big-endian ELF64 that SGI's stock IP35 PROM boots from a
+volume header and runs with its ARCS still callable. Product: IP35 node boards (Bedrock, R14000 and later). The flash is the node's boot
+flash, two 8 MiB positions behind the Bedrock's boot space; the shim uses position 0.
+
+`boot -f dksc(0,2,8)shim MODE` on the onboard SCSI bus, where MODE is one of:
+
+- `status`: ask the flash for its CFI query, read the mode word, say whether the boot block is installed and the payload byte sum. Changes nothing.
+- `install`: save the stock sector 0 into the volume-header file `stock0`, rewrite sector 0 with the dual-order template and the little-endian stub
+  (over unused slots of the vector table, `0x110` to `0x1ff`), and reset the node. The mode word stays big-endian, so the PROM boots again through
+  the new first words on its own path.
+- `commit`: read the layer, build the record (the PROM's memory configuration and the RAM it describes), program both into the flash tail, clear
+  mode-word bit 15 and the credit, clear the PROM's stale restart block and reset the node. The CPUs come up little-endian, run the stub from
+  sector 0, which restores the memory configuration, copies the record and layer from the tail into RAM and enters the layer.
+- `restore`: put `stock0` back over sector 0 and reset: the way back to IRIX.
+
+The reset is the stock PROM's own restart: reset enable 1, then a local and port reset (`6`) at the network interface (chips `platforms/ip35`).
+
+## Sources and ratings
+
+The 64-bit ARCS vector, the doubleword store at eight times the unit address and the 16-bit read at twice it are observed on PROM 6.210 under
+QEMU's `origin300`; the flash commands are the sequences the PROM itself uses ([nodeflash](../../crates/nodeflash/README.md)). That the
+hardware replays the flash word at a cold reset is **inferred** (chips `platforms/ip35/reset-mode-bits.md`); QEMU models it (an earlier change). That the
+node reset the PROM and IRIX issue is a cold reset for the processors is **inferred**, and the IP35 case is rated an approximation in QEMU's page.
+Which byte order a little-endian CPU reads a flash word in is **unknown**: the block is built for the byte reading, which is QEMU's. The tail
+past the payload is outside the processor's reset view in QEMU, which is why the stub is in sector 0 and reads the tail through the boot space;
+whether the hardware window reaches that far is unknown. `status` has also run on QEMU's `fuel`, `origin350` and `tezro-one-processor` (observed on the model; [ip35-family](../../docs/designs/ip35-family.md#10-what-ran-on-2026-11-26)), and the Fuel's install and commit through to NT's kernel banner. Nothing has run on hardware.
+
+## Build and test
+
+`sh chainload/ip35/build.sh OUT` builds `OUT/shim.elf` in the toolchain image. `tools/bootcheck/boot origin300-prom-desktop` runs install and
+commit and boots NT to the desktop. The logic is tested in `crates/nodeflash` and `crates/chainload`.

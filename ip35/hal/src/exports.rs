@@ -608,10 +608,10 @@ pub unsafe extern "C" fn HalAdjustResourceList(_list: *mut *mut c_void) -> i32 {
 // ---- interrupts, clock and time ----
 
 #[no_mangle]
-pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, _bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
-    trace!("HAL: interrupt vector for level {} vector {}\n", level, _vector);
+pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
+    trace!("HAL: interrupt vector for bus {} level {} vector {}\n", bus, level, _vector);
     // HalAssignSlotResources reports the Bridge pin as both level and vector
-    match irq::from_bus_level(level) {
+    match irq::from_bus_level(bus, level) {
         Some((v, i)) => {
             *irql = i;
             *affinity = 1;

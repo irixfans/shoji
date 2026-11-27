@@ -18,7 +18,9 @@ and imports from `scsiport.sys` only, from a fixed list of names.
 Scope: one request at a time, asynchronous transfers, no disconnect or
 reselection, no tagged queueing. The chip runs each request as one
 Select-with-ATN-and-Transfer command; a target that goes to Status early
-(short data) is finished by hand.
+(short data) is finished by hand. A read whose buffer is not aligned to the
+128-byte secondary-cache line goes through a bounce buffer in the uncached
+extension and is copied out on completion.
 
 Run under NT on iris (spike/indy-nt-disk, which puts a little-endian channel's byte stream at
 the CPU's lane): loaded as a boot-start miniport by `originit`'s `bigdisk.sh` with `MINIPORT=wdhpc3` (the file is `wd33c93.sys`; a seven-character service name stopped the Indy with STOP 0x1E, a six-character one did not, cause not found), it

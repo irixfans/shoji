@@ -1,0 +1,7 @@
+[package]
+name = "chainload"
+version = "0.0.0"
+edition = "2021"
+description = "The chain loader's shared parts: the ARCS client, staging, the hand-off blocks and the saved-data record"
+
+[dependencies]

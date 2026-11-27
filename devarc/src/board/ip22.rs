@@ -11,9 +11,7 @@ use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
 
 // The stub and the PROM hook share these values with the layer.
-#[path = "../../stub/src/common.rs"]
-mod handoff;
-use handoff::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, RAMDISK_PHYS as RAMDISK};
+use chainload::ip22::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, RAMDISK_PHYS as RAMDISK};
 
 pub const NAME: &str = "Indy (IP24)";
 /// Banks 0 and 1 of 128 MiB, base-0 bank first, as the stub's MEMCFG leaves them.

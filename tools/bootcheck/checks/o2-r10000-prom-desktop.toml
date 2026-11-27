@@ -1,0 +1,119 @@
+name = "o2-r10000-prom-desktop"
+about = """The same boot as o2-prom-desktop on the R10000 module (`processor=r10000-195mhz-1mb`, `-cpu R10000,big-endian=off`): little-endian from power-on because the mode word the module's ROM gives CRIME has bit 15 (MemEnd) clear, established for the CPU and CRIME 1.5, with the part fitted unknown. The HAL tells the kernel 64 TLB entries here and keeps its page-flush window wired. Reaches the logon dialog and the desktop, then System Properties and Windows NT Diagnostics (`MIPS-R10000`)."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-r10000-prom-desktop"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'ntarc: NT ARC layer in the PROM, CPU MIPS-R10000'
+
+[[marker]]
+re = 'scsi\(0\) target 1: '
+
+[[marker]]
+re = 'ntarc: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'windo2 HAL: CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [320, 184, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 741, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [352, 220, 320, 112]
+sha256 = "1ba4f47fb5cea9d4fadfc720c13f4cb455863fdaa0549bfde77ef360456b7e98"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [269, 233, 486, 62]
+sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 560, 340, 60]
+sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [92, 92, 402, 76]
+sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+
+# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
+[[proof]]
+name = "winmsd-version"
+crop = [314, 229, 398, 17]
+sha256 = "dd196775bc5368bb17ea887c87e7dcbb63d57465c1becfbc3f5e9c1434d44522"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [314, 229, 398, 17]
+sha256 = "e1b9cf452ba5fbfc374ad7ea96c77c6e76d1be53d33127b393b39822bda4657f"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 357, 200, 34]
+sha256 = "dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25"
+
+# the identifier's first eight characters (what follows is not checked)
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 392, 45, 15]
+sha256 = "2559bf773940589b72ac6c88bca63849dad9bab1af5000e9e9df44a9cbc028dd"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 410, 200, 16]
+sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [330, 417, 220, 40]
+sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+
+# the identifier's first eight characters
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [430, 280, 46, 17]
+sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [376, 479, 120, 16]
+sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
+

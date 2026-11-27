@@ -4,7 +4,7 @@ The NT 4.0 drivers we write, one directory per `.sys`, named for the chip or fam
 names, as Microsoft named its own). They link no dependency crates through `--emit obj`: each build
 (`build.sh` in the directory, or `tools/build drivers` for all) compiles the crate and everything it depends
 on to COFF objects, keeps the archive members reachable from `DriverEntry` and links them with LINK32 under
-Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever they work (`ql10wnt`,
+Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever they work (`ql10wnt` for the ISP1040,
 `aic78xx`, `i8042prt`).
 
 | Directory | Binary | Drives | Port |
@@ -20,6 +20,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |
 | `usbohci` | `usbohci.sys` | the OpenHCI USB controller of the Origin 300's IO-8 (Lucent 11c1:5802), with the USB core, hubs and HID boot keyboard and mouse ([README](usbohci/README.md)) | keyboard and mouse port driver, in `i8042prt.sys`'s place |
+| `ql12160` | `ql12160.sys` | the QLogic ISP12160 on the IP35 machines' onboard head (Fuel; the Origin 300's IO-8 has the same chip), two buses, interrupt-driven, with the public microcode ([README](ql12160/README.md)) | ScsiPort miniport |
 | `ps2port` | none | the port driver core the three above share (PS/2 chips or, for `usbohci`, USB events); a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
 
 `ntglue` is what the IOC3 drivers share: console lines, status codes, IRP offsets, and finding and mapping the IOC3 through the HAL.

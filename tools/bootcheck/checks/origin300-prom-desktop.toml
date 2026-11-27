@@ -1,0 +1,152 @@
+name = "origin300-prom-desktop"
+about = """Origin 300 (QEMU origin300 with an earlier change and an earlier change's mode-word replay), reached through SGI's stock IP35 PROM 6.210 and the chain loader: the PROM boots the shim from a volume header on the onboard SCSI bus, which installs the dual-order boot block and a stub into sector 0 of the node flash, later writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node; the CPUs come up little-endian at the boot block, whose stub restores the memory configuration and starts the stage from RAM. NT's multiprocessor kernel on two processors reads a Jazz-made disk through an ISP1040 in head E, draws on QEMU's VGA card there, and takes its keyboard and mouse from the IO-8's OpenHCI controller through usbohci.sys (a Cad Duo in head E makes the PROM fail its Ethernet diagnostic and skip the SCSI walk). No x-cpu-byte-order property is set."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot origin300-prom-desktop"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'usbohci: controller at bus address 10100000'
+
+[[marker]]
+re = 'usbohci: root hub ports 00000002'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000003'
+
+[[marker]]
+re = 'usbohci: device vendor/product 06270001'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# the Welcome box after the USB mouse clicked Next Tip: the pointer was slammed into the corner and moved onto the button
+[[screen]]
+shot = "next-tip"
+crop = [172, 215, 330, 150]
+sha256 = "3dad7478d79e3dd5b98ba70e5eeab47db82a7f9b734d68e37d8444eca47bd330"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [157, 149, 486, 62]
+sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 394, 340, 60]
+sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [0, 0, 402, 64]
+sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
+
+# Windows NT Diagnostics: title, menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [186, 78, 428, 88]
+sha256 = "5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [186, 78, 428, 88]
+sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [206, 268, 200, 34]
+sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [224, 304, 150, 15]
+sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [206, 322, 200, 16]
+sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [218, 333, 220, 40]
+sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [318, 196, 150, 17]
+sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 395, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
+
+# the second processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 409, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"

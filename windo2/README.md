@@ -14,7 +14,7 @@ Setup: `windo2/setup` holds the answer file and `txtsetup.oem` for unattended NT
 asked for by name; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk, the `o2-setup` check in [tools/bootcheck](../tools/bootcheck/README.md)
 runs it). The HAL claims the AT disk ports in `HalReportResourceUsage` for the `atdisk.sys` that `setupldr` always loads, writes the PROM's flash
 `env` segment through `HalSetEnvironmentVariable` (the short last page padded and polled), and prints `windo2 HAL: cold reset` before it sets CRIME's
-cold-reset bit, a line QEMU's model needs a bench to act on (see the notebook, 2026-11-26).
+cold-reset bit, a line the bench `devarc/run-qemu.py` waits for to reset QEMU's model, which ignores that bit until QEMU #2416 lands (a labelled stand-in; see the notebook, 2026-11-26).
 
 ## Build and test
 

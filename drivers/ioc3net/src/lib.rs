@@ -16,7 +16,7 @@ use mmio::Io;
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings, HEADER, MAX_FRAME};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
-use ntglue::{say, say_hex, HalGetBusData};
+use ntglue::{dbg, dbg_hex, HalGetBusData};
 
 extern "C" {
     fn HalSetBusDataByOffset(ty: u32, bus: u32, slot: u32, buf: *mut c_void, off: u32, len: u32) -> u32;
@@ -261,21 +261,21 @@ unsafe extern "C" fn mp_initialize(
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
     let Some(mac) = registry_mac(cfg) else {
-        say(NAME, "no NetworkAddress in the registry");
+        dbg(NAME, "no NetworkAddress in the registry");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
     let Some((slot, bar, command)) = find_ioc3() else {
-        say(NAME, "no IOC3");
+        dbg(NAME, "no IOC3");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
-    say_hex(NAME, "IOC3 at bus address ", Some(bar));
+    dbg_hex(NAME, "IOC3 at bus address ", Some(bar));
     // memory decoding and bus mastering on, which the PROM may not have done for a NIC
     let mut cmd = [command | COMMAND_MEMORY_MASTER];
     HalSetBusDataByOffset(PCI_CONFIGURATION, 0, slot, cmd.as_mut_ptr().cast(), PCI_COMMAND, 2);
 
     let mut regs: *mut c_void = ptr::null_mut();
     if nd::NdisMMapIoSpace(&mut regs, handle, phys(bar), MAP_LEN) != OK {
-        say(NAME, "cannot map the IOC3");
+        dbg(NAME, "cannot map the IOC3");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
 
@@ -283,7 +283,7 @@ unsafe extern "C" fn mp_initialize(
     // are one common buffer), so one register of a frame's size is enough
     if nd::NdisMAllocateMapRegisters(handle, 0, 1, 1, MAX_FRAME as u32) != OK {
         nd::NdisMUnmapIoSpace(handle, regs, MAP_LEN);
-        say(NAME, "no DMA adapter");
+        dbg(NAME, "no DMA adapter");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
     let shared_len = (SHARED_BYTES + SHARED_ALIGN) as u32;
@@ -299,10 +299,10 @@ unsafe extern "C" fn mp_initialize(
     };
     if shared_va.is_null() || high(shared_pa) != 0 || low(shared_pa) as u64 + shared_len as u64 > 1 << 32 {
         release(!shared_va.is_null());
-        say(NAME, "no shared memory below 4 GiB");
+        dbg(NAME, "no shared memory below 4 GiB");
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
-    say_hex(NAME, "ring block at bus address ", Some(low(shared_pa)));
+    dbg_hex(NAME, "ring block at bus address ", Some(low(shared_pa)));
     let skew = (SHARED_ALIGN as u32 - low(shared_pa) % SHARED_ALIGN as u32) % SHARED_ALIGN as u32;
     let blk = Block { va: shared_va.cast::<u8>().add(skew as usize), bus: low(shared_pa) + skew };
 
@@ -328,7 +328,7 @@ unsafe extern "C" fn mp_initialize(
     let level = (slot & 31) + 1;
     let st = nd::NdisMRegisterInterrupt(&mut a.interrupt, handle, level, level, 1, 0, nd::_KINTERRUPT_MODE_LevelSensitive);
     if st != OK {
-        say_hex(NAME, "interrupt registration failed ", Some(st as u32));
+        dbg_hex(NAME, "interrupt registration failed ", Some(st as u32));
         release(true);
         return st;
     }
@@ -337,10 +337,10 @@ unsafe extern "C" fn mp_initialize(
         nd::NdisMDeregisterAdapterShutdownHandler(handle);
         nd::NdisMDeregisterInterrupt(&mut a.interrupt);
         release(true);
-        say(NAME, "chip init failed");
+        dbg(NAME, "chip init failed");
         return status(nd::K_NDIS_STATUS_HARD_ERRORS);
     }
-    say_hex(NAME, "up, bus level ", Some(level));
+    dbg_hex(NAME, "up, bus level ", Some(level));
     LIVE = true;
     *selected = idx as u32;
     OK

@@ -17,6 +17,23 @@ pub fn dma_logical(phys: u64, len: u32) -> Option<u32> {
     (end <= 1 << 32).then_some(phys as u32)
 }
 
+/// The low 512 MiB, all KSEG0 and KSEG1 reach.
+pub const KSEG_REACH: u64 = (1 << 29) - 1;
+
+/// The uncached KSEG1 alias of a KSEG0 address, and the way back.
+pub fn kseg1_alias(kseg0: u32) -> u32 {
+    kseg0 | 1 << 29
+}
+
+pub fn kseg0_of(kseg1: u32) -> u32 {
+    kseg1 & !(1 << 29)
+}
+
+/// The physical address behind a KSEG0 or KSEG1 address.
+pub fn kseg_phys(addr: u32) -> u64 {
+    (addr & (u32::MAX >> 3)) as u64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,6 +49,14 @@ mod tests {
         assert_eq!(translate(5, 0, 0x1000, 0), None);
         assert_eq!(translate(2, 0, 0x1000, 0), None);
         assert_eq!(translate(INTERNAL, 1, 0x1000, 0), None);
+    }
+
+    #[test]
+    fn a_common_buffer_is_the_kseg1_alias_of_its_kseg0_pages() {
+        assert_eq!(kseg1_alias(0x80e6_0000), 0xa0e6_0000);
+        assert_eq!(kseg0_of(0xa0e6_0000), 0x80e6_0000);
+        assert_eq!(kseg_phys(0xa0e6_0490), 0x00e6_0490);
+        assert_eq!(kseg_phys(0x80e6_0490), 0x00e6_0490);
     }
 
     #[test]

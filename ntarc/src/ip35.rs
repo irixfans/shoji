@@ -2,11 +2,15 @@
 //! the reset vector by `x-cpu-byte-order`. The console is the IOC3 UART on the IO-8 behind XBridge
 //! head F (widget 15), reached through a TLB entry with the uncached I/O attribute (KSEG1 cannot
 //! reach it). Disks are found by probing head E's option slots and the SCSI targets behind each ISP1040.
+//!
+//! With `chain` it is the chain loader's layer: the stock PROM and the shim ran first, the CPUs came up little-endian
+//! from the flash word, and the boot block's stub restored the memory configuration and copied this image to RAM.
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
 use mmio::Io;
 use ntarc::disk::Disk;
+use ntarc::status::EIO;
 use ntarc::env::{Store, Volatile};
 use ntarc::fw::{self, Global};
 use ntarc::memdesc::*;
@@ -14,8 +18,10 @@ use ntarc::stage::{Exit, Layout, Platform, Time};
 use ntarc::tree::*;
 
 use crate::isp::{Isp, IspDisk, Rings};
+#[cfg(feature = "fuel")]
+use crate::isp12160::{Chip, Mem, QDisk, Win};
 
-const NAME: &str = "Origin 300 (IP35)";
+const NAME: &str = if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
 /// Placeholder: half the 500 MHz R14000 the model's mode word names. The HAL measures the rate
 /// against the Bedrock's real-time counter.
 const COUNT_HZ: u32 = 250_000_000;
@@ -56,6 +62,9 @@ const LUCENT_VENDOR: u16 = 0x11c1;
 const BUS_TIMEOUT: u32 = 0xc0;
 const RETRY_HOLD_MASK: u32 = 0x1f_0000;
 const RETRY_HOLD: u32 = 4 << 16;
+/// Where the onboard ISP12160's BAR1 goes on head F, a megabyte pair clear of the IOC3's and the OHCI's.
+#[cfg(feature = "fuel")]
+const ISP12160_PCI: u32 = 0x1020_0000;
 /// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
 const IOC3_PIN: u32 = 0;
 
@@ -63,7 +72,12 @@ const IOC3_PIN: u32 = 0;
 
 // Status.BEV set, ERL clear, CU1 on for the loaders' FPU probe; exceptions land in flash. The
 // stack sits at the top of the firmware's RAM, which .bss leaves free below it.
+#[cfg(not(feature = "chain"))]
 const STATUS_HI: u32 = 0x2040;
+// Chained behind the PROM, BEV is clear: exceptions land in RAM, not in the stock PROM's vectors.
+#[cfg(feature = "chain")]
+const STATUS_HI: u32 = 0x2000;
+const CHAIN: u32 = cfg!(feature = "chain") as u32;
 
 global_asm!(
     ".set noreorder",
@@ -97,6 +111,8 @@ global_asm!(
     "  ld $12, 0($10)",
     "  bnez $12, secondary_wait",
     "  nop",
+    // Chained, the boot block's stub already restored the memory configuration.
+    ".if {chain} == 0",
     "  lui $10, 0x9200",
     "  dsll32 $10, $10, 0",
     "  lui $11, 0x0178",
@@ -107,6 +123,7 @@ global_asm!(
     "  sd $9, 0($10)",
     "  sync",
     "  ld $9, 0($10)",
+    ".endif",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
     "  lui $29, 0xa006",
@@ -164,6 +181,13 @@ global_asm!(
     "  nop", "  nop", "  nop", "  nop",
     "  jr $9",
     "  nop",
+    // The vectors jump to `fw_exc`, which recovers from one guarded load: a bus error at `probe_lw` resumes
+    // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
+    ".if {chain}",
+    ".text",
+    ".globl fw_exc",
+    "fw_exc:",
+    ".else",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
@@ -173,9 +197,8 @@ global_asm!(
     ".section .text.exc300,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
-    // The general exception vector recovers from one guarded load: a bus error at `probe_lw` resumes
-    // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
     ".section .text.exc380,\"ax\"",
+    ".endif",
     "  mfc0 $26, $14",
     "  lui $27, %hi(probe_lw)",
     "  addiu $27, $27, %lo(probe_lw)",
@@ -201,6 +224,7 @@ global_asm!(
     "  jr $31",
     "  li $3, 1",
     status = const STATUS_HI,
+    chain = const CHAIN,
 );
 
 unsafe extern "C" {
@@ -222,9 +246,9 @@ extern "C" fn fw_main() -> ! {
 
 #[unsafe(no_mangle)]
 extern "C" fn fw_exception() -> ! {
-    let (c, e): (u32, u32);
-    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $13", "mfc0 {1}, $14", ".set pop", out(reg) c, out(reg) e, options(nomem, nostack)) };
-    ntarc::p!("\nntarc: exception cause={:#x} epc={:#x}\n", c, e);
+    let (c, e, b): (u32, u32, u32);
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $13", "mfc0 {1}, $14", "mfc0 {2}, $8", ".set pop", out(reg) c, out(reg) e, out(reg) b, options(nomem, nostack)) };
+    ntarc::p!("\nntarc: exception cause={:#x} epc={:#x} badvaddr={:#x}\n", c, e, b);
     loop {}
 }
 
@@ -386,14 +410,58 @@ fn probe_slots(va: u32) -> [Slot; 8] {
 struct Ip35 {
     last: u32,
     ticks: u64,
-    disks: [Option<IspDisk>; 8],
+    ram_bytes: u32,
+    disks: [Dev; 8],
     ndisks: usize,
 }
 
-static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0 });
+/// A disk behind the ISP1040 of an option slot or, on the Fuel, the onboard ISP12160. `Absent` comes first so a
+/// zeroed static is all absent: the image has no initialised data.
+enum Dev {
+    Absent,
+    Isp(IspDisk),
+    #[cfg(feature = "fuel")]
+    Q(QDisk),
+}
+
+impl Disk for Dev {
+    fn sector_size(&self) -> u32 {
+        match self {
+            Dev::Absent => 512,
+            Dev::Isp(d) => d.sector_size(),
+            #[cfg(feature = "fuel")]
+            Dev::Q(d) => d.sector_size(),
+        }
+    }
+    fn sectors(&self) -> u64 {
+        match self {
+            Dev::Absent => 0,
+            Dev::Isp(d) => d.sectors(),
+            #[cfg(feature = "fuel")]
+            Dev::Q(d) => d.sectors(),
+        }
+    }
+    fn read(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), u32> {
+        match self {
+            Dev::Absent => Err(EIO),
+            Dev::Isp(d) => d.read(lba, buf),
+            #[cfg(feature = "fuel")]
+            Dev::Q(d) => d.read(lba, buf),
+        }
+    }
+}
+
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0 });
 static STORE: Global<Volatile> = Global::new(Volatile);
 static RINGS: Global<[Rings; 2]> = Global::new([Rings::new(), Rings::new()]);
 static ISPS: Global<[Option<Isp>; 2]> = Global::new([None, None]);
+#[cfg(feature = "fuel")]
+static ONBOARD_MEM: Global<Mem> = Global::new(Mem::new());
+#[cfg(feature = "fuel")]
+static ONBOARD: Global<core::mem::MaybeUninit<Chip>> = Global::new(core::mem::MaybeUninit::zeroed());
+/// Set once `ONBOARD` holds a started chip. (An `Option` would put a niche value in initialised data, which this image forbids.)
+#[cfg(feature = "fuel")]
+static ONBOARD_UP: Global<bool> = Global::new(false);
 
 /// The model's IOC3 byte registers sit at the address XOR 3 once the XBridge is little-endian
 /// (measured: a store at UART+3 reached register 0).
@@ -421,10 +489,10 @@ impl Platform for Ip35 {
         self.ndisks
     }
     fn disk(&mut self, i: usize) -> &mut dyn Disk {
-        self.disks[i].as_mut().expect("a probed disk")
+        &mut self.disks[i]
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
-        (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
+        (u64::from(phys) + u64::from(len) <= u64::from(self.ram_bytes))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
     fn rtc(&mut self) -> Option<Time> {
@@ -460,7 +528,7 @@ fn cache_keys() -> (u32, u32) {
 }
 
 /// The platform block the HAL reads from the system node: a partial resource list with one
-/// device-specific descriptor holding these words: layout version 4, board kind (3, Origin 300),
+/// device-specific descriptor holding these words: layout version 4, board kind (3 Origin 300, 5 Fuel),
 /// the head whose slots NT sees as PCI bus 0 and the head holding the IOC3 (PCI bus 1), the
 /// Bedrock's crossbar widget, nasid, CPU slice count, the IOC3's pin and device, and the masks
 /// of the two heads' slots holding a card.
@@ -473,16 +541,55 @@ fn platform_config(slots: u32, io_slots: u32) -> [u8; 68] {
     b
 }
 
-/// Platform block board kind: 3 Origin 300.
-const BOARD_KIND: u32 = 3;
+/// Platform block board kind: 3 Origin 300, 5 Fuel.
+const BOARD_KIND: u32 = if cfg!(feature = "fuel") { 5 } else { 3 };
 
 fn trim(id: &[u8]) -> &str {
     let s = core::str::from_utf8(id).unwrap_or("");
     s.trim_end_matches(|c: char| c == ' ' || c == '\0')
 }
 
+// ---- entered from the chain loader's boot block
+
+/// The flash vectors are the stock PROM's big-endian code, so BEV is clear and each RAM vector jumps to `fw_exc`.
+#[cfg(feature = "chain")]
+fn install_vectors() {
+    unsafe extern "C" {
+        fn fw_exc();
+    }
+    let target = fw_exc as *const () as usize as u32;
+    // lui k0, hi; ori k0, k0, lo; jr k0; nop
+    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
+    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
+        for (i, w) in code.iter().enumerate() {
+            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
+        }
+    }
+}
+
+/// The saved-data record the stub copied to RAM, read a byte at a time so either order's reader agrees.
+#[cfg(feature = "chain")]
+fn saved_record() -> Option<chainload::saved::Record<'static>> {
+    let base = 0xa000_0000 | chainload::ip35::RECORD_PHYS;
+    static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
+    let copy = COPY.m();
+    for (i, b) in copy.iter_mut().enumerate() {
+        *b = unsafe { read_volatile((base + i as u32) as *const u8) };
+    }
+    match chainload::saved::Record::parse(copy) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            ntarc::p!("saved record refused: {:?}\n", e);
+            None
+        }
+    }
+}
+
 fn boot() -> ! {
     let plat = PLAT.m();
+    plat.ram_bytes = RAM_BYTES;
+    #[cfg(feature = "chain")]
+    install_vectors();
     unsafe {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
         map_io_pair(1, VA_HUB, HUB_PHYS, 0);
@@ -502,7 +609,19 @@ fn boot() -> ! {
     fw::set_hooks(PLAT.m(), STORE.m());
     pr("\nntarc: NT ARC stage\n");
 
-    ntarc::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), RAM_BYTES >> 20);
+    #[cfg(feature = "chain")]
+    if let Some(r) = saved_record() {
+        ntarc::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
+        // the PROM's memory configuration gives the size, up to what the stage addresses; one guarded read at its top checks it
+        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND).min(u64::from(RAM_BYTES)) as u32;
+        if saved != 0 && guarded_read(0xa000_0000 + saved - 4).is_some() {
+            plat.ram_bytes = saved;
+            ntarc::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", saved >> 20);
+        } else {
+            ntarc::p!("RAM: the PROM's memory configuration gives {} MiB and its top does not answer; keeping {} MiB\n", saved >> 20, plat.ram_bytes >> 20);
+        }
+    }
+    ntarc::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
 
     let io_slots = probe_slots(VA_HEAD_F);
     for (d, s) in io_slots.iter().enumerate() {
@@ -601,21 +720,67 @@ fn boot() -> ! {
         cards += 1;
     }
 
+    // the Fuel's own disk: the ISP12160 on head F, both buses, its card numbers the bus numbers
+    #[cfg(feature = "fuel")]
+    for (d, s) in io_slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x1077 && s.device == 0x1216) {
+            continue;
+        }
+        unsafe {
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x14), ISP12160_PCI);
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_F, 0x200 + 8 * d as u32, 0x1000 | (ISP12160_PCI >> 20));
+        }
+        let win = VA_HEAD_F + if d < 2 { 0x20_0000 + 0x20_0000 * d as u32 } else { 0x60_0000 + 0x10_0000 * (d as u32 - 2) };
+        let mem: &'static mut Mem = unsafe { &mut *(ONBOARD_MEM.m() as *mut Mem) };
+        let w = Win { regs: win, ticks_us: COUNT_HZ / 1_000_000, count };
+        match Chip::start(w, mem) {
+            Some(chip) => {
+                let chip = ONBOARD.m().write(chip);
+                *ONBOARD_UP.m() = true;
+                for bus in 0..2u8 {
+                    for target in 0..8u8 {
+                        let Some((typ, id)) = chip.inquiry(bus, target) else { continue };
+                        if (typ == 0 || typ == 5) && nfound < found.len() {
+                            let cap = chip.capacity(bus, target).unwrap_or((0, 512));
+                            found[nfound] = (usize::from(bus), u32::from(target), typ, id, cap.0, cap.1);
+                            nfound += 1;
+                        }
+                    }
+                }
+            }
+            None => ntarc::p!("ISP12160 in head F slot {} did not answer\n", d),
+        }
+    }
+
     // the stage's view of what was found
     for (i, f) in found[..nfound].iter().enumerate() {
         let (card, target, _, id, last, bs) = *f;
-        plat.disks[i] = Some(IspDisk {
-            isp: ISPS.m()[card].as_mut().expect("a started card") as *mut Isp,
-            target,
-            ss: bs,
-            sectors: u64::from(last) + 1,
-        });
+        #[cfg(feature = "fuel")]
+        let onboard = *ONBOARD_UP.m();
+        #[cfg(not(feature = "fuel"))]
+        let onboard = false;
+        plat.disks[i] = if onboard {
+            #[cfg(feature = "fuel")]
+            {
+                Dev::Q(QDisk { chip: ONBOARD.m().as_mut_ptr(), bus: card as u8, target: target as u8, ss: bs, sectors: u64::from(last) + 1 })
+            }
+            #[cfg(not(feature = "fuel"))]
+            unreachable!()
+        } else {
+            Dev::Isp(IspDisk {
+                isp: ISPS.m()[card].as_mut().expect("a started card") as *mut Isp,
+                target,
+                ss: bs,
+                sectors: u64::from(last) + 1,
+            })
+        };
         ntarc::p!("scsi({}) target {}: {} {} MiB, {}-byte blocks\n", card, target, trim(&id), (u64::from(last) + 1) * u64::from(bs) >> 20, bs);
     }
     plat.ndisks = nfound;
 
     let st = fw::stage();
-    let ram_pages = RAM_BYTES >> 12;
+    let ram_pages = plat.ram_bytes >> 12;
     st.layout = Layout {
         ram_pages,
         fixed: [
@@ -623,12 +788,15 @@ fn boot() -> ! {
             (1, 2, SYSTEM_PARAMETER_BLOCK),
             (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
             (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
+            #[cfg(feature = "chain")]
+            (chainload::ip35::STAGING_PAGES.0, chainload::ip35::STAGING_PAGES.1, FIRMWARE_PERMANENT),
+            #[cfg(not(feature = "chain"))]
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
         ],
-        nfixed: 4,
+        nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
         extra: (0, 0),
     };
     build_tree(st, &found[..nfound], mask, io_mask);
@@ -688,7 +856,7 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;
         if card_node[card] == usize::MAX {
-            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, "QL10WNT", &[]).expect("tree");
+            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, if cfg!(feature = "fuel") { "QL12160" } else { "QL10WNT" }, &[]).expect("tree");
         }
         let parent = card_node[card];
         let node = if typ == 5 {

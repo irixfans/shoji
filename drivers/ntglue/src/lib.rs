@@ -50,6 +50,7 @@ extern "C" {
     pub fn HalGetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32;
     pub fn HalTranslateBusAddress(iface: u32, bus: u32, addr: i64, space: *mut u32, out: *mut i64) -> u8;
     pub fn HalDisplayString(s: *const u8);
+    pub fn DbgPrint(fmt: *const u8, ...) -> u32;
 }
 
 /// A NUL-terminated UTF-16 constant from an ASCII literal.
@@ -70,8 +71,8 @@ macro_rules! wstr {
     }};
 }
 
-/// `name: text`, then the value as eight hex digits when given, then a newline, on the HAL's console.
-pub fn say_hex(name: &str, text: &str, v: Option<u32>) {
+/// `name: text`, then the value as eight hex digits when given, then a newline, NUL-terminated.
+fn format_line(name: &str, text: &str, v: Option<u32>) -> [u8; 120] {
     let mut line = [0u8; 120]; // name, ": ", text, 8 digits, newline, NUL
     let mut n = 0;
     for &b in name.as_bytes().iter().chain(b": ").chain(text.as_bytes()).take(100) {
@@ -91,11 +92,29 @@ pub fn say_hex(name: &str, text: &str, v: Option<u32>) {
     if let Some(c) = line.get_mut(n) {
         *c = b'\n';
     }
-    unsafe { HalDisplayString(line.as_ptr()) }
+    line
+}
+
+/// The line on the HAL's console. For drivers that load before Win32: once a video driver owns the
+/// display, the HAL takes it back for the first line.
+pub fn say_hex(name: &str, text: &str, v: Option<u32>) {
+    unsafe { HalDisplayString(format_line(name, text, v).as_ptr()) }
 }
 
 pub fn say(name: &str, text: &str) {
     say_hex(name, text, None);
+}
+
+/// The line through `DbgPrint`, for drivers that load after Win32 and must leave the screen alone.
+/// Inline, so only a driver that calls it imports `DbgPrint`.
+#[inline]
+pub fn dbg_hex(name: &str, text: &str, v: Option<u32>) {
+    unsafe { DbgPrint(b"%s\0".as_ptr(), format_line(name, text, v).as_ptr()) };
+}
+
+#[inline]
+pub fn dbg(name: &str, text: &str) {
+    dbg_hex(name, text, None);
 }
 
 pub unsafe fn complete(irp: *mut c_void, status: NtStatus, info: u32) -> NtStatus {

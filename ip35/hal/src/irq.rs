@@ -1,6 +1,7 @@
 //! Bedrock interrupts (design 4.4). Device interrupts all arrive on Cause IP2 from the first pending
-//! bank of the Bedrock; a PCI head pin raises level `16 + pin`, vector `0x20 + level`. IPIs use
-//! the second bank on IP3. The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
+//! bank of the Bedrock; a pin of the option head (E, PCI bus 0) raises level `16 + pin` and a pin of the
+//! onboard head (F, PCI bus 1) level `24 + pin`, vector `0x20 + level`. IPIs use the second bank on IP3.
+//! The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
 use bedrock::pi;
 use mmio::Backend;
@@ -23,8 +24,10 @@ pub fn irql_table() -> [u8; 9] {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// Bridge interrupt pin 0 to 7.
+    /// Interrupt pin 0 to 7 of the option head (E).
     Pin(u8),
+    /// Interrupt pin 0 to 7 of the onboard head (F).
+    IoPin(u8),
     /// Interprocessor interrupt to CPU slice 0 or 1.
     Ipi(u8),
 }
@@ -33,10 +36,15 @@ pub const fn pin_level(pin: u8) -> u8 {
     pi::FIRST_PIN_LEVEL + pin
 }
 
+pub const fn io_pin_level(pin: u8) -> u8 {
+    pi::FIRST_PIN_LEVEL + bridge::PINS + pin
+}
+
 pub fn vector(s: Source) -> u32 {
     VECTOR_BASE
         + match s {
             Source::Pin(p) => pin_level(p) as u32,
+            Source::IoPin(p) => io_pin_level(p) as u32,
             Source::Ipi(c) => (IPI_LEVEL_BASE + c) as u32,
         }
 }
@@ -45,6 +53,7 @@ pub fn source_of_vector(v: u32) -> Option<Source> {
     let level = v.checked_sub(VECTOR_BASE)?;
     match level {
         16..=23 => Some(Source::Pin((level - 16) as u8)),
+        24..=31 => Some(Source::IoPin((level - 24) as u8)),
         64 | 65 => Some(Source::Ipi((level - 64) as u8)),
         _ => None,
     }
@@ -52,15 +61,20 @@ pub fn source_of_vector(v: u32) -> Option<Source> {
 
 pub fn irql(s: Source) -> u8 {
     match s {
-        Source::Pin(_) => IRQL_DEVICE,
+        Source::Pin(_) | Source::IoPin(_) => IRQL_DEVICE,
         Source::Ipi(_) => IRQL_IPI,
     }
 }
 
 /// `HalGetInterruptVector` takes the bus level, which `HalAssignSlotResources` made the card's
-/// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports).
-pub fn from_bus_level(level: u32) -> Option<(u32, u8)> {
-    (1..=bridge::PINS as u32).contains(&level).then(|| (vector(Source::Pin(level as u8 - 1)), IRQL_DEVICE))
+/// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports). Bus 1
+/// is the onboard head, whose devices name their pin the same way.
+pub fn from_bus_level(bus: u32, level: u32) -> Option<(u32, u8)> {
+    if !(1..=bridge::PINS as u32).contains(&level) {
+        return None;
+    }
+    let pin = level as u8 - 1;
+    Some((vector(if bus == 1 { Source::IoPin(pin) } else { Source::Pin(pin) }), IRQL_DEVICE))
 }
 
 /// The device behind each pin of the PCI head, for the bridge's read-buffer flushing: a card's
@@ -73,6 +87,8 @@ pub fn pin_device(pin: u8) -> u8 {
 #[derive(Default, Clone, Copy)]
 pub struct Enables {
     pub bridge: u32,
+    /// The onboard head's.
+    pub io: u32,
     /// First-bank mask of this CPU.
     pub hub0: u64,
     /// Second-bank mask of this CPU (IPIs).
@@ -112,6 +128,7 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     // a level we own that is already pending is stale
     for pin in 0..bridge::PINS {
         bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, pin_level(pin) as u64);
+        bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, io_pin_level(pin) as u64);
     }
 }
 
@@ -123,21 +140,23 @@ pub fn destination(p: &Platform) -> (u32, u32, u32) {
     ((p.bedrock_widget as u32) << 16 | (a >> 32) as u32 & 0xffff, a as u32, (a >> 38) as u32 & 0x3ff)
 }
 
-/// Routes every pin to its Hub level and its device, in clear-packet mode so the Hub bit drops
+/// Routes every pin of both heads to its Hub level and its device, in clear-packet mode so the Hub bit drops
 /// when the pin does. The HAL programs the whole destination itself: the firmware that came
 /// before it may not have (devarc does not), and it knows its node.
 pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
     let (upper, lower, compressed) = destination(p);
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_UPPER, upper);
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEST_LOWER, lower);
-    let mut devices = 0u32;
-    for pin in 0..bridge::PINS {
-        let host = compressed << 8 | pin_level(pin) as u32;
-        bridge::set_bridge32(b, p.bridge_widget, bridge::int_host(pin), host);
-        devices |= (pin_device(pin) as u32 & 7) << (3 * pin);
+    for (widget, level) in [(p.bridge_widget, pin_level as fn(u8) -> u8), (p.io_widget, io_pin_level)] {
+        bridge::set_bridge32(b, widget, bridge::INT_DEST_UPPER, upper);
+        bridge::set_bridge32(b, widget, bridge::INT_DEST_LOWER, lower);
+        let mut devices = 0u32;
+        for pin in 0..bridge::PINS {
+            let host = compressed << 8 | level(pin) as u32;
+            bridge::set_bridge32(b, widget, bridge::int_host(pin), host);
+            devices |= (pin_device(pin) as u32 & 7) << (3 * pin);
+        }
+        bridge::set_bridge32(b, widget, bridge::INT_DEVICE, devices);
+        bridge::set_bridge32(b, widget, bridge::INT_MODE, 0xff);
     }
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEVICE, devices);
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_MODE, 0xff);
 }
 
 impl Enables {
@@ -148,6 +167,12 @@ impl Enables {
                 self.bridge |= 1 << pin;
                 bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
                 self.hub0 |= 1 << pin_level(pin);
+                bedrock::set_bedrock64(b, m0, self.hub0);
+            }
+            Source::IoPin(pin) => {
+                self.io |= 1 << pin;
+                bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, self.io);
+                self.hub0 |= 1 << io_pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::Ipi(c) => {
@@ -165,6 +190,12 @@ impl Enables {
                 bedrock::set_bedrock64(b, m0, self.hub0);
                 self.bridge &= !(1 << pin);
                 bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+            }
+            Source::IoPin(pin) => {
+                self.hub0 &= !(1 << io_pin_level(pin));
+                bedrock::set_bedrock64(b, m0, self.hub0);
+                self.io &= !(1 << pin);
+                bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, self.io);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
@@ -308,13 +339,15 @@ mod tests {
         assert_eq!(vector(Source::Pin(1)), 0x31);
         assert_eq!(vector(Source::Pin(3)), 0x33);
         assert_eq!(vector(Source::Pin(7)), 0x37);
+        assert_eq!(vector(Source::IoPin(1)), 0x39);
+        assert_eq!(source_of_vector(0x39), Some(Source::IoPin(1)));
         assert_eq!(vector(Source::Ipi(0)), 0x60);
         assert_eq!(vector(Source::Ipi(1)), 0x61);
         for pin in 0..8 {
             assert_eq!(source_of_vector(vector(Source::Pin(pin))), Some(Source::Pin(pin)));
         }
         assert_eq!(source_of_vector(0x61), Some(Source::Ipi(1)));
-        for v in [0x00, 0x1f, 0x20, 0x2f, 0x38, 0x5f, 0x62, 0xff] {
+        for v in [0x00, 0x1f, 0x20, 0x2f, 0x40, 0x5f, 0x62, 0xff] {
             assert_eq!(source_of_vector(v), None, "{v:#x}");
         }
         assert_eq!(irql(Source::Pin(2)), 3);
@@ -323,10 +356,11 @@ mod tests {
 
     #[test]
     fn bus_levels_are_pins() {
-        assert_eq!(from_bus_level(1), Some((0x30, 3)));
-        assert_eq!(from_bus_level(8), Some((0x37, 3)));
-        assert_eq!(from_bus_level(0), None, "level 0 is no interrupt");
-        assert_eq!(from_bus_level(9), None);
+        assert_eq!(from_bus_level(0, 1), Some((0x30, 3)));
+        assert_eq!(from_bus_level(0, 8), Some((0x37, 3)));
+        assert_eq!(from_bus_level(0, 0), None, "level 0 is no interrupt");
+        assert_eq!(from_bus_level(0, 9), None);
+        assert_eq!(from_bus_level(1, 2), Some((0x39, 3)), "bus 1's device 1 is the onboard head's pin 1");
     }
 
     #[test]
@@ -360,6 +394,12 @@ mod tests {
         let devs = (0 | 1 << 3 | 2 << 6 | 3 << 9 | 4 << 12 | 5 << 15 | 6 << 18 | 7 << 21) as u64;
         assert_eq!(w[10], (E + 0x120, 4, devs));
         assert_eq!(w[11], (E + 0x118, 4, 0xff));
+        // the onboard head gets the same destination with its pins on levels 24 to 31
+        let f = |off: u64| 0x0f00_0000 + off;
+        assert_eq!(w[12], (f(0x30), 4, 0xa_8000));
+        assert_eq!(w[14], (f(0x130), 4, 0x2_0000 | 24));
+        assert_eq!(w[21], (f(0x130 + 8 * 7), 4, 0x2_0000 | 31));
+        assert_eq!((w[22], w[23]), ((f(0x120), 4, devs), (f(0x118), 4, 0xff)));
     }
 
     #[test]
@@ -376,6 +416,21 @@ mod tests {
         let w = r.io_writes();
         assert_eq!(w[4], (0x0180_00a8, 8, (1u64 << 19).swap_bytes()), "the Hub bit goes first");
         assert_eq!(w[5], (E + 0x108, 4, 0b1000));
+    }
+
+    #[test]
+    fn enabling_an_onboard_pin_sets_the_second_heads_enable_and_its_own_hub_level() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut r, &P, Position(0), Source::IoPin(1));
+        e.enable(&mut r, &P, Position(0), Source::Pin(1));
+        let w = r.io_writes();
+        assert_eq!(w[0], (0x0f00_0108, 4, 0b10));
+        assert_eq!(w[1], (0x0180_00a8, 8, (1u64 << 25).swap_bytes()));
+        assert_eq!(w[2], (E + 0x108, 4, 0b10), "the option head keeps its own enable word");
+        e.disable(&mut r, &P, Position(0), Source::IoPin(1));
+        let w = r.io_writes();
+        assert_eq!((w[4], w[5]), ((0x0180_00a8, 8, (1u64 << 17).swap_bytes()), (0x0f00_0108, 4, 0)));
     }
 
     #[test]
@@ -410,7 +465,7 @@ mod tests {
         assert!(w.contains(&(E + 0x108, 4, 0)) && w.contains(&(0x0f00_0108, 4, 0)), "both heads' pins off");
         assert!(w.contains(&(0x0f60_0024, 4, 0xffff_ffff)), "IOC3 SIO_IEC");
         let stale: Vec<_> = w.iter().filter(|&&(pa, _, _)| pa == 0x0100_0090).map(|&(_, _, v)| v).collect();
-        assert_eq!(stale, (16..24).map(|l: u64| l.swap_bytes()).collect::<Vec<_>>());
+        assert_eq!(stale, (0..8).flat_map(|p: u64| [16 + p, 24 + p]).map(u64::swap_bytes).collect::<Vec<_>>());
     }
 
     #[test]

@@ -1,0 +1,34 @@
+[package]
+name = "chainload-ip22"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# stub: the big-endian program the stock PROM loads. hook: the little-endian entry that the
+# modified PROM chip's reset path jumps to. The Indy's board part of the chain loader.
+[[bin]]
+name = "stub"
+path = "src/stub.rs"
+
+[[bin]]
+name = "hook"
+path = "src/hook.rs"
+
+[features]
+# The NT ARC stage (ntarc/) instead of devarc: no RAM disk; stage the environment seed `ntenv`.
+ntarc = []
+
+[dependencies]
+chainload = { path = "../../crates/chainload" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

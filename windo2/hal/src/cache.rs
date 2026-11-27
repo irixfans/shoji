@@ -2,7 +2,7 @@
 //! all of it is here. The secondary cache is off: no routine touches it. QEMU is cache
 //! coherent, so a missing flush passes every guest test; the tests below are the defence.
 use crate::Backend;
-use mips_cpu::{cacheop::*, hit_range, quiet, sweep};
+use mips_cpu::{cacheop::*, hit_range, quiet, sweep, wired};
 
 const KSEG0: u32 = 0x8000_0000;
 
@@ -47,16 +47,18 @@ pub fn sweep_icache_range<B: Backend>(b: &mut B, g: &Geometry, start: u32, len: 
 }
 
 /// Maps frame `pfn` at a window address of the same colour as `color`, at the current Wired
-/// index (a hit operation indexes by virtual address), and runs `f` on that address.
+/// index (a hit operation indexes by virtual address), and runs `f` on that address. Wired is raised
+/// meanwhile: a refill on the kernel stack would otherwise evict the entry (observed on the R10000).
 fn with_page<B: Backend, R>(b: &mut B, g: &Geometry, color: u32, pfn: u32, f: impl FnOnce(&mut B, u32) -> R) -> R {
     quiet(b, |b| {
         let lo = (pfn << 6) | PTE_VALID_DIRTY | g.pte_cache;
         let (lo0, lo1) = if color & 0x1000 != 0 { (0, lo) } else { (lo, 0) };
         let va = TEMP_VA | color;
         let asid = b.entry_hi() & 0xff;
-        let index = b.wired();
-        b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0 as u64, lo1 as u64);
-        f(b, va)
+        wired::with_temp_entry(b, |b, index| {
+            b.tlb_write_indexed(index, ((va >> 13) << 13) | asid, lo0 as u64, lo1 as u64);
+            f(b, va)
+        })
     })
 }
 
@@ -203,6 +205,16 @@ mod tests {
         assert!(c.iter().all(|&(op, _)| op == HIT_WRITEBACK_INVALIDATE_D));
         assert_eq!(c[0].1, 0xfffe_2000);
         assert_eq!(c[127].1, 0xfffe_2fe0);
+    }
+
+    #[test]
+    fn the_window_entry_is_wired_while_it_is_used() {
+        let mut r = Recorder::new();
+        r.wired = 5;
+        purge_dcache_page(&mut r, &G, 0x2000, 7, 32);
+        let at = |want: &Op| r.ops.iter().position(|o| o == want).unwrap();
+        assert!(at(&Op::SetWired(6)) < r.ops.iter().position(|o| matches!(o, Op::TlbWrite { .. })).unwrap());
+        assert!(r.ops.iter().rposition(|o| matches!(o, Op::Cache { .. })).unwrap() < at(&Op::SetWired(5)));
     }
 
     #[test]

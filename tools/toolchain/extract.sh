@@ -2,7 +2,9 @@
 # usage: [W=DIR] [KITS="name ..."] extract.sh   Inside the toolchain image: unpacks the kits from the
 # mirror at /mirror into DIR/kits (and the NT 4.0 MIPS kernel and HALs into DIR/nt4); DIR is /w
 # unless set. KITS names the ones to unpack (default all; nt4 is the media's MIPS directory).
-# The builds need ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4.
+# The MIPS builds need ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4. The x86 HAL checks (vixnt) need
+# wdk71 ddk03 xpsp3 w2ksp4 xp64sp2: the WDK 7.1 and Server 2003 SP1 DDK import libraries, and the
+# stock HAL and kernels from the XP SP3, Windows 2000 SP4 and XP x64 SP2 media.
 set -eu
 M=/mirror
 W=${W:-/w}
@@ -36,4 +38,40 @@ want msvcnt && x msvcnt     "$M/ftp.zx.net.nz/Media/Microsoft/MSVCNT.iso"
 if want nt4; then
   7z x -y -o"$W/nt4" "$M/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" MIPS/NTOSKRNL.EXE MIPS/NTKRNLMP.EXE "MIPS/HAL*.DLL" MIPS/OSLOADER.EX_ >/dev/null
 fi
+# The x86 kits are soft: a missing source file leaves the kit unpacked, and the vixnt check skips.
+have() { [ -f "$1" ] || { echo "extract: $2 not in the mirror" >&2; return 1; }; }
+# NAME.lib from a kit cab whose members are named _NAME.lib_NNNNN, into DIR
+cablib() { mkdir -p "$3"; cabextract -q -L -d "$3" -F "_$2_*" "$1"; mv "$3"/_$2_* "$3/$2"; }
+# the named .DL_ and .EX_ members of a CD, expanded into DIR
+media() {
+  d=$1; iso=$2; shift 2
+  have "$iso" "$d" || return 0
+  mkdir -p "$d.t" "$d"; 7z e -y -o"$d.t" "$iso" "$@" >/dev/null
+  for f in "$d".t/*; do cabextract -q -L -d "$d" "$f"; done
+  rm -rf "$d.t"
+}
+if want wdk71; then
+  iso=$M/archive.org/download/grmwdk-en-7600-1/GRMWDK_EN_7600_1.ISO
+  if have "$iso" wdk71; then
+    mkdir -p wdk71.t
+    7z e -y -owdk71.t "$iso" WDK/wxplibs_x86fre_cab001.cab WDK/wnetlibs_x64fre_cab001.cab >/dev/null
+    for l in hal.lib ntoskrnl.lib; do
+      cablib wdk71.t/wxplibs_x86fre_cab001.cab $l wdk71/i386
+      cablib wdk71.t/wnetlibs_x64fre_cab001.cab $l wdk71/amd64
+    done
+    rm -rf wdk71.t
+  fi
+fi
+if want ddk03; then
+  iso=$M/archive.org/download/en_ws2003_sp1_ddk/en_ws2003_sp1_ddk.iso
+  if have "$iso" ddk03; then
+    mkdir -p ddk03.t ddk03/w2k/i386
+    7z e -y -oddk03.t "$iso" common/x86dlibc.cab >/dev/null
+    cabextract -q -L -d ddk03/w2k/i386 -F hal.lib -F ntoskrnl.lib ddk03.t/x86dlibc.cab
+    rm -rf ddk03.t
+  fi
+fi
+want xpsp3 && media xpsp3 "$M/archive.org/download/windows-xp-professional-sp-3-x-86/Windows_XP_Professional_SP3_x86.iso" I386/HALACPI.DL_ I386/NTOSKRNL.EX_ I386/NTKRNLMP.EX_
+want w2ksp4 && media w2ksp4 "$M/archive.org/download/windows_2000_sp4_pro_en-de-ru-tr_x86/en_windows_2000_sp4_pro_5.0.2195.6717_MSDN_ZRMPFPP_EN.iso" I386/HALACPI.DL_ I386/NTOSKRNL.EX_ I386/NTKRNLMP.EX_
+want xp64sp2 && media xp64sp2 "$M/archive.org/download/en_win_xp_pro_x64_with_sp2_vl/en_win_xp_pro_x64_with_sp2_vl_x13-41611.iso" AMD64/HAL.DL_ AMD64/NTOSKRNL.EX_ AMD64/NTKRNLMP.EX_
 exit 0

@@ -22,6 +22,8 @@ alias (`0xffffffff9fc00000`). It holds two stages that each begin with a table o
 |---|---|
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | offset, size and neutral name of every function, from `tools/pack/funcmap.py --code ... --slots ...` with `hand.txt` |
+| `executed.d/s1.txt`, `slices.d/` | the blocks stock ran in slice 1 and what the slice is |
+| `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `hand.txt` | the starts set by hand: each vector table's slots where the target changes |
 | `build.sh` | builds `ip30prom.elf` in the toolchain image; the target is the IP27 rebuild's |
 | `../../tools/pack/overlay.py --profile ip30` | lays the ELF's functions over the user's unpacked segment |
@@ -34,9 +36,15 @@ promkit unpack IP30prom.bin --out UNPACK           # sgi-retools; 4.17 is sha256
 ip30/prom/build.sh OUT                             # OUT/ip30prom.elf
 python3 tools/pack/overlay.py --profile ip30 UNPACK/segments/image.bin OUT/ip30prom.elf ip30/prom/functions.txt hybrid.bin
 python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine octane --firmware hybrid.bin \
-    --out CAPTURE --limit 20000000 --tb --ram --stop-text 'reinitializing.'
-python3 tools/compare/promtrace.py --machine octane diff STOCK_TRACE CAPTURE/trace.jsonl --allow ip30/prom/divergences.d/*.txt
+    --out CAPTURE --limit 40000000 --ram --tb --stop-text 'reinitializing.'
+python3 tools/compare/promtrace.py --machine octane --functions ip30/prom/functions.txt diff STOCK_TRACE CAPTURE/trace.jsonl \
+    --ram --whole-run --allow ip30/prom/divergences.d/s1.txt
+python3 tools/compare/promtrace.py --machine octane files STOCK_CAPTURE CAPTURE --mask node0-flash.raw --mask nvram0.raw:0-1 \
+    --mask nvram0-clock.raw:8-9 --mask nvram0-clock.raw:16-17
 ```
+
+The raw file `IP30prom.bin` is the flat segment itself (the same 879,312 bytes), so `overlay.py` takes it directly. A capture is 2.3 GB of trace and takes
+about 90 seconds; the comparison reads both traces and takes six to eight minutes. Traces belong in local scratch and are deleted after.
 
 `scenario.py` needs the pc-trace plugin of Launcher's an earlier change plus `dev foldcache` and `dev timer`, the folds the IP35 capture
 added ([patch](../../docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)); both live in a private Launcher worktree until they are proposed.
@@ -47,6 +55,18 @@ The Octane launch takes any image through `--firmware`, so no launcher change is
 | Module | Flash range |
 |---|---|
 | `pk_a` | the reset vector (`0x0`), its Status test (`0x3c0`) and the three cache-size readers (`0x16ec0`, `0x16ee0`, `0x16f04`) |
+| `pk_b` | the boot stage's hand-written helpers and their twins in the main PROM: HEART word accessors, the walking-one register tests, console bring-up, the bank probe and sum, the memory clear |
+| `pk_c` | Status and cache routines, the timed waits, register save and restore, the cache-tag routines and the call wrappers, in SGI's instruction sequence |
+| `pk_d` | compiled leaf routines, in Rust where it fits: device reads and writes, Config readers, string and checksum helpers, the digit value |
+| `pk_e` | the second group: Bridge and HEART set-up, UART routines, lookup and slot helpers, cache sweeps; 32 in SGI's sequence, three Rust leaves |
+| `pk_f` | the third group: stack set-ups, the bank probe, clock register test and set-up, the two-processor lock and queue entry, 1-wire ROM reads, vector save and restore, cache geometry and range flush, the HEART peer poll; 33 in SGI's sequence, two Rust clock set-ups |
+
+Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes). 162 are rebuilt, 159 of
+them in the slice (19,792 of its bytes, about a third); the other 34 executed functions stay SGI's bytes. The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
+(16,671,255, 24,188 folded records) and console (49 bytes), with the two stores of CP0 Count and Random in [divergences.d/s1.txt](divergences.d/s1.txt) excluded; the
+[comparison transcripts](../../docs/notebooks/prom/ip30-slice1/comparisons.txt) include two negative tests. 141 rebuilt functions assemble to SGI's bytes (hand sequences: the harness shows
+only that their paths are reached) and 21 differ (the cache-size readers, strings, a few register and RAM routines); specs [b](../../docs/research/specs/spec-ip30prom-b.md),
+[c](../../docs/research/specs/spec-ip30prom-c.md), [d](../../docs/research/specs/spec-ip30prom-d.md), [e](../../docs/research/specs/spec-ip30prom-e.md) and [f](../../docs/research/specs/spec-ip30prom-f.md) say what each does.
 
 ## Rules a rebuilt function lives by
 
@@ -68,4 +88,5 @@ that tail behind the boot-art build switch, off in the comparison build. Nothing
   the body, the segment or the whole image, so a rebuilt image may need the word recomputed. A rebuilt image that boots shows it unchecked.
 - The flash that is free. QEMU's `octane` has 1 MiB (`0x100000`), leaving 169,264 bytes after the image; the fitted part is not identified
   (the Bridge supports up to 4 MiB). `build.rs` refuses overflow code until the free flash and the PROM's own reads of it are measured.
-- Whether the PROM copies itself to RAM. Its first 2,000,000 instructions run from flash only (the early probe's blocks), and nothing later is captured yet.
+- Whether the PROM copies itself to RAM. Slice 1 runs it from flash (its translation blocks lie in the flash windows, but for 17 in RAM near `0x20f2xxxx` and 8 at the
+  exception vector), so the copy, if any, comes later.

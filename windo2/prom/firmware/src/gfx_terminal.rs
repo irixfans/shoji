@@ -268,6 +268,10 @@ pub fn init_colormap<H: Hw>(h: &mut H, d: u32) {
     for e in PALETTE_LOGO {
         set(h, e);
     }
+    #[cfg(feature = "boot-art")]
+    for e in crate::boot_art_data::PALETTE {
+        set(h, e);
+    }
     let color = text_color(r, g, b);
     h.w32(d + FG_COLOR, color);
     h.w32(d + FG_DEFAULT, color);

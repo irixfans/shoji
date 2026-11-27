@@ -2,7 +2,7 @@
 //! panic stops the machine with `STUB_BUGCHECK`.
 use crate::cache::{self, Geometry, IoBuf};
 use crate::nt::*;
-use crate::{banner, bus, clock, dma, env, irq, kd, pci, reset, rtc};
+use crate::{banner, bus, clock, cpu, dma, env, irq, kd, pci, reset, rtc};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use hal_display::{font, loader, Console};
@@ -101,7 +101,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     if *prcb.add(1) != 1 {
         bug_check(MISMATCHED_HAL, 1, *prcb.add(1) as u32, 0, 0);
     }
-    *KeNumberTbEntries = 48;
+    let mut b = Mmio;
+    *KeNumberTbEntries = cpu::tb_entries(b.prid());
     *KeNumberProcessIds = 256;
     let p = pcr();
     p.IrqlMask = irq::irql_mask();
@@ -109,7 +110,6 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     (*HalDispatchTable).Version = 1;
     KeSetTimeIncrement(clock::TIME_INCREMENT, 10_000);
 
-    let mut b = Mmio;
     let (count_ticks, timer_ticks) = clock::measure_count_rate(&mut b);
     let rate = clock::count_rate(count_ticks, timer_ticks);
     p.StallScaleFactor = clock::stall_scale(rate);

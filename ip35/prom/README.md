@@ -30,11 +30,12 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 promkit unpack ip35prom.img --out UNPACK          # sgi-retools; 6.210 is sha256 d74b4b7e...
 ip35/prom/build.sh OUT                             # OUT/ip35prom.elf
 python3 tools/pack/overlay.py --profile ip35 UNPACK/segments/ip35prom.bin OUT/ip35prom.elf ip35/prom/functions.txt hybrid.bin
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin300 --firmware hybrid.bin \
+python3 tools/compare/scenario.py --steady --origami LAUNCHER --qemu QEMU --machine origin300 --firmware hybrid.bin \
     --out CAPTURE --limit 20000000 --tb --stop-text 'Aug 26, 2004'
 python3 tools/compare/promtrace.py --machine origin300 diff STOCK_TRACE CAPTURE/trace.jsonl --allow ip35/prom/divergences.d/*.txt
 ```
 
+`--steady` makes two captures of one image byte-identical ([SPEC](../../tools/compare/SPEC.md#origin-300)); without it they differ.
 `scenario.py` needs the pc-trace plugin of Launcher's an earlier change with three additions (`dev foldcache`, `dev timer`, a repeated-poll
 fold, and a stop text over a range) and a one-line Launcher change that lets the Origin 300 launch boot a hybrid image
 ([notebook](../../docs/notebooks/prom.md)); both live in a private Launcher worktree until they are proposed.
@@ -43,13 +44,13 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 
 | Module | Flash range |
 |---|---|
-| `pk_a` | `0x6b600`-`0x6b84c`: the microsecond timer (start, hold, release, set, read, wait) |
+| `pk_a` | `0x6b600`-`0x6b84c`: the microsecond timer (start, hold, release, set, read, wait); all but hold and release are SGI's instructions in `naked_asm` |
 | `pk_b` | leaf routines of slice 1 (`0x03a2c`, `0x03a38`, `0x03a70`, `0x03a80`, `0x040e0`, `0x066dc`, `0x0b4d8`, `0x0fa38`, `0x128f4`, `0x6b530`, `0x6b890`) |
 
 ## Rules a rebuilt function lives by
 
 As in [IP27](../../origint/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size,
-SGI's instruction count where a timed wait counts them, calls to other functions through `extern` `fn_<offset>`. Not carried over: the
+SGI's instruction count (the harness checks it: QEMU schedules the two processors by it, and a shorter function moved the hybrid's requests), calls to other functions through `extern` `fn_<offset>`. Not carried over: the
 IP27 byte-sum fix-up (no sum of the IP35 image is known) and the flash-tail overflow functions (see below).
 
 ## Not known yet

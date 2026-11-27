@@ -1,0 +1,28 @@
+[package]
+name = "chainload-ip35"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The big-endian ELF64 the stock PROM boots from a volume header on an Origin 300, Fuel or Tezro
+# (`boot -f dksc(0,1,8)shim MODE`): it writes the dual-order boot block into the node flash and
+# cold-resets the node. The IP35 board part of the chain loader.
+[[bin]]
+name = "shim"
+path = "src/main.rs"
+
+[dependencies]
+chainload = { path = "../../crates/chainload" }
+nodeflash = { path = "../../crates/nodeflash" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

@@ -9,6 +9,8 @@ const MAGIC: u32 = 0x5348_4452; // "SHDR"
 const PAGE: usize = 256;
 /// Polls of a page's last byte before the write is called failed.
 const POLLS: u32 = 2_000_000;
+/// Times a page is written before one that reads back wrong is called failed.
+const ATTEMPTS: u32 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EnvError {
@@ -159,33 +161,38 @@ pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
     validate(&seg[..len])
 }
 
-/// Programs the segment under the flash write enable, polling the last byte of each page. A short last page is filled
-/// out with what the flash holds: its programming cycle starts when loads stop, and a read during it returns toggling
-/// bits, so only a polled page leaves the flash readable.
+/// Programs the segment a page at a time: poll the last byte, read the page back, and write it again (ATTEMPTS tries) if a late byte
+/// ended the load early. A short last page is filled with what the flash holds, as its programming cycle starts when loads stop.
 pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvError> {
     let end = len.next_multiple_of(PAGE);
     let mut tail = [0u8; PAGE];
     for i in len..end {
         tail[i - len] = b.read8(FLASH_ENV + i as u64);
     }
+    let want = |i: usize| if i < len { seg[i] } else { tail[i - len] };
     let misc = isa::misc(b);
     isa::set_misc(b, misc | MISC_FLASH_WRITE);
     let mut result = Ok(());
-    for i in 0..end {
-        let byte = if i < len { seg[i] } else { tail[i - len] };
-        let a = FLASH_ENV + i as u64;
-        b.write8(a, byte);
-        if (i + 1) % PAGE == 0 {
+    'pages: for base in (0..end).step_by(PAGE) {
+        let last = FLASH_ENV + (base + PAGE - 1) as u64;
+        for attempt in 0..ATTEMPTS {
+            for i in base..base + PAGE {
+                b.write8(FLASH_ENV + i as u64, want(i));
+            }
             let mut polls = 0;
-            while b.read8(a) != byte {
+            while b.read8(last) != want(base + PAGE - 1) {
                 polls += 1;
                 if polls > POLLS {
                     result = Err(EnvError::Flash);
-                    break;
+                    break 'pages;
                 }
             }
-            if result.is_err() {
+            if (base..base + PAGE).all(|i| b.read8(FLASH_ENV + i as u64) == want(i)) {
                 break;
+            }
+            if attempt + 1 == ATTEMPTS {
+                result = Err(EnvError::Flash);
+                break 'pages;
             }
         }
     }
@@ -345,7 +352,9 @@ mod tests {
             set8(&mut r, last, if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 });
         }
         program(&mut r, &s, LEN).unwrap();
-        let polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1 && (r.0 - FLASH_ENV) % PAGE as u64 == PAGE as u64 - 1).map(|r| r.0).collect();
+        let mut polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1 && (r.0 - FLASH_ENV) % PAGE as u64 == PAGE as u64 - 1).map(|r| r.0).collect();
+        // the read back after a poll reads the last byte again
+        polls.dedup();
         let expect: Vec<u64> = (0..LEN.div_ceil(PAGE)).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u64).collect();
         // the read of the tail before the first store comes first
         assert!(polls.ends_with(&expect), "{polls:x?}");
@@ -359,5 +368,17 @@ mod tests {
         r.masked.insert(FLASH_ENV + 255, (0, !s[255] as u64));
         assert_eq!(program(&mut r, &s, LEN), Err(EnvError::Flash));
         assert_eq!(writes(&r, 8).last().unwrap().1, 0);
+    }
+
+    #[test]
+    fn a_page_that_reads_back_wrong_is_written_again() {
+        let s = blank();
+        let mut r = Recorder::new();
+        let last = FLASH_ENV + (PAGE - 1) as u64;
+        // the first page's last byte shows busy once, and one of its bytes reads back wrong once
+        r.queue(last, !(s[PAGE - 1] as u64));
+        r.queue(FLASH_ENV + 7, !(s[7] as u64));
+        program(&mut r, &s, LEN).unwrap();
+        assert_eq!(writes(&r, 1).len(), LEN.next_multiple_of(PAGE) + PAGE);
     }
 }

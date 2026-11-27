@@ -2,16 +2,30 @@ Slice 1: from reset to the first console line, on iris's indy_ip24, the stock IP
 
 Inputs
   PROM image      ip24prom-5.3revB10.bin, 524,288 bytes, sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
-  iris            det/prom-trace a2d7e3c84, built with --features developer,ci_clock (not on iris main)
+  iris            det/prom-trace d8231dfc0, built with --features ci_clock (not on iris main); it records CP0 reads
   Machine         indy_ip24, R4400, --clock-fixed-mhz 75, banks 128/128/128/64 MiB, a 64 MiB empty disk at SCSI 1, no graphics, fresh NVRAM and EEPROM files
   Stop text       'Running power-on diagnostics...' on the console's data register (physical 0x1fbd9837); the trace is cut after the byte that completes it
 
 Stock captures (two runs, same settings)
-  stock-a, stock-b  129,885 records, 202,224,323 instructions, trace sha256 9097543f3c6ee9e6... : the two traces are byte for byte identical.
-                    27,295 normalised requests, 26,474 RAM stores (7,479 after folding), 62 console bytes. The EEPROM files are identical; the NVRAM files
+  stock-a, stock-b  129,993 records (108 of them CP0 reads), 202,224,323 instructions, trace sha256 8c9a0dff8b8c8f69... : the two traces are byte for byte identical.
+                    27,404 normalised requests, 26,474 RAM stores (7,479 after folding), 62 console bytes. The EEPROM files are identical; the NVRAM files
                     differ in byte 0 (the DS1386's first register, probably the host's timing of the save; masked).
-  executed          785 block starts in 135 functions, 33,904 bytes of the 304,128 bytes of code (executed.d/s1.txt, from stock-a)
+  executed          730 block starts in 135 functions, 33,904 bytes of the 304,128 bytes of code (executed.d/s1.txt, the new capture has the same 730 block starts)
 
 Hybrid (28 functions rebuilt, 26 of them executed here)
-  hyb1-a, hyb1-b    129,921 records, 202,224,454 instructions, trace sha256 differs from stock's; the two hybrid traces are byte for byte identical. The 36 extra records (24 reads,
-                    12 writes) and the 131 extra instructions are not itemised: the requests, once polls and uncached RAM traffic are folded, are the same 27,295.
+  hyb1-a, hyb1-b    130,029 records, 202,224,454 instructions, trace sha256 25cd50fc7c060a07... ; the two hybrid traces are byte for byte identical. Against stock: the same 27,404
+                    requests, the same RAM stores and console. The 36 extra records and the 131 extra instructions are not itemised. Eight of the 108 CP0 reads return another value, all of
+                    them Count or Random, and are named by the `cp0val` lines of the divergence list.
+
+Hybrid 2 (47 functions rebuilt, 45 of them executed here: package b's 19 added, all executed)
+  hyb2-a, hyb2-b    130,029 records, 202,224,441 instructions, trace sha256 2f291ed0d49ae548... ; the two traces are byte for byte identical. Against stock: the same 27,404 requests,
+                    the same RAM stores (7,472 folded) and console, with the same divergence list. 17 of the 19 are byte-identical to SGI's; the other two are Rust (0x0b028 and 0x44100).
+
+Hybrid 3 (68 functions rebuilt, 66 of them executed here: package c's 21 added, all executed; 3,872 of slice 1's 33,904 bytes)
+  hyb3-a, hyb3-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... ; the two traces are byte for byte identical. Against stock: the same 27,404 requests,
+                    the same RAM stores (7,472 folded) and console, with the same divergence list. 20 of the 21 are byte-identical to SGI's; the other (0x11050, the NVRAM checksum) is Rust.
+
+Hybrid 4 (91 functions rebuilt, 89 of them executed here: package d's 23 added, all executed; 7,684 of slice 1's 33,904 bytes)
+  hyb4-a, hyb4-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrid 3's. All 23 are SGI's instructions
+                    and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 3's, byte for byte; the capture shows nothing hybrid 3's did not.
+                    Negative tests: 0x0adf4's `mode & 3` mask set to 1 diverges at request 24,086; 0x03de0's first walking one set to 0x04000000 diverges at request 73.

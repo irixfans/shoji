@@ -19,8 +19,11 @@ cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)
 wine LIB32.EXE -out:ndis.lib -machine:mips -def:ndis.def
 # the HAL's exports: ntoskrnl.exe has no such names
-printf 'NAME hal.dll\nEXPORTS\nKeStallExecutionProcessor\nHalDisplayString\n' > hal.def
+printf 'NAME hal.dll\nEXPORTS\nKeStallExecutionProcessor\n' > hal.def
 wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
+# the status lines go through DbgPrint, so the screen stays the video driver's
+printf 'NAME ntoskrnl.exe\nEXPORTS\nDbgPrint\n' > ntoskrnl.def
+wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:ntoskrnl.def
 wine $LINKDIR/LINK32.EXE -out:macenet.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none macenet-build/objs/*.obj ndis.lib hal.lib
-python3 -I $S/tools/toolchain/check-ndis.py macenet.sys --allow ndis.sys:NdisMAllocateMapRegisters,NdisMFreeMapRegisters --allow hal.dll:HalDisplayString
+  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none macenet-build/objs/*.obj ndis.lib hal.lib ntoskrnl.lib
+python3 -I $S/tools/toolchain/check-ndis.py macenet.sys --allow ndis.sys:NdisMAllocateMapRegisters,NdisMFreeMapRegisters --allow ntoskrnl.exe:DbgPrint 

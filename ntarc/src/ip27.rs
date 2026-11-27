@@ -41,7 +41,12 @@ const NVRAM: u32 = VA_BRIDGE + IOC3_WIN + 0x80000;
 
 // Status.BEV set, ERL clear, CU1 on for the loaders' FPU probe; exceptions land in flash. The
 // stack sits at the top of the firmware's RAM, which .bss leaves free below it.
+#[cfg(not(feature = "chain"))]
 const STATUS_HI: u32 = 0x2040;
+// Chained behind the PROM, BEV is clear: the flash holds the stock PROM's big-endian vectors, so exceptions land in RAM.
+#[cfg(feature = "chain")]
+const STATUS_HI: u32 = 0x2000;
+const CHAIN: u32 = cfg!(feature = "chain") as u32;
 #[cfg(feature = "origin2000")]
 const O2K: u32 = 1;
 #[cfg(not(feature = "origin2000"))]
@@ -60,7 +65,7 @@ global_asm!(
     // processor reads 0, so only the node in slot 1 (slot identity 7 in MD_SLOTID_USTAT, the
     // eight-processor module's first slot) runs it; $14 says whether this processor is on another node.
     "  .set mips3",
-    "  lui $9, 0x2040",
+    "  lui $9, {status}",
     "  ori $9, $9, 0x80",
     "  mtc0 $9, $12",
     "  nop", "  nop", "  nop", "  nop",
@@ -110,7 +115,7 @@ global_asm!(
     ".if {o2k}",
     "  beqz $14, 4f",
     "  nop",
-    "  lui $9, 0x2040",
+    "  lui $9, {status}",
     "  ori $9, $9, 0x80",
     "  mtc0 $9, $12",
     "  nop", "  nop", "  nop", "  nop",
@@ -165,6 +170,24 @@ global_asm!(
     "  nop", "  nop", "  nop", "  nop",
     "  jr $9",
     "  nop",
+    ".if {chain}",
+    ".text",
+    ".globl fw_exc",
+    "fw_exc:",
+    "  mfc0 $26, $14",
+    "  lui $27, %hi(probe_lw)",
+    "  addiu $27, $27, %lo(probe_lw)",
+    "  bne $26, $27, 6f",
+    "  nop",
+    "  lui $26, %hi(probe_fail)",
+    "  addiu $26, $26, %lo(probe_fail)",
+    "  mtc0 $26, $14",
+    "  nop", "  nop",
+    "  eret",
+    "  nop",
+    "6: j fw_exception",
+    "  lui $29, 0xa005",
+    ".else",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
@@ -190,6 +213,7 @@ global_asm!(
     "  nop",
     "6: j fw_exception",
     "  lui $29, 0xa005",
+    ".endif",
     ".text",
     ".globl probe_read",
     "probe_read:",
@@ -203,6 +227,7 @@ global_asm!(
     "  li $3, 1",
     status = const STATUS_HI,
     o2k = const O2K,
+    chain = const CHAIN,
 );
 
 unsafe extern "C" {
@@ -224,9 +249,9 @@ extern "C" fn fw_main() -> ! {
 
 #[unsafe(no_mangle)]
 extern "C" fn fw_exception() -> ! {
-    let (c, e): (u32, u32);
-    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $13", "mfc0 {1}, $14", ".set pop", out(reg) c, out(reg) e, options(nomem, nostack)) };
-    ntarc::p!("\nntarc: exception cause={:#x} epc={:#x}\n", c, e);
+    let (c, e, b, st): (u32, u32, u32, u32);
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $13", "mfc0 {1}, $14", "mfc0 {2}, $8", "mfc0 {3}, $12", ".set pop", out(reg) c, out(reg) e, out(reg) b, out(reg) st, options(nomem, nostack)) };
+    ntarc::p!("\nntarc: exception cause={:#x} epc={:#x} badvaddr={:#x} status={:#x}\n", c, e, b, st);
     loop {}
 }
 
@@ -260,7 +285,7 @@ unsafe fn ld64(addr: u32) -> u64 {
     (u64::from(hi) << 32) | u64::from(lo)
 }
 
-#[cfg(feature = "origin2000")]
+#[cfg(any(feature = "origin2000", feature = "chain"))]
 unsafe fn sd64(addr: u32, v: u64) {
     let (hi, lo) = ((v >> 32) as u32, v as u32);
     unsafe {
@@ -405,7 +430,7 @@ unsafe fn hand_off_bridge(va: u32) {
 unsafe fn hub_rd(a: u32) -> u64 {
     unsafe { ld64(a).swap_bytes() }
 }
-#[cfg(feature = "origin2000")]
+#[cfg(any(feature = "origin2000", feature = "chain"))]
 unsafe fn hub_wr(a: u32, v: u64) {
     unsafe { sd64(a, v.swap_bytes()) }
 }
@@ -583,6 +608,57 @@ fn pr(s: &str) {
     ntarc::p!("{}", s);
 }
 
+// ---- entered from the chain loader's boot block
+
+/// Exceptions land in RAM at the BEV-clear vectors: the flash holds the stock PROM's big-endian
+/// vectors, so BEV is clear and each vector jumps to `fw_exc`. The caches are in no known state
+/// after a cold reset and the stage never initialises them, as at the reset vector (the divergence
+/// list says so); the vectors run from the uncached KSEG1 copy only if KSEG0 is not relied on.
+#[cfg(feature = "chain")]
+fn install_vectors() {
+    unsafe extern "C" {
+        fn fw_exc();
+    }
+    let target = fw_exc as *const () as usize as u32;
+    // lui k0, hi; ori k0, k0, lo; jr k0; nop. The handler moves to the exception stack only when the fault is fatal: a
+    // recovered probe returns to its caller, which needs its own stack.
+    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
+    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
+        for (i, w) in code.iter().enumerate() {
+            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
+        }
+    }
+}
+
+/// The saved-data record the shim left, read a byte at a time so either order's reader agrees.
+#[cfg(feature = "chain")]
+fn saved_record() -> Option<chainload::saved::Record<'static>> {
+    let base = 0xa000_0000 | chainload::ip27::RECORD_PHYS;
+    // the record is validated whole; copy it out of the staging area first
+    static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
+    let copy = COPY.m();
+    for (i, b) in copy.iter_mut().enumerate() {
+        *b = unsafe { read_volatile((base + i as u32) as *const u8) };
+    }
+    match chainload::saved::Record::parse(copy) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            ntarc::p!("saved record refused: {:?}\n", e);
+            None
+        }
+    }
+}
+
+/// Puts back the Hub registers the shim read from the PROM-configured node. The Hub's reset may
+/// have cleared them; the model keeps them, so the write is then a no-op.
+#[cfg(feature = "chain")]
+fn restore_hub(rec: &chainload::saved::Record) {
+    for (pa, v) in rec.regs() {
+        unsafe { hub_wr(VA_HUB + (pa as u32 - HUB_PHYS), v) };
+        ntarc::p!("Hub {:#x} <- {:#x}\n", pa, v);
+    }
+}
+
 /// The top of RAM at 1 MiB granularity below 256 MiB: the highest address a load does not fault on.
 fn size_ram() -> u32 {
     let (mut lo, mut hi) = (16u32, 256u32); // MiB known good, MiB limit
@@ -671,6 +747,8 @@ fn trim(id: &[u8]) -> &str {
 
 fn boot() -> ! {
     let plat = PLAT.m();
+    #[cfg(feature = "chain")]
+    install_vectors();
     unsafe {
         map_io(0, VA_BRIDGE, BRIDGE_PHYS);
         map_io(1, VA_HUB, HUB_PHYS);
@@ -692,7 +770,25 @@ fn boot() -> ! {
     fw::set_hooks(PLAT.m(), NVSTORE.m());
     pr("\nntarc: NT ARC stage\n");
 
+    #[cfg(feature = "chain")]
+    let rec = saved_record();
+    #[cfg(feature = "chain")]
+    if let Some(r) = &rec {
+        ntarc::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
+        restore_hub(r);
+    }
     plat.ram_bytes = size_ram();
+    // the PROM's memory configuration gives the size; the probe only has to agree with it
+    #[cfg(feature = "chain")]
+    if let Some(r) = &rec {
+        let saved = r.ram_from_zero(|k| k == chainload::ip27::MEMORY_FREE).min(256 << 20) as u32;
+        if saved == plat.ram_bytes {
+            ntarc::p!("RAM {} MiB from the PROM's memory configuration (the probe agrees)\n", saved >> 20);
+        } else {
+            ntarc::p!("RAM: the PROM's memory configuration says {} MiB, the probe {} MiB; using the smaller\n", saved >> 20, plat.ram_bytes >> 20);
+            plat.ram_bytes = plat.ram_bytes.min(saved);
+        }
+    }
     ntarc::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
     #[cfg(feature = "origin2000")]
     let mut node1_bytes = 0;
@@ -792,12 +888,15 @@ fn boot() -> ! {
             (1, 2, SYSTEM_PARAMETER_BLOCK),
             (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
             (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
+            #[cfg(feature = "chain")]
+            (chainload::ip27::STAGING_PAGES.0, chainload::ip27::STAGING_PAGES.1, FIRMWARE_PERMANENT),
+            #[cfg(not(feature = "chain"))]
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
         ],
-        nfixed: 4,
+        nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
         #[cfg(feature = "origin2000")]
         extra: ((NODE1_BASE >> 12) as u32, node1_bytes >> 12),
         #[cfg(not(feature = "origin2000"))]

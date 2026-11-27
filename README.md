@@ -55,14 +55,15 @@ Each machine port lives in its own directory:
 toolchain container, and exits non-zero if anything fails:
 
 ```sh
-tools/build check                      # host tests, firmware and devarc builds and checks
+tools/build check                      # host tests, firmware and devarc builds and checks, and the vixnt HAL checks when the x86 kits are there
 NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, with their image checks
 tools/build all                        # both; `tools/build --help` lists the single steps
 ```
 
 The kits are not in this repository. `images` unpacks them from the `NT_KITS`
 mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)
-that has them baked in. forge runs `check` on every push
+that has them baked in. The x86 kits (WDK 7.1, the Server 2003 SP1 DDK and the XP, Windows 2000 and XP x64 media) are
+used only by `tools/build hals-x86` ([vixnt](vixnt/README.md)). forge runs `check` on every push
 (`.forge/workflows/checks.yml`); the kit steps wait for that image in a
 private registry (`.forge/workflows/kits.yml`).
 

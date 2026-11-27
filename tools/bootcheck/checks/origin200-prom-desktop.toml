@@ -1,0 +1,138 @@
+name = "origin200-prom-desktop"
+about = """Origin 200 (QEMU origin200 with the node flash replaying its mode word), reached through SGI's stock PROM 6.156 and the chain loader: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. Uniprocessor kernel, Jazz-made disk, ql10wnt, rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-prom-desktop"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'shim: stub staged in the flash tail'
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+[[marker]]
+re = 'RAM 128 MiB from the PROM.s memory configuration \(the probe agrees\)'
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [397, 361, 486, 62]
+sha256 = "d7ccd734edd9330a6c6196d61519f4889da2f9cee7a979d9e190af461a1e9513"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 816, 340, 60]
+sha256 = "b7c84927691d42bc5b20360cd5b9538fca4c1dc57d2574b76666cbf81b0a2b4b"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [92, 92, 402, 76]
+sha256 = "7508f5df7ff84779f374154e0267e7dfc05c7936b9d9e23eec7492e222f47eac"
+
+# Windows NT Diagnostics: title, menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [426, 290, 428, 88]
+sha256 = "cd230ab155596037e02730e8e4a2689bdd5bbfa23b1097a69460d950708224ad"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [426, 290, 428, 88]
+sha256 = "5b4bd31e46ca38e3093865bbd2f7157c0dd28202fc05aa1b6d590ba04d11ed64"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 357, 200, 34]
+sha256 = "dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 392, 150, 15]
+sha256 = "03e2a6ad7aac01bc29c8aa15219666e151545d56c6cd460579ca23ce194f6048"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 410, 200, 16]
+sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [458, 545, 220, 40]
+sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [558, 408, 150, 17]
+sha256 = "fa474194ef732fa0e6f04e4cb15f3c2825c0bcd62d7db068399601a05115d814"
+
+# the HAL's name
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [558, 426, 150, 17]
+sha256 = "6a310d464eb99f389845359cbb46f001dfd46336ef3d6192f2a80be9db945b4f"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [504, 607, 120, 16]
+sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
+

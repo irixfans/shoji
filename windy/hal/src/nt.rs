@@ -16,8 +16,8 @@ extern "C" {
     pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
     pub fn KeSetCacheErrorRoutine(routine: unsafe extern "C" fn() -> !);
-    pub fn MmAllocateNonCachedMemory(len: u32) -> *mut c_void;
-    pub fn MmFreeNonCachedMemory(va: *mut c_void, len: u32);
+    pub fn MmAllocateContiguousMemory(bytes: u32, highest: u64) -> *mut c_void;
+    pub fn MmFreeContiguousMemory(va: *mut c_void);
 
     pub static KeNumberTbEntries: *mut u32;
     pub static KeNumberProcessIds: *mut u32;

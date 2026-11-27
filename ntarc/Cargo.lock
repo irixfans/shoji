@@ -12,6 +12,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chainload"
+version = "0.0.0"
+
+[[package]]
 name = "hal-display"
 version = "0.0.0"
 
@@ -64,15 +68,21 @@ name = "ntarc-stage"
 version = "0.0.0"
 dependencies = [
  "bridge",
+ "chainload",
  "hpc3",
  "hub",
  "m48t35",
  "mmio",
  "newport",
  "ntarc",
+ "qlogic-isp",
  "rad4",
  "wd33c93",
 ]
+
+[[package]]
+name = "qlogic-isp"
+version = "0.0.0"
 
 [[package]]
 name = "rad4"

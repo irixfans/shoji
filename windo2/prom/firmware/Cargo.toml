@@ -18,6 +18,8 @@ ntarc = { path = "../../../crates/ntarc", default-features = false, optional = t
 
 [features]
 # The NT ARC layer: Start System first offers the boot to the flash segment `ntarc` (build the layer with ntarc/build.sh o2prom).
-nt-arc = ["dep:ntarc"]
+nt-arc = ["dep:ntarc", "boot-art"]
+# The badge on the graphical menu and the "SHOJI powered" line on the serial menu. Off, the image is the stock comparison build.
+boot-art = []
 # Keeps every routine of the Adaptec driver and of the second platform-file copy a symbol, so the comparisons can enter each one.
 fixture = []

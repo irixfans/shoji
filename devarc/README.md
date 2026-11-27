@@ -43,7 +43,7 @@ with `./build.sh ip22 OUT`: `layer-ip22.bin` (MIPS III, little-endian, linked at
 physical 0x20000), `stub.elf` (the big-endian program the PROM loads) and
 `prom-patch.txt` (the reset-path jump and the hook, as image offset and word,
 headed by the blake3 of the IP24 5.3 Rev B10 PROM it is for; no PROM bytes).
-`stub/test_hook.py` runs the hook under Unicorn (`tools/build check` runs it). Build the RAM disk with `mkdisk.sh` as above, then put `stub`,
+`../chainload/ip22/test_hook.py` runs the hook under Unicorn (`tools/build check` runs it). Build the RAM disk with `mkdisk.sh` as above, then put `stub`,
 `layer` and `ramdisk` into one volume-header disk with iris's `mkvh`.
 
 `run-iris.py` starts iris, types `boot -f dksc(0,1,8)stub` at the PROM's

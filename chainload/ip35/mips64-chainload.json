@@ -1,0 +1,25 @@
+{
+  "abi": "abi64",
+  "arch": "mips64",
+  "cpu": "mips4",
+  "crt-objects-fallback": "false",
+  "data-layout": "E-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128",
+  "disable-redzone": true,
+  "features": "+mips4,+soft-float,+noabicalls",
+  "linker": "rust-lld",
+  "linker-flavor": "gnu-lld",
+  "llvm-abiname": "n64",
+  "llvm-target": "mips64-unknown-none",
+  "max-atomic-width": 64,
+  "metadata": {
+    "description": "chain loader shim for the Origin PROMs: big-endian MIPS IV, n64",
+    "host_tools": false,
+    "std": false,
+    "tier": 3
+  },
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "target-endian": "big",
+  "target-pointer-width": 64,
+  "trap-unreachable": false
+}

@@ -4,4 +4,4 @@
 ARG TOOLCHAIN=localhost/shoji-toolchain
 FROM $TOOLCHAIN
 COPY extract.sh /opt/shoji/extract.sh
-RUN W=/opt/nt KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4" sh /opt/shoji/extract.sh
+RUN W=/opt/nt KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4 wdk71 ddk03 xpsp3 w2ksp4 xp64sp2" sh /opt/shoji/extract.sh

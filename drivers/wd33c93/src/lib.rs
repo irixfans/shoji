@@ -2,13 +2,11 @@
 //! logic is in `wd33c93` and `hpc3`; this crate is the NT glue: the entry points ScsiPort calls,
 //! the register window, and the SRB to request mapping.
 //!
-//! Cache handling for data buffers is left to ScsiPort and the HAL: the adapter
-//! is declared a scatter/gather bus master that needs physical addresses, and
-//! the Windy HAL's `HalFlushIoBuffers` writes back and invalidates in both
-//! directions. Whether ScsiPort calls it for a miniport that never uses
-//! `ScsiPortIoMapTransfer` is not verified (an import check of a shipped
-//! bus-master miniport settles it). The descriptor chain lives in the uncached
-//! extension, so it needs no flush.
+//! Cache handling for data buffers: ScsiPort has the HAL write back and invalidate
+//! the buffer once, before the request starts, and does nothing after it (observed
+//! on iris), so a read whose buffer shares a cache line with other data goes through
+//! the bounce buffer. The descriptor chain and the bounce buffer live in the uncached
+//! extension, so they need no flush.
 #![no_std]
 #![no_builtins]
 
@@ -45,6 +43,9 @@ const INDY: HalContext = HalContext { irq_level: 0, irq_vector: 1 };
 const MAX_TRANSFER: u32 = 64 * 1024;
 const MAX_BREAKS: u32 = 17;
 const CHAIN_DESCS: usize = 64;
+/// The R4400SC's secondary line, the longest on an Indy: a read not aligned to it is bounced, since the CPU
+/// can refill or dirty a line the buffer shares while the DMA runs.
+const LINE: u32 = 128;
 
 /// The two register windows, mapped by ScsiPort. `Layout` offsets are from
 /// the HPC3 block, so the window is chosen by range and rebased.
@@ -87,6 +88,8 @@ pub struct DevExt {
     ctl: MaybeUninit<Controller<NtBackend>>,
     chain: *mut Desc,
     chain_phys: u32,
+    bounce: *mut u8,
+    bounced: bool,
     cur: *mut sp::SCSI_REQUEST_BLOCK,
 }
 
@@ -150,7 +153,7 @@ unsafe extern "C" fn hw_find_adapter(
     c.NeedPhysicalAddresses = 1;
 
     // the port sizes the adapter's common buffer from the fields above
-    let chain = sp::ScsiPortGetUncachedExtension(ext, cfg, (CHAIN_DESCS * size_of::<Desc>()) as u32);
+    let chain = sp::ScsiPortGetUncachedExtension(ext, cfg, (CHAIN_DESCS * size_of::<Desc>()) as u32 + MAX_TRANSFER);
     if chain.is_null() {
         return sp::SP_RETURN_ERROR;
     }
@@ -165,6 +168,8 @@ unsafe extern "C" fn hw_find_adapter(
     d.ctl = MaybeUninit::new(Controller::new(regs, Config::INDY));
     d.chain = chain.cast();
     d.chain_phys = abi::low(pa);
+    d.bounce = chain.cast::<u8>().add(CHAIN_DESCS * size_of::<Desc>());
+    d.bounced = false;
     d.cur = ptr::null_mut();
     sp::SP_RETURN_FOUND
 }
@@ -257,8 +262,13 @@ unsafe extern "C" fn hw_start_io(e: sp::PVOID, srb: sp::PSCSI_REQUEST_BLOCK) -> 
         finish(e, srb, sp::SRB_STATUS_INVALID_REQUEST);
         return 1;
     }
+    d.bounced = len > 0 && dir == Dir::In && (s.DataBuffer as u32 | len) & (LINE - 1) != 0;
     if len > 0 {
-        let mut runs = Runs { e, srb, va: s.DataBuffer.cast(), left: len, bad: false };
+        let mut runs = if d.bounced {
+            Runs { e, srb: ptr::null_mut(), va: d.bounce, left: len, bad: false }
+        } else {
+            Runs { e, srb, va: s.DataBuffer.cast(), left: len, bad: false }
+        };
         let chain = core::slice::from_raw_parts_mut(d.chain, CHAIN_DESCS);
         let built = dma::build(chain, d.chain_phys, &mut runs);
         if built.is_err() || runs.bad {
@@ -298,6 +308,11 @@ unsafe fn complete(e: sp::PVOID, c: Completion) {
     }
     let s = &mut *srb;
     s.ScsiStatus = c.scsi_status;
+    let d = ext(e);
+    if d.bounced {
+        d.bounced = false;
+        ptr::copy_nonoverlapping(d.bounce, s.DataBuffer.cast::<u8>(), c.transferred.min(s.DataTransferLength) as usize);
+    }
     let status = match c.result {
         Ok(()) if c.scsi_status != sp::SCSISTAT_GOOD as u8 => sp::SRB_STATUS_ERROR,
         Ok(()) if c.transferred < s.DataTransferLength => {

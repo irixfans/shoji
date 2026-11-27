@@ -12,7 +12,8 @@ ALLOWED = {
         "ScsiPortInitialize", "ScsiPortGetDeviceBase", "ScsiPortGetUncachedExtension",
         "ScsiPortGetPhysicalAddress", "ScsiPortNotification", "ScsiPortStallExecution",
         "ScsiPortReadRegisterUchar", "ScsiPortWriteRegisterUchar",
-        "ScsiPortReadRegisterUlong", "ScsiPortWriteRegisterUlong",
+        "ScsiPortReadRegisterUshort", "ScsiPortWriteRegisterUshort",
+        "ScsiPortReadRegisterUlong", "ScsiPortWriteRegisterUlong", "ScsiPortGetBusData",
     },
 }
 REQUIRED = {"ScsiPortInitialize", "ScsiPortGetPhysicalAddress", "ScsiPortNotification"}

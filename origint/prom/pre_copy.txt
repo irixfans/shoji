@@ -1,5 +1,5 @@
 # functions the stock run executes only before the PROM copies itself to RAM, as far as it was
-# captured (to the console text 'Checking partitioning information'); tools/precopy.py writes this and ovf_layout.py reads it
+# captured (to the console text 'Loading BASEIO prom'); tools/precopy.py writes this and ovf_layout.py reads it
 0x00000 fn_00000
 0x00380 fn_00380
 0x00800 fn_00800
@@ -10,7 +10,6 @@
 0x032b0 fn_032b0
 0x03b10 fn_03b10
 0x03e30 fn_03e30
-0x03ebc fn_03ebc
 0x03f8c fn_03f8c
 0x03fa4 fn_03fa4
 0x03fe0 fn_03fe0
@@ -49,7 +48,6 @@
 0x282e0 fn_282e0
 0x28320 fn_28320
 0x28460 fn_28460
-0x2a840 fn_2a840
 0x2af60 fn_2af60
 0x2afd4 fn_2afd4
 0x371ac fn_371ac

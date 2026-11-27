@@ -15,3 +15,7 @@ Stock captures (two runs, same settings)
 
 Hybrid (17 functions rebuilt, 14 of them executed here)
   hyb2            491,364 records, reaches the banner (stop text), trace sha256 5471ef1b443e502c...
+
+Steady captures (scenario.py --steady, the prom notebook's 2026-11-26 entries), 17 functions rebuilt
+  stock           509,328 records, 2,978,440,290 instructions on vCPU 0, trace sha256 1d4330edc3e399a0... (identical in every capture)
+  hybrid          requests identical to stock (475,356), console identical (16 bytes); see the notebook for the 3 functions made SGI-length

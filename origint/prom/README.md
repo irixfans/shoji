@@ -74,6 +74,12 @@ comparison.
 | `pk_ae` | the topology dump and the router sweep (`0x25b38`, `0x25bd0`, `0x4e888`, `0x4ebb8`) |
 | `pk_af` | the routing tables (`0x4dd10`) |
 | `pk_ag` | the memory bank tests (`0x4caec`) |
+| `pk_ah` | leaf routines of slice 6 (`0x2ac04`, `0x326d0`, `0x326e8`, `0x3cdb4`, `0x44c94`, `0x46dc0`, `0x478d0`, `0x4b33c`) |
+| `pk_ai` | the network interface's table set-up (`0x4d8a8`) |
+| `pk_aj` | the NASID calculation (`0x4def0`, with its out-of-line tail `0x4e640`: one routine of 2,456 bytes) |
+| `pk_ak` | small routines of slice 6 (`0x2a9a0`, `0x2aa0c`, `0x393cc`, `0x3bb24`, `0x3bb8c`, `0x3d124`, `0x3d138`, `0x3d2a8`) |
+| `pk_al` | the decompressor's helpers, the program loader and small unit routines (`0x29ef4`, `0x2a0f4`, `0x2a144`, `0x2a614`, `0x2a674`, `0x2a718`, `0x39508`, `0x3952c`, `0x3a5ac`, `0x3a60c`) |
+| `pk_am` | the board lookup and the link walk (`0x3a2d0`, `0x3b844`) |
 | `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
@@ -92,14 +98,13 @@ The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over
 
 Slice 3 (to `Discovering local IO`, 335 executed functions) and slice 4 (to the NUMAlink discovery, 347) are all rebuilt, and so is the start-up
 sequence at `0x514c4` that runs through all of slice 5 (`pk_y`, 8,660 bytes: the file used to list it as two functions, `0x514c4` and `0x5289c`, but the second
-is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 377 executed functions) has 373 rebuilt and 4 left (`0x4bccc`, `0x4d8a8`, `0x4def0` and `0x4e640`, which is the out-of-line tail of `0x4def0`).
-Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 434 executed functions, [notes](slices.d/s6.txt)) has 373 rebuilt and 61 left (`python3 -I tools/modmap.py --unrebuilt s6`). After that line the base I/O PROM,
+is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 376 executed functions) has 375 rebuilt and 1 left (`0x4bccc`). The start-up routine `0x4def0` and its out-of-line tail `0x4e640` are one function, as `0x514c4` and `0x5289c` were.
+Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has 403 rebuilt and 30 left (`python3 -I tools/modmap.py --unrebuilt s6`). After that line the base I/O PROM,
 a separate image the CPU PROM loads and runs, prints the menu.
-`ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list still follows slice 5: slice 6's capture takes 0x03ebc and 0x2a840 out of it (`tools/precopy.py`).
-Free flash is nearly spent. With 0x4d8a8 left as SGI's bytes, `ovf_layout.py` places 53,724 bytes of overflow after the copy in 64,700 free bytes below the copy's end, and the 10,368 left are in holes of 472 bytes at most.
-0x4d8a8's Rust (1,320 bytes, SGI's 1,128) cannot be placed whole: the holes that can take a function of 1,184 bytes or more are 0x4d8a8's own range (1,120), 1,228, 1,348, 1,984, 3,880 and the ranges of `0x514c4` and `0x58c3c`,
-and the seven overflow functions that large with 0x4d8a8 have no assignment to them (checked exhaustively). A function of 1,120 bytes or less fits, and so does a second piece of up to 472 (see [the notebook](../../docs/notebooks/prom.md)), so write it as a main piece in its own range and a helper
-section `.text.ovf.fn_4d8a8.<word>`. A smaller opt-level does not help (`z` saves 1.1 percent of the overflow code and breaks the link).
+`ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list follows slice 6.
+Free flash is nearly spent. `ovf_layout.py` places 60,356 bytes of overflow after the copy in 70,728 free bytes below the copy's end, and the 9,764 left are in holes of 472 bytes at most.
+A function too big for any hole goes in pieces: a main piece in its own range and helpers (`.text.ovf.fn_<offset>.<word>`) of at most 472 bytes. `0x4d8a8` is built that way, a main piece of 1,104 bytes and a helper of 168, and `0x4def0` has two helpers of 32 and 144 beside its 2,440-byte main piece
+(its Rust inlined whole is 1,316 bytes against SGI's 1,128, and no hole that size is left once the other overflow functions are placed). A smaller opt-level does not help (`z` saves 1.1 percent of the overflow code and breaks the link).
 
 The main routine at `0x58c3c` is the exception to the rules below. SGI's callees need its 1,184-byte frame at SGI's
 address, and its Rust is larger than the function, so `src/pk_main.rs` makes the frame and saves registers in SGI's

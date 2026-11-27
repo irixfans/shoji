@@ -23,6 +23,9 @@ const DISKLESS_VAR: &[u8] = b"diskless\0";
 const NOGUI_VAR: &[u8] = b"nogui\0";
 const MONITOR_PROMPT: &[u8] = b"> \0";
 const NEWLINE_FORMAT: &[u8] = b"\n\0";
+/// The boot-art build's line above the text menu's title.
+#[cfg(feature = "boot-art")]
+const BOOT_ART_LINE: &[u8] = b"SHOJI powered\0";
 const TITLE_FORMAT: &[u8] = b"\n\n%s\n\n\0";
 const ITEM_FORMAT: &[u8] = b"%d) %s\n\0";
 const PROMPT_FORMAT: &[u8] = b"\n%s \0";
@@ -212,6 +215,10 @@ pub fn draw_menu(menu: &Menu) {
         y = screen - ((scaled - height) >> 1) - 50;
     }
     if !menu.title.is_null() && !graphical {
+        #[cfg(feature = "boot-art")]
+        unsafe {
+            printf_with_newline_handling(BOOT_ART_LINE.as_ptr())
+        };
         unsafe { printf_with_newline_handling(TITLE_FORMAT.as_ptr(), menu.title) };
     }
     for i in 0..count {

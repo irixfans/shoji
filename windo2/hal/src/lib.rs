@@ -16,6 +16,7 @@ pub mod banner;
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod cpu;
 pub mod dma;
 pub mod display;
 pub mod env;

@@ -1,5 +1,5 @@
 //! Indy (IP24) on iris, little-endian, entered by the stock PROM's hand-off: the PROM runs a small
-//! big-endian stub (`stub/`) that stages this image at physical 0x20000, moves a RAM bank to
+//! big-endian stub (`chainload/ip22`) that stages this image at physical 0x20000, moves a RAM bank to
 //! physical 0 and has the PROM's own byte-order routine restart the CPU little-endian into it. The
 //! console is the Z85C30 channel B, polled. Disks are found by probing the WD33C93A behind the HPC3
 //! and read through its DMA channel, by the same controller code the NT miniport uses.
@@ -23,9 +23,7 @@ use ntarc::status::*;
 use ntarc::tree::*;
 
 // The stub and the PROM hook share these values with the layer.
-#[path = "../../devarc/stub/src/common.rs"]
-mod handoff;
-use handoff::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
+use chainload::ip22::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
 
 const NAME: &str = "Indy (IP24)";
 /// Banks 0 and 1 of 128 MiB, base-0 bank first, as the stub's MEMCFG leaves them.
@@ -715,9 +713,8 @@ fn build_tree(st: &mut ntarc::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     t.add(Some(kc), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
     let pc = t.add(Some(bus), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "pcms", &kbd[..k]).expect("tree");
     t.add(Some(pc), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
-    let mut ser = [0u8; 80];
-    let s = resource_list(&mut ser, &[(1, [0x1fbd_9830, 0, 8]), (1, [0x1fbd_9838, 0, 8]), (2, [2, 5, 0])], &[0x0002_0001, 10_000_000]);
-    t.add(Some(bus), CONTROLLER, SERIAL_CONTROLLER, IO | CONSOLE_IN | CONSOLE_OUT, 0, "scc", &ser[..s]).expect("tree");
+    // No serial controller node: stock serial.sys, which Setup installs, drives a node's ports as an 8250, the SCC is not one, and it
+    // stopped the first boot of a Setup-made system (STOP 0x1E). The stage's console and the HAL's debug port need no node.
     // Display data: version, REX3 base, width, height, bits per pixel, bitplanes, the XMAP9 mode in use
     // (not read), shadow base and size. IoQueryDeviceDescription finds a controller only under the bus
     // adapter, as on the Jazz trace.

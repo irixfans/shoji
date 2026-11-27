@@ -452,29 +452,22 @@ pub unsafe extern "C" fn HalGetDmaAlignmentRequirement() -> u32 {
     geometry().d_line
 }
 
-/// Uncached pages: the HPC3 descriptor rings live here, and the DMA is not coherent.
+/// A bus master takes the buffer as one run of bus addresses, which MmAllocateNonCachedMemory does
+/// not promise: contiguous KSEG0 memory, written back, handed out through its uncached KSEG1 alias.
 #[no_mangle]
 pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32, logical: *mut LargeInt, _cached: u8) -> *mut c_void {
-    let va = MmAllocateNonCachedMemory(len);
-    if va.is_null() {
-        return va;
+    let k0 = MmAllocateContiguousMemory(len, bus::KSEG_REACH) as u32;
+    if k0 == 0 {
+        return core::ptr::null_mut();
     }
-    let phys = MmGetPhysicalAddress(va).QuadPart as u64;
-    match bus::dma_logical(phys, len) {
-        Some(l) => {
-            *logical = LargeInt::from_u64(l as u64);
-            va
-        }
-        None => {
-            MmFreeNonCachedMemory(va, len);
-            core::ptr::null_mut()
-        }
-    }
+    cache::sweep_dcache_range(&mut Mmio, &geometry(), k0, len);
+    *logical = LargeInt::from_u64(bus::kseg_phys(k0));
+    bus::kseg1_alias(k0) as *mut c_void
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
-    MmFreeNonCachedMemory(va, len);
+pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, _len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
+    MmFreeContiguousMemory(bus::kseg0_of(va as u32) as *mut c_void);
 }
 
 /// What `HalGetAdapter` returns: only scatter/gather bus masters exist (the HPC3), so the

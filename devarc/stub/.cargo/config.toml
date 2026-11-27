@@ -1,3 +1,0 @@
-# Big-endian, unlike the layer one directory up; its build-std settings still apply.
-[build]
-target = "mips-devarc-stub.json"

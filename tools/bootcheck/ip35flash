@@ -1,0 +1,50 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Builds the 16 MiB boot flash QEMU's origin300 runs SGI's stock IP35 PROM from.
+
+    ip35flash PAYLOAD CPUS OUT
+
+PAYLOAD is promkit's ip35prom.payload.bin (6.210, sha256 55492438...). The image is the payload, 0xff fill, the outer
+"PLOI" label at 0x9e0000 and one Disable<slot> record for each processor slot the population leaves empty: the fixture
+QEMU's own tests (tests/functional/mips64/lib_origin300.py) pin, and the same sha256 is checked here (2 CPUs 6df02e41...).
+The machine writes its own node and IO8 identity records, so none is supplied.
+"""
+import hashlib
+import pathlib
+import sys
+
+SIZE = 16 * 1024 * 1024
+LABEL_AT = 0x9E0000
+LABEL = b"\xff" * 16 + b"PLOI" + b"\x00\x00\x00\x01" * 2
+VALUE = b"32: CPU failed early init."
+RECORDS = {
+    2: ((0x9E0100, b"\x10DisableB" + b"\x00" * 7 + VALUE + b"\x00" * 22), (0x9E0140, b"\x10DisableD" + b"\x00" * 7 + VALUE + b"\x00" * 22)),
+    4: (),
+    1: (),  # the Fuel's one-processor node: the four-processor image, which QEMU's `fuel` seeds the same way
+}
+SHA256 = {2: "6df02e413cc71206badcd375dfc53499e9fc6a193b76e3e37baca515e92b2f0f", 4: "277bbe789c0657f048a41820e684f6ddece6af86301bf014293423cc4ab74c5b",
+          1: "277bbe789c0657f048a41820e684f6ddece6af86301bf014293423cc4ab74c5b"}
+
+
+def build(payload: bytes, cpus: int) -> bytes:
+    if cpus not in RECORDS:
+        raise SystemExit(f"ip35flash: no reviewed seed for {cpus} processors")
+    if len(payload) > LABEL_AT:
+        raise SystemExit("ip35flash: the payload overlaps the label")
+    image = payload + b"\xff" * (SIZE - len(payload))
+    image = image[:LABEL_AT] + LABEL + image[LABEL_AT + len(LABEL):]
+    for at, rec in RECORDS[cpus]:
+        image = image[:at] + rec + image[at + len(rec):]
+    digest = hashlib.sha256(image).hexdigest()
+    if digest != SHA256[cpus]:
+        raise SystemExit(f"ip35flash: the {cpus}-processor seed is {digest}, not {SHA256[cpus]}: is this the 6.210 payload?")
+    return image
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    pathlib.Path(sys.argv[3]).write_bytes(build(pathlib.Path(sys.argv[1]).read_bytes(), int(sys.argv[2])))

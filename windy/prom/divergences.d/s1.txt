@@ -7,3 +7,8 @@ ramfn 0x31284 0x31288 the calibration stores a CP0 Count reading (the word at sp
 # instruction run) and Count; both follow the build's instruction count.
 ramfn 0x309dc 0x309e0 the saved Random register
 ramfn 0x30a2c 0x30a34 the saved Count register
+# The same readings, as the mfc0 instructions that take them (the trace records CP0 reads): Count in the clock
+# calibration and in the register save, Random in the register save.
+cp0val 0x34a40 0x34a44 the clock calibration's Count reading
+cp0val 0x309d4 0x309d8 the saved Random register
+cp0val 0x30a28 0x30a2c the saved Count register

@@ -342,6 +342,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ql12160-drv"
+version = "0.0.0"
+dependencies = [
+ "nt-bindings",
+ "nt-mem",
+ "qlogic-isp",
+]
+
+[[package]]
+name = "qlogic-isp"
+version = "0.0.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,6 +1,8 @@
 name = "o2-setup"
 about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL, stock aic78xx.sys, gbe.sys under the frame-buffer entry's name and macekbd.sys under i8042prt.sys's, copies the files and writes the boot variables to the flash environment; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and the desktop at 1024 x 768 on the GBE; then the proof stage opens System Properties and Windows NT Diagnostics."""
 run = "STAGE=ntarc tools/bootcheck/boot o2-setup"
+# QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
+# env write without it (STOP 0x2E at the flash). The CRIME cold reset is done by devarc/run-qemu.py until QEMU #2416 makes the model do it.
 # first-logon box the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 

@@ -131,6 +131,12 @@ pub mod keyboard_ps2_decode;
 #[cfg(target_arch = "mips")]
 pub mod keyboard_ps2;
 
+// The boot-art badge, behind a build option (its drawing is also host-tested).
+#[cfg(any(feature = "boot-art", test))]
+pub mod boot_art_data;
+#[cfg(any(feature = "boot-art", test))]
+pub mod boot_art;
+
 // The NT ARC layer's hand-over, behind a build option.
 #[cfg(all(feature = "nt-arc", target_arch = "mips"))]
 pub mod nt_arc;
