@@ -40,4 +40,4 @@ and the node's local reset for a restart.
 - IOC3 devices on head F beyond polled drivers: `ioc3ser.sys` and `ioc3kbd.sys` find the IOC3 on bus 1, but its interrupt is not routed and the
   Origin 300's IO-8 has no PS/2 ports. The keyboard is a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot, which is PCI bus 0: the
   stage sets up its BAR and window, the HAL's bus 0 code serves it unchanged and `ioc3kbd.sys` takes it. No resource assignment for bus 1.
-- Fuel, Origin 350, Origin 3000 and the PIC family.
+- The PIC family (Origin 350, Tezro, Onyx 350) and the Origin 3000. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.
