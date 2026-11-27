@@ -242,16 +242,19 @@ The same answer file shape and OEM mechanism on the other three machines
   so the proof stage sends Esc twice with a pause.
 * **O2.** `windo2/setup` holds its answer file and OEM set: the HAL and, because the media's `[Map.SCSI]` has no `aic78xx` line, a
   `[MassStorageDrivers]` entry that names the stock driver. What the stage's tree and the HAL needed:
-  * a display node `G364` ahead of `SGI-CRM, Rev B/C`, carrying the same configuration words: Setup takes the first display controller and maps `G364` to
-    `jazzg364.sys` plus `framebuf.dll`, which the media fills with `gbe.sys`; without it Setup lists video adapters;
+  * a display node `G364` ahead of `SGI-CRM, Rev B/C`, carrying the same configuration words: `setupldr` looks the display's identifier up in `[Map.Display]` and, on a
+    miss, always shows the video menu (no answer-file key answers it); `G364` maps to `jazzg364.sys` plus `framebuf.dll`, which the media fills with `gbe.sys`. Read from the
+    shipped `SETUPLDR`, and observed with the real controller alone (notebook, Setup fixes, 2026-11-26); an OEM display entry would need a floppy device;
   * the MACE PS/2 keyboard and mouse nodes under `PCAT_ENHANCED` and `PS2 MOUSE`;
   * no serial controller node. Stock `serial.sys` stopped with 0x2E at the MACE UART's third register (256-byte spacing); that it reads the node's port as consecutive registers is inferred;
   * the AT disk ports claimed in `HalReportResourceUsage`, as on the Origin (inferred from its effect on the Origin; on the O2 it was added before the first run, so its effect there was not seen on its own);
   * `HalSetEnvironmentVariable` padding and polling the flash `env` segment's short last page (before it, Setup's eight boot-variable writes ended in "cannot add a selection to your computer's list of available operating systems"; inferred cause: a read during the part's programming cycle);
   * a machine reset on the HAL's `windo2 HAL: cold reset` line, done by the bench because the model does not act on CRIME's cold-reset bit (approximation of the bench, not of the guest).
 
-  The check also runs with `-icount` because the flash model's 150 us load window is measured in virtual time (a busy host broke it once, observed).
-* **Indy: text mode stops after the kernel banner (unresolved).** The stage reads the CD (after selecting 2048-byte blocks with MODE SELECT) and `setupldr` loads the OEM HAL,
-  `wd33c93.sys`, `newport.sys` as `jazzg364.sys` and every boot driver. The kernel then repeats a TLB-invalid load fault at `0xC1040000`, with a TLB entry for it
-  whose valid bit is clear and no SCSI command in flight. Claiming the AT disk ports did not change it. Not known: which routine asks for the page or why the
-  kernel cannot make it valid. Next step: breakpoints on the bug-check entry and the fault path with correct kernel symbols.
+  The check also runs with `-icount` because the flash model's 150 us load window is measured in QEMU's virtual clock, which follows a loaded host without it (observed twice; session `o2` confirmed the model matches the part's data sheet).
+* **Indy: text mode stops after the kernel banner (cause found: iris).** The stage reads the CD (after selecting 2048-byte blocks with MODE SELECT) and `setupldr` loads the OEM HAL,
+  `wd33c93.sys`, `newport.sys` as `jazzg364.sys` and every boot driver. The kernel then repeats a TLB-invalid load fault at `0xC1040000`, a system-cache view of the NLS
+  tables that `Phase1Initialization` maps. iris reports BadVAddr as the effective address XOR 2 for a halfword load in its little-endian lane mode, and the multiprocessor
+  kernel `setupldr` always loads compares BadVAddr with the address of the faulting instruction and returns without handling the fault when they differ; the installed
+  system's uniprocessor kernel has no such check. With the check bypassed in a private copy of the kernel, Setup ran to the installed system's desktop on iris, after the
+  Indy tree dropped its serial controller node (stock `serial.sys` stopped the first boot). Evidence: notebook, Setup fixes, 2026-11-26.

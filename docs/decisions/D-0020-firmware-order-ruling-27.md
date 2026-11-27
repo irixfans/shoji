@@ -2,7 +2,7 @@
 
 - Date: 2026-11-26
 - Decided by: owner (replan ruling 27)
-- Status: in force; the design is docs/designs/chain-load.md, which was not on main when this record was written
+- Status: in force; the design is [chain-load](../designs/chain-load.md). The end state of the route is amended by [D-0031](D-0031-two-firmwares-alpha-style.md): the shim becomes the installer of a two-firmware flash
 
 ## Context
 

@@ -29,7 +29,7 @@ That is how EHCI, UHCI or a different class driver slot in later without touchin
 | `crates/usbhid` | boot protocol binding, keyboard and mouse report parsing, HID usage to set 1 | report tables, and end to end through the controller simulation |
 | `drivers/usbohci` | `usbohci.sys`: finds the controller, maps it, builds the pool, runs the bus walk, feeds `ps2port` | boot check `origin300-usb` |
 
-## 2. Binary names (ruling 2: device name in 8.3 form; the owner may correct them)
+## 2. Binary names (ruling 2: device name in 8.3 form; the owner named `usbohci.sys` on 2026-11-26)
 
 - `usbohci.sys`: host controller, core, hub and HID boot class in one image, as the first stack. Registers the port
   devices `\Device\KeyboardPort0` and `\Device\PointerPort0` that `kbdclass` and `mouclass` open, exactly as

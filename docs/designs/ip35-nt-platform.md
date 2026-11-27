@@ -1,17 +1,19 @@
 # The IP35 port: NT 4.0 for MIPS on the Origin 300, Origin 3000 family, Onyx 3000, Fuel, Origin 350, Onyx 350 and Tezro
 
+How the Origin 300's chain-loaded route extends to the Fuel, Origin 350, Tezro and Onyx 350, with the first proof for each, is in [ip35-family](ip35-family.md).
+
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
 and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**; **`ntarc` at the reset vector (proven, being retired)**, which is
 what runs below; **rebuilt PROM (later)**, section 6.3. Sections 6.1 and 6.2 predate this order.
 
 Status: stage 1 runs on QEMU's `origin300` to the Begin Logon screen, on one or two processors ([IP35 notebook](../notebooks/ip35.md), 2026-11-24). The notebook records no independent review. The Origin 300 HAL, the `ntarc` front-end and `crates/bedrock` exist.
 On QEMU's `origin300` NT 4.0 starts through the NT ARC stage, prints the HAL's banner, and reaches STOP 0x7B with `ql10wnt` off, or,
-with the held option-slot interrupt change (QEMU an earlier change), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
+with the option-slot interrupt change (QEMU an earlier change, landed on `sgi-origami` as `2b494d60f2a`), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
 card, on one or two processors (the second on the other processor interface, section 4.8). The [ip35 notebook](../notebooks/ip35.md) has the
 evidence and says what is unverified. A Cad Duo (an IOC3 card) in head E's option slot gives the Origin 300 its keyboard (section 5.2) and a logged-in desktop. Everything else here is still a design: no network driver, no Fuel, Origin 350 or Origin 3000. Differences from this design that the
 first runs forced: the stage, not devarc, is the firmware (a RAM disk cannot be loaded, since no RAM answers before the Bedrock's
 memory configuration is written, section 6.1); the HAL treats head E as PCI bus 0 and head F, with the IOC3, as PCI bus 1, with one wired
-pair for both heads; and Q4 splits into card placement, which the model accepts, and slot interrupts, which are the held change.
+pair for both heads; and Q4 splits into card placement, which the model accepts, and slot interrupts, which an earlier change landed.
 The PIC machines (Origin 350, Onyx 350, Tezro) were designed on 2026-11-24 from the reverse-engineering repositories (chips
 `5be6baeb`, sysco `e83d547`) and QEMU's manual pages at `ef0dfe233d2`: sections 2.3, 3.3, 4.9, 5.6, 6.4 and 7.1 cover them, and sections
 12 and 13 list the reverse-engineering requests and the owner's decisions. Nothing of them is built or run. The graphics-architecture
@@ -71,12 +73,12 @@ byte-order question that decides it is in [section 2.1](#2-1-the-cpu).
 |---|---|---|
 | HAL (`hal.dll`) | the 69 HAL exports, R14000 and R16000 caches, Bedrock interrupts and clock, XBridge and PIC PCI, restart, RTC | new, mostly OrigiNT's code over a Bedrock register layer |
 | `ql10wnt.sys` over `scsiport.sys` with an ISP1040 card in head E | SCSI, stage 1 | stock |
-| ISP12160 SCSI miniport (`ql12160.sys`, proposed) | onboard SCSI, stages 2 to 4 | new |
+| ISP12160 SCSI miniport (`ql12160.sys`) | onboard SCSI, stages 2 to 4 | new |
 | IOC3 keyboard and mouse port driver | PS/2 on the Fuel's IOC3 and the IOC4 (stage 3); **not the Origin 300**, whose IO-8 has no PS/2 ports ([section 5.2](#5-2-keyboard-and-mouse)) | OrigiNT's, with a second register base |
 | OHCI host controller and HID keyboard port driver | the Origin 300's keyboard and mouse (USB on head F device 5) | new, not started |
 | `serial.sys` on IOC3 or IOC4 UARTs | serial ports | stock, untested |
 | `amdpcn.sys` or `dc21x4.sys` with a NIC in head E | network, stage 1 | stock |
-| IOC3 Ethernet and BCM5701 NDIS miniports (`ioc3net.sys`, `b57nt4.sys` proposed) | onboard network | new, later |
+| IOC3 Ethernet and BCM5701 NDIS miniports (`ioc3net.sys`, `bcm570x.sys`) | onboard network | new, later |
 | `originfb.sys` with QEMU's `VGA` in head E | display | OrigiNT's, unchanged |
 | NT ARC stage front-end for IP35 (`ntarc/src/ip35.rs`) | firmware stage, in place of devarc | exists for the Origin 300; the PIC family adds rows (section 6.4) |
 
@@ -506,7 +508,7 @@ graphics.
 notebook). QEMU's `qlogic-isp1040` at a head E device is accepted (observed, ip35 notebook; the slot interrupts are
 the held part of Q4). `symc810.sys` with QEMU's 53C810 model is a second stock candidate (not tried).
 
-**Stages 2 to 4: a new ISP12160 miniport**, `ql12160.sys` (a proposed name beside `ql10wnt.sys`; the owner's ruling 2 names it), on
+**Stages 2 to 4: a new ISP12160 miniport**, `ql12160.sys` (beside `ql10wnt.sys`; the owner named it), on
 `scsiport` with two buses, polled at first and then interrupt-driven on pin 2 of its head (section 3.3). Its sources, in
 the owner's order (ruling 24):
 
@@ -532,7 +534,7 @@ On hardware the chip needs its microcode loaded by the host. **Owner decision (s
 three-clause BSD licence with QLogic's copyright, which permits redistribution in binary form if the notice and disclaimer are reproduced in the documentation (QLogic's own original publication is not established beyond a 2015 commit message in that repository, and Linux's earlier file list called the image "allegedly GPLv2+, but no source visible"). So the driver
 package carries the image and the licence text, and the load address is `0x1000` as for IRIX's. That the public build runs on an IO9's chip is expected (Linux and the BSDs run it on this
 chip family), not observed. The stage's polled initiator (`ntarc/src/isp.rs`, ISP1040
-only) moves into a chip crate `qlisp` (a proposed name) that the stage and the miniport share, as `wd33c93` is shared on the Indy, and gains
+only) moves into a chip crate `qlogic-isp` that the stage and the miniport share, as `wd33c93` is shared on the Indy, and gains
 the 12160 variant. Both channels are probed, targets 0 to 15; which channel serves the internal disks and which the external
 connector is **unknown**. Rejected: patching `ql10wnt.sys`'s identifier to `1216`. It would load against the model and fail on any
 real ISP12160, whose firmware and channel registers differ (inferred), and it edits a Microsoft binary.
@@ -565,7 +567,7 @@ real riser does not have. The OHCI route above stays the Origin 300's own input.
 For the PIC machines, whose IO9 does carry PS/2 (and, with an IOC3 chip backend, the Fuel):
 
 OrigiNT's IOC3 port driver ([OrigiNT 5.2](origint-nt-platform.md#5-2-ioc3-keyboard-and-mouse-new)) with an IOC4 chip
-backend in the shared `ps2port` core (proposed name `ioc4kbd.sys`). IRIX's driver uses the same structure and constants at
+backend in the shared `ps2port` core (`ioc4kbd.sys`). IRIX's driver uses the same structure and constants at
 `0x200` to `0x210` as its IOC3 code at `0x9c` to `0xac` (control, keyboard and mouse receive, keyboard and mouse transmit;
 **established** as code), and OpenBSD's `iof(4)` attaches a PS/2 controller (`iockbc`, shared with the IOC3, 32-bit accesses only) beneath the IOC4 along with its serial ports and clock,
 so the register logic is the IOC3's with a new base. Two differences: the interrupt is bit 6 of the IOC4's other status word, where the IOC3's is a bit of its parent word
@@ -590,7 +592,7 @@ pattern both ways at 9600 and 115200 baud on each port.
 
 Stage 1: `amdpcn.sys` with QEMU `pcnet`, or `dc21x4.sys` with `tulip`, in head E, as OrigiNT tests them (neither run).
 Onboard network is new work in a later stage: an IOC3 Ethernet NDIS miniport (`ioc3net.sys`, built and run on the Origin 200) for
-the XBridge family, and for the PIC family a BCM5701 NDIS 3.0 miniport, proposed name `b57nt4.sys`, built as `seeq8003` and
+the XBridge family, and for the PIC family a BCM5701 NDIS 3.0 miniport, `bcm570x.sys`, built as `seeq8003` and
 `ioc3net` are. The part on the IO9 is `14e4:1645` at PCI revision `0x15` (chip id `0x0105`, config `0x68` bits 31:16), on pin 3, in the captured
 Origin 350 and Tezro listings (**established**); the model reports revision `0x00`. Its sources, in the owner's order: `chips`
 `devices/bcm5701` (reviewed, `5577ffe4`), which now holds what RE-8 asked for, then OpenBSD's `bge(4)`, BSD-licensed, as the skeleton; Linux's `tg3` for facts, Broadcom's programmer's
@@ -627,10 +629,10 @@ host against the recording backend, and the driver holds only the NT glue, as in
 
 | Driver | Drives | NT port | First source after our reverse-engineering repositories | Milestone |
 |---|---|---|---|---|
-| `ql12160.sys` | ISP12160, both channels | ScsiPort miniport over a `qlisp` chip crate | OpenBSD `qlw(4)`, NetBSD `isp(4)`; QLogic's public firmware | 8, 7 |
+| `ql12160.sys` | ISP12160, both channels | ScsiPort miniport over a `qlogic-isp` chip crate | OpenBSD `qlw(4)`, NetBSD `isp(4)`; QLogic's public firmware | 8, 7 |
 | `ioc4kbd.sys` | IOC4 keyboard and mouse | keyboard and mouse port driver on `ps2port` | OpenBSD's `iof(4)` and its `iockbc`; the IOC3 driver | 11 |
 | `ioc4ser.sys` | IOC4 UARTs 1 to 3 | serial port driver | the `ioc3ser` driver; OpenBSD's `com_iof`; SGI's Linux for the IOC4's pins | 11 |
-| `b57nt4.sys` | BCM5701 | NDIS 3.0 miniport over a `bcm5701` chip crate | OpenBSD `bge(4)`; Broadcom's programmer's reference | 12 |
+| `bcm570x.sys` | BCM5701 | NDIS 3.0 miniport over a `bcm570x` chip crate | OpenBSD `bge(4)`; Broadcom's programmer's reference | 12 |
 
 OpenBSD does drive the IOC4 (`iof(4)`: the four 16550 ports, the PS/2 controller and the clock), and has no driver for its ATA channel, serial ring DMA, GPIO pins or external
 interrupt; NetBSD has no IOC4 driver (chips `devices/ioc4/openbsd.md`; the earlier "no OpenBSD driver" statement was half wrong). The IOC4's ATA channel has no driver here: no NT driver exists on the CD (`atapi.sys` is a PC IDE miniport), the model does
@@ -662,7 +664,7 @@ The devarc board files and their checks are `devarc/src/board/ip35.rs` (placehol
 The stock IP35 PROM runs to its menu and boots a big-endian shim from a volume header, as OrigiNT section 6.2 describes. The shim
 reflashes a dual-order boot block and our little-endian entry (clearing bit 15 of the mode word at `+0x64`) and cold-resets; the
 hardware's replay of the word is inferred, and `setmodebits` is the observed precedent for the write. This keeps the PROM's memory,
-bridge and PCI set-up. It needs no emulator property once QEMU models the replay (held an earlier change), and the model must stop overwriting
+bridge and PCI set-up. It needs no emulator property now that QEMU models the replay (an earlier change, landed as `9da262fdc5c`), and the model must stop overwriting
 bytes `0x60` to `0xaf` (RE-7). The harness restart of the CPUs at a RAM entry (Q1) is the proving path. Design: [chain-load](chain-load.md).
 
 ### 6.3 Later: the PROM clone
@@ -697,7 +699,7 @@ tool. What the stage does on an Origin 350, Onyx 350 or Tezro, in order:
    BARs from the window allocator, the IOC4's bring-up and polled UART 0 as console. The stage maps the widgets with the one even-odd
    pair of section 3.3.
 4. **Disks.** Probe head 0's ISP12160 (both channels, targets 0 to 15) and any ISP1040 option card in a head 1 device, with
-   the `qlisp` crate; INQUIRY and READ CAPACITY as the Origin 300's stage does. The tree gets one adapter node per channel; whether
+   the `qlogic-isp` crate; INQUIRY and READ CAPACITY as the Origin 300's stage does. The tree gets one adapter node per channel; whether
    NT's `scsi(n)` numbering wants a node per channel is checked at milestone 7 (**unverified**).
 5. **Tree and hand-off.** The ARC system node carries the platform block (next version, section 4.9), the `PCI` bus nodes
    scsiport looks for (one per head, in NT's bus numbering), the IOC4's serial port and the memory descriptors. The ARC
@@ -728,7 +730,7 @@ Each item is a QEMU change with its own manual page edits and qtests. Ratings ar
 | Q11 | The PIC's per-pin interrupt destination read as the vector in bits 55:48 and the address in 47:0, not the level in 63:48 | what IRIX, SGI's Linux 2.4 and 5.3 all write | established as the writers' behaviour; a model bug to fix |
 
 Q1 and Q2 have landed (QEMU `d48d8dabc8b`, an earlier change and 2430) and Q4's card placement on the Origin 300 is accepted; its slot
-interrupts are held an earlier change. QEMU leads: none of these lands in shoji. The emulator change for the XBridge was the first
+interrupts are an earlier change, landed as `2b494d60f2a`. QEMU leads: none of these lands in shoji. The emulator change for the XBridge was the first
 dependency of stage 1, as the Bridge change was for OrigiNT; Q5 and Q7 are the first dependencies of stage 3.
 
 ### 7.1 What the PIC model must show
@@ -773,7 +775,7 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | 9 | 4 | Origin 3000 | milestones 2, 3 and 5 repeat on a one-node `origin3000` composition with the I-brick's XBridge; the HAL derives the Bedrock's widget and reports it | L1, L3 |
 | 10 | 5 | Second CPU | OrigiNT milestone 10 on `origin300` with two CPUs: `KeNumberProcessors` 2, IPIs, TLB shootdown, both CPUs ticking, disk test under load | L3 |
 | 11 | 3 | IOC4 keys and serial | `ioc4kbd` delivers keyboard scancodes typed into QEMU's IOC4 PS/2 to NT's keyboard class, on either controller port, and a mouse report; `ioc4ser` moves a 4 KiB pattern both ways at 9600 and 115200 baud on each of COM ports for IOC4 ports 1 to 3, with the HAL console still on port 0 | L3 |
-| 12 | 3 | BCM5701 and DMA order | `b57nt4.sys` passes ten of ten ICMP echoes each way through the user-mode network backend; the disk and network smoke tests run together under load with every swapper clear; a run with Device bit 19 set on the BCM5701's slot is shown to fail, so rule R's DMA half is tested both ways | L3 |
+| 12 | 3 | BCM5701 and DMA order | `bcm570x.sys` passes ten of ten ICMP echoes each way through the user-mode network backend; the disk and network smoke tests run together under load with every swapper clear; a run with Device bit 19 set on the BCM5701's slot is shown to fail, so rule R's DMA half is tested both ways | L3 |
 | 13 | 3 | Tezro, two PICs | `tezro-ip53` with PICs at widgets 11 and 15: the stage finds both, the HAL maps them with one wired pair, an option card in a widget 11 head is found, interrupts arrive from both PICs, and the TI bridge at head 0 device 2 is reported and left unscanned | L1, L3 |
 
 
@@ -785,7 +787,7 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | 2 | PIC little-endian lanes, configuration cycles and DMA | inferred (rule R, section 2.3); 64-bit phases and sub-word configuration unknown | stage 3 rests on an approximation | a PIC specification; the SN2 PROM's clear of bit 9, the IP35 PROM's set of it and SGI's Linux are read and give rule R, not a measurement (RE-1 and RE-2 are answered; the answer is that nothing more can be read) |
 | 3 | XBridge configuration cycles and register offsets for a little-endian system (X4, X6), and 64-bit slot DMA (X5) | unknown / inferred | config reads, HAL init, head E DMA | read Tables 117, 120 to 123 and 128 to 132 as images; milestone 4 |
 | 4 | The generic kernel path on R14000 and R16000: FrameMask on silicon, the exception-table slot, `lw` sign extension in `KeFillEntryTb` | unknown | wrong physical addresses or a mishandled exception | milestone 3; R14000 or R16000 documentation |
-| 5 | Whether head E accepts option cards in the model | observed: accepted (ip35 notebook); the interrupts are held an earlier change | none for stage 1 | Q4 |
+| 5 | Whether head E accepts option cards in the model | observed: accepted (ip35 notebook); the interrupts are an earlier change, landed as `2b494d60f2a` | none for stage 1 | Q4 |
 | 6 | NT 4.0 MIPS above 512 MiB of RAM | unknown | IP53 machines use half their bank 0 | a test describing bank 1 at 1 GiB |
 | 7 | ISP12160 microcode for hardware: QLogic's public image (10.04.42) is a later build than IRIX's and has not run on an IO9's chip | settled by the owner (decision 3); that it runs on silicon is expected, not observed | the miniport works on the model whatever the image; on hardware only if the public build runs | a run on an Origin 350; the licence notice carried with the driver |
 | 8 | Bedrock entry widget on a real Origin 350 | unknown | interrupts and DMA aimed at the wrong widget on hardware | a published Origin 350 PROM trace or inventory |
@@ -806,8 +808,8 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | HAL: exports, IRQL tables, clock ISR, caches, DMA adapter, window allocator, IOC3 UART and RTC, restart block SMP | yes | refill extension gains the generic-template word list; interrupt sources; restart register | FrameMask and TLB count writes; IOC4 demultiplexer, UART and RTC base |
 | `originfb.sys`, IOC3 keyboard driver | yes | keyboard driver gains an IOC4 chip backend in `ps2port` | |
 | devarc ARC core | yes | | none: the NT ARC stage replaced the board layer (section 6.1) |
-| NT ARC stage (`ntarc` `ip35`) | the ARC calls, ECOFF loader, FAT and ISO readers | the Origin 300 constants become a board table | the PIC rows: IOC4 console, PIC bring-up, ISP12160 probe; the `qlisp` chip crate shared with the miniport |
-| Drivers | | | `ql12160.sys`; `ioc4kbd.sys`, `ioc4ser.sys`; later IOC3 Ethernet (also wanted by OrigiNT) and `b57nt4.sys` (section 5.6); all proposed names |
+| NT ARC stage (`ntarc` `ip35`) | the ARC calls, ECOFF loader, FAT and ISO readers | the Origin 300 constants become a board table | the PIC rows: IOC4 console, PIC bring-up, ISP12160 probe; the `qlogic-isp` chip crate shared with the miniport |
+| Drivers | | | `ql12160.sys`; `ioc4kbd.sys`, `ioc4ser.sys`; later IOC3 Ethernet (also wanted by OrigiNT) and `bcm570x.sys` (section 5.6); names settled by the owner |
 | QEMU | Bridge change as the pattern | restart properties extended (Q1, landed) | XBridge and PIC little-endian modes (Q2, Q5); IOC4 lanes (Q7); option slots (Q4); the BCM5701's revision and a bridge model (Q8, Q9) |
 
 ## 11. Sources and exposure
@@ -863,12 +865,13 @@ RE-10, RE-14) and `348a7751` (RE-1). USB, which was not asked, is `0b4d0baf`.
 
 ## 13. Decisions
 
-Naming goes to the owner always. The owner settled four decisions on 2026-11-25, recorded first; the rest are leans, and none is applied to anything but this text.
+Naming goes to the owner always. The owner settled four decisions on 2026-11-25 and the names (item 2) on 2026-11-26, recorded first; the rest are leans, and none is applied to anything but this text.
 
 **Settled.**
 
 1. **Build stage 3 on rule R, as an approximation, now,** with the reverse engineering that could confirm it as soon as possible. The PIC machines are emulator-only (as Octane's alias is, ruling 15) until
    RE-1 and RE-2 or a specification change the rating. Their little-endian behaviour stays **inferred** and the model's version of it is labelled an **approximation** on the QEMU page.
+2. **Names.** Crates: `pic`, `qlogic-isp` (module `qlogic_isp`) and `bcm570x`, beside `ioc4`. Drivers: `ql12160.sys`, `bcm570x.sys`, `ioc4kbd.sys` and `ioc4ser.sys`. The USB host driver stays `usbohci.sys`. The platform identifier (`SGI-IP35` plus a board id) is the one name still a proposal.
 3. **ISP12160 microcode: ship QLogic's public firmware, not IRIX's.** The BSD-3-licensed 12160 image from `linux-firmware` (`qlogic/12160.bin`, version 10.04.42), with its licence notice reproduced in the driver's documentation (section 5.1). IRIX's image is not
    used and not copied from the user's media for this part.
 6. **PCI-X.** Conventional PCI first, with the HAL reading widget status bit 33 of each head and refusing DMA it cannot place (section 3.3).
@@ -876,7 +879,6 @@ Naming goes to the owner always. The owner settled four decisions on 2026-11-25,
 
 **Open, with leans.**
 
-2. **Names.** All are proposals. Crates: `pic`, `qlisp`, `bcm5701` (with `ioc4`). Drivers: `ql12160.sys`, `b57nt4.sys`, `ioc4kbd.sys` and `ioc4ser.sys`. Platform identifier: `SGI-IP35` plus a board id.
 4. **Order within stage 3.** Origin 350 and one-processor Tezro first, the two-PIC Tezro last, the Onyx 350 following the Origin 350.
 5. **Does the IOC4's ATA channel stay out?** It needs a driver that does not exist on the CD, a model that does not implement
    it and the IOC4's descriptor DMA, whose byte order is the least settled. Lean: out, until a disk or DVD on that channel

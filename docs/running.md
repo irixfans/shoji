@@ -10,18 +10,18 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Machine | Checks | Emulator | Firmware path | Result |
 |---|---|---|---|---|
 | Indy (IP24) | `indy-desktop`, `indy-restart` | iris, branch `spike/indy-prom-hook` | the stock PROM with a hook, then the ARC stage (the target route, built) | logon and desktop; a restart keeps a boot variable |
-| O2 (IP32) | `o2-desktop`; `o2-prom-desktop` | QEMU O2 branches, `738ace99c6e` or later | `o2-desktop`: the ARC stage at reset (proving path). `o2-prom-desktop`: the little-endian PROM rebuild with the layer inside (the target route, R5000 only) | logon and desktop |
-| Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage, at reset (proving path). Target: the stock PROM plus the chain loader (`origin200-prom-desktop`, landing) | logon and desktop, one and two processors |
+| O2 (IP32) | `o2-prom-desktop`, `o2-r10000-prom-desktop` (primary); `o2-desktop` | QEMU O2 branches, `sgi-origami-o2-unified-20261122` | `o2-prom-desktop`: the little-endian PROM rebuild with the layer inside, on a module whose mode PROM selects little-endian (the primary route, R5000 and R10000). `o2-desktop`: the ARC stage at reset (proving path, retiring) | logon, desktop, System Properties and winmsd |
+| Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc, or the ARC stage, at reset (proving path). Through the stock PROM and the chain loader: `origin200-prom-desktop`, `origin200-mp-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop, one and two processors |
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
-| Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage at reset only (proving path); target as the Origin 200 | logon and desktop on a RAD4-KM in the XIO PCI carrier |
-| Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same | logon and desktop, two processors, the same display |
-| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen; an earlier change on it for the Cad Duo) | the ARC stage at reset (proving path); target: the stock PROM plus the chain loader (`origin300-prom-desktop`, landing) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
+| Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | the ARC stage at reset (proving path). Through the stock PROM, the base I/O PROM and the chain loader: `origin2000-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop on a RAD4-KM in the XIO PCI carrier |
+| Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same; through the stock PROM, the base I/O PROM and the chain loader with node count 2: `origin2000-mp2-prom-desktop` (built, [chain-load](designs/chain-load.md#36-two-processors-and-two-nodes)) | logon and desktop, two processors, the same display |
+| Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen; an earlier change on it for the Cad Duo) | the ARC stage at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
 | Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | the ARC stage at reset (proving path); target: a little-endian module and PROM rebuild, not started | logon and desktop, one processor |
 
 Firmware order (owner direction 2026-11-26, [replan section 4](plans/replan.md#4-firmware-the-authentic-route-per-machine)): the target on each
 machine is the route that uses its real hardware mechanism, and the checks that name a stock PROM (`*-prom-desktop`, [chain-load](designs/chain-load.md))
 are landing. The reset-vector boots in this table are the current proving path, kept green until the target check replaces each and then retired.
-The `*-prom-desktop` names are placeholders until those checks land; only `o2-prom-desktop` exists today.
+`origin200-prom-desktop`, `origin200-mp-prom-desktop`, `origin2000-prom-desktop`, `origin2000-mp2-prom-desktop`, `origin300-prom-desktop`, `o2-prom-desktop` and `o2-r10000-prom-desktop` exist; the other `*-prom-desktop` names are placeholders until those checks land.
 
 `origin300-stop7b` is the Origin 300 check that expects a kernel stop with `ql10wnt` switched off. `o2-ntdll` runs the O2
 under devarc up to its missing display driver, the step before `o2-desktop`.
@@ -80,33 +80,44 @@ Proof: the [Indy notebook](notebooks/windy.md), 2026-11-24. Screenshots: [deskto
 
 ## O2 (IP32)
 
-The check is `o2-desktop`, which needs `STAGE=ntarc`. `QEMU_O2` names the `qemu-system-mips64` binary built from the O2
-branches, `sgi-origami-o2-unified-20261122` at `738ace99c6e` or later.
+The primary check is `o2-prom-desktop`. It boots the little-endian rebuild of SGI's PROM 4.18 with the NT ARC layer as a segment of
+its image, on QEMU's R5000 module, and ends logged on with System Properties and winmsd open: the PROM starts, waits five seconds for
+Esc, offers the boot to the layer, which reads the Jazz-made disk through the PROM's own SCSI layer and runs `osloader`. There is no
+separate ARC stage. `QEMU_O2` names the `qemu-system-mips64` binary built from the O2 branches, `sgi-origami-o2-unified-20261122`;
+`PROM_UNPACK` is promkit's unpack of SGI's PROM 4.18 (`promkit unpack ip32prom.image --out DIR`, sha256 `11230c35...`), whose bitmaps the
+rebuilt PROM's graphical console copies at build time.
 
-The firmware here is the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)), the current proving path. The flash image is ours.
-It runs little-endian from reset, because QEMU's CPU is set `big-endian=off` (the model of a little-endian CPU module), and the stage writes
-NT's boot variables into the PROM's environment segment in the boot flash. The stock PROM is not used. The target route is the check
-`o2-prom-desktop`: the little-endian rebuild of SGI's PROM with the layer inside it, which reaches the desktop on the R5000 module
-([notebook](notebooks/prom.md)) and not yet on the R10000.
+```sh
+QEMU_O2=/path/to/qemu-system-mips64 PROM_UNPACK=... WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-prom-desktop
+```
 
-The disk is the Jazz-made install on the first AIC-7880, read by the stock `aic78xx.sys`. The display is `gbe.sys` and the
-keyboard `macekbd.sys`. The stage's AIC-7880 driver builds with `aic-fifo-first`, because QEMU's model refuses the stock
-command phase.
+**Byte order is a module variant, not a flip.** The shipped O2 is big-endian and SGI's PROMs are big-endian code, so the target is a
+CPU module whose mode PROM stream says little-endian (R5000 stream bit 8 clear; the sdz-mods mode-PROM emulator is the public example of such
+a module). QEMU models that module as a launch property, `-cpu R5000,...,big-endian=off`, applied before the first instruction and
+never touched again: no monitor command, no `x-` switch, no restart hack on this route (`devarc/run-qemu.py` sets byte order by monitor only for the
+Origin and Octane boards; its O2 cold-reset stand-in is for the HAL's own reset line, which this check does not reach). That the byte order of an
+R5000-family CPU comes from the module's stream and nothing software can change is established for the processor (VR5000 manual) and unknown for the O2
+module's wiring; that this module variant exists on the owner's module is inferred. What a little-endian CPU gets from CRIME, MACE and
+GBE is unknown, and the model's byte-address view of them is an approximation (see [authentic-firmware](designs/authentic-firmware.md), section 3.2).
+
+The disk is the Jazz-made install on the first AIC-7880, read through the PROM's SCSI layer and by the stock `aic78xx.sys` under NT. The display is
+`gbe.sys` and the keyboard `macekbd.sys`. Both modules reach the desktop: `o2-prom-desktop` on the R5000 and `o2-r10000-prom-desktop` on the R10000 (the same command with the other check name; its byte order is mode word bit 15, established for the CPU and CRIME 1.5).
+The R10000 failed until the O2 HAL told the kernel 64 TLB entries and kept its page-flush window wired ([notebook](notebooks/windo2.md), 2026-11-26).
+
+Proof: the [O2 notebook](notebooks/windo2.md), 2026-11-26, with screenshots and the boot log.
+
+`o2-desktop` is the proving path: the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)) at the reset vector, which does the PROM's
+CRIME, MACE, AIC-7880 and GBE set-up itself. It needs `STAGE=ntarc` and stays green until the PROM route covers what it does, then retires.
 
 ```sh
 STAGE=ntarc QEMU_O2=/path/to/qemu-system-mips64 WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-desktop
 ```
 
-It works: the logon dialog and the desktop, in four runs of about 520 seconds each, on a host at a load average of about
-230.
-
-Not shown: a run on a quiet host; the CD path (`setupldr`), since no CD was on the bus; the stage's AIC-7880 start (SCSI
-ID 7, no SEEPROM, a 32 ms selection timeout), which the ARC stage README rates as an approximation; anything on hardware.
-
-Proof: the [O2 notebook](notebooks/windo2.md), 2026-11-24. Screenshots:
-[logon dialog](notebooks/windo2/o2-desktop-ntarc-logon-dialog.png),
-[desktop](notebooks/windo2/o2-desktop-ntarc-desktop.png). Boot log:
-[o2-desktop-ntarc.boot.txt](notebooks/windo2/o2-desktop-ntarc.boot.txt).
+It works: the logon dialog and the desktop, in four runs of about 520 seconds each, on a host at a load average of about 230. Not shown for it:
+a run on a quiet host; the CD path (`setupldr`), since no CD was on the bus; the stage's AIC-7880 start (SCSI ID 7, no SEEPROM, a 32 ms
+selection timeout), which the ARC stage README rates as an approximation; anything on hardware. Proof: the [O2 notebook](notebooks/windo2.md),
+2026-11-24 ([logon dialog](notebooks/windo2/o2-desktop-ntarc-logon-dialog.png), [desktop](notebooks/windo2/o2-desktop-ntarc-desktop.png),
+[boot log](notebooks/windo2/o2-desktop-ntarc.boot.txt)).
 
 ## Origin 200 (IP27)
 

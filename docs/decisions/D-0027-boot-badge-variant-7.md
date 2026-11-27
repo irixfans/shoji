@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25 (plaque chosen), 2026-11-26 (variant 7)
 - Decided by: owner, 2026-11-26
-- Status: in force for the design; nothing is built
+- Status: in force; built into the O2 PROM rebuild behind the `boot-art` feature (the Indy rebuild has the switch, off)
 
 ## Context
 

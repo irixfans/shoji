@@ -1,7 +1,9 @@
 # Boot-screen art for the rebuilt PROMs: options
 
-Status: options only. Option A (the plaque) was picked, and the owner chose badge variant 7 on 2026-11-26 ([D-0027](../decisions/D-0027-boot-badge-variant-7.md)); see [Badge variants](#badge-variants-for-option-a). No PROM code is written and nothing here is named; the on-screen
-text ("Custom PROM") is a placeholder until the owner names the work. The three options are
+Status: option A was picked and its badge redone; the owner chose badge 7 (chrome capitals) of the
+[badge variants](#badge-variants-for-option-a) on 2026-11-26 ([D-0027](../decisions/D-0027-boot-badge-variant-7.md)). It is built into the O2 PROM rebuild behind the `boot-art` cargo
+feature, see [Built: badge 7 on the O2](#built-badge-7-on-the-o2). The other options and badges are mockups only, and
+nothing here is named; the on-screen text ("Custom PROM") in them is a placeholder until the owner names the work. The three options are
 mockups drawn over real screendumps of the rebuilt O2 PROM's graphical console
 ([menu](../notebooks/prom/o2-menu-rebuilt.png), and the
 [start-up dialog](../notebooks/prom/o2-prom-starting-up-20261123.png), which was captured from the
@@ -149,6 +151,26 @@ adds two blue-greys to the stock greys.
 Not checked: any of this on the PROM itself, fill and blit time, the 1,024 by 768 layout, and whether the
 slogan in variant 5 is wanted at all (it is the only text in the set that makes a claim).
 
+## Built: badge 7 on the O2
+
+`windo2/prom/firmware` draws the chrome "SHOJI" badge when built with the `boot-art` feature (`nt-arc` turns it on, so the
+little-endian ARC image has it; the stock-comparison builds do not, and their firmware segment is byte for byte what it was).
+
+- **Hook**: the end of the logo branch of `gui_toolkit_fn_048a10` (0x81048a10), after "WELCOME TO", so it sits under every window drawn later and
+  appears wherever the stock logo does. The badge's top left is 44 pixels below the "WELCOME TO" text's y and at its x (150, from y = 868 at 1,280 by 1,024). It is skipped on a screen
+  where it would not fit.
+- **Primitives**: fills only. The art is three one-bit masks (the word, the swoosh, the tag) in the logo's run-length row format, upright; the
+  italic is a shift of each row in the drawing code (the same mask is drawn five times for the black outline and once at an offset for the violet
+  shadow, so shadow and outline cost no data), and the chrome face is six row bands. 978 bytes in the data chunk, three new palette entries (11 to 13)
+  set after the logo's. The code is one small module, `boot_art.rs`; the stock-comparison build has none of it.
+- **Generated**: `render.py --art` writes `boot_art_data.rs` from the mockup's masks, with a hash of the badge drawn on a canvas that a host unit test checks
+  the firmware's drawing code against; `render.py --verify SHOT` compares a console=g screendump with the mockup image.
+  Both are checked in together; change the badge by running the generator, not by editing the data.
+- **Serial**: the text menu prints `SHOJI powered` above "System Maintenance Menu", behind the same feature.
+- **Differences from the mockup**: the mockup shears with an image transform and the PROM shifts each row, so about 4 percent of the badge's area
+  differs at the edges (632 pixels of the badge's 199 by 95 pixel box in the first screendump). The badge is a pure addition: no pixel the stock menu draws moves.
+- Not done: the 1,024 by 768 layout (the badge is skipped where it does not fit), the start-up dialog capture, the IP27 and IP35 serial line.
+
 ## Option B: lattice
 
 ![B, menu](prom-boot-art/b-lattice-menu.png)
@@ -241,5 +263,8 @@ image, and add the art build's own screendump as a new reference. The switch's n
 uv run --script docs/designs/prom-boot-art/render.py OUTDIR
 ```
 
+The build switch is named `boot-art`; the name is the owner's to change.
+
 From the repository root. It reads the two captures under `docs/notebooks/prom/`, needs the DejaVu fonts at
 `/usr/share/fonts/truetype/dejavu/`, and writes the eight images (and `stats.json`, the counts quoted above) and, under `OUTDIR/badges/`, the badge variants' menu images, 4x crops, overview sheet and their own `stats.json`.
+`render.py --art FILE` writes the built badge's data (see above) and `render.py --verify SCREENDUMP` checks a PROM screendump against the mockup.

@@ -1,0 +1,23 @@
+# IP27 CPU PROM 6.156, work package al: the decompressor's helpers and the program loader of slice 6 (flash 0x29ef4, 0x2a0f4, 0x2a144, 0x2a614, 0x2a674, 0x2a718, 0x39508, 0x3952c, 0x3a5ac, 0x3a60c)
+
+Written from the shipped 6.156 payload (sha256 of the container `0dbd5d5f...`) and the slice 6 stock request trace as for [package aa](spec-ip27prom-aa.md), whose grades it uses. The PROM loads the base I/O PROM's program from a compressed
+segment: 0x2a718 sets up the decompressor's state in the PROM's data (gp-32504: the output cursor at +28712, the byte count at +28704, the input pointer at +28688, the buffered count at +28728, the buffer at +28720, the output callback at +28760
+and the total at +28768) and calls the inflate routine 0x2a220, whose output goes through the byte routines 0x326d0 and 0x326e8 and the flush 0x29ef4. Offsets from the global pointer name a slot that holds a pointer.
+
+| Address | Behaviour | Grade |
+|---|---|---|
+| 0x29ef4 | The output flush. With bytes buffered (the count at +28728) runs the checksum 0x2a144 over them, passes each to the callback at +28760, adds the count to the total at +28768 and empties the buffer. Nothing when the buffer is empty | inferred |
+| 0x2a0f4 | The decompression loop. Clears the words at +28772, +28776 and +28728, then runs 0x29f70 (which writes a word through its argument) until it answers non-zero, which is the result, or leaves the word non-zero, when it flushes (0x29ef4) and gives 0 | inferred |
+| 0x2a144 | `(buf, len)`: the CRC-32 (reflected, the PROM's table at gp-32536 plus 0x50000 plus 28776) of `len` bytes folded into the running value at +30176 of gp-32496. A null `buf` resets it to all ones. Gives its complement | inferred |
+| 0x2a614 | `(nasid)`: the number the variable `XboxNasid` holds for the node (0x58b60 with default "-1", read by 0x55590), as a signed halfword | inferred |
+| 0x2a674 | `(rec, idx, addr, a3, a4)`: a segment's entry point. With `addr` zero it is the doubleword at +160 of the record's 128-byte entry `idx`, which must lie from +168 to +168 plus +176, or "Segment entry point out of range!" is printed and the answer is -1. Prints "Jumping to entry point 0x%lx" and calls 0x45f8 on it with `a3`, `a4` and the arguments 0 and 6. Gives 0 | inferred |
+| 0x2a718 | `(rec, idx, src, dst, a4, a5)`: loads entry `idx`. `src` defaults to `rec` plus the doubleword at +152 and `dst` to the one at +168. The low three bits of the doubleword at +144 are the method: 0 copies +176 bytes rounded up to eight (0x549dc), 3 sets the decompressor's cursor, count and input and runs 0x2a220 (with the PROM's two byte routines, `a4` and `a5` as a 32-bit value), printing "Decompress failed: %s" with 0x2a1a8's text and giving -1 on a negative answer, and another prints "Unknown compression method: %d" with it and gives -1. The checksum (0x2a840 over +176 bytes of the result) must equal the doubleword at +192, or "Checksum mismatch" and the expected and actual values are printed and the answer is -1. Gives 0 | inferred |
+| 0x39508 | `(nasid)`: 0x55030 on the variable `XboxNasid`; gives its answer | inferred |
+| 0x3952c | `(rec)`: -1 for a null record or when 0x50320 finds no board (kind 2) for it. Otherwise byte +24 of the board, or the halfword at +32 of `rec` when bit 0 of the board's byte +2 is set | inferred |
+| 0x3a5ac | `(rec, v)`: stores `v` as a halfword at +32 and, for each of the `rec` byte +23 words from +36, at +34 of the address in the node's range the word forms (as 0x3bb8c in [package ak](spec-ip27prom-ak.md)) | inferred |
+| 0x3a60c | `(rec, v)`: stores `v` as a halfword at +32 and puts it in bits 63:32 of the doublewords at +16, +8 and +0, whose other bits are kept under the mask at gp-30304 (`0xffffff00ffffffff`) | inferred |
+
+The stock run executes all ten (executed.d/s6.txt) without RAM stores in its trace, so which paths it takes is not recorded. The harness (`scenarios_al.py`; 8, 12, 30, 8, 20, 50, 3, 12, 12 and 6 seeded scenarios) compares both builds. The data the routines read lies in the flash window,
+which the model reads as the image, so the scenarios patch it in (the patch helper now extends the image when the offset is past its end). Frames are SGI's for six of the ten (0x29ef4 32, 0x2a144 none, 0x2a718 32, 0x39508 16, 0x3a5ac and 0x3a60c none).
+The other four are larger: 0x2a0f4 32 bytes against 16, 0x2a614 48 against 32, 0x2a674 48 against 32 and 0x3952c 32 against 16, because the compiler keeps a value in one more callee-saved register. A callee that reads a stack word nobody wrote would see another one;
+the harness stubs the callees and cannot show it. Seven of the ten overflow their ranges by a few bytes and run as overflow functions.

@@ -17,8 +17,8 @@ a result of the iris model.
 | Piece | Where | State |
 |---|---|---|
 | `prom_patch` option (`--prom-patch`), hash-pinned | iris `spike/indy-prom-hook` (`src/dev/prom_patch.rs`) | built, 6 unit tests |
-| The hook and its patch file | `devarc/stub/src/hook.rs`, `devarc/stub/mkpatch.sh` | built, 5 host tests under Unicorn (`devarc/stub/test_hook.py`, run by `tools/build check`) |
-| Big-endian stub and layer | `devarc/stub/src/stub.rs`, `devarc/src/board/ip22.rs` | devarc: development only, replaced by D |
+| The hook and its patch file | `chainload/ip22/src/hook.rs`, `chainload/ip22/mkpatch.sh` | built, 5 host tests under Unicorn (`chainload/ip22/test_hook.py`, run by `tools/build check`) |
+| Big-endian stub and layer | `chainload/ip22/src/stub.rs` (on the shared [chainload crate](../../crates/chainload/README.md)), `devarc/src/board/ip22.rs` | devarc: development only, replaced by D |
 
 The option takes a file of `offset word` lines headed by `prom-blake3 <hash>`. iris refuses any PROM image
 that hashes differently, before storing a word, so a patch cannot land on the wrong PROM. The patch for the
@@ -98,7 +98,7 @@ Observed in iris `spike/indy-prom-hook` (`10b8fad0f`), one boot of `STAGE=ntarc 
 
 | # | Point | State |
 |---|---|---|
-| 1 | A first stage under the stock PROM | done: `devarc/stub` built with its `ntarc` feature stages the layer and the environment seed `ntenv`, with no RAM disk |
+| 1 | A first stage under the stock PROM | done: `chainload/ip22` built with its `ntarc` feature stages the layer and the environment seed `ntenv`, with no RAM disk |
 | 2 | The entry contract | done: the layer is the hook's entry, its stack, Status and exception handlers as the note says; it initialises caches and the TLB itself |
 | 3 | The ARC call set | done and unit-tested on the host (`crates/ntarc`); `setupldr` and the CD path are tested only against the NT CD's file system, not run |
 | 4 | A disk path of its own | done: targets are probed with the WD33C93A and read through the HPC3's DMA channel, by the controller code the NT miniport uses, 512-byte sectors; a CD at id 4 is not exercised |

@@ -5,6 +5,7 @@
 """Draw the three boot-art options over real screendumps of the rebuilt O2 PROM.
 
 Run from the repository root:  uv run --script docs/designs/prom-boot-art/render.py OUTDIR
+Also:  render.py --art FILE   (the built badge's data for the O2 PROM)   render.py --verify SCREENDUMP
 
 The screendumps are re-indexed with the PROM's own 256-entry colour map (reconstructed from
 gfx_terminal.rs), so every mockup is an 8-bit image and every new colour takes a free entry.
@@ -704,6 +705,182 @@ def make_badges(out):
     print(json.dumps(stats, indent=1))
 
 
+# =====================================================================================================
+# The chosen badge (7) as the PROM draws it: upright one-bit masks in the logo's run-length rows, the
+# italic as a per-row shift, the outline as shifted draws of the same rows with each run widened, the
+# chrome face as row bands. `art()` is the single source of the masks and placements; `--art FILE` writes
+# them as the firmware's data (windo2/prom/firmware/src/boot_art_data.rs), `--verify SHOT` compares a
+# console=g screendump of the PROM with the mockup.  Coordinates here are the toolkit's (y up).
+# =====================================================================================================
+SHOJI_SHEAR, TAG_SHEAR = 51, 56      # 256ths: 0.20 and 0.22
+CANVAS = (256, 160)                  # the unit test's canvas, and the text origin it draws at
+TEXT_ORIGIN = (10, 150)
+BADGE_COLOURS = [(170, 196, 235), (90, 110, 160), (112, 208, 212)]   # palette entries 11 to 13
+SKY, SKY_D, SWOOSH_C = 11, 12, 13
+# the badge's top-left is this far from the "WELCOME TO" text's origin (the plaque's slot in the mockups)
+ANCHOR_DX, ANCHOR_DY = 0, -44
+
+
+def row_shift(i, rows, k):
+    return ((rows - 1 - i) * k + 128) >> 8
+
+
+def mask_rows(m):
+    """Rows of a PIL mask as lists of bools."""
+    px = m.load()
+    return [[px[x, y] > 0 for x in range(m.width)] for y in range(m.height)]
+
+
+def rle_row(bits):
+    """One row in the logo's format: alternating gap and run lengths, a byte each, summing to the width."""
+    out, run, i = [], False, 0
+    while i < len(bits):
+        j = i
+        while j < len(bits) and bits[j] == run:
+            j += 1
+        assert j - i < 256, "a run of 256 or more needs a split"
+        out.append(j - i)
+        i, run = j, not run
+    return out
+
+
+def sheared_extent(rows, k):
+    """(left, width) of the sheared mask: the leftmost and rightmost inked column over all rows."""
+    lo = min(row_shift(i, len(rows), k) + r.index(True) for i, r in enumerate(rows) if True in r)
+    hi = max(row_shift(i, len(rows), k) + len(r) - r[::-1].index(True) for i, r in enumerate(rows) if True in r)
+    return lo, hi - lo
+
+
+def swoosh_mask(w):
+    return shape(w, 28, lambda dr, w, h: dr.polygon([(0, 22), (w * 35 // 100, 18), (w * 7 // 10, 10), (w - 1, 0), (w * 72 // 100, 16), (w * 35 // 100, 26), (0, 22)], fill=255))
+
+
+def art():
+    """The badge's masks (rows of bools, shear, left, offset from the badge's top-left) and the face bands."""
+    word, _ = mask_text("SHOJI", 54, track=1, shear=0, heavy=1)
+    tag, _ = mask_text("powered", 20, track=0, shear=0)
+    wr, tr = mask_rows(word), mask_rows(tag)
+    wl, ww = sheared_extent(wr, SHOJI_SHEAR)
+    tl, tw = sheared_extent(tr, TAG_SHEAR)
+    sr = mask_rows(swoosh_mask(ww))
+    n = len(wr)
+    bands = [(n * 2 // 10, WHITE), (n * 2 // 10, SKY), (n // 10, SKY_D), (n // 12, 0x24), (n * 2 // 10, 0x26), (n, 0x25)]
+    masks = {"word": (wr, SHOJI_SHEAR, wl, 0, 2), "swoosh": (sr, 0, 0, 0, 2 + n - 6),
+             "tag": (tr, TAG_SHEAR, tl, ww - tw - 4, 2 + n + 2)}
+    return masks, bands, (ww + 8, n + 26)
+
+
+def draw_art(fill, colour, x, top):
+    """The PROM's drawing procedure: the same calls the firmware makes, in the same order."""
+    masks, bands, _ = art()
+
+    def passes(name, dx, dy, grow, colours):
+        rows, k, left, ox, oy = masks[name]
+        h = len(rows)
+        for i, bits in enumerate(rows):
+            c = colours(i)
+            colour(c)
+            at = x + ox - left + row_shift(i, h, k) + dx
+            pos = 0
+            for j, ln in enumerate(rle_row(bits)):
+                if j % 2 and ln:
+                    fill(at + pos - grow, top - oy - i + dy, at + pos + ln - 1 + grow, top - oy - i + dy)
+                pos += ln
+
+    def flat(c):
+        return lambda i: c
+
+    def banded(i):
+        r = 0
+        for rows, c in bands:
+            r += rows
+            if i < r:
+                return c
+        return bands[-1][1]
+
+    passes("word", 4, -4, 0, flat(49))
+    for dy in range(-2, 3):
+        passes("word", 0, dy, 2, flat(0))
+    passes("word", 0, 0, 0, banded)
+    passes("swoosh", 0, 0, 0, flat(SWOOSH_C))
+    for dy in range(-1, 2):
+        passes("tag", 0, dy, 1, flat(0))
+    passes("tag", 0, 0, 0, flat(48))
+
+
+def canvas_hash():
+    """FNV-1a over the unit test's canvas (palette indices, rows from y = 0 up) after the badge is drawn on it."""
+    w, h = CANVAS
+    cv = [bytearray(w) for _ in range(h)]
+    cur = [0]
+
+    def colour(c):
+        cur[0] = c
+
+    def fill(x0, y0, x1, y1):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                cv[y][x] = cur[0]
+
+    draw_art(fill, colour, TEXT_ORIGIN[0] + ANCHOR_DX, TEXT_ORIGIN[1] + ANCHOR_DY)
+    hsh = 0x811C9DC5
+    for row in cv:
+        for b in row:
+            hsh = ((hsh ^ b) * 0x01000193) & 0xFFFFFFFF
+    return hsh
+
+
+def write_art(path):
+    masks, bands, (bw, bh) = art()
+    data, offsets = bytearray(), {}
+    data.append(len(bands))
+    for rows, c in bands:
+        data += bytes([rows, c])
+    for name, (rows, k, left, ox, oy) in masks.items():
+        body = bytearray()
+        for bits in rows:
+            body += bytes(rle_row(bits))
+        offsets[name] = len(data)
+        assert len(body) < 65536 and len(rows[0]) < 256 and left < 256 and ox < 256 and oy < 256
+        data += bytes([len(rows[0]), len(rows), k, left, ox, oy, len(body) >> 8, len(body) & 255]) + body
+    lines = ["// Generated by docs/designs/prom-boot-art/render.py --art; do not edit.",
+             "// Layout: band count, (rows, colour) pairs, then per mask: width, rows, shear in 256ths, left, x, y, data length (2), row bytes.",
+             "", "pub const PALETTE: [(u32, u32, u32, u32); 3] = [" + ", ".join(f"({11 + i}, {r}, {g}, {b})" for i, (r, g, b) in enumerate(BADGE_COLOURS)) + "];",
+             f"pub const MASK_WORD: usize = {offsets['word']};", f"pub const MASK_SWOOSH: usize = {offsets['swoosh']};",
+             f"pub const MASK_TAG: usize = {offsets['tag']};", f"pub const WIDTH: i32 = {bw};", f"pub const HEIGHT: i32 = {bh};",
+             f"pub const ANCHOR: (i32, i32) = ({ANCHOR_DX}, {ANCHOR_DY});",
+             f"pub const TEST_CANVAS: (usize, usize) = ({CANVAS[0]}, {CANVAS[1]});", f"pub const TEST_ORIGIN: (i32, i32) = ({TEXT_ORIGIN[0]}, {TEXT_ORIGIN[1]});",
+             f"pub const TEST_HASH: u32 = {canvas_hash()};", "",
+             "// In the data chunk: the read-only chunk has SGI's length and is full.",
+             '#[cfg_attr(target_arch = "mips", unsafe(link_section = ".data.boot_art"))]',
+             f"pub static ART: [u8; {len(data)}] = ["]
+    for i in range(0, len(data), 24):
+        lines.append("    " + ", ".join(f"{b}" for b in data[i:i + 24]) + ",")
+    lines.append("];")
+    Path(path).write_text("\n".join(lines) + "\n")
+    print(f"{len(data)} bytes of art data, badge {bw} by {bh}, test hash {canvas_hash():#010x}")
+
+
+def verify(shot, limit=800):
+    """Compare the badge area of a console=g screendump (PPM or PNG) with the mockup (badges/7-chrome-menu.png).
+
+    A pixel differs when a channel is more than 12 apart (the mockup's background ramp is a step or two
+    off the PROM's). The rest is edge pixels: the mockup shears with an image transform, the PROM shifts each row."""
+    want = Image.open(Path(__file__).parent / "badges" / "7-chrome-menu.png").convert("RGB")
+    got = Image.open(shot).convert("RGB")
+    _, _, (bw, bh) = art()
+    box = (OX - 8, OY - 8, OX + bw + 8, OY + bh + 8)
+    diff = sum(1 for a, b in zip(want.crop(box).getdata(), got.crop(box).getdata()) if max(abs(p - q) for p, q in zip(a, b)) > 12)
+    print(f"badge area {box}: {diff} pixels differ from the mockup (limit {limit})")
+    got.crop(box).resize(((box[2] - box[0]) * 4, (box[3] - box[1]) * 4), Image.NEAREST).save(Path(shot).with_suffix(".4x.png"))
+    return diff > limit
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
-    make_badges(sys.argv[1])
+    if sys.argv[1] == "--art":
+        write_art(sys.argv[2])
+    elif sys.argv[1] == "--verify":
+        sys.exit(1 if verify(sys.argv[2]) else 0)
+    else:
+        main(sys.argv[1])
+        make_badges(sys.argv[1])

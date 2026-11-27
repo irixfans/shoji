@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25 (sticky, setenv), 2026-11-26 (live view)
 - Decided by: owner
-- Status: in force; the variable name `OSBOOT` and the values `irix` and `nt` are placeholders
+- Status: in force; the variable name `OSBOOT` and the values `irix` and `nt` are placeholders. On the reflashable machines the control is the `boot ... nt` switch and the Return to IRIX item ([D-0031](D-0031-two-firmwares-alpha-style.md)); the latch stays the only state
 
 ## Context
 

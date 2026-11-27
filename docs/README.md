@@ -7,7 +7,9 @@
 - [plan.md](plan.md): the first plan (2026-11-22), kept as history.
 - [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps.
 - Designs, in [designs/](designs/):
-  - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware
+  - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware, and the two-firmware (Alpha-style) end state
+  - [chain-load.md](designs/chain-load.md): the shim as the installer of the two-firmware flash, the boot block, the flash module and the erase safety rules
+  - [ip27-compressed-prom.md](designs/ip27-compressed-prom.md): the rebuilt, compressed IP27 PROM that makes room for the NT console on the Origin 200 and 2000
   - [setup-media-and-disks.md](designs/setup-media-and-disks.md): NT Setup per machine, the install media, the dual-boot disk layout and the two OSes' boot variables
   - [windo2-nt-platform.md](designs/windo2-nt-platform.md): O2 (IP32), R5000
   - [windy-nt-platform.md](designs/windy-nt-platform.md): Indy and Indigo2 (IP22, IP24)
@@ -15,12 +17,13 @@
   - [windigo-nt-platform.md](designs/windigo-nt-platform.md): Indigo R4000 (IP20)
   - [origint-nt-platform.md](designs/origint-nt-platform.md): Origin 200, Origin 2000 and Onyx2 (IP27)
   - [ip35-nt-platform.md](designs/ip35-nt-platform.md): Origin 300 and 350, Tezro and the other IP35 machines
+  - [ip35-family.md](designs/ip35-family.md): the Origin 300's route extended to the Fuel, Origin 350, Tezro and Onyx 350
   - [octane-nt-platform.md](designs/octane-nt-platform.md): Octane and Octane2 (IP30)
   - [hal-boot-display.md](designs/hal-boot-display.md): the HAL's blue boot text screen: the console, the per-head backend trait, the ARC display node
   - [big-iron-graphics.md](designs/big-iron-graphics.md): IMPACT, VPro and InfiniteReality display drivers and boot-display backends
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
-  - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens
+  - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens; badge 7 is built into the O2 PROM behind `boot-art`
 - [research/](research/): specifications, feasibility studies, reviews and spike results behind the designs.
 - Engineering notebooks, in [notebooks/](notebooks/README.md):
   - [windo2.md](notebooks/windo2.md): O2 (IP32)

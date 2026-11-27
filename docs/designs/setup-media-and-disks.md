@@ -17,7 +17,7 @@ Ratings are the six of QEMU's SGI manual pages: established, observed, software 
 
 This is the "Setup and install media" and "dual-boot disk layout and NT boot store" gap in [prom-rebuilds](../plans/prom-rebuilds.md#design-gaps). It follows
 the [replan's NT Setup section](../plans/replan.md#5-nt-setup), the [unattended Setup probe](../research/setup-unattended-probe.md) and the dual-boot
-design in [authentic-firmware](authentic-firmware.md#11-dual-boot-prom).
+design in [authentic-firmware](authentic-firmware.md#11-two-firmwares-in-one-flash).
 
 ## Summary
 
@@ -65,8 +65,16 @@ What this says about authenticity. A MIPS OEM's Setup was the disc plus, for har
 4. A network adapter or other Control Panel item comes from an `oemsetup.inf` on the same kind of disk in GUI mode; `txtsetup.oem` covers only what text mode needs
    (computer, mass storage, display, keyboard, mouse).
 
-Unknown here: that this is exactly the prompt order on an interactive MIPS install (the screens above were read from strings, not run on an SGI stage), and whether
-display, keyboard and mouse OEM entries come from the diskette in the loader or only in the kernel phase.
+Unknown here: that this is exactly the prompt order on an interactive MIPS install (the screens above were read from strings, not run on an SGI stage).
+
+Display, from the shipped `SETUPLDR` and `SETUPDD.SYS` (disassembly, 2026-11-26) and one run
+([notebook](../notebooks/shared.md), Setup fixes): `SETUPLDR` finds the display by walking the tree for display controllers, takes the one on the console's
+path (else the last) and looks its identifier up in `[Map.Display]`, as a substring when the map value starts with `*`. A miss always opens the menu
+("Setup could not determine the type of video adapter", the retail entries and "Other"); the loader's HAL and mass-storage prompts skip their menu when the
+answer file names an OEM entry, the video prompt has no such case. "Other" reads `txtsetup.oem` from a floppy found as a floppy peripheral under a disk
+controller. `SETUPDD.SYS` reads `[DisplayDrivers]`, `[KeyboardDrivers]` and `[PointingDeviceDrivers]` with `= OEM` entries from `$OEM$\TEXTMODE\txtsetup.oem`, but
+only after the loader has loaded a display driver. So an OEM display entry cannot be unattended, and the interactive one needs a floppy device. | observed
+(one run: the real controller `SGI-CRM, Rev B/C` alone gave the menu on the O2) and read from the disassembly
 
 ## 2. NT Setup, per machine
 
@@ -140,7 +148,7 @@ One OEM tree per machine family, keyed to the ARC identifier (replan, kept). It 
 
 Two limits of today's set. The keyboard driver the loader needs is replaced on the CD copy (`I8042PRT.SYS` is overwritten) because the loader loads that file by
 name whatever the machine has; no OEM entry for it was tried (unknown). That is the one place the overlay changes a Microsoft file. The probe could also not tell
-whether `[Display]`, `[Keyboard]` and `[Mouse]` entries are honoured from `$OEM$\TEXTMODE`; only the HAL and the mass-storage driver were varied.
+whether `[Keyboard]` and `[Mouse]` entries are honoured from `$OEM$\TEXTMODE` (`[Display]` is not usable there, see section 1); only the HAL and the mass-storage driver were varied.
 
 ## 3. Install media
 
@@ -180,6 +188,8 @@ The shipped route needs a diskette twice, so it needs two things on an SGI machi
 - In the text-mode kernel: a device named `\Device\Floppy0` serving the same image, because `setupdd.sys` reopens the disk. The loader always loads a driver called
   `floppy.sys` from the CD, so a stand-in under that name on the overlay CD could serve it, the way `ioc3kbd` stands in for `i8042prt`. Whether `setupdd` accepts a non-floppy
   device object behind that name is unknown, and the image would have to reach the driver from the loader (loader block memory) or from the CD.
+
+This is also the only OEM route for a display: the loader's video menu cannot be answered from `winnt.sif` (section 1), so the O2 and Indy stages name a `G364` stand-in until it exists.
 
 Until that is built, the HAL choice screen is not reachable. The owner decides whether it is worth building (section 8). A cheaper approximation of the experience is
 a `winnt.sif` with only `OemPreinstall = yes`: whether Setup then stays interactive for everything else with the HAL already chosen was not tried (unknown).
@@ -474,7 +484,7 @@ do (README). So a lost NT set costs only non-default choices (multiple entries, 
 
 ### 5.1 The OS choice: one variable, sticky, set with `setenv`
 
-Owner decision, 2026-11-26 ([authentic-firmware, section 11.6](authentic-firmware.md#116-decisions-2026-11-25), item 5): the OS choice is sticky, is set through the PROM's regular
+Owner decision, 2026-11-26 ([authentic-firmware, section 11.6](authentic-firmware.md#116-decisions), item 5): the OS choice is sticky, is set through the PROM's regular
 commands as an environment variable, and the variable is a live view of the byte-order latch, not a stored copy. A one-shot choice would also break Setup, which restarts the machine after text
 mode and again after GUI mode and must come back the same way each time. This supersedes the maintainer's earlier call, in which a small module in the big-endian half read a stored variable at
 start-up and wrote the latch. A stored copy can disagree with the latch after a lost write or a reflash, the Indy's NVRAM has no field for a new name (8 free bytes at offset 242, and whether IRIX

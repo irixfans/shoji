@@ -337,7 +337,7 @@ so for a BAR at PCI address P below 1 GiB and 16 MiB aligned the slice is `2 + (
 `0x20000000 * (n + 1) + (P & 0x1fffffff)` from the I/O base. The odd page of the wired pair ([4.3(b)](#4-3-reaching-devices))
 maps that 16 MiB and `HalTranslateBusAddress` returns a pointer into it, again with address space 1. The layout is **software
 expectation** (Linux `asm/sn/io.h`, QEMU `hub.rst`), the Bridge's large range **inferred** (`bridge.rst`); QEMU's qtests reach
-RAD4's BAR2 through such an entry (held pull request an earlier change). **Built and observed** (`bridge::pci::plan_big`, `hub::big`): at
+RAD4's BAR2 through such an entry (pull request an earlier change, landed on `sgi-origami` as `017bd61a8a8`). **Built and observed** (`bridge::pci::plan_big`, `hub::big`): at
 phase 1 the first processor finds a present card with a 2 to 16 MiB memory BAR, writes it at PCI `0x30000000`, aims window 1 at slice 3
 of the Bridge and every processor maps the window with the odd page of its wired pair. `HalTranslateBusAddress` returns a pointer into
 that page for any address in the BAR, `HalAssignSlotResources` keeps the BAR where it is, and `rad4.sys` draws NT's desktop through it

@@ -10,8 +10,8 @@ placeholders until the owner names them.
 
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
 the O2 has no stock-PROM chain loader, since the stock big-endian PROM cannot run on a little-endian CPU. The target is a CPU module whose
-mode PROM says little-endian (QEMU's `big-endian=off` at power-on models that variant) with our 1:1 Rust rebuild of the PROM built
-little-endian and the ARC layer inside it: built and at the desktop on the R5000 module (`o2-prom-desktop`). **`ntarc` as the whole flash
+mode PROM says little-endian (QEMU's `big-endian=off` at launch models that variant; it is never changed at run time) with our 1:1 Rust rebuild of the PROM built
+little-endian and the ARC layer inside it: built and at the desktop on the R5000 module (`o2-prom-desktop`, the O2's primary check) and the R10000 module (`o2-r10000-prom-desktop`). **`ntarc` as the whole flash
 image (proven, being retired)** is how `o2-desktop` runs. **Rebuilt PROM** is the primary route here, and its remaining work is in
 [prom-rebuilds](../plans/prom-rebuilds.md).
 
@@ -55,7 +55,7 @@ Target: little-endian MIPS II, 32-bit pointers, soft float, no gp-relative data,
 and stores, which MIPS II lacks. The unavoidable hand-written assembly lives in one `global_asm!` module: cache
 operations, `ld`/`sd` helpers under `.set mips3`, TLB writes and the interrupt entry stubs ([3.4](#3-4-interrupt-routing)).
 
-Out of scope: SMP (the three multiprocessor exports are stubs), R10000 and R12000, VICE, the CRIME renderer, audio, video
+Out of scope: SMP (the three multiprocessor exports are stubs), R12000, VICE, the CRIME renderer, audio, video
 in/out, USB, the parallel port, power management, RAM above 256 MiB.
 
 ## 2. The O2 as NT sees it
@@ -126,7 +126,7 @@ Phase 0, in order:
 2. Find the configuration entries (display controller and monitor, system node) with `KeFindConfigurationEntry`; no
    display node means serial only. Read the OEM font pointer at `LoaderBlock + 0x50` and the configuration root at `+0x30`
    ([3.9](#3-9-display-for-boot-text)).
-3. Write `KeNumberTbEntries` = 48 and `KeNumberProcessIds` = 256 (observed in `halfxs`; the R5000 has 48 entries and an
+3. Write `KeNumberTbEntries` = 48 (64 when PRId implementation is 9, the R10000: the kernel flushes only that many entries, and `tlbwr` fills all 64) and `KeNumberProcessIds` = 256 (observed in `halfxs`; the R5000 has 48 entries and an
    8-bit ASID). The kernel wires five entries itself; 3 and 4 are free and unused.
 4. Fill the PCR interrupt tables ([3.3](#3-3-pcr-fields-the-hal-owns)).
 5. Install the data and instruction bus-error routines and, with `KeSetCacheErrorRoutine`, a cache-error routine that logs
@@ -240,7 +240,7 @@ ones used).
 | Export | What it does |
 |---|---|
 | `HalSweepDcache`, `HalSweepIcache` and `...Range` | one pass over 32 KiB of KSEG0 in 32-byte steps with the index operation; the way is address bit 14, so one pass covers both ways (do not copy the NEC "second way is bit 0" code); Status forced to `0x20000000` while looping |
-| `HalFlushDcachePage`, `HalPurgeDcachePage`, `HalPurgeIcachePage`, `HalChangeColorPage` | hit operations through a temporary TLB entry at the current Wired index with the colour-matched virtual address (a hit operation indexes by virtual bits); same method as the NEC HAL |
+| `HalFlushDcachePage`, `HalPurgeDcachePage`, `HalPurgeIcachePage`, `HalChangeColorPage` | hit operations through a temporary TLB entry at the current Wired index with the colour-matched virtual address (a hit operation indexes by virtual bits), Wired raised past it while it is used so a refill cannot evict it; same method as the NEC HAL |
 | `HalZeroPage`, `KeFlushWriteBuffer` | map as above, `cache 0x0d` per line, then stores; `sync` |
 
 The machine has no I/O coherence (established: CRIME spec; Linux marks it non-coherent), so the kernel's flush calls

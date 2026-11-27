@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25
 - Decided by: owner (authentic-firmware section 11.6, items 2 and 3, and the direction in section 11)
-- Status: in force; nothing built yet
+- Status: in force for the Indy, O2 and Octane; superseded for the machines whose PROM is reflashed in place (Origins and IP35 family) by [D-0031](D-0031-two-firmwares-alpha-style.md); nothing built
 
 ## Context
 

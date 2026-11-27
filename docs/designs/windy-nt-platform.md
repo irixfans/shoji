@@ -1,7 +1,7 @@
 # Windy: the NT 4.0 platform layer for the SGI Indy (IP24) and R4x00 Indigo2 (IP22)
 
 Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Setup from the CD does not yet run: the stage starts `setupldr` from an iris CD and the OEM HAL and
-miniport load, then text mode stops at the kernel banner in a TLB-invalid loop ([shared notebook](../notebooks/shared.md), 2026-11-26). Revised after an [independent review](../research/review-windy-nt-platform.md).
+miniport load, then text mode stops at the kernel banner in a TLB-invalid loop, which is iris's BadVAddr in little-endian lane mode; with that worked around Setup ran to the desktop ([shared notebook](../notebooks/shared.md), Setup fixes, 2026-11-26). Revised after an [independent review](../research/review-windy-nt-platform.md).
 It is the IP22/IP24 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its toolchain, loops and patched-CD
 install (windo2 sections 1.2 and 5.2 to 5.6). Windy lives in the shoji repository; emulation on iris comes first. The boot chain
 is the [plan's](../plan.md): SGI's PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to
@@ -181,10 +181,12 @@ software expectation). R4600 cache errata are unread (unknown), which keeps R460
 Class A: `HalSweepDcache` and `HalSweepIcache` make one index writeback-invalidate pass over the **total** primary size from the
 PCR; page routines and `HalZeroPage` use hit operations through a temporary TLB entry, colour-matched (windo2 3.6);
 `HalFlushIoBuffers` does **writeback-invalidate in both directions**, because a partial line shared with unrelated data would
-be lost under invalidate alone; `HalAllocateCommonBuffer` returns uncached pages, where the HPC3 descriptor rings live.
+be lost under invalidate alone; `HalAllocateCommonBuffer` returns physically contiguous memory through its uncached KSEG1 alias, where the HPC3 descriptor rings live.
 
-DMA is not coherent: the MC snoops only graphics DMA (established, MC 3.1.3 and 5.1). iris has no caches, so a missing flush
-passes every emulated test; the defence is windo2's recording-backend host test per call.
+DMA is not coherent: the MC snoops only graphics DMA (established, MC 3.1.3 and 5.1). iris (`spike/indy-ps2-tab`) keeps line
+data in its caches, so a stale line shows up there too, but only as a timing-dependent failure; the defence is windo2's
+recording-backend host test per call. ScsiPort flushes a request's buffer once, before it starts, so `wd33c93.sys` bounces
+a read whose buffer shares a secondary-cache line with other data.
 
 ### 4.5 DMA
 
