@@ -29,3 +29,8 @@ Hybrid 4 (91 functions rebuilt, 89 of them executed here: package d's 23 added, 
   hyb4-a, hyb4-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrid 3's. All 23 are SGI's instructions
                     and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 3's, byte for byte; the capture shows nothing hybrid 3's did not.
                     Negative tests: 0x0adf4's `mode & 3` mask set to 1 diverges at request 24,086; 0x03de0's first walking one set to 0x04000000 diverges at request 73.
+
+Hybrid 5 (107 functions rebuilt, 105 of them executed here: package e's 16 added, all executed; 12,036 of slice 1's 33,904 bytes)
+  hyb5-a, hyb5-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrids 3 and 4. All 16 are SGI's
+                    instructions and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 4's, byte for byte; the capture shows nothing hybrid 4's did not.
+                    Negative tests: 0x00a3c's `lui` of 0x0824 set to 0x0825 diverges at request 35; 0x040b0's no-device return set to 2 diverges at request 24,496.
