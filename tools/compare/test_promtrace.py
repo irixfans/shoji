@@ -160,6 +160,13 @@ class Origin200Waits(unittest.TestCase):
         other = io("w", "0x10010000000", "0xf", w=8, pc="0xc00000001fc01000")
         self.assertEqual(list(p.mask_values([other], [(0x10010000000, 0xa6dc, 0xa888)]))[0]["v"], "0xf")
 
+    def test_a_listed_cp0_read_compares_without_its_value(self):
+        def run(v, pc="0xffffffff9fc30a28"):
+            rec = {"k": "cp0", "op": "mfc0", "reg": 9, "sel": 0, "v": v, "pc": pc}
+            return reqs(p.mask_cp0([rec], [(0x30a28, 0x30a2c)]))[0]
+        self.assertTrue(p.same(run("0x8f0ef92"), run("0x8f0ef07")))
+        self.assertFalse(p.same(run("0x1", "0xffffffff9fc30a2c"), run("0x2", "0xffffffff9fc30a2c")))
+
     def test_the_console_is_the_iocs_data_register(self):
         recs = [io("w", "0x20008620178", "0x49", w=1), io("w", "0x20008620170", "0x49", w=1)]
         self.assertEqual(p.console(recs), b"I")
@@ -788,10 +795,14 @@ class OctaneProfile(unittest.TestCase):
     """The Octane times its waits on HEART's counter and writes its console through the IOC3's UART 0."""
 
     def setUp(self):
+        states = list(p.STATE_FILES)
         p.set_profile("octane")
         self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()),
                                  setattr(p, "TIME_REGS", p.O2_TIME), setattr(p, "CODE_END", 0x78000),
-                                 setattr(p, "UART_TX_PA", 0x1F390007)))
+                                 setattr(p, "UART_TX_PA", 0x1F390007), p.STATE_FILES.__setitem__(slice(None), states)))
+
+    def test_the_state_files_are_the_flash_and_the_two_nvram_files(self):
+        self.assertEqual(p.STATE_FILES, ["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw"])
 
     def test_the_profile_names_heart_s_counter_and_the_iocs_uart(self):
         self.assertEqual((p.PROFILE["rt"], p.UART_TX_PA, p.CODE_END), (0xFF20000, 0x1F620178, 0x921C0))

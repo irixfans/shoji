@@ -1,0 +1,144 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Build and check the boot disk of the chain loader: an SGI volume header carrying named files.
+
+usage:
+    vhdisk build OUT.img [--size BYTES] [--bootfile NAME] NAME=FILE...
+    vhdisk dump IMG
+    vhdisk extract IMG NAME OUTFILE
+
+The stock PROMs boot a program by name from a disk's volume header (`boot -f dksc(0,ID,8)NAME`), or
+autoboot the file named by the header's bootfile. The header is block 0: a magic word, fifteen
+file entries of an 8-byte name, a first block and a byte length, sixteen partition entries, and a
+checksum that makes the 128 words add up to zero. Files follow it, each at a 512-byte block.
+Layout facts: docs/research/specs/spec-fw-fs-dvh.md.
+
+Partition 8 covers the header and the files, partition 10 the whole disk, as SGI disks do.
+All header fields are big-endian.
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+import struct
+import sys
+
+MAGIC = 0x0BE5A941
+SECTOR = 512
+FILES = 15
+NAME_LEN = 8
+VD_AT = 0x48
+PT_AT = 0x138
+CSUM_AT = 0x1F8
+BOOTFILE_AT = 0x08
+PT_VOLHDR = 0
+PT_VOLUME = 6
+
+
+def checksum_fix(vh: bytearray) -> None:
+    """Store the word that makes the header's 128 big-endian words add up to zero."""
+    vh[CSUM_AT:CSUM_AT + 4] = b"\0\0\0\0"
+    total = sum(struct.unpack(">128I", bytes(vh))) & 0xFFFFFFFF
+    vh[CSUM_AT:CSUM_AT + 4] = struct.pack(">I", (-total) & 0xFFFFFFFF)
+
+
+def checksum_ok(vh: bytes) -> bool:
+    return len(vh) >= SECTOR and sum(struct.unpack(">128I", vh[:SECTOR])) & 0xFFFFFFFF == 0
+
+
+def build(files: list[tuple[str, bytes]], size: int | None = None, bootfile: str | None = None) -> bytes:
+    if not 0 < len(files) <= FILES:
+        raise ValueError(f"a volume header holds 1 to {FILES} files, not {len(files)}")
+    names = [n for n, _ in files]
+    for n in names:
+        if not n or len(n.encode()) > NAME_LEN:
+            raise ValueError(f"file name {n!r} is empty or over {NAME_LEN} bytes")
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate file name")
+    if bootfile is not None and bootfile not in names:
+        raise ValueError(f"bootfile {bootfile!r} is not one of the files")
+    vh = bytearray(SECTOR)
+    vh[0:4] = struct.pack(">I", MAGIC)
+    block = 1
+    body = bytearray()
+    for i in range(FILES):
+        at = VD_AT + 16 * i
+        if i < len(files):
+            name, data = files[i]
+            vh[at:at + NAME_LEN] = name.encode().ljust(NAME_LEN, b"\0")
+            vh[at + 8:at + 16] = struct.pack(">II", block, len(data))
+            body += data + b"\0" * (-len(data) % SECTOR)
+            block += -(-len(data) // SECTOR)
+        else:
+            vh[at + 8:at + 16] = struct.pack(">iI", -1, 0)
+    used = 1 + len(body) // SECTOR
+    total = max(used, -(-(size or 0) // SECTOR))
+    if bootfile:
+        vh[BOOTFILE_AT:BOOTFILE_AT + 16] = bootfile.encode().ljust(16, b"\0")
+    for slot, (blocks, first, kind) in {8: (used, 0, PT_VOLHDR), 10: (total, 0, PT_VOLUME)}.items():
+        vh[PT_AT + 12 * slot:PT_AT + 12 * slot + 12] = struct.pack(">III", blocks, first, kind)
+    checksum_fix(vh)
+    image = bytes(vh) + bytes(body)
+    return image + b"\0" * (total * SECTOR - len(image))
+
+
+def entries(image: bytes) -> list[tuple[str, int, int]]:
+    """(name, first block, length) of every used file entry."""
+    if struct.unpack(">I", image[:4])[0] != MAGIC or not checksum_ok(image):
+        raise ValueError("not a volume header, or its checksum is wrong")
+    out = []
+    for i in range(FILES):
+        at = VD_AT + 16 * i
+        block, length = struct.unpack(">iI", image[at + 8:at + 16])
+        if block != -1 and length:
+            out.append((image[at:at + NAME_LEN].rstrip(b"\0").decode(errors="replace"), block, length))
+    return out
+
+
+def extract(image: bytes, name: str) -> bytes:
+    for n, block, length in entries(image):
+        if n == name:
+            return image[block * SECTOR:block * SECTOR + length]
+    raise KeyError(name)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("out", type=pathlib.Path)
+    b.add_argument("--size", type=int)
+    b.add_argument("--bootfile")
+    b.add_argument("files", nargs="+", metavar="NAME=FILE")
+    d = sub.add_parser("dump")
+    d.add_argument("image", type=pathlib.Path)
+    x = sub.add_parser("extract")
+    x.add_argument("image", type=pathlib.Path)
+    x.add_argument("name")
+    x.add_argument("out", type=pathlib.Path)
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "build":
+            pairs = []
+            for f in a.files:
+                name, _, path = f.partition("=")
+                if not path:
+                    ap.error(f"{f!r} is not NAME=FILE")
+                pairs.append((name, pathlib.Path(path).read_bytes()))
+            a.out.write_bytes(build(pairs, a.size, a.bootfile))
+        elif a.cmd == "dump":
+            for name, block, length in entries(a.image.read_bytes()):
+                print(f"{name:<8} block {block:6} bytes {length}")
+        else:
+            a.out.write_bytes(extract(a.image.read_bytes(), a.name))
+    except (ValueError, KeyError, OSError) as e:
+        print(f"vhdisk: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

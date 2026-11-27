@@ -78,6 +78,7 @@ INDY_CODE_END = 0x4A8A0     # where the PROM's code ends and its strings and tab
 INDY_FLASH = (0x1FC00000, 0x1FC80000)
 INDY_RAM = [(0, 0x1F000000), (0x20000000, 0x30000000)]
 INDY_STATE = ("nvram.bin", "nveeprom.bin")
+IP30_STATE = ("node0-flash.raw", "nvram0.raw", "nvram0-clock.raw")
 PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": (), "flash": None, "ram": ()}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
 CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
@@ -129,12 +130,14 @@ def set_profile(name):
         TIME_REGS = IP30_TIME
         PROFILE.update(group=True, passes=True, rt=IP30_RT_COUNTER, slack=IP30_WAIT_SLACK, free=())
         CODE_END = IP30_CODE_END
+        STATE_FILES[:] = IP30_STATE
     elif name == "origin300":
         UART_TX_PA = IP35_UART_TX_PA
         TIME_REGS = IP35_TIME
         PROFILE.update(group=True, passes=True, rt=IP35_RT_COUNTER, slack=IP35_WAIT_SLACK, free=())
         CODE_END = IP35_CODE_END
         FLASH_SIZE = 0x1000000
+        STATE_FILES[:] = ["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw"]
     elif name in ("indy", "indigo2"):
         UART_TX_PA = INDY_UART_TX_PA
         TIME_REGS = INDY_TIME
@@ -723,6 +726,26 @@ def load_lewrite(path):
     return out
 
 
+def load_cp0val(path):
+    """`cp0val PCLO PCHI REASON...` lines: the value an mfc0 issued from flash offsets [PCLO, PCHI) reads is
+    not compared, for CP0 Count or Random, which follow the build's instruction count. The read, its
+    register and its place stay compared."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "cp0val":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def mask_cp0(records, ranges):
+    for rec in records:
+        if ranges and rec["k"] == "cp0" and rec["op"] in ("mfc0", "dmfc0") and any(
+                lo <= num(rec["pc"]) & 0xFFFFF < hi for lo, hi in ranges):
+            rec = dict(rec, v="0x0")
+        yield rec
+
+
 def mask_values(records, rules):
     for rec in records:
         if rules and rec["k"] == "io" and rec["d"] == "w" and any(
@@ -858,9 +881,10 @@ def cmd_diff(args):
     LOW_IO[:] = load_lowio(args.allow) if args.allow else []
     tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
     rules = load_reqval(args.allow) if args.allow else []
+    cp0val = load_cp0val(args.allow) if args.allow else []
     heap = load_heap(args.allow) if args.allow else ([], set())
-    a = fold_polls(requests(cut(drop_skipped(tail(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules)), skips))))
-    b = fold_polls(requests(cut(tail(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules)))))
+    a = fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val)), skips))))
+    b = fold_polls(requests(cut(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     if getattr(args, "resync", False):

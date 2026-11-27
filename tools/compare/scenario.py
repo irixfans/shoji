@@ -17,8 +17,11 @@ trace (trace.jsonl), the four state files, and meta.json with the Launcher and
 QEMU revisions, the command and the hashes. The raw trace is disposable and
 belongs in local scratch, never on shared storage.
 
+--steady (origin300) starts the run paused and attaches steady.gdb, which skips the kicks QEMU's RCU thread gives its
+vCPU loop at host-dependent moments: with it two captures of one image are byte-identical, without it they are not.
+
 The Indy and Indigo2 (IP24 and IP22 PROMs) run only on iris, a `ci_clock` build with the bus trace (iris branch det/prom-trace,
-`cargo build --release --bin iris --features developer,ci_clock`). The machine starts parked under --ci, the
+`cargo build --release --bin iris --features ci_clock`). The machine starts parked under --ci, the
 trace is switched on, and the machine started, so the trace begins at the reset vector. iris has no stop
 call in the trace, so the run goes on until the console shows the stop text and the trace is then cut after
 the console byte that completes it: stock and rebuilt runs end at the same logical point whatever the host's
@@ -116,6 +119,16 @@ def cut_after_text(raw: pathlib.Path, out: pathlib.Path, pa: int, text: bytes):
                     dst.write('{"k":"end","n":%d,"ic":%d,"stop":"text"}\n' % (r["n"], r["ic"]))
                     return r["n"], r["ic"]
     return None
+
+
+def steady_start(origami: str, run: str, run_dir: pathlib.Path) -> str:
+    """Attach steady.gdb to a run started --paused, then let it go. Returns an error text, or "" when it ran."""
+    shutil.copyfile(pathlib.Path(__file__).with_name("steady.gdb"), run_dir / "steady.gdb")
+    for argv in ([origami, "qemu-gdb", run, "-ex", "source /run-output/steady.gdb"], [origami, "qmp", run, "cont"]):
+        r = subprocess.run(argv, capture_output=True, text=True)
+        if r.returncode:
+            return f"{argv[1]} failed: {r.stdout}{r.stderr}"
+    return ""
 
 
 def free_port() -> int:
@@ -224,6 +237,10 @@ def main() -> int:
     ap.add_argument("--stop-ic", type=int, help="end at this instruction count")
     ap.add_argument("--ram", action="store_true", help="also record RAM stores")
     ap.add_argument("--tb", action="store_true", help="record each block's first run")
+    ap.add_argument("--steady", action="store_true",
+                    help="origin300: skip the RCU thread's kicks of the vCPU loop (steady.gdb) so two runs schedule alike")
+    ap.add_argument("--dev", action="append", default=[], metavar="LINE",
+                    help="a further plugin `dev` line, such as 'dev allcpus' (repeatable)")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--idle-timeout", type=int, default=120,
                     help="seconds the trace may stop growing before the run counts as stalled")
@@ -257,7 +274,7 @@ def main() -> int:
         spec.append("dev ram")
     if a.tb:
         spec.append("dev tb")
-    spec += mc.get("spec", [])
+    spec += mc.get("spec", []) + a.dev
     if a.le:
         spec.append("dev le")
         a.set.append("big-endian=off")
@@ -284,6 +301,8 @@ def main() -> int:
     cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", a.machine,
            "--src", str(a.qemu), "--no-build", "--assets-root", str(root), *fw_args, "--emu-id", "42",
            "--icount", "3", "--rtc", a.rtc, "--pc-trace", str(spec_path), "--background"]
+    if a.steady:
+        cmd.append("--paused")
     for s in mc["settings"]:
         cmd += ["--set", s]
     cmd += mc["extra"]
@@ -300,6 +319,10 @@ def main() -> int:
     run_dir = pathlib.Path(os.environ.get("LAUNCHER_RUNS", "/path/to/origami/runs")) / run
     trace = run_dir / "pc-trace.txt.dev.jsonl"
     print("run", run, flush=True)
+    origami = str(a.origami / "tools" / "origami")
+    if a.steady and (err := steady_start(origami, run, run_dir)):
+        print("steady:", err, file=sys.stderr)
+        return 1
 
     deadline = time.time() + a.timeout
     stalled, last_size, last_move = False, -1, time.time()
@@ -322,8 +345,9 @@ def main() -> int:
             print("screendump failed", shot.stdout, shot.stderr, file=sys.stderr)
         else:
             shutil.copyfile(shot_file, a.out / a.screendump)
-    subprocess.run([str(a.origami / "tools" / "origami"), "qmp", run, "quit"],
-                   capture_output=True)
+    if a.steady:
+        subprocess.run([origami, "qemu-gdb", run, "--stop"], capture_output=True)
+    subprocess.run([origami, "qmp", run, "quit"], capture_output=True)
     for _ in range(120):
         st = subprocess.run([str(a.origami / "tools" / "origami"), "status", run],
                             capture_output=True, text=True).stdout

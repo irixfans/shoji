@@ -67,6 +67,8 @@ def fuzz(name, function, count, args, callees, ram=None, init=None, regs=None, r
                 stubs[off] = Stub(0, spec[1], "fn_%05x" % off, text_view)
             elif isinstance(spec, tuple) and spec[0] == "callrng":    # ("callrng", nargs, factory(rng) -> function(machine, args))
                 stubs[off] = Stub(spec[2](rng), spec[1], "fn_%05x" % off, in_frame)
+            elif isinstance(spec, tuple) and spec[0] == "callrngview":   # ("callrngview", nargs, factory(rng) -> function(machine, args), view)
+                stubs[off] = Stub(spec[2](rng), spec[1], "fn_%05x" % off, spec[3])
             elif isinstance(spec, tuple) and spec[0] == "call":       # ("call", nargs, function(machine, args) -> result)
                 stubs[off] = Stub(spec[2], spec[1], "fn_%05x" % off, in_frame)
             elif isinstance(spec, tuple) and spec[0] == "view":       # ("view", nargs, function(machine, args) -> tuple): logs through the view

@@ -15,6 +15,8 @@ CONFIG = 0x9000000018000060        # the CPU configuration record in the boot fl
 
 
 def add(scn):
+    # QEMU schedules the two processors by instruction count, so a rebuilt function must retire SGI's.
+    scn.same_count = True
     ALL.append(scn)
     return scn
 

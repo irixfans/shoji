@@ -80,8 +80,15 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
 
 `--machine origin300` (QEMU's `origin300`, two processors, the Bedrock real-time counter at `0x20001030100` as the time register). The console
 is a buffer of byte stores in the node's shared data page, so `scenario.py` stops on a text written anywhere in physical `0x103000` to `0x105000`.
-The two captures of one stock image are not identical (the first difference is the length of the first secondary-cache sweep), so `diff`
-of two Origin 300 traces is not a pass-or-fail check yet and `perreg.py` gives the weaker register-by-register comparison.
+Capture with `scenario.py --steady`. QEMU's round-robin loop is kicked by its RCU thread a host-time after each memory remap, which cuts a
+vCPU's slice at an arbitrary instruction; the two processors then reach the PROM's races in a different order. `--steady` skips those kicks
+(`steady.gdb`, through `origami qemu-gdb`, so it needs a QEMU build with symbols and gdb in the build image), after which two captures of
+one image are byte-identical and `diff` is a pass-or-fail check between two runs of one image. Without it two captures differ from
+the first cache sweep on. The 17-function hybrid is request-identical to stock in slice 1 (475,356 requests, 16 console bytes) since the rebuilt
+functions retire SGI's instruction counts: QEMU cuts a processor's slice by the count, so a rebuilt function two instructions shorter moved the first cache run (prom notebook, 2026-11-26).
+This machine's cache-resident stack is the `promdata-filter` device, which is not a RAM device, so its stores are in the requests and `--ram` finds no records.
+The profile's state files are the flash, the NVRAM and its clock; `files --mask nvram0-clock.raw:8-9 --mask nvram0.raw:32761-32762` ignores the
+clock bytes the host's quit time moves.
 
 ## Indy and Indigo2 (iris)
 
@@ -98,7 +105,8 @@ byte, which `files --mask nvram.bin:0-14` ignores. Differences the profile adds 
   back to back is one copy (`fold_repeats`): a poll loop that calls a delay routine makes its frame stores once a pass, and how many passes it runs depends on how early or late
   the build is. Both builds are folded alike; what is hidden is how often a loop ran, not what it stored.
 - **Values that follow the instruction count** (CP0 Count and Random saved into a block) are named by `ramfn LO HI reason` ranges of one store each in the divergence list.
-  iris's trace does not record CP0 reads, so the comparer cannot tell such a store from another by value.
+  iris's trace (`d8231dfc0` and later) also records CP0 reads, which compare as requests with their value; `cp0val LO HI reason` names the flash offsets of an `mfc0` whose value
+  is not compared (the read, its register and its place still are).
 
 ## Not covered
 

@@ -171,6 +171,14 @@ class EngineTests(unittest.TestCase):
         self.assertIn("0x7", out.detail[0])
         self.assertEqual(H.check(scn, stock, stock, {0: "fn_0"}, {0: 0x40}).status, "identical")
 
+    def test_a_shorter_rebuild_diverges_only_when_the_count_must_match(self):
+        stock = image((0, [NOP, NOP, JR_RA, NOP]))
+        ours = image((0, [NOP, JR_RA, NOP]))
+        fns, sizes = {0: "fn_0"}, {0: 0x10}
+        self.assertEqual(H.check(H.Scenario("t", 0), stock, ours, fns, sizes).status, "pass")
+        out = H.check(H.Scenario("t", 0, same_count=True), stock, ours, fns, sizes)
+        self.assertEqual((out.status, out.detail), ("diverge", ["instructions retired: 4 stock, 3 rebuilt"]))
+
 
 class PayloadTests(unittest.TestCase):
     """The scenarios against the user's payload and the rebuilt ELF."""

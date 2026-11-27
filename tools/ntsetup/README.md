@@ -16,10 +16,13 @@ The answer file and `txtsetup.oem` are per machine:
 | O2 | `windo2/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `gbe.sys` as `jazzg364.sys` | `macekbd.sys` as `i8042prt.sys` |
 | Indy | `windy/setup` | `windy.dll`, `wd33c93.sys` | `newport.sys` as `jazzg364.sys` | stock `i8042prt.sys` |
 
-Why the CD carries a driver under a stock name: text-mode Setup loads `i8042prt.sys` and the frame-buffer entry's `jazzg364.sys`
-from the CD whatever the machine has, and an OEM disk cannot name a keyboard or display for a machine whose tree matches no
-`[Map.*]` line. The stage's tree names the keyboard `PCAT_ENHANCED`, the mouse `PS2 MOUSE` and a display node `G364` (or `S3`
-where a VGA card is the display), which stock `TXTSETUP.SIF` maps to those files.
+Why the CD carries a driver under a stock name: `setupldr` picks the display from the tree's display controller by `[Map.Display]` and, when
+the identifier is not there, always asks the user (a menu, not answered by `winnt.sif`). Its "Other" entry reads `txtsetup.oem` from a floppy, so an
+OEM display entry needs a floppy device that none of these machines has; `$OEM$\TEXTMODE` and `[DisplayDrivers]` only help text mode after the loader
+has chosen. The stage therefore names a display node `G364` (or `S3` where a VGA card is the display), which stock `TXTSETUP.SIF` maps to
+`jazzg364.sys` (the CD copy carries our miniport under that name) and `vga.sys`. It is a stand-in, not an SGI display; the real controller is named
+next to it. Likewise text-mode Setup loads `i8042prt.sys` from the CD whatever the machine has, so the CD copy carries our keyboard driver under that name
+and the tree names the keyboard `PCAT_ENHANCED` and the mouse `PS2 MOUSE`. [The Setup fixes notebook entry](../../docs/notebooks/shared.md) has the evidence.
 
 The checks that run it are `origin200-setup`, `origin2000-setup` and `o2-setup` in [`tools/bootcheck`](../bootcheck/README.md).
 The research behind each answer-file key is in [setup-unattended-probe](../../docs/research/setup-unattended-probe.md).

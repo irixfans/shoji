@@ -114,6 +114,9 @@ class Scenario:
     on_dev_write: Optional[Callable] = None      # function(machine, address, width, value)
     reach: tuple = ()                   # event prefixes the stock run must produce: proof the scenario takes its path
     sp_args: tuple = ()                 # stack arguments (past the eighth): doublewords at sp+0 upward
+    same_count: bool = False            # the rebuild must retire SGI's instruction count (a model that schedules by it)
+    fout: tuple = ()                    # floating-point registers compared after the run, for a routine that keeps its results there
+    cp0_keep: tuple = ()                # (register, select) keys whose scripted list a write does not replace: a probe that clears a tag and reads it back
 
 
 class Model:
@@ -189,6 +192,8 @@ class Machine:
         mu.mem_map(SCRATCH_PHYS, 0x1000)
         mu.mem_write(0x1FC00000, bytes(image) + bytes(FLASH - len(image)))
         for off, st in stubs.items():
+            if off + 4 == scn.function or off + 4 in scn.real:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
+                continue
             mu.mem_write(0x1FC00000 + off, struct.pack(">II", 0x03E00008, 0))     # jr ra; nop
         # KX for the 64-bit address forms, CU1 and FR for the PROM's use of $f0 as scratch.
         mu.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x20000000 | (1 << 26) | 0x80)
@@ -373,7 +378,8 @@ class Machine:
         elif rs in (4, 5):                                 # mtc0, dmtc0
             v = self.r(rt) & (0xFFFFFFFF if rs == 4 else M64)
             self.log("MT", rd, sel, v)
-            self.model.cp0[key] = v
+            if key not in self.scn.cp0_keep:
+                self.model.cp0[key] = v
             if rt:                                         # keep Unicorn's own CP0 where it is: write what it has
                 old = self.r(rt)
                 keep = self.mu.reg_read(mc.UC_MIPS_REG_CP0_STATUS) if rd == 12 else 0
@@ -445,10 +451,12 @@ def run_one(image, scn, functions):
     if scn.patch:
         image = bytearray(image)
         for off, b in scn.patch:
+            image.extend(b"\xff" * (off + len(b) - len(image)))   # a patch past the image's end lands there, not at its tail
             image[off:off + len(b)] = b
     m = Machine(image, scn, stub_table(scn, functions))
     m.run(scn.function, scn.args, scn.sp_args)
     out = [bytes(m.model.read(a, n)) for a, n in scn.out]
+    out += [m.mu.reg_read(getattr(mc, "UC_MIPS_REG_F%d" % n)).to_bytes(8, "big") for n in scn.fout]
     saved = {n: m.r(n) for n in SAVED_REGS}
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
@@ -580,6 +588,8 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None):
         return Outcome(scn, "diverge", diff, a, b)
     if scn.expect_divergence:
         return Outcome(scn, "stale", ["documented divergence no longer occurs: " + scn.expect_divergence], a, b)
+    if scn.same_count and a.insns != b.insns:
+        return Outcome(scn, "diverge", ["instructions retired: %d stock, %d rebuilt" % (a.insns, b.insns)], a, b)
     same = stock_img[off:off + size] == ours_img[off:off + size]
     return Outcome(scn, "identical" if same else "pass", [], a, b)
 
