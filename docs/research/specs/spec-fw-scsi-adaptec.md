@@ -11,7 +11,7 @@ trace or reproduced by running the stock routine under an emulator against the s
 seen in the trace only; **inferred** = what a register, value, flag or name means; **not run** = read in the instructions,
 never executed by the stock boot. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/scsi_adaptec{,_phases,_negotiate,_ext,_regs,_text}.rs`; the range write-back the
+Rebuilt in `ip32/prom/firmware/src/scsi_adaptec{,_phases,_negotiate,_ext,_regs,_text}.rs`; the range write-back the
 request-sense routine calls is `cpu::cache_range_op_a`. The check is a comparison of the stock routines with the rebuilt ones
 under Unicorn (`tests/record/adaptec_compare.py`, see "Checking").
 
@@ -228,8 +228,8 @@ rejects. A build with `--features fixture` keeps every routine a symbol and link
 enter each. The stock segment is the user's (`promkit unpack`); the build needs it for the sequencer program:
 
 ```sh
-SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh windo2/toolchain/build.sh firmware mips-r5000-none OUT fixture
-mkdir -p DIR/rec && cp UNPACK/segments/firmware.bin OUT/firmware.elf DIR/ && cp windo2/prom/firmware/tests/record/adaptec_compare.py DIR/rec/
+SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh ip32/toolchain/build.sh firmware mips-r5000-none OUT fixture
+mkdir -p DIR/rec && cp UNPACK/segments/firmware.bin OUT/firmware.elf DIR/ && cp ip32/prom/firmware/tests/record/adaptec_compare.py DIR/rec/
 # in the toolchain image, with DIR mounted at /work:
 mips-linux-gnu-nm -C -n /work/firmware.elf > /work/firmware.nm
 cd /work && python3 -I rec/adaptec_compare.py --seeds 1500        # --only NAME picks routines, --show prints differences

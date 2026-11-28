@@ -6,7 +6,7 @@ the QEMU manual text. Trace results are model behaviour, not hardware. Grades: *
 seen in the trace; **observed** = seen in the trace; **inferred** = read in the instructions only (a path the stock run never
 takes, or a name or meaning read from a public header); **unknown**.
 
-Seven functions, all run once or more before the banner, all rebuilt in `origint/prom/src/pk_g.rs`. Three of them (0x27abc,
+Seven functions, all run once or more before the banner, all rebuilt in `ip27/prom/src/pk_g.rs`. Three of them (0x27abc,
 0x27b28, 0x27b80) compile larger than SGI's (4, 8 and 12 bytes over), so each sits in the flash tail (`.text.ovf.fn_<offset>`) behind a
 jump written at SGI's address; the rest of SGI's range is cleared. The other four are linked in place.
 
@@ -159,7 +159,7 @@ a0 `0x9200000008000000`, store at pa `0x20008000114`.
 The stock frames: 0x2716c 288 bytes (sp 0x103320 in the run), 0x276c4 224 (sp 0x103360), 0x27bdc 144 (sp 0x1033c0 and 0x103440),
 0x27b80 128, 0x27b28 48 (0x27b80's layout is reproduced: jump buffer, saved handler, spilled Bridge address, ra). The rebuild uses frames of the same sizes (padding the three large ones) so every callee's frame is at the same address; its own spills
 and saves sit in other slots and the SGI callees' saved copies of the diagnostics' saved registers differ with the compiler's register
-choice. `origint/prom/divergences.d/g.txt` lists those ranges (frames of the three diagnostics and probe, and the callee slots below
+choice. `ip27/prom/divergences.d/g.txt` lists those ranges (frames of the three diagnostics and probe, and the callee slots below
 them); outside them requests (264,171), console (80 bytes) and RAM stores agree with stock. Three more 8-byte slots (0x103948, 0x103a88,
 0x103b18) hold elapsed times other code derives from the Hub counter; they come out one tick off because the rebuilt functions execute a
 different number of instructions than SGI's (the jump into the flash tail alone adds two per call).

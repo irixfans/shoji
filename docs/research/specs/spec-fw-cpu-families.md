@@ -10,7 +10,7 @@ the stock routines under Unicorn on scripted CP0 answers. Addresses are run-time
 reproduced by running the stock routine under an emulator against recorded inputs; **observed** = seen in the trace only; **inferred** = what a
 register, value or name means; **not run** = read in the instructions, never executed. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{cache_select,cache_config_decode,cache_op_stubs,cache_r5000,cache_r46xx,cache_r4x00,cache_rm7000,cpu}.rs`.
+Rebuilt in `ip32/prom/firmware/src/{cache_select,cache_config_decode,cache_op_stubs,cache_r5000,cache_r46xx,cache_r4x00,cache_rm7000,cpu}.rs`.
 This extends spec-fw-cpu.md (start-up order, the R10000 set-up and FlushAllCaches).
 
 ## Dispatch (`0x810040c0`; established)

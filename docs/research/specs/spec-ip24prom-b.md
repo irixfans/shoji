@@ -22,7 +22,7 @@ What the values mean beyond the routine (which cache a range is, what the words 
 | 0x132d0 | frame of 24 bytes: block base is `0x1fbd9880` when `0x0b028` returns nonzero, else `0x1fbd9000`; reads the byte at offset `0x13` through the uncached window and returns its bit 1 | established |
 | 0x44100 | `(dst, src)`: appends the string at `src` to the one at `dst`, one byte at a time with the NUL last, and returns `dst` | established |
 
-The rebuild ([windy/prom/src/pk_b.rs](../../../windy/prom/src/pk_b.rs)) writes 17 of the 19 as SGI's instruction sequences in assembly, because a frame, a hazard slot, a delay slot, the
+The rebuild ([ip22/prom/src/pk_b.rs](../../../ip22/prom/src/pk_b.rs)) writes 17 of the 19 as SGI's instruction sequences in assembly, because a frame, a hazard slot, a delay slot, the
 `t9` return or a trapping divide is the behaviour; each is byte-identical to SGI's. `0x0b028` and `0x44100` are Rust and shorter than SGI's (52 and 48 bytes of 80). The differential harness
 (`tools/ip27prom-diff/scenarios_ip24.py`) gained 159 scenarios, 41 of them on the two Rust routines; the 118 on byte-identical routines show only that the scenario takes its path. The harness
 cannot compare a run that ends in `break`, so the two trapping cases of `0x1ff90` are not scenarios.

@@ -13,7 +13,7 @@ and answers at both aliases (software expectation).
 
 ## What the package covers
 
-Fifteen functions the stock run executes, rebuilt as Rust (`origint/prom/src/pk_k.rs`). Six more in the range
+Fifteen functions the stock run executes, rebuilt as Rust (`ip27/prom/src/pk_k.rs`). Six more in the range
 (0x54888, 0x548b0, 0x548fc, 0x54924, 0x54d54, 0x54d88) are not executed before the banner and stay SGI's bytes.
 
 | Flash | Size | Role |
@@ -183,7 +183,7 @@ that nothing initialises: a word 88 bytes into the 0x1bc5c frame. Which probe pa
 stock run is the high half of a register 0x546b0's prologue saved in its 64-byte frame (observed: the word reads 0). A rebuild
 whose frames for 0x541c0, 0x5435c or 0x546b0 differ in size from SGI's (288, 192 and 64 bytes) puts other words there and takes the
 other path (observed in a first trial: the probe wrote 0xf where the stock run wrote 0xf0). The Rust functions therefore keep
-SGI's frame sizes (padding where the compiler's is smaller). `origint/prom/divergences.d/k.txt` declares the stores that still
+SGI's frame sizes (padding where the compiler's is smaller). `ip27/prom/divergences.d/k.txt` declares the stores that still
 differ: the frame slots of 0x541c0 and 0x5435c, and one argument-register spill of SGI's print wrappers that holds a stale value.
 
 ## Unverified

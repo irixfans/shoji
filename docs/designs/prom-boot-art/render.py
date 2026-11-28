@@ -709,7 +709,7 @@ def make_badges(out):
 # The chosen badge (7) as the PROM draws it: upright one-bit masks in the logo's run-length rows, the
 # italic as a per-row shift, the outline as shifted draws of the same rows with each run widened, the
 # chrome face as row bands. `art()` is the single source of the masks and placements; `--art FILE` writes
-# them as the firmware's data (windo2/prom/firmware/src/boot_art_data.rs), `--verify SHOT` compares a
+# them as the firmware's data (ip32/prom/firmware/src/boot_art_data.rs), `--verify SHOT` compares a
 # console=g screendump of the PROM with the mockup.  Coordinates here are the toolkit's (y up).
 # =====================================================================================================
 SHOJI_SHEAR, TAG_SHEAR = 51, 56      # 256ths: 0.20 and 0.22

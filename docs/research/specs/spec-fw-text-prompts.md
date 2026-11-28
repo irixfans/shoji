@@ -13,7 +13,7 @@ firmware around them replaced by scripted stand-ins. Grades: **established** = r
 reproduced by running the stock routine, compared with the Rust; **inferred** = what a name or value means; **not
 run** = read in the instructions, nothing reached it.
 
-Rebuilt in `windo2/prom/firmware/src/text_prompts.rs` (the helpers), `text_prompts_panes.rs` (the pane) and
+Rebuilt in `ip32/prom/firmware/src/text_prompts.rs` (the helpers), `text_prompts_panes.rs` (the pane) and
 `text_prompts_target.rs` (their glue to the rest of the firmware); offsets and constants are in
 `text_prompts_regs.rs`. The host tests replay `tests/text_prompts_stock.txt` (parser, host part, word counter, tab
 drawer; recorder `tests/record/text_prompts.py`) and `tests/text_prompts_calls_stock.txt` (the rest; recorder

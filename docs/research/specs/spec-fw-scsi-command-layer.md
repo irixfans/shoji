@@ -14,7 +14,7 @@ delay replaced by scripted, logging stand-ins. Grades: **observed** = seen in a 
 the replay; **inferred** = what a field, command or name means; **not run** = read in the instructions, no input
 reached it. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/scsi_command_layer.rs`. The field offsets and SCSI codes are in
+Rebuilt in `ip32/prom/firmware/src/scsi_command_layer.rs`. The field offsets and SCSI codes are in
 `scsi_command_layer_regs.rs` and `scsi_request_regs.rs`; what the layer asks of the rest of the firmware is in
 `scsi_ext.rs`. The host test `scsi_command_layer_tests.rs` replays `tests/scsi_command_layer_stock.txt`, recorded by
 `tests/record/scsi_command_layer.py` on the recorder engine `tests/record/scsi_engine.py`. The glue it calls (unit

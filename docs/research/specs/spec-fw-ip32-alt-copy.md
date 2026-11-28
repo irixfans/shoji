@@ -10,7 +10,7 @@ stock routine and the rebuilt one on the same scripted machine; **inferred** = w
 never executed by the stock boot (the module map marks every routine `executed: false`). 4.8's `firmware` segment was not
 checked.
 
-Rebuilt in `windo2/prom/firmware/src/{ip32_alt_copy,ip32_alt_copy_regs}.rs`; the comparison is
+Rebuilt in `ip32/prom/firmware/src/{ip32_alt_copy,ip32_alt_copy_regs}.rs`; the comparison is
 `tests/record/ip32_alt_copy_compare.py`.
 
 ## What the module is

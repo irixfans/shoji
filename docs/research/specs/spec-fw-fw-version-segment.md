@@ -5,8 +5,8 @@ run-time addresses. Grades: **established** = reproduced by running the stock ro
 recorded flash images; **observed** = seen in a stock request trace only; **inferred** = what a value or
 name means; **not run** = read in the instructions, never executed by the stock boot. 4.8 was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/fw_version_segment.rs`. The recorded answers are in
-`windo2/prom/firmware/tests/version_segment_stock.txt`, made by `tests/record/version_segment_stock.py`.
+Rebuilt in `ip32/prom/firmware/src/fw_version_segment.rs`. The recorded answers are in
+`ip32/prom/firmware/tests/version_segment_stock.txt`, made by `tests/record/version_segment_stock.py`.
 
 ## Purpose and callers
 

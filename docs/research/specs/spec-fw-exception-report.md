@@ -1,6 +1,6 @@
 # Exception reports and handler tables (4.18 firmware, 0x81018514 to 0x81019154)
 
-Status: the Rust in `windo2/prom/firmware/src/exception_report.rs` matches stock on the recorded cases
+Status: the Rust in `ip32/prom/firmware/src/exception_report.rs` matches stock on the recorded cases
 (`tests/record/exception_tables.py`, `tests/exception_tables_stock.txt`). Nothing in the boot calls these
 routines yet: the trap set-up that would install them is still stock.
 

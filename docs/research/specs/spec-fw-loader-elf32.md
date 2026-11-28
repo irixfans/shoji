@@ -12,7 +12,7 @@ them replaced by scripted stand-ins. Grades: **established** = read in the instr
 stock routine against generated inputs, compared with the Rust line by line; **inferred** = what a name, field or value
 means; **not run** = read in the instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/loader_elf32.rs` (layouts in `loader_elf32_regs.rs`); its host test replays
+Rebuilt in `ip32/prom/firmware/src/loader_elf32.rs` (layouts in `loader_elf32_regs.rs`); its host test replays
 `tests/loader_elf32_stock.txt`, recorded by `tests/record/loader_elf32.py`. A near copy of this code for ELF64 sits at
 `0x81032e00` and is described with that module.
 

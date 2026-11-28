@@ -20,6 +20,10 @@ Making processor 0 run in the window (needs emulator-specific behaviour or a cha
 
 Single-threaded 32 of 32 cannot be met in the HAL. Unverified: the cause itself (one gdb stop on processor 1 passed 8 of 8, which fits but does not prove it) and the separate STOP 0xA at the same point.
 
+## Update 2026-11-28
+
+On the two-node Origin 2000 with trunk QEMU, single-threaded runs stopped with 0x3B in 5 of 6 boots (and 5 of 6 with `-icount`), and MTTCG passed 6 of 6. No HAL change was made. See the [notebook entry](../notebooks/origint.md).
+
 ## Links
 
 - [origint notebook 2026-11-25](../notebooks/origint.md)

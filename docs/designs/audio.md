@@ -1,7 +1,10 @@
 # Audio for NT 4.0 on SGI MIPS machines
 
 Status: the O2 driver is written (2026-11-27): [`mace-audio`](../../crates/mace-audio/README.md) and [`maceaud.sys`](../../drivers/maceaud/README.md), with
-the `o2-audio` boot check ([windo2 notebook](../notebooks/windo2.md)). The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
+the `o2-audio` boot check ([windo2 notebook](../notebooks/windo2.md)). The Indy's HAL2 driver is written too (2026-11-27): [`hal2`](../../crates/hal2/README.md) and
+[`hal2.sys`](../../drivers/hal2/README.md), with the `indy-audio` check ([windy notebook](../notebooks/windy.md)). RAD1 is written too (2026-11-27 and 28): [`rad1`](../../crates/rad1/README.md) and
+[`rad1.sys`](../../drivers/rad1/README.md) drive the Octane (`octane-audio`, [octane notebook](../notebooks/octane.md)), the Origin 2000's MediaIO (`origin2000-audio`) and the PCI Digital Audio Board through its AES3 output (`origin200-audio`, [origint notebook](../notebooks/origint.md)).
+Wave in works on the O2 and on the Octane's RAD1 (2026-11-28): `\Device\WaveIn0` in `maceaud.sys` and `rad1.sys`, recorded through `waveIn*` against a WAV the emulator feeds its input (the `o2-audio` and `octane-audio` checks). All three have a master volume through the mixer API too (2026-11-28): [`sgimix.dll`](../../drivers/sgimix/README.md), one mixer driver over the wave devices' volume codes, which `sndvol32` and the Multimedia applet's mixer calls find; each check sets a volume in the guest and finds the capture's gain at the volume set. The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
 sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)), which settles section 3 below as observed.
 
 This page names every SGI audio part on the machines we target or plan, says what we hold on each, and orders the work. It
@@ -21,13 +24,13 @@ the Indigo's HAL1 alone, on the public 6.5.7 diagnostics, graded as such there. 
 | Order | Chip | Machines | Why here |
 |---|---|---|---|
 | 1 | MACE audio interface and AD1843 codec | O2 | The MACE specification and the AD1843 data sheet are both held. QEMU models both with qtests and a host audio path. OpenBSD's driver is BSD-licensed. The HAL already reserves the interrupt vectors |
-| 2 | HAL2 (inventory name "A2") | Indy, Indigo2 | Two public drivers (NetBSD's is BSD). The HPC3 side is in a held specification. No HAL2 specification is held and iris is the only model, so its capture path needs a small iris change first |
+| 2 | HAL2 (inventory name "A2") | Indy, Indigo2 | Two public drivers (NetBSD's is BSD). The HPC3 side is in a held specification. No HAL2 specification is held and iris is the only model; it records what its codec reads, so no iris change was needed (built: `indy-audio`) |
 | 3 | RAD1 | Octane and Octane2 (board 12), Origin 2000 and Onyx2 MediaIO (board 7), the PCI Digital Audio Board (board 13) | One driver, three board variants. QEMU models all three. The evidence is thin: IRIX binaries read by chips, plus a Linux driver that was posted and never merged. The Octane is emulator-only for NT |
 | 4 | ICE1724 on the DM8 board | Tezro, Origin 350, Onyx 350, Fuel (option) | A standard PCI chip with a vendor data sheet, but no model anywhere and the PIC machines are not built |
 | later | Indigo's DSP56001 and HAL1 gate array | Indigo | Needs a DSP program of our own and an HPC1 DMA path. No model |
 | not planned | Creative EMU10K2, USB audio, Sonic HDSP card | IP35 options, Octane option | No register contract, no NT 4.0 USB audio class, or not SGI audio |
 
-Orders 2 and 3 swap if the iris capture hook is not available when the O2 driver lands. Section 9 gives the rule.
+iris offers the capture (section 5), so the order stands. Section 9 gives the rule.
 
 ## 2. What the chips are and where they sit
 
@@ -85,9 +88,10 @@ and `necsnd.sys`.
 - A device that supports fewer formats is fine. The wave mapper converts through `msacm32`. Each driver reports the formats its
   chip does natively and leaves the rest to the mapper (unverified here: confirm on an install that the mapper's PCM
   converter is present on MIPS).
-- `sndvol32` uses the mixer API. Whether NT 4.0's `mmdrv` builds a mixer from a kernel wave driver's volume controls, or the
-  driver must expose its own mixer device, is unknown until `mmdrv.dll` is read. Playback and recording work without it, so it
-  does not block the first proof.
+- `sndvol32` uses the mixer API. `mmdrv` builds no mixer from a kernel wave driver's volume controls: the mixer is a separate user-mode DLL
+  that `winmm` loads from the `mixer` value of `Drivers32` ([research note](../research/nt4-mips-sound-path.md#the-mixer)). `sgimix.dll` is
+  that DLL, one for every driver here: a destination (the speakers) with a stereo volume control, read and set through the wave device's own
+  `IOCTL_WAVE_GET_VOLUME` and `SET_VOLUME`, so a driver needs no mixer code of its own beyond those two. Playback and recording work without it.
 
 #### Shared code
 
@@ -157,8 +161,7 @@ The public iris tree has no such file.
 - Playback: the DPC copies each pended wave buffer into the output-1 ring, widening 16-bit samples into bits 23:8 of 32-bit
   words, and tops the ring up on each 25 percent threshold. Underrun sends zeros, which the specification says the interface
   does by itself.
-- Recording: the input ring read pointer and the same threshold, with AUX1 as the host-facing source in the model.
-  Which codec input the O2's connectors use is unknown (table above).
+- Recording (built, 2026-11-28): the capture channel's ring (ring ID 0) with the codec's ADC format fields set to signed 16-bit, clock generator 1 for the rate and the half-full threshold as a second interrupt (MACE ISA bit 2) that only queues the DPC, which empties the ring into the buffers `waveInAddBuffer` queued. The ADC source select stays at the reset value (line): which codec input the O2's connectors use is unknown (table above), and the model's one host input feeds whichever the select names.
 
 #### From the HAL
 
@@ -179,7 +182,7 @@ Built as the `o2-audio` check ([windo2 notebook](../notebooks/windo2.md), 2026-1
 known file on the disk: two seconds of 48 kHz 16-bit stereo, silence, a click, then 1 kHz on the left and 2 kHz on the right. `mplay32` plays it from the Run box and the
 host compares the capture. Exact equality was the aim, and the model does not give it: its DAC interpolates between frames, so the check finds the click, fits each
 channel's tone as a sine and asserts gain, the tone's phase against the click, the residual, each channel's own frequency and where the tone ends. The first run's gain
-showed the 12 dB the gain code needs (above).
+showed the 12 dB the gain code needs (above). A second pass tests the volume: `audiotool mix 61440 49152` sets the master volume through the mixer API and the signal plays again; the capture shows 3 gain steps (0.5957) on the left and 13 (0.1059) on the right, as the data sheet's 1.5 dB steps say, within 1 per cent of each (gain 0.9983 and 0.9938 of those). A third step records: the emulator feeds the codec's input a looping WAV and `audiotool rec 22050` records about three seconds of it through winmm, `mmdrv.dll` and `maceaud.sys`'s wave-in device; the fit finds 1 kHz and 2 kHz in the two channels at gain 0.9986 and 0.9943.
 
 #### Unknowns
 
@@ -201,17 +204,18 @@ on an HPC3 PBUS channel with a descriptor chain. The HPC3 specification (held, c
 | HPC3 PBUS DMA channels, descriptor format, FIFO sizes, channel control register | established | HPC3 chip specification (`library/cache/io-chip/sgi-hpc3-chip-specification-bukosek.pdf`), used in [windy](windy-nt-platform.md) |
 | HAL2's register map, clock generators, DMA enable and endian bits | software expectation | NetBSD `sys/arch/sgimips/hpc/haltwo.c` (BSD, play only) and `haltworeg.h`, Linux `sound/mips/hal2.c` and `hal2.h` (play and record) |
 | Chip revision decode (board bits 14:12, chip 7:4 and 3:0) | observed | The same decode prints "A2 revision 4.1.0" in IRIX's `hinv` and in Linux |
-| Interrupt: INT3 local 1, bit 4 | software expectation | NetBSD `hpc.c` |
-| PBUS configuration word `0x8208844` for channels 0 and 1 | software expectation | NetBSD, copying Linux. No meaning is documented, so the value is unknown as hardware |
+| Interrupt: INT3 local 1, bit 4, raised by a descriptor's interrupt bit | established (chips) | The public Linux wiring and the HPC3 specification. The shipped IRIX driver sets no interrupt bit and polls |
+| PBUS configuration word for channel 0: `0x08248844` (16-bit device: the specification, the shipped driver, the PROM) or `0x08208844` (8-bit device: Linux and NetBSD) | established as to who writes which; unknown as to what the chip needs | chips `devices/hal2` |
+| How a sample sits in the ring for each word, and the byte order from a little-endian CPU | unknown | Every program that ran HAL2 ran on a big-endian CPU (chips) |
 | Which converter parts HAL2 drives | unknown | Nothing held names them |
-| The HAL2 specification | not held | Searched `launcher-docs` and `techpubs` artifacts, and chips has no page |
+| The HAL2 specification | not held | Searched `launcher-docs` and `techpubs` artifacts; chips has a register page built from shipped software |
 
 #### Our RE repositories
 
-chips has no HAL2 device page. It mentions the chip in the IP22 PROM page (the PROM's audio probe) and
-in the audio driver survey ("A2", no driver object held, the IRIX IP22 object directory is not held). Ruling 24 says to ask for
-the reverse engineering there rather than repeat it in a driver workstream. This design therefore needs a graphics-arch request
-for a HAL2 page, which section 9 lists.
+chips holds `devices/hal2` (`8d628e88`, corrected in `acee8eb5`): the indirect registers and the HPC3 PBUS registers the audio path uses, each graded
+established, inferred or unknown, read from the shipped IP22 kernel driver and PROM, the public 6.5.7 headers and diagnostics, the HPC3 specification and the two
+public drivers. It answers the request this page first made. It also records what no source settles: reset values, the `cfgdma` word, and the byte order from a
+little-endian CPU. I read its README and both register files in full.
 
 #### Public drivers
 
@@ -219,44 +223,52 @@ NetBSD's `haltwo.c` is BSD-licensed and short: indirect read and write with a bu
 reset, one Bresenham generator set for 44.1 or 48 kHz, the DMA endian bit chosen from the sample encoding, a looping HPC3
 descriptor chain with an interrupt bit every block, and a master volume pair. It plays 16-bit stereo at 44.1 and 48 kHz and
 does not record. Linux's `hal2.c` has both directions, an input gain and an output attenuator, and keeps the generator master, increment and
-modulus per codec. I read its first 130 lines and NetBSD's `haltwo.c` in full. I did not read `haltworeg.h` or Linux's `hal2.h`.
+modulus per codec. I read NetBSD's `haltwo.c`, `haltworeg.h` and `haltwovar.h` in full for the driver, and Linux's `hal2.c` only as chips cites it.
 
 #### Models
 
-QEMU has no Indy or Indigo2. iris models HAL2 (`src/hal2.rs`, notes in `docs/hal2.md`) and plays through the host sound API. Its
-register notes cite IRIX diagnostic source, so under ruling 24 they are not a source for us. I did not read the model's code
-and found no mention of a file output. If there is none, the proof needs an iris change: a switch that writes the codec's samples
-to a WAV.
+QEMU has no Indy or Indigo2. iris models HAL2 and needed no change for a capture: `IRIS_AUDIO_DUMP=FILE` records every burst the codec reads, as a rate, a frame count and
+signed 16-bit pairs, before volume and conversion and with or without a host sound device, and `[audio] file` writes a real-time 48 kHz WAV. `no_audio = true` removes
+HAL2 altogether, which the launcher's old configuration set. The check uses the dump, because a capture of what the codec read is exact. In `indy/nt`, iris's HAL2 reads each PBUS
+sample as one 32-bit word with the 16 bits at 23:8 when the channel is set up as a 16-bit device, and takes one byte a word at 31:24 when it is set up as an 8-bit device, so it plays the
+layout the specification's word implies and cannot play Linux's. It raises no interrupt for a PBUS channel and ignores HAL2's `dma_end` bit. iris's notes and code cite
+IRIX source, so none of that is a source here. It is what the bench does.
 
 #### Driver
 
-- Hardware reached through `ip22hw`, as the other Indy drivers do ([windy section 3](windy-nt-platform.md)). NetBSD uses 32-bit
-  accesses throughout.
-- The descriptor chain is a ring of HPC3 descriptors over one common buffer (the HAL's uncached KSEG1 alias). A block is
-  4 KiB. NetBSD uses 16 descriptors at most.
-- The endian bit in HAL2's DMA endian register has to be set for little-endian samples. NetBSD sets it for little-endian
-  encodings. Whether that composes with the HPC3 channel's own endian bit on a little-endian CPU is unknown, and is part of
-  the first proof.
-- Rates: NetBSD fixes the generator ratio and so plays only 44.1 and 48 kHz. Linux computes a ratio per rate. Report 44.1 and
-  48 kHz first and leave the rest to the mapper until a ratio is verified.
+As built ([`hal2`](../../crates/hal2/README.md), [`hal2.sys`](../../drivers/hal2/README.md)):
+
+- Hardware reached through one mapping of the HPC3 block, 32-bit words throughout, as NetBSD does. Both configuration words the chip needs are written at start-up
+  (the PROM may not have run), and each is read back.
+- A looping ring of sixteen 4 KiB blocks and sixteen descriptors in a common buffer (the HAL's uncached alias), none with an interrupt bit. A 10 ms timer pumps it: the
+  chip's read point (the channel's buffer pointer) says how much has played, the frames behind it are silenced so that a late poll plays zeros and never an earlier lap, and
+  buffers complete as the read point passes them. An idle channel stops after a tail of silence and the timer is cancelled.
+- The channel's own byte-order bit is set, as for every other HPC3 channel on this CPU; HAL2's `dma_end` stays clear. Whether the two are the same swap is unknown.
+- Two layouts, selected at build time: the word-per-sample layout with the specification's `cfgdma` word (the default, the only one iris plays) and Linux's packed 16-bit
+  frames with theirs (`HAL2_FEATURES=packed`).
+- Rates: the generator is set to `master * increment / modulus` with both numbers reduced to 16 bits, as the shipped driver does it. Every rate from 4 kHz to 48 kHz that a master
+  reaches exactly is accepted (all the common ones); the winmm mapper converts the rest.
+- Volume: the 8-bit registers get the top byte of the 32-bit level; their scale is unknown.
 
 #### From the HAL
 
-The HPC DMA interrupt is on INT3 local 1 bit 4, vector `0x2c`. [Windy section 4.2](windy-nt-platform.md#42-interrupts)
-leaves it masked, so the HAL needs a row for it, IRQL 4 like its neighbours there. NetBSD's handler tests the interrupt bit in
-the PBUS channel's control register and does not show how the bit clears. That is unknown until the HPC3 PBUS chapter is read.
+Nothing. The first design wanted INT3 local 1 bit 4 enabled for the DMA interrupt. The shipped driver does not use it, iris does not raise it for this channel, and a polled driver needs no
+row there, so the HAL is unchanged. [Windy section 4.2](windy-nt-platform.md#42-interrupts) still leaves the source masked.
 
 #### Smallest first proof
 
-On iris, after the iris hook exists: the `indy-desktop` disk with the driver, the same WAV as the O2 check at
-48 kHz, and the iris-written capture compared as in section 4. Without the hook, the proof is host tests (indirect read and write,
-descriptor ring, rate ratios) plus the guest's own report: the Multimedia applet lists the device and `waveOutOpen` succeeds,
-which proves the driver and not the samples.
+Built as the `indy-audio` check ([windy notebook](../notebooks/windy.md), 2026-11-27). It boots the `indy-desktop` route with `hal2.sys`, iris recording what the codec reads and the O2 check's
+test file on the disk: two seconds of 48 kHz 16-bit stereo, silence, a click, then 1 kHz on the left and 2 kHz on the right. After logon the Run box starts `mplay32` (NT's own logon
+sound holds the device for ten seconds first), and the host compares the dump with the source. The recording has no converter in it, so the check asks for more than the O2's: every
+source frame must be there, equal, where the click puts it. Two runs passed: all 96,000 frames equal, gain 1.0000 on both channels. The volume check follows: the driver applies the master volume to the samples (the registers' scale is unknown, so they stay at full), and a second pass after `audiotool mix 49152 24576` reaches the codec at 0.75 and 0.375.
 
 #### Unknowns
 
-Everything the HAL2 specification would settle: reset values, status bits, clock generator constants, the PBUS
-configuration word. The Indigo2's INT2 differs from the Indy's INT3 and the wiring there is a windy open item.
+Everything the HAL2 specification would settle: reset values, status bits, the volume registers' scale, what the codec does with a rate that is not a whole ratio of a master. The
+three that decide whether the driver works on a real chip are the ring layout for each `cfgdma` word, the byte order from a little-endian CPU, and which of `dma_end` and the
+channel bit carries it. The check passes on iris's reading of the first, which is not evidence about the chip: a play on an Indy or Indigo2 of an asymmetric 16-bit pattern in each
+arrangement, or the HAL2 specification, would settle them. The Indigo2's INT2 differs from the Indy's INT3 and the wiring there is a windy open item (the driver needs no interrupt, but
+the Indigo2 has had no desktop run).
 
 ## 6. RAD1: Octane, Origin 2000 MediaIO and the PCI board
 
@@ -297,31 +309,35 @@ that disagrees with it sends us back to the sources.
 
 #### Driver
 
+Built for all three boards (2026-11-27 and 28): the Octane's board 12, the MediaIO's board 7 and the PCI board's board 13.
+
 - One driver, with the board number choosing the start-up writes. The Octane and MediaIO variants expose an analog output
-  (and input), and board 13 exposes no analog device.
+  (and input), and board 13 exposes no analog device, so there the one wave device plays through the AES3 output (type 3, clock generator 2, position at `0x24`; the same ring and word format is a software expectation). `rad1.sys` finds the chip by its PCI IDs on bus 0, has the HAL place BAR0 and takes its start-up from the board number. Board 7 differs from board 12 in two writes (`0x4c` = `0x05000000`, `0x84` = 0); the video-clock mux word is not written.
+- Input (built, 2026-11-28, boards 12 and 7): the analog input ring is a 4 KiB loop (512 frames) after the output ring, described in descriptor RAM entry 0 and the working registers and run through `0x4c` bit 0; the same timer empties it. The QEMU model takes only that size for the Octane. The ring holds 11.6 ms at 44.1 kHz, so the 10 ms timer is the margin. The model's analog input runs at 44.1 kHz whatever its generator says, so the check records at 44.1 kHz.
 - Output: one analog-out ring in host memory, described by address low and high and a control word `(tag << 3) | (-units << 7)`
-  with 128-byte units. The engine wraps by itself. A frame is two 32-bit words with a 24-bit sample, so the driver widens
-  16-bit samples (software expectation: the IRIX drivers and the Linux patch).
-- No interrupt means a timer. IRIX uses a 4 KiB ring and a status ring with a completion every 250 microseconds. Our HALs tick at
-  10 ms ([windy section 4.3](windy-nt-platform.md)), so the ring must hold well over that: at 44.1 kHz and 8 bytes a frame,
-  16 KiB is 46 ms. The largest ring the control word's length field takes is unknown. So is whether the position register
-  advances with the status ring off, which decides whether the driver needs the status ring.
-- Rates: 44.1 kHz is the driver's own value. What `clockgen_load` and `clockgen_frac` do beyond that is unknown, so the driver
-  reports 44.1 kHz and lets the mapper do the rest, until RE settles the generators.
+  with 128-byte units, written to the working registers and to descriptor RAM entry 1 (the tag is the link). The engine wraps by itself. A frame is two 32-bit words with a
+  24-bit sample, so the driver widens 16-bit samples (software expectation: the IRIX drivers and the Linux patch). Volume is applied to the samples in software: the gain
+  register's mapping is unknown.
+- No interrupt means a timer. The driver uses a 10 ms periodic timer and a 16 KiB ring (2048 frames, 46 ms at 44.1 kHz; IRIX's 4 KiB would be 11 ms), and takes the
+  progress from the position counter at `0x2c` with the status ring never started (the chips answer: position advances without it). The ring holds silence when the queue is empty, so the loop never
+  replays old samples; the output stops once everything queued has played. The 14-bit counter wraps every 16384 frames, so the timer must see it more often than 371 ms.
+- Rates: exact divisions of the 176.4 kHz or 192 kHz master, 8 to 48 kHz, through clock generator 1 (`clockgen_load`, the master select at `0xb0`). The mapper does the rest. Fractional rates are not tried.
 
 #### From the HAL
 
 Interrupts: none. DMA: the bus address of a page-aligned common buffer through the Bridge's 32-bit direct
 window. The byte order of sample words in memory, and so the right Bridge DMA swap setting for a little-endian CPU, is unknown
-(chips). The IP35 design records the swap bit off for RAD1 under a big-endian host. PIO is plain 32-bit, with no swap (chips,
+(chips); the driver leaves the swap bits clear and probes at load with a one-shot status transfer whose done word it knows (`0x80080000`): QEMU's Octane gives native order, which the log records
+(a real board may not, and the driver then writes byte-reversed words). The IP35 design records the swap bit off for RAD1 under a big-endian host. PIO is plain 32-bit, with no swap (chips,
 OpenBSD). The driver also needs the Bridge device window for device 3 (Octane) or 7 (BaseIO-G), which the Bridge accessors the
 Octane and Origin HALs already have provide.
 
 #### Smallest first proof
 
-The `octane-desktop` disk (QEMU's `octane` or `octane2`) with the driver and the same capture check as the
-O2. Origin 2000 follows on `origin2000-desktop` with `io6g`. The proof tests the driver against the model only, so the first
-RE request is a second reading of chips' board 12 start-up (the driver's own writes) by someone who did not write the model.
+Built as the `octane-audio` check ([octane notebook](../notebooks/octane.md), 2026-11-27): the `octane-desktop` disk with `rad1.sys` and the same two-second WAV as `o2-audio`, played by `mplay32`
+from the Run box, with QEMU's `wav` audiodev on the RAD1. The `octane` machine sets no audiodev, but `-global sgi-rad1-octane.audiodev=ID` reaches the device, so no QEMU change was needed. QEMU plays the ring's
+frames unchanged, so the capture equals the source to within 1.5e-5 of the amplitude, at 48 kHz exactly, which also shows the generator words decode to the rate asked for. The Origin 2000 follows as `origin2000-audio` (`origin2000-desktop`'s machine with `io6g`) at 44.1 kHz: QEMU's MediaIO and PCI-card models hold the analog and AES3 outputs at 44.1 kHz whatever the clock generators say, so those two checks cannot show that the generator words are right (the Octane's check can). Capture matches the source at gain 1.0000 on both channels and a residual of 1.5e-5 on each. `origin200-audio` plays the same signal through a PCI Digital Audio Board in a fixture slot of the Origin 200 (slot 3 holds a placeholder the HAL never reads, so the card sits in slot 4; no Origin 200 has that slot as a product).
+The Octane also records: the emulator feeds the analog input a looping WAV and `audiotool rec 44100` records it through winmm; each channel's sine comes back at gain 0.9986 and 0.9943 (the check's `[record]` table, `bootcheck record`). Each of the three also plays the signal a second time after `audiotool mix 49152 24576` and the capture shows 0.75 on the left and 0.375 on the right (the driver scales the samples; the gain register's mapping is unknown). The proof tests the driver against the model only, so the first RE request is a second reading of chips' board 12 start-up (the driver's own writes) by someone who did not write the model.
 
 #### Unknowns
 
@@ -403,19 +419,21 @@ The order in section 1 follows evidence strength and test-bench readiness togeth
 | Independent chip document | MACE spec, AD1843 data sheet | HPC3 spec only | none | vendor data sheet |
 | Public driver | OpenBSD, Linux | NetBSD, Linux | a posted, unmerged Linux driver | Linux |
 | RE in chips | MACE side | none | register file, thin grades | register file |
-| Model with a capture path | QEMU, set `audiodev` | iris, needs a WAV hook | QEMU | none |
+| Model with a capture path | QEMU, set `audiodev` | iris, `IRIS_AUDIO_DUMP` | QEMU | none |
 | Machine state in NT | green desktop checks | green on iris | emulator-only or unbuilt | unbuilt |
 
 The rule: HAL2 second when iris offers a capture path by the time the O2 driver lands, RAD1 second otherwise. RAD1's model is
-more ready and its evidence is worse.
+more ready and its evidence is worse. iris did offer one, and HAL2 was built second.
 
 Requests this page implies:
 
-- To graphics-arch: a HAL2 device page (registers, clocks, DMA enable and endian, the PBUS configuration word, interrupt
-  clearing) from the shipped IP22 audio objects, and a second reading of RAD1's board 12 and board 7 start-up writes by a reader
-  who did not write the QEMU model. Ruling 24 routes both there.
-- To the iris owner: a switch that writes HAL2 output to a WAV.
-- To QEMU: a wired `audiodev` on the Octane and Origin 2000 machines. The O2 needs none: `-global sgi-mace.audiodev=ID` reaches the device (the `o2-audio` check uses it).
+- To graphics-arch: a second reading of RAD1's board 12 and board 7 start-up writes by a reader who did not write the QEMU model. Ruling 24 routes it there. (The HAL2 page
+  this list first asked for is in chips.)
+- To the iris owner, for HAL2, none is needed for the capture. Two would make the proof stronger: play a PBUS channel set up as an 8-bit device by assembling halfwords
+  from bytes in the order HAL2's `dma_end` gives (the layout Linux and NetBSD use), raise the PBUS channels' descriptor interrupt on INT3 local 1 bit 4 so an interrupt driver can run.
+  Both are emulator gaps, not driver faults; the first would let both layouts be tried.
+- To QEMU: no change is needed for a wired `audiodev`. The O2 and the Octane need none: `-global sgi-mace.audiodev=ID` reaches the O2's device (the `o2-audio` check uses it) and `-global sgi-rad1-octane.audiodev=ID` the Octane's RAD1 (the `octane-audio` check uses it). `-global sgi-rad1-audio.audiodev=ID` reaches the Origin 2000's MediaIO (`origin2000-audio`) and `-global sgi-rad1-pci.aes-audiodev=ID` the PCI board's AES3 output (`origin200-audio`).
+- To QEMU's owner, for a check that tests the rate: the MediaIO (`sgi-rad1-audio`) and the PCI card (`sgi-rad1-pci`) play their outputs at a fixed 44.1 kHz and store the clock generator registers (`0xa4` to `0xb4`, which the model leaves unimplemented) without acting on them, so a driver's generator words for 48 kHz or 22.05 kHz cannot be told from wrong ones on them, as they can on the Octane's type. The ask: let the MediaIO analog output and the PCI card's AES3 output follow the generator the control word selects (generator 1 for the analog output, 2 for AES3), as `sgi-rad1-octane` does for the analog pair, so `origin2000-audio` and `origin200-audio` can play a 48 kHz signal and fail on a wrong divisor.
 - Settled by [D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md), 2026-11-27: the crate and `.sys` names (section 3),
   and sound counts toward acceptance on every machine that has audio.
 
@@ -426,9 +444,10 @@ Requests this page implies:
 | chips (reverse-engineering repository) | `7cd5dd46`: `devices/mace`, `devices/rad1`, `devices/dm8`, `devices/ice1724`, `devices/ak4381`, `devices/ak4355`, `devices/emu10k2`, `devices/hal1`, `devices/hollywood-dsp`, `platforms/ip20/audio*.md`, `platforms/ip22/prom-software.md`, `software/kernel/audio-drivers.md`, `audio-survey.md` |
 | QEMU `sgi-origami` | `b5d0e2ed`: `docs/system/mips/sgi/hardware/mace.rst`, `ad1843.rst`, `rad1-audio.rst`, `sonic-hdsp.rst`, `hw/mips/sgi/mace-audio.c`, `hw/audio/sgi-rad1-audio.c` |
 | OpenBSD sgi branch | `2df91d80c104`: `sys/arch/sgi/dev/mavb.c`, `mavbreg.h` |
-| NetBSD | `07004b2a9dac`: `sys/arch/sgimips/hpc/haltwo.c`, `hpc.c` (the `haltwo` table entry) |
+| NetBSD | `07004b2a9dac`: `sys/arch/sgimips/hpc/haltwo.c`, `haltworeg.h`, `haltwovar.h`, `hpc.c` (the `haltwo` table entry) |
 | Linux | `db2ddb871435`: `sound/mips/hal2.c` (first 130 lines), `sound/pci/ice1712` named, not read |
-| iris | `8a9de6c8`: `docs/hal2.md` (first 200 lines, read for the model's behaviour only) |
+| iris | `8a9de6c8`: `docs/hal2.md` (first 200 lines, read for the model's behaviour only). `indy/nt` `2311cb13d` and `spike/indy-ps2-tab` `5919f98f4`: `src/dev/hal2.rs`, `audio_dump.rs`, `host_audio.rs`, the `[audio]` configuration and the PBUS read path of `hpc3.rs`, read for what the bench does; its note on the volume registers (`clanker/devices/hal2-cs4216-volume-and-clocking.md`, first 60 lines) is why the volume starts at full, which is an unknown here |
+| chips, HAL2 | `acee8eb5` (`8d628e88`): `devices/hal2` README, `registers.md`, `registers-extra.md` |
 | Library documents | AD1843 data sheet rev 0 (`library/cache/audio/ad1843-rev0-1996.pdf`), MACE specification rev 2.0, HPC3 chip specification (page 2 read) |
 
 Read in full: NetBSD `haltwo.c`, OpenBSD `mavb.c` and `mavbreg.h`, the QEMU `ad1843.rst`, `mace.rst` and `rad1-audio.rst`

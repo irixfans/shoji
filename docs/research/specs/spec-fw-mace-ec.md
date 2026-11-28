@@ -11,7 +11,7 @@ trace or reproduced by running the stock routine under an emulator against recor
 only; **inferred** = what a register, value or name means; **not run** = read in the instructions, never executed by the
 stock boot. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{mace_ec,mace_ec_regs}.rs`; the replay is the test in `mace_ec.rs` over
+Rebuilt in `ip32/prom/firmware/src/{mace_ec,mace_ec_regs}.rs`; the replay is the test in `mace_ec.rs` over
 `tests/mace_ec_stock.txt`, recorded by `tests/record/mace_ec_stock.py`. The routines span `0x810074f0` to `0x81009560`,
 27 of them.
 

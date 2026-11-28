@@ -2,7 +2,7 @@
 
 Written from the nested copy of the monitor in the 6.156 CPU PROM (`ip27prom.bin` of the container `0dbd5d5f...`, the 741,486-byte ELF at `0xc000000011c00000`) and the stock request trace of the run from its first instruction to the menu's `Option? ` (5,180,661 records). Offsets are from the load address; ratings are the six of QEMU's SGI manual pages as in [spec a](spec-io6prom-a.md). Nothing was read from a real machine or from IRIX source, and the names are ours.
 
-The three slices end at the banner line (record 350,236), `NVRAM checksum is incorrect: reinitializing.` (453,782) and the prompt (5,180,661). To the prompt the monitor runs 535 functions of 1,806 (187,784 of 521,184 bytes of code); 18 are slice 1's, 4 more belong to slice 2, 85 to slice 3 and 428 to slice 4. All of them are in `origint/baseio/src`: modules `pk_b` to `pk_i` hold the 517 new ones as SGI's instruction sequences (`tools/genpk.py` writes them from the image, so their bytes equal SGI's) except the ones `pk_j` has in Rust. Callers, frames and delay slots of an assembly function are SGI's.
+The three slices end at the banner line (record 350,236), `NVRAM checksum is incorrect: reinitializing.` (453,782) and the prompt (5,180,661). To the prompt the monitor runs 535 functions of 1,806 (187,784 of 521,184 bytes of code); 18 are slice 1's, 4 more belong to slice 2, 85 to slice 3 and 428 to slice 4. All of them are in `ip27/baseio/src`: modules `pk_b` to `pk_i` hold the 517 new ones as SGI's instruction sequences (`tools/genpk.py` writes them from the image, so their bytes equal SGI's) except the ones `pk_j` has in Rust. Callers, frames and delay slots of an assembly function are SGI's.
 
 ## Rust routines (`pk_j`)
 

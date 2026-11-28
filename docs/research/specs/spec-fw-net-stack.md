@@ -11,7 +11,7 @@ read in the instructions and reproduced by running the stock routine under an em
 = seen in the trace only; **inferred** = what a field or name means; **not run** = read in the instructions, never executed
 by the stock boot. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{net_stack,net_stack_regs,net_sys}.rs`; the replay is `net_stack_tests.rs` over
+Rebuilt in `ip32/prom/firmware/src/{net_stack,net_stack_regs,net_sys}.rs`; the replay is `net_stack_tests.rs` over
 `tests/net_stack_stock.txt` (102 scenarios), recorded by `tests/record/net_stack_stock.py`, with the host model in
 `net_model_tests.rs`.
 

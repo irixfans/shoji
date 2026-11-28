@@ -12,7 +12,7 @@ cache, allocator and the monitor's parsers around them recorded. Grades: **estab
 reproduced by running the stock routine, compared with the Rust line by line; **inferred** = what a name, field or
 value means; **not run** = read in the instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/memory_commands.rs` and `memory_commands/device.rs` (addresses in
+Rebuilt in `ip32/prom/firmware/src/memory_commands.rs` and `memory_commands/device.rs` (addresses in
 `memory_commands_regs.rs`); its host test replays `tests/memory_commands_stock.txt`, recorded by
 `tests/record/memory_commands_stock.py`.
 

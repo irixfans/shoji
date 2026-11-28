@@ -11,7 +11,7 @@ the trace or reproduced by running the stock routine under an emulator against r
 **observed** = seen in the trace only; **inferred** = what a register, value or name means; **not run** =
 read in the instructions, never executed by the stock boot. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{env_core,flash_segment_find,ds2502_onewire,cpu_clock,rtc_init_poll}.rs`.
+Rebuilt in `ip32/prom/firmware/src/{env_core,flash_segment_find,ds2502_onewire,cpu_clock,rtc_init_poll}.rs`.
 
 ## Who calls what (established, by call sites)
 

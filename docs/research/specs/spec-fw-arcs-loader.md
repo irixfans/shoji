@@ -12,7 +12,7 @@ firmware around them replaced by scripted stand-ins. Grades: **established** = r
 by running the stock routine against generated inputs, compared with the Rust line by line; **inferred** = what a name,
 field or value means; **not run** = read in the instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/arcs_loader.rs` (constants in `arcs_loader_regs.rs`, the services it calls in
+Rebuilt in `ip32/prom/firmware/src/arcs_loader.rs` (constants in `arcs_loader_regs.rs`, the services it calls in
 `loader_ext.rs`); its host test replays `tests/arcs_loader_stock.txt`, recorded by `tests/record/arcs_loader.py` on the
 scripted world of `tests/record/loader_world.py`. The ELF loaders it hands files to are described in
 [spec-fw-loader-elf32.md](spec-fw-loader-elf32.md); the relocating loader for COFF files, the memory-descriptor

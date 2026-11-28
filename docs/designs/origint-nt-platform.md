@@ -2,8 +2,8 @@
 
 Status: built and run on QEMU's `sgi-origami` branch, not on hardware. The Origin 200 and the one-node Origin 2000 reach the
 NT desktop, and the two-processor Origin 200 and two-node Origin 2000 pass 64 of 64 runs each ([Origin notebook](../notebooks/origint.md), 2026-11-24).
-Unattended NT Setup also runs from the CD to the installed desktop on the Origin 200 and the one-node Origin 2000
-(`origin200-setup`, `origin2000-setup`, one run each, ending on System Properties and Windows NT Diagnostics; [shared notebook](../notebooks/shared.md), 2026-11-26).
+Unattended NT Setup also runs from the CD to the installed desktop on the Origin 200, the one-node Origin 2000 and the two-node Origin 2000
+(`origin200-setup`, `origin2000-setup`, `origin2000-mp2-setup`, one run each (two for the last), ending on System Properties and Windows NT Diagnostics; [shared notebook](../notebooks/shared.md), 2026-11-26).
 It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
 toolchain, loops, install path and many HAL parts by reference. Revised after the [independent
 review](../research/review-origint-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
@@ -12,7 +12,7 @@ drivers. OrigiNT lives in the shoji repository. Names are placeholders.
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
 and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**: the stock PROM boots a big-endian shim from a volume header,
 which reflashes a dual-order boot block and our little-endian entry, clears mode-word bit 15 and cold-resets, and our entry runs the stage's
-front-end and the layer (the hardware's replay of the word is inferred). **`ntarc` at the reset vector (proven, kept as the bring-up tool)**: the stage
+front-end and the layer (the hardware's replay of the word is inferred). **devarc at the reset vector (proven, kept as the bring-up tool)**: the stage
 runs in place of the PROM with an emulator byte-order property, which is how the desktop was reached. **Rebuilt PROM (final route)**: the IP27
 and IP35 rebuilds of the [PROM pipeline](prom-rust-pipeline.md). The firmware sections below predate this order; where they call the
 shim-and-restart route interim or emulator-only, read it with this note.
@@ -145,7 +145,7 @@ per access, reported at milestone 3 as an instruction count (QEMU has no timing)
 libraries honour it (**observed**, disassembly of build 1381: `VIDEOPRT.SYS` `pVideoPortGetDeviceBase` tests bit 0 and skips
 `MmMapVideoDisplay` and `MmMapIoSpace`; `NDIS.SYS` `NdisMapIoSpace` and `SCSIPORT.SYS` `ScsiPortGetDeviceBase` skip
 `MmMapIoSpace` on any non-zero value; the replan records the addresses). The HAL returns exactly 1, for memory and port
-addresses alike, and a pointer into the page it wires itself (`origint/hal/src/wired.rs`):
+addresses alike, and a pointer into the page it wires itself (`ip27/hal/src/wired.rs`):
 
 - **Virtual range.** At `HalInitSystem` phase 1, when `MmMapIoSpace` works, the HAL maps 64 MiB less 4 KiB at a physical
   address outside RAM (the widget's own, `0x0800_0000` for widget 8), keeps the 32 MiB-aligned half and returns the rest
@@ -450,7 +450,7 @@ register and `VideoPortMapMemory` calls and `VideoPortSetTrappedEmulatorPorts` (
 names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not
 work.** With the first design's frame-buffer refill in place `vga.sys` still made 44 port accesses and sets no mode, and its 128 KiB window
 at `0xa0000` would have needed the large-entry stub for a device that is not a frame buffer; the stub is gone and the window would now be a pointer like any other. The fallback is built:
-`origint/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
+`ip27/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
 registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`, one mode, 800x600 at 16 bits.
 QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
 draws nothing, and the frame buffer's byte order (`+0x604`, `0x1e1e1e1e`), which it otherwise takes from the target, so that

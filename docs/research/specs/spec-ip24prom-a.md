@@ -31,9 +31,9 @@ frame). The reset path, where this PROM first differs from the others, is on the
 | 0x028c4, 0x028e4, 0x02924, 0x02944, 0x029e4, 0x3a0a0, 0x3e3e0 | wrappers: save `ra` in a 24-byte frame, make one call (`0x1111c`, `0x110b0`, `0x11684`, `0x116e8`, `0x115f0`, `0x0eaa0` with `0x4001`, `0x33f70` with a third argument of 1), restore and return the callee's result | established |
 
 Observed in the first slice (reset to `Running power-on diagnostics...`): 26 of these 28 routines run; `0x028e4` and `0x0eaac` are not reached (the executed list is
-`windy/prom/executed.d/s1.txt`, the functions `functions.txt`). What the values mean beyond the routine (why Status is swapped, what `0xbfbd9858` straps) is not read here.
+`ip22/prom/executed.d/s1.txt`, the functions `functions.txt`). What the values mean beyond the routine (why Status is swapped, what `0xbfbd9858` straps) is not read here.
 
-The rebuild ([windy/prom/src/pk_a.rs](../../../windy/prom/src/pk_a.rs)) writes 12 of the 28 in Rust and 16 as SGI's own instructions where a frame, a hazard slot or a delay slot is the
+The rebuild ([ip22/prom/src/pk_a.rs](../../../ip22/prom/src/pk_a.rs)) writes 12 of the 28 in Rust and 16 as SGI's own instructions where a frame, a hazard slot or a delay slot is the
 behaviour: the coprocessor-0 accessors, the memory-controller read, the seven wrappers' frames and the bank register selection (Rust's selection is nine words longer than the function). 17 of
 the 28 are byte-identical to SGI's. The Rust ones make the same requests in the same order and are shorter than SGI's function (the overlay clears the rest of the range to zero words);
 their register use differs (a Rust leaf does not use `at`). The differential harness (`tools/ip27prom-diff/scenarios_ip24.py`, 137 scenarios) compares SGI's bytes and the rebuild's on scripted

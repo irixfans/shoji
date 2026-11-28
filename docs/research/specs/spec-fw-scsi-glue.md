@@ -11,7 +11,7 @@ under an emulator, with the heap and the print routine replaced by logging stand
 stock run and reproduced by the Rust in the replay; **inferred** = what a field or name means; **not run** = read in the
 instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/scsi_glue.rs`; the request-block fields it uses are in `scsi_request_regs.rs`. The
+Rebuilt in `ip32/prom/firmware/src/scsi_glue.rs`; the request-block fields it uses are in `scsi_request_regs.rs`. The
 host test `scsi_glue_tests.rs` replays `tests/scsi_glue_stock.txt`, recorded by `tests/record/scsi_glue.py` on the
 recorder engine `tests/record/scsi_engine.py`.
 

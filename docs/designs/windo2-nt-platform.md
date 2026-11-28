@@ -143,7 +143,7 @@ Phase 0, in order:
    This is `HalInitSystem`, not `HalInitializeProcessor`, because `halfxs` stores it in its init path (`0xfffff4cc` at
    `0x80018420`, `0x800184c8`, `0x800186e0`; observed).
 8. Fill `HalDispatchTable` (version 1) and call `KeSetTimeIncrement(100000, 10000)` (observed in `halfxs`).
-9. Initialise the display and print the banner `windo2 HAL`, CRIME and MACE revisions and the measured Count rate, also to
+9. Initialise the display and print the banner `Windo2 HAL (IP32)`, CRIME and MACE revisions and the measured Count rate, also to
    MACE UART 1 in a debug build.
 
 ### 3.3 PCR fields the HAL owns

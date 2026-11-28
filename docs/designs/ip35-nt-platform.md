@@ -3,10 +3,10 @@
 How the Origin 300's chain-loaded route extends to the Fuel, Origin 350, Tezro and Onyx 350, with the first proof for each, is in [ip35-family](ip35-family.md).
 
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
-and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**; **`ntarc` at the reset vector (proven, being retired)**, which is
+and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**; **devarc at the reset vector (proven, being retired)**, which is
 what runs below; **rebuilt PROM (later)**, section 6.3. Sections 6.1 and 6.2 predate this order.
 
-Status: stage 1 runs on QEMU's `origin300` to the Begin Logon screen, on one or two processors ([IP35 notebook](../notebooks/ip35.md), 2026-11-24). The notebook records no independent review. The Origin 300 HAL, the `ntarc` front-end and `crates/bedrock` exist.
+Status: stage 1 runs on QEMU's `origin300` to the Begin Logon screen, on one or two processors ([IP35 notebook](../notebooks/ip35.md), 2026-11-24). The notebook records no independent review. The Origin 300 HAL, the devarc front-end and `crates/bedrock` exist.
 On QEMU's `origin300` NT 4.0 starts through the NT ARC stage, prints the HAL's banner, and reaches STOP 0x7B with `ql10wnt` off, or,
 with the option-slot interrupt change (QEMU an earlier change, landed on `sgi-origami` as `2b494d60f2a`), boots from an ISP1040 option card to the Begin Logon screen on QEMU's VGA
 card, on one or two processors (the second on the other processor interface, section 4.8). The [ip35 notebook](../notebooks/ip35.md) has the
@@ -80,7 +80,7 @@ byte-order question that decides it is in [section 2.1](#2-1-the-cpu).
 | `amdpcn.sys` or `dc21x4.sys` with a NIC in head E | network, stage 1 | stock |
 | IOC3 Ethernet and BCM5701 NDIS miniports (`ioc3net.sys`, `bcm570x.sys`) | onboard network | new, later |
 | `originfb.sys` with QEMU's `VGA` in head E | display | OrigiNT's, unchanged |
-| NT ARC stage front-end for IP35 (`ntarc/src/ip35.rs`) | firmware stage, in place of devarc | exists for the Origin 300; the PIC family adds rows (section 6.4) |
+| NT ARC stage front-end for IP35 (`devarc/src/ip35.rs`) | firmware stage, in place of devarc | exists for the Origin 300; the PIC family adds rows (section 6.4) |
 
 Build, install and the development loops are OrigiNT's and windo2's unchanged ([OrigiNT section
 1](origint-nt-platform.md#1-scope-and-shape)). The target is the same: little-endian MIPS III, 32-bit pointers, KX clear,
@@ -533,7 +533,7 @@ On hardware the chip needs its microcode loaded by the host. **Owner decision (s
 `linux-firmware` as `qlogic/12160.bin` (14,025 words, length word `0x36c9`; 14,022 of its words equal the BSDs' 10.04.41 image), listed as redistributable under the
 three-clause BSD licence with QLogic's copyright, which permits redistribution in binary form if the notice and disclaimer are reproduced in the documentation (QLogic's own original publication is not established beyond a 2015 commit message in that repository, and Linux's earlier file list called the image "allegedly GPLv2+, but no source visible"). So the driver
 package carries the image and the licence text, and the load address is `0x1000` as for IRIX's. That the public build runs on an IO9's chip is expected (Linux and the BSDs run it on this
-chip family), not observed. The chip crate `qlogic-isp` (built 2026-11-26 for the Fuel: reset, microcode load, both buses, rings, completions) is shared by the stage's Fuel build and the miniport, as `wd33c93` is shared on the Indy; the stage's ISP1040 initiator (`ntarc/src/isp.rs`) stays its own code. `ql12160.sys` runs on QEMU's `fuel` from head F (bus 1) with the HAL routing that head's pins ([ip35-family section 10](ip35-family.md#10-what-ran-on-2026-11-26)); it runs on QEMU's `origin350` from head 0 (bus 0) on the PIC's pin *d* - 1, to the logon screen ([ip35-family section 13](ip35-family.md#13-nt-on-the-origin-350s-pic-to-the-logon-screen-2026-11-27)); not yet on a Tezro. Both channels are probed, targets 0 to 15; which channel serves the internal disks and which the external
+chip family), not observed. The chip crate `qlogic-isp` (built 2026-11-26 for the Fuel: reset, microcode load, both buses, rings, completions) is shared by the stage's Fuel build and the miniport, as `wd33c93` is shared on the Indy; the stage's ISP1040 initiator (`devarc/src/isp.rs`) stays its own code. `ql12160.sys` runs on QEMU's `fuel` from head F (bus 1) with the HAL routing that head's pins ([ip35-family section 10](ip35-family.md#10-what-ran-on-2026-11-26)); it runs on QEMU's `origin350` from head 0 (bus 0) on the PIC's pin *d* - 1, to the logon screen ([ip35-family section 13](ip35-family.md#13-nt-on-the-origin-350s-pic-to-the-logon-screen-2026-11-27)); not yet on a Tezro. Both channels are probed, targets 0 to 15; which channel serves the internal disks and which the external
 connector is **unknown**. Rejected: patching `ql10wnt.sys`'s identifier to `1216`. It would load against the model and fail on any
 real ISP12160, whose firmware and channel registers differ (inferred), and it edits a Microsoft binary.
 
@@ -568,7 +568,7 @@ OrigiNT's IOC3 port driver ([OrigiNT 5.2](origint-nt-platform.md#5-2-ioc3-keyboa
 backend in the shared `ps2port` core (`ioc4kbd.sys`). IRIX's driver uses the same structure and constants at
 `0x200` to `0x210` as its IOC3 code at `0x9c` to `0xac` (control, keyboard and mouse receive, keyboard and mouse transmit;
 **established** as code), and OpenBSD's `iof(4)` attaches a PS/2 controller (`iockbc`, shared with the IOC3, 32-bit accesses only) beneath the IOC4 along with its serial ports and clock,
-so the register logic is the IOC3's with a new base. Two differences: the interrupt is bit 6 of the IOC4's other status word, where the IOC3's is a bit of its parent word
+so the register logic is the IOC3's with a new base (built as `ioc4kbd.sys`; it logs a model desktop on, [ip35-family 14](ip35-family.md#14-the-origin-350s-desktop-on-the-model-2026-11-28)). Two differences: the interrupt is bit 6 of the IOC4's other status word, where the IOC3's is a bit of its parent word
 (section 4.4), and the base comes from the ARC node's platform data. The words are 32-bit and keep their values on a
 little-endian CPU. Which controller port reaches which connector is **unknown**, so the driver does what the stock PROM
 does: it sends read-ID (`0xf2`) to both ports and takes the keyboard (`0xfa`, `0xab`, `0x83`) and the mouse (`0xfa`,
@@ -642,7 +642,7 @@ not implement ATA, and the ring and descriptor DMA it needs is the part of the I
 ### 6.1 First: devarc (the proving path)
 
 As on IP27, the development-only ARC loader came first. Its IP35 board layer is new and does more than the IP27 one,
-because no PROM has run. **Status:** on the Origin 300 the NT ARC stage (`ntarc/`, feature `ip35`) did this instead, because
+because no PROM has run. **Status:** on the Origin 300 the NT ARC stage (`devarc/`, feature `ip35`) did this instead, because
 devarc's RAM disk cannot be loaded when no RAM answers before the memory configuration is written; the steps below are the
 stage's, minus the RAM disk, and `devarc/src/board/ip35.rs` was never written. Section 6.4 is the stage on the PIC machines.
 
@@ -673,7 +673,7 @@ is decided before any PROM code runs ([section 2.1](#2-1-the-cpu)).
 
 ### 6.4 The NT ARC stage on the PIC machines
 
-The stage is `ntarc/src/ip35.rs`, extended, not a second front-end: the Origin 300's constants (heads E and F, the IOC3, the
+The stage is `devarc/src/ip35.rs`, extended, not a second front-end: the Origin 300's constants (heads E and F, the IOC3, the
 256 MiB bank, widget `0xa`) become a board table, and the PIC family is one more row, as the maintainer guide asks of every
 tool. What the stage does on an Origin 350, Onyx 350 or Tezro, in order:
 

@@ -11,7 +11,7 @@ QEMU's `o2` has no audio block, so the stock boot only ever reads the presence w
 established by the emulator runs, not by a boot on a model that has the block; the hardware meaning of each register is
 inferred from how the routines use it.
 
-Rebuilt in `windo2/prom/firmware/src/{audio_chime,audio_chime_regs}.rs`. The tests are `audio_chime_tests.rs` over
+Rebuilt in `ip32/prom/firmware/src/{audio_chime,audio_chime_regs}.rs`. The tests are `audio_chime_tests.rs` over
 `tests/audio_chime_stock.txt`, recorded by `tests/record/audio_chime.py`. The tunes' voice records are not in the repository:
 `assets.d/audio.txt` names the byte range that `build.rs` copies out of the user's unpacked stock segment, and the tune cases
 of the tests skip without it.

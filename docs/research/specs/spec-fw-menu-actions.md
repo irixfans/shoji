@@ -10,7 +10,7 @@ Grades: **established** = read in the instructions and reproduced by running the
 recorded inputs, or seen in a stock run on the model; **software expectation** = read in the instructions, never executed
 by any run made; **observed** = seen in a run only. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{menu_actions,menu_actions_choices,menu_actions_regs}.rs`. The replay is three of the
+Rebuilt in `ip32/prom/firmware/src/{menu_actions,menu_actions_choices,menu_actions_regs}.rs`. The replay is three of the
 `menu_actions_choices` tests (the failure texts, the device descriptions and the text dialog's first screen) over
 `tests/menu_actions_stock.txt`, recorded by `tests/record/menu_actions.py`; running the recorder again on the stock segment
 reproduces that file byte for byte. The console runs quoted below are kept in

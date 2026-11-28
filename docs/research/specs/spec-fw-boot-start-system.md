@@ -15,7 +15,7 @@ instructions, and neither the emulator recording nor a console dialogue reached 
 played against the stock PROM on QEMU's `o2` only in a local combination with three modules that are not on this
 branch (see "What was and was not compared").
 
-Rebuilt in `windo2/prom/firmware/src/boot_start_system.rs` (the parts that need the console and the loader) and
+Rebuilt in `ip32/prom/firmware/src/boot_start_system.rs` (the parts that need the console and the loader) and
 `boot_start_system_parse.rs` (the text handling and decisions, which run on the host); its host tests replay
 `tests/boot_start_system_stock.txt`, recorded by `tests/record/boot_start_system.py`.
 
@@ -219,7 +219,7 @@ lists, each with the boot file word unset and set and a word refused at the firs
 words added in order, the restart block and the loader's arguments, the result) is replayed too. The single command was
 run with every routine it calls replaced by a logging stand-in for the four settings of `VERBOSE` and the graphical-menu
 check; the calls and their order are what the section above says. The Rust is compared with these recordings by host
-tests (`windo2/toolchain/test.sh firmware`).
+tests (`ip32/toolchain/test.sh firmware`).
 
 **On the model, as a console stream** (`tools/run/boot-dialogues.sh`; QEMU `sgi-origami` `bee53b3eb8f`, `o2` with the
 R10000, console=d, stock image `11230c35...`, the same boot variables in both runs, icount shift 3 and a fixed clock): the

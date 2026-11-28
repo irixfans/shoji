@@ -36,7 +36,7 @@ extra fill calls. C reads as a row of buttons that do nothing.
 
 ## What the PROM can draw
 
-All of this is from the O2 rebuild in [windo2/prom](../../windo2/prom/README.md); ratings are the manual
+All of this is from the O2 rebuild in [ip32/prom](../../ip32/prom/README.md); ratings are the manual
 pages' (observed means read in the rebuild's source and its captures).
 
 - **8-bit indexed colour, one 256-entry map** (observed). `gfx_terminal.rs` sets the entries: black,
@@ -153,7 +153,7 @@ slogan in variant 5 is wanted at all (it is the only text in the set that makes 
 
 ## Built: badge 7 on the O2
 
-`windo2/prom/firmware` draws the chrome "SHOJI" badge when built with the `boot-art` feature (`nt-arc` turns it on, so the
+`ip32/prom/firmware` draws the chrome "SHOJI" badge when built with the `boot-art` feature (`nt-arc` turns it on, so the
 little-endian ARC image has it; the stock-comparison builds do not, and their firmware segment is byte for byte what it was).
 
 - **Hook**: the end of the logo branch of `gui_toolkit_fn_048a10` (0x81048a10), after "WELCOME TO", so it sits under every window drawn later and

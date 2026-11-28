@@ -110,7 +110,7 @@ that is a stand-in for QEMU's VGA card, not an SGI display.
 
 ### 2.2 What each machine's stage or PROM must offer
 
-The ARC stage is the same code on every machine (`crates/ntarc`); what differs is how it starts and what it finds. Setup needs the same six things everywhere:
+The ARC stage is the same code on every machine (`crates/arcfw`); what differs is how it starts and what it finds. Setup needs the same six things everywhere:
 
 1. A CD that `SETUPLDR` is read from, as `scsi(c)cdrom(t)fdisk(0)\mips\setupldr`. The CD's peripheral is the floppy-disk type under a CDROM controller (observed in the
    Jazz trace). Our stage emits that; SGI's own PROM does not (its builder gives a CD a disk peripheral), so a PROM-hosted layer must too.
@@ -527,8 +527,9 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 | Check | Machine and emulator | State | Prerequisites |
 |---|---|---|---|
 | `origin200-setup` | Origin 200, QEMU | exists, passed once | the proof stage; the untouched-disk assertion; repeats |
-| `origin2000-setup` | one-node Origin 2000, QEMU | not written | a rerun of the Origin 200's set on `origin2000`; the second node later |
-| `indy-setup` | Indy, iris | not written | an NT-stack read of the CD on iris; the stub staging `setupldr`'s CD path |
+| `origin2000-setup` | one-node Origin 2000, QEMU | exists, passed | the proof stage; repeats |
+| `origin2000-mp2-setup` | two-node Origin 2000, QEMU | exists, passed twice | the answer file's computer id ends in `_mp` so Setup installs the multiprocessor kernel; repeats |
+| `indy-setup` | Indy, iris `indy/nt` | exists; passed twice in a row on 2026-11-28 (earlier: two runs passed and one hung at the restart, not diagnosed) | an iris release with the BadVAddr fix; more repeats; retire the Indy's Jazz-made disk |
 | `o2-setup`, `o2-prom-setup` | O2, QEMU O2 branches | not written | a disk and a CD at once (landing); the CD peripheral type; the R5000 module only; the second adds the rebuilt PROM's Start System |
 | `octane-setup` | Octane, QEMU | not written | emulator-only; low priority |
 | `origin300-setup` | Origin 300, QEMU | not written | head E wiring; the option-card ISP1040 as the disk |
@@ -588,5 +589,5 @@ Decided on 2026-11-26: the OS choice is a live view of the latch (section 5.1); 
 Shipped CD (archive.org retail copy of the NT 4.0 Workstation disc, read-only): file listing, `TXTSETUP.SIF`, `SETUPLDR`, `SETUPDD.SYS`, `WINNT32.EXE`, `SETUPP.INI`. Repository: [setup-unattended-probe](../research/setup-unattended-probe.md),
 [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md), [nt4-mips-requirements](../research/nt4-mips-requirements.md), [authentic-firmware](authentic-firmware.md),
 [windy-nt-platform](windy-nt-platform.md), [origint-nt-platform](origint-nt-platform.md), [windo2-nt-platform](windo2-nt-platform.md), [prom-rebuilds](../plans/prom-rebuilds.md),
-the [replan](../plans/replan.md), the [ntarc README](../../ntarc/README.md), `tools/ntsetup/` and `tools/bootcheck/checks/origin200-setup.toml`, the shared and windy notebooks.
+the [replan](../plans/replan.md), the [devarc README](../../devarc/README.md), `tools/ntsetup/` and `tools/bootcheck/checks/origin200-setup.toml`, the shared and windy notebooks.
 Public references from the Library: dvhtool's `dvh.h` and `dvhlib.c` (commit `f0f9d16c`), Linux `block/partitions/sgi.c`, and the published SGI manuals *IRIX Admin: Disks and Filesystems* (007-2825-013) and *IRIX Admin: Selected Reference Pages* (007-2159-005, the `dvhtool(1M)`, `fx(1M)` and `prtvtoc(1M)` pages, IRIX 6.2 text). The kernel reading of section 4.5.3 is of build 1381's `NTOSKRNL.EXE` from the CD, disassembled with Capstone. No IRIX source, restricted store, leaked Windows source or WRK was opened.

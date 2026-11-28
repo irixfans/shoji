@@ -182,8 +182,8 @@ set the region; that `size.sif`'s absence is harmless (Setup ran without one). U
 The same disk, answer file and OEM HAL as the Jazz run, now on the Origin 200 through the NT ARC stage, with no key sent but the
 Enter that closes GUI mode's last dialog and the logon keys (`tools/bootcheck/boot origin200-setup`, rated O throughout; QEMU
 sgi-origami `fcb8415d77e`, `origin200`, 128 MiB, an ISP1040 with the disk at target 1 and the CD at target 4, QEMU's VGA card in slot 5).
-The answer file is [`origint/setup/winnt.sif`](../../origint/setup/winnt.sif) and the OEM set one HAL
-([`txtsetup.oem`](../../origint/setup/txtsetup.oem)); [`tools/ntsetup/prepare`](../../tools/ntsetup/prepare) makes the CD copy and the disk.
+The answer file is [`ip27/setup/winnt.sif`](../../ip27/setup/winnt.sif) and the OEM set one HAL
+([`txtsetup.oem`](../../ip27/setup/txtsetup.oem)); [`tools/ntsetup/prepare`](../../tools/ntsetup/prepare) makes the CD copy and the disk.
 Console and screenshots: [boot log](../notebooks/shared/setup-probe/origin200-setup.boot.txt).
 
 Each stop on the way, and what fixed it:
@@ -240,7 +240,7 @@ The same answer file shape and OEM mechanism on the other three machines
   with QEMU's VGA card on the BaseIO's bridge, and reach the desktop (`origin2000-setup`).
 * **The first logon of a Setup-made system opens the Welcome box over the desktop**, and it drops a first Esc while it is still loading,
   so the proof stage sends Esc twice with a pause.
-* **O2.** `windo2/setup` holds its answer file and OEM set: the HAL and, because the media's `[Map.SCSI]` has no `aic78xx` line, a
+* **O2.** `ip32/setup` holds its answer file and OEM set: the HAL and, because the media's `[Map.SCSI]` has no `aic78xx` line, a
   `[MassStorageDrivers]` entry that names the stock driver. What the stage's tree and the HAL needed:
   * a display node `G364` ahead of `SGI-CRM, Rev B/C`, carrying the same configuration words: `setupldr` looks the display's identifier up in `[Map.Display]` and, on a
     miss, always shows the video menu (no answer-file key answers it); `G364` maps to `jazzg364.sys` plus `framebuf.dll`, which the media fills with `gbe.sys`. Read from the

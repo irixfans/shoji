@@ -12,7 +12,7 @@ disk driver. Grades: **established** = read in the instructions and reproduced b
 with the Rust line by line; **inferred** = what a name, field or value means; **not run** = read in the instructions,
 no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/fs_dvh.rs` (layouts in `fs_dvh_regs.rs`); its host test replays
+Rebuilt in `ip32/prom/firmware/src/fs_dvh.rs` (layouts in `fs_dvh_regs.rs`); its host test replays
 `tests/fs_dvh_stock.txt`, recorded by `tests/record/fs_dvh.py`.
 
 ## Who calls what (established, by call sites)

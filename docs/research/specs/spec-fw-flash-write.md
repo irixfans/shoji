@@ -12,7 +12,7 @@ stand-ins. Grades: **established** = read in the instructions and reproduced by 
 inputs listed below, compared with the Rust; **inferred** = what a name, value or sequence means; **not run** = read, no
 input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/flash_write.rs`; its host test replays `tests/flash_write_stock.txt`, recorded by
+Rebuilt in `ip32/prom/firmware/src/flash_write.rs`; its host test replays `tests/flash_write_stock.txt`, recorded by
 `tests/record/flash_write.py`. The module map calls the three entry points `unlisted_code_003450`, `strlen` (it is the
 segment creator, and the name is a map artefact) and `flash_write_fn_0396f0`.
 

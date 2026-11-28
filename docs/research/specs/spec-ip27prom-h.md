@@ -11,7 +11,7 @@ only (the path did not run, or a meaning was deduced); **software expectation** 
 ## What the package covers
 
 The range holds 127 functions; the stock run executes 23 of them before the banner (blocks listed in `executed.txt`).
-Those 23 are rebuilt in `origint/prom/src/pk_h.rs`; the rest stay SGI's bytes. Arguments are in `a0..a5` (n64
+Those 23 are rebuilt in `ip27/prom/src/pk_h.rs`; the rest stay SGI's bytes. Arguments are in `a0..a5` (n64
 convention) unless stated. "Window" means the 64-bit uncached address `0x92<<56 | nasid<<32 | widget<<24` of a
 Crosstalk widget on a node.
 
@@ -212,7 +212,7 @@ fit in place. Each gains one extra block-entry and one jump; no device request c
 The functions keep no state of their own. Every device request listed above happens in the order given; the comparison
 channel is the request stream, the RAM stores and the console. Frame sizes of the rebuilt functions equal SGI's so that
 SGI's callees run at the same stack depth; where the build needed a different size, a pad local keeps it. Stores that
-cannot match SGI's are declared in `origint/prom/divergences.d/h.txt`: the functions' own frames (spill slots and
+cannot match SGI's are declared in `ip27/prom/divergences.d/h.txt`: the functions' own frames (spill slots and
 the slots SGI's callees fill), and dead registers that SGI's callees spill (sprintf varargs, fault-catcher buffers,
 saved temporaries), whose values depend on the temporaries the rebuilt code leaves in `a4-a7`, `t0-t3`, `at` and `v1`.
 

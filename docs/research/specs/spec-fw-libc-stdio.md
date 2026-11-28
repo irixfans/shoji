@@ -320,7 +320,7 @@ Executed: the unbuffered and buffered writers and the flush, `puts_console`, `pu
 
 ## Verification of the rebuild
 
-- The formatter (`libc_stdio::format`) runs on the host. `windo2/prom/firmware/tests/libc_stdio.rs` checks it against 49
+- The formatter (`libc_stdio::format`) runs on the host. `ip32/prom/firmware/tests/libc_stdio.rs` checks it against 49
   answers recorded from the stock `vsprintf_like` under Unicorn (flags, width, precision, `*`, `ll`, `L`, `I`, `w32`,
   `%b`, `%r`, `%R`, null strings, unknown conversions), each at both parities of the first argument slot.
 - The console code was run on the stock image and on the rebuilt firmware (a MIPS IV build with the neighbouring modules stubbed)

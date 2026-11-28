@@ -3,6 +3,7 @@
 - [architecture.md](architecture.md): how the system fits together: the layers, how each machine boots from power-on to the NT desktop, byte order, display, input, disk and network per machine, and the source rules. Start here.
 - [plans/program.md](plans/program.md): the program plan: goals, workstreams with status and owners, the dependency graph and long poles, acceptance checks, the decisions log and the open inconsistencies between documents.
 - [decisions/](decisions/README.md): one short record per significant decision, with its date, who decided and the alternatives rejected.
+- Names: platform directories are IP numbers (`ip22`, `ip27`, `ip30`, `ip32`, `ip35`) and the codenames (windy, windigo2, origint, octant, windo2, sindows) are display names; [D-0001](decisions/D-0001-shoji-repository-and-port-names.md) has the full set, including `osmode`, `arcfw` and `sherpa`. Notebooks and decision records keep the old directory names as history.
 - [running.md](running.md): how to build and boot each machine that reaches the NT desktop, with `tools/build` and `tools/bootcheck`.
 - [plan.md](plan.md): the first plan (2026-11-22), kept as history.
 - [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps.

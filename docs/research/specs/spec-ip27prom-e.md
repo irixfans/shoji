@@ -2,7 +2,7 @@
 
 Written from the shipped 6.156 payload (flat image, flash offset = file offset; the PROM runs it at
 `0xc00000001fc00000 + offset` after its own TLB entry), from the stock request trace of QEMU's `origin200`
-up to the banner line, and from the rebuild in `origint/prom/src/pk_e.rs`. Grades: **established** = read in
+up to the banner line, and from the rebuild in `ip27/prom/src/pk_e.rs`. Grades: **established** = read in
 the instructions and reproduced by the stock-versus-rebuild comparison; **observed** = seen in the trace;
 **inferred** = what a name or value means; **not run** = read in the instructions, never executed by the
 stock boot to the banner, so only read, not compared.
@@ -160,7 +160,7 @@ by 128), then recompute what is pending. Returns 0 when nothing is pending, else
 
 ## Divergences
 
-See `origint/prom/divergences.d/e.txt`: only RAM stores of stack frames. Every rebuilt routine has the frame
+See `ip27/prom/divergences.d/e.txt`: only RAM stores of stack frames. Every rebuilt routine has the frame
 size SGI's has (checked from the prologues: 0x18b08 32 bytes, 0x19e08 176, 0x19fd8 48, 0x1ae84 64, 0x1b180 112,
 0x1b80c 224, the others as SGI's), so the routines below them sit at SGI's addresses. The stores that
 differ are the rebuild's own saved registers and spills, and the registers SGI's unchanged routines below

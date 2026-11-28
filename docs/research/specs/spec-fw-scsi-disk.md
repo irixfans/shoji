@@ -10,7 +10,7 @@ means; **not run** = read, but never reproduced. None of this code runs in the s
 (the Adaptec installer probes the bus, it does not open a disk), so no request trace exists for it. 4.8's
 `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{scsi_glue,scsi_command_layer,disk_dksc}.rs`; the shared field offsets are in
+Rebuilt in `ip32/prom/firmware/src/{scsi_glue,scsi_command_layer,disk_dksc}.rs`; the shared field offsets are in
 `scsi_command_layer_regs.rs` and what the routines ask of the rest of the firmware is in `scsi_ext.rs`.
 
 ## Who calls what (established, by call sites)

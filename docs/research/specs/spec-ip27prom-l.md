@@ -196,7 +196,7 @@ end pointer is stored; the result is negated for `-`.
 - Larger than SGI's after rebuilding, placed in the flash tail and entered by a jump: `fn_56610`, `fn_5714c`, `fn_57288`, `fn_572d8`,
   `fn_57384`, `fn_57474`, `fn_57844`, `fn_57894` (about 1.8 KB together). Every other function is the same size or smaller.
 - The rebuilt functions keep SGI's order and width of every device access. Their stack frames differ (different callee-saved
-  registers, other frame sizes), which is the one declared RAM divergence in `origint/prom/divergences.d/l.txt`.
+  registers, other frame sizes), which is the one declared RAM divergence in `ip27/prom/divergences.d/l.txt`.
 - The image must supply the format strings and the gp table: nothing of either is copied into the rebuild.
 - Not run by the stock run, so checked by reading only: the other console descriptors in `fn_56610`; the bus-error catch, the
   xbow-class and diag-message paths in `fn_56b9c`; the Origin 2000 delay, and the "-1" result of `fn_45334` in `fn_56d68`; revision 2 in

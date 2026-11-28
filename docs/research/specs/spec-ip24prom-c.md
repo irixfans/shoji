@@ -28,7 +28,7 @@ the values mean beyond the routine (what the window at `0xbfbe0100` holds, what 
 | 0x00d58 | no frame: zeroes bytes `0x07`, `0x0f`, `0x17`, `0x1b` of the block at `0xbfbd9880`; when bit 5 of `0xbfbd9858` is clear, writes bytes `2`, `0x42`, `0x82` to offset `0x3f` and `3` to offset `0x23`; then writes words `0x30` to `0xbfbd9878` and `0xf3` to `0xbfbd9850` | established |
 | 0x00dcc | no frame: writes word 0 to `0xbfb91004`, byte `0x17` to `0xbfbc0003`, reads the byte at `0xbfbc0007`, and after a run of `nop`s writes a zero byte there | established |
 
-The rebuild ([windy/prom/src/pk_c.rs](../../../windy/prom/src/pk_c.rs)) writes 20 of the 21 as SGI's instruction sequences in assembly, because a frame, a hazard slot, a delay slot, a
+The rebuild ([ip22/prom/src/pk_c.rs](../../../ip22/prom/src/pk_c.rs)) writes 20 of the 21 as SGI's instruction sequences in assembly, because a frame, a hazard slot, a delay slot, a
 `k1` return, or the padding `nop`s between register accesses are the behaviour; each is byte-identical to SGI's. `0x11050` is Rust and
 shorter (84 bytes of 96). The differential harness (`tools/ip27prom-diff/scenarios_ip24.py`) gained 139 scenarios, 6 of them on `0x11050`; `--mutate` on one of those catches 9 of 10 immediates. The
 other 133 show only that the scenario takes its path. `0x009d4` moves the stack pointer for its caller, so its scenarios compare the stores and the return only.

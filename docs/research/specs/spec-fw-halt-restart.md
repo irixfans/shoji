@@ -2,7 +2,7 @@
 
 Written from the shipped 4.18 `firmware` segment (flat image at run-time addresses, load `0x81000000`). The stock
 routines were run under Unicorn (MIPS IV, big-endian) with their callees patched to log and answer. The recording is
-`windo2/prom/firmware/tests/halt_restart_stock.txt`, made by `windo2/prom/firmware/tests/record/halt_restart.py`. Grades
+`ip32/prom/firmware/tests/halt_restart_stock.txt`, made by `ip32/prom/firmware/tests/record/halt_restart.py`. Grades
 follow the project's six: **established** = read in the instructions and reproduced by the stock run; **observed** =
 seen in a run; **inferred** = what a name means; **not run** = read, never run by the stock boot to the menu.
 The stock boot to the menu never reaches these routines (manifest `halt-restart`, not executed).
@@ -84,7 +84,7 @@ machine. The power-off and reset routines are not verified here: this module's c
 
 `halt_restart_stock.txt` holds, per scenario, the calls in order with their arguments (string arguments by label),
 for 11 handler scenarios and 4 dispatch scenarios (reasons 3 to 6 through the real audio set-up). The Rust host test
-(`windo2/prom/firmware/src/halt_restart.rs`, `tests`) runs the same scenarios on the Rust routines with logged stand-ins for
+(`ip32/prom/firmware/src/halt_restart.rs`, `tests`) runs the same scenarios on the Rust routines with logged stand-ins for
 their callees and compares line by line; it also compares the string bytes with the stock recording. A mutation of one
 flag makes it fail.
 

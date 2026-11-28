@@ -1,7 +1,6 @@
 # Windy: the NT 4.0 platform layer for the SGI Indy (IP24) and R4x00 Indigo2 (IP22)
 
-Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Setup from the CD does not yet run: the stage starts `setupldr` from an iris CD and the OEM HAL and
-miniport load, then text mode stops at the kernel banner in a TLB-invalid loop, which is iris's BadVAddr in little-endian lane mode; with that worked around Setup ran to the desktop ([shared notebook](../notebooks/shared.md), Setup fixes, 2026-11-26). Revised after an [independent review](../research/review-windy-nt-platform.md).
+Status: the Indy (IP24) reaches the NT desktop on iris with the ARC stage and devarc absent, in 10 of 10 boots, and a restart returns to logon ([Indy notebook](../notebooks/windy.md), 2026-11-24). Indigo2 has no desktop run, and nothing has run on hardware. Setup from the CD runs on iris `indy/nt` (the `indy-setup` check, which passed twice in a row on 2026-11-28): `setupldr` from an iris CD at SCSI id 4, text mode with the OEM HAL and miniport, GUI mode, two restarts and the installed desktop ([notebook](../notebooks/windy.md)); the cause of the old text-mode loop was iris's BadVAddr for the unaligned loads, fixed in that branch ([shared notebook](../notebooks/shared.md), Setup fixes, 2026-11-26). Revised after an [independent review](../research/review-windy-nt-platform.md).
 It is the IP22/IP24 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its toolchain, loops and patched-CD
 install (windo2 sections 1.2 and 5.2 to 5.6). Windy lives in the shoji repository; emulation on iris comes first. The boot chain
 is the [plan's](../plan.md): SGI's PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to
@@ -12,7 +11,7 @@ separate effort. Names are placeholders until the owner names them.
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
 **stock PROM plus chain loader (target, built)**: SGI's PROM on a modified chip that carries the reset-path word and the 24-word hook (a
 socketed-part swap, which ruling 11 as amended allows; iris loads the chip image as its PROM), a big-endian stub on the volume header, the
-real EEROM write and `WR_ST`. The Indy is the pattern [chain-load](chain-load.md) generalises. There is no `ntarc`-at-reset form of the
+real EEROM write and `WR_ST`. The Indy is the pattern [chain-load](chain-load.md) generalises. There is no devarc-at-reset form of the
 Indy. **Rebuilt PROM (later)** replaces the chip image and the hook ([authentic-firmware, section 3.1](authentic-firmware.md#31-indy-and-indigo2)).
 
 Ratings are the six of QEMU's SGI manual pages (`docs/devel/sgi-manual-pages.rst` in the QEMU repository): **established**
@@ -78,9 +77,17 @@ and 5; REX3 4.1). Nothing below swaps.
   reset), the WD33C93A, Seeq, RTC and battery RAM. External devices sit in bits 7:0 and **reads replicate the byte across the
   word** ("four copies of the same 8 bits", established, HPC3 2.1), so `read32` of INT3 local status returns `0x0b0b0b0b`, not
   `0x0b`, and a demultiplexer that ANDs it with a mask would find bit 31.
-- **The lane is inferred.** A little-endian byte access at word offset `+0` reaches bits 7:0 (**inferred, strongly**). The specs
-  establish that devices are in bits 7:0, that word access is endian-neutral and that byte and halfword code is endian-sensitive,
-  but not which byte address maps to bits 7:0. MC 1.3's byte-address figure shows little-endian byte 0 at bits 7:0. Risk 3.
+- **The lane is inferred.** A little-endian byte access at word offset `+0` reaches bits 7:0 (**inferred, strongly**): the HPC3
+  sub-word lanes are the big-endian ones with the address exclusive-ored by 3 for a byte and 2 for a halfword (inferred; chips
+  `cfd642ee`, `devices/hpc3/byte-order.md`). The specs establish that devices are in bits 7:0, that word access is
+  endian-neutral and that byte and halfword code is endian-sensitive, but not which byte address maps to bits 7:0. MC 1.3's
+  byte-address figure shows little-endian byte 0 at bits 7:0. Risk 3.
+- **Main memory is not like the devices: it is doubleword-invariant** (established at specification level only: read from
+  the MUX, MC, GIO64 and R4000 texts, not observed on hardware; chips `cfd642ee`, `platforms/ip22/reset-byte-order.md` 7.2). The bits a big-endian access reaches at `a` are reached by
+  a little-endian byte at `a ^ 7`, halfword at `a ^ 6`, word at `a ^ 4` and doubleword at `a`. Little-endian code that only
+  reads what little-endian code wrote never sees this. It matters where big-endian code writes what little-endian code reads
+  (the stub's staged images and the hand-off block) and nowhere else on this path, because DMA follows the channel and
+  descriptor bits and devices follow the rows above.
 - **MC registers answer at two word addresses**; a little-endian CPU uses the even one (`+0`, `+8`) (established, MC section 5).
 - **DMA is steered by bits software sets**: a per-channel endian bit (SCSI control bit 1, Ethernet control bit 8, PBUS control
   bit 1) and one descriptor bit (GIO_MISC bit 1). Set little-endian, no driver swaps a payload byte or descriptor field
@@ -93,9 +100,12 @@ and 5; REX3 4.1). Nothing below swaps.
 | every 8-bit register (IOC incl. INT3, WD33C93A, Seeq, RTC, battery RAM) | `dev8(addr)` | `lbu`/`sb` at word offset `+0` |
 | DMA descriptor | plain `u32` fields | HPC3 descriptor endian = 1 |
 | Packet and sector bytes | plain bytes | channel endian = 1 |
+| A file the stub stages for the layer (big-endian code, memory) | `ip22hw::lanes::le_image_pair` | per doubleword, swap the two words and the bytes of each (the file's little-endian image) |
+| The hand-off block the stub writes for the hook (big-endian code, memory) | `ip22hw::lanes::le_word_slot` | word *i* is stored in slot *i* ^ 1 |
 
-iris implements a lane mirror (byte `a^3`, halfword `a^2`, doubleword halves swapped, words unchanged), equivalent for software,
-and hides the 8-bit rule: its IOC `read32` zero-extends the byte ([8](#8-what-iris-needs)).
+The first iris lane mirror (byte `a^3`, halfword `a^2`, doubleword halves swapped, words unchanged) is word-invariant: it
+matches the device rows and is wrong for memory, so the last two rows only work once iris's memory is doubleword-invariant.
+It also hides the 8-bit rule: its IOC `read32` zero-extends the byte ([8](#8-what-iris-needs)).
 
 Ordering: HPC3 has a one-stage write queue and stalls a read of the same external device until its write completes
 (established, HPC3 2.3.1.1), so a control write that must land is followed by a read of the same device, and a store before a
@@ -229,8 +239,8 @@ the same pivot (unknown on hardware).
 ([arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) 6.3), too small for NT paths, and the same fields boot our stub.
 **Decision: NT's variables never go in the PROM's block.** `HalSetEnvironmentVariable` writes a small block in a
 FirmwarePermanent page, which the layer reads after a `WR_ST` restart; the builder seeds the default from a file on the
-volume-header disk, so a power cycle returns to it. The block's layout and code are the NT ARC stage's (`ntarc::env`), which
-the HAL shares (`windy/hal/src/bootvars.rs`; the page comes from the system node's platform words). Setup's one `SetEnvironmentVariable` for `SystemPartition` (arcs-vs-nt-arc
+volume-header disk, so a power cycle returns to it. The block's layout and code are the NT ARC stage's (`arcfw::env`), which
+the HAL shares (`ip22/hal/src/bootvars.rs`; the page comes from the system node's platform words). Setup's one `SetEnvironmentVariable` for `SystemPartition` (arcs-vs-nt-arc
 6.3) is lost at a power cycle, so the builder pre-seeds the final layout. The PROM block and the station address (`eaddr`,
 offset 250) are read, never written.
 
@@ -392,8 +402,8 @@ loader scans each SCSI disk's sector 0 for a signature; the volume-header disk r
 
 The stub reads banks, `console`, `eaddr`, `scsihostid` and the tree through ARCS; stages the layer, the loaders and a RAM-disk
 image at **bank-relative offsets chosen so that after the remap they sit at their link addresses** (a bank moved to base 0 keeps
-its contents: `osloader` staged at bank offset `0x600000` appears at physical `0x600000`); writes the hand-off block as
-little-endian words; flushes caches (ARCS `FlushAllCaches`); writes MEMCFG; and calls the PROM's own flip routine, found by
+its contents: `osloader` staged at bank offset `0x600000` appears at physical `0x600000`); writes the hand-off block, each word in
+the slot a little-endian load reads it from ([3](#3-byte-order-and-ip22hw)); flushes caches (ARCS `FlushAllCaches`); writes MEMCFG; and calls the PROM's own flip routine, found by
 SHA-256 of the image: IP24 5.3 Rev B10 at `0xbfc0a810` (from the feasibility note and the spike trace), IP22 5.3 Rev E at
 `0xbfc01f00` (from the PROM page, which says the IP24 code was not compared); both observed in iris. The spike used banks of 128,
 128, 128 and 64 MiB with MEMCFG `0x7f207f00` and `0x7f402f60`, so the stub's own bank did not move; that value also overlaps the
@@ -412,8 +422,10 @@ the layer initialises both primary caches by index-store-tag and the TLB, clears
 RAM (inferred: the PROM's vectors run big-endian data code).
 
 **The MC's endian bit.** The MC's LITTLE bit must match the CPU or "the machine will not work" and is set from the EEPROM's
-first bit (established, MC 5.1). The spec says bit 18, Linux's header names bit 17 (unresolved). Windy never writes it: the
-layer logs both bits after the hand-off. Whether the MC re-reads its bit on `WR_ST` is **unknown** (the PROM's routine assumes it).
+first bit (established, MC 5.1). It is bit 18 (the MC specification and NetBSD agree; Linux's header names bit 17, which the
+chips page does not use; chips `cfd642ee`). The stock flip stores a whole-register `0x10000`, which clears the bit, and whether the MC re-reads
+it on `WR_ST` is **unknown** (the PROM's routine assumes it). The layer therefore sets bit 18 itself (`mc::with_little`), at the
+even word, before anything else touches the MC, and logs what it reads back.
 
 **RAM.** The bank to move gets base 0; banks keep the spec's order (largest at the lowest base, else "holes or overlap":
 established, MC 5.12), and no bank's span may reach `0x1f000000` (a 128 MiB bank 3 at `0x18000000` ran over device space and
@@ -455,7 +467,9 @@ Each item is needed before the milestone that cites it; a test iris cannot fail 
 1. **A complete little-endian CPU.** The spikes mirror sub-word lanes, unaligned forms and doubleword halves in the interpreter.
    Remaining: FP loads and stores, `LL/SC` and `LLD/SCD`, the JIT's inline memory paths, user-mode `Status.RE`, snapshots, and
    the mode as per-CPU state fed by the MC's reset hook. Test: a non-palindromic constant through every access form,
-   interpreter against JIT.
+   interpreter against JIT. **Memory is doubleword-invariant** (section 3): after a big-endian store of `0x11223344` at X
+   and `0x55667788` at X+4 (X a multiple of 8), a little-endian word load at X reads `0x55667788`, a byte load at X reads `0x88` and
+   at X+7 reads `0x11`. Devices keep the `a^3`/`a^2` rule.
 2. **HPC3 DMA endian.** The channel endian bit swaps only 16-bit transfers (8-bit SCSI and Ethernet ignore it) and `GIO_MISC` is
    stored and ignored. A DMA byte stream should land at canonical lane `(A & 3) ^ (3 * channel_endian)` and descriptors follow
    the descriptor bit, so **a mis-set bit fails**: one test each for SCSI, Ethernet and PBUS. Sent to the iris owner.

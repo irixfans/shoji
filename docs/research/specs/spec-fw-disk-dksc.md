@@ -11,7 +11,7 @@ generic command layer, with the unit and request record layouts) are in [spec-fw
 this page covers only what the driver itself decides. 4.8's `firmware` segment was not checked. The stock boot to
 the first `Option? ` never opens a disk (the Adaptec installer scans the bus and stops), so there is no request trace.
 
-Rust: `windo2/prom/firmware/src/disk_dksc.rs`; the offsets it shares with the command layer are in
+Rust: `ip32/prom/firmware/src/disk_dksc.rs`; the offsets it shares with the command layer are in
 `scsi_command_layer_regs.rs`, and what it asks of the rest of the firmware is in `scsi_ext.rs`.
 
 ## Where it sits (established, by call sites)

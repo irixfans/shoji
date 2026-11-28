@@ -13,7 +13,7 @@ addresses) and from running the stock routines under Unicorn with a scripted clo
 
 Grades: **established** = read in the instructions and reproduced by running the stock routine on the fixture's
 inputs; **inferred** = what a name, field or value is for; **not run** = read in the instructions, no input reached
-it. The Rust in `windo2/prom/firmware/src/date_time.rs` replays `tests/date_time_stock.txt`, recorded by
+it. The Rust in `ip32/prom/firmware/src/date_time.rs` replays `tests/date_time_stock.txt`, recorded by
 `tests/record/date_time_stock.py`, line for line: the clock accesses, console text, return values and the time
 structure or clock registers afterwards.
 

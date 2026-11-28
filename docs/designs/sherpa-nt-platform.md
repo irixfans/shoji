@@ -106,7 +106,7 @@ From the Requirements note, observed in the shipped binaries: little-endian kern
 
 | Piece | Source | Reuse |
 |---|---|---|
-| ARC library | The shared library ([authentic-firmware section 4](authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), `ntarc` today, crate name pending) | Linked in unchanged: the 14 entry points, the disk readers, the tree and memory-list builders, the environment store. New: a front-end that reads the Monitor's board and processor tables instead of probing |
+| ARC library | The shared library ([authentic-firmware section 4](authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), crate `arcfw`, renamed from `ntarc`) | Linked in unchanged: the 14 entry points, the disk readers, the tree and memory-list builders, the environment store. New: a front-end that reads the Monitor's board and processor tables instead of probing |
 | HAL skeleton | [windy](windy-nt-platform.md) and [origint](origint-nt-platform.md) | The 69 exports, IRQL tables, clock code, cache classes and restart. One image for IP19 and IP25 chosen at run time from PRId, as Windy's one image serves two boards |
 | Chain loader patterns | [chain-load](chain-load.md) | The shim and dual-order block (Origin), the hook and EEPROM flip (Indy): see section 5 for which fits where |
 | Multiprocessor start | [origint section 4.11](origint-nt-platform.md#411-smp-stage-3) | `HalStartNextProcessor` over restart blocks, as NEC's HAL does. The Everest launch mechanism is different (section 5.3) |

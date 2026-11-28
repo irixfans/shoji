@@ -2,7 +2,7 @@
 
 - Date: 2026-11-26
 - Decided by: owner
-- Status: in force; the host sweep covers the install only, not yet the switch back to IRIX
+- Status: in force; the host sweeps cover the install and, on the Origin 300 layout, the switch back to IRIX (2026-11-28); the little-endian side's command that runs it is not built
 
 ## Context
 
@@ -35,7 +35,7 @@ What follows from it:
 
 - A flash copy of the stock sector does not recover an interrupted erase: nothing can run to use it. It serves `restore` in normal operation only.
 - The risk recurs at every NT to IRIX switch, not once. A flash part's erase endurance is not a concern at this rate (estimate; the part's figure is unknown).
-- The host power-loss sweep must be extended to the switch back, with the new layout, before any code ships.
+- The host power-loss sweep must be extended to the switch back, with the new layout, before any code ships. Done on 2026-11-28 for the Origin 300: power-on finds NT booting for a cut before the erase and IRIX booting after the last programmed unit, and neither only inside the window, as this decision says.
 
 ## What settles the unknowns
 

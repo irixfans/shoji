@@ -11,7 +11,7 @@ Maxim DS1685/DS1687 datasheet (cached copy, extended register tables) or the CRI
 never executed by the stock boot (the module map marks all four routines `executed: false`). 4.8's `firmware` segment was
 not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{power_off_reset,power_off_reset_regs}.rs`; the replay is `power_off_reset_tests.rs` over
+Rebuilt in `ip32/prom/firmware/src/{power_off_reset,power_off_reset_regs}.rs`; the replay is `power_off_reset_tests.rs` over
 `tests/power_off_reset_stock.txt`, recorded by `tests/record/power_off_reset_stock.py`.
 
 ## What the module is

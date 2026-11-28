@@ -25,7 +25,7 @@ the earlier spike's R5000 value) and `0x6c192603` on the R10000 (**observed**).
 The CRIME ID is `0xb1`, the same as in the earlier spike (**observed**).
 
 Code is in the shoji repository, branch `spike/rust-fw-hello`, head
-`7eff4743d11a140c4b4b8ac1fc654603e075b165`, under `windo2/rust-hello/`. No pull
+`7eff4743d11a140c4b4b8ac1fc654603e075b165`, under `ip32/rust-hello/`. No pull
 request. Two commits, 301 lines of source and tooling plus a 26-line
 Containerfile; `src/main.rs` is 127 lines.
 
@@ -46,7 +46,7 @@ QEMU model's instruction flags say MIPS IV (`insn_flags = CPU_MIPS4` in
 (**inferred**): QEMU cannot be the check that generated code stays inside MIPS
 IV. That has to be a static check of the emitted mnemonics.
 
-Custom target `windo2/rust-hello/mipsel-r5000-none.json`:
+Custom target `ip32/rust-hello/mipsel-r5000-none.json`:
 
 | Field | Value | Why |
 |---|---|---|
@@ -94,7 +94,7 @@ Works, with one caveat on what was proved.
 
 ## Container
 
-`windo2/rust-hello/Containerfile`, tagged `localhost/shoji-rust-fw`. It pins the
+`ip32/rust-hello/Containerfile`, tagged `localhost/shoji-rust-fw`. It pins the
 nightly `nightly-2026-10-27` (rustc 1.101.0-nightly, `16d1ffac1`, 2026-10-26)
 and rustup 1.29.2 with the same checksum as Launcher's Iris image
 (`tools/build-env/Containerfile.iris`), on the same forge `debian:bookworm-slim`
@@ -133,7 +133,7 @@ Build the firmware (builds the image if needed, runs cargo in it, writes
 
 ```
 CONTAINER_ENGINE=<origami>/tools/container-engine \
-  windo2/rust-hello/build.sh OUT
+  ip32/rust-hello/build.sh OUT
 ```
 
 That is `cargo build --release` with `build-std = ["core", "compiler_builtins"]`
@@ -145,8 +145,8 @@ even though only `core` and `compiler_builtins` are built (**observed**).
 Run, as a little-endian R5000 and then an R10000:
 
 ```
-windo2/rust-hello/run-qemu.py <qemu worktree>/build-fast/qemu-system-mips64 OUT/flash.bin R5000
-windo2/rust-hello/run-qemu.py <qemu worktree>/build-fast/qemu-system-mips64 OUT/flash.bin R10000
+ip32/rust-hello/run-qemu.py <qemu worktree>/build-fast/qemu-system-mips64 OUT/flash.bin R5000
+ip32/rust-hello/run-qemu.py <qemu worktree>/build-fast/qemu-system-mips64 OUT/flash.bin R10000
 ```
 
 which starts QEMU with the earlier spike's options and then reads RAM over the

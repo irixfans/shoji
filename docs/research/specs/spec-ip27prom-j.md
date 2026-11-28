@@ -134,7 +134,7 @@ fold into one record). `fn_4667c(p, n)` = `fn_47364(p, 0, n)`. Paths with 8 <= l
 ## Stack and register state
 
 Frames match SGI's size where a callee stores to the stack below (`fn_4421c` 48, `fn_444b0` 256, `fn_451ec` 64), so those callees' slots
-land at SGI's addresses. The rebuilt functions' own frames differ and are declared in `origint/prom/divergences.d/j.txt`. Callees that
+land at SGI's addresses. The rebuilt functions' own frames differ and are declared in `ip27/prom/divergences.d/j.txt`. Callees that
 spill dead argument registers see different leftovers.
 
 ## Paths the stock run does not take

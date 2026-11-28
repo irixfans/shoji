@@ -60,7 +60,7 @@ identifier and configuration data. We do the same. The shipped MIPS HALs appear 
 identifier strings beside their `KeFindConfigurationEntry` lookup (inferred; the strings' use was not traced,
 [research note](../research/hal-boot-display-shipped-hals.md)).
 
-- **The stage owns discovery and bring-up.** `ntarc` already drives the firmware console. For each machine it finds the
+- **The stage owns discovery and bring-up.** devarc already drives the firmware console. For each machine it finds the
   head, brings it up the way the PROM it replaces would, and adds the node. The HAL never probes.
 - **The HAL reads the node and picks a backend.** `hal_display::loader` walks the loader block's tree and returns the
   first `DisplayController`'s identifier and data. The HAL matches the identifier against the constants the chip crates
@@ -173,7 +173,7 @@ takes `BOOT_SCREEN` (seconds) for screen dumps of the boot text.
   head's REX3 writes, the loader walk with an identifier, the RAD4's data block and text, the GBE head over a byte-addressed
   memory (tile addressing across tile boundaries, colour entries, glyph, copy) and the lock (free, held by a frozen owner, waited for).
 - Boot checks stay green: `origin200-desktop`, `origin200-mp-desktop`, `origin2000-desktop`, `origin2000-mp2-desktop`,
-  `origin200-net` and `indy-desktop` with `STAGE=ntarc`, and `o2-desktop` if O2 code changes.
+  `origin200-net` and `indy-desktop`, and `o2-desktop` if O2 code changes.
 - Notebook entries with serial logs and screen dumps: the Origin 200's mid-boot screen on the RAD4, one deliberate STOP
   screen, and the Indy's boot screen after the move; the O2's boot screen and STOP screen on the GBE; the Origin 200's STOP
   screen with the driver list in its second pane.

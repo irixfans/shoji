@@ -8,7 +8,7 @@ Project decisions of 2026-11-23 were first written in the [replan](../plans/repl
 
 | Record | Date | Decided by | Status |
 |---|---|---|---|
-| [D-0001](D-0001-shoji-repository-and-port-names.md): The Windows side lives in a repository called shoji, with Win-plus-SGI port names | 2026-11-22 | owner | in force |
+| [D-0001](D-0001-shoji-repository-and-port-names.md): The Windows side lives in a repository called shoji; ports are directories by IP number with codenames as display names | 2026-11-22, amended 2026-11-27 | owner | in force, amended 2026-11-27: `ip22`, `ip27`, `ip30`, `ip32`, `ip35` and `visws`; the codename set, `osmode`, `arcfw` and `sherpa` |
 | [D-0002](D-0002-emulator-first-and-devarc.md): Emulators first; devarc is a development-only ARC loader, never shipped | 2026-11-22 (emulator first), 2026-11-23 (devarc) | owner | in force; devarc is kept as the bring-up and diagnostics tool, amended 2026-11-27 by D-0031 |
 | [D-0003](D-0003-crate-names-are-chip-names.md): Crates take plain chip names | 2026-11-23 | owner (replan ruling 1) | in force |
 | [D-0004](D-0004-driver-names-are-device-names.md): Drivers are named for their device, in 8.3 form | 2026-11-23 | owner (replan ruling 2) | in force, names open to the owner's correction |

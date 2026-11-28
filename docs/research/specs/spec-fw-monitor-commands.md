@@ -7,8 +7,8 @@ share. Addresses are run-time addresses of the segment. Written from the shipped
 under Unicorn (MIPS IV, big-endian) with their callees patched to answer, and from serial-console dialogues played against
 the stock PROM and ours on QEMU's `o2`. 4.8 was not compared.
 
-The Unicorn recording is `windo2/prom/firmware/tests/monitor_stock.txt`, written by
-`windo2/prom/firmware/tests/record/monitor_stock.py`; a fresh recording from the stock segment reproduced the earlier lines
+The Unicorn recording is `ip32/prom/firmware/tests/monitor_stock.txt`, written by
+`ip32/prom/firmware/tests/record/monitor_stock.py`; a fresh recording from the stock segment reproduced the earlier lines
 byte for byte before the table and range-status records were added. Grades follow the project's six: **established** =
 read in the instructions and reproduced by a stock run; **observed** = seen in a stock run (Unicorn or QEMU); **inferred** =
 read from the instructions with no run behind it; **not run** = read, never run.
@@ -39,7 +39,7 @@ command from `help`, and lookup ignores that dot, so `dump` finds `.dump` while 
 `hinv`, `ls`, `passwd`, `.play`, `off`, `printenv`, `.reboot`, `resetenv`, `resetpw`, `setenv`, `single`, `unsetenv`,
 `version`. `get` and `.g` share a handler, as do `put` and `.p`, and `help` and `.?` (the usage text of the second of
 each pair is its own, except `get`/`.g` and `put`/`.p`, whose text is identical). Each entry's name, usage text and stock
-handler address are in the recording (`cmd` lines). The build check `monitor` in `windo2/prom/tools/check_firmware.py`
+handler address are in the recording (`cmd` lines). The build check `monitor` in `ip32/prom/tools/check_firmware.py`
 compares the built table with them: the names, the usage text, and for each handler that the item the address map puts
 at the stock handler address is the item the table points at.
 
@@ -153,7 +153,7 @@ lengths each, with the routine that walks descriptors replaced by one that hands
 
 ## Dialogues against the stock PROM
 
-`windo2/prom/tools/run/mon-dialogues.sh` plays serial dialogues through `dlg.sh`: menu item 5 enters the monitor, each line
+`ip32/prom/tools/run/mon-dialogues.sh` plays serial dialogues through `dlg.sh`: menu item 5 enters the monitor, each line
 is sent and the `> ` prompt awaited. The console bytes of our firmware segment, packed with our first stages
 (`console=d`, `AutoLoad=No`), are compared with the stock image's on QEMU's `o2` (R10000 offering, `--icount 3`,
 `--rtc vm`). The password check is a stub on this branch's base and stops the run at `Option? 5`; the runs below used a

@@ -10,7 +10,7 @@ Unicorn against scripted inputs and the Rust replayed on the same inputs; **infe
 (the names are ours, taken from how the code uses them and from the SCSI sense layout); **not run** = read only.
 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{scsi_tape,fw_version_segment}.rs` (`scsi_tape_regs.rs` holds the layouts and
+Rebuilt in `ip32/prom/firmware/src/{scsi_tape,fw_version_segment}.rs` (`scsi_tape_regs.rs` holds the layouts and
 the drive table).
 
 ## What it calls and who calls it (established, by call sites)

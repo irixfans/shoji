@@ -12,7 +12,7 @@ replaced by scripted stand-ins. Grades: **established** = read in the instructio
 routine against generated inputs, compared with the Rust line by line; **inferred** = what a name, field or value
 means; **not run** = read in the instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/loader_reloc.rs` (layouts in `loader_reloc_regs.rs`); its host test replays
+Rebuilt in `ip32/prom/firmware/src/loader_reloc.rs` (layouts in `loader_reloc_regs.rs`); its host test replays
 `tests/loader_reloc_stock.txt`, recorded by `tests/record/loader_reloc.py`.
 
 ## Who calls what (established, by call sites)

@@ -4,14 +4,14 @@ Trace and emulator results are model behaviour, not hardware.
 
 Written from the shipped 4.18 `firmware` segment (flat image loaded at `0x81000000`, image sha256
 `11230c35...`), from a Unicorn run of the stock scrambling and format routines against recorded inputs
-(`windo2/prom/firmware/tests/password_stock.txt`, recorded by `tests/record/password.py`) and from serial-console
+(`ip32/prom/firmware/tests/password_stock.txt`, recorded by `tests/record/password.py`) and from serial-console
 dialogues on QEMU's `o2` against the stock image and the rebuilt segment (below). Addresses are run-time
 addresses. Grades: **established** = read in the instructions and reproduced by running the stock routine against
 recorded inputs; **observed** = seen in a stock dialogue on the model, and the rebuilt segment printed the same
 bytes; **inferred** = what a register, value or name means; **not run** = read in the instructions, never executed
 in this work. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{password,password_scramble,password_regs}.rs`. The stock routines are
+Rebuilt in `ip32/prom/firmware/src/{password,password_scramble,password_regs}.rs`. The stock routines are
 `0x810258a0` to `0x81026150`.
 
 ## What the module holds

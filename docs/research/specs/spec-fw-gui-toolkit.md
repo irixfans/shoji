@@ -1,10 +1,10 @@
 # Spec: the graphical menu toolkit (gui-toolkit module)
 
-Status: rebuilt in Rust (`windo2/prom/firmware/src/gui_toolkit/`), compared with the stock routines
+Status: rebuilt in Rust (`ip32/prom/firmware/src/gui_toolkit/`), compared with the stock routines
 under Unicorn. Not yet run in a full console=g boot (needs the display driver groups).
 
 Grades: **established** = checked by running the stock routine and the rebuilt one side by side
-(`windo2/prom/tools/gui_compare.py`) or read from the data; **observed** = seen in the stock g-boot
+(`ip32/prom/tools/gui_compare.py`) or read from the data; **observed** = seen in the stock g-boot
 request log; **inferred** = from reading the code only; **not run** = no stock path reached it.
 Addresses are run-time addresses in the 4.18 `firmware` segment. Everything below is in our own words.
 

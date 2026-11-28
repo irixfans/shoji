@@ -10,7 +10,7 @@ reproduced by the run comparison; **observed** = seen in the stock trace; **infe
 and that run is not part of this comparison). Register names follow the public Linux `gbefb` and NetBSD `crmfb`
 drivers where those name a register.
 
-Rebuilt in `windo2/prom/firmware/src/{gbe_display,gbe_display_regs,dma_tile_pool,dma_tile_pool_regs}.rs`. The module
+Rebuilt in `ip32/prom/firmware/src/{gbe_display,gbe_display_regs,dma_tile_pool,dma_tile_pool_regs}.rs`. The module
 map's names are kept for the entry points other code calls (`display_init`, `console_jumper_selects_display`,
 `dma_tile_pool_init`, `dma_tile_pool_fn_002bac`, `freeTile`, and the ten entries of the console driver's drawing
 table). The map's descriptions of three bring-up steps mislead: the routine it calls "program timing" resets the

@@ -12,7 +12,7 @@ reproduced by running the stock routine, compared with the Rust line by line; **
 capture on QEMU's `o2`; **inferred** = what a value or a neighbouring routine means; **not run** = read in the instructions,
 no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/boot_env_defaults.rs` (numbers in `boot_env_defaults_regs.rs`); its host test replays
+Rebuilt in `ip32/prom/firmware/src/boot_env_defaults.rs` (numbers in `boot_env_defaults_regs.rs`); its host test replays
 `tests/boot_env_defaults_stock.txt`, recorded by `tests/record/boot_env_defaults.py`.
 
 ## Who calls it (established)

@@ -10,7 +10,7 @@ datasheet; **unknown**.
 
 ## What the package covers
 
-Three functions the stock run executes, rebuilt as hand assembly (`origint/prom/src/pk_a.rs`):
+Three functions the stock run executes, rebuilt as hand assembly (`ip27/prom/src/pk_a.rs`):
 
 | Flash | Size | Stock behaviour |
 |---|---|---|

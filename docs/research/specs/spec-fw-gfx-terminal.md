@@ -7,7 +7,7 @@ instructions and reproduced by an emulator run of the stock routine against the 
 **observed** = seen in a trace; **inferred** = what a name or value means; **not run** = read, never executed by
 either stock boot. 4.8 was not read.
 
-Rebuilt in `windo2/prom/firmware/src/{gfx_terminal,gfx_terminal_regs}.rs`. The driver that opens it and calls its write
+Rebuilt in `ip32/prom/firmware/src/{gfx_terminal,gfx_terminal_regs}.rs`. The driver that opens it and calls its write
 is in `spec-fw-gfx-driver.md`; the glyph, background-fill and window routines it calls are the toolkit's, the ten display
 operations it draws through are the display module's.
 

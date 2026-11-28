@@ -9,7 +9,7 @@ reproduced by replaying the recorded accesses; **observed** = seen in the trace 
 register, value or name means; **not run** = read in the instructions, never executed by the stock boot.
 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{crime_i2c,crime_i2c_regs}.rs` (this part) and
+Rebuilt in `ip32/prom/firmware/src/{crime_i2c,crime_i2c_regs}.rs` (this part) and
 `{video_i2c_config,video_i2c_config_regs}.rs` (the second part).
 
 # Part 1: the graphics engine's two i2c line registers (`0x810101e0` to `0x81011898`)

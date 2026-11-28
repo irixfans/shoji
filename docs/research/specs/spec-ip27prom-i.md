@@ -40,7 +40,7 @@ PCI ID words are device in the high half, vendor in the low: IOC3 `0x000310a9`, 
   `0x9200000000000000 + (nasid << 32) + (widget << 24) + (slot << 12) + (function << 8) + 0x20000`.
 - Messages are read in place from flash by their offset (listed in the source). They are SGI's text and are not copied.
 - Every rebuilt function has SGI's frame size, so SGI callees run at the stock stack addresses. The frames' contents differ
-  (declared in `origint/prom/divergences.d/i.txt`).
+  (declared in `ip27/prom/divergences.d/i.txt`).
 
 ## fn_3e7cc, fn_3e824: IOC3 serial port set-up (established, run once each)
 

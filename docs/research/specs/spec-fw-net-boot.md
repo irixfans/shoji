@@ -14,7 +14,7 @@ them replaced by logging stand-ins. Grades: **established** = read in the instru
 stock routine, compared with the Rust line by line; **inferred** = what a name, field or value means; **not run** = read
 in the instructions, no scenario reached it.
 
-Rebuilt in `windo2/prom/firmware/src/net_boot.rs` (layouts in `net_boot_regs.rs`, the interface records of the network
+Rebuilt in `ip32/prom/firmware/src/net_boot.rs` (layouts in `net_boot_regs.rs`, the interface records of the network
 stack it shares in `net_stack_regs.rs`); its host test replays `tests/net_boot_stock.txt`, recorded by
 `tests/record/net_boot.py` from `tests/record/net_boot_scenarios.py`.
 

@@ -7,7 +7,7 @@ running the stock routines under an instruction-level emulator (Unicorn, MIPS IV
 trace comparison of the rebuilt firmware; **observed** = seen in a trace; **inferred** = what a name or value
 means; **not run** = read in the instructions, never executed by either stock boot. 4.8 was not read.
 
-Rebuilt in `windo2/prom/firmware/src/{gfx_crm_driver,gfx_crm_driver_regs,gfx_console_glue}.rs`. The terminal the driver
+Rebuilt in `ip32/prom/firmware/src/{gfx_crm_driver,gfx_crm_driver_regs,gfx_console_glue}.rs`. The terminal the driver
 writes through is in `spec-fw-gfx-terminal.md`; the display operations table the driver reaches the framebuffer
 through (the GBE routines) and the toolkit are other modules.
 

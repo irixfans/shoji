@@ -11,7 +11,7 @@ trace or reproduced by running the stock routine under an emulator against recor
 only; **inferred** = what a register, value or name means; **not run** = read in the instructions, never executed by the
 stock boot. 4.8's `firmware` segment was not checked.
 
-Rebuilt in `windo2/prom/firmware/src/{pci,pci_regs}.rs`; the replay is `pci_tests.rs` over `tests/pci_stock.txt`, recorded by
+Rebuilt in `ip32/prom/firmware/src/{pci,pci_regs}.rs`; the replay is `pci_tests.rs` over `tests/pci_stock.txt`, recorded by
 `tests/record/pci_stock.py`.
 
 ## Who calls what (established, by call sites)

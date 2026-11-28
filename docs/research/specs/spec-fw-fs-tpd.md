@@ -11,7 +11,7 @@ tapes, with the firmware around them replaced by logging stand-ins. Grades: **es
 and reproduced by running the stock routine against scripted inputs, compared with the Rust line by line;
 **inferred** = what a name, field or value means; **not run** = read in the instructions, no input reached it.
 
-Rebuilt in `windo2/prom/firmware/src/fs_tpd.rs` (layouts in `fs_tpd_regs.rs`); its host test replays
+Rebuilt in `ip32/prom/firmware/src/fs_tpd.rs` (layouts in `fs_tpd_regs.rs`); its host test replays
 `tests/fs_tpd_stock.txt`, recorded by `tests/record/fs_tpd.py`. The two directory routines it relies on sit in the
 network boot module's range (`0x8102bcc0`, `0x8102bd60`) and are described with that module; here they are black boxes.
 

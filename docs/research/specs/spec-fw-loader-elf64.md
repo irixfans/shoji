@@ -10,8 +10,8 @@ name or value means; **not run** = read in the instructions, not reached by the 
 run that compares the rebuilt segment with stock against the serial console cannot reach it until the ARCS loader that
 calls it is rebuilt, so no console comparison exists (not run).
 
-Rebuilt in `windo2/prom/firmware/src/{loader_elf64,loader_elf64_regs}.rs`. The address map is
-`windo2/prom/firmware/address-map.d/loader-elf64.txt`. The module map's names are placeholders; what the 17 routines do:
+Rebuilt in `ip32/prom/firmware/src/{loader_elf64,loader_elf64_regs}.rs`. The address map is
+`ip32/prom/firmware/address-map.d/loader-elf64.txt`. The module map's names are placeholders; what the 17 routines do:
 
 | Stock routine | Rebuilt item | What it does |
 |---|---|---|
@@ -155,7 +155,7 @@ The rebuild keeps one structure for the statics (`0x81071820` to `0x8107188c` an
 
 ## How it was run
 
-`windo2/prom/firmware/tests/record/loader_elf64_stock.py` runs `0x810343c4` and the helpers under Unicorn with the file,
+`ip32/prom/firmware/tests/record/loader_elf64_stock.py` runs `0x810343c4` and the helpers under Unicorn with the file,
 descriptor, allocation and console routines replaced at their entry addresses by a model, and the string, memory, divide and
 shift routines as stock code. It records 213 whole loads (`tests/loader_elf64_stock.txt`): the call log in order (file
 primitives, descriptors, allocations, prints and error reports), the return value, hashes of the header buffer, the entry

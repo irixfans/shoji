@@ -12,7 +12,7 @@ an emulator run of stock against the rebuild; **observed** = seen in the capture
 name or value means; **not run** = read in the instructions, never executed by the stock boot to the prompt.
 4.8 was not read.
 
-Rebuilt in `windo2/prom/firmware/src/{console_serial,console_input_ring,console_raw_output,console_open,power_on_message,signals,timeout_timer,autoboot_check,menu_loop}.rs`.
+Rebuilt in `ip32/prom/firmware/src/{console_serial,console_input_ring,console_raw_output,console_open,power_on_message,signals,timeout_timer,autoboot_check,menu_loop}.rs`.
 The module map's names are kept. Two of its descriptions mislead: `console_is_serial_query` (0x81017220) answers "is the console the display" (false for the serial port), and
 `menu_signal_handler` does not reinstall its signal: it sets the timeout signal (14) to ignore (see Menu).
 

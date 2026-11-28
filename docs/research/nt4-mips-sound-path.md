@@ -7,7 +7,7 @@ What `winmm.dll` and `mmdrv.dll` expect of a kernel wave device, for [maceaud](.
 ## Registry
 
 - `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Drivers32` of the install has `wave=mmdrv.dll`, `midi=mmdrv.dll`, `aux=mmdrv.dll`, `wavemapper=msacm32.drv` and `midimapper=midimap.dll`, and the ACM codecs. A new wave driver needs no entry of its own: `mmdrv.dll` is the user-mode client of every kernel wave device.
-- `winmm.dll` also holds the value names `mixer`, `wavemapper`, `midimapper` and `auxmapper`. The mixer is not in `mmdrv`: the card configuration DLLs on the CD (`sndblst.dll`, `sndsys32.dll`) export `mxdMessage`, `wodMessage` and `widMessage` beside `modMessage` and `auxMessage`, and `mmdrv.dll` exports no `mxdMessage`. A mixer needs its own user-mode DLL named by a `mixer` value, which the DDK describes with `\Device\MMMix` and the control codes of `ntddmix.h` (`IOCTL_MIX_GET_CONFIGURATION`, `GET_CONTROL_DATA`, `GET_LINE_DATA`, `REQUEST_NOTIFY`). `sndvol32.exe` says "There are no active mixer devices" without one.
+- `winmm.dll` also holds the value names `mixer`, `wavemapper`, `midimapper` and `auxmapper`. The mixer is not in `mmdrv`: the card configuration DLLs on the CD (`sndblst.dll`, `sndsys32.dll`) export `mxdMessage`, `wodMessage` and `widMessage` beside `modMessage` and `auxMessage`, and `mmdrv.dll` exports no `mxdMessage`. A mixer needs its own user-mode DLL, and `sndvol32.exe` says "There are no active mixer devices" without one. The kernel side the DDK describes (`\Device\MMMix` and the control codes of `ntddmix.h`) is optional: a mixer DLL may reach its card any way it likes, which `sgimix.dll` does through the wave device's own volume codes ([mixer](#the-mixer)).
 - A kernel driver is an ordinary service (Type 1). The DDK's `soundcfg.h` names the values sound drivers read from their `Parameters` key (`Port`, `Interrupt`, `DmaChannel`); none applies to the O2.
 
 ## Device names
@@ -25,12 +25,26 @@ What `winmm.dll` and `mmdrv.dll` expect of a kernel wave device, for [maceaud](.
 - `SET_VOLUME` and `GET_VOLUME` are eight bytes, a `ULONG` a side with the 16-bit value of `waveOutSetVolume` in the high word.
 - `GET_CAPABILITIES` returns a `WAVEOUTCAPSW` (`mmsystem.h`, packed to one byte: 82 bytes, name 32 wide characters at offset 8, formats at 72, channels at 76, support at 78). The formats word names only 11.025, 22.05 and 44.1 kHz; other rates are tried through `QUERY_FORMAT`.
 
+## The mixer
+
+Read from the shipped `winmm.dll`, `sndblst.dll` and `sndvol32.exe` (disassembly of MIPS code) and the DDK headers `mmddk.h` and `mmsystem.h`, rated observed unless it says otherwise; the Octane run that shows it is in the [octane notebook](../notebooks/octane.md).
+
+- **Finding the driver.** At start `winmm` tries the `Drivers32` values `mixer`, `mixer1`, `mixer2` up to `mixer9`, opens each as an installable driver (so the DLL needs a `DriverProc` that accepts load, enable and open) and takes `mxdMessage` from it with `GetProcAddress`. The function at `0x77fc98f8` of the build 1381 MIPS `winmm.dll` builds the names.
+- **The messages.** `mxdMessage(uDeviceID, uMessage, dwInstance, dwParam1, dwParam2)` with `MXDM_GETNUMDEVS` 1, `GETDEVCAPS` 2, `OPEN` 3, `CLOSE` 4, `GETLINEINFO` 5, `GETLINECONTROLS` 6, `GETCONTROLDETAILS` 7, `SETCONTROLDETAILS` 8 (`mmddk.h`) and `MXDM_INIT` 100 (which `sndblst.dll` answers with zero). `MXDM_OPEN` takes a pointer to a `DWORD` in the third argument and stores the new instance through it (`sndblst.dll`'s handler stores the address of a 28-byte block there). The structures are the UNICODE ones (`sndblst.dll` loads its strings with `LoadStringW`; software expectation for the rest).
+- **What `sndvol32` asks.** It opens mixer 0, finds the speakers by component type, and reads the volume of each control with `cChannels` of 1 (its code at `0x29f8c40`). `winmm` passes a one-channel read of a two-channel control through to the driver (a trace of the DLL shows it). Its first question about a control is a lookup by type, then one by control id (`MIXER_GETLINECONTROLSF_ONEBYID`) with the line id all ones: a driver that refuses the second as an unknown line gets no value reads at all, and the volume slider stays at its default.
+- **No source lines needed.** One destination with a volume control and no source lines opens in `sndvol32` as a single "Speakers" strip with Balance and Volume sliders and a disabled "Mute all" box.
+
 ## What the first proof player needs
 
 `mplay32.exe /play /close FILE` (the registry's own open verb for `MPlayer`, with `mciwave.dll` over `winmm.dll`) and `sndrec32.exe /play /close FILE` both carry the switch strings. The wave mapper (`msacm32.drv`) converts when a device refuses a format, and the CD carries the PCM, IMA, Microsoft ADPCM, GSM 6.10, A-law and mu-law converters.
 
+## Wave in
+
+`mmdrv.dll` serves `waveIn*` through `\Device\WaveIn0`, `WaveIn1` and so on, found by opening each for read as the wave-out devices are. Read from its code and observed on the O2 and the Octane: the control codes are the wave-out set (`SET_FORMAT`, `QUERY_FORMAT`, `GET_CAPABILITIES` returning a `WAVEINCAPSW`, `SET_STATE`, `GET_POSITION`) with `WAVE_DD_RECORD` (3) to start; `waveInStop` is `WAVE_DD_STOP` and the buffer being filled comes back with its bytes recorded; each `waveInAddBuffer` is a `ReadFileEx` that stays pending until the buffer is full; every question opens the device for read, so a driver cannot take ownership on an open. Observed with a 78-byte `WAVEINCAPSW` (the structure of `mmsystem.h` packed, 4 bytes fewer than the output's).
+
 ## Not settled
 
-- Whether the Sounds applet needs the mixer for its volume control, and whether `sndvol32` works against a driver with no mixer DLL: untested.
+- Whether the Sounds applet needs the mixer for its volume control: untested. (`sndvol32` with no mixer DLL says "There are no active mixer devices" is from the shipped binary's text; with one it works, see above.)
+- What winmm's private message `0x802`, sent right after `MXDM_OPEN`, asks for: the DLL answers "not supported", as `sndblst.dll` does, and `sndvol32` works.
 - `IOCTL_WAVE_GET_STATE` and `IOCTL_WAVE_PLAY` are in the DDK header but not in `mmdrv.dll`; another client could send them.
 - The stock `mipssnd.sys` and `sndsys.sys` were listed, not disassembled.

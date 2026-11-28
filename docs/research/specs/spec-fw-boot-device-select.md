@@ -13,7 +13,7 @@ and from running both stock routines under an emulator on scripted trees, enviro
 line; **inferred** = what a value or a neighbouring routine means; **not run** = read in the instructions, no input
 reached it.
 
-Rebuilt in `windo2/prom/firmware/src/boot_device_select.rs` (numbers in `boot_device_select_regs.rs`); its host test
+Rebuilt in `ip32/prom/firmware/src/boot_device_select.rs` (numbers in `boot_device_select_regs.rs`); its host test
 replays `tests/boot_device_select_stock.txt`, recorded by `tests/record/boot_device_select.py`.
 
 ## Who calls what (established, by call sites)

@@ -45,16 +45,16 @@ flowchart TB
 | Stock SGI PROM | SGI's own firmware, big-endian, doing its own hardware set-up and menu. It is the big-endian firmware until our rebuild is complete, and stays in the boot chain on the Indy and the Origins until then | [authentic-firmware](designs/authentic-firmware.md) |
 | Chain loader and flash boot block | On the Origins, a big-endian shim the stock PROM boots from a volume header as it boots `sash`. It is the installer of the two-firmware flash: it writes a dual-order boot block and the little-endian firmware into free PROM flash (today the ARC stage, in the target the rebuilt little-endian PROM), and later clears bit 15 of the mode word at `+0x64` to switch to NT. On the Indy the equivalent is the 25-word hook on a modified PROM chip plus a big-endian stub | [chain-load](designs/chain-load.md), [authentic-firmware section 1.2](designs/authentic-firmware.md), [indy-firmware-handoff](designs/indy-firmware-handoff.md) |
 | Rebuilt PROMs | SGI's PROM behaviour rebuilt function by function in Rust, shipped binary then a spec in our words then Rust, compared with the stock run by device-request traces. The final route on every machine: built big-endian (identical to stock) and built little-endian with the ARC library linked in, which boots NT beside everything SGI's PROM does. The O2's little-endian build is its route today. The IP27 CPU PROM matches stock to its last console line, the IP35 PROM is a scaffold, the Octane's slice 1 is complete, the Indy's slice 1 is started and the Indigo's is not | [prom-rust-pipeline](designs/prom-rust-pipeline.md), [prom-rebuilds](plans/prom-rebuilds.md), [prom notebook](notebooks/prom.md) |
-| The ARC library | The ARC interface NT's `osloader`, `setupldr` and `arcinst` call (19 vector entries), a byte-granular disk layer with MBR, FAT and ISO 9660, an ARC 1.2 configuration tree and memory list, the environment store, and the ECOFF loader. One library, crate name pending the owner (proposed `arc`; today `crates/ntarc`), linked into each little-endian rebuilt PROM and into the bring-up tool. The Visual Workstation loader takes its disk readers and the Indy and Origin HALs its environment store | [authentic-firmware section 4](designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), [ntarc README](../ntarc/README.md), [arcs-vs-nt-arc](research/arcs-vs-nt-arc.md) |
-| Bring-up tool (`devarc`) | The ARC stage's per-machine front-ends, run at the reset vector with an emulator property, behind the chain loader or behind the Indy's stub, and `devarc`'s own RAM-disk loader. Kept for bring-up on new machines and for diagnosis, never a route. The ARC stage's front-ends are planned to fold into `devarc`, which keeps its name. Today the desktop checks, their QEMU launcher and the CI build all depend on it | [authentic-firmware section 4](designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), [devarc README](../devarc/README.md), [D-0002](decisions/D-0002-emulator-first-and-devarc.md) |
+| The ARC library | The ARC interface NT's `osloader`, `setupldr` and `arcinst` call (19 vector entries), a byte-granular disk layer with MBR, FAT and ISO 9660, an ARC 1.2 configuration tree and memory list, the environment store, and the ECOFF loader. One library (`crates/arcfw`, renamed from `ntarc`), linked into each little-endian rebuilt PROM and into the bring-up tool. The Visual Workstation loader takes its disk readers and the Indy and Origin HALs its environment store | [authentic-firmware section 4](designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), [devarc README](../devarc/README.md), [arcs-vs-nt-arc](research/arcs-vs-nt-arc.md) |
+| Bring-up tool (`devarc`) | The per-machine front-ends over the ARC library, run at the reset vector with an emulator property, behind the chain loader or behind the Indy's stub, with a RAM-disk mode for the O2, Origin and Indy boards. Kept for bring-up on new machines and for diagnosis, never a route. The desktop checks, their QEMU launcher and the CI build depend on it | [authentic-firmware section 4](designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool), [devarc README](../devarc/README.md), [D-0002](decisions/D-0002-emulator-first-and-devarc.md) |
 | Two firmwares in one flash | The Origins and IP35 family: the start-up block, the big-endian PROM and the same PROM built little-endian with the ARC library, the choice made by the mode word. The Origin 200 and 2000 store both compressed. The Indy and O2 keep one image holding two builds | [authentic-firmware section 11](designs/authentic-firmware.md#11-two-firmwares-in-one-flash), [ip27-compressed-prom](designs/ip27-compressed-prom.md), [D-0031](decisions/D-0031-two-firmwares-alpha-style.md), [D-0021](decisions/D-0021-one-image-dual-boot.md) for the Indy and O2 |
-| HALs | One per board: `windo2` (O2), `windy` (Indy and Indigo2), `origint` (Origin 200, 2000, Onyx2), `ip35`, `ip30`; `windigo` (Indigo) and `sherpa` (Everest) are designs. Each names its chips, maps interrupt lines to IRQLs, picks the clock, reads the firmware's platform block and implements restart. No HAL patches NT code | [windo2](designs/windo2-nt-platform.md), [windy](designs/windy-nt-platform.md), [origint](designs/origint-nt-platform.md), [ip35](designs/ip35-nt-platform.md), [octane](designs/octane-nt-platform.md), [windigo](designs/windigo-nt-platform.md) |
+| HALs | One per board: `ip32` (O2, windo2), `ip22` (Indy and Indigo2, windy), `ip27` (Origin 200, 2000, Onyx2, origint), `ip35`, `ip30`; `windigo` (Indigo) and `sherpa` (Everest) are designs. Each names its chips, maps interrupt lines to IRQLs, picks the clock, reads the firmware's platform block and implements restart. No HAL patches NT code | [windo2](designs/windo2-nt-platform.md), [windy](designs/windy-nt-platform.md), [origint](designs/origint-nt-platform.md), [ip35](designs/ip35-nt-platform.md), [octane](designs/octane-nt-platform.md), [windigo](designs/windigo-nt-platform.md) |
 | Boot display | The HAL's blue text screen over a per-head trait: `Newport`, the generic linear 32-bit head (RAD4), and the GBE's tiles | [hal-boot-display](designs/hal-boot-display.md) |
 | Drivers | One `.sys` per chip family, named for the device. Stock Microsoft drivers stay where they work | section 5 below; [drivers README](../drivers/README.md) |
 | Chip crates | Pure register logic over a backend trait with a recording backend, so each chip is tested on the host | [root README](../README.md#layout) |
 | Tools | `tools/build`, `tools/bootcheck`, `tools/compare`, `tools/pack`, `tools/ntdisk`, `tools/ntsetup`, `tools/status-site` (section 8) | [running.md](running.md) |
 
-The chip crates are `mc`, `ioc2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `ds1386`, `eeprom` (Indy and Indigo2); `crime`, `mace`, `mace-eth`, `mace-audio`, `gbe` (O2); `hub`, `bridge`, `xbow`, `ioc3`, `ioc3-eth`, `m48t35`, `rad4` (Origin); `bedrock` (IP35); `heart`, `ds1687` (Octane); `usb`, `usbhid`, `ohci`, `ps2`. The register layer is `mmio`; the R4000-class and R10000 CPU code is `mips-cpu`. `tools/lint-mmio` fails a HAL that issues raw MMIO.
+The chip crates are `mc`, `ioc2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `hal2` (audio), `ds1386`, `eeprom` (Indy and Indigo2); `crime`, `mace`, `mace-eth`, `mace-audio`, `gbe` (O2); `hub`, `bridge`, `xbow`, `ioc3`, `ioc3-eth`, `m48t35`, `rad4` (Origin); `bedrock` (IP35); `heart`, `ds1687` (Octane); `usb`, `usbhid`, `ohci`, `ps2`. The register layer is `mmio`; the R4000-class and R10000 CPU code is `mips-cpu`. `tools/lint-mmio` fails a HAL that issues raw MMIO.
 
 ## 3. How one boot flows
 
@@ -74,7 +74,7 @@ flowchart TB
     direction LR
     a1["stock IP24 PROM on a modified chip<br/>25-word hook, iris loads the chip image"] --> a2["big-endian stub<br/>from the volume-header disk"]
     a2 --> a3["PROM flip routine<br/>EEROM word 0, WR_ST"]
-    a3 --> a4["hook sends the little-endian<br/>restart to ntarc ip22"]
+    a3 --> a4["hook sends the little-endian<br/>restart to devarc ip22"]
     a4 --> a5["osloader from the NT disk<br/>WD33C93A, MBR, FAT"]
     a5 --> a6["windy.dll, wd33c93,<br/>newport, i8042prt"]
   end
@@ -94,7 +94,7 @@ The Indy has no separate bring-up path: its working route is the one that runs. 
 flowchart TB
   subgraph proving["Bring-up tool, today"]
     direction LR
-    a1["CPU big-endian=off"] --> a2["ntarc o2 as the whole flash image<br/>at the reset vector"]
+    a1["CPU big-endian=off"] --> a2["devarc o2 as the whole flash image<br/>at the reset vector"]
     a2 --> a3["osloader from disk<br/>AIC-7880, MBR, FAT"]
     a3 --> a4["windo2.dll, gbe, macekbd,<br/>aic78xx, macenet"]
   end
@@ -119,7 +119,7 @@ The stock big-endian PROM cannot run on a little-endian CPU, so the O2's working
 flowchart TB
   subgraph proving["Bring-up tool, today, on QEMU sgi-origami"]
     direction LR
-    a1["x-cpu-byte-order little<br/>before the first instruction"] --> a2["ntarc ip27 as the flash image<br/>Bridge, PCI probe, ISP1040"]
+    a1["x-cpu-byte-order little<br/>before the first instruction"] --> a2["devarc ip27 as the flash image<br/>Bridge, PCI probe, ISP1040"]
     a2 --> a3["osloader from disk<br/>ISP1040, MBR, FAT"]
     a3 --> a4["origint.dll, ql10wnt,<br/>rad4, ioc3kbd, ioc3net"]
   end
@@ -128,7 +128,7 @@ flowchart TB
     b1["stock IP27 PROM<br/>its own set-up and menu"] --> b2["big-endian shim<br/>from a volume header, as sash"]
     b2 --> b3["shim writes a dual-order boot block<br/>and our entry to flash, clears bit 15 at +0x64"]
     b3 --> b4["cold reset, Hub 0x81<br/>node replays the word: inferred, QEMU an earlier change"]
-    b4 --> b5["our little-endian entry<br/>ntarc front-end, then the layer"]
+    b4 --> b5["our little-endian entry<br/>devarc front-end, then the layer"]
     b5 --> b6["osloader, origint.dll"]
   end
   subgraph later["Final route"]
@@ -145,7 +145,7 @@ Setting bit 15 again and resetting returns to IRIX, an erase of the sector with 
 flowchart TB
   subgraph proving["Bring-up tool, Origin 300 on QEMU"]
     direction LR
-    a1["x-cpu-byte-order little"] --> a2["ntarc ip35<br/>writes the Bedrock memory config"]
+    a1["x-cpu-byte-order little"] --> a2["devarc ip35<br/>writes the Bedrock memory config"]
     a2 --> a3["osloader from an ISP1040<br/>in head E"]
     a3 --> a4["ip35 HAL, ql10wnt, VGA fixture,<br/>Cad Duo ioc3kbd or usbohci"]
   end
@@ -168,7 +168,7 @@ Only the Origin 300 is built. `setmodebits` refuses the local node and the Fuel'
 flowchart TB
   subgraph proving["Bring-up tool, today, emulator only"]
     direction LR
-    a1["x-cpu-byte-order little<br/>x-heart-bank-wrap"] --> a2["ntarc ip30<br/>rebases HEART bank descriptors"]
+    a1["x-cpu-byte-order little<br/>x-heart-bank-wrap"] --> a2["devarc ip30<br/>rebases HEART bank descriptors"]
     a2 --> a3["osloader from an ISP1040"]
     a3 --> a4["ip30 HAL, ql10wnt,<br/>VGA fixture, ioc3kbd"]
   end

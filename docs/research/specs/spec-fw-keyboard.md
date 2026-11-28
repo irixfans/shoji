@@ -10,7 +10,7 @@ rebuild. Grades: **established** = read in the instructions and reproduced by th
 never executed by the stock boot to the prompt, so only read, not compared. Defect claims that rest on an emulator run
 (the fr_CH overrun) are graded from the instructions and were not re-run in review.
 
-Rebuilt in `windo2/prom/firmware/src/{keyboard_ps2,keyboard_ps2_decode,keyboard_ps2_layouts,keyboard_ps2_regs}.rs`.
+Rebuilt in `ip32/prom/firmware/src/{keyboard_ps2,keyboard_ps2_decode,keyboard_ps2_layouts,keyboard_ps2_regs}.rs`.
 The module map names three of the 22 routines correctly (`install_ps2_nodes`, `keyboard_layout_lookup`,
 `driver_record_hook_zero_state`). The others it names misleadingly: the routine called `ps2_send_command` waits for the
 transmit buffer to empty, `ps2_reset_device` transmits one byte, `ps2_flush_input` sends the LED bits, `ps2_read_byte`
