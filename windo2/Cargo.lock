@@ -6,8 +6,15 @@ version = 4
 name = "crime"
 version = "0.0.0"
 dependencies = [
+ "crime-defs",
+ "gbe",
+ "gdi-core",
  "mmio",
 ]
+
+[[package]]
+name = "crime-defs"
+version = "0.0.0"
 
 [[package]]
 name = "firmware"
@@ -20,7 +27,15 @@ dependencies = [
 name = "gbe"
 version = "0.0.0"
 dependencies = [
+ "crime-defs",
  "hal-display",
+ "mmio",
+]
+
+[[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
  "mmio",
 ]
 
@@ -91,4 +106,8 @@ version = "0.0.0"
 
 [[package]]
 name = "smoke"
+version = "0.0.0"
+
+[[package]]
+name = "unpack"
 version = "0.0.0"

@@ -179,6 +179,7 @@ extern "C" {
     fn KeSetTimerEx(t: *mut c_void, due: i64, period: i32, dpc: *mut c_void) -> u8;
     pub fn KeStallExecutionProcessor(us: u32);
     pub fn MmMapIoSpace(pa: i64, len: u32, cache: u8) -> *mut c_void;
+    pub fn MmUnmapIoSpace(va: *mut c_void, len: u32);
     pub fn HalGetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32;
     pub fn HalTranslateBusAddress(iface: u32, bus: u32, addr: i64, space: *mut u32, out: *mut i64) -> u8;
     fn HalDisplayString(s: *const u8);

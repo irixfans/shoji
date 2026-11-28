@@ -2,9 +2,10 @@
 name = "gbe"
 version = "0.0.0"
 edition = "2021"
-description = "GBE display logic for the O2 miniport: the firmware's display data and the shadow-to-tile refresher"
+description = "GBE display logic for the O2: the firmware's display data, the boot text head, and the mode set with its tile geometry"
 
 [dependencies]
+crime-defs = { path = "../crime-defs" }
 hal-display = { path = "../hal-display" }
 mmio = { path = "../mmio", default-features = false }
 

@@ -1,0 +1,11 @@
+[package]
+name = "glscene-app"
+version = "0.0.0"
+edition = "2021"
+description = "glscene.exe: a Win32 test program that draws gl-core's fixed OpenGL scene through opengl32 and reports which renderer drew it, a hash of the frame it read back and the ICD's and display driver's counters"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+gl-core = { path = "../../crates/gl-core" }

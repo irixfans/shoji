@@ -1,0 +1,38 @@
+Slice 2: from reset to the end of the memory test line, on QEMU origin300 (two processors, 512 MiB), the stock IP35 PROM 6.210.
+
+Inputs
+  PROM payload    segments/ip35prom.bin of the 6.210 image (promkit unpack; segment sha256 55492438...)
+  QEMU            sgi-origami b5d0e2ed2da, build-fast
+  Launcher         main a4e129c0eb8 with the slice 1 plugin patch (the notebook's ip35-slice1/pc-trace-ip35.patch) applied, private
+  Stop text       'DONE' over physical 0x103000-0x105000 (s2.env); scenario.py --steady --tb
+
+Stock captures (two runs, byte-identical)
+  stock           699,771 records, 2,986,747,745 instructions on vCPU 0, trace sha256 0594091ebdf4e731...
+  after the stop  the line is followed by "Copying PROM code to memory ...", slice 3; it is 8,307,455 instructions after slice 1's banner stop
+  executed        6,237 block starts in 316 functions, 109,376 bytes of the 572,336 (executed.d/s2.txt); 29 of the functions, 15,052 bytes,
+                  are new to slice 2 (the first 288 are slice 1's)
+
+Hybrid (50 functions rebuilt: slice 1's 17 and package c's 33)
+  two captures    699,770 records, byte-identical, trace sha256 adf494ae7a37275d..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594
+
+Hybrid with package d (72 functions rebuilt: the 50 above and package d's 22; hybrid sha256 fb3e708a...)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594; the flash file differs where code is rebuilt and
+                  in 128 bytes at 0x9e0840 (a log record the stock run writes after the stop; the hybrid fails its checksum there instead)
+  unrebuilt       247 of the 316 executed functions are still SGI's bytes (three of the 72 rebuilt are not executed in this slice)
+
+Hybrid with package e (116 functions rebuilt: the 72 above and package e's 44; hybrid sha256 fb3e708a..., the same as the 72-function hybrid's)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594
+  unrebuilt       203 of the 316 executed functions are still SGI's bytes; all 44 of package e run in this slice
+
+Hybrid with package f (155 functions rebuilt: the 116 above and package f's 39; hybrid sha256 fb3e708a..., the same again)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594
+  unrebuilt       164 of the 316 executed functions are still SGI's bytes (92,244 bytes): the reset slot, 27 that make two calls, 136 that make three or more; all 39 of package f run in this slice
+
+Hybrid with packages g and h (205 functions rebuilt: the 155 above, package g's 27 and package h's 23; hybrid sha256 fb3e708a..., the same again)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594 (stock recaptured twice, trace sha256 0594091ebdf4e731... both times)
+  unrebuilt       114 of the 316 executed functions are still SGI's bytes (83,728 bytes): the reset slot and 113 that make four or more calls; all 50 of packages g and h run in this slice

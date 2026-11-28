@@ -1,0 +1,11 @@
+[package]
+name = "newport-gl"
+version = "0.0.0"
+edition = "2021"
+description = "newptgl.dll, the OpenGL installable client driver for the Indy's Newport graphics: gl-core's CPU rasteriser, its frame shipped to newport.dll at SwapBuffers"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+gl-core = { path = "../../crates/gl-core", features = ["nt"] }

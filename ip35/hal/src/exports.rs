@@ -66,7 +66,7 @@ pub struct State {
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
-    pub uart: Option<u64>,
+    pub uart: Option<console::Uart>,
     /// Physical address of the IOC3's memory BAR0 in the Bridge window.
     ioc3_bar: Option<u64>,
     reset_display: *mut c_void,
@@ -134,8 +134,10 @@ impl wired::Reserve for PtePool {
 /// This processor's wired entries; the range must exist.
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
-        // one even-odd pair: the PCI head's small window, then the IOC3 head's, 16 MiB on
-        wired::install(b, sw.va, &[Some(sw.small_window), Some(sw.small_window + wired::PAGE as u64)]);
+        // one even-odd pair: the PCI head's small window, then the IOC3 head's, 16 MiB on. A PIC's two
+        // heads share one widget, so its pair has no second page.
+        let second = (!s.platform.board.is_pic()).then_some(sw.small_window + wired::PAGE as u64);
+        wired::install(b, sw.va, &[Some(sw.small_window), second]);
     }
 }
 
@@ -228,7 +230,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             *(&raw mut STATE) = Some(State {
                 platform: ph.platform,
                 windows: ph.windows,
-                windows_io: Windows::from_bridge(&mut b, ph.platform.io_widget),
+                windows_io: ph.io_windows,
                 small: None,
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
@@ -239,9 +241,9 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 at: [irq::Position(bedrock::bedrock64(&mut b, bedrock::PI + bedrock::pi::CPU_NUM) as u8), irq::Position(0)],
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
-                direct_map: dma::read_direct_map(&mut b, ph.platform.bridge_widget),
+                direct_map: dma::read_direct_map(&mut b, &ph.platform),
                 uart: ph.uart,
-                ioc3_bar: ph.uart.map(|u| u - ioc3::UART_A),
+                ioc3_bar: ph.uart.and_then(console::Uart::ioc3_bar),
                 reset_display: core::ptr::null_mut(),
             });
             if let Some(u) = ph.uart {
@@ -507,9 +509,13 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
     let s = st();
     let small = s.small;
     let r = at_high(|| match bus_number {
-        // bus 1 is the IOC3 head, the second page of the wired pair
+        // bus 1 is the IOC3 head, the second page of the wired pair; a PIC's head 1 is in the first
         1 => {
-            let io = small.map(|w| SmallWindow { va: w.va + wired::PAGE, small_window: bedrock::widget_base(s.platform.io_widget) });
+            let io = if s.platform.board.is_pic() {
+                small
+            } else {
+                small.map(|w| SmallWindow { va: w.va + wired::PAGE, small_window: bedrock::widget_base(s.platform.io_widget) })
+            };
             pci::translate(&mut Mmio, &mut s.windows_io, io, None, interface, 0, addr, *space)
         }
         _ => pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space),
@@ -852,7 +858,7 @@ pub unsafe extern "C" fn HalCallBios() -> u8 {
 #[no_mangle]
 pub static mut KdComPortInUse: u32 = 0;
 
-fn uart() -> Option<u64> {
+fn uart() -> Option<console::Uart> {
     unsafe { (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) }
 }
 

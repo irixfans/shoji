@@ -16,8 +16,18 @@
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
 #          origin300-desktop (the same on two processors with a Cad Duo, an IOC3 card, in head E's option slot 2: its PS/2 ports
 #          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and an earlier change, the Cad Duo change stacked on it)
+#          indy-gdi-scene (the Indy under our display driver DLL, newport.dll, in framebuf.dll's place: gdiscene.exe draws a fixed GDI scene after
+#          logon, the driver prints its register-access counts on the serial line and the scene's screen hash is checked;
+#          needs BUILD/drivers/newport.dll and BUILD/tests/gdiscene.exe; REF=1 runs it on the stock framebuf.dll and the
+#          refresher miniport in BUILD/ref instead, for the screen hash the DLL must equal)
+#          indy-gl-scene (the Indy as indy-gdi-scene, but glscene.exe registers our OpenGL ICD, newptgl.dll (beside it on D:), draws a lit, depth-tested,
+#          textured scene through opengl32 and swaps: the renderer string must be the ICD's, the frame hash read back and the screen crop must match,
+#          and the counters must show the frame went through the display driver; needs BUILD/drivers/newport.dll, newptgl.dll and BUILD/tests/glscene.exe)
 #          indy-restart (the Indy: a native program sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; needs BUILD/tests/autochk.exe)
+#          o2-gdi-scene-8, o2-gdi-scene-16, o2-gdi-scene-32 (the O2 at 1280 x 1024 and that many bits, under crime.sys and our display driver crime.dll:
+#          gdiscene.exe draws a fixed GDI scene after logon, the driver prints its store counts on the serial line and the scene's screen hash is checked;
+#          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe; STAGE=ntarc only)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32; the other Origin checks use QEMU's VGA)
 #          origin200-net (the Origin 200 with ioc3net.sys in place of the Jazz adapter's driver, on a tap device in a private
 #          network namespace: ping both ways, 10 echoes each; needs INSTALLED to be an install with TCP/IP, see README)
@@ -25,10 +35,10 @@
 #          origin200-setup, origin2000-setup (NT Setup itself on the Origin 200 and on the one-node Origin 2000, unattended: text mode,
 #          GUI mode and the first boot of what it installed to the desktop and the proof stage, through the NT ARC stage; needs no
 #          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
-#          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, gbe.sys as the frame-buffer miniport, macekbd.sys; needs QEMU_O2)
+#          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, crime.sys as the frame-buffer miniport, macekbd.sys; needs QEMU_O2)
 #          o2-ntdll (the O2 under devarc with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
 #          it ends at STOP c0000143)
-#          o2-desktop (the O2's proving path: the ARC stage at reset, with gbe.sys and macekbd.sys, to the desktop; STAGE=ntarc only)
+#          o2-desktop (the O2's proving path: the ARC stage at reset, with crime.sys, crime.dll and macekbd.sys, to the desktop; STAGE=ntarc only)
 #          o2-prom-desktop (the O2's primary check: the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its
 #          image, on the R5000 module, little-endian from power-on as a module variant: no separate ARC stage; needs PROM_UNPACK)
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
@@ -57,6 +67,7 @@
 #            Windows NT Diagnostics opened by keys after the desktop, a screen of each (see README.md)
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
+#   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
 #                the rebuilt PROM's graphical console copies at build time
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
@@ -70,7 +81,7 @@ check=$1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 : "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}"
-case $check in origin200-setup|origin2000-setup|o2-setup|indy-setup) ;; *) : "${INSTALLED:?}" ;; esac
+case $check in origin200-setup|origin2000-setup|o2-setup|indy-setup|origin350-prom-stage) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
@@ -131,7 +142,7 @@ if [ $check = o2-setup ]; then
   ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
     || { tail -20 "$out/ntarc-build.log"; exit 1; }
   NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/windo2.dll} HAL_NAME=windo2.dll KBD=$BUILD/drivers/macekbd.sys \
-    DISPLAY_SYS=$BUILD/drivers/gbe.sys SETUP=$repo/windo2/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+    DISPLAY_SYS=$BUILD/drivers/crime.sys SETUP=$repo/windo2/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -148,6 +159,31 @@ if [ $check = o2-setup ]; then
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/ntarc/flash-o2.bin" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
+  exit
+fi
+
+if [ $check = origin350-prom-stage ]; then
+  # The Origin 350 through the stock PROM and the chain loader as far as the stage's console: install and commit as the Origin 300's
+  # check does, then the little-endian stage prints on the IOC4 and stops at "nothing to boot" (no NT disk yet).
+  : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
+  init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
+  rm -rf "$out/stores"
+  "$init" --machine origin350,topology=origin350-ip53,nodes=1 --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
+    || { tail -5 "$out/init.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 FEATURES=",pic" sh /src/ntarc/build.sh ip35chain /o/ntarc >"$out/ntarc-build.log" 2>&1 \
+    || { tail -20 "$out/ntarc-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
+    || { tail -20 "$out/chain-build.log"; exit 1; }
+  head -c 65536 /dev/zero >"$out/stock0.bin"
+  python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/ntarc/layer-ip35.bin" stock0="$out/stock0.bin"
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  rm -f "$out/serial.log"
+  boot="dksc(0,2,8)shim"
+  DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=origin350,topology=origin350-ip53,nodes=1 DEVARC_SMP=4 DEVARC_MEM=2G DEVARC_STOP_AFTER=1 \
+  DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:nothing to boot" \
+  DEVARC_QEMU_ARGS="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-1200} R16000
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
   exit
 fi
 
@@ -192,11 +228,12 @@ origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-
 fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
   qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -rtc base=2026-11-25T11:30:00,clock=vm" ;;
-indy-desktop|indy-restart) port=windy features=",newport" ;;
+indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene) port=windy features=",newport" ;;
 o2-ntdll) port=windo2 ;;
 o2-desktop) port=windo2 ;;
 o2-prom-desktop) port=windo2 ;;
 o2-net) port=windo2 ;;
+o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) port=windo2 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 qemu_extra="${qemu_extra:-} ${BOOT_QEMU_EXTRA:-}"
@@ -210,24 +247,43 @@ stage=${STAGE:-devarc}
 [ $port = ip35 ] || [ $port = ip30 ] && stage=ntarc
 case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
 [ $check = o2-prom-desktop ] && stage=prom
-case $check in o2-desktop|o2-net|origin2000-desktop|origin2000-mp2-desktop) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
+case $check in o2-desktop|o2-net|o2-gdi-scene-*|origin2000-desktop|origin2000-mp2-desktop) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
 if [ $stage = prom ]; then
-  # the O2 PROM rebuilt little-endian, with the NT ARC layer as a segment of its image (nt-arc build option)
+  # the O2 PROM rebuilt little-endian, with the NT ARC layer as a segment of its image (nt-arc build option);
+  # PROM_DUAL=1 builds the dual-order image instead: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
   : "${PROM_UNPACK:?}"
   mkdir -p "$out/prom"
+  fwbuild() { env -u TMPDIR SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
+  shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
   for crate in sloader post1 firmware; do
-    env -u TMPDIR SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin sh "$repo/windo2/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
+    SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/windo2/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
       $([ $crate = firmware ] && echo nt-arc) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
   done
   ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2prom /o/ntarc >"$out/ntarc-build.log" 2>&1 \
     || { tail -20 "$out/ntarc-build.log"; exit 1; }
   # NT's boot variables are seeded, so the first start does not rewrite the flash env segment; the console is the serial line
-  python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
-    --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
-    --append ntarc="$out/ntarc/flash-o2prom.bin" --env console=d --env AutoLoad=Yes --env monitor=l \
-    --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)' --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' \
-    --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)' --env 'OSLoadFilename=\WINNT' --env OSLoadOptions= >"$out/pack.log" 2>&1 \
-    || { tail -5 "$out/pack.log"; exit 1; }
+  nt_env=(--env console=d --env AutoLoad=Yes --env monitor=l --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)'
+    --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)'
+    --env 'OSLoadFilename=\WINNT' --env OSLoadOptions=)
+  if [ -n "${PROM_DUAL:-}" ]; then
+    for crate in sloader post1; do
+      fwbuild sh "$repo/windo2/toolchain/build.sh" $crate mips-r5000-none "$out/prom/$crate-be" >"$out/prom-build-$crate-be.log" 2>&1 || { tail -20 "$out/prom-build-$crate-be.log"; exit 1; }
+    done
+    SHOJI_FW_OPT=z fwbuild sh "$repo/windo2/toolchain/build.sh" firmware mips-r5000-none "$out/prom/firmware-be" >"$out/prom-build-firmware-be.log" 2>&1 || { tail -20 "$out/prom-build-firmware-be.log"; exit 1; }
+    for t in mips mipsel; do
+      fwbuild sh "$repo/windo2/toolchain/build.sh" unpack $t-r5000-none "$out/prom/unpack-$t" >"$out/prom-build-unpack-$t.log" 2>&1 || { tail -20 "$out/prom-build-unpack-$t.log"; exit 1; }
+    done
+    python3 "$repo/tools/pack/dualpack.py" image "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+      --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
+      --be-sloader "$out/prom/sloader-be/sloader.bin" --be-post1 "$out/prom/post1-be/post1.bin" \
+      --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
+      --be-unpack "$out/prom/unpack-mips/unpack.bin" --le-unpack "$out/prom/unpack-mipsel/unpack.bin" \
+      --append ntarc="$out/ntarc/flash-o2prom.bin" --pack-ntarc "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+  else
+    python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+      --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
+      --append ntarc="$out/ntarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+  fi
 elif [ $stage = chain ]; then
   case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) ;; *) echo "boot: STAGE=chain covers the prom-desktop checks only" >&2; exit 2 ;; esac
   # the boot disk: the shim, the layer and a file the shim saves the stock sector 0 in (the way back)
@@ -254,7 +310,7 @@ elif [ $stage = chain ]; then
   fi
   mkdir -p "$out/devarc"
 elif [ $stage = ntarc ]; then
-  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
+  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net|o2-gdi-scene-*) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
   nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; esac
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh $board /o/ntarc >"$out/ntarc-build.log" 2>&1 \
     || { tail -20 "$out/ntarc-build.log"; exit 1; }
@@ -323,11 +379,16 @@ elif [ $port = origint ]; then
   fi
 elif [ $port = windo2 ]; then
   disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
-  if [ $check = o2-desktop ] || [ $check = o2-net ] || [ $check = o2-prom-desktop ]; then
-    # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off
-    disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS DISPLAY_SYS=/o/gbe.sys "DISPLAY_MODE=1024 768 8 60" KBD_SYS=/o/macekbd.sys DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
-    cp "$BUILD/drivers/gbe.sys" "$BUILD/drivers/macekbd.sys" "$out/"
-  fi
+  case $check in o2-desktop|o2-net|o2-prom-desktop|o2-gdi-scene-*)
+    # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off. crime.sys sets the
+    # mode and crime.dll, our display driver, draws (the scene checks run 1280 x 1024 at 8, 16 and 32 bits, the others 1024 x 768 at 8)
+    mode="1024 768 8 60"; case $check in o2-gdi-scene-*) mode="1280 1024 ${check##*-} 60" ;; esac
+    disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS DISPLAY_SYS=/o/crime.sys DISPLAY_DLL=/o/crime.dll "DISPLAY_MODE=$mode" KBD_SYS=/o/macekbd.sys DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
+    cp "$BUILD/drivers/crime.sys" "$BUILD/drivers/crime.dll" "$BUILD/drivers/macekbd.sys" "$out/"
+    # PUNT=1 draws every call from the mirror (crime-punt.dll, which fits the driver name's 8 characters as crime.dll), the baseline for the store counts
+    [ -z "${PUNT:-}" ] || cp "$BUILD/drivers/crime-punt.dll" "$out/crime.dll"
+    case $check in o2-gdi-scene-*) cp "$BUILD/tests/gdiscene.exe" "$out/"; disk_env+=(RUN_EXE=/o/gdiscene.exe) ;; esac ;;
+  esac
   if [ $check = o2-net ]; then
     # macenet.sys takes the Jazz adapter driver's place on the internal bus (BusType 0) and the station address comes from the registry
     disk_env+=(NET_SYS=/o/macenet.sys NET_MAC=080069e10020 NET_BUSTYPE=0)
@@ -337,10 +398,24 @@ elif [ $port = windo2 ]; then
 else
   # the service key keeps its old six-character name: a seven-character one (wd33c93, wdhpc33) stops the Indy with 0x1E
   disk_env=(MINIPORT=wdhpc3 MINIPORT_SYS=/o/wd33c93.sys DISPLAY_SYS=/o/newport.sys "DISPLAY_MODE=1280 1024 8 60" DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
-  cp "$BUILD/drivers/newport.sys" "$BUILD/drivers/wd33c93.sys" "$out/"
+  # newport.sys sets the mode and the palette; newport.dll, our display driver, draws (REF=1: the stock framebuf.dll over the old refresher miniport)
+  cp "$BUILD/drivers/newport.sys" "$BUILD/drivers/newport.dll" "$BUILD/drivers/wd33c93.sys" "$out/"
+  [ -n "${REF:-}" ] || disk_env+=(DISPLAY_DLL=/o/newport.dll)
   if [ $check = indy-restart ]; then
     cp "$BUILD/tests/autochk.exe" "$out/"
     disk_env+=(AUTOCHK=/o/autochk.exe)
+  fi
+  if [ $check = indy-gl-scene ]; then
+    # the ICD sits beside the program on D:, where LoadLibrary looks first
+    cp "$BUILD/tests/glscene.exe" "$BUILD/drivers/newptgl.dll" "$out/"
+    disk_env+=(RUN_EXE=/o/glscene.exe PUT_FILES=/o/newptgl.dll)
+  fi
+  if [ $check = indy-gdi-scene ]; then
+    cp "$BUILD/tests/gdiscene.exe" "$out/"
+    disk_env+=(RUN_EXE=/o/gdiscene.exe RUN_ARGS=ack)
+    if [ -n "${REF:-}" ]; then
+      cp "$BUILD/ref/newport.sys" "$out/newport.sys"
+    fi
   fi
 fi
 ctr env "${disk_env[@]}" ${mp:+KERNEL_MP=1} sh /src/origint/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
@@ -366,7 +441,7 @@ if [ $port = windo2 ]; then
     "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
   else
-  if [ $check = o2-desktop ] || [ $check = o2-prom-desktop ]; then
+  case $check in o2-desktop|o2-prom-desktop|o2-gdi-scene-*)
     # each step waits for the screen it needs (see the Origin checks below); SECS only caps the run
     secs=${SECS:-900}
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -375,8 +450,15 @@ if [ $port = windo2 ]; then
     for t in ${BOOT_SCREEN:-}; do shots="$t:$out/boot-$t.ppm,$shots"; done
     shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_STOP_AFTER=5
-    proof_stage
-  fi
+    case $check in o2-gdi-scene-*)
+      # gdiscene.exe starts at logon, draws the scene, then a bar above the taskbar. The scene is saved when the bar shows; a minute
+      # later the program has the HAL print its counts, which take the screen, so the run goes on for 100 seconds after the bar.
+      secs=${SECS:-3000} DEVARC_STOP_AFTER=100; export DEVARC_STOP_AFTER
+      shots="$shots,154@$(gate scene-done):$out/scene.ppm"
+      shotargs="$shotargs --shot scene=$out/scene.ppm --shot scene-done=$out/scene.ppm" ;;
+    esac
+    proof_stage ;;
+  esac
   flash=$out/devarc/flash-o2.bin
   [ $stage = prom ] && flash=$out/prom.bin
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
@@ -523,9 +605,32 @@ else
     keys="$keys;wait 150;shot $out/restart-logon.png;$cad;wait 12;shot $out/restart-logon-dialog.png;ps2 enter;wait 150;shot $out/restart-desktop.png"
   fi
   shotargs="--shot logon-dialog=$out/logon-dialog.png --shot desktop=$out/desktop.png"
+  until=
+  if [ $check = indy-gl-scene ]; then
+    # glscene.exe starts at logon, registers the ICD, draws its scene in a window at (100, 100) and then a white bar above the
+    # taskbar; the screen is saved at the bar and a minute later the HAL prints the counts, which takes the screen.
+    secs=${SECS:-1800} until='gl geometry'
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    bar="1156+985+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
+    DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png"; export DEVARC_SCRIPT
+    shotargs="$shotargs --shot scene=$out/scene.png"
+  fi
+  if [ $check = indy-gdi-scene ]; then
+    # gdiscene.exe starts at logon, draws the scene, then a white bar above the taskbar. The desktop and the scene are saved
+    # as their screens show; it then parks the pointer at two places, a coloured bar after each, and the screens are saved at
+    # the bars; a minute after the last bar the program has the HAL print its counts, which takes the screen.
+    secs=${SECS:-1800} until='gdi geometry'
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    bar="1156+985+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
+    # gdiscene.exe (started with `ack`) holds each step until the host presses Ctrl after saving its screen, so a slow host sees the steps in order
+    DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png|key ctrl|gate $(gate cursor1) $secs|shot $out/cursor1.png|key ctrl|gate $(gate cursor2) $secs|shot $out/cursor2.png|key ctrl"; export DEVARC_SCRIPT
+    shotargs="$shotargs --shot scene=$out/scene.png --shot cursor1=$out/cursor1.png --shot cursor2=$out/cursor2.png"
+  fi
   [ $check != indy-restart ] || shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png"
   proof_stage
-  DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="" \
+  DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
     sh "$repo/windy/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
 fi
 # shellcheck disable=SC2086

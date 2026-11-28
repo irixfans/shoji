@@ -1,0 +1,11 @@
+[package]
+name = "ioc4"
+version = "0.0.0"
+edition = "2021"
+description = "The IOC4 on the PIC machines' IO9: the byte lane rule for its UART blocks and the polled UART 0 the HAL uses as console"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }

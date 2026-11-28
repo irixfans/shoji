@@ -1,11 +1,9 @@
 # newport
 
-`newport.sys`, a VideoPort miniport for the Indy's Newport graphics, run under
-stock `videoprt.sys` and `framebuf.dll`. The mode, palette and pixel-push logic
-is in [`crates/newport`](../../crates/newport) (`rex3`, `vc2`, `xmap9`, `cmap`,
-`config`) and runs on the host; this crate is the NT glue: the
-entry points the video port calls, the register and shadow mappings and the
-refresher timer.
+`newport.sys`, a VideoPort miniport for the Indy's Newport graphics, run under stock
+`videoprt.sys` with our display driver [`newport.dll`](../newport-dll) over it. The mode and
+palette logic is in [`crates/newport`](../../crates/newport) (`rex3`, `vc2`, `xmap9`, `cmap`, `config`) and runs on
+the host; this crate is the NT glue: the entry points the video port calls, the register mapping and the private requests.
 
 Build and check the image (kits unpacked in `$W/kits` by
 `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
@@ -15,34 +13,28 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/newport/build.sh
 ```
 
 It ends with `tools/toolchain/check-videoport.py`: machine `0x166`, native subsystem, relocations,
-no `.bss`, imports from `videoprt.sys` and `ntoskrnl.exe` only and only from a
+no `.bss`, imports from `videoprt.sys` and `hal.dll` (`HalDisplayString`) only and only from a
 fixed list of names, and no doubleword store in the code.
 
 ## Design
 
-`framebuf.dll` draws into one linear buffer and reports nothing about what it
-touched; Newport has no host-addressable pixels. So the miniport reports one
-mode (1280x1024, 8 bits, palette-driven) with a linear **shadow** in the 1.25 MiB
-the firmware reserved, and a DPC timer (33 ms) pushes it to the screen. Each
-tick scans up to 8 bands of 16 lines against a pool copy of what was last pushed
-and pushes at most 2 changed ones: block draw over the band with colour from the
-host, then one word write per pixel to HOSTRW0's GO address with the colour index
-in the top byte (`px << 24`, unpacked, as Linux's console logo path does). Every
-REX3 access is a word: its registers are 64-bit pairs and `Backend` has no
-doubleword access.
+Newport has no host-addressable pixels, so the display driver draws through REX3 itself and the
+miniport does not touch pixels. It reports one mode (1280x1024, 8 bits, palette-driven) and sets it: it
+first finds which byte lanes REX3 reads from a word store (an XMAP9 read-back, as the newport repository's `devices/rex3/byte-lanes.md` describes;
+it refuses the mode when the read-back settles nothing rather than guess), then turns on the VC2 display, timing, display-ID and cursor
+functions (the timing tables stay the firmware's), clips off, and sets all 32 XMAP9 mode entries to colour index, 8 bits, gamma bypassed. The colour map
+takes `IOCTL_VIDEO_SET_COLOR_REGISTERS` at 8 bits per channel. The standard requests `win32k.sys` sends are answered (number of modes, available and
+current mode, set mode, reset, colour registers, pointer capabilities: none, so the engine draws the cursor into the mirror). Two private requests
+(`newport::gdi`): `IOCTL_REGS` returns the register window's kernel address and the lane rule, and `IOCTL_SAY` puts a line of text on the HAL's console
+(the HAL takes the screen to print it), the one way a test program's counts leave the guest.
 
-Mode set follows the firmware's state: VC2 display, timing, display-ID and cursor
-functions on (the timing tables stay the firmware's), clipping off, then all 32
-XMAP9 mode entries set to colour index, 8 bits, gamma bypassed. The colour map
-takes `IOCTL_VIDEO_SET_COLOR_REGISTERS` at 8 bits per channel. The requests
-`framebuf.dll` sends (read from the DDK sample and the shipped binary's calls)
-are answered: number of modes, available and current mode, set mode (with the
-no-zero flag), reset, colour registers, map and unmap video memory, pointer
-capabilities (none, so the engine draws the cursor into the shadow). Colour
-capabilities are refused and `framebuf.dll` uses its defaults.
+`HwResetHw` is the HAL's hand-over for a bug check: it stops the refresher and reloads the 16 console colours, taking no lock.
 
-`HwResetHw` is the HAL's hand-over for a bug check: it stops the refresher and
-reloads the 16 console colours, taking no lock.
+**The shadow, for clients that draw into memory.** `newport.dll` never asks for a frame buffer, but NT Setup's text mode and the stock `framebuf.dll` do
+(`IOCTL_VIDEO_MAP_VIDEO_MEMORY`); answering it with "not implemented" stops Setup with status `(0x5, 0xc0000002)`. The miniport then maps the memory
+the firmware reserved for a shadow of the screen and arms a 33 ms timer whose DPC scans eight bands (16 scan lines each) and pushes up to two changed bands through
+REX3, a pixel a word (`newport::refresh`). The timer starts only on that request, so a desktop under `newport.dll` is never overdrawn from the shadow. A config block
+with no shadow of a frame leaves the request refused, as before.
 
 ## What it reads
 
@@ -51,38 +43,18 @@ The display controller node's configuration data, through
 descriptor, with a device-specific block of little-endian words: version 1, REX3
 base, width, height, bits per pixel, bitplanes, XMAP9 mode in use, shadow base,
 shadow size. The miniport refuses to start (`ERROR_DEV_NOT_EXIST`) unless the
-mode is 1280x1024x8 and the shadow holds a frame.
+mode is 1280x1024x8; a shadow that holds a frame is optional (see above).
 
 ## Run under NT
 
-On iris's Indy (iris `spike/indy-nt-display`, the Windy HAL, `devarc` with the `newport` feature) it
-is the display service NT starts: the install's `jazzg364.sys` is replaced by it (`DISPLAY_SYS=` in
-`origint/guest/bigdisk.sh`; a new service key grows the SYSTEM hive and osloader calls it corrupt),
-and stock `framebuf.dll` draws into the shadow. The "Begin Logon" screen, the logon dialog and the
-desktop at 1280x1024, 256 colours, appear on the Newport screen
-([notebook](../../docs/notebooks/windy.md#2026-11-23)). Three things the layer and HAL must do for it:
-
-- The display controller node sits under the multifunction adapter ("IP22-Internal Bus"), where
-  `IoQueryDeviceDescription` looks; under the system node the query returns nothing.
-- The shadow starts on a 1 MiB boundary of physical memory and the layer reserves 2 MiB:
-  `MmMapVideoDisplay` maps a video range over 64 KiB with 1 MiB TLB pages and rounds the physical
-  base down to one, so an unaligned shadow is drawn 0xC0000 bytes early over other memory.
-- The HAL's page-flush window must not sit at the index Wired names (see the notebook).
+On iris's Indy (the Windy HAL, the NT ARC stage) it is the display service NT starts: the install's `jazzg364.sys` is replaced by it (`DISPLAY_SYS=` in
+`origint/guest/bigdisk.sh`; a new service key grows the SYSTEM hive and osloader calls it corrupt), and `newport.dll` takes `framebuf.dll`'s place (`DISPLAY_DLL=`).
+The "Begin Logon" screen, the logon dialog and the desktop at 1280x1024, 256 colours, appear on the Newport screen
+([notebook](../../docs/notebooks/graphics.md#2026-11-27-the-indy)). The display controller node sits under the multifunction adapter ("IP22-Internal Bus"), where
+`IoQueryDeviceDescription` looks; the HAL's page-flush window must not sit at the index Wired names (see the Indy notebook).
 
 Unverified:
 
-- The cost of a tick. A band is 20480 word writes and a scan of 8 bands is 41 K uncached reads;
-  neither is measured (iris's clock says nothing about the real chip). `TICK_MS`, `SCAN_BANDS` and
-  `PUSH_BANDS` are guesses. RWPACKED (four pixels a word) is the first speed-up.
-- Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU. iris
-  draws the right colours, but it follows the byte order the model chose, not the chips.
-- The by-value 64-bit arguments (`PHYSICAL_ADDRESS` to `VideoPortGetDeviceBase`,
-  `VideoPortMapMemory`; `LARGE_INTEGER` to `KeSetTimerEx`) worked on this run, which does not say
-  they are laid out as the shipped drivers' are.
-- The XMAP9 mode-write strobe is stretched for the slowest pixel clock, and the XMAP9
-  configuration register (8 or 24-bit system) is left as the firmware set it.
-- A refresher pass interrupted by a bug check can leave a block draw half sent when the HAL starts
-  drawing text.
-- Whether the shadow's cache attributes are coherent on a real R4400SC: the miniport reads it
-  through an uncached mapping and `framebuf.dll` writes it through the one `VideoPortMapMemory`
-  makes. Whether iris models the cache state that would show a stale line was not checked.
+- Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU: iris models the fixed-lane rule and the probe finds it there; no hardware has answered.
+- The by-value 64-bit arguments (`PHYSICAL_ADDRESS` to `VideoPortGetDeviceBase`) worked on this run, which does not say they are laid out as the shipped drivers' are.
+- The XMAP9 mode-write strobe is stretched for the slowest pixel clock, and the XMAP9 configuration register (8 or 24-bit system) is left as the firmware set it.

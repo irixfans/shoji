@@ -1,5 +1,10 @@
 //! CRIME, the O2's system controller (CRIME and MACE share one bus rule, see [`rule`]).
 #![no_std]
+#![cfg_attr(all(target_arch = "mips", feature = "nt"), feature(asm_experimental_arch))]
+
+pub mod gdi;
+#[cfg(all(target_arch = "mips", feature = "nt"))]
+pub mod nt_io;
 
 use mmio::Io;
 
@@ -12,34 +17,130 @@ pub const TIMER: u64 = BASE + 0x38;
 /// CPU interface control: bit 11 is the cold reset.
 pub const CONTROL_COLD_RESET: u64 = 1 << 11;
 
-/// The byte-order rule: address invariance, so wide registers read back swapped and byte
-/// registers do not. Each constant is a hardware unknown that one line settles.
+/// How a little-endian CPU sees CRIME and MACE wide registers, read from the machine by [`rule::init`].
+/// Pass-through is the chips page's inference (`devices/re/memory.md`, "CPU access widths"), reversal is
+/// unknown there and is what the QEMU O2 model implements.
 pub mod rule {
+    use super::BASE;
+    use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
     use mmio::Io;
 
-    /// Whether a 32- or 64-bit register arrives byte-swapped. True is the design's rule. The spike
-    /// QEMU model keeps the register pattern instead, so for it build with `wide-native`.
-    pub const WIDE_SWAPPED: bool = !cfg!(feature = "wide-native");
-
-    /// A wide register value as the CPU sees it on the bus (the same conversion both ways).
-    pub const fn wire32(v: u32) -> u32 {
-        if WIDE_SWAPPED { v.swap_bytes() } else { v }
-    }
-    pub const fn wire64(v: u64) -> u64 {
-        if WIDE_SWAPPED { v.swap_bytes() } else { v }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Rule {
+        Reversed = 0,
+        PassThrough = 1,
     }
 
+    /// Non-zero so the static lands in `.data`; drivers' images refuse a `.bss` section.
+    const UNSET: u8 = 0xff;
+    static RULE: AtomicU8 = AtomicU8::new(UNSET);
+
+    /// The detected rule. Host tests that never call [`init`] get `Reversed`; on the target an access before
+    /// detection panics rather than guess.
+    pub fn current() -> Rule {
+        match RULE.load(Relaxed) {
+            0 => Rule::Reversed,
+            1 => Rule::PassThrough,
+            _ if cfg!(target_os = "none") => panic!("CRIME byte-order rule not detected"),
+            _ => Rule::Reversed,
+        }
+    }
+
+    /// Reads the CRIME ID with one `ld` at `base` and stores the rule it shows; on an ID that fits neither
+    /// pattern stores nothing and returns the value read. `base` is where the CRIME registers are mapped.
+    pub fn init_at<B: Io>(b: &mut B, base: u64) -> Result<Rule, u64> {
+        let r = Rule::detect(b, base)?;
+        RULE.store(r as u8, Relaxed);
+        Ok(r)
+    }
+
+    pub fn init<B: Io>(b: &mut B) -> Result<Rule, u64> {
+        init_at(b, BASE)
+    }
+
+    /// Family 0xa is the specification's; 0xb is accepted too (an earlier model build read 0xb1).
+    fn id_byte(v: u64) -> bool {
+        v >> 8 == 0 && matches!(v >> 4, 0xa | 0xb)
+    }
+
+    impl Rule {
+        /// The ID is a byte in the low lane under pass-through and in the top lane when reversed.
+        pub fn detect<B: Io>(b: &mut B, base: u64) -> Result<Rule, u64> {
+            let v = b.read64(base);
+            if id_byte(v) {
+                Ok(Rule::PassThrough)
+            } else if id_byte(v.swap_bytes()) {
+                Ok(Rule::Reversed)
+            } else {
+                Err(v)
+            }
+        }
+
+        /// A wide register value as the CPU sees it on the bus (the same conversion both ways).
+        pub const fn wire32(self, v: u32) -> u32 {
+            match self {
+                Rule::Reversed => v.swap_bytes(),
+                Rule::PassThrough => v,
+            }
+        }
+        pub const fn wire64(self, v: u64) -> u64 {
+            match self {
+                Rule::Reversed => v.swap_bytes(),
+                Rule::PassThrough => v,
+            }
+        }
+
+        const fn lane(self, pa: u64, bytes: u64) -> u64 {
+            match self {
+                Rule::Reversed => pa,
+                Rule::PassThrough => pa ^ (8 - bytes),
+            }
+        }
+
+        pub fn read32<B: Io>(self, b: &mut B, pa: u64) -> u32 {
+            self.wire32(b.read32(self.lane(pa, 4)))
+        }
+        pub fn write32<B: Io>(self, b: &mut B, pa: u64, v: u32) {
+            b.write32(self.lane(pa, 4), self.wire32(v))
+        }
+        pub fn read64<B: Io>(self, b: &mut B, pa: u64) -> u64 {
+            self.wire64(b.read64(pa))
+        }
+        pub fn write64<B: Io>(self, b: &mut B, pa: u64, v: u64) {
+            b.write64(pa, self.wire64(v))
+        }
+
+        /// How to store `b` (1, 2, 4 or 8 bytes) so a device reading RAM by byte address, big-endian, finds them in
+        /// order at byte offset `off` (a multiple of `b.len()`): the offset to store at and the little-endian integer to
+        /// store there. Reversed keeps byte addresses; PassThrough puts a narrow store in the mirror position of its
+        /// doubleword and keeps the value.
+        pub fn ram_store(self, off: usize, b: &[u8]) -> (usize, u64) {
+            let n = b.len();
+            let be = b.iter().fold(0u64, |v, &x| v << 8 | x as u64);
+            match self {
+                Rule::Reversed => (off, be.swap_bytes() >> (64 - 8 * n)),
+                Rule::PassThrough => (off ^ (8 - n), be),
+            }
+        }
+    }
+
+    pub fn wire32(v: u32) -> u32 {
+        current().wire32(v)
+    }
+    pub fn wire64(v: u64) -> u64 {
+        current().wire64(v)
+    }
     pub fn read32<B: Io>(b: &mut B, pa: u64) -> u32 {
-        wire32(b.read32(pa))
+        current().read32(b, pa)
     }
     pub fn write32<B: Io>(b: &mut B, pa: u64, v: u32) {
-        b.write32(pa, wire32(v))
+        current().write32(b, pa, v)
     }
     pub fn read64<B: Io>(b: &mut B, pa: u64) -> u64 {
-        wire64(b.read64(pa))
+        current().read64(b, pa)
     }
     pub fn write64<B: Io>(b: &mut B, pa: u64, v: u64) {
-        b.write64(pa, wire64(v))
+        current().write64(b, pa, v)
     }
 
     /// A field of a descriptor in RAM that a device reads: big-endian by byte address.
@@ -81,16 +182,124 @@ extern crate std;
 
 #[cfg(test)]
 mod tests {
+    use super::rule::{self, Rule};
     use super::*;
-    use mmio::rec::{Op, Recorder};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// The rule is process-wide, so the tests that set it run one at a time.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    /// CRIME's registers as a big-endian machine sees them, behind the lanes of each rule.
+    struct Bus(Rule, HashMap<u64, u64>);
+
+    impl Bus {
+        fn new(rule: Rule, regs: &[(u64, u64)]) -> Bus {
+            Bus(rule, regs.iter().copied().collect())
+        }
+        fn dword(&self, pa: u64) -> u64 {
+            self.1.get(&(pa & !7)).copied().unwrap_or(0)
+        }
+    }
+
+    impl Io for Bus {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            let d = self.dword(pa);
+            match (self.0, bytes) {
+                (Rule::Reversed, 8) => d.swap_bytes(),
+                (Rule::Reversed, 4) => ((if pa & 4 == 0 { d >> 32 } else { d }) as u32).swap_bytes() as u64,
+                (Rule::PassThrough, 8) => d,
+                (Rule::PassThrough, 4) => (if pa & 4 == 0 { d } else { d >> 32 }) as u32 as u64,
+                _ => panic!("width {bytes}"),
+            }
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            let d = self.dword(pa);
+            let new = match (self.0, bytes) {
+                (Rule::Reversed, 8) => v.swap_bytes(),
+                (Rule::Reversed, 4) if pa & 4 == 0 => d & 0xffff_ffff | ((v as u32).swap_bytes() as u64) << 32,
+                (Rule::Reversed, 4) => d & !0xffff_ffff | (v as u32).swap_bytes() as u64,
+                (Rule::PassThrough, 8) => v,
+                (Rule::PassThrough, 4) if pa & 4 == 0 => d & !0xffff_ffff | v as u32 as u64,
+                (Rule::PassThrough, 4) => d & 0xffff_ffff | v << 32,
+                _ => panic!("width {bytes}"),
+            };
+            self.1.insert(pa & !7, new);
+        }
+        fn sync(&mut self) {}
+    }
+
+    fn crime(rule: Rule) -> Bus {
+        Bus::new(rule, &[(ID, 0xb1), (CONTROL, 0x2a0)])
+    }
 
     #[test]
-    fn wide_registers_swap_and_the_conversion_is_its_own_inverse() {
-        let mut r = Recorder::new();
-        r.regs.insert(ID, rule::wire64(0x0102_0304_0506_0708));
-        assert_eq!(id(&mut r), 0x0102_0304_0506_0708);
-        set_int_mask(&mut r, 0x0102_0304_0506_0708);
-        assert_eq!(r.ops[1], Op::IoWrite { pa: INT_MASK, bytes: 8, v: rule::wire64(0x0102_0304_0506_0708) });
+    fn detects_each_rule_from_the_id() {
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for r in [Rule::Reversed, Rule::PassThrough] {
+            assert_eq!(rule::init(&mut crime(r)), Ok(r));
+            assert_eq!(rule::current(), r);
+        }
+    }
+
+    #[test]
+    fn cold_reset_sets_bit_11_under_each_rule() {
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for r in [Rule::Reversed, Rule::PassThrough] {
+            let mut bus = crime(r);
+            rule::init(&mut bus).unwrap();
+            assert_eq!(id(&mut bus), 0xb1);
+            let c = control(&mut bus);
+            set_control(&mut bus, c | CONTROL_COLD_RESET);
+            assert_eq!(bus.dword(CONTROL), 0x2a0 | CONTROL_COLD_RESET);
+        }
+    }
+
+    #[test]
+    fn a_word_register_follows_the_lane_of_each_rule() {
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for r in [Rule::Reversed, Rule::PassThrough] {
+            let mut bus = Bus::new(r, &[(0x1f08_0008, 0x1122_3344_5566_7788)]);
+            rule::init_at(&mut crime(r), BASE).unwrap();
+            assert_eq!(rule::read32(&mut bus, 0x1f08_0008), 0x1122_3344);
+            assert_eq!(rule::read32(&mut bus, 0x1f08_000c), 0x5566_7788);
+            rule::write32(&mut bus, 0x1f08_000c, 0xaabb_ccdd);
+            assert_eq!(bus.dword(0x1f08_0008), 0x1122_3344_aabb_ccdd);
+        }
+    }
+
+    #[test]
+    fn an_id_that_matches_neither_pattern_is_refused() {
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        rule::init(&mut crime(Rule::PassThrough)).unwrap();
+        for v in [0u64, 0x00b1_0000_0000_0000, 0x0000_0000_0000_01b1, 0x0000_0000_0000_00c1] {
+            let mut bus = Bus::new(Rule::PassThrough, &[(ID, v)]);
+            assert_eq!(rule::init(&mut bus), Err(v));
+            assert_eq!(rule::current(), Rule::PassThrough, "a refused ID keeps the earlier rule");
+        }
+    }
+
+    /// What a device that reads RAM big-endian by byte address finds after the stores `ram_store` asks for.
+    fn device_view(rule: Rule, mem: &mut [u8; 16], off: usize, b: &[u8]) {
+        let (at, v) = rule.ram_store(off, b);
+        let le = v.to_le_bytes();
+        mem[at..at + b.len()].copy_from_slice(&le[..b.len()]);
+    }
+
+    #[test]
+    fn ram_stores_reach_a_big_endian_device_in_order_under_each_rule() {
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            for (off, b) in [(0usize, &[1u8, 2, 3, 4, 5, 6, 7, 8][..]), (8, &[9, 10, 11, 12][..]), (12, &[13, 14][..]), (14, &[15][..])] {
+                let mut mem = [0u8; 16];
+                device_view(rule, &mut mem, off, b);
+                // the device sees memory by byte address (Reversed) or each doubleword's bytes reversed (PassThrough)
+                let seen: std::vec::Vec<u8> = match rule {
+                    Rule::Reversed => mem.to_vec(),
+                    Rule::PassThrough => mem.chunks(8).flat_map(|d| d.iter().rev().copied()).collect(),
+                };
+                assert_eq!(&seen[off..off + b.len()], b, "{rule:?} at {off}");
+            }
+        }
     }
 
     #[test]

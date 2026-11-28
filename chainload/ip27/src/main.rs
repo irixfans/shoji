@@ -186,6 +186,19 @@ fn reset_node(fw: &mut Arcs64) -> ! {
     loop {}
 }
 
+/// Halts the other processors of the nodes whose flash changes: they idle in the stock PROM's loops in that flash,
+/// where a fetch during an erase or program returns status, not code. The reset at the end restarts them.
+fn halt_other_processors(nodes: u64) {
+    let me = hub_read(board::PI_CPU_NUM) & 1;
+    for node in 0..nodes {
+        for slice in (0..2).filter(|s| node != 0 || *s != me) {
+            let at = IO + node * NODE_STRIDE + u64::from(board::PI_CPU_ENABLE_A) + 8 * slice;
+            unsafe { write_volatile(at as *mut u64, 0) };
+        }
+    }
+    NodeFlash(0).delay_us(1000);
+}
+
 fn say(fw: &mut Arcs64, s: &[u8]) {
     arcs::print(fw, s);
 }
@@ -343,7 +356,11 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
         b"2\0" => 2,
         _ => 1,
     };
-    match &mode[..mode.len() - 1] {
+    let mode = &mode[..mode.len() - 1];
+    if matches!(mode, b"install" | b"commit" | b"restore") {
+        halt_other_processors(nodes);
+    }
+    match mode {
         b"install" => {
             for node in 0..nodes {
                 let mut f = NodeFlash(node);

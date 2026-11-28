@@ -13,6 +13,7 @@ scsiport = []
 hal = []
 ndis = []
 videoport = []
+winddi = []
 
 [build-dependencies]
 bindgen = "0.72"

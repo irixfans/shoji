@@ -19,6 +19,9 @@ pub const MD_MEMORY_CONFIG: u32 = HUB_PHYS + 0x20_0018;
 /// Network interface port reset; `0x81` resets the whole Hub (the PROM's and IRIX's restart store).
 pub const NI_PORT_RESET: u32 = HUB_PHYS + 0x60_0008;
 pub const PORT_RESET_WHOLE_HUB: u64 = 0x81;
+/// PI_CPU_NUM (the reader's slice) and PI_CPU_ENABLE_A (`_B` eight bytes on); clearing an enable halts that processor.
+pub const PI_CPU_NUM: u32 = HUB_PHYS + 0x20;
+pub const PI_CPU_ENABLE_A: u32 = HUB_PHYS + 0x50;
 
 /// The registers the shim reads back from the PROM-configured Hub and the layer writes again after
 /// the whole-Hub reset. Which registers a Hub reset clears is unknown (inferred: the memory

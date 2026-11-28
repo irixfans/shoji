@@ -819,9 +819,9 @@ global_asm!(
     .macro slot reason
     arcs_slot_\reason:
         addiu   $sp, $sp, -24
-        lui     $t9, 0xbfc0
+        lui     $t9, {reenter_hi}
         sw      $ra, 20($sp)
-        ori     $t9, $t9, 0x100
+        ori     $t9, $t9, {reenter_lo}
         li      $a0, \reason
         jalr    $t9
         move    $a1, $0
@@ -841,5 +841,7 @@ global_asm!(
         slot 5
     .org 0xb0
         slot 6
-    "#
+    "#,
+    reenter_hi = const (0xbfc0_0100 + regs::FLASH_SHIFT) >> 16,
+    reenter_lo = const (0xbfc0_0100 + regs::FLASH_SHIFT) & 0xffff,
 );

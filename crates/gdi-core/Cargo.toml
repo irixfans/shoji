@@ -1,0 +1,13 @@
+[package]
+name = "gdi-core"
+version = "0.0.0"
+edition = "2021"
+description = "The shared platform of our NT 4.0 display driver DLLs: a cached mirror of the screen, the dirty-rectangle push, the Eng* punt paths and the display driver interface glue; each head's chip code supplies a Chip"
+
+[features]
+# The win32k.sys glue: needs the NT DDK kit (nt-bindings), so only the DLL builds enable it.
+nt = ["dep:nt-bindings"]
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+nt-bindings = { path = "../nt-bindings", features = ["winddi"], optional = true }

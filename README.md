@@ -26,7 +26,7 @@ Each machine port lives in its own directory:
 | `ip35` | Origin 300 (IP35 software platform) |
 | `ip30` | Octane and Octane2 (IP30 software platform) |
 | `windigo` | Indigo (IP20); planned, not present |
-| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64); planned, not present |
+| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64); the [OS loader](vixnt/loader/README.md) and the HAL build's export tables so far |
 
 | Path | Holds |
 |---|---|
@@ -40,12 +40,12 @@ Each machine port lives in its own directory:
 | `crates/usb`, `crates/usbhid`, `crates/ohci` | the USB stack: core (descriptors, requests, bus walk, hubs), HID boot keyboard and mouse, and the OpenHCI host controller; host-tested over simulated devices ([design](docs/designs/nt4-usb.md)) |
 | `crates/ps2`, `crates/nt-mem` | the PS/2 scan-code table and the memory routines NT driver images need; drivers link them as archive members |
 | `crates/gbe` | the O2 display's firmware data and the shadow-to-tile refresher, host-tested |
-| `crates/ntarc`, `ntarc` | the NT ARC stage: its logic (the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores), host-tested, and a front-end per machine that starts from a disk it reads itself ([README](ntarc/README.md)). The layer runs behind a chain loader or inside a rebuilt PROM; the reset-vector front-ends and `devarc` are bootstrap |
+| `crates/ntarc`, `ntarc` | the shared ARC library (crate name pending, proposed `arc`): the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores, host-tested, linked into each little-endian rebuilt PROM; and `ntarc/`, the front-ends that run NT on a machine with no rebuilt PROM, kept as the bring-up tool ([README](ntarc/README.md)) |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
 | `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport`, `rad4` and `gbe` carry their heads |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
 | `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net` and `macenet` ([README](drivers/README.md)) |
-| `devarc` | the development ARC loader the early spikes booted from; bootstrap, not product firmware ([README](devarc/README.md)) |
+| `devarc` | the bring-up and diagnostics tool: the development ARC loader the early spikes booted from, kept, never a route ([README](devarc/README.md)) |
 | `tools` | the build, check and boot scripts: `tools/build`, `tools/bootcheck`, `tools/ntsetup` and the rest |
 | `docs` | the plan, designs, research, decisions and notebooks ([index](docs/README.md)) |
 
@@ -55,7 +55,7 @@ Each machine port lives in its own directory:
 toolchain container, and exits non-zero if anything fails:
 
 ```sh
-tools/build check                      # host tests, firmware and devarc builds and checks, and the vixnt HAL checks when the x86 kits are there
+tools/build check                      # host tests, firmware and devarc builds and checks, the vixnt loader build, and the vixnt HAL checks when the x86 kits are there
 NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, with their image checks
 tools/build all                        # both; `tools/build --help` lists the single steps
 ```

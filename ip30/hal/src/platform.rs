@@ -64,7 +64,7 @@ impl Platform {
     /// The Bridge's slots as the PCI code sees them. Every present slot is a function NT may see:
     /// the two ISP1040s, the IOC3 and the audio chip.
     pub fn slots(&self) -> bridge::pci::Slots {
-        bridge::pci::Slots { widget: self.bridge_widget, present: self.pci_present, skip: None, ioc3_device: self.ioc3_device, ioc3_pin: self.ioc3_pin }
+        bridge::pci::Slots { widget: self.bridge_widget, head: None, present: self.pci_present, skip: None, ioc3_device: self.ioc3_device, ioc3_pin: self.ioc3_pin }
     }
 }
 

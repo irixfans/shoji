@@ -105,6 +105,16 @@ fn named_masks(p: &Platform, at: Position) -> (u64, u64) {
     (bedrock::named(p.nasid, at.interface(), m0), bedrock::named(p.nasid, at.interface(), m1))
 }
 
+/// Writes the pin-enable word of head 0 (the option head, or a PIC's head 0) or head 1.
+fn set_head_enable<B: Backend>(b: &mut B, p: &Platform, head: u8, mask: u32) {
+    if p.board.is_pic() {
+        pic::Head::new(p.bridge_widget, head).set_enable(b, mask as u64);
+    } else {
+        let widget = if head == 0 { p.bridge_widget } else { p.io_widget };
+        bridge::set_bridge32(b, widget, bridge::INT_ENABLE, mask);
+    }
+}
+
 /// Phase 0, before Status.IE is ever set: everything the firmware stage may have left armed is
 /// masked and cleared. IOC3 sources are masked at the card (`SIO_IEC`).
 pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
@@ -120,8 +130,8 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
             bedrock::set_bedrock64(b, pi_base + pend, 0);
         }
     }
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, 0);
-    bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, 0);
+    set_head_enable(b, p, 0, 0);
+    set_head_enable(b, p, 1, 0);
     if let Some(bar) = ioc3_bar {
         mmio::write32(b, bar + ioc3::SIO_IEC, 0xffff_ffff);
     }
@@ -144,6 +154,13 @@ pub fn destination(p: &Platform) -> (u32, u32, u32) {
 /// when the pin does. The HAL programs the whole destination itself: the firmware that came
 /// before it may not have (devarc does not), and it knows its node.
 pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
+    if p.board.is_pic() {
+        let addr = pic::irq::packet_address(p.nasid, 0);
+        for head in 0..2 {
+            pic::Head::new(p.bridge_widget, head).route_pins(b, p.bedrock_widget, head, addr);
+        }
+        return;
+    }
     let (upper, lower, compressed) = destination(p);
     for (widget, level) in [(p.bridge_widget, pin_level as fn(u8) -> u8), (p.io_widget, io_pin_level)] {
         bridge::set_bridge32(b, widget, bridge::INT_DEST_UPPER, upper);
@@ -165,13 +182,13 @@ impl Enables {
         match s {
             Source::Pin(pin) => {
                 self.bridge |= 1 << pin;
-                bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+                set_head_enable(b, p, 0, self.bridge);
                 self.hub0 |= 1 << pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::IoPin(pin) => {
                 self.io |= 1 << pin;
-                bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, self.io);
+                set_head_enable(b, p, 1, self.io);
                 self.hub0 |= 1 << io_pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
@@ -189,13 +206,13 @@ impl Enables {
                 self.hub0 &= !(1 << pin_level(pin));
                 bedrock::set_bedrock64(b, m0, self.hub0);
                 self.bridge &= !(1 << pin);
-                bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+                set_head_enable(b, p, 0, self.bridge);
             }
             Source::IoPin(pin) => {
                 self.hub0 &= !(1 << io_pin_level(pin));
                 bedrock::set_bedrock64(b, m0, self.hub0);
                 self.io &= !(1 << pin);
-                bridge::set_bridge32(b, p.io_widget, bridge::INT_ENABLE, self.io);
+                set_head_enable(b, p, 1, self.io);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
@@ -400,6 +417,55 @@ mod tests {
         assert_eq!(w[14], (f(0x130), 4, 0x2_0000 | 24));
         assert_eq!(w[21], (f(0x130 + 8 * 7), 4, 0x2_0000 | 31));
         assert_eq!((w[22], w[23]), ((f(0x120), 4, devs), (f(0x118), 4, 0xff)));
+    }
+
+    const PIC: Platform = Platform {
+        board: crate::platform::Board::Origin350,
+        bridge_widget: 15,
+        io_widget: 15,
+        ioc3_device: 1,
+        pci_present: 0x1a,
+        io_present: 0,
+        ..Platform::ORIGIN300
+    };
+    const HEAD0: u64 = 0x0f00_0000;
+    const HEAD1: u64 = 0x0f80_0000;
+
+    #[test]
+    fn a_pic_routes_each_heads_pins_to_the_same_levels_the_xbridge_heads_use() {
+        let mut r = Recorder::new();
+        program_pins(&mut r, &PIC);
+        let addr = (1u64 << 47) | 0x0180_0090;
+        for (head, first) in [(HEAD0, 16u64), (HEAD1, 24)] {
+            for pin in 0..8u64 {
+                assert_eq!(r.regs[&(head + 0x130 + 8 * pin)], (first + pin) << 48 | addr);
+            }
+            assert_eq!(r.regs[&(head + 0x38)] >> 48 & 0xf, 0xa, "the Bedrock's widget");
+            assert_eq!(r.regs[&(head + 0x118)], 0xff, "a clear packet on the falling edge");
+        }
+        assert!(r.io_writes().iter().all(|&(_, bytes, _)| bytes == 8), "only doubleword stores reach a PIC");
+    }
+
+    #[test]
+    fn a_pics_enables_are_doubleword_writes_to_its_own_head() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut r, &PIC, Position(0), Source::Pin(2));
+        e.enable(&mut r, &PIC, Position(0), Source::IoPin(1));
+        let w = r.io_writes();
+        assert_eq!(w[0], (HEAD0 + 0x108, 8, 0b100));
+        assert_eq!(w[2], (HEAD1 + 0x108, 8, 0b10));
+        e.disable(&mut r, &PIC, Position(0), Source::Pin(2));
+        assert_eq!(r.io_writes()[5], (HEAD0 + 0x108, 8, 0));
+    }
+
+    #[test]
+    fn quiescing_a_pic_masks_both_heads() {
+        let mut r = Recorder::new();
+        quiesce(&mut r, &PIC, None);
+        let w = r.io_writes();
+        assert!(w.contains(&(HEAD0 + 0x108, 8, 0)) && w.contains(&(HEAD1 + 0x108, 8, 0)));
+        assert!(w.iter().all(|&(pa, _, _)| pa & 0xff00_0000 != 0x0e00_0000), "no XBridge register is touched");
     }
 
     #[test]

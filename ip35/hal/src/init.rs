@@ -37,6 +37,8 @@ pub const WHY_BRIDGE_BIG_ENDIAN: u32 = 1;
 pub const WHY_CACHE_ERROR: u32 = 2;
 pub const WHY_HUB_ERROR: u32 = 3;
 pub const WHY_DMA_RANGE: u32 = 4;
+/// A PIC head did not answer as one.
+pub const WHY_NOT_A_PIC: u32 = 7;
 /// Phase 1 could not reserve the 64 MiB of system PTEs the wired window is cut from.
 pub const WHY_NO_WIRED_RANGE: u32 = 6;
 
@@ -62,7 +64,7 @@ pub struct Phase0 {
     pub windows: Windows,
     /// The IOC3 head's, which only the HAL's own console and clock use.
     pub io_windows: Windows,
-    pub uart: Option<u64>,
+    pub uart: Option<console::Uart>,
     pub banner: crate::banner::Info,
 }
 
@@ -88,6 +90,22 @@ fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<u32, Bu
     Ok(id)
 }
 
+/// Both heads of the PIC, which the firmware stage brought up little-endian. Returns head 0's
+/// identification word.
+fn check_pic<B: Backend>(b: &mut B, p: &Platform) -> Result<u32, BugCheck> {
+    let mut first = 0;
+    for head in 0..2 {
+        let id = pic::Head::new(p.bridge_widget, head).check(b, p.bedrock_widget).map_err(|e| match e {
+            pic::Error::BigEndian(id) => BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id.0 },
+            pic::Error::NotAPic(v) | pic::Error::ControlReadback(v) => BugCheck { code: HAL_BUGCHECK, a: WHY_NOT_A_PIC, b: v as u32 },
+        })?;
+        if head == 0 {
+            first = id.0;
+        }
+    }
+    Ok(first)
+}
+
 /// What every further processor needs of the mask: FrameMask is per processor, and a processor
 /// the HAL does not write it on enters kernel-written entries with the PTE's software bits.
 pub fn secondary<B: Backend>(b: &mut B) {
@@ -106,14 +124,24 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_error_routines();
     k.install_interrupt_entries();
 
-    let bridge_id = check_head(b, p, p.bridge_widget)?;
-    check_head(b, p, p.io_widget)?;
-    let windows = Windows::from_bridge(b, p.bridge_widget);
-    let mut io_windows = Windows::from_bridge(b, p.io_widget);
-    let bar0 = bridge::cfg32(b, p.io_widget, p.ioc3_device, 0x10) & !0xf;
-    let uart = console::uart_a(b, &mut io_windows, bar0);
-    let ioc3_bar = uart.map(|u| u - ioc3::UART_A);
-    irq::quiesce(b, p, ioc3_bar);
+    let (bridge_id, windows, io_windows, uart) = if p.board.is_pic() {
+        let id = check_pic(b, p)?;
+        let mut windows = Windows::pic(pic::Head::new(p.bridge_widget, 0));
+        let io_windows = Windows::pic(pic::Head::new(p.bridge_widget, 1));
+        // the IOC4 is device `ioc3_device` of head 0, where the firmware put its BAR0
+        let bar0 = p.slots().cfg32(b, p.ioc3_device, 0x10) & !0xf;
+        let uart = console::uart_0(b, &mut windows, bar0);
+        (id, windows, io_windows, uart)
+    } else {
+        let id = check_head(b, p, p.bridge_widget)?;
+        check_head(b, p, p.io_widget)?;
+        let windows = Windows::from_bridge(b, p.bridge_widget);
+        let mut io_windows = Windows::from_bridge(b, p.io_widget);
+        let bar0 = bridge::cfg32(b, p.io_widget, p.ioc3_device, 0x10) & !0xf;
+        let uart = console::uart_a(b, &mut io_windows, bar0);
+        (id, windows, io_windows, uart)
+    };
+    irq::quiesce(b, p, uart.and_then(console::Uart::ioc3_bar));
     irq::program_pins(b, p);
 
     let cal = clock::calibrate(b);
@@ -124,6 +152,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
 
     let banner = crate::banner::Info {
         bridge_id,
+        bridge: if p.board.is_pic() { "PIC" } else { "XBridge" },
         bridge_widget: p.bridge_widget,
         bedrock_id: bedrock::bedrock64(b, bedrock::II_WIDGET_ID) as u32,
         nasid: p.nasid,
@@ -200,6 +229,64 @@ mod tests {
         r
     }
 
+    const PIC_HEAD: [u64; 2] = [0x0f00_0000, 0x0f80_0000];
+    const PIC_PLATFORM: Platform = Platform {
+        board: crate::platform::Board::Origin350,
+        bridge_widget: 15,
+        io_widget: 15,
+        ioc3_device: 1,
+        ..Platform::ORIGIN300
+    };
+
+    /// A PIC the stage brought up: little-endian, identity at revision 3, one device with a swapper on.
+    fn pic_machine() -> Recorder {
+        let mut r = bedrock::recorder_with_clock(250_000_000);
+        for (n, head) in PIC_HEAD.iter().enumerate() {
+            r.regs.insert(*head, 0x3d10_2049 | (n as u64) << 16);
+            r.regs.insert(head + 0x20, 0x0f00_300f);
+            r.regs.insert(head + 0x80, 0x0002_0000);
+        }
+        r.regs.insert(PIC_HEAD[1] + 0x208, 0x1800_1001 | 1 << 13);
+        r
+    }
+
+    fn phase0_pic(r: &mut Recorder) -> BugCheck {
+        phase0(r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).err().unwrap()
+    }
+
+    #[test]
+    fn a_pic_board_is_checked_routed_and_prints_on_the_ioc4() {
+        let mut r = pic_machine();
+        // the IOC4 is configuration device 1 of head 0, its BAR0 at PCI 0x1000_0000
+        r.regs.insert(PIC_HEAD[0] + 0x2_0000 + 0x1000 + 0x10, 0x1000_0000);
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).ok().unwrap();
+        assert_eq!(ph.uart, Some(console::Uart::Ioc4(PIC_HEAD[0] + 0x60_0000 + 0x380)), "UART 0 in the first 1 MiB window");
+        assert_eq!(r.regs[&(PIC_HEAD[0] + 0x210)] & 0x1fff, 0x1100, "Device(2): memory, PCI megabyte 0x100");
+        assert_eq!((ph.banner.bridge, ph.banner.bridge_id), ("PIC", 0x3d10_2049));
+        assert_eq!(r.regs[&(PIC_HEAD[1] + 0x208)], 0x1800_1001, "the swapper is cleared");
+        for head in PIC_HEAD {
+            assert_eq!(r.regs[&(head + 0x80)] & 0x00f0_0000, 0xa << 20);
+            assert_eq!(r.regs[&(head + 0x108)], 0, "pins masked");
+            assert_eq!(r.regs[&(head + 0x130)] >> 48 & 0xff, if head == PIC_HEAD[0] { 16 } else { 24 });
+        }
+    }
+
+    #[test]
+    fn a_pic_head_still_big_endian_stops_the_boot() {
+        let mut r = pic_machine();
+        r.regs.insert(PIC_HEAD[1], 0x3d10_2049u64.swap_bytes());
+        r.regs.insert(PIC_HEAD[1] + 0x20, 0x0f00_320f);
+        assert_eq!(phase0_pic(&mut r), BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: 0x3d10_2049 });
+    }
+
+    #[test]
+    fn something_else_at_the_pics_widget_stops_the_boot() {
+        let mut r = pic_machine();
+        r.regs.insert(PIC_HEAD[0], 0x2d00_2049);
+        let e = phase0_pic(&mut r);
+        assert_eq!((e.a, e.b), (WHY_NOT_A_PIC, 0x2d00_2049));
+    }
+
     #[test]
     fn a_wrong_prcb_version_is_the_first_and_only_thing() {
         let mut r = machine();
@@ -221,7 +308,7 @@ mod tests {
         assert_eq!(&log[3..5], ["errors", "entries"]);
         assert_eq!(log[5], "stall 250");
         assert_eq!(&log[6..], ["dispatch 1", "increment 100000 10000", "coherency 7"]);
-        assert_eq!(ph.uart, Some(F + 0x60_0000 + 0x2_0178));
+        assert_eq!(ph.uart, Some(console::Uart::Ioc3(F + 0x60_0000 + 0x2_0178)));
         assert!((ph.cal.rate as i64 - 250_000_000).abs() < 250_000);
     }
 

@@ -1,0 +1,20 @@
+{
+  "arch": "mips",
+  "cpu": "mips2",
+  "data-layout": "e-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
+  "llvm-target": "mipsel-pc-windows-msvc",
+  "llvm-abiname": "o32",
+  "features": "+noabicalls,+nooddspreg",
+  "llvm-args": ["-mips-ssection-threshold=0"],
+  "target-endian": "little",
+  "target-pointer-width": 32,
+  "target-c-int-width": 32,
+  "max-atomic-width": 32,
+  "os": "none",
+  "executables": true,
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "disable-redzone": true,
+  "singlethread": true,
+  "metadata": {"description": "NT 4.0 MIPS user-mode image with the FPU, little-endian o32", "std": false, "tier": 3}
+}

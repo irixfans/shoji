@@ -1,0 +1,628 @@
+#!/usr/bin/env python3
+"""usage: boot-check --qemu QEMU --flash FLASH --loader LOADER.EXE --out DIR [--corrupt fat|iso] [--nocd]   Boots loader.exe on the visws540 model through the PROM.
+
+Builds a FAT disk holding \\os\\vixnt\\loader.exe and a data file beside it, and an ISO 9660 CD with another, starts QEMU with
+FLASH (a PROM image whose ARC environment names the loader, see README.md), gets the PROM to start it, and checks that the loader's
+line is on COM2 and on the PROM's console (a crop of the screendump), that the loader's file reads (size and CRC-32 through the PROM,
+through its own FAT reader and through its ISO reader, unaligned reads, status codes) equal what the host computes, and that the PROM's
+Welcome menu is back afterwards, and that the loader's last COM2 line is "vixnt-loader: exit status 0" (mandatory: the PROM's
+own exit text does not always show, and a failed self-test returns nonzero). --corrupt changes one byte of the data file on the disk
+or the CD after the expected values are taken, and --nocd drops the CD, to show the check fails. Needs mtools and xorriso. Saves the disks, logs and screendumps in DIR.
+
+--m3 --disk WINDOWS.qcow2 [--put NAME=FILE] [--kernel F] [--hal F] [--unresolved NAME,...] [--corrupt-file kernel|hal]   Milestone 3: boots the
+loader from a raw copy of a Windows disk and compares its `m3` lines (images mapped, relocated and snapped) with the host's own reading
+of the same files (hostpe.py). See README.md.
+
+--m4 --disk WINDOWS.qcow2 --flash-sgi FLASH [--tamper]   Milestone 4: boots SGI's own loader and ours on overlays of one raw copy of a Windows disk, stops each
+at the kernel's first instruction, decodes the loader block and what it points at, and prints a field-by-field diff (exit 1 on any DIFFERENT
+row; --tamper changes one byte of our block first, so it must fail).
+--m4/--m5 [--grow-hive BYTES]: pads the disk copy's SYSTEM hive with empty bins first (a stock XP hive is over 2 MB).
+--m4-boot [--expect-stop] [--timeout S]   Boots the disk through our loader (FLASH names it) and requires the Windows desktop, or with --expect-stop a stop screen.
+
+--m5 --disk XP.qcow2 --flash-sgi FLASH [--tamper]   Milestone 5: --m4 for a disk whose kernel is Windows XP SP3's (the loader builds XP's 0x40-byte extension).
+--m5-boot [--flash-sgi FLASH] [--expect-bugcheck CODE] [--timeout S]   Boots the XP disk through our loader and reads the kernel's first bug check out of the guest
+(code and parameters, from KeBugCheckEx's stack); requires the stop screen, CODE if given, and with --flash-sgi the same code and second parameter under SGI's loader."""
+import argparse, hashlib, json, os, random, re, socket, struct, subprocess, sys, time, zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+BANNER = b"vixnt loader: hello from an ARC client, argc 9"
+EXIT_RE = re.compile(rb"vixnt-loader: exit status (\d+)\r?\n")
+# sha256 of the screendump's raw pixels (x, y, width, height, hash): the loader's first text line, the PROM's
+# "Client program exits" line, and the Welcome menu's heading
+LINE_CROP = (148, 124, 620, 20, "0f027885a31c8d7d3c83828406efdafd81e71489760ab1443dedb05f969d9530")
+EXIT_CROP = (148, 524, 360, 20, "f7b7af8ee796e14f4044a6568e143c5eb150a2451a06004c6b6c6da7c7d15b08")
+# the loader's "m2 ..." lines, the same on each run
+M2_CROP = (148, 184, 700, 260, "3c3198bc24ebe9ef2e41d6751e2c9aa48cf610aac9230a0d1ca80ca56ac2e7d4")
+WELCOME_CROP = (60, 100, 520, 100, "deacb8094386f638ead69973d058e14e0b22392e5cce45e9eeabbbb10df94e2f")
+PART_START = 63
+DISK_SECTORS = 64 << 11
+PART_DEV = "scsi(0)disk(0)rdisk(0)partition(1)"
+CD_DEV = "scsi(0)cdrom(1)fdisk(0)"
+# unaligned sizes, fixed content; the loader finds the first beside itself and reads the second from the CD
+DATA = random.Random(0x5e11).randbytes(9973)
+ISO_DATA = random.Random(0x1509).randbytes(7001)
+
+
+def disk(path, loader, fat32):
+    with open(path, "wb") as f:
+        f.truncate(DISK_SECTORS * 512)
+        f.seek(446)
+        f.write(struct.pack("<B3sB3sII", 0x80, b"\xfe\xff\xff", 6, b"\xfe\xff\xff", PART_START, DISK_SECTORS - PART_START) + bytes(48) + b"\x55\xaa")
+    img = f"{path}@@{PART_START * 512}"
+    subprocess.run(["mformat", "-i", img, "-v", "VIXNT"] + (["-F"] if fat32 else []) + ["::"], check=True)
+    subprocess.run(["mmd", "-i", img, "::/os", "::/os/vixnt"], check=True)
+    subprocess.run(["mcopy", "-i", img, loader, "::/os/vixnt/loader.exe"], check=True)
+    with open(path + ".data", "wb") as f:
+        f.write(DATA)
+    subprocess.run(["mcopy", "-i", img, path + ".data", "::/os/vixnt/m2test.bin"], check=True)
+    os.unlink(path + ".data")
+
+
+def iso(path, work):
+    tree = f"{work}/isotree"
+    os.makedirs(f"{tree}/i386", exist_ok=True)
+    open(f"{tree}/i386/m2iso.bin", "wb").write(ISO_DATA)
+    open(f"{tree}/readme.txt", "wb").write(b"vixnt loader m2 test disc\n")
+    # fixed times (the files' for the directory records, SOURCE_DATE_EPOCH for the volume's) make the raw CD reads repeat
+    for d, _, files in os.walk(tree):
+        for n in [d] + [f"{d}/{f}" for f in files]:
+            os.utime(n, (1000000000, 1000000000))
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-iso-level", "1", "-V", "VIXNTM2", "-o", path, tree],
+                   check=True, env={**os.environ, "SOURCE_DATE_EPOCH": "1000000000"})
+
+
+def crc(b):
+    return f"{zlib.crc32(b):08x}"
+
+
+def expected(disk_path, iso_path):
+    """The lines the loader prints, from the clean images."""
+    d, c = open(disk_path, "rb").read(), open(iso_path, "rb").read()
+    part = d[PART_START * 512:]
+    pdev = f"{PART_DEV}\\os\\vixnt\\m2test.bin"
+    cdsize = len(c)
+    return [
+        f"m2 prom {len(DATA)} {crc(DATA)} {pdev}",
+        f"m2 fat {len(DATA)} {crc(DATA)} {pdev}",
+        f"m2 iso {len(ISO_DATA)} {crc(ISO_DATA)} {CD_DEV}\\i386\\m2iso.bin",
+        f"m2 spot prom 1001 3333 0 3333 {crc(DATA[1001:1001 + 3333])}",
+        f"m2 spot fat 1001 3333 0 3333 {crc(DATA[1001:1001 + 3333])}",
+        f"m2 spot iso 1001 3333 0 3333 {crc(ISO_DATA[1001:1001 + 3333])}",
+        f"m2 spot eof {len(DATA) - 100} 300 0 100 {crc(DATA[-100:])}",
+        f"m2 spot raw 1001 77 0 77 {crc(part[1001:1001 + 77])}",
+        f"m2 spot raw-end {len(part) - 100} 300 17 0",
+        f"m2 spot cd 40965 3001 0 3001 {crc(c[40965:40965 + 3001])}",
+        f"m2 spot cd-end {cdsize - 100} 300 17 0",
+        "m2 status missing 14 rw 0",
+        "m2 result ok",
+    ]
+
+
+def corrupt(path, content, what):
+    """Flip one byte of the data file's content where it sits in the image."""
+    d = bytearray(open(path, "rb").read())
+    at = d.find(content[:64])
+    assert at >= 0, f"{what}: data not found in the image"
+    d[at + 5000] ^= 0x01
+    open(path, "wb").write(d)
+
+
+class Qmp:
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX)
+        for _ in range(100):
+            try:
+                self.s.connect(path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.f = self.s.makefile("rw")
+        self.f.readline()
+        self.cmd("qmp_capabilities")
+
+    def cmd(self, name, **args):
+        self.f.write(json.dumps({"execute": name, "arguments": args}) + "\n")
+        self.f.flush()
+        while True:
+            r = json.loads(self.f.readline())
+            if "return" in r or "error" in r:
+                return r
+
+    def key(self, k):
+        for down in (True, False):
+            self.cmd("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
+            time.sleep(0.15)
+
+
+def ppm(path):
+    d = open(path, "rb").read()
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", d)
+    return int(m[1]), int(m[2]), d[m.end():]
+
+
+def crop(path, c):
+    w, h, px = ppm(path)
+    x, y, cw, ch, _ = c
+    return hashlib.sha256(b"".join(px[((y + r) * w + x) * 3:((y + r) * w + x + cw) * 3] for r in range(ch))).hexdigest()
+
+
+def png(src, dst):
+    w, h, px = ppm(src)
+    raw = b"".join(b"\0" + px[r * w * 3:(r + 1) * w * 3] for r in range(h))
+    chunk = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+    open(dst, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                          + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+# --- milestone 3: the loader maps the kernel, the HAL and what the kernel imports from a Windows disk -----------------------
+KSEG0, ALIAS_PAGES, FIT_FROM = 0x80000000, 0x2000, 0x300
+EXIT_NOEXEC = 15  # the status the loader returns when an import is unresolved (ARC ENOEXEC)
+
+
+def partitions(raw):
+    """(start LBA, sectors) of each partition in ARC order: the primaries, then the logical drives."""
+    f = open(raw, "rb")
+    mbr = f.read(512)
+    prim, ext = [], None
+    for i in range(4):
+        e = mbr[446 + 16 * i:462 + 16 * i]
+        start, size = struct.unpack("<II", e[8:16])
+        if e[4] in (5, 0xf, 0x85):
+            ext = start
+        elif e[4]:
+            prim.append((start, size))
+    logical, cur = [], ext
+    while cur is not None:
+        f.seek(cur * 512)
+        b = f.read(512)
+        start, size = struct.unpack("<II", b[454:462])
+        logical.append((cur + start, size))
+        nxt = struct.unpack("<I", b[470:474])[0] if b[466] in (5, 0xf, 0x85) else None
+        cur = None if nxt is None else ext + nxt
+    return prim + logical
+
+
+def mtools(raw, part, *args):
+    return ["-i", f"{raw}@@{part[0] * 512}"] + list(args)
+
+
+READ = {}  # (partition, path) -> bytes: the expected values come from the clean files even if --corrupt-file changes the disk
+
+
+def fat_read(raw, part, path):
+    if (part, path) in READ:
+        return READ[(part, path)]
+    r = subprocess.run(["mcopy", "-n"] + mtools(raw, part, "::" + path.replace("\\", "/"), "-"), capture_output=True)
+    if r.returncode:
+        return None
+    READ[(part, path)] = r.stdout
+    return r.stdout
+
+
+def predict_bases(mdl, wanted):
+    """The loader's placement rule, again: `wanted` is [(pages, preferred page)] in load order; a free run is a free
+    descriptor (type 2 or 7) merged with its neighbours and cut at 32 MB; preferred if it fits, else first fit from page 0x300."""
+    runs = []
+    for kind, base, pages in mdl:
+        if kind in (2, 7) and min(base, ALIAS_PAGES) < min(base + pages, ALIAS_PAGES):
+            lo, hi = min(base, ALIAS_PAGES), min(base + pages, ALIAS_PAGES)
+            if runs and runs[-1][1] == lo:
+                runs[-1][1] = hi
+            else:
+                runs.append([lo, hi])
+    taken, out = [], []
+    free = lambda s, n: all(t[1] <= s or s + n <= t[0] for t in taken)
+    for pages, pref in wanted:
+        s = pref if any(r[0] <= pref and pref + pages <= r[1] for r in runs) and free(pref, pages) else None
+        for r in runs:
+            if s is not None:
+                break
+            c = max(r[0], FIT_FROM)
+            while c + pages <= r[1]:
+                hit = [t[1] for t in taken if t[0] < c + pages and c < t[1]]
+                if not hit:
+                    s = c
+                    break
+                c = max(hit)
+        taken.append((s, s + pages))
+        out.append(s)
+    return out
+
+
+def expect_m3(a, raw, root, sysp, mdl):
+    """The loader's `m3` lines (and the table for the notes), from the disk image alone: our own FAT access (mtools) and PE reader."""
+    import hostpe
+    root_dev, sys_dev = f"scsi(0)disk(0)rdisk(0)partition({a.root_part})", f"scsi(0)disk(0)rdisk(0)partition({a.sys_part})"
+    win, sysdir = a.win, a.sys_dir
+    files = []  # (module name, Pe, raw bytes, arc path)
+
+    def add(name, part, path, arc_path):
+        data = fat_read(raw, part, path)
+        if data is None:
+            raise SystemExit(f"{path} is not on the disk image")
+        files.append((name, hostpe.Pe(data), data, arc_path))
+
+    add("ntoskrnl.exe", root, f"{win}\\system32\\{a.kernel}", f"{root_dev}{win}\\system32\\{a.kernel}")
+    # the HAL: beside the loader, else in system32
+    if fat_read(raw, sysp, f"{sysdir}{a.hal}") is not None:
+        add("hal.dll", sysp, f"{sysdir}{a.hal}", f"{sys_dev}{sysdir}{a.hal}")
+    else:
+        add("hal.dll", root, f"{win}\\system32\\{a.hal}", f"{root_dev}{win}\\system32\\{a.hal}")
+    seen = {"ntoskrnl.exe", "hal.dll"}
+    i = 0
+    while i < len(files):
+        for dll, _ in files[i][1].imports():
+            if dll.lower() not in seen:
+                seen.add(dll.lower())
+                add(dll, root, f"{win}\\system32\\{dll}", f"{root_dev}{win}\\system32\\{dll}")
+        i += 1
+    wanted = []
+    for _, pe, _, _ in files:
+        link = pe.base if pe.base >= KSEG0 else KSEG0 | pe.base
+        wanted.append(((pe.image_size + 0xfff) // 0x1000, (link & 0x7fffffff) // 0x1000))
+    pages = predict_bases(mdl, wanted)
+    mods = {n.lower(): (pe, KSEG0 + 0x1000 * p) for (n, pe, _, _), p in zip(files, pages)}
+    lines, rows = [], []
+    for (n, pe, data, arc_path), (_, base) in zip(files, mods.values()):
+        delta = (base - pe.base) & 0xffffffff
+        relocs = [r for r in pe.relocs() if r[1] == 3] if delta else []
+        lines += [f"m3 file {n} {len(data)} {hostpe.crc(data)} {arc_path}",
+                  f"m3 {n} base {base:08x} link {pe.base:08x} size {pe.image_size:x} entry {pe.entry:x}",
+                  f"m3 {n} reloc {len(relocs)}"]
+    unresolved = 0
+    for n, pe, data, _ in files:
+        base = mods[n.lower()][1]
+        bad = []
+
+        def snap(dll, sym):
+            tgt = mods.get(dll.lower())
+            r = None if dll.lower() == n.lower() or tgt is None else hostpe.lookup(tgt[0], sym, mods)
+            if r is None:
+                bad.append((dll, sym))
+            return r
+        img = pe.map(base, snap)
+        total = len(pe.import_slots())
+        ex = pe.exports()
+        fwd = sum(1 for f in ex[2] if isinstance(f, str)) if ex else 0
+        lines += [f"m3 unresolved {n} {d}!{s if isinstance(s, str) else '#' + str(s)}" for d, s in bad]
+        lines.append(f"m3 {n} exp {len(ex[2]) if ex else 0}/{ex[4] if ex else 0} fwd {fwd} imp {total - len(bad)}/{len(bad)} crc {hostpe.crc(img)}")
+        unresolved += len(bad)
+        rows.append((n, len(data), hostpe.crc(data), base, pe.base, pe.image_size, pe.entry, len(ex[2]) if ex else 0, ex[4] if ex else 0, fwd,
+                     total - len(bad), len(bad), hostpe.crc(img), [(d, s) for d, s in bad]))
+    lines.append(f"m3 done {len(files)} images, {unresolved} unresolved")
+    return lines, rows, unresolved
+
+
+def main_m3(a):
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    raw = f"{out}/disk.raw"
+    subprocess.run(["qemu-img", "convert", "-O", "raw", a.disk, raw], check=True)  # a copy: the source is never written
+    parts = partitions(raw)
+    root, sysp = parts[a.root_part - 1], parts[a.sys_part - 1]
+    sys_dir = a.sys_dir.strip("\\").replace("\\", "/")
+    subprocess.run(["mcopy", "-o"] + mtools(raw, sysp, a.loader, f"::/{sys_dir}/vixldr.exe"), check=True)
+    for put in a.put:
+        name, _, src = put.partition("=")
+        subprocess.run(["mcopy", "-o"] + mtools(raw, root, src, "::" + a.win.replace("\\", "/") + "/system32/" + name), check=True)
+    for put in a.put_sys:
+        name, _, src = put.partition("=")
+        subprocess.run(["mcopy", "-o"] + mtools(raw, sysp, src, f"::/{sys_dir}/{name}"), check=True)
+    if a.corrupt_file:
+        # read the clean files first, then flip one byte in the file's first section on the disk
+        expect_m3(a, raw, root, sysp, [(2, FIT_FROM, 0x1000)])
+        part, path = (root, f"{a.win}\\system32\\{a.kernel}") if a.corrupt_file == "kernel" else (sysp, f"{a.sys_dir}{a.hal}")
+        bad = bytearray(fat_read(raw, part, path))
+        bad[0x1020] ^= 1
+        open(f"{out}/corrupt.bin", "wb").write(bad)
+        subprocess.run(["mcopy", "-o"] + mtools(raw, part, f"{out}/corrupt.bin", "::" + path.replace("\\", "/")), check=True)
+    flash = f"{out}/flash.bin"
+    open(flash, "wb").write(open(a.flash, "rb").read())
+    q = subprocess.Popen([a.qemu, "-M", "visws540", "-nodefaults", "-display", "none",
+                          "-drive", f"if=pflash,format=raw,file={flash}",
+                          "-serial", f"file:{out}/com1.log", "-serial", f"file:{out}/com2.log",
+                          "-qmp", f"unix:{out}/qmp.sock,server=on,wait=off", "-d", "unimp,guest_errors", "-D", f"{out}/qemu.log",
+                          "-device", "usb-kbd,port=1", "-device", "usb-mouse,port=2",
+                          "-drive", f"file={raw},if=none,id=hd0,format=raw", "-device", "ide-hd,drive=hd0,bus=ide.0,unit=0"])
+    ok = True
+    com2 = lambda: open(f"{out}/com2.log", "rb").read()
+    try:
+        qmp = Qmp(f"{out}/qmp.sock")
+        shot = lambda n: (qmp.cmd("screendump", filename=f"{out}/{n}.ppm", format="ppm"), time.sleep(0.5), f"{out}/{n}.ppm")[2]
+        time.sleep(30); qmp.key("esc"); time.sleep(12); qmp.key("1"); time.sleep(5); qmp.key("ret")
+        end = time.time() + 240
+        while time.time() < end and b"returning to the PROM" not in com2():
+            time.sleep(0.5)
+        shot("loader")  # the loader holds the screen for a few seconds before it returns
+        while time.time() < end and EXIT_RE.search(com2()) is None:
+            time.sleep(0.5)
+        log = com2().decode("latin-1").replace("\r", "")
+        m = EXIT_RE.search(com2())
+        print("ok  " if BANNER in com2() else "FAIL", "the loader's line is on COM2")
+        ok &= BANNER in com2()
+        got = [l for l in log.splitlines() if l.startswith("m3 ")]
+        # base page and page count are hex, the type decimal
+        mdl = [(int(l.split()[2]), int(l.split()[3], 16), int(l.split()[4], 16)) for l in got if l.startswith("m3 mdl ")]
+        print("ok  " if len(mdl) >= 10 else "FAIL", f"the loader printed the PROM's memory list: {len(mdl)} descriptors")
+        ok &= len(mdl) >= 10
+        want, rows, unresolved = expect_m3(a, raw, root, sysp, mdl)
+        body = [l for l in got if not l.startswith(("m3 mdl ", "m3 free ", "m3 windows "))]
+        for w, g in zip(want, body):
+            print("ok  " if w == g else "FAIL", w if w == g else f"{w}   (loader printed: {g})")
+            ok &= w == g
+        if len(want) != len(body):
+            print("FAIL", f"the loader printed {len(body)} m3 lines, the host expects {len(want)}: extra {body[len(want):]} missing {want[len(body):]}")
+            ok = False
+        names = sorted(s for r in rows for _, s in r[13])
+        good = names == sorted(x for x in a.unresolved.split(",") if x)
+        print("ok  " if good else "FAIL", f"the unresolved imports the host finds are the ones expected: {names or 'none'}")
+        ok &= good
+        status = EXIT_NOEXEC if unresolved else 0
+        good = m is not None and int(m[1]) == status
+        print("ok  " if good else "FAIL", f"the loader's exit line on COM2: {m[0].decode().strip() if m else 'missing'} (expected status {status})")
+        ok &= good
+        print()
+        print("module        file bytes  file crc  base      link      size     entry   exp/names fwd  imports ok/unresolved  image crc")
+        for r in rows:
+            print(f"{r[0]:<13} {r[1]:>10}  {r[2]}  {r[3]:08x}  {r[4]:08x}  {r[5]:06x}  {r[6]:06x}  {r[7]:>4}/{r[8]:<4}  {r[9]:>3}  {r[10]:>4}/{r[11]:<4}       {r[12]}")
+            for d, s in r[13]:
+                print(f"    unresolved: {d}!{s}")
+        time.sleep(8)
+        png(shot("menu"), f"{out}/menu.png")
+        png(f"{out}/loader.ppm", f"{out}/loader.png")
+    finally:
+        try:
+            qmp.cmd("quit")
+        except Exception:
+            q.terminate()
+        q.wait(30)
+    sys.exit(0 if ok else 1)
+
+
+# --- milestone 4: the loader block and the jump ---------------------------------------------------------------------------------
+def run_guest(a, out, name, flash, capture, extra=()):
+    """Boot the converted disk under `out/name` on a throwaway qcow2 overlay (the disk copy is never written by a guest). With `capture`
+    the gdb stub is on, for `m4.capture_at_kernel`. Returns the run directory, the Popen and the Qmp session."""
+    import m4
+    d = f"{out}/{name}"
+    os.makedirs(d, exist_ok=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", f"{out}/base.raw", "-F", "raw", f"{d}/disk.qcow2"], check=True)
+    open(f"{d}/flash.bin", "wb").write(open(flash, "rb").read())  # the PROM rewrites its environment
+    q = m4.start_qemu(a.qemu, d, f"{d}/flash.bin", f"{d}/disk.qcow2", 47811 if capture else None, extra)
+    return d, q, Qmp(f"{d}/qmp.sock")
+
+
+def stop_guest(qmp, q):
+    try:
+        qmp.cmd("quit")
+    except Exception:
+        q.terminate()
+    q.wait(30)
+
+
+def main_m4(a):
+    import hostpe, m4, m5
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    base = f"{out}/base.raw"
+    if not os.path.exists(base):
+        subprocess.run(["qemu-img", "convert", "-O", "raw", a.disk, base], check=True)  # a copy: the source is never written
+    parts = partitions(base)
+    # the loader goes onto the converted copy once; both boots start from it (SGI's does not look at the file)
+    subprocess.run(["mcopy", "-o"] + mtools(base, parts[a.sys_part - 1], a.loader, f"::/{a.sys_dir.strip(chr(92)).replace(chr(92), '/')}/vixldr.exe"), check=True)
+    if a.grow_hive:
+        hive_path = f"{a.win}\\system32\\config\\system"
+        open(f"{out}/grown.hive", "wb").write(m4.grow_hive(fat_read(base, parts[a.root_part - 1], hive_path), a.grow_hive))
+        subprocess.run(["mcopy", "-o"] + mtools(base, parts[a.root_part - 1], f"{out}/grown.hive", "::" + hive_path.replace("\\", "/")), check=True)
+        READ.clear()
+        os.unlink(f"{out}/grown.hive")
+    fat = lambda part, path: fat_read(base, parts[part - 1], path)
+    kernel = hostpe.Pe(fat(a.root_part, f"{a.win}\\system32\\{a.kernel}"))
+    kentry = (0x80000000 | kernel.base) + kernel.entry
+    ok = True
+    if a.m5_boot:
+        # the guest stops, not resets, after the bug check screen is drawn, so the screen can be read
+        stops = {}
+        for name, flash in (("ours", a.flash),) + ((("sgi", a.flash_sgi),) if a.flash_sgi else ()):
+            d, q, qmp = run_guest(a, out, name, flash, True, ("-action", "reboot=shutdown", "-action", "shutdown=pause"))
+            try:
+                got = m5.capture_bugcheck(qmp, d, fat(a.root_part, f"{a.win}\\system32\\{a.kernel}"), 47811, a.timeout, f"{d}/com2.log" if name == "ours" else None)
+                shot, blue = m5.stop_screen(qmp, d, 60) if got else (None, 0.0)
+                if got and got[0] == 0x7f and got[1][0] == 8:
+                    ctx = m5.faulting_context(qmp, d, got[1][1])
+                    print("note", f"{name}: double fault in " + " ".join(f"{k} {v:08x}" for k, v in ctx.items()))
+            finally:
+                stop_guest(qmp, q)
+            os.unlink(f"{d}/disk.qcow2")
+            print("ok  " if got else "FAIL", f"{name}: " + (m5.stop_text(*got) if got else "no bug check"))
+            ok &= bool(got)
+            if got:
+                stops[name] = got
+                print("ok  " if blue > 0.3 else "FAIL", f"{name}: the stop screen is up (blue {blue:.2f} of the screen)")
+                ok &= blue > 0.3
+                png(shot, f"{d}/screen.png")
+        if a.expect_bugcheck and "ours" in stops:
+            good = stops["ours"][0] == int(a.expect_bugcheck, 0)
+            print("ok  " if good else "FAIL", f"ours: the bug check is the expected {a.expect_bugcheck}")
+            ok &= good
+        if len(stops) == 2:
+            good = m5.same_stop(stops["ours"], stops["sgi"])
+            print("ok  " if good else "FAIL", "ours and SGI's stop on the same code and parameters (addresses may differ)")
+            ok &= good
+        sys.exit(0 if ok else 1)
+    if a.m4_boot:
+        # the loader's own boot: with --expect-stop the guest must not reach the desktop, and the screen must show a stop screen
+        d, q, qmp = run_guest(a, out, "ours", a.flash, False)
+        try:
+            reached, shot, desk, blue = m4.boot_to(qmp, d, a.timeout, not a.expect_stop)
+        finally:
+            stop_guest(qmp, q)
+        com2 = open(f"{d}/com2.log", "rb").read()
+        jumped = b"m4 jumping" in com2
+        print("ok  " if jumped else "FAIL", "the loader built its block and jumped (COM2: m4 jumping)")
+        ok &= jumped
+        if a.expect_stop:
+            good = not reached and blue > 0.3
+            print("ok  " if good else "FAIL", f"no desktop, and a stop screen (blue {blue:.2f} of the screen, desktop {desk:.2f})")
+        else:
+            good = reached
+            print("ok  " if good else "FAIL", f"the Windows desktop is on the screen (desktop colour {desk:.2f} of the screen)")
+        ok &= good
+        png(shot, f"{d}/screen.png")
+        os.unlink(f"{d}/disk.qcow2")
+        sys.exit(0 if ok else 1)
+    res = {}
+    for name, flash in (("sgi", a.flash_sgi), ("ours", a.flash)):
+        d, q, qmp = run_guest(a, out, name, flash, True)
+        try:
+            hit = m4.capture_at_kernel(qmp, d, kentry, 47811, a.timeout)
+        finally:
+            stop_guest(qmp, q)
+        print("ok  " if hit else "FAIL", f"{name}: stopped at the kernel's first instruction {kentry:#x}")
+        if not hit and name == "ours":
+            at = m5.kernel_base(open(f"{d}/com2.log", "rb").read(), 0x80000000 | kernel.base)
+            print("note", f"the loader put the kernel at {at:#x}" + ("" if at == 0x80000000 | kernel.base else f", not at its link base {0x80000000 | kernel.base:#x}"))
+        ok &= hit
+        if not hit:
+            sys.exit(1)
+        os.unlink(f"{d}/disk.qcow2")
+        res[name] = m4.Dump(open(f"{d}/ram.bin", "rb").read(), open(f"{d}/regs.txt").read())
+    if a.tamper:
+        # flip a bit of the first character of our block's boot device name: the diff must catch it
+        lb = res["ours"].phys32(res["ours"].regs["ESP"] + 4)
+        name_at = res["ours"].pa(res["ours"].u32(lb + 0x34))
+        ram = bytearray(res["ours"].ram)
+        ram[name_at] ^= 1
+        res["ours"].ram = bytes(ram)
+    ours, sgi = m4.decode(res["ours"]), m4.decode(res["sgi"])
+    files = {"ours": m4.module_files(res["ours"], ours, a.win, fat, a.root_part, a.sys_part), "sgi": m4.module_files(res["sgi"], sgi, a.win, fat, a.root_part, a.sys_part)}
+    nls = [fat(a.root_part, f"{a.win}\\system32\\{n}") for n in ("c_1252.nls", "c_437.nls", "l_intl.nls")]
+    rows = (m5.compare if a.m5 else m4.compare)(ours, sgi, res["ours"], res["sgi"], files, fat(a.root_part, f"{a.win}\\system32\\config\\system"), nls, fat(a.root_part, f"{a.win}\\Fonts\\vgaoem.fon"), a.win)
+    text = rows.render()
+    open(f"{out}/diff.txt", "w").write(text + "\n")
+    print(text)
+    c = rows.counts()
+    for name in ("sgi", "ours"):
+        os.unlink(f"{out}/{name}/ram.bin")
+    sys.exit(0 if ok and not c["DIFFERENT"] else 1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for a in ("qemu", "flash", "loader", "out"):
+        ap.add_argument("--" + a, required=True)
+    ap.add_argument("--m4", action="store_true", help="milestone 4: boot SGI's loader and ours on a Windows disk copy, stop each at the kernel's first instruction and diff the loader blocks")
+    ap.add_argument("--m4-boot", action="store_true", help="milestone 4: boot the Windows disk through our loader and check the desktop is reached")
+    ap.add_argument("--m5", action="store_true", help="milestone 5: --m4 on a Windows XP SP3 disk")
+    ap.add_argument("--m5-boot", action="store_true", help="milestone 5: boot the XP disk through our loader and read the kernel's first bug check")
+    ap.add_argument("--expect-bugcheck", metavar="CODE", help="--m5-boot: the bug check code the kernel must stop with")
+    ap.add_argument("--grow-hive", type=int, default=0, metavar="BYTES", help="--m4, --m5: pad the disk copy's SYSTEM hive with empty bins to at least BYTES, so it does not fit the free run below the kernel")
+    ap.add_argument("--flash-sgi", help="--m4, --m5: the flash image whose boot entry runs SGI's own loader (--m5-boot: also boot it and require the same stop)")
+    ap.add_argument("--tamper", action="store_true", help="--m4: change one byte of our block before the diff, which must then fail")
+    ap.add_argument("--expect-stop", action="store_true", help="--m4-boot: the kernel must stop (a stop screen), not reach the desktop")
+    ap.add_argument("--timeout", type=int, default=420, help="--m4, --m4-boot: seconds to wait for the kernel's entry or the desktop")
+    ap.add_argument("--corrupt", choices=("fat", "iso"))
+    ap.add_argument("--m3", action="store_true", help="milestone 3: boot the loader from a copy of a Windows disk and check the images it maps")
+    ap.add_argument("--disk", help="--m3: the Windows disk image (any format qemu-img reads); it is converted to a raw copy in --out")
+    ap.add_argument("--put", action="append", default=[], metavar="NAME=FILE", help="--m3: copy FILE into the copy's system32 as NAME")
+    ap.add_argument("--put-sys", action="append", default=[], metavar="NAME=FILE", help="--m3: copy FILE into the loader's directory on the system partition as NAME")
+    ap.add_argument("--unresolved", default="", metavar="NAME,...", help="--m3: the imports the host must find unresolved (by name); none by default")
+    ap.add_argument("--corrupt-file", choices=("kernel", "hal"), help="--m3: flip one byte of that file on the disk copy after the expected values are taken")
+    ap.add_argument("--kernel", default="ntoskrnl.exe", help="--m3: the kernel file the loader is told to use (/KERNEL=)")
+    ap.add_argument("--hal", default="hal.dll", help="--m3: the HAL file the loader is told to use (/HAL=)")
+    ap.add_argument("--win", default="\\WINNT", help="--m3: OSLoadFilename")
+    ap.add_argument("--sys-dir", default="\\os\\winnt50\\", help="--m3: the loader's directory on the system partition (it holds the HAL)")
+    ap.add_argument("--root-part", type=int, default=1, help="--m3: OSLoadPartition's partition number")
+    ap.add_argument("--sys-part", type=int, default=2, help="--m3: SystemPartition's partition number")
+    ap.add_argument("--nocd", action="store_true", help="leave the CD out: the loader's CD mount fails and it must return nonzero")
+    ap.add_argument("--fat32", action="store_true", help="format the data disk FAT32 (FAT16 by default)")
+    a = ap.parse_args()
+    if a.m3:
+        return main_m3(a)
+    if a.m4 or a.m4_boot or a.m5 or a.m5_boot:
+        return main_m4(a)
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    disk(f"{out}/disk.raw", a.loader, a.fat32)
+    iso(f"{out}/cd.iso", out)
+    want = expected(f"{out}/disk.raw", f"{out}/cd.iso")
+    if a.corrupt:
+        corrupt(*((f"{out}/disk.raw", DATA, "fat") if a.corrupt == "fat" else (f"{out}/cd.iso", ISO_DATA, "iso")))
+    flash = f"{out}/flash.bin"
+    open(flash, "wb").write(open(a.flash, "rb").read())  # the PROM rewrites its environment
+    q = subprocess.Popen([a.qemu, "-M", "visws540", "-nodefaults", "-display", "none",
+                          "-drive", f"if=pflash,format=raw,file={flash}",
+                          "-serial", f"file:{out}/com1.log", "-serial", f"file:{out}/com2.log",
+                          "-qmp", f"unix:{out}/qmp.sock,server=on,wait=off", "-d", "unimp,guest_errors", "-D", f"{out}/qemu.log",
+                          "-device", "usb-kbd,port=1", "-device", "usb-mouse,port=2",
+                          "-drive", f"file={out}/disk.raw,if=none,id=hd0,format=raw", "-device", "ide-hd,drive=hd0,bus=ide.0,unit=0"]
+                         + ([] if a.nocd else ["-drive", f"file={out}/cd.iso,if=none,id=cdd,format=raw,readonly=on", "-device", "ide-cd,drive=cdd,bus=ide.0,unit=1"]))
+    ok = True
+    try:
+        qmp = Qmp(f"{out}/qmp.sock")
+        shot = lambda n: (qmp.cmd("screendump", filename=f"{out}/{n}.ppm", format="ppm"), time.sleep(0.5), f"{out}/{n}.ppm")[2]
+        # the PROM pauses on the model's failed clock check: Esc, then Boot Selections and Enter
+        time.sleep(30); qmp.key("esc"); time.sleep(12); qmp.key("1"); time.sleep(5); qmp.key("ret")
+        end = time.time() + 60
+        while time.time() < end and BANNER not in open(f"{out}/com2.log", "rb").read():
+            time.sleep(0.5)
+        banner = BANNER in open(f"{out}/com2.log", "rb").read()
+        print("ok  " if banner else "FAIL", "the line is on COM2")
+        ok &= banner
+        end = time.time() + 60
+        while time.time() < end and b"returning to the PROM" not in open(f"{out}/com2.log", "rb").read():
+            time.sleep(0.5)
+        got = [l for l in open(f"{out}/com2.log", "rb").read().decode("latin-1").splitlines() if l.startswith("m2 ")]
+        for w in want:
+            good = w in got
+            print("ok  " if good else "FAIL", w if good else f"{w}   (loader printed: {[g for g in got if g.split()[:3] == w.split()[:3]] or 'nothing'})")
+            ok &= good
+        time.sleep(1)  # the loader holds the screen for a few seconds
+        p = shot("loader")
+        got = crop(p, LINE_CROP)
+        print("ok  " if got == LINE_CROP[4] else "FAIL", "the line is on the PROM's console", got)
+        ok &= got == LINE_CROP[4]
+        if not a.fat32:  # the block's hash holds the FAT16 disk's raw-read CRC; COM2 is checked against the host either way
+            got = crop(p, M2_CROP)
+            print("ok  " if got == M2_CROP[4] else "FAIL", "the file-read lines are on the PROM's console", got)
+            ok &= got == M2_CROP[4]
+        def wait_for(name, *crops):
+            end = time.time() + 30
+            while time.time() < end:
+                p = shot(name)
+                if any(crop(p, c) == c[4] for c in crops):
+                    break
+                time.sleep(1)
+            return p
+        # the PROM prints the client's exit status and waits for a key, or, probably when a stale key event answers the prompt
+        # first (the Enter key's release), goes straight to its menu; the text shows in some runs and not others
+        p = wait_for("exit", EXIT_CROP, WELCOME_CROP)
+        if crop(p, EXIT_CROP) == EXIT_CROP[4]:
+            print("ok  ", "the PROM reports the client's status 0")
+            qmp.key("ret")
+        else:
+            print("note", "the PROM went to its menu without showing the exit status")
+        got = crop(wait_for("menu", WELCOME_CROP), WELCOME_CROP)
+        print("ok  " if got == WELCOME_CROP[4] else "FAIL", "the PROM's menu is back", got)
+        ok &= got == WELCOME_CROP[4]
+        # the loader's own status line is the proof of the return code: the PROM's text above does not always show
+        end = time.time() + 30
+        while time.time() < end and EXIT_RE.search(open(f"{out}/com2.log", "rb").read()) is None:
+            time.sleep(0.5)
+        m = EXIT_RE.search(open(f"{out}/com2.log", "rb").read())
+        good = m is not None and m[1] == b"0"
+        print("ok  " if good else "FAIL", "the loader's exit line on COM2:", m[0].decode() if m else "missing")
+        ok &= good
+        for n in ("loader", "exit", "menu"):
+            png(f"{out}/{n}.ppm", f"{out}/{n}.png")
+    finally:
+        try:
+            qmp.cmd("quit")
+        except Exception:
+            q.terminate()
+        q.wait(30)
+    sys.exit(0 if ok else 1)
+
+
+main()

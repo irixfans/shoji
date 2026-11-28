@@ -15,7 +15,7 @@ build time).
 
 Setup: `windy/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the Indy (HAL and `wd33c93.sys` as OEM files, `newport.sys`
 as the frame-buffer entry's miniport; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk). `windy/run-iris.sh` takes the CD as `DEVARC_CDROM`.
-Not working on iris as it is: text mode reaches the kernel banner and then repeats a TLB-invalid fault on one system-space page, `0xC1040000`, forever. The cause is iris's BadVAddr for halfword and byte accesses in little-endian lane mode, which the multiprocessor kernel Setup loads checks (notebook, Setup fixes, 2026-11-26); with that worked around Setup ran to the installed system's desktop. No `indy-setup` check until iris reports the effective address.
+Not working on iris as it is: with iris `indy/nt` (BadVAddr fixed for halfword and byte accesses) text mode gets past `0xC1040000` and then stops at "Copying: tga.dll 0%", repeating a fault on `ldl t2, 23(a1)` whose BadVAddr iris reports as the doubleword-aligned address; `LDL`, `LDR`, `LWL` and `LWR` need the effective address as well (notebook, 2026-11-27). No `indy-setup` check until that is fixed.
 
 ## Build and test
 

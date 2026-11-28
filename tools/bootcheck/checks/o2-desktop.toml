@@ -1,5 +1,5 @@
 name = "o2-desktop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the Jazz-made disk on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys, gbe.sys on stock framebuf.dll and macekbd.sys. Reaches the logon dialog and the desktop."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the Jazz-made disk on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys, crime.sys and our display driver crime.dll and macekbd.sys. Reaches the logon dialog and the desktop."""
 run = "STAGE=ntarc tools/bootcheck/boot o2-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

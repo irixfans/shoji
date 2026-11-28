@@ -1,0 +1,12 @@
+[package]
+name = "pic"
+version = "0.0.0"
+edition = "2021"
+description = "The PIC (dual-head XIO to PCI-X bridge of the Origin 350, Onyx 350 and Tezro): register map, head bring-up for a little-endian CPU, interrupt routing and DMA window"
+
+[dependencies]
+mmio = { path = "../mmio" }
+bedrock = { path = "../bedrock" }
+
+[dev-dependencies]
+mmio = { path = "../mmio", features = ["rec"] }

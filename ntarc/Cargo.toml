@@ -11,7 +11,11 @@ ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4"]
 # The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
 ip35 = ["dep:m48t35", "dep:mmio"]
 # With ip35: the Fuel (IP34) instead of the Origin 300: its name and platform block board kind, and its disk through the onboard ISP12160.
-fuel = ["dep:qlogic-isp"]
+fuel = ["isp12160"]
+# The ISP12160 as a boot disk, read polled by the stage (the Fuel's onboard chip, the Origin 350's IO9).
+isp12160 = ["dep:qlogic-isp"]
+# With ip35: the Origin 350 (IP53 behind a PIC, the IO9's IOC4 console and ISP12160) instead of the Origin 300.
+pic = ["isp12160", "dep:pic", "dep:ioc4"]
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
 ip30 = []
 # The O2 (IP32) on QEMU, little-endian from reset.
@@ -41,6 +45,8 @@ bridge = { path = "../crates/bridge", optional = true }
 hub = { path = "../crates/hub", optional = true }
 rad4 = { path = "../crates/rad4", optional = true }
 qlogic-isp = { path = "../crates/qlogic-isp", optional = true }
+pic = { path = "../crates/pic", optional = true }
+ioc4 = { path = "../crates/ioc4", optional = true }
 
 [[bin]]
 name = "ntarc-stage"

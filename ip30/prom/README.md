@@ -60,13 +60,19 @@ The Octane launch takes any image through `--firmware`, so no launcher change is
 | `pk_d` | compiled leaf routines, in Rust where it fits: device reads and writes, Config readers, string and checksum helpers, the digit value |
 | `pk_e` | the second group: Bridge and HEART set-up, UART routines, lookup and slot helpers, cache sweeps; 32 in SGI's sequence, three Rust leaves |
 | `pk_f` | the third group: stack set-ups, the bank probe, clock register test and set-up, the two-processor lock and queue entry, 1-wire ROM reads, vector save and restore, cache geometry and range flush, the HEART peer poll; 33 in SGI's sequence, two Rust clock set-ups |
+| `pk_g` | the fourth group: the boot stage's cold-reset code, memory test, error report, start-up and error-register dump, the main PROM's copies of them and its start-up; 11, all in SGI's sequence |
+| `pk_h` | the fifth group: the CPU line, the cache tag test, exception save, two Bridge set-ups, the console-variable check, the handler tables, the clock RAM write, the NVRAM check, a 1-wire step and the error dump's copy; 11 in SGI's sequence |
+| `pk_i` | the sixth group: the 1-wire part readers, the exception vector install and probe, the copy, console, format and number routines; 12 in SGI's sequence |
 
-Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes). 162 are rebuilt, 159 of
-them in the slice (19,792 of its bytes, about a third); the other 34 executed functions stay SGI's bytes. The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
+Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes), and all 193 are rebuilt. 196 functions are rebuilt in all (56,612 of the
+501,788 bytes of code). The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
 (16,671,255, 24,188 folded records) and console (49 bytes), with the two stores of CP0 Count and Random in [divergences.d/s1.txt](divergences.d/s1.txt) excluded; the
-[comparison transcripts](../../docs/notebooks/prom/ip30-slice1/comparisons.txt) include two negative tests. 141 rebuilt functions assemble to SGI's bytes (hand sequences: the harness shows
+[comparison transcripts](../../docs/notebooks/prom/ip30-slice1/comparisons.txt) include four negative tests. 175 rebuilt functions assemble to SGI's bytes (hand sequences: the harness shows
 only that their paths are reached) and 21 differ (the cache-size readers, strings, a few register and RAM routines); specs [b](../../docs/research/specs/spec-ip30prom-b.md),
-[c](../../docs/research/specs/spec-ip30prom-c.md), [d](../../docs/research/specs/spec-ip30prom-d.md), [e](../../docs/research/specs/spec-ip30prom-e.md) and [f](../../docs/research/specs/spec-ip30prom-f.md) say what each does.
+[c](../../docs/research/specs/spec-ip30prom-c.md), [d](../../docs/research/specs/spec-ip30prom-d.md), [e](../../docs/research/specs/spec-ip30prom-e.md), [f](../../docs/research/specs/spec-ip30prom-f.md),
+[g](../../docs/research/specs/spec-ip30prom-g.md), [h](../../docs/research/specs/spec-ip30prom-h.md) and [i](../../docs/research/specs/spec-ip30prom-i.md) say what each does. Because the last 34 are SGI's sequences in
+assembly, the hybrid image they produce is the third group's byte for byte: the capture of it shows the build and the overlay place them, and the harness scenarios (770 in all) show their paths run. The route from here to NT is in
+[the Octane design](../../docs/designs/octane-nt-platform.md#13-the-route-to-nt-through-the-rebuilt-prom).
 
 ## Rules a rebuilt function lives by
 

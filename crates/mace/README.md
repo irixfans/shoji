@@ -7,7 +7,7 @@ The O2's MACE (IP32). It has four parts.
 - The ISA interrupt block: miscellaneous control, and the ISA status and mask.
 - The byte-wide devices in the ISA window: UART 1, UART 2 and the RTC. Register `n` of each device sits in lane 7
   of its own doubleword, 256 bytes apart.
-- The two PS/2 ports (`ps2`). Their registers are 64-bit big-endian, so every access swaps. The layout and the
+- The two PS/2 ports (`ps2`). Their registers are 64-bit big-endian; accesses follow the rule `crime::rule` detected. The layout and the
   transmit sequence come from the shipped PROM's keyboard code and Linux `maceps2.c`.
 
 Wide registers follow `crime::rule`. The crate also gives the boot flash's PROM environment address.

@@ -57,6 +57,8 @@ pub mod drawmode1 {
     /// RGB or colour-index planes.
     pub const PLANES_RGB_CI: u32 = 1;
     pub const DRAW_DEPTH_8: u32 = 1 << 3;
+    /// Several host pixels in one HOSTRW word: four at 8 bits, the first on top.
+    pub const RWPACKED: u32 = 1 << 7;
     pub const HOST_DEPTH_8: u32 = 1 << 8;
     pub const COMPARE_ALL: u32 = 7 << 12;
     pub const LOGICOP_SRC: u32 = 3 << 28;
@@ -70,6 +72,8 @@ pub mod dcb {
     pub const VC2: u32 = 0;
     /// Both colour maps; write only.
     pub const CMAP_ALL: u32 = 1;
+    /// The first colour map, which alone answers reads.
+    pub const CMAP0: u32 = 2;
     /// Both XMAP9s; write only.
     pub const XMAP_ALL: u32 = 4;
     pub const XMAP0: u32 = 5;
@@ -94,6 +98,37 @@ pub mod dcb {
     }
 }
 
+/// Which lanes of a word REX3 takes the bytes of a display-bus transfer or a host pixel from, on this CPU.
+/// A little-endian CPU's rule is not known (the newport repository's `devices/rex3/byte-lanes.md`); the
+/// driver finds it with [`crate::xmap9::probe_lanes`]. Registers are numeric words under both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lanes {
+    /// The big-endian constants stand: the first byte of the transfer is bits 31:24.
+    Fixed,
+    /// Bytes in address order: the first byte of the transfer is bits 7:0.
+    Numeric,
+}
+
+impl Lanes {
+    /// The word to store for the transfer whose bytes, first byte on top, are `v`.
+    pub const fn word(self, v: u32) -> u32 {
+        match self {
+            Lanes::Fixed => v,
+            Lanes::Numeric => v.swap_bytes(),
+        }
+    }
+
+    /// The transfer's bytes, first byte on top, from a loaded word.
+    pub const fn unword(self, w: u32) -> u32 {
+        self.word(w)
+    }
+
+    /// The word of an unpacked 8-bit host pixel.
+    pub const fn pixel(self, p: u8) -> u32 {
+        self.word((p as u32) << 24)
+    }
+}
+
 /// A status poll ran out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timeout;
@@ -103,11 +138,12 @@ pub const POLL_LIMIT: u32 = 100_000;
 
 pub struct Rex3<B: Block> {
     pub b: B,
+    pub lanes: Lanes,
 }
 
 impl<B: Block> Rex3<B> {
     pub fn new(b: B) -> Self {
-        Rex3 { b }
+        Rex3 { b, lanes: Lanes::Fixed }
     }
 
     #[inline]
@@ -145,14 +181,16 @@ impl<B: Block> Rex3<B> {
         self.wait(status::BACK_BUSY | status::BFIFO_LEVEL)
     }
 
+    /// `data` holds the transfer's bytes first byte on top, as the big-endian drivers write it.
     pub fn dcb_write(&mut self, mode: u32, data: u32) {
         self.set(reg::DCBMODE, mode);
-        self.set(reg::DCBDATA0, data);
+        self.set(reg::DCBDATA0, self.lanes.word(data));
     }
 
-    /// The slave's data comes back in the top bytes of the word.
+    /// The slave's data comes back first byte on top.
     pub fn dcb_read(&mut self, mode: u32) -> u32 {
         self.set(reg::DCBMODE, mode);
-        self.get(reg::DCBDATA0)
+        let w = self.get(reg::DCBDATA0);
+        self.lanes.unword(w)
     }
 }

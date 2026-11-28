@@ -1,6 +1,7 @@
 //! DMA addresses (design 4.7). The Origin is cache coherent, so there is no cache work here
 //! (see `cache::DMA_COHERENCY`); Bridge maps PCI 0x8000_0000 and up to RAM through the 32-bit
 //! direct map, whose offset the firmware set.
+use crate::platform::Platform;
 use mmio::Backend;
 
 /// Direct map register fields (Bridge spec Table 36): bit 17 adds 512 MiB when the offset is
@@ -22,8 +23,13 @@ pub fn logical(p: u64, direct_reg: u32) -> Option<u32> {
     (rel < 1 << 31).then(|| bridge::PCI_DIRECT_BASE + rel as u32)
 }
 
-pub fn read_direct_map<B: Backend>(b: &mut B, widget: u8) -> u32 {
-    bridge::bridge32(b, widget, bridge::DIRECT_MAP)
+/// The direct map register of the PCI head (a PIC's is 64 bits wide; the fields used are in the low word).
+pub fn read_direct_map<B: Backend>(b: &mut B, p: &Platform) -> u32 {
+    if p.board.is_pic() {
+        pic::Head::new(p.bridge_widget, 0).read(b, pic::DIRECT_MAP) as u32
+    } else {
+        bridge::bridge32(b, p.bridge_widget, bridge::DIRECT_MAP)
+    }
 }
 
 pub use hal_common::dma::{map_registers, map_run, Mdl, PAGE};
@@ -65,10 +71,15 @@ mod tests {
     }
 
     #[test]
-    fn the_register_is_read_from_the_bridge() {
+    fn the_register_is_read_from_the_bridge_or_the_pics_first_head() {
         let mut r = Recorder::new();
         r.regs.insert(0x0800_0080, 0x1_0000 | 7);
-        assert_eq!(read_direct_map(&mut r, 8), 0x1_0007);
+        let xbridge = Platform { bridge_widget: 8, ..Platform::ORIGIN300 };
+        assert_eq!(read_direct_map(&mut r, &xbridge), 0x1_0007);
+        r.regs.insert(0x0f00_0080, 0x2_0001);
+        r.regs.insert(0x0f80_0080, 0x1_0000);
+        let pic = Platform { board: crate::platform::Board::Origin350, bridge_widget: 15, ..Platform::ORIGIN300 };
+        assert_eq!(read_direct_map(&mut r, &pic), 0x2_0001, "head 0's");
     }
 
 }

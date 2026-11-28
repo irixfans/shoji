@@ -1,0 +1,16 @@
+# crime-dll
+
+`crime.dll`, the display driver DLL for the O2's CRM graphics, loaded by stock `win32k.sys` in place of `framebuf.dll`
+([D-0033](../../docs/decisions/D-0033-own-display-dll-per-head.md), [D-0037](../../docs/decisions/D-0037-graphics-driver-names.md)). It is
+[`gdi-core`](../../crates/gdi-core)'s platform over the CRIME head in [`crime::gdi`](../../crates/crime/src/gdi.rs): a cached mirror of the
+screen, solid fills and screen copies drawn by the rendering engine (the crime repository's `devices/re/de-2d-drawing.md` sequences), and
+everything else written from the mirror into the tiles by the CPU, in doublewords. It asks `crime.sys` for the engine window, the tiles, the
+mode and the byte-order rule with a private request and counts every store.
+
+Serves the O2 (IP32) at the modes `crime.sys` offers (1280x1024 and smaller, 8, 16 and 32 bits). `build.sh` makes `crime.dll` and
+`crime-punt.dll` (every call written from the mirror), the baseline the accelerated build's store counts are measured against.
+
+**Run.** `STAGE=ntarc tools/bootcheck/boot o2-gdi-scene-8` (and `-16`, `-32`, `o2-desktop`, `o2-net`, `o2-prom-desktop`). Results: the
+[graphics notebook](../../docs/notebooks/graphics.md).
+
+**Sources.** The crime repository at the commit [`crime-defs`](../../crates/crime-defs/PIN) pins; the DDK's `winddi.h`.

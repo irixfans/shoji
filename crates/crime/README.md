@@ -1,25 +1,29 @@
 # crime
 
-The O2's CRIME system controller (IP32). The crate has the register addresses (ID, CONTROL, INT_STATUS, INT_MASK and
-TIMER) and the byte-order rule that the CRIME and MACE bus gives a little-endian CPU. Those registers are 64 bits
-wide. `rule` converts the wide values. A wide register reads back byte-swapped and a byte register does not. The
-`be32` and `be64` helpers convert descriptor fields that a device reads from RAM as big-endian.
-
-`WIDE_SWAPPED` is on by default. The `wide-native` feature keeps the register's own byte order instead, which is
-what the spike QEMU model does. CONTROL bit 11 is the cold reset.
+The O2's CRIME system controller (IP32). `gdi` is the O2's head of a display driver DLL ([`crime.dll`](../../drivers/crime-dll/README.md)): GDI's cached mirror drawn onto GBE's tiles by the
+rendering engine (solid fills and screen copies, in the crime repository's `devices/re/de-2d-drawing.md` sequences, registers from [`crime-defs`](../crime-defs/README.md)) and by CPU stores of the
+mirror into the tiles in doublewords, each in the byte order the rule below gives (`Rule::ram_store`), plus the engine's tile table for a mode. The 16-bit mode uses `BufMode` `0x124` (NetBSD's; `0x104`
+left QEMU's screen black). Not done there: the engine push (a transfer from a linear table, which needs the mirror in contiguous memory and a cache write-back), the memory transfer engine, lines.
+`nt_io` (feature `nt`) is `ld`/`sd` through mapped windows. The crate has the register addresses (ID, CONTROL, INT_STATUS, INT_MASK and
+TIMER) and the byte-order rule that the CRIME and MACE bus gives a little-endian CPU. `rule::init` reads the CRIME ID
+with one `ld` and picks the rule: a family byte (`0xa` per the specification, `0xb` also accepted) in the low byte is pass-through (a doubleword keeps its value, a narrower access
+reaches the register at address XOR (8 - size)), in the top byte reversed (wide registers read back byte-swapped).
+Any other value is refused and the caller stops. Each image that uses the crate (the HAL, `macekbd.sys`, `macenet.sys`)
+calls `init` before its first register access, because each links its own copy. On the target an access before `init`
+panics; host tests get the reversed rule. `CONTROL` bit 11 is the cold reset. The `be32` and `be64` helpers convert
+descriptor fields that a device reads from RAM as big-endian.
 
 **Hardware.** CRIME on the O2 (IP32). The windo2 design cites the CRIME 1.5 specification. The HAL reads the
 CRIME revision at boot, and that revision selects the error-register offsets. The crate itself does not.
 
-Unsure: the byte-order rule is an approximation, not a measured fact. The O2 design says no document describes
-what CRIME does for a little-endian CPU, and no hardware run has settled it.
+Unsure: which rule the hardware follows. The chips page infers pass-through and the QEMU model implements the reversal;
+no hardware read separates them, which is why the rule is read at run time.
 
-**Sources.** The CRIME 1.5 specification, as cited in the windo2 design. The byte rule itself is the design's
-approximation.
+**Sources.** The CRIME 1.5 specification, as cited in the windo2 design. The two candidate rules are from the chips page `devices/re/memory.md` (section "CPU access widths and a little-endian processor") and the QEMU O2 pages.
 
-Chips reading repository: the commit the windo2 design pins (`815f5956`). The pages were not re-read for this README.
+Chips reading repository: `0073fce` for the byte-order section of `devices/re/memory.md`; the rest of this README is unchanged from the design's pin (`815f5956`).
 
-**Build and test.** The crate has two tests of its own in `lib.rs`:
+**Build and test.** The crate has tests of its own in `lib.rs` (a fake bus that follows each rule) and `gdi.rs` (the register sequences and the pushed pixels under each rule at each depth):
 
 ```sh
 tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p crime

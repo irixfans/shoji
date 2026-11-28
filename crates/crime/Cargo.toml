@@ -2,14 +2,14 @@
 name = "crime"
 version = "0.0.0"
 edition = "2021"
-description = "The O2's CRIME: its registers, and the byte-order rule the CRIME and MACE bus gives a little-endian CPU"
+description = "The O2's CRIME: its registers, the byte-order rule the CRIME and MACE bus gives a little-endian CPU, and the rendering engine as a display driver DLL's head"
 
 [features]
-# wide registers arrive in the register's own byte order (the spike QEMU model), not swapped
-wide-native = []
+# The accesses a Windows NT driver on the O2 makes: `ld` and `sd` through its mapped windows.
+nt = []
 
 [dependencies]
+crime-defs = { path = "../crime-defs" }
+gbe = { path = "../gbe" }
+gdi-core = { path = "../gdi-core" }
 mmio = { path = "../mmio", default-features = false }
-
-[dev-dependencies]
-mmio = { path = "../mmio", default-features = false, features = ["rec"] }

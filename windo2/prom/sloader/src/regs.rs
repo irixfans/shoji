@@ -54,6 +54,11 @@ pub const RTC_RESET_COUNT: u32 = RTC_RAM + 0x3f00;
 pub const FLASH_BASE: u32 = 0xbfc0_0000;
 pub const FLASH_END: u32 = 0xbfc8_0000;
 pub const FLASH_WRITABLE_FROM: u32 = 0xbfc0_4000;
+/// How far up the flash this build sits: 0, but for the little-endian loader of the dual-order image.
+pub const FLASH_SHIFT: u32 = match u32::from_str_radix(env!("FLASH_SHIFT"), 10) {
+    Ok(v) => v,
+    Err(_) => panic!("FLASH_SHIFT is not a number"),
+};
 
 /// With the divisor latch open the data and interrupt-enable registers hold
 /// the baud divisor's low and high bytes.

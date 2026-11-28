@@ -86,6 +86,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -209,6 +216,7 @@ dependencies = [
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
 ]

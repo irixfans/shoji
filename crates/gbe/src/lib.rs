@@ -1,8 +1,9 @@
-//! The O2 display miniport's logic, apart from NT: the display data the firmware leaves in the
-//! configuration tree and the copy of a linear shadow frame into GBE's 64 KiB tiles.
+//! The O2's GBE display, apart from NT: the display data the firmware leaves in the configuration tree, the boot text
+//! head over its tiles (`display`) and the mode set (`mode`).
 #![no_std]
 
 pub mod display;
+pub mod mode;
 
 /// Pixel order inside one GBE fetch (unknown on hardware).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,113 +106,9 @@ impl Config {
     pub fn frame_bytes(&self) -> usize {
         self.width as usize * self.height as usize
     }
-    pub fn bands(&self) -> usize {
-        self.height as usize / BAND_ROWS
-    }
     /// The physical base of a tile whose list entry is `entry`, under the declared view.
     pub fn tile_base(&self, entry: u16) -> u32 {
         ((entry as u32) << 16).wrapping_sub(if self.view == 1 { 0x4000_0000 } else { 0 })
-    }
-}
-
-/// The tiles as mapped for the CPU, in list order (left to right, then top to bottom).
-pub struct Tiles {
-    pub base: [*mut u8; MAX_TILES],
-}
-
-/// One band of the frame: where each row goes.
-fn row_dst(cfg: &Config, tiles: &Tiles, y: usize, tx: usize) -> *mut u8 {
-    let tile = tiles.base[(y / TILE_ROWS) * cfg.tiles_across() + tx];
-    unsafe { tile.add((y % TILE_ROWS) * TILE_ROW_BYTES) }
-}
-
-/// Whether the shadow's `band` differs from `copy`, the last frame pushed.
-///
-/// # Safety
-/// `shadow` and `copy` hold `cfg.frame_bytes()` bytes, 4-byte aligned.
-pub unsafe fn band_differs(cfg: &Config, shadow: *const u32, copy: *const u32, band: usize) -> bool {
-    let words_per_row = cfg.width as usize / 4;
-    let first = band * BAND_ROWS * words_per_row;
-    for i in first..first + BAND_ROWS * words_per_row {
-        if unsafe { shadow.add(i).read_volatile() != copy.add(i).read() } {
-            return true;
-        }
-    }
-    false
-}
-
-/// Copy the shadow's `band` into the tiles, and into `copy`.
-///
-/// # Safety
-/// As [`band_differs`]; every pointer in `tiles` covers its whole 64 KiB tile.
-pub unsafe fn push_band(cfg: &Config, tiles: &Tiles, shadow: *const u32, copy: *mut u32, band: usize) {
-    let words_per_row = cfg.width as usize / 4;
-    for y in band * BAND_ROWS..(band + 1) * BAND_ROWS {
-        for tx in 0..cfg.tiles_across() {
-            let dst = row_dst(cfg, tiles, y, tx) as *mut u32;
-            let at = y * words_per_row + tx * TILE_ROW_BYTES / 4;
-            for i in 0..TILE_ROW_BYTES / 4 {
-                unsafe {
-                    let v = shadow.add(at + i).read_volatile();
-                    copy.add(at + i).write(v);
-                    dst.add(i).write_volatile(v);
-                }
-            }
-        }
-    }
-}
-
-/// Walks the bands round-robin, a few at a time, so each pass stays short.
-pub struct Refresher {
-    cursor: usize,
-    dirty: u64,
-}
-
-#[derive(Default, Debug, PartialEq, Eq)]
-pub struct Pass {
-    pub scanned: u32,
-    pub pushed: u32,
-}
-
-impl Refresher {
-    pub const fn new() -> Self {
-        Refresher { cursor: 0, dirty: 0 }
-    }
-
-    /// Push every band again (after a mode set).
-    pub fn invalidate(&mut self) {
-        self.dirty = u64::MAX;
-    }
-
-    /// Scan up to `scan` bands from the cursor and push the changed ones, at most `push`; a changed
-    /// band past the budget stays marked and the next pass starts there.
-    ///
-    /// # Safety
-    /// As [`push_band`].
-    pub unsafe fn run(&mut self, cfg: &Config, tiles: &Tiles, shadow: *const u32, copy: *mut u32, scan: u32, push: u32) -> Pass {
-        let bands = cfg.bands();
-        let mut pass = Pass::default();
-        while (pass.scanned as usize) < (scan as usize).min(bands) {
-            let b = self.cursor;
-            if self.dirty >> b & 1 != 0 || unsafe { band_differs(cfg, shadow, copy, b) } {
-                if pass.pushed == push {
-                    self.dirty |= 1 << b;
-                    break;
-                }
-                unsafe { push_band(cfg, tiles, shadow, copy, b) };
-                self.dirty &= !(1 << b);
-                pass.pushed += 1;
-            }
-            pass.scanned += 1;
-            self.cursor = (b + 1) % bands;
-        }
-        pass
-    }
-}
-
-impl Default for Refresher {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -279,78 +176,6 @@ mod tests {
         let c = Config { view: 1, ..cfg() };
         assert_eq!(c.tile_base(((0x4000_0000u32 + 0x07d0_0000) >> 16) as u16), 0x07d0_0000);
         assert_eq!(cfg().tile_base(0x07d0), 0x07d0_0000);
-    }
-
-    struct Fixture {
-        shadow: Vec<u32>,
-        copy: Vec<u32>,
-        tiles: Vec<Vec<u8>>,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            let words = 1024 * 768 / 4;
-            Fixture { shadow: vec![0; words], copy: vec![0; words], tiles: (0..12).map(|_| vec![0u8; TILE_BYTES]).collect() }
-        }
-        fn tiles(&mut self) -> Tiles {
-            let mut t = Tiles { base: [core::ptr::null_mut(); MAX_TILES] };
-            for (i, v) in self.tiles.iter_mut().enumerate() {
-                t.base[i] = v.as_mut_ptr();
-            }
-            t
-        }
-        fn set(&mut self, x: usize, y: usize, v: u8) {
-            let w = &mut self.shadow[(y * 1024 + x) / 4];
-            let sh = 8 * ((y * 1024 + x) % 4);
-            *w = *w & !(0xff << sh) | (v as u32) << sh;
-        }
-    }
-
-    #[test]
-    fn a_changed_pixel_lands_in_its_tile() {
-        let mut f = Fixture::new();
-        // (700, 130): tile column 1, tile row 1 is tile 3; row 2 of that tile; column 188
-        f.set(700, 130, 0x5a);
-        f.set(5, 3, 0x11);
-        let t = f.tiles();
-        let c = cfg();
-        let mut r = Refresher::new();
-        let pass = unsafe { r.run(&c, &t, f.shadow.as_ptr(), f.copy.as_mut_ptr(), 48, 48) };
-        assert_eq!(pass, Pass { scanned: 48, pushed: 2 });
-        assert_eq!(f.tiles[3][2 * 512 + 188], 0x5a);
-        assert_eq!(f.tiles[0][3 * 512 + 5], 0x11);
-        // the pushed bands are now the copy
-        assert_eq!(f.copy, f.shadow);
-        let t = f.tiles();
-        let pass = unsafe { r.run(&c, &t, f.shadow.as_ptr(), f.copy.as_mut_ptr(), 48, 48) };
-        assert_eq!(pass, Pass { scanned: 48, pushed: 0 });
-    }
-
-    #[test]
-    fn the_push_budget_leaves_the_rest_marked() {
-        let mut f = Fixture::new();
-        for band in [0usize, 5, 9] {
-            f.set(0, band * 16, 1);
-        }
-        let t = f.tiles();
-        let c = cfg();
-        let mut r = Refresher::new();
-        let p = unsafe { r.run(&c, &t, f.shadow.as_ptr(), f.copy.as_mut_ptr(), 48, 2) };
-        assert_eq!(p.pushed, 2);
-        let p = unsafe { r.run(&c, &t, f.shadow.as_ptr(), f.copy.as_mut_ptr(), 48, 2) };
-        assert_eq!(p.pushed, 1);
-        assert_eq!(f.tiles[2][16 * 512], 1); // band 9 starts at row 144: tile row 1, tile 2, row 16
-    }
-
-    #[test]
-    fn invalidate_pushes_everything_once() {
-        let mut f = Fixture::new();
-        let t = f.tiles();
-        let c = cfg();
-        let mut r = Refresher::new();
-        r.invalidate();
-        let p = unsafe { r.run(&c, &t, f.shadow.as_ptr(), f.copy.as_mut_ptr(), 48, 48) };
-        assert_eq!(p.pushed, 48);
     }
 
     #[test]

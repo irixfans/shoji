@@ -45,3 +45,8 @@ pub mod hal {
 pub mod ndis {
     include!(concat!(env!("OUT_DIR"), "/ndis.rs"));
 }
+
+#[cfg(feature = "winddi")]
+pub mod winddi {
+    include!(concat!(env!("OUT_DIR"), "/winddi.rs"));
+}

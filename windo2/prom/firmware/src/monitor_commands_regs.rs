@@ -1,7 +1,7 @@
 //! Fixed addresses and numbers the command monitor uses.
 
 /// The first stage's entry: `init` calls it with reason 7 and 0.
-pub const FIRST_STAGE_ENTRY: u32 = 0xbfc0_0100;
+pub const FIRST_STAGE_ENTRY: u32 = 0xbfc0_0100 + crate::regs::FLASH_SHIFT;
 pub const FIRST_STAGE_REASON_INIT: u32 = 7;
 
 /// Console ioctl the prompt loop sends before every prompt (arcs_io's 0x740b flag).

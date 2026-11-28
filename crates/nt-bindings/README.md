@@ -7,7 +7,8 @@ generated output is ever committed.
 Each subset is a cargo feature: `kernel` (the `ntddk.h` slice drivers use),
 `scsiport` (the ScsiPort miniport interface), `hal` (the structures and kernel
 imports a HAL uses), `ndis` (NDIS 3.0 miniports, with the OIDs) and `videoport`
-(video miniports under `videoprt.sys`) exist.
+(video miniports under `videoprt.sys`) and `winddi` (display driver DLLs under `win32k.sys`: the DDI structures, the `Eng*` calls and the video IOCTLs) exist.
+`winddi.h` includes DirectDraw's header, which the kits do not carry, so `subsets/stubs/ddraw.h` is a placeholder of our own with the types it names.
 
 ## Using it
 

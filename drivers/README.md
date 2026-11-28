@@ -11,8 +11,13 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 |---|---|---|---|
 | `wd33c93` | `wd33c93.sys` | WD33C93A behind the Indy's HPC3 | ScsiPort miniport |
 | `seeq8003` | `seeq8003.sys` | Seeq 8003 behind the Indy's HPC3 | NDIS 3.0 miniport |
-| `newport` | `newport.sys` | Indy Newport graphics | VideoPort miniport |
-| `gbe` | `gbe.sys` | O2 GBE | VideoPort miniport |
+| `newport` | `newport.sys` | Indy Newport graphics: mode, palette, the register window for the display DLL | VideoPort miniport |
+| `newport-dll` | `newport.dll` | Indy Newport graphics: drawing through REX3 over a cached mirror ([README](newport-dll/README.md)) | display driver DLL for `win32k.sys` |
+| `newport-gl` | `newptgl.dll` | Indy Newport OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `newport.dll` at the swap ([README](newport-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
+| `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` draws and checks ([README](glscene/README.md)) | Win32 test program |
+| `gdiscene` | `gdiscene.exe` | the fixed GDI scene `indy-gdi-scene` draws and counts ([README](gdiscene/README.md)) | Win32 test program |
+| `crime` | `crime.sys` | O2 CRM graphics: GBE mode set at 8, 16 and 32 bits, the rendering engine's window and the tiles for the display DLL ([README](crime/README.md)) | VideoPort miniport |
+| `crime-dll` | `crime.dll` | O2 CRM graphics: fills and copies by the rendering engine, the rest stored into the tiles from a cached mirror ([README](crime-dll/README.md)) | display driver DLL for `win32k.sys` |
 | `rad4` | `rad4.sys` | PsiTech RAD4 (Origin 200), 13 modes at 32 bits | VideoPort miniport |
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000; a Cad Duo card in the Origin 300's option slot, since the IO-8 has no PS/2 ports; takes the first IOC3 on bus 0 or 1 whose keyboard answers) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
@@ -28,6 +33,6 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 leaves port A to the HAL as the console and debugger port. It runs a loopback test of both rates when it loads, and `tools/bootcheck/boot origin200-serial`
 moves a pattern file over COM1 with NT's own `mode` and `copy`.
 
-Chip register logic lives in `crates/` (`ioc3::ps2`, `mace::ps2`, `mace-eth`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
+Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
 against a recording backend; these crates hold only the NT glue. `origint/video` (`originfb.sys`, for QEMU's
 Bochs VGA card) stays with the Origin port as a test fixture: no SGI machine has that card.

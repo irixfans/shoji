@@ -19,6 +19,7 @@ every function start and its size, from the image's own control flow.
 |---|---|
 | `src/` | the Rust, a module per behaviour group |
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
+| `unpack/` | the unpacker of the packed image (below) |
 | `functions.txt` | flash offset, size and neutral name of every function |
 | `targets/mips64-r10000-none.json` | big-endian MIPS IV, n64 |
 | `build.sh` | builds `ip27prom.elf` in the toolchain image |
@@ -80,10 +81,28 @@ comparison.
 | `pk_ak` | small routines of slice 6 (`0x2a9a0`, `0x2aa0c`, `0x393cc`, `0x3bb24`, `0x3bb8c`, `0x3d124`, `0x3d138`, `0x3d2a8`) |
 | `pk_al` | the decompressor's helpers, the program loader and small unit routines (`0x29ef4`, `0x2a0f4`, `0x2a144`, `0x2a614`, `0x2a674`, `0x2a718`, `0x39508`, `0x3952c`, `0x3a5ac`, `0x3a60c`) |
 | `pk_am` | the board lookup and the link walk (`0x3a2d0`, `0x3b844`) |
+| `pk_an` | the partition fences (`0x4afd0`) |
+| `pk_ao` | the decompressor's block decoder, table builder, dynamic block, block header and entry (`0x28a48`, `0x28f78`, `0x298b4`, `0x29f70`, `0x2a220`) |
+| `pk_ap` | the Hub's I2C write, the backplane frequency check, the EEPROM write and the board description (`0x3958c`, `0x3a3a4`, `0x3a64c`, `0x3a7dc`) |
+| `pk_aq` | the BASEIO PROM load and the hub, frequency and CPU passes (`0x47c9c`, `0x482f0`, `0x484c0`, `0x48634`, `0x4899c`, `0x48b08`, `0x491e8`, `0x492d0`) |
+| `pk_ar` | the module NIC, router and console passes (`0x4966c`-`0x4add4`, eleven routines) |
+| `pk_as` | the node's configuration build (`0x4bccc`) |
 | `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
 rebuilt whole, including paths that run never or only later.
+
+## Packed image
+
+`../../tools/pack/ip27pack.py HYBRID.bin unpack/ip27unpack.elf pinned.txt PACKED.bin --map PACKED.map` turns the hybrid into an
+image whose PROM unpacks itself: SGI's routine at `0x5668`, which copies flash to RAM at `Copying PROM code to memory`, becomes a
+jump to `unpack/` (an LZMA decoder, `no_std` Rust, 5.2 KB, built by `unpack/build.sh OUT`). The unpacker rebuilds the same
+`0xdde00` bytes in RAM from raw pieces (`0` to `0x5b000`, which runs before the copy, the base I/O PROM's gzip stream, `0xdd000` on)
+and two LZMA streams for the rest. The streams are stored in the flash between `0x5b000` and `0xdd000` that the copy leaves idle,
+around `pinned.txt`: the ranges the PROM reads as data or runs from there before the copy. Design and numbers:
+[ip27-compressed-prom](../../docs/designs/ip27-compressed-prom.md). `tools/pack/test_ip27pack.py` runs the unpacker in Unicorn
+(`IP27UNPACK_ELF`). Compare a packed run with the stock captures as above, with `--ours-image PACKED.bin` and `packed.d/` added to
+the divergence list; `tools/copycheck.py TRACE HYBRID FLASH PACKED.map` checks the RAM copy against the hybrid.
 
 ## Status
 
@@ -99,7 +118,7 @@ The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over
 Slice 3 (to `Discovering local IO`, 335 executed functions) and slice 4 (to the NUMAlink discovery, 347) are all rebuilt, and so is the start-up
 sequence at `0x514c4` that runs through all of slice 5 (`pk_y`, 8,660 bytes: the file used to list it as two functions, `0x514c4` and `0x5289c`, but the second
 is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 376 executed functions) has 375 rebuilt and 1 left (`0x4bccc`). The start-up routine `0x4def0` and its out-of-line tail `0x4e640` are one function, as `0x514c4` and `0x5289c` were.
-Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has 403 rebuilt and 30 left (`python3 -I tools/modmap.py --unrebuilt s6`). After that line the base I/O PROM,
+Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust. After that line the base I/O PROM,
 a separate image the CPU PROM loads and runs, prints the menu.
 `ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list follows slice 6.
 Free flash is nearly spent. `ovf_layout.py` places 60,356 bytes of overflow after the copy in 70,728 free bytes below the copy's end, and the 9,764 left are in holes of 472 bytes at most.

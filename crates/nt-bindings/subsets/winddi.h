@@ -1,0 +1,27 @@
+/* GDI display driver interface: what a display driver DLL includes. */
+#include <stddef.h>
+#include <stdarg.h>
+#include <windef.h>
+#include <wingdi.h>
+
+/* The kit headers use these without defining them: the DDK build supplies them. */
+typedef ULONG FLONG;
+typedef USHORT FSHORT;
+
+#include <winddi.h>
+#include <devioctl.h>
+#include <ntddvdeo.h>
+
+/* CTL_CODE does not survive bindgen; an enum makes clang evaluate the codes. */
+enum {
+    K_IOCTL_VIDEO_QUERY_AVAIL_MODES = IOCTL_VIDEO_QUERY_AVAIL_MODES,
+    K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES = IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES,
+    K_IOCTL_VIDEO_QUERY_CURRENT_MODE = IOCTL_VIDEO_QUERY_CURRENT_MODE,
+    K_IOCTL_VIDEO_SET_CURRENT_MODE = IOCTL_VIDEO_SET_CURRENT_MODE,
+    K_IOCTL_VIDEO_RESET_DEVICE = IOCTL_VIDEO_RESET_DEVICE,
+    K_IOCTL_VIDEO_SET_COLOR_REGISTERS = IOCTL_VIDEO_SET_COLOR_REGISTERS,
+    K_IOCTL_VIDEO_MAP_VIDEO_MEMORY = IOCTL_VIDEO_MAP_VIDEO_MEMORY,
+    K_IOCTL_VIDEO_UNMAP_VIDEO_MEMORY = IOCTL_VIDEO_UNMAP_VIDEO_MEMORY,
+    K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES = IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES,
+    K_IOCTL_VIDEO_QUERY_COLOR_CAPABILITIES = IOCTL_VIDEO_QUERY_COLOR_CAPABILITIES,
+};

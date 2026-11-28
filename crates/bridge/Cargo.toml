@@ -15,6 +15,7 @@ rec = ["mmio/rec"]
 mmio = { path = "../mmio" }
 hub = { path = "../hub" }
 mips-cpu = { path = "../mips-cpu" }
+pic = { path = "../pic" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", features = ["rec"] }

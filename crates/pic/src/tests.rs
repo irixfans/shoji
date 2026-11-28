@@ -1,0 +1,364 @@
+use super::*;
+use mmio::rec::Recorder;
+use std::collections::BTreeMap;
+use std::vec::Vec;
+
+/// A PIC head written from the register description: 64-bit registers that a little-endian CPU
+/// sees byte-reversed while Control bit 9 is set, and plain once it is clear. The identity word is
+/// read-only; a revision byte and every other register is storage.
+struct Chip {
+    base: u64,
+    regs: BTreeMap<u64, u64>,
+    log: Vec<(u64, u64)>,
+    /// Control bits that stick.
+    control_mask: u64,
+}
+
+impl Chip {
+    fn new(widget: u8, head: u8, id: u32) -> Chip {
+        let mut regs = BTreeMap::new();
+        regs.insert(ID, id as u64);
+        regs.insert(CONTROL, 0x0f00_320f);
+        for s in 0..SLOTS {
+            regs.insert(device(s), 0x1800_1000 | s as u64);
+        }
+        Chip { base: Head::new(widget, head).base(), regs, log: Vec::new(), control_mask: !0 }
+    }
+    fn be(&self) -> bool {
+        self.regs[&CONTROL] & CONTROL_SYS_END != 0
+    }
+}
+
+impl Io for Chip {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        assert_eq!(bytes, 8, "registers are reached by ld only");
+        let v = self.regs.get(&(pa - self.base)).copied().unwrap_or(0);
+        if self.be() { v.swap_bytes() } else { v }
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        assert_eq!(bytes, 8, "registers are reached by sd only");
+        let v = if self.be() { v.swap_bytes() } else { v };
+        let off = pa - self.base;
+        self.log.push((off, v));
+        let v = if off == CONTROL { v & self.control_mask } else { v };
+        if off != ID {
+            self.regs.insert(off, v);
+        }
+    }
+    fn sync(&mut self) {}
+}
+
+const CFG: Config = Config { bus: 0, bedrock_widget: 0xa, dma_offset: 0 };
+
+#[test]
+fn the_identity_word_names_a_pic() {
+    let id = Id(0x3d10_2049);
+    assert_eq!((id.revision(), id.part(), id.manufacturer()), (3, 0xd102, 0x24));
+    assert!(id.is_pic());
+    assert!(Id(0x3d11_2049).is_pic(), "head 1's part is accepted");
+    assert!(!Id(0x0d10_2049).is_pic(), "revision 0");
+    assert!(!Id(0x4d10_2049).is_pic(), "revision 4");
+    assert!(!Id(0x3d00_2049).is_pic(), "an XBridge-family part");
+    assert!(!Id(0x3d10_2049 ^ 2).is_pic(), "another manufacturer");
+}
+
+#[test]
+fn heads_are_8_mib_apart_in_the_widget() {
+    assert_eq!(Head::new(15, 0).base(), 0x0f00_0000);
+    assert_eq!(Head::new(15, 1).base(), 0x0f80_0000);
+    assert_eq!(Head::new(11, 1).base(), 0x0b80_0000);
+}
+
+#[test]
+fn a_head_in_either_order_is_recognised() {
+    let mut big = Chip::new(15, 0, 0x3d10_2049);
+    assert_eq!(Head::new(15, 0).probe(&mut big), Ok((Id(0x3d10_2049), false)));
+    let mut little = Chip::new(15, 0, 0x3d10_2049);
+    little.regs.insert(CONTROL, 0x0f00_300f);
+    assert_eq!(Head::new(15, 0).probe(&mut little), Ok((Id(0x3d10_2049), true)));
+}
+
+#[test]
+fn something_that_is_not_a_pic_is_refused_untouched() {
+    let mut c = Chip::new(15, 0, 0x2d00_2049);
+    assert!(matches!(Head::new(15, 0).bring_up(&mut c, &CFG), Err(Error::NotAPic(_))));
+    assert!(c.log.is_empty());
+}
+
+#[test]
+fn bring_up_takes_a_big_endian_head_to_little_endian_with_bit_9_last() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(device(2), 0x1800_1002 | DEVICE_SWAPS);
+    let info = Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert_eq!(info, Info { id: Id(0x3d10_2049), mode: BusMode::Pci, speed: 0 });
+    assert!(!c.be());
+    let ctl: Vec<u64> = c.log.iter().filter(|(o, _)| *o == CONTROL).map(|(_, v)| *v).collect();
+    assert_eq!(ctl.len(), 2, "one write for the fields, one clearing bit 9");
+    assert_eq!(ctl[0] & CONTROL_SYS_END, CONTROL_SYS_END);
+    assert_eq!(ctl[1], ctl[0] & !CONTROL_SYS_END);
+    let swap = c.log.iter().position(|(o, v)| *o == device(2) && v & DEVICE_SWAPS == 0).unwrap();
+    let first_ctl = c.log.iter().position(|(o, _)| *o == CONTROL).unwrap();
+    assert!(swap < first_ctl, "swappers off before the mode changes");
+    assert_eq!(c.regs[&device(2)], 0x1800_1002, "other Device bits kept");
+    assert_eq!(c.regs[&device(0)], 0x1800_1000, "an untouched slot is not rewritten");
+    assert_eq!(c.log.iter().filter(|(o, _)| *o == device(0)).count(), 0);
+}
+
+#[test]
+fn control_carries_the_widget_the_bus_and_the_constants() {
+    let mut c = Chip::new(11, 1, 0x3d11_2049);
+    c.regs.insert(CONTROL, 0x0f00_320f | 3 << 61 | 0x5a << 40 | 1 << 21 | CONTROL_MEM_SWAP | 0x12 << 48);
+    Head::new(11, 1).bring_up(&mut c, &Config { bus: 3, ..CFG }).unwrap();
+    let ctl = c.regs[&CONTROL];
+    assert_eq!(ctl & 0xf, 11);
+    assert_eq!(ctl >> 48 & 0xff, 3);
+    assert_eq!(ctl & (3 << 61 | 0xff << 40 | 1 << 21 | CONTROL_MEM_SWAP | CONTROL_SYS_END), 0);
+    assert_eq!(ctl & (3 << 30 | 1 << 29), 3 << 30 | 1 << 29, "bits 31:29 on a revision 3");
+}
+
+#[test]
+fn revision_1_keeps_bit_29_clear_and_sets_the_request_timeout() {
+    let mut c = Chip::new(15, 0, 0x1d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_320f);
+    Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert_eq!(c.regs[&CONTROL] & 1 << 29, 0);
+    assert_eq!(c.regs[&REQ_TIMEOUT], 0x750);
+    let mut r3 = Chip::new(15, 0, 0x3d10_2049);
+    Head::new(15, 0).bring_up(&mut r3, &CFG).unwrap();
+    assert!(!r3.regs.contains_key(&REQ_TIMEOUT));
+}
+
+#[test]
+fn interrupts_are_masked_and_cleared_and_the_direct_map_names_the_bedrock() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(INT_ENABLE, 0xff);
+    Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert_eq!(c.regs[&INT_ENABLE], 0);
+    assert_eq!(c.regs[&INT_RESET], !0);
+    assert_eq!(c.regs[&INT_HOST_ERR], 0);
+    assert_eq!(c.regs[&DIRECT_MAP], 0x00a0_0000, "the Tezro's value for node 0");
+    assert_eq!((c.regs[&RRB_EVEN], c.regs[&RRB_ODD]), (RRB_DEFAULT, RRB_DEFAULT));
+}
+
+#[test]
+fn a_head_already_little_endian_is_not_flipped_back() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_300f);
+    Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert!(!c.be());
+    let ctl: Vec<u64> = c.log.iter().filter(|(o, _)| *o == CONTROL).map(|(_, v)| *v).collect();
+    assert_eq!(ctl.len(), 1);
+    assert!(ctl.iter().all(|v| v & CONTROL_SYS_END == 0), "bit 9 is never set on the way");
+}
+
+#[test]
+fn a_head_that_keeps_bit_9_is_reported() {
+    struct Stuck(Chip);
+    impl Io for Stuck {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            self.0.io_read(pa, bytes)
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            let keep = pa - self.0.base == CONTROL;
+            let be = self.0.be();
+            self.0.io_write(pa, bytes, v);
+            if keep && be {
+                // bit 9 sticks
+                let c = self.0.regs[&CONTROL];
+                self.0.regs.insert(CONTROL, c | CONTROL_SYS_END);
+            }
+        }
+        fn sync(&mut self) {}
+    }
+    let mut s = Stuck(Chip::new(15, 0, 0x3d10_2049));
+    assert!(matches!(Head::new(15, 0).bring_up(&mut s, &CFG), Err(Error::ControlReadback(_))));
+}
+
+#[test]
+fn a_part_that_drops_the_bits_nobody_here_reads_still_comes_up() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.control_mask = 0x0f00_f20f;
+    let info = Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert_eq!(info.mode, BusMode::Pci);
+    assert!(!c.be());
+}
+
+#[test]
+fn check_refuses_a_big_endian_head_and_leaves_it_alone() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    assert_eq!(Head::new(15, 0).check(&mut c, 0xa), Err(Error::BigEndian(Id(0x3d10_2049))));
+    assert!(c.log.is_empty());
+}
+
+#[test]
+fn check_clears_swappers_and_points_the_direct_map_at_the_bedrock() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_300f);
+    c.regs.insert(device(1), 0x1800_1001 | DEVICE_SWAPS);
+    c.regs.insert(DIRECT_MAP, 0x0002_0000);
+    assert_eq!(Head::new(15, 0).check(&mut c, 0xa), Ok(Id(0x3d10_2049)));
+    assert_eq!(c.regs[&device(1)], 0x1800_1001);
+    assert_eq!(c.regs[&DIRECT_MAP], 0x00a2_0000);
+    assert_eq!(c.log.len(), 2, "nothing else is rewritten");
+}
+
+#[test]
+fn the_speed_and_the_bus_mode_are_read() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_3000 | 0xf | 2 << 4);
+    c.regs.insert(STATUS, STATUS_PCIX);
+    let info = Head::new(15, 0).bring_up(&mut c, &CFG).unwrap();
+    assert_eq!((info.mode, info.speed), (BusMode::PciX, 2));
+}
+
+#[test]
+fn registers_are_only_ever_touched_by_doubleword() {
+    let mut r = Recorder::new();
+    let h = Head::new(15, 0);
+    h.write(&mut r, INT_ENABLE, 1);
+    h.read(&mut r, INT_STATUS);
+    assert_eq!(r.io_writes(), [(0x0f00_0108, 8, 1)]);
+    assert_eq!(r.io_reads(), [(0x0f00_0100, 8)]);
+}
+
+#[test]
+fn a_pin_is_the_slot_xor_4_for_b_and_d() {
+    assert_eq!([0, 1, 2, 3].map(|x| irq::pin_of(1, x)), [0, 4, 0, 4]);
+    assert_eq!([0, 1, 2, 3].map(|x| irq::pin_of(3, x)), [2, 6, 2, 6]);
+    assert_eq!(irq::pin_of(4, 0), 3);
+    assert_eq!((0..8).map(irq::slot_of_pin).collect::<Vec<_>>(), [0, 1, 2, 3, 0, 1, 2, 3]);
+}
+
+#[test]
+fn levels_follow_the_heads_in_order() {
+    assert_eq!((irq::level(0, 0), irq::level(0, 7), irq::level(1, 0)), (16, 23, 24));
+    assert_eq!(irq::level(3, 7), 47, "a Tezro's last pin");
+}
+
+#[test]
+fn the_packet_goes_to_the_nodes_pending_modify_register() {
+    assert_eq!(irq::packet_address(0, 0), 0x8000_0180_0090);
+    assert_eq!(irq::packet_address(0, 1), 0x8000_01a0_0090);
+    assert_eq!(irq::packet_address(1, 0), 0x8080_0180_0090);
+}
+
+#[test]
+fn a_pin_word_is_the_level_and_the_address_with_the_top_byte_kept() {
+    let w = irq::pin_word(0xab00_0000_0000_0000 | 0x1234, 16, 0x8000_0180_0090);
+    assert_eq!(w, 0xab10_8000_0180_0090);
+}
+
+#[test]
+fn route_pins_programs_every_pin_the_widget_and_the_device_word() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    let h = Head::new(15, 0);
+    h.bring_up(&mut c, &CFG).unwrap();
+    c.regs.insert(int_addr(2), 0xcd00_0000_0000_0000);
+    h.route_pins(&mut c, 0xa, 0, irq::packet_address(0, 0));
+    assert_eq!(c.regs[&INT_DEST_WIDGET] >> 48 & 0xf, 0xa);
+    for pin in 0..PINS {
+        let w = c.regs[&int_addr(pin)];
+        assert_eq!(w >> 48 & 0xff, 16 + pin as u64);
+        assert_eq!(w & 0xffff_ffff_ffff, 0x8000_0180_0090);
+    }
+    assert_eq!(c.regs[&int_addr(2)] >> 56, 0xcd);
+    assert_eq!(c.regs[&INT_DEVICE], 0b011_010_001_000_011_010_001_000);
+    assert_eq!(c.regs[&INT_MODE], 0xff);
+    assert_eq!(c.regs[&INT_ENABLE], 0, "routing enables nothing");
+}
+
+#[test]
+fn a_pin_still_active_after_its_handlers_is_posted_again() {
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    let h = Head::new(15, 0);
+    h.bring_up(&mut c, &CFG).unwrap();
+    c.log.clear();
+    assert!(!h.repost(&mut c, 3));
+    assert!(c.log.is_empty(), "an idle pin is not forced");
+    c.regs.insert(INT_STATUS, 1 << 3);
+    assert!(h.repost(&mut c, 3));
+    assert_eq!(c.log, [(force_pin(3), 1)]);
+    assert!(!h.repost(&mut c, 2), "another pin's level is not ours");
+}
+
+#[test]
+fn the_direct_window_is_2_gib_from_the_offset_and_absent_in_pci_x() {
+    use dma::logical;
+    assert_eq!(logical(0x0010_0000, 0x00a0_0000, BusMode::Pci), Some(0x8010_0000));
+    assert_eq!(logical(0x7fff_f000, 0x00a0_0000, BusMode::Pci), Some(0xffff_f000));
+    assert_eq!(logical(0x8000_0000, 0x00a0_0000, BusMode::Pci), None);
+    assert_eq!(logical(0x8000_1000, 0x00a0_0001, BusMode::Pci), Some(0x8000_1000));
+    assert_eq!(logical(0x0010_0000, 0x00a0_0000, BusMode::PciX), None);
+    assert_eq!(logical(0x2000_0000, 0x00a2_0000, BusMode::Pci), Some(0x8000_0000), "the 512 MiB add");
+}
+
+#[test]
+fn configuration_cycles_are_dword_accesses_at_the_devices_window() {
+    assert_eq!(cfg::offset(1, 0, 0x10), 0x2_1010);
+    assert_eq!(cfg::offset(4, 1, 0), 0x2_4100);
+    assert_eq!(cfg::device_of_slot(2), 3);
+    assert!(cfg::answers(1) && cfg::answers(4) && !cfg::answers(0) && !cfg::answers(5));
+    let mut r = Recorder::new();
+    let h = Head::new(15, 0);
+    r.regs.insert(h.base() + 0x2_3004, 0xaabb_ccdd);
+    assert_eq!(h.cfg_read16(&mut r, 3, 0, 6), 0xaabb);
+    assert_eq!(h.cfg_read8(&mut r, 3, 0, 5), 0xcc);
+    h.cfg_write8(&mut r, 3, 0, 4, 0x11);
+    assert_eq!(r.regs[&(h.base() + 0x2_3004)], 0xaabb_cc11);
+    h.cfg_write16(&mut r, 3, 0, 6, 0x1234);
+    assert_eq!(r.regs[&(h.base() + 0x2_3004)], 0x1234_cc11);
+    assert!(r.io_reads().iter().all(|&(_, b)| b == 4));
+    assert!(r.io_writes().iter().all(|&(_, b, _)| b == 4));
+}
+
+#[test]
+fn the_four_windows_sit_where_the_xbridge_scheme_puts_them() {
+    use window::{offset, size_mib};
+    assert_eq!([offset(0), offset(1), offset(2), offset(3)], [0x20_0000, 0x40_0000, 0x60_0000, 0x70_0000]);
+    assert_eq!([size_mib(0), size_mib(1), size_mib(2), size_mib(3)], [2, 2, 1, 1]);
+    assert_eq!(offset(3) + (1 << 20), 0x80_0000, "the last window ends at the next head");
+}
+
+#[test]
+fn a_window_is_aimed_at_a_megabyte_and_keeps_the_other_device_bits() {
+    use window::{Space, Windows};
+    let h = Head::new(15, 1);
+    let mut c = Chip::new(15, 1, 0x3d11_2049);
+    c.regs.insert(CONTROL, 0x0f00_300f);
+    c.regs.insert(device(2), 0x1800_0000 | 1 << 16);
+    let mut w = Windows::new(h);
+    let pa = w.physical(&mut c, 0x0c00_1234, Space::Memory).unwrap();
+    assert_eq!(pa, h.base() + 0x60_0000 + 0x1234, "a 1 MiB window first");
+    assert_eq!(c.regs[&device(2)], 0x1800_0000 | 1 << 16 | window::MEMORY | 0xc0, "base 0xc0, memory");
+    assert_eq!(w.physical(&mut c, 0x0c00_5678, Space::Memory), Some(h.base() + 0x60_0000 + 0x5678), "reused");
+    assert_eq!(c.log.iter().filter(|(o, _)| *o == device(2)).count(), 1);
+}
+
+#[test]
+fn memory_and_io_do_not_share_a_window_and_a_big_one_is_aligned() {
+    use window::{Space, Windows};
+    let h = Head::new(15, 0);
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_300f);
+    let mut w = Windows::new(h);
+    assert_eq!(w.alloc(&mut c, 0x0a00_0010, Space::Io), Some(2));
+    assert_eq!(c.regs[&device(2)] & (window::MEMORY | window::BASE_MASK), 0xa0);
+    assert_eq!(w.find(0x0a00_0010, Space::Memory), None);
+    assert_eq!(w.alloc(&mut c, 0x0a00_0010, Space::Memory), Some(3));
+    assert_eq!(w.alloc(&mut c, 0x0d10_0000, Space::Memory), Some(0), "the 2 MiB windows after the others");
+    assert_eq!(c.regs[&device(0)] & window::BASE_MASK, 0xd0, "odd megabyte 0xd1 rounds down to the even one");
+    assert_eq!(w.find(0x0d1f_ffff, Space::Memory), Some(0), "both its megabytes answer");
+    assert_eq!(w.physical(&mut c, 0x0d10_0000, Space::Memory), Some(h.base() + 0x20_0000 + 0x10_0000));
+}
+
+#[test]
+fn a_fifth_range_finds_no_window() {
+    use window::{Space, Windows};
+    let mut c = Chip::new(15, 0, 0x3d10_2049);
+    c.regs.insert(CONTROL, 0x0f00_300f);
+    let mut w = Windows::new(Head::new(15, 0));
+    for n in 0..4u32 {
+        assert!(w.physical(&mut c, 0x0c00_0000 + n * 0x10_0000 * 4, Space::Memory).is_some());
+    }
+    assert_eq!(w.physical(&mut c, 0x0f00_0000, Space::Memory), None);
+}

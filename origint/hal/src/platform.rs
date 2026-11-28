@@ -90,6 +90,7 @@ impl Platform {
     pub fn slots(&self) -> bridge::pci::Slots {
         bridge::pci::Slots {
             widget: self.bridge_widget,
+            head: None,
             present: self.pci_present,
             skip: (self.board == Board::Origin200).then_some(3),
             ioc3_device: self.ioc3_device,
@@ -100,7 +101,7 @@ impl Platform {
     /// The carrier's Bridge as PCI bus 1: no IOC3 and no placeholder slot.
     pub fn carrier_slots(&self) -> Option<bridge::pci::Slots> {
         let c = self.carrier?;
-        Some(bridge::pci::Slots { widget: c.widget, present: c.present, skip: None, ioc3_device: bridge::DEVICES, ioc3_pin: 0 })
+        Some(bridge::pci::Slots { widget: c.widget, head: None, present: c.present, skip: None, ioc3_device: bridge::DEVICES, ioc3_pin: 0 })
     }
 }
 

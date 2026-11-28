@@ -1,0 +1,19 @@
+[package]
+name = "newport-dll"
+version = "0.0.0"
+edition = "2021"
+description = "newport.dll, the display driver for the Indy's Newport graphics: gdi-core's platform over the REX3 head of the newport crate, under stock win32k.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+# every call is written from the mirror: the baseline the accelerated build's register-store counts are measured against
+punt = []
+
+[dependencies]
+gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+newport = { path = "../../crates/newport" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["winddi"] }
+nt-mem = { path = "../../crates/nt-mem" }

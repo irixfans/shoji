@@ -1,15 +1,16 @@
 # ntarc
 
 The NT ARC stage: the ARC firmware interface NT 4.0 MIPS's `osloader`, `setupldr` and `arcinst`
-call, as a little-endian layer that sits behind a chain loader or inside a rebuilt PROM. It is the
-product component of work area D. The call list and the differences from SGI's ARCS are in
-[arcs-vs-nt-arc](../docs/research/arcs-vs-nt-arc.md).
+call, with a front-end per machine that does the hardware set-up itself. The call list and the
+differences from SGI's ARCS are in [arcs-vs-nt-arc](../docs/research/arcs-vs-nt-arc.md).
 
-Its role (owner direction 2026-11-26, [chain-load](../docs/designs/chain-load.md)): the layer is what
-the stock PROM's chain loader stages, and what a rebuilt PROM carries (`o2prom`, `ip22`). The
-stand-alone front-ends that start at the reset vector (`ip27`, `ip35`, `ip30`, `o2`) are bootstrap and
-a proving tool: they ran NT before a chain loader existed, and each retires when its machine's chain-loaded
-or rebuilt-PROM check is green. devarc is bootstrap too.
+Its role (owner decisions 2026-11-26 and 2026-11-27, [D-0031](../docs/decisions/D-0031-two-firmwares-alpha-style.md)): the product firmware
+is the rebuilt SGI PROM built little-endian, with the ARC services linked in as a library
+([`crates/ntarc`](../crates/ntarc/README.md), crate name pending). This directory is the bring-up and diagnostics
+tool built on that library: the front-ends run NT on a machine whose PROM is not rebuilt, at the reset vector, behind the
+chain loader's shim or behind the Indy's stub, and they stay for bring-up on new machines and for diagnosis. Until a machine's rebuild is
+complete the chain-loaded stage is also its working route. The tool is planned to fold into `devarc`, and the `ntarc` name
+to go ([authentic-firmware section 4](../docs/designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool)).
 
 The logic is the crate [`crates/ntarc`](../crates/ntarc) and runs on the host under `cargo test`:
 the 19 calls the loaders make over a byte-granular disk layer, MBR partitions, FAT12/16/32 and
@@ -18,13 +19,14 @@ ARC 1.2 types, the environment and its stores, and the ECOFF loader. This direct
 per machine: reset or hand-off, the console, the disks found by probing and the tree built from what
 was found.
 
-| Feature | Machine | How it starts (reset-vector rows are the proving path) |
+| Feature | Machine | How it starts (reset-vector rows are the bring-up tool's) |
 |---|---|---|
 | `ip27` | Origin 200 (`origin2000`: the one-node Origin 2000) on QEMU | the flash image runs little-endian from the reset vector (`x-cpu-byte-order little`, set by `devarc/run-qemu.py`) |
 | `ip35` | Origin 300 (`origin300`) on QEMU | as `ip27`; the first thing it does is write the Bedrock's memory configuration, without which no RAM answers |
+| `ip35` with `pic` (build `ip35chain`, `FEATURES=,pic`) | Origin 350 (`origin350`) on QEMU, behind SGI's stock PROM | as `ip35` with `chain`; the PIC's two heads are brought to little-endian mode, the IOC4 on head 0 is the console and the IO9's ISP12160 the disk. It stops at "nothing to boot" until the HAL and a disk are in |
 | `ip30` | Octane and Octane2 (`octane`, `octane2` with `x-heart-bank-wrap`) on QEMU | as `ip27`; the first thing it does is write HEART's bank descriptors with the wrapped base, without which no RAM answers at physical 0 |
 | `o2` | O2 (IP32) on QEMU | the flash image runs little-endian from the reset vector (the CPU is `big-endian=off`, as `devarc/run-qemu.py` sets it), so there is no byte-order switch |
-| `o2prom` | O2 (IP32) on QEMU, as a segment of the little-endian rebuild of SGI's PROM (`windo2/prom`, build option `nt-arc`) | the PROM's Start System copies the segment to RAM and calls it; the PROM has done the hardware set-up |
+| `o2prom` | O2 (IP32) on QEMU, as a segment of the little-endian rebuild of SGI's PROM (`windo2/prom`, build option `nt-arc`): the library inside the PROM, the O2's final route | the PROM's Start System copies the segment to RAM and calls it; the PROM has done the hardware set-up |
 | `ip27` with `chain` (build `ip27chain`) | Origin 200 on QEMU, behind SGI's stock PROM | the chain loader's shim stages this image in RAM and the node flash's dual-order boot block jumps to it after the little-endian restart; it takes the saved record, installs its exception vectors in RAM and restores the Hub's memory configuration. [chain-load](../docs/designs/chain-load.md) |
 | `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
@@ -50,6 +52,7 @@ was found.
   `0x60` to `0xaf` of the image, whatever the image holds. The environment is RAM only: the IP35 PROM keeps its own in boot flash. `GetTime` reads the IO-8's M48T35 the same way with the year from 1968.
   An IOC3 card there (a Cad Duo) gets BAR0, memory and bus-master decode and a device window of its own, so `ioc3kbd.sys` can reach its PS/2 ports.
   The model's base topology wires head E's interrupts only with QEMU an earlier change; without it `ql10wnt` cannot finish a command.
+- **Origin 350.** The same hand-off as the Origin 300's, with a PIC at widget 15 in place of the XBridges (`src/ip53.rs`, over the `pic` and `ioc4` crates): both heads go through `Head::bring_up`, so Control bit 9 is clear and every access after it is little-endian (rule R of the IP35 design, an approximation). The IOC4 is configuration device 1 of head 0; its BAR0 goes behind a device window and UART 0 is the console, at 9600 baud from the bus speed the head reports. Configuration devices 1 to 4 of both heads are read under the bus-error guard, and an ISP12160 found on head 0 is started with the same polled driver as the Fuel's. The Bedrock's widget is assumed to be 0xa (unknown for this board), the processor count is read as on the Origin 300 and capped at two, the calendar clock is not read, and the platform block is version 5 with board kind 6. A head that is not a little-endian PIC stops the stage with its identity printed.
 - **Octane and Octane2.** Adds `0x1f0` to the base of each valid HEART bank descriptor (32-bit words at `0x0ff00020`, byte-reversed for a little-endian CPU)
   before it touches RAM, so the bank lies at physical 0 (QEMU's emulator-only `x-heart-bank-wrap`), clears the Bridge's byte swapping as the Origin stages
   do, points its direct map at HEART with the offset that reaches the wrapped bank, brings up the IOC3's UART, probes the Bridge's four slots (two ISP1040s,

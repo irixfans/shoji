@@ -55,12 +55,33 @@ impl Io for Mapped {
     fn sync(&mut self) {}
 }
 
+/// Reads the CRIME ID through a short-lived mapping to choose the byte-order rule this image follows.
+unsafe fn detect_byte_order() -> bool {
+    let crime = ps2port::MmMapIoSpace(crime::BASE as i64, 0x1000, 0);
+    if crime.is_null() {
+        say(NAME, "cannot map CRIME");
+        return false;
+    }
+    ps2port::set_regs(crime.cast());
+    let rule = crime::rule::init_at(&mut Mapped, 0);
+    ps2port::set_regs(core::ptr::null_mut());
+    ps2port::MmUnmapIoSpace(crime, 0x1000);
+    if let Err(id) = rule {
+        ps2port::say_hex(NAME, "CRIME ID matches no byte-order rule, high word ", Some((id >> 32) as u32));
+        ps2port::say_hex(NAME, "CRIME ID matches no byte-order rule, low word ", Some(id as u32));
+    }
+    rule.is_ok()
+}
+
 struct Mace;
 
 impl Chip for Mace {
     const NAME: &'static str = NAME;
 
     unsafe fn map() -> NtStatus {
+        if !detect_byte_order() {
+            return UNSUCCESSFUL;
+        }
         ps2port::set_regs(ps2port::MmMapIoSpace(mace::ps2::BASE as i64, 0x1000, 0).cast());
         if ps2port::regs().is_null() {
             say(NAME, "cannot map the MACE PS/2 ports");

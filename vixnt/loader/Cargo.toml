@@ -1,0 +1,26 @@
+[package]
+name = "vixnt-loader"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The Visual Workstation's NT loader: an ARC client for the x86 PROM that will load and start XP"
+
+[dependencies]
+# the FAT and ISO 9660 readers; without `fw`, which is the MIPS firmware entry
+ntarc = { path = "../../crates/ntarc", default-features = false }
+
+[[bin]]
+name = "vixnt-loader"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

@@ -43,6 +43,14 @@ pub fn banner(crime_id: u64, mace_rev: u32, count_hz: u32, count_ticks: u64, tim
     b
 }
 
+/// The UART line naming the byte-order rule read from CRIME at start-up.
+pub fn rule_line(rule: crime::rule::Rule) -> &'static str {
+    match rule {
+        crime::rule::Rule::Reversed => "windo2 HAL: CRIME byte order: reversed\r\n",
+        crime::rule::Rule::PassThrough => "windo2 HAL: CRIME byte order: pass-through\r\n",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

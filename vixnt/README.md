@@ -2,7 +2,7 @@
 
 The Visual Workstation 320 and 540 port (x86): NT 4.0, Windows 2000, then XP and XP x64. It is
 the home of the HAL and drivers for those machines. No HAL source lives here yet; this
-directory holds only what the build needs so far.
+directory holds the loader and what the HAL build needs so far.
 
 `surface/` lists the exports of the stock HAL of each target OS, one row per export:
 name, ordinal, decorated name from the kit's `hal.lib` (`-` if absent), `code` or `data`.
@@ -20,6 +20,9 @@ HAL, fails if it differs from the file here, links a do-nothing `HAL.dll` that e
 runs `tools/toolchain/check-hal-x86.py` on the image. Without the kits it prints
 `skipped: kits missing` and passes. The kits come from the `NT_KITS` mirror or the kits image;
 `tools/toolchain/extract.sh` names the media (`wdk71 ddk03 xpsp3 w2ksp4 xp64sp2`).
+
+`loader/` is the OS loader that will start XP on these machines: a Rust PE the PROM runs as an ARC client
+([README](loader/README.md)). It starts Windows 2000 today (milestone 4) and builds the block XP SP3's kernel reads (milestone 5), which stops on a test disk before it reaches a desktop. `tools/build loader-x86` builds and checks it, and `check` includes it.
 
 The checks cover structure, not behaviour: whether NT loads a built image is untested.
 Known kit gaps: the Windows 2000 release DDK is not held (only the RC1 and RC2 betas), so

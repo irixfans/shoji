@@ -1,0 +1,8 @@
+[package]
+name = "gdiscene-app"
+version = "0.0.0"
+edition = "2021"
+description = "gdiscene.exe: a Win32 test program that draws a fixed GDI scene on the screen DC and has the display driver report what it did"
+
+[lib]
+crate-type = ["rlib"]

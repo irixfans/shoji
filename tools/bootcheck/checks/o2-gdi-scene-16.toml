@@ -1,0 +1,53 @@
+name = "o2-gdi-scene-16"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage with no RAM disk, as o2-desktop, but with crime.sys setting GBE to 1280 x 1024 at 16 bits itself (not the PROM's 1024 x 768) and our display driver crime.dll in framebuf.dll's place. gdiscene.exe starts at logon and draws a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text); the driver prints its store counts after each part. The scene's screen hash is the one the all-punting build (PUNT=1) gives, and the stores, printed on the serial line, must stay under a bound far below the all-punting build's."""
+run = "STAGE=ntarc tools/bootcheck/boot o2-gdi-scene-16"
+
+[[marker]]
+re = 'ntarc: NT ARC stage'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'windo2 HAL: CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "de9525753438d1d20ac285ed0f6471a0208996ddf69e92849048fa71c2b87b4e"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "8ad59283861cc35ddb20d9c5c5d169b959326ad15c9418a3a8037b7f22f51ed8"
+
+# the scene area, above the taskbar and the done bar: the pixels the all-punting build draws for the same calls
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "1dd314854d29c140d03bfe6c40d8ac7968650064a2142af433c22abe99d65207"
+
+# the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "13287d04233216cfec63ca8c31b4ff2bc911be84b85e65c183c43d2334b6f541"
+
+# store counts the driver made in each part (image, fills, copies, text), added up
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 800000

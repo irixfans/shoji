@@ -15,7 +15,8 @@ usage:
   bootcheck pcap FILE --guest IP --host IP --count N
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
-show, in order, and for each named screenshot the SHA-256 of a pixel crop. A named blob is bytes a host
+show, in order, and for each named screenshot the SHA-256 of a pixel crop. A `[[counter]]` is a number the guest printed: `re` has one group, `count` lines must match, and the group's values
+must add up to at most `sum_max`. A named blob is bytes a host
 captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
 must match after `offset`. Images are PPM (QEMU's
 screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that opens System
@@ -142,6 +143,12 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             problems.append(f"marker not found after offset {pos}: {m['re']}")
             continue
         pos = found.end()
+    for c in check.get("counter", []):
+        found = [int(n) for n in re.findall(c["re"], text)]
+        if len(found) != c["count"]:
+            problems.append(f"counter {c['re']}: {len(found)} lines, check file has {c['count']}")
+        elif sum(found) > c["sum_max"]:
+            problems.append(f"counter {c['re']}: sum {sum(found)} is above {c['sum_max']}")
     for s in check.get("screen", []):
         name = s["shot"]
         if s.get("proof") and not proof:

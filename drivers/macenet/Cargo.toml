@@ -8,6 +8,7 @@ description = "NDIS 3.0 miniport (macenet.sys) for the O2's MACE Ethernet MAC"
 crate-type = ["rlib"]
 
 [dependencies]
+crime = { path = "../../crates/crime" }
 mace-eth = { path = "../../crates/mace-eth" }
 mmio = { path = "../../crates/mmio", default-features = false }
 ndis-eth = { path = "../../crates/ndis-eth" }

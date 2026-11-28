@@ -69,11 +69,16 @@ pub const FWV_POWER_DOWN: u32 = 0x10;
 pub const FWV_RESTART: u32 = 0x14;
 pub const FWV_REBOOT: u32 = 0x18;
 pub const FWV_ENTER_INTERACTIVE: u32 = 0x1c;
-pub const FLASH_ROUTINE_2: u32 = 0xbfc0_15f0;
-pub const FLASH_ROUTINE_3: u32 = 0xbfc0_161c;
-pub const FLASH_ROUTINE_4: u32 = 0xbfc0_1648;
-pub const FLASH_ROUTINE_5: u32 = 0xbfc0_1674;
-pub const FLASH_ROUTINE_6: u32 = 0xbfc0_16a0;
+/// How far up the flash the first stage sits: 0, but for the little-endian loader of the dual-order image.
+pub const FLASH_SHIFT: u32 = match u32::from_str_radix(env!("FLASH_SHIFT"), 10) {
+    Ok(v) => v,
+    Err(_) => panic!("FLASH_SHIFT is not a number"),
+};
+pub const FLASH_ROUTINE_2: u32 = 0xbfc0_15f0 + FLASH_SHIFT;
+pub const FLASH_ROUTINE_3: u32 = 0xbfc0_161c + FLASH_SHIFT;
+pub const FLASH_ROUTINE_4: u32 = 0xbfc0_1648 + FLASH_SHIFT;
+pub const FLASH_ROUTINE_5: u32 = 0xbfc0_1674 + FLASH_SHIFT;
+pub const FLASH_ROUTINE_6: u32 = 0xbfc0_16a0 + FLASH_SHIFT;
 
 /// MACE audio block: bit 1 of the first doubleword says a codec is present.
 pub const MACE_AUDIO: u32 = 0xbf30_0000;

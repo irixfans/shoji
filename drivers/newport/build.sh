@@ -20,6 +20,12 @@ cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)
 wine LIB32.EXE -out:videoprt.lib -machine:mips -def:videoport.def
 wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
+printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
+wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
 wine $LINKDIR/LINK32.EXE -out:newport.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none newport-build/objs/*.obj videoprt.lib ntoskrnl.lib
-python3 -I $S/tools/toolchain/check-videoport.py newport.sys
+  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none newport-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
+python3 -I $S/tools/toolchain/check-videoport.py newport.sys \
+  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
+  --allow ntoskrnl.exe:ExAllocatePool,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
+  --allow hal.dll:HalDisplayString \
+  --require VideoPortInitialize,VideoPortGetDeviceData,VideoPortGetDeviceBase

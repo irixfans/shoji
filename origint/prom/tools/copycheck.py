@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check that the PROM's copy of itself in RAM holds the image the run was given.
 
-    copycheck.py TRACE IMAGE FLASH
+    copycheck.py TRACE IMAGE FLASH [PACKMAP]
 
 TRACE is a capture made with `--ram`, IMAGE the flash image the run started from (the hybrid, or the
 unmodified payload for a stock run) and FLASH the run's flash state afterwards (node0-flash.raw). The
-copy is a loop of 8-byte stores into 0x1a00000 and up; this replays every store into that window and
-compares the first COPY_LEN bytes with IMAGE. The PROM programs a few of its own flash bytes before it
-copies itself, so a byte may differ from IMAGE where FLASH differs too, and then it must equal FLASH.
+copy is a loop of 8-byte stores into 0x1a00000 and up (a packed image's unpacker stores bytes, and its
+probability model as well); this replays every store into that window and compares the first COPY_LEN bytes with IMAGE.
+The PROM programs a few of its own flash bytes before it copies itself, so a byte may differ from IMAGE where FLASH differs too, and then it must equal FLASH.
+PACKMAP is `ip27pack.py --map`'s list of the flash ranges the packing rewrote: FLASH is taken from IMAGE there.
 """
 import json
 import struct
@@ -21,6 +22,11 @@ def main(argv):
     image = open(argv[2], "rb").read()
     flash = open(argv[3], "rb").read()
     image = image.ljust(len(flash), b"\xff")
+    if len(argv) > 4:
+        flash = bytearray(flash)
+        for line in open(argv[4]):
+            lo, hi = (int(x, 16) for x in line.split())
+            flash[lo:hi] = image[lo:hi]
     end, start = (struct.unpack_from(">Q", image, o)[0] for o in (LEN_WORD, START_WORD))
     copy_len = (end - start + 63) & ~63        # the copy loop moves 64 bytes at a time
     ram = bytearray(WINDOW[1] - WINDOW[0])

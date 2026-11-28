@@ -16,7 +16,9 @@ mmio = { path = "../../crates/mmio" }
 mips-cpu = { path = "../../crates/mips-cpu" }
 bedrock = { path = "../../crates/bedrock" }
 bridge = { path = "../../crates/bridge" }
+pic = { path = "../../crates/pic" }
 ioc3 = { path = "../../crates/ioc3" }
+ioc4 = { path = "../../crates/ioc4" }
 m48t35 = { path = "../../crates/m48t35" }
 
 [dev-dependencies]

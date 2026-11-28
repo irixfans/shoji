@@ -6,6 +6,9 @@
 # DISPLAY_SYS=file installs that display miniport as jazzg364.sys, the service the Magnum install runs
 # with framebuf.dll, and removes every other display service as `novideo` does. The registry gains no key:
 # a hive grown by a new bin is "corrupt" to osloader.
+# DISPLAY_DLL=file installs that display driver DLL in framebuf.dll's place: the SYSTEM hive's display driver name is
+# overwritten in place with the file's base name (at most 8 characters, so the hive does not grow).
+# RUN_EXE=file copies that program to the root of D: and starts it at every logon from the SOFTWARE hive's Run key, with RUN_ARGS (optional) after its name.
 # DISABLE_SERVICES="Serial ..." sets those services' Start to 4 (disabled), for drivers whose hardware this
 # machine's tree describes but does not have.
 # IGNORE_SERVICES="Ncr53c9x ..." sets those services' ErrorControl to 0 (ignore), in place with hivepatch.py,
@@ -116,7 +119,32 @@ done
 if [ -z "${NET_SYS:-}" ] && printf 'cd %s\nls\n' "$svc" | hivexsh "$w/system" | grep -qix Sonic; then
   python3 -I "$(dirname "$0")/hivepatch.py" "$w/system" "$svc\\Sonic" ErrorControl 0
 fi
+if [ -n "${DISPLAY_DLL:-}" ]; then
+  python3 -I - "$w/system" "$(basename "$DISPLAY_DLL" .dll)" <<'PY'
+import sys
+p, name = sys.argv[1:3]
+d = open(p, "rb").read()
+old, new = "framebuf".encode("utf-16-le"), name.ljust(8, "\0").encode("utf-16-le")
+assert len(name) <= 8, "the display driver name must fit framebuf's 8 characters"
+assert d.count(old), "no framebuf in the SYSTEM hive"
+open(p, "wb").write(d.replace(old, new))
+PY
+fi
 mcopy -i "$w/p2.img" "$w/system" ::/WINNT/system32/config/system
+if [ -n "${RUN_EXE:-}" ]; then
+  mcopy -i "$inst" ::winnt/system32/config/software "$w/software"
+  python3 -I - "$w/software" "$(basename "$RUN_EXE")" "${RUN_ARGS:-}" <<'PY'
+import hivex, sys
+h = hivex.Hivex(sys.argv[1], write=True)
+n = h.root()
+for k in ["Microsoft", "Windows", "CurrentVersion", "Run"]:
+    n = h.node_get_child(n, k)
+h.node_set_value(n, {"key": sys.argv[2], "t": 1, "value": ("D:\\" + sys.argv[2] + (" " + sys.argv[3] if sys.argv[3] else "") + "\0").encode("utf-16-le")})
+h.commit(None)
+PY
+  mcopy -o -i "$w/p2.img" "$w/software" ::/WINNT/system32/config/software
+  mcopy -o -i "$w/p2.img" "$RUN_EXE" "::/$(basename "$RUN_EXE")"
+fi
 for f in c_1252.nls c_437.nls l_intl.nls; do
   mcopy -i "$inst" ::winnt/system32/$f "$w/$f"
   mcopy -i "$w/p2.img" "$w/$f" ::/WINNT/system32/$f
@@ -127,6 +155,7 @@ done
 [ -n "${MINIPORT_SYS:-}" ] && cp "$MINIPORT_SYS" "$w/QL10WNT.SYS"
 mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sys"
 [ -z "${DISPLAY_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_SYS" ::/WINNT/system32/drivers/jazzg364.sys
+[ -z "${DISPLAY_DLL:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_DLL" "::/WINNT/system32/$(basename "$DISPLAY_DLL")"
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
 [ -z "${NET_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$NET_SYS" ::/WINNT/system32/drivers/sonic.sys
 [ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys

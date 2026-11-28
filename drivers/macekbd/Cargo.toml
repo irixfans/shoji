@@ -8,6 +8,7 @@ description = "macekbd.sys: keyboard and mouse port driver for the O2's MACE PS/
 crate-type = ["rlib"]
 
 [dependencies]
+crime = { path = "../../crates/crime" }
 mace = { path = "../../crates/mace" }
 mmio = { path = "../../crates/mmio", default-features = false }
 nt-mem = { path = "../../crates/nt-mem" }

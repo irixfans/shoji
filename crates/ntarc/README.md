@@ -18,8 +18,10 @@ disks and RAM. It also has:
 The default `fw` feature adds the firmware's C entry points over one global stage. The Indy HAL builds
 the crate without it, to read and write its environment store.
 
-The machine front-ends are in [`ntarc/`](../../ntarc/README.md). The crate is the layer behind a chain loader or inside a rebuilt PROM
-([chain-load](../../docs/designs/chain-load.md)); the front-ends that start at the reset vector are bootstrap.
+The machine front-ends are in [`ntarc/`](../../ntarc/README.md). This crate is the shared ARC library (crate name pending the owner, proposed `arc`):
+linked into each little-endian rebuilt PROM, the bring-up tool, the Visual Workstation loader (its disk readers, without `fw`) and the Indy and Origin
+HALs (the environment store). `fw` is MIPS only, `promsvc` serves the O2 PROM only and each environment store is for one board
+([authentic-firmware section 4](../../docs/designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool)).
 
 ## Hardware
 

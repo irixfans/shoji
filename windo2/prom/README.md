@@ -194,3 +194,24 @@ first offers the boot to the flash segment `ntarc`. The segment is the body `nta
 `version` with `python3 tools/pack/pack.py ... --append ntarc=FILE`. The PROM copies it to RAM (the layer is linked for RAM, not for a flash address) and calls it with a table of its own console, SCSI, environment and cache routines (`crates/ntarc/src/promsvc.rs`); the layer builds NT's
 tables and runs the loader named by `OSLOADER`. With the option off the image is the plain rebuild. The design is the O2 section of
 [authentic-firmware](../../docs/designs/authentic-firmware.md); `tools/bootcheck/boot o2-prom-desktop` boots NT from such an image.
+
+## Dual-order image (prototype)
+
+One 512 KiB flash that boots SGI's PROM 4.18 rebuilt big-endian (the stock-comparison build, at -Oz) on a big-endian module and the
+little-endian rebuild with the NT ARC layer on a little-endian one. The design is [dual-boot-image](../../docs/designs/dual-boot-image.md);
+`tools/pack/dualpack.py image` packs it (parts: both orders' `sloader`, `post1`, `firmware`, and `unpack/`, stage two).
+
+- The flash starts with words both orders run (`dualpack.py start_block`): each CPU reaches its own first-stage loader. The big-endian loader and
+  `post1` sit at SGI's offsets; the little-endian ones sit `SHOJI_FLASH_SHIFT` (`dualpack.py shift`) up, built with that variable set
+  (`toolchain/build.sh` forwards it), and the little-endian loader takes the `post1` after itself.
+- The `firmware` segment is a load map of one chunk: stage two. `unpack/` has a build per byte order; a thunk at the chunk's entry branches to the
+  CPU's own. One LZMA stream holds the big-endian RAM image, then the little-endian one with its code words swapped. The big-endian build stops
+  after the first image, the little-endian one decodes both into scratch and swaps its code back (`origint/prom/unpack/src/lzma.rs` is the decoder, shared with the IP27 unpacker).
+- With `nt-arc` the layer segment is stored packed (`dualpack.py image --pack-ntarc`) and decoded when Start System offers the boot to it.
+- `divergences-dual.txt` lists what the big-endian comparison adds for the unpack step. `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1` builds and boots the image little-endian.
+
+```sh
+python3 tools/pack/dualpack.py measure BE_FIRMWARE.bin LE_FIRMWARE.bin      # stream sizes, techniques on and off, r
+python3 tools/pack/o2overlay.py BE_FW BE_NM LE_FW LE_NM EXECUTED            # what cold-module overlays cost the stream
+python3 tools/pack/dualcount.py DUAL.bin                                    # stage two's instructions per byte order (Unicorn)
+```

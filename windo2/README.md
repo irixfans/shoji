@@ -7,7 +7,7 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 |---|---|
 | `o2hw` | The hardware backend: device access through KSEG1 and the R5000's CACHE, coprocessor 0 and TLB operations. The chips are in `crates/crime` (with the CRIME and MACE byte-order rule) and `crates/mace`; host tests run over `mmio`'s recorder |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports. `HalDisplayString` also draws the blue boot text on the GBE ([design](../docs/designs/hal-boot-display.md)); `FEATURES=stop-test` bug-checks 15 s of clock ticks after a video driver takes the display, for a STOP screen dump (off in every shipped build) |
-| `video` | `gbe.sys`, the VideoPort miniport for GBE under stock `videoprt.sys` and `framebuf.dll` |
+| `video` | `crime.sys`, the VideoPort miniport for CRIME and GBE under stock `videoprt.sys`, with `crime.dll` as the display driver (`drivers/crime`, `drivers/crime-dll`) |
 | `smoke` | A driver that checks the generated function table by unwinding an exception through it |
 
 Setup: `windo2/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the O2 (HAL as the OEM HAL, stock `aic78xx.sys`
@@ -33,7 +33,7 @@ library from a generated `.def`, links with `LINK32` under Wine and fixes the he
 Structure layouts come from bindgen over the DDK headers in the kit: nothing from the kits
 is committed.
 
-`drivers/gbe/build.sh` builds `gbe.sys`; install it as the hive's `jazzg364.sys` service with `bigdisk.sh`
+`drivers/crime/build.sh` builds `crime.sys` and `drivers/crime-dll/build.sh` `crime.dll`; install it as the hive's `jazzg364.sys` service with `bigdisk.sh`
 (`DISPLAY_SYS=`). The keyboard and mouse driver is `drivers/macekbd`
 (`macekbd.sys`, installed over `i8042prt.sys` with `KBD_SYS=`). Run devarc built with `FEATURES=,gbe` for
 the display node and the shadow frame.
@@ -41,7 +41,7 @@ the display node and the shadow frame.
 ## Booting from a SCSI disk
 
 `bigdisk.sh` (in `origint/guest`) builds the disk: `MINIPORT=aic78xx MINIPORT_SYS=AIC78XX.SYS`
-(the stock driver from the NT CD), `DISPLAY_SYS=gbe.sys KBD_SYS=macekbd.sys`,
+(the stock driver from the NT CD), `DISPLAY_SYS=crime.sys DISPLAY_DLL=crime.dll KBD_SYS=macekbd.sys`,
 `DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x`, and `RAMDISK_KIB=18448`: the O2's RAM disk must end
 below 32 MiB, where the model's memory ends before CRIME's banks are programmed, and the MBR carries how
 much of the disk the RAM disk holds. Attach the full image to the model with
@@ -52,9 +52,7 @@ scatter-gather fix (QEMU `aic-sg-20261123`) and, for devarc's 65 MHz GBE pixel c
 
 ## Guest tests
 
-Wide registers: the design's rule swaps them (address invariance). The spike QEMU model
-(`sgi-origami-o2-le-spike`) keeps the register pattern instead, so for it build with
-`FEATURES=wide-native`; the banner's CRIME and MACE values only decode that way.
+Wide registers: the HAL and the MACE drivers read the CRIME ID at start-up and follow the byte order it shows (reversed on QEMU's O2 model). The HAL prints which on UART 1 after its banner.
 
 The smoke driver runs on NT 4.0 under QEMU `magnum`: copy the installed disk to a raw file,
 `guest-patch.sh DISK demand` (or `boot`), boot it with `qemu-system-mips64el -M magnum`, wait for

@@ -49,7 +49,9 @@ name = "bridge"
 version = "0.0.0"
 dependencies = [
  "hub",
+ "mips-cpu",
  "mmio",
+ "pic",
 ]
 
 [[package]]
@@ -98,9 +100,12 @@ dependencies = [
  "bridge",
  "hal-common",
  "ioc3",
+ "ioc4",
  "m48t35",
+ "mips-cpu",
  "mmio",
  "nt-bindings",
+ "pic",
 ]
 
 [[package]]
@@ -116,6 +121,13 @@ dependencies = [
 
 [[package]]
 name = "ioc3"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "ioc4"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -172,8 +184,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
 name = "mmio"
 version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
 
 [[package]]
 name = "nom"
@@ -190,6 +209,14 @@ name = "nt-bindings"
 version = "0.0.0"
 dependencies = [
  "bindgen",
+]
+
+[[package]]
+name = "pic"
+version = "0.0.0"
+dependencies = [
+ "bedrock",
+ "mmio",
 ]
 
 [[package]]

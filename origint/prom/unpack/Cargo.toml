@@ -1,0 +1,21 @@
+[package]
+name = "ip27unpack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "LZMA unpacker for the packed IP27 PROM: replaces the PROM's copy of itself to RAM"
+
+# Its own workspace, built for the PROM target like ../Cargo.toml.
+[workspace]
+
+[[bin]]
+name = "ip27unpack"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false

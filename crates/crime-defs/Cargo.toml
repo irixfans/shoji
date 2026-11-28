@@ -1,0 +1,5 @@
+[package]
+name = "crime-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of the O2's rendering engine, memory transfer engine and GBE, generated from the crime reverse-engineering repository at a pinned commit"

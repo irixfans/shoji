@@ -36,7 +36,7 @@ python3 tools/compare/promtrace.py --machine indy files STOCK_CAPTURE CAPTURE --
 
 ## The iris build
 
-The Indy runs only on iris, and the comparison needs iris's bus trace: `det/prom-trace` (head `d8231dfc0`, which also records CP0 reads), built with
+The Indy runs only on iris, and the comparison needs iris's bus trace: `det/prom-trace` (head `d72c461e1`, which also records CP0 reads; its traces equal those of the earlier head `d8231dfc0`), built with
 `--features ci_clock` (add `developer` only for PC breakpoints in the JIT; the JIT does not record `mfc0`, so reference captures use the interpreter). It is not on iris `main` yet. The `ci_clock` feature puts the CP0 counter, the memory controller's refresh, watchdog and RPSS counters, the
 8254 and the DS1386 on the machine's instruction count, which is what makes two runs of one image identical. The build is the Launcher tool's
 `iris-build --src IRIS_TREE -- cargo build --release --bin iris --features ci_clock` (2 minutes 20 seconds from cold). `scenario.py` starts the machine parked (`--ci`), turns the trace on
@@ -51,6 +51,7 @@ with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace af
 | `pk_c` | the next routines of slice 1 (21; `0x11050` is Rust): `0x009d4`, `0x00d58`, `0x00dcc`, `0x041d4`, `0x046f0`, `0x0c54c`, `0x0db04`, `0x0e590`, `0x0e648`, `0x0e69c`, `0x110b0`, `0x1111c`, `0x11050`, `0x11684`, `0x116e8`, `0x15c40`, `0x2ce34`, `0x31418`, `0x3e400`, `0x426b0`, `0x43404` |
 | `pk_d` | the next routines of slice 1 (23, all SGI's instructions in assembly; `0x01a5c` and `0x01b08` keep values in floating-point registers, which the soft-float target writes as `.word`): `0x01a5c`, `0x01b08`, `0x01f2c`, `0x03de0`, `0x0adf4`, `0x0cf58`, `0x0db98`, `0x0e4d0`, `0x0f7b0`, `0x10a40`, `0x10ab8`, `0x115f0`, `0x17068`, `0x198e4`, `0x20388`, `0x2ce8c`, `0x39680`, `0x3cda8`, `0x3ce24`, `0x3d8f4`, `0x3df58`, `0x3e46c`, `0x447a8` |
 | `pk_e` | the next routines of slice 1 (16, all SGI's instructions in assembly): `0x00a3c`, `0x018a8`, `0x01a00`, `0x040b0`, `0x04228`, `0x0ca28`, `0x0d9c8`, `0x0e14c`, `0x0edf8`, `0x11508`, `0x1f91c`, `0x31490`, `0x3d978`, `0x43484`, `0x43764`, `0x4485c` |
+| `pk_f` | the next routines of slice 1 (11, all SGI's instructions in assembly; `0x03eb0` borrows `fp` and `ra` and `0x039e0` returns through `k1`): `0x039e0`, `0x03eb0`, `0x00bd0`, `0x0eac0`, `0x0ec54`, `0x1f770`, `0x30fc0`, `0x33f70`, `0x3c144`, `0x3cac0`, `0x42710` |
 
 ## Rules a rebuilt function lives by
 
@@ -65,7 +66,7 @@ and the flash-tail overflow functions (`build.rs` refuses them until the flash b
 | IP24 5.3 Rev B10 | 524,288 | `0x7f9ff` | 1,536 bytes (`0x7fa00`-`0x7ffff`, erased `0xff`) | LZMA fits (476,732 of 524,288), deflate does not |
 | IP22 5.3 Rev E | 524,288 | `0x7bd01` | 17,150 bytes (`0x7bd02`-`0x7ffff`, zero-filled) | both fit |
 
-The rebuilt functions are shorter than SGI's: the 107 rebuilt functions write 11,964 bytes over 12,084, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
+The rebuilt functions are shorter than SGI's: the 118 rebuilt functions write 16,668 bytes over 16,788, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
 has two zero runs inside its data (`0x7284c`, 1,943 bytes, and `0x73a82`, 1,061 bytes, in the IP24 image) that may be padding; nothing says so, so they are not counted.
 
 The boot badge ([prom-boot-art](../../docs/designs/prom-boot-art.md), variant 7) needs about 1.73 KB of art data and, going by the O2's estimate, about 0.5 KB of code: 2.2 KB against the IP24's 1.5 KB. It

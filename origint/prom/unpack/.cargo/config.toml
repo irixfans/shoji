@@ -1,0 +1,3 @@
+[build]
+# Same flags as the PROM crate: 4-byte function alignment, and no jump table (the image has no data section for one).
+rustflags = ["-Cllvm-args=-align-all-functions=2", "-Cllvm-args=-min-jump-table-entries=1000"]

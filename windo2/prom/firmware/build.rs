@@ -11,6 +11,11 @@ fn main() {
     println!("cargo:rerun-if-changed=link.ld");
     println!("cargo:rerun-if-changed=assets.d");
     println!("cargo:rerun-if-env-changed=SHOJI_PROM_FIRMWARE");
+    // The little-endian loader of the dual-order image sits SHOJI_FLASH_SHIFT bytes up the flash (hex): its re-entry
+    // and its five ARCS routines move with it. Everything else about the firmware is the same.
+    println!("cargo:rerun-if-env-changed=SHOJI_FLASH_SHIFT");
+    let shift = env::var("SHOJI_FLASH_SHIFT").ok().filter(|v| !v.is_empty()).map_or(0, |v| u32::from_str_radix(v.trim_start_matches("0x"), 16).unwrap());
+    println!("cargo:rustc-env=FLASH_SHIFT={shift}");
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("mips") {
         let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
         // Every word access of a little-endian build reverses its bytes, which makes the code larger than

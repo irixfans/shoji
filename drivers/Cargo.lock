@@ -67,7 +67,35 @@ dependencies = [
 name = "crime"
 version = "0.0.0"
 dependencies = [
+ "crime-defs",
+ "gbe",
+ "gdi-core",
  "mmio",
+]
+
+[[package]]
+name = "crime-defs"
+version = "0.0.0"
+
+[[package]]
+name = "crime-dll"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "gbe",
+ "gdi-core",
+ "nt-bindings",
+ "nt-mem",
+]
+
+[[package]]
+name = "crime-drv"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "gbe",
+ "nt-bindings",
+ "nt-mem",
 ]
 
 [[package]]
@@ -80,24 +108,39 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "gbe"
 version = "0.0.0"
 dependencies = [
+ "crime-defs",
  "hal-display",
  "mmio",
 ]
 
 [[package]]
-name = "gbe-drv"
+name = "gdi-core"
 version = "0.0.0"
 dependencies = [
- "gbe",
+ "mmio",
  "nt-bindings",
- "nt-mem",
 ]
+
+[[package]]
+name = "gdiscene-app"
+version = "0.0.0"
+
+[[package]]
+name = "gl-core"
+version = "0.0.0"
 
 [[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+
+[[package]]
+name = "glscene-app"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+]
 
 [[package]]
 name = "hal-display"
@@ -210,6 +253,7 @@ dependencies = [
 name = "macekbd"
 version = "0.0.0"
 dependencies = [
+ "crime",
  "mace",
  "mmio",
  "nt-mem",
@@ -220,6 +264,7 @@ dependencies = [
 name = "macenet-drv"
 version = "0.0.0"
 dependencies = [
+ "crime",
  "mace-eth",
  "mmio",
  "ndis-eth",
@@ -259,8 +304,20 @@ version = "0.0.0"
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
+]
+
+[[package]]
+name = "newport-dll"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+ "mmio",
+ "newport",
+ "nt-bindings",
+ "nt-mem",
 ]
 
 [[package]]
@@ -271,6 +328,13 @@ dependencies = [
  "newport",
  "nt-bindings",
  "nt-mem",
+]
+
+[[package]]
+name = "newport-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
 ]
 
 [[package]]

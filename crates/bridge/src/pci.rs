@@ -5,6 +5,8 @@
 use mips_cpu::wired;
 use mmio::Io;
 
+pub use pic::window::Space;
+
 pub const WINDOWS: usize = 8;
 /// Window `n` of a Bridge resets to this PCI megabyte (the PROM's sanity check asserts it).
 pub const fn reset_base(slot: usize) -> u16 {
@@ -29,21 +31,47 @@ pub struct Window {
     pub claimed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Space {
-    Memory,
-    Io,
-}
-
-pub struct Windows {
+/// The XBridge's eight windows.
+pub struct BridgeWindows {
     pub widget: u8,
     pub w: [Window; WINDOWS],
 }
 
+/// One head's device windows: an XBridge's eight or a PIC head's four.
+pub enum Windows {
+    Bridge(BridgeWindows),
+    Pic(pic::window::Windows),
+}
+
 impl Windows {
+    pub fn from_bridge<B: Io>(b: &mut B, widget: u8) -> Windows {
+        Windows::Bridge(BridgeWindows::from_bridge(b, widget))
+    }
+
+    pub const fn pic(head: pic::Head) -> Windows {
+        Windows::Pic(pic::window::Windows::new(head))
+    }
+
+    pub fn find(&self, addr: u32, space: Space) -> Option<usize> {
+        match self {
+            Windows::Bridge(w) => w.find(addr, space),
+            Windows::Pic(w) => w.find(addr, space),
+        }
+    }
+
+    /// The physical address of `addr` in the window serving it, allocating one if need be.
+    pub fn physical<B: Io>(&mut self, b: &mut B, addr: u32, space: Space) -> Option<u64> {
+        match self {
+            Windows::Bridge(w) => w.physical(b, addr, space),
+            Windows::Pic(w) => w.physical(b, addr, space),
+        }
+    }
+}
+
+impl BridgeWindows {
     /// Reads the eight Device registers. A window the firmware moved off its reset base is in
     /// use and stays until `HalAssignSlotResources` moves the BARs behind it.
-    pub fn from_bridge<B: Io>(b: &mut B, widget: u8) -> Windows {
+    pub fn from_bridge<B: Io>(b: &mut B, widget: u8) -> BridgeWindows {
         let mut w = [Window { base_mib: 0, memory: true, claimed: false }; WINDOWS];
         for (slot, win) in w.iter_mut().enumerate() {
             let reg = crate::bridge32(b, widget, crate::device(slot as u8));
@@ -51,7 +79,7 @@ impl Windows {
             win.memory = reg & crate::DEV_MEMORY_SPACE != 0;
             win.claimed = win.base_mib != reset_base(slot);
         }
-        Windows { widget, w }
+        BridgeWindows { widget, w }
     }
 
     pub fn find(&self, addr: u32, space: Space) -> Option<usize> {
@@ -92,6 +120,8 @@ impl Windows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub widget: u8,
+    /// `Some(n)`: head `n` of the PIC at `widget`, whose configuration devices 1 to 4 answer; `None`: an XBridge.
+    pub head: Option<u8>,
     /// Bit n set: a card sits in device slot n. The firmware stage probes; the HAL must not, since
     /// an empty slot's configuration read ends in a bus error that NT 4.0's R10000 kernel path
     /// turns into a bug check.
@@ -101,6 +131,23 @@ pub struct Slots {
     pub ioc3_device: u8,
     /// Bridge pin of the IOC3 SuperIO interrupt: 3 on an Origin 200, 4 on a BaseIO.
     pub ioc3_pin: u8,
+}
+
+impl Slots {
+    /// A configuration dword of `device`, function 0.
+    pub fn cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16) -> u32 {
+        match self.head {
+            None => crate::cfg32(b, self.widget, device, reg),
+            Some(h) => pic::Head::new(self.widget, h).cfg_read32(b, device, 0, reg),
+        }
+    }
+
+    pub fn set_cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16, v: u32) {
+        match self.head {
+            None => crate::set_cfg32(b, self.widget, device, reg, v),
+            Some(h) => pic::Head::new(self.widget, h).cfg_write32(b, device, 0, reg, v),
+        }
+    }
 }
 
 const PAGE: u32 = 4096;
@@ -197,7 +244,7 @@ fn present<B: Io>(b: &mut B, s: &Slots, device: u32, function: u32) -> bool {
     if function != 0 || device >= crate::DEVICES as u32 || s.present & (1 << device) == 0 || s.skip == Some(device as u8) {
         return false;
     }
-    crate::cfg32(b, s.widget, device as u8, 0) as u16 != INVALID_VENDOR
+    s.cfg32(b, device as u8, 0) as u16 != INVALID_VENDOR
 }
 
 /// Reads `buf.len()` bytes of configuration space at `offset`, as `HalGetBusDataByOffset` does:
@@ -220,7 +267,7 @@ pub fn config_read<B: Io>(b: &mut B, s: &Slots, slot: u32, offset: u32, buf: &mu
     let mut at = 0;
     while at < n {
         let pos = offset as usize + at;
-        let dword = crate::cfg32(b, s.widget, device as u8, (pos & !3) as u16).to_le_bytes();
+        let dword = s.cfg32(b, device as u8, (pos & !3) as u16).to_le_bytes();
         let from = pos & 3;
         let take = (4 - from).min(n - at);
         buf[at..at + take].copy_from_slice(&dword[from..from + take]);
@@ -243,13 +290,13 @@ pub fn config_write<B: Io>(b: &mut B, s: &Slots, slot: u32, offset: u32, data: &
         let reg = (pos & !3) as u16;
         let from = pos & 3;
         let take = (4 - from).min(n - at);
-        let mut dword = crate::cfg32(b, s.widget, device as u8, reg).to_le_bytes();
+        let mut dword = s.cfg32(b, device as u8, reg).to_le_bytes();
         dword[from..from + take].copy_from_slice(&data[at..at + take]);
         let mut v = u32::from_le_bytes(dword);
         if reg == 4 {
             v &= 0xffff;
         }
-        crate::set_cfg32(b, s.widget, device as u8, reg, v);
+        s.set_cfg32(b, device as u8, reg, v);
         at += take;
     }
     n
@@ -273,6 +320,10 @@ const COMMAND_ENABLE: u32 = 0x7;
 /// with bit 2 flipped (OpenBSD, software expectation); the IOC3's SuperIO pin belongs to it.
 /// INTC and INTD are not routed here: `None`.
 pub fn interrupt_pin(s: &Slots, device: u8, int_pin: u8) -> Option<u8> {
+    if s.head.is_some() {
+        // a PIC routes all four, and the IOC4 has no pin of its own
+        return (pic::cfg::answers(device) && (1..=4).contains(&int_pin)).then(|| pic::irq::pin_of(device, int_pin - 1));
+    }
     if device == s.ioc3_device {
         return Some(s.ioc3_pin);
     }
@@ -336,6 +387,9 @@ impl MemPacker {
 /// `BIG_BASE` and aims Hub big window `FIRST` at the slice of the Bridge's large range that holds it. The BAR's
 /// decode is off while it moves; `assign_slot` turns it on.
 pub fn plan_big<B: Io>(b: &mut B, s: &Slots) -> Option<Big> {
+    if s.head.is_some() {
+        return None;
+    }
     for device in 0..crate::DEVICES as u32 {
         if !present(b, s, device, 0) {
             continue;
@@ -396,18 +450,18 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, i
     if !present(b, s, device, function) {
         return Err(AssignError::NoDevice);
     }
-    let (dev, widget) = (device as u8, s.widget);
-    let cmd = crate::cfg32(b, widget, dev, CMD);
+    let dev = device as u8;
+    let cmd = s.cfg32(b, dev, CMD);
     // decoding off while the BARs are sized
-    crate::set_cfg32(b, widget, dev, CMD, cmd & 0xf8);
+    s.set_cfg32(b, dev, CMD, cmd & 0xf8);
     let mut out = Assigned { ports: [(0, 0); BARS], n_ports: 0, mems: [(0, 0); BARS], n_mems: 0, pin: None };
     let mut i = 0;
     while i < BARS {
         let reg = 0x10 + 4 * i as u16;
-        let orig = crate::cfg32(b, widget, dev, reg);
-        crate::set_cfg32(b, widget, dev, reg, 0xffff_ffff);
-        let probe = crate::cfg32(b, widget, dev, reg);
-        crate::set_cfg32(b, widget, dev, reg, orig);
+        let orig = s.cfg32(b, dev, reg);
+        s.set_cfg32(b, dev, reg, 0xffff_ffff);
+        let probe = s.cfg32(b, dev, reg);
+        s.set_cfg32(b, dev, reg, orig);
         let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
         if probe == 0 || probe == 0xffff_ffff {
             i += 1;
@@ -417,7 +471,7 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, i
             let size = (!(probe & !3 | 0xffff_0000)).wrapping_add(1) & 0xffff;
             let size = if size == 0 { 0x1_0000 } else { size };
             let at = io.place(size).ok_or(AssignError::DoesNotFit(i))?;
-            crate::set_cfg32(b, widget, dev, reg, at | 1);
+            s.set_cfg32(b, dev, reg, at | 1);
             out.ports[out.n_ports] = (at, size);
             out.n_ports += 1;
         } else {
@@ -426,22 +480,22 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, i
             let in_big = big.is_some_and(|g| g.slot == slot && g.pci == old && g.size == size);
             let kept = in_big || old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
             let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
-            crate::set_cfg32(b, widget, dev, reg, at | (orig & 0xf));
+            s.set_cfg32(b, dev, reg, at | (orig & 0xf));
             if wide {
-                crate::set_cfg32(b, widget, dev, reg + 4, 0);
+                s.set_cfg32(b, dev, reg + 4, 0);
             }
             out.mems[out.n_mems] = (at, size);
             out.n_mems += 1;
         }
         i += if wide { 2 } else { 1 };
     }
-    let int_pin = crate::cfg32(b, widget, dev, INTERRUPT_LINE) >> 8 & 0xff;
+    let int_pin = s.cfg32(b, dev, INTERRUPT_LINE) >> 8 & 0xff;
     out.pin = interrupt_pin(s, dev, int_pin as u8);
     if let Some(pin) = out.pin {
-        let v = crate::cfg32(b, widget, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
-        crate::set_cfg32(b, widget, dev, INTERRUPT_LINE, v);
+        let v = s.cfg32(b, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
+        s.set_cfg32(b, dev, INTERRUPT_LINE, v);
     }
-    crate::set_cfg32(b, widget, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
+    s.set_cfg32(b, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
     Ok(out)
 }
 
@@ -505,7 +559,7 @@ mod tests {
     use mmio::rec::Recorder;
 
     /// The Origin 200: cards in slots 0 to 2, a placeholder in slot 3, the IOC3 at device 2 on pin 3.
-    const P: Slots = Slots { widget: 8, present: 0b111, skip: Some(3), ioc3_device: 2, ioc3_pin: 3 };
+    const P: Slots = Slots { widget: 8, head: None, present: 0b111, skip: Some(3), ioc3_device: 2, ioc3_pin: 3 };
     const BR: u64 = 0x0800_0000;
 
     /// The Origin 200 as the PROM leaves it (spike): windows 0 to 2 point at PCI 0x082, 0x084 and
@@ -534,7 +588,7 @@ mod tests {
     #[test]
     fn the_proms_windows_are_in_use_and_the_rest_are_free() {
         let mut r = prom();
-        let w = Windows::from_bridge(&mut r, 8);
+        let w = BridgeWindows::from_bridge(&mut r, 8);
         assert_eq!(w.w[0], Window { base_mib: 0x82, memory: true, claimed: true });
         assert!(w.w[..3].iter().all(|x| x.claimed));
         assert!(w.w[3..].iter().all(|x| !x.claimed));
@@ -848,5 +902,69 @@ mod tests {
         assert_eq!(&w[5..9], &[0x0001_0101, 0x0a00_0000, 0, 0x100], "port, exclusive, I/O flag");
         assert_eq!(&w[9..13], &[0x0000_0103, 0x0820_0000, 0, 0x1000], "memory");
         assert_eq!(&w[13..17], &[0x0000_0302, 2, 2, 1], "interrupt, shared, level = vector = pin 1 plus one");
+    }
+
+    // ---- a PIC head (head 1 of the PIC at widget 15) ----
+
+    const HEAD: pic::Head = pic::Head::new(15, 1);
+    const HEAD_BASE: u64 = 0x0f00_0000 + 0x80_0000;
+    const PIC_P: Slots = Slots { widget: 15, head: Some(1), present: 0b0_1010, skip: None, ioc3_device: 0xff, ioc3_pin: 0 };
+
+    /// An ISP12160-like card at configuration device 3: I/O BAR0 (256 bytes), memory BAR1 (4 KiB), INTA.
+    fn pic_card(r: &mut Recorder) {
+        let c = HEAD_BASE + 0x2_0000 + 3 * 0x1000;
+        r.regs.insert(c, 0x1216_1077);
+        r.regs.insert(c + 0x10, 1);
+        r.masked.insert(c + 0x10, (0xffff_ff00, 1));
+        r.masked.insert(c + 0x14, (0xffff_f000, 0));
+        r.regs.insert(c + 0x3c, 0x0100);
+    }
+
+    #[test]
+    fn a_pic_heads_configuration_is_read_at_its_own_base_and_only_for_marked_devices() {
+        let mut r = Recorder::new();
+        pic_card(&mut r);
+        let mut b = [0u8; 4];
+        assert_eq!(config_read(&mut r, &PIC_P, 3, 0, &mut b), 4);
+        assert_eq!(b, [0x77, 0x10, 0x16, 0x12]);
+        assert_eq!(r.io_reads(), [(HEAD_BASE + 0x2_0000 + 3 * 0x1000, 4), (HEAD_BASE + 0x2_0000 + 3 * 0x1000, 4)]);
+        let n = r.ops.len();
+        assert_eq!(config_read(&mut r, &PIC_P, 2, 0, &mut b), 2, "device 2 is not marked");
+        assert_eq!(r.ops.len(), n);
+    }
+
+    #[test]
+    fn a_pic_routes_all_four_pins_of_a_device_and_the_ioc3_rule_does_not_apply() {
+        assert_eq!([1, 2, 3, 4].map(|p| interrupt_pin(&PIC_P, 3, p)), [Some(2), Some(6), Some(2), Some(6)]);
+        assert_eq!(interrupt_pin(&PIC_P, 1, 1), Some(0));
+        assert_eq!(interrupt_pin(&PIC_P, 0, 1), None, "device 0 is the PIC");
+        assert_eq!(interrupt_pin(&PIC_P, 5, 1), None);
+        assert_eq!(interrupt_pin(&PIC_P, 3, 0), None, "no interrupt pin");
+    }
+
+    #[test]
+    fn assignment_on_a_pic_places_the_bars_and_writes_the_pins_level() {
+        let mut r = Recorder::new();
+        pic_card(&mut r);
+        let w = Windows::pic(HEAD);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &PIC_P, &w, None, &mut io, &mut mem, 3).unwrap();
+        assert_eq!((a.ports[0], a.mems[0], a.pin), ((IO_BASE, 0x100), (MEM_BASE, 0x1000), Some(2)));
+        let c = HEAD_BASE + 0x2_0000 + 3 * 0x1000;
+        assert_eq!(r.regs[&(c + 0x3c)] & 0xff, 3, "the bus level is pin 2 plus one");
+        assert_eq!(r.regs[&(c + 4)] & 7, 7);
+        assert!(r.io_writes().iter().all(|&(pa, bytes, _)| pa >= c && pa < c + 0x1000 && bytes == 4));
+    }
+
+    #[test]
+    fn a_pic_head_has_no_big_window_and_translates_through_its_own_windows() {
+        let mut r = Recorder::new();
+        assert_eq!(plan_big(&mut r, &PIC_P), None);
+        assert!(r.ops.is_empty(), "nothing was touched");
+        let mut w = Windows::pic(HEAD);
+        let small = SmallWindow { va: 0xc400_0000, small_window: 0x0f00_0000 };
+        let a = translate(&mut r, &mut w, Some(small), None, 5, 0, 0x0a00_0040, SPACE_IO);
+        assert_eq!(a, Some((0xc400_0000 + 0x80_0000 + 0x60_0000 + 0x40, 1)), "a 1 MiB window in the head's own 8 MiB");
+        assert_eq!(r.regs[&(HEAD_BASE + 0x200 + 8 * 2)], 0x0a0, "Device(2): the I/O megabyte");
     }
 }

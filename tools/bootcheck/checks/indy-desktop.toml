@@ -1,5 +1,5 @@
 name = "indy-desktop"
-about = """Indy (iris indy_ip24, R4400SC), Jazz-made disk, our WD33C93A miniport, newport.sys on stock framebuf.dll. Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+about = """Indy (iris indy_ip24, R4400SC), Jazz-made disk, our WD33C93A miniport, newport.sys and our display driver DLL newport.dll. Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
 run = "tools/bootcheck/boot indy-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

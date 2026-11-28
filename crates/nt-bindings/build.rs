@@ -62,8 +62,8 @@ const SUBSETS: &[Subset] = &[
         allow: &[
             "DbgPrint", "NTSTATUS", "STATUS_.*", "DRIVER_OBJECT", "DEVICE_OBJECT", "IRP",
             "UNICODE_STRING", "PHYSICAL_ADDRESS", "LARGE_INTEGER", "KeStallExecutionProcessor",
-            "Ke(Query|Flush).*", "Rtl(Init|Write|Query|Zero|Move|Fill).*", "Io(Create|Delete).*",
-            "Mm(Get|Map|Unmap).*", "ExAllocatePool.*", "ExFreePool", "POOL_TYPE",
+            "Ke(Query|Flush).*", "Rtl(Init|Write|Query|Zero|Move|Fill).*", "Io(Create|Delete|AllocateMdl|FreeMdl).*",
+            "Mm(Get|Map|Unmap|AllocateContiguousMemory|FreeContiguousMemory|BuildMdlForNonPagedPool).*", "ExAllocatePool.*", "ExFreePool", "POOL_TYPE",
             "KeInitializeDpc", "KeInitializeSpinLock", "KeInitializeTimerEx", "KeSetTimerEx",
             "KeCancelTimer", "KeAcquireSpinLock.*", "KeReleaseSpinLock.*", "KDPC", "KTIMER",
             "KSPIN_LOCK", "KIRQL", "TIMER_TYPE", "CM_.*", "CmResourceType.*",
@@ -86,6 +86,22 @@ const SUBSETS: &[Subset] = &[
             "MmGetPhysicalAddress", "IoGetConfigurationInformation", "_?IO_CONFIGURATION_INFORMATION",
         ],
         image: "ntoskrnl.exe",
+    },
+    Subset {
+        name: "winddi",
+        header: "winddi.h",
+        include: &["inc", "video", "crt"],
+        allow: &[
+            "Eng.*", "DRVENABLEDATA", "PDRVENABLEDATA", "DRVFN", "PDRVFN", "INDEX_Drv.*", "HOOK_.*", "SURFOBJ", "CLIPOBJ", "BRUSHOBJ", "XLATEOBJ",
+            "FONTOBJ", "STROBJ", "PALOBJ", "PATHOBJ", "LINEATTRS", "XFORMOBJ", "GDIINFO", "DEVINFO", "DEVMODEW",
+            "POINTL", "RECTL", "SIZEL", "BMF_.*", "PAL_.*", "GCAPS_.*", "TC_.*", "DT_.*", "DM_.*", "SO_.*",
+            "CLIPOBJ_.*", "PALOBJ_.*", "SPS_.*", "VIDEO_.*", "PVIDEO_.*", "K_IOCTL_VIDEO_.*", "DHPDEV", "HDEV",
+            "HSURF", "MIX", "ROP4", "FLONG", "PALETTEENTRY", "HT_.*", "GDI_DRIVER_VERSION", "DDI_DRIVER_VERSION",
+            "PRIMARY_ORDER_.*", "OPENGL_.*", "DC_.*", "DDI_.*", "FL_.*", "PFN", "DS_.*", "RGNDATA", "DCR_.*",
+            "TYPE_.*", "STYPE_.*", "WNDOBJ.*", "SS_.*", "FO_.*", "GLYPHPOS", "GLYPHDATA", "ERROR_.*", "NO_ERROR",
+            "RGBQUAD", "BITMAPINFO.*", "XFORML", "FIX", "GDI.*", "PATHOBJ_.*", "RECTFX", "PRECTFX", "FLOAT.*", "STROBJ_.*",
+        ],
+        image: "win32k.sys",
     },
 ];
 
@@ -129,6 +145,8 @@ fn main() {
         for d in s.include {
             b = b.clang_arg(format!("-I{}", farm.join(d).display()));
         }
+        // our own placeholders for headers the kits do not carry (DirectDraw)
+        b = b.clang_arg(format!("-I{}", manifest.join("subsets/stubs").display()));
         for a in s.allow {
             b = b.allowlist_function(a).allowlist_type(a).allowlist_var(a);
         }

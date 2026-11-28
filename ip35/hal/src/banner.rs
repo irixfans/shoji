@@ -6,6 +6,8 @@ pub const NAME: &str = "OrigiNT HAL (IP35)";
 
 pub struct Info {
     pub bridge_id: u32,
+    /// The chip's name: XBridge or PIC.
+    pub bridge: &'static str,
     pub bridge_widget: u8,
     pub bedrock_id: u32,
     pub nasid: u8,
@@ -37,8 +39,9 @@ pub fn format(i: &Info) -> Line {
     let mut l = Line { buf: [0; 160], len: 0 };
     let _ = write!(
         l,
-        "{NAME}: Bedrock {:#010x}, XBridge {:#010x} at widget {}, nasid {}, cpu {}, Count {} Hz\n",
+        "{NAME}: Bedrock {:#010x}, {} {:#010x} at widget {}, nasid {}, cpu {}, Count {} Hz\n",
         i.bedrock_id,
+        i.bridge,
         i.bridge_id,
         i.bridge_widget,
         i.nasid,
@@ -54,7 +57,7 @@ mod tests {
 
     #[test]
     fn the_banner_names_the_bedrock_the_bridge_the_node_the_cpu_and_the_count_rate() {
-        let l = format(&Info { bridge_id: 0x2d00_2049, bridge_widget: 14, bedrock_id: 0x2c11_006c, nasid: 0, cpu: 0, count_hz: 250_000_000 });
+        let l = format(&Info { bridge_id: 0x2d00_2049, bridge: "XBridge", bridge_widget: 14, bedrock_id: 0x2c11_006c, nasid: 0, cpu: 0, count_hz: 250_000_000 });
         assert_eq!(
             core::str::from_utf8(l.bytes()).unwrap(),
             "OrigiNT HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250000000 Hz\n"

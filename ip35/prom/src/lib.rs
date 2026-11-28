@@ -11,3 +11,9 @@ pub mod hw;
 // One module per work package, named for the flash range it covers (see README.md).
 pub mod pk_a;
 pub mod pk_b;
+pub mod pk_c;
+pub mod pk_d;
+pub mod pk_e;
+pub mod pk_f;
+pub mod pk_g;
+pub mod pk_h;

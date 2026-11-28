@@ -17,6 +17,8 @@ const STATUS_NOT_SUPPORTED: i32 = 0xc000_00bbu32 as i32;
 /// `WIN2`: the bug check for a Rust panic in the HAL; parameter 2 is the line.
 const STUB_BUGCHECK: u32 = 0x5749_4e32;
 const MISMATCHED_HAL: u32 = 0x79;
+/// The CRIME ID matched no byte-order rule; parameters 1 and 2 are its low and high words.
+const CRIME_RULE_UNKNOWN: u32 = 0x5749_4e43;
 const ESUCCESS: u32 = 0;
 const EIO: u32 = 8;
 const ENOENT: u32 = 14;
@@ -102,6 +104,10 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         bug_check(MISMATCHED_HAL, 1, *prcb.add(1) as u32, 0, 0);
     }
     let mut b = Mmio;
+    let rule = match crime::rule::init(&mut b) {
+        Ok(r) => r,
+        Err(id) => bug_check(CRIME_RULE_UNKNOWN, id as u32, (id >> 32) as u32, 0, 0),
+    };
     *KeNumberTbEntries = cpu::tb_entries(b.prid());
     *KeNumberProcessIds = 256;
     let p = pcr();
@@ -120,7 +126,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
         c.write(line.as_bytes());
     }
-    for &c in line.as_bytes() {
+    for &c in line.as_bytes().iter().chain(banner::rule_line(rule).as_bytes()) {
         kd::put_byte(&mut b, c);
     }
     COUNT_RATE = if rate == 0 { clock::NOMINAL_COUNT_HZ } else { rate };

@@ -1,11 +1,11 @@
 //! VideoPort miniport for Newport graphics on the Indy, run under stock
-//! `videoprt.sys` and `framebuf.dll`. The mode, palette and pixel-push logic is
+//! `videoprt.sys` with our `newport.dll` as the display driver. The mode and palette logic is
 //! in `newport`; this crate is the NT glue: the entry points the video port
-//! calls, the register and shadow-buffer mappings, and the refresher timer.
+//! calls, the register mapping, and the private request that hands the DLL the register window.
 //!
-//! `framebuf.dll` draws into a linear buffer, which Newport does not have. The
-//! miniport presents a shadow in the memory the firmware reserved, and a DPC
-//! timer pushes the bands that changed to the screen through REX3.
+//! Newport has no host-addressable pixels, so the DLL draws through REX3 itself and the
+//! miniport only sets the mode and the palette. A client that asks for a linear frame buffer instead (Setup's text mode,
+//! the stock `framebuf.dll`) gets a shadow in the memory the firmware reserved, which a timer pushes to the screen.
 #![no_std]
 #![no_builtins]
 
@@ -16,22 +16,26 @@ use core::ptr;
 use core::slice;
 
 use mmio::Block;
-use newport::{Geometry, Newport, Refresher, HEIGHT, WIDTH};
+use newport::{Newport, HEIGHT, WIDTH};
 use newport::config::{self as newport_cfg, DisplayConfig};
-use newport::rex3;
+use newport::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
+use newport::refresh::{Geometry, Refresher};
+use newport::rex3::{self, Lanes};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 
+extern "C" {
+    fn HalDisplayString(s: *const u8);
+}
+
 
 /// The only mode: 1280x1024, 8 bits per pixel, colour index.
-const GEO: Geometry = Geometry::INDY;
 const MODE_INDEX: u32 = 0;
 /// The attached monitor's rate is the firmware's timing tables' business.
 const REFRESH_HZ: u32 = 60;
 
-/// One refresher tick and what it may do. Scanning reads the shadow uncached
-/// and pushing is one word write per pixel, so a tick stays small; the cost on
-/// hardware is not measured.
+const GEO: Geometry = Geometry::INDY;
+/// One refresher tick and what it may do: scanning reads the shadow uncached and pushing is one word write per pixel.
 const TICK_MS: i32 = 33;
 const SCAN_BANDS: u32 = 8;
 const PUSH_BANDS: u32 = 2;
@@ -69,13 +73,14 @@ pub struct DevExt {
     dpc: nk::KDPC,
     nport: MaybeUninit<Newport<Window>>,
     refresher: MaybeUninit<Refresher>,
-    /// Physical base of the shadow, mapped into the caller by MAP_VIDEO_MEMORY.
-    shadow_phys: u32,
-    /// The refresher's own mapping of the shadow, and the pool copy of what was
+    /// The register window's kernel address, for the display driver.
+    regs: *mut u8,
+    /// The shadow's physical base (0: the firmware left none), the refresher's mapping of it, and the pool copy of what was
     /// last pushed.
+    shadow_phys: u32,
     shadow: *mut u32,
     copy: *mut u32,
-    /// The refresher is armed.
+    /// The refresher is armed: a client has mapped the shadow.
     running: bool,
 }
 
@@ -140,16 +145,13 @@ unsafe extern "C" fn find_adapter(
         (&mut found as *mut Found).cast(),
     );
     let Some(dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
-    // the one mode this miniport knows, and a shadow big enough for it
-    if dc.width != WIDTH
-        || dc.height != HEIGHT
-        || dc.bits_per_pixel != 8
-        || dc.shadow_base % 4 != 0
-        || (dc.shadow_size as usize) < GEO.bytes()
-    {
+    // the one mode this miniport knows
+    if dc.width != WIDTH || dc.height != HEIGHT || dc.bits_per_pixel != 8 {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
 
+    // the shadow is optional: without one only the display driver DLL can draw
+    let has_shadow = dc.shadow_base % 4 == 0 && dc.shadow_size as usize >= GEO.bytes();
     let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
     ranges[0].RangeStart = phys(dc.rex3_base);
     ranges[0].RangeLength = rex3::WINDOW;
@@ -157,7 +159,7 @@ unsafe extern "C" fn find_adapter(
     ranges[1].RangeLength = GEO.bytes() as u32;
     ranges[0].RangeVisible = 1;
     ranges[1].RangeVisible = 1;
-    let status = vp::VideoPortVerifyAccessRanges(e, 2, ranges.as_mut_ptr());
+    let status = vp::VideoPortVerifyAccessRanges(e, if has_shadow { 2 } else { 1 }, ranges.as_mut_ptr());
     if status != vp::NO_ERROR as i32 {
         return status;
     }
@@ -170,18 +172,24 @@ unsafe extern "C" fn find_adapter(
     c.VdmPhysicalVideoMemoryLength = 0;
 
     let regs = vp::VideoPortGetDeviceBase(e, ranges[0].RangeStart, ranges[0].RangeLength, 0);
-    let shadow = vp::VideoPortGetDeviceBase(e, ranges[1].RangeStart, ranges[1].RangeLength, 0);
-    let copy = nk::ExAllocatePool(nk::_POOL_TYPE_NonPagedPool, GEO.bytes() as u32);
-    if regs.is_null() || shadow.is_null() || copy.is_null() {
+    if regs.is_null() {
         return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
     }
 
     let d = ext(e);
     d.nport = MaybeUninit::new(Newport::new(Window(regs.cast())));
     d.refresher = MaybeUninit::new(Refresher::new(GEO));
-    d.shadow_phys = dc.shadow_base;
-    d.shadow = shadow.cast();
-    d.copy = copy.cast();
+    d.regs = regs.cast();
+    if has_shadow {
+        let shadow = vp::VideoPortGetDeviceBase(e, ranges[1].RangeStart, ranges[1].RangeLength, 0);
+        let copy = nk::ExAllocatePool(nk::_POOL_TYPE_NonPagedPool, GEO.bytes() as u32);
+        if shadow.is_null() || copy.is_null() {
+            return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+        }
+        d.shadow_phys = dc.shadow_base;
+        d.shadow = shadow.cast();
+        d.copy = copy.cast();
+    }
     vp::NO_ERROR as i32
 }
 
@@ -219,8 +227,16 @@ unsafe fn disarm(d: &mut DevExt) {
     nk::KeCancelTimer(&mut d.timer);
 }
 
-/// The HAL's hand-over for a bug check: stop the refresher and put the console
-/// palette back so its text is readable. Takes no lock and waits for nothing.
+/// Run `f` with the lock held: the refresher DPC shares REX3.
+unsafe fn locked<R>(d: &mut DevExt, f: impl FnOnce(&mut DevExt) -> R) -> R {
+    let old = nk::KeAcquireSpinLockRaiseToDpc(&mut d.lock);
+    let r = f(d);
+    nk::KeReleaseSpinLock(&mut d.lock, old);
+    r
+}
+
+/// The HAL's hand-over for a bug check: stop the refresher and put the console palette back so its text is readable.
+/// Takes no lock and waits for nothing.
 unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
     let d = ext(e);
     d.running = false;
@@ -272,14 +288,6 @@ unsafe fn in_buf<'a, T>(r: &vp::VIDEO_REQUEST_PACKET) -> Option<&'a T> {
     }
 }
 
-/// Run `f` with the lock held: the refresher DPC shares REX3.
-unsafe fn locked<R>(d: &mut DevExt, f: impl FnOnce(&mut DevExt) -> R) -> R {
-    let old = nk::KeAcquireSpinLockRaiseToDpc(&mut d.lock);
-    let r = f(d);
-    nk::KeReleaseSpinLock(&mut d.lock, old);
-    r
-}
-
 unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
     let d = ext(e);
     let r = &*rp;
@@ -312,7 +320,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match in_buf::<vp::VIDEO_MODE>(r) {
             Some(m) if m.RequestedMode & !(vp::VIDEO_MODE_NO_ZERO_MEMORY | vp::VIDEO_MODE_MAP_MEM_LINEAR) == MODE_INDEX => {
                 // zeroing a megabyte of uncached memory stays outside the lock
-                if m.RequestedMode & vp::VIDEO_MODE_NO_ZERO_MEMORY == 0 {
+                if m.RequestedMode & vp::VIDEO_MODE_NO_ZERO_MEMORY == 0 && !d.shadow.is_null() {
                     vp::VideoPortZeroDeviceMemory(d.shadow.cast(), GEO.bytes() as u32);
                 }
                 locked(d, |d| set_mode(d))
@@ -325,8 +333,10 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             let _ = d.nport.assume_init_mut().restore_console_palette();
             ok
         }),
-        vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => set_colors(d, r),
+        vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => locked(d, |d| set_colors(d, r)),
+        // the refresher starts when a client takes the shadow, so a display driver that draws itself is never overdrawn
         vp::K_IOCTL_VIDEO_MAP_VIDEO_MEMORY => match (in_buf::<vp::VIDEO_MEMORY>(r), out_buf::<vp::VIDEO_MEMORY_INFORMATION>(r)) {
+            _ if d.shadow.is_null() => vp::ERROR_INVALID_FUNCTION as i32,
             (Some(req), Some(out)) => {
                 let mut len = GEO.bytes() as u32;
                 let mut in_io = 0u32;
@@ -338,6 +348,12 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
                     out.FrameBufferBase = va;
                     out.FrameBufferLength = len;
                     sb.Information = size_of::<vp::VIDEO_MEMORY_INFORMATION>() as u32;
+                    locked(d, |d| {
+                        d.refresher.assume_init_mut().invalidate();
+                        if !d.running {
+                            arm(d);
+                        }
+                    });
                 }
                 st
             }
@@ -347,7 +363,24 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => vp::VideoPortUnmapMemory(e, m.RequestedVirtualAddress, ptr::null_mut()),
             None => too_small,
         },
-        // no hardware pointer: framebuf.dll then draws a software one into the shadow
+        IOCTL_SAY => {
+            // the display driver's line for the serial console; the HAL takes the screen to print it
+            let mut line = [0u8; 128];
+            let n = (r.InputBufferLength as usize).min(line.len() - 1);
+            ptr::copy_nonoverlapping(r.InputBuffer as *const u8, line.as_mut_ptr(), n);
+            HalDisplayString(line.as_ptr());
+            ok
+        }
+        IOCTL_REGS => match out_buf::<RegsReply>(r) {
+            Some(o) => {
+                o.base = d.regs as u32;
+                o.lanes = (d.nport.assume_init_ref().rex.lanes == Lanes::Numeric) as u32;
+                sb.Information = size_of::<RegsReply>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        // none reported: newport.dll programs VC2's cursor itself, and the engine draws the pointer when it declines
         vp::K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES => match out_buf::<vp::VIDEO_POINTER_CAPABILITIES>(r) {
             Some(p) => {
                 *p = core::mem::zeroed();
@@ -356,7 +389,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             }
             None => too_small,
         },
-        // colour capabilities and the rest: framebuf.dll falls back to defaults
+        // colour capabilities and the rest: the display driver uses its defaults
         _ => vp::ERROR_INVALID_FUNCTION as i32,
     };
     1
@@ -364,14 +397,14 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
 
 /// The caller holds the lock.
 unsafe fn set_mode(d: &mut DevExt) -> vp::VP_STATUS {
-    if d.nport.assume_init_mut().set_mode().is_err() {
-        return vp::ERROR_INVALID_PARAMETER as i32;
+    match d.nport.assume_init_mut().set_mode() {
+        Ok(()) => {
+            // a mode set under a mapped shadow loses the screen, so the shadow goes up again
+            d.refresher.assume_init_mut().invalidate();
+            vp::NO_ERROR as i32
+        }
+        Err(_) => vp::ERROR_INVALID_PARAMETER as i32,
     }
-    d.refresher.assume_init_mut().invalidate();
-    if !d.running {
-        arm(d);
-    }
-    vp::NO_ERROR as i32
 }
 
 unsafe fn set_colors(d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET) -> vp::VP_STATUS {
@@ -393,10 +426,10 @@ unsafe fn set_colors(d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET) -> vp::VP_STA
         let e = base.add(head + 4 * i);
         [e.read(), e.add(1).read(), e.add(2).read()]
     });
-    locked(d, |d| match d.nport.assume_init_mut().load_palette(first as u16, rgb) {
+    match d.nport.assume_init_mut().load_palette(first as u16, rgb) {
         Ok(()) => vp::NO_ERROR as i32,
         Err(_) => vp::ERROR_INVALID_PARAMETER as i32,
-    })
+    }
 }
 
 #[no_mangle]
@@ -438,14 +471,14 @@ const _: () = {
     assert!(size_of::<vp::STATUS_BLOCK>() == 8);
     assert!(size_of::<vp::VIDEO_ACCESS_RANGE>() == 16);
     assert!(size_of::<vp::VIDEO_MEMORY_INFORMATION>() == 16);
-    assert!(size_of::<vp::VIDEO_NUM_MODES>() == 8);
-    assert!(size_of::<vp::VIDEO_CLUT>() == 8);
-    assert!(offset_of!(vp::VIDEO_CLUT, LookupTable) == 4);
-    assert!(size_of::<vp::VIDEO_POINTER_CAPABILITIES>() == 20);
     assert!(size_of::<vp::VIDEO_MEMORY>() == 4);
     assert!(size_of::<nk::KDPC>() == 32);
     assert!(size_of::<nk::KTIMER>() == 40);
     assert!(size_of::<nk::KSPIN_LOCK>() == 4);
+    assert!(size_of::<vp::VIDEO_NUM_MODES>() == 8);
+    assert!(size_of::<vp::VIDEO_CLUT>() == 8);
+    assert!(offset_of!(vp::VIDEO_CLUT, LookupTable) == 4);
+    assert!(size_of::<vp::VIDEO_POINTER_CAPABILITIES>() == 20);
     // the resource list layout `newport_cfg` reads
     assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == newport::config::DESC);
     assert!(offset_of!(nk::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == newport::config::HEADER);

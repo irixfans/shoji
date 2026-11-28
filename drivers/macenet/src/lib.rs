@@ -242,6 +242,22 @@ fn high(p: nd::NDIS_PHYSICAL_ADDRESS) -> u32 {
     unsafe { (p.QuadPart >> 32) as u32 }
 }
 
+/// Reads the CRIME ID through a short-lived mapping to choose the byte-order rule this image follows.
+unsafe fn detect_byte_order(handle: nd::NDIS_HANDLE) -> bool {
+    let mut crime_va: *mut c_void = ptr::null_mut();
+    if nd::NdisMMapIoSpace(&mut crime_va, handle, phys(crime::BASE as u32), MAP_LEN) != OK {
+        dbg(NAME, "cannot map CRIME");
+        return false;
+    }
+    let rule = crime::rule::init_at(&mut Mapped { base: crime_va.cast() }, 0);
+    nd::NdisMUnmapIoSpace(handle, crime_va, MAP_LEN);
+    if let Err(id) = rule {
+        dbg_hex(NAME, "CRIME ID matches no byte-order rule, high word ", Some((id >> 32) as u32));
+        dbg_hex(NAME, "CRIME ID matches no byte-order rule, low word ", Some(id as u32));
+    }
+    rule.is_ok()
+}
+
 unsafe extern "C" fn mp_initialize(
     _open_error: nd::PNDIS_STATUS,
     selected: nd::PUINT,
@@ -263,6 +279,9 @@ unsafe extern "C" fn mp_initialize(
         dbg(NAME, "no NetworkAddress in the registry");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
+    if !detect_byte_order(handle) {
+        return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
+    }
     let mut regs: *mut c_void = ptr::null_mut();
     if nd::NdisMMapIoSpace(&mut regs, handle, phys(mace_eth::BASE as u32), MAP_LEN) != OK {
         dbg(NAME, "cannot map the MAC");

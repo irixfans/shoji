@@ -1,0 +1,31 @@
+# Flash the packed IP27 PROM image leaves as it is (ip27pack.py): the streams go around it.
+# Data: ranges the PROM reads as data (loads, not instruction fetch) between reset and the CPU PROM's last
+# console line, through the boot window, each 8-byte block widened by 64 bytes either side and merged.
+# Measured on the hybrid (shoji main d65e71f6 plus the slice 6 carry) with a counter in the trace plugin on
+# QEMU's origin200; reads of the copy's source through the node window are not in it.
+# Code: the overflow piece of the main routine (0x58c3c) that runs before the copy; the packed layout must
+# not touch it (it is the only pre-copy code between 0x5b000 and the copy's end).
+0x5e4d0 0x5e558
+0x5e900 0x5e988
+0x5ed00 0x5eda8
+0x5ee60 0x5ef18
+0x5f258 0x5f2f0
+0x5f310 0x5f3c0
+0x5f570 0x5f620
+0x65ac8 0x65b98
+0x6ae18 0x6aed0
+0x6b250 0x6b2e0
+0x6c520 0x6c698
+0x70e90 0x70f30
+0x70fa0 0x71150
+0x725d8 0x726c0
+0x72c80 0x72d08
+0x74af0 0x74c30
+0x74c88 0x74e20
+0x74ed8 0x75754
+0xcbcd8 0xcbd70
+0xd1e60 0xd1ee8
+0xd95e0 0xd97a0
+0xdd000 0xdd170
+0xdd5f8 0xdd960
+0xdd968 0xdddf8

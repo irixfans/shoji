@@ -3,17 +3,32 @@
 version = 4
 
 [[package]]
+name = "bedrock"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "bridge"
 version = "0.0.0"
 dependencies = [
  "hub",
  "mips-cpu",
  "mmio",
+ "pic",
 ]
 
 [[package]]
 name = "chainload"
 version = "0.0.0"
+
+[[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "hal-display"
@@ -28,6 +43,13 @@ dependencies = [
 
 [[package]]
 name = "hub"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "ioc4"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -55,6 +77,7 @@ dependencies = [
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
 ]
@@ -71,13 +94,23 @@ dependencies = [
  "chainload",
  "hpc3",
  "hub",
+ "ioc4",
  "m48t35",
  "mmio",
  "newport",
  "ntarc",
+ "pic",
  "qlogic-isp",
  "rad4",
  "wd33c93",
+]
+
+[[package]]
+name = "pic"
+version = "0.0.0"
+dependencies = [
+ "bedrock",
+ "mmio",
 ]
 
 [[package]]

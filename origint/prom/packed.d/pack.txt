@@ -1,0 +1,4 @@
+# Only for runs of a packed image (ip27pack.py): `cat divergences.d/*.txt packed.d/*.txt`.
+# SGI's copy of the image to RAM (0x5668) and the unpacker that replaces it each read the flash their own way.
+skip 0x1fc05668 0x1fc056e0 SGI's copy loop; the packed image jumps to the unpacker instead
+skipours 0x1fc5b200 0x1fc5d000 the unpacker: code from 0x5b200 (5,208 bytes), the streams after it; nothing else runs there

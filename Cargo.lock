@@ -12,6 +12,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "bindgen"
 version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -44,6 +51,7 @@ dependencies = [
  "hub",
  "mips-cpu",
  "mmio",
+ "pic",
 ]
 
 [[package]]
@@ -62,6 +70,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "chainload"
+version = "0.0.0"
+
+[[package]]
 name = "clang-sys"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -76,11 +88,25 @@ dependencies = [
 name = "crime"
 version = "0.0.0"
 dependencies = [
+ "crime-defs",
+ "gbe",
+ "gdi-core",
  "mmio",
 ]
 
 [[package]]
+name = "crime-defs"
+version = "0.0.0"
+
+[[package]]
 name = "ds1386"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "ds1687"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -104,6 +130,23 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "gbe"
 version = "0.0.0"
+dependencies = [
+ "crime-defs",
+ "hal-display",
+ "mmio",
+]
+
+[[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "nt-bindings",
+]
+
+[[package]]
+name = "gl-core"
+version = "0.0.0"
 
 [[package]]
 name = "glob"
@@ -114,6 +157,17 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "hal-common"
 version = "0.0.0"
+
+[[package]]
+name = "hal-display"
+version = "0.0.0"
+
+[[package]]
+name = "heart"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "hpc3"
@@ -138,6 +192,21 @@ dependencies = [
 
 [[package]]
 name = "ioc3"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "ioc3-eth"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
+name = "ioc4"
 version = "0.0.0"
 dependencies = [
  "mmio",
@@ -206,6 +275,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mace-eth"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
 name = "mc"
 version = "0.0.0"
 dependencies = [
@@ -236,11 +314,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndis-eth"
+version = "0.0.0"
+
+[[package]]
 name = "newport"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
+ "hal-display",
  "mmio",
 ]
+
+[[package]]
+name = "nodeflash"
+version = "0.0.0"
 
 [[package]]
 name = "nom"
@@ -268,6 +356,23 @@ name = "ntarc"
 version = "0.0.0"
 
 [[package]]
+name = "ohci"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "usb",
+ "usbhid",
+]
+
+[[package]]
+name = "pic"
+version = "0.0.0"
+dependencies = [
+ "bedrock",
+ "mmio",
+]
+
+[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -291,12 +396,24 @@ name = "ps2"
 version = "0.0.0"
 
 [[package]]
+name = "qlogic-isp"
+version = "0.0.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "rad4"
+version = "0.0.0"
+dependencies = [
+ "hal-display",
+ "mmio",
 ]
 
 [[package]]
@@ -340,6 +457,7 @@ version = "0.0.0"
 dependencies = [
  "hpc3",
  "mmio",
+ "ndis-eth",
 ]
 
 [[package]]
@@ -364,6 +482,17 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "usb"
+version = "0.0.0"
+
+[[package]]
+name = "usbhid"
+version = "0.0.0"
+dependencies = [
+ "usb",
+]
 
 [[package]]
 name = "wd33c93"

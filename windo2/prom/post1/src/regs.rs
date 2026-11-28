@@ -53,8 +53,12 @@ pub const PAGE_MASK_16M: u32 = 0x01ff_e000;
 
 /// Where the diagnostic runs and the flash range it is copied from.
 pub const DIAG_RAM: u32 = 0xa000_4000;
-pub const DIAG_FLASH: u32 = 0xbfc0_6fd0;
-pub const DIAG_FLASH_END: u32 = 0xbfc0_9120;
+pub const FLASH_SHIFT: u32 = match u32::from_str_radix(env!("FLASH_SHIFT"), 10) {
+    Ok(v) => v,
+    Err(_) => panic!("FLASH_SHIFT is not a number"),
+};
+pub const DIAG_FLASH: u32 = 0xbfc0_6fd0 + FLASH_SHIFT;
+pub const DIAG_FLASH_END: u32 = 0xbfc0_9120 + FLASH_SHIFT;
 /// The copy stub is written through the uncached alias and run cached.
 pub const STUB_RAM: u32 = 0xa001_0000;
 pub const STUB_RUN: u32 = 0x8001_0000;

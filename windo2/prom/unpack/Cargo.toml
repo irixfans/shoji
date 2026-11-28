@@ -1,0 +1,11 @@
+[package]
+name = "unpack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "LZMA unpacker of the O2 dual-order PROM image: stage two of the firmware segment, in either byte order"
+
+[[bin]]
+name = "unpack"
+path = "src/main.rs"
+test = false

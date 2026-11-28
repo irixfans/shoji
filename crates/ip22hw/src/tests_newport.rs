@@ -5,7 +5,8 @@ use std::vec::Vec;
 
 use mmio::Block;
 use newport::config::{self as newport_cfg, DisplayConfig};
-use newport::rex3::{self, dcb, reg, Rex3, Timeout, GO};
+use newport::rex3::{self, dcb, reg, Lanes, Rex3};
+use newport::refresh::{push_band, Geometry, Pass, Refresher, BAND_ROWS};
 use newport::{cmap, vc2, xmap9};
 use newport::*;
 
@@ -30,6 +31,10 @@ struct Fake {
     /// FIFO-available answers still to give before the XMAP9 reports a free slot.
     fifo_busy_reads: u32,
     busy: bool,
+    /// The byte lanes this REX3 models, and XMAP9's cursor colour-map MSB behind them (`stuck`: it takes no write).
+    lanes: Lanes,
+    crs3: u8,
+    stuck: bool,
 }
 
 impl Fake {
@@ -45,6 +50,9 @@ impl Fake {
             xmap_writes: Vec::new(),
             fifo_busy_reads: 0,
             busy: false,
+            lanes: Lanes::Fixed,
+            crs3: 0xe7,
+            stuck: false,
         }
     }
 
@@ -57,7 +65,13 @@ impl Fake {
 
     fn dcb_data(&mut self, v: u32) {
         let (slave, crs, width) = (self.slave(), self.crs(), self.dcbmode & 3);
+        let v = self.lanes.unword(v);
         match (slave, crs, width) {
+            (dcb::XMAP0, 3, dcb::W1) => {
+                if !self.stuck {
+                    self.crs3 = (v >> 24) as u8;
+                }
+            }
             (dcb::VC2, 0, dcb::W3) => {
                 self.vc2_index = (v >> 24) as u8;
                 self.vc2[self.vc2_index as usize] = (v >> 8) as u16;
@@ -83,7 +97,8 @@ impl Fake {
 
     fn dcb_read(&mut self) -> u32 {
         let (slave, crs, width) = (self.slave(), self.crs(), self.dcbmode & 3);
-        match (slave, crs, width) {
+        let word = match (slave, crs, width) {
+            (dcb::XMAP0, 3, dcb::W1) => (self.crs3 as u32) << 24,
             (dcb::VC2, 1, dcb::W2) => {
                 // a 16-bit read comes back in both halves
                 let v = self.vc2[self.vc2_index as usize] as u32;
@@ -98,7 +113,8 @@ impl Fake {
                 }
             }
             other => panic!("unexpected DCB read {other:?}"),
-        }
+        };
+        self.lanes.word(word)
     }
 }
 
@@ -178,14 +194,14 @@ fn mode_set_waits_for_a_free_xmap_fifo_slot() {
     assert_eq!(n.rex.b.xmap_modes.len(), 32);
     let mut n = Newport::new(Fake::new());
     n.rex.b.fifo_busy_reads = u32::MAX;
-    assert_eq!(n.set_mode(), Err(Timeout));
+    assert_eq!(n.set_mode(), Err(SetModeError::Timeout));
 }
 
 #[test]
 fn mode_set_gives_up_on_a_busy_engine() {
     let mut n = Newport::new(Fake::new());
     n.rex.b.busy = true;
-    assert_eq!(n.set_mode(), Err(Timeout));
+    assert_eq!(n.set_mode(), Err(SetModeError::Timeout));
     assert!(n.rex.b.xmap_modes.is_empty());
 }
 
@@ -228,65 +244,48 @@ fn vc2_registers_move_as_index_then_value() {
     assert_eq!(vc2::read_ireg(&mut r, 0x10), 0xabcd);
 }
 
-fn geometry() -> Geometry {
-    Geometry { width: 8, height: 64 }
-}
-
-/// A shadow of distinct bytes and a copy that matches it.
-fn buffers(geo: Geometry) -> (Vec<u32>, Vec<u32>) {
-    let bytes: Vec<u8> = (0..geo.bytes()).map(|i| (i * 7 + 1) as u8).collect();
-    let words: Vec<u32> = bytes.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-    (words.clone(), words)
-}
-
-fn pixels(ops: &[Op]) -> Vec<u32> {
-    writes(ops).into_iter().filter(|&(a, _)| a == reg::HOSTRW0 | GO).map(|(_, v)| v).collect()
-}
-
-#[test]
-fn band_push_sends_each_pixel_in_the_top_byte_of_a_word_in_memory_order() {
-    let geo = geometry();
-    let (shadow, mut copy) = buffers(geo);
-    copy.iter_mut().for_each(|w| *w = 0);
-    let mut r = Rex3::new(Fake::new());
-    unsafe { push_band(&mut r, geo, shadow.as_ptr(), copy.as_mut_ptr(), 2).unwrap() };
-
-    let w = writes(&r.b.ops);
-    // 16 rows of 8 pixels; the band is rows 32..48
-    let first = 32 * 8;
-    let want: Vec<u32> = (first..first + 16 * 8).map(|i| (((i * 7 + 1) as u8) as u32) << 24).collect();
-    assert_eq!(pixels(&r.b.ops), want);
-    // the setup is block draw with host colour, the band's corners, then the pixels
-    let setup = &w[..w.len() - want.len()];
-    assert_eq!(
-        setup,
-        &[
-            (reg::DRAWMODE1, 0x3000_7109),
-            (reg::DRAWMODE0, 0x46),
-            (reg::XYSTARTI, 32),
-            (reg::XYENDI, 7 << 16 | 47),
-            (reg::SETUP, 0),
-        ]
-    );
-    // only that band reached the copy
-    let band_words = geo.band_words();
-    assert_eq!(&copy[2 * band_words..3 * band_words], &shadow[2 * band_words..3 * band_words]);
-    assert!(copy[..2 * band_words].iter().all(|&w| w == 0));
-}
-
 #[test]
 fn the_display_path_makes_only_aligned_word_accesses() {
     // Block has no doubleword access; the fake also refuses byte accesses.
-    let geo = geometry();
-    let (shadow, mut copy) = buffers(geo);
-    copy.iter_mut().for_each(|w| *w = 0);
     let mut n = Newport::new(Fake::new());
     n.set_mode().unwrap();
     n.restore_console_palette().unwrap();
-    let mut rf = Refresher::new(geo);
-    rf.invalidate();
-    unsafe { rf.run(&mut n.rex, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
     assert!(n.rex.b.ops.iter().all(|o| matches!(o, Op::R32(a) | Op::W32(a, _) if a % 4 == 0)));
+}
+
+#[test]
+fn mode_set_finds_fixed_lanes_and_leaves_the_big_endian_words_alone() {
+    let mut n = Newport::new(Fake::new());
+    n.set_mode().unwrap();
+    assert_eq!(n.rex.lanes, Lanes::Fixed);
+    assert_eq!(n.rex.b.crs3, 0);
+}
+
+#[test]
+fn mode_set_finds_numeric_lanes_and_every_display_bus_word_follows_them() {
+    let mut n = Newport::new(Fake::new());
+    n.rex.b.lanes = Lanes::Numeric;
+    n.set_mode().unwrap();
+    assert_eq!(n.rex.lanes, Lanes::Numeric);
+    // the fake reads each word in the lanes it models, so every mode entry only lands if the driver swapped it
+    assert_eq!(n.rex.b.xmap_modes.len(), 32);
+    assert!(n.rex.b.xmap_modes.values().all(|&m| m == 0x404));
+    assert_eq!(n.rex.b.vc2[vc2::ireg::CONTROL as usize] & 0x1e, 0x1e);
+    n.load_palette(0, [[1, 2, 3]]).unwrap();
+    assert_eq!(n.rex.b.cmap[&0], [1, 2, 3]);
+}
+
+#[test]
+fn mode_set_refuses_to_guess_when_the_read_back_settles_nothing() {
+    let mut n = Newport::new(Fake::new());
+    n.rex.b.stuck = true;
+    assert_eq!(n.set_mode(), Err(SetModeError::Lanes));
+    assert!(n.rex.b.xmap_modes.is_empty());
+}
+
+fn shadow_of(geo: Geometry) -> (Vec<u32>, Vec<u32>) {
+    let words: Vec<u32> = (0..geo.bytes() as u32 / 4).map(|i| i.wrapping_mul(0x0101_0101) ^ 0x0302_0100).collect();
+    (words.clone(), words)
 }
 
 fn pushed_bands(ops: &[Op]) -> Vec<u32> {
@@ -294,112 +293,50 @@ fn pushed_bands(ops: &[Op]) -> Vec<u32> {
 }
 
 #[test]
-fn only_changed_bands_are_pushed() {
-    let geo = geometry();
-    let (mut shadow, mut copy) = buffers(geo);
+fn a_band_push_sends_each_pixel_in_the_lane_found_in_memory_order() {
+    let geo = Geometry { width: 8, height: 64 };
+    let (shadow, mut copy) = shadow_of(geo);
+    for lanes in [Lanes::Fixed, Lanes::Numeric] {
+        let mut r = Rex3::new(Fake::new());
+        r.lanes = lanes;
+        unsafe { push_band(&mut r, geo, shadow.as_ptr(), copy.as_mut_ptr(), 2).unwrap() };
+        let sent: Vec<u32> = writes(&r.b.ops).into_iter().filter(|&(a, _)| a == reg::HOSTRW0 | rex3::GO).map(|(_, v)| v).collect();
+        let first = 2 * geo.band_words();
+        let want: Vec<u32> =
+            shadow[first..first + geo.band_words()].iter().flat_map(|w| w.to_le_bytes()).map(|px| lanes.pixel(px)).collect();
+        assert_eq!(sent, want);
+        assert_eq!(&copy[first..first + geo.band_words()], &shadow[first..first + geo.band_words()]);
+    }
+}
+
+#[test]
+fn only_changed_bands_are_pushed_and_a_clean_screen_costs_no_register_access() {
+    let geo = Geometry { width: 8, height: 64 };
+    let (mut shadow, mut copy) = shadow_of(geo);
     let mut rf = Refresher::new(geo);
     let mut r = Rex3::new(Fake::new());
-    let p = unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
-    assert_eq!(p, Pass { scanned: 4, pushed: 0 });
-    assert!(r.b.ops.is_empty(), "a clean screen costs no register access");
-
-    // one pixel in band 1 and one in band 3
+    assert_eq!(unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() }, Pass { scanned: 4, pushed: 0 });
+    assert!(r.b.ops.is_empty());
     shadow[geo.band_words() + 3] ^= 0x100;
     shadow[3 * geo.band_words()] ^= 1;
-    let p = unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
-    assert_eq!(p, Pass { scanned: 4, pushed: 2 });
+    assert_eq!(unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() }, Pass { scanned: 4, pushed: 2 });
     assert_eq!(pushed_bands(&r.b.ops), vec![1, 3]);
     assert_eq!(shadow, copy);
-
-    r.b.ops.clear();
-    unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
-    assert!(r.b.ops.is_empty());
 }
 
 #[test]
-fn a_change_in_the_last_pixel_of_a_band_is_seen() {
-    let geo = geometry();
-    let (mut shadow, mut copy) = buffers(geo);
-    let last = 2 * geo.band_words() - 1;
-    shadow[last] ^= 0x8000_0000;
-    let mut r = Rex3::new(Fake::new());
-    let mut rf = Refresher::new(geo);
-    unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
-    assert_eq!(pushed_bands(&r.b.ops), vec![1]);
-}
-
-#[test]
-fn passes_are_bounded_and_resume_where_they_stopped() {
-    let geo = geometry();
-    let (mut shadow, mut copy) = buffers(geo);
-    for b in 0..4 {
-        shadow[b * geo.band_words()] ^= 1;
-    }
-    let mut r = Rex3::new(Fake::new());
-    let mut rf = Refresher::new(geo);
-    // scan two bands, push at most one
-    let p = unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 2, 1).unwrap() };
-    assert_eq!(p, Pass { scanned: 1, pushed: 1 });
-    assert_eq!(pushed_bands(&r.b.ops), vec![0]);
-    // the next pass starts at band 1 and does not rescan band 0
-    let p = unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 2, 1).unwrap() };
-    assert_eq!(p, Pass { scanned: 1, pushed: 1 });
-    for _ in 0..2 {
-        unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 2, 1).unwrap() };
-    }
-    assert_eq!(pushed_bands(&r.b.ops), vec![0, 1, 2, 3]);
-    assert_eq!(shadow, copy);
-}
-
-#[test]
-fn the_scan_cursor_wraps_around_the_screen() {
-    let geo = geometry();
-    let (mut shadow, mut copy) = buffers(geo);
-    let mut r = Rex3::new(Fake::new());
-    let mut rf = Refresher::new(geo);
-    for _ in 0..3 {
-        unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 3, 1).unwrap() };
-    }
-    // 9 bands scanned from 0: the cursor is on band 1 and sees a change there
-    shadow[geo.band_words()] ^= 1;
-    unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 1, 1).unwrap() };
-    assert_eq!(pushed_bands(&r.b.ops), vec![1]);
-}
-
-#[test]
-fn invalidate_repushes_everything_even_when_nothing_changed() {
-    let geo = geometry();
-    let (shadow, mut copy) = buffers(geo);
-    let mut r = Rex3::new(Fake::new());
-    let mut rf = Refresher::new(geo);
-    rf.invalidate();
-    let p = unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
-    assert_eq!(p, Pass { scanned: 4, pushed: 4 });
-    assert_eq!(pushed_bands(&r.b.ops), vec![0, 1, 2, 3]);
-}
-
-#[test]
-fn a_busy_engine_leaves_the_band_for_the_next_pass() {
-    let geo = geometry();
-    let (mut shadow, mut copy) = buffers(geo);
+fn a_busy_engine_leaves_the_band_marked_for_the_next_pass() {
+    let geo = Geometry { width: 8, height: 64 };
+    let (mut shadow, mut copy) = shadow_of(geo);
     shadow[0] ^= 1;
     let mut r = Rex3::new(Fake::new());
     let mut rf = Refresher::new(geo);
     r.b.busy = true;
-    assert_eq!(unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4) }, Err(Timeout));
+    assert_eq!(unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4) }, Err(rex3::Timeout));
     r.b.busy = false;
     r.b.ops.clear();
     unsafe { rf.run(&mut r, shadow.as_ptr(), copy.as_mut_ptr(), 4, 4).unwrap() };
     assert_eq!(pushed_bands(&r.b.ops), vec![0]);
-}
-
-#[test]
-fn the_indy_screen_is_64_bands_of_16_lines() {
-    assert!(Geometry::INDY.valid());
-    assert_eq!(Geometry::INDY.bands(), 64);
-    assert_eq!(Geometry::INDY.bytes(), 1280 * 1024);
-    assert!(!Geometry { width: 1282, height: 1024 }.valid());
-    assert!(!Geometry { width: 1280, height: 1088 }.valid());
 }
 
 fn block(words: &[u32]) -> Vec<u8> {

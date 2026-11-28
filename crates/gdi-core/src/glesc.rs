@@ -1,0 +1,221 @@
+//! The OpenGL side of a display driver: the one pixel format, the escapes `opengl32` and an ICD use, and the surface the
+//! ICD's pixels land on until `DrvSwapBuffers` puts them on the screen. The wire form is in [`wire`] and is plain data,
+//! so the host tests cover it; the win32k glue that calls it is in [`crate::nt`].
+//!
+//! Sources: Microsoft's *OpenGL Installable Client Driver Reference Guide* (`OPENGL_GETINFO`, `OPENGL_CMD`, the pixel
+//! format and swap entry points; established) and the 2026-11-27 loader probe in the graphics notebook (the order
+//! `opengl32` calls them in; observed). The sub-escapes are ours.
+
+/// What an ICD sends: `ExtEscape(hdc, OPENGL_CMD, ...)` with this header, then the sub-escape's words.
+pub mod wire {
+    pub const OPENGL_CMD: u32 = 0x1100;
+    pub const OPENGL_GETINFO: u32 = 0x1101;
+    /// Header: sub-escape, flags, then two pointers win32k fills in (the window and the translation object).
+    pub const HEADER: usize = 16;
+    /// x, y, w, h: size the surface to the window at that screen position.
+    pub const SURFACE: u32 = 0x40;
+    /// first row, row count, then that many rows of `w` pixels, top row first; a pixel is red, green, blue, alpha bytes.
+    pub const PIXELS: u32 = 0x41;
+    /// Largest surface, in pixels.
+    pub const MAX_PIXELS: u32 = 1 << 20;
+
+    pub fn word(b: &[u8], i: usize) -> Option<u32> {
+        b.get(i * 4..i * 4 + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+    }
+}
+
+pub const PFD_DOUBLEBUFFER: u32 = 1;
+pub const PFD_DRAW_TO_WINDOW: u32 = 4;
+pub const PFD_SUPPORT_OPENGL: u32 = 0x20;
+
+/// The only pixel format: double-buffered RGBA 8888 with a 24-bit depth buffer. A device format (neither generic bit set),
+/// so `opengl32` hands its calls to the ICD.
+pub fn describe(out: &mut [u8]) -> bool {
+    if out.len() < 40 {
+        return false;
+    }
+    out[..40].fill(0);
+    out[0..2].copy_from_slice(&40u16.to_le_bytes());
+    out[2..4].copy_from_slice(&1u16.to_le_bytes());
+    out[4..8].copy_from_slice(&(PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER).to_le_bytes());
+    // type RGBA, 24 colour bits, 8 each at shifts 0, 8, 16, alpha 8 at 24, no accumulation, 24 depth, no stencil
+    out[9] = 24;
+    out[10..18].copy_from_slice(&[8, 0, 8, 8, 8, 16, 8, 24]);
+    out[23] = 24;
+    true
+}
+
+/// Where the surface's pixels live: the kernel's pool in a driver, a `Vec` in a test. Never freed by the surface.
+pub trait Storage {
+    /// Pixel memory for exactly `n` pixels, replacing what was there; None when it cannot be had.
+    fn resize(&mut self, n: usize) -> Option<&mut [u32]>;
+    fn pixels(&mut self) -> &mut [u32];
+}
+
+/// The surface and what has been done to it.
+#[derive(Default)]
+pub struct Surface {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub commands: u32,
+    pub rows: u32,
+    pub presents: u32,
+}
+
+impl Surface {
+    /// Handles one `OPENGL_CMD` payload (after the header). False: not understood or out of range.
+    pub fn command(&mut self, mem: &mut dyn Storage, sub: u32, p: &[u8]) -> bool {
+        self.commands += 1;
+        match sub {
+            wire::SURFACE => {
+                let (Some(x), Some(y), Some(w), Some(h)) = (wire::word(p, 0), wire::word(p, 1), wire::word(p, 2), wire::word(p, 3)) else { return false };
+                if w == 0 || h == 0 || w as u64 * h as u64 > wire::MAX_PIXELS as u64 {
+                    return false;
+                }
+                if (w, h) != (self.w, self.h) {
+                    self.w = 0;
+                    self.h = 0;
+                    match mem.resize((w * h) as usize) {
+                        Some(px) => px.fill(0),
+                        None => return false,
+                    }
+                    self.w = w;
+                    self.h = h;
+                }
+                self.x = x as i32;
+                self.y = y as i32;
+                true
+            }
+            wire::PIXELS => {
+                let (Some(first), Some(n)) = (wire::word(p, 0), wire::word(p, 1)) else { return false };
+                let words = (n as usize).checked_mul(self.w as usize);
+                match words {
+                    Some(words) if first as u64 + n as u64 <= self.h as u64 && p.len() >= 8 + words * 4 => {
+                        for (i, d) in mem.pixels()[first as usize * self.w as usize..][..words].iter_mut().enumerate() {
+                            *d = wire::word(p, 2 + i).unwrap_or(0);
+                        }
+                        self.rows += n;
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+}
+
+/// How one screen format takes a pixel: a palette of 256 colours, or three bit masks.
+pub enum Format<'a> {
+    Palette(&'a [[u8; 3]; 256]),
+    Masks { r: u32, g: u32, b: u32, bytes: usize },
+}
+
+/// The palette entry nearest each point of the 3-3-2 colour cube (red in the low three bits).
+pub fn cube_lut(pal: &[[u8; 3]; 256]) -> [u8; 256] {
+    let mut lut = [0u8; 256];
+    for (i, o) in lut.iter_mut().enumerate() {
+        let c = [(i as i32 & 7) * 255 / 7, (i as i32 >> 3 & 7) * 255 / 7, (i as i32 >> 6) * 85];
+        let mut best = (i32::MAX, 0);
+        for (k, e) in pal.iter().enumerate() {
+            let d: i32 = (0..3).map(|j| (c[j] - e[j] as i32) * (c[j] - e[j] as i32)).sum();
+            if d < best.0 {
+                best = (d, k);
+            }
+        }
+        *o = best.1 as u8;
+    }
+    lut
+}
+
+fn field(v: u32, mask: u32) -> u32 {
+    if mask == 0 {
+        return 0;
+    }
+    let (shift, bits) = (mask.trailing_zeros(), mask.count_ones());
+    (v >> (8 - bits.min(8))) << shift
+}
+
+/// One row of surface pixels in the screen's format, written to `out`, which holds exactly `src.len()` screen pixels.
+pub fn convert_row(src: &[u32], f: &Format, lut: Option<&[u8; 256]>, out: &mut [u8]) {
+    let bytes = match f {
+        Format::Palette(_) => 1,
+        Format::Masks { bytes, .. } => *bytes,
+    };
+    for (&p, o) in src.iter().zip(out.chunks_exact_mut(bytes)) {
+        let (r, g, b) = (p & 255, p >> 8 & 255, p >> 16 & 255);
+        match f {
+            Format::Palette(_) => o[0] = lut.map_or(0, |l| l[(r >> 5 | (g >> 5) << 3 | (b >> 6) << 6) as usize]),
+            Format::Masks { r: mr, g: mg, b: mb, bytes } => o.copy_from_slice(&(field(r, *mr) | field(g, *mg) | field(b, *mb)).to_le_bytes()[..*bytes]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec::Vec;
+
+    #[test]
+    fn the_pixel_format_is_a_double_buffered_device_format() {
+        let mut b = [0xAAu8; 40];
+        assert!(describe(&mut b));
+        assert_eq!(u32::from_le_bytes([b[4], b[5], b[6], b[7]]), 0x25);
+        assert_eq!((b[8], b[9], b[23], b[24]), (0, 24, 24, 0));
+        assert!(!describe(&mut [0u8; 39]));
+    }
+
+    fn payload(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    struct Mem(Vec<u32>);
+    impl Storage for Mem {
+        fn resize(&mut self, n: usize) -> Option<&mut [u32]> {
+            self.0 = alloc::vec![7; n];
+            Some(&mut self.0)
+        }
+        fn pixels(&mut self) -> &mut [u32] {
+            &mut self.0
+        }
+    }
+
+    #[test]
+    fn rows_land_where_the_header_says_and_nowhere_else() {
+        let (mut s, mut m) = (Surface::default(), Mem(Vec::new()));
+        assert!(!s.command(&mut m, wire::PIXELS, &payload(&[0, 1, 1, 2])), "no surface yet");
+        assert!(s.command(&mut m, wire::SURFACE, &payload(&[10, 20, 2, 3])));
+        assert_eq!((s.x, s.y, m.0.len(), m.0[0]), (10, 20, 6, 0), "a new surface is cleared");
+        assert!(s.command(&mut m, wire::PIXELS, &payload(&[1, 2, 7, 8, 9, 10])));
+        assert_eq!(m.0, [0, 0, 7, 8, 9, 10]);
+        assert!(s.command(&mut m, wire::SURFACE, &payload(&[11, 21, 2, 3])), "moved, same size: pixels kept");
+        assert_eq!((s.x, m.0[2]), (11, 7));
+        assert!(!s.command(&mut m, wire::PIXELS, &payload(&[2, 2, 1, 1, 1, 1])), "rows 2 and 3 are outside");
+        assert!(!s.command(&mut m, wire::PIXELS, &payload(&[0, 1, 1])), "short");
+        assert!(!s.command(&mut m, wire::SURFACE, &payload(&[0, 0, 0, 5])));
+        assert!(!s.command(&mut m, wire::SURFACE, &payload(&[0, 0, 70000, 70000])));
+        assert!(!s.command(&mut m, 0x99, &[]));
+    }
+
+    #[test]
+    fn rgba_converts_to_masks_and_to_the_nearest_palette_entry() {
+        let mut out = [0u8; 4];
+        let px = [0xff30_2010u32];
+        convert_row(&px, &Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 }, None, &mut out);
+        assert_eq!(out, [0x10, 0x20, 0x30, 0]);
+        let mut out2 = [0u8; 2];
+        convert_row(&px, &Format::Masks { r: 0xf800, g: 0x7e0, b: 0x1f, bytes: 2 }, None, &mut out2);
+        assert_eq!(out2, (0x30u32 >> 3 | (0x20 >> 2) << 5 | (0x10 >> 3) << 11).to_le_bytes()[..2]);
+        let mut pal = [[0u8; 3]; 256];
+        pal[9] = [255, 0, 0];
+        pal[200] = [0, 0, 250];
+        let lut = cube_lut(&pal);
+        assert_eq!(lut[7], 9);
+        assert_eq!(lut[3 << 6], 200);
+        let mut o = [0u8; 1];
+        convert_row(&[0xff00_00ff], &Format::Palette(&pal), Some(&lut), &mut o);
+        assert_eq!(o, [9]);
+    }
+}

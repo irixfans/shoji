@@ -12,6 +12,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "bindgen"
 version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -44,6 +51,7 @@ dependencies = [
  "hub",
  "mips-cpu",
  "mmio",
+ "pic",
 ]
 
 [[package]]
@@ -199,6 +207,14 @@ name = "nt-bindings"
 version = "0.0.0"
 dependencies = [
  "bindgen",
+]
+
+[[package]]
+name = "pic"
+version = "0.0.0"
+dependencies = [
+ "bedrock",
+ "mmio",
 ]
 
 [[package]]

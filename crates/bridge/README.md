@@ -5,6 +5,7 @@ The Origin Bridge, XIO to PCI: its registers, the PCI device windows, configurat
 **Hardware.** The Bridge on the Origin 200 node board, at widget 8, with the Origin 200's cards in its device slots (among them the IOC3 and the ISP1040). The Origin 2000's XIO PCI carrier would take a second Bridge; that is not run. The HAL banner reads Bridge `0x4c00206d` on QEMU's Origin 200 model (model-reported; revision not established).
 
 **Unsure.**
+- A PIC head (`Slots.head`, `Windows::pic`) goes through the `pic` crate; its facts and unknowns are in that README. Big BARs are not supported on a PIC head.
 - Register and configuration lane rules for a little-endian CPU are QEMU's Bridge little-endian change. The design rates them as approximations or inferred (B1 to B5 in the design).
 - Whether a little-endian processor stores a translation entry byte-reversed is not in the Bridge specification; `ATE_STORE_REVERSED` follows QEMU's Bridge (approximation).
 - The `spike-model` feature selects the older QEMU spike branch, whose Bridge keeps big-endian lanes.

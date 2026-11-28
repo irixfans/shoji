@@ -34,3 +34,9 @@ Hybrid 5 (107 functions rebuilt, 105 of them executed here: package e's 16 added
   hyb5-a, hyb5-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrids 3 and 4. All 16 are SGI's
                     instructions and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 4's, byte for byte; the capture shows nothing hybrid 4's did not.
                     Negative tests: 0x00a3c's `lui` of 0x0824 set to 0x0825 diverges at request 35; 0x040b0's no-device return set to 2 diverges at request 24,496.
+
+Hybrid 6 (118 functions rebuilt, 116 of them executed here: package f's 11 added, all executed; 16,740 of slice 1's 33,904 bytes)
+  hyb6-a, hyb6-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrids 3 to 5's. All 11 are SGI's
+                    instructions and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 5's, byte for byte; the capture shows nothing hybrid 5's did not.
+                    Captured on iris det/prom-trace d72c461e1, whose stock trace is byte for byte the one d8231dfc0 gave (8c9a0dff...).
+                    Negative tests: 0x039e0's second byte set to 0xc1 diverges at request 51; 0x03eb0's 0xa5 set to 0xa6 diverges at request 262; 0x0eac0's fourth vector copy from 0x80000188 diverges at RAM store 3,631.

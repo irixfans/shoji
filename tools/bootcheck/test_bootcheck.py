@@ -97,6 +97,24 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(len(self.run_log(log, [r"banner A", r"Version 4\.0"])), 1)
 
 
+class CounterTest(unittest.TestCase):
+    LOG = b"newport: phase=1 bus_writes=100\nnoise\nnewport: phase=2 bus_writes=250\n"
+
+    def problems(self, count, sum_max):
+        check = {"name": "t", "counter": [{"re": r"bus_writes=(\d+)", "count": count, "sum_max": sum_max}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            p.write_bytes(self.LOG)
+            return bc.verify(check, p, {})
+
+    def test_the_numbers_the_guest_printed_must_add_up_to_no_more_than_the_limit(self):
+        self.assertEqual(self.problems(2, 350), [])
+        self.assertEqual(len(self.problems(2, 349)), 1)
+
+    def test_a_missing_line_fails(self):
+        self.assertEqual(len(self.problems(3, 1000)), 1)
+
+
 class ProofTest(unittest.TestCase):
     def check(self, **extra):
         def gate(name):

@@ -1,11 +1,11 @@
 #!/bin/bash
 # usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
-#   check    host tests, firmware, devarc and ntarc builds and checks: needs no kits (hals-x86 runs when the
+#   check    host tests, firmware, devarc, ntarc and loader-x86 builds and checks: needs no kits (hals-x86 runs when the
 #            x86 kits and media are there, else prints "skipped: kits missing" and passes)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
@@ -17,7 +17,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86"
+CHECK="tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 # the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
@@ -53,12 +53,13 @@ TC=/src/windo2/toolchain
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_ip27pack test_dualpack)
   (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
+  (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/origint/guest && python3 -m unittest test_hivepatch)
@@ -94,12 +95,22 @@ in_firmware() {
   for c in sloader post1 firmware; do sh $TC/build.sh $c mipsel-r5000-none $o/$c-le; done
   # with the NT ARC layer's hand-over (the layer itself is the ntarc step's o2prom build)
   sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-arc nt-arc
+  # the dual-order image's parts (tools/pack/dualpack.py): the little-endian loaders and firmware at the flash shift, the
+  # big-endian firmware at -Oz, and stage two in both orders, which the packer's tests run in Unicorn
+  shift=$(python3 /src/tools/pack/dualpack.py shift)
+  for c in sloader post1; do SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh $c mipsel-r5000-none $o/$c-le-dual; done
+  SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-dual nt-arc
+  SHOJI_FW_OPT=z sh $TC/build.sh firmware mips-r5000-none $o/firmware-be-oz
+  for t in mips mipsel; do sh $TC/build.sh unpack $t-r5000-none $o/unpack-$t; done
+  (cd /src/tools/pack && O2UNPACK_BE=$o/unpack-mips/unpack.bin O2UNPACK_LE=$o/unpack-mipsel/unpack.bin python3 -m unittest -v test_dualpack)
 }
 
-# the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section
+# the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section; the unpacker of the packed image builds and rebuilds a copy in Unicorn
 in_ip27prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/origint/prom/build.sh /w/out/ip27prom
+  sh /src/origint/prom/unpack/build.sh /w/out/ip27unpack
+  (cd /src/tools/pack && IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
 }
 
@@ -150,6 +161,7 @@ in_ntarc() {
   sh /src/ntarc/build.sh ip27chain /w/out/ntarc-ip27chain
   sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
   sh /src/ntarc/build.sh ip35chain /w/out/ntarc-ip35chain
+  FEATURES=,pic sh /src/ntarc/build.sh ip35chain /w/out/ntarc-ip35chain-pic
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
   sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
@@ -187,6 +199,11 @@ in_hals_x86() {
     fi
   done
   [ $ran -gt 0 ] || echo "skipped: kits missing"
+}
+
+# the vixnt loader: a Rust x86 PE for the Visual Workstation's PROM. No kits; it fails when the toolchain is missing
+in_loader_x86() {
+  sh /src/vixnt/loader/build.sh /w/out/loader-x86
 }
 
 in_hals() {

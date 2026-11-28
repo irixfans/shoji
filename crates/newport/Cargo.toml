@@ -2,10 +2,11 @@
 name = "newport"
 version = "0.0.0"
 edition = "2021"
-description = "Newport graphics (Indy, Indigo2): the REX3 host interface, VC2, XMAP9 and the colour map, and the 8-bit colour-index display driver logic"
+description = "Newport graphics (Indy, Indigo2): the REX3 host interface, VC2, XMAP9 and the colour map, the 8-bit colour-index mode set, the HAL's boot text head and the display driver DLL's head"
 
 [dependencies]
 hal-display = { path = "../hal-display" }
+gdi-core = { path = "../gdi-core" }
 mmio = { path = "../mmio", default-features = false }
 
 [dev-dependencies]

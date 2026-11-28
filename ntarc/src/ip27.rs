@@ -941,7 +941,7 @@ fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device:
     const BAR0_PCI: u32 = 0x1060_0000;
     let d = slots.iter().position(|s| s.present && s.vendor == rad4::VENDOR && matches!(s.device, rad4::DEVICE | rad4::DEVICE_KM))? as u32;
     let mut io = mmio::Mmio;
-    let found = bridge::pci::Slots { widget, present: mask as u8, skip: None, ioc3_device, ioc3_pin: 3 };
+    let found = bridge::pci::Slots { widget, head: None, present: mask as u8, skip: None, ioc3_device, ioc3_pin: 3 };
     let big = bridge::pci::plan_big(&mut io, &found).filter(|b| b.slot == d)?;
     unsafe {
         bridge32_at(va, cfg(d, 0x10), BAR0_PCI);

@@ -1,9 +1,11 @@
 # devarc
 
-A development-only ARC loader. The product stage, which reads its disk itself, is [`ntarc`](../ntarc/README.md). It lets the windo2 (O2) and OrigiNT (Origin
-200/2000) HALs and drivers come up while the rebuilt SGI PROM is still being
-written. It is not the product firmware, is never shipped, and the rebuilt
-PROM replaces it.
+The bring-up and diagnostics tool: a development-only ARC loader that is kept, not retired
+([D-0031](../docs/decisions/D-0031-two-firmwares-alpha-style.md), amended 2026-11-27). It let the windo2 (O2) and OrigiNT (Origin
+200/2000) HALs and drivers come up before any PROM work, and it is still the loader of several desktop checks and the QEMU launcher of all of them.
+It is not product firmware and is never shipped as a route; the product firmware is the rebuilt SGI PROM built little-endian with the ARC library.
+The stage that reads its disk itself is [`ntarc`](../ntarc/README.md), planned to fold into this tool
+([authentic-firmware section 4](../docs/designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool)).
 
 It presents the 32-bit little-endian ARC interface NT 4.0 for MIPS's osloader
 uses, boots from a RAM disk and starts `\os\winnt40\osloader.exe` from it.

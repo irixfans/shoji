@@ -5,7 +5,6 @@ edition = "2021"
 description = "windo2 hal.dll for the SGI O2 (IP32, R5000)"
 
 [features]
-wide-native = ["crime/wide-native"]
 # one "tick" line on UART 1 per 100 clock interrupts
 tick-log = []
 # one line on UART 1 per traced HAL call

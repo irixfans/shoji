@@ -13,8 +13,29 @@ use crate::scsi_command_layer::{scsi_command_layer_fn_028c0c, scsi_command_layer
 use crate::scsi_command_layer_regs::U_BLOCK_SIZE;
 use crate::scsi_ext::{r32 as ram32, static_addr};
 
+#[path = "../../../../origint/prom/unpack/src/lzma.rs"]
+mod lzma;
+
 const SEGMENT: &[u8] = b"ntarc\0";
 const HEADER: usize = 0x40;
+/// A packed layer's body is this word, the layer's length and an LZMA stream (lc 1, lp 2, pb 2), made by tools/pack/dualpack.py.
+const PACKED: u32 = u32::from_be_bytes(*b"LZMA");
+/// The decoder's model, 16 KB below the layer.
+const MODEL: u32 = LOAD_ADDRESS - 0x1_0000;
+
+/// The packed layer's bytes, read straight from flash.
+struct Flash(*const u8);
+
+impl lzma::Input for Flash {
+    #[inline(always)]
+    unsafe fn byte(&mut self) -> u32 {
+        unsafe {
+            let b = *self.0 as u32;
+            self.0 = self.0.add(1);
+            b
+        }
+    }
+}
 /// The component types the SCSI scan gives disk and CD-ROM controllers.
 const TYPE_DISK_CONTROLLER: u32 = 0xf;
 const TYPE_CDROM_CONTROLLER: u32 = 0x11;
@@ -205,7 +226,15 @@ pub fn start() -> u32 {
     let svc = SERVICES.get().as_ref().expect("just set") as *const Services;
     // run it from RAM like the PROM's own code: the layer is linked for no flash address
     let length = r32(seg as usize as u32 + 12) as usize - HEADER;
-    unsafe { core::ptr::copy_nonoverlapping(seg.add(HEADER), LOAD_ADDRESS as usize as *mut u8, length) };
+    let body = unsafe { seg.add(HEADER) };
+    if r32(body as usize as u32) == PACKED {
+        let raw = r32(body as usize as u32 + 4) as usize;
+        if !unsafe { lzma::decode::<_, 1, 2, 2>(Flash(body.add(8)), LOAD_ADDRESS as usize as *mut u8, raw, MODEL as usize as *mut u16) } {
+            return DECLINED;
+        }
+    } else {
+        unsafe { core::ptr::copy_nonoverlapping(body, LOAD_ADDRESS as usize as *mut u8, length) };
+    }
     let entry: extern "C" fn(*const Services) -> u32 = unsafe { core::mem::transmute(LOAD_ADDRESS as usize) };
     entry(svc)
 }

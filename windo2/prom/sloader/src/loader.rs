@@ -20,7 +20,9 @@ fn clear_lamps(h: &mut impl Hw) {
 /// segment and the battery counter. Returns when `post1` is missing, the
 /// firmware is missing, or `post1` returns.
 pub fn boot<H: Hw>(h: &mut H, w: &Window, reason: u32, battery: i32) {
-    let post1 = segment::find_checked(h, w, b"post1");
+    // A shifted loader takes the post1 after itself, the one built for its byte order.
+    let own = Window { base: regs::FLASH_BASE + regs::FLASH_SHIFT, ..*w };
+    let post1 = segment::find_checked(h, &own, b"post1");
     let firmware = segment::find_segment(h, w, b"firmware", 0);
     clear_lamps(h);
     if post1 != 0 && firmware != 0 && h.call(post1, reason, firmware, battery) == 0 {
