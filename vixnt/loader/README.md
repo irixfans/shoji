@@ -278,8 +278,8 @@ against `+0x218`), the XP loaded-image entry beyond 0x48 bytes, SP1-and-later fi
 unresolved and returns status 15 before it builds anything (`boot-check --m3` with `--unresolved`), as SGI's returns status 7. The
 loader does not make the imports up: the boot below uses a copy of the HAL with the three routines added and the queued-lock slot at
 the control block offset XP uses (0x418, not 0x3bc), made with the earlier experiment's patch scripts
-(`visws-xp-hal-reference-20261125`, hash `e708b14c...`). That HAL is an experiment artifact, in scratch only; the HAL that vixnt builds
-exports them itself.
+(`visws-xp-hal-reference-20261125`), with the new section on its own page (see the stop below). That HAL is an experiment artifact, in
+scratch only; the HAL that vixnt builds exports them itself.
 
 **The disk.** No installed XP disk exists, so the check uses the Windows 2000 SP4 `visws540` disk with the XP SP3 kernel as
 `ntoskrnl.exe`, XP's `kdcom.dll`, `ntdll.dll`, `smss.exe`, the storage drivers (`disk`, `classpnp`, `partmgr`, `mountmgr`, `ftdisk`,
@@ -310,7 +310,7 @@ patched HAL):
 |---|---|
 | `--m5`, SGI's loader against ours, at the kernel's first instruction (0x805eaabf) | 189 rows: 146 equal, 43 expected-difference, 0 `DIFFERENT`, exit 0 ([the diff](../../docs/notebooks/vixnt/xp-block-diff-20261127.txt)) |
 | `--m5 --tamper` (one bit of our boot device name) | 145 equal, 43 expected, 1 `DIFFERENT`, exit 1 |
-| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: 0x0000007F (0x8, TSS, 0, 0)` (UNEXPECTED_KERNEL_MODE_TRAP, a double fault), the same saved context under both ([ours](../../docs/notebooks/vixnt/xp-our-loader-stop-7f-20261127.png), [SGI's](../../docs/notebooks/vixnt/xp-sgi-loader-stop-7f-20261127.png)); exit 0 |
+| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: c000021a` (bug check 0x4C), the session manager ended with 0xc0000005, the same parameters under both; exit 0 |
 | `--m5-boot --expect-bugcheck 0x7b` with `/bootdevice=` naming a disk that is not there | `STOP: 0x0000007B (0xFD6E2524, 0xC0000034, 0, 0)` INACCESSIBLE_BOOT_DEVICE ([screen](../../docs/notebooks/vixnt/xp-our-loader-stop-7b-20261127.png)); exit 0 |
 | `--m3` with the stock `halborg.dll` and the XP kernel | the three queued-lock imports unresolved, status 15, as the host predicts |
 | Milestone 4 on the Windows 2000 disk with this build | `--m4` 176 rows, 140 equal, 36 expected, 0 `DIFFERENT`, as before; `--m4-boot` reaches the desktop |
@@ -323,16 +323,34 @@ page the loader placed, SGI's a heap address, the next object after its short ex
 modules with their flags and load counts (the kernel 21, the HAL 18; the rules of milestone 4 hold for XP unchanged, with `KDCOM.dll` imported by the
 kernel alone), the 15 drivers, the configuration tree, the hive, NLS tables and font are equal.
 
-**Where XP stops.** Under both loaders the kernel double-faults. The saved state is the same in both and the same in repeat boots,
-with another `/sos` or `/debug` load option, and on an older QEMU build of 2026-11-26 12:16: `EIP 0x80409886`, in the kernel's trap-frame
-entry code (the instruction is a `push eax` after it has built the first words of the frame), `ESP 0xFD6DFFFC` just below a page
-boundary, with an exception record at `0xFD6E2DCC` above it. That reads as a kernel stack overflow (inferred, not shown: the stack
-was not walked), at a point after the boot device is found, because a bad boot device stops earlier with 0x7B. The earlier
-experiment (`visws-xp-desktop-20261126`) reached `0xC000021A` in the session manager with what is meant to be the same files on an
-older build; why this one does not was not found. Since SGI's loader stops the same way, the cause is not the block. XP has not reached a
-desktop here. The smallest next steps: walk the kernel stack in a dump at the stop to see the recursion, and try the earlier
-experiment's exact disk build (its own `ntq.py` harness) under today's QEMU to see whether the model changed.
+**Where XP stops.** On this Windows 2000 disk the XP kernel ends in the session manager with `0xC000021A` under both loaders, XP's
+`smss.exe` on a Windows 2000 registry. That is the limit of this test disk, not of the loader: a real XP SP3 install transplanted onto
+a visws540 disk (`visws-xp-transplant-20261127`, HAL and boot video as above) reaches its desktop through this loader with its own
+SYSTEM hive (format 1.5, lh leaves, a big-data value; 2.9 MB), see "A real install" below.
 
-Not done or not verified: a desktop (XP has not got past the double fault); any measurement with a different `LoaderPagesSpanned`; the
+The first runs double-faulted (0x7F) before the session manager, under both loaders. The cause was the test HAL: the patch added its
+stub section on the page that holds the end of the HAL's last discardable section, and XP freed that page with the HAL's start-up
+code, so the next spin lock took a page fault on the stub, the fault took a lock again, and the stack ran out. With the section on a
+page of its own the fault is gone.
+
+Not done or not verified: any measurement with a different `LoaderPagesSpanned`; the
 Setup path and the XP CD; a real XP install's registry and drivers; NTFS; more than 32 MB of memory; uniprocessor `ntoskrnl.exe` (the
 multiprocessor kernel is the one tested, as in the earlier experiment); and everything on hardware.
+
+### A real install (placement of a stock hive)
+
+An XP SP3 installed on a PC machine (`-M pc`) from the CD, then given the visws540 disk layout, SGI's HAL with the three exports and the
+experiment's boot video, XP's multiprocessor kernel as `ntoskrnl.exe` and four registry edits (the recipe is in the evidence note
+`visws-xp-transplant-20261127`; no disk is archived). Its SYSTEM hive is 2.9 MB, format 1.5, with `lh` subkey lists and a big-data value.
+
+| What | Result |
+|---|---|
+| Hive through this loader before the placement change | 0x80313000, the kernel's base; the kernel relocated to 0x805cf000 and the processor shut down in its start-up |
+| After | kernel at 0x80400000, hive at 0x80628000, modules from 16 MB up: the XP desktop (Bliss, taskbar), `System`, `smss`, `csrss`, `winlogon`, `services`, `lsass`, five `svchost`, `Explorer` and others running in a memory dump |
+| The reader | `lh` leaves were read already (`sub_offsets`); big-data values are never asked for (the loader reads a few small values), so it needed no change |
+| SGI's loader on the same hive | status 14 ("SYSTEM is missing or corrupt"): it reads format 1.3 only. Its side of the diff uses the compact 1.3 version of the same registry |
+
+`--m5` with the compact hive on the real install (both loaders): 195 rows. The three rows the Windows 2000 disk does not have are SGI's
+`biosinfo.inf` (48,044 bytes, the extension's INF image at `+0x1c` and its size at `+0x20`, and the registry-type pages that hold it,
+12 pages): this loader does not pass it and the desktop is reached without it. Nothing was compared beyond the kernel's first instruction.
+
