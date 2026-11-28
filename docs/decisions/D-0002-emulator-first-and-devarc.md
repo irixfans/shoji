@@ -2,7 +2,7 @@
 
 - Date: 2026-11-22 (emulator first), 2026-11-23 (devarc)
 - Decided by: owner
-- Status: in force; devarc retires machine by machine as ntarc and the PROM rebuilds land
+- Status: in force; amended 2026-11-27 by [D-0031](D-0031-two-firmwares-alpha-style.md): devarc is not retired. It is kept as the bring-up and diagnostics tool, still never shipped as a route
 
 ## Context
 

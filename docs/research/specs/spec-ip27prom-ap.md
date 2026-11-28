@@ -1,0 +1,13 @@
+# IP27 CPU PROM 6.156, work package ap: the Hub's I2C write, the backplane frequency check, the EEPROM write and the board description of slice 6 (flash 0x3958c, 0x3a3a4, 0x3a64c, 0x3a7dc)
+
+Written from the shipped 6.156 payload (sha256 of the container `0dbd5d5f...`) and the slice 6 stock request trace, as for [package al](spec-ip27prom-al.md), whose grades it uses. Each routine is SGI's instruction sequence in assembly, laid at SGI's address, so the rebuilt bytes equal SGI's and callers, frames and delay slots are SGI's. Rust was tried only for 0x4afd0: it came out 32 bytes over its 536-byte range, and the flash has no hole that size (472 bytes at most). The others were not tried in Rust.
+
+| Address | Behaviour | Grade |
+|---|---|---|
+| 0x3958c | One PCF8584 write on `nasid`'s controller: the slave address, then `len` bytes, each acknowledged within `timeout`; the bytes sent are counted at `*count`. Like the transfer 0x5435c of package k without the read half: waits for the bus (0x3978c), sends the address, then each byte, reading the status after each (a timer 0x5ad4c bounds each wait), and stops with the stop command. Gives 0, -2 bus error, -3 no acknowledge, -6 and -7 timeouts, -10 busy. | inferred |
+| 0x3a3a4 | Walks the module's eight board slots and prints the warnings about boards whose frequency does not match the backplane's (360 MHz); gives 0, or -1 when the module's board is missing. Looks the module's board up with 0x3a2d0 and each present slot's board with 0x42758, and prints the back-plane lines with 0x569cc and 0x57844. | inferred |
+| 0x3a64c | Writes bytes to the node's I2C device at slave 0x50 (plus address bits 8 to 10) one at a time under lock 15; a negative `len` means the string, with its end. Each byte is one 0x3958c write of the low address byte and the value (two bytes, a five-second timeout); a byte at an address from 0x700 to 0x70f is also kept in a RAM shadow at +28824. Gives 0, or the first write's error. | inferred |
+| 0x3a7dc | Writes a text line describing a board (node, IO, baseio, router, midplane, graphics or unknown, by the high nibble of its byte +5) to the log. Formats the line with 0x581b4, adds it to a text buffer while it fits in 0x700 bytes, and flushes the buffer through 0x3a64c. | inferred |
+
+Paths read in the disassembly: 0x3958c, 0x3a3a4, 0x3a64c, 0x3a7dc.
+The stock run executes every one (executed.d/s6.txt) with no RAM stores in its slice 6 trace. The harness (`scenarios_ap.py`, seeded random inputs chosen so that both runs finish) compares both builds; with equal bytes it can only show that the rebuild keeps SGI's code at SGI's addresses and that the scenarios reach the routine. Not run against stock: any path the stock slice 6 does not take.

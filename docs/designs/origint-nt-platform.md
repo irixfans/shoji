@@ -12,8 +12,8 @@ drivers. OrigiNT lives in the shoji repository. Names are placeholders.
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
 and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**: the stock PROM boots a big-endian shim from a volume header,
 which reflashes a dual-order boot block and our little-endian entry, clears mode-word bit 15 and cold-resets, and our entry runs the stage's
-front-end and the layer (the hardware's replay of the word is inferred). **`ntarc` at the reset vector (proven, being retired)**: the stage
-runs in place of the PROM with an emulator byte-order property, which is how the desktop was reached. **Rebuilt PROM (later)**: the IP27
+front-end and the layer (the hardware's replay of the word is inferred). **`ntarc` at the reset vector (proven, kept as the bring-up tool)**: the stage
+runs in place of the PROM with an emulator byte-order property, which is how the desktop was reached. **Rebuilt PROM (final route)**: the IP27
 and IP35 rebuilds of the [PROM pipeline](prom-rust-pipeline.md). The firmware sections below predate this order; where they call the
 shim-and-restart route interim or emulator-only, read it with this note.
 

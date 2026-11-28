@@ -1,9 +1,10 @@
-# Big-iron graphics: IMPACT, VPro and InfiniteReality under NT 4.0
+# Big-iron graphics: IMPACT, VPro and InfiniteReality, the register facts
 
-Status: design, not implemented. Nothing here has run under NT. It covers the display drivers (a VideoPort miniport under
-stock `framebuf.dll`) and the HAL boot-display backends for SGI's XIO workstation and big-iron graphics: IMPACT (the
-MGRAS board family), VPro (Odyssey) and InfiniteReality (KONA). The [replan](../plans/replan.md) section 2.6 summarises it.
-Names are placeholders until the owner names them.
+Status: facts and reverse-engineering requests, not a plan. This page holds what our RE repositories and public drivers say about
+the host side of SGI's XIO graphics boards: IMPACT (the MGRAS board family), VPro (Odyssey) and InfiniteReality (KONA), with
+ratings, for the HAL boot-display backends and the display drivers. The driver design, the order of work and the milestones
+are in [graphics](graphics.md), which supersedes this page's earlier driver shape (a VideoPort miniport under stock
+`framebuf.dll`).
 
 The reverse-engineering requests of section 10 were answered on 2026-11-25 and are folded in below, replacing the claims they
 corrected. All four sets of answers are reviewed (section 2 lists the revisions). The owner also added one requirement, STOP
@@ -15,22 +16,13 @@ screens on every head after logon (section 3.4).
 |---|---|---|---|
 | Host interface | 64-bit register-addressed command FIFO in a 2 MiB XIO window; DMA by page list | 32-bit command FIFO and 64-bit display FIFO in an XIO window of about 4 MiB; DMA by 128-byte descriptors | 16 MiB XIO window: command FIFO page, host-interface registers, map RAM for DMA |
 | Host-addressable frame buffer | no | no | no |
-| Simplest NT path | shadow buffer, push dirty bands as rectangle fills; a plain-FIFO block write is the candidate after that | shadow buffer, push by PIO pixel chunks first, DMA after (a DMA write with no drawable binding is unproven) | shadow buffer, push with the X server's pixel tokens; DMA above 0x8000 or 0x9000 bytes |
 | Who brings the board up | the PROM when the console is graphics. With `console=d` the shipped Origin PROM returns before it touches any board (observed), so a serial console leaves the board at power-on state; the Octane PROM leaves it initialised but blank (software expectation) | both PROMs, when the console is graphics (observed: the IP35 PROM carries the same driver); with a serial console the board is reset and not started (inferred) | the PROM's text console; the host loads all four firmware files for the desktop |
 | Microcode we must load | none: the PROM loads none and draws text without any | none when a PROM started the board (it loads the built-in program, the same on both PROMs and the kernel) | none for text; the ARM firmware, slot table, distributor program and engine program for the desktop |
 | First test bench | QEMU Origin 2000 with an SI at IO3: the SI Viz Console is a shipped Origin 2000 option, so a real configuration | QEMU Octane2 (emulator-only NT) or Fuel (after the IP35 HAL) | QEMU Onyx2 (the authentic host) |
 | Biggest RE gap | whether a plain-FIFO write needs host-interface microcode; execute completion | the board's side of DMA; the hardware contract behind any of it | what each bit of the pixel-setup words means (reproduce, not derive) |
 
-Recommendation, in order (section 9): IMPACT text then desktop on the Origin 2000 bench; the InfiniteReality text backend
-on the Onyx2; VPro when an IP30 or IP35 HAL runs; InfiniteReality desktop and the IMPACT DMA push last. The first
-milestone is the NT kernel banner and a STOP 0x7B screen drawn by the HAL on an IMPACT board, with a boot check
-that hashes the screen (section 9.1). From the desktop milestone on, every head also passes the STOP-over-desktop check of
-section 9.2.
-
-The three families share one shape, because none has a frame buffer the CPU can address. Pixels reach the board
-through command streams or DMA, so every desktop driver is a shadow buffer with a refresher, the Newport pattern
-([windy 5.5](windy-nt-platform.md#55-display)). The boot-display backends are smaller still: filled rectangles, glyph
-rows and a palette.
+None of the three has a frame buffer the CPU can address: pixels reach the board through command streams or DMA. How the
+display driver copes with that, and the order of work, are in [graphics](graphics.md#3-the-display-driver).
 
 ## 2. Rules and sources
 
@@ -66,16 +58,8 @@ the trait's names. I ran no guest and no emulator for this document.
 
 ### 3.1 The driver shape
 
-- **Miniport under stock `videoprt.sys` and `framebuf.dll`** (ruling 20). All three report a linear mode and a frame-buffer
-  range the miniport owns, not device memory. NT 4.0 display drivers run in kernel mode, so the shadow is a system-space
-  mapping; the user-mapping question of replan 3.6 does not arise (inferred from the RAD4 result there).
-- **Shadow and refresher**, as Newport: the miniport allocates the shadow, keeps a pool copy, compares per band of 16 lines
-  and pushes what changed ([windy 5.5](windy-nt-platform.md#55-display), software expectation for the pattern, observed on
-  Newport only). Cost per full frame is **unknown** for all three and is measured at milestone 2.
-- **Channel order.** The push path rebuilds pixels, so each board's component order costs nothing; the miniport reports the
-  masks of the shadow it presents and converts on the way out.
-- **No frame-buffer window.** The evidence per family is in sections 4 to 6. It is a negative, so each is **inferred**: every
-  window the shipped software and OpenBSD map is accounted for and none is pixel memory.
+Superseded by [graphics section 3](graphics.md#3-the-display-driver): our own display DLL with a cached mirror, in place of a
+miniport under `framebuf.dll` with a refresher. Each board's component order costs nothing, because every push rebuilds pixels.
 
 ### 3.2 Where the board sits
 
@@ -146,10 +130,10 @@ Rules that follow, all design and unproven:
   it still owes the board, and its reset routine pads the open command with zeros before the HAL draws. VPro's class-1
   words carry an operand count and IMPACT's staged writes do nothing until the execute mark, so the hazard is mildest there.
   What a board does with padded or truncated commands is request 17.
-- **Whose words.** The InfiniteReality load-GC and pixel-setup words (20 of them) cannot be derived: no source says what each bit
-  means, only the words IRIX sends for a given visual (kona). They must be the words the miniport used for its own visual, so
-  the miniport leaves them in a block the HAL's backend reads; the block's name and place are open.
-- **Cost.** A STOP screen is a few thousand cells, so per-cell writes are acceptable; measure it with the check of section 9.2.
+- **Whose words.** The InfiniteReality load-GC and pixel-setup words must match the visual the miniport set. kona now gives the
+  13 load-GC words for the plain 8-bit and 24-bit visuals and the rule that builds them (`platforms/ir/x-state-words.md`, request
+  18), so the miniport records its template at mode set and the HAL's backend reads it from the block the two share.
+- **Cost.** A STOP screen is a few thousand cells, so per-cell writes are acceptable; measure it with the STOP-over-desktop check ([graphics section 8](graphics.md#8-order-of-work-and-proofs)).
 
 ## 4. IMPACT (MGRAS)
 
@@ -181,19 +165,13 @@ Rules that follow, all design and unproven:
 | Three ways put host pixels in with no DMA, none touching the geometry engines in the diagnostic: rectangle runs (six staged writes per run); the programmed-I/O block write (fill-mode block type 3: pairs of staged and executing character stores, one 32-bit pixel per 64-bit write, about 1.31 million writes a 1280 x 1024 frame); the burst write (block type 5: a pixel-command header per row, then 64-bit stores of two pixels, 655,360 stores and 1,024 headers a frame). All three share one raster-engine set-up (masks all ones, transfer size and counters, pixel format with component order ABGR, corners, pixel-processor command 3 for a write, PP1 fill mode, window origin 0, transfer control with the start bit last) | software expectation | gr4 `software/kernel/hq4-image-write.md`; `software/opengl/gl-commands.md` "Pixel images" |
 | Whether the two host-interface control commands that set the scan width and the DMA type need host-interface microcode is unknown: the diagnostic runs after loading it, and the PROM, which loads none, sends only the formatter-mode write | unknown | gr4 `software/kernel/hq4-image-write.md` |
 
-### 4.3 The simplest authentic NT path
+### 4.3 Pushing pixels
 
-**Shadow plus rectangle runs.** The refresher turns each dirty band into horizontal runs of one colour, merges equal runs
-on adjacent rows into rectangles, and issues OpenBSD's six-write fill for each. It uses only the registers a working public driver (OpenBSD) already writes, and no microcode of ours.
-It is an approximation of cost, not of behaviour: a desktop is many runs. The cost per frame is **unknown** and is the first
-thing milestone 2 measures.
-
-**Shadow plus a block write or DMA** is the same driver with a different push, and is no longer blocked on reverse engineering:
-section 4.2 has both sequences. The burst write, two pixels per FIFO store, is the plain-FIFO candidate to replace the rectangle
-runs if the two control commands of the last row above need no microcode; the DMA push needs the initialisation the PROM never
-ran, the per-host entry form and cache flushes, and its board-side behaviour has been read from no board. The X server and the
-public X.Org driver both write host images this way (observed, gr4), which is why it is the target. Neither is built before
-milestone 2's measurement says the rectangle runs are too slow.
+The three host paths of section 4.2 rank by stores per pixel: rectangle runs (six staged writes per run of one colour), the
+burst write (two pixels per FIFO store, if the two control commands of section 4.2 need no microcode), then DMA (the
+initialisation the PROM never ran, the per-host entry form and cache flushes; its board side read from no board). The X server
+and the public X.Org driver both write host images by DMA (observed, gr4). Which the driver uses when is in
+[graphics section 4.4](graphics.md#44-impact-mgras-fourth).
 
 ### 4.4 Boot-display backend
 
@@ -275,12 +253,11 @@ commands need microcode, the meaning of format 4, and what a serial console on a
 | The id field comes from a per-visual format record: `0x11` for every 12-, 15- and 24-bit true-colour visual, so OpenBSD's lead word is that id. A block number (`0x170`) and one bare word (`0x71`) in the set-up are unnamed by any software; every sender sends them as a fixed pair, so the driver sends them verbatim, once for the first group and once per row | observed (id and the pair's presence); unknown (what the pair does) | odsy `devices/buzz/rectangle-write.md` |
 | The shortest 32-bit rectangle write by PIO is the sequence OpenBSD's text console runs, restated for a rectangle: wait for status bit 17; state and settle words; the microcode entry select (`0x2900812f`); primitive begin; a ten-operand destination block (two corners and the depth); an anchor vertex; the pair; then per row the pair again and bursts of at most 14 pixel words, each led by `0x00014011 \| (n << 10)`; end; restore. A pixel is red in 7:0, green in 15:8, blue in 23:16, top byte zero. A rectangle wider than 16 pixels is cut into cells of at most 16: that is the shape that has run on real boards, and a wider single quad has no public driver behind it | software expectation; the count fields' exact use is unknown | odsy `devices/buzz/rectangle-write.md` |
 
-### 5.3 The simplest authentic NT path
+### 5.3 Pushing pixels
 
-**Shadow plus PIO chunks first, DMA push after.** The kick and the address form are now written down (section 5.2), but a DMA
-write with no drawable binding is unproven and the board's side of it is unread, so the first driver pushes by the PIO
-rectangle write and adds the DMA push, as the X module does for large images, once a run shows it lands. The mode is
-1280 x 1024 x 32, the only one OpenBSD drives and the one the firmware's built-in timing gives.
+The PIO rectangle write of section 5.2 works without DMA; the DMA push is written down but a write with no drawable binding is
+unproven and its board side unread. 1280 x 1024 x 32 is the only mode OpenBSD drives and the one the firmware's built-in timing
+gives. The driver's use is in [graphics section 4.5](graphics.md#45-vpro-odyssey-fifth).
 
 ### 5.4 Boot-display backend
 
@@ -386,9 +363,9 @@ ports and handler addresses of the geometry path, so the engines must hold code,
 start-up program (kona `platforms/ir/non-irix-driver.md` section 2; a saved EEPROM image would settle it). So the textport depends on the EEPROM's
 contents, not only on the ARM program.
 
-### 6.4 The simplest authentic NT path
+### 6.4 Text, then the firmware load
 
-Two stages, because the textport is not a desktop.
+Two stages, because the textport is not a desktop. The driver design is in [graphics section 4.6](graphics.md#46-infinitereality-kona-sixth).
 
 1. **Text only, no microcode.** `HalDisplayString` and the bug-check screen use the textport: colour entries, glyphs, boxes. The
    board stays as the PROM left it. This is the boot-display backend and the first milestone for the family.
@@ -472,68 +449,11 @@ with no run behind it, and its InfiniteReality half rests on inferences about th
 word blocks nobody has decoded. The topology claims for QEMU come
 from `docs/NOW.md` in the Launcher repository and are model facts, not hardware facts.
 
-## 9. Order and the first milestone
+## 9. Order and milestones
 
-| # | Item | Needs | Bench |
-|---|---|---|---|
-| 1 | IMPACT boot-display backend | ARC display node, IP27 HAL window mapping | QEMU Origin 2000 with an SI |
-| 2 | IMPACT miniport, shadow and rectangle runs, desktop | 1; measure the push cost | same |
-| 3 | InfiniteReality textport backend | 1's node format | QEMU Onyx2 |
-| 4 | VPro backend, then miniport on IP30 | an IP30 HAL, or the IP35 HAL; a graphics console on either | QEMU Octane2, then Fuel |
-| 5 | IMPACT DMA push | the HAL's XIO DMA addresses; the init the PROM never runs | same as 1 |
-| 6 | InfiniteReality desktop | the four-file download, polling flow control, the 20 recorded pixel-setup words | QEMU Onyx2 |
-| 7 | STOP over a running desktop, per head (section 9.2) | the matching desktop driver | the matching bench |
-
-Why this order: the IP27 HAL is the only HAL that runs NT on a host that takes these boards today. IMPACT goes first because
-its text and desktop paths need no microcode, the firmware does the bring-up, and OpenBSD already proves the sequences. The
-cost is a bench question: the SI Viz Console is a shipped Origin 2000 option, so the configuration is real, though which XIO slot
-and widget it took is not recorded and the board's authentic host (the Octane) cannot run NT. KONA text is next on the Onyx2, a real product on the same HAL, and needs no microcode. VPro waits for a HAL
-on its hosts, the Octane2 or the Fuel. The two largest pieces, the InfiniteReality desktop and the IMPACT DMA push, are no longer
-blocked on RE but are large and unproven.
-
-### 9.1 First milestone: the HAL draws the kernel banner on an IMPACT board
-
-Check file `origin2000-mgras-stop7b`, in the form of `origin300-stop7b`: the boot is the one-node Origin 2000 with the
-IMPACT SI at IO3 (`-device sgi-mgras,slot=io3,product=si`; a shipped option, though the slot is a model choice), the NT ARC stage, and the system disk with `ql10wnt.sys` disabled, so NT prints its
-banner and stops at 0x7B (the method `origin300-stop7b` uses; not yet run on the Origin 2000, so unverified). The test passes when:
-
-1. the serial log shows the kernel banner and `STOP: 0x0000007B` markers in order, as the existing check requires;
-2. `screendump` of the SI after the stop matches the check file's crop hash of the text region (the banner and STOP lines at
-   the HAL's 8x16 font, no clock or counter inside the crop), taken with `bootcheck gate`;
-3. the same image on the one-node Origin 2000 with no graphics board reaches the same serial markers in the same order, the
-   backend having given up within its bounded wait (a regression check for headless machines);
-4. `lint-mmio` passes: the backend lives in an `mgras` chip crate and the machine HAL crate issues no volatile access.
-
-It does not need a miniport, a shadow or any DMA. It does need the ARC display node and the HAL's graphics-widget window.
-The check discriminates: if OpenBSD's sequences do not draw on QEMU's board, the screen is blank and the hash differs. Per
-ruling 24 that sends the model to be checked against OpenBSD and gr4, not the backend bent to the model. The PROM-state facts are now
-recorded (section 4.4): the backend writes the switch to the 24-bit visual, and the check is what shows that is enough.
-
-Milestone 2 follows as `origin2000-mgras-desktop`: the desktop at 1280 x 1024 x 32 under the miniport, crops of the Logon
-Information dialog and the Start button hashed like `origin200-desktop`.
-
-### 9.2 Acceptance: a STOP screen over a running desktop, per head
-
-Owner requirement (section 3.4). For each head, after its desktop driver has loaded and a user has logged on, a deliberate bug
-check (the HALs' `stop-test` feature, [hal-boot-display](hal-boot-display.md#debugging), set to fire after logon) must put the
-blue STOP screen on the head. Each check is a boot check named for its machine, `origin2000-mgras-desktop-stop` and so on, and passes when:
-
-1. the serial log shows the logon, then `STOP:` and the bug-check code in order, as the existing checks require;
-2. `screendump` of the head after the stop matches the check file's crop hash of the STOP text region (white on blue, the HAL's
-   font, no clock or counter inside the crop), taken with `bootcheck gate` and compared with the same crop from the boot-time STOP
-   of section 9.1, so the post-driver path draws what the first path draws;
-3. a second run is stopped during a desktop repaint, so the board has a command half sent when the bug check lands (section 3.4),
-   and it still shows the text. A pass on the first run alone does not show the command-half hazard is handled.
-
-| Head | Bench | Path under test |
-|---|---|---|
-| IMPACT | QEMU Origin 2000 with an SI | programmed-I/O block write, after the `mgras` miniport |
-| VPro | QEMU Octane2, then Fuel | PIO rectangle write, after the VPro miniport |
-| InfiniteReality | QEMU Onyx2 | X pixel tokens, after the miniport and its four-file load; the ARM is not modelled, so the textport cannot come back and the test fails if the backend tries it |
-
-Each model draws what it is sent, so a pass on QEMU shows the sequences are well formed and the backend switches paths, not that real
-boards accept them (the model-versus-driver rule of ruling 24 applies). The InfiniteReality row runs only when the model accepts
-the four-file load, which is milestone 6.
+Moved to [graphics section 8](graphics.md#8-order-of-work-and-proofs): steps 11 to 13 there are this page's former milestones
+(the IMPACT text check `origin2000-mgras-stop7b`, the desktops, the InfiniteReality textport and load) and the per-head
+STOP-over-desktop check, with the desktop driver now our own display DLL.
 
 ## 10. RE requests
 
@@ -581,6 +501,11 @@ New, from the STOP-over-desktop requirement (section 3.4):
 17. **InfiniteReality, a command cut short.** What the FIFO and the geometry engines do when a token's payload stops short and the
     next token follows, and whether zero padding recovers; the same for a VPro class-1 word and an IMPACT staged write. Decides whether
     a bug check inside a driver's write can be cleaned up by the miniport's reset routine.
+    **InfiniteReality half answered**, kona `0ed78ed` (`platforms/ir/command-cut-short.md`): only an exact zero pad recovers, one
+    word too many is token 0 and loses the ARM; the miniport records each command's wire length. Open: the VPro and IMPACT halves.
 18. **InfiniteReality, a minimal pixel-setup word set.** For an 8-bit and a 32-bit visual, the load-GC and pixel-setup words a
     miniport can record at start-up and a backend can replay, and whether a different visual's words work for text (kona's open
     question on the 20 words).
+    **Answered**, kona `0ed78ed` (`platforms/ir/x-state-words.md`): the 13 load-GC words for the plain 8-bit and 24-bit visuals,
+    produced by running the shipped X modules, and the rule for building them; a box fill needs no pixel-setup words. Open: the
+    read-back format code.

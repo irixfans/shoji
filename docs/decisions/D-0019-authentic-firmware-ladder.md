@@ -2,7 +2,7 @@
 
 - Date: 2026-11-24
 - Decided by: design adopted in the replan; the owner's direction is that an invented ARC firmware is the last resort
-- Status: in force as the rebuilt-PROM route, the later rung since ruling 27 (D-0020)
+- Status: in force; the later rung since ruling 27 (D-0020), and the final route on every machine since the amendment of 2026-11-27 to [D-0031](D-0031-two-firmwares-alpha-style.md)
 
 ## Context
 

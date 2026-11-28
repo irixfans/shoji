@@ -1,0 +1,420 @@
+# The dual-boot image: both builds of SGI's PROM in one flash
+
+Status: design and measurements, 2026-11-27, revised the same day for the owner's review ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md), second amendment). The O2 is built into a dual image and booted both ways ([section 12](#12-the-o2-prototype-measured)); every other machine is still arithmetic. It answers one question for every machine: can one flash hold SGI's PROM built big-endian (identical to stock, boots IRIX) and built little-endian (every SGI feature plus the ARC library for NT), with the same capabilities on both sides, by compression, sharing and build choices alone? The earlier answer for the Origin 200 and 2000 was no by about 148,000 bytes ([ip27-compressed-prom](ip27-compressed-prom.md#4-the-budget)). Not independently reviewed.
+
+"Measured" means a number from a file in hand: SGI's stock images (IP27 6.156 with its nested base I/O monitor, the BaseIO-card `io6prom.img` 6.156, IP35 6.210, IP24 5.3 Rev B10, IP22 5.3 Rev E, IP30 4.17, IP32 4.18) and our O2 builds of shoji `main` `03283e8e` (the firmware segment big-endian at -Os and at -Oz, little-endian at -Oz, little-endian with `nt-arc`, `sloader`, `post1`, the ARC layers `ntarc o2prom` and `ntarc ip27chain`). "Estimate" means arithmetic on measured pieces, with the assumption named, or a figure from outside the repository, with its source. `tools/pack/codecs.py` makes every codec and pairing number below, `size` and `pair` are its two commands.
+
+Read against chips `c09ef8ec`, the IP27 PROM Technical Reference 108-0170-001 and the NEC VR10000/VR12000 User's Manual U10278EJ4V0UM. No IRIX source, leaked Windows source or WRK was opened.
+
+## 0. What the owner decided on 2026-11-27
+
+The review of the first version of this page set seven rules. They replace that version's interpreter, base I/O card and trimming proposals, and they are recorded in [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md#amendment-2026-11-27-second-review-of-the-dual-boot-image).
+
+1. **No MIPS interpreter.** The little-endian monitor is compiled from our own rebuild. The IP27 base I/O (IO6) monitor rebuild is the next IP27 PROM job. A byte-order-neutral bytecode for the monitor's logic is to be evaluated, not assumed ([section 6](#6-a-bytecode-monitor-the-elite-option)).
+2. **The base I/O card's flash is not spare space.** Its flash operations must work from both modes, and nothing of ours is stored on it ([section 3.2](#32-the-base-io-card)).
+3. **Our bytes.** Once the monitor is rebuilt it is ours, stored and compressed however we like ([section 4](#4-whose-bytes-they-are)).
+4. **The Indy fits without a larger part**, by keeping only its minimal early code raw in flash.
+5. **Any space technique is allowed.** [Section 5](#5-space-techniques-ranked) ranks them.
+6. **No visible decode delay** ([section 7](#7-no-visible-decode-delay)).
+7. **No dropping code the machine never runs**, for now.
+
+## 1. The answer, per machine
+
+Every machine fits without a larger part and without an interpreter. The Origin 200 and 2000 fit only when both halves are built alike, or when the techniques of section 5 find the last 4 KB. "Free" is the part's code area minus everything stored. Three columns give the little-endian half's cost against the big-endian half, because that one ratio decides the IP27: *r* is what the little-endian code costs, compressed in the same LZMA stream right after the big-endian code, divided by what it costs alone ([section 2.4](#24-sharing-code-between-the-halves)).
+
+- *r* = 1.00: nothing shared, for example while the big-endian half is still SGI's compiled bytes and the little-endian half is our Rust.
+- *r* = 0.79: both halves are our Rust, built at different optimisation levels (measured on the O2 as built today: -Os big-endian, -Oz little-endian).
+- *r* = 0.59: both halves are our Rust, built at the same level (measured on the O2 with both at -Oz).
+
+| Machine | Code area | Layout | Free, *r* = 1.00 | Free, *r* = 0.79 | Free, *r* = 0.59 |
+|---|---|---|---|---|---|
+| Origin 200, Origin 2000, Onyx2 (IP27), base I/O monitor still SGI's gzip stream | 917,504 | both halves in one LZMA stream, all in node flash, the monitor's gzip regenerated at unpack | **-101,863** (no) | **-3,939** (no) | **87,211** |
+| The same once the base I/O monitor is rebuilt (our bytes, no regenerator) | 917,504 | as above, 6,000 bytes less | **-95,863** (no) | **2,061** (no margin) | **93,211** |
+| Origin 300, 350, Fuel, Tezro (IP35) | 2,097,152 (IRIX flasher limit) | both halves compressed, gzip regenerated, plus the record page and the stock-sector copy | 466,111 | 623,004 | 769,045 |
+| O2 (IP32) | 524,288 | both firmware segments compressed, the loaders raw | 191,496 | 212,804 | 232,638, **measured 223,864 with both at -Oz** ([section 12](#12-the-o2-prototype-measured)) |
+| Indy (IP24) | 524,288 | both builds compressed, each half's minimal early code raw (upper bound 33,904 bytes a half) | **-38,966** (no) | **11,012** | 57,459 |
+| Indigo2 (IP22) | 524,288 | as the Indy, with the Indy's early-code figure | 37,757 | 79,387 | 118,076 |
+| Octane (IP30) | unknown part, up to 4 MiB | 2 MiB or more: both builds uncompressed, the big-endian one in place, 1,924,997 bytes. 1 MiB: both compressed, 666,108 | depends on the part | | |
+
+The O2 row is measured end to end ([section 12](#12-the-o2-prototype-measured)); its decoder is built, 3,620 and 3,952 bytes against the 5,208 and 5,916 estimated. Every other row is an estimate on measured pieces, and the sums follow. Three readings:
+
+- **The IP27 needs the halves built alike.** It breaks even at *r* = 0.79 and has 87,211 to 93,211 bytes free at 0.59. Both halves are one source, so 0.59 is the target, but it holds only for functions both halves compile from the same Rust. Functions the big-endian half keeps as SGI's instruction sequences in assembly (30 of the 433 that slice 6 runs, 23,436 bytes) share nothing with a little-endian compilation. What share of the finished rebuild that is, is not known ([section 11](#11-unknowns-and-what-settles-them)).
+- **The Origin 2000 is the Origin 200's row.** The first version of this page left 196,871 bytes free on the Origin 2000's node at *r* = 0.79, because the little-endian monitor sat on the base I/O card. That figure no longer applies. With the monitor in node flash the Origin 2000's number is the Origin 200's.
+- **The Indy fits at *r* of 0.79 or below, not at 1.00.** It needs both halves to be our rebuild, which the Indy's is not yet (30 of the 135 functions slice 1 runs are unrebuilt, and the rest of the PROM is not started). Its minimal early code is unmeasured, so the table uses slice 1's 33,904 bytes, which can only overstate it.
+
+### 1.1 The sums
+
+Pieces in bytes. Measured unless marked. The little-endian piece estimates scale the big-endian ones by the O2's measured growth (1.136 raw, 1.065 compressed) and by *r*.
+
+| Piece | IP27 | IP35 |
+|---|---|---|
+| Start-up block | 256 | 256 |
+| Big-endian pre-memory code, raw | 32,756 | 32,756 (estimate: the IP27 figure) |
+| Big-endian unpacker | 5,208 | 5,208 |
+| gzip regenerator, until the monitor is rebuilt | 6,000 (estimate) | 6,000 (estimate) |
+| Big-endian CPU PROM and monitor, one LZMA stream (lc 1, lp 2, pb 2) | 435,916 | 698,423 |
+| **Big-endian half** | **480,136** | **742,643** |
+| Little-endian pre-memory code, raw | 37,210 (estimate) | 37,210 (estimate) |
+| Little-endian unpacker | 5,916 (estimate) | 5,916 (estimate) |
+| Little-endian CPU PROM and monitor, after the big-endian stream | 464,251 x *r* (estimate) | 743,820 x *r* (estimate) |
+| ARC library | 31,912 (the whole Origin 200 stage, the O2's library is 20,451) | 31,912 |
+| IP35 only: record page and stock-sector copy ([D-0032](../decisions/D-0032-flash-erase-safety.md)) | | 69,632 |
+
+The O2 sums are `sloader` 16,384 and `post1` 19,780 raw, the firmware's code 98,315 and data 29,271, an unpacker of 5,208 (estimate) on the big-endian side. On the little-endian side they are `sloader` 10,432, `post1` 19,780, the unpacker, code after the big-endian code (101,007 x *r*: 79,699 as built and 59,865 at -Oz, both measured), data after the big-endian data (5,028) and the layer (20,451). Add 1,928 of `env` and `version`.
+
+The Indy and Indigo2 sums are the whole stock image compressed (237,814 and 198,139), the unpacker, the same again scaled by 1.065 x *r*, the ARC layer, and then each half's early code taken out of the compressed stream and stored raw: 33,904 bytes big-endian and 1.136 times that little-endian (estimate), less the share of the stream those bytes took. That penalty is 40,662 to 47,377 bytes on the IP24 across the three ratios.
+
+## 2. Measurements
+
+### 2.1 Codecs
+
+Compressed sizes in bytes. LZMA is raw LZMA1 at preset 9e with a dictionary as large as the input. "lzma best" searches literal-context bits (lc), literal-position bits (lp) and position bits (pb); the decoder we have fixes lc 3, lp 0, pb 2 (`origint/prom/unpack`), and changing them is a small change to it. "+branch" is LZMA after a BCJ-style filter that turns every PC-relative branch offset into an absolute word target.
+
+| Piece | Raw | LZ4 HC | Deflate 9 | zstd 22 | Brotli 11 | LZMA 3,0,2 | LZMA best | LZMA +branch |
+|---|---|---|---|---|---|---|---|---|
+| IP27 CPU PROM below the monitor stream (`0x0`-`0x5b000`) | 372,736 | 226,165 | 195,854 | 177,111 | 165,267 | 154,068 | 150,622 (1,2,2) | 154,720 |
+| IP27 CPU PROM body, all but the monitor stream | 564,153 | | | | | 199,670 | 196,922 (1,2,2) | |
+| IP27 base I/O monitor, nested copy (ELF) | 741,486 | 395,301 | 342,419 | 304,222 | 285,064 | 268,418 | 263,916 (1,2,2) | 277,984 |
+| IP27 base I/O monitor, BaseIO card copy (`io6prom.img` segment) | 773,406 | 414,934 | 360,182 | 319,695 | 300,141 | 282,063 | 277,678 (1,2,2) | 292,931 |
+| IP35 CPU PROM code (`0x400`-`0x8bbb0`) | 571,312 | 316,359 | 270,990 | 243,644 | 228,396 | 214,418 | 211,112 (1,2,2) | 220,220 |
+| IP35 CPU PROM data (`0x12be48`-`0x1686a8`) | 247,904 | 61,357 | 48,205 | 33,329 | 30,030 | 27,125 | 27,125 (3,0,2) | 35,905 |
+| IP35 base I/O monitor (ELF) | 1,468,990 | 760,556 | 654,650 | 578,925 | 544,334 | 510,021 | 502,847 (1,2,2) | 536,391 |
+| O2 firmware code, big-endian -Os | 294,912 | 149,667 | 130,833 | 115,817 | 108,533 | 100,339 | 98,315 (1,2,2) | 102,286 |
+| O2 firmware code, little-endian -Oz | 294,912 | 148,390 | 130,212 | 115,932 | 106,907 | 101,007 | 98,877 (1,2,2) | 101,980 |
+| O2 firmware data (`.rodata`, `.data`), big-endian | 78,935 | 42,511 | 34,655 | 32,197 | 29,822 | 29,342 | 29,271 (0,0,2) | 31,491 |
+| ARC layer, O2 (`ntarc o2prom`) | 46,796 | 30,575 | 25,036 | 23,384 | 22,108 | 20,890 | 20,451 (0,2,2) | 20,982 |
+| ARC stage, Origin 200 (`ntarc ip27chain`, the whole stage, an upper bound on the library) | 72,932 | 46,811 | 38,946 | 36,314 | 34,107 | 32,372 | 31,912 (1,2,2) | 32,737 |
+| IP24 5.3 Rev B10, whole part | 524,288 | 331,539 | 285,858 | 264,277 | 248,377 | 238,336 | 237,814 (1,2,2) | 249,002 |
+| IP22 5.3 Rev E, whole part | 524,288 | 295,744 | 251,431 | 227,355 | 211,058 | 199,316 | 198,139 (1,2,2) | 210,239 |
+| IP30 4.17 | 879,312 | 488,133 | 416,909 | 343,064 | 321,902 | 303,621 | 301,750 (1,2,2) | 321,741 |
+
+What it says:
+
+- **LZMA wins everywhere**, Brotli is 2 to 11 percent larger, zstd 10 to 23 percent, deflate 18 to 78 percent, LZ4 39 to 126 percent. LZ4 decodes fastest, but the decode runs once per boot (section 2.6).
+- **lc 1, lp 2, pb 2 saves 1.4 to 2.2 percent on code**: 4,502 bytes on the IP27 monitor, 2,748 on its body, 7,174 on the IP35 monitor (measured). lp 2 tells the coder that literals sit in four-byte instructions.
+- **A MIPS branch filter makes code larger**, by 3 to 7 percent on code and more on data. A BCJ filter helps x86 because a call's offset depends on where the call is; MIPS `jal` already holds an absolute target, so calls to one function repeat already, and converting the short local branch offsets destroys the repetition of loop shapes that LZMA was exploiting. Python's liblzma binding offers branch filters for x86, PowerPC, IA-64, ARM, Thumb and SPARC, none for MIPS. Measured, rejected.
+- **The CPU PROM and its monitor share content**: the IP27 body and monitor in one LZMA stream take 435,916 bytes against 460,838 apart (24,922 saved); the IP35's take 698,423 against 741,713 (43,290 saved). Measured.
+
+### 2.2 SGI's gzip streams can be regenerated exactly
+
+The first packed proof stored the IP27 monitor as SGI's 344,599-byte gzip stream, because the PROM inflates that stream from its RAM copy and the copy must equal the image. GNU gzip 1.14 at level 6 reproduces both nested streams byte for byte after the ten-byte header: the IP27 6.156 stream (344,599 bytes) and the IP35 6.210 stream (656,023 bytes), measured. zlib at any level does not (it diverges at byte 82). So the image can store the monitor as LZMA of its ELF, 263,916 bytes, and the unpacker rebuilds SGI's stream with a deflater that makes gzip's choices at level 6, plus the stored header. That saves 80,683 bytes on the IP27 big-endian half and 153,176 on the IP35's (measured sizes), keeps the RAM copy equal to the image, and costs a deflater in the unpacker (not built; planning figure 6,000 bytes, estimate) and its run time (section 2.6). This is the interim trick. Once the monitor is rebuilt there is no gzip stream to match ([section 4](#4-whose-bytes-they-are)).
+
+### 2.3 What is byte-order-neutral
+
+Strings, bitmaps, fonts, help text, the boot art and SGI's byte tables read the same in either order; words, pointers and code do not.
+
+| Image | Raw | NUL-terminated printable strings of 6 bytes or more | Those strings alone, xz |
+|---|---|---|---|
+| IP27 CPU PROM, no monitor | 564,153 | 91,518 (16.2%) | 28,308 |
+| IP27 monitor | 741,486 | 91,982 (12.4%) | 28,416 |
+| IP35 CPU PROM | 820,240 | 115,961 (14.1%) | 33,692 |
+| IP35 monitor | 1,468,990 | 168,963 (11.5%) | 49,396 |
+| O2 firmware, big-endian | 377,543 | 24,767 (6.6%) | 10,344 |
+
+On the O2's data sections (`.rodata` and `.data`, 78,935 bytes, much of it SGI's bitmaps the build copies in) the little-endian build costs **5,028 bytes** given the big-endian build, against 29,487 alone: 83 percent of the data is shared (measured). Stored as is, not word-swapped; swapping it makes it cost 29,394. So neutral data should be stored once, and the way to do that is not a separate table of shared data but section 2.4's single stream, which finds it without being told.
+
+### 2.4 Sharing code between the halves
+
+`codecs.py pair` compresses the big-endian piece, then the pair in one stream, and reports the difference: the cost of the little-endian piece once the big-endian one is stored. The little-endian code is word-swapped first, so each instruction is the same four bytes as its big-endian twin.
+
+| Pair (big-endian base, little-endian other) | Other alone | Other after base, as is | After base, code word-swapped | zstd `--patch-from`, swapped |
+|---|---|---|---|---|
+| O2 firmware code, -Os against -Oz (as built today) | 101,007 | 100,461 | **79,699** (*r* = 0.79) | 94,228 |
+| O2 firmware code, both -Oz | 101,007 | 100,506 | **59,865** (*r* = 0.59) | 72,272 |
+| O2 firmware data | 29,487 | **5,028** | 29,394 | 5,732 (as is) |
+| O2 little-endian firmware against the same with `nt-arc` | 102,656 | 18,951 | | |
+| IP27 monitor: the nested copy against the BaseIO card's copy, two SGI builds in one order | 282,063 | **80,323** | | 98,112 (as is) |
+
+Read together: two builds of one source in one byte order share 72 percent (the SGI pair); two builds of one source in opposite orders share 41 percent at the same optimisation level and 21 percent across levels; code stored without the word swap shares nothing. The little-endian build is also bigger: at -Oz its code is 281,580 bytes against the big-endian 247,872 (1.136 raw, 1.065 compressed), because every bus word and SGI table is reversed in software (`hw.rs`, `be.rs`). The reversals are also what keeps the two builds from sharing more.
+
+The mechanism is simple and keeps the big-endian side stock: **one LZMA stream with two stop points**. The big-endian body comes first; the big-endian unpacker decodes that prefix and stops, exactly as today. The little-endian unpacker decodes the prefix into scratch RAM as its dictionary, carries on into the little-endian suffix, and swaps the code words back. A zstd dictionary trained on one half is the same idea done less well (the `--patch-from` column, 18 to 21 percent larger).
+
+The ratio applies only to code compiled the same way. While the IP27 big-endian half keeps SGI's compiled bytes, *r* is about 1 for code (estimate: the unswapped column above shows that unlike instruction streams share nothing), and only identical strings and tables share, worth up to the 56,724 bytes of the IP27 strings (estimate). Code that the big-endian half keeps as SGI's instruction sequences in assembly, because its stack stores are compared, shares nothing with a little-endian compilation of the same function even after the rebuild. The little-endian half also has to decode the whole big-endian prefix before it can start on its own suffix, which [section 7](#7-no-visible-decode-delay) counts.
+
+### 2.5 One copy of code for both orders
+
+A CPU of either order reads the same flash bytes as different instructions, so code cannot be stored once and run natively by both, apart from a few hand-built words such as the start-up block's template ([chain-load](chain-load.md#32-the-dual-order-boot-block)).
+
+| Option | Can it work | Bytes saved on the IP27 | Cost |
+|---|---|---|---|
+| Endian-neutral code, compiled once and patched per order after decompression | No as stated: every load and store of a word or doubleword narrower or wider than its data, every byte access to a word table and every instruction word differ by order, so the "patch" is a second compilation. Section 2.4's swap-and-delta is what this idea becomes | | |
+| One copy with byte-swapped loads at the boundaries | It is what the O2 little-endian build already does, inside the code, and it makes the code 13.6 percent larger. A copy shared by both orders would need the big-endian side to swap too, which changes its instruction stream from stock | | Breaks stock identity |
+| Run the monitor in user mode with Status RE set | RE inverts byte order in User mode only (U10278EJ4V0UM p. 221, established). The monitor runs in kernel mode at kernel addresses (`0xc000000011c00000`) and uses CP0 and cache operations, so in user mode every fetch traps. That is an interpreter with extra steps | | |
+| Run the monitor in big-endian and switch order at reset to reach it | The order changes only at a cold reset and the way back to big-endian is a sector erase ([D-0032](../decisions/D-0032-flash-erase-safety.md)), so every visit to the menu would cost an erase and a full boot (1,071 million model instructions to the CPU PROM's last line on the IP27). A soft reset keeps the old order (established, chips `f6323416`). This is the existing switch, not a way to share | the whole monitor | One erase and a full boot per menu visit. Rejected |
+
+The owner ruled out the one option that did work, a MIPS interpreter in the little-endian PROM running SGI's big-endian monitor bytes, on 2026-11-27: the little-endian side's menus are a compilation of our own rebuild. A bytecode monitor, the idea that remains, is [section 6](#6-a-bytecode-monitor-the-elite-option).
+
+### 2.6 Decoders, RAM and start-up time
+
+| Codec | Decoder code | Decoder RAM | Speed |
+|---|---|---|---|
+| LZMA | 5,208 bytes, built (`origint/prom/unpack`) | 15,980 bytes of model at lc 3 lp 0 and at lc 1 lp 2 (by the format's constants: 1,846 + 0x300 << (lc + lp) probabilities of two bytes) | the first proof added 18.1 million instructions for 187,881 decoded bytes plus about 720 KB copied, so at most 96 per output byte (measured, upper bound) |
+| gzip-6 regeneration (section 2.2) | not built; 6,000 planning figure | gzip's window, hash and chain tables, about 256 KiB (estimate) | not measured |
+| deflate | SGI's own inflater is 5,700 bytes (five routines, measured) | 32 KiB window | faster than LZMA, not measured here |
+| zstd | not built; a minimal decoder is tens of KB (estimate) | its window | |
+| LZ4 | under 1 KB (estimate) | none beyond the output | fastest, but 39 to 126 percent larger output than LZMA |
+
+The decode time of each half, and the budget it has to meet, are [section 7](#7-no-visible-decode-delay). Where the 741 KB monitor ELF waits before it is deflated back into the image is unknown (the RAM beyond the PROM's copy is unread, [ip27-compressed-prom](ip27-compressed-prom.md#8-unknowns) unknown 3). Its own load address `0x11c00000` is a candidate.
+
+## 3. Where the bytes live
+
+### 3.1 Node flash
+
+All of both halves go in the node's flash. The other flash on the machine is not used for storage.
+
+| Place | Facts |
+|---|---|
+| IP27 node flash sectors 14 and 15 | The PROM log: variables, lists and error log, alternating between the two sectors as each fills (108-0170-001 p. 5-1, established). IRIX copies the log to `SYSLOG` and the PROM owns both sectors. Nothing of ours goes there |
+| IP27 node flash, the part | "an AMD29F080 containing 1 MB ... 16 pages of 64 KB ... Sectors can be flashed (erased) independently" (108-0170-001 p. 5-1, established). The first identifier the stock PROM accepts, `(0x01,0xd5)`, is AMD's manufacturer code with what is recalled as that part's device code (inferred, no AMD data sheet is held). This answers [D-0032](../decisions/D-0032-flash-erase-safety.md)'s open erase unit for the IP27: 64 KiB |
+| IP35 boot flash beyond 2 MiB | The Bedrock supports 16 MB of boot flash as two 8 MB parts (US 6,751,698, established), and the PROM's environment store is at 8 MiB + `0x1e0100`, in the second part (chips `platforms/ip35/boot-flash.md`). The 2 MiB is IRIX's flasher's limit, not the part's. Not used: the IP35 fits in 2 MiB at every *r* |
+
+What IRIX's tools leave: on the IP27 `flash` rewrites sectors 0 to 13 and leaves the log. A stock image flashed from IRIX replaces the whole dual image, which is the documented way back to SGI's PROM and also how a user loses the little-endian side by accident.
+
+### 3.2 The base I/O card
+
+The Origin 2000 and Onyx2 have a base I/O card with its own flash, an AMD AM29LV800B of 1 MiB (chips `devices/baseio`, inferred from photographs) holding SGI's `io6prom.img`, 365,328 bytes. The CPU PROM decompresses the base I/O PROM "from master BaseIO card" and uses its internal copy only if there is no master base I/O. POD's `segs` and `exec` take a flag to pick the card's copy or the internal one (108-0170-001 pp. 2-7 and 4-18, established). The Origin 200 has no card and always runs the internal copy.
+
+The first version of this page stored the little-endian monitor in the card's spare 683 KB. That is withdrawn. The card is SGI's, other users flash it, and swapping or reflashing it must not cost the little-endian side its menus. The rules now:
+
+- **Nothing of ours is on the card.** Everything fits in node flash ([section 1](#1-the-answer-per-machine)).
+- **Flash operations on the card work from both modes.** Big-endian: IRIX's flash tools and the PROM's own flash commands behave as SGI's, and nothing in our image changes the card's layout or what those commands read. Little-endian: the same PROM commands, so the little-endian monitor carries them, compiled with the rest of the rebuild and tested against the card's flash model. Where those commands live (the CPU PROM's POD mode, the base I/O monitor, or both) is not established here. The rebuilds carry them wherever they are.
+- **NT's updater.** The little-endian PROM's command covers a card update from its menu. Updating from running NT needs a program that erases and programs the card's flash, with the erase-safety rules of D-0032. It needs the access path to the card's flash from the Hub, which is not read yet. Whether to build it is a call for the owner ([section 9](#9-judgement-calls-for-the-owner)).
+- **Which monitor runs.** On an Origin 2000 with a master base I/O card the big-endian half runs the card's monitor, as SGI's PROM does, and keeps its own copy as the fallback for no card. The little-endian half always runs its own monitor from node flash, since the card's is big-endian. After a card flash from IRIX the two halves can run different monitor versions. Each shows its own banner.
+
+## 4. Whose bytes they are
+
+- **The IP27 CPU PROM, slices 1 to 6, is our rebuild.** The big-endian half is its big-endian build. The little-endian half is the same source built little-endian.
+- **The base I/O monitor is still SGI's gzip stream** until its rebuild lands. The PROM inflates that stream from its RAM copy and the copy must equal the image, so the unpacker rebuilds SGI's gzip stream from the LZMA of the monitor's ELF ([section 2.2](#22-sgis-gzip-streams-can-be-regenerated-exactly)). That is the interim trick and nothing more. It costs about 6,000 bytes of regenerator and its run time.
+- **Once the monitor is rebuilt it is ours.** There is no gzip stream to match, so the regenerator and the inflate go. The monitor is stored and compressed however we like, in the one LZMA stream or in overlays, with whatever codec section 7 settles on. The CPU PROM's load step for it becomes a plain unpack. That step is one more declared divergence of the same kind as the unpack of the first proof: its flash reads and RAM stores leave the comparison, and everything after it is compared as before.
+- **The same holds on the IP35** when its monitor is rebuilt, and on every machine whose firmware is rebuilt, for whatever SGI stored in a format we had to match.
+
+## 5. Space techniques, ranked
+
+Ranked by estimated bytes saved on the Origin 200 and 2000, the tightest machine. Each is marked measured or estimate. They do not all add. Rows 1 and 2 carry the fit, and the rest are margin and fallbacks.
+
+| # | Technique | Saves on the IP27 | Basis | Cost and risk |
+|---|---|---|---|---|
+| 1 | One LZMA stream, the little-endian half delta-compressed against the big-endian half (code words swapped, data shared as is) | 97,000 at *r* = 0.79, 190,000 at 0.59, against storing the little-endian half alone | Measured on the O2: code 101,007 alone, 79,699 after the big-endian code (as built) and 59,865 (same level), data 29,487 alone and 5,028 after. Built and measured whole in [section 12](#12-the-o2-prototype-measured): 251,640 bytes as two streams, 187,106 as one. Scaled to the IP27's 464,251 bytes: estimate | The little-endian unpacker must decode the big-endian prefix first (section 7) |
+| 2 | Both halves built with the same compiler settings | 91,000 (*r* from 0.79 to 0.59) | O2 measured: 19,834 bytes, a fifth of the little-endian code's cost. IP27: estimate by scale | Only for code both halves compile from one source. Frame-pinned assembly in the big-endian half shares nothing |
+| 3 | A bytecode for the monitor's logic, run by a small VM in both halves | about 49,000 at 0.59 (range 7,000 to 117,000) | Estimate, [section 6](#6-a-bytecode-monitor-the-elite-option) | The logic must be rewritten in a new language. The big-endian half's proof weakens |
+| 4 | Compress the early code that runs once RAM is usable | up to 41,000 | Estimate: both halves' 69,966 bytes of pre-memory code at the 0.413 the CPU PROM's low region measures. Only the code before RAM works must stay raw, and that part is unmeasured | The first stage of the big-endian half no longer runs in place from flash, a declared divergence. The cache-as-RAM region that would hold it is 32 KiB and also holds the stack (observed once), the early code is 32,756 bytes |
+| 5 | Code-size builds of cold paths: `opt-level = "z"`, lower inline limits | 7,000 to 20,000 | Estimate. One measurement anchors the low end: `z` saved 1.1 percent of the big-endian rebuild's overflow code ([origint/prom](../../origint/prom/README.md)). 1 to 3 percent of the compressed pair is the range | Level `z` is already assumed in *r* = 0.59. Frame-pinned functions cannot change |
+| 6 | Merge identical functions (linker folding or LLVM's function merging) | up to about 20,000 | Unmeasured, a few percent of code is typical | Folded functions share an address, which the big-endian comparison's per-function ranges must allow |
+| 7 | Tuned LZMA settings: lc 1, lp 2, pb 2 | 7,250 on the big-endian half | Measured: 4,502 on the monitor, 2,748 on the body. The little-endian suffix gains less (not measured) | A small change to the decoder. Already in the sums |
+| 8 | Drop the gzip regenerator once the monitor is rebuilt | 6,000 and the regeneration's run time | Estimate | None |
+| 9 | Tables generated at start-up | a few thousand | Estimate: LZMA already shrinks regular tables, and a table that looks random (a CRC table) saves its size less the generator. No list of the tables yet | Start-up work the stock PROM does not do. Not for any table the comparison reads before it is built |
+| 10 | One shared compressed string dictionary | small | Estimate. The strings are 56,724 bytes at 28,308 and 28,416 compressed, and the single stream already shares them across both halves and across CPU PROM and monitor (24,922 saved, measured). A separate dictionary matters under overlays (below) | A second decoder path |
+| 11 | Procedural boot art, drawn by code instead of stored pixels | under 1,000 | Measured bound: the O2's logo is 1,084 bytes. The O2 badge is already stored as 978 bytes of row runs that code draws, not pixels: it costs 991 bytes in the little-endian image alone and 3,389 in the dual stream ([section 12](#12-the-o2-prototype-measured)), so nothing is left to move into code ([prom-boot-art](prom-boot-art.md)). The four fonts are neutral and cost the little-endian half nothing. The Indy's badge (about 2.2 KB) is the case where it decides a fit | Drawing code costs bytes too. Needs the Indy's drawing primitives |
+| | Byte-order-neutral data stored once | counted in row 1 | O2 measured: data 29,487 to 5,028 | A separate shared-data table would do worse than the single stream |
+
+Set aside by measurement or by time:
+
+- **A MIPS branch filter** makes code 3 to 7 percent larger (section 2.1, measured).
+- **zstd with a dictionary or `--patch-from`** is 18 to 21 percent larger than the single stream (section 2.4, measured).
+- **A context-mixing codec** of the paq and Crinkler family. Published figures put it well under LZMA on x86 code. It decodes tens of times slower, and the budget of section 7 does not allow that for the bulk. Estimate, not measured here. It could serve cold overlays only.
+
+Worth measuring on the O2 builds before any is counted: a field-split transform (opcode, register and immediate bits into separate streams) and ordering functions so similar ones sit together. Both are known for fixed-width RISC code. Neither is measured here, and the branch filter shows that a transform can lose.
+
+Techniques that buy time or RAM, not flash bytes:
+
+- **Overlays for rarely used parts** (full diagnostics, help, large menu assets), unpacked on entry. They save no flash. The compressed bytes stay in flash, and a separately compressed overlay loses the matches it would have had in the one stream. The gain is decode time at start-up and RAM. The string dictionary (row 10) and a shared base for each overlay recover some of the loss. The size of the loss is what the O2 prototype measures ([section 10](#10-next-steps)).
+- **LZ4 for the start-up-critical parts**, LZMA for the bulk. LZ4 costs flash: 1.47 times LZMA on the CPU PROM's low region (226,165 against 154,068, measured), so the 152,748 bytes the stock run executes cost about 29,500 bytes more per half (estimate). It saves about 13 million instructions per half. Section 7 says when to pay that.
+
+No code is dropped for being unused (decision 7). The 336,356 bytes of CPU PROM code the stock run to `Loading BASEIO prom ..... DONE` never executes (833 of 1,266 functions, measured) stay in the image, and are the first candidates for overlays, not for deletion.
+
+## 6. A bytecode monitor, the elite option
+
+### 6.1 What it is
+
+A compact bytecode for the monitor's logic (menus, command parser, help, `hinv` formatting), run by a threaded-code VM in the Open Firmware FCode and Forth tradition. Open Firmware (IEEE 1275-1994) ships drivers as FCode: byte-coded tokens, one byte for the common words and two for the rest, with multi-byte values fixed big-endian in the stream, run by a small interpreter native to each machine. That is era-correct and byte-order-neutral by construction. Here the bytecode is stored once and run by a tiny native VM in each half. Hot paths stay native: device access, the console, string output, copying and the diagnostics' bus patterns. The VM's load and store primitives are the only place the byte-order reversals live, so the logic does not carry them. That removes part of the 13.6 percent the little-endian build grows by (section 2.4), a gain not counted below.
+
+MIPS16 and microMIPS are not an alternative, since the R10000 and R5000 implement MIPS IV and neither (software expectation, not checked in the manuals).
+
+### 6.2 Density
+
+Published figures for bytecode against native code are wide. Interpreted bytecode is about half the size of hand-written native C ([Luckow et al., 2016](https://kasperluckow.com/papers/ccpe2016.pdf)). Java bytecode expands 2 to 3 times when translated to x86 and more on RISC targets ([Microprocessor Report on picoJava, 1996](https://www.ardent-tool.com/CPU/docs/MPR/19961028/101407.pdf)). One embedded study (a bytecode translation unit, ARM and MIPS) found 16 to 38 percent smaller. The 16-bit encoding MIPS16 reaches about 60 percent of MIPS-III ([Lefurgy et al., CSE-TR-342-97](https://www.eecs.umich.edu/techreports/cse/97/CSE-TR-342-97.pdf)). The estimate used here is a raw size of **0.5 of native MIPS** (range 0.35 to 0.65). These are estimates from outside, not measured on SGI's monitor. Nothing was built.
+
+The flash holds the compressed size, which is a different number. Native MIPS code compresses to 0.362 under LZMA (the IP27 monitor, 268,418 of 741,486, measured) and 0.340 (the O2's code). A bytecode has less redundancy left, so it compresses less, taken here as **0.7 of its raw size** (estimate, to be measured on a sample). Compressed bytecode is then 0.35 of native raw size, which is no better than native code compressed alone. The bytecode saves nothing by being dense. It saves by being stored once.
+
+### 6.3 What it saves
+
+The monitor's code is about 85 percent of its 741,486 bytes (estimate from the CPU PROM's measured ratio, 489,104 of 564,153). The logic that could be bytecode is a share *f* of that code, **0.4** here (range 0.2 to 0.6, not measured: it needs the monitor's functions classified, [section 10](#10-next-steps)). A VM costs about 4,000 bytes a half (estimate). Savings are against the native pair at *r* = 0.59:
+
+| Scenario | Bytecode in both halves | Bytecode in the little-endian half only |
+|---|---|---|
+| Central: *f* 0.4, density 0.5 | saves 48,869 | **costs 38,392 more** |
+| Dense: *f* 0.6, density 0.35 | saves 117,011 | costs 15,881 more |
+| Sparse: *f* 0.2, density 0.65 | saves 7,199 | costs 34,431 more |
+
+At *r* = 0.79 the central case saves 67,122 in both halves and costs 20,139 more in one. A little-endian-only VM breaks even only when the compressed bytecode is below 0.21 of native raw size (0.29 at *r* = 0.79), against 0.35 central. It does not pay.
+
+### 6.4 The tradeoff, plainly
+
+The comparer proves the big-endian half identical to stock in device requests, RAM stores and console. A VM-run monitor keeps requests and console, since the VM calls the same native routines for every device access and print. Its RAM stores change: a function's own frame is already excluded from the comparison (stores through `sp`, [origint/prom](../../origint/prom/README.md)), but the VM's data and return stacks are stores through other registers and need one more declared region. Stores to the monitor's globals and buffers still compare, but only if the rewrite performs them in the same order and values. A rewrite rather than a function-by-function rebuild will not always. So:
+
+| Option | Flash saved | The big-endian half's proof | Other cost |
+|---|---|---|---|
+| **1. Both halves run the bytecode, stored once** | about 49,000 at *r* = 0.59 (range 7,000 to 117,000) | Requests and console identical. RAM stores identical outside the VM's own region, and per-function declarations where the rewrite orders global stores differently. Weaker than today's | The logic is rewritten in a new language: a Forth source, or a Rust-to-bytecode compiler that does not exist. Neither is the spec-then-Rust route of [prom-rust-pipeline](prom-rust-pipeline.md). Threaded code runs about 10 to 30 times slower than native (estimate), fine for menus, to be checked for the `hinv` probes |
+| **2. The big-endian half stays native and stock-identical, only the little-endian half runs the VM** | none, a loss of 38,000 (central) | As today: requests, RAM stores and console | The same rewrite, for the little-endian half alone |
+| **3. Neither (recommended)** | 0 | As today | None |
+
+Option 2 keeps the proof and loses the flash, so the choice is between 1 and 3. The IP27 fits without a VM when both halves are built alike (87,000 to 93,000 free at *r* = 0.59). Option 1 is worth having if the finished *r* comes in near 0.79, where the node has no margin. That is a measurement the rebuild gives later, so the VM is a reserve. [Section 9](#9-judgement-calls-for-the-owner) asks for the call.
+
+## 7. No visible decode delay
+
+The budget is a proposal for the owner to set. Time on the model is a count of instructions, so each figure is converted at 195 MHz and one instruction per cycle (estimate, not a bound):
+
+- **No silent gap over 100 ms**, about 19.5 million instructions. A decode step either stays under that or prints progress, as the stock PROM's dots do.
+- **At most 5 percent added to the cold path** on the big-endian side, and 10 percent on the little-endian side, measured to the first prompt. The stock path is 1,071 million instructions to the CPU PROM's last line, then about 38 million more to `Option?` ([ip27-compressed-prom](ip27-compressed-prom.md)). 5 percent is about 55 million instructions.
+- **A warm reset adds nothing.**
+
+Where the estimates stand, at the LZMA decoder's measured upper bound of 96 instructions per output byte:
+
+| Decode | Instructions | Against the budget |
+|---|---|---|
+| Big-endian, everything eager: CPU PROM body 54 million, monitor 71 million | 125 million | 11.3 percent, over. Plus the interim regeneration, unmeasured |
+| Big-endian, CPU PROM body eager, monitor lazy | 54 million plus the part used before the prompt | 4.9 percent for the body alone. The monitor's lazy share is unmeasured |
+| Little-endian, everything eager: the big-endian prefix as dictionary, then its own suffix | about 260 million | 23 percent, far over |
+| One 100 KB overlay | 9.6 million | 50 ms, under the gap limit |
+
+An eager decode fails the budget on both sides, and the little-endian side fails by the most. How the owner's rules meet it:
+
+1. **Unpack only the half being booted.** The big-endian unpacker stops at the stop point and never touches the little-endian bytes. The little-endian half cannot skip the big-endian prefix, since it is the dictionary the swapped code is coded against. That is the cost of row 1 in section 5.
+2. **Interleave by module, decode lazily.** Store the stream as pairs, big-endian module *k* then little-endian module *k*. The little-endian side decodes big-endian module *k* only when it needs little-endian module *k*, so only the modules it uses before the prompt are paid for.
+3. **Overlays unpack on entry,** in units of at most about 200 KB raw (about 100 ms). The cold parts of section 5 are the candidates.
+4. **LZ4 for what the first screen needs, LZMA for the rest.** Only if rules 1 to 3 leave a gap over 100 ms, since the whole executed set costs 29,500 bytes a half to save about 70 ms (estimate at 5 to 10 instructions a byte for LZ4).
+5. **Keep the unpacked image in RAM across a warm reset,** checked by a checksum before reuse. Whether the PROM's memory initialisation leaves it intact is unknown. A switch between the OSes is a cold reset, so this helps only same-OS restarts.
+
+How it gets measured. The comparer's captures carry an instruction count for every record, as the first proof's did (slice 2 ends at instruction 89,983,280 stock and 108,082,993 packed, 18.1 million added). For each build, take the instruction count at every console line, once from the stock image and once from the packed one under the same model. The difference per step is the added time and the largest difference between consecutive console bytes is the longest silent gap. Convert at 195 MHz. Real time needs a clock on hardware, which the project does not assume is online, so the model count is the gate and a hardware timing is a later check. The O2 prototype ([section 10](#10-next-steps)) gives the first real numbers.
+
+## 8. Recommendation
+
+Every machine gets the same shape: a start-up block, the big-endian PROM and the little-endian PROM in one LZMA stream with two stop points (lc 1, lp 2, pb 2, the little-endian code words swapped to match), only the minimal early code raw, both halves our rebuild built at the same level, unpacked by half and by module as section 7 sets out. Per machine:
+
+| Machine | Recommended | Why |
+|---|---|---|
+| Origin 200, Origin 2000, Onyx2 | Everything in node flash, nothing on the base I/O card. Both halves our rebuild built alike, the little-endian half with its own monitor compiled from the IO6 rebuild. Until then SGI's monitor gzip stream, regenerated at unpack | Fits at *r* = 0.59 with 87,000 to 93,000 free and not at 0.79. The sections 5 and 9 ladder covers the gap |
+| IP35 family | Both halves in one stream | Fits at every *r* with 466 KB or more free. The room covers the Rust rebuild's growth |
+| O2 | Both firmware segments in one stream, the big-endian firmware at -Oz too | Fits as built with 212,804 free, and -Oz on both sides adds 19,834 (measured but for the decoder) |
+| Indy, Indigo2 | Both compressed, only the minimal early code raw, the rest unpacked to RAM and run there. Both halves our rebuild built alike. Procedural art for the badge | Fits at *r* of 0.79 or below, 11,012 free on the IP24 at 0.79 and 57,459 at 0.59 (estimates). It does not fit with SGI's compiled big-endian bytes beside a little-endian rebuild (*r* = 1.00) |
+| Octane | Both uncompressed if the fitted part is 2 MiB or more, otherwise both compressed (666 KB at *r* = 1) | The part is unknown |
+
+What has to be built, in order of value: the stream with two stop points and the word swap in `tools/pack` (small), lc 1 lp 2 in the unpacker (a small change), the little-endian unpacker, the gzip-6 regenerator (the largest new piece, and interim), the IO6 monitor rebuild with its flash commands, and a reader of the base I/O card's flash in the little-endian PROM.
+
+## 9. Judgement calls for the owner
+
+1. **The bytecode monitor.** Option 3, build nothing and keep it as a reserve, is recommended. Option 1 saves about 49,000 bytes at best and weakens the big-endian proof. Option 2 saves nothing. Revisit when the finished *r* is known.
+2. **The ladder if the IP27's *r* comes in above 0.79.** In order of cost: tuned LZMA (already counted), cold-path size builds and function merging (rows 5 and 6), generated tables and procedural art (rows 9 and 11), compressing the early code (row 4, a declared first-stage divergence), the bytecode (row 3, a rewrite). Approve the order.
+3. **What "identical to stock" means for the big-endian half.** Identical in requests, RAM stores and console from the end of the unpack step on. The unpack step's flash reads and RAM stores, from the monitor rebuild the monitor's load step, and on the Indy instruction fetch from RAM instead of flash, are declared divergences, as the first proof's were.
+4. **The decode budget** of section 7: 100 ms a silent gap, 5 percent added on the big-endian side, 10 percent on the little-endian side.
+5. **An NT-side updater for the base I/O card's flash.** The little-endian PROM's command comes first. Say whether a program for running NT is wanted now.
+6. **Which monitor runs on a card-equipped Origin 2000.** Recommended: the big-endian half the card's, as SGI's PROM does, and the little-endian half its own, so after an IRIX card flash the halves can differ.
+
+## 10. Next steps
+
+1. **The IO6 monitor rebuild**, the next IP27 PROM job. Capture slice 7, from `Loading BASEIO prom ..... DONE` to `Option?` (about 38 million records). Check the budget first: with both halves built alike the node has 93,211 bytes free after the rebuild, so the rebuilt monitor's compressed pair (about 430,000 bytes) may grow 22 percent before the code area is full, and 0.4 percent at *r* = 0.79. Classify its functions into those that run before the prompt, overlay candidates and bytecode candidates, which settles *f*. The rebuild must include the flash commands the little-endian side needs for the base I/O card.
+2. **Done on the O2 (section 12): decode timing, the overlay penalty, the badge. Not done: overlays that run.** The O2 is the only complete little-endian build, and has 212,804 bytes free, so it proves the mechanisms and the timing, not the fit. Split the cold modules of the firmware segment into overlays unpacked on entry and measure what separate streams cost against one. Draw the logo and badge by code and compare the bytes. Run the LZMA decoder (the 5.2 KB one in `origint/prom/unpack`, built for the little-endian build) over the firmware segments and take the instruction count per step and the longest silent gap on the model.
+3. **`tools/pack`:** the stream with two stop points, the word swap and the little-endian unpacker are done (`dualpack.py`, `windo2/prom/unpack`). Module interleaving and lazily decoded code overlays are not.
+4. **The Indy:** relink so only the minimal early code is raw, and measure it. Slice 1's 33,904 bytes is an upper bound.
+5. **The base I/O card's flash:** read chips `devices/baseio` and the PROM's flash routines for the access path and the erase unit, and list the commands each half needs.
+6. **Measure on the O2 builds** the field-split transform and function ordering, and a bytecode sample's compression ratio.
+
+## 11. Unknowns and what settles them
+
+| Unknown | What settles it |
+|---|---|
+| *r* for the IP27 and IP35, and the little-endian build's growth there. Both are O2 figures applied to other machines | A little-endian build of the IP27 CPU PROM rebuild, then `codecs.py pair` against the big-endian one |
+| The share of the finished big-endian rebuild that is SGI-instruction assembly (frame-pinned functions), which shares nothing with the little-endian build | The standalone IP27 image's function list, by `modmap.py` |
+| The pre-memory code each half keeps raw: 32,756 bytes on the IP27 big-endian side (measured). The little-endian side, the IP35 (the IP27 figure here) and the Indy are estimates | The first packed little-endian image. The IP35 and Indy slices that reach their copy step |
+| The regenerator's size and run time, and the decode instruction counts of section 7 | Building it, then the capture comparison of section 7 |
+| Whether a little-endian CPU reads Hub, Bridge and flash words as values or swapped (chain-load risk 2). It also decides how many reversals the little-endian build carries and so *r* | The QEMU lane change, then hardware |
+| Where the base I/O flash commands live, the card's flash access path and erase unit | Reading chips `devices/baseio` and the PROM's flash routines in the rebuild |
+| The logic share *f* of the monitor and the bytecode's real density and compression | The slice 7 classification, a bytecode sample, `codecs.py size` |
+| The field-split and ordering gains. (The overlay penalty is measured on the O2, section 12.) | `codecs.py` on the O2 builds |
+| Whether the PROM's memory initialisation keeps RAM across a warm reset | The PROM's start-up read in full, then a soft-reset capture |
+| The IP35 and Octane fitted flash parts | A part number from a board photograph or the parts' identifiers |
+
+## 12. The O2 prototype, measured
+
+Built and booted 2026-11-27 from shoji `main` `05f9fa32` plus this change: `tools/pack/dualpack.py` packs, `windo2/prom/unpack` is stage two, [windo2/prom/README.md](../../windo2/prom/README.md#dual-order-image-prototype) says how it fits together. Everything marked measured is a number from the files named; QEMU is the O2 branches (`sgi-origami-o2-unified-20261122`, `build-fast`), SGI's PROM 4.18 (`11230c35...`). Not independently reviewed.
+
+What the image is. The flash starts with words both byte orders run: word 0 is `b 0x44` in either order; at `0x44` a big-endian CPU takes `j` to the loader's reset code, and a little-endian CPU reads that word as `movn $30,$0,$1` and takes the byte-reversed `j` after it to its own loader, `0x6c000` up (the byte reading of a flash word, the model's, which [chain-load](chain-load.md#32-the-dual-order-boot-block) rates an approximation; the hardware reading is unknown). SGI's loader, `post1` and the `firmware` segment are the big-endian half in SGI's places; the little-endian loader and `post1` follow at SGI's offsets plus `0x6c000` (the loaders are linked for that shift, because SGI's layout fixes their addresses). The `firmware` segment is a load map of one chunk, stage two: post1 copies it and jumps to a thunk that branches by byte order to the unpacker built for it (3,620 bytes big-endian, 3,952 little-endian). One LZMA stream (lc 1, lp 2, pb 2) holds the big-endian RAM image, then the little-endian one with its code words swapped. The big-endian unpacker decodes the first image where the firmware runs; the little-endian one decodes both into scratch RAM, swaps its code back and moves it home. Both flush the caches over the image and enter the firmware with post1's registers. The NT ARC layer is stored packed and decoded when Start System offers the boot to it: the one overlay that runs.
+
+### 12.1 Flash bytes, each technique on and off (measured: `dualpack.py measure`)
+
+Compressed bytes of the firmware's RAM image (393,216 bytes each side), both halves at -Oz, the little-endian one without `nt-arc` unless said.
+
+| Technique | Off | On | Saved |
+|---|---|---|---|
+| One stream, little-endian code words swapped | 251,640 (two streams) | 187,106 | 64,534 (25.6 percent) |
+| The word swap itself | 226,066 (one stream, not swapped) | 187,106 | 38,960 |
+| lc 1, lp 2, pb 2 | 189,450 (lc 3, lp 0, pb 2, what the IP27 decoder fixes) | 187,106 | 2,344 (1.2 percent) |
+| Both halves at the same level | 212,213 (big-endian -Os, little-endian -Oz) | 187,106 | 25,107 |
+| -Oz for the big-endian half alone | 128,061 (-Os) | 122,754 | 5,307 |
+| The NT ARC layer packed, decoded on use | 46,796 raw | 20,620 | 26,176 |
+| Overlays for 44 never-run modules (little-endian with `nt-arc`) | 192,228 | 221,103 to 237,808 | **cost** 28,875 (one overlay for both halves) to 45,580 (one per half), section 12.4 |
+| Badge code and data (`boot-art`) in the little-endian half | 187,106 | 190,495 | **cost** 3,389 (991 in that image alone) |
+| `nt-arc` hook and badge | 187,106 | 192,327 | **cost** 5,221 (2,114 alone) |
+
+The boot badge is already stored as 978 bytes of row runs that 140 lines of code draw, not as pixels (183 by 79 would be 14,457), so a procedural version has nothing left to remove. It costs more in the stream than alone because code present in one half only moves what follows it away from its twin.
+
+The whole image: segments of 300,424 bytes (the two orders' `sloader` and `post1`, 36,164 each, the dual `firmware` segment 205,564 of which the stream is 192,228, `env` 1,008, `version` 904 and the packed layer 20,620) in 524,288, **223,864 free** (the estimate for *r* = 0.59 was 232,638; the little-endian half's hook and badge, 5,221 bytes, and the layer's 20,620 account for most of the difference).
+
+### 12.2 *r* for the O2, built alike (measured)
+
+*r* is what the little-endian part costs after the big-endian part in one stream, over its cost alone.
+
+| | Big-endian -Oz, little-endian -Oz | Big-endian -Os, little-endian -Oz |
+|---|---|---|
+| Code (the text chunk) | **0.599** (59,235 of 98,885) | 0.795 (78,602 of 98,885) |
+| Data (the other chunks) | 0.162 (4,850 of 29,891) | 0.170 |
+| Whole image | 0.499 (64,352 of 128,886) | 0.653 |
+
+The code figures match the earlier estimates, 0.59 and 0.79, taken on the function sections alone. With the `nt-arc` build as the little-endian half *r* is 0.634 for code (the hook and the badge have no big-endian twin).
+
+### 12.3 Decode time (measured as instructions; wall time estimated)
+
+Stage two's instructions from its thunk to the firmware's first block: big-endian **34,819,628**, read from the pc-trace capture of the dual image on QEMU's o2 (the firmware's first block at instruction 38,737,308, stage two's first at 3,917,680) and equal to the count Unicorn gives for the same chunk (`dualcount.py`). Little-endian **57,371,699** (Unicorn, not captured on QEMU: the plugin's little-endian mode is not landed). That is 88.6 instructions per output byte big-endian and 73 per byte little-endian (two images decoded). Built at -O2 the unpacker is 7.4 percent faster (32.25 and 53.15 million) and 1,544 and 1,592 bytes larger; not taken.
+
+Wall time is the instruction count at one instruction per cycle (the design's rule, an estimate, not a bound: it ignores cache misses and the uncached flash and RAM accesses of real hardware):
+
+| | Instructions | 180 MHz R5000 | 195 MHz R10000 |
+|---|---|---|---|
+| Big-endian | 34.8 million | 193 ms | 179 ms |
+| Little-endian | 57.4 million | 319 ms | 294 ms |
+| The ARC layer when Start System offers it (estimate: 88.6 per byte of its 46,796) | about 4.1 million | 23 ms | 21 ms |
+
+Against the budget of [section 7](#7-no-visible-decode-delay):
+
+- **Added time**: the big-endian firmware starts 34.6 million instructions later than SGI's copy does (instruction 38.74 million against 4.09 million; the packed segment reads less flash, which the model does not price), 3.3 percent of the stock run's 1,057 million to the first `Option? `. Under the 5 percent. The little-endian figure, 57.4 million, is 5.4 percent of the same denominator (an estimate: the little-endian run was not traced). Under the 10 percent. The stock figure is mostly timed waits, which run to a clock, so the percentage is of that clock, not of busy work.
+- **Silent gap**: **not met on either side.** The step is 179 to 193 ms big-endian and 294 to 319 ms little-endian against 100 ms. The stock run already has a silent stretch there, 50.9 million instructions between its console bytes at instruction 880,000 and 51.8 million (the memory test and clear), which the step lengthens to 85.6 million.
+- **Warm reset**: adds the step again (nothing is kept across a reset).
+
+What would meet it, measured offline in 12.4: leaving the 44 modules that never ran to the first prompt out of the eager stream shrinks the big-endian half's stream from 122,754 to 77,198 bytes, so about 22 million instructions (112 to 122 ms), still over, at the cost below; and the little-endian half would still decode all of the big-endian prefix. Progress output (a dot per tenth of the image) is the design's other answer; it was not built, since it changes the console the comparison holds identical.
+
+### 12.4 Overlays: the cross-match loss (measured: `o2overlay.py`)
+
+Cold means no translation block of the console=d run to `Option? ` touched the module (the capture of the big-endian half): 44 of 90 modules, 129,040 bytes of big-endian code and 149,052 little-endian. Cut out of both images and stored apart:
+
+| | Bytes |
+|---|---|
+| One stream, no overlays | 192,228 (little-endian with `nt-arc`) |
+| Hot stream, both halves | 137,442 |
+| Cold code, one overlay holding both halves | 83,661 |
+| Cold code, an overlay per half | 100,366 |
+| **Overlay penalty**, one overlay for both halves | **28,875** |
+| **Overlay penalty**, an overlay per half | **45,580** |
+
+A single overlay that pairs the halves recovers 16,705 of the 45,580 an overlay per half loses, and still costs 15 percent of the stream. The biggest cold modules are `arcs_loader` (15,576 bytes of big-endian code), `gui_toolkit` (15,172), `scsi_tape` (13,996) and `menu_actions` (10,992). Overlays that run (modules decoded on first call) were **not built**: the cold modules' entry points are reached from the menu loop, the SPB vectors and the toolkit's function pointers, and a call hook for each is a change to the big-endian firmware's code that this prototype did not make. The one overlay that does run, the ARC layer, has a single entry (`nt_arc::start`).
+
+### 12.5 What booted
+
+- **Big-endian half, against SGI's stock image on QEMU's o2** (console=d, AutoLoad=No, to `Option? `, `promtrace.py diff --ram --whole-run`): `requests: identical, 1152307`, `ram stores: identical, 1324 records`, `console: identical, 477 bytes`, with the firmware at -Oz and again at -Os. Declared divergences, `windo2/prom/divergences-dual.txt`: the unpacker's cache write-back and invalidate requests (`skipours`), and the value of the audio chime's ring-position write, 0x1f300050 (`reqval`): the loop that makes it paces on the CRIME timer, and the unpack step moves every later instruction by its own count, a phase the 66.67 MHz timer sees as a different tick. Without that line the first divergence is that write, 0x550 against 0x530 at -Oz and 0x310 against 0x330 at -Os, in a run that is otherwise identical. The write itself, its width and its place still compare. The flash reads of the copy and the RAM stores outside the contract page are outside the comparison as before.
+- **Little-endian half, `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1`** (QEMU `-cpu R5000,big-endian=off`): passes, to the desktop with System Properties and Windows NT Diagnostics open, with the ARC layer stored packed ([notebook](../notebooks/windo2.md)). An earlier run with the layer raw passed too.
+- Not run: the R10000 module (`o2-r10000-prom-desktop`), the big-endian half past `Option? ` (IRIX), the little-endian half's request comparison, warm resets through the shifted re-entry, hardware. The dual-order start block rests on the model's byte reading of flash words.
+
+## Sources
+
+[ip27-compressed-prom](ip27-compressed-prom.md), [authentic-firmware section 11](authentic-firmware.md#11-two-firmwares-in-one-flash), [chain-load](chain-load.md), [prom-boot-art](prom-boot-art.md), [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md), [D-0032](../decisions/D-0032-flash-erase-safety.md), [prom-rebuilds](../plans/prom-rebuilds.md), `origint/prom` (`README.md`, `functions.txt`, `executed.d/s6.txt`, `unpack`), `windo2/prom`, `ip35/prom/README.md`, `crates/nodeflash/README.md`, the spec of package aq ([spec-ip27prom-aq](../research/specs/spec-ip27prom-aq.md)). IP27 PROM Technical Reference 108-0170-001 pp. 2-7, 4-18, 4-21, 5-1. NEC VR10000/VR12000 User's Manual U10278EJ4V0UM p. 221. chips `c09ef8ec`: `devices/baseio/README.md`, `platforms/ip35/boot-flash.md`.
+
+Outside the repository, read on the web and not held in the Library: IEEE Std 1275-1994 (Open Firmware) on FCode's token and byte-order rules ([archive.org copy](https://dn790006.ca.archive.org/0/items/ieee_std_1275_1994_standard_for_boot_initialization_configur/ieee_std_1275_1994_standard_for_boot_initialization_configur.pdf)), [Luckow et al., 2016](https://kasperluckow.com/papers/ccpe2016.pdf), the 1996 [Microprocessor Report on picoJava](https://www.ardent-tool.com/CPU/docs/MPR/19961028/101407.pdf) and [Lefurgy et al., CSE-TR-342-97](https://www.eecs.umich.edu/techreports/cse/97/CSE-TR-342-97.pdf), for the bytecode and compact-code density figures. The figures were taken from search summaries of those pages, not read in full.

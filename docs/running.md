@@ -21,7 +21,7 @@ Every result is from an emulator. None of these machines has been run on real ha
 
 Firmware order (owner direction 2026-11-26, [replan section 4](plans/replan.md#4-firmware-the-authentic-route-per-machine)): the target on each
 machine is the route that uses its real hardware mechanism, and the checks that name a stock PROM (`*-prom-desktop`, [chain-load](designs/chain-load.md))
-are landing. The reset-vector boots in this table are the current proving path, kept green until the target check replaces each and then retired.
+are landing. The reset-vector boots in this table are the bring-up tool's, kept green and never retired.
 `origin200-prom-desktop`, `origin200-mp-prom-desktop`, `origin2000-prom-desktop`, `origin2000-mp2-prom-desktop`, `origin300-prom-desktop`, `fuel-prom-desktop`, `o2-prom-desktop` and `o2-r10000-prom-desktop` exist; the other `*-prom-desktop` names are placeholders until those checks land.
 
 `origin300-stop7b` is the Origin 300 check that expects a kernel stop with `ql10wnt` switched off. `o2-ntdll` runs the O2
@@ -42,7 +42,7 @@ the check file. It reads these variables, all absolute paths:
   Microsoft's PROM (the shared notebook, 2026-11-22).
 - `NT_KITS`: the software mirror, for the NT 4.0 CD.
 - `IRIS`, `QEMU`, `QEMU_O2`: the emulator for each machine (below).
-- `STAGE`: `devarc` (the default) or `ntarc`. The ARC stage is the product route; devarc is the bootstrap.
+- `STAGE`: `devarc` (the default) or `ntarc`. Both are the bring-up tool, never a route; the planned merge of the two is in [authentic-firmware section 4](designs/authentic-firmware.md#4-the-arc-library-and-the-bring-up-tool).
 - `SECS`: caps the run length.
 
 The toolchain runs in the `localhost/shoji-kits` image by default (`TOOLCHAIN_IMAGE`). Leave `TMPDIR` unset for the
@@ -51,7 +51,7 @@ Indy desktop run is capped at 420 seconds (the restart check at 720).
 
 ## Indy (IP24) on iris
 
-The checks are `indy-desktop` and `indy-restart`. Iris is the emulator. `IRIS` names the directory holding `iris` and
+The checks are `indy-desktop`, `indy-restart`, `indy-gdi-scene` and `indy-gl-scene`. Iris is the emulator. `IRIS` names the directory holding `iris` and
 `mkvh`, built from the `spike/indy-prom-hook` branch, which needs iris's `prom_patch` option.
 
 The firmware is SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook; the image of a modified PROM chip), which loads the big-endian stub
@@ -60,7 +60,7 @@ Without `STAGE=ntarc` the check runs under devarc. The notebook's ten runs used 
 empty on the disk.
 
 The disk is the Jazz-made install on the WD33C93A (`wd33c93.sys`, which the boot script names `wdhpc3`). The display is
-`newport.sys` at 1280 by 1024, 8 bits. The keyboard is the stock `i8042prt.sys` on the Indy's own 8042. Stock
+`newport.sys` at 1280 by 1024, 8 bits, drawn by our display driver `newport.dll` in `framebuf.dll`'s place; `indy-gdi-scene` adds a fixed GDI scene and counts its register stores ([graphics notebook](notebooks/graphics.md#2026-11-27-the-indy)); `indy-gl-scene` adds our OpenGL driver `newptgl.dll` and a fixed OpenGL scene ([notebook](notebooks/graphics.md#2026-11-27-the-opengl-chain-on-the-indy)). The keyboard is the stock `i8042prt.sys` on the Indy's own 8042. Stock
 `serial.sys` is switched off, because it crashes on the Indy's Zilog controller.
 
 ```sh
@@ -102,13 +102,13 @@ module's wiring; that this module variant exists on the owner's module is inferr
 GBE is unknown, and the model's byte-address view of them is an approximation (see [authentic-firmware](designs/authentic-firmware.md), section 3.2).
 
 The disk is the Jazz-made install on the first AIC-7880, read through the PROM's SCSI layer and by the stock `aic78xx.sys` under NT. The display is
-`gbe.sys` and the keyboard `macekbd.sys`. Both modules reach the desktop: `o2-prom-desktop` on the R5000 and `o2-r10000-prom-desktop` on the R10000 (the same command with the other check name; its byte order is mode word bit 15, established for the CPU and CRIME 1.5).
+`crime.sys` with our display driver `crime.dll` (1024 by 768, 8 bits for these checks; `o2-gdi-scene-8`, `-16` and `-32` run 1280 by 1024 at each depth and count the scene's stores, [graphics notebook](notebooks/graphics.md#2026-11-27-the-o2)) and the keyboard `macekbd.sys`. The three checks above were run with `gbe.sys` and `framebuf.dll` when the proof below was taken. Both modules reach the desktop: `o2-prom-desktop` on the R5000 and `o2-r10000-prom-desktop` on the R10000 (the same command with the other check name; its byte order is mode word bit 15, established for the CPU and CRIME 1.5).
 The R10000 failed until the O2 HAL told the kernel 64 TLB entries and kept its page-flush window wired ([notebook](notebooks/windo2.md), 2026-11-26).
 
 Proof: the [O2 notebook](notebooks/windo2.md), 2026-11-26, with screenshots and the boot log.
 
 `o2-desktop` is the proving path: the ARC stage's `o2` front-end ([ntarc](../ntarc/README.md)) at the reset vector, which does the PROM's
-CRIME, MACE, AIC-7880 and GBE set-up itself. It needs `STAGE=ntarc` and stays green until the PROM route covers what it does, then retires.
+CRIME, MACE, AIC-7880 and GBE set-up itself. It needs `STAGE=ntarc` and stays green as a bring-up check.
 
 ```sh
 STAGE=ntarc QEMU_O2=/path/to/qemu-system-mips64 WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-desktop

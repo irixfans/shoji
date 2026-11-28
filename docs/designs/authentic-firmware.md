@@ -1,6 +1,6 @@
 # Authentic firmware: the route by which each machine reaches NT
 
-Status: design; the O2's step 3 (section 3.2) and the Indy's route (section 3.1) are built, nothing else. The near-term route is chain-loading from the stock PROM (section 1.2, [chain-load](chain-load.md)), which the owner put first on 2026-11-26. Section 11 designs the end state: two firmwares in one flash on the reflashable machines (Alpha-style, [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)) and one image holding two builds on the rest. Not independently reviewed. QEMU and iris were read, not run. Every "observed" below is a
+Status: design; the O2's step 3 (section 3.2) and the Indy's route (section 3.1) are built, nothing else. The final route on every machine is our rebuilt SGI PROM built little-endian with the ARC library linked in, beside the same PROM built big-endian (SGI's stock PROM until the rebuild is complete): section 11 and [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md) as amended on 2026-11-27. Until a machine's rebuild is complete its working route is chain-loading from the stock PROM (section 1.2, [chain-load](chain-load.md)). Not independently reviewed. QEMU and iris were read, not run. Every "observed" below is a
 reading of a shipped binary or a result in the notebooks, and each emulator result is a result of that model, not of hardware.
 Property and option names are placeholders until the owner names them.
 
@@ -13,16 +13,12 @@ pages, now reviewed: `f6323416` (IP22, IP27, IP35), `c083ed27` (O2), `51587d93` 
 
 ## Summary
 
-- Today the Indy runs SGI's stock PROM with a 25-word hook, and the O2, the Origins and the Octane run our ARC stage at the reset vector in
-  place of the PROM, with an emulator property (`big-endian=off`, `x-cpu-byte-order`) making the CPU little-endian. The reset-vector
-  stage proved the layer and the HALs. It is bootstrap and a proving tool, not the route, and retires per machine.
-- The primary routes use a real hardware mechanism on every machine (section 1.2). The Origins boot the stock PROM, then a big-endian shim
-  that reflashes a dual-order boot block and clears the mode word's bit 15, then cold-resets. The Indy runs the stock PROM on a modified
-  chip. The O2 and Octane use a little-endian module and our little-endian PROM rebuild with the layer inside.
-- The rebuilt-PROM route is a ladder of four steps, the same on every machine:
+- Today the Indy runs SGI's stock PROM with a 25-word hook, the O2 runs our little-endian PROM rebuild with the ARC layer inside, and the Origins and the Octane run the ARC stage at the reset vector, where an emulator property (`x-cpu-byte-order`) makes the CPU little-endian. The reset-vector stage proved the layer and the HALs. It stays as the bring-up and diagnostics tool ([section 4](#4-the-arc-library-and-the-bring-up-tool)), not as a route.
+- The working routes use a real hardware mechanism on every machine (section 1.2) and stay each machine's route until its PROM rebuild is complete. The Origins boot the stock PROM, then a big-endian shim that reflashes a dual-order boot block and clears the mode word's bit 15, then cold-resets. The Indy runs the stock PROM on a modified chip. The O2 and Octane use a little-endian module and our little-endian PROM rebuild with the layer inside.
+- The final route is a ladder of four steps, the same on every machine:
   1. a 1:1 Rust rebuild of the stock PROM, proven identical by device-request traces.
   2. a little-endian build of that PROM, whose hardware set-up differs from step 1 in byte order and nothing else.
-  3. the ARC interface NT needs, layered on top as Jazz firmware presented it (`ntarc`'s logic, no longer a replacement PROM).
+  3. the shared ARC library (crate name pending, proposed `arc`; today `crates/ntarc`) linked into that build, so NT is one more thing the PROM boots.
   4. little-endian reached the way the hardware does it, with the emulator modelling the latch instead of a property that
      restarts the CPU.
 - The machines differ most at step 4, because the byte-order source differs. The Indy has a real software route (write the
@@ -32,23 +28,23 @@ pages, now reviewed: `f6323416` (IP22, IP27, IP35), `c083ed27` (O2), `51587d93` 
   Config and calls its flip routine when the CPU is little-endian. It reads no RAM, restart block or marker first
   (established, listings of six images). The hook goes only when step 2 replaces SGI's PROM image, and the big-endian stub
   goes with it.
-- The owner wants a machine that starts IRIX (big-endian) or NT (little-endian). Section 11 designs it. Where the PROM can be reflashed in place (the Origins and the IP35 family) the flash holds two firmwares, as a DEC Alpha does: a small start-up block that runs in either order, SGI's big-endian PROM and our little-endian NT console, with the stored mode word choosing which runs. The shim is the installer; each side has a switch (`boot ... nt`, Return to IRIX) that flips the word and resets once; ordinary boots never write flash. The IP35 family has the room today. The IP27 has 8,752 bytes free and needs SGI's image stored compressed ([ip27-compressed-prom](ip27-compressed-prom.md)). The Indy, O2 and Octane keep one image holding two builds (sizes in section 11.3). The O2 and Octane have no software route to the other order.
+- The owner wants a machine that starts IRIX (big-endian) or NT (little-endian). Section 11 designs it. Where the PROM can be reflashed in place (the Origins and the IP35 family) the flash holds two firmwares, as a DEC Alpha does: a small start-up block that runs in either order, the rebuilt PROM built big-endian (SGI's stock PROM until the rebuild is complete), and the same PROM built little-endian with the ARC library, which boots NT. The stored mode word chooses which runs. The shim is the installer; each firmware has a switch command (`boot ... nt` on the big-endian side) that flips the word and resets once; ordinary boots never write flash. Only the little-endian side carries the "powered" badge. Neither family has room for both builds as stored: the IP27 needs both stored compressed ([ip27-compressed-prom](ip27-compressed-prom.md)) and the IP35 family probably does too (section 11.3). The Indy, O2 and Octane keep one image holding two builds (sizes in section 11.3). The O2 and Octane have no software route to the other order.
 - Section 12 designs the boot experience: staying on NT needs no extra reset, a switch is made from the OS being left with one reset decided in the first instructions, and each machine's fastest authentic reset is picked (the Octane has none).
 - The Octane stays emulator-only by ruling 15. Steps 1 to 3 still apply to it and are authentic. What remains declared is the
   byte-order latch and the low-RAM alias.
 
 ## 1. The ladder
 
-The rebuilt-PROM route. The near-term rung before it is [section 1.2](#12-the-near-term-rung-chain-loading-from-the-stock-prom).
+The final route on every machine. Until a machine's rebuild is complete its working route is [section 1.2](#12-the-near-term-rung-chain-loading-from-the-stock-prom).
 
 | Step | What | Proof |
 |---|---|---|
 | 1 | Faithful rebuild: SGI's PROM behaviour in Rust, big-endian, built from the shipped binary, a spec in our words and then Rust ([pipeline](prom-rust-pipeline.md)) | Normalised traces equal to the stock run on every channel (device requests, CP0/TLB/cache/sync, RAM stores, serial, persistent stores), an empty divergence list, and a negative test per module: a one-byte change must move the first divergence |
 | 2 | The same source built little-endian, plus one declared difference per machine where the reset path must change | The step 1 comparison under the byte-address rule of section 1.1, with the CPU strapped little-endian, and persistent stores equal byte for byte |
-| 3 | The ARC layer: the interface NT's `osloader`, `setupldr` and `arcinst` call ([arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md)), added to the step 2 image behind a build option | With the option off, traces equal step 2's. With it on, the boot check for that machine reaches the desktop with devarc absent |
+| 3 | The ARC library ([section 4](#4-the-arc-library-and-the-bring-up-tool)): the interface NT's `osloader`, `setupldr` and `arcinst` call ([arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md)), linked into the step 2 image behind a build option | With the option off, traces equal step 2's. With it on, the boot check for that machine reaches the desktop with devarc absent |
 | 4 | The CPU becomes little-endian by the hardware's own reset latch, and the emulator models the latch | A qtest or iris test of each reset kind (cold re-latches, soft keeps) and the retirement of the emulator-only properties |
 
-The proving path keeps running until a machine's primary route lands, because the desktop checks must stay green. It is labelled with
+The bring-up path (the ARC stage at the reset vector) keeps running while the final route is built, because the desktop checks must stay green, and it stays after a machine's final route lands as the bring-up and diagnostics tool. It is labelled with
 its divergences, as the replan requires ([ntarc README](../../ntarc/README.md)).
 
 ### 1.1 Comparing a little-endian build with a big-endian trace
@@ -76,24 +72,24 @@ The PROM does its own hardware set-up and menu. A small big-endian shim on a dis
 comes up little-endian into it with RAM kept. Every mechanism below is a real one, so none of these is an emulator approximation.
 The design is [chain-load](chain-load.md); the table gives each machine's route.
 
-| Machine | Primary route | Proving path (retires per machine) | Later rung |
+| Machine | Working route until the rebuild is complete | Bring-up tool (kept) | Final route |
 |---|---|---|---|
-| Origin 200, 2000 (IP27); Origin 300, 350 (IP35) | The stock PROM boots the shim. The shim is the installer of the two-firmware model: it writes a dual-order boot block (the entry template of section 11.2.3, big-endian to the stock path, little-endian to ours) and our little-endian entry into free flash, clears bit 15 of the mode word at `+0x64`, and cold-resets (the Hub's `0x81`, or the IP35's equivalent). The flash write is software. That the hardware replays the word is **inferred**; QEMU models it (an earlier change, landed). Our entry runs `ntarc`'s front-end (memory and Hub set-up), then the layer; the PROM's inventory reaches it through flash or RAM, as chain-load designs. Setting bit 15 and resetting returns to IRIX | `ntarc` at the reset vector with `x-cpu-byte-order` | Rebuilt CPU PROM (sections 3.3 and 3.4), stored compressed on the IP27 ([ip27-compressed-prom](ip27-compressed-prom.md)); no little-endian build of SGI's PROM |
+| Origin 200, 2000 (IP27); Origin 300, 350 (IP35) | The stock PROM boots the shim. The shim is the installer of the two-firmware model: it writes a dual-order boot block (the entry template of section 11.2.3, big-endian to the stock path, little-endian to ours) and our little-endian entry into free flash, clears bit 15 of the mode word at `+0x64`, and cold-resets (the Hub's `0x81`, or the IP35's equivalent). The flash write is software. That the hardware replays the word is **inferred**; QEMU models it (an earlier change, landed). Our entry runs `ntarc`'s front-end (memory and Hub set-up), then the layer; the PROM's inventory reaches it through flash or RAM, as chain-load designs. Setting bit 15 and resetting returns to IRIX | the ARC stage at the reset vector with `x-cpu-byte-order` | The rebuilt PROM (sections 3.3 and 3.4) built big-endian and little-endian as two firmwares (section 11), stored compressed on the IP27 ([ip27-compressed-prom](ip27-compressed-prom.md)) |
 | Indy, Indigo2 | The stock PROM on a modified PROM chip carrying the 25-word hook (amended ruling 11), a big-endian stub from the volume header, the real EEROM write and `WR_ST`. iris loads the chip image as its PROM, so it models a modified part, not a patch | none: this route is built (section 3.1) | Rebuilt PROM replaces the chip image and the hook (section 3.1) |
-| O2 | A CPU module whose mode PROM says little-endian (an sdz-mods profile; QEMU's `big-endian=off` at power-on models that module variant) and our little-endian PROM rebuild with the layer in its image. The stock big-endian PROM cannot run on a little-endian CPU. Built on the R5000 (`o2-prom-desktop`, the O2's primary check) and the R10000 (`o2-r10000-prom-desktop`) | `ntarc` as the whole flash image | The same rebuild's later steps, and the dual-boot image (section 11.2.2) |
-| Octane, Octane2 | The same shape as the O2: a little-endian module variant and a little-endian rebuild of the IP30 PROM. Not started | `ntarc` at the reset vector with `x-cpu-byte-order` and `x-heart-bank-wrap` | The rebuild. The low-RAM alias stays declared (ruling 15) |
+| O2 | A CPU module whose mode PROM says little-endian (an sdz-mods profile; QEMU's `big-endian=off` at power-on models that module variant) and our little-endian PROM rebuild with the layer in its image. The stock big-endian PROM cannot run on a little-endian CPU. Built on the R5000 (`o2-prom-desktop`, the O2's primary check) and the R10000 (`o2-r10000-prom-desktop`) | the ARC stage as the whole flash image | The same rebuild's later steps, and the dual-boot image (section 11.2.2) |
+| Octane, Octane2 | The same shape as the O2: a little-endian module variant and a little-endian rebuild of the IP30 PROM. Not started | the ARC stage at the reset vector with `x-cpu-byte-order` and `x-heart-bank-wrap` | The rebuild. The low-RAM alias stays declared (ruling 15) |
 
-The chain loader's shim is the installer and the IRIX to NT switch of the two-firmware design in section 11, built before the rebuilt PROM exists.
+The chain loader's shim is the installer and the IRIX to NT switch of the two-firmware design in section 11, built before the rebuilt PROM exists. In the little-endian slot it installs the ARC stage until the rebuilt little-endian PROM replaces it.
 
 ## 2. Where each machine stands
 
-| Machine | Firmware that runs today (the primary route is in section 1.2) | How the CPU becomes little-endian today | What is faux |
+| Machine | Firmware that runs today (the working route is in section 1.2) | How the CPU becomes little-endian today | What is faux |
 |---|---|---|---|
-| Indy (IP24), Indigo2 (IP22) | SGI's stock PROM, patched at load by iris (one reset-path word and a 24-word hook, the image of a modified PROM chip), which loads a big-endian stub and then `ntarc` (the primary route, built) | The stub calls the PROM's own flip routine: EEPROM word 0 XOR `0x8400`, then `WR_ST`. The hook catches the little-endian restart | The patch (ruling 12 accepts it), the stub, iris's sub-word lane mirror (approximation), an NT environment block beside the PROM's own store |
-| O2 (IP32) | The Rust PROM rebuild (the primary route) or, as the proving path, `ntarc` as the whole flash image. The rebuild (90 of 91 modules, equal to stock to the menu, [prom notebook](../notebooks/prom.md)) built little-endian with `ntarc` as a segment of its image behind the `nt-arc` option (R5000 module: `o2-prom-desktop`, the primary check; R10000 module: `o2-r10000-prom-desktop`) | the module variant, `big-endian=off` at launch (section 3.2) | The PROM itself (CRIME banks, MACE and the SCSI controller are set up by `ntarc`, not by SGI's code), the CPU property, little-endian chipset behaviour (approximation) |
-| Origin 200, 2000 (IP27) | `ntarc` as the flash image (proving path). The chain loader, the primary route, is built and runs on QEMU, on two processors and on two nodes too ([chain-load](chain-load.md)). The IP27 PROM rebuild is a hybrid that equals stock through slice 5 (to `Checking partitioning information`); slice 6, to `Loading BASEIO prom ..... DONE`, is in progress | `x-cpu-byte-order=little` before the first instruction | The PROM's Hub, Bridge, memory and PCI set-up, RAM size found by guarded reads, the property |
-| Origin 300/350, Fuel, Tezro (IP35 family) | `ntarc` in flash (proving path). The chain loader is the primary route and runs on QEMU: the shim, the stub in sector 0 and the layer in the flash tail ([chain-load](chain-load.md#35-the-origin-300-route)), `origin300-prom-desktop`. The rebuild is starting | as the Origin 200 | As above, and QEMU overwrites bytes `0x60` to `0xaf` of the image with a configuration record the real PROM builds from board EEPROM |
-| Octane (IP30) | `ntarc` in flash (proving path until a little-endian rebuild exists). No rebuild started | as the Origin 200 | As above, and a HEART bank descriptor that only works with `x-heart-bank-wrap` |
+| Indy (IP24), Indigo2 (IP22) | SGI's stock PROM, patched at load by iris (one reset-path word and a 24-word hook, the image of a modified PROM chip), which loads a big-endian stub and then `ntarc` (the working route, built) | The stub calls the PROM's own flip routine: EEPROM word 0 XOR `0x8400`, then `WR_ST`. The hook catches the little-endian restart | The patch (ruling 12 accepts it), the stub, iris's sub-word lane mirror (approximation), an NT environment block beside the PROM's own store |
+| O2 (IP32) | The Rust PROM rebuild (the working route) or, as the bring-up path, `ntarc` as the whole flash image. The rebuild (90 of 91 modules, equal to stock to the menu, [prom notebook](../notebooks/prom.md)) built little-endian with `ntarc` as a segment of its image behind the `nt-arc` option (R5000 module: `o2-prom-desktop`, the primary check; R10000 module: `o2-r10000-prom-desktop`) | the module variant, `big-endian=off` at launch (section 3.2) | The PROM itself (CRIME banks, MACE and the SCSI controller are set up by `ntarc`, not by SGI's code), the CPU property, little-endian chipset behaviour (approximation) |
+| Origin 200, 2000 (IP27) | `ntarc` as the flash image (bring-up path). The chain loader, the working route, is built and runs on QEMU, on two processors and on two nodes too ([chain-load](chain-load.md)). The IP27 PROM rebuild is a hybrid that equals stock through slice 5 (to `Checking partitioning information`); slice 6, to `Loading BASEIO prom ..... DONE`, is in progress | `x-cpu-byte-order=little` before the first instruction | The PROM's Hub, Bridge, memory and PCI set-up, RAM size found by guarded reads, the property |
+| Origin 300/350, Fuel, Tezro (IP35 family) | `ntarc` in flash (bring-up path). The chain loader is the working route and runs on QEMU: the shim, the stub in sector 0 and the layer in the flash tail ([chain-load](chain-load.md#35-the-origin-300-route)), `origin300-prom-desktop`. The rebuild is starting | as the Origin 200 | As above, and QEMU overwrites bytes `0x60` to `0xaf` of the image with a configuration record the real PROM builds from board EEPROM |
+| Octane (IP30) | `ntarc` in flash (bring-up path until a little-endian rebuild exists). No rebuild started | as the Origin 200 | As above, and a HEART bank descriptor that only works with `x-heart-bank-wrap` |
 
 ## 3. Per machine
 
@@ -126,7 +122,7 @@ What is known about the latch:
 | The restart after a flip is not told from a power-on by the reset routine. Status is read once, at the memory-configuration routine (IP22 `0xbfc00f54`, IP24 `0xbfc01074`), to OR in CU1, and no bit is tested | established for both images (chips `64ac73e6`) |
 | HPC3 and DMA behaviour for a little-endian CPU beyond that | unknown. iris's lane mirror is an approximation, and it and the stub, HAL and `ntarc` assume a word-invariant memory (byte at A^3), which the row above contradicts. That is a shoji change owned by the Indy stream, not made here |
 
-The hook is the image of a modified PROM chip (amended ruling 11), which is the Indy's primary route; iris loads that image as its PROM.
+The hook is the image of a modified PROM chip (amended ruling 11), which is the Indy's working route; iris loads that image as its PROM.
 Can the hook go? It cannot while the stock PROM is the only code at the reset vector. After the vector's jump, nothing
 precedes the Config test and the flip call: no RAM read, no restart block, no marker. A boot shim alone would be thrown back to
 big-endian at the next restart. The hook goes when step 2 lands, because our PROM image then holds the reset path. The
@@ -332,27 +328,68 @@ with `x-heart-bank-wrap`. The layer must copy whatever it keeps from RAM before 
 Steps follow the Origin's. The Octane is last: it already reaches the desktop, and the pipeline reaches the IP30 PROM after
 IP27 and IP35.
 
-## 4. The ARC layer
+## 4. The ARC library and the bring-up tool
 
-The layer is the `ntarc` crate's logic: the 19 loader calls over a byte-granular disk layer, MBR, FAT and ISO 9660, an ARC 1.2
-tree and memory list, the environment, and the ECOFF loader. It becomes a module group in the step 2 image, behind a build
-option, replacing the PROM's ARCS vector and loader modules. It is not a second PROM.
+The ARC services are one library (crate name pending the owner, proposed `arc`; today `crates/ntarc`): the 19 loader calls NT's `osloader`, `setupldr` and `arcinst` make, a byte-granular disk layer with MBR, FAT and ISO 9660 readers, an ARC 1.2 configuration tree and memory list, the environment stores and the ECOFF loader. It is linked, not run on its own, and has these users.
 
-Why in the image and not a program the PROM loads: NT's disk keeps its MBR and FAT layout, and the stock PROM reads only SGI
-volume headers, so it cannot find a layer file on it. The Jazz firmware held its file systems itself. A layer in the image also
-keeps step 2's trace proof intact, since option off is the step 2 build. The chain loader is the exception, by design: under the stock
-PROM the shim stages the layer from a volume-header disk, and the layer then reads NT's own disk itself. That holds until a rebuilt PROM carries it.
+| User | What it links | State |
+|---|---|---|
+| Each little-endian rebuilt PROM | the whole library, as a module group of the step 2 image behind a build option, replacing the PROM's ARCS vector and loader modules. It is not a second PROM | O2 built (`windo2/prom/firmware`, option `nt-arc`). Every other machine waits on its rebuild |
+| The bring-up and diagnostics tool (devarc, below) | the whole library, with a board front-end per machine that does the hardware set-up the PROM would have done | runs today as the `ntarc/` front-ends, on QEMU and iris |
+| The Visual Workstation x86 loader (`vixnt/loader`) | the disk, FAT, ISO 9660 and status modules, with `default-features = false` | built |
+| The Indy and Origin HALs (`windy/hal`, `origint/hal`) | the environment store (`env`), so NT and the firmware read and write the same variables | built |
 
-The stock PROMs refuse to execute an opposite-endian ELF (the warning string is in the IP27, IP30, IP32 and IP35 images, the
-comparison itself unread). That is why every route short of a rebuilt PROM starts a big-endian stage (the chain loader's shim) or replaces the PROM (the reset-vector stage), and why the
-little-endian PROM's loader must accept little-endian programs, which [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md)
-already lists as the inverted rule.
+**Not portable, or tied to one board.**
 
-What `ntarc` loses at step 3: its hardware set-up (the PROM has done it) and, per machine and in time, its own device drivers.
-The layer's disk back end should end up calling the PROM's own device modules, which carry the probing and timing SGI shipped.
-Whether those modules can serve a byte-granular read through the layer is untested, so `ntarc`'s drivers stay until a test
-shows it. Environment stores stay as the replan's section 4.2 has them. The Indy's NT block can retire once the PROM's own
-EEPROM store is the writer, which the Indy HAL would need to follow.
+| Part | Limit |
+|---|---|
+| `fw` (the firmware vector's entry points, the system parameter block, entry into a loaded program) | MIPS only, behind the `fw` feature. The HALs and the x86 loader build without it |
+| `promsvc` (the table of console, disk, environment and cache routines a PROM hands the library) | written for and used by the O2 PROM only. The IP27, IP35, IP30 and IP24 PROMs have not used it |
+| `coff` (the ECOFF loader), `restart` (ARC restart blocks) | MIPS NT's formats. They compile anywhere, and the x86 loader uses neither |
+| `env` stores: `Ip27Nvram` (the Origin's M48T35), `NvBlock` (the Indy's page), `O2Env` (the O2's flash segment) | one board each. `Volatile` and the `Store` trait are generic |
+| `disk`, `fat`, `iso`, `status`, `tree`, `memdesc`, `stage` | portable (the x86 loader reuses the first four) |
+
+The board front-ends are not part of the library: the Bridge, ISP1040, AIC-7880, GBE and Bedrock set-up code lives in `ntarc/`. Inside a PROM the PROM's own device code does that work, so the library never needs it.
+
+**Why a library in the image and not a program the PROM loads.** NT's disk keeps its MBR and FAT layout, and the stock PROM reads only SGI volume headers, so it cannot find a layer file on it. The Jazz firmware held its file systems itself. A library in the image also keeps step 2's trace proof intact, since option off is the step 2 build. The chain loader is the exception, by design: under the stock PROM the shim stages the ARC stage from a volume-header disk, and the stage then reads NT's own disk itself. That holds until a rebuilt little-endian PROM carries the library.
+
+The stock PROMs refuse to execute an opposite-endian ELF (the warning string is in the IP27, IP30, IP32 and IP35 images, the comparison itself unread). That is why every route short of a rebuilt PROM starts a big-endian stage (the chain loader's shim) or replaces the PROM (the reset-vector stage), and why the little-endian PROM's loader must accept little-endian programs, which [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) already lists as the inverted rule.
+
+What the library loses when it moves from the stage into a PROM: its hardware set-up (the PROM has done it) and, per machine and in time, its own device drivers. The library's disk back end should end up calling the PROM's own device modules, which carry the probing and timing SGI shipped. Whether those modules can serve a byte-granular read through the library is untested, so the stage's drivers stay until a test shows it. Environment stores stay as the replan's section 4.2 has them. The Indy's NT block can retire once the PROM's own EEPROM store is the writer, which the Indy HAL would need to follow.
+
+### 4.1 The bring-up tool
+
+The tool is the ARC stage run without a rebuilt PROM: at the reset vector on QEMU with an emulator property making the CPU little-endian, behind the chain loader's shim, or behind the Indy's stub. Each front-end sets the machine's hardware up itself and starts NT through the library. It is kept for two jobs and is never a route:
+
+- bring-up on a machine whose PROM is not rebuilt, as every first boot of a new machine has been;
+- diagnosis. A run with no rebuilt PROM underneath tells a PROM fault from a HAL or driver fault.
+
+Its divergences from SGI's firmware and from hardware are listed in the [ntarc README](../../ntarc/README.md).
+
+### 4.2 devarc
+
+devarc is the tool's predecessor: a development-only ARC loader with its own small ARC core, a RAM disk and a board layer each for the O2, the Origin 200 and the Indy. It let the HALs and drivers start before any PROM work. It is not product firmware and is never shipped as a route ([D-0002](../decisions/D-0002-emulator-first-and-devarc.md)). Nothing retires it, because a lot still depends on it. Read from the tree on 2026-11-27, no code changed:
+
+| Dependent | What it uses |
+|---|---|
+| `tools/toolchain/build-all.sh`, step `devarc` (in `check`), and the `devarc` job in `.forge/workflows/checks.yml` | builds devarc for o2, ip27 and ip22, with and without its self-test, and runs the Indy hook test on `devarc-ip22`'s patch file |
+| `devarc/run-qemu.py` | the QEMU launcher of every `tools/bootcheck` run, whatever the stage: it sets the byte order by monitor command and takes the `DEVARC_*` variables |
+| `tools/bootcheck/boot`, default stage | with `STAGE` unset, devarc is the loader and the RAM disk: `origin200-desktop`, `-mp-desktop`, `-net`, `-serial`, `indy-desktop`, `indy-gdi-scene` and `o2-ntdll` run under it |
+| `devarc/scan-isa.sh`, `devarc/run-iris.py`, `devarc/mkdisk.sh` | the ARC stage's build scans its code with the first, the Indy runs launch iris with the second, and devarc's RAM disk comes from the third |
+
+### 4.3 The planned merge
+
+One designed change, done once and not before the owner names the library. devarc absorbs the ARC stage's front-ends, `crates/ntarc` becomes the library, and the name `ntarc` goes. Nothing changes until then.
+
+| What | Moves |
+|---|---|
+| `ntarc/src` front-ends and their drivers: `main.rs`, `ip27.rs`, `ip35.rs`, `ip30.rs`, `ip22.rs`, `o2.rs`, `aic.rs`, `aic7880_seq.rs`, `gbe.rs`, `isp.rs`, `isp12160.rs`, with `build.sh`, the linker scripts, target files, `ntenv` and `aic7880-seq.py` | into devarc, as its boards |
+| `ntarc/src/o2prom.rs` and `o2tree.rs` | `o2prom.rs` is the PROM-hosted entry: it goes with `promsvc` to the library. `o2tree.rs` serves both the stage and the PROM entry, so it stays with the library until each PROM builds its own tree |
+| `crates/ntarc` modules | stay and become the library: `disk`, `fat`, `iso`, `status`, `coff`, `env`, `memdesc`, `promsvc`, `restart`, `stage`, `tree`, `fw` and the tests |
+| devarc's own ARC core (`devarc/src/arc`, and its `tree`, `coff`, `fat`, `env`, `disk`, `restart`, `memdesc`) | dropped in favour of the library. Whether devarc keeps its RAM-disk boot mode is open |
+| Build steps | `tools/toolchain/build-all.sh` `ntarc` and `devarc` steps become one; the `ntarc` and `devarc` jobs in `.forge/workflows/checks.yml` likewise |
+| Checks | `STAGE=ntarc` in `tools/bootcheck/boot` and in `o2-desktop`, `o2-net`, `o2-setup`, `indy-restart`, `origin2000-desktop` and `origin2000-mp2-desktop`, and the stage forced for the Origin 300 and Octane ports; `$out/ntarc` paths. `devarc/run-qemu.py` keeps its name |
+| Users of the crate name | `windo2/prom/firmware` (`dep:ntarc`, the `nt-arc` option, the `ntarc` flash segment name in `tools/pack` and its test), `windy/hal` and `origint/hal` (`ntarc::env`), `vixnt/loader`, the root `Cargo.toml` and the lock files, the `ntarc` feature of `chainload/ip22`, `windy/run-iris.sh` (`NTARC_OUT`), and the READMEs that name it |
 
 ## 5. The latch in the emulators
 
@@ -367,17 +404,19 @@ One model for all machines:
 
 This replaces the emulator-only properties:
 
-| Property | Today | Retires when |
+| Property | Today | Leaves the routes when |
 |---|---|---|
 | `x-restart-entry` | Starts CPUs at a RAM entry, replacing the reset vector | The chain loader's modelled cold reset replaces it (section 1.2), or firmware sits at the reset vector (step 3). It is never hardware |
-| `x-cpu-byte-order` | Restarts the running machine's CPUs in the chosen order; the proving path's restart | The chain loader's flash-word replay is modelled (section 1.2), or the source for that machine is (step 4) |
+| `x-cpu-byte-order` | Restarts the running machine's CPUs in the chosen order; the bring-up path's restart | The chain loader's flash-word replay is modelled (section 1.2), or the source for that machine is (step 4) |
 | `big-endian=off` on the O2 | CPU flag | The mode ROM property |
 | iris `prom_patch` and the big-endian stub | The modified PROM chip's image plus staging | Step 2 on the Indy replaces the chip image and the hook |
 | `x-heart-bank-wrap` | Octane RAM at 0 | Stays. Declared |
 
 Until evidence names the source, the model takes a labelled board input. For the Fuel and Octane no model of "the flash word is
 replayed" should be written ahead of RE-7 and RE-9, because it would invent hardware behaviour. The Origin 200, 2000, 300 and 350 are the
-exception: the chain loader needs the replay, so it is modelled (QEMU an earlier change, in the merge queue, with a `strap` setting) and rated inferred (section 11.6, item 6).
+exception: the chain loader needs the replay, so it is modelled (QEMU an earlier change, landed, with a `strap` setting) and rated inferred (section 11.6, item 6).
+
+The bring-up tool keeps `x-cpu-byte-order`, `x-restart-entry` and `big-endian=off` after the routes stop needing them. They are labelled as the tool's, and no route depends on them.
 
 ## 6. What stays declared at the end
 
@@ -445,10 +484,9 @@ Second round, chips up to `c52e766d`, with the commit that carries each fact:
 
 ## 9. Decisions for the owner
 
-1. **Layer placement.** In the image behind a build option (this design's lean), or a program the firmware loads from media. The chain loader
-   (section 1.2) is the second, as the near-term route, with the first as the end state.
+1. **Layer placement.** Settled by the owner on 2026-11-27: the ARC services are a library linked into the little-endian PROM. The chain loader's staging (section 1.2) is the near-term route.
 2. **Origin latch before evidence.** Settled by the chain loader (section 1.2): QEMU models the replay of the flash word, rated
-   inferred, with a `strap` setting beside it (section 11.6, item 6). `x-cpu-byte-order` stays only for the proving path.
+   inferred, with a `strap` setting beside it (section 11.6, item 6). `x-cpu-byte-order` stays only for the bring-up path.
 3. **Names.** The mode-source properties and the layer's build option.
 4. **iris.** The step 2 test loads an alternative PROM image. The current option is a hash-pinned patch of one image. Whether
    iris takes a PROM file is not known here.
@@ -466,28 +504,28 @@ Second round, chips up to `c52e766d`, with the commit that carries each fact:
 
 ## 11. Two firmwares in one flash
 
-The owner's goal: one machine that starts IRIX (big-endian) or Windows NT (little-endian). On every machine whose PROM can be reflashed in place, the target of 2026-11-26 is two firmwares, as a DEC Alpha has SRM and AlphaBIOS ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)). The machines that cannot be reflashed in place keep the earlier one-image design ([D-0021](../decisions/D-0021-one-image-dual-boot.md)). Design only. Names (the switch menu item, the OS variable) are placeholders for the owner.
+The owner's goal: one machine that starts IRIX (big-endian) or Windows NT (little-endian). The final route on every machine is the same source built twice: the rebuilt PROM big-endian (identical to stock, and SGI's stock PROM until the rebuild is complete) and little-endian with the ARC library linked in, which boots NT as one more thing. Where the PROM can be reflashed in place, the two builds are two firmwares in one flash, as a DEC Alpha has SRM and AlphaBIOS ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md), amended 2026-11-27). Where it cannot, they are two builds in one image ([D-0021](../decisions/D-0021-one-image-dual-boot.md)). Design only. Names (the switch command, the OS variable) are placeholders for the owner.
 
 ### 11.1 The shape
 
-**The rule (graphics-arch's guidance for the O2 and Octane).** Byte order is latched at reset by the module and is never written by firmware. A launch-time module or ROM variant is authentic. A flip by an emulator property (`x-cpu-byte-order`) is the proving path and is labelled as one. A flip by a modelled hardware mechanism (the flash word, the EEROM) is not an approximation, though where the mechanism is only inferred, the page says inferred.
+**The rule (graphics-arch's guidance for the O2 and Octane).** Byte order is latched at reset by the module and is never written by firmware. A launch-time module or ROM variant is authentic. A flip by an emulator property (`x-cpu-byte-order`) is the bring-up path and is labelled as one. A flip by a modelled hardware mechanism (the flash word, the EEROM) is not an approximation, though where the mechanism is only inferred, the page says inferred.
 
 **Reflashable machines: the Origin 200, 2000, 300, 350, Fuel and Tezro.**
 
-1. **Two firmwares and a start-up block.** The flash holds a small block that runs in either byte order (the dual-order block and stub of [chain-load](chain-load.md)), SGI's big-endian PROM (SGI's binary, later our 1:1 rebuild) and our little-endian NT console (`ntarc`'s front-end and layer). There is no little-endian build of SGI's PROM, because NT needs only the console. The block's first words test Config.BE, a CP0 read that is the same in either order, and enter the PROM or the console.
+1. **Two firmwares and a start-up block.** The flash holds a small block that runs in either byte order (the dual-order block and stub of [chain-load](chain-load.md)), the big-endian PROM (SGI's binary, later our 1:1 rebuild) and the same PROM built little-endian with the ARC library linked in. The little-endian build has every feature of SGI's PROM (menus, command monitor, `hinv`, environment, boot screen, diagnostics) and boots NT as one more thing. Only its screen carries the "powered" badge ([D-0027](../decisions/D-0027-boot-badge-variant-7.md)), so the user sees which side booted. The big-endian side stays exactly SGI's. The block's first words test Config.BE, a CP0 read that is the same in either order, and enter one build or the other.
 2. **The setting is the latch.** The stored byte-order setting, the mode word at flash `+0x64` bit 15, picks the firmware after a cold reset, and nothing else holds a copy. It survives a power cycle.
-3. **Installed once, from disk.** The shim is the installer, like Alpha's firmware-update floppy. After it, ordinary boots never write flash.
-4. **Switching, one reset each way.** SGI's prompt takes `boot ... nt`; the NT console has a Return to IRIX item. Each flips the setting and resets. IRIX to NT clears bit 15, which is program-only. NT to IRIX sets it, which erases the sector with the reset code: the dangerous half, run from RAM ([D-0032](../decisions/D-0032-flash-erase-safety.md)). On a stock PROM the first form can only be a volume-header program named `nt`; on a rebuilt PROM it can be native. Which one the owner meant is open.
+3. **Installed once, from disk.** The shim is the installer, like Alpha's firmware-update floppy. After it, ordinary boots never write flash. Until a machine's rebuild is complete the little-endian slot holds the interim, the ARC stage (section 1.2), and the big-endian slot holds SGI's stock PROM.
+4. **Switching, one reset each way.** SGI's prompt takes `boot ... nt`; the little-endian PROM has a matching command that returns to IRIX (names open). Each flips the setting and resets. IRIX to NT clears bit 15, which is program-only. NT to IRIX sets it, which erases the sector with the reset code: the dangerous half, run from RAM ([D-0032](../decisions/D-0032-flash-erase-safety.md)). On a stock PROM the first form can only be a volume-header program named `nt`; on a rebuilt PROM it can be native. Which one the owner meant is open.
 5. **A neutral first instruction.** Where instruction fetch from flash is not known to return bits and not bytes, the doubleword at the reset vector must decode as a jump in both orders: each word holds the jump for one order and a harmless instruction for the other. The block is that template ([chain-load section 3.2](chain-load.md#32-the-dual-order-boot-block)). Whether it holds depends on the node controller's reading of a flash doubleword for a little-endian CPU (unknown).
-6. **Failure is visible and reversible.** The console always reaches a menu with the way back. A mode word that disagrees with the CPU keeps SGI's check, progress code `0xb4`, and nothing here hides it.
-7. **Boot variables are separate.** The big-endian PROM keeps SGI's set untouched. The console keeps NT's set in its own store (the replan's section 4.2). Names that mean the same in both, such as `console` and `TimeZone`, stay shared.
-8. **Room.** The IP35 family has the room today. The IP27 does not (8,752 bytes free) and needs SGI's image stored compressed: [ip27-compressed-prom](ip27-compressed-prom.md).
+6. **Failure is visible and reversible.** The little-endian PROM always reaches its menu with the way back. A mode word that disagrees with the CPU keeps SGI's check, progress code `0xb4`, and nothing here hides it.
+7. **Boot variables are separate.** The big-endian PROM keeps SGI's set untouched. The little-endian PROM keeps NT's set in its own store (the replan's section 4.2). Names that mean the same in both, such as `console` and `TimeZone`, stay shared.
+8. **Room.** Neither family holds two whole builds as SGI stores one. The IP27 has 8,752 bytes free and needs both builds stored compressed, each with its own base I/O monitor, all in node flash. That fits with 87,211 to 93,211 bytes free only when both halves are built alike ([dual-boot-image](dual-boot-image.md), D-0031's second amendment). The IP35 family has 620,888 free, which holds the interim ARC stage today and not a whole little-endian PROM, so it too stores both compressed (estimate, section 11.3).
 
 **Machines with a socketed chip or a module: the Indy, Indigo2, O2 and Octane** keep one image holding two builds of the PROM, a neutral entry, the big-endian build and the little-endian build with the layer, each stored compressed and expanded by the copy-to-RAM step the PROM already makes. The big-endian build is the step 1 build, so SGI's PROM remains the reference for IRIX. Verification is (a) the big-endian path boots identically to the comparison build after the copy, which the existing check "the RAM copy equals the image" already states, and (b) the little-endian path boots NT in QEMU. Rejected: one binary for both orders with runtime accessors, which would no longer match SGI's request traces. The Indy cannot use its own NVRAM for NT's boot variables: the NVRAM is a 256-byte table of fixed fields, `OSLoader` is 18 bytes, and the shortest NT loader path is 47 characters (`scsi(0)disk(0)rdisk(0)partition(1)\osloader.exe`) (chips `platforms/ip22/prom-environment.md`).
 
 ### 11.2 Per platform
 
-The Origin rows are the two-firmware design. The Indy, O2 and Octane rows are the one-image design, unchanged.
+The Origin rows are the two-firmware design. The Indy, O2 and Octane rows are the one-image design.
 
 #### 11.2.1 Indy and Indigo2 (IP24, IP22); the Indigo (IP20) follows
 
@@ -516,8 +554,8 @@ The Origin rows are the two-firmware design. The Indy, O2 and Octane rows are th
 | | |
 |---|---|
 | **How the setting is applied** | The flash mode word at `+0x64`, in the 80-byte record at `0x60` to `0xaf`, bit 15, then a cold reset: power-on or an AC cycle, and by the PROM's own expectation the controller's `rst`, the front reset button and the Hub whole-node reset (`0x81`), which reload by replay (inferred). A soft reset and NMI keep the old bits (established). Replay is inferred and a strap is not excluded (`103b4b78`). The time constant at `0x60` has no software reader anywhere, which favours a hardware reader of the record. The record's adjust word at `+0x34` absorbs the byte-sum change of `0x80`. SGI's only raw writer is `powerflash` (engineering only, not in the 6.5.7 source), which refuses the local node (unverified). `flash` and `fflash` edit by mask and never touch the endianness field, and IRIX `flash` cannot clear bit 15. The stock PROM never tests Config.BE (chips `f6323416`, `618eb695`) |
-| **Both firmwares in the flash?** | **Only with the stock image stored smaller.** The code area is 14 sectors of 64 KiB (917,504 bytes) and the stock payload is 908,752, of which 344,599 is the nested base I/O monitor as a gzip stream. Sectors 14 and 15 (the variables and log) survive a code flash. The console is 72,932 bytes. The compressed layout with the console fits with either codec and leaves 205,761 (deflate) or 335,212 (LZMA) bytes, estimates from measured pieces ([ip27-compressed-prom](ip27-compressed-prom.md)). Until it exists the console is staged in RAM by the shim across the Hub reset, the proving route only. The block is a five-doubleword template (`mfc0 Config`, mask bit 15, a branch to the big-endian entry, a jump to the little-endian entry, each word repeated in both halves of its doubleword) that runs correctly on a big-endian CPU and under both readings of a little-endian one (derived, chips `f6323416`; run on the host interpreter and on QEMU). The vector table's `j` and `nop` pairs need care, since a pair swapped in order takes the next pair's first word as its delay slot |
-| **How the user chooses** | A one-node Origin 200 cannot use SGI's writers, which refuse the local node (powerflash unverified), so the switch is our own flash routine, in the manner of `setmodebits`. IRIX to NT: `boot ... nt` runs the shim's `commit`, a program-only clear of bit 15. NT to IRIX: the console's Return to IRIX item rewrites the sector with the reset code from RAM (an erase, inferred from flash behaviour, [D-0032](../decisions/D-0032-flash-erase-safety.md)). The HAL's restart to firmware passes a switch request in the processor-interface flag (a command, cleared when read, not a copy of the choice) and the console does the write, never the HAL. A request can also ride in the base I/O NVRAM byte at `0x467` (named for "run the PROM big or little endian", read by nothing held) or in the kernel restart marker (cleared at power-off). Neither can change the order |
+| **Both firmwares in the flash?** | **Only with both builds stored compressed.** The code area is 14 sectors of 64 KiB (917,504 bytes) and the stock payload is 908,752, of which 344,599 is the nested base I/O monitor as a gzip stream. Sectors 14 and 15 (the variables and log) survive a code flash. Both builds in one LZMA stream, the little-endian half coded against the big-endian one, each with its own monitor, fit with 87,211 to 93,211 bytes free when both halves are built alike and are 3,939 over when they differ in optimisation level (estimates from measured pieces, [dual-boot-image](dual-boot-image.md)). The menu and command monitor live in that nested monitor, so "every feature" on the little-endian side needs its rebuild, which is the next IP27 PROM job and is not started. Nothing of ours goes on the Origin 2000's base I/O card, whose flash operations must work from both modes. Until the compressed PROM and the little-endian build exist, the interim ARC stage (72,932 bytes) is staged in RAM by the shim across the Hub reset, the proving route only. The block is a five-doubleword template (`mfc0 Config`, mask bit 15, a branch to the big-endian entry, a jump to the little-endian entry, each word repeated in both halves of its doubleword) that runs correctly on a big-endian CPU and under both readings of a little-endian one (derived, chips `f6323416`; run on the host interpreter and on QEMU). The vector table's `j` and `nop` pairs need care, since a pair swapped in order takes the next pair's first word as its delay slot |
+| **How the user chooses** | A one-node Origin 200 cannot use SGI's writers, which refuse the local node (powerflash unverified), so the switch is our own flash routine, in the manner of `setmodebits`. IRIX to NT: `boot ... nt` runs the shim's `commit`, a program-only clear of bit 15. NT to IRIX: the little-endian PROM's return command rewrites the sector with the reset code from RAM (an erase, inferred from flash behaviour, [D-0032](../decisions/D-0032-flash-erase-safety.md)). The HAL's restart to firmware passes a switch request in the processor-interface flag (a command, cleared when read, not a copy of the choice) and the little-endian PROM does the write, never the HAL. A request can also ride in the base I/O NVRAM byte at `0x467` (named for "run the PROM big or little endian", read by nothing held) or in the kernel restart marker (cleared at power-off). Neither can change the order |
 | **How the choice survives** | The flash word, kept across power-off and applied at the next cold reset only |
 | **What the emulator must model** | A mode source read at each cold reset from the flash record's word, soft reset keeping it, a Hub `0x81` as a cold reset, selectable `flash-replay` or `strap` so both outcomes are tested (QEMU an earlier change, [D-0025](../decisions/D-0025-origin-latch-modelled-as-replay.md)). A second option for the lane reading of a flash doubleword (`swap` or `follow`) so the template runs under both. Flash that programs 1 to 0 without an erase and needs an erase for 0 to 1 |
 | **Discriminating test** | The template on a big-endian CPU and on a little-endian CPU under each lane reading: each reaches its own entry. In `flash-replay`: program a little-endian word, a soft reset keeps big-endian, a `0x81` reset gives a little-endian CPU that reaches the console. Setting bit 15 again without an erase must fail in the model's flash. In `strap`: a little-endian word on a big-endian CPU stores `0xb4` and calls the disable routine, with the big-endian PROM otherwise untouched. The round trip IRIX to NT to IRIX to NT in one run, with a power-loss sweep over the switch back |
@@ -527,7 +565,7 @@ The Origin rows are the two-firmware design. The Indy, O2 and Octane rows are th
 | | |
 |---|---|
 | **How the setting is applied** | The same word at `+0x64` (node-local `0x18000064`), written by `setmodebits`, which takes a raw word unmasked, refuses the local node and the Fuel's board class `0x4000`, and prints "reset required". Its restart is a soft reset or NMI, which keeps the old bits, so the change applies at a cold reset only. Replay is inferred as for IP27. The node EEPROM's reference word still says big-endian, and the PROM then prints that the configuration values "did not match" and asks for a reflash; whether that is fatal is unknown. The stock PROMs never test Config.BE (established, chips `348a7751`, `f6323416`) |
-| **Both firmwares in the flash?** | **Yes, today.** The flasher refuses a code area over 2 MiB. The stock payload is 1,476,264 bytes, with 620,888 free. The console (about 72 KB), a 4 KiB record page and the stock-sector copy (65,536) come to about 142,000 bytes of the 620,888 (estimate, the console size is the Origin 200's). The stub sits in sector 0 over unused vector-table slots and the console, record and copy in the tail ([chain-load section 3.5](chain-load.md#35-the-origin-300-route)). The boot flash is up to 16 MB (two 8 MB parts, patent, established), the CPU PROM's variables are in the second part, and the fitted part and the window the PROM can use are unknown. The lane question is the IP27's (`f6323416`), with one stub per boot-exception vector |
+| **Both firmwares in the flash?** | **Only with both builds stored compressed, by estimate.** The flasher refuses a code area over 2 MiB. The stock payload is 1,476,264 bytes, with 620,888 free. The interim ARC stage (about 72 KB), a 4 KiB record page and the stock-sector copy (65,536) come to about 142,000 bytes of the 620,888 (estimate, the stage size is the Origin 200's), so the interim fits today. A whole little-endian PROM does not fit the free 620,888 bytes. At the IP27's ratio (0.515 of the payload per half, LZMA) two compressed halves come to about 1,520,000 bytes of 2,097,152 (estimate, nothing measured on the IP35). In the interim layout the stub sits in sector 0 over unused vector-table slots and the stage, record and copy in the tail ([chain-load section 3.5](chain-load.md#35-the-origin-300-route)). The boot flash is up to 16 MB (two 8 MB parts, patent, established), the CPU PROM's variables are in the second part, and the fitted part and the window the PROM can use are unknown. The lane question is the IP27's (`f6323416`), with one stub per boot-exception vector |
 | **How the user chooses** | As IP27: `setmodebits` flashes another node only, so a one-node machine needs our own flash routine, IRIX to NT being a program-only change and NT to IRIX an erase of the sector with the reset code. The record in the tail is rewritten at each IRIX to NT switch before the bit is cleared, so a power loss there leaves the CPU big-endian. One-shot requests: the base I/O NVRAM byte at `0x467`, or a record in the second flash part's log, which is reachable before the I/O adapter is found (whether the PROM keeps an unknown record type is unknown). The L1 is unread. Not on the Fuel, where `setmodebits` refuses, until our own routine is shown to work there |
 | **How the choice survives** | The flash record keeps the order, and the cold reset applies it. The second flash part's variables survive a code flash (inferred) |
 | **What the emulator must model** | As IP27, plus the Bedrock's reset; and the model must stop overwriting bytes `0x60` to `0xaf` with its own record, or the guest-written word never reaches the latch (RE-7) |
@@ -539,7 +577,7 @@ The Origin rows are the two-firmware design. The Indy, O2 and Octane rows are th
 |---|---|
 | **How firmware picks the order for the next reset** | No firmware path. The source of the mode word is unknown; HEART is inferred to send it over SysAD and no HEART field controls it. The PROM never tests `BIG_ENDIAN`. `SW_RST` is probably cold-class and re-sends only what HEART already holds, and nothing sets `COLD_RST`. The boot flash sits behind the Bridge, so the PROM cannot supply the first word. Minimal route: a module ROM swap, if bit 15 comes from one (inferred). A socketed part would qualify under the amended ruling 11 (RE-9 answered, chips `51587d93`) |
 | **One image holding both?** | **Unknown.** The shipped PROM is one big-endian build of 879,312 bytes (6.5.30); the R10000 picks partial-transfer byte positions from the mode bit, so it cannot run as shipped under the other order. The Bridge's flash controller supports up to 2M x 16 (4 MiB) and write enable exists (established), but the fitted part is not identified |
-| **How the user chooses** | A launch-time CPU-module variant that fixes the order for a run, which is authentic as a module population. A runtime flip by property such as `x-cpu-byte-order` is the proving path and is labelled. A PROM menu entry cannot choose |
+| **How the user chooses** | A launch-time CPU-module variant that fixes the order for a run, which is authentic as a module population. A runtime flip by property such as `x-cpu-byte-order` is the bring-up path and is labelled. A PROM menu entry cannot choose |
 | **How the choice survives** | The module variant, set before the run |
 | **What the emulator must model** | Nothing new. No latch model before RE-9 |
 | **Discriminating test** | The entry picks the build from Config.BE under each `x-cpu-byte-order` setting; nothing about a latch |
@@ -559,51 +597,59 @@ rebuilt image there is not a hardware change.
 Sizes in bytes, measured by compressing the stock images and our builds. For the one-image machines the little-endian half is assumed the size of the big-endian one, which holds on the O2 (151,538 against 152,310 deflated). No decoder, boot block or asset (bitmaps, fonts, chime) is included in the one-image rows, so each total is a floor. Three ways to pack two builds were evaluated for them:
 
 1. **Boot block plus compressed bodies (chosen).** MIPS code compresses about 2 to 1 (deflate 39 to 55 percent, LZMA 29 to 45). LZMA is another 25 percent smaller and needs a decoder of a few KB (not measured).
-2. **The little-endian build as a delta against the big-endian build (rejected for code).** Measured on the O2: of the 98,303 words of the `firmware` segment, 16,904 equal the other build's word at the same offset after a byte swap, and LZMA of the swapped little-endian segment given the big-endian one costs 99,364 bytes against 119,200 alone, a saving of 17 percent.
+2. **The little-endian build as a delta against the big-endian build (rejected for code here, adopted since the second amendment of D-0031).** Measured on the O2: of the 98,303 words of the `firmware` segment, 16,904 equal the other build's word at the same offset after a byte swap, and LZMA of the swapped little-endian segment given the big-endian one costs 99,364 bytes against 119,200 alone, a saving of 17 percent. [dual-boot-image](dual-boot-image.md) measures it better, with the little-endian code word-swapped and a stream tuned for it: 21 percent when the builds are at different optimisation levels and 41 percent when they match, and 83 percent of the data.
 3. **Byte-order-neutral data (not measured).** It helps only data, and the code is most of the image.
 
 | Platform | Space | Stock | Layout | Fits |
 |---|---|---|---|---|
-| IP27 node flash code area, two firmwares | 917,504 | 908,752 | SGI's image compressed, the console and the start-up block: 711,743 deflate, 582,292 LZMA (estimates from measured pieces; [ip27-compressed-prom](ip27-compressed-prom.md)) | yes with either codec, 205,761 or 335,212 free; **not as stored today** (8,752 free) |
-| IP35 node flash code area, two firmwares | 2,097,152 (flasher limit) | 1,476,264 | the stock payload untouched, plus the console (about 72,932), a 4,096-byte record page and the stock-sector copy (65,536): 1,618,828 | yes, 478,324 free (estimate) |
+| IP27 node flash code area, two firmwares | 917,504 | 908,752 | both builds compressed and the start-up block. one LZMA stream with two stop points and a monitor in each half: 1,019,681 at *r* = 1.00 (nothing shared), about 921,400 at 0.79 (both halves built at different levels) and about 830,300 at 0.59 (both built alike), estimates from measured pieces ([dual-boot-image](dual-boot-image.md)). The earlier estimates, 797,010 with no little-endian monitor and 1,065,468 with one, are superseded | **Yes** at *r* = 0.59 with 87,211 free, 93,211 once the monitor is rebuilt. **No** at 0.79 (3,939 over) or 1.00. Not as stored today (8,752 free) |
+| IP35 node flash code area, two firmwares | 2,097,152 (flasher limit) | 1,476,264 | interim: the stock payload untouched plus the ARC stage (about 72,932), a 4,096-byte record page and the stock-sector copy (65,536): 1,618,828. Final: both halves compressed at 0.515 of the payload each, about 1,520,000 (estimate by the IP27's ratio, not measured on the IP35) | interim yes, 478,324 free. Final yes: 466,111 to 769,045 free by the later estimate from measured pieces ([dual-boot-image](dual-boot-image.md)), where this row's ratio gave about 577,000. The little-endian half alone does not fit the 620,888 free bytes |
 | O2 firmware segment (ours), two builds | 524,288 | 431,496 used | deflate 152,310 BE; 153,012 LE with the layer hook. BE `sloader` 16,384 in place, LE `sloader` 10,432, both `post1` 3,724 + 5,194, both firmware, the layer 47,004 (25,253 deflated), `env` and `version` 1,928: 368,237 | yes, 156,051 free |
 | IP24 and IP22 boot PROM, two builds | 524,288 | 522,737 (IP24 B10), 507,137 (IP22 E) | IP24 285,864 deflate / 238,366 LZMA; IP22 251,437 / 199,346; two builds: IP24 571,728 / 476,732, IP22 502,874 / 398,692 | LZMA yes (47,556 free on the IP24); deflate no on the IP24. Needs the big-endian half relinked to run from RAM |
 | IP30 PROM | not identified (up to 4 MiB) | 879,312 | 416,915 deflate / 303,660 LZMA; two builds about 834,000 deflate | unknown part |
 
-The old dual-image table for the IP27 and IP35 held two full builds of SGI's PROM, 978,628 bytes with LZMA on the IP27, and it was withdrawn by D-0031. The Octane's fitted part is unknown, so only its image is measured. Unmeasured everywhere: the little-endian builds' real sizes, the decoder, the assets, and the first-stage code that must stay in place.
+The old dual-image table held two full builds of SGI's PROM, 978,628 bytes with LZMA on the IP27. D-0031 withdrew it, and the 2026-11-27 amendment brings the two-builds layout back, so the IP27 and IP35 rows above are rebuilt from the measured pieces and do not match that table to the byte (it differed from its parts by 3 to 5 KB). The Octane's fitted part is unknown, so only its image is measured. Unmeasured everywhere: the little-endian builds' real sizes, the decoder, the assets, and the first-stage code that must stay in place.
 
 ### 11.4 What this does to the ladder
 
-Section 1's ladder has four steps. On the two-firmware machines steps 2 and 3 are not taken for SGI's PROM: there is no little-endian build of it, and the console is the little-endian side. Step 1, the 1:1 rebuild of SGI's big-endian PROM, stays and is proved the same way, and only changes what is stored (section 11.3 and the IP27 page). Step 4 is the switch of section 11.1: the latch written by the shim, SGI's prompt or the console, read at the next cold reset. The emulator properties of the proving path retire as before. On the Indy, O2 and Octane the ladder is as written.
+Section 1's ladder has four steps and every machine takes all four. On the two-firmware machines step 1 rebuilds SGI's big-endian PROM and the little-endian build of step 2 is the second firmware. Step 3 links the ARC library into that build. Step 4 is the switch of section 11.1: the latch written by the shim, the big-endian prompt or the little-endian PROM, read at the next cold reset. The emulator properties of the bring-up path leave the routes as before. On the Indy, O2 and Octane the ladder is as written.
 
 ### 11.5 What the order of work implies
 
-The chain loader (section 1.2) comes first on every machine that has a software route, and it already builds this section's layout on the IP35 family: the shim is the installer and its `commit` is the IRIX to NT switch. Built on QEMU: the install and the IRIX to NT switch. Not built: the NT to IRIX rewrite, the stock-sector copy in the tail, the `boot ... nt` form, the console's Return to IRIX item. The Origin 300 is first for the rest, because it has the room. The IP27 needs the compressed layout before it can leave the RAM route ([ip27-compressed-prom](ip27-compressed-prom.md)). The O2 and Octane have no chain loader, since a stock big-endian PROM cannot run on a little-endian CPU, so their primary route is the module variant and the little-endian rebuild. The Indy has the most direct software route and the existing stub, so its dual image comes once its rebuild exists (RE-4 and iris's access trace). The Octane waits for RE-9.
+On each machine the path to the final route is: finish the rebuild, build it little-endian with the ARC library, then pack the dual image ([prom-rebuilds](../plans/prom-rebuilds.md#the-path-to-the-final-route) has it per machine). Until then the interim routes of section 1.2 are the working routes. The chain loader comes first on every machine that has a software route, and it already builds this section's layout on the IP35 family with the ARC stage in the little-endian slot: the shim is the installer and its `commit` is the IRIX to NT switch. Built on QEMU: the install and the IRIX to NT switch. Not built: the NT to IRIX rewrite, the stock-sector copy in the tail, the `boot ... nt` form, the little-endian PROM's return command. The Origin 300 is first for the rest, because the interim fits there. The IP27 needs the compressed layout before it can leave the RAM route ([ip27-compressed-prom](ip27-compressed-prom.md)). The O2 and Octane have no chain loader, since a stock big-endian PROM cannot run on a little-endian CPU, so their route is the module variant and the little-endian rebuild. The Indy has the most direct software route and the existing stub, so its dual image comes once its rebuild exists (RE-4 and iris's access trace). The Octane waits for RE-9.
 
 ### 11.6 Decisions
 
 Owner decisions of 2026-11-25, given directly:
 
-1. **Sticky, set with the regular PROM commands.** The latch keeps the last-chosen OS across power cycles. On the Indy and the O2 the choice is an environment variable set with `setenv` in the PROM, and the equivalent in the ARC layer's menu on the NT side. On the reflashable machines D-0031 replaces the variable with the `boot ... nt` switch and the console's menu item.
+1. **Sticky, set with the regular PROM commands.** The latch keeps the last-chosen OS across power cycles. On the Indy and the O2 the choice is an environment variable set with `setenv` in the PROM, and the equivalent in the ARC layer's menu on the NT side. On the reflashable machines D-0031 replaces the variable with the `boot ... nt` switch and the little-endian PROM's return command.
 2. **The O2 CPU-module mode PROM and the Indy boot PROM count as modifiable,** as sdz-mods did for the O2 (amended ruling 11).
 3. **Codec: LZMA or better.** Wherever a PROM image is stored compressed. Two builds of a PROM sharing what they can is the design for the Indy and O2; the owner ruled out only storing two full uncompressed copies.
 4. **Disks: two disks first,** as the baseline every machine supports. An NT disk inside an SGI volume-header partition is the stretch goal.
-5. **The OS choice is a live view of the byte-order latch (decided 2026-11-26).** One variable (the name `OSBOOT` and the values `irix` and `nt` are placeholders for the owner) is a view of the platform's latch, not a stored copy. Reading it shows the OS the latch holds. Setting it writes the latch (the Indy EEROM bit, the Origin flash mode word) and resets. `resetenv` returns it to `irix`. A stored copy can disagree with the latch after a lost write or a reflash, and the Indy's NVRAM has no field for a new name. On the Origins this is the `boot ... nt` switch and the Return to IRIX item, with the mode word as the view. On the O2 the latch is outside the machine today, so section 11.8 gives the phases. Per-platform detail is in [setup-media-and-disks, section 5.1](setup-media-and-disks.md#51-the-os-choice-one-variable-sticky-set-with-setenv).
+5. **The OS choice is a live view of the byte-order latch (decided 2026-11-26).** One variable (the name `OSBOOT` and the values `irix` and `nt` are placeholders for the owner) is a view of the platform's latch, not a stored copy. Reading it shows the OS the latch holds. Setting it writes the latch (the Indy EEROM bit, the Origin flash mode word) and resets. `resetenv` returns it to `irix`. A stored copy can disagree with the latch after a lost write or a reflash, and the Indy's NVRAM has no field for a new name. On the Origins this is the `boot ... nt` switch and the little-endian PROM's return command, with the mode word as the view. On the O2 the latch is outside the machine today, so section 11.8 gives the phases. Per-platform detail is in [setup-media-and-disks, section 5.1](setup-media-and-disks.md#51-the-os-choice-one-variable-sticky-set-with-setenv).
 
 Owner decisions of 2026-11-26:
 
-6. **Two firmwares, Alpha-style, on every reflashable machine** ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)): the start-up block, SGI's PROM and the NT console, installed once from disk, one reset per switch.
+6. **Two firmwares, Alpha-style, on every reflashable machine** ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)): the start-up block, the big-endian PROM and the little-endian PROM, installed once from disk, one reset per switch.
 7. **Flash-erase safety** ([D-0032](../decisions/D-0032-flash-erase-safety.md)): the shortest erase window, a verified stock copy in flash where it fits, and a warning before install.
 
 maintainer call, open to the owner's change:
 
 8. **The Origin latch in QEMU:** modelled now, since the chain loader needs it (QEMU an earlier change, landed), with a `strap` setting beside it so both outcomes are tested. The model is of a hardware mechanism, not a flip by property. Replay is inferred and a strap is disfavoured, not excluded; `time_const` at `0x60` has no software reader, which favours a hardware reader.
 
+Owner decision of 2026-11-27:
+
+9. **The little-endian firmware is the rebuilt SGI PROM built little-endian, with the ARC services linked in as a library** (D-0031, amended): every SGI feature, the "powered" badge on that side only, NT as one more boot target. The ARC stage and devarc stay as the bring-up and diagnostics tool. The single dual-boot image is the same source built twice, compressed.
+
+Owner decision of 2026-11-27, second review ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md), second amendment):
+
+10. **How the dual image fits** ([dual-boot-image](dual-boot-image.md)): no MIPS interpreter, the little-endian monitor compiled from our own rebuild (the IO6 monitor rebuild is the next IP27 PROM job), nothing of ours on the Origin 2000's base I/O card whose flash operations must work from both modes, our bytes stored however we like once rebuilt, the Indy fitting 512 KiB by keeping only its minimal early code raw, any space technique allowed, no visible decode delay, and no dropping of code a machine never runs.
+
 ### 11.7 Not verified
 
 The O2 control channel's own list is at the end of section 11.8.
 
-Sizes in section 11.3 come from compressing the stock images and our O2 builds (deflate and LZMA in Python, zstd cross-check) and from the IP27 rebuild's function list; the two-firmware rows are arithmetic on them. No decoder or packed image was built or run, and no new switch code exists. The Indy's wrong-view store, the `WR_ST` reload, the replay, the little-endian build sizes and the neutral vector on every platform except the Indy are inferred or unmeasured, as marked. Also not verified: that `powerflash` refuses the local node; whether CRIME's DCOK output reaches the R5000's VccOk and whether control bit 11 pulses it; whether CRIME and HEART handle a little-endian lane (section 11.2.2); whether the stock flip's RFE clear affects refresh after `WR_ST` (the Indy row); the fitted Origin flash part's erase unit and times.
+Sizes in section 11.3 come from compressing the stock images and our O2 builds (deflate and LZMA in Python, zstd cross-check) and from the IP27 rebuild's function list; the two-firmware rows are arithmetic on them. No decoder or packed image was built or run, and no new switch code exists. The Indy's wrong-view store, the `WR_ST` reload, the replay, the little-endian build sizes (the IP27 and IP35 rows are arithmetic on the big-endian pieces and the O2's library size) and the neutral vector on every platform except the Indy are inferred or unmeasured, as marked. Also not verified: that `powerflash` refuses the local node; whether CRIME's DCOK output reaches the R5000's VccOk and whether control bit 11 pulses it; whether CRIME and HEART handle a little-endian lane (section 11.2.2); whether the stock flip's RFE clear affects refresh after `WR_ST` (the Indy row); the fitted Origin flash part's erase unit and times.
 
 ### 11.8 O2: choosing the byte order from the running machine
 
@@ -776,7 +822,7 @@ Five rules, from which the per-machine choices follow:
 4. **After a switch, skip only what the old half has just done,** and only where our half runs it. The stock-identical big-endian half keeps SGI's full path.
 5. **Authentic resets only.** No emulator property, no CPU restart that the hardware does not have. Where the hardware has no such reset, the design says so and does not invent one.
 
-The routes of section 1.2 come first and the two-firmware layout of section 11 is the later rung (a dual image only on the Indy and O2), so each claim below says which it belongs to. Today's cost of one NT boot, for comparison:
+The routes of section 1.2 are the interim and the layouts of section 11 are the final route, so each claim below says which it belongs to. Today's cost of one NT boot, for comparison:
 the Indy runs the stock PROM to the menu, loads the stub from a volume header, flips the EEPROM, restarts with `WR_ST` and re-enters through the hook (observed in iris,
 [hand-off](indy-firmware-handoff.md)), and a power-off loses the little-endian order again. The Origins run `ntarc` at the reset vector in QEMU, and on a real machine would run the
 stock PROM and a big-endian shim first, then reset (the chain loader of section 1.2). NT's own Restart on the Indy returns through the hook with RAM kept; on the Origins it returns to big-endian and repeats the shim.
@@ -785,12 +831,12 @@ stock PROM and a big-endian shim first, then reset (the chain loader of section 
 
 The latch is sticky where its store survives a power-off: EEPROM word 0 (Indy), the flash mode word (Origins) or the module's mode ROM (O2). Power-on after NT then starts the CPU little-endian, and our code is what it finds at the reset vector, if the firmware lets it stay that way. NT's own Restart stays in NT whichever way the reset class falls: a reset that re-latches reads the same little-endian bit, and one that does not keeps the order (a soft reset keeps it, established).
 
-| Machine | Primary route (section 1.2): what runs at power-on after NT | Later rung: dual image or rebuild | Does big-endian code run first? |
+| Machine | Working route (section 1.2): what runs at power-on after NT | Final route: dual image or rebuild | Does big-endian code run first? |
 |---|---|---|---|
 | Indy, Indigo2 | The stock PROM on the modified chip. The stock reset code runs up to the hooked call at `0xbfc003f4`. After a power-off RAM is empty, so the hook finds no marker and calls the stock flip, which returns the CPU to big-endian: the whole stock path, the stub, a second flip and `WR_ST`. **The order is not sticky across power-off on this route** (divergence 3 of the [hand-off](indy-firmware-handoff.md), observed in iris). NT's own Restart is fast: `WR_ST` with RAM kept, the hook finds the marker | Our programmed chip image (the dual image or the little-endian rebuild): the call at `0xbfc003f4` is retargeted from the flip to the little-endian build's entry, so power-on after NT runs the little-endian build with no stub and no flip. The stock reset code before it (the vector `j 0xbfc003c0`, the Config write and the Config.BE test at `0xbfc003e8`) is neutral: HPC3 returns the same instruction bits to either order (established). A stock chip put back flips the CPU to big-endian at its next reset (observed in iris) | Primary: yes, the whole stock big-endian path after a power-off, and none on a restart. Later rung: no, about a dozen neutral instructions of SGI's reset code, then our build |
 | O2 | The little-endian rebuilt PROM (a single-order flash image) on a module whose mode ROM says little-endian: `sloader`, `post1`, `firmware`, the five-second wait for Esc, Start System, the ARC layer segment, `osloader`. The shipped PROM tests no byte-order bit (established), so there is no decision at all | The dual image: the neutral entry runs first, and whether a little-endian CPU's first fetch finds its jump depends on CRIME (unknown, chips `c083ed27`) | No. A single-order image holds no big-endian code |
-| Origin 200, 2000 | The stock PROM is in flash but does not run. The boot block at the reset vector is the entry template (five doublewords; `mfc0 Config`, mask bit 15, branch to the big-endian entry, else jump to the little-endian entry). The mode word at `+0x64` has bit 15 clear, so the CPU is little-endian, and the template jumps to our little-endian entry, `ntarc`'s front-end (its own Hub, Bridge and memory set-up with guarded RAM sizing, no full memory test), then the layer. The stock PROM's first-pass whole-Hub reset is not run | The same: the NT console is the little-endian side and there is no little-endian build of SGI's PROM (D-0031). The first-pass whole-Hub reset of SGI's PROM is not run in NT | No. The template is the same words under both orders (derived, not run, chips `f6323416`). The stock PROM body is not entered |
-| Origin 300, 350, Tezro | As the Origin 200 (the front-end for IP35). The Fuel is out: `setmodebits` refuses its board class and its reset order is unread | The same, in the 2 MiB code area; the IP35 early path (Config write at flash `0x6ac`) belongs to SGI's PROM only | No, as above |
+| Origin 200, 2000 | The stock PROM is in flash but does not run. The boot block at the reset vector is the entry template (five doublewords; `mfc0 Config`, mask bit 15, branch to the big-endian entry, else jump to the little-endian entry). The mode word at `+0x64` has bit 15 clear, so the CPU is little-endian, and the template jumps to our little-endian entry, `ntarc`'s front-end (its own Hub, Bridge and memory set-up with guarded RAM sizing, no full memory test), then the layer. The stock PROM's first-pass whole-Hub reset is not run | The little-endian PROM runs: SGI's start-up path built little-endian, with the ARC library, so NT boots through the full pass (the Hub reset and the memory test) unless a mark skips it (section 12.3) | No. The template is the same words under both orders (derived, not run, chips `f6323416`). The big-endian PROM body is not entered |
+| Origin 300, 350, Tezro | As the Origin 200 (the front-end for IP35). The Fuel is out: `setmodebits` refuses its board class and its reset order is unread | The little-endian PROM runs its own early path (the Config write at flash `0x6ac`), in the 2 MiB code area | No, as above |
 | Octane, Octane2 | The same shape as the O2 (a little-endian module and a little-endian rebuild); not started, and the first-fetch path is unknown: the boot flash sits behind the Bridge, so no PROM word can be the neutral first instruction (section 11.2.5) | Unknown | Unknown. Nothing can be said before RE-9 and the fitted part are known |
 
 If the Origin's order comes from a strap and not a replayed word (hypothesis A, section 3.3), a little-endian word on a big-endian CPU stops at progress code `0xb4`, and nothing in this
@@ -824,10 +870,10 @@ nothing. What decides whether a switch wastes a pass is where the request is mad
 Chosen as the fastest authentic route per machine, with what the next pass is allowed to skip.
 
 **Indy: `WR_ST`.** The CPU-only reset in both directions. Refresh continues across it (established) and the MC re-reads the EEPROM (software expectation). The restart is not told from a
-power-on by the stock reset routine (established), so the stock big-endian path repeats its whole POST, and that is the pass NT to IRIX costs on either route. Into NT the primary route already
+power-on by the stock reset routine (established), so the stock big-endian path repeats its whole POST, and that is the pass NT to IRIX costs on either route. Into NT the working route already
 has the fast restart: before `WR_ST` the writer leaves the hand-off block the hook uses (magic at physical `0x60000`), and the hook finds it with RAM and MEMCFG kept (observed in iris, unknown
 for MEMCFG on hardware: the specification says `WR_ST` resets "most of" the MC). What the hook route lacks is stickiness over a power-off, because the marker lives in RAM. The programmed chip
-image of the later rung closes that: the latch is already little-endian at power-on and the little-endian build runs directly. It may also skip bank sizing and the memory test when a block
+image of the final route closes that: the latch is already little-endian at power-on and the little-endian build runs directly. It may also skip bank sizing and the memory test when a block
 like the hook's is present and the live MEMCFG matches its copy (rewritten from the copy if the reset cleared it); a power cycle empties DRAM, so the marker proves its own freshness. One caution
 from iris: a MEMCFG write before the marker check broke the stock path there, cause not diagnosed, so our build writes it only after finding the marker. The saving is not measured: no Indy PROM
 trace is held.
@@ -840,7 +886,7 @@ trace is held.
   disagrees, prints that the reset did not re-latch and asks for a power cycle, and the L1's reset or the front-panel button (a cold reset) completes the switch. Origin 300 and 350: the Bedrock's
   local reset is soft-class in the model and unverified (software expectation), and the L1 that drives per-node reset is unread, so the only reset known to re-latch is a power cycle or the L1's
   reset. The fast path there is unknown until RE-7 and the L1 are answered.
-- **What the little-endian side skips after a switch.** On the primary route nothing: `ntarc`'s front-end runs no full memory test, so the only full pass is the stock one after NT to IRIX, which cannot be skipped (it is SGI's code). On the two-firmware machines nothing else is skipped or needed: the NT console never runs SGI's memory test (about 218 of the 1,071 million model instructions on the IP27, 20 percent; model count, not time) or the base I/O monitor load, and it programs the Hub and memory itself. A skip mark matters only to a rebuilt little-endian PROM, which is now the Indy's and O2's later rung. The candidates for the mark, as designed before D-0031:
+- **What the little-endian side skips after a switch.** On the working route nothing: the ARC stage's front-end runs no full memory test, so the only full pass is the stock one after NT to IRIX, which cannot be skipped (it is SGI's code). On the final route the little-endian side is SGI's whole path built little-endian, so NT boots through the full pass, memory test included (about 218 of the 1,071 million model instructions on the IP27, 20 percent; model count, not time), unless a mark lets it skip what the old half just did. The candidates for the mark:
 
   | Store | Reachable | Survives | Verdict |
   |---|---|---|---|
@@ -886,7 +932,7 @@ NT's ordinary Restart does not set `OSBOOT`, so it returns to NT on every machin
 - Indy: set `OSLoader` to the stub's file and reboot. The stock PROM POSTs, runs the stub, which does its own flip (the stub's flip, not the stock routine, section 11.2.1), restores `OSLoader`
   through the PROM's `SetEnvironmentVariable` and restarts with `WR_ST`. Cost: one stock pass, the stub's disk read and a little-endian pass that skips POST. With the dual chip, the same request
   can be a reserved `OSLoader` value that the big-endian half's autoboot reads, a declared divergence that saves the stub's read.
-- Origins: on the primary route this is the chain loader itself: the stock PROM runs to the boot of the shim from a volume header (the stock pass is spent), the shim writes the boot block and the word and cold-resets, and our entry runs. A one-shot variable read by the stock PROM would not save it, because the PROM reads
+- Origins: on the working route this is the chain loader itself: the stock PROM runs to the boot of the shim from a volume header (the stock pass is spent), the shim writes the boot block and the word and cold-resets, and our entry runs. A one-shot variable read by the stock PROM would not save it, because the PROM reads
   the NVRAM only after its I/O discovery. If IRIX's `flash` driver can write the mode word from userland, a script could write it and reboot, and the stock pass would be the PROM's own boot-time minimum. Not traced, so unknown.
 - O2, phase 2: a small program that writes the select line to the emulator on `ttyd2` and then powers off with an alarm (no user command for the kernel's power-off and alarm is held). A plain `reboot`
   does not re-latch.
@@ -903,25 +949,25 @@ Measured values are wall-clock time on the emulator, on a host that ran other jo
 place of the PROM. They show the guest-side cost of the stage and are not hardware times, and no hardware boot was timed. The design columns count what runs, not seconds, because no held log gives
 the model's instruction rate against the wall clock; the counts are design-derived estimates, not measurements.
 
-| Machine | Now: stage at reset, to Begin Logon (measured, emulator) | Primary route, staying on NT (estimate) | Switching NT to IRIX (estimate) | Switching IRIX to NT (estimate) |
+| Machine | Now: stage at reset, to Begin Logon (measured, emulator) | Staying on NT (estimate) | Switching NT to IRIX (estimate) | Switching IRIX to NT (estimate) |
 |---|---|---|---|---|
 | Indy | by 60 s on iris, the first screenshot of one run ([windy notebook](../notebooks/windy.md)) | restart: no stock pass (`WR_ST`, marker). Power-off: one stock pass, the stub, two `WR_ST`. Later rung: neither | the EEPROM write, `WR_ST`, one stock pass | one stock pass, the stub, its flip, `WR_ST` (the hook route as built) |
 | O2 | 147.6 s median, 133.7 to 174.0 s over six runs (`o2-desktop`, QEMU; the variant with GBE at 65 MHz) | one PROM pass, 759 million model instructions to the first menu plus the 5 s Esc wait | a power cycle, up to 60 s, plus one PROM pass | the same |
-| Origin 200, 2000 | not timed alone. The archived logs send Ctrl+Alt+Delete at 210 s, and the checks now wait for the screen | the front-end and the layer only: no stock pass, no memory test, no Hub reset | the second reset, then the stock pass in full: 1,071 million model instructions to the CPU PROM's last line | the stock pass to the shim, the flash write, one cold reset, then as the left column |
+| Origin 200, 2000 | not timed alone. The archived logs send Ctrl+Alt+Delete at 210 s, and the checks now wait for the screen | working route: the front-end and the layer only: no stock pass, no memory test, no Hub reset. Final route: one little-endian PROM pass, 1,071 million model instructions to the CPU PROM's last line, unless a mark skips it | the second reset, then the stock pass in full: 1,071 million model instructions to the CPU PROM's last line | the stock pass to the shim, the flash write, one cold reset, then as the left column |
 | Origin 300, 350 | by 160 s on QEMU, the first frame of a series of fourteen that all show Begin Logon ([ip35 notebook](../notebooks/ip35.md)) | as the Origin 200 | as the Origin 200, 2.57 billion model instructions to the first banner line; the reset may need a power cycle until RE-7 | as the Origin 200 |
 | Octane | 190 s to the desktop on QEMU ([octane notebook](../notebooks/octane.md)) | not designed | none | none |
 
 Order of magnitude on hardware, an estimate that ignores flash, memory and device waits: one instruction per two clocks at 200 MHz (R5000, O2), 180 MHz (R10000, Origin 200) and 500 MHz (R14000,
 Origin 350) gives about 8 s for the O2's 759 million, about 12 s for the Origin 200's 1,071 million and about 10 s for the Origin 350's 2.57 billion. Real machines will take longer.
-What the design saves does not depend on those rates: a passes count. The Origins stay on NT with no stock pass at all, the Indy's later rung removes its power-off pass, a switch from a running
+What the design saves does not depend on those rates: a passes count. On the Origins' working route NT stays with no stock pass at all, and on the final route it pays one PROM pass unless the mark skips it. The Indy's final route removes its power-off pass, a switch from a running
 OS costs one reset plus the other OS's single pass, and the O2 stays the slow one.
 
 ### 12.6 Decisions for the owner
 
-1. **Skip the full memory test on the pass after a switch.** Moot on the Origins since D-0031: the NT console has no such test to skip (the front-end sizes RAM by guarded reads), and SGI's PROM stays stock-identical and runs its full POST after NT to IRIX. It stays a question for a little-endian PROM rebuild on the Indy and O2.
+1. **Skip the full memory test on the pass after a switch.** Open on every machine: the little-endian PROM runs SGI's whole path, so NT boots through the test unless a mark skips it. The big-endian side stays stock-identical and runs its full POST after NT to IRIX.
 2. **A one-shot switch request.** A command the first code reads and clears (the processor-interface flag, an IRIX `nvram` variable), alongside the latch and not a second copy of it. It lets
    the HAL and IRIX ask a PROM that owns the flash write. Lean: yes. It holds no OS choice, and a disagreement resolves to the latch.
-3. **Settled by D-0032 (2026-11-26).** NT to IRIX on the Origins erases the sector with the reset code, from RAM, in the NT console: the smallest erase unit, program and verify at once, a stock copy kept in flash where it fits, and a warning first. A power loss in that window still leaves a one-node machine unbootable, and a two-node Origin 2000 can recover from the other node.
+3. **Settled by D-0032 (2026-11-26).** NT to IRIX on the Origins erases the sector with the reset code, from RAM, in the little-endian PROM: the smallest erase unit, program and verify at once, a stock copy kept in flash where it fits, and a warning first. A power loss in that window still leaves a one-node machine unbootable, and a two-node Origin 2000 can recover from the other node.
 4. **Physical tests that would improve the numbers,** none proposed until the owner agrees: whether the O2's DS1685 alarm honours a seconds field (cuts the switch from about a minute to about
    ten seconds), whether the Origin's whole-Hub reset re-latches (RE-6), and whether DRAM survives a Hub cold reset. Each needs the proposal the repository's rules require.
 5. **IRIX side.** Whether a script around `nvram` is enough, or the IRIX route is left to the PROM menu item. We build no IRIX code.

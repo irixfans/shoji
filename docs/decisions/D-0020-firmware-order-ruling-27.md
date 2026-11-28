@@ -2,7 +2,7 @@
 
 - Date: 2026-11-26
 - Decided by: owner (replan ruling 27)
-- Status: in force; the design is [chain-load](../designs/chain-load.md). The end state of the route is amended by [D-0031](D-0031-two-firmwares-alpha-style.md): the shim becomes the installer of a two-firmware flash
+- Status: in force; the design is [chain-load](../designs/chain-load.md). The end state of the route is amended by [D-0031](D-0031-two-firmwares-alpha-style.md): the shim becomes the installer of a two-firmware flash, and the reset-vector ARC stage is kept as a bring-up tool, not retired
 
 ## Context
 

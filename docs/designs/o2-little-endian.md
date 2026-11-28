@@ -220,6 +220,10 @@ little-endian CPU reaches the same device bytes at *a* to *a* + *n* - 1 that a
 big-endian CPU's access of *n* bytes at *a* reaches, and reads them as a
 little-endian integer. The result is the byte reversal of the big-endian result.
 
+The model's rule is an emulator convention. The chips page infers pass-through instead (see
+[windo2-nt-platform.md](windo2-nt-platform.md#3-1-register-access-and-byte-order)), so the windo2 HAL and drivers read
+the CRIME ID at start-up and follow whichever rule it shows.
+
 QEMU does this already. Each client's region declares `DEVICE_BIG_ENDIAN`; the
 translator takes the access's order from Config0.BE; the memory core swaps the
 value when the two differ. The spike observed it with the regions untouched (CRIME

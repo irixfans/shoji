@@ -88,17 +88,24 @@ NT drivers touch registers with plain loads and stores and no HAL hook swaps the
 `READ_REGISTER_*` are `volatile` accesses). So the HAL and every windo2 driver use one crate, `o2hw`, and nothing else
 issues an MMIO load or store.
 
-**The rule.** The [little-endian O2 design](o2-little-endian.md) adopts address invariance for the QEMU model: a
-little-endian CPU's access of *n* bytes at address *a* reaches the same device bytes as a big-endian CPU's access of *n*
-bytes at *a*, and reads them as a little-endian integer. A 32- or 64-bit register therefore reads back **byte-swapped**,
-and the HAL and drivers swap it. No document describes what CRIME does for a little-endian CPU (the CRIME revision history
-lists "Remove Support for Little Endian"), so the rule is an approximation in the model and **unknown** on hardware. The
-earlier default here, "the CPU's own byte order reaches the device unchanged", is withdrawn.
+**The rule is read from the machine.** What CRIME and MACE do for a little-endian CPU is unknown on hardware, and
+two rules are candidates. Pass-through: the CPU's bus lanes reach the register unchanged, so a doubleword keeps its
+value and a narrower access reaches the register at address XOR (8 - size). Reversed: a byte address names the same
+byte for both byte orders, so a wide register reads back byte-swapped (the [little-endian O2 design](o2-little-endian.md)
+adopts this for the QEMU model; the model reverses because QEMU converts a big-endian region for a little-endian CPU,
+an emulator convention and not evidence). The chips page (`devices/re/memory.md`, "CPU access widths and a
+little-endian processor") argues pass-through from the processor's lane table and CRIME's byte-mask interface and rates
+it inferred; the QEMU O2 pages (branch `o2-le-crime-rating-20261127`, QEMU `5df7ed0c7f5`, corrected in `02ad49efb4b`) rate
+the model's reversal an approximation and the hardware rule unknown. So the HAL and the drivers do not assume one: at
+start-up each does one `ld` of the CRIME ID and `crime::rule::init` takes the ID byte (family `0xa` on the specification; `0xb` is accepted too) in the low byte as pass-through and in
+the top byte as reversed (the model reads `0xa1`, in the top byte). An ID that fits neither stops the HAL
+with bug check `0x57494e43` carrying the value read (the drivers refuse to start). The earlier default here, "the CPU's
+own byte order reaches the device unchanged", and the build-time `wide-native` switch are gone.
 
 | Access | `o2hw` primitive | Rule |
 |---|---|---|
-| 64-bit register: CRIME, MACE peripheral, PS/2, timers, Ethernet, I2C, audio | `read64`, `write64` | one aligned `ld`/`sd` through asm; swap the value |
-| 32-bit register: MACE PCI bridge including CONFIG_ADDRESS and CONFIG_DATA, GBE | `read32`, `write32` | `lw`/`sw`; swap the word; callers pass and receive the logical value |
+| 64-bit register: CRIME, MACE peripheral, PS/2, timers, Ethernet, I2C, audio | `read64`, `write64` | one aligned `ld`/`sd` through asm; swap the value when the detected rule is reversed |
+| 32-bit register: MACE PCI bridge including CONFIG_ADDRESS and CONFIG_DATA, GBE | `read32`, `write32` | `lw`/`sw`; reversed: swap the word; pass-through: address XOR 4; callers pass and receive the logical value |
 | Byte register: UARTs, DS1685, flash | `read8`, `write8` | `lb`/`sb`, unchanged (byte-invariant; observed in the QEMU spike) |
 | PCI I/O and memory | the caller's own accesses | wide accesses swap as above; byte accesses follow the window's byte rule, one constant `PCI_BYTE_RULE` |
 | Descriptor in RAM that a device reads: SCB, scatter list, tile list, Ethernet ring | `be32`, `be64` | fields are big-endian by byte address, so the driver stores them reversed; packet and sector bytes are plain |
@@ -619,7 +626,7 @@ route for OEM drivers, and trials on the owner's O2 (each needs the owner's agre
 
 | # | Item | Rating | Effect | What settles it |
 |---|---|---|---|---|
-| 1 | What CRIME and MACE do for a little-endian CPU below 64 bits | unknown (approximation in the model) | every `o2hw` swap; whether stock drivers work | a module strapped little-endian, or a captured transaction |
+| 1 | What CRIME and MACE do for a little-endian CPU (pass-through inferred on the chips page; reversal is the model's approximation) | unknown, read at run time by `crime::rule::init` | every `o2hw` swap; whether stock drivers work | a hardware read of the CRIME ID: low byte `0xa1`/`0xb1` is pass-through, top byte is reversed |
 | 2 | The PCI byte rule and DMA view for a little-endian CPU and device | unknown | stock AIC driver or the fallback miniport; Ethernet rings | the model's written rule, then hardware |
 | 3 | Count/Compare reaches IP7 only with mode bit 11 clear; the CRIME revision on the R5000 board (error offsets, bit 11 reset, line map) | unknown | no clock; bus-error decode; restart; IRQL order | the module's mode stream, a CRIME ID read |
 | 4 | NT's generic R4000 path on the R5000 (EntryLo reserved bits, `LLAddr`, 64-bit operations in 32-bit mode) | unknown | early crash | first boot on a model that enforces it |

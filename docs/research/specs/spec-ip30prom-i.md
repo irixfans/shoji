@@ -1,0 +1,25 @@
+# IP30 PROM 4.17, work package i: the 1-wire part readers, the exception vectors, the copy, console and format routines
+
+Written from the shipped 4.17 image (sha256 `ee4722ca...`, see [work package a](spec-ip30prom-a.md)) and the first-slice stock trace on QEMU's `octane`.
+Grades and conventions are [work package g](spec-ip30prom-g.md)'s; callee names are flash offsets and mean no more than what the callee does here.
+
+These 12 functions are the last of the 34 that slice 1 ran as SGI's bytes after work package f, so slice 1 now runs no SGI code but through its rebuilt functions. All 12 keep
+SGI's instruction sequence in assembly and assemble to SGI's bytes, for the reason work package f gives.
+
+| Address | Behaviour | Grade |
+|---|---|---|
+| 0x6ce2c | Reads one 32-byte page of a 1-wire part's memory: selects the part (`fn_6ccd8`), sends the read command and the page address (`fn_6c874`), reads the bytes (`fn_6c8f0`) and checks the CRC (`fn_6c760`); a page that the redirection map sends elsewhere is followed, and a map that loops is reported with `fn_8bab0`. | established; observed |
+| 0x6cfcc | Reads the part's manufacturing pages through `fn_6ce2c` (four calls), following the redirection map and checking each page's CRC-16; a bad one is reported with the page number. | established; observed |
+| 0x6d498 | Reads the part's Ethernet address: `fn_6cb68` for the ID, `fn_6c574` for the delay, the page reads through `fn_6c874`/`fn_6c8f0`/`fn_6c760`; a missing presence pulse and a null result pointer are reported. | established; observed |
+| 0x6d868 | `(buffer, text, length)`: reads a part's family, serial and CRC (`fn_6cb68`), then by the kind of part (a jump table of seven cases in flash) reads its manufacturing pages (`fn_6cfcc`) and appends the fields to the buffer as text (`fn_6d3a0`, `fn_6d320`, `fn_8f888`, `fn_8f98c`). | established; observed |
+| 0x6e470 | Installs the PROM's exception vectors: records a handler address, clears the per-processor exception records (512 bytes each from `0xa800_0000_20f2_5508`), copies four 128-byte stubs from flash to `0x80000000`, `+0x80`, `+0x100` and `+0x180`, stores two handler addresses at physical `0x1028` and `0x1030`, and flushes the lot with `fn_4afc0`. | established; observed |
+| 0x71270 | `(addr, size, ...)`: pushes the exception vectors (`fn_6e19c`), installs the PROM's (`fn_6e470`), sets a recovery point (`fn_8e47c`), reads `addr` at `size` bytes, restores the vectors (`fn_6e31c`) and reports whether it faulted; a size other than 1, 2, 4 or 8 is reported with `fn_8bab0`. | established; observed |
+| 0x879a0 | `(dst, src, n)`: a copy that is safe for overlap. Nothing for `n` 0 or equal addresses; below 15 bytes a byte loop (forward, or backward when `dst` is inside the source); otherwise doublewords, with `ldl`/`sdl` to align and 64-, 32-, 16- and 8-byte runs, and `ldr`/`sdr` when the alignments differ. | established; observed |
+| 0x8b04c | `(c)`: writes one character to the console. A newline is preceded by a carriage return (it calls itself with 13) and a tab becomes spaces up to a multiple of 8 columns; the character goes out through `fn_7f818` or, when the second console kind is selected (a flag word in the image's data and the multiprocessor flag), through `fn_4fa64`; the per-processor record counts the characters its class table marks at +24. Returns the character, or -1 on a failed write. Read from the calls and compares. | established; observed |
+| 0x8b220 | Console hand-over between processors, read from the calls and compares: finds this processor with `fn_5818c` (21 calls), compares the owner words of the per-processor records the table at `0xa800_0000_20f0_0028` points to, asks `fn_4fa64` to move the console, writes the pending character with `fn_7f818` and retries through itself; returns -1 when the hand-over fails. | established; observed |
+| 0x8bab0 | `(fmt, ...)`: saves the argument registers in its frame, notes the stack pointer and a mode word in this processor's record (found with `fn_5818c`), clears the record's word at +20, formats through `fn_8c318` with a sink routine of its own and hands the console over with `fn_8b220`; returns the record's word at +20, or -1 when the hand-over failed. | established; observed |
+| 0x8c318 | `(sink, fmt, args)`: the formatter. Characters other than `%` go to `sink` (called through a pointer); `%` starts a field with flags, width, precision and length, and the converted text goes to the sink too. | established; observed |
+| 0x8e5fc | `(str, status)`: clears `*status`, skips blanks, reads a `-`, a `0`, `0x`/`0X` or `0b`/`0B` prefix and the digits (`fn_8e568` classifies each), reports overflow with `fn_8bab0`, returns the end of the digits and stores the value through the second pointer. | established; observed |
+
+The harness (`tools/ip27prom-diff/scenarios_ip30.py`, group `i`) runs seeded scenarios as group `g` does, with the text and records the routines read set in `init`.
+The instructions reached: see the comments above each group of scenarios. The 12 functions are byte-identical to SGI's, so the scenarios show that the paths run, not that anything differs.
