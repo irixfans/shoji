@@ -612,22 +612,23 @@ def results(rng):
     return [rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)]
 
 
-def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ptrs=(), budget=300000, entry=0, devmap=None, init=None, picks=None):
+def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ptrs=(), budget=300000, entry=0, devmap=None, init=None, picks=None, real=(), nargs=None):
     """One scenario per seed: arguments, callee results, CP0 reads, device reads and unwritten RAM all come from the seed, so
     the scenario reproduces from its name. A seed may be (seed, callee): the stock run must call that callee. `callees` are
-    the flash offsets whose results are drawn; `stops` end the run (a jump that never comes back); `ptrs` are values arguments may take; `picks` maps a callee to the only results it may give; `cp0` may be a function of the rng."""
+    the flash offsets whose results are drawn; `stops` end the run (a jump that never comes back); `ptrs` are values arguments may take; `picks` maps a callee to the only results it may give; `real` are callees that run as SGI's code; `nargs` maps a callee to how many argument registers its calls log (the rest hold what a real callee left); `cp0` may be a function of the rng."""
     for s in seeds:
         seed, reach = s if isinstance(s, tuple) else (s, None)
         rng = random.Random(seed * 7919 + function)
         a = args(rng) if args else tuple(rng.choice(ARGPOOL + tuple(ptrs)) for _ in range(4))
-        stubs = {off: Stub(results(rng) if not picks or off not in picks else [rng.choice(picks[off]) for _ in range(6)], 4) for off in callees}
+        stubs = {off: Stub(results(rng) if not picks or off not in picks else [rng.choice(picks[off]) for _ in range(6)], (nargs or {}).get(off, 4)) for off in callees}
         stubs.update({off: Stub(0, 4, stop=True) for off in stops})
+        stubs = {off: st for off, st in stubs.items() if off not in real}
 
         def dev(m, ea, w, seed=seed):
             k = m.state[ea] = m.state.get(ea, 0) + 1
             return mix(seed, ea + k * 0x1000003, w)
         add(Scenario(name="%s.s%d" % (name, seed), function=function, args=a, ram=SEEDRAM, fill=seed | 1 << 40, init=init(rng) if init else [], dev=devmap(rng) if devmap else {}, dev_default=dev,
-                     stubs=stubs, cp0=cp0(rng) if callable(cp0) else {k: results(rng) for k in cp0}, regs=(regs(rng) if callable(regs) else regs) or {}, ret_bits=64, budget=budget, entry=entry,
+                     stubs=stubs, real=real, cp0=cp0(rng) if callable(cp0) else {k: results(rng) for k in cp0}, regs=(regs(rng) if callable(regs) else regs) or {}, ret_bits=64, budget=budget, entry=entry,
                      reach=(("CALL", "fn_%05x" % reach),) if reach else (), note="seeded: inputs drawn from the seed"))
 
 
@@ -1017,3 +1018,353 @@ _parse_number_calls = (
 seeded("i.parse_number", 0x8e5fc, (5, 9, (17, 0x8e568), 42,),
        args=text_args, init=text_ram, callees=_parse_number_calls)
 
+
+
+# ---- package j: the flash data store, the variable block and table, the formatted-print helpers and the string leaves (slice 2).
+
+STRS = (b"", b"a", b"abc", b"ABC", b"abd", b"Abc1", b"console", b"CONSOLE", b"dbaud=9600", b"name=value", b"x" * 40)
+NAMES = (b"console", b"dbaud", b"eaddr", b"path", b"OSLoadOptions", b"netaddr", b"con")
+VALS = (b"", b"d", b"9600", b"8N1", b"a=b", b"scsi(0)disk(1)")
+VARS = (b"dbaud", b"eaddr", b"autopower", b"AutoLoad", b"console", b"netaddr", b"monitor", b"bootmaster", b"OSLoadOptions", b"diagmode", b"password_key", b"nosuchvar")
+BLK = BUF + 0x2000                       # a 2 KiB variable block: pointer table, text from +512, text top at +1792, count at +1800
+PDS = XK | 0x20000000                    # the flash data store's window: header, 24 bytes on, 34-byte records, 0xffff
+PDSBASE = aw(0x20F268A8 + 2120)          # the global the store's base is read from (the header is at base + 0xf0000)
+RECSZ = 34
+CALLBACK = 0xFFFFFFFFBFC00000 + 0x58100  # a function the stub table covers, for the routines that call a pointer
+# Argument registers each callee of group j takes: the logged calls ignore the rest, which a real callee's leftovers would fill.
+JARGS = {0x6B610: 2, 0x6B744: 2, 0x6B808: 1, 0x80A40: 3, 0x80A98: 2, 0x8E5FC: 2, 0x6B45C: 3, 0x6C1EC: 1, 0x6B810: 0, 0x5E4F8: 1, 0x581C4: 0, 0x80DB8: 3,
+         0x8BAB0: 2, 0x62908: 1, 0x62B24: 3, 0x62CA0: 2, 0x62778: 2, 0x619DC: 1, 0x63B2C: 1, 0x88100: 3, 0x9051C: 3, 0x810C4: 1, 0x58100: 1, 0x6D498: 3,
+         0x62368: 0, 0x8C318: 3, 0x8BDE0: 1, 0x5818C: 0, 0x62394: 1, 0x8F98C: 1, 0x8CD24: 3, 0x62DD8: 2, 0x62F54: 2, 0x6BE94: 2, 0x8BE88: 3}
+
+
+def str_pair_args(rng):
+    """Two strings in the buffer window and a length for the bounded compare."""
+    return (BUF, BUF + 0x200, rng.choice((0, 1, 2, 3, 5, 100)), 0)
+
+
+def str_pair_ram(rng):
+    """Equal, case-swapped, prefix and different strings."""
+    a = rng.choice(STRS)
+    b = rng.choice((a, a.swapcase(), a + b"z", rng.choice(STRS)))
+    return [(BUF, a + b"\0"), (BUF + 0x200, b + b"\0")]
+
+
+def char_pool_args(rng):
+    """One byte value: letters, digits, edges of the table and a few others."""
+    return (rng.choice((0, 0x41, 0x5A, 0x61, 0x7A, 0x20, 0x30, 0x7F, 0x80, 0xFF, rng.randrange(256))), 0, 0, 0)
+
+
+def copy_str_args(rng):
+    """(destination, source): disjoint strings in the buffer window."""
+    return (BUF + 0x400, BUF, 0, 0)
+
+
+def int_text_args(rng):
+    """(buffer, value, base): bases the formatter uses, negative for signed; never 0, which traps."""
+    return (BUF + 0x400, rng.choice((0, 1, 9, 10, 255, 4096, M64, 1 << 63, 123456789, M64 - 41)), rng.choice((2, 8, 10, 16, -10, -2, -16, 3)), 0)
+
+
+def pad_args(rng):
+    """(sink, text, width, max length, pad): a text or null, widths either side of 0 and lengths either side of the text's."""
+    return (CALLBACK, rng.choice((BUF, 0)), rng.choice((-12, -3, 0, 3, 12, 100)), rng.choice((-1, 0, 1, 5, 20, 300)), rng.choice((0x20, 0x30)))
+
+
+def hello_ram(rng):
+    return [(BUF, rng.choice((b"hello world", b"x", b"")) + b"\0")]
+
+
+def sprintf_ram(rng):
+    """The per-processor records the print routines use: the table at 0x20f00028, a record per processor with its buffer pointer at +32."""
+    out = console_ram(rng)
+    out += [(BUF + 0x2000 + cpu * 128 + 32, (BUF + 0x3000).to_bytes(8, "big")) for cpu in range(2)]
+    return out
+
+
+def sprintf_args(rng):
+    """(buffer, format, ...): the format text sits in the buffer window."""
+    return (BUF + 0x400, BUF, 0x1234, 0x5678)
+
+
+def sprintf_regs(rng):
+    return {8: rng.getrandbits(32), 9: rng.getrandbits(32), 10: 0x55, 11: 0xAA}
+
+
+def sprintf_text(rng):
+    return sprintf_ram(rng) + [(BUF, rng.choice((b"%s", b"%02x", b"no conversion")) + b"\0")]
+
+
+def block_ram(rng):
+    """A variable block with 0 to 62 records `name=value`, names from a small pool so lookups hit and miss, then the name and the value to find or add."""
+    n = rng.choice((0, 1, 2, 5, 20, 62))
+    out, top = [], BLK + 512
+    for i in range(n):
+        txt = rng.choice(NAMES[:6]) + b"=" + rng.choice(VALS) + b"\0"
+        out += [(top, txt), (BLK + 8 * i, top.to_bytes(8, "big"))]
+        top += len(txt)
+    out += [(BLK + 8 * n, bytes(8)), (BLK + 1792, top.to_bytes(8, "big")), (BLK + 1800, n.to_bytes(4, "big"))]
+    value = rng.choice(VALS + (b"v" * 700,))
+    return out + [(BUF, rng.choice(NAMES + (b"CONSOLE", b"Path")) + b"\0"), (BUF + 0x100, value + b"\0")]
+
+
+def block_args(rng):
+    """(name, block, copy buffer or null) for the remover."""
+    return (BUF, BLK, rng.choice((0, BUF + 0x300)), 0)
+
+
+def block_pair_args(rng):
+    """(name, value, block) for the adder and the replacer."""
+    return (BUF, BUF + 0x100, BLK, 0)
+
+
+def block_remove_args(rng):
+    return (BUF, BLK, 0, 0)
+
+
+def pds_ram(rng):
+    """The flash data store: the base the header is found from, the header (or not) and 0 to 4 records of a fixed size, some erased, then the end marker."""
+    out = [(PDSBASE, (0x20000000 - 0xF0000).to_bytes(8, "big")), (PDSBASE + 8, rng.choice((0, 1, PDS + 0x30)).to_bytes(8, "big")),
+           (PDSBASE + 16, rng.choice((0, 0, 7)).to_bytes(8, "big")), (PDS, rng.choice((b"FPDS", b"FPDS", b"fpds")))]
+    for i in range(rng.choice((0, 1, 2, 4))):
+        txt = (rng.choice(NAMES[:6]) + rng.choice((b"=1", b"=", b"")) + b"\0").ljust(RECSZ - 4, b"\0")
+        out.append((PDS + 24 + RECSZ * i, (rng.choice((0x100, 0x200, 0x300)) | (RECSZ - 4) // 2).to_bytes(2, "big")
+                    + rng.choice((b"\0\0", b"\xff\xff")) + txt))
+    out.append((PDS + 24 + RECSZ * 4, b"\xff\xff"))
+    return out + [(BUF, rng.choice(NAMES) + b"\0"), (BUF + 0x100, rng.choice(VALS) + b"\0"), (BUF + 0x604, rng.choice((b"dbaud=9600", b"novalue", b"x=")) + b"\0"),
+                  (BUF + 0x644, rng.choice((b"console=d", b"eaddr=0")) + b"\0")]
+
+
+def pds_next_args(rng):
+    """(previous record or null, type mask)."""
+    return (rng.choice((0, 0, PDS + 24, PDS + 24 + RECSZ, PDS + 24 + 3 * RECSZ, PDS + 0x30, 0xF000)), rng.choice((0x100, 0x200, 0x300, 0xFF00, 0)), 0, 0)
+
+
+def pds_find_args(rng):
+    return (rng.choice((0, PDS + 24)), BUF, 0, 0)
+
+
+def pds_callback_args(rng):
+    """(callback, argument)."""
+    return (rng.choice((CALLBACK, 0)), rng.choice((0, 5, BUF)), 0, 0)
+
+
+def pds_set_args(rng):
+    """(name, value): the value may be null or empty, which removes the record."""
+    return (BUF, rng.choice((0, BUF + 0x100)), 0, 0)
+
+
+def pds_locate_args(rng):
+    return (rng.choice((0, 1)), 0, 0, 0)
+
+
+def var_args(rng):
+    """(name, value, mode) for the variable setters: values the setter tells apart."""
+    return (BUF, rng.choice((0, BUF + 0x100, BUF + 0x180)), rng.choice((0, 1, 2)), 0)
+
+
+def var_ram(rng):
+    return [(BUF, rng.choice(VARS) + b"\0"), (BUF + 0x100, rng.choice((b"9600", b"", b"d", b"x" * 5)) + b"\0"), (BUF + 0x180, b"*\0"),
+            (BUF + 0x700, rng.choice((b"console", b"dbaud", b"d", b"")) + b"\0"),
+            (aw(0x20F23E54), rng.choice((0, 1, 2)).to_bytes(4, "big"))]
+
+
+def var_apply_args(rng):
+    return (BUF, rng.choice((BUF + 0x100, BUF + 0x180)), 0, 0)
+
+
+def eaddr_args(rng):
+    """(buffer, result pointer or null, length)."""
+    return (BUF + 0x200, rng.choice((0, BUF + 0x300)), BUF + 0x240, 0)
+
+
+def six_bytes_ram(rng):
+    return [(BUF, bytes(rng.getrandbits(8) for _ in range(6)))]
+
+
+def six_bytes_args(rng):
+    return (BUF, 0, 0, 0)
+
+
+# var_set 0x4a21c: 114 of 131 instructions reached
+_var_set_calls = (
+    0x6b610, 0x6b808, 0x80a40, 0x80a98, 0x8e5fc,
+)
+seeded("j.var_set", 0x4a21c, (2, (3, 0x80a98), 7, 8, (113, 0x6b610),),
+       args=var_args, init=var_ram, picks={439824: (0, 1, 2, 7), 440328: (0, 1)}, real=(581584, 581520), nargs=JARGS, callees=_var_set_calls)
+
+# pds_locate 0x62394: 93 of 93 instructions reached
+_pds_locate_calls = (
+    0x619dc, 0x62368, 0x63b2c, 0x88100, 0x8bab0,
+)
+seeded("j.pds_locate", 0x62394, (1, (6, 0x619dc), (16, 0x62368),),
+       args=pds_locate_args, init=pds_ram, picks={557312: (0, 65535, 18446744073709551615), 402280: (0, 1, 2)}, nargs=JARGS, callees=_pds_locate_calls)
+
+# pds_ensure 0x62508: 16 of 16 instructions reached
+_pds_ensure_calls = (
+    0x62394,
+)
+seeded("j.pds_ensure", 0x62508, ((0, 0x62394),),
+       init=pds_ram, nargs=JARGS, callees=_pds_ensure_calls)
+
+# pds_next 0x62778: 88 of 100 instructions reached
+_pds_next_calls = (
+    0x8bab0,
+)
+seeded("j.pds_next", 0x62778, (0, (1, 0x8bab0), 3, 4, 8,),
+       args=pds_next_args, init=pds_ram, nargs=JARGS, callees=_pds_next_calls)
+
+# pds_find 0x62ca0: 39 of 39 instructions reached
+_pds_find_calls = (
+    0x62778,
+)
+seeded("j.pds_find", 0x62ca0, ((52, 0x62778),),
+       args=pds_find_args, init=pds_ram, picks={403320: (0, 18446744071563118080, 18446744071563118144)}, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_pds_find_calls)
+
+# pds_enumerate 0x62dd8: 72 of 72 instructions reached
+_pds_enumerate_calls = (
+    0x62508, 0x62778, 0x8bab0, 0x58100,
+)
+seeded("j.pds_enumerate", 0x62dd8, (1, 2, (99, 0x58100),),
+       args=pds_callback_args, init=pds_ram, picks={403320: (0, 18446744071563118080, 18446744071563118144)}, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_pds_enumerate_calls)
+
+# pds_set 0x62f54: 89 of 91 instructions reached
+_pds_set_calls = (
+    0x62908, 0x62b24, 0x62ca0, 0x8bab0, 0x8be88,
+)
+seeded("j.pds_set", 0x62f54, (5, 6, (8, 0x62908), (28, 0x8bab0),),
+       args=pds_set_args, init=pds_ram, picks={404640: (0, 18446744071563118080, 18446744071563118144), 573064: (0, 5, 127, 128, 200), 403720: (0, 1), 404260: (0, 1)}, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_pds_set_calls)
+
+# call_var_apply 0x6b610: 7 of 7 instructions reached
+_call_var_apply_calls = (
+    0x6be94,
+)
+seeded("j.call_var_apply", 0x6b610, ((0, 0x6be94),),
+       nargs=JARGS, callees=_call_var_apply_calls)
+
+# call_pds_enumerate 0x6b728: 7 of 7 instructions reached
+_call_pds_enumerate_calls = (
+    0x62dd8,
+)
+seeded("j.call_pds_enumerate", 0x6b728, ((0, 0x62dd8),),
+       nargs=JARGS, callees=_call_pds_enumerate_calls)
+
+# call_pds_set 0x6b744: 7 of 7 instructions reached
+_call_pds_set_calls = (
+    0x62f54,
+)
+seeded("j.call_pds_set", 0x6b744, ((0, 0x62f54),),
+       nargs=JARGS, callees=_call_pds_set_calls)
+
+# post_event 0x6b7dc: 11 of 11 instructions reached
+_post_event_calls = (
+    0x6b45c,
+)
+seeded("j.post_event", 0x6b7dc, ((0, 0x6b45c),),
+       nargs=JARGS, callees=_post_event_calls)
+
+# var_apply 0x6be94: 141 of 162 instructions reached
+_var_apply_calls = (
+    0x581c4, 0x5e4f8, 0x6b45c, 0x6b744, 0x6b810, 0x6c1ec, 0x80db8, 0x8bab0,
+)
+seeded("j.var_apply", 0x6be94, ((1, 0x581c4), (2, 0x6b744), (7, 0x5e4f8), (55, 0x6b810), 68,),
+       args=var_apply_args, init=var_ram, picks={386296: (18446744071563118336,), 439388: (0, 1, 7), 442860: (0, 18446744071563118336), 440336: (0, 1)}, real=(588172, 581760, 581520, 588104, 587912, 588008, 581584), nargs=JARGS, callees=_var_apply_calls)
+
+# format_address 0x6c11c: 52 of 52 instructions reached
+_format_address_calls = (
+    0x8be88,
+)
+seeded("j.format_address", 0x6c11c, ((0, 0x8be88),),
+       args=six_bytes_args, init=six_bytes_ram, nargs=JARGS, callees=_format_address_calls)
+
+# ethernet_address_retry 0x6d774: 61 of 61 instructions reached
+_ethernet_address_retry_calls = (
+    0x6d498, 0x8bab0,
+)
+seeded("j.ethernet_address_retry", 0x6d774, (4, (8, 0x6d498),),
+       args=eaddr_args, picks={447640: (0, 1, 3, 9)}, nargs=JARGS, callees=_ethernet_address_retry_calls)
+
+# block_set 0x80a40: 22 of 22 instructions reached
+_block_set_calls = (
+    0x80ab4, 0x80db8,
+)
+seeded("j.block_set", 0x80a40, ((0, 0x80ab4),),
+       args=block_pair_args, init=block_ram, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_block_set_calls)
+
+# block_remove_all 0x80a98: 7 of 7 instructions reached
+_block_remove_all_calls = (
+    0x80ab4,
+)
+seeded("j.block_remove_all", 0x80a98, ((0, 0x80ab4),),
+       args=block_remove_args, init=block_ram, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_block_remove_all_calls)
+
+# block_remove 0x80ab4: 69 of 70 instructions reached
+_block_remove_calls = (
+    0x9051c,
+)
+seeded("j.block_remove", 0x80ab4, ((6, 0x9051c),),
+       args=block_args, init=block_ram, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_block_remove_calls)
+
+# block_add 0x80db8: 89 of 100 instructions reached
+_block_add_calls = (
+    0x810c4, 0x8bab0,
+)
+seeded("j.block_add", 0x80db8, (0, (12, 0x810c4),),
+       args=block_pair_args, init=block_ram, real=(588172, 581760, 581520, 588104, 587912, 588008), nargs=JARGS, callees=_block_add_calls)
+
+# var_set_one 0x86018: 7 of 7 instructions reached
+_var_set_one_calls = (
+    0x4a21c,
+)
+seeded("j.var_set_one", 0x86018, ((0, 0x4a21c),),
+       nargs=JARGS, callees=_var_set_one_calls)
+
+# sprintf_sink 0x8bde0: 42 of 42 instructions reached
+_sprintf_sink_calls = (
+    0x5818c,
+)
+seeded("j.sprintf_sink", 0x8bde0, (0, (1, 0x5818c),),
+       init=sprintf_ram, picks={360844: (0, 1)}, nargs=JARGS, callees=_sprintf_sink_calls)
+
+# sprintf 0x8be88: 58 of 58 instructions reached
+_sprintf_calls = (
+    0x5818c, 0x8bde0, 0x8c318, 0x8f98c,
+)
+seeded("j.sprintf", 0x8be88, (0, (3, 0x5818c),),
+       args=sprintf_args, regs=sprintf_regs, init=sprintf_text, picks={360844: (0, 1), 588172: (0, 5, 20)}, nargs=JARGS, callees=_sprintf_calls)
+
+# int_to_text 0x8cd24: 43 of 43 instructions reached
+seeded("j.int_to_text", 0x8cd24, (2,),
+       args=int_text_args)
+
+# call_int_to_text 0x8cdd0: 7 of 7 instructions reached
+_call_int_to_text_calls = (
+    0x8cd24,
+)
+seeded("j.call_int_to_text", 0x8cdd0, ((0, 0x8cd24),),
+       args=int_text_args, nargs=JARGS, callees=_call_int_to_text_calls)
+
+# pad_field 0x8cdec: 83 of 83 instructions reached
+_pad_field_calls = (
+    0x58100,
+)
+seeded("j.pad_field", 0x8cdec, ((0, 0x58100), 24,),
+       args=pad_args, init=hello_ram, real=(588172,), nargs=JARGS, callees=_pad_field_calls)
+
+# fold_case 0x8df90: 16 of 16 instructions reached
+seeded("j.fold_case", 0x8df90, (0, 1, 2, 3, 4, 5, 6, 7, 8, 9,),
+       args=char_pool_args)
+
+# str_casecmp 0x8dfd0: 44 of 44 instructions reached
+seeded("j.str_casecmp", 0x8dfd0, (0, 2,),
+       args=str_pair_args, init=str_pair_ram, real=(581520, 581584))
+
+# str_ncasecmp 0x8e080: 48 of 48 instructions reached
+seeded("j.str_ncasecmp", 0x8e080, (1, 4, 12,),
+       args=str_pair_args, init=str_pair_ram, real=(581520, 581584))
+
+# str_compare 0x8f8e8: 24 of 24 instructions reached
+seeded("j.str_compare", 0x8f8e8, (0, 1, 2, 3, 4, 5, 6, 7,),
+       args=str_pair_args, init=str_pair_ram)
+
+# str_copy 0x8f948: 17 of 17 instructions reached
+seeded("j.str_copy", 0x8f948, (0, 1, 2, 3,),
+       args=copy_str_args, init=str_pair_ram)

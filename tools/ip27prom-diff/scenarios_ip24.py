@@ -719,3 +719,276 @@ for r in (2, 7):
                  note="with no table entries the value goes straight to the store routine, whose result of 2 is returned at once"))
 
 add(Scenario(name="f.serial_chip_setup", function=0x039E0, ret_bits=0, note="twenty byte writes to one register, each after a delay loop"))
+
+
+# ---- package g: more routines of the first slice
+
+HIGHRAM = [(0xFFFFFFFFA8747000, 0xFFFFFFFFA8748000)]
+RAMG = RAME + HIGHRAM
+VT2 = 0x6E4F0                                       # the variable table in flash: 44-byte entries (name, then words at +32, +36 type, +40 key), a zero key ends it
+
+
+def vtable(entries):
+    out = [(VT2 + 44 * i, name.ljust(32, b"\0") + be(arg) + be(typ) + be(key)) for i, (name, arg, typ, key) in enumerate(entries)]
+    return out + [(VT2 + 44 * len(entries), bytes(44))]
+
+
+# 0x0d360: the clock record
+CLK = 0xFFFFFFFFA8741330
+GOOD = bytes((0x45, 0x30, 0x13, 0x27, 0x11, 0x56))
+
+
+def clock_read(calls):
+    def rd(m, a):
+        n = m.state.get("calls", 0)
+        m.state["calls"] = n + 1
+        ret, data = calls[min(n, len(calls) - 1)]
+        m.model.write(a[1], data)
+        return ret
+    return rd
+
+
+for i, (calls, probe, cnt) in enumerate((
+        ([(0, GOOD)], [0], 0), ([(0, GOOD)], [0], 5), ([(0, GOOD)], [0], 6), ([(0, GOOD)], [0], 9),
+        ([(0, bytes((0x59, 0x59, 0x23, 0x31, 0x12, 0x99)))], [0], 0), ([(0, bytes((0x00, 0x00, 0x00, 0x01, 0x01, 0x00)))], [0], 0),
+        ([(0, bytes((0x60, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 0), ([(0, bytes((0x45, 0x60, 0x13, 0x27, 0x11, 0x56)))], [0], 0),
+        ([(0, bytes((0x45, 0x30, 0x24, 0x27, 0x11, 0x56)))], [0], 0), ([(0, bytes((0x45, 0x30, 0xD3, 0x27, 0x11, 0x56)))], [0], 0),
+        ([(0, bytes((0x45, 0x30, 0x13, 0x00, 0x11, 0x56)))], [0], 0), ([(0, bytes((0x45, 0x30, 0x13, 0x32, 0x11, 0x56)))], [0], 0),
+        ([(0, bytes((0x45, 0x30, 0x13, 0xF1, 0x11, 0x56)))], [0], 0), ([(0, bytes((0x45, 0x30, 0x13, 0x27, 0x00, 0x56)))], [0], 0),
+        ([(0, bytes((0x45, 0x30, 0x13, 0x27, 0x13, 0x56)))], [0], 0), ([(0, bytes((0x45, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 0),
+        ([(0, bytes((0x4F, 0x3F, 0x13, 0x1F, 0x0F, 0xFF)))], [0], 0), ([(0, bytes((0x45, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 7),
+        ([(0, bytes((0x60, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 7), ([(0x80, GOOD)], [0], 0), ([(0xFF, GOOD)], [0], 5), ([(0x80, GOOD)], [0], 6),
+        ([(0, GOOD)], [1], 0), ([(0, GOOD)], [7], 5), ([(0, GOOD)], [1], 6), ([(0x80, GOOD), (0, GOOD)], [0], 0), ([(0, GOOD), (0, GOOD)], [1, 0], 0),
+        ([(0x80, GOOD), (0x80, GOOD)], [0], 0), ([(0x80, GOOD), (0, bytes((0x60, 0, 0, 1, 1, 0)))], [0], 0), ([(0, GOOD), (0x80, GOOD)], [1, 1], 4),
+        ([(0x80, GOOD), (0, GOOD)], [0], 5), ([(0x80, GOOD), (0, GOOD)], [0], 4),
+        ([(0, bytes((0x60, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 6), ([(0, bytes((0x60, 0x30, 0x13, 0x27, 0x11, 0x56)))], [0], 5), ([(1, GOOD)], [0], 0), ([(0x7F, GOOD)], [0], 0), ([(0x81, GOOD)], [2], 0))):
+    add(Scenario(name="g.read_clock_record.%d" % i, function=0x0D360, args=(BUF + 0x100,), ret_bits=0, ram=RAMG,
+                 stubs={0x0D9C8: Stub(clock_read(calls), 2, view=frame_view), 0x0DB04: Stub(probe, 0), 0x0D970: Stub(0, 0), 0x3CAC0: Stub(0, 1)},
+                 init=[(BUF + 0x100, b"\xAA" * 16), (CLK, be(0x77)), (CLK + 4, be(cnt))], out=[(BUF + 0x100, 16), (CLK, 8)],
+                 note="six BCD bytes become halfwords (year + 1940); a fault flag, a failed probe or a field out of range prints and counts, up to six times, with one retry for the first fault"))
+
+# 0x311e0: the clock measurement
+CLKC = 0xFFFFFFFFA8745DC0
+
+
+def tick_reads(a, b):
+    """The clock register at 0xbfbe0004: each wait starts with two reads, then polls until it changes."""
+    return [a, a, a, a + 1, b, b, b, b + 1]
+
+
+for i, (slot, cached, c1, c2, cfg, prid, wait) in enumerate((
+        (1, 0, 0, 0, 0, 0, 0), (7, 0, 0, 0, 0, 0, 0), (0, 0x1234, 0, 0, 0, 0, 0))):
+    add(Scenario(name="g.measure_clock_entry.cached.%d" % i, function=0x311E0, args=(slot,), ret_bits=R32, ram=RAMG, stubs={0x0DC14: 0, 0x34A40: c1, 0x34A64: cfg, 0x3E294: prid},
+                 init=[(CLKC, be(cached))], out=[(CLKC, 4)], note="a nonzero slot returns 0; slot 0 returns its cached word without measuring"))
+
+DELTAS = (0, 1_000_000, 3_000_000, 5_000_000, 8_000_000, 12_000_000, 20_000_000, 33_000_000, 40_000_000, 50_000_000, 66_000_000, 75_000_000, 100_000_000, 133_000_000, 150_000_000, 200_000_000,
+          0xFFFFFFFF, 0x7FFFFFFF)
+for i, delta in enumerate(DELTAS):
+    for j, (ec, imp, w) in enumerate(((0, 0x0400, 0), (1, 0x0400, 1), (2, 0x2000, 0), (3, 0x2100, 1), (4, 0x2300, 0), (2, 0x0900, 1), (1, 0x2300, 0), (2, 0x2001, 1), (3, 0x2101, 0), (4, 0x2301, 1), (1, 0x2201, 0))):
+        if (i + j) % 3 and delta not in (0, 0x7FFFFFFF):
+            continue
+        base = 1000 + 7 * i
+        add(Scenario(name="g.measure_clock_entry.%d.%d" % (i, j), function=0x311E0, args=(0,), ret_bits=R32, ram=RAMG, stubs={0x0DC14: 0, 0x34A40: [base, (base + delta) & 0xFFFFFFFF],
+                     0x34A64: (ec << 28) | 0x1234, 0x3E294: Stub(imp, 0)}, dev={0xFFFFFFFFBFBE0004: tick_reads(3, 9) if w else [4, 5, 5, 6, 6, 7, 7, 8]},
+                     init=[(CLKC, be(0))], out=[(CLKC, 4)],
+                     note="two Count readings across clock ticks give the elapsed count; the nearest table entry, divided by the part's divisor, sets the controller word and is cached and returned"))
+
+# 0x0e2c4: the cache geometry words
+CGW = (0xFFFFFFFFA87C7AD8, 0x38)
+CGR = [(0xFFFFFFFFA87C7000, 0xFFFFFFFFA87C8000), (0xFFFFFFFFA8747000, 0xFFFFFFFFA8748000)]
+for i, (cfg, sc, imp, a904, status) in enumerate((
+        (0x00000000, 0x80000, 0x0400, 0, 0xFFFFFFFF), (0x00000E00, 0x20000, 0x0400, 0, 0x30000001), (0x000001C0, 0x20000, 0x0400, 0, 0x10), (0x00000A40, 0x400000, 0x0400, 0, 0),
+        (0x00000600, 0x10000, 0x0900, 0, 0xFFFFFFFE), (0x00000240, 0, 0x0400, 0, 0x30000001), (0x00000E00, 0, 0x0900, 0, 0xFFFFFFFF), (0x000001C0, 0, 0x0400, 0x10, 0x5),
+        (0x00000A40, 0, 0x2000, 0, 0x30000001), (0x00000A40, 0, 0x2000, 0x10, 0), (0x00000A40, 0, 0x2100, 0, 1), (0x00000A40, 0, 0x2100, 0x11, 0xFFFFFFFF),
+        (0x00000E40, 0, 0x2300, 0, 0xFFFFFFFE), (0x000005C0, 0, 0x2300, 1, 0x30000000), (0x00000000, 0, 0x0000, 0, 0), (0x00000A40, 0, 0x2200, 7, 0x30000001),
+        (0x00000A40, 0, 0x2400, 0, 0x30000001), (0xFFFFFFFF, 0x1000, 0x2000, 0xFFFFF, 0xFFFFFFFF),
+        (0x00000A40, 0, 0x2001, 0, 0x30000001), (0x00000A40, 0, 0x2101, 0, 0x30000001), (0x00000A40, 0, 0x23FF, 0, 0x30000001), (0x00000A40, 0, 0x2201, 0, 0x30000001))):
+    add(Scenario(name="g.cache_geometry_words.%d" % i, function=0x0E2C4, ret_bits=0, ram=RAMG + CGR, cp0={(12, 0): status, (16, 0): cfg, (15, 0): imp},
+                 stubs={0x0E4D0: Stub(sc, 0), 0x0A904: Stub(a904, 1)}, init=[(CGW[0], b"\xAA" * CGW[1]), (0xFFFFFFFFA8747500, be(0xAAAAAAAA))],
+                 out=[CGW, (0xFFFFFFFFA8747500, 4)],
+                 note="Status is read and cleared of bit 0, the sizes come from Config's two 3-bit fields, the secondary cache values from the probe or, with none and a PRId of 0x20, 0x21 or 0x23, from the size routine; Status is written back"))
+
+# 0x01640: the alias probe, on a window at 0x20000000 that wraps every `size` bytes
+MEM = 0x20000000
+
+
+class Alias:
+    """Memory that wraps every `size` bytes (0: never). Only the words in `mask` of a write that wraps onto the first 16 bytes show through;
+    the words in `bad` of the first 16 bytes, and in `bad2` of the 16 at `at2`, read back flipped."""
+
+    def __init__(self, size=0, mask=0xF, bad=0, bad2=0, at2=0):
+        self.size, self.mask, self.bad, self.bad2, self.at2 = size, mask, bad, bad2, at2
+
+    def key(self, off):
+        return off % self.size if self.size else off
+
+    def read(self, m, ea, w):
+        off = ea - MEM
+        v = m.state.get(self.key(off), 0)
+        if off < 16 and self.bad >> (off >> 2) & 1 or self.at2 <= off < self.at2 + 16 and self.bad2 >> ((off - self.at2) >> 2) & 1:
+            v ^= 0x100
+        return v
+
+    def write(self, m, ea, w, v):
+        off = ea - MEM
+        k = self.key(off)
+        if off >= self.size > 0 and k < 16 and not self.mask >> (k >> 2) & 1:
+            return
+        m.state[k] = v
+
+
+def alias_scn(name, mem, f1, f2, f3, f4, arg=0x5A5A):
+    add(Scenario(name="g.probe_alias_size.%s" % name, function=0x01640, args=(arg,), ret_bits=R32, regs={"f1": f1, "f2": f2, "f3": f3, "f4": f4}, dev_default=mem.read, on_dev_write=mem.write,
+                 stubs={0x01984: Stub(0, 2)}, budget=400000,
+                 note="four marker words are written at 0x20000000 and read back; then at doubling offsets until they show at the base; the size found is shifted by f3, or 0 when the first test fails"))
+
+
+for i, bad in enumerate((1, 2, 4, 8, 0xF, 5)):
+    alias_scn("first_fails.%d" % i, Alias(bad=bad), 0x1000, 0x2000000, 3, 0x20)
+for i, (size, mask, f3) in enumerate(((0, 0xF, 3), (0, 0xF, 5), (0x1000, 0xF, 3), (0x4000, 0xF, 4), (0x40000, 0xF, 3), (0x4000, 0x3, 3), (0x4000, 0x5, 3), (0x1000, 0x8, 2), (0x4000, 0x1, 3),
+                                      (0x100000, 0xF, 0), (0x100000, 0xE, 3), (0x400000, 0xF, 3))):
+    alias_scn("size.%d.%x" % (i, size), Alias(size, mask), 0x1000, 0x2000000, f3, 0x20 + i)
+for i, (size, bad2) in enumerate(((0, 1), (0, 8), (0, 0xF), (0x4000, 2), (0x40000, 4), (0x4000, 0))):
+    alias_scn("last_fails.%d" % i, Alias(size, 0xF, bad2=bad2, at2=0x1000000), 0x1000, 0x2000000, 3, 0x20 + i)
+alias_scn("other_f1", Alias(0x20000), 0x2000, 0x2000000 >> 1 << 1, 3, 0x1000)
+alias_scn("other_f1_wide", Alias(0x80000), 0x800, 0x800 * 4 ** 5 * 2, 2, 0xFFFFC000)
+alias_scn("arg_zero", Alias(0), 0x1000, 0x2000000, 3, 0, arg=0)
+
+# 0x0f0b0: load the variables from the NVRAM
+TB6D60 = 0xFFFFFFFFA8746D60
+E0 = 0xFFFFFFFF9FC7E4F0
+
+
+def frame_word(v):
+    """A callee that fills the word its second argument points at (in the caller's frame)."""
+    return lambda m, a: (m.model.write(a[1], be(v)), 0)[1]
+
+
+def frame_bytes_view(n):
+    return lambda m, a: tuple(bytes(m.model.read(x, n)).hex() if m.stack_lo <= x < m.sp0 else x for x in a)
+
+
+for i, (types, s2probe, bit0, d14, c02944, c3e3e0, empty) in enumerate((
+        ((250,), 0, 1, 0, 0, 0, False), ((250,), 0, 0, 1, 0, 0, False), ((250,), 0, 0, 0, 0, 0, False), ((250, 181, 197), 1, 0, 1, 0, 0, False),
+        ((181,), 0, 0, 0, 0, 0, False), ((181,), 0, 1, 0, 0, 0, False), ((181,), 0, 0, 1, 0, 0, False), ((181, 250, 181), 1, 0, 1, 0, 0, False),
+        ((197,), 0, 0, 0, 0, 0, False), ((214, 197), 0, 0, 0, 0, 0, False), ((0x11,), 0, 0, 0, 0, 0, False), ((0x11, 0x12), 0, 0, 0, 0, 1, False), ((0x11,), 0, 0, 0, 0, 1, False),
+        ((250, 181, 197, 214, 0x11, 250, 181, 0x12), 0, 0, 0, 0, 0, False), ((250, 181, 197, 214, 0x11, 250, 181, 0x12), 0, 1, 1, 0, 1, False),
+        ((250,), 0, 0, 0, 1, 0, False), ((250, 181), 0, 0, 0, 1, 1, False), ((), 0, 0, 0, 0, 0, True), ((), 0, 0, 0, 1, 0, True))):
+    ents = [(b"var%d" % k, 0x100 + k, t, 0x20 + k) for k, t in enumerate(types)]
+    add(Scenario(name="g.load_variables_from_nvram.%d" % i, function=0x0F0B0, ret_bits=0, ram=RAMG, patch=vtable(ents) if not empty else [(VT2 + 40, be(0))],
+                 stubs={0x433F0: Stub(0, 1), 0x02944: Stub(c02944, 0), 0x0AFE4: Stub(bit0, 0), 0x0DC14: Stub(d14, 0), 0x02A24: Stub(0, 0), 0x3CAC0: Stub(0, 2), 0x028C4: Stub(BUF + 0x40, 2),
+                        0x0F7B0: Stub(BUF + 0x80, 1), 0x43764: Stub(0, 3), 0x3DD10: Stub(frame_word(0x1234), 3, view=frame_view), 0x44724: Stub(BUF + 0xC0, 1), 0x02904: Stub(0, 3),
+                        0x3E3E0: Stub(c3e3e0, 2), 0x02964: Stub(0, 2), 0x0F2AC: Stub(0, 0), 0x0CA28: Stub(0, 1), 0x31418: Stub([0, 0x77][c3e3e0], 1)},
+                 init=[(TB6D60, be(0xDEAD))], out=[(TB6D60, 4)],
+                 note="the table's entries are loaded by type code (250 and 181 only on some strap and probe results, 197 and 214 from the entry's own word, others by name), then the table pointer is recorded and a nonzero check prints"))
+
+# 0x0f568: store a variable in the NVRAM
+def fill_frame(v):
+    return lambda m, a: (m.model.write(a[0], be(v)), 0)[1]
+
+
+# (type code, value text, name looked up, 0xf86c result, 0x29c4 result, 0x2904 result, 0x42b94 result, mode word)
+for i, (typ, val, name, r86c, r9c4, r2904, r42b94, mode) in enumerate((
+        (178, b"abc", b"var0", 0, 0, 0, 0, 0), (178, b"Abc", b"var0", 0, 0, 0, 0, 0), (178, b"", b"var0", 0, 0, 5, 0, 0), (178, b"\x01x", b"var0", 0, 0, 0, 0, 0), (178, b"~z", b"VAR0", 0, 0, 0, 0, 0),
+        (250, b"x", b"var0", 0, 0, 0, 0, 0), (250, b"x", b"var0", BUF + 0x40, 1, 0, 0, 0), (250, b"x", b"var0", BUF + 0x40, 0, 3, 0, 0), (250, b"x", b"var0", BUF + 0x40, 0, 0, 0, 0),
+        (181, b"192.168.0.1", b"var0", 0, 0, 0, 0, 0), (181, b"", b"var0", 0, 0, 9, 0, 0),
+        (238, b"0", b"var0", 0, 0, 0, 0, 0), (238, b"2400", b"var0", 0, 0, 0, 2400, 0), (238, b"2399", b"var0", 0, 0, 4, 2399, 0), (238, b"36", b"var0", 0, 0, 0, 36, 0), (238, b"3", b"var0", 0, 0, 0, 0xFFFFFFFF, 0),
+        (239, b"x", b"var0", 0, 0, 0, 0, 0), (239, b"y", b"var0", 0, 0, 6, 0, 0), (197, b"x", b"var0", 0, 0, 0, 0, 0), (214, b"x", b"var0", 0, 0, 0, 0, 0), (214, b"x", b"var0", 0, 0, 0, 0, 2),
+        (0x11, b"x", b"var0", 0, 0, 0, 0, 0), (0x11, b"x", b"var0", 0, 0, 7, 0, 0), (0x13, b"yes", b"var0", 0, 0, 1, 0, 0),
+        (178, b"abc", b"nope", 0, 0, 0, 0, 0), (178, b"abc", b"nope", 0, 0, 0, 0, 2), (178, b"abc", b"nope", 0, 0, 0, 0, 1), (178, b"abc", b"", 0, 0, 0, 0, 2))):
+    add(Scenario(name="g.store_variable_to_nvram.%d.%d" % (typ, i), function=0x0F568, args=(BUF + 0x200, BUF + 0x300), ret_bits=R32, ram=RAMG,
+                 patch=vtable([(b"zzz", 0x1FF, 0x20, 0x10), (b"var0", 0x100, typ, 0x20), (b"yyy", 0x1FE, 0x21, 0x11)]),
+                 stubs={0x447A8: Stub(same_name, 2), 0x0F86C: Stub(r86c, 1), 0x029C4: Stub(r9c4, 0), 0x02904: Stub(r2904, 3, view=frame_bytes_view(4)), 0x444B4: Stub(fill_frame(0x0A0B0C0D), 2, view=frame_view),
+                        0x42B94: Stub(r42b94, 1), 0x0DB98: Stub(0, 0), 0x02A04: Stub(0, 2)},
+                 init=[(BUF + 0x200, name + b"\0"), (BUF + 0x300, val + b"\0"), (0xFFFFFFFFA8746580, be(mode))], out=[(BUF + 0x300, 8)],
+                 note="the name picks a table entry; its type code decides how the value is stored: lowercased, as an address, as a number, divided, or as it is; no match and a mode word of 2 calls the other routine"))
+add(Scenario(name="g.store_variable_to_nvram.empty", function=0x0F568, args=(BUF + 0x200, BUF + 0x300), ret_bits=R32, ram=RAMG, patch=[(VT2 + 40, be(0))],
+             stubs={0x02A04: Stub(0, 2)}, init=[(BUF + 0x200, b"a\0"), (BUF + 0x300, b"b\0"), (0xFFFFFFFFA8746580, be(2))], note="an empty table goes straight to the end"))
+add(Scenario(name="g.store_variable_to_nvram.empty_other", function=0x0F568, args=(BUF + 0x200, BUF + 0x300), ret_bits=R32, ram=RAMG, patch=[(VT2 + 40, be(0))],
+             stubs={0x02A04: Stub(0, 2)}, init=[(BUF + 0x200, b"a\0"), (BUF + 0x300, b"b\0"), (0xFFFFFFFFA8746580, be(3))], note="an empty table and a mode word other than 2 returns 0"))
+
+# 0x030b4: build and run a routine copied to RAM
+PTR = 0xFFFFFFFF9FC0E14C                          # the address the allocator hands back: any stubbed function's entry, called through jalr
+
+
+def fill_word(v):
+    return lambda m, a: (m.model.write(a[1], be(v)), 0)[1]
+
+
+for i, (mode, bit15, num, low) in enumerate(((0, 0, 0x1234, 0), (1, 0, 5, 0), (2, 0, 0x7FFFFFFF, 0), (3, 0, 9, 0), (0, 1, 0x1234, 0), (1, 1, 0, 0), (0, 0, 0, 0), (2, 0, 0, 0), (9, 0, 1, 0), (0xFFFFFFFF, 0, 0xFFFFFFFF, 0),
+                                             (0, 0, 7, 1), (0, 0, 7, 0x7FFF))):
+    add(Scenario(name="g.run_ram_routine.%d.%x" % (i, mode & 0xFFFF), function=0x030B4, args=(mode,), ret_bits=0, ram=RAMG, dev={0xFFFFFFFFBFBD8020: bit15 << 15 | low},
+                 stubs={0x0355C: Stub([0x80100000, 0x80200000], 1), 0x028C4: Stub(BUF, 2), 0x42710: Stub(fill_word(num), 2, view=lambda m, a: (a[0], "frame")), 0x03578: Stub(0, 3),
+                        0x02D60: Stub(0, 0), 0x42CE0: Stub(PTR, 1), 0x3DD10: Stub(0, 3), 0x0E14C: Stub(0, 4), 0x02FF4: Stub(0, 3), 0x02E80: Stub(0, 0), 0x02F0C: Stub(0, 3)},
+                 init=[(0xFFFFFFFFA8740008, be(0xAAAA)), (0xFFFFFFFFA8740004, be(0xBBBB))], out=[(0xFFFFFFFFA8740004, 8)],
+                 note="two allocations; a set busy bit or a zero parse ends it; the mode picks the text and word the copied routine is called with, mode 2 first calling the timer routine"))
+
+# 0x01ff4: early board bring-up
+SB = 0xFFFFFFFFBFBD9000                           # the status block the board class picks: 0x880 higher for a nonzero class
+
+
+def bring_up(i, polls, cls, afcc, r4830, v3e400, text, m2230=True):
+    base = SB + (0x880 if cls else 0)
+    add(Scenario(name="g.board_init.%d" % i, function=0x01FF4, ret_bits=0, ram=RAMG, dev={base + 0xB: polls, 0xFFFFFFFFBFBD9850: 0, 0xFFFFFFFFBFBD9870: 0},
+                 stubs={0x0B028: Stub(cls, 0), 0x0AFCC: Stub(afcc, 0), 0x04830: Stub(r4830, 0), 0x3E400: Stub(BUF if v3e400 else 0, 1), 0x0E2C4: Stub(0, 0), 0x02830: Stub(0, 0), 0x02230: Stub(0, 1), 0x3E250: Stub(0, 1)},
+                 init=[(BUF, text + b"\0"), (0xFFFFFFFFA8740DA8, be(0xAAAA)), (0xFFFFFFFFA8740DAC, be(0xBBBB))], out=[(0xFFFFFFFFA8740DA8, 8)],
+                 note="the strap block's status bit is waited on with a write each pass; the status and strap words are set; a strap of 2 or more writes three more words; the end either prints and stops or maybe runs one more routine"))
+
+
+for i, args in enumerate(((0, 0, 0, 0, False, b""), (0, 1, 1, 0, True, b"M"), (1, 0, 2, 0, True, b"M1"), (1, 1, 3, 0, True, b"x"), (0, 0, 1, 1, False, b""), (1, 0, 0, 1, True, b"M"),
+                          (0, 1, 7, 0, True, b"Mx"), (1, 1, 2, 1, True, b""), (0, 0, 0, 0, True, b"m"))):
+    cls, polls_n, afcc, r4830, p3e400, text = args
+    bring_up(i, [2] * polls_n + [0], cls, afcc, r4830, p3e400, text)
+bring_up(9, [1, 0], 0, 0, 0, False, b"")
+bring_up(10, [3, 1, 0], 1, 1, 0, False, b"")
+
+# 0x0f2ac: the variables loaded by type
+TXT = BUF + 0x1000
+
+
+def nvram_text(m, a):
+    return TXT + 0x100 * (a[1] - 0x20)
+
+
+for i, (typ, text, r12de0, r43764, r132d0, second) in enumerate((
+        (185, b"1", 0, 0, 0, None), (185, b"0", 0, 0, 0, None), (185, b"x", 0, 0, 0, None), (185, b"1", 0, 1, 0, None),
+        (197, b"x", 1, 0, 0, None), (197, b"x", 0, 0, 0, None), (214, b"x", 1, 0, 0, None), (214, b"x", 0, 0, 0, 250),
+        (232, b"0", 0, 0, 0, None), (232, b"5", 0, 1, 0, None), (232, b"9", 0, 0, 0, None), (232, b"a", 0, 0, 0, None), (232, b"/", 0, 0, 0, None), (232, b":", 0, 0, 0, None),
+        (178, b"Y", 0, 0, 0, None), (178, b"n", 0, 0, 0, None), (178, b"y", 0, 1, 0, 250), (250, b"q", 0, 0, 0, None), (250, b"q", 0, 1, 0, 181),
+        (181, b"1.2.3.4", 0, 0, 0, None), (181, b"x", 0, 1, 0, 178), (238, b"A", 0, 0, 0, None), (238, b"\x7f", 0, 0, 0, 238), (238, b"\x01", 0, 1, 0, None),
+        (2, b"x", 0, 0, 1, None), (2, b"x", 0, 0, 0, None), (2, b"x", 0, 1, 1, 250), (2, b"x", 0, 1, 0, 185),
+        (0x11, b"x", 0, 0, 0, None), (0x11, b"x", 0, 1, 0, 250), (0x11, b"", 0, 0, 0, 250), (0x11, b"", 0, 0, 0, 197))):
+    ents = [(b"var0", 0x100, typ, 0x20)] + ([(b"var1", 0x101, second, 0x21)] if second else [])
+    add(Scenario(name="g.load_variables_by_type.%d.%d" % (typ, i), function=0x0F2AC, ret_bits=0, ram=RAMG, patch=vtable(ents),
+                 stubs={0x028C4: Stub(nvram_text, 2), 0x02904: Stub(0, 3), 0x12DE0: Stub(r12de0, 1), 0x43764: Stub(r43764, 3), 0x0F7B0: Stub(BUF + 0x80, 1), 0x3DD10: Stub(frame_word(0x31323334), 3, view=frame_view),
+                        0x44724: Stub(BUF + 0xC0, 1), 0x3CE24: Stub(0, 3, view=frame_view), 0x132D0: Stub(r132d0, 1), 0x029E4: Stub(0, 2)},
+                 init=[(TXT + 0x100 * k, text + b"\0") for k in range(2)], out=[(BUF, 8)],
+                 note="each entry's NVRAM text is turned into the environment record by its type code; an empty text is skipped, a nonzero result of the default store ends the walk"))
+add(Scenario(name="g.load_variables_by_type.empty", function=0x0F2AC, ret_bits=0, ram=RAMG, patch=[(VT2 + 40, be(0))], stubs={0x029E4: Stub(0, 2)}, note="an empty table goes straight to the end"))
+
+# 0x1756c: probe a memory bank
+BANKB = 0xFFFFFFFFA0400000                          # a base address outside every RAM window: its words are device reads and writes
+
+
+def bank_scn(name, bank, f556, f1960, afe4, strap, w1a14, r30fc0, poll, readback, budget=300000, db0=0x55AA0000):
+    add(Scenario(name="g.probe_bank.%s" % name, function=0x1756C, args=(BANKB, bank), ret_bits=R32, ram=RAMG, patch=[patch_word(0x556D0, f556)],
+                 dev={PBUS_REG: strap, BANKB + 0x1338: poll, BANKB + 0x100: readback}, budget=budget,
+                 stubs={0x3CEB8: Stub(0, 3), 0x0AFE4: Stub(afe4, 0), 0x30FC0: Stub(r30fc0, 2)},
+                 init=[(0xFFFFFFFFA8741960, be(f1960)), (0xFFFFFFFFA8741A14, be(w1a14)), (0xFFFFFFFFA8740DB0, be(db0))], out=[(0xFFFFFFFFA8740DB0, 4), (0xFFFFFFFFA8741A14, 4)],
+                 note="the bank's enable bits are set or cleared by a status bit, the base is probed, a word is stored and a poll bit waited on; the word at +0x100 must read back 0x043b2800"))
+
+
+GOODRB = 0x043B2800
+for i, (bank, f556, f1960, afe4, strap, w1a14, r30, poll, rb) in enumerate((
+        (0, 0, 0, [0], 0, 0, 0, [0], GOODRB), (0, 0, 1, [0], 0, 2, 0, [8, 8, 0], GOODRB), (1, 0, 1, [0, 0, 0], 0x00, 0, 0, [0], GOODRB), (1, 0, 0, [0, 0, 0], 0x1E, 2, 0, [0], GOODRB),
+        (1, 1, 1, [0, 0, 0], 0x08, 0, 0, [0], GOODRB), (2, 0, 1, [0, 1, 1], 0x06, 2, 0, [0], GOODRB), (2, 0, 1, [1, 1, 1], 0x02, 0, 0, [0], GOODRB), (3, 0, 0, [1, 1, 0], 0x10, 2, 0, [0], GOODRB),
+        (1, 0, 1, [0, 0, 1], 0x0A, 0, 0, [8, 0], GOODRB), (1, 0, 1, [0, 0, 0], 0x0C, 2, 1, [0], GOODRB), (0, 0, 1, [0], 0, 0, 1, [0], GOODRB), (0, 1, 1, [0], 0, 0, 0, [0], GOODRB ^ 1),
+        (0, 0, 1, [0], 0, 2, 0, [0], GOODRB ^ 0x100), (0, 0, 0, [0], 0, 2, 0, [0], 0), (2, 0, 1, [1, 1, 1], 0x04, 2, 0, [0], GOODRB), (31, 0, 1, [0, 0, 0], 0, 0, 0, [0], GOODRB),
+        (5, 0, 1, [0, 0, 0], 0x1F, 2, 0, [0], GOODRB))):
+    bank_scn("%d.%d" % (bank, i), bank, f556, f1960, afe4, strap, w1a14, r30, poll, rb)
+bank_scn("all_ones", 1, 0, 1, [1, 1, 1], 0x00, 0xFFFFFFFF, 0, [0], GOODRB, db0=0xFFFFFFFF)
+bank_scn("all_ones_set", 2, 0, 1, [1, 1, 0], 0x00, 0xFFFFFFFF, 0, [0], GOODRB, db0=0xFFFFFFFF)
+bank_scn("clear_bit0", 2, 0, 1, [1, 0, 1], 0x00, 1, 0, [0], GOODRB, db0=0xFFFFFFFF)
+bank_scn("poll_bit0", 1, 0, 1, [1, 0, 0], 0x00, 2, 0, [1], GOODRB)
+bank_scn("timeout", 1, 0, 1, [0, 0, 0], 0, 2, 0, [8], GOODRB, budget=1500000)
+bank_scn("timeout_quiet", 0, 1, 0, [0], 0, 0, 0, [8], GOODRB, budget=1500000)

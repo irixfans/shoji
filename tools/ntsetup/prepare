@@ -10,7 +10,7 @@
 #   OEM_FILES  optional: more files for the OEM disk (the Indy's SCSI miniport), space-separated
 #   SETUP  the directory with txtsetup.oem and winnt.sif (default origint/setup); HAL_NAME is the file name txtsetup.oem
 #          gives the HAL (default origint.dll)
-#   DISPLAY_SYS  optional: a display miniport (crime.sys; Setup installs the CD's framebuf.dll beside it, which has no frame buffer to draw in, see the graphics notebook) the CD copy carries as jazzg364.sys, the frame-buffer entry that Setup
+#   DISPLAY_SYS  optional: a display miniport (crime.sys; Setup installs the CD's framebuf.dll beside it, which draws into the shadow crime.sys maps for it) the CD copy carries as jazzg364.sys, the frame-buffer entry that Setup
 #                installs under framebuf.dll, for a machine whose display is not a VGA card
 # Needs xorriso and mtools.
 set -eu
