@@ -1,7 +1,8 @@
 # Audio for NT 4.0 on SGI MIPS machines
 
-Status: design only, 2026-11-27. Nothing here has been built or run. NT 4.0 on these machines has no sound today: the HAL
-designs list audio as out of scope or later, and no driver in [drivers/](../../drivers/README.md) touches an audio chip.
+Status: the O2 driver is written (2026-11-27): [`mace-audio`](../../crates/mace-audio/README.md) and [`maceaud.sys`](../../drivers/maceaud/README.md), with
+the `o2-audio` boot check ([windo2 notebook](../notebooks/windo2.md)). The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
+sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)), which settles section 3 below as observed.
 
 This page names every SGI audio part on the machines we target or plan, says what we hold on each, and orders the work. It
 settles no chip behaviour. Ratings follow the other designs: established (a published specification or an identified
@@ -55,8 +56,9 @@ The Fuel has no onboard audio (hardware guide 007-4480-001 p. 28, established). 
 ## 3. The NT 4.0 side, common to every chip
 
 NT 4.0 has no WDM, so audio is a kernel-mode driver plus the multimedia DLLs. This section is software expectation, written from
-memory of the NT 4.0 DDK and not re-read for this page. Its first step (section 8) is to read the shipped Microsoft binaries from
-the user's NT media, which settles each item below.
+memory of the NT 4.0 DDK and not re-read for this page. The [research note](../research/nt4-mips-sound-path.md) read the shipped Microsoft
+binaries and the DDK headers afterwards and corrects it: the data moves as pended `WriteFileEx` writes, not `IOCTL_WAVE_PLAY`; `mmdrv` has no mixer, which is a separate
+user-mode DLL; the device is found by opening `\\.\WaveOut0`, `WaveOut1` and so on until one fails.
 
 What the NT 4.0 MIPS media carries, from the symbol inventory ([nt4-mips-symbols-inventory.tsv](../research/nt4-mips-symbols-inventory.tsv),
 observed): `winmm.dll`, `mmdrv.dll`, `mciwave.dll`, `msacm32.dll` and its codec driver, `midimap.dll`, `dsound.dll`,
@@ -121,6 +123,7 @@ leaves it busy for 400 to 800 microseconds and then powered down until software 
 | AD1843 register map, reset values, power-up and rate limits | established | AD1843 data sheet rev 0, held as `library/cache/audio/ad1843-rev0-1996.pdf` |
 | Device present at MACE `0x300000`, AD1843 revision 1, interrupt 6 | observed | OpenBSD and NetBSD boot reports of real O2s |
 | Ring and codec programming order | software expectation | OpenBSD `sys/arch/sgi/dev/mavb.c` (BSD, read). Linux `sound/mips/sgio2audio.c` and `ad1843.c`, as the QEMU pages cite them (not read) |
+| DAC1 analog gain code 8 is 0 dB, code 0 is +12 dB, 1.5 dB a step to code 63 | established | AD1843 data sheet rev 0 p. 34 |
 | How a little-endian CPU sees the ring words and the 64-bit registers | approximation | As `macenet`: ring words are written big-endian by byte address, registers go through `read64` and `write64` ([windo2 section 3.1](windo2-nt-platform.md)) |
 | Which of the AD1843's analog outputs the O2's connectors use | unknown | The data sheet does not say and the OpenBSD driver unmutes the headphone and mono outputs together |
 
@@ -141,8 +144,7 @@ pages cite for the same sequences.
 QEMU's `sgi-mace` models both ends: `hw/mips/sgi/mace-audio.c`, manual pages
 `mace.rst` and `ad1843.rst`, qtest `sgi-mace-audio-test`. The host path plays DAC1's line
 output as 48 kHz signed 16-bit stereo and takes one host input voice into AUX1. Everything else is silent. The device has the
-standard `audiodev` property and the `o2` machine does not set it, so a launch must set it. Whether `-global` reaches the device
-is unverified. The shoji research notes record an iris O2 branch with a `mace_audio.rs` ([spike](../research/spike-iris-o2-target.md)).
+standard `audiodev` property and the `o2` machine does not set it, so a launch must set it. `-global sgi-mace.audiodev=ID` reaches the device (tried with `o2-audio`). The shoji research notes record an iris O2 branch with a `mace_audio.rs` ([spike](../research/spike-iris-o2-target.md)).
 The public iris tree has no such file.
 
 #### Driver
@@ -173,12 +175,11 @@ The public iris tree has no such file.
 
 #### Smallest first proof
 
-Boot the `o2-prom-desktop` disk with the audio driver. The harness runs QEMU with an `audiodev` of type `wav`
-on the MACE and a known file on the disk: two seconds of 48 kHz 16-bit stereo, 1 kHz on the left, 2 kHz on the right, with a short
-click at the start for alignment. The guest plays it from the Run box. The host reads the captured WAV, finds the click and
-compares the frames. Exact equality is the aim. The model may apply the codec's gain, so the first run fixes the expected gain
-from the DAC1 registers the driver wrote and checks it against the data sheet. The check asserts frame count within one frame,
-channel separation and the two frequencies. The harness is in section 8.
+Built as the `o2-audio` check ([windo2 notebook](../notebooks/windo2.md), 2026-11-27). It boots the `o2-prom-desktop` route with `maceaud.sys`, QEMU's `wav` audiodev on the MACE and a
+known file on the disk: two seconds of 48 kHz 16-bit stereo, silence, a click, then 1 kHz on the left and 2 kHz on the right. `mplay32` plays it from the Run box and the
+host compares the capture. Exact equality was the aim, and the model does not give it: its DAC interpolates between frames, so the check finds the click, fits each
+channel's tone as a sine and asserts gain, the tone's phase against the click, the residual, each channel's own frequency and where the tone ends. The first run's gain
+showed the 12 dB the gain code needs (above).
 
 #### Unknowns
 
@@ -414,7 +415,7 @@ Requests this page implies:
   clearing) from the shipped IP22 audio objects, and a second reading of RAD1's board 12 and board 7 start-up writes by a reader
   who did not write the QEMU model. Ruling 24 routes both there.
 - To the iris owner: a switch that writes HAL2 output to a WAV.
-- To QEMU: a wired `audiodev` on the `o2` machine and the Octane and Origin 2000 machines, or a documented `-global` form.
+- To QEMU: a wired `audiodev` on the Octane and Origin 2000 machines. The O2 needs none: `-global sgi-mace.audiodev=ID` reaches the device (the `o2-audio` check uses it).
 - Settled by [D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md), 2026-11-27: the crate and `.sys` names (section 3),
   and sound counts toward acceptance on every machine that has audio.
 

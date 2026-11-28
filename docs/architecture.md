@@ -54,7 +54,7 @@ flowchart TB
 | Chip crates | Pure register logic over a backend trait with a recording backend, so each chip is tested on the host | [root README](../README.md#layout) |
 | Tools | `tools/build`, `tools/bootcheck`, `tools/compare`, `tools/pack`, `tools/ntdisk`, `tools/ntsetup`, `tools/status-site` (section 8) | [running.md](running.md) |
 
-The chip crates are `mc`, `ioc2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `ds1386`, `eeprom` (Indy and Indigo2); `crime`, `mace`, `mace-eth`, `gbe` (O2); `hub`, `bridge`, `xbow`, `ioc3`, `ioc3-eth`, `m48t35`, `rad4` (Origin); `bedrock` (IP35); `heart`, `ds1687` (Octane); `usb`, `usbhid`, `ohci`, `ps2`. The register layer is `mmio`; the R4000-class and R10000 CPU code is `mips-cpu`. `tools/lint-mmio` fails a HAL that issues raw MMIO.
+The chip crates are `mc`, `ioc2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `ds1386`, `eeprom` (Indy and Indigo2); `crime`, `mace`, `mace-eth`, `mace-audio`, `gbe` (O2); `hub`, `bridge`, `xbow`, `ioc3`, `ioc3-eth`, `m48t35`, `rad4` (Origin); `bedrock` (IP35); `heart`, `ds1687` (Octane); `usb`, `usbhid`, `ohci`, `ps2`. The register layer is `mmio`; the R4000-class and R10000 CPU code is `mips-cpu`. `tools/lint-mmio` fails a HAL that issues raw MMIO.
 
 ## 3. How one boot flows
 

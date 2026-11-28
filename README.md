@@ -44,7 +44,7 @@ Each machine port lives in its own directory:
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
 | `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport`, `rad4` and `gbe` carry their heads |
 | `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
-| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net` and `macenet` ([README](drivers/README.md)) |
+| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net`, `macenet` and `maceaud` (wave out) ([README](drivers/README.md)) |
 | `devarc` | the bring-up and diagnostics tool: the development ARC loader the early spikes booted from, kept, never a route ([README](devarc/README.md)) |
 | `tools` | the build, check and boot scripts: `tools/build`, `tools/bootcheck`, `tools/ntsetup` and the rest |
 | `docs` | the plan, designs, research, decisions and notebooks ([index](docs/README.md)) |
