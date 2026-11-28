@@ -38,6 +38,15 @@ Decided by owner.
 1. The shared OpenGL core crate is named `gl-core`.
 2. Each graphics head's drawing code lives in its chip crate (`crates/newport` and the other chip crates), not behind features in `gdi-core`. `gdi-core` holds only the shared display platform.
 
+## Amendment, 2026-11-27: shared crates and check names
+
+Decided by owner.
+
+1. The shared crates are `cmd-core` (command writer, rings and validation), `port-core` (miniport helpers) and `file-core` (data-file reader).
+2. The defs crates are `gr2-defs`, `mgras-defs`, `odsy-defs`, `kona-defs` and `newport-defs`, one per repository, pinned.
+3. The two back ends of `gl-core` are the geometry back end and the raster back end ([graphics-shared section 6.2](../designs/graphics-shared.md#62-the-two-back-end-traits)).
+4. Check names are `<machine>[-<head>]-<check>`, with the head part only on machines that carry more than one graphics option.
+
 ## Links
 
 - [graphics section 3.1](../designs/graphics.md#31-layers-and-names)

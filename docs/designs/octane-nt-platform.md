@@ -345,9 +345,9 @@ The primary route of the status note: a little-endian build of SGI's IP30 PROM 4
 as the O2's `o2prom` is ([authentic firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)). Ratings are section 1's. "Measured" means a number from a run or a count in this repository;
 "estimate" means it is not.
 
-**Where the rebuild stands (measured).** The PROM image is 879,312 bytes: 1,766 functions, 501,788 bytes of code. Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, 39,141,492 instructions) executes 193 functions,
-56,512 bytes, and all 193 are rebuilt. 196 functions, 56,612 bytes (11.3% of the code), are rebuilt; 175 of them assemble to SGI's bytes and 21 are Rust, so the hybrid image differs from SGI's in those 21 only. It compares identical to stock on
-QEMU's `octane` in requests (271,136), RAM stores (24,188 folded records) and console (49 bytes). 1,570 functions, 445,176 bytes of code, are not rebuilt and not yet executed under a comparison.
+**Where the rebuild stands (measured).** The PROM image is 879,312 bytes: 1,766 functions, 501,788 bytes of code. Slice 2 (reset to `Re-Initializing PDS`, 42,463,254 instructions; it contains slice 1, which ends at `NVRAM checksum is incorrect: reinitializing.`) executes 222 functions,
+62,260 bytes, and all 222 are rebuilt. 225 functions, 62,360 bytes (12.4% of the code), are rebuilt; 196 of them assemble to SGI's bytes and 29 are Rust or differ, so the hybrid image differs from SGI's in those 29 only. It compares identical to stock on
+QEMU's `octane` in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes). 1,541 functions, 439,428 bytes of code, are not rebuilt and not yet executed under a comparison.
 
 **What a rebuild that can hand over needs, in order.**
 

@@ -15,7 +15,9 @@
   - [windo2-nt-platform.md](designs/windo2-nt-platform.md): O2 (IP32), R5000
   - [windy-nt-platform.md](designs/windy-nt-platform.md): Indy and Indigo2 (IP22, IP24)
   - [indy-firmware-handoff.md](designs/indy-firmware-handoff.md): the Indy PROM hook and what the ARC stage must provide
-  - [windigo-nt-platform.md](designs/windigo-nt-platform.md): Indigo R4000 (IP20)
+  - [windigo-nt-platform.md](designs/windigo-nt-platform.md): Indigo R4000 (IP20): the Indy's route on a new board, LG1 and Express graphics, and the QEMU `indigo-r4000` bench
+  - [sherpa-nt-platform.md](designs/sherpa-nt-platform.md): Everest, working name `sherpa`: Challenge and Onyx (IP19, IP25), the byte-order latches, the IO4, the firmware route and the smallest proofs; on hold, no emulator exists
+  - [crimson-nt-platform.md](designs/crimson-nt-platform.md): the Crimson (IP17, name pending), its IO3-class board, the PROM's `e2endian` route and its first proof; on hold, no emulator exists
   - [origint-nt-platform.md](designs/origint-nt-platform.md): Origin 200, Origin 2000 and Onyx2 (IP27)
   - [ip35-nt-platform.md](designs/ip35-nt-platform.md): Origin 300 and 350, Tezro and the other IP35 machines
   - [ip35-family.md](designs/ip35-family.md): the Origin 300's route extended to the Fuel, Origin 350, Tezro and Onyx 350
@@ -29,6 +31,8 @@
   - [big-iron-graphics.md](designs/big-iron-graphics.md): register facts and RE requests for IMPACT, VPro and InfiniteReality, for the boot display and the drivers
   - [graphics-mgras.md](designs/graphics-mgras.md): the IMPACT (MGRAS) drivers in detail: miniport, display DLL, OpenGL driver and its kernel half, microcode, the STOP-screen take-back, RE requests I1 to I10
   - [graphics-odsy.md](designs/graphics-odsy.md): VPro (Odyssey) driver design: miniport, display DLL, OpenGL ICD, the STOP-screen hand-back, requests to graphics-arch
+  - [graphics-kona.md](designs/graphics-kona.md): the InfiniteReality (Onyx2, Onyx 350, Onyx 3000) miniport, display DLL, OpenGL ICD and STOP-screen hand-back, with the facts it needs and the requests for graphics-arch
+  - [graphics-shared.md](designs/graphics-shared.md): what every SGI head shares and what stays per head: `gdi-core`, the `gl-core` front end and back ends, the command layer, the ICD kernel half, firmware and format files, the STOP contract, tests, and the order for building all families at once
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
   - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens; badge 7 is built into the O2 PROM behind `boot-art`

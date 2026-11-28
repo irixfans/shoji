@@ -1,12 +1,12 @@
 # Windigo: the NT 4.0 platform layer for the SGI Indigo R4000 (IP20)
 
-Status: design, not implemented, unreviewed. It is the Indigo counterpart of the [Windy design](windy-nt-platform.md) for the
+Status: design, not implemented, unreviewed, refreshed on 2026-11-27 for the QEMU `indigo-r4000` machine that now exists (section 8). It is the Indigo counterpart of the [Windy design](windy-nt-platform.md) for the
 Indy and Indigo2, follows its structure and reuses its toolchain, boot chain, shared crates and milestones wherever the boards
 agree. This document says only where the Indigo differs and what that costs. The boot chain is the [plan's](../plan.md): SGI's
 PROM stays, a big-endian stub on a volume-header disk moves a RAM bank to physical 0, the PROM's own flip routine restarts the
 CPU little-endian, and a reset-path patch hands control to a little-endian layer of the development-only ARC loader (`devarc`).
-Firmware route (owner direction 2026-11-26): as the Indy, the stock PROM on a modified chip with the hook (target; no emulator models an
-Indigo yet) and a rebuilt PROM later; see [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom).
+Firmware route (owner direction 2026-11-26): as the Indy, the stock PROM on a modified chip with the hook (target; QEMU's `indigo-r4000`
+is the bench, section 8) and a rebuilt PROM later; see [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom).
 Names are placeholders until the owner names them. The R3000 Indigo (IP12) is out of scope: it has no MC, and NT 4.0 needs an
 R4000-class CPU.
 
@@ -14,37 +14,40 @@ Ratings are the six of QEMU's SGI manual pages: **established** (a published spe
 **observed** (a shipped binary, capture or run shows it), **software expectation** (a public driver or the shipped PROM assumes
 it), **inferred**, **approximation** (a stated model choice) and **unknown**. Choices carry no rating. Sources:
 
-- "chips" is the chips repository at `cf407188`: `platforms/ip20/` (board, address map, interrupts, GIO, serial, PROM
-  software), `devices/mc`, `devices/hpc1`, `devices/int2`, `devices/dp8573a`, `devices/wd33c93` and the matching `questions/`
-  pages.
+- "chips" is the chips repository at `92a0517c` (an earlier reading of this page used `cf407188`; section 3.1 says what the later pages added): `platforms/ip20/` (board, address map, interrupts, GIO, serial, PROM
+  software, keyboard and mouse, graphics DMA), `devices/mc`, `devices/hpc1`, `devices/int2`, `devices/dp8573a`, `devices/wd33c93`,
+  `software/firmware/byte-order.md` and the matching `questions/` pages. "newport" is the newport repository at `fb008fe`
+  (`platforms/lg1/`, `devices/rex1/`) and "gr2" the gr2 repository's Express host contract at `e3bf634`, as [graphics-gr2](graphics-gr2.md) cites it.
 - "PROM" is the IP20 PROM 4.0.5D Rev A (070-8116-004) and 4.0.5G Rev B (070-8116-005), as the chips PROM page reads them;
   addresses are 4.0.5D unless marked.
 - "MC" is the MC chip specification, revision 1.15, as the chips MC page cites it.
 - "Windy" is the Windy design and [its notebook](../notebooks/windy.md); "iris" is the emulator at `750ae7379`; "QEMU" is
-  the `sgi-origami` branch at `ef0dfe233d2`.
+  the `sgi-origami` branch at `ef0dfe233d2`, except where a row says "indigo-r4000", which is the machine on the qemu branch
+  `sgi-origami-indigo` at `e18679d63d1`, a draft pull request (2448) on hold, cut from the graphics-engines branch `d163954bee2`.
+  The facts about that machine are what its author reported. Nothing here ran it.
 
 Nothing was built or run for this design. No Indigo is in the project's hands, so every hardware statement rests on
-documents, shipped binaries and public drivers.
+documents, shipped binaries and public drivers, and every emulator result is a result of that model.
 
 ## 1. Verdict and shape
 
-**Plausible, on the same conditions as the Indy, plus three of its own.** The Indigo shares the Indy's MC, CPU family,
+**Plausible, on the same conditions as the Indy, plus three of its own, and now with a bench to try it on.** The Indigo shares the Indy's MC, CPU family,
 WD33C93, Seeq 8003 and Z85C30 parts and its byte-order mechanism. Its PROM carries the same flip-back. It differs in its I/O
 controller (HPC1 instead of HPC3), interrupt controller placement (INT2 inside the HPC1 window), clock chip (DP8573A),
-keyboard (a serial keyboard on a Z85C30, no 8042), graphics (LG1 or the GR2 Express family, not Newport) and emulator support
-(none). The three new conditions:
+keyboard (a serial keyboard on a Z85C30, no 8042) and graphics (LG1 or the GR2 Express family, not Newport). The three new conditions:
 
 1. **HPC1 DMA byte order.** If the on-board part is a plain HPC1 without the endian register, DMA payloads and descriptors
    stay big-endian and software must swap them (section 3). A public boot log suggests at least one shipped board has such a
    part.
 2. **Keyboard and mouse need a new port driver.** Stock `i8042prt` has nothing to talk to.
-3. **No emulator runs an Indigo.** Every milestone waits for a new machine model.
+3. **The one emulator that runs an Indigo is new and unreviewed.** QEMU's `indigo-r4000` boots the stock PROMs and IRIX, but its HPC1,
+   EEPROM and byte-order behaviour are the model's own (section 8), so a pass there is evidence about the model first.
 
 | Piece | Role | From Windy, adapted or new |
 |---|---|---|
 | HAL (`hal.dll`) | the 69 exports; IP20 values | adapted: Windy's HAL with an IP20 board module |
 | WD33C93 ScsiPort miniport | disk and CD over HPC1 SCSI DMA | adapted: chip layer shared, DMA layer new |
-| Display miniport | LG1 or GR2, shadow frame under stock `videoprt.sys` and `framebuf.dll` | new |
+| Display miniport | LG1 first, GR2 later: a shadow frame under stock `videoprt.sys` and `framebuf.dll`, our own display DLL after ([D-0033](../decisions/D-0033-own-display-dll-per-head.md)) | new |
 | Keyboard and mouse port driver | SGI serial keyboard and mouse on Z85C30 channels | new |
 | Seeq NDIS miniport | after the desktop | adapted: Seeq layer shared, HPC1 ring new |
 | BE stub, Indigo layer of `devarc` | boot chain | adapted: same shape, new hashes, addresses and devices |
@@ -85,8 +88,24 @@ MC addresses and one HPC byte pair, so a big-endian stub can call it.
 the CPU came up little-endian, calls the flip at `0xbfc003f4`, which restarts it big-endian (established; identical in 4.0.5G
 apart from the call target). The patch is Windy's: redirect that call to a hook that, when the hand-off marker is present,
 rewrites `MEMCFG` and CPUCTRL1 and jumps to the layer, and otherwise runs the stock flip. Free space for the hook in the 512 KiB
-image: **unknown** (on IP24 1.5 KiB was found). The patch is applied at load time to a user-supplied image identified by
-SHA-256; two images are known.
+image: **unknown** (on IP24 1.5 KiB was found). It can be settled without hardware by reading the two catalogue images, which has not
+been done. The patch is applied at load time to a user-supplied image identified by SHA-256; two images are known. Whether the Indigo's PROM
+is a socketed part, which the amended ruling 11 route needs, is **unknown**.
+
+What the shipped images and the later chips pages add about the routine:
+
+- **4.0.5G is the same routine, relocated.** Reset path instruction for instruction as 4.0.5D except the flip call's target; the flip routine
+  at `0xbfc01390` is identical over its whole length (chips, 4.0.5G section). Test `0xbfc003e8` and call `0xbfc003f4` are the same in both. The
+  published catalogue holds both images (4.0.5D sha256 `e6e1f1ed...`, 4.0.5G `ae35c097...`); the model's PROM asset is the 4.0.5D one.
+- **Where the flip's accesses are.** In 4.0.5D the EEPROM word is read at `0xbfc01414`, written at `0xbfc01490`, and the `0x10000` store is at
+  `0xbfc01340`, through MC `+0x30` (IP22 and IP24 use `+0x34`). Established, listings read. The ready wait has no timeout and flashes the LED, so
+  a stub that calls the routine must not rely on it returning if the EEPROM does not answer.
+- **4.0.5G clears the MC little-endian select in a diagnostic helper.** The helper is reached only from the graphics tests and never sets the
+  bit (chips), so the flip is untouched.
+- **The firmware source has an IP20 little-endian build and an NT variant**, as chips reads it: a little-endian build sets the HPC1 endian
+  bits and adds the HPC-little bit to CPUCTRL1, and an NT flag selects the NT boot defaults. The 4.0.5D image carries the NT defaults table,
+  so it was built with the flag (inferred). Software expectation only: no held image is a little-endian build, and the facts are not used here
+  to design anything the shipped images do not show.
 
 Two more things in the stock path, both after the patch point and so not run: the reset path clears the HPC1 endian register
 when its bit 0 is set (`0xbfc003fc`), and a later start-up step (`0xbfc08e00`) sets its five low bits for a little-endian CPU
@@ -245,26 +264,29 @@ is in the chips serial page.
 
 **A new port driver** in windo2's pattern (section 4.2 there): one driver, both channels, exporting the `kbdclass` and `mouclass`
 connect IOCTLs, a translation table from SGI key numbers to XT set 1 codes, and its own `[Map.Keyboard]` and `[Map.Mouse]`
-identifiers. Baud generator from the code's 3.672 MHz constant (software expectation; the pin is unknown). The table is the
-largest unknown in this driver: IRIX's key numbering must be written out from public material (the X server keymap or a
-NetBSD/OpenBSD `wskbd` table for the Indigo keyboard, not yet looked for).
+identifiers. Baud generator from the code's 3.672 MHz constant (software expectation; the pin is unknown). The table is no longer the
+largest unknown: keys are numbered 0 to 110, one byte per transition with bit 7 set on release, and the public sources are NetBSD's
+`zs_kbd.c` 1.14 and `wskbdmap_sgi.c` 1.5 (written for IP12 and IP20), OpenBSD's `z8530kbd.c` 1.7 and the reference pages keyboard(7) and
+mouse(7) as shipped (established, chips `platforms/ip20/keyboard-mouse.md`). The X keycode file shipped with IRIX numbers the same keys at
+the SGI number plus 8, a check when mapping host keys. Open: the German `<` `>` key sends 110, the same byte as the reply prefix
+(software expectation, OpenBSD's comment), and which non-reset command bytes the keyboard needs for LEDs and bell is not fully read.
 
 Stock `serial.sys` takes the Zilog for a 16550 and crashes, so the install disables it (Windy notebook, observed).
 
 ### 5.4 Display
 
-**The choice is open (owner question 2).** Neither board has a host-addressable linear frame buffer, so the miniport follows
-Windy: a shadow frame in FirmwarePermanent RAM, aligned to 1 MiB (the Windy notebook's `MmMapVideoDisplay` finding), a refresher
-pushing dirty bands, the display node a child of the multifunction adapter.
+**Entry first, Express second.** Neither board has a host-addressable linear frame buffer, so the miniport follows Windy: a shadow frame in
+FirmwarePermanent RAM, aligned to 1 MiB (the Windy notebook's `MmMapVideoDisplay` finding), a refresher pushing dirty bands, the display
+node a child of the multifunction adapter, stock `videoprt.sys` and `framebuf.dll` over it until the per-head DLL of D-0033 exists.
 
-| Board | What the push needs | Emulator | Cost |
+| Board | What the push needs | Evidence | Cost |
 |---|---|---|---|
-| LG1 (Entry, REX1, 8-bit, at `0x1f3f0000`) | REX1 host-pixel writes and a palette load | none (no REX1 model in iris or QEMU) | a new REX1 model and miniport; the chip is small |
-| GR2 family (Elan, XS, XS24, XZ at `0x1f000000`) | HQ2 command FIFO, pixel transfers to RE3, XMAP5 and the Bt-series DAC for colour | iris models XZ and Extreme on the Indigo2 (`src/dev/gr2`) | the miniport only, once GR2 is wired to an IP20 machine; the HQ2 command interface must come from the gr2 reverse-engineering repository, not from iris's reference material |
+| Entry, LG1 (REX1 raster engine, VC1 video controller, Bt479 or LUT1 colour map, 1024x768 at 8 bits, window at `0x1f3f0000`, second head at `0x1f3f8000`) | REX1 host-pixel writes and a palette load, no downloaded microcode | board and probe: established (newport repo, `platforms/lg1/`); REX1 registers: the repo's `devices/rex1/`; NetBSD's `light.c` is the public driver | small. The probe wants `XSTART` derived from `XSTARTI`, and a 1024x768 mode, not the 1280x1024 Newport uses |
+| Express, GR2 (HQ2, GE7, RE3; XS, XS24, XZ, Elan at `0x1f000000`) | the HQ2 command FIFO, pixel transfers, XMAP5 and the DAC, with console microcode that must come from the user's media | [graphics-gr2](graphics-gr2.md): stages D1 and D2, requests GR2-2 to GR2-6 open. DMA through the MC's graphics engine: chips `platforms/ip20/graphics-dma.md` | large. Microcode and operand layouts first |
 
-Recommendation: **GR2 XZ first** for emulator cost, LG1 second for the cheapest real board. Mode 1024x768 at 8 bits on both
-until a board's timing tables are read. Whether either board accepts a little-endian CPU's word stores unchanged is unknown
-(risk 4); the first display test checks a known pixel word.
+Emulator cost no longer separates the two, because both heads exist in `indigo-r4000`. The real-hardware cost does: Entry needs no microcode, so it comes first, and Express follows through the
+[graphics-gr2](graphics-gr2.md) design. Mode 1024x768 at 8 bits on Entry, the monitor code's 1280x1024 on Express. Whether either board accepts
+a little-endian CPU's word stores unchanged is unknown (risk 4); the first display test checks a known pixel word.
 
 ### 5.5 The configuration tree
 
@@ -317,29 +339,34 @@ loaders read MBR disks.
 
 ## 8. Emulators
 
-**Neither iris nor QEMU models an IP20.** iris has an IP22/IP24 machine; its bus notes an HPC1 window it does not emulate
-(`src/ip22_bus.rs`). QEMU `sgi-origami` has no IP20, IP22 or IP24 machine at all. Other emulators were not checked.
+**QEMU now models an IP20.** The `indigo-r4000` machine is on the qemu branch `sgi-origami-indigo`, head `e18679d63d1`, a draft pull
+request (2448) on hold, cut from the graphics-engines branch `d163954bee2`. Everything in this section about it is its author's report,
+not something this design ran. iris's IP22/IP24 machine still has only a note of an HPC1 window it does not emulate (`src/ip22_bus.rs`),
+and `sgi-origami` itself has no IP20, IP22 or IP24 machine; the Indigo is on the branch above.
 
-What iris already has that an IP20 machine reuses: MC (`mc.rs`, including the EEPROM-driven byte-order restart from the Windy
-spikes), WD33C93A, Seeq 8003, Z85C30, 8254, 93C56 EEPROM, GR2 (XZ, Extreme), the little-endian CPU work and the reset-path patch
-loader option. Minimum new model work, in order:
+| What | State, as reported |
+|---|---|
+| Machine | R4000, MC, INT2, HPC1, Seeq 8003, WD33C93A, two Z85C30 chips, DP8573A, the CPU-board EEPROM, the HAL1 audio block (DSP56001, opt-in), Entry graphics (LG1: REX1, VC1, Bt479) and Express graphics (GR2: HQ2, GE7, RE3, with XS, XS24, XZ and Elan heads) |
+| Firmware | PROMs 4.0.5D and 4.0.5G reach the monitor. The 4.0.5D image is the published asset `firmware-ip20prom-4.0.5d` (sha256 `e6e1f1ed...`) |
+| Operating systems | IRIX 5.3 and 6.2 run X (login and `4Dwm`) on both Entry and Express, and GL runs on both. Audio plays the PROM chime and `sfplay` bit-exact |
+| R3000 Indigo | A separate machine, `indigo-r3000` (IP12), which reaches the `>>` prompt only. Out of scope here: NT needs an R4000-class CPU |
+| Open on the model side, rated unknown | REX1 dither and logic operations, the RE3 pixel pipeline, GE7 rounding and the HQ2 beyond a partial decode. Express is approximation-only |
+| EEPROM contents | The model supplies its own. There is no dump from a real Indigo, so the flip routine's XOR runs on a model value, not on an observed one. The model's authors had not located the flip routine in the PROM; the addresses in section 3.1 are chips' |
 
-1. **IP20 machine**: R4000SC and R4400SC modules with the clocks above, three banks, the IP20 address map, PROM 4.0.5D and 4.0.5G
-   by hash. Test: the stock PROM reaches its menu and `hinv` lists the CPU, caches and memory.
-2. **HPC1 PIO**: the window with each byte device at its lane, both byte orders; the board-revision word; the auxiliary byte and
-   NVRAM EEPROM; INT2 and the 8254 at their HPC1 offsets with the IP20 wiring.
-3. **HPC1 DMA**: SCSI and Ethernet channels with the HPC1 descriptor format, the endian register as a selectable HPC1 or HPC1.5
-   (an approximation either way until risk 2 is settled), and MC CPUCTRL1 `hpc_fx`/`hpc_little` steering the byte order, so a
-   mis-set bit fails a test.
-4. **DP8573A** clock.
-5. **Keyboard and mouse** on Z85C30 chip 0 with the SGI protocol and host input.
-6. **Graphics**: GR2 on the GIO32 graphics slot of the IP20 machine; REX1 for LG1 later.
-7. **DSP audio stub** answering the PROM's start-up handshake (SRAM word 0 becomes 1 or 2), or the PROM reports no audio (a message,
-   not a failure).
+What this changes for the NT route, in order of what is true now:
 
-The project rule is that new device models land in QEMU first, with qtests, then move to iris. The Windy precedent was iris first,
-because iris already ran the Indy. For the Indigo, QEMU would need every item above plus the MC, WD33C93, Seeq, Z85C30 and GR2
-models it lacks; iris needs items 1 to 7. Owner question 1.
+1. **The machine itself exists as a bench**, and stands as an approximation until its HPC1 behaviour is checked against the
+   evidence (item 3).
+2. **PIO and interrupts exist.** The Windy shared-crate split (section 6) can proceed with a machine to run against.
+3. **Open questions the model has to answer, each as a qtest-level check and not by agreement**: does the model decode a bank at base 0 (risk 1, which
+   would be the model's behaviour and no evidence about the MC); does `WR_ST` re-read the EEPROM and reload `LITTLE`; does the HPC1 present
+   an endian register at `+0xc0` (the model may choose HPC1 or HPC1.5, and the published evidence conflicts, section 3.2); do `hpc_fx` and
+   `hpc_little` steer the byte order of DMA payload and descriptor. Rating for all of them: approximation, until a second source says so.
+4. **Still missing for the NT route**, in the order they are needed: the Z85C30 keyboard with the SGI protocol and host input (the model has the
+   chips, the protocol work is for the port driver's tests), the little-endian lane behaviour of the HPC1's byte registers, the DSP audio stub the
+   PROM's start-up handshake needs when audio is off, and a hand-off check: the hook and the EEPROM flip, both on a modified PROM image the model loads.
+
+The project rule is that device models land in QEMU first, then iris. An iris Indigo is not needed while the QEMU one stands.
 
 ## 9. Milestones and acceptance tests
 
@@ -347,7 +374,7 @@ Rules as Windy 9: nothing is done on a build alone; a guest test's wall-clock ca
 
 | # | Name | Content | Acceptance on the emulator |
 |---|---|---|---|
-| 0 | Machine | emulator items 1 to 4 | stock 4.0.5D and 4.0.5G PROMs reach the menu; `hinv -t -v` captured into a durable note; the PROM's NVRAM, RTC and SCSI tests pass; IRIX 5.3 or 6.5 for IP20 boots to multi-user from disk as a model check |
+| 0 | Machine | QEMU `indigo-r4000` and the model checks of section 8 item 3 | the stock PROMs reach the menu (reported done); `hinv -t -v` captured into a durable note; the PROM's NVRAM, RTC and SCSI tests pass; IRIX boots to multi-user (5.3 and 6.2 reported to run X); each model check of section 8 item 3 has a qtest that fails when the behaviour is wrong |
 | 1 | Shared-crate split | refactor of `ip22hw`; `ip20hw` host tests (lanes, HPC1 chain with end-of-chain, swap mode, INT2 tables, DP8573A) | Windy's host tests unchanged and passing; Windy's milestone 5 run still reaches Win32; `ip20hw` host tests pass |
 | 2 | Hand-off and loader | stub, patch for both images, Indigo layer with a RAM disk | serial log shows `Config.BE = 0`, store and load at `0` and `0x600000`, `osloader` makes 13 of 13 ARC calls and enters the kernel; the same with one 16 MiB bank |
 | 3 | Banner | HAL phase 0 | one banner line with board revision, MC and HPC revisions, swap mode, CPU part and Count rate within 1 percent, on serial B |
@@ -356,6 +383,24 @@ Rules as Windy 9: nothing is done on a build alone; a guest test's wall-clock ca
 | 6 | Text setup | display miniport, keyboard port driver, patched CD | hardware summary lists our computer, display, keyboard and pointer; a scripted key passes the licence; setup copies and restarts through `WR_ST` |
 | 7 | Installed boot | boot variables in the permanent page | GUI setup's first window matches a golden crop hash |
 | 8 | Desktop | mouse, 8 bpp, shutdown, restart | logon reached with a scripted Ctrl+Alt+Delete; a click lands; Restart returns through the layer |
+
+### 9.1 The smallest first proofs
+
+All on `indigo-r4000`, in this order, each cheaper than the next. A pass is a model result.
+
+1. **Read the images.** Find the free space for the hook in the two catalogue PROMs, and confirm the call at `0xbfc003f4` and the flip routine
+   by hash. Host only, no model. Output: the hook's size and site, or the statement that it does not fit.
+2. **Model checks.** The four items of section 8 (bank at base 0, `WR_ST` re-reading the EEPROM and reloading `LITTLE`, the HPC1 endian
+   register, `hpc_fx` and `hpc_little`), each as a qtest, with an independent review of the machine. Without them every later result is
+   about the model's choices.
+3. **The flip, with the stock PROM.** Boot the stock 4.0.5D PROM on a modified chip image carrying the hook. A big-endian stub from a
+   volume-header disk calls the flip, the hook catches the little-endian restart, and a serial line prints `Config.BE = 0`. This is the Indy's
+   route ([windy section 7](windy-nt-platform.md#7-firmware)) on a new board, and it is the first test of risks 1 and 8.
+4. **A little-endian layer with a RAM disk**, as milestone 2: stores and loads at `0` and `0x600000`, `osloader` making 13 of 13 ARC calls.
+5. **Entry graphics.** A banner on serial B, then one shadow-frame band pushed to LG1, then the 1024x768 desktop path. Express waits for its
+   own steps in [graphics-gr2](graphics-gr2.md).
+
+Steps 1 and 2 need no new design. Step 3 is the first one that can fail for a reason nobody has seen.
 
 **Later**: Ethernet, serial driver, LG1 (if GR2 went first), R4400 at 150 MHz, more than 256 MiB.
 
@@ -367,19 +412,19 @@ Rules as Windy 9: nothing is done on a build alone; a guest test's wall-clock ca
 | 2 | HPC1 or HPC1.5 on shipped Indigos; whether a plain HPC1 has the endian register | unknown (one log says HPC1) | swap mode is the only path | a read of `+0xc0` bits 7:6 on a board |
 | 3 | What `hpc_little` does with an HPC1, payload and descriptors | inferred (payload), unknown (descriptors) | disk data or chain fetch wrong | hardware, or a second MC document |
 | 4 | LG1 and GR2 under a little-endian CPU | unknown | no display | hardware; a model is no evidence |
-| 5 | Free space in the IP20 images for the hook | unknown | the patch moves to a different site | read the 4.0.5D and 4.0.5G images |
+| 5 | Free space in the IP20 images for the hook, and whether the PROM is a socketed part | unknown | the patch moves to a different site, or the route needs a different part swap | read the two catalogue images (no hardware needed); the socket needs a photograph or a board |
 | 6 | R4000 revision 2.2 errata beyond the TLB refill the NT kernel already handles | unknown | random faults on early modules | target revision 3.0 and the R4400 first |
-| 7 | SGI keyboard key numbers and non-reset commands | unknown | no keyboard map | a public keymap table |
+| 7 | SGI keyboard non-reset command bytes (LEDs, bell); the `<` `>` key's byte | unknown | cosmetic gaps in the port driver | the keyboard page's open items; NetBSD and OpenBSD tables are in hand for the key numbers |
 | 8 | Hand-off on hardware: EEPROM write, `WR_ST` and `MEMCFG`, the MC re-reading `LITTLE` | unknown | emulator-only path | hardware |
 | 9 | Secondary line size and primary line strapping on the Indigo modules | unknown | wrong cache sweep | read Config on a board or a module capture |
-| 10 | No IP20 emulator | observed | every milestone after 1 waits | emulator milestone 0 |
+| 10 | The only IP20 emulator is new, on a held draft pull request, and its HPC1, EEPROM and byte-order behaviour are its own | approximation | a pass on it is a model result | the qtests of milestone 0 and independent review of the machine |
 
 ## 11. Sources and exposure
 
 The [plan](../plan.md), the [Windy design](windy-nt-platform.md) and notebook, [windo2](windo2-nt-platform.md) section 4.2,
 [the NT requirements note](../research/nt4-mips-requirements.md), [the IP22 feasibility note](../research/ip22-ip28-feasibility.md),
-[arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md); chips `cf407188` pages listed at the top; iris `750ae7379` source tree listing,
-`src/ip22_bus.rs` and `clanker/gr2/DESIGN.md`; QEMU `sgi-origami` `ef0dfe233d2` by `git grep`. The chips pages cite shipped IRIX
+[arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md); chips `cf407188` and `92a0517c` pages listed at the top, the newport repository `fb008fe`; iris `750ae7379` source tree listing,
+`src/ip22_bus.rs` and `clanker/gr2/DESIGN.md`; QEMU `sgi-origami` `ef0dfe233d2` by `git grep`, and its author's report of `indigo-r4000` at `e18679d63d1`, which was not run or read. The chips pages cite shipped IRIX
 headers and objects and name some internal symbols; no such name is carried here except where a public driver uses it. No IRIX
 source, restricted software store, leaked Windows source or Windows Research Kernel was opened. iris's GR2 notes say its
 reference material includes decompiled IRIX graphics code; that material was not opened, and the GR2 miniport's facts must come
