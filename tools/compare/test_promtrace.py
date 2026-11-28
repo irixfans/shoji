@@ -685,6 +685,16 @@ class Skips(unittest.TestCase):
         kept = [r["n"] for r in p.drop_skipped(recs, skips)]
         self.assertEqual(kept, [1, 201, 3])
 
+    def test_skipours_drops_requests_from_code_only_our_build_has(self):
+        import tempfile, pathlib
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "list"
+            f.write_text("skipours 0x1fc5b200 0x1fc5c000 unpacker\nskip 0x1fc05668 0x1fc056e0 copy\n")
+            ours = (p.load_skips_ours(f), [])
+            self.assertEqual(p.load_skips(f)[0], [(0x1FC05668, 0x1FC056E0)])
+        recs = [self.rec(1, "0xc00000001fc5b210"), self.rec(2, "0xc00000001fc05670"), self.rec(3, "0xc00000001fc5c000")]
+        self.assertEqual([r["n"] for r in p.drop_skipped(recs, ours)], [2, 3])
+
     def test_the_whole_run_includes_stores_after_the_firmware_starts(self):
         recs = [{"k": "tb", "va": "0x81000000", "n": 1},
                 {"k": "ram", "d": "w", "pa": "0x100", "v": "0x1", "w": 4, "n": 2}]

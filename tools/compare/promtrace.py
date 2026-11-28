@@ -21,7 +21,7 @@ A read of a time-dependent register compares as "a read happened here"; a
 wait on one passes when ours lasts at least as long as stock's, less stock's
 average read-to-read interval. Values read from other registers are not
 compared, except for a poll on the origin200 profile (SPEC.md, Polls). The divergence list (--allow) names deliberate differences: stores (`ram`, `ramfw`), stock
-requests left out (`skip`, `skipn`), unnamed io that is RAM (`lowio`) and, when omitted installers move
+requests left out (`skip`, `skipn`; `skipours` for code only our build has), unnamed io that is RAM (`lowio`) and, when omitted installers move
 the firmware heap, `heap LO HI` and `heapbyte PA`, which make heap pointers in requests compare equal.
 """
 import argparse
@@ -769,6 +769,17 @@ def load_skips(path):
     return pcs, sorted(windows)
 
 
+def load_skips_ours(path):
+    """`skipours LO HI REASON`: code addresses whose requests are dropped from our trace, for code the
+    stock image does not have (the unpacker of a packed image)."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "skipours":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
 def drop_skipped(records, skips):
     """The records of a trace outside the skipped code and windows. Block and
     segment records stay, since they mark where the run is."""
@@ -884,7 +895,8 @@ def cmd_diff(args):
     cp0val = load_cp0val(args.allow) if args.allow else []
     heap = load_heap(args.allow) if args.allow else ([], set())
     a = fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val)), skips))))
-    b = fold_polls(requests(cut(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)))))
+    ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
+    b = fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)), ours_skips))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     if getattr(args, "resync", False):

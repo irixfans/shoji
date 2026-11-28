@@ -129,6 +129,23 @@ class EngineTests(unittest.TestCase):
                                     ("C", 0x14, 0x0F000310), ("S",)])
         self.assertEqual(t.ret, 0x1E000600)
 
+    def test_cp0_moves_with_a_nonzero_select_are_stepped_over(self):
+        w = [li(8, 5), MTC0(8, 25, 6), MFC0(9, 25, 6), ADDU(2, 9, 8), JR_RA, NOP]
+        t = self.run_fn(w, cp0={(25, 6): 0x30})
+        self.assertEqual((t.events, t.ret, t.error), ([("MT", 25, 6, 5), ("MF", 25, 6, 5)], 10, None))
+
+    def test_unwritten_ram_reads_seeded_words_that_a_store_replaces(self):
+        base = 0xFFFFFFFF80100000
+        w = [lui(8, 0x8010), LD(8, 2, 0x800), SD(8, 4, 0x800), LD(8, 9, 0x800), JR_RA, ADDU(2, 2, 9)]
+        kw = dict(ram=[(base, base + 0x1000)], fill=7, args=(0x11,))
+        a, b = self.run_fn(w, **kw), self.run_fn(w, **kw)
+        self.assertEqual((a.ret, a.error), (b.ret, None))
+        self.assertEqual(a.ret, (self.run_fn(w[:2] + [JR_RA, NOP], **kw).ret + 0x11) & (2**64 - 1))
+
+    def test_a_run_can_start_inside_the_function_with_lo_and_hi_set(self):
+        t = self.run_fn([li(2, 1), JR_RA, NOP, 0x00001012, JR_RA, NOP], entry=0xC, regs={"lo": 0x55})   # mflo v0
+        self.assertEqual((t.ret, t.error), (0x55, None))
+
     def test_a_cp0_write_does_not_touch_the_emulator_status_register(self):
         w = [li(8, 0), MTC0(8, 12)] + hw_base(9) + [LW(9, 2, 0), JR_RA, NOP]
         t = self.run_fn(w, dev={HW: 4})

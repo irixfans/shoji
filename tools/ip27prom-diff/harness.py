@@ -102,7 +102,7 @@ class Scenario:
     dev: dict = field(default_factory=dict)      # address -> int | list of ints | function(machine, address, width) -> int
     dev_default: Optional[Callable] = None       # function(machine, address, width) -> int for device addresses not in `dev`
     patch: list = field(default_factory=list)    # (flash offset, bytes) laid over both images: a flag word the stock image holds at 0
-    regs: dict = field(default_factory=dict)     # initial registers: number, name (gp, k0, ra...) or "f<n>" -> value
+    regs: dict = field(default_factory=dict)     # initial registers: number, name (gp, k0, ra...), "f<n>", "hi" or "lo" -> value
     cp0: dict = field(default_factory=dict)      # (register, select) -> int | list of ints
     stubs: dict = field(default_factory=dict)    # flash offset -> Stub | int | list | function
     real: tuple = ()                    # flash offsets of callees to run as SGI's code (both sides run the same bytes)
@@ -117,6 +117,8 @@ class Scenario:
     same_count: bool = False            # the rebuild must retire SGI's instruction count (a model that schedules by it)
     fout: tuple = ()                    # floating-point registers compared after the run, for a routine that keeps its results there
     cp0_keep: tuple = ()                # (register, select) keys whose scripted list a write does not replace: a probe that clears a tag and reads it back
+    entry: int = 0                      # flash offset to start at when that is not the function's first word (an entry point inside it)
+    fill: int = 0                       # a seed: RAM nobody wrote reads back as seeded words (mostly 0, 1 and small, some random) instead of zeros
 
 
 class Model:
@@ -133,6 +135,24 @@ class Model:
         for a, b in scn.init:
             self.write(a, b)
 
+    def page(self, n):
+        p = self.pages.get(n)
+        if p is None:
+            p = self.pages[n] = bytearray(self.fill_page(n << 12) if self.scn.fill and self.is_ram(n << 12) else 4096)
+        return p
+
+    def fill_page(self, base):
+        out = bytearray()
+        for a in range(base, base + 4096, 8):
+            x = (self.scn.fill * 0x9E3779B97F4A7C15 + a * 0xBF58476D1CE4E5B9) & M64
+            x ^= x >> 31
+            x = (x * 0x94D049BB133111EB) & M64
+            x ^= x >> 29
+            k = x & 7
+            v = 0 if k < 4 else 1 if k == 4 else (x >> 8) & 0xFF if k == 5 else (x >> 16) & 0xFFFFFFFF if k == 6 else x
+            out += v.to_bytes(8, "big")
+        return out
+
     def is_ram(self, ea):
         return any(lo <= ea < hi for lo, hi in self.windows)
 
@@ -144,14 +164,13 @@ class Model:
             if off is not None:
                 out.append(self.flash[off] if off < len(self.flash) else 0xFF)
             else:
-                page = self.pages.get(a >> 12)
-                out.append(page[a & 0xFFF] if page else 0)
+                out.append(self.page(a >> 12)[a & 0xFFF])
         return bytes(out)
 
     def write(self, ea, data):
         for i, b in enumerate(data):
             a = ea + i
-            self.pages.setdefault(a >> 12, bytearray(4096))[a & 0xFFF] = b
+            self.page(a >> 12)[a & 0xFFF] = b
 
     def dev_read(self, mach, ea, width):
         v = self.dev.get(ea)
@@ -255,7 +274,7 @@ class Machine:
         if op in ACCESS:
             self._access(w, op)
         elif op == 0x10:
-            self._cop0(w)
+            self._cop0(w, pc)
         elif op == 0x2F:                                   # cache
             ea = (self.r((w >> 21) & 31) + sext(w, 16)) & M64
             self.log("C", (w >> 16) & 31, ea)
@@ -366,21 +385,24 @@ class Machine:
                 self.log("W", ea, name, after.hex())
             self.model.write(ea & ~7, after)
 
-    def _cop0(self, w):
+    def _cop0(self, w, pc):
         rs, rt, rd, sel = (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31, w & 7
         key = (rd, sel)
+        skip = sel and rs in (0, 1, 4, 5)                  # Unicorn raises on a nonzero select: the move is done here and stepped over
         if rs in (0, 1):                                   # mfc0, dmfc0
             v = self.model.cp0_read(key)
             v = sext(v, 32) & M64 if rs == 0 else v & M64
             self.log("MF", rd, sel, v)
-            if rt:
+            if skip:
+                self.w(rt, v)
+            elif rt:
                 self.pend.append(lambda: self.w(rt, v))
         elif rs in (4, 5):                                 # mtc0, dmtc0
             v = self.r(rt) & (0xFFFFFFFF if rs == 4 else M64)
             self.log("MT", rd, sel, v)
             if key not in self.scn.cp0_keep:
                 self.model.cp0[key] = v
-            if rt:                                         # keep Unicorn's own CP0 where it is: write what it has
+            if rt and not skip:                            # keep Unicorn's own CP0 where it is: write what it has
                 old = self.r(rt)
                 keep = self.mu.reg_read(mc.UC_MIPS_REG_CP0_STATUS) if rd == 12 else 0
                 self.w(rt, keep)
@@ -389,6 +411,8 @@ class Machine:
             self.log("TLBWI")
         elif rs >= 16:
             raise HarnessError("CP0 operation %#x (tlb, eret) is not modelled" % (w & 0x3F))
+        if skip:
+            self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4)   # no PROM puts one in a delay slot
 
     # -- running
 
@@ -410,11 +434,13 @@ class Machine:
         for k, v in self.scn.regs.items():
             if isinstance(k, str) and k[0] == "f" and k[1:].isdigit():
                 mu.reg_write(getattr(mc, "UC_MIPS_REG_F%s" % k[1:]), v & M64)
+            elif k in ("hi", "lo"):
+                mu.reg_write(getattr(mc, "UC_MIPS_REG_%s" % k.upper()), v & M64)
             else:
                 self.w(k if isinstance(k, int) else GPR_NAMES[k], v)
         self.start_saved = {n: self.r(n) for n in SAVED_REGS}
         try:
-            mu.emu_start(KSEG1 + entry_off, SENTINEL, count=self.scn.budget)
+            mu.emu_start(KSEG1 + (self.scn.entry or entry_off), SENTINEL, count=self.scn.budget)
         except UcError as e:
             self.error = self.error or "unicorn: %s at pc %#x" % (e, mu.reg_read(mc.UC_MIPS_REG_PC) & M64)
         for p in self.pend:

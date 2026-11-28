@@ -1434,6 +1434,12 @@ import scenarios_aj  # noqa: E402,F401  (and of package aj)
 import scenarios_ak  # noqa: E402,F401  (and of package ak)
 import scenarios_al  # noqa: E402,F401  (and of package al)
 import scenarios_am  # noqa: E402,F401  (and of package am)
+import scenarios_an  # noqa: E402,F401  (and of package an)
+import scenarios_ao  # noqa: E402,F401  (and of package ao)
+import scenarios_ap  # noqa: E402,F401  (and of package ap)
+import scenarios_aq  # noqa: E402,F401  (and of package aq)
+import scenarios_ar  # noqa: E402,F401  (and of package ar)
+import scenarios_as  # noqa: E402,F401  (and of package as)
 
 # Functions whose scenarios the mutation test works through: each immediate of the rebuilt function is changed in turn.
 MUTATION_FUNCTIONS = (0x45884, 0x458EC, 0x54F1C, 0x55030, 0x55104, 0x51244, 0x512D8, 0x513B0, 0x3E3D8, 0x3E07C, 0x3E4D8, 0x3E6C8, 0x9C4C, 0x9E64, 0xA164, 0xA888, 0x16194, 0x16320, 0x1257C, 0x125E8, 0x12EC8, 0x130C0, 0x132E8, 0x2AD8C, 0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8, 0x46A90, 0x37FE0, 0x2A840, 0x4D61C, 0xFED8, 0x2BA34, 0x47668, 0x41B8C, 0x41D20, 0x3E87C, 0x3E34C, 0x511D4, 0x46494, 0x474A8, 0x475D0, 0x4629C, 0x463D0, 0x3F7CC,

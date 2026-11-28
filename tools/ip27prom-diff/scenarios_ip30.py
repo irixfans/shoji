@@ -590,3 +590,430 @@ for fn in (0x17804, 0x581C4):
                 st["idx"] = v
         add(Scenario(name="f.rtc_setup_%x.%d" % (fn, i), function=fn, ret_bits=64, dev={XK | 0x1F6C0000: rd, XK | 0x1F600028: io}, on_dev_write=wr,
                      note="register A, B (bit 7 kept, 6 set), the extended RAM byte 117 tested for n, N or other, register 4a returned and cleared, 4b rebuilt"))
+
+
+# ---- seeded scenarios for the large routines (packages g to i)
+
+M64 = (1 << 64) - 1
+SEEDRAM = [(aw(0x20F00000), aw(0x20F40000)), (aw(0x20FB0000), aw(0x20FC0000)), (BUF, BUF + 0x10000),
+           (XK | 0x20000000, (XK | 0x20000000) + 0x10000), (XK | 0xA0000000, (XK | 0xA0000000) + 0x10000), (aw(0), aw(0x1000))]
+ARGPOOL = (0, 1, 2, 3, 4, 7, 8, 0x10, 0x20, 0x80, 0xFF, 0x100, 0xFFFF, 0xFFFFFFFF, M64)
+
+
+def mix(seed, addr, width):
+    x = (seed * 0x9E3779B97F4A7C15 + addr * 0xBF58476D1CE4E5B9 + 0x1234567) & M64
+    x ^= x >> 31
+    x = (x * 0x94D049BB133111EB) & M64
+    x ^= x >> 29
+    return x & ((1 << (8 * width)) - 1)
+
+
+def results(rng):
+    return [rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)]
+
+
+def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ptrs=(), budget=300000, entry=0, devmap=None, init=None, picks=None):
+    """One scenario per seed: arguments, callee results, CP0 reads, device reads and unwritten RAM all come from the seed, so
+    the scenario reproduces from its name. A seed may be (seed, callee): the stock run must call that callee. `callees` are
+    the flash offsets whose results are drawn; `stops` end the run (a jump that never comes back); `ptrs` are values arguments may take; `picks` maps a callee to the only results it may give; `cp0` may be a function of the rng."""
+    for s in seeds:
+        seed, reach = s if isinstance(s, tuple) else (s, None)
+        rng = random.Random(seed * 7919 + function)
+        a = args(rng) if args else tuple(rng.choice(ARGPOOL + tuple(ptrs)) for _ in range(4))
+        stubs = {off: Stub(results(rng) if not picks or off not in picks else [rng.choice(picks[off]) for _ in range(6)], 4) for off in callees}
+        stubs.update({off: Stub(0, 4, stop=True) for off in stops})
+
+        def dev(m, ea, w, seed=seed):
+            k = m.state[ea] = m.state.get(ea, 0) + 1
+            return mix(seed, ea + k * 0x1000003, w)
+        add(Scenario(name="%s.s%d" % (name, seed), function=function, args=a, ram=SEEDRAM, fill=seed | 1 << 40, init=init(rng) if init else [], dev=devmap(rng) if devmap else {}, dev_default=dev,
+                     stubs=stubs, cp0=cp0(rng) if callable(cp0) else {k: results(rng) for k in cp0}, regs=(regs(rng) if callable(regs) else regs) or {}, ret_bits=64, budget=budget, entry=entry,
+                     reach=(("CALL", "fn_%05x" % reach),) if reach else (), note="seeded: inputs drawn from the seed"))
+
+
+def lohi(rng):
+    """LO as the previous routine left it: the walks and reports test it, 0 meaning no error found."""
+    return {"lo": rng.choice((0, 1, 2, 0x20)), "hi": 0}
+
+
+def ptr_first(rng):
+    """A bank or buffer address, then small values."""
+    return (rng.choice((BUF, BUF + 0x40, BUF + 0x1000, XK | 0xA0000000)), rng.choice((0, 1, 2)), 0, 0)
+
+
+def code_first(rng):
+    """A small error code, then two words."""
+    return (rng.choice((1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), rng.getrandbits(32), rng.getrandbits(32), 0)
+
+
+def reset_dev(rng):
+    """The reset path's HEART reads: which processor this is, which are present, and the polls it waits on."""
+    return {0xFFFFFFFFAFF50000: rng.choice((0, 1)), 0xFFFFFFFFAFF00080: rng.choice((0, 0x10, 0x30, 0xF0)),
+            0xFFFFFFFFAFF10030: rng.choice((0, M64)), 0x9000000000002000: rng.choice((0, 0xFFFFFFFFBFC30100)),
+            0xFFFFFFFFAFF00020: rng.choice((0, 0x80000000)), 0xFFFFFFFFAFF00028: rng.choice((0, 0x80000000)),
+            0xFFFFFFFFAFF00030: rng.choice((0, 0x80000000)), 0xFFFFFFFFAFF00038: rng.choice((0, 0x80000000))}
+
+
+def reset_ram(rng):
+    """The hand-off block at 0xa800...0400: its magic word (or not), a processor ID and an entry pointer."""
+    return [(aw(0x400), rng.choice((b"XFER", b"\0\0\0\0"))), (aw(0x408), rng.choice((0, 0xFFFFFFFFBFC30100)).to_bytes(8, "big")),
+            (aw(0x410), rng.choice((0, 1)).to_bytes(8, "big"))]
+
+
+# ---- package g: the boot stage's reset and memory-test code, the main PROM's copies and the two start-up routines.
+# Each line is a function's seeded scenarios; the comment above it says how much of the function the picked seeds reach.
+
+# reset_path_boot 0x634: 330 of 375 instructions reached
+_reset_path_boot_calls = (
+    0xc10, 0xdc0, 0x96a0, 0x14418, 0x16120, 0x16130, 0x16140, 0x16190, 0x16300, 0x16e70, 0x17804,
+)
+_reset_path_boot_stops = (
+    0x1b04, 0x1b0c, 0x15870, 0x166f0, 0x30100,
+)
+seeded("g.reset_path_boot_644", 0x634, (0,),
+       entry=0x644, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_boot_calls, stops=_reset_path_boot_stops)
+seeded("g.reset_path_boot_66c", 0x634, (0,),
+       entry=0x66c, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_boot_calls, stops=_reset_path_boot_stops)
+seeded("g.reset_path_boot_694", 0x634, (0,),
+       entry=0x694, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_boot_calls, stops=_reset_path_boot_stops)
+seeded("g.reset_path_boot_710", 0x634, (0, (1, 0xc10), (13, 0x1b0c),),
+       entry=0x710, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_boot_calls, stops=_reset_path_boot_stops)
+seeded("g.reset_path_boot_a70", 0x634, ((140, 0x1b04),),
+       entry=0xa70, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_boot_calls, stops=_reset_path_boot_stops)
+
+# memory_test_boot 0xdc0: 125 of 125 instructions reached
+_memory_test_boot_calls = (
+    0xfb4, 0x1350, 0x171c, 0x17a8, 0x17cc, 0x17e4, 0x16414, 0x1653c, 0x165c0, 0x16680,
+)
+seeded("g.memory_test_boot", 0xdc0, (24, (159, 0xfb4),),
+       regs=lohi, callees=_memory_test_boot_calls)
+
+# memory_error_report 0x1108: 146 of 146 instructions reached
+_memory_error_report_calls = (
+    0x163a4, 0x16414, 0x1643c,
+)
+seeded("g.memory_error_report", 0x1108, ((4, 0x163a4), 10,),
+       regs=lohi, callees=_memory_error_report_calls)
+
+# bank_pattern_test 0x1350: 131 of 176 instructions reached
+_bank_pattern_test_calls = (
+    0x1064, 0x1108, 0x1610, 0x17a8, 0x17cc,
+)
+seeded("g.bank_pattern_test", 0x1350, ((0, 0x1064), 6, (9, 0x1610),),
+       callees=_bank_pattern_test_calls)
+
+# boot_main 0x1581c: 313 of 577 instructions reached
+_boot_main_calls = (
+    0x634, 0x17e4, 0x1ac0, 0x146e0, 0x1472c, 0x14788, 0x147ac, 0x14960, 0x14adc, 0x14c60, 0x14d60, 0x14f4c, 0x14f90,
+    0x15058, 0x150c0, 0x15218, 0x1527c, 0x15330, 0x1547c, 0x15514, 0x1555c, 0x15670, 0x156a4, 0x16414, 0x1653c, 0x16660,
+    0x16f24, 0x1707c, 0x17634, 0x17650, 0x17680, 0x17690, 0x176d4, 0x17740, 0x177cc, 0x17b44,
+)
+seeded("g.boot_main_15870", 0x1581c, ((2, 0x14adc), (8, 0x634), (188, 0x146e0),),
+       entry=0x15870, callees=_boot_main_calls)
+
+# error_register_dump_boot 0x16680: 500 of 508 instructions reached
+_error_register_dump_boot_calls = (
+    0x16394, 0x163a4, 0x16414, 0x1647c,
+)
+_error_register_dump_boot_stops = (
+    0x1791c,
+)
+seeded("g.error_register_dump_boot_16680", 0x16680, (0,),
+       args=ptr_first, cp0=((30, 0), (27, 0), (14, 0), (8, 0), (13, 0), (12, 0)), callees=_error_register_dump_boot_calls, stops=_error_register_dump_boot_stops)
+seeded("g.error_register_dump_boot_166f0", 0x16680, (0, 2, 3, 7, (14, 0x16394),),
+       entry=0x166f0, args=code_first, cp0=((30, 0), (27, 0), (14, 0), (8, 0), (13, 0), (12, 0)), callees=_error_register_dump_boot_calls, stops=_error_register_dump_boot_stops)
+
+# reset_path_main 0x304e8: 208 of 208 instructions reached
+_reset_path_main_calls = (
+    0x30fa0, 0x31150, 0x354e0, 0x354f0, 0x35500, 0x35550, 0x35f80, 0x3a7d0, 0x581c4,
+)
+_reset_path_main_stops = (
+    0x327ec,
+)
+seeded("g.reset_path_main_304e8", 0x304e8, ((1, 0x30fa0), 6,),
+       entry=0x304e8, devmap=reset_dev, init=reset_ram, cp0=((12, 0), (13, 0), (14, 0)), callees=_reset_path_main_calls, stops=_reset_path_main_stops)
+
+# memory_test_main 0x31150: 125 of 125 instructions reached
+_memory_test_main_calls = (
+    0x31344, 0x316e0, 0x31aec, 0x31b78, 0x31b9c, 0x31bb4, 0x36094, 0x361bc, 0x36240, 0x36300,
+)
+seeded("g.memory_test_main", 0x31150, (1, (28, 0x31344),),
+       regs=lohi, callees=_memory_test_main_calls)
+
+# memory_error_report_main 0x31498: 146 of 146 instructions reached
+_memory_error_report_main_calls = (
+    0x36024, 0x36094, 0x360bc,
+)
+seeded("g.memory_error_report_main", 0x31498, ((3, 0x36024), 6,),
+       regs=lohi, callees=_memory_error_report_main_calls)
+
+# bank_pattern_test_main 0x316e0: 131 of 192 instructions reached
+_bank_pattern_test_main_calls = (
+    0x313f4, 0x31498, 0x319e0, 0x31b78, 0x31b9c, 0x36094, 0x360bc,
+)
+seeded("g.bank_pattern_test_main", 0x316e0, ((0, 0x313f4), 12, (55, 0x319e0),),
+       callees=_bank_pattern_test_main_calls)
+
+# main_init 0x327ec: 389 of 687 instructions reached
+_main_init_calls = (
+    0x31bb4, 0x31e90, 0x332a8, 0x333f0, 0x33584, 0x335e4, 0x3368c, 0x33804, 0x33838, 0x3389c, 0x339b0, 0x34944, 0x3498c,
+    0x34ca8, 0x34dac, 0x3592c, 0x36094, 0x361bc, 0x362e0, 0x36ae4, 0x37364, 0x4ae34, 0x4af8c, 0x4b544, 0x4b560, 0x50d48,
+    0x50e80, 0x52094, 0x53f50, 0x53f60, 0x53fa4, 0x54024, 0x58100, 0x5818c, 0x6b41c, 0x6b45c, 0x6ba84, 0x6e470, 0x71414,
+    0x74aa8, 0x74b10, 0x7f9ec, 0x86034, 0x8a1cc, 0x8a468, 0x8bab0, 0x8fa18,
+)
+seeded("g.main_init", 0x327ec, ((32, 0x52094), 36, 73, (89, 0x332a8), (136, 0x31e90), (182, 0x3498c),),
+       callees=_main_init_calls)
+
+
+def ptr_args(rng):
+    """A structure in the buffer window, then small values."""
+    return (rng.choice((BUF, BUF + 0x200, BUF + 0x1000)), rng.choice((0, 1, 2, 8, 0x40)), rng.choice((0, 1, 3, 0x20)), rng.choice((0, 1)))
+
+
+def copy_args(rng):
+    """(offset, length, source): the clock RAM is 242 bytes long."""
+    return (rng.choice((0, 1, 14, 100, 127, 128, 200, 230)), rng.choice((0, 1, 5, 14, 40, 128)), rng.choice((BUF, BUF + 0x40)), 0)
+
+
+def prid_dev(rng):
+    """HEART's processor ID: the exception code reads index per-processor save areas with it."""
+    return {0xFFFFFFFFAFF50000: rng.choice((0, 1))}
+
+
+def exception_cp0(rng):
+    """Cause with an exception code (bit 31 set or not) and plausible values for the registers the handler saves."""
+    d = {(r, 0): results(rng) for r in (0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 16, 17, 18, 19, 20, 26, 27, 28, 29, 30)}
+    d[(13, 0)] = [rng.choice((9, 4, 0, 2, 8, 24, 31, 7)) << 2 | rng.choice((0, 1 << 31)) for _ in range(6)]
+    return d
+
+
+def fault_ram(rng):
+    """The per-processor handler records at 0x20f25508 (512 bytes each): a mode word at +64 (5 selects the table walk) and two masks."""
+    out = []
+    for cpu in range(4):
+        b = aw(0x20F25508) + cpu * 512
+        out += [(b + 64, rng.choice((5, 5, 0, 1, 2, 3)).to_bytes(8, "big")), (b + 40, rng.getrandbits(64).to_bytes(8, "big")),
+                (b + 56, rng.getrandbits(64).to_bytes(8, "big"))]
+    return out
+
+
+# ---- package h: the CPU line, the cache tag test, exception save, Bridge set-up, the clock RAM and NVRAM check.
+
+# cpu_line 0x3592c: 178 of 403 instructions reached
+_cpu_line_calls = (
+    0x356c0, 0x358bc, 0x4add0, 0x4ae14, 0x4b280, 0x5818c,
+)
+seeded("h.cpu_line", 0x3592c, ((26, 0x356c0),),
+       args=ptr_args, callees=_cpu_line_calls)
+
+# error_register_dump_main 0x36300: 500 of 505 instructions reached
+_error_register_dump_main_calls = (
+    0x36014, 0x36024, 0x36094, 0x360fc,
+)
+_error_register_dump_main_stops = (
+    0x582dc,
+)
+seeded("h.error_register_dump_main_36300", 0x36300, (0,),
+       args=ptr_first, cp0=((30, 0), (27, 0), (14, 0), (8, 0), (13, 0), (12, 0)), callees=_error_register_dump_main_calls, stops=_error_register_dump_main_stops)
+seeded("h.error_register_dump_main_36370", 0x36300, ((0, 0x36014), 3, 7, 14, 34,),
+       entry=0x36370, args=code_first, cp0=((30, 0), (27, 0), (14, 0), (8, 0), (13, 0), (12, 0)), callees=_error_register_dump_main_calls, stops=_error_register_dump_main_stops)
+
+# scache_tag_test 0x36ae4: 441 of 460 instructions reached
+_scache_tag_test_calls = (
+    0x33804, 0x356c0, 0x357d4, 0x4add0, 0x4b2c8, 0x4b310, 0x4b370, 0x4b3b0, 0x524d4, 0x5818c,
+)
+seeded("h.scache_tag_test", 0x36ae4, (0, (35, 0x33804),),
+       args=ptr_args, callees=_scache_tag_test_calls)
+
+# exception_state_save 0x4e710: 276 of 383 instructions reached
+_exception_state_save_calls = (
+    0x5ef30,
+)
+_exception_state_save_stops = (
+    0x4ed0c,
+)
+seeded("h.exception_state_save", 0x4e710, (14, (73, 0x4ed0c),),
+       devmap=prid_dev, cp0=exception_cp0, callees=_exception_state_save_calls, stops=_exception_state_save_stops)
+
+# bridge_window_scan 0x53218: 234 of 256 instructions reached
+_bridge_window_scan_calls = (
+    0x52b48, 0x52e70, 0x52e8c, 0x52ea8,
+)
+seeded("h.bridge_window_scan", 0x53218, (2, (78, 0x52b48),),
+       args=ptr_args, callees=_bridge_window_scan_calls)
+
+# bridge_device_setup 0x5b67c: 175 of 175 instructions reached
+_bridge_device_setup_calls = (
+    0x58100, 0x6aaf8, 0x6abac, 0x6b0d4,
+)
+seeded("h.bridge_device_setup", 0x5b67c, (1, (12, 0x58100),),
+       args=ptr_args, callees=_bridge_device_setup_calls)
+
+# console_variable_check 0x5dd24: 54 of 142 instructions reached
+_console_variable_check_calls = (
+    0x5e494, 0x5e4f8, 0x86034, 0x8bab0, 0x8e5fc, 0x8f8e8,
+)
+seeded("h.console_variable_check", 0x5dd24, ((4, 0x8bab0),),
+       args=ptr_args, callees=_console_variable_check_calls)
+
+# fault_handler_tables 0x5ef30: 121 of 400 instructions reached
+_fault_handler_tables_calls = (
+    0x4b544, 0x4b560, 0x5818c, 0x5f570, 0x8bab0,
+)
+seeded("h.fault_handler_tables", 0x5ef30, (0, 18, (92, 0x4b544),),
+       init=fault_ram, picks={360844: (0, 1)}, callees=_fault_handler_tables_calls)
+
+# clock_ram_write 0x6b45c: 109 of 109 instructions reached
+_clock_ram_write_calls = (
+    0x53ed4, 0x53f0c, 0x6b200,
+)
+seeded("h.clock_ram_write", 0x6b45c, ((0, 0x53ed4), 2, 3, 28,),
+       args=copy_args, callees=_clock_ram_write_calls)
+
+# nvram_verify 0x6ba84: 137 of 137 instructions reached
+_nvram_verify_calls = (
+    0x4cc64, 0x5818c, 0x5b080, 0x6b41c, 0x6b45c, 0x6b70c, 0x6b728, 0x6b7dc, 0x6b84c, 0x6b938, 0x6bca8, 0x6c11c, 0x80a28,
+    0x80db8, 0x86018, 0x8bab0,
+)
+seeded("h.nvram_verify", 0x6ba84, ((0, 0x6bca8), (51, 0x6b938), (74, 0x4cc64),),
+       callees=_nvram_verify_calls)
+
+# onewire_search_step 0x6c95c: 71 of 121 instructions reached
+_onewire_search_step_calls = (
+    0x6c7dc, 0x6c808, 0x6c848, 0x6c874,
+)
+seeded("h.onewire_search_step", 0x6c95c, (0, 14, (16, 0x6c7dc), 17, 68,),
+       args=ptr_args, callees=_onewire_search_step_calls)
+
+
+
+
+def move_args(rng):
+    """(dst, src, n) inside the buffer window: overlapping, aligned and unaligned, and lengths either side of the 15-byte cut-over."""
+    return (BUF + rng.choice((0, 3, 8, 0x100, 0x1001)), BUF + rng.choice((0, 5, 8, 0x80, 0x101, 0x1000)),
+            rng.choice((0, 1, 7, 14, 15, 16, 40, 63, 64, 100, 200, 300)), 0)
+
+
+def char_args(rng):
+    """One character: the ones the console routine treats specially and some plain ones."""
+    return (rng.choice((10, 13, 9, 8, 0x41, 0x20, 0x7F, 0xFF, 0x1B)), 0, 0, 0)
+
+
+def probe_args(rng):
+    """(address, size) with sizes the probe accepts and a few it does not."""
+    return (rng.choice((BUF, BUF + 4, BUF + 3, aw(0x20F00000), 0xFFFFFFFFAFF00000)), rng.choice((1, 2, 4, 8, 3, 0, 16)), 0, 0)
+
+
+def text_ram(rng):
+    """A number or a format string at the start of the buffer window."""
+    return [(BUF, rng.choice((b"123", b"-0x1f", b"0777", b"99999999999999", b"  12ab", b"0b101", b"", b"-", b"0", b"0xFFFFFFFF", b"4294967296", b"7f",
+                              b"abc", b"%d|%5.2s|%x|%c|%%", b"%-8ld|%lu|%o|%p|%08X|%*d", b"no conversions", b"%s %s", b"%ll", b"%#x %+d")) + b"\0")]
+
+
+def text_args(rng):
+    """A text pointer (or a callback and a text pointer) and a result or argument-list pointer in the buffer window."""
+    return (BUF, BUF + 0x800, BUF + 0x400, 0)
+
+
+def sink_args(rng):
+    """(sink, format, argument list): the sink is a function the stub table covers."""
+    return (rng.choice((0xFFFFFFFFBFC00000 + 0x8B04C, 0xFFFFFFFFBFC00000 + 0x58100)), BUF, BUF + 0x400, 0)
+
+
+def nic_args(rng):
+    """(buffer, text, length): a text buffer, a source pointer and a length the routine adds to it."""
+    return (BUF, BUF + 0x400, rng.choice((1, 2, 8, 20)), 0)
+
+
+def console_ram(rng):
+    """The console queue: the table pointer at 0x20f00028 aimed at per-processor 128-byte records in the buffer window, and the
+    multiprocessor flag word at 0x20f318f8."""
+    out = [(aw(0x20F00028), (BUF + 0x2000).to_bytes(8, "big")), (aw(0x20F318F8), rng.choice((0, 1)).to_bytes(4, "big"))]
+    for cpu in range(2):
+        out += [(BUF + 0x2000 + cpu * 128 + o, rng.choice((0, 1, 2, 5, 0x40)).to_bytes(8, "big")) for o in (0, 8)]
+    return out
+
+
+# ---- package i: the 1-wire part readers, the exception vectors, the copy, console and format routines.
+
+# nic_read_page 0x6ce2c: 92 of 104 instructions reached
+_nic_read_page_calls = (
+    0x6c760, 0x6c874, 0x6c8f0, 0x6ccd8, 0x8bab0,
+)
+seeded("i.nic_read_page", 0x6ce2c, ((0, 0x8bab0), 5, (20, 0x6c760), 93,),
+       args=ptr_args, picks={445656: (0, 0, 0, 1, 4), 444532: (0, 0, 0, 0, 18446744073709551615), 444656: (0, 1, 9, 51, 255, 128, 240), 444256: (0, 0, 45057, 78, 1), 445288: (0, 0, 3), 444380: (0, 0, 1, 18446744073709551615), 444424: (0, 0, 18446744073709551615), 444488: (0, 1, 2, 3, 18446744073709551615), 443764: (0,), 445248: (0, 0, 1), 447264: (0, 1, 2), 447392: (0, 1), 587912: (0, 3), 588172: (0, 1), 446412: (0, 0, 1), 445996: (0, 0, 0, 1, 2, 3)}, callees=_nic_read_page_calls)
+
+# nic_read_mfg 0x6cfcc: 106 of 176 instructions reached
+_nic_read_mfg_calls = (
+    0x6c760, 0x6c874, 0x6c8f0, 0x6ccd8, 0x6ce2c, 0x8bab0,
+)
+seeded("i.nic_read_mfg", 0x6cfcc, ((0, 0x6c760), 1, 2, 3, 13,),
+       args=ptr_args, picks={445656: (0, 0, 0, 1, 4), 444532: (0, 0, 0, 0, 18446744073709551615), 444656: (0, 1, 9, 51, 255, 128, 240), 444256: (0, 0, 45057, 78, 1), 445288: (0, 0, 3), 444380: (0, 0, 1, 18446744073709551615), 444424: (0, 0, 18446744073709551615), 444488: (0, 1, 2, 3, 18446744073709551615), 443764: (0,), 445248: (0, 0, 1), 447264: (0, 1, 2), 447392: (0, 1), 587912: (0, 3), 588172: (0, 1), 446412: (0, 0, 1), 445996: (0, 0, 0, 1, 2, 3)}, callees=_nic_read_mfg_calls)
+
+# nic_ethernet_address 0x6d498: 116 of 183 instructions reached
+_nic_ethernet_address_calls = (
+    0x6c574, 0x6c760, 0x6c874, 0x6c8f0, 0x6cb40, 0x6cb68, 0x8bab0,
+)
+seeded("i.nic_ethernet_address", 0x6d498, ((0, 0x8bab0), 1, 13, 35, (85, 0x6c760),),
+       args=ptr_args, picks={445656: (0, 0, 0, 1, 4), 444532: (0, 0, 0, 0, 18446744073709551615), 444656: (0, 1, 9, 51, 255, 128, 240), 444256: (0, 0, 45057, 78, 1), 445288: (0, 0, 3), 444380: (0, 0, 1, 18446744073709551615), 444424: (0, 0, 18446744073709551615), 444488: (0, 1, 2, 3, 18446744073709551615), 443764: (0,), 445248: (0, 0, 1), 447264: (0, 1, 2), 447392: (0, 1), 587912: (0, 3), 588172: (0, 1), 446412: (0, 0, 1), 445996: (0, 0, 0, 1, 2, 3)}, callees=_nic_ethernet_address_calls)
+
+# nic_describe 0x6d868: 168 of 311 instructions reached
+_nic_describe_calls = (
+    0x6cb68, 0x6cfcc, 0x6d320, 0x6d3a0, 0x8f888, 0x8f98c,
+)
+seeded("i.nic_describe", 0x6d868, (0, 1, 2, 5, 6, 14, (23, 0x6cb68),),
+       args=nic_args, picks={445656: (0, 0, 0, 1, 4), 444532: (0, 0, 0, 0, 18446744073709551615), 444656: (0, 1, 9, 51, 255, 128, 240), 444256: (0, 0, 45057, 78, 1), 445288: (0, 1, 2, 3, 4, 5, 6, 7), 444380: (0, 0, 1, 18446744073709551615), 444424: (0, 0, 18446744073709551615), 444488: (0, 1, 2, 3, 18446744073709551615), 443764: (0,), 445248: (0, 0, 1), 447264: (0, 1, 2), 447392: (0, 1), 587912: (0, 3), 588172: (0, 1), 446412: (0, 0, 1), 445996: (0, 0, 0, 1, 2, 3)}, callees=_nic_describe_calls)
+
+# exception_vectors_install 0x6e470: 125 of 138 instructions reached
+_exception_vectors_install_calls = (
+    0x4afc0,
+)
+seeded("i.exception_vectors_install", 0x6e470, ((0, 0x4afc0),),
+       callees=_exception_vectors_install_calls)
+
+# bad_address_probe 0x71270: 100 of 105 instructions reached
+_bad_address_probe_calls = (
+    0x5811c, 0x58130, 0x5818c, 0x6c574, 0x6e19c, 0x6e31c, 0x6e470, 0x8bab0, 0x8e47c,
+)
+seeded("i.bad_address_probe", 0x71270, ((0, 0x5811c), 1, 6, 10, 19,),
+       args=probe_args, picks={360844: (0, 1)}, callees=_bad_address_probe_calls)
+
+# memmove 0x879a0: 330 of 346 instructions reached
+seeded("i.memmove", 0x879a0, (0, 2, 3, 8, 42, 57, 114,),
+       args=move_args)
+
+# console_putc 0x8b04c: 117 of 117 instructions reached
+_console_putc_calls = (
+    0x4fa64, 0x5818c, 0x7f818,
+)
+seeded("i.console_putc", 0x8b04c, (0, (1, 0x4fa64), 2, 4,),
+       args=char_args, init=console_ram, picks={360844: (0, 1), 326244: (0, 1), 522264: (0, 1, 18446744073709551615)}, callees=_console_putc_calls)
+
+# console_flush 0x8b220: 214 of 437 instructions reached
+_console_flush_calls = (
+    0x4fa64, 0x5818c, 0x7f818, 0x8b04c,
+)
+seeded("i.console_flush", 0x8b220, (1, 5, 25, (44, 0x4fa64), 52,),
+       init=console_ram, picks={360844: (0, 1), 326244: (0, 1), 522264: (0, 1, 18446744073709551615)}, callees=_console_flush_calls)
+
+# printf 0x8bab0: 105 of 105 instructions reached
+_printf_calls = (
+    0x5818c, 0x8b220, 0x8c318,
+)
+seeded("i.printf", 0x8bab0, ((1, 0x5818c), 6,),
+       init=console_ram, picks={360844: (0, 1)}, callees=_printf_calls)
+
+# format_engine 0x8c318: 297 of 643 instructions reached
+_format_engine_calls = (
+    0x74ccc, 0x74dc4, 0x87858, 0x8ba24, 0x8c2e0, 0x8cd24, 0x8cdd0, 0x8cdec,
+)
+seeded("i.format_engine", 0x8c318, ((6, 0x8b04c), 8, 13, (90, 0x58100),),
+       args=sink_args, init=text_ram, callees=_format_engine_calls)
+
+# parse_number 0x8e5fc: 138 of 159 instructions reached
+_parse_number_calls = (
+    0x8bab0, 0x8e568,
+)
+seeded("i.parse_number", 0x8e5fc, (5, 9, (17, 0x8e568), 42,),
+       args=text_args, init=text_ram, callees=_parse_number_calls)
+

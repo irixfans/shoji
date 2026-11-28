@@ -13,7 +13,7 @@ The answer file and `txtsetup.oem` are per machine:
 | Machine | Directory | OEM disk | Display | Keyboard |
 |---|---|---|---|---|
 | Origin 200, Origin 2000 | `origint/setup` | `origint.dll` (HAL) | QEMU's VGA card, stock `vga.sys` | `ioc3kbd.sys` as `i8042prt.sys` |
-| O2 | `windo2/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `gbe.sys` as `jazzg364.sys` | `macekbd.sys` as `i8042prt.sys` |
+| O2 | `windo2/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `crime.sys` as `jazzg364.sys` (with the CD's `framebuf.dll`, which cannot draw: not run since the rename) | `macekbd.sys` as `i8042prt.sys` |
 | Indy | `windy/setup` | `windy.dll`, `wd33c93.sys` | `newport.sys` as `jazzg364.sys` | stock `i8042prt.sys` |
 
 Why the CD carries a driver under a stock name: `setupldr` picks the display from the tree's display controller by `[Map.Display]` and, when

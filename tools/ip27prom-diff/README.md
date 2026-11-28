@@ -32,6 +32,11 @@ A scenario ends as:
 `--mutate` changes each immediate of the rebuilt function in turn and counts how many a scenario notices. The test requires
 a catch for every function in `MUTATION_FUNCTIONS`.
 
+Three `Scenario` fields serve routines too big to script by hand. `fill` is a seed: RAM nobody wrote reads back as seeded words (mostly 0, 1 and small
+values, some random) instead of zeros. `entry` starts the run at an offset inside the function, for the entry points a reset routine has. `regs` takes `lo` and `hi`
+for a routine that is handed a flag in `LO`. `scenarios_ip30.py`'s `seeded()` builds one scenario per seed from these: arguments, callee results, CP0 reads,
+device reads and RAM all come from the seed, and the committed seeds are the ones that reached the most of each function.
+
 Limits. A callee stub that takes pointers into the caller's frame must log through a `view`, because the rebuild's
 frame layout differs. A stub is the scenario author's claim about the callee's effects; `quiet` stubs are
 not logged at all. Unaligned device accesses, TLB operations, `eret`, `syscall` and `break` are not modelled and raise
