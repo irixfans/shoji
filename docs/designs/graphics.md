@@ -200,6 +200,8 @@ before the DLL draws through the engine; until then it punts and pushes by CPU s
 
 ### 4.3 Express (GR2), third
 
+The detailed driver design is [graphics-gr2](graphics-gr2.md).
+
 | | Fact | Rating and source |
 |---|---|---|
 | Machines | Indigo: XS, XS24, XZ, Elan; Indigo2: XZ, Elan, Extreme; Indy: XZ | Indigo boards established (Elan Technical Report, inventory decode; gr2 `platforms/express/README.md`); Indy and Indigo2 software: observed (the same GL token stream ships for IP22, gr2 `ip22-slot-comparison.md`); Indigo2 board topology unknown (gr2) |
@@ -218,6 +220,8 @@ not survive, the driver loads SGI's from the user's media (ruling 21). The Indig
 (REX1), follows Express on the same route, from the newport repository's REX1 pages.
 
 ### 4.4 IMPACT (MGRAS), fourth
+
+The detailed driver design is [graphics-mgras](graphics-mgras.md); it amends the STOP-screen rule of section 6 for this head (a full take-back, no pad).
 
 | | Fact | Rating and source |
 |---|---|---|
@@ -261,7 +265,7 @@ and IBM RGB561), so its row stays unknown. Today `rad4.sys` runs under `framebuf
 bits (observed, [origint 5.5](origint-nt-platform.md#55-display)). **No DLL, no ICD** ([D-0033](../decisions/D-0033-own-display-dll-per-head.md)):
 the CPU addresses the pixels, so `framebuf.dll` already draws without a shadow, and with no identified engine our DLL could only add a
 cached mirror. OpenGL there is Microsoft's software GL. If the engine is identified (a board photograph or PsiTech's package), this row
-reopens.
+reopens. The detailed design, with what reopening would cost and the order to measure in, is [graphics-rad4](graphics-rad4.md).
 
 ### 4.8 Onyx4 (ATI): out of scope
 

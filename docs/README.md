@@ -24,7 +24,11 @@
   - [audio.md](designs/audio.md): NT 4.0 sound on the O2 (MACE audio and AD1843), Indy and Indigo2 (HAL2), Octane and Origin 2000 (RAD1) and the DM8 (ICE1724): the chips, what we hold on each, and the order of work
   - [hal-boot-display.md](designs/hal-boot-display.md): the HAL's blue boot text screen: the console, the per-head backend trait, the ARC display node
   - [graphics.md](designs/graphics.md): accelerated display drivers for every SGI head, mode setting, OpenGL, the hand-off to the HAL's STOP screen and the order of work
+  - [graphics-rad4.md](designs/graphics-rad4.md): the PsiTech RAD4's driver design: what the board can do, whether a 2D DLL or OpenGL is worth it, and the order to measure in
+  - [graphics-gr2.md](designs/graphics-gr2.md): the Express (GR2) drivers for the Indigo, Indigo2 and Indy XZ: bring-up and microcode, the miniport, display DLL, OpenGL ICD, hand-back, requests and order of work
   - [big-iron-graphics.md](designs/big-iron-graphics.md): register facts and RE requests for IMPACT, VPro and InfiniteReality, for the boot display and the drivers
+  - [graphics-mgras.md](designs/graphics-mgras.md): the IMPACT (MGRAS) drivers in detail: miniport, display DLL, OpenGL driver and its kernel half, microcode, the STOP-screen take-back, RE requests I1 to I10
+  - [graphics-odsy.md](designs/graphics-odsy.md): VPro (Odyssey) driver design: miniport, display DLL, OpenGL ICD, the STOP-screen hand-back, requests to graphics-arch
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
   - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens; badge 7 is built into the O2 PROM behind `boot-art`
