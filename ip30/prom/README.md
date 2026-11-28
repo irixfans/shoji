@@ -22,7 +22,7 @@ alias (`0xffffffff9fc00000`). It holds two stages that each begin with a table o
 |---|---|
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | offset, size and neutral name of every function, from `tools/pack/funcmap.py --code ... --slots ...` with `hand.txt` |
-| `executed.d/s1.txt`, `slices.d/` | the blocks stock ran in slice 1 and what the slice is |
+| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in each slice and what the slice is |
 | `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `hand.txt` | the starts set by hand: each vector table's slots where the target changes |
 | `build.sh` | builds `ip30prom.elf` in the toolchain image; the target is the IP27 rebuild's |
@@ -63,6 +63,7 @@ The Octane launch takes any image through `--firmware`, so no launcher change is
 | `pk_g` | the fourth group: the boot stage's cold-reset code, memory test, error report, start-up and error-register dump, the main PROM's copies of them and its start-up; 11, all in SGI's sequence |
 | `pk_h` | the fifth group: the CPU line, the cache tag test, exception save, two Bridge set-ups, the console-variable check, the handler tables, the clock RAM write, the NVRAM check, a 1-wire step and the error dump's copy; 11 in SGI's sequence |
 | `pk_i` | the sixth group: the 1-wire part readers, the exception vector install and probe, the copy, console, format and number routines; 12 in SGI's sequence |
+| `pk_j` | slice 2: the flash data store walkers, the console-variable table and variable block routines, the print-to-buffer and number-to-text helpers, the string leaves; 26 in SGI's sequence, three Rust string leaves |
 
 Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes), and all 193 are rebuilt. 196 functions are rebuilt in all (56,612 of the
 501,788 bytes of code). The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
@@ -73,6 +74,10 @@ only that their paths are reached) and 21 differ (the cache-size readers, string
 [g](../../docs/research/specs/spec-ip30prom-g.md), [h](../../docs/research/specs/spec-ip30prom-h.md) and [i](../../docs/research/specs/spec-ip30prom-i.md) say what each does. Because the last 34 are SGI's sequences in
 assembly, the hybrid image they produce is the third group's byte for byte: the capture of it shows the build and the overlay place them, and the harness scenarios (770 in all) show their paths run. The route from here to NT is in
 [the Octane design](../../docs/designs/octane-nt-platform.md#13-the-route-to-nt-through-the-rebuilt-prom).
+
+Slice 2 (reset to `Re-Initializing PDS`, [slice notes](slices.d/s2.txt), spec [j](../../docs/research/specs/spec-ip30prom-j.md)) contains slice 1 and runs 222 functions (62,260 bytes), all rebuilt: 225 functions, 62,360 bytes (12.4%) in all, 29 of
+them new in `pk_j`, 26 in SGI's sequence and three Rust string leaves. The hybrid compares identical to stock in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes) with [divergences.d/s2.txt](divergences.d/s2.txt).
+The stock run prints nothing after that line, so the next slice needs a stop on a request or an instruction count.
 
 ## Rules a rebuilt function lives by
 

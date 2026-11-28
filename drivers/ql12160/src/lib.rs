@@ -1,6 +1,6 @@
-//! ScsiPort miniport for the QLogic ISP12160 on the onboard XBridge head (PCI bus 1): two buses of 16
+//! ScsiPort miniport for the QLogic ISP12160 on the onboard head (PCI bus 1 behind an XBridge, bus 0 behind a PIC): two buses of 16
 //! targets, interrupt-driven, up to `MAX_OUT` commands in flight. The chip logic is `qlogic-isp`.
-//! The adapter is found by its PCI identity on bus 1 and mapped through the HAL's bus 1 window; a
+//! The adapter is found by its PCI identity on bus 1, then bus 0, and mapped through the HAL's window for that bus; a
 //! firmware stage must already have given its memory BAR an address and turned on memory decode and bus mastering.
 #![no_std]
 #![no_builtins]
@@ -15,8 +15,8 @@ use qlogic_isp::{completion, Cmd, Done, Hw, Isp, Queues, SubmitError, BUSES, ENT
 
 const PCI_BUS: i32 = 5;
 const PCI_CONFIGURATION: u32 = 4;
-/// The onboard head is PCI bus 1 for NT, and the HAL routes its pins by that bus number.
-const ONBOARD_BUS: u32 = 1;
+/// The onboard head is PCI bus 1 on the XBridge boards, and the HAL routes its pins by that bus number. The IO9 behind a PIC is head 0, bus 0.
+const BUSES_TRIED: [u32; 2] = [1, 0];
 const VENDOR: u16 = 0x1077;
 const DEVICE: u16 = 0x1216;
 /// Memory BAR (the register file is also behind the I/O BAR at 0x10) and its size.
@@ -103,15 +103,17 @@ unsafe extern "C" fn hw_find_adapter(
     *again = 0;
     let c = &mut *cfg;
     let mut found = None;
-    for slot in 0..8u32 {
-        let mut b = [0u8; 64];
-        let n = sp::ScsiPortGetBusData(e, PCI_CONFIGURATION, ONBOARD_BUS, slot, b.as_mut_ptr().cast(), 64);
-        if n >= 64 && u16::from_le_bytes([b[0], b[1]]) == VENDOR && u16::from_le_bytes([b[2], b[3]]) == DEVICE {
-            found = Some((slot, b));
-            break;
+    'scan: for bus in BUSES_TRIED {
+        for slot in 0..8u32 {
+            let mut b = [0u8; 64];
+            let n = sp::ScsiPortGetBusData(e, PCI_CONFIGURATION, bus, slot, b.as_mut_ptr().cast(), 64);
+            if n >= 64 && u16::from_le_bytes([b[0], b[1]]) == VENDOR && u16::from_le_bytes([b[2], b[3]]) == DEVICE {
+                found = Some((bus, slot, b));
+                break 'scan;
+            }
         }
     }
-    let Some((slot, b)) = found else { return sp::SP_RETURN_NOT_FOUND };
+    let Some((bus, slot, b)) = found else { return sp::SP_RETURN_NOT_FOUND };
     let command = u16::from_le_bytes([b[4], b[5]]);
     let bar = u32::from_le_bytes([b[BAR_MEMORY], b[BAR_MEMORY + 1], b[BAR_MEMORY + 2], b[BAR_MEMORY + 3]]) & !0xf;
     if bar == 0 || command & COMMAND_MEMORY_AND_MASTER != COMMAND_MEMORY_AND_MASTER {
@@ -119,15 +121,16 @@ unsafe extern "C" fn hw_find_adapter(
     }
     let mut pa: sp::SCSI_PHYSICAL_ADDRESS = core::mem::zeroed();
     pa.QuadPart = i64::from(bar);
-    let regs = sp::ScsiPortGetDeviceBase(e, PCI_BUS, ONBOARD_BUS, pa, REGS_LEN, 0);
+    let regs = sp::ScsiPortGetDeviceBase(e, PCI_BUS, bus, pa, REGS_LEN, 0);
     if regs.is_null() {
         return sp::SP_RETURN_ERROR;
     }
 
-    // INTA of a device is the head's pin of the same number; the HAL reads the level as pin + 1
-    c.SystemIoBusNumber = ONBOARD_BUS;
-    c.BusInterruptLevel = slot + 1;
-    c.BusInterruptVector = slot + 1;
+    // the HAL reads the level as pin + 1: INTA is pin = device on an XBridge and device - 1 on a PIC
+    let level = if bus == 1 { slot + 1 } else { slot };
+    c.SystemIoBusNumber = bus;
+    c.BusInterruptLevel = level;
+    c.BusInterruptVector = level;
     c.InterruptMode = sp::_KINTERRUPT_MODE_LevelSensitive;
     c.MaximumTransferLength = MAX_TRANSFER;
     c.NumberOfPhysicalBreaks = MAX_BREAKS;

@@ -1,0 +1,8 @@
+# Divergences of the rebuilt IP30 PROM from SGI's in slice 2 (reset to "Re-Initializing PDS"), for tools/compare/promtrace.py.
+# Slice 1's two, which recur: values that follow the build's instruction count.
+ramfn 0x4ebc8 0x4ebcc the saved Count register
+ramfn 0x4eb74 0x4eb78 the saved Random register (it steps with every instruction run)
+# fn_8be88 saves its argument registers a3 to a7 to its frame. Its callers pass fewer arguments, so those slots hold what the
+# last routine left in the register, and rebuilt leaf routines leave different values than SGI's. Nothing reads the slots.
+ramfn 0x8be94 0x8bea4 the unused argument registers a7 to a3 spilled by the print-to-buffer routine
+ramfn 0x8bed0 0x8bed4 the unused argument register a4 spilled by the print-to-buffer routine

@@ -52,6 +52,7 @@ with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace af
 | `pk_d` | the next routines of slice 1 (23, all SGI's instructions in assembly; `0x01a5c` and `0x01b08` keep values in floating-point registers, which the soft-float target writes as `.word`): `0x01a5c`, `0x01b08`, `0x01f2c`, `0x03de0`, `0x0adf4`, `0x0cf58`, `0x0db98`, `0x0e4d0`, `0x0f7b0`, `0x10a40`, `0x10ab8`, `0x115f0`, `0x17068`, `0x198e4`, `0x20388`, `0x2ce8c`, `0x39680`, `0x3cda8`, `0x3ce24`, `0x3d8f4`, `0x3df58`, `0x3e46c`, `0x447a8` |
 | `pk_e` | the next routines of slice 1 (16, all SGI's instructions in assembly): `0x00a3c`, `0x018a8`, `0x01a00`, `0x040b0`, `0x04228`, `0x0ca28`, `0x0d9c8`, `0x0e14c`, `0x0edf8`, `0x11508`, `0x1f91c`, `0x31490`, `0x3d978`, `0x43484`, `0x43764`, `0x4485c` |
 | `pk_f` | the next routines of slice 1 (11, all SGI's instructions in assembly; `0x03eb0` borrows `fp` and `ra` and `0x039e0` returns through `k1`): `0x039e0`, `0x03eb0`, `0x00bd0`, `0x0eac0`, `0x0ec54`, `0x1f770`, `0x30fc0`, `0x33f70`, `0x3c144`, `0x3cac0`, `0x42710` |
+| `pk_g` | the next routines of slice 1 (10, all SGI's instructions in assembly; `0x01640` keeps `ra` in `t8` and borrows floating-point registers, `0x01ff4` calls two routines through their uncached addresses and `0x0e2c4` returns through the caller's alias): `0x030b4`, `0x0f0b0`, `0x0e2c4`, `0x01640`, `0x0d360`, `0x311e0`, `0x01ff4`, `0x0f568`, `0x0f2ac`, `0x1756c` |
 
 ## Rules a rebuilt function lives by
 
@@ -66,7 +67,7 @@ and the flash-tail overflow functions (`build.rs` refuses them until the flash b
 | IP24 5.3 Rev B10 | 524,288 | `0x7f9ff` | 1,536 bytes (`0x7fa00`-`0x7ffff`, erased `0xff`) | LZMA fits (476,732 of 524,288), deflate does not |
 | IP22 5.3 Rev E | 524,288 | `0x7bd01` | 17,150 bytes (`0x7bd02`-`0x7ffff`, zero-filled) | both fit |
 
-The rebuilt functions are shorter than SGI's: the 118 rebuilt functions write 16,668 bytes over 16,788, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
+The rebuilt functions are shorter than SGI's: the 128 rebuilt functions write 22,408 bytes over 22,528, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
 has two zero runs inside its data (`0x7284c`, 1,943 bytes, and `0x73a82`, 1,061 bytes, in the IP24 image) that may be padding; nothing says so, so they are not counted.
 
 The boot badge ([prom-boot-art](../../docs/designs/prom-boot-art.md), variant 7) needs about 1.73 KB of art data and, going by the O2's estimate, about 0.5 KB of code: 2.2 KB against the IP24's 1.5 KB. It

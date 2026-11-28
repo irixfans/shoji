@@ -3,7 +3,8 @@
 The O2's CRIME system controller (IP32). `gdi` is the O2's head of a display driver DLL ([`crime.dll`](../../drivers/crime-dll/README.md)): GDI's cached mirror drawn onto GBE's tiles by the
 rendering engine (solid fills and screen copies, in the crime repository's `devices/re/de-2d-drawing.md` sequences, registers from [`crime-defs`](../crime-defs/README.md)) and by CPU stores of the
 mirror into the tiles in doublewords, each in the byte order the rule below gives (`Rule::ram_store`), plus the engine's tile table for a mode. The 16-bit mode uses `BufMode` `0x124` (NetBSD's; `0x104`
-left QEMU's screen black). Not done there: the engine push (a transfer from a linear table, which needs the mirror in contiguous memory and a cache write-back), the memory transfer engine, lines.
+left QEMU's screen black). A push of 8- and 32-bit pixels under the reversed rule is the engine's transfer from the mirror through linear table A (the mirror is the miniport's contiguous memory; `IOCTL_FLUSH` writes the rows back from the cache first); 16 bits and the pass-through rule stay on CPU stores. Not done there: the memory transfer engine, lines.
+`refresh` pushes a linear 8-bit shadow frame buffer into the tiles band by band, for the miniport's clients that draw into memory (Setup, the stock `framebuf.dll`), in the same rule's lanes.
 `nt_io` (feature `nt`) is `ld`/`sd` through mapped windows. The crate has the register addresses (ID, CONTROL, INT_STATUS, INT_MASK and
 TIMER) and the byte-order rule that the CRIME and MACE bus gives a little-endian CPU. `rule::init` reads the CRIME ID
 with one `ld` and picks the rule: a family byte (`0xa` per the specification, `0xb` also accepted) in the low byte is pass-through (a doubleword keeps its value, a narrower access
@@ -23,7 +24,7 @@ no hardware read separates them, which is why the rule is read at run time.
 
 Chips reading repository: `0073fce` for the byte-order section of `devices/re/memory.md`; the rest of this README is unchanged from the design's pin (`815f5956`).
 
-**Build and test.** The crate has tests of its own in `lib.rs` (a fake bus that follows each rule) and `gdi.rs` (the register sequences and the pushed pixels under each rule at each depth):
+**Build and test.** The crate has tests of its own in `lib.rs` (a fake bus that follows each rule) and `gdi.rs` (the register sequences and the pushed pixels under each rule at each depth) and `refresh.rs` (the shadow's pixels in the tiles under each rule, the band budget):
 
 ```sh
 tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p crime

@@ -22,6 +22,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000; a Cad Duo card in the Origin 300's option slot, since the IO-8 has no PS/2 ports; takes the first IOC3 on bus 0 or 1 whose keyboard answers) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
 | `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out through `mmdrv.dll` ([README](maceaud/README.md)) | NT 4.0 wave device driver |
+| `hal2` | `hal2.sys` | HAL2 audio chip (Indy), wave out through `mmdrv.dll` ([README](hal2/README.md)) | NT 4.0 wave device driver |
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |

@@ -3,6 +3,7 @@
 #![cfg_attr(all(target_arch = "mips", feature = "nt"), feature(asm_experimental_arch))]
 
 pub mod gdi;
+pub mod refresh;
 #[cfg(all(target_arch = "mips", feature = "nt"))]
 pub mod nt_io;
 

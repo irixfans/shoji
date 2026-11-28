@@ -1,0 +1,62 @@
+name = "origin350-prom-boot"
+about = """Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-stage is, but with a Jazz-made NT disk at id 1 of the IO9's ISP12160 (PCI bus 0, head 0) and QEMU's VGA card in head 0's free device 2 (a bench display; where the IO9's second connector is is inferred). The stage hands over to osloader, NT's uniprocessor kernel starts our HAL on the PIC (identity on the IOC4 console), ql12160.sys finds the chip on bus 0 and reads the system from it, originfb.sys takes the card on bus 0, and the Begin Logon screen shows at 800x600x16 with the Service Control Manager's box for the drivers whose hardware this machine does not describe. No keyboard reaches NT yet: ioc4kbd.sys is not written. The model's PIC lanes are rule R of the IP35 design, the same inference the stage and HAL use, so a pass shows agreement and not what hardware does."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-prom-boot"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board Origin 350 \(IP53\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[screen]]
+shot = "logon"
+crop = [160, 264, 488, 116]
+sha256 = "3a47ab743a4283abe9f0f4db3ac55a7021f88b8dde58d698098158ceb009a2de"

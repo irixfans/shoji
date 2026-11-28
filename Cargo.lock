@@ -163,6 +163,13 @@ name = "hal-display"
 version = "0.0.0"
 
 [[package]]
+name = "hal2"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "heart"
 version = "0.0.0"
 dependencies = [

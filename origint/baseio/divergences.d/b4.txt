@@ -1,0 +1,34 @@
+# Slices 2 to 4 of the base I/O PROM rebuild. Format: tools/compare/SPEC.md.
+# The variadic wrappers (printf and the routines at 0x77800 and 0x6fa50) save their argument registers a1 to a7 in a frame, and a call that
+# passes fewer arguments leaves whatever the caller's last routine left there, which differs once that routine is rebuilt. What a conversion
+# consumes shows in the console text, which is compared. Slice 1's list has the a6 save of printf: it holds a CRC.
+ramown 0x7d420 0x7d424 printf saves an argument register
+ramown 0x7d428 0x7d42c printf saves an argument register
+ramown 0x7d434 0x7d438 printf saves an argument register
+ramown 0x7d440 0x7d444 printf saves an argument register
+ramown 0x7d44c 0x7d450 printf saves an argument register
+ramown 0x7d45c 0x7d460 printf saves an argument register
+ramown 0x77804 0x77808 the wrapper at 0x77800 saves an argument register
+ramown 0x77808 0x7780c the wrapper at 0x77800 saves an argument register
+ramown 0x7780c 0x77810 the wrapper at 0x77800 saves an argument register
+ramown 0x77814 0x77818 the wrapper at 0x77800 saves an argument register
+ramown 0x77820 0x77824 the wrapper at 0x77800 saves an argument register
+ramown 0x7782c 0x77830 the wrapper at 0x77800 saves an argument register
+ramown 0x77840 0x77844 the wrapper at 0x77800 saves an argument register
+ramown 0x6fa54 0x6fa58 the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa58 0x6fa5c the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa5c 0x6fa60 the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa60 0x6fa64 the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa6c 0x6fa70 the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa74 0x6fa78 the wrapper at 0x6fa50 saves an argument register
+ramown 0x6fa84 0x6fa88 the wrapper at 0x6fa50 saves an argument register
+# Times in microseconds taken from the real-time counter, which QEMU runs by instruction count; a rebuilt function retires a different
+# number of instructions than SGI's, so the stored time is a few ticks off. Each range is one store.
+ramfn 0x3db48 0x3db4c a start time stored in a stack record
+ramfn 0x56fa4 0x56fa8 a time stored in a frame
+ramfn 0x5b630 0x5b634 a time stored in a frame
+ramfn 0x2d8d8 0x2d8dc a time stored in a frame
+ramfn 0x5ac68 0x5ac6c a time stored in a frame
+ramfn 0x5a89c 0x5a8a0 a time stored in a frame
+ramfn 0x59ce8 0x59cec a time stored in a frame
+ramfn 0x5995c 0x59960 a time stored in a frame

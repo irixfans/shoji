@@ -28,14 +28,14 @@ instruction runs at the uncached alias `0xa800000001c00140`, before the TLB maps
 
 | Path | What |
 |---|---|
-| `src/` | the Rust and assembly, a module per work package: `pk_a` is slice 1 |
+| `src/` | the Rust and assembly, a module per work package: `pk_a` is slice 1, `pk_b` to `pk_i` the other functions the menu needs as SGI's instructions (written by `tools/genpk.py`), `pk_j` the ones rebuilt in Rust |
 | `functions.txt` | offset, size and neutral name of every function of the nested copy: 1,806 (`tools/mkfunc.py`) |
 | `functions-card.txt` | the same for the card's copy: 1,895 |
 | `map.txt` | 1,145 functions paired between the two builds by their words with addresses set aside (`tools/xmap.py`); 440 are equal byte for byte |
 | `slices.d/` | the slices' end lines and capture settings, `b1.env` to `b4.env` |
 | `executed.d/` | the blocks the stock run executes, cumulative from the first instruction to each slice's end: `b1` to `b4` for the nested copy, `card-b1` to `card-b4` for the card's |
 | `divergences.d/` | the comparer's declared differences |
-| `tools/` | `mkfunc.py`, `xmap.py`, `executed.py`, `asmgen.py` (SGI's instruction sequence as a `naked_asm!` body), `trial.sh` |
+| `tools/` | `mkfunc.py`, `xmap.py`, `executed.py`, `asmgen.py` (SGI's instruction sequence as a `naked_asm!` body), `genpk.py` (the functions of a slice as a module of them), `trial.sh` |
 | `build.sh`, `build.rs` | build `io6prom.elf` in the toolchain image; each `.text.fn_<offset>` section goes to SGI's address |
 | `../../tools/pack/baseio.py` | find, extract and re-embed the monitor in the CPU PROM payload or the card image |
 
@@ -85,13 +85,21 @@ instructions, 785 MB), is cut at each slice's last console text. Counts are cumu
 The card's copy, captured once on an Origin 2000 node, needs 540 functions (181,428 bytes) to the menu. The nested image has 1,806 functions in 521,184 bytes of code, so the menu needs about 36 percent of them; the command
 monitor's commands, the diagnostics and the Origin 2000's multi-node paths are past it.
 
+`tools/genpk.py` writes the functions a slice's block list names as a module of `naked_asm!` sequences; a function in `pk_j` is left out of the generated ones.
+
 ## Status
 
-Slice 1 is rebuilt: all 18 functions are in our sources, 14 as SGI's instruction sequences in assembly (their bytes equal
-SGI's) and 4 in Rust (`0x2b0`, `0x7b4`, `0x7e8cc`, `0x7eba8`), 8,984 bytes. See the [prom notebook](../../docs/notebooks/prom.md)
-for what it was compared against and the numbers, and [spec a](../../docs/research/specs/spec-io6prom-a.md) for what each
-routine does. Slices 2 to 4 are captured and their blocks listed, not rebuilt. The card's copy has no rebuilt function:
-the same functions sit at other addresses (`map.txt`), and a Rust routine that names a data address needs that build's.
+The monitor runs to the menu's `Option? ` as a hybrid that is identical to stock: all 535 functions the stock run executes are in our sources, 501 as SGI's instruction
+sequences in assembly (their bytes equal SGI's) and 34 in Rust, and the comparer finds the same requests (2,668,366), RAM stores and console (1,426 bytes) as the stock run.
+Slice 1 is `pk_a` (18 functions, 4 in Rust: `0x2b0`, `0x7b4`, `0x7e8cc`, `0x7eba8`); the rest of the menu's functions are `pk_b` to `pk_j`: 4 for slice 2,
+85 for slice 3 and 428 for slice 4, of which 30 are Rust (string and memory helpers, constants, field and global accessors, a 128-bit add: [spec b](../../docs/research/specs/spec-io6prom-b.md)).
+See the [prom notebook](../../docs/notebooks/prom.md) for what each was compared against and the numbers, and [spec a](../../docs/research/specs/spec-io6prom-a.md) for slice 1.
+The commands past the menu are not run by any capture yet, so they are still SGI's bytes in the image. The card's copy has no rebuilt function: the same functions sit at other
+addresses (`map.txt`), and a Rust routine that names a data address needs that build's.
+
+Differences the comparison declares (`divergences.d/`): the saves of argument registers a1 to a7 by printf and two other variadic wrappers (`0x77800`, `0x6fa50`), which hold
+whatever the caller's last routine left when a call passes few arguments, so a rebuilt routine leaves other values (what a conversion prints is in the console text, which is compared);
+eight stores of a time taken from the real-time counter, which QEMU runs by instruction count, so a rebuilt routine's different instruction count moves it a few ticks; and the CRC-32 of slice 1.
 
 Rules a rebuilt function lives by, as in the CPU PROM's:
 

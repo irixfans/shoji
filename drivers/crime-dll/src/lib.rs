@@ -5,9 +5,10 @@
 #![no_builtins]
 
 use core::ffi::c_void;
+use core::mem::size_of;
 use core::ptr::null_mut;
 
-use crime::gdi::{Accel, Gdi, RegsReply, IOCTL_REGS, RE_BASE};
+use crime::gdi::{Accel, Gdi, MirrorMem, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE};
 use crime::nt_io::{Pool, Window};
 use crime::rule::Rule;
 use gdi_core::nt::{d, Driver};
@@ -15,21 +16,41 @@ use nt_mem as _;
 
 pub struct CrimeDriver;
 
+/// The tile pool, and the miniport's write-back of the mirror from the CPU's cache.
+pub struct Mem {
+    pool: Pool,
+    hdriver: d::HANDLE,
+}
+
+impl TileMem for Mem {
+    fn store(&mut self, off: usize, bytes: usize, v: u64) {
+        self.pool.store(off, bytes, v)
+    }
+
+    fn writeback(&mut self, off: usize, len: usize) {
+        let mut range = [off as u32, len as u32];
+        let mut ret = 0u32;
+        unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_FLUSH, range.as_mut_ptr().cast(), 8, null_mut(), 0, &mut ret) };
+    }
+}
+
 const ACCEL: Accel = if cfg!(feature = "punt") { Accel::NONE } else { Accel::ALL };
 
 impl Driver for CrimeDriver {
-    type Chip = Gdi<Window, Pool>;
+    type Chip = Gdi<Window, Mem>;
     const NAME: &'static str = "crime";
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();
         let mut ret = 0u32;
-        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, 16, &mut ret) == 0;
+        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, size_of::<RegsReply>() as u32, &mut ret) == 0;
         if !ok || r.engine == 0 || r.tiles == 0 || r.mode as usize >= gbe::mode::MODE_COUNT {
             return None;
         }
         let window = Window { va: r.engine as *mut u8, pa_base: RE_BASE };
-        Some(Gdi::new(window, Pool(r.tiles as *mut u8), r.rule(), gbe::mode::mode(r.mode as usize), ACCEL))
+        let mem = Mem { pool: Pool(r.tiles as *mut u8), hdriver };
+        let chip = Gdi::new(window, mem, r.rule(), gbe::mode::mode(r.mode as usize), ACCEL);
+        Some(if r.mirror == 0 { chip } else { chip.with_mirror(MirrorMem { va: r.mirror as *mut u8, phys: r.mirror_phys }) })
     }
 
     fn extra(chip: &Self::Chip, out: &mut [u32]) {

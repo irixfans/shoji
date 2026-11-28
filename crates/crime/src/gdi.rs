@@ -16,9 +16,12 @@ pub const RE_BASE: u64 = 0x1500_0000;
 pub const RE_WINDOW: u32 = 0x5000;
 /// The miniport's private request for the display driver, answered with a [`RegsReply`].
 pub const IOCTL_REGS: u32 = 0x0023_2000;
+/// Writes a byte range of the mirror back from the CPU's cache: two words in, the offset and the length.
+pub const IOCTL_FLUSH: u32 = 0x0023_2008;
 
 /// What `IOCTL_REGS` returns: the engine window and the tile pool as kernel addresses, the mode (an index of
-/// `gbe::mode::mode`) and the byte-order rule (1 for pass-through, 0 for reversed).
+/// `gbe::mode::mode`), the byte-order rule (1 for pass-through, 0 for reversed) and the mirror's memory: a cached kernel
+/// address and the physical address of the same contiguous bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RegsReply {
@@ -26,6 +29,8 @@ pub struct RegsReply {
     pub tiles: u32,
     pub mode: u32,
     pub rule: u32,
+    pub mirror: u32,
+    pub mirror_phys: u32,
 }
 
 impl RegsReply {
@@ -41,6 +46,8 @@ impl RegsReply {
 /// The tile pool as the CPU reaches it, uncached: stores of 1, 2, 4 or 8 bytes at a byte offset, the integer little-endian.
 pub trait TileMem {
     fn store(&mut self, off: usize, bytes: usize, v: u64);
+    /// Writes bytes `off..off + len` of the mirror back from the CPU's cache, so the engine reads what GDI drew.
+    fn writeback(&mut self, _off: usize, _len: usize) {}
 }
 
 /// What the head does itself. With none of it, every call is written from the mirror, which is correct and slow.
@@ -48,11 +55,13 @@ pub trait TileMem {
 pub struct Accel {
     pub fill: bool,
     pub copy: bool,
+    /// Pushes by a transfer from the mirror, where the depth and the byte-order rule allow it.
+    pub push: bool,
 }
 
 impl Accel {
-    pub const NONE: Accel = Accel { fill: false, copy: false };
-    pub const ALL: Accel = Accel { fill: true, copy: true };
+    pub const NONE: Accel = Accel { fill: false, copy: false, push: false };
+    pub const ALL: Accel = Accel { fill: true, copy: true, push: true };
 }
 
 /// `DrawMode` words shipped software writes: colour mask, logic operation and the four byte-mask bits, plus the transfer
@@ -75,15 +84,25 @@ const fn buf_mode(d: Depth) -> u32 {
     }
 }
 
+/// The mirror in contiguous memory the engine can read: where the CPU reaches it and where the engine does.
+#[derive(Clone, Copy)]
+pub struct MirrorMem {
+    pub va: *mut u8,
+    pub phys: u32,
+}
+
 pub struct Gdi<I: Io, M: TileMem> {
     io: I,
     mem: M,
     rule: Rule,
     mode: Mode,
     accel: Accel,
+    mirror: Option<MirrorMem>,
     draw: u32,
     /// Engine commands issued since the engine was last seen idle.
     busy: bool,
+    /// The engine's source is the mirror's linear window and its step words are the push's, not the copy's.
+    src_linear: bool,
     writes: u32,
     reads: u32,
 }
@@ -92,9 +111,22 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
     /// `io` reaches the engine window at [`RE_BASE`], `mem` the tile pool the engine's table and GBE's list name, `mode` is
     /// the one set. Loads the draw state the fill and copy sequences assume.
     pub fn new(io: I, mem: M, rule: Rule, mode: Mode, accel: Accel) -> Self {
-        let mut g = Gdi { io, mem, rule, mode, accel, draw: 0, busy: false, writes: 0, reads: 0 };
+        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, src_linear: false, writes: 0, reads: 0 };
         g.init();
         g
+    }
+
+    /// Gives the head the mirror's memory, which it asked for through `mirror_bits`. Pushes then go by a transfer from it.
+    pub fn with_mirror(mut self, m: MirrorMem) -> Self {
+        self.mirror = Some(m);
+        self
+    }
+
+    /// Whether a push can be a transfer from the mirror: 8 and 32-bit pixels are the mirror's bytes in the order the engine
+    /// reads a linear buffer's, only when CRIME leaves a doubleword's bytes where the CPU stored them (inferred, crime
+    /// `de-2d-drawing.md`); a 16-bit pixel would need a halfword swap the engine cannot do.
+    fn engine_push(&self) -> bool {
+        self.accel.push && self.mirror.is_some() && self.rule == Rule::Reversed && self.mode.depth != Depth::Bits16
     }
 
     pub fn rule(&self) -> Rule {
@@ -193,8 +225,75 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
     }
 }
 
+/// A linear translation table maps 32 pages of 4 KiB: the window a transfer's source address is an offset into.
+const WINDOW: usize = 0x20000;
+const PAGE: usize = 0x1000;
+const ENGINE_PUSH_MIN: u64 = 512;
+/// A linear table entry: the page frame number and the valid bit.
+const LIN_VALID: u32 = 1 << 31;
+
+impl<I: Io, M: TileMem> Gdi<I, M> {
+    /// Loads linear table A with `pages` pages from the mirror page `first`, two to a doubleword, the even page on top.
+    fn load_linear(&mut self, phys: u32, first: usize, pages: usize) {
+        for k in 0..pages.div_ceil(2) {
+            let entry = |i: usize| if i < pages { LIN_VALID | (phys >> 12) + (first + i) as u32 } else { 0 };
+            let v = (entry(2 * k) as u64) << 32 | entry(2 * k + 1) as u64;
+            self.w64(re::tlb_lin_a::OFFSET + 8 * k as u64, v);
+        }
+    }
+
+    /// Writes `r` of the mirror to the tiles with the engine's pixel transfer from host memory, in chunks of whole rows that
+    /// fit one window (crime `de-2d-drawing.md`, "Pushing host pixels to the screen", form 1).
+    fn push_engine(&mut self, m: &Mirror, r: Rect) {
+        let mm = self.mirror.expect("engine_push checked");
+        let bpp = self.mode.depth.bytes() as usize;
+        let (pitch, row) = (m.stride() as usize, (r.right - r.left) as usize * bpp);
+        self.set_draw(DRAW_COPY);
+        if !self.src_linear {
+            self.w32(re::bufmode_src::OFFSET, buf_mode(self.mode.depth) | re::bufmode::buf_type::LIN_A << re::bufmode::buf_type::SHIFT);
+            self.src_linear = true;
+        }
+        // the source steps: a pixel along a row, and from a row's last pixel to the next row's first
+        self.w64(re::xfer_src_xstep::OFFSET, (bpp as u64) << 32 | ((pitch - row + bpp) & (WINDOW - 1)) as u64);
+        self.w32(re::primitive::OFFSET, RECT);
+        let mut y = r.top;
+        while y < r.bottom {
+            let at = y as usize * pitch + r.left as usize * bpp;
+            let (first, skew) = (at / PAGE, at % PAGE);
+            let rows = ((WINDOW - skew - row) / pitch + 1).min((r.bottom - y) as usize);
+            let span = skew + (rows - 1) * pitch + row;
+            self.mem.writeback(at, span - skew);
+            self.load_linear(mm.phys, first, span.div_ceil(PAGE));
+            self.w64(re::vertex_x::OFFSET, vertices(r.left, y, r.right - 1, y + rows as i32 - 1));
+            self.w32(re::xfer_src_addr::OFFSET | GO as u64, skew as u32);
+            y += rows as i32;
+        }
+        // the mirror is GDI's again when this returns, so the engine must be done reading it
+        self.commit();
+        self.wait_idle();
+    }
+
+    /// Puts the source back to the tiles and the steps to a copy's after a push changed them.
+    fn tile_source(&mut self) {
+        if self.src_linear {
+            self.src_linear = false;
+            self.w32(re::bufmode_src::OFFSET, buf_mode(self.mode.depth));
+            self.w64(re::xfer_src_xstep::OFFSET, 1 << 32 | 1);
+        }
+    }
+}
+
 impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
+    fn mirror_bits(&mut self, width: u32, _height: u32, bytes_per_pixel: u32) -> Option<(*mut u8, usize)> {
+        let m = self.mirror.filter(|_| self.engine_push())?;
+        Some((m.va, (width * bytes_per_pixel) as usize))
+    }
+
     fn push(&mut self, m: &Mirror, r: Rect) {
+        // below this a transfer's table and set-up stores cost more than storing the pixels
+        if self.engine_push() && r.area() * self.mode.depth.bytes() as u64 >= ENGINE_PUSH_MIN {
+            return self.push_engine(m, r);
+        }
         self.wait_idle();
         let per_row = self.mode.pixels_per_tile_row() as i32;
         for y in r.top..r.bottom {
@@ -225,6 +324,7 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         if !self.accel.copy {
             return false;
         }
+        self.tile_source();
         self.set_draw(DRAW_COPY);
         self.w32(re::primitive::OFFSET, RECT);
         self.w64(re::vertex_x::OFFSET, vertices(dst.left, dst.top, dst.right - 1, dst.bottom - 1));
@@ -297,17 +397,20 @@ mod tests {
         fn sync(&mut self) {}
     }
 
-    struct Pool(Vec<u8>);
+    struct Pool(Vec<u8>, Vec<(usize, usize)>);
 
     impl TileMem for Pool {
         fn store(&mut self, off: usize, bytes: usize, v: u64) {
             self.0[off..off + bytes].copy_from_slice(&v.to_le_bytes()[..bytes]);
         }
+        fn writeback(&mut self, off: usize, len: usize) {
+            self.1.push((off, len));
+        }
     }
 
     fn head(rule: Rule, mode: usize, accel: Accel) -> Gdi<Fake, Pool> {
         let m = gbe::mode::mode(mode);
-        let pool = Pool(vec![0; m.tile_count() as usize * TILE_BYTES as usize]);
+        let pool = Pool(vec![0; m.tile_count() as usize * TILE_BYTES as usize], Vec::new());
         Gdi::new(Fake { rule, log: Vec::new(), status: 1 << 28 }, pool, rule, m, accel)
     }
 
@@ -420,5 +523,64 @@ mod tests {
         g.bus_reset();
         g.push(&m, Rect::new(0, 1, 64, 2));
         assert_eq!(g.bus(), (8, 0));
+    }
+
+    fn engine_head(rule: Rule, mode: usize) -> Gdi<Fake, Pool> {
+        head(rule, mode, Accel::ALL).with_mirror(MirrorMem { va: core::ptr::null_mut(), phys: 0x0100_0000 })
+    }
+
+    #[test]
+    fn a_push_by_the_engine_loads_the_linear_window_and_transfers_whole_rows_from_it() {
+        let mut g = engine_head(Rule::Reversed, 2 * 3 + 2);
+        let (w, h, bpp) = (1024usize, 768usize, 4usize);
+        let pix = vec![0u8; w * h * bpp];
+        let m = unsafe { Mirror::new(pix.as_ptr(), (w * bpp) as isize, w as i32, h as i32, bpp as u32) };
+        g.io.log.clear();
+        g.bus_reset();
+        // 100 pixels from (10, 3): the first byte is 3 * 4096 + 40 into the mirror, in its fourth page
+        g.push(&m, Rect::new(10, 3, 110, 5));
+        assert_eq!(g.mem.1, [(3 * 4096 + 40, 4096 + 400)]);
+        assert_eq!(written(&g, re::bufmode_src::OFFSET), [(buf_mode(Depth::Bits32) | 4 << 10) as u64]);
+        // the span is 40 + 4096 + 400 bytes, which touches two pages, frames 0x1003 and 0x1004 with the valid bit
+        assert_eq!(written(&g, re::tlb_lin_a::OFFSET), [(0x8000_1003u64 << 32) | 0x8000_1004]);
+        assert_eq!(written(&g, re::xfer_src_xstep::OFFSET), [4 << 32 | (4096 - 400 + 4)]);
+        assert_eq!(written(&g, re::vertex_x::OFFSET), [10 << 48 | 3 << 32 | 109 << 16 | 4]);
+        assert_eq!(written(&g, re::xfer_src_addr::OFFSET), [40]);
+    }
+
+    #[test]
+    fn a_push_by_the_engine_takes_few_stores_and_waits_for_the_engine_to_finish() {
+        let mut g = engine_head(Rule::Reversed, 2 * 3 + 2);
+        let (w, h, bpp) = (1024usize, 768usize, 4usize);
+        let pix = vec![0u8; w * h * bpp];
+        let m = unsafe { Mirror::new(pix.as_ptr(), (w * bpp) as isize, w as i32, h as i32, bpp as u32) };
+        g.bus_reset();
+        g.push(&m, Rect::new(0, 0, 1024, 768));
+        // 768 rows of 4096 bytes in windows of 32 rows: 24 chunks of a table, a vertex pair and a commit
+        let (stores, reads) = g.bus();
+        assert!(stores < 24 * 20 + 10, "{stores} stores");
+        assert_eq!(g.mem.1.len(), 24);
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
+    fn a_push_falls_back_to_cpu_stores_at_16_bits_and_under_the_pass_through_rule_and_a_copy_restores_the_tile_source() {
+        for (rule, mode) in [(Rule::Reversed, 2 * 3 + 1), (Rule::PassThrough, 2 * 3 + 2)] {
+            let mut g = engine_head(rule, mode);
+            let bpp = g.mode.depth.bytes() as usize;
+            let pix = vec![0u8; 1024 * 768 * bpp];
+            let m = unsafe { Mirror::new(pix.as_ptr(), (1024 * bpp) as isize, 1024, 768, bpp as u32) };
+            g.io.log.clear();
+            g.push(&m, Rect::new(0, 0, 64, 4));
+            assert!(g.mem.1.is_empty() && written(&g, re::tlb_lin_a::OFFSET).is_empty());
+        }
+        let mut g = engine_head(Rule::Reversed, 2 * 3);
+        let pix = vec![0u8; 1024 * 768];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 1024, 1024, 768, 1) };
+        g.push(&m, Rect::new(0, 0, 64, 16));
+        g.io.log.clear();
+        assert!(g.copy(Point { x: 0, y: 0 }, Rect::new(100, 100, 164, 164)));
+        assert_eq!(written(&g, re::bufmode_src::OFFSET), [buf_mode(Depth::Bits8) as u64]);
+        assert_eq!(written(&g, re::xfer_src_xstep::OFFSET), [1 << 32 | 1]);
     }
 }

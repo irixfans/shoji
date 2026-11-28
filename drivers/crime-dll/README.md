@@ -4,7 +4,7 @@
 ([D-0033](../../docs/decisions/D-0033-own-display-dll-per-head.md), [D-0037](../../docs/decisions/D-0037-graphics-driver-names.md)). It is
 [`gdi-core`](../../crates/gdi-core)'s platform over the CRIME head in [`crime::gdi`](../../crates/crime/src/gdi.rs): a cached mirror of the
 screen, solid fills and screen copies drawn by the rendering engine (the crime repository's `devices/re/de-2d-drawing.md` sequences), and
-everything else written from the mirror into the tiles by the CPU, in doublewords. It asks `crime.sys` for the engine window, the tiles, the
+everything else written from the mirror to the tiles, by the engine's transfer from the mirror's contiguous memory (8 and 32 bits, reversed byte-order rule) or by the CPU in doublewords (16 bits, pass-through rule). It asks `crime.sys` for the engine window, the tiles, the
 mode and the byte-order rule with a private request and counts every store.
 
 Serves the O2 (IP32) at the modes `crime.sys` offers (1280x1024 and smaller, 8, 16 and 32 bits). `build.sh` makes `crime.dll` and

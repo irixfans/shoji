@@ -40,3 +40,10 @@ Hybrid 6 (118 functions rebuilt, 116 of them executed here: package f's 11 added
                     instructions and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 5's, byte for byte; the capture shows nothing hybrid 5's did not.
                     Captured on iris det/prom-trace d72c461e1, whose stock trace is byte for byte the one d8231dfc0 gave (8c9a0dff...).
                     Negative tests: 0x039e0's second byte set to 0xc1 diverges at request 51; 0x03eb0's 0xa5 set to 0xa6 diverges at request 262; 0x0eac0's fourth vector copy from 0x80000188 diverges at RAM store 3,631.
+
+Hybrid 7 (128 functions rebuilt, 126 of them executed here: package g's 10 added, all executed; 22,480 of slice 1's 33,904 bytes)
+  hyb7-a, hyb7-b    130,028 records, 202,224,440 instructions, trace sha256 b5a6875a731289695b25ae033d39d450... : the two traces are byte for byte identical, and identical to hybrids 3 to 6's. All 10 are SGI's
+                    instructions and assemble byte for byte to SGI's, so the hybrid image (sha256 60bc7b0bc2fb...) is hybrid 6's, byte for byte; the capture shows nothing hybrid 6's did not.
+                    The stock trace was captured again on d72c461e1 (8c9a0dff..., 129,993 records) and is the committed one.
+                    Negative tests: 0x01ff4's 0x13 set to 0x14 diverges at request 436; 0x311e0's shift of 5 set to 6 diverges at request 23,548; 0x0d360's 1940 set to 1941 diverges at RAM store 3,197.
+                    A fourth, 0x0e2c4's 128 set to 129, stopped iris before the first console line (no trace to compare), so it is not counted.

@@ -15,6 +15,7 @@ usage:
   bootcheck pcap FILE --guest IP --host IP --count N
   bootcheck audio-make CHECK.toml OUT.wav
   bootcheck audio CHECK.toml CAPTURE.wav
+  bootcheck audio-dump CHECK.toml DUMP
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
 show, in order, and for each named screenshot the SHA-256 of a pixel crop. A `[[counter]]` is a number the guest printed: `re` has one group, `count` lines must match, and the group's values
@@ -417,6 +418,22 @@ def wav_read(b: bytes) -> tuple[int, int, list[int], list[int]]:
     raise ValueError("no data chunk")
 
 
+def dump_frames(b: bytes, rate: int) -> tuple[list[int], list[int], int]:
+    """The samples of an iris `IRIS_AUDIO_DUMP` file played at `rate`, and the frames played at other rates (left out)."""
+    left, right, other, i = [], [], 0, 0
+    while i + 9 <= len(b):
+        r, n = struct.unpack("<II", b[i + 1:i + 9])
+        body = b[i + 9:i + 9 + 4 * n]
+        i += 9 + 4 * n
+        if r != rate:
+            other += len(body) // 4
+            continue
+        s = struct.unpack(f"<{len(body) // 2}h", body)
+        left += s[0::2]
+        right += s[1::2]
+    return left, right, other
+
+
 def goertzel(x: list[int], rate: int, hz: float) -> float:
     """The signal's power at one frequency."""
     w = 2 * math.cos(2 * math.pi * hz / rate)
@@ -515,6 +532,16 @@ def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
             problems.append(f"{name} carries {own} Hz at a share of {share:.5f}, want {a['tone_share']}")
         if not a["length"][0] <= length <= a["length"][1]:
             problems.append(f"{name} last frame is {length:+.1f} from the source's, outside {a['length'][0]} to {a['length'][1]}")
+    if a.get("exact"):
+        # a capture of what the codec read has no converter in it: every source frame must be there, whole, where the click says
+        if abs(shift - round(shift)) > 1e-6:
+            problems.append(f"exact: the click is {shift:.3f} frames from the source's, not a whole number")
+        else:
+            at = round(shift)
+            bad = [k for k in range(len(sl)) if not (0 <= k + at < len(cl) and (cl[k + at], cr[k + at]) == (sl[k], sr[k]))]
+            report.append(f"exact: {len(sl) - len(bad)} of {len(sl)} source frames equal, first difference at frame {bad[0] if bad else 'none'}")
+            if bad:
+                problems.append(f"exact: {len(bad)} source frames differ from the capture, the first at frame {bad[0]}")
     return problems, report
 
 def main() -> int:
@@ -551,6 +578,9 @@ def main() -> int:
     au = sub.add_parser("audio", help="compare a WAV the emulator captured with the [audio] table's signal")
     au.add_argument("check", type=pathlib.Path)
     au.add_argument("capture", type=pathlib.Path)
+    ad = sub.add_parser("audio-dump", help="compare an iris IRIS_AUDIO_DUMP file with the [audio] table's signal")
+    ad.add_argument("check", type=pathlib.Path)
+    ad.add_argument("dump", type=pathlib.Path)
     c = sub.add_parser("png", help="convert a PPM or PNG screenshot to an RGB PNG, to commit or view")
     c.add_argument("src", type=pathlib.Path)
     c.add_argument("dst", type=pathlib.Path)
@@ -588,8 +618,14 @@ def main() -> int:
         left, right = audio_reference(check["audio"])
         a.out.write_bytes(wav_bytes(left, right, check["audio"]["rate"]))
         return 0
-    if a.cmd == "audio":
-        problems, report = audio_problems(check["audio"], a.capture.read_bytes())
+    if a.cmd in ("audio", "audio-dump"):
+        if a.cmd == "audio":
+            capture = a.capture.read_bytes()
+        else:
+            left, right, other = dump_frames(a.dump.read_bytes(), check["audio"]["rate"])
+            print(f"bootcheck: {check['name']}: audio: dump: {len(left)} frames at {check['audio']['rate']} Hz, {other} at other rates")
+            capture = wav_bytes(left, right, check["audio"]["rate"])
+        problems, report = audio_problems(check["audio"], capture)
         for line in report + problems:
             print(f"bootcheck: {check['name']}: audio: {line}")
         print(f"bootcheck: {check['name']}: audio: {'FAILED' if problems else 'ok'}")

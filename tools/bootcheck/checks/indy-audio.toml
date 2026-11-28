@@ -1,0 +1,44 @@
+name = "indy-audio"
+about = """Indy (iris indy_ip24, R4400SC), Jazz-made disk, our WD33C93A miniport, newport.sys and newport.dll, and hal2.sys. NT's mplay32, started from the Run box, plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, mmdrv.dll and hal2.sys: a click, then 1 kHz on the left and 2 kHz on the right. iris records the frames HAL2's codec reads (IRIS_AUDIO_DUMP, before any conversion or volume) and the host compares them with the source: the click's alignment, then every source frame must be there, equal. The Indy then reaches the logon dialog and the desktop as indy-desktop does."""
+run = "tools/bootcheck/boot indy-audio"
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'hal2: HAL2 revision '
+
+[[marker]]
+re = 'hal2: ready'
+
+# the signal and what the capture must show of it. The capture is the codec's input, so the limits are tight; `exact` asks for every source frame
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-3
+tone_share = 0.999
+length = [-1.5, 2.5]
+exact = true
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

@@ -147,6 +147,23 @@ name = "hal-display"
 version = "0.0.0"
 
 [[package]]
+name = "hal2"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "hal2-drv"
+version = "0.0.0"
+dependencies = [
+ "hal2",
+ "mmio",
+ "nt-mem",
+ "ntglue",
+]
+
+[[package]]
 name = "hpc3"
 version = "0.0.0"
 dependencies = [

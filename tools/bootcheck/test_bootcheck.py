@@ -353,10 +353,6 @@ class TlbTest(unittest.TestCase):
         self.assertEqual(self.problems([tlb(0, i) for i in range(8)]), ["no HAL wired entry was written"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AudioTest(unittest.TestCase):
     A = dict(rate=48000, left_hz=1000, right_hz=2000, seconds=0.25, lead=240, click=8, amplitude=16384, margin=100,
              gain=[0.97, 1.02], offset=[-0.1, 0.1], residual_max=1e-3, tone_share=0.999, length=[-1.5, 2.5])
@@ -436,3 +432,43 @@ class AudioTest(unittest.TestCase):
 
     def test_silence_has_no_click(self):
         self.assertEqual(bc.audio_problems(self.A, self.wav([0] * 100, [0] * 100))[0], ["no click in the capture"])
+
+    def dump(self, *bursts):
+        """An iris dump: one record a burst of (rate, left, right)."""
+        return b"".join(b"\0" + struct.pack("<II", r, len(l)) + b"".join(struct.pack("<hh", x, y) for x, y in zip(l, rr))
+                        for r, l, rr in bursts)
+
+    def test_a_dump_gives_the_frames_played_at_the_rate_and_counts_the_rest(self):
+        d = self.dump((44100, [1, 2], [3, 4]), (48000, [5, 6, 7], [8, 9, 10]), (48000, [11], [12]))
+        self.assertEqual(bc.dump_frames(d, 48000), ([5, 6, 7, 11], [8, 9, 10, 12], 2))
+
+    def exact(self, **kw):
+        return dict(self.A, exact=True, **kw)
+
+    def test_an_exact_capture_of_the_source_passes_the_exact_check(self):
+        l, r = bc.audio_reference(self.A)
+        cap = self.wav([0] * 700 + l + [0] * 90, [0] * 700 + r + [0] * 90)
+        problems, report = bc.audio_problems(self.exact(), cap)
+        self.assertEqual(problems, [])
+        self.assertIn("exact: 12000 of 12000 source frames equal", report[-1])
+
+    def test_one_wrong_sample_or_swapped_bytes_fail_the_exact_check_that_the_tolerances_let_by(self):
+        l, r = bc.audio_reference(self.A)
+        bad = list(l)
+        bad[5000] += 1
+        problems, _ = bc.audio_problems(self.exact(), self.wav([0] * 700 + bad, [0] * 700 + r))
+        self.assertEqual(bc.audio_problems(self.A, self.wav([0] * 700 + bad, [0] * 700 + r))[0], [])
+        self.assertTrue(any("1 source frames differ" in p and "frame 5000" in p for p in problems), problems)
+        swap = lambda x: [v if i < 248 else ((v & 0xff) << 8 | (v >> 8) & 0xff) - (65536 if ((v & 0xff) << 8) & 0x8000 else 0) for i, v in enumerate(x)]
+        problems, _ = bc.audio_problems(self.exact(), self.wav(swap(l), swap(r)))
+        self.assertTrue(problems)
+
+    def test_a_late_converter_is_not_exact(self):
+        l, r = bc.audio_reference(self.A)
+        cap = self.wav([0] * 700 + self.late(l, 0.25) + [0] * 90, [0] * 700 + self.late(r, 0.25) + [0] * 90)
+        problems, _ = bc.audio_problems(self.exact(), cap)
+        self.assertTrue(any(p.startswith("exact:") for p in problems), problems)
+
+
+if __name__ == "__main__":
+    unittest.main()

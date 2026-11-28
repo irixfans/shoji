@@ -1,0 +1,18 @@
+# hal2
+
+`hal2.sys`, the NT 4.0 wave-out driver for the Indy's HAL2 audio chip. The chip logic and the buffer queue are in [`crates/hal2`](../../crates/hal2) and run on the host; this crate is the NT glue, shaped as [`maceaud`](../maceaud/README.md) is (the same device, the same control codes, the same buffer handling: see [the sound path note](../../docs/research/nt4-mips-sound-path.md)).
+
+Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
+
+```sh
+NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/hal2/build.sh
+HAL2_FEATURES=packed ...   # the 4-byte-frame variant, see the crate README
+```
+
+**Design.** `DriverEntry` maps the HPC3 block (`MmMapIoSpace`), takes a page-aligned common buffer (a page of descriptors, then a 64 KiB ring, uncached through the HAL), checks that the HAL set the descriptor byte order to little-endian and brings the chip up. The first buffer of a stream starts the looping ring and a 10 ms kernel timer; there is no interrupt, as in the shipped IRIX driver (its descriptors carry no interrupt bit and its progress is polled). The timer's DPC takes the channel's buffer pointer, silences what the chip has passed, copies the next frames in and completes the buffers it has passed. When everything queued has played and the tail has drained the channel stops and the timer is cancelled. A spin lock shares the player between the dispatch routines and the DPC. The driver prints `hal2: stream closed, frames played N` when the device that played is closed, which the `indy-audio` check waits for.
+
+**Not done:** wave-in (codec B, the same ring the other way), the AES ports, the mixer, MIDI, the Multimedia applet's Add button and the Indigo2 (its INT2 wiring is a [windy](../../docs/designs/windy-nt-platform.md) open item). The service key is added by `origint/guest/bigdisk.sh` (`AUDIO_SYS` with `AUDIO_SVC=hal2`).
+
+**Unsure.** The ring's sample layout, the byte order from this CPU and the volume scale are unknown for the real chip (crate README). The proof is an emulator: iris's HAL2 reads the ring as the shipped IRIX convention has it, so a pass shows the driver and iris agree, not that the chip would.
+
+Run: `tools/bootcheck/boot indy-audio` plays a known WAV through mplay32 and compares iris's recording of what HAL2's codec read with it, frame for frame.

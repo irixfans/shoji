@@ -2,7 +2,7 @@
 
 `crime.sys`, the VideoPort miniport of the O2's CRM graphics (CRIME's rendering engine and GBE), under stock `videoprt.sys` with our
 display driver [`crime.dll`](../crime-dll/README.md) ([D-0037](../../docs/decisions/D-0037-graphics-driver-names.md); it was `gbe.sys`).
-It replaces the shadow frame and the 33 ms refresher that `framebuf.dll` needed: the display driver draws into the tiles itself.
+The display driver draws into the tiles itself; the shadow frame and refresher that `framebuf.dll` needed are back, for a client that asks (below).
 
 Serves the O2 (IP32), GBE reached at `0x16000000`, CRIME at `0x14000000` and its rendering engine at `0x15000000`.
 
@@ -17,13 +17,19 @@ red, green and blue at increasing addresses, as the display reads them, so a mir
 **Byte order.** The miniport reads the CRIME ID once (`crime::rule::init_at`) and every GBE register, tile-list word and engine register
 follows that rule; it fails to load when the ID matches neither. It hands the display driver the rule with the engine window and the tiles.
 
+**The shadow, for clients that draw into memory.** `crime.dll` never asks for a frame buffer, but NT Setup's text mode and GUI mode and the CD's `framebuf.dll`
+(which Setup installs beside this miniport) do (`IOCTL_VIDEO_MAP_VIDEO_MEMORY`); answering "not implemented" stops Setup with status `(0x5, 0xc0000002)`.
+When the loader's display block has a shadow (the memory it kept out of NT's), the miniport claims it, and the request maps it into the caller and arms a 33 ms timer whose DPC
+scans 16 bands (16 scan lines each) and pushes up to four changed bands into the tiles in doublewords, in the byte-order rule's lanes (`crime::refresh`). The timer starts
+only on that request, so a desktop under `crime.dll` is never overdrawn from the shadow. The shadow serves 8-bit modes whose frame fits the firmware's (1024x768 at most); the
+request is refused in the others. A mode set zeroes the shadow unless the caller says not to, and marks every band for a push. The pass-through rule's lanes are checked on the host only.
+
 **Private requests** (`crime::gdi`): `IOCTL_REGS` returns the engine window, the tile pool, the mode and the rule; `IOCTL_SAY` prints a line on
 the HAL's console, the only channel `gdiscene.exe` has out of the guest. `HwResetHw` sets the firmware's mode back (from the display block the
 loader leaves) so the HAL's text draws where the display scans.
 
 **Not done:** the hardware cursor (GBE's cursor registers are documented; the engine draws the pointer), the 1600x1024 flat panel, reading the
-user's format files, the STOP screen over a running desktop (checked only by hand), and the Setup route: `o2-setup` installs the CD's
-`framebuf.dll`, which needs the shadow this miniport no longer has.
+user's format files, the STOP screen over a running desktop (checked only by hand), and the shadow at 16 and 32 bits or above 1024x768.
 
 Build and check the image (kits unpacked in `$W/kits`, this checkout mounted at `/src`):
 
@@ -31,7 +37,7 @@ Build and check the image (kits unpacked in `$W/kits`, this checkout mounted at 
 NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/crime/build.sh
 ```
 
-Run: `STAGE=ntarc tools/bootcheck/boot o2-desktop`, and `o2-gdi-scene-8`, `-16` and `-32` for the scene.
+Run: `STAGE=ntarc tools/bootcheck/boot o2-desktop`, `o2-gdi-scene-8`, `-16` and `-32` for the scene, and `o2-setup` for the shadow.
 
 Sources: the crime repository (`devices/gbe/gbe.md`, `devices/re/de-2d-drawing.md`, `devices/re/memory.md`) at the commit `crime-defs` pins;
 SGI's PROM bring-up as `ntarc/src/gbe.rs` reproduces it. The QEMU model is the test bench, not a source.

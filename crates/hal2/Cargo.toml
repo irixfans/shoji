@@ -1,0 +1,8 @@
+[package]
+name = "hal2"
+version = "0.0.0"
+edition = "2021"
+description = "HAL2, the Indy's and Indigo2's audio chip, and the HPC3 PBUS channel behind it: bring-up, clock generators, a looping playback ring and the buffer queue a wave driver feeds it, host-tested"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

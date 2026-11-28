@@ -1,0 +1,16 @@
+[package]
+name = "ia64-hello-efi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Prints a line at the EFI shell: the IA-64 Rust toolchain spike"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 2
+panic = "abort"
+
+[workspace]

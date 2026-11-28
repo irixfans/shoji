@@ -1,0 +1,18 @@
+[package]
+name = "hal2-drv"
+version = "0.0.0"
+edition = "2021"
+description = "hal2.sys: NT 4.0 wave-out driver for the Indy's and Indigo2's HAL2 audio chip"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+# the 4-byte frames of Linux and NetBSD instead of the 32-bit sample words the shipped IRIX driver's configuration implies
+packed = []
+
+[dependencies]
+hal2 = { path = "../../crates/hal2" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

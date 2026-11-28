@@ -50,4 +50,4 @@ sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 [[counter]]
 re = 'gdi \w+ bus_writes=(\d+)'
 count = 4
-sum_max = 420000
+sum_max = 10500

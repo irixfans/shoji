@@ -4,7 +4,8 @@
 # unless set. KITS names the ones to unpack (default all; nt4 is the media's MIPS directory).
 # The MIPS builds need ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4. The x86 HAL checks (vixnt) need
 # wdk71 ddk03 xpsp3 w2ksp4 xp64sp2: the WDK 7.1 and Server 2003 SP1 DDK import libraries, and the
-# stock HAL and kernels from the XP SP3, Windows 2000 SP4 and XP x64 SP2 media.
+# stock HAL and kernels from the XP SP3, Windows 2000 SP4 and XP x64 SP2 media. The IA-64 driver spike
+# needs wdk71ia64: the WDK 7.1's IA-64 linker and import libraries.
 set -eu
 M=/mirror
 W=${W:-/w}
@@ -60,6 +61,23 @@ if want wdk71; then
       cablib wdk71.t/wnetlibs_x64fre_cab001.cab $l wdk71/amd64
     done
     rm -rf wdk71.t
+  fi
+fi
+# the WDK 7.1's x86-hosted IA-64 compiler and linker (the buildtools cab's members 25 to 44)
+if want wdk71ia64; then
+  iso=$M/archive.org/download/grmwdk-en-7600-1/GRMWDK_EN_7600_1.ISO
+  if have "$iso" wdk71ia64; then
+    mkdir -p wdk71ia64.t/b wdk71ia64/1033
+    7z e -y -owdk71ia64.t "$iso" WDK/buildtools_x86fre_cab001.cab WDK/wnetlibs_ia64fre_cab001.cab >/dev/null
+    cabextract -q -d wdk71ia64.t/b wdk71ia64.t/buildtools_x86fre_cab001.cab 2>/dev/null || true
+    for f in wdk71ia64.t/b/_*_000[234][0-9]; do
+      n=${f##*/_}; k=${n##*_}; n=${n%_*}
+      if [ "${k#000}" -ge 25 ] && [ "${k#000}" -le 44 ]; then cp "$f" "wdk71ia64/$n"; fi
+    done
+    mv wdk71ia64/clui.dll wdk71ia64/linkui.dll wdk71ia64/1033/
+    cablib wdk71ia64.t/wnetlibs_ia64fre_cab001.cab ntoskrnl.lib wdk71ia64
+    cablib wdk71ia64.t/wnetlibs_ia64fre_cab001.cab hal.lib wdk71ia64
+    rm -rf wdk71ia64.t
   fi
 fi
 if want ddk03; then

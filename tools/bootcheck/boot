@@ -14,6 +14,8 @@
 #          origin300-prom-desktop (the Origin 300's desktop, typed on USB as origin300-usb, reached through SGI's stock IP35 PROM 6.210 and the chain loader)
 #          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's VGA in head E, the keyboard on the IOC3's PS/2 port;
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
+#          origin350-prom-stage, origin350-prom-boot (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
+#          with our HAL on the PIC, ql12160.sys and originfb.sys on QEMU's VGA, to the Begin Logon screen; needs QEMU an earlier change, and INSTALLED for the boot check)
 #          origin300-desktop (the same on two processors with a Cad Duo, an IOC3 card, in head E's option slot 2: its PS/2 ports
 #          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and an earlier change, the Cad Duo change stacked on it)
 #          indy-gdi-scene (the Indy under our display driver DLL, newport.dll, in framebuf.dll's place: gdiscene.exe draws a fixed GDI scene after
@@ -44,6 +46,8 @@
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
 #          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
 #          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else STAGE=ntarc)
+#          indy-audio (the Indy with hal2.sys: mplay32 plays a known 48 kHz stereo WAV from D: through winmm and mmdrv.dll, iris records the frames HAL2's codec
+#          reads (IRIS_AUDIO_DUMP), and the capture must equal the source frame for frame; needs BUILD/drivers/hal2.sys and an iris with the dump)
 #          o2-net (the O2 with macenet.sys in place of the Jazz adapter's driver, on a tap device in a private network namespace:
 #          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; STAGE=ntarc only)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
@@ -164,9 +168,10 @@ if [ $check = o2-setup ]; then
   exit
 fi
 
-if [ $check = origin350-prom-stage ]; then
-  # The Origin 350 through the stock PROM and the chain loader as far as the stage's console: install and commit as the Origin 300's
-  # check does, then the little-endian stage prints on the IOC4 and stops at "nothing to boot" (no NT disk yet).
+case $check in origin350-prom-stage|origin350-prom-boot)
+  # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
+  # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
+  # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen.
   : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
   init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
   rm -rf "$out/stores"
@@ -181,13 +186,27 @@ if [ $check = origin350-prom-stage ]; then
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   rm -f "$out/serial.log"
   boot="dksc(0,2,8)shim"
-  DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=origin350,topology=origin350-ip53,nodes=1 DEVARC_SMP=4 DEVARC_MEM=2G DEVARC_STOP_AFTER=1 \
-  DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:nothing to boot" \
-  DEVARC_QEMU_ARGS="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
+  last="nothing to boot" nt_disk="" stop=1 shots="" shotargs=""
+  if [ $check = origin350-prom-boot ]; then
+    hal=${2:-$BUILD/hals/ip35.dll}
+    [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
+    cp "$hal" "$out/hal.dll"; cp "$BUILD/drivers/ql12160.sys" "$BUILD/drivers/originfb.sys" "$out/"
+    ctr env MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=Ncr53c9x Serial" \
+      sh /src/origint/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
+      || { tail -20 "$out/disk-build.log"; exit 1; }
+    last="executing"
+    # QEMU's VGA is a bench display in head 0's free device 2, where the IO9's second connector is (inferred)
+    nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device VGA,bus=pic-pic-head-0.0,addr=2,romfile=,vgamem_mb=1"
+    shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm" shotargs="--shot logon=$out/logon.ppm" stop=2
+  fi
+  DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=origin350,topology=origin350-ip53,nodes=1 DEVARC_SMP=4 DEVARC_MEM=2G DEVARC_STOP_AFTER=$stop DEVARC_SHOTS=$shots \
+  DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:$last" \
+  DEVARC_QEMU_ARGS="$nt_disk -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-1200} R16000
-  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
-  exit
-fi
+  # shellcheck disable=SC2086
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
+  exit ;;
+esac
 
 # the Origin 2000's display: a RAD4-KM in the PCI carrier in XIO slot 2 (PsiTech's own Origin 2000 card; ruling 7 and 8)
 o2k_rad4km="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
@@ -230,7 +249,7 @@ origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-
 fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
   qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -rtc base=2026-11-25T11:30:00,clock=vm" ;;
-indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene) port=windy features=",newport" ;;
+indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene|indy-audio) port=windy features=",newport" ;;
 o2-ntdll) port=windo2 ;;
 o2-desktop) port=windo2 ;;
 o2-prom-desktop) port=windo2 ;;
@@ -415,6 +434,12 @@ else
   if [ $check = indy-restart ]; then
     cp "$BUILD/tests/autochk.exe" "$out/"
     disk_env+=(AUTOCHK=/o/autochk.exe)
+  fi
+  if [ $check = indy-audio ]; then
+    # hal2.sys is a system-start service; the signal is on D: for mplay32
+    cp "$BUILD/drivers/hal2.sys" "$out/"
+    "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
+    disk_env+=(AUDIO_SYS=/o/hal2.sys AUDIO_SVC=hal2 PUT_FILES=/o/tone.wav)
   fi
   if [ $check = indy-gl-scene ]; then
     # the ICD sits beside the program on D:, where LoadLibrary looks first
@@ -654,10 +679,23 @@ else
     DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png|key ctrl|gate $(gate cursor1) $secs|shot $out/cursor1.png|key ctrl|gate $(gate cursor2) $secs|shot $out/cursor2.png|key ctrl"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot scene=$out/scene.png --shot cursor1=$out/cursor1.png --shot cursor2=$out/cursor2.png"
   fi
+  if [ $check = indy-audio ]; then
+    # NT's logon sound holds the device for ten seconds, so mplay32 starts from the Run box after the desktop (`ps2 type` has no backslash)
+    secs=${SECS:-900}
+    keys="$keys;ps2 esc;wait 3;ps2 esc;wait 3;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 5;ps2 type r;wait 5;ps2 type mplay32 /play /close d:/tone.wav;wait 2;ps2 enter;wait 60"
+    rm -f "$out/audio.dump"
+    export DEVARC_AUDIO=$out/audio.dump
+  fi
   [ $check != indy-restart ] || shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png"
   proof_stage
   DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
     sh "$repo/windy/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
+  if [ $check = indy-audio ]; then
+    # the verdict is kept for after `verify`, which prints the console and screen results too
+    audio_rc=0
+    "$here/bootcheck" audio-dump "$here/checks/$toml.toml" "$out/audio.dump" >"$out/audio.txt" || audio_rc=1
+    cat "$out/audio.txt"
+  fi
 fi
 # shellcheck disable=SC2086
 "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs

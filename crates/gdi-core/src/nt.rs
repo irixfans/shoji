@@ -377,8 +377,10 @@ pub unsafe fn enable_surface<D: Driver>(dhpdev: d::DHPDEV) -> d::HSURF {
         24 => d::BMF_24BPP,
         _ => d::BMF_32BPP,
     };
+    let Some(mut chip) = D::open(p.hdriver) else { return null_mut() };
     // the engine's own cached bitmap is what GDI really draws on; the device surface only routes calls to the hooks
-    p.mirror = d::EngCreateBitmap(sizl, 0, fmt, d::BMF_TOPDOWN, null_mut()) as d::HSURF;
+    let (bits, pitch) = chip.mirror_bits(p.cx, p.cy, p.bpp / 8).map_or((null_mut(), 0), |(b, w)| (b as *mut c_void, w as i32));
+    p.mirror = d::EngCreateBitmap(sizl, pitch, fmt, d::BMF_TOPDOWN, bits) as d::HSURF;
     if p.mirror.is_null() {
         return null_mut();
     }
@@ -389,7 +391,6 @@ pub unsafe fn enable_surface<D: Driver>(dhpdev: d::DHPDEV) -> d::HSURF {
     let ms = &*p.pso_mirror;
     // the engine does not promise cleared memory, and the screen starts black
     core::ptr::write_bytes(ms.pvBits as *mut u8, 0, ms.cjBits as usize);
-    let Some(chip) = D::open(p.hdriver) else { return null_mut() };
     let mirror = Mirror::new(ms.pvScan0 as *const u8, ms.lDelta as isize, p.cx as i32, p.cy as i32, p.bpp / 8);
     p.plat = MaybeUninit::new(Platform::new(chip, mirror));
     p.up = true;

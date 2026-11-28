@@ -25,6 +25,11 @@ impl Mirror {
         self.bytes_per_pixel
     }
 
+    /// Bytes from one row to the next.
+    pub fn stride(&self) -> isize {
+        self.stride
+    }
+
     /// The same span, to be written: the mirror is the DLL's own bitmap, which GDI draws into through the engine.
     pub fn row_mut(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u8] {
         assert!(y >= 0 && y < self.height && x0 >= 0 && x0 <= x1 && x1 <= self.width);
@@ -64,6 +69,10 @@ pub struct Pointer {
 /// What one head does. Everything but `push` is optional: a head that returns false for a call has drawn nothing
 /// it can vouch for, and the platform pushes the mirror's pixels instead.
 pub trait Chip {
+    /// Memory for the mirror when the chip can read it by DMA: its address and the row pitch in bytes. None: the platform's own.
+    fn mirror_bits(&mut self, _width: u32, _height: u32, _bytes_per_pixel: u32) -> Option<(*mut u8, usize)> {
+        None
+    }
     /// Writes the mirror's pixels of `r`, which lies inside the screen, to the screen. Always works.
     fn push(&mut self, m: &Mirror, r: Rect);
     /// Fills `r` with the pixel value `color`.

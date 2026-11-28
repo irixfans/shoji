@@ -1,0 +1,18 @@
+Slice 2: from reset to the console text "Re-Initializing PDS" (the third console line), on QEMU's octane, the stock IP30 PROM 4.17. It contains slice 1.
+
+Inputs
+  PROM image      IP30prom.bin from the IRIX 6.5.30 media, 879,312 bytes, sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
+  QEMU            sgi-origami 26d07c743ec, build-fast
+  Launcher         main 1021a44fc9e with an earlier change's head merged and the folds patch (docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)
+                  applied (commit 2ab3e262e1f of a private worktree, not landed)
+  Machine         octane, one processor, --icount 3, --rtc vm,base=2026-01-01T00:00:00, --emu-id 42, fresh NVRAM and clock files
+  Trace           dev ram, dev tb, dev foldcache, dev timer 0xff20000 (HEART's counter), limit 60,000,000 records (s2.env)
+  Stop text       'Re-Initializing PDS' on the IOC3's UART 0 transmit register (physical 0x1f620178). The console shows "NVRAM checksum is
+                  incorrect: reinitializing.", "WARNING: Bad/Uninitialized Flash Persistant Data Storage Header" and "         Re-Initializing PDS".
+                  Past it the stock run prints nothing in 3,000,000,000 instructions (measured in the notebook), so the slice ends at the last
+                  console byte and the next slice needs a stop that is not console text.
+
+Stock capture
+  stock-a         16,954,826 lines, 42,463,254 instructions, trace sha256 7a96ff72..., 272,854 normalised requests, 144 console bytes.
+  executed        2,132 block starts in 222 functions, 62,260 bytes of the 501,788 bytes of code (executed.d/s2.txt); slice 1's 193 functions and 29 more.
+                  The 29 are 5,748 bytes, 28 to 648 bytes each (specs/spec-ip30prom-j.md).

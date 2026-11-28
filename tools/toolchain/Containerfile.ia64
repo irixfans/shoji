@@ -1,0 +1,7 @@
+# The IA-64 toolchain: GCC and libgccjit for ia64-linux-gnu, rustc_codegen_gcc on top, and gnu-efi's
+# IA-64 start-up files, layered on the toolchain image so Wine stays for the WDK's IA-64 linker.
+# Build it with `tools/build ia64-image`; install-ia64.sh does the work.
+ARG TOOLCHAIN=localhost/shoji-toolchain
+FROM $TOOLCHAIN
+COPY install-ia64.sh /opt/shoji/install-ia64.sh
+RUN sh /opt/shoji/install-ia64.sh

@@ -1,5 +1,5 @@
 name = "o2-setup"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL, stock aic78xx.sys, crime.sys under the frame-buffer entry's name (beside the CD's framebuf.dll, which cannot draw without crime.dll: not run since the rename) and macekbd.sys under i8042prt.sys's, copies the files and writes the boot variables to the flash environment; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and the desktop at 1024 x 768 on the GBE; then the proof stage opens System Properties and Windows NT Diagnostics."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL, stock aic78xx.sys, crime.sys under the frame-buffer entry's name (the CD's framebuf.dll draws into the shadow crime.sys maps for it) and macekbd.sys under i8042prt.sys's, copies the files and writes the boot variables to the flash environment; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and the desktop at 1024 x 768 on the GBE; then the proof stage opens System Properties and Windows NT Diagnostics."""
 run = "STAGE=ntarc tools/bootcheck/boot o2-setup"
 # QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
 # env write without it (STOP 0x2E at the flash). The CRIME cold reset is done by devarc/run-qemu.py until QEMU #2416 makes the model do it.
@@ -43,11 +43,11 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 [[marker]]
 re = 'macekbd: ready'
 
-# the end of GUI mode: its closing dialog, before the key that restarts the computer
+# the end of GUI mode: the Restart Computer button of its closing dialog (Setup's GUI runs at 640 x 480, the first mode crime.sys offers)
 [[screen]]
 shot = "install-done"
-crop = [330, 286, 364, 90]
-sha256 = "62bb1412e931298c08bc978a6fade692b3566fb071ca68afa1c57ecef2c6e3f5"
+crop = [270, 262, 100, 64]
+sha256 = "4451d07195278e690d731dcbc4accffb630a5f1f29857bb4422786b3302e4306"
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]

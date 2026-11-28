@@ -5,9 +5,12 @@
 #            x86 kits and media are there, else prints "skipped: kits missing" and passes)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Two more commands build the
-# images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
-# NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Three more commands build the
+# images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
+# NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC and rustc_codegen_gcc on it; about
+# 30 minutes). The IA-64 spike steps run in that image, built on first use, and are in no group:
+# `ia64-efi` builds the Rust hello EFI application and its disk, `ia64-drv` the Rust kernel driver (needs
+# the wdk71ia64 kit from NT_KITS, else it skips). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
 # by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
@@ -20,6 +23,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86"
 IMAGES="hals drivers spike"
+IA64="ia64-efi ia64-drv"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 # the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
 KITS_X86="wdk71 ddk03 xpsp3 w2ksp4 xp64sp2"
@@ -40,7 +44,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#steps[@]} -gt 0 ] || steps=($CHECK $IMAGES)
 for s in "${steps[@]}"; do
-  case " $CHECK $IMAGES image kits-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
+  case " $CHECK $IMAGES $IA64 image kits-image ia64-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
 done
 
 needs_kits() { case " $IMAGES " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -247,6 +251,21 @@ in_spike() {
   sh /w/spike/build-rust.sh
 }
 
+# the IA-64 Rust spike: an EFI application, and a kernel driver linked by the WDK's IA-64 LINK
+in_ia64_efi() {
+  sh /src/tools/toolchain/ia64/build.sh efi /w/out/ia64-efi
+}
+
+in_ia64_drv() {
+  if [ -d /mirror ]; then
+    [ -d /w/kits/wdk71ia64 ] || KITS=wdk71ia64 sh /src/tools/toolchain/extract.sh
+  elif [ -d /opt/nt/kits/wdk71ia64 ]; then
+    mkdir -p /w/kits && ln -sfn /opt/nt/kits/wdk71ia64 /w/kits/wdk71ia64
+  fi
+  [ -d /w/kits/wdk71ia64 ] || { echo "skipped: kits missing (wdk71ia64)"; return 0; }
+  KITS=/w/kits sh /src/tools/toolchain/ia64/build.sh drv /w/out/ia64-drv
+}
+
 failed=()
 run_steps() {
   for s in "$@"; do
@@ -275,7 +294,13 @@ fi
 engine=${CONTAINER_ENGINE:-podman}
 toolchain=${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}
 kits_image=${SHOJI_KITS_IMAGE:-localhost/shoji-kits}
+ia64_image=${SHOJI_IA64_IMAGE:-localhost/shoji-ia64}
 build_toolchain() { "$engine" build --memory 8g -t "$toolchain" -f "$here/Containerfile" "$here"; }
+build_ia64() {
+  "$engine" image exists "$toolchain" || build_toolchain || return 1
+  "$engine" build --memory 16g --build-arg TOOLCHAIN="$toolchain" -t "$ia64_image" \
+    -f "$here/Containerfile.ia64" "$here"
+}
 die() { echo "build-all: $*" >&2; exit 1; }
 
 [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/shoji-build.XXXXXX")
@@ -292,6 +317,7 @@ for s in "${steps[@]}"; do
     build_toolchain || die "image build failed"
     "$engine" build --memory 8g -v "$NT_KITS":/mirror:ro --build-arg TOOLCHAIN="$toolchain" \
       -t "$kits_image" -f "$here/Containerfile.kits" "$here" || die "kits image build failed" ;;
+  ia64-image) build_ia64 || die "ia64 image build failed" ;;
   *) todo+=("$s") ;;
   esac
 done
@@ -299,7 +325,10 @@ done
 "$engine" image exists "$toolchain" || build_toolchain || die "image build failed"
 
 for s in "${todo[@]}"; do
-  if ! needs_kits "$s"; then img=$toolchain
+  if [ "${s#ia64-}" != "$s" ]; then
+    "$engine" image exists "$ia64_image" || build_ia64 || { echo "-- $s FAILED: no ia64 image"; failed+=("$s"); continue; }
+    img=$ia64_image
+  elif ! needs_kits "$s"; then img=$toolchain
   elif [ -n "${NT_KITS:-}" ]; then img=$toolchain
   else
     "$engine" image exists "$kits_image" || { echo "-- $s FAILED: no kits (set NT_KITS or build the kits image)"; failed+=("$s"); continue; }

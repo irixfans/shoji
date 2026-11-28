@@ -26,7 +26,7 @@ wine $LINKDIR/LINK32.EXE -out:crime.sys -machine:mips -subsystem:native,4.00 -ba
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none crime-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
 # the engine's tile table and the tile list are doubleword stores
 python3 -I $S/tools/toolchain/check-videoport.py crime.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortStallExecution \
-  --allow ntoskrnl.exe:MmAllocateContiguousMemory,MmGetPhysicalAddress,IoAllocateMdl,MmBuildMdlForNonPagedPool,KeFlushIoBuffers \
+  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortStallExecution,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
+  --allow ntoskrnl.exe:MmAllocateContiguousMemory,MmGetPhysicalAddress,IoAllocateMdl,IoFreeMdl,MmBuildMdlForNonPagedPool,KeFlushIoBuffers,ExAllocatePool,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
   --allow hal.dll:HalDisplayString \
   --require VideoPortInitialize,VideoPortGetDeviceData,VideoPortGetDeviceBase,MmAllocateContiguousMemory

@@ -18,7 +18,7 @@ after the start instead, and two of them are the script's own: `wait N` sleeps N
 `shot FILE` saves the screen (with DEVARC_SHOT set), so a guest with no serial output can be
 driven by the clock. DEVARC_DISK names a raw disk
 attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, and DEVARC_CDROM an ISO at id 4.
-DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
+DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
@@ -37,14 +37,17 @@ import time
 
 CONFIG = """prom_patch = "{patch}"
 headless = {headless}
-{ci}no_audio = true
-banks = [128, 128, 128, 64]
+{ci}{noaudio}banks = [128, 128, 128, 64]
 serial_socket_b = "{sock}"
 serial_log = "{log}"
 [scsi.1]
 path = "{vh}"
 cdrom = false
 {extra}"""
+
+AUDIO = """[audio]
+host = "null"
+"""
 
 CI = """ci = true
 ci_socket = "{sock}"
@@ -123,10 +126,18 @@ def main():
         extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
         if os.environ.get("DEVARC_CDROM"):
             extra += CDROM.format(iso=os.path.abspath(os.environ["DEVARC_CDROM"]))
+        # DEVARC_AUDIO=FILE: HAL2 runs, with no host sound, and iris records the frames its codec reads into FILE
+        # (IRIS_AUDIO_DUMP: records of rate, count and s16 pairs, before any conversion)
+        audio = os.environ.get("DEVARC_AUDIO")
+        if audio:
+            extra += AUDIO
         shot = os.environ.get("DEVARC_SHOT")
         ci = CI.format(sock=f"{d}/ci") if shot else ""
-        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot else "true", ci=ci))
+        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot else "true", ci=ci,
+                                       noaudio="" if audio else "no_audio = true\n"))
         env = dict(os.environ)
+        if audio:
+            env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
         mport = 18000 + os.getpid() % 1000
         p = subprocess.Popen([iris, "--config", cfg, "--machine", "indy_ip24", "--clock-fixed-mhz", "75",
                               "--monitor-port", str(mport)],
