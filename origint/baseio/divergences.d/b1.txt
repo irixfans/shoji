@@ -1,0 +1,5 @@
+# Slice 1 of the base I/O PROM rebuild. Format: tools/compare/SPEC.md.
+# printf saves its argument registers in a frame, a4 to a7 among them. The CPU PROM enters the monitor with r10 (a6) holding the
+# running CRC-32 of the image it has just inflated, so that one saved word follows the image's bytes: 0xe63846da for SGI's, which
+# is its CRC-32, and the same image repacked as gzip -9 gives the same word (prom notebook, 2026-11-27).
+ramstk 0x7d424 0x7d428 0x1ca0000 0x1cb0000 printf saves a6, the inflater's CRC-32 of the image

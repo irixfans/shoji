@@ -4,7 +4,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::bootblock::{apply_template, encode_le_words, template_present, Entries, Lane, TemplateError};
+use crate::bootblock::{apply_template, encode_stub, template_present, Entries, Lane, TemplateError};
 use crate::driver::{self, Bus, Error as FlashError, Part};
 use crate::image;
 
@@ -42,8 +42,8 @@ pub const IP27: Layout = Layout {
     code_sectors: 14,
     stock_entry: 0x800,
     stub_at: 0xd_de00,
-    saved_at: 0xd_df00,
-    lane: Lane::Bytes,
+    saved_at: 0xd_df80,
+    lane: Lane::Either,
     probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]),
 };
 
@@ -137,7 +137,7 @@ pub fn payload_sum<B: Bus>(b: &mut B, l: &Layout) -> Result<u8> {
 
 /// The stub's words, encoded for the lane the board reads, padded to a doubleword.
 pub fn stub_bytes(l: &Layout, words: &[u32]) -> Vec<u8> {
-    encode_le_words(words, l.lane)
+    encode_stub(words, l.lane, l.stock_entry)
 }
 
 /// Step 1. Programs `stub` at `stub_at` and `saved` (empty when the layer's data stays in RAM) at

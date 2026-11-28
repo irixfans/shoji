@@ -42,6 +42,8 @@
 #          o2-prom-desktop (the O2's primary check: the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its
 #          image, on the R5000 module, little-endian from power-on as a module variant: no separate ARC stage; needs PROM_UNPACK)
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
+#          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
+#          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else STAGE=ntarc)
 #          o2-net (the O2 with macenet.sys in place of the Jazz adapter's driver, on a tap device in a private network namespace:
 #          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; STAGE=ntarc only)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
@@ -233,6 +235,7 @@ o2-ntdll) port=windo2 ;;
 o2-desktop) port=windo2 ;;
 o2-prom-desktop) port=windo2 ;;
 o2-net) port=windo2 ;;
+o2-audio) port=windo2 ;;
 o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) port=windo2 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
@@ -247,6 +250,8 @@ stage=${STAGE:-devarc}
 [ $port = ip35 ] || [ $port = ip30 ] && stage=ntarc
 case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
 [ $check = o2-prom-desktop ] && stage=prom
+[ $check = o2-audio ] && [ -n "${PROM_UNPACK:-}" ] && stage=prom
+if [ $check = o2-audio ] && [ $stage = devarc ]; then echo "boot: o2-audio runs from the PROM (PROM_UNPACK) or under STAGE=ntarc" >&2; exit 2; fi
 case $check in o2-desktop|o2-net|o2-gdi-scene-*|origin2000-desktop|origin2000-mp2-desktop) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
 if [ $stage = prom ]; then
   # the O2 PROM rebuilt little-endian, with the NT ARC layer as a segment of its image (nt-arc build option);
@@ -310,7 +315,7 @@ elif [ $stage = chain ]; then
   fi
   mkdir -p "$out/devarc"
 elif [ $stage = ntarc ]; then
-  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net|o2-gdi-scene-*) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
+  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net|o2-audio|o2-gdi-scene-*) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
   nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; esac
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh $board /o/ntarc >"$out/ntarc-build.log" 2>&1 \
     || { tail -20 "$out/ntarc-build.log"; exit 1; }
@@ -379,7 +384,7 @@ elif [ $port = origint ]; then
   fi
 elif [ $port = windo2 ]; then
   disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
-  case $check in o2-desktop|o2-net|o2-prom-desktop|o2-gdi-scene-*)
+  case $check in o2-desktop|o2-net|o2-audio|o2-prom-desktop|o2-gdi-scene-*)
     # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off. crime.sys sets the
     # mode and crime.dll, our display driver, draws (the scene checks run 1280 x 1024 at 8, 16 and 32 bits, the others 1024 x 768 at 8)
     mode="1024 768 8 60"; case $check in o2-gdi-scene-*) mode="1280 1024 ${check##*-} 60" ;; esac
@@ -393,6 +398,12 @@ elif [ $port = windo2 ]; then
     # macenet.sys takes the Jazz adapter driver's place on the internal bus (BusType 0) and the station address comes from the registry
     disk_env+=(NET_SYS=/o/macenet.sys NET_MAC=080069e10020 NET_BUSTYPE=0)
     cp "$BUILD/drivers/macenet.sys" "$out/"
+  fi
+  if [ $check = o2-audio ]; then
+    # maceaud.sys is a system-start service; the signal is on D: for mplay32
+    disk_env+=(AUDIO_SYS=/o/maceaud.sys PUT_FILES=/o/tone.wav)
+    cp "$BUILD/drivers/maceaud.sys" "$out/"
+    "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
   fi
   ctr sh -c "cd /tmp && 7z e -y $iso MIPS/AIC78XX.SYS >/dev/null && cp AIC78XX.SYS /o/AIC78XX.SYS"
 else
@@ -440,6 +451,21 @@ if [ $port = windo2 ]; then
     LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 10\.77\.0\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
     "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
+  elif [ $check = o2-audio ]; then
+    # QEMU's wav backend on the MACE (the machine sets no audiodev) at the codec's 48 kHz; quit by the monitor closes the file with its sizes.
+    # -icount ties the codec's clock to the guest: on a loaded host the 10 ms ring runs dry between the interrupt and the DPC.
+    secs=${SECS:-1500}
+    rm -f "$out/audio.wav"
+    flash=$out/devarc/flash-o2.bin
+    [ $stage != prom ] || flash=$out/prom.bin
+    DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-audio.script" "$out" "$here/checks/$toml.toml") \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2 -global sgi-mace.audiodev=snd0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
+      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+    # the verdict is kept for after `verify`, which prints the console and screen results too
+    audio_rc=0
+    "$here/bootcheck" audio "$here/checks/$toml.toml" "$out/audio.wav" >"$out/audio.txt" || audio_rc=1
+    cat "$out/audio.txt"
   else
   case $check in o2-desktop|o2-prom-desktop|o2-gdi-scene-*)
     # each step waits for the screen it needs (see the Origin checks below); SECS only caps the run
@@ -639,3 +665,4 @@ if [ -n "${TLB_TRACE:-}" ] && [ $port = origint ]; then
   wait
   "$here/bootcheck" tlb "$out/tlb-low.log" --wired "${TLB_WIRED:-$wired}" --user-device "$out/tlb-user-device.log"
 fi
+[ "${audio_rc:-0}" = 0 ] || exit 1

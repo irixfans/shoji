@@ -241,12 +241,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "mace-audio"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mmio",
+]
+
+[[package]]
 name = "mace-eth"
 version = "0.0.0"
 dependencies = [
  "crime",
  "mmio",
  "ndis-eth",
+]
+
+[[package]]
+name = "maceaud"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mace-audio",
+ "mmio",
+ "nt-mem",
+ "ntglue",
 ]
 
 [[package]]

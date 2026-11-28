@@ -1,0 +1,24 @@
+[package]
+name = "io6prom"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rebuild of SGI's IP27 base I/O PROM monitor, a function at a time, placed where SGI's functions sit"
+
+# Its own workspace, like ../prom: it builds for the PROM target only.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "io6prom"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false

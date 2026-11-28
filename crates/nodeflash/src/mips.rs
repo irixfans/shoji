@@ -32,7 +32,7 @@ impl Machine {
     pub fn new(flash: Vec<u8>, little: bool, lane: Lane) -> Self {
         let mut me = Self::raw(flash, little, lane);
         // the boot block and the stub are what runs; the stock reset code is outside them
-        me.code = vec![(0, 0x28), (0xd_de00, 0xd_df00)];
+        me.code = vec![(0, 0x28), (0xd_de00, 0xd_df80)];
         me
     }
 

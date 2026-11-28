@@ -119,7 +119,7 @@ Slice 3 (to `Discovering local IO`, 335 executed functions) and slice 4 (to the 
 sequence at `0x514c4` that runs through all of slice 5 (`pk_y`, 8,660 bytes: the file used to list it as two functions, `0x514c4` and `0x5289c`, but the second
 is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 376 executed functions) has 375 rebuilt and 1 left (`0x4bccc`). The start-up routine `0x4def0` and its out-of-line tail `0x4e640` are one function, as `0x514c4` and `0x5289c` were.
 Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust. After that line the base I/O PROM,
-a separate image the CPU PROM loads and runs, prints the menu.
+a separate image the CPU PROM loads and runs, prints the menu; its rebuild is [origint/baseio](../baseio/README.md).
 `ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list follows slice 6.
 Free flash is nearly spent. `ovf_layout.py` places 60,356 bytes of overflow after the copy in 70,728 free bytes below the copy's end, and the 9,764 left are in holes of 472 bytes at most.
 A function too big for any hole goes in pieces: a main piece in its own range and helpers (`.text.ovf.fn_<offset>.<word>`) of at most 472 bytes. `0x4d8a8` is built that way, a main piece of 1,104 bytes and a helper of 168, and `0x4def0` has two helpers of 32 and 144 beside its 2,440-byte main piece

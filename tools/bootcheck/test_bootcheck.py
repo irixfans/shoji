@@ -1,4 +1,5 @@
 import hashlib
+import math
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -354,3 +355,84 @@ class TlbTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AudioTest(unittest.TestCase):
+    A = dict(rate=48000, left_hz=1000, right_hz=2000, seconds=0.25, lead=240, click=8, amplitude=16384, margin=100,
+             gain=[0.97, 1.02], offset=[-0.1, 0.1], residual_max=1e-3, tone_share=0.999, length=[-1.5, 2.5])
+
+    def wav(self, left, right):
+        return bc.wav_bytes(left, right, self.A["rate"])
+
+    def late(self, x, p):
+        """What a converter that interpolates linearly p of a frame late plays."""
+        return [round((1 - p) * x[i] + p * x[i - 1]) if i else x[0] for i in range(len(x))]
+
+    def test_the_reference_has_the_click_then_each_channels_tone(self):
+        l, r = bc.audio_reference(self.A)
+        self.assertEqual(len(l), 12000)
+        self.assertEqual(l[240:248], [32767] * 8)
+        self.assertEqual(l[248], 0)
+        self.assertEqual(l[248 + 12], 16384)  # a quarter of 1 kHz's 48 frames
+        self.assertEqual(r[248 + 6], 16384)   # a quarter of 2 kHz's 24 frames
+
+    def test_the_source_played_late_and_trailed_by_silence_passes(self):
+        l, r = bc.audio_reference(self.A)
+        cap = self.wav([0] * 700 + l + [0] * 90, [0] * 700 + r + [0] * 90)
+        problems, report = bc.audio_problems(self.A, cap)
+        self.assertEqual(problems, [])
+        self.assertIn("click starts at frame 940.000", report[1])
+
+    def test_a_converter_a_quarter_frame_late_passes_and_the_click_says_how_late(self):
+        l, r = bc.audio_reference(self.A)
+        cap = self.wav([0] * 700 + self.late(l, 0.25) + [0] * 90, [0] * 700 + self.late(r, 0.25) + [0] * 90)
+        problems, report = bc.audio_problems(self.A, cap)
+        self.assertEqual(problems, [])
+        self.assertIn("frame 940.", report[1])
+
+    def test_a_tone_two_frames_after_where_the_click_puts_it_fails(self):
+        l, r = bc.audio_reference(self.A)
+        problems, _ = bc.audio_problems(self.A, self.wav(l[:248] + [0, 0] + l[248:], r[:248] + [0, 0] + r[248:]))
+        self.assertTrue(any("left tone is +2.000 frames" in p for p in problems), problems)
+
+    def test_a_loud_chime_before_the_click_is_not_the_click(self):
+        l, r = bc.audio_reference(self.A)
+        chime = [round(32767 * math.sin(i * 0.05)) for i in range(5000)]
+        cap = self.wav(chime + [0] * 500 + l, chime + [0] * 500 + r)
+        problems, report = bc.audio_problems(self.A, cap)
+        self.assertEqual(problems, [])
+        self.assertIn("click starts at frame 5740.000", report[1])
+
+    def test_a_halved_capture_has_half_the_gain_and_fails(self):
+        l, r = bc.audio_reference(self.A)
+        half = lambda x: x[:248] + [v // 2 for v in x[248:]]
+        problems, _ = bc.audio_problems(self.A, self.wav(half(l), half(r)))
+        self.assertTrue(any("gain 0.50" in p for p in problems), problems)
+
+    def test_a_clipped_capture_fails_the_residual(self):
+        l, r = bc.audio_reference(self.A)
+        clip = lambda x: [max(-12000, min(12000, v)) if abs(v) < 20000 else v for v in x]
+        problems, _ = bc.audio_problems(self.A, self.wav(clip(l), clip(r)))
+        self.assertTrue(any("residual" in p for p in problems), problems)
+
+    def test_swapped_channels_fail_the_tone_check(self):
+        l, r = bc.audio_reference(self.A)
+        problems, _ = bc.audio_problems(self.A, self.wav(r, l))
+        self.assertTrue(any("left carries 1000 Hz" in p for p in problems), problems)
+
+    def test_a_capture_cut_short_fails_and_one_frame_short_passes(self):
+        l, r = bc.audio_reference(self.A)
+        problems, _ = bc.audio_problems(self.A, self.wav(l[:-1], r[:-1]))
+        self.assertEqual(problems, [])
+        problems, _ = bc.audio_problems(self.A, self.wav(l[:-100], r[:-100]))
+        self.assertTrue(any("last frame" in p for p in problems), problems)
+
+    def test_a_header_with_zero_sizes_reads_to_the_end_of_the_file(self):
+        l, r = bc.audio_reference(self.A)
+        w = bytearray(self.wav(l, r))
+        w[4:8] = b"\0\0\0\0"
+        w[40:44] = b"\0\0\0\0"
+        self.assertEqual(bc.audio_problems(self.A, bytes(w))[0], [])
+
+    def test_silence_has_no_click(self):
+        self.assertEqual(bc.audio_problems(self.A, self.wav([0] * 100, [0] * 100))[0], ["no click in the capture"])

@@ -275,6 +275,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mace-audio"
+version = "0.0.0"
+dependencies = [
+ "crime",
+ "mmio",
+]
+
+[[package]]
 name = "mace-eth"
 version = "0.0.0"
 dependencies = [

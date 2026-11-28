@@ -5,19 +5,20 @@
 #            x86 kits and media are there, else prints "skipped: kits missing" and passes)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Two more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Two more commands build the
 # images: `image` (the toolchain) and `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
 # by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
 # (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
-# for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, and IP30PROM_PAYLOAD
-# (promkit's image.bin of IP30prom.bin) for the ip30prom step.
+# for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, IP30PROM_PAYLOAD
+# (promkit's image.bin of IP30prom.bin) for the ip30prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that
+# `tools/pack/baseio.py extract` writes, for the io6prom step.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86"
+CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86"
 IMAGES="hals drivers spike"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 # the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
@@ -53,7 +54,7 @@ TC=/src/windo2/toolchain
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_ip27pack test_dualpack)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_ip27pack test_dualpack test_baseio)
   (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
@@ -112,6 +113,17 @@ in_ip27prom() {
   sh /src/origint/prom/unpack/build.sh /w/out/ip27unpack
   (cd /src/tools/pack && IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
+}
+
+# the IP27 base I/O PROM monitor rebuild: builds, and the differential scenarios run against SGI's monitor image when the user supplies it
+in_io6prom() {
+  export PYTHONDONTWRITEBYTECODE=1
+  sh /src/origint/baseio/build.sh /w/out/io6prom
+  if [ -n "${IO6PROM_PAYLOAD:-}" ]; then
+    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine io6 "$IO6PROM_PAYLOAD" /w/out/io6prom/io6prom.elf
+  else
+    echo "io6prom: IO6PROM_PAYLOAD not set, the differential scenarios skip"
+  fi
 }
 
 # the IP30 (Octane) PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it
@@ -295,6 +307,7 @@ for s in "${todo[@]}"; do
   fi
   mounts=${CTR_MOUNTS:-}
   [ -z "${IP27PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP27PROM_PAYLOAD:/ip27prom.bin:ro -e IP27PROM_PAYLOAD=/ip27prom.bin"
+  [ -z "${IO6PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IO6PROM_PAYLOAD:/io6prom.elf:ro -e IO6PROM_PAYLOAD=/io6prom.elf"
   [ -z "${IP30PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP30PROM_PAYLOAD:/ip30prom.bin:ro -e IP30PROM_PAYLOAD=/ip30prom.bin"
   [ -z "${IP35PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP35PROM_PAYLOAD:/ip35prom.bin:ro -e IP35PROM_PAYLOAD=/ip35prom.bin"
   [ -z "${IP24PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP24PROM_PAYLOAD:/ip24prom.bin:ro -e IP24PROM_PAYLOAD=/ip24prom.bin"

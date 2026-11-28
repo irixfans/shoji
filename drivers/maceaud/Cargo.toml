@@ -1,0 +1,15 @@
+[package]
+name = "maceaud"
+version = "0.0.0"
+edition = "2021"
+description = "maceaud.sys: NT 4.0 wave-out driver for the O2's MACE audio interface and its AD1843 codec"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+crime = { path = "../../crates/crime", features = ["nt"] }
+mace-audio = { path = "../../crates/mace-audio" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

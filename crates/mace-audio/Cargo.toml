@@ -1,0 +1,9 @@
+[package]
+name = "mace-audio"
+version = "0.0.0"
+edition = "2021"
+description = "The O2's MACE audio interface and the AD1843 codec behind it: codec bring-up, the playback ring and the buffer queue, host-tested"
+
+[dependencies]
+crime = { path = "../crime" }
+mmio = { path = "../mmio", default-features = false }

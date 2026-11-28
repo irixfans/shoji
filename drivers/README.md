@@ -21,6 +21,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `rad4` | `rad4.sys` | PsiTech RAD4 (Origin 200), 13 modes at 32 bits | VideoPort miniport |
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000; a Cad Duo card in the Origin 300's option slot, since the IO-8 has no PS/2 ports; takes the first IOC3 on bus 0 or 1 whose keyboard answers) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
+| `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out through `mmdrv.dll` ([README](maceaud/README.md)) | NT 4.0 wave device driver |
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |
@@ -33,6 +34,6 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 leaves port A to the HAL as the console and debugger port. It runs a loopback test of both rates when it loads, and `tools/bootcheck/boot origin200-serial`
 moves a pattern file over COM1 with NT's own `mode` and `copy`.
 
-Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
+Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `mace-audio`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
 against a recording backend; these crates hold only the NT glue. `origint/video` (`originfb.sys`, for QEMU's
 Bochs VGA card) stays with the Origin port as a test fixture: no SGI machine has that card.

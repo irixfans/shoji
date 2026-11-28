@@ -157,7 +157,7 @@ fn harmless(word: u32) -> bool {
 }
 
 /// The bytes the template puts at the head of the sector and where: for the byte reading two words
-/// at `0x8` (the stock `j` and `nop` at `0x0` stay), for the others the first ten words.
+/// at `0x8` (the stock `j` and `nop` at `0x0` stay), for the others a jump to the stub at `0x0`.
 pub fn template(sector0: &[u8], lane: Lane, e: Entries) -> Result<(usize, Vec<u8>), TemplateError> {
     let stub = j(KSEG1_FLASH + e.stub);
     let mut out = Vec::new();
@@ -176,10 +176,13 @@ pub fn template(sector0: &[u8], lane: Lane, e: Entries) -> Result<(usize, Vec<u8
             Ok((8, out))
         }
         Lane::Words | Lane::WordPairs | Lane::Either => {
-            // Each pair is repeated so a pair swapped in order reads the same.
-            let to_stock = bne(T0, ZERO, ((e.stock as i32) - 0x14) / 4);
-            let words = [mfc0_config(T0), mfc0_config(T0), andi(T0, T0, 0x8000), andi(T0, T0, 0x8000), to_stock, NOP, stub, NOP, NOP, NOP];
-            words.iter().for_each(|w| out.extend(w.to_be_bytes()));
+            // Only the reset vector changes: the PROM re-enters its table at 0x8 and up (a second processor
+            // at 0x10). Read as pairs, the jump runs at 0x4 with the stock nop at 0xc as its delay slot.
+            if get(sector0, 0) != j(KSEG1_FLASH + e.stock) || get(sector0, 1) != NOP || get(sector0, 3) != NOP {
+                return Err(TemplateError::StockVector);
+            }
+            out.extend(stub.to_be_bytes());
+            out.extend(NOP.to_be_bytes());
             Ok((0, out))
         }
     }
@@ -199,7 +202,7 @@ pub fn template_present(sector0: &[u8], lane: Lane, e: Entries) -> bool {
             let stub = j(KSEG1_FLASH + e.stub).swap_bytes();
             get(sector0, 0) == j(KSEG1_FLASH + e.stock) && get(sector0, 2) == stub
         }
-        _ => matches!(template(sector0, lane, e), Ok((0, b)) if sector0[..b.len()] == b[..]),
+        _ => get(sector0, 0) == j(KSEG1_FLASH + e.stub) && get(sector0, 1) == NOP,
     }
 }
 
@@ -312,6 +315,19 @@ pub fn ip35_stub_words(p: Ip35Stub) -> Vec<u32> {
     w
 }
 
+/// The stub as the flash holds it. Unless the byte reading keeps the stock first word, both orders arrive here, so a
+/// lane-neutral test sends a big-endian CPU on to the stock reset code at `stock` first.
+pub fn encode_stub(words: &[u32], lane: Lane, stock: u32) -> Vec<u8> {
+    if lane == Lane::Bytes {
+        return encode_le_words(words, lane);
+    }
+    // the branch lands on a nop doubleword, so read as pairs it enters a body that is not lane-neutral at its first word
+    let to_stock = [mfc0_config(T0), andi(T0, T0, 0x8000), beq(T0, ZERO, 3), NOP, j(KSEG1_FLASH + stock), NOP, NOP];
+    let mut v = encode_le_words(&to_stock, Lane::Either);
+    v.extend(encode_le_words(words, lane));
+    v
+}
+
 /// Stores little-endian code the way the flash must hold it for the lane to deliver it.
 pub fn encode_le_words(words: &[u32], lane: Lane) -> Vec<u8> {
     if lane == Lane::Either {
@@ -351,7 +367,7 @@ mod tests {
         let mut s0 = stock_sector();
         apply_template(&mut s0, lane, Entries { stock: 0x800, stub: STUB_AT }).unwrap();
         f[..0x1_0000].copy_from_slice(&s0);
-        let code = encode_le_words(&stub_words(PARAMS), stub_lane);
+        let code = encode_stub(&stub_words(PARAMS), stub_lane, 0x800);
         f[STUB_AT as usize..STUB_AT as usize + code.len()].copy_from_slice(&code);
         f
     }
@@ -427,8 +443,19 @@ mod tests {
     }
 
     #[test]
+    fn the_word_readings_keep_the_stock_entry_table() {
+        // a second processor re-enters the stock PROM at 0x10; only the reset vector's two words may change
+        for lane in [Lane::Words, Lane::WordPairs, Lane::Either] {
+            let mut s0 = stock_sector();
+            let stock = s0.clone();
+            apply_template(&mut s0, lane, Entries { stock: 0x800, stub: STUB_AT }).unwrap();
+            assert_eq!(&s0[8..], &stock[8..], "{lane:?}");
+        }
+    }
+
+    #[test]
     fn the_neutral_stub_fits_the_room_and_leaves_the_byte_reading_unsupported() {
-        assert!(encode_le_words(&stub_words(PARAMS), Lane::Either).len() <= 0x100);
+        assert!(encode_stub(&stub_words(PARAMS), Lane::Either, 0x800).len() <= 0x180);
         let mut m = Machine::new(flash(Lane::Either, Lane::Either), true, Lane::Bytes);
         put_record(&mut m, false);
         assert!(!matches!(m.run(), Stop::Left { pc: ENTRY, .. }));

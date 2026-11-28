@@ -1,0 +1,365 @@
+//! The O2's MACE audio interface and the Analog Devices AD1843 codec on its serial link, from the MACE
+//! specification's audio chapter, the AD1843 data sheet and OpenBSD's `mavb(4)` (see the README for what each
+//! settles). [`Audio`] is the chip: codec bring-up, one playback ring, the threshold interrupt. [`Player`] is the
+//! queue of buffers a wave driver feeds it. Both run with the interrupt held off except [`Audio::isr`].
+#![no_std]
+
+mod player;
+
+pub use player::{Done, Format, Player, SLOTS};
+
+use core::ptr::write_volatile;
+
+use crime::rule;
+use mmio::Io;
+
+/// The audio block's physical address in the MACE window; the ISA block (ring base, interrupt status) is 64 KiB above.
+pub const BASE: u64 = 0x1f30_0000;
+/// Bytes of the window a driver maps: the audio block and the ISA block's first page.
+pub const WINDOW: u32 = 0x2_0000;
+
+const ISA: u64 = 0x1_0000;
+const RING_BASE: u64 = ISA;
+const ISA_STATUS: u64 = ISA + 0x10;
+/// Playback 1's threshold and memory-error causes in the ISA status register (slot 6 of CRIME's groups).
+const ST_PLAY_THRESHOLD: u64 = 1 << 4;
+const ST_PLAY_ERROR: u64 = 1 << 5;
+
+const CONTROL: u64 = 0x00;
+const CODEC_CONTROL: u64 = 0x08;
+const CODEC_STATUS: u64 = 0x18;
+const CTL_RESET: u64 = 1;
+const CTL_CODEC_PRESENT: u64 = 2;
+const CODEC_READ: u64 = 1 << 16;
+
+/// Playback 1: the channel at block offset 0x40, ring ID 1.
+const CH: u64 = 0x40;
+const CH_CONTROL: u64 = CH;
+const CH_WRITE: u64 = CH + 0x10;
+const CH_DEPTH: u64 = CH + 0x18;
+const CH_RESET: u64 = 1 << 10;
+const CH_DMA: u64 = 1 << 9;
+
+/// The ring: 128 blocks of 32 bytes (four stereo frames), one block never used. Ring IDs 0 to 2 are
+/// the capture and the two playback channels, each 4 KiB, in a block the ring base register names.
+pub const RING_BYTES: usize = 4096;
+const BLOCK: usize = 32;
+const BLOCKS: u32 = 128;
+const FRAMES_PER_BLOCK: u32 = 4;
+const PLAY_RING_AT: usize = RING_BYTES;
+/// What the three rings take; the base register holds bits 31:15, so the block is 32 KiB aligned.
+pub const SHARED_BYTES: usize = 3 * RING_BYTES;
+pub const SHARED_ALIGN: usize = 0x8000;
+
+/// What the chip code needs beyond register access.
+pub trait Bus: Io {
+    fn stall_us(&mut self, us: u32);
+}
+
+/// The ring memory: `va` and `bus` name the same `SHARED_ALIGN`-aligned memory of `SHARED_BYTES`.
+#[derive(Clone, Copy)]
+pub struct Block {
+    pub va: *mut u8,
+    pub bus: u32,
+}
+
+/// AD1843 register numbers (data sheet register map).
+mod ad {
+    pub const STATUS: u8 = 0;
+    pub const MONO_CONTROL: u8 = 8;
+    pub const DAC1_OUTPUT: u8 = 9;
+    pub const DAC1_DIGITAL: u8 = 11;
+    pub const CLOCK_SELECT: u8 = 15;
+    pub const CLOCK2_HZ: u8 = 20;
+    pub const FORMAT: u8 = 26;
+    pub const ENABLES: u8 = 27;
+    pub const POWER_CLOCK: u8 = 28;
+
+    pub const INIT: u16 = 1 << 15;
+    pub const PDNO: u16 = 1 << 14;
+    pub const REVISION: u16 = 0xf;
+    pub const PDNI: u16 = 1 << 15;
+    pub const C1EN: u16 = 1 << 11;
+    pub const C2EN: u16 = 1 << 12;
+    pub const ADTLK: u16 = 1 << 4;
+    pub const DA1F_MASK: u16 = 3 << 8;
+    /// Signed 16-bit two's complement; the ring always carries it.
+    pub const PCM16: u16 = 1;
+    pub const DA1C_MASK: u16 = 3 << 8;
+    /// DAC1 runs from clock generator 2, the input converters from generator 1 (OpenBSD).
+    pub const DA1C_GEN2: u16 = 2 << 8;
+    pub const ADRC_GEN1: u16 = 1 << 2;
+    pub const ADLC_GEN1: u16 = 1;
+    pub const DA1EN: u16 = 1 << 8;
+    pub const ANAEN: u16 = 1 << 7;
+    pub const AAMEN: u16 = 1 << 4;
+    pub const ADREN: u16 = 1 << 1;
+    pub const ADLEN: u16 = 1;
+    pub const HPOM: u16 = 1 << 5;
+    pub const MNOM: u16 = 1 << 6;
+    /// DAC1 analog and digital mute bits, left and right.
+    pub const DAC1_MUTES: u16 = 1 << 15 | 1 << 7;
+}
+
+/// The sample rates the clock generators reach with every resource on (data sheet: 4 to 49 kHz; the output
+/// stays at or below the fixed 48 kHz clock).
+pub const RATE_MIN: u32 = 4000;
+pub const RATE_MAX: u32 = 48000;
+
+/// Interrupt condition of the playback channel, the threshold field of its control register.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Off = 0,
+    Half = 2,
+    Empty = 4,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum InitError {
+    NoCodec,
+    /// INIT stayed set after reset.
+    NotReady,
+    /// PDNO stayed set after PDNI was cleared.
+    PowerUp,
+}
+
+pub struct Audio<B: Bus> {
+    io: B,
+    bar: u64,
+    blk: Block,
+    /// The write pointer, in blocks.
+    wp: u32,
+    staged: [u64; FRAMES_PER_BLOCK as usize],
+    nstaged: usize,
+    /// Frames in blocks given to the chip since the player was created.
+    committed: u64,
+    volume: (u32, u32),
+}
+
+impl<B: Bus> Audio<B> {
+    /// `bar` is where the audio block is in `io`'s address space (`BASE` for the physical address).
+    pub fn new(io: B, bar: u64, blk: Block) -> Self {
+        Audio { io, bar, blk, wp: 0, staged: [0; 4], nstaged: 0, committed: 0, volume: (u32::MAX, u32::MAX) }
+    }
+
+    fn rd(&mut self, r: u64) -> u64 {
+        rule::read64(&mut self.io, self.bar + r)
+    }
+
+    fn wr(&mut self, r: u64, v: u64) {
+        rule::write64(&mut self.io, self.bar + r, v)
+    }
+
+    pub fn bus(&mut self) -> &mut B {
+        &mut self.io
+    }
+
+    // ---- codec ----
+
+    /// The command word repeats on every serial frame; the reply is in the status register after a frame or two.
+    fn codec_read(&mut self, reg: u8) -> u16 {
+        self.wr(CODEC_CONTROL, (reg as u64) << 17 | CODEC_READ);
+        self.io.stall_us(200);
+        self.rd(CODEC_STATUS) as u16
+    }
+
+    fn codec_write(&mut self, reg: u8, v: u16) {
+        self.wr(CODEC_CONTROL, (reg as u64) << 17 | v as u64);
+        self.io.stall_us(200);
+    }
+
+    fn codec_update(&mut self, reg: u8, clear: u16, set: u16) {
+        let v = self.codec_read(reg);
+        self.codec_write(reg, v & !clear | set);
+    }
+
+    /// The data sheet's start-up order, with OpenBSD's delays; returns the codec revision. The output ends up
+    /// unmuted at 0 dB on DAC1 with the headphone and mono outputs unmuted, 48 kHz, signed 16-bit.
+    pub fn init(&mut self) -> Result<u8, InitError> {
+        if self.rd(CONTROL) & CTL_CODEC_PRESENT == 0 {
+            return Err(InitError::NoCodec);
+        }
+        // the base register keeps bit 0, the reset of the serial and parallel controller, as the firmware left it
+        let old = rule::read64(&mut self.io, self.bar + RING_BASE);
+        rule::write64(&mut self.io, self.bar + RING_BASE, old & 1 | self.blk.bus as u64 & !0x7fff);
+
+        self.wr(CONTROL, CTL_RESET);
+        self.io.stall_us(1);
+        self.wr(CONTROL, 0);
+        self.io.stall_us(800);
+        if self.codec_read(ad::STATUS) & ad::INIT != 0 {
+            return Err(InitError::NotReady);
+        }
+        self.codec_update(ad::POWER_CLOCK, ad::PDNI, 0);
+        // about 474 ms in the data sheet; poll PDNO rather than sleep that long when it clears sooner
+        let mut up = false;
+        for _ in 0..1000 {
+            self.io.stall_us(1000);
+            if self.codec_read(ad::STATUS) & ad::PDNO == 0 {
+                up = true;
+                break;
+            }
+        }
+        if !up {
+            return Err(InitError::PowerUp);
+        }
+        self.codec_update(ad::POWER_CLOCK, 0, ad::C1EN | ad::C2EN);
+        self.codec_update(ad::FORMAT, ad::DA1F_MASK, ad::ADTLK | ad::PCM16 << 8);
+        self.codec_update(ad::CLOCK_SELECT, ad::DA1C_MASK | 3 << 2 | 3, ad::DA1C_GEN2 | ad::ADRC_GEN1 | ad::ADLC_GEN1);
+        self.codec_write(ad::CLOCK2_HZ, RATE_MAX as u16);
+        self.codec_update(ad::ENABLES, 0, ad::DA1EN | ad::ANAEN | ad::AAMEN | ad::ADREN | ad::ADLEN);
+        self.codec_update(ad::DAC1_DIGITAL, ad::DAC1_MUTES | 0x3f3f, 0);
+        self.codec_update(ad::MONO_CONTROL, ad::HPOM | ad::MNOM, 0);
+        self.set_volume(u32::MAX, u32::MAX);
+        Ok((self.codec_read(ad::STATUS) & ad::REVISION) as u8)
+    }
+
+    pub fn rate_ok(hz: u32) -> bool {
+        (RATE_MIN..=RATE_MAX).contains(&hz)
+    }
+
+    /// The playback sample rate, from clock generator 2 (data sheet: the Hz register is the rate).
+    pub fn set_rate(&mut self, hz: u32) -> bool {
+        if !Self::rate_ok(hz) {
+            return false;
+        }
+        self.codec_write(ad::CLOCK2_HZ, hz as u16);
+        true
+    }
+
+    /// Output level, 32-bit per side as the wave driver interface gives it (0xffffffff is full scale): DAC1's analog
+    /// gain code, mutes clear. Code 8 is 0 dB (0 is +12 dB, data sheet p. 34), and each step above it is 1.5 dB less up to 63.
+    pub fn set_volume(&mut self, left: u32, right: u32) {
+        let code = |v: u32| (8 + ((u32::MAX - v) as u64 * 56 >> 32)) as u16;
+        self.codec_write(ad::DAC1_OUTPUT, code(left) << 8 | code(right));
+        self.volume = (left, right);
+    }
+
+    pub fn volume(&self) -> (u32, u32) {
+        self.volume
+    }
+
+    // ---- playback ring ----
+
+    fn ring(&self, off: usize) -> *mut u32 {
+        unsafe { self.blk.va.add(PLAY_RING_AT + off).cast::<u32>() }
+    }
+
+    fn depth_blocks(&mut self) -> u32 {
+        (self.rd(CH_DEPTH) as u32 >> 5) & 0x7f
+    }
+
+    /// Resets the channel (pointers and depth to zero) and leaves it with DMA enabled and no interrupt.
+    pub fn play_start(&mut self) {
+        self.wr(CH_CONTROL, CH_RESET);
+        self.io.stall_us(1000);
+        self.wr(CH_CONTROL, 0);
+        self.wp = 0;
+        self.nstaged = 0;
+        self.wr(CH_CONTROL, CH_DMA);
+    }
+
+    /// Holds the channel in reset: nothing plays and the interrupt is off.
+    pub fn play_stop(&mut self) {
+        self.wr(CH_CONTROL, CH_RESET);
+        self.wp = 0;
+        self.nstaged = 0;
+    }
+
+    /// Freezes the channel (the engine keeps its state) or lets it run.
+    pub fn play_hold(&mut self, hold: bool) {
+        self.wr(CH_CONTROL, if hold { 0 } else { CH_DMA });
+    }
+
+    pub fn arm(&mut self, level: Level) {
+        self.wr(CH_CONTROL, CH_DMA | (level as u64) << 5);
+    }
+
+    pub fn disarm(&mut self) {
+        self.arm(Level::Off);
+    }
+
+    /// Frames the ring and the staging block can take now.
+    pub fn free_frames(&mut self) -> u32 {
+        let free_blocks = (BLOCKS - 1).saturating_sub(self.depth_blocks());
+        (free_blocks * FRAMES_PER_BLOCK).saturating_sub(self.nstaged as u32)
+    }
+
+    /// Frames in the ring that the engine has not taken.
+    pub fn ring_frames(&mut self) -> u32 {
+        self.depth_blocks() * FRAMES_PER_BLOCK
+    }
+
+    pub fn staged(&self) -> usize {
+        self.nstaged
+    }
+
+    /// One stereo frame, in the order it will play. The caller checks `free_frames`. Four make a block, which goes
+    /// to the ring at once; `commit` tells the chip about the blocks.
+    pub fn push(&mut self, left: i16, right: i16) {
+        self.staged[self.nstaged] = ring_word(left, right);
+        self.nstaged += 1;
+        if self.nstaged == FRAMES_PER_BLOCK as usize {
+            let at = self.wp as usize * BLOCK;
+            for (i, w) in self.staged.iter().enumerate() {
+                let (hi, lo) = ((*w >> 32) as u32, *w as u32);
+                // the chip reads the ring big-endian by byte address
+                unsafe {
+                    write_volatile(self.ring(at + i * 8), hi.to_be());
+                    write_volatile(self.ring(at + i * 8 + 4), lo.to_be());
+                }
+            }
+            self.wp = (self.wp + 1) % BLOCKS;
+            self.committed += FRAMES_PER_BLOCK as u64;
+            self.nstaged = 0;
+        }
+    }
+
+    /// Silence up to a block boundary; returns the frames added.
+    pub fn pad(&mut self) -> u32 {
+        let mut n = 0;
+        while self.nstaged != 0 {
+            self.push(0, 0);
+            n += 1;
+        }
+        n
+    }
+
+    /// Forgets the frames counted, after the channel was reset.
+    pub fn reset_count(&mut self) {
+        self.committed = 0;
+        self.wp = 0;
+        self.nstaged = 0;
+    }
+
+    /// Moves the write pointer past the blocks pushed; the chip starts reading them.
+    pub fn commit(&mut self) {
+        let wp = (self.wp as u64) << 5;
+        self.wr(CH_WRITE, wp);
+    }
+
+    /// Frames the engine has taken since the audio started: given to the ring, less what is still in it.
+    pub fn played_frames(&mut self) -> u64 {
+        self.committed - self.ring_frames() as u64
+    }
+
+    /// The channel's interrupt condition or its memory error is set.
+    pub fn isr_pending(&mut self) -> bool {
+        let st = rule::read64(&mut self.io, self.bar + ISA_STATUS);
+        st & (ST_PLAY_THRESHOLD | ST_PLAY_ERROR) != 0
+    }
+
+    pub fn faulted(&mut self) -> bool {
+        rule::read64(&mut self.io, self.bar + ISA_STATUS) & ST_PLAY_ERROR != 0
+    }
+}
+
+/// One stereo frame as the ring holds it, left in the upper 32-bit half: each 16-bit sample at bits 23:8 with the
+/// sign extended through bits 31:24, and the tag byte (bits 7:0) zero, which the chip ignores on playback.
+pub fn ring_word(left: i16, right: i16) -> u64 {
+    let half = |s: i16| ((s as i32) << 8) as u32 as u64;
+    half(left) << 32 | half(right)
+}
+
+#[cfg(test)]
+mod tests;

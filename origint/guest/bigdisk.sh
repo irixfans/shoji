@@ -26,6 +26,8 @@
 # sets the adapter's BusType to NET_BUSTYPE (default 5, PCI, as a PCI adapter's key has): ndis.sys's mapping routine failed before it
 # reached the HAL when the key had no bus type. A miniport on the internal bus (macenet) asks for 0.
 # Without NET_SYS a network install's Sonic service (no hardware here) gets ErrorControl 0, as IGNORE_SERVICES does.
+# AUDIO_SYS=file installs that wave-out driver as maceaud.sys with a system-start service of that name (mmdrv.dll, which the
+# install's Drivers32 key already names, finds \\.\WaveOut0 by itself).
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
 # (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
@@ -67,7 +69,11 @@ svc='\ControlSet001\Services'
 if printf 'cd %s\nls\n' "$svc" | hivexsh "$w/system" | grep -qix "$miniport"; then
   printf 'cd %s\\%s\ndel\ncommit\n' "$svc" "$miniport" | hivexsh -w "$w/system"
 fi
-printf 'cd %s\nadd %s\ncd %s\nsetval 4\nType\ndword:1\nStart\ndword:0\nErrorControl\ndword:1\nGroup\nstring:SCSI miniport\ncommit\n' "$svc" "$miniport" "$miniport" | hivexsh -w "$w/system"
+# the audio service goes in the same session: each hivex commit that adds a key grows the hive by a bin, and a hive grown by
+# more than the one bin the miniport needs is "corrupt" to osloader
+audio=
+[ -z "${AUDIO_SYS:-}" ] || audio='cd ..\nadd maceaud\ncd maceaud\nsetval 4\nType\ndword:1\nStart\ndword:1\nErrorControl\ndword:0\nGroup\nstring:Base\n'
+printf "cd %s\nadd %s\ncd %s\nsetval 4\nType\ndword:1\nStart\ndword:0\nErrorControl\ndword:1\nGroup\nstring:SCSI miniport\n${audio}commit\n" "$svc" "$miniport" "$miniport" | hivexsh -w "$w/system"
 if [ "$novideo" = novideo ]; then
   for s in VgaSave VgaStart wdvga Jazzg300 Jazzg364 jzvxl484 cirrus s3 mga mga_mil qv ati et4000 psidisp; do
     [ -n "${DISPLAY_SYS:-}" ] && [ $s = Jazzg364 ] && continue
@@ -156,6 +162,7 @@ done
 mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sys"
 [ -z "${DISPLAY_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_SYS" ::/WINNT/system32/drivers/jazzg364.sys
 [ -z "${DISPLAY_DLL:-}" ] || mcopy -o -i "$w/p2.img" "$DISPLAY_DLL" "::/WINNT/system32/$(basename "$DISPLAY_DLL")"
+[ -z "${AUDIO_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$AUDIO_SYS" ::/WINNT/system32/drivers/maceaud.sys
 [ -z "${KBD_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$KBD_SYS" ::/WINNT/system32/drivers/i8042prt.sys
 [ -z "${NET_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$NET_SYS" ::/WINNT/system32/drivers/sonic.sys
 [ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys

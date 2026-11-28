@@ -13,6 +13,8 @@ usage:
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
   bootcheck pcap FILE --guest IP --host IP --count N
+  bootcheck audio-make CHECK.toml OUT.wav
+  bootcheck audio CHECK.toml CAPTURE.wav
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
 show, in order, and for each named screenshot the SHA-256 of a pixel crop. A `[[counter]]` is a number the guest printed: `re` has one group, `count` lines must match, and the group's values
@@ -21,10 +23,13 @@ captured from a guest port: `offset` and `length` with the `sha256` of that rang
 must match after `offset`. Images are PPM (QEMU's
 screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that opens System
 Properties and Windows NT Diagnostics on the desktop and saves a screen of each (see `proof_script`). `tlb` checks the HAL's wired TLB
-entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`).
+entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `audio-make` writes the test WAV the
+`[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
+`audio_problems`).
 """
 import argparse
 import hashlib
+import math
 import pathlib
 import re
 import struct
@@ -370,6 +375,148 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
     return problems
 
 
+def audio_reference(a: dict) -> tuple[list[int], list[int]]:
+    """The test signal of an `[audio]` table, a sample list a channel: `lead` frames of silence, a click of `click` frames at
+    full scale on both channels, then a sine of `left_hz` on the left and `right_hz` on the right at `amplitude`, `seconds`
+    long in all."""
+    n = round(a["seconds"] * a["rate"])
+    left, right = [0] * a["lead"], [0] * a["lead"]
+    left += [32767] * a["click"]
+    right += [32767] * a["click"]
+    for i in range(n - len(left)):
+        left.append(round(a["amplitude"] * math.sin(2 * math.pi * a["left_hz"] * i / a["rate"])))
+        right.append(round(a["amplitude"] * math.sin(2 * math.pi * a["right_hz"] * i / a["rate"])))
+    return left, right
+
+
+def wav_bytes(left: list[int], right: list[int], rate: int) -> bytes:
+    data = b"".join(struct.pack("<hh", l, r) for l, r in zip(left, right))
+    fmt = struct.pack("<HHIIHH", 1, 2, rate, rate * 4, 4, 16)
+    return (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<I", 16) + fmt + b"data"
+            + struct.pack("<I", len(data)) + data)
+
+
+def wav_read(b: bytes) -> tuple[int, int, list[int], list[int]]:
+    """Rate, channels and the two channels of a 16-bit PCM WAV. A capture whose emulator was killed has zero sizes in its
+    header, so the data chunk runs to the end of the file when its size is zero or too large."""
+    if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
+        raise ValueError("not a WAV file")
+    i, fmt = 12, None
+    while i + 8 <= len(b):
+        kind, n = b[i:i + 4], struct.unpack("<I", b[i + 4:i + 8])[0]
+        if kind == b"fmt ":
+            fmt = struct.unpack("<HHIIHH", b[i + 8:i + 24])
+        elif kind == b"data":
+            if fmt is None or fmt[0] != 1 or fmt[5] != 16 or fmt[1] != 2:
+                raise ValueError(f"WAV format {fmt} is not 16-bit stereo PCM")
+            body = b[i + 8:i + 8 + n] if 0 < n <= len(b) - i - 8 else b[i + 8:]
+            frames = len(body) // 4
+            s = struct.unpack(f"<{frames * 2}h", body[:frames * 4])
+            return fmt[2], fmt[1], list(s[0::2]), list(s[1::2])
+        i += 8 + n + (n & 1)
+    raise ValueError("no data chunk")
+
+
+def goertzel(x: list[int], rate: int, hz: float) -> float:
+    """The signal's power at one frequency."""
+    w = 2 * math.cos(2 * math.pi * hz / rate)
+    s1 = s2 = 0.0
+    for v in x:
+        s1, s2 = v + w * s1 - s2, s1
+    return s1 * s1 + s2 * s2 - w * s1 * s2
+
+
+def find_click(cl: list[int], cr: list[int], n: int) -> float | None:
+    """When the click starts, in capture frames (a fraction when a converter delays the signal), or None.
+
+    The click is a run of `n` full-scale frames after silence. A converter that interpolates between frames turns the first
+    into a partial one and keeps the rest full, so the run looked for is `n - 2` frames at 0.9 of full scale on both channels
+    with 100 quiet frames before it (the firmware's chime and NT's start-up sound come first and are never quiet right before
+    a run like this). The start is the first nonzero frame plus the part of a frame the first one is missing."""
+    full, quiet = 0.9 * 32767, 0.01 * 32767
+    for j in range(102, len(cl) - n):
+        if min(cl[j], cr[j]) < full or min(cl[j - 1], cr[j - 1]) >= full:
+            continue
+        if not all(min(cl[j + k], cr[j + k]) >= full for k in range(1, n - 2)):
+            continue
+        first = j - 1 if abs(cl[j - 1]) > quiet else j
+        if max(abs(v) for v in cl[first - 100:first] + cr[first - 100:first]) > quiet:
+            continue
+        level = sum(cl[j:j + n - 2]) / (n - 2)
+        return first + max(0.0, 1 - cl[first] / level)
+    return None
+
+
+def tone_fit(x: list[int], start: int, n: int, rate: int, hz: int) -> tuple[float, float, float]:
+    """Amplitude, delay in frames and rms residual of `n` frames of `x` from `start` against a sine of `hz` that was zero
+    at the signal's first frame (`n` covers whole periods, so the fit is exact)."""
+    w = 2 * math.pi * hz / rate
+    ca = sa = 0.0
+    for i in range(n):
+        v = x[start + i]
+        ca += v * math.cos(w * i)
+        sa += v * math.sin(w * i)
+    a, b = 2 * ca / n, 2 * sa / n  # x ~ a cos + b sin; a sine delayed by d frames has a = -amp sin(w d), b = amp cos(w d)
+    amp = math.hypot(a, b)
+    delay = math.atan2(-a, b) / w
+    resid = math.sqrt(sum((x[start + i] - a * math.cos(w * i) - b * math.sin(w * i)) ** 2 for i in range(n)) / n)
+    return amp, delay, resid
+
+
+def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
+    """What is wrong with a captured WAV against the `[audio]` table's signal, and the numbers measured.
+
+    A DAC filters and delays what it plays, so the samples are not expected to equal the source's. The click gives the time
+    the source starts in the capture (`find_click`), a fraction of a frame included. Each channel's tone is then fitted over whole
+    periods, `margin` frames in from both ends: its amplitude against the source's must be within `gain`; its phase where the click puts it
+    within `offset` frames; what the sine fit leaves as a fraction of the amplitude at most `residual_max`; and the power at its own
+    frequency at least `tone_share` of the power at both channels' frequencies. The last frame above a tenth of the
+    amplitude must come where the source's does, within `length` frames."""
+    rate, _, cl, cr = wav_read(capture)
+    report, problems = [f"capture: {len(cl)} frames at {rate} Hz"], []
+    if rate != a["rate"]:
+        problems.append(f"capture rate {rate}, want {a['rate']}")
+    sl, sr = audio_reference(a)
+    start = find_click(cl, cr, a["click"])
+    if start is None:
+        return problems + ["no click in the capture"], report
+    shift = start - a["lead"]  # the capture frame a source frame k plays at is k + shift
+    tone0 = a["lead"] + a["click"]
+    want = len(sl) - tone0
+    report.append(f"click starts at frame {start:.3f}: the source plays {shift:.3f} frames from its own frame numbers; its tone is {want} frames")
+    period = a["rate"] // math.gcd(a["left_hz"], a["right_hz"])
+    base = round(tone0 + a["margin"] + shift)
+    n = (min(len(cl) - base, want - a["margin"]) - a["margin"]) // period * period
+    if n <= 0:
+        return problems + [f"{len(cl) - base} frames after the click's tone start, too few to fit a tone"], report
+    for name, cap, src, own, other in (("left", cl, sl, a["left_hz"], a["right_hz"]), ("right", cr, sr, a["right_hz"], a["left_hz"])):
+        cycle = a["rate"] / own
+        amp, phase, resid = tone_fit(cap, base, n, rate, own)
+        ramp, rphase, _ = tone_fit(src, tone0 + a["margin"], n, a["rate"], own)
+        # the source's tone sits at src index tone0 + margin + i and the capture's at base + i, which the click says is shift later
+        off = (phase - rphase + (base - (tone0 + a["margin"]) - shift) + cycle / 2) % cycle - cycle / 2
+        gain = amp / ramp
+        lo = base
+        po, px = (goertzel(cap[lo:lo + n], rate, hz) for hz in (own, other))
+        share = po / (po + px) if po + px else 0
+        thresh = 0.1 * a["amplitude"]
+        last = max((i for i in range(tone0 + round(shift), min(len(cap), tone0 + round(shift) + want + 64)) if abs(cap[i]) >= thresh), default=0)
+        srclast = max(i for i in range(tone0, len(src)) if abs(src[i]) >= thresh)
+        length = (last - shift) - srclast
+        report.append(f"{name}: gain {gain:.4f}, tone {off:+.3f} frames from where the click puts it, residual {resid / amp:.2e} of the amplitude, "
+                      f"{own} Hz share {share:.5f}, last frame {length:+.1f} from the source's, over {n} frames")
+        if not a["gain"][0] <= gain <= a["gain"][1]:
+            problems.append(f"{name} gain {gain:.4f} is outside {a['gain'][0]} to {a['gain'][1]}")
+        if not a["offset"][0] <= off <= a["offset"][1]:
+            problems.append(f"{name} tone is {off:+.3f} frames from where the click puts it, outside {a['offset'][0]} to {a['offset'][1]}")
+        if resid / amp > a["residual_max"]:
+            problems.append(f"{name} residual {resid / amp:.2e} is above {a['residual_max']}")
+        if share < a["tone_share"]:
+            problems.append(f"{name} carries {own} Hz at a share of {share:.5f}, want {a['tone_share']}")
+        if not a["length"][0] <= length <= a["length"][1]:
+            problems.append(f"{name} last frame is {length:+.1f} from the source's, outside {a['length'][0]} to {a['length'][1]}")
+    return problems, report
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -398,6 +545,12 @@ def main() -> int:
     p.add_argument("--guest", required=True)
     p.add_argument("--host", required=True)
     p.add_argument("--count", type=int, required=True, help="answered echoes wanted each way")
+    am = sub.add_parser("audio-make", help="write the test WAV an [audio] table describes")
+    am.add_argument("check", type=pathlib.Path)
+    am.add_argument("out", type=pathlib.Path)
+    au = sub.add_parser("audio", help="compare a WAV the emulator captured with the [audio] table's signal")
+    au.add_argument("check", type=pathlib.Path)
+    au.add_argument("capture", type=pathlib.Path)
     c = sub.add_parser("png", help="convert a PPM or PNG screenshot to an RGB PNG, to commit or view")
     c.add_argument("src", type=pathlib.Path)
     c.add_argument("dst", type=pathlib.Path)
@@ -431,6 +584,16 @@ def main() -> int:
     if a.cmd == "proof":
         print(proof_script(check, a.out, a.ext))
         return 0
+    if a.cmd == "audio-make":
+        left, right = audio_reference(check["audio"])
+        a.out.write_bytes(wav_bytes(left, right, check["audio"]["rate"]))
+        return 0
+    if a.cmd == "audio":
+        problems, report = audio_problems(check["audio"], a.capture.read_bytes())
+        for line in report + problems:
+            print(f"bootcheck: {check['name']}: audio: {line}")
+        print(f"bootcheck: {check['name']}: audio: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
     if a.cmd == "gate":
         s = check["begin_logon"] if a.shot == "begin-logon" else next(s for s in check["screen"] if s["shot"] == a.shot)
         print("+".join(str(n) for n in s["crop"]) + "+" + s["sha256"])

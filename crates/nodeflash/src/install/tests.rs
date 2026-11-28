@@ -59,36 +59,29 @@ fn only_the_erase_of_sector_zero_is_an_erase() {
 }
 
 #[test]
-fn the_installed_flash_runs_both_ways() {
+fn the_installed_flash_runs_under_both_hardware_readings() {
     let mut m = model();
     full_install(&mut m);
     commit(&mut m, &IP27, &stub()).unwrap();
-    // big-endian CPU: stock reset code. (The word at +0x64 only matters to the replay.)
-    let mut be = Machine::new(m.mem.clone(), false, IP27.lane);
-    assert_eq!(be.run(), Stop::Left { pc: 0xbfc0_0800, a0: 0 });
-    let mut le = Machine::new(m.mem.clone(), true, IP27.lane);
-    // the record as a big-endian shim stored it: magic, then the entry 0xa0020000
-    le.ram[P.saved_phys as usize..P.saved_phys as usize + 4].copy_from_slice(&P.magic.to_be_bytes());
-    le.ram[P.saved_phys as usize + 4..P.saved_phys as usize + 8].copy_from_slice(&0xa002_0000u32.to_be_bytes());
-    assert_eq!(le.run(), Stop::Left { pc: 0xa002_0000, a0: 0xa006_0000 });
-}
-
-#[test]
-fn a_neutral_install_runs_under_both_hardware_readings() {
-    let l = Layout { lane: crate::bootblock::Lane::Either, ..IP27 };
-    let stub = stub_bytes(&l, &stub_words(P));
-    let mut m = model();
-    stage(&mut m, &l, &stub, &saved()).unwrap();
-    install(&mut m, &l, &mut |_| true).unwrap();
-    commit(&mut m, &l, &stub).unwrap();
+    // The word at +0x64 only matters to the replay. Each reading is one the evidence offers.
     for reading in [crate::bootblock::Lane::Words, crate::bootblock::Lane::WordPairs] {
         let mut be = Machine::new(m.mem.clone(), false, reading);
         assert_eq!(be.run(), Stop::Left { pc: 0xbfc0_0800, a0: 0 }, "{reading:?}");
         let mut le = Machine::new(m.mem.clone(), true, reading);
+        // the record as a big-endian shim stored it: magic, then the entry 0xa0020000
         le.ram[P.saved_phys as usize..P.saved_phys as usize + 4].copy_from_slice(&P.magic.to_be_bytes());
         le.ram[P.saved_phys as usize + 4..P.saved_phys as usize + 8].copy_from_slice(&0xa002_0000u32.to_be_bytes());
         assert_eq!(le.run(), Stop::Left { pc: 0xa002_0000, a0: 0xa006_0000 }, "{reading:?}");
     }
+}
+
+#[test]
+fn the_byte_reading_does_not_reach_the_stub() {
+    let mut m = model();
+    full_install(&mut m);
+    commit(&mut m, &IP27, &stub()).unwrap();
+    let mut le = Machine::new(m.mem.clone(), true, crate::bootblock::Lane::Bytes);
+    assert!(!matches!(le.run(), Stop::Left { pc: 0xa002_0000, .. }));
 }
 
 #[test]
@@ -384,10 +377,10 @@ fn ip35_is_identified_by_its_cfi_query_not_by_ids() {
 #[test]
 fn the_stub_and_the_boot_block_fit_where_they_are_put() {
     let n = stub_bytes(&IP27, &stub_words(P)).len() as u32;
-    assert_eq!(n, 120);
+    assert_eq!(n, 296);
     assert!(n <= IP27.saved_at - IP27.stub_at);
     assert!(stub35().len() as u32 <= 0x200 - IP35.stub_at);
-    // the IP27 payload leaves 8,752 bytes; the stub takes under 1.4 percent of them
+    // the IP27 payload leaves 8,752 bytes; the stub takes under 3 percent of them
     assert_eq!(IP27.part.sector_bytes * IP27.code_sectors - IP27.payload_len, 8752);
     assert_eq!(0x20_0000 - IP35.payload_len, 620_888);
     assert!(IP27.stub_at >= IP27.payload_len && IP35.saved_at >= IP35.payload_len);

@@ -29,6 +29,7 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 "SECONDS@X+Y+W+H+SHA256:...": the event waits until that crop of the screen hashes to SHA256 (the digest
 `bootcheck hash` prints), at most until SECONDS-20 of the run, so a slow host does not miss its keys. With
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
+DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are closed cleanly, before the kill.
 DEVARC_SEQ="DELAY:COMMAND|..." runs monitor commands one after another, each DELAY seconds after the one before finished
 (the first after the start), and a gate ("DELAY@X+Y+W+H+SHA256") holds a command until the screen matches as above; a
 `host FILE CMD ARGS...` command starts a host program with its output in FILE, so a script can follow the guest
@@ -67,7 +68,10 @@ def monitor(path, cmd):
     out = b""
     try:
         while b"(qemu)" not in out[len(cmd):]:
-            out += s.recv(65536)
+            more = s.recv(65536)
+            if not more:  # QEMU closed the monitor, as `quit` does
+                break
+            out += more
     except OSError:
         pass
     return out.decode(errors="replace")
@@ -359,6 +363,13 @@ def main():
             for h in hosts:
                 if h.poll() is None:
                     h.kill()
+            if os.environ.get("DEVARC_QUIT"):
+                # a clean exit closes the audio and capture files with their headers
+                try:
+                    monitor(mon, "quit")
+                    p.wait(30)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             p.kill()
             p.wait()
 
