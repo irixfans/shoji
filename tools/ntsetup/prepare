@@ -8,7 +8,7 @@
 #   KBD    optional: the keyboard and mouse port driver (ioc3kbd.sys, macekbd.sys). Text-mode Setup loads i8042prt.sys from the CD
 #          whatever the machine has, and these have no 8042, so the CD copy carries this driver under that name (the Indy has one)
 #   OEM_FILES  optional: more files for the OEM disk (the Indy's SCSI miniport), space-separated
-#   SETUP  the directory with txtsetup.oem and winnt.sif (default origint/setup); HAL_NAME is the file name txtsetup.oem
+#   SETUP  the directory with txtsetup.oem and winnt.sif (default ip27/setup); HAL_NAME is the file name txtsetup.oem
 #          gives the HAL (default origint.dll)
 #   DISPLAY_SYS  optional: a display miniport (crime.sys; Setup installs the CD's framebuf.dll beside it, which draws into the shadow crime.sys maps for it) the CD copy carries as jazzg364.sys, the frame-buffer entry that Setup
 #                installs under framebuf.dll, for a machine whose display is not a VGA card
@@ -19,7 +19,7 @@ out=$1
 export NT_CD
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-setup=${SETUP:-$repo/origint/setup}
+setup=${SETUP:-$repo/ip27/setup}
 sif=$setup/winnt.sif
 mkdir -p "$out"
 rm -rf "$out/cd" "$out/lsw" "$out/oem"

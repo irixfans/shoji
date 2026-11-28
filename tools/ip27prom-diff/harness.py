@@ -205,6 +205,7 @@ class Machine:
         self.model = Model(scn, image)
         self.events = []
         self.insns = 0
+        self.pcs = set()                    # flash offsets of the instructions run, for the coverage report
         self.pend = []
         self.error = None
         self.done = False
@@ -273,6 +274,7 @@ class Machine:
             return
         self.insns += 1
         off = flash_offset(pc)
+        self.pcs.add(off)
         if off in self.stubs:
             self._call_stub(off)
             return
@@ -284,6 +286,15 @@ class Machine:
             self._access(w, op)
         elif op == 0x10:
             self._cop0(w, pc)
+        elif op == 0x11 and (w >> 21) & 31 in (2, 6) and (w >> 11) & 31 == 30:   # cfc1 and ctc1 of the implementation register 30: Unicorn has none
+            rt, cur = (w >> 16) & 31, self.state.get("fcr30", 0)
+            if (w >> 21) & 31 == 2:
+                self.log("CF", 30, cur)
+                self.w(rt, sext(cur, 32))
+            else:
+                self.state["fcr30"] = self.r(rt) & 0xFFFFFFFF
+                self.log("CT", 30, self.state["fcr30"])
+            self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4)       # the move is done here and stepped over
         elif op == 0x2F:                                   # cache
             ea = (self.r((w >> 21) & 31) + sext(w, 16)) & M64
             self.log("C", (w >> 16) & 31, ea)
@@ -418,8 +429,12 @@ class Machine:
                 self.pend.append(lambda: self.w(rt, old))
         elif rs >= 16 and (w & 0x3F) == 2:                 # tlbwi
             self.log("TLBWI")
+        elif rs >= 16 and (w & 0x3F) == 0x18:               # eret: the run ends here with every register on record
+            self.log("ERET", *(self.r(n) for n in range(32)))
+            self.stopped = self.done = True
+            self.mu.emu_stop()
         elif rs >= 16:
-            raise HarnessError("CP0 operation %#x (tlb, eret) is not modelled" % (w & 0x3F))
+            raise HarnessError("CP0 operation %#x (tlb) is not modelled" % (w & 0x3F))
         if skip:
             self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4)   # no PROM puts one in a delay slot
 
@@ -468,6 +483,7 @@ class Trace:
     insns: int
     error: Optional[str]
     returned: bool = True       # false when a stub ended the run: the callee-saved registers say nothing then
+    pcs: frozenset = frozenset()    # flash offsets of the instructions the run executed
 
 
 def stub_table(scn, functions):
@@ -498,7 +514,7 @@ def run_one(image, scn, functions):
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
     saved = {n: v for n, v in saved.items() if n != 29}
-    return Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error)
+    return Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs))
 
 
 def fmt(e):
@@ -512,6 +528,10 @@ def fmt(e):
         return "%s c%d.%d %#x" % (k, e[1], e[2], e[3])
     if k == "C":
         return "C op %#x at %#x" % (e[1], e[2])
+    if k in ("CF", "CT"):
+        return "%s fcr%d %#x" % (k, e[1], e[2])
+    if k == "ERET":
+        return "ERET " + " ".join("%x" % x for x in e[1:])
     return k
 
 
@@ -684,6 +704,13 @@ class Session:
             o.at = at
             out.append(o)
         return out
+
+    def unreached(self, scenarios):
+        """{function offset: [flash offsets of its instructions no scenario's stock run executed]}, over the scenarios given."""
+        seen = {}
+        for scn in scenarios:
+            seen.setdefault(scn.function, set()).update(run_one(self.stock, scn, self.functions).pcs)
+        return {f: [a for a in range(f, f + self.sizes[f], 4) if a not in pcs] for f, pcs in seen.items()}
 
     def mutation_report(self, scenarios):
         """{function offset: (immediates changed, immediates some scenario noticed)} over the scenarios given."""

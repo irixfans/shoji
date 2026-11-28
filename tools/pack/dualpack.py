@@ -5,10 +5,10 @@
     dualpack.py image PROM.json OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
                       --be-unpack F --le-unpack F [--append NAME=FILE]... [--env NAME=VALUE]...
 
-The firmware segments are built load-map segments (`windo2/prom/firmware`). Their chunks tile the RAM image the
+The firmware segments are built load-map segments (`ip32/prom/firmware`). Their chunks tile the RAM image the
 PROM runs, so both builds are cut to that image: the big-endian one first, then the little-endian one with its
 code words swapped, in one LZMA stream (lc 1, lp 2, pb 2). The `firmware` segment of the image is a load map
-whose one chunk is stage two: a thunk that branches by byte order, the two unpackers (`windo2/prom/unpack`) and
+whose one chunk is stage two: a thunk that branches by byte order, the two unpackers (`ip32/prom/unpack`) and
 the stream. SGI's post1 copies it to RAM and jumps to the thunk. The loaders of both orders stay raw in flash,
 the first words of the flash route the CPU to its own (see `start_block`).
 """
@@ -155,7 +155,7 @@ def start_block(sloader, le_entry):
 
 def pack_layer(body):
     """The NT ARC layer as a lazily decoded overlay: it is only wanted when Start System offers the boot to it, and the
-    firmware decodes it into place then (windo2/prom/firmware/src/nt_arc.rs)."""
+    firmware decodes it into place then (ip32/prom/firmware/src/nt_arc.rs)."""
     return b"LZMA" + struct.pack(">I", len(body)) + lzma_raw(body)
 
 

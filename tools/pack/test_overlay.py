@@ -164,12 +164,23 @@ class Ip35Profile(Fixture, unittest.TestCase):
         rc, _ = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001ffffffa, b"\x44" * 12)], stock)
         self.assertEqual(rc, 1)
 
-    def test_no_byte_sum_is_kept(self):
-        stock = bytearray([0xAA]) * 0xDD710
-        stock[0xDD700:0xDD710] = struct.pack(">QQ", 0xC00000001FC00400, 0xC00000001FC00000)
-        stock[0x100] = (-(sum(stock[:0x400]) - 0xAA)) & 0xFF
-        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=bytes(stock))
-        self.assertEqual(out[0x18:0x20], bytes(8))
+    def payload(self, zero_sum=True):
+        """0x1686a8 bytes of 0xaa with the zero padding at 0xfc-0xff, summing to zero modulo 256 (or to one)."""
+        stock = bytearray([0xAA]) * 0x1686a8
+        stock[0xFC:0x100] = bytes(4)
+        stock[0x100] = (-(sum(stock) - 0xAA) + (0 if zero_sum else 1)) & 0xFF
+        return bytes(stock)
+
+    def test_the_byte_sum_of_the_whole_payload_stays_zero_through_the_padding_byte_at_0xff(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 16)], stock=self.payload())
+        self.assertEqual(rc, 0)
+        self.assertEqual(sum(out) & 0xFF, 0)
+        self.assertNotEqual(out[0xFF], 0)
+        self.assertEqual(out[0xFC:0xFF], bytes(3))
+
+    def test_a_payload_that_does_not_sum_to_zero_is_left_alone(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=self.payload(zero_sum=False))
+        self.assertEqual(out[0xFF], 0)
 
 
 class Ip30Profile(Fixture, unittest.TestCase):

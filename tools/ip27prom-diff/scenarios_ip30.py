@@ -612,10 +612,10 @@ def results(rng):
     return [rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)]
 
 
-def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ptrs=(), budget=300000, entry=0, devmap=None, init=None, picks=None, real=(), nargs=None):
+def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ptrs=(), budget=300000, entry=0, devmap=None, init=None, picks=None, real=(), nargs=None, ret_bits=64):
     """One scenario per seed: arguments, callee results, CP0 reads, device reads and unwritten RAM all come from the seed, so
     the scenario reproduces from its name. A seed may be (seed, callee): the stock run must call that callee. `callees` are
-    the flash offsets whose results are drawn; `stops` end the run (a jump that never comes back); `ptrs` are values arguments may take; `picks` maps a callee to the only results it may give; `real` are callees that run as SGI's code; `nargs` maps a callee to how many argument registers its calls log (the rest hold what a real callee left); `cp0` may be a function of the rng."""
+    the flash offsets whose results are drawn; `stops` end the run (a jump that never comes back); `ptrs` are values arguments may take; `picks` maps a callee to the only results it may give; `real` are callees that run as SGI's code; `nargs` maps a callee to how many argument registers its calls log (the rest hold what a real callee left); `cp0` may be a function of the rng; `ret_bits` 0 for a routine with no result."""
     for s in seeds:
         seed, reach = s if isinstance(s, tuple) else (s, None)
         rng = random.Random(seed * 7919 + function)
@@ -628,7 +628,7 @@ def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=
             k = m.state[ea] = m.state.get(ea, 0) + 1
             return mix(seed, ea + k * 0x1000003, w)
         add(Scenario(name="%s.s%d" % (name, seed), function=function, args=a, ram=SEEDRAM, fill=seed | 1 << 40, init=init(rng) if init else [], dev=devmap(rng) if devmap else {}, dev_default=dev,
-                     stubs=stubs, real=real, cp0=cp0(rng) if callable(cp0) else {k: results(rng) for k in cp0}, regs=(regs(rng) if callable(regs) else regs) or {}, ret_bits=64, budget=budget, entry=entry,
+                     stubs=stubs, real=real, cp0=cp0(rng) if callable(cp0) else {k: results(rng) for k in cp0}, regs=(regs(rng) if callable(regs) else regs) or {}, ret_bits=ret_bits, budget=budget, entry=entry,
                      reach=(("CALL", "fn_%05x" % reach),) if reach else (), note="seeded: inputs drawn from the seed"))
 
 
@@ -1368,3 +1368,243 @@ seeded("j.str_compare", 0x8f8e8, (0, 1, 2, 3, 4, 5, 6, 7,),
 # str_copy 0x8f948: 17 of 17 instructions reached
 seeded("j.str_copy", 0x8f948, (0, 1, 2, 3,),
        args=copy_str_args, init=str_pair_ram)
+
+
+# ---- package k: the first group of slice 3 (reset to the graphical "Running power-on diagnostics..." screen)
+
+KARGS = {0x812CC: 4, 0x81570: 4, 0x61ED8: 1, 0x621E4: 2, 0x379E4: 2, 0x53B14: 1, 0x81770: 2, 0x87F08: 2, 0x80528: 2, 0x86034: 1, 0x4D298: 0, 0x3AB10: 1, 0x41FE4: 1}
+REC = BUF + 0x1000                       # a record the pointers in the PROM's globals point to
+K_RECORD_SLOT = aw(0x20F000D0)           # the global holding the record pointer fn_351c8, fn_3544c and fn_35218 use
+K_WORDS = (0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x100, 0xFF00)
+
+
+def k_record_ram(rng):
+    return [(K_RECORD_SLOT, BE(REC, 8))]
+
+
+def k_record_words_ram(rng):
+    return [(aw(0x20F2FB28), BE(REC, 8)), (REC + 64, BE(rng.choice(K_WORDS), 4)), (REC + 68, BE(rng.choice(K_WORDS), 4))]
+
+
+def k_halfword_args(rng):
+    return (REC, 0, 0, 0)
+
+
+def k_halfword_ram(rng):
+    return [(REC + 26, BE(rng.choice((0, 1, 0xFFFE, 0xFFFF, 0x8000, rng.getrandbits(16))), 2))]
+
+
+def k_cpu_cp0(rng):
+    return {(15, 0): [rng.choice((0x2800 | rng.randrange(256), 0x2800 | rng.randrange(256) | 1 << 16, 0x0E00 | rng.randrange(256), rng.getrandbits(32), 0x80002801))]}
+
+
+def k_bits_args(rng):
+    return (rng.choice((0, 1, 3, 0xFF, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x100000001, M64, 0x55555555, 0xFFFFFFFF80000000, rng.getrandbits(32))), 0, 0, 0)
+
+
+def k_pair_args(rng):
+    return (0, rng.choice(K_WORDS), rng.choice(K_WORDS), 0)
+
+
+def k_pair_ram(rng):
+    return [(aw(0x20F2E0D8), bytes([rng.choice((0, 1, 0x7F))]))]
+
+
+def k_find_args(rng):
+    return (rng.choice((0, 1, 5, 0x1234, BUF)), 0, 0, 0)
+
+
+def k_find_ram(rng):
+    return [(aw(0x20F01B88), BE(rng.choice((0, 1, 5, 0x1234, BUF)), 8)), (aw(0x20F01B88 + 88), BE(rng.choice((0, 1, 5, 0x1234, BUF)), 8))]
+
+
+def k_push_args(rng):
+    return (BUF + 0x200, 0, 0, 0)
+
+
+def k_push_ram(rng):
+    return [(aw(0x20F2FB18), BE(rng.choice((BUF + 0x600, BUF + 0x400)), 8))]
+
+
+def k_base_args(rng):
+    return (rng.choice((XK | 0x1F000000, XK | 0x1F400000, XK | 0x1B000000)), 0, 0, 0)
+
+
+def k_ticks(rng):
+    """HEART's counter: it advances a little, then past any wait."""
+    b = rng.getrandbits(20)
+    return {0xFFFFFFFFAFF20000: [b + d for d in (0, 0, 5, 50, 500, 5000, 70000, 500000, 5000000)]}
+
+
+def k_wait_args(rng):
+    return (rng.choice((0, 1, 2, 10, 1000)), 0, 0, 0)
+
+
+def k_global_args(rng):
+    return (rng.choice(ARGPOOL), 0, 0, 0)
+
+
+def k_node_args(rng):
+    return (rng.choice((BUF, BUF + 0x40)), 0, 0, 0)
+
+
+def k_node_ram(rng):
+    return [(BUF + 8 * i, BE(rng.choice(K_WORDS), 8)) for i in range(0, 20)]
+
+
+def k_count_args(rng):
+    return (rng.choice((0, 1, 2, 3, 100)), rng.choice((0, 1, 8, 24, 4096)), 0, 0)
+
+
+def k_flags_ram(rng):
+    return [(REC, BE(rng.choice((0, 0x4, 0x10, 0x14, 0x5)), 4)), (REC + 4, BE(rng.choice(K_WORDS), 4)), (REC + 8, BE(rng.choice((0, 100, 4096, 0xFFFFFFFF)), 4)),
+            (REC + 64, BE(rng.choice((0, 1, 3, 8)), 4))]
+
+
+def k_flags_args(rng):
+    return (REC, BUF + 0x300, BUF + 0x308, 0)
+
+
+def k_swap_args(rng):
+    return (BUF + 0x400, rng.choice((0, 1, 3, 4, 7, 8, 16, 33, M64 - 4, M64 - 1)), 0, 0)
+
+
+def k_swap_ram(rng):
+    return [(BUF + 0x400, bytes(rng.getrandbits(8) for _ in range(64)))]
+
+
+def k_slot_args(rng):
+    return (BUF + 0x800, rng.choice((0, 1, 2, 3)), 0, 0)
+
+
+def k_slot_ram(rng):
+    out = [(BUF + 0x800 + 136 + 4 * r, BE(rng.choice((1, 3, 6, 7)), 4)) for r in range(4)]
+    full = rng.choice((0, 0.5, 1))
+    out += [(BUF + 0x800 + 200 + 8 * (r * 8 + s), BE(int(rng.random() < full), 8)) for r in range(4) for s in range(8)]
+    return out
+
+
+def k_index_args(rng):
+    return (0, rng.choice((0, 1)), 0, 0)
+
+
+def k_index_ram(rng):
+    return [(aw(0x20F019E8 + 416 + 24 + 88 * i), BE(rng.choice((0, 0, 1, 0x1234)), 4)) for i in range(2)]
+
+
+def k_object_args(rng):
+    return (BUF, 0, 0, 0)
+
+
+def k_object_ram(rng):
+    return [(BUF + 48, BE(CALLBACK, 8))]
+
+
+def k_var_ram(rng):
+    return [(BUF + 8, rng.choice((b"v1\0", b"x\0", b"\0", b"vbc\0")))]
+
+
+# nothing_3a4e4 0x3a4e4, nothing_43e0c 0x43e0c, nothing_84bf8 0x84bf8: 2 of 2 instructions reached
+for _off in (0x3A4E4, 0x43E0C, 0x84BF8):
+    seeded("k.nothing_%05x" % _off, _off, (0,))
+
+# read_config 0x54024: 4 of 4 instructions reached
+seeded("k.read_config", 0x54024, (0, 1, 2, 3), cp0=((16, 0),))
+
+# set_flag_26 0x83210: 4 of 4 instructions reached
+seeded("k.set_flag_26", 0x83210, (0, 1, 2, 3), args=k_halfword_args, init=k_halfword_ram, ret_bits=0)
+
+# window_2100_0000 0x34c94: 5 of 5 instructions reached
+seeded("k.window_2100_0000", 0x34C94, (0,))
+
+# clear_heart_bits 0x3b7d0: 6 of 6 instructions reached
+seeded("k.clear_heart_bits", 0x3B7D0, (0, 1, 2, 3), ret_bits=0)
+
+# table_entry_e8 0x51a54: 8 of 8 instructions reached
+seeded("k.table_entry_e8", 0x51A54, (0,))
+# table_entry_f0 0x51a74: 8 of 8 instructions reached
+seeded("k.table_entry_f0", 0x51A74, (0,))
+
+# set_record_136 0x351c8: 10 of 10 instructions reached
+seeded("k.set_record_136", 0x351C8, (0, 1), init=k_record_ram, ret_bits=0)
+# set_record_88 0x3544c: 11 of 11 instructions reached
+seeded("k.set_record_88", 0x3544C, (0, 1), init=k_record_ram, ret_bits=0)
+# set_record_140_76 0x35218: 12 of 12 instructions reached
+seeded("k.set_record_140_76", 0x35218, (0, 1), init=k_record_ram, ret_bits=0)
+
+# store_global_1900 0x8bf70: 10 of 10 instructions reached
+seeded("k.store_global_1900", 0x8BF70, (0, 1, 2, 3), args=k_global_args, ret_bits=0)
+
+# record_word_68 0x83828: 11 of 11 instructions reached
+seeded("k.record_word_68", 0x83828, (0, 1, 2, 3), init=k_record_words_ram)
+# record_word_64 0x83854: 11 of 11 instructions reached
+seeded("k.record_word_64", 0x83854, (0, 1, 2, 3), init=k_record_words_ram)
+
+# cpu_revision 0x53fa4: 12 of 12 instructions reached
+seeded("k.cpu_revision", 0x53FA4, (0, 1, 2, 3, 4, 5), cp0=k_cpu_cp0)
+
+# count_bits 0x7fe34: 13 of 13 instructions reached
+seeded("k.count_bits", 0x7FE34, tuple(range(12)), args=k_bits_args)
+
+# store_pair 0x78ea0: 13 of 13 instructions reached
+seeded("k.store_pair", 0x78EA0, (0, 1, 2, 3, 4, 5), args=k_pair_args, init=k_pair_ram, ret_bits=0)
+
+# find_record 0x4106c: 17 of 17 instructions reached
+seeded("k.find_record", 0x4106C, tuple(range(8)), args=k_find_args, init=k_find_ram)
+
+# list_push 0x82f54: 15 of 15 instructions reached
+seeded("k.list_push", 0x82F54, (0, 1), args=k_push_args, init=k_push_ram, ret_bits=0)
+
+# init_block 0x3b9d4: 24 of 24 instructions reached
+seeded("k.init_block", 0x3B9D4, (0, 1, 2), args=k_base_args, ret_bits=0)
+
+# wait_n_ticks 0x392ec: 16 of 16 instructions reached
+seeded("k.wait_n_ticks", 0x392EC, (0, 1, 2, 3), args=k_wait_args, devmap=k_ticks)
+# wait_125000 0x58150: 15 of 15 instructions reached
+seeded("k.wait_125000", 0x58150, (0, 1, 2), devmap=k_ticks, cp0=((9, 0),))
+
+# call_812cc 0x412f8: 7 of 7 instructions reached
+seeded("k.call_812cc", 0x412F8, (0, 1), callees=(0x812CC,), nargs=KARGS)
+# call_81570 0x41314: 7 of 7 instructions reached
+seeded("k.call_81570", 0x41314, (0, 1), callees=(0x81570,), nargs=KARGS)
+# call_pointer 0x83798: 9 of 9 instructions reached
+seeded("k.call_pointer", 0x83798, (0, 1), args=k_object_args, init=k_object_ram, callees=(0x58100,), nargs={0x58100: 2})
+# make_record_62368 0x62368: 11 of 11 instructions reached
+seeded("k.make_record_62368", 0x62368, (0, 1), callees=(0x61ED8, 0x621E4), nargs=KARGS)
+# clear_record_430f4 0x430f4: 13 of 13 instructions reached
+seeded("k.clear_record_430f4", 0x430F4, (0, 1), args=k_node_args, init=k_node_ram, callees=(0x41FE4,), nargs=KARGS)
+# call_379e4 0x3a790: 14 of 14 instructions reached
+seeded("k.call_379e4", 0x3A790, (0, 1), callees=(0x379E4,), nargs=KARGS)
+# call_53b14 0x4fdd4: 16 of 16 instructions reached
+seeded("k.call_53b14", 0x4FDD4, (0, 1), callees=(0x53B14,), nargs=KARGS)
+# call_81770 0x81880: 18 of 18 instructions reached
+seeded("k.call_81770", 0x81880, (0, 1, 2, 3), args=k_node_args, init=k_node_ram, callees=(0x81770,), nargs=KARGS)
+# alloc_zeroed 0x81720: 20 of 20 instructions reached
+seeded("k.alloc_zeroed", 0x81720, (0, 1, 2, 3), args=k_count_args, callees=(0x812CC, 0x87F08), picks={0x812CC: (0, BUF)}, nargs=KARGS)
+# alloc_or_report 0x833d8: 24 of 24 instructions reached
+seeded("k.alloc_or_report", 0x833D8, (0, 1, 2), callees=(0x812CC, 0x80528), picks={0x812CC: (0, BUF)}, nargs=KARGS)
+# tlb_clear 0x31e90: 17 of 17 instructions reached
+seeded("k.tlb_clear", 0x31E90, (0,))
+# describe_record 0x64028: 21 of 21 instructions reached
+seeded("k.describe_record", 0x64028, tuple(range(8)), args=k_flags_args, init=k_flags_ram)
+# swap_words 0x44298: 23 of 23 instructions reached
+seeded("k.swap_words", 0x44298, tuple(range(8)), args=k_swap_args, init=k_swap_ram)
+# next_slot 0x447ec: 25 of 25 instructions reached
+seeded("k.next_slot", 0x447EC, tuple(range(8)), args=k_slot_args, init=k_slot_ram)
+# variable_is_v 0x6df08: 24 of 25 instructions reached (the rest is dead: a word after an unconditional branch)
+seeded("k.variable_is_v", 0x6DF08, tuple(range(6)), init=k_var_ram, callees=(0x86034, 0x4D298), picks={0x86034: (0, BUF + 8), 0x4D298: (0, 1)}, nargs=KARGS)
+# record_word_24 0x3b368: 26 of 26 instructions reached
+seeded("k.record_word_24", 0x3B368, tuple(range(6)), args=k_index_args, init=k_index_ram, callees=(0x3AB10,), picks={0x3AB10: (0, 1, 7)}, nargs=KARGS)
+
+
+# query_type 0x3a6d0: the answer's type byte is written into the caller's buffer, so the stub is a function
+def _query_stub(ok, typ):
+    def f(m, a):
+        m.model.write(a[1] + 43, bytes([typ]))
+        return ok
+    return f
+
+
+for _i, (_ok, _typ, _addr) in enumerate(((M64, 2, 0x9000000019000000), (0, 1, 0x9000000019000000), (0, 2, 0x9000000019000000), (0, 2, 0x9000000019000008))):
+    add(Scenario(name="k.query_type.%d" % _i, function=0x3A6D0, args=(_addr,), stubs={0x3B3D0: Stub(_query_stub(_ok, _typ), 2, view=lambda m, a: (a[0],))},
+                 ret_bits=64, reach=(("CALL", "fn_3b3d0"),), note="the query's answer: failed, wrong type, the special address, another address"))

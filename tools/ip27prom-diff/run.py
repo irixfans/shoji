@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run the PROM differential scenarios: SGI's function against the rebuild's on the same inputs.
 
-    run.py [--machine ip27|ip30|ip35|ip24|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate]
+    run.py [--machine ip27|ip30|ip35|ip24|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate] [--cover] [--report]
 
 PAYLOAD is promkit's segments/ip27prom.bin (or ip35prom.bin, the Octane's image.bin, the Indy's 512 KiB image or, for io6, the base I/O
 monitor's ELF that tools/pack/baseio.py extracts) and ELF the rebuild
-(origint/prom/build.sh, ip30/prom/build.sh, ip35/prom/build.sh, windy/prom/build.sh or origint/baseio/build.sh). Prints one line per
+(ip27/prom/build.sh, ip30/prom/build.sh, ip35/prom/build.sh, ip22/prom/build.sh or ip27/baseio/build.sh). Prints one line per
 scenario: pass, identical (the rebuild's bytes equal SGI's), documented (a declared divergence still happens),
 skip (the ELF does not rebuild that function), or DIVERGE with the first differences. Exits 1 on any
 divergence, stale documentation or unreached path. Needs unicorn (the toolchain image).
@@ -19,11 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import harness as H  # noqa: E402
 
-FUNCTIONS = {"ip27": os.path.join(HERE, "..", "..", "origint", "prom", "functions.txt"),
+FUNCTIONS = {"ip27": os.path.join(HERE, "..", "..", "ip27", "prom", "functions.txt"),
              "ip30": os.path.join(HERE, "..", "..", "ip30", "prom", "functions.txt"),
              "ip35": os.path.join(HERE, "..", "..", "ip35", "prom", "functions.txt"),
-             "ip24": os.path.join(HERE, "..", "..", "windy", "prom", "functions.txt"),
-             "io6": os.path.join(HERE, "..", "..", "origint", "baseio", "functions.txt")}
+             "ip24": os.path.join(HERE, "..", "..", "ip22", "prom", "functions.txt"),
+             "io6": os.path.join(HERE, "..", "..", "ip27", "baseio", "functions.txt")}
 
 
 def main(argv):
@@ -35,6 +35,8 @@ def main(argv):
     ap.add_argument("-v", "--verbose", action="store_true", help="print each scenario's note and event counts")
     ap.add_argument("--events", action="store_true", help="print the stock run's event log for each scenario")
     ap.add_argument("--mutate", action="store_true", help="also change each immediate of each rebuilt function in turn and count the catches")
+    ap.add_argument("--report", action="store_true", help="also print, per rebuilt function, how many of its changed immediates some scenario noticed")
+    ap.add_argument("--cover", action="store_true", help="also list the instructions of each function that no scenario's stock run reaches")
     a = ap.parse_args(argv)
     H.use_profile(a.machine)
     # The scenario modules register themselves on import, so the machine's own are imported after the profile is set.
@@ -60,6 +62,12 @@ def main(argv):
             if a.mutate and o.status in ("pass", "documented"):
                 ms = s.mutations(scn)
                 print("          mutations caught: %d of %d" % (sum(m.status in ("diverge", "documented") for m in ms), len(ms)))
+        if a.report:
+            for f, (tried, caught) in sorted(s.mutation_report([x for x in scenarios.ALL if a.only in x.name]).items()):
+                print("mutated   fn_%05x: %d of %d immediates noticed" % (f, caught, tried))
+        if a.cover:
+            for f, miss in sorted(s.unreached([x for x in scenarios.ALL if a.only in x.name]).items()):
+                print("cover     fn_%05x: %d of %d words not reached%s" % (f, len(miss), s.sizes[f] // 4, ": " + " ".join("%05x" % m for m in miss) if miss else ""))
         return 1 if bad else 0
 
 

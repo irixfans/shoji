@@ -16,9 +16,10 @@ the function each stands for. Nothing of SGI's is read except STOCK.bin.
 The IP27 PROM sums the bytes of its image when it copies itself to RAM and stops unless the sum is zero modulo
 256 (the image's length is the difference of the two address words at LEN_WORD and START_WORD). If STOCK.bin
 has that property, so does OUT.bin: one byte of an unused, cleared word is set to make up the difference.
-The profile (default ip27) picks that rule and the flash's size: ip35 has no such sum yet (none is known), a
-flash reached through the 4 MiB boot window at 0x1fc00000, and its free tail runs from the payload's end to the
-window's end at 0x400000 (the environment store lies beyond it, at 0x9e0000). ip24 (the Indy and Indigo2 PROM) is a
+The profile (default ip27) picks that rule and the flash's size: ip35's sum covers the whole payload (no address
+words) and is kept through the zero byte at 0xff, the end of the padding before the entry stubs at 0x100 (every rebuilt
+function fills SGI's range, so no cleared word is free); its flash is reached through the 4 MiB boot window at 0x1fc00000,
+and its free tail runs from the payload's end to the window's end at 0x400000 (the environment store lies beyond it, at 0x9e0000). ip24 (the Indy and Indigo2 PROM) is a
 512 KiB flat image of 32-bit code, so its ELF is 32-bit; it has no sum, and its free tail (the last 1,536 bytes, from 0x7fa00) is kept for the boot badge.
 """
 import struct
@@ -28,7 +29,7 @@ PROFILES = {
     # where the free tail ends (the environment sectors or the window's end); where the PROM
     # keeps the end and the start address of its image, or None when it sums nothing
     "ip27": dict(tail_end=0xE0000, sum_words=(0xDD700, 0xDD708)),
-    "ip35": dict(tail_end=0x400000, sum_words=None),
+    "ip35": dict(tail_end=0x400000, sum_words=None, sum_whole=0xFF),
     # The Octane's flash is 1 MiB on QEMU's octane; the fitted part is not identified, so the tail is the model's.
     "ip30": dict(tail_end=0x100000, sum_words=None),
     # the last 1,536 bytes of the Indy PROM's 512 KiB are all the free flash it has: the boot badge's (docs/designs/prom-boot-art.md)
@@ -39,6 +40,7 @@ PROFILES = {
 }
 TAIL_END = 0xE0000
 LEN_WORD, START_WORD = 0xDD700, 0xDD708
+SUM_WHOLE = None
 
 
 BASE = 0x1FC00000
@@ -50,8 +52,9 @@ def flash_offset(addr):
 
 
 def set_profile(name):
-    global TAIL_END, LEN_WORD, START_WORD, BASE
+    global TAIL_END, LEN_WORD, START_WORD, BASE, SUM_WHOLE
     prof = PROFILES[name]
+    SUM_WHOLE = prof.get("sum_whole")
     BASE = prof.get("base", 0x1FC00000)
     TAIL_END = prof["tail_end"]
     LEN_WORD, START_WORD = prof["sum_words"] or (None, None)
@@ -94,15 +97,23 @@ def keep_checksum(stock, orig, cleared, written):
     """Set one byte so the image sums to zero modulo 256 as `orig` does, over the length its address words
     give. The byte is the last of the highest word that lies in a cleared function range and holds none
     of our code. Returns its offset, or None when nothing is needed or `orig` has no such sum."""
-    if LEN_WORD is None or len(orig) < START_WORD + 8:
+    if SUM_WHOLE is not None:
+        n = len(orig)
+    elif LEN_WORD is None or len(orig) < START_WORD + 8:
         return None
-    end, start = (struct.unpack_from(">Q", orig, o)[0] for o in (LEN_WORD, START_WORD))
-    n = end - start
+    else:
+        end, start = (struct.unpack_from(">Q", orig, o)[0] for o in (LEN_WORD, START_WORD))
+        n = end - start
     if not 0 < n <= len(orig) or sum(orig[:n]) & 0xFF:
         return None
     fix = (-sum(stock[:n])) & 0xFF
     if not fix:
         return None
+    if SUM_WHOLE is not None:       # a fixed spot: zero in SGI's image and outside every function
+        if orig[SUM_WHOLE] or any(lo <= SUM_WHOLE < hi for lo, hi in cleared + written):
+            raise SystemExit("overlay: byte %#x cannot hold the checksum byte" % SUM_WHOLE)
+        stock[SUM_WHOLE] = fix
+        return SUM_WHOLE
     free = bytearray(n)
     for ranges, v in ((cleared, 1), (written, 0)):
         for lo, hi in ranges:
@@ -112,6 +123,12 @@ def keep_checksum(stock, orig, cleared, written):
             stock[a + 3] = fix
             return a + 3
     raise SystemExit("overlay: no unused word to hold the checksum byte")
+
+
+def sums_to_zero(image, orig):
+    """True when `image` sums to zero modulo 256 over the length `orig`'s address words give."""
+    end, start = (struct.unpack_from(">Q", orig, o)[0] for o in (LEN_WORD, START_WORD))
+    return sum(image[:end - start]) & 0xFF == 0
 
 
 def function_sizes(path):

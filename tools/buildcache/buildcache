@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""What a tools/build task reuses from earlier ones, so a fresh work directory does not start cold.
+usage: buildcache path                 the cache directory ("" when there is none)
+       buildcache cargo-home           the CARGO_HOME every task shares
+       buildcache prefix seed|publish DIR   a Wine prefix: clone the cached one into DIR, or keep DIR's as the cached one
+       buildcache kits NAME...         unpack kits once (tools/toolchain/extract.sh), link them into /w
+       buildcache cargo ARG...         cargo, its target directory seeded from a finished build and published after one
+       buildcache trim                 drop entries unused for IDLE_DAYS, then the least recently used beyond CAP_BYTES
+The cache is SHOJI_CACHE ("off" disables it), else <throwaway-root>/cache/shoji when Launcher names a throwaway root.
+Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy."""
+import fcntl
+import hashlib
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+
+IDLE_DAYS = 7
+CAP_BYTES = 20 * 1024 ** 3
+CLONE = ["cp", "--reflink=always", "-a"]
+HERE = pathlib.Path(__file__).resolve().parent
+EXTRACT = HERE.parent / "toolchain" / "extract.sh"
+
+
+def usable(path):
+    """The cache is only a speed-up: one that exists but cannot be written is treated as off."""
+    return path if not path.exists() or os.access(path, os.W_OK | os.X_OK) else None
+
+
+def cache_dir(environ=os.environ):
+    value = environ.get("SHOJI_CACHE")
+    if value is not None:
+        return usable(pathlib.Path(value).absolute()) if value not in ("", "off") else None
+    config = pathlib.Path(environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+    try:
+        root = (config / "origami" / "throwaway-root").read_text().strip()
+    except OSError:
+        return None
+    # Launcher makes the pools; a missing cache pool means the root is not set up for this.
+    return usable(pathlib.Path(root) / "cache" / "shoji") if root and (pathlib.Path(root) / "cache").is_dir() else None
+
+
+def entry(cache, kind, key):
+    return pathlib.Path(cache) / kind / key
+
+
+def find(cache, kind, key):
+    payload = entry(cache, kind, key) / "payload"
+    return payload if payload.is_dir() else None
+
+
+def touch(cache, kind, key):
+    try:
+        (entry(cache, kind, key) / "last-use").write_text(f"{int(time.time())}\n")
+    except OSError:
+        pass
+
+
+def remove(path):
+    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
+
+
+def clone(source, destination):
+    """Reflink what source holds into the existing destination, skipping top-level names destination already
+    has. Returns the paths added, or None after removing them when any clone failed."""
+    added = []
+    for child in sorted(pathlib.Path(source).iterdir()):
+        target = pathlib.Path(destination) / child.name
+        if target.exists() or target.is_symlink():
+            continue
+        added.append(target)
+        if subprocess.run([*CLONE, str(child), str(target)], capture_output=True).returncode != 0:
+            for path in added:
+                remove(path)
+            return None
+    return added
+
+
+def publish(cache, kind, key, source, move=False):
+    """Keep source (a reflink clone of it, or source itself when move) as the entry for key, unless there is one.
+    True when this call did."""
+    kind_dir = pathlib.Path(cache) / kind
+    (kind_dir / ".locks").mkdir(parents=True, exist_ok=True)
+    with open(kind_dir / ".locks" / f"{key}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if entry(cache, kind, key).exists():
+            return False
+        staging = kind_dir / f"{key}.tmp-{os.getpid()}"
+        shutil.rmtree(staging, ignore_errors=True)
+        try:
+            staging.mkdir(parents=True)
+            if move:
+                os.rename(source, staging / "payload")
+            else:
+                (staging / "payload").mkdir()
+                if clone(source, staging / "payload") is None:
+                    raise OSError("reflink clone failed")
+            (staging / "last-use").write_text(f"{int(time.time())}\n")
+            os.rename(staging, entry(cache, kind, key))
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+    return True
+
+
+def cargo_home(cache):
+    home = entry(cache, "cargo-home", "shared") / "payload"
+    home.mkdir(parents=True, exist_ok=True)
+    if not os.access(home, os.W_OK | os.X_OK):
+        raise OSError(f"{home} is not writable")
+    touch(cache, "cargo-home", "shared")
+    return home
+
+
+def digest(*parts):
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:24]
+
+
+def prefix(cache, action, directory):
+    directory = pathlib.Path(directory)
+    wine = subprocess.run(["wine", "--version"], capture_output=True, text=True)
+    if wine.returncode != 0:
+        return
+    key = digest(wine.stdout, os.environ.get("WINEARCH", ""), str(os.getuid()))
+    if action == "seed" and not (directory / "system.reg").exists():
+        if find(cache, "prefix", key) and clone(find(cache, "prefix", key), directory) is not None:
+            touch(cache, "prefix", key)
+    elif action == "publish" and (directory / "system.reg").exists() and not find(cache, "prefix", key):
+        # wineserver writes the registry as it exits, so wait for it before cloning.
+        subprocess.run(["wineserver", "-w"], timeout=120, check=False)
+        try:
+            publish(cache, "prefix", key, directory)
+        except OSError as error:
+            print(f"buildcache: not publishing the Wine prefix: {error}", file=sys.stderr)
+
+
+def extract_here(name, work):
+    subprocess.run(["sh", str(EXTRACT)], check=True, env={**os.environ, "W": str(work), "KITS": name})
+
+
+def kits(cache, names, work=pathlib.Path("/w")):
+    recipe = hashlib.sha256(EXTRACT.read_bytes()).hexdigest()[:12]
+    for name in names:
+        link = work / "nt4" if name == "nt4" else work / "kits" / name
+        key = f"{recipe}-{name}"
+        try:
+            if not cache:
+                raise OSError("no cache")
+            if not find(cache, "kits", key):
+                staging = pathlib.Path(cache) / "kits" / f"{key}.unpack-{os.getpid()}"
+                shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True)
+                try:
+                    extract_here(name, staging)
+                    unpacked = staging / "nt4" if name == "nt4" else staging / "kits" / name
+                    if unpacked.is_dir():
+                        publish(cache, "kits", key, unpacked, move=True)
+                finally:
+                    shutil.rmtree(staging, ignore_errors=True)
+            if find(cache, "kits", key):
+                link.parent.mkdir(parents=True, exist_ok=True)
+                if not (link.is_symlink() or link.exists()):
+                    link.symlink_to(find(cache, "kits", key))
+                    touch(cache, "kits", key)
+                continue
+        except OSError as error:
+            print(f"buildcache: unpacking {name} without the cache: {error}", file=sys.stderr)
+        if not (link.is_symlink() or link.exists()):
+            extract_here(name, work)  # a cache that cannot be used must not stop the build
+
+
+def own_packages(manifest, seen=None):
+    """Names of the crates cargo reads from the tree for this manifest: its package, workspace members, path dependencies."""
+    seen = set() if seen is None else seen
+    manifest = pathlib.Path(manifest)
+    if manifest in seen:
+        return set()
+    seen.add(manifest)
+    try:
+        doc = tomllib.loads(manifest.read_text())
+    except (OSError, ValueError):
+        return set()
+    names = {doc["package"]["name"]} if isinstance(doc.get("package", {}).get("name"), str) else set()
+    found = [manifest.parent / member / "Cargo.toml"
+             for pattern in doc.get("workspace", {}).get("members", [])
+             for member in (p.relative_to(manifest.parent) for p in manifest.parent.glob(pattern))]
+    todo = [doc]
+    while todo:
+        node = todo.pop()
+        if isinstance(node.get("path"), str):
+            found.append(manifest.parent / node["path"] / "Cargo.toml")
+        todo.extend(v for v in node.values() if isinstance(v, dict))
+    for other in found:
+        names |= own_packages(other, seen)
+    return names
+
+
+def forget_own_crates(roots, names):
+    """Cargo judges a path crate by file mtime, and a seed built after this tree was checked out would look
+    newer than the sources, so cargo would keep the seed's build of them."""
+    for root in map(pathlib.Path, roots):
+        for name in names:
+            for old in (*root.glob(f".fingerprint/{name}-*"), *root.glob(f"*/.fingerprint/{name}-*")):  # before per-unit build directories
+                if re.fullmatch(re.escape(name) + "-[0-9a-f]{16}", old.name):
+                    shutil.rmtree(old, ignore_errors=True)
+            for new in (*root.glob(f"build/{name}/*/fingerprint"), *root.glob(f"*/build/{name}/*/fingerprint")):
+                shutil.rmtree(new, ignore_errors=True)
+
+
+def real_cargo():
+    shim = os.environ.get("SHOJI_SHIM", "")
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p != shim)
+    return shutil.which("cargo", path=path)
+
+
+def is_fresh(target, argv):
+    """True when none of this build is in target yet: its --target triple's directory, or the whole directory
+    when there is no --target (a script may clear the triple's directory and build again in the same target)."""
+    for i, arg in enumerate(argv):
+        triple = arg.split("=", 1)[1] if arg.startswith("--target=") else argv[i + 1] if arg == "--target" and i + 1 < len(argv) else None
+        if triple:
+            return not (target / pathlib.Path(triple).name.removesuffix(".json")).exists()
+    return not target.exists() or not any(target.iterdir())
+
+
+def run_cargo(cache, argv):
+    real = real_cargo()
+    target = os.environ.get("CARGO_TARGET_DIR")
+    toolchain = [a for a in argv[:1] if a.startswith("+")]
+    command = next((a for a in argv if not a.startswith("+")), "")
+    if not (cache and target and command in ("build", "rustc", "test")):
+        os.execv(real, [real, *argv])
+    target = pathlib.Path(target)
+    key = None
+    try:
+        cold = is_fresh(target, argv)
+        located = subprocess.run([real, *toolchain, "locate-project", "--workspace", "--message-format", "plain"],
+                                 capture_output=True, text=True)
+        manifest = pathlib.Path(located.stdout.strip()) if located.returncode == 0 else None
+        if manifest and (manifest.parent / "Cargo.lock").is_file():
+            version = subprocess.run([real, *toolchain, "-vV"], capture_output=True, text=True).stdout
+            env = [f"{k}={v}" for k, v in sorted(os.environ.items()) if k == "RUSTFLAGS" or k.startswith("CARGO_PROFILE_")]
+            key = digest((manifest.parent / "Cargo.lock").read_text(), version, os.getcwd(), str(target), *env, *argv)
+        if key and find(cache, "cargo-seeds", key):
+            target.mkdir(parents=True, exist_ok=True)
+            added = clone(find(cache, "cargo-seeds", key), target)
+            if added:
+                forget_own_crates(added, own_packages(manifest))
+                touch(cache, "cargo-seeds", key)
+                print(f"buildcache: seeded {target} from {key}", file=sys.stderr)
+                cold = False
+    except Exception as error:  # the cache only speeds a build up; it never fails one
+        print(f"buildcache: building without a seed: {error}", file=sys.stderr)
+        key = None
+    status = subprocess.call([real, *argv])
+    if status == 0 and key and cold:
+        try:
+            publish(cache, "cargo-seeds", key, target)
+        except Exception as error:
+            print(f"buildcache: not publishing {target}: {error}", file=sys.stderr)
+    return status
+
+
+def size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def trim(cache, cap=None, idle_days=None, now=None):
+    """Remove entries idle for idle_days, then the least recently used beyond cap bytes; the names removed."""
+    cap = CAP_BYTES if cap is None else cap
+    idle = (IDLE_DAYS if idle_days is None else idle_days) * 86400
+    now = time.time() if now is None else now
+    found = []
+    for path in pathlib.Path(cache).glob("*/*"):
+        if path.name.startswith(".") or ".tmp-" in path.name or ".unpack-" in path.name or not path.is_dir():
+            continue
+        try:
+            used = int((path / "last-use").read_text())
+        except (OSError, ValueError):
+            used = int(path.stat().st_mtime)
+        found.append((used, path))
+    doomed, total = [], 0
+    for used, path in sorted(found, reverse=True):
+        if now - used > idle or total > cap:
+            doomed.append(path)
+        else:
+            total += size(path)
+            if total > cap:
+                doomed.append(path)
+    for path in doomed:
+        gone = path.with_name(f".gone-{path.name}-{os.getpid()}")
+        try:
+            os.rename(path, gone)  # one step, so no reader sees half an entry
+        except OSError:
+            continue
+        shutil.rmtree(gone, ignore_errors=True)
+    return [f"{p.parent.name}/{p.name}" for p in doomed]
+
+
+def main(argv):
+    command, args = (argv[0], argv[1:]) if argv else ("", [])
+    if command == "cargo":
+        return run_cargo(cache_dir(), args)
+    if command not in ("path", "cargo-home", "prefix", "kits", "trim"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        cache = cache_dir()
+        if command == "path":
+            if cache:
+                cache.mkdir(parents=True, exist_ok=True)
+            print(cache or "")
+        elif command == "kits":
+            kits(cache, args)
+        elif cache and command == "cargo-home":
+            print(cargo_home(cache))
+        elif cache and command == "prefix" and len(args) == 2 and args[0] in ("seed", "publish"):
+            prefix(cache, *args)
+        elif cache and command == "trim":
+            for name in trim(cache):
+                print(f"removed {name}")
+    except Exception as error:  # a full or unwritable cache slows a build down; it never fails one
+        if command == "kits":
+            raise
+        print(f"buildcache: {command} skipped: {error}", file=sys.stderr)
+        if command == "path":
+            print("")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

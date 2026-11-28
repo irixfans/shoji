@@ -3,7 +3,7 @@
     python3 -m unittest test_harness        (in the toolchain image, which has unicorn)
 
 The payload tests skip without IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (the rebuild's
-ip27prom.elf, from origint/prom/build.sh).
+ip27prom.elf, from ip27/prom/build.sh).
 """
 import os
 import struct
@@ -18,7 +18,7 @@ try:
 except ImportError:            # no unicorn outside the toolchain image
     H = None
 
-FUNCTIONS = os.path.join(HERE, "..", "..", "origint", "prom", "functions.txt")
+FUNCTIONS = os.path.join(HERE, "..", "..", "ip27", "prom", "functions.txt")
 HW, DEV = 0x9200000001600108, 0x9200000001600110
 
 
@@ -109,6 +109,10 @@ class EngineTests(unittest.TestCase):
     def test_a_store_above_the_frame_window_is_logged(self):
         t = self.run_fn([SW(29, 4, 0x100), JR_RA, NOP], args=(9,))
         self.assertEqual([e[:3] for e in t.events], [("W", H.STACK_TOP - 0x1000 + 0x100, 4)])
+
+    def test_the_run_records_the_instructions_it_executed(self):
+        t = self.run_fn([BEQ(4, 0, 2), NOP, li(2, 1), JR_RA, NOP], args=(0,))
+        self.assertEqual(sorted(t.pcs), [0x0, 0x4, 0xC, 0x10])
 
     def test_stubbed_callee_logs_arguments_and_returns_its_value(self):
         w = [DADDIU(29, 29, -16), SD(29, 31, 0), JAL(0x100), NOP, ADDU(2, 2, 2), LD(29, 31, 0), JR_RA, DADDIU(29, 29, 16)]
@@ -233,7 +237,7 @@ class PayloadTests(unittest.TestCase):
         cls.payload = os.environ.get("IP27PROM_PAYLOAD")
         cls.elf = os.environ.get("IP27PROM_ELF")
         if H is None or not (cls.payload and cls.elf and os.path.exists(cls.payload) and os.path.exists(cls.elf)):
-            raise unittest.SkipTest("needs IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (origint/prom/build.sh)")
+            raise unittest.SkipTest("needs IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (ip27/prom/build.sh)")
         import scenarios
         cls.scn = scenarios
         cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")

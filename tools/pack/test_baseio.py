@@ -87,6 +87,24 @@ class Embed(unittest.TestCase):
         self.assertNotEqual(codec, "gzip -6")
         self.assertEqual(zlib.decompress(stream, 31), image)
 
+    def test_a_named_codec_is_used_whether_or_not_gzip_6_fits(self):
+        image = elf(8, 60000)
+        stock = b"\x1f\x8b\x08\x00\xd2\x55\xba\x3f\x00\x03" + bytes(len(image))
+        stream, codec = baseio.smallest_stream(stock, image, "gzip7")
+        self.assertEqual(codec, "gzip -7")
+        self.assertEqual(stream[:10], stock[:10])
+        self.assertEqual(zlib.decompress(stream, 31), image)
+
+    def test_a_padded_stream_keeps_sgis_stored_length_and_the_byte_sum(self):
+        image = bytearray(elf(9))
+        p, _ = payload(bytes(image))
+        image[0x500:0x2000] = bytes(0x1B00)
+        out, report = baseio.embed(p, bytes(image), "gzip7p")
+        f, at, stream, body = baseio.segment(out, HEADER_AT)
+        self.assertEqual((body, f[baseio.STORED]), (bytes(image), len(baseio.segment(p, HEADER_AT)[2])))
+        self.assertEqual(sum(out[:0xDDDD0]) & 0xFF, 0)
+        self.assertIn("padded", report)
+
     def test_elf_facts_read_the_one_segment(self):
         f = baseio.elf_facts(elf(5))
         self.assertEqual((f["load"], f["entry"], f["filesz"]), (0xC000000011C00000, 0xC000000011C00140, 40000))

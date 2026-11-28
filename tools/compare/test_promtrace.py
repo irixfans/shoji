@@ -172,6 +172,41 @@ class Origin200Waits(unittest.TestCase):
         self.assertEqual(p.console(recs), b"I")
 
 
+class IndyConsolePolls(unittest.TestCase):
+    """The Indy's console wait runs passes (strap read, delay read, status reads) that end on the status register."""
+    STRAP, DELAY, STATUS = "0x1fbd9858", "0x1fbd988b", "0x1fbd9833"
+
+    def setUp(self):
+        p.set_profile("indy")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=(), flash=None, ram=(), pass_end=(), fold=8),
+                                 setattr(p, "TIME_REGS", p.O2_TIME)))
+
+    def wait(self, passes, ready=0x2c, reads=3, delay=True):
+        recs = []
+        for n in range(passes + 1):
+            v = ready if n == passes else 0x28
+            recs += [io("r", self.STRAP, "0x26")] + ([io("r", self.DELAY, "0x0", w=1)] if delay else [])
+            recs += [io("r", self.STATUS, hex(v if i == reads - 1 else 0x28), w=1) for i in range(reads)]
+        return list(p.fold_polls(reqs(recs + [io("w", "0x1fbd9837", "0xa", w=1)])))
+
+    def same(self, a, b):
+        return len(a) == len(b) and all(p.same(x, y) for x, y in zip(a, b))
+
+    def test_a_wait_is_the_same_whatever_its_pass_count_or_when_the_status_turned_ready(self):
+        self.assertTrue(self.same(self.wait(3), self.wait(4)))
+        self.assertTrue(self.same(self.wait(30), self.wait(2)))
+        self.assertTrue(self.same(self.wait(3), self.wait(3, reads=2)))
+
+    def test_the_value_that_ends_the_wait_and_a_missing_read_are_seen(self):
+        self.assertFalse(self.same(self.wait(3), self.wait(3, ready=0x2d)))
+        self.assertFalse(self.same(self.wait(3), self.wait(3, delay=False)))
+
+    def test_a_pass_makes_as_many_stores_as_the_loop_does_and_they_fold_to_one_copy(self):
+        one = [(4, 0x1000 + 8 * i, 0x40 + 3 * i * i) for i in range(40)]
+        self.assertEqual(p.fold_repeats(one * 5, p.PROFILE["fold"]), one)
+        self.assertEqual(p.fold_repeats(one * 5), one * 5)
+
+
 class ByAddress(unittest.TestCase):
     """A little-endian CPU's trace compares with a big-endian one by the bytes at each address."""
 
@@ -272,6 +307,60 @@ class Idle(unittest.TestCase):
     def test_a_trace_that_never_idles_is_unchanged(self):
         recs = [io("w", "0x20", "0x3"), io("r", "0x30", "0x1")]
         self.assertEqual(list(p.until_idle(recs)), recs)
+
+
+class StopBlock(unittest.TestCase):
+    def test_a_trace_ends_before_the_first_run_of_the_named_block(self):
+        recs = [{"k": "tb", "va": "0x1", "pa": "0x1fc00100", "len": 4}, io("w", "0x20", "0x3"),
+                {"k": "tb", "va": "0x2", "pa": "0x1fc420c4", "len": 4}, io("w", "0x21", "0x4")]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps({"schema": p.SCHEMAS[0]}) + "\n" + "".join(json.dumps(r) + "\n" for r in recs))
+        try:
+            p.STOP_BLOCK[:] = [0x1FC420C4]
+            self.assertEqual(list(p.raw(f.name)), recs[:2])
+        finally:
+            p.STOP_BLOCK[:] = []
+            os.unlink(f.name)
+
+
+class PollGroups(unittest.TestCase):
+    def grouped(self, recs):
+        p.POLL_GROUPS[:] = [(0x1001B000000, 0x1001C000000)]
+        try:
+            return [r.text for r in p.group_polls(reqs(recs))]
+        finally:
+            p.POLL_GROUPS[:] = []
+
+    def test_reads_of_a_grouped_range_are_one_request_whatever_their_order_and_number(self):
+        a, b = io("r", "0x1001b072190", "0x0", 2), io("r", "0x1001b020100", "0x1")
+        first = self.grouped([io("w", "0x20", "0x3"), a, b, a, b, a, io("w", "0x30", "0x4")])
+        second = self.grouped([io("w", "0x20", "0x3"), a, b, io("w", "0x30", "0x4")])
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 3)
+
+    def test_a_write_between_reads_or_a_read_outside_the_range_ends_the_group(self):
+        a = io("r", "0x1001b072190", "0x0", 2)
+        self.assertEqual(len(self.grouped([a, io("w", "0x30", "0x4"), a])), 3)
+        self.assertEqual(len(self.grouped([a, io("r", "0x1f000024", "0x0"), a])), 3)
+
+    def test_a_different_register_is_a_different_request(self):
+        a, b = io("r", "0x1001b072190", "0x0", 2), io("r", "0x1001b020100", "0x1")
+        self.assertNotEqual(self.grouped([a]), self.grouped([a, b]))
+
+    def test_the_lists_lines_name_the_ranges(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("pollgroup 0x1001b000000 0x1001c000000 a status poll\nramabs 0x9000000020f26b58 0x9000000020f26b5c a deadline\n")
+        try:
+            self.assertEqual(p.load_pollgroups(f.name), [(0x1001B000000, 0x1001C000000)])
+            self.assertEqual(p.load_ramabs(f.name), [(0x9000000020F26B58, 0x9000000020F26B5C)])
+        finally:
+            os.unlink(f.name)
+
+    def test_a_store_from_listed_ram_code_is_not_compared(self):
+        recs = [{"k": "ram", "pc": "0x9000000020f26b58", "pa": "0x20ffed30", "w": 8, "d": "w", "v": "0x411590", "n": 1},
+                {"k": "ram", "pc": "0x9fc00000", "pa": "0x20ffed38", "w": 2, "d": "w", "v": "0x80", "n": 2}]
+        self.assertEqual(list(p.ram_stores(recs, whole_run=True, skip_abs=[(0x9000000020F26B58, 0x9000000020F26B5C)])),
+                         [(2, 0x20FFED38, 0x80)])
 
 
 class DelayedPolls(unittest.TestCase):
@@ -736,6 +825,12 @@ class Skips(unittest.TestCase):
             self.assertEqual(p.load_skips(f)[0], [(0x1FC05668, 0x1FC056E0)])
         recs = [self.rec(1, "0xc00000001fc5b210"), self.rec(2, "0xc00000001fc05670"), self.rec(3, "0xc00000001fc5c000")]
         self.assertEqual([r["n"] for r in p.drop_skipped(recs, ours)], [2, 3])
+
+    def test_skipours_also_drops_console_bytes_from_that_code(self):
+        uart = hex(p.UART_TX_PA)
+        recs = [io("w", uart, hex(ord(c)), w=1, pc=pc) for c, pc in (("a", "0xffffffff81080500"), (".", "0xffffffff81081000"), ("b", "0xffffffff81080500"))]
+        self.assertEqual(p.console(recs), b"a.b")
+        self.assertEqual(p.console(recs, [(0x81081000, 0x81081100)]), b"ab")
 
     def test_the_whole_run_includes_stores_after_the_firmware_starts(self):
         recs = [{"k": "tb", "va": "0x81000000", "n": 1},

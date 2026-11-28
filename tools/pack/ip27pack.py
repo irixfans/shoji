@@ -4,7 +4,7 @@
     ip27pack.py HYBRID.bin UNPACK.elf PINNED.txt OUT.bin [--map OUT.map]
 
 HYBRID.bin is the image `overlay.py` writes (SGI's PROM with our functions laid over it); UNPACK.elf is
-`origint/prom/unpack`'s build. The PROM's own routine at flash 0x5668 copies the first COPY_LEN bytes of flash
+`ip27/prom/unpack`'s build. The PROM's own routine at flash 0x5668 copies the first COPY_LEN bytes of flash
 to RAM; OUT.bin replaces it with a jump to the unpacker, which rebuilds the same COPY_LEN bytes in RAM from three
 raw pieces (the code that runs before the copy, the base I/O PROM's gzip stream, the flash tail) and two LZMA
 streams (the rest). The streams, the unpacker and its descriptor sit in flash that the copy would have left

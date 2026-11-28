@@ -992,3 +992,649 @@ bank_scn("clear_bit0", 2, 0, 1, [1, 0, 1], 0x00, 1, 0, [0], GOODRB, db0=0xFFFFFF
 bank_scn("poll_bit0", 1, 0, 1, [1, 0, 0], 0x00, 2, 0, [1], GOODRB)
 bank_scn("timeout", 1, 0, 1, [0, 0, 0], 0, 2, 0, [8], GOODRB, budget=1500000)
 bank_scn("timeout_quiet", 0, 1, 0, [0], 0, 0, 0, [8], GOODRB, budget=1500000)
+
+
+# ---- package h: the reset path, the memory set-up and test, the self tests, the serial channel, the exception handler and the formatted print
+
+import os
+
+SEED_POOL = int(os.environ.get("IP24_SEED_POOL", "0"))        # a number replaces every group's seeds with 0..n-1, to search for new ones
+M64 = (1 << 64) - 1
+ARGPOOL = (0, 1, 2, 3, 4, 7, 8, 0x10, 0x20, 0x80, 0xFF, 0x100, 0xFFFF, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFF)
+
+
+def sx(v):
+    return v | 0xFFFFFFFF00000000 if v & 0x80000000 else v
+
+
+def mix(seed, addr, width):
+    x = (seed * 0x9E3779B97F4A7C15 + addr * 0xBF58476D1CE4E5B9 + 0x1234567) & M64
+    x ^= x >> 31
+    x = (x * 0x94D049BB133111EB) & M64
+    x ^= x >> 29
+    return x & ((1 << (8 * width)) - 1)
+
+
+def drawn(rng, off, pick=None):
+    """A callee's results, drawn from the seed: v0 from `pick` or the usual small values, v1 always drawn, one pair per call (the last repeated)."""
+    v0 = [rng.choice(pick) if pick else sx(rng.choice((0, 1, 0xFFFFFFFF, 2, 3, 5, rng.randrange(64), rng.getrandbits(32)))) for _ in range(6)]
+    v1 = [sx(rng.choice((0, 1, 0xFFFFFFFF, 0xF000, rng.getrandbits(16), rng.getrandbits(32)))) for _ in range(6)]
+
+    def ret(m, a):
+        n = m.state[off] = m.state.get(off, 0) + 1
+        m.w(3, v1[min(n - 1, 5)])
+        return v0[min(n - 1, 5)]
+    return ret
+
+
+def seeded(name, function, seeds, args=None, callees=(), stops=(), cp0=(), regs=None, ram=None, init=None, devmap=None, picks=None,
+           nargs=None, budget=300000, entry=0, patch=None, out=None, ret_bits=R32, reach=(), cp0_keep=(), real=(), stubs=None):
+    """One scenario per seed: arguments, callee results, CP0 reads, device reads and unwritten RAM all come from the seed, so a scenario
+    reproduces from its name. `callees` are the flash offsets whose results are drawn (`picks` limits some to given values, `nargs`
+    says how many argument registers each logs), `stops` end the run where it jumps out, and `init`, `regs`, `devmap`, `cp0` and `patch` may be functions of the rng."""
+    for seed in (range(SEED_POOL) if SEED_POOL else seeds):
+        rng = random.Random(seed * 7919 + function)
+        a = args(rng) if args else tuple(rng.choice(ARGPOOL) for _ in range(4))
+        table = {off: Stub(drawn(rng, off, (picks or {}).get(off)), (nargs or {}).get(off, 4)) for off in callees}
+        table.update({off: Stub(0, 4, stop=True) for off in stops})
+        table.update(stubs(rng) if callable(stubs) else stubs or {})
+        table = {off: st for off, st in table.items() if off not in real}
+
+        def dev(m, ea, w, seed=seed):
+            k = m.state[ea] = m.state.get(ea, 0) + 1
+            return mix(seed, ea + k * 0x1000003, w)
+        add(Scenario(name="%s.s%d" % (name, seed), function=function, args=a, ram=ram or RAMG, fill=seed | 1 << 40, init=init(rng) if callable(init) else (init or []),
+                     dev=devmap(rng) if devmap else {}, dev_default=dev, stubs=table, real=real, patch=patch(rng) if callable(patch) else (patch or []),
+                     cp0={k: [sx(rng.getrandbits(32)) for _ in range(4)] for k in cp0} if not callable(cp0) else cp0(rng),
+                     regs=(regs(rng) if callable(regs) else regs) or {}, out=out or [], ret_bits=ret_bits, budget=budget, entry=entry, reach=reach, cp0_keep=cp0_keep,
+                     note="seeded: inputs drawn from the seed"))
+
+
+# 0x00000: the reset-vector table, one scenario per slot; each slot is a jump and its delay slot
+VECTOR_TARGET = {0x000: 0x003C0, 0x200: 0x00F20, 0x280: 0x00F28, 0x300: 0x00F18, 0x380: 0x00E40}
+for slot in range(0, 0x3C0, 8):
+    tgt = VECTOR_TARGET.get(slot, 0x007C4)
+    add(Scenario(name="h.reset_vectors.%03x" % slot, function=0x00000, entry=slot, ret_bits=0, reach=(("CALL", "fn_%05x" % tgt),),
+                 note="the slot jumps to the reset routine, one of three vector handlers or the common one"))
+
+# 0x3c620: one character through the console line buffers
+RECS = 0xFFFFFFFFA8747510                          # the console line records, 128 bytes each (the table's first word points here)
+
+
+def console_init(rng):
+    out = [(0xFFFFFFFFA8746D20, be(rng.choice((0, 0, 1))))]
+    for i in range(2):
+        out.append((RECS + 128 * i, be(BUF + 0x1000 * (i + 1)) + be(rng.choice((0, 5, 100, 4000))) + be(rng.choice((0, 8, 100, 4000)))))
+        out.append((RECS + 128 * i + 16, be(rng.choice((0, 1, 7, 8, 9, 15, 16, 0xFFFFFFFF)))))
+    return out
+
+
+seeded("h.console_buffer_putc", 0x3C620, (1, 3, 4, 28, 237, 238), args=lambda r: (r.choice((0, 9, 10, 13, 0x20, 0x41, 0x7F, 0x80, 0xFF, 7)),),
+       callees=(0x0BCF8, 0x3C144, 0x3C2D0), picks={0x0BCF8: (0, 1)}, nargs={0x0BCF8: 0, 0x3C144: 1, 0x3C2D0: 0}, init=console_init,
+       patch=lambda r: [patch_word(0x556D0, r.choice((0, 1, 1)))], out=[(RECS, 256), (BUF + 0x1000, 0x100), (BUF + 0x2000, 0x100)], budget=100000)
+
+# 0x20440: set up one serial channel (a table of 1052-byte records at 0xa87421e0 names the chip's register address, a reset flag and the baud setting)
+SERREC = 0xFFFFFFFFA87421E0
+
+
+def serial_init(rng):
+    out = []
+    for i in range(2):
+        r = SERREC + 1052 * i
+        out += [(r, be(rng.choice((0, 9600, 38400, 0x1000)))), (r + 1040, be(rng.choice((0xBFBD9830, 0xBFBD9838, 0xBFBD9831, 0xBFBD9800, 0xBFBD983B, 0xBFBD9000, 0x4, 0)))), (r + 1048, be(rng.choice((0, 1))))]
+    return out
+
+
+seeded("h.serial_channel_init", 0x20440, (0, 3, 1, 2, 5, 8), args=lambda r: (r.choice((0, 1)),), callees=(0x10AB8, 0x1FF90, 0x34CF0), picks={0x1FF90: (0, 1, 0x1A, 0x1234, 0xFFFFFFFF, 0x30D)},
+       nargs={0x10AB8: 1, 0x1FF90: 1, 0x34CF0: 1}, init=serial_init, ret_bits=0, out=[(SERREC, 2104)], budget=600000)
+
+# 0x003c0: the reset routine, from the reset vector and from the four entry points the later code jumps to
+RESET_CALLS = (0x0A810, 0x00A3C, 0x00BD0, 0x00DCC, 0x00D58, 0x039E0, 0x03DE0, 0x03EB0, 0x01070, 0x009D4, 0x00828, 0x030B4, 0x032A4)
+RESET_STOPS = (0x2000, 0x06B8, 0x0E80)                # the jumps into the middle of board_init, the exception set-up and the next stage
+for ent in (0, 0x5EC, 0x5F4, 0x614, 0x61C):
+    seeded("h.reset_routine.%x" % ent, 0x003C0, ((0, 1, 2, 3, 4, 5, 23) if ent == 0 else (0, 1)), callees=RESET_CALLS, stops=RESET_STOPS, entry=ent, ret_bits=0,
+           cp0=((16, 0), (12, 0), (13, 0)), cp0_keep=((16, 0),), budget=100000, nargs={c: 1 for c in RESET_CALLS})
+
+# 0x01070: size, place and test the four memory banks (the loop count, shifts and sizes the earlier set-up left in f0 and f3 to f6)
+CFGMEM = (0xFFFFFFFF88000000, 0xFFFFFFFF88400000)
+MEM_CALLS = (0x01B08, 0x01A00, 0x01984, 0x01640, 0x01860, 0x04350, 0x014F0, 0x018A8, 0x03C10, 0x015E8, 0x03BD0, 0x046F0)
+
+
+def mem_regs(r):
+    return {"f0": r.choice((0, 4, 5, 6, 8)), "f3": r.choice((22, 24, 23)), "f4": r.getrandbits(32), "f5": r.choice((0, 0x100, 0x200, 0x80)), "f6": r.choice((0, 0x1000, 0x2000, 0x4000, 0x30)),
+            "hi": r.choice((0, 0xF000, 0x1234))}
+
+
+seeded("h.configure_memory", 0x01070, (13, 0, 2, 6, 7, 8, 12), callees=MEM_CALLS, picks={0x01640: (0, 1, 0x1000, 0x2000, 0x400000, 0x10000000), 0x04350: (0, 0x1000, 0x20000000, 0x88000000), 0x018A8: (0, 0, 1, 0x20)},
+       nargs={0x01B08: 0, 0x01A00: 0, 0x01984: 2, 0x01640: 1, 0x01860: 2, 0x04350: 2, 0x014F0: 3, 0x018A8: 0, 0x03C10: 1, 0x015E8: 0, 0x03BD0: 1, 0x046F0: 2},
+       ram=RAMG + [CFGMEM], cp0=((12, 0),), regs=mem_regs, budget=200000)
+
+# 0x04350: the memory test over the first and middle words of a range, run on a device window that can misbehave
+TB0 = 0xFFFFFFFFA0400000
+
+
+class Faulty:
+    """Words at a window of device addresses: `stuck` maps an address to (bits forced to 0, bits forced to 1) on read, `alias` maps an
+    address to the one a write to it also reaches, `after` makes a word read back wrong once it has been written that many times."""
+
+    def __init__(self, stuck=None, alias=None, after=None):
+        self.stuck, self.alias, self.after = stuck or {}, alias or {}, after or {}
+
+    def read(self, m, ea, w):
+        v = m.state.get(("v", ea), 0)
+        z, o = self.stuck.get(ea, (0, 0))
+        if m.state.get(("n", ea), 0) >= self.after.get(ea, 1 << 30):
+            v ^= 0x1000
+        return (v & ~z | o) & 0xFFFFFFFF
+
+    def write(self, m, ea, w, v):
+        for a in (ea, self.alias.get(ea)):
+            if a is not None:
+                m.state[("v", a)] = v
+                m.state[("n", a)] = m.state.get(("n", a), 0) + 1
+
+
+def mem_test(name, mem, size=0x2000, base=TB0):
+    add(Scenario(name="h.memory_test.%s" % name, function=0x04350, args=(base, size), ret_bits=R32, dev_default=mem.read, on_dev_write=mem.write, stubs={0x03CD4: Stub(0, 3)},
+                 budget=400000, note="the first and middle words of the range are written with zero then ones and checked for stuck bits and coupling, then a walking one is run through each word"))
+
+
+mem_test("good", Faulty())
+S1, S2 = TB0, TB0 + 0x1000
+LOCS = [S1 + 4 * i for i in range(4)] + [S2 + 4 * i for i in range(4)]
+for i, a in enumerate(LOCS):
+    mem_test("stuck_high.%d" % i, Faulty(stuck={a: (0, 1)}))
+    mem_test("stuck_low.%d" % i, Faulty(stuck={a: (0xFFFFFFFF, 0)}))
+    mem_test("stuck_bit31.%d" % i, Faulty(stuck={a: (0x80000000, 0)}))
+    mem_test("stuck_bit5.%d" % i, Faulty(stuck={a: (0, 0x20)}))
+    mem_test("wear.%d" % i, Faulty(after={a: 3}))
+    mem_test("wear_late.%d" % i, Faulty(after={a: 40}))
+for i, a in enumerate(LOCS):
+    for j, b in enumerate(LOCS):
+        if i != j and (i + j) % 3 == 0:
+            mem_test("alias.%d.%d" % (i, j), Faulty(alias={a: b}))
+mem_test("small", Faulty(), size=0x20)
+mem_test("odd_base", Faulty(), size=0x40, base=TB0 + 0x100)
+
+# 0x04830: the power-on self tests, each a callee whose result sets a bit of the failure mask that the report then prints
+TESTS = (0x3E400, 0x0ADF4, 0x2CE8C, 0x040B0, 0x030B4, 0x032A4, 0x04DF0, 0x06660, 0x06B50, 0x08120, 0x1BEEC, 0x08230, 0x082D4, 0x08378, 0x3CAC0, 0x0AFE4, 0x2CF50, 0x04798, 0x04760, 0x0477C, 0x04818)
+
+
+def test_text(r):
+    return [(BUF + 0x10 * i, c + b"\0") for i, c in enumerate((b"v", b"d", b"x", b"d"))]
+
+
+seeded("h.power_on_tests", 0x04830, (96, 35, 17, 94, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25), callees=TESTS, picks={0x3E400: (0, BUF, BUF + 0x10, BUF + 0x20, BUF + 0x30), 0x040B0: (0, 2, 3, 1), 0x08120: (0, 1, 0xFF, 0x100, 0xFFFF, 0x1000000, 0x1234567, 0xFF00, 0x10001),
+       0x04DF0: (0, 1), 0x06660: (0, 1), 0x06B50: (0, 1), 0x1BEEC: (0, 1), 0x08230: (0, 1), 0x082D4: (0, 1), 0x08378: (0, 1), 0x0AFE4: (0, 1)},
+       nargs={c: 2 for c in TESTS}, init=test_text, ret_bits=R32, budget=200000)
+for i, txt in enumerate((0, BUF, BUF + 0x10, BUF + 0x20)):
+    add(Scenario(name="h.power_on_tests.all_pass.%d" % i, function=0x04830, ret_bits=R32, ram=RAMG, init=test_text(None), stubs={**{c: Stub(0, 2) for c in TESTS}, 0x3E400: Stub(txt, 2)},
+                 note="every test passes: the mask stays zero, nothing is printed and the strap routine is called with 1"))
+
+# 0x30590: the general exception handler: the vector entry, the entries for the other exception types and the return path
+H_SAVE = 0xFFFFFFFFA8740E48                          # the handler's save words (k0 points here)
+H_EXC = (0xFFFFFFFF80001000, 0xFFFFFFFF80001100)
+STUBP = 0xFFFFFFFF9FC0E14C                           # an address every pointer the handler jumps through may hold: a stubbed routine
+
+
+def handler_init(r, restore=False):
+    return [(H_SAVE + 60, be(STUBP)), (H_SAVE + 36, be(r.choice((0, 0, 1)))), (H_SAVE + 72, be(r.choice((0xA8741048, BUF + 0x400) if restore else (0, 0, 0xA8741048, BUF + 0x400)))), (0xFFFFFFFFA8741048 + 304, bytes(8)), (BUF + 0x400 + 304, bytes(8)), (0xFFFFFFFFA8741048 + 124, be(0xBFC7FFF0)), (BUF + 0x400 + 124, be(0xBFC7FFF0)),
+            (0xFFFFFFFFA87C7B0C, be(r.choice((0, STUBP)))), (0xFFFFFFFF80001010, be(BUF + 0x200)), (BUF + 0x204, be(r.choice((0, STUBP)))), (BUF + 0x300, be(0x0001000D)),
+            (0xFFFFFFFF80001014, be(STUBP)), (0xFFFFFFFF80001018, be(STUBP))]
+
+
+def handler_dev(r):
+    """The strap and status words the entry reads: which register block, whether the serial interrupt is pending, and the handshake word the exit polls (it ends on 0xf0)."""
+    return {0xFFFFFFFFBFBD9858: r.choice((0x21, 0x20, 0x01, 0)), 0xFFFFFFFFBFBD988B: r.choice((2, 0)), 0xFFFFFFFFBFBD900B: r.choice((2, 0)),
+            0xFFFFFFFFBFBD9850: r.choice(([0xF0], [0x02, 0xF0], [0x00, 0x00, 0xF0]))}
+
+
+def handler_cp0(r):
+    return {(13, 0): [sx(r.choice((0x24, 0x08, 0x20, 0x0C, 0x30, 0x24, 0x65 << 2)) | (r.choice((0, 0x80000000)))) for _ in range(2)], (15, 0): [r.choice((0x2000, 0x2100, 0x2300, 0x0400, 0x0900, 0x2200)) for _ in range(3)],
+            (12, 0): [sx(r.getrandbits(32) & ~0x20000000 | r.choice((0, 0x20000000))) for _ in range(3)], (14, 0): [sx(r.choice((r.getrandbits(32), BUF + 0x300, BUF + 0x2FC))) for _ in range(2)]}
+
+
+HANDLER_SEEDS = {0x30590: (39, 33, 19, 9, 13), 0x30BAC: (0, 1), 0x30BDC: (4, 38, 1), 0x30E38: (0, 1), 0x30E64: (0, 1), 0x30EE8: (1, 0, 2)}
+# the entries (the main vector, three for other exception types, the serial interrupt label, the return path) and, after a call through k0, the `eret` that follows it
+for ent, back in ((0x30590, 0), (0x3068C, 0), (0x306B8, 0), (0x306E4, 0), (0x30E38, 0x30E5C), (0x30E64, 0x30E88), (0x30E90, 0x30EAC), (0x30EB4, 0x30EDC), (0x30EE8, 0), (0x30BAC, 0), (0x30BDC, 0)):
+    seeded("h.exception_handler.%x" % ent, 0x30590, HANDLER_SEEDS.get(ent, (39, 0, 33, 5)), callees=(0x0BC4C, 0x39680), entry=ent, init=lambda r, e=ent: handler_init(r, e == 0x30BDC), cp0=handler_cp0, devmap=handler_dev, ram=RAMG + [H_EXC],
+           regs={"k1": 0xFFFFFFFFBFC7FFF0, **({"ra": 0xFFFFFFFFBFC00000 + back} if back else {})}, nargs={0x0BC4C: 0, 0x39680: 0}, budget=100000, cp0_keep=((12, 0), (13, 0)))
+
+# 0x3d044: the formatted print: a character-output routine, a format string and a pointer to the arguments
+PUTC = 0xFFFFFFFF9FC3CDA8
+FMTS = (b"%d", b"%5d", b"%-5d|", b"%05d", b"%x", b"%#x", b"%#o", b"%o", b"%u", b"%c", b"%s", b"%10s", b"%-10s|", b"%.3s", b"%*d", b"%.*s", b"%ld", b"%lld", b"%lx", b"%llx", b"%Ix",
+        b"%%", b"%b", b"%R", b"%r", b"%lR", b"%R", b"%r", b"%R", b"%r", b"%Ix", b"%Id", b"abc", b"%q", b"%L", b"%X", b"%#X", b"%08lx", b"%-*s|", b"%5c", b"%.0d", b"%s=%d", b"%c%c%c", b"%#08x", b"%5.2s", b"%3b")
+FAUX = BUF + 0x2000                                    # a descriptor table, a name and a value table for the %b and %R forms
+
+
+def format_init(rng):
+    fmt = b"".join(rng.choice(FMTS) for _ in range(rng.choice((1, 1, 2, 3))))
+    words = [rng.choice((0, 1, 5, 0xFFFFFFFF, 0x80000000, 0x1234, 0xA5, 0x41, 8, 12, rng.getrandbits(32), rng.getrandbits(8))) for _ in range(12)]
+    words = [w if rng.random() < 0.7 else rng.choice((BUF + 0x1000, BUF + 0x1100, FAUX, FAUX + 0x100, 0)) for w in words]
+    def rec(mask):
+        return b"".join(be(x) for x in (mask, rng.choice((0, 4, 0xFFFFFFFE, 0xFFFFFFFC)), FAUX + 0x80, rng.choice((0, FAUX + 0x40)), rng.choice((0, FAUX + 0x100))))
+    desc = rec(rng.choice((0xF0, 0xFF00, 0x7, 0x3, 0xF))) + rec(rng.choice((0, 0x3, 0xF0, 0xF, 0xFF00))) + bytes(20)
+    table = b"".join(be(x) for x in (0, FAUX + 0x80, 1, FAUX + 0x84, 2, FAUX + 0x80, 3, FAUX + 0x84, 0x10, FAUX + 0x80, 0, 0))
+    return [(BUF + 0x100, fmt + b"\0"), (BUF + 0x800, b"".join(be(w) for w in words)), (BUF + 0x1000, b"hello\0"), (BUF + 0x1100, b"\0"), (FAUX, desc), (FAUX + 0x40, b"%x\0"),
+            (FAUX + 0x80, b"field\0name\0"), (FAUX + 0x100, table)]
+
+
+seeded("h.format", 0x3D044, (45, 33, 98, 115, 121, 26, 9, 27, 17, 11, 18, 53, 38, 1, 2, 3, 4, 5, 6, 7, 10, 12, 13, 14, 16, 19, 20, 21, 22, 24, 29, 31, 32, 34, 35, 36, 37, 39, 40, 42, 43, 44, 46, 47, 48), args=lambda r: (PUTC, BUF + 0x100, BUF + 0x800, 0), callees=(0x3D8F4, 0x3D7E8, 0x3D978, 0x3CA58, 0x31A1C, 0x31A3C), init=format_init,
+       nargs={0x3D8F4: 3, 0x3D7E8: 4, 0x3D978: 4, 0x3CA58: 2, 0x31A1C: 2, 0x31A3C: 2, 0x3CDA8: 1}, budget=200000, ret_bits=R32,
+       patch=lambda r: [patch_word(0x7EC54, r.choice((0, 0, 0xA8747800))), patch_word(0x7EC50, r.choice((0, 0, 1)))])
+
+# 0x0bc4c is called at 0x30610 when bit 1 of the status byte is set and the strap word's bit 0 is: that routine does not come back in SGI's code, so the run stops at the call
+for base_bit, strap in ((0x20, 0x21), (0, 0x01)):
+    seeded("h.exception_handler.30590.call_%02x" % base_bit, 0x30590, (0, 1), stops=(0x0BC4C,), cp0=handler_cp0, init=handler_init, ram=RAMG + [H_EXC], budget=100000, regs={"k1": 0xFFFFFFFFBFC7FFF0},
+           devmap=lambda r, s=strap: {0xFFFFFFFFBFBD9858: s, 0xFFFFFFFFBFBD988B: 2, 0xFFFFFFFFBFBD900B: 2}, cp0_keep=((12, 0), (13, 0)), reach=(("CALL", "fn_0bc4c"),))
+
+
+# ---- package i: the first small routines of the second slice
+
+RAMI = [(0xFFFFFFFFA8740000, 0xFFFFFFFFA8748000), (BUF, BUF + 0x10000)]
+POOL = (0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 0x1234, 0xA5A5A5A5)
+
+
+def sp_slot(v, n):
+    return [("W", STACK_TOP - 0x1000 + 4 * i, 4, v[i] & 0xFFFFFFFF) for i in range(n)]
+
+
+# leaf routines that return a constant or nothing
+add(Scenario(name="i.return_08000000", function=0x0BDE4, ret_bits=R32, note="returns 0x08000000"))
+add(Scenario(name="i.return_one", function=0x31920, ret_bits=R32, note="returns 1"))
+add(Scenario(name="i.address_ca8c", function=0x0BE04, ret_bits=R32, note="the address 0x9fc4ca8c"))
+add(Scenario(name="i.nothing_b", function=0x0D348, ret_bits=0, note="returns with no effect"))
+
+# word moves through a pointer
+for i, v in enumerate(POOL):
+    add(Scenario(name="i.set_field_48.%d" % i, function=0x2C15C, args=(BUF, sx(v)), ret_bits=R32, ram=RAMI, init=[(BUF + 48, be(0xDEADBEEF))], out=[(BUF + 44, 12)],
+                 note="the second argument goes to +48 and 0 comes back; the words either side stay"))
+    add(Scenario(name="i.get_field_40.%d" % i, function=0x2C1F8, args=(BUF,), ret_bits=R32, ram=RAMI, init=[(BUF + 40, be(v))], note="the word at +40"))
+    add(Scenario(name="i.get_field_36.%d" % i, function=0x2C228, args=(BUF,), ret_bits=R32, ram=RAMI, init=[(BUF + 36, be(v))], note="the word at +36"))
+    add(Scenario(name="i.init_pair.%d" % i, function=0x44A38, args=(sx(v), BUF + 0x40), ret_bits=0, ram=RAMI, init=[(BUF + 0x40, be(0xFFFFFFFF) * 3)], out=[(BUF + 0x3C, 16)],
+                 note="word 0 is cleared and word 1 takes the first argument"))
+    add(Scenario(name="i.set_pair_7380.%d" % i, function=0x3E6B0, args=(sx(v),), ret_bits=0, ram=RAMI, init=[(0xFFFFFFFFA8747380, be(0x55555555) * 3)], out=[(0xFFFFFFFFA8747380, 12)],
+                 note="the argument goes to 0xa8747384 and 0xa8747380 is cleared"))
+    add(Scenario(name="i.byte_bit7.%d" % i, function=0x1F230, args=(BUF,), ret_bits=R32, ram=RAMI, init=[(BUF + 328, be(BUF + 0x100 + (i & 3))), (BUF + 0x100, bytes([v & 0xFF, 0x80, 0x7F, 0xFF]))],
+                 note="bit 7 of the byte the word at +328 points to"))
+    add(Scenario(name="i.pack_fields.%d" % i, function=0x22000, args=(BUF,), ret_bits=R32, ram=RAMI, init=[(BUF + 4, be(v)), (BUF + 8, be(v ^ 0x1234)), (BUF + 36, be(v >> 3))],
+                 note="word 8, the low four bits of word 4 shifted by 5 and word 36 shifted by 9, or-ed"))
+add(Scenario(name="i.clear_alarm_flag", function=0x336A0, ret_bits=0, ram=RAMI, init=[(0xFFFFFFFFA8746514, be(0xFFFFFFFF))], out=[(0xFFFFFFFFA8746514, 4)], note="the flag word is cleared"))
+add(Scenario(name="i.clear_words_6530", function=0x33AC0, ret_bits=0, ram=RAMI, init=[(0xFFFFFFFFA874652C, be(0xFFFFFFFF) * 6)], out=[(0xFFFFFFFFA874652C, 24)],
+             note="three words cleared in order, the words either side stay"))
+add(Scenario(name="i.clear_words_5de8", function=0x31A64, ret_bits=0, ram=RAMI, init=[(0xFFFFFFFFA8745DE4, be(0xFFFFFFFF) * 8)], out=[(0xFFFFFFFFA8745DE4, 32)],
+             note="four words cleared in the order the routine does it"))
+for a, b in ((1, 2), (2, 1), (5, 5), (-1, 0), (0, -1), (0x7FFFFFFF, -0x80000000), (-0x80000000, 0x7FFFFFFF), (-7, -3)):
+    add(Scenario(name="i.min_signed.%x.%x" % (a & 0xFFFFFFFF, b & 0xFFFFFFFF), function=0x3DC80, args=(sx(a & 0xFFFFFFFF), sx(b & 0xFFFFFFFF)), ret_bits=R32, note="the smaller signed word"))
+for p, d in ((0, 0x1111), (BUF, 0x2222), (BUF + 0x100, 0)):
+    add(Scenario(name="i.field_44_or_default.%x" % (p & 0xFFFF), function=0x2C204, args=(p,), ret_bits=R32, ram=RAMI,
+                 init=[(BUF + 44, be(0xA0A0A0A0)), (BUF + 0x100 + 44, be(0xB0B0B0B0)), (0xFFFFFFFFA8743FE0, be(d))], note="the word at +44, or the default word when the pointer is zero"))
+for n in (-5, 0, 1, 2, 3, 4, 5, 8, 9, 100, 0x1000, 0x3FFFFFFF, 0x40000000, 0xFFFFFFFF):
+    add(Scenario(name="i.ceil_log2.%x" % n, function=0x0B078, args=(sx(n),), ret_bits=R32, note="the smallest k with 2^k at least n, 0 below 2"))
+for text, c in ((b"hello", 0x6C), (b"hello", 0), (b"", 0), (b"", 0x41), (b"abc", 0x7A), (b"abc", 0x141), (b"abc", 0x61), (b"a\x80b", 0x80), (b"a\x80b", 0xFFFFFF80)):
+    add(Scenario(name="i.find_byte.%d.%x" % (len(text), c), function=0x44BC4, args=(BUF, c), ret_bits=R32, ram=RAMI, init=[(BUF, text + b"\0")], note="the first match, the NUL included, or 0; the byte is zero-extended"))
+for i, idx in enumerate((-1, 0, 5, 19, 20, 100, -0x80000000, 0x7FFFFFFF)):
+    add(Scenario(name="i.hook_entry.%d" % i, function=0x0CE6C, args=(sx(idx & 0xFFFFFFFF),), ret_bits=R32, ram=RAMI,
+                 init=[(0xFFFFFFFFA8740DD0 + 4 * k, be(0x1000 + k)) for k in range(21)], note="entry idx of the 20-word table, 0 outside it"))
+
+# CP0 and control-register accessors
+for i, v in enumerate(words(2, 11)):
+    add(Scenario(name="i.read_status.%d" % i, function=0x3E240, ret_bits=R32, cp0={(12, 0): v}, note="Status read"))
+    add(Scenario(name="i.read_cause.%d" % i, function=0x3E268, ret_bits=R32, cp0={(13, 0): v}, note="Cause read"))
+    add(Scenario(name="i.swap_cause.%d" % i, function=0x3E27C, args=(v,), ret_bits=R32, cp0={(13, 0): v ^ 0x5A5A}, note="Cause read, then written from the argument"))
+    add(Scenario(name="i.swap_fcsr.%d" % i, function=0x3E2B0, args=((0, 0x01000000, 0x7C, 3)[i % 4] if i < 4 else 0,), ret_bits=R32,
+                 note="the floating-point control register read, then written from the argument (no enabled cause bit, which would trap)"))
+    add(Scenario(name="i.set_stack_segment.%d" % i, function=0x04818, args=(v & 0xE0000000,), ret_bits=0, note="sp's segment bits replaced by the argument's"))
+add(Scenario(name="i.return_to_cached", function=0x04760, ret_bits=0, note="ra moved into KSEG0 and returned through"))
+
+# argument slots in the caller's frame
+for i, (a, b) in enumerate(((0, 0), (1, 2), (0xFFFFFFFF, 0x80000000), (0x1234, 0xABCD))):
+    add(Scenario(name="i.save_arg0_a.%d" % i, function=0x31A00, args=(a,), ret_bits=0, note="a0 stored at 0(sp) in the return's delay slot"))
+    add(Scenario(name="i.save_arg0_b.%d" % i, function=0x31A14, args=(a,), ret_bits=0, note="a0 stored at 0(sp) in the return's delay slot"))
+    add(Scenario(name="i.save_args01.%d" % i, function=0x31A08, args=(a, b), ret_bits=0, note="a0 and a1 stored at 0(sp) and 4(sp)"))
+    add(Scenario(name="i.save_arg0_zero.%d" % i, function=0x42020, args=(a,), ret_bits=R32, note="a0 stored at 0(sp), 0 returned"))
+    add(Scenario(name="i.save_args01_zero.%d" % i, function=0x48B30, args=(a, b), ret_bits=R32, note="a0 and a1 stored at 0(sp) and 4(sp), 0 returned"))
+
+# wrappers: one or two calls in SGI's frame, the arguments they pass and what they return
+WRAP = ((0x029A4, 0x118DC, 0), (0x38BF0, 0x3BC6C, 0), (0x38D50, 0x43038, 0), (0x3E3C0, 0x33F70, 3), (0x31A3C, 0x48B20, 1), (0x02808, 0x10C14, 3), (0x032A4, 0x03578, 3),
+        (0x09A98, 0x063C0, 2), (0x0CB48, 0x3DF58, 2), (0x106D0, 0x0D360, 1), (0x118DC, 0x110B0, 3), (0x33CC0, 0x3DF58, 2), (0x37B04, 0x3DF58, 2), (0x21D10, 0x3DF58, 2),
+        (0x21930, 0x21718, 0), (0x3BBF8, 0x0CBC8, 3), (0x28B10, 0x337D0, 3))
+for off, callee, n in WRAP:
+    seeded("i.wrapper.%05x" % off, off, (0, 1, 2), callees=(callee,), nargs={callee: n}, ram=RAMI, ret_bits=R32,
+           args=lambda r: (r.choice(POOL), r.choice(POOL)), out=[(0xFFFFFFFFA8746A90, 8), (0xFFFFFFFFA8742F78, 12), (0xFFFFFFFFA8746A94, 4)])
+for off, (c1, c2) in ((0x38C80, (0x3DD10, None)), (0x38D70, (0x2C204, 0x38D98)), (0x4336C, (0x2C204, 0x432F0))):
+    seeded("i.wrapper.%05x" % off, off, (0, 1, 2), callees=(c1,) + ((c2,) if c2 else ()), nargs={c1: 1, c2: 1} if c2 else {c1: 0}, ram=RAMI, ret_bits=R32)
+seeded("i.call_through_pointer", 0x31A1C, (0, 1, 2, 3), args=lambda r: (r.choice(POOL), STUBP), callees=(0x0E14C,), nargs={0x0E14C: 2}, ram=RAMI, ret_bits=R32)
+
+
+# 0x3371c: the alarm check, run on every sixteenth idle pass
+def alarm_init(rng):
+    return [(0xFFFFFFFFA8746514, be(rng.choice((0, 1, 7)))), (0xFFFFFFFFA8746510, be(rng.choice((0, 5, 10, 0xFFFFFFFF))))]
+
+
+seeded("i.alarm_check", 0x3371C, (0, 1, 2, 3, 4, 5, 6, 7), callees=(0x39FB0, 0x15B2C), picks={0x39FB0: (0, 4, 5, 6, 9, 10, 11, 0xFFFFFFFF)}, nargs={0x39FB0: 0, 0x15B2C: 1},
+       init=alarm_init, ram=RAMI + [(0xFFFFFFFFA8746000, 0xFFFFFFFFA8747000)], out=[(0xFFFFFFFFA8746510, 8)], ret_bits=0)
+
+
+# 0x0ccf4: one pass of the idle poll: count, every sixteenth call the alarm check, the poll hook, then the 20 hook records
+def idle_init(rng):
+    out = [(0xFFFFFFFFA8740E3C, be(rng.choice((0, 14, 15, 16, 31, 0xFFFFFFFF, rng.getrandbits(32)))))]
+    for k in range(20):
+        rec = BUF + 0x100 * (k + 1)
+        live = rng.random() < 0.6
+        out.append((0xFFFFFFFFA8740DD0 + 4 * k, be(rec if live else 0)))
+        out += [(rec + 0x2C, be(rng.choice((8, 8, 0, 0xFFFFFFF7, 0x18)))), (rec + 0x30, be(STUBP)), (rec + 0x34, be(rng.getrandbits(32))), (rec, be(0xFFFFFFFF))]
+    return out
+
+
+seeded("i.idle_poll", 0x0CCF4, tuple(range(12)), callees=(0x3371C, 0x0C3C8, 0x0E14C), nargs={0x3371C: 0, 0x0C3C8: 0, 0x0E14C: 4}, init=idle_init, ram=RAMI,
+       stubs=lambda r: {0x15B6C: Stub([r.choice((0, 5, 9)), r.choice((0, 7)), 0], 0), 0x15BA4: Stub(0, 1)},
+       out=[(BUF + 0x100 * (k + 1), 4) for k in range(20)] + [(0xFFFFFFFFA8740E3C, 4)], ret_bits=0, budget=200000)
+
+
+# ---- package j: the next small routines of the second slice
+
+A8 = 0xFFFFFFFFA8740000
+RAMJ = RAMI + [(0xFFFFFFFFA87C7000, 0xFFFFFFFFA87C8000), (0xFFFFFFFFA0001000, 0xFFFFFFFFA0002000), (0xFFFFFFFFA0080000, 0xFFFFFFFFA0081000)]
+HEAD = 0xFFFFFFFFA000100C
+R0 = BUF + 0x100
+
+
+def j(name, off, bits=R32, **kw):
+    return add(Scenario(name="j.%s" % name, function=off, ret_bits=bits, ram=kw.pop("ram", RAMJ), **kw))
+
+
+def word(a, v):
+    return (A8 + a, be(v))
+
+
+def ps(*vals):
+    return [(STACK_TOP - 0x1000 + 4 * i, be(v)) for i, v in enumerate(vals)]
+
+
+# leaves
+for i, (ptr, byte) in enumerate(((0, 0), (R0, 3), (R0, 2), (R0, 0x13), (R0, 0xFF), (R0, 0))):
+    j("record_state_is_3.%d" % i, 0x3EE0C, init=[word(0x7708, ptr), (R0 + 88, bytes([byte]))], note="1 only when the record's byte at +88 is 3; a null pointer gives 0")
+j("halfwords_clear.zero", 0x2478C, args=(R0,), init=[(R0 + 836, bytes(12))], note="all six halfwords zero")
+for k in range(6):
+    for v in (1, 0x8000):
+        j("halfwords_clear.at%d.%x" % (k, v), 0x2478C, args=(R0,), init=[(R0 + 836, bytes(12)), (R0 + 836 + 2 * k, v.to_bytes(2, "big"))], note="a nonzero halfword at each place ends the scan")
+for k in (6, 7):
+    j("halfwords_clear.past%d" % k, 0x2478C, args=(R0,), init=[(R0 + 836, bytes(12) + b"\x00\x01\x00\x01"[:2] * 4)], note="only the first six halfwords are read: a nonzero seventh does not count")
+for i, v in enumerate((0, 1, 2, 3, 4, 6, 8, 0x10, 0x100, 0x00800000, 0x12340000, 0x80000000, 0xFFFFFFFF)):
+    j("lowest_bit_plus_one.%d" % i, 0x15BF8, args=(sx(v),), note="1 plus the lowest set bit, 0 for zero")
+for i, v in enumerate((0, 1, 5, 20, 0xFFFFFFFF, 0x7FFFFFFF)):
+    j("call_10ab8_times_10000.%d" % i, 0x31120, args=(sx(v),), bits=0, stubs={0x10AB8: Stub(0, 1)}, note="the argument times 10000, wrapped to 32 bits")
+for i, n in enumerate((-3, -2, -1, 0, 1, 2, 3, 4, 5, 0x7FFFFFFF, -0x80000000)):
+    j("controller_half.%d" % i, 0x0AE68, args=(sx(n & 0xFFFFFFFF),), dev={MC + 0xC4: 0xA1B2C3D4, MC + 0xCC: 0x1E2D3C4B}, note="the high half for even n, the low half for odd; the first register below 2")
+for i, v in enumerate((0, 0xFF, 0x1234, 0xFFFFFFFF)):
+    j("set_default_words.%d" % i, 0x317EC, bits=0, init=[word(0x5DD0, v), word(0x0DCC, 0xAAAAAAAA)], out=[(A8 + 0x0DCC, 4), (A8 + 0x5DD0, 4)], note="the word at 0xa8745dd0 is replaced only when zero")
+j("init_slot_table", 0x15A60, bits=0, init=[(A8 + 0x1870, b"\x55" * 0x70)], out=[(A8 + 0x1870, 0x70)], note="19 words, the second one different, the word at 0xa87418cc cleared; the words either side stay")
+for n in (0, 1, 2, 5, 8):
+    j("swap_words.%d" % n, 0x3E1B8, bits=0, args=(R0, n), init=[(R0, random.Random(5).randbytes(40))], out=[(R0 - 4, 48)], note="n words byte-reversed in place, the words either side stay")
+for i, (heads, k) in enumerate(((0, 1), (1, 7), (1, 8), (2, 8), (3, 9), (3, 7), (3, 10), (3, 8))):
+    recs = [R0 + 0x100 * (n + 1) for n in range(3)]
+    ini = [(HEAD, be(recs[0] if heads else 0))]
+    for n in range(3):
+        ini += [(recs[n] + 24, be((7, 8, 9)[n])), (recs[n] + 12, be(recs[n + 1] if n + 1 < heads else 0))]
+    j("find_record.%d" % i, 0x41FDC, args=(k,), init=ini, note="the first record whose key matches, else 0; the list is the word at 0xa000100c and the +12 links")
+
+# small callers
+j("call_337d0_a", 0x2B6B8, bits=0, stubs={0x337D0: Stub(0, 3)}, note="calls 0x337d0(0x9fc2b6f0, 0x9fc50be0, 4)")
+j("init_then_call_337d0", 0x294BC, bits=0, stubs={0x29634: Stub(0, 0), 0x337D0: Stub(0, 3)}, note="calls 0x29634 then 0x337d0(0x9fc294f8, 0x9fc502f0, 16)")
+for i, r in enumerate((0, 1, 7, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF)):
+    j("call_15bf8_on_18cc.%d" % i, 0x15B6C, init=[word(0x18CC, 0x1234 + i)], stubs={0x15BF8: Stub(sx(r), 1)}, note="the callee's result when above zero, else 0")
+for i, got in enumerate((0, 1, 0xFFFFFFFF)):
+    j("call_3c960_then_3e6b0.%d" % i, 0x3E6C4, bits=0, stubs={0x3BBF8: Stub(sx(got), 1), 0x3C960: Stub(0, 1), 0x3E6B0: Stub(0, 1)}, note="the message routine runs only when 0x3bbf8(1) is not zero")
+for i, v in enumerate((0, 1, 0xFFFFFFFF)):
+    j("count_and_call_0c778.%d" % i, 0x0C838, bits=0, init=[word(0x0E38, v)], out=[(A8 + 0x0E38, 4)], stubs={0x2C204: Stub(0x4321, 1), 0x0C778: Stub(0, 1)}, note="the counter word goes up by 1, wrapping")
+for i, lo in enumerate((0, 1, 0x1FF, 0xFFFFFFFF)):
+    for c, k in enumerate((0, 1, 4, 5, 7)):
+        j("half_byte_shifted.%d.%d" % (i, c), 0x0AF00, args=(c,), init=[word(0x0D80, k)], stubs={0x0AE68: Stub(sx(lo), 1)}, note="the low byte of 0x0ae68's result shifted by 22 below 5 and by 24 otherwise")
+for i, flag in enumerate((0, 1)):
+    for k, v in enumerate((0, 0x80, 0x8, 0xFFFFFFFF, 0x7F)):
+        j("read_word_masked.%d.%d" % (i, k), 0x0C500, stubs={0x0AFE4: Stub(flag, 0)}, dev={0xFFFFFFFFBFBD9900: v, 0xFFFFFFFFBFBD984C: v ^ 0x88}, note="bit 7 of the first word or bit 3 of the second, by the routine's result")
+j("reset_and_call_10c14", 0x10BD0, bits=0, init=[word(0x16E0, 0x7777)], out=[(A8 + 0x16E0, 4)], stubs={0x0BE84: Stub(0, 0), 0x10C14: Stub(0, 3)}, note="the word is cleared before the first call, and 0x10c14 runs twice")
+j("call_462c0_if_set.none", 0x2CF50, bits=0, init=[word(0x4000, 0)], stubs={0x3EE0C: Stub(1, 0), 0x462C0: Stub(0, 1)}, note="no call when the word is zero")
+for i, (got, w) in enumerate(((0, 0), (0, 0x1234), (1, 0), (1, 0x1234), (1, 0xFFFFFFFF), (5, 0x42))):
+    j("call_462c0_if_set.%d" % i, 0x2CF50, bits=0, init=[word(0x4000, w)], stubs={0x3EE0C: Stub(got, 0), 0x462C0: Stub(0, 1)}, note="0x462c0(word) runs when 0x3ee0c() and the word are both not zero")
+
+# SGI's own instructions: wrappers, spilled arguments and table walks (these run as identical bytes, so a scenario shows its reach)
+for i, (p, w) in enumerate(((R0 + 4, 0), (R0 + 4, 0x1234), (R0 + 4, 0xFFFFFFFF))):
+    j("call_43038_on_word_before.%d" % i, 0x432BC, bits=0, args=(p,), init=[(R0, be(w))], stubs={0x43038: Stub(0, 1)}, note="0x43038(word) when the word before the argument is not zero")
+for i, w in enumerate((0, 0x1234)):
+    j("call_432bc_then_38d50.%d" % i, 0x2FE78, bits=0, args=(R0,), init=[(R0 + 44, be(w))], stubs={0x432BC: Stub(0, 1), 0x38D50: Stub(0, 1)}, note="0x432bc(word at +44), then 0x38d50(p)")
+for i, (a, b) in enumerate(((0, 0), (R0, 7), (0x1234, 0xFFFFFFFF))):
+    j("call_44a38_then_44940.%d" % i, 0x449E8, bits=0, args=(sx(a), sx(b)), stubs={0x44A38: Stub(0, 2), 0x44940: Stub(0, 3)}, init=ps(1, 2, 3, 4), note="0x44a38(a, &local), then 0x44940(&local, b, b)")
+j("clear_tlb", 0x01E9C, bits=0, note="the TLB is cleared entry by entry: EntryLo0 and 1, PageMask and EntryHi set once, Index 0 to 47 and a tlbwi each")
+for i, (a, b) in enumerate(((0, 0), (0, 1), (0, 2), (1, 0), (0, 0xFFFFFFFF), (0, 0x80000000), (0xFFFFFFFF, 1))):
+    j("claim_record_5ac0.%d" % i, 0x30044, args=(sx(a), sx(b), 0x11, 0x22), init=[word(0x5AC0 + off, 0xA5A5A5A5) for off in (-4, 0, 4, 8, 24, 28, 32, 48, 52)],
+      out=[(A8 + 0x5AC0 - 4, 64), (STACK_TOP - 0x1000, 16)], note="a record is claimed for a below 2 and a zero; anything else gives -1; c and d go to the caller's slots")
+for i, (r, a) in enumerate(((250, 0x1234), (250, 0xFFFFFFFF), (0, 5), (7, 5), (0xFFFFFFFF, 1))):
+    j("call_217ac_twice.%d" % i, 0x216D0, bits=0, args=(sx(a),), stubs={0x217AC: Stub([sx(r), 0], 2)}, init=ps(0), note="0x217ac(0, 237), then 0x217ac(0, a & 7) when the first returns 250")
+for i, (r, p2) in enumerate(((0, 0), (0x1234, 0), (0xFFFFFFFF, 0))):
+    j("call_2c284_or_report.%d" % i, 0x0B0A4, args=(), stubs={0x2C284: Stub(sx(r), 3), 0x0BEE8: Stub(0, 1)}, note="the report routine runs only when 0x2c284 returns 0; its result comes back")
+for i, (blk, nxt) in enumerate(((0, 0x1234), (R0 + 0x400, 0x5678), (R0 + 0x400, 0))):
+    j("new_record_after_head.%d" % i, 0x41F3C, args=(7,), stubs={0x42CE0: Stub(blk, 1)}, init=[(0xFFFFFFFFA0001000 + 12, be(nxt)), (R0 + 0x400, bytes(64))], out=[(0xFFFFFFFFA0001000, 32), (R0 + 0x400, 32)], note="a block is linked after the head; none gives 0 and no change")
+for i, (n, size, blk) in enumerate(((2, 3, R0 + 0x400), (0, 5, R0 + 0x400), (4, 4, 0), (0x10000, 0x10000, R0 + 0x400))):
+    j("alloc_cleared_product.%d" % i, 0x431F0, args=(n, size), stubs={0x42CE0: Stub(blk, 1), 0x3DF58: Stub(0, 2)}, note="n times size bytes from 0x42ce0, cleared by 0x3df58 when one came; the block comes back")
+for i, (n, blk) in enumerate(((0, R0 + 0x400), (5, R0 + 0x400), (5, 0))):
+    j("copy_string_alloc.%d" % i, 0x441F8, args=(R0,), stubs={0x441D0: Stub(n, 1), 0x42CE0: Stub(blk, 1), 0x4419C: Stub(0, 2)}, init=ps(0), note="a block of length plus one from 0x42ce0, filled by 0x4419c; none gives 0")
+for i, (flag, old) in enumerate(((0, 0x5A), (1, 0x5A), (1, 0xFF), (1, 0))):
+    j("pulse_byte_bit1.%d" % i, 0x0C44C, bits=0, init=[word(0x0DB4, flag), (0xFFFFFFFFA0080061, bytes([old]))], out=[(0xFFFFFFFFA0080060, 4)], stubs={0x10AB8: Stub(0, 1)}, note="bit 1 of the byte at 0xa0080061 set around the delay call and the old byte put back")
+for i, (a, f) in enumerate(((0, 0), (1, 1), (0x101, 0), (2, 5), (0xFF, 1))):
+    base = R0 + 0x400
+    rec = base + 336 * (a & 0xFF)
+    j("set_record_bytes.%d" % i, 0x1B784, args=(sx(a), sx(f)), init=[word(0x5AF0, base), (rec + 328, be(R0 + 0x2000)), (rec + 332, be(R0 + 0x2010)), (R0 + 0x2000, b"\xee" * 32)] + ps(0), out=[(R0 + 0x2000, 32)], note="2 and then 8 or 64 are stored through the record's two pointers; the record comes back")
+for i, (e, w) in enumerate(((0, 0x1234), (0xFFFFFFFF, 0), (5, 0x42))):
+    err = lambda m, a, e=e: (m.model.write(0xFFFFFFFFA8740DC0, be(e)), 0x2222)[1]
+    j("run_22a60_with_error.%d" % i, 0x22080, bits=0, args=(R0,), stubs={0x22000: Stub(0x2222, 1), 0x22A60: Stub(err, 3)}, init=[(R0 + 44, be(w)), word(0x0DC0, 0x99)], out=[(R0 + 32, 4), (A8 + 0x0DC0, 4)], note="the error word is cleared, set by the callee and stored at +32")
+    j("run_22ba0_with_error.%d" % i, 0x2219C, bits=0, args=(R0,), stubs={0x22000: Stub(0x3333, 1), 0x22BA0: Stub(err, 4)}, init=[(R0 + 12, be(w)), (R0 + 16, be(w ^ 0x55)), word(0x0DC0, 0x99)], out=[(R0 + 32, 4), (A8 + 0x0DC0, 4)], note="the same with the 0x22ba0 call")
+for i, vals in enumerate(((1, 2, 3, 4, 5), (0xFFFFFFFF, 0, 0x1234, 0x5678, 0x9ABC))):
+    j("call_3ce24_format.%d" % i, 0x38C10, args=tuple(sx(v) for v in vals[:4]), init=ps(*vals), stubs={0x3CE24: Stub(0x77, 4)}, out=[(STACK_TOP - 0x1000, 20)], note="0x3ce24(b, format, a, c, d, e); the second argument comes back")
+for i, a in enumerate((0, 1, 0xFFFFFFFF)):
+    j("call_3cc38_format.%d" % i, 0x48B40, args=(sx(a), 0x111, 0x222, 0x333), stubs={0x3DBC8: Stub(0, 3), 0x3BB74: Stub(0, 2), 0x3CC38: Stub(0x4444, 2)}, out=[(STACK_TOP - 0x1000, 16)], init=ps(0, 0, 0, 0), note="the setup runs when a is zero; 0x3cc38 runs always and its result comes back")
+for i, (q, idx) in enumerate(((0, 0), (R0 + 0x300, 5), (R0 + 0x300, 19), (0, 3), (R0 + 0x300, 0))):
+    j("release_record_92.%d" % i, 0x0CE9C, bits=0, args=(R0,), init=[(R0 + 92, be(q)), (R0 + 96, be(idx))] + [word(0x0DD0 + 4 * k, 0x1000 + k) for k in range(20)] + ps(0, 0), out=[(A8 + 0x0DD0, 80)], stubs={0x43038: Stub(0, 1)}, note="the record's +92 block released first when set, the table entry cleared, then the record released")
+for i, (head, flags) in enumerate(((0, 0), (R0 + 0x500, 0), (R0 + 0x500, 0xF0))):
+    j("tag_head_record.%d" % i, 0x41F88, bits=0, args=(0x0F,), init=[(HEAD, be(head)), (R0 + 0x500 + 28, be(flags)), (R0 + 0x500 + 32, be(0xFFFFFFFF))], out=[(R0 + 0x500, 48)], stubs={0x42020: Stub(0x5555, 1)}, note="the head's flag word gets the argument or-ed in and its +32 word the callee's result")
+for i, flags in enumerate(((0,) * 20, (1,) * 20, (0, 1) * 10, (1, 0, 0) * 6 + (0, 1))):
+    j("poll_20_hooks.%d" % i, 0x3BC1C, bits=0, stubs={0x0CEF0: Stub(list(flags), 1), 0x1046C: Stub(0, 1)}, note="0x1046c(i) for each i from 0 to 19 whose 0x0cef0 result is zero")
+j("make_blocks_904", 0x2254C, stubs={0x431F0: Stub(R0 + 0x600, 2), 0x43250: Stub([0x1111, 0x2222, 0x3333], 1)}, out=[(R0 + 0x600 + 820, 88)], note="three pointers stored at +832, +900 and +824; the block comes back")
+for i, a in enumerate((0, 0x7FFFFFFF, 0x80000000, 0x80001234, 0x9FFFFFFF, 0xA0000000, 0xBFC00000, 0xFFFFFFFF)):
+    j("call_0e14c_if_kseg0.%d" % i, 0x0CFDC, bits=0, args=(sx(a), 0x55), stubs={0x0E14C: Stub(0, 2)}, note="0x0e14c runs only for an address in KSEG0")
+for i, (x, y, z, order) in enumerate(((0, 0, 0, 0), (0, 0x1234, 0x5678, 0), (0x11, 0x1234, 0x5678, 0), (0, 0, 0x5678, 0), (0, 0x1234, 0, 0))):
+    j("call_0e14c_with_default.%d" % i, 0x0E278, bits=0, init=[(0xFFFFFFFFA87C7AE8, be(x)), (0xFFFFFFFFA87C7B08, be(y)), (0xFFFFFFFFA87C7AE0, be(z))], stubs={0x0E14C: Stub(0, 2)}, note="the second argument is the first word, else the third when not zero, else the second")
+for i, flag in enumerate((0, 1, 0xFFFFFFFF)):
+    j("fail_unless_2e50.%d" % i, 0x20930, args=(R0,), init=[word(0x2E50, flag), (R0 + 32, be(0xFFFFFFFF))], out=[(R0 + 32, 4)], stubs={0x21D10: Stub(0, 0)}, note="a flag word set calls 0x21d10 and gives 0; clear stores 13 at +32 and gives -1")
+    j("reset_unless_2e4c.%d" % i, 0x20970, args=(R0,), init=[word(0x2E4C, flag), word(0x2E48, 0x77), word(0x2E44, 0x88), (R0 + 32, be(0xFFFFFFFF))], out=[(R0 + 32, 4), (A8 + 0x2E44, 8)], stubs={0x216D0: Stub(0, 1)}, note="a flag word set clears two words around 0x216d0(0) and gives 0; clear stores 13 at +32 and gives -1")
+for k in range(3):
+    j("init_four_records.%d" % k, 0x29634, bits=0, init=[(A8 + 0x3ED8 - 16, b"\x66" * 0xE0)], out=[(A8 + 0x3ED8 - 16, 0xE0)], stubs={0x3DF58: Stub(0, 2)}, note="the first word of four 48-byte records set; the rest stays")
+for i, (b, nz) in enumerate(((0, 0), (1, 1), (2, 1), (3, 0))):
+    wr = lambda m, a, nz=nz: (m.model.write(0xFFFFFFFFA87475E0, bytes([nz])), 0)[1]
+    j("call_44384_into_75e0.%d" % i, 0x44420, args=(R0 + b,), stubs={0x44384: Stub(wr, 2)}, init=[(A8 + 0x75E0, b"\x99\x99")], out=[(A8 + 0x75E0, 4)], note="the buffer byte is cleared before the call; the buffer address comes back when it is then not zero")
+
+
+# ---- package k: 45 more small routines of the second slice
+
+BLK = BUF + 0x400
+PX, PY = 0xFFFFFFFFBFB90000, 0xFFFFFFFFBFB90004
+
+
+def k(name, off, bits=R32, **kw):
+    return add(Scenario(name="k.%s" % name, function=off, ret_bits=bits, ram=kw.pop("ram", RAMJ), **kw))
+
+
+def w32(m, a):
+    return int.from_bytes(m.model.read(a, 4), "big")
+
+
+def with_stack_args(*slots):
+    """A stub view: the register arguments and the words the caller stored at 16(sp), 20(sp)... for a call with more than four."""
+    return lambda m, a: tuple(a[:4]) + tuple(w32(m, m.r(29) + 16 + 4 * i) for i in range(slots[0]))
+
+
+# leaves
+for i, (r, kk) in enumerate((r, kk) for kk in (4, 5) for r in (0, 0x1FFF, 0x2000, 0x3F00, 0x2100, 0xFFFFFFFF, 0x12345678)):
+    k("bank_size.%d" % i, 0x0AEA4, args=(i,), init=[word(0x0D80, kk)], stubs={0x0AE68: Stub(sx(r), 1)}, note="0 without bit 13; else 256 plus bits 12:8 shifted by 14 (word below 5) or 16")
+for i, n in enumerate((-1, 0, 1, 2, 18, 19, 20, 21, 0x7FFFFFFF, -0x80000000)):
+    for v in (0, 1, 0x1234):
+        k("replace_slot.%d.%d" % (i, v), 0x15AA0, args=(sx(n & 0xFFFFFFFF), v), init=[word(0x1880 + 4 * s, 0x1000 + s) for s in range(21)], out=[(A8 + 0x1880, 0x58)],
+          note="7 outside 1 to 19; else the old word comes back and 0 and 1 pick the two routine addresses")
+for i, reads in enumerate(([0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 9], [5], [0, 1, 2, 3, 4, 5, 6, 0x17], [0])):
+    k("probe_register_pairs.dev.%d" % i, 0x1C044, args=(R0,), init=[(R0 + 328, be(PX)), (R0 + 332, be(PY))], dev={PY: reads}, note="the read-back must equal the loop index eight times running")
+k("probe_register_pairs.ram", 0x1C044, args=(R0,), init=[(R0 + 328, be(BLK)), (R0 + 332, be(BLK + 0x10)), (BLK, b"\xEE" * 32)], out=[(BLK, 32)], note="the two pointers are plain bytes: the second echoes its index")
+for i, (p0, p4) in enumerate(((0, 0xB), (3, 0xB), (4, 0xB), (4, 0xE), (5, 0x1A), (5, 0x12), (6, 0x12), (6, 0x24), (6, 0x1C), (6, 0x1D), (7, 0xB), (0xFFFFFFFF, 0xB), (4, 0))):
+    k("name_for_record.%d" % i, 0x44300, args=(R0,), init=[(R0, be(p0)), (R0 + 4, be(p4))], note="the first table entry whose key matches, else the string at 0x9fc55054; other types the one at 0x9fc55050")
+k("name_for_record.empty", 0x44300, args=(R0,), patch=[patch_word(0x7F880, 0)], init=[(R0, be(5)), (R0 + 4, be(0xB))], note="an empty table gives the string at 0x9fc55054")
+k("name_for_record.cut", 0x44300, args=(R0,), patch=[patch_word(0x7F880 + 12 * 4, 0), patch_word(0x7F880 + 12 * 2 + 8, 0x77)], init=[(R0, be(6)), (R0 + 4, be(0x77))], note="a key changed in the third entry matches")
+k("name_for_record.past_end", 0x44300, args=(R0,), patch=[patch_word(0x7F880 + 12 * 4, 0)], init=[(R0, be(6)), (R0 + 4, be(0x21))], note="a key past the zero first word is not reached")
+NSTR = ((b"", b""), (b"a", b"a"), (b"abc", b"abc"), (b"abc", b"abd"), (b"abd", b"abc"), (b"ab", b"abc"), (b"abc", b"ab"), (b"\x80", b"\x7f"), (b"\x7f", b"\x80"))
+for i, ((x, y), n) in enumerate((s, n) for s in NSTR for n in (-1, 0, 1, 2, 3, 4, 9)):
+    k("strncmp.%d" % i, 0x44A50, args=(BUF + 0x1000, BUF + 0x1100, sx(n & 0xFFFFFFFF)), init=[(BUF + 0x1000, x + b"\0zz"), (BUF + 0x1100, y + b"\0zz")],
+      note="0 for equal or an empty count, else the first differing byte of the first string minus the second's")
+for i, (mem, kk) in enumerate(((0, 0), (1, 1), (2, 1), (4, 0), (3, 4))):
+    k("count_live_entries.%d" % i, 0x1CE00, args=(R0,), note="live records in the groups other than the skipped one", init=[(R0 + 3, bytes([mem])), (A8 + 0x2108 + mem, bytes([kk])),
+      (R0 + 12, be(BLK))] + [(R0 + 32 * g + 20 + 4 * h, be((BLK + 0x40 * ((g + h) % 4)) if (g * h + i) % 3 else 0)) for g in range(8) for h in range(8)] +
+      [(BLK + 0x40 * c + 33, bytes([(c + i) & 1 | 0x10 * c])) for c in range(4)])
+k("count_live_entries.group8", 0x1CE00, args=(R0,), note="only the eight groups are scanned",
+  init=[(R0 + 3, bytes([7])), (A8 + 0x2108 + 7, bytes([0])), (R0 + 12, be(0)), (R0 + 32 * 8 + 20, be(BLK)), (BLK + 33, b"\x01")])
+for i, (e0, e1) in enumerate(((0, 0), (1, 1), (BLK, BLK), (BLK, BLK + 0x40), (BLK + 0x40, BLK))):
+    k("count_live_entries.same.%d" % i, 0x1CE00, args=(R0,), note="an entry equal to the word at +12 is not counted",
+      init=[(R0 + 3, bytes([7])), (A8 + 0x2108 + 7, bytes([0])), (R0 + 12, be(e0)), (R0 + 20, be(e1)), (R0 + 24, be(BLK)), (R0 + 28, be(BLK + 0x40)), (BLK + 33, b"\x01"), (BLK + 0x40 + 33, b"\x02")])
+
+# small callers and walkers
+for i, (n, flag) in enumerate(((0, 0), (1, 0), (2, 0), (5, 0), (0xFFFFFFFF, 0), (2, 0x1234), (0, 0x1234))):
+    k("call_4336c_then_report.%d" % i, 0x43394, bits=0, patch=[patch_word(0x7EEE0, flag)], stubs={0x4336C: Stub(sx(n), 0), 0x42CE0: Stub(BLK, 1), 0x3BB74: Stub(0, 1)},
+      note="a result of 2 or more allocates 128 times it and stores it in a flash word; the report runs while that word reads zero")
+for i, e in enumerate((0, 5, 7, 13, 0xFFFFFFFF)):
+    err = lambda m, a, e=e: (m.model.write(0xFFFFFFFFA8740DC0, be(e)), 0x2222)[1]
+    k("run_22680_with_error.%d" % i, 0x22024, args=(R0,), init=[(R0 + 44, be(0x1234 + i)), (R0 + 32, be(0xFFFFFFFF)), word(0x0DC0, 0x99)] + ps(0), out=[(R0 + 32, 4), (A8 + 0x0DC0, 4)],
+      stubs={0x22000: Stub(0x2222, 1), 0x22680: Stub(err, 3)}, note="the error word is cleared, set by the callee, stored at +32 and returned; 5 becomes 13")
+for i in range(2):
+    k("free_three_then_38d50.%d" % i, 0x225A0, args=(R0,), init=[(R0 + 832, be(0x1111 * (i + 1))), (R0 + 900, be(0x2222)), (R0 + 824, be(0x3333 * (i + 1)))] + ps(0), stubs={0x432BC: Stub(0, 1), 0x38D50: Stub(0, 1)},
+      note="0x432bc on the words at +832, +900 and +824, then 0x38d50(p)")
+HOOK = (0x28B10, 0x294C0, 0x2B6C0)
+for i, tab in enumerate(((), (0,), (0, 1), (0, 1, 2))):
+    k("run_init_table.%d" % i, 0x33770, bits=0, patch=[patch_word(0x558E0 + 4 * n, 0x9FC00000 + HOOK[tab[n]] if n < len(tab) else 0) for n in range(4)], init=[word(0x6520, 0x7777)],
+      out=[(A8 + 0x6520, 4)], stubs={h: Stub(0, 0) for h in HOOK}, note="the hooks run in table order and the counter word is cleared first")
+for i, (a, b, c) in enumerate(((0x1000, 0x2000, 0), (0x1234, 0x80000, 0x5000), (0xFFFFFFFF, 0, 0xFFFFFFFF), (0x7FFFFFFF, 0x10, 0x1000), (0, 0xFFFFE000, 0x12345))):
+    k("map_memory.%d" % i, 0x0BE84, stubs={0x0BD70: Stub(sx(a), 0), 0x0BDE4: Stub(sx(b), 0), 0x3DC80: Stub(sx(c), 2), 0x10E8C: Stub(0, 3)},
+      note="0x3dc80(first, 0x10000000); 0x10e8c(second + 8192, ((result + 4095) >> 12) - 2, 3), then 0x10e8c(0, 2, 3)")
+for i, (ptr, r) in enumerate(((0, 0), (R0 + 0x100, 18), (R0 + 0x100, 20), (R0 + 0x100, 32), (R0 + 0x100, 33), (R0 + 0x100, 35), (R0 + 0x100, 17), (R0 + 0x100, 19), (R0 + 0x100, 21),
+                              (R0 + 0x100, 31), (R0 + 0x100, 34), (R0 + 0x100, 36), (R0 + 0x100, 0), (R0 + 0x100, 0xFFFFFFFF))):
+    k("record_type_listed.%d" % i, 0x0CEF0, stubs={0x0CE6C: Stub(ptr, 0)}, init=[(ptr + 52, be(R0 + 0x200)), (R0 + 0x200 + 4, be(r))], note="1 for the record types 18, 20, 32, 33 and 35, else 0")
+for i, (idx, f) in enumerate(((0, 0), (0, 1), (1, 0), (1, 5), (0, 0xFFFFFFFF), (1, 0x80000000))):
+    k("program_record_pointer.%d" % i, 0x2FD98, args=(R0, 0x1234, sx(f)), init=[(R0 + 4, be(idx)), (R0 + 8, be(3 + i)), (R0 + 16, be(0x100 * (i + 1)))] + ps(0, 0),
+      note="pointer plus 16 times the count stored through the record's first pointer, then 20 or 16 through its second")
+for i, idx in enumerate((0, 1, 0, 1)):
+    k("pulse_record_pointer.%d" % i, 0x2FD34, args=(idx,), stubs={0x10AB8: Stub(0, 1)}, note="64 stored through the record's pointer, a 25 delay, then 0")
+for i, (s, text) in enumerate(((BUF + 0x200, b"abc\0"), (BUF + 0x200, b"\0"), (0, b"\0"), (BUF + 0x200, b"\xff\x01x\0"), (BUF + 0x200, b"a\0"))):
+    k("put_string.%d" % i, 0x3CA58, args=(PUTC, s), patch=[(0x54078, b"hi\0\0")], init=[(BUF + 0x200, text)], stubs={0x3CDA8: Stub(0, 1)},
+      note="one call per byte up to the NUL; a null string means the default one in flash")
+for i, (n, w, blk) in enumerate(((0, 7, BLK), (1, 7, BLK), (5, 3, BLK + 1), (16, 15, BLK + 7), (0x100, 7, 0), (3, 0, BLK), (4, 7, BLK + 5), (9, 1, BLK + 4))):
+    k("alloc_aligned.%d" % i, 0x43250, args=(n,), init=[word(0x7500, w), (BLK - 8, b"\xEE" * 48)], stubs={0x42CE0: Stub(blk, 1)}, out=[(BLK - 8, 48)],
+      note="both sizes rounded up to a multiple of the alignment; the block address is stored in the word before the returned pointer")
+for i, (w, rs) in enumerate(((0x1234, (1, 2, 3, 4)), (0, (1, 2, 3, 4)), (0, (0, 0, 0, 0)), (0, (0x100000, 0x200000, 0, 0xFFFFFFFF)))):
+    k("total_memory.%d" % i, 0x0BD00, init=[word(0x0DBC, w)], out=[(A8 + 0x0DBC, 4)], stubs={0x0AEA4: Stub([sx(r) for r in rs], 1)}, note="the sum of four bank sizes is cached in a word, which is returned once set")
+for i, (w, b, x) in enumerate(((0, 0, 1), (0, 5, 2), (BLK, 5, 3), (BLK, 0x45, 4), (BLK, 0x3F, 5), (BLK, 0, 6), (BLK, 0xC5, 7), (BLK, 6, 8))):
+    k("run_242e0_chain.%d" % i, 0x223B8, bits=0, args=(R0, x), init=[(R0 + 820, be(w)), (R0 + 900, be(R0 + 0x500)), (R0 + 0x500, bytes([b]))] + ps(0, 0),
+      stubs={0x242E0: Stub(0, 1), 0x1C3FC: Stub(0, 2), 0x243A4: Stub(0, 1)}, note="three calls unless the word is zero or the masked byte is 5")
+for i, (r31920, ptr, r3bbf8) in enumerate(((0, 0, 0), (0, R0 + 0x100, 5), (1, 0, 0), (1, 0, 5), (1, R0 + 0x100, 0), (1, R0 + 0x100, 7), (1, R0 + 0x110, 0), (1, R0 + 0x120, 3), (2, R0 + 0x130, 1), (1, 1, 5))):
+    k("option_enabled.%d" % i, 0x3ED20, dev={1: 0x79}, init=[(R0 + 0x100, b"yes\0"), (R0 + 0x110, b"no\0"), (R0 + 0x120, b"Yes\0"), (R0 + 0x130, b"\0")],
+      stubs={0x3E400: Stub(ptr, 1), 0x31920: Stub(r31920, 0), 0x3BBF8: Stub(r3bbf8, 1)}, note="0 unless 0x31920 is set; a string starting with y also gives 0; otherwise 1 when 0x3bbf8(1) is not zero")
+for i, (cur, n, lim) in enumerate(((0, 0, 0x80000), (0, 1, 0x80000), (0, 3, 0x80000), (0x100, 4, 0x80000), (0x100, 5, 0x80000), (0x7FFF0, 0x10, 0x80000), (0x7FFFC, 4, 0x80000),
+                                   (0x20, 0x10, 0x20), (0x10, 0x10, 0x20), (0x10, 0xFFFFFFFC, 0x80000), (0, 0xFFFFFFFF, 0x80000), (0x100, 0x7FFFFFF0, 0x80000), (0x100, 0, 0x80000))):
+    k("bump_alloc.%d" % i, 0x42FC8, args=(sx(n),), patch=[patch_word(0x7F9F0, lim)], init=[word(0x74FC, 0xA8747AD0 + cur if cur else 0)], out=[(A8 + 0x74FC, 4)],
+      note="the cursor starts at the area's start; a request ending outside the area gives -1 and leaves the cursor")
+k("bump_alloc.below", 0x42FC8, args=(0x10,), init=[word(0x74FC, 0xA8700000)], out=[(A8 + 0x74FC, 4)], note="a cursor below the area start fails")
+seeded("k.sum_bank_sizes", 0x0BD70, tuple(range(6)), callees=(0x0AF00, 0x0AEA4), picks={0x0AF00: (0, 0x1FFFFFFF, 0x20000000, 0x3F000000, 0xFFFFFFFF)}, nargs={0x0AF00: 1, 0x0AEA4: 1}, ram=RAMI, ret_bits=R32)
+k("pulse_controller_flags", 0x19FA0, bits=0, patch=[patch_word(0x77B50, 0x800EB000)], init=[(BUF + 0x2000 * j, b"\xAA" * 0x20) for j in range(2)], out=[(BUF, 0x20), (BUF + 0x2000, 0x10)],
+  stubs={0x31120: Stub(0, 1)}, note="0 at +0x15004 and +0x17004, 1 at +0x15014, a delay, then 0 at +0x15014 again")
+for i, (v, rec) in enumerate(((0x8000, R0 + 0x100), (0x1234, R0 + 0x100), (0x12348000, R0 + 0x100), (0xFFFF, 0), (0, 0), (0xABCD1234, R0 + 0x100), (0x7FFF, 0))):
+    k("store_report_word.%d" % i, 0x02CE8, bits=0, args=(0x55,), dev={0xFFFFFFFFBFBD8020: v}, init=[(R0 + 0x100 + 16, be(0xFFFFFFFF))], out=[(R0 + 0x100 + 16, 4)],
+      stubs={0x2C284: Stub(rec, 3), 0x0BEE8: Stub(0, 1)}, note="bit 15 set returns; else the low halfword is stored at +16 of the record, after the report when there is none")
+for i, (p, b1, b2) in enumerate(((0, BLK, 0x12345678), (R0 + 0x40, BLK, 0x12345678), (R0 + 0x40, BLK, 0xA8123456), (R0 + 0x40, BLK, 0xFFFFFFFF), (R0 + 0x40, BLK, 0))):
+    k("new_record_48.%d" % i, 0x2FE00, args=(p,), init=[(R0 + 0x44, be(0x5A5A)), (BLK, b"\xEE" * 64)], out=[(BLK, 64)], stubs={0x42CE0: Stub(b1, 1), 0x43250: Stub(sx(b2), 1)},
+      note="a 48-byte block takes the 1064-byte block's address and the template's +4 word")
+for i, (src, n) in enumerate((s, n) for s in (b"", b"a", b"abc", b"abcdefgh") for n in (-1, 0, 1, 2, 3, 4, 9)):
+    k("strncpy.%d" % i, 0x44ACC, args=(BUF + 0x2000, BUF + 0x1000, sx(n & 0xFFFFFFFF)), init=[(BUF + 0x2000, b"\xAA" * 16), (BUF + 0x1000, src + b"\0")], out=[(BUF + 0x2000, 16)],
+      note="at most n bytes, zero-padded to n; the destination comes back")
+for i, (dst, src, n) in enumerate((d, s, n) for d in (b"", b"ab") for s in (b"", b"x", b"xyz", b"xyzzy") for n in (-1, 0, 1, 2, 3, 8)):
+    k("strncat.%d" % i, 0x44B44, args=(BUF + 0x2000, BUF + 0x1000, sx(n & 0xFFFFFFFF)), init=[(BUF + 0x2000, dst + b"\0" + b"\xAA" * 15), (BUF + 0x1000, src + b"\0")], out=[(BUF + 0x2000, 16)],
+      note="at most n bytes of the source after the destination's NUL, then a NUL; the destination comes back")
+for i, (hd, flag) in enumerate(((0, 0x80), (0, 0), (0, 0xFF), (7, 0x80), (0xFFFFFFFF, 0x80), (0, 0x01), (0, 0x7F))):
+    for idx in (0, 3):
+        rec = BLK + 336 * idx
+        k("flag_record_and_call.%d.%d" % (i, idx), 0x1C380, bits=0, args=(idx,), init=[word(0x5AF0, BLK), word(0x2120 + 4 * idx, hd), (rec + 328, be(BLK + 0x1000)), (BLK + 0x1000, bytes([flag])), (rec, b"\x40")],
+          out=[(rec, 4)], stubs={0x1E134: Stub(0, 1)}, note="a record with a zero slot word and bit 7 of its status byte gets bit 0 set and is passed on")
+NODES = [R0 + 0x100 * n for n in range(6)]
+for i, (own, links) in enumerate((((1, 1), ((0, 1, 2), (1, 3, 4), (2, 5, 0))), ((0, 1), ((0, 1, 2), (1, 3, 4), (2, 5, 0))), ((1, 0), ()), ((1, 1), ()), ((1, 1), ((0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 5, 0))))):
+    ini = [(NODES[n] + 0, be(1)) for n in range(1, 6)] + [(NODES[n] + 4, be(1)) for n in range(1, 6)] + [(NODES[0], be(own[0])), (NODES[0] + 4, be(own[1])), (NODES[4], be(0)), (NODES[2] + 4, be(0))]
+    for p, c, nx in links:
+        ini += [(NODES[p] + 12, be(NODES[c])), (NODES[c] + 8, be(NODES[nx] if nx else 0))]
+    k("count_ready_records.%d" % i, 0x432F0, args=(NODES[0],), init=ini, stubs={0x2C204: Stub(lambda m, a: w32(m, a[0] + 12), 1), 0x2C1F8: Stub(lambda m, a: w32(m, a[0] + 8), 1)},
+      note="records whose first two words are 1, summed over the tree walked by first-child and next-sibling links")
+for i, (idx, v) in enumerate(((0, [0x1FF, 0x80, 0]), (1, [0, 0]), (7, [0x41, 0xFFFFFFFF, 0x100, 0]))):
+    k("drain_ring.%d" % i, 0x1FC84, bits=0, args=(R0,), init=[(R0 + 36, be(idx)), (R0 + 32, be(0xFFFFFFFF))], out=[(R0 + 32, 4)], stubs={0x20024: Stub([sx(x) for x in v], 1), 0x3164C: Stub(0, 2)},
+      note="the ring's bytes go to the queue at 0xa87421e4 plus 1052 times the channel; the busy word is cleared")
+for i, (w, r48b90) in enumerate(((0x0BE5A941, 0), (0x0BE5A941, 1), (0x0BE5A941, 0xFFFFFFFF), (0x41A9E50B, 0), (0x41A9E50B, 5), (0x12345678, 0), (0, 0), (0xFFFFFFFF, 0))):
+    def swap(m, a):
+        m.model.write(a[0], w32(m, a[0]).to_bytes(4, "little"))
+        return 0
+    k("check_magic_record.%d" % i, 0x48C78, args=(R0,), init=[(R0, be(w))] + ps(0), stubs={0x3E1B8: Stub(swap, 2), 0x48BC0: Stub(0, 1), 0x48B90: Stub(sx(r48b90), 1)},
+      note="the magic word is accepted as it is or after the swap; 0x48b90 must then return 0")
+for i, (r0b028, sb, sa, w, afe4) in enumerate(((0, 2, 0, 2, 0), (0, 2, 0, 0, 0), (0, 2, 0, 2, 1), (0, 0, 0, 0, 0), (1, 0, 2, 0, 0), (1, 3, 3, 2, 1), (1, 3, 3, 2, 0), (1, 0, 0, 0, 1), (1, 1, 1, 0, 0), (0, 0xFF, 0xFF, 0xFFFFFFFF, 0), (1, 0, 2, 1, 0))):
+    k("report_console_status.%d" % i, 0x0C3C8, bits=0, dev={0xFFFFFFFFBFBD988B: sa, 0xFFFFFFFFBFBD900B: sb, 0xFFFFFFFFBFBD9850: w}, stubs={0x0B028: Stub(r0b028, 0), 0x0AFE4: Stub(afe4, 0), 0x0BC4C: Stub(0, 0)},
+      note="the status byte comes from one of two addresses; bit 1 set and (the word's bit 1 clear or 0x0afe4 set) calls 0x0bc4c")
+for i, (b, trip) in enumerate(((0, (1, 2, 3)), (BLK + 0x300, (0, 0, 0)), (BLK + 0x300, (1, 2, 3)), (BLK + 0x300, (3, 1, 0)), (BLK + 0x300, (2, 0, 5)))):
+    k("release_channel.%d" % i, 0x225FC, bits=0, args=(R0,), init=[(R0 + 820, be(b)), (R0 + 884, be(0x4444)), (BLK + 0x300 + 29, bytes(trip)), (A8 + 0x2F90, b"\x77" * 0xB0)] + ps(0),
+      out=[(A8 + 0x2F90, 0xB0)], stubs={0x1B494: Stub(0, 1), 0x31A14: Stub(0, 1), 0x48B20: Stub(0, 1), 0x225A0: Stub(0, 1)}, note="the slot at 32 * b[29] + 4 * (b[30] + b[31]) is cleared, then four calls")
+for i, (n, flags, lim) in enumerate(((0xFFFFFFFF, 0, 8), (0, 0, 8), (5, 0, 8), (7, 0, 8), (8, 0, 8), (9, 0, 8), (5, 0x1000, 8), (5, 0x2000, 8), (5, 0xFFFFFFFF, 8), (0x80000000, 0, 8), (5, 1, 8))):
+    k("start_channel.%d" % i, 0x1FA5C, args=(R0,), init=[(R0 + 36, be(n)), (R0 + 44, be(flags)), (R0 + 32, be(0xFFFFFFFF)), word(0x2A18, lim)], out=[(R0 + 32, 16)], stubs={0x1F91C: Stub(0, 1), 0x20440: Stub(0, 1)},
+      note="20 for a channel outside the range, 7 when bit 12 is set, else bit 3 is set and the two start routines run")
+for i, cnt in enumerate((0, 1, 0xFFFFFFFF)):
+    k("run_hook_table.%d" % i, 0x371B0, patch=[patch_word(0x558D8, cnt)], stubs={0x3DF58: Stub(0, 2), 0x37B04: Stub(0, 0), 0x19C64: Stub(0, 0)}, note="the hooks from the table run in order, then 0x37b04; 0 comes back")
+for i, a in enumerate((0, 0x1234, 0xFFFFFFFF, 0xA5A5A5A5)):
+    k("print_two_messages.%d" % i, 0x246C0, bits=0, args=(sx(a), 0x22, 0x33, 0x44), init=ps(a, 0x22, 0x33, 0x44, 0x55 + i), out=[(STACK_TOP - 0x1000, 20)],
+      stubs={0x38C10: Stub(R0, 4, view=with_stack_args(1)), 0x48B40: Stub(0, 4, view=with_stack_args(1))}, note="the formatted word and then the arguments are printed with 0x48b40")
+for i, (a0afe4, r30fc0, old) in enumerate(((0, 0, 0x5A), (1, 1, 0x5A), (1, 0, 0x5A), (1, 0, 0xFF), (1, 0, 0), (1, 0, 0x03))):
+    k("start_tone.%d" % i, 0x0AD64, bits=0, init=[(0xFFFFFFFFA0080061, bytes([old])), word(0x0DB4, 0)], out=[(0xFFFFFFFFA0080040, 0x30), (A8 + 0x0DB4, 4)],
+      stubs={0x0AFE4: Stub(a0afe4, 0), 0x30FC0: Stub(r30fc0, 2), 0x0EA90: Stub(0, 0), 0x31120: Stub(0, 1)}, note="only when 0x0afe4 is set and 0x30fc0 returns 0: the byte is edited, two control bytes written, two flushes")
+for i, (a, b, c) in enumerate(((1, 2, 3), (0x1FF, 0x2FF, 0x3FF), (0xFFFFFFFF, 0, 0x80))):
+    d = R0 + 0x100
+    k("format_and_return_0.%d" % i, 0x1C164, args=(sx(a), sx(b), sx(c), d), init=ps(a, b, c, d) + [(R0 + 0x200, be(0x1111) + be(0x2222)), (d + 16, b"\xEE" * 16)], out=[(d + 16, 16), (STACK_TOP - 0x1000, 16)],
+      stubs={0x3DF58: Stub(0, 2), 0x43250: Stub(R0 + 0x200, 1), 0x1C1F4: Stub(0, 4, view=lambda m, a: tuple(a[:3]) + (bytes(m.model.read(a[3], 10)),) + with_stack_args(3)(m, a)[4:]), 0x432BC: Stub(0, 1)}, note="the three low bytes and a ten-byte format are passed on; the allocated words are copied to the record")
+for i, (a, b, node) in enumerate(((7, 9, R0 + 0x100), (0, 0xFFFFFFFF, R0 + 0x100), (3, 4, 0))):
+    for hd in (0, R0 + 0x400):
+        k("append_node.%d.%d" % (i, hd), 0x2C168, bits=0, args=(sx(a), sx(b)), init=[word(0x3FD0, hd), word(0x3FD4, R0 + 0x500), (R0 + 0x100, b"\xEE" * 12), (R0 + 0x500, b"\xDD" * 8)] + ps(0, 0),
+          out=[(A8 + 0x3FD0, 8), (R0 + 0x100, 12), (R0 + 0x500, 8)], stubs={0x42CE0: Stub(node, 1), 0x3BB74: Stub(0, 1)}, note="a 12-byte node is appended to the list whose head is zero or not")
+for i, q in enumerate((R0 + 0x400, R0 + 0x500)):
+    k("write_register_pairs.%d" % i, 0x1D9E4, bits=0, args=(R0, q), init=[(R0 + 328, be(PX)), (R0 + 332, be(PY)), (q + 36, bytes([0x12 + i])), (q + 31, bytes([0x34 + i]))] + ps(0, 0), stubs={0x1D828: Stub(0, 5)},
+      note="three register-select and data pairs through two device pointers")
+k("write_register_pairs.nullq", 0x1D9E4, bits=0, args=(R0, 0), init=[(R0 + 328, be(PX)), (R0 + 332, be(PY))] + ps(0, 0), stubs={0x1D828: Stub(0, 5)}, note="a null second argument runs 0x1d828 first, then reads at +36 and +31 of address zero")
+for i, ss in enumerate(([0], [0x21, 0x21, 0], [0x02, 0x02, 0x02, 0], [0x01, 0], [0x22, 0x20, 0x00])):
+    k("wait_status_clear.%d" % i, 0x21718, bits=0, dev={0xFFFFFFFFBFBD9847: ss, 0xFFFFFFFFBFBD9843: 0}, stubs={0x10AB8: Stub(0, 1)}, budget=400000, note="polls the status byte with delays until bit 1 clears or the count runs out")
+k("wait_status_clear.timeout", 0x21718, bits=0, dev={0xFFFFFFFFBFBD9847: 2, 0xFFFFFFFFBFBD9843: 0}, stubs={0x10AB8: Stub(0, 1, quiet=True)}, budget=1500000, note="a status bit that never clears ends after 20,834 passes")
+TREE = [R0 + 0x100 * n for n in range(5)]
+KIDS = {TREE[0]: TREE[1], TREE[1]: TREE[2], TREE[3]: 0}
+SIBS = {TREE[0]: TREE[3], TREE[1]: TREE[4], TREE[2]: 0, TREE[4]: 0}
+for i, (p, key) in enumerate(((0, 5), (TREE[0], 5), (TREE[0], 7), (TREE[0], 9), (TREE[0], 11), (TREE[0], 13), (TREE[0], 99))):
+    k("find_in_tree.%d" % i, 0x43FD8, args=(p, key), init=[(TREE[n] + 4, be(5 + 2 * n)) for n in range(5)] + ps(0, 0),
+      stubs={0x2C204: Stub(lambda m, a: KIDS.get(a[0], 0), 1), 0x2C1F8: Stub(lambda m, a: SIBS.get(a[0], 0), 1)}, note="the node itself, then the first child's subtree, then the next sibling's")
+for i, (flag, w54, w50) in enumerate(((1, 0x20, 252), (1, 0x20, 251), (1, 0x00, 252), (0, 0x20, 252), (2, 0xFFFFFFFF, 252), (1, 0x3F, 0xFC), (1, 0x20, 0x1FC), (1, 0x01, 252))):
+    k("call_063c0_twice.%d" % i, 0x08378, patch=[patch_word(0x556D0, flag)], init=[word(0x0D54, w54), word(0x0D50, w50)], stubs={0x063C0: Stub(0, 2), 0x09A58: Stub(0, 1), 0x09A98: Stub(0, 0)},
+      note="the two calls with 4, then the success call or the other one by the three flags")
+for i, (q, p44) in enumerate(((0, 0), (0, 0x1000), (1, 0), (5, 0x1000), (0xFFFFFFFF, 0xFFFFFFFF), (0, 1))):
+    k("select_mode.%d" % i, 0x209C4, args=(R0, sx(q)), init=[(R0 + 44, be(p44)), word(0x2E54, 0x77), word(0x2A34, 0x88), word(0x2A38, 0x99)] + ps(0, 0), out=[(R0 + 44, 4), (A8 + 0x2E54, 4), (A8 + 0x2A34, 8)],
+      stubs={0x217AC: Stub(0, 2)}, note="mode 0 stores a flag word and two list words; either mode ends by setting bit 3 of the flags")
+for i, (w, r3bbf8, r0fc34, x, y) in enumerate(((0, 1, 0, 80, 48), (0, 0, 0, 80, 48), (0, 1, 1, 80, 48), (5, 1, 0, 80, 48), (0, 1, 0, 0x7FFFFFFF, 0xFFFFFFF8), (0, 1, 0, 0, 7), (0, 1, 0xFFFFFFFF, 1, 1))):
+    k("conditional_resize.%d" % i, 0x21E54, bits=0, init=[word(0x2F70, w)], out=[(A8 + 0x2F70, 4)],
+      stubs={0x3BBF8: Stub(r3bbf8, 1), 0x0BF24: Stub(0x4321, 0), 0x0FC34: Stub(sx(r0fc34), 3), 0x46B68: Stub(sx(x), 0), 0x46B50: Stub(sx(y), 0), 0x46180: Stub(0, 2)},
+      note="the resize runs when the first routine succeeds, the second returns 0 and the word read first was 0")
+CH = [R0 + 0x100 * n for n in range(4)]
+for i, (p, parents, name, ns) in enumerate(((0, {}, b"x", 3), (CH[0], {CH[0]: 0}, b"\0", 2), (CH[0], {CH[0]: 0}, b"ab\0", 4), (CH[1], {CH[1]: CH[0], CH[0]: 0}, b"ab\0", 4),
+                                            (CH[2], {CH[2]: CH[1], CH[1]: CH[0], CH[0]: 0}, b"c\0", 1))):
+    k("build_path_text.%d" % i, 0x44384, args=(p, BLK), init=[(CH[n] + 16, be(0x30 + n)) for n in range(4)] + [(R0 + 0x800, name + b"\0")] + ps(0, 0),
+      stubs={0x2C228: Stub(lambda m, a, pr=parents: pr.get(a[0], 0), 1), 0x44300: Stub(R0 + 0x800, 1), 0x44100: Stub(0, 2), 0x441D0: Stub(ns, 1), 0x3CE24: Stub(0, 3)},
+      note="the path text grows one record at a time up the parent chain")

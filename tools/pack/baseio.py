@@ -3,7 +3,7 @@
 
     baseio.py info PAYLOAD                 where the container is, what is in it, and whether gzip -6 reproduces it
     baseio.py extract PAYLOAD OUT.elf      write the monitor's image
-    baseio.py embed [--codec gzip6|gzip9|zlib9] PAYLOAD NEW.elf OUT
+    baseio.py embed [--codec gzip6|gzip7|gzip9|zlib9|gzip7p|gzip9p|zlib9p] PAYLOAD NEW.elf OUT
                                            PAYLOAD with its monitor replaced by NEW.elf, compressed the way SGI's was
     baseio.py card-info IMG                the same for io6prom.img, the image on the Origin 2000's base I/O card
     baseio.py card-extract IMG OUT.elf
@@ -83,12 +83,22 @@ def gzip9(stock_stream, elf):
     return stock_stream[:10] + subprocess.run(["gzip", "-9", "-n", "-c"], input=elf, capture_output=True, check=True).stdout[10:]
 
 
+def gzip7(stock_stream, elf):
+    return stock_stream[:10] + subprocess.run(["gzip", "-7", "-n", "-c"], input=elf, capture_output=True, check=True).stdout[10:]
+
+
 def zlib9(stock_stream, elf):
     z = zlib.compressobj(9, zlib.DEFLATED, -15)
     return stock_stream[:10] + z.compress(elf) + z.flush() + struct.pack("<II", zlib.crc32(elf), len(elf) & 0xFFFFFFFF)
 
 
-CODECS = {"gzip6": (regzip, "gzip -6"), "gzip9": (gzip9, "gzip -9"), "zlib9": (zlib9, "zlib 9")}
+def padded(make):
+    """The same stream, zero-padded to SGI's stored length: the loader's per-byte work then equals stock's."""
+    return lambda stock_stream, elf: make(stock_stream, elf).ljust(len(stock_stream), b"\0")
+
+
+CODECS = {"gzip6": (regzip, "gzip -6"), "gzip7": (gzip7, "gzip -7"), "gzip9": (gzip9, "gzip -9"), "zlib9": (zlib9, "zlib 9"),
+          "gzip7p": (padded(gzip7), "gzip -7, padded"), "gzip9p": (padded(gzip9), "gzip -9, padded"), "zlib9p": (padded(zlib9), "zlib 9, padded")}
 
 
 def smallest_stream(stock_stream, elf, codec=None):
@@ -137,7 +147,17 @@ def embed(payload, new_elf, codec=None):
     out[at:at + len(stream)] = new + bytes(len(stream) - len(new))
     rewrite_header(out, h, f, new_elf, new)
     fix = None
-    if bytes(out) != payload:
+    if len(new) == len(stream) and new[-1:] == b"\0":
+        # a padded stream has no free tail: its last byte makes the sum come out, and the header's sum of the stream follows it
+        for b in range(256):
+            out[at + len(new) - 1] = b
+            rewrite_header(out, h, f, new_elf, bytes(out[at:at + len(new)]))
+            if overlay.sums_to_zero(out, payload):
+                fix = at + len(new) - 1
+                break
+        else:
+            raise SystemExit("baseio: no last byte of the padded stream makes the image sum to zero")
+    elif bytes(out) != payload:
         # the header's own bytes changed too: it is inside the sum, so the fix byte makes up for all of it
         fix = overlay.keep_checksum(out, payload, [(at + len(new), at + len(stream))], [(at, at + len(new))])
     return bytes(out), "stream %d of %d bytes (%s)%s" % (len(new), len(stream), codec, "" if fix is None else ", checksum byte at %#x" % fix)

@@ -4,9 +4,9 @@
     modmap.py CRATE [SLICE ...]          a table per slice (default: every executed.d/*.txt)
     modmap.py CRATE --unrebuilt SLICE    the executed functions not rebuilt yet, as `offset size`, smallest first
 
-CRATE is the rebuild's directory (windy/prom, ip35/prom). Its functions.txt is the function list, each
+CRATE is the rebuild's directory (ip22/prom, ip35/prom). Its functions.txt is the function list, each
 executed.d/NAME.txt the blocks (`offset length`) the stock run of slice NAME ran from reset
-(origint/prom/tools/executed.py writes them), and the `.text.fn_<offset>` sections in src/ are the rebuilt functions.
+(ip27/prom/tools/executed.py writes them), and the `.text.fn_<offset>` sections in src/ are the rebuilt functions.
 A function counts as executed when a block starts inside it. `data_` entries (inline text) are not functions.
 """
 import bisect

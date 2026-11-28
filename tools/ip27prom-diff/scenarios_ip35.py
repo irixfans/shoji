@@ -6,7 +6,7 @@ SGI's is stored here. A scenario's `reach` events prove the stock run took the p
 import itertools
 import random
 
-from harness import STACK_SIZE, STACK_TOP, Scenario, Stub
+from harness import SENTINEL, STACK_SIZE, STACK_TOP, Scenario, Stub
 
 ALL = []
 
@@ -1250,3 +1250,299 @@ for i, (src, n, slots) in enumerate(UNPACK):
     add(Scenario(name="i.unpack_items.%d" % i, function=0x63B24, args=(BUF + 0x200, n) + tuple(sl) + (0,) * (6 - len(sl)), ram=RAM, real=(0x64BE8, 0x675C8, 0x675A0), budget=8000,
                  init=[(BUF + 0x200, src + b"\0" * 8)] + [(p, b"\xAA" * 32) for p in (P0, P1, P2, P3)], out=[(BUF + 0x300, 0x80)],
                  note="four zero bytes, a count, then items: a word (type 0), a string (1) or a length-prefixed block (bit 7), stored through the pointers that follow; -1 when a tag, the count or the slot count does not match"))
+
+
+# ---- package j: the smallest routines that make six or more calls. SGI's bytes, so a scenario shows that the stock run
+# reaches the code; each routine gets the seeds that reached most of it.
+
+REAL_GP = 0xC00000001FD6F740   # the PROM's own global pointer: its tables below it are the image's
+JPOOL = (0, 0, 1, 2, 3, 4, 8, 0x10, 0x40, 0x7F, 0xFF, 0x1000, M64, M64 - 1, 0x80000000, 0xFFFFFFFF, BUF, BUF + 0x40, BUF + 0x200, BUF + 0x400, OBJ, GP, PTR)
+JRES = (0, 0, 0, 1, 2, 3, 4, M64, -2 & M64, -3 & M64, -5 & M64, -6 & M64, -11 & M64, -100 & M64, 0x7F)
+
+
+def j_scenario(function, seed, callees, entry=0, budget=300000, args=None, init=None, dev=None, over=None, name="", nres=4, stops=(), gp=GP):
+    """Arguments, callee results, unwritten RAM and device words come from the seed, so the scenario reproduces from its name;
+    `args`, `init` (functions of the generator), `dev` and `over` (callee results) pin what a path needs."""
+    r = random.Random(seed * 7919 + function)
+    a = args(r) if args else tuple(r.choice(JPOOL) for _ in range(8))
+    stubs = {off: Stub([r.choice(JRES + (r.getrandbits(32), r.getrandbits(64))) for _ in range(nres)], 8, view=args_view) for off in callees}
+    stubs.update({off: Stub(v, 8, view=args_view) for off, v in (over or {}).items()})
+    stubs.update({off: Stub(0, 8, stop=True) for off in stops})
+    return Scenario(name=name or "j.%05x.s%d%s%s%s" % (function, seed, ".%x" % entry if entry else "", ".n%d" % nres if nres != 4 else "", ".g" if gp != GP else ""), function=function, args=a, ram=RAM, fill=seed | 1 << 40, dev=dev or {}, dev_default=lambda m, ea, w: mix(seed, ea, w),
+                    regs={"gp": gp}, init=init(r) if init else [], stubs=stubs, ret_bits=64, budget=budget, entry=entry, out=[(BUF + 0x200, 0x80), (BUF + 0x300, 0x80)],
+                    note="seeded: arguments, callee results, unwritten RAM and device words drawn from the seed")
+
+
+def seeded_j(function, seeds, callees, **kw):
+    for s in seeds:
+        add(j_scenario(function, s, callees, **kw))
+
+
+seeded_j(0x668B0, (8,), (0x3A80, 0x66D3C, 0x2C7A4, 0x2C768, 0x2C648))
+seeded_j(0x57554, (73, 0, 7), (0x3AD4, 0x6B5D0, 0x68F48, 0x5E480, 0x57834, 0x680CC, 0x53DF0))
+seeded_j(0x634C0, (1, 18), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x4EBA4, (5, 0, 23), (0x3AD4, 0x6B5D0, 0x68F48, 0x4E0AC, 0x57834, 0x680CC, 0x4E1B0))
+seeded_j(0x57620, (63, 23, 0, 48), (0x6B5D0, 0x68F48, 0x68724, 0x3AD4, 0x57834, 0x680CC, 0x4E6CC, 0x4E2C8))
+seeded_j(0x17354, (0, 5), (0x6B934, 0x680CC, 0x172B4, 0x1728C, 0x6B99C, 0x2C1EC))
+seeded_j(0x62CA4, (4, 1, 7, 0, 42), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x689EC, (21, 1, 0, 2, 92), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x67C38, (7,), (0x68FE0, 0x68F64, 0x3A20, 0x3A14))
+seeded_j(0x0EE08, (14, 8, 1, 0, 20), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x633C4, (5, 0), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x4E0AC, (10, 5, 9, 0, 25), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x632C0, (116, 0), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x63008, (2, 4, 17, 0), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x63598, (6, 0), (0x6B934, 0x680CC, 0x6B99C, 0x58948, 0xB4F4, 0xB4D8))
+seeded_j(0x68E30, (21, 0, 4, 1), (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24))
+seeded_j(0x2C648, (0,), (0x66D3C, 0x6B73C, 0x40E0))
+seeded_j(0x13D8C, (61, 4, 0), (0x12E70, 0x1EDD0, 0x680CC, 0x3C7A4, 0x3D28C, 0x65108, 0x6B5D0))
+seeded_j(0x14368, (50, 23, 87, 6, 0), (0x186D8, 0x185FC, 0x13F60, 0x13EB0, 0x142D8, 0x14108))
+seeded_j(0x43044, (112,), (0x53208, 0x43004, 0x4BDEC, 0x4BDD4, 0x4EA30, 0x43194, 0x4C440))
+seeded_j(0x636B0, (110, 1, 48, 22), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x42020, (142, 73, 3, 0), (0x64198, 0x1DA84, 0x2CFDC, 0x42D98, 0x1D654, 0x503D8))
+seeded_j(0x4ECF8, (3, 37, 18, 4), (0x3AD4, 0x6B5D0, 0x68F48, 0x4E494, 0x57834, 0x680CC, 0x4E6CC))
+seeded_j(0x63114, (8, 0, 46, 57, 160), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x63810, (117, 0, 128, 74), (0x6B934, 0x680CC, 0x6B99C, 0x58948))
+seeded_j(0x4E8AC, (8, 1, 5), (0x4DCD8, 0x4DC98, 0x4DC44, 0x4EB50, 0x4EAFC, 0x4EABC, 0x4DC10, 0x4DBEC, 0x58218, 0x680CC))
+seeded_j(0x64F90, (28, 2), (0x33598, 0x3336C, 0x667F0, 0x14368, 0x5FD98, 0x33128, 0x33190, 0x680CC))
+seeded_j(0x679B8, (0,), (0x63980, 0x6B5D0, 0x63810, 0x636B0, 0x63598, 0x634C0, 0x633C4, 0x632C0, 0x63114))
+seeded_j(0x0D228, (102, 52), (0x64BE8, 0xF2E8, 0xEC04, 0x3AD4, 0xD3B4))
+seeded_j(0x132F0, (0,), (0x134B8, 0x132D0))
+seeded_j(0x13F60, (16, 114, 0), (0x675A0, 0x18514, 0x1EDD0, 0x680CC))
+seeded_j(0x47D44, (6, 0, 1, 30), (0x2C340, 0x47B04, 0x6B934, 0x6B99C, 0x40E0, 0x2C1EC))
+seeded_j(0x43598, (22, 0), (0x57620, 0x64198, 0x6B934, 0x680CC, 0x6B99C, 0x64BE8, 0x43044, 0x43194))
+seeded_j(0x62AE8, (76, 0, 1), (0x3AD4, 0x57620, 0x4E494, 0x67D4C, 0x57834, 0x4E6CC))
+seeded_j(0x65F14, (46, 0, 12, 4, 7, 114), (0x6B5D0, 0x697EC, 0x683B8, 0x3AD4, 0x503BC, 0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24, 0x675A0, 0x42E30))
+
+# The paths no seed reached: the second routine of 0x13d8c, the bits of 0x636b0's word that are all clear, 0x43044's port ids and 0x42020's modes.
+for i, flags in enumerate((0, 4, 0x14, 3)):
+    add(j_scenario(0x13D8C, i, (0x3C7A4, 0x3D28C, 0x65108, 0x6B5D0), entry=0x13E48, args=lambda r, f=flags: (BUF + 0x40, f), name="j.13d8c.second.%d" % i))
+add(j_scenario(0x636B0, 1, (0x6B934, 0x680CC, 0x6B99C, 0x58948), args=lambda r: (0x9200000000000000, BUF + 0x200), over={0x6B934: 0},
+               dev={0x9200000000000000 + 0x7C0010: 0x0000000000001234, 0x9200000000000000 + 0x7E0010: 0x00C0AA5500000000}, name="j.636b0.clear_bits"))
+for i, rsp in enumerate(((0xC002000, 0xD002000, 0xD102000, 0x12345000), (M64, 0xC002FFF, 0xD003000, 0xC102000))):
+    add(j_scenario(0x43044, i, (0x53208, 0x43004, 0x4BDEC, 0x4BDD4, 0x4EA30, 0x43194, 0x4C440), args=lambda r: (0x9200000000000000 | 5 << 33, 0x11, 0x22, 0x33, 1),
+                   over={0x4BDEC: (0, 1, 2, 3, -1 & M64), 0x4BDD4: 0, 0x4EA30: rsp}, name="j.43044.ids.%d" % i))
+for i, (mode, a) in enumerate(itertools.product((0x110, 0x410, 0x810, 0x100, 0x400, 0x800, 0x120, 0x1000), (0, 1, 2))):
+    add(j_scenario(0x42020, i, (0x64198, 0x1DA84, 0x2CFDC, 0x42D98, 0x1D654, 0x503D8), args=lambda r, m=mode, a=a: (BUF + 0x100, 0x77, m, a, BUF + 0x300),
+                   over={0x1DA84: (0, 5), 0x2CFDC: (0, 7), 0x42D98: (0, 9), 0x1D654: (i % 2, 0), 0x503D8: (i % 2, 1)}, name="j.42020.mode.%d" % i))
+for i, (code, r) in enumerate(itertools.product((0, 1, 0xC001, 0xC002, 0xC003, 0xC004, 0xC102, 0xC103, 0xD000, 0xD001, 0xD002, 0xD003, 0xD100, 0xD101, 0xE000), (1, -1 & M64))):
+    add(j_scenario(0x4E8AC, i, (0x4DCD8, 0x4DC98, 0x4DC44, 0x4EB50, 0x4EAFC, 0x4EABC, 0x4DC10, 0x4DBEC, 0x58218, 0x680CC), args=lambda q, c=code: (0x9200000000000000 | 3 << 33, c << 12),
+                   over={0x4DCD8: r}, name="j.4e8ac.type.%d" % i))
+for i, w in enumerate([0x1000 | n << 8 | 0x5A0000 for n in range(16)] + [0x0F00, 0]):
+    add(j_scenario(0x63114, i, (0x6B934, 0x680CC, 0x6B99C, 0x58948), args=lambda q: (0x9200000000000000, BUF + 0x200), over={0x6B934: 0},
+                   dev={0x9200000000700090: w, **{0x9200000000700000 + 32 + 8 * k: 0x1111 * (k + 1) for k in range(14)}}, name="j.63114.sel.%d" % i))
+add(j_scenario(0x679B8, 1, (0x63980, 0x6B5D0, 0x63810, 0x636B0, 0x63598, 0x634C0, 0x633C4, 0x632C0, 0x63114), dev={0x9200000001680100: 0x100F0000000000}, name="j.679b8.read_second"))
+
+
+def hw(v):
+    return (v & 0xFFFF).to_bytes(2, "big")
+
+
+for i, (head, tail, sent) in enumerate([(5, 2, 0), (2, 5, 0), (0, 0, 0), (127, 0, 0), (3, 126, 0), (9, 4, 1), (4, 120, 1), (6, 1, 2), (5, 2, 3)]):
+    send = {0: lambda m, a: a[2], 1: lambda m, a: -1 & M64, 2: lambda m, a: max(1, a[2] // 2), 3: lambda m, a: -3 & M64}[sent]
+    add(j_scenario(0xD228, i, (0x64BE8, 0xF2E8, 0xEC04, 0x3AD4, 0xD3B4), args=lambda r: (OBJ,), over={0xEC04: send, 0xF2E8: 5},
+                   init=lambda r, h=head, t=tail: [(OBJ + 1452, word(h)), (OBJ + 1456, word(t))], name="j.0d228.ring.%d" % i))
+add(j_scenario(0xD228, 0, (0x3AD4, 0xD3B4), entry=0xD384, args=lambda r: (0x77,), name="j.0d228.second"))
+
+VQ = BUF + 0x400
+
+
+def query_init(n, m, k, bad=None, w80=1):
+    def init(r):
+        f = {32: 0x51, 34: 0x52, 36: 0x59, 38: 2, 40: 0, 78: k, 80: w80, 84: m, 88: n}
+        if bad:
+            f[bad[0]] = bad[1]
+        out = [(OBJ, dword(VQ))] + [(VQ + o, hw(v)) for o, v in f.items()]
+        return out + [(VQ + 90 + 2 * j, hw(r.getrandbits(12))) for j in range(24)]
+    return init
+
+
+for i, (n, m, k, bad, w80) in enumerate([(0, 0, 3, None, 1), (1, 3, 5, None, 1), (2, 1, 0, None, 3), (4, 0, 7, None, 1), (5, 1, 2, None, 1), (3, 2, 4, None, 1), (1, 1, 1, (32, 0x50), 1), (1, 1, 1, (34, 0x53), 1),
+                                         (1, 1, 1, (36, 0x58), 1), (1, 1, 1, (38, 3), 1), (1, 1, 1, (40, 1), 1), (1, 1, 1, None, 0), (1, 1, 1, None, 2)]):
+    add(j_scenario(0x132F0, i, (0x134B8, 0x132D0), args=lambda r: (OBJ,), init=query_init(n, m, k, bad, w80), name="j.132f0.record.%d" % i))
+
+NAME_P, DFLT_P = BUF + 0x500, BUF + 0x540
+for i, (ln, flag, res) in enumerate(itertools.product([(3, 4), (15, 4), (3, 48), (14, 47)], [0, 1], [0, -3 & M64, -7 & M64])):
+    add(j_scenario(0x13F60, i, (0x675A0, 0x18514, 0x1ED30, 0xCCD0, 0x1EDD0, 0x680CC), args=lambda r, f=flag: (OBJ, NAME_P, DFLT_P, 5, f),
+                   over={0x675A0: ln, 0x1ED30: (res,), 0xCCD0: (res,)}, name="j.13f60.write.%d" % i))
+
+
+# 0x47d44 past its type test, 0x43598 with each id word, 0x62ae8 with a word the callee gives.
+for i, (e, w372, w260, wait) in enumerate(itertools.product((0xD002048, 0xD002040, 0x5), (0, 0x800), (0, 0x800), (0, 1))):
+    add(j_scenario(0x47D44, i, (0x2C340, 0x47B04, 0x6B934, 0x6B99C, 0x40E0, 0x2C1EC), args=lambda r, w=wait: (OBJ, 1, 2, 3, BUF + 0x600, w), over={0x2C340: 1, 0x6B934: 0},
+                   init=lambda r, e=e, a=w372, b=w260: [(OBJ + 4, word(e)), (OBJ + 372, word(a)), (OBJ + 260, word(b))], name="j.47d44.type.%d" % i))
+for i, (code, guard, a3, a2) in enumerate(itertools.product((0xC002000, 0xD002000, 0, 0xD000000, 0xD100000, 0x1234000), (0, 1), (0, 5), (0, 5))):
+    n = 3
+    add(j_scenario(0x43598, i, (0x57620, 0x64198, 0x6B934, 0x6B99C, 0x680CC, 0x43194, 0x43044, 0x64BE8), args=lambda r, a3=a3, a2=a2: (n << 33, BUF + 0x700, a2, a3, 0x99),
+                   over={0x6B934: guard}, dev={0x9200000000000000 + (n << 33) + 4: code}, name="j.43598.id.%d" % i))
+
+
+def fills(w):
+    def f(m, a):
+        m.model.write(a[3], word(w))
+        return 0
+    return f
+
+
+for i, (w2, local) in enumerate(itertools.product((0x55, 0, 0x1FF), (3, 5))):
+    add(j_scenario(0x62AE8, i, (0x3AD4, 0x57620, 0x6B5D0, 0x68F48, 0x4E494, 0x67D4C, 0x57834, 0x4E6CC), args=lambda r: (3,), over={0x6B5D0: local, 0x4E494: fills(w2)},
+                   dev={0x9200000001C00000 + (3 << 33) + 296: 0x2000, 0x9000000034000000 + (3 << 33): 0}, name="j.62ae8.word.%d" % i))
+
+
+# ---- package k: the last routines of slice 2, SGI's bytes, with seeds as for package j. `entry` starts at a routine inside the function,
+# `nres` is how many results each callee stub gives before repeating, `stops` are callees that never return, `gp=REAL_GP` reads the PROM's tables.
+
+seeded_j(0x00400, (2, 0), (330804, 5504, 6692, 4740, 4700, 4648, 23636, 439808, 11092, 12016, 10444, 10588, 10660, 11568, 12160, 12284, 12520, 432348), stops=(432348,), budget=400000)
+seeded_j(0x01A24, (0, 6), (4740, 23636, 4980, 12420, 22024, 330804, 21392, 22372, 21508))
+seeded_j(0x0C434, (772, 46), (426188, 440628, 287432, 287384, 287336, 431740, 440732, 285740, 49900, 410200, 49844, 49872, 440220, 49284, 48912, 48596), entry=0xC540, nres=10)
+seeded_j(0x0C434, (10, 119, 4, 0, 22), (426188, 440628, 287432, 287384, 287336, 431740, 440732, 285740, 49900, 410200, 49844, 49872, 440220, 49284, 48912, 48596), entry=0xC540)
+seeded_j(0x0C434, (83,), (426188, 440628, 287432, 287384, 287336, 431740, 440732, 285740, 49900, 410200, 49844, 49872, 440220, 49284, 48912, 48596), entry=0xC540, nres=24)
+seeded_j(0x0C434, (67,), (426188, 440628, 287432, 287384, 287336, 431740, 440732, 285740, 49900, 410200, 49844, 49872, 440220, 49284, 48912, 48596), entry=0xCC88)
+seeded_j(0x0C434, (0,), (426188, 440628, 287432, 287384, 287336, 431740, 440732, 285740, 49900, 410200, 49844, 49872, 440220, 49284, 48912, 48596), entry=0xCC7C)
+seeded_j(0x0CCA0, (7, 26, 4), (75656, 91708, 440124, 91044, 61180, 439628), entry=0xCD80)
+seeded_j(0x0CCA0, (6, 4), (75656, 91708, 440124, 91044, 61180, 439628), entry=0xCED4)
+seeded_j(0x0CCA0, (57, 4, 13, 0), (75656, 91708, 440124, 91044, 61180, 439628), entry=0xCCEC)
+seeded_j(0x0CCA0, (0, 4, 20), (75656, 91708, 440124, 91044, 61180, 439628), entry=0xCE68)
+seeded_j(0x0CCA0, (0,), (75656, 91708, 440124, 91044, 61180, 439628), entry=0xCCD0)
+seeded_j(0x0D3B4, (118,), (62184, 423412, 53800), nres=10)
+seeded_j(0x0D3B4, (36, 1, 61), (62184, 423412, 53800))
+seeded_j(0x0DED0, (1122, 1045, 971), (55224, 55112, 55040, 392944, 392600, 440124), nres=10, budget=100000)
+seeded_j(0x0DED0, (0, 1045), (55224, 55112, 55040, 392944, 392600, 440124), budget=100000)
+seeded_j(0x0F308, (3,), (410008, 61208, 427812, 167172, 62184, 392944, 392600, 61792))
+seeded_j(0x12938, (108, 62, 1, 13, 47), (75944, 76020, 77596))
+seeded_j(0x13AC0, (20, 45, 2), (81292, 247716, 250508, 209772, 100056, 99836, 99672, 426188, 439760), entry=0x13C10)
+seeded_j(0x13AC0, (43, 48), (81292, 247716, 250508, 209772, 100056, 99836, 99672, 426188, 439760))
+seeded_j(0x1CFAC, (204, 97, 172, 0, 47), (439760, 322808, 15060, 328636, 428960, 409844, 409112, 327848, 328408))
+seeded_j(0x24CC8, (810, 595), (410008, 409844, 409208, 408888, 409112, 408356, 60936), nres=10)
+seeded_j(0x24CC8, (2, 9, 0, 19), (410008, 409844, 409208, 408888, 409112, 408356, 60936))
+seeded_j(0x28D04, (11, 1, 7, 0, 3), (410008, 409844, 409208, 408888, 409112, 408356, 426188, 428388, 14880, 362404, 250508, 168020))
+seeded_j(0x28D04, (3, 92), (410008, 409844, 409208, 408888, 409112, 408356, 426188, 428388, 14880, 362404, 250508, 168020), entry=0x28EC8)
+seeded_j(0x28D04, (92, 3), (410008, 409844, 409208, 408888, 409112, 408356, 426188, 428388, 14880, 362404, 250508, 168020), entry=0x28F9C)
+seeded_j(0x28D04, (3, 92), (410008, 409844, 409208, 408888, 409112, 408356, 426188, 428388, 14880, 362404, 250508, 168020), entry=0x28E14)
+seeded_j(0x29548, (0,), (413512, 26148, 25816, 26280, 423368, 404880, 25564, 439600))
+seeded_j(0x2A3D8, (720,), (174956, 172888, 172780, 172844), nres=24)
+seeded_j(0x2A3D8, (921, 10, 65, 138, 393), (174956, 172888, 172780, 172844))
+seeded_j(0x2A3D8, (444,), (174956, 172888, 172780, 172844), nres=10)
+seeded_j(0x2AB98, (14, 17, 21, 2, 1), (423328, 174596, 173876, 423368, 423128, 173500, 173628), gp=REAL_GP)
+seeded_j(0x2AB98, (10,), (423328, 174596, 173876, 423368, 423128, 173500, 173628))
+seeded_j(0x2B0D4, (1185, 451, 957), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 286588, 285968, 410200, 285740, 176276, 285408, 176096, 176004, 440220, 284196, 175996, 176064, 175840, 285496), nres=24)
+seeded_j(0x2B0D4, (1024, 795), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 286588, 285968, 410200, 285740, 176276, 285408, 176096, 176004, 440220, 284196, 175996, 176064, 175840, 285496), nres=10)
+seeded_j(0x2B0D4, (0, 890, 976, 26, 3, 65, 33), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 286588, 285968, 410200, 285740, 176276, 285408, 176096, 176004, 440220, 284196, 175996, 176064, 175840, 285496))
+seeded_j(0x2B9FC, (1078,), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 286588, 285968, 285740, 410200), nres=24)
+seeded_j(0x2B9FC, (872, 0, 9, 280, 166, 49, 57, 162), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 286588, 285968, 285740, 410200))
+seeded_j(0x2D18C, (100, 72, 13), (439760, 432108, 426188))
+seeded_j(0x2D524, (121, 29), (439760, 199116, 15060, 199884, 426188), nres=10)
+seeded_j(0x2D524, (2,), (439760, 199116, 15060, 199884, 426188))
+seeded_j(0x2D8CC, (2, 0, 56), (184284, 232360, 417976, 250508, 440628, 426188, 440732), entry=0x2D98C)
+seeded_j(0x2D8CC, (33, 0), (184284, 232360, 417976, 250508, 440628, 426188, 440732), entry=0x2D928)
+seeded_j(0x2D8CC, (13, 4), (184284, 232360, 417976, 250508, 440628, 426188, 440732))
+seeded_j(0x309CC, (0, 65, 56), (439628, 440124, 426188))
+seeded_j(0x3336C, (138,), (79644, 126444, 126416, 426188, 439600, 79436, 79064, 209296, 439760), nres=10)
+seeded_j(0x3336C, (3, 172, 11, 152, 0), (79644, 126444, 126416, 426188, 439600, 79436, 79064, 209296, 439760))
+seeded_j(0x4223C, (9,), (290080, 294212, 426188, 181148, 290252, 293636))
+seeded_j(0x4247C, (595,), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 294212, 439760, 428960, 410200), nres=10)
+seeded_j(0x4247C, (516, 405, 2, 13, 0), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 294212, 439760, 428960, 410200))
+seeded_j(0x43194, (123, 18), (314008, 313876, 426188, 302016, 405480, 300192, 283192, 439760, 428960, 271484, 426936, 322808, 322688, 301956, 270908, 313392, 294212))
+seeded_j(0x45D10, (31, 342, 0, 4, 186), (285740, 426188, 431740))
+seeded_j(0x45F7C, (63, 242, 0, 6, 9, 21), (285740, 426188, 431740))
+seeded_j(0x4662C, (39, 1, 2), (180440, 178684, 313876, 426188, 176340, 439760))
+seeded_j(0x4BB40, (30, 2), (309940, 309852, 316956, 426188, 313372, 318532))
+seeded_j(0x4BE6C, (140, 0, 19, 11, 45), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 64076, 94824, 340488, 64056, 410200))
+seeded_j(0x4C5E4, (169,), (340488, 312384, 310892, 432108, 423192, 426188, 310764, 310740, 310080, 425292, 310708, 322096, 310576, 315916), nres=10)
+seeded_j(0x4C5E4, (0,), (340488, 312384, 310892, 432108, 423192, 426188, 310764, 310740, 310080, 425292, 310708, 322096, 310576, 315916))
+seeded_j(0x4CA98, (71, 0, 43), (440628, 426188, 287432, 287384, 287336, 431740, 440732, 270724, 440220, 439600, 410200))
+seeded_j(0x4D65C, (214,), (15060, 427812, 439760, 429896, 423412, 425292, 324588, 428960, 322808, 322688, 316652, 426188, 316884), nres=10)
+seeded_j(0x4D65C, (4, 1, 42, 6), (15060, 427812, 439760, 429896, 423412, 425292, 324588, 428960, 322808, 322688, 316652, 426188, 316884))
+seeded_j(0x4D65C, (237,), (15060, 427812, 439760, 429896, 423412, 425292, 324588, 428960, 322808, 322688, 316652, 426188, 316884), nres=24)
+seeded_j(0x4DCD8, (1, 358, 175), (340488, 316956, 426188, 317020, 324588, 440124, 425292))
+seeded_j(0x4E494, (110,), (428960, 409844, 410008, 409208, 408888, 409112, 408356), nres=10)
+seeded_j(0x4E494, (50, 2, 0, 86), (428960, 409844, 410008, 409208, 408888, 409112, 408356))
+seeded_j(0x4FD80, (85, 103, 147, 47, 0, 15), (428960, 432108, 426936, 409844, 409112, 327848, 120068, 328408, 119928))
+seeded_j(0x4FD80, (68,), (428960, 432108, 426936, 409844, 409112, 327848, 120068, 328408, 119928), nres=10)
+seeded_j(0x500A8, (51, 20, 9, 0), (410008, 118380, 118140, 117984, 117804, 117664, 412648, 426188, 117204))
+seeded_j(0x503D8, (181, 5, 8, 56, 64, 0), (423368, 423328, 117028, 426188, 116800, 273968, 116664, 423128))
+seeded_j(0x55BB0, (246, 369, 64, 70, 75), (349908, 349432, 349084))
+seeded_j(0x55BB0, (78,), (349908, 349432, 349084), nres=24)
+seeded_j(0x56260, (29, 395, 113), (350724,))
+seeded_j(0x568F4, (76, 257), (439760, 199116, 198132, 15060, 199884), nres=24)
+seeded_j(0x568F4, (264, 322, 9, 21, 7), (439760, 199116, 198132, 15060, 199884))
+seeded_j(0x568F4, (169, 230), (439760, 199116, 198132, 15060, 199884), nres=10)
+seeded_j(0x56E98, (145, 19, 22, 2), (356832, 352864, 354548, 351152, 426188, 431740, 351028))
+seeded_j(0x56E98, (103, 40), (356832, 352864, 354548, 351152, 426188, 431740, 351028), nres=10)
+seeded_j(0x62418, (88, 64, 29), (423368, 423328, 210572, 210328, 209772, 209192, 392600, 209296, 426188))
+seeded_j(0x63E78, (219, 20, 17, 19, 346), (412648, 423328, 423368))
+seeded_j(0x64300, (57, 151, 42, 56, 0, 23, 30, 9, 59), (419824, 423368, 432108, 423192, 423412, 413584, 340512, 423328, 356964, 413960))
+seeded_j(0x6587C, (139, 0), (423328, 14880, 356964, 356832, 355992, 426188, 355884, 355732))
+seeded_j(0x6587C, (554, 52), (423328, 14880, 356964, 356832, 355992, 426188, 355884, 355732), nres=24)
+seeded_j(0x6587C, (19,), (423328, 14880, 356964, 356832, 355992, 426188, 355884, 355732), nres=10)
+seeded_j(0x65BBC, (14, 1, 26, 4, 9, 15, 0, 3), (403620, 403480, 403468, 439600, 403280, 431912, 431740, 403040, 410200, 426188))
+seeded_j(0x660B8, (341,), (439628, 186572, 186524, 440220, 432108, 426188, 185636, 184716, 184636, 425292, 184388), nres=24)
+seeded_j(0x660B8, (31, 311, 153), (439628, 186572, 186524, 440220, 432108, 426188, 185636, 184716, 184636, 425292, 184388))
+seeded_j(0x66B08, (13, 0, 5), (440628, 426188, 440732, 312804, 312512, 314008, 313876, 313392, 313372))
+seeded_j(0x66D8C, (34,), (439760, 410008, 405480, 405320, 14880, 423368, 423328, 432108, 423192, 423412, 413584, 15060, 404644, 16608, 426188, 427812, 404880, 431912, 410368), nres=10)
+seeded_j(0x66D8C, (13, 163, 0, 5), (439760, 410008, 405480, 405320, 14880, 423368, 423328, 432108, 423192, 423412, 413584, 15060, 404644, 16608, 426188, 427812, 404880, 431912, 410368))
+seeded_j(0x671EC, (470, 0, 11), (15060, 323232, 323168, 404200, 16608, 360984, 426188, 357716, 322808, 322688, 322468, 322300, 322236, 322208, 322124, 322096, 321708, 321656, 322384))
+seeded_j(0x6813C, (36, 0, 9, 64), (432060, 14880, 14868, 15060, 439760, 429896, 428388, 439628, 276272, 429924, 276420, 420216, 15012, 439600, 276336, 14976))
+seeded_j(0x68FE0, (9, 3, 1, 7), (280000, 439600, 392972, 392944, 392600))
+seeded_j(0x698DC, (56, 78, 2, 4, 76, 75), (439628, 439760, 432108, 432060, 440124, 16608, 430644, 440220, 430048, 429924, 15048, 15060, 429896, 429616, 428960, 428524, 428388, 14880, 427908, 427812, 426928, 14868, 426300, 14904, 426188, 425416, 425292, 425256, 425016, 14916, 440464, 424820, 424376, 424040, 423896, 423624, 421260, 420616, 420452, 420216, 419824, 15424, 431912, 431740, 417976, 417556, 426936, 439600, 416700, 415868, 415192, 414840, 414212, 23776, 413960, 413512, 423412, 413584, 413432, 412648, 10992, 412064, 410368, 410296, 12284, 16668, 431160, 424848, 420016, 419856, 429344, 428760, 22024, 421180, 423520, 423368, 423328, 423192, 423128, 422380, 410200, 415788, 415344, 411676, 411592), budget=200000)
+seeded_j(0x698DC, (216, 145, 112), (439628, 439760, 432108, 432060, 440124, 16608, 430644, 440220, 430048, 429924, 15048, 15060, 429896, 429616, 428960, 428524, 428388, 14880, 427908, 427812, 426928, 14868, 426300, 14904, 426188, 425416, 425292, 425256, 425016, 14916, 440464, 424820, 424376, 424040, 423896, 423624, 421260, 420616, 420452, 420216, 419824, 15424, 431912, 431740, 417976, 417556, 426936, 439600, 416700, 415868, 415192, 414840, 414212, 23776, 413960, 413512, 423412, 413584, 413432, 412648, 10992, 412064, 410368, 410296, 12284, 16668, 431160, 424848, 420016, 419856, 429344, 428760, 22024, 421180, 423520, 423368, 423328, 423192, 423128, 422380, 410200, 415788, 415344, 411676, 411592), nres=10, budget=200000)
+
+
+# 0x69234 needs the node block's words 0x40 and 0x48 nonzero and its claim word to read 36 before it goes on; the cpu parity picks which word that is.
+LOC = 0x9200000001000000
+for i, (cpu, z, claim, poll) in enumerate(itertools.product((0, 1), (1, 0), (36, 5), ([0, 0, 36], 0))):
+    if claim != 36 and poll == [0, 0, 36]:
+        continue
+    add(j_scenario(0x69234, i, (0x6B54C, 0x6B530, 0x69438, 0x641D4, 0x641B8, 0x6B79C), over={0x6B530: cpu}, budget=2000000 if poll == 0 else 300000,
+                   dev={LOC + 0x40: z, LOC + 0x48: 1, LOC + 0x108: claim, LOC + 0x110: claim if poll == 0 else poll}, name="j.69234.claim.%d" % i))
+
+# The reset slot jumps to the reset handler, which is a stub here.
+seeded_j(0x0, (0,), (0x400,))
+
+
+# 0x29548 is a formatter: the output routine, its argument, the format string and the values; its conversion table and text base are pointers
+# in the global pointer table (their values are addresses, not SGI's data).
+FMTS = (b"abc", b"%d", b"%5d|%-5d|%05d", b"%x %X %o %u", b"%c%c", b"%s|%10s|%-10s|%.3s", b"%lx %ld %lld %hd %Lx", b"%#x %#o %+d % d",
+        b"%*d %-*d %.*s", b"%%", b"%p", b"%e %5.2f", b"%z", b"%08lx", b"%-8d|", b"%l", b"%", b"%2$d %hhx %lu %ho")
+for i, (fmt, vals) in enumerate(itertools.product(FMTS, ((42, M64 - 6, BUF + 0x600, 0x12345678, 5), (0, 0xFFFFFFFF, 0, M64, 100000)))):
+    add(j_scenario(0x29548, i, (0x64F48, 0x6624, 0x64D8, 0x66A8, 0x675C8, 0x62D90, 0x63DC, 0x6B530),
+                   args=lambda r, f=fmt, v=vals: (PTR, 0x77, BUF + 0x500) + v, over={0x300000: 0},
+                   init=lambda r, f=fmt: [(GP - 31504, dword(0xC00000001FC6CAF8)), (GP - 31512, dword(0xC00000001FC6EFA8)), (BUF + 0x500, f + b"\0"), (BUF + 0x600, b"hello world\0")],
+                   name="j.29548.fmt.%d" % i))
+
+
+# ---- package m: the 11 routines slice 3 adds (the PROM's copy of itself to RAM and its checks). SGI's bytes, so a scenario shows that the stock
+# run reaches the code. 0x4980 locks cache lines and reads tags back: the model has no cache, so its tag checks fail and only the early paths run.
+
+seeded_j(0x0392C, (1,), (0x4980,))
+seeded_j(0x05910, (0,), (0x4980,))
+seeded_j(0x059D0, (3, 19), (0x4980,))
+seeded_j(0x2F744, (1, 9, 0), (0x392C,))
+seeded_j(0x54F34, (31, 12), (0x697EC, 0x56E2C, 0x57264, 0x675A0, 0x54E2C, 0x69728, 0x64300, 0x64F90, 0x675F4, 0x65108))
+seeded_j(0x65108, (27, 3, 7), (0x3336C, 0x186D8, 0x185FC, 0x680CC, 0x13EB0, 0x33190))
+seeded_j(0x65204, (1, 5, 7, 0), (0x6B5D0, 0x67D4C, 0x5910, 0x59D0, 0x2F744, 0x680CC, 0x6967C))
+seeded_j(0x65478, (4, 0, 24), (0x697EC, 0x675A0, 0x64300))
+seeded_j(0x655D8, (1,), (0x54F34, 0x57264, 0x54EBC))
+
+# 0x4980: the lock state in $f6 and $f7 picks the path; the callers pass the end of their own code.
+CODE = 0xC00000001FC00000
+for i, (end, f6, f7) in enumerate(((0x39A8, 0, 0), (0x39A8, 0x40, 0), (0x39A8, 0, "ra"), (0x59C4, 0, 0), (0x5B2C, 0, 0), (0x5B2C, 0x40, 0))):
+    s = j_scenario(0x4980, i, (), args=lambda r, e=end: (CODE + e,) + (0,) * 7, name="m.4980.lock.%d" % i)
+    s.regs.update({"f6": f6, "f7": SENTINEL if f7 == "ra" else f7})
+    add(s)
+
+# 0x4e8c is data but for the jump through a6 at 0x4f10, which the lock routine runs out of the cache and which returns to its link.
+add(j_scenario(0x4E8C, 0, (), entry=0x4F10, args=lambda r: (0,) * 6 + (SENTINEL, 0), name="m.4e8c.jump"))
+
+# The copy and compare routines on sizes and positions the seeds do not pick: a length that is not a multiple of 64, and a difference in each doubleword of a pass.
+SRC, DST = BUF + 0x800, BUF + 0x1000
+data = bytes((i * 37 + 11) & 0xFF for i in range(256))
+for i, n in enumerate((0, 1, 63, 64, 65, 128)):
+    add(j_scenario(0x5910, i, (0x4980,), args=lambda r, n=n: (SRC, DST, n), init=lambda r: [(SRC, data), (DST, bytes(256))], name="m.5910.len.%d" % i))
+for i, (n, at) in enumerate(itertools.product((64, 100), (None, 0, 8, 16, 24, 32, 40, 48, 56))):
+    cmp_data = data if at is None else data[:at] + bytes([data[at] ^ 0x10]) + data[at + 1:]
+    add(j_scenario(0x59D0, i, (0x4980,), args=lambda r, n=n: (SRC, DST, n, BUF + 0x200), init=lambda r, d=cmp_data: [(SRC, data), (DST, d)], name="m.59d0.diff.%d" % i))
+
+# The byte sum on every alignment and on lengths around the 1,024-byte block (0x392c is a stub returning the seeded lane sums).
+for i, (off, n) in enumerate(itertools.product((0, 1, 7), (0, 1, 9, 1023, 1024, 1025, 2100))):
+    add(j_scenario(0x2F744, i, (0x392C,), args=lambda r, o=off, n=n: (SRC + o, n), init=lambda r: [(SRC, bytes((i * 29 + 5) & 0xFF for i in range(2200)))], name="m.2f744.len.%d" % i))

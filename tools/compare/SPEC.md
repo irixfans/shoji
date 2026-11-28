@@ -98,7 +98,7 @@ vCPU's slice at an arbitrary instruction; the two processors then reach the PROM
 one image are byte-identical and `diff` is a pass-or-fail check between two runs of one image. Without it two captures differ from
 the first cache sweep on. The 17-function hybrid is request-identical to stock in slice 1 (475,356 requests, 16 console bytes) since the rebuilt
 functions retire SGI's instruction counts: QEMU cuts a processor's slice by the count, so a rebuilt function two instructions shorter moved the first cache run (prom notebook, 2026-11-26).
-This machine's cache-resident stack is the `promdata-filter` device, which is not a RAM device, so its stores are in the requests and `--ram` finds no records.
+This machine's cache-resident stack is the `promdata-filter` device, which is not a RAM device, so its stores are in the requests. `--ram` records the stores into RAM proper, which from slice 3 on are the PROM's copy of itself to `0x1a00000` (184,600 stores in 172,798 folded records); compare them with `--whole-run`, with the Rust functions' copies declared in `ip35/prom/divergences.d/s3.txt`.
 The profile's state files are the flash, the NVRAM and its clock; `files --mask nvram0-clock.raw:8-9 --mask nvram0.raw:32761-32762` ignores the
 clock bytes the host's quit time moves.
 
@@ -116,9 +116,17 @@ byte, which `files --mask nvram.bin:0-14` ignores. Differences the profile adds 
 - **RAM stores** come from the `io` records in the RAM ranges, so `ramfn`, `ramown` and the other stack rules reach them too. A block of up to eight store records that repeats
   back to back is one copy (`fold_repeats`): a poll loop that calls a delay routine makes its frame stores once a pass, and how many passes it runs depends on how early or late
   the build is. Both builds are folded alike; what is hidden is how often a loop ran, not what it stored.
+- **Console waits.** The console's transmit wait loops in passes (a strap read, a delay read, three status reads) that end on the console status register `0x1fbd9833`, and iris's `ci_clock` makes
+  how many it runs follow the instruction count, so a rebuilt routine that retires a few instructions fewer runs one pass more. A pass is the reads up to and including a run of status reads;
+  equal passes in a row are one (the origin200 rule), and the status run keeps only its last value, because the first depends on where in the pass the device turned ready. A wait compares by
+  its distinct passes and the value that ended it. The passes' stores repeat with them, so the Indy's RAM stores fold repeated blocks of up to 64 records, not 8 (`INDY_FOLD_LONGEST`).
 - **Values that follow the instruction count** (CP0 Count and Random saved into a block) are named by `ramfn LO HI reason` ranges of one store each in the divergence list.
   iris's trace (`d8231dfc0` and later) also records CP0 reads, which compare as requests with their value; `cp0val LO HI reason` names the flash offsets of an `mfc0` whose value
   is not compared (the read, its register and its place still are).
+- **A slice with no console text to stop on** (the Octane's slice 3, whose stock run goes to a graphical screen) is captured past its end and cut by `promtrace.py --stop-block PA`, which ends every
+  trace it reads before the first run of the block at physical address `PA` (a `dev tb` record).
+- **Polls whose pass count follows the instruction count** (a graphics board's status registers) are named by `pollgroup LO HI reason` physical ranges: reads in a range with nothing else
+  between them are one request, keyed by the registers read. `ramabs LO HI reason` is `ramfn` for code the PROM copied to RAM, by absolute address.
 
 ## Not covered
 

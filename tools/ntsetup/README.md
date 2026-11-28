@@ -12,9 +12,10 @@ The answer file and `txtsetup.oem` are per machine:
 
 | Machine | Directory | OEM disk | Display | Keyboard |
 |---|---|---|---|---|
-| Origin 200, Origin 2000 | `origint/setup` | `origint.dll` (HAL) | QEMU's VGA card, stock `vga.sys` | `ioc3kbd.sys` as `i8042prt.sys` |
-| O2 | `windo2/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `crime.sys` as `jazzg364.sys` (with the CD's `framebuf.dll`, which draws into the shadow `crime.sys` maps for it) | `macekbd.sys` as `i8042prt.sys` |
-| Indy | `windy/setup` | `windy.dll`, `wd33c93.sys` | `newport.sys` as `jazzg364.sys` | stock `i8042prt.sys` |
+| Origin 200, Origin 2000 | `ip27/setup` | `origint.dll` (HAL) | QEMU's VGA card, stock `vga.sys` | `ioc3kbd.sys` as `i8042prt.sys` |
+| Origin 2000, two nodes | `ip27/setup-mp` | the same HAL under the computer id `SGI_IP27_MP` | the same | the same |
+| O2 | `ip32/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `crime.sys` as `jazzg364.sys` (with the CD's `framebuf.dll`, which draws into the shadow `crime.sys` maps for it) | `macekbd.sys` as `i8042prt.sys` |
+| Indy | `ip22/setup` | `windy.dll`, `wd33c93.sys` | `newport.sys` as `jazzg364.sys` | stock `i8042prt.sys` |
 
 Why the CD carries a driver under a stock name: `setupldr` picks the display from the tree's display controller by `[Map.Display]` and, when
 the identifier is not there, always asks the user (a menu, not answered by `winnt.sif`). Its "Other" entry reads `txtsetup.oem` from a floppy, so an
@@ -24,5 +25,7 @@ has chosen. The stage therefore names a display node `G364` (or `S3` where a VGA
 next to it. Likewise text-mode Setup loads `i8042prt.sys` from the CD whatever the machine has, so the CD copy carries our keyboard driver under that name
 and the tree names the keyboard `PCAT_ENHANCED` and the mouse `PS2 MOUSE`. [The Setup fixes notebook entry](../../docs/notebooks/shared.md) has the evidence.
 
-The checks that run it are `origin200-setup`, `origin2000-setup` and `o2-setup` in [`tools/bootcheck`](../bootcheck/README.md).
+Setup installs `NTKRNLMP.EXE` as `ntoskrnl.exe` when the OEM computer id ends in `_mp` (`SGI_IP27_MP` in `ip27/setup-mp`; the id without the suffix gets the uniprocessor kernel).
+
+The checks that run it are `origin200-setup`, `origin2000-setup`, `origin2000-mp2-setup` and `o2-setup` in [`tools/bootcheck`](../bootcheck/README.md).
 The research behind each answer-file key is in [setup-unattended-probe](../../docs/research/setup-unattended-probe.md).

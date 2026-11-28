@@ -76,11 +76,15 @@ INDY_RT_COUNTER = 0x1FA01004
 INDY_UART_TX_PA = 0x1FBD9837
 INDY_WAIT_SLACK = 16
 INDY_CODE_END = 0x4A8A0     # where the PROM's code ends and its strings and tables begin
+# The console's status register is polled in passes of its own (strap read, delay read, status reads) that end on it,
+# not on the counter, and a build ahead or behind by a few instructions runs one more or one fewer.
+INDY_PASS_END = (0x1FBD9833,)
+INDY_FOLD_LONGEST = 64      # a console poll pass makes about 40 stores
 INDY_FLASH = (0x1FC00000, 0x1FC80000)
 INDY_RAM = [(0, 0x1F000000), (0x20000000, 0x30000000)]
 INDY_STATE = ("nvram.bin", "nveeprom.bin")
 IP30_STATE = ("node0-flash.raw", "nvram0.raw", "nvram0-clock.raw")
-PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": (), "flash": None, "ram": ()}
+PROFILE = {"group": False, "passes": False, "rt": None, "slack": 0, "free": (), "flash": None, "ram": (), "pass_end": (), "fold": 8}
 RT_VALUE = -1       # stands for a stored copy of the real-time counter's last value
 CODE_ALIASES = (0xC00000001FC00000, 0xFFFFFFFFBFC00000, 0xFFFFFFFF9FC00000)
 OVERFLOW = []       # (lo, hi, function offset) of functions that sit in the flash tail (--ovf-map)
@@ -150,7 +154,7 @@ def set_profile(name):
         UART_TX_PA = INDY_UART_TX_PA
         TIME_REGS = INDY_TIME
         PROFILE.update(group=True, passes=True, rt=INDY_RT_COUNTER, slack=INDY_WAIT_SLACK, free=(),
-                       flash=INDY_FLASH, ram=INDY_RAM)
+                       flash=INDY_FLASH, ram=INDY_RAM, pass_end=INDY_PASS_END, fold=INDY_FOLD_LONGEST)
         CODE_END = INDY_CODE_END
         FLASH_SIZE = 0x80000
         STATE_FILES[:] = INDY_STATE
@@ -213,6 +217,7 @@ def by_address(rec):
 
 
 LE_WRITES = []      # (physical address, bits) from `lewrite` lines of the divergence list
+STOP_BLOCK = []     # [physical address]: a trace ends before the first run of the block there (--stop-block)
 
 
 def raw(path, little=False):
@@ -228,6 +233,8 @@ def raw(path, little=False):
             except json.JSONDecodeError:
                 return      # a run cut short ends in a partial line
             if rec.get("k") == "end":
+                return
+            if STOP_BLOCK and rec.get("k") == "tb" and num(rec["pa"]) == STOP_BLOCK[0]:
                 return
             if rec.get("k") == "rep":
                 # A poll's repeated passes: the plugin swallowed all but the last, which stands for them
@@ -436,31 +443,47 @@ def is_counter_read(r):
 
 def fold_passes(reqs):
     """A pass is the reads since the last counter read or non-read request, with the counter read that ends it,
-    keyed by registers and values. fold_polls folds equal passes in a row, whatever their count. A lone
-    counter read stays a timed wait."""
+    keyed by registers and values. A pass also ends on a run of reads of a `pass_end` register (the Indy's console
+    status), which is part of the pass and keeps its last value. fold_polls folds equal passes in a row, whatever their
+    count. A lone counter read stays a timed wait."""
     free = PROFILE["free"]
+    ends = PROFILE["pass_end"]
     buf = []
 
     def blind(x):
         return x.key[3] in free or x.data
 
-    def flush():
-        out = list(buf)
+    def seen(x):
+        """What a pass keeps of a read: nothing for a blind one, the last value of a pass_end run (the first depends on
+        when in the pass the device turned ready), both ends otherwise."""
+        if blind(x):
+            return ()
+        return (x.read,) if x.key[3] in ends else (x.first, x.read)
+
+    def emit():
+        reads = tuple((x.key[1:], seen(x)) for x in buf)
+        text = "io r pass " + " ".join("%#x=%s" % (x.key[3], "/".join("%#x" % v for v in seen(x)) or "-") for x in buf)
+        out = Req(("r", "pass", reads), text, buf[0].pc, buf[0].n, None, None)
         buf.clear()
         return out
+
+    def flush():
+        if buf and buf[-1].key[3] in ends:
+            yield emit()
+        out = list(buf)
+        buf.clear()
+        yield from out
 
     for r in reqs:
         if is_plain_read(r):
             if buf and buf[-1].key == r.key:    # the plugin splits a long run of one register's reads
                 buf[-1] = buf[-1]._replace(read=r.read, count=buf[-1].count + r.count)
-            else:
-                buf.append(r)
+                continue
+            if buf and buf[-1].key[3] in ends:
+                yield emit()
+            buf.append(r)
         elif is_counter_read(r) and buf:
-            reads = tuple((x.key[1:], () if blind(x) else (x.first, x.read)) for x in buf)
-            text = "io r pass " + " ".join("%#x=%s" % (x.key[3], "-" if blind(x) else "%#x/%#x" % (x.first, x.read))
-                                         for x in buf)
-            yield Req(("r", "pass", reads), text, buf[0].pc, buf[0].n, None, None)
-            buf.clear()
+            yield emit()
         else:
             yield from flush()
             yield r
@@ -485,6 +508,41 @@ def fold_polls(reqs):
         prev = r
     if prev is not None:
         yield prev
+
+
+POLL_GROUPS = []    # (lo, hi) physical ranges from `pollgroup` lines of the divergence list
+
+
+def load_pollgroups(path):
+    """`pollgroup LO HI REASON...` lines: physical ranges whose status polls run as many passes as the instruction count
+    gives; reads there with nothing between them are one request (group_polls)."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "pollgroup":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def group_polls(reqs):
+    """A run of plain reads inside a `pollgroup` range is one request: the registers it read, in any order and number."""
+    run = []
+
+    def merged():
+        pas = frozenset((r.key[1], r.key[3]) for r in run)
+        text = "io r poll-group " + " ".join("%#x" % pa for _, pa in sorted(pas, key=lambda x: x[1]))
+        return Req(("r", "poll-group", pas), text, run[0].pc, run[0].n, None, None)
+
+    for r in reqs:
+        if POLL_GROUPS and is_plain_read(r) and any(lo <= r.key[3] < hi for lo, hi in POLL_GROUPS):
+            run.append(r)
+            continue
+        if run:
+            yield merged()
+            run = []
+        yield r
+    if run:
+        yield merged()
 
 
 def same(stock, ours):
@@ -544,7 +602,7 @@ def fold_repeats(items, longest=8):
 FIRMWARE = (0x81000000, 0x82000000)
 
 
-def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=(), own=None, overflow=()):
+def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=(), own=None, overflow=(), skip_abs=()):
     """RAM stores from reset up to the first block outside `window`, with
     `until_firmware` up to the first block of the firmware, or with `whole_run`
     to the end. `own` (an OwnFrame) applies the stack rules; `overflow` maps code in the flash tail to the
@@ -557,6 +615,8 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, sk
         if rec["k"] == "ram" or PROFILE["ram"] and rec["k"] == "io" and is_ram_io(rec):
             off = flash_offset(num(rec["pc"])) if skip_pcs else None
             if off is not None and any(lo <= named_offset(off, overflow) < hi for lo, hi in skip_pcs):
+                continue
+            if skip_abs and any(lo <= num(rec["pc"]) < hi for lo, hi in skip_abs):
                 continue
             hit = own(num(rec["pc"]), num(rec["pa"])) if own else None
             if hit == DROP:
@@ -575,9 +635,11 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, sk
             yield rec["w"], NO_ADDRESS if hit == NO_ADDRESS else num(rec["pa"]), RT_VALUE if v and v == last_rt else code_token(v)
 
 
-def console(records):
+def console(records, skip=()):
+    """The bytes written to the console UART, less those from code in the `skipours` ranges."""
     return bytes(num(r["v"]) & 0xFF for r in records
-                 if r["k"] == "io" and r["d"] == "w" and r["w"] == 1 and num(r["pa"]) == UART_TX_PA)
+                 if r["k"] == "io" and r["d"] == "w" and r["w"] == 1 and num(r["pa"]) == UART_TX_PA
+                 and not any(lo <= num(r.get("pc", 0)) & 0xFFFFFFFF < hi for lo, hi in skip))
 
 
 def load_conmask(path):
@@ -634,6 +696,16 @@ def load_ramfn(path):
     for line in pathlib.Path(path).read_text().splitlines():
         f = line.split("#")[0].split(None, 3)
         if f and f[0] == "ramfn":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def load_ramabs(path):
+    """`ramabs LO HI REASON...` lines: `ramfn` for code the PROM copied to RAM, by absolute address."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "ramabs":
             out.append((int(f[1], 0), int(f[2], 0)))
     return out
 
@@ -778,8 +850,8 @@ def load_skips(path):
 
 
 def load_skips_ours(path):
-    """`skipours LO HI REASON`: code addresses whose requests are dropped from our trace, for code the
-    stock image does not have (the unpacker of a packed image)."""
+    """`skipours LO HI REASON`: code addresses whose requests, and console bytes, are dropped from our trace,
+    for code the stock image does not have (the unpacker of a packed image)."""
     out = []
     for line in pathlib.Path(path).read_text().splitlines():
         f = line.split("#")[0].split(None, 3)
@@ -902,9 +974,10 @@ def cmd_diff(args):
     rules = load_reqval(args.allow) if args.allow else []
     cp0val = load_cp0val(args.allow) if args.allow else []
     heap = load_heap(args.allow) if args.allow else ([], set())
-    a = fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val)), skips))))
+    POLL_GROUPS[:] = load_pollgroups(args.allow) if args.allow else []
+    a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val)), skips)))))
     ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
-    b = fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)), ours_skips))))
+    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)), ours_skips)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     if getattr(args, "resync", False):
@@ -947,6 +1020,7 @@ def cmd_diff(args):
     if args.ram:
         allow = load_allow(args.allow, args.whole_run) if args.allow else []
         skip_pcs = load_ramfn(args.allow) if args.allow else []
+        skip_abs = load_ramabs(args.allow) if args.allow else []
         ovf = OVERFLOW if args.ovf_map else ()
         own = (own_frame(args.allow, getattr(args, "stock_image", None)),
                own_frame(args.allow, getattr(args, "ours_image", None), ovf))
@@ -954,9 +1028,9 @@ def cmd_diff(args):
             le = getattr(args, "stock_le", False) if path == args.stock else getattr(args, "ours_le", False)
             every = list(ram_stores(drop_skipped(raw(path, le), skips) if path == args.stock else raw(path, le),
                                     until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
-                                    own=own, overflow=overflow))
+                                    own=own, overflow=overflow, skip_abs=skip_abs))
             kept = list(fold_stores(drop_allowed(every, allow)))
-            return len(every), fold_repeats(kept) if PROFILE["ram"] else kept
+            return len(every), fold_repeats(kept, PROFILE["fold"]) if PROFILE["ram"] else kept
         na, ka = kept(args.stock, own[0], ())
         nb, kb = kept(args.ours, own[1], ovf)
         left = "".join(f"\n  {k} {own[0].counts[k]} stock and {own[1].counts[k]} ours stores" for k in own[0].counts) if own[0] else ""
@@ -971,7 +1045,8 @@ def cmd_diff(args):
             for r in kb[max(0, i - 2):i + 3]:
                 print("  ours ", fmt_run(r))
             status = 1
-    ca, cb = console(raw(args.stock, getattr(args, "stock_le", False))), console(raw(args.ours, getattr(args, "ours_le", False)))
+    ca = console(raw(args.stock, getattr(args, "stock_le", False)))
+    cb = console(raw(args.ours, getattr(args, "ours_le", False)), load_skips_ours(args.allow) if args.allow else ())
     conmask = load_conmask(args.allow) if args.allow else []
     ma, mb = mask_console(ca, conmask), mask_console(cb, conmask)
     if ma == mb:
@@ -1125,6 +1200,8 @@ def main():
                    "compares as the function it stands for")
     p.add_argument("--code-window", metavar="BASE[,BASE...]:SIZE", help="origin200: the code is a program loaded to RAM (the base I/O PROM) "
                    "that runs at each BASE, SIZE bytes, in place of the PROM's flash aliases, and --functions lists offsets from BASE")
+    p.add_argument("--stop-block", metavar="PA", help="end every trace read before the first run of the block at this physical address "
+                   "(a slice whose stock run prints nothing to stop on; needs a dev tb trace)")
     p.add_argument("--machine", default="o2", choices=("o2", "octane", "origin200", "origin300", "indy", "indigo2"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1184,6 +1261,8 @@ def main():
     s.set_defaults(fn=cmd_refs)
     args = p.parse_args()
     set_profile(args.machine)
+    if args.stop_block:
+        STOP_BLOCK[:] = [int(args.stop_block, 0)]
     if args.code_window:
         bases, _, size = args.code_window.rpartition(":")
         set_code_window([int(b, 0) for b in bases.split(",")], int(size, 0))

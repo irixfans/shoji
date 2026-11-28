@@ -232,6 +232,29 @@ def sum_case(r):
 
 seeded_pair("b.add128", 0xA8E4, 24, case=sum_case, out=[(SBUF, 16)])
 
+# ---- package e (slice 5, the command monitor): the leaf routines rebuilt in Rust (src/pk_l.rs)
+
+add(Scenario(name="e.constant.21ed4", function=0x21ED4, ret_bits=64, note="a routine that gives zero"))
+seeded_pair("e.str_last", 0x11308, 8, case=lambda r: (lambda t: ((SB, r.choice((0, 0x41, 0x61, 0x62, 0x80, 0x141, M64) + tuple(t))), [(SB, t)]))(text(r)))
+TAG_REC = word(0, 24) + word(0x4B45565E, 4) + word(0, 4) + word(0x1122334455667788)
+for i, (p, rec) in enumerate(((0, b""), (FZ + 0x100, TAG_REC), (FZ + 0x100, TAG_REC[:24] + word(0x4B45565F, 4) + TAG_REC[28:]),
+                              (FZ + 0x100, TAG_REC[:24] + word(0xFFFF_FFFF_4B45565E, 8) + TAG_REC[32:]), (FZ + 0x100, bytes(40)))):
+    add(Scenario(name="e.tagged_field.%d" % i, function=0xBA10, args=(p,), ram=WIN, init=[(FZ + 0x100, rec), (0xC000000011EC21C0, word(0x99AABBCCDDEEFF00))],
+                 ret_bits=64, note="the field of a record with the right tag, 0 for another tag, a global for no record"))
+NIBBLE_TABLE = bytes(random.Random(9).getrandbits(8) for _ in range(800))
+for i, b in enumerate((0x00, 0x01, 0x10, 0x11, 0x1B, 0x1C, 0x81, 0x8B, 0x8C, 0x91, 0x9B, 0xF1, 0xFB, 0x4A, 0x40, 0x45, 0x05, 0xFF)):
+    add(Scenario(name="e.nibble_entry.%d" % i, function=0x627C4, args=(FZ + 0x100,), ram=WIN, init=[(FZ + 0x100, bytes(5) + bytes([b])), (GLOBALS_A + 19008, NIBBLE_TABLE)],
+                 ret_bits=64, note="a table entry for a byte whose nibbles are in range, else the default"))
+
+# ---- package f (slice 6): the leaf routines rebuilt in Rust (src/pk_n.rs)
+
+GLOBALS_F = 0xC000000011F45070
+for i, (head, tail) in enumerate(((5, 3), (3, 5), (0, 0), (1024, 0), (0x1_0000_0003, 2), (0x7FFF_FFFF, 0xFFFF_FFFF), (M64, 1), (0x1_0000_0000, 0))):
+    add(Scenario(name="f.ring_count.%d" % i, function=0x28378, args=(SB,), ram=WIN, init=[(SB, bytes(8) + word(head) + word(tail))], ret_bits=64,
+                 note="head minus tail as 32 bits, 1024 added when negative"))
+add(Scenario(name="f.clear_flag", function=0x38404, fill=3, ret_bits=0, note="a word of the monitor's globals cleared"))
+add(Scenario(name="f.set_flag", function=0x6F708, fill=3, ret_bits=0, note="a word of the monitor's globals set to 1"))
+
 # The Rust routines are the ones whose bytes differ from SGI's; these are the ones that must keep the event order.
 MUTATION_FUNCTIONS = (0x2B0, 0x7E8CC, 0x7EBA8)
 MUTATION_SCENARIOS = [s for s in ALL if s.function in MUTATION_FUNCTIONS]
