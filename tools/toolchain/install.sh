@@ -35,7 +35,7 @@ for stage in "$@"; do
   kits)
     dpkg --add-architecture i386
     apt_install wine wine32 wine64 p7zip-full xvfb xauth cabextract libhivex-bin python3-hivex
-    # windo2/gen-bindings.sh reads the DDK headers with it at build time
+    # ip32/gen-bindings.sh reads the DDK headers with it at build time
     export RUSTUP_TOOLCHAIN=$RUST_NIGHTLY
     cargo install bindgen-cli --locked --version 0.73.2 --root "$CARGO_HOME"
     rm -rf "$CARGO_HOME/registry" "$CARGO_HOME/git"

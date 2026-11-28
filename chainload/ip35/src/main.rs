@@ -1,6 +1,7 @@
 //! The Origin 300, Fuel and Tezro shim, booted by the stock PROM as an ELF64. First argument is the mode:
-//! `status` (read only), `install` (boot block and stub, still big-endian), `commit` (layer into the flash tail,
-//! clear bit 15, reset) or `restore` (put `stock0` back). README.md and docs/designs/chain-load.md say what each does.
+//! `status` (read only), `install` (boot block, stub and stock copy, still big-endian), `commit` (layer into the flash
+//! tail, clear bit 15, reset), `roundtrip` (commit, then switch back to IRIX from the copy in the tail, reset) or
+//! `restore` (put `stock0` back). Booted as `nt` with no mode it commits. README.md and docs/designs/chain-load.md say more.
 #![feature(asm_experimental_arch)]
 #![no_std]
 #![no_main]
@@ -308,6 +309,30 @@ fn status(fw: &mut Arcs64) {
         Ok(0) => say(fw, b"shim: payload byte sum 0\r\n"),
         _ => say(fw, b"shim: payload byte sum NOT zero\r\n"),
     }
+    match install::stock_copy(&mut f, &l) {
+        Ok(install::StockCopy::Valid) => say(fw, b"shim: stock copy in the flash tail verifies\r\n"),
+        Ok(install::StockCopy::Missing) => say(fw, b"shim: no stock copy in the flash tail\r\n"),
+        Ok(install::StockCopy::Unused) => {}
+        _ => say(fw, b"shim: stock copy in the flash tail does NOT verify\r\n"),
+    }
+}
+
+/// The IRIX to NT switch: the layer and record into the tail, then bit 15 cleared. Leaves the flash little-endian.
+fn commit_flash(fw: &mut Arcs64, f: &mut NodeFlash, argv0: &[u8]) {
+    let l = layout();
+    let Some(blob) = build_blob(fw, argv0) else { fail(fw, b"the layer or the record could not be built") };
+    if let Err(e) = install::stage(f, &l, &[], &blob) {
+        say_hex(fw, b"shim: stage failed, error ", e_code(&e));
+        fail(fw, b"the record and layer were not written to the flash tail");
+    }
+    say(fw, b"shim: record and layer written to the flash tail\r\n");
+    match install::commit(f, &l, &stub()) {
+        Ok(()) => say(fw, b"shim: mode word bit 15 cleared\r\n"),
+        Err(e) => {
+            say_hex(fw, b"shim: commit failed, error ", e_code(&e));
+            fail(fw, b"the mode word was not changed");
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -326,7 +351,10 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
         unsafe { core::slice::from_raw_parts(p, n + 1) }
     };
     let argv0 = arg(0);
-    let mode = arg(1);
+    // `boot -f dksc(0,2,8)nt` is the IRIX to NT switch: the same program under another name always commits. The PROM
+    // fills argv[1..] with its environment when the line gives no argument, so the mode is not read then.
+    let base = argv0.iter().rposition(|c| *c == b')').map_or(0, |i| i + 1);
+    let mode = if &argv0[base..] == b"nt\0" { b"commit\0" } else { arg(1) };
     let l = layout();
     let mut f = NodeFlash;
     match &mode[..mode.len() - 1] {
@@ -343,19 +371,22 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
             reset_node(fw)
         }
         b"commit" => {
-            let Some(blob) = build_blob(fw, argv0) else { fail(fw, b"the layer or the record could not be built") };
-            if let Err(e) = install::stage(&mut f, &l, &[], &blob) {
-                say_hex(fw, b"shim: stage failed, error ", e_code(&e));
-                fail(fw, b"the record and layer were not written to the flash tail");
+            commit_flash(fw, &mut f, argv0);
+            status(fw);
+            clear_spb();
+            reset_node(fw)
+        }
+        b"roundtrip" => {
+            // NT to IRIX is the little-endian PROM's job; this runs the same rewrite from the big-endian side
+            // while the CPU is still big-endian, so the model can show the stock PROM coming back.
+            commit_flash(fw, &mut f, argv0);
+            say(fw, b"shim: switching back to IRIX from the stock copy in the flash tail\r\n");
+            flush_caches();
+            if let Err(e) = install::switch_to_irix(&mut f, &l, &stub()) {
+                say_hex(fw, b"shim: switch back failed, error ", e_code(&e));
+                fail(fw, b"sector 0 was left as it was or the part is mid-rewrite");
             }
-            say(fw, b"shim: record and layer written to the flash tail\r\n");
-            match install::commit(&mut f, &l, &stub()) {
-                Ok(()) => say(fw, b"shim: mode word bit 15 cleared\r\n"),
-                Err(e) => {
-                    say_hex(fw, b"shim: commit failed, error ", e_code(&e));
-                    fail(fw, b"the mode word was not changed");
-                }
-            }
+            say(fw, b"shim: sector 0 rewritten from the stock copy: big-endian, block kept\r\n");
             status(fw);
             clear_spb();
             reset_node(fw)
@@ -374,7 +405,7 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
         }
         _ => {
             status(fw);
-            say(fw, b"shim: modes are status, install, commit and restore\r\n");
+            say(fw, b"shim: modes are status, install, commit, roundtrip and restore\r\n");
             loop {}
         }
     }
@@ -395,6 +426,9 @@ fn e_code(e: &install::Error) -> u32 {
         StubMismatch => 9,
         BadRestoreImage => 10,
         StubSlotsInUse(_) => 11,
+        NoStockCopy => 12,
+        BadStockCopy => 13,
+        AlreadyBigEndian => 14,
     }
 }
 

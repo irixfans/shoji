@@ -22,6 +22,7 @@ pub mod icd;
 pub mod math;
 mod pipe;
 mod raster;
+pub mod span;
 mod tex;
 
 pub use gl::{Gl, Stats};

@@ -7,7 +7,7 @@ queues a command (a marker first on a bus that needs one, continuation entries p
 completions and async bus resets, and `run` polls one command to its end for callers without interrupts.
 
 **Hardware.** The ISP12160 on the Origin 300 IO-8, the Fuel's system board and the Origin 350 IO9, PCI revision 6 on
-the IO9 captures. Parts that differ from the ISP1040 (the stage's `ntarc/src/isp.rs` serves that one): two buses
+the IO9 captures. Parts that differ from the ISP1040 (the stage's `devarc/src/isp.rs` serves that one): two buses
 (target byte bit 7 and mailbox 2 name the bus), Ultra3, microcode loaded by the host at word `0x1000` and started with command `0x02`, 16
 targets per bus, DMA burst bits in a banked register window, 64-byte queue entries, no init-control block.
 
@@ -34,5 +34,5 @@ tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p qlogic-isp
 The tests run a chip written from the protocol (`src/tests.rs`): it keeps RISC RAM, checks the image's sum, and answers a
 doorbell with a status entry.
 
-**Consumers.** `drivers/ql12160` (`ql12160.sys`) and the NT ARC stage's Fuel build (`ntarc/src/isp12160.rs`).
+**Consumers.** `drivers/ql12160` (`ql12160.sys`) and the NT ARC stage's Fuel build (`devarc/src/isp12160.rs`).
 **Design.** [ip35-nt-platform.md](../../docs/designs/ip35-nt-platform.md) section 5.1.

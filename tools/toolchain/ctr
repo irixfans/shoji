@@ -2,15 +2,18 @@
 # usage: ctr WORK_DIR cmd...   Runs cmd in the toolchain image with WORK_DIR at /w (rw) and this
 # checkout at /src (ro). NT_KITS, the software mirror root, is mounted at /mirror (ro) when set.
 # TOOLCHAIN_IMAGE picks the image (the kits image carries the kits at /opt/nt); CTR_MOUNTS adds
-# more -v arguments.
+# more -v arguments. The shared build cache (tools/buildcache/buildcache path) is mounted at /cache when there is one.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$1; shift
 engine=${CONTAINER_ENGINE:-podman}
 mkdir -p "$work/prefix"
 mirror=()
+cachearg=()
 [ -z "${NT_KITS:-}" ] || mirror=(-v "$NT_KITS":/mirror:ro)
+cache=$(python3 -I "$here/../buildcache/buildcache" path 2>/dev/null) || cache=
+[ -z "$cache" ] || cachearg=(-v "$cache":/cache -e SHOJI_CACHE=/cache)
 exec "$engine" run --rm --memory 8g --userns=keep-id \
   -e WINEPREFIX=/w/prefix -e HOME=/w/home -e XDG_RUNTIME_DIR=/tmp/xdg -e CARGO_HOME=/w/cargo-home \
-  -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" ${CTR_MOUNTS:-} \
+  -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" "${cachearg[@]}" ${CTR_MOUNTS:-} \
   "${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}" "$@"

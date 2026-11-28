@@ -1,5 +1,5 @@
 name = "origin2000-desktop"
-about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12, the card in the carrier's device 0). The stage brings the card up behind the carrier's Bridge, the HAL reaches its 16 MiB BAR2 through Hub big window 1 aimed at that Bridge and a wired page of its own, and rad4.sys finds the card on PCI bus 1. Otherwise as origin200-desktop; reaches the logon dialog and the desktop at 1280x1024x32. Runs under STAGE=ntarc only."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12, the card in the carrier's device 0). The stage brings the card up behind the carrier's Bridge, the HAL reaches its 16 MiB BAR2 through Hub big window 1 aimed at that Bridge and a wired page of its own, and rad4.sys finds the card on PCI bus 1. Otherwise as origin200-desktop; reaches the logon dialog and the desktop at 1280x1024x32. Reads its disk through devarc."""
 run = "tools/bootcheck/boot origin2000-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

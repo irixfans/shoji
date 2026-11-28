@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: [FEATURES=a,b] build-hal.sh PORT [hal|smoke]   Runs in the toolchain image: /src is the shoji checkout
 # (ro), /w the work directory with the unpacked kits (tools/toolchain/extract.sh) and /w/out for
-# results. PORT is the directory of a port (windo2, origint) holding the cargo workspace, the
+# results. PORT is the directory of a port (ip32, ip27) holding the cargo workspace, the
 # `hal` and `smoke` crates and optionally prebuild.sh, which is sourced before cargo runs.
 # rustc writes Microsoft MIPS COFF objects, tools/toolchain adds .pdata, LINK32 under Wine links.
 set -eu

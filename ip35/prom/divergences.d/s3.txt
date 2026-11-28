@@ -1,0 +1,11 @@
+# Slice 3 copies the PROM to RAM at 0x1a00000 plus the flash offset, so a Rust function's bytes and the checksum byte show in the stores.
+# Memory ranges are physical addresses (the destination of SGI's flash range).
+ram 0x1a066d8 0x1a066f8 fn_066dc: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a128f0 0x1a12908 fn_128f4: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a1c9b0 0x1a1c9d8 fn_1c9b4: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a3c990 0x1a3c9b0 fn_3c994: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a556d0 0x1a55740 fn_556d4: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a641b8 0x1a641d8 fn_641b8: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a6b688 0x1a6b6b8 fn_6b68c: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a6b6b0 0x1a6b6d8 fn_6b6b4: the copy of a Rust function, whose bytes are not SGI's
+ram 0x1a000f8 0x1a00100 the byte kept so the PROM's own byte sum stays zero (tools/pack/overlay.py)

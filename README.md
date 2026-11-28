@@ -20,9 +20,9 @@ Each machine port lives in its own directory:
 
 | Port | Machine |
 |---|---|
-| `windo2` | O2 (IP32); [the PROM rebuild](windo2/prom/README.md) is under way |
-| `windy` | Indy and Indigo2 (IP24, IP22) |
-| `origint` | Origin 200 and 2000 (IP27 software platform) |
+| `ip32` | O2 (IP32), the windo2 port; [the PROM rebuild](ip32/prom/README.md) is under way |
+| `ip22` | Indy and Indigo2 (IP24, IP22), the windy port |
+| `ip27` | Origin 200 and 2000 (IP27 software platform), the origint port |
 | `ip35` | Origin 300 (IP35 software platform) |
 | `ip30` | Octane and Octane2 (IP30 software platform) |
 | `windigo` | Indigo (IP20); planned, not present |
@@ -40,12 +40,12 @@ Each machine port lives in its own directory:
 | `crates/usb`, `crates/usbhid`, `crates/ohci` | the USB stack: core (descriptors, requests, bus walk, hubs), HID boot keyboard and mouse, and the OpenHCI host controller; host-tested over simulated devices ([design](docs/designs/nt4-usb.md)) |
 | `crates/ps2`, `crates/nt-mem` | the PS/2 scan-code table and the memory routines NT driver images need; drivers link them as archive members |
 | `crates/gbe` | the O2 display's firmware data, boot text head and mode set, host-tested |
-| `crates/ntarc`, `ntarc` | the shared ARC library (crate name pending, proposed `arc`): the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores, host-tested, linked into each little-endian rebuilt PROM; and `ntarc/`, the front-ends that run NT on a machine with no rebuilt PROM, kept as the bring-up tool ([README](ntarc/README.md)) |
+| `crates/arcfw` | the shared ARC library, crate `arcfw`: the loaders' ARC calls, MBR, FAT and ISO 9660, the configuration tree, the environment stores, host-tested, linked into each little-endian rebuilt PROM and into `devarc` ([README](crates/arcfw/README.md)) |
 | `crates/hal-common` | what every HAL shares: export list, IRQL tables, clock arithmetic |
 | `crates/hal-display` | the HAL's blue boot text screen ([design](docs/designs/hal-boot-display.md)): the console, the per-head `Head` trait, the generic linear frame buffer head, the loader block's display node and font; `newport`, `rad4` and `gbe` carry their heads |
-| `windy/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](windy/README.md)) |
-| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net`, `macenet` and `maceaud` (wave out) ([README](drivers/README.md)) |
-| `devarc` | the bring-up and diagnostics tool: the development ARC loader the early spikes booted from, kept, never a route ([README](devarc/README.md)) |
+| `ip22/hal` | the Indy and Indigo2 HAL, `halwindy.dll` ([README](ip22/README.md)) |
+| `drivers` | the NT drivers, one directory per `.sys`, named for the chip: `wd33c93` (the Indy's ScsiPort miniport), `seeq8003` (NDIS), `newport` and `gbe` (VideoPort), `ioc3kbd`, `ioc4kbd`, `macekbd` and `usbohci` (keyboard and mouse port drivers over the shared core `ps2port`), and later `ioc3ser`, `ioc3net`, `macenet`, `maceaud`, `hal2` and `rad1` (wave out) ([README](drivers/README.md)) |
+| `devarc` | the bring-up and diagnostics firmware: the library's front-ends for each machine that has no rebuilt PROM, with a RAM-disk mode, kept, never a route ([README](devarc/README.md)) |
 | `tools` | the build, check and boot scripts: `tools/build`, `tools/bootcheck`, `tools/ntsetup` and the rest |
 | `docs` | the plan, designs, research, decisions and notebooks ([index](docs/README.md)) |
 
@@ -66,6 +66,12 @@ that has them baked in. The x86 kits (WDK 7.1, the Server 2003 SP1 DDK and the X
 used only by `tools/build hals-x86` ([vixnt](vixnt/README.md)). forge runs `check` on every push
 (`.forge/workflows/checks.yml`); the kit steps wait for that image in a
 private registry (`.forge/workflows/kits.yml`).
+
+Builds share a cache for what does not depend on the task: the cargo home, unpacked kits, a Wine prefix
+and finished cargo targets that a new build clones with reflinks. Set `SHOJI_CACHE=DIR` (on the same
+filesystem as the work directories), or let it default to `<throwaway-root>/cache/shoji` when Launcher names a
+throwaway root; `SHOJI_CACHE=off` turns it off. Entries unused for 7 days go, then the oldest beyond 20 GiB
+([`tools/buildcache`](tools/buildcache/buildcache)).
 
 `tools/pack` puts PROM segments back into a flash image and `tools/compare` captures and compares what a
 PROM does to QEMU's O2. `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS

@@ -7,6 +7,9 @@
 use mmio::Io;
 
 pub const DEVICE: u8 = 1;
+/// PCI vendor and device IDs.
+pub const VENDOR: u16 = 0x10a9;
+pub const DEVICE_ID: u16 = 0x100a;
 /// UART *n* is at `0x380 + 8n`.
 pub const fn uart(n: u8) -> u64 {
     0x380 + 8 * n as u64
@@ -64,6 +67,81 @@ pub fn put_str<B: Io>(b: &mut B, uart: u64, s: &[u8]) {
             put_byte(b, uart, b'\r');
         }
         put_byte(b, uart, c);
+    }
+}
+
+/// The keyboard and mouse controller: five 32-bit registers at `0x200` with the IOC3's layout, at their plain
+/// offsets and with their values kept (the byte lane does not apply).
+pub mod ps2 {
+    use mmio::Io;
+
+    pub const CTRL: u64 = 0x200;
+    const RX: [u64; 2] = [0x204, 0x208];
+    const TX: [u64; 2] = [0x20c, 0x210];
+    /// Clamp each port's clock after three characters: the value IRIX stores when it attaches.
+    pub const CLAMP_3: u32 = 3 << 22;
+
+    pub fn init<B: Io>(b: &mut B, bar: u64) {
+        b.write32(bar + CTRL, CLAMP_3);
+    }
+
+    pub fn send<B: Io>(b: &mut B, bar: u64, port: usize, byte: u8) {
+        b.write32(bar + TX[port & 1], byte as u32);
+    }
+
+    /// The characters a receive register holds, oldest first: three slots, the oldest in the top byte, each
+    /// with a valid bit at 29 + slot.
+    pub fn recv<B: Io>(b: &mut B, bar: u64, port: usize) -> ([u8; 3], usize) {
+        let v = b.read32(bar + RX[port & 1]);
+        let mut out = [0u8; 3];
+        let mut n = 0;
+        for slot in (0..3).rev() {
+            if let (true, Some(o)) = (v & 1 << (29 + slot) != 0, out.get_mut(n)) {
+                *o = (v >> (8 * slot)) as u8;
+                n += 1;
+            }
+        }
+        (out, n)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use mmio::rec::Recorder;
+
+        const BAR: u64 = 0x0f00_0000;
+
+        #[test]
+        fn init_clamps_both_ports_after_three_characters() {
+            let mut r = Recorder::new();
+            init(&mut r, BAR);
+            assert_eq!(r.io_writes(), [(BAR + 0x200, 4, 0xc0_0000)]);
+        }
+
+        #[test]
+        fn each_port_has_its_own_transmit_register() {
+            let mut r = Recorder::new();
+            send(&mut r, BAR, 0, 0xff);
+            send(&mut r, BAR, 1, 0xf4);
+            assert_eq!(r.io_writes(), [(BAR + 0x20c, 4, 0xff), (BAR + 0x210, 4, 0xf4)]);
+        }
+
+        #[test]
+        fn the_oldest_slot_comes_out_first() {
+            let mut r = Recorder::new();
+            // slots 2 and 0 hold characters, slot 1 is empty
+            r.regs.insert(BAR + 0x204, 1 << 31 | 1 << 29 | 0xaa << 16 | 0xfa);
+            assert_eq!(recv(&mut r, BAR, 0), ([0xaa, 0xfa, 0], 2));
+        }
+
+        #[test]
+        fn the_mouse_reads_its_own_register_and_an_empty_word_gives_nothing() {
+            let mut r = Recorder::new();
+            r.regs.insert(BAR + 0x204, 1 << 29 | 0x55);
+            assert_eq!(recv(&mut r, BAR, 1).1, 0);
+            r.regs.insert(BAR + 0x208, 1 << 29 | 0x42);
+            assert_eq!(recv(&mut r, BAR, 1), ([0x42, 0, 0], 1));
+        }
     }
 }
 

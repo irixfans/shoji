@@ -1,6 +1,7 @@
 //! The chain loader's flash steps: `stage` (program-only into the erased tail), `install` (the one
-//! erase, of sector 0, mode word still big-endian), `commit` (program-only, clears bit 15) and
-//! `restore` (the way back). Design: docs/designs/chain-load.md.
+//! erase, of sector 0, mode word still big-endian), `commit` (program-only, clears bit 15),
+//! `switch_to_irix` (the way back that keeps the block, from the stock copy in the tail) and
+//! `restore` (the way back from a copy on disk). Design: docs/designs/chain-load.md.
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -22,6 +23,8 @@ pub struct Layout {
     pub stub_at: u32,
     /// Flash offset of the saved-data record, after the stub.
     pub saved_at: u32,
+    /// Where the 64 KiB copy of the stock sector 0 sits in the tail, on a layout with room for it.
+    pub stock_copy_at: Option<u32>,
     pub lane: Lane,
     /// How the stock PROM identifies the part.
     pub probe: Probe,
@@ -43,12 +46,14 @@ pub const IP27: Layout = Layout {
     stock_entry: 0x800,
     stub_at: 0xd_de00,
     saved_at: 0xd_df80,
+    stock_copy_at: None,
     lane: Lane::Either,
     probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]),
 };
 
 /// IP35 6.210: the code area is the first 2 MiB of position 0; the payload is 1,476,264 bytes and 620,888 are free for
-/// the record and the layer. The stub is in sector 0 over unused vector-table slots, inside the reset view.
+/// the record, the layer and the stock sector's copy (a sector of its own, past the record and layer's 256 KiB). The
+/// stub is in sector 0 over unused vector-table slots, inside the reset view.
 pub const IP35: Layout = Layout {
     part: driver::IP35_POSITION,
     payload_len: 1_476_264,
@@ -56,6 +61,7 @@ pub const IP35: Layout = Layout {
     stock_entry: 0x400,
     stub_at: 0x110,
     saved_at: 0x168_800,
+    stock_copy_at: Some(0x1b_0000),
     lane: Lane::Bytes,
     probe: Probe::Cfi,
 };
@@ -82,6 +88,12 @@ pub enum Error {
     BadRestoreImage,
     /// The slots the stub would replace are not the table's unused entries.
     StubSlotsInUse(u32),
+    /// The layout keeps no copy of the stock sector 0 in the flash.
+    NoStockCopy,
+    /// The copy in the tail is not the stock sector 0 this flash was installed from.
+    BadStockCopy,
+    /// The mode word is already big-endian: nothing to switch.
+    AlreadyBigEndian,
 }
 
 impl From<FlashError> for Error {
@@ -190,19 +202,72 @@ pub fn install_with_stub<B: Bus>(b: &mut B, l: &Layout, stub: &[u8], before_eras
     if payload_sum(b, l)? != 0 {
         return Err(Error::NotAStockImage);
     }
-    let mut new = old.clone();
-    apply_template(&mut new, l.lane, Entries { stock: l.stock_entry, stub: l.stub_at })?;
-    if !stub.is_empty() {
-        place_stub(&mut new, &old, l, stub)?;
-    }
-    // the sector's byte sum must end where it began: the balance byte absorbs the template and the credit
-    image::arm_commit(&mut new, image::byte_sum(&old));
-    debug_assert_eq!(image::byte_sum(&new), image::byte_sum(&old));
+    let new = installed_image(&old, l, stub)?;
     if !before_erase(&old) {
         return Err(Error::NotInstalled);
     }
+    // the copy goes in first, program-only, so the erase window opens only on a flash that holds the way back
+    stage_stock_copy(b, l, &old)?;
     let r = driver::rewrite_sector(b, &l.part, 0, &old, &new)?;
     Ok(Installed { erased_sector0: r.erased, stock_sector0: old })
+}
+
+/// Sector 0 as an install leaves it: the template, the stub and the armed credit, with the byte sum of `stock`.
+fn installed_image(stock: &[u8], l: &Layout, stub: &[u8]) -> Result<Vec<u8>> {
+    let mut new = stock.to_vec();
+    apply_template(&mut new, l.lane, Entries { stock: l.stock_entry, stub: l.stub_at })?;
+    if !stub.is_empty() {
+        place_stub(&mut new, stock, l, stub)?;
+    }
+    // the sector's byte sum must end where it began: the balance byte absorbs the template and the credit
+    image::arm_commit(&mut new, image::byte_sum(stock));
+    debug_assert_eq!(image::byte_sum(&new), image::byte_sum(stock));
+    Ok(new)
+}
+
+/// Programs the copy of the stock sector 0 into the tail. A copy a power loss cut short is finished in place; anything
+/// else already there is refused.
+fn stage_stock_copy<B: Bus>(b: &mut B, l: &Layout, stock: &[u8]) -> Result<()> {
+    let Some(at) = l.stock_copy_at else { return Ok(()) };
+    let tail_end = l.code_sectors * l.part.sector_bytes;
+    if at < l.payload_len || at + stock.len() as u32 > tail_end {
+        return Err(Error::NoRoom { need: stock.len() as u32, have: tail_end.saturating_sub(at) });
+    }
+    let mut cur = vec![0u8; stock.len()];
+    driver::read(b, &l.part, at, &mut cur)?;
+    if cur.iter().zip(stock).any(|(c, s)| s & !c != 0) {
+        return Err(Error::TailNotErased(at));
+    }
+    driver::program(b, &l.part, at, stock)?;
+    driver::verify(b, &l.part, at, stock)?;
+    Ok(())
+}
+
+/// What the flash's tail holds where the stock sector's copy goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StockCopy {
+    /// The layout keeps none.
+    Unused,
+    /// Erased: not installed yet.
+    Missing,
+    /// A big-endian stock sector 0 with no block in it and the byte sum of the sector 0 in the flash.
+    Valid,
+    /// Anything else, including a copy cut short.
+    Invalid,
+}
+
+/// Judges the copy against the sector 0 now in the flash, whose byte sum an install and a commit both keep.
+pub fn stock_copy<B: Bus>(b: &mut B, l: &Layout) -> Result<StockCopy> {
+    let Some(at) = l.stock_copy_at else { return Ok(StockCopy::Unused) };
+    let mut copy = vec![0u8; l.part.sector_bytes as usize];
+    driver::read(b, &l.part, at, &mut copy)?;
+    if copy.iter().all(|x| *x == 0xff) {
+        return Ok(StockCopy::Missing);
+    }
+    let cur = read_sector(b, l, 0)?;
+    let entries = Entries { stock: l.stock_entry, stub: l.stub_at };
+    let good = image::has_record(&copy) && image::is_big_endian(&copy) && !template_present(&copy, l.lane, entries) && image::byte_sum(&copy) == image::byte_sum(&cur);
+    Ok(if good { StockCopy::Valid } else { StockCopy::Invalid })
 }
 
 /// Copies the stub over the vector table's unused entries: runs of one repeated `j` and `nop` slot, clear of the
@@ -254,6 +319,40 @@ pub fn commit<B: Bus>(b: &mut B, l: &Layout, stub: &[u8]) -> Result<()> {
     }
     driver::verify(b, &l.part, 0, &new)?;
     if payload_sum(b, l)? != 0 {
+        return Err(Error::NotAStockImage);
+    }
+    Ok(())
+}
+
+/// The way back from NT: rewrites sector 0 as an install leaves it, from the stock copy in the tail, so the next switch to
+/// NT is program-only. All checks come before the erase (D-0032's window). Run it from RAM.
+pub fn switch_to_irix<B: Bus>(b: &mut B, l: &Layout, stub: &[u8]) -> Result<()> {
+    identify(b, l)?;
+    let at = l.stock_copy_at.ok_or(Error::NoStockCopy)?;
+    let cur = read_sector(b, l, 0)?;
+    stock_sector0(&cur, l)?;
+    if image::is_big_endian(&cur) {
+        return Err(Error::AlreadyBigEndian);
+    }
+    if !template_present(&cur, l.lane, Entries { stock: l.stock_entry, stub: l.stub_at }) {
+        return Err(Error::NotInstalled);
+    }
+    let mut now = vec![0u8; stub.len()];
+    driver::read(b, &l.part, l.stub_at, &mut now)?;
+    if now != stub {
+        return Err(Error::StubMismatch);
+    }
+    if payload_sum(b, l)? != 0 {
+        return Err(Error::NotAStockImage);
+    }
+    if stock_copy(b, l)? != StockCopy::Valid {
+        return Err(Error::BadStockCopy);
+    }
+    let mut stock = vec![0u8; l.part.sector_bytes as usize];
+    driver::read(b, &l.part, at, &mut stock)?;
+    let new = installed_image(&stock, l, stub)?;
+    driver::rewrite_sector(b, &l.part, 0, &cur, &new)?;
+    if payload_sum(b, l)? != 0 || !is_installed(b, l)? {
         return Err(Error::NotAStockImage);
     }
     Ok(())

@@ -8,8 +8,7 @@ little-endian ARC stage needs, and restarts the CPU little-endian. The design an
 ## What is in it
 
 - `arcs`: the `Arcs` trait (console, open, read, close, environment) a board implements over the PROM's call convention, and the
-  staging logic over it: `load` reads a whole file in chunks, `sibling_path` names a file beside the program on the same device,
-  `swap_words` turns a staged image around for a word-invariant little-endian memory view.
+  staging logic over it: `load` reads a whole file in chunks, `sibling_path` names a file beside the program on the same device.
 - `ip22`: where the Indy's stub stages the layer, the nine-word hand-off block the modified PROM's hook reads, and the MC values that
   move a RAM bank to physical 0.
 - `ip27`: where the Origin shim stages the layer and its saved-data record in RAM, the Hub registers it saves, and the Hub's reset store.
@@ -26,5 +25,5 @@ reads SGI source.
 
 ## Build and test
 
-`tools/build host-tests` runs `cargo test -p chainload`. The programs are built by `ntarc/build.sh ip22` and
+`tools/build host-tests` runs `cargo test -p chainload`. The programs are built by `devarc/build.sh ip22` and
 `chainload/ip27/build.sh` and `chainload/ip35/build.sh`.

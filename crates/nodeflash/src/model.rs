@@ -33,6 +33,7 @@ pub enum Cycle {
     EraseStart(u32),
 }
 
+#[derive(Clone)]
 pub struct Model {
     pub part: Part,
     pub mem: Vec<u8>,
@@ -147,10 +148,24 @@ impl Model {
         self.state = State::Read;
     }
 
+    /// Power comes back after a loss: the part answers again with whatever the interrupted cycle left, and the
+    /// command state starts over. The write-cycle count and the faults are the caller's to set.
+    pub fn power_on(&mut self) {
+        self.dead = false;
+        self.power_loss_after = None;
+        self.state = State::Read;
+        self.busy = None;
+    }
+
     /// Cycles issued from the first erase command to the end of the last program cycle that follows
     /// it, which is how long an interrupted rewrite can leave the sector unusable. None without an erase.
     pub fn erase_window(&self) -> Option<(usize, usize)> {
-        let first = self.cycles.iter().position(|c| matches!(c, Cycle::EraseStart(_)))?;
+        self.erase_window_from(0)
+    }
+
+    /// [`erase_window`](Self::erase_window) for the first erase issued at or after cycle `from`.
+    pub fn erase_window_from(&self, from: usize) -> Option<(usize, usize)> {
+        let first = from + self.cycles[from..].iter().position(|c| matches!(c, Cycle::EraseStart(_)))?;
         let last = self.cycles.iter().rposition(|c| matches!(c, Cycle::ProgramData(..))).unwrap_or(first);
         Some((first, last))
     }

@@ -5,8 +5,10 @@
 #![no_std]
 
 mod player;
+mod record;
 
 pub use player::{Done, Format, Player, SLOTS};
+pub use record::Recorder;
 
 use core::ptr::write_volatile;
 
@@ -24,6 +26,9 @@ const ISA_STATUS: u64 = ISA + 0x10;
 /// Playback 1's threshold and memory-error causes in the ISA status register (slot 6 of CRIME's groups).
 const ST_PLAY_THRESHOLD: u64 = 1 << 4;
 const ST_PLAY_ERROR: u64 = 1 << 5;
+/// The capture channel's threshold and memory-error causes (ISA status bits 2 and 3).
+const ST_REC_THRESHOLD: u64 = 1 << 2;
+const ST_REC_ERROR: u64 = 1 << 3;
 
 const CONTROL: u64 = 0x00;
 const CODEC_CONTROL: u64 = 0x08;
@@ -39,6 +44,13 @@ const CH_WRITE: u64 = CH + 0x10;
 const CH_DEPTH: u64 = CH + 0x18;
 const CH_RESET: u64 = 1 << 10;
 const CH_DMA: u64 = 1 << 9;
+
+/// Capture: the channel at block offset 0x20, ring ID 0 (the first 4 KiB of the block).
+const RC: u64 = 0x20;
+const RC_CONTROL: u64 = RC;
+const RC_READ: u64 = RC + 8;
+const RC_DEPTH: u64 = RC + 0x18;
+const REC_RING_AT: usize = 0;
 
 /// The ring: 128 blocks of 32 bytes (four stereo frames), one block never used. Ring IDs 0 to 2 are
 /// the capture and the two playback channels, each 4 KiB, in a block the ring base register names.
@@ -70,6 +82,7 @@ mod ad {
     pub const DAC1_OUTPUT: u8 = 9;
     pub const DAC1_DIGITAL: u8 = 11;
     pub const CLOCK_SELECT: u8 = 15;
+    pub const CLOCK1_HZ: u8 = 17;
     pub const CLOCK2_HZ: u8 = 20;
     pub const FORMAT: u8 = 26;
     pub const ENABLES: u8 = 27;
@@ -83,6 +96,9 @@ mod ad {
     pub const C2EN: u16 = 1 << 12;
     pub const ADTLK: u16 = 1 << 4;
     pub const DA1F_MASK: u16 = 3 << 8;
+    /// The two ADC format fields, left (1:0) and right (3:2): both signed 16-bit.
+    pub const ADF_MASK: u16 = 0xf;
+    pub const ADF_PCM16: u16 = PCM16 << 2 | PCM16;
     /// Signed 16-bit two's complement; the ring always carries it.
     pub const PCM16: u16 = 1;
     pub const DA1C_MASK: u16 = 3 << 8;
@@ -129,6 +145,8 @@ pub struct Audio<B: Bus> {
     blk: Block,
     /// The write pointer, in blocks.
     wp: u32,
+    /// The capture ring's read pointer, in blocks.
+    rp: u32,
     staged: [u64; FRAMES_PER_BLOCK as usize],
     nstaged: usize,
     /// Frames in blocks given to the chip since the player was created.
@@ -139,7 +157,7 @@ pub struct Audio<B: Bus> {
 impl<B: Bus> Audio<B> {
     /// `bar` is where the audio block is in `io`'s address space (`BASE` for the physical address).
     pub fn new(io: B, bar: u64, blk: Block) -> Self {
-        Audio { io, bar, blk, wp: 0, staged: [0; 4], nstaged: 0, committed: 0, volume: (u32::MAX, u32::MAX) }
+        Audio { io, bar, blk, wp: 0, rp: 0, staged: [0; 4], nstaged: 0, committed: 0, volume: (u32::MAX, u32::MAX) }
     }
 
     fn rd(&mut self, r: u64) -> u64 {
@@ -237,6 +255,81 @@ impl<B: Bus> Audio<B> {
 
     pub fn volume(&self) -> (u32, u32) {
         self.volume
+    }
+
+    // ---- capture ring ----
+
+    fn rec_ring(&self, off: usize) -> *mut u32 {
+        unsafe { self.blk.va.add(REC_RING_AT + off).cast::<u32>() }
+    }
+
+    /// Sets the input converters' sample rate (clock generator 1); false when the codec cannot make it.
+    pub fn rec_set_rate(&mut self, hz: u32) -> bool {
+        if !Self::rate_ok(hz) {
+            return false;
+        }
+        self.codec_write(ad::CLOCK1_HZ, hz as u16);
+        true
+    }
+
+    /// Resets the capture channel, makes both ADC sides signed 16-bit and leaves the channel with DMA enabled and no interrupt.
+    pub fn rec_start(&mut self) {
+        self.codec_update(ad::FORMAT, ad::ADF_MASK, ad::ADF_PCM16);
+        self.wr(RC_CONTROL, CH_RESET);
+        self.io.stall_us(1000);
+        self.wr(RC_CONTROL, 0);
+        self.rp = 0;
+        self.wr(RC_CONTROL, CH_DMA);
+    }
+
+    /// Holds the capture channel in reset.
+    pub fn rec_stop(&mut self) {
+        self.wr(RC_CONTROL, CH_RESET);
+        self.rp = 0;
+    }
+
+    /// Interrupts when the ring is half full.
+    pub fn rec_arm(&mut self) {
+        self.wr(RC_CONTROL, CH_DMA | (Level::Half as u64) << 5);
+    }
+
+    pub fn rec_disarm(&mut self) {
+        self.wr(RC_CONTROL, CH_DMA);
+    }
+
+    /// Blocks (four frames each) the chip has written that software has not taken.
+    pub fn rec_blocks(&mut self) -> u32 {
+        (self.rd(RC_DEPTH) as u32 >> 5) & 0x7f
+    }
+
+    /// The frames of the next block, left then right with each sample taken from bits 23:8 of its word as the playback ring puts it;
+    /// `rec_commit` gives the block back.
+    pub fn rec_take(&mut self) -> [(i16, i16); 4] {
+        let at = self.rp as usize * BLOCK;
+        let mut f = [(0i16, 0i16); 4];
+        for (i, fr) in f.iter_mut().enumerate() {
+            // the chip writes the ring big-endian by byte address
+            let (hi, lo) = unsafe {
+                (u32::from_be(core::ptr::read_volatile(self.rec_ring(at + i * 8))), u32::from_be(core::ptr::read_volatile(self.rec_ring(at + i * 8 + 4))))
+            };
+            *fr = ((hi >> 8) as u16 as i16, (lo >> 8) as u16 as i16);
+        }
+        self.rp = (self.rp + 1) % BLOCKS;
+        f
+    }
+
+    /// Tells the chip about the blocks taken.
+    pub fn rec_commit(&mut self) {
+        let rp = (self.rp as u64) << 5;
+        self.wr(RC_READ, rp);
+    }
+
+    pub fn rec_isr_pending(&mut self) -> bool {
+        rule::read64(&mut self.io, self.bar + ISA_STATUS) & (ST_REC_THRESHOLD | ST_REC_ERROR) != 0
+    }
+
+    pub fn rec_faulted(&mut self) -> bool {
+        rule::read64(&mut self.io, self.bar + ISA_STATUS) & ST_REC_ERROR != 0
     }
 
     // ---- playback ring ----

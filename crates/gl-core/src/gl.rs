@@ -65,6 +65,8 @@ pub struct Gl {
     pub(crate) vendor: &'static str,
     pub(crate) renderer: &'static str,
     pub(crate) stats: Stats,
+    /// Set when the head's board draws the pixels: every colour-buffer write is also an op here.
+    pub(crate) hw: Option<crate::span::SpanStream>,
 
     pub(crate) matrix_mode: u32,
     pub(crate) mv: Mat,
@@ -131,6 +133,7 @@ impl Gl {
             vendor,
             renderer,
             stats: Stats::default(),
+            hw: None,
             matrix_mode: MODELVIEW,
             mv: IDENTITY,
             proj: IDENTITY,
@@ -186,10 +189,48 @@ impl Gl {
         self.depth = alloc::vec![0x00ff_ffff; (w * h) as usize];
         self.viewport = [0, 0, w as i32, h as i32];
         self.scissor = self.viewport;
+        if let Some(s) = &mut self.hw {
+            s.set_height(h);
+        }
     }
 
     pub fn size(&self) -> (u32, u32) {
         (self.w, self.h)
+    }
+
+    /// Starts or stops recording the colour buffer's writes as a [`crate::span::SpanStream`]. Turning it on drops nothing
+    /// the screen already shows: the next frame's clear repaints the window.
+    pub fn hw_enable(&mut self, on: bool) {
+        match (on, self.hw.is_some()) {
+            (true, false) => self.hw = Some(crate::span::SpanStream::new(self.h)),
+            (false, true) => self.hw = None,
+            _ => {}
+        }
+    }
+
+    pub fn hw_enabled(&self) -> bool {
+        self.hw.is_some()
+    }
+
+    /// Words waiting in the stream, not counting a row or rectangle still being collected.
+    pub fn hw_pending(&self) -> usize {
+        self.hw.as_ref().map_or(0, |s| s.len())
+    }
+
+    /// Closes what is being collected; the next [`Gl::hw_take`] returns all of it.
+    pub fn hw_flush(&mut self) {
+        if let Some(s) = &mut self.hw {
+            s.flush(&self.color, self.w as usize);
+        }
+    }
+
+    /// The first ops of the stream that fit in `max` words, removed from it.
+    pub fn hw_take(&mut self, max: usize) -> alloc::vec::Vec<u32> {
+        self.hw.as_mut().map_or_else(alloc::vec::Vec::new, |s| s.take(max))
+    }
+
+    pub fn hw_stats(&self) -> crate::span::StreamStats {
+        self.hw.as_ref().map(|s| s.stats).unwrap_or_default()
     }
 
     /// The colour buffer, bottom row first.
@@ -523,6 +564,10 @@ impl Gl {
         };
         let col = crate::raster::pack(self.clear_color);
         let z = (self.clear_depth * 16_777_215.0 + 0.5) as u32;
+        if mask & COLOR_BUFFER_BIT != 0 {
+            // what was drawn so far goes out as it is now, before the clear overwrites it
+            self.hw_flush();
+        }
         for y in y0..y1 {
             let row = (y as u32 * self.w) as usize;
             for x in x0..x1 {
@@ -532,6 +577,11 @@ impl Gl {
                 if mask & DEPTH_BUFFER_BIT != 0 && self.depth_mask {
                     self.depth[row + x as usize] = z;
                 }
+            }
+        }
+        if mask & COLOR_BUFFER_BIT != 0 {
+            if let Some(s) = &mut self.hw {
+                s.fill(x0, y0, x1, y1, col);
             }
         }
         self.stats.clears += 1;

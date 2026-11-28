@@ -64,7 +64,8 @@ pub struct Gdi<B: Block + Counting> {
     pub shapes: u32,
     pub moves: u32,
     pub declined: u32,
-    board_rev: Option<u8>,
+    /// Colour map 0's revision register, once read.
+    cmap_rev: Option<u8>,
 }
 
 impl<B: Block + Counting> Gdi<B> {
@@ -73,22 +74,27 @@ impl<B: Block + Counting> Gdi<B> {
         let mut rex = Rex3::new(b);
         rex.lanes = lanes;
         let cursor = Cursor { glyph: [0; GLYPH_WORDS], hot: Point::default(), at: None, loaded: false, shown: false };
-        Gdi { rex, accel, cursor, shapes: 0, moves: 0, declined: 0, board_rev: None }
+        Gdi { rex, accel, cursor, shapes: 0, moves: 0, declined: 0, cmap_rev: None }
     }
 
     pub fn lanes(&self) -> Lanes {
         self.rex.lanes
     }
 
-    /// Reads the board revision (colour map 0's revision register). The cursor's X origin is the same on every board here,
-    /// though it is unknown on revision 3 ([`vc2::ORIGIN_X`]), so this only reports.
+    /// Reads colour map 0's revision register. The cursor's X origin is the same on every board here, though it is unknown on
+    /// revision 3 ([`vc2::ORIGIN_X`]), so the revision and the plane count only report.
     pub fn read_board_revision(&mut self) -> Option<u8> {
-        self.board_rev = cmap::board_revision(&mut self.rex).ok();
-        self.board_rev
+        self.cmap_rev = cmap::revision(&mut self.rex).ok();
+        self.board_revision()
     }
 
     pub fn board_revision(&self) -> Option<u8> {
-        self.board_rev
+        self.cmap_rev.map(cmap::board_revision)
+    }
+
+    /// 8 or 24 where the register says, else None.
+    pub fn planes(&self) -> Option<u8> {
+        self.cmap_rev.and_then(cmap::planes)
     }
 
     /// Writes the cursor from the saved image: colours, glyph, then position and display.
@@ -148,19 +154,22 @@ fn glyph_words(p: &Pointer) -> Option<[u16; GLYPH_WORDS]> {
 }
 
 impl<B: Block + Counting> Gdi<B> {
-    /// The mirror's pixels of `r` through HOSTRW0, one pixel a word or, `packed` (the width a multiple of 4), four.
+    /// The mirror's pixels of `r` through HOSTRW0, one pixel a word or, `packed`, four, the last word of a row padded with
+    /// zero pixels: a segment never covers two block rows, so the chip drops what runs past the row (REX3 specification 3.5.4.1).
     fn host_rect(&mut self, m: &Mirror, r: Rect, packed: bool) {
         let rex = &mut self.rex;
-        rex.set(reg::DRAWMODE1, if packed { HOST_DRAWMODE1 | dm1::RWPACKED } else { HOST_DRAWMODE1 });
-        rex.set(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::COLOR_HOST);
+        rex.state(reg::DRAWMODE1, if packed { HOST_DRAWMODE1 | dm1::RWPACKED } else { HOST_DRAWMODE1 });
+        rex.state(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::COLOR_HOST);
         rex.set(reg::XYSTARTI, xy(r.left, r.top));
         rex.set(reg::XYENDI, xy(r.right - 1, r.bottom - 1));
         rex.set(reg::SETUP, 0);
         for y in r.top..r.bottom {
             let row = m.row(y, r.left, r.right);
             if packed {
-                for q in row.chunks_exact(4) {
-                    rex.go(reg::HOSTRW0, rex.lanes.word(u32::from_be_bytes([q[0], q[1], q[2], q[3]])));
+                for q in row.chunks(4) {
+                    let mut w = [0u8; 4];
+                    w[..q.len()].copy_from_slice(q);
+                    rex.go(reg::HOSTRW0, rex.lanes.word(u32::from_be_bytes(w)));
                 }
             } else {
                 for &p in row {
@@ -177,15 +186,7 @@ fn xy(x: i32, y: i32) -> u32 {
 
 impl<B: Block + Counting> Chip for Gdi<B> {
     fn push(&mut self, m: &Mirror, r: Rect) {
-        // whole words of four pixels first: a packed row that ends mid-word has no rule we know of, so the ragged
-        // right edge goes one pixel a word
-        let words = if self.accel.packed { (r.width() & !3) as i32 } else { 0 };
-        if words > 0 {
-            self.host_rect(m, Rect::new(r.left, r.top, r.left + words, r.bottom), true);
-        }
-        if r.left + words < r.right {
-            self.host_rect(m, Rect::new(r.left + words, r.top, r.right, r.bottom), false);
-        }
+        self.host_rect(m, r, self.accel.packed);
     }
 
     fn fill(&mut self, r: Rect, color: u32) -> bool {
@@ -193,9 +194,9 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.set(reg::DRAWMODE1, HOST_DRAWMODE1);
-        rex.set(reg::DRAWMODE0, dm0::DRAW | BLOCK);
-        rex.set(reg::COLORI, color);
+        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
+        rex.state(reg::DRAWMODE0, dm0::DRAW | BLOCK);
+        rex.state(reg::COLORI, color);
         rex.set(reg::XYSTARTI, xy(r.left, r.top));
         rex.go(reg::XYENDI, xy(r.right - 1, r.bottom - 1));
         true
@@ -206,8 +207,8 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.set(reg::DRAWMODE1, HOST_DRAWMODE1);
-        rex.set(reg::DRAWMODE0, dm0::SCR2SCR | BLOCK);
+        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
+        rex.state(reg::DRAWMODE0, dm0::SCR2SCR | BLOCK);
         rex.set(reg::XYSTARTI, xy(src.x, src.y));
         rex.set(reg::XYENDI, xy(src.x + dst.width() as i32 - 1, src.y + dst.height() as i32 - 1));
         rex.go(reg::XYMOVE, xy(dst.left - src.x, dst.top - src.y));
@@ -219,19 +220,24 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.set(reg::DRAWMODE1, HOST_DRAWMODE1);
-        rex.set(reg::COLORI, color);
-        rex.set(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::STOP_X | dm0::EN_ZPATTERN);
+        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
+        rex.state(reg::COLORI, color);
+        rex.state(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::STOP_X | dm0::EN_ZPATTERN);
         for g in glyphs {
-            if g.w == 0 || g.w > STIPPLE_WIDTH {
+            if g.w == 0 {
                 return false;
             }
-            rex.set(reg::XYSTARTI, xy(g.x, g.y));
-            rex.set(reg::XYENDI, xy(g.x + g.w as i32 - 1, 0));
-            for row in g.bits.chunks(g.pitch).take(g.h as usize) {
-                // bit 31 is the leftmost pixel, as the glyph rows are
-                let word = row.iter().take(4).fold(0u32, |w, &b| w << 8 | b as u32) << (8 * (4 - row.len().min(4)));
-                rex.go(reg::ZPATTERN, word);
+            // a glyph wider than one stipple word is drawn in strips of 32 columns
+            for s in (0..g.w).step_by(STIPPLE_WIDTH as usize) {
+                let w = (g.w - s).min(STIPPLE_WIDTH);
+                rex.set(reg::XYSTARTI, xy(g.x + s as i32, g.y));
+                rex.set(reg::XYENDI, xy(g.x + (s + w) as i32 - 1, 0));
+                for row in g.bits.chunks(g.pitch).take(g.h as usize) {
+                    // bit 31 is the leftmost pixel, as the glyph rows are
+                    let part = row.get(s as usize / 8..).unwrap_or(&[]);
+                    let word = part.iter().take(4).fold(0u32, |w, &b| w << 8 | b as u32) << (8 * (4 - part.len().min(4)));
+                    rex.go(reg::ZPATTERN, word);
+                }
             }
         }
         true
@@ -275,6 +281,10 @@ impl<B: Block + Counting> Chip for Gdi<B> {
 
     fn glyph_accel(&self) -> bool {
         self.accel.text
+    }
+
+    fn batch(&mut self, on: bool) {
+        self.rex.batch(on);
     }
 
     fn bus(&self) -> (u32, u32) {
@@ -336,6 +346,22 @@ mod tests {
     }
 
     #[test]
+    fn inside_a_batch_a_fill_in_the_same_colour_stores_only_its_corners_and_a_new_colour_one_more() {
+        let mut g = head(Lanes::Fixed, Accel::ALL);
+        g.batch(true);
+        g.fill(Rect::new(0, 0, 8, 8), 5);
+        let first = writes(&g).len();
+        g.fill(Rect::new(10, 0, 18, 8), 5);
+        assert_eq!(writes(&g).len() - first, 2);
+        g.fill(Rect::new(20, 0, 28, 8), 6);
+        assert_eq!(writes(&g).len() - first, 5);
+        g.batch(false);
+        let n = writes(&g).len();
+        g.fill(Rect::new(0, 0, 8, 8), 6);
+        assert_eq!(writes(&g).len() - n, first, "outside a batch every store is made again");
+    }
+
+    #[test]
     fn a_copy_moves_by_the_difference_and_a_negative_one_wraps_in_16_bits() {
         let mut g = head(Lanes::Fixed, Accel::ALL);
         assert!(g.copy(Point { x: 300, y: 400 }, Rect::new(10, 20, 74, 84)));
@@ -356,11 +382,17 @@ mod tests {
     }
 
     #[test]
-    fn a_glyph_wider_than_a_stipple_word_is_left_to_the_push() {
+    fn a_glyph_wider_than_a_stipple_word_is_drawn_in_strips_of_32_columns() {
         let mut g = head(Lanes::Fixed, Accel::ALL);
-        let bits = [0u8; 12];
-        let mut it = [Glyph { x: 0, y: 0, w: 40, h: 2, pitch: 5, bits: &bits }].into_iter();
-        assert!(!g.glyphs(1, &mut it));
+        // 40 wide, two rows of five bytes: the second strip starts at byte 4
+        let bits = [0xffu8, 0, 0, 0, 0x80, 0, 0, 0, 0xff, 0x40];
+        let mut it = [Glyph { x: 3, y: 9, w: 40, h: 2, pitch: 5, bits: &bits }].into_iter();
+        assert!(g.glyphs(1, &mut it));
+        let w = writes(&g);
+        assert_eq!(w.iter().filter(|w| w.0 == reg::XYSTARTI).map(|w| w.1).collect::<Vec<_>>(), [3 << 16 | 9, 35 << 16 | 9]);
+        assert_eq!(w.iter().filter(|w| w.0 == reg::XYENDI).map(|w| w.1).collect::<Vec<_>>(), [34 << 16, 42 << 16]);
+        let rows: Vec<u32> = w.iter().filter(|w| w.0 == reg::ZPATTERN | 0x800).map(|w| w.1).collect();
+        assert_eq!(rows, [0xff00_0000, 0x0000_00ff, 0x8000_0000, 0x4000_0000]);
     }
 
     #[test]
@@ -382,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_push_sends_four_pixels_a_word_for_the_whole_words_of_a_row_and_the_rest_one_a_word() {
+    fn a_push_sends_four_pixels_a_word_and_pads_the_last_word_of_a_row_with_zero_pixels() {
         let pix: Vec<u8> = (0..64).collect();
         let accel = Accel { packed: true, ..Accel::NONE };
         let mut p = Platform::new(head(Lanes::Fixed, accel), mirror(16, 4, &pix));
@@ -391,12 +423,12 @@ mod tests {
         let w = writes(&p.chip);
         let hostrw = reg::HOSTRW0 | 0x800;
         let words: Vec<u32> = w.iter().filter(|w| w.0 == hostrw).map(|w| w.1).collect();
-        // rows 1 and 2: columns 2..10 as two words each, then column 10 of each as its own block
+        // rows 1 and 2, columns 2..11: two whole words and the ninth pixel alone in a third, per row
         let word = |a: u32| u32::from_be_bytes([a as u8, a as u8 + 1, a as u8 + 2, a as u8 + 3]);
-        assert_eq!(words, [word(18), word(22), word(34), word(38), 26 << 24, 42 << 24]);
+        assert_eq!(words, [word(18), word(22), 26 << 24, word(34), word(38), 42 << 24]);
         let packed = HOST_DRAWMODE1 | dm1::RWPACKED;
-        assert_eq!(w.iter().filter(|w| w.0 == reg::DRAWMODE1).map(|w| w.1).collect::<Vec<_>>(), [packed, HOST_DRAWMODE1]);
-        assert!(w.contains(&(reg::XYENDI, 9 << 16 | 2)) && w.contains(&(reg::XYSTARTI, 10 << 16 | 1)));
+        assert_eq!(w.iter().filter(|w| w.0 == reg::DRAWMODE1).map(|w| w.1).collect::<Vec<_>>(), [packed]);
+        assert!(w.contains(&(reg::XYENDI, 10 << 16 | 2)) && w.contains(&(reg::XYSTARTI, 2 << 16 | 1)));
     }
 
     #[test]

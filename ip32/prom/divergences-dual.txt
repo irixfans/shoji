@@ -1,0 +1,11 @@
+# Declared differences of the dual-order image's big-endian half, added to divergences.txt for promtrace.py diff --allow.
+# The firmware segment is stage two (ip32/prom/unpack): post1 copies its smaller chunk and the unpacker rebuilds
+# the firmware image in RAM, so the flash reads (not compared) and the RAM stores above the contract page differ,
+# and the unpacker's cache write-back and invalidate over the image are requests the stock copy does not make.
+# So are its UART set-up and the progress dots, one per 16 KiB of stream. promtrace drops the requests and the console
+# bytes of code in a skipours range; every other console byte still compares.
+skipours 0x8108044c 0x81081318 unpack step: cache write-back and invalidate over the unpacked image, the UART set-up and the progress dots
+# The unpack step moves every later instruction by its own count, so the CRIME timer's tick phase differs from the stock run's
+# by that count (66.67 MHz against the model's one instruction per 8 ns) and a loop that paces on it takes another number of
+# ticks. The chime's ring position is such a value; the write itself, its place and width still compare.
+reqval 0x1f300050 0 0x60000 audio chime ring position, a CRIME timer quotient

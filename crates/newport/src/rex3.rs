@@ -139,11 +139,36 @@ pub const POLL_LIMIT: u32 = 100_000;
 pub struct Rex3<B: Block> {
     pub b: B,
     pub lanes: Lanes,
+    /// Inside a batch: the last `DRAWMODE1`, `DRAWMODE0` and `COLORI` stored, so a repeat is not stored again.
+    cache: Option<[Option<u32>; 3]>,
 }
 
 impl<B: Block> Rex3<B> {
     pub fn new(b: B) -> Self {
-        Rex3 { b, lanes: Lanes::Fixed }
+        Rex3 { b, lanes: Lanes::Fixed, cache: None }
+    }
+
+    /// Between `batch(true)` and `batch(false)` nothing else may write the engine's draw state (the GL span stream is
+    /// one display driver call, which nothing interrupts); outside one every store is made.
+    pub fn batch(&mut self, on: bool) {
+        self.cache = on.then_some([None; 3]);
+    }
+
+    /// A draw-state register (`DRAWMODE1`, `DRAWMODE0`, `COLORI`): inside a batch a store of the value it already holds is skipped.
+    #[inline]
+    pub fn state(&mut self, r: u32, v: u32) {
+        if let Some(c) = &mut self.cache {
+            let slot = match r {
+                reg::DRAWMODE1 => 0,
+                reg::DRAWMODE0 => 1,
+                _ => 2,
+            };
+            if c[slot] == Some(v) {
+                return;
+            }
+            c[slot] = Some(v);
+        }
+        self.b.write32(r, v);
     }
 
     #[inline]

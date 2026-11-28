@@ -35,6 +35,8 @@ extern "C" {
     fn RegCloseKey(key: isize) -> i32;
     fn VirtualAlloc(addr: *mut c_void, size: u32, kind: u32, protect: u32) -> *mut c_void;
     fn Sleep(ms: u32);
+    fn QueryPerformanceCounter(v: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(v: *mut i64) -> i32;
     fn ExitProcess(code: u32) -> !;
 
     fn wglCreateContext(hdc: Hdc) -> Handle;
@@ -81,6 +83,7 @@ extern "C" {
 
 const PATCOPY: u32 = 0x00F0_0021;
 const ESC_STATS: i32 = 0x1F01;
+const ESC_RESET: i32 = 0x1F02;
 const ESC_SAY: i32 = 0x1F03;
 const HKLM: isize = 0x8000_0002u32 as i32 as isize;
 const MEM_COMMIT_RESERVE: u32 = 0x3000;
@@ -365,9 +368,38 @@ pub unsafe extern "C" fn start() -> ! {
         say(screen, &mut o);
     }
 
-    scene::draw(&mut Opengl32);
-    glFinish();
-    SwapBuffers(hdc);
+    // the same scene on one window as the CPU path (the whole frame pushed, the ICD's fallback) and as spans the display driver's
+    // REX3 draws, each with its register stores since the reset counted; then once more each, for timing the pair twice
+    let set_hw = wglGetProcAddress(b"glOrigamiHardware\0".as_ptr());
+    let mut freq = 0i64;
+    QueryPerformanceFrequency(&mut freq);
+    let mut frame = [(0u32, 0u32, 0u32); 4];
+    let mut counters = ([0u32; 16], [0u32; 32]);
+    for (pass, f) in frame.iter_mut().enumerate() {
+        if !set_hw.is_null() {
+            core::mem::transmute::<*const c_void, unsafe extern "C" fn(u32)>(set_hw)((pass & 1) as u32);
+        }
+        ExtEscape(screen, ESC_RESET, 0, null(), 0, null_mut());
+        let (mut t0, mut t1, mut t2) = (0i64, 0i64, 0i64);
+        QueryPerformanceCounter(&mut t0);
+        scene::draw(&mut Opengl32);
+        QueryPerformanceCounter(&mut t1);
+        glFinish();
+        SwapBuffers(hdc);
+        QueryPerformanceCounter(&mut t2);
+        let mut s = [0u32; 32];
+        ExtEscape(screen, ESC_STATS, 0, null(), 128, s.as_mut_ptr() as *mut u8);
+        let us = |a: i64, b: i64| ((b - a) * 1_000_000 / freq.max(1)) as u32;
+        *f = (s[6], us(t0, t2), us(t1, t2));
+        if pass == 1 {
+            // the counters of the first two passes, as the check has always bounded them
+            counters.1 = s;
+            let g = wglGetProcAddress(b"glGetOrigamiStats\0".as_ptr());
+            if !g.is_null() {
+                core::mem::transmute::<*const c_void, unsafe extern "C" fn(*mut u32)>(g)(counters.0.as_mut_ptr());
+            }
+        }
+    }
     let err = glGetError();
 
     // the frame as the ICD holds it, hashed the way the host test hashes it
@@ -380,6 +412,25 @@ pub unsafe extern "C" fn start() -> ! {
     o.kv("error", err);
     say(screen, &mut o);
 
+    o.s("gl frames");
+    o.kv("cpu_stores", frame[0].0);
+    o.kv("hw_stores", frame[1].0);
+    o.kv("fewer", (frame[1].0 < frame[0].0) as u32);
+    say(screen, &mut o);
+    // microseconds of the Count register: each pass whole, and its glFinish and SwapBuffers; order cpu, hw, cpu, hw
+    o.s("gl time");
+    for (k, f) in ["t0", "t1", "t2", "t3"].iter().zip(&frame) {
+        o.kv(k, f.1);
+    }
+    for (k, f) in ["p0", "p1", "p2", "p3"].iter().zip(&frame) {
+        o.kv(k, f.2);
+    }
+    // the part REX3 changes (glFinish and SwapBuffers) is shorter in both pairs; the whole pass, where the CPU rasteriser is
+    // most of the time, is shorter too but by less than the host's noise, so it is printed and not required
+    o.kv("present_faster", (frame[1].2 < frame[0].2 && frame[3].2 < frame[2].2) as u32);
+    o.kv("total_faster", (frame[1].1 < frame[0].1 && frame[3].1 < frame[2].1) as u32);
+    say(screen, &mut o);
+
     // a white bar above the taskbar tells the host the scene is on the screen
     let white = CreateSolidBrush(0xFF_FF_FF);
     SelectObject(screen, white);
@@ -388,20 +439,20 @@ pub unsafe extern "C" fn start() -> ! {
     // the HAL takes the screen for the counts, a minute later, after the host has saved it
     Sleep(60_000);
 
-    let mut c = [0u32; 10];
-    let f = wglGetProcAddress(b"glGetOrigamiStats\0".as_ptr());
-    if !f.is_null() {
-        core::mem::transmute::<*const c_void, unsafe extern "C" fn(*mut u32)>(f)(c.as_mut_ptr());
-    }
+    let c = counters.0;
     o.s("gl icd");
     for (k, v) in ["escapes", "uploads", "rows", "flushes", "triangles", "lines", "points", "fragments", "clears", "vertices"].iter().zip(c) {
         o.kv(k, v);
     }
     say(screen, &mut o);
-    let mut s = [0u32; 32];
-    ExtEscape(screen, ESC_STATS, 0, null(), 128, s.as_mut_ptr() as *mut u8);
+    o.s("gl span");
+    for (k, v) in ["streams", "drawn", "fills", "runs", "run_pixels"].iter().zip(&c[10..]) {
+        o.kv(k, *v);
+    }
+    say(screen, &mut o);
+    let s = counters.1;
     o.s("gl display");
-    for (k, v) in [("bus_writes", s[6]), ("commands", s[24]), ("rows", s[25]), ("presents", s[26]), ("surface", s[27])] {
+    for (k, v) in [("bus_writes", s[6]), ("commands", s[24]), ("rows", s[25]), ("presents", s[26]), ("surface", s[27]), ("ops", s[28])] {
         o.kv(k, v);
     }
     say(screen, &mut o);

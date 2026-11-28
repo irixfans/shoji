@@ -90,7 +90,8 @@ class Console:
     """The monitor as the script runner's keyboard and screen."""
     ext = "png"
     KEYS = {"ctrl-esc": ["ps2 key ctrl down", "ps2 esc", "ps2 key ctrl up"], "esc": ["ps2 esc"], "ret": ["ps2 enter"],
-            "ctrl": ["ps2 key ctrl down", "ps2 key ctrl up"], "ctrl-tab": ["ps2 key ctrl down", "ps2 key tab down", "ps2 key tab up", "ps2 key ctrl up"]}
+            "ctrl": ["ps2 key ctrl down", "ps2 key ctrl up"], "ctrl-tab": ["ps2 key ctrl down", "ps2 key tab down", "ps2 key tab up", "ps2 key ctrl up"],
+            "ctrl-alt-delete": ["ps2 key ctrl down", "ps2 key alt down", "ps2 key delete down", "ps2 key delete up", "ps2 key alt up", "ps2 key ctrl up"]}
 
     def __init__(self, m, d):
         self.m, self.d = m, d

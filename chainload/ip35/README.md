@@ -7,13 +7,18 @@ flash, two 8 MiB positions behind the Bedrock's boot space; the shim uses positi
 `boot -f dksc(0,2,8)shim MODE` on the onboard SCSI bus, where MODE is one of:
 
 - `status`: ask the flash for its CFI query, read the mode word, say whether the boot block is installed and the payload byte sum. Changes nothing.
-- `install`: save the stock sector 0 into the volume-header file `stock0`, rewrite sector 0 with the dual-order template and the little-endian stub
+- `install`: save the stock sector 0 into the volume-header file `stock0` and into the flash tail (`0x1b0000`, program-only, finished in place if a
+  power loss cut an earlier try short), rewrite sector 0 with the dual-order template and the little-endian stub
   (over unused slots of the vector table, `0x110` to `0x1ff`), and reset the node. The mode word stays big-endian, so the PROM boots again through
   the new first words on its own path.
 - `commit`: read the layer, build the record (the PROM's memory configuration and the RAM it describes), program both into the flash tail, clear
   mode-word bit 15 and the credit, clear the PROM's stale restart block and reset the node. The CPUs come up little-endian, run the stub from
   sector 0, which restores the memory configuration, copies the record and layer from the tail into RAM and enters the layer.
-- `restore`: put `stock0` back over sector 0 and reset: the way back to IRIX.
+- `nt`: not a mode but the same program under a second name in the volume header (`boot -f dksc(0,2,8)nt`): it always commits.
+- `roundtrip`: `commit`, then the switch back to IRIX from the stock copy in the flash tail (`nodeflash::install::switch_to_irix`: erase sector 0 and
+  program the installed image over it, bit 15 set, block kept), then reset, so SGI's PROM comes up again and the next `nt` is program-only. This runs the
+  NT to IRIX rewrite while the CPU is still big-endian; the little-endian PROM's return command that runs it for real is not built.
+- `restore`: put `stock0` back over sector 0 and reset: the way back to IRIX from the disk.
 
 The reset is the stock PROM's own restart: reset enable 1, then a local and port reset (`6`) at the network interface (chips `platforms/ip35`).
 
@@ -25,9 +30,9 @@ hardware replays the flash word at a cold reset is **inferred** (chips `platform
 node reset the PROM and IRIX issue is a cold reset for the processors is **inferred**, and the IP35 case is rated an approximation in QEMU's page.
 Which byte order a little-endian CPU reads a flash word in is **unknown**: the block is built for the byte reading, which is QEMU's. The tail
 past the payload is outside the processor's reset view in QEMU, which is why the stub is in sector 0 and reads the tail through the boot space;
-whether the hardware window reaches that far is unknown. `status` has also run on QEMU's `fuel`, `origin350` and `tezro-one-processor` (observed on the model; [ip35-family](../../docs/designs/ip35-family.md#10-what-ran-on-2026-11-26)), and the Fuel's install and commit through to NT's kernel banner. Nothing has run on hardware.
+whether the hardware window reaches that far is unknown. `status` has also run on QEMU's `fuel`, `origin350` and `tezro-one-processor` (observed on the model; [ip35-family](../../docs/designs/ip35-family.md#10-what-ran-on-2026-11-26)), and the Fuel's install and commit through to NT's kernel banner. `roundtrip` and `nt` ran on QEMU's `origin300` (`origin300-switch`). Nothing has run on hardware.
 
 ## Build and test
 
 `sh chainload/ip35/build.sh OUT` builds `OUT/shim.elf` in the toolchain image. `tools/bootcheck/boot origin300-prom-desktop` runs install and
-commit and boots NT to the desktop. The logic is tested in `crates/nodeflash` and `crates/chainload`.
+the `nt` commit and boots NT to the desktop; `origin300-switch` runs install, `roundtrip` and `nt` with no NT disk. The logic is tested in `crates/nodeflash` and `crates/chainload`.

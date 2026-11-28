@@ -1,0 +1,14 @@
+[package]
+name = "ioc4kbd"
+version = "0.0.0"
+edition = "2021"
+description = "ioc4kbd.sys: keyboard and mouse port driver for the IOC4's PS/2 block, in place of i8042prt.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ioc4 = { path = "../../crates/ioc4" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ps2port = { path = "../ps2port" }

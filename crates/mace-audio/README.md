@@ -2,7 +2,9 @@
 
 The O2's MACE audio interface and the Analog Devices AD1843 codec on its serial link: codec bring-up, one playback ring and the buffer queue a wave driver feeds it. `drivers/maceaud` wraps it as the NT 4.0 wave-out driver `maceaud.sys`. Host-tested against a software MACE audio block and codec.
 
-**Hardware.** MACE audio at `0x1f300000` (64-bit registers, ISA block with the ring base and interrupt status 64 KiB above it) and one AD1843, revision 1 in public O2 boot reports. Playback uses channel 1 (block offset `0x40`, ring ID 1). Capture and playback 2 are not driven yet.
+**Hardware.** MACE audio at `0x1f300000` (64-bit registers, ISA block with the ring base and interrupt status 64 KiB above it) and one AD1843, revision 1 in public O2 boot reports. Playback uses channel 1 (block offset `0x40`, ring ID 1). Playback 2 is not driven.
+
+**Capture.** Channel 0 (block offset `0x20`, ring ID 0, the first 4 KiB of the ring block), with the codec's ADC format fields (register 26 bits 3:0) set to signed 16-bit, the input rate on clock generator 1 (register 17) and the threshold interrupt at half full (MACE ISA status bit 2, vector level 32 + 2). The chip owns the write pointer and software the read pointer, each in 32-byte blocks of four frames; a sample is taken from bits 23:8 of each word, the left word in the high half of the item, as the playback ring puts it (established for playback: the MACE specification; for capture, software expectation: Linux `sgio2audio.c` takes capture and playback samples from the same shifts, OpenBSD copies the ring raw). Which codec input the O2's connectors use is unknown, so the source select is left at its reset value (line).
 
 **Established** (MACE specification rev 2.0 pp. 61 to 66, AD1843 data sheet rev 0, read through chips `devices/mace_audio` and `devices/ad1843` at `92a0517`): the register layout, the codec command word, the 4 KiB ring of 128 blocks of 32 bytes with one block never used, the sample word (16 bits at bits 23:8 of each 32-bit half, sign extended above, tag byte ignored), the codec's start-up order and rate and format registers.
 

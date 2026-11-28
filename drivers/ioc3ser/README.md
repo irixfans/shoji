@@ -2,8 +2,9 @@
 
 `ioc3ser.sys`, the serial port driver for the IOC3's port B, installed as `serial.sys` in place of the stock driver. Port
 B is COM1; port A stays with the HAL as the console and debugger port. The UART logic (divisors, line control, the
-byte-lane rule) is in the `ioc3::uart` module of [`crates/ioc3`](../../crates/ioc3), host-tested; this crate is the NT
-glue, with the shared pieces from [`ntglue`](../ntglue).
+byte-lane rule) is in the `ioc3::uart` module of [`crates/ioc3`](../../crates/ioc3), host-tested; the driver body is the shared
+[`serialport`](../serialport) core, and this crate finds the IOC3 and supplies its register access, with the shared pieces from
+[`ntglue`](../ntglue).
 
 Serves the Origin 200 (COM1). The Origin 2000 has not been run with it.
 

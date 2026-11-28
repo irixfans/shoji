@@ -12,6 +12,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "audiotool-app"
+version = "0.0.0"
+dependencies = [
+ "wave-mixer",
+]
+
+[[package]]
 name = "bindgen"
 version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,6 +223,24 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ntglue",
+ "serialport",
+]
+
+[[package]]
+name = "ioc4"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "ioc4kbd"
+version = "0.0.0"
+dependencies = [
+ "ioc4",
+ "mmio",
+ "nt-mem",
+ "ps2port",
 ]
 
 [[package]]
@@ -464,6 +489,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rad1"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "rad1-drv"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "nt-mem",
+ "ntglue",
+ "rad1",
+]
+
+[[package]]
 name = "rad4"
 version = "0.0.0"
 dependencies = [
@@ -537,10 +579,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "serialport"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "nt-mem",
+ "ntglue",
+]
+
+[[package]]
+name = "sgimix"
+version = "0.0.0"
+dependencies = [
+ "wave-mixer",
+]
+
+[[package]]
 name = "shlex"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
+
+[[package]]
+name = "stopdesk-app"
+version = "0.0.0"
 
 [[package]]
 name = "syn"
@@ -581,6 +643,10 @@ dependencies = [
  "usb",
  "usbhid",
 ]
+
+[[package]]
+name = "wave-mixer"
+version = "0.0.0"
 
 [[package]]
 name = "wd33c93"

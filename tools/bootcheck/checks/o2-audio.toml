@@ -1,5 +1,5 @@
 name = "o2-audio"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else STAGE=ntarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, mmdrv.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, mmdrv.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-audio"
 
 [[marker]]
@@ -45,3 +45,27 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [352, 220, 320, 112]
 sha256 = "1ba4f47fb5cea9d4fadfc720c13f4cb455863fdaa0549bfde77ef360456b7e98"
 
+
+# the master volume the guest sets through the mixer API (audiotool mix): maceaud.sys writes DAC1's analog gain code 8 + (65535 - v) * 56 / 65536 (1.5 dB
+# a step below code 8, data sheet p. 34), which is 3 steps (0.5957) on the left and 13 (0.1059) on the right
+[[volume]]
+set = [61440, 49152]
+gain = [0.5957, 0.1059]
+tol = 0.04
+
+# wave in: the emulator's audio input is fed a looping one-second 48 kHz WAV of this signal (QEMU's wav backend, `input-path`), and the guest's
+# `audiotool rec 22050` records about three seconds of it through winmm, mmdrv.dll and the wave-in device to D:\rec.wav. The input runs from the
+# codec's reset, so the recording starts anywhere in the loop: each channel is fitted with a sine of its own frequency at a free phase.
+# The bounds are the first run's, widened a little: the emulator resamples 48 kHz to 22.05 kHz.
+[record]
+rate = 48000
+seconds = 1.0
+left_hz = 1000
+right_hz = 2000
+amplitude = 16384
+record_rate = 22050
+min_frames = 60000
+skip = 2205
+gain = [0.9, 1.1]
+residual_max = 0.1
+tone_share = 0.99

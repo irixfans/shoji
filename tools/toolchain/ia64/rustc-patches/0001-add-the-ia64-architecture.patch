@@ -1,0 +1,137 @@
+Add the ia64 architecture to rustc's target specification, so that "arch": "ia64" is known and
+every exhaustive match on architectures compiles. The C ABI classifier is the next patch; until then
+an extern "C" call on ia64 panics as it does for any unknown architecture.
+For rustc nightly-2026-11-26 (6c709eb42).
+
+--- a/compiler/rustc_span/src/symbol.rs
++++ b/compiler/rustc_span/src/symbol.rs
+@@ -1138,6 +1138,7 @@
+         i64,
+         i128,
+         i128_type,
++        ia64,
+         ident,
+         ident_from_str_and_span,
+         if_let,
+--- a/compiler/rustc_target/src/spec/mod.rs
++++ b/compiler/rustc_target/src/spec/mod.rs
+@@ -1768,6 +1768,7 @@
+         Bpf = "bpf",
+         CSky = "csky",
+         Hexagon = "hexagon",
++        Ia64 = "ia64",
+         LoongArch32 = "loongarch32",
+         LoongArch64 = "loongarch64",
+         M68k = "m68k",
+@@ -1805,6 +1806,7 @@
+             Self::Bpf => sym::bpf,
+             Self::CSky => sym::csky,
+             Self::Hexagon => sym::hexagon,
++            Self::Ia64 => sym::ia64,
+             Self::LoongArch32 => sym::loongarch32,
+             Self::LoongArch64 => sym::loongarch64,
+             Self::M68k => sym::m68k,
+@@ -1837,10 +1839,10 @@
+ 
+         match self {
+             AArch64 | RiscV32 | RiscV64 => true,
+-            AmdGpu | Arm | Arm64EC | Avr | Bpf | CSky | Hexagon | LoongArch32 | LoongArch64
+-            | M68k | Mips | Mips32r6 | Mips64 | Mips64r6 | Msp430 | Nvptx64 | PowerPC
+-            | PowerPC64 | S390x | Sparc | Sparc64 | SpirV | Wasm32 | Wasm64 | X86 | X86_64
+-            | Xtensa | Other(_) => false,
++            AmdGpu | Arm | Arm64EC | Avr | Bpf | CSky | Hexagon | Ia64 | LoongArch32
++            | LoongArch64 | M68k | Mips | Mips32r6 | Mips64 | Mips64r6 | Msp430 | Nvptx64
++            | PowerPC | PowerPC64 | S390x | Sparc | Sparc64 | SpirV | Wasm32 | Wasm64 | X86
++            | X86_64 | Xtensa | Other(_) => false,
+         }
+     }
+ }
+@@ -2124,7 +2126,7 @@
+             // - Check that calling c-variadic functions defined in Rust can be called from C.
+             // For most targets `tests/run-make/c-link-to-rust-va-list-fn` can be used here.
+             // For no_std targets a manual setup may be needed.
+-            Sparc | Avr | M68k | Msp430 => {
++            Sparc | Avr | Ia64 | M68k | Msp430 => {
+                 CVariadicStatus::Unstable { feature: sym::c_variadic_experimental_arch }
+             }
+ 
+@@ -3092,6 +3094,7 @@
+             Arch::CSky => (Architecture::Csky, None),
+             Arch::Arm64EC => (Architecture::Aarch64, Some(object::SubArchitecture::Arm64EC)),
+             Arch::AmdGpu
++            | Arch::Ia64
+             | Arch::Nvptx64
+             | Arch::SpirV
+             | Arch::Wasm32
+--- a/compiler/rustc_target/src/target_features.rs
++++ b/compiler/rustc_target/src/target_features.rs
+@@ -1243,7 +1243,7 @@
+             Arch::M68k => M68K_FEATURES,
+             Arch::Avr => AVR_FEATURES,
+             Arch::Xtensa => XTENSA_FEATURES,
+-            Arch::AmdGpu | Arch::Msp430 | Arch::SpirV | Arch::Other(_) => &[],
++            Arch::AmdGpu | Arch::Ia64 | Arch::Msp430 | Arch::SpirV | Arch::Other(_) => &[],
+         }
+     }
+ 
+@@ -1279,7 +1279,7 @@
+             Arch::CSky => CSKY_FEATURES_FOR_CORRECT_FIXED_LENGTH_VECTOR_ABI,
+             // FIXME: for some tier3 targets, we are overly cautious and always give warnings
+             // when passing args in vector registers.
+-            Arch::Msp430 | Arch::SpirV | Arch::Xtensa | Arch::Other(_) => &[],
++            Arch::Ia64 | Arch::Msp430 | Arch::SpirV | Arch::Xtensa | Arch::Other(_) => &[],
+         }
+     }
+ 
+--- a/compiler/rustc_target/src/asm/mod.rs
++++ b/compiler/rustc_target/src/asm/mod.rs
+@@ -281,7 +281,7 @@
+             Arch::M68k => Some(Self::M68k),
+             Arch::CSky => Some(Self::CSKY),
+             Arch::Xtensa => Some(Self::Xtensa),
+-            Arch::Other(_) => None,
++            Arch::Ia64 | Arch::Other(_) => None,
+         }
+     }
+ }
+--- a/compiler/rustc_codegen_llvm/src/va_arg.rs
++++ b/compiler/rustc_codegen_llvm/src/va_arg.rs
+@@ -1330,6 +1330,7 @@
+         ),
+ 
+         Arch::Bpf => bug!("bpf does not support c-variadic functions"),
++        Arch::Ia64 => bug!("ia64 has no LLVM backend"),
+         Arch::SpirV => bug!("spirv does not support c-variadic functions"),
+ 
+         Arch::Other(ref arch) => {
+--- a/src/tools/miri/src/shims/alloc.rs
++++ b/src/tools/miri/src/shims/alloc.rs
+@@ -42,6 +42,7 @@
+             | Arch::Arm64EC
+             | Arch::LoongArch64
+             | Arch::Mips64
++            | Arch::Ia64
+             | Arch::Mips64r6
+             | Arch::S390x
+             | Arch::Sparc64
+--- a/src/librustdoc/clean/cfg.rs
++++ b/src/librustdoc/clean/cfg.rs
+@@ -727,6 +727,7 @@
+         Bpf => "BPF",
+         CSky => "C-SKY",
+         Hexagon => "Hexagon",
++        Ia64 => "IA-64",
+         LoongArch32 => "LoongArch32",
+         LoongArch64 => "LoongArch64",
+         M68k => "Motorola 680x0",
+--- a/compiler/rustc_target/src/callconv/mod.rs
++++ b/compiler/rustc_target/src/callconv/mod.rs
+@@ -822,7 +822,7 @@
+             Arch::RiscV32 | Arch::RiscV64 => compute_abi::<riscv::RiscvCallConv, _, _>(cx, self),
+             Arch::Wasm32 | Arch::Wasm64 => compute_abi::<wasm::WasmCallConv, _, _>(cx, self),
+             Arch::Bpf => compute_abi::<bpf::BpfCallConv, _, _>(cx, self),
+-            arch @ (Arch::SpirV | Arch::Other(_)) => {
++            arch @ (Arch::Ia64 | Arch::SpirV | Arch::Other(_)) => {
+                 panic!("no lowering implemented for {arch}")
+             }
+         }

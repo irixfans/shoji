@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn the_stages_own_word_is_one_256_mib_bank() {
-        // ntarc's reset-vector stage writes 0x31: bank 0 on, size code 3
+        // devarc's reset-vector stage writes 0x31: bank 0 on, size code 3
         assert_eq!(banks(0x31).collect::<Vec<_>>(), [(0, 0x1_0000)]);
     }
 

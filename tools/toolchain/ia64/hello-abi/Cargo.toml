@@ -1,0 +1,16 @@
+[package]
+name = "ia64-hello-abi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Calls C and is called from C with structs, HFAs and varargs: the IA-64 C ABI test"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 2
+panic = "abort"
+
+[workspace]

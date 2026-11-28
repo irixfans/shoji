@@ -1,5 +1,5 @@
 name = "indy-gl-scene"
-about = """Indy (iris indy_ip24, R4400SC) as indy-gdi-scene, with our OpenGL installable client driver, newptgl.dll, beside glscene.exe on D:. glscene.exe registers the ICD (OpenGLDrivers\\newport = newptgl), makes a window at (100, 100) with a device pixel format, draws a lit, depth-tested, textured scene (gl-core's `scene`) through opengl32, finishes, swaps, and reads the frame back. `gl renderer=` must be the ICD's string (Microsoft's software GL says "GDI Generic"), the hash of the read-back frame must equal the one gl-core's host test computes for the same scene, the counters must show the frame crossed from the ICD to newport.dll and onto the screen, and the 256 by 192 window on the screen must hash to the one recorded. iris crops from its 1282-pixel screen."""
+about = """Indy (iris indy_ip24, R4400SC) as indy-gdi-scene, with our OpenGL installable client driver, newptgl.dll, beside glscene.exe on D:. glscene.exe registers the ICD (OpenGLDrivers\\newport = newptgl), makes a window at (100, 100) with a device pixel format, draws a lit, depth-tested, textured scene (gl-core's `scene`) through opengl32, finishes, swaps, and reads the frame back. It draws the scene twice: first with the ICD sending the whole frame as pixels (the CPU path, the baseline), then with the ICD sending a span stream that newport.dll draws with REX3 block fills and packed host pixels; each pass's register stores are counted from a reset. `gl renderer=` must be the ICD's string (Microsoft's software GL says "GDI Generic"), the hash of the read-back frame must equal the one gl-core's host test computes for the same scene, the REX3 pass must store fewer registers than the CPU pass (and under a bound), and the 256 by 192 window on the screen, which the REX3 pass drew last, must hash to the value the CPU path's frame converted to the palette gave. iris crops from its 1282-pixel screen."""
 run = "tools/bootcheck/boot indy-gl-scene"
 
 [[marker]]
@@ -20,7 +20,7 @@ re = 'gl context set_format=1 created=1 current=1'
 
 # opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
 [[marker]]
-re = 'gl renderer=Origami Newport CPU rasteriser \(newptgl\)'
+re = 'gl renderer=Origami Newport REX3 spans \(newptgl\)'
 
 # the float arguments and results crossed opengl32's table and the FPU intact: matrix entries and helper results as bit patterns, the
 # same ones gl-core's host tests assert (a rotation went to NaN when the compiler kept single-precision values in odd FPU registers)
@@ -35,13 +35,31 @@ re = 'gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 p
 [[marker]]
 re = 'gl frame hash=0?c1d1247616676e7 error=0'
 
-# the ICD's counters: 16 triangles and 21,741 fragments, one frame uploaded in 192 rows
+# the register stores of each pass, from a reset before it: the REX3 pass stores fewer (the CPU pass is 12,293 with the whole
+# window pushed four pixels a word; the REX3 pass measured 3,918) and under a bound. `gl time` is the Count register in microseconds,
+# the pair run twice: the part REX3 changes must be shorter in both pairs, the whole pass is recorded
 [[marker]]
-re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=16 lines=1 points=0 fragments=21741 clears=1 vertices=62'
+re = 'gl frames cpu_stores=\d+ hw_stores=\d+ fewer=1'
 
-# the display driver took that frame: its surface is the window's size and one swap put it on the screen
 [[marker]]
-re = 'gl display bus_writes=\d+ commands=\d+ rows=192 presents=1 surface=49152'
+re = 'gl time t0=\d+ t1=\d+ t2=\d+ t3=\d+ p0=\d+ p1=\d+ p2=\d+ p3=\d+ present_faster=1 total_faster=[01]'
+
+[[counter]]
+re = 'gl frames cpu_stores=\d+ hw_stores=(\d+)'
+count = 1
+sum_max = 4300
+
+# the ICD's counters over both passes: 16 triangles and 21,741 fragments each, one frame uploaded in 192 rows (the CPU pass)
+[[marker]]
+re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124'
+
+# the second pass went as a span stream: three escapes, one frame drawn by it, and every op the display driver was sent was run
+[[marker]]
+re = 'gl span streams=\d+ drawn=1 fills=\d+ runs=\d+ run_pixels=\d+'
+
+# the display driver took both frames: its surface is the window's size and each swap put one on the screen
+[[marker]]
+re = 'gl display bus_writes=\d+ commands=\d+ rows=192 presents=2 surface=49152 ops=\d+'
 
 [[marker]]
 re = 'gl geometry cx=1280 cy=1024'

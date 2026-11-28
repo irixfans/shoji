@@ -149,7 +149,7 @@ def switch_little(mon):
 
 
 RESTART_LINE = b"windo2 HAL: cold reset"
-STAGE_LINE = b"ntarc: NT ARC stage"
+STAGE_LINE = b"devarc: bring-up and diagnostics firmware"
 COLD_RESET_GRACE = 10  # wall seconds the model gets to restart the machine after the HAL's line
 LOG = None
 cold_deadline = None

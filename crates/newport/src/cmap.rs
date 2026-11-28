@@ -14,10 +14,20 @@ const CRS_REVISION: u32 = 6;
 /// The cursor's four colour-map entries start here ([`crate::xmap9::CURSOR_CMAP_MSB`] shifted left by 5); code 0 is transparent.
 pub const CURSOR_BASE: u16 = (crate::xmap9::CURSOR_CMAP_MSB as u16) << 5;
 
-/// The board revision, bits 6:4 of colour map 0's revision register.
-pub fn board_revision<B: Block>(r: &mut Rex3<B>) -> Result<u8, Timeout> {
+/// Colour map 0's revision register: bits 2:0 the map's revision, 6:4 the board revision, 7 an 8-bit board (above board revision 1).
+pub fn revision<B: Block>(r: &mut Rex3<B>) -> Result<u8, Timeout> {
     r.wait_backend_idle()?;
-    Ok((r.dcb_read(dcb::mode(dcb::CMAP0, CRS_REVISION, PROTOCOL | dcb::W1)) >> 24) as u8 >> 4 & 7)
+    Ok((r.dcb_read(dcb::mode(dcb::CMAP0, CRS_REVISION, PROTOCOL | dcb::W1)) >> 24) as u8)
+}
+
+pub fn board_revision(reg: u8) -> u8 {
+    reg >> 4 & 7
+}
+
+/// The frame buffer's planes, 8 or 24, where the register says; boards of revision 0 and 1 carry no depth bit and are told
+/// apart by a write-and-read test of 12-bit pixels, which is not built (None).
+pub fn planes(reg: u8) -> Option<u8> {
+    (board_revision(reg) > 1).then(|| if reg & 0x80 != 0 { 8 } else { 24 })
 }
 
 /// Both maps get the same entry. The address goes out low byte first, which
@@ -34,4 +44,19 @@ pub fn set_entry<B: Block>(r: &mut Rex3<B>, index: u16, rgb: [u8; 3]) -> Result<
         (rgb[0] as u32) << 24 | (rgb[1] as u32) << 16 | (rgb[2] as u32) << 8,
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_depth_bit_counts_only_above_board_revision_1() {
+        assert_eq!((board_revision(0x32), planes(0x32)), (3, Some(24)));
+        assert_eq!(planes(0xb2), Some(8));
+        assert_eq!(planes(0x22), Some(24));
+        assert_eq!(planes(0x82), None, "revision 0 carries no bit");
+        assert_eq!(planes(0x92), None, "revision 1 carries no bit");
+        assert_eq!(planes(0x02), None);
+    }
 }

@@ -385,3 +385,245 @@ fn the_stub_and_the_boot_block_fit_where_they_are_put() {
     assert_eq!(0x20_0000 - IP35.payload_len, 620_888);
     assert!(IP27.stub_at >= IP27.payload_len && IP35.saved_at >= IP35.payload_len);
 }
+
+// ---- the way back from NT: the stock copy in the tail and the switch to IRIX (Origin 300 layout)
+
+/// An Origin 300 flash taken to the NT side: installed with the stub and the stock copy, the record and layer staged,
+/// committed. Returns the model and the sector 0 images of the installed (big-endian) and committed (NT) states.
+fn nt_side() -> (Model, Vec<u8>, Vec<u8>) {
+    let mut m = Model::with_contents(IP35.part, ip35_flash());
+    let (stub, blob) = (stub35(), blob35());
+    install_with_stub(&mut m, &IP35, &stub, &mut |_| true).unwrap();
+    stage(&mut m, &IP35, &[], &blob).unwrap();
+    let installed = m.mem[..0x1_0000].to_vec();
+    commit(&mut m, &IP35, &stub).unwrap();
+    let nt = m.mem[..0x1_0000].to_vec();
+    (m, installed, nt)
+}
+
+fn erases(m: &Model) -> Vec<u32> {
+    m.cycles.iter().filter_map(|c| if let crate::model::Cycle::EraseStart(s) = c { Some(*s) } else { None }).collect()
+}
+
+#[test]
+fn ip35_install_keeps_a_stock_copy_in_the_tail_without_a_second_erase() {
+    let mut m = Model::with_contents(IP35.part, ip35_flash());
+    let stock = m.mem[..0x1_0000].to_vec();
+    assert_eq!(stock_copy(&mut m, &IP35), Ok(StockCopy::Missing));
+    install_with_stub(&mut m, &IP35, &stub35(), &mut |_| true).unwrap();
+    let at = IP35.stock_copy_at.unwrap() as usize;
+    assert_eq!(&m.mem[at..at + 0x1_0000], &stock[..]);
+    assert_eq!(stock_copy(&mut m, &IP35), Ok(StockCopy::Valid));
+    assert_eq!(erases(&m), vec![0]);
+    // the copy sits clear of the record and the layer, and the byte sum of the payload is untouched
+    assert!(at as u32 >= IP35.saved_at + 0x1000 + 0x3_f000 && at + 0x1_0000 <= 0x20_0000);
+    assert_eq!(payload_sum(&mut m, &IP35), Ok(0));
+    // the IP27 has no room for one
+    let mut m27 = model();
+    full_install(&mut m27);
+    assert_eq!(stock_copy(&mut m27, &IP27), Ok(StockCopy::Unused));
+}
+
+#[test]
+fn ip35_the_round_trip_irix_nt_irix_nt_erases_sector_zero_only_on_the_way_back() {
+    let (mut m, installed, nt) = nt_side();
+    assert_eq!(erases(&m), vec![0]);
+    switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+    // the way back is the installed image again, byte for byte, so the next switch to NT is program-only
+    assert_eq!(&m.mem[..0x1_0000], &installed[..]);
+    assert!(image::is_big_endian(&m.mem[..0x1_0000]) && image::commit_ready(&m.mem[..0x1_0000]));
+    assert_eq!(payload_sum(&mut m, &IP35), Ok(0));
+    assert_eq!(erases(&m), vec![0, 0]);
+    commit(&mut m, &IP35, &stub35()).unwrap();
+    assert_eq!(&m.mem[..0x1_0000], &nt[..]);
+    assert_eq!(erases(&m), vec![0, 0]);
+    // and again: the copy and the tail are never consumed
+    switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+    assert_eq!(&m.mem[..0x1_0000], &installed[..]);
+    assert_eq!(stock_copy(&mut m, &IP35), Ok(StockCopy::Valid));
+    let (stub, blob) = (stub35(), blob35());
+    assert_eq!(&m.mem[IP35.saved_at as usize..IP35.saved_at as usize + blob.len()], &blob[..]);
+    assert_eq!(&m.mem[IP35.stub_at as usize..IP35.stub_at as usize + stub.len()], &stub[..]);
+}
+
+#[test]
+fn ip35_the_switch_back_returns_the_stock_reset_code_and_the_stock_sum() {
+    let (mut m, installed, _) = nt_side();
+    let stock = ip35_flash()[..0x1_0000].to_vec();
+    switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+    // outside the template, the stub, the credit and the balance byte, sector 0 is SGI's own
+    let diff: Vec<usize> = (0..0x1_0000).filter(|i| m.mem[*i] != stock[*i]).collect();
+    assert!(diff.iter().all(|i| *i < 0x20 || (0x110..0x1e0).contains(i) || (0x94..0x98).contains(i)), "{diff:x?}");
+    assert_eq!(image::byte_sum(&m.mem[..0x1_0000]), image::byte_sum(&stock));
+    assert_eq!(&m.mem[..0x1_0000], &installed[..]);
+    let be = Machine::new(m.mem.clone(), false, IP35.lane).with_code(vec![(0, 0x28)]).run();
+    assert_eq!(be, Stop::Left { pc: 0xbfc0_0400, a0: 0 });
+}
+
+#[test]
+fn ip35_the_switch_back_refuses_on_any_doubt_before_it_erases() {
+    let refuse = |m: &mut Model, e: Error| {
+        let n = erases(m).len();
+        assert_eq!(switch_to_irix(m, &IP35, &stub35()), Err(e));
+        assert_eq!(erases(m).len(), n);
+    };
+    // big-endian already
+    let mut m = Model::with_contents(IP35.part, ip35_flash());
+    install_with_stub(&mut m, &IP35, &stub35(), &mut |_| true).unwrap();
+    refuse(&mut m, Error::AlreadyBigEndian);
+    // not installed: a stock flash with the little-endian word, as a foreign flasher might leave it
+    let (mut m, _, _) = nt_side();
+    let at = IP35.stock_copy_at.unwrap() as usize;
+    let before = m.mem.clone();
+    // a copy that is missing
+    let mut gone = Model::with_contents(IP35.part, {
+        let mut f = before.clone();
+        f[at..at + 0x1_0000].fill(0xff);
+        f
+    });
+    refuse(&mut gone, Error::BadStockCopy);
+    // a copy with one bit cleared (a cut-short or a damaged copy): the byte sum no longer matches
+    let mut bad = Model::with_contents(IP35.part, {
+        let mut f = before.clone();
+        let i = (0x200..0x1_0000).find(|i| f[*i] != 0 && f[*i] != 0xff).unwrap();
+        f[at + i] = 0x00;
+        f
+    });
+    refuse(&mut bad, Error::BadStockCopy);
+    // a copy that already carries the block is not a stock sector
+    let mut blocked = Model::with_contents(IP35.part, {
+        let mut f = before.clone();
+        let s0 = f[..0x1_0000].to_vec();
+        f[at..at + 0x1_0000].copy_from_slice(&s0);
+        f
+    });
+    refuse(&mut blocked, Error::BadStockCopy);
+    // a stub that is not the staged one
+    let mut other = stub35();
+    other[0] ^= 1;
+    assert_eq!(switch_to_irix(&mut m, &IP35, &other), Err(Error::StubMismatch));
+    assert_eq!(erases(&m).len(), 1);
+    // a layout with no copy
+    let mut m27 = model();
+    full_install(&mut m27);
+    commit(&mut m27, &IP27, &stub()).unwrap();
+    assert_eq!(switch_to_irix(&mut m27, &IP27, &stub()), Err(Error::NoStockCopy));
+}
+
+#[test]
+fn ip35_an_install_over_a_foreign_copy_is_refused_before_the_erase() {
+    let mut f = ip35_flash();
+    let at = IP35.stock_copy_at.unwrap() as usize;
+    // a byte that would need a 0 turned into a 1
+    let i = (0x200..0x1_0000).find(|i| f[*i] != 0 && f[*i] != 0xff).unwrap();
+    f[at + i] = 0x00;
+    let mut m = Model::with_contents(IP35.part, f);
+    assert_eq!(install_with_stub(&mut m, &IP35, &stub35(), &mut |_| true).err(), Some(Error::TailNotErased(at as u32)));
+    assert!(erases(&m).is_empty());
+}
+
+/// What a flash boots to: each side must reach its own code from sector 0 exactly as the two images leave it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Boots {
+    Irix,
+    Nt,
+    Neither,
+}
+
+fn boots(mem: &[u8], installed: &[u8], nt: &[u8], blob: &[u8]) -> Boots {
+    let s0 = &mem[..0x1_0000];
+    if s0 == installed && image::is_big_endian(s0) {
+        let be = Machine::new(mem.to_vec(), false, IP35.lane).with_code(vec![(0, 0x28)]).run();
+        if be == (Stop::Left { pc: 0xbfc0_0400, a0: 0 }) {
+            return Boots::Irix;
+        }
+    }
+    if s0 == nt && !image::is_big_endian(s0) {
+        let mut le = Cpu64::new(mem.to_vec(), IP35.payload_len, S35.md_pa);
+        let at = S35.ram_phys as usize;
+        if le.run(2_000_000) == Some((0xffff_ffff_a041_1000, 0xffff_ffff_a041_0000)) && le.ram[at..at + blob.len()] == blob[..] {
+            return Boots::Nt;
+        }
+    }
+    Boots::Neither
+}
+
+/// Power fails at cycles of the switch back and returns: NT boots for a cut before the erase, and neither OS boots for a cut
+/// inside the erase window (D-0032's accepted exposure). The cuts are `cuts`' edges and one in 509.
+#[test]
+fn power_loss_over_the_switch_to_irix_leaves_one_os_except_inside_the_erase_window() {
+    let (start, installed, nt) = nt_side();
+    let blob = blob35();
+    let n = start.cycles.len();
+    let mut probe = start.clone();
+    switch_to_irix(&mut probe, &IP35, &stub35()).unwrap();
+    let total = probe.cycles.len();
+    let (first, last) = probe.erase_window_from(n).unwrap();
+    assert_eq!(boots(&probe.mem, &installed, &nt, &blob), Boots::Irix);
+    let (mut nt_cuts, mut neither_cuts) = (0, 0);
+    for cut in cuts(n, total, first, last) {
+        let mut m = start.clone();
+        m.power_loss_after = Some(cut);
+        let r = switch_to_irix(&mut m, &IP35, &stub35());
+        assert!(r.is_err(), "cut {cut} was not noticed");
+        m.power_on();
+        let b = boots(&m.mem, &installed, &nt, &blob);
+        match b {
+            Boots::Nt => {
+                assert!(cut <= first, "cut {cut}: NT still boots inside the window ({first},{last}]?");
+                nt_cuts += 1;
+            }
+            Boots::Irix => panic!("cut {cut}: IRIX boots before the last programmed unit ({first},{last}]"),
+            Boots::Neither => {
+                assert!(cut > first && cut <= last, "cut {cut} outside the erase window ({first},{last}] left neither OS");
+                neither_cuts += 1;
+            }
+        }
+        // a cut before the erase, or after it has ended, leaves a flash a second try finishes
+        if b != Boots::Neither {
+            m.cycles.clear();
+            if b == Boots::Nt {
+                switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+            }
+            assert_eq!(boots(&m.mem, &installed, &nt, &blob), Boots::Irix, "cut {cut}");
+        }
+    }
+    // the part is bootable before the erase starts and again after the last program cycle, and nowhere between
+    assert!(nt_cuts >= 5 && neither_cuts > 100, "{nt_cuts} {neither_cuts}");
+}
+
+/// The window is the erase plus the sector's programming, and nothing else is written in it.
+#[test]
+fn the_erase_window_holds_the_erase_and_the_sector_programming_only() {
+    let (mut m, _, _) = nt_side();
+    let n = m.cycles.len();
+    switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+    let (first, last) = m.erase_window_from(n).unwrap();
+    let in_window = &m.cycles[first..=last];
+    assert_eq!(erases(&m).len(), 2);
+    let programmed: Vec<u32> = in_window.iter().filter_map(|c| if let crate::model::Cycle::ProgramData(a, _) = c { Some(*a) } else { None }).collect();
+    // every programmed unit is inside sector 0, and nothing after the window changes the flash
+    assert!(programmed.iter().all(|a| *a < 0x1_0000 / 2));
+    assert!(m.cycles[last + 1..].iter().all(|c| matches!(c, crate::model::Cycle::Command(..))));
+    assert!(first > n);
+}
+
+/// A cut while the install stages the copy, before any erase, leaves SGI's flash as it was; running install again finishes it.
+#[test]
+fn ip35_power_loss_while_the_install_stages_the_copy_is_finished_by_running_it_again() {
+    let start = Model::with_contents(IP35.part, ip35_flash());
+    let mut probe = start.clone();
+    install_with_stub(&mut probe, &IP35, &stub35(), &mut |_| true).unwrap();
+    let (first, _) = probe.erase_window().unwrap();
+    let want = probe.mem[..0x1_0000].to_vec();
+    for cut in cuts(0, first, 0, first).into_iter().step_by(6) {
+        let mut m = start.clone();
+        m.power_loss_after = Some(cut);
+        assert!(install_with_stub(&mut m, &IP35, &stub35(), &mut |_| true).is_err(), "cut {cut}");
+        assert_eq!(m.mem[..IP35.payload_len as usize], start.mem[..IP35.payload_len as usize], "cut {cut}");
+        m.power_on();
+        install_with_stub(&mut m, &IP35, &stub35(), &mut |_| true).unwrap();
+        assert_eq!(m.mem[..0x1_0000], want[..], "cut {cut}");
+        assert_eq!(stock_copy(&mut m, &IP35), Ok(StockCopy::Valid), "cut {cut}");
+    }
+}

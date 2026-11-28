@@ -12,11 +12,19 @@ pub enum Uart {
 }
 
 impl Uart {
-    /// The IOC3's BAR0, for the calendar clock and the interrupt mask; the IOC4 has no code for either yet.
+    /// The IOC3's BAR0, for the interrupt mask; the IOC4 has no code for it yet.
     pub fn ioc3_bar(self) -> Option<u64> {
         match self {
             Uart::Ioc3(u) => Some(u - ioc3::UART_A),
             Uart::Ioc4(_) => None,
+        }
+    }
+
+    /// Either chip's BAR0, where its byte bus and calendar clock sit.
+    pub fn bar0(self) -> u64 {
+        match self {
+            Uart::Ioc3(u) => u - ioc3::UART_A,
+            Uart::Ioc4(u) => u - ioc4::UART_0,
         }
     }
 }
@@ -72,5 +80,7 @@ mod tests {
         assert_eq!(r.io_writes(), [(0x1000 + 3, 1, b'x' as u64)], "the IOC4's byte lane");
         assert_eq!(Uart::Ioc3(0x1000 + 0x2_0178).ioc3_bar(), Some(0x1000));
         assert_eq!(Uart::Ioc4(0x1000).ioc3_bar(), None);
+        assert_eq!(Uart::Ioc4(0x1000 + 0x380).bar0(), 0x1000);
+        assert_eq!(Uart::Ioc3(0x1000 + 0x2_0178).bar0(), 0x1000);
     }
 }

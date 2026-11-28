@@ -13,6 +13,7 @@ mod bus;
 mod dirty;
 mod geom;
 pub mod glesc;
+pub mod glstream;
 mod platform;
 
 #[cfg(feature = "nt")]

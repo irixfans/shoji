@@ -7,7 +7,7 @@ description = "The Visual Workstation's NT loader: an ARC client for the x86 PRO
 
 [dependencies]
 # the FAT and ISO 9660 readers; without `fw`, which is the MIPS firmware entry
-ntarc = { path = "../../crates/ntarc", default-features = false }
+ntarc = { package = "arcfw", path = "../../crates/arcfw", default-features = false }
 
 [[bin]]
 name = "vixnt-loader"

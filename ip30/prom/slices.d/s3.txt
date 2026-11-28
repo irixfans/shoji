@@ -1,0 +1,23 @@
+Slice 3: from reset to the first graphical screen, "Running power-on diagnostics...", on QEMU's octane, the stock IP30 PROM 4.17. It contains slices 1 and 2.
+
+Inputs
+  PROM image      IP30prom.bin from the IRIX 6.5.30 media, 879,312 bytes, sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
+  QEMU            sgi-origami b5d0e2ed2da, build-fast (the Octane's models are unchanged since 26d07c743ec, which slice 2 used)
+  Launcher         main b273dc01c5a with the folds patch (docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch) cherry-picked (a private worktree, not landed)
+  Machine         octane, one processor, --icount 3, --rtc vm,base=2026-01-01T00:00:00, --emu-id 42, fresh NVRAM and clock files, the default IMPACT (SI) graphics board
+  Trace           dev ram, dev tb, dev foldcache, dev timer 0xff20000 (HEART's counter), dev stop ic 303,000,000, limit 150,000,000 records (s3.env)
+  Stop            the first run of the block at physical 0x1fc420c4, the block that follows the delay loop in fn_41fe4, at instruction 302,541,482 (record 22,984,756 of the stock trace).
+                  `promtrace.py --stop-block 0x1fc420c4` ends every trace it reads before that block's tb record, so two builds end at the same point whatever their instruction counts.
+
+What the stock run does after slice 2 (measured, one capture to 600,000,000 instructions, block records only)
+  The serial console prints nothing after "Re-Initializing PDS": with a graphics board fitted the PROM's console is the graphics board, and the text goes to its framebuffer.
+  New functions by instruction count (first block run): 43 at 42.5M to 47.2M, 40 at 63.8M to 88M, 12 at 104M to 179M, 47 at 220M to 221M and 33 at 300M to 302.5M, 175 in all up to the stop. From 50M to 225M the
+  run makes about 4.5 million accesses to the board's registers (`sgi-mgras.regs`), most of them polls. The last function before the stop starts a wait: one pass of about 63,000 instructions makes a
+  handful of byte accesses through an index register at physical 0x1f6a0000 and a data register at 0x1f6c0000 (indexes 0xb, 0xa, 0x4a, 0, 2, 4, 7, 8, 9, 0x48, 6, 0xe; inferred: a real-time clock's registers, read to see
+  whether a second has passed) and repeats. It repeats unchanged to 458M, where two more functions run, and the earlier 3,000,000,000-instruction capture shows it still waiting.
+  A QMP screendump at instruction 303,000,000 shows the Octane welcome screen and a dialog "Running power-on diagnostics..." (docs/notebooks/prom/ip30-slice3/gfx-stock.png).
+
+Stock capture
+  stock-a, stock-b   22,985,230 lines, 303,000,000 instructions, trace sha256 2b7b1862..., byte for byte identical (cmp).
+  executed           4,886 block starts in 397 functions, 131,292 bytes of the 501,788 bytes of code (executed.d/s3.txt) up to the stop; slice 2's 222 functions and 175 more (69,032 bytes, 8 to 8,116 bytes each:
+                     53 of at most 128 bytes, 84 of 129 to 512, 38 larger; the largest are fn_3e654 at 8,116, fn_3d7ec at 3,688 and fn_41658 at 2,444).

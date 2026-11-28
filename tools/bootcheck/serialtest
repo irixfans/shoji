@@ -10,7 +10,7 @@ usage:
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
   serialtest seq SCRIPT OUTDIR CHECK   prints SCRIPT as the DEVARC_SEQ text devarc/run-qemu.py runs (the O2 has no port B)
 
-`run` starts origint/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
+`run` starts ip27/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
 host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE",
 "SECONDS host-run NAME COMMAND ARGS..." which runs a host command and keeps its output in OUTDIR/NAME; seconds
 from the run's start) and records what the guest writes to port B in OUTDIR/b.rx, with a
@@ -150,7 +150,7 @@ def run(script, out, qemu, flash, disk, log, secs):
     env["DEVARC_SERIAL_B"] = "chardev:sb"
     env["DEVARC_INPUT"] = "|".join(f"{t:.1f}:{h.replace('@OUT@', str(out))}" for t, h in events)
     t0[0] = time.time()
-    subprocess.run(["sh", str(REPO / "origint/guest/run.sh"), qemu, flash, disk, log, str(int(secs))], env=env, check=False)
+    subprocess.run(["sh", str(REPO / "ip27/guest/run.sh"), qemu, flash, disk, log, str(int(secs))], env=env, check=False)
     th.join(10)
     th2.join(10)
     (out / "b.rx").write_bytes(rx)

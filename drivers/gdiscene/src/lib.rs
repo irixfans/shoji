@@ -256,7 +256,7 @@ pub unsafe extern "C" fn start() -> ! {
     let mut s = [0u32; 32];
     ExtEscape(hdc, ESC_STATS, 0, null(), 128, s.as_mut_ptr() as *mut u8);
     o.s("gdi pointer");
-    for (k, v) in [("shapes", s[9]), ("moves", s[10]), ("declined", s[11]), ("board_rev", s[12])] {
+    for (k, v) in [("shapes", s[9]), ("moves", s[10]), ("declined", s[11]), ("board_rev", s[12]), ("planes", s[13])] {
         o.kv(k, v);
     }
     say(hdc, &mut o);

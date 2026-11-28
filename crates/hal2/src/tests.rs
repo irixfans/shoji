@@ -415,13 +415,24 @@ fn eight_bit_and_mono_buffers_widen_to_stereo_frames() {
 }
 
 #[test]
-fn volume_goes_to_the_8_bit_registers_by_side() {
+fn volume_scales_each_side_in_software_and_leaves_the_registers_at_full() {
     let mut r = rig(Layout::Words);
     r.p.chip.init().unwrap();
-    r.p.chip.set_volume(0x8000_0000, 0x4000_0000);
+    r.p.chip.set_volume(0xc000_0000, 0x6000_0000);
     let f = fake(&mut r);
-    assert_eq!((f.regs[&VOL_LEFT], f.regs[&VOL_RIGHT]), (0x80, 0x40));
-    assert_eq!(r.p.chip.volume(), (0x8000_0000, 0x4000_0000));
+    assert_eq!((f.regs[&VOL_LEFT], f.regs[&VOL_RIGHT]), (0xff, 0xff));
+    assert_eq!(r.p.chip.volume(), (0xc000_0000, 0x6000_0000));
+    r.p.chip.put(0, 20000, 20000);
+    r.p.chip.put(1, 20000, 20000);
+    r.p.chip.set_volume(0, u32::MAX);
+    r.p.chip.put(2, 20000, 20000);
+    let f = fake(&mut r);
+    let at = |frame: usize| unsafe {
+        let p = f.mem.add(4096 + frame * 8).cast::<u32>();
+        (core::ptr::read_volatile(p), core::ptr::read_volatile(p.add(1)))
+    };
+    assert_eq!(at(0), ((((20000i32 * 0xc001) >> 16) << 8) as u32, (((20000i32 * 0x6001) >> 16) << 8) as u32));
+    assert_eq!(at(2), (0, 20000 << 8));
 }
 
 #[test]

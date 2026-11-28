@@ -11,11 +11,19 @@
 #          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
 #          octane2-desktop (the Octane2, an R12000 and 256 MiB, the same way)
+#          octane-audio (the Octane with rad1.sys on its onboard RAD1: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the RAD1 records it, and
+#          the capture is compared with the source as o2-audio does)
+#          origin2000-audio (the one-node Origin 2000 with rad1.sys on the BaseIO-G's MediaIO RAD1 (board 7): mplay32 plays a known 44.1 kHz stereo WAV from D:, QEMU's wav
+#          audiodev on the RAD1 records it, and the capture is compared with the source as octane-audio does)
+#          origin200-audio (the Origin 200 with the PCI Digital Audio Board (board 13) in Bridge slot 4: rad1.sys plays through its AES3 output, QEMU's aes-audiodev records it)
 #          origin300-prom-desktop (the Origin 300's desktop, typed on USB as origin300-usb, reached through SGI's stock IP35 PROM 6.210 and the chain loader)
+#          origin300-switch (the Origin 300, no NT disk: the shim's install keeps a stock copy of sector 0 in the flash tail, `roundtrip` commits and switches back to IRIX from it, SGI's PROM
+#          comes up again, `nt` commits once more and the little-endian stage runs; needs IP35PROM_PAYLOAD and QEMU, no INSTALLED)
 #          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's VGA in head E, the keyboard on the IOC3's PS/2 port;
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
-#          origin350-prom-stage, origin350-prom-boot (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
-#          with our HAL on the PIC, ql12160.sys and originfb.sys on QEMU's VGA, to the Begin Logon screen; needs QEMU an earlier change, and INSTALLED for the boot check)
+#          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro,topology=tezro-one-processor`, with the Origin 350's stage and drivers; needs QEMU an earlier change and INSTALLED)
+#          origin350-prom-stage, origin350-prom-boot, origin350-prom-desktop (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
+#          with our HAL on the PIC, ql12160.sys and originfb.sys on QEMU's VGA, to the Begin Logon screen, and with ioc4kbd.sys on to the desktop and the proof screens; needs QEMU an earlier change, and INSTALLED for the boot and desktop checks)
 #          origin300-desktop (the same on two processors with a Cad Duo, an IOC3 card, in head E's option slot 2: its PS/2 ports
 #          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and an earlier change, the Cad Duo change stacked on it)
 #          indy-gdi-scene (the Indy under our display driver DLL, newport.dll, in framebuf.dll's place: gdiscene.exe draws a fixed GDI scene after
@@ -25,48 +33,56 @@
 #          indy-gl-scene (the Indy as indy-gdi-scene, but glscene.exe registers our OpenGL ICD, newptgl.dll (beside it on D:), draws a lit, depth-tested,
 #          textured scene through opengl32 and swaps: the renderer string must be the ICD's, the frame hash read back and the screen crop must match,
 #          and the counters must show the frame went through the display driver; needs BUILD/drivers/newport.dll, newptgl.dll and BUILD/tests/glscene.exe)
+#          indy-stop (the Indy as indy-desktop, plus stopdesk.exe: after the desktop the program raises a hard error, the kernel bug-checks, and the HAL's
+#          blue STOP screen must replace the desktop, pointer and taskbar included; STOP_BUSY=1 also repaints from a second thread; needs BUILD/drivers/newport.dll and BUILD/tests/stopdesk.exe)
 #          indy-restart (the Indy: a native program sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; needs BUILD/tests/autochk.exe)
 #          o2-gdi-scene-8, o2-gdi-scene-16, o2-gdi-scene-32 (the O2 at 1280 x 1024 and that many bits, under crime.sys and our display driver crime.dll:
 #          gdiscene.exe draws a fixed GDI scene after logon, the driver prints its store counts on the serial line and the scene's screen hash is checked;
-#          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe; STAGE=ntarc only)
+#          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe; reads its disk through the stage, not a RAM disk)
+#          indy-prom-desktop (the Indy's real route: stock PROM, the hook as a modified chip carries it, the EEROM flip and WR_ST;
+#          needs an iris with the EEROM byte-order latch, branch indy/nt)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32; the other Origin checks use QEMU's VGA)
 #          origin200-net (the Origin 200 with ioc3net.sys in place of the Jazz adapter's driver, on a tap device in a private
 #          network namespace: ping both ways, 10 echoes each; needs INSTALLED to be an install with TCP/IP, see README)
 #          origin200-serial (the Origin 200 with ioc3ser.sys: a pattern file moved over COM1 both ways, by NT's mode and copy)
-#          origin200-setup, origin2000-setup (NT Setup itself on the Origin 200 and on the one-node Origin 2000, unattended: text mode,
-#          GUI mode and the first boot of what it installed to the desktop and the proof stage, through the NT ARC stage; needs no
+#          origin200-setup, origin2000-setup, origin2000-mp2-setup (NT Setup itself on the Origin 200 and on the one-node and two-node Origin 2000, unattended: text mode,
+#          GUI mode and the first boot of what it installed to the desktop and the proof stage, through devarc; needs no
 #          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
 #          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, crime.sys as the frame-buffer miniport, macekbd.sys; needs QEMU_O2)
-#          o2-ntdll (the O2 under devarc with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
+#          indy-setup (NT Setup itself on the Indy, unattended: setupldr from iris's CD, text mode, GUI mode, two restarts, the installed system
+#          logged on and the proof stage, through devarc; needs an iris with the unaligned-access BadVAddr fix, branch indy/nt)
+#          o2-ntdll (the O2 under devarc's RAM-disk mode with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
 #          it ends at STOP c0000143)
-#          o2-desktop (the O2's proving path: the ARC stage at reset, with crime.sys, crime.dll and macekbd.sys, to the desktop; STAGE=ntarc only)
+#          o2-desktop (the O2's proving path: devarc at reset, with crime.sys, crime.dll and macekbd.sys, to the desktop; reads its disk through the stage)
 #          o2-prom-desktop (the O2's primary check: the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its
 #          image, on the R5000 module, little-endian from power-on as a module variant: no separate ARC stage; needs PROM_UNPACK)
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
 #          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
-#          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else STAGE=ntarc)
+#          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else devarc)
 #          indy-audio (the Indy with hal2.sys: mplay32 plays a known 48 kHz stereo WAV from D: through winmm and mmdrv.dll, iris records the frames HAL2's codec
 #          reads (IRIS_AUDIO_DUMP), and the capture must equal the source frame for frame; needs BUILD/drivers/hal2.sys and an iris with the dump)
 #          o2-net (the O2 with macenet.sys in place of the Jazz adapter's driver, on a tap device in a private network namespace:
-#          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; STAGE=ntarc only)
+#          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; reads its disk through the stage)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
 # Environment (all absolute paths):
 #   WORK       scratch directory for outputs (made with tools/launcher scratch new); runs land in $WORK/boot/CHECK
-#   BUILD      directory holding hals/{origint,windy}.dll and drivers/{ioc3kbd,originfb,newport,wd33c93}.sys
+#   BUILD      directory holding hals/{ip27,ip22}.dll and drivers/{ioc3kbd,originfb,newport,wd33c93}.sys
 #              (build-all.sh's out directory, `tools/bootcheck/stage-build` copies them)
 #   QEMU       qemu-system-mips64 for the Origin checks (the sgi-origami branch with the IP35 byte-order restart, QEMU an earlier change, and
 #              the XBridge little-endian mode, an earlier change, for origin300-stop7b)
+#              The Origin 200 and 2000 chain checks refuse a QEMU without an earlier change (the node flash's doubleword reading), which the sgi-origami branch has.
 #   QEMU_O2    for the O2 checks: a build of the O2 branches (sgi-origami-o2-unified-20261122, 738ace99c6e or later)
-#   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch spike/indy-ps2-tab: its monitor presses Tab for the proof stage)
+#   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch indy/nt)
 #   INSTALLED  raw image of the Jazz-made NT install (D: at sector 12320)
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
-#   STAGE  devarc (the default) or ntarc: the product ARC stage instead of devarc, with no RAM disk, for the
-#          Origin, Indy, o2-desktop and o2-net checks. It reads the disk through the ISP1040, the WD33C93A or the AIC-7880.
+#   STAGE  devarc (the default): the bring-up firmware, which reads the NT disk through the ISP1040, ISP12160, WD33C93A or AIC-7880.
 #          chain (origin200-prom-desktop, origin2000-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
 #          disk at SCSI id 2, which writes the dual-order boot block into the node flash, clears the mode word's bit 15 and
 #          cold-resets, and the little-endian stage starts from the flash. Needs IP27PROM_PAYLOAD, the stock 6.156 payload, and for the
 #          Origin 2000 IO6_PROM, the base I/O PROM image (QEMU's io-prom option). The two-node check gives the shim the node count 2, so node 1's flash is written too.
+#   RAMDISK  1: devarc's RAM-disk mode, where the loader's files come from an MBR image the emulator puts in RAM and the stage
+#          drives no controller (the first checks ran this way). Only the o2, ip27 and ip22 boards have it; the default is 0.
 #   BOOT_SCREEN  space-separated seconds: also take a screendump of the boot text at each (boot-SECONDS.ppm, .png on the Indy);
 #                the Origin 200, the Indy and the O2 (o2-desktop) draw it
 #   PROOF=0  leaves out the proof stage the desktop checks of the machines with a keyboard end with: System Properties and
@@ -80,19 +96,41 @@
 #   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
 #   IO6_PROM  (origin2000-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
-# Runs the existing launchers (origint/guest/bigdisk.sh, devarc/build.sh, devarc/run-qemu.py, windy/run-iris.sh)
+# Runs the existing launchers (ip27/guest/bigdisk.sh, devarc/build.sh, devarc/run-qemu.py, ip22/run-iris.sh)
 # in the toolchain image where they need it. Leave TMPDIR unset for them: it makes wine segfault.
 set -eu
 check=$1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 : "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}"
-case $check in origin200-setup|origin2000-setup|o2-setup|indy-setup|origin350-prom-stage) ;; *) : "${INSTALLED:?}" ;; esac
+case $check in origin200-setup|origin2000-setup|origin2000-mp2-setup|o2-setup|indy-setup|origin350-prom-stage|origin300-switch) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$check" "$@"; }
 mkdir -p "$WORK/ctr-$check/home"
+# a check with a [record] table feeds the emulator's audio input a looping WAV (QEMU's wav backend `input-path`), which the guest's audiotool records
+record_input() {
+  inwav=
+  grep -q '^\[record\]' "$here/checks/$toml.toml" || return 0
+  "$here/bootcheck" record-make "$here/checks/$toml.toml" "$out/input.wav"
+  inwav=",input-path=$out/input.wav,input-loop=on"
+}
+# D:\rec.wav, which the guest wrote, against the [record] table's signal; sets audio_rc
+record_check() {
+  grep -q '^\[record\]' "$here/checks/$toml.toml" || return 0
+  rm -f "$out/rec.wav"
+  ctr sh -c 'MTOOLS_SKIP_CHECK=1 mcopy -n -i /o/disk/big.img@@2113536 ::/rec.wav /o/rec.wav' >/dev/null 2>&1 || :
+  "$here/bootcheck" record "$here/checks/$toml.toml" "$out/rec.wav" | tee -a "$out/audio.txt" || audio_rc=1
+}
+# D:\audiotool.txt and D:\audiorec.txt, which the guest's audiotool wrote to the disk (partition 2 starts after the 32-sector MBR gap and the 4096-sector loader
+# partition), and D:\sgimix.log, which only a trace build of sgimix.dll writes
+audiotool_log() {
+  for f in audiotool.txt audiorec.txt sgimix.log; do
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@2113536 ::/$f" >"$out/$f" 2>&1 || :
+    [ ! -s "$out/$f" ] || grep -q "not found" "$out/$f" || { echo "guest $f:"; cat "$out/$f"; }
+  done
+}
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
@@ -104,25 +142,26 @@ export CTR_MOUNTS="${INSTALLED:+-v $INSTALLED:/installed.raw:ro} -v $out:/o"
 proof=""; [ "${PROOF:-1}" = 0 ] || ! grep -q '^\[\[proof\]\]' "$here/checks/$toml.toml" || proof=1
 proof_stage() {
   [ -n "$proof" ] || return 0
-  ext=ppm; [ "${port:-}" = windy ] && ext=png
+  ext=ppm; [ "${port:-}" = ip22 ] && ext=png
   DEVARC_SCRIPT=$("$here/bootcheck" proof "$here/checks/$toml.toml" "$out" $ext); export DEVARC_SCRIPT
   secs=${SECS:-1800}
   shotargs="$shotargs --proof --shot sysdm=$out/sysdm.$ext --shot winmsd-version=$out/winmsd-version.$ext --shot winmsd-system=$out/winmsd-system.$ext"
 }
 
-case $check in origin200-setup|origin2000-setup)
-  # Setup on the Origin 200 and the one-node Origin 2000: the stage starts setupldr from the CD, the answer file runs text mode and
+case $check in origin200-setup|origin2000-setup|origin2000-mp2-setup)
+  # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the proof stage
   : "${QEMU:?}"
-  [ "${STAGE:-ntarc}" = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; }
-  port=origint machine=origin200 nfeatures=""
-  if [ $check = origin2000-setup ]; then
-    machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000"
-  fi
-  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh ip27 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-    || { tail -20 "$out/ntarc-build.log"; exit 1; }
-  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/origint.dll} KBD=$BUILD/drivers/ioc3kbd.sys "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+  [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
+  port=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M oemset=$repo/ip27/setup
+  case $check in
+  origin2000-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
+  origin2000-mp2-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M oemset=$repo/ip27/setup-mp ;;
+  esac
+  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27 /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip27.dll} KBD=$BUILD/drivers/ioc3kbd.sys SETUP=$oemset "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -132,9 +171,9 @@ case $check in origin200-setup|origin2000-setup)
   keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
   shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
   proof_stage
-  DEVARC_MACHINE=$machine DEVARC_MEM=128M DEVARC_SMP=1 DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+  DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=scsi.0,scsi-id=4,drive=c0 -device VGA,romfile=,addr=5,vgamem_mb=1" \
-    python3 "$repo/devarc/run-qemu.py" ip27 "$QEMU" "$out/ntarc/flash-ip27.bin" - "$out/serial.log" $secs
+    python3 "$repo/devarc/run-qemu.py" ip27 "$QEMU" "$out/devarc/flash-ip27.bin" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   exit ;;
@@ -144,11 +183,11 @@ if [ $check = o2-setup ]; then
   # Setup on the O2: the stage starts setupldr from the CD, text mode and GUI mode run unattended, and the guest restarts twice.
   # QEMU's CRIME ignores the cold-reset bit until QEMU #2416 lands, so run-qemu.py resets the machine itself (a labelled stand-in).
   : "${QEMU_O2:?}"
-  [ "${STAGE:-ntarc}" = ntarc ] || { echo "boot: o2-setup runs under STAGE=ntarc only" >&2; exit 2; }
-  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2 /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-    || { tail -20 "$out/ntarc-build.log"; exit 1; }
-  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/windo2.dll} HAL_NAME=windo2.dll KBD=$BUILD/drivers/macekbd.sys \
-    DISPLAY_SYS=$BUILD/drivers/crime.sys SETUP=$repo/windo2/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+  [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: o2-setup reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
+  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh o2 /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip32.dll} HAL_NAME=windo2.dll KBD=$BUILD/drivers/macekbd.sys \
+    DISPLAY_SYS=$BUILD/drivers/crime.sys SETUP=$repo/ip32/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -156,57 +195,120 @@ if [ $check = o2-setup ]; then
   shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
   keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
   shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
-  port=windo2
+  port=ip32
   proof_stage
   # -icount: the AT29C040A model ends a page load whose bytes arrive more than 150 us of QEMU's virtual clock apart, which a loaded host
   # causes without it (the HAL's env write then ends in STOP 0x2E at the flash). The part's data sheet has that window; the guest is not at fault.
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
-    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/ntarc/flash-o2.bin" - "$out/serial.log" $secs
+    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/devarc/flash-o2.bin" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   exit
 fi
 
-case $check in origin350-prom-stage|origin350-prom-boot)
-  # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
-  # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
-  # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen.
+case $check in origin300-switch)
+  # Install (keeps the stock sector's copy in the tail), `roundtrip` (commit, then the switch back to IRIX, run big-endian: the
+  # little-endian return command does not exist yet), `nt` (commit again). Needs no NT disk.
   : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
-  init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
-  rm -rf "$out/stores"
-  "$init" --machine origin350,topology=origin350-ip53,nodes=1 --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
-    || { tail -5 "$out/init.log"; exit 1; }
-  ctr env SHOJI_NATIVE=1 FEATURES=",pic" sh /src/ntarc/build.sh ip35chain /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-    || { tail -20 "$out/ntarc-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
   ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
     || { tail -20 "$out/chain-build.log"; exit 1; }
   head -c 65536 /dev/zero >"$out/stock0.bin"
-  python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/ntarc/layer-ip35.bin" stock0="$out/stock0.bin"
+  python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" nt="$out/chain/shim.elf" layer="$out/devarc/layer-ip35.bin" stock0="$out/stock0.bin"
+  python3 "$here/ip35flash" "$IP35PROM_PAYLOAD" 2 "$out/node-flash.raw"
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  rm -f "$out/serial.log"
+  boot="dksc(0,2,8)"
+  DEVARC_MACHINE=origin300 DEVARC_SMP=2 DEVARC_MEM=512M DEVARC_STOP_AFTER=1 \
+  DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f ${boot}shim install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f ${boot}shim roundtrip;expect:cold reset#2;expect:Option?#3;send:5;sleep:3;send:boot -f ${boot}nt;expect:nothing to boot" \
+  DEVARC_QEMU_ARGS="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/node-flash.raw" - "$out/serial.log" ${SECS:-1200}
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
+  exit ;;
+esac
+
+case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|tezro-prom-desktop)
+  # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
+  # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
+  # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen; the desktop check types
+  # Ctrl+Alt+Delete and Return on the IOC4's PS/2 port (ioc4kbd.sys), then the proof stage opens System Properties and winmsd.
+  : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
+  # the one-processor Tezro board has one PIC at widget 15, so the Origin 350's stage serves it unchanged
+  machine=origin350,topology=origin350-ip53,nodes=1 smp=4 mem=2G vgabus=pic-pic-head-0.0
+  case $check in tezro-prom-desktop) machine=tezro,topology=tezro-one-processor,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
+  init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
+  rm -rf "$out/stores"
+  "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
+    || { tail -5 "$out/init.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 FEATURES=",pic" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
+    || { tail -20 "$out/chain-build.log"; exit 1; }
+  head -c 65536 /dev/zero >"$out/stock0.bin"
+  python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/devarc/layer-ip35.bin" stock0="$out/stock0.bin"
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   rm -f "$out/serial.log"
   boot="dksc(0,2,8)shim"
-  last="nothing to boot" nt_disk="" stop=1 shots="" shotargs=""
-  if [ $check = origin350-prom-boot ]; then
+  last="nothing to boot" nt_disk="" stop=1 shots="" shotargs="" keys="" secs=1200 kbd_env=()
+  if [ $check != origin350-prom-stage ]; then
     hal=${2:-$BUILD/hals/ip35.dll}
     [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
     cp "$hal" "$out/hal.dll"; cp "$BUILD/drivers/ql12160.sys" "$BUILD/drivers/originfb.sys" "$out/"
-    ctr env MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=Ncr53c9x Serial" \
-      sh /src/origint/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
+    case $check in origin350-prom-desktop|tezro-prom-desktop) cp "$BUILD/drivers/ioc4kbd.sys" "$out/"; kbd_env=(KBD_SYS=/o/ioc4kbd.sys) ;; esac
+    ctr env "${kbd_env[@]}" MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=Ncr53c9x Serial" \
+      sh /src/ip27/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
       || { tail -20 "$out/disk-build.log"; exit 1; }
     last="executing"
     # QEMU's VGA is a bench display in head 0's free device 2, where the IO9's second connector is (inferred)
-    nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device VGA,bus=pic-pic-head-0.0,addr=2,romfile=,vgamem_mb=1"
-    shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm" shotargs="--shot logon=$out/logon.ppm" stop=2
+    nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device VGA,bus=$vgabus,addr=2,romfile=,vgamem_mb=1"
+    stop=2
+    [ $check != origin350-prom-boot ] || { shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
-  DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=origin350,topology=origin350-ip53,nodes=1 DEVARC_SMP=4 DEVARC_MEM=2G DEVARC_STOP_AFTER=$stop DEVARC_SHOTS=$shots \
+  if [ $check = origin350-prom-desktop ] || [ $check = tezro-prom-desktop ]; then
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
+    keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+    # the guest clock is fixed to mid-day: in the host's midnight hour NT opened an Invalid System Time box (see the ip35 notebook)
+    nt_disk="$nt_disk -rtc base=2026-11-25T11:30:00,clock=vm"
+    proof_stage
+  fi
+  DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=$machine DEVARC_SMP=$smp DEVARC_MEM=$mem DEVARC_STOP_AFTER=$stop DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
   DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:$last" \
   DEVARC_QEMU_ARGS="$nt_disk -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
-    python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-1200} R16000
+    python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-$secs} R16000
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   exit ;;
 esac
+
+if [ $check = indy-setup ]; then
+  # Setup on the Indy: the stage starts setupldr from the CD (iris's SCSI id 4), text mode and GUI mode run unattended, the guest restarts
+  # twice through the PROM's hook and the last boot is the installed system. Setup's text mode maps newport.sys's shadow frame buffer.
+  : "${IRIS:?}"
+  [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: indy-setup reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
+  ctr env SHOJI_NATIVE=1 FEATURES=",newport" sh /src/devarc/build.sh ip22 /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} HAL_NAME=windy.dll OEM_FILES=$BUILD/drivers/wd33c93.sys \
+    DISPLAY_SYS=$BUILD/drivers/newport.sys SETUP=$repo/ip22/setup "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+    || { tail -20 "$out/prepare.log"; exit 1; }
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR" "$out/disk"
+  ln -sf "$out/media/disk.raw" "$out/disk/big.img"
+  gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+  port=ip22
+  shotargs="--shot install-done=$out/install-done.png --shot logon-dialog=$out/logon-dialog.png --shot desktop=$out/desktop.png"
+  proof_stage
+  secs=${SECS:-4200}
+  DEVARC_SCRIPT="gate $(gate install-done) $secs|shot $out/install-done.png|key ret|gate $(gate begin-logon) $secs|key ctrl-alt-delete|gate $(gate logon-dialog) 300|shot $out/logon-dialog.png|key ret|gate $(gate desktop) 900|shot $out/desktop.png${DEVARC_SCRIPT:+|$DEVARC_SCRIPT}"
+  export DEVARC_SCRIPT
+  DEVARC_RAM=0 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1" \
+    sh "$repo/ip22/run-iris.sh" "$BUILD/hals/ip22.dll" "$out/serial.log" $secs
+  # shellcheck disable=SC2086
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
+  exit
+fi
 
 # the Origin 2000's display: a RAD4-KM in the PCI carrier in XIO slot 2 (PsiTech's own Origin 2000 card; ruling 7 and 8)
 o2k_rad4km="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
@@ -214,18 +316,22 @@ o2k_rad4km="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2
 wired=5
 secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features="" serial="" display="" desktop=""
 case $check in
-origin200-desktop|origin200-prom-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
-origin2000-prom-desktop) : "${IO6_PROM:?}"; port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin200-desktop|origin200-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
+origin2000-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
-origin200-mp-desktop|origin200-mp-prom-desktop) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
-origin2000-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin200-mp-desktop|origin200-mp-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
+origin2000-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
-origin2000-mp2-desktop) port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin2000-audio) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
+  audio_global=sgi-rad1-audio.audiodev=snd0 machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+origin200-audio) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -device sgi-rad1-pci,addr=4"; audio=1 secs=${SECS:-2400}
+  audio_global=sgi-rad1-pci.aes-audiodev=snd0 machine=origin200 ;;
+origin2000-mp2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
-origin2000-mp2-prom-desktop) : "${IO6_PROM:?}"; port=origint features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin2000-mp2-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
-origin200-net) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
-origin200-serial) port=origint features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=1 secs=740 ;;
+origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
+origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=1 secs=740 ;;
 origin300-stop7b) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-150} ;;
 octane-stop7b) port=ip30 machine=octane mem=128M secs=${SECS:-150} ;;
 octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
@@ -233,6 +339,8 @@ octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
 octane-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
 octane2-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
+octane-audio) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
 origin300-usb) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} display=1 usb=1 mp=1
   qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse -rtc base=2026-11-25T11:30:00,clock=vm" ;;
@@ -249,13 +357,13 @@ origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-
 fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
   qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -rtc base=2026-11-25T11:30:00,clock=vm" ;;
-indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene|indy-audio) port=windy features=",newport" ;;
-o2-ntdll) port=windo2 ;;
-o2-desktop) port=windo2 ;;
-o2-prom-desktop) port=windo2 ;;
-o2-net) port=windo2 ;;
-o2-audio) port=windo2 ;;
-o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) port=windo2 ;;
+indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio|indy-prom-desktop) port=ip22 features=",newport" ;;
+o2-ntdll) port=ip32 ;;
+o2-desktop) port=ip32 ;;
+o2-prom-desktop) port=ip32 ;;
+o2-net) port=ip32 ;;
+o2-audio) port=ip32 ;;
+o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) port=ip32 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 qemu_extra="${qemu_extra:-} ${BOOT_QEMU_EXTRA:-}"
@@ -263,15 +371,18 @@ hal=${2:-$BUILD/hals/$port.dll}
 [ -f "$hal" ] || { echo "boot: no HAL at $hal" >&2; exit 2; }
 
 # the loader: devarc for the board, its features fixed inside the toolchain image
-board=ip27; [ $port = windy ] && board=ip22; [ $port = windo2 ] && board=o2; [ $port = ip35 ] && board=ip35; [ $port = ip30 ] && board=ip30
+board=ip27; [ $port = ip22 ] && board=ip22; [ $port = ip32 ] && board=o2; [ $port = ip35 ] && board=ip35; [ $port = ip30 ] && board=ip30
 cp "$hal" "$out/hal.dll"
 stage=${STAGE:-devarc}
-[ $port = ip35 ] || [ $port = ip30 ] && stage=ntarc
+ramdisk=${RAMDISK:-0}
+# ip27/guest/run.sh and so serialtest take the RAM disk from here: "-" for none
+export DEVARC_RAMDISK=$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")
 case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
 [ $check = o2-prom-desktop ] && stage=prom
 [ $check = o2-audio ] && [ -n "${PROM_UNPACK:-}" ] && stage=prom
-if [ $check = o2-audio ] && [ $stage = devarc ]; then echo "boot: o2-audio runs from the PROM (PROM_UNPACK) or under STAGE=ntarc" >&2; exit 2; fi
-case $check in o2-desktop|o2-net|o2-gdi-scene-*|origin2000-desktop|origin2000-mp2-desktop) [ $stage = ntarc ] || { echo "boot: $check runs under STAGE=ntarc only" >&2; exit 2; } ;; esac
+case $stage in devarc) ;; chain|prom) ramdisk=0 ;; *) echo "boot: STAGE=$stage is not devarc" >&2; exit 2 ;; esac
+[ $port = ip35 ] || [ $port = ip30 ] && [ $ramdisk = 1 ] && { echo "boot: the $port board has no RAM-disk mode" >&2; exit 2; }
+case $check in o2-desktop|o2-net|o2-audio|o2-gdi-scene-*|origin2000-desktop|origin2000-mp2-desktop|origin2000-audio|origin200-audio) [ $ramdisk = 0 ] || { echo "boot: $check reads its disk through devarc (RAMDISK=0)" >&2; exit 2; } ;; esac
 if [ $stage = prom ]; then
   # the O2 PROM rebuilt little-endian, with the NT ARC layer as a segment of its image (nt-arc build option);
   # PROM_DUAL=1 builds the dual-order image instead: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
@@ -280,33 +391,33 @@ if [ $stage = prom ]; then
   fwbuild() { env -u TMPDIR SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
   shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
   for crate in sloader post1 firmware; do
-    SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/windo2/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
+    SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
       $([ $crate = firmware ] && echo nt-arc) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
   done
-  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/ntarc/build.sh o2prom /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-    || { tail -20 "$out/ntarc-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh o2prom /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
   # NT's boot variables are seeded, so the first start does not rewrite the flash env segment; the console is the serial line
   nt_env=(--env console=d --env AutoLoad=Yes --env monitor=l --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)'
     --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)'
     --env 'OSLoadFilename=\WINNT' --env OSLoadOptions=)
   if [ -n "${PROM_DUAL:-}" ]; then
     for crate in sloader post1; do
-      fwbuild sh "$repo/windo2/toolchain/build.sh" $crate mips-r5000-none "$out/prom/$crate-be" >"$out/prom-build-$crate-be.log" 2>&1 || { tail -20 "$out/prom-build-$crate-be.log"; exit 1; }
+      fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mips-r5000-none "$out/prom/$crate-be" >"$out/prom-build-$crate-be.log" 2>&1 || { tail -20 "$out/prom-build-$crate-be.log"; exit 1; }
     done
-    SHOJI_FW_OPT=z fwbuild sh "$repo/windo2/toolchain/build.sh" firmware mips-r5000-none "$out/prom/firmware-be" >"$out/prom-build-firmware-be.log" 2>&1 || { tail -20 "$out/prom-build-firmware-be.log"; exit 1; }
+    SHOJI_FW_OPT=z fwbuild sh "$repo/ip32/toolchain/build.sh" firmware mips-r5000-none "$out/prom/firmware-be" >"$out/prom-build-firmware-be.log" 2>&1 || { tail -20 "$out/prom-build-firmware-be.log"; exit 1; }
     for t in mips mipsel; do
-      fwbuild sh "$repo/windo2/toolchain/build.sh" unpack $t-r5000-none "$out/prom/unpack-$t" >"$out/prom-build-unpack-$t.log" 2>&1 || { tail -20 "$out/prom-build-unpack-$t.log"; exit 1; }
+      fwbuild sh "$repo/ip32/toolchain/build.sh" unpack $t-r5000-none "$out/prom/unpack-$t" >"$out/prom-build-unpack-$t.log" 2>&1 || { tail -20 "$out/prom-build-unpack-$t.log"; exit 1; }
     done
     python3 "$repo/tools/pack/dualpack.py" image "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
       --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
       --be-sloader "$out/prom/sloader-be/sloader.bin" --be-post1 "$out/prom/post1-be/post1.bin" \
       --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
       --be-unpack "$out/prom/unpack-mips/unpack.bin" --le-unpack "$out/prom/unpack-mipsel/unpack.bin" \
-      --append ntarc="$out/ntarc/flash-o2prom.bin" --pack-ntarc "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+      --append ntarc="$out/devarc/flash-o2prom.bin" --pack-ntarc "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
   else
     python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
       --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
-      --append ntarc="$out/ntarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+      --append ntarc="$out/devarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
   fi
 elif [ $stage = chain ]; then
   case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) ;; *) echo "boot: STAGE=chain covers the prom-desktop checks only" >&2; exit 2 ;; esac
@@ -315,33 +426,31 @@ elif [ $stage = chain ]; then
   if [ $check = origin300-prom-desktop ] || [ $check = fuel-prom-desktop ]; then
     : "${IP35PROM_PAYLOAD:?}"
     nfeatures=""; [ $check != fuel-prom-desktop ] || nfeatures=",fuel"
-    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh ip35chain /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-      || { tail -20 "$out/ntarc-build.log"; exit 1; }
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+      || { tail -20 "$out/devarc-build.log"; exit 1; }
     ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
       || { tail -20 "$out/chain-build.log"; exit 1; }
-    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/ntarc/layer-ip35.bin" stock0="$out/stock0.bin"
+    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" nt="$out/chain/shim.elf" layer="$out/devarc/layer-ip35.bin" stock0="$out/stock0.bin"
     python3 "$here/ip35flash" "$IP35PROM_PAYLOAD" $smp "$out/node-flash.raw"
   else
-    : "${IP27PROM_PAYLOAD:?}"
+    : "${IP27PROM_PAYLOAD:?}" "${QEMU:?}"
+    # the boot block needs QEMU an earlier change's doubleword reading of the node flash (the byte reading never gets past the CPU's first fetch);
+    # that build's per-CPU flash view region name is the probe
+    grep -qa 'cpu%u\.flash\.le%u' "$QEMU" || { echo "boot: $QEMU lacks QEMU an earlier change (a little-endian CPU's doubleword reading of the node flash), which $check needs" >&2; exit 2; }
     nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; esac
-    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh ip27chain /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-      || { tail -20 "$out/ntarc-build.log"; exit 1; }
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+      || { tail -20 "$out/devarc-build.log"; exit 1; }
     ctr env SHOJI_NATIVE=1 sh /src/chainload/ip27/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
       || { tail -20 "$out/chain-build.log"; exit 1; }
     # a second node has a flash of its own, so its stock sector 0 needs a file too
     stock1=""; [ $check != origin2000-mp2-prom-desktop ] || { head -c 65536 /dev/zero >"$out/stock1.bin"; stock1="stock1=$out/stock1.bin"; }
-    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/ntarc/layer-ip27.bin" stock0="$out/stock0.bin" $stock1
+    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/devarc/layer-ip27.bin" stock0="$out/stock0.bin" $stock1
   fi
   mkdir -p "$out/devarc"
-elif [ $stage = ntarc ]; then
-  [ $port = origint ] || [ $port = windy ] || [ $port = ip35 ] || [ $port = ip30 ] || case $check in o2-desktop|o2-net|o2-audio|o2-gdi-scene-*) ;; *) echo "boot: STAGE=ntarc covers the Origin, Origin 300, Indy and O2 desktop checks only" >&2; exit 2 ;; esac
-  nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; esac
-  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/ntarc/build.sh $board /o/ntarc >"$out/ntarc-build.log" 2>&1 \
-    || { tail -20 "$out/ntarc-build.log"; exit 1; }
-  mkdir -p "$out/devarc"
-  if [ $board = ip22 ]; then export NTARC_OUT=$out/ntarc; else cp "$out/ntarc/flash-$board.bin" "$out/devarc/flash-$board.bin"; fi
 else
-  ctr env SHOJI_NATIVE=1 FEATURES="$features" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
+  nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; esac
+  [ $ramdisk = 0 ] || nfeatures="$nfeatures,ramdisk"
+  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
 fi
 
@@ -351,7 +460,8 @@ if [ $port = ip35 ] && [ -n "${display:-}" ]; then
   cp "$BUILD/drivers/originfb.sys" "$out/"
   if [ -n "${usb:-}" ]; then
     # usbohci.sys takes i8042prt.sys's place and finds the IO-8's OpenHCI controller on PCI bus 1; the keyboard and mouse are USB
-    disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/usbohci.sys SERIAL_SYS=/o/ioc3ser.sys "DISABLE_SERVICES=Ncr53c9x")
+    # and the mode the miniport offers, so first logon does not open Display Properties over the desktop
+    disk_env=(DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" KBD_SYS=/o/usbohci.sys SERIAL_SYS=/o/ioc3ser.sys "DISABLE_SERVICES=Ncr53c9x")
     cp "$BUILD/drivers/usbohci.sys" "$BUILD/drivers/ioc3ser.sys" "$out/"
   elif [ -n "${kbd:-}" ]; then
     # the IOC3 is on PCI bus 1, found by ioc3kbd.sys in i8042prt.sys's place and by ioc3ser.sys in serial.sys's
@@ -375,13 +485,20 @@ elif [ $port = ip35 ]; then
 elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$BUILD/drivers/ioc3kbd.sys" "$out/"
+  if [ -n "${audio:-}" ]; then
+    # rad1.sys is a system-start service; the signal is on D: for mplay32
+    disk_env+=(AUDIO_SYS=/o/rad1.sys AUDIO_SVC=rad1 "PUT_FILES=/o/tone.wav /o/audiotool.exe" MIXER_DLL=/o/sgimix.dll)
+    cp "$BUILD/drivers/rad1.sys" "$BUILD/drivers/sgimix.dll" "$BUILD/tests/audiotool.exe" "$out/"
+    "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
+    record_input
+  fi
 elif [ $port = ip30 ] && [ -n "${display:-}" ]; then
   disk_env=(DISPLAY_SYS=/o/originfb.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$out/"
 elif [ $port = ip30 ]; then
   # ql10wnt is off, so the kernel ends at STOP 0x7B
   disk_env=("DISABLE_SERVICES=Ncr53c9x Serial ql10wnt")
-elif [ $port = origint ]; then
+elif [ $port = ip27 ]; then
   # the mode the miniport offers, so first logon does not open "Invalid Display Settings" and Display Properties
   disk_env=(DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
   cp "$BUILD/drivers/originfb.sys" "$BUILD/drivers/ioc3kbd.sys" "$out/"
@@ -389,6 +506,12 @@ elif [ $port = origint ]; then
     # RAD4 in place of the VGA fixture: its miniport takes jazzg364.sys's place and starts at 1280 x 1024, 32 bits
     cp "$BUILD/drivers/rad4.sys" "$out/"
     disk_env=(DISPLAY_SYS=/o/rad4.sys "DISPLAY_MODE=${DISPLAY_MODE:-1280 1024 32 60}" KBD_SYS=/o/ioc3kbd.sys "DISABLE_SERVICES=Ncr53c9x Serial")
+  fi
+  if [ -n "${audio:-}" ]; then
+    # rad1.sys is a system-start service; the signal is on D: for mplay32
+    disk_env+=(AUDIO_SYS=/o/rad1.sys AUDIO_SVC=rad1 "PUT_FILES=/o/tone.wav /o/audiotool.exe" MIXER_DLL=/o/sgimix.dll)
+    cp "$BUILD/drivers/rad1.sys" "$BUILD/drivers/sgimix.dll" "$BUILD/tests/audiotool.exe" "$out/"
+    "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
   fi
   if [ -n "$serial" ]; then
     # ioc3ser.sys takes serial.sys's place, so the Serial service stays on; the pattern files go to D:
@@ -401,7 +524,7 @@ elif [ $port = origint ]; then
     disk_env+=(NET_SYS=/o/ioc3net.sys NET_MAC=080069e10000)
     cp "$BUILD/drivers/ioc3net.sys" "$out/"
   fi
-elif [ $port = windo2 ]; then
+elif [ $port = ip32 ]; then
   disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
   case $check in o2-desktop|o2-net|o2-audio|o2-prom-desktop|o2-gdi-scene-*)
     # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off. crime.sys sets the
@@ -420,9 +543,10 @@ elif [ $port = windo2 ]; then
   fi
   if [ $check = o2-audio ]; then
     # maceaud.sys is a system-start service; the signal is on D: for mplay32
-    disk_env+=(AUDIO_SYS=/o/maceaud.sys PUT_FILES=/o/tone.wav)
-    cp "$BUILD/drivers/maceaud.sys" "$out/"
+    disk_env+=(AUDIO_SYS=/o/maceaud.sys "PUT_FILES=/o/tone.wav /o/audiotool.exe" MIXER_DLL=/o/sgimix.dll)
+    cp "$BUILD/drivers/maceaud.sys" "$BUILD/drivers/sgimix.dll" "$BUILD/tests/audiotool.exe" "$out/"
     "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
+    record_input
   fi
   ctr sh -c "cd /tmp && 7z e -y $iso MIPS/AIC78XX.SYS >/dev/null && cp AIC78XX.SYS /o/AIC78XX.SYS"
 else
@@ -437,14 +561,18 @@ else
   fi
   if [ $check = indy-audio ]; then
     # hal2.sys is a system-start service; the signal is on D: for mplay32
-    cp "$BUILD/drivers/hal2.sys" "$out/"
+    cp "$BUILD/drivers/hal2.sys" "$BUILD/drivers/sgimix.dll" "$BUILD/tests/audiotool.exe" "$out/"
     "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
-    disk_env+=(AUDIO_SYS=/o/hal2.sys AUDIO_SVC=hal2 PUT_FILES=/o/tone.wav)
+    disk_env+=(AUDIO_SYS=/o/hal2.sys AUDIO_SVC=hal2 "PUT_FILES=/o/tone.wav /o/audiotool.exe" MIXER_DLL=/o/sgimix.dll)
   fi
   if [ $check = indy-gl-scene ]; then
     # the ICD sits beside the program on D:, where LoadLibrary looks first
     cp "$BUILD/tests/glscene.exe" "$BUILD/drivers/newptgl.dll" "$out/"
     disk_env+=(RUN_EXE=/o/glscene.exe PUT_FILES=/o/newptgl.dll)
+  fi
+  if [ $check = indy-stop ]; then
+    cp "$BUILD/tests/stopdesk.exe" "$out/"
+    disk_env+=(RUN_EXE=/o/stopdesk.exe RUN_ARGS="${STOP_BUSY:+busy }ack")
   fi
   if [ $check = indy-gdi-scene ]; then
     cp "$BUILD/tests/gdiscene.exe" "$out/"
@@ -454,12 +582,12 @@ else
     fi
   fi
 fi
-ctr env "${disk_env[@]}" ${mp:+KERNEL_MP=1} sh /src/origint/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
+ctr env "${disk_env[@]}" ${mp:+KERNEL_MP=1} sh /src/ip27/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
   || { tail -20 "$out/disk-build.log"; exit 1; }
 
 # the run: keys at fixed times; screenshots named for the check file
 export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
-if [ $port = windo2 ]; then
+if [ $port = ip32 ]; then
   : "${QEMU_O2:?}"
   secs=${SECS:-300}
   shots="" keys="" shotargs=""
@@ -479,18 +607,20 @@ if [ $port = windo2 ]; then
   elif [ $check = o2-audio ]; then
     # QEMU's wav backend on the MACE (the machine sets no audiodev) at the codec's 48 kHz; quit by the monitor closes the file with its sizes.
     # -icount ties the codec's clock to the guest: on a loaded host the 10 ms ring runs dry between the interrupt and the DPC.
-    secs=${SECS:-1500}
+    secs=${SECS:-2400}
     rm -f "$out/audio.wav"
     flash=$out/devarc/flash-o2.bin
     [ $stage != prom ] || flash=$out/prom.bin
     DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-audio.script" "$out" "$here/checks/$toml.toml") \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2 -global sgi-mace.audiodev=snd0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2$inwav -global sgi-mace.audiodev=snd0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
       python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     # the verdict is kept for after `verify`, which prints the console and screen results too
     audio_rc=0
     "$here/bootcheck" audio "$here/checks/$toml.toml" "$out/audio.wav" >"$out/audio.txt" || audio_rc=1
     cat "$out/audio.txt"
+    record_check
+    audiotool_log
   else
   case $check in o2-desktop|o2-prom-desktop|o2-gdi-scene-*)
     # each step waits for the screen it needs (see the Origin checks below); SECS only caps the run
@@ -515,7 +645,7 @@ if [ $port = windo2 ]; then
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
   DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" \
-    "$([ $stage != devarc ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
+    "$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
   fi
 elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ]; }; then
   # Ctrl+Alt+Delete and Enter log on, typed on the USB keyboard (or, with kbd, the IOC3's PS/2 port). The USB mouse is slammed into the
@@ -537,7 +667,10 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ]; }; then
     # then the commit (layer and record into the flash tail, mode word bit 15 cleared, reset). The little-endian stage then boots NT.
     boot="dksc(0,2,8)shim"
     runboard=ip35prom flash=$out/node-flash.raw
-    prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit"
+    commit="$boot commit"
+    # the Origin 300 switches with the `nt` form, a second name of the shim in the volume header
+    [ $check != origin300-prom-desktop ] || commit="dksc(0,2,8)nt"
+    prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $commit"
     shim_disk="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0"
     rm -f "$out/serial.log"
   fi
@@ -567,6 +700,19 @@ elif [ $port = ip35 ]; then
     python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs
   shotargs=${display:+--shot logon=$out/logon.ppm}
   fi
+elif [ $port = ip30 ] && [ -n "${audio:-}" ]; then
+  # as o2-audio: QEMU's wav backend on the RAD1 (the machine sets no audiodev) at 48 kHz, closed with its sizes by quitting through the
+  # monitor, and -icount so the codec model follows the guest's instructions and a loaded host cannot starve the 46 ms ring
+  rm -f "$out/audio.wav"
+  DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 DEVARC_SEQ=$("$here/serialtest" seq "$here/octane-audio.script" "$out" "$here/checks/$toml.toml") \
+    DEVARC_QEMU_ARGS="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2$inwav -global sgi-rad1-octane.audiodev=snd0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off} ${qemu_extra:-}" \
+    python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
+  shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  audio_rc=0
+  "$here/bootcheck" audio "$here/checks/$toml.toml" "$out/audio.wav" >"$out/audio.txt" || audio_rc=1
+  cat "$out/audio.txt"
+  record_check
+  audiotool_log
 elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
   # as the Origin checks: each step waits for the screen it needs
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -583,7 +729,7 @@ elif [ $port = ip30 ]; then
     DEVARC_QEMU_ARGS="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 ${qemu_extra:-}" \
     python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
   shotargs=${display:+--shot logon=$out/logon.ppm}
-elif [ $port = origint ]; then
+elif [ $port = ip27 ]; then
   # The Begin Logon box appears after 150 s, much later on a busy host, so each step waits for the screen it needs
   # (a gate, see devarc/run-qemu.py) and the run ends once the desktop shows; SECS only caps it.
   if [ -n "${TLB_TRACE:-}" ]; then
@@ -599,7 +745,19 @@ elif [ $port = origint ]; then
     : >"$out/tlb-user-device.log"
     qemu_extra="$qemu_extra -D $out/tlb.fifo -trace enable=mips_tlb_write"
   fi
-  if [ "$serial" = net ]; then
+  if [ -n "${audio:-}" ]; then
+    # as octane-audio, on the MediaIO's RAD1 (sgi-rad1-audio) or the PCI board's (sgi-rad1-pci): QEMU's wav backend at 44.1 kHz, the rate the models' outputs keep
+    rm -f "$out/audio.wav"
+    DISK_SNAPSHOT=off QEMU_EXTRA="$qemu_extra -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=44100,out.channels=2 -global $audio_global ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
+      DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 \
+      DEVARC_SEQ=$("$here/serialtest" seq "$here/origin2000-audio.script" "$out" "$here/checks/$toml.toml") \
+      sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+    audio_rc=0
+    "$here/bootcheck" audio "$here/checks/$toml.toml" "$out/audio.wav" >"$out/audio.txt" || audio_rc=1
+    cat "$out/audio.txt"
+    audiotool_log
+  elif [ "$serial" = net ]; then
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
       "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
@@ -631,8 +789,7 @@ elif [ $port = origint ]; then
   else
   QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
     DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_RAMDISK=$([ $stage = ntarc ] && echo - || echo "$out/disk/ramdisk.img") \
-    sh "$repo/origint/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+    sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
   fi
   fi
 else
@@ -679,17 +836,27 @@ else
     DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png|key ctrl|gate $(gate cursor1) $secs|shot $out/cursor1.png|key ctrl|gate $(gate cursor2) $secs|shot $out/cursor2.png|key ctrl"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot scene=$out/scene.png --shot cursor1=$out/cursor1.png --shot cursor2=$out/cursor2.png"
   fi
+  if [ $check = indy-stop ]; then
+    # stopdesk.exe parks the pointer and draws a white bar above the taskbar; the desktop is saved at the bar, Ctrl lets the
+    # program raise a hard error, and the kernel's STOP screen is saved once the HAL has drawn it
+    secs=${SECS:-1800} until='STOP: c000021a'
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    bar="1156+985+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
+    DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/before.png|key ctrl|wait 40|shot $out/stop.png"; export DEVARC_SCRIPT
+    shotargs="$shotargs --shot before=$out/before.png --shot stop=$out/stop.png"
+  fi
   if [ $check = indy-audio ]; then
     # NT's logon sound holds the device for ten seconds, so mplay32 starts from the Run box after the desktop (`ps2 type` has no backslash)
-    secs=${SECS:-900}
-    keys="$keys;ps2 esc;wait 3;ps2 esc;wait 3;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 5;ps2 type r;wait 5;ps2 type mplay32 /play /close d:/tone.wav;wait 2;ps2 enter;wait 60"
+    secs=${SECS:-1500}
+    keys="$keys;ps2 esc;wait 3;ps2 esc;wait 3;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 5;ps2 type r;wait 5;ps2 type mplay32 /play /close d:/tone.wav;wait 2;ps2 enter;wait 60;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 5;ps2 type r;wait 5;ps2 type d:/audiotool.exe mix 49152 24576;wait 2;ps2 enter;wait 20;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 5;ps2 type r;wait 5;ps2 type mplay32 /play /close d:/tone.wav;wait 2;ps2 enter;wait 60"
     rm -f "$out/audio.dump"
     export DEVARC_AUDIO=$out/audio.dump
   fi
   [ $check != indy-restart ] || shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png"
   proof_stage
-  DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
-    sh "$repo/windy/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
+  DEVARC_RAM=$ramdisk DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
+    sh "$repo/ip22/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
   if [ $check = indy-audio ]; then
     # the verdict is kept for after `verify`, which prints the console and screen results too
     audio_rc=0
@@ -699,7 +866,7 @@ else
 fi
 # shellcheck disable=SC2086
 "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
-if [ -n "${TLB_TRACE:-}" ] && [ $port = origint ]; then
+if [ -n "${TLB_TRACE:-}" ] && [ $port = ip27 ]; then
   wait
   "$here/bootcheck" tlb "$out/tlb-low.log" --wired "${TLB_WIRED:-$wired}" --user-device "$out/tlb-user-device.log"
 fi

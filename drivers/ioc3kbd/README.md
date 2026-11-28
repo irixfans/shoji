@@ -13,7 +13,7 @@ Design: the driver scans buses 0 and 1 for IOC3s (PCI vendor `10a9`, device `000
 each through `HalTranslateBusAddress` on the bus it was found on (address space 1 means the HAL's pointer is already
 usable), resets its keyboard port and keeps the first chip whose port answers (else the first found), and clamps each port's
 clock after three characters. Whoever sets the card up must give it BAR0 and a device window before NT starts: the NT ARC
-stage does this for an IOC3 card in head E (`ntarc/src/ip35.rs`), as a PROM would. It polls both receive paths from a 15 ms timer; no
+stage does this for an IOC3 card in head E (`devarc/src/ip35.rs`), as a PROM would. It polls both receive paths from a 15 ms timer; no
 interrupt is enabled. At start it resets both devices and prints the replies.
 
 The Origin 300 puts its IOC3 on bus 1, but its IO-8 board has no PS/2 ports: alone, the driver finds that chip and nothing

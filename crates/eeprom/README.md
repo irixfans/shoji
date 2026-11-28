@@ -7,8 +7,8 @@ clock edge. Word 17 holds the board's secondary cache size in 4 KiB pages. 0 mea
 ## Hardware
 
 The Indy (IP24) CPU board. The Indy HAL reads word 17 for its secondary cache size
-([`windy/hal/src/cache.rs`](../../windy/hal/src/cache.rs)). The ARC stage does not read it; see the
-[ntarc README](../../ntarc/README.md). The Indigo2 is not checked here.
+([`ip22/hal/src/cache.rs`](../../ip22/hal/src/cache.rs)). The ARC stage does not read it; see the
+[devarc README](../../devarc/README.md). The Indigo2 is not checked here.
 
 ## Sources
 

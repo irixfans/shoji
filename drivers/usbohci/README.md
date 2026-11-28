@@ -8,7 +8,7 @@ controller to `crates/ohci`, walks the bus with `crates/usb` and binds the boot 
 `ioc3kbd.sys`. A shutdown notification puts the controller in USBRESET so it stops writing the frame number into memory.
 
 **Hardware.** The Origin 300 IO-8's Lucent OpenHCI (11c1:5802, head F device 5, PCI bus 1 for NT). Whether it serves the
-Fuel and the Tezro is not known. The NT ARC stage (`ntarc/src/ip35.rs`) gives the controller its BAR0, enables
+Fuel and the Tezro is not known. The NT ARC stage (`devarc/src/ip35.rs`) gives the controller its BAR0, enables
 memory and bus mastering as a PROM would, and sets the XBridge's PCI retry hold to 4 for a Lucent part, as IRIX's bridge attach does.
 
 **Sources.** The OpenHCI, USB and HID specifications through the crates it uses; NT 4.0's DDK structures for the port

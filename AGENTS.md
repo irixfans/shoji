@@ -13,6 +13,8 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
 - Give every `tools/build` run `-w DIR` in your own scratch directory. Without it the work
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
+  The builds' shared cache (cargo home, kits, Wine prefix, cargo targets) needs no setup where Launcher names a
+  throwaway root; `SHOJI_CACHE=off` disables it.
 - Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.
 - Commit messages: lowercase component-prefixed imperative subjects, bodies that say why,
   committer date equal to author date, no AI trailers.

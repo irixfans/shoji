@@ -214,3 +214,45 @@ fn the_matrices_and_helpers_the_guest_program_probes_have_these_bits() {
     let n = math::normalize3([1.0, 1.0, 0.0]);
     assert_eq!(bits(&[math::sqrt(2.0), math::floor(30.0 / 90.0 + 0.5), sn, cs, n[0], math::powi(1.5, 3)]), [0x3fb5_04f3, 0, 0x3f00_0000, 0x3f5d_b3d7, 0x3f35_04f3, 0x4058_0000]);
 }
+
+#[test]
+fn the_scene_as_a_span_stream_paints_the_same_window_from_far_fewer_words_than_pixels() {
+    use crate::span::{op_len, FILL, RUN};
+    let (w, h) = (scene::WIDTH as u32, scene::HEIGHT as u32);
+    let mut g = Gl::new(w, h, "test", "test");
+    g.hw_enable(true);
+    scene::draw(&mut g);
+    g.hw_flush();
+    let words = g.hw_take(usize::MAX);
+    // replay the ops in order on a top-left-origin window and compare with the colour buffer, bottom row first
+    let mut win = alloc_window(w, h);
+    let (mut i, mut fills, mut run_px) = (0, 0, 0);
+    while i < words.len() {
+        let (n, xy) = (op_len(words[i]), words[i + 1]);
+        let (x, y) = ((xy & 0xffff) as usize, (xy >> 16) as usize);
+        match words[i] & 0xff {
+            FILL => {
+                let (fw, fh) = ((words[i + 2] & 0xffff) as usize, (words[i + 2] >> 16) as usize);
+                for r in y..y + fh {
+                    win[r * w as usize + x..][..fw].fill(words[i + 3]);
+                }
+                fills += 1;
+            }
+            RUN => {
+                let k = (words[i] >> 8) as usize;
+                win[y * w as usize + x..][..k].copy_from_slice(&words[i + 2..i + 2 + k]);
+                run_px += k;
+            }
+            op => panic!("op {op}"),
+        }
+        i += n;
+    }
+    let want: Vec<u32> = (0..h as usize).rev().flat_map(|r| g.pixels()[r * w as usize..][..w as usize].to_vec()).collect();
+    assert_eq!(win, want);
+    // no more than a quarter of the window's pixels travel as words: the rest are fills
+    assert!(words.len() < (w * h) as usize / 4, "{} words for {} pixels ({fills} fills, {run_px} pixels in runs)", words.len(), w * h);
+}
+
+fn alloc_window(w: u32, h: u32) -> Vec<u32> {
+    std::vec![0; (w * h) as usize]
+}

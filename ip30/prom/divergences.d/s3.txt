@@ -1,0 +1,15 @@
+# Divergences of the rebuilt IP30 PROM from SGI's in slice 3 (reset to the first graphical screen), for tools/compare/promtrace.py.
+# Slices 1 and 2's, which recur: values that follow the build's instruction count, and the unused argument registers a print routine spills.
+ramfn 0x4ebc8 0x4ebcc the saved Count register
+ramfn 0x4eb74 0x4eb78 the saved Random register (it steps with every instruction run)
+# fn_8be88 saves its argument registers a3 to a7 to its frame. Its callers pass fewer arguments, so those slots hold what the last routine left in the register, and rebuilt
+# leaf routines leave different values than SGI's. Nothing reads the slots.
+ramfn 0x8be94 0x8bea4 the unused argument registers a7 to a3 spilled by the print-to-buffer routine
+ramfn 0x8bed0 0x8bed4 the unused argument register a4 spilled by the print-to-buffer routine
+# Slice 3's additions.
+# fn_379e4 does the same for a2 to a7: its caller in slice 3 passes two arguments.
+ramfn 0x379f0 0x37a08 the unused argument registers a2 to a7 spilled by the console print routine
+# The flash write code the PROM copies to RAM stores a deadline, the counter plus 12,500, and the counter follows the build's instruction count.
+ramabs 0x9000000020f26b58 0x9000000020f26b5c the flash erase code's deadline, the counter plus 12,500
+# The graphics board's status polls (reads in its widget's window) run a number of passes that follows the build's instruction count, so the reads between two writes are one request.
+pollgroup 0x1001b000000 0x1001c000000 the graphics board's status polls

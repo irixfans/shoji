@@ -18,7 +18,7 @@ Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extrac
 NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/macekbd/build.sh
 ```
 
-Run: `STAGE=ntarc QEMU_O2=... tools/bootcheck/boot o2-desktop`. The console prints `macekbd: ready`, and a
+Run: `QEMU_O2=... tools/bootcheck/boot o2-desktop`. The console prints `macekbd: ready`, and a
 Ctrl+Alt+Delete sent through the MACE keyboard reaches the Logon Information dialog.
 
 Sources: the MACE 2.0 specification (register offsets, the PS/2 block's Table 70, established in the O2 design); the

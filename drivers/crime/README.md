@@ -37,7 +37,7 @@ Build and check the image (kits unpacked in `$W/kits`, this checkout mounted at 
 NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/crime/build.sh
 ```
 
-Run: `STAGE=ntarc tools/bootcheck/boot o2-desktop`, `o2-gdi-scene-8`, `-16` and `-32` for the scene, and `o2-setup` for the shadow.
+Run: `tools/bootcheck/boot o2-desktop`, `o2-gdi-scene-8`, `-16` and `-32` for the scene, and `o2-setup` for the shadow.
 
 Sources: the crime repository (`devices/gbe/gbe.md`, `devices/re/de-2d-drawing.md`, `devices/re/memory.md`) at the commit `crime-defs` pins;
-SGI's PROM bring-up as `ntarc/src/gbe.rs` reproduces it. The QEMU model is the test bench, not a source.
+SGI's PROM bring-up as `devarc/src/gbe.rs` reproduces it. The QEMU model is the test bench, not a source.

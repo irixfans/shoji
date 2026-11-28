@@ -437,6 +437,9 @@ fn e_code(e: &install::Error) -> u32 {
         StubMismatch => 9,
         BadRestoreImage => 10,
         StubSlotsInUse(_) => 11,
+        NoStockCopy => 12,
+        BadStockCopy => 13,
+        AlreadyBigEndian => 14,
     }
 }
 

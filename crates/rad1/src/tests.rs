@@ -1,0 +1,631 @@
+extern crate std;
+use std::collections::BTreeMap;
+use std::vec;
+use std::vec::Vec;
+
+use super::*;
+
+const BUS: u32 = 0x8000_4000;
+
+/// A software RAD1 that follows the chips register contract for what the driver touches: the position counter advances
+/// only while the output runs and only when the test says (`play`), the one-shot status transfer writes a done word into
+/// host memory, and the ring is read back from that memory. The tests show the driver keeps to that contract, not that the
+/// chip does.
+struct Fake {
+    regs: BTreeMap<u64, u32>,
+    writes: Vec<(u64, u32)>,
+    mem: *mut u8,
+    /// Which way round the engine's own writes land in host memory, and whether it writes them at all.
+    wire: Option<Lanes>,
+    running: bool,
+    count: u64,
+    frames: Vec<(i16, i16)>,
+    /// Whether the position moves after the enable (a dead engine does not).
+    alive: bool,
+    /// The digital-only board plays its AES3 output (control `0x54`, position `0x24`, descriptor entry 3) in place of the analog one.
+    aes: bool,
+    /// The analog input: whether it runs and the frames it has stored (position `0x14`, control `0x4c`).
+    in_running: bool,
+    in_count: u64,
+}
+
+impl Fake {
+    fn new(mem: *mut u8) -> Self {
+        Fake { regs: BTreeMap::new(), writes: Vec::new(), mem, wire: Some(Lanes::Native), running: false, count: 0, frames: Vec::new(), alive: true, aes: false, in_running: false, in_count: 0 }
+    }
+
+    fn reg(&self, r: u64) -> u32 {
+        self.regs.get(&r).copied().unwrap_or(0)
+    }
+
+    /// The engine plays `n` frames from the ring, as the descriptor says, reading words the way round the board is wired.
+    fn play(&mut self, n: u32) {
+        assert!(self.running, "the engine plays only while enabled");
+        let ring = self.mem.cast::<u32>();
+        for _ in 0..n {
+            let at = (self.count % RING_FRAMES as u64) as usize * 2;
+            let word = |i: usize| {
+                let w = unsafe { core::ptr::read_volatile(ring.add(at + i)) };
+                let w = if self.wire == Some(Lanes::Reversed) { w.swap_bytes() } else { w };
+                assert_eq!(w >> 24, if w & 0x80_0000 != 0 { 0xff } else { 0 }, "sign extension of {w:#x}");
+                assert_eq!(w & 0xff, 0, "the low byte of a 16-bit sample is zero");
+                (w >> 8) as u16 as i16
+            };
+            self.frames.push((word(0), word(1)));
+            self.count += 1;
+        }
+    }
+}
+
+impl Fake {
+    /// The engine stores `n` frames from `src` at the stream index it has reached, 24-bit samples with the low byte clear.
+    fn record(&mut self, n: u32, src: impl Fn(u64) -> (i16, i16)) {
+        assert!(self.in_running, "the engine records only while enabled");
+        let ring = unsafe { self.mem.add(RING_BYTES).cast::<u32>() };
+        for _ in 0..n {
+            let at = (self.in_count % IN_RING_FRAMES as u64) as usize * 2;
+            let (l, r) = src(self.in_count);
+            let word = |s: i16| {
+                let w = ((s as i32) << 8) as u32;
+                if self.wire == Some(Lanes::Reversed) { w.swap_bytes() } else { w }
+            };
+            unsafe {
+                core::ptr::write_volatile(ring.add(at), word(l));
+                core::ptr::write_volatile(ring.add(at + 1), word(r));
+            }
+            self.in_count += 1;
+        }
+    }
+}
+
+impl Io for Fake {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        assert_eq!(bytes, 4, "the shipped drivers use aligned 32-bit accesses");
+        (match pa {
+            0x24 if self.aes => ((self.count & 0x3fff) as u32) << 18,
+            0x2c if !self.aes => ((self.count & 0x3fff) as u32) << 18,
+            0x14 => ((self.in_count & 0x3fff) as u32) << 18,
+            _ => self.reg(pa),
+        }) as u64
+    }
+
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        assert_eq!(bytes, 4);
+        let v = v as u32;
+        self.writes.push((pa, v));
+        match pa {
+            0x58 | 0x54 if (pa == 0x54) == self.aes => {
+                self.running = v & 1 != 0 && self.alive;
+                if v & 1 != 0 {
+                    // the working descriptor and its link entry are written alike, with the channel's own tag
+                    let (lo, ctrl, entry, tag) = if self.aes { (0x4f0, 0x4f4, 0x424, 3) } else { (0x4f8, 0x4fc, 0x40c, 1) };
+                    assert_eq!(self.reg(ctrl), self.reg(entry + 8));
+                    assert_eq!(self.reg(lo), self.reg(entry));
+                    assert_eq!(self.reg(ctrl) >> 3 & 0xf, tag);
+                }
+            }
+            0x4c => {
+                self.in_running = v & 1 != 0;
+                if v & 1 != 0 {
+                    // both sets, with the input's own tag (0) and the 4 KiB ring's length
+                    assert_eq!((self.reg(0x4d4), self.reg(0x408)), (0xffff_f000, 0xffff_f000));
+                    assert_eq!((self.reg(0x4d0), self.reg(0x400)), (BUS + RING_BYTES as u32, BUS + RING_BYTES as u32));
+                }
+            }
+            0x5c if v == 0x4_0001 => {
+                let slot = (self.reg(0x500) - BUS) as usize;
+                if let Some(w) = self.wire {
+                    let done = 0x8008_0000u32;
+                    let word = if w == Lanes::Reversed { done.swap_bytes() } else { done };
+                    unsafe { core::ptr::write_volatile(self.mem.add(slot + 0x7c).cast::<u32>(), word) };
+                }
+            }
+            _ => {}
+        }
+        self.regs.insert(pa, v);
+    }
+
+    fn sync(&mut self) {}
+}
+
+impl Bus for Fake {
+    fn stall_us(&mut self, _us: u32) {}
+}
+
+fn rig_board(board: Board) -> Player<Fake> {
+    let mem = vec![0u8; DMA_BYTES].leak().as_mut_ptr();
+    let mut fake = Fake::new(mem);
+    fake.aes = !board.has_analog();
+    Player::new(Chip::new(fake, board, Dma { va: mem, bus: BUS }))
+}
+
+fn rig() -> Player<Fake> {
+    rig_board(Board::Octane)
+}
+
+fn tone(n: usize) -> Vec<u8> {
+    let mut v = Vec::new();
+    for i in 0..n {
+        v.extend_from_slice(&((i as i16).wrapping_mul(37).wrapping_sub(1000)).to_le_bytes());
+        v.extend_from_slice(&(-(i as i16) - 5).to_le_bytes());
+    }
+    v
+}
+
+fn tone_frame(i: usize) -> (i16, i16) {
+    ((i as i16).wrapping_mul(37).wrapping_sub(1000), -(i as i16) - 5)
+}
+
+#[test]
+fn start_up_writes_the_board_12_values_and_releases_the_relay_last() {
+    let mut p = rig();
+    p.chip.init();
+    let w = &p.chip.bus().writes;
+    let central: Vec<u32> = w.iter().filter(|(r, _)| *r == 0x80).map(|(_, v)| *v).collect();
+    assert_eq!(central, [0xffff_ffff, 0xffe3_cffe, 0xffe3_c0fe, 0xffe2_4070, 0xffe2_0000]);
+    for (r, v) in [
+        (0x74, 0x0800_0010), (0x78, 0x00fa_c688), (0xb8, 0x9fff_ffff), (0xbc, 0x9fff_ffff), (0xa0, 0x0200_0001), (0x44, 0xa000_0008),
+        (0x48, 0x10), (0x4c, 0x0300_0000), (0x50, 0x6000_0000), (0x54, 0x4000_0000), (0x58, 0x2000_0000), (0x70, 0x1500), (0x7c, 0xd6d6_d6d6),
+        (0x8c, 2), (0x90, 2), (0x88, 3),
+    ] {
+        assert!(w.contains(&(r, v)), "{r:#x} = {v:#x}");
+    }
+    assert_eq!(*w.last().unwrap(), (0x88, 3), "the relay is released last");
+    assert!(!w.iter().any(|(r, _)| *r == 0x84), "board 12 never writes 0x84");
+}
+
+#[test]
+fn board_7_starts_with_its_own_analog_input_word_and_writes_0x84() {
+    let octane = {
+        let mut p = rig();
+        p.chip.init();
+        p.chip.bus().writes.clone()
+    };
+    let mut p = rig_board(Board::MediaIo);
+    p.chip.init();
+    let w = &p.chip.bus().writes;
+    assert!(w.contains(&(0x4c, 0x0500_0000)) && !w.contains(&(0x4c, 0x0300_0000)));
+    assert_eq!(*w.last().unwrap(), (0x84, 0));
+    // everything else is board 12's, in board 12's order
+    let rest: Vec<_> = w.iter().filter(|(r, _)| !matches!(*r, 0x4c | 0x84)).collect();
+    let base: Vec<_> = octane.iter().filter(|(r, _)| *r != 0x4c).collect();
+    assert_eq!(rest, base);
+}
+
+#[test]
+fn board_13_plays_through_the_aes3_output_and_paces_it_with_generator_2() {
+    let mut p = rig_board(Board::Pci);
+    p.chip.init();
+    assert!(p.chip.set_rate(44100));
+    assert_eq!(p.chip.bus().writes.iter().rev().take(5).rev().copied().collect::<Vec<_>>(),
+        [(0x80, 0xffe2_0400), (0xa4, 0xffff), (0xac, 0), (0xa0, 1 << 30 | 0x600 | 3), (0x80, 0xffe2_0000)]);
+    let data = tone(500);
+    assert!(unsafe { p.submit(3, data.as_ptr(), data.len() as u32) });
+    p.pump();
+    assert!(p.chip.bus().running, "the AES3 output's enable started it");
+    assert_eq!(p.chip.bus().reg(0x54), 0x4000_0001);
+    run(&mut p, 441, 100, |p| p.has_done());
+    assert_eq!(p.take_done(), Some(Done { tag: 3, bytes: 2000 }));
+    assert_eq!(p.chip.bus().frames[499], tone_frame(499));
+    assert_eq!(p.chip.bus().reg(0x54), 0x4000_0000, "idle again once everything has played");
+}
+
+#[test]
+fn board_7_plays_like_board_12() {
+    let mut p = rig_board(Board::MediaIo);
+    p.chip.init();
+    let data = tone(500);
+    assert!(unsafe { p.submit(3, data.as_ptr(), data.len() as u32) });
+    p.pump();
+    run(&mut p, 441, 100, |p| p.has_done());
+    assert_eq!(p.take_done(), Some(Done { tag: 3, bytes: 2000 }));
+    assert_eq!(p.chip.bus().frames[499], tone_frame(499));
+}
+
+#[test]
+fn board_13_starts_without_the_analog_output_or_the_gain() {
+    let mut p = rig_board(Board::Pci);
+    p.chip.init();
+    let w = &p.chip.bus().writes;
+    for (r, v) in [(0x4c, 0x0500_0000), (0x50, 0x2000_0000), (0x54, 0), (0x70, 0x1500), (0x84, 0), (0x88, 0), (0x8c, 0), (0x90, 0)] {
+        assert!(w.contains(&(r, v)), "{r:#x} = {v:#x}");
+    }
+    assert!(!w.iter().any(|(r, _)| matches!(*r, 0x58 | 0x7c)), "no analog output control and no gain word");
+}
+
+#[test]
+fn boards_come_from_the_revision_nibble() {
+    assert_eq!(Board::from_revision(0xc0), Some(Board::Octane));
+    assert_eq!(Board::from_revision(0x70), Some(Board::MediaIo));
+    assert_eq!(Board::from_revision(0xd0), Some(Board::Pci));
+    assert_eq!(Board::from_revision(0x00), None);
+    assert!(Board::Octane.has_analog() && Board::MediaIo.has_analog() && !Board::Pci.has_analog());
+}
+
+#[test]
+fn descriptor_words_are_a_negative_count_of_128_byte_units_and_the_link() {
+    assert_eq!(desc_ctrl(1, 4096), 0xffff_f008);
+    assert_eq!(desc_ctrl(1, RING_BYTES as u32), 0xffff_c008);
+}
+
+#[test]
+fn rates_are_exact_divisions_of_the_44_1_or_48_kilohertz_master() {
+    let load = |div: u32| 1 << 29 | 0x600 | (div - 1);
+    assert_eq!(rate_words(44100, 1), Some((0, load(4))));
+    assert_eq!(rate_words(22050, 1), Some((0, load(8))));
+    assert_eq!(rate_words(11025, 1), Some((0, load(16))));
+    assert_eq!(rate_words(48000, 1), Some((1, load(4))));
+    assert_eq!(rate_words(32000, 1), Some((1, load(6))));
+    assert_eq!(rate_words(8000, 1), Some((1, load(24))));
+    for hz in [3999, 12345, 96000, 0] {
+        assert_eq!(rate_words(hz, 1), None, "{hz}");
+    }
+}
+
+#[test]
+fn a_rate_is_loaded_with_its_generator_held_in_reset_around_it() {
+    let mut p = rig();
+    assert!(p.chip.set_rate(44100));
+    assert_eq!(p.chip.bus().writes, [(0x80, 0xffe2_0200), (0xa4, 0xffff), (0xb0, 0), (0xa0, 1 << 29 | 0x600 | 3), (0x80, 0xffe2_0000)]);
+    assert!(!p.chip.set_rate(12345));
+}
+
+#[test]
+fn the_lane_probe_sees_native_reversed_and_absent_status_words() {
+    for (wire, want) in [(Some(Lanes::Native), Some(Lanes::Native)), (Some(Lanes::Reversed), Some(Lanes::Reversed)), (None, None)] {
+        let mut p = rig();
+        p.chip.bus().wire = wire;
+        assert_eq!(p.chip.probe_lanes(), want);
+        let mut r = |a| p.chip.bus().reg(a);
+        assert_eq!((r(0x500), r(0x504)), (BUS + (RING_BYTES + IN_RING_BYTES) as u32, 0xffff_fffc), "the one-shot's slot and limit");
+        assert_eq!(r(0x5c), 0x4_0001);
+    }
+}
+
+#[test]
+fn samples_go_into_the_ring_at_bits_23_to_8_left_first_in_the_probed_byte_order() {
+    for lanes in [Lanes::Native, Lanes::Reversed] {
+        let mut p = rig();
+        p.chip.set_lanes(lanes);
+        let ring = p.chip.bus().mem.cast::<u32>();
+        let read = |i: usize| {
+            let v = unsafe { core::ptr::read_volatile(ring.add(i)) };
+            if lanes == Lanes::Reversed { v.swap_bytes() } else { v }
+        };
+        p.chip.put_frame(5, 1, -1);
+        assert_eq!((read(10), read(11)), (0x0000_0100, 0xffff_ff00));
+        p.chip.put_frame(5 + RING_FRAMES as u64, -32768, 32767);
+        assert_eq!((read(10), read(11)), (0xff80_0000, 0x007f_ff00), "the ring wraps: the second frame replaced the first");
+    }
+}
+
+/// Plays the engine in steps of `n` frames with a pump between, as the timer does, until `stop` or `limit` rounds.
+fn run(p: &mut Player<Fake>, n: u32, limit: usize, mut stop: impl FnMut(&mut Player<Fake>) -> bool) -> usize {
+    for round in 0..limit {
+        if !p.chip.bus().running || stop(p) {
+            return round;
+        }
+        p.chip.bus().play(n);
+        p.pump();
+    }
+    limit
+}
+
+#[test]
+fn a_buffer_plays_in_order_and_completes_once_the_engine_is_past_it() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(1000);
+    assert!(unsafe { p.submit(7, data.as_ptr(), data.len() as u32) });
+    p.pump();
+    assert!(p.chip.bus().running, "the first buffer starts the output");
+    assert_eq!(p.take_done(), None, "nothing has played");
+    run(&mut p, 441, 100, |p| p.has_done());
+    assert_eq!(p.take_done(), Some(Done { tag: 7, bytes: 4000 }));
+    let f = p.chip.bus().frames.clone();
+    for i in 0..1000 {
+        assert_eq!(f[i], tone_frame(i), "frame {i}");
+    }
+    assert!(f[1000..].iter().all(|&x| x == (0, 0)), "silence after the data");
+}
+
+#[test]
+fn the_output_stops_once_everything_queued_has_played_and_starts_again_for_the_next_buffer() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(300);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 1200) });
+    p.pump();
+    run(&mut p, 100, 100, |_| false);
+    assert!(!p.chip.bus().running, "stopped");
+    assert_eq!(p.chip.bus().reg(0x58), 0x2000_0000, "idle value, enable clear");
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 1200 }));
+    assert_eq!(p.played(), 300, "the position runs on after the stream has finished");
+    let n = p.chip.bus().frames.len();
+    assert!(unsafe { p.submit(2, data.as_ptr(), 1200) });
+    p.pump();
+    assert!(p.chip.bus().running);
+    p.chip.bus().count = 0;
+    p.chip.bus().frames.clear();
+    run(&mut p, 100, 100, |_| false);
+    assert_eq!(p.take_done(), Some(Done { tag: 2, bytes: 1200 }));
+    assert_eq!(p.chip.bus().frames[0], tone_frame(0), "the second stream starts at the ring's base");
+    assert_eq!(p.played(), 600);
+    assert!(n >= 300);
+}
+
+#[test]
+fn consecutive_buffers_join_without_a_gap() {
+    let mut p = rig();
+    p.chip.init();
+    let a = tone(10);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 40) });
+    assert!(unsafe { p.submit(2, a.as_ptr(), 40) });
+    p.pump();
+    run(&mut p, 10, 100, |_| false);
+    let f = &p.chip.bus().frames;
+    assert_eq!(f[9], tone_frame(9));
+    assert_eq!(f[10], tone_frame(0));
+}
+
+#[test]
+fn eight_bit_mono_widens_to_both_sides() {
+    let mut p = rig();
+    p.chip.init();
+    assert!(p.set_format(Format { channels: 1, bits: 8, rate: 8000 }));
+    let data = [128u8, 255, 0, 129, 127];
+    assert!(unsafe { p.submit(1, data.as_ptr(), 5) });
+    p.pump();
+    p.chip.bus().play(5);
+    assert_eq!(p.chip.bus().frames, [(0, 0), (127 << 8, 127 << 8), (-128 << 8, -128 << 8), (256, 256), (-256, -256)]);
+}
+
+#[test]
+fn the_position_counter_wraps_at_16384_frames_and_the_player_counts_past_it() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(20000);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 80000) });
+    p.pump();
+    run(&mut p, 700, 1000, |p| p.has_done());
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 80000 }));
+    let f = &p.chip.bus().frames;
+    for i in (0..20000).step_by(97) {
+        assert_eq!(f[i], tone_frame(i), "frame {i}");
+    }
+    assert_eq!(p.played(), 20000);
+}
+
+#[test]
+fn an_empty_queue_while_the_engine_runs_on_plays_silence_not_old_data() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(100);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 400) });
+    p.pump();
+    // the engine plays three laps with the data long gone from the queue: every frame after it is silence
+    run(&mut p, 50, 100, |p| p.has_done() && p.chip.bus().count > 3 * RING_FRAMES as u64);
+    assert!(p.chip.bus().frames[100..].iter().all(|&x| x == (0, 0)));
+}
+
+#[test]
+fn reset_returns_every_buffer_with_what_played_and_zeroes_the_position() {
+    let mut p = rig();
+    p.chip.init();
+    let a = tone(100);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 400) });
+    assert!(unsafe { p.submit(2, a.as_ptr(), 400) });
+    p.pump();
+    p.chip.bus().play(120);
+    p.pump();
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 400 }));
+    p.reset();
+    assert_eq!(p.take_done(), Some(Done { tag: 2, bytes: 80 }));
+    assert!(p.is_idle());
+    assert!(!p.chip.bus().running);
+    assert_eq!(p.played(), 0);
+}
+
+#[test]
+fn pause_writes_silence_and_resume_goes_on_with_the_queue() {
+    let mut p = rig();
+    p.chip.init();
+    let a = tone(6000);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 24000) });
+    p.pump();
+    p.chip.bus().play(1000);
+    p.pump();
+    p.pause();
+    // a lap later everything written before the pause has played and only silence follows it
+    for _ in 0..12 {
+        p.chip.bus().play(441);
+        p.pump();
+    }
+    let played_before = p.played();
+    assert!(played_before < 6000 && p.take_done().is_none(), "the buffer waits");
+    let silent_from = p.chip.bus().frames.len() - RING_FRAMES as usize;
+    assert!(p.chip.bus().frames[silent_from..].iter().all(|&x| x == (0, 0)));
+    p.resume();
+    run(&mut p, 441, 200, |p| p.has_done());
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 24000 }));
+    let data: Vec<(i16, i16)> = p.chip.bus().frames.iter().copied().filter(|&x| x != (0, 0)).collect();
+    // the tone's own zero crossings aside, the data came out whole and in order
+    let want: Vec<(i16, i16)> = (0..6000).map(tone_frame).filter(|&x| x != (0, 0)).collect();
+    assert_eq!(data, want);
+}
+
+#[test]
+fn volume_scales_each_side_in_software() {
+    let mut p = rig();
+    p.chip.init();
+    p.set_volume(0x8000_0000, 0);
+    let a = [0x00u8, 0x40, 0x00, 0x40];
+    assert!(unsafe { p.submit(1, a.as_ptr(), 4) });
+    p.pump();
+    p.chip.bus().play(1);
+    assert_eq!(p.chip.bus().frames, [(0x2000, 0)], "half scale left, mute right");
+    assert_eq!(p.volume(), (0x8000_0000, 0));
+}
+
+#[test]
+fn a_partial_frame_or_a_full_queue_is_refused() {
+    let mut p = rig();
+    let a = [0u8; 8];
+    assert!(!unsafe { p.submit(1, a.as_ptr(), 6) });
+    for i in 0..SLOTS {
+        assert!(unsafe { p.submit(i, a.as_ptr(), 8) });
+    }
+    assert!(!unsafe { p.submit(99, a.as_ptr(), 8) });
+}
+
+#[test]
+fn a_dead_engine_does_not_hang_the_start() {
+    let mut p = rig();
+    p.chip.init();
+    p.chip.bus().alive = false;
+    let a = tone(10);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 40) });
+    p.pump();
+    assert!(!p.chip.bus().running);
+}
+
+fn recorder() -> (Chip<Fake>, Recorder) {
+    let mem = vec![0u8; DMA_BYTES].leak().as_mut_ptr();
+    let mut chip = Chip::new(Fake::new(mem), Board::Octane, Dma { va: mem, bus: BUS });
+    chip.init();
+    (chip, Recorder::new(Format { channels: 2, bits: 16, rate: 44100 }))
+}
+
+fn sig(i: u64) -> (i16, i16) {
+    ((i as i16).wrapping_mul(37).wrapping_sub(1000), -(i as i16) - 5)
+}
+
+#[test]
+fn the_input_starts_with_its_ring_in_both_descriptor_sets_and_its_own_control_word() {
+    let (mut c, mut r) = recorder();
+    r.start(&mut c);
+    assert!(c.bus().in_running);
+    assert_eq!(c.bus().reg(0x4c), 0x0300_0001, "board 12's start-up word with the enable set");
+    r.reset(&mut c);
+    assert_eq!(c.bus().reg(0x4c), 0x0300_0000);
+    let (mut c, _) = recorder();
+    c = Chip::new(Fake::new(c.bus().mem), Board::MediaIo, Dma { va: c.bus().mem, bus: BUS });
+    c.begin_in();
+    assert_eq!(c.bus().reg(0x4c), 0x0500_0001, "board 7's");
+}
+
+#[test]
+fn buffers_fill_in_order_from_the_frames_the_engine_stores_and_complete_when_full() {
+    let (mut c, mut r) = recorder();
+    let (mut a, mut b) = (vec![0u8; 1000 * 4], vec![0u8; 400 * 4]);
+    assert!(unsafe { r.submit(1, a.as_mut_ptr(), a.len() as u32) });
+    assert!(unsafe { r.submit(2, b.as_mut_ptr(), b.len() as u32) });
+    r.start(&mut c);
+    for _ in 0..4 {
+        c.bus().record(350, sig);
+        r.pump(&mut c);
+    }
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 4000 }));
+    assert_eq!(r.take_done(), Some(Done { tag: 2, bytes: 1600 }));
+    for i in 0..1000 {
+        assert_eq!((i16::from_le_bytes([a[4 * i], a[4 * i + 1]]), i16::from_le_bytes([a[4 * i + 2], a[4 * i + 3]])), sig(i as u64), "frame {i}");
+    }
+    for i in 0..400 {
+        assert_eq!((i16::from_le_bytes([b[4 * i], b[4 * i + 1]]), i16::from_le_bytes([b[4 * i + 2], b[4 * i + 3]])), sig(1000 + i as u64), "frame {}", 1000 + i);
+    }
+    assert_eq!(r.bytes(), 5600);
+    assert_eq!(r.overruns(), 0);
+}
+
+#[test]
+fn byte_order_probed_as_reversed_is_undone_on_the_way_out() {
+    let (mut c, mut r) = recorder();
+    c.set_lanes(Lanes::Reversed);
+    c.bus().wire = Some(Lanes::Reversed);
+    let mut a = vec![0u8; 100 * 4];
+    unsafe { r.submit(1, a.as_mut_ptr(), a.len() as u32) };
+    r.start(&mut c);
+    c.bus().record(100, sig);
+    r.pump(&mut c);
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 400 }));
+    assert_eq!((i16::from_le_bytes([a[4], a[5]]), i16::from_le_bytes([a[6], a[7]])), sig(1));
+}
+
+#[test]
+fn frames_with_no_buffer_queued_are_dropped_and_the_next_buffer_starts_at_the_next_frame() {
+    let (mut c, mut r) = recorder();
+    r.start(&mut c);
+    c.bus().record(200, sig);
+    r.pump(&mut c);
+    let mut a = vec![0u8; 10 * 4];
+    unsafe { r.submit(1, a.as_mut_ptr(), a.len() as u32) };
+    c.bus().record(10, sig);
+    r.pump(&mut c);
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 40 }));
+    assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(200).0);
+}
+
+#[test]
+fn stop_returns_the_buffer_being_filled_and_keeps_the_rest_and_reset_returns_all() {
+    let (mut c, mut r) = recorder();
+    let (mut a, mut b, mut d) = (vec![0u8; 100 * 4], vec![0u8; 100 * 4], vec![0u8; 100 * 4]);
+    for (t, v) in [(1, &mut a), (2, &mut b), (3, &mut d)] {
+        unsafe { r.submit(t, v.as_mut_ptr(), 400) };
+    }
+    r.start(&mut c);
+    c.bus().record(130, sig);
+    r.stop(&mut c);
+    assert!(!c.bus().in_running);
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 400 }));
+    assert_eq!(r.take_done(), Some(Done { tag: 2, bytes: 120 }));
+    assert_eq!(r.take_done(), None);
+    assert!(!r.is_idle(), "buffer 3 is still queued");
+    r.reset(&mut c);
+    assert_eq!(r.take_done(), Some(Done { tag: 3, bytes: 0 }));
+    assert_eq!(r.bytes(), 0);
+    assert!(r.is_idle());
+}
+
+#[test]
+fn a_reader_that_falls_a_ring_behind_counts_an_overrun_and_skips_to_the_newest_frames() {
+    let (mut c, mut r) = recorder();
+    let mut a = vec![0u8; 10 * 4];
+    unsafe { r.submit(1, a.as_mut_ptr(), 40) };
+    r.start(&mut c);
+    c.bus().record(600, sig);
+    r.pump(&mut c);
+    assert_eq!(r.overruns(), 1);
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 40 }));
+    assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(600 - (IN_RING_FRAMES as u64 - 32)).0);
+}
+
+#[test]
+fn eight_bit_mono_is_the_mean_of_the_sides_as_an_unsigned_byte_and_the_position_counter_wraps() {
+    let (mut c, mut r) = recorder();
+    assert!(r.set_format(&mut c, Format { channels: 1, bits: 8, rate: 22050 }));
+    let mut a = vec![0u8; 20000];
+    unsafe { r.submit(1, a.as_mut_ptr(), 20000) };
+    r.start(&mut c);
+    for _ in 0..50 {
+        c.bus().record(400, |_| (0x4000, 0x2000));
+        r.pump(&mut c);
+    }
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 20000 }));
+    assert!(a.iter().all(|&x| x == 128 + 0x30), "(0x4000 + 0x2000) / 2 = 0x3000 is 0x30 above the unsigned zero");
+    assert!(c.bus().in_count > 16384, "the stream ran past the 14-bit counter");
+}
+
+#[test]
+fn a_new_format_is_refused_while_buffers_are_queued_or_the_engine_runs() {
+    let (mut c, mut r) = recorder();
+    let mut a = vec![0u8; 40];
+    unsafe { r.submit(1, a.as_mut_ptr(), 40) };
+    assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 22050 }));
+    r.reset(&mut c);
+    r.start(&mut c);
+    assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 22050 }));
+    r.reset(&mut c);
+    assert!(r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 22050 }));
+    assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 12345 }));
+    assert!(unsafe { !r.submit(2, a.as_mut_ptr(), 41) }, "not whole frames");
+}

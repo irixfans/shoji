@@ -15,7 +15,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board Origin 350 \(IP53\), CPU R1[46]000, RAM 256 MiB'
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -48,7 +48,7 @@ re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
-re = 'OrigiNT HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

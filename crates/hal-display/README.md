@@ -18,7 +18,7 @@ this repository: the font is Microsoft's `vgaoem.fon` from the NT CD, which `osl
 **Sources.** The FNT resource layout as read from the loader's font in memory (the windo2 design, section 3.9), and the shipped MIPS HALs' display
 exports, read in `docs/research/hal-boot-display-shipped-hals.md`. Nothing from an emulator.
 
-**Consumers.** `windy/hal` (Newport), `origint/hal` (RAD4) and `windo2/hal` (GBE). The ARC stage (`ntarc`) brings each board up and writes the display node the HAL reads.
+**Consumers.** `ip22/hal` (Newport), `ip27/hal` (RAD4) and `ip32/hal` (GBE). The ARC stage (`ntarc`) brings each board up and writes the display node the HAL reads.
 
 **Build and test.**
 

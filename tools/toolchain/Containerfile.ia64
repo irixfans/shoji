@@ -1,7 +1,12 @@
-# The IA-64 toolchain: GCC and libgccjit for ia64-linux-gnu, rustc_codegen_gcc on top, and gnu-efi's
-# IA-64 start-up files, layered on the toolchain image so Wine stays for the WDK's IA-64 linker.
-# Build it with `tools/build ia64-image`; install-ia64.sh does the work.
+# The IA-64 toolchain: GCC and libgccjit for ia64-linux-gnu and gnu-efi's IA-64 start-up files, then
+# rustc patched for an ia64 architecture with its GCC backend, layered on the toolchain image so Wine
+# stays for the WDK's IA-64 linker. Build it with `tools/build ia64-image`; install-ia64.sh and
+# install-ia64-rustc.sh do the work. The rustc build directory is /rustc-build: the build mounts a
+# host directory there, as it takes about 10 GB.
 ARG TOOLCHAIN=localhost/shoji-toolchain
 FROM $TOOLCHAIN
 COPY install-ia64.sh /opt/shoji/install-ia64.sh
 RUN sh /opt/shoji/install-ia64.sh
+COPY ia64/rustc-patches /opt/shoji/rustc-patches
+COPY install-ia64-rustc.sh /opt/shoji/install-ia64-rustc.sh
+RUN RUSTC_BUILD=/rustc-build sh /opt/shoji/install-ia64-rustc.sh

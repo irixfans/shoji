@@ -1,0 +1,4 @@
+# Slice 6 of the base I/O PROM rebuild. Format: tools/compare/SPEC.md.
+# A time in microseconds taken from the real-time counter, which QEMU runs by instruction count (see b4.txt): the rebuilt routines retire fewer
+# instructions than SGI's, so the stored time is 40 ticks off by the time this command runs. One store.
+ramfn 0x51424 0x51428 a time stored in a frame

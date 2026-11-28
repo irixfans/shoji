@@ -2,7 +2,7 @@
 
 SGI's Octane and Octane2 PROM (4.17, from the IRIX 6.5.30 media, big-endian R10000 family), rebuilt in Rust a function at a time
 and checked against the stock image by what it does to the machine on QEMU's `octane`. The method is the IP27 and IP35 rebuilds'
-([origint/prom](../../origint/prom/README.md), [ip35/prom](../../ip35/prom/README.md), [the PROM pipeline
+([ip27/prom](../../ip27/prom/README.md), [ip35/prom](../../ip35/prom/README.md), [the PROM pipeline
 design](../../docs/designs/prom-rust-pipeline.md)); the first step of the ladder in [authentic
 firmware](../../docs/designs/authentic-firmware.md). No SGI code or data is in this repository: images come from the user.
 
@@ -39,6 +39,7 @@ python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine octan
     --out CAPTURE --limit 40000000 --ram --tb --stop-text 'reinitializing.'
 python3 tools/compare/promtrace.py --machine octane --functions ip30/prom/functions.txt diff STOCK_TRACE CAPTURE/trace.jsonl \
     --ram --whole-run --allow ip30/prom/divergences.d/s1.txt
+# slice 3: --stop-ic 303000000 for the capture, then --stop-block 0x1fc420c4 before `diff` and --allow divergences.d/s3.txt
 python3 tools/compare/promtrace.py --machine octane files STOCK_CAPTURE CAPTURE --mask node0-flash.raw --mask nvram0.raw:0-1 \
     --mask nvram0-clock.raw:8-9 --mask nvram0-clock.raw:16-17
 ```
@@ -64,6 +65,7 @@ The Octane launch takes any image through `--firmware`, so no launcher change is
 | `pk_h` | the fifth group: the CPU line, the cache tag test, exception save, two Bridge set-ups, the console-variable check, the handler tables, the clock RAM write, the NVRAM check, a 1-wire step and the error dump's copy; 11 in SGI's sequence |
 | `pk_i` | the sixth group: the 1-wire part readers, the exception vector install and probe, the copy, console, format and number routines; 12 in SGI's sequence |
 | `pk_j` | slice 2: the flash data store walkers, the console-variable table and variable block routines, the print-to-buffer and number-to-text helpers, the string leaves; 26 in SGI's sequence, three Rust string leaves |
+| `pk_k` | slice 3, the first 40 of its 175 new functions (the smallest, 8 to 104 bytes): hooks, constant and record accessors, a bit count, a list push, register set-ups, wrappers, two timed waits, a TLB clear; 18 Rust, 22 in SGI's sequence |
 
 Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes), and all 193 are rebuilt. 196 functions are rebuilt in all (56,612 of the
 501,788 bytes of code). The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
@@ -77,11 +79,17 @@ assembly, the hybrid image they produce is the third group's byte for byte: the 
 
 Slice 2 (reset to `Re-Initializing PDS`, [slice notes](slices.d/s2.txt), spec [j](../../docs/research/specs/spec-ip30prom-j.md)) contains slice 1 and runs 222 functions (62,260 bytes), all rebuilt: 225 functions, 62,360 bytes (12.4%) in all, 29 of
 them new in `pk_j`, 26 in SGI's sequence and three Rust string leaves. The hybrid compares identical to stock in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes) with [divergences.d/s2.txt](divergences.d/s2.txt).
-The stock run prints nothing after that line, so the next slice needs a stop on a request or an instruction count.
+The stock run prints nothing on the serial console after that line, so the next slice does not stop on text.
+
+Slice 3 ([slice notes](slices.d/s3.txt), spec [k](../../docs/research/specs/spec-ip30prom-k.md)) runs from reset to the PROM's first graphical screen, `Running power-on diagnostics...` over the Octane welcome picture, and ends at the first run of the
+block at flash offset `0x420c4`, where the PROM starts waiting on the clock (instruction 302,541,482). With the graphics board fitted its console is the board's framebuffer, so the serial console says nothing more; the capture runs to 303,000,000
+instructions and `promtrace.py --stop-block 0x1fc420c4` ends both traces there. The slice executes 397 functions (131,292 bytes): slice 2's 222 and 175 more (69,032 bytes). The first 40 of the 175 are rebuilt in `pk_k`
+(265 functions, 64,488 bytes, 12.9%, in all); 135 (66,904 bytes) remain. Two comparison rules are new and declared in [divergences.d/s3.txt](divergences.d/s3.txt): graphics-board status polls are one request whatever their pass count, and the flash
+erase code the PROM copies to RAM stores a counter-plus-constant deadline that follows the instruction count.
 
 ## Rules a rebuilt function lives by
 
-As in [IP27](../../origint/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>` (`.text.k1.fn_<offset>`
+As in [IP27](../../ip27/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>` (`.text.k1.fn_<offset>`
 for the reset alias), SGI's frame size, SGI's instruction count where a timed wait counts them, calls to other functions through `extern`
 `fn_<offset>`. Boot-stage code runs with no stack and passes state in registers SGI's callers expect to survive (the walking-one tests keep
 the return address in `k1`), so it is hand assembly with named constants, as IP27's reset code is. Not carried over: the byte-sum fix-up (no
@@ -99,5 +107,5 @@ that tail behind the boot-art build switch, off in the comparison build. Nothing
   the body, the segment or the whole image, so a rebuilt image may need the word recomputed. A rebuilt image that boots shows it unchecked.
 - The flash that is free. QEMU's `octane` has 1 MiB (`0x100000`), leaving 169,264 bytes after the image; the fitted part is not identified
   (the Bridge supports up to 4 MiB). `build.rs` refuses overflow code until the free flash and the PROM's own reads of it are measured.
-- Whether the PROM copies itself to RAM. Slice 1 runs it from flash (its translation blocks lie in the flash windows, but for 17 in RAM near `0x20f2xxxx` and 8 at the
-  exception vector), so the copy, if any, comes later.
+- Whether the PROM copies itself to RAM. Slice 3 still runs it from flash: of its blocks only 55 lie outside the flash windows, 8 at the exception vector and 47 in RAM at `0x20f26900` to `0x20f26cc0`. That RAM code
+  writes command words (`0x4040`, `0x4650`, `0x7070`) to the boot flash and stores a counter-plus-12,500 deadline each time round, which looks like the flash write or erase code the PROM copies out of the flash it is rewriting (inferred).

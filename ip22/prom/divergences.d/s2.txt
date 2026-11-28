@@ -1,0 +1,5 @@
+# Divergences of the rebuilt Indy PROM from SGI's in slice 2 (reset to the menu's `Option? `), added to s1.txt's for tools/compare/promtrace.py.
+# The console's wait loops count their passes into a word of the PROM's data; a build ahead or behind by a few instructions runs one more or one fewer.
+ramfn 0x0cd20 0x0cd24 the idle poll's pass counter
+# The idle poll calls this routine on every sixteenth pass of its counter, so which pass of a wait carries the call depends on how many passes the build has run before.
+ramfn 0x3371c 0x33768 the frame word the every-sixteenth-pass routine saves

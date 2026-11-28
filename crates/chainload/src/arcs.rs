@@ -58,14 +58,6 @@ pub unsafe fn load<A: Arcs>(a: &mut A, path: &[u8], dst: *mut u8, chunk: u32) ->
     ok.then_some(total)
 }
 
-/// Turns the bytes of every 32-bit word around: a program staged by a big-endian CPU for a
-/// word-invariant little-endian memory view (the Indy model).
-pub fn swap_words(b: &mut [u8]) {
-    for w in b.chunks_mut(4) {
-        w.reverse();
-    }
-}
-
 /// A decimal environment variable such as `scsihostid`; 0 when unset or not a number.
 pub fn env_number<A: Arcs>(a: &mut A, name: &[u8]) -> u32 {
     let Some(v) = a.getenv(name) else { return 0 };
@@ -152,13 +144,6 @@ mod tests {
         // the last bracket wins and the path stops at the NUL
         let n = sibling_path(b"a(1)b(2)x\0y)", b"n", &mut b);
         assert_eq!(&b[..n], b"a(1)b(2)n\0");
-    }
-
-    #[test]
-    fn swap_words_flips_each_word_and_leaves_a_short_tail_reversed() {
-        let mut b = [1, 2, 3, 4, 5, 6, 7, 8];
-        swap_words(&mut b);
-        assert_eq!(b, [4, 3, 2, 1, 8, 7, 6, 5]);
     }
 
     #[test]

@@ -1,0 +1,108 @@
+Add the IA-64 C calling convention. rustc_codegen_gcc passes the cast types to GCC, which assigns the
+registers, so the classifier follows gcc/config/ia64/ia64.cc: HFAs of f32 or f64 as floats, other
+aggregates as whole 64-bit (or 128-bit) integers, returns over 32 bytes through a hidden pointer.
+
+--- a/compiler/rustc_target/src/callconv/mod.rs
++++ b/compiler/rustc_target/src/callconv/mod.rs
+@@ -17,6 +17,7 @@
+ mod bpf;
+ mod csky;
+ mod hexagon;
++mod ia64;
+ mod loongarch;
+ mod m68k;
+ mod mips;
+@@ -818,11 +819,12 @@
+                 }
+             }
+             Arch::Hexagon => compute_abi::<hexagon::HexagonCallConv, _, _>(cx, self),
++            Arch::Ia64 => compute_abi::<ia64::Ia64CallConv, _, _>(cx, self),
+             Arch::Xtensa => compute_abi::<xtensa::XtensaCallConv, _, _>(cx, self),
+             Arch::RiscV32 | Arch::RiscV64 => compute_abi::<riscv::RiscvCallConv, _, _>(cx, self),
+             Arch::Wasm32 | Arch::Wasm64 => compute_abi::<wasm::WasmCallConv, _, _>(cx, self),
+             Arch::Bpf => compute_abi::<bpf::BpfCallConv, _, _>(cx, self),
+-            arch @ (Arch::Ia64 | Arch::SpirV | Arch::Other(_)) => {
++            arch @ (Arch::SpirV | Arch::Other(_)) => {
+                 panic!("no lowering implemented for {arch}")
+             }
+         }
+--- /dev/null
++++ b/compiler/rustc_target/src/callconv/ia64.rs
+@@ -0,0 +1,77 @@
++// Follows GCC's ia64 backend (gcc/config/ia64/ia64.cc). rustc_codegen_gcc passes the cast type to
++// GCC, which assigns the registers, so this picks the type GCC classifies like the C aggregate.
++
++use rustc_abi::{HasDataLayout, Reg, RegKind, TyAbiInterface};
++
++use crate::callconv::{Align, ArgAbi, ComputeCallConv, Uniform};
++
++const MAX_ARGUMENT_SLOTS: u64 = 8;
++const MAX_INT_RETURN_BYTES: u64 = 4 * 8;
++
++fn classify<'a, Ty, C>(cx: &C, arg: &mut ArgAbi<'a, Ty>, is_ret: bool)
++where
++    Ty: TyAbiInterface<'a, C> + Copy,
++    C: HasDataLayout,
++{
++    if !arg.layout.is_sized() {
++        return;
++    }
++    if !is_ret && arg.layout.pass_indirectly_in_non_rustic_abis(cx) {
++        arg.make_indirect();
++        return;
++    }
++    if !arg.layout.is_aggregate() {
++        // Integers narrower than 32 bits are promoted to 32.
++        arg.extend_integer_width_to(32);
++        return;
++    }
++
++    let size = arg.layout.size;
++
++    // 128-bit floats are not HFA members.
++    let hfa = arg
++        .layout
++        .homogeneous_aggregate(cx)
++        .ok()
++        .and_then(|ha| ha.unit())
++        .filter(|unit| unit.kind == RegKind::Float && matches!(unit.size.bytes(), 4 | 8));
++    if let Some(unit) = hfa {
++        // A returned HFA has at most eight members, in f8-f15.
++        if is_ret && size.bytes() / unit.size.bytes() > MAX_ARGUMENT_SLOTS {
++            arg.make_indirect();
++        } else {
++            arg.cast_to(Uniform::new(unit, size));
++        }
++        return;
++    }
++
++    if is_ret && size.bytes() > MAX_INT_RETURN_BYTES {
++        arg.make_indirect();
++        return;
++    }
++
++    // Whole doublewords; an i128 unit starts the aggregate on an even slot, like 16-byte alignment.
++    let unit = if arg.layout.align.bytes() > 8 { Reg::i128() } else { Reg::i64() };
++    let slot = Align::from_bytes(unit.size.bytes()).unwrap();
++    arg.cast_to(Uniform::new(unit, size.align_to(slot)));
++}
++
++pub(crate) struct Ia64CallConv;
++
++impl<'a, Ty, C> ComputeCallConv<'a, Ty, C> for Ia64CallConv
++where
++    Ty: TyAbiInterface<'a, C> + Copy,
++    C: HasDataLayout,
++{
++    fn new(_cx: &C, _conv: rustc_abi::CanonAbi, _c_variadic: bool) -> Self {
++        Self
++    }
++
++    fn compute_ret_abi(&mut self, cx: &C, ret: &mut ArgAbi<'a, Ty>) {
++        classify(cx, ret, true);
++    }
++
++    fn compute_arg_abi(&mut self, cx: &C, arg: &mut ArgAbi<'a, Ty>, _is_vararg: bool) {
++        classify(cx, arg, false);
++    }
++}

@@ -1,0 +1,39 @@
+Slice 2: from reset to the System Maintenance Menu's `Option? ` prompt, on iris's indy_ip24, the stock IP24 5.3 Rev B10 PROM (the first 130,028 records are slice 1).
+
+Inputs
+  PROM image      ip24prom-5.3revB10.bin, 524,288 bytes, sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
+  iris            det/prom-trace d72c461e1, built with --features ci_clock, interpreter (not on iris main)
+  Machine         as slice 1: indy_ip24, R4400, --clock-fixed-mhz 75, banks 128/128/128/64 MiB, a 64 MiB empty disk at SCSI 1, no graphics, fresh NVRAM and EEPROM files
+  Stop text       'Option?' on the console's data register (physical 0x1fbd9837); the trace is cut after the byte that completes it. The console then holds the banner, `dks0d1s0: volume header not valid`, the two
+                  `Cannot open video() for output` lines and the five-line menu (docs/notebooks/prom/indy-slice1/console-stock.txt)
+
+Stock captures (two runs, same settings)
+  s2-stock-a, s2-stock-b  1,008,202 records, 229,088,280 instructions, trace sha256 5081dbcb917bc5ebaef260b688cedf39eca587cb87663f8293e2ba4f3e2e2274 : the two traces are byte for byte identical (about 107 MB each).
+                    62,989 normalised requests, 229,173 RAM stores after folding (428,889 before), 362 console bytes. The EEPROM files are identical; the NVRAM files differ in byte 0 (masked), as in slice 1.
+  executed          2,346 block starts (executed.d/s2.txt): 393 functions, 93,912 bytes of them, 51,528 bytes executed. The 135 functions of slice 1 are rebuilt; 258 are not (60,008 bytes): 124 of at most 128 bytes,
+                    106 of 129 to 512 and 28 larger. The largest are 0x06b4c (1,820 bytes), 0x22ba0 (1,600), 0x1c780 (1,552), 0x1e134 (1,480), 0x1b934 (1,272) and 0x0b0f0 (1,188).
+
+Comparison rules (decided 2026-11-28)
+  A retried poll is not an error of a rebuild, so the comparer folds it (tools/compare/SPEC.md, "Console waits"): the console's transmit wait runs in passes (a strap read of 0x1fbd9858, a delay read of 0x1fbd988b and
+                    three reads of the status byte at 0x1fbd9833) and a build that retires a few instructions fewer or more runs one pass more or fewer. A pass ends on the run of status reads and keeps that run's last
+                    value; equal passes in a row are one. The passes' stores repeat with them, so RAM stores fold repeated blocks of up to 64 records (a pass makes about 40 stores). The 62,989 requests of the plain count
+                    are 45,320 in this form. divergences.d/s2.txt (added to s1.txt) names the two stores that still follow the pass count: the idle poll's pass counter at 0x0cd20, and the routine at 0x3371c
+                    that the poll calls on every sixteenth pass.
+
+Hybrid 8 (137 functions rebuilt; the same image as slice 1's) over slice 2
+  s2-hyb8-a, s2-hyb8-b  1,008,819 records, 229,087,945 instructions, trace sha256 11930b1c27b89dbe... : the two traces are byte for byte identical. They are 335 instructions shorter than stock (the 15 Rust routines retire fewer
+                    than SGI's), which moves the transmit wait by a pass at times. Against stock with the rules above: 45,320 requests, 51,075 folded RAM stores and 362 console bytes identical.
+
+Hybrid 9 (190 functions: work package i, 53 more)
+  s2-hyb9-a, s2-hyb9-b  1,008,828 records, 229,087,934 instructions, trace sha256 e18930f137d730fc... : byte for byte identical; against stock 45,320 requests, 51,075 RAM stores and 362 console bytes identical.
+                    Executed functions rebuilt: 135 of slice 1 and 53 of the 258, so 205 of slice 2's 393 functions are still SGI's bytes (the harness list in docs/research/specs/spec-ip24prom-i.md).
+
+Hybrid 10 (234 functions: work package j, 44 more)
+  s2-hyb10-a, s2-hyb10-b  1,008,831 records, 229,087,932 instructions, trace sha256 b4a383505e881c20... : byte for byte identical; against stock 45,320 requests, 51,075 RAM stores and 362 console bytes identical.
+                    Rebuilt: 135 of slice 1 and 97 of the 258, so 161 of slice 2's 393 functions are still SGI's bytes (55,248 bytes; spec-ip24prom-j.md). Captured with --limit 3000000, which the run does not reach (the stock
+                    capture's limit was 30,000,000). A Rust routine that calls another must call from SGI's offset: a hybrid with six wrappers in Rust that did not diverged at RAM store 24,864 and printed an exception.
+
+Hybrid 11 (279 functions: work package k, 45 more)
+  s2-hyb11-a, s2-hyb11-b  1,008,934 records, 229,086,814 instructions, trace sha256 f7a3cf77fcb98069... : byte for byte identical; against stock 45,320 requests, 51,075 RAM stores and 362 console bytes identical.
+                    Rebuilt: 135 of slice 1 and 142 of the 258, so 116 of slice 2's 393 functions are still SGI's bytes (49,728 bytes; spec-ip24prom-k.md). The stock capture was made again on the same iris and is unchanged
+                    (5081dbcb..., 1,008,202 records). The image is SGI's bytes with 279 functions replaced (44,232 of SGI's bytes cleared, 43,900 written), sha256 740bf0d9c8bc7a0e.... Captured with --limit 30000000.

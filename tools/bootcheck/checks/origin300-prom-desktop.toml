@@ -1,5 +1,5 @@
 name = "origin300-prom-desktop"
-about = """Origin 300 (QEMU origin300 with an earlier change and an earlier change's mode-word replay), reached through SGI's stock IP35 PROM 6.210 and the chain loader: the PROM boots the shim from a volume header on the onboard SCSI bus, which installs the dual-order boot block and a stub into sector 0 of the node flash, later writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node; the CPUs come up little-endian at the boot block, whose stub restores the memory configuration and starts the stage from RAM. NT's multiprocessor kernel on two processors reads a Jazz-made disk through an ISP1040 in head E, draws on QEMU's VGA card there, and takes its keyboard and mouse from the IO-8's OpenHCI controller through usbohci.sys (a Cad Duo in head E makes the PROM fail its Ethernet diagnostic and skip the SCSI walk). No x-cpu-byte-order property is set."""
+about = """Origin 300 (QEMU origin300 with an earlier change and an earlier change's mode-word replay), reached through SGI's stock IP35 PROM 6.210 and the chain loader: the PROM boots the shim from a volume header on the onboard SCSI bus, which installs the dual-order boot block and a stub into sector 0 of the node flash, later (as `nt`, the shim under a second name) writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node; the CPUs come up little-endian at the boot block, whose stub restores the memory configuration and starts the stage from RAM. NT's multiprocessor kernel on two processors reads a Jazz-made disk through an ISP1040 in head E, draws on QEMU's VGA card there, and takes its keyboard and mouse from the IO-8's OpenHCI controller through usbohci.sys (a Cad Duo in head E makes the PROM fail its Ethernet diagnostic and skip the SCSI walk). No x-cpu-byte-order property is set."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot origin300-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -23,7 +23,7 @@ re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 
 [[marker]]
-re = 'OrigiNT HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -87,7 +87,7 @@ sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
 # System Properties: title bar and tabs, General selected
 [[proof]]
 name = "sysdm"
-crop = [0, 0, 402, 64]
+crop = [132, 102, 402, 64]
 sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
 
 # Windows NT Diagnostics: title, menu and tabs, Version selected
@@ -106,21 +106,21 @@ sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [206, 268, 200, 34]
+crop = [338, 370, 200, 34]
 sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
 
 # the identifier
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [224, 304, 150, 15]
+crop = [356, 406, 150, 15]
 sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
 
 # the memory size
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [206, 322, 200, 16]
+crop = [338, 424, 200, 16]
 sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
 
 # the build and the kernel type (uniprocessor or multiprocessor)

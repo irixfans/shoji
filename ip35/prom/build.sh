@@ -19,7 +19,7 @@ tree=$out/tree
 rm -rf "$tree"
 mkdir -p "$tree"
 cp -r "$here"/. "$tree"/
-cp "$root/origint/prom/targets/mips64-r10000-none.json" "$tree/target.json"
+cp "$root/ip27/prom/targets/mips64-r10000-none.json" "$tree/target.json"
 cd "$tree"
 export CARGO_TARGET_DIR=$out/target
 cargo build --release --target target.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec

@@ -1,6 +1,6 @@
 //! SGI's IP35 CPU PROM (Origin 300 and 3000, Fuel, Tezro) rebuilt in Rust, a function at a time.
 //!
-//! The method and layout are the IP27 rebuild's (`origint/prom`): each rebuilt function carries the section
+//! The method and layout are the IP27 rebuild's (`ip27/prom`): each rebuilt function carries the section
 //! `.text.fn_<offset>` (`.text.k1.fn_<offset>` when it must be linked at the reset-vector alias) and the export
 //! name `rb_fn_<offset>`; `build.rs` places the section at SGI's address for that function, and a function not
 //! rebuilt yet stays SGI's bytes in the user's image and is called through the symbol `fn_<offset>`.
@@ -18,3 +18,7 @@ pub mod pk_f;
 pub mod pk_g;
 pub mod pk_h;
 pub mod pk_i;
+pub mod pk_j;
+pub mod pk_k;
+pub mod pk_l;
+pub mod pk_m;

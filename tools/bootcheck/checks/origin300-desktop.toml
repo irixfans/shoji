@@ -11,7 +11,7 @@ re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 re = 'IOC3 card in slot 2 at PCI 0x11000000'
 
 [[marker]]
-re = 'OrigiNT HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -115,7 +115,7 @@ sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
 shot = "winmsd-system"
 proof = true
 crop = [318, 214, 150, 17]
-sha256 = "e9945ff5fd648b29963d403c5647816e6f095e5e68427661de926d412bc07601"
+sha256 = "9c337fd9c69813014f3774b9ae5a08a6ee06851d9fe92748f541a03b07d14042"
 
 # the first processor
 [[screen]]

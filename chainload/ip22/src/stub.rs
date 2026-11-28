@@ -12,8 +12,10 @@ use core::ptr::{read_volatile, write_volatile};
 
 use chainload::arcs::{self, Arcs};
 use chainload::ip22::*;
+#[path = "../../../crates/ip22hw/src/lanes.rs"]
+mod lanes;
 
-const MC: u32 = 0xbfa0_0000;
+const KSEG1: u32 = 0xa000_0000;
 const SPB: u32 = 0x8000_1000;
 const CHUNK: u32 = 0x1_0000; // the PROM's SCSI path takes no more than this safely
 
@@ -88,9 +90,20 @@ impl Arcs for Arcs32 {
     }
 }
 
-/// Reads `name` from the device `argv0` names to `dst` and flips every word's bytes: the PROM's
-/// DMA left a little-endian image in the order a big-endian CPU reads it, and the layer reads
-/// memory as little-endian. Returns the length.
+fn le_image(at: u32, len: u32) {
+    for i in 0..len.div_ceil(8) {
+        let p = (at + 8 * i) as *mut u32;
+        unsafe {
+            let (lo, hi) = lanes::le_image_pair(read_volatile(p), read_volatile(p.add(1)));
+            write_volatile(p, lo);
+            write_volatile(p.add(1), hi);
+        }
+    }
+}
+
+/// Reads `name` from the device `argv0` names to `dst` and turns it into a little-endian image:
+/// the layer reads memory as doubleword-invariant, so each doubleword's words trade places as
+/// well as their bytes. Returns the length.
 fn stage(fw: &mut Arcs32, argv0: &[u8], name: &[u8], phys: u32) -> u32 {
     let mut p = [0u8; 64];
     let n = arcs::sibling_path(argv0, name, &mut p);
@@ -104,12 +117,12 @@ fn stage(fw: &mut Arcs32, argv0: &[u8], name: &[u8], phys: u32) -> u32 {
     arcs::print(fw, b": ");
     arcs::print_hex(fw, len);
     arcs::print(fw, b" bytes\r\n");
-    arcs::swap_words(unsafe { core::slice::from_raw_parts_mut(at as *mut u8, len as usize) });
+    le_image(at, len);
     len
 }
 
 /// The environment seed: zero the page first, so the file's end is a NUL, then read `ntenv` into it.
-#[cfg(feature = "ntarc")]
+#[cfg(not(feature = "ramdisk"))]
 fn seed(fw: &mut Arcs32, argv0: &[u8]) {
     let at = 0xa000_0000 | BANK1_OLD | SEED_PHYS;
     unsafe { core::slice::from_raw_parts_mut(at as *mut u8, SEED_SIZE as usize) }.fill(0);
@@ -120,7 +133,7 @@ fn seed(fw: &mut Arcs32, argv0: &[u8]) {
             arcs::print(fw, b"devarc: environment seed ");
             arcs::print_hex(fw, len);
             arcs::print(fw, b" bytes\r\n");
-            arcs::swap_words(unsafe { core::slice::from_raw_parts_mut(at as *mut u8, len as usize) });
+            le_image(at, len);
         }
         _ => arcs::print(fw, b"devarc: no environment seed\r\n"),
     }
@@ -142,31 +155,36 @@ fn argv0(argc: u32, argv: *const *const u8) -> &'static [u8] {
 #[unsafe(no_mangle)]
 extern "C" fn stub_main(argc: u32, argv: *const *const u8) -> ! {
     let fw = &mut Arcs32;
-    arcs::print(fw, b"\r\ndevarc indy stub: staging the layer and a RAM disk\r\n");
+    arcs::print(fw, b"\r\ndevarc indy stub: staging the layer\r\n");
     let argv0 = argv0(argc, argv);
     stage(fw, argv0, b"layer", LAYER_PHYS);
-    #[cfg(not(feature = "ntarc"))]
+    #[cfg(feature = "ramdisk")]
     stage(fw, argv0, b"ramdisk", RAMDISK_PHYS);
-    #[cfg(feature = "ntarc")]
+    #[cfg(not(feature = "ramdisk"))]
     seed(fw, argv0);
 
-    // The block goes where bank 1 sits now, so the remap puts it at HANDOFF_PHYS.
+    // The block goes where bank 1 sits now, so the remap puts it at HANDOFF_PHYS. The hook reads
+    // it little-endian, so each word goes to the slot that read lands on.
     let h = (0xa000_0000 | BANK1_OLD | HANDOFF_PHYS) as *mut u32;
     let hostid = arcs::env_number(fw, b"scsihostid\0");
     for (i, w) in handoff_block(hostid).iter().enumerate() {
-        unsafe { write_volatile(h.add(i), *w) };
+        unsafe { write_volatile(h.add(lanes::le_word_slot(i)), *w) };
     }
     let flush: extern "C" fn() = unsafe { core::mem::transmute(slot(34)) };
     flush();
     arcs::print(fw, b"devarc: MEMCFG, then the PROM's flip to little-endian\r\n");
     // A big-endian CPU reaches the MC's registers at the odd word.
     unsafe {
-        write_volatile((MC + 0xc4) as *mut u32, MEMCFG0);
-        write_volatile((MC + 0xcc) as *mut u32, MEMCFG1);
+        write_volatile((KSEG1 | lanes::mc_big_endian_word(0xc0)) as *mut u32, MEMCFG0);
+        write_volatile((KSEG1 | lanes::mc_big_endian_word(0xc8)) as *mut u32, MEMCFG1);
     }
     let flip: extern "C" fn() = unsafe { core::mem::transmute(PROM_FLIP as usize) };
     flip();
-    arcs::print(fw, b"devarc: the flip returned\r\n");
+    // The routine's WR_ST store is at the little-endian view of CPUCTRL0, a wrong-view access for
+    // this big-endian CPU. If it returned, restart through the right view. No print here: the
+    // remap has replaced the RAM the PROM's ARCS vector lives in.
+    let ctrl = (KSEG1 | lanes::mc_big_endian_word(0)) as *mut u32;
+    unsafe { write_volatile(ctrl, lanes::restart_little(read_volatile(ctrl))) };
     loop {}
 }
 

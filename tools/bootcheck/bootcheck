@@ -443,24 +443,26 @@ def goertzel(x: list[int], rate: int, hz: float) -> float:
     return s1 * s1 + s2 * s2 - w * s1 * s2
 
 
-def find_click(cl: list[int], cr: list[int], n: int) -> float | None:
+def find_click(cl: list[int], cr: list[int], n: int, level: tuple[float, float] = (1.0, 1.0), start: int = 0) -> float | None:
     """When the click starts, in capture frames (a fraction when a converter delays the signal), or None.
 
-    The click is a run of `n` full-scale frames after silence. A converter that interpolates between frames turns the first
+    The click is a run of `n` full-scale frames after silence, scaled by `level` (the gain each channel is expected to play at) and
+    looked for from frame `start`. A converter that interpolates between frames turns the first
     into a partial one and keeps the rest full, so the run looked for is `n - 2` frames at 0.9 of full scale on both channels
     with 100 quiet frames before it (the firmware's chime and NT's start-up sound come first and are never quiet right before
     a run like this). The start is the first nonzero frame plus the part of a frame the first one is missing."""
-    full, quiet = 0.9 * 32767, 0.01 * 32767
-    for j in range(102, len(cl) - n):
-        if min(cl[j], cr[j]) < full or min(cl[j - 1], cr[j - 1]) >= full:
+    fl, fr = 0.9 * 32767 * level[0], 0.9 * 32767 * level[1]
+    ql, qr = 0.01 * 32767 * level[0], 0.01 * 32767 * level[1]
+    for j in range(max(102, start + 102), len(cl) - n):
+        if cl[j] < fl or cr[j] < fr or (cl[j - 1] >= fl and cr[j - 1] >= fr):
             continue
-        if not all(min(cl[j + k], cr[j + k]) >= full for k in range(1, n - 2)):
+        if not all(cl[j + k] >= fl and cr[j + k] >= fr for k in range(1, n - 2)):
             continue
-        first = j - 1 if abs(cl[j - 1]) > quiet else j
-        if max(abs(v) for v in cl[first - 100:first] + cr[first - 100:first]) > quiet:
+        first = j - 1 if abs(cl[j - 1]) > ql else j
+        if max(abs(v) for v in cl[first - 100:first]) > ql or max(abs(v) for v in cr[first - 100:first]) > qr:
             continue
-        level = sum(cl[j:j + n - 2]) / (n - 2)
-        return first + max(0.0, 1 - cl[first] / level)
+        lev = sum(cl[j:j + n - 2]) / (n - 2)
+        return first + max(0.0, 1 - cl[first] / lev)
     return None
 
 
@@ -480,7 +482,7 @@ def tone_fit(x: list[int], start: int, n: int, rate: int, hz: int) -> tuple[floa
     return amp, delay, resid
 
 
-def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
+def audio_problems(a: dict, capture: bytes, level: tuple[float, float] = (1.0, 1.0), start: int = 0, info: dict | None = None) -> tuple[list[str], list[str]]:
     """What is wrong with a captured WAV against the `[audio]` table's signal, and the numbers measured.
 
     A DAC filters and delays what it plays, so the samples are not expected to equal the source's. The click gives the time
@@ -488,16 +490,22 @@ def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
     periods, `margin` frames in from both ends: its amplitude against the source's must be within `gain`; its phase where the click puts it
     within `offset` frames; what the sine fit leaves as a fraction of the amplitude at most `residual_max`; and the power at its own
     frequency at least `tone_share` of the power at both channels' frequencies. The last frame above a tenth of the
-    amplitude must come where the source's does, within `length` frames."""
+    amplitude must come where the source's does, within `length` frames.
+
+    `level` is the gain each channel is expected to play at (a volume pass), which `gain` then bounds relative to, and `start` the capture
+    frame to look from; `info["end"]` gets the frame the tone ends at, where the next pass is looked for from."""
     rate, _, cl, cr = wav_read(capture)
     report, problems = [f"capture: {len(cl)} frames at {rate} Hz"], []
     if rate != a["rate"]:
         problems.append(f"capture rate {rate}, want {a['rate']}")
     sl, sr = audio_reference(a)
-    start = find_click(cl, cr, a["click"])
+    click = find_click(cl, cr, a["click"], level, start)
+    start = click
     if start is None:
         return problems + ["no click in the capture"], report
     shift = start - a["lead"]  # the capture frame a source frame k plays at is k + shift
+    if info is not None:
+        info["end"] = int(shift) + len(sl)
     tone0 = a["lead"] + a["click"]
     want = len(sl) - tone0
     report.append(f"click starts at frame {start:.3f}: the source plays {shift:.3f} frames from its own frame numbers; its tone is {want} frames")
@@ -506,21 +514,21 @@ def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
     n = (min(len(cl) - base, want - a["margin"]) - a["margin"]) // period * period
     if n <= 0:
         return problems + [f"{len(cl) - base} frames after the click's tone start, too few to fit a tone"], report
-    for name, cap, src, own, other in (("left", cl, sl, a["left_hz"], a["right_hz"]), ("right", cr, sr, a["right_hz"], a["left_hz"])):
+    for name, cap, src, own, other, lvl in (("left", cl, sl, a["left_hz"], a["right_hz"], level[0]), ("right", cr, sr, a["right_hz"], a["left_hz"], level[1])):
         cycle = a["rate"] / own
         amp, phase, resid = tone_fit(cap, base, n, rate, own)
         ramp, rphase, _ = tone_fit(src, tone0 + a["margin"], n, a["rate"], own)
         # the source's tone sits at src index tone0 + margin + i and the capture's at base + i, which the click says is shift later
         off = (phase - rphase + (base - (tone0 + a["margin"]) - shift) + cycle / 2) % cycle - cycle / 2
-        gain = amp / ramp
+        gain = amp / ramp / lvl
         lo = base
         po, px = (goertzel(cap[lo:lo + n], rate, hz) for hz in (own, other))
         share = po / (po + px) if po + px else 0
-        thresh = 0.1 * a["amplitude"]
+        thresh = 0.1 * a["amplitude"] * lvl
         last = max((i for i in range(tone0 + round(shift), min(len(cap), tone0 + round(shift) + want + 64)) if abs(cap[i]) >= thresh), default=0)
-        srclast = max(i for i in range(tone0, len(src)) if abs(src[i]) >= thresh)
+        srclast = max(i for i in range(tone0, len(src)) if abs(src[i]) >= 0.1 * a["amplitude"])
         length = (last - shift) - srclast
-        report.append(f"{name}: gain {gain:.4f}, tone {off:+.3f} frames from where the click puts it, residual {resid / amp:.2e} of the amplitude, "
+        report.append(f"{name}: gain {gain:.4f}{f' of the expected {lvl:.4f}' if lvl != 1 else ''}, tone {off:+.3f} frames from where the click puts it, residual {resid / amp:.2e} of the amplitude, "
                       f"{own} Hz share {share:.5f}, last frame {length:+.1f} from the source's, over {n} frames")
         if not a["gain"][0] <= gain <= a["gain"][1]:
             problems.append(f"{name} gain {gain:.4f} is outside {a['gain'][0]} to {a['gain'][1]}")
@@ -543,6 +551,82 @@ def audio_problems(a: dict, capture: bytes) -> tuple[list[str], list[str]]:
             if bad:
                 problems.append(f"exact: {len(bad)} source frames differ from the capture, the first at frame {bad[0]}")
     return problems, report
+
+def record_reference(r: dict) -> tuple[list[int], list[int]]:
+    """The signal a `[record]` table feeds the emulator's audio input: `seconds` of a sine of `left_hz` on the left and `right_hz` on the
+    right at `amplitude`, `rate` frames a second, looped by the emulator. Each frequency divides the rate, so the loop has no seam."""
+    n = round(r["seconds"] * r["rate"])
+    left = [round(r["amplitude"] * math.sin(2 * math.pi * r["left_hz"] * i / r["rate"])) for i in range(n)]
+    right = [round(r["amplitude"] * math.sin(2 * math.pi * r["right_hz"] * i / r["rate"])) for i in range(n)]
+    return left, right
+
+
+def tone_ls(x: list[int], rate: int, hz: int) -> tuple[float, float]:
+    """Amplitude and rms residual of the least-squares sine of `hz` (free phase) through `x`."""
+    w = 2 * math.pi * hz / rate
+    n = len(x)
+    cc = ss = cs = xc = xs = 0.0
+    for i, v in enumerate(x):
+        c, s_ = math.cos(w * i), math.sin(w * i)
+        cc += c * c
+        ss += s_ * s_
+        cs += c * s_
+        xc += v * c
+        xs += v * s_
+    det = cc * ss - cs * cs
+    a, b = (xc * ss - xs * cs) / det, (xs * cc - xc * cs) / det
+    resid = math.sqrt(sum((v - a * math.cos(w * i) - b * math.sin(w * i)) ** 2 for i, v in enumerate(x)) / n)
+    return math.hypot(a, b), resid
+
+
+def record_problems(r: dict, wav: bytes) -> tuple[list[str], list[str]]:
+    """What is wrong with a recording the guest made while the emulator fed its input the `[record]` table's signal, and the numbers measured.
+
+    The input free-runs from the codec's reset, so the recording starts at an unknown phase of the loop: each channel is fitted with a sine
+    of its own frequency at a free phase, from `skip` frames in (the recording's start-up) to its end. The recording must be at `record_rate`
+    and at least `min_frames` long; each channel's amplitude against the source's must be within `gain`, what the fit leaves as a fraction of the
+    amplitude at most `residual_max` (a converter that resamples leaves some), and the power at its own frequency at least `tone_share` of
+    the power at both channels' frequencies, which is what tells the channels apart."""
+    rate, _, cl, cr = wav_read(wav)
+    report, problems = [f"recording: {len(cl)} frames at {rate} Hz"], []
+    if rate != r["record_rate"]:
+        problems.append(f"recording rate {rate}, want {r['record_rate']}")
+    if len(cl) < r["min_frames"]:
+        return problems + [f"{len(cl)} frames recorded, want at least {r['min_frames']}"], report
+    for name, x, own, other in (("left", cl[r["skip"]:], r["left_hz"], r["right_hz"]), ("right", cr[r["skip"]:], r["right_hz"], r["left_hz"])):
+        amp, resid = tone_ls(x, rate, own)
+        po, px = (goertzel(x, rate, hz) for hz in (own, other))
+        share = po / (po + px) if po + px else 0
+        gain = amp / r["amplitude"]
+        report.append(f"{name}: gain {gain:.4f}, residual {resid / amp if amp else 1:.2e} of the amplitude, {own} Hz share {share:.5f}, over {len(x)} frames")
+        if not r["gain"][0] <= gain <= r["gain"][1]:
+            problems.append(f"{name} gain {gain:.4f} is outside {r['gain'][0]} to {r['gain'][1]}")
+        if not amp or resid / amp > r["residual_max"]:
+            problems.append(f"{name} residual is above {r['residual_max']}")
+        if share < r["tone_share"]:
+            problems.append(f"{name} carries {own} Hz at a share of {share:.5f}, want {r['tone_share']}")
+    return problems, report
+
+
+def capture_problems(check: dict, capture: bytes) -> tuple[list[str], list[str]]:
+    """`audio_problems` for the signal at full volume, then for each `[[volume]]` entry the next time the signal plays after it.
+
+    An entry says what the guest set the master volume to (`set`, the two 16-bit values the guest program was given) and the gain each
+    channel must then play at (`gain`, relative to the source's), within `tol` (a fraction, default 0.02). Any other key replaces the
+    `[audio]` bound of the same name for that pass."""
+    info: dict = {}
+    problems, report = audio_problems(check["audio"], capture, info=info)
+    for n, v in enumerate(check.get("volume", [])):
+        if "end" not in info:
+            problems.append(f"volume {n + 1}: no earlier pass to look after")
+            break
+        b = dict(check["audio"], **{k: x for k, x in v.items() if k not in ("set", "gain", "tol")})
+        b["gain"] = [1 - v.get("tol", 0.02), 1 + v.get("tol", 0.02)]
+        p, r = audio_problems(b, capture, level=tuple(v["gain"]), start=info["end"], info=info)
+        report += [f"volume {n + 1} (set {v['set'][0]}, {v['set'][1]}): {line}" for line in r]
+        problems += [f"volume {n + 1}: {line}" for line in p]
+    return problems, report
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -575,6 +659,12 @@ def main() -> int:
     am = sub.add_parser("audio-make", help="write the test WAV an [audio] table describes")
     am.add_argument("check", type=pathlib.Path)
     am.add_argument("out", type=pathlib.Path)
+    rm = sub.add_parser("record-make", help="write the looping WAV a [record] table's input signal is")
+    rm.add_argument("check", type=pathlib.Path)
+    rm.add_argument("out", type=pathlib.Path)
+    rc = sub.add_parser("record", help="compare a WAV the guest recorded with the [record] table's signal")
+    rc.add_argument("check", type=pathlib.Path)
+    rc.add_argument("recording", type=pathlib.Path)
     au = sub.add_parser("audio", help="compare a WAV the emulator captured with the [audio] table's signal")
     au.add_argument("check", type=pathlib.Path)
     au.add_argument("capture", type=pathlib.Path)
@@ -618,6 +708,16 @@ def main() -> int:
         left, right = audio_reference(check["audio"])
         a.out.write_bytes(wav_bytes(left, right, check["audio"]["rate"]))
         return 0
+    if a.cmd == "record-make":
+        left, right = record_reference(check["record"])
+        a.out.write_bytes(wav_bytes(left, right, check["record"]["rate"]))
+        return 0
+    if a.cmd == "record":
+        problems, report = record_problems(check["record"], a.recording.read_bytes())
+        for line in report + problems:
+            print(f"bootcheck: {check['name']}: record: {line}")
+        print(f"bootcheck: {check['name']}: record: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
     if a.cmd in ("audio", "audio-dump"):
         if a.cmd == "audio":
             capture = a.capture.read_bytes()
@@ -625,7 +725,7 @@ def main() -> int:
             left, right, other = dump_frames(a.dump.read_bytes(), check["audio"]["rate"])
             print(f"bootcheck: {check['name']}: audio: dump: {len(left)} frames at {check['audio']['rate']} Hz, {other} at other rates")
             capture = wav_bytes(left, right, check["audio"]["rate"])
-        problems, report = audio_problems(check["audio"], capture)
+        problems, report = capture_problems(check, capture)
         for line in report + problems:
             print(f"bootcheck: {check['name']}: audio: {line}")
         print(f"bootcheck: {check['name']}: audio: {'FAILED' if problems else 'ok'}")

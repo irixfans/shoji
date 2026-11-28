@@ -24,9 +24,9 @@ No flash data sheet is held. The driver is the sequences the PROM uses, which is
   0 turned into a 1 is refused. A rewrite erases only when it must.
 - `image`: the configuration record, mode word bit 15, the byte sum and the credit that lets a commit clear bit 15 with no erase.
 - `bootblock`: the template for the first words and the little-endian stub, for each lane reading, and the Origin 300's stub (`ip35_stub_words`, the byte reading only), which restores the Bedrock's memory configuration and copies the record and layer from the flash tail to RAM.
-- `install`: `stage`, `install` (and `install_with_stub`, which puts the stub into the same rewrite of sector 0 over unused vector-table slots, as the IP35 layout needs), `commit` and `restore`, with the safety checks.
+- `install`: `stage`, `install` (and `install_with_stub`, which puts the stub into the same rewrite of sector 0 over unused vector-table slots, as the IP35 layout needs, and first programs the 64 KiB copy of the stock sector 0 into the tail where the layout has room), `commit`, `switch_to_irix` (the NT to IRIX rewrite that keeps the block, built from that copy), `stock_copy` and `restore`, with the safety checks.
 - `model` (feature `model`, and in tests): the part as a state machine with power-loss faults. `mips` (tests): an interpreter that runs the block, and a 64-bit one that runs the IP35 stub against the flash's boot space.
 
 ## Build and test
 
-`tools/build host-tests`, or `cargo test -p nodeflash`. The sweeps cut power at the edges of every phase and at one cycle in 509 elsewhere.
+`tools/build host-tests`, or `cargo test -p nodeflash`. The sweeps cut power at the edges of every phase and at one cycle in 509 elsewhere. The sweep over `switch_to_irix` powers the part back on after each cut and boots what is left: NT before the erase, IRIX after the last programmed unit, neither inside the window ([D-0032](../../docs/decisions/D-0032-flash-erase-safety.md)).

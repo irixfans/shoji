@@ -8,7 +8,7 @@ OUT=/w/out
 mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 TARGET=mipsel-nt-user BUILD_STD=core,alloc sh $S/tools/toolchain/driver-objs.sh drivers glscene-app $OUT/glscene-build
-K32=ExitProcess,Sleep,VirtualAlloc
+K32=ExitProcess,QueryPerformanceCounter,QueryPerformanceFrequency,Sleep,VirtualAlloc
 U32=CreateWindowExA,DestroyWindow,GetDC,ReleaseDC,SetCursorPos
 G32=CreateSolidBrush,DescribePixelFormat,ExtEscape,GdiFlush,GetDeviceCaps,PatBlt,SelectObject,SetPixelFormat,SwapBuffers
 A32=RegCloseKey,RegCreateKeyExA,RegSetValueExA

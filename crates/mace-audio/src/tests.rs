@@ -21,6 +21,9 @@ struct Fake {
     reset_polls: u32,
     present: bool,
     stuck_init: bool,
+    /// The capture channel's two pointers, in blocks: the chip owns the write pointer and software the read pointer.
+    rec_rp: u32,
+    rec_wp: u32,
 }
 
 impl Fake {
@@ -42,6 +45,8 @@ impl Fake {
             reset_polls: 0,
             present: true,
             stuck_init: false,
+            rec_rp: 0,
+            rec_wp: 0,
         }
     }
 
@@ -83,6 +88,7 @@ impl Io for Fake {
                 self.codec[(cc >> 17) as usize & 31] as u64
             }
             CH_DEPTH => ((self.depth() << 5) as u64) & 0xfe0,
+            RC_DEPTH => (((self.rec_wp + BLOCKS - self.rec_rp) % BLOCKS << 5) as u64) & 0xfe0,
             _ => self.reg(r),
         };
         rule::wire64(v)
@@ -121,6 +127,17 @@ impl Io for Fake {
                     self.rp = 0;
                     self.wp = 0;
                 }
+                self.regs.insert(r, v);
+            }
+            RC_CONTROL => {
+                if v & CH_RESET != 0 {
+                    self.rec_rp = 0;
+                    self.rec_wp = 0;
+                }
+                self.regs.insert(r, v);
+            }
+            RC_READ => {
+                self.rec_rp = (v >> 5) as u32 & 0x7f;
                 self.regs.insert(r, v);
             }
             CH_WRITE => {
@@ -348,4 +365,128 @@ fn a_partial_frame_or_a_full_queue_is_refused() {
 fn ring_words_put_each_sample_at_bits_23_to_8_with_the_sign_extended() {
     assert_eq!(ring_word(1, -1), 0x0000_0100_ffff_ff00);
     assert_eq!(ring_word(-32768, 32767), 0xff80_0000_007f_ff00);
+}
+
+/// The chip stores `blocks` blocks of four frames into the capture ring in memory `p`, as the specification lays an item out
+/// (left word in the high half), samples at bits 23:8 sign-extended, and moves its write pointer.
+fn capture(pl: &mut Player<Fake>, p: *mut u8, blocks: u32, src: impl Fn(u64) -> (i16, i16), n0: u64) {
+    for b in 0..blocks {
+        for i in 0..4u64 {
+            let (l, r) = src(n0 + b as u64 * 4 + i);
+            let word = |s: i16| ((s as i32) << 8) as u32 as u64;
+            let item = word(l) << 32 | word(r);
+            let at = REC_RING_AT + pl.audio.bus().rec_wp as usize * BLOCK + i as usize * 8;
+            unsafe { core::ptr::copy_nonoverlapping(item.to_be_bytes().as_ptr(), p.add(at), 8) };
+        }
+        let f = pl.audio.bus();
+        f.rec_wp = (f.rec_wp + 1) % BLOCKS;
+    }
+}
+
+fn sig(i: u64) -> (i16, i16) {
+    ((i as i16).wrapping_mul(37).wrapping_sub(1000), -(i as i16) - 5)
+}
+
+fn recorder() -> (Player<Fake>, *mut u8, Recorder) {
+    let (mut pl, p) = rig();
+    pl.audio.init().unwrap();
+    (pl, p, Recorder::new(Format { channels: 2, bits: 16, rate: 48000 }))
+}
+
+#[test]
+fn capture_start_makes_both_adc_sides_16_bit_and_arms_the_half_full_interrupt() {
+    let (mut pl, _, mut r) = recorder();
+    assert!(r.set_format(&mut pl.audio, Format { channels: 2, bits: 16, rate: 22050 }));
+    assert_eq!(pl.audio.bus().codec[17], 22050, "clock generator 1 paces the ADCs");
+    r.start(&mut pl.audio);
+    let f = pl.audio.bus();
+    assert_eq!(f.codec[26] & 0xf, 0b0101, "ADC left and right formats signed 16-bit");
+    assert_eq!(f.codec[26] >> 8 & 3, 1, "DAC1's format is untouched");
+    assert_eq!(f.reg(RC_CONTROL), CH_DMA | 2 << 5);
+    r.reset(&mut pl.audio);
+    assert_eq!(pl.audio.bus().reg(RC_CONTROL), CH_RESET);
+}
+
+#[test]
+fn capture_buffers_fill_in_order_from_the_blocks_the_chip_writes_and_complete_when_full() {
+    let (mut pl, p, mut r) = recorder();
+    let (mut a, mut b) = (vec![0u8; 1000 * 4], vec![0u8; 400 * 4]);
+    assert!(unsafe { r.submit(1, a.as_mut_ptr(), 4000) });
+    assert!(unsafe { r.submit(2, b.as_mut_ptr(), 1600) });
+    r.start(&mut pl.audio);
+    for round in 0..7 {
+        capture(&mut pl, p, 50, sig, round * 200);
+        r.pump(&mut pl.audio);
+    }
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((1, 4000)));
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((2, 1600)));
+    let at = |v: &Vec<u8>, i: usize| (i16::from_le_bytes([v[4 * i], v[4 * i + 1]]), i16::from_le_bytes([v[4 * i + 2], v[4 * i + 3]]));
+    for i in 0..1000 {
+        assert_eq!(at(&a, i), sig(i as u64), "frame {i}");
+    }
+    for i in 0..400 {
+        assert_eq!(at(&b, i), sig(1000 + i as u64), "frame {}", 1000 + i);
+    }
+    assert_eq!(r.bytes(), 5600);
+    let f = pl.audio.bus();
+    assert_eq!(f.rec_rp, f.rec_wp, "every block was given back");
+}
+
+#[test]
+fn capture_frames_with_no_buffer_queued_are_dropped_and_the_pointer_still_moves() {
+    let (mut pl, p, mut r) = recorder();
+    r.start(&mut pl.audio);
+    capture(&mut pl, p, 10, sig, 0);
+    r.pump(&mut pl.audio);
+    assert_eq!(pl.audio.bus().rec_rp, 10);
+    let mut a = vec![0u8; 16];
+    unsafe { r.submit(1, a.as_mut_ptr(), 16) };
+    capture(&mut pl, p, 1, sig, 40);
+    r.pump(&mut pl.audio);
+    assert_eq!(r.take_done().map(|d| d.bytes), Some(16));
+    assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(40).0);
+}
+
+#[test]
+fn capture_stop_returns_the_buffer_being_filled_and_reset_returns_the_rest() {
+    let (mut pl, p, mut r) = recorder();
+    let (mut a, mut b, mut c) = (vec![0u8; 400], vec![0u8; 400], vec![0u8; 400]);
+    for (t, v) in [(1, &mut a), (2, &mut b), (3, &mut c)] {
+        unsafe { r.submit(t, v.as_mut_ptr(), 400) };
+    }
+    r.start(&mut pl.audio);
+    capture(&mut pl, p, 32, sig, 0);
+    r.stop(&mut pl.audio);
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((1, 400)));
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((2, 28 * 4)));
+    assert_eq!(r.take_done(), None);
+    assert!(!r.is_started());
+    r.reset(&mut pl.audio);
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((3, 0)));
+    assert!(r.is_idle());
+}
+
+#[test]
+fn capture_eight_bit_mono_is_the_mean_of_the_sides_as_an_unsigned_byte() {
+    let (mut pl, p, mut r) = recorder();
+    assert!(r.set_format(&mut pl.audio, Format { channels: 1, bits: 8, rate: 11025 }));
+    let mut a = vec![0u8; 64];
+    unsafe { r.submit(1, a.as_mut_ptr(), 64) };
+    r.start(&mut pl.audio);
+    capture(&mut pl, p, 16, |_| (0x4000, 0x2000), 0);
+    r.pump(&mut pl.audio);
+    assert!(a.iter().all(|&x| x == 128 + 0x30));
+    assert!(!r.set_format(&mut pl.audio, Format { channels: 2, bits: 16, rate: 12 }), "rate outside the generator's range, and the capture runs");
+}
+
+#[test]
+fn the_capture_interrupt_is_the_input_threshold_or_its_memory_error_in_the_isa_status() {
+    let (mut pl, _, _) = recorder();
+    let a = pl.audio.bus();
+    a.regs.insert(ISA_STATUS, 1 << 4);
+    assert!(!pl.audio.rec_isr_pending(), "playback 1's threshold is not the capture's");
+    pl.audio.bus().regs.insert(ISA_STATUS, 1 << 2);
+    assert!(pl.audio.rec_isr_pending());
+    pl.audio.bus().regs.insert(ISA_STATUS, 1 << 3);
+    assert!(pl.audio.rec_isr_pending() && pl.audio.rec_faulted());
 }

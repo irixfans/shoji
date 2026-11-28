@@ -18,7 +18,7 @@ rings and buffers are one 352 KiB common buffer aligned to 16 KiB. Send copies i
 once; receive indicates from the ring buffer with the whole frame as lookahead. The interrupt handler latches and
 acknowledges the cause; the work is in `MiniportHandleInterrupt`. The hang check polls the PHY for the duplex.
 
-Needs: the HAL sets the IOC3 slot's DMA swap bits (see `origint/hal/src/init.rs`), the adapter's registry key has
+Needs: the HAL sets the IOC3 slot's DMA swap bits (see `ip27/hal/src/init.rs`), the adapter's registry key has
 `BusType` 5 (`NdisMMapIoSpace` failed without a bus type in the key; the Jazz adapter's 0 was not tried) and a
 `NetworkAddress` value: the station address is the chip's one-wire part, which is not read yet.
 

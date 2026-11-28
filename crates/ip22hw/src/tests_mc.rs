@@ -24,6 +24,15 @@ mod tests {
     }
 
     #[test]
+    fn setting_little_keeps_the_other_bits_and_never_writes_a_reset_request_back() {
+        let mut r = Recorder::new();
+        r.set(32, MC, cpuctrl0::INT_EN | cpuctrl0::WR_ST | cpuctrl0::SIN | 0x40);
+        set_little(&mut r);
+        assert_eq!(r.writes32(), [(MC, cpuctrl0::INT_EN | 0x40 | cpuctrl0::LITTLE)]);
+        assert_eq!(cpuctrl0::LITTLE, 0x4_0000, "bit 18, not the 0x20000 of Linux's mc.h");
+    }
+
+    #[test]
     fn a_bus_error_is_read_then_cleared_by_writing_zero() {
         let mut r = Recorder::new();
         r.set(32, MC + 0xe0, 0x1234_5678);

@@ -16,6 +16,13 @@ pub mod wire {
     pub const SURFACE: u32 = 0x40;
     /// first row, row count, then that many rows of `w` pixels, top row first; a pixel is red, green, blue, alpha bytes.
     pub const PIXELS: u32 = 0x41;
+    /// A run of span-stream ops (`gl-core`'s `span` module), drawn on the screen by the chip.
+    pub const STREAM: u32 = 0x42;
+    /// `SURFACE`'s optional fifth word: the surface is drawn by `STREAM` ops and holds no pixels of its own.
+    pub const SURFACE_STREAM: u32 = 1;
+    /// The span stream's op codes.
+    pub const SPAN_FILL: u32 = 1;
+    pub const SPAN_RUN: u32 = 2;
     /// Largest surface, in pixels.
     pub const MAX_PIXELS: u32 = 1 << 20;
 
@@ -62,6 +69,10 @@ pub struct Surface {
     pub commands: u32,
     pub rows: u32,
     pub presents: u32,
+    /// Drawn by span streams: the surface holds no pixels and the screen is where the frame is.
+    pub stream: bool,
+    /// Span-stream ops executed.
+    pub ops: u32,
 }
 
 impl Surface {
@@ -73,6 +84,16 @@ impl Surface {
                 let (Some(x), Some(y), Some(w), Some(h)) = (wire::word(p, 0), wire::word(p, 1), wire::word(p, 2), wire::word(p, 3)) else { return false };
                 if w == 0 || h == 0 || w as u64 * h as u64 > wire::MAX_PIXELS as u64 {
                     return false;
+                }
+                let was_stream = self.stream;
+                self.stream = wire::word(p, 4) == Some(wire::SURFACE_STREAM);
+                if self.stream {
+                    (self.x, self.y, self.w, self.h) = (x as i32, y as i32, w, h);
+                    return true;
+                }
+                if was_stream {
+                    // the pixel memory, if any, is from before the stream took over: size it again
+                    (self.w, self.h) = (0, 0);
                 }
                 if (w, h) != (self.w, self.h) {
                     self.w = 0;
@@ -197,6 +218,15 @@ mod tests {
         assert!(!s.command(&mut m, wire::SURFACE, &payload(&[0, 0, 0, 5])));
         assert!(!s.command(&mut m, wire::SURFACE, &payload(&[0, 0, 70000, 70000])));
         assert!(!s.command(&mut m, 0x99, &[]));
+    }
+
+    #[test]
+    fn a_stream_surface_holds_no_pixels_and_a_return_to_pixels_sizes_them_again() {
+        let (mut s, mut m) = (Surface::default(), Mem(Vec::new()));
+        assert!(s.command(&mut m, wire::SURFACE, &payload(&[10, 20, 2, 3, wire::SURFACE_STREAM])));
+        assert_eq!((s.stream, s.x, s.w, s.h, m.0.len()), (true, 10, 2, 3, 0));
+        assert!(s.command(&mut m, wire::SURFACE, &payload(&[10, 20, 2, 3])));
+        assert_eq!((s.stream, m.0.len()), (false, 6));
     }
 
     #[test]

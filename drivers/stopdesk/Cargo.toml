@@ -1,0 +1,8 @@
+[package]
+name = "stopdesk-app"
+version = "0.0.0"
+edition = "2021"
+description = "stopdesk.exe: a Win32 test program that puts a marker on the desktop, parks the pointer, and on the host's key raises a system-wide hard error so the kernel bug-checks over the desktop"
+
+[lib]
+crate-type = ["rlib"]

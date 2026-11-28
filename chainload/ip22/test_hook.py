@@ -5,6 +5,12 @@ usage: python3 -I test_hook.py PROM-PATCH.TXT
 
 The hook replaces the stock PROM's call to its byte-order flip. These tests place only the
 patch's own words in an otherwise empty PROM window, so no PROM bytes are involved.
+
+The hook runs little-endian, and Indy memory is doubleword-invariant: the bytes a big-endian
+store puts at address a are what a little-endian byte load reads at a ^ 7 (a word load at a ^ 4).
+Unicorn's little-endian memory is flat, so the tests lay the stub's big-endian stores out in a
+buffer and give Unicorn that buffer with every doubleword reversed. PROM words are values, not
+bytes (the PROM reads the same in either order), so they are packed as the CPU reads them.
 """
 import re
 import struct
@@ -12,7 +18,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from unicorn import (UC_ARCH_MIPS, UC_HOOK_MEM_WRITE, UC_MODE_BIG_ENDIAN, UC_MODE_MIPS32, Uc, UcError)
+from unicorn import (UC_ARCH_MIPS, UC_HOOK_MEM_WRITE, UC_MODE_LITTLE_ENDIAN, UC_MODE_MIPS32, Uc, UcError)
 import unicorn.mips_const as mc
 
 PATCH = None
@@ -56,20 +62,34 @@ class PatchFile(unittest.TestCase):
         self.assertLessEqual(4 * len(rest), 1536, "the image's free area")
 
 
+def le_view(be):
+    """Memory as a little-endian CPU reads it, from the bytes a big-endian CPU stored."""
+    return b"".join(bytes(reversed(be[i:i + 8])) for i in range(0, len(be), 8))
+
+
+def stub_block(block, slotted=True):
+    """The hand-off block as the stub stores it: word i in the slot a little-endian load of word i reads."""
+    be = bytearray(64)
+    for i, w in enumerate(block):
+        slot = i ^ 1 if slotted else i
+        be[4 * slot:4 * slot + 4] = struct.pack(">I", w)
+    return bytes(be)
+
+
 class Hook(unittest.TestCase):
-    def machine(self, marker, block=None):
-        mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_BIG_ENDIAN)
+    def machine(self, marker, block=None, slotted=True):
+        mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN)
         mu.mem_map(0, 0x100000)                 # low RAM, with the hand-off block
         mu.mem_map(0x1FA00000, 0x100000)        # the MC
         mu.mem_map(0x1FC00000, 0x80000)         # the PROM window
         for off, word in words().items():
             if off != "blake3":
-                mu.mem_write(0x1FC00000 + off, struct.pack(">I", word))
-        mu.mem_write(0x1FC00000 + (FLIP - PROM_BASE), struct.pack(">II", 0x03E00008, 0))   # jr ra; nop
-        mu.mem_write(0x1FC00000 + (CONTINUE - PROM_BASE), struct.pack(">I", 0x0000000D))  # break: the stock path
+                mu.mem_write(0x1FC00000 + off, struct.pack("<I", word))
+        mu.mem_write(0x1FC00000 + (FLIP - PROM_BASE), struct.pack("<II", 0x03E00008, 0))   # jr ra; nop
+        mu.mem_write(0x1FC00000 + (CONTINUE - PROM_BASE), struct.pack("<I", 0x0000000D))  # break: the stock path
         block = block or [MAGIC, ENTRY, 0x11, 0x22, 0x33, STACK, STATUS, 0x44, 7]
         if marker:
-            mu.mem_write(HANDOFF_PHYS, struct.pack(">9I", *block))
+            mu.mem_write(HANDOFF_PHYS, le_view(stub_block(block, slotted)))
         stores = []
         mu.hook_add(UC_HOOK_MEM_WRITE, lambda uc, t, a, s, v, ud: stores.append((a, v & 0xFFFFFFFF)), None, 0x1FA00000, 0x1FAFFFFF)
         return mu, stores
@@ -96,6 +116,12 @@ class Hook(unittest.TestCase):
         self.run_hook(mu, CONTINUE)
         self.assertEqual(mu.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF, CONTINUE, "the stock path after the flip routine")
         self.assertEqual(stores, [], "the stock path sees the machine as the PROM left it")
+
+    def test_a_block_stored_word_for_word_is_not_a_hand_off(self):
+        # what the stub wrote while memory was taken to be word-invariant: the hook reads the slot's neighbour
+        mu, _ = self.machine(True, slotted=False)
+        self.run_hook(mu, CONTINUE)
+        self.assertEqual(mu.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF, CONTINUE)
 
     def test_a_block_with_another_magic_is_not_a_hand_off(self):
         mu, _ = self.machine(True, [MAGIC ^ 1, ENTRY, 0, 0, 0, STACK, STATUS, 0, 0])

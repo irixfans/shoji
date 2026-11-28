@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn the_block_the_pic_stage_publishes_parses_out_of_its_resource_list() {
-        // what ntarc's `pic` build writes for the model's IO9: the IOC4 at device 1, the ISP12160 at 3 and the BCM5701 at 4 of head 0
+        // what devarc's `pic` build writes for the model's IO9: the IOC4 at device 1, the ISP12160 at 3 and the BCM5701 at 4 of head 0
         let d = list(&[0x0002_0001, 1, 5, 40, 0, 0, 5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0]);
         let p = Platform::from_resource_list(&d).unwrap();
         assert_eq!((p.board, p.bridge_widget, p.ioc3_pin, p.ioc3_device, p.pci_present, p.io_present), (Board::Origin350, 15, 0, 1, 0x1a, 0));

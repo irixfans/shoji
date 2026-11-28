@@ -36,13 +36,13 @@ new hashes. `m2-post1` (e7eff63) is not applied yet because it conflicts with
   `.gitignore`, `devarc/src/board/ip27.rs` (the model's Count rate from `devarc`
   with the board hooks from `devarc-indy`) and the windo2 and windy workspace
   files and lock files.
-- The windy miniports build from the `windy/` workspace, so `net` and `video`
+- The windy miniports build from the `ip22/` workspace, so `net` and `video`
   moved there (members, lock file, `build.sh` working directory).
 - windo2 is one workspace for the HAL and the firmware. The firmware needs
   size-optimised LTO and the HAL needs `opt-level = 2`, so the firmware settings
-  moved to a `firmware` profile that `windo2/toolchain/build.sh` selects.
+  moved to a `firmware` profile that `ip32/toolchain/build.sh` selects.
   The loader and hello images are byte-identical to `m1-sloader`'s.
-- `windo2/toolchain/build.sh` and `test.sh` mount the repository root, because
+- `ip32/toolchain/build.sh` and `test.sh` mount the repository root, because
   the HAL crates depend on `crates/hal-common` (last commit before this file).
 
 ## Verification
@@ -52,14 +52,14 @@ All in the project containers, kits copied from the `ddk40x`, `vc40x`,
 
 | Suite | Result |
 |---|---|
-| windo2 (`windo2/test.sh`) | 94 passed (hal 82, o2hw 4, ps2 8) |
-| origint (`origint/test.sh`) | 98 passed (hal 96, ip27hw 2); ip27hw also passes 2 with `--features spike-model` |
-| windy hal (`windy/test.sh`) | 66 passed |
+| windo2 (`ip32/test.sh`) | 94 passed (hal 82, o2hw 4, ps2 8) |
+| origint (`ip27/test.sh`) | 98 passed (hal 96, ip27hw 2); ip27hw also passes 2 with `--features spike-model` |
+| windy hal (`ip22/test.sh`) | 66 passed |
 | ip22hw (`test-host.sh .`) | 118 passed |
 | hal-common | 7 passed |
 | nt-bindings, all five subsets | not rerun at this tip; no tests (the windy image builds use three subsets) |
 | windy scsi, net, video | no host tests; covered by ip22hw and the image builds |
-| windo2/prom sloader (`windo2/toolchain/test.sh sloader`) | 11 passed |
+| ip32/prom sloader (`ip32/toolchain/test.sh sloader`) | 11 passed |
 | sloader assembly against recorded runs (`test_asm`, with unicorn) | not rerun: the toolchain image has no unicorn |
 | tools/pack `test_pack` | 11 ran, 3 skipped (need a PROM image); run at 5fb94da |
 | tools/compare `test_promtrace` | 18 passed; run at 5fb94da |
@@ -72,9 +72,9 @@ Images, each built from this tip:
 | origint `hal.dll` | `check-hal.py` | all checks ok |
 | windy `hal.dll` (installed as `halwindy.dll`) | `check-hal.py` | all checks ok |
 | `smoke.sys` (windo2) | built | ok |
-| `wdhpc3.sys` | `windy/scsi/check-image.py` | image shape ok |
-| `seeqhpc3.sys` | `windy/net/check-image.py` | image shape ok |
-| `newport.sys` | `windy/video/check-image.py` | image shape ok |
+| `wdhpc3.sys` | `ip22/scsi/check-image.py` | image shape ok |
+| `seeqhpc3.sys` | `ip22/net/check-image.py` | image shape ok |
+| `newport.sys` | `ip22/video/check-image.py` | image shape ok |
 | devarc o2, ip27, ip22, o2 and ip22 with selftest | `build.sh` with its ISA scan | built, scan ok |
 | sloader, big-endian | `check_build.py` (size, contract, ISA, raw addresses, denylist) | not rerun: the toolchain image lacks GNU MIPS binutils; sloader inputs unchanged since ea73eca |
 | sloader and hello, both byte orders | built (at 5fb94da; inputs unchanged since) | ok |

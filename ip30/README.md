@@ -14,9 +14,9 @@ The chips are crates of their own: `crates/heart` (register map, interrupt vecto
 `crates/bridge` (built with its `octane-map` feature: widget windows start at `0x10000000`), `crates/ioc3`,
 `crates/ds1687` (the calendar clock) and `crates/mmio` (built with `uncached-xkphys`: the Octane's device
 accesses go through plain uncached xkphys, `0x9000...`, not the Origins' `0x9200...`). The firmware stage is
-`ntarc` with its `ip30` feature.
+devarc with its `ip30` feature.
 
-This HAL began as a copy of `origint/hal`, the Origin 200's, with the Hub, the wired TLB entry and the second
+This HAL began as a copy of `ip27/hal`, the Origin 200's, with the Hub, the wired TLB entry and the second
 processor taken out: every Octane device sits inside KSEG1, so a device pointer is `0xa0000000 | physical`.
 
 ## Build and test

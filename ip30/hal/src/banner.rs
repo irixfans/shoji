@@ -2,7 +2,7 @@
 use core::fmt::{self, Write};
 
 /// The HAL's name: the banner's first words, and the name winmsd shows.
-pub const NAME: &str = "OrigiNT HAL (IP30)";
+pub const NAME: &str = "Octant HAL (IP30)";
 
 pub struct Info {
     pub bridge_id: u32,
@@ -53,7 +53,7 @@ mod tests {
         let l = format(&Info { bridge_id: 0x4c00_206d, bridge_widget: 15, heart_id: 0x6c00_106d, count_hz: 97_500_000 });
         assert_eq!(
             core::str::from_utf8(l.bytes()).unwrap(),
-            "OrigiNT HAL (IP30): HEART 0x6c00106d, Bridge 0x4c00206d at widget 15, Count 97500000 Hz\n"
+            "Octant HAL (IP30): HEART 0x6c00106d, Bridge 0x4c00206d at widget 15, Count 97500000 Hz\n"
         );
     }
 }

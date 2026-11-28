@@ -1,0 +1,14 @@
+[package]
+name = "rad1-drv"
+version = "0.0.0"
+edition = "2021"
+description = "rad1.sys: NT 4.0 wave-out driver for the RAD1 audio ASIC (the Octane's board 12)"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }
+rad1 = { path = "../../crates/rad1" }

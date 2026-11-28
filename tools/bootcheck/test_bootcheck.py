@@ -433,6 +433,41 @@ class AudioTest(unittest.TestCase):
     def test_silence_has_no_click(self):
         self.assertEqual(bc.audio_problems(self.A, self.wav([0] * 100, [0] * 100))[0], ["no click in the capture"])
 
+    def volume_capture(self, gl, gr, then=(0.75, 0.375)):
+        """The signal at full volume, then at `gl` and `gr` of it after a gap, trailed by silence."""
+        l, r = bc.audio_reference(self.A)
+        sc = lambda x, g: [round(v * g) for v in x]
+        return self.wav([0] * 700 + l + [0] * 500 + sc(l, gl) + [0] * 90, [0] * 700 + r + [0] * 500 + sc(r, gr) + [0] * 90)
+
+    def volume_check(self, gain=(0.75, 0.375)):
+        return dict(audio=self.A, volume=[dict(set=[49152, 24576], gain=list(gain))])
+
+    def test_a_second_pass_at_the_volume_the_guest_set_passes(self):
+        problems, report = bc.capture_problems(self.volume_check(), self.volume_capture(0.75, 0.375))
+        self.assertEqual(problems, [])
+        self.assertTrue(any(line.startswith("volume 1 (set 49152, 24576): click starts at frame 13440.000") for line in report), report)
+        self.assertTrue(any("gain 1.0000 of the expected 0.7500" in line for line in report), report)
+
+    def test_a_second_pass_at_full_volume_fails_when_the_volume_did_not_take(self):
+        problems, _ = bc.capture_problems(self.volume_check(), self.volume_capture(1.0, 1.0))
+        self.assertEqual([p for p in problems if "gain" in p], ["volume 1: left gain 1.3333 is outside 0.98 to 1.02", "volume 1: right gain 2.6667 is outside 0.98 to 1.02"])
+
+    def test_a_second_pass_with_one_channel_at_the_wrong_gain_fails_that_channel(self):
+        problems, _ = bc.capture_problems(self.volume_check(), self.volume_capture(0.75, 0.5))
+        self.assertTrue(any(p.startswith("volume 1: right gain 1.3333") for p in problems), problems)
+        self.assertFalse(any("left" in p for p in problems), problems)
+
+    def test_a_volume_entry_with_no_second_pass_fails(self):
+        l, r = bc.audio_reference(self.A)
+        problems, _ = bc.capture_problems(self.volume_check(), self.wav([0] * 700 + l + [0] * 90, [0] * 700 + r + [0] * 90))
+        self.assertEqual(problems, ["volume 1: no click in the capture"])
+
+    def test_the_click_of_a_quiet_pass_is_found_at_its_own_level(self):
+        l, r = bc.audio_reference(self.A)
+        q = [round(v * 0.09) for v in l[:300]]
+        self.assertIsNone(bc.find_click([0] * 200 + q, [0] * 200 + q, 8))
+        self.assertEqual(bc.find_click([0] * 200 + q, [0] * 200 + q, 8, (0.09, 0.09)), 440.0)
+
     def dump(self, *bursts):
         """An iris dump: one record a burst of (rate, left, right)."""
         return b"".join(b"\0" + struct.pack("<II", r, len(l)) + b"".join(struct.pack("<hh", x, y) for x, y in zip(l, rr))
@@ -468,6 +503,65 @@ class AudioTest(unittest.TestCase):
         cap = self.wav([0] * 700 + self.late(l, 0.25) + [0] * 90, [0] * 700 + self.late(r, 0.25) + [0] * 90)
         problems, _ = bc.audio_problems(self.exact(), cap)
         self.assertTrue(any(p.startswith("exact:") for p in problems), problems)
+
+
+class BootPreflightTest(unittest.TestCase):
+    def test_a_qemu_without_the_flash_doubleword_reading_stops_the_chain_check_before_it_builds(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "hals").mkdir()
+            (d / "hals" / "ip27.dll").write_bytes(b"")
+            for n in ("qemu", "payload", "installed"):
+                (d / n).write_bytes(b"sn0.node%u.cpu%u.flash.reset.uncached%u")
+            env = dict(PATH="/usr/bin:/bin", WORK=str(d / "w"), BUILD=str(d), NT_KITS=str(d), INSTALLED=str(d / "installed"),
+                       QEMU=str(d / "qemu"), IP27PROM_PAYLOAD=str(d / "payload"))
+            r = subprocess.run(["bash", str(HERE / "boot"), "origin200-prom-desktop"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("lacks QEMU an earlier change", r.stderr)
+
+
+class RecordTest(unittest.TestCase):
+    R = dict(rate=48000, seconds=1.0, left_hz=1000, right_hz=2000, amplitude=16384, record_rate=22050, min_frames=2000, skip=500,
+             gain=[0.95, 1.05], residual_max=0.02, tone_share=0.999)
+
+    def sine(self, hz, amp, phase, n=4000, rate=22050):
+        return [round(amp * math.sin(2 * math.pi * hz * i / rate + phase)) for i in range(n)]
+
+    def wav(self, l, r, rate=22050):
+        return bc.wav_bytes(l, r, rate)
+
+    def test_the_reference_is_a_whole_number_of_cycles_of_each_channel(self):
+        l, r = bc.record_reference(self.R)
+        self.assertEqual(len(l), 48000)
+        self.assertEqual((l[12], r[6]), (16384, 16384))
+        self.assertEqual((l[0], r[0], l[24], r[12]), (0, 0, 0, 0))
+
+    def test_a_recording_of_the_tones_at_any_phase_passes(self):
+        for phase in (0.0, 1.3, 4.0):
+            problems, report = bc.record_problems(self.R, self.wav(self.sine(1000, 16384, phase), self.sine(2000, 16384, phase + 0.5)))
+            self.assertEqual(problems, [], (phase, report))
+
+    def test_a_recording_at_half_the_level_fails_the_gain(self):
+        problems, _ = bc.record_problems(self.R, self.wav(self.sine(1000, 8192, 0), self.sine(2000, 16384, 0)))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("left gain 0.5000", problems[0])
+
+    def test_swapped_channels_fail_the_share(self):
+        problems, _ = bc.record_problems(self.R, self.wav(self.sine(2000, 16384, 0), self.sine(1000, 16384, 0)))
+        self.assertTrue(any("left carries 1000 Hz" in p for p in problems), problems)
+
+    def test_silence_a_wrong_rate_and_a_short_recording_fail(self):
+        problems, _ = bc.record_problems(self.R, self.wav([0] * 4000, [0] * 4000))
+        self.assertTrue(any("residual" in p for p in problems), problems)
+        problems, _ = bc.record_problems(self.R, self.wav(self.sine(1000, 16384, 0), self.sine(2000, 16384, 0), rate=44100))
+        self.assertTrue(any("recording rate 44100" in p for p in problems), problems)
+        problems, _ = bc.record_problems(self.R, self.wav(self.sine(1000, 16384, 0, 1000), self.sine(2000, 16384, 0, 1000)))
+        self.assertEqual(problems, ["1000 frames recorded, want at least 2000"])
+
+    def test_noise_over_the_residual_bound_fails(self):
+        noisy = [v + (4000 if i % 7 == 0 else -600) for i, v in enumerate(self.sine(1000, 16384, 0))]
+        problems, _ = bc.record_problems(self.R, self.wav(noisy, self.sine(2000, 16384, 0)))
+        self.assertTrue(any("left residual" in p for p in problems), problems)
 
 
 if __name__ == "__main__":

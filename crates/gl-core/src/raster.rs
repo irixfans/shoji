@@ -102,7 +102,11 @@ impl Gl {
                 c[i] = c[i] * fs[i] + d[i] * fd[i];
             }
         }
-        self.color[at] = pack(c);
+        let p = pack(c);
+        self.color[at] = p;
+        if let Some(s) = &mut self.hw {
+            s.pixel(x, y);
+        }
         if self.depth_test && self.depth_mask {
             self.depth[at] = zi;
         }

@@ -1,0 +1,19 @@
+[package]
+name = "ia64-tables-efi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Dumps the ACPI tables and the SAL system table that SGI's firmware publishes at EFI time"
+
+[features]
+probe = []
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 2
+panic = "abort"
+
+[workspace]

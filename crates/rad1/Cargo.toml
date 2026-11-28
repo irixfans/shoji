@@ -1,0 +1,8 @@
+[package]
+name = "rad1"
+version = "0.0.0"
+edition = "2021"
+description = "The RAD1 audio ASIC (PCI 10a9:0005): start-up, the analog output ring, clock generator and the wave buffer queue, host-tested"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }

@@ -10,9 +10,9 @@ the toolchain in `tools/toolchain`.
 
 The chips are crates of their own: `crates/bedrock` (the node controller's register map and its byte-order
 rule), `crates/bridge` (the XBridge heads use its register map and lane rules), `crates/ioc3`, `crates/m48t35`
-and `crates/mmio`. The firmware stage is `ntarc` with its `ip35` feature.
+and `crates/mmio`. The firmware stage is devarc with its `ip35` feature.
 
-This HAL began as a copy of `origint/hal`, the Origin 200's, and keeps its module split so the two stay easy
+This HAL began as a copy of `ip27/hal`, the Origin 200's, and keeps its module split so the two stay easy
 to compare; the logic that does not depend on the node controller (cache sweeps, DMA, the window allocator,
 the exports) is the same code until it moves into shared crates.
 
@@ -29,7 +29,7 @@ Phase 0 of `HalInitSystem` over both XBridge heads (head E, widget 14: the optio
 head F, widget 15: the IO-8's IOC3, ISP12160 and OHCI, PCI bus 1 for configuration reads and address translation), one wired even-odd TLB pair that maps both small
 windows, FrameMask (also on the second processor), a second processor on the other Bedrock interface (IPIs and masks through the node-named registers), the Count/Compare clock calibrated against the Bedrock real-time counter, interrupt
 dispatch from the Bedrock's first pending bank, coherent DMA through head E's direct map, PCI configuration
-and resource assignment through head E's device windows, the IOC3's UART as console and its M48T35 clock,
+and resource assignment through head E's device windows, the IOC3's UART as console and its M48T35 clock (the IOC4's clock too),
 and the node's local reset for a restart.
 
 ## What it does not cover yet
@@ -40,4 +40,4 @@ and the node's local reset for a restart.
 - IOC3 devices on head F beyond polled drivers: `ioc3ser.sys` and `ioc3kbd.sys` find the IOC3 on bus 1, but its interrupt is not routed and the
   Origin 300's IO-8 has no PS/2 ports. The keyboard is a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot, which is PCI bus 0: the
   stage sets up its BAR and window, the HAL's bus 0 code serves it unchanged and `ioc3kbd.sys` takes it. No resource assignment for bus 1.
-- The PIC family (Origin 350, Tezro, Onyx 350): a platform block of version 5 (board kind 6) names the PIC widget. Phase 0 checks both heads, routes their pins through `crates/pic`, takes the IOC4's BAR0 from head 0, maps UART 0 and prints the banner there; configuration cycles, device windows and slot assignment go through `bridge::pci`'s PIC head. The IOC4's interrupt mask, calendar clock and divisor, a head in PCI-X mode, slot assignment on head 1 and big BARs are not written, and no stage produces the block yet, so none of it has run on a machine or QEMU (host tests only). The Origin 3000 is not covered. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.
+- The PIC family (Origin 350, Tezro, Onyx 350): a platform block of version 5 (board kind 6) names the PIC widget. Phase 0 checks both heads, routes their pins through `crates/pic`, takes the IOC4's BAR0 from head 0, maps UART 0 and prints the banner there; configuration cycles, device windows and slot assignment go through `bridge::pci`'s PIC head. The IOC4's calendar clock is read through the same M48T35 code as the IOC3's (BAR0 + `0x87ff8`, byte lane xor 3, year base 1968). The IOC4's interrupt mask and divisor, a head in PCI-X mode, slot assignment on head 1 and big BARs are not written. The stage's Origin 350 front-end writes the block, and the HAL has run on QEMU's `origin350` to a logged-in desktop (`origin350-prom-desktop`, QEMU an earlier change); nothing ran on a machine. The Origin 3000 is not covered. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.

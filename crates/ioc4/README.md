@@ -1,6 +1,6 @@
 # ioc4
 
-The IOC4 on the IO9 of the Origin 350, Onyx 350 and Tezro (configuration device 1 on the PIC's head 0, PCI `10a9:100a`): where its four 16550 UARTs sit relative to the memory BAR0, the byte lane rule that reaches them from a little-endian CPU, and the polled UART 0 the HAL uses as console and debugger port. The keyboard, serial ring, ATA channel, GPIO and byte-bus clock are not in it yet.
+The IOC4 on the IO9 of the Origin 350, Onyx 350 and Tezro (configuration device 1 on the PIC's head 0, PCI `10a9:100a`): where its four 16550 UARTs sit relative to the memory BAR0, the byte lane rule that reaches them from a little-endian CPU, and the polled UART 0 the HAL uses as console and debugger port. The PS/2 block (`ioc4::ps2`, five 32-bit registers at `0x200`) is here for `ioc4kbd.sys`. The serial ring, ATA channel and GPIO are not; the byte-bus clock is read by the HAL's M48T35 code.
 
 **Hardware.** Revision `0x53` in the published Origin 350 captures. Nothing here has run on a machine. On QEMU's `origin350` with the little-endian PIC mode (an earlier change) UART 0 carries the NT ARC stage's console through `set_baud` and the byte lane, by the stage's `pic` build. The model implements the same lane rule, so that agreement is not independent evidence.
 

@@ -100,6 +100,9 @@ pub trait Chip {
     fn glyph_accel(&self) -> bool {
         false
     }
+    /// Brackets a run of calls with nothing else touching the chip between them (an OpenGL span stream): a head may
+    /// keep drawing state across them that it must not keep otherwise.
+    fn batch(&mut self, _on: bool) {}
     /// Register stores and loads so far, for a head that counts them.
     fn bus(&self) -> (u32, u32) {
         (0, 0)

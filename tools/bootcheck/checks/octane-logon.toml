@@ -6,7 +6,7 @@ run = "tools/bootcheck/boot octane-logon"
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]
-re = 'OrigiNT HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

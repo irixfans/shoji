@@ -1,0 +1,962 @@
+//! Origin 300 (IP35 software platform, IP45 board) on QEMU's `origin300`, started little-endian at
+//! the reset vector by `x-cpu-byte-order`. The console is the IOC3 UART on the IO-8 behind XBridge
+//! head F (widget 15), reached through a TLB entry with the uncached I/O attribute (KSEG1 cannot
+//! reach it). Disks are found by probing head E's option slots and the SCSI targets behind each ISP1040.
+//!
+//! With `chain` it is the chain loader's layer: the stock PROM and the shim ran first, the CPUs came up little-endian
+//! from the flash word, and the boot block's stub restored the memory configuration and copied this image to RAM.
+use core::arch::{asm, global_asm};
+use core::ptr::{read_volatile, write_volatile};
+
+use mmio::Io;
+use arcfw::disk::Disk;
+use arcfw::status::EIO;
+use arcfw::env::{Store, Volatile};
+use arcfw::fw::{self, Global};
+use arcfw::memdesc::*;
+use arcfw::stage::{Exit, Layout, Platform, Time};
+use arcfw::tree::*;
+
+use crate::isp::{Isp, IspDisk, Rings};
+#[cfg(feature = "isp12160")]
+use crate::isp12160::{Chip, Mem, QDisk, Win};
+
+/// The Origin 350's front-end: the PIC and the IOC4 in place of the two XBridge heads.
+#[cfg(feature = "pic")]
+#[path = "ip53.rs"]
+mod ip53;
+
+const NAME: &str =
+    if cfg!(feature = "pic") { "IP53 (Origin 350, Tezro)" } else if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
+/// Placeholder: half the 500 MHz R14000 the model's mode word names. The HAL measures the rate
+/// against the Bedrock's real-time counter.
+const COUNT_HZ: u32 = 250_000_000;
+/// The Bedrock memory configuration the reset code writes: bank 0 only, 256 MiB.
+const RAM_BYTES: u32 = 256 << 20;
+/// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
+const FIRMWARE_END_PAGE: u32 = 0x60;
+const PERMANENT_PAGES: (u32, u32) = (2, 4);
+
+/// XBridge head E (widget 14) and head F (widget 15) sit in adjacent 16 MiB small windows: one
+/// even-odd TLB pair maps both.
+const HEAD_E_PHYS: u32 = 0x0e00_0000;
+const HEAD_F_PHYS: u32 = 0x0f00_0000;
+const VA_HEAD_E: u32 = 0xc200_0000;
+const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
+/// The Bedrock's own 16 MiB window; the node-named register block (`0x0180_0000`) holds each processor
+/// interface's presence registers, which say how many processors the node has.
+const HUB_PHYS: u32 = 0x0100_0000;
+const VA_HUB: u32 = 0xc400_0000;
+const NODE_NAMED: u32 = 0x0180_0000;
+const PI1_OFFSET: u32 = 0x20_0000;
+const CPU_PRESENT_A: u32 = 0x40;
+/// The IO-8's IOC3 is device 4 of head F, reached through window 2.
+const IOC3_DEV: u32 = 4;
+const IOC3_WIN: u32 = 0x60_0000;
+const UART: u32 = VA_HEAD_F + IOC3_WIN + 0x20178; // byte registers, stride 1
+/// Where the first IOC3 card's BAR0 goes on head E, past the display's and the ISP1040s'.
+const IOC3_CARD_PCI: u32 = 0x1100_0000;
+/// The Bedrock's entry widget as the XBridge's packets name it (the model's host-widget default).
+const BEDROCK_WIDGET: u32 = 0xa;
+/// PCI class code of an OpenHCI controller (serial bus, USB, OpenHCI), and where its BAR0 goes on
+/// head F: a megabyte clear of the IOC3's.
+const CLASS_OHCI: u32 = 0x000c_0310;
+const OHCI_BAR: u32 = 0x1010_0000;
+/// IRIX raises the bridge's PCI retry hold to 4 (bus timeout register 0xc0, bits 20:16) for a Lucent
+/// 11c1:5801 or 5802 on it; OpenBSD says the USS-302 and USS-312 need a longer one. Software expectation.
+const LUCENT_VENDOR: u16 = 0x11c1;
+const BUS_TIMEOUT: u32 = 0xc0;
+const RETRY_HOLD_MASK: u32 = 0x1f_0000;
+const RETRY_HOLD: u32 = 4 << 16;
+/// Where the onboard ISP12160's BAR1 goes on head F, a megabyte pair clear of the IOC3's and the OHCI's.
+#[cfg(feature = "fuel")]
+const ISP12160_PCI: u32 = 0x1020_0000;
+/// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
+const IOC3_PIN: u32 = 0;
+
+// ---- reset, exceptions and the probe guard
+
+// Status.BEV set, ERL clear, CU1 on for the loaders' FPU probe; exceptions land in flash. The
+// stack sits at the top of the firmware's RAM, which .bss leaves free below it.
+#[cfg(not(feature = "chain"))]
+const STATUS_HI: u32 = 0x2040;
+// Chained behind the PROM, BEV is clear: exceptions land in RAM, not in the stock PROM's vectors.
+#[cfg(feature = "chain")]
+const STATUS_HI: u32 = 0x2000;
+const CHAIN: u32 = cfg!(feature = "chain") as u32;
+
+global_asm!(
+    ".set noreorder",
+    ".section .text.reset,\"ax\"",
+    ".globl _start",
+    "_start:",
+    // QEMU patches the PROM's configuration block, 0x50 bytes at offset 0x60 (processor mode word
+    // and clock, machine type, checksum), whatever the image holds there, so the code moves out of
+    // the way to .text, which also clears the exception vectors at 0x200.
+    "  j start_ip35",
+    "  nop",
+    "  .section .text.ip35start,\"ax\"",
+    "start_ip35:",
+    "  mtc0 $zero, $13",
+    "  lui $8, {status}",
+    "  mtc0 $8, $12",
+    // A processor whose PI_CPU_NUM is not 0 parks instead of running the stage (the Bedrock register
+    // is read through the KX window, 0x9200_0000_0000_0000 | pa). Processor 0 then writes the
+    // memory configuration (MD offset 0x8, a big-endian doubleword, so 0x31 byte-reversed): bank 0
+    // enabled, 256 MiB. Until then no RAM answers, and the other processor waits for it.
+    "  .set mips3",
+    "  lui $9, 0x2040",
+    "  ori $9, $9, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0100",
+    "  ori $11, $11, 0x20",
+    "  or $10, $10, $11",
+    "  ld $12, 0($10)",
+    "  bnez $12, secondary_wait",
+    "  nop",
+    // Chained, the boot block's stub already restored the memory configuration.
+    ".if {chain} == 0",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0178",
+    "  ori $11, $11, 0x8",
+    "  or $10, $10, $11",
+    "  lui $9, 0x3100",
+    "  dsll32 $9, $9, 0",
+    "  sd $9, 0($10)",
+    "  sync",
+    "  ld $9, 0($10)",
+    ".endif",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $29, 0xa006",
+    "  lui $9, %hi(__bss_start)",
+    "  addiu $9, $9, %lo(__bss_start)",
+    "  lui $10, %hi(__bss_end)",
+    "  addiu $10, $10, %lo(__bss_end)",
+    "1: sltu $11, $9, $10",
+    "  beqz $11, 2f",
+    "  nop",
+    "  sw $zero, 0($9)",
+    "  b 1b",
+    "  addiu $9, $9, 4",
+    "2: j fw_main",
+    "  nop",
+    // Wait for the SPB's restart blocks, take the second, mark it ready and wait for the HAL to set
+    // ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the save area
+    // and jumps there with interrupts off, in kernel mode with the FPU on.
+    "secondary_wait:",
+    "  lui $10, 0x9200",
+    "  dsll32 $10, $10, 0",
+    "  lui $11, 0x0178",
+    "  ori $11, $11, 0x8",
+    "  or $10, $10, $11",
+    "6: ld $12, 0($10)",
+    "  beqz $12, 6b",
+    "  nop",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "secondary:",
+    "  lui $9, 0xa000",
+    "  ori $9, $9, 0x1000",
+    "  lw $10, 0($9)",
+    "  lui $11, 0x5343",
+    "  ori $11, $11, 0x5241",
+    "  bne $10, $11, secondary",
+    "  nop",
+    "  lw $10, 12($9)",
+    "  beqz $10, secondary",
+    "  nop",
+    "  lw $10, 12($10)",
+    "  beqz $10, secondary",
+    "  nop",
+    "  lw $11, 28($10)",
+    "  ori $11, $11, 0x40",
+    "  sw $11, 28($10)",
+    "3: lw $11, 28($10)",
+    "  andi $11, $11, 0x100",
+    "  beqz $11, 3b",
+    "  nop",
+    "  lw $4, 40($10)",
+    "  lw $9, 44($10)",
+    "  lui $8, 0x2000",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $9",
+    "  nop",
+    // The vectors jump to `fw_exc`, which recovers from one guarded load: a bus error at `probe_lw` resumes
+    // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
+    ".if {chain}",
+    ".text",
+    ".globl fw_exc",
+    "fw_exc:",
+    ".else",
+    ".section .text.exc200,\"ax\"",
+    "  j fw_exception",
+    "  lui $29, 0xa005",
+    ".section .text.exc280,\"ax\"",
+    "  j fw_exception",
+    "  lui $29, 0xa005",
+    ".section .text.exc300,\"ax\"",
+    "  j fw_exception",
+    "  lui $29, 0xa005",
+    ".section .text.exc380,\"ax\"",
+    ".endif",
+    "  mfc0 $26, $14",
+    "  lui $27, %hi(probe_lw)",
+    "  addiu $27, $27, %lo(probe_lw)",
+    "  bne $26, $27, 6f",
+    "  nop",
+    "  lui $26, %hi(probe_fail)",
+    "  addiu $26, $26, %lo(probe_fail)",
+    "  mtc0 $26, $14",
+    "  nop", "  nop",
+    "  eret",
+    "  nop",
+    "6: j fw_exception",
+    "  lui $29, 0xa005",
+    ".text",
+    ".globl probe_read",
+    "probe_read:",
+    "probe_lw:",
+    "  lw $2, 0($4)",
+    "  jr $31",
+    "  move $3, $0",
+    "probe_fail:",
+    "  li $2, -1",
+    "  jr $31",
+    "  li $3, 1",
+    status = const STATUS_HI,
+    chain = const CHAIN,
+);
+
+unsafe extern "C" {
+    /// A 32-bit load that survives a bus error: `(value, 0)`, or `(!0, 1)` when it faulted.
+    fn probe_read(addr: u32) -> u64;
+}
+
+/// A load at `addr`, `None` if the access takes a bus error.
+fn guarded_read(addr: u32) -> Option<u32> {
+    let r = unsafe { probe_read(addr) };
+    // o32 returns a u64 in v0 (low word) and v1 (high word): v1 says whether it faulted
+    ((r >> 32) as u32 == 0).then_some(r as u32)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn fw_main() -> ! {
+    boot()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn fw_exception() -> ! {
+    let (c, e, b): (u32, u32, u32);
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $13", "mfc0 {1}, $14", "mfc0 {2}, $8", ".set pop", out(reg) c, out(reg) e, out(reg) b, options(nomem, nostack)) };
+    arcfw::p!("\ndevarc: exception cause={:#x} epc={:#x} badvaddr={:#x}\n", c, e, b);
+    loop {}
+}
+
+// ---- CPU and window helpers
+
+fn count() -> u32 {
+    let v: u32;
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $9", ".set pop", out(reg) v, options(nomem, nostack)) };
+    v
+}
+
+fn prid() -> u32 {
+    let v: u32;
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $15", ".set pop", out(reg) v, options(nomem, nostack)) };
+    v
+}
+
+/// One 32 MiB even-odd pair of 16 MiB I/O pages with the uncached I/O attribute (EntryLo bits 63:62
+/// and cache algorithm 2); `pa1` 0 leaves the odd page invalid. `dmtc0` works with KX clear.
+unsafe fn map_io_pair(index: u32, va: u32, pa0: u32, pa1: u32) {
+    let (lo0, lo1) = ((pa0 >> 6) | 0x17, if pa1 == 0 { 1 } else { (pa1 >> 6) | 0x17 });
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "mtc0 {pm}, $5",
+            "mtc0 {va}, $10",
+            "lui {t}, 0x4000",
+            "dsll32 {t}, {t}, 0",
+            "or {u}, {t}, {lo0}",
+            "dmtc0 {u}, $2",
+            "or {u}, {t}, {lo1}",
+            "dmtc0 {u}, $3",
+            "mtc0 {ix}, $0",
+            "nop", "nop", "nop", "nop",
+            "tlbwi",
+            "nop", "nop", "nop", "nop",
+            ".set pop",
+            pm = in(reg) 0x01ff_e000u32, va = in(reg) va, lo0 = in(reg) lo0, lo1 = in(reg) lo1, ix = in(reg) index,
+            t = out(reg) _, u = out(reg) _,
+            options(nostack),
+        );
+    }
+}
+
+/// A 64-bit load, as the low and high words.
+unsafe fn ld64(addr: u32) -> u64 {
+    let (hi, lo): (u32, u32);
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "ld {t}, 0({a})",
+            "dsra32 {hi}, {t}, 0",
+            "sll {lo}, {t}, 0",
+            ".set pop",
+            a = in(reg) addr, t = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+            options(nostack),
+        );
+    }
+    (u64::from(hi) << 32) | u64::from(lo)
+}
+
+/// A 64-bit store, the PIC's registers taking nothing narrower.
+unsafe fn sd64(addr: u32, v: u64) {
+    let (hi, lo) = ((v >> 32) as u32, v as u32);
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "dsll32 {t}, {hi}, 0",
+            "dsll32 {u}, {lo}, 0",
+            "dsrl32 {u}, {u}, 0",
+            "or {t}, {t}, {u}",
+            "sd {t}, 0({a})",
+            ".set pop",
+            a = in(reg) addr, hi = in(reg) hi, lo = in(reg) lo, t = out(reg) _, u = out(reg) _,
+            options(nostack),
+        );
+    }
+}
+
+/// Processors the HAL can start: those fitted in the node's four positions (two interfaces, slots A and
+/// B; a little-endian processor reads the registers byte-reversed), up to the two restart blocks published.
+fn cpu_count() -> u32 {
+    let fitted = (0..4).filter(|&n| {
+        let reg = NODE_NAMED + (n >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (n & 1);
+        unsafe { ld64(VA_HUB + (reg - HUB_PHYS)) }.swap_bytes() & 1 != 0
+    });
+    (fitted.count() as u32).clamp(1, 2)
+}
+
+/// Device space as `mmio::Io` for the chip crates: the two heads' small windows are mapped at
+/// `VA_HEAD_E`, which is all the stage reaches through them.
+struct Bus;
+impl Io for Bus {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        let va = (pa as u32 - HEAD_E_PHYS) + VA_HEAD_E;
+        unsafe {
+            match bytes {
+                1 => u64::from(read_volatile(va as *const u8)),
+                2 => u64::from(read_volatile(va as *const u16)),
+                8 => ld64(va),
+                _ => u64::from(read_volatile(va as *const u32)),
+            }
+        }
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        let va = (pa as u32 - HEAD_E_PHYS) + VA_HEAD_E;
+        unsafe {
+            match bytes {
+                1 => write_volatile(va as *mut u8, v as u8),
+                2 => write_volatile(va as *mut u16, v as u16),
+                8 => sd64(va, v),
+                _ => write_volatile(va as *mut u32, v as u32),
+            }
+        }
+    }
+    fn sync(&mut self) {
+        unsafe { asm!("sync", options(nostack)) };
+    }
+}
+
+// ---- the XBridge heads
+
+/// With the XBridge in little-endian system mode the model answers 32-bit registers at the slot's
+/// own offset in natural byte order.
+unsafe fn bridge32(head: u32, off: u32, v: u32) {
+    unsafe { write_volatile((head + off) as *mut u32, v) };
+}
+
+/// What the hand-off stage owes the HAL: the head in default system mode (Control bit 9, SYS_END,
+/// clear) and no device swapping bytes (Device register bits 20, 19 and 13). The chip comes out of
+/// reset in big-endian system mode, so this runs first and with the big-endian lanes (registers at
+/// slot offset 4, byte-swapped); once SYS_END is clear the model answers at the slot offset. Swap
+/// bits first, SYS_END last.
+unsafe fn hand_off_bridge(head: u32) {
+    const SYS_END: u32 = 1 << 9;
+    const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
+    let rd = |at: u32| unsafe { read_volatile((head + at + 4) as *const u32).swap_bytes() };
+    let wr = |at: u32, v: u32| unsafe { write_volatile((head + at + 4) as *mut u32, v.swap_bytes()) };
+    for dev in 0..8 {
+        let at = 0x200 + 8 * dev;
+        let v = rd(at);
+        if v & DEV_SWAPS != 0 {
+            wr(at, v & !DEV_SWAPS);
+        }
+    }
+    wr(0x20, rd(0x20) & !SYS_END);
+}
+
+const fn cfg(dev: u32, reg: u32) -> u32 {
+    0x2_0000 + dev * 0x1000 + reg
+}
+
+/// What a head's slot holds, from its configuration header.
+#[derive(Clone, Copy, Default)]
+struct Slot {
+    present: bool,
+    vendor: u16,
+    device: u16,
+    class: u32,
+}
+
+/// Read every slot's identity on the head at `va` with the bus-error guard; an empty slot answers
+/// with a fault.
+fn probe_slots(va: u32) -> [Slot; 8] {
+    let mut s = [Slot::default(); 8];
+    for (d, slot) in s.iter_mut().enumerate() {
+        let Some(id) = guarded_read(va + cfg(d as u32, 0)) else { continue };
+        if id == 0xffff_ffff || id == 0 {
+            continue;
+        }
+        let class = guarded_read(va + cfg(d as u32, 8)).unwrap_or(0) >> 8;
+        *slot = Slot { present: true, vendor: id as u16, device: (id >> 16) as u16, class };
+    }
+    s
+}
+
+// ---- the platform
+
+struct Ip35 {
+    last: u32,
+    ticks: u64,
+    ram_bytes: u32,
+    disks: [Dev; 8],
+    ndisks: usize,
+}
+
+/// A disk behind the ISP1040 of an option slot or, on the Fuel, the onboard ISP12160. `Absent` comes first so a
+/// zeroed static is all absent: the image has no initialised data.
+enum Dev {
+    Absent,
+    Isp(IspDisk),
+    #[cfg(feature = "isp12160")]
+    Q(QDisk),
+}
+
+impl Disk for Dev {
+    fn sector_size(&self) -> u32 {
+        match self {
+            Dev::Absent => 512,
+            Dev::Isp(d) => d.sector_size(),
+            #[cfg(feature = "isp12160")]
+            Dev::Q(d) => d.sector_size(),
+        }
+    }
+    fn sectors(&self) -> u64 {
+        match self {
+            Dev::Absent => 0,
+            Dev::Isp(d) => d.sectors(),
+            #[cfg(feature = "isp12160")]
+            Dev::Q(d) => d.sectors(),
+        }
+    }
+    fn read(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), u32> {
+        match self {
+            Dev::Absent => Err(EIO),
+            Dev::Isp(d) => d.read(lba, buf),
+            #[cfg(feature = "isp12160")]
+            Dev::Q(d) => d.read(lba, buf),
+        }
+    }
+}
+
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0 });
+static STORE: Global<Volatile> = Global::new(Volatile);
+static RINGS: Global<[Rings; 2]> = Global::new([Rings::new(), Rings::new()]);
+static ISPS: Global<[Option<Isp>; 2]> = Global::new([None, None]);
+#[cfg(feature = "isp12160")]
+static ONBOARD_MEM: Global<Mem> = Global::new(Mem::new());
+#[cfg(feature = "isp12160")]
+static ONBOARD: Global<core::mem::MaybeUninit<Chip>> = Global::new(core::mem::MaybeUninit::zeroed());
+/// Set once `ONBOARD` holds a started chip. (An `Option` would put a niche value in initialised data, which this image forbids.)
+#[cfg(feature = "isp12160")]
+static ONBOARD_UP: Global<bool> = Global::new(false);
+
+/// The model's IOC3 byte registers sit at the address XOR 3 once the XBridge is little-endian
+/// (measured: a store at UART+3 reached register 0); the IOC4's follow the same rule.
+fn reg(n: u32) -> u32 {
+    uart() + (n ^ 3)
+}
+
+#[cfg(not(feature = "pic"))]
+fn uart() -> u32 {
+    UART
+}
+#[cfg(feature = "pic")]
+fn uart() -> u32 {
+    ip53::uart()
+}
+
+impl Platform for Ip35 {
+    fn put(&mut self, b: u8) {
+        unsafe {
+            while read_volatile(reg(5) as *const u8) & 0x20 == 0 {}
+            write_volatile(reg(0) as *mut u8, b);
+        }
+    }
+    fn get(&mut self) -> Option<u8> {
+        unsafe { (read_volatile(reg(5) as *const u8) & 1 != 0).then(|| read_volatile(reg(0) as *const u8)) }
+    }
+    fn millis(&mut self) -> u64 {
+        let now = count();
+        self.ticks += u64::from(now.wrapping_sub(self.last));
+        self.last = now;
+        self.ticks / (u64::from(COUNT_HZ) / 1000)
+    }
+    fn ndisks(&self) -> usize {
+        self.ndisks
+    }
+    fn disk(&mut self, i: usize) -> &mut dyn Disk {
+        &mut self.disks[i]
+    }
+    fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
+        (u64::from(phys) + u64::from(len) <= u64::from(self.ram_bytes))
+            .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
+    }
+    #[cfg(feature = "pic")]
+    fn rtc(&mut self) -> Option<Time> {
+        None
+    }
+    #[cfg(not(feature = "pic"))]
+    fn rtc(&mut self) -> Option<Time> {
+        let t = m48t35::read_time_with(&mut m48t35::Lanes(&mut Bus, 3), u64::from(HEAD_F_PHYS + IOC3_WIN + 0x80000 + 0x7ff8), m48t35::Years::Base(1968))?;
+        Some(Time { year: t.year, month: u16::from(t.month), day: u16::from(t.day), hour: u16::from(t.hour), minute: u16::from(t.minute), second: u16::from(t.second) })
+    }
+    fn exit(&mut self, why: Exit) -> ! {
+        arcfw::p!("[arc] {:?}: halted\n", why);
+        loop {}
+    }
+}
+
+fn pr(s: &str) {
+    arcfw::p!("{}", s);
+}
+
+/// CPU name from the processor id.
+fn cpu_name() -> &'static str {
+    match prid() >> 8 & 0xff {
+        0x09 => "R10000",
+        0x0e => "R12000",
+        0x0f => "R14000",
+        0x10 => "R16000",
+        _ => "unknown",
+    }
+}
+
+/// Primary cache keys. The R10000 family's primary caches are fixed by the architecture, 32 KiB
+/// two-way with 64-byte instruction lines and 32-byte data lines (R10000 manual); QEMU's Config
+/// register does not carry the size fields, so they are not decoded.
+fn cache_keys() -> (u32, u32) {
+    (cache_key(32 << 10, 64), cache_key(32 << 10, 32))
+}
+
+/// The platform block the HAL reads from the system node: a partial resource list with one
+/// device-specific descriptor holding these words: layout version 4, board kind (3 Origin 300, 5 Fuel),
+/// the head whose slots NT sees as PCI bus 0 and the head holding the IOC3 (PCI bus 1), the
+/// Bedrock's crossbar widget, nasid, CPU slice count, the IOC3's pin and device, and the masks
+/// of the two heads' slots holding a card.
+#[cfg(not(feature = "pic"))]
+fn platform_config(slots: u32, io_slots: u32) -> [u8; 68] {
+    let words: [u32; 17] = [0x0002_0001, 1, 0x0000_0005, 44, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots];
+    let mut b = [0u8; 68];
+    for (i, w) in words.iter().enumerate() {
+        b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    b
+}
+
+/// The PIC machines' block, layout version 5 with board kind 6: the PIC's widget, the Bedrock's, the nasid, the CPU slice count, the
+/// IOC4's pin and device, then the occupied-device masks of head 0 and head 1.
+#[cfg(feature = "pic")]
+fn platform_config(slots: u32, io_slots: u32) -> [u8; 64] {
+    let words: [u32; 16] =
+        [0x0002_0001, 1, 0x0000_0005, 40, 0, 0, 5, BOARD_KIND, u32::from(pic::WIDGET), BEDROCK_WIDGET, 0, 1, ip53::IOC4_PIN, u32::from(ioc4::DEVICE), slots, io_slots];
+    let mut b = [0u8; 64];
+    for (i, w) in words.iter().enumerate() {
+        b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    b
+}
+
+/// Platform block board kind: 3 Origin 300, 5 Fuel, 6 Origin 350.
+const BOARD_KIND: u32 = if cfg!(feature = "pic") { 6 } else if cfg!(feature = "fuel") { 5 } else { 3 };
+
+fn trim(id: &[u8]) -> &str {
+    let s = core::str::from_utf8(id).unwrap_or("");
+    s.trim_end_matches(|c: char| c == ' ' || c == '\0')
+}
+
+// ---- entered from the chain loader's boot block
+
+/// The flash vectors are the stock PROM's big-endian code, so BEV is clear and each RAM vector jumps to `fw_exc`.
+#[cfg(feature = "chain")]
+fn install_vectors() {
+    unsafe extern "C" {
+        fn fw_exc();
+    }
+    let target = fw_exc as *const () as usize as u32;
+    // lui k0, hi; ori k0, k0, lo; jr k0; nop
+    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
+    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
+        for (i, w) in code.iter().enumerate() {
+            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
+        }
+    }
+}
+
+/// The saved-data record the stub copied to RAM, read a byte at a time so either order's reader agrees.
+#[cfg(feature = "chain")]
+fn saved_record() -> Option<chainload::saved::Record<'static>> {
+    let base = 0xa000_0000 | chainload::ip35::RECORD_PHYS;
+    static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
+    let copy = COPY.m();
+    for (i, b) in copy.iter_mut().enumerate() {
+        *b = unsafe { read_volatile((base + i as u32) as *const u8) };
+    }
+    match chainload::saved::Record::parse(copy) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            arcfw::p!("saved record refused: {:?}\n", e);
+            None
+        }
+    }
+}
+
+/// The XBridge heads, the IO-8's IOC3 and the console.
+#[cfg(not(feature = "pic"))]
+fn setup_xbridge() {
+    unsafe {
+        map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
+        map_io_pair(1, VA_HUB, HUB_PHYS, 0);
+        hand_off_bridge(VA_HEAD_E);
+        hand_off_bridge(VA_HEAD_F);
+        // both heads' direct maps aim at the Bedrock's crossbar widget
+        bridge32(VA_HEAD_E, 0x80, BEDROCK_WIDGET << 20);
+        bridge32(VA_HEAD_F, 0x80, BEDROCK_WIDGET << 20);
+        // the IO-8's IOC3 on head F: BAR0, memory and bus master, a device window, chip control, 8N1
+        bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x10), 0x1000_0000);
+        bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x04), 0x6);
+        bridge32(VA_HEAD_F, 0x200 + 8 * 2, 0x1100);
+        bridge32(VA_HEAD_F, IOC3_WIN + 0x28, 0x0007_ae5e);
+        write_volatile(reg(3) as *mut u8, 0x03);
+    }
+}
+
+/// The disks a front-end found, each as (card, target, type, id, last block, block size).
+type Probed0 = [(usize, u32, u8, [u8; 28], u32, u32); 8];
+/// The disks, how many, and the occupied-slot masks of the option head and the IOC3 head.
+type Probed = (Probed0, usize, u32, u32);
+
+/// Starts the ISP12160 whose registers are at `win` and lists the disks on both its buses (its card numbers are the bus numbers).
+#[cfg(feature = "isp12160")]
+fn start_onboard(win: u32, found: &mut Probed0, nfound: &mut usize) -> bool {
+    let mem: &'static mut Mem = unsafe { &mut *(ONBOARD_MEM.m() as *mut Mem) };
+    let w = Win { regs: win, ticks_us: COUNT_HZ / 1_000_000, count };
+    let Some(chip) = Chip::start(w, mem) else { return false };
+    let chip = ONBOARD.m().write(chip);
+    *ONBOARD_UP.m() = true;
+    for bus in 0..2u8 {
+        for target in 0..8u8 {
+            let Some((typ, id)) = chip.inquiry(bus, target) else { continue };
+            if (typ == 0 || typ == 5) && *nfound < found.len() {
+                let cap = chip.capacity(bus, target).unwrap_or((0, 512));
+                found[*nfound] = (usize::from(bus), u32::from(target), typ, id, cap.0, cap.1);
+                *nfound += 1;
+            }
+        }
+    }
+    true
+}
+
+/// The stage's view of what was found.
+fn publish_disks(plat: &mut Ip35, found: &Probed0, nfound: usize) {
+    for (i, f) in found[..nfound].iter().enumerate() {
+        let (card, target, _, id, last, bs) = *f;
+        #[cfg(feature = "isp12160")]
+        let onboard = *ONBOARD_UP.m();
+        #[cfg(not(feature = "isp12160"))]
+        let onboard = false;
+        plat.disks[i] = if onboard {
+            #[cfg(feature = "isp12160")]
+            {
+                Dev::Q(QDisk { chip: ONBOARD.m().as_mut_ptr(), bus: card as u8, target: target as u8, ss: bs, sectors: u64::from(last) + 1 })
+            }
+            #[cfg(not(feature = "isp12160"))]
+            unreachable!()
+        } else {
+            Dev::Isp(IspDisk {
+                isp: ISPS.m()[card].as_mut().expect("a started card") as *mut Isp,
+                target,
+                ss: bs,
+                sectors: u64::from(last) + 1,
+            })
+        };
+        arcfw::p!("scsi({}) target {}: {} {} MiB, {}-byte blocks\n", card, target, trim(&id), (u64::from(last) + 1) * u64::from(bs) >> 20, bs);
+    }
+    plat.ndisks = nfound;
+}
+
+
+/// The slots of both heads, the cards and the disks behind them.
+#[cfg(not(feature = "pic"))]
+fn probe_xbridge(plat: &mut Ip35) -> Probed {
+    let io_slots = probe_slots(VA_HEAD_F);
+    for (d, s) in io_slots.iter().enumerate() {
+        if s.present {
+            arcfw::p!("head F slot {}: {:04x}:{:04x} class {:06x}\n", d, s.vendor, s.device, s.class);
+        }
+    }
+    // the IO-8's OpenHCI controller: BAR0 in a megabyte of its own, memory decode and bus mastering,
+    // as a PROM leaves a device its own drivers use; `usbohci.sys` takes it from there
+    for (d, s) in io_slots.iter().enumerate() {
+        if s.present && s.class == CLASS_OHCI {
+            unsafe {
+                bridge32(VA_HEAD_F, cfg(d as u32, 0x10), OHCI_BAR);
+                bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+                if s.vendor == LUCENT_VENDOR && matches!(s.device, 0x5801 | 0x5802) {
+                    let t = read_volatile((VA_HEAD_F + BUS_TIMEOUT) as *const u32);
+                    bridge32(VA_HEAD_F, BUS_TIMEOUT, t & !RETRY_HOLD_MASK | RETRY_HOLD);
+                }
+            }
+        }
+    }
+    let slots = probe_slots(VA_HEAD_E);
+    let mut io_mask = 0u32;
+    for (d, s) in io_slots.iter().enumerate() {
+        if s.present {
+            io_mask |= 1 << d;
+        }
+    }
+    let mut mask = 0u32;
+    for (d, s) in slots.iter().enumerate() {
+        if s.present {
+            mask |= 1 << d;
+            arcfw::p!("head E slot {}: {:04x}:{:04x} class {:06x}\n", d, s.vendor, s.device, s.class);
+        }
+    }
+
+    // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display
+    for (d, s) in slots.iter().enumerate() {
+        if s.present && s.class >> 16 == 3 {
+            unsafe {
+                bridge32(VA_HEAD_E, cfg(d as u32, 0x10), 0x0c00_0000);
+                bridge32(VA_HEAD_E, cfg(d as u32, 0x18), 0x0c40_0000);
+                bridge32(VA_HEAD_E, cfg(d as u32, 0x04), 0x7);
+            }
+        }
+    }
+
+    // an IOC3 card (a Cad Duo's keyboard, mouse and Ethernet): BAR0 and the slot's device window at a PCI megabyte of its own
+    let mut ioc3_cards = 0u32;
+    for (d, s) in slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x10a9 && s.device == 0x0003) {
+            continue;
+        }
+        let pci = IOC3_CARD_PCI + 0x10_0000 * ioc3_cards;
+        unsafe {
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x10), pci);
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_E, 0x200 + 8 * d as u32, 0x1000 | (pci >> 20));
+        }
+        arcfw::p!("IOC3 card in slot {} at PCI {:#x}\n", d, pci);
+        ioc3_cards += 1;
+    }
+
+    // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
+    let mut found: Probed0 = [(0, 0, 0, [0; 28], 0, 0); 8];
+    let mut nfound = 0;
+    let mut cards = 0;
+    for (d, s) in slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x1077 && s.device == 0x1020) || cards == 2 {
+            continue;
+        }
+        let pci = 0x1020_0000 + 0x20_0000 * cards as u32;
+        unsafe {
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x14), pci);
+            bridge32(VA_HEAD_E, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_E, 0x200 + 8 * d as u32, 0x1000 | (pci >> 20));
+        }
+        let win = VA_HEAD_E + if d < 2 { 0x20_0000 + 0x20_0000 * d as u32 } else { 0x60_0000 + 0x10_0000 * (d as u32 - 2) };
+        let rings: &'static mut Rings = unsafe { &mut *(&mut RINGS.m()[cards] as *mut Rings) };
+        match Isp::start(win, rings, count) {
+            Some(isp) => {
+                ISPS.m()[cards] = Some(isp);
+                let isp = ISPS.m()[cards].as_mut().expect("just started");
+                for target in 0..8u32 {
+                    if let Some((typ, id)) = isp.inquiry(target) {
+                        if (typ == 0 || typ == 5) && nfound < found.len() {
+                            let cap = isp.capacity(target).unwrap_or((0, 512));
+                            found[nfound] = (cards, target, typ, id, cap.0, cap.1);
+                            nfound += 1;
+                        }
+                    }
+                }
+            }
+            None => arcfw::p!("ISP1040 in slot {} did not answer\n", d),
+        }
+        cards += 1;
+    }
+
+    // the Fuel's own disk: the ISP12160 on head F, both buses, its card numbers the bus numbers
+    #[cfg(feature = "fuel")]
+    for (d, s) in io_slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x1077 && s.device == 0x1216) {
+            continue;
+        }
+        unsafe {
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x14), ISP12160_PCI);
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_F, 0x200 + 8 * d as u32, 0x1000 | (ISP12160_PCI >> 20));
+        }
+        let win = VA_HEAD_F + if d < 2 { 0x20_0000 + 0x20_0000 * d as u32 } else { 0x60_0000 + 0x10_0000 * (d as u32 - 2) };
+        if !start_onboard(win, &mut found, &mut nfound) {
+            arcfw::p!("ISP12160 in head F slot {} did not answer\n", d);
+        }
+    }
+
+    publish_disks(plat, &found, nfound);
+    (found, nfound, mask, io_mask)
+}
+
+fn boot() -> ! {
+    let plat = PLAT.m();
+    plat.ram_bytes = RAM_BYTES;
+    #[cfg(feature = "chain")]
+    install_vectors();
+    #[cfg(not(feature = "pic"))]
+    setup_xbridge();
+    #[cfg(feature = "pic")]
+    ip53::setup();
+    plat.last = count();
+    fw::set_hooks(PLAT.m(), STORE.m());
+    pr("\ndevarc: bring-up and diagnostics firmware\n");
+
+    #[cfg(feature = "chain")]
+    if let Some(r) = saved_record() {
+        arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
+        // the PROM's memory configuration gives the size, up to what the stage addresses; one guarded read at its top checks it
+        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND).min(u64::from(RAM_BYTES)) as u32;
+        if saved != 0 && guarded_read(0xa000_0000 + saved - 4).is_some() {
+            plat.ram_bytes = saved;
+            arcfw::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", saved >> 20);
+        } else {
+            arcfw::p!("RAM: the PROM's memory configuration gives {} MiB and its top does not answer; keeping {} MiB\n", saved >> 20, plat.ram_bytes >> 20);
+        }
+    }
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
+    #[cfg(feature = "pic")]
+    ip53::report();
+
+    #[cfg(not(feature = "pic"))]
+    let (found, nfound, mask, io_mask) = probe_xbridge(plat);
+    #[cfg(feature = "pic")]
+    let (found, nfound, mask, io_mask) = ip53::probe(plat);
+
+    let st = fw::stage();
+    let ram_pages = plat.ram_bytes >> 12;
+    st.layout = Layout {
+        ram_pages,
+        fixed: [
+            (0, 1, EXCEPTION_BLOCK),
+            (1, 2, SYSTEM_PARAMETER_BLOCK),
+            (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
+            (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
+            #[cfg(feature = "chain")]
+            (chainload::ip35::STAGING_PAGES.0, chainload::ip35::STAGING_PAGES.1, FIRMWARE_PERMANENT),
+            #[cfg(not(feature = "chain"))]
+            (0, 0, 0),
+            (0, 0, 0),
+            (0, 0, 0),
+            (0, 0, 0),
+        ],
+        nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
+        extra: (0, 0),
+    };
+    build_tree(st, &found[..nfound], mask, io_mask);
+
+    // the environment lives in RAM: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
+    let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
+    STORE.m().load(&mut st.env);
+    fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
+    if st.derive_boot(PLAT.m(), STORE.m()) {
+        pr("boot variables derived from the NT layout on disk\n");
+    }
+    st.runtime_defaults(ci, co);
+    arcfw::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
+    fw::dump();
+
+    let auto = st.env.get(b"AutoLoad").is_some_and(|v| v.first().is_some_and(|c| c.eq_ignore_ascii_case(&b'y')));
+    let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
+        pr("nothing to boot\n");
+        loop {}
+    };
+    if !auto {
+        pr("AutoLoad is off: halted\n");
+        loop {}
+    }
+    arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
+    let r = fw::boot(path);
+    arcfw::p!("[arc] Execute returned {}; halted\n", r);
+    loop {}
+}
+
+/// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
+/// PCI miniport for its adapter.
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32) {
+    let t = &mut st.tree;
+    let cfg = platform_config(slot_mask, io_mask);
+    let (ic, dc) = cache_keys();
+    let name = match prid() >> 8 & 0xff {
+        0x0e => "MIPS-R12000",
+        0x0f => "MIPS-R14000",
+        0x10 => "MIPS-R16000",
+        _ => "MIPS-R10000",
+    };
+    let fpu = match prid() >> 8 & 0xff {
+        0x0e => "MIPS-R12000FPC",
+        0x0f => "MIPS-R14000FPC",
+        0x10 => "MIPS-R16000FPC",
+        _ => "MIPS-R10000FPC",
+    };
+    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", &cfg).expect("tree");
+    t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
+    let mut res = [0u8; 64];
+    let n = resource_list(&mut res, &[(1, [uart(), 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
+    let (chip, port) = if cfg!(feature = "pic") { ("IOC4", "IOC4-UART") } else { ("IOC3", "IOC3-UART") };
+    let ioc = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
+    t.add(Some(ioc), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, port, &res[..n]).expect("tree");
+    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    let mut card_node = [usize::MAX; 2];
+    for (i, f) in found.iter().enumerate() {
+        let (card, target, typ, id, _, _) = *f;
+        if card_node[card] == usize::MAX {
+            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, if cfg!(any(feature = "fuel", feature = "pic")) { "QL12160" } else { "QL10WNT" }, &[]).expect("tree");
+        }
+        let parent = card_node[card];
+        let node = if typ == 5 {
+            let c = t.add(Some(parent), CONTROLLER, CDROM_CONTROLLER, 0, target, "", &[]).expect("tree");
+            t.add(Some(c), PERIPHERAL, FLOPPY_PERIPHERAL, READ_ONLY | REMOVABLE | INPUT, 0, trim(&id), &[]).expect("tree")
+        } else {
+            let c = t.add(Some(parent), CONTROLLER, DISK_CONTROLLER, 0, target, "", &[]).expect("tree");
+            t.add(Some(c), PERIPHERAL, DISK_PERIPHERAL, INPUT | OUTPUT, 0, trim(&id), &[]).expect("tree")
+        };
+        t.set_disk(node, i);
+    }
+}

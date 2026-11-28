@@ -1,18 +1,21 @@
 #!/bin/bash
 # usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
-#   check    host tests, firmware, devarc, ntarc and loader-x86 builds and checks: needs no kits (hals-x86 runs when the
+#   check    host tests, firmware, devarc and loader-x86 builds and checks: needs no kits (hals-x86 runs when the
 #            x86 kits and media are there, else prints "skipped: kits missing" and passes)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86 hals drivers spike. Three more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 hals drivers spike. Three more commands build the
 # images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
-# NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC and rustc_codegen_gcc on it; about
-# 30 minutes). The IA-64 spike steps run in that image, built on first use, and are in no group:
-# `ia64-efi` builds the Rust hello EFI application and its disk, `ia64-drv` the Rust kernel driver (needs
+# NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC, and rustc patched for ia64 with its GCC
+# backend, on it; about 1.5 hours and 10 GB in WORK_DIR). The IA-64 spike steps run in that image, built
+# on first use, and are in no group:
+# `ia64-efi` builds the Rust hello EFI application and its disk, `ia64-tables` the firmware table dump, `ia64-abi` the C calling convention test, `ia64-probe` the loader's translation setup replayed step by step, `ia64-sintwo` the shim that readies SGI's EFI for a Windows loader, `ia64-drv` the Rust kernel driver (needs
 # the wdk71ia64 kit from NT_KITS, else it skips). Kit steps take the kits from the NT_KITS mirror, or else from the
-# kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs and caches;
-# by default a new directory under TMPDIR. With SHOJI_NATIVE set (the images, CI) the steps run in place.
+# kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs; by default a new directory
+# under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, finished cargo targets) is kept
+# in a shared cache that tools/buildcache/buildcache describes: SHOJI_CACHE names it, "off" turns it off.
+# With SHOJI_NATIVE set (the images, CI) the steps run in place.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
 # (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
 # for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, IP30PROM_PAYLOAD
@@ -21,9 +24,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ntarc hals-x86 loader-x86"
+CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86"
 IMAGES="hals drivers spike"
-IA64="ia64-efi ia64-drv"
+IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 # the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
 KITS_X86="wdk71 ddk03 xpsp3 w2ksp4 xp64sp2"
@@ -53,21 +56,23 @@ needs_kits() { case " $IMAGES " in *" $1 "*) return 0 ;; esac; return 1; }
 
 NM=mips-linux-gnu-nm
 OBJDUMP=mips-linux-gnu-objdump
-P=/src/windo2/prom
-TC=/src/windo2/toolchain
+P=/src/ip32/prom
+TC=/src/ip32/toolchain
+BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_ip27pack test_dualpack test_baseio)
-  (cd /src/origint/prom/tools && python3 -m unittest test_ovf_layout)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
+  (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
-  (cd /src/origint/guest && python3 -m unittest test_hivepatch)
+  (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
@@ -98,7 +103,7 @@ in_firmware() {
   python3 $P/tools/check_firmware.py $o/firmware/firmware.elf $o/firmware/firmware.bin $P/firmware/src $OBJDUMP $NM
   # the same sources, little-endian
   for c in sloader post1 firmware; do sh $TC/build.sh $c mipsel-r5000-none $o/$c-le; done
-  # with the NT ARC layer's hand-over (the layer itself is the ntarc step's o2prom build)
+  # with the NT ARC layer's hand-over (the layer itself is the devarc step's o2prom build)
   sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-arc nt-arc
   # the dual-order image's parts (tools/pack/dualpack.py): the little-endian loaders and firmware at the flash shift, the
   # big-endian firmware at -Oz, and stage two in both orders, which the packer's tests run in Unicorn
@@ -113,8 +118,8 @@ in_firmware() {
 # the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section; the unpacker of the packed image builds and rebuilds a copy in Unicorn
 in_ip27prom() {
   export PYTHONDONTWRITEBYTECODE=1
-  sh /src/origint/prom/build.sh /w/out/ip27prom
-  sh /src/origint/prom/unpack/build.sh /w/out/ip27unpack
+  sh /src/ip27/prom/build.sh /w/out/ip27prom
+  sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
   (cd /src/tools/pack && IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
 }
@@ -122,7 +127,7 @@ in_ip27prom() {
 # the IP27 base I/O PROM monitor rebuild: builds, and the differential scenarios run against SGI's monitor image when the user supplies it
 in_io6prom() {
   export PYTHONDONTWRITEBYTECODE=1
-  sh /src/origint/baseio/build.sh /w/out/io6prom
+  sh /src/ip27/baseio/build.sh /w/out/io6prom
   if [ -n "${IO6PROM_PAYLOAD:-}" ]; then
     python3 -W ignore /src/tools/ip27prom-diff/run.py --machine io6 "$IO6PROM_PAYLOAD" /w/out/io6prom/io6prom.elf
   else
@@ -155,7 +160,7 @@ in_ip35prom() {
 # the Indy and Indigo2 PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it
 in_ip24prom() {
   export PYTHONDONTWRITEBYTECODE=1
-  sh /src/windy/prom/build.sh /w/out/ip24prom
+  sh /src/ip22/prom/build.sh /w/out/ip24prom
   if [ -n "${IP24PROM_PAYLOAD:-}" ]; then
     python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip24 "$IP24PROM_PAYLOAD" /w/out/ip24prom/ip24prom.elf
   else
@@ -164,24 +169,27 @@ in_ip24prom() {
 }
 
 in_devarc() {
-  for b in o2 ip27 ip22; do sh /src/devarc/build.sh $b /w/out/devarc-$b; done
+  sh /src/devarc/build.sh ip27 /w/out/devarc-ip27
+  FEATURES=,origin2000 sh /src/devarc/build.sh ip27 /w/out/devarc-ip27-o2k
+  FEATURES=,ramdisk sh /src/devarc/build.sh ip27 /w/out/devarc-ip27-ram
+  sh /src/devarc/build.sh ip35 /w/out/devarc-ip35
+  sh /src/devarc/build.sh ip30 /w/out/devarc-ip30
+  sh /src/devarc/build.sh ip27chain /w/out/devarc-ip27chain
+  sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
+  sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain
+  FEATURES=,pic sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic
+  sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
+  FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
   python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt
-  for b in o2 ip22; do FEATURES=,selftest sh /src/devarc/build.sh $b /w/out/devarc-$b-selftest; done
+  FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
+  sh /src/devarc/build.sh o2 /w/out/devarc-o2
+  FEATURES=,ramdisk sh /src/devarc/build.sh o2 /w/out/devarc-o2-ram
+  sh /src/devarc/build.sh o2prom /w/out/devarc-o2prom
 }
 
-in_ntarc() {
-  sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27
-  FEATURES=,origin2000 sh /src/ntarc/build.sh ip27 /w/out/ntarc-ip27-o2k
-  sh /src/ntarc/build.sh ip35 /w/out/ntarc-ip35
-  sh /src/ntarc/build.sh ip30 /w/out/ntarc-ip30
-  sh /src/ntarc/build.sh ip27chain /w/out/ntarc-ip27chain
-  sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
-  sh /src/ntarc/build.sh ip35chain /w/out/ntarc-ip35chain
-  FEATURES=,pic sh /src/ntarc/build.sh ip35chain /w/out/ntarc-ip35chain-pic
-  sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
-  FEATURES=,newport sh /src/ntarc/build.sh ip22 /w/out/ntarc-ip22
-  sh /src/ntarc/build.sh o2 /w/out/ntarc-o2
-  sh /src/ntarc/build.sh o2prom /w/out/ntarc-o2prom
+# unpack kits into /w/kits (nt4 into /w/nt4): once per cache when there is one
+extract() {
+  if [ -n "${SHOJI_CACHE:-}" ]; then python3 -I $BC kits "$@"; else KITS="$*" sh /src/tools/toolchain/extract.sh; fi
 }
 
 # the kits: from the kits image, or unpacked once from the mirror
@@ -191,7 +199,7 @@ kits_ready() {
     ln -sfn /opt/nt/nt4 /w/nt4
   elif [ ! -e /w/.kits-done ]; then
     [ -d /mirror ] || { echo "no kits: set NT_KITS to the mirror, or use the kits image" >&2; return 1; }
-    KITS="$KITS" sh /src/tools/toolchain/extract.sh && touch /w/.kits-done
+    extract $KITS && touch /w/.kits-done
   fi
 }
 
@@ -202,7 +210,7 @@ in_hals_x86() {
     [ -e /w/kits ] || ln -sfn /opt/nt/kits /w/kits
   else
     for k in $KITS_X86; do
-      [ -d /w/kits/$k ] || KITS=$k sh /src/tools/toolchain/extract.sh
+      [ -d /w/kits/$k ] || extract $k
     done
   fi
   ran=0
@@ -229,12 +237,12 @@ in_hals() {
     sh /src/$port/build.sh hal
     python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
   done
-  sh /src/windo2/build.sh smoke
+  sh /src/ip32/build.sh smoke
 }
 
 in_drivers() {
   kits_ready
-  for b in /src/drivers/*/build.sh /src/origint/video/build.sh /src/tools/bootcheck/envtest/build.sh; do sh "$b"; done
+  for b in /src/drivers/*/build.sh /src/ip27/video/build.sh /src/tools/bootcheck/envtest/build.sh; do sh "$b"; done
 }
 
 # the first drivers, C and Rust, and the spike HAL
@@ -256,9 +264,25 @@ in_ia64_efi() {
   sh /src/tools/toolchain/ia64/build.sh efi /w/out/ia64-efi
 }
 
+in_ia64_tables() {
+  sh /src/tools/toolchain/ia64/build.sh tables /w/out/ia64-tables
+}
+
+in_ia64_abi() {
+  sh /src/tools/toolchain/ia64/build.sh abi /w/out/ia64-abi
+}
+
+in_ia64_probe() {
+  sh /src/tools/toolchain/ia64/build.sh probe /w/out/ia64-probe
+}
+
+in_ia64_sintwo() {
+  sh /src/tools/toolchain/ia64/build.sh sintwo /w/out/ia64-sintwo
+}
+
 in_ia64_drv() {
   if [ -d /mirror ]; then
-    [ -d /w/kits/wdk71ia64 ] || KITS=wdk71ia64 sh /src/tools/toolchain/extract.sh
+    [ -d /w/kits/wdk71ia64 ] || extract wdk71ia64
   elif [ -d /opt/nt/kits/wdk71ia64 ]; then
     mkdir -p /w/kits && ln -sfn /opt/nt/kits/wdk71ia64 /w/kits/wdk71ia64
   fi
@@ -272,6 +296,7 @@ run_steps() {
     echo "== $s"
     ( set -e; "in_${s//-/_}" )
     rc=$?
+    [ $rc -ne 0 ] || [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC prefix publish /w/prefix
     if [ $rc -eq 0 ]; then echo "-- $s ok"; else echo "-- $s FAILED ($rc)"; failed+=("$s"); fi
   done
   if [ ${#failed[@]} -gt 0 ]; then echo "FAILED: ${failed[*]}"; exit 1; fi
@@ -285,6 +310,17 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
   mkdir -p -m 700 /tmp/xdg
   mkdir -p /w/home /w/prefix
   export WINEPREFIX=/w/prefix HOME=/w/home XDG_RUNTIME_DIR=/tmp/xdg CARGO_HOME=/w/cargo-home
+  if [ -n "${SHOJI_CACHE:-}" ]; then
+    # a cache that cannot be used leaves the cargo home in the work directory
+    if home=$(python3 -I $BC cargo-home 2>/dev/null) && [ -n "$home" ]; then export CARGO_HOME=$home; fi
+    export SHOJI_SHIM=/w/shim
+    python3 -I $BC prefix seed /w/prefix
+    # the shim seeds each cargo target from a finished build and publishes cold ones
+    mkdir -p /w/shim
+    printf '#!/bin/sh\nexec python3 -I %s cargo "$@"\n' $BC > /w/shim/cargo
+    chmod +x /w/shim/cargo
+    export PATH=/w/shim:$PATH
+  fi
   run_steps "${steps[@]}"
   exit
 fi
@@ -298,8 +334,9 @@ ia64_image=${SHOJI_IA64_IMAGE:-localhost/shoji-ia64}
 build_toolchain() { "$engine" build --memory 8g -t "$toolchain" -f "$here/Containerfile" "$here"; }
 build_ia64() {
   "$engine" image exists "$toolchain" || build_toolchain || return 1
-  "$engine" build --memory 16g --build-arg TOOLCHAIN="$toolchain" -t "$ia64_image" \
-    -f "$here/Containerfile.ia64" "$here"
+  mkdir -p "$work/rustc-build"
+  "$engine" build --memory 48g -v "$work/rustc-build":/rustc-build --build-arg TOOLCHAIN="$toolchain" \
+    -t "$ia64_image" -f "$here/Containerfile.ia64" "$here"
 }
 die() { echo "build-all: $*" >&2; exit 1; }
 
@@ -308,6 +345,7 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 echo "work directory $work"
 
+python3 -I "$here/../buildcache/buildcache" trim >&2 || true
 todo=()
 for s in "${steps[@]}"; do
   case $s in

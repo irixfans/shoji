@@ -42,3 +42,11 @@ sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
 shot = "desktop"
 crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the master volume the guest sets through the mixer API (audiotool mix): hal2.sys scales each sample by (high word + 1) / 65536 before it reaches
+# the ring, so iris's dump (which holds what the codec read) shows the second pass at 0.75 on the left and 0.375 on the right
+[[volume]]
+set = [49152, 24576]
+gain = [0.75, 0.375]
+tol = 0.01
+exact = false

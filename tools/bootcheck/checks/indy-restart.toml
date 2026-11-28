@@ -1,6 +1,6 @@
 name = "indy-restart"
 about = """Indy (iris indy_ip24, R4400SC) behind the stock PROM, its hook and the NT ARC stage, devarc absent. A native program in autochk.exe's place sets the boot variable NTENVTEST through the kernel's system-environment calls (the Indy HAL writes the stage's NT block), the run picks Start > Shut Down > Restart, and the second boot comes back through the PROM's hook to the logon dialog and the desktop with the variable still set. The crops are indy-desktop's: the dialog's user name field reads Administrator in both boots."""
-run = "STAGE=ntarc tools/bootcheck/boot indy-restart"
+run = "tools/bootcheck/boot indy-restart"
 
 # first boot: the variable is not in the seed
 [[marker]]

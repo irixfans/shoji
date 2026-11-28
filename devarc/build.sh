@@ -1,11 +1,13 @@
 #!/bin/sh
-# usage: build.sh BOARD OUTDIR   BOARD is o2, ip27 or ip22. Builds the loader
-# into OUTDIR, in the toolchain image, then scans the code for instructions
-# outside MIPS IV (MIPS III for ip22: the Indy's R4400 lacks movz, movn, pref). The o2 and ip27 boards give flash-BOARD.bin, a raw image from
-# the reset vector. The ip22 board gives layer-ip22.bin (the RAM image), stub.elf
-# (the big-endian program SGI's PROM loads) and prom-patch.txt (the reset-path
-# patch and hook). CONTAINER_ENGINE picks podman or a wrapper around it; with
-# SHOJI_NATIVE set (the image, CI) it runs in place.
+# usage: build.sh BOARD OUTDIR   Builds devarc for one machine in the toolchain image, then scans the code for instructions
+# outside MIPS IV (MIPS III for ip22: the Indy's R4400 lacks movz, movn, pref). BOARD is one of:
+#   ip27, ip35, ip30, o2   flash-BOARD.bin, a raw image from the reset vector (devarc-BOARD.elf is the ELF)
+#   ip27chain, ip35chain   layer-ip27.bin or layer-ip35.bin, the RAM image the chain loader's shim stages
+#   ip22                   layer-ip22.bin (the RAM image), stub.elf (the big-endian program SGI's PROM loads) and prom-patch.txt
+#                          (the reset-path patch and hook)
+#   o2prom                 flash-o2prom.bin, the O2 PROM's ARC segment, linked for RAM
+# FEATURES adds Cargo features, with a leading comma (for example FEATURES=,ramdisk). CONTAINER_ENGINE picks podman or a
+# wrapper around it; with SHOJI_NATIVE set (the image, CI) it runs in place.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 board=$1
@@ -23,22 +25,33 @@ cd "$here"
 export CARGO_TARGET_DIR=$out/target
 tgt=mipsel-devarc-none
 [ "$board" = ip22 ] && tgt=mipsel-devarc3-none
-cargo build --release --features "$board${FEATURES:-}" --target $tgt.json
+feat=$board
+[ "$board" = ip27chain ] && feat=ip27,chain
+[ "$board" = ip35chain ] && feat=ip35,chain
+cargo build --release --features "$feat${FEATURES:-}" --target $tgt.json
 elf=$out/target/$tgt/release/devarc
 bin=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin
-if [ "$board" = ip22 ]; then
-  cp "$elf" "$out/layer-ip22.elf"
-  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/layer-ip22.elf" "$out/layer-ip22.bin"
-  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/layer-ip22.elf" mips3
-  (cd "$here/../chainload/ip22" && cargo build --release)
-  st=$out/target/mips-chainload/release
-  cp $st/stub "$out/stub.elf"
-  "$bin"/llvm-objcopy -O binary --only-section=.text $st/hook "$out/hook.bin"
+cp "$elf" "$out/devarc-$board.elf"
+if [ "$board" = ip27chain ]; then
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip27.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
+  ls -l "$out/layer-ip27.bin"
+elif [ "$board" = ip35chain ]; then
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip35.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
+  ls -l "$out/layer-ip35.bin"
+elif [ "$board" = ip22 ]; then
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip22.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf" mips3
+  stubfeat=""; case "${FEATURES:-}" in *ramdisk*) stubfeat="--features ramdisk" ;; esac
+  (cd "$here/../chainload/ip22" && CARGO_TARGET_DIR=$out/stub-target cargo build --release $stubfeat)
+  st=$out/stub-target/mips-chainload/release
+  cp "$st/stub" "$out/stub.elf"
+  "$bin"/llvm-objcopy -O binary --only-section=.text "$st/hook" "$out/hook.bin"
   sh "$here/../chainload/ip22/mkpatch.sh" "$out/hook.bin" > "$out/prom-patch.txt"
-  ls -l "$out/stub.elf" "$out/hook.bin" "$out/prom-patch.txt"
+  ls -l "$out/layer-ip22.bin" "$out/stub.elf" "$out/prom-patch.txt"
 else
-  cp "$elf" "$out/flash-$board.elf"
-  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/flash-$board.elf" "$out/flash-$board.bin"
-  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/flash-$board.elf"
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* --only-section=.ramtext "$out/devarc-$board.elf" "$out/flash-$board.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
+  ls -l "$out/flash-$board.bin"
 fi
-ls -l "$out"/flash-$board.bin "$out"/layer-$board.bin 2>/dev/null || true

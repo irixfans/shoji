@@ -1,0 +1,13 @@
+[package]
+name = "serialport"
+version = "0.0.0"
+edition = "2021"
+description = "NT serial port driver core for polled 16550s that stock serial.sys cannot address, behind ioc3ser.sys and ioc4ser.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

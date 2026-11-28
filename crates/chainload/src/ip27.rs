@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn the_staging_area_clears_the_layers_data_and_stack() {
-        // ntarc's data runs from 0x2000 to 0x50000 and its stack to 0x60000
+        // devarc's data runs from 0x2000 to 0x50000 and its stack to 0x60000
         assert!(STAGING_PHYS > 0x60000);
         assert_eq!(STAGING_PAGES, (0x410, 0x450));
         assert!(LAYER_PHYS & 0xfff == 0);

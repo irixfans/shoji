@@ -1,5 +1,5 @@
 name = "origin2000-mp2-desktop"
-about = """Two-node Origin 2000, one processor per node, NT's multiprocessor kernel, with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12), as origin2000-desktop. Under STAGE=ntarc the second node's RAM (4 GiB and up) is NT's too, reached by bus masters through the Bridge's translation entries. Runs under STAGE=ntarc only."""
+about = """Two-node Origin 2000, one processor per node, NT's multiprocessor kernel, with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12), as origin2000-desktop. Under devarc the second node's RAM (4 GiB and up) is NT's too, reached by bus masters through the Bridge's translation entries. Reads its disk through devarc."""
 run = "tools/bootcheck/boot origin2000-mp2-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

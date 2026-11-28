@@ -1,0 +1,14 @@
+[package]
+name = "arcfw"
+version = "0.0.0"
+edition = "2024"
+description = "The NT ARC stage's logic: the ARC calls NT's loaders make, over disks, file systems, a configuration tree and an environment store"
+
+[dependencies]
+
+[features]
+# The firmware-side calls (MIPS only). A HAL that reads the environment store leaves it off.
+default = ["fw"]
+fw = []
+# A line on the console for each firmware call.
+trace = []

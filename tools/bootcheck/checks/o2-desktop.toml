@@ -1,11 +1,11 @@
 name = "o2-desktop"
 about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the Jazz-made disk on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys, crime.sys and our display driver crime.dll and macekbd.sys. Reaches the logon dialog and the desktop."""
-run = "STAGE=ntarc tools/bootcheck/boot o2-desktop"
+run = "tools/bootcheck/boot o2-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 
 [[marker]]
-re = 'ntarc: NT ARC stage'
+re = 'devarc: bring-up and diagnostics firmware'
 
 [[marker]]
 re = 'board O2 \(IP32\)'
@@ -20,7 +20,7 @@ re = 'boot variables derived from the NT layout on disk'
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
-re = 'windo2 HAL: CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -117,8 +117,8 @@ sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [430, 298, 80, 17]
-sha256 = "f41cf73e803470416d0ece803cdbef899a197210c68e2a8b3db677e0053a1af3"
+crop = [430, 298, 100, 17]
+sha256 = "82faa587b1a0cfe075da0fa254200c7cdf4328f38f28f0146d59286ee47cfcb2"
 
 # the first processor
 [[screen]]

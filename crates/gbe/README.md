@@ -17,7 +17,7 @@ on hardware. The GBE specification leaves the order not fully stated (design, GB
 **Hardware.** GBE on the O2 (IP32). The windo2 design cites the GBE 1.1 specification. The crate names no
 revision.
 
-**Consumers.** `drivers/crime` (`crime.sys`, the mode set), `crates/crime` (tile geometry for the display driver head) and `windo2/hal` (the boot text head). The windo2 notebook
+**Consumers.** `drivers/crime` (`crime.sys`, the mode set), `crates/crime` (tile geometry for the display driver head) and `ip32/hal` (the boot text head). The windo2 notebook
 records NT reaching the logon screen with the driver on the O2 QEMU branch (2026-11-24) and the boot and STOP screens on the head (2026-11-25).
 
 Chips reading repository: the commit the windo2 design pins (`815f5956`). The pages were not re-read for this README.

@@ -2,7 +2,7 @@
 use core::fmt::{self, Write};
 
 /// The HAL's name: the banner's first words, and the name winmsd shows.
-pub const NAME: &str = "OrigiNT HAL (IP35)";
+pub const NAME: &str = "Sindows HAL (IP35)";
 
 pub struct Info {
     pub bridge_id: u32,
@@ -60,7 +60,7 @@ mod tests {
         let l = format(&Info { bridge_id: 0x2d00_2049, bridge: "XBridge", bridge_widget: 14, bedrock_id: 0x2c11_006c, nasid: 0, cpu: 0, count_hz: 250_000_000 });
         assert_eq!(
             core::str::from_utf8(l.bytes()).unwrap(),
-            "OrigiNT HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250000000 Hz\n"
+            "Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250000000 Hz\n"
         );
     }
 }

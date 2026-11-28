@@ -10,6 +10,7 @@
 extern crate std;
 
 pub mod hw;
+pub mod lanes;
 pub mod map;
 pub mod timer;
 pub mod window;

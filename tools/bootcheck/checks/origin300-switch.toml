@@ -1,0 +1,51 @@
+name = "origin300-switch"
+about = """Origin 300 (QEMU origin300, SGI's stock IP35 PROM 6.210), no NT disk: the two-firmware switch both ways. The shim's `install` keeps a verified copy of the stock sector 0 in the flash tail and rewrites sector 0 (the dual-order block, the stub, the commit credit armed). `roundtrip` then commits (mode-word bit 15 cleared, the layer and record staged) and switches back to IRIX from the copy in the tail: sector 0 is erased and rewritten with the block kept and bit 15 set, and the node resets. SGI's PROM must come up again on that sector 0 and reach its menu a third time. `boot -f dksc(0,2,8)nt`, the shim under another name, commits again, and the little-endian stage runs from the flash and stops at "nothing to boot". `roundtrip` runs the NT to IRIX rewrite while the CPU is still big-endian, because the little-endian PROM's return command is not built; the rewrite's power-loss sweep is a host test of `crates/nodeflash`."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-switch"
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: stock copy in the flash tail verifies'
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'shim: switching back to IRIX from the stock copy in the flash tail'
+
+[[marker]]
+re = 'shim: sector 0 rewritten from the stock copy: big-endian, block kept'
+
+[[marker]]
+re = 'shim: boot block installed'
+
+[[marker]]
+re = 'shim: payload byte sum 0'
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'nothing to boot'

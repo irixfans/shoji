@@ -67,8 +67,8 @@ pub struct State {
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
     pub uart: Option<console::Uart>,
-    /// Physical address of the IOC3's memory BAR0 in the Bridge window.
-    ioc3_bar: Option<u64>,
+    /// Physical address of the console chip's memory BAR0, where the calendar clock is.
+    clock_bar: Option<u64>,
     reset_display: *mut c_void,
 }
 
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
                 uart: ph.uart,
-                ioc3_bar: ph.uart.and_then(console::Uart::ioc3_bar),
+                clock_bar: ph.uart.map(console::Uart::bar0),
                 reset_display: core::ptr::null_mut(),
             });
             if let Some(u) = ph.uart {
@@ -739,7 +739,7 @@ pub unsafe extern "C" fn KeStallExecutionProcessor(microseconds: u32) {
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     let s = st();
-    let Some(bar0) = s.ioc3_bar else { return FALSE };
+    let Some(bar0) = s.clock_bar else { return FALSE };
     match at_high(|| rtc::read_time(&mut Mmio, bar0)) {
         Some(t) => {
             let f = &mut *tf;
@@ -760,7 +760,7 @@ pub unsafe extern "C" fn HalQueryRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
 #[no_mangle]
 pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     let s = st();
-    let Some(bar0) = s.ioc3_bar else { return FALSE };
+    let Some(bar0) = s.clock_bar else { return FALSE };
     let f = &*tf;
     let t = rtc::Time {
         year: f.Year as u16,

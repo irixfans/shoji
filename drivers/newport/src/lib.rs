@@ -235,12 +235,14 @@ unsafe fn locked<R>(d: &mut DevExt, f: impl FnOnce(&mut DevExt) -> R) -> R {
     r
 }
 
-/// The HAL's hand-over for a bug check: stop the refresher and put the console palette back so its text is readable.
-/// Takes no lock and waits for nothing.
+/// The HAL's hand-over for a bug check: stop the refresher, hide the hardware pointer (the STOP screen has none) and put the
+/// console palette back so its text is readable. Takes no lock; its bus waits are bounded polls.
 unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
     let d = ext(e);
     d.running = false;
-    d.nport.assume_init_mut().restore_console_palette().is_ok() as vp::BOOLEAN
+    let n = d.nport.assume_init_mut();
+    let hidden = newport::vc2::set_cursor(&mut n.rex, false).is_ok();
+    (n.restore_console_palette().is_ok() && hidden) as vp::BOOLEAN
 }
 
 fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION) {

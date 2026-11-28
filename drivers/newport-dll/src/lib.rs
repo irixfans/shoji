@@ -59,14 +59,15 @@ impl Driver for NewportDriver {
         Some(chip)
     }
 
-    /// The lane rule, pointer images taken, pointer moves, images turned down, and the board revision (0xff: not read),
-    /// which stands in for a start-up note: the DLL has no console of its own to write one to.
+    /// The lane rule, pointer images taken, pointer moves, images turned down, the board revision (0xff: not read) and the
+    /// planes the revision register gives (0: not told), which stand in for a start-up note: the DLL has no console of its own to write one to.
     fn extra(chip: &Self::Chip, out: &mut [u32]) {
         out[0] = (chip.lanes() == Lanes::Numeric) as u32;
         out[1] = chip.shapes;
         out[2] = chip.moves;
         out[3] = chip.declined;
         out[4] = chip.board_revision().map_or(0xff, u32::from);
+        out[5] = chip.planes().map_or(0, u32::from);
     }
 }
 

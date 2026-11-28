@@ -60,6 +60,9 @@ extern "Rust" {
 const OPENGL_CMD: i32 = 0x1100;
 const SURFACE: u32 = 0x40;
 const PIXELS: u32 = 0x41;
+const STREAM: u32 = 0x42;
+/// `SURFACE`'s fifth word: the display driver draws the frame from span-stream ops and keeps no pixels.
+const SURFACE_STREAM: u32 = 1;
 const HEADER: usize = 16;
 /// Pixels travel in escapes of at most this many bytes.
 const CHUNK: usize = 8192;
@@ -72,6 +75,9 @@ struct Ctx {
     uploads: u32,
     rows: u32,
     flushes: u32,
+    /// Span-stream escapes sent, and frames the stream drew.
+    streams: u32,
+    drawn: u32,
 }
 
 /// Non-zero, so the statics are initialised data and not .bss, which the image check refuses.
@@ -130,7 +136,8 @@ unsafe fn escape(c: &mut Ctx, sub: u32, body: &[u8]) -> bool {
     ExtEscape(c.hdc, OPENGL_CMD, b.len() as i32, b.as_ptr(), 0, core::ptr::null_mut()) > 0
 }
 
-/// Sends the colour buffer to the display DLL if anything was drawn since the last time, top row first.
+/// Sends what was drawn since the last time to the display DLL: the span stream when the DLL draws spans, else the whole
+/// colour buffer, top row first. A DLL that does not take the stream gets the buffer, which the CPU rasteriser keeps whole.
 unsafe fn present(c: &mut Ctx) {
     c.flushes += 1;
     let s = c.gl.stats_total();
@@ -146,7 +153,41 @@ unsafe fn present(c: &mut Ctx) {
     for v in [x as u32, y as u32, w as u32, h as u32] {
         head.extend_from_slice(&v.to_le_bytes());
     }
-    if !escape(c, SURFACE, &head) {
+    if c.gl.hw_enabled() {
+        let mut stream_head = head.clone();
+        stream_head.extend_from_slice(&SURFACE_STREAM.to_le_bytes());
+        if send_stream(c, &stream_head) {
+            c.drawn += 1;
+            c.seen = s;
+            return;
+        }
+        // the display DLL cannot draw spans: the stream is gone, so the whole frame goes as pixels, and stays that way
+        c.gl.hw_enable(false);
+    }
+    upload(c, &head, w, h, s);
+}
+
+unsafe fn send_stream(c: &mut Ctx, head: &[u8]) -> bool {
+    if !escape(c, SURFACE, head) {
+        return false;
+    }
+    c.gl.hw_flush();
+    while c.gl.hw_pending() > 0 {
+        let ops = c.gl.hw_take(CHUNK / 4);
+        let mut b: Vec<u8> = Vec::with_capacity(ops.len() * 4);
+        for w in &ops {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        if !escape(c, STREAM, &b) {
+            return false;
+        }
+        c.streams += 1;
+    }
+    true
+}
+
+unsafe fn upload(c: &mut Ctx, head: &[u8], w: i32, h: i32, seen: u32) {
+    if !escape(c, SURFACE, head) {
         return;
     }
     let per = (CHUNK / (w as usize * 4)).max(1);
@@ -171,7 +212,7 @@ unsafe fn present(c: &mut Ctx) {
         row += n;
     }
     c.uploads += 1;
-    c.seen = s;
+    c.seen = seen;
 }
 
 // ---- the Drv entry points
@@ -186,7 +227,8 @@ pub unsafe extern "C" fn DrvSetCallbackProcs(_n: i32, _procs: *const c_void) {}
 
 unsafe fn create(hdc: *mut c_void) -> *mut c_void {
     let Some((_, _, w, h)) = geometry(hdc) else { return core::ptr::null_mut() };
-    let c = Box::new(Ctx { gl: Gl::new(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0 });
+    let mut c = Box::new(Ctx { gl: Gl::new(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0 });
+    c.gl.hw_enable(true);
     Box::into_raw(c) as *mut c_void
 }
 
@@ -281,27 +323,41 @@ pub unsafe extern "C" fn DrvSwapLayerBuffers(_hdc: *mut c_void, _planes: u32) ->
     0
 }
 
-/// Writes ten counters: escapes sent, frames uploaded, rows uploaded, flushes, then the pipeline's triangles, lines,
-/// points, fragments, clears and vertices. The one extension this driver has, found by `wglGetProcAddress("glGetOrigamiStats")`.
+/// Writes sixteen counters: escapes sent, frames uploaded, rows uploaded, flushes, then the pipeline's triangles, lines,
+/// points, fragments, clears and vertices, then the span stream's escapes, frames drawn by it, fills, pixel runs and the
+/// pixels in them. One of the extensions this driver has, found by `wglGetProcAddress("glGetOrigamiStats")`.
 unsafe extern "C" fn stats(out: *mut u32) {
     if let Some(c) = cur() {
         let s = c.gl.stats_sum();
-        let v = [c.escapes, c.uploads, c.rows, c.flushes, s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices];
+        let h = c.gl.hw_stats();
+        let v = [c.escapes, c.uploads, c.rows, c.flushes, s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices, c.streams, c.drawn, h.fills, h.runs, h.run_pixels];
         for (i, x) in v.iter().enumerate() {
             out.add(i).write(*x);
         }
     }
 }
 
+/// `glOrigamiHardware(on)`: 0 sends whole frames as pixels, anything else sends span streams (the default). The next
+/// flush after a change repaints the whole window, so the two can be compared on one scene.
+unsafe extern "C" fn hardware(on: u32) {
+    if let Some(c) = cur() {
+        c.gl.hw_enable(on != 0);
+        c.seen = c.seen.wrapping_sub(1);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn DrvGetProcAddress(name: *const u8) -> *const c_void {
-    const WANT: &[u8] = b"glGetOrigamiStats\0";
-    for (i, w) in WANT.iter().enumerate() {
-        if *name.add(i) != *w {
-            return core::ptr::null();
-        }
+    fn is(name: *const u8, want: &[u8]) -> bool {
+        want.iter().enumerate().all(|(i, w)| unsafe { *name.add(i) } == *w)
     }
-    stats as *const c_void
+    if is(name, b"glGetOrigamiStats\0") {
+        stats as *const c_void
+    } else if is(name, b"glOrigamiHardware\0") {
+        hardware as *const c_void
+    } else {
+        core::ptr::null()
+    }
 }
 
 // ---- the dispatch table

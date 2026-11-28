@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the two-node Origin 2000: the HAL, under a computer id that ends in _mp so Setup installs the multiprocessor kernel.
+[Disks]
+d1 = "SGI Origin 2000 support disk", \origint.tag, \
+
+[Defaults]
+computer = SGI_IP27_MP
+
+[Computer]
+SGI_IP27_MP = "SGI Origin 2000 (IP27) Multiprocessor", SGI_IP27_MP
+
+[Files.computer.SGI_IP27_MP]
+hal = d1, origint.dll

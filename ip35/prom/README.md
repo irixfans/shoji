@@ -2,7 +2,7 @@
 
 SGI's IP35 CPU PROM (6.210, big-endian R14000: Origin 300 and 3000, Fuel, Origin 350, Tezro), rebuilt in Rust a function at a
 time and checked against the stock image by what it does to the machine on QEMU's `origin300`. The method is the IP27 rebuild's
-([origint/prom](../../origint/prom/README.md), [the PROM pipeline design](../../docs/designs/prom-rust-pipeline.md)); the first
+([ip27/prom](../../ip27/prom/README.md), [the PROM pipeline design](../../docs/designs/prom-rust-pipeline.md)); the first
 step of the ladder in [authentic firmware](../../docs/designs/authentic-firmware.md). No SGI code or data is in this repository:
 images come from the user.
 
@@ -53,19 +53,23 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 | `pk_g` | 27 routines of slice 2 that make two calls, all SGI's instructions in `naked_asm`: two waits on a node register with a ten-second timeout, a message ring pop, a polling callback loop, a byte visitor, status-bit and record polls, field copies, a device id check, a text hash, a processor handshake, an option finder, a port field setter, a node classifier and two print wrappers ([spec](../../docs/research/specs/spec-ip35prom-g.md)) |
 | `pk_h` | 23 routines of slice 2 that make three calls, all SGI's instructions in `naked_asm`: the processor's reset-time set-up (`0x1580`, 240 instructions), the bus command routines of the timer clock, a poll callback loop, record readers and copiers, the table-entry readers, a substring search, an id record parser, node block probes and the formatted print routine ([spec](../../docs/research/specs/spec-ip35prom-h.md)) |
 | `pk_i` | 23 routines of slice 2 that make four or five calls, all SGI's instructions in `naked_asm`: a guard around a floating-point register swap, a node-register lock and a busy-bit claim, a framed byte writer (flag, escapes, 16-bit check), the padded string writer, two block readers, the device probes and the record unpacker ([spec](../../docs/research/specs/spec-ip35prom-i.md)) |
+| `pk_j` | 35 routines of slice 2 that make six or more calls (the smallest, 50 to 114 instructions), all SGI's instructions in `naked_asm`: node register block readers under the floating-point register guard, device table fetches (codes 5, 10, 14, 0x2006, 0x100a, 0x100c), the revision and node value lookups, the UART set-up, the send ring drain, a query record parser, a named record writer, port scans and the node state snapshot ([spec](../../docs/research/specs/spec-ip35prom-j.md)) |
+| `pk_k` | the reset slot and 39 routines of slice 2 that make six or more calls, all SGI's instructions in `naked_asm`: device table fetches, record readers and a name builder, the log writer, the board information reader, memory bank probes, the interrupt diagnostic, node and processor set-up routines ([spec](../../docs/research/specs/spec-ip35prom-k.md)) |
+| `pk_l` | the reset handler (`0x400`, 906 instructions) and 15 larger routines of slice 2 that make six or more calls, all SGI's instructions in `naked_asm`: the soft reset and NMI routine, the formatted-output routine (`0x29548`, 449 instructions), the crossbar and bridge diagnostics, the memory sizing routine, the main routine (`0x698dc`, 1,811 instructions) ([spec](../../docs/research/specs/spec-ip35prom-k.md)) |
+| `pk_m` | the 11 routines slice 3 adds, all SGI's instructions in `naked_asm`: the cache-line walk (`0x4980`) and the data after it that it jumps into (`0x4e8c`), the copy (`0x5910`), the compare (`0x59d0`), the byte sum (`0x2f744`, `0x392c`), the PROM's copy-and-verify routine (`0x65204`) and the variable routines it runs with (`0x54f34`, `0x65108`, `0x65478`, `0x655d8`) ([spec](../../docs/research/specs/spec-ip35prom-m.md)) |
 
 ## Rules a rebuilt function lives by
 
-As in [IP27](../../origint/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size,
+As in [IP27](../../ip27/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size,
 SGI's instruction count (the harness checks it: QEMU schedules the two processors by it, and a shorter function moved the hybrid's requests), calls to other functions through `extern` `fn_<offset>`. Not carried over: the
-IP27 byte-sum fix-up (no sum of the IP35 image is known) and the flash-tail overflow functions (see below).
+flash-tail overflow functions (see below). The byte-sum fix-up is the overlay's, through a fixed byte.
 
-## Not known yet
+## Known since slice 3, and not known yet
 
-- How far the PROM's copy of itself to RAM reaches ("Copying PROM code to memory" is printed after the banner), so overflow code is refused by `build.rs`:
-  code past the copy would not exist after it.
-- The PROM checks its own sum while it copies itself ("Copying PROM code to memory", slice 3): it sums the first `0x1686a8` bytes of the flash and a hybrid fails
-  with `RAM checksum is incorrect (0x11)`. Stock's byte sum is `0x8472100` (low byte 0), the 50-function hybrid's `0x8471e11` and the 228-function hybrid's `0x8471f2c`, the figures the PROM printed, so the byte
-  sum's low byte probably has to be 0; no fix-up byte is chosen or tried yet.
+- The PROM copies exactly its payload, the first `0x1686a8` bytes of the flash, to RAM at `0x1a00000` of its node ([spec m](../../docs/research/specs/spec-ip35prom-m.md)); code placed after the
+  payload would not exist after the copy, so overflow code stays refused by `build.rs`.
+- The PROM adds up the bytes of that copy (`0x2f744`) and goes on when the low byte of the sum is zero, else it reports `RAM checksum is incorrect (0x%02lx)` (the first hybrids printed
+  `0x11` and `0x2c`). `tools/pack/overlay.py --profile ip35` keeps the low byte zero through the byte at flash `0xff`, the last of 80 zero bytes before the entry stubs at `0x100`, which nothing fetches;
+  in the first three slices the stock run's only reads of it are the copy's own. Not known: whether a later slice or another product reads it.
 - The flash that is free: the boot window at `0x1fc00000` reaches 4 MiB, the payload ends at `0x1686a8`, so 2,718,040 bytes lie after it in the window;
   the environment store sits at `0x9e0000`, outside it.

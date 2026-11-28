@@ -48,7 +48,7 @@ mode is 1280x1024x8; a shadow that holds a frame is optional (see above).
 ## Run under NT
 
 On iris's Indy (the Windy HAL, the NT ARC stage) it is the display service NT starts: the install's `jazzg364.sys` is replaced by it (`DISPLAY_SYS=` in
-`origint/guest/bigdisk.sh`; a new service key grows the SYSTEM hive and osloader calls it corrupt), and `newport.dll` takes `framebuf.dll`'s place (`DISPLAY_DLL=`).
+`ip27/guest/bigdisk.sh`; a new service key grows the SYSTEM hive and osloader calls it corrupt), and `newport.dll` takes `framebuf.dll`'s place (`DISPLAY_DLL=`).
 The "Begin Logon" screen, the logon dialog and the desktop at 1280x1024, 256 colours, appear on the Newport screen
 ([notebook](../../docs/notebooks/graphics.md#2026-11-27-the-indy)). The display controller node sits under the multifunction adapter ("IP22-Internal Bus"), where
 `IoQueryDeviceDescription` looks; the HAL's page-flush window must not sit at the index Wired names (see the Indy notebook).

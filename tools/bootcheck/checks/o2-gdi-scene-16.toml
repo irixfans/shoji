@@ -1,15 +1,15 @@
 name = "o2-gdi-scene-16"
 about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage with no RAM disk, as o2-desktop, but with crime.sys setting GBE to 1280 x 1024 at 16 bits itself (not the PROM's 1024 x 768) and our display driver crime.dll in framebuf.dll's place. gdiscene.exe starts at logon and draws a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text); the driver prints its store counts after each part. The scene's screen hash is the one the all-punting build (PUNT=1) gives, and the stores, printed on the serial line, must stay under a bound far below the all-punting build's."""
-run = "STAGE=ntarc tools/bootcheck/boot o2-gdi-scene-16"
+run = "tools/bootcheck/boot o2-gdi-scene-16"
 
 [[marker]]
-re = 'ntarc: NT ARC stage'
+re = 'devarc: bring-up and diagnostics firmware'
 
 [[marker]]
 re = 'board O2 \(IP32\)'
 
 [[marker]]
-re = 'windo2 HAL: CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

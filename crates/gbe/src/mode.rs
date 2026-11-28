@@ -299,7 +299,7 @@ mod tests {
     fn the_proms_mode_gets_the_proms_registers() {
         let mut g = Fake::default();
         program(&mut g, &mode(BOOT_MODE), 0x0160_0000);
-        // the 1024x768 entry of the PROM's table, as ntarc's gbe.rs writes it
+        // the 1024x768 entry of the PROM's table, as devarc's gbe.rs writes it
         assert_eq!(reg(&g, r::vt_xymax::OFFSET), 806 << 12 | 1344);
         assert_eq!(reg(&g, r::vt_hsync::OFFSET), 1048 << 12 | 1184);
         assert_eq!(reg(&g, r::vt_vsync::OFFSET), 771 << 12 | 777);

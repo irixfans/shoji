@@ -167,6 +167,11 @@ impl Rate {
     }
 }
 
+fn scale(s: i16, v: u32) -> i16 {
+    let f = (v >> 16) as i32;
+    if f == 0 { 0 } else { ((s as i32 * (f + 1)) >> 16) as i16 }
+}
+
 fn gcd(a: u32, b: u32) -> u32 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
@@ -263,7 +268,10 @@ impl<B: Bus> Hal2<B> {
             return Err(InitError::Stuck);
         }
         self.set_rate(RATE_MAX);
-        self.set_volume(u32::MAX, u32::MAX);
+        // the registers' scale is unknown, so they stay at full and the volume is applied to the samples
+        self.io.write32(VOL_LEFT, 0xff);
+        self.io.write32(VOL_RIGHT, 0xff);
+        self.volume = (u32::MAX, u32::MAX);
         Ok(rev as u16)
     }
 
@@ -286,11 +294,9 @@ impl<B: Bus> Hal2<B> {
         true
     }
 
-    /// Output level, 32-bit a side as the wave driver interface gives it (0xffffffff is full scale), to the 8-bit volume
-    /// registers. The scale of those registers is not documented: 0 is the quiet end and 255 the loud one (unknown).
+    /// Output level, 32-bit a side as the wave driver interface gives it (0xffffffff is full scale), applied to each sample
+    /// `put` writes: (high word + 1) / 65536.
     pub fn set_volume(&mut self, left: u32, right: u32) {
-        self.io.write32(VOL_LEFT, left >> 24);
-        self.io.write32(VOL_RIGHT, right >> 24);
         self.volume = (left, right);
     }
 
@@ -315,6 +321,7 @@ impl<B: Bus> Hal2<B> {
 
     /// One stereo frame at ring frame `at`.
     pub fn put(&mut self, at: u32, left: i16, right: i16) {
+        let (left, right) = (scale(left, self.volume.0), scale(right, self.volume.1));
         let off = (at % self.ring_frames()) as usize * self.layout.frame_bytes() as usize;
         unsafe {
             match self.layout {

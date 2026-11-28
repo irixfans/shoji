@@ -41,3 +41,13 @@ Hybrid with package i (228 functions rebuilt: the 205 above and package i's 23; 
   two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
   against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594 (stock recaptured, trace sha256 0594091ebdf4e731...)
   unrebuilt       91 of the 316 executed functions are still SGI's bytes (77,008 bytes): the reset slot and 90 that make six or more calls; all 23 of package i run in this slice
+
+Hybrid with package j (263 functions rebuilt: the 228 above and package j's 35; hybrid sha256 fb3e708a..., the same again)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594 (stock recaptured, trace sha256 0594091ebdf4e731...)
+  unrebuilt       56 of the 316 executed functions are still SGI's bytes (65,864 bytes): the reset slot and 55 that make six or more calls, the biggest 7,244 bytes; all 35 of package j run in this slice
+
+Hybrid with package k and l (319 functions rebuilt, all of slice 2's: the 263 above, package k's 40 and package l's 16; hybrid sha256 fb3e708a..., the same again)
+  two captures    699,772 records, byte-identical, trace sha256 e91126ee33e795ed..., 2,986,747,745 instructions on vCPU 0 as stock
+  against stock   requests identical (663,806), console identical (16 bytes), per register 9,594 of 9,594 (stock recaptured, trace sha256 0594091ebdf4e731...)
+  unrebuilt       none: all 316 executed functions are in our source (310 of the 319 rebuilt are SGI's instruction sequences, 9 are Rust)

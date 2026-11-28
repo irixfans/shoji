@@ -3,35 +3,53 @@ name = "devarc"
 version = "0.0.0"
 edition = "2024"
 publish = false
+description = "The bring-up and diagnostics firmware for one machine: ip27 is the Origin 200 and 2000 on QEMU, ip35 the Origin 300, ip30 the Octane, ip22 the Indy on iris, o2 the O2 on QEMU"
 
 [features]
+# Exactly one machine.
+ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4"]
+# The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
+ip35 = ["dep:m48t35", "dep:mmio"]
+# With ip35: the Fuel (IP34) instead of the Origin 300: its name and platform block board kind, and its disk through the onboard ISP12160.
+fuel = ["isp12160"]
+# The ISP12160 as a boot disk, read polled by the stage (the Fuel's onboard chip, the Origin 350's IO9).
+isp12160 = ["dep:qlogic-isp"]
+# With ip35: the Origin 350 (IP53 behind a PIC, the IO9's IOC4 console and ISP12160) instead of the Origin 300.
+pic = ["isp12160", "dep:pic", "dep:ioc4"]
+# The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
+ip30 = []
+# The O2 (IP32) on QEMU, little-endian from reset.
 o2 = []
-ip27 = []
-# Indy (IP24) on iris, behind SGI's PROM and a big-endian stub; see ../chainload/ip22.
-ip22 = ["dep:chainload"]
-# The Bridge answers registers at the slot offset in natural byte order (QEMU's little-endian
-# Bridge mode), not the big-endian lanes the older Origin 200 branch keeps.
-bridge-le = []
+# The O2's ARC layer inside the PROM image (ip32/prom, option nt-arc): the PROM did the hardware set-up and serves console, disks and environment.
+o2prom = []
+# The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
+ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc"]
 # With ip22: a display controller node for the Newport the iris run has (not headless).
-newport = []
-# With o2: GBE set up as a 1024x768 8-bit display, with a display controller node and a shadow frame.
-gbe = []
-# A PCI display card (QEMU's VGA or bochs-display) in option slot 5: the loader gives it
-# memory and I/O decode, which a PROM does for the console display, and tells the HAL it is there.
-display5 = []
-# QEMU's one-node Origin 2000: the BaseIO Bridge is behind a Crossbow and its DMA and
-# interrupts must name the Hub's Crossbow widget (9), not widget 0.
+newport = ["dep:newport"]
+# With ip27 or ip35: entered from the chain loader's boot block in flash, linked in RAM, with the saved record. Not at the reset vector.
+chain = ["dep:chainload"]
+# The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
-# Log every call instead of throttling the busy ones.
-trace-all = []
-# Call the vector like a loaded program before booting.
-selftest = []
+# With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
+ramdisk = []
+# A line on the console for each firmware call.
+trace = ["arcfw/trace"]
 
 [dependencies]
+arcfw = { path = "../crates/arcfw" }
 chainload = { path = "../crates/chainload", optional = true }
-
-[lib]
-path = "src/lib.rs"
+m48t35 = { path = "../crates/m48t35", optional = true }
+mmio = { path = "../crates/mmio", default-features = false, optional = true }
+hpc3 = { path = "../crates/hpc3", optional = true }
+mc = { path = "../crates/mc", optional = true }
+wd33c93 = { path = "../crates/wd33c93", optional = true }
+newport = { path = "../crates/newport", optional = true }
+bridge = { path = "../crates/bridge", optional = true }
+hub = { path = "../crates/hub", optional = true }
+rad4 = { path = "../crates/rad4", optional = true }
+qlogic-isp = { path = "../crates/qlogic-isp", optional = true }
+pic = { path = "../crates/pic", optional = true }
+ioc4 = { path = "../crates/ioc4", optional = true }
 
 [[bin]]
 name = "devarc"
@@ -46,3 +64,5 @@ debug = false
 
 [profile.dev]
 panic = "abort"
+
+[workspace]

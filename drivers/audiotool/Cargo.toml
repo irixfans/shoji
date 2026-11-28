@@ -1,0 +1,11 @@
+[package]
+name = "audiotool-app"
+version = "0.0.0"
+edition = "2021"
+description = "audiotool.exe: a Win32 test program that drives the mixer API and, later, the wave-in API from a boot check, and writes what the API answered to D:"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+wave-mixer = { path = "../../crates/wave-mixer" }

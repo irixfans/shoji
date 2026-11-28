@@ -12,6 +12,7 @@ use core::ptr::{null_mut, read_volatile};
 pub use nt_bindings::winddi as d;
 
 use crate::glesc::{self, Format, Storage};
+use crate::glstream;
 use crate::{Chip, Glyph, Mirror, Platform, Point, Pointer, Rect};
 
 const TAG: u32 = 0x6764_6943;
@@ -68,6 +69,10 @@ pub struct Pdev<D: Driver> {
     gl: glesc::Surface,
     gl_px: *mut u32,
     gl_n: usize,
+    /// The colour map as GDI last set it and the 3-3-2 cube mapped onto it; recomputed after a palette change.
+    pal3: [[u8; 3]; 256],
+    lut: [u8; 256],
+    lut_ok: bool,
     plat: MaybeUninit<Platform<D::Chip>>,
 }
 
@@ -445,7 +450,8 @@ pub unsafe fn assert_mode<D: Driver>(dhpdev: d::DHPDEV, enable: i32) -> i32 {
 }
 
 pub unsafe fn set_palette<D: Driver>(dhpdev: d::DHPDEV, ppalo: *mut d::PALOBJ, start: u32, count: u32) -> i32 {
-    let p = &*(dhpdev as *mut Pdev<D>);
+    let p = &mut *(dhpdev as *mut Pdev<D>);
+    p.lut_ok = false;
     let mut buf = [0u8; CLUT_BYTES];
     if count > 256 {
         return 0;
@@ -542,6 +548,7 @@ pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: 
             o[25] = (*p).gl.rows;
             o[26] = (*p).gl.presents;
             o[27] = (*p).gl.w * (*p).gl.h;
+            o[28] = (*p).gl.ops;
             core::ptr::copy_nonoverlapping(o.as_ptr() as *const u8, pout as *mut u8, 128);
             1
         }
@@ -577,8 +584,57 @@ unsafe fn opengl_escape<D: Driver>(p: *mut Pdev<D>, esc: u32, cjin: u32, pin: *m
     }
     let inb = core::slice::from_raw_parts(pin as *const u8, cjin as usize);
     let sub = u32::from_le_bytes([inb[0], inb[1], inb[2], inb[3]]);
+    if sub == glesc::wire::STREAM {
+        return stream::<D>(&mut *p, &inb[glesc::wire::HEADER..]) as u32;
+    }
     let mut pool = Pool { px: &mut (*p).gl_px, n: &mut (*p).gl_n };
     (*p).gl.command(&mut pool, sub, &inb[glesc::wire::HEADER..]) as u32
+}
+
+/// Maps the 3-3-2 cube onto the colour map as it stands, if it changed since last time.
+fn refresh_lut<D: Driver>(p: &mut Pdev<D>) {
+    if p.lut_ok || p.bpp != 8 {
+        return;
+    }
+    for (i, e) in p.pal3.iter_mut().enumerate() {
+        // SAFETY: `pal` holds 256 entries once an 8-bit mode is set
+        let c = unsafe { &*p.pal.add(i) };
+        *e = [c.peRed, c.peGreen, c.peBlue];
+    }
+    p.lut = glesc::cube_lut(&p.pal3);
+    p.lut_ok = true;
+}
+
+macro_rules! screen_format {
+    ($p:expr) => {
+        if $p.bpp == 8 {
+            (Format::Palette(&$p.pal3), Some(&$p.lut))
+        } else {
+            (Format::Masks { r: $p.flred, g: $p.flgreen, b: $p.flblue, bytes: $p.bpp as usize / 8 }, None)
+        }
+    };
+}
+
+/// Draws a span stream on the screen inside the window the surface was sized to.
+unsafe fn stream<D: Driver>(p: &mut Pdev<D>, body: &[u8]) -> bool {
+    p.gl.commands += 1;
+    if !p.gl.stream || p.gl.w == 0 {
+        return false;
+    }
+    refresh_lut(p);
+    let win = Rect::new(p.gl.x, p.gl.y, p.gl.x + p.gl.w as i32, p.gl.y + p.gl.h as i32);
+    let (fmt, lut): (Format, Option<&[u8; 256]>) = screen_format!(p);
+    let plat = p.plat.assume_init_mut();
+    match glstream::run(plat, win, &glstream::Target { fmt: &fmt, lut }, body) {
+        Ok(n) => {
+            p.gl.ops += n;
+            true
+        }
+        Err(glstream::Bad(n)) => {
+            p.gl.ops += n;
+            false
+        }
+    }
 }
 
 pub unsafe fn describe_pixel_format<D: Driver>(_dhpdev: d::DHPDEV, index: i32, cj: u32, out: *mut c_void) -> i32 {
@@ -606,32 +662,26 @@ pub unsafe fn set_pixel_format<D: Driver>(pso: *mut d::SURFOBJ, index: i32, hwnd
     1
 }
 
-/// Puts the surface on the screen: converted into the mirror, then pushed like any other touched rectangle.
+/// Puts the surface on the screen: converted into the mirror, then pushed like any other touched rectangle. A surface
+/// drawn by span streams is on the screen already.
 pub unsafe fn swap_buffers<D: Driver>(pso: *mut d::SURFOBJ, _pwo: *mut c_void) -> i32 {
     let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
     let p = &mut *p;
+    if D::GL && p.gl.stream && p.gl.w != 0 {
+        p.gl.presents += 1;
+        return 1;
+    }
     if !D::GL || p.gl.w == 0 || p.gl_px.is_null() {
         return 0;
     }
+    refresh_lut(p);
+    let Some(r) = Rect::new(p.gl.x, p.gl.y, p.gl.x + p.gl.w as i32, p.gl.y + p.gl.h as i32).intersect(&p.plat.assume_init_ref().screen()) else { return 1 };
+    let (fmt, lut): (Format, Option<&[u8; 256]>) = screen_format!(p);
     let plat = p.plat.assume_init_mut();
-    let Some(r) = Rect::new(p.gl.x, p.gl.y, p.gl.x + p.gl.w as i32, p.gl.y + p.gl.h as i32).intersect(&plat.screen()) else { return 1 };
-    let mut pal = [[0u8; 3]; 256];
-    let lut;
-    let fmt = if p.bpp == 8 {
-        for (i, e) in pal.iter_mut().enumerate() {
-            let c = &*p.pal.add(i);
-            *e = [c.peRed, c.peGreen, c.peBlue];
-        }
-        lut = glesc::cube_lut(&pal);
-        Format::Palette(&pal)
-    } else {
-        lut = [0u8; 256];
-        Format::Masks { r: p.flred, g: p.flgreen, b: p.flblue, bytes: p.bpp as usize / 8 }
-    };
     let src = core::slice::from_raw_parts(p.gl_px, p.gl_n);
     for y in r.top..r.bottom {
         let row = &src[(y - p.gl.y) as usize * p.gl.w as usize + (r.left - p.gl.x) as usize..][..(r.right - r.left) as usize];
-        glesc::convert_row(row, &fmt, Some(&lut), plat.mirror.row_mut(y, r.left, r.right));
+        glesc::convert_row(row, &fmt, lut, plat.mirror.row_mut(y, r.left, r.right));
     }
     plat.touched(r);
     plat.flush();

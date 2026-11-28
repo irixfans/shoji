@@ -32,7 +32,7 @@ Every result here is a run on the `visws540` model in QEMU with the real PROM, n
 ## Sources
 
 The ARC client interface is the public ARC specification 1.2 (Library `arc/arc-specification-1.2.pdf`) and the
-measurements of what the PROM does in `visws-vixnt-loader-m0-20261127`. The FAT and ISO 9660 readers are [`crates/ntarc`](../../crates/ntarc/README.md),
+measurements of what the PROM does in `visws-vixnt-loader-m0-20261127`. The FAT and ISO 9660 readers are [`crates/arcfw`](../../crates/arcfw/README.md),
 used unchanged (`default-features = false`: no MIPS firmware entry). The PE reader is written from Microsoft's published PE/COFF
 format; the Windows images' headers, export, import and relocation tables were read as data. No Microsoft loader code, Windows
 source, Windows Research Kernel, leaked or SGI source was read. `tools/toolchain/hal-x86/` and `build-hal-x86.sh` set the pattern for linking with

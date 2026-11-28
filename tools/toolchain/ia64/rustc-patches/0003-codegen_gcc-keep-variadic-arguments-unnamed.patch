@@ -1,0 +1,18 @@
+rustc_codegen_gcc: leave a variadic call's extra arguments out of the callee's function type, so
+GCC treats them as unnamed. IA-64 passes an unnamed f64 in an integer slot and a named one in a
+floating-point register; with every argument in the type, a C callee read the wrong register.
+
+--- a/compiler/rustc_codegen_gcc/src/abi.rs
++++ b/compiler/rustc_codegen_gcc/src/abi.rs
+@@ -184,6 +184,11 @@
+         let apply_attrs = |ty: Type<'gcc>, _attrs: &ArgAttributes, _arg_index: usize| ty;
+ 
+         for (source_arg_index, arg) in self.args.iter().enumerate() {
++            // A call's variadic arguments stay out of the type: GCC must see them as unnamed, as
++            // some ABIs (IA-64: floats go in integer slots) pass them differently from named ones.
++            if self.c_variadic && source_arg_index >= self.fixed_count as usize {
++                break;
++            }
+             #[cfg(not(feature = "master"))]
+             let _ = source_arg_index;
+ 

@@ -15,7 +15,7 @@ read the chip pass it the XOR (3 for the model). Whether the hardware does this 
 
 ## Hardware
 
-The Origin 200 and 2000 (IP27) and the Origin 300 (IP35). The part sits on the IOC3 byte bus. The [origint HAL](../../origint/hal/src/rtc.rs), the [IP35 HAL](../../ip35/hal/src/rtc.rs)
+The Origin 200 and 2000 (IP27) and the Origin 300 (IP35). The part sits on the IOC3 byte bus. The [origint HAL](../../ip27/hal/src/rtc.rs), the [IP35 HAL](../../ip35/hal/src/rtc.rs)
 and the ARC stage front-ends read it through this crate.
 
 ## Sources

@@ -11,7 +11,7 @@
   "llvm-target": "mipsel-unknown-none",
   "max-atomic-width": 32,
   "metadata": {
-    "description": "development-only ARC loader: little-endian MIPS III, o32",
+    "description": "devarc, the bring-up firmware: little-endian MIPS III, o32",
     "host_tools": false,
     "std": false,
     "tier": 3

@@ -1,0 +1,302 @@
+//! The span stream: the CPU rasteriser's finished pixels as the rectangles and pixel runs a board draws, for a head whose
+//! board can draw into the screen but cannot be read back (Newport). Transform, lighting, depth and texturing stay on the
+//! CPU, as they did on the board's own OpenGL; the board only paints what the CPU decided.
+//!
+//! A fragment only widens its row's dirty extent; the pixels are read from the colour buffer when the stream is flushed, so
+//! a pixel drawn over is sent once, in its final colour, and recording is a min and a max per fragment.
+//!
+//! Wire form, little-endian words, coordinates window-relative with the origin at the top left:
+//! `FILL`: `[1, x | y << 16, w | h << 16, rgba]`; `RUN`: `[2 | n << 8, x | y << 16, rgba * n]`.
+//! A pixel is the colour buffer's word (red in the low byte). The display driver clips every op to the window, so a bad
+//! stream cannot draw elsewhere.
+use alloc::vec::Vec;
+
+pub const FILL: u32 = 1;
+pub const RUN: u32 = 2;
+/// A flat stretch shorter than this stays inside the pixel run: a fill costs more stores than a few pixels do.
+const MIN_FLAT: usize = 8;
+/// A row with nothing written: `lo` above `hi`.
+const CLEAN: [i32; 2] = [i32::MAX, i32::MIN];
+
+/// What the stream held, for the ICD's counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamStats {
+    pub fills: u32,
+    pub runs: u32,
+    pub run_pixels: u32,
+}
+
+/// A rectangle waiting to grow by one more row of the same extent and colour: screen rows `y0..y1`.
+#[derive(Clone, Copy)]
+struct Rect {
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+    rgba: u32,
+}
+
+pub struct SpanStream {
+    h: i32,
+    out: Vec<u32>,
+    /// Per GL row, the columns `[lo, hi)` written since the last flush.
+    dirty: Vec<[i32; 2]>,
+    rect: Option<Rect>,
+    pub stats: StreamStats,
+}
+
+impl SpanStream {
+    pub fn new(h: u32) -> Self {
+        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default() }
+    }
+
+    pub fn set_height(&mut self, h: u32) {
+        self.reset();
+        self.h = h as i32;
+        self.dirty = alloc::vec![CLEAN; h as usize];
+    }
+
+    /// Drops everything not yet taken.
+    pub fn reset(&mut self) {
+        self.out.clear();
+        self.dirty.fill(CLEAN);
+        self.rect = None;
+    }
+
+    /// One fragment written at window pixel (x, y), row 0 at the bottom as in GL; `y` lies inside the window.
+    #[inline]
+    pub fn pixel(&mut self, x: i32, y: i32) {
+        let d = &mut self.dirty[y as usize];
+        d[0] = d[0].min(x);
+        d[1] = d[1].max(x + 1);
+    }
+
+    /// A rectangle of one colour, GL rows `y0..y1` (a clear). The caller flushed first and clears the colour buffer after.
+    pub fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, rgba: u32) {
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        self.end_rect();
+        self.put_fill(Rect { x0, x1, y0: self.h - y1, y1: self.h - y0, rgba });
+    }
+
+    /// Turns what was written since the last flush into ops, from the pixels now in `color` (`w` words a row, GL row 0 first).
+    pub fn flush(&mut self, color: &[u32], w: usize) {
+        for sy in 0..self.h {
+            let y = (self.h - 1 - sy) as usize;
+            let [lo, hi] = self.dirty[y];
+            if lo >= hi {
+                continue;
+            }
+            self.dirty[y] = CLEAN;
+            let row = &color[y * w + lo as usize..y * w + hi as usize];
+            self.scan_row(lo, sy, row);
+        }
+        self.end_rect();
+    }
+
+    pub fn len(&self) -> usize {
+        self.out.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.out.is_empty()
+    }
+
+    /// The first ops that fit in `max` words (at least one op), removed from the stream.
+    pub fn take(&mut self, max: usize) -> Vec<u32> {
+        let mut n = 0;
+        while n < self.out.len() {
+            let w = op_len(self.out[n]);
+            if n > 0 && n + w > max {
+                break;
+            }
+            n += w;
+        }
+        let rest = self.out.split_off(n);
+        core::mem::replace(&mut self.out, rest)
+    }
+
+    /// One screen row's touched pixels `px`, the first at column `x0`: long flat stretches become rectangles, the rest runs.
+    fn scan_row(&mut self, x0: i32, y: i32, px: &[u32]) {
+        let (mut i, mut lit) = (0, 0);
+        while i < px.len() {
+            let mut j = i + 1;
+            while j < px.len() && px[j] == px[i] {
+                j += 1;
+            }
+            if j - i >= MIN_FLAT {
+                self.put_run(x0 + lit as i32, y, &px[lit..i]);
+                self.span(x0 + i as i32, x0 + j as i32, y, px[i]);
+                lit = j;
+            }
+            i = j;
+        }
+        self.put_run(x0 + lit as i32, y, &px[lit..]);
+    }
+
+    /// A flat stretch of a row: joins the waiting rectangle when it sits directly above or below it with the same extent.
+    fn span(&mut self, x0: i32, x1: i32, y: i32, rgba: u32) {
+        if let Some(r) = &mut self.rect {
+            if r.x0 == x0 && r.x1 == x1 && r.rgba == rgba {
+                if y == r.y1 {
+                    r.y1 += 1;
+                    return;
+                }
+                if y == r.y0 - 1 {
+                    r.y0 -= 1;
+                    return;
+                }
+            }
+        }
+        self.end_rect();
+        self.rect = Some(Rect { x0, x1, y0: y, y1: y + 1, rgba });
+    }
+
+    fn end_rect(&mut self) {
+        if let Some(r) = self.rect.take() {
+            self.put_fill(r);
+        }
+    }
+
+    fn put_fill(&mut self, r: Rect) {
+        let (w, h) = (r.x1 - r.x0, r.y1 - r.y0);
+        self.out.extend_from_slice(&[FILL, pack(r.x0, r.y0), pack(w, h), r.rgba]);
+        self.stats.fills += 1;
+    }
+
+    /// A run of pixels. A waiting rectangle goes first so the ops stay in drawing order.
+    fn put_run(&mut self, x: i32, y: i32, px: &[u32]) {
+        if px.is_empty() {
+            return;
+        }
+        self.end_rect();
+        for (k, part) in px.chunks(0xff_ffff).enumerate() {
+            self.out.push(RUN | (part.len() as u32) << 8);
+            self.out.push(pack(x + (k * 0xff_ffff) as i32, y));
+            self.out.extend_from_slice(part);
+        }
+        self.stats.runs += 1;
+        self.stats.run_pixels += px.len() as u32;
+    }
+}
+
+fn pack(a: i32, b: i32) -> u32 {
+    (a as u32 & 0xffff) | (b as u32) << 16
+}
+
+/// Words in the op whose first word is `head`; a word that is no op counts as one so a walk always ends.
+pub fn op_len(head: u32) -> usize {
+    match head & 0xff {
+        FILL => 4,
+        RUN => 2 + (head >> 8) as usize,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::vec;
+
+    fn ops(w: &[u32]) -> Vec<Vec<u32>> {
+        let (mut v, mut i) = (Vec::new(), 0);
+        while i < w.len() {
+            let n = op_len(w[i]);
+            v.push(w[i..i + n].to_vec());
+            i += n;
+        }
+        v
+    }
+
+    /// A colour buffer `w` by `h` and a stream over it: `put` writes a pixel and records it, as a fragment does.
+    struct Frame {
+        s: SpanStream,
+        color: Vec<u32>,
+        w: usize,
+    }
+
+    impl Frame {
+        fn new(w: usize, h: usize) -> Self {
+            Frame { s: SpanStream::new(h as u32), color: vec![0; w * h], w }
+        }
+        fn put(&mut self, x: i32, y: i32, p: u32) {
+            self.color[y as usize * self.w + x as usize] = p;
+            self.s.pixel(x, y);
+        }
+        fn flush(&mut self) {
+            self.s.flush(&self.color, self.w);
+        }
+    }
+
+    #[test]
+    fn rows_of_one_flat_colour_and_extent_become_one_fill_whichever_way_they_stack() {
+        let mut f = Frame::new(32, 10);
+        // GL rows 2, 3, 4 are screen rows 7, 6, 5
+        for y in [2, 3, 4] {
+            for x in 5..20 {
+                f.put(x, y, 0xff00_00ff);
+            }
+        }
+        f.flush();
+        assert_eq!(ops(&f.s.take(1000)), [[FILL, 5 | 5 << 16, 15 | 3 << 16, 0xff00_00ff]]);
+        assert_eq!((f.s.stats.fills, f.s.stats.runs), (1, 0));
+    }
+
+    #[test]
+    fn a_row_that_changes_is_a_pixel_run_with_its_long_flat_stretches_cut_out() {
+        let mut f = Frame::new(120, 4);
+        let row: Vec<u32> = (0..3).map(|i| 10 + i).chain([7; 9]).chain((0..2).map(|i| 50 + i)).collect();
+        for (i, &p) in row.iter().enumerate() {
+            f.put(100 + i as i32, 0, p);
+        }
+        f.flush();
+        let o = ops(&f.s.take(1000));
+        assert_eq!(o.len(), 3);
+        // screen row 3: the first three pixels, then the flat nine, then the last two; the rectangle goes out before the run after it
+        assert_eq!(o[0], [RUN | 3 << 8, 100 | 3 << 16, 10, 11, 12]);
+        assert_eq!(o[1], [FILL, 103 | 3 << 16, 9 | 1 << 16, 7]);
+        assert_eq!(o[2], [RUN | 2 << 8, 112 | 3 << 16, 50, 51]);
+    }
+
+    #[test]
+    fn a_short_flat_stretch_stays_in_the_run_and_a_pixel_drawn_over_goes_out_once_in_its_last_colour() {
+        let mut f = Frame::new(16, 2);
+        for (x, p) in [(0, 1), (1, 1), (2, 1), (3, 2)] {
+            f.put(x, 1, p);
+        }
+        f.put(1, 1, 9);
+        f.flush();
+        assert_eq!(ops(&f.s.take(100)), [vec![RUN | 4 << 8, 0, 1, 9, 1, 2]]);
+        // a second flush has nothing new to say
+        f.flush();
+        assert!(f.s.is_empty());
+    }
+
+    #[test]
+    fn a_clear_goes_out_after_what_came_before_it_and_before_what_follows() {
+        let mut f = Frame::new(8, 8);
+        f.put(1, 0, 5);
+        // the clear: what was drawn is flushed from the buffer as it stands, then the buffer is cleared and the fill recorded
+        f.flush();
+        f.color.fill(0xff10_2030);
+        f.s.fill(0, 0, 8, 8, 0xff10_2030);
+        f.put(2, 3, 7);
+        f.flush();
+        let o = ops(&f.s.take(100));
+        assert_eq!(o, [vec![RUN | 1 << 8, 1 | 7 << 16, 5], vec![FILL, 0, 8 | 8 << 16, 0xff10_2030], vec![RUN | 1 << 8, 2 | 4 << 16, 7]]);
+    }
+
+    #[test]
+    fn take_cuts_at_op_boundaries_and_always_makes_progress() {
+        let mut s = SpanStream::new(2);
+        s.fill(0, 0, 1, 1, 1);
+        s.fill(2, 0, 3, 1, 2);
+        s.fill(4, 0, 5, 1, 3);
+        assert_eq!(s.take(7).len(), 4);
+        assert_eq!(s.len(), 8);
+        assert_eq!(s.take(1).len(), 4);
+        assert_eq!(s.take(100).len(), 4);
+        assert!(s.is_empty());
+    }
+}

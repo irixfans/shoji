@@ -22,6 +22,23 @@ pub mod cpuctrl0 {
     pub const WR_ST: u32 = 1 << 16;
     /// Same effect as cycling power.
     pub const SIN: u32 = 1 << 9;
+    /// Warm reset of the CPU alone.
+    pub const WRST: u32 = 1 << 19;
+    /// The little-endian register view (MC specification 5.1; NetBSD `IMC_CPUCTRL0_LITTLE`).
+    pub const LITTLE: u32 = 1 << 18;
+    /// Bits that start a reset when written as one.
+    pub const REQUESTS: u32 = SIN | WR_ST | WRST;
+}
+
+/// CPUCTRL0 as read, ready to write back with LITTLE set and no reset requested. `WR_ST` leaves
+/// LITTLE as the stock flip's whole-register store left it, so a little-endian stage sets it itself.
+pub const fn with_little(cpuctrl0: u32) -> u32 {
+    cpuctrl0 & !cpuctrl0::REQUESTS | cpuctrl0::LITTLE
+}
+
+pub fn set_little<H: Io>(h: &mut H) {
+    let v = read(h, CPUCTRL0);
+    write(h, CPUCTRL0, with_little(v));
 }
 
 /// The even word of the register at `off` (a multiple of 8).

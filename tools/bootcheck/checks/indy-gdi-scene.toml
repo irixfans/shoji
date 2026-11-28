@@ -11,6 +11,10 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '1 System Processor \['
 
+# the driver's start-up note, which the program prints with the counters: the board revision and the planes the revision register gives (0 where it does not)
+[[marker]]
+re = 'gdi pointer shapes=\d+ moves=\d+ declined=\d+ board_rev=\d+ planes=\d+'
+
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"

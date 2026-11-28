@@ -12,3 +12,4 @@ ioc3 = { path = "../../crates/ioc3" }
 mmio = { path = "../../crates/mmio", default-features = false }
 nt-mem = { path = "../../crates/nt-mem" }
 ntglue = { path = "../ntglue" }
+serialport = { path = "../serialport" }

@@ -10,12 +10,13 @@ use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, null_mut};
 
 use crime::nt_io::Window;
-use mace_audio::{Audio, Block, Bus, Format, InitError, Player, SHARED_ALIGN, SHARED_BYTES, WINDOW};
+use mace_audio::{Audio, Block, Bus, Format, InitError, Player, Recorder, SHARED_ALIGN, SHARED_BYTES, WINDOW};
 use mmio::Io;
 use ntglue::*;
 
 const NAME: &str = "maceaud";
 
+const FILE_DEVICE_WAVE_IN: u32 = 0x25;
 const FILE_DEVICE_WAVE_OUT: u32 = 0x26;
 const STATUS_DEVICE_BUSY: NtStatus = 0x8000_0011u32 as i32;
 const STATUS_NOT_SUPPORTED: NtStatus = 0xc000_00bbu32 as i32;
@@ -47,11 +48,14 @@ const GET_VOLUME: u32 = ctl(8, READ);
 
 const WAVE_DD_STOP: u32 = 1;
 const WAVE_DD_PLAY: u32 = 2;
+const WAVE_DD_RECORD: u32 = 3;
 const WAVE_DD_RESET: u32 = 4;
 const WAVE_DD_IDLE: u32 = 0;
 const WAVE_DD_STOPPED: u32 = 1;
 const WAVE_DD_PLAYING: u32 = 2;
 
+/// A packed `WAVEINCAPSW`: the same without the support word.
+const IN_CAPS_LEN: usize = 78;
 /// A packed `WAVEOUTCAPSW`: ids, version, 32 characters of name, formats, channels, support.
 const CAPS_LEN: usize = 82;
 const CAPS_NAME: &str = "SGI O2 Audio (MACE, AD1843)";
@@ -91,13 +95,20 @@ struct Globals {
     magic: u32,
     dpc: Dpc,
     interrupt: *mut c_void,
+    /// The capture channel's interrupt, which only queues the same DPC.
+    rec_interrupt: *mut c_void,
     /// The file object that opened the device for playing.
     owner: *mut c_void,
+    /// The wave-in device object, and the file object that set its format (the one recording).
+    in_dev: *mut c_void,
+    in_owner: *mut c_void,
 }
 
-static mut G: Globals = Globals { magic: 0x4155_4431, dpc: Dpc([0; 32]), interrupt: null_mut(), owner: null_mut() };
+static mut G: Globals = Globals { magic: 0x4155_4431, dpc: Dpc([0; 32]), interrupt: null_mut(), rec_interrupt: null_mut(), owner: null_mut(), in_dev: null_mut(), in_owner: null_mut() };
 #[link_section = ".data"]
 static mut PLAYER: MaybeUninit<Player<Win>> = MaybeUninit::zeroed();
+#[link_section = ".data"]
+static mut RECORDER: MaybeUninit<Recorder> = MaybeUninit::zeroed();
 
 fn g() -> &'static mut Globals {
     unsafe { &mut *addr_of_mut!(G) }
@@ -105,6 +116,10 @@ fn g() -> &'static mut Globals {
 
 fn player() -> &'static mut Player<Win> {
     unsafe { (*addr_of_mut!(PLAYER)).assume_init_mut() }
+}
+
+fn recorder() -> &'static mut Recorder {
+    unsafe { (*addr_of_mut!(RECORDER)).assume_init_mut() }
 }
 
 #[repr(C)]
@@ -157,7 +172,7 @@ unsafe fn locked<F: FnOnce(&mut Player<Win>) -> R, R>(f: F) -> R {
         if let Some(f) = c.f.take() {
             let pl = player();
             c.r = Some(f(pl));
-            if pl.has_done() {
+            if pl.has_done() || recorder().has_done() {
                 KeInsertQueueDpc(g().dpc.0.as_mut_ptr().cast(), null_mut(), null_mut());
             }
         }
@@ -183,6 +198,24 @@ unsafe fn complete_done() {
     }
 }
 
+/// Completes every buffer the recorder has filled.
+unsafe fn complete_recorded() {
+    while let Some(d) = locked(|_| recorder().take_done()) {
+        finish(d.tag as *mut c_void, SUCCESS, d.bytes, IO_SOUND_INCREMENT);
+    }
+}
+
+/// The capture ring's half-full condition follows the ring level too: off until the DPC has emptied it.
+unsafe extern "C" fn isr_rec(_int: *mut c_void, _ctx: *mut c_void) -> u8 {
+    let pl = player();
+    if !pl.audio.rec_isr_pending() {
+        return 0;
+    }
+    pl.audio.rec_disarm();
+    KeInsertQueueDpc(g().dpc.0.as_mut_ptr().cast(), null_mut(), null_mut());
+    1
+}
+
 unsafe extern "C" fn isr(_int: *mut c_void, _ctx: *mut c_void) -> u8 {
     let pl = player();
     if !pl.audio.isr_pending() {
@@ -201,7 +234,14 @@ unsafe extern "C" fn dpc(_d: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b
     } else {
         locked(|pl| pl.pump());
     }
+    if locked(|pl| pl.audio.rec_faulted()) {
+        say(NAME, "memory error on the capture channel, stream reset");
+        locked(|pl| recorder().reset(&mut pl.audio));
+    } else {
+        locked(|pl| recorder().pump(&mut pl.audio));
+    }
     complete_done();
+    complete_recorded();
 }
 
 unsafe fn stack(irp: *mut c_void) -> *mut u8 {
@@ -212,7 +252,11 @@ unsafe fn sysbuf(irp: *mut c_void) -> *mut u8 {
     *(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*mut u8>()
 }
 
-unsafe extern "C" fn dispatch_create(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "C" fn dispatch_create(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    if dev == g().in_dev {
+        // the recording is claimed by the file that sets the format: mmdrv opens this device read-only for every question too
+        return finish(irp, SUCCESS, 0, 0);
+    }
     let sp = stack(irp);
     let ctx = *sp.add(SL_SECURITY_CONTEXT).cast::<*const u8>();
     let want = *ctx.add(SC_DESIRED_ACCESS).cast::<u32>();
@@ -228,8 +272,16 @@ unsafe extern "C" fn dispatch_create(_dev: *mut c_void, irp: *mut c_void) -> NtS
     finish(irp, SUCCESS, 0, 0)
 }
 
-unsafe extern "C" fn dispatch_cleanup(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let fo = *stack(irp).add(SL_FILE_OBJECT).cast::<*mut c_void>();
+    if dev == g().in_dev {
+        if fo == g().in_owner {
+            locked(|pl| recorder().reset(&mut pl.audio));
+            complete_recorded();
+            g().in_owner = null_mut();
+        }
+        return finish(irp, SUCCESS, 0, 0);
+    }
     if fo == g().owner {
         locked(|pl| pl.reset());
         complete_done();
@@ -264,6 +316,28 @@ unsafe extern "C" fn dispatch_write(_dev: *mut c_void, irp: *mut c_void) -> NtSt
     STATUS_PENDING
 }
 
+unsafe extern "C" fn dispatch_read(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    let sp = stack(irp);
+    let len = *sp.add(SL_LENGTH).cast::<u32>();
+    let data = sysbuf(irp);
+    *sp.add(SL_CONTROL) |= SL_PENDING_RETURNED;
+    let tag = irp as usize;
+    let ok = locked(|pl| {
+        let rec = recorder();
+        let ok = rec.submit(tag, data, len);
+        if ok {
+            rec.pump(&mut pl.audio);
+        }
+        ok
+    });
+    if !ok {
+        *sp.add(SL_CONTROL) &= !SL_PENDING_RETURNED;
+        let st = if len % recorder().format().align() != 0 || len == 0 { INVALID_PARAMETER } else { STATUS_INSUFFICIENT_RESOURCES };
+        return finish(irp, st, 0, 0);
+    }
+    STATUS_PENDING
+}
+
 /// A `PCMWAVEFORMAT` (or the front of a `WAVEFORMATEX`): tag, channels, rate, bytes a second, block align, bits.
 unsafe fn parse_format(p: *const u8, len: u32) -> Option<Format> {
     if len < 16 {
@@ -282,7 +356,73 @@ unsafe fn put(irp: *mut c_void, out_len: u32, bytes: &[u8]) -> NtStatus {
     finish(irp, SUCCESS, n as u32, 0)
 }
 
-unsafe extern "C" fn dispatch_control(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+/// The control codes of the wave-in device: format, capabilities, record, stop and reset, and the position.
+unsafe fn control_in(irp: *mut c_void) -> NtStatus {
+    let sp = stack(irp);
+    let out_len = *sp.add(SL_LENGTH).cast::<u32>();
+    let in_len = *sp.add(SL_IN_LEN).cast::<u32>();
+    let code = *sp.add(SL_CODE).cast::<u32>();
+    let fo = *sp.add(SL_FILE_OBJECT).cast::<*mut c_void>();
+    let buf = sysbuf(irp);
+    let word = || if in_len >= 4 { Some(*buf.cast::<u32>()) } else { None };
+    match code {
+        QUERY_FORMAT => match parse_format(buf, in_len) {
+            Some(_) => finish(irp, SUCCESS, 0, 0),
+            None => finish(irp, STATUS_NOT_SUPPORTED, 0, 0),
+        },
+        SET_FORMAT => {
+            let Some(f) = parse_format(buf, in_len) else { return finish(irp, STATUS_NOT_SUPPORTED, 0, 0) };
+            if !g().in_owner.is_null() && g().in_owner != fo {
+                return finish(irp, STATUS_DEVICE_BUSY, 0, 0);
+            }
+            if !locked(|pl| recorder().set_format(&mut pl.audio, f)) {
+                return finish(irp, STATUS_DEVICE_BUSY, 0, 0);
+            }
+            g().in_owner = fo;
+            finish(irp, SUCCESS, 0, 0)
+        }
+        GET_CAPABILITIES => {
+            let mut c = [0u8; IN_CAPS_LEN];
+            c[4..8].copy_from_slice(&0x0100u32.to_le_bytes());
+            for (i, b) in CAPS_NAME.bytes().take(31).enumerate() {
+                c[8 + 2 * i] = b;
+            }
+            c[72..76].copy_from_slice(&CAPS_FORMATS.to_le_bytes());
+            c[76..78].copy_from_slice(&2u16.to_le_bytes());
+            put(irp, out_len, &c)
+        }
+        SET_STATE => match word() {
+            Some(WAVE_DD_RECORD) => {
+                locked(|pl| recorder().start(&mut pl.audio));
+                finish(irp, SUCCESS, 0, 0)
+            }
+            Some(WAVE_DD_STOP) => {
+                locked(|pl| recorder().stop(&mut pl.audio));
+                complete_recorded();
+                finish(irp, SUCCESS, 0, 0)
+            }
+            Some(WAVE_DD_RESET) => {
+                locked(|pl| recorder().reset(&mut pl.audio));
+                complete_recorded();
+                finish(irp, SUCCESS, 0, 0)
+            }
+            _ => finish(irp, INVALID_DEVICE_REQUEST, 0, 0),
+        },
+        GET_POSITION => {
+            let (bytes, align) = locked(|_| (recorder().bytes(), recorder().format().align()));
+            let mut b = [0u8; 8];
+            b[..4].copy_from_slice(&((bytes / align as u64) as u32).to_le_bytes());
+            b[4..].copy_from_slice(&(bytes as u32).to_le_bytes());
+            put(irp, out_len, &b)
+        }
+        _ => finish(irp, INVALID_DEVICE_REQUEST, 0, 0),
+    }
+}
+
+unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    if dev == g().in_dev {
+        return control_in(irp);
+    }
     let sp = stack(irp);
     let out_len = *sp.add(SL_LENGTH).cast::<u32>();
     let in_len = *sp.add(SL_IN_LEN).cast::<u32>();
@@ -427,6 +567,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
         }
     }
     (*addr_of_mut!(PLAYER)).write(Player::new(audio));
+    (*addr_of_mut!(RECORDER)).write(Recorder::new(Format { channels: 2, bits: 16, rate: mace_audio::RATE_MAX }));
 
     // the playback 1 threshold is MACE ISA bit 4, bus level 32 + 4 for the HAL
     let (mut irql, mut affinity) = (0u8, 0u32);
@@ -440,6 +581,19 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     let st = IoConnectInterrupt(&mut g().interrupt, isr, null_mut(), null_mut(), vector, irql, irql, 0, 0, affinity, 0);
     if st != SUCCESS {
         say_hex(NAME, "cannot connect the interrupt, status ", Some(st as u32));
+        return st;
+    }
+
+    // the capture threshold is MACE ISA bit 2, bus level 32 + 2
+    let (mut rirql, mut raffinity) = (0u8, 0u32);
+    let rvector = HalGetInterruptVector(0, 0, 0, 32 + 2, &mut rirql, &mut raffinity);
+    if rvector == 0 {
+        say(NAME, "no interrupt vector for the capture channel");
+        return UNSUCCESSFUL;
+    }
+    let st = IoConnectInterrupt(&mut g().rec_interrupt, isr_rec, null_mut(), null_mut(), rvector, rirql, rirql, 0, 0, raffinity, 0);
+    if st != SUCCESS {
+        say_hex(NAME, "cannot connect the capture interrupt, status ", Some(st as u32));
         return st;
     }
 
@@ -462,11 +616,32 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
     *p.add(DEV_FLAGS).cast::<u32>() &= !DO_DEVICE_INITIALIZING;
 
+    let mut iu = UnicodeString { length: 0, max: 0, buffer: null_mut() };
+    RtlInitUnicodeString(&mut iu, wstr!("\\Device\\WaveIn0"));
+    let mut idev: *mut c_void = null_mut();
+    let st = IoCreateDevice(driver, 0, &iu, FILE_DEVICE_WAVE_IN, 0, 0, &mut idev);
+    if st != SUCCESS {
+        say_hex(NAME, "cannot create the wave-in device, status ", Some(st as u32));
+        return st;
+    }
+    let mut ilink = UnicodeString { length: 0, max: 0, buffer: null_mut() };
+    RtlInitUnicodeString(&mut ilink, wstr!("\\DosDevices\\WaveIn0"));
+    let st = IoCreateSymbolicLink(&ilink, &iu);
+    if st != SUCCESS {
+        say_hex(NAME, "cannot create the wave-in symbolic link, status ", Some(st as u32));
+        return st;
+    }
+    let ip = idev as *mut u8;
+    *ip.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
+    *ip.add(DEV_FLAGS).cast::<u32>() &= !DO_DEVICE_INITIALIZING;
+    g().in_dev = idev;
+
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_create as *const () as usize;
     *mf.add(IRP_MJ_CLOSE) = dispatch_close as *const () as usize;
     *mf.add(IRP_MJ_CLEANUP) = dispatch_cleanup as *const () as usize;
     *mf.add(IRP_MJ_WRITE) = dispatch_write as *const () as usize;
+    *mf.add(IRP_MJ_READ) = dispatch_read as *const () as usize;
     *mf.add(IRP_MJ_DEVICE_CONTROL) = dispatch_control as *const () as usize;
     say(NAME, "ready");
     SUCCESS

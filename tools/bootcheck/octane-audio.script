@@ -1,0 +1,39 @@
+# Steps for the octane-audio check (see serialtest seq): log on, dismiss the first-run dialogs, and play the signal on D: from the Run box
+# with mplay32, set the volume with audiotool and play it again; the host side records QEMU's audio output. The tail is long because a loaded host plays slowly.
+5@begin-logon key ctrl-alt-delete
+5@logon-dialog shot logon-dialog
+2 key ret
+5@desktop shot desktop
+10 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+10 key ctrl-esc
+8 key r
+10 type mplay32 /play /close d:\tone.wav
+5 key ret
+100 shot done
+# the master volume, set through the mixer API (sgimix.dll), then the signal again; the capture's second pass must play at that volume
+10 key ctrl-esc
+8 key r
+10 type d:\audiotool.exe mix 49152 24576
+5 key ret
+30 key ctrl-esc
+8 key r
+10 type mplay32 /play /close d:\tone.wav
+5 key ret
+100 shot done-volume
+# and the volume control itself
+10 key ctrl-esc
+8 key r
+10 type sndvol32
+5 key ret
+40 shot sndvol
+# wave in: record the emulator's input signal from the Run box
+10 key ctrl-esc
+8 key r
+10 type d:\audiotool.exe rec 44100
+5 key ret
+150 shot rec-done
