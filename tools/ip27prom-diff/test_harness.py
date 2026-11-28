@@ -197,6 +197,34 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((out.status, out.detail), ("diverge", ["instructions retired: 4 stock, 3 rebuilt"]))
 
 
+@unittest.skipIf(H is None, "needs unicorn")
+class Io6Profile(unittest.TestCase):
+    """The base I/O PROM's image is a program in RAM at 0xc000000011c00000: loads read it, stores change it and are RAM stores."""
+
+    def setUp(self):
+        H.use_profile("io6")
+        self.addCleanup(H.use_profile, "ip27")
+
+    def alias(self, rt, off):
+        return [lui(rt, 0xC000), DSLL32(rt, rt, 0), lui(9, 0x11C0), OR(rt, rt, 9), i_(0x0D, rt, rt, off)]
+
+    def test_a_store_into_the_image_is_logged_as_ram_and_read_back(self):
+        w = self.alias(8, 0x800) + [LD(8, 10, 0), li(11, 0x55), SD(8, 11, 0), LD(8, 12, 0), ADDU(2, 10, 12), JR_RA, NOP]
+        img = bytearray(image((0, w)))
+        img[0x800:0x808] = struct.pack(">Q", 0x100)
+        t = H.run_one(bytes(img), H.Scenario("t", 0), {0: "fn_0"})
+        self.assertEqual((t.events, t.ret, t.error), ([("W", 0xC000000011C00800, 8, 0x55)], 0x155, None))
+
+    def test_a_call_inside_the_image_keeps_the_address_bits_the_jump_takes_from_its_own(self):
+        w = [DADDIU(29, 29, -16), SD(29, 31, 0), JAL(0x100), NOP, LD(29, 31, 0), JR_RA, DADDIU(29, 29, 16)]
+        img = image((0, w), (0x100, [li(2, 9), JR_RA, NOP]))
+        t = H.run_one(img, H.Scenario("t", 0, stubs={0x100: H.Stub(ret=7, args=0, name="callee")}), {0: "fn_0", 0x100: "callee"})
+        self.assertEqual((t.events, t.ret, t.error), ([("CALL", "callee")], 7, None))
+
+    def test_the_image_ends_where_the_profile_says(self):
+        self.assertEqual((hex(H.KSEG1), hex(H.FLASH_PA), H.FLASH, H.IMAGE_RAM), ("0xffffffffa1c00000", "0x1c00000", 0x400000, True))
+
+
 class PayloadTests(unittest.TestCase):
     """The scenarios against the user's payload and the rebuilt ELF."""
 

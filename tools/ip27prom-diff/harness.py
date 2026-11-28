@@ -22,6 +22,8 @@ M64 = (1 << 64) - 1
 FLASH = 0x100000
 PROFILE = "ip27"
 KSEG1 = 0xFFFFFFFFBFC00000
+FLASH_PA = 0x1FC00000                 # where the image sits in the physical map the run maps
+IMAGE_RAM = False                     # the image is a program loaded to RAM (the base I/O PROM): it is written, not read-only
 # Every address spelling of the flash the PROM uses; data loads from any of them read the payload.
 FLASH_ALIASES = (KSEG1, 0xFFFFFFFF9FC00000, 0xC00000001FC00000, 0x900000001FC00000, 0x980000001FC00000)
 SENTINEL = KSEG1 + FLASH - 0x10
@@ -56,11 +58,18 @@ class HarnessError(Exception):
 
 def use_profile(name):
     """Pick the PROM the harness runs: ip27 or ip30 (a 1 MiB flash), ip35 (the 4 MiB boot window, which holds
-    the 1.4 MB IP35 payload) or ip24 (the Indy and Indigo2's 512 KiB, 32-bit code). tools/pack/overlay.py takes
-    the same name."""
-    global PROFILE, FLASH, SENTINEL
+    the 1.4 MB IP35 payload), ip24 (the Indy and Indigo2's 512 KiB, 32-bit code) or io6 (the base I/O monitor, a program
+    in RAM). tools/pack/overlay.py takes the same name."""
+    global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM
     PROFILE = name
-    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000}[name]
+    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000, "io6": 0x400000}[name]
+    FLASH_PA, KSEG1, IMAGE_RAM = 0x1FC00000, 0xFFFFFFFFBFC00000, False
+    FLASH_ALIASES = (KSEG1, 0xFFFFFFFF9FC00000, 0xC00000001FC00000, 0x900000001FC00000, 0x980000001FC00000)
+    if name == "io6":
+        # The monitor runs at 0xc000000011c00000, physical 0x1c00000. Unicorn cannot fetch from that mapped address, so the
+        # code runs at the same physical address through KSEG1, which keeps the low 28 bits a `jal` takes from its own address.
+        FLASH_PA, KSEG1, IMAGE_RAM = 0x01C00000, 0xFFFFFFFFA1C00000, True
+        FLASH_ALIASES = (KSEG1, 0xFFFFFFFF81C00000, 0xC000000011C00000, 0x9000000001C00000, 0x9800000001C00000)
     SENTINEL = KSEG1 + FLASH - 0x10
 
 
@@ -154,15 +163,15 @@ class Model:
         return out
 
     def is_ram(self, ea):
-        return any(lo <= ea < hi for lo, hi in self.windows)
+        return any(lo <= ea < hi for lo, hi in self.windows) or IMAGE_RAM and flash_offset(ea) is not None
 
     def read(self, ea, n):
         out = bytearray()
         for i in range(n):
             a = ea + i
             off = flash_offset(a)
-            if off is not None:
-                out.append(self.flash[off] if off < len(self.flash) else 0xFF)
+            if off is not None and not (IMAGE_RAM and (a >> 12) in self.pages):
+                out.append(self.flash[off] if off < len(self.flash) else 0 if IMAGE_RAM else 0xFF)
             else:
                 out.append(self.page(a >> 12)[a & 0xFFF])
         return bytes(out)
@@ -207,13 +216,13 @@ class Machine:
         self.nullify = False
         mu = self.mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | UC_MODE_BIG_ENDIAN)
         mu.ctl_set_cpu_model(mc.UC_CPU_MIPS64_VR5432)       # MIPS IV: the PROM uses movz, movn and the R10000's FP moves
-        mu.mem_map(0x1FC00000, FLASH)
+        mu.mem_map(FLASH_PA, FLASH)
         mu.mem_map(SCRATCH_PHYS, 0x1000)
-        mu.mem_write(0x1FC00000, bytes(image) + bytes(FLASH - len(image)))
+        mu.mem_write(FLASH_PA, bytes(image) + bytes(FLASH - len(image)))
         for off, st in stubs.items():
             if off + 4 == scn.function or off + 4 in scn.real:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
                 continue
-            mu.mem_write(0x1FC00000 + off, struct.pack(">II", 0x03E00008, 0))     # jr ra; nop
+            mu.mem_write(FLASH_PA + off, struct.pack(">II", 0x03E00008, 0))     # jr ra; nop
         # KX for the 64-bit address forms, CU1 and FR for the PROM's use of $f0 as scratch.
         mu.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x20000000 | (1 << 26) | 0x80)
         mu.hook_add(UC_HOOK_CODE, self._hook)

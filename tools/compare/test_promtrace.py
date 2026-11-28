@@ -362,6 +362,48 @@ def store_word(op, base, rt=2, imm=16):
     return op << 26 | base << 21 | rt << 16 | imm
 
 
+class Cut(unittest.TestCase):
+    def test_a_trace_ends_at_the_byte_that_completes_the_text(self):
+        p.set_profile("origin200")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()), setattr(p, "TIME_REGS", p.O2_TIME)))
+        recs = [{"schema": "x"}] + [{"n": i + 1, "ic": 10 * i, "k": "io", "d": "w", "w": 1, "pa": hex(p.UART_TX_PA), "v": hex(c)}
+                                    for i, c in enumerate(b"ab\ncd")]
+        with tempfile.TemporaryDirectory() as d:
+            src, out = os.path.join(d, "t"), os.path.join(d, "o")
+            with open(src, "w") as f:
+                f.write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in recs))
+            with redirect_stdout(StringIO()):
+                self.assertEqual(p.cmd_cut(argparse.Namespace(trace=src, text="b\\nc", out=out)), 0)
+                self.assertEqual(p.cmd_cut(argparse.Namespace(trace=src, text="zz", out=out + "2")), 1)
+            with open(out) as f:
+                lines = f.read().splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertIn('"stop":"text"', lines[-1])
+        self.assertIn('"n":4', lines[-1])
+
+
+class CodeWindow(unittest.TestCase):
+    """The base I/O PROM runs from RAM at its load address, not from the flash aliases."""
+    BASE = 0xC000000011C00000
+    UNCACHED = 0xA800000001C00000       # the monitor's first instructions run here, before it maps itself
+
+    def setUp(self):
+        saved = (p.CODE_ALIASES, p.CODE_END, p.FLASH_SIZE, list(p.FUNCTIONS))
+        self.addCleanup(lambda: (setattr(p, "CODE_ALIASES", saved[0]), setattr(p, "CODE_END", saved[1]),
+                                 setattr(p, "FLASH_SIZE", saved[2]), p.FUNCTIONS.__setitem__(slice(None), saved[3])))
+        p.set_code_window([self.BASE, self.UNCACHED], 0x80000)
+        p.FUNCTIONS[:] = [0x140, 0x2b0]
+
+    def test_a_code_address_in_the_window_is_the_function_holding_it(self):
+        self.assertEqual(p.code_token(self.BASE + 0x2c0), p.FN_TOKEN | 0x2b0)
+        self.assertEqual(p.code_token(self.UNCACHED + 0x2c0), p.FN_TOKEN | 0x2b0)
+        self.assertEqual(p.code_token(self.BASE + 0x80000), self.BASE + 0x80000)
+
+    def test_the_flash_aliases_are_no_longer_code(self):
+        self.assertIsNone(p.flash_offset(0xC00000001FC00000))
+        self.assertEqual(p.flash_offset(self.BASE + 0x2c0), 0x2c0)
+
+
 class OwnFrame(unittest.TestCase):
     """A store through sp writes its function's own frame; any other store must still match."""
     BASE = 0xC00000001FC00000

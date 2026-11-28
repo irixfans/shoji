@@ -1,7 +1,8 @@
 # IP27 PROM differential harness
 
 Runs one function of SGI's IP27 CPU PROM and the rebuild's version of it on the same synthetic inputs and compares what
-they do. It covers the paths the stock boot never takes, which every work package's spec lists as unverified.
+they do. `run.py --machine io6` does the same for the base I/O PROM monitor (`origint/baseio`, scenarios in `scenarios_io6.py`): its image is
+the monitor's ELF, which the harness runs at its load address's physical alias, and its stores to itself are RAM stores, not device writes. It covers the paths the stock boot never takes, which every work package's spec lists as unverified.
 
 Both images run under Unicorn: the user's `ip27prom.bin` (promkit's `segments/`), and that payload with the rebuilt
 ELF laid over it by `tools/pack/overlay.py`. Loads, stores, CP0 moves, cache ops and `sync` are answered from a Python

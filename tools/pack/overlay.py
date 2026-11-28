@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lay the rebuilt PROM functions over the user's stock IP27 PROM payload.
 
-    overlay.py [--profile ip27|ip30|ip35|ip24] STOCK.bin ELF FUNCTIONS.txt OUT.bin
+    overlay.py [--profile ip27|ip30|ip35|ip24|io6] STOCK.bin ELF FUNCTIONS.txt OUT.bin
 
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
@@ -33,19 +33,26 @@ PROFILES = {
     "ip30": dict(tail_end=0x100000, sum_words=None),
     # the last 1,536 bytes of the Indy PROM's 512 KiB are all the free flash it has: the boot badge's (docs/designs/prom-boot-art.md)
     "ip24": dict(tail_end=0x7FA00, sum_words=None),
+    # The base I/O PROM's ELF: one segment loaded at 0xc000000011c00000 with file offsets equal to offsets from there,
+    # so functions are replaced in place; it has no free tail (the bytes after the file are its bss) and no sum.
+    "io6": dict(tail_end=0, sum_words=None, base=0x11C00000),
 }
 TAIL_END = 0xE0000
 LEN_WORD, START_WORD = 0xDD700, 0xDD708
 
 
+BASE = 0x1FC00000
+
+
 def flash_offset(addr):
     """The flash offset of a PROM address through any alias: the boot window is 0x1fc00000 of the physical map."""
-    return (addr & 0x1FFFFFFF) - 0x1FC00000
+    return (addr & 0x1FFFFFFF) - BASE
 
 
 def set_profile(name):
-    global TAIL_END, LEN_WORD, START_WORD
+    global TAIL_END, LEN_WORD, START_WORD, BASE
     prof = PROFILES[name]
+    BASE = prof.get("base", 0x1FC00000)
     TAIL_END = prof["tail_end"]
     LEN_WORD, START_WORD = prof["sum_words"] or (None, None)
 

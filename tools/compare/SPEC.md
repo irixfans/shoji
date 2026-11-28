@@ -76,6 +76,18 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
 `selfcheck` confirms the plugin's register handles read right: the first CP0 record is
 `mtc0 12 0x24000000`.
 
+## Base I/O PROM (origin200 and origin2000)
+
+The monitor the CPU PROM loads runs from RAM, so its requests and RAM stores are what is compared, from its first instruction.
+The plugin's `dev from pc ADDRESS` line records nothing until the instruction at ADDRESS runs (`dev from text PA TEXT`, after a
+console text), and a `dev stop text` is matched only once recording has started. The monitor's first instruction is at
+`0xa800000001c00140`, its image's physical address through the uncached alias; it maps itself to `0xc000000011c00000` a few
+hundred instructions on. `--code-window BASE,BASE:SIZE` tells `diff` that the code is one image run at those addresses, so a stored
+code address compares as the function holding it, `ramown` and `--functions` take offsets from the load address, and `--stock-image` and
+`--ours-image` are the monitor's ELF, not the PROM's. `promtrace.py cut TRACE TEXT OUT` copies a trace up to the record that completes a
+console text and ends it there, so one long stock capture serves every slice. The `origin2000` scenario profile is one node with two
+processors and a BaseIO card whose flash is written from `--io-prom` (`io6prom.img`); the plugin must trace processor 0 only.
+
 ## Origin 300
 
 `--machine origin300` (QEMU's `origin300`, two processors, the Bedrock real-time counter at `0x20001030100` as the time register). The console

@@ -188,5 +188,24 @@ class Ip30Profile(Fixture, unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+class Io6Profile(Fixture, unittest.TestCase):
+    """The base I/O PROM's image loads at 0xc000000011c00000 with file offsets from there; it has no tail and no sum."""
+    profile = ["--profile", "io6"]
+
+    def test_a_function_is_replaced_at_its_offset_from_the_load_address(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc000000011c00010, b"\x11" * 8)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x10:0x18], b"\x11" * 8)
+        self.assertEqual(out[0x18:0x20], bytes(8))
+
+    def test_a_function_at_the_flash_alias_is_not_in_this_image(self):
+        rc, _ = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)])
+        self.assertEqual(rc, 1)
+
+    def test_an_overflow_function_has_no_room(self):
+        rc, _ = self.run_overlay([(".text.ovf.fn_00010", 0xc000000011c00100, b"\x11" * 12)])
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

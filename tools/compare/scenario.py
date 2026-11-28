@@ -72,6 +72,14 @@ MACHINES = {
     "origin200": dict(flash=None, uart="0x20008620178", settings=[],
                       state=["node0-flash.raw", "nvram0.raw", "nvram0-clock.raw", "module0-nvram.raw"],
                       extra=["--cpus", "1"]),
+    # One node of an Origin 2000 with a BaseIO card: two processors, of which the plugin records the first (its
+    # `dev` mode needs the change that traces vCPU 0 only). The CPU PROM loads the monitor from the card's flash,
+    # which the launch writes from io6prom.img beside the PROM (--io-prom).
+    "origin2000": dict(flash=None, uart="0x20008620178", settings=[],
+                       state=["node0-flash.raw", "io0-flash.raw", "nvram0.raw", "nvram0-clock.raw", "module0-nvram.raw"],
+                       extra=["--topology", "origin2000-deskside", "--nodes", "1"], io_prom=True,
+                       # as the Origin 300's: with two vCPUs QEMU faults in generated code unless a stop on the count is armed
+                       spec=["dev stop ic 90000000000"]),
 }
 # The Origin 300 launch takes only its catalogue PROM path, whose hash it checks. A run of another image names
 # it in LAUNCHER_PROM_HYBRID, which a private Launcher change reads after that check (see the prom notebook).
@@ -247,6 +255,7 @@ def main() -> int:
     ap.add_argument("--screendump", metavar="NAME",
                     help="take a QMP screendump (a .ppm name) at the end record, into --out")
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
+    ap.add_argument("--io-prom", type=pathlib.Path, help="origin2000: the base I/O card's flash image (io6prom.img), laid beside the PROM")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
@@ -297,6 +306,10 @@ def main() -> int:
         (root / "assets" / "firmware").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(a.firmware, root / "assets" / "firmware" / "image.bin")
         fw_args = ["--firmware", "assets/firmware/image.bin"]
+        if mc.get("io_prom"):
+            if not a.io_prom:
+                ap.error("%s needs --io-prom" % a.machine)
+            shutil.copyfile(a.io_prom, root / "assets" / "firmware" / "io6prom.img")
 
     cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", a.machine,
            "--src", str(a.qemu), "--no-build", "--assets-root", str(root), *fw_args, "--emu-id", "42",

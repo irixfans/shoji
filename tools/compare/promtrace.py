@@ -11,6 +11,7 @@
   promtrace.py executed TRACE [--window LO HI] every block that ran in the loader or the windows
   promtrace.py selfcheck TRACE                 the first Status write carries its known value
   promtrace.py diff  STOCK OURS [options]      compare the channels, exit 1 on a divergence
+  promtrace.py cut TRACE TEXT OUT              the trace up to the console byte that completes TEXT, then an end record
   promtrace.py files STOCK_DIR OURS_DIR        compare the state files two runs left
   promtrace.py refs  IMAGE.bin [--lo A --hi B] addresses inside [A, B) that a segment names
 
@@ -116,6 +117,13 @@ def code_token(v):
             i = bisect.bisect_right(FUNCTIONS, v - base) - 1
             return FN_TOKEN | FUNCTIONS[i] if i >= 0 else v
     return v
+
+
+def set_code_window(bases, size):
+    """Treat the code as one image that runs at each of `bases`: its addresses are offsets from there, up to `size`."""
+    global CODE_ALIASES, CODE_END, FLASH_SIZE
+    CODE_ALIASES = tuple(bases)
+    CODE_END = FLASH_SIZE = size
 
 
 def set_profile(name):
@@ -1019,6 +1027,28 @@ def cmd_selfcheck(args):
     return 1
 
 
+def cmd_cut(args):
+    """Copy a trace up to the record that sends the last byte of TEXT to the console and end it there, so one long stock
+    capture serves every shorter slice. Exits 1 when the text never appears."""
+    want = args.text.encode().decode("unicode_escape").encode("latin-1")
+    seen = b""
+    with open(args.trace, encoding="utf-8") as src, open(args.out, "w", encoding="utf-8") as dst:
+        dst.write(src.readline())
+        for line in src:
+            dst.write(line)
+            if '"k":"io"' not in line or '"d":"w"' not in line:
+                continue
+            r = json.loads(line)
+            if r["w"] == 1 and num(r["pa"]) == UART_TX_PA:
+                seen = (seen + bytes([num(r["v"]) & 0xFF]))[-len(want):]
+                if seen == want:
+                    dst.write('{"k":"end","n":%d,"ic":%d,"stop":"text"}\n' % (r["n"], r["ic"]))
+                    print("cut at record %d, instruction %d" % (r["n"], r["ic"]))
+                    return 0
+    print("the console never sent %r" % args.text)
+    return 1
+
+
 def cmd_norm(args):
     for r in requests(raw(args.trace)):
         print(r.text)
@@ -1093,6 +1123,8 @@ def main():
                    "compares as the function it lies in")
     p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
                    "compares as the function it stands for")
+    p.add_argument("--code-window", metavar="BASE[,BASE...]:SIZE", help="origin200: the code is a program loaded to RAM (the base I/O PROM) "
+                   "that runs at each BASE, SIZE bytes, in place of the PROM's flash aliases, and --functions lists offsets from BASE")
     p.add_argument("--machine", default="o2", choices=("o2", "octane", "origin200", "origin300", "indy", "indigo2"),
                    help="whose registers the timed waits and the console come from")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1102,6 +1134,11 @@ def main():
     s = sub.add_parser("entries")
     s.add_argument("trace")
     s.set_defaults(fn=cmd_entries)
+    s = sub.add_parser("cut")
+    s.add_argument("trace")
+    s.add_argument("text", help="console text, with backslash escapes")
+    s.add_argument("out")
+    s.set_defaults(fn=cmd_cut)
     s = sub.add_parser("executed")
     s.add_argument("trace")
     s.add_argument("--window", nargs=2, action="append", default=[], metavar=("LO", "HI"),
@@ -1147,6 +1184,9 @@ def main():
     s.set_defaults(fn=cmd_refs)
     args = p.parse_args()
     set_profile(args.machine)
+    if args.code_window:
+        bases, _, size = args.code_window.rpartition(":")
+        set_code_window([int(b, 0) for b in bases.split(",")], int(size, 0))
     if args.functions:
         load_functions(args.functions)
     if args.ovf_map:
