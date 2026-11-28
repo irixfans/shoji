@@ -264,6 +264,8 @@ def main() -> int:
                     help="origin300: the user's assets directory (default $LAUNCHER_ASSETS)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="a further launcher setting, such as ec=3 for an R5000 offering")
+    ap.add_argument("--build-image-id", metavar="sha256:ID",
+                    help="run in this existing Launcher build image, so the launch does not wait behind image builds")
     a = ap.parse_args()
     if bool(a.stop_text) == bool(a.stop_ic):
         ap.error("give one of --stop-text and --stop-ic")
@@ -323,6 +325,8 @@ def main() -> int:
         cmd += ["--set", s]
     if a.cpu:
         cmd += ["--cpu", a.cpu]
+    if a.build_image_id:
+        cmd += ["--build-image-id", a.build_image_id]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     m = re.search(r"^(prom-\d+T\d+-[0-9a-f]+)$", proc.stdout, re.M)
     if proc.returncode or not m:

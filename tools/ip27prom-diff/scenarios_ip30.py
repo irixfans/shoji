@@ -1608,3 +1608,345 @@ def _query_stub(ok, typ):
 for _i, (_ok, _typ, _addr) in enumerate(((M64, 2, 0x9000000019000000), (0, 1, 0x9000000019000000), (0, 2, 0x9000000019000000), (0, 2, 0x9000000019000008))):
     add(Scenario(name="k.query_type.%d" % _i, function=0x3A6D0, args=(_addr,), stubs={0x3B3D0: Stub(_query_stub(_ok, _typ), 2, view=lambda m, a: (a[0],))},
                  ret_bits=64, reach=(("CALL", "fn_3b3d0"),), note="the query's answer: failed, wrong type, the special address, another address"))
+
+
+# ---- package l: the second group of slice 3
+
+LARGS = {0x84BF8: 1, 0x428D0: 1, 0x82E7C: 0, 0x86034: 1, 0x66308: 1, 0x82C58: 1, 0x66BB0: 2, 0x91D30: 0, 0x58100: 2, 0x8E210: 3, 0x4106C: 1, 0x879A0: 3,
+         0x3B158: 2, 0x6B45C: 3, 0x3D230: 4, 0x42320: 1, 0x497B0: 0, 0x498DC: 1, 0x488A0: 1, 0x783AC: 1, 0x40DDC: 1, 0x81720: 2, 0x7FE68: 0, 0x7FF4C: 1,
+         0x80024: 2, 0x41314: 1, 0x7FB24: 2, 0x52EA8: 2, 0x655DC: 1, 0x65758: 0, 0x65AC8: 1, 0x65C30: 0, 0x87F08: 2, 0x40894: 4, 0x5AF84: 1, 0x8BE88: 3,
+         0x6C574: 1, 0x49A40: 3, 0x61D6C: 0, 0x6B41C: 2, 0x43128: 3, 0x3B368: 2, 0x3B3D0: 2, 0x3AA90: 2, 0x80528: 1, 0x4CEA8: 3, 0x3B9D4: 1}
+LHEAD = aw(0x20F2FB18)                   # the list head the callback walkers and the record routines share
+BOARD = (XK | 0x1B000000, XK | 0x1B400000, XK | 0x1C000000)
+
+
+def l_board_args(rng):
+    return (rng.choice(BOARD), rng.choice((0, 1, 2, 0xFF)), 0, 0)
+
+
+def l_head_ram(rng):
+    """The circular list at 0x20f2fb18 with 0 to 3 nodes, each carrying the callback at +48."""
+    n = rng.choice((0, 1, 2, 3))
+    nodes = [BUF + 0x100 * (i + 1) for i in range(n)]
+    out = [(LHEAD, BE((nodes[0] if nodes else LHEAD), 8)), (LHEAD + 8, BE(LHEAD, 8)), (LHEAD + 16, BE(BUF + 0x800, 8))]
+    for i, nd in enumerate(nodes):
+        out += [(nd, BE(nodes[i + 1] if i + 1 < n else LHEAD, 8)), (nd + 48, BE(CALLBACK, 8))]
+    return out
+
+
+seeded("l.call_list", 0x82E7C, (0, 1, 2, 3), init=l_head_ram, callees=(0x58100,), nargs=LARGS, ret_bits=0)
+
+
+def l_tail_args(rng):
+    return (BUF + 0x400, BUF + 0x500, 0, 0)
+
+
+def l_tail_ram(rng):
+    return [(BUF + 0x400 + 120, BE(rng.choice((0, BUF + 0x600)), 8)), (BUF + 0x400 + 128, BE(BUF + 0x600, 8))]
+
+
+seeded("l.append_node", 0x42864, (0, 1, 2), args=l_tail_args, init=l_tail_ram, callees=(0x84BF8, 0x428D0), nargs=LARGS)
+
+
+def l_empty_ram(rng):
+    return [(LHEAD, BE(rng.choice((0, LHEAD, BUF + 0x100)), 8)), (LHEAD + 16, BE(rng.choice((0, BUF + 0x800)), 8)),
+            (BUF + 0x800 + 136, BE(rng.choice((0, 0xFFFF, 0x0002, 0xFFFD)), 2))]
+
+
+seeded("l.empty_list", 0x82EE4, tuple(range(8)), init=l_empty_ram, callees=(0x82E7C,), nargs=LARGS, ret_bits=0)
+
+
+def l_parse_args(rng):
+    return (BUF + 0x700, BUF + 0x800, BUF + 0x808, BUF + 0x810)
+
+
+seeded("l.parse_triple", 0x66398, tuple(range(6)), args=l_parse_args, callees=(0x86034, 0x66308), picks={0x86034: (0, BUF + 0x900)}, nargs=LARGS)
+
+
+def l_chain_ram(rng):
+    return [(aw(0x20F29D28), BE(BUF + 0x700, 8)), (BUF + 0x700, BE(CALLBACK, 8)), (aw(0x20F29D28) + 8, BE(BUF + 0x740, 8))]
+
+
+seeded("l.start_object", 0x6DE94, (0, 1), init=l_chain_ram, callees=(0x82C58, 0x66BB0, 0x91D30, 0x58100), nargs=LARGS, ret_bits=64)
+
+
+def l_str_args(rng):
+    return (BUF + 0xA00, rng.choice(ARGPOOL), 0, 0)
+
+
+def l_str_ram(rng):
+    return [(BUF + 0xA00, rng.choice((b"\0", b"a\0", b"abc\0", b"\x7fz\0"))), (LHEAD + 16, BE(BUF + 0x800, 8))]
+
+
+seeded("l.print_string", 0x8568C, (0, 1, 2, 3), args=l_str_args, init=l_str_ram, callees=(0x8E210,), nargs=LARGS, ret_bits=0)
+
+
+def l_block_args(rng):
+    return (rng.choice(ARGPOOL), rng.choice((0, 1, 15, 16, 17, 100, 0x7FFFFFF0, 0xFFFFFFF0, 0x80000000, M64)), rng.choice((0, 1, 0xFFFF, 0x12345)), 0)
+
+
+def l_block_ram(rng):
+    return [(LHEAD + 24, BE(BUF + 0xB00, 8)), (BUF + 0xB00 + 48, BE(CALLBACK, 8)), (LHEAD + 32, BE(BUF + 0xB80, 8))]
+
+
+for _i in range(4):
+    seeded("l.call_with_block.%d" % _i, 0x8403C, (_i,), args=l_block_args, init=l_block_ram, ret_bits=64, callees=(0x58100,), nargs=LARGS)
+
+
+def l_key_args(rng):
+    return (rng.choice((0, 1, 5, 0x1234)), BUF + 0xC00, 0, 0)
+
+
+def l_records_ram(rng):
+    return [(aw(0x20F01B88), BE(rng.choice((0, 1, 5, 0x1234)), 8)), (aw(0x20F01B88 + 88), BE(rng.choice((0, 1, 5, 0x1234)), 8)),
+            (aw(0x20F01B88 + 16), BE(BUF + 0xD00, 8)), (aw(0x20F01B88 + 88 + 16), BE(BUF + 0xE00, 8))]
+
+
+seeded("l.copy_to_record", 0x3AA90, (0, 1, 2, 3), args=l_key_args, init=l_records_ram, callees=(0x4106C, 0x879A0, 0x3B158), picks={0x4106C: (0, 1)}, nargs=LARGS)
+
+
+def l_kind_args(rng):
+    return (rng.choice((0, 3, 15, 1, 7)), rng.choice(ARGPOOL), 0, 0)
+
+
+def l_flag_2144_ram(rng):
+    return [(aw(0x20F268A8 + 2144), BE(rng.choice((0, 0, 1)), 4))]
+
+
+seeded("l.set_variable", 0x61F84, tuple(range(24)), args=l_kind_args, init=l_flag_2144_ram, callees=(0x6B45C,), nargs=LARGS, ret_bits=0)
+
+
+def l_scan_args(rng):
+    return (rng.choice(ARGPOOL), BUF + 0xF00, 0, 0)
+
+
+def l_scan_ram(rng):
+    return [(BUF + 0xF00 + 44, bytes([rng.choice((0, 1, 2, 3))]))]
+
+
+seeded("l.scan_pairs", 0x3D75C, tuple(range(24)), args=l_scan_args, init=l_scan_ram, callees=(0x3D230,), picks={0x3D230: (0, 0, 0, 0, 0, 1, 5)}, nargs=LARGS)
+
+
+def l_flush_ram(rng):
+    nodes = [BUF + 0x1000 + 0x40 * i for i in range(rng.choice((0, 1, 2, 3)))]
+    out = [(aw(0x20F17E40), BE(nodes[0] if nodes else 0, 8))]
+    for i, nd in enumerate(nodes):
+        out += [(nd, BE(nodes[i + 1] if i + 1 < len(nodes) else 0, 8)), (nd + 8, BE(BUF + 0x1200 + 0x10 * i, 8)),
+                (BUF + 0x1200 + 0x10 * i + 8, BE(rng.choice((0, 4, 5, 0x8004, 0x10)), 2))]
+    return out
+
+
+def _flush_stub(m, a):
+    rec = int.from_bytes(m.model.read(a[0] + 8, 8), "big")
+    hw = int.from_bytes(m.model.read(rec + 8, 2), "big")
+    m.model.write(rec + 8, (hw & ~4 & 0xFFFF).to_bytes(2, "big"))
+    return 0
+
+
+for _seed in range(8):
+    add(Scenario(name="l.flush_list.s%d" % _seed, function=0x4228C, ram=SEEDRAM, init=l_flush_ram(random.Random(_seed * 7919 + 0x4228C)), fill=_seed | 1 << 40,
+                 stubs={0x42320: Stub(_flush_stub, 1)}, ret_bits=0, note="each pass clears bit 2 of the records it finds, so the repeat ends"))
+
+seeded("l.probe_slots", 0x499A8, (0, 1, 2, 3), args=lambda rng: (BUF + 0x1400, 0, 0, 0), callees=(0x497B0, 0x498DC, 0x488A0),
+       picks={0x498DC: (0, 0, BUF + 0x1500, 0x1234)}, nargs=LARGS)
+
+
+def l_fetch_args(rng):
+    return (rng.choice((0, 1, 5, 0x1234)), BUF + 0x1600, BUF + 0x1610, 0)
+
+
+def l_fetch_ram(rng):
+    return [(aw(0x20F01B88 + 16), BE(BUF + 0x1700, 8)), (aw(0x20F01B88 + 88 + 16), BE(BUF + 0x1740, 8)),
+            (BUF + 0x1700 + 32, BE(rng.getrandbits(32))), (BUF + 0x1740 + 32, BE(rng.getrandbits(32)))]
+
+
+seeded("l.fetch_halfwords", 0x78FC0, (0, 1, 2, 3), args=l_fetch_args, init=l_fetch_ram, callees=(0x4106C, 0x783AC, 0x40DDC), picks={0x4106C: (0, 1)}, nargs=LARGS)
+
+
+def l_count_args(rng):
+    return (rng.choice((0, 1, 2, 3, M64, 0x80000000)), 0, 0, 0)
+
+
+seeded("l.make_random_words", 0x800FC, (0, 1, 2, 3, 4), args=l_count_args, callees=(0x81720, 0x7FE68, 0x7FF4C, 0x80024, 0x41314, 0x7FB24),
+       picks={0x81720: (BUF + 0x1800,)}, nargs=LARGS)
+
+
+def l_once_ram(rng):
+    return [(aw(0x20F000C8 + 20), BE(rng.choice((0, 0, 1, 7)), 4)), (aw(0x20F000C8 + 16), BE(rng.choice((0, 1, 0xFFFFFFFF, 0x1234)), 4))]
+
+
+seeded("l.first_call_probe", 0x35248, (0, 1, 2, 3, 4, 5), init=l_once_ram, callees=(0x52EA8,), picks={0x52EA8: (0x510A9, 0, 5)}, nargs=LARGS)
+
+
+def _answer_stub(word, ok):
+    def f(m, a):
+        m.model.write(a[0], BE(word))
+        return ok
+    return f
+
+
+for _i, (_ok1, _ok2, _ok3, _word) in enumerate(((0, 0, 0, 3), (1, 0, 0, 3), (1, 1, 0, 3), (1, 1, 1, 3), (1, 1, 1, 4), (1, 1, 1, 7), (1, 1, 1, 0xDEADBEEF))):
+    add(Scenario(name="l.probe_mode.%d" % _i, function=0x410B0, args=(0x55, BUF + 0x1900), ram=SEEDRAM, init=[(BUF + 0x1900 + 73, b"\x11")], ret_bits=0, out=[(BUF + 0x1900 + 73, 1)],
+                 stubs={0x655DC: _ok1, 0x65758: _ok2, 0x65AC8: Stub(_answer_stub(_word, _ok3), 1), 0x65C30: 0},
+                 reach=(("CALL", "fn_655dc"),), note="the three probes, then the word's value picks the byte"))
+
+seeded("l.send_frame", 0x409AC, (0, 1, 2), args=lambda rng: (rng.choice(BOARD), 0, 0, 0), callees=(0x87F08, 0x40894), nargs=LARGS)
+
+
+def l_slot_args(rng):
+    return (rng.choice((0, 1, 2, 3)), 0, 0, 0)
+
+
+def l_slot_ram(rng):
+    return [(aw(0x20F25EE8 + 4 + 4 * n), bytes([rng.choice((0, 0, 1))])) for n in range(4)]
+
+
+seeded("l.format_slot", 0x5B080, tuple(range(8)), args=l_slot_args, init=l_slot_ram, callees=(0x5AF84, 0x8BE88),
+       picks={0x5AF84: (0, 1, 3000000, 0x7FFFFFFF, 0x80000000, 123456789)}, nargs=LARGS)
+
+
+def l_bytes_args(rng):
+    return (rng.choice(BOARD), BUF + 0x1A00, 0, 0)
+
+
+def l_bytes_ram(rng):
+    return [(BUF + 0x1A00 + 56, BE(BUF + 0x1B00, 8)), (BUF + 0x1B00, bytes(rng.getrandbits(8) for _ in range(3)))]
+
+
+seeded("l.send_three_bytes", 0x3C094, (0, 1, 2), args=l_bytes_args, init=l_bytes_ram, callees=(0x6C574,), nargs=LARGS, ret_bits=64)
+
+
+def l_slot_record_args(rng):
+    return (rng.choice((0, 1)), 0, 0, 0)
+
+
+def l_slot_record_ram(rng):
+    out = []
+    for i in range(2):
+        r = aw(0x20F19120 + 22152 * i)
+        out += [(r + 784, BE(rng.choice((0xFFFF, 0, 1)), 2)), (r + 816, BE(rng.choice((0, BUF + 0x1C00)), 8))]
+    out += [(BUF + 0x1C00 + 36, BE(rng.getrandbits(32)))]
+    return out
+
+
+seeded("l.slot_record", 0x498DC, tuple(range(16)), args=l_slot_record_args, init=l_slot_record_ram, callees=(0x49A40,), picks={0x49A40: (0, BUF + 0x1C00)}, nargs=LARGS)
+
+
+def _copy_stub(m, a):
+    m.model.write(a[1], m.model.read(a[0], 4))
+    return 0
+
+
+for _i, (_kind, _flag) in enumerate((k, f) for f in (0, 1) for k in (0, 3, 15, 1, 9)):
+    _rng = random.Random(0x61ED8 + _i)
+    add(Scenario(name="l.read_setting.s%d" % _i, function=0x61ED8, args=(_kind,), ram=SEEDRAM, fill=_i | 1 << 40,
+                 init=[(aw(0x20F268A8 + 2144), BE(_flag, 4)), (BUF + 0x1D00, BE(_rng.getrandbits(32)))],
+                 stubs={0x61D6C: [5, 7], 0x6B41C: Stub(BUF + 0x1D00, 2), 0x879A0: Stub(_copy_stub, 3)}, ret_bits=64, note="the three settings and the unsupported kind"))
+
+
+def l_check_args(rng):
+    return (rng.choice((0, 1, 8, 15, 16, 17)), rng.choice((0, 1, 3, 7, 15, 16)), rng.choice((0, 1, 7, 8, 9)), 0)
+
+
+def l_check_ram(rng):
+    tab = aw(0x20F17DC0)
+    out = [(tab + 8 * i, BE(rng.choice((0, BUF + 0x1E00)), 8)) for i in range(16)]
+    return out + [(BUF + 0x1E00 + 1230, bytes([rng.choice((0, 4, 8, 0x3C, 0x40, 0x0C))]))]
+
+
+seeded("l.check_pair", 0x432E0, tuple(range(24)), args=l_check_args, init=l_check_ram, callees=(0x43128,), picks={0x43128: (0, 1, 1, 1)}, nargs=LARGS)
+
+
+def _type_stub(typ, ret):
+    def f(m, a):
+        m.model.write(a[1] + 43, bytes([typ]))
+        return ret
+    return f
+
+
+for _i, (_f368, _f3d0, _f3aa, _f655, _typ) in enumerate(((0, 0, 0, 0, 1), (1, 1, 0, 0, 1), (1, 0, 1, 0, 1), (1, 0, 0, 0, 1), (1, 0, 0, 1, 1), (1, 0, 0, 0, 2), (1, 0, 0, 1, 2))):
+    add(Scenario(name="l.query_record.%d" % _i, function=0x3A614, args=(0x9000000019000000,), ram=SEEDRAM, init=[(aw(0x614), b"\x00\x05")],
+                 stubs={0x4106C: 1, 0x3B368: _f368, 0x3B3D0: Stub(_type_stub(_typ, _f3d0), 2), 0x3AA90: Stub(_f3aa, 2), 0x655DC: Stub(_f655, 1)},
+                 ret_bits=64, note="every early return, then the two counted cases"))
+
+
+for _i, _a in enumerate((0, 0x1234, 0xFFFFFFFF9FC30100, 0xFFFFFFFFBFFFFFFF, 0xFFFFFFFFC0000000, 0xFFFFFFFFC0000001, 0xFFFFFFFFFFFFFFFF, 0xC0000FBFF0000000, 0xC0000FBFEFFFFFFF, 0x9000000019000000, M64 >> 1)):
+    add(Scenario(name="l.phys_mask.%d" % _i, function=0x65440, args=(_a,), stubs={0x80528: Stub(0, 1)}, ret_bits=64, note="the mask, and the report for the top of the address space"))
+
+
+for _i, _flag in enumerate((0, 0, 1)):
+    add(Scenario(name="l.init_slots.%d" % _i, function=0x497B0, ram=SEEDRAM, stubs={0x87F08: Stub(0, 2)}, ret_bits=0,
+                 patch=[(0xC1148, BE(_flag))], note="initialises the two records unless the flash word is set"))
+
+
+def _setting_stub(word, ok):
+    def f(m, a):
+        m.model.write(a[2], BE(word))
+        return ok
+    return f
+
+
+for _i, (_flag, _kind, _word, _ok, _var, _char) in enumerate(((1, 0, 5, 0, 0, b""), (1, 0, 0x1234, M64, 0, b""), (0, 1, 0, 0, BUF + 0x1F00, b"g"), (0, 1, 0, 0, BUF + 0x1F00, b"G"),
+                                                           (0, 1, 0, 0, BUF + 0x1F00, b"x"), (0, 1, 0, 0, 0, b""), (0, 0, 0, 0, 0, b""), (0, 2, 0, 0, BUF + 0x1F00, b"g"))):
+    add(Scenario(name="l.setting_flag.%d" % _i, function=0x8061C, args=(_kind,), ram=SEEDRAM, init=[(aw(0x20F318F8), BE(_flag)), (BUF + 0x1F00, _char + b"\0")],
+                 stubs={0x4CEA8: Stub(_setting_stub(_word, _ok), 3), 0x86034: Stub(_var, 1)}, ret_bits=64,
+                 note="the two sources: the setting's word, or the variable's first letter"))
+
+
+seeded("l.setup_board", 0x3B910, (0, 1, 2, 3), args=lambda rng: (rng.choice(BOARD), rng.choice(ARGPOOL), 0, 0), callees=(0x3B9D4,), nargs=LARGS)
+
+# the leaf routines rebuilt in Rust
+seeded("l.board_cmd_bb", 0x78ED4, tuple(range(24)), args=l_board_args, ret_bits=0)
+seeded("l.board_mode", 0x3B0D8, tuple(range(24)), args=lambda rng: (rng.choice(BOARD), BUF + 0x2000, 0, 0), init=lambda rng: [(BUF + 0x2000 + 44, bytes([rng.choice((0, 1, 2, 3, 4, 5, 0xFF))]))], ret_bits=0)
+seeded("l.board_pair", 0x4114C, tuple(range(24)), args=l_board_args, ret_bits=0)
+seeded("l.board_store_n", 0x786E4, tuple(range(24)), args=lambda rng: (rng.choice(BOARD), rng.choice((0, 1, 0x40, 0xFFFFF, 0x100000, 0xFFFFFFFF, 0x1_0000_0001, M64)), 0, 0), ret_bits=0)
+seeded("l.board_set_color", 0x40A4C, tuple(range(24)), args=l_board_args, init=lambda rng: [(aw(0x20F01C48), BE(rng.getrandbits(32)))], ret_bits=0)
+seeded("l.set_board_words", 0x352E4, tuple(range(6)), args=lambda rng: (rng.choice((0, 1, 2, 0xFF, 0x1234, 0xFFFFFFFF, 0x1_0000_0003, M64)), 0, 0, 0),
+       init=lambda rng: [(aw(0x20F000C8), BE(BUF + 0x2100, 8)), (aw(0x20F000D0), BE(BUF + 0x2200, 8))])
+
+
+def l_global_ram(rng):
+    return [(aw(0x20F2FA50), BE(rng.choice(BOARD), 8)), (aw(0x20F2FA50 + 12), BE(rng.getrandbits(32)))]
+
+
+seeded("l.board_read_word", 0x7FDAC, tuple(range(4)), args=lambda rng: (BUF + 0x2300, 0, 0, 0), init=l_global_ram, ret_bits=0)
+seeded("l.board_write_word", 0x7FCF8, tuple(range(4)), args=lambda rng: (rng.choice((0, 1, 0xFFFFFFFF, 0x1_0000_0005, M64, 0x12345678)), 0, 0, 0), init=l_global_ram, ret_bits=0)
+seeded("l.nearer_white", 0x6640C, tuple(range(12)),
+       args=lambda rng: tuple(rng.choice((0, 1, 0x7F, 0x80, 0xFE, 0xFF, 0x100, 0xFFFFFFFF, 0x1_0000_0002, M64, rng.randrange(256))) for _ in range(3)) + (0,))
+
+
+def l_str_copy_args(rng):
+    return (BUF + 0x2400, BUF + 0x2500, rng.choice((M64, 0, 1, 2, 3, 5, 9, 12, 0x1_0000_0003)), 0)
+
+
+def l_str_copy_ram(rng):
+    return [(BUF + 0x2400, b"\xaa" * 24), (BUF + 0x2500, rng.choice((b"\0", b"a\0", b"abc\0", b"abcdefgh\0", b"abcdefghijklmnop\0")))]
+
+
+seeded("l.strncpy_pad", 0x9051C, tuple(range(12)), args=l_str_copy_args, init=l_str_copy_ram)
+
+
+def l_arena_ram(rng):
+    return [(aw(0x20F2FAE8 + 32), BE(aw(0x20FB1B28 - rng.choice((0, 0x10, 0x20, 0x100, 0x1000, 0x80000))), 8))]
+
+
+seeded("l.arena_alloc", 0x814D4, tuple(range(10)), args=lambda rng: (rng.choice((0, 1, 15, 16, 17, 0x20, 0x100, 0x1000, 0x80000, M64)), 0, 0, 0), init=l_arena_ram)
+seeded("l.board_send_bytes", 0x3BB3C, (0, 1, 2), args=lambda rng: (rng.choice(BOARD), BUF + 0x2600, 0, 0), init=lambda rng: [(BUF + 0x2600, bytes(rng.getrandbits(8) for _ in range(7)))], ret_bits=0)
+seeded("l.init_table", 0x68784, (0,))
+
+
+def l_edge_dev(n):
+    """The FIFO count just at the wait's limit, then under it; the ready byte at 112, then 111."""
+    return lambda rng: {BOARD[0] + 0x20100: [2 * n - 1 + 32 * rng.getrandbits(2), 2 * n - 2 + 32 * rng.getrandbits(2), 0],
+                        BOARD[0] + 0x20008: [0x70 | rng.getrandbits(8) << 8, 0x6F | rng.getrandbits(8) << 8, 0x6F]}
+
+
+for _name, _fn, _n in (("board_cmd_bb", 0x78ED4, 7), ("board_mode", 0x3B0D8, 5), ("board_pair", 0x4114C, 6), ("board_set_color", 0x40A4C, 8)):
+    seeded("l.%s_edge" % _name, _fn, (0, 1, 2, 3), args=lambda rng: (BOARD[0], rng.choice((0, 1)), 0, 0), devmap=l_edge_dev(_n),
+           init=lambda rng: [(BUF + 0x2000 + 44, bytes([rng.choice((0, 1, 2, 5))])), (aw(0x20F01C48), BE(rng.getrandbits(32)))], ret_bits=0)
+seeded("l.board_store_n_edge", 0x786E4, (0, 1, 2, 3), args=lambda rng: (BOARD[0], rng.choice((1, 0xFFFFF)), 0, 0), devmap=l_edge_dev(0), ret_bits=0)
+seeded("l.board_send_bytes_edge", 0x3BB3C, (0, 1, 2, 3), args=lambda rng: (BOARD[0], BUF + 0x2600, 0, 0), ret_bits=0,
+       devmap=lambda rng: {BOARD[0] + 0x20100: [rng.choice((1, 2, 3, 32 + 1, 0x1F)), rng.choice((1, 2, 0)), 0, 0, 1, 0]},
+       init=lambda rng: [(BUF + 0x2600, bytes(rng.getrandbits(8) for _ in range(7)))])
+for _i, _c in enumerate(((127, 127, 128, 0), (127, 128, 128, 0), (128, 128, 128, 0), (128, 128, 129, 0), (0xFF, 0xFF, 0, 0))):
+    seeded("l.nearer_white_edge.%d" % _i, 0x6640C, (0,), args=lambda rng, _c=_c: _c)
