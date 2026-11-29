@@ -5,6 +5,7 @@ SGI's is stored here. A scenario's `reach` events prove the stock run took the p
 """
 import itertools
 import random
+import struct
 
 from harness import SENTINEL, STACK_SIZE, STACK_TOP, Scenario, Stub
 
@@ -1546,3 +1547,542 @@ for i, (n, at) in enumerate(itertools.product((64, 100), (None, 0, 8, 16, 24, 32
 # The byte sum on every alignment and on lengths around the 1,024-byte block (0x392c is a stub returning the seeded lane sums).
 for i, (off, n) in enumerate(itertools.product((0, 1, 7), (0, 1, 9, 1023, 1024, 1025, 2100))):
     add(j_scenario(0x2F744, i, (0x392C,), args=lambda r, o=off, n=n: (SRC + o, n), init=lambda r: [(SRC, bytes((i * 29 + 5) & 0xFF for i in range(2200)))], name="m.2f744.len.%d" % i))
+
+
+import scenarios_ip35_n  # noqa: E402,F401  (package n, in its own file)
+# ---- package p: the config-record builders for a bridge and its devices, the IOC3 serial DMA diagnostic and the request entry helpers.
+# SGI's bytes, so a scenario shows that the stock run reaches the code; a record a stubbed callee returns is a RAM address.
+
+KIND_L = 0x9000000034000000      # the node kind word table (gp - 32648)
+KIND_G = 0x9000000014000000      # the global kind word (gp - 32624)
+PREC = BUF + 0x200               # a record or parent the routine is given
+CHILD = BUF + 0xC00              # the record a stubbed allocator returns
+HEAPD = 0x9600000000000000       # the cached RAM window
+
+
+def kinds(rec, local, glob):
+    return {KIND_L + (((rec >> 33) & 0x7F) << 33): local, KIND_G: glob}
+
+
+def p_scn(function, i, callees, name, **kw):
+    kw.setdefault("gp", REAL_GP)
+    return add(j_scenario(function, i, callees, name="p.%05x.%s" % (function, name), **kw))
+
+
+KINDS = ((0x8000, 0), (0, 0x4000), (0x1000, 0x2000), (0xF000, 0xF000))
+for i, (loc, glob) in enumerate(KINDS):
+    for fn in (0x45990, 0x45A2C):
+        p_scn(fn, i, (0x6B79C,), "kind.%d" % i, args=lambda r: (PREC,), dev=kinds(PREC, loc, glob))
+
+for n in (0, 1, 2, 3):
+    p_scn(0x45B90, n, (), "pattern.%d" % n, args=lambda r, n=n: (BUF + 0x1000, n))
+for n in (0, 1, 3):
+    p_scn(0x45C08, n, (), "clear.%d" % n, args=lambda r, n=n: (BUF + 0x1000, n), init=lambda r: [(BUF + 0x1000, bytes(range(256)) * 16)])
+
+PPAR = BUF + 0x800                  # a parent record: node halfword at +32, child count byte at +23
+for i, (res, node, count, byte10) in enumerate(itertools.product((0x1000, M64), (0, 5), (0, 2), (0, 0xC0))):
+    p_scn(0x54494, i, (0x53FB0,), "child.%d" % i, args=lambda r, nd=node: (nd, PPAR), over={0x53FB0: [res]},
+          init=lambda r, c=count, b=byte10: [(PPAR + 23, bytes([c])), (PPAR + 10, bytes([0, b]))])
+
+# The builders read the node number from +32 of the parent and take two allocations: the record (0x54494) and a block (0x53fb0).
+for fn, extra in ((0x46470, ()), (0x46BCC, ()), (0x47EE4, ()), (0x46A04, (0x2E, 3)), (0x46A04, (0x25, 0)), (0x49E48, (0x31, 1)), (0x49E48, (0x25, 0))):
+    for i, (rec, blk) in enumerate(((0, 0), (CHILD, M64), (CHILD, 0x500), (CHILD, 0x10))):
+        p_scn(fn, i, (0x54494, 0x53FB0, 0x680CC), "build.%x.%d" % (extra[0] if extra else 0, i),
+              args=lambda r, e=extra: (PREC + 0x300, PPAR, 3) + e, over={0x54494: [rec], 0x53FB0: [blk]},
+              init=lambda r: [(PPAR + 32, b"\x00\x07"), (PPAR + 9, b"\x40"), (PREC + 0x300, bytes(range(64)))])
+
+for i, w in enumerate((0x00000000, 0x00110000, 0x000F0010, 0xABCDEF12, 0x00230000)):
+    p_scn(0x46F58, i, (0x680CC,), "fields.%d" % i, args=lambda r: (2,), dev={0x9200000001C00000 + (2 << 33) + 936: w})
+
+for i, (a, b, w) in enumerate(((0x4000, 0x4000, 0), (0x4000, 0x4000, 0x7FF0), (0x10, 0x20, 0x100), (0x1000, 0, 0))):
+    p_scn(0x50934, i, (0x44D08,), "room.%d" % i, args=lambda r: (0, 0x10),
+          dev={HEAPD + 0x2048: a, HEAPD + 0x2058: b, HEAPD + (((a + b - 3065) & ~7) + 16): w})
+
+for i, res in enumerate(([0], [-6 & M64] * 3 + [0], [-6 & M64] * 60, [-3 & M64], [5], [-6 & M64, -3 & M64])):
+    p_scn(0x63D38, i, (0x534B0, 0x533E4, 0xEEFC), "poll.%d" % i, args=lambda r: (PPAR, 2, BUF + 0x900, 0x77, BUF + 0xA00), over={0x534B0: res, 0x533E4: [0x55]},
+          init=lambda r: [(BUF + 0xA00, b"\x00\x00\x00\x09")], nres=4)
+p_scn(0x64198, 0, (0x58948,), "clear_bytes", args=lambda r: (BUF + 0x900, 0x40))
+
+for i, (idx, w) in enumerate(itertools.product((0, 1), (0, 0xFFFFFFFF, 5))):
+    p_scn(0x63E18, i, (0x64198,), "release.%d" % i, args=lambda r, ix=idx: (PPAR, ix),
+          init=lambda r, ix=idx, w=w: [(PPAR + ix * 24 + 328, word(w)), (PPAR + ix * 24 + 344, dword(PPAR + 0x400))])
+for i, (n, w) in enumerate(itertools.product((0, 3, 4, 5, 9), (0xFFFFFFFF, 0, 7))):
+    p_scn(0x640F4, i, (0xF2E8,), "claim.%d" % i, args=lambda r: (PPAR, 0x1234), over={0xF2E8: [n]},
+          init=lambda r, n=n, w=w: [(PPAR + (n | 16) * 24 + 328, word(w))])
+
+# The request: kind 0x8000 skips 0x68ba0; each callee is scripted to succeed or fail in turn.
+for i, (loc, ba0, claim, rd, poll) in enumerate(itertools.product((0x8000, 0), (0, 1), (5, -1 & M64), (7, -4 & M64), (0, 1))):
+    if loc == 0x8000 and ba0:
+        continue
+    p_scn(0x49CF8, i, (0x68BA0, 0x640F4, 0x64198, 0x63E78, 0x63D38, 0x63E18, 0x63B24), "request.%d" % i, args=lambda r: (BUF + 0x300, BUF + 0x500),
+          over={0x68BA0: [ba0], 0x640F4: [claim, claim], 0x63E78: [rd], 0x63D38: [poll], 0x63E18: [0], 0x63B24: [0x66]},
+          init=lambda r: [(BUF + 0x300, b"\x00\x04")], dev=kinds(0x400 << 33, loc, 0), nres=2)
+
+for i, (a, b) in enumerate(((0x2_0000_0003_0000_0000, 0), (0x3_8000_0000_0000_0000, 0x7), (0, 0), (0x1234_5678_9ABC_DEF0, 1), (M64, 0x80))):
+    p_scn(0x47BE0, i, (0x47B04,), "bit23.%d" % i, args=lambda r, a=a, b=b: (a, b, 3), over={0x47B04: [a ^ b, a, b << 16]})
+
+def p_seeded(function, seeds, callees, **kw):
+    for sd in seeds:
+        p_scn(function, sd, callees, "s%d" % sd, **kw)
+
+
+RAWR = BUF + 0x700               # the "raw" record 0x48ff0 reads: id word at +4, flag word at +12
+for i, (idw, w12, name, found, add47, room) in enumerate(itertools.product((0xD112 << 12 | 36 << 1, 0xC002 << 12, 0x1000), (0, 0x20), (0, BUF + 0x900), (0, BUF + 0x900), (CHILD, 0), (0, 0x2000))):
+    if i % 3 or (name == 0 and found):
+        continue
+    p_scn(0x48FF0, i, (0x675C8, 0x62F48, 0x683B8, 0x47EE4, 0x675A0, 0x50934, 0x680CC), "register.%d" % i, args=lambda r: (PREC, RAWR, i & 1, name, BUF + 0x980, BUF + 0xA00),
+          over={0x62F48: [found], 0x47EE4: [add47, add47], 0x50934: [room], 0x675A0: [5]},
+          init=lambda r, w=idw, x=w12: [(RAWR + 4, word(w)), (RAWR + 12, word(x)), (PREC + 32, b"\x00\x03")], dev=kinds(PREC, 0, 0))
+for i, (a0, a1) in enumerate(((0, RAWR), (PREC, 0))):
+    p_scn(0x48FF0, 100 + i, (0x680CC,), "null.%d" % i, args=lambda r, a0=a0, a1=a1: (a0, a1, 0, 0, 0, 0))
+
+for i, (typ, rec, node_hw, bit23) in enumerate(itertools.product((1, 2), (CHILD, 0), (3,), (0, 1 << 23))):
+    p_scn(0x4925C, i, (0x54A90, 0x680CC, 0x54568), "copy.%d" % i, args=lambda r, b=bit23: (b | 0x600000000, PREC, 9),
+          over={0x54A90: [rec], 0x54568: [0]}, init=lambda r, t=typ, h=node_hw: [(PREC + 4, bytes([t])), (PREC + 150, b"\x00" + bytes([h]))])
+for i, res in enumerate((0x1000, 0x3340, M64)):
+    p_scn(0x54A90, i, (0x53FB0,), "node.%d" % i, args=lambda r: (3,), over={0x53FB0: [res]})
+
+p_seeded(0x46FA0, (30, 0, 4, 22), (0x6B934, 0x680CC, 0x462C8, 0x46298, 0x46268, 0x6967C, 0x6B99C, 0x45F7C, 0x45D10, 0x6B79C, 0x45C2C, 0x456A0, 0x45C08, 0x45B90, 0x45AE0, 0x45B38, 0x45A2C, 0x45990, 0x458D8, 0x4572C, 0x45624, 0x455D4, 0x45578, 0x454F4, 0x64258), gp=REAL_GP)
+
+
+# These two read pointer tables through gp; this gp's table points into RAM, so the reads land in the scenario and the polled status reads as done.
+PBLK, PBUF = BUF + 0x2000, BUF + 0x4000
+
+
+def p_tables():
+    return [(GP - 29008, dword(FMT_PTR)), (GP - 29032, dword(FMT_PTR)), (GP - 29056, dword(FMT_PTR)), (GP - 28976, dword(PBLK)), (PBLK + 3784, dword(PBUF)),
+            (GP - 32648, dword(KIND_L)), (GP - 32624, dword(KIND_G)), (GP - 32040, dword(0x10)), (GP - 32432, dword(0x9200000001C00000)),
+            (PBUF + 0x1000 + 2024, dword(0x10)), (PBUF + 0x1000 + 4072, dword(0x10)), (BUF + 0x6000 + 0x20000, bytes(8))]
+
+
+for i, (mode, flags, kind, polls) in enumerate(itertools.product((3, 4), (0, 0x10, 0x20, 0x30, 0x70), (0, 0x8000), (0x10, 0))):
+    if i % 2:
+        continue
+    p_scn(0x46FA0, 200 + i, (0x6B934, 0x680CC, 0x45F7C, 0x45D10, 0x45C2C, 0x456A0, 0x4572C, 0x6B79C, 0x64258, 0x6967C, 0x6B99C), "dma.%d" % i,
+          args=lambda r, m=mode, f=flags: (m | f, BUF + 0x300, 1), nres=2, budget=900000,
+          over={0x6B934: [0], 0x45F7C: [0, 0], 0x45D10: [0], 0x45C2C: [BUF + 0x6000, BUF + 0x6000], 0x456A0: [BUF + 0x8000], 0x4572C: [0, 1], 0x6B79C: [0]},
+          init=lambda r, p=polls: p_tables() + [(PBUF + 0x1000 + 2024, dword(p))], dev=kinds(BUF + 0x300, kind, 0))
+
+
+# The slot walker: 0x47d44 hands back each slot's id through a frame pointer, 0x47c98 the class word; the ids are the vendor and device pairs it tells apart.
+WALK = (0x680CC, 0x49E48, 0x4662C, 0x46A04, 0x47B04, 0x68BA0, 0x6B5D0, 0x4CA14, 0x47C98, 0x47A50, 0x46FA0, 0x46F58, 0x46DCC, 0x4ECF8, 0x4EC80,
+        0x47BE0, 0x46D20, 0x46BCC, 0x46AF4, 0x4653C, 0x46470, 0x46324)
+
+
+def slot_ids(ids):
+    def f(m, a):
+        m.model.write(a[4], word(ids[a[1] % len(ids)]))
+        return 1
+    return f
+
+
+IDSETS = ([0x12161077], [0x000310A9], [0x100A10A9], [0x12345678, 0x000310A9, 0x12161077, 0x100A10A9], [0xFFFFFFFF], [0x00010000, 0x12161077])
+for i, (ids, cls, mf, flags) in enumerate(itertools.product(IDSETS, (0x03000000, 0x02000000, 0x01000000), (0, 1), (0, 1))):
+    if i % 2:
+        continue
+    scn = p_scn(0x47FE8, 300 + i, WALK, "walk.%d" % i, args=lambda r, f=flags: (BUF + 0x300, PREC, f, BUF + 0xE00), nres=2, budget=900000,
+                over={0x49E48: [CHILD, 0], 0x4662C: [CHILD], 0x46A04: [CHILD, 0], 0x47C98: [cls], 0x47BE0: [mf, 0], 0x46470: [CHILD], 0x46BCC: [CHILD], 0x46DCC: [0], 0x47A50: [0, 1], 0x4CA14: [0], 0x46AF4: [CHILD], 0x4653C: [CHILD], 0x46324: [CHILD],
+                      0x46D20: [0], 0x4EC80: [0x41], 0x4ECF8: [0], 0x68BA0: [1, 0], 0x6B5D0: [0], 0x47B04: [0x1234]},
+                init=lambda r: p_tables() + [(BUF + 0x300 + 4, word(0x12161077 << 1 | 0)), (PREC + 32, b"\x00\x03")])
+    scn.stubs[0x47D44] = Stub(ret=slot_ids(ids), args=6, view=args_view)
+# ---- package q: 23 routines of slice 4 (the configuration records built for each node). SGI's bytes, so a scenario shows that the stock run reaches
+# the code; each routine gets the seeds that reached most of it.
+
+Q = {
+    0x49F70: (0x54494, 0x4C440, 0x53FB0, 0x680CC),
+    0x4A500: (0x54568, 0x680CC, 0x54A90),
+    0x4A64C: (0x58A88, 0x5442C),
+    0x4A9B8: (0x64198, 0x54A90, 0x49F70, 0x675C8, 0x49E48, 0x03AD4, 0x49CF8, 0x49C90, 0x54568, 0x680CC),
+    0x4AFBC: (0x53208, 0x680CC, 0x4A758, 0x4C440, 0x4A500, 0x4BDEC, 0x4A64C, 0x4BDD4, 0x4B384, 0x4AB14, 0x4A324, 0x4A068, 0x4A9B8, 0x4ADF4, 0x4EA30, 0x4A4D4, 0x4A4EC),
+    0x4B384: (0x49BC0, 0x62FE8, 0x680CC, 0x494A0, 0x491AC, 0x48FF0, 0x47FE8, 0x4ECF8, 0x4EC80, 0x49B84, 0x4942C, 0x4925C, 0x49344, 0x493B8, 0x675C8),
+    0x4F89C: (0x5442C, 0x44B34, 0x58A88),
+    0x4F9D0: (0x53208, 0x4F89C, 0x4F588, 0x4F4D4, 0x680CC, 0x67D4C, 0x4F4C4, 0x4F4F0),
+    0x54170: (0x58A88, 0x697EC, 0x57264, 0x53FB0, 0x54494, 0x680CC, 0x67518, 0x54130, 0x69728, 0x675F4, 0x54128, 0x64300),
+    0x54668: (0x54494, 0x680CC),
+    0x546C8: (0x54494, 0x697EC, 0x683B8, 0x53FB0, 0x680CC),
+    0x54898: (0x54494, 0x62FE8, 0x675A0, 0x50934, 0x675C8, 0x53FB0, 0x680CC),
+    0x54C6C: (0x67D4C, 0x64198, 0x54BB0, 0x54B54, 0x680CC, 0x6B5D0),
+    0x578EC: (0x03A20, 0x67D4C, 0x67868, 0x57864, 0x65F14, 0x680CC, 0x660B8, 0x675F4, 0x64F90, 0x697EC, 0x6587C, 0x655D8, 0x65478, 0x5B3B4, 0x69728, 0x64300, 0x68F48, 0x68724,
+              0x5E480, 0x5E878, 0x5E784, 0x57700, 0x57620, 0x57554, 0x03AD4, 0x57398, 0x57290, 0x60694, 0x60564, 0x60424, 0x671EC, 0x66B08, 0x6017C, 0x57834, 0x5E4FC, 0x5BDA4,
+              0x5F778, 0x58A88, 0x600D0),
+    0x587A4: (0x6B73C, 0x34B50, 0x6B5D0, 0x272DC, 0x680CC, 0x69728, 0x6967C, 0x67D4C),
+    0x5AE70: (0x52C74, 0x52BE0),
+    0x5B3B4: (0x64198, 0x697EC, 0x64F90, 0x56E2C, 0x5325C, 0x53220, 0x680CC, 0x57264),
+    0x5E784: (0x64198, 0x640F4, 0x63E78, 0x63D38, 0x63E18, 0x63B24),
+    0x5E878: (0x68724, 0x640F4, 0x63E78, 0x63D38, 0x63B24, 0x53DDC, 0x53AE0, 0x53968, 0x53798, 0x63E18, 0x5358C),
+    0x6017C: (0x57620, 0x6B934, 0x680CC, 0x6B99C, 0x4B384, 0x4AFBC, 0x4ADF4, 0x4AB14),
+    0x60424: (0x54A90, 0x54898, 0x546C8, 0x54668, 0x58A88, 0x675C8, 0x54568, 0x680CC),
+    0x60564: (0x54C6C,),
+    0x60694: (),
+}
+
+
+def q_scenario(function, seed, args=None, dev=None, init=None, over=None, name="", gp=GP, budget=300000):
+    """A package q scenario with arguments, device words, RAM and callee results pinned; the rest comes from the seed."""
+    return j_scenario(function, seed, Q[function], args=(lambda r: args) if args else None, dev=dev, init=(lambda r: init) if init else None, over=over,
+                      name="q.%05x.%s" % (function, name), budget=budget, gp=gp)
+
+
+def q_add(*a, **kw):
+    add(q_scenario(*a, **kw))
+
+
+NODE = 0x9200000000000000 + (5 << 33)           # node 5's register window
+PARTS = (0, 0xC001, 0xC002, 0xC003, 0xC004, 0xC013, 0xC102, 0xC105, 0xC110, 0xC202, 0xD000, 0xD002, 0xD100, 0xD102, 0xD112, 0xE000)
+
+# Pinned to the part numbers and tables the seeds did not pick, then seeds, per routine (the routines' own notes are in the spec).
+q_add(0x5AE70, 0, args=(0xffffffff80102000,), dev=None, init=[(0xffffffff80102008, b'\x00\x00\x00\x03'), (0xffffffff80102020, b'\x01'), (0xffffffff80102420, b'\x02'), (0xffffffff80102820, b'\x03')], name='kinds123.s0')
+q_add(0x5AE70, 0, args=(0xffffffff80102000,), dev=None, init=[(0xffffffff80102008, b'\x00\x00\x00\x02'), (0xffffffff80102020, b'\x02'), (0xffffffff80102420, b'\x02')], name='kinds22.s0')
+q_add(0x4A64C, 1, args=(0x9200000a00000000, 3, 49424, 0x9200001800000000), dev={0x9200000a00002048: 4096, 0x9200000a00000014: 0}, init=None, name='typec110.s1')
+q_add(0x4A64C, 1, args=(0x9200000a00000000, 3, 0, 0x9200001800000000), dev={0x9200000a00002048: 4096, 0x9200000a00000014: 0}, init=None, name='type0.s1')
+q_add(0x54170, 1, args=(0x9200000a00000000, 0xffffffff80100400, 3), init=[(0xffffffff80100420, b'\x00\x05')], over={0x58a88: 0}, name='kind3.s1')
+q_add(0x54170, 12, name='s12')
+q_add(0x54170, 1, args=(0x9200000a00000000, 0xffffffff80100400, 1), init=[(0xffffffff80100420, b'\x00\x05')], over={0x58a88: 0}, name='kind1.s1')
+q_add(0x54170, 1, args=(0x9200000a00000000, 0xffffffff80100400, 2), init=[(0xffffffff80100420, b'\x00\x05')], over={0x58a88: 0}, name='kind2.s1')
+q_add(0x54170, 1, args=(0x9200000a00000000, 0xffffffff80100400, 0), init=[(0xffffffff80100420, b'\x00\x05')], over={0x58a88: 0}, name='kind0.s1')
+q_add(0x6017C, 2, args=(0xffffffff80100400, 1), dev={0x9200000a00000004: 0xd000000}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='partd000.f1.s2')
+q_add(0x6017C, 0, args=(0xffffffff80100400, 257), dev={0x9200000a00000004: 0xc001000}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='partc001.f101.s0')
+q_add(0x6017C, 1, name='s1')
+q_add(0x6017C, 2, args=(0xffffffff80100400, 0), dev={0x9200000a00000004: 0xd100000}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='partd100.f0.s2')
+q_add(0x6017C, 0, args=(0xffffffff80100400, 0), dev={0x9200000a00000004: 0xc004000}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='partc004.f0.s0')
+q_add(0x6017C, 0, args=(0xffffffff80100400, 0), dev={0x9200000a00000004: 0xc110000}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='partc110.f0.s0')
+q_add(0x6017C, 2, args=(0xffffffff80100400, 0), dev={0x9200000a00000004: 0}, init=[(0xffffffff80100420, b'\x00\x05')], over={0x6b934: 0}, name='part0.f0.s2')
+q_add(0x4AFBC, 1, args=(0x9200000a00000000, 1, 3, 0), over={0x53208: 7, 0x4c440: 7, 0x4bdec: (3, 5, 0xffffffffffffffff), 0x4bdd4: (0, 0), 0x4ea30: (0xc110000, 0)}, name='part0.f1.qc110.s1')
+q_add(0x4AFBC, 0, args=(0x9200000a00000000, 0, 3, 53504), over={0x53208: 7, 0x4c440: 7, 0x4bdec: (3, 5, 0xffffffffffffffff), 0x4bdd4: (0, 0), 0x4ea30: (0xc102000, 0xd100000)}, name='partd100.f0.qc102.s0')
+q_add(0x4AFBC, 0, args=(0x9200000a00000000, 0, 3, 49153), over={0x53208: 7, 0x4c440: 7, 0x4bdec: (3, 5, 0xffffffffffffffff), 0x4bdd4: (0, 0), 0x4ea30: (0, 0xc001000)}, name='partc001.f0.q0.s0')
+q_add(0x4AFBC, 25, name='s25')
+q_add(0x4AFBC, 0, args=(0x9200000a00000000, 0, 3, 53248), over={0x53208: 7, 0x4c440: 7, 0x4bdec: (3, 5, 0xffffffffffffffff), 0x4bdd4: (0, 0), 0x4ea30: (0xc110000, 0xd000000)}, name='partd000.f0.qc110.s0')
+q_add(0x578EC, 6, args=(0, 0), init=[(0xffffffff80101148, b'\xff\xff\xff\xff\x80\x10 \x00'), (0xffffffff80102008, b'\x00\x00\x00\x01'), (0xffffffff80102020, b'\x01'), (0xffffffff80102024, b'\x00\x01\x00\x00')], name='cnt1.f0.s6')
+q_add(0x49F70, 80, name="s80")
+q_add(0x49F70, 18, name="s18")
+q_add(0x4A500, 5, name="s5")
+q_add(0x4A9B8, 4, name="s4")
+q_add(0x4A9B8, 2, name="s2")
+q_add(0x4F89C, 92, name="s92")
+q_add(0x4F89C, 6, name="s6")
+q_add(0x4F89C, 8, name="s8")
+q_add(0x4F9D0, 0, name="s0")
+q_add(0x4F9D0, 5, name="s5")
+q_add(0x4F9D0, 1, name="s1")
+q_add(0x54668, 3, name="s3")
+q_add(0x54668, 0, name="s0")
+q_add(0x546C8, 33, name="s33")
+q_add(0x546C8, 1, name="s1")
+q_add(0x546C8, 84, name="s84")
+q_add(0x54898, 2, name="s2")
+q_add(0x54898, 6, name="s6")
+q_add(0x54C6C, 6, name="s6")
+q_add(0x587A4, 69, name="s69")
+q_add(0x587A4, 3, name="s3")
+q_add(0x5B3B4, 59, name="s59")
+q_add(0x5B3B4, 35, name="s35")
+q_add(0x5E784, 2, name="s2")
+q_add(0x5E784, 8, name="s8")
+q_add(0x5E784, 0, name="s0")
+q_add(0x5E784, 3, name="s3")
+q_add(0x5E784, 7, name="s7")
+q_add(0x5E878, 99, name="s99")
+q_add(0x5E878, 1, name="s1")
+q_add(0x60424, 26, name="s26")
+q_add(0x60424, 3, name="s3")
+q_add(0x60564, 0, name="s0")
+q_add(0x60694, 0, name="s0")
+q_add(0x4B384, 2, args=(0x9200000a00000010, 1, 0xffffffff80100300), dev={0x9200000a00000014: 0xd112049}, over={0x49bc0: 1}, name='partd112.f1.m36.s2')
+q_add(0x4B384, 2, args=(0x9200000a00000010, 1, 0xffffffff80100300), dev={0x9200000a00000014: 0xd102001}, over={0x49bc0: 1}, name='partd102.f1.m0.s2')
+q_add(0x4B384, 0, args=(0x9200000a00000010, 1, 0xffffffff80100300), dev={0x9200000a00000014: 0xd002049}, over={0x49bc0: 1}, name='partd002.f1.m36.s0')
+q_add(0x4B384, 16, name='s16')
+q_add(0x4B384, 2, args=(0x9200000a00000010, 1, 0xffffffff80100300), dev={0x9200000a00000014: 0xd102049}, over={0x49bc0: 1}, name='partd102.f1.m36.s2')
+
+
+# 0x4f9d0 asks 0x4f89c for the node's record and slot twice (once for the node, once for the remote node 0x4f588 names): the stub hands back two RAM records.
+SLOT, SLOT2 = BUF + 0x3000, BUF + 0x3400
+
+
+def two_records(m, a):
+    m.model.write(a[1], dword(SLOT))
+    m.model.write(a[2], dword(SLOT2))
+    return 0
+
+
+for i, (word184, flags) in enumerate(itertools.product((3, 9), (0x2, 0x0, 0xFF))):
+    q_add(0x4F9D0, i, args=(5,), over={0x53208: 3, 0x4F588: (7, 0xFFFF), 0x4F89C: two_records},
+          init=[(SLOT2 + 184, word184.to_bytes(4, "big"))] + [(SLOT2 + 58 + 8 * k, bytes([flags])) for k in range(8)] + [(SLOT + 184, (3).to_bytes(4, "big"))], name="slots.%d" % i)
+# ---- package r: 24 routines of slice 4 (node discovery and the master routine). SGI's bytes, so a scenario shows that the stock run reaches the code;
+# the seeds are the ones that reached most of each routine.
+
+NODE_TAB = 0xA800000002000000     # the node record table the global pointer table names; node n's is at bits 39:33
+
+
+def node_tab(seed):
+    """Device words for every node's table: a record count at +8 and, per record of 1,024 bytes, the valid byte at +32, an id at +34 and flags at +36;
+    the rest of each record reads as the seed's address hash."""
+    r = random.Random(seed * 131 + 7)
+    dev = {}
+    for node in range(8):
+        b = NODE_TAB | node << 33
+        dev[b + 8] = r.choice((0, 1, 2, 2, 3, 3, 4, 5))
+        for i in range(1, 6):
+            rb = b + 1024 * i
+            dev[rb + 32] = 1 if r.random() < 0.8 else 0
+            dev[rb + 34] = r.randrange(8)
+            dev[rb + 48] = r.choice((-1 & 0xFFFF, 0, 1, 2, 3, 4, 5))
+            dev[rb + 36] = r.choice((0, 0x10000, 0x1010000, 0x20010000, 0x6000, r.getrandbits(32), r.getrandbits(32) & ~0x1000000, 0x80010000))
+    return dev
+
+
+def r_scenario(f, seed):
+    kw = {}
+    tab = lambda r: NODE_TAB | r.randrange(8) << 33
+    if f in (0x5E680, 0x5F1C0):
+        kw["args"] = lambda r: (tab(r), r.choice((0, 1, 0x50000)))
+    elif f in (0x5BE80, 0x5F2B8):
+        kw["args"] = lambda r: (tab(r), r.getrandbits(8))
+    elif f == 0x5D63C:
+        kw["args"] = lambda r: (tab(r), r.randrange(1, 4))
+    elif f == 0x5F798:
+        kw["args"] = lambda r: (r.choice((0, 1, 2, 3)),)
+        rr = random.Random(seed)
+        kw["over"] = {0x34B50: rr.choice((0, 1)), 0x5875C: rr.choice((0, 0, -1 & M64, 5)), 0x64258: rr.choice((0, 1)), 0x6280C: 0, 0x6B530: rr.choice((0, 1))}
+    return j_scenario(f, seed, R_CALLEES[f], gp=REAL_GP, dev=node_tab(seed), name="pkr.%05x.s%d" % (f, seed), **kw)
+
+
+R_CALLEES_5B8C0 = (0x4F9D0, 0x4FBF0, 0x4FD38)
+
+
+def heap_list(node, head, chain, z):
+    """The node's heap header (the word at +0x2048 of its RAM names a block), the block's two offsets and a chain of records, each a flag byte and the next one's offset."""
+    b = 0x9600000000000000 | node << 33
+    blk = b | 0x10000
+    dev = {b + 0x2048: 0x10000, blk + 16: 0x40, blk + 0x40: z, blk + 20: head}
+    for i, (flag, nxt) in enumerate(chain):
+        rec = b + head + 0x100 * i
+        dev[rec + 4] = flag
+        dev[rec] = nxt
+        dev[rec + 136] = i % 2
+    return dev
+
+
+for i, (node, head, chain, z) in enumerate(((0, 0, [], 0), (0, 0x300, [(1, 0x400), (0, 0x500), (1, 0)], 1), (3, 0x300, [(0, 0x400), (1, 0)], 0), (2, 0x300, [(1, 0)], 1))):
+    add(j_scenario(0x5B8C0, i, R_CALLEES_5B8C0, gp=REAL_GP, args=lambda r, n=node: (n, 0x77), dev=heap_list(node, head, chain, z), name="pkr.5b8c0.chain.%d" % i))
+
+
+R_SEEDS = {
+    0x5B334: (0,),
+    0x5BA24: (1,),
+    0x5BB44: (47, 1,),
+    0x5BE80: (103, 418, 16,),
+    0x5C328: (1,),
+    0x5C3C4: (36,),
+    0x5CC60: (28, 0, 4, 6, 21, 2,),
+    0x5CFF0: (813, 0, 1, 8, 27, 40, 47, 96, 554, 4, 12,),
+    0x5D450: (11, 6, 3, 9, 13, 16, 31,),
+    0x5D63C: (47, 510, 112, 13, 0, 4, 3, 24, 226,),
+    0x5E680: (36, 0,),
+    0x5EA08: (423, 4, 16, 349,),
+    0x5EE40: (12, 71, 8, 98, 0, 11,),
+    0x5F1C0: (1, 3, 0,),
+    0x5F2B8: (701, 39, 4,),
+    0x5F798: (7, 0, 6, 446, 1,),
+    0x5F950: (431, 3, 0, 46,),
+    0x5FC7C: (33, 0, 37, 665,),
+    0x5FF88: (23, 8,),
+    0x60580: (1, 0,),
+    0x60760: (627, 388, 135, 395, 637, 151, 103, 1033, 552, 969, 787, 614,),
+    0x649A0: (57, 25, 0,),
+    0x64EF8: (0,),
+}
+R_CALLEES = {
+    0x5B334: (0x531F4, 0x53208,),
+    0x5B8C0: (0x4F9D0, 0x4FBF0, 0x4FD38,),
+    0x5BA24: (0x53290, 0x62AE8,),
+    0x5EA08: (0x44758, 0x50B14, 0x5860C, 0x67D4C, 0x680CC, 0x68F64, 0x6B5D0,),
+    0x5BB44: (0x578EC, 0x58218, 0x5B8C0, 0x5EA08, 0x680CC, 0x68FE0,),
+    0x5BE80: (0x5608, 0x5CF3C, 0x67D4C, 0x680CC, 0x6B5D0,),
+    0x5C328: (0x40E0, 0x40F8,),
+    0x5C3C4: (0x43C78, 0x50CC4, 0x680CC, 0x6B73C,),
+    0x5CC60: (0x3A20, 0x5CE88, 0x5CF3C, 0x67D4C, 0x6B5D0,),
+    0x5CFF0: (0x27444, 0x527DC, 0x52800, 0x5306C, 0x5CE88, 0x5CF3C, 0x67D4C, 0x680CC, 0x6B5D0,),
+    0x5D450: (0x22A58, 0x22BDC, 0x22E70, 0x23184, 0x23220, 0x23368, 0x2338C, 0x67D4C,),
+    0x5D63C: (0x237D0, 0x24034, 0x24178, 0x241AC, 0x245B8, 0x5C438, 0x675F4, 0x67D4C, 0x680CC, 0x683B8, 0x697EC, 0x6B5D0,),
+    0x5E680: (0x5306C, 0x5875C,),
+    0x5EE40: (0x67D4C, 0x680CC, 0x6B5D0,),
+    0x5F1C0: (0x680CC,),
+    0x5F2B8: (0x587A4, 0x5C3C4, 0x5CF3C, 0x5E160, 0x67D4C, 0x680CC, 0x6B73C, 0x6B79C,),
+    0x5F798: (0x343BC, 0x34ABC, 0x34B50, 0x5875C, 0x62750, 0x6280C, 0x64258, 0x680CC, 0x6967C, 0x69728, 0x6B530,),
+    0x5F950: (0x588EC, 0x58948, 0x62750, 0x6280C, 0x64258, 0x680CC, 0x6967C, 0x69728, 0x6B530, 0x6B73C,),
+    0x5FC7C: (0x53E34, 0x5442C, 0x58A88, 0x5F778, 0x680CC, 0x6B5D0,),
+    0x5FF88: (0x58A88, 0x64BE8, 0x680CC, 0x6B5D0,),
+    0x60580: (0x58B9C,),
+    0x60760: (0x2EF0, 0x2F80, 0x2FFC, 0x3084, 0x3A14, 0x3A20, 0x3A80, 0x3A8C, 0x3AA4, 0x3AB0, 0x3AC8, 0x3AD4, 0x3AE0, 0x3AEC, 0x3B04, 0x40E0, 0x5608, 0x5CE0, 0x5D5C, 0x5DD8, 0x58C34, 0x58EAC, 0x59338, 0x59650, 0x59764, 0x59A84, 0x59AA8, 0x59C40, 0x59F20, 0x5A204, 0x5A49C, 0x5A588, 0x5AAE0, 0x5AB38, 0x5AD40, 0x5AE70, 0x5AF34, 0x5B080, 0x5B2C8, 0x5B334, 0x5B3B4, 0x5B8C0, 0x5BA24, 0x5BABC, 0x5BB44, 0x5BDA4, 0x5BE80, 0x5C2C0, 0x5C328, 0x5C3C4, 0x5C438, 0x5CC60, 0x5CE88, 0x5CF3C, 0x5CFF0, 0x5D450, 0x5D63C, 0x5E160, 0x5E480, 0x5E4FC, 0x5E680, 0x5E784, 0x5E878, 0x5EA08, 0x5ED3C, 0x5EE40, 0x5F0E8, 0x5F1C0, 0x5F2B8, 0x5F778, 0x5F798, 0x5F950, 0x5FC7C, 0x5FD98, 0x5FDDC, 0x5FEF0, 0x5FF0C, 0x5FF88, 0x600D0, 0x6017C, 0x60424, 0x60510, 0x60564, 0x60580, 0x60694, 0x64BE8, 0x64F48, 0x64F90, 0x667F0, 0x67518, 0x675F4, 0x67B74, 0x67C38, 0x67D28, 0x67D4C, 0x680CC, 0x683B8, 0x68F48, 0x68F64, 0x68FE0, 0x69438, 0x697BC, 0x697EC, 0x6B530, 0x6B5D0, 0x6B79C, 0x6B884, 0x6B890,),
+    0x649A0: (0x2AF0, 0x3464, 0x36B0, 0x35FD4, 0x36474, 0x36824, 0x36F28, 0x67D4C, 0x68F64,),
+    0x64EF8: (0x64BE8, 0x6B5D0,),
+}
+for _f, _seeds in R_SEEDS.items():
+    for _s in _seeds:
+        add(r_scenario(_f, _s))
+
+# The device-type word of the node block (bits 27:12 of the word at +4) picks the paths of 0x5b334 and 0x5ba24 that the seeds do not take.
+for _i, _v in enumerate((0, 0xD000, 0xD100, 0x1234)):
+    _dev = {0x9200000000000000 | 2 << 33 | 4: _v << 12}
+    add(j_scenario(0x5B334, _i, R_CALLEES[0x5B334], gp=REAL_GP, args=lambda r: (2,), dev=_dev, name="pkr.5b334.type.%d" % _i))
+    add(j_scenario(0x5BA24, _i, R_CALLEES[0x5BA24], gp=REAL_GP, args=lambda r: (2,), dev=_dev, over={0x62AE8: 1}, name="pkr.5ba24.type.%d" % _i))
+# ---- package u: 24 small routines at the start of the flash code (SGI's bytes, so a scenario shows that the stock run reaches the code)
+
+# Both orders and both zero cases, equal and coprime pairs, and values near 2^63 (the order test is signed, so bit 63 is left out).
+GCDS = [(0, 0), (0, 7), (9, 0), (12, 18), (18, 12), (17, 5), (5, 17), (7, 7), (1, 1), (270, 192), (1 << 40, 3 << 20), (0x7FFFFFFFFFFFFFFF, 3),
+        (1000000007, 998244353), (1 << 62, 3 << 31), (0x7FFFFFFFFFFFFFFE, 0x7FFFFFFFFFFFFFFF)]
+for i, (a, b) in enumerate(GCDS):
+    add(Scenario(name="u.gcd.%d" % i, function=0x39A8, args=(a, b), note="Euclid's loop through both order branches and both zero returns"))
+
+for i, v in enumerate([0, 0x000004, 0x00000901, 0x0000_0B20, 0xFFFFFFFF, M64]):
+    add(Scenario(name="u.prid.%d" % i, function=0x39F8, cp0={(15, 0): v}, note="coprocessor 0 register 15 returned"))
+add(Scenario(name="u.fir.0", function=0x3A04, note="floating-point control register 0 returned (the model's own)"))
+
+# Floating-point register accessors: a setter writes its register and the scenario compares it afterwards, a getter returns what the register held.
+SETTERS = {0x3A14: 0, 0x3AA4: 4, 0x3AC8: 5, 0x3AEC: 6, 0x3B04: 7, 0x3B38: 14, 0x3B44: 15}
+GETTERS = {0x3A20: 0, 0x3A8C: 4, 0x3AB0: 4, 0x3AD4: 5, 0x3AE0: 6, 0x3AF8: 7}
+for fn, n in SETTERS.items():
+    for i, v in enumerate(WORDS[:6]):
+        add(Scenario(name="u.set_f%d.%05x.%d" % (n, fn, i), function=fn, args=(v,), ret_bits=0, fout=(n,), note="$f%d written from the argument" % n))
+for fn, n in GETTERS.items():
+    for i, v in enumerate(WORDS[:6]):
+        add(Scenario(name="u.get_f%d.%05x.%d" % (n, fn, i), function=fn, regs={"f%d" % n: v}, note="$f%d returned" % n))
+
+for fn in (0x3A98, 0x3ABC):
+    add(Scenario(name="u.baud.%05x" % fn, function=fn, note="9600 returned"))
+
+# 0x3a44 sets or clears bit 16 of $f0 by its flag and returns the new value; the other bits must survive.
+for i, (flag, f0) in enumerate(itertools.product((0, 1, 2, M64), (0, 0x10000, M64, 0xFFFFFFFFFFFEFFFF, 0x123456789ABCDEF0, 0x8000000000000000))):
+    add(Scenario(name="u.f0_bit16.%d" % i, function=0x3A44, args=(flag,), regs={"f0": f0}, fout=(0,), note="bit 16 of $f0 follows the flag, the others are kept"))
+
+# The stack and global pointer moves sit in the delay slot of the return.
+for i, v in enumerate([STACK_TOP - 0x100, 0x1234, M64, 0]):
+    add(Scenario(name="u.set_sp.%d" % i, function=0x3B10, args=(v,), ret_bits=0, note="$sp = the argument as the routine returns"))
+    add(Scenario(name="u.set_gp.%d" % i, function=0x3B20, args=(v,), ret_bits=0, note="$gp = the argument as the routine returns"))
+    add(Scenario(name="u.get_gp.%d" % i, function=0x3B28, regs={"gp": v}, note="$gp returned"))
+add(Scenario(name="u.get_sp.0", function=0x3B18, note="$sp returned"))
+add(Scenario(name="u.get_ra.0", function=0x3B30, note="$ra returned: the caller's return address"))
+# ---- package o: 24 routines of node heap and record helpers (flash 0x47c98-0x5b2c8). Records live in node 0's window (address bits 39:33 zero),
+# which the model backs with RAM, so the node-relative links the routines follow land in it.
+
+NB = 0x9600000000000000
+NODE_RAM = [(NB + (n << 33) + lo, NB + (n << 33) + hi) for n in (0, 1) for lo, hi in ((0, 0x1010000), (0x3000000, 0x3002000))]
+CTX, FLAGW, CNTW, SPW, TABLE = BUF + 0x4000, BUF + 0x2000, BUF + 0x2010, BUF + 0x2020, BUF + 0x6000
+O_SEEDS = {}
+
+
+def o_scenario(function, seed, callees, name="", **kw):
+    s = j_scenario(function, seed, callees, name=name or "pk_o.%05x.s%d" % (function, seed), **kw)
+    s.ram = RAM + NODE_RAM
+    s.same_count = True
+    s.out = s.out + [(BUF + 0x400, 0x100)]
+    return s
+
+
+def o_gp(r, flag=None, cnt=None, sp=None, magic=None):
+    """The global pointer table's slots these routines read: the pointers to a context, a flag, a class count and a word, and a magic doubleword."""
+    out = [(GP - 28960, dword(CTX)), (GP - 32072, dword(FLAGW)), (GP - 28880, dword(CNTW)), (GP - 28936, dword(SPW))]
+    if flag is not None:
+        out.append((FLAGW, dword(flag)))
+    if cnt is not None:
+        out.append((CNTW, word(cnt)))
+    if sp is not None:
+        out.append((SPW, word(sp)))
+    if magic is not None:
+        out.append((GP - 32024, dword(magic)))
+    return out
+
+
+def records(base, kinds, r, rec=1024):
+    """`len(kinds)` 1,024-byte records at `base` (count at +8), each with the kind byte, a random index, flag word and flag halfword from small pools."""
+    out = [(base + 8, word(len(kinds)))]
+    for k, kind in enumerate(kinds):
+        b = base + k * rec
+        out += [(b + 32, bytes([kind])), (b + 36, word(r.choice((0, 0x10000, 0x10000000, 0x10010000, 0x20000, 5, 0xFFFFFFFF)))),
+                (b + 38, bytes([r.choice((0, 1, 2, 3, 0x10, 0x11, 0x12, 0x21)), r.choice((0, 1, 2, 3, 0x10, 0x11, 0x12))])),
+                (b + 40, bytes([r.choice((0, 0, 1, 3, 0x80, 0xFB))])), (b + 41, bytes([r.choice((0, 3, 5, 6, 9))])),
+                (b + 193, bytes([r.getrandbits(8)]))]
+    return out
+
+
+def seeded_o(function, seeds, callees, **kw):
+    for s in seeds:
+        add(o_scenario(function, s, callees, **kw))
+
+
+seeded_o(0x47C98, (0, 1, 2, 3), (0x47B04,))
+seeded_o(0x49C90, (0, 1), (), args=lambda r: (BUF + 0x100, BUF + 0x420), init=lambda r: [(BUF + 0x100, bytes(r.getrandbits(8) for _ in range(10))), (BUF + 0x420, b"\xAA" * 16)])
+seeded_o(0x4F4D4, (0, 1), (), args=lambda r: (BUF + 0x400, r.choice((0, 1, 0x1234, 0xFFFF, 0x12345))))
+seeded_o(0x4FD38, (0, 1, 2), (), args=lambda r: (BUF + 0x400, r.choice((0, 1, 0x7F, 0x80, 0x1234))),
+         init=lambda r: [(BUF + 0x400 + 8 * k, dword(r.getrandbits(64))) for k in range(3)])
+seeded_o(0x531F4, (0, 1, 2, 3), (), args=lambda r: (BUF + 0x400, r.choice((0, 3, 7, 8, 13, 0x1_0000_0002))), init=lambda r: [(BUF + 0x400 + 284 + 64 * k, word(0x5A5A5A5A + k)) for k in range(8)])
+seeded_o(0x53290, (0, 1, 2, 3, 4), (), args=lambda r: (BUF + 0x400, r.choice((8, 9, 15, 16, 31, 0, 40))), init=lambda r: [(BUF + 0x400 + 124 + 4 * k, word(r.getrandbits(32))) for k in range(24)])
+
+# 0x50b14: the counter goes to one of four texts; the first two guards leave without touching it.
+CASES = [(a, c, 1, 1) for a, c in itertools.product((0, 5), (0, 1, 2, 3, 6, -1, -2, -3, -6))] + [(0, 3, 0, 1), (0, 3, 1, 0)]
+for i, (a0, ctr, flag, allow) in enumerate(CASES):
+    add(o_scenario(0x50B14, i, (0x680CC,), args=lambda r, a=a0: (a,), over={0x68F64: allow}, name="pk_o.50b14.%d" % i,
+                   init=lambda r, c=ctr, f=flag: o_gp(r, flag=f) + [(CTX + 5416, word(c))]))
+
+for i, v in enumerate((0, 1, 5, 0xFFFF)):
+    add(o_scenario(0x50CC4, i, (), over={0x3A38: BUF + 0x400, 0x300000: v}, name="pk_o.50cc4.%d" % i,
+                   init=lambda r: [(BUF + 0x408, dword(PTR))]))
+
+# 0x52be0: a record's parent (the halfword link at +48) decides bit 1 of the byte at +51.
+for i, (link, pkind, pa, pb, mine, stub) in enumerate(itertools.product((-1, 1), (1, 2, 0), (5, 6), (5, 7), (5,), (0, 1))):
+    base = TABLE
+    add(o_scenario(0x52BE0, i, (), over={0x52B58: stub}, args=lambda r: (base, 0), name="pk_o.52be0.%d" % i,
+                   init=lambda r, l=link, k=pkind, a=pa, b=pb, m=mine: [(base + 48, struct.pack(">h", l)), (base + 40, bytes([m])), (base + 51, bytes([r.getrandbits(8)])),
+                                                                        (base + 1024 + 32, bytes([k])), (base + 1024 + 40, bytes([a])), (base + 1024 + 193, bytes([b]))]))
+
+# 0x5306c: a memo table of 1,024 doublewords at +7248 of the context, made on first use; (a1, a2, a3) and the table's entry pick the path.
+TABPTR = NB + 0x3000000
+for i, (a1, a2, a3, have, entry, flag) in enumerate(itertools.product((0, 3), (0, 1, 7, 2000), (0, 2), (0, 1), (-1, 0x77), (0, 1))):
+    if (a1 or a3) and (entry != -1 or flag) or a2 >= 1024 and entry != -1 or a2 < 1024 and flag or not have and (entry != -1 or flag):
+        continue
+    add(o_scenario(0x5306C, i, (0x20AD0, 0x67D4C), over={0x6B5D0: 0}, args=lambda r, a=a1, b=a2, c=a3: (BUF + 0x500, a, b, c), name="pk_o.5306c.%d" % i,
+                   init=lambda r, h=have, e=entry, f=flag, b=a2: o_gp(r, sp=f) + [(CTX + 7248, dword(TABPTR if h else 0))] + [(TABPTR + 8 * b, dword(e))] * (b < 1024)))
+
+# 0x533e4 and 0x534b0: 24-byte entries at +328 of the base, -1 in the first word for an unused one.
+ENT = BUF + 0x3000
+for i, (idx, used, ready, ticks) in enumerate(itertools.product((0, 2), (1, 0), (0, 1), (0, 4))):
+    if not used and (ready or ticks):
+        continue
+    add(o_scenario(0x533E4, i, (0xDED0, 0xDDE4), over={0x6B73C: list(range(100, 140))}, args=lambda r, x=idx, t=ticks: (ENT, x, 0x11, 0x22, t), name="pk_o.533e4.%d" % i,
+                   init=lambda r, x=idx, u=used, d=ready: [(ENT + 24 * x + 328, word(5 if u else -1)), (ENT + 24 * x + 336, word(d))]))
+for i, (idx, used, res, want) in enumerate(itertools.product((-1, 0, 5, 23, 24), (1, 0), (0, 3, -2, 9), (0, 5))):
+    if idx not in (0, 5) and (res != 0 or want != 0 or not used) or not used and (res or want):
+        continue
+    add(o_scenario(0x534B0, i, (), over={0x0EC04: res}, args=lambda r, x=idx, w=want: (ENT, x, 0x33, w), name="pk_o.534b0.%d" % i,
+                   init=lambda r, x=idx, u=used: [(ENT + 24 * x + 328, word(5 if u else -1))] * (0 <= x < 24)))
+
+# The node heap: a header at the offset held at +0x2048 of the node's window, four pools of (limit, top) words after the header's +12 offset.
+HDR = 0x1000
+MAGIC = 0x1234567890ABCDEF
+
+
+def heap(r, tops=(0x100, 0x200, 0x300, 0x400), limit=0x10000, magic=MAGIC, node=0):
+    nb = NB + (node << 33)
+    pools = 0x40
+    out = [(nb + 0x2048, dword(HDR)), (nb + HDR, dword(MAGIC if magic is None else magic)), (nb + HDR + 12, word(pools)), (nb + HDR + 16, word(0x30))]
+    for k, t in enumerate(tops):
+        out += [(nb + HDR + pools + 12 * k + 4, word(limit)), (nb + HDR + pools + 12 * k + 8, word(t))]
+    return out
+
+
+for i, (node, pool, size, limit, magic) in enumerate(itertools.product((0, 1, -1), (0, 1, 2, 3, 4), (1, 8, 100), (0x10000, 0x120), (MAGIC, 0))):
+    if node != 0 and (pool not in (0, 3) or size != 8 or limit != 0x10000 or magic == 0) or pool == 4 and (size != 8 or limit != 0x10000 or magic == 0):
+        continue
+    add(o_scenario(0x53FB0, i, (0x680CC,), over={0x6B5D0: 1}, args=lambda r, n=node, p=pool, s=size: (n & M64, p, s), name="pk_o.53fb0.%d" % i,
+                   init=lambda r, n=node, lim=limit, m=magic: o_gp(r, magic=MAGIC) + heap(r, limit=lim, magic=m, node=1 if n == -1 else n)))
+for i, (node, pool) in enumerate(itertools.product((0, 1), (0, 1, 2, 3))):
+    add(o_scenario(0x54BB0, i, (), args=lambda r, n=node: (n,), name="pk_o.54bb0.%d" % i,
+                   init=lambda r, n=node: o_gp(r, magic=MAGIC) + [(NB + (n << 33) + 0x2048, dword(HDR)), (NB + (n << 33) + 0x2048 + 16, dword(0x4000)), (NB + (n << 33) + 0x2198, dword(0x2000 << 14))]))
+for i, a0 in enumerate((0, 1, 2, 3, M64)):
+    add(o_scenario(0x54B54, i, (0x680CC,), args=lambda r, a=a0: (a,), init=lambda r: o_gp(r), name="pk_o.54b54.%d" % i))
+
+# 0x5442c: a chain of records, each with the type at +5 and a 32-bit link to the next at +0 (within the node).
+CH = [NB + 0x1000, NB + 0x1100, NB + 0x1200]
+for i, (head, kind) in enumerate(itertools.product((0, 1), (7, 8, 9, 0x30))):
+    add(o_scenario(0x5442C, i, (), args=lambda r, h=head, k=kind: (CH[0] if h else 0, k), name="pk_o.5442c.%d" % i,
+                   init=lambda r: [(CH[0], word(0x1100)), (CH[0] + 5, b"\x07"), (CH[1], word(0x1200)), (CH[1] + 5, b"\x08"), (CH[2], word(0)), (CH[2] + 5, b"\x09")]))

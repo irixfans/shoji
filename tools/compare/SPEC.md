@@ -99,6 +99,7 @@ one image are byte-identical and `diff` is a pass-or-fail check between two runs
 the first cache sweep on. The 17-function hybrid is request-identical to stock in slice 1 (475,356 requests, 16 console bytes) since the rebuilt
 functions retire SGI's instruction counts: QEMU cuts a processor's slice by the count, so a rebuilt function two instructions shorter moved the first cache run (prom notebook, 2026-11-26).
 This machine's cache-resident stack is the `promdata-filter` device, which is not a RAM device, so its stores are in the requests. `--ram` records the stores into RAM proper, which from slice 3 on are the PROM's copy of itself to `0x1a00000` (184,600 stores in 172,798 folded records); compare them with `--whole-run`, with the Rust functions' copies declared in `ip35/prom/divergences.d/s3.txt`.
+A sweep whose pass count differs between captures of one image (slice 4's cache-index loop at `0x3720` to `0x372c`: 19,677, 20,562 or 20,565 passes) is named by `cacherun LO HI reason`, flash offsets of the run's first operation: it compares as "a run happened here", its length and hash are not compared, and adjacent such runs are one request. The request before it and every request after it still compare; the instruction counts after it are attribution only, as everywhere. Declared in `ip35/prom/divergences.d/s4.txt`.
 The profile's state files are the flash, the NVRAM and its clock; `files --mask nvram0-clock.raw:8-9 --mask nvram0.raw:32761-32762` ignores the
 clock bytes the host's quit time moves.
 

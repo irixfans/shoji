@@ -38,7 +38,7 @@ def check(crates):
 
 def update(crate, repo, commit):
     pin = read_pin(crate)
-    slug = pin["repo"].removesuffix(".git").split("/", 3)[-1]
+    slug = pin["repo"]
     out = [f"# Copied unchanged from {slug}, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.",
            f"repo {pin['repo']}", f"commit {commit}"]
     for name in sorted(pin["files"]):

@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Put a new HAL and driver files on a disk NT Setup made, without running Setup again.
+
+usage: refresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS,DLL]
+
+The HAL replaces os/winnt40/hal.dll on partition 1 (and WINNT/system32/hal.dll on D: if Setup left one: the Indy's does not). Each
+--file replaces the file of that name wherever Setup installed it (D:'s WINNT/system32/drivers and WINNT/system32, partition 1's
+os/winnt40), and fails if there is none. The files are written with mtools and read back and compared by SHA-256; hidden, system
+and read-only attributes are kept. Partitions come from the MBR and the extended partition's first logical drive, as
+tools/ntsetup/mkdisk.sh lays them out.
+
+--display NAME=SYS,DLL makes NAME the installed display: SYS and DLL are written as D:'s NAME.sys and NAME.dll (created if absent), and
+the SYSTEM hive's ControlSet001 gets service NAME (system start, group Video) with Device0's InstalledDisplayDrivers, and every other
+Video-group service is disabled. Nothing else in the hive changes, and a disk that already runs NAME is left as it is. Needs the hivex
+Python binding, so run it in the toolchain image. Needs mtools and a stopped guest.
+"""
+import argparse
+import hashlib
+import importlib.util
+import os
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+
+ENV = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}
+P1_HAL = "os/winnt40/hal.dll"
+D_HAL = "WINNT/system32/hal.dll"
+D_DIRS = ("WINNT/system32/drivers", "WINNT/system32")
+P1_DIRS = ("os/winnt40",)
+D_SYSTEM = "WINNT/system32/config/system"
+SERVICES = "ControlSet001"
+
+
+def partitions(disk):
+    """Byte offsets of partition 1 and of D: (the first logical drive of the extended partition)."""
+    with open(disk, "rb") as f:
+        mbr = f.read(512)
+        entries = [struct.unpack("<B3sB3sII", mbr[446 + 16 * i:462 + 16 * i]) for i in range(4)]
+        first = entries[0]
+        ext = next((e for e in entries if e[2] in (5, 0xf, 0x85)), None)
+        if first[2] == 0 or ext is None:
+            sys.exit(f"refresh: {disk} has no partition 1 and extended partition")
+        f.seek(ext[4] * 512)
+        ebr = f.read(512)
+    logical = struct.unpack("<B3sB3sII", ebr[446:462])
+    if logical[2] == 0:
+        sys.exit(f"refresh: {disk}'s extended partition has no logical drive")
+    return first[4] * 512, (ext[4] + logical[4]) * 512
+
+
+def mtool(cmd, vol, *args, data=None):
+    p = subprocess.run([cmd, "-i", vol, *args], env=ENV, input=data, capture_output=True)
+    return p
+
+
+def attrs(vol, path):
+    """The DOS attribute letters of a file (hidden and system ones too), or None when it is not there."""
+    p = mtool("mattrib", vol, "::/" + path)
+    return None if p.returncode else set("".join(p.stdout.decode().split("::")[0].split()))
+
+
+def read(vol, path):
+    p = mtool("mcopy", vol, "-n", "::/" + path, "-")
+    if p.returncode:
+        sys.exit(f"refresh: cannot read {path}: {p.stderr.decode().strip()}")
+    return p.stdout
+
+
+def set_attrs(vol, path, sign, held):
+    p = mtool("mattrib", vol, *[f"{sign}{c.lower()}" for c in sorted(held)], "::/" + path)
+    if p.returncode:
+        sys.exit(f"refresh: cannot set attributes of {path}: {p.stderr.decode().strip()}")
+
+
+def replace(vol, label, path, src):
+    held = (attrs(vol, path) or set()) & {"R", "S", "H"}
+    if held:
+        set_attrs(vol, path, "-", held)
+    p = mtool("mcopy", vol, "-o", src, "::/" + path)
+    if p.returncode:
+        sys.exit(f"refresh: cannot write {label}:{path}: {p.stderr.decode().strip()}")
+    if held:
+        set_attrs(vol, path, "+", held)
+    want = hashlib.sha256(pathlib.Path(src).read_bytes()).hexdigest()
+    got = hashlib.sha256(read(vol, path)).hexdigest()
+    if got != want:
+        sys.exit(f"refresh: {label}:{path} reads back as {got}, not {want}")
+    if held and (attrs(vol, path) or set()) & {"R", "S", "H"} != held:
+        sys.exit(f"refresh: {label}:{path} lost its attributes")
+    print(f"refresh: {label}:{path} {want[:16]}")
+
+
+def hits(d, p1, name):
+    """Every place Setup installed a file of this name, as (volume, label, path)."""
+    return [(vol, label, f"{dir}/{name}") for vol, label, dirs in ((d, "D", D_DIRS), (p1, "P1", P1_DIRS))
+            for dir in dirs if attrs(vol, f"{dir}/{name}") is not None]
+
+
+def u16(*strings):
+    return b"".join((s + "\0").encode("utf-16le") for s in strings)
+
+
+def display_values(name):
+    """(key under Services, value, type, data) for the service and its Device0 key, as Setup's own OEM display entry writes them."""
+    dw = lambda n: struct.pack("<I", n)
+    return [(name, "Type", 4, dw(1)), (name, "Start", 4, dw(1)), (name, "ErrorControl", 4, dw(1)), (name, "Group", 1, u16("Video")),
+            (name, "ImagePath", 2, u16(rf"system32\drivers\{name}.sys")),
+            (name + r"\Device0", "InstalledDisplayDrivers", 7, u16(name) + b"\0\0"),
+            (name + r"\Device0", "VgaCompatible", 4, dw(0))]
+
+
+def find(h, node, path):
+    for part in path.split("\\"):
+        node = h.node_get_child(node, part) if node else None
+    return node
+
+
+def pending(h, name):
+    """What the hive still lacks: ((key, value, type, data) to set, [other Video-group services not yet disabled])."""
+    svcs = find(h, h.root(), SERVICES + r"\Services")
+    if not svcs:
+        sys.exit(f"refresh: the SYSTEM hive has no {SERVICES}\\Services")
+    todo = []
+    for key, val, typ, data in display_values(name):
+        node = find(h, svcs, key)
+        v = node and h.node_get_value(node, val)
+        if not v or h.value_value(v) != (typ, data):
+            todo.append((key, val, typ, data))
+    old = []
+    for n in h.node_children(svcs):
+        grp, start = h.node_get_value(n, "Group"), h.node_get_value(n, "Start")
+        if (h.node_name(n).lower() != name.lower() and grp and h.value_value(grp)[1].decode("utf-16le").rstrip("\0").lower() == "video"
+                and start and h.value_value(start)[1][:4] != struct.pack("<I", 4)):
+            old.append(h.node_name(n))
+    return todo, old
+
+
+def swap_display(path, name):
+    """Edit the hive file at path to run display service NAME; False when it already does."""
+    import hivex
+    h = hivex.Hivex(path)
+    todo, old = pending(h, name)
+    del h
+    if not todo and not old:
+        return False
+    h = hivex.Hivex(path, write=True)
+    svcs = find(h, h.root(), SERVICES + r"\Services")
+    for key, val, typ, data in todo:
+        node = svcs
+        for part in key.split("\\"):
+            node = h.node_get_child(node, part) or h.node_add_child(node, part)
+        h.node_set_value(node, {"key": val, "t": typ, "value": data})
+    h.commit(None)
+    del h
+    # hivexsh and hivex rewrite a value and grow the hive; an existing Start is flipped in place (see hivepatch.py)
+    spec = importlib.util.spec_from_file_location("hivepatch", pathlib.Path(__file__).resolve().parents[2] / "ip27/guest/hivepatch.py")
+    hivepatch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hivepatch)
+    buf = bytearray(pathlib.Path(path).read_bytes())
+    for svc in old:
+        hivepatch.set_dword(buf, f"\\{SERVICES}\\Services\\{svc}", "Start", 4)
+    pathlib.Path(path).write_bytes(buf)
+    h = hivex.Hivex(path)
+    left = pending(h, name)
+    del h
+    if left != ([], []):
+        sys.exit(f"refresh: the SYSTEM hive still lacks {left} after the edit")
+    return True
+
+
+def set_display(d, p1, name, sys_path, dll_path):
+    for f, canon, src in ((f"{name}.sys", "WINNT/system32/drivers", sys_path), (f"{name}.dll", "WINNT/system32", dll_path)):
+        targets = hits(d, p1, f)
+        if not any(path == f"{canon}/{f}" for _, _, path in targets):
+            targets.append((d, "D", f"{canon}/{f}"))
+        for vol, label, path in targets:
+            replace(vol, label, path, src)
+    if attrs(d, D_SYSTEM) is None:
+        sys.exit(f"refresh: {D_SYSTEM} is not on the disk")
+    with tempfile.TemporaryDirectory() as tmp:
+        hive = pathlib.Path(tmp, "system")
+        hive.write_bytes(read(d, D_SYSTEM))
+        if swap_display(str(hive), name):
+            replace(d, "D", D_SYSTEM, str(hive))
+        else:
+            print(f"refresh: D:{D_SYSTEM} already runs {name}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("disk")
+    ap.add_argument("--hal")
+    ap.add_argument("--file", action="append", default=[], metavar="NAME=PATH")
+    ap.add_argument("--display", metavar="NAME=SYS,DLL")
+    a = ap.parse_args()
+    if not (a.hal or a.file or a.display):
+        sys.exit("refresh: nothing to do: give --hal, --file or --display")
+    display = None
+    if a.display:
+        name, _, rest = a.display.partition("=")
+        sys_path, _, dll_path = rest.partition(",")
+        if not name.isidentifier() or not sys_path or not dll_path:
+            sys.exit(f"refresh: --display wants NAME=SYS,DLL, not {a.display!r}")
+        display = (name, sys_path, dll_path)
+    files = []
+    for spec in a.file:
+        name, sep, path = spec.partition("=")
+        if not sep or not name or not path:
+            sys.exit(f"refresh: --file wants NAME=PATH, not {spec!r}")
+        files.append((name, path))
+    for path in ([a.hal] if a.hal else []) + [p for _, p in files] + (list(display[1:]) if display else []):
+        if not os.path.isfile(path):
+            sys.exit(f"refresh: {path} is not a file")
+    o1, od = partitions(a.disk)
+    p1, d = f"{a.disk}@@{o1}", f"{a.disk}@@{od}"
+    if a.hal:
+        if attrs(p1, P1_HAL) is None:
+            sys.exit(f"refresh: {P1_HAL} is not on the disk")
+        replace(p1, "P1", P1_HAL, a.hal)
+        if attrs(d, D_HAL) is not None:
+            replace(d, "D", D_HAL, a.hal)
+    for name, src in files:
+        found = hits(d, p1, name)
+        if not found:
+            sys.exit(f"refresh: {name} is not installed on the disk")
+        for vol, label, path in found:
+            replace(vol, label, path, src)
+    if display:
+        set_display(d, p1, *display)
+
+
+if __name__ == "__main__":
+    main()

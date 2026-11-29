@@ -37,7 +37,7 @@ class PinTests(unittest.TestCase):
         subprocess.run(git + ["commit", "-q", "-m", "x"], check=True)
         commit = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
         d = self.crate("stale\n")
-        (d / "PIN").write_text("repo https://forge.example/owner/gr4.git\nsha256 0 x.rs\n")
+        (d / "PIN").write_text("repo gr4\nsha256 0 x.rs\n")
         defs_pin.update(d, str(repo), commit)
         self.assertEqual((d / "src" / "x.rs").read_text(), "pub const A: u32 = 1;\n")
         self.assertIn("from gr4,", (d / "PIN").read_text())

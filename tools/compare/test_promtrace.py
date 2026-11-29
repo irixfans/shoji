@@ -970,6 +970,72 @@ class OctaneProfile(unittest.TestCase):
         self.assertFalse(all(p.same(x, y) for x, y in zip(a, b)))
 
 
+class FreeCacheRuns(unittest.TestCase):
+    """Slice 4's cache sweep at flash offsets 0x3720 to 0x372c lasts a host-timed number of passes."""
+
+    ALLOW = "cacherun 0x3720 0x3730 sweep that ends on host timing\n"
+
+    def setUp(self):
+        p.set_profile("origin300")
+        self.addCleanup(lambda: (p.PROFILE.update(group=False, passes=False, rt=None, slack=0, free=()),
+                                 setattr(p, "TIME_REGS", p.O2_TIME), setattr(p, "CODE_END", 0x78000),
+                                 setattr(p, "FLASH_SIZE", 0x100000), setattr(p, "UART_TX_PA", 0x1F390007)))
+
+    def trace(self, passes, after=0x1, ic=100, pc="0xffffffffbfc03720", first=0x1):
+        recs = [io("w", "0x20", hex(first), 8, pc="0x1000"),
+                {"k": "cache", "pc": pc, "op": 11, "va": "0x9000000000000000", "rep": passes, "h": hex(passes * 7)},
+                io("w", "0x20", hex(after), 8, pc="0x1004")]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps({"schema": "prom-trace-draft/1"}) + "\n")
+            for n, r in enumerate(recs, 1):
+                f.write(json.dumps({"n": n, "ic": ic * passes + n, **r}) + "\n")
+            f.write(json.dumps({"k": "end", "n": len(recs), "ic": 0, "stop": "ic"}) + "\n")
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def allow(self, text=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write(self.ALLOW if text is None else text)
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def diff(self, a, b, allow):
+        args = argparse.Namespace(stock=a, ours=b, allow=allow, to_post1=False, ram=False, resync=False)
+        out = StringIO()
+        with redirect_stdout(out):
+            status = p.cmd_diff(args)
+        return status, out.getvalue()
+
+    def test_twins_with_different_pass_counts_compare_identical(self):
+        status, out = self.diff(self.trace(19677), self.trace(20562, ic=101), self.allow())
+        self.assertEqual(status, 0, out)
+        self.assertIn("requests: identical, 3", out)
+
+    def test_a_changed_store_after_the_run_is_still_a_divergence(self):
+        status, out = self.diff(self.trace(19677), self.trace(20562, after=0x2), self.allow())
+        self.assertEqual(status, 1)
+        self.assertIn("first divergence at request 3", out)
+
+    def test_a_changed_store_before_the_run_is_still_a_divergence(self):
+        status, out = self.diff(self.trace(19677), self.trace(20562, first=0x3), self.allow())
+        self.assertEqual(status, 1)
+        self.assertIn("first divergence at request 1", out)
+
+    def test_without_the_rule_the_pass_counts_diverge(self):
+        status, _ = self.diff(self.trace(19677), self.trace(20562), self.allow(""))
+        self.assertEqual(status, 1)
+
+    def test_a_run_outside_the_declared_code_still_compares(self):
+        status, _ = self.diff(self.trace(19677, pc="0xffffffffbfc05000"), self.trace(20562, pc="0xffffffffbfc05000"),
+                              self.allow())
+        self.assertEqual(status, 1)
+
+    def test_the_divergence_list_parses_with_allow(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "ip35", "prom", "divergences.d", "s4.txt")
+        self.assertEqual(p.load_cacheruns(path), [(0x3720, 0x3730)])
+        p.load_allow(path), p.load_ramfn(path), p.load_skips(path)
+
+
 class PerRegister(unittest.TestCase):
     def trace(self, records):
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:

@@ -293,6 +293,16 @@ TIME_REGS = O2_TIME
 
 
 def requests(records, time_regs=None):
+    """Compared requests in order, with adjacent free cache runs (mask_cache_runs) as one."""
+    free = ("cache", "run", "free")
+    last = None
+    for r in _requests(records, time_regs):
+        if r.key != free or last != free:
+            yield r
+        last = r.key
+
+
+def _requests(records, time_regs=None):
     """Compared requests in order. Reads of one time-dependent register with
     nothing compared in between are one request, whatever number of trace
     records the plugin split them into: its `wait` is (elapsed, interval)."""
@@ -386,6 +396,8 @@ def requests(records, time_regs=None):
             f = tuple(num(rec[x]) if x == "v" else rec[x] for x in ("op", "reg", "sel", "v") if x in rec)
             text = "cp0 " + " ".join(str(x) if i < 3 else "%#x" % x for i, x in enumerate(f))
             yield Req(("cp0",) + f, text, pc, n, None, None)
+        elif k == "cache" and rec.get("free"):
+            yield Req(("cache", "run", "free"), "cache run, pass count not compared", pc, n, None, None)
         elif k == "cache" and "h" in rec:
             # A run of cache operations and cache tag writes the plugin folded: how many, and a hash of each
             # one's operation and address (SPEC.md, Cache runs).
@@ -826,6 +838,26 @@ def mask_cp0(records, ranges):
         yield rec
 
 
+def load_cacheruns(path):
+    """`cacherun LO HI REASON...` lines: a folded cache run whose first operation is at flash offsets [LO, HI)
+    compares as "a run happened here": its length and hash are not compared, for a sweep that ends on host
+    timing (slice 4's 0x3720 loop). A run of other code, or any record after it, still compares."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "cacherun":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def mask_cache_runs(records, ranges):
+    for rec in records:
+        if ranges and rec["k"] == "cache" and "h" in rec and any(
+                lo <= (flash_offset(num(rec["pc"])) or -1) < hi for lo, hi in ranges):
+            rec = dict(rec, free=True)
+        yield rec
+
+
 def mask_values(records, rules):
     for rec in records:
         if rules and rec["k"] == "io" and rec["d"] == "w" and any(
@@ -973,11 +1005,12 @@ def cmd_diff(args):
     tail = until_idle if getattr(args, "until_idle", False) else (lambda r: r)
     rules = load_reqval(args.allow) if args.allow else []
     cp0val = load_cp0val(args.allow) if args.allow else []
+    cacheruns = load_cacheruns(args.allow) if args.allow else []
     heap = load_heap(args.allow) if args.allow else ([], set())
     POLL_GROUPS[:] = load_pollgroups(args.allow) if args.allow else []
-    a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val)), skips)))))
+    a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val), cacheruns)), skips)))))
     ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
-    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val)), ours_skips)))))
+    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val), cacheruns)), ours_skips)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     if getattr(args, "resync", False):

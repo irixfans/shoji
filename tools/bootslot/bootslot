@@ -1,18 +1,34 @@
 #!/bin/bash
 # Run a command in one of BOOTSLOTS host-wide slots (default 3), so parallel agents' boots
 # and captures cannot overload the host. Usage: tools/bootslot/bootslot COMMAND [ARGS...]
+# Waiters take slots in arrival order: only the oldest live ticket in $d/queue may try.
 n=${BOOTSLOTS:-3}
 d=${BOOTSLOT_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/shoji-bootslots}
-mkdir -p "$d"
+mkdir -p "$d/queue"
+read -r up _ </proc/uptime
+printf -v ticket '%s/queue/%015d-%d' "$d" "${up/./}" "$$"
+: >"$ticket"
+trap 'rm -f "$ticket"' EXIT
+trap 'exit 143' HUP INT TERM
 while :; do
-  for i in $(seq 1 "$n"); do
-    exec {fd}>"$d/$i"
-    if flock -n "$fd"; then
-      "$@"; rc=$?
-      exec {fd}>&-
-      exit $rc
-    fi
-    exec {fd}>&-
+  head=
+  for t in "$d"/queue/*; do
+    if kill -0 "${t##*-}" 2>/dev/null; then head=$t; break; fi
+    rm -f "$t"  # waiter died without cleaning up (SIGKILL)
   done
-  sleep 5
+  if [ "$head" = "$ticket" ]; then
+    for i in $(seq 1 "$n"); do
+      exec {fd}>"$d/$i"
+      if flock -n "$fd"; then
+        rm -f "$ticket"; trap - EXIT HUP INT TERM
+        "$@"; rc=$?
+        exec {fd}>&-
+        exit $rc
+      fi
+      exec {fd}>&-
+    done
+    sleep 1
+  else
+    sleep 3
+  fi
 done
