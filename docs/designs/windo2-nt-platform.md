@@ -425,7 +425,7 @@ the mapped linear buffer at 8, 16, 24 and 32 bpp and declines pointer shapes so 
 
 **Miniport.** Registers through the `Internal` bus at `0x16000000`. It offers one mode, the one the firmware left running, at
 8 bits a pixel, with the 8-bit colour map loaded through the colour registers. It does not program the timing or the pixel
-clock. The 16 and 32 bpp modes and their colour masks are not implemented ([`drivers/gbe/README.md`](../../drivers/gbe/README.md)).
+clock. `crime.sys` (which replaced this miniport) sets 8, 16 and 32 bits a pixel ([`drivers/crime/README.md`](../../drivers/crime/README.md)).
 
 **Shadow buffer.** The engine draws into mapped video memory with a linear stride and GBE needs 64 KiB tiles; the two
 coincide only for a 512-pixel-wide 8-bit mode. So the miniport presents a linear shadow and a refresher copies it into the
@@ -442,7 +442,7 @@ tiles.
   shadow against it in bands of 16 scan lines, and copies only changed bands to the tiles and the copy.
 - *Budget.* The refresher runs on a 33 ms DPC timer. Each tick scans up to 16 bands from a cursor that wraps round the
   screen and stops after pushing four changed ones; a band left over stays dirty for the next tick
-  ([`crates/gbe`](../../crates/gbe), [`drivers/gbe`](../../drivers/gbe)). With nothing changed, 1024x768 (48 bands) takes three
+  ([`crates/gbe`](../../crates/gbe), [`drivers/crime`](../../drivers/crime)). With nothing changed, 1024x768 (48 bands) takes three
   ticks, about 100 ms, to scan. The cost on hardware is unknown and measured at milestone 4.
 
 

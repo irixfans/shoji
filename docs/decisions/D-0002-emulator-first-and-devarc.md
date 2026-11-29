@@ -24,5 +24,5 @@ Every desktop boot check can run on either stage (`STAGE=devarc` or `STAGE=ntarc
 
 - [plan.md](../plan.md)
 - [replan section 4.1](../plans/replan.md)
-- [ntarc README](../../ntarc/README.md)
+- [devarc README](../../devarc/README.md) (the ARC stage's front-ends moved there from `ntarc/`)
 - [devarc README](../../devarc/README.md)

@@ -583,8 +583,10 @@ needs the same, as its UARTs sit at `offset xor 3` (section 4.9). A polled drive
 name `ioc4ser.sys`, built as `ioc3ser` is: a 10 ms timer drains the receiver into a ring, and the IOC4's ring DMA is not
 used, which also keeps the IOC4's DMA byte order out of the first drivers. The HAL owns port 0 as the console and debug port.
 Each port's RS-232 mode is a general-purpose pin (4 to 7 for ports 0 to 3) the driver sets to 0 (**established**, SGI's
-Linux and IRIX). The input clock is read from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. Acceptance is replan work area C's: a 4 KiB
+Linux and IRIX). The input clock should come from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. Acceptance is replan work area C's: a 4 KiB
 pattern both ways at 9600 and 115200 baud on each port.
+
+Built (2026-11-28): `ioc4ser.sys` takes UART 1 as COM1 on the shared `serialport` core, polled as above. It sets UART 1's transceiver pin to RS-232 and, for now, takes the clock from the IOC4's `+0x24` bit 0 as OpenBSD does, because the HAL does not yet hand the PIC's speed field to drivers. Only the load-time loopback has run, on QEMU's Origin 350 and Tezro; the pattern transfer has not, and ports 2 and 3 are not claimed.
 
 ### 5.4 Network
 

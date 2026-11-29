@@ -2,7 +2,7 @@
 
 - Date: 2026-11-26
 - Decided by: owner
-- Status: in force, amended twice on 2026-11-27: the little-endian firmware is a build of SGI's rebuilt PROM, not a thin NT console, and the owner's review of the dual-boot image settled how it fits (see the amendments at the end). Nothing built beyond what the chain loader already does on QEMU and a first packed IP27 image
+- Status: in force, amended 2026-11-28 (space by tuned LZMA, elite packers where measured) and twice on 2026-11-27: the little-endian firmware is a build of SGI's rebuilt PROM, not a thin NT console, and the owner's review of the dual-boot image settled how it fits (see the amendments at the end). Nothing built beyond what the chain loader already does on QEMU and a first packed IP27 image
 
 ## Context
 
@@ -96,7 +96,7 @@ The owner wants the little-endian side to look and feel exactly like SGI's PROM:
 | Origin 200, 2000 | CPU PROM identical to stock to its last console line (slices 2 to 6; all 433 functions slice 6 runs are in our sources, 30 as assembly equal to SGI's bytes). Compressed layout proven on a hybrid. Base I/O PROM not started | stock PROM, chain loader and the ARC stage, on QEMU |
 | Origin 300, 350, Fuel, Tezro | 155 functions rebuilt, slices 1 and 2 captured, 164 slice 2 functions left | the same |
 | Indy, Indigo2 | slice 1 started: 107 IP24 functions rebuilt | stock PROM on a modified chip, stub and ARC stage, on iris |
-| O2 | big-endian 90 of 91 modules; little-endian built with the ARC layer inside, at the desktop on the R5000 and R10000 modules | the final route's little-endian half already runs; the switch is the module |
+| O2 | big-endian 91 of 91 modules (the 91st is dead code, checked under Unicorn only); little-endian built with the ARC layer inside, at the desktop on the R5000 and R10000 modules | the final route's little-endian half already runs; the switch is the module |
 | Octane, Octane2 | slice 1 complete (193 functions of 1,766 rebuilt) | the ARC stage at the reset vector, emulator only |
 | Indigo | not started | none |
 
@@ -141,3 +141,15 @@ Decided by: owner, reviewing [dual-boot-image](../designs/dual-boot-image.md) on
 - Whether the finished IP27 rebuilds reach the ratio the O2 shows when both halves are built alike: a little-endian build of the IP27 PROM, then the pair measurement in [dual-boot-image](../designs/dual-boot-image.md#11-unknowns-and-what-settles-them).
 - Whether decode meets the no-visible-delay budget: instruction counts per console step from the capture comparison, first on the O2.
 - Whether the little-endian side's flash commands for the base I/O card work against the card's flash model, and whether NT needs its own updater.
+
+## Amendment 2026-11-28: space by tuned LZMA, elite packers where they win
+
+Decided by: owner.
+
+1. All our own code is stored in tuned LZMA. Regenerating SGI's gzip stream at unpack was an interim step and goes once our rebuilt parts replace it.
+2. The elite packers are adopted where a measurement shows they win on our images. The comparison will be in `docs/research/elite-packers.md`, which has not landed. Until it does, the packer is LZMA.
+
+### Consequences
+
+- The sizes in the amendments above stay estimates until a measured build replaces them.
+- Choosing a packer is a measured decision, not a preference: a packer that loses on the measurement is not adopted.

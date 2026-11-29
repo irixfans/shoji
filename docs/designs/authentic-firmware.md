@@ -86,7 +86,7 @@ The chain loader's shim is the installer and the IRIX to NT switch of the two-fi
 | Machine | Firmware that runs today (the working route is in section 1.2) | How the CPU becomes little-endian today | What is faux |
 |---|---|---|---|
 | Indy (IP24), Indigo2 (IP22) | SGI's stock PROM, patched at load by iris (one reset-path word and a 24-word hook, the image of a modified PROM chip), which loads a big-endian stub and then devarc (the working route, built) | The stub calls the PROM's own flip routine: EEPROM word 0 XOR `0x8400`, then `WR_ST`. The hook catches the little-endian restart | The patch (ruling 12 accepts it), the stub, iris's lane mirror (approximation; memory there must be doubleword-invariant, [hand-off](indy-firmware-handoff.md#divergences)), an NT environment block beside the PROM's own store |
-| O2 (IP32) | The Rust PROM rebuild (the working route) or, as the bring-up path, devarc as the whole flash image. The rebuild (90 of 91 modules, equal to stock to the menu, [prom notebook](../notebooks/prom.md)) built little-endian with devarc as a segment of its image behind the `nt-arc` option (R5000 module: `o2-prom-desktop`, the primary check; R10000 module: `o2-r10000-prom-desktop`) | the module variant, `big-endian=off` at launch (section 3.2) | The PROM itself (CRIME banks, MACE and the SCSI controller are set up by devarc, not by SGI's code), the CPU property, little-endian chipset behaviour (approximation) |
+| O2 (IP32) | The Rust PROM rebuild (the working route) or, as the bring-up path, devarc as the whole flash image. The rebuild (91 of 91 modules, equal to stock to the menu except the dead 91st, which is not in the image and is checked under Unicorn only, [prom notebook](../notebooks/prom.md)) built little-endian with devarc as a segment of its image behind the `arcfw` option (R5000 module: `o2-prom-desktop`, the primary check; R10000 module: `o2-r10000-prom-desktop`) | the module variant, `big-endian=off` at launch (section 3.2) | The PROM itself (CRIME banks, MACE and the SCSI controller are set up by devarc, not by SGI's code), the CPU property, little-endian chipset behaviour (approximation) |
 | Origin 200, 2000 (IP27) | devarc as the flash image (bring-up path). The chain loader, the working route, is built and runs on QEMU, on two processors and on two nodes too ([chain-load](chain-load.md)). The IP27 PROM rebuild is a hybrid that equals stock through slice 5 (to `Checking partitioning information`); slice 6, to `Loading BASEIO prom ..... DONE`, is in progress | `x-cpu-byte-order=little` before the first instruction | The PROM's Hub, Bridge, memory and PCI set-up, RAM size found by guarded reads, the property |
 | Origin 300/350, Fuel, Tezro (IP35 family) | devarc in flash (bring-up path). The chain loader is the working route and runs on QEMU: the shim, the stub in sector 0 and the layer in the flash tail ([chain-load](chain-load.md#35-the-origin-300-route)), `origin300-prom-desktop`. The rebuild is starting | as the Origin 200 | As above, and QEMU overwrites bytes `0x60` to `0xaf` of the image with a configuration record the real PROM builds from board EEPROM |
 | Octane (IP30) | devarc in flash (bring-up path until a little-endian rebuild exists). No rebuild started | as the Origin 200 | As above, and a HEART bank descriptor that only works with `x-heart-bank-wrap` |
@@ -189,7 +189,7 @@ Steps and tests:
 
 | Step | Work | Discriminating test |
 |---|---|---|
-| 1 | Finish the rebuild. 90 of 91 modules are Rust (the 91st is a dead copy of the platform file) and the three comparisons are identical to the first `Option?` on the R10000 offering. Remaining: scenarios past the menu (graphical console, install, boot from disk), the R5000 offering, and iris as the second target | The existing comparer, plus the negative tests. One unexplained first difference from an older capture at request 343,076 is recorded and not investigated |
+| 1 | Finish the rebuild. 91 of 91 modules are Rust (the 91st, a dead copy of the platform file, is not in the image and is checked under Unicorn only) and the three comparisons are identical to the first `Option?` on the R10000 offering. Remaining: scenarios past the menu (graphical console, install, boot from disk), the R5000 offering, and iris as the second target | The existing comparer, plus the negative tests. One unexplained first difference from an older capture at request 343,076 is recorded and not investigated |
 | 2 | Build `sloader`, `post1` and `firmware` from the same source with the CPU little-endian. The reset path needs no change: the O2 PROM never tests the bit | Section 1.1's comparison on the R10000 offering. Non-palindromic sites: the flash segment headers, a CRIME `ld`, the MACE PCI configuration register. The flash `env` segment must come out byte-identical |
 | 3 | devarc's O2 logic runs on top of the PROM behind the option (the plan and what was built are below). Its CRIME bank, MACE ISA, PCI, AIC-7880 and GBE set-up code is not in the layer, because the PROM did them | Option off equals step 2. On: `o2-prom-desktop` (R5000 module) |
 | 4 | Replace `big-endian=off` with the mode ROM's contents as a property of the CPU module, latched at cold reset (power-on and CRIME bit 11), kept across soft reset, reported by CRIME bit 8 | qtest: cold reset re-latches, soft reset keeps, bit 8 follows. Retires the setting [o2-little-endian](o2-little-endian.md) section 2 designs |
@@ -198,7 +198,7 @@ The QEMU work (`o2.c`, `crime.c`) belongs to the O2 model session. This design a
 
 #### Step 3 plan: the ARC layer inside the little-endian PROM
 
-The layer is a segment of the flash image, named `ntarc`, behind a build option. Option off: no segment, no hook, and the firmware
+The layer is a segment of the flash image, named `arcfw`, behind a build option. Option off: no segment, no hook, and the firmware
 segment is the step 2 build. Option on: Start System (and so the autoboot, which calls it) first offers the boot to the layer.
 The layer is not a second PROM and has no reset vector: the PROM's sloader, post1 and firmware run exactly as in step 2.
 
@@ -222,7 +222,7 @@ read, which NT's driver waits for.
 | cache flush, halt, power down, restart, reboot, enter interactive | `flush_caches` and `exit` of the stand-alone stage | the PROM's cache flush and the five routines its parameter block names, saved before the layer replaces the block |
 
 **Control passes** from `start_system`, after the PROM has printed its Starting up the system message and waited for Esc, to
-`nt_arc::start`. It looks for the flash segment `ntarc`, copies its body to uncached RAM above the PROM's heap (so the layer runs from
+`arcfw::start`. It looks for the flash segment `arcfw`, copies its body to uncached RAM above the PROM's heap (so the layer runs from
 RAM like the PROM's own code and is linked for no flash address) and calls it with the table. The layer builds its tree from the
 PROM's disks, reads the boot variables from the PROM's environment, and if `OSLOADER` is not an ARC device path it looks for
 the NT layout on the disks (the stand-alone stage's rule) and keeps the result in the environment. With a device path it runs
@@ -230,7 +230,7 @@ the NT layout on the disks (the stand-alone stage's rule) and keeps the result i
 its own candidates. The layer's exceptions and the SPB's vectors are the PROM's. The exit routines come back through the PROM,
 so Halt, Restart and the rest behave as on the PROM's own boot.
 
-**As built.** `ip32/prom/firmware/src/nt_arc.rs` (the table and the hook, about 220 lines), `devarc/src/o2prom.rs` (the layer), `devarc/src/o2tree.rs`
+**As built.** `ip32/prom/firmware/src/arcfw.rs` (the table and the hook, about 220 lines), `devarc/src/o2prom.rs` (the layer), `devarc/src/o2tree.rs`
 (the tree both O2 front-ends build) and `tools/pack/pack.py --append`. Where it differs from the plan: the plan stands, and the PROM's `dksc` open had never been driven, which showed that
 its controller limit was a second copy of the word the PCI set-up stores. The boot variables are seeded in the image: the PROM's flash writer
 hung in its wait for a page on a loaded host (cause not shown; the stand-alone stage's writer retries because the model ends a page load whose bytes
@@ -334,7 +334,7 @@ The ARC services are one library (`crates/arcfw`, renamed from `ntarc`): the 19 
 
 | User | What it links | State |
 |---|---|---|
-| Each little-endian rebuilt PROM | the whole library, as a module group of the step 2 image behind a build option, replacing the PROM's ARCS vector and loader modules. It is not a second PROM | O2 built (`ip32/prom/firmware`, option `nt-arc`). Every other machine waits on its rebuild |
+| Each little-endian rebuilt PROM | the whole library, as a module group of the step 2 image behind a build option, replacing the PROM's ARCS vector and loader modules. It is not a second PROM | O2 built (`ip32/prom/firmware`, option `arcfw`). Every other machine waits on its rebuild |
 | The bring-up and diagnostics tool (devarc, below) | the whole library, with a board front-end per machine that does the hardware set-up the PROM would have done | runs today as the `devarc/` front-ends, on QEMU and iris |
 | The Visual Workstation x86 loader (`vixnt/loader`) | the disk, FAT, ISO 9660 and status modules, with `default-features = false` | built |
 | The Indy and Origin HALs (`ip22/hal`, `ip27/hal`) | the environment store (`env`), so NT and the firmware read and write the same variables | built |
@@ -380,7 +380,7 @@ devarc was once a separate development-only loader with its own small ARC core, 
 | Build steps and CI | the `ntarc` and `devarc` steps of `tools/toolchain/build-all.sh` and jobs of `.forge/workflows/checks.yml` are one `devarc` step and job. It builds every board, the RAM-disk variants and the Indy hook test |
 | Checks | the `STAGE=ntarc` setting of `tools/bootcheck` is gone: devarc reads its disk by default and `RAMDISK=1` selects the RAM-disk mode |
 
-The library's rename to `arcfw` is done: the crate, the O2 PROM firmware's `nt-arc` dependency, `vixnt/loader`, the HALs, devarc and the lock files. The flash segment name `ntarc` in `tools/pack` and the O2 firmware is not part of it: it names the layer in the image, not the crate.
+The library's rename to `arcfw` is done: the crate, the O2 PROM firmware's dependency, `vixnt/loader`, the HALs, devarc and the lock files. The flash segment and the O2 build option followed (2026-11-28): both are `arcfw` now.
 
 ## 5. The latch in the emulators
 
@@ -640,7 +640,7 @@ Owner decision of 2026-11-27, second review ([D-0031](../decisions/D-0031-two-fi
 
 The O2 control channel's own list is at the end of section 11.8.
 
-Sizes in section 11.3 come from compressing the stock images and our O2 builds (deflate and LZMA in Python, zstd cross-check) and from the IP27 rebuild's function list; the two-firmware rows are arithmetic on them. No decoder or packed image was built or run, and the little-endian side's switch command does not exist (the rewrite it will call does, [chain-load](chain-load.md#31-what-the-shim-does-in-order)). The Indy's wrong-view store, the `WR_ST` reload, the replay, the little-endian build sizes (the IP27 and IP35 rows are arithmetic on the big-endian pieces and the O2's library size) and the neutral vector on every platform except the Indy are inferred or unmeasured, as marked. Also not verified: that `powerflash` refuses the local node; whether CRIME's DCOK output reaches the R5000's VccOk and whether control bit 11 pulses it; whether CRIME and HEART handle a little-endian lane (section 11.2.2); whether the stock flip's RFE clear affects refresh after `WR_ST` (the Indy row); the fitted Origin flash part's erase unit and times.
+Sizes in section 11.3 come from compressing the stock images and our O2 builds (deflate and LZMA in Python, zstd cross-check) and from the IP27 rebuild's function list; the two-firmware rows are arithmetic on them. No decoder or packed image was built or run, and the rebuilt little-endian PROM's switch command does not exist. The Origin 300's ARC stage runs the rewrite from a menu entry and `OSMODE=irix` at a restart on QEMU ([chain-load](chain-load.md#31-what-the-shim-does-in-order)); NT's own request for it is not built. The Indy's wrong-view store, the `WR_ST` reload, the replay, the little-endian build sizes (the IP27 and IP35 rows are arithmetic on the big-endian pieces and the O2's library size) and the neutral vector on every platform except the Indy are inferred or unmeasured, as marked. Also not verified: that `powerflash` refuses the local node; whether CRIME's DCOK output reaches the R5000's VccOk and whether control bit 11 pulses it; whether CRIME and HEART handle a little-endian lane (section 11.2.2); whether the stock flip's RFE clear affects refresh after `WR_ST` (the Indy row); the fitted Origin flash part's erase unit and times.
 
 ### 11.8 O2: choosing the byte order from the running machine
 

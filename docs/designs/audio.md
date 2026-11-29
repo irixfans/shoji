@@ -4,7 +4,7 @@ Status: the O2 driver is written (2026-11-27): [`mace-audio`](../../crates/mace-
 the `o2-audio` boot check ([windo2 notebook](../notebooks/windo2.md)). The Indy's HAL2 driver is written too (2026-11-27): [`hal2`](../../crates/hal2/README.md) and
 [`hal2.sys`](../../drivers/hal2/README.md), with the `indy-audio` check ([windy notebook](../notebooks/windy.md)). RAD1 is written too (2026-11-27 and 28): [`rad1`](../../crates/rad1/README.md) and
 [`rad1.sys`](../../drivers/rad1/README.md) drive the Octane (`octane-audio`, [octane notebook](../notebooks/octane.md)), the Origin 2000's MediaIO (`origin2000-audio`) and the PCI Digital Audio Board through its AES3 output (`origin200-audio`, [origint notebook](../notebooks/origint.md)).
-Wave in works on the O2 and on the Octane's RAD1 (2026-11-28): `\Device\WaveIn0` in `maceaud.sys` and `rad1.sys`, recorded through `waveIn*` against a WAV the emulator feeds its input (the `o2-audio` and `octane-audio` checks). All three have a master volume through the mixer API too (2026-11-28): [`sgimix.dll`](../../drivers/sgimix/README.md), one mixer driver over the wave devices' volume codes, which `sndvol32` and the Multimedia applet's mixer calls find; each check sets a volume in the guest and finds the capture's gain at the volume set. The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
+The drivers install through the Multimedia applet's Add button from an `oemsetup.inf` (the Octane's `rad1.sys`, 2026-11-28; the other two INFs are written and not run). Wave in works on the O2 and on the Octane's RAD1 (2026-11-28): `\Device\WaveIn0` in `maceaud.sys` and `rad1.sys`, recorded through `waveIn*` against a WAV the emulator feeds its input (the `o2-audio` and `octane-audio` checks). All three have a master volume through the mixer API too (2026-11-28): [`sgimix.dll`](../../drivers/sgimix/README.md), one mixer driver over the wave devices' volume codes, which `sndvol32` and the Multimedia applet's mixer calls find; each check sets a volume in the guest and finds the capture's gain at the volume set. The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
 sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)), which settles section 3 below as observed.
 
 This page names every SGI audio part on the machines we target or plan, says what we hold on each, and orders the work. It
@@ -26,7 +26,7 @@ the Indigo's HAL1 alone, on the public 6.5.7 diagnostics, graded as such there. 
 | 1 | MACE audio interface and AD1843 codec | O2 | The MACE specification and the AD1843 data sheet are both held. QEMU models both with qtests and a host audio path. OpenBSD's driver is BSD-licensed. The HAL already reserves the interrupt vectors |
 | 2 | HAL2 (inventory name "A2") | Indy, Indigo2 | Two public drivers (NetBSD's is BSD). The HPC3 side is in a held specification. No HAL2 specification is held and iris is the only model; it records what its codec reads, so no iris change was needed (built: `indy-audio`) |
 | 3 | RAD1 | Octane and Octane2 (board 12), Origin 2000 and Onyx2 MediaIO (board 7), the PCI Digital Audio Board (board 13) | One driver, three board variants. QEMU models all three. The evidence is thin: IRIX binaries read by chips, plus a Linux driver that was posted and never merged. The Octane is emulator-only for NT |
-| 4 | ICE1724 on the DM8 board | Tezro, Origin 350, Onyx 350, Fuel (option) | A standard PCI chip with a vendor data sheet, but no model anywhere and the PIC machines are not built |
+| 4 | ICE1724 on the DM8 board | Tezro, Origin 350, Onyx 350, Fuel (option) | A standard PCI chip with a vendor data sheet. QEMU models it on branches that no NT-capable build carries yet, and the driver is unbuilt ([section 7](#7-ice1724-on-the-dm8-the-pic-machines)) |
 | later | Indigo's DSP56001 and HAL1 gate array | Indigo | Needs a DSP program of our own and an HPC1 DMA path. No model |
 | not planned | Creative EMU10K2, USB audio, Sonic HDSP card | IP35 options, Octane option | No register contract, no NT 4.0 USB audio class, or not SGI audio |
 
@@ -72,14 +72,25 @@ and `necsnd.sys`.
 
 - One `.sys` per chip. `DriverEntry` finds the chip itself, as `macenet` does, and creates `\Device\WaveOut0` and `\Device\WaveIn0`
   (plus MIDI or auxiliary devices if the chip has them). It has no class driver above it.
-- `mmdrv.dll` is the user-mode client. `winmm` loads it through the `Drivers32` registry key, and it opens the numbered device
+- The stock `mmdrv.dll` is the user-mode client, until the per-chip DLL below replaces it. `winmm` loads it through the `Drivers32` registry key, and it opens the numbered device
   objects. Wave data moves as pended read and write requests, and format, state, position and volume are device control codes.
   The code names come from the DDK's sound headers. Take them from the kit, do not retype them.
 - The interrupt routine does the minimum. A DPC moves samples between the pended buffers and the chip's ring, and completes
   each request when its buffer has played.
 - Registry settings live under the service's `Parameters` key. A hand-installed driver also needs its `Drivers32` entries and its
   service key, which `tools/ntdisk` already writes for `macenet` and `seeq8003`. The Multimedia applet's Add button and an
-  `oemsetup.inf` is the user-facing route and follows later.
+  `oemsetup.inf` is the user-facing route (built, 2026-11-28, for `rad1.sys`: see [the octane notebook](../notebooks/octane.md)). The applet
+  copies the DLL and the kernel driver and registers the DLL's types in `Drivers32`; the kernel driver's service is the DLL's to create when it
+  answers `DRV_INSTALL`, as `sgimix.dll` does for whichever of `maceaud`, `hal2` and `rad1` the disk carried.
+
+#### One user-mode DLL per chip
+
+Owner decision, 2026-11-28 ([D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md)). Each chip ships one user-mode DLL,
+named like its driver: `maceaud.dll`, `hal2.dll`, `rad1.dll`, and `ice1724.dll` for the DM8's chip under the same rule. For its
+chip, each replaces the stock `mmdrv.dll` and our `sgimix.dll`. It is the wave client `winmm` loads through `Drivers32`, and it
+carries the mixer that `winmm` loads from the `mixer` value. The shared code is the crate `sgiaudio`, renamed from `wave-mixer`.
+Nothing is built yet: the drivers still install `sgimix.dll`, and the notes in this section describe that installed state until
+the per-chip DLLs land.
 
 #### What winmm and the applets need from a device
 
@@ -370,8 +381,21 @@ The vendor data sheet is the first source for the register work, and the Revolut
 
 #### Models
 
-None. Searching QEMU `sgi-origami` and the public iris tree for `ice1724` finds nothing. A driver proof needs a new
-QEMU device first, written from the data sheet and landed under the manual-page-before-device rule.
+QEMU models it, newer than this page's first reading (2026-11-28): `sgi-dm8` (`hw/audio/sgi-dm8.c`, manual page `sgi-dm8.rst`, qtest `sgi-dm8-pic`) is an ICE1724 PCI device with two variants, `dm8` (the Revolution 7.1 wiring: AK4381 and AK4355 on the GPIO pins, a configuration EEPROM, subsystem ID `1412:3630`) and `ac97` (for the Tezro tower's onboard audio, inferred to be the same controller on its AC'97 link); it plays the interleaved and S/PDIF playback engines to a host audiodev and captures the first record engine from it. A further commit wires the Tezro tower's onboard audio behind a TI PCI2050 bridge. The model is on QEMU branches (`kasync-base` `3a2aeac067e` carries the card and its page; the Tezro wiring is `4373acc3e74` on `inferno2007-onyx2`), and none of the builds that exist also has the little-endian PIC (`e5558ae9d39`, QEMU an earlier change) the Origin 350's NT checks need, so no build runs both. iris has none. The model's page lists its approximations (soft reset, EEPROM image, converter behaviour); it is a test bench, not a specification.
+
+#### What the IP35 machines carry (2026-11-28)
+
+From chips (`software/kernel/audio-drivers.md`, `audio-survey.md`, `devices/dm8`, `devices/ice1724`, `devices/rad1`; the IP34 and IP35 platform pages and the system controller notes say nothing of audio) and SGI's own documents:
+
+| Machine | Audio | Grade | QEMU model |
+|---|---|---|---|
+| Fuel | no onboard audio (hardware guide 007-4480-001 p. 28). Owners add cards: `MAD revision 1` (DM8) in 13 of 36 captures, a Creative PCI card (EMU10K2, three functions on one slot) in 6, no RAD | established (the guide), observed (captures); that SGI supports the DM8 here is unknown | `sgi-dm8` in head E's first free slot |
+| Origin 300 | none onboard and no audio option in its documents; one of 10 captures lists a Creative card | observed | none for it; `sgi-rad1-pci` would fit any slot |
+| Origin 350, Onyx 350, Onyx4 | the DM8 as an option (SGI note 007-4077-001 names all three as tested hosts); the RAD PCI Digital Audio Board (board 13) in 3 of 12, 5 of 10 and 2 of 3 captures; the Origin 350 guide has no audio text | established (note), observed (captures) | `sgi-dm8` and `sgi-rad1-pci`, on any free PCI slot of a PIC head |
+| Tezro rackmount | the DM8 as an option (007-4643-003 p. 34) | established | as above |
+| Tezro tower | onboard audio on the I/O daughtercard (007-4564-001 p. 32: four RCA jacks, a speaker-power port, two 3.5 mm jacks): `MAD revision 1` in captures; a RAD board (13.0) on the option buses in 5 of 17 | established for the jacks, inferred that the controller is the ICE1724 on an AC'97 link | `sgi-dm8,variant=ac97` behind the TI bridge (branch only) |
+
+Nothing here has a driver or a check. What would be needed, in order: `ice1724.sys` (the vendor data sheet and chips for the controller, the DM8 recipe from chips and Linux's `revo.c` for the converters, the EEPROM, an interrupt on the PIC); a QEMU build with the little-endian PIC and the DM8 together; the IP35 HAL's PCI resource assignment and interrupt routing for a card on a PIC bus. The shorter path that does exist, `rad1.sys` on a PCI Digital Audio Board (board 13) in an Origin 350's slot, was not tried: `rad1.sys` looks for the card on PCI bus 0 only, the Origin 350's NT checks need the stock PROM payload another run did not have, and the IP35 HAL was being changed by others. Nothing was built or changed for step 3 of the round; this section is the record.
 
 #### Driver
 
@@ -419,7 +443,7 @@ The order in section 1 follows evidence strength and test-bench readiness togeth
 | Independent chip document | MACE spec, AD1843 data sheet | HPC3 spec only | none | vendor data sheet |
 | Public driver | OpenBSD, Linux | NetBSD, Linux | a posted, unmerged Linux driver | Linux |
 | RE in chips | MACE side | none | register file, thin grades | register file |
-| Model with a capture path | QEMU, set `audiodev` | iris, `IRIS_AUDIO_DUMP` | QEMU | none |
+| Model with a capture path | QEMU, set `audiodev` | iris, `IRIS_AUDIO_DUMP` | QEMU | QEMU, on branches without the IP35 little-endian PIC |
 | Machine state in NT | green desktop checks | green on iris | emulator-only or unbuilt | unbuilt |
 
 The rule: HAL2 second when iris offers a capture path by the time the O2 driver lands, RAD1 second otherwise. RAD1's model is

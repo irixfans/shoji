@@ -321,8 +321,11 @@ nor iris models it.
 The Challenge and Onyx monitors (IP19, IP21, IP25; chips `45942260`, reviewed,
 `platforms/everest/prom-software.md`) build ARCS with the SPB
 at 0x1000 and leave free memory from 0x4000 to 0x15fffff, which covers
-NT's loader at 6 MiB. They never write Config, and the CPU boards' own
-reset PROM, which sets byte order, is not held.
+NT's loader at 6 MiB. They never write Config. The CPU boards' own reset
+PROM is not held as an image, but chips (`8017530c`, reviewed) now reads its
+source: on IP19 byte order is bit 2 of each slice's own EAROM, written by the
+stock `big N` command, and on IP25 it is a mode word inside the reset PROM, so
+it changes only with a different PROM chip.
 
 ## Discovery work
 

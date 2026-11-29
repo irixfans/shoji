@@ -101,7 +101,7 @@ flowchart TB
   subgraph primary["Working route, built on the R5000"]
     direction LR
     b1["module whose mode PROM says little-endian<br/>QEMU models it with big-endian=off"] --> b2["our little-endian PROM rebuild 4.18<br/>menu, Start System"]
-    b2 --> b3["ntarc o2prom segment<br/>inside the PROM image"]
+    b2 --> b3["arcfw o2prom segment<br/>inside the PROM image"]
     b3 --> b4["osloader, windo2.dll"]
   end
   subgraph later["Final route, not built"]
@@ -111,7 +111,7 @@ flowchart TB
   end
 ```
 
-The stock big-endian PROM cannot run on a little-endian CPU, so the O2's working route is a little-endian module and our rebuilt PROM with the layer inside (`o2-prom-desktop`, R5000 module, the primary check; `o2-r10000-prom-desktop` on the R10000). The rebuild is 90 of 91 modules Rust and equal to stock to the first `Option?` on the R10000 offering. The latch is a serial mode ROM that software cannot rewrite, so changing order means changing the module (a socketed or plug-in part, [D-0010](decisions/D-0010-no-hardware-modification-amended.md)), and `setenv` asks the sdz-mods emulator to switch ([D-0024](decisions/D-0024-sdz-mods-leveraged.md)). Details: [windo2](designs/windo2-nt-platform.md), [o2-little-endian](designs/o2-little-endian.md), [authentic-firmware 3.2, 11.2.2 and 11.8](designs/authentic-firmware.md).
+The stock big-endian PROM cannot run on a little-endian CPU, so the O2's working route is a little-endian module and our rebuilt PROM with the layer inside (`o2-prom-desktop`, R5000 module, the primary check; `o2-r10000-prom-desktop` on the R10000). The rebuild is 91 of 91 modules Rust (the 91st, a dead copy of the platform file, is not in the image and is checked under Unicorn only) and equal to stock to the first `Option?` on the R10000 offering. The latch is a serial mode ROM that software cannot rewrite, so changing order means changing the module (a socketed or plug-in part, [D-0010](decisions/D-0010-no-hardware-modification-amended.md)), and `setenv` asks the sdz-mods emulator to switch ([D-0024](decisions/D-0024-sdz-mods-leveraged.md)). Details: [windo2](designs/windo2-nt-platform.md), [o2-little-endian](designs/o2-little-endian.md), [authentic-firmware 3.2, 11.2.2 and 11.8](designs/authentic-firmware.md).
 
 ### 3.3 Origin 200 and Origin 2000 (IP27)
 
@@ -194,7 +194,7 @@ NT drivers use plain loads and stores and no HAL hook can swap bytes, so swappin
 | Origin 300, 350, Fuel, Tezro | The same flash word; `setmodebits` writes it and says "reset required" | Same as Origin; Fuel refuses `setmodebits` | XBridge little-endian in the model; PIC behaviour is inferred (rule R of the design, an approximation) | restart property on the bring-up path (`x-cpu-byte-order` reaches IP35 since QEMU an earlier change); the replay of an earlier change covers IP35 too |
 | Octane, Octane2 | Unknown. HEART is inferred to send the word over SysAD; no HEART field controls it | No known route | Unknown | `x-cpu-byte-order` and `x-heart-bank-wrap`, both non-hardware, on the bring-up path |
 | Indigo | As the Indy; HPC1 DMA byte order is unknown | As the Indy | Unknown | QEMU `indigo-r4000` (draft an earlier change, on hold); the latch there is the model's own |
-| Crimson (IP17), Challenge and Onyx (IP19, IP25) | Crimson: a CPU-board byte, `e2endian`, inferred to be a mode store. IP19 and IP25: unknown, a stored preference in the system EAROM is a software expectation | Crimson: the stock command sets a bit, a reset applies it (inferred). IP19 and IP25: unknown | Unknown | none |
+| Crimson (IP17), Challenge and Onyx (IP19, IP25) | Crimson: a CPU-board byte, `e2endian`, probably a serial EEPROM like the IP19's (inferred). IP19: bit 2 of byte 0 of each slice's own EAROM, clocked into the R4000 at reset (established from firmware source; the strap path inferred). IP25: the R10000 mode word at `0x1fc00400` in the CPU board's reset PROM (established from source) | Crimson: the stock command sets a bit, a reset applies it (inferred). IP19: yes, the stock `big N` command and start-up convert every slice. IP25: no, only by a different PROM chip | IP19 and IP25: the IO4 has a one-bit endian register whose polarity is unsettled. Crimson: unknown | none |
 
 Rules that follow, owned by the HAL designs: the Indy swaps nothing and uses byte accesses for every 8-bit register ([windy section 3](designs/windy-nt-platform.md)); the O2 swaps wide registers and writes descriptors big-endian by byte address ([windo2 section 3.1](designs/windo2-nt-platform.md)); the Origin leaves the Bridge's swap bits clear and sets the IOC3's DMA swap bits ([origint section 2](designs/origint-nt-platform.md)). The reset questions asked of graphics-arch are numbered RE-1 to RE-9 in [authentic-firmware section 7](designs/authentic-firmware.md).
 

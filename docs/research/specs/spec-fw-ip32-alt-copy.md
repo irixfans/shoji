@@ -78,15 +78,27 @@ the register accesses in order and the memory the routine owns (the tree nodes, 
 size). A call that never returns in SGI's (a reset request, the power-off, an assertion) ends the scenario at that call in
 both, so what follows it, such as the stale-stack store after the cache-type assertion, is not compared.
 
-Result at this revision: 12,800 scenarios (400 seeds for each of 32 routines), no difference. The stock instructions reached
-are 100% of the routine for 20 of them; the others are lower for named reasons: the panic after a reset request (the
-routine's last seven instructions), the epilogue after the power-off's endless loop, the retry path of the flash writer (the
-read-back always matches in RAM), the division by a zero tick count in the clock routine, and a few instructions that follow
-an assertion. A deliberate fault (clearing a different bit in the ISA set-up, a wrong line number in the version search) is
-caught by 15 of 30 and 23 of 30 scenarios.
+Besides the plain scenarios there are two that reach what they cannot: the clock measurement reporting no ticks (stock's divide traps with `break`;
+the rebuild stops at `unreached`, and both end the scenario there), and a flash that answers each byte it was just given with bit 7 inverted for 1 to 7
+reads (the write-and-wait routine retries). A version segment with no marker is also drawn now, so the search's assertion is reached.
 
-The production image is not changed by the module: the build without the `fixture` feature gives the same `firmware.bin`
-(sha256 `5c596d7b...`) with and without it, because nothing calls the routines.
+Result at this revision: 13,600 scenarios (400 seeds for each of 34), no difference. The stock instructions reached are 100% of the routine for 21
+of 29 (the three console-name entry points lie inside the routine at `0x81022c98`); the other eight are below that for reasons no scenario can remove:
 
-Not checked: the two empty routines (read), a flash that stays busy after the write (the model's RAM is never busy), the divide-by-zero trap of the
-clock routine.
+| routine | reached | the rest |
+|---|---|---|
+| `0x81022ddc`, `0x81022e08` | 4 of 11 | the panic after the reset request: the request is an endless blink loop with no return (`0x81004e50`, `0x81004e34`) |
+| `0x81022eb8` | 62 of 78 | the word at `0x81022f40`, which no branch reaches (the likely branch's delay slot is its copy), and the epilogue after the unconditional endless loop |
+| `0x8102308c` | 100 of 112 | 12 words for "the best distance so far is `0xffffffff`", which the arithmetic never produces: a distance is `known - rate` or `rate - known`, and neither is `-1` for a table entry and a rate that took that branch |
+| `0x8102324c` | 28 of 29 | the empty routine at `0x810232bc` folded into the range; read |
+| `0x81023664`, `0x810236bc` | 21 of 22, 110 of 115 | the word after each call to the assertion, which stock never returns from (its panic waits for a key and re-enters the first stage); the rebuild differs there on purpose |
+| `0x81023890` | 138 of 145 | seven words that duplicate a likely branch's delay slot and that no branch reaches |
+
+A deliberate fault (clearing a different bit in the ISA set-up, a wrong line number in the version search, no retry in the flash writer) is caught by
+15 of 30, 23 of 30 and all of the busy-flash scenarios.
+
+The production image is not changed by the module: the build without the `fixture` feature gives the same `firmware.bin` (sha256 `aa31eda63445...`,
+proof build for the R5000 offering with the stock segment's assets) with and without it, because nothing calls the routines, and no symbol of the copy is in
+that image. This is the module's only check: no boot trace reaches it.
+
+Not checked: the two empty routines (read), a flash that stays busy for ever (the scenario would not end), what the rebuild does after an assertion returns.

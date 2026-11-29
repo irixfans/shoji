@@ -260,6 +260,45 @@ The comparer proves the big-endian half identical to stock in device requests, R
 
 Option 2 keeps the proof and loses the flash, so the choice is between 1 and 3. The IP27 fits without a VM when both halves are built alike (87,000 to 93,000 free at *r* = 0.59). Option 1 is worth having if the finished *r* comes in near 0.79, where the node has no margin. That is a measurement the rebuild gives later, so the VM is a reserve. [Section 9](#9-judgement-calls-for-the-owner) asks for the call.
 
+### 6.5 Measured on the monitors
+
+Built 2026-11-28 as a prototype ([tools/pack/elite](../../tools/pack/elite/README.md)); nothing here ships. It re-encodes SGI's compiled MIPS mechanically (the integer subset, delay slots folded, shapes chosen from the corpus) and checks the interpreter against Unicorn on 210 random programs that use every mnemonic. A rewrite in a bytecode language would not carry compiled register traffic, so these densities are a ceiling on size, not a floor. Not independently reviewed.
+
+Cold means no block of the stock runs (`ip27/baseio/executed.d`, runs b5 and b6) fell in the function. The IP27 monitor has 1,087 cold functions of 1,806, 254,080 of 521,184 code bytes (48.8 percent, measured). The IP35 monitor has no capture: its 2,728 functions hold 943,672 code bytes, and 98,296 of them match a cold IP27 function (shared four-grams of mnemonics, similarity 0.6 or more), 55,912 a hot one. The IP35 figures use three assumed cold sets: that matched set, a random 48.8 percent of its code, and a random 63 percent (the IP27's hot code grown by a third). The CPU PROMs, for scale: 336,356 of 489,104 bytes cold on the IP27 (68.8 percent), 458,428 of 572,336 on the IP35 (80.1 percent), by the stock run to the last console line. Their code is hardware set-up, the part the interpreter cannot carry.
+
+| | IP27 monitor (Origin 200, 2000) | IP35 monitor, matched set | IP35, 48.8 percent | IP35, 63 percent |
+|---|---|---|---|---|
+| Cold functions, bytes | 1,087, 254,080 | 526, 98,296 | 1,211, 460,516 | 1,634, 594,668 |
+| Converted (bytes native raw) | 707, 192,768 | 222, 76,360 | 961, 345,324 | 1,291, 457,056 |
+| Bytecode raw, ratio to native | 134,937, 0.700 | 53,282, 0.698 | 246,479, 0.714 | 325,784, 0.713 |
+| Bytecode alone in LZMA, ratio to native alone | 86,665, 1.084 | 37,005, 1.054 | 148,810, 1.093 | 195,503, 1.096 |
+| Native cold code in the image's LZMA stream (C) | 69,187 | 28,256 | 111,598 | 152,681 |
+| Bytecode, stubs and tables in that stream (B) | 89,023 | 38,359 | 152,433 | 200,001 |
+| Stubs (12 bytes each) | 396 | 154 | 773 | 926 |
+| **Saved, one order** | **-22,359** | -12,626 | -43,358 | -49,843 |
+| **Saved, both orders, *r* = 1.00** | **44,181** | 12,983 | 65,593 | 100,191 |
+| **Saved, both orders, *r* = 0.79** | **29,651** | 7,049 | 42,157 | 68,127 |
+| **Saved, both orders, *r* = 0.59** | **15,814** | 1,398 | 19,837 | 37,591 |
+
+Saved is LZMA bytes of the whole monitor image (lc 1, lp 2, pb 2) as it is, against the image with each converted cold function replaced by a stub (only the ones native code, a data pointer or an address built by `lui` can reach; the rest are zeros) and the bytecode, shape table and call table appended. Both orders is `C x (1 + r) - B` less the interpreters, 2,523 bytes (big-endian) and 2,647 (little-endian after it) compressed. The cold functions that do not convert (SGI's coprocessor, cache and trap words, `jr` jump tables, branches out of the function) stay native: 124 of the IP27's 1,087, and 256 more are under 24 bytes, too short to be worth a stub.
+
+What it says:
+
+- **The bytecode is not smaller than native code once both are compressed**: 1.05 to 1.10 times, on SGI's code and on the O2's Rust (big-endian 1.098, little-endian 1.096). It is 0.65 to 0.71 of raw size. A single byte order loses 12,600 to 49,800 bytes. All of the saving is that the second order stores nothing.
+- **The saving is below section 6.3's estimate of 48,869 at *r* = 0.59** for the IP27: 15,814 measured. It breaks even at *r* = 0.36. At *r* = 0.79 the IP27 had -3,939 bytes free (2,061 once the monitor is rebuilt, section 1); 29,651 more would leave 25,712 (31,712), if the little-endian half really costs 0.79 of the big-endian one.
+- **Two compiled builds do not share their bytecode**: on the O2, the little-endian firmware's native code costs 0.57 of its own size after the big-endian code, its bytecode 0.84. Only a bytecode compiled once from source is stored once.
+- **The interpreter is 7,193 bytes big-endian (6,196 code, 997 tables) and 7,785 little-endian**, not 4,000. It counts everything it reaches, the entry shim included.
+- **Decode cost**: 172.7 interpreter instructions per bytecode op (168.7 to 175.9 over 40 random programs, big-endian, Unicorn), so cold code runs about 170 times slower than native. Optimised for size (`opt-level` z) it is 285 per op and not smaller. Start-up gets cheaper: at the 88.6 instructions per output byte of section 12.3 (a rate measured on the O2's stream, not this one), the IP27's 192,768 converted bytes become 134,937 of bytecode and 3,780 of tables, about 4.8 million fewer instructions.
+
+Caveats:
+
+- The big-endian half no longer runs SGI's bytes in the cold part, so the comparison against the stock image weakens for those functions ([section 6.4](#64-the-tradeoff-plainly) option 1). This is the interpreter the owner ruled out for SGI's bytes ([section 0](#0-what-the-owner-decided-on-2026-11-27)) in another encoding. The measurement says what it would cost to have one; it does not propose it.
+- Cold code assumes big-endian data. The interpreter's loads and stores reverse bytes on the little-endian half, so every structure the cold code shares with the little-endian half's hot Rust must be read big-endian there too.
+- The bytecode is SGI's compiled code in another encoding and the packer would run on the user's own image. It is not our rebuild. The saving against a rebuilt little-endian half assumes *r* applies to the rebuild of 1,087 cold functions, which is not written.
+- The IP35 cold sets are assumptions (the random sets are not real cold functions); the matched set is a lower bound.
+- A little-endian `lwr` that loads part of a word sign-extends in the interpreter, as QEMU's MIPS64 and Unicorn do. The R10000 manual was not checked for the upper bits. `add`, `sub`, `addi`, `dadd` and `dsub` do not trap on overflow in the interpreter.
+- Cold code that takes a function's address needs that function's stub; the survey finds them by `jal`, data pointers and `lui` pairs and no more. RAM grows by the bytecode (134,937 bytes) because the native layout keeps its zeroed holes.
+
 ## 7. No visible decode delay
 
 The budget is a proposal for the owner to set. Time on the model is a count of instructions, so each figure is converted at 195 MHz and one instruction per cycle (estimate, not a bound):
@@ -422,6 +461,42 @@ A single overlay that pairs the halves recovers 16,705 of the 45,580 an overlay 
 - **Big-endian half, against SGI's stock image on QEMU's o2** (console=d, AutoLoad=No, to `Option? `, `promtrace.py diff --ram --whole-run`): `requests: identical, 1152307`, `ram stores: identical, 1324 records`, `console: identical, 477 bytes`, with the firmware at -Oz and again at -Os. Declared divergences, `ip32/prom/divergences-dual.txt`: the unpacker's cache write-back and invalidate requests (`skipours`), and the value of the audio chime's ring-position write, 0x1f300050 (`reqval`): the loop that makes it paces on the CRIME timer, and the unpack step moves every later instruction by its own count, a phase the 66.67 MHz timer sees as a different tick. Without that line the first divergence is that write, 0x550 against 0x530 at -Oz and 0x310 against 0x330 at -Os, in a run that is otherwise identical. The write itself, its width and its place still compare. The flash reads of the copy and the RAM stores outside the contract page are outside the comparison as before.
 - **Little-endian half, `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1`** (QEMU `-cpu R5000,big-endian=off`): passes, to the desktop with System Properties and Windows NT Diagnostics open, with the ARC layer stored packed ([notebook](../notebooks/windo2.md)). An earlier run with the layer raw passed too.
 - Not run: the R10000 module (`o2-r10000-prom-desktop`), the big-endian half past `Option? ` (IRIX), the little-endian half's request comparison, warm resets through the shifted re-entry, hardware. The dual-order start block rests on the model's byte reading of flash words.
+
+## 13. A MIPS-aware transform before LZMA (measured 2026-11-28, no gain)
+
+The idea: cut each instruction word into its fields (opcode, register numbers, 16-bit immediates, 26-bit call targets), put each kind in its own stream, and LZMA each stream with its own lc, lp and pb, so every model sees one kind of thing. `tools/pack/elite/` holds the transform (`mipsplit.py`, reversible on any input), the measurement (`measure.py`) and the inverse built for the O2's big-endian target and run under Unicorn (`decode/`, `decode_cost.py`). **It does not beat plain LZMA at lc 1, lp 2, pb 2 on any input.** Same inputs as the rest of this page (SGI's IP27 6.156 and IP35 6.210 PROMs, the monitor ELF nested in the IP27 PROM) and the O2 firmware built from shoji `ceb4c461` in both orders. All words of the range are treated as instructions unless a row says runs.
+
+| Input | Raw | Plain LZMA | Full split, best plan | Detected code runs, full split | One cut moved out, best tuned, bytes against plain | Branch offsets out, one setting (lc 1, lp 2, pb 2) for both streams, bytes against plain |
+|---|---|---|---|---|---|---|
+| O2 firmware code, big-endian -Os | 298,608 | 98,332 | 105,375 (+7.2%) | 106,509 (+8.3%) | **-339** (branch offsets) | +87 |
+| O2 firmware code, big-endian -Oz | 298,608 | 92,918 | 99,040 (+6.6%) | 99,955 (+7.6%) | **-324** (branch offsets) | -88 |
+| O2 firmware code, little-endian -Oz, swapped | 298,608 | 98,357 | 105,693 (+7.5%) | 106,627 (+8.4%) | **-541** (branch offsets) | -151 |
+| IP27 CPU PROM `0x0`-`0x5b000` | 372,736 | 150,622 | 159,942 (+6.2%) | 160,745 (+6.7%) | **-576** (branch targets absolute) | +212 |
+| IP27 CPU PROM, all but the monitor stream | 564,152 | 196,826 | 229,773 (+16.7%) | 208,149 (+5.8%) | +890 | +5,531 |
+| IP27 monitor ELF, nested copy | 741,484 | 263,915 | 304,642 (+15.4%) | 281,069 (+6.5%) | +1,606 | +4,193 |
+| IP35 CPU PROM code `0x400`-`0x8bbb0` | 571,312 | 211,112 | 242,625 (+14.9%) | 222,841 (+5.6%) | **-361** (branch offsets, runs only) | +2,173 |
+| IP35 CPU PROM, all but the monitor stream | 820,240 | 238,866 | 280,372 (+17.4%) | 251,659 (+5.4%) | +305 | +6,977 |
+
+Bytes of raw LZMA1 (nice length 273), each stream at its own best of 36 settings, plus 3 bytes of length a stream and the code-run table (254 to 1,273 bytes). "Plain" is the smaller of the stored and the word-swapped view for the little-endian build. The last two columns cut only one field kind out of the words and leave them four bytes each (call targets, branch offsets, `lui`, load and store offsets and the other immediates were each tried); the first of them is the best cut's change.
+
+What came out:
+
+- **Splitting is 5 to 30 percent worse.** The full split with registers left in the opcode stream is the best of eight layouts: 6.2 to 7.5 percent worse on the three O2 builds and the IP27 range that is 99 percent code. Registers in three streams is 21 percent worse, 16-bit immediates in byte halves 23 to 24 percent. A split throws away what LZMA does well on code: matches over whole repeated instruction sequences, and the link between an opcode and its registers and offset. Detecting code runs (a word-level test for reserved opcodes, impossible function codes and four-byte text) recovers most of the loss on mixed ranges (from +15 to +17 percent down to +5.4 to +6.5) but not all of it.
+- **Cutting one field out is within noise.** Branch offsets leave 324 to 576 bytes (0.3 to 0.55 percent) on code-only ranges and cost bytes on mixed ones. Call targets cut out lose 0.9 to 2.5 percent as absolute addresses and 3.8 to 9.6 percent relative: the compiler repeats `jal` words, and LZMA already matches them.
+- **Rejected variants, measured on the O2 -Oz code** (plain 92,918): per-opcode streams of register and immediate records +8 to +11 percent; byte-aligned records, with and without jump targets inline, +10 to +11 percent; branch targets absolute instead of relative offsets 0.7 percent worse on the O2 code, either as a cut (93,280 against 92,594) or in the head split (99,726 against 99,040), though 48 bytes better on the IP27's first range; load and store offsets as deltas from the last offset on the same base register +2.1 percent; words rotated or swapped before LZMA +0.3 to +3.7 percent.
+- **The pair shares as before.** What the little-endian code costs after the big-endian code (*r*) is 0.622 plain, 0.605 with the full split and 0.626 with branch offsets out; at -Os against -Oz 0.798, 0.805 and 0.808. The pair as a whole is 5 to 7 percent bigger with the full split and 0.4 to 0.6 percent smaller with branch offsets out (879 and 629 bytes). The transform finds no cross-order sharing that LZMA missed.
+
+Decoder, built for the O2's big-endian target at `opt-level = "z"` and run in Unicorn on each input above, output checked equal (instructions counted per translation block, as `dualcount.py` does; the little-endian inverse is the same code, not built):
+
+| | Code bytes | Instructions per output byte, input range of the rows above |
+|---|---|---|
+| LZMA decoder, one setting (`lz122`, `lz111`) | 3,548 each; every further lc, lp, pb is a full second copy | plain 87 to 118 |
+| Inverse of the full split | 344 | 106 to 131 (+13 on the O2 -Oz code, +25 on the mixed ranges); the inverse alone is 32 to 34 a word |
+| Inverse of the branch-offset cut | 104 | 94 to 122 (+3.6 to +6.5); the inverse alone is 14.4 to 14.8 a word |
+
+At 195 MHz and one instruction a cycle (the figure `dualcount.py` uses) the O2's big-endian -Oz code decodes in 142 ms plain, 148 ms with branch offsets out and 163 ms with the full split. The full split needs six streams at six settings, or one setting for all (+0.6 to +0.9 percent, the "one setting" sizes in `measure.py`'s output), which is why the table's decoder rows count one LZMA copy.
+
+**Verdict.** Not worth building. The best case saves 324 to 576 bytes on code-only ranges, which is under 0.6 percent, goes away when one LZMA setting serves both streams (-151 to +212), and does not cover the 3,939 bytes the IP27 lacks at *r* = 0.79 ([section 1](#1-the-answer-per-machine)); the full split costs 6 to 17 percent. Plain LZMA at lc 1, lp 2, pb 2 stays the codec. What the transform did not try and a context-mixing coder would need: calls as an index into the function-entry table, `lui` and `addiu` pairs joined into one address, and a model that conditions an offset on its base register. Not measured: the IP35 monitor, data sections, and hardware or QEMU run time.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # The SN2 port (`sintwo`): 64-bit Windows on SGI's Itanium Altix and Prism machines
 
-Status: design. The first three proofs ran on 2026-11-28 ([section 7](#7-the-first-proofs-and-the-order-of-work)): the tables dump works, and the Windows loader runs only after a shim and then stops at its own error. Written 2026-11-27 against chips `92a0517c`, QEMU `sgi-origami` `26d07c743ec` and Launcher `main` `1021a44fc9e`. No Windows code has run on any SN2 machine, real or emulated. The port name `sintwo` (nickname shubby or shrub) is the maintainer's. Every crate, driver and file name below is a proposal until the owner names it. Amended 2026-11-28 with the owner's decisions of 2026-11-27 and the IA-64 Rust toolchain spike ([section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route)).
+Status: design; the IA-64 work is paused as of 2026-11-28 ([where it stands](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)). The first three proofs ran on 2026-11-28 ([section 7](#7-the-first-proofs-and-the-order-of-work)): the tables dump works, and the Windows loader runs only after a shim and then stops at its own error. Written 2026-11-27 against chips `92a0517c`, QEMU `sgi-origami` `26d07c743ec` and Launcher `main` `1021a44fc9e`. No Windows code has run on any SN2 machine, real or emulated. The port name `sintwo` (nickname shubby or shrub) is the maintainer's. Every crate, driver and file name below is a proposal until the owner names it. Amended 2026-11-28 with the owner's decisions of 2026-11-27 and the IA-64 Rust toolchain spike ([section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route)).
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification, SGI's own Linux platform code or a shipped binary read in full says so), **observed** (a run or capture shows it, here always an emulator or a third party), **software expectation** (a public driver, loader or manual assumes it), **inferred**, **approximation**, **unknown**. Choices carry no rating. Under the SN2 evidence order SGI's Linux platform code (`arch/ia64/sn`, `include/asm-ia64/sn`) ranks as vendor source, so a fact it defines is established ([chips `platforms/sn2/README.md`](https://forge.example/owner/chips/src/commit/92a0517c/platforms/sn2/README.md)). Chips pages below are cited by path at `92a0517c`.
 
@@ -203,6 +203,8 @@ Each step names what it measures. A step's check joins `tools/bootcheck` when it
 | P10 | Prism, then multi-node | each its own machine, after QEMU models TIO, TIOCA and NUMAlink 4 routers | QEMU and chips work |
 
 P1 to P3 need only the stock PROM, the CD and the landed QEMU model.
+
+Paused 2026-11-28: next is tracing the loader's allocator calls between its two `LocateHandle` calls ([notebook](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)).
 
 Status, 2026-11-28 ([notebook](../notebooks/sintwo.md#2026-11-28-the-tables-sgis-firmware-publishes-and-server-2003s-loader-at-the-efi-shell)):
 
