@@ -1,5 +1,10 @@
 """Run: python3 -m unittest test_funcmap (from this directory)."""
+import bisect
+import glob
+import hashlib
+import os
 import struct
+import tempfile
 import unittest
 
 import funcmap
@@ -97,6 +102,120 @@ class Text(unittest.TestCase):
     def test_the_list_names_a_text_run_data(self):
         text = funcmap.format_list([0, 8, 0x2C], 0x40, "h", data={8})
         self.assertEqual(text.splitlines()[1:], ["0x00000 0x8 fn_00000", "0x00008 0x24 data_00008", "0x0002c 0x14 fn_0002c"])
+
+
+def ptr(target, base=0x1FC00000):
+    return [0xC0000000, base + target]
+
+
+class Spans(unittest.TestCase):
+    def test_a_data_span_is_one_entry_with_no_start_inside_and_its_call_looking_word_is_no_call(self):
+        ws = [NOP] * 8 + [JR_RA, NOP, jal(0x30), NOP] + [NOP] * 6 + [JR_RA, NOP]   # a call-looking word at 0x28
+        starts, data, calls = funcmap.plan(seg(ws), len(ws) * 4, slots=0x20, hand=[0x2C], spans=[(0x28, 0x38)])
+        self.assertEqual((starts, data, calls), ([0, 0x28, 0x38], {0x28}, []))
+
+    def test_the_hand_list_gives_data_lines_apart_from_starts(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("0x10\n-0x20  # drop\ndata 0x30 0x40\n")
+            f.flush()
+            self.assertEqual(funcmap.read_hand(f.name), ([0x10], [0x20]))
+            self.assertEqual(funcmap.read_hand_data(f.name), [(0x30, 0x40)])
+
+
+class Tables(unittest.TestCase):
+    STARTS = [0, 0x40]
+
+    def image(self, entries):
+        ws = [NOP] * 16                                                     # 0x00 function
+        ws += [NOP] * 10 + [JR_RA, NOP] + [NOP] * 8                         # 0x40 function, a return at 0x68
+        ws += [0x67BDFFF0, NOP, JR_RA, NOP]                                 # 0x90 opens with a frame
+        for t in entries:
+            ws += ptr(t)
+        return seg(ws), len(ws) * 4
+
+    def starts(self, entries, spans=()):
+        data, end = self.image(entries)
+        return sorted(funcmap.table_starts(data, end, self.STARTS, spans))
+
+    def test_a_pointer_table_proves_a_target_that_follows_a_return(self):
+        self.assertEqual(self.starts([0x0, 0x70]), [0x70])
+
+    def test_a_frame_allocation_proves_a_target_that_follows_no_return(self):
+        self.assertEqual(self.starts([0x60, 0x90]), [0x90])
+
+    def test_labels_that_share_a_function_are_a_switch_and_not_starts(self):
+        self.assertEqual(self.starts([0x70, 0x70]), [])
+
+    def test_a_target_in_a_data_span_is_skipped(self):
+        self.assertEqual(self.starts([0x0, 0x70], spans=[(0x70, 0x80)]), [])
+
+    def test_a_target_inside_a_rebuilt_function_is_skipped(self):
+        data, end = self.image([0x0, 0x70])
+        self.assertEqual(sorted(funcmap.table_starts(data, end, self.STARTS, rebuilt={0x40})), [])
+        self.assertEqual(sorted(funcmap.table_starts(data, end, self.STARTS, rebuilt={0x0})), [0x70])
+
+    def test_rebuilt_starts_reads_the_export_and_section_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pk_x.rs"), "w") as f:
+                f.write('#[export_name = "rb_fn_6b600"]\n#[link_section = ".text.fn_1ec20"]\n')
+            self.assertEqual(funcmap.rebuilt_starts(d), {0x6B600, 0x1EC20})
+
+
+def lines(path):
+    with open(path) as f:
+        return f.read().splitlines()
+
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ip35", "prom")
+
+
+@unittest.skipUnless(os.path.exists(os.path.join(ROOT, "functions.txt")), "no ip35/prom in this checkout")
+class Ip35Map(unittest.TestCase):
+    """The checked-in list for the 6.210 segment: the facts the rebuild depends on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = [(int(l.split()[0], 16), int(l.split()[1], 16), l.split()[2])
+                    for l in lines(os.path.join(ROOT, "functions.txt")) if l[0] != "#"]
+        cls.starts = {a for a, _, _ in cls.rows}
+
+    def test_every_rebuilt_function_is_still_a_start(self):
+        rebuilt = funcmap.rebuilt_starts(os.path.join(ROOT, "src"))
+        self.assertTrue(rebuilt)
+        self.assertEqual(sorted(rebuilt - self.starts), [])
+
+    @unittest.skipUnless(os.path.exists(os.environ.get("IP35PROM_PAYLOAD", "")), "no IP35PROM_PAYLOAD segment")
+    def test_no_start_lands_inside_a_rebuilt_function(self):
+        """A rebuilt function keeps the size the scan and the hand starts before the table section give it."""
+        with open(os.environ["IP35PROM_PAYLOAD"], "rb") as f:
+            data = f.read()
+        self.assertEqual(hashlib.sha256(data).hexdigest()[:8], "55492438")
+        hand = os.path.join(ROOT, "hand.txt")
+        with open(hand) as f:
+            head = f.read().split("# Starts the code pointer tables prove")[0]
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as t:
+            t.write(head)
+            t.flush()
+            add, drop = funcmap.read_hand(t.name)
+            base, _, _ = funcmap.plan(data, 0x8BBB0, [(0, 0x100)], add, drop, spans=funcmap.read_hand_data(t.name))
+        rebuilt = funcmap.rebuilt_starts(os.path.join(ROOT, "src"))
+        inside = []
+        for r in sorted(rebuilt & set(base)):
+            end = base[bisect.bisect_right(base, r)] if r < base[-1] else 0x8BBB0
+            inside += ["%#x in %#x" % (s, r) for s in sorted(self.starts) if r < s < end]
+        self.assertEqual(inside, [])
+
+    def test_no_executed_block_spans_two_entries(self):
+        starts = sorted(self.starts)
+        for f in glob.glob(os.path.join(ROOT, "executed.d", "*.txt")):
+            for l in lines(f):
+                if l[0] == "#" or not l.strip():
+                    continue
+                a, n = (int(x, 16) for x in l.split()[:2])
+                self.assertFalse(any(a < s < a + n for s in starts), "%s splits the block at %#x" % (f, a))
+
+    def test_only_a_data_entry_is_over_16k(self):
+        self.assertEqual([n for _, size, n in self.rows if size > 0x4000 and not n.startswith("data_")], [])
 
 
 if __name__ == "__main__":

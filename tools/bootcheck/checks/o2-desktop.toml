@@ -1,6 +1,6 @@
 name = "o2-desktop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the Jazz-made disk on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys, crime.sys and our display driver crime.dll and macekbd.sys. Reaches the logon dialog and the desktop."""
-run = "tools/bootcheck/boot o2-desktop"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the disk its own Setup check (o2-setup) made, kept and refreshed with this HAL, crime.sys, crime.dll and macekbd.sys (tools/ntsetup/refresh), on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys. Reaches the logon dialog and the desktop."""
+run = "tools/bootcheck/boot o2-desktop"   # no INSTALLED: the first run makes the disk through o2-setup, later runs reuse it
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 
@@ -66,17 +66,17 @@ name = "sysdm"
 crop = [92, 92, 402, 76]
 sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
-crop = [298, 162, 428, 88]
-sha256 = "e4c412bcc27179f753c4de4507c77a8c30f79ea861478115f64f442791c44d7a"
+crop = [298, 182, 428, 68]
+sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [298, 162, 428, 88]
-sha256 = "5880808900cee42ab239cd6a6fd1d1286a54e5919c6097db12c421eec2cb77ae"
+crop = [298, 182, 428, 68]
+sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
@@ -103,8 +103,8 @@ sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [330, 417, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [330, 417, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier's first eight characters
 [[screen]]

@@ -14,6 +14,14 @@ An image with data between its code (the Octane's has a boot stage, a gap and th
 range with --code LO:HI instead of --code-end: nothing outside a range is a start or a call target, and a
 function ends at its range's end. Each --slots LO:HI names one more table of vector slots.
 
+A `data LO HI` line in the hand list marks a span as data: one `data_LO` entry, no starts inside it, and
+its words are not read as instructions. --table-starts reads the 64-bit code pointers of the data (a
+`0xc0000000` word and a flash address) and prints the targets a table proves as function entries, as
+hand-list lines: a pointer table's targets, not a switch table's labels (whose neighbours land in one
+function) unless the target opens with a frame allocation. A target inside a function named by --rebuilt
+(a source directory whose `rb_fn_OFFSET` names mark the rebuilt functions) is left out: a start there would
+shrink that function and change its instruction count.
+
 With --text, runs of printable text that the compiler left between functions (the Indy PROM's string
 pool) are entries of their own, `data_OFFSET`, so rebuilding the function before one never clears it, and
 a call-looking word inside the text starts nothing.
@@ -22,6 +30,10 @@ Output lines are `0xOFFSET 0xSIZE fn_OFFSET`, offsets in the segment (a flash of
 from flash). Offsets of 0x100000 and over keep their extra digits.
 """
 import argparse
+import bisect
+import glob
+import os
+import re
 import struct
 import sys
 
@@ -29,6 +41,7 @@ OP_J, OP_JAL = 2, 3
 BRANCH_OPS = {4, 5, 6, 7, 20, 21, 22, 23}       # beq bne blez bgtz and the likely forms
 REGIMM = 1                                      # bltz bgez bltzal bgezal and the likely forms
 JR_RA = 0x03E00008
+RB_NAME = r"(?:rb_fn_|\.text\.fn_|\.text\.k1\.fn_)([0-9a-f]+)"
 ERET = 0x42000018
 
 
@@ -138,10 +151,11 @@ def text_blocks(data, code_end, lo=0, min_words=3):
     return out
 
 
-def plan(data, code_end, slots=0x100, hand=(), drop=(), text=False, base=0x1FC00000, ranges=None):
+def plan(data, code_end, slots=0x100, hand=(), drop=(), text=False, base=0x1FC00000, ranges=None, spans=()):
     """The sorted entry starts, the set of them that are text, and the direct calls. With `text`, a start
-    inside a text run is dropped (a word of text that looks like a call) and the run's ends are starts."""
-    blocks = text_blocks(data, code_end, slots if isinstance(slots, int) else 0) if text else []
+    inside a text run is dropped (a word of text that looks like a call) and the run's ends are starts.
+    `spans` are (lo, hi) data spans from the hand list, treated like text runs."""
+    blocks = (text_blocks(data, code_end, slots if isinstance(slots, int) else 0) if text else []) + list(spans)
     starts, calls = scan(data, code_end, slots, hand, drop, base, blocks, ranges)
     starts = sorted({s for s in starts if not any(lo < s < hi for lo, hi in blocks)}
                     | {x for b in blocks for x in b if x < code_end})
@@ -150,11 +164,76 @@ def plan(data, code_end, slots=0x100, hand=(), drop=(), text=False, base=0x1FC00
 
 def read_hand(path):
     add, drop = [], []
-    for line in open(path):
-        line = line.split("#")[0].strip()
-        if line:
-            (drop if line.startswith("-") else add).append(int(line.lstrip("-"), 16))
+    with open(path) as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if line and not line.startswith("data"):
+                (drop if line.startswith("-") else add).append(int(line.lstrip("-"), 16))
     return add, drop
+
+
+def read_hand_data(path):
+    """The (lo, hi) spans of the hand list's `data LO HI` lines."""
+    spans = []
+    with open(path) as fh:
+        for line in fh:
+            f = line.split("#")[0].split()
+            if f[:1] == ["data"]:
+                spans.append((int(f[1], 16), int(f[2], 16)))
+    return spans
+
+
+def is_frame(w):
+    """`daddiu sp, sp, -N` or `addiu sp, sp, -N`: the first word of a function that keeps a frame."""
+    return (w >> 16) in (0x67BD, 0x27BD) and bool(w & 0x8000)
+
+
+def ends_function(x):
+    """A return, a `j`, or an unconditional `b` (`beq zero, zero`): the word whose delay slot ends a routine."""
+    return x == JR_RA or x >> 26 == OP_J or x >> 16 == 0x1000
+
+
+def rebuilt_starts(src_dir):
+    """The offsets of the functions the Rust sources in `src_dir` rebuild, by their `rb_fn_`/`.text.fn_` names."""
+    found = set()
+    for path in glob.glob(os.path.join(src_dir, "*.rs")):
+        with open(path) as f:
+            found.update(int(x, 16) for x in re.findall(RB_NAME, f.read()))
+    return found
+
+
+def table_starts(data, code_end, starts, spans=(), base=0x1FC00000, rebuilt=()):
+    """Sorted {target: table offset} of the code pointers (`0xc0000000`, then a flash address) of runs of
+    8-byte entries that name an offset which is no start yet. A target stays out when a neighbour entry of its
+    run lands in the same function (a switch table's labels) unless it opens with a frame allocation, and when,
+    with no frame allocation, the pair before it does not end a function. Targets in `spans` (data) and inside a function of `rebuilt` are skipped."""
+    w = words(data)
+    runs, cur = [], None
+    for i in range(len(w) - 1):
+        t = w[i + 1] - base
+        if w[i] == 0xC0000000 and 0 <= t < code_end and t % 4 == 0:
+            if cur and cur[-1][0] == i * 4 - 8:
+                cur.append((i * 4, t))
+            else:
+                cur = [(i * 4, t)]
+                runs.append(cur)
+
+    def owner(t):
+        return starts[bisect.bisect_right(starts, t) - 1]
+
+    def in_span(t):
+        return any(lo <= t < hi for lo, hi in spans)
+
+    known, out = set(starts), {}
+    for run in runs:
+        for k, (at, t) in enumerate(run):
+            if t in known or in_span(t) or owner(t) in rebuilt:
+                continue
+            near = [run[j][1] for j in (k - 1, k + 1) if 0 <= j < len(run)]
+            if is_frame(w[t // 4]) or (t >= 8 and ends_function(w[t // 4 - 2])
+                                       and not any(not in_span(x) and owner(x) == owner(t) for x in near)):
+                out.setdefault(t, at)
+    return dict(sorted(out.items()))
 
 
 def format_list(starts, code_end, header, data=(), ranges=None):
@@ -178,6 +257,10 @@ def main(argv):
                     help="the reset-vector table's `j` words: N bytes at the head (default 0x100), or a span LO:HI; repeatable")
     ap.add_argument("--hand", help="extra starts, one hex offset a line; a leading - removes a start")
     ap.add_argument("--text", action="store_true", help="make each run of inline text a `data_OFFSET` entry")
+    ap.add_argument("--table-starts", action="store_true",
+                    help="print the starts the code pointer tables prove, as hand-list lines, instead of the function list")
+    ap.add_argument("--rebuilt", metavar="SRC_DIR",
+                    help="with --table-starts: skip a target inside a function the Rust sources there rebuild")
     ap.add_argument("--name", default="the image", help="what the header says the starts were found in")
     a = ap.parse_args(argv)
     data = open(a.segment, "rb").read()
@@ -187,7 +270,12 @@ def main(argv):
         ap.error("give --code-end or one or more --code LO:HI")
     code_end = a.code_end if not ranges else max(hi for _, hi in ranges)
     slots = [tuple(int(x, 0) for x in t.split(":")) if ":" in t else (0, int(t, 0)) for t in a.slots or ["0x100"]]
-    starts, data_starts, calls = plan(data, code_end, slots, add, drop, a.text, ranges=ranges or None)
+    spans = read_hand_data(a.hand) if a.hand else []
+    starts, data_starts, calls = plan(data, code_end, slots, add, drop, a.text, ranges=ranges or None, spans=spans)
+    if a.table_starts:
+        for t, at in table_starts(data, code_end, starts, spans, rebuilt=rebuilt_starts(a.rebuilt) if a.rebuilt else ()).items():
+            sys.stdout.write("0x%x  # table entry at 0x%x\n" % (t, at))
+        return 0
     sys.stdout.write(format_list(
         starts, code_end,
         "offset size name: every function start found in %s, segment offsets (%d calls read)" % (a.name, len(calls)),

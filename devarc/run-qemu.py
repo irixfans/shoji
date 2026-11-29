@@ -115,7 +115,7 @@ class Console:
     """The monitor as the script runner's keyboard and screen."""
     ext = "ppm"
     # QEMU key names for the characters a typed step may hold; letters and digits are their own names
-    NAMES = {" ": "spc", "\\": "backslash", ".": "dot", ",": "comma", "/": "slash", "-": "minus", ":": "shift-semicolon", "_": "shift-minus"}
+    NAMES = {" ": "spc", "\\": "backslash", ".": "dot", ",": "comma", "/": "slash", "-": "minus", ":": "shift-semicolon", "_": "shift-minus", ">": "shift-dot", "&": "shift-7", "*": "shift-8"}
 
     def __init__(self, mon, gap):
         self.mon, self.gap = mon, gap

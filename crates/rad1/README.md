@@ -27,6 +27,8 @@ The RAD1 audio ASIC (PCI `10a9:0005`) on the Octane and Octane2 base board (PCI 
 
 **Tests.** The tests run against a software RAD1 built from the contract above, so they show the driver keeps to it, not that the chip does. The fake's engine reads the ring as host memory, in either byte order, and the position counter advances only when a test says.
 
+**Start-up checks.** `memory_bar` (which BAR the HAL assigned) and `ring_fits` (the ring ends at or below 4 GiB) are pure functions the driver calls; `find_on_buses` is the bus scan. All three are tested without hardware.
+
 **Sources.** chips `devices/rad1` (`registers.toml`, `facts-outside-registers.md`, `readings/`) at `ff3ae1aa`, including its answers for an NT driver design; the QEMU `rad1-audio` manual page for what the test bench accepts (a test bench, never a specification).
 
 **Build and test.** `tools/build -w DIR check` runs the host tests; alone: `tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p rad1`.

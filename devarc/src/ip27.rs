@@ -1030,12 +1030,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         // the media carries as rad4.sys. The HAL finds the RAD4 node by name.
         t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), "G364", rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
-        // Any other display card is named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a
-        // menu for a display it cannot identify, and its OEM disk cannot name one.
-        let mut data = [0u8; 48];
-        let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
-        let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP27-Internal Bus", &[]).expect("tree");
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
+        t.add_vga_display(sys).expect("tree");
     }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {

@@ -42,15 +42,80 @@ pub struct UnicodeString {
     pub buffer: *const u16,
 }
 
-extern "C" {
+// stdcall on x86, the one C convention on MIPS; the x86 kernel's fast-call exports are fastcall.
+#[cfg(not(target_arch = "x86"))]
+extern "system" {
     pub fn IofCompleteRequest(irp: *mut c_void, boost: i8);
+}
+#[cfg(target_arch = "x86")]
+extern "fastcall" {
+    pub fn IofCompleteRequest(irp: *mut c_void, boost: i8);
+    fn KfAcquireSpinLock(lock: *mut u32) -> u8;
+    fn KfReleaseSpinLock(lock: *mut u32, old: u8);
+}
+
+extern "system" {
     pub fn RtlInitUnicodeString(dst: *mut UnicodeString, src: *const u16);
     pub fn KeStallExecutionProcessor(us: u32);
     pub fn MmMapIoSpace(pa: i64, len: u32, cache: u8) -> *mut c_void;
     pub fn HalGetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32;
     pub fn HalTranslateBusAddress(iface: u32, bus: u32, addr: i64, space: *mut u32, out: *mut i64) -> u8;
     pub fn HalDisplayString(s: *const u8);
+    #[cfg(not(target_arch = "x86"))]
+    fn KeAcquireSpinLockRaiseToDpc(lock: *mut u32) -> u8;
+    #[cfg(not(target_arch = "x86"))]
+    fn KeReleaseSpinLock(lock: *mut u32, old: u8);
+    fn KeAcquireSpinLockAtDpcLevel(lock: *mut u32);
+    fn KeReleaseSpinLockFromDpcLevel(lock: *mut u32);
+}
+
+// cdecl on both: a variadic call has no callee-cleaned form.
+extern "C" {
     pub fn DbgPrint(fmt: *const u8, ...) -> u32;
+}
+
+/// Spin locks. NT 4.0 on x86 has no `KeAcquireSpinLockRaiseToDpc`; its raise-and-acquire is `KfAcquireSpinLock`.
+pub mod lock {
+    /// Raises to DISPATCH_LEVEL and takes `l`; returns the old level for `release`.
+    #[inline(always)]
+    pub unsafe fn acquire(l: &mut u32) -> u8 {
+        #[cfg(target_arch = "x86")]
+        return super::KfAcquireSpinLock(l);
+        #[cfg(not(target_arch = "x86"))]
+        return super::KeAcquireSpinLockRaiseToDpc(l);
+    }
+
+    #[inline(always)]
+    pub unsafe fn release(l: &mut u32, old: u8) {
+        #[cfg(target_arch = "x86")]
+        super::KfReleaseSpinLock(l, old);
+        #[cfg(not(target_arch = "x86"))]
+        super::KeReleaseSpinLock(l, old);
+    }
+
+    /// For code already at DISPATCH_LEVEL, such as a DPC.
+    #[inline(always)]
+    pub unsafe fn acquire_at_dpc(l: &mut u32) {
+        super::KeAcquireSpinLockAtDpcLevel(l);
+    }
+
+    #[inline(always)]
+    pub unsafe fn release_at_dpc(l: &mut u32) {
+        super::KeReleaseSpinLockFromDpcLevel(l);
+    }
+}
+
+// Signatures only: consts are checked, not emitted, so the host test needs no NT symbols.
+#[cfg(test)]
+mod tests {
+    use super::lock;
+    const _: unsafe fn(&mut u32) -> u8 = lock::acquire;
+    const _: unsafe fn(&mut u32, u8) = lock::release;
+    const _: unsafe fn(&mut u32) = lock::acquire_at_dpc;
+    const _: unsafe fn(&mut u32) = lock::release_at_dpc;
+
+    #[test]
+    fn lock_wrappers_compile_on_the_host() {}
 }
 
 /// A NUL-terminated UTF-16 constant from an ASCII literal.

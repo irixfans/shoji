@@ -16,6 +16,10 @@ ComputerType = "SGI O2 (IP32)", OEM
 [MassStorageDrivers]
 "Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller" = RETAIL
 
+; setupldr still loads the CD copy of crime.sys as jazzg364.sys (see tools/ntsetup); this entry is what the installed system runs
+[DisplayDrivers]
+"SGI O2 CRIME (GBE)" = OEM
+
 [UserData]
 FullName = "Probe"
 OrgName = "Probe"
@@ -27,7 +31,7 @@ TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
 OemSkipWelcome = 1
 OEMBlankAdminPassword = 1
 
-; Setup's own screens run at 640 x 480; the installed system takes this mode from the GBE miniport's twelve
+; Setup's own screens run at 640 x 480; the installed system runs crime.sys at 1024 x 768, 8 bits, as o2-desktop does
 [Display]
 ConfigureAtLogon = 0
 BitsPerPel = 8

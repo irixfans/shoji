@@ -37,8 +37,11 @@ Twins (B and C, the same options with --stop-ic 3895481805, about 4,700 instruct
   Not byte-identical to each other or to A, unlike slices 1 to 3. All three agree for 26,226,036 records, then a folded cache run at 0x3720 to 0x372c
   (record 26,226,037, instruction 3,393,987,068) lasts 19,677 passes in A, 20,562 in B and 20,565 in C, so the blocks after it and the instruction counts
   differ for the rest of the run (A's "Discovering local IO" line is stored 4,697 instructions before B's). The 444 functions are the same in all three;
-  the block lists differ in four entries, all inside the sweep (0x302c, 0x35ac, 0x3724, 0x3774). Cause not found. Not known: whether a quiet host
-  gives identical twins (slices 1 to 3 did, at lower load) or whether the sweep is cut by something that depends on host time; a comparison against
-  stock past record 26,226,037 needs one of the two answered first.
+  the block lists differ in four entries, all inside the sweep (0x302c, 0x35ac, 0x3724, 0x3774). Cause not found. Comparison: the run is a declared
+  free run (`cacherun 0x3720 0x3730` in divergences.d/s4.txt, promtrace.py mask_cache_runs): its length and hash are not compared, every request after it
+  still is, so the twins' requests compare identical past record 26,226,037 if nothing else differs; not run, since this change builds no capture. Not known: whether a quiet host
+  gives identical twins (slices 1 to 3 did, at lower load) or whether the sweep is cut by something that depends on host time (the host-timed slice
+  cuts SPEC.md names are the suspect; unproven, and a model gap if so, since --steady is meant to remove them). The rule above makes the comparison
+  independent of the answer for this run, not for other host-timed differences.
 
 Rebuilt functions of the hybrid: none yet (the image is the stock payload plus the byte at 0xff of slice 3's overlay; 330 functions, none new in this slice)

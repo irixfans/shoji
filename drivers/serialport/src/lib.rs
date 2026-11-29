@@ -246,8 +246,16 @@ unsafe fn dispatch_open_close(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     complete(irp, SUCCESS, 0)
 }
 
-unsafe extern "C" fn dispatch_create_close(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "C" fn dispatch_close(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     dispatch_open_close(dev, irp)
+}
+
+/// An opener gets no input from before it: the timer keeps draining the receiver while the port is closed.
+unsafe extern "C" fn dispatch_create<C: Chip>(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    let e = ext_of(dev);
+    while ring_pop(e).is_some() {}
+    C::reset(&mut Mapped, e.mcr);
+    complete(irp, SUCCESS, 0)
 }
 
 unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
@@ -571,8 +579,8 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
         Err(st) => return st,
     }
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
-    *mf.add(IRP_MJ_CREATE) = dispatch_create_close as *const () as usize;
-    *mf.add(IRP_MJ_CLOSE) = dispatch_create_close as *const () as usize;
+    *mf.add(IRP_MJ_CREATE) = dispatch_create::<C> as *const () as usize;
+    *mf.add(IRP_MJ_CLOSE) = dispatch_close as *const () as usize;
     *mf.add(IRP_MJ_CLEANUP) = dispatch_cleanup as *const () as usize;
     *mf.add(IRP_MJ_READ) = dispatch_read::<C> as *const () as usize;
     *mf.add(IRP_MJ_WRITE) = dispatch_write::<C> as *const () as usize;

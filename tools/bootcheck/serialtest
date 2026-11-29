@@ -6,9 +6,13 @@
 """The host side of the serial port check: a pattern file, and a run that types into an NT command window.
 
 usage:
-  serialtest pattern DIR              writes DIR/PAT.BIN (4096 bytes) and DIR/PATZ_PAD.BIN (the same, a Ctrl-Z, padding)
+  serialtest pattern DIR              writes DIR/PAT.BIN (4096 bytes), DIR/PATZ_PAD.BIN (the same, a Ctrl-Z, padding to 200,000 bytes)
+                                      and DIR/PATZ_64K.BIN (the same, padded to 65,536)
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
   serialtest seq SCRIPT OUTDIR CHECK   prints SCRIPT as the DEVARC_SEQ text devarc/run-qemu.py runs (the O2 has no port B)
+  serialtest script OUTDIR CHECK PROOFS  prints the DEVARC_SCRIPT text origin350-serial types into NT (gates from CHECK and PROOFS)
+  serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends
+                                       PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb)
 
 `run` starts ip27/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
 host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE",
@@ -17,15 +21,19 @@ from the run's start) and records what the guest writes to port B in OUTDIR/b.rx
 timestamp for each chunk in OUTDIR/b.stamps. Screenshots are OUTDIR/NAME.ppm. The caller's QEMU_EXTRA and
 DEVARC_* environment pass through.
 """
+import fcntl
 import hashlib
 import os
 import pathlib
 import shlex
 import socket
+import struct
 import subprocess
 import sys
+import termios
 import threading
 import time
+import tomllib
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 KEYS = {" ": "spc", "\n": "ret", ":": "shift-semicolon", "\\": "backslash", ".": "dot", ",": "comma", "-": "minus",
@@ -94,6 +102,101 @@ def seq(script, out, check):
         else:
             raise SystemExit(f"serialtest: unknown line {line!r}")
     return "|".join(f"{t}:{h}" for t, h in steps)
+
+
+def script(out, check, proofs):
+    """The steps `bootcheck`'s run_script runs for origin350-serial: wait for the desktop, close the Welcome box, open a command
+    window from the Run box, then move the pattern over COM1. Each command's wait is generous because a command typed while
+    `copy` still reads loses characters. The host receive rounds need the peer: the echo tells it NT is about to read COM1."""
+    def gate(toml, table, name):
+        t = tomllib.loads(pathlib.Path(toml).read_text())
+        g = next(g for g in t[table] if g.get("name", g.get("shot")) == name)
+        return "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+
+    steps = [f"gate {gate(check, 'screen', 'desktop')} 900", f"gate {gate(proofs, 'proof', 'welcome')} 600", "key esc", "wait 4", "key esc",
+             "label run", "key ctrl-esc", "key r", f"gate {gate(proofs, 'proof', 'run')} 180 retry run 2 esc,esc",
+             "type cmd", "key ret", "wait 20", f"shot {out}/cmd.ppm"]
+
+    def command(text, wait):
+        steps.extend([f"type {text}", "key ret", f"wait {wait}"])
+
+    for rate in (9600, 115200):
+        command(f"mode com1:{rate},n,8,1", 8)
+        command(r"copy d:\pat.bin com1", 25)
+    for rate, mark in ((9600, "a"), (115200, "b")):
+        command(f"mode com1:{rate},n,8,1", 8)
+        command(rf"echo rxready{mark}>com1&copy com1 d:\rx{rate}.bin", 240)
+        command(rf"copy d:\rx{rate}.bin com1", 30)
+        # the padding the driver has not yet taken in must not reach the next round's copy
+        steps.append("wait 250")
+    for rate in (9600, 115200):
+        command(rf"fc /b d:\rx{rate}.bin d:\pat.bin>com1", 30)
+    command(r"dir d:\rx*.bin>com1", 25)
+    steps.append(f"shot {out}/done.ppm")
+    return "|".join(steps)
+
+
+def peer(out, secs, delay=6.0):
+    """Connects to OUTDIR/b.sock (QEMU listens) and keeps what the guest writes in OUTDIR/b.rx. After a marker line, `delay`
+    seconds later (NT's copy has opened the port by then) it sends PATZ_64K.BIN: the pattern, a Ctrl-Z and padding, because
+    copy reads a whole buffer (between 4 KiB and about 46 KiB, not measured) before it looks for the Ctrl-Z. What copy leaves
+    unread the driver's timer drains at a few hundred bytes a second, and the next round must not start until the guest has
+    taken the last of it from the socket, or the old padding would come before the new pattern."""
+    out = pathlib.Path(out).resolve()
+    sock = out / "b.sock"
+    triggers = [[b"rxreadya", None], [b"rxreadyb", None]]
+    data = (out / "PATZ_64K.BIN").read_bytes()
+    buf = bytearray()
+    end = time.time() + secs
+    c = None
+    with open(out / "b.rx", "wb") as rx, open(out / "b.stamps", "w") as stamps:
+        while time.time() < end:
+            if c is None:
+                try:
+                    c = socket.socket(socket.AF_UNIX)
+                    c.connect(str(sock))
+                    c.settimeout(0.5)
+                except OSError:
+                    c.close()
+                    c = None
+                    time.sleep(0.5)
+                    continue
+            for t in triggers:
+                if t[1] is None and t[0] in buf:
+                    t[1] = time.time() + delay
+                    stamps.write(f"{time.time():.1f} marker {t[0].decode()}\n")
+                    stamps.flush()
+                if t[1] is not None and t[1] is not True and time.time() >= t[1]:
+                    if unsent(c):
+                        t[1] = time.time() + 1
+                        continue
+                    c.settimeout(120)
+                    c.sendall(data)
+                    c.settimeout(0.5)
+                    t[1] = True
+                    stamps.write(f"{time.time():.1f} sent {len(data)}\n")
+                    stamps.flush()
+            try:
+                d = c.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                d = b""
+            if not d:
+                c.close()
+                c = None
+                time.sleep(0.5)
+                continue
+            buf.extend(d)
+            rx.write(d)
+            rx.flush()
+            stamps.write(f"{time.time():.1f} rx {len(buf)}\n")
+            stamps.flush()
+
+
+def unsent(c):
+    """Bytes the guest's end of the socket has not yet read."""
+    return struct.unpack("i", fcntl.ioctl(c, termios.TIOCOUTQ, bytes(4)))[0]
 
 
 def run(script, out, qemu, flash, disk, log, secs):
@@ -166,10 +269,17 @@ def main() -> int:
         p = pattern()
         (d / "PAT.BIN").write_bytes(p)
         (d / "PATZ_PAD.BIN").write_bytes(p + b"\x1a" + b"x" * (200_000 - len(p) - 1))
+        (d / "PATZ_64K.BIN").write_bytes(p + b"\x1a" + b"x" * (65536 - len(p) - 1))
         print(hashlib.sha256(p).hexdigest())
         return 0
     if len(a) == 4 and a[0] == "seq":
         print(seq(*a[1:]))
+        return 0
+    if len(a) == 4 and a[0] == "script":
+        print(script(*a[1:]))
+        return 0
+    if len(a) == 3 and a[0] == "peer":
+        peer(a[1], float(a[2]))
         return 0
     if len(a) == 8 and a[0] == "run":
         run(*a[1:3], *a[3:7], float(a[7]))

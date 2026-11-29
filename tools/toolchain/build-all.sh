@@ -1,11 +1,12 @@
 #!/bin/bash
 # usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
-#   check    host tests, firmware, devarc and loader-x86 builds and checks: needs no kits (hals-x86 runs when the
-#            x86 kits and media are there, else prints "skipped: kits missing" and passes)
+#   check    host tests, firmware, devarc, loader-x86 and drivers-x86 builds and checks: needs no kits (hals-x86 runs when the
+#            x86 kits and media are there, else prints "skipped: kits missing" and passes; drivers-x86 skips only its
+#            check of import names against the ddk40x libraries)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 hals drivers spike. Three more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
 # images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC, and rustc patched for ia64 with its GCC
 # backend, on it; about 1.5 hours and 10 GB in WORK_DIR). The IA-64 spike steps run in that image, built
@@ -24,7 +25,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86"
+CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 drivers-x86"
 IMAGES="hals drivers spike"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
@@ -70,6 +71,7 @@ in_tooling() {
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
+  (cd /src/tools/ntsetup && python3 -m unittest test_refresh)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
@@ -188,7 +190,8 @@ in_devarc() {
   FEATURES=,pic sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
-  python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt
+  python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt /w/out/devarc-ip22/prom-patch-indigo2.txt
+  FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
   FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
   sh /src/devarc/build.sh o2 /w/out/devarc-o2
   FEATURES=,ramdisk sh /src/devarc/build.sh o2 /w/out/devarc-o2-ram
@@ -236,6 +239,16 @@ in_hals_x86() {
 # the vixnt loader: a Rust x86 PE for the Visual Workstation's PROM. No kits; it fails when the toolchain is missing
 in_loader_x86() {
   sh /src/vixnt/loader/build.sh /w/out/loader-x86
+}
+
+# the NT 4.0 x86 driver and DLL build and image check, proved on fixtures: the checker against good and broken images,
+# then the Rust fixtures through the full build. The ddk40x import-name check runs when the kit is there.
+in_drivers_x86() {
+  python3 -I /src/tools/toolchain/test_check_image_x86.py
+  if [ -d /mirror ] && [ ! -d /opt/nt/kits/ddk40x ]; then
+    [ -d /w/kits/ddk40x ] || extract ddk40x
+  fi
+  sh /src/tools/toolchain/build-drivers-x86.sh /w/out/drivers-x86
 }
 
 in_hals() {

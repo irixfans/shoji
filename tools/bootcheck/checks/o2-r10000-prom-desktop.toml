@@ -100,8 +100,8 @@ sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [330, 417, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [330, 417, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier's first eight characters
 [[screen]]

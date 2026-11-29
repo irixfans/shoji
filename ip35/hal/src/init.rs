@@ -64,6 +64,8 @@ pub struct Phase0 {
     pub windows: Windows,
     /// The IOC3 head's, which only the HAL's own console and clock use.
     pub io_windows: Windows,
+    /// A second PIC's two heads, PCI buses 2 and 3.
+    pub later_windows: Option<[Windows; 2]>,
     pub uart: Option<console::Uart>,
     pub banner: crate::banner::Info,
 }
@@ -90,16 +92,17 @@ fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<u32, Bu
     Ok(id)
 }
 
-/// Both heads of the PIC, which the firmware stage brought up little-endian. Returns head 0's
+/// Every head of every PIC, which the firmware stage brought up little-endian. Returns head 0's
 /// identification word.
 fn check_pic<B: Backend>(b: &mut B, p: &Platform) -> Result<u32, BugCheck> {
     let mut first = 0;
-    for head in 0..2 {
-        let id = pic::Head::new(p.bridge_widget, head).check(b, p.bedrock_widget).map_err(|e| match e {
+    for bus in 0..p.buses() {
+        let Some(head) = p.pics().head(bus) else { continue };
+        let id = head.check(b, p.bedrock_widget).map_err(|e| match e {
             pic::Error::BigEndian(id) => BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id.0 },
             pic::Error::NotAPic(v) | pic::Error::ControlReadback(v) => BugCheck { code: HAL_BUGCHECK, a: WHY_NOT_A_PIC, b: v as u32 },
         })?;
-        if head == 0 {
+        if bus == 0 {
             first = id.0;
         }
     }
@@ -124,10 +127,12 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_error_routines();
     k.install_interrupt_entries();
 
+    let mut later_windows = None;
     let (bridge_id, windows, io_windows, uart) = if p.board.is_pic() {
         let id = check_pic(b, p)?;
         let mut windows = Windows::pic(pic::Head::new(p.bridge_widget, 0));
         let io_windows = Windows::pic(pic::Head::new(p.bridge_widget, 1));
+        later_windows = p.pics().head(2).zip(p.pics().head(3)).map(|(a, c)| [Windows::pic(a), Windows::pic(c)]);
         // the IOC4 is device `ioc3_device` of head 0, where the firmware put its BAR0
         let bar0 = p.slots().cfg32(b, p.ioc3_device, 0x10) & !0xf;
         let uart = console::uart_0(b, &mut windows, bar0);
@@ -159,7 +164,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         cpu: (bedrock::bedrock64(b, bedrock::PI + pi::CPU_NUM) & 1) as u8,
         count_hz: cal.rate,
     };
-    Ok(Phase0 { platform: *p, cal, windows, io_windows, uart, banner })
+    Ok(Phase0 { platform: *p, cal, windows, io_windows, later_windows, uart, banner })
 }
 
 #[cfg(test)]
@@ -271,6 +276,61 @@ mod tests {
         }
     }
 
+    const SECOND_HEAD: [u64; 2] = [0x0b00_0000, 0x0b80_0000];
+    const TWO_PICS: Platform = Platform { second_widget: 11, second_present: [0x06, 0x02], ..PIC_PLATFORM };
+
+    /// The same board with its second PIC at widget 11 brought up little-endian too.
+    fn two_pic_machine() -> Recorder {
+        let mut r = pic_machine();
+        for (n, head) in SECOND_HEAD.iter().enumerate() {
+            r.regs.insert(*head, 0x3d10_2049 | (n as u64) << 16);
+            r.regs.insert(head + 0x20, 0x0f00_300f | (2 + n as u64) << 48);
+            r.regs.insert(head + 0x80, 0x0002_0000);
+        }
+        r.regs.insert(SECOND_HEAD[1] + 0x200, 0x1800_1000 | 1 << 13);
+        r.regs.insert(PIC_HEAD[0] + 0x2_0000 + 0x1000 + 0x10, 0x1000_0000);
+        r
+    }
+
+    #[test]
+    fn a_two_pic_board_checks_routes_and_windows_every_head() {
+        let mut r = two_pic_machine();
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &TWO_PICS).ok().unwrap();
+        assert_eq!(r.regs[&(SECOND_HEAD[1] + 0x200)], 0x1800_1000, "the swapper on the second PIC is cleared");
+        for (n, head) in PIC_HEAD.iter().chain(&SECOND_HEAD).enumerate() {
+            assert_eq!(r.regs[&(head + 0x80)] & 0x00f0_0000, 0xa << 20, "head {n}");
+            assert_eq!(r.regs[&(head + 0x108)], 0, "pins masked");
+            assert_eq!(r.regs[&(head + 0x130)] >> 48 & 0xff, 16 + 8 * n as u64);
+        }
+        assert!(ph.later_windows.is_some());
+        assert_eq!(ph.banner.bridge_id, 0x3d10_2049, "the banner still names head 0");
+    }
+
+    #[test]
+    fn a_one_pic_board_never_touches_widget_11() {
+        let mut r = pic_machine();
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).ok().unwrap();
+        assert!(ph.later_windows.is_none());
+        assert!(r.ops.iter().all(|o| !matches!(o, Op::IoRead { pa, .. } | Op::IoWrite { pa, .. } if (0x0b00_0000..0x0c00_0000).contains(pa))));
+    }
+
+    #[test]
+    fn a_second_pic_head_still_big_endian_stops_the_boot() {
+        let mut r = two_pic_machine();
+        r.regs.insert(SECOND_HEAD[1], 0x3d10_2049u64.swap_bytes());
+        r.regs.insert(SECOND_HEAD[1] + 0x20, 0x0f00_320f);
+        let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &TWO_PICS).err().unwrap();
+        assert_eq!((e.a, e.b), (WHY_BRIDGE_BIG_ENDIAN, 0x3d10_2049));
+    }
+
+    #[test]
+    fn something_else_at_the_second_widget_stops_the_boot() {
+        let mut r = two_pic_machine();
+        r.regs.insert(SECOND_HEAD[0], 0);
+        let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &TWO_PICS).err().unwrap();
+        assert_eq!((e.a, e.b), (WHY_NOT_A_PIC, 0));
+    }
+
     #[test]
     fn a_pic_head_still_big_endian_stops_the_boot() {
         let mut r = pic_machine();
@@ -371,5 +431,65 @@ mod tests {
         let mut r = machine();
         let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
         assert_eq!((ph.banner.bridge_id, ph.banner.bedrock_id, ph.banner.cpu), (0x2d00_2049, 0x2c11_006c, 0));
+    }
+
+    /// What a one-processor kernel does on a four-position node with the boot processor at `boot`: phase 0, then
+    /// phase 1, interrupt enables, a tick and an IPI. Returns phase 0's operations and the rest.
+    fn one_processor_kernel(boot: u8) -> (Vec<Op>, Vec<Op>) {
+        let mut r = pic_machine();
+        r.regs.insert(PIC_HEAD[0] + 0x2_0000 + 0x1000 + 0x10, 0x1000_0000);
+        r.regs.insert(bedrock::PI + pi::CPU_NUM, u64::from(boot).swap_bytes());
+        for n in 0..4u8 {
+            r.regs.insert(bedrock::named(0, n >> 1, pi::CPU_PRESENT_A + 8 * u64::from(n & 1)), 1u64.swap_bytes());
+        }
+        let p = Platform { cpu_slices: 2, ..PIC_PLATFORM };
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        let (first, from) = (r.ops.clone(), r.ops.len());
+        let at = irq::Position::of_this_cpu(&mut r);
+        let mut clocks = crate::clock::Clocks::new(ph.cal.interval);
+        let mut en = [irq::Enables::default(); irq::MAX_CPUS];
+        clocks.arm(&mut r, 0);
+        en[0].enable_ipi(&mut r, &p, at);
+        for src in [irq::Source::Pin(0), irq::Source::IoPin(0)] {
+            en[0].enable(&mut r, &p, at, src);
+            en[0].disable(&mut r, &p, at, src);
+        }
+        clocks.tick(&mut r, 0);
+        let mut held = [irq::Position(0); irq::MAX_CPUS];
+        held[0] = at;
+        irq::send_ipi(&mut r, 1, held, p.nasid);
+        irq::take_ipi(&mut r, at.slot());
+        (first, r.ops[from..].to_vec())
+    }
+
+    #[test]
+    fn a_one_processor_kernel_on_a_four_processor_node_stays_in_the_boot_processors_interface() {
+        let window = |base: u64| base..base + 0x20_0000;
+        let present: Vec<u64> = (0..4u8).map(|n| bedrock::named(0, n >> 1, pi::CPU_PRESENT_A + 8 * u64::from(n & 1)))
+            .chain([bedrock::PI, bedrock::PI + pi::PI1_OFFSET].map(|w| w + pi::CPU_PRESENT_A)).collect();
+        for boot in 0..4u8 {
+            let (first, rest) = one_processor_kernel(boot);
+            let named = |pi: u8| window(bedrock::named(0, pi, 0));
+            let pas = |ops: &[Op]| ops.iter().filter_map(|o| match *o { Op::IoRead { pa, .. } | Op::IoWrite { pa, .. } => Some(pa), _ => None }).collect::<Vec<_>>();
+            for pa in pas(&first) {
+                assert!(!named(0).contains(&pa) && !named(1).contains(&pa), "boot {boot}: phase 0 reached a processor by name: {pa:#x}");
+            }
+            let other = named(1 - (boot >> 1));
+            for pa in pas(&rest) {
+                assert!(!other.contains(&pa), "boot {boot}: touched the other interface by name: {pa:#x}");
+                assert!(!window(bedrock::PI + pi::PI1_OFFSET).contains(&pa), "boot {boot}: touched the local second interface: {pa:#x}");
+            }
+            let all: Vec<u64> = pas(&first).into_iter().chain(pas(&rest)).collect();
+            assert!(present.iter().all(|p| !all.contains(p)), "boot {boot}: probed a CPU_PRESENT register");
+        }
+    }
+
+    #[test]
+    fn a_one_processor_kernel_never_waits_for_another_processor() {
+        let mut r = bedrock::recorder_with_clock(250_000_000);
+        let sw = crate::irix::Switch::new();
+        let step = crate::irix::begin(&mut r, &sw, 0, 0, |n| panic!("interrupted processor {n}"));
+        assert_eq!(step, crate::irix::Step::RunHere);
+        assert!(r.ops.is_empty(), "no RT count read, so no wait: {:?}", r.ops);
     }
 }

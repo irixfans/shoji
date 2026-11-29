@@ -1,0 +1,37 @@
+name = "rad4-setup"
+about = """Origin 200 (QEMU origin200, a PsiTech RAD4 in slot 5) running NT 4.0 Setup the way origin200-setup does, with the RAD4 as the display: the tree names a G364 stand-in ahead of the RAD4, setupldr loads the CD copy of rad4.sys under the stand-in's name, and the OEM set (ip27/setup-rad4) installs rad4.sys as the display entry. It does not pass: text mode's kernel stops with STOP 0x2E (a data bus error, Hub error at 0x1004600) before Setup draws anything, so the run never reaches the installed system. It is in no required list; it exists so the failure is reproducible by name. No screen crops are recorded for 1280 x 1024 Setup yet."""
+run = "tools/bootcheck/boot rad4-setup"
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 200 \(IP27\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = 'ioc3kbd: ready'

@@ -23,7 +23,7 @@ impl StageWords {
     /// From the system node's configuration data (see `Platform::from_resource_list`). `None` for a block that has no such words
     /// or names a page outside RAM or an entry outside KSEG1.
     pub fn from_resource_list(data: &[u8]) -> Option<StageWords> {
-        use crate::platform::{PIC_VERSION, PIC_WORDS, VERSION, WORDS};
+        use crate::platform::{PIC2_VERSION, PIC2_WORDS, PIC_VERSION, PIC_WORDS, VERSION, WORDS};
         let word = |i: usize| data.get(4 * i..4 * i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         if word(1)? != 1 || word(2)? as u8 != 5 {
             return None;
@@ -31,6 +31,7 @@ impl StageWords {
         let at = match word(6)? {
             VERSION => WORDS,
             PIC_VERSION => PIC_WORDS,
+            PIC2_VERSION => PIC2_WORDS,
             _ => return None,
         };
         let (phys, size, entry) = (word(6 + at)?, word(7 + at)?, word(8 + at)?);

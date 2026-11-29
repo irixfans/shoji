@@ -1,6 +1,7 @@
 //! Bedrock interrupts (design 4.4). Device interrupts all arrive on Cause IP2 from the first pending
 //! bank of the Bedrock; a pin of the option head (E, PCI bus 0) raises level `16 + pin` and a pin of the
-//! onboard head (F, PCI bus 1) level `24 + pin`, vector `0x20 + level`. IPIs use the second bank on IP3.
+//! onboard head (F, PCI bus 1) level `24 + pin`, vector `0x20 + level`; a Tezro's second PIC adds its two heads, buses 2 and 3,
+//! at levels 32 to 47. IPIs use the second bank on IP3.
 //! The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
 use bedrock::pi;
@@ -28,6 +29,8 @@ pub enum Source {
     Pin(u8),
     /// Interrupt pin 0 to 7 of the onboard head (F).
     IoPin(u8),
+    /// Interrupt pin 0 to 7 of PCI bus 2 or 3, the second PIC's heads.
+    LaterPin(u8, u8),
     /// Interprocessor interrupt to CPU slice 0 or 1.
     Ipi(u8),
 }
@@ -40,13 +43,29 @@ pub const fn io_pin_level(pin: u8) -> u8 {
     pi::FIRST_PIN_LEVEL + bridge::PINS + pin
 }
 
+/// The level of a pin of PCI bus `bus`: 16 + pin on bus 0, 8 more on each later bus.
+pub const fn bus_pin_level(bus: u8, pin: u8) -> u8 {
+    pi::FIRST_PIN_LEVEL + bridge::PINS * bus + pin
+}
+
 pub fn vector(s: Source) -> u32 {
     VECTOR_BASE
         + match s {
             Source::Pin(p) => pin_level(p) as u32,
             Source::IoPin(p) => io_pin_level(p) as u32,
+            Source::LaterPin(bus, p) => bus_pin_level(bus, p) as u32,
             Source::Ipi(c) => (IPI_LEVEL_BASE + c) as u32,
         }
+}
+
+/// `source_of_vector` on a board whose second PIC adds levels 32 to 47; without it those vectors name nothing.
+pub fn source_on(p: &Platform, v: u32) -> Option<Source> {
+    let n = v.checked_sub(VECTOR_BASE + pi::FIRST_PIN_LEVEL as u32)?;
+    let bus = (n / bridge::PINS as u32) as u8;
+    if (2..p.buses()).contains(&bus) {
+        return Some(Source::LaterPin(bus, (n % bridge::PINS as u32) as u8));
+    }
+    source_of_vector(v)
 }
 
 pub fn source_of_vector(v: u32) -> Option<Source> {
@@ -61,20 +80,25 @@ pub fn source_of_vector(v: u32) -> Option<Source> {
 
 pub fn irql(s: Source) -> u8 {
     match s {
-        Source::Pin(_) | Source::IoPin(_) => IRQL_DEVICE,
+        Source::Pin(_) | Source::IoPin(_) | Source::LaterPin(..) => IRQL_DEVICE,
         Source::Ipi(_) => IRQL_IPI,
     }
 }
 
 /// `HalGetInterruptVector` takes the bus level, which `HalAssignSlotResources` made the card's
 /// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports). Bus 1
-/// is the onboard head, whose devices name their pin the same way.
+/// is the onboard head, whose devices name their pin the same way, and buses 2 and 3 the second PIC's. The caller checks the bus exists.
 pub fn from_bus_level(bus: u32, level: u32) -> Option<(u32, u8)> {
     if !(1..=bridge::PINS as u32).contains(&level) {
         return None;
     }
     let pin = level as u8 - 1;
-    Some((vector(if bus == 1 { Source::IoPin(pin) } else { Source::Pin(pin) }), IRQL_DEVICE))
+    let source = match bus {
+        1 => Source::IoPin(pin),
+        2 | 3 => Source::LaterPin(bus as u8, pin),
+        _ => Source::Pin(pin),
+    };
+    Some((vector(source), IRQL_DEVICE))
 }
 
 /// The device behind each pin of the PCI head, for the bridge's read-buffer flushing: a card's
@@ -89,6 +113,8 @@ pub struct Enables {
     pub bridge: u32,
     /// The onboard head's.
     pub io: u32,
+    /// The second PIC's heads, buses 2 and 3.
+    pub later: [u32; 2],
     /// First-bank mask of this CPU.
     pub hub0: u64,
     /// Second-bank mask of this CPU (IPIs).
@@ -105,10 +131,12 @@ fn named_masks(p: &Platform, at: Position) -> (u64, u64) {
     (bedrock::named(p.nasid, at.interface(), m0), bedrock::named(p.nasid, at.interface(), m1))
 }
 
-/// Writes the pin-enable word of head 0 (the option head, or a PIC's head 0) or head 1.
+/// Writes the pin-enable word of the head that is PCI bus `head`.
 fn set_head_enable<B: Backend>(b: &mut B, p: &Platform, head: u8, mask: u32) {
     if p.board.is_pic() {
-        pic::Head::new(p.bridge_widget, head).set_enable(b, mask as u64);
+        if let Some(h) = p.pics().head(head) {
+            h.set_enable(b, mask as u64);
+        }
     } else {
         let widget = if head == 0 { p.bridge_widget } else { p.io_widget };
         bridge::set_bridge32(b, widget, bridge::INT_ENABLE, mask);
@@ -130,8 +158,9 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
             bedrock::set_bedrock64(b, pi_base + pend, 0);
         }
     }
-    set_head_enable(b, p, 0, 0);
-    set_head_enable(b, p, 1, 0);
+    for bus in 0..p.buses() {
+        set_head_enable(b, p, bus, 0);
+    }
     if let Some(bar) = ioc3_bar {
         mmio::write32(b, bar + ioc3::SIO_IEC, 0xffff_ffff);
     }
@@ -139,6 +168,11 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     for pin in 0..bridge::PINS {
         bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, pin_level(pin) as u64);
         bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, io_pin_level(pin) as u64);
+    }
+    for bus in 2..p.buses() {
+        for pin in 0..bridge::PINS {
+            bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, bus_pin_level(bus, pin) as u64);
+        }
     }
 }
 
@@ -156,8 +190,10 @@ pub fn destination(p: &Platform) -> (u32, u32, u32) {
 pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
     if p.board.is_pic() {
         let addr = pic::irq::packet_address(p.nasid, 0);
-        for head in 0..2 {
-            pic::Head::new(p.bridge_widget, head).route_pins(b, p.bedrock_widget, head, addr);
+        for bus in 0..p.buses() {
+            if let Some(head) = p.pics().head(bus) {
+                head.route_pins(b, p.bedrock_widget, bus, addr);
+            }
         }
         return;
     }
@@ -197,6 +233,13 @@ impl Enables {
                 self.hub0 |= 1 << io_pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
+            Source::LaterPin(bus, pin) => {
+                let mask = &mut self.later[bus as usize & 1];
+                *mask |= 1 << pin;
+                set_head_enable(b, p, bus, *mask);
+                self.hub0 |= 1 << bus_pin_level(bus, pin);
+                bedrock::set_bedrock64(b, m0, self.hub0);
+            }
             Source::Ipi(c) => {
                 self.hub1 |= 1 << c;
                 bedrock::set_bedrock64(b, m1, self.hub1);
@@ -218,6 +261,13 @@ impl Enables {
                 bedrock::set_bedrock64(b, m0, self.hub0);
                 self.io &= !(1 << pin);
                 set_head_enable(b, p, 1, self.io);
+            }
+            Source::LaterPin(bus, pin) => {
+                self.hub0 &= !(1 << bus_pin_level(bus, pin));
+                bedrock::set_bedrock64(b, m0, self.hub0);
+                let mask = &mut self.later[bus as usize & 1];
+                *mask &= !(1 << pin);
+                set_head_enable(b, p, bus, *mask);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
@@ -491,6 +541,99 @@ mod tests {
         let w = r.io_writes();
         assert!(w.contains(&(HEAD0 + 0x108, 8, 0)) && w.contains(&(HEAD1 + 0x108, 8, 0)));
         assert!(w.iter().all(|&(pa, _, _)| pa & 0xff00_0000 != 0x0e00_0000), "no XBridge register is touched");
+    }
+
+    const TWO: Platform = Platform { second_widget: 11, second_present: [0x06, 0x02], ..PIC };
+    const HEAD2: u64 = 0x0b00_0000;
+    const HEAD3: u64 = 0x0b80_0000;
+
+    #[test]
+    fn the_second_pics_pins_follow_the_first_pics_levels() {
+        assert_eq!([0, 1, 2, 3].map(|b| bus_pin_level(b, 0)), [16, 24, 32, 40]);
+        assert_eq!(vector(Source::LaterPin(2, 0)), 0x40);
+        assert_eq!(vector(Source::LaterPin(3, 7)), 0x4f);
+        assert_eq!(irql(Source::LaterPin(2, 3)), 3);
+        assert_eq!((source_on(&TWO, 0x40), source_on(&TWO, 0x4f)), (Some(Source::LaterPin(2, 0)), Some(Source::LaterPin(3, 7))));
+        assert_eq!((source_on(&TWO, 0x30), source_on(&TWO, 0x39), source_on(&TWO, 0x50)), (Some(Source::Pin(0)), Some(Source::IoPin(1)), None));
+        assert_eq!(source_on(&PIC, 0x40), None, "no second PIC, no such source");
+        assert_eq!(from_bus_level(2, 1), Some((0x40, IRQL_DEVICE)));
+        assert_eq!(from_bus_level(3, 8), Some((0x4f, IRQL_DEVICE)));
+    }
+
+    #[test]
+    fn a_two_pic_board_routes_the_second_pics_pins_to_levels_32_to_47() {
+        let mut r = Recorder::new();
+        program_pins(&mut r, &TWO);
+        let addr = (1u64 << 47) | 0x0180_0090;
+        for (head, first) in [(HEAD0, 16u64), (HEAD1, 24), (HEAD2, 32), (HEAD3, 40)] {
+            for pin in 0..8u64 {
+                assert_eq!(r.regs[&(head + 0x130 + 8 * pin)], (first + pin) << 48 | addr);
+            }
+            assert_eq!(r.regs[&(head + 0x38)] >> 48 & 0xf, 0xa);
+            assert_eq!(r.regs[&(head + 0x118)], 0xff);
+        }
+        assert!(r.io_writes().iter().all(|&(_, bytes, _)| bytes == 8));
+        let mut one = Recorder::new();
+        program_pins(&mut one, &PIC);
+        assert!(one.io_writes().iter().all(|&(pa, _, _)| pa < 0x1000_0000), "one PIC touches no second widget");
+    }
+
+    #[test]
+    fn quiescing_two_pics_masks_all_four_heads_and_drops_their_stale_levels() {
+        let mut r = Recorder::new();
+        quiesce(&mut r, &TWO, None);
+        let w = r.io_writes();
+        for head in [HEAD0, HEAD1, HEAD2, HEAD3] {
+            assert!(w.contains(&(head + 0x108, 8, 0)));
+        }
+        let cleared = |level: u64| w.iter().any(|&(_, _, v)| v == level.swap_bytes());
+        assert!(cleared(32) && cleared(47), "the second PIC's levels are dropped");
+        let mut one = Recorder::new();
+        quiesce(&mut one, &PIC, None);
+        assert!(!one.io_writes().iter().any(|&(_, _, v)| v == 47u64.swap_bytes()));
+    }
+
+    #[test]
+    fn a_later_pins_enable_goes_to_its_own_head_and_its_own_hub_level() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut r, &TWO, Position(0), Source::LaterPin(2, 2));
+        e.enable(&mut r, &TWO, Position(0), Source::LaterPin(3, 1));
+        let w = r.io_writes();
+        assert_eq!(w[0], (HEAD2 + 0x108, 8, 0b100));
+        assert_eq!(w[2], (HEAD3 + 0x108, 8, 0b10));
+        assert_eq!(e.hub0, 1 << 34 | 1 << 41);
+        e.disable(&mut r, &TWO, Position(0), Source::LaterPin(2, 2));
+        assert_eq!((e.hub0, e.later), (1 << 41, [0, 0b10]));
+        assert_eq!(*r.io_writes().last().unwrap(), (HEAD2 + 0x108, 8, 0));
+    }
+
+    #[test]
+    fn four_processors_keep_their_own_masks_beside_a_second_pics_levels() {
+        let mut r = Recorder::new();
+        let mut e = [Enables::default(); MAX_CPUS];
+        for n in 0..MAX_CPUS {
+            e[n].enable_ipi(&mut r, &TWO, Position(n as u8));
+        }
+        for bus in 2..4 {
+            for pin in 0..8 {
+                e[0].enable(&mut r, &TWO, Position(0), Source::LaterPin(bus, pin));
+            }
+        }
+        let mut pins = Recorder::new();
+        program_pins(&mut pins, &TWO);
+        for n in 0..MAX_CPUS {
+            let (m0, m1) = named_masks(&TWO, Position(n as u8));
+            let hub0 = if n == 0 { 0xffff_u64 << 32 } else { 0 };
+            assert_eq!((e[n].hub0, e[n].hub1), (hub0, 1 << (n & 1)), "processor {n}");
+            assert_eq!(r.regs[&m1], (1u64 << (n & 1)).swap_bytes(), "processor {n}'s IPI mask is in its own slot");
+            assert_eq!(r.regs.get(&m0).copied(), (n == 0).then(|| hub0.swap_bytes()), "only processor 0 takes device levels");
+        }
+        assert_eq!(e[0].later, [0xff, 0xff]);
+        assert_eq!((r.regs[&(HEAD2 + 0x108)], r.regs[&(HEAD3 + 0x108)]), (0xff, 0xff));
+        for (n, head) in [HEAD0, HEAD1, HEAD2, HEAD3].into_iter().enumerate() {
+            assert_eq!(pins.regs[&(head + 0x130)] >> 48 & 0xff, 16 + 8 * n as u64, "head {n}'s first level");
+        }
     }
 
     #[test]

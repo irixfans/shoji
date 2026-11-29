@@ -1,4 +1,4 @@
-//! The Indy (IP24) board part: where the stub stages the layer, the hand-off block the PROM's
+//! The Indy (IP24) and Indigo2 (IP22) board part: where the stub stages the layer, the hand-off block the PROM's
 //! patched reset path reads, and the MC values that move a RAM bank to physical 0.
 //! The hook (`chainload/ip22/src/hook.rs`) and the stub share these.
 
@@ -29,8 +29,11 @@ pub const LAYER_STATUS: u32 = 0x2000_0000;
 pub const SEED_PHYS: u32 = HANDOFF_PHYS + 0x2000;
 pub const SEED_SIZE: u32 = 0x1c00;
 
-/// The stock IP24 5.3 PROM's flip routine and the reset-path word the hook returns to.
-pub const PROM_FLIP: u32 = 0xbfc0_a810;
+/// The stock PROM's flip routine and the reset-path word the hook returns to. The routine is at
+/// another address in each image (IP24 5.3 Rev B10, IP22 5.3 Rev E); the call site is the same.
+pub const PROM_FLIP_IP24: u32 = 0xbfc0_a810;
+pub const PROM_FLIP_IP22: u32 = 0xbfc0_1f00;
+pub const PROM_FLIP: u32 = if cfg!(feature = "indigo2") { PROM_FLIP_IP22 } else { PROM_FLIP_IP24 };
 pub const PROM_CONTINUE: u32 = 0xbfc0_03fc;
 
 /// The block the stub writes and the hook reads.

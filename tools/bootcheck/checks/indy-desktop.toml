@@ -1,6 +1,6 @@
 name = "indy-desktop"
-about = """Indy (iris indy_ip24, R4400SC), Jazz-made disk, our WD33C93A miniport, newport.sys and our display driver DLL newport.dll. Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
-run = "tools/bootcheck/boot indy-desktop"
+about = """Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, kept and refreshed with this HAL, our WD33C93A miniport, newport.sys and our display driver DLL newport.dll (tools/ntsetup/refresh). Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+run = "tools/bootcheck/boot indy-desktop"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 
@@ -43,17 +43,17 @@ name = "sysdm"
 crop = [92, 92, 402, 76]
 sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
-crop = [426, 290, 428, 88]
-sha256 = "e4c412bcc27179f753c4de4507c77a8c30f79ea861478115f64f442791c44d7a"
+crop = [426, 310, 428, 68]
+sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [426, 290, 428, 88]
-sha256 = "5880808900cee42ab239cd6a6fd1d1286a54e5919c6097db12c421eec2cb77ae"
+crop = [426, 310, 428, 68]
+sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
@@ -80,8 +80,8 @@ sha256 = "09b758556d0d989698f1399c8dc0a993703dd3320b9a8a01c7ca8ac7de8a5d12"
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [458, 545, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [458, 545, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier's first eight characters
 [[screen]]

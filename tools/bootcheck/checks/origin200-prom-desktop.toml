@@ -1,5 +1,5 @@
 name = "origin200-prom-desktop"
-about = """Origin 200 (QEMU origin200 with the node flash replaying its mode word), reached through SGI's stock PROM 6.156 and the chain loader: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. Uniprocessor kernel, Jazz-made disk, ql10wnt, rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
+about = """Origin 200 (QEMU origin200 with the node flash replaying its mode word), reached through SGI's stock PROM 6.156 and the chain loader: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. Uniprocessor kernel, the disk its Setup check (origin200-setup) made on QEMU's VGA, kept and refreshed with this HAL, ioc3kbd.sys and rad4.sys with rad4.dll as the installed display (tools/ntsetup/refresh --display; no INSTALLED), rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -75,17 +75,17 @@ name = "sysdm"
 crop = [92, 92, 402, 76]
 sha256 = "7508f5df7ff84779f374154e0267e7dfc05c7936b9d9e23eec7492e222f47eac"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
-crop = [426, 290, 428, 88]
-sha256 = "cd230ab155596037e02730e8e4a2689bdd5bbfa23b1097a69460d950708224ad"
+crop = [426, 310, 428, 68]
+sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [426, 290, 428, 88]
-sha256 = "5b4bd31e46ca38e3093865bbd2f7157c0dd28202fc05aa1b6d590ba04d11ed64"
+crop = [426, 310, 428, 68]
+sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
@@ -112,8 +112,8 @@ sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [458, 545, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [458, 545, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier
 [[screen]]

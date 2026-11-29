@@ -1,0 +1,151 @@
+# Not yet recorded from an origin300-setup run: every crop hash below is copied from origin2000-mp2-setup (two processors, 256 MiB, the same
+# answer file). The install-done, logon, desktop, Welcome, Run and tab-bar crops hold no machine text and should match as copied. The
+# processor, identifier and memory crops of sysdm and winmsd show text this machine changes (origin300-desktop's processor reads MIPS-R14000),
+# so expect those proof entries to fail until recorded; read such a failure as a stale copy, not a regression.
+name = "origin300-setup"
+about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo is in the second slot and QEMU's VGA card (a bench display) in the third. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), stock vga.sys and ioc3kbd.sys standing in for i8042prt.sys, copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's VGA card; then the proof stage opens System Properties and Windows NT Diagnostics."""
+# first-logon box the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+run = "tools/bootcheck/boot origin300-setup"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'IOC3 card in slot 2 at PCI 0x11000000'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 300 \(IP35\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [150, 176, 345, 16]
+sha256 = "da9a74f908952e1857c32aba9036fc4538deed52230a276a5cb95eb99db94e21"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
+[[proof]]
+name = "welcome"
+crop = [78, 56, 488, 56]
+sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 270, 340, 60]
+sha256 = "004fe147b2f9a36409648318b944696550ced8394832db91e54f97a68a3268b1"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [90, 2, 402, 70]
+sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
+
+# Windows NT Diagnostics: title, menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [104, 16, 428, 88]
+sha256 = "e4d635fbf8af9090b8f6245aed24e35a95b67816ce342c401520e80e0393c709"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [104, 16, 428, 88]
+sha256 = "a85cc7819d7952d0c75e83aef639ff586353ff7f716b1a8438f2c925380c1560"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 266, 200, 34]
+sha256 = "66c0e269763306f44920ba540a56f137a33c010f9f216b9172292857ac676576"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 302, 150, 16]
+sha256 = "8927798babe90c3edd6dea2bcc995ed8e2892b545bd7776e725e083e004f8ce4"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 320, 200, 16]
+sha256 = "a5671ca069775d15731d8b15dc81da3d4b3ac714cdff8b87a01e52ec63553da4"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [150, 274, 230, 34]
+sha256 = "e05d06af5cf24a9f2a6750e76616981772ba64cd6b6de14a1d1ae04fd609486b"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [240, 136, 150, 17]
+sha256 = "a0a49dbf1c76d20d4e5e3170bee3cd5c5d3d516c7210e3d6bede29ce949a660b"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 334, 130, 16]
+sha256 = "0a16da53e1ad77b4e54b872342f4d90c67f3cfc4607b2877b822c7a5a9955773"
+
+# the second processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 348, 130, 16]
+sha256 = "a46a62fba415a47747867aeba3596b72630d674f396bab307d70a8df852f79c4"

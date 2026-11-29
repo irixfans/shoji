@@ -12,7 +12,7 @@ use core::ptr::{addr_of_mut, null_mut, read_volatile, write_volatile};
 
 use mmio::Io;
 use ntglue::*;
-use rad1::{find_on_buses, Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DMA_BYTES, START_RATE};
+use rad1::{find_on_buses, memory_bar, ring_fits, Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DMA_BYTES, START_RATE};
 
 const NAME: &str = "rad1";
 
@@ -156,19 +156,15 @@ struct DeviceDescription {
     dma_port: u32,
 }
 
-type Deferred = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void);
+type Deferred = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void);
 
-extern "C" {
+extern "system" {
     fn IoCreateDevice(driver: *mut c_void, ext: u32, name: *const UnicodeString, ty: u32, chars: u32, excl: u8, out: *mut *mut c_void) -> NtStatus;
     fn IoCreateSymbolicLink(link: *const UnicodeString, target: *const UnicodeString) -> NtStatus;
     fn KeInitializeDpc(dpc: *mut c_void, routine: Deferred, ctx: *mut c_void);
     fn KeInitializeTimerEx(t: *mut c_void, ty: u32);
     fn KeSetTimerEx(t: *mut c_void, due: i64, period: i32, dpc: *mut c_void) -> u8;
     fn KeInitializeSpinLock(lock: *mut u32);
-    fn KeAcquireSpinLockRaiseToDpc(lock: *mut u32) -> u8;
-    fn KeReleaseSpinLock(lock: *mut u32, old: u8);
-    fn KeAcquireSpinLockAtDpcLevel(lock: *mut u32);
-    fn KeReleaseSpinLockFromDpcLevel(lock: *mut u32);
     fn ExFreePool(p: *mut c_void);
     fn HalGetAdapter(desc: *const DeviceDescription, map_registers: *mut u32) -> *mut c_void;
     fn HalAllocateCommonBuffer(adapter: *mut c_void, len: u32, logical: *mut i64, cached: u8) -> *mut c_void;
@@ -181,18 +177,18 @@ extern "C" {
 /// Runs `f` with the player's lock held: the dispatch routines and the timer's deferred routine share it.
 unsafe fn locked<R>(f: impl FnOnce(&mut Player<Win>) -> R) -> R {
     let lock = addr_of_mut!(G.lock);
-    let old = KeAcquireSpinLockRaiseToDpc(lock);
+    let old = lock::acquire(&mut *lock);
     let r = f(player());
-    KeReleaseSpinLock(lock, old);
+    lock::release(&mut *lock, old);
     r
 }
 
 /// Runs `f` on the recorder and the chip it shares with the player, with the same lock.
 unsafe fn locked_rec<R>(f: impl FnOnce(&mut Recorder, &mut Chip<Win>) -> R) -> R {
     let lock = addr_of_mut!(G.lock);
-    let old = KeAcquireSpinLockRaiseToDpc(lock);
+    let old = lock::acquire(&mut *lock);
     let r = f(recorder(), &mut player().chip);
-    KeReleaseSpinLock(lock, old);
+    lock::release(&mut *lock, old);
     r
 }
 
@@ -220,12 +216,12 @@ unsafe fn complete_recorded() {
 
 /// The 10 ms tick: the chip has no interrupt, so the output ring is topped up, the input ring emptied and finished buffers
 /// completed from here.
-unsafe extern "C" fn tick(_d: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
+unsafe extern "system" fn tick(_d: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
     let lock = addr_of_mut!(G.lock);
-    KeAcquireSpinLockAtDpcLevel(lock);
+    lock::acquire_at_dpc(&mut *lock);
     player().pump();
     recorder().pump(&mut player().chip);
-    KeReleaseSpinLockFromDpcLevel(lock);
+    lock::release_at_dpc(&mut *lock);
     complete_done();
     complete_recorded();
 }
@@ -238,7 +234,7 @@ unsafe fn sysbuf(irp: *mut c_void) -> *mut u8 {
     *(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*mut u8>()
 }
 
-unsafe extern "C" fn dispatch_create(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_create(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     if dev == g().in_dev {
         // the recording is claimed by the file that sets the format: mmdrv opens this device read-only for every question too
         return finish(irp, SUCCESS, 0, 0);
@@ -258,7 +254,7 @@ unsafe extern "C" fn dispatch_create(dev: *mut c_void, irp: *mut c_void) -> NtSt
     finish(irp, SUCCESS, 0, 0)
 }
 
-unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let fo = *stack(irp).add(SL_FILE_OBJECT).cast::<*mut c_void>();
     if dev == g().in_dev {
         if fo == g().in_owner {
@@ -276,11 +272,11 @@ unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtS
     finish(irp, SUCCESS, 0, 0)
 }
 
-unsafe extern "C" fn dispatch_close(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_close(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     finish(irp, SUCCESS, 0, 0)
 }
 
-unsafe extern "C" fn dispatch_write(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_write(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let sp = stack(irp);
     let len = *sp.add(SL_LENGTH).cast::<u32>();
     let data = sysbuf(irp);
@@ -302,7 +298,7 @@ unsafe extern "C" fn dispatch_write(_dev: *mut c_void, irp: *mut c_void) -> NtSt
     STATUS_PENDING
 }
 
-unsafe extern "C" fn dispatch_read(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_read(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let sp = stack(irp);
     let len = *sp.add(SL_LENGTH).cast::<u32>();
     let data = sysbuf(irp);
@@ -412,7 +408,7 @@ unsafe fn control_in(irp: *mut c_void) -> NtStatus {
     }
 }
 
-unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "system" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     if dev == g().in_dev {
         return control_in(irp);
     }
@@ -507,16 +503,8 @@ unsafe fn bar0(driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus
         say_hex(NAME, "cannot assign the card's resources, status ", Some(st as u32));
         return Err(st);
     }
-    // CM_RESOURCE_LIST: five header words, then four words a descriptor (type, start low, start high, length)
     let w = list.cast::<u32>();
-    let mut bar = None;
-    for i in 0..*w.add(4) as usize {
-        let d = w.add(5 + 4 * i);
-        if *d & 0xff == 3 && *d.add(3) >= BAR0_BYTES {
-            bar = Some(*d.add(1));
-            break;
-        }
-    }
+    let bar = memory_bar(core::slice::from_raw_parts(w, 5 + 4 * *w.add(4) as usize), BAR0_BYTES);
     ExFreePool(list);
     bar.ok_or_else(|| {
         say(NAME, "the card has no memory BAR");
@@ -525,7 +513,7 @@ unsafe fn bar0(driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
+pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
     let Some((bus, slot, rev)) = find() else {
         say(NAME, "no RAD1 on any PCI bus");
         return NO_SUCH_DEVICE;
@@ -579,7 +567,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     let adapter = HalGetAdapter(&desc, &mut maps);
     let mut logical = 0i64;
     let va = if adapter.is_null() { null_mut() } else { HalAllocateCommonBuffer(adapter, DMA_BYTES as u32, &mut logical, 0) };
-    if va.is_null() || logical as u64 + DMA_BYTES as u64 > 1 << 32 {
+    if va.is_null() || !ring_fits(logical as u64) {
         say(NAME, "no common buffer below 4 GiB");
         return STATUS_INSUFFICIENT_RESOURCES;
     }

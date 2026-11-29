@@ -183,6 +183,15 @@ impl Tree {
         self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, id, cfg)
     }
 
+    /// A display card other than the RAD4, named for the stock `[Map.Display]` entry that loads `vga.sys` ("S3"): text-mode Setup
+    /// stops at a menu for a display it cannot identify. Returns the node's index.
+    pub fn add_vga_display(&mut self, sys: usize) -> Option<usize> {
+        let mut data = [0u8; 48];
+        let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
+        let bus = self.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP27-Internal Bus", &[])?;
+        self.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n])
+    }
+
     /// Mark component `i` as the block device `disk` (a peripheral Open can read).
     pub fn set_disk(&mut self, i: usize, disk: usize) {
         self.links[i].disk = disk as u8 + 1;
@@ -514,6 +523,23 @@ mod tests {
         assert_eq!(t.config(stand_in), t.config(real));
         assert_eq!(t.config(real), &words[..n]);
         assert_eq!(t.peer(t.addr(stand_in)), t.addr(real));
+    }
+
+    #[test]
+    fn a_vga_card_is_one_s3_node_with_no_stand_in() {
+        let mut t = Tree::new();
+        let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
+        let s3 = t.add_vga_display(sys).unwrap();
+        t.link(0x8000_1000);
+        let bus = t.index(t.child(t.child(0))).unwrap();
+        assert_eq!(t.identifier(bus), "IP27-Internal Bus");
+        assert_eq!(s3, bus + 1);
+        assert_eq!((t.identifier(s3), t.component(s3).flags), ("S3", OUTPUT));
+        let mut words = [0u8; 48];
+        let n = resource_list(&mut words, &[], &[1, 800, 600, 16]);
+        assert_eq!(t.config(s3), &words[..n]);
+        assert_eq!(t.peer(t.addr(s3)), 0);
+        assert!((0..3).all(|i| t.identifier(i) != "G364"));
     }
 
     #[test]

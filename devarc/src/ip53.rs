@@ -1,6 +1,7 @@
 //! The Origin 350's front-end (an IP53 board on the IP35 software platform): one PIC at widget 15 in place of the Origin 300's
-//! two XBridges, the IO9's IOC4 on its head 0 as the console, its ISP12160 behind head 0 as the disk. The PIC's little-endian
-//! mode is rule R of the IP35 design, an approximation.
+//! two XBridges, the IO9's IOC4 on its head 0 as the console, its ISP12160 behind head 0 as the disk. A Tezro's two- and
+//! four-processor board has a second PIC at widget 11, which the stage uses only when widget 11 answers as one. The PIC's
+//! little-endian mode is rule R of the IP35 design, an approximation.
 use super::*;
 use pic::window::{Space, Windows};
 use pic::{Config, Head};
@@ -15,18 +16,26 @@ const BAUD: u32 = 9600;
 /// What `setup` found, kept for `report`: zero is a bring-up that worked. All zero, so it lives in `.bss`.
 struct State {
     uart: u32,
-    err: [u8; 2],
-    raw: [u64; 2],
-    id: [u32; 2],
-    speed: [u8; 2],
-    pcix: [bool; 2],
+    /// Whether widget 11 answered as a PIC; its heads are buses 2 and 3.
+    second: bool,
+    err: [u8; BUSES],
+    raw: [u64; BUSES],
+    id: [u32; BUSES],
+    speed: [u8; BUSES],
+    pcix: [bool; BUSES],
+    /// The second PIC's occupied-device masks, filled by `probe`.
+    second_present: [u8; 2],
 }
+
+/// PCI buses of the most PICs a board has.
+const BUSES: usize = pic::pics::MAX * pic::HEADS as usize;
 
 /// Head 0's window table, shared by the console and the disk so the two never aim one window at both. Zeroed, not an `Option` table,
 /// since the image has no initialised data.
 static WINDOWS: Global<core::mem::MaybeUninit<Windows>> = Global::new(core::mem::MaybeUninit::zeroed());
 
-static STATE: Global<State> = Global::new(State { uart: 0, err: [0; 2], raw: [0; 2], id: [0; 2], speed: [0; 2], pcix: [false; 2] });
+static STATE: Global<State> =
+    Global::new(State { uart: 0, second: false, err: [0; BUSES], raw: [0; BUSES], id: [0; BUSES], speed: [0; BUSES], pcix: [false; BUSES], second_present: [0; 2] });
 
 /// The console's UART, through head 0's window; the register lane is `reg`'s.
 pub fn uart() -> u32 {
@@ -34,7 +43,24 @@ pub fn uart() -> u32 {
 }
 
 fn va(pa: u64) -> u32 {
-    (pa as u32 - HEAD_E_PHYS) + VA_HEAD_E
+    io_va(pa as u32)
+}
+
+/// The PICs this board has: the first at widget 15, and the second if widget 11 answered as one.
+fn pics() -> pic::Pics {
+    pic::Pics::new(pic::WIDGET, STATE.m().second.then_some(pic::SECOND_WIDGET))
+}
+
+/// The second PIC for the platform block: its widget and the occupied-device masks of its heads.
+pub fn second() -> Option<pic::block::Second> {
+    let st = STATE.m();
+    st.second.then_some(pic::block::Second { widget: pic::SECOND_WIDGET, present: st.second_present })
+}
+
+/// Whether `widget` answers with a PIC's identity word (in either byte order). An empty widget reads zero or takes a bus error.
+fn answers_as_pic(widget: u8) -> bool {
+    let base = pic::Head::new(widget, 0).base() as u32;
+    guarded_read64(io_va(base)).is_some_and(|raw| pic::Id::identify(raw).is_some())
 }
 
 /// Brings both heads to little-endian system mode and sets up the IOC4's UART 0, the one thing the stage can print on.
@@ -42,11 +68,15 @@ pub fn setup() {
     unsafe {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
         map_io_pair(1, VA_HUB, HUB_PHYS, 0);
+        map_io_pair(2, VA_SECOND, SECOND_PHYS, 0);
     }
     let (st, mut bus) = (STATE.m(), Bus);
-    for n in 0..2u8 {
+    st.second = answers_as_pic(pic::SECOND_WIDGET);
+    let pics = pics();
+    for n in 0..pics.buses() {
         let c = Config { bus: n, bedrock_widget: BEDROCK_WIDGET as u8, dma_offset: 0 };
-        match Head::new(pic::WIDGET, n).bring_up(&mut bus, &c) {
+        let n = n as usize;
+        match pics.head(n as u8).unwrap().bring_up(&mut bus, &c) {
             Ok(i) => {
                 st.id[n as usize] = i.id.0;
                 st.speed[n as usize] = i.speed;
@@ -74,7 +104,7 @@ pub fn setup() {
 pub fn report() {
     let st = STATE.m();
     let mut bad = false;
-    for n in 0..2 {
+    for n in 0..pics().buses() as usize {
         match st.err[n] {
             0 => arcfw::p!(
                 "PIC head {}: id {:#010x}, {}, bus speed code {}, little-endian\n",
@@ -87,19 +117,23 @@ pub fn report() {
         }
     }
     arcfw::p!("PIC at widget {}, Bedrock at widget {:#x} (assumed), IOC4 console at {:#x}\n", pic::WIDGET, BEDROCK_WIDGET, uart());
+    if st.second {
+        arcfw::p!("second PIC at widget {}: PCI buses 2 and 3\n", pic::SECOND_WIDGET);
+    }
     if bad {
         loop {}
     }
 }
 
-/// Reads configuration devices 1 to 4 of both heads under the bus-error guard, brings up the ISP12160 and lists its disks.
+/// Reads configuration devices 1 to 4 of every head under the bus-error guard, brings up the ISP12160 and lists its disks.
 pub fn probe(plat: &mut Ip35) -> Probed {
     let mut found: Probed0 = [(0, 0, 0, [0; 28], 0, 0); 8];
     let mut nfound = 0;
-    let mut masks = [0u32; 2];
+    let mut masks = [0u32; BUSES];
     let mut bus = Bus;
-    for head in 0..2u8 {
-        let h = Head::new(pic::WIDGET, head);
+    let pics = pics();
+    for head in 0..pics.buses() {
+        let h = pics.head(head).unwrap();
         for dev in 1..=pic::SLOTS {
             let at = va(h.base() + pic::cfg::offset(dev, 0, 0));
             let Some(id) = guarded_read(at).filter(|&id| id != 0xffff_ffff && id != 0) else { continue };
@@ -117,6 +151,7 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             }
         }
     }
+    STATE.m().second_present = [masks[2] as u8, masks[3] as u8];
     publish_disks(plat, &found, nfound);
     (found, nfound, masks[0], masks[1])
 }

@@ -1,5 +1,6 @@
 """Run: python3 -m unittest test_asmgen (from this directory). Hand-made rows stand in for objdump's output: nothing here is SGI's."""
 import unittest
+from unittest import mock
 
 import asmgen
 
@@ -50,6 +51,23 @@ class RenderTests(unittest.TestCase):
         rows = [(0x100, 0x08000000 | (0x1FC00210 >> 2 & 0x3FFFFFF), "j\t0xbfc00210"), (0x104, 0, "sll\tzero,zero,0x0")]
         out = "\n".join(asmgen.render(rows, STARTS, "demo", 0x100))
         self.assertIn('"j fn_00200 + 16"', out)
+
+    def test_the_machine_flag_reaches_objdump(self):
+        with mock.patch.object(asmgen.subprocess, "run", return_value=mock.Mock(stdout="")) as run:
+            asmgen.disassemble("img", 0, 0, 4, mach="mips:10000")
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("-m") + 1], "mips:10000")
+
+
+class N64Tests(unittest.TestCase):
+    def test_n64_names_and_labels_that_are_not_binary_literals(self):
+        rows = [(0x100, 0x1100000A, "beq\ta4,zero,0x1fc00128")] + [(0x104 + 4 * i, 0, "sll\tzero,zero,0x0") for i in range(9)] + \
+               [(0x128, 0x012D600B, "movn\tt0,a5,t1")]
+        out = "\n".join(asmgen.render(rows, [0x100, 0x200], "demo", 0x100, n64=True))
+        self.assertIn('"beq $a4, $zero, 2f"', out)
+        self.assertIn('"2:"', out)
+        self.assertIn('"movn $t0, $a5, $t1"', out)
+        self.assertNotIn('"1:"', out)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 # Copied unchanged from crime, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
-repo https://forge.example/owner/crime.git
+repo crime
 commit c35c46ce1f30ee2e7ee902bf9c20e59833211834
 sha256 87844ffa000cd3714a60d4dd48b848a01fc97e7706cf1b157d0f785b091c1d1b gbe.rs
 sha256 745dec08228702f32c8e0ecd95bc816ce2aaedab2b421f2c529f2a98bf8f4673 mte.rs

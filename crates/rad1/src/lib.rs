@@ -7,10 +7,12 @@
 
 mod player;
 mod record;
+mod resources;
 mod scan;
 
 pub use player::{Done, Format, Player, SLOTS};
 pub use record::Recorder;
+pub use resources::{memory_bar, ring_fits};
 pub use scan::{find_on_buses, MAX_BUSES, SLOTS_PER_BUS};
 
 use core::ptr::write_volatile;

@@ -1,0 +1,92 @@
+name = "origin2000-audio-bus1"
+about = """One-node Origin 2000 with the plain io6 BaseIO (QEMU's default: no MediaIO, so nothing answers at Bridge device 7 and no PS/2 port on the board) and, in the XIO PCI carrier at slot io2, the RAD4-KM display (carrier device 0), a PCI Digital Audio Board (QEMU `sgi-rad1-pci`, board 13, device 1) and an `sgi-ioc3` add-in (device 2, the Cad Duo identity, `subsystem-id=0xffff`), which gives the guest its keyboard. `rad1.sys` scans bus 0 first and finds no RAD1 there, so it must find the card on PCI bus 1, the carrier's Bridge, and play through the card's AES3 output with QEMU's wav audiodev on `aes-audiodev`. The signal and the capture comparison are origin2000-audio's. Written without a run: the first boot may stop at any of the unproven steps (the carrier Bridge's DMA window, the add-in IOC3's keyboard under ioc3kbd), and the screen hashes are copied from origin2000-audio."""
+run = "tools/bootcheck/boot origin2000-audio-bus1"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 0: 12d1:0105'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 1: 10a9:0005 class [0-9a-f]{6}'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 2: 10a9:0003 class [0-9a-f]{6}'
+
+[[marker]]
+re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'rad1: RAD1 on PCI bus 00000001'
+
+[[marker]]
+re = 'rad1: RAD1 in slot 00000001'
+
+[[marker]]
+re = 'rad1: PCI revision 000000d0'
+
+[[marker]]
+re = 'rad1: DMA writes arrive in native byte order'
+
+[[marker]]
+re = 'rad1: ready'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the signal and what the capture must show of it. QEMU plays the frames it reads unchanged (see octane-audio), so the bounds are tight.
+# 900 Hz and 1.8 kHz because the fit needs a whole number of cycles in the common period, and 44100 / 900 is 49 frames
+[audio]
+rate = 44100
+left_hz = 900
+right_hz = 1800
+seconds = 2.0
+lead = 2205
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# the master volume the guest sets through the mixer API (audiotool mix): rad1.sys scales each sample by (high word + 1) / 65536, so the second
+# pass plays at 0.75 on the left and 0.375 on the right
+[[volume]]
+set = [49152, 24576]
+gain = [0.75, 0.375]
+tol = 0.01

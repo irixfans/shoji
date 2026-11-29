@@ -1,13 +1,15 @@
 # shellcheck shell=bash
-# Sourced by tools/bootcheck/boot and ip32/prom/tools/run/run-dual-g.sh.
-# o2prom_image: builds the O2 PROM with the NT ARC layer into $out/prom.bin, the ship builds with the boot art.
+# Sourced by tools/bootcheck/boot, ip32/prom/tools/run/run-dual-g.sh and run-dual-d.sh.
+# o2prom_image: builds the O2 PROM with the NT ARC layer into $out/prom.bin.
 # Needs repo, out, PROM_UNPACK and a `ctr` function (devarc's loader is built in the toolchain image).
 #   PROM_DUAL=1  the dual-order image: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
+#   PROM_VARIANT (default ship, with the boot art) or proof (no art, what the stock comparisons run) for every firmware build in the image
 #   PROM_CONSOLE (default d), PROM_AUTOLOAD (default Yes) and PROM_MONITOR (default l, 1024 x 768) are the boot variables seeded into the image
 o2prom_image() {
   : "${PROM_UNPACK:?}"
+  case ${PROM_VARIANT:-ship} in ship | proof) ;; *) echo "o2prom_image: PROM_VARIANT must be ship or proof" >&2; exit 2 ;; esac
   mkdir -p "$out/prom"
-  fwbuild() { env -u TMPDIR SHOJI_VARIANT=ship SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
+  fwbuild() { env -u TMPDIR SHOJI_VARIANT=${PROM_VARIANT:-ship} SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
   shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
   for crate in sloader post1 firmware; do
     SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \

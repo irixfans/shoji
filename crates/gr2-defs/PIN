@@ -1,5 +1,5 @@
 # Copied unchanged from gr2, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
-repo https://forge.example/owner/gr2.git
+repo gr2
 commit ee7fe13fb83aa244384752e0313229e63f3355cb
 sha256 55599c533828512527fca63fb8603465798500911f75c569465ffbb4a9f7f004 bt457.rs
 sha256 aff09f174afd20344e75bea28bd46235a2d6b27fe0aad2b4235b80fd5105c4b1 bt475.rs

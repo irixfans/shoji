@@ -10,7 +10,8 @@
 OUTDIR is the build output (prom-patch.txt); VH.IMG is the volume-header disk
 mkvh made from stub.elf, layer-ip22.bin and ramdisk.img. The script types the
 PROM's menu choices and `boot -f dksc(0,1,8)stub`, then watches the console.
-IRIS must be the iris branch with the little-endian CPU mode and `prom_patch` (spike/indy-prom-hook). DEVARC_MON is a
+IRIS must be the iris branch with the little-endian CPU mode and `prom_patch` (spike/indy-prom-hook). DEVARC_IRIS_MACHINE
+names iris's machine profile: indy_ip24 (the default) or indigo2_ip22, whose PROM the patch file must be pinned to. DEVARC_MON is a
 list of monitor commands (";" separated), their output in SERIAL.LOG.mon; they
 run at the end, or as soon as the console shows DEVARC_AT, after which the run goes
 on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts them N seconds
@@ -141,7 +142,7 @@ def main():
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
         mport = 18000 + os.getpid() % 1000
-        p = subprocess.Popen([iris, "--config", cfg, "--machine", "indy_ip24", "--clock-fixed-mhz", "75",
+        p = subprocess.Popen([iris, "--config", cfg, "--machine", os.environ.get("DEVARC_IRIS_MACHINE", "indy_ip24"), "--clock-fixed-mhz", "75",
                               "--monitor-port", str(mport)],
                              cwd=d, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                              errors="replace")

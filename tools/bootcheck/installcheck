@@ -44,7 +44,8 @@ def check(svc, d32, names, service, kernel, dll):
         # wave, wave1, wave2 ...: the applet takes the first free name of the type beside the stock mmdrv.dll entry
         found = {k: v for k, v in d32.items() if k.lower().rstrip("0123456789") == kind}
         out.append(f"Drivers32 {kind} values {found}")
-        if dll.lower() not in (v.lower() for v in found.values()):
+        # the applet pads the second and later types' values with a space; winmm still loads them
+        if dll.lower() not in (v.strip().lower() for v in found.values()):
             problems.append(f"no {kind} value names {dll}")
     for f in (kernel, dll):
         if f.lower() not in names:

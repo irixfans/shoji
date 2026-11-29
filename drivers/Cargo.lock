@@ -570,6 +570,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rad1-dll-x86"
+version = "0.0.0"
+dependencies = [
+ "rad1-dll",
+]
+
+[[package]]
 name = "rad1-drv"
 version = "0.0.0"
 dependencies = [
@@ -577,6 +584,13 @@ dependencies = [
  "nt-mem",
  "ntglue",
  "rad1",
+]
+
+[[package]]
+name = "rad1-x86"
+version = "0.0.0"
+dependencies = [
+ "rad1-drv",
 ]
 
 [[package]]

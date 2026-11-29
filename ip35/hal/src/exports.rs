@@ -53,6 +53,8 @@ pub struct State {
     windows: Windows,
     /// The IOC3 head's device windows, PCI bus 1.
     windows_io: Windows,
+    /// A second PIC's two heads, PCI buses 2 and 3.
+    windows_later: Option<[Windows; 2]>,
     /// The wired small windows (PCI head, then IOC3 head) once phase 1 has reserved their virtual range.
     small: Option<SmallWindow>,
     /// Per NT processor: its interrupt masks (device interrupts are enabled on processor 0 only).
@@ -137,9 +139,13 @@ impl wired::Reserve for PtePool {
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
         // one even-odd pair: the PCI head's small window, then the IOC3 head's, 16 MiB on. A PIC's two
-        // heads share one widget, so its pair has no second page.
-        let second = (!s.platform.board.is_pic()).then_some(sw.small_window + wired::PAGE as u64);
-        wired::install(b, sw.va, &[Some(sw.small_window), second]);
+        // heads share one widget, so its pair has a second page only for a second PIC.
+        let pages = if s.platform.board.is_pic() {
+            pci::wired_pages(&s.platform.pics())
+        } else {
+            [Some(sw.small_window), Some(sw.small_window + wired::PAGE as u64)]
+        };
+        wired::install(b, sw.va, &pages);
     }
 }
 
@@ -236,6 +242,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 platform: ph.platform,
                 windows: ph.windows,
                 windows_io: ph.io_windows,
+                windows_later: ph.later_windows,
                 small: None,
                 enables: [irq::Enables::default(); MAX_CPUS],
                 clocks: clock::Clocks::new(ph.cal.interval),
@@ -307,8 +314,13 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
     TRUE
 }
 
+/// No ISA bus, so no AT disk ports: their translation fails and the `atdisk.sys` that `setupldr` always loads would
+/// store through a NULL base. Claimed addresses make it skip its default probe.
 #[no_mangle]
 pub unsafe extern "C" fn HalReportResourceUsage() {
+    let info = IoGetConfigurationInformation();
+    (*info).AtDiskPrimaryAddressClaimed = TRUE;
+    (*info).AtDiskSecondaryAddressClaimed = TRUE;
     report_hal_name(crate::banner::NAME);
 }
 
@@ -526,6 +538,13 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
             };
             pci::translate(&mut Mmio, &mut s.windows_io, io, None, interface, 0, addr, *space)
         }
+        2 | 3 if s.platform.buses() > bus_number as u8 => {
+            let later = small.and_then(|w| w.of_bus(&s.platform.pics(), bus_number as u8));
+            match s.windows_later.as_mut() {
+                Some(w) => pci::translate(&mut Mmio, &mut w[bus_number as usize & 1], later, None, interface, 0, addr, *space),
+                None => None,
+            }
+        }
         _ => pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space),
     });
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
@@ -541,14 +560,14 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
 
 const PCI_CONFIGURATION: u32 = 4;
 
-/// Configuration space of PCI bus 0, the option-card head, and bus 1, the IOC3 head; the other
+/// Configuration space of PCI buses 0 and 1 (the option-card and IOC3 heads), and 2 and 3 on a Tezro's second PIC; the other
 /// bus data types (EISA, POS, CMOS) do not exist here.
 unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, len: u32, write: bool) -> u32 {
-    if ty != PCI_CONFIGURATION || bus > 1 || len == 0 {
+    if ty != PCI_CONFIGURATION || len == 0 {
         return 0;
     }
     let s = st();
-    let p = if bus == 0 { s.platform.slots() } else { s.platform.io_slots() };
+    let Some(p) = u8::try_from(bus).ok().and_then(|bus| s.platform.bus_slots(bus)) else { return 0 };
     let n = at_high(|| {
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
@@ -592,12 +611,22 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     _registry: *mut c_void, _class: *mut c_void, _driver: *mut c_void, _device: *mut c_void,
     bus_type: u32, bus: u32, slot: u32, resources: *mut *mut c_void,
 ) -> i32 {
-    if bus_type != 5 || bus != 0 {
+    let s = st();
+    // bus 1 is the IOC3 head (a PIC board's second head), whose cards the HAL does not assign
+    let known = bus == 0 || (s.platform.board.is_pic() && (2..s.platform.buses() as u32).contains(&bus));
+    if bus_type != 5 || !known {
         return STATUS_INVALID_PARAMETER;
     }
-    let s = st();
-    let p = s.platform.slots();
-    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, &s.windows, None, &mut s.io_packer, &mut s.mem_packer, slot));
+    let Some(p) = s.platform.bus_slots(bus as u8) else { return STATUS_INVALID_PARAMETER };
+    let w = match bus {
+        0 => &s.windows,
+        1 => &s.windows_io,
+        _ => match s.windows_later.as_ref() {
+            Some(w) => &w[bus as usize & 1],
+            None => return STATUS_INVALID_PARAMETER,
+        },
+    };
+    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, w, None, &mut s.io_packer, &mut s.mem_packer, slot));
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {
         Ok(a) => a,
@@ -625,6 +654,10 @@ pub unsafe extern "C" fn HalAdjustResourceList(_list: *mut *mut c_void) -> i32 {
 pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
     trace!("HAL: interrupt vector for bus {} level {} vector {}\n", bus, level, _vector);
     // HalAssignSlotResources reports the Bridge pin as both level and vector
+    let p = &st().platform;
+    if p.board.is_pic() && (2..4).contains(&bus) && bus >= p.buses() as u32 {
+        return 0;
+    }
     match irq::from_bus_level(bus, level) {
         Some((v, i)) => {
             *irql = i;
@@ -638,9 +671,9 @@ pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level:
 #[no_mangle]
 pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: u32) -> u8 {
     trace!("HAL: enable vector {:#x}\n", vector);
-    match irq::source_of_vector(vector) {
+    let s = st();
+    match irq::source_on(&s.platform, vector) {
         Some(src) => {
-            let s = st();
             at_high(|| s.enables[0].enable(&mut Mmio, &s.platform, s.at[0], src));
             TRUE
         }
@@ -650,8 +683,8 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
 
 #[no_mangle]
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
-    if let Some(src) = irq::source_of_vector(vector) {
-        let s = st();
+    let s = st();
+    if let Some(src) = irq::source_on(&s.platform, vector) {
         at_high(|| s.enables[0].disable(&mut Mmio, &s.platform, s.at[0], src));
     }
 }

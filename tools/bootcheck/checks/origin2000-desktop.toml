@@ -1,5 +1,5 @@
 name = "origin2000-desktop"
-about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12, the card in the carrier's device 0). The stage brings the card up behind the carrier's Bridge, the HAL reaches its 16 MiB BAR2 through Hub big window 1 aimed at that Bridge and a wired page of its own, and rad4.sys finds the card on PCI bus 1. Otherwise as origin200-desktop; reaches the logon dialog and the desktop at 1280x1024x32. Reads its disk through devarc."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12, the card in the carrier's device 0). The stage brings the card up behind the carrier's Bridge, the HAL reaches its 16 MiB BAR2 through Hub big window 1 aimed at that Bridge and a wired page of its own, and rad4.sys finds the card on PCI bus 1. Otherwise as origin200-desktop; reaches the logon dialog and the desktop at 1280x1024x32. Reads its disk through devarc. Boots the disk its Setup check (origin2000-setup) made, kept and refreshed with this HAL, rad4.sys, ioc3kbd.sys and the display swap (tools/ntsetup/refresh --display); the first run makes that disk, later runs reuse it, and no INSTALLED is needed."""
 run = "tools/bootcheck/boot origin2000-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -66,17 +66,17 @@ name = "sysdm"
 crop = [92, 92, 402, 76]
 sha256 = "7508f5df7ff84779f374154e0267e7dfc05c7936b9d9e23eec7492e222f47eac"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
-crop = [426, 290, 428, 88]
-sha256 = "cd230ab155596037e02730e8e4a2689bdd5bbfa23b1097a69460d950708224ad"
+crop = [426, 310, 428, 68]
+sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [426, 290, 428, 88]
-sha256 = "5b4bd31e46ca38e3093865bbd2f7157c0dd28202fc05aa1b6d590ba04d11ed64"
+crop = [426, 310, 428, 68]
+sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
@@ -103,8 +103,8 @@ sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [458, 545, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [458, 545, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier
 [[screen]]

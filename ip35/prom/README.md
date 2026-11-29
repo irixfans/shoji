@@ -12,18 +12,23 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | Range | What |
 |---|---|
 | `0x00000`-`0x00400` | the reset-vector table: 8-byte `j` slots, the configuration record at `0x60`-`0xaf` (QEMU rewrites it), entry stubs at `0x100` |
-| `0x00400`-`0x8bbb0` | the CPU PROM's code: 1,357 functions found (`functions.txt`) |
+| `0x00400`-`0x6b9f4` | the CPU PROM's code: 1,448 functions (439,796 bytes; `functions.txt`), the last (`0x6b9d0`) nine instructions that run the routine they are given on a new stack and then call `0x1ec20` |
+| `0x6b9f4`-`0x6efa8` | data (`data_6b9f4`, 13,748 bytes): a record, then tables of 64-bit code pointers (switch labels and callbacks) and records |
+| `0x6efa8`-`0x89a20` | data (`data_6efa8`, 109,176 bytes): the string pool and its tables |
+| `0x89a20`-`0x8ac88` | data (`data_89a20`, 4,712 bytes): vector and message records, pointer tables, a few strings |
+| `0x8ac88`-`0x8bbb0` | data (`data_8ac88`, 3,880 bytes): zero padding up to the gzip |
 | `0x8bbb0`-`0x12be47` | the base I/O PROM, a gzip of a 1,468,990-byte ELF (sha256 `f903b3ce...`) the CPU PROM loads and runs; not rebuilt here |
 | `0x12be48`-`0x1686a8` | the CPU PROM's data: strings, the global pointer table (gp = `0x1fd6f740`), jump tables |
 
 | Path | What |
 |---|---|
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
-| `functions.txt` | offset, size and neutral name of every function, from `tools/pack/funcmap.py` with `hand.txt` |
-| `hand.txt` | the starts and removals set by hand |
+| `functions.txt` | offset, size and neutral name of every function (1,464) and data span (4), from `tools/pack/funcmap.py` with `hand.txt` |
+| `hand.txt` | the starts and removals set by hand, the `data LO HI` spans, and the starts the code pointer tables prove (`funcmap.py --table-starts --rebuilt src`, which leaves out a target inside a rebuilt function) |
 | `build.sh` | builds `ip35prom.elf` in the toolchain image; the target is the IP27 rebuild's |
 | `../../tools/pack/overlay.py --profile ip35` | lays the ELF's functions over the user's unpacked segment |
 | `tools/console_stops.py` | finds the RAM console text of a stock capture and cuts the trace at a line (slice 4 on; the plugin's text stop sees only the shared data page) |
+| `tools/genpk.py` | writes functions of the payload as `naked_asm` items that assemble to SGI's bytes (names, labels, `fn_` calls) |
 | `../../tools/compare` | captures a run on QEMU's `origin300` (`scenario.py --machine origin300`) and compares two traces |
 | `../../tools/ip27prom-diff` | the Unicorn differential harness (`run.py --machine ip35`, `scenarios_ip35.py`) |
 
@@ -58,6 +63,11 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 | `pk_k` | the reset slot and 39 routines of slice 2 that make six or more calls, all SGI's instructions in `naked_asm`: device table fetches, record readers and a name builder, the log writer, the board information reader, memory bank probes, the interrupt diagnostic, node and processor set-up routines ([spec](../../docs/research/specs/spec-ip35prom-k.md)) |
 | `pk_l` | the reset handler (`0x400`, 906 instructions) and 15 larger routines of slice 2 that make six or more calls, all SGI's instructions in `naked_asm`: the soft reset and NMI routine, the formatted-output routine (`0x29548`, 449 instructions), the crossbar and bridge diagnostics, the memory sizing routine, the main routine (`0x698dc`, 1,811 instructions) ([spec](../../docs/research/specs/spec-ip35prom-k.md)) |
 | `pk_m` | the 11 routines slice 3 adds, all SGI's instructions in `naked_asm`: the cache-line walk (`0x4980`) and the data after it that it jumps into (`0x4e8c`), the copy (`0x5910`), the compare (`0x59d0`), the byte sum (`0x2f744`, `0x392c`), the PROM's copy-and-verify routine (`0x65204`) and the variable routines it runs with (`0x54f34`, `0x65108`, `0x65478`, `0x655d8`) ([spec](../../docs/research/specs/spec-ip35prom-m.md)) |
+| `pk_n` | 23 routines slice 4 adds, all SGI's instructions in `naked_asm`: the node table helpers (`0xd7e8`, `0xd840`, `0xd9dc`, a bump allocator), the NUMAlink discovery (`0x272dc`, `0x27210`, `0x270b8`), the link name formatter and topology dump (`0x28bb4`, `0x5e160`), the CPU and SRAM description printer (`0x35b84`), the address classifier (`0x45470`), the secondary-cache tag and data walks (`0x3464`, `0x36b0`) and the cache tests `0x36824` and `0x36f28` ([spec](../../docs/research/specs/spec-ip35prom-n.md)) |
+| `pk_p` | 23 routines slice 4 adds, all SGI's instructions in `naked_asm`: the config-record builders for a bridge and its devices (`0x54494` and the five that call it), the slot walker (`0x47fe8`, 1,026 instructions), the IOC3 serial DMA diagnostic (`0x46fa0`, 684 instructions), the node record allocator and the request entry helpers ([spec](../../docs/research/specs/spec-ip35prom-p.md)) |
+| `pk_q` | the 23 routines of slice 4 that build the node's configuration records, all SGI's instructions in `naked_asm`: the crossbar, hub, UART, memory bank, CPU and IP35 board records, the I/O brick probe and the widget dispatch, the crossbar pair update, the node heap set-up, the network discovery, the per-node configuration builder (`0x578ec`, 587 instructions) and the report of changed CPU and memory settings ([spec](../../docs/research/specs/spec-ip35prom-q.md)) |
+| `pk_r` | 24 routines of slice 4, all SGI's instructions in `naked_asm`: node table walkers (the CPU-less node set-up, the partition NASID check, NASID, routing table and route calculation, master selection, version and NUMAlink checks), the global barrier, the hub link and block transfer diagnostics, the configuration copy and update routines and the slice's master routine (`0x60760`, 1,838 instructions); `tools/genpk.py` writes them from the image ([spec](../../docs/research/specs/spec-ip35prom-r.md)) |
+| `pk_u` | 23 small routines from `0x39a8` to `0x3b4c`, all SGI's instructions in `naked_asm`: Euclid's greatest common divisor (`0x39a8`), the PRId and FIR reads, setters and getters of floating-point registers 0, 4, 5, 6, 7, 14 and 15 (`0x3a44` also sets or clears bit 16 of `$f0`), two routines returning 9600, and setters and getters of `$sp` and `$gp` and a read of `$ra` ([spec](../../docs/research/specs/spec-ip35prom-u.md)) |
 
 ## Rules a rebuilt function lives by
 

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Runs the Indy PROM hook from prom-patch.txt under Unicorn and checks its contract.
 
-usage: python3 -I test_hook.py PROM-PATCH.TXT
+usage: python3 -I test_hook.py PROM-PATCH.TXT...
+
+Each patch file is for one PROM image, named by the blake3 it is pinned to: the Indy's IP24 5.3 Rev B10 or the
+Indigo2's IP22 5.3 Rev E. The two hooks differ only in the address of the PROM's flip routine.
 
 The hook replaces the stock PROM's call to its byte-order flip. These tests place only the
 patch's own words in an otherwise empty PROM window, so no PROM bytes are involved.
@@ -24,6 +27,7 @@ import unicorn.mips_const as mc
 PATCH = None
 COMMON = (Path(__file__).resolve().parents[2] / "crates" / "chainload" / "src" / "ip22.rs").read_text()
 BLAKE3_IP24_5_3_B10 = "08712626f4b43cc3b42c439f73f48c2ecc45888643f0f1879b2f0809989bb7c5"
+BLAKE3_IP22_5_3_E = "cb37a7122629b367e418eda87660a627a2e7d79a7cf28401bd1162b90328d57a"
 
 
 def const(name):
@@ -32,7 +36,8 @@ def const(name):
 
 HANDOFF_PHYS, MAGIC = const("HANDOFF_PHYS"), const("HANDOFF_MAGIC")
 ENTRY, STACK, STATUS = const("LAYER_ENTRY"), const("LAYER_STACK"), const("LAYER_STATUS")
-FLIP, CONTINUE = const("PROM_FLIP"), const("PROM_CONTINUE")
+CONTINUE = const("PROM_CONTINUE")
+FLIPS = {BLAKE3_IP24_5_3_B10: const("PROM_FLIP_IP24"), BLAKE3_IP22_5_3_E: const("PROM_FLIP_IP22")}
 CALL_SITE, HOOK = 0x3F4, 0xBFC7FA00
 PROM_BASE = 0xBFC00000
 
@@ -50,8 +55,8 @@ def words():
 
 
 class PatchFile(unittest.TestCase):
-    def test_it_is_pinned_to_the_ip24_5_3_rev_b10_prom(self):
-        self.assertEqual(words()["blake3"], BLAKE3_IP24_5_3_B10)
+    def test_it_is_pinned_to_one_of_the_two_proms(self):
+        self.assertIn(words()["blake3"], FLIPS)
 
     def test_it_changes_one_reset_path_word_and_fills_the_free_area_from_its_start(self):
         w = words()
@@ -85,7 +90,7 @@ class Hook(unittest.TestCase):
         for off, word in words().items():
             if off != "blake3":
                 mu.mem_write(0x1FC00000 + off, struct.pack("<I", word))
-        mu.mem_write(0x1FC00000 + (FLIP - PROM_BASE), struct.pack("<II", 0x03E00008, 0))   # jr ra; nop
+        mu.mem_write(0x1FC00000 + (FLIPS[words()["blake3"]] - PROM_BASE), struct.pack("<II", 0x03E00008, 0))   # jr ra; nop
         mu.mem_write(0x1FC00000 + (CONTINUE - PROM_BASE), struct.pack("<I", 0x0000000D))  # break: the stock path
         block = block or [MAGIC, ENTRY, 0x11, 0x22, 0x33, STACK, STATUS, 0x44, 7]
         if marker:
@@ -130,5 +135,10 @@ class Hook(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    PATCH = Path(sys.argv.pop(1))
-    unittest.main()
+    patches = [Path(a) for a in sys.argv[1:]]
+    del sys.argv[1:]
+    ok = True
+    for PATCH in patches:
+        print(f"== {PATCH}")
+        ok &= unittest.main(exit=False).result.wasSuccessful()
+    sys.exit(not ok)

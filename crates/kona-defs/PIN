@@ -1,5 +1,5 @@
 # Copied unchanged from kona, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
-repo https://forge.example/owner/kona.git
+repo kona
 commit ce3ae213279337e293b2ac8c17a4fe066862a921
 sha256 a63fa4c20f5e8ce300e597756b13be6e98571d18aba8209b2afa7258b92c04ca dac.rs
 sha256 20733426b4042ab9eb5df52f0b34990230237dc30c2cd3fcc5b58d7b241776bb dacidx.rs

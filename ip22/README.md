@@ -17,6 +17,8 @@ Setup: `ip22/setup` holds the answer file and `txtsetup.oem` for unattended NT S
 as the frame-buffer entry's miniport; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk). `ip22/run-iris.sh` takes the CD as `DEVARC_CDROM`.
 Runs on iris `indy/nt` (the unaligned loads and stores report the effective address in BadVAddr): the `indy-setup` check goes from `setupldr` on the CD through text mode, GUI mode and two restarts to the installed desktop and the proof screens ([notebook](../docs/notebooks/windy.md), 2026-11-28). It does not run on iris `spike/indy-ps2-tab`.
 
+Indigo2: the same HAL names the board from the IOC's system ID (`Windigo2 HAL (IP22 Indigo2)`). The checks `indigo2-desktop` and `indigo2-prom-desktop` run it on iris `indigo2_ip22` through the Indigo2's own PROM ([running](../docs/running.md#indigo2-ip22-on-iris)).
+
 ## Build and test
 
 Unpack the kits once (`tools/toolchain/extract.sh`, see the top-level README), then, with `W` a

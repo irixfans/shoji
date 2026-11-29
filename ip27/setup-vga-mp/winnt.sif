@@ -1,0 +1,32 @@
+[data]
+MsDosInitiated = "1"
+
+[Unattended]
+OemPreinstall = yes
+ConfirmHardware = no
+NtUpgrade = no
+Win31Upgrade = no
+TargetPath = WINNT
+OverwriteOemFilesOnUpgrade = no
+OemSkipEula = yes
+NoWaitAfterTextMode = 1
+ComputerType = "SGI Origin 200 (IP27) Multiprocessor", OEM
+
+[UserData]
+FullName = "Probe"
+OrgName = "Probe"
+ComputerName = PROBE
+ProductId = "111-1111111"
+
+[GuiUnattended]
+TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
+OemSkipWelcome = 1
+OEMBlankAdminPassword = 1
+
+[Display]
+ConfigureAtLogon = 0
+BitsPerPel = 16
+XResolution = 800
+YResolution = 600
+VRefresh = 60
+AutoConfirm = 1

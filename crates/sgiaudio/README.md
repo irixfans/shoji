@@ -2,7 +2,7 @@
 
 The shared code of the user-mode audio DLLs for the SGI wave devices on NT 4.0: wave out and in (`wodMessage`, `widMessage`), aux (`auxMessage`) and the mixer (`mxdMessage`), over each chip driver's wave device. Windows sits behind a `Sys` trait, so the host tests run the message flow against a fake. `drivers/audioglue` supplies the Win32 half and `maceaud-dll`, `hal2-dll` and `rad1-dll` build it as `maceaud.dll`, `hal2.dll` and `rad1.dll`. The crate was `wave-mixer` while it held only the mixer.
 
-**State.** Written, not yet proven. The mixer code was host-tested and drove `sndvol32` and the mixer API in the guest (as `sgimix.dll`, 2026-11-28); the wave and aux code is new, and its host tests and the DLL images have not been recorded as run.
+**State.** Run in guests (2026-11-29, on a stage build of an older main): `o2-audio` and `octane-audio` passed with `maceaud.dll` and `rad1.dll` as the only audio client in `Drivers32` (wave out, wave in, the mixer volume), `octane-audio-install` installed `rad1.dll` through the Add button, and `indy-audio` passed two of three runs with `hal2.dll` (the first run failed with every wave device in use, unexplained). `origin2000-audio`, `origin200-audio`, `o2-audio-install` and `indy-audio-install` have not run with the per-chip DLLs.
 
 **Wave and aux.** `wodMessage` and `widMessage` open the chip driver's `\\.\WaveOut0` and `\\.\WaveIn0` and do what the stock `mmdrv.dll` was read to do: questions on a read-only handle, a pended write or read for each buffer, `SET_STATE` for pause, restart, record and reset. Looped playback and pitch are not offered, since no driver claims them. `auxMessage` is one auxiliary device, the output's master volume, over the same volume codes as the mixer.
 

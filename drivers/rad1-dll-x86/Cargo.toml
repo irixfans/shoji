@@ -1,0 +1,11 @@
+[package]
+name = "rad1-dll-x86"
+version = "0.0.0"
+edition = "2021"
+description = "rad1.dll for x86 NT 4.0: rad1-dll built as a staticlib that tools/toolchain/build-drivers-x86.sh links"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+rad1-dll = { path = "../rad1-dll" }

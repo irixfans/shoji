@@ -1,5 +1,5 @@
 name = "origin200-mp-prom-desktop"
-about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. QEMU's VGA card is the display, as origin200-mp-desktop."""
+about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. QEMU's VGA card is the display and the disk is the one origin200-mp-setup made, kept and refreshed, as origin200-mp-desktop. Never booted on that disk: the screen hashes come from origin200-mp-setup, which are themselves borrowed and unverified."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-mp-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -40,106 +40,98 @@ re = 'ioc3kbd: mouse reset replies 00aafa03'
 [[marker]]
 re = 'ioc3kbd: ready'
 
-# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
-# the taskbar's Start button, drawn once the desktop is up
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
-# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# first-logon Welcome box with its title bar active: Esc closes it
+# first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
 [[proof]]
 name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+crop = [78, 56, 488, 56]
+sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
 
 # the Run box from Ctrl+Esc, R: title and prompt
 [[proof]]
 name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+crop = [8, 270, 340, 60]
+sha256 = "004fe147b2f9a36409648318b944696550ced8394832db91e54f97a68a3268b1"
 
 # System Properties: title bar and tabs, General selected
 [[proof]]
 name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "ff1c92e2d1fcbcadc0e82c08187adeb9206a5fd97b12b31a386622755de8b48e"
+crop = [90, 2, 402, 70]
+sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
 
 # Windows NT Diagnostics: title, menu and tabs, Version selected
 [[proof]]
 name = "winmsd-version"
-crop = [186, 78, 428, 88]
-sha256 = "5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3"
+crop = [104, 16, 428, 88]
+sha256 = "e4d635fbf8af9090b8f6245aed24e35a95b67816ce342c401520e80e0393c709"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [186, 78, 428, 88]
-sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
+crop = [104, 16, 428, 88]
+sha256 = "a85cc7819d7952d0c75e83aef639ff586353ff7f716b1a8438f2c925380c1560"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 357, 200, 34]
-sha256 = "8dc6aa134a326b44d660e4ad4e7c4949d341b5f2988ea8321faf83f64b04a24f"
+crop = [295, 266, 200, 34]
+sha256 = "66c0e269763306f44920ba540a56f137a33c010f9f216b9172292857ac676576"
 
 # the identifier
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [312, 392, 150, 15]
-sha256 = "65b936c3bbc169463405e02d10ed0785a5f19e8dafef9034c95c24a9de23f1e3"
+crop = [312, 302, 150, 16]
+sha256 = "8927798babe90c3edd6dea2bcc995ed8e2892b545bd7776e725e083e004f8ce4"
 
-# the memory size
+# the memory size (131,072 KB)
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 410, 200, 16]
-sha256 = "42d245cf8fea2d4538a69740665009724256b4bfe6a55fbc519b6e86b408a59d"
+crop = [312, 320, 200, 16]
+sha256 = "a09e3325b414145cba1fa61e4f39ee03b6dae28d3cc10ee0b6e34a4694540fb1"
 
-# the build and the kernel type (uniprocessor or multiprocessor)
+# the build and the kernel type: MIPS Multiprocessor Free
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [218, 333, 220, 40]
-sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
+crop = [150, 274, 230, 34]
+sha256 = "e05d06af5cf24a9f2a6750e76616981772ba64cd6b6de14a1d1ae04fd609486b"
 
 # the identifier
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [318, 196, 150, 17]
-sha256 = "98656513a6f422f9f9ba27ce80a7f12f1691dedbcae227102a1a87d9b01095ee"
-
-# the HAL's name
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 214, 150, 17]
-sha256 = "e01f84036c7ace65ba828a6da553e7e6c228265584cbee3328c12fb4a7d75b63"
+crop = [240, 136, 150, 17]
+sha256 = "a0a49dbf1c76d20d4e5e3170bee3cd5c5d3d516c7210e3d6bede29ce949a660b"
 
 # the first processor
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [264, 395, 120, 16]
-sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
+crop = [140, 334, 130, 16]
+sha256 = "0a16da53e1ad77b4e54b872342f4d90c67f3cfc4607b2877b822c7a5a9955773"
 
 # the second processor
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [264, 409, 120, 16]
-sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
-
+crop = [140, 348, 130, 16]
+sha256 = "a46a62fba415a47747867aeba3596b72630d674f396bab307d70a8df852f79c4"

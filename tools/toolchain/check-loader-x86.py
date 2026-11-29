@@ -2,7 +2,7 @@
 """usage: check-loader-x86.py LOADER.EXE   Structure checks for the vixnt loader image the Visual Workstation's PROM starts.
 
 One line per check; exit 1 on any FAIL. Needs llvm-objdump; run with python3 -I."""
-import subprocess, sys, pefile
+import re, subprocess, sys, pefile
 
 bad = 0
 def check(name, ok, detail=''):
@@ -26,5 +26,6 @@ pe.parse_data_directories()
 check('no imports', not getattr(pe, 'DIRECTORY_ENTRY_IMPORT', None))
 asm = subprocess.run(['llvm-objdump', '-d', '--no-show-raw-insn', sys.argv[1]], capture_output=True, text=True, check=True).stdout
 check('no SSE (the PROM leaves CR4.OSFXSR clear)', 'xmm' not in asm)
-check('returns with the stdcall ret $0xc', 'retl\t$0xc' in asm)
+# llvm-objdump 14 prints the immediate in decimal, 15 and later in hex
+check('returns with the stdcall ret $0xc', re.search(r'retl\s+\$(?:0xc|12)\b', asm, re.M) is not None)
 sys.exit(1 if bad else 0)

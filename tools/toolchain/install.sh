@@ -28,6 +28,9 @@ for stage in "$@"; do
     /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_NIGHTLY" \
       -c rust-src -c llvm-tools
     rm /tmp/rustup-init
+    # rustc's own LLD: bookworm's lld-14 rejects /release and the -exclude-symbols that compiler_builtins carries
+    sysroot=$(RUSTUP_TOOLCHAIN=$RUST_NIGHTLY rustc --print sysroot)
+    ln -sf "$sysroot/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" "$CARGO_HOME/bin/lld-link"
     chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
     # not Debian's 2.1.0/2.1.1: they fail 27 of the 28 sloader scenarios that 2.1.3 passes
     pip install --break-system-packages --no-cache-dir unicorn==2.1.3

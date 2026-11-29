@@ -694,3 +694,49 @@ fn an_empty_fixture_finds_nothing() {
     assert_eq!(find_on_buses(get), None);
     assert_eq!(seen.borrow().len(), 33);
 }
+
+fn list(descs: &[[u32; 4]]) -> Vec<u32> {
+    let mut w = vec![1, 0, 0, 0, descs.len() as u32];
+    w.extend(descs.iter().flatten());
+    w
+}
+
+#[test]
+fn a_port_descriptor_before_the_memory_one_is_skipped() {
+    let w = list(&[[1, 0xc000, 0, 0x100], [3, 0x1000_0000, 0, 0x2000]]);
+    assert_eq!(memory_bar(&w, BAR0_BYTES), Some(0x1000_0000));
+}
+
+#[test]
+fn a_memory_descriptor_shorter_than_the_bar_is_skipped() {
+    let w = list(&[[3, 0x2000_0000, 0, 0x1000], [3, 0x1000_0000, 0, 0x2000]]);
+    assert_eq!(memory_bar(&w, BAR0_BYTES), Some(0x1000_0000));
+    assert_eq!(memory_bar(&w[..9], BAR0_BYTES), None);
+}
+
+#[test]
+fn an_empty_resource_list_has_no_bar() {
+    assert_eq!(memory_bar(&list(&[]), BAR0_BYTES), None);
+    assert_eq!(memory_bar(&[], BAR0_BYTES), None);
+}
+
+#[test]
+fn the_start_high_word_is_ignored() {
+    let w = list(&[[3, 0x1000_0000, 0x1, 0x2000]]);
+    assert_eq!(memory_bar(&w, BAR0_BYTES), Some(0x1000_0000));
+}
+
+#[test]
+fn the_ring_fits_up_to_the_4_gib_line_and_not_a_byte_past_it() {
+    let last = (1u64 << 32) - DMA_BYTES as u64;
+    assert!(ring_fits(last));
+    assert!(!ring_fits(last + 1));
+}
+
+#[test]
+fn board_13_is_found_on_bus_3_slot_9_behind_three_buses_of_empty_slots() {
+    let (get, _) = fabric(4, Some((3, 9)), 0xd0);
+    let (bus, slot, rev) = find_on_buses(get).unwrap();
+    assert_eq!((bus, slot), (3, 9));
+    assert_eq!(Board::from_revision(rev), Some(Board::Pci));
+}

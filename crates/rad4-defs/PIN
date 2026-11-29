@@ -1,4 +1,4 @@
 # Copied unchanged from psitech, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
-repo https://forge.example/owner/psitech.git
+repo psitech
 commit 08a2a1ea54b06324fcacb48dd9cf9f11ec2b8875
 sha256 60f4ee8cdecaef12c81a623c9c66b1dd395a6619bd8ce5b33abd7d1fb1948df8 rad4.rs

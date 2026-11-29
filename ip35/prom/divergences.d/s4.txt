@@ -1,0 +1,3 @@
+# Slice 4: the cache-index sweep at flash offsets 0x3720 to 0x372c runs 19,677 to 20,565 passes between captures of one image.
+# Its length and hash are not compared; the request before it and every request after it still are.
+cacherun 0x3720 0x3730 the sweep's pass count differs between captures of one image (slice 4 notes)

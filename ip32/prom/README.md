@@ -110,7 +110,7 @@ shot.ppm` takes at the end is compared byte for byte with stock's:
 ```sh
 python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed-g.bin --replace sloader=SL.bin --replace post1=P1.bin \
     --replace firmware=OUT/firmware.bin --env console=g --env AutoLoad=No
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed-g.bin --out CAPTURE --stop-ic 900000000 \
+python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed-g.bin --out CAPTURE --stop-ic 2000000000 \
     --tb --limit 40000000 --screendump shot.ppm
 python3 tools/compare/promtrace.py diff STOCK_TRACE CAPTURE/trace.jsonl --until-idle --allow ip32/prom/divergences-g.txt
 cmp CAPTURE/shot.ppm STOCK_SHOT.ppm
@@ -153,6 +153,9 @@ console dialogue, `mon-dialogues.sh` for the command monitor, `mem-dialogues.sh`
 `boot-dialogues.sh` for Start System, boot, single and go); they read the scratch, build and QEMU paths from `M5_RUN`,
 `M5_BUILD`, `M5_ORIGAMI`, `M5_QEMU` and `M5_QEMU_R5K`.
 
+Known limit: `run-r5.sh` needs an Launcher whose `run prom` accepts `--cpu` on the o2. Launcher main has refused it since
+2026-11-08 ("o2 has one processor"), and its o2 launch always builds the catalogue's default module, so no `--set` or `--topology` reaches the R5000 offering. The script fails at launch on main; use an older checkout in `M5_ORIGAMI` until main selects the module.
+
 The stock capture (`scenario.py ... --ram --tb --stop-text 'Option? '`, limit 40 million records) takes about four
 minutes for the rebuilt image and two for the stock one. Host tests: `ip32/toolchain/test.sh firmware`.
 
@@ -192,6 +195,10 @@ LE=1 ip32/prom/tools/run/run-g.sh SHOJI_DIR OUT/firmware.bin TAG
 divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the Launcher plugin
 ([patch](../../docs/notebooks/prom/o2-le/pc-trace-dev-le.patch)).
 
+Known limit: Launcher main's pc-trace plugin has no `dev le` line (the plugin rejects the capture with "invalid dev line"),
+and the patch above no longer applies to its context, so the little-endian comparison cannot run against Launcher main
+until the plugin is updated there.
+
 ## Boot art (build option)
 
 Each PROM builds in two variants, chosen by `SHOJI_VARIANT` for `ip32/toolchain/build.sh`. `proof` (the default) is the stock-comparison
@@ -225,6 +232,13 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
 - Stage two sends a dot to UART A for every 64 KiB it decodes (the decoder's `tick`), after setting the port up at 9600 baud, so the step is never silent for 100 ms: at most 36.7 ms measured, 5 dots big-endian and 11 little-endian. A graphical console shows nothing there. `dualgaps.py` measures it from a capture and `dualcount.py` under Unicorn.
 - With `arcfw` the layer segment is stored packed (`dualpack.py image --pack-arcfw`) and decoded when Start System offers the boot to it.
 - `divergences-dual.txt` lists what the big-endian comparison adds for the unpack step. `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1` builds the image from the ship builds of both firmwares and boots it little-endian.
+- `PROM_VARIANT=proof` makes `o2prom_image` (`tools/bootcheck/o2prom-image.sh`) build every firmware in the image with no art; the default is `ship`, which `boot` uses.
+  `run-dual-d.sh SHOJI_DIR [d]` builds that proof image with `console=d AutoLoad=No`, captures the big-endian half on QEMU's o2 to `Option? `
+  (`--ram --tb`) and runs `promtrace.py diff --ram --whole-run` against `$M5_RUN/cap-stock-d` with `divergences.txt` and `divergences-dual.txt`.
+  `run-dual-d.sh SHOJI_DIR g` runs `console=g` to instruction 2,000,000,000 (`STOP_IC`), diffs with `--until-idle` against `cap-stock-g`
+  (`divergences-g.txt` and `divergences-dual.txt`) and `cmp`s its screendump with stock's `shot.ppm`. It needs `WORK`, `M5_RUN`
+  (`unpack/` and the stock captures; `PROM_UNPACK` overrides the unpack), `M5_ORIGAMI` and `M5_QEMU`; `LIMIT` caps the records and `MONITOR` is as in `run-dual-g.sh`.
+  Output goes to `$WORK/dual-proof/MODE/` (`diff.txt`, `hashes.txt`); the exit status is the comparison's.
 
 ```sh
 python3 tools/pack/dualpack.py measure BE_FIRMWARE.bin LE_FIRMWARE.bin      # stream sizes, techniques on and off, r

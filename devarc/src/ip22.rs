@@ -1,4 +1,4 @@
-//! Indy (IP24) on iris, little-endian, entered by the stock PROM's hand-off: the PROM runs a small
+//! Indy (IP24) or Indigo2 (IP22) on iris, little-endian, entered by the stock PROM's hand-off: the PROM runs a small
 //! big-endian stub (`chainload/ip22`) that stages this image at physical 0x20000, moves a RAM bank to
 //! physical 0 and has the PROM's own byte-order routine restart the CPU little-endian into it. The
 //! console is the Z85C30 channel B, polled. Disks are found by probing the WD33C93A behind the HPC3
@@ -27,7 +27,10 @@ use arcfw::tree::*;
 use chainload::ip22::RAMDISK_PHYS;
 use chainload::ip22::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
 
+#[cfg(not(feature = "indigo2"))]
 const NAME: &str = "Indy (IP24)";
+#[cfg(feature = "indigo2")]
+const NAME: &str = "Indigo2 (IP22)";
 /// Banks 0 and 1 of 128 MiB, base-0 bank first, as the stub's MEMCFG leaves them.
 const RAM_BYTES: u32 = 256 << 20;
 /// CP0 Count at half of the 150 MHz R4400 model's clock.

@@ -7,10 +7,10 @@ access at word offset +0.
 
 On the Indy, `int3` is the INT3 interrupt controller inside the IOC. It maps sources to vectors and IRQLs, and
 keeps a mirror of what the HAL has enabled, so the demultiplexer never serves a masked bit. It also reads and
-clears the 8254 timer interrupt latches. The Indigo2 has a separate INT2 block at `0x1fbd9000`. Its register layout
-is not known.
+clears the 8254 timer interrupt latches. The Indigo2 has a separate INT2 block at `0x1fbd9000` (HPC3 PBUS channel 4; Linux `ip22-hpc.c` and `hpc3.h`). Linux uses the INT3 register
+structure for it, so the HAL does too (software expectation).
 
-**Hardware.** IOC2 on the Indy. Unsure: the Indigo2's IOC and INT2 layout, which the code does not describe.
+**Hardware.** IOC2 on the Indy. Unsure: the Indigo2's IOC and INT2 beyond that, on hardware.
 
 **Sources.** The IOC specification, section 4, cited in the code.
 

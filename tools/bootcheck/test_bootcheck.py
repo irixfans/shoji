@@ -2,12 +2,19 @@ import hashlib
 import math
 import importlib.machinery
 import importlib.util
+import ast
+import os
+import os
 import pathlib
 import re
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import tomllib
 import unittest
 import zlib
 
@@ -19,6 +26,10 @@ loader.exec_module(bc)
 ic_loader = importlib.machinery.SourceFileLoader("installcheck", str(HERE / "installcheck"))
 ic = importlib.util.module_from_spec(importlib.util.spec_from_loader("installcheck", ic_loader))
 ic_loader.exec_module(ic)
+st_loader = importlib.machinery.SourceFileLoader("serialtest", str(HERE / "serialtest"))
+st = importlib.util.module_from_spec(importlib.util.spec_from_loader("serialtest", st_loader))
+st_loader.exec_module(st)
+CHECKS = HERE / "checks"
 
 
 def png(w, h, rgb, ctype=2):
@@ -80,7 +91,7 @@ class GateTest(unittest.TestCase):
     def test_the_begin_logon_box_is_a_gate_too(self):
         check = HERE / "checks" / "origin200-mp-desktop.toml"
         got = subprocess.run([sys.executable, str(HERE / "bootcheck"), "gate", str(check), "begin-logon"], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(got.split("+")[:4], ["236", "160", "326", "120"])
+        self.assertEqual(got.split("+")[:4], ["160", "125", "320", "110"])
 
 
 class VerifyTest(unittest.TestCase):
@@ -564,6 +575,10 @@ class InstallCheckTest(unittest.TestCase):
         d32 = dict(self.D32, wave="rad1.dll", aux="rad1.dll", mixer="rad1.dll", wave1="mmdrv.dll")
         self.assertEqual(self.run_check(d32=d32), [])
 
+    def test_the_applets_trailing_space_on_later_types_passes(self):
+        d32 = dict(self.D32, aux1="rad1.dll ", mixer1="rad1.dll ")
+        self.assertEqual(self.run_check(d32=d32), [])
+
     def test_each_missing_item_fails_by_name(self):
         cases = [
             ("service", dict(svc=None), "no service key rad1"),
@@ -717,6 +732,98 @@ OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
         self.assertIn('prelude="$prelude;expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
 
 
+class TezroTwoPicTest(unittest.TestCase):
+    def setUp(self):
+        self.check = bc.tomllib.loads((HERE / "checks" / "tezro-two-pic-desktop.toml").read_text())
+        self.res = [m["re"] for m in self.check["marker"]]
+
+    def test_every_marker_compiles_and_the_second_pics_lines_are_in_the_stages_order(self):
+        for r in self.res:
+            bc.re.compile(r)
+        at = {k: next(i for i, r in enumerate(self.res) if k in r) for k in ("PIC head 1:", "PIC head 2:", "PIC head 3:", "PIC at widget 15", "second PIC at widget 11", "device 1:")}
+        self.assertEqual(sorted(at.values()), list(at.values()))
+
+    def test_the_stages_lines_for_two_pics_pass_and_one_pic_fails(self):
+        two = (b"PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian\nPIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian\n"
+               b"PIC head 2: id 0x3d102049, PCI, bus speed code 0, little-endian\nPIC head 3: id 0x3d112049, PCI, bus speed code 0, little-endian\n"
+               b"PIC at widget 15, Bedrock at widget 0xa (assumed), IOC4 console at 0xc3600380\nsecond PIC at widget 11: PCI buses 2 and 3\n"
+               b"PIC head 0 device 1: 10a9:100a class 0b4000\n")
+        pics = {"name": "t", "marker": [m for m in self.check["marker"] if bc.re.match(r"(PIC head [0-3]:|PIC at widget|second PIC|PIC head 0 device 1:)", m["re"])]}
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            p.write_bytes(two)
+            self.assertEqual(bc.verify(pics, p, {}), [])
+            p.write_bytes(two.replace(b"second PIC at widget 11: PCI buses 2 and 3\n", b""))
+            self.assertEqual(len(bc.verify(pics, p, {})), 1)
+
+    def test_the_boot_script_starts_the_two_pic_topology_with_the_vga_on_widget_15(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-0.0", boot)
+        self.assertIn("#          tezro-two-pic-desktop (", boot)
+
+    def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
+        base = {m["re"] for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
+        repo = HERE.parent.parent
+        # marker regex prefix -> (file, the format string or constant the line comes from)
+        cited = {
+            "PIC head 2:": ("devarc/src/ip53.rs", '"PIC head {}: id {:#010x}, {}, bus speed code {}, little-endian\\n"'),
+            "PIC head 3:": ("devarc/src/ip53.rs", '"PIC head {}: id {:#010x}, {}, bus speed code {}, little-endian\\n"'),
+            "second PIC at widget 11": ("devarc/src/ip53.rs", '"second PIC at widget {}: PCI buses 2 and 3\\n"'),
+            "class 0 type 0 key 0 flags 0x0 cfg 88": ("devarc/src/ip35.rs", "fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize)"),
+        }
+        for m in self.check["marker"]:
+            r = m["re"]
+            if r in base:
+                continue
+            hit = [v for k, v in cited.items() if r.startswith(k)]
+            self.assertEqual(len(hit), 1, f"marker not in tezro-prom-desktop and not cited: {r}")
+            self.assertIn(hit[0][1], (repo / hit[0][0]).read_text(), r)
+        # the 88 bytes are the six header words, version 6's thirteen and the HAL's three
+        self.assertIn("pub const WORDS_2: usize = 13;", (repo / "crates/pic/src/block.rs").read_text())
+        self.assertIn("pub const SECOND_WIDGET: u8 = 11;", (repo / "crates/pic/src/lib.rs").read_text())
+        self.assertEqual(4 * (6 + 13 + 3), 88)
+
+    def test_the_screens_are_the_one_processor_tezros(self):
+        base = bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())
+        for k in ("screen", "proof", "begin_logon", "proof_dismiss"):
+            self.assertEqual(self.check[k], base[k], k)
+
+class Origin2000AudioBus1Test(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+
+    def fixture(self, check):
+        start = self.BOOT.index("o2k_rad4km=")
+        end = self.BOOT.index('*) echo "boot: unknown check')
+        script = f'check={check}; out=/o; secs=1\n' + self.BOOT[start:end] + 'esac\necho "$machine|$qemu_extra|$audio_global|${audio:-}"'
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.strip().split("|")
+
+    def test_the_card_sits_in_the_carrier_and_the_baseio_has_no_mediaio(self):
+        machine, extra, audio_global, audio = self.fixture("origin2000-audio-bus1")
+        self.assertNotIn("baseio-preset", machine)
+        self.assertIn("sgi-rad1-pci,bus=io2.0,addr=1", extra)
+        self.assertIn("sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff", extra)
+        self.assertEqual((audio_global, audio), ("sgi-rad1-pci.aes-audiodev=snd0", "1"))
+        self.assertIn("baseio-preset=io6g", self.fixture("origin2000-audio")[0])
+
+    def test_with_no_environment_the_check_stops_at_the_unset_variables(self):
+        r = subprocess.run(["bash", str(HERE / "boot"), "origin2000-audio-bus1"], env=dict(PATH="/usr/bin:/bin"), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("WORK", r.stderr)
+        self.assertNotIn("unknown check", r.stderr)
+
+    def test_the_markers_expect_the_rad1_on_bus_1_and_keep_the_audio_and_screens_of_the_mediaio_check(self):
+        check = bc.tomllib.loads((HERE / "checks" / "origin2000-audio-bus1.toml").read_text())
+        base = bc.tomllib.loads((HERE / "checks" / "origin2000-audio.toml").read_text())
+        res = [m["re"] for m in check["marker"]]
+        for r in res:
+            re.compile(r)
+        self.assertEqual(res.count("rad1: RAD1 on PCI bus 00000001"), 1)
+        self.assertIn("rad1: PCI revision 000000d0", res)
+        self.assertFalse([r for r in res if r.startswith("PCI slot 7")])
+        for k in ("audio", "screen", "begin_logon", "volume"):
+            self.assertEqual(check[k], base[k], k)
+
+
 class RecordTest(unittest.TestCase):
     R = dict(rate=48000, seconds=1.0, left_hz=1000, right_hz=2000, amplitude=16384, record_rate=22050, min_frames=2000, skip=500,
              gain=[0.95, 1.05], residual_max=0.02, tone_share=0.999)
@@ -789,6 +896,623 @@ class Origin350MpTest(unittest.TestCase):
         self.assertNotIn(r"1 System Processor \[", res)
         self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
         self.assertIn("to record at the first passing run", check["about"].lower())
+
+
+class PromVariantTest(unittest.TestCase):
+    def variant(self, **env):
+        # a stub toolchain records the variant the first firmware build gets, then fails so nothing else runs
+        with tempfile.TemporaryDirectory() as d:
+            repo = pathlib.Path(d, "repo")
+            (repo / "ip32" / "toolchain").mkdir(parents=True)
+            (repo / "ip32" / "toolchain" / "build.sh").write_text('echo "$SHOJI_VARIANT" >> "$SEEN"; exit 1\n')
+            out = pathlib.Path(d, "out")
+            out.mkdir()
+            run = subprocess.run(["bash", "-c", f'repo={repo} out={out} PROM_UNPACK={d}; . {HERE}/o2prom-image.sh; o2prom_image'],
+                                 env={"PATH": "/usr/bin:/bin", "SEEN": str(out / "seen"), **env}, capture_output=True, text=True)
+            seen = out / "seen"
+            return run, seen.read_text().split() if seen.exists() else []
+
+    def test_the_proof_variant_reaches_the_firmware_build(self):
+        self.assertEqual(self.variant(PROM_VARIANT="proof")[1], ["proof"])
+
+    def test_the_default_stays_ship(self):
+        self.assertEqual(self.variant()[1], ["ship"])
+
+    def test_an_unknown_variant_is_refused_before_any_build(self):
+        run, seen = self.variant(PROM_VARIANT="art")
+        self.assertEqual((run.returncode, seen), (2, []))
+
+
+class SetupDirTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+    REPO = HERE.parent.parent
+
+    def setup_dir(self, check):
+        fn = re.search(r"(?ms)^setup_dir\(\) \{.*?^\}$", self.BOOT).group(0)
+        return subprocess.run(["sh", "-c", f'repo=/r; {fn}; setup_dir {check}'], capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_origin200_setup_reads_the_vga_answer_file(self):
+        self.assertEqual(self.setup_dir("origin200-setup"), "/r/ip27/setup")
+        sif = (self.REPO / "ip27/setup/winnt.sif").read_text()
+        oem = (self.REPO / "ip27/setup/txtsetup.oem").read_text()
+        self.assertNotIn("[DisplayDrivers]", sif)
+        self.assertIn("XResolution = 800", sif)
+        self.assertNotIn("[Display]", oem)
+
+    def test_rad4_setup_reads_the_rad4_set_and_the_two_sets_differ(self):
+        self.assertEqual(self.setup_dir("rad4-setup"), "/r/ip27/setup-rad4")
+        def digest(d):
+            return hashlib.sha256(b"".join((self.REPO / d / f).read_bytes() for f in ("txtsetup.oem", "winnt.sif"))).hexdigest()
+        self.assertNotEqual(digest("ip27/setup"), digest("ip27/setup-rad4"))
+        self.assertIn("rad4.sys", (self.REPO / "ip27/setup-rad4/txtsetup.oem").read_text())
+
+    def test_rad4_setup_is_a_check_with_no_screens_and_in_no_required_list(self):
+        check = bc.tomllib.loads((HERE / "checks/rad4-setup.toml").read_text())
+        self.assertEqual((check["run"], check.get("screen", [])), ("tools/bootcheck/boot rad4-setup", []))
+        self.assertRegex(self.BOOT, r"(?m)^  rad4-setup\) card=\"-device psitech-rad4,addr=5\"")
+
+    def test_the_origin_2000_checks_keep_their_own_sets(self):
+        self.assertEqual(self.setup_dir("origin2000-setup"), "/r/ip27/setup-vga")
+        self.assertEqual(self.setup_dir("origin2000-mp2-setup"), "/r/ip27/setup-mp")
+
+
+class SerialtestTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = pathlib.Path(self.d.name)
+
+    def tearDown(self):
+        self.d.cleanup()
+
+
+    def test_pattern_files(self):
+        subprocess.run([sys.executable, "-I", str(HERE / "serialtest"), "pattern", str(self.p)], check=True, capture_output=True)
+        pat = (self.p / "PAT.BIN").read_bytes()
+        self.assertEqual(len(pat), 4096)
+        self.assertNotEqual(pat, pat[::-1])
+        self.assertFalse(re.search(rb"rxready", pat))
+        z = (self.p / "PATZ_64K.BIN").read_bytes()
+        self.assertEqual((len(z), z[:4096], z[4096]), (65536, pat, 0x1a))
+
+    def test_peer_sends_the_padded_pattern_after_each_marker(self):
+        pat = st.pattern()
+        (self.p / "PATZ_64K.BIN").write_bytes(pat + b"\x1a" + b"x" * (65536 - len(pat) - 1))
+        srv = socket.socket(socket.AF_UNIX)
+        srv.bind(str(self.p / "b.sock"))
+        srv.listen(1)
+        got = []
+
+        def guest():
+            c, _ = srv.accept()
+            c.settimeout(20)
+            for mark in (b"rxreadya\r\n", b"rxreadyb\r\n"):
+                c.sendall(pat + mark)
+                buf = b""
+                while len(buf) < 65536:
+                    buf += c.recv(65536)
+                got.append(buf)
+            c.close()
+
+        t = threading.Thread(target=guest)
+        t.start()
+        st.peer(self.p, 6, delay=0.2)
+        t.join()
+        self.assertEqual([len(g) for g in got], [65536, 65536])
+        self.assertEqual(got[0][4096], 0x1a)
+        rx = (self.p / "b.rx").read_bytes()
+        self.assertEqual(rx, (pat + b"rxreadya\r\n") + (pat + b"rxreadyb\r\n"))
+
+
+class Origin350SerialTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = pathlib.Path(self.d.name)
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def toml(self, name):
+        return tomllib.loads((CHECKS / f"{name}.toml").read_text())
+
+    def test_pattern_matches_the_check_files_hash(self):
+        # the hash is of the 4096-byte pattern, not of the padded file the host sends: copy stops at the Ctrl-Z
+        blobs = [b for b in self.toml("origin350-serial")["blob"] if b.get("length") == 4096]
+        self.assertEqual(len(blobs), 4)
+        for b in blobs:
+            self.assertEqual(b["sha256"], hashlib.sha256(st.pattern()).hexdigest())
+
+    def test_script_gates_exist_in_both_check_files(self):
+        serial, desktop = self.toml("origin350-serial"), self.toml("origin350-prom-desktop")
+        text = st.script("/o", CHECKS / "origin350-serial.toml", CHECKS / "origin350-prom-desktop.toml")
+        crop = lambda g: "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+        have = {crop(g) for t in (serial, desktop) for k in ("screen", "proof") for g in t.get(k, [])}
+        gates = [s.split(" ")[1] for s in text.split("|") if s.startswith("gate ")]
+        self.assertEqual(len(gates), 3)
+        for g in gates:
+            self.assertIn(g, have)
+        desk = next(g for g in desktop["screen"] if g["shot"] == "desktop")
+        self.assertEqual(gates[0], crop(desk))
+        self.assertEqual(crop(next(g for g in serial["screen"] if g["shot"] == "desktop")), crop(desk))
+
+    def test_script_steps_run_and_type_keys_the_monitor_knows(self):
+        text = st.script("/o", CHECKS / "origin350-serial.toml", CHECKS / "origin350-prom-desktop.toml")
+        src = (HERE.parent.parent / "devarc" / "run-qemu.py").read_text()
+        names = next(ast.literal_eval(n.value) for n in ast.walk(ast.parse(src))
+                     if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "NAMES")
+        shots = []
+        for step in text.split("|"):
+            verb, _, arg = step.partition(" ")
+            self.assertIn(verb, ("gate", "key", "type", "shot", "wait", "label"), step)
+            if verb == "type":
+                for c in arg:
+                    self.assertTrue(c in names or c.isalnum() and c.islower() or c.isdigit(), f"{c!r} in {step!r}")
+            if verb == "shot":
+                shots.append(arg)
+        self.assertEqual(shots, ["/o/cmd.ppm", "/o/done.ppm"])
+        for want in (r"copy d:\pat.bin com1", r"echo rxreadya>com1&copy com1 d:\rx9600.bin", r"echo rxreadyb>com1&copy com1 d:\rx115200.bin"):
+            self.assertIn("type " + want, text)
+        # fc and dir print what NT words them, so nothing of a fixed length may follow them in the capture
+        self.assertLess(text.index(r"type copy d:\rx115200.bin com1"), text.index("type fc /b"))
+
+    def blobs(self, fc="FC: no differences encountered\r\n\r\n"):
+        pat = st.pattern()
+        fc9 = f"Comparing files D:\\RX9600.BIN and D:\\PAT.BIN\r\n{fc}".encode()
+        fc115 = fc9.replace(b"RX9600", b"RX115200")
+        dirlist = (b" Volume in drive D\r\n\r\n04/01/96  12:00p  4,096 rx115200.bin\r\n04/01/96  12:00p  4,096 rx9600.bin\r\n")
+        com1 = pat + pat + b"rxreadya\r\n" + pat + b"rxreadyb\r\n" + pat + fc9 + fc115 + dirlist
+        trace = "".join(f"serial_write [0x00] <- 0x{d:02x}\nserial_update_parameters baudrate={b} parity='N' data=8 stop=1\n"
+                        for d, b in ((0xd9, 9600), (0x12, 115740)))
+        (self.p / "b.rx").write_bytes(com1)
+        (self.p / "trace.txt").write_text(trace)
+        return {"com1": self.p / "b.rx", "trace": self.p / "trace.txt"}
+
+    def test_check_files_parse_and_a_good_capture_passes(self):
+        self.toml("origin350-net")
+        serial = self.toml("origin350-serial")
+        for m in serial["marker"] + serial["blob"]:
+            re.compile(m.get("re", ""))
+        (self.p / "serial.log").write_bytes(b"")
+        problems = bc.verify({"blob": serial["blob"]}, self.p / "serial.log", {}, self.blobs())
+        self.assertEqual(problems, [])
+
+    def test_a_short_or_swapped_capture_fails(self):
+        serial = self.toml("origin350-serial")
+        (self.p / "serial.log").write_bytes(b"")
+        blobs = self.blobs()
+        blobs["com1"].write_bytes(blobs["com1"].read_bytes()[:12000])
+        self.assertTrue(bc.verify({"blob": serial["blob"]}, self.p / "serial.log", {}, blobs))
+
+    def test_boot_dispatches_both_checks(self):
+        boot = (HERE / "boot").read_text()
+        case = next(l for l in boot.splitlines() if l.startswith("case $check in origin350-prom-stage"))
+        for c in ("origin350-net", "origin350-serial"):
+            self.assertIn(c, case)
+        self.assertIn("PUT_FILES=/o/PAT.BIN", boot)
+        self.assertIn("bcm570x.sys", boot)
+        readme = (HERE / "README.md").read_text()
+        for c in ("origin350-net", "origin350-serial"):
+            self.assertIn(f"| `{c}` |", readme)
+
+
+class SetupDiskTest(unittest.TestCase):
+    """`boot`'s setup_disk, run against a copy of the files its stamp reads and a `boot` that only records its calls."""
+    CHECK, DIR = "indy-setup", "ip22"
+    FILES = ["ip22/setup/txtsetup.oem", "ip22/setup/winnt.sif", "tools/ntsetup/prepare", "tools/ntsetup/mkdisk.sh",
+             "tools/ntsetup/mkiso.sh", "tools/ntsetup/mklocalsrc.sh", "tools/ntsetup/checkdisplay", "tools/bootcheck/checks/indy-setup.toml"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        for f in self.FILES:
+            self.put(f, f)
+        here = self.root / "tools/bootcheck"
+        (here / "boot").write_text('#!/bin/sh\necho "$@" >>"$WORK/runs.log"\n[ -z "${FAIL:-}" ] || exit 1\n'
+                                   'mkdir -p "$WORK/boot/$1/media"; printf "disk made with %s" "$2" >"$WORK/boot/$1/media/disk.raw"\n')
+        (here / "boot").chmod(0o755)
+        self.put("ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso", "a CD", base="kits")
+        text = (HERE / "boot").read_text()
+        self.funcs = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M).group(0)
+                             for name in ("setup_src", "cd_hash", "setup_stamp", "setup_disk"))
+
+    def put(self, name, text, base="."):
+        p = self.root / base / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def setup_disk(self, check=None, hal="hal.dll", **env):
+        check = check or self.CHECK
+        script = f'set -eu\nrepo=$ROOT here=$ROOT/tools/bootcheck\n{self.funcs}\nsetup_disk {check} {hal}'
+        e = {**os.environ, "ROOT": str(self.root), "WORK": str(self.root / "work"), "NT_KITS": str(self.root / "kits"), **env}
+        (self.root / "work").mkdir(exist_ok=True)
+        return subprocess.run(["bash", "-c", script], env=e, capture_output=True, text=True)
+
+    def runs(self):
+        log = self.root / "work/runs.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_the_setup_check_runs_once_and_its_disk_is_kept(self):
+        a = self.setup_disk(hal="hal-one.dll")
+        self.assertEqual(a.returncode, 0, a.stderr)
+        disk = pathlib.Path(a.stdout.strip())
+        self.assertRegex(str(disk), rf"/work/setup-disks/{self.CHECK}-[0-9a-f]{{16}}/disk\.raw$")
+        self.assertEqual(disk.read_text(), "disk made with hal-one.dll")
+        b = self.setup_disk(hal="hal-two.dll")
+        self.assertEqual(b.stdout, a.stdout)
+        self.assertEqual(self.runs(), [f"{self.CHECK} hal-one.dll"])
+
+    def test_each_input_of_the_stamp_makes_a_new_disk(self):
+        self.setup_disk()
+        for n, name in enumerate(self.FILES):
+            with self.subTest(name):
+                (self.root / name).write_text(f"changed {n}")
+                self.assertEqual(self.setup_disk().returncode, 0)
+                self.assertEqual(len(self.runs()), n + 2)
+        (self.root / "kits/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso").write_text("another CD")
+        self.setup_disk()
+        self.assertEqual(len(self.runs()), len(self.FILES) + 2)
+
+    def test_a_new_hal_or_driver_does_not_make_a_new_disk(self):
+        self.put(f"build/hals/{self.DIR}.dll", "hal one")
+        self.put("build/drivers/newport.dll", "driver one")
+        self.setup_disk(BUILD=str(self.root / "build"))
+        self.put(f"build/hals/{self.DIR}.dll", "hal two")
+        self.put("build/drivers/newport.dll", "driver two")
+        self.setup_disk(BUILD=str(self.root / "build"))
+        self.assertEqual(len(self.runs()), 1)
+
+    def test_a_failed_setup_run_keeps_nothing_and_is_tried_again(self):
+        a = self.setup_disk(FAIL="1")
+        self.assertNotEqual(a.returncode, 0)
+        self.assertEqual(list((self.root / "work/setup-disks").glob(f"{self.CHECK}-*/disk.raw")), [])
+        self.assertEqual(self.setup_disk().returncode, 0)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_a_missing_input_is_an_error_not_a_smaller_stamp(self):
+        (self.root / "tools/ntsetup/checkdisplay").unlink()
+        a = self.setup_disk()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertEqual(self.runs(), [])
+        self.put("tools/ntsetup/checkdisplay", "x")
+        (self.root / "kits/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso").unlink()
+        self.assertNotEqual(self.setup_disk().returncode, 0)
+        self.assertEqual(self.runs(), [])
+
+    def test_a_check_that_is_not_a_setup_check_is_refused(self):
+        a = self.setup_disk(check="indy-desktop")
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("is not a Setup check", a.stderr)
+        self.assertEqual(self.runs(), [])
+
+    def test_origin200_setup_stamps_the_vga_answer_files_and_no_other_set(self):
+        for f in ("ip27/setup/winnt.sif", "ip27/setup-vga/winnt.sif", "ip27/setup-rad4/winnt.sif", "tools/bootcheck/checks/origin200-setup.toml"):
+            self.put(f, f)
+        self.setup_disk(check="origin200-setup")
+        for name, rerun in (("ip27/setup-vga/winnt.sif", False), ("ip27/setup-rad4/winnt.sif", False),
+                            ("ip27/setup/winnt.sif", True), ("tools/bootcheck/checks/origin200-setup.toml", True)):
+            with self.subTest(name):
+                before = len(self.runs())
+                (self.root / name).write_text("changed " + name)
+                self.assertEqual(self.setup_disk(check="origin200-setup").returncode, 0)
+                self.assertEqual(len(self.runs()) - before, int(rerun))
+
+    def test_the_origin_2000_setup_checks_stamp_their_own_answer_files(self):
+        files = ["ip27/setup/winnt.sif", "ip27/setup-vga/winnt.sif", "ip27/setup-mp/winnt.sif",
+                 "tools/bootcheck/checks/origin2000-setup.toml", "tools/bootcheck/checks/origin2000-mp2-setup.toml"]
+        for f in files:
+            self.put(f, f)
+        self.setup_disk(check="origin2000-setup")
+        self.setup_disk(check="origin2000-mp2-setup")
+        self.assertEqual(self.runs(), ["origin2000-setup hal.dll", "origin2000-mp2-setup hal.dll"])
+        # each answer-file directory is an input of its own Setup check only
+        for name, reruns in (("ip27/setup/winnt.sif", []), ("ip27/setup-vga/winnt.sif", ["origin2000-setup"]), ("ip27/setup-mp/winnt.sif", ["origin2000-mp2-setup"])):
+            with self.subTest(name):
+                before = len(self.runs())
+                (self.root / name).write_text("changed " + name)
+                for check in ("origin2000-setup", "origin2000-mp2-setup"):
+                    self.assertEqual(self.setup_disk(check=check).returncode, 0)
+                self.assertEqual([l.split()[0] for l in self.runs()[before:]], reruns)
+
+    def test_a_desktop_check_is_not_a_setup_check_for_the_origin_2000_either(self):
+        a = self.setup_disk(check="origin2000-desktop")
+        self.assertIn("is not a Setup check", a.stderr)
+
+
+class Origin200DesktopOnSetupDiskTest(unittest.TestCase):
+    """origin200-desktop and origin200-prom-desktop take a refreshed copy of origin200-setup's disk, with no INSTALLED."""
+    CHECKS = ("origin200-desktop", "origin200-prom-desktop")
+    BOOT = (HERE / "boot").read_text()
+    BRANCH = re.search(r'^elif \[ "\$check" = origin200-desktop \].*?(?=^else$)', BOOT, re.S | re.M).group(0)
+
+    def run_branch(self, check, **env):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "out").mkdir()
+            pre = ('check=%s out=%s/out hal=/h.dll iso=/cd.iso\nctr() { echo "ctr $*" >>%s/log; }\n'
+                   'setup_disk() { echo "setup_disk $*" >>%s/log; setup_disk_path=%s/disk.raw; echo x >"$setup_disk_path"; }\n') % (check, d, d, d, d)
+            r = subprocess.run(["bash", "-c", pre + "if false; then :\n" + self.BRANCH + "fi\n"], env={**os.environ, **env}, capture_output=True, text=True)
+            log = (d / "log").read_text().splitlines() if (d / "log").exists() else []
+            return r, log, (d / "out/disk/big.img").exists()
+
+    def test_each_check_makes_its_disk_through_origin200_setup_and_refreshes_a_copy(self):
+        for check in self.CHECKS:
+            with self.subTest(check):
+                r, log, copied = self.run_branch(check)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(log[0], "setup_disk origin200-setup /h.dll")
+                self.assertTrue(copied)
+                self.assertTrue(any("MIPS/FRAMEBUF.DL_" in l and "/o/rad4.dll" in l for l in log))
+                refresh = [l for l in log if "ntsetup/refresh" in l]
+                self.assertEqual(len(refresh), 1)
+                self.assertEqual(refresh[0].split("refresh ", 1)[1],
+                                 "/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll")
+
+    def test_a_display_mode_the_bigdisk_path_would_set_is_refused(self):
+        r, log, _ = self.run_branch("origin200-prom-desktop", DISPLAY_MODE="800 600 16 60")
+        self.assertEqual((r.returncode, log), (2, []))
+
+    def test_the_other_origin_200_checks_stay_on_the_bigdisk_path(self):
+        for check in ("origin200-gdi-scene", "origin200-audio", "origin200-net", "origin200-serial"):
+            self.assertNotIn(check, self.BRANCH)
+
+    def test_no_installed_is_asked_for_but_the_checks_that_stayed_still_ask(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            for check in (*self.CHECKS, "origin200-gdi-scene", "origin200-audio"):
+                with self.subTest(check):
+                    env = dict(PATH="/usr/bin:/bin", WORK=str(d / "w"), BUILD=str(d), NT_KITS=str(d))
+                    r = subprocess.run(["bash", str(HERE / "boot"), check], env=env, capture_output=True, text=True)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertEqual("INSTALLED" in r.stderr, check not in self.CHECKS, r.stderr)
+
+    def test_the_desktop_reads_its_disk_through_devarc_not_a_ram_disk(self):
+        line = re.search(r"^case \$check in [^\n]*\|origin200-desktop\|[^\n]*RAMDISK=0[^\n]*esac$", self.BOOT, re.M).group(0)
+        for check, ramdisk, code in (("origin200-desktop", 1, 2), ("origin200-desktop", 0, 0), ("origin200-prom-desktop", 1, 0)):
+            r = subprocess.run(["bash", "-c", f"check={check} ramdisk={ramdisk}\n{line}"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, code, (check, ramdisk, r.stderr))
+
+    def test_the_setup_disk_installs_on_vga_so_the_rad4_service_has_no_mode_of_its_own(self):
+        sif = (HERE.parent.parent / "ip27/setup/winnt.sif").read_text()
+        self.assertNotIn("[DisplayDrivers]", sif)
+        self.assertIn("XResolution = 800", sif)
+
+    def test_the_proof_crops_leave_out_the_computer_name_and_the_product_id(self):
+        for check in self.CHECKS:
+            with self.subTest(check):
+                toml = bc.tomllib.loads((HERE / "checks" / f"{check}.toml").read_text())
+                self.assertIn("origin200-setup", toml["about"])
+                crops = {(p["name"], tuple(p["crop"])) for p in toml["proof"]}
+                self.assertEqual(crops & {("winmsd-version", (426, 290, 428, 88)), ("winmsd-system", (426, 290, 428, 88))}, set())
+                self.assertIn(("winmsd-version", (426, 310, 428, 68)), crops)
+                self.assertEqual([s["crop"] for s in toml["screen"] if s["shot"] == "winmsd-version"], [[458, 545, 220, 34]])
+
+
+class O2SetupDiskTest(SetupDiskTest):
+    """The same stamp rules for o2-setup: its answer-file directory and check file are inputs."""
+    CHECK, DIR = "o2-setup", "ip32"
+    FILES = [f.replace("ip22", "ip32").replace("indy-setup", "o2-setup") for f in SetupDiskTest.FILES]
+
+
+class Origin200MpSetupDiskTest(SetupDiskTest):
+    """The same stamp rules for the two-processor Origin 200's Setup check: each of its answer files is an input."""
+    CHECK, DIR = "origin200-mp-setup", "ip27"
+    FILES = [f.replace("ip22/setup", "ip27/setup-vga-mp").replace("indy-setup", "origin200-mp-setup") for f in SetupDiskTest.FILES]
+
+    def test_the_stamp_reads_the_real_answer_file_directory(self):
+        self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["txtsetup.oem", "winnt.sif"])
+
+
+class Origin200MpSetupTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+    CHECK = HERE / "checks" / "origin200-mp-setup.toml"
+    ROOT = HERE.parent.parent
+
+    def run_bootcheck(self, *args):
+        return subprocess.run([sys.executable, str(HERE / "bootcheck"), *args], capture_output=True, text=True)
+
+    def test_the_check_file_parses_and_names_the_origin_200_hal_on_two_processors(self):
+        check = bc.tomllib.loads(self.CHECK.read_text())
+        res = [m["re"] for m in check["marker"]]
+        for r in res:
+            re.compile(r)
+        self.assertEqual(check["name"], "origin200-mp-setup")
+        self.assertIn(r"board Origin 200 \(IP27\)", res)
+        self.assertIn(r"Setup is loading files \(SGI Origin 200 \(IP27\) Multiprocessor\)", res)
+        self.assertIn(r"2 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertEqual(res.count(r"executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe"), 2)
+        self.assertEqual(res[-1], "ioc3kbd: ready")
+        self.assertEqual({s["shot"] for s in check["screen"] if not s.get("proof")}, {"install-done", "logon-dialog", "desktop"})
+        self.assertEqual(sum(1 for s in check["screen"] if s["shot"] == "winmsd-system"), 3)
+        self.assertEqual(check["proof_dismiss"], ["welcome"])
+
+    def test_the_answer_files_name_the_hal_the_check_expects_and_end_the_id_in_mp(self):
+        oem = (self.ROOT / "ip27/setup-vga-mp/txtsetup.oem").read_text()
+        sif = (self.ROOT / "ip27/setup-vga-mp/winnt.sif").read_text()
+        name = "SGI Origin 200 (IP27) Multiprocessor"
+        self.assertIn(f'SGI_IP27_MP = "{name}", SGI_IP27_MP', oem)
+        self.assertIn(f'ComputerType = "{name}", OEM', sif)
+        self.assertNotIn("[Files.display", oem)
+
+    def test_proof_and_gate_print(self):
+        p = self.run_bootcheck("proof", str(self.CHECK), "/o/shot")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("sysdm", p.stdout)
+        self.assertIn("winmsd", p.stdout)
+        for shot in ("install-done", "logon-dialog", "desktop", "begin-logon"):
+            g = self.run_bootcheck("gate", str(self.CHECK), shot)
+            self.assertEqual(g.returncode, 0, (shot, g.stderr))
+            self.assertRegex(g.stdout.strip(), r"^\d+\+\d+\+\d+\+\d+\+[0-9a-f]{64}$")
+
+    def test_verify_fails_on_an_empty_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "serial.log"
+            log.write_bytes(b"")
+            v = self.run_bootcheck("verify", str(self.CHECK), "--log", str(log))
+        self.assertNotEqual(v.returncode, 0)
+
+    def test_boot_runs_it_as_a_setup_check_on_two_processors_with_the_vga_card(self):
+        self.assertRegex(self.BOOT, r"(?m)^case \$check in origin200-setup\|origin200-mp-setup\|")
+        self.assertRegex(self.BOOT, r"(?m)^  origin200-mp-setup\) ssmp=2 ;;")
+        self.assertRegex(self.BOOT, r'(?m)^  origin200-mp-setup\) echo "\$repo/ip27/setup-vga-mp" ;;')
+        self.assertNotRegex(self.BOOT, r"(?m)^  origin200-mp-setup\) .*card=")
+
+    def test_both_mp_desktops_boot_the_kept_setup_disk_and_need_no_installed(self):
+        guard = next(l for l in self.BOOT.splitlines() if l.startswith("case $check in") and "INSTALLED:?" in l)
+        for name in ("origin200-mp-desktop", "origin200-mp-prom-desktop"):
+            self.assertIn(f"|{name}|", guard)
+            self.assertIn(f"[ $check = {name} ]", self.BOOT)
+        self.assertIn("setup_disk origin200-mp-setup", self.BOOT)
+        self.assertIn("--file i8042prt.sys=/o/ioc3kbd.sys", self.BOOT)
+        for name in ("origin200-mp-desktop", "origin200-mp-prom-desktop"):
+            check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+            self.assertIn("origin200-mp-setup", check["about"])
+            self.assertEqual({s["shot"] for s in check["screen"] if not s.get("proof")}, {"logon-dialog", "desktop"})
+
+
+class Origin2000DesktopOnSetupDiskTest(unittest.TestCase):
+    """The four Origin 2000 desktop checks take a refreshed copy of their Setup check's disk, with no INSTALLED."""
+    CHECKS = {"origin2000-desktop": "origin2000-setup", "origin2000-prom-desktop": "origin2000-setup",
+              "origin2000-mp2-desktop": "origin2000-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-mp2-setup"}
+    BOOT = (HERE / "boot").read_text()
+    BRANCH = re.search(r'^elif \[ "\$check" = origin200-desktop \].*?(?=^else$)', BOOT, re.S | re.M).group(0)
+
+    def run_branch(self, check, **env):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "out").mkdir()
+            script = ('if false; then :\n' + self.BRANCH + 'fi\n')
+            pre = ('check=%s out=%s/out hal=/h.dll iso=/cd.iso\nctr() { echo "ctr $*" >>%s/log; }\n'
+                   'setup_disk() { echo "setup_disk $*" >>%s/log; setup_disk_path=%s/disk.raw; echo x >"$setup_disk_path"; }\n') % (check, d, d, d, d)
+            r = subprocess.run(["bash", "-c", pre + script], env={**os.environ, **env}, capture_output=True, text=True)
+            log = (d / "log").read_text().splitlines() if (d / "log").exists() else []
+            return r, log, (d / "out/disk/big.img").exists()
+
+    def test_each_check_makes_its_disk_through_its_own_setup_check_and_refreshes_a_copy(self):
+        for check, setup in self.CHECKS.items():
+            with self.subTest(check):
+                r, log, copied = self.run_branch(check)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(log[0], f"setup_disk {setup} /h.dll")
+                self.assertTrue(copied)
+                refresh = [l for l in log if "ntsetup/refresh" in l]
+                self.assertEqual(len(refresh), 1)
+                self.assertIn("/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll", refresh[0])
+                self.assertTrue(any("MIPS/FRAMEBUF.DL_" in l and "/o/rad4.dll" in l for l in log))
+
+    def test_a_display_mode_the_bigdisk_path_would_set_is_refused(self):
+        r, log, _ = self.run_branch("origin2000-desktop", DISPLAY_MODE="800 600 16 60")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(log, [])
+
+    def test_the_gdi_scene_and_audio_checks_stay_on_the_bigdisk_path(self):
+        for check in ("origin2000-rad4-gdi-scene", "origin2000-audio"):
+            self.assertNotIn(check, self.BRANCH)
+
+    def test_no_installed_is_asked_for_but_the_checks_that_stayed_still_ask(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "io6").write_bytes(b"")
+            for check in (*self.CHECKS, "origin2000-rad4-gdi-scene", "origin2000-audio"):
+                with self.subTest(check):
+                    env = dict(PATH="/usr/bin:/bin", WORK=str(d / "w"), BUILD=str(d), NT_KITS=str(d), IO6_PROM=str(d / "io6"))
+                    r = subprocess.run(["bash", str(HERE / "boot"), check], env=env, capture_output=True, text=True)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertEqual("INSTALLED" in r.stderr, check not in self.CHECKS, r.stderr)
+
+    def test_setup_dir_names_the_answer_files_each_origin_setup_check_installs_from(self):
+        src = re.search(r"^setup_src\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
+        fn = re.search(r"^setup_dir\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
+        for check, dirname in (("origin200-setup", "ip27/setup"), ("origin2000-setup", "ip27/setup-vga"), ("origin2000-mp2-setup", "ip27/setup-mp")):
+            # the stamp reads the directory the Setup run hands to prepare as SETUP
+            r = subprocess.run(["bash", "-c", src + f"setup_src {check}"], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), dirname)
+            r = subprocess.run(["bash", "-c", "repo=/r\n" + fn + f"setup_dir {check}"], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "/r/" + dirname)
+
+    def test_the_setup_disk_layout_puts_d_at_the_sector_the_tools_read(self):
+        loader = importlib.machinery.SourceFileLoader("refresh", str(HERE.parent / "ntsetup" / "refresh"))
+        refresh = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
+        loader.exec_module(refresh)
+        entry = lambda typ, start, size: struct.pack("<B3sB3sII", 0, b"\0\0\0", typ, b"\0\0\0", start, size)
+        with tempfile.TemporaryDirectory() as d:
+            disk = pathlib.Path(d, "disk.raw")
+            mbr = bytearray(512)
+            mbr[446:462], mbr[462:478], mbr[510:] = entry(6, 32, 12256), entry(5, 12288, 4182016), b"\x55\xaa"
+            ebr = bytearray(512)
+            ebr[446:462], ebr[510:] = entry(6, 32, 4181984), b"\x55\xaa"
+            with open(disk, "wb") as f:
+                f.write(mbr)
+                f.seek(12288 * 512)
+                f.write(ebr)
+            self.assertEqual(refresh.partitions(str(disk)), (32 * 512, 12320 * 512))
+        self.assertIn("12320", (HERE.parent / "ntsetup" / "mkdisk.sh").read_text())
+
+    def test_the_proof_crops_leave_out_the_computer_name_and_the_product_id(self):
+        for check in self.CHECKS:
+            with self.subTest(check):
+                toml = bc.tomllib.loads((HERE / "checks" / f"{check}.toml").read_text())
+                self.assertIn(setup := self.CHECKS[check], toml["about"])
+                crops = {(p["name"], tuple(p["crop"])) for p in toml["proof"]}
+                self.assertEqual(crops & {("winmsd-version", (426, 290, 428, 88)), ("winmsd-system", (426, 290, 428, 88))}, set())
+                self.assertIn(("winmsd-version", (426, 310, 428, 68)), crops)
+                version = [s for s in toml["screen"] if s["shot"] == "winmsd-version"]
+                self.assertEqual([s["crop"] for s in version], [[458, 545, 220, 34]])
+
+
+class BootFunctionTest(unittest.TestCase):
+    """`boot`'s refresh_files and d_offset, run on their own."""
+
+    def setUp(self):
+        text = (HERE / "boot").read_text()
+        self.funcs = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M).group(0) for name in ("refresh_files", "d_offset"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+
+    def sh(self, call):
+        return subprocess.run(["bash", "-c", f"set -eu\nout=/o\n{self.funcs}\n{call}"], capture_output=True, text=True)
+
+    def disk(self, *entries, ebr=None, ebr_at=0):
+        """A disk file with MBR entries (index, type, start) and optionally an extended boot record at sector ebr_at holding one logical drive."""
+        def ent(typ, start):
+            return struct.pack("<B3sB3sII", 0, b"\0" * 3, typ, b"\0" * 3, start, 1000)
+        mbr = bytearray(512)
+        for i, (typ, start) in enumerate(entries):
+            mbr[446 + 16 * i:462 + 16 * i] = ent(typ, start)
+        path = self.dir / "disk.raw"
+        with open(path, "wb") as f:
+            f.write(mbr)
+            if ebr is not None:
+                f.seek(ebr_at * 512)
+                f.write(b"\0" * 446 + ent(6, ebr))
+        return str(path)
+
+    def test_the_o2_refresh_list_installs_the_keyboard_driver_as_i8042prt(self):
+        r = self.sh("refresh_files o2-desktop")
+        self.assertEqual(r.stdout.split(), ["crime.sys=/o/crime.sys", "crime.dll=/o/crime.dll", "i8042prt.sys=/o/macekbd.sys"])
+
+    def test_the_indy_refresh_list_is_unchanged(self):
+        r = self.sh("refresh_files indy-desktop")
+        self.assertEqual(r.stdout.split(), ["wd33c93.sys=/o/wd33c93.sys", "newport.sys=/o/newport.sys", "newport.dll=/o/newport.dll"])
+
+    def test_the_three_o2_desktop_checks_need_no_installed_disk(self):
+        text = (HERE / "boot").read_text()
+        free = re.search(r'^case \$check in ([^)]*)\) ;; \*\) : "\$\{INSTALLED:\?\}"', text, re.M).group(1).split("|")
+        for check in ("o2-desktop", "o2-prom-desktop", "o2-r10000-prom-desktop"):
+            self.assertIn(check, free)
+        for check in ("o2-gdi-scene-8", "o2-gl-scene", "o2-stop", "o2-ntdll"):
+            self.assertNotIn(check, free)
+
+    def test_a_check_with_no_refresh_list_is_refused(self):
+        self.assertNotEqual(self.sh("refresh_files origin200-desktop").returncode, 0)
+
+    def test_d_is_the_second_partition_of_the_bigdisk_image(self):
+        d = self.disk((1, 32), (6, 4128))
+        self.assertEqual(self.sh(f"d_offset {d}").stdout.strip(), str(4128 * 512))
+
+    def test_d_is_the_first_logical_drive_of_a_setup_disk(self):
+        d = self.disk((6, 32), (5, 12288), ebr=32, ebr_at=12288)
+        self.assertEqual(self.sh(f"d_offset {d}").stdout.strip(), str(12320 * 512))
 
 
 if __name__ == "__main__":

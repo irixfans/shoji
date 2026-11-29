@@ -1,12 +1,25 @@
-; OEM set for text-mode Setup on the O2: the HAL. Setup names it by ComputerType in winnt.sif.
+; OEM set for text-mode Setup on the O2: the HAL and the CRIME display miniport and DLL. Setup names each by winnt.sif.
 [Disks]
 d1 = "SGI O2 support disk", \windo2.tag, \
 
 [Defaults]
 computer = SGI_IP32
+display = CRIME
 
 [Computer]
 SGI_IP32 = "SGI O2 (IP32)", SGI_IP32
 
 [Files.computer.SGI_IP32]
 hal = d1, windo2.dll
+
+[Display]
+CRIME = "SGI O2 CRIME (GBE)"
+
+[Files.display.CRIME]
+driver = d1, crime.sys, crime
+dll = d1, crime.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.CRIME]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "crime"
+value = "Device0", VgaCompatible, REG_DWORD, 0

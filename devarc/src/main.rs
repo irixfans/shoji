@@ -67,6 +67,15 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     if ip35::serving() {
         loop {}
     }
-    arcfw::p!("\ndevarc: panic: {}\n", info.message());
+    say(info);
     loop {}
+}
+
+// Out of line: the way back to IRIX's closure check stops at the handler and cannot follow the format strings.
+#[inline(never)]
+fn say(info: &core::panic::PanicInfo) {
+    match info.location() {
+        Some(l) => arcfw::p!("\ndevarc: panic at {}:{}: {}\n", l.file(), l.line(), info.message()),
+        None => arcfw::p!("\ndevarc: panic: {}\n", info.message()),
+    }
 }

@@ -38,14 +38,20 @@ pub struct Platform {
     pub pci_present: u8,
     /// The same for the IOC3 head, which NT sees as PCI bus 1.
     pub io_present: u8,
+    /// A Tezro's second PIC: its widget (0: none) and the occupied-device masks of its heads, PCI buses 2 and 3.
+    pub second_widget: u8,
+    pub second_present: [u8; 2],
 }
 
 pub const VERSION: u32 = 4;
 pub const WORDS: usize = 11;
 /// The PIC boards' block: version, board kind, PIC widget, Bedrock widget, nasid, CPU slice count,
 /// IOC4 pin, IOC4 device, then the occupied-device masks of head 0 and head 1.
-pub const PIC_VERSION: u32 = 5;
-pub const PIC_WORDS: usize = 10;
+pub const PIC_VERSION: u32 = pic::block::VERSION;
+pub const PIC_WORDS: usize = pic::block::WORDS;
+/// The same with a second PIC.
+pub const PIC2_VERSION: u32 = pic::block::VERSION_2;
+pub const PIC2_WORDS: usize = pic::block::WORDS_2;
 
 impl Platform {
     pub const ORIGIN300: Platform = Platform {
@@ -59,6 +65,8 @@ impl Platform {
         ioc3_device: 4,
         pci_present: 0b0000_0000,
         io_present: 0b0001_0000,
+        second_widget: 0,
+        second_present: [0; 2],
     };
 
     /// Words: version, board kind (3 Origin 300, 5 Fuel), PCI head widget, IOC3 head widget, Bedrock
@@ -67,19 +75,22 @@ impl Platform {
     /// range, so a bad block is not half used.
     pub fn parse(w: &[u32]) -> Option<Platform> {
         let small = |v: u32, max: u32| (v <= max).then_some(v as u8);
-        if w.len() >= PIC_WORDS && w[0] == PIC_VERSION {
-            let pic = small(w[2], 15).filter(|&v| v != 0 && v != w[3] as u8)?;
+        if matches!(w.first(), Some(&PIC_VERSION | &PIC2_VERSION)) {
+            let b = pic::block::Block::decode(w)?;
+            let second = b.second.unwrap_or(pic::block::Second { widget: 0, present: [0; 2] });
             return Some(Platform {
-                board: (w[1] == 6).then_some(Board::Origin350)?,
-                bridge_widget: pic,
-                io_widget: pic,
-                bedrock_widget: small(w[3], 15)?,
-                nasid: small(w[4], 127)?,
-                cpu_slices: small(w[5], 2).filter(|&v| v != 0)?,
-                ioc3_pin: small(w[6], pic::PINS as u32 - 1)?,
-                ioc3_device: small(w[7], pic::SLOTS as u32).filter(|&v| v != 0)?,
-                pci_present: small(w[8], 0x1e).filter(|v| v & 1 == 0)?,
-                io_present: small(w[9], 0x1e).filter(|v| v & 1 == 0)?,
+                board: Board::Origin350,
+                bridge_widget: b.widget,
+                io_widget: b.widget,
+                bedrock_widget: b.bedrock_widget,
+                nasid: b.nasid,
+                cpu_slices: b.cpu_slices,
+                ioc3_pin: b.ioc4_pin,
+                ioc3_device: b.ioc4_device,
+                pci_present: b.present[0],
+                io_present: b.present[1],
+                second_widget: second.widget,
+                second_present: second.present,
             });
         }
         if w.len() < WORDS || w[0] != VERSION {
@@ -102,22 +113,53 @@ impl Platform {
             ioc3_device: small(w[8], bridge::DEVICES as u32 - 1)?,
             pci_present: small(w[9], 0xff)?,
             io_present: small(w[10], 0xff)?,
+            second_widget: 0,
+            second_present: [0; 2],
         })
     }
 }
 
 impl Platform {
-    /// The PCI head's slots as the PCI code sees them. The IOC3 is on the other head, so no slot is
-    /// the IOC3's and nothing is skipped.
-    pub fn slots(&self) -> bridge::pci::Slots {
-        bridge::pci::Slots { widget: self.bridge_widget, head: self.board.is_pic().then_some(0), present: self.pci_present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 }
+    /// The PICs of a PIC board, first PIC first.
+    pub fn pics(&self) -> pic::Pics {
+        pic::Pics::new(self.bridge_widget, (self.second_widget != 0).then_some(self.second_widget))
     }
-}
 
-impl Platform {
-    /// The IOC3 head's slots: PCI bus 1, where the IOC3 is.
+    /// PCI buses NT sees: the heads of the PICs on a PIC board, else the two XBridge heads.
+    pub fn buses(&self) -> u8 {
+        if self.board.is_pic() { self.pics().buses() } else { 2 }
+    }
+
+    /// The occupied-device mask of PCI bus `bus`.
+    pub fn present(&self, bus: u8) -> u8 {
+        match bus {
+            0 => self.pci_present,
+            1 => self.io_present,
+            _ => self.second_present[bus as usize & 1],
+        }
+    }
+
+    /// PCI bus `bus`'s slots as the PCI code sees them; `None` for a bus the board lacks. Only an XBridge board's bus 1 names the IOC3.
+    pub fn bus_slots(&self, bus: u8) -> Option<bridge::pci::Slots> {
+        if bus >= self.buses() {
+            return None;
+        }
+        if self.board.is_pic() {
+            return bridge::pci::Slots::pic_bus(&self.pics(), bus, self.present(bus));
+        }
+        let (widget, io) = if bus == 0 { (self.bridge_widget, false) } else { (self.io_widget, true) };
+        let (ioc3_device, ioc3_pin) = if io { (self.ioc3_device, self.ioc3_pin) } else { (NO_DEVICE, 0) };
+        Some(bridge::pci::Slots { widget, head: None, present: self.present(bus), skip: None, ioc3_device, ioc3_pin })
+    }
+
+    /// The PCI head's slots, bus 0.
+    pub fn slots(&self) -> bridge::pci::Slots {
+        self.bus_slots(0).unwrap()
+    }
+
+    /// The IOC3 head's slots, bus 1: on a PIC board its second head, where nothing is the IOC4.
     pub fn io_slots(&self) -> bridge::pci::Slots {
-        bridge::pci::Slots { widget: self.io_widget, head: self.board.is_pic().then_some(1), present: self.io_present, skip: None, ioc3_device: self.ioc3_device, ioc3_pin: self.ioc3_pin }
+        self.bus_slots(1).unwrap()
     }
 }
 
@@ -141,11 +183,11 @@ impl Platform {
         if size < 4 * PIC_WORDS.min(WORDS) || data.len() < 24 + size {
             return None;
         }
-        let mut w = [0u32; WORDS];
+        let mut w = [0u32; PIC2_WORDS];
         for (i, v) in w.iter_mut().enumerate().take(size / 4) {
             *v = word(6 + i)?;
         }
-        Platform::parse(&w[..(size / 4).min(WORDS)])
+        Platform::parse(&w[..(size / 4).min(PIC2_WORDS)])
     }
 }
 
@@ -211,6 +253,64 @@ mod tests {
         let mut words = std::vec![0x0002_0001, 1, 5, 40, 0, 0];
         words.extend_from_slice(&PIC);
         assert_eq!(Platform::from_resource_list(&list(&words)).map(|p| p.board), Some(Board::Origin350));
+    }
+
+    const TWO_PICS: [u32; PIC2_WORDS] = [6, 6, 15, 0xa, 0, 2, 0, 1, 0x1a, 0, 11, 0x06, 0x02];
+
+    #[test]
+    fn the_two_pic_block_names_the_second_pic_and_a_one_pic_block_has_none() {
+        let p = Platform::parse(&TWO_PICS).unwrap();
+        assert_eq!((p.board, p.bridge_widget, p.second_widget, p.second_present), (Board::Origin350, 15, 11, [0x06, 0x02]));
+        assert_eq!((p.pci_present, p.io_present, p.cpu_slices), (0x1a, 0, 2));
+        assert_eq!((p.buses(), p.pics().buses()), (4, 4));
+        let one = Platform::parse(&PIC).unwrap();
+        assert_eq!((one.second_widget, one.second_present, one.buses()), (0, [0, 0], 2), "an old block is one PIC");
+    }
+
+    #[test]
+    fn a_block_with_the_second_pic_left_out_parses_as_one() {
+        let w = [6, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0];
+        assert_eq!(Platform::parse(&w).map(|p| (p.second_widget, p.buses())), Some((0, 2)));
+    }
+
+    #[test]
+    fn a_bad_second_pic_refuses_the_whole_block() {
+        for (i, v) in [(10, 16), (10, 15), (10, 0xa), (11, 1), (12, 0x20), (1, 3)] {
+            let mut w = TWO_PICS;
+            w[i] = v;
+            assert_eq!(Platform::parse(&w), None, "word {i} = {v}");
+        }
+        assert_eq!(Platform::parse(&TWO_PICS[..12]), None);
+    }
+
+    #[test]
+    fn each_pic_bus_has_its_own_slots_and_the_ioc4_is_on_none_of_them() {
+        let p = Platform::parse(&TWO_PICS).unwrap();
+        let at = |bus| p.bus_slots(bus).map(|s| (s.widget, s.head, s.present, s.ioc3_device));
+        assert_eq!(at(0), Some((15, Some(0), 0x1a, 0xff)));
+        assert_eq!(at(1), Some((15, Some(1), 0, 0xff)), "head 1 holds no IOC4, so its device 1 is a card");
+        assert_eq!(at(2), Some((11, Some(0), 0x06, 0xff)));
+        assert_eq!(at(3), Some((11, Some(1), 0x02, 0xff)));
+        assert_eq!(at(4), None);
+        assert_eq!(p.io_slots().ioc3_device, 0xff);
+        assert_eq!(Platform::parse(&PIC).unwrap().bus_slots(2), None);
+    }
+
+    #[test]
+    fn an_xbridge_boards_io_head_keeps_the_ioc3() {
+        let s = Platform::ORIGIN300.io_slots();
+        assert_eq!((s.widget, s.head, s.ioc3_device), (15, None, 4));
+        assert_eq!(Platform::ORIGIN300.bus_slots(2), None);
+    }
+
+    #[test]
+    fn the_two_pic_block_parses_out_of_its_resource_list() {
+        let mut words = std::vec![0x0002_0001, 1, 5, 64, 0, 0];
+        words.extend_from_slice(&TWO_PICS);
+        words.extend_from_slice(&[0x3000, 0x1000, 0]);
+        let d = list(&words);
+        assert_eq!(Platform::from_resource_list(&d).map(|p| p.second_widget), Some(11));
+        assert_eq!(crate::bootvars::StageWords::from_resource_list(&d).map(|w| w.page), Some((0x3000, 0x1000)));
     }
 
     #[test]

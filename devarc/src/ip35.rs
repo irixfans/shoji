@@ -124,6 +124,11 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 /// interface's presence registers, which say how many processors the node has.
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
+/// A Tezro's second PIC at widget 11, mapped on its own so the widget need not pair with a neighbour.
+#[cfg(feature = "pic")]
+const SECOND_PHYS: u32 = (pic::SECOND_WIDGET as u32) << 24;
+#[cfg(feature = "pic")]
+const VA_SECOND: u32 = 0xc600_0000;
 const NODE_NAMED: u32 = 0x0180_0000;
 const PI1_OFFSET: u32 = 0x20_0000;
 const CPU_PRESENT_A: u32 = 0x40;
@@ -321,9 +326,13 @@ global_asm!(
     "  mfc0 $26, $14",
     "  lui $27, %hi(probe_lw)",
     "  addiu $27, $27, %lo(probe_lw)",
+    "  beq $26, $27, 7f",
+    "  nop",
+    "  lui $27, %hi(probe_ld)",
+    "  addiu $27, $27, %lo(probe_ld)",
     "  bne $26, $27, 6f",
     "  nop",
-    "  lui $26, %hi(probe_fail)",
+    "7: lui $26, %hi(probe_fail)",
     "  addiu $26, $26, %lo(probe_fail)",
     "  mtc0 $26, $14",
     "  nop", "  nop",
@@ -338,6 +347,17 @@ global_asm!(
     "  lw $2, 0($4)",
     "  jr $31",
     "  move $3, $0",
+    // the same for the doubleword a PIC register takes: `(addr, out)`, zero when it stored to `out`, else the fault's -1
+    ".globl probe_read64",
+    "probe_read64:",
+    "  .set push",
+    "  .set mips3",
+    "probe_ld:",
+    "  ld $2, 0($4)",
+    "  sd $2, 0($5)",
+    "  .set pop",
+    "  jr $31",
+    "  move $2, $0",
     "probe_fail:",
     "  li $2, -1",
     "  jr $31",
@@ -349,6 +369,15 @@ global_asm!(
 unsafe extern "C" {
     /// A 32-bit load that survives a bus error: `(value, 0)`, or `(!0, 1)` when it faulted.
     fn probe_read(addr: u32) -> u64;
+    #[cfg(feature = "pic")]
+    fn probe_read64(addr: u32, out: *mut u64) -> u32;
+}
+
+/// A doubleword load at `addr`, `None` if the access takes a bus error.
+#[cfg(feature = "pic")]
+fn guarded_read64(addr: u32) -> Option<u64> {
+    let mut v = 0u64;
+    (unsafe { probe_read64(addr, &mut v) } == 0).then_some(v)
 }
 
 /// A load at `addr`, `None` if the access takes a bus error.
@@ -456,12 +485,20 @@ fn cpu_count() -> u32 {
     }))
 }
 
-/// Device space as `mmio::Io` for the chip crates: the two heads' small windows are mapped at
-/// `VA_HEAD_E`, which is all the stage reaches through them.
+/// Where a device-space physical address is mapped: the two heads' small windows at `VA_HEAD_E`, a second PIC's at `VA_SECOND`.
+fn io_va(pa: u32) -> u32 {
+    #[cfg(feature = "pic")]
+    if (SECOND_PHYS..SECOND_PHYS + (1 << 24)).contains(&pa) {
+        return pa - SECOND_PHYS + VA_SECOND;
+    }
+    pa.wrapping_sub(HEAD_E_PHYS).wrapping_add(VA_HEAD_E)
+}
+
+/// Device space as `mmio::Io` for the chip crates, through `io_va`.
 struct Bus;
 impl Io for Bus {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
-        let va = (pa as u32 - HEAD_E_PHYS) + VA_HEAD_E;
+        let va = io_va(pa as u32);
         unsafe {
             match bytes {
                 1 => u64::from(read_volatile(va as *const u8)),
@@ -472,7 +509,7 @@ impl Io for Bus {
         }
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
-        let va = (pa as u32 - HEAD_E_PHYS) + VA_HEAD_E;
+        let va = io_va(pa as u32);
         unsafe {
             match bytes {
                 1 => write_volatile(va as *mut u8, v as u8),
@@ -551,6 +588,9 @@ struct Ip35 {
     ram_bytes: u32,
     disks: [Dev; 8],
     ndisks: usize,
+    /// An IOC3 card (a Cad Duo) and a display card sit in head E's slots: the tree names their devices for Setup.
+    cad_duo: bool,
+    vga: bool,
 }
 
 /// A disk behind the ISP1040 of an option slot or, on the Fuel, the onboard ISP12160. `Absent` comes first so a
@@ -589,7 +629,7 @@ impl Disk for Dev {
     }
 }
 
-static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0 });
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: false });
 static STORE: Global<Option<NvBlock<'static>>> = Global::new(None);
 
 fn store() -> &'static mut NvBlock<'static> {
@@ -700,30 +740,40 @@ fn cache_keys() -> (u32, u32) {
 /// of the two heads' slots holding a card, and last the HAL's three words: the environment page's physical address and size and
 /// the KSEG1 address of the way back to IRIX (zero when this build has none).
 #[cfg(not(feature = "pic"))]
-fn platform_config(slots: u32, io_slots: u32) -> [u8; 80] {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
     let (page, entry) = hal_words();
     let words: [u32; 20] = [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots, page, ENV_BYTES, entry];
     let mut b = [0u8; 80];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
-    b
+    (b, 80)
 }
 
-/// The PIC machines' block, layout version 5 with board kind 6: the PIC's widget, the Bedrock's, the nasid, the CPU slice count, the
-/// IOC4's pin and device, then the occupied-device masks of head 0 and head 1.
+/// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, then the HAL's three words.
 #[cfg(feature = "pic")]
-fn platform_config(slots: u32, io_slots: u32) -> [u8; 76] {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize) {
     let (page, entry) = hal_words();
-    let words: [u32; 19] = [
-        0x0002_0001, 1, 0x0000_0005, 52, 0, 0, 5, BOARD_KIND, u32::from(pic::WIDGET), BEDROCK_WIDGET, 0, 1, ip53::IOC4_PIN, u32::from(ioc4::DEVICE), slots, io_slots,
-        page, ENV_BYTES, entry,
-    ];
-    let mut b = [0u8; 76];
-    for (i, w) in words.iter().enumerate() {
+    let block = pic::block::Block {
+        widget: pic::WIDGET,
+        bedrock_widget: BEDROCK_WIDGET as u8,
+        nasid: 0,
+        cpu_slices: 1,
+        ioc4_pin: ip53::IOC4_PIN as u8,
+        ioc4_device: ioc4::DEVICE,
+        present: [slots as u8, io_slots as u8],
+        second: ip53::second(),
+    };
+    let (w, n) = block.words();
+    let mut words = [0u32; 6 + pic::block::WORDS_2 + 3];
+    words[..6].copy_from_slice(&[0x0002_0001, 1, 0x0000_0005, 4 * (n as u32 + 3), 0, 0]);
+    words[6..6 + n].copy_from_slice(&w[..n]);
+    words[6 + n..9 + n].copy_from_slice(&[page, ENV_BYTES, entry]);
+    let mut b = [0u8; 88];
+    for (i, w) in words[..9 + n].iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
-    b
+    (b, 4 * (9 + n))
 }
 
 const ENV_BYTES: u32 = 4096;
@@ -895,6 +945,7 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
     // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display
     for (d, s) in slots.iter().enumerate() {
         if s.present && s.class >> 16 == 3 {
+            plat.vga = true;
             unsafe {
                 bridge32(VA_HEAD_E, cfg(d as u32, 0x10), 0x0c00_0000);
                 bridge32(VA_HEAD_E, cfg(d as u32, 0x18), 0x0c40_0000);
@@ -917,6 +968,7 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
         }
         arcfw::p!("IOC3 card in slot {} at PCI {:#x}\n", d, pci);
         ioc3_cards += 1;
+        plat.cad_duo = true;
     }
 
     // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
@@ -1015,7 +1067,7 @@ fn boot() -> ! {
 
     let st = fw::stage();
     st.layout = Layout { ram_pages: plat.ram_bytes >> 12, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
-    build_tree(st, &found[..nfound], mask, io_mask);
+    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -1023,6 +1075,8 @@ fn boot() -> ! {
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(PLAT.m(), store()) {
         pr("boot variables derived from the NT layout on disk\n");
+    } else if st.derive_setup(PLAT.m(), store()) {
+        pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);
     if !store().save(&st.env, b"", b"") {
@@ -1048,9 +1102,10 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: bool) {
     let t = &mut st.tree;
-    let cfg = platform_config(slot_mask, io_mask);
+    let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
+    let cfg = &cfg[..cfg_len];
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",
@@ -1064,7 +1119,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         0x10 => "MIPS-R16000FPC",
         _ => "MIPS-R10000FPC",
     };
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", &cfg).expect("tree");
+    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
     let mut res = [0u8; 64];
     let n = resource_list(&mut res, &[(1, [uart(), 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
@@ -1072,6 +1127,21 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let ioc = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
     t.add(Some(ioc), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, port, &res[..n]).expect("tree");
     t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    if cad_duo {
+        // Named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them: Setup stops at a NULL string copying files without them.
+        let cad = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "IOC3", &[]).expect("tree");
+        let kb = t.add(Some(cad), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+        t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+        let mouse = t.add(Some(cad), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+        t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
+    }
+    if vga {
+        // Named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a menu for a display it cannot identify.
+        let mut data = [0u8; 48];
+        let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
+        let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP35-Internal Bus", &[]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
+    }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;
