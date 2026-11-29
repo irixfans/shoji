@@ -20,6 +20,14 @@ Keeping `framebuf.dll` everywhere (ruling 20); one hand-written DLL per head wit
 
 Ruling 20 is superseded; rulings 21 to 23 stand. The miniports lose their refresher timers. [graphics](../designs/graphics.md) holds the layers, the order of work and the proofs. The names are in [D-0037](D-0037-graphics-driver-names.md).
 
+## Amendment, 2026-11-29: the RAD4 is in the run's definition of done
+
+Decided by owner.
+
+1. The RAD4 no longer stays on `framebuf.dll`. The run's definition of done includes a RAD4 display DLL on `gdi-core`, and a `gl-core`-backed OpenGL driver for it, `rad4gl.dll`. The names are [D-0037](D-0037-graphics-driver-names.md)'s pattern; the DLL's own name is still the owner's.
+2. The RAD4 has no drawing engine. Its display DLL draws every call on the mirror and pushes the rectangle, so `rad4gl.dll` is `gl-core` with a name and a swap, not a board ICD: it has no geometry or raster back end to drive and no escape stream. [D-0036](D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands for a hardware ICD.
+3. Order of work and proofs stay as [graphics-rad4](../designs/graphics-rad4.md) sets them. The first step is the stock-`framebuf.dll` baseline of its access to the card ([origint notebook](../notebooks/origint.md)), which says what the DLL has to beat.
+
 ## Links
 
 - [graphics](../designs/graphics.md)

@@ -97,6 +97,38 @@ of 29 (the three console-name entry points lie inside the routine at `0x81022c98
 A deliberate fault (clearing a different bit in the ISA set-up, a wrong line number in the version search, no retry in the flash writer) is caught by
 15 of 30, 23 of 30 and all of the busy-flash scenarios.
 
+## Checked on QEMU's o2
+
+Status: the script is written and its helpers have a unit test (`ip32/prom/tools/test_alt_copy_qemu.py`); it has not been run
+against a guest, so no scenario here has an observed result.
+
+`tests/record/ip32_alt_copy_qemu.py` calls the routines on the machine model, SGI's in a boot of the stock image and the
+rebuilt ones in a boot of the `fixture` build (console=d, each stopped at the first `Option? `). It stops the guest
+through its gdbstub, sets the argument registers, statics and scratch memory, runs each routine to its return (or to the
+first call of one that never returns: an assertion, a panic) and reads back the return value, the scratch memory, the
+statics and the tree nodes it built. The pc-trace plugin records the requests of the whole run, a `sync` before each call
+marks it, and each scenario's requests are compared as `tools/compare/promtrace.py` does (a write by width, address and
+value; a read by width and address; polls and loops whose count depends on timing folded). The fixture's routines do not fit
+the flash segment, so the boot uses the first chunk of the fixture build and the host writes the routines from the fixture's ELF
+(its segment at 0x810a0000) after the boot. The live firmware answers every call out of the copy, so the two builds also run
+their own serial driver, printf, tree builder and segment reader on the same model.
+
+The script plans 242 scenarios over 25 of the 32 routines that have a symbol (12 seeds each, 2 to 16 for the routines with a
+fixed value list; the unit test pins the count). Seven routines are left out of it, and the script's list of them is the table
+below. `--flip OFFSET` flips one bit of the fixture's routines for a deliberate-fault check; none has been run.
+
+| routine | why |
+|---|---|
+| `0x81022cc8`, `0x81022d30` | they read the board address through the live 1-wire reader, which the script expects to answer differently in the two boots (not observed in a recorded run). The reader is not part of this module. Compared under Unicorn. |
+| `0x81022ddc`, `0x81022e08`, `0x81022eb8` | a reset or power-off request: the model resets or ends the machine at the request, which would end the run. Under Unicorn only. |
+| `0x8102308c` | the CPU clock is measured against the CRIME timer, which the model keeps on host time; its value cannot be seeded. Under Unicorn only. |
+| `0x8102324c` | it writes the live flash chip; a write outside the chip's command sequence has no defined answer on the model. Under Unicorn only. |
+
+What the model cannot vary would also not be covered: the CRIME bank registers (one memory size, so `0x81023890`'s bank
+arithmetic runs on one input), the clock chip's contents, a missing allocation (the tree builders' failure paths), a
+segment list other than the flash's own, and the idle-time descriptor list that `0x81023ad4` fills (its calls are compared,
+the list is not read back).
+
 The production image is not changed by the module: the build without the `fixture` feature gives the same `firmware.bin` (sha256 `aa31eda63445...`,
 proof build for the R5000 offering with the stock segment's assets) with and without it, because nothing calls the routines, and no symbol of the copy is in
 that image. This is the module's only check: no boot trace reaches it.

@@ -153,8 +153,8 @@ slogan in variant 5 is wanted at all (it is the only text in the set that makes 
 
 ## Built: badge 7 on the O2
 
-`ip32/prom/firmware` draws the chrome "SHOJI" badge when built with the `boot-art` feature (`arcfw` turns it on, so the
-little-endian ARC image has it; the stock-comparison builds do not, and their firmware segment is byte for byte what it was).
+`ip32/prom/firmware` draws the chrome "SHOJI" badge when built with the `boot-art` feature (the ship variant of the little-endian build turns it on;
+the proof builds do not, and their firmware segment is byte for byte what it was). It draws through [`crates/shojiart`](#the-shared-art-crate), not a copy of its own.
 
 - **Hook**: the end of the logo branch of `gui_toolkit_fn_048a10` (0x81048a10), after "WELCOME TO", so it sits under every window drawn later and
   appears wherever the stock logo does. The badge's top left is 44 pixels below the "WELCOME TO" text's y and at its x (150, from y = 868 at 1,280 by 1,024). It is skipped on a screen
@@ -162,10 +162,9 @@ little-endian ARC image has it; the stock-comparison builds do not, and their fi
 - **Primitives**: fills only. The art is three one-bit masks (the word, the swoosh, the tag) in the logo's run-length row format, upright; the
   italic is a shift of each row in the drawing code (the same mask is drawn five times for the black outline and once at an offset for the violet
   shadow, so shadow and outline cost no data), and the chrome face is six row bands. 978 bytes in the data chunk, three new palette entries (11 to 13)
-  set after the logo's. The code is one small module, `boot_art.rs`; the stock-comparison build has none of it.
-- **Generated**: `render.py --art-firmware FILE` writes `boot_art_data.rs` (`--art` writes the crate's copy, below) from the mockup's masks, with a hash of the badge drawn on a canvas that a host unit test checks
-  the firmware's drawing code against; `render.py --verify SHOT` compares a console=g screendump with the mockup image.
-  Both are checked in together; change the badge by running the generator, not by editing the data.
+  set after the logo's. The firmware's part is one small module, `boot_art.rs`: a `Canvas` over the toolkit's pen (its `fill` takes two corners, the crate's a corner and a size), a call to `shojiart::badge::draw_wordmark`, and `LAST_PLACEMENT`, the badge's x, top, width and height as last drawn, for later art to avoid. The crate's `data-section` feature puts the run-length data in the data chunk. The palette entries come from the crate's `PALETTE` when the console loads its colour map. The stock-comparison build has none of it.
+- **Generated**: `render.py --art` writes the crate's `badge_data.rs` from the mockup's masks, with a hash of the badge drawn on a canvas that the crate's host test checks its drawing code against; `render.py --verify SHOT` compares a console=g screendump with the mockup image.
+  Change the badge by running the generator, not by editing the data. The firmware's own test checks only that its pen draws what the crate draws on a memory canvas.
 - **Serial**: the text menu prints `SHOJI powered` above "System Maintenance Menu", behind the same feature.
 - **Differences from the mockup**: the mockup shears with an image transform and the PROM shifts each row, so about 4 percent of the badge's area
   differs at the edges (632 pixels of the badge's 199 by 95 pixel box in the first screendump). The badge is a pure addition: no pixel the stock menu draws moves.
@@ -180,17 +179,40 @@ Decided by owner; recorded in [D-0027](../decisions/D-0027-boot-badge-variant-7.
 - **Real logos.** Badge 7 shows the classic SGI tube cube on the big-endian firmware and an era-correct Windows NT logo (the NT 4.0-era flag) on the little-endian firmware.
 - **Glint.** Both marks get a procedural chrome glint (palette cycling or a procedural sweep), drawn by code, not stored frames. It animates only while the PROM already waits, the unpack and the autoboot countdown, and adds no boot delay.
 
-Not done: the logo artwork, the glint, the placement of each mark on the badge, and the ship build's screendump reference. Trademark use of either logo is not cleared here.
+Done since: the two marks and their placement ([the logos](#the-logos)). Not done: the glint and the ship builds' screendump references. Trademark use of either logo is not cleared here.
 
 ## The shared art crate
 
-`crates/promart` is the art every PROM draws from, `no_std` and edition 2024, with `std` only under test or its `host` feature.
+`crates/shojiart` is the art every PROM draws from, `no_std` and edition 2024, with `std` only under test or its `host` feature.
 
 - **Canvas**: a `Canvas` trait with `size`, `colour(idx)`, `fill(x, y, w, h)` (y up, as the PROM's pen) and `set_palette`: the O2 GBE console's 8-bit indexed model. Newport and the IP27 and IP35 consoles get a back end in `cells.rs` later.
 - **Raster helpers** (`raster.rs`): a convex polygon, a thick line, a banded tube and an ellipse, all as one-pixel-high fills.
-- **Badge** (`badge.rs`): `draw_wordmark` is badge 7's chrome capitals, swoosh and tag, moved from the firmware with the same masks and per-row shear; `render.py --art` generates `badge_data.rs`.
-- **Host**: `MemCanvas` hashes its pixels and writes PPM and PNG; its test checks the wordmark against the hash the generator records, and `cargo run -p promart --features host --example wordmark OUT.png` draws it.
-- **Stubs**: `cube.rs`, `flag.rs`, `glint.rs` and `cells.rs` are empty until their own changes. The firmware keeps its own copy of the badge until the GBE console draws through the crate.
+- **Badge** (`badge.rs`): `draw_wordmark` is badge 7's chrome capitals, swoosh and tag, with the masks and per-row shear the O2 firmware used before it moved here; `render.py --art` generates `badge_data.rs`.
+- **Host**: `MemCanvas` hashes its pixels and writes PPM and PNG; its test checks the wordmark against the hash the generator records, and `cargo run -p shojiart --features host --example wordmark OUT.png` draws it.
+- **Marks**: `cube.rs` and `flag.rs` ([the logos](#the-logos)). **Stubs**: `glint.rs` and `cells.rs` are empty until their own changes.
+
+## The logos
+
+Each mark is one module of `crates/shojiart` with the same four items: `WIDTH`, `HEIGHT` (79, the badge's rows), `PALETTE` and `draw`. They are drawn from fills only, with the
+crate's raster helpers: no bitmap is stored, and the data is a palette and a few corner coordinates. The drawings follow the marks' public appearance (the Library had no
+holding of either logo that could be searched when this was written); nothing was taken from vendor source.
+
+- **Cube** (`cube.rs`, 77 by 79): the tube cube as a wire cube in three-quarter view. Twelve edges, each a `tube` of four bands (dark to highlight, lit from the upper left, always
+  drawn from the lower or left end so the highlight stays up and left) over a one-pixel dark outline `line`. The three edges hidden behind the cube are thinner and two-banded, which
+  keeps it from reading as a flat drawing. Palette 15 to 19: outline 15, bands 16 to 19.
+- **Flag** (`flag.rs`, 87 by 79): four panes, red and green on top, blue and yellow below, 40 by 29 each with a 4 pixel cross between them. Each pane is ten 4-pixel strips whose
+  top and bottom edges follow one wave across the whole flag (7 pixels each way, a sine from two parabolas, integer arithmetic), each a `polygon`; a strip that rises to the right
+  takes the light shade, one that falls the dark, a flat one the base. A shadow of the same strips, 3 pixels right and down, goes first. Palette 59 to 70: dark, base, light for each
+  pane; 71 the shadow.
+- **Layout, one per mark.** The mark's left edge is the lockup's left edge, the menu's left margin (x = 150 at 1,280 by 1,024); its top is the wordmark's top, so both span the same
+  79 rows. The wordmark moves right by the mark's width and a gap of 12 pixels (`badge::GAP`). The lockup is 272 pixels wide with the cube and 282 with the flag, against the badge's 183, and
+  the same 79 high. The mark does not overlap the wordmark (a test checks the pixels). Where the lockup does not fit the screen (the same 8-pixel margin as before) neither is drawn.
+- **Badge box.** `ART_BOX` in `render.py`, the one rectangle a screendump may differ from stock in, is now the lockup with 10 pixels round it: 140, 858 to 440, 958.
+- **Byte order.** `firmware/src/boot_art.rs` takes `mark` from `cfg(target_endian)`: the cube big-endian, the flag little-endian. `build.sh`'s ship variant adds `boot-art` for both
+  firmwares; proof stays the stock-comparison build with no art. The mark's palette is installed with the colour map in `gfx_terminal.rs`.
+- **Host**: `cargo run -p shojiart --features host --example logos OUT.png` draws both lockups on the menu's background. Each mark has a pinned canvas hash, a check that no fill leaves
+  the canvas and that every colour is one of the console's free entries, and the overlap and small-screen tests.
+- **Where the glint attaches** is not decided: `LAST_PLACEMENT` now holds the whole lockup's box.
 
 ## Option B: lattice
 
@@ -288,4 +310,4 @@ The build switch is named `boot-art`; the name is the owner's to change.
 
 From the repository root. It reads the two captures under `docs/notebooks/prom/`, needs the DejaVu fonts at
 `/usr/share/fonts/truetype/dejavu/`, and writes the eight images (and `stats.json`, the counts quoted above) and, under `OUTDIR/badges/`, the badge variants' menu images, 4x crops, overview sheet and their own `stats.json`.
-`render.py --art [FILE]` writes the badge's data for `crates/promart` (`--art-firmware FILE`, the O2 firmware's copy) and `render.py --verify SCREENDUMP` checks a PROM screendump against the mockup.
+`render.py --art [FILE]` writes the badge's data for `crates/shojiart` and `render.py --verify SCREENDUMP` checks a PROM screendump against the mockup.
