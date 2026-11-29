@@ -280,6 +280,12 @@ class Machine:
             return
         w = struct.unpack(">I", bytes(self.mu.mem_read(pc & 0x1FFFFFFF, 4)))[0]
         op = w >> 26
+        if op == 0 and w & 0x3F == 8:                       # jr whose delay slot moves CP0 register 7: Unicorn raises in a slot, so the move is done here and the jump taken
+            w2 = struct.unpack(">I", bytes(self.mu.mem_read((pc + 4) & 0x1FFFFFFF, 4)))[0]
+            if w2 >> 26 == 0x10 and (w2 >> 21) & 31 in (0, 1, 4, 5) and (w2 >> 11) & 31 == 7:
+                self.insns += 1
+                self._cop0(w2, pc + 4, self.r((w >> 21) & 31))
+                return
         if op in LIKELY or op == 1 and ((w >> 16) & 31) in (2, 3, 0x12, 0x13):
             self.nullify = not self._taken(w)
         if op in ACCESS:
@@ -405,10 +411,10 @@ class Machine:
                 self.log("W", ea, name, after.hex())
             self.model.write(ea & ~7, after)
 
-    def _cop0(self, w, pc):
+    def _cop0(self, w, pc, to=None):
         rs, rt, rd, sel = (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31, w & 7
         key = (rd, sel)
-        skip = sel and rs in (0, 1, 4, 5)                  # Unicorn raises on a nonzero select: the move is done here and stepped over
+        skip = (sel or rd == 7) and rs in (0, 1, 4, 5)     # Unicorn raises on a nonzero select and on register 7: the move is done here and stepped over
         if rs in (0, 1):                                   # mfc0, dmfc0
             v = self.model.cp0_read(key)
             v = sext(v, 32) & M64 if rs == 0 else v & M64
@@ -436,7 +442,7 @@ class Machine:
         elif rs >= 16:
             raise HarnessError("CP0 operation %#x (tlb) is not modelled" % (w & 0x3F))
         if skip:
-            self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4)   # no PROM puts one in a delay slot
+            self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4 if to is None else to)   # `to`: the jump a delay-slot move was done for
 
     # -- running
 

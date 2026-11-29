@@ -38,7 +38,8 @@ def check(crates):
 
 def update(crate, repo, commit):
     pin = read_pin(crate)
-    out = ["# Copied unchanged from crime, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.",
+    slug = pin["repo"].removesuffix(".git").split("/", 3)[-1]
+    out = [f"# Copied unchanged from {slug}, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.",
            f"repo {pin['repo']}", f"commit {commit}"]
     for name in sorted(pin["files"]):
         data = subprocess.run(["git", "-C", repo, "show", f"{commit}:{SRC}/{name}"], check=True, capture_output=True).stdout

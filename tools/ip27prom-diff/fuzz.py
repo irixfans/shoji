@@ -54,9 +54,9 @@ def draw(rng, kind, ptrs):
 
 
 def fuzz(name, function, count, args, callees, ram=None, init=None, regs=None, ret_bits=64, out=(), ptrs=(), dev=None,
-         budget=300000, patch=None, noise=True, note=""):
+         budget=300000, patch=None, noise=True, note="", fout=(), cp0=None):
     """`count` scenarios of `function`. `args(rng)` gives the argument tuple; `callees` maps a flash offset to
-    (argument count, kind[, pointers]) or "printf"; `noise=False` leaves the stack zero (a routine that reads a stack word nobody wrote then reads 0 on both sides); `init(rng, args)` lists (address, bytes) writes; `dev(rng, args)` maps device addresses to values."""
+    (argument count, kind[, pointers]) or "printf"; `noise=False` leaves the stack zero (a routine that reads a stack word nobody wrote then reads 0 on both sides); `init(rng, args)` lists (address, bytes) writes; `dev(rng, args)` maps device addresses to values; `regs` may be a function(rng, args); `cp0(rng, args)` scripts CP0 reads; `fout` lists FP registers to compare."""
     for i in range(count):
         seed = random.Random("%s/%d" % (name, i)).getrandbits(32)
         rng = random.Random(seed)
@@ -83,11 +83,11 @@ def fuzz(name, function, count, args, callees, ram=None, init=None, regs=None, r
         if init:
             writes += init(rng, a)
         windows = (ram if ram is not None else FZ_WIN) + NODE_WIN
-        r = dict(regs or {})
+        r = dict(regs(rng, a) if callable(regs) else regs or {})
         r.setdefault("gp", GP)
         add(Scenario("%s.fuzz%d" % (name, i), function, args=a, ram=windows, init=writes, regs=r,
                      dev=dev(rng, a) if dev else {}, dev_default=lambda m, a, w, s=seed: mix(s, a, w), stubs=stubs,
-                     ret_bits=ret_bits, out=list(out), budget=budget, patch=patch(rng, a) if patch else [], note=note))
+                     ret_bits=ret_bits, out=list(out), budget=budget, patch=patch(rng, a) if patch else [], note=note, fout=tuple(fout), cp0=cp0(rng, a) if cp0 else {}))
 
 
 def rand_bytes(rng, n):

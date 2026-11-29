@@ -13,7 +13,8 @@ The answer file and `txtsetup.oem` are per machine:
 
 | Machine | Directory | OEM disk | Display | Keyboard |
 |---|---|---|---|---|
-| Origin 200, Origin 2000 | `ip27/setup` | `origint.dll` (HAL) | QEMU's VGA card, stock `vga.sys` | `ioc3kbd.sys` as `i8042prt.sys` |
+| Origin 200 | `ip27/setup` | `origint.dll` (HAL), `rad4.sys` | `rad4.sys` as `jazzg364.sys` for the loader, and the OEM display entry `rad4.sys` with the CD's `framebuf.dll` as `rad4.dll` for the installed system | `ioc3kbd.sys` as `i8042prt.sys` |
+| Origin 2000 | `ip27/setup-vga` | `origint.dll` (HAL) | QEMU's VGA card, stock `vga.sys` | the same |
 | Origin 2000, two nodes | `ip27/setup-mp` | the same HAL under the computer id `SGI_IP27_MP` | the same | the same |
 | O2 | `ip32/setup` | `windo2.dll`; stock `aic78xx.sys` asked for by name | `crime.sys` as `jazzg364.sys` (with the CD's `framebuf.dll`, which draws into the shadow `crime.sys` maps for it) | `macekbd.sys` as `i8042prt.sys` |
 | Indy | `ip22/setup` | `windy.dll`, `wd33c93.sys` | `newport.sys` as `jazzg364.sys` for the loader, and the OEM display entry `newport.sys` with `newport.dll` for the installed system | stock `i8042prt.sys` |

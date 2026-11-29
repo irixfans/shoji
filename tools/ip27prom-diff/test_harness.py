@@ -150,6 +150,11 @@ class EngineTests(unittest.TestCase):
         t = self.run_fn([li(2, 1), JR_RA, NOP, 0x00001012, JR_RA, NOP], entry=0xC, regs={"lo": 0x55})   # mflo v0
         self.assertEqual((t.ret, t.error), (0x55, None))
 
+    def test_cp0_register_7_moves_are_stepped_over(self):
+        w = [JR_RA, MFC0(2, 7)]
+        t = self.run_fn(w, cp0={(7, 0): 0x1234})
+        self.assertEqual((t.events, t.ret, t.error), ([("MF", 7, 0, 0x1234)], 0x1234, None))
+
     def test_a_cp0_write_does_not_touch_the_emulator_status_register(self):
         w = [li(8, 0), MTC0(8, 12)] + hw_base(9) + [LW(9, 2, 0), JR_RA, NOP]
         t = self.run_fn(w, dev={HW: 4})

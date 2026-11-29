@@ -2,12 +2,13 @@
 ip30/hal/src/entry.rs asm 2
 ip30/hal/src/entry.rs volatile 1
 ip30/hal/src/exports.rs address 1
+ip35/hal/src/bootvars.rs address 1
 ip35/hal/src/cache.rs address 2
 ip35/hal/src/dma.rs address 1
 ip35/hal/src/entry.rs asm 2
 ip35/hal/src/entry.rs volatile 1
 ip35/hal/src/exports.rs address 5
-ip35/hal/src/exports.rs volatile 6
+ip35/hal/src/exports.rs volatile 7
 ip35/hal/src/init.rs address 1
 ip35/hal/src/irq.rs address 1
 ip27/hal/src/cache.rs address 2
