@@ -10,8 +10,8 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use wave_mixer::abi::{CapsW, ControlW, Details, LineControls, LineW};
-use wave_mixer::{COMPONENT_DST_SPEAKERS, CONTROL_VOLUME, DETAILS_LEN, LINECONTROLS_LEN};
+use sgiaudio::mixer::abi::{CapsW, ControlW, Details, LineControls, LineW};
+use sgiaudio::mixer::{COMPONENT_DST_SPEAKERS, CONTROL_VOLUME, DETAILS_LEN, LINECONTROLS_LEN};
 
 type Handle = *mut c_void;
 

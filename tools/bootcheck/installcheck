@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""usage: installcheck SYSTEM.hive SOFTWARE.hive FILES.txt SERVICE KERNEL.sys DLL
+
+Reads the SYSTEM and SOFTWARE hives and a listing of system32 and system32\\drivers (mdir -b) out of a disk image and says whether a driver
+install through the Multimedia applet left what the hand-edited audio checks make: the kernel driver's service key with a kernel-driver type, the
+audio DLL named by a `wave`, an `aux` and a `mixer` value of Drivers32 and both files in place. Prints what it found, one line each, and `installcheck: ok` or `FAILED`.
+Run with python3 -I in the toolchain image, which has hivex."""
+import sys
+
+
+def find(h, path):
+    n = h.root()
+    for k in path:
+        n = h.node_get_child(n, k)
+        if n is None:
+            return None
+    return n
+
+
+def values(h, node):
+    return {h.value_key(v): (h.value_type(v)[0], h.value_value(v)[1]) for v in h.node_values(node)}
+
+
+def text(b):
+    return b.decode("utf-16-le", "replace").rstrip("\0")
+
+
+def check(svc, d32, names, service, kernel, dll):
+    """svc: the service key's values ({name: (type, bytes)}) or None; d32: Drivers32 as {name: text}; names: lower-case file names.
+    Returns (report lines, problems)."""
+    out, problems = [], []
+    if svc is None:
+        problems.append(f"no service key {service}")
+    else:
+        dw = lambda n: int.from_bytes(svc[n][1], "little") if n in svc else None
+        t, st = dw("Type"), dw("Start")
+        out.append(f"service {service}: Type {t}, Start {st}, ErrorControl {dw('ErrorControl')}, "
+                   f"ImagePath {text(svc['ImagePath'][1]) if 'ImagePath' in svc else None}")
+        if t != 1:
+            problems.append(f"{service} is not a kernel driver (Type {t})")
+        if st not in (0, 1, 2):
+            problems.append(f"{service} does not start by itself (Start {st})")
+    for kind in ("wave", "aux", "mixer"):
+        # wave, wave1, wave2 ...: the applet takes the first free name of the type beside the stock mmdrv.dll entry
+        found = {k: v for k, v in d32.items() if k.lower().rstrip("0123456789") == kind}
+        out.append(f"Drivers32 {kind} values {found}")
+        if dll.lower() not in (v.lower() for v in found.values()):
+            problems.append(f"no {kind} value names {dll}")
+    for f in (kernel, dll):
+        if f.lower() not in names:
+            problems.append(f"{f} is not in system32 or its drivers directory")
+    out.append(f"files {sorted(n for n in names if n in (kernel.lower(), dll.lower()))}")
+    return out, problems
+
+
+def main(argv):
+    import hivex
+
+    system, software, listing, service, kernel, dll = argv
+    h = hivex.Hivex(system)
+    svc = None
+    for cs in ("ControlSet001", "ControlSet002"):
+        node = find(h, [cs, "Services", service])
+        if node is not None:
+            svc = values(h, node)
+            break
+    h2 = hivex.Hivex(software)
+    d32 = find(h2, ["Microsoft", "Windows NT", "CurrentVersion", "Drivers32"])
+    d32v = {k: text(val[1]) for k, val in values(h2, d32).items()} if d32 else {}
+    names = {l.strip().rsplit("/", 1)[-1].lower() for l in open(listing, errors="replace") if l.strip()}
+    out, problems = check(svc, d32v, names, service, kernel, dll)
+    for l in out + problems:
+        print(f"installcheck: {l}")
+    print(f"installcheck: {'FAILED' if problems else 'ok'}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

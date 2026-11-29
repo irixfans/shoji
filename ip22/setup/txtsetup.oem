@@ -1,11 +1,12 @@
-; OEM set for text-mode Setup on the Indy: the HAL and the WD33C93A SCSI miniport. Setup names both by winnt.sif.
-; The service key keeps its six-character name: a seven-character one stops the Indy with STOP 0x1E.
+; OEM set for text-mode Setup on the Indy: the HAL, the WD33C93A SCSI miniport and the Newport display miniport and DLL. Setup names each by winnt.sif.
+; The SCSI service key keeps its six-character name: a seven-character one stops the Indy with STOP 0x1E.
 [Disks]
 d1 = "SGI Indy support disk", \windy.tag, \
 
 [Defaults]
 scsi = WDHPC3
 computer = SGI_IP22
+display = NEWPORT
 
 [scsi]
 WDHPC3 = "SGI WD33C93A SCSI Controller", wdhpc3
@@ -21,3 +22,15 @@ SGI_IP22 = "SGI Indy (IP22)", SGI_IP22
 
 [Files.computer.SGI_IP22]
 hal = d1, windy.dll
+
+[Display]
+NEWPORT = "SGI Newport (Indy)"
+
+[Files.display.NEWPORT]
+driver = d1, newport.sys, newport
+dll = d1, newport.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.NEWPORT]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "newport"
+value = "Device0", VgaCompatible, REG_DWORD, 0

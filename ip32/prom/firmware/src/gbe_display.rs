@@ -694,7 +694,7 @@ mod target {
     }
 
     /// The display bring-up of `display_init` for a console that is not the display, which the NT ARC layer asks for.
-    #[cfg(feature = "nt-arc")]
+    #[cfg(feature = "arcfw")]
     pub fn bring_up_display() {
         gbe_quiesce();
         select_monitor_timing();

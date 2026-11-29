@@ -47,6 +47,30 @@ pub trait Bus {
     fn delay_us(&mut self, us: u32);
 }
 
+/// The IP35 boot window as a CPU drives it: a word is the low half of a doubleword store at eight times its unit address,
+/// a read is the 16-bit unit at twice it. Values are the CPU's register values.
+pub trait Window {
+    fn store64(&mut self, offset: u32, value: u64);
+    fn load16(&mut self, offset: u32) -> u16;
+    fn delay_us(&mut self, us: u32);
+}
+
+/// A little-endian CPU on the big-endian device: store and read are both byte-reversed (QEMU's reading; the hardware's is
+/// unknown).
+pub struct Little<W>(pub W);
+
+impl<W: Window> Bus for Little<W> {
+    fn write(&mut self, unit_addr: u32, value: u16) {
+        self.0.store64(8 * unit_addr, u64::from(value).swap_bytes());
+    }
+    fn read(&mut self, unit_addr: u32) -> u16 {
+        self.0.load16(2 * unit_addr).swap_bytes()
+    }
+    fn delay_us(&mut self, us: u32) {
+        self.0.delay_us(us);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
     /// Autoselect returned an identifier the driver does not know.

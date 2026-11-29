@@ -19,9 +19,55 @@ def start_qemu(qemu, out, flash, disk, gdb_port=None, extra=()):
     return subprocess.Popen(cmd + list(extra))
 
 
-def press_boot_keys(qmp):
-    """The PROM pauses on the model's failed clock check: Esc, then Boot Selections and Enter."""
-    time.sleep(30); qmp.key("esc"); time.sleep(12); qmp.key("1"); time.sleep(5); qmp.key("ret")
+# sha256 of the raw pixels of a screendump crop (x, y, width, height, hash): the Welcome menu's "Start System" label (drawn only once the menu
+# is up, not on the half-drawn screen nor on the Boot Selections countdown) and the Boot Selections dialog's title
+MENU_CROP = (120, 396, 180, 34, "13075d10a1b1020e76f03ad4c35ea4cd37849fee973cdf77d0eb1a88c1efa254")
+SELECT_CROP = (280, 265, 220, 30, "191fc2bcb95fc2ff3c504a100d74b549cd5483b41bfbd5c870d94eb69cec3ffc")
+
+
+def screen(qmp, out):
+    qmp.cmd("screendump", filename=f"{out}/keys.ppm", format="ppm")
+    time.sleep(0.5)
+    d = open(f"{out}/keys.ppm", "rb").read()
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", d)
+    return int(m[1]), d[m.end():]
+
+
+def shows(qmp, out, crop):
+    import hashlib
+    w, px = screen(qmp, out)
+    x, y, cw, ch, want = crop
+    return hashlib.sha256(b"".join(px[((y + r) * w + x) * 3:((y + r) * w + x + cw) * 3] for r in range(ch))).hexdigest() == want
+
+
+def diag_up(qmp, out):
+    """The PROM's blue diagnostics box is drawn (a pixel inside it, in every report)."""
+    w, px = screen(qmp, out)
+    return px[(250 * w + 700) * 3:(250 * w + 700) * 3 + 3] == b"\x00\x00\xff"
+
+
+def press_boot_keys(qmp, out):
+    """Holds Esc until the Welcome menu is drawn: a short tap can let the PROM autoboot the loader before the menu shows."""
+    ev = lambda k, down: qmp.cmd("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
+    end = time.time() + 300
+    while time.time() < end and not diag_up(qmp, out):
+        time.sleep(1)
+    while time.time() < end:
+        ev("esc", True)
+        hold = time.time() + 5
+        while time.time() < hold and not shows(qmp, out, MENU_CROP):
+            time.sleep(0.5)
+        if shows(qmp, out, MENU_CROP):
+            break
+        ev("esc", False)
+        time.sleep(0.5)
+    ev("esc", False)
+    time.sleep(1)
+    qmp.key("1")
+    hold = time.time() + 60
+    while time.time() < hold and not shows(qmp, out, SELECT_CROP):
+        time.sleep(0.5)
+    qmp.key("ret")
 
 
 def capture_at_kernel(qmp, out, kentry, port, timeout=600):
@@ -35,7 +81,7 @@ def capture_at_kernel(qmp, out, kentry, port, timeout=600):
     end = time.time() + 60
     while time.time() < end and not os.path.exists(f"{out}/armed"):
         time.sleep(0.2)
-    press_boot_keys(qmp)
+    press_boot_keys(qmp, out)
     end = time.time() + timeout
     while time.time() < end and not os.path.exists(f"{out}/hit") and g.poll() is None:
         time.sleep(0.5)
@@ -486,7 +532,7 @@ def boot_to(qmp, out, secs, want_desktop=True):
     """Press the boot keys and take a screendump every 10 s until the desktop is up, or `secs`.
     Returns (reached, last screendump path, desktop share, blue share). The desktop counts when its colour fills a third of the
     screen and the taskbar is drawn."""
-    press_boot_keys(qmp)
+    press_boot_keys(qmp, out)
     end, n, desk, blue, bar = time.time() + secs, 0, 0.0, 0.0, 0.0
     shot = None
     while time.time() < end:

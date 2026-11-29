@@ -1,6 +1,7 @@
 #!/bin/sh
 # Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU[_R5K].
 # usage: run-g.sh SHOJI_DIR FWBIN TAG   pack ours (console=g), capture 1.7M records, diff vs stock, compare screendump
+# FWBIN is the proof build (SHOJI_VARIANT=proof, the default): the stock comparison has no boot art
 # LE=1: as run-d.sh (LIMIT=1900000 when the little-endian trace would reach the 1.7 million cap)
 set -eu
 S=${M5_RUN:?directory holding unpack/ and the stock captures}

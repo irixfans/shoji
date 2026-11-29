@@ -21,6 +21,7 @@ flash, as the chain loader makes it, so the restart hack of the other Origin boa
 ip35prom is the Origin 300 the same way: FLASH.BIN is the 16 MiB boot flash `tools/bootcheck/ip35flash` seeds from SGI's 6.210 payload,
 bound as the node's writable pflash (programs persist across the guest's resets, in a snapshot overlay), and the first serial line, the
 L1's, carries the PROM's menu. The IOC3's port A, the second line, is where the little-endian stage talks; both go to SERIAL.LOG.
+With DEVARC_STAGE_INPUT=1 that second line is a socket too, so a prelude step `stage:TEXT` types TEXT and Enter to the stage.
 DEVARC_MACHINE names another IP35 machine (`fuel,topology=fuel,nodes=1`); DEVARC_NVRAM=DIR adds the nvram0 and nvram0-clock stores
 that `qemu-sgi-machine-init` made in DIR, which the IO9 machines need, and the flash is then bound as a block node.
 
@@ -196,14 +197,22 @@ def drain(conn):
         pass
 
 
-def prelude(conn, log, steps, mon):
+def prelude(conn, log, steps, mon, stage_path=None):
     """The chain loader's PROM dialogue: wait for console text, type lines."""
+    stage = None
     for step in steps.split(";"):
         kind, _, arg = step.partition(":")
         if kind == "sleep":
             time.sleep(float(arg))
         elif kind == "send":
             conn.sendall(arg.encode() + b"\r")
+        elif kind == "stage":
+            if stage is None:
+                import socket
+                stage = socket.socket(socket.AF_UNIX)
+                stage.connect(stage_path)
+                threading.Thread(target=drain, args=(stage,), daemon=True).start()
+            stage.sendall(arg.encode() + b"\r")
         elif kind == "expect":
             text, _, nth = arg.partition("#")  # TEXT#N waits for the Nth occurrence
             end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))
@@ -280,8 +289,11 @@ def main():
         cmd += loader + ["-nodefaults", "-display", "none"]
         send = os.environ.get("DEVARC_SEND")  # "SECONDS:TEXT" typed on the console
         if board == "ip35prom":
-            cmd += ["-chardev", f"socket,id=l1,path={d}/ser,server=on,wait=off,logfile={log},logappend=on",
-                    "-chardev", f"file,id=u,path={log},append=on", "-serial", "chardev:l1"]
+            cmd += ["-chardev", f"socket,id=l1,path={d}/ser,server=on,wait=off,logfile={log},logappend=on", "-serial", "chardev:l1"]
+            if os.environ.get("DEVARC_STAGE_INPUT"):
+                cmd += ["-chardev", f"socket,id=u,path={d}/ser2,server=on,wait=off,logfile={log},logappend=on"]
+            else:
+                cmd += ["-chardev", f"file,id=u,path={log},append=on"]
         elif send or board == "ip27prom":
             cmd += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
         else:
@@ -307,7 +319,7 @@ def main():
                 c.connect(f"{d}/ser")
                 # the PROM's L1 console stalls while a connected client does not read (the log has the text)
                 threading.Thread(target=drain, args=(c,), daemon=True).start()
-                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon)
+                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2")
             if send:
                 import socket
                 delay, text = send.split(":", 1)

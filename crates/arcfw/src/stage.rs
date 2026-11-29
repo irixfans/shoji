@@ -593,6 +593,11 @@ impl Stage {
         true
     }
 
+    /// Whether `OSMODE` asks for IRIX at the next restart (`setenv osmode irix`); `nt` or anything else stays on NT.
+    pub fn wants_irix(&self) -> bool {
+        self.env.get(b"OSMODE").is_some_and(|v| v.eq_ignore_ascii_case(b"irix"))
+    }
+
     /// With no NT system to boot, start NT's Setup loader from the CD when one holds `\mips\setupldr`, as
     /// the firmware's "run a program" menu would. The system partition defaults to the first hard disk's first
     /// partition, where `arcinst` puts it, and is kept in the store as `arcinst` would, since Setup reads it from there;

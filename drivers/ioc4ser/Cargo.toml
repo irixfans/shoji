@@ -1,0 +1,15 @@
+[package]
+name = "ioc4ser"
+version = "0.0.0"
+edition = "2021"
+description = "ioc4ser.sys: serial port driver for the IOC4's UART 1 (COM1), in place of serial.sys, which cannot address the IOC4's byte lanes"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ioc4 = { path = "../../crates/ioc4" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }
+serialport = { path = "../serialport" }

@@ -151,8 +151,8 @@ pub fn start_system(wait: u32, message: u32, notice: *const u8) -> u32 {
             break 'start 0;
         }
         set_center_mode_off();
-        #[cfg(feature = "nt-arc")]
-        crate::nt_arc::start();
+        #[cfg(feature = "arcfw")]
+        crate::arcfw::start();
         let mut candidate = boot_start_system_fn_047570(1);
         let mut table = new_strtab();
         while !candidate.is_null() {

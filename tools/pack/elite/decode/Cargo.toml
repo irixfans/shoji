@@ -1,0 +1,22 @@
+[package]
+name = "elitedec"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Inverse of the MIPS field-split transform and the LZMA decoder, built for the O2's big-endian target to size and cost the prototype"
+
+# Not a member of the O2 workspace: ../build.sh builds it alone, so the prototype changes nothing there.
+[workspace]
+
+[[bin]]
+name = "elitedec"
+path = "src/main.rs"
+test = false
+
+[profile.firmware]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

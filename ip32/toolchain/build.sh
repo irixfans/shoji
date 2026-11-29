@@ -4,10 +4,17 @@
 # and writes CRATE.elf and CRATE.bin (raw, from the reset vector) into OUTDIR.
 # FEATURES is a comma-separated cargo feature list. CONTAINER_ENGINE picks podman
 # or a wrapper around it. With SHOJI_NATIVE set (the image, CI) it runs in place.
+# SHOJI_VARIANT=proof (the default) is the build the comparisons run against stock; ship adds the boot art.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 crate=$1 target=$2 out=$3 features=${4:-}
+case ${SHOJI_VARIANT:-proof} in
+  proof) ;;
+  # The big-endian ship build has no art of its own yet, so it stays equal to the proof build.
+  ship) case $crate-$target in firmware-mipsel*) features=${features:+$features,}boot-art ;; esac ;;
+  *) echo "build.sh: SHOJI_VARIANT must be proof or ship" >&2; exit 2 ;;
+esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 if [ -z "${SHOJI_NATIVE:-}" ]; then

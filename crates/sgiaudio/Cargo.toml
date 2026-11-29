@@ -1,0 +1,5 @@
+[package]
+name = "sgiaudio"
+version = "0.0.0"
+edition = "2021"
+description = "The NT 4.0 user-mode audio client for the SGI wave devices: wave out and in, aux and the mixer (wodMessage, widMessage, auxMessage, mxdMessage), host-tested"

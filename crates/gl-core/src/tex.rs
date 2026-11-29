@@ -3,13 +3,47 @@ use alloc::vec::Vec;
 
 use crate::consts::*;
 use crate::gl::{Gl, MAX_TEX};
-use crate::math::floor;
+use crate::math::{abs, floor};
+
+/// `i / 255` and `i * (1/255)` for every byte `i`: the same single-precision results the colour conversions give, without the
+/// divide or the multiply per channel.
+pub(crate) const BYTE_DIV: [f32; 256] = byte_table(false);
+pub(crate) const BYTE_K: [f32; 256] = byte_table(true);
+
+const fn byte_table(times_recip: bool) -> [f32; 256] {
+    let (mut t, mut i) = ([0.0f32; 256], 0);
+    while i < 256 {
+        t[i] = if times_recip { i as f32 * (1.0 / 255.0) } else { i as f32 / 255.0 };
+        i += 1;
+    }
+    t
+}
+
+/// `floor(x)` as an integer, as `floor(x) as i32` gives it for every `x`.
+#[inline(always)]
+pub(crate) fn floor_i(x: f32) -> i32 {
+    if abs(x) < 8_388_608.0 {
+        // SAFETY: |x| is below 2^23, so the truncation fits an i32
+        let t = unsafe { x.to_int_unchecked::<i32>() };
+        if (t as f32) > x {
+            t - 1
+        } else {
+            t
+        }
+    } else {
+        x as i32
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Texture {
     pub used: bool,
     pub w: u32,
     pub h: u32,
+    /// `w` and `h` as floats, and the log2 of `w` (both are powers of two).
+    pub fw: f32,
+    pub fh: f32,
+    pub wlog: u32,
     /// Level 0 only, red in the low byte. Levels above 0 are accepted and dropped: minification is nearest or linear on level 0.
     pub px: Vec<u32>,
     pub min: u32,
@@ -20,7 +54,7 @@ pub(crate) struct Texture {
 
 impl Default for Texture {
     fn default() -> Self {
-        Texture { used: false, w: 0, h: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT }
+        Texture { used: false, w: 0, h: 0, fw: 0.0, fh: 0.0, wlog: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT }
     }
 }
 
@@ -52,40 +86,54 @@ fn row_bytes(w: u32, comps: usize, align: u32) -> usize {
 }
 
 impl Texture {
-    fn wrap(mode: u32, i: i32, n: i32) -> i32 {
-        if mode == REPEAT {
-            i.rem_euclid(n)
-        } else {
-            i.clamp(0, n - 1)
-        }
-    }
-
-    fn at(&self, x: i32, y: i32) -> [f32; 4] {
-        let p = self.px[(Self::wrap(self.wrap_t, y, self.h as i32) as u32 * self.w + Self::wrap(self.wrap_s, x, self.w as i32) as u32) as usize];
-        [(p & 255) as f32, (p >> 8 & 255) as f32, (p >> 16 & 255) as f32, (p >> 24) as f32]
+    /// The texel at (x, y) after wrapping; the sizes are powers of two, so repeat is a mask.
+    #[inline(always)]
+    fn texel(&self, x: i32, y: i32) -> u32 {
+        let (mx, my) = (self.w as i32 - 1, self.h as i32 - 1);
+        let xi = if self.wrap_s == REPEAT { x & mx } else { x.max(0).min(mx) };
+        let yi = if self.wrap_t == REPEAT { y & my } else { y.max(0).min(my) };
+        // SAFETY: both indices are in range by the masks and clamps, and `px` holds `w * h` texels
+        unsafe { *self.px.get_unchecked(((yi as usize) << self.wlog) | xi as usize) }
     }
 
     /// The texture colour at (s, t), each channel 0 to 1. Minification and magnification differ only in the filter.
+    #[inline(always)]
     pub fn sample(&self, s: f32, t: f32, minify: bool) -> [f32; 4] {
         let filter = if minify { self.min } else { self.mag };
-        let (u, v) = (s * self.w as f32, t * self.h as f32);
-        let k = 1.0 / 255.0;
+        let (u, v) = (s * self.fw, t * self.fh);
         if filter == NEAREST || filter == 0x2700 || filter == 0x2702 {
-            let c = self.at(floor(u) as i32, floor(v) as i32);
-            return [c[0] * k, c[1] * k, c[2] * k, c[3] * k];
+            let p = self.texel(floor_i(u), floor_i(v));
+            return [BYTE_K[(p & 255) as usize], BYTE_K[(p >> 8 & 255) as usize], BYTE_K[(p >> 16 & 255) as usize], BYTE_K[(p >> 24) as usize]];
         }
-        let (u, v) = (u - 0.5, v - 0.5);
-        let (x0, y0) = (floor(u), floor(v));
-        let (fx, fy) = (u - x0, v - y0);
-        let (x0, y0) = (x0 as i32, y0 as i32);
-        let (a, b, c, d) = (self.at(x0, y0), self.at(x0 + 1, y0), self.at(x0, y0 + 1), self.at(x0 + 1, y0 + 1));
-        let mut r = [0.0; 4];
-        for i in 0..4 {
-            let top = a[i] + (b[i] - a[i]) * fx;
-            let bot = c[i] + (d[i] - c[i]) * fx;
-            r[i] = (top + (bot - top) * fy) * k;
+        self.bilinear(u - 0.5, v - 0.5)
+    }
+
+    /// The four texels around (u, v), in texel units with the half-texel shift applied, blended by the fractions.
+    #[inline(never)]
+    fn bilinear(&self, u: f32, v: f32) -> [f32; 4] {
+        let k = 1.0 / 255.0;
+        let (x0, y0, fx, fy);
+        if abs(u) < 8_388_608.0 && abs(v) < 8_388_608.0 {
+            (x0, y0) = (floor_i(u), floor_i(v));
+            (fx, fy) = (u - x0 as f32, v - y0 as f32);
+        } else {
+            let (xf, yf) = (floor(u), floor(v));
+            (x0, y0, fx, fy) = (xf as i32, yf as i32, u - xf, v - yf);
         }
-        r
+        // wrap each coordinate once; the four texels are the pairs of them
+        let (mx, my) = (self.w as i32 - 1, self.h as i32 - 1);
+        let wrap = |i: i32, m: i32, mode: u32| if mode == REPEAT { i & m } else { i.max(0).min(m) };
+        let (xa, xb) = (wrap(x0, mx, self.wrap_s) as usize, wrap(x0.wrapping_add(1), mx, self.wrap_s) as usize);
+        let (ya, yb) = ((wrap(y0, my, self.wrap_t) as usize) << self.wlog, (wrap(y0.wrapping_add(1), my, self.wrap_t) as usize) << self.wlog);
+        // SAFETY: the wrapped indices are inside the texture, which holds `w * h` texels
+        let (pa, pb, pc, pd) = unsafe { (*self.px.get_unchecked(ya | xa), *self.px.get_unchecked(ya | xb), *self.px.get_unchecked(yb | xa), *self.px.get_unchecked(yb | xb)) };
+        let ch = |sh: u32| {
+            let (a, b, c, d) = ((pa >> sh & 255) as f32, (pb >> sh & 255) as f32, (pc >> sh & 255) as f32, (pd >> sh & 255) as f32);
+            let top = a + (b - a) * fx;
+            let bot = c + (d - c) * fx;
+            (top + (bot - top) * fy) * k
+        };
+        [ch(0), ch(8), ch(16), ch(24)]
     }
 }
 
@@ -169,6 +217,9 @@ impl Gl {
         t.used = true;
         t.w = w;
         t.h = h;
+        t.fw = w as f32;
+        t.fh = h as f32;
+        t.wlog = w.trailing_zeros();
         t.px = px;
     }
 

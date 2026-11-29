@@ -756,6 +756,9 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
         if let Some(c) = state.console.as_mut() {
             if !state.hal_owns_display {
                 state.hal_owns_display = true;
+                // Stays raised: the caller may be a thread that another can preempt, and its
+                // stores to REX3 would land on the console (the bug check ends the machine).
+                KeSwapIrql(IRQL_HIGH);
                 if !state.reset_display.is_null() {
                     let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
                     let (cols, rows) = c.size();

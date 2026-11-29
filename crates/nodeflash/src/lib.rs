@@ -13,4 +13,4 @@ pub mod model;
 #[cfg(test)]
 mod mips;
 
-pub use driver::{Bus, Error, Part, Unit, IP27_NODE, IP35_POSITION};
+pub use driver::{Bus, Error, Little, Part, Unit, Window, IP27_NODE, IP35_POSITION};

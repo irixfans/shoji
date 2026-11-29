@@ -1,0 +1,90 @@
+name = "o2-stop"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) as o2-gdi-scene-8 (crime.sys at 1280 x 1024 x 8, our display driver crime.dll), plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windo2 HAL takes the display back from crime.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved forty seconds later."""
+run = "tools/bootcheck/boot o2-stop"
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the desktop as stopdesk.exe leaves it: the white bar above the taskbar, and the pointer parked at (200, 700)
+[[screen]]
+shot = "before"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+[[screen]]
+shot = "before"
+crop = [180, 680, 60, 60]
+sha256 = "4389553e790b5a3a549d339fa9e53382984ff8986ce5e8f4e0458f793b546807"
+
+# the STOP screen is the HAL's 1024 x 768 text mode (reset_hw puts the firmware's mode back), so the desktop's 1280 x 1024 places that lie
+# off it are not checked. The text: the status line and the four lines under it, then the recovery paragraph. The status lines come
+# from the kernel, as on the Indy.
+[[screen]]
+shot = "stop"
+crop = [0, 0, 540, 66]
+sha256 = "7f8151ce241ee7b029da0a73ebda4a161cf9f79313caa69c7cb5c910a4b6bb64"
+
+[[screen]]
+shot = "stop"
+crop = [0, 66, 540, 54]
+sha256 = "e410ef9cdd3b5dd029d7e0b3d5b32964810834653b06130856b4fa21dda233b9"
+
+# everything else is plain blue (each hash is that of a uniform crop of its size): right of the text and under it, where the pointer
+# was (the desktop's pixels are in the tile pool, which the firmware mode does not scan), the Welcome box and the middle of the screen
+[[screen]]
+shot = "stop"
+crop = [540, 0, 484, 120]
+sha256 = "709fa38890eb52d05cd6888d18c8645d5e6fac280e56a51b39431ff7bfafa30d"
+
+[[screen]]
+shot = "stop"
+crop = [0, 120, 1024, 648]
+sha256 = "d82d481571cb80cf327ca5a4fdf934daf86bdd57fd01af4e2552ce059d626d16"
+
+[[screen]]
+shot = "stop"
+crop = [180, 680, 60, 60]
+sha256 = "ba5a228bdeb9d5c12a092dd608ec85c2bea42db8d866793996c3d5e75d099527"
+
+[[screen]]
+shot = "stop"
+crop = [395, 358, 490, 280]
+sha256 = "0a90d2828854cdbd08e4adcee0772c0418d187949227fd1b970028a2648ceb6c"
+
+[[screen]]
+shot = "stop"
+crop = [300, 300, 700, 300]
+sha256 = "eb30270593ff2d456bade99b50107fe6afe4fe7308fb44879d1be6256bdc3489"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# the kernel's bug check, on the serial line as well as the screen
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'

@@ -1,0 +1,14 @@
+[package]
+name = "hal2-dll"
+version = "0.0.0"
+edition = "2021"
+description = "hal2.dll: the user-mode audio client for the Indy's HAL2 audio chip, in place of mmdrv.dll and sgimix.dll (wave out and in, aux, mixer)"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+audioglue = { path = "../audioglue" }
+
+[features]
+trace = ["audioglue/trace"]

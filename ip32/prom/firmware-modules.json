@@ -7065,7 +7065,7 @@
   {
    "id": "ip32-alt-copy",
    "title": "Second copy of the platform file (IP32.c)",
-   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it and nothing refers to its flash table; its strings carry IP32.c where the live copy says IP32k.c. Dead code.",
+   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it and nothing refers to its flash table; its strings carry IP32.c where the live copy says IP32k.c. Rebuilt, but not in the image: the `fixture` build keeps the routines and tests/record/ip32_alt_copy_compare.py checks them against SGI's under Unicorn. No boot trace covers it.",
    "ranges": [
     [
      "0x81022c40",
@@ -7309,7 +7309,10 @@
    ],
    "devices": [],
    "slice": "3",
-   "spec": "specs/spec-fw-ip32-alt-copy.md"
+   "spec": "specs/spec-fw-ip32-alt-copy.md",
+   "in_image": false,
+   "verified": "unicorn",
+   "compare": "firmware/tests/record/ip32_alt_copy_compare.py"
   },
   {
    "id": "timeout-timer",
@@ -11520,7 +11523,7 @@
   "count net-stack (slice later): 34 functions, 5 executed, 328 executed bytes",
   "count loader-reloc (slice later): 13 functions, 0 executed, 0 executed bytes",
   "count scsi-glue (slice later): 7 functions, 0 executed, 0 executed bytes",
-  "count ip32-alt-copy (slice none): 30 functions, 0 executed, 0 executed bytes",
+  "count ip32-alt-copy (slice 3): 30 functions, 0 executed, 0 executed bytes",
   "count timeout-timer (slice 1): 3 functions, 2 executed, 48 executed bytes",
   "count flash-segment-find (slice 1): 5 functions, 5 executed, 644 executed bytes",
   "count password (slice later): 8 functions, 0 executed, 0 executed bytes",
@@ -11553,6 +11556,6 @@
   "count libc-setjmp (slice 1): 2 functions, 1 executed, 60 executed bytes",
   "count libc-errno-strings (slice later): 3 functions, 0 executed, 0 executed bytes",
   "count boot-device-select (slice later): 2 functions, 0 executed, 0 executed bytes",
-  "spec: the behaviour specification of a rebuilt module, a file of docs/research/specs/; null for modules not rebuilt yet. Several modules share one file."
+  "spec: the behaviour specification of a module, a file of docs/research/specs/; null where the module has no file of its own yet. Every module is rebuilt (slice 1, 2 or 3). in_image false marks one that is not in the image: its routines exist only in the `fixture` build, and verified names how it is checked, `unicorn` for a comparison of scripted scenarios under Unicorn at the `compare` script, in place of the boot trace every other module is held to. Several modules share one spec file."
  ]
 }

@@ -2,7 +2,8 @@ use super::*;
 use crate::bootblock::{ip35_stub_words, stub_words, Ip35Stub, StubParams};
 use crate::image::{self, stock_sector};
 use crate::mips::{Cpu64, Machine, Stop};
-use crate::model::Model;
+use crate::driver::{Little, Window};
+use crate::model::{LeCpuWindow, Model};
 
 const P: StubParams = StubParams { saved_phys: 0x6_0000, magic: 0x4e54_4152, entry_off: 4 };
 
@@ -548,15 +549,28 @@ fn boots(mem: &[u8], installed: &[u8], nt: &[u8], blob: &[u8]) -> Boots {
     Boots::Neither
 }
 
+/// How a CPU reaches the part: straight (the big-endian shim) or through a little-endian CPU's view of the window.
+type Switch = fn(&mut Model) -> Result<()>;
+
+fn switch_big(m: &mut Model) -> Result<()> {
+    switch_to_irix(m, &IP35, &stub35())
+}
+
+fn switch_little(m: &mut Model) -> Result<()> {
+    let mut w = Little(LeCpuWindow::new(m));
+    let r = switch_to_irix(&mut w, &IP35, &stub35());
+    assert_eq!(w.0.refused, 0, "a store the device would refuse");
+    r
+}
+
 /// Power fails at cycles of the switch back and returns: NT boots for a cut before the erase, and neither OS boots for a cut
 /// inside the erase window (D-0032's accepted exposure). The cuts are `cuts`' edges and one in 509.
-#[test]
-fn power_loss_over_the_switch_to_irix_leaves_one_os_except_inside_the_erase_window() {
+fn sweep_switch(switch: Switch) {
     let (start, installed, nt) = nt_side();
     let blob = blob35();
     let n = start.cycles.len();
     let mut probe = start.clone();
-    switch_to_irix(&mut probe, &IP35, &stub35()).unwrap();
+    switch(&mut probe).unwrap();
     let total = probe.cycles.len();
     let (first, last) = probe.erase_window_from(n).unwrap();
     assert_eq!(boots(&probe.mem, &installed, &nt, &blob), Boots::Irix);
@@ -564,7 +578,7 @@ fn power_loss_over_the_switch_to_irix_leaves_one_os_except_inside_the_erase_wind
     for cut in cuts(n, total, first, last) {
         let mut m = start.clone();
         m.power_loss_after = Some(cut);
-        let r = switch_to_irix(&mut m, &IP35, &stub35());
+        let r = switch(&mut m);
         assert!(r.is_err(), "cut {cut} was not noticed");
         m.power_on();
         let b = boots(&m.mem, &installed, &nt, &blob);
@@ -583,13 +597,47 @@ fn power_loss_over_the_switch_to_irix_leaves_one_os_except_inside_the_erase_wind
         if b != Boots::Neither {
             m.cycles.clear();
             if b == Boots::Nt {
-                switch_to_irix(&mut m, &IP35, &stub35()).unwrap();
+                switch(&mut m).unwrap();
             }
             assert_eq!(boots(&m.mem, &installed, &nt, &blob), Boots::Irix, "cut {cut}");
         }
     }
     // the part is bootable before the erase starts and again after the last program cycle, and nowhere between
     assert!(nt_cuts >= 5 && neither_cuts > 100, "{nt_cuts} {neither_cuts}");
+}
+
+#[test]
+fn power_loss_over_the_switch_to_irix_leaves_one_os_except_inside_the_erase_window() {
+    sweep_switch(switch_big);
+}
+
+/// The same sweep for the write path the little-endian stage uses: every cycle goes through the byte-reversing window.
+#[test]
+fn power_loss_over_the_switch_to_irix_from_the_little_endian_side_has_the_same_window() {
+    sweep_switch(switch_little);
+}
+
+/// Both CPUs leave the part in the same state, cycle for cycle, so the sweep above is of one write sequence.
+#[test]
+fn the_little_endian_window_issues_the_same_cycles_as_the_big_endian_bus() {
+    let (start, ..) = nt_side();
+    let (mut a, mut b) = (start.clone(), start);
+    switch_big(&mut a).unwrap();
+    switch_little(&mut b).unwrap();
+    assert_eq!(a.cycles, b.cycles);
+    assert_eq!(a.mem, b.mem);
+}
+
+/// A store that skipped the byte reversal would carry the word in the top of the doubleword: the device refuses it.
+#[test]
+fn an_unswapped_store_through_the_little_endian_window_is_refused_without_a_cycle() {
+    let mut m = Model::blank(IP35.part);
+    let mut w = LeCpuWindow::new(&mut m);
+    w.store64(0, 0xf0);
+    assert_eq!(w.refused, 1);
+    w.store64(0, u64::from(0xf0u16).swap_bytes());
+    let refused = w.refused;
+    assert_eq!((refused, m.cycles.len()), (1, 1));
 }
 
 /// The window is the erase plus the sector's programming, and nothing else is written in it.

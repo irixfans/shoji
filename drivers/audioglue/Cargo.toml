@@ -1,0 +1,15 @@
+[package]
+name = "audioglue"
+version = "0.0.0"
+edition = "2021"
+description = "The Win32 half of the per-chip audio DLLs (maceaud.dll, hal2.dll, rad1.dll): sgiaudio's Sys over kernel32, the completion thread, DriverProc and the service the Add button needs"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+sgiaudio = { path = "../../crates/sgiaudio" }
+
+[features]
+# writes every message and its result to D:\sgiaudio.log, for finding out what winmm asks of the DLL
+trace = []

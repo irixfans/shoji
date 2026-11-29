@@ -26,33 +26,36 @@ fn dist(p: &[f32; 4], i: usize) -> f32 {
     }
 }
 
-/// A polygon cut to the view volume, at most 3 + 6 vertices.
-fn clip_poly(poly: &[Vtx], out: &mut [Vtx; 12]) -> usize {
-    let mut a = [Vtx::default(); 12];
-    let mut n = poly.len();
-    a[..n].copy_from_slice(poly);
-    for plane in 0..6 {
-        let mut b = [Vtx::default(); 12];
-        let mut m = 0;
-        for i in 0..n {
-            let (p, q) = (&a[i], &a[(i + 1) % n]);
-            let (dp, dq) = (dist(&p.p, plane), dist(&q.p, plane));
-            if dp >= 0.0 {
-                b[m] = *p;
-                m += 1;
-            }
-            if (dp >= 0.0) != (dq >= 0.0) {
-                b[m] = lerp(p, q, dp / (dp - dq));
-                m += 1;
-            }
+/// The polygon `src[..n]` cut to one plane of the view volume, into `dst`.
+fn cut(src: &[Vtx; 12], n: usize, dst: &mut [Vtx; 12], plane: usize) -> usize {
+    let mut m = 0;
+    for i in 0..n {
+        let (p, q) = (&src[i], &src[(i + 1) % n]);
+        let (dp, dq) = (dist(&p.p, plane), dist(&q.p, plane));
+        if dp >= 0.0 {
+            dst[m] = *p;
+            m += 1;
         }
-        a = b;
-        n = m;
-        if n == 0 {
-            break;
+        if (dp >= 0.0) != (dq >= 0.0) {
+            dst[m] = lerp(p, q, dp / (dp - dq));
+            m += 1;
         }
     }
-    out[..n].copy_from_slice(&a[..n]);
+    m
+}
+
+/// A polygon cut to the view volume, at most 3 + 6 vertices.
+fn clip_poly(poly: &[Vtx], out: &mut [Vtx; 12]) -> usize {
+    let mut other = [Vtx::default(); 12];
+    let mut n = poly.len();
+    out[..n].copy_from_slice(poly);
+    for plane in 0..6 {
+        // the result of the planes so far is in `out` after an even number of them and in `other` after an odd one
+        n = if plane % 2 == 0 { cut(out, n, &mut other, plane) } else { cut(&other, n, out, plane) };
+        if n == 0 {
+            return 0;
+        }
+    }
     n
 }
 
@@ -85,15 +88,19 @@ impl Gl {
         self.stats.vertices += 1;
     }
 
-    fn transform(&self, obj: [f32; 4]) -> Vtx {
+    fn transform(&mut self, obj: [f32; 4]) -> Vtx {
         let eye = xform(&self.mv, obj);
+        if self.lighting && !self.nm_ok {
+            self.nm = math::normal_matrix(&self.mv);
+            self.nm_ok = true;
+        }
         let c = if self.lighting { self.light_vertex([eye[0], eye[1], eye[2]]) } else { self.cur_color };
         Vtx { p: xform(&self.proj, eye), c, t: self.cur_tc }
     }
 
     /// The lit colour of a vertex at eye position `pe` with the current normal (OpenGL 1.1 section 2.13.1).
     fn light_vertex(&self, pe: [f32; 3]) -> [f32; 4] {
-        let nm = math::normal_matrix(&self.mv);
+        let nm = self.nm;
         let n = self.cur_normal;
         let mut ne = [
             nm[0] * n[0] + nm[3] * n[1] + nm[6] * n[2],
@@ -124,20 +131,20 @@ impl Gl {
         }
         let shin = (m.shininess + 0.5) as u32;
         for l in self.lights.iter().take(MAX_LIGHTS_N).filter(|l| l.on) {
-            let (dir, att) = if l.pos[3] == 0.0 {
-                (normalize3([l.pos[0], l.pos[1], l.pos[2]]), 1.0)
+            let (dir, att, half) = if l.pos[3] == 0.0 {
+                (l.dir, 1.0, Some(l.half))
             } else {
                 let d = [l.pos[0] / l.pos[3] - pe[0], l.pos[1] / l.pos[3] - pe[1], l.pos[2] / l.pos[3] - pe[2]];
                 let dd = dot3(d, d);
                 let k = l.att[0] + l.att[1] * math::sqrt(dd) + l.att[2] * dd;
-                (normalize3(d), if k == 0.0 { 1.0 } else { 1.0 / k })
+                (normalize3(d), if k == 0.0 { 1.0 } else { 1.0 / k }, None)
             };
             let ndl = dot3(ne, dir);
             let mut spec = 0.0;
             let mut diff = 0.0;
             if ndl > 0.0 {
                 diff = ndl;
-                let h = normalize3([dir[0], dir[1], dir[2] + 1.0]);
+                let h = half.unwrap_or_else(|| normalize3([dir[0], dir[1], dir[2] + 1.0]));
                 let ndh = dot3(ne, h);
                 if ndh > 0.0 {
                     spec = math::powi(ndh, shin);
@@ -203,20 +210,22 @@ impl Gl {
 
     /// `flat_c` is the colour a flat-shaded triangle takes: its provoking vertex's.
     fn tri(&mut self, a: &Vtx, b: &Vtx, c: &Vtx, flat_c: [f32; 4]) {
+        if [a, b, c].iter().all(|v| (0..6).all(|i| dist(&v.p, i) >= 0.0)) {
+            let (wa, wb, wc) = (self.to_window(a), self.to_window(b), self.to_window(c));
+            return self.draw_tri(&wa, &wb, &wc, flat_c);
+        }
         let mut out = [Vtx::default(); 12];
-        let inside = [a, b, c].iter().all(|v| (0..6).all(|i| dist(&v.p, i) >= 0.0));
-        let n = if inside {
-            out[..3].copy_from_slice(&[*a, *b, *c]);
-            3
-        } else {
-            clip_poly(&[*a, *b, *c], &mut out)
-        };
+        let n = clip_poly(&[*a, *b, *c], &mut out);
         if n < 3 {
             return;
         }
-        let w: [Win; 12] = core::array::from_fn(|i| if i < n { self.to_window(&out[i]) } else { Win::default() });
-        for i in 2..n {
-            self.draw_tri(&w[0], &w[i - 1], &w[i], flat_c);
+        // a fan from the first vertex
+        let w0 = self.to_window(&out[0]);
+        let mut prev = self.to_window(&out[1]);
+        for v in &out[2..n] {
+            let cur = self.to_window(v);
+            self.draw_tri(&w0, &prev, &cur, flat_c);
+            prev = cur;
         }
     }
 

@@ -27,9 +27,9 @@
 # reached the HAL when the key had no bus type. A miniport on the internal bus (macenet) asks for 0.
 # Without NET_SYS a network install's Sonic service (no hardware here) gets ErrorControl 0, as IGNORE_SERVICES does.
 # AUDIO_SYS=file installs that wave-out driver as AUDIO_SVC.sys (default maceaud; the Indy's is hal2) with a system-start service
-# of that name (mmdrv.dll, which the install's Drivers32 key already names, finds \\.\WaveOut0 by itself).
-# MIXER_DLL=file installs that mixer driver in system32 and names it in the SOFTWARE hive's Drivers32 key as the `mixer` value, which winmm
-# loads for mixerOpen (sgimix.dll; the stock mmdrv.dll has none, so sndvol32 finds no mixer device without it).
+# of that name.
+# AUDIO_DLL=file installs that chip's audio DLL (maceaud.dll, hal2.dll, rad1.dll) in system32 and names it in the SOFTWARE hive's Drivers32 key as the
+# `wave`, `aux` and `mixer` values, in place of the install's mmdrv.dll for the first two; it is then the only wave client winmm loads.
 # PUT_FILES="/o/a.bin /o/b.bin" copies those files to the root of D:, for a test to use.
 # AUTOCHK=file installs that native program as autochk.exe, which the session manager runs at every boot
 # (BootExecute is "autocheck autochk *"): tools/bootcheck/envtest uses it to touch a boot variable.
@@ -139,10 +139,10 @@ open(p, "wb").write(d.replace(old, new))
 PY
 fi
 mcopy -i "$w/p2.img" "$w/system" ::/WINNT/system32/config/system
-if [ -n "${RUN_EXE:-}" ] || [ -n "${MIXER_DLL:-}" ]; then
+if [ -n "${RUN_EXE:-}" ] || [ -n "${AUDIO_DLL:-}" ]; then
   mcopy -i "$inst" ::winnt/system32/config/software "$w/software"
-  python3 -I - "$w/software" "${RUN_EXE:+$(basename "$RUN_EXE")}" "${RUN_ARGS:-}" "${MIXER_DLL:+$(basename "$MIXER_DLL")}" <<'PY'
-import hivex, sys
+  python3 -I - "$w/software" "${RUN_EXE:+$(basename "$RUN_EXE")}" "${RUN_ARGS:-}" "${AUDIO_DLL:+$(basename "$AUDIO_DLL")}" <<'PY'
+import hivex, re, sys
 h = hivex.Hivex(sys.argv[1], write=True)
 def key(path):
     n = h.root()
@@ -152,12 +152,21 @@ def key(path):
 if sys.argv[2]:
     h.node_set_value(key(["Microsoft", "Windows", "CurrentVersion", "Run"]), {"key": sys.argv[2], "t": 1, "value": ("D:\\" + sys.argv[2] + (" " + sys.argv[3] if sys.argv[3] else "") + "\0").encode("utf-16-le")})
 if sys.argv[4]:
-    h.node_set_value(key(["Microsoft", "Windows NT", "CurrentVersion", "Drivers32"]), {"key": "mixer", "t": 1, "value": (sys.argv[4] + "\0").encode("utf-16-le")})
+    d32 = key(["Microsoft", "Windows NT", "CurrentVersion", "Drivers32"])
+    ours = ("wave", "aux", "mixer")
+    keep = []
+    for v in h.node_values(d32):
+        name, (t, data) = h.value_key(v), h.value_value(v)
+        # winmm loads wave, wave1 ...: a stock mmdrv.dll left under another name would open WaveOut0 beside the chip DLL
+        stock = re.fullmatch("(wave|aux|mixer)[0-9]*", name, re.I) and data.decode("utf-16-le", "replace").rstrip("\0").lower() == "mmdrv.dll"
+        if name.lower() not in ours and not stock:
+            keep.append({"key": name, "t": t, "value": data})
+    h.node_set_values(d32, keep + [{"key": n, "t": 1, "value": (sys.argv[4] + "\0").encode("utf-16-le")} for n in ours])
 h.commit(None)
 PY
   mcopy -o -i "$w/p2.img" "$w/software" ::/WINNT/system32/config/software
   [ -z "${RUN_EXE:-}" ] || mcopy -o -i "$w/p2.img" "$RUN_EXE" "::/$(basename "$RUN_EXE")"
-  [ -z "${MIXER_DLL:-}" ] || mcopy -o -i "$w/p2.img" "$MIXER_DLL" "::/WINNT/system32/$(basename "$MIXER_DLL")"
+  [ -z "${AUDIO_DLL:-}" ] || mcopy -o -i "$w/p2.img" "$AUDIO_DLL" "::/WINNT/system32/$(basename "$AUDIO_DLL")"
 fi
 for f in c_1252.nls c_437.nls l_intl.nls; do
   mcopy -i "$inst" ::winnt/system32/$f "$w/$f"

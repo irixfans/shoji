@@ -15,6 +15,9 @@ loader = importlib.machinery.SourceFileLoader("bootcheck", str(HERE / "bootcheck
 spec = importlib.util.spec_from_loader("bootcheck", loader)
 bc = importlib.util.module_from_spec(spec)
 loader.exec_module(bc)
+ic_loader = importlib.machinery.SourceFileLoader("installcheck", str(HERE / "installcheck"))
+ic = importlib.util.module_from_spec(importlib.util.spec_from_loader("installcheck", ic_loader))
+ic_loader.exec_module(ic)
 
 
 def png(w, h, rgb, ctype=2):
@@ -518,6 +521,45 @@ class BootPreflightTest(unittest.TestCase):
             r = subprocess.run(["bash", str(HERE / "boot"), "origin200-prom-desktop"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("lacks QEMU an earlier change", r.stderr)
+
+
+class InstallCheckTest(unittest.TestCase):
+    DLL = "rad1.dll"
+    D32 = {"wave": "mmdrv.dll", "midi": "mmdrv.dll", "aux": "mmdrv.dll", "wave1": "rad1.dll", "aux1": "rad1.dll", "mixer1": "rad1.dll"}
+    FILES = {"rad1.sys", "rad1.dll", "kernel32.dll"}
+
+    SVC = {"Type": (4, b"\1\0\0\0"), "Start": (4, b"\1\0\0\0")}
+
+    def run_check(self, svc=SVC, d32=D32, files=FILES):
+        return ic.check(svc, d32, files, "rad1", "rad1.sys", self.DLL)[1]
+
+    def test_the_service_the_values_and_both_files_pass(self):
+        self.assertEqual(self.run_check(), [])
+
+    def test_hand_edited_names_pass_beside_a_stock_entry_of_the_same_type(self):
+        d32 = dict(self.D32, wave="rad1.dll", aux="rad1.dll", mixer="rad1.dll", wave1="mmdrv.dll")
+        self.assertEqual(self.run_check(d32=d32), [])
+
+    def test_each_missing_item_fails_by_name(self):
+        cases = [
+            ("service", dict(svc=None), "no service key rad1"),
+            ("user-mode type", dict(svc={"Type": (4, b"\2\0\0\0"), "Start": (4, b"\1\0\0\0")}), "not a kernel driver"),
+            ("demand start", dict(svc={"Type": (4, b"\1\0\0\0"), "Start": (4, b"\3\0\0\0")}), "does not start by itself"),
+            ("wave", dict(d32={k: v for k, v in self.D32.items() if k != "wave1"}), "no wave value names rad1.dll"),
+            ("aux", dict(d32={k: v for k, v in self.D32.items() if k != "aux1"}), "no aux value names rad1.dll"),
+            ("mixer", dict(d32={k: v for k, v in self.D32.items() if k != "mixer1"}), "no mixer value names rad1.dll"),
+            ("kernel file", dict(files=self.FILES - {"rad1.sys"}), "rad1.sys is not in system32"),
+            ("dll file", dict(files=self.FILES - {"rad1.dll"}), "rad1.dll is not in system32"),
+        ]
+        for name, kw, want in cases:
+            with self.subTest(name):
+                problems = self.run_check(**kw)
+                self.assertTrue(any(want in p for p in problems), problems)
+
+    def test_another_chips_dll_does_not_satisfy_the_check(self):
+        d32 = {k: ("hal2.dll" if v == "rad1.dll" else v) for k, v in self.D32.items()}
+        problems = self.run_check(d32=d32)
+        self.assertEqual(len(problems), 3, problems)
 
 
 class RecordTest(unittest.TestCase):

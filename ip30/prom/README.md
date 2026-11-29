@@ -66,6 +66,7 @@ The Octane launch takes any image through `--firmware`, so no launcher change is
 | `pk_i` | the sixth group: the 1-wire part readers, the exception vector install and probe, the copy, console, format and number routines; 12 in SGI's sequence |
 | `pk_j` | slice 2: the flash data store walkers, the console-variable table and variable block routines, the print-to-buffer and number-to-text helpers, the string leaves; 26 in SGI's sequence, three Rust string leaves |
 | `pk_k` | slice 3, the first 40 of its 175 new functions (the smallest, 8 to 104 bytes): hooks, constant and record accessors, a bit count, a list push, register set-ups, wrappers, two timed waits, a TLB clear; 18 Rust, 22 in SGI's sequence |
+| `pk_l` | slice 3, the next 40 (104 to 196 bytes): graphics-board command writers and waits, list walkers, record and slot routines, a string copy, a colour test, an arena allocator; 10 Rust, 30 in SGI's sequence |
 
 Slice 1 (reset to `NVRAM checksum is incorrect: reinitializing.`, [slice notes](slices.d/s1.txt)) executes 193 of the 1,766 functions (56,512 bytes), and all 193 are rebuilt. 196 functions are rebuilt in all (56,612 of the
 501,788 bytes of code). The hybrid compares identical to stock on QEMU's `octane` in requests (271,136), RAM stores
@@ -81,10 +82,10 @@ Slice 2 (reset to `Re-Initializing PDS`, [slice notes](slices.d/s2.txt), spec [j
 them new in `pk_j`, 26 in SGI's sequence and three Rust string leaves. The hybrid compares identical to stock in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes) with [divergences.d/s2.txt](divergences.d/s2.txt).
 The stock run prints nothing on the serial console after that line, so the next slice does not stop on text.
 
-Slice 3 ([slice notes](slices.d/s3.txt), spec [k](../../docs/research/specs/spec-ip30prom-k.md)) runs from reset to the PROM's first graphical screen, `Running power-on diagnostics...` over the Octane welcome picture, and ends at the first run of the
+Slice 3 ([slice notes](slices.d/s3.txt), specs [k](../../docs/research/specs/spec-ip30prom-k.md) and [l](../../docs/research/specs/spec-ip30prom-l.md)) runs from reset to the PROM's first graphical screen, `Running power-on diagnostics...` over the Octane welcome picture, and ends at the first run of the
 block at flash offset `0x420c4`, where the PROM starts waiting on the clock (instruction 302,541,482). With the graphics board fitted its console is the board's framebuffer, so the serial console says nothing more; the capture runs to 303,000,000
-instructions and `promtrace.py --stop-block 0x1fc420c4` ends both traces there. The slice executes 397 functions (131,292 bytes): slice 2's 222 and 175 more (69,032 bytes). The first 40 of the 175 are rebuilt in `pk_k`
-(265 functions, 64,488 bytes, 12.9%, in all); 135 (66,904 bytes) remain. Two comparison rules are new and declared in [divergences.d/s3.txt](divergences.d/s3.txt): graphics-board status polls are one request whatever their pass count, and the flash
+instructions and `promtrace.py --stop-block 0x1fc420c4` ends both traces there. The slice executes 397 functions (131,292 bytes): slice 2's 222 and 175 more (69,032 bytes). The first 80 of the 175 are rebuilt in `pk_k` and `pk_l`
+(305 functions, 70,432 bytes, 14.0%, in all); 95 (60,960 bytes) remain. Two comparison rules are new and declared in [divergences.d/s3.txt](divergences.d/s3.txt): graphics-board status polls are one request whatever their pass count, and the flash
 erase code the PROM copies to RAM stores a counter-plus-constant deadline that follows the instruction count.
 
 ## Rules a rebuilt function lives by

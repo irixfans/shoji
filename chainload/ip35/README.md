@@ -17,7 +17,7 @@ flash, two 8 MiB positions behind the Bedrock's boot space; the shim uses positi
 - `nt`: not a mode but the same program under a second name in the volume header (`boot -f dksc(0,2,8)nt`): it always commits.
 - `roundtrip`: `commit`, then the switch back to IRIX from the stock copy in the flash tail (`nodeflash::install::switch_to_irix`: erase sector 0 and
   program the installed image over it, bit 15 set, block kept), then reset, so SGI's PROM comes up again and the next `nt` is program-only. This runs the
-  NT to IRIX rewrite while the CPU is still big-endian; the little-endian PROM's return command that runs it for real is not built.
+  NT to IRIX rewrite while the CPU is still big-endian. The stage's menu entry "Restart in IRIX" runs it from the little-endian side ([devarc](../../devarc/README.md)); `origin300-switch` does both.
 - `restore`: put `stock0` back over sector 0 and reset: the way back to IRIX from the disk.
 
 The reset is the stock PROM's own restart: reset enable 1, then a local and port reset (`6`) at the network interface (chips `platforms/ip35`).

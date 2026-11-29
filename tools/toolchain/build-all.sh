@@ -63,6 +63,9 @@ BC=/src/tools/buildcache/buildcache
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
   (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio)
+  (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
+  (cd /src/tools/pack/elite && python3 -m unittest test_cm)
+  (cd /src/tools/pack/elite && python3 -m unittest test_elite)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
@@ -104,12 +107,12 @@ in_firmware() {
   # the same sources, little-endian
   for c in sloader post1 firmware; do sh $TC/build.sh $c mipsel-r5000-none $o/$c-le; done
   # with the NT ARC layer's hand-over (the layer itself is the devarc step's o2prom build)
-  sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-arc nt-arc
+  SHOJI_VARIANT=ship sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-arc arcfw
   # the dual-order image's parts (tools/pack/dualpack.py): the little-endian loaders and firmware at the flash shift, the
   # big-endian firmware at -Oz, and stage two in both orders, which the packer's tests run in Unicorn
   shift=$(python3 /src/tools/pack/dualpack.py shift)
   for c in sloader post1; do SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh $c mipsel-r5000-none $o/$c-le-dual; done
-  SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-dual nt-arc
+  SHOJI_VARIANT=ship SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-dual arcfw
   SHOJI_FW_OPT=z sh $TC/build.sh firmware mips-r5000-none $o/firmware-be-oz
   for t in mips mipsel; do sh $TC/build.sh unpack $t-r5000-none $o/unpack-$t; done
   (cd /src/tools/pack && O2UNPACK_BE=$o/unpack-mips/unpack.bin O2UNPACK_LE=$o/unpack-mipsel/unpack.bin python3 -m unittest -v test_dualpack)

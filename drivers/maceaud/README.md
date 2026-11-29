@@ -17,7 +17,9 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/maceaud/build.sh
 
 **Wave in.** `\Device\WaveIn0` (link `\DosDevices\WaveIn0`) serves `waveIn*` with the same control codes as the output (a 78-byte `WAVEINCAPSW`, `SET_STATE` with `WAVE_DD_RECORD`, `STOP` and `RESET`, `GET_POSITION`) and a pended `ReadFileEx` for each buffer; a read-only open asks questions, so the recording is claimed by the file that sets the format. The capture channel's half-full interrupt (MACE ISA bit 2, bus level 34) only turns itself off and queues the DPC, which empties the ring into the queued buffers, completes the full ones and arms the interrupt again. The ADC runs on clock generator 1, so a recording does not disturb the output's rate.
 
-**Not done:** MIDI and the Multimedia applet's Add button (`oemsetup.inf`). The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS`).
+**Install.** [`oemsetup.inf`](oemsetup.inf) is written like the RAD1's, which the Multimedia applet installed on the Octane; it has not been run on the O2.
+
+**Not done:** MIDI. The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS`).
 
 **Unsure.** Registers are read and written as the HAL's byte-order rule says (`crime::rule`); how the O2's little-endian CPU sees the ring is an approximation (see the crate README). Which output the connectors use is unknown.
 

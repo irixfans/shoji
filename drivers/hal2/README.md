@@ -11,9 +11,11 @@ HAL2_FEATURES=packed ...   # the 4-byte-frame variant, see the crate README
 
 **Design.** `DriverEntry` maps the HPC3 block (`MmMapIoSpace`), takes a page-aligned common buffer (a page of descriptors, then a 64 KiB ring, uncached through the HAL), checks that the HAL set the descriptor byte order to little-endian and brings the chip up. The first buffer of a stream starts the looping ring and a 10 ms kernel timer; there is no interrupt, as in the shipped IRIX driver (its descriptors carry no interrupt bit and its progress is polled). The timer's DPC takes the channel's buffer pointer, silences what the chip has passed, copies the next frames in and completes the buffers it has passed. When everything queued has played and the tail has drained the channel stops and the timer is cancelled. A spin lock shares the player between the dispatch routines and the DPC. The driver prints `hal2: stream closed, frames played N` when the device that played is closed, which the `indy-audio` check waits for.
 
+**Install.** [`oemsetup.inf`](oemsetup.inf) is written like the RAD1's, which the Multimedia applet installed on the Octane; it has not been run on the Indy.
+
 **Volume.** `IOCTL_WAVE_SET_VOLUME` is applied to the samples in software (crate README), so what iris's codec reads follows the master volume that [`sgimix.dll`](../sgimix/README.md) sets through the mixer API.
 
-**Not done:** wave-in (codec B, the same ring the other way), the AES ports, MIDI, the Multimedia applet's Add button and the Indigo2 (its INT2 wiring is a [windy](../../docs/designs/windy-nt-platform.md) open item). The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS` with `AUDIO_SVC=hal2`).
+**Not done:** wave-in (codec B, the same ring the other way), the AES ports, MIDI and the Indigo2 (its INT2 wiring is a [windy](../../docs/designs/windy-nt-platform.md) open item). The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS` with `AUDIO_SVC=hal2`).
 
 **Unsure.** The ring's sample layout, the byte order from this CPU and the volume scale are unknown for the real chip (crate README). The proof is an emulator: iris's HAL2 reads the ring as the shipped IRIX convention has it, so a pass shows the driver and iris agree, not that the chip would.
 

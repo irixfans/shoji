@@ -1,5 +1,5 @@
 name = "o2-audio"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, mmdrv.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, maceaud.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-audio"
 
 [[marker]]
@@ -54,7 +54,7 @@ gain = [0.5957, 0.1059]
 tol = 0.04
 
 # wave in: the emulator's audio input is fed a looping one-second 48 kHz WAV of this signal (QEMU's wav backend, `input-path`), and the guest's
-# `audiotool rec 22050` records about three seconds of it through winmm, mmdrv.dll and the wave-in device to D:\rec.wav. The input runs from the
+# `audiotool rec 22050` records about three seconds of it through winmm, maceaud.dll and the wave-in device to D:\rec.wav. The input runs from the
 # codec's reset, so the recording starts anywhere in the loop: each channel is fitted with a sine of its own frequency at a free phase.
 # The bounds are the first run's, widened a little: the emulator resamples 48 kHz to 22.05 kHz.
 [record]

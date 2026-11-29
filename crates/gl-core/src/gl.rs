@@ -19,6 +19,9 @@ pub(crate) struct Vtx {
 #[derive(Clone, Copy)]
 pub(crate) struct Light {
     pub on: bool,
+    /// For a directional light, the unit direction and the unit half vector: the same at every vertex, so made once.
+    pub dir: [f32; 3],
+    pub half: [f32; 3],
     pub ambient: [f32; 4],
     pub diffuse: [f32; 4],
     pub specular: [f32; 4],
@@ -70,6 +73,9 @@ pub struct Gl {
 
     pub(crate) matrix_mode: u32,
     pub(crate) mv: Mat,
+    /// The modelview matrix's normal matrix, valid while `nm_ok`.
+    pub(crate) nm: [f32; 9],
+    pub(crate) nm_ok: bool,
     pub(crate) proj: Mat,
     pub(crate) mv_stack: Vec<Mat>,
     pub(crate) proj_stack: Vec<Mat>,
@@ -114,11 +120,23 @@ pub struct Gl {
     pub(crate) pack_align: u32,
 
     pub(crate) arrays: [Array; 4],
+    /// Tests set it to walk every triangle in 64 bits, as one too large for 32 does, and compare the frames.
+    pub(crate) wide: bool,
 }
 
 fn light0(n: usize) -> Light {
     let one = if n == 0 { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
-    Light { on: false, ambient: [0.0, 0.0, 0.0, 1.0], diffuse: one, specular: one, pos: [0.0, 0.0, 1.0, 0.0], att: [1.0, 0.0, 0.0] }
+    let mut l = Light { on: false, dir: [0.0; 3], half: [0.0; 3], ambient: [0.0, 0.0, 0.0, 1.0], diffuse: one, specular: one, pos: [0.0, 0.0, 1.0, 0.0], att: [1.0, 0.0, 0.0] };
+    l.refresh();
+    l
+}
+
+impl Light {
+    /// Sets the directional light's cached direction and half vector from its position.
+    pub(crate) fn refresh(&mut self) {
+        self.dir = math::normalize3([self.pos[0], self.pos[1], self.pos[2]]);
+        self.half = math::normalize3([self.dir[0], self.dir[1], self.dir[2] + 1.0]);
+    }
 }
 
 impl Gl {
@@ -136,6 +154,8 @@ impl Gl {
             hw: None,
             matrix_mode: MODELVIEW,
             mv: IDENTITY,
+            nm: [0.0; 9],
+            nm_ok: false,
             proj: IDENTITY,
             mv_stack: Vec::new(),
             proj_stack: Vec::new(),
@@ -175,6 +195,7 @@ impl Gl {
             unpack_align: 4,
             pack_align: 4,
             arrays: [Array::default(); 4],
+            wide: false,
         };
         gl.textures[0].used = true;
         gl
@@ -295,7 +316,10 @@ impl Gl {
 
     fn cur(&mut self) -> Option<&mut Mat> {
         match self.matrix_mode {
-            MODELVIEW => Some(&mut self.mv),
+            MODELVIEW => {
+                self.nm_ok = false;
+                Some(&mut self.mv)
+            }
             PROJECTION => Some(&mut self.proj),
             // the texture matrix is not kept: texture coordinates go through unchanged
             _ => None,
@@ -356,7 +380,10 @@ impl Gl {
             return;
         }
         let popped = match self.matrix_mode {
-            MODELVIEW => self.mv_stack.pop().map(|m| self.mv = m),
+            MODELVIEW => self.mv_stack.pop().map(|m| {
+                self.mv = m;
+                self.nm_ok = false;
+            }),
             PROJECTION => self.proj_stack.pop().map(|m| self.proj = m),
             _ => Some(()),
         };
@@ -568,15 +595,32 @@ impl Gl {
             // what was drawn so far goes out as it is now, before the clear overwrites it
             self.hw_flush();
         }
-        for y in y0..y1 {
-            let row = (y as u32 * self.w) as usize;
-            for x in x0..x1 {
-                if mask & COLOR_BUFFER_BIT != 0 {
-                    self.color[row + x as usize] = col;
+        let (cb, db) = (mask & COLOR_BUFFER_BIT != 0, mask & DEPTH_BUFFER_BIT != 0 && self.depth_mask);
+        if x0 < x1 && y0 < y1 {
+            let (w, xa, xb, ya, yb) = (self.w as usize, x0 as usize, x1 as usize, y0 as usize, y1 as usize);
+            // four words a step: the plain loop is a store, an add and a branch for each
+            let fill = |buf: &mut [u32], v: u32| {
+                let run = |s: &mut [u32]| {
+                    let mut quads = s.chunks_exact_mut(4);
+                    for q in &mut quads {
+                        q.copy_from_slice(&[v; 4]);
+                    }
+                    quads.into_remainder().fill(v);
+                };
+                // whole rows are one fill
+                if xa == 0 && xb == w {
+                    run(&mut buf[ya * w..yb * w]);
+                } else {
+                    for r in ya..yb {
+                        run(&mut buf[r * w + xa..r * w + xb]);
+                    }
                 }
-                if mask & DEPTH_BUFFER_BIT != 0 && self.depth_mask {
-                    self.depth[row + x as usize] = z;
-                }
+            };
+            if cb {
+                fill(&mut self.color, col);
+            }
+            if db {
+                fill(&mut self.depth, z);
             }
         }
         if mask & COLOR_BUFFER_BIT != 0 {
@@ -615,7 +659,10 @@ impl Gl {
             DIFFUSE if v.len() >= 4 => l.diffuse = four(v),
             SPECULAR if v.len() >= 4 => l.specular = four(v),
             // the position is kept in eye space: it goes through the modelview matrix of the call
-            POSITION if v.len() >= 4 => l.pos = math::xform(&mv, four(v)),
+            POSITION if v.len() >= 4 => {
+                l.pos = math::xform(&mv, four(v));
+                l.refresh();
+            }
             CONSTANT_ATTENUATION if !v.is_empty() => l.att[0] = v[0],
             LINEAR_ATTENUATION if !v.is_empty() => l.att[1] = v[0],
             QUADRATIC_ATTENUATION if !v.is_empty() => l.att[2] = v[0],

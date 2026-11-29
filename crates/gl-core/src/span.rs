@@ -71,6 +71,14 @@ impl SpanStream {
         d[1] = d[1].max(x + 1);
     }
 
+    /// The columns `[x0, x1)` of row `y` were written: what `pixel` records, for a run.
+    #[inline]
+    pub fn row(&mut self, x0: i32, x1: i32, y: i32) {
+        let d = &mut self.dirty[y as usize];
+        d[0] = d[0].min(x0);
+        d[1] = d[1].max(x1);
+    }
+
     /// A rectangle of one colour, GL rows `y0..y1` (a clear). The caller flushed first and clears the colour buffer after.
     pub fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, rgba: u32) {
         if x0 >= x1 || y0 >= y1 {

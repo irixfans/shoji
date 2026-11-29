@@ -1,5 +1,5 @@
 name = "origin350-prom-desktop"
-about = """Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 0's free device 2 (a bench display), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model's PIC lanes are rule R of the IP35 design, the same inference the stage, the HAL and the drivers use, so a pass shows agreement and not what hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
+about = """Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 0's free device 2 (a bench display), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys. ioc4ser.sys takes serial.sys's place on the IOC4's UART 1 (COM1): its loopback runs at 9600 and 115200 baud while the driver loads. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model's PIC lanes are rule R of the IP35 design, the same inference the stage, the HAL and the drivers use, so a pass shows agreement and not what hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -66,6 +66,21 @@ re = 'ioc4kbd: mouse reset replies 00aafa03'
 
 [[marker]]
 re = 'ioc4kbd: ready'
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: UART clock Hz'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
 
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]

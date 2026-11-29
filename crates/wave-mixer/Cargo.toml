@@ -1,5 +1,0 @@
-[package]
-name = "wave-mixer"
-version = "0.0.0"
-edition = "2021"
-description = "The mixer driver interface winmm calls (mxdMessage): one destination with a master volume over a wave device's volume control, host-tested"

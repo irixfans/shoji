@@ -1,6 +1,7 @@
 #!/bin/sh
 # Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU[_R5K].
 # usage: run-d.sh SHOJI_DIR FWBIN TAG   pack ours (console=d), capture to Option?, diff vs stock
+# FWBIN is the proof build (SHOJI_VARIANT=proof, the default): the stock comparison has no boot art
 # LE=1: FWBIN, $O's sloader and post1 are little-endian builds; the CPU runs little-endian and the diff lists each divergence window
 set -eu
 S=${M5_RUN:?directory holding unpack/ and the stock captures}

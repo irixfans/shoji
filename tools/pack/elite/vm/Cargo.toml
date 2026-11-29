@@ -1,0 +1,33 @@
+[package]
+name = "elitevm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Interpreter for the elite bytecode of tools/pack/elite: a prototype that measures what cold-code bytecode costs to decode"
+
+# Its own workspace: built for the PROM targets by build.sh and for the host by test.sh.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+size = []
+
+# The size build links for a PROM target; the runner is for the host.
+[[bin]]
+name = "size"
+path = "src/bin/size.rs"
+required-features = ["size"]
+test = false
+
+[[bin]]
+name = "elite_run"
+path = "src/bin/elite_run.rs"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true
+codegen-units = 1
+debug = false

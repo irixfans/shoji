@@ -8,4 +8,4 @@ description = "audiotool.exe: a Win32 test program that drives the mixer API and
 crate-type = ["rlib"]
 
 [dependencies]
-wave-mixer = { path = "../../crates/wave-mixer" }
+sgiaudio = { path = "../../crates/sgiaudio" }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check address-map.txt against the image and a stock trace.
 
-    check_map.py [--window LO HI]... MAP.txt ELF NM [EXECUTED.txt]
+    check_map.py [--window LO HI]... [--fixture] MAP.txt ELF NM [EXECUTED.txt]
 
   - every function symbol of ELF inside a window (the loader's 0xbfc00000 to
     0xbfc04000 unless --window is given) is an item in the map;
@@ -12,6 +12,10 @@
 An item `-` marks stock code nothing reaches; `=` marks stock code that ran and
 does nothing a request shows (an empty print routine), so the Rust has no item; `^` marks
 stock code of a stage not rebuilt yet (the divergence list drops its requests).
+
+A map line `not-in-image PREFIX` says every item whose name starts with PREFIX is rebuilt but kept out of the image
+(its routines are checked under Unicorn only). The ELF of the image must then hold no symbol with that prefix and the
+stock boot must run no block in those ranges; with --fixture, the ELF of the `fixture` build, every such item must exist.
 """
 import re
 import subprocess
@@ -28,13 +32,20 @@ def norm(name):
 def main():
     args = sys.argv[1:]
     windows = []
-    while args and args[0] == "--window":
+    fixture = False
+    while args and args[0] in ("--window", "--fixture"):
+        if args[0] == "--fixture":
+            fixture, args = True, args[1:]
+            continue
         windows.append((int(args[1], 0), int(args[2], 0)))
         args = args[3:]
     mp, elf, nm = args[:3]
     sys.argv = [sys.argv[0]] + args
-    ranges, items, inlined, support = [], set(), set(), set()
+    ranges, items, inlined, support, absent = [], set(), set(), set(), []
     for line in open(mp):
+        if line.startswith("not-in-image "):
+            absent.append(line.split()[1])
+            continue
         if line.startswith("support "):     # names separated by " | ": some contain spaces and `#`
             support.update(n.strip() for n in line[8:].split(" | ") if n.strip())
             continue
@@ -50,11 +61,13 @@ def main():
                     inlined.add(one[1:])
                 elif one not in ("-", "=", "^"):
                     items.add(one)
-    syms = set()
+    syms, every = set(), set()
     for line in subprocess.run([nm, "-C", "-n", elf], capture_output=True, text=True, check=True).stdout.splitlines():
         a, t, name = (line.split(None, 2) + ["", ""])[:3]
         if name.startswith("$anon"):      # a compiler-named constant, not a function
             continue
+        if t in "Tt":
+            every.add(norm(name))
         if t in "Tt" and any(lo <= int(a, 16) < hi for lo, hi in windows or WINDOWS):
             syms.add(norm(name))
     bad = 0
@@ -64,7 +77,18 @@ def main():
     for s in sorted(items - syms):
         print("in the map but not in the image:", s)
         bad += 1
-    print("items: %d in the image, %d in the map" % (len(syms), len(items)))
+    for pre in absent:
+        listed = {n for n in inlined if n.startswith(pre)}
+        if fixture:
+            for n in sorted(listed - every):
+                print("not in the fixture build:", n)
+                bad += 1
+        else:
+            for n in sorted(x for x in every if x.startswith(pre)):
+                print("in the image, but the map says it is not:", n)
+                bad += 1
+    print("items: %d in the image, %d in the map, %d rebuilt but not in the image" % (
+        len(syms), len(items), sum(1 for n in inlined if any(n.startswith(p) for p in absent))))
     if len(sys.argv) > 4:
         missing = []
         for line in open(sys.argv[4]):
@@ -76,6 +100,9 @@ def main():
             hit = [r for r in ranges if r[0] <= va < r[1]]
             if not hit or hit[0][2] == "-":
                 missing.append(va)
+            elif any(all(one.startswith("~" + p) for one in hit[0][2].split(",")) for p in absent):
+                print("stock block %#x ran in %s, which the map says is not in the image" % (va, hit[0][2].split(",")[0]))
+                bad += 1
         for va in missing:
             print("stock block %#x ran and has no item" % va)
         bad += len(missing)

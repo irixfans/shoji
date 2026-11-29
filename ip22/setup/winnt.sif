@@ -15,6 +15,10 @@ ComputerType = "SGI Indy (IP22)", OEM
 [MassStorageDrivers]
 "SGI WD33C93A SCSI Controller" = OEM
 
+; setupldr still loads the CD copy of newport.sys as jazzg364.sys (see tools/ntsetup); this entry is what the installed system runs
+[DisplayDrivers]
+"SGI Newport (Indy)" = OEM
+
 [UserData]
 FullName = "Probe"
 OrgName = "Probe"

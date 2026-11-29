@@ -1,0 +1,21 @@
+{
+  "arch": "mips",
+  "cpu": "mips2",
+  "data-layout": "e-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
+  "llvm-target": "mipsel-unknown-none",
+  "llvm-abiname": "o32",
+  "features": "+noabicalls,+nooddspreg",
+  "target-endian": "little",
+  "target-pointer-width": 32,
+  "target-c-int-width": 32,
+  "max-atomic-width": 32,
+  "os": "none",
+  "executables": true,
+  "linker": "ld.lld",
+  "linker-flavor": "ld.lld",
+  "panic-strategy": "abort",
+  "relocation-model": "static",
+  "disable-redzone": true,
+  "singlethread": true,
+  "metadata": {"description": "the NT 4.0 user-mode target's CPU and ABI as a bare ELF, for the instruction counter", "std": false, "tier": 3}
+}

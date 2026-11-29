@@ -52,9 +52,9 @@ def capture_bugcheck(qmp, out, kernel_data, port, timeout, com2=None):
     base, g = link, None
     if com2 is None:
         g = arm(link)
-        m4.press_boot_keys(qmp)
+        m4.press_boot_keys(qmp, out)
     else:
-        m4.press_boot_keys(qmp)
+        m4.press_boot_keys(qmp, out)
         end = time.time() + timeout
         while time.time() < end and b"m4 jumping" not in open(com2, "rb").read():
             time.sleep(0.5)

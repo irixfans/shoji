@@ -7,3 +7,8 @@ description = "The shared OpenGL 1.1 implementation of our NT 4.0 installable cl
 [features]
 # the NT 4.0 user-mode ICD glue (Drv exports, dispatch table, escapes to the display DLL); only the ICD DLLs enable it
 nt = []
+
+[[bench]]
+name = "raster"
+path = "benches/raster/main.rs"
+harness = false

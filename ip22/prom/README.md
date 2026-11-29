@@ -16,7 +16,7 @@ for that function, so code pointers the PROM stores and every `jal` into it stil
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | flash offset, size and neutral name of every function; `data_<offset>` entries are inline text the compiler left between functions |
 | `hand.txt` | starts and removals set by hand (none yet) |
-| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, 142 of its 258 more functions rebuilt) |
+| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, 176 of its 258 more functions rebuilt) |
 | `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `targets/mips-r4000-none.json` | 32-bit big-endian MIPS III, o32 |
 | `build.sh` | builds `ip24prom.elf` in the toolchain image (`FEATURES=boot-art` for the badge switch) |
@@ -59,6 +59,7 @@ with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace af
 | `pk_i` | the first 53 routines of slice 2 (46 byte-identical to SGI's: 41 in assembly and five Rust that compile to the same bytes; seven Rust that differ), small functions it runs that were not rebuilt, with the idle poll's `0x0ccf4` and `0x3371c`: constant and pointer leaves, Status, Cause and control-register moves, argument slots in the caller's frame, wrappers and block clears (all in spec i) |
 | `pk_j` | 44 more routines of slice 2, the next smallest, 84 bytes or less (nine Rust, 35 in assembly; [spec j](../../docs/research/specs/spec-ip24prom-j.md)): the TLB clear, table walks, list search, byte swap, bank-half and port readers, and wrappers that call one to four routines |
 | `pk_k` | 45 more routines of slice 2, 88 to 156 bytes (six Rust, 39 in assembly; [spec k](../../docs/research/specs/spec-ip24prom-k.md)): string compare, copy and append, list and tree walks, allocators, channel and register-pair writers, and callers of two to six routines |
+| `pk_l` | 34 more routines of slice 2, 160 to 220 bytes (one Rust, 33 in assembly; [spec l](../../docs/research/specs/spec-ip24prom-l.md)): a 64-bit add, kind dispatchers through jump tables, queue and tree walkers with hooks, the pool free, device reset and probe sequences, and formatters |
 
 ## Rules a rebuilt function lives by
 
@@ -76,7 +77,7 @@ frame words (`ra` and nothing else, or what SGI's does). Check both on the built
 | IP24 5.3 Rev B10 | 524,288 | `0x7f9ff` | 1,536 bytes (`0x7fa00`-`0x7ffff`, erased `0xff`) | LZMA fits (476,732 of 524,288), deflate does not |
 | IP22 5.3 Rev E | 524,288 | `0x7bd01` | 17,150 bytes (`0x7bd02`-`0x7ffff`, zero-filled) | both fit |
 
-The rebuilt functions are shorter than SGI's: the 279 rebuilt functions write 43,900 bytes over 44,232, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
+The rebuilt functions are shorter than SGI's: the 313 rebuilt functions write 50,232 bytes over 50,632, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
 has two zero runs inside its data (`0x7284c`, 1,943 bytes, and `0x73a82`, 1,061 bytes, in the IP24 image) that may be padding; nothing says so, so they are not counted.
 
 The boot badge ([prom-boot-art](../../docs/designs/prom-boot-art.md), variant 7) needs about 1.73 KB of art data and, going by the O2's estimate, about 0.5 KB of code: 2.2 KB against the IP24's 1.5 KB. It

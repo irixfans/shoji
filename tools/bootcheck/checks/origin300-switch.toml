@@ -1,5 +1,5 @@
 name = "origin300-switch"
-about = """Origin 300 (QEMU origin300, SGI's stock IP35 PROM 6.210), no NT disk: the two-firmware switch both ways. The shim's `install` keeps a verified copy of the stock sector 0 in the flash tail and rewrites sector 0 (the dual-order block, the stub, the commit credit armed). `roundtrip` then commits (mode-word bit 15 cleared, the layer and record staged) and switches back to IRIX from the copy in the tail: sector 0 is erased and rewritten with the block kept and bit 15 set, and the node resets. SGI's PROM must come up again on that sector 0 and reach its menu a third time. `boot -f dksc(0,2,8)nt`, the shim under another name, commits again, and the little-endian stage runs from the flash and stops at "nothing to boot". `roundtrip` runs the NT to IRIX rewrite while the CPU is still big-endian, because the little-endian PROM's return command is not built; the rewrite's power-loss sweep is a host test of `crates/nodeflash`."""
+about = """Origin 300 (QEMU origin300, SGI's stock IP35 PROM 6.210), no NT disk: the two-firmware switch both ways. The shim's `install` keeps a verified copy of the stock sector 0 in the flash tail and rewrites sector 0 (the dual-order block, the stub, the commit credit armed). `roundtrip` then commits (mode-word bit 15 cleared, the layer and record staged) and switches back to IRIX from the copy in the tail: sector 0 is erased and rewritten with the block kept and bit 15 set, and the node resets. SGI's PROM must come up again on that sector 0 and reach its menu a third time. `boot -f dksc(0,2,8)nt`, the shim under another name, commits again, and the little-endian stage runs from the flash and stops at "nothing to boot" with its firmware menu. Entry 1, "Restart in IRIX", sets OSMODE=irix and restarts: the stage parks the other processor, rewrites sector 0 from the copy through the byte-reversing boot window and resets the node, and SGI's PROM must reach its menu a fourth time. `nt` once more commits the same record and layer and the stage runs again. `roundtrip` runs its rewrite from the big-endian shim; the menu entry is the little-endian side's, whose power-loss sweep is a host test of `crates/nodeflash`. NT's own restart does not reach the stage (the HAL resets the node itself), so this check does not show NT asking for IRIX."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-switch"
 
 [[marker]]
@@ -46,6 +46,37 @@ re = 'entered from the boot block: record for IP35'
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'nothing to boot'
+
+# the menu entry: the little-endian stage's way back to IRIX
+[[marker]]
+re = 'Restart in IRIX'
+
+[[marker]]
+re = 'OSMODE irix: restarting in IRIX'
+
+[[marker]]
+re = 'return to IRIX: processor [1-3] parked'
+
+[[marker]]
+re = 'return to IRIX: rewriting sector 0 from the stock copy'
+
+[[marker]]
+re = 'return to IRIX: sector 0 rewritten, big-endian, block kept'
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
 
 [[marker]]
 re = 'nothing to boot'

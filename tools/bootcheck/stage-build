@@ -1,7 +1,8 @@
 #!/bin/bash
 # usage: stage-build WORK BUILD   Builds each port's HAL and the drivers the boot checks install, in the toolchain
 # image with the kits baked in, and copies them to BUILD/hals/PORT.dll and BUILD/drivers/*.sys (what `boot` reads),
-# and the Indy restart check's test program to BUILD/tests/autochk.exe.
+# and the Indy restart check's test program to BUILD/tests/autochk.exe. The audio DLLs (maceaud, hal2, rad1) land in BUILD/drivers beside
+# their .sys files; a missing one stops the stage, since the audio checks would otherwise boot with mmdrv.dll alone.
 # build-all.sh leaves only the last HAL in out/hal, so the HALs are built one port at a time here.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +18,10 @@ for port in ip27 ip35 ip30 ip22 ip32; do
   cp "$work/out/hal/hal.dll" "$build/hals/$port.dll"
 done
 ctr sh -c 'for b in /src/drivers/*/build.sh /src/ip27/video/build.sh; do sh "$b"; done' >"$build/drivers.log" 2>&1
-cp "$work/out/ioc3kbd/ioc3kbd.sys" "$work/out/ioc4kbd/ioc4kbd.sys" "$work/out/ioc3net.sys" "$work/out/macenet.sys" "$work/out/rad4/rad4.sys" "$work/out/macekbd/macekbd.sys" "$work/out/maceaud/maceaud.sys" "$work/out/hal2/hal2.sys" "$work/out/rad1/rad1.sys" "$work/out/ioc3ser/ioc3ser.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" "$work/out/newport.dll" "$work/out/newport-punt.dll" "$work/out/newptgl.dll" "$work/out/sgimix.dll" \
+for f in maceaud.dll hal2.dll rad1.dll; do
+  [ -s "$work/out/$f" ] || { echo "stage-build: $work/out/$f was not built (see $build/drivers.log)" >&2; exit 1; }
+done
+cp "$work/out/ioc3kbd/ioc3kbd.sys" "$work/out/ioc4kbd/ioc4kbd.sys" "$work/out/ioc3net.sys" "$work/out/macenet.sys" "$work/out/rad4/rad4.sys" "$work/out/macekbd/macekbd.sys" "$work/out/maceaud/maceaud.sys" "$work/out/hal2/hal2.sys" "$work/out/rad1/rad1.sys" "$work/out/ioc3ser/ioc3ser.sys" "$work/out/ioc4ser/ioc4ser.sys" "$work/out/video/originfb.sys" "$work/out/newport.sys" "$work/out/newport.dll" "$work/out/newport-punt.dll" "$work/out/newptgl.dll" "$work/out/maceaud.dll" "$work/out/hal2.dll" "$work/out/rad1.dll" \
   "$work/out/wd33c93.sys" "$work/out/seeq8003.sys" "$work/out/crime.sys" "$work/out/crime.dll" "$work/out/crime-punt.dll" "$work/out/usbohci/usbohci.sys" "$work/out/ql12160.sys" "$build/drivers/"
 ctr sh /src/tools/bootcheck/envtest/build.sh >"$build/envtest.log" 2>&1
 cp "$work/out/envtest/autochk.exe" "$work/out/gdiscene.exe" "$work/out/glscene.exe" "$work/out/stopdesk.exe" "$work/out/audiotool.exe" "$build/tests/"

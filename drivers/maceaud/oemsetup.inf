@@ -1,0 +1,11 @@
+; The driver disk NT 4.0's Multimedia applet reads: Devices, Add, Unlisted or Updated Driver, then the directory this file is in.
+; The line names the user-mode driver DLL and the types it serves (wave out and in, aux and the mixer, in place of mmdrv.dll); the section of
+; the same name lists the kernel driver, which the applet copies to system32\drivers. The DLL creates the driver's service when it is sent DRV_INSTALL.
+[Source Media Descriptions]
+    1 = "SGI audio drivers" , TAGFILE = sgiaudio
+
+[Installable.Drivers]
+maceaud = 1:maceaud.dll, "wave,aux,mixer", "SGI O2 audio (MACE, AD1843)", , ,
+
+[maceaud]
+1:maceaud.sys

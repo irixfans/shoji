@@ -138,8 +138,8 @@ pub mod boot_art_data;
 pub mod boot_art;
 
 // The NT ARC layer's hand-over, behind a build option.
-#[cfg(all(feature = "nt-arc", target_arch = "mips"))]
-pub mod nt_arc;
+#[cfg(all(feature = "arcfw", target_arch = "mips"))]
+pub mod arcfw;
 
 // Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
 #[cfg(target_arch = "mips")]

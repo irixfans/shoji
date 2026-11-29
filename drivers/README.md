@@ -31,15 +31,16 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `ioc3ser` | `ioc3ser.sys` | the 16550 behind the IOC3's port B, as COM1 (run on the Origin 200), in place of `serial.sys` | serial port driver |
+| `ioc4ser` | `ioc4ser.sys` | the 16550 behind the IOC4's UART 1, as COM1 (Origin 350, Onyx 350, Tezro; the IO9's IOC4 is bus 0) ([README](ioc4ser/README.md)), in place of `serial.sys` | serial port driver |
 | `usbohci` | `usbohci.sys` | the OpenHCI USB controller of the Origin 300's IO-8 (Lucent 11c1:5802), with the USB core, hubs and HID boot keyboard and mouse ([README](usbohci/README.md)) | keyboard and mouse port driver, in `i8042prt.sys`'s place |
 | `ql12160` | `ql12160.sys` | the QLogic ISP12160 on the IP35 machines' onboard head (Fuel; the Origin 300's IO-8 has the same chip), two buses, interrupt-driven, with the public microcode ([README](ql12160/README.md)) | ScsiPort miniport |
-| `serialport` | none | the serial port driver core `ioc3ser` shares with the IOC4's; a [`Chip`](serialport/src/lib.rs) supplies the mapping and the register functions ([README](serialport/README.md)) | |
+| `serialport` | none | the serial port driver core `ioc3ser` and `ioc4ser` share; a [`Chip`](serialport/src/lib.rs) supplies the mapping and the register functions ([README](serialport/README.md)) | |
 | `ps2port` | none | the port driver core the three above share (PS/2 chips or, for `usbohci`, USB events); a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
 
 `ntglue` is what the IOC3 drivers share: console lines, status codes, IRP offsets, and finding and mapping the IOC3 through the HAL.
-`ioc3ser` is polled (a 10 ms timer drains the receiver into a 4 KB ring; reads and writes sleep between polls; no interrupt is enabled) and
-leaves port A to the HAL as the console and debugger port. It runs a loopback test of both rates when it loads, and `tools/bootcheck/boot origin200-serial`
-moves a pattern file over COM1 with NT's own `mode` and `copy`.
+`ioc3ser` and `ioc4ser` are polled (a 10 ms timer drains the receiver into a 4 KB ring; reads and writes sleep between polls; no interrupt is enabled) and
+leave the other port to the HAL as the console and debugger port. Each runs a loopback test of both rates when it loads; `tools/bootcheck/boot origin200-serial`
+moves a pattern file over COM1 with NT's own `mode` and `copy` under `ioc3ser`, and the Origin 350 and Tezro desktop checks wait for `ioc4ser`'s loopback lines.
 
 Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `mace-audio`, `rad1`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
 against a recording backend; these crates hold only the NT glue. `ip27/video` (`originfb.sys`, for QEMU's

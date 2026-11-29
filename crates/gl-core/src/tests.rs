@@ -4,6 +4,9 @@ use crate::consts::*;
 use crate::scene;
 use crate::Gl;
 
+#[path = "../benches/raster/scenes.rs"]
+mod scenes;
+
 fn gl(w: u32, h: u32) -> Gl {
     let mut g = Gl::new(w, h, "test", "test");
     g.matrix_mode(PROJECTION);
@@ -156,6 +159,49 @@ fn state_errors_are_reported_once_and_cleared() {
     assert_eq!(g.get_error(), STACK_UNDERFLOW);
 }
 
+#[test]
+fn a_scissored_clear_fills_only_its_rectangle_and_keeps_a_masked_depth() {
+    let mut g = gl(8, 6);
+    g.clear_color(1.0, 0.0, 0.0, 1.0);
+    g.clear_depth(0.25);
+    g.enable(SCISSOR_TEST);
+    g.scissor(2, 1, 3, 2);
+    g.depth_mask(false);
+    g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
+    let red = (0..48).filter(|&i| g.color[i] == 0xff00_00ff).collect::<Vec<_>>();
+    assert_eq!(red, [10, 11, 12, 18, 19, 20]);
+    assert!(g.depth.iter().all(|&z| z == 0x00ff_ffff));
+    g.depth_mask(true);
+    g.clear(DEPTH_BUFFER_BIT);
+    assert_eq!(g.depth.iter().filter(|&&z| z != 0x00ff_ffff).count(), 6);
+}
+
+/// The normal matrix is kept between vertices: it must follow the modelview matrix through a rotation and a pop.
+#[test]
+fn lighting_follows_the_modelview_matrix_through_a_push_a_rotation_and_a_pop() {
+    let mut g = gl(4, 4);
+    g.enable(LIGHTING);
+    g.enable(LIGHT0);
+    // the vertex sits on the axis, so turning the matrix turns the normal and leaves the pixel where it is
+    g.translate(2.0, 2.0, 0.0);
+    let lit = |g: &mut Gl| {
+        g.begin(POINTS);
+        g.normal3(0.0, 0.0, 1.0);
+        g.vertex4(0.0, 0.0, 0.0, 1.0);
+        g.end();
+        let p = g.color[2 * 4 + 2];
+        g.clear(COLOR_BUFFER_BIT);
+        p
+    };
+    let before = lit(&mut g);
+    g.push_matrix();
+    g.rotate(90.0, 0.0, 1.0, 0.0);
+    let turned = lit(&mut g);
+    g.pop_matrix();
+    assert!(before != 0 && turned != 0 && before != turned);
+    assert_eq!(lit(&mut g), before);
+}
+
 fn scene_frame() -> Gl {
     let mut g = Gl::new(scene::WIDTH as u32, scene::HEIGHT as u32, "Origami", "Origami test");
     scene::draw(&mut g);
@@ -256,3 +302,62 @@ fn the_scene_as_a_span_stream_paints_the_same_window_from_far_fewer_words_than_p
 fn alloc_window(w: u32, h: u32) -> Vec<u32> {
     std::vec![0; (w * h) as usize]
 }
+
+/// Colour, depth and counters of a finished frame: what an optimised rasteriser must leave exactly as it was.
+fn state_hash(g: &Gl) -> u64 {
+    let s = g.stats;
+    let counts = [s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices];
+    scene::hash(g.color.iter().chain(&g.depth).chain(&counts).flat_map(|p| p.to_le_bytes()))
+}
+
+/// Pinned from the rasteriser before it was optimised: every depth function, blend factor, filter, wrap, environment,
+/// cull mode, scissor and shade model, with clipped and off-screen primitives.
+#[test]
+fn random_primitives_under_every_state_draw_the_pixels_depths_and_counts_they_always_did() {
+    let got: Vec<u64> = (0..scenes::FUZZ_VARIANTS).map(|v| state_hash(&scenes::fuzz(v))).collect();
+    assert_eq!(got, FUZZ_PINS);
+}
+
+/// A triangle too big for 32-bit edge values is walked in 64 bits: that walk must give the same frames.
+#[test]
+fn the_64_bit_walk_draws_what_the_32_bit_walk_does() {
+    let got: Vec<u64> = (0..scenes::FUZZ_VARIANTS)
+        .map(|v| {
+            let mut g = Gl::new(scenes::FUZZ_SIZE.0, scenes::FUZZ_SIZE.1, "fuzz", "fuzz");
+            g.wide = true;
+            state_hash(&scenes::fuzz_on(g, v))
+        })
+        .collect();
+    assert_eq!(got, FUZZ_PINS);
+}
+
+#[test]
+fn the_benchmark_scenes_draw_the_frames_they_always_did() {
+    let got: Vec<u64> = scenes::SCENES
+        .iter()
+        .map(|s| {
+            let mut g = Gl::new(s.w, s.h, "t", "t");
+            (s.draw)(&mut g);
+            state_hash(&g)
+        })
+        .collect();
+    assert_eq!(got, SCENE_PINS);
+}
+
+const FUZZ_PINS: [u64; 40] = [
+    0xd50943dc63eaa245, 0xe7ae1b8c263bf23e, 0x7afe74c3da78912e, 0x441f9af837ac6f22,
+    0xff543a23bdf21915, 0xb2c3aec5f64bb40f, 0x5d5edfa3de66195f, 0x6fa23c6e9a281274,
+    0x6ef2148c607205c5, 0x1c44a7841a4a5de3, 0xeb1320e34826893b, 0xb2a13698f9c6c686,
+    0x1ecbb70e3323acbd, 0x3c9ed772033c6b84, 0x4865c454b9865ee8, 0x4b881ba0a31961f5,
+    0xa7b9570322cc62a9, 0x49121bd408af002d, 0xfc0a0531d3da998d, 0x2a9385a2dad08f08,
+    0x7d31cb94bc1b9e16, 0xc3cbd0e896433a6b, 0x0ebc207d7d95262a, 0xd7b028723c0ff056,
+    0xe0f0a5af8560f3b4, 0x6ff0c5118cf95877, 0xa6b194474273833b, 0x826a2403b54bf695,
+    0x06e890c66606b083, 0x3c7e633f511eceda, 0xa8320655e826e360, 0x9d65b44391c378be,
+    0x6e10c7122ff4cc6b, 0xf99488ea4557e312, 0xbdf97445279b67ba, 0x86fa1d49a2c4439c,
+    0x9c54c474b990d87c, 0x620b45bcf84210bb, 0x57d95463991c7d51, 0x7a87b94d3cb5674b,
+];
+const SCENE_PINS: [u64; 6] = [
+    0x806403cd98e2de66, 0x0337f7a6481672ca, 0x4f6f6d1cf8ac3ec0,
+    0x3425d426160a960f, 0x8cc95d7500d971ac,
+    0x3a119ea40044326d,
+];

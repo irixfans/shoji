@@ -1,0 +1,246 @@
+//! The Origin 300's way back to IRIX from the little-endian stage: `OSMODE=irix` at a restart, or the menu entry. Parks the
+//! other processors, rewrites flash sector 0 from the stock copy (D-0032) and resets the node into the stock PROM.
+use alloc::vec::Vec;
+use core::alloc::{GlobalAlloc, Layout};
+use core::arch::asm;
+use core::cell::UnsafeCell;
+use core::convert::Infallible;
+use core::ptr::write_volatile;
+
+use arcfw::fw;
+use arcfw::stage::Platform;
+use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
+use nodeflash::driver::{Little, Window};
+use nodeflash::install;
+
+use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, VA_HEAD_E, VA_HEAD_F, VA_HUB};
+
+const PI_CPU_NUM: u32 = 0x20;
+const CPU_PRESENT_A: u32 = 0x40;
+const CPU_ENABLE_A: u32 = 0x50;
+/// `nodeflash` allocates whole sectors; the stage is leaving, so the top of RAM is free.
+const ARENA: u32 = 1 << 20;
+const SPB: u32 = 0xa000_1000;
+
+// ---- the allocator `nodeflash` needs: bump, never freed, over the arena
+
+struct Arena(UnsafeCell<(usize, usize)>);
+unsafe impl Sync for Arena {}
+
+#[global_allocator]
+static HEAP: Arena = Arena(UnsafeCell::new((0, 0)));
+
+unsafe impl GlobalAlloc for Arena {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let (next, end) = unsafe { &mut *self.0.get() };
+        let at = next.next_multiple_of(l.align());
+        if *next == 0 || at + l.size() > *end {
+            return core::ptr::null_mut();
+        }
+        *next = at + l.size();
+        at as *mut u8
+    }
+    unsafe fn dealloc(&self, _: *mut u8, _: Layout) {}
+}
+
+// ---- the flash through a little-endian CPU
+
+/// The boot space through xkphys, `0x9000_0000_1800_0000` plus the offset, as the shim does (KSEG1 bus-errors on QEMU).
+/// Each access sets Status.KX around itself.
+struct Boot;
+
+impl Window for Boot {
+    fn store64(&mut self, offset: u32, value: u64) {
+        let (hi, lo) = ((value >> 32) as u32, value as u32);
+        unsafe {
+            asm!(
+                ".set push", ".set noat", ".set mips3",
+                "mfc0 {s}, $12",
+                "ori {t}, {s}, 0x80",
+                "mtc0 {t}, $12",
+                "nop", "nop", "nop", "nop",
+                "lui {a}, 0x9000", "dsll32 {a}, {a}, 0", "lui {t}, 0x1800", "or {a}, {a}, {t}", "daddu {a}, {a}, {off}",
+                "dsll32 {t}, {hi}, 0", "dsll32 {u}, {lo}, 0", "dsrl32 {u}, {u}, 0", "or {t}, {t}, {u}",
+                "sd {t}, 0({a})",
+                "mtc0 {s}, $12",
+                "nop", "nop", "nop", "nop",
+                ".set pop",
+                off = in(reg) offset, hi = in(reg) hi, lo = in(reg) lo,
+                s = out(reg) _, t = out(reg) _, u = out(reg) _, a = out(reg) _,
+                options(nostack),
+            );
+        }
+    }
+    fn load16(&mut self, offset: u32) -> u16 {
+        let v: u32;
+        unsafe {
+            asm!(
+                ".set push", ".set noat", ".set mips3",
+                "mfc0 {s}, $12",
+                "ori {t}, {s}, 0x80",
+                "mtc0 {t}, $12",
+                "nop", "nop", "nop", "nop",
+                "lui {a}, 0x9000", "dsll32 {a}, {a}, 0", "lui {t}, 0x1800", "or {a}, {a}, {t}", "daddu {a}, {a}, {off}",
+                "lhu {v}, 0({a})",
+                "mtc0 {s}, $12",
+                "nop", "nop", "nop", "nop",
+                ".set pop",
+                off = in(reg) offset, v = out(reg) v,
+                s = out(reg) _, t = out(reg) _, a = out(reg) _,
+                options(nostack),
+            );
+        }
+        v as u16
+    }
+    /// Count runs at half the CPU clock; 50 ticks a microsecond is under that for any clock over 100 MHz.
+    fn delay_us(&mut self, us: u32) {
+        let t0 = count();
+        while count().wrapping_sub(t0) < us * 50 {}
+    }
+}
+
+/// The stub the shim installed, rebuilt from the same constants (`chainload/ip35`): a mismatch is refused before the erase.
+fn stub() -> Vec<u8> {
+    use chainload::ip35 as board;
+    let p = Ip35Stub {
+        blob_flash: board::BLOB_FLASH,
+        magic_read: install::IP35.lane.le_fetch(b"NTCL", 0),
+        md_pa: board::MD_MEMORY_CONFIG,
+        ram_phys: board::RECORD_PHYS,
+        words: board::BLOB_BYTES / 4,
+        entry: board::LAYER_ENTRY,
+    };
+    install::stub_bytes(&install::IP35, &ip35_stub_words(p))
+}
+
+// ---- the node's processors and its reset
+
+/// A Bedrock register of the node, byte-reversed for a little-endian processor.
+fn hub(pa: u32) -> u64 {
+    unsafe { ld64(VA_HUB + (pa - HUB_PHYS)) }.swap_bytes()
+}
+
+fn set_hub(pa: u32, v: u64) {
+    unsafe { sd64(VA_HUB + (pa - HUB_PHYS), v.swap_bytes()) };
+}
+
+/// Position `n` is slot `n & 1` of processor interface `n >> 1`.
+fn pi(n: u32, reg: u32) -> u32 {
+    NODE_NAMED + (n >> 1) * PI1_OFFSET + reg + 8 * (n & 1)
+}
+
+pub enum Refused {
+    /// Only the boot processor (the one the stage runs on) returns.
+    NotBoot,
+    NoRoom,
+    /// Another processor's enable would not clear.
+    Park,
+    Flash(install::Error),
+}
+
+fn why(r: &Refused) -> &'static str {
+    use install::Error::*;
+    match r {
+        Refused::NotBoot => "not the boot processor",
+        Refused::NoRoom => "no RAM to work in",
+        Refused::Park => "another processor would not park",
+        Refused::Flash(Flash(_)) => "the flash did not answer as it should",
+        Refused::Flash(UnknownPart(..)) => "the flash is not the part the stock PROM accepts",
+        Refused::Flash(NotAStockImage) => "sector 0 or the payload is not the stock image",
+        Refused::Flash(AlreadyBigEndian) => "the mode word already says big-endian",
+        Refused::Flash(NotInstalled) => "the dual-order block is not in sector 0",
+        Refused::Flash(StubMismatch) => "the stub in the flash is not the shim's",
+        Refused::Flash(NoStockCopy | BadStockCopy) => "no valid stock copy of sector 0 in the flash tail",
+        Refused::Flash(_) => "refused",
+    }
+}
+
+/// Clears each other fitted processor's Bedrock CPU enable (software expectation; QEMU leaves the line unconnected).
+/// Returns the positions cleared.
+fn park_others(me: u64) -> Result<u32, Refused> {
+    let mut cleared = 0;
+    for n in (0..4).filter(|&n| u64::from(n) != me && hub(pi(n, CPU_PRESENT_A)) & 1 != 0) {
+        set_hub(pi(n, CPU_ENABLE_A), 0);
+        cleared |= 1 << n;
+        if hub(pi(n, CPU_ENABLE_A)) & 1 != 0 {
+            arcfw::p!("[arc] return to IRIX: processor {} did not park\n", n);
+            unpark(cleared);
+            return Err(Refused::Park);
+        }
+        arcfw::p!("[arc] return to IRIX: processor {} parked\n", n);
+    }
+    Ok(cleared)
+}
+
+/// Whether a cleared enable survives the node reset is unknown, so none is left clear.
+fn unpark(mask: u32) {
+    for n in (0..4).filter(|&n| mask >> n & 1 != 0) {
+        set_hub(pi(n, CPU_ENABLE_A), 1);
+    }
+}
+
+/// Both XBridge heads back to big-endian system mode, as `hand_off_bridge` found them; a node reset leaves them little-endian
+/// and the stock PROM's I/O discovery stops. The stage's console, on head F, is gone after this.
+fn restore_heads() {
+    const SYS_END: u32 = 1 << 9;
+    for head in [VA_HEAD_E, VA_HEAD_F] {
+        let control = (head + 0x20) as *mut u32;
+        unsafe { write_volatile(control, core::ptr::read_volatile(control) | SYS_END) };
+    }
+}
+
+/// The shim's restart stores, after clearing the stage's SPB so the PROM's second processor does not trust it.
+fn reset_node() -> ! {
+    use chainload::ip35 as board;
+    unsafe { write_volatile(SPB as *mut u32, 0) };
+    set_hub(board::NI_RESET_ENABLE, board::RESET_ENABLE);
+    set_hub(board::NI_PORT_RESET, board::PORT_RESET_LOCAL);
+    loop {}
+}
+
+fn return_to_irix(plat: &Ip35) -> Result<Infallible, Refused> {
+    let me = hub(HUB_PHYS + PI_CPU_NUM);
+    if me != 0 {
+        return Err(Refused::NotBoot);
+    }
+    if plat.ram_bytes < 4 * ARENA {
+        return Err(Refused::NoRoom);
+    }
+    let top = 0xa000_0000 + plat.ram_bytes as usize;
+    unsafe { *HEAP.0.get() = (top - ARENA as usize, top) };
+    let parked = park_others(me)?;
+    pr("[arc] return to IRIX: warning: sector 0 is erased next; a power loss before it is rewritten needs external reprogramming\n");
+    pr("[arc] return to IRIX: rewriting sector 0 from the stock copy\n");
+    let r = install::switch_to_irix(&mut Little(Boot), &install::IP35, &stub());
+    unpark(parked);
+    r.map_err(Refused::Flash)?;
+    pr("[arc] return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node\n");
+    restore_heads();
+    reset_node()
+}
+
+/// At a restart: switches if `OSMODE` asks for IRIX; returns only when it does not, or is refused.
+pub fn if_asked(plat: &mut Ip35) {
+    let st = fw::stage();
+    if !st.wants_irix() {
+        return;
+    }
+    pr("[arc] OSMODE irix: restarting in IRIX\n");
+    let Err(r) = return_to_irix(plat);
+    arcfw::p!("[arc] return to IRIX refused: {}\n", why(&r));
+    st.env.set(b"OSMODE", b"nt");
+}
+
+/// The firmware menu, offered where the stage would stop; its one entry is `OSMODE=irix` and a restart.
+pub fn menu() -> ! {
+    let plat = super::PLAT.m();
+    pr("\nFirmware menu\n  1  Restart in IRIX\nSelection: ");
+    loop {
+        if plat.get() == Some(b'1') {
+            pr("1\n");
+            fw::stage().env.set(b"OSMODE", b"irix");
+            if_asked(plat);
+            pr("\nSelection: ");
+        }
+    }
+}

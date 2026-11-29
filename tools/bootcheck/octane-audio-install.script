@@ -1,0 +1,39 @@
+# Steps for the octane-audio-install check (see serialtest seq): log on, dismiss the first-run dialogs, and install rad1.sys and rad1.dll through the
+# Multimedia applet's Add button from the oemsetup.inf on D:, as NT 4.0 expects; the host then reads the registry and files from the disk image.
+# Every wait is long because a loaded host draws slowly; the shots are for the notebook.
+5@begin-logon key ctrl-alt-delete
+5@logon-dialog shot logon-dialog
+2 key ret
+5@desktop shot desktop
+10 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+10 key ctrl-esc
+8 key r
+10 type control mmsys.cpl
+5 key ret
+90 shot mm-audio
+5 key ctrl-tab
+5 key ctrl-tab
+5 key ctrl-tab
+5 key ctrl-tab
+20 shot mm-devices
+5 key alt-a
+40 shot install-list
+5 key ret
+40 shot install-path
+5 key home
+2 key shift-end
+5 type d:\
+5 key ret
+60 shot add-list
+5 key ret
+90 shot added
+5 key ret
+40 shot after-added
+5 key ret
+40 shot after-ok
+60 shot final

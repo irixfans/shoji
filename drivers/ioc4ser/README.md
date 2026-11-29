@@ -1,0 +1,24 @@
+# ioc4ser
+
+`ioc4ser.sys`, the serial port driver for the IOC4's UART 1, installed as `serial.sys` in place of the stock driver. UART 1 is COM1; UART 0 stays with the HAL as the console and debugger port. The 16550 registers, the divisor rule and the clock choice are `ioc4::uart` in [`crates/ioc4`](../../crates/ioc4), host-tested; the driver body is the shared [`serialport`](../serialport) core, and this crate finds the IOC4 and supplies its register access.
+
+Serves the Origin 350 (and, by the same IO9, the Onyx 350 and Tezro) in NT's bus numbering: the IOC4 is configuration device 1 of PIC head 0, PCI bus 0. IOC4 chip revision `0x53` in the published Origin 350 captures. Nothing here has run on a machine.
+
+Design: polled, as [`ioc3ser`](../ioc3ser). A 10 ms timer drains the receiver into a 4 KiB ring, reads and writes sleep between polls, and no interrupt is enabled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing `ioc4ser: loopback at 9600 bytes ok 00000100` and the same at 115200. The UART clock is 66.67 MHz when bit 0 of the miscellaneous control word at BAR0 `+0x24` is set and 33.33 MHz when it is clear (OpenBSD's rule), and the divisor is IRIX's `(clock + 8 baud) / (16 baud)`, refused when it misses the rate by more than 1 percent. The driver prints the clock it chose. The byte registers sit at their address xor 3 (`ioc4::BYTE_LANE`, the rule R inference).
+
+Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
+
+```sh
+NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ioc4ser/build.sh
+```
+
+Run: `tools/bootcheck/boot origin350-prom-desktop` and `tezro-prom-desktop` install it and wait for the loopback lines. Neither moves data over COM1 with NT's own `mode` and `copy` yet, as `origin200-serial` does for the IOC3.
+
+Sources: the chips reverse-engineering repository's IOC4 pages at `c09ef8ec` (`byte-lanes.md`, `uart-clock.md`: the lane layout, the IRIX divisor and its refusal rule, OpenBSD's clock bit); OpenBSD's `iof.c` and `com_iof.c` for the structure. QEMU's IOC4 is the test bench, not a source.
+
+Unsure:
+- The clock. IRIX and the PROM take it from the PIC's speed field and never read `+0x24`; OpenBSD's bit is evidence only that it is set on the boards OpenBSD ran. QEMU's Origin 350 reports 33.33 MHz and its Tezro 66.67 MHz, both approximations by its manual page. The divisor changes nothing a guest sees on the model; it matters on silicon.
+- Which IOC4 UART reaches which connector on a real IO9 (the product guides do not say), and whether UART 1 works in PIO mode without the serial control word the DMA driver writes.
+- The byte lane on silicon, and whether the serial path interrupts there (this driver is polled).
+
+See [the Origin 350 design, 5.3](../../docs/designs/ip35-nt-platform.md) and the [ip35 notebook](../../docs/notebooks/ip35.md).

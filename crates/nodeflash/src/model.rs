@@ -4,7 +4,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::driver::{Bus, Part, Unit};
+use crate::driver::{Bus, Part, Unit, Window};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -255,5 +255,35 @@ impl Bus for Model {
 
     fn delay_us(&mut self, us: u32) {
         self.elapsed_us += us as u64;
+    }
+}
+
+/// QEMU's big-endian flash device as a little-endian CPU sees it: a store that is more than a word once reversed is refused
+/// with no cycle, a read comes back reversed.
+pub struct LeCpuWindow<'a> {
+    pub model: &'a mut Model,
+    pub refused: u32,
+}
+
+impl<'a> LeCpuWindow<'a> {
+    pub fn new(model: &'a mut Model) -> Self {
+        Self { model, refused: 0 }
+    }
+}
+
+impl Window for LeCpuWindow<'_> {
+    fn store64(&mut self, offset: u32, value: u64) {
+        let v = value.swap_bytes();
+        if v > 0xffff {
+            self.refused += 1;
+            return;
+        }
+        self.model.write(offset / 8, v as u16);
+    }
+    fn load16(&mut self, offset: u32) -> u16 {
+        self.model.read(offset / 2).swap_bytes()
+    }
+    fn delay_us(&mut self, us: u32) {
+        self.model.delay_us(us);
     }
 }

@@ -21,6 +21,18 @@ use crate::isp::{Isp, IspDisk, Rings};
 #[cfg(feature = "isp12160")]
 use crate::isp12160::{Chip, Mem, QDisk, Win};
 
+/// The Origin 300's way back to IRIX: the stage's menu entry and `OSMODE=irix` at a restart.
+#[cfg(feature = "irix")]
+#[path = "ip35_irix.rs"]
+mod irix;
+#[cfg(not(feature = "irix"))]
+mod irix {
+    pub fn if_asked(_: &mut super::Ip35) {}
+    pub fn menu() -> ! {
+        loop {}
+    }
+}
+
 /// The Origin 350's front-end: the PIC and the IOC4 in place of the two XBridge heads.
 #[cfg(feature = "pic")]
 #[path = "ip53.rs"]
@@ -540,6 +552,9 @@ impl Platform for Ip35 {
         Some(Time { year: t.year, month: u16::from(t.month), day: u16::from(t.day), hour: u16::from(t.hour), minute: u16::from(t.minute), second: u16::from(t.second) })
     }
     fn exit(&mut self, why: Exit) -> ! {
+        if matches!(why, Exit::Restart | Exit::Reboot) {
+            irix::if_asked(self);
+        }
         arcfw::p!("[arc] {:?}: halted\n", why);
         loop {}
     }
@@ -905,16 +920,16 @@ fn boot() -> ! {
     let auto = st.env.get(b"AutoLoad").is_some_and(|v| v.first().is_some_and(|c| c.eq_ignore_ascii_case(&b'y')));
     let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else {
         pr("nothing to boot\n");
-        loop {}
+        irix::menu()
     };
     if !auto {
         pr("AutoLoad is off: halted\n");
-        loop {}
+        irix::menu()
     }
     arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
     let r = fw::boot(path);
     arcfw::p!("[arc] Execute returned {}; halted\n", r);
-    loop {}
+    irix::menu()
 }
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a

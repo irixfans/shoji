@@ -1,5 +1,5 @@
 name = "octane-audio"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 and booted by ql10wnt, originfb on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port, and rad1.sys on the onboard RAD1 (Bridge device 3, board 12) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-octane.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, mmdrv.dll and rad1.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 and booted by ql10wnt, originfb on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port, and rad1.sys on the onboard RAD1 (Bridge device 3, board 12) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-octane.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
 run = "tools/bootcheck/boot octane-audio"
 
 [[marker]]
@@ -77,7 +77,7 @@ gain = [0.75, 0.375]
 tol = 0.01
 
 # wave in: the emulator's audio input is fed a looping one-second 48 kHz WAV of this signal (QEMU's wav backend, `input-path`), and the guest's
-# `audiotool rec 44100` records about three seconds of it through winmm, mmdrv.dll and the wave-in device to D:\rec.wav. The input runs from the
+# `audiotool rec 44100` records about three seconds of it through winmm, rad1.dll and the wave-in device to D:\rec.wav. The input runs from the
 # codec's reset, so the recording starts anywhere in the loop: each channel is fitted with a sine of its own frequency at a free phase.
 # The first run recorded at 22.05 kHz and the tones came back an octave low: the model's analog input runs at 44.1 kHz whatever the generator says.
 [record]

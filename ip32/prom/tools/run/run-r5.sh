@@ -1,6 +1,7 @@
 #!/bin/sh
 # Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU[_R5K].
 # usage: run-r5.sh SHOJI_DIR FWBIN TAG   as run-d.sh but on QEMU's R5000 O2 offering (ec=3 ep=5 test inputs)
+# FWBIN is the proof build (SHOJI_VARIANT=proof, the default): the stock comparison has no boot art
 set -eu
 S=${M5_RUN:?directory holding unpack/ and the stock captures}
 O=${M5_BUILD:?the tools/build -w directory}/out/fw

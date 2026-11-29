@@ -20,6 +20,7 @@ driven by the clock. DEVARC_DISK names a raw disk
 attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, and DEVARC_CDROM an ISO at id 4.
 DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
+DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
 branch spike/indy-ps2-tab for Tab. If a step never finishes the screen is saved in SERIAL.LOG.failed.png.
@@ -208,6 +209,11 @@ def main():
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
                     bc.run_script(os.environ["DEVARC_SCRIPT"], Console(m, d), end, log + ".failed.png")
+                if os.environ.get("DEVARC_KEEP_DISK"):
+                    m.sendall(b"cow commit\n")
+                    m.settimeout(900)
+                    while b"committed" not in text:
+                        text += m.recv(1 << 16)
                 open(log + ".mon", "wb").write(text)
                 until = os.environ.get("DEVARC_UNTIL", "").encode()
                 # the log file is the record: the socket may have been dropped while nobody read it

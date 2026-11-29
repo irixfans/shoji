@@ -12,6 +12,8 @@ SECTIONS {
 /*LE_LOW*/
   /* The cache routines sit where SGI's do: one `cache` operand is the address of the flush loop. */
   .text.cacheops 0x81006518 : AT(0x81006518) { KEEP(*(.text.cacheops)) }
+  /* Only the `fixture` build has these: the second platform file does not fit the first chunk. */
+  .text.altcopy 0x810a0000 : AT(0x810a0000) { *(.text.*ip32_alt_copy*) }
   .text 0x81006a50 : AT(0x81006a50) { *(.text .text.*) }
 
   /* The records are file bytes only: the loader reads them from the segment and

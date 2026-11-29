@@ -14,7 +14,9 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/rad1/build.sh
 
 **Wave in (boards 12 and 7).** A second device, `\Device\WaveIn0` with the link `\DosDevices\WaveIn0`, serves `waveIn*`: the control codes are the same set (`SET_FORMAT`, `QUERY_FORMAT`, `GET_CAPABILITIES` with a 78-byte `WAVEINCAPSW`, `SET_STATE` with `WAVE_DD_RECORD`, `STOP` and `RESET`, `GET_POSITION`) and each `waveInAddBuffer` is a pended `ReadFileEx`. A handle opened for read asks questions on this device too, so the recording is claimed by the file that sets the format. The same 10 ms timer empties the input ring into the queued buffers (frames that arrive with no buffer queued are dropped) and completes full ones; `waveInStop` returns the buffer being filled with what it has. The analog pair shares one clock generator, so a recording cannot change the rate under a stream that is playing. The PCI board (board 13) has no analog input and no wave-in device.
 
-**Not done:** MIDI, the Multimedia applet's Add button (`oemsetup.inf`) and the PCI board's ADAT output and AES3 input. The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS`, with `AUDIO_SVC=rad1`).
+**Install.** [`oemsetup.inf`](oemsetup.inf) is the driver disk the Multimedia applet's Add button reads with `sgimix.dll` (which creates the service when the applet sends `DRV_INSTALL`): `octane-audio-install` installs through the applet and `INSTALL_DISK=... boot octane-audio` runs the audio check on the result.
+
+**Not done:** MIDI and the PCI board's ADAT output and AES3 input. The service key is added by `ip27/guest/bigdisk.sh` (`AUDIO_SYS`, with `AUDIO_SVC=rad1`).
 
 **Unsure.** What a little-endian CPU's DMA looks like to a real RAD1 (the driver probes it at load and logs the result), the ring length the analog engine takes, and everything else the [crate README](../../crates/rad1/README.md) marks. The Octane is emulator-only for NT ([D-0013](../../docs/decisions/D-0013-octane-emulator-only.md)), so this is a test of the driver against QEMU's model; the MediaIO is a real product path, tested the same way.
 

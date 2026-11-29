@@ -14,6 +14,9 @@
 extern crate alloc;
 #[cfg(test)]
 extern crate std;
+// the benchmark scenes, which tests include, name this crate from outside
+#[cfg(test)]
+extern crate self as gl_core;
 
 pub mod consts;
 mod gl;

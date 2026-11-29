@@ -25,6 +25,7 @@ row; --tamper changes one byte of our block first, so it must fail).
 import argparse, hashlib, json, os, random, re, socket, struct, subprocess, sys, time, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import m4
 
 BANNER = b"vixnt loader: hello from an ARC client, argc 9"
 EXIT_RE = re.compile(rb"vixnt-loader: exit status (\d+)\r?\n")
@@ -330,7 +331,7 @@ def main_m3(a):
     try:
         qmp = Qmp(f"{out}/qmp.sock")
         shot = lambda n: (qmp.cmd("screendump", filename=f"{out}/{n}.ppm", format="ppm"), time.sleep(0.5), f"{out}/{n}.ppm")[2]
-        time.sleep(30); qmp.key("esc"); time.sleep(12); qmp.key("1"); time.sleep(5); qmp.key("ret")
+        m4.press_boot_keys(qmp, out)
         end = time.time() + 240
         while time.time() < end and b"returning to the PROM" not in com2():
             time.sleep(0.5)
@@ -563,7 +564,7 @@ def main():
         qmp = Qmp(f"{out}/qmp.sock")
         shot = lambda n: (qmp.cmd("screendump", filename=f"{out}/{n}.ppm", format="ppm"), time.sleep(0.5), f"{out}/{n}.ppm")[2]
         # the PROM pauses on the model's failed clock check: Esc, then Boot Selections and Enter
-        time.sleep(30); qmp.key("esc"); time.sleep(12); qmp.key("1"); time.sleep(5); qmp.key("ret")
+        m4.press_boot_keys(qmp, out)
         end = time.time() + 60
         while time.time() < end and BANNER not in open(f"{out}/com2.log", "rb").read():
             time.sleep(0.5)
@@ -578,8 +579,13 @@ def main():
             good = w in got
             print("ok  " if good else "FAIL", w if good else f"{w}   (loader printed: {[g for g in got if g.split()[:3] == w.split()[:3]] or 'nothing'})")
             ok &= good
-        time.sleep(1)  # the loader holds the screen for a few seconds
-        p = shot("loader")
+        # the loader holds the screen for five seconds: look for its text during that time, not once a second after (a slow guest or a
+        # busy QMP socket makes a single late dump miss it)
+        hold = time.time() + 5
+        while True:
+            p = shot("loader")
+            if (crop(p, LINE_CROP) == LINE_CROP[4] and crop(p, M2_CROP) == M2_CROP[4]) or time.time() > hold:
+                break
         got = crop(p, LINE_CROP)
         print("ok  " if got == LINE_CROP[4] else "FAIL", "the line is on the PROM's console", got)
         ok &= got == LINE_CROP[4]
@@ -614,6 +620,9 @@ def main():
         good = m is not None and m[1] == b"0"
         print("ok  " if good else "FAIL", "the loader's exit line on COM2:", m[0].decode() if m else "missing")
         ok &= good
+        runs = open(f"{out}/com2.log", "rb").read().count(BANNER)
+        print("ok  " if runs == 1 else "FAIL", f"the PROM started the loader once ({runs} banners on COM2)")
+        ok &= runs == 1
         for n in ("loader", "exit", "menu"):
             png(f"{out}/{n}.ppm", f"{out}/{n}.png")
     finally:

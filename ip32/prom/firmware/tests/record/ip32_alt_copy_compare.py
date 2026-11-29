@@ -2,7 +2,7 @@
 on the same scripted machine and compare what each does: the calls out of the copy (with their arguments), the chip
 register accesses in order, the return value and the memory the routine owns.
 
-    tools/re-run --workspace DIR python3 rec/ip32_alt_copy_compare.py [--seeds N] [--only NAME]... [--show]
+    tools/re-run --workspace DIR python3 rec/ip32_alt_copy_compare.py [--seeds N] [--only NAME]... [--show] [--missed]
 
 DIR holds fw418.flat (the 4.18 firmware segment at its run-time addresses, see flat.py), firmware.elf and firmware.nm
 (`mips-linux-gnu-nm -C -n firmware.elf`) of a build with `--features fixture`, so every routine and every call out of
@@ -33,6 +33,9 @@ BUF = 0x81110000
 SEGS, SEG_STEP = 0x81120000, 0x1000
 ISA_PA, ISA_LEN = 0x1F3A0000, 0x10000
 CRIME_PA, CRIME_LEN = 0x14000000, 0x1000
+ALT_TEXT, ALT_END = 0x810A0000, 0x810C0000      # where link.ld puts the fixture's copy of the routines
+FLASH_PA, FLASH_LEN = 0x03000000, 0x1000        # a flash window that can be busy: KSEG0 0x83000000, outside the model's RAM
+FLASH_VA = 0x83000000
 BUDGET = 3_000_000
 CALL_CAP = 40
 AREA_STOCK = 0x81054F58
@@ -111,6 +114,12 @@ FUNCS = {
     "fn_023c4c": (0x81023C4C, "ip32_alt_copy_fn_023c4c", "m", False),
     "fn_023cd4": (0x81023CD4, "ip32_alt_copy_fn_023cd4", "", True),
 }
+# Scenarios that reach what the plain ones cannot: name -> (routine, what changes). The clock measurement reports no
+# ticks (the divide traps); the flash stays busy a few reads after each byte.
+VARIANTS = {
+    "fn_02308c_zero": ("fn_02308c", "zero_ticks"),
+    "code_02324c_busy": ("code_02324c", "busy_flash"),
+}
 TABLE_RATES = [1000000, 2000000, 4000000, 8000000, 12000000, 16000000, 20000000, 25000000, 30000000, 33000000, 36000000,
                40000000, 50000000, 66666000, 75000000, 87370000, 90000000, 97500000, 100000000, 112500000, 120000000,
                125000000, 137500000, 150000000, 162500000, 175000000, 200000000, 212500000, 225000000]
@@ -127,17 +136,17 @@ def ph(a):
 
 
 def load_stock(path):
-    return open(path, "rb").read().ljust(0x80000, b"\0")
+    return open(path, "rb").read().ljust(ALT_END - 0x81000000, b"\0")
 
 
 def load_ours(path):
     d = open(path, "rb").read()
     phoff, = struct.unpack(">I", d[28:32])
     phentsize, phnum = struct.unpack(">HH", d[42:46])
-    buf = bytearray(0x80000)
+    buf = bytearray(ALT_END - 0x81000000)
     for i in range(phnum):
         t, off, va, pa, fsz, msz, fl, al = struct.unpack(">8I", d[phoff + i * phentsize:phoff + (i + 1) * phentsize])
-        if t == 1 and va < 0x81060000 and fsz:
+        if t == 1 and (va < 0x81060000 or ALT_TEXT <= va < ALT_END) and fsz:
             buf[va - 0x81000000:va - 0x81000000 + fsz] = d[off:off + fsz]
     return bytes(buf)
 
@@ -169,6 +178,8 @@ class World:
         self.area = area
         mu.mmio_map(ISA_PA, ISA_LEN, self.isa_r, None, self.isa_w, None)
         mu.mmio_map(CRIME_PA, CRIME_LEN, self.crime_r, None, self.crime_w, None)
+        mu.mmio_map(FLASH_PA, FLASH_LEN, self.flash_r, None, self.flash_w, None)
+        self.unreached = None                    # address of the build's word that names the path `unreached` stopped at
         for a in hooks:
             mu.hook_add(UC_HOOK_CODE, self.stop_at_hook, None, se(a), se(a))
         self.hit = None
@@ -212,6 +223,20 @@ class World:
 
     def crime_w(self, uc, off, size, val, ud):
         self.log.append(("crime_w", off, size, val))
+
+    # The flash window: a byte reads back as written, but with bit 7 inverted for `flash_wait` reads after each write.
+    def flash_r(self, uc, off, size, ud):
+        v = self.flash.get(off, 0)
+        if self.flash_left > 0:
+            self.flash_left -= 1
+            v ^= 0x80
+        self.log.append(("flash_r", off, v))
+        return v
+
+    def flash_w(self, uc, off, size, val, ud):
+        self.flash[off] = val & 0xFF
+        self.flash_left = self.flash_wait
+        self.log.append(("flash_w", off, val & 0xFF))
 
     def r32(self, a):
         return struct.unpack(">I", bytes(self.mu.mem_read(ph(a), 4)))[0]
@@ -381,7 +406,7 @@ class World:
         sp = self.reg(29)
         return [self.r32(sp + 0x10 + 4 * i) for i in range(n)]
 
-    def run(self, entry, args, has_ret, loops=False):
+    def run(self, entry, args, has_ret, loops=False, mode=""):
         self.loops = loops
         self.log = []
         self.nodes = 0
@@ -399,6 +424,8 @@ class World:
             try:
                 self.mu.emu_start(se(pc), se(SENT + 4), count=BUDGET)      # past the return, so a delay slot runs
             except UcError as e:
+                if mode == "zero_ticks" and "EXCEPTION" in str(e):      # the divide traps (`break`) and the routine stops
+                    return ("stopped",)
                 return ("fault", str(e)[:30])
             if self.hit is None:
                 break
@@ -416,6 +443,8 @@ class World:
             self.setreg(3, v1)
         pcnow = self.mu.reg_read(UC_MIPS_REG_PC) & 0xFFFFFFFF
         if pcnow != SENT + 4:
+            if mode == "zero_ticks" and self.unreached and self.r32(self.unreached):     # the rebuild stops where stock traps
+                return ("stopped",)
             return ("budget",)
         v0 = self.reg(2)
         if has_ret == "byte":
@@ -425,7 +454,7 @@ class World:
         return ("done", v0) if has_ret else ("done",)
 
 
-def prepare(w, rng, name, kind, ours_sym):
+def prepare(w, rng, name, kind, ours_sym, mode=""):
     """Lay out the machine for one scenario, then return the argument list."""
     w.mu.mem_write(ph(0x81000000), w.image)
     w.mu.mem_write(ph(0x81060000), bytes(0x81080000 - 0x81060000))
@@ -444,6 +473,7 @@ def prepare(w, rng, name, kind, ours_sym):
     for n in ("icache_line", "dcache_line", "scache_line"):
         w.w32(st[n], rng.choice([0, 1, 2, 16, 32, 64, 128, 3, 100, 0x2000000]))
     w.w32(st["memory_size"], 0xDEADBEEF)
+    w.flash, w.flash_left, w.flash_wait = {}, 0, (rng.choice([1, 2, 3, 7]) if mode == "busy_flash" else 0)
     # CRIME bank registers: bank 0 first, the rest the same as it, or not, with either size bit.
     bank0 = (rng.getrandbits(32), rng.choice([0x00, 0x100, 0x1FF, 0x2A]) | (rng.getrandbits(32) & ~0x1FF))
     w.banks = {}
@@ -458,6 +488,8 @@ def prepare(w, rng, name, kind, ours_sym):
         target = rng.choice([0, 1, 3_000_000, 70_000_000, 233_000_000, 280_000_000, 0x7FFFFFFF, rng.randrange(1 << 28)])
     ticks = rng.choice([1, 2, 7, 100, 23496, 23500, 1000])
     w.clock = (ticks, (max(target, 0) // max(1, 66666500 // ticks)) & 0xFFFFFFFF)
+    if mode == "zero_ticks":
+        w.clock = (0, w.clock[1])
     # The flash's segment list.
     w.segs = []
     version_at = None
@@ -465,7 +497,8 @@ def prepare(w, rng, name, kind, ours_sym):
         base = SEGS + SEG_STEP * i
         text = rng.choice(SEGMENT_NAMES)
         w.mu.mem_write(ph(base + 0x14), text.encode() + b"\0")
-        if text == "version" or rng.random() < 0.2:
+        bare = text == "version" and rng.random() < 0.15       # no marker: the search runs out at its assertion
+        if not bare and (text == "version" or rng.random() < 0.2):
             at = rng.choice([0, 1, 5, 0x40, 0x200, 0x3F7, 0x3F8, 0x3F9, 0x3FF])
             w.mu.mem_write(ph(base + 0x40 + at), b"VSEGOK\0")
             if at + 8 <= 0x3F9:
@@ -501,6 +534,9 @@ def prepare(w, rng, name, kind, ours_sym):
     if kind == "dws":                                  # the flash writer: destination, word, page counter
         out = [BUF + 0x300 + rng.randrange(4), rng.getrandbits(32), BUF + 0x2F0]
         w.w32(BUF + 0x2F0, rng.choice([0, 1, 0xFC, 0xFD, 0xFE, 0xFF, 0xF0, 0x100, 0x7FFFFFFF]))
+        if mode == "busy_flash":
+            out[0] = FLASH_VA + rng.randrange(4)
+            w.w32(BUF + 0x2F0, rng.choice([0xFC, 0xFD, 0xFE, 0xFF]))
     if kind == "ec":                                   # the CRC step: the bit and the register's address
         out = [rng.choice([0, 1, 2, 3]), BUF + 0x2E0]
         w.w8(BUF + 0x2E0, rng.getrandbits(8))
@@ -538,7 +574,7 @@ def snapshot(w, name, args):
 
 
 def main():
-    seeds, only, show = 60, [], False
+    seeds, only, show, missed = 60, [], False, False
     args = sys.argv[1:]
     while args:
         if args[0] == "--seeds":
@@ -547,8 +583,10 @@ def main():
             only.append(args[1]); args = args[2:]
         elif args[0] == "--show":
             show = True; args = args[1:]
+        elif args[0] == "--missed":
+            missed = True; args = args[1:]
         else:
-            raise SystemExit("usage: ip32_alt_copy_compare.py [--seeds N] [--only NAME]... [--show]")
+            raise SystemExit("usage: ip32_alt_copy_compare.py [--seeds N] [--only NAME]... [--show] [--missed]")
     stock_img = load_stock("/work/fw418.flat")
     our_img = load_ours("/work/firmware.elf")
     sym = symbols("/work/firmware.nm")
@@ -571,10 +609,12 @@ def main():
             print("no symbol for", s)
     sw = World(stock_img, stock_hooks, stock_statics, AREA_STOCK, track=True)
     ow = World(our_img, our_hooks, our_statics, find(sym, "flash_segment_find::FLASH_AREA"))
-    names = [n for n in FUNCS if not only or n in only]
+    ow.unreached = find(sym, "UNREACHED_NAME")
+    names = [n for n in list(FUNCS) + list(VARIANTS) if not only or n in only]
     bad = total = skipped = 0
     for name in names:
-        sentry, osym, kind, has_ret = FUNCS[name]
+        base, mode = VARIANTS.get(name, (name, ""))
+        sentry, osym, kind, has_ret = FUNCS[base]
         oentry = find(sym, "ip32_alt_copy::" + osym)
         if oentry is None:
             print("%-16s no symbol in the rebuilt image (%s)" % (name, osym))
@@ -585,8 +625,8 @@ def main():
             results = []
             for world, entry in ((sw, sentry), (ow, oentry)):
                 rng = random.Random(seed * 104729 + sum(map(ord, name)))
-                a = prepare(world, rng, name, kind, osym)
-                status = world.run(entry, a, has_ret, name == "fn_022eb8")
+                a = prepare(world, rng, base, kind, osym, mode)
+                status = world.run(entry, a, has_ret, base == "fn_022eb8", mode)
                 results.append((status, tuple(world.log), snapshot(world, name, a)))
                 world.last_statics = {n: world.rd(x, 4).hex() for n, x in sorted(world.statics.items())}
             total += 1
@@ -620,12 +660,16 @@ def main():
         pass
     print("stock instructions run, per routine (words of the routine reached):")
     for name in names:
+        if name in VARIANTS:
+            continue
         sentry = FUNCS[name][0]
         end = ends.get(sentry)
         if end:
             n = (end - sentry) // 4
             hit = sum(1 for a in range(sentry, end, 4) if a in sw.blocks)
             print("  %-16s %3d of %3d  %3d%%" % (name, hit, n, 100 * hit // n))
+            if missed and hit < n:
+                print("    not reached: " + " ".join("%#x" % a for a in range(sentry, end, 4) if a not in sw.blocks))
     sys.exit(1 if bad else 0)
 
 

@@ -447,3 +447,13 @@ fn a_ram_disk_reads_and_writes_its_sectors_and_stops_at_its_end() {
     assert_eq!(b, [7u8; 512]);
     assert_eq!(d.read(7, &mut [0u8; 1024]), Err(EIO));
 }
+
+#[test]
+fn osmode_irix_asks_for_irix_in_any_case_and_nt_or_nothing_does_not() {
+    let (mut st, _) = machine();
+    assert!(!st.wants_irix());
+    for (v, want) in [(&b"irix"[..], true), (b"IRIX", true), (b"nt", false), (b"", false), (b"irix2", false)] {
+        st.env.set(b"osmode", v);
+        assert_eq!(st.wants_irix(), want, "{:?}", core::str::from_utf8(v));
+    }
+}

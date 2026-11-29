@@ -20,7 +20,7 @@ pic = ["isp12160", "dep:pic", "dep:ioc4"]
 ip30 = []
 # The O2 (IP32) on QEMU, little-endian from reset.
 o2 = []
-# The O2's ARC layer inside the PROM image (ip32/prom, option nt-arc): the PROM did the hardware set-up and serves console, disks and environment.
+# The O2's ARC layer inside the PROM image (ip32/prom, option arcfw): the PROM did the hardware set-up and serves console, disks and environment.
 o2prom = []
 # The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
 ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc"]
@@ -28,6 +28,8 @@ ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc"]
 newport = ["dep:newport"]
 # With ip27 or ip35: entered from the chain loader's boot block in flash, linked in RAM, with the saved record. Not at the reset vector.
 chain = ["dep:chainload"]
+# With ip35 and chain, the Origin 300 only (the Fuel and the PIC machines have not run it): the way back to IRIX, a firmware menu entry and OSMODE=irix at a restart.
+irix = ["chain", "dep:nodeflash"]
 # The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
 # With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
@@ -38,6 +40,7 @@ trace = ["arcfw/trace"]
 [dependencies]
 arcfw = { path = "../crates/arcfw" }
 chainload = { path = "../crates/chainload", optional = true }
+nodeflash = { path = "../crates/nodeflash", optional = true }
 m48t35 = { path = "../crates/m48t35", optional = true }
 mmio = { path = "../crates/mmio", default-features = false, optional = true }
 hpc3 = { path = "../crates/hpc3", optional = true }

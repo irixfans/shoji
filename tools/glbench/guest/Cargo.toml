@@ -1,0 +1,15 @@
+[package]
+name = "glbench-guest"
+version = "0.0.0"
+edition = "2021"
+description = "gl-core's benchmark scenes as a bare MIPS II program for tools/glbench/count.py"
+
+[dependencies]
+gl-core = { path = "../../../crates/gl-core" }
+
+# its own workspace: tools/ is excluded from the root one
+[workspace]
+
+[profile.release]
+opt-level = 2
+panic = "abort"

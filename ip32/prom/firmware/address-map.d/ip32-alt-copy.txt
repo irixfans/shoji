@@ -1,7 +1,11 @@
 # ip32-alt-copy: the second copy of the platform file, IP32.c, 0x81022c40 to 0x81023e30. START END ITEM; the format is console.txt's.
-# Nothing calls it, so none of it is in the image (every item is `~`): the fixture build keeps each routine as a symbol and
-# tests/record/ip32_alt_copy_compare.py checks it against SGI's under Unicorn. The block at 0x81022c98 is four routines, one per console name; the flash table that
+# Nothing calls it, so none of it is in the image (every item is `~`, and `not-in-image` makes check_map.py hold the build to that):
+# the fixture build keeps each routine as a symbol and tests/record/ip32_alt_copy_compare.py checks it against SGI's under Unicorn,
+# which is the only check it has. The block at 0x81022c98 is four routines, one per console name; the flash table that
 # names 0x8102324c, 0x810232bc and 0x810232c4 (0x8105b48c) is data nothing refers to.
+not-in-image ip32_alt_copy::
+# The calls out of the copy are global symbols of their own in the fixture build (`ext` in ip32_alt_copy.rs).
+support alt_add_child | alt_add_free_descriptor | alt_assert_fail | alt_create_initial_free_memory | alt_delay_us | alt_get_eaddr | alt_hard_reset_request | alt_hex_digit_char | alt_io_sync_stub | alt_measure_count_rate | alt_memory_size_bytes | alt_next_segment_header | alt_panic | alt_power_off | alt_printf0 | alt_printf1 | alt_puts_raw_console | alt_read64 | alt_read_prid_normalised | alt_serial_tx_raw | alt_soft_reset_request | alt_split_descriptor_type | alt_sprintf3 | alt_sprintf4 | alt_strcmp | alt_write64
 0x81022c40 0x81022c64 ~ip32_alt_copy::ip32_alt_copy_fn_022c40
 0x81022c64 0x81022c98 ~ip32_alt_copy::ip32_alt_copy_fn_022c64
 0x81022c98 0x81022cc8 ~ip32_alt_copy::unlisted_code_022c98,~ip32_alt_copy::console_name_serial0,~ip32_alt_copy::console_name_keyboard,~ip32_alt_copy::console_name_pointer
@@ -10,13 +14,13 @@
 0x81022d30 0x81022ddc ~ip32_alt_copy::ip32_alt_copy_fn_022d30
 0x81022ddc 0x81022e08 ~ip32_alt_copy::cpu_harreset_022ddc
 0x81022e08 0x81022e34 ~ip32_alt_copy::cpu_softreset_022e08
-0x81022e34 0x81022e38 ~ip32_alt_copy::unlisted_return_stub_022e34
+0x81022e34 0x81022e38 -   # an empty routine the linker folds: read, not run
 0x81022e3c 0x81022eb8 ~ip32_alt_copy::ip32_alt_copy_fn_022e3c
 0x81022eb8 0x81022ff0 ~ip32_alt_copy::ip32_alt_copy_fn_022eb8
 0x81022ff0 0x8102308c ~ip32_alt_copy::ip32_alt_copy_fn_022ff0
 0x8102308c 0x8102324c ~ip32_alt_copy::ip32_alt_copy_fn_02308c
 0x8102324c 0x810232bc ~ip32_alt_copy::unlisted_code_02324c
-0x810232bc 0x810232c0 ~ip32_alt_copy::unlisted_return_stub_0232bc
+0x810232bc 0x810232c0 -   # an empty routine the linker folds: read, not run
 0x810232c4 0x81023330 ~ip32_alt_copy::ip32_alt_copy_fn_0232c4
 0x81023330 0x81023358 ~ip32_alt_copy::ip32_alt_copy_fn_023330
 0x81023358 0x810233ac ~ip32_alt_copy::unlisted_code_023358

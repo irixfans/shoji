@@ -5,7 +5,7 @@
     dualpack.py image PROM.json OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
                       --be-unpack F --le-unpack F [--append NAME=FILE]... [--env NAME=VALUE]...
 
-The firmware segments are built load-map segments (`ip32/prom/firmware`). Their chunks tile the RAM image the
+The firmware segments are built load-map segments (`ip32/prom/firmware`); pack the ship build (SHOJI_VARIANT=ship). Their chunks tile the RAM image the
 PROM runs, so both builds are cut to that image: the big-endian one first, then the little-endian one with its
 code words swapped, in one LZMA stream (lc 1, lp 2, pb 2). The `firmware` segment of the image is a load map
 whose one chunk is stage two: a thunk that branches by byte order, the two unpackers (`ip32/prom/unpack`) and
@@ -155,7 +155,7 @@ def start_block(sloader, le_entry):
 
 def pack_layer(body):
     """The NT ARC layer as a lazily decoded overlay: it is only wanted when Start System offers the boot to it, and the
-    firmware decodes it into place then (ip32/prom/firmware/src/nt_arc.rs)."""
+    firmware decodes it into place then (ip32/prom/firmware/src/arcfw.rs)."""
     return b"LZMA" + struct.pack(">I", len(body)) + lzma_raw(body)
 
 
@@ -175,9 +175,9 @@ def build_image(prom_json, parts, append, env_seeds, env_record, pack_arc=False)
         if pack_arc:
             append = list(append)
             for k, (n, p) in enumerate(append):
-                if n == "ntarc":
-                    (d / "ntarc.lzma").write_bytes(pack_layer(p.read_bytes()))
-                    append[k] = (n, d / "ntarc.lzma")
+                if n == "arcfw":
+                    (d / "arcfw.lzma").write_bytes(pack_layer(p.read_bytes()))
+                    append[k] = (n, d / "arcfw.lzma")
         files = {"sloader": start_block(parts["be-sloader"], SHIFT), "post1": parts["be-post1"], "firmware": seg}
         for n, data in files.items():
             (d / n).write_bytes(data)
@@ -204,7 +204,7 @@ def main():
     for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack"):
         i.add_argument("--" + n, required=True, type=pathlib.Path)
     i.add_argument("--append", action="append", default=[], metavar="NAME=FILE")
-    i.add_argument("--pack-ntarc", action="store_true", help="store the appended ntarc layer LZMA-packed (the dual firmware's nt-arc build decodes it)")
+    i.add_argument("--pack-arcfw", action="store_true", help="store the appended arcfw layer LZMA-packed (the dual firmware's arcfw build decodes it)")
     i.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     i.add_argument("--env-record", type=pathlib.Path, default=pathlib.Path(__file__).with_name("env-record.json"))
     a = ap.parse_args()
@@ -216,7 +216,7 @@ def main():
         return 0
     parts = {n: getattr(a, n.replace("-", "_")).read_bytes() for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack")}
     flash, n = build_image(a.prom_json, parts, [(k, pathlib.Path(v)) for k, _, v in (x.partition("=") for x in a.append)],
-                           {k: v for k, _, v in (e.partition("=") for e in a.env)}, a.env_record, a.pack_ntarc)
+                           {k: v for k, _, v in (e.partition("=") for e in a.env)}, a.env_record, a.pack_arcfw)
     a.out.write_bytes(flash)
     print(f"{hashlib.sha256(flash).hexdigest()}  {a.out}  (stream {n} bytes)")
     return 0

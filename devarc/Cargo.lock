@@ -41,6 +41,7 @@ dependencies = [
  "mc",
  "mmio",
  "newport",
+ "nodeflash",
  "pic",
  "qlogic-isp",
  "rad4",
@@ -112,6 +113,10 @@ dependencies = [
  "hal-display",
  "mmio",
 ]
+
+[[package]]
+name = "nodeflash"
+version = "0.0.0"
 
 [[package]]
 name = "pic"

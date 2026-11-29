@@ -12,10 +12,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "audioglue"
+version = "0.0.0"
+dependencies = [
+ "sgiaudio",
+]
+
+[[package]]
 name = "audiotool-app"
 version = "0.0.0"
 dependencies = [
- "wave-mixer",
+ "sgiaudio",
 ]
 
 [[package]]
@@ -161,6 +168,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hal2-dll"
+version = "0.0.0"
+dependencies = [
+ "audioglue",
+]
+
+[[package]]
 name = "hal2-drv"
 version = "0.0.0"
 dependencies = [
@@ -244,6 +258,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ioc4ser"
+version = "0.0.0"
+dependencies = [
+ "ioc4",
+ "mmio",
+ "nt-mem",
+ "ntglue",
+ "serialport",
+]
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -308,6 +333,13 @@ dependencies = [
  "mmio",
  "nt-mem",
  "ntglue",
+]
+
+[[package]]
+name = "maceaud-dll"
+version = "0.0.0"
+dependencies = [
+ "audioglue",
 ]
 
 [[package]]
@@ -496,6 +528,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rad1-dll"
+version = "0.0.0"
+dependencies = [
+ "audioglue",
+]
+
+[[package]]
 name = "rad1-drv"
 version = "0.0.0"
 dependencies = [
@@ -588,11 +627,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "sgimix"
+name = "sgiaudio"
 version = "0.0.0"
-dependencies = [
- "wave-mixer",
-]
 
 [[package]]
 name = "shlex"
@@ -643,10 +679,6 @@ dependencies = [
  "usb",
  "usbhid",
 ]
-
-[[package]]
-name = "wave-mixer"
-version = "0.0.0"
 
 [[package]]
 name = "wd33c93"
