@@ -165,8 +165,15 @@ unsafe fn hub_error(b: &mut Mmio) {
 
 /// `PCR.DataBusError` and `InstructionBusError`: say what the Hub saw, then decline, so the kernel
 /// raises its own bus error bug check with the exception's parameters.
-pub unsafe extern "C" fn bus_error(_record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, _va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
-    report_hub_error(&mut Mmio);
+pub unsafe extern "C" fn bus_error(record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, _va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
+    let mut b = Mmio;
+    // ExceptionAddress is the fourth word of the record
+    if let Some(u) = crate::exports::state_opt().and_then(|s| s.uart) {
+        if !record.is_null() {
+            crate::console::put_str(&mut b, u, fault::describe_bus_error_pc(*(record as *const u32).add(3)).bytes());
+        }
+    }
+    report_hub_error(&mut b);
     0
 }
 

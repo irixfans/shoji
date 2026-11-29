@@ -16,6 +16,8 @@ mod asm;
 mod hw;
 #[cfg(all(target_arch = "mips", feature = "kx"))]
 pub use hw::Mmio;
+mod lane;
+pub use lane::Lane;
 #[cfg(any(test, feature = "rec"))]
 pub mod rec;
 

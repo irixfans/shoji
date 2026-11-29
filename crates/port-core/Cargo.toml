@@ -1,0 +1,20 @@
+[package]
+name = "port-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "What the video miniports share: request buffer helpers, the mode table and its answers, the IOCTL_SAY line, the shared block's hand-over and the pinned-memory services"
+
+[[test]]
+name = "newport_parity"
+required-features = ["nt"]
+
+[features]
+# The VideoPort glue over the DDK bindings, which needs NT_DDK_FARM to build.
+nt = ["dep:nt-bindings"]
+
+[dependencies]
+nt-bindings = { path = "../nt-bindings", features = ["videoport"], optional = true }
+
+[dev-dependencies]
+newport = { path = "../newport" }

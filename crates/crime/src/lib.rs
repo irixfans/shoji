@@ -24,7 +24,7 @@ pub const CONTROL_COLD_RESET: u64 = 1 << 11;
 pub mod rule {
     use super::BASE;
     use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
-    use mmio::Io;
+    use mmio::{Io, Lane};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Rule {
@@ -77,38 +77,33 @@ pub mod rule {
             }
         }
 
-        /// A wide register value as the CPU sees it on the bus (the same conversion both ways).
-        pub const fn wire32(self, v: u32) -> u32 {
+        /// The bus rule in `mmio`'s terms: CRIME's pass-through mirrors a narrow access within its doubleword.
+        pub const fn lane(self) -> Lane {
             match self {
-                Rule::Reversed => v.swap_bytes(),
-                Rule::PassThrough => v,
-            }
-        }
-        pub const fn wire64(self, v: u64) -> u64 {
-            match self {
-                Rule::Reversed => v.swap_bytes(),
-                Rule::PassThrough => v,
+                Rule::Reversed => Lane::Reversed,
+                Rule::PassThrough => Lane::Xor4,
             }
         }
 
-        const fn lane(self, pa: u64, bytes: u64) -> u64 {
-            match self {
-                Rule::Reversed => pa,
-                Rule::PassThrough => pa ^ (8 - bytes),
-            }
+        /// A wide register value as the CPU sees it on the bus (the same conversion both ways).
+        pub const fn wire32(self, v: u32) -> u32 {
+            self.lane().wire32(v)
+        }
+        pub const fn wire64(self, v: u64) -> u64 {
+            self.lane().wire64(v)
         }
 
         pub fn read32<B: Io>(self, b: &mut B, pa: u64) -> u32 {
-            self.wire32(b.read32(self.lane(pa, 4)))
+            self.lane().read32(b, pa)
         }
         pub fn write32<B: Io>(self, b: &mut B, pa: u64, v: u32) {
-            b.write32(self.lane(pa, 4), self.wire32(v))
+            self.lane().write32(b, pa, v)
         }
         pub fn read64<B: Io>(self, b: &mut B, pa: u64) -> u64 {
-            self.wire64(b.read64(pa))
+            self.lane().read64(b, pa)
         }
         pub fn write64<B: Io>(self, b: &mut B, pa: u64, v: u64) {
-            b.write64(pa, self.wire64(v))
+            self.lane().write64(b, pa, v)
         }
 
         /// How to store `b` (1, 2, 4 or 8 bytes) so a device reading RAM by byte address, big-endian, finds them in
@@ -307,5 +302,54 @@ mod tests {
     fn descriptor_fields_are_big_endian_by_byte_address() {
         assert_eq!(rule::be32(0x1122_3344).to_le_bytes(), [0x11, 0x22, 0x33, 0x44]);
         assert_eq!(rule::be64(1).to_le_bytes(), [0, 0, 0, 0, 0, 0, 0, 1]);
+    }
+
+    /// The rule as it was before it moved to `mmio`: address and value of each access.
+    fn old_lane(rule: Rule, pa: u64, bytes: u64) -> u64 {
+        match rule {
+            Rule::Reversed => pa,
+            Rule::PassThrough => pa ^ (8 - bytes),
+        }
+    }
+
+    fn old_wire32(rule: Rule, v: u32) -> u32 {
+        if rule == Rule::Reversed { v.swap_bytes() } else { v }
+    }
+
+    fn old_wire64(rule: Rule, v: u64) -> u64 {
+        if rule == Rule::Reversed { v.swap_bytes() } else { v }
+    }
+
+    const ADDRS: [u64; 5] = [ID, CONTROL, 0x1f08_0008, 0x1f08_000c, 0x1f08_0010];
+    const VALUES: [u64; 4] = [0, 0x1122_3344_5566_7788, 0xffff_ffff_0000_0001, 0x8000_0000_0000_00ff];
+
+    #[test]
+    fn the_moved_rule_issues_the_old_addresses_and_values() {
+        use mmio::rec::Recorder;
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            let (mut new, mut old) = (Recorder::new(), Recorder::new());
+            for pa in ADDRS {
+                for v in VALUES {
+                    let v32 = v as u32;
+                    rule.write32(&mut new, pa, v32);
+                    old.write32(old_lane(rule, pa, 4), old_wire32(rule, v32));
+                    rule.write64(&mut new, pa, v);
+                    old.write64(old_lane(rule, pa, 8), old_wire64(rule, v));
+                    // what each rule's stores left behind is what the loads read back
+                    let (r32, r64) = (rule.read32(&mut new, pa), rule.read64(&mut new, pa));
+                    assert_eq!((old_wire32(rule, old.read32(old_lane(rule, pa, 4))), old_wire64(rule, old.read64(old_lane(rule, pa, 8)))), (r32, r64));
+                    assert_eq!(rule.wire32(v32), old_wire32(rule, v32));
+                    assert_eq!(rule.wire64(v), old_wire64(rule, v));
+                }
+            }
+            assert_eq!(new.ops, old.ops, "{rule:?}");
+            assert!(!new.ops.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_rules_map_onto_the_mmio_rule() {
+        assert_eq!(Rule::Reversed.lane(), mmio::Lane::Reversed);
+        assert_eq!(Rule::PassThrough.lane(), mmio::Lane::Xor4);
     }
 }

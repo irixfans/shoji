@@ -10,4 +10,5 @@ gdi-core = { path = "../gdi-core" }
 mmio = { path = "../mmio", default-features = false }
 
 [dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }
 hal-display = { path = "../hal-display", features = ["fixture"] }

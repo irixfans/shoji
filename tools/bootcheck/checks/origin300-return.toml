@@ -1,0 +1,186 @@
+name = "origin300-return"
+about = """Origin 300 (QEMU origin300), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in origin300-prom-desktop, and back: NT's way to IRIX. A native program (`osmode.exe`, built from tools/bootcheck/envtest, in `autochk.exe`'s place) runs in the session manager's boot-time slot of every boot. It creates `\\SystemRoot\\osmode.done` as the first-boot marker and prints the NtCreateFile status; success means a first boot, a name collision a second one, anything else leaves the machine alone. On the first boot it sets OSMODE=irix through NT's system-environment calls (the HAL writes the stage's page in firmware-permanent RAM) and calls NtShutdownSystem(ShutdownReboot). The HAL sees OSMODE=irix at the restart, stops the other processor with an interprocessor interrupt, parks the rest, runs the stage's way back (flash sector 0 rewritten from the stock copy, from memory NT leaves alone), puts the XBridge heads back and resets the node: SGI's PROM must reach its menu again. `boot -f dksc(0,2,8)nt` commits the same record and layer, the stage runs again with a fresh environment (OSMODE absent) and NT boots to the logon dialog, the desktop and the proof screens. Unproven until a milestone boot: that the system volume takes the marker file and that shutdown flushes it. If it does not, the second boot finds no collision and restarts into IRIX again, and the log's `marker file status` lines say why; the HAL line `processor stopped` appears only when NT's second processor is up (it is, with two CPUs). The screen and proof crops are origin300-prom-desktop's, taken after the second boot."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-return"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+# the first boot: the program finds no marker and no OSMODE, sets it and restarts
+[[marker]]
+re = 'OSMODE: marker file status 00000000'
+
+[[marker]]
+re = 'OSMODE: first boot, OSMODE absent'
+
+[[marker]]
+re = 'OSMODE: set OSMODE=irix status 00000000'
+
+[[marker]]
+re = 'OSMODE: read back OSMODE=irix'
+
+# NT's restart reaches the HAL, which stops the other processor, rewrites sector 0 and resets the node
+[[marker]]
+re = 'HAL: OSMODE irix: restarting in IRIX'
+
+[[marker]]
+re = 'HAL: return to IRIX: rewriting sector 0 from the stock copy'
+
+[[marker]]
+re = 'HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node'
+
+# SGI's PROM comes up on the rewritten sector 0
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+# the second boot: the drivers come up before the boot-time program, whose environment is fresh (OSMODE absent) and whose marker file is there
+[[marker]]
+re = 'usbohci: controller at bus address 10100000'
+
+[[marker]]
+re = 'usbohci: ready'
+
+[[marker]]
+re = 'OSMODE: marker file status c0000035'
+
+[[marker]]
+re = 'OSMODE: second boot, OSMODE absent'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# the Welcome box after the USB mouse clicked Next Tip: the pointer was slammed into the corner and moved onto the button
+[[screen]]
+shot = "next-tip"
+crop = [172, 215, 330, 150]
+sha256 = "3dad7478d79e3dd5b98ba70e5eeab47db82a7f9b734d68e37d8444eca47bd330"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [157, 149, 486, 62]
+sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 394, 340, 60]
+sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [132, 102, 402, 64]
+sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
+
+# Windows NT Diagnostics: title, menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [186, 78, 428, 88]
+sha256 = "5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [186, 78, 428, 88]
+sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [338, 370, 200, 34]
+sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [356, 406, 150, 15]
+sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [338, 424, 200, 16]
+sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [218, 333, 220, 40]
+sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [318, 196, 150, 17]
+sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 395, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
+
+# the second processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 409, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"

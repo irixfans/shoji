@@ -1,5 +1,6 @@
 //! Executes an ICD's span stream (`gl-core`'s `span` module) on the screen: each op is written to the mirror in the
-//! screen's format and then drawn by the chip, a fill by its block fill and a pixel run by its host-pixel push. Every op
+//! screen's format and then drawn by the chip, a fill by its block fill and a pixel run by its host-pixel push (rows of one
+//! extent one under another go as one push when the chip asks, [`Chip::merge_rows`]). Every op
 //! is clipped to the window the ICD sized the surface to, so a stream that lies draws nowhere else.
 //!
 //! Sources: the format is ours, defined by `gl-core`'s `span` module; the drawing is the chip's ([`Chip`]).
@@ -23,14 +24,26 @@ pub struct Target<'a> {
 /// Returns the number of ops done.
 pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> Result<u32, Bad> {
     let Some(clip) = win.intersect(&plat.screen()) else { return Ok(0) };
+    plat.begin_board();
     plat.chip.batch(true);
+    let merge = plat.chip.merge_rows();
+    let mut held = None;
     let mut done = 0u32;
     let mut i = 0;
     let end = loop {
         let Some(head) = wire::word(p, i) else { break Ok(()) };
         let ok = match head & 0xff {
-            wire::SPAN_FILL => fill(plat, win, clip, t, p, i),
-            wire::SPAN_RUN => run_pixels(plat, win, clip, t, p, i, (head >> 8) as usize),
+            wire::SPAN_FILL => {
+                // a fill drawn after a run must land after it
+                release(plat, &mut held);
+                fill(plat, win, clip, t, p, i)
+            }
+            wire::SPAN_RUN => run_pixels(plat, win, clip, t, p, i, (head >> 8) as usize).map(|(words, row)| {
+                if let Some(r) = row {
+                    push_row(plat, &mut held, merge, r);
+                }
+                words
+            }),
             _ => None,
         };
         match ok {
@@ -41,7 +54,9 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
             None => break Err(Bad(done)),
         }
     };
+    release(plat, &mut held);
     plat.chip.batch(false);
+    plat.end_board();
     end.map(|_| done)
 }
 
@@ -67,7 +82,8 @@ fn fill<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, p: &
     Some(4)
 }
 
-fn run_pixels<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, p: &[u8], i: usize, n: usize) -> Option<usize> {
+/// Converts a run into the mirror. Returns its words and the row it covers on the screen, if any of it is visible.
+fn run_pixels<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, p: &[u8], i: usize, n: usize) -> Option<(usize, Option<Rect>)> {
     let xy = wire::word(p, i + 1)?;
     if p.len() < (i + 2 + n) * 4 {
         return None;
@@ -86,14 +102,37 @@ fn run_pixels<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target
             at += k as i32;
         }
         if from < to {
-            let r = Rect::new(from, y, to, y + 1);
-            plat.stats.pushes += 1;
-            plat.stats.pushed_pixels += r.area();
-            let (chip, mirror) = (&mut plat.chip, &plat.mirror);
-            chip.push(mirror, r);
+            return Some((2 + n, Some(Rect::new(from, y, to, y + 1))));
         }
     }
-    Some(2 + n)
+    Some((2 + n, None))
+}
+
+/// Pushes `r`, or with `merge` holds it so a row of the same extent directly below joins it.
+fn push_row<C: Chip>(plat: &mut Platform<C>, held: &mut Option<Rect>, merge: bool, r: Rect) {
+    if let Some(h) = held.as_mut().filter(|h| h.left == r.left && h.right == r.right && h.bottom == r.top) {
+        h.bottom = r.bottom;
+        return;
+    }
+    release(plat, held);
+    if merge {
+        *held = Some(r);
+    } else {
+        push(plat, r);
+    }
+}
+
+fn release<C: Chip>(plat: &mut Platform<C>, held: &mut Option<Rect>) {
+    if let Some(r) = held.take() {
+        push(plat, r);
+    }
+}
+
+fn push<C: Chip>(plat: &mut Platform<C>, r: Rect) {
+    plat.stats.pushes += 1;
+    plat.stats.pushed_pixels += r.area();
+    let (chip, mirror) = (&mut plat.chip, &plat.mirror);
+    chip.push(mirror, r);
 }
 
 #[cfg(test)]
@@ -110,7 +149,7 @@ mod tests {
         Batch(bool),
     }
 
-    struct Rec(Vec<Op>);
+    struct Rec(Vec<Op>, bool);
 
     impl Chip for Rec {
         fn push(&mut self, m: &Mirror, r: Rect) {
@@ -130,6 +169,9 @@ mod tests {
         fn batch(&mut self, on: bool) {
             self.0.push(Op::Batch(on));
         }
+        fn merge_rows(&self) -> bool {
+            self.1
+        }
     }
 
     fn words(w: &[u32]) -> Vec<u8> {
@@ -138,7 +180,7 @@ mod tests {
 
     fn plat(pix: &mut [u8]) -> Platform<Rec> {
         let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 8, 1) };
-        Platform::new(Rec(Vec::new()), m)
+        Platform::new(Rec(Vec::new(), false), m)
     }
 
     fn pal() -> [[u8; 3]; 256] {
@@ -206,12 +248,77 @@ mod tests {
     fn at_32_bits_a_fill_stores_the_masked_value_in_every_mirror_pixel() {
         let pix = [0u8; 4 * 4 * 2];
         let m = unsafe { Mirror::new(pix.as_ptr(), 16, 4, 2, 4) };
-        let mut p = Platform::new(Rec(Vec::new()), m);
+        let mut p = Platform::new(Rec(Vec::new(), false), m);
         let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
         let t = Target { fmt: &f, lut: None };
         let s = words(&[wire::SPAN_FILL, 1, 2 | 1 << 16, 0xff30_2010]);
         assert_eq!(run(&mut p, Rect::new(0, 0, 4, 2), &t, &s), Ok(1));
         assert_eq!(p.chip.0[1], Op::Fill(Rect::new(1, 0, 3, 1), 0x0030_2010));
         assert_eq!(&pix[4..12], [0x10, 0x20, 0x30, 0, 0x10, 0x20, 0x30, 0]);
+    }
+
+    /// Three rows of 4 pixels at x = 2 (rows 1 to 3), then one at x = 3, a fill, and one more row under the fill.
+    fn rows() -> Vec<u32> {
+        let row = |x: u32, y: u32, v: u32| vec![wire::SPAN_RUN | 4 << 8, x | y << 16, v, v, v, v];
+        let mut w = Vec::new();
+        for y in 1..4 {
+            w.extend(row(2, y, 0xff00_00ff));
+        }
+        w.extend(row(3, 4, 0xffff_0000));
+        w.extend([wire::SPAN_FILL, 0, 1 | 1 << 16, 0xff00_00ff]);
+        w.extend(row(3, 5, 0xffff_0000));
+        w
+    }
+
+    #[test]
+    fn rows_of_one_extent_one_under_another_are_one_push_when_the_chip_asks_and_a_fill_ends_the_rectangle() {
+        let mut pix = [0u8; 16 * 8];
+        let mut p = plat(&mut pix);
+        p.chip.1 = true;
+        let pal = pal();
+        let lut = crate::glesc::cube_lut(&pal);
+        let t = Target { fmt: &Format::Palette(&pal), lut: Some(&lut) };
+        assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &t, &words(&rows())), Ok(6));
+        assert_eq!(
+            p.chip.0,
+            [
+                Op::Batch(true),
+                Op::Push(Rect::new(2, 1, 6, 4), vec![9; 12]),
+                Op::Push(Rect::new(3, 4, 7, 5), vec![200; 4]),
+                Op::Fill(Rect::new(0, 0, 1, 1), 9),
+                Op::Push(Rect::new(3, 5, 7, 6), vec![200; 4]),
+                Op::Batch(false)
+            ]
+        );
+        assert_eq!((p.stats.pushes, p.stats.pushed_pixels), (3, 20));
+    }
+
+    #[test]
+    fn without_the_chips_ask_every_row_is_its_own_push_as_before() {
+        let mut pix = [0u8; 16 * 8];
+        let mut p = plat(&mut pix);
+        let pal = pal();
+        let lut = crate::glesc::cube_lut(&pal);
+        let t = Target { fmt: &Format::Palette(&pal), lut: Some(&lut) };
+        assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &t, &words(&rows())), Ok(6));
+        let pushes: Vec<_> = p.chip.0.iter().filter_map(|o| if let Op::Push(r, _) = o { Some(*r) } else { None }).collect();
+        assert_eq!(pushes, [Rect::new(2, 1, 6, 2), Rect::new(2, 2, 6, 3), Rect::new(2, 3, 6, 4), Rect::new(3, 4, 7, 5), Rect::new(3, 5, 7, 6)]);
+        assert_eq!(p.stats.pushes, 5);
+    }
+
+    #[test]
+    fn a_bad_op_still_delivers_the_rectangle_held_before_it() {
+        let mut pix = [0u8; 16 * 8];
+        let mut p = plat(&mut pix);
+        p.chip.1 = true;
+        let pal = pal();
+        let lut = crate::glesc::cube_lut(&pal);
+        let t = Target { fmt: &Format::Palette(&pal), lut: Some(&lut) };
+        let mut w = rows();
+        w.truncate(12);
+        w.push(77);
+        assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &t, &words(&w)), Err(Bad(2)));
+        assert_eq!(p.chip.0[1], Op::Push(Rect::new(2, 1, 6, 3), vec![9; 8]));
+        assert_eq!(p.chip.0.last(), Some(&Op::Batch(false)));
     }
 }

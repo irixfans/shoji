@@ -9,10 +9,13 @@ extern crate std;
 
 use mmio::Io;
 
+pub mod block;
 pub mod cfg;
 pub mod dma;
 pub mod irq;
+pub mod pics;
 pub mod window;
+pub use pics::Pics;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +25,8 @@ pub const SECOND_WIDGET: u8 = 11;
 /// Head 1's registers start this far into the widget.
 pub const HEAD_STRIDE: u64 = 0x80_0000;
 pub const PINS: u8 = 8;
+/// Heads per PIC.
+pub const HEADS: u8 = 2;
 /// Internal slots per head; slot *n* answers configuration device *n* + 1.
 pub const SLOTS: u8 = 4;
 
@@ -95,6 +100,17 @@ impl Id {
     }
     pub fn manufacturer(self) -> u32 {
         (self.0 >> 1) & 0x7ff
+    }
+    /// The identity and byte order (`true`: little-endian system mode) of a raw read of the identity doubleword, if it is a PIC's.
+    pub fn identify(raw: u64) -> Option<(Id, bool)> {
+        let (le, be) = if LE_NUMERIC { (raw, raw.swap_bytes()) } else { (raw.swap_bytes(), raw) };
+        if Id(le as u32).is_pic() {
+            Some((Id(le as u32), true))
+        } else if Id(be as u32).is_pic() {
+            Some((Id(be as u32), false))
+        } else {
+            None
+        }
     }
     /// IRIX's and the PROMs' acceptance: part `0xd102` or `0xd112` at revision 1 to 3 (either part on either head).
     pub fn is_pic(self) -> bool {
@@ -179,14 +195,7 @@ impl Head {
     /// Both orders are tried because the chip comes out of reset big-endian.
     pub fn probe<B: Io>(self, b: &mut B) -> Result<(Id, bool), Error> {
         let raw = b.io_read(self.base() + ID, 8);
-        let (le, be) = if LE_NUMERIC { (raw, raw.swap_bytes()) } else { (raw.swap_bytes(), raw) };
-        if Id(le as u32).is_pic() {
-            Ok((Id(le as u32), true))
-        } else if Id(be as u32).is_pic() {
-            Ok((Id(be as u32), false))
-        } else {
-            Err(Error::NotAPic(raw))
-        }
+        Id::identify(raw).ok_or(Error::NotAPic(raw))
     }
 
     pub fn bus_mode<B: Io>(self, b: &mut B) -> BusMode {

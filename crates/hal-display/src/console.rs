@@ -192,6 +192,14 @@ mod tests {
     }
 
     #[test]
+    fn a_head_that_does_not_override_driver_ran_sees_nothing() {
+        let (mut r, mut cells) = (tests::rows(), [0u8; 12]);
+        let mut c = console(&mut r, &mut cells, true);
+        c.head.driver_ran();
+        assert!(c.head.calls.is_empty());
+    }
+
+    #[test]
     fn a_character_is_one_cell_at_the_cursor() {
         let (mut r, mut cells) = (tests::rows(), [0u8; 12]);
         let mut c = console(&mut r, &mut cells, true);

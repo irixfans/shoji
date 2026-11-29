@@ -1,0 +1,43 @@
+name = "o2-audio-install"
+about = """The O2 as `o2-audio`, but no audio driver is on the disk: the Jazz-made install with crime.sys, crime.dll and macekbd.sys, and on D: the files of an OEM driver disk (oemsetup.inf, maceaud.sys, maceaud.dll and the tag file sgiaudio) beside the test signal. After logon the script opens the Multimedia applet (control mmsys.cpl), takes its Devices tab, Add, Unlisted or Updated Driver, the root of D: and the SGI driver, the route NT 4.0 gives a driver disk. The host then reads the SYSTEM and SOFTWARE hives and the files out of the disk image and installcheck compares them with what a hand-edited install has: the maceaud service, the wave, aux and mixer values of Drivers32 and the two files in system32. Running tools/bootcheck/boot o2-audio with INSTALL_DISK set to this check disk/big.img boots that disk and runs the whole audio check on it."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-audio-install"
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [320, 184, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 741, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [352, 220, 320, 112]
+sha256 = "1ba4f47fb5cea9d4fadfc720c13f4cb455863fdaa0549bfde77ef360456b7e98"
+
+# the signal and what the capture must show of it. The limits are the codec's own behaviour with room: the first run measured gains of
+# 0.998 and 0.994, a delay of a quarter frame to 0.6 and a residual of 2e-5; the bounds are for a 0 dB DAC with its interpolation and rounding
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.97, 1.02]
+offset = [-0.1, 0.1]
+residual_max = 1e-3
+tone_share = 0.999
+length = [-1.5, 2.5]

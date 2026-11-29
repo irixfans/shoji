@@ -1,0 +1,38 @@
+name = "indy-audio-install"
+about = """The Indy as `indy-audio`, but no audio driver is on the disk: the Jazz-made install with our WD33C93A miniport, newport.sys and newport.dll, and on D: the files of an OEM driver disk (oemsetup.inf, hal2.sys, hal2.dll and the tag file sgiaudio) beside the test signal. After logon the script opens the Multimedia applet (control mmsys.cpl), takes its Devices tab, Add, Unlisted or Updated Driver, the root of D: (typed d:/, iris's keyboard monitor has no backslash) and the SGI driver, the route NT 4.0 gives a driver disk. The run keeps the disk (iris's cow commit), then the host reads the SYSTEM and SOFTWARE hives and the files out of the disk image and installcheck compares them with what a hand-edited install has: the hal2 service, the wave, aux and mixer values of Drivers32 and the two files in system32. Running tools/bootcheck/boot indy-audio with INSTALL_DISK set to this check disk/big.img boots that disk and runs the whole audio check on it."""
+run = "tools/bootcheck/boot indy-audio-install"
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the test signal `boot` writes to D: (audio-make); the install check reads no capture, so only the signal is here
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-3
+tone_share = 0.999
+length = [-1.5, 2.5]
+exact = true
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

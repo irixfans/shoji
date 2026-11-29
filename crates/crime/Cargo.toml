@@ -13,3 +13,6 @@ crime-defs = { path = "../crime-defs" }
 gbe = { path = "../gbe" }
 gdi-core = { path = "../gdi-core" }
 mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }

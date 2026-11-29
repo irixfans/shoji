@@ -169,9 +169,7 @@ pub fn gui_toolkit_fn_048a10() -> u32 {
         s.colour(COLOUR_LOGO);
         draw_text(WELCOME.as_ptr() as usize as u32, WELCOME_STYLE);
         #[cfg(feature = "boot-art")]
-        if let Some((x, top)) = crate::boot_art::place(layout.text_x, layout.text_y, width, height) {
-            crate::boot_art::draw_badge(&mut s, x, top);
-        }
+        crate::boot_art::draw(&mut s, layout.text_x, layout.text_y, width, height);
     }
     0
 }

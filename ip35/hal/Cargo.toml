@@ -20,6 +20,7 @@ pic = { path = "../../crates/pic" }
 ioc3 = { path = "../../crates/ioc3" }
 ioc4 = { path = "../../crates/ioc4" }
 m48t35 = { path = "../../crates/m48t35" }
+arcfw = { path = "../../crates/arcfw", default-features = false }
 
 [dev-dependencies]
 mmio = { path = "../../crates/mmio", features = ["rec"] }

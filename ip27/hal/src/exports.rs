@@ -326,11 +326,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
 /// The boot text head the loader's display controller names, when this HAL has one for it and the loader gave a font.
 unsafe fn open_screen(block: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
-    let (mut ident, mut cfg) = ([0u8; 16], [0u8; 128]);
-    let (i, n) = loader::display_node(&mem, block, &mut ident, &mut cfg)?;
-    if &ident[..i] != rad4::display::IDENTIFIER.as_bytes() {
-        return None;
-    }
+    let mut cfg = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, rad4::display::IDENTIFIER.as_bytes(), &mut cfg)?;
     let d = rad4::display::Config::parse_list(&cfg[..n])?;
     let at = loader::font_address(&mem, block);
     if at == 0 {

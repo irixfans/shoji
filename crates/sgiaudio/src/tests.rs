@@ -16,6 +16,7 @@ struct Fake {
     log: Vec<std::string::String>,
     controls: Vec<(u32, Vec<u8>)>,
     notes: Vec<(u32, u32, usize)>,
+    cbs: Vec<Cb>,
     /// transfers issued and not finished
     queued: Vec<(*mut Client, *mut WaveHdr)>,
     position: [u32; 2],
@@ -35,6 +36,7 @@ impl Fake {
             log: vec![],
             controls: vec![],
             notes: vec![],
+            cbs: vec![],
             queued: vec![],
             position: [0, 0],
             caps_name: "Test Chip",
@@ -50,6 +52,11 @@ impl Fake {
         c[4..8].copy_from_slice(&0x0100u32.to_le_bytes());
         for (i, ch) in self.caps_name.encode_utf16().enumerate() {
             c[8 + 2 * i..10 + 2 * i].copy_from_slice(&ch.to_le_bytes());
+        }
+        c[72..76].copy_from_slice(&0x0222u32.to_le_bytes());
+        c[76..78].copy_from_slice(&2u16.to_le_bytes());
+        if dir == Dir::Out {
+            c[78..82].copy_from_slice(&0x38u32.to_le_bytes());
         }
         c
     }
@@ -102,6 +109,9 @@ impl Sys for Fake {
 
     fn open(&mut self, c: &mut Client) -> Result<(), u32> {
         self.log.push(std::format!("open {:?} {}", c.dir, c.dev));
+        if !self.probe(c.dir, c.dev) {
+            return Err(ERROR_FILE_NOT_FOUND);
+        }
         if self.busy {
             return Err(ERROR_BUSY);
         }
@@ -111,6 +121,7 @@ impl Sys for Fake {
 
     fn control(&mut self, c: &Client, code: u32, input: &[u8], output: &mut [u8]) -> Result<u32, u32> {
         self.controls.push((code, input.to_vec()));
+        self.log.push(std::format!("control {:#x} {:#x}", c.handle, code));
         match code {
             SET_FORMAT if !Self::pcm_ok(input) => Err(ERROR_NOT_SUPPORTED),
             GET_POSITION => {
@@ -118,10 +129,7 @@ impl Sys for Fake {
                 output[4..8].copy_from_slice(&self.position[1].to_le_bytes());
                 Ok(8)
             }
-            _ => {
-                let _ = c;
-                Ok(0)
-            }
+            _ => Ok(0),
         }
     }
 
@@ -140,6 +148,7 @@ impl Sys for Fake {
 
     fn notify(&mut self, cb: Cb, msg: u32, param: usize) {
         self.notes.push((cb.instance, msg, param));
+        self.cbs.push(cb);
     }
 
     fn sleep(&mut self, _ms: u32) {
@@ -496,5 +505,181 @@ fn unknown_messages_are_not_supported() {
         assert_eq!(wid_message(&mut f, 0, 0x2000, 0, 0, 0), MMSYSERR_NOTSUPPORTED);
         assert_eq!(wod_message(&mut f, 0, DRVM_INIT, 0, 0, 0), 0);
         assert_eq!(wod_message(&mut f, 0, WODM_CLOSE, 0, 0, 0), MMSYSERR_INVALHANDLE);
+    }
+}
+
+#[test]
+fn caps_pass_the_formats_word_and_name_through_at_the_winmm_sizes() {
+    let mut f = Fake::new();
+    let name: Vec<u8> = "Test Chip".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    unsafe {
+        let mut o = [0xffu8; 100];
+        assert_eq!(wod_message(&mut f, 0, WODM_GETDEVCAPS, 0, o.as_mut_ptr() as usize, 82), 0);
+        assert_eq!(&o[8..8 + name.len()], &name[..]);
+        assert_eq!(&o[72..76], &0x0222u32.to_le_bytes());
+        assert_eq!(&o[78..82], &0x38u32.to_le_bytes(), "WAVEOUTCAPSW ends with dwSupport at 78");
+        assert_eq!(o[82], 0xff);
+        let mut i = [0xffu8; 100];
+        assert_eq!(wid_message(&mut f, 0, WIDM_GETDEVCAPS, 0, i.as_mut_ptr() as usize, 78), 0);
+        assert_eq!(&i[8..8 + name.len()], &name[..]);
+        assert_eq!(&i[72..76], &0x0222u32.to_le_bytes());
+        assert_eq!(&i[76..78], &2u16.to_le_bytes());
+        assert_eq!(i[78], 0xff);
+    }
+}
+
+#[test]
+fn a_format_query_leaves_the_claiming_handle_alone() {
+    let mut f = Fake::new();
+    unsafe {
+        let (rc, _) = open_out(&mut f, 0);
+        assert_eq!(rc, 0);
+        f.log.clear();
+        f.controls.clear();
+        let fmt = pcm(22050);
+        let d = desc(&fmt);
+        assert_eq!(wod_message(&mut f, 0, WODM_OPEN, 0, d[0], WAVE_FORMAT_QUERY as usize), 0);
+        assert_eq!(f.log, [std::format!("ask Out 0 {:#x}", QUERY_FORMAT)]);
+        assert!(f.controls.is_empty(), "no SET_FORMAT on the handle that is playing");
+        assert_eq!(f.notes.len(), 1, "a query tells the program nothing");
+    }
+}
+
+#[test]
+fn the_format_is_set_on_the_claiming_handle_not_through_a_question() {
+    let mut f = Fake::new();
+    unsafe {
+        open_out(&mut f, 0);
+        assert_eq!(f.log, ["open Out 0".to_string(), std::format!("control 0x100 {:#x}", SET_FORMAT)]);
+    }
+}
+
+#[test]
+fn every_notification_carries_what_the_open_was_given() {
+    let mut f = Fake::new();
+    unsafe {
+        let (_, slot) = open_out(&mut f, 0x30000);
+        let mut buf = [0u8; 8];
+        let mut h = hdr(&mut buf);
+        let hp = &mut h as *mut WaveHdr as usize;
+        wod_message(&mut f, 0, WODM_PREPARE, slot, hp, 32);
+        wod_message(&mut f, 0, WODM_WRITE, slot, hp, 32);
+        f.complete_all(8);
+        wod_message(&mut f, 0, WODM_CLOSE, slot, 0, 0);
+        let msgs: Vec<u32> = f.notes.iter().map(|n| n.1).collect();
+        assert_eq!(msgs, [WOM_OPEN, WOM_DONE, WOM_CLOSE]);
+        for cb in &f.cbs {
+            assert_eq!((cb.callback, cb.flags, cb.hwave, cb.instance), (0x1000, 0x30000, 0x55, 0xabcd));
+        }
+    }
+}
+
+#[test]
+fn queued_buffers_complete_in_order_and_reset_gives_them_all_back() {
+    let mut f = Fake::new();
+    unsafe {
+        let (_, slot) = open_out(&mut f, 0);
+        let (mut b1, mut b2) = ([0u8; 8], [0u8; 8]);
+        let (mut h1, mut h2) = (hdr(&mut b1), hdr(&mut b2));
+        let (p1, p2) = (&mut h1 as *mut WaveHdr as usize, &mut h2 as *mut WaveHdr as usize);
+        for p in [p1, p2] {
+            assert_eq!(wod_message(&mut f, 0, WODM_PREPARE, slot, p, 32), 0);
+            assert_eq!(wod_message(&mut f, 0, WODM_WRITE, slot, p, 32), 0);
+        }
+        assert_eq!((*(slot as *mut Client)).pending, 2);
+        f.notes.clear();
+        assert_eq!(wod_message(&mut f, 0, WODM_RESET, slot, 0, 0), 0);
+        assert_eq!(f.notes, [(0xabcd, WOM_DONE, p1), (0xabcd, WOM_DONE, p2)]);
+        assert_eq!((h1.flags & WHDR_DONE, h2.flags & WHDR_DONE, h1.flags & WHDR_INQUEUE), (WHDR_DONE, WHDR_DONE, 0));
+        assert_eq!(wod_message(&mut f, 0, WODM_CLOSE, slot, 0, 0), 0);
+    }
+}
+
+#[test]
+fn loops_pitch_and_playback_rate_are_not_offered() {
+    let mut f = Fake::new();
+    unsafe {
+        let (_, slot) = open_out(&mut f, 0);
+        // WODM_GETPITCH 14, SETPITCH 15, GETPLAYBACKRATE 18, SETPLAYBACKRATE 19, BREAKLOOP 20 (mmddk.h)
+        for m in [14, 15, 18, 19, 20] {
+            assert_eq!(wod_message(&mut f, 0, m, slot, 0, 0), MMSYSERR_NOTSUPPORTED, "message {m}");
+        }
+    }
+}
+
+#[test]
+fn recording_position_reports_samples_and_bytes_like_playback() {
+    let mut f = Fake::new();
+    f.position = [10, 40];
+    unsafe {
+        let fmt = pcm(44100);
+        let d = desc(&fmt);
+        let mut slot = 0usize;
+        assert_eq!(wid_message(&mut f, 0, WIDM_OPEN, &mut slot as *mut usize as usize, d[0], 0), 0);
+        let mut t = [TIME_BYTES, 0u32, 0];
+        assert_eq!(wid_message(&mut f, 0, WIDM_GETPOS, slot, t.as_mut_ptr() as usize, 12), 0);
+        assert_eq!(t, [TIME_BYTES, 40, 0]);
+        let mut t = [TIME_SAMPLES, 0u32, 0];
+        assert_eq!(wid_message(&mut f, 0, WIDM_GETPOS, slot, t.as_mut_ptr() as usize, 12), 0);
+        assert_eq!(t, [TIME_SAMPLES, 10, 0]);
+    }
+}
+
+#[test]
+fn a_missing_wave_device_is_no_device_to_every_message_set() {
+    use crate::mixer::*;
+    let mut f = Fake::new();
+    f.out_devices = 0;
+    f.in_devices = 0;
+    unsafe {
+        assert_eq!(wod_message(&mut f, 0, WODM_GETNUMDEVS, 0, 0, 0), 0);
+        assert_eq!(wid_message(&mut f, 0, WIDM_GETNUMDEVS, 0, 0, 0), 0);
+        assert_eq!(aux_message(&mut f, 0, AUXDM_GETNUMDEVS, 0, 0, 0), 0);
+        assert_eq!(mxd_message(&mut f, 0, MXDM_GETNUMDEVS, 0, 0, 0), 0);
+        assert_eq!(mxd_message(&mut f, 0, MXDM_INIT, 0, 0, 0), 0);
+        let mut o = [0u8; 100];
+        let op = o.as_mut_ptr() as usize;
+        assert_eq!(wod_message(&mut f, 0, WODM_GETDEVCAPS, 0, op, 82), MMSYSERR_BADDEVICEID);
+        assert_eq!(wid_message(&mut f, 0, WIDM_GETDEVCAPS, 0, op, 78), MMSYSERR_BADDEVICEID);
+        assert_eq!(open_out(&mut f, 0).0, MMSYSERR_BADDEVICEID);
+        assert_eq!(open_out(&mut f, WAVE_FORMAT_QUERY as usize).0, MMSYSERR_BADDEVICEID);
+        let mut v = 0u32;
+        assert_eq!(aux_message(&mut f, 0, AUXDM_GETVOLUME, 0, &mut v as *mut u32 as usize, 0), MMSYSERR_BADDEVICEID);
+        let mut vals = [0u32; 2];
+        let mut d = mixer::abi::Details { size: DETAILS_LEN as u32, id: 0, channels: 2, items: 0, each: 4, values: vals.as_mut_ptr() };
+        assert_eq!(mxd_message(&mut f, 0, MXDM_GETCONTROLDETAILS, 1, &mut d as *mut _ as usize, 0), MMSYSERR_BADDEVICEID);
+    }
+}
+
+/// The kernel's two ULONGs, the aux DWORD and the mixer's 16-bit values are one volume.
+#[test]
+fn aux_wave_and_mixer_volume_agree() {
+    use crate::mixer::*;
+    let mut f = Fake::new();
+    let mixer_get = |f: &mut Fake, chans: u32| {
+        let mut vals = [0xdead_beefu32; 2];
+        let mut d = mixer::abi::Details { size: DETAILS_LEN as u32, id: 0, channels: chans, items: 0, each: 4, values: vals.as_mut_ptr() };
+        assert_eq!(unsafe { mxd_message(f, 0, MXDM_GETCONTROLDETAILS, 1, &mut d as *mut _ as usize, 0) }, 0);
+        vals
+    };
+    unsafe {
+        assert_eq!(aux_message(&mut f, 0, AUXDM_SETVOLUME, 0, 0x2000_1000, 0), 0);
+        assert_eq!(mixer_get(&mut f, 2), [0x1000, 0x2000]);
+        // the kernel's low words are not part of the level
+        f.volume = [0x8000_1234, 0x4000_ffff];
+        assert_eq!(mixer_get(&mut f, 2), [0x8000, 0x4000]);
+        let mut v = 0u32;
+        assert_eq!(aux_message(&mut f, 0, AUXDM_GETVOLUME, 0, &mut v as *mut u32 as usize, 0), 0);
+        assert_eq!(v, 0x4000_8000);
+        // a one-channel read of the two-channel control is the left side and leaves the next word alone
+        assert_eq!(mixer_get(&mut f, 1), [0x8000, 0xdead_beef]);
+        let mut w = [0xc000u32, 0x0001];
+        let mut d = mixer::abi::Details { size: DETAILS_LEN as u32, id: 0, channels: 2, items: 0, each: 4, values: w.as_mut_ptr() };
+        assert_eq!(mxd_message(&mut f, 0, MXDM_SETCONTROLDETAILS, 1, &mut d as *mut _ as usize, 0), 0);
+        let mut v = 0u32;
+        assert_eq!(wod_message(&mut f, 0, WODM_GETVOLUME, 0, &mut v as *mut u32 as usize, 0), 0);
+        assert_eq!(v, 0x0001_c000);
+        assert_eq!(aux_message(&mut f, 0, AUXDM_GETVOLUME, 0, &mut v as *mut u32 as usize, 0), 0);
+        assert_eq!(v, 0x0001_c000);
     }
 }

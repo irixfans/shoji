@@ -177,6 +177,11 @@ pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
 }
 
 impl Enables {
+    /// Enables the interprocessor interrupt of the processor at `at`, whose level is its slot's.
+    pub fn enable_ipi<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position) {
+        self.enable(b, p, at, Source::Ipi(at.slot()));
+    }
+
     pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position, s: Source) {
         let (m0, m1) = named_masks(p, at);
         match s {
@@ -247,6 +252,9 @@ pub fn high_source(cause: u32) -> Option<High> {
 /// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
 const PEND_MOD_SET: u64 = 0x100;
 
+/// Processors NT can run on one node: two interfaces of two slots each.
+pub const MAX_CPUS: usize = 4;
+
 /// Where a processor sits on the node: the value of its CPU number register, bit 0 the slot (A or
 /// B) within its processor interface and bit 1 the interface (software expectation: `hubpi.h`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,13 +267,30 @@ impl Position {
     pub const fn interface(self) -> u8 {
         (self.0 >> 1) & 1
     }
+
+    /// The position of the processor that runs this, from the CPU number register of its own window.
+    pub fn of_this_cpu<B: Backend>(b: &mut B) -> Position {
+        Position(bedrock::bedrock64(b, bedrock::PI + pi::CPU_NUM) as u8 & 3)
+    }
+}
+
+/// Gives NT processor `number` the lowest fitted position that processors `0..number` do not
+/// hold, and returns it. `at[0]` is the boot processor's, read from its register.
+pub fn assign_position<B: Backend>(b: &mut B, nasid: u8, at: &mut [Position], number: usize) -> Option<Position> {
+    let taken = at[..number].iter().fold(0u8, |m, p| m | 1 << p.0);
+    let pos = (0..MAX_CPUS as u8).filter(|&n| taken >> n & 1 == 0).find(|&n| {
+        let reg = bedrock::named(nasid, n >> 1, pi::CPU_PRESENT_A + 8 * u64::from(n & 1));
+        bedrock::bedrock64(b, reg) & 1 != 0
+    })?;
+    at[number] = Position(pos);
+    Some(at[number])
 }
 
 /// Raises the IPI level of each NT processor in `mask` (bit n is the processor at `at[n]`). A
 /// processor can name any interface only through the node-named registers: the local window
 /// reaches the sender's own interface.
-pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, at: [Position; 2], nasid: u8) {
-    for (cpu, pos) in at.iter().enumerate() {
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, at: impl AsRef<[Position]>, nasid: u8) {
+    for (cpu, pos) in at.as_ref().iter().enumerate() {
         if mask & (1 << cpu) != 0 {
             let reg = bedrock::named(nasid, pos.interface(), pi::INT_PEND_MOD);
             bedrock::set_bedrock64(b, reg, (IPI_LEVEL_BASE + pos.slot()) as u64 | PEND_MOD_SET);
@@ -604,5 +629,65 @@ mod tests {
         assert!(!take_ipi(&mut r, 0), "slice B's bit is not slice A's");
         assert!(take_ipi(&mut r, 1));
         assert_eq!(r.io_writes(), [(0x0100_0090, 8, 65u64.swap_bytes())]);
+    }
+
+    #[test]
+    fn each_of_four_processors_masks_its_own_ipi_in_its_own_interface_and_slot() {
+        let mut r = Recorder::new();
+        let mut e = [Enables::default(); MAX_CPUS];
+        for n in 0..MAX_CPUS {
+            e[n].enable_ipi(&mut r, &P, Position(n as u8));
+        }
+        let w = r.io_writes();
+        let bit = |slot: u64| (1u64 << slot).swap_bytes();
+        assert_eq!(w, [(0x0180_00b0, 8, bit(0)), (0x0180_00c0, 8, bit(1)), (0x01a0_00b0, 8, bit(0)), (0x01a0_00c0, 8, bit(1))]);
+        assert!(e.iter().all(|e| e.hub0 == 0 && e.bridge == 0), "an IPI mask touches only the second bank");
+    }
+
+    #[test]
+    fn an_ipi_names_one_of_four_processors_by_interface_and_slot() {
+        let mut r = Recorder::new();
+        let at = [Position(0), Position(1), Position(2), Position(3)];
+        send_ipi(&mut r, 0b1010, at, 0);
+        assert_eq!(r.io_writes(), [(0x0180_0090, 8, 0x141u64.swap_bytes()), (0x01a0_0090, 8, 0x141u64.swap_bytes())]);
+        let mut r = Recorder::new();
+        send_ipi(&mut r, 0b0100, at, 0);
+        assert_eq!(r.io_writes(), [(0x01a0_0090, 8, 0x140u64.swap_bytes())]);
+    }
+
+    fn fitted(r: &mut Recorder, positions: &[u8]) {
+        for &n in positions {
+            let reg = bedrock::named(0, n >> 1, pi::CPU_PRESENT_A + 8 * u64::from(n & 1));
+            r.regs.insert(reg, 1u64.swap_bytes());
+        }
+    }
+
+    #[test]
+    fn started_processors_take_the_lowest_fitted_positions_not_yet_held() {
+        let mut r = Recorder::new();
+        fitted(&mut r, &[0, 1, 2, 3]);
+        let mut at = [Position(0); MAX_CPUS];
+        let got: std::vec::Vec<_> = (1..MAX_CPUS).map(|n| assign_position(&mut r, 0, &mut at, n)).collect();
+        assert_eq!(got, [Some(Position(1)), Some(Position(2)), Some(Position(3))]);
+        assert_eq!(at, [Position(0), Position(1), Position(2), Position(3)]);
+    }
+
+    #[test]
+    fn the_boot_processor_in_another_position_is_skipped_and_an_empty_node_gives_none() {
+        let mut r = Recorder::new();
+        fitted(&mut r, &[0, 2]);
+        let mut at = [Position(2), Position(0), Position(0), Position(0)];
+        assert_eq!(assign_position(&mut r, 0, &mut at, 1), Some(Position(0)));
+        assert_eq!(assign_position(&mut r, 0, &mut at, 2), None, "both fitted positions are held");
+        assert_eq!(at[2], Position(0), "nothing is recorded for a processor with no position");
+    }
+
+    #[test]
+    fn a_processor_reads_its_own_position_from_its_cpu_number_register() {
+        for n in 0..4u8 {
+            let mut r = Recorder::new();
+            r.regs.insert(0x0100_0020, u64::from(n).swap_bytes());
+            assert_eq!(Position::of_this_cpu(&mut r), Position(n));
+        }
     }
 }

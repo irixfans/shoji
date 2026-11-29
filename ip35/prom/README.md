@@ -23,6 +23,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | `hand.txt` | the starts and removals set by hand |
 | `build.sh` | builds `ip35prom.elf` in the toolchain image; the target is the IP27 rebuild's |
 | `../../tools/pack/overlay.py --profile ip35` | lays the ELF's functions over the user's unpacked segment |
+| `tools/console_stops.py` | finds the RAM console text of a stock capture and cuts the trace at a line (slice 4 on; the plugin's text stop sees only the shared data page) |
 | `../../tools/compare` | captures a run on QEMU's `origin300` (`scenario.py --machine origin300`) and compares two traces |
 | `../../tools/ip27prom-diff` | the Unicorn differential harness (`run.py --machine ip35`, `scenarios_ip35.py`) |
 
@@ -63,6 +64,12 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 As in [IP27](../../ip27/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size,
 SGI's instruction count (the harness checks it: QEMU schedules the two processors by it, and a shorter function moved the hybrid's requests), calls to other functions through `extern` `fn_<offset>`. Not carried over: the
 flash-tail overflow functions (see below). The byte-sum fix-up is the overlay's, through a fixed byte.
+
+## Slice 4
+
+`slices.d/s4.txt` defines it: reset to the end of `No other nodes present; becoming partition master` (34,528,563 records, 3,895,481,805 instructions; 117 functions
+new to slice 3, none rebuilt; the block list is `executed.d/s4.txt`). The plugin's text stop watches the shared data page only and the console is in RAM after the PROM's
+copy, so the capture runs to `--stop-ic` and `tools/console_stops.py --cut --copy 2` ends the trace at the line. Stock twins differ from record 26,226,037 (see the slice notes).
 
 ## Known since slice 3, and not known yet
 

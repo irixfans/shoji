@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs inside the toolchain image like drivers/crime-dll/build.sh. Builds /w/out/crimegl.dll, a user-mode OpenGL installable
+# client driver for NT 4.0 MIPS (hard-float, imports kernel32, user32 and gdi32 only), and checks its shape.
+set -eu
+S=/src
+LINKDIR=/w/kits/win32sdk35/MSTOOLS/BIN/I386
+OUT=/w/out
+mkdir -p $OUT
+export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always"
+# every export is a root: ldmembers keeps only what the roots reach
+ICD=DrvCopyContext,DrvCreateContext,DrvCreateLayerContext,DrvDeleteContext,DrvDescribeLayerPlane,DrvGetLayerPaletteEntries,DrvGetProcAddress,DrvRealizeLayerPalette,DrvReleaseContext,DrvSetCallbackProcs,DrvSetContext,DrvSetLayerPaletteEntries,DrvShareLists,DrvSwapLayerBuffers,DrvValidateVersion
+ROOT=$(echo $ICD,DllEntryPoint,_RNvCsSpIW33BCx0_7___rustc35___rust_no_alloc_shim_is_unstable_v2,_RNvCsSpIW33BCx0_7___rustc26___rust_alloc_error_handler | tr ',' '\n') TARGET=mipsel-nt-user BUILD_STD=core,alloc sh $S/tools/toolchain/driver-objs.sh drivers crime-gl $OUT/crimegl-build
+K32=GetProcessHeap,HeapAlloc,HeapFree
+U32=WindowFromDC,GetClientRect,ClientToScreen
+G32=ExtEscape
+sh $S/tools/toolchain/winimp.sh $OUT/impgl kernel32:$K32 user32:$U32 gdi32:$G32
+cd $OUT
+export WINEPATH=$(winepath -w $LINKDIR)
+# LINK32 2.42 ignores -export: here; LIB32 -def makes the .exp object that carries the export table
+{ echo "LIBRARY crimegl"; echo EXPORTS; echo $ICD | tr ',' '\n'; } > crimegl.def
+wine LIB32.EXE -out:crimegl.lib -machine:mips -def:crimegl.def crimegl-build/objs/*.obj
+wine $LINKDIR/LINK32.EXE -dll -out:crimegl.dll -machine:mips -subsystem:windows,4.00 -base:0x10000000 -align:0x1000 \
+  -entry:DllEntryPoint -version:4.00 -debug:none crimegl.exp crimegl-build/objs/*.obj impgl/kernel32.lib impgl/user32.lib impgl/gdi32.lib
+python3 -I $S/tools/toolchain/check-videoport.py crimegl.dll --subsystem 2 --allow-fp --allow kernel32.dll:$K32 --allow user32.dll:$U32 \
+  --allow gdi32.dll:$G32 --require HeapAlloc,ExtEscape,WindowFromDC --export $ICD

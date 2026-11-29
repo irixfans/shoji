@@ -1026,7 +1026,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     if let Some((c, bus)) = rad4 {
         let mut disp = [0u8; 56];
         let d = resource_list(&mut disp, &[], &c.words());
-        t.add(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
+        // Setup takes the first display controller and picks a loader driver by [Map.Display]: "G364" maps to jazzg364.sys, which
+        // the media carries as rad4.sys. The HAL finds the RAD4 node by name.
+        t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), "G364", rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
         // Any other display card is named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a
         // menu for a display it cannot identify, and its OEM disk cannot name one.

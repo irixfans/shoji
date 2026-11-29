@@ -1,0 +1,44 @@
+Slice 4: from reset to the end of the "No other nodes present; becoming partition master" line, on QEMU origin300 (two processors, 512 MiB), the stock IP35 PROM 6.210.
+
+Inputs
+  PROM payload    segments/ip35prom.bin of the 6.210 image (sha256 d74b4b7e...; payload bytes 4096 to 1,480,360; segment sha256 55492438...)
+  QEMU            sgi-origami b5d0e2ed2da, build-fast
+  Launcher         main 96a9fe8f952 with the slice 1 plugin patch merged (99d12309047), private
+  Stop            console text 'No other nodes present; becoming partition master\r\n' (s4.env), cut with tools/console_stops.py --copy 2;
+                  scenario.py --steady --tb --ram --stop-ic 3900000000 (the text is in RAM, so the plugin's text stop never fires: the first capture, which
+                  asked for 'Loading BASEIO prom' there, ran to its 60,000,000-record limit)
+  Host            load average 136 to 320 for every capture below
+
+Why this stop
+  The console after slice 3 (record, instruction count of the last byte of the line's last copy; docs/notebooks/prom/ip35-slice4/console-stops.txt)
+    Discovering local IO ... DONE                 34,210,840   3,758,758,290   63 functions new to slice 3 (35,864 bytes)
+    Discovering NUMAlink connectivity ... DONE    34,478,513   3,841,826,464   75
+    Waiting for peers ... DONE                    34,482,707   3,880,916,856   83
+    becoming global master                        34,483,690   3,881,650,120   85
+    Intializing any CPUless nodes ... DONE        34,504,737   3,894,440,639   100
+    Checking partitioning information ... DONE    34,527,719   3,895,473,827   115
+    becoming partition master                     34,528,563   3,895,481,805   117 (59,968 bytes)   <- slice 4 ends here
+    Local slave entering slave loop               34,539,170   3,902,512,350
+    Loading BASEIO prom ... (the decompress and load of the nested ELF, then its monitor)  34,540,240 to about 39,606,000, 133 to 147 new functions
+  Slice 4 takes every step of discovery and partitioning in one capture. The 33 million records between the copy (record 1,129,740) and "Discovering
+  local IO" are one memory sweep (a cache-index store and a CP0 write a line, 15.8 million each), so the next console line costs the same records as the
+  last. The nested ELF's decompress and load is the next slice. "Found 1 objects ... in N usec" prints a time (61 usec here, 1,232 in another run):
+  no stop is placed on or after it with its time in the text.
+
+Stock capture (A, the only one that runs past the text; cut with console_stops.py --cut --copy 2 --from 34000000)
+  cut             34,528,563 records, 3,895,481,805 instructions on vCPU 0, 4,690,092,841 bytes, trace sha256 2887a292c4712cf3...
+                  32,458,604 requests after folding (promtrace.py norm), 534,562 RAM stores, 1,533,056 blocks, 15,810,362 cache and 15,751,047 CP0 records
+  executed        8,381 block starts in 444 functions, 173,876 bytes of the 572,336 (executed.d/s4.txt); 117 of the functions, 59,968 bytes, are new to slice 3
+                  (the first 327 are slice 3's, all rebuilt); none of the 117 is rebuilt. By size: 11 up to 64 bytes, 29 up to 128, 60 up to 256, 92 up to 512,
+                  105 up to 1,024, 115 up to 4,096; the largest are 2,736, 2,852, 3,300, 4,104 and 7,352 bytes
+                  Block list for this slice: A's cut and any start the two twins below ran (union, longest length); alone A has 8,376 starts, B 8,377, C 8,375
+
+Twins (B and C, the same options with --stop-ic 3895481805, about 4,700 instructions short of the text's end in them)
+  Not byte-identical to each other or to A, unlike slices 1 to 3. All three agree for 26,226,036 records, then a folded cache run at 0x3720 to 0x372c
+  (record 26,226,037, instruction 3,393,987,068) lasts 19,677 passes in A, 20,562 in B and 20,565 in C, so the blocks after it and the instruction counts
+  differ for the rest of the run (A's "Discovering local IO" line is stored 4,697 instructions before B's). The 444 functions are the same in all three;
+  the block lists differ in four entries, all inside the sweep (0x302c, 0x35ac, 0x3724, 0x3774). Cause not found. Not known: whether a quiet host
+  gives identical twins (slices 1 to 3 did, at lower load) or whether the sweep is cut by something that depends on host time; a comparison against
+  stock past record 26,226,037 needs one of the two answered first.
+
+Rebuilt functions of the hybrid: none yet (the image is the stock payload plus the byte at 0xff of slice 3's overlay; 330 functions, none new in this slice)

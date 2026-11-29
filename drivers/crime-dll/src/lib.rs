@@ -11,6 +11,7 @@ use core::ptr::null_mut;
 use crime::gdi::{Accel, Gdi, MirrorMem, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE};
 use crime::nt_io::{Pool, Window};
 use crime::rule::Rule;
+use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
 use nt_mem as _;
 
@@ -39,6 +40,12 @@ const ACCEL: Accel = if cfg!(feature = "punt") { Accel::NONE } else { Accel::ALL
 impl Driver for CrimeDriver {
     type Chip = Gdi<Window, Mem>;
     const NAME: &'static str = "crime";
+    const GL: bool = true;
+
+    /// The CPU path's one format, as before the list existed.
+    fn pixel_formats() -> &'static [PixelFormat] {
+        glesc::CPU_ONLY
+    }
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();

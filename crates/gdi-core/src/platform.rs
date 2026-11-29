@@ -1,5 +1,6 @@
 use crate::dirty::Dirty;
 use crate::geom::{Point, Rect};
+use crate::stopblock::StopBlock;
 
 /// The cached copy of the screen GDI draws into: rows of `bytes_per_pixel`-byte pixels `stride` bytes apart.
 pub struct Mirror {
@@ -66,6 +67,13 @@ pub struct Pointer {
     pub xor: [u32; 32],
 }
 
+/// Who has the board: the desktop's own 2D work, or one OpenGL context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    Desktop,
+    Context(u32),
+}
+
 /// What one head does. Everything but `push` is optional: a head that returns false for a call has drawn nothing
 /// it can vouch for, and the platform pushes the mirror's pixels instead.
 pub trait Chip {
@@ -75,6 +83,19 @@ pub trait Chip {
     }
     /// Writes the mirror's pixels of `r`, which lies inside the screen, to the screen. Always works.
     fn push(&mut self, m: &Mirror, r: Rect);
+    /// Writes every rectangle of one call's dirty list at once, for a head whose push is a queued transfer.
+    fn push_many(&mut self, m: &Mirror, rects: &[Rect]) {
+        for r in rects {
+            self.push(m, *r);
+        }
+    }
+    /// Waits for the work the chip has queued: before the screen is read back, the mode is lost or an escape reads the board.
+    fn fence(&mut self) {}
+    /// Around every sequence of writes to the board; a head with a STOP block keeps its own state there.
+    fn begin_board(&mut self) {}
+    fn end_board(&mut self) {}
+    /// The board passed from `from` to `to`: a head whose OpenGL state disturbs its 2D state puts it right here.
+    fn owner_changed(&mut self, _from: Owner, _to: Owner) {}
     /// Fills `r` with the pixel value `color`.
     fn fill(&mut self, _r: Rect, _color: u32) -> bool {
         false
@@ -103,6 +124,11 @@ pub trait Chip {
     /// Brackets a run of calls with nothing else touching the chip between them (an OpenGL span stream): a head may
     /// keep drawing state across them that it must not keep otherwise.
     fn batch(&mut self, _on: bool) {}
+    /// Whether consecutive one-row pixel runs of one extent of an OpenGL span stream should reach `push` as one rectangle:
+    /// for a head whose push costs a fixed set-up per call.
+    fn merge_rows(&self) -> bool {
+        false
+    }
     /// Register stores and loads so far, for a head that counts them.
     fn bus(&self) -> (u32, u32) {
         (0, 0)
@@ -121,20 +147,84 @@ pub struct Stats {
     pub pushed_pixels: u64,
 }
 
+/// Rectangles one call may leave dirty before a push.
+const DIRTY: usize = 16;
+
 pub struct Platform<C: Chip> {
     pub chip: C,
     pub mirror: Mirror,
     pub stats: Stats,
-    dirty: Dirty<16>,
+    dirty: Dirty<DIRTY>,
+    owner: Owner,
+    stop: *mut StopBlock,
+    depth: u32,
 }
 
 impl<C: Chip> Platform<C> {
     pub fn new(chip: C, mirror: Mirror) -> Self {
-        Platform { chip, mirror, stats: Stats::default(), dirty: Dirty::new() }
+        Platform { chip, mirror, stats: Stats::default(), dirty: Dirty::new(), owner: Owner::Desktop, stop: core::ptr::null_mut(), depth: 0 }
     }
 
     pub fn screen(&self) -> Rect {
         self.mirror.bounds()
+    }
+
+    /// Points the platform at the miniport's STOP block, which `begin_board` and `end_board` keep the "may be
+    /// mid-command" word of.
+    ///
+    /// # Safety
+    /// `stop` is null or stays valid and writable for the platform's life.
+    pub unsafe fn attach_stop(&mut self, stop: *mut StopBlock) {
+        self.stop = stop;
+    }
+
+    pub fn owner(&self) -> Owner {
+        self.owner
+    }
+
+    /// The board passes to `to`; the chip hears of it only when that is a change.
+    pub fn set_owner(&mut self, to: Owner) {
+        if to != self.owner {
+            let from = core::mem::replace(&mut self.owner, to);
+            self.chip.owner_changed(from, to);
+        }
+    }
+
+    /// Waits for the chip's queued work.
+    pub fn fence(&mut self) {
+        self.chip.fence();
+    }
+
+    /// Opens a write sequence: the STOP block says "may be mid-command" until the matching [`Platform::end_board`].
+    /// Sequences nest (a span stream draws fills); the chip and the block hear of the outermost only.
+    pub fn begin_board(&mut self) {
+        self.depth += 1;
+        if self.depth == 1 {
+            self.mid_command(1);
+            self.chip.begin_board();
+        }
+    }
+
+    pub fn end_board(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+        if self.depth == 0 {
+            self.chip.end_board();
+            self.mid_command(0);
+        }
+    }
+
+    fn board<R>(&mut self, f: impl FnOnce(&mut C) -> R) -> R {
+        self.begin_board();
+        let r = f(&mut self.chip);
+        self.end_board();
+        r
+    }
+
+    fn mid_command(&mut self, v: u32) {
+        if !self.stop.is_null() {
+            // SAFETY: `attach_stop` vouched for the pointer
+            unsafe { core::ptr::addr_of_mut!((*self.stop).mid_command).write_volatile(v) }
+        }
     }
 
     /// A call drew `r` on the mirror alone: the push at the end of the call puts it on the screen.
@@ -149,18 +239,26 @@ impl<C: Chip> Platform<C> {
     /// Writes every touched rectangle to the screen. Each hooked call ends with it, so the screen and the mirror
     /// agree whenever GDI is not inside a call.
     pub fn flush(&mut self) {
-        let (chip, mirror, stats) = (&mut self.chip, &self.mirror, &mut self.stats);
+        let mut rects = [Rect::new(0, 0, 0, 0); DIRTY];
+        let mut n = 0;
+        let stats = &mut self.stats;
         self.dirty.drain(|r| {
             stats.pushes += 1;
             stats.pushed_pixels += r.area();
-            chip.push(mirror, r);
+            rects[n] = r;
+            n += 1;
         });
+        if n != 0 {
+            self.begin_board();
+            self.chip.push_many(&self.mirror, &rects[..n]);
+            self.end_board();
+        }
     }
 
     /// `r` was filled with `color` on the mirror.
     pub fn fill(&mut self, r: Rect, color: u32) {
         let Some(r) = r.intersect(&self.screen()) else { return };
-        if self.chip.fill(r, color) {
+        if self.board(|c| c.fill(r, color)) {
             self.stats.hw_fills += 1;
         } else {
             self.touched(r);
@@ -172,7 +270,7 @@ impl<C: Chip> Platform<C> {
     pub fn copy(&mut self, src: Point, dst: Rect) {
         let from = dst.offset(src.x - dst.left, src.y - dst.top);
         let inside = self.screen().intersect(&from) == Some(from);
-        if inside && from.intersect(&dst).is_none() && self.chip.copy(src, dst) {
+        if inside && from.intersect(&dst).is_none() && self.board(|c| c.copy(src, dst)) {
             self.stats.hw_copies += 1;
         } else {
             self.touched(dst);
@@ -181,7 +279,7 @@ impl<C: Chip> Platform<C> {
 
     /// Glyphs of one text call were drawn on the mirror inside `bounds` in `color`.
     pub fn text(&mut self, color: u32, bounds: Rect, glyphs: &mut dyn Iterator<Item = Glyph<'_>>) {
-        if self.chip.glyphs(color, glyphs) {
+        if self.board(|c| c.glyphs(color, glyphs)) {
             self.stats.hw_text_runs += 1;
         } else {
             self.touched(bounds);
@@ -269,6 +367,108 @@ mod tests {
         p.text(15, Rect::new(0, 0, 16, 4), &mut g);
         p.flush();
         assert_eq!(p.chip.ops, [Op::Glyphs(15, 2), Op::Push(Rect::new(0, 0, 16, 4))]);
+    }
+
+    #[derive(Default)]
+    struct Hooks {
+        log: Vec<std::string::String>,
+        many: bool,
+    }
+
+    impl Chip for Hooks {
+        fn push(&mut self, _: &Mirror, r: Rect) {
+            self.log.push(std::format!("push {},{}", r.left, r.top));
+        }
+        fn push_many(&mut self, m: &Mirror, rects: &[Rect]) {
+            if self.many {
+                self.log.push(std::format!("many {}", rects.len()));
+            } else {
+                for r in rects {
+                    self.push(m, *r);
+                }
+            }
+        }
+        fn fence(&mut self) {
+            self.log.push("fence".into());
+        }
+        fn begin_board(&mut self) {
+            self.log.push("begin".into());
+        }
+        fn end_board(&mut self) {
+            self.log.push("end".into());
+        }
+        fn owner_changed(&mut self, from: Owner, to: Owner) {
+            self.log.push(std::format!("owner {:?}>{:?}", from, to));
+        }
+        fn fill(&mut self, _: Rect, _: u32) -> bool {
+            self.log.push("fill".into());
+            true
+        }
+    }
+
+    fn hooked(many: bool) -> Platform<Hooks> {
+        static PIXELS: [u8; 64 * 32] = [0; 64 * 32];
+        let m = unsafe { Mirror::new(PIXELS.as_ptr(), 64, 64, 32, 1) };
+        Platform::new(Hooks { many, ..Default::default() }, m)
+    }
+
+    #[test]
+    fn the_defaults_push_each_rectangle_in_order_and_the_other_hooks_do_nothing() {
+        let mut p = plat(false, false, false);
+        p.touched(Rect::new(0, 0, 4, 4));
+        p.touched(Rect::new(40, 20, 44, 24));
+        p.fence();
+        p.set_owner(Owner::Context(2));
+        p.flush();
+        assert_eq!(p.chip.ops, [Op::Push(Rect::new(0, 0, 4, 4)), Op::Push(Rect::new(40, 20, 44, 24))]);
+        assert_eq!((p.stats.pushes, p.stats.pushed_pixels), (2, 32));
+    }
+
+    #[test]
+    fn a_head_that_queues_takes_every_rectangle_in_one_call_inside_one_board_sequence() {
+        let mut p = hooked(true);
+        p.touched(Rect::new(0, 0, 4, 4));
+        p.touched(Rect::new(40, 20, 44, 24));
+        p.flush();
+        assert_eq!(p.chip.log, ["begin", "many 2", "end"]);
+        p.flush();
+        assert_eq!(p.chip.log.len(), 3, "nothing dirty, nothing written");
+        assert_eq!(p.stats.pushes, 2);
+    }
+
+    #[test]
+    fn board_sequences_nest_and_the_chip_hears_of_the_outermost() {
+        let mut p = hooked(false);
+        p.begin_board();
+        p.fill(Rect::new(0, 0, 2, 2), 1);
+        p.end_board();
+        assert_eq!(p.chip.log, ["begin", "fill", "end"]);
+        p.fence();
+        assert_eq!(p.chip.log.last().map(|s| s.as_str()), Some("fence"));
+    }
+
+    #[test]
+    fn the_chip_hears_of_an_owner_change_once_and_not_of_a_repeat() {
+        let mut p = hooked(false);
+        p.set_owner(Owner::Desktop);
+        p.set_owner(Owner::Context(1));
+        p.set_owner(Owner::Context(1));
+        p.set_owner(Owner::Desktop);
+        assert_eq!(p.chip.log, ["owner Desktop>Context(1)", "owner Context(1)>Desktop"]);
+        assert_eq!(p.owner(), Owner::Desktop);
+    }
+
+    #[test]
+    fn the_stop_block_says_mid_command_only_while_a_sequence_is_open() {
+        let mut b = crate::StopBlock::new(1);
+        let mut p = hooked(false);
+        unsafe { p.attach_stop(&mut b) };
+        p.begin_board();
+        p.begin_board();
+        p.end_board();
+        assert_eq!(unsafe { core::ptr::addr_of!(b.mid_command).read_volatile() }, 1, "still inside the outer one");
+        p.end_board();
+        assert_eq!(unsafe { core::ptr::addr_of!(b.mid_command).read_volatile() }, 0);
     }
 
     #[test]

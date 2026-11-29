@@ -27,4 +27,6 @@ pub trait Head {
     /// Moves the `w` x `h` block whose top left is (0, `y`) up by `by` scan lines. `Ok(false)` means this
     /// head cannot, and nothing moved.
     fn copy_up(&mut self, y: u32, w: u32, h: u32, by: u32) -> Result<bool, Fault>;
+    /// The HAL calls this after a video driver's reset routine ran, for heads that must re-learn the board.
+    fn driver_ran(&mut self) {}
 }

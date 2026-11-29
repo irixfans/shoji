@@ -1,0 +1,10 @@
+# Copied unchanged from gr4, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
+repo https://forge.example/owner/gr4.git
+commit 077eb45bc705aa159237198ac11c39fa0129e404
+sha256 4e8a7a502f12718cae0b70c41c48ffffe8882a38bf7a9a71cb924ecaedc628a0 ge11.rs
+sha256 9e90891ac430cc0c78fd5291ee504364e45616c1687e1e32b293198506ef9250 hq3.rs
+sha256 52e6d6d8fa416635352da36384e66b983db43361cad0eac2eb02e00654592da4 mgras.rs
+sha256 95d69056edd62f0e0874bf4d2897b0c9a5c8d85c153d749ca565d27b2892ccb7 pp1.rs
+sha256 98e0b29b897883eb33c467609c4ed0d71fca4efa115ea4214bddf76c7e68aab0 re4.rs
+sha256 f4157c01594c8ceaeef08f466d19ea667c01ba299a5a5beafbc1bf16d89fa88c te1.rs
+sha256 d563c8e1eb92316304edb3dce214364171def520dbf55cab226793240db424cb xtalk.rs

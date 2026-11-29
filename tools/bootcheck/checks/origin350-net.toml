@@ -1,0 +1,124 @@
+name = "origin350-net"
+about = """Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode) through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-desktop is, with a Jazz-made disk that has NT's network install (TCP/IP at 192.0.2.1/24 on the Jazz adapter Sonic1), bcm570x.sys in place of sonic.sys on the IO9's BCM5701 (head 0 device 4), and the machine's Ethernet on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping, run from the Run box with its output redirected to D:, sends ten echoes of 32 bytes and ten of 1400 to the host (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines, read back from the disk image); the host pings the guest ten times each way too; the packet capture holds ten echoes and ten replies each way. The model's PIC lanes are rule R of the IP35 design and the model's BCM5701 follows the public drivers, so a pass shows agreement and not what hardware does."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-net"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: UART clock Hz'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC4's PS/2 port
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+[[marker]]
+re = 'bcm570x: BCM5701 at bus address'
+
+[[marker]]
+re = 'bcm570x: up, bus level 00000004'
+
+[[blob]]
+name = "guest"
+re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet\s+IP Address[ .]*: 10\.77\.0\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'

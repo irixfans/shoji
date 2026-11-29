@@ -1,5 +1,5 @@
 [workspace]
-members = ["ntglue", "serialport", "ioc3ser", "ioc4ser", "ps2port", "ioc3kbd", "ioc4kbd", "ioc3net", "macenet", "macekbd", "maceaud", "hal2", "rad1", "audioglue", "maceaud-dll", "hal2-dll", "rad1-dll", "wd33c93", "seeq8003", "newport", "newport-dll", "gdiscene", "stopdesk", "audiotool", "glscene", "newport-gl", "crime", "crime-dll", "rad4", "usbohci", "ql12160"]
+members = ["ntglue", "serialport", "ioc3ser", "ioc4ser", "ps2port", "ioc3kbd", "ioc4kbd", "ioc3net", "bcm570x", "macenet", "macekbd", "maceaud", "hal2", "rad1", "audioglue", "maceaud-dll", "hal2-dll", "rad1-dll", "wd33c93", "seeq8003", "newport", "newport-dll", "gdiscene", "stopdesk", "audiotool", "glscene", "newport-gl", "crime", "crime-dll", "crime-gl", "rad4", "usbohci", "ql12160"]
 # the drivers build only for the NT target, through tools/toolchain/driver-objs.sh
 default-members = []
 resolver = "2"

@@ -1,0 +1,5 @@
+[package]
+name = "kona-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register, token and word definitions of the InfiniteReality2 (KONA) pipe, generated from the kona reverse-engineering repository at a pinned commit"

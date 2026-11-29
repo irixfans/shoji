@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
+use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
 use gdi_core::Counted;
 use mmio::Block;
@@ -45,6 +46,11 @@ impl Driver for NewportDriver {
     type Chip = Gdi<Counted<Window>>;
     const NAME: &'static str = "newport";
     const GL: bool = true;
+
+    /// The CPU path's one format, as before the list existed.
+    fn pixel_formats() -> &'static [PixelFormat] {
+        glesc::CPU_ONLY
+    }
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();

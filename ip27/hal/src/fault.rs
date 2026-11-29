@@ -4,12 +4,13 @@
 use core::fmt::{self, Write};
 
 /// `PI_ERR_STATUS0` (processor A at `0x430`, clearing read at `0x438`; processor B at `0x450` and
-/// `0x458`): bit 63 valid, 62 overrun, 61:25 failing address, 24:17 message command, 5:3
+/// `0x458`): bit 63 valid, 62 overrun, 61:25 failing physical address bits 39:3, 24:17 message command, 5:3
 /// request number, 2:0 error type (Hub datasheet, hub-processor-interface). The names of the
 /// type codes are not established, so the number is reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PiError {
     pub overrun: bool,
+    /// The failing physical address (the register holds bits 39:3).
     pub address: u64,
     pub command: u8,
     pub request: u8,
@@ -19,7 +20,7 @@ pub struct PiError {
 pub fn decode_pi_status0(v: u64) -> Option<PiError> {
     (v >> 63 != 0).then(|| PiError {
         overrun: v >> 62 & 1 != 0,
-        address: (v >> 25) & ((1 << 37) - 1),
+        address: ((v >> 25) & ((1 << 37) - 1)) << 3,
         command: (v >> 17) as u8,
         request: (v >> 3) as u8 & 7,
         kind: v as u8 & 7,
@@ -80,6 +81,13 @@ pub fn describe_pi(pending: u64, status0: u64) -> Text {
             let _ = write!(t, "HAL: Hub error pending {:#x}: no error status latched\n", pending);
         }
     }
+    t
+}
+
+/// The kernel-mode instruction a bus error stopped at.
+pub fn describe_bus_error_pc(pc: u32) -> Text {
+    let mut t = Text::new();
+    let _ = write!(t, "HAL: bus error at pc {:#x}\n", pc);
     t
 }
 
@@ -145,7 +153,7 @@ mod tests {
     fn a_status_with_the_valid_bit_decodes_every_field() {
         let v = 1u64 << 63 | 1 << 62 | 0x1234_5678u64 << 25 | 0xa5 << 17 | 5 << 3 | 3;
         let e = decode_pi_status0(v).unwrap();
-        assert_eq!(e, PiError { overrun: true, address: 0x1234_5678, command: 0xa5, request: 5, kind: 3 });
+        assert_eq!(e, PiError { overrun: true, address: 0x1234_5678 << 3, command: 0xa5, request: 5, kind: 3 });
     }
 
     #[test]
@@ -161,10 +169,23 @@ mod tests {
 
     #[test]
     fn the_hub_message_names_the_address_and_type() {
-        let v = 1u64 << 63 | 0x4000u64 << 25 | 2;
+        let v = 1u64 << 63 | 0x800u64 << 25 | 2;
         let s = text(&describe_pi(0x10, v));
         assert_eq!(s, "HAL: Hub error pending 0x10: address 0x4000, command 0x0, request 0, type 2\n");
         assert!(text(&describe_pi(0x10, 0)).contains("no error status latched"));
+    }
+
+    #[test]
+    fn a_read_of_an_empty_slots_config_space_reports_the_physical_address() {
+        // the register held 0x1004600 for the Origin 200 Setup stop: Bridge widget 8's config space, device 3
+        let v = 1u64 << 63 | 1 << 62 | 0x100_4600u64 << 25;
+        assert_eq!(decode_pi_status0(v).unwrap().address, 0x0802_3000);
+        assert!(text(&describe_pi(0, v)).contains("address 0x8023000,"));
+    }
+
+    #[test]
+    fn the_bus_error_message_names_the_pc() {
+        assert_eq!(text(&describe_bus_error_pc(0x8010_a5c4)), "HAL: bus error at pc 0x8010a5c4\n");
     }
 
     #[test]

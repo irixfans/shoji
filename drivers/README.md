@@ -14,7 +14,8 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `newport` | `newport.sys` | Indy Newport graphics: mode, palette, the register window for the display DLL | VideoPort miniport |
 | `newport-dll` | `newport.dll` | Indy Newport graphics: drawing through REX3 over a cached mirror ([README](newport-dll/README.md)) | display driver DLL for `win32k.sys` |
 | `newport-gl` | `newptgl.dll` | Indy Newport OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `newport.dll` at the swap ([README](newport-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
-| `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` draws and checks ([README](glscene/README.md)) | Win32 test program |
+| `crime-gl` | `crimegl.dll` | O2 OpenGL: `gl-core` with its CPU rasteriser, its pixels sent to `crime.dll` as a span stream the rendering engine draws ([README](crime-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
+| `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` and `o2-gl-scene` draw and check ([README](glscene/README.md)) | Win32 test program |
 | `gdiscene` | `gdiscene.exe` | the fixed GDI scene `indy-gdi-scene` draws and counts ([README](gdiscene/README.md)) | Win32 test program |
 | `stopdesk` | `stopdesk.exe` | the Indy's STOP-over-the-desktop check: a hard error from user mode makes the kernel bug-check with the display driver loaded ([README](stopdesk/README.md)) | Win32 test program |
 | `crime` | `crime.sys` | O2 CRM graphics: GBE mode set at 8, 16 and 32 bits, the rendering engine's window and the tiles for the display DLL ([README](crime/README.md)) | VideoPort miniport |
@@ -23,10 +24,13 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000; a Cad Duo card in the Origin 300's option slot, since the IO-8 has no PS/2 ports; takes the first IOC3 on bus 0 or 1 whose keyboard answers) | keyboard and mouse port driver |
 | `ioc4kbd` | `ioc4kbd.sys` | the IOC4's PS/2 block (Origin 350, Onyx 350, Tezro; the IO9's IOC4 is bus 0) ([README](ioc4kbd/README.md)) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
-| `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out through `mmdrv.dll` ([README](maceaud/README.md)) | NT 4.0 wave device driver |
-| `hal2` | `hal2.sys` | HAL2 audio chip (Indy), wave out through `mmdrv.dll` ([README](hal2/README.md)) | NT 4.0 wave device driver |
-| `rad1` | `rad1.sys` | the RAD1 audio ASIC on the Octane's base board (board 12), wave out through `mmdrv.dll`, timer-driven since the chip has no interrupt ([README](rad1/README.md)) | NT 4.0 wave device driver |
-| `sgimix` | `sgimix.dll` | the mixer driver of the three wave drivers: one destination, the speakers, with a master volume over `IOCTL_WAVE_GET_VOLUME` and `SET_VOLUME`, which `sndvol32.exe` and the mixer API reach ([README](sgimix/README.md)) | user-mode mixer driver DLL for `winmm.dll` |
+| `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out and in ([README](maceaud/README.md)) | NT 4.0 wave device driver |
+| `hal2` | `hal2.sys` | HAL2 audio chip (Indy), wave out ([README](hal2/README.md)) | NT 4.0 wave device driver |
+| `rad1` | `rad1.sys` | the RAD1 audio ASIC on the Octane's base board (board 12), wave out and in, timer-driven since the chip has no interrupt ([README](rad1/README.md)) | NT 4.0 wave device driver |
+| `maceaud-dll` | `maceaud.dll` | the user-mode audio client for `maceaud.sys`: wave out, wave in, aux and the mixer in one DLL, in place of `mmdrv.dll` and the mixer DLL; its `DRV_INSTALL` creates the `maceaud` service. Written, not yet proven ([README](maceaud/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `hal2-dll` | `hal2.dll` | the same for `hal2.sys` (Indy); creates the `hal2` service. Written, not yet proven ([README](hal2/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `rad1-dll` | `rad1.dll` | the same for `rad1.sys` (Octane, the Origin 2000's MediaIO, the PCI board); creates the `rad1` service. Written, not yet proven ([README](rad1/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `audioglue` | none | the Win32 half the three audio DLLs share: `Sys` over `kernel32` (overlapped transfers on one completion port), `DriverProc` and the service creation; the message logic is the [`sgiaudio`](../crates/sgiaudio/README.md) crate. Its `build.sh` links the three DLLs | |
 | `audiotool` | `audiotool.exe` | the audio boot checks' guest program: sets the master volume through the mixer API and writes what each call answered to D: ([README](audiotool/README.md)) | Win32 test program |
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |

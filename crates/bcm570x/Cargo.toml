@@ -1,0 +1,9 @@
+[package]
+name = "bcm570x"
+version = "0.0.0"
+edition = "2021"
+description = "The BCM5701's Ethernet MAC on the IO9: reset, rings, status block, transmit, receive, PHY link and interrupt latch, host-tested"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+ndis-eth = { path = "../ndis-eth" }

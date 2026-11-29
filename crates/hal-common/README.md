@@ -9,6 +9,8 @@ What every shoji HAL shares. It holds:
 - `clock`: Count/Compare arithmetic, the stall scale and a 64-bit performance counter.
 - `dma`: the physical run behind a virtual address, for `IoMapTransfer` on scatter/gather masters
   that have no map registers.
+- `private`: the HAL's private interface for XIO display boards (link reset, widget DMA address, widget
+  interrupt, post-driver record), each with a class number and a default that provides nothing.
 - `target` (bare-metal builds only): the processor control region address, a `KeBugCheckEx` wrapper,
   a by-value `LARGE_INTEGER`, and the `stubs!` macro for exports not built yet.
 

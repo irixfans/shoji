@@ -1,5 +1,6 @@
 //! Count/Compare clock and its calibration against the Hub real-time counter (design 4.5).
 use hal_common::clock::{interval_ticks, next_compare, stall_scale, TIME_INCREMENT};
+use crate::irq::MAX_CPUS;
 use bedrock::pi;
 use mmio::Backend;
 
@@ -75,6 +76,7 @@ pub fn calibrate<B: Backend>(b: &mut B) -> Calibration {
 }
 
 /// The system clock: Compare advances by one interval per interrupt.
+#[derive(Clone, Copy)]
 pub struct Clock {
     pub interval: u32,
     pub compare: u32,
@@ -91,6 +93,42 @@ impl Clock {
     pub fn tick<B: Backend>(&mut self, b: &mut B) {
         self.compare = next_compare(self.compare, self.interval, b.count());
         b.set_compare(self.compare);
+    }
+}
+
+/// One system clock per NT processor, indexed by processor number. Count and Compare are
+/// per processor, so `arm` and `tick` must run on the processor they name.
+pub struct Clocks {
+    clock: [Clock; MAX_CPUS],
+    armed: u8,
+}
+
+impl Clocks {
+    pub const fn new(interval: u32) -> Clocks {
+        Clocks { clock: [Clock { interval, compare: 0 }; MAX_CPUS], armed: 0 }
+    }
+
+    /// Arms processor `n`'s clock one interval ahead; false, and nothing written, if it already is.
+    pub fn arm<B: Backend>(&mut self, b: &mut B, n: usize) -> bool {
+        if self.is_armed(n) {
+            return false;
+        }
+        self.clock[n] = Clock::arm(b, self.clock[n].interval);
+        self.armed |= 1 << n;
+        true
+    }
+
+    pub fn tick<B: Backend>(&mut self, b: &mut B, n: usize) {
+        self.clock[n].tick(b);
+    }
+
+    pub fn is_armed(&self, n: usize) -> bool {
+        self.armed >> n & 1 != 0
+    }
+
+    /// Bit n set once processor n takes clock interrupts, which is when it counts as started.
+    pub fn armed(&self) -> u8 {
+        self.armed
     }
 }
 
@@ -194,5 +232,36 @@ mod tests {
         let mut r = bedrock::recorder_with_clock(100_000_000);
         stall(&mut r, 100, 5);
         assert!(r.count() >= 500);
+    }
+
+    #[test]
+    fn each_of_four_clocks_is_armed_once_on_its_own_count() {
+        let mut r = Recorder::new();
+        let mut c = Clocks::new(500);
+        for (n, count) in [(0usize, 1000u32), (1, 2000), (2, 3000), (3, 4000)] {
+            r.count_fixed = count;
+            assert!(c.arm(&mut r, n));
+            assert_eq!(r.ops.last(), Some(&Op::SetCompare(count + 500)));
+        }
+        let writes = r.ops.len();
+        assert!((0..4).all(|n| !c.arm(&mut r, n)) && r.ops.len() == writes, "a second arm writes nothing");
+        assert_eq!(c.armed(), 0b1111);
+    }
+
+    #[test]
+    fn a_tick_advances_only_the_named_processors_compare() {
+        let mut r = Recorder::new();
+        let mut c = Clocks::new(500);
+        r.count_fixed = 1000;
+        c.arm(&mut r, 0);
+        r.count_fixed = 3000;
+        c.arm(&mut r, 2);
+        r.count_fixed = 3520;
+        c.tick(&mut r, 2);
+        assert_eq!(r.ops.last(), Some(&Op::SetCompare(4000)));
+        r.count_fixed = 1520;
+        c.tick(&mut r, 0);
+        assert_eq!(r.ops.last(), Some(&Op::SetCompare(2000)), "processor 0 still counts from its own 1500");
+        assert_eq!((c.is_armed(1), c.is_armed(2)), (false, true));
     }
 }

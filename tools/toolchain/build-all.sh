@@ -71,12 +71,15 @@ in_tooling() {
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
+  (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
+  python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
+  (cd $P/tools && python3 -m unittest test_alt_copy_qemu)
   (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
@@ -86,6 +89,8 @@ in_host_tests() {
   # the Origin 200 spike branch's lane model, in the crates that carry it
   sh /src/tools/toolchain/test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model
   sh /src/tools/toolchain/test-host.sh .
+  # the chip crates that run in a driver must also build no_std for the NT target
+  (cd /w/t && CARGO_TARGET_DIR=/w/target-nt-chip cargo build -p gr2 -p kona --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
 }
 
 in_firmware() {

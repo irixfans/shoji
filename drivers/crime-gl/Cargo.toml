@@ -1,0 +1,11 @@
+[package]
+name = "crime-gl"
+version = "0.0.0"
+edition = "2021"
+description = "crimegl.dll, the OpenGL installable client driver for the O2's CRM graphics: gl-core's CPU rasteriser, its pixels sent to crime.dll as a span stream"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+gl-core = { path = "../../crates/gl-core", features = ["nt"] }

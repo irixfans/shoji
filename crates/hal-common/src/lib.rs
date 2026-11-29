@@ -7,6 +7,7 @@ extern crate std;
 
 pub mod clock;
 pub mod dma;
+pub mod private;
 #[cfg(target_os = "none")]
 pub mod target;
 

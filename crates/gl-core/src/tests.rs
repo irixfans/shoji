@@ -27,7 +27,7 @@ fn lit(g: &Gl) -> Vec<(u32, u32)> {
     let mut v = Vec::new();
     for y in 0..g.h {
         for x in 0..g.w {
-            if g.color[(y * g.w + x) as usize] & 0x00ff_ffff != 0 {
+            if g.raster.color[(y * g.w + x) as usize] & 0x00ff_ffff != 0 {
                 v.push((x, y));
             }
         }
@@ -43,7 +43,7 @@ fn a_window_aligned_quad_covers_exactly_its_pixels() {
     let p = lit(&g);
     assert_eq!(p.len(), 8 * 6);
     assert!(p.iter().all(|&(x, y)| (2..10).contains(&x) && (3..9).contains(&y)));
-    assert_eq!(g.color[(3 * 16 + 2) as usize], 0xff00_00ff);
+    assert_eq!(g.raster.color[(3 * 16 + 2) as usize], 0xff00_00ff);
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn quads_that_share_an_edge_leave_no_gap_and_no_double_pixel() {
     // an edge through pixel centres is owned by one side: 6.5 + 6.5 columns of 8 rows, no pixel added twice
     let p = lit(&g);
     assert_eq!(p.len(), 13 * 8);
-    assert!(p.iter().all(|&(x, y)| g.color[(y * 16 + x) as usize] & 255 == 128));
+    assert!(p.iter().all(|&(x, y)| g.raster.color[(y * 16 + x) as usize] & 255 == 128));
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn the_nearer_quad_wins_in_either_order() {
             quad(&mut g, 0.0, 0.0, 8.0, 8.0, z);
         }
         // the eye looks down -z, so the quad at z = 0.5 is nearer than the one at -0.5 and is green
-        assert!(g.color.iter().all(|&p| p == 0xff00_ff00), "{order:?}");
+        assert!(g.raster.color.iter().all(|&p| p == 0xff00_ff00), "{order:?}");
     }
 }
 
@@ -104,7 +104,7 @@ fn a_directional_light_down_the_normal_gives_ambient_plus_diffuse() {
     g.end();
     // emission 0, model ambient 0.2 * material 0.2 = 0.04, light 0: diffuse 1 * 0.8 and no specular
     let want = (0.84f32 * 255.0 + 0.5) as u32;
-    assert_eq!(g.color[(1 * 4 + 1) as usize] & 255, want);
+    assert_eq!(g.raster.color[(1 * 4 + 1) as usize] & 255, want);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_texture_maps_its_texels_to_the_quad_nearest() {
     }
     g.end();
     assert_eq!(g.get_error(), 0);
-    let at = |x: u32, y: u32| g.color[(y * 8 + x) as usize];
+    let at = |x: u32, y: u32| g.raster.color[(y * 8 + x) as usize];
     assert_eq!((at(1, 1), at(6, 1), at(1, 6), at(6, 6)), (0xff00_00ff, 0xff00_ff00, 0xffff_0000, 0xffff_ffff));
 }
 
@@ -138,7 +138,7 @@ fn a_triangle_through_the_near_plane_is_clipped_not_dropped() {
         g.vertex4(x, y, z, 1.0);
     }
     g.end();
-    assert!(g.stats.fragments > 20);
+    assert!(g.stats_sum().fragments > 20);
 }
 
 #[test]
@@ -168,12 +168,12 @@ fn a_scissored_clear_fills_only_its_rectangle_and_keeps_a_masked_depth() {
     g.scissor(2, 1, 3, 2);
     g.depth_mask(false);
     g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
-    let red = (0..48).filter(|&i| g.color[i] == 0xff00_00ff).collect::<Vec<_>>();
+    let red = (0..48).filter(|&i| g.raster.color[i] == 0xff00_00ff).collect::<Vec<_>>();
     assert_eq!(red, [10, 11, 12, 18, 19, 20]);
-    assert!(g.depth.iter().all(|&z| z == 0x00ff_ffff));
+    assert!(g.raster.depth.iter().all(|&z| z == 0x00ff_ffff));
     g.depth_mask(true);
     g.clear(DEPTH_BUFFER_BIT);
-    assert_eq!(g.depth.iter().filter(|&&z| z != 0x00ff_ffff).count(), 6);
+    assert_eq!(g.raster.depth.iter().filter(|&&z| z != 0x00ff_ffff).count(), 6);
 }
 
 /// The normal matrix is kept between vertices: it must follow the modelview matrix through a rotation and a pop.
@@ -189,7 +189,7 @@ fn lighting_follows_the_modelview_matrix_through_a_push_a_rotation_and_a_pop() {
         g.normal3(0.0, 0.0, 1.0);
         g.vertex4(0.0, 0.0, 0.0, 1.0);
         g.end();
-        let p = g.color[2 * 4 + 2];
+        let p = g.raster.color[2 * 4 + 2];
         g.clear(COLOR_BUFFER_BIT);
         p
     };
@@ -216,7 +216,7 @@ fn frame_hash(g: &Gl) -> u64 {
 #[test]
 fn the_scene_draws_both_cubes_and_the_overlay() {
     let g = scene_frame();
-    let at = |x: u32, y: u32| g.color[(y * g.w + x) as usize];
+    let at = |x: u32, y: u32| g.raster.color[(y * g.w + x) as usize];
     // the overlay: exact quad coverage, the green quad over the red where they meet
     assert_eq!(at(10, 10), 0xff00_00ff);
     assert_eq!(at(30, 20), 0xff00_ff00);
@@ -224,7 +224,7 @@ fn the_scene_draws_both_cubes_and_the_overlay() {
     // the clear colour in a corner the cubes and the overlay miss
     assert_eq!(at(255, 191), 0xff4d_1a1a);
     // each cube put pixels on the screen: neither the clear colour nor an overlay colour
-    let cleared = g.color.iter().filter(|&&p| p == 0xff4d_1a1a).count();
+    let cleared = g.raster.color.iter().filter(|&&p| p == 0xff4d_1a1a).count();
     assert!(cleared < 256 * 192 * 7 / 10 && cleared > 256 * 192 / 3, "{cleared}");
 }
 
@@ -238,7 +238,8 @@ fn the_scene_is_the_same_frame_every_time() {
 fn the_scene_has_the_hash_and_counts_the_boot_check_names() {
     let g = scene_frame();
     assert_eq!(frame_hash(&g), 0x0c1d_1247_6166_76e7);
-    assert_eq!((g.stats.triangles, g.stats.lines, g.stats.points, g.stats.fragments, g.stats.clears, g.stats.vertices), (16, 1, 0, 21741, 1, 62));
+    let s = g.stats_sum();
+    assert_eq!((s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices), (16, 1, 0, 21741, 1, 62));
 }
 
 #[test]
@@ -265,7 +266,7 @@ fn the_matrices_and_helpers_the_guest_program_probes_have_these_bits() {
 fn the_scene_as_a_span_stream_paints_the_same_window_from_far_fewer_words_than_pixels() {
     use crate::span::{op_len, FILL, RUN};
     let (w, h) = (scene::WIDTH as u32, scene::HEIGHT as u32);
-    let mut g = Gl::new(w, h, "test", "test");
+    let mut g = Gl::new_spans(w, h, "test", "test");
     g.hw_enable(true);
     scene::draw(&mut g);
     g.hw_flush();
@@ -305,9 +306,9 @@ fn alloc_window(w: u32, h: u32) -> Vec<u32> {
 
 /// Colour, depth and counters of a finished frame: what an optimised rasteriser must leave exactly as it was.
 fn state_hash(g: &Gl) -> u64 {
-    let s = g.stats;
+    let s = g.stats_sum();
     let counts = [s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices];
-    scene::hash(g.color.iter().chain(&g.depth).chain(&counts).flat_map(|p| p.to_le_bytes()))
+    scene::hash(g.raster.color.iter().chain(&g.raster.depth).chain(&counts).flat_map(|p| p.to_le_bytes()))
 }
 
 /// Pinned from the rasteriser before it was optimised: every depth function, blend factor, filter, wrap, environment,
@@ -324,7 +325,7 @@ fn the_64_bit_walk_draws_what_the_32_bit_walk_does() {
     let got: Vec<u64> = (0..scenes::FUZZ_VARIANTS)
         .map(|v| {
             let mut g = Gl::new(scenes::FUZZ_SIZE.0, scenes::FUZZ_SIZE.1, "fuzz", "fuzz");
-            g.wide = true;
+            g.raster.wide = true;
             state_hash(&scenes::fuzz_on(g, v))
         })
         .collect();
@@ -361,3 +362,68 @@ const SCENE_PINS: [u64; 6] = [
     0x3425d426160a960f, 0x8cc95d7500d971ac,
     0x3a119ea40044326d,
 ];
+
+/// What a 32-bit screen shows of the window (`o2-gl-scene`'s crop): RGB, top row first, alpha dropped, the frame's colours unchanged.
+#[test]
+fn the_scene_window_on_a_true_colour_screen_is_the_frame_as_rgb_top_row_first() {
+    let g = scene_frame();
+    let (w, h) = (g.w as usize, g.h as usize);
+    let rgb = (0..h).rev().flat_map(|r| g.pixels()[r * w..][..w].iter().flat_map(|p| [*p as u8, (*p >> 8) as u8, (*p >> 16) as u8]));
+    assert_eq!(scene::hash(rgb), 0x2f11_81e7_75dd_6791);
+}
+
+/// A back end that only counts what it is handed.
+#[derive(Default)]
+struct Counting {
+    tris: u32,
+    states: std::vec::Vec<u32>,
+    frame: std::vec::Vec<u32>,
+}
+
+impl crate::Raster for Counting {
+    fn can(&self, _: &crate::RasterState) -> bool {
+        true
+    }
+    fn state(&mut self, dirty: u32, _: &crate::RasterState) {
+        self.states.push(dirty);
+    }
+    fn tri(&mut self, _: Option<&crate::Texture>, _: &crate::Win, _: &crate::Win, _: &crate::Win, _: [f32; 4]) {
+        self.tris += 1;
+    }
+    fn line(&mut self, _: Option<&crate::Texture>, _: &crate::Win, _: &crate::Win) {}
+    fn point(&mut self, _: Option<&crate::Texture>, _: &crate::Win) {}
+    fn clear(&mut self, _: u32, _: [i32; 4]) {}
+    fn read(&self, _: crate::raster::Plane, _: [i32; 4], _: &mut [u32]) {}
+    fn flush(&mut self) {}
+    fn finish(&mut self) {}
+    fn resize(&mut self, _: u32, _: u32) {}
+    fn frame(&self) -> &[u32] {
+        &self.frame
+    }
+    fn stats(&self) -> crate::raster::RasterStats {
+        Default::default()
+    }
+    fn take_stats(&mut self) -> crate::raster::RasterStats {
+        Default::default()
+    }
+}
+
+#[test]
+fn a_back_end_hears_of_state_once_per_change_and_gets_window_space_triangles() {
+    use crate::raster::dirty;
+    let mut g = Gl::with_raster(8, 8, "t", "t", Counting::default());
+    g.ortho(0.0, 8.0, 0.0, 8.0, -1.0, 1.0);
+    let tri = |g: &mut Gl<Counting>| {
+        g.begin(TRIANGLES);
+        for (x, y) in [(1.0, 1.0), (6.0, 1.0), (1.0, 6.0)] {
+            g.vertex4(x, y, 0.0, 1.0);
+        }
+        g.end();
+    };
+    tri(&mut g);
+    tri(&mut g);
+    g.enable(DEPTH_TEST);
+    g.depth_func(LEQUAL);
+    tri(&mut g);
+    assert_eq!((g.raster.tris, g.raster.states), (3, std::vec![dirty::ALL, dirty::DEPTH]));
+}

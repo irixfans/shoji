@@ -40,7 +40,7 @@ pub trait Api {
     fn tex_env_mode(&mut self, mode: u32);
 }
 
-impl Api for Gl {
+impl<R: crate::raster::Raster> Api for Gl<R> {
     fn viewport(&mut self, x: i32, y: i32, w: i32, h: i32) {
         Gl::viewport(self, x, y, w, h)
     }

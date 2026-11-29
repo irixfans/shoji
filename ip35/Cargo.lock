@@ -12,6 +12,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcfw"
+version = "0.0.0"
+
+[[package]]
 name = "bedrock"
 version = "0.0.0"
 dependencies = [
@@ -96,6 +100,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 name = "hal"
 version = "0.0.0"
 dependencies = [
+ "arcfw",
  "bedrock",
  "bridge",
  "hal-common",

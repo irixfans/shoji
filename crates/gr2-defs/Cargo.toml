@@ -1,0 +1,5 @@
+[package]
+name = "gr2-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of the GR2 (Express) graphics board's HQ2, GE7, RE3, XMAP5, VC1, clock and RAMDAC parts, generated from the gr2 reverse-engineering repository at a pinned commit"

@@ -1,0 +1,16 @@
+[package]
+name = "bcm570x-drv"
+version = "0.0.0"
+edition = "2021"
+description = "NDIS 3.0 miniport (bcm570x.sys) for the BCM5701 Ethernet controller on the IO9"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+bcm570x = { path = "../../crates/bcm570x" }
+mmio = { path = "../../crates/mmio", default-features = false }
+ndis-eth = { path = "../../crates/ndis-eth" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

@@ -2,7 +2,7 @@
 use crate::consts::*;
 use crate::gl::{Gl, Vtx, MAX_LIGHTS_N};
 use crate::math::{self, clamp01, dot3, normalize3, xform};
-use crate::raster::Win;
+use crate::raster::{Raster, Win};
 
 fn lerp(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
     let mut r = Vtx::default();
@@ -59,7 +59,7 @@ fn clip_poly(poly: &[Vtx], out: &mut [Vtx; 12]) -> usize {
     n
 }
 
-impl Gl {
+impl<R: Raster> Gl<R> {
     pub fn begin(&mut self, mode: u32) {
         if self.begin_mode.is_some() {
             return self.err(INVALID_OPERATION);

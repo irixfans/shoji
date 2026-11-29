@@ -12,6 +12,9 @@ rm -rf /w/farm
 sh $S/crates/nt-bindings/farm.sh $K/ddk40x/ddk /w/farm $K/vc40x/MSDEV/INCLUDE
 
 export NT_DDK_FARM=/w/farm NT_DDK_DEF_DIR=$OUT CARGO_TARGET_DIR=/w/target-nt
+# the mode answers and IOCTL_SAY line against the pre-port-core driver, which needs the farm's bindings on the host
+sh $S/tools/toolchain/test-host.sh . -p port-core --features nt
+
 # one object per function, so let non-generic ip22hw functions inline into the driver (else core's fmt comes along)
 RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers newport-drv $OUT/newport-build
 

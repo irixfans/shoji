@@ -15,6 +15,8 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
   The builds' shared cache (cargo home, kits, Wine prefix, cargo targets) needs no setup where Launcher names a
   throwaway root; `SHOJI_CACHE=off` disables it.
+- Run every boot check, guest run and trace capture through `tools/bootslot/bootslot`, which
+  admits three at a time host-wide; parallel agents' emulators otherwise drive the host's load past 300.
 - Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.
 - Commit messages: lowercase component-prefixed imperative subjects, bodies that say why,
   committer date equal to author date, no AI trailers.

@@ -1,140 +1,91 @@
-//! The boot-art badge on the graphical menu: "SHOJI" in chrome capitals with a swoosh and a
-//! "powered" tag, drawn from one-bit run-length masks. Behind the `boot-art` feature.
+//! The boot-art lockup on the graphical menu, drawn by `shojiart` through the firmware's pen: the
+//! cube then the wordmark on the big-endian firmware, the flag then the wordmark on the little-endian.
+//! Behind the `boot-art` feature.
 
-use crate::boot_art_data::*;
 use crate::gui_toolkit::device::Pen;
+use crate::rt::Global;
+use shojiart::{Canvas, badge};
 
-const BLACK: u32 = 0;
-const YELLOW: u32 = 48;
-const SHADOW: u32 = 49;
-const SWOOSH: u32 = 13;
-/// Room round the badge that must be on the screen: the outline, the shadow and a margin.
-const MARGIN: i32 = 8;
+#[cfg(target_endian = "big")]
+pub use shojiart::cube as mark;
+#[cfg(target_endian = "little")]
+pub use shojiart::flag as mark;
 
-struct Mask {
-    width: usize,
-    rows: usize,
-    shear: i32,
-    left: i32,
-    x: i32,
-    y: i32,
-    data: usize,
+/// Where the lockup (mark and wordmark) was last drawn: left edge, top row, width and height in pixels.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Placement {
+    pub x: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
-fn mask(at: usize) -> Mask {
-    let a = &ART[at..];
-    Mask { width: a[0] as usize, rows: a[1] as usize, shear: a[2] as i32, left: a[3] as i32, x: a[4] as i32, y: a[5] as i32, data: at + 8 }
+pub static LAST_PLACEMENT: Global<Option<Placement>> = Global::new(None);
+
+/// The pen as a shojiart canvas. The palette is loaded with the rest of the colour map when the
+/// console starts (`gfx_terminal::init_colormap`), so `set_palette` has nothing to do.
+struct PenCanvas<'a, P: Pen> {
+    pen: &'a mut P,
+    size: (i32, i32),
 }
 
-#[derive(Clone, Copy)]
-enum Face {
-    Flat(u32),
-    Bands,
-}
-
-fn band_colour(row: usize) -> u32 {
-    let mut end = 0;
-    for b in 0..ART[0] as usize {
-        end += ART[1 + 2 * b] as usize;
-        if row < end {
-            return ART[2 + 2 * b] as u32;
-        }
+impl<P: Pen> Canvas for PenCanvas<'_, P> {
+    fn size(&self) -> (i32, i32) {
+        self.size
     }
-    ART[2 * ART[0] as usize] as u32
+    fn colour(&mut self, idx: u8) {
+        self.pen.colour(u32::from(idx));
+    }
+    fn fill(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        self.pen.fill(x, y, x + w - 1, y + h - 1);
+    }
+    fn set_palette(&mut self, _: u8, _: u8, _: u8, _: u8) {}
 }
 
-/// Draw `m` row by row: the italic is a shift per row (more at the top), `grow` widens every run
-/// so that five shifted draws give a five-by-five outline, and `(dx, dy)` moves the whole mask.
-fn pass(p: &mut impl Pen, m: &Mask, x: i32, top: i32, dx: i32, dy: i32, grow: i32, face: Face) {
-    let mut at = m.data;
-    let mut last = u32::MAX;
-    for i in 0..m.rows {
-        let c = match face {
-            Face::Flat(c) => c,
-            Face::Bands => band_colour(i),
-        };
-        if c != last {
-            p.colour(c);
-            last = c;
-        }
-        let shift = ((m.rows as i32 - 1 - i as i32) * m.shear + 128) >> 8;
-        let y = top - m.y - i as i32 + dy;
-        let x0 = x + m.x - m.left + shift + dx;
-        let (mut pos, mut run) = (0usize, false);
-        while pos < m.width {
-            let len = ART[at] as usize;
-            at += 1;
-            if run && len != 0 {
-                p.fill(x0 + pos as i32 - grow, y, x0 + (pos + len) as i32 - 1 + grow, y);
-            }
-            pos += len;
-            run = !run;
-        }
-    }
-}
-
-/// Draw the badge with its top-left at `(x, top)`: the shadow, the black outline, the chrome face
-/// in bands, the swoosh, then the tag with its own outline.
-pub fn draw_badge(p: &mut impl Pen, x: i32, top: i32) {
-    let (word, swoosh, tag) = (mask(MASK_WORD), mask(MASK_SWOOSH), mask(MASK_TAG));
-    pass(p, &word, x, top, 4, -4, 0, Face::Flat(SHADOW));
-    for dy in -2..=2 {
-        pass(p, &word, x, top, 0, dy, 2, Face::Flat(BLACK));
-    }
-    pass(p, &word, x, top, 0, 0, 0, Face::Bands);
-    pass(p, &swoosh, x, top, 0, 0, 0, Face::Flat(SWOOSH));
-    for dy in -1..=1 {
-        pass(p, &tag, x, top, 0, dy, 1, Face::Flat(BLACK));
-    }
-    pass(p, &tag, x, top, 0, 0, 0, Face::Flat(YELLOW));
-}
-
-/// The badge's place under the "WELCOME TO" text at `(text_x, text_y)`, when it fits the screen.
-pub fn place(text_x: i32, text_y: i32, width: i32, height: i32) -> Option<(i32, i32)> {
-    let (x, top) = (text_x + ANCHOR.0, text_y + ANCHOR.1);
-    let fits = x >= MARGIN && x + WIDTH + MARGIN <= width && top + MARGIN < height && top - HEIGHT - MARGIN >= 0;
-    fits.then_some((x, top))
+/// Draw the lockup under the "WELCOME TO" text at `(text_x, text_y)` on a `width` by `height`
+/// screen, if it fits, and record where.
+pub fn draw<P: Pen>(pen: &mut P, text_x: i32, text_y: i32, width: i32, height: i32) {
+    let Some(l) = badge::place(text_x, text_y, width, height, mark::WIDTH) else { return };
+    badge::draw_lockup(&mut PenCanvas { pen, size: (width, height) }, &l, mark::draw);
+    *LAST_PLACEMENT.get() = Some(Placement { x: l.x, top: l.top, width: l.width, height: l.height });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gui_toolkit::device::Pen;
+    use crate::gui_toolkit::device::Blit;
+    use shojiart::host::MemCanvas;
 
-    struct Canvas {
-        rows: std::vec::Vec<std::vec::Vec<u8>>,
-        c: u8,
+    struct Recorder {
+        cv: MemCanvas,
     }
-    impl Pen for Canvas {
+    impl Pen for Recorder {
         fn colour(&mut self, i: u32) {
-            self.c = i as u8;
+            self.cv.colour(i as u8);
         }
         fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    self.rows[y as usize][x as usize] = self.c;
-                }
-            }
+            self.cv.fill(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
         }
         fn move_to(&mut self, _: i32, _: i32) {}
-        fn blit(&mut self, _: &crate::gui_toolkit::device::Blit) {}
+        fn blit(&mut self, _: &Blit) {}
     }
 
     #[test]
-    fn the_badge_draws_what_the_generator_drew() {
-        let mut cv = Canvas { rows: std::vec![std::vec![0u8; TEST_CANVAS.0]; TEST_CANVAS.1], c: 0 };
-        draw_badge(&mut cv, TEST_ORIGIN.0 + ANCHOR.0, TEST_ORIGIN.1 + ANCHOR.1);
-        let mut h = 0x811c_9dc5u32;
-        for b in cv.rows.iter().flatten() {
-            h = (h ^ u32::from(*b)).wrapping_mul(0x0100_0193);
-        }
-        assert_eq!(h, TEST_HASH);
+    fn the_pen_draws_what_shojiart_draws_and_the_placement_is_kept() {
+        let mut want = MemCanvas::new(1280, 1024);
+        let l = badge::place(150, 200, 1280, 1024, mark::WIDTH).unwrap();
+        badge::draw_lockup(&mut want, &l, mark::draw);
+        let mut pen = Recorder { cv: MemCanvas::new(1280, 1024) };
+        draw(&mut pen, 150, 200, 1280, 1024);
+        assert_eq!(pen.cv.hash(), want.hash());
+        assert_eq!(*LAST_PLACEMENT.get(), Some(Placement { x: 150, top: 156, width: mark::WIDTH + badge::GAP + badge::WIDTH, height: badge::HEIGHT }));
     }
 
     #[test]
-    fn the_badge_stays_off_screens_it_does_not_fit() {
-        assert_eq!(place(150, 200, 1280, 1024), Some((150, 156)));
-        assert_eq!(place(150, 200, 1280, 150), None);
-        assert_eq!(place(0x41, 200, 200, 768), None);
+    fn a_badge_that_does_not_fit_is_not_drawn() {
+        let mut pen = Recorder { cv: MemCanvas::new(1280, 150) };
+        let blank = pen.cv.hash();
+        draw(&mut pen, 150, 200, 1280, 150);
+        assert_eq!(pen.cv.hash(), blank);
     }
 }

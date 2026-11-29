@@ -12,3 +12,4 @@ newport = { path = "../../crates/newport" }
 mmio = { path = "../../crates/mmio", default-features = false }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }
+port-core = { path = "../../crates/port-core", features = ["nt"] }

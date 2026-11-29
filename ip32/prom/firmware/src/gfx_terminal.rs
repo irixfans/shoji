@@ -269,8 +269,8 @@ pub fn init_colormap<H: Hw>(h: &mut H, d: u32) {
         set(h, e);
     }
     #[cfg(feature = "boot-art")]
-    for e in crate::boot_art_data::PALETTE {
-        set(h, e);
+    for (i, r, g, b) in shojiart::badge::PALETTE.into_iter().chain(crate::boot_art::mark::PALETTE) {
+        set(h, (u32::from(i), u32::from(r), u32::from(g), u32::from(b)));
     }
     let color = text_color(r, g, b);
     h.w32(d + FG_COLOR, color);

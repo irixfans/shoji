@@ -1,0 +1,12 @@
+#!/usr/bin/gawk -f
+# usage: gawk -f bar2rle TRACE > RLE   Reads QEMU's memory_region_ops_read/write trace lines and keeps the accesses to the RAD4's BAR2
+# as runs: "r|w OFFSET COUNT FIRSTVALUE", a run being consecutive 32-bit accesses of one kind at ascending addresses.
+/memory_region_ops_(read|write) .*name 'psitech-rad4-bar2'/ {
+  k = ($0 ~ /memory_region_ops_write/) ? "w" : "r"
+  match($0, / addr 0x[0-9a-f]+/); off = strtonum(substr($0, RSTART + 6, RLENGTH - 6))
+  match($0, / value 0x[0-9a-f]+/); val = substr($0, RSTART + 7, RLENGTH - 7)
+  if (n > 0 && k == kind && off == next_off) { n++; next_off = off + 4; next }
+  if (n > 0) printf "%s %d %d %s\n", kind, start, n, v0
+  kind = k; start = off; n = 1; next_off = off + 4; v0 = val
+}
+END { if (n > 0) printf "%s %d %d %s\n", kind, start, n, v0 }

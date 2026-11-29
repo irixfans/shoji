@@ -271,13 +271,15 @@ unsafe fn flush(screen: Hdc, o: &mut Out) {
     o.line = 0;
 }
 
-/// What the display driver's Win32 side needs registered: `OpenGLDrivers\newport = newptgl`, as the display applet's INF
-/// would write it. The hive cannot grow offline, so the program does it at run time.
+/// What the display driver's Win32 side needs registered: `OpenGLDrivers\newport = newptgl` and `crime = crimegl`, as the display
+/// applet's INF would write them; the one that names the running display driver is the one used. The hive cannot grow offline, so
+/// the program does it at run time.
 unsafe fn register_icd() {
     let mut key = 0isize;
     let mut disp = 0u32;
     if RegCreateKeyExA(HKLM, b"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers\0".as_ptr(), 0, null(), 0, 0xF003F, null(), &mut key, &mut disp) == 0 {
         RegSetValueExA(key, b"newport\0".as_ptr(), 0, 1, b"newptgl\0".as_ptr(), 8);
+        RegSetValueExA(key, b"crime\0".as_ptr(), 0, 1, b"crimegl\0".as_ptr(), 8);
         RegCloseKey(key);
     }
 }

@@ -1,4 +1,4 @@
-//! The OpenGL side of a display driver: the one pixel format, the escapes `opengl32` and an ICD use, and the surface the
+//! The OpenGL side of a display driver: the head's pixel formats, the escapes `opengl32` and an ICD use, and the surface the
 //! ICD's pixels land on until `DrvSwapBuffers` puts them on the screen. The wire form is in [`wire`] and is plain data,
 //! so the host tests cover it; the win32k glue that calls it is in [`crate::nt`].
 //!
@@ -35,21 +35,73 @@ pub const PFD_DOUBLEBUFFER: u32 = 1;
 pub const PFD_DRAW_TO_WINDOW: u32 = 4;
 pub const PFD_SUPPORT_OPENGL: u32 = 0x20;
 
-/// The only pixel format: double-buffered RGBA 8888 with a 24-bit depth buffer. A device format (neither generic bit set),
-/// so `opengl32` hands its calls to the ICD.
-pub fn describe(out: &mut [u8]) -> bool {
+/// What draws a format's frames: the board, or the CPU path through the surface and `DrvSwapBuffers`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Cpu,
+    Board,
+}
+
+/// One entry of a head's pixel-format list, the fields of a `PIXELFORMATDESCRIPTOR` that differ between formats. The
+/// colour channels are RGBA with (bits, shift) each; the rest of the descriptor is zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelFormat {
+    pub flags: u32,
+    pub color_bits: u8,
+    pub red: (u8, u8),
+    pub green: (u8, u8),
+    pub blue: (u8, u8),
+    pub alpha: (u8, u8),
+    pub depth_bits: u8,
+    pub stencil_bits: u8,
+    pub backend: Backend,
+}
+
+/// Double-buffered RGBA 8888 with a 24-bit depth buffer: the CPU path's format on every head. A device format (neither
+/// generic bit set), so `opengl32` hands its calls to the ICD.
+pub const CPU_RGBA8888: PixelFormat = PixelFormat {
+    flags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
+    color_bits: 24,
+    red: (8, 0),
+    green: (8, 8),
+    blue: (8, 16),
+    alpha: (8, 24),
+    depth_bits: 24,
+    stencil_bits: 0,
+    backend: Backend::Cpu,
+};
+
+/// The list of a head that has no board formats.
+pub const CPU_ONLY: &[PixelFormat] = &[CPU_RGBA8888];
+
+/// Writes `f` as a 40-byte `PIXELFORMATDESCRIPTOR` to `out`. False when `out` is too short.
+pub fn describe(f: &PixelFormat, out: &mut [u8]) -> bool {
     if out.len() < 40 {
         return false;
     }
     out[..40].fill(0);
     out[0..2].copy_from_slice(&40u16.to_le_bytes());
     out[2..4].copy_from_slice(&1u16.to_le_bytes());
-    out[4..8].copy_from_slice(&(PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER).to_le_bytes());
-    // type RGBA, 24 colour bits, 8 each at shifts 0, 8, 16, alpha 8 at 24, no accumulation, 24 depth, no stencil
-    out[9] = 24;
-    out[10..18].copy_from_slice(&[8, 0, 8, 8, 8, 16, 8, 24]);
-    out[23] = 24;
+    out[4..8].copy_from_slice(&f.flags.to_le_bytes());
+    // pixel type 0 is RGBA
+    out[9] = f.color_bits;
+    out[10..18].copy_from_slice(&[f.red.0, f.red.1, f.green.0, f.green.1, f.blue.0, f.blue.1, f.alpha.0, f.alpha.1]);
+    out[23] = f.depth_bits;
+    out[24] = f.stencil_bits;
     true
+}
+
+/// `DrvDescribePixelFormat`'s answer: `index` 0 asks for the count of `list`; an index in 1..=count with `out` fills the
+/// descriptor and answers the count; `out` None asks only for the count. 0: no such format, or `out` too short.
+pub fn describe_index(list: &[PixelFormat], index: i32, out: Option<&mut [u8]>) -> i32 {
+    let n = list.len() as i32;
+    match out {
+        Some(out) if index >= 1 => match list.get(index as usize - 1) {
+            Some(f) if describe(f, out) => n,
+            _ => 0,
+        },
+        _ => n,
+    }
 }
 
 /// Where the surface's pixels live: the kernel's pool in a driver, a `Vec` in a test. Never freed by the surface.
@@ -179,13 +231,41 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
+    /// The 40 bytes the one fixed format answered before the list: double-buffered RGBA 8888, 24 colour bits, 24 depth.
+    const FORMER_ANSWER: [u8; 40] = [
+        40, 0, 1, 0, 0x25, 0, 0, 0, 0, 24, 8, 0, 8, 8, 8, 16, 8, 24, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+
     #[test]
-    fn the_pixel_format_is_a_double_buffered_device_format() {
+    fn the_cpu_format_describes_as_the_one_fixed_format_did() {
         let mut b = [0xAAu8; 40];
-        assert!(describe(&mut b));
-        assert_eq!(u32::from_le_bytes([b[4], b[5], b[6], b[7]]), 0x25);
-        assert_eq!((b[8], b[9], b[23], b[24]), (0, 24, 24, 0));
-        assert!(!describe(&mut [0u8; 39]));
+        assert!(describe(&CPU_RGBA8888, &mut b));
+        assert_eq!(b, FORMER_ANSWER);
+        assert!(!describe(&CPU_RGBA8888, &mut [0u8; 39]));
+    }
+
+    #[test]
+    fn a_one_entry_list_answers_describe_pixel_format_as_the_fixed_format_did() {
+        let mut b = [0xAAu8; 40];
+        assert_eq!(describe_index(CPU_ONLY, 0, None), 1, "the count");
+        assert_eq!(describe_index(CPU_ONLY, 0, Some(&mut b)), 1);
+        assert_eq!(b, [0xAA; 40], "index 0 writes nothing");
+        assert_eq!(describe_index(CPU_ONLY, 1, Some(&mut b)), 1);
+        assert_eq!(b, FORMER_ANSWER);
+        assert_eq!(describe_index(CPU_ONLY, 1, None), 1);
+        assert_eq!(describe_index(CPU_ONLY, 2, Some(&mut b)), 0);
+        assert_eq!(describe_index(CPU_ONLY, 1, Some(&mut [0u8; 39])), 0);
+    }
+
+    #[test]
+    fn a_longer_list_is_counted_and_indexed_from_one() {
+        let single = PixelFormat { flags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL, stencil_bits: 8, backend: Backend::Board, ..CPU_RGBA8888 };
+        let list = [CPU_RGBA8888, single];
+        let mut b = [0u8; 40];
+        assert_eq!(describe_index(&list, 0, None), 2);
+        assert_eq!(describe_index(&list, 2, Some(&mut b)), 2);
+        assert_eq!((b[4], b[24]), (0x24, 8));
+        assert_eq!(describe_index(&list, 3, Some(&mut b)), 0);
     }
 
     fn payload(words: &[u32]) -> Vec<u8> {

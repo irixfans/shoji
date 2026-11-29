@@ -1,0 +1,5 @@
+[package]
+name = "newport-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of Newport's REX3 and REX1, generated from the newport reverse-engineering repository at a pinned commit"

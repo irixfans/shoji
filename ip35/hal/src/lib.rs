@@ -16,6 +16,8 @@ pub mod fault;
 pub mod console;
 pub mod rtc;
 pub mod reset;
+pub mod bootvars;
+pub mod irix;
 pub mod banner;
 pub mod init;
 

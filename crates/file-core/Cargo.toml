@@ -1,0 +1,6 @@
+[package]
+name = "file-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Data files the graphics heads read: the SDB video-format container reader, a SHA-256, and the firmware blob list with its hash check"

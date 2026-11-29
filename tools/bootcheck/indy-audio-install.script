@@ -1,0 +1,68 @@
+# Steps for indy-audio-install, as iris monitor commands (see boot): dismiss the first-run dialogs and install hal2.sys and hal2.dll through the
+# Multimedia applet's Add button. iris's ps2 monitor types no backslash and has no Home key, so the path is d:/ over the dialog's selected default text.
+ps2 esc
+wait 8
+ps2 esc
+wait 8
+ps2 esc
+wait 8
+ps2 esc
+wait 8
+ps2 esc
+wait 10
+ps2 key ctrl down
+ps2 esc
+ps2 key ctrl up
+wait 8
+ps2 type r
+wait 10
+ps2 type control mmsys.cpl
+wait 2
+ps2 enter
+wait 90
+shot mm-audio
+ps2 key ctrl down
+ps2 key tab down
+ps2 key tab up
+ps2 key ctrl up
+wait 5
+ps2 key ctrl down
+ps2 key tab down
+ps2 key tab up
+ps2 key ctrl up
+wait 5
+ps2 key ctrl down
+ps2 key tab down
+ps2 key tab up
+ps2 key ctrl up
+wait 5
+ps2 key ctrl down
+ps2 key tab down
+ps2 key tab up
+ps2 key ctrl up
+wait 20
+shot mm-devices
+ps2 key alt down
+ps2 type a
+ps2 key alt up
+wait 40
+shot install-list
+ps2 enter
+wait 40
+shot install-path
+ps2 type d:/
+wait 5
+ps2 enter
+wait 60
+shot add-list
+ps2 enter
+wait 90
+shot added
+ps2 enter
+wait 40
+shot after-added
+ps2 enter
+wait 40
+shot after-ok
+wait 60
+shot final

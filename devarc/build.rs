@@ -12,6 +12,12 @@ fn main() {
         "link-ip22.ld"
     };
     println!("cargo:rustc-link-arg-bins=-T{dir}/{ld}");
+    // the closure check (devarc/check-switch.py) reads the way back to IRIX through the relocations and the link map
+    println!("cargo:rerun-if-env-changed=DEVARC_MAP");
+    if let (Some(_), Ok(map)) = (std::env::var_os("CARGO_FEATURE_IRIX"), std::env::var("DEVARC_MAP")) {
+        println!("cargo:rustc-link-arg-bins=--emit-relocs");
+        println!("cargo:rustc-link-arg-bins=-Map={map}");
+    }
     println!("cargo:rerun-if-changed=link-ip27.ld");
     println!("cargo:rerun-if-changed=link-ip27-chain.ld");
     println!("cargo:rerun-if-changed=link-ip22.ld");

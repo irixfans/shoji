@@ -1,0 +1,5 @@
+[package]
+name = "rad4-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of the PsiTech RAD4 graphics board, generated from the psitech reverse-engineering repository at a pinned commit"

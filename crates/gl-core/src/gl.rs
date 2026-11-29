@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 
 use crate::consts::*;
 use crate::math::{self, Mat, IDENTITY};
+use crate::raster::{dirty, CpuRaster, Raster, RasterState};
 use crate::tex::Texture;
 
 pub const MAX_LIGHTS_N: usize = 8;
@@ -58,18 +59,19 @@ pub struct Stats {
     pub vertices: u32,
 }
 
-pub struct Gl {
+pub struct Gl<R: Raster = CpuRaster> {
     pub(crate) w: u32,
     pub(crate) h: u32,
-    /// Row 0 is the bottom, as in GL; a pixel is red, green, blue and alpha bytes in that order in memory (red in the low byte).
-    pub(crate) color: Vec<u32>,
-    pub(crate) depth: Vec<u32>,
+    /// What draws: it owns the colour and depth buffers.
+    pub(crate) raster: R,
+    /// The per-fragment state the back end draws with, and the groups of it changed since the back end was told.
+    pub(crate) rs: RasterState,
+    pub(crate) dirty: u32,
     pub(crate) error: u32,
     pub(crate) vendor: &'static str,
     pub(crate) renderer: &'static str,
+    /// Vertices and clears; the back end counts what it drew.
     pub(crate) stats: Stats,
-    /// Set when the head's board draws the pixels: every colour-buffer write is also an op here.
-    pub(crate) hw: Option<crate::span::SpanStream>,
 
     pub(crate) matrix_mode: u32,
     pub(crate) mv: Mat,
@@ -81,27 +83,12 @@ pub struct Gl {
     pub(crate) proj_stack: Vec<Mat>,
     pub(crate) viewport: [i32; 4],
     pub(crate) depth_range: [f32; 2],
-    pub(crate) scissor: [i32; 4],
 
-    pub(crate) clear_color: [f32; 4],
-    pub(crate) clear_depth: f32,
-    pub(crate) depth_test: bool,
-    pub(crate) depth_func: u32,
-    pub(crate) depth_mask: bool,
     pub(crate) lighting: bool,
     pub(crate) normalize: bool,
     pub(crate) color_material: bool,
     pub(crate) cm_face_mode: u32,
-    pub(crate) cull: bool,
-    pub(crate) cull_mode: u32,
-    pub(crate) front_ccw: bool,
-    pub(crate) smooth: bool,
-    pub(crate) blend: bool,
-    pub(crate) blend_src: u32,
-    pub(crate) blend_dst: u32,
-    pub(crate) scissor_test: bool,
     pub(crate) tex2d: bool,
-    pub(crate) point_size: f32,
 
     pub(crate) lights: [Light; MAX_LIGHTS_N],
     pub(crate) model_ambient: [f32; 4],
@@ -115,13 +102,10 @@ pub struct Gl {
 
     pub(crate) textures: Vec<Texture>,
     pub(crate) bound: u32,
-    pub(crate) tex_env_mode: u32,
     pub(crate) unpack_align: u32,
     pub(crate) pack_align: u32,
 
     pub(crate) arrays: [Array; 4],
-    /// Tests set it to walk every triangle in 64 bits, as one too large for 32 does, and compare the frames.
-    pub(crate) wide: bool,
 }
 
 fn light0(n: usize) -> Light {
@@ -141,17 +125,24 @@ impl Light {
 
 impl Gl {
     pub fn new(w: u32, h: u32, vendor: &'static str, renderer: &'static str) -> Gl {
-        let n = (w * h) as usize;
+        Gl::with_raster(w, h, vendor, renderer, CpuRaster::new(w, h))
+    }
+}
+
+impl<R: Raster> Gl<R> {
+    /// A context drawing with `raster`, which must be `w` by `h`.
+    pub fn with_raster(w: u32, h: u32, vendor: &'static str, renderer: &'static str, raster: R) -> Gl<R> {
         let mut gl = Gl {
             w,
             h,
-            color: alloc::vec![0; n],
-            depth: alloc::vec![0x00ff_ffff; n],
+            raster,
+            rs: RasterState::new(w, h),
+            // the back end hears of the whole state before its first primitive
+            dirty: dirty::ALL,
             error: 0,
             vendor,
             renderer,
             stats: Stats::default(),
-            hw: None,
             matrix_mode: MODELVIEW,
             mv: IDENTITY,
             nm: [0.0; 9],
@@ -161,26 +152,11 @@ impl Gl {
             proj_stack: Vec::new(),
             viewport: [0, 0, w as i32, h as i32],
             depth_range: [0.0, 1.0],
-            scissor: [0, 0, w as i32, h as i32],
-            clear_color: [0.0; 4],
-            clear_depth: 1.0,
-            depth_test: false,
-            depth_func: LESS,
-            depth_mask: true,
             lighting: false,
             normalize: false,
             color_material: false,
             cm_face_mode: AMBIENT_AND_DIFFUSE,
-            cull: false,
-            cull_mode: BACK,
-            front_ccw: true,
-            smooth: true,
-            blend: false,
-            blend_src: ONE,
-            blend_dst: ZERO,
-            scissor_test: false,
             tex2d: false,
-            point_size: 1.0,
             lights: [light0(0), light0(1), light0(2), light0(3), light0(4), light0(5), light0(6), light0(7)],
             model_ambient: [0.2, 0.2, 0.2, 1.0],
             mat: Material { ambient: [0.2, 0.2, 0.2, 1.0], diffuse: [0.8, 0.8, 0.8, 1.0], specular: [0.0, 0.0, 0.0, 1.0], emission: [0.0, 0.0, 0.0, 1.0], shininess: 0.0 },
@@ -191,11 +167,9 @@ impl Gl {
             verts: Vec::new(),
             textures: alloc::vec![Texture::default()],
             bound: 0,
-            tex_env_mode: MODULATE,
             unpack_align: 4,
             pack_align: 4,
             arrays: [Array::default(); 4],
-            wide: false,
         };
         gl.textures[0].used = true;
         gl
@@ -206,67 +180,42 @@ impl Gl {
     pub fn resize(&mut self, w: u32, h: u32) {
         self.w = w;
         self.h = h;
-        self.color = alloc::vec![0; (w * h) as usize];
-        self.depth = alloc::vec![0x00ff_ffff; (w * h) as usize];
+        self.raster.resize(w, h);
         self.viewport = [0, 0, w as i32, h as i32];
-        self.scissor = self.viewport;
-        if let Some(s) = &mut self.hw {
-            s.set_height(h);
-        }
+        self.rs.scissor = self.viewport;
+        self.dirty |= dirty::SCISSOR;
     }
 
     pub fn size(&self) -> (u32, u32) {
         (self.w, self.h)
     }
 
-    /// Starts or stops recording the colour buffer's writes as a [`crate::span::SpanStream`]. Turning it on drops nothing
-    /// the screen already shows: the next frame's clear repaints the window.
-    pub fn hw_enable(&mut self, on: bool) {
-        match (on, self.hw.is_some()) {
-            (true, false) => self.hw = Some(crate::span::SpanStream::new(self.h)),
-            (false, true) => self.hw = None,
-            _ => {}
-        }
-    }
-
-    pub fn hw_enabled(&self) -> bool {
-        self.hw.is_some()
-    }
-
-    /// Words waiting in the stream, not counting a row or rectangle still being collected.
-    pub fn hw_pending(&self) -> usize {
-        self.hw.as_ref().map_or(0, |s| s.len())
-    }
-
-    /// Closes what is being collected; the next [`Gl::hw_take`] returns all of it.
-    pub fn hw_flush(&mut self) {
-        if let Some(s) = &mut self.hw {
-            s.flush(&self.color, self.w as usize);
-        }
-    }
-
-    /// The first ops of the stream that fit in `max` words, removed from it.
-    pub fn hw_take(&mut self, max: usize) -> alloc::vec::Vec<u32> {
-        self.hw.as_mut().map_or_else(alloc::vec::Vec::new, |s| s.take(max))
-    }
-
-    pub fn hw_stats(&self) -> crate::span::StreamStats {
-        self.hw.as_ref().map(|s| s.stats).unwrap_or_default()
-    }
-
     /// The colour buffer, bottom row first.
     pub fn pixels(&self) -> &[u32] {
-        &self.color
+        self.raster.frame()
+    }
+
+    /// Hands what was drawn to the back end (`glFlush`); `finish` waits for it (`glFinish`).
+    pub fn flush(&mut self) {
+        self.raster.flush();
+    }
+
+    pub fn finish(&mut self) {
+        self.raster.finish();
     }
 
     /// Triangles, lines, points, fragments and clears since the context was made.
     pub fn stats_sum(&self) -> Stats {
-        self.stats
+        self.merged(self.raster.stats())
+    }
+
+    fn merged(&self, r: crate::raster::RasterStats) -> Stats {
+        Stats { triangles: r.triangles, lines: r.lines, points: r.points, fragments: r.fragments, ..self.stats }
     }
 
     /// A number that changes whenever something was drawn: a frame needs sending when it differs from the last one's.
     pub fn stats_total(&self) -> u32 {
-        let s = &self.stats;
+        let s = self.stats_sum();
         s.fragments.wrapping_add(s.clears).wrapping_add(s.triangles)
     }
 
@@ -275,7 +224,10 @@ impl Gl {
     }
 
     pub fn take_stats(&mut self) -> Stats {
-        core::mem::take(&mut self.stats)
+        let r = self.raster.take_stats();
+        let s = self.merged(r);
+        self.stats = Stats::default();
+        s
     }
 
     pub(crate) fn err(&mut self, e: u32) {
@@ -470,7 +422,8 @@ impl Gl {
         if w < 0 || h < 0 {
             return self.err(INVALID_VALUE);
         }
-        self.scissor = [x, y, w, h];
+        self.rs.scissor = [x, y, w, h];
+        self.dirty |= dirty::SCISSOR;
     }
 
     fn set_cap(&mut self, cap: u32, on: bool) {
@@ -478,13 +431,25 @@ impl Gl {
             return;
         }
         match cap {
-            DEPTH_TEST => self.depth_test = on,
+            DEPTH_TEST => {
+                self.rs.depth_test = on;
+                self.dirty |= dirty::DEPTH;
+            }
             LIGHTING => self.lighting = on,
             NORMALIZE => self.normalize = on,
             COLOR_MATERIAL => self.color_material = on,
-            CULL_FACE => self.cull = on,
-            BLEND => self.blend = on,
-            SCISSOR_TEST => self.scissor_test = on,
+            CULL_FACE => {
+                self.rs.cull = on;
+                self.dirty |= dirty::PRIMITIVE;
+            }
+            BLEND => {
+                self.rs.blend = on;
+                self.dirty |= dirty::BLEND;
+            }
+            SCISSOR_TEST => {
+                self.rs.scissor_test = on;
+                self.dirty |= dirty::SCISSOR;
+            }
             TEXTURE_2D => self.tex2d = on,
             c if (LIGHT0..LIGHT0 + MAX_LIGHTS_N as u32).contains(&c) => self.lights[(c - LIGHT0) as usize].on = on,
             // dithering is not done
@@ -503,13 +468,13 @@ impl Gl {
 
     pub fn is_enabled(&mut self, cap: u32) -> bool {
         match cap {
-            DEPTH_TEST => self.depth_test,
+            DEPTH_TEST => self.rs.depth_test,
             LIGHTING => self.lighting,
             NORMALIZE => self.normalize,
             COLOR_MATERIAL => self.color_material,
-            CULL_FACE => self.cull,
-            BLEND => self.blend,
-            SCISSOR_TEST => self.scissor_test,
+            CULL_FACE => self.rs.cull,
+            BLEND => self.rs.blend,
+            SCISSOR_TEST => self.rs.scissor_test,
             TEXTURE_2D => self.tex2d,
             c if (LIGHT0..LIGHT0 + MAX_LIGHTS_N as u32).contains(&c) => self.lights[(c - LIGHT0) as usize].on,
             _ => {
@@ -521,35 +486,42 @@ impl Gl {
 
     pub fn depth_func(&mut self, f: u32) {
         if (NEVER..=ALWAYS).contains(&f) {
-            self.depth_func = f;
+            self.rs.depth_func = f;
+            self.dirty |= dirty::DEPTH;
         } else {
             self.err(INVALID_ENUM);
         }
     }
 
     pub fn depth_mask(&mut self, on: bool) {
-        self.depth_mask = on;
+        self.rs.depth_mask = on;
+        self.dirty |= dirty::DEPTH;
     }
 
     pub fn clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
-        self.clear_color = [math::clamp01(r), math::clamp01(g), math::clamp01(b), math::clamp01(a)];
+        self.rs.clear_color = [math::clamp01(r), math::clamp01(g), math::clamp01(b), math::clamp01(a)];
+        self.dirty |= dirty::CLEAR;
     }
 
     pub fn clear_depth(&mut self, d: f32) {
-        self.clear_depth = math::clamp01(d);
+        self.rs.clear_depth = math::clamp01(d);
+        self.dirty |= dirty::CLEAR;
     }
 
     pub fn shade_model(&mut self, m: u32) {
         match m {
-            FLAT => self.smooth = false,
-            SMOOTH => self.smooth = true,
+            FLAT | SMOOTH => {
+                self.rs.smooth = m == SMOOTH;
+                self.dirty |= dirty::PRIMITIVE;
+            }
             _ => self.err(INVALID_ENUM),
         }
     }
 
     pub fn cull_face(&mut self, m: u32) {
         if matches!(m, FRONT | BACK | FRONT_AND_BACK) {
-            self.cull_mode = m;
+            self.rs.cull_mode = m;
+            self.dirty |= dirty::PRIMITIVE;
         } else {
             self.err(INVALID_ENUM);
         }
@@ -557,22 +529,26 @@ impl Gl {
 
     pub fn front_face(&mut self, m: u32) {
         match m {
-            CCW => self.front_ccw = true,
-            CW => self.front_ccw = false,
+            CCW | CW => {
+                self.rs.front_ccw = m == CCW;
+                self.dirty |= dirty::PRIMITIVE;
+            }
             _ => self.err(INVALID_ENUM),
         }
     }
 
     pub fn blend_func(&mut self, s: u32, d: u32) {
-        self.blend_src = s;
-        self.blend_dst = d;
+        self.rs.blend_src = s;
+        self.rs.blend_dst = d;
+        self.dirty |= dirty::BLEND;
     }
 
     pub fn point_size(&mut self, s: f32) {
         if s <= 0.0 {
             self.err(INVALID_VALUE);
         } else {
-            self.point_size = s;
+            self.rs.point_size = s;
+            self.dirty |= dirty::PRIMITIVE;
         }
     }
 
@@ -583,51 +559,14 @@ impl Gl {
         if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT) != 0 {
             return self.err(INVALID_VALUE);
         }
-        let (x0, y0, x1, y1) = if self.scissor_test {
-            let s = self.scissor;
+        let (x0, y0, x1, y1) = if self.rs.scissor_test {
+            let s = self.rs.scissor;
             (s[0].max(0), s[1].max(0), (s[0] + s[2]).min(self.w as i32), (s[1] + s[3]).min(self.h as i32))
         } else {
             (0, 0, self.w as i32, self.h as i32)
         };
-        let col = crate::raster::pack(self.clear_color);
-        let z = (self.clear_depth * 16_777_215.0 + 0.5) as u32;
-        if mask & COLOR_BUFFER_BIT != 0 {
-            // what was drawn so far goes out as it is now, before the clear overwrites it
-            self.hw_flush();
-        }
-        let (cb, db) = (mask & COLOR_BUFFER_BIT != 0, mask & DEPTH_BUFFER_BIT != 0 && self.depth_mask);
-        if x0 < x1 && y0 < y1 {
-            let (w, xa, xb, ya, yb) = (self.w as usize, x0 as usize, x1 as usize, y0 as usize, y1 as usize);
-            // four words a step: the plain loop is a store, an add and a branch for each
-            let fill = |buf: &mut [u32], v: u32| {
-                let run = |s: &mut [u32]| {
-                    let mut quads = s.chunks_exact_mut(4);
-                    for q in &mut quads {
-                        q.copy_from_slice(&[v; 4]);
-                    }
-                    quads.into_remainder().fill(v);
-                };
-                // whole rows are one fill
-                if xa == 0 && xb == w {
-                    run(&mut buf[ya * w..yb * w]);
-                } else {
-                    for r in ya..yb {
-                        run(&mut buf[r * w + xa..r * w + xb]);
-                    }
-                }
-            };
-            if cb {
-                fill(&mut self.color, col);
-            }
-            if db {
-                fill(&mut self.depth, z);
-            }
-        }
-        if mask & COLOR_BUFFER_BIT != 0 {
-            if let Some(s) = &mut self.hw {
-                s.fill(x0, y0, x1, y1, col);
-            }
-        }
+        self.sync();
+        self.raster.clear(mask, [x0, y0, (x1 - x0).max(0), (y1 - y0).max(0)]);
         self.stats.clears += 1;
     }
 

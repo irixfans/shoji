@@ -18,7 +18,7 @@ cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)
 
 # what the DLL may import: the engine calls it makes, nothing else
-ALLOWED=EngAllocMem,EngFreeMem,EngDeviceIoControl,EngCreateBitmap,EngCreateDeviceSurface,EngAssociateSurface,EngDeleteSurface,EngLockSurface,EngUnlockSurface,EngCreatePalette,EngDeletePalette,PALOBJ_cGetColors,EngBitBlt,EngCopyBits,EngTextOut,EngStrokePath,EngFillPath,EngPaint,PATHOBJ_vGetBounds,CLIPOBJ_cEnumStart,CLIPOBJ_bEnum,STROBJ_vEnumStart,STROBJ_bEnum
+ALLOWED=EngAllocMem,EngFreeMem,EngDeviceIoControl,EngCreateBitmap,EngCreateDeviceSurface,EngAssociateSurface,EngDeleteSurface,EngLockSurface,EngUnlockSurface,EngCreatePalette,EngDeletePalette,PALOBJ_cGetColors,EngBitBlt,EngCopyBits,EngTextOut,EngStrokePath,EngFillPath,EngPaint,PATHOBJ_vGetBounds,CLIPOBJ_cEnumStart,CLIPOBJ_bEnum,STROBJ_vEnumStart,STROBJ_bEnum,EngCreateWnd,WNDOBJ_vSetConsumer
 
 # user32 faults in csrss without the display driver's RCDATA 1 resource (see mkdisplayres.py)
 python3 -I $S/tools/toolchain/mkdisplayres.py crime.res

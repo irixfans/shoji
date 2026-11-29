@@ -1,0 +1,5 @@
+[package]
+name = "mgras-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of the IMPACT (MGRAS) graphics subsystem, generated from the gr4 reverse-engineering repository at a pinned commit"

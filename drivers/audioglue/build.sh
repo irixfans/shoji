@@ -9,8 +9,8 @@ mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always"
 EXP=DriverProc,auxMessage,mxdMessage,widMessage,wodMessage
 # SGIAUDIO_FEATURES=trace builds the versions that log every message to D:\sgiaudio.log
-K32=CloseHandle,CreateEventW,CreateFileW,CreateIoCompletionPort,CreateThread,DeviceIoControl,GetFileAttributesW,GetLastError,GetOverlappedResult,GetProcessHeap,GetQueuedCompletionStatus,GetSystemDirectoryW,HeapAlloc,HeapFree,InterlockedDecrement,InterlockedIncrement,ReadFile,Sleep,WriteFile
-A32=CloseServiceHandle,CreateServiceW,OpenSCManagerW
+K32=CloseHandle,CreateEventW,CreateFileW,CreateIoCompletionPort,CreateThread,DeviceIoControl,GetLastError,GetOverlappedResult,GetProcessHeap,GetQueuedCompletionStatus,HeapAlloc,HeapFree,InterlockedDecrement,InterlockedIncrement,ReadFile,Sleep,WriteFile
+A32=CloseServiceHandle,CreateServiceW,DeleteService,OpenSCManagerW,OpenServiceW
 WM=DriverCallback
 case "${SGIAUDIO_FEATURES:-}" in *trace*) K32=$K32,CreateFileA,SetFilePointer ;; esac
 sh $S/tools/toolchain/winimp.sh $OUT/impaudio kernel32:$K32 advapi32:$A32 winmm:$WM

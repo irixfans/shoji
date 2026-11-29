@@ -18,6 +18,7 @@ use core::ffi::c_void;
 
 use crate::consts::*;
 use crate::slots::{slot, SLOT_COUNT};
+use crate::span::SpanRaster;
 use crate::Gl;
 
 extern "C" {
@@ -68,7 +69,7 @@ const HEADER: usize = 16;
 const CHUNK: usize = 8192;
 
 struct Ctx {
-    gl: Gl,
+    gl: Gl<SpanRaster>,
     hdc: *mut c_void,
     seen: u32,
     escapes: u32,
@@ -227,7 +228,7 @@ pub unsafe extern "C" fn DrvSetCallbackProcs(_n: i32, _procs: *const c_void) {}
 
 unsafe fn create(hdc: *mut c_void) -> *mut c_void {
     let Some((_, _, w, h)) = geometry(hdc) else { return core::ptr::null_mut() };
-    let mut c = Box::new(Ctx { gl: Gl::new(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0 });
+    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0 });
     c.gl.hw_enable(true);
     Box::into_raw(c) as *mut c_void
 }

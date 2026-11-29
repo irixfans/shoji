@@ -1,0 +1,20 @@
+[package]
+name = "shojiart"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Boot art every PROM draws from code: the badge, the logos and the idle glint, over a fill-only canvas"
+
+[features]
+# MemCanvas and its PPM/PNG writers; std is also linked for the crate's own tests.
+host = []
+# Puts the badge's run-length data in `.data.boot_art` (the O2 PROM's read-only chunk is full).
+data-section = []
+
+[[example]]
+name = "wordmark"
+required-features = ["host"]
+
+[[example]]
+name = "logos"
+required-features = ["host"]

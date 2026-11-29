@@ -11,8 +11,12 @@ root=$(dirname "$here")
 crate=$1 target=$2 out=$3 features=${4:-}
 case ${SHOJI_VARIANT:-proof} in
   proof) ;;
-  # The big-endian ship build has no art of its own yet, so it stays equal to the proof build.
-  ship) case $crate-$target in firmware-mipsel*) features=${features:+$features,}boot-art ;; esac ;;
+  # Both byte orders' ship builds draw the art: the cube big-endian, the flag little-endian. The big-endian
+  # ship firmware only fits SGI's code chunk at -Oz (-Os overflows it by the cube's code).
+  ship) case $crate-$target in
+    firmware-mips-*) features=${features:+$features,}boot-art; SHOJI_FW_OPT=${SHOJI_FW_OPT:-z}; export SHOJI_FW_OPT ;;
+    firmware-mipsel*) features=${features:+$features,}boot-art ;;
+  esac ;;
   *) echo "build.sh: SHOJI_VARIANT must be proof or ship" >&2; exit 2 ;;
 esac
 mkdir -p "$out"

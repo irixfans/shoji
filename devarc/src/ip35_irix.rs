@@ -1,25 +1,26 @@
-//! The Origin 300's way back to IRIX from the little-endian stage: `OSMODE=irix` at a restart, or the menu entry. Parks the
-//! other processors, rewrites flash sector 0 from the stock copy (D-0032) and resets the node into the stock PROM.
+//! The Origin 300's way back to IRIX: from the little-endian stage (`OSMODE=irix` at a restart, or the menu entry), which parks the
+//! other processors, rewrites flash sector 0 from the stock copy (D-0032) and resets the node into the stock PROM; and from NT, whose
+//! HAL stops the processors itself and calls `ip35_irix_entry` for the rewrite alone.
 use alloc::vec::Vec;
 use core::alloc::{GlobalAlloc, Layout};
-use core::arch::asm;
+use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
 use core::convert::Infallible;
 use core::ptr::write_volatile;
 
-use arcfw::fw;
+use arcfw::fw::{self, Global};
 use arcfw::stage::Platform;
 use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
 use nodeflash::driver::{Little, Window};
 use nodeflash::install;
 
-use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, VA_HEAD_E, VA_HEAD_F, VA_HUB};
+use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, SWITCH_BYTES, SWITCH_PHYS, VA_HEAD_E, VA_HEAD_F, VA_HUB};
 
 const PI_CPU_NUM: u32 = 0x20;
 const CPU_PRESENT_A: u32 = 0x40;
 const CPU_ENABLE_A: u32 = 0x50;
-/// `nodeflash` allocates whole sectors; the stage is leaving, so the top of RAM is free.
-const ARENA: u32 = 1 << 20;
+/// The switch region's first bytes are the service's stack; `nodeflash` allocates whole sectors from the rest.
+const STACK: u32 = 0x1_0000;
 const SPB: u32 = 0xa000_1000;
 
 // ---- the allocator `nodeflash` needs: bump, never freed, over the arena
@@ -27,8 +28,16 @@ const SPB: u32 = 0xa000_1000;
 struct Arena(UnsafeCell<(usize, usize)>);
 unsafe impl Sync for Arena {}
 
+/// In the permanent pages, so the HAL's call into the service finds it intact.
 #[global_allocator]
+#[unsafe(link_section = ".bss.perm")]
 static HEAP: Arena = Arena(UnsafeCell::new((0, 0)));
+
+/// The arena over the switch region, which NT does not touch (uncached, like the flash window).
+fn set_arena() {
+    let at = 0xa000_0000 + (SWITCH_PHYS + STACK) as usize;
+    unsafe { *HEAP.0.get() = (at, at + (SWITCH_BYTES - STACK) as usize) };
+}
 
 unsafe impl GlobalAlloc for Arena {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
@@ -132,7 +141,6 @@ fn pi(n: u32, reg: u32) -> u32 {
 pub enum Refused {
     /// Only the boot processor (the one the stage runs on) returns.
     NotBoot,
-    NoRoom,
     /// Another processor's enable would not clear.
     Park,
     Flash(install::Error),
@@ -142,7 +150,6 @@ fn why(r: &Refused) -> &'static str {
     use install::Error::*;
     match r {
         Refused::NotBoot => "not the boot processor",
-        Refused::NoRoom => "no RAM to work in",
         Refused::Park => "another processor would not park",
         Refused::Flash(Flash(_)) => "the flash did not answer as it should",
         Refused::Flash(UnknownPart(..)) => "the flash is not the part the stock PROM accepts",
@@ -198,16 +205,12 @@ fn reset_node() -> ! {
     loop {}
 }
 
-fn return_to_irix(plat: &Ip35) -> Result<Infallible, Refused> {
+fn return_to_irix() -> Result<Infallible, Refused> {
     let me = hub(HUB_PHYS + PI_CPU_NUM);
     if me != 0 {
         return Err(Refused::NotBoot);
     }
-    if plat.ram_bytes < 4 * ARENA {
-        return Err(Refused::NoRoom);
-    }
-    let top = 0xa000_0000 + plat.ram_bytes as usize;
-    unsafe { *HEAP.0.get() = (top - ARENA as usize, top) };
+    set_arena();
     let parked = park_others(me)?;
     pr("[arc] return to IRIX: warning: sector 0 is erased next; a power loss before it is rewritten needs external reprogramming\n");
     pr("[arc] return to IRIX: rewriting sector 0 from the stock copy\n");
@@ -220,13 +223,13 @@ fn return_to_irix(plat: &Ip35) -> Result<Infallible, Refused> {
 }
 
 /// At a restart: switches if `OSMODE` asks for IRIX; returns only when it does not, or is refused.
-pub fn if_asked(plat: &mut Ip35) {
+pub fn if_asked(_: &mut Ip35) {
     let st = fw::stage();
     if !st.wants_irix() {
         return;
     }
     pr("[arc] OSMODE irix: restarting in IRIX\n");
-    let Err(r) = return_to_irix(plat);
+    let Err(r) = return_to_irix();
     arcfw::p!("[arc] return to IRIX refused: {}\n", why(&r));
     st.env.set(b"OSMODE", b"nt");
 }
@@ -243,4 +246,67 @@ pub fn menu() -> ! {
             pr("\nSelection: ");
         }
     }
+}
+
+// ---- NT's way back
+
+/// The status the HAL gets for a refusal, which its own `irix::refusal` words.
+fn status(e: &install::Error) -> u32 {
+    use install::Error::*;
+    match e {
+        Flash(_) => 1,
+        UnknownPart(..) => 2,
+        NotAStockImage => 3,
+        AlreadyBigEndian => 4,
+        NotInstalled => 5,
+        StubMismatch => 6,
+        NoStockCopy | BadStockCopy => 7,
+        _ => 8,
+    }
+}
+
+/// Rewrites sector 0 from the stock copy and returns 0, or the refusal's status. Everything it touches is code in the layer's
+/// permanent pages, the switch region and the flash window: the stage's data pages belong to NT by now.
+extern "C" fn switch_main() -> u32 {
+    *SERVING.m() = true;
+    set_arena();
+    install::switch_to_irix(&mut Little(Boot), &install::IP35, &stub()).err().map_or(0, |e| status(&e))
+}
+
+/// Set once NT is in the service, so a panic halts without printing: the console state is in pages NT has taken.
+#[unsafe(link_section = ".bss.perm")]
+static SERVING: Global<bool> = Global::new(false);
+
+pub fn serving() -> bool {
+    *SERVING.m()
+}
+
+// NT's kernel stack is 12 KiB, so the service takes its own; the caller's registers other than ra and sp survive in `switch_main`'s frame.
+global_asm!(
+    ".set push", ".set noreorder", ".text",
+    ".globl ip35_irix_entry",
+    "ip35_irix_entry:",
+    "  move $8, $29",
+    "  li $29, {top}",
+    "  addiu $29, $29, -16",
+    "  sw $31, 12($29)",
+    "  sw $8, 8($29)",
+    "  jal {main}",
+    "  nop",
+    "  lw $31, 12($29)",
+    "  lw $29, 8($29)",
+    "  jr $31",
+    "  nop",
+    ".set pop",
+    top = const 0xa000_0000u32 + SWITCH_PHYS + STACK,
+    main = sym switch_main,
+);
+
+unsafe extern "C" {
+    fn ip35_irix_entry();
+}
+
+/// What the platform block tells the HAL: the service's KSEG1 address.
+pub fn entry() -> u32 {
+    ip35_irix_entry as *const () as usize as u32
 }

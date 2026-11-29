@@ -629,3 +629,68 @@ fn a_new_format_is_refused_while_buffers_are_queued_or_the_engine_runs() {
     assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 12345 }));
     assert!(unsafe { !r.submit(2, a.as_mut_ptr(), 41) }, "not whole frames");
 }
+
+/// A fake bus fabric: `buses` is how many buses exist, `card` the one RAD1's (bus, slot); every other slot is empty (two bytes, as
+/// the HAL gives for no device). Records each probe in order.
+fn fabric(buses: u32, card: Option<(u32, u32)>, rev: u8) -> (impl FnMut(u32, u32, &mut [u32; 64]) -> usize, std::rc::Rc<std::cell::RefCell<Vec<(u32, u32)>>>) {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let get = move |bus: u32, slot: u32, cfg: &mut [u32; 64]| {
+        log.borrow_mut().push((bus, slot));
+        if bus >= buses {
+            return 0;
+        }
+        if Some((bus, slot)) == card {
+            cfg[0] = VENDOR as u32 | (DEVICE as u32) << 16;
+            cfg[2] = 0x0780_0000 | rev as u32;
+            return 256;
+        }
+        cfg[0] = 0xffff;
+        2
+    };
+    (get, seen)
+}
+
+#[test]
+fn the_scan_visits_bus_0_first_and_each_bus_in_slot_order() {
+    let (get, seen) = fabric(2, None, 0);
+    assert_eq!(find_on_buses(get), None);
+    let seen = seen.borrow();
+    assert_eq!(seen[0], (0, 0));
+    assert_eq!(seen[1], (0, 1));
+    assert_eq!(seen[31], (0, 31));
+    assert_eq!(seen[32], (1, 0));
+}
+
+#[test]
+fn a_card_on_bus_2_is_found_when_buses_0_and_1_are_empty() {
+    let (get, _) = fabric(3, Some((2, 5)), 12);
+    assert_eq!(find_on_buses(get), Some((2, 5, 12)));
+}
+
+#[test]
+fn bus_0_wins_over_a_later_bus_and_slot_31_is_scanned() {
+    let (get, _) = fabric(3, Some((0, 31)), 7);
+    assert_eq!(find_on_buses(get), Some((0, 31, 7)));
+}
+
+#[test]
+fn the_scan_stops_at_the_first_bus_with_no_data() {
+    // bus 1 does not exist, so a card claimed on bus 2 is never reached
+    let (mut inner, _) = fabric(3, Some((2, 5)), 12);
+    let mut probes = Vec::new();
+    let get = |bus, slot, cfg: &mut [u32; 64]| {
+        probes.push((bus, slot));
+        if bus == 1 { 0 } else { inner(bus, slot, cfg) }
+    };
+    assert_eq!(find_on_buses(get), None);
+    assert_eq!(probes.last(), Some(&(1, 0)), "one probe of bus 1, then nothing");
+}
+
+#[test]
+fn an_empty_fixture_finds_nothing() {
+    assert_eq!(find_on_buses(|_, _, _| 0), None);
+    let (get, seen) = fabric(1, None, 0);
+    assert_eq!(find_on_buses(get), None);
+    assert_eq!(seen.borrow().len(), 33);
+}

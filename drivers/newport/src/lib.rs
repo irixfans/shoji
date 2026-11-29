@@ -23,16 +23,10 @@ use newport::refresh::{Geometry, Refresher};
 use newport::rex3::{self, Lanes};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
+use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
 
-extern "C" {
-    fn HalDisplayString(s: *const u8);
-}
-
-
-/// The only mode: 1280x1024, 8 bits per pixel, colour index.
-const MODE_INDEX: u32 = 0;
-/// The attached monitor's rate is the firmware's timing tables' business.
-const REFRESH_HZ: u32 = 60;
+mod modes;
+use modes::MODES;
 
 const GEO: Geometry = Geometry::INDY;
 /// One refresher tick and what it may do: scanning reads the shadow uncached and pushing is one word write per pixel.
@@ -245,90 +239,27 @@ unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BO
     (n.restore_console_palette().is_ok() && hidden) as vp::BOOLEAN
 }
 
-fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION) {
-    m.Length = size_of::<vp::VIDEO_MODE_INFORMATION>() as u32;
-    m.ModeIndex = MODE_INDEX;
-    m.VisScreenWidth = WIDTH;
-    m.VisScreenHeight = HEIGHT;
-    m.ScreenStride = WIDTH;
-    m.NumberOfPlanes = 1;
-    m.BitsPerPlane = 8;
-    m.Frequency = REFRESH_HZ;
-    // a 5:4 tube of about 17 inches
-    m.XMillimeter = 320;
-    m.YMillimeter = 256;
-    // the colour map takes 8 bits per channel, so GDI's palette goes in unshifted
-    m.NumberRedBits = 8;
-    m.NumberGreenBits = 8;
-    m.NumberBlueBits = 8;
-    m.RedMask = 0;
-    m.GreenMask = 0;
-    m.BlueMask = 0;
-    m.AttributeFlags = vp::VIDEO_MODE_COLOR
-        | vp::VIDEO_MODE_GRAPHICS
-        | vp::VIDEO_MODE_PALETTE_DRIVEN
-        | vp::VIDEO_MODE_MANAGED_PALETTE
-        | vp::VIDEO_MODE_NO_OFF_SCREEN;
-    m.VideoMemoryBitmapWidth = WIDTH;
-    m.VideoMemoryBitmapHeight = HEIGHT;
-    m.DriverSpecificAttributeFlags = 0;
-}
-
-unsafe fn out_buf<'a, T>(r: &vp::VIDEO_REQUEST_PACKET) -> Option<&'a mut T> {
-    if (r.OutputBufferLength as usize) < size_of::<T>() || r.OutputBuffer.is_null() {
-        None
-    } else {
-        Some(&mut *(r.OutputBuffer as *mut T))
-    }
-}
-
-unsafe fn in_buf<'a, T>(r: &vp::VIDEO_REQUEST_PACKET) -> Option<&'a T> {
-    if (r.InputBufferLength as usize) < size_of::<T>() || r.InputBuffer.is_null() {
-        None
-    } else {
-        Some(&*(r.InputBuffer as *const T))
-    }
-}
-
 unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
     let d = ext(e);
     let r = &*rp;
     let sb = &mut *r.StatusBlock;
     sb.Information = 0;
     let too_small = vp::ERROR_INSUFFICIENT_BUFFER as i32;
-    let invalid = vp::ERROR_INVALID_PARAMETER as i32;
     let ok = vp::NO_ERROR as i32;
 
     sb.Status = match r.IoControlCode {
-        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => match out_buf::<vp::VIDEO_NUM_MODES>(r) {
-            Some(n) => {
-                n.NumModes = 1;
-                n.ModeInformationLength = size_of::<vp::VIDEO_MODE_INFORMATION>() as u32;
-                sb.Information = size_of::<vp::VIDEO_NUM_MODES>() as u32;
-                ok
-            }
-            None => too_small,
-        },
-        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES | vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => {
-            match out_buf::<vp::VIDEO_MODE_INFORMATION>(r) {
-                Some(m) => {
-                    mode_info(m);
-                    sb.Information = size_of::<vp::VIDEO_MODE_INFORMATION>() as u32;
-                    ok
-                }
-                None => too_small,
-            }
-        }
-        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match in_buf::<vp::VIDEO_MODE>(r) {
-            Some(m) if m.RequestedMode & !(vp::VIDEO_MODE_NO_ZERO_MEMORY | vp::VIDEO_MODE_MAP_MEM_LINEAR) == MODE_INDEX => {
+        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => num_modes(r, &MODES),
+        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => avail_modes(r, &MODES),
+        vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => current_mode(r, &MODES[0]),
+        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match requested_mode(r, MODES.len()) {
+            Ok(m) => {
                 // zeroing a megabyte of uncached memory stays outside the lock
-                if m.RequestedMode & vp::VIDEO_MODE_NO_ZERO_MEMORY == 0 && !d.shadow.is_null() {
+                if !m.keep_memory && !d.shadow.is_null() {
                     vp::VideoPortZeroDeviceMemory(d.shadow.cast(), GEO.bytes() as u32);
                 }
                 locked(d, |d| set_mode(d))
             }
-            Some(_) => invalid,
-            None => too_small,
+            Err(st) => st,
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => locked(d, |d| {
             disarm(d);
@@ -365,14 +296,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => vp::VideoPortUnmapMemory(e, m.RequestedVirtualAddress, ptr::null_mut()),
             None => too_small,
         },
-        IOCTL_SAY => {
-            // the display driver's line for the serial console; the HAL takes the screen to print it
-            let mut line = [0u8; 128];
-            let n = (r.InputBufferLength as usize).min(line.len() - 1);
-            ptr::copy_nonoverlapping(r.InputBuffer as *const u8, line.as_mut_ptr(), n);
-            HalDisplayString(line.as_ptr());
-            ok
-        }
+        IOCTL_SAY => say(r),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 o.base = d.regs as u32;

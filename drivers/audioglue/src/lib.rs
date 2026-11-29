@@ -30,13 +30,13 @@ extern "system" {
     fn Sleep(ms: u32);
     fn InterlockedIncrement(p: *mut u32) -> i32;
     fn InterlockedDecrement(p: *mut u32) -> i32;
-    fn GetSystemDirectoryW(buf: *mut u16, size: u32) -> u32;
-    fn GetFileAttributesW(name: *const u16) -> u32;
     fn OpenSCManagerW(machine: *const u16, database: *const u16, access: u32) -> Handle;
     fn CreateServiceW(
         scm: Handle, name: *const u16, display: *const u16, access: u32, service_type: u32, start: u32, error: u32, binary: *const u16,
         group: *const u16, tag: *mut u32, deps: *const u16, account: *const u16, password: *const u16,
     ) -> Handle;
+    fn OpenServiceW(scm: Handle, name: *const u16, access: u32) -> Handle;
+    fn DeleteService(h: Handle) -> i32;
     fn CloseServiceHandle(h: Handle) -> i32;
     fn DriverCallback(callback: u32, flags: u32, device: u32, msg: u32, user: u32, p1: u32, p2: u32) -> i32;
 }
@@ -320,9 +320,8 @@ mod trace {
     extern "system" {
         fn CreateFileA(name: *const u8, access: u32, share: u32, security: *mut core::ffi::c_void, disposition: u32, flags: u32, template: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
         fn SetFilePointer(h: *mut core::ffi::c_void, low: i32, high: *mut i32, method: u32) -> u32;
-        fn WriteFile(h: *mut core::ffi::c_void, data: *const u8, len: u32, written: *mut u32, overlapped: *mut core::ffi::c_void) -> i32;
-        fn CloseHandle(h: *mut core::ffi::c_void) -> i32;
     }
+    use super::{CloseHandle, WriteFile};
 
     /// One line of hex words: the entry point, the message, the device, the parameters and the result.
     pub unsafe fn line(words: &[u32]) {
@@ -383,33 +382,40 @@ fn put(buf: &mut [u16], n: usize, s: &[u8]) -> usize {
     n + s.len()
 }
 
-/// `DRV_INSTALL`: the Add button has copied this DLL to system32 and the kernel driver beside it to system32\drivers, and the kernel driver's
-/// service is the DLL's to make, as the stock sound DLLs make theirs.
-unsafe fn install(service: &[u8]) {
-    let mut path = [0u16; 300];
-    let n = GetSystemDirectoryW(path.as_mut_ptr(), 200) as usize;
-    let n = put(&mut path, n, b"\\drivers\\");
-    let n = put(&mut path, n, service);
-    put(&mut path, n, b".sys");
-    if GetFileAttributesW(path.as_ptr()) == u32::MAX {
-        return;
-    }
+/// Opens the service control manager and runs `f` with it and the chip's service name as UTF-16.
+unsafe fn with_scm(service: &[u8], f: impl FnOnce(Handle, &[u16; 16])) {
     let scm = OpenSCManagerW(null(), null(), 0xf003f);
     if scm.is_null() {
         return;
     }
-    let (mut svc, mut bin, mut group) = ([0u16; 16], [0u16; 64], [0u16; 8]);
+    let mut svc = [0u16; 16];
     put(&mut svc, 0, service);
+    f(scm, &svc);
+    CloseServiceHandle(scm);
+}
+
+/// `DRV_INSTALL`: the Add button has copied this DLL to system32 and the kernel driver beside it to system32\drivers; the service is the DLL's
+/// to make, as the stock sound DLLs make theirs. An existing service is left as it is.
+unsafe fn install(scm: Handle, svc: &[u16; 16], service: &[u8]) {
+    let (mut bin, mut group) = ([0u16; 64], [0u16; 8]);
     let n = put(&mut bin, 0, b"System32\\drivers\\");
     let n = put(&mut bin, n, service);
     put(&mut bin, n, b".sys");
     put(&mut group, 0, b"Base");
-    // SERVICE_KERNEL_DRIVER, SERVICE_SYSTEM_START, SERVICE_ERROR_NORMAL: the values the hand-made checks write, bar the error control
+    // SERVICE_KERNEL_DRIVER, SERVICE_SYSTEM_START, SERVICE_ERROR_NORMAL
     let h = CreateServiceW(scm, svc.as_ptr(), svc.as_ptr(), 0xf01ff, 1, 1, 1, bin.as_ptr(), group.as_ptr(), null_mut(), null(), null(), null());
     if !h.is_null() {
         CloseServiceHandle(h);
     }
-    CloseServiceHandle(scm);
+}
+
+/// `DRV_REMOVE`: the Remove button deletes the DLL's registration; the service goes with it.
+unsafe fn remove(scm: Handle, svc: &[u16; 16]) {
+    let h = OpenServiceW(scm, svc.as_ptr(), 0x10000);
+    if !h.is_null() {
+        DeleteService(h);
+        CloseServiceHandle(h);
+    }
 }
 
 /// `winmm` loads a driver listed in `Drivers32` through `DriverProc`: load, enable and open must succeed. The Multimedia applet's Add button sends
@@ -421,18 +427,30 @@ pub unsafe fn driver_proc(service: &[u8], msg: u32) -> isize {
     const DRV_CLOSE: u32 = 4;
     const DRV_DISABLE: u32 = 5;
     const DRV_FREE: u32 = 6;
+    const DRV_CONFIGURE: u32 = 7;
+    const DRV_QUERYCONFIGURE: u32 = 8;
     const DRV_INSTALL: u32 = 9;
     const DRV_REMOVE: u32 = 10;
     const DRVCNF_OK: isize = 1;
     const DRVCNF_RESTART: isize = 2;
-    match msg {
-        DRV_LOAD | DRV_ENABLE | DRV_OPEN | DRV_CLOSE | DRV_DISABLE | DRV_FREE | DRV_REMOVE => DRVCNF_OK,
+    let rc = match msg {
+        DRV_LOAD | DRV_ENABLE | DRV_OPEN | DRV_CLOSE | DRV_DISABLE | DRV_FREE => DRVCNF_OK,
+        // No setup dialog: a query answered 0 leaves the applet's Setup button off, a configure that arrives anyway does nothing.
+        DRV_QUERYCONFIGURE => 0,
+        DRV_CONFIGURE => DRVCNF_OK,
         DRV_INSTALL => {
-            install(service);
+            with_scm(service, |scm, svc| install(scm, svc, service));
             DRVCNF_RESTART
         }
+        DRV_REMOVE => {
+            with_scm(service, |scm, svc| remove(scm, svc));
+            DRVCNF_OK
+        }
         _ => 0,
-    }
+    };
+    #[cfg(feature = "trace")]
+    trace::line(&[5, msg, 0, 0, rc as u32]);
+    rc
 }
 
 /// The exports of a chip's audio DLL, for the kernel driver of the given service name (`b"maceaud"`).

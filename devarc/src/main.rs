@@ -63,6 +63,10 @@ mod o2prom;
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    #[cfg(feature = "irix")]
+    if ip35::serving() {
+        loop {}
+    }
     arcfw::p!("\ndevarc: panic: {}\n", info.message());
     loop {}
 }

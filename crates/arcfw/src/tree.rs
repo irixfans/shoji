@@ -176,6 +176,13 @@ impl Tree {
         Some(())
     }
 
+    /// A display controller as Setup and a HAL read it: the frame-buffer entry `stand_in` first, which `setupldr` takes for the
+    /// display and maps by `[Map.Display]`, then the real controller `id` with the same words. Returns the real node's index.
+    pub fn add_display(&mut self, parent: Option<usize>, stand_in: &str, id: &str, cfg: &[u8]) -> Option<usize> {
+        self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stand_in, cfg)?;
+        self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, id, cfg)
+    }
+
     /// Mark component `i` as the block device `disk` (a peripheral Open can read).
     pub fn set_disk(&mut self, i: usize, disk: usize) {
         self.links[i].disk = disk as u8 + 1;
@@ -489,6 +496,24 @@ mod tests {
             cpu = t.peer(cpu);
         }
         assert_eq!(cpu, 0);
+    }
+
+    #[test]
+    fn a_display_comes_after_its_stand_in_with_the_same_words() {
+        let mut t = Tree::new();
+        let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
+        let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).unwrap();
+        let mut words = [0u8; 56];
+        let n = resource_list(&mut words, &[], &[1, 0x1000, 1280, 1024, 5120, 32, 3]);
+        let real = t.add_display(Some(pci), "G364", "SGI-RAD4", &words[..n]).unwrap();
+        t.link(0x8000_1000);
+        let stand_in = t.index(t.child(t.child(t.child(0)))).unwrap();
+        assert_eq!(real, stand_in + 1);
+        assert_eq!((t.identifier(stand_in), t.component(stand_in).flags), ("G364", OUTPUT));
+        assert_eq!((t.identifier(real), t.component(real).flags), ("SGI-RAD4", CONSOLE_OUT | OUTPUT));
+        assert_eq!(t.config(stand_in), t.config(real));
+        assert_eq!(t.config(real), &words[..n]);
+        assert_eq!(t.peer(t.addr(stand_in)), t.addr(real));
     }
 
     #[test]

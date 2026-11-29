@@ -10,6 +10,25 @@ pub const BOOT_STATUS: usize = 7;
 pub const READY: u32 = 0x40;
 pub const STARTED_AND_FINISHED: u32 = 0x3;
 
+/// Processor positions a node has: two interfaces, slots A and B.
+pub const POSITIONS: usize = 4;
+
+/// Whether a processor sits in a position, from its CPU_PRESENT register as a little-endian processor reads it (byte-reversed).
+pub fn present(le_read: u64) -> bool {
+    le_read.swap_bytes() & 1 != 0
+}
+
+/// Processors a node can start: those fitted, at least the boot processor and at most `MAX_CPUS`.
+pub fn fitted(le_reads: [u64; POSITIONS]) -> u32 {
+    (le_reads.iter().filter(|&&r| present(r)).count() as u32).clamp(1, MAX_CPUS as u32)
+}
+
+/// The restart block a parked processor in `position` takes: its place among the fitted positions, the boot processor's being 0.
+/// The parking code in devarc's ip35 stage computes the same count from the same registers.
+pub fn rank(le_reads: [u64; POSITIONS], position: usize) -> usize {
+    le_reads[..position].iter().filter(|&&r| present(r)).count()
+}
+
 pub struct Blocks {
     pub b: [[u32; WORDS]; MAX_CPUS],
     /// Guest address of `b`, set by `link`.
@@ -88,5 +107,53 @@ mod tests {
         r.boot_started(0);
         assert_eq!(r.b[0][BOOT_STATUS] & 3, 3);
         assert!(valid(&r.b[0]));
+    }
+
+    /// CPU_PRESENT as a little-endian processor reads it: bit 0 lands in the top byte.
+    const IN: u64 = 1 << 56;
+
+    #[test]
+    fn the_count_comes_from_the_presence_registers_byte_reversed() {
+        assert_eq!(fitted([IN, 0, IN, 0]), 2, "the Origin 300: slices A and C");
+        assert_eq!(fitted([IN, IN, IN, IN]), 4);
+        assert_eq!(fitted([IN, IN, IN, 0]), 3);
+        assert_eq!(fitted([IN, 0, 0, IN]), 2);
+        assert_eq!(fitted([0, 0, 0, 0]), 1, "the boot processor is always there");
+        assert_eq!(fitted([1, 1, 1, 1]), 1, "the unswapped bit is not the presence bit");
+        assert!(present(IN | 0xff00) && !present(0xff00));
+    }
+
+    #[test]
+    fn a_parked_processor_takes_the_block_of_its_place_among_the_fitted() {
+        let a_c = [IN, 0, IN, 0];
+        assert_eq!((rank(a_c, 0), rank(a_c, 2)), (0, 1));
+        let all = [IN; 4];
+        assert_eq!((1..4).map(|p| rank(all, p)).collect::<std::vec::Vec<_>>(), [1, 2, 3]);
+        assert_eq!(rank([IN, 0, IN, IN], 3), 2, "a gap does not leave a hole in the chain");
+    }
+
+    #[test]
+    fn four_blocks_chain_in_order_and_each_parked_processor_readies_only_its_own() {
+        let mut r = Blocks::new();
+        r.link(0x1000);
+        for i in 0..4 {
+            r.chain(i, i as u32, false);
+        }
+        let mut at = r.addr(0);
+        for i in 0..4 {
+            assert_eq!(at, r.addr(i));
+            assert!(valid(&r.b[i]));
+            assert_eq!(r.b[i][6], i as u32);
+            at = r.b[i][3];
+        }
+        assert_eq!(at, 0, "the last block ends the list");
+        let reads = [IN; 4];
+        for p in [3, 1, 2] {
+            r.b[rank(reads, p)][BOOT_STATUS] |= READY;
+        }
+        let ready: std::vec::Vec<bool> = r.b.iter().map(|b| b[BOOT_STATUS] & READY != 0).collect();
+        assert_eq!(ready, [false, true, true, true]);
+        r.boot_started(0);
+        assert_eq!(r.b[0][BOOT_STATUS], STARTED_AND_FINISHED);
     }
 }

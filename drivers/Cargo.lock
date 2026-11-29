@@ -26,6 +26,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcm570x"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
+name = "bcm570x-drv"
+version = "0.0.0"
+dependencies = [
+ "bcm570x",
+ "mmio",
+ "ndis-eth",
+ "nt-bindings",
+ "nt-mem",
+ "ntglue",
+]
+
+[[package]]
 name = "bindgen"
 version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -110,6 +130,13 @@ dependencies = [
  "gbe",
  "nt-bindings",
  "nt-mem",
+]
+
+[[package]]
+name = "crime-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
 ]
 
 [[package]]
@@ -421,6 +448,7 @@ dependencies = [
  "newport",
  "nt-bindings",
  "nt-mem",
+ "port-core",
 ]
 
 [[package]]
@@ -465,6 +493,13 @@ version = "0.0.0"
 dependencies = [
  "mmio",
  "usb",
+]
+
+[[package]]
+name = "port-core"
+version = "0.0.0"
+dependencies = [
+ "nt-bindings",
 ]
 
 [[package]]

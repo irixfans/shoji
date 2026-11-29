@@ -6,8 +6,10 @@ use crate::cache::{self, Geometry, IoBuf};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
+use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{clock, console, dma, entry, irq, reset, rtc};
+use crate::{bootvars, clock, console, dma, entry, irix, irq, reset, rtc};
+use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
@@ -53,15 +55,13 @@ pub struct State {
     windows_io: Windows,
     /// The wired small windows (PCI head, then IOC3 head) once phase 1 has reserved their virtual range.
     small: Option<SmallWindow>,
-    pub enables: irq::Enables,
-    pub clock: clock::Clock,
-    /// The second processor's own Count/Compare clock and IPI mask.
-    pub clock_b: clock::Clock,
-    enables_b: irq::Enables,
+    /// Per NT processor: its interrupt masks (device interrupts are enabled on processor 0 only).
+    pub enables: [irq::Enables; MAX_CPUS],
+    /// Per NT processor Count/Compare clocks; a processor is started once its clock is armed.
+    pub clocks: clock::Clocks,
     stall_scale: u32,
-    b_ready: bool,
-    /// Where NT's two processors sit on the node, from their CPU number registers.
-    at: [irq::Position; 2],
+    /// Where each NT processor sits on the node, from its CPU number register.
+    at: [irq::Position; MAX_CPUS],
     io_packer: IoPacker,
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
@@ -70,6 +70,8 @@ pub struct State {
     /// Physical address of the console chip's memory BAR0, where the calendar clock is.
     clock_bar: Option<u64>,
     reset_display: *mut c_void,
+    /// What the stage published beyond the platform words: its environment page and its way back to IRIX.
+    stage_words: Option<bootvars::StageWords>,
 }
 
 static mut STATE: Option<State> = None;
@@ -185,14 +187,18 @@ impl Kernel for Kern {
     }
 }
 
-/// The platform words the firmware stage put on the system node, else the Origin 300 defaults.
-unsafe fn platform_from(loader_block: *mut c_void) -> Platform {
+/// The configuration data of the system node, where the firmware stage put its words.
+unsafe fn system_data<'a>(loader_block: *mut c_void) -> Option<&'a [u8]> {
     let root = *((loader_block as usize + LOADER_CONFIGURATION_ROOT) as *const *const ConfigNode);
     if root.is_null() || (*root).data.is_null() {
-        return Platform::ORIGIN300;
+        return None;
     }
-    let data = core::slice::from_raw_parts((*root).data, (*root).data_length as usize);
-    Platform::from_resource_list(data).unwrap_or(Platform::ORIGIN300)
+    Some(core::slice::from_raw_parts((*root).data, (*root).data_length as usize))
+}
+
+/// The platform words the firmware stage put on the system node, else the Origin 300 defaults.
+unsafe fn platform_from(loader_block: *mut c_void) -> Platform {
+    system_data(loader_block).and_then(Platform::from_resource_list).unwrap_or(Platform::ORIGIN300)
 }
 
 #[no_mangle]
@@ -214,12 +220,11 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
             }
         }
         at_high(|| install_wired(s, &mut b));
-        // The second processor's clock and IPI mask wait for `secondary_ready`: its HAL interrupt
+        // A further processor's clock and IPI mask wait for `secondary_ready`: its HAL interrupt
         // entries do not exist yet, and a line raised before they do is never cleared.
         if pcr().Number == 0 {
-            s.clock = clock::Clock::arm(&mut b, s.clock.interval);
-            let slot = slice_of(0);
-            s.enables.enable(&mut b, &s.platform, s.at[0], irq::Source::Ipi(slot));
+            s.clocks.arm(&mut b, 0);
+            s.enables[0].enable_ipi(&mut b, &s.platform, s.at[0]);
         }
         return TRUE;
     }
@@ -232,19 +237,21 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 windows: ph.windows,
                 windows_io: ph.io_windows,
                 small: None,
-                enables: irq::Enables::default(),
-                clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
-                clock_b: clock::Clock { interval: ph.cal.interval, compare: 0 },
-                enables_b: irq::Enables::default(),
+                enables: [irq::Enables::default(); MAX_CPUS],
+                clocks: clock::Clocks::new(ph.cal.interval),
                 stall_scale: ph.cal.stall_scale,
-                b_ready: false,
-                at: [irq::Position(bedrock::bedrock64(&mut b, bedrock::PI + bedrock::pi::CPU_NUM) as u8), irq::Position(0)],
+                at: {
+                    let mut at = [irq::Position(0); MAX_CPUS];
+                    at[0] = irq::Position::of_this_cpu(&mut b);
+                    at
+                },
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
                 uart: ph.uart,
                 clock_bar: ph.uart.map(console::Uart::bar0),
                 reset_display: core::ptr::null_mut(),
+                stage_words: system_data(loader_block).and_then(bootvars::StageWords::from_resource_list),
             });
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
@@ -257,15 +264,17 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
 
 #[no_mangle]
 pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
-    // Processor 0 is set up by HalInitSystem. A second one needs the per-processor halves of that.
+    // Processor 0 is set up by HalInitSystem. A further one needs the per-processor halves of that.
     // Its interrupt table is rebuilt by the kernel after this call, so the entries, the IPI mask
     // and the clock wait for its first idle (`secondary_ready`).
-    if number == 0 {
+    if number == 0 || number as usize >= MAX_CPUS {
         return;
     }
     let mut b = Mmio;
     init::secondary(&mut b);
     let s = st();
+    // its own register says where it sits, whatever HalStartNextProcessor guessed
+    s.at[number as usize] = irq::Position::of_this_cpu(&mut b);
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
     k.set_stall_scale(s.stall_scale);
@@ -275,24 +284,22 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
 
 /// The slot (A or B) of its processor interface that NT processor `number` occupies.
 pub unsafe fn slice_of(number: u8) -> u8 {
-    st().at[number as usize & 1].slot()
+    st().at[number as usize % MAX_CPUS].slot()
 }
 
-/// The second processor's interrupts, once the kernel has finished with its PCR: the HAL's
+/// A further processor's interrupts, once the kernel has finished with its PCR: the HAL's
 /// entries in `InterruptRoutine`, the error routines, its IPI mask and its clock.
-unsafe fn secondary_ready() {
+unsafe fn secondary_ready(number: usize) {
     let mut b = Mmio;
     let s = st();
     let mut k = Kern;
     k.install_error_routines();
     k.install_interrupt_entries();
     at_high(|| {
-        let slice = slice_of(1);
-        s.enables_b.enable(&mut b, &s.platform, s.at[1], irq::Source::Ipi(slice));
-        s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
-        s.b_ready = true;
+        s.enables[number].enable_ipi(&mut b, &s.platform, s.at[number]);
+        s.clocks.arm(&mut b, number);
     });
-    trace!("HAL: processor 1 takes interrupts\n");
+    trace!("HAL: processor {} takes interrupts\n", number);
 }
 
 #[no_mangle]
@@ -308,8 +315,9 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
 #[no_mangle]
 pub unsafe extern "C" fn HalProcessorIdle() {
     let mut b = Mmio;
-    if pcr().Number != 0 && !st().b_ready {
-        secondary_ready();
+    let number = pcr().Number as usize;
+    if number != 0 && number < MAX_CPUS && !st().clocks.is_armed(number) {
+        secondary_ready(number);
     }
     let s = b.status();
     b.set_status(s | 1);
@@ -633,7 +641,7 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
     match irq::source_of_vector(vector) {
         Some(src) => {
             let s = st();
-            at_high(|| s.enables.enable(&mut Mmio, &s.platform, s.at[0], src));
+            at_high(|| s.enables[0].enable(&mut Mmio, &s.platform, s.at[0], src));
             TRUE
         }
         None => FALSE,
@@ -644,7 +652,7 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
     if let Some(src) = irq::source_of_vector(vector) {
         let s = st();
-        at_high(|| s.enables.disable(&mut Mmio, &s.platform, s.at[0], src));
+        at_high(|| s.enables[0].disable(&mut Mmio, &s.platform, s.at[0], src));
     }
 }
 
@@ -683,18 +691,21 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     const CONTEXT_A0: usize = 160;
     const CONTEXT_FIR: usize = 284;
     const LOADER_PRCB: usize = 28;
-    // The firmware parks the node's other processor; it is the first fitted position that is not
-    // this one (the Origin 300 fits interface 0 slot A and interface 1 slot A).
     let s = st();
-    if let Some(pos) = other_position(&mut Mmio, s.at[0]) {
-        s.at[1] = pos;
-    }
-    trace!("HAL: processors at {:#x} and {:#x}\n", s.at[0].0, s.at[1].0);
     let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
     let mut number = 0u8;
     while !rb.is_null() {
         let status = core::ptr::read_volatile(rb.add(7));
         if status & READY != 0 && status & START == 0 {
+            // The firmware does not say which processor parked on which block: each takes the lowest
+            // fitted position the earlier ones do not hold (the Origin 300 fits interface 0 slot A
+            // and interface 1 slot A). The processor's own CPU number register settles it later.
+            if number as usize >= MAX_CPUS {
+                return FALSE;
+            }
+            if let Some(_pos) = irq::assign_position(&mut Mmio, s.platform.nasid, &mut s.at, number as usize) {
+                trace!("HAL: processor {} at {:#x}\n", number, _pos.0);
+            }
             let ctx = state as *const u8;
             core::ptr::write_volatile(rb.add(10), *(ctx.add(CONTEXT_A0) as *const u32));
             core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));
@@ -709,14 +720,6 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
         number += 1;
     }
     FALSE
-}
-
-/// The lowest fitted processor position other than `me`.
-fn other_position<B: mmio::Backend>(b: &mut B, me: irq::Position) -> Option<irq::Position> {
-    (0..4u8).filter(|&n| n != me.0).find(|&n| {
-        let reg = bedrock::named(0, n >> 1, bedrock::pi::CPU_PRESENT_A + 8 * (n & 1) as u64);
-        bedrock::bedrock64(b, reg) & 1 != 0
-    }).map(irq::Position)
 }
 
 /// The Hub real-time counter, shared by the node's CPUs, at 1.25 MHz.
@@ -775,19 +778,27 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
     TRUE
 }
 
-// ---- boot variables: not built (the PROM's checksum rule is unread), reported as absent ----
+// ---- boot variables ----
 
-const ENOENT: u32 = 14;
-const EIO: u32 = 8;
+static mut BOOT_ENV: Env = Env::new();
 
-#[no_mangle]
-pub unsafe extern "C" fn HalGetEnvironmentVariable(_name: *const u8, _length: u16, _buffer: *mut u8) -> u32 {
-    ENOENT
+/// The stage's environment page, through KSEG1 as the stage uses it.
+unsafe fn boot_vars() -> Option<&'static mut [u8]> {
+    let (phys, size) = (*(&raw mut STATE)).as_ref()?.stage_words?.page;
+    Some(core::slice::from_raw_parts_mut((bootvars::KSEG1 | phys) as *mut u8, size as usize))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetEnvironmentVariable(_name: *const u8, _value: *const u8) -> u32 {
-    EIO
+pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
+    let Some(page) = boot_vars() else { return bootvars::ENOENT };
+    let out = core::slice::from_raw_parts_mut(buffer, length as usize);
+    at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), cstr(name), out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
+    let Some(page) = boot_vars() else { return bootvars::EIO };
+    at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)))
 }
 
 // ---- restart, display, debugger port ----
@@ -806,11 +817,92 @@ const RESTART: u32 = 2;
 const REBOOT: u32 = 3;
 const INTERACTIVE: u32 = 4;
 
+unsafe fn say(s: &State, t: &str) {
+    if let Some(u) = s.uart {
+        console::put_str(&mut Mmio, u, t.as_bytes());
+    }
+}
+
+/// The stage's way back to IRIX, if this board has one.
+fn irix_entry(s: &State) -> Option<u32> {
+    s.stage_words.map(|w| w.irix_entry).filter(|&e| e != 0 && s.platform.board == crate::platform::Board::Origin300)
+}
+
+/// With `OSMODE=irix` in the stage's page: stop the other processor, run the stage's flash rewrite on processor 0, reset
+/// into SGI's PROM. Returns, and the restart stays NT's, when OSMODE says otherwise or the switch is refused.
+unsafe fn return_to_irix_if_asked() {
+    let (Some(page), Some(s)) = (boot_vars(), state_opt()) else { return };
+    if !bootvars::wants_irix(page, &mut *(&raw mut BOOT_ENV)) {
+        return;
+    }
+    let mut refuse = |why: &str| irix::refuse(page, &mut *(&raw mut BOOT_ENV), |t| say(s, t), why);
+    say(s, "HAL: OSMODE irix: restarting in IRIX\n");
+    let Some(entry) = irix_entry(s) else { return refuse("this stage has no way back to IRIX") };
+    KeSwapIrql(IRQL_HIGH);
+    // the other NT processor stops in its next interprocessor interrupt; it never takes another instruction of the kernel's
+    match irix::begin(&mut Mmio, &irix::SWITCH, pcr().Number as u8, s.clocks.armed() & !1, |n| HalRequestIpi(1 << n)) {
+        irix::Step::RunHere => {}
+        irix::Step::Spin => loop {
+            core::hint::spin_loop();
+        },
+        irix::Step::Refuse(why) => return refuse(why),
+    }
+    if let Some(why) = rewrite_and_reset(s, entry) {
+        refuse(why);
+    }
+}
+
+/// Processor 0's interprocessor interrupt, after processor 1 handed the return over: the same rewrite, and on a refusal NT's
+/// own restart, since processor 1 is spinning in its call.
+pub unsafe fn finish_return_to_irix() -> ! {
+    let (Some(page), Some(s)) = (boot_vars(), state_opt()) else { loop {} };
+    let why = if !irix::stop_rest(&mut Mmio, &irix::SWITCH, s.clocks.armed(), |n| HalRequestIpi(1 << n)) {
+        Some(irix::OTHER_STUCK)
+    } else {
+        irix_entry(s).map_or(Some("this stage has no way back to IRIX"), |e| rewrite_and_reset(s, e))
+    };
+    if let Some(why) = why {
+        irix::refuse(page, &mut *(&raw mut BOOT_ENV), |t| say(s, t), why);
+    }
+    reset::local_reset(&mut Mmio, &geometry());
+    loop {}
+}
+
+/// On the boot processor with the other stopped: park, run the service, reset the node. `Some` is a refusal.
+unsafe fn rewrite_and_reset(s: &State, entry: u32) -> Option<&'static str> {
+    let mut b = Mmio;
+    let nasid = s.platform.nasid;
+    let here = bedrock::bedrock64(&mut b, bedrock::PI + bedrock::pi::CPU_NUM) as u8 & 3;
+    let others = irix::others(&mut b, nasid, here);
+    if irix::park(&mut b, nasid, others).is_err() {
+        return Some("another processor would not park");
+    }
+    say(s, "HAL: return to IRIX: warning: sector 0 is erased next; a power loss before it is rewritten needs external reprogramming\n");
+    say(s, "HAL: return to IRIX: rewriting sector 0 from the stock copy\n");
+    let service: extern "C" fn() -> u32 = core::mem::transmute(entry as usize);
+    let status = service();
+    irix::unpark(&mut b, nasid, others);
+    if status != 0 {
+        return Some(irix::refusal(status));
+    }
+    say(s, "HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node\n");
+    irix::restore_heads(&mut b, &s.platform);
+    // the stock PROM's second processor must not trust the stage's parameter block
+    core::ptr::write_volatile((bootvars::KSEG1 + 0x1000) as *mut u32, 0);
+    irix::reset_into_prom(&mut b, &geometry());
+    None
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     match routine {
-        RESTART | REBOOT | INTERACTIVE => reset::local_reset(&mut b, &geometry()),
+        RESTART | REBOOT | INTERACTIVE => {
+            if routine != INTERACTIVE {
+                return_to_irix_if_asked();
+            }
+            reset::local_reset(&mut b, &geometry())
+        }
         HALT | POWER_OFF | _ => {
             if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
                 console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);

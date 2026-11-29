@@ -322,6 +322,49 @@ def tlb_writes(text: str) -> list[dict]:
     return out
 
 
+BAR2_FB_BYTES = 8 << 20  # the frame buffer is the bottom 8 MiB of BAR2, the board registers sit above it
+SCENE_PARTS = ("image", "fills", "copies", "text")
+
+
+def bar2_report(runs, width=1280, height=1024, run_min=1_000_000):
+    """Guest accesses to the RAD4's BAR2 per part of gdiscene.exe's scene, from `bar2rle` runs (kind r or w, byte offset, count,
+    first value). QEMU's RAD4 has no counter, so these are core QEMU's memory_region_ops trace lines, in 32-bit bus accesses.
+    Each part's count is [frame buffer loads, frame buffer stores, register loads, register stores].
+
+    The program marks no part, so each comes from what it draws: the image is the last run of at least `run_min` consecutive
+    stores (one full-screen scan), the fills end at the first load after it, the copies at the store after the last load, and the text at the
+    done bar. None if the trace holds no such image run followed by a load and the bar."""
+    bar = ((height - 40 + 1) * width + width - 124) * 4
+    cum = [0, 0, 0, 0]
+    t0 = t1 = t2 = t3 = None
+    image = 0
+    copying = False
+    for kind, off, n, first in runs:
+        before = cum[:]
+        slot = (2 if off >= BAR2_FB_BYTES else 0) + (kind == "w")
+        cum[slot] += n
+        if kind == "w" and n >= run_min:
+            t0, t1, t2, t3, image = before, cum[:], None, None, n
+        elif t1 is not None and kind == "r":
+            if t2 is None:
+                t2 = before
+            t3, copying = cum[:], True
+        elif t3 is not None and kind == "w" and off == bar and first & 0xffffff == 0xffffff:
+            edges = [t0, t1, t2, t3, before]
+            return dict(image_run=image, total=cum,
+                        parts={name: [b - a for a, b in zip(edges[i], edges[i + 1])] for i, name in enumerate(SCENE_PARTS)})
+        elif copying and kind == "w":
+            # a copy's store follows its load, so it ends the copies, not the text
+            t3, copying = cum[:], False
+    return None
+
+
+def bar2_runs(lines):
+    for line in lines:
+        k, off, n, first = line.split()
+        yield k, int(off), int(n), int(first, 16)
+
+
 def is_hal_entry(w: dict) -> bool:
     return w["idx"] >= FIRST_HAL_ENTRY and (w["lo0"] >> 62 == IO_ATTRIBUTE or w["lo1"] >> 62 == IO_ATTRIBUTE)
 
@@ -651,6 +694,11 @@ def main() -> int:
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
     t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
+    b2 = sub.add_parser("bar2", help="count a guest's accesses to the RAD4's BAR2 per part of gdiscene.exe's scene from bar2rle's runs")
+    b2.add_argument("runs", type=pathlib.Path)
+    b2.add_argument("--width", type=int, default=1280)
+    b2.add_argument("--height", type=int, default=1024)
+    b2.add_argument("--run-min", type=int, default=1_000_000, help="consecutive stores that make the full-screen image")
     p = sub.add_parser("pcap", help="count ICMP echoes answered each way in a packet capture")
     p.add_argument("pcap", type=pathlib.Path)
     p.add_argument("--guest", required=True)
@@ -687,6 +735,16 @@ def main() -> int:
             bad |= answered < a.count
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
+    if a.cmd == "bar2":
+        r = bar2_report(bar2_runs(a.runs.read_text().splitlines()), a.width, a.height, a.run_min)
+        if r is None:
+            print("bootcheck: bar2: no full-screen image run, then a load, then the done bar in the trace")
+            return 1
+        names = ("fb loads", "fb stores", "register loads", "register stores")
+        print(f"bootcheck: bar2: image run {r['image_run']} stores; whole trace " + ", ".join(f"{n} {v}" for n, v in zip(names, r["total"])))
+        for part, c in r["parts"].items():
+            print(f"bootcheck: bar2: {part}: " + ", ".join(f"{n} {v}" for n, v in zip(names, c)))
+        return 0
     if a.cmd == "tlb":
         writes = tlb_writes(a.trace.read_text())
         problems = tlb_problems(writes, a.wired)

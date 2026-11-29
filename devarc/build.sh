@@ -30,7 +30,7 @@ feat=$board
 if [ "$board" = ip35chain ]; then
   feat=ip35,chain
   # the way back to IRIX is the Origin 300's alone: the Fuel and the PIC machines share its flash layout but have not run it
-  case "${FEATURES:-}" in *fuel* | *pic*) ;; *) feat=$feat,irix ;; esac
+  case "${FEATURES:-}" in *fuel* | *pic*) ;; *) feat=$feat,irix; export DEVARC_MAP=$out/devarc.map ;; esac
 fi
 cargo build --release --features "$feat${FEATURES:-}" --target $tgt.json
 elf=$out/target/$tgt/release/devarc
@@ -43,6 +43,8 @@ if [ "$board" = ip27chain ]; then
 elif [ "$board" = ip35chain ]; then
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip35.bin"
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
+  # NT calls the way back to IRIX after it has taken the stage's temporary pages
+  [ -z "${DEVARC_MAP:-}" ] || python3 -I "$here/check-switch.py" "$out/devarc-$board.elf" "$DEVARC_MAP"
   ls -l "$out/layer-ip35.bin"
 elif [ "$board" = ip22 ]; then
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip22.bin"

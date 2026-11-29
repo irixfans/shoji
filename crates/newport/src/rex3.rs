@@ -4,7 +4,7 @@
 //! Every access is a 32-bit word: REX3 registers are 64-bit pairs and a
 //! doubleword store to one is not defined, so [`Block`] has no 64-bit access.
 
-use mmio::Block;
+use mmio::{Block, Lane};
 
 /// REX3 on an Indy: GIO slot 0 at 0x1f000000, registers at `+0xf0000`.
 pub const INDY_BASE: u32 = 0x1f0f_0000;
@@ -110,12 +110,17 @@ pub enum Lanes {
 }
 
 impl Lanes {
+    /// The bus rule in `mmio`'s terms.
+    pub const fn lane(self) -> Lane {
+        match self {
+            Lanes::Fixed => Lane::Through,
+            Lanes::Numeric => Lane::Reversed,
+        }
+    }
+
     /// The word to store for the transfer whose bytes, first byte on top, are `v`.
     pub const fn word(self, v: u32) -> u32 {
-        match self {
-            Lanes::Fixed => v,
-            Lanes::Numeric => v.swap_bytes(),
-        }
+        self.lane().wire32(v)
     }
 
     /// The transfer's bytes, first byte on top, from a loaded word.
@@ -217,5 +222,80 @@ impl<B: Block> Rex3<B> {
         self.set(reg::DCBMODE, mode);
         let w = self.get(reg::DCBDATA0);
         self.lanes.unword(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::vec::Vec;
+
+    /// The word rule as it was before it moved to `mmio`.
+    fn old_word(l: Lanes, v: u32) -> u32 {
+        match l {
+            Lanes::Fixed => v,
+            Lanes::Numeric => v.swap_bytes(),
+        }
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        stores: Vec<(u32, u32)>,
+        loads: Vec<u32>,
+        word: u32,
+    }
+
+    impl Block for Fake {
+        fn read8(&mut self, _: u32) -> u8 {
+            0
+        }
+        fn write8(&mut self, _: u32, _: u8) {}
+        fn read32(&mut self, off: u32) -> u32 {
+            self.loads.push(off);
+            self.word
+        }
+        fn write32(&mut self, off: u32, v: u32) {
+            self.stores.push((off, v));
+        }
+        fn sync(&mut self) {}
+        fn stall_us(&mut self, _: u32) {}
+    }
+
+    const WORDS: [u32; 5] = [0, 0x1122_3344, 0x8000_0001, 0xff00_00ff, u32::MAX];
+
+    #[test]
+    fn the_moved_rule_gives_the_old_words() {
+        for l in [Lanes::Fixed, Lanes::Numeric] {
+            for v in WORDS {
+                assert_eq!(l.word(v), old_word(l, v), "{l:?}");
+                assert_eq!(l.unword(v), old_word(l, v), "{l:?}");
+                assert_eq!(l.pixel(v as u8), old_word(l, (v as u8 as u32) << 24), "{l:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn display_bus_accesses_store_the_old_addresses_and_words() {
+        for l in [Lanes::Fixed, Lanes::Numeric] {
+            let mut r = Rex3::new(Fake::default());
+            r.lanes = l;
+            let mut want = Vec::new();
+            for (i, v) in WORDS.into_iter().enumerate() {
+                let mode = dcb::mode(dcb::XMAP0, i as u32, dcb::W1);
+                r.dcb_write(mode, v);
+                want.extend([(reg::DCBMODE, mode), (reg::DCBDATA0, old_word(l, v))]);
+                r.b.word = v;
+                assert_eq!(r.dcb_read(mode), old_word(l, v), "{l:?}");
+                want.push((reg::DCBMODE, mode));
+            }
+            assert_eq!(r.b.stores, want, "{l:?}");
+            assert_eq!(r.b.loads, [reg::DCBDATA0; 5]);
+        }
+    }
+
+    #[test]
+    fn the_rules_map_onto_the_mmio_rule() {
+        assert_eq!(Lanes::Fixed.lane(), Lane::Through);
+        assert_eq!(Lanes::Numeric.lane(), Lane::Reversed);
     }
 }

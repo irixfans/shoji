@@ -12,7 +12,7 @@ use core::ptr::{addr_of_mut, null_mut, read_volatile, write_volatile};
 
 use mmio::Io;
 use ntglue::*;
-use rad1::{Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DEVICE, DMA_BYTES, START_RATE, VENDOR};
+use rad1::{find_on_buses, Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DMA_BYTES, START_RATE};
 
 const NAME: &str = "rad1";
 
@@ -494,22 +494,15 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
     }
 }
 
-/// The first RAD1 on PCI bus 0: its slot and revision byte.
-unsafe fn find() -> Option<(u32, u8)> {
-    let mut cfg = [0u32; 64];
-    for slot in 0..8 {
-        let n = HalGetBusData(PCI_CONFIGURATION, 0, slot, cfg.as_mut_ptr().cast(), 256);
-        if n >= 0x14 && cfg[0] as u16 == VENDOR && (cfg[0] >> 16) as u16 == DEVICE {
-            return Some((slot, cfg[2] as u8));
-        }
-    }
-    None
+/// The first RAD1 on any PCI bus: its bus, slot and revision byte.
+unsafe fn find() -> Option<(u32, u32, u8)> {
+    find_on_buses(|bus, slot, cfg| HalGetBusData(PCI_CONFIGURATION, bus, slot, cfg.as_mut_ptr().cast(), 256) as usize)
 }
 
 /// Has the HAL place BAR0, turn on memory decode and bus mastering, and give back the BAR's bus address.
-unsafe fn bar0(driver: *mut c_void, slot: u32) -> Result<u32, NtStatus> {
+unsafe fn bar0(driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus> {
     let mut list: *mut c_void = null_mut();
-    let st = HalAssignSlotResources(null_mut(), null_mut(), driver, null_mut(), PCI_BUS, 0, slot, &mut list);
+    let st = HalAssignSlotResources(null_mut(), null_mut(), driver, null_mut(), PCI_BUS, bus, slot, &mut list);
     if st != SUCCESS {
         say_hex(NAME, "cannot assign the card's resources, status ", Some(st as u32));
         return Err(st);
@@ -533,11 +526,12 @@ unsafe fn bar0(driver: *mut c_void, slot: u32) -> Result<u32, NtStatus> {
 
 #[no_mangle]
 pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
-    let Some((slot, rev)) = find() else {
-        say(NAME, "no RAD1 on PCI bus 0");
+    let Some((bus, slot, rev)) = find() else {
+        say(NAME, "no RAD1 on any PCI bus");
         return NO_SUCH_DEVICE;
     };
     let board = Board::from_revision(rev);
+    say_hex(NAME, "RAD1 on PCI bus ", Some(bus));
     say_hex(NAME, "RAD1 in slot ", Some(slot));
     say_hex(NAME, "PCI revision ", Some(rev as u32));
     let Some(board) = board else {
@@ -545,12 +539,12 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
         return NO_SUCH_DEVICE;
     };
     g().board = board;
-    let bar = match bar0(driver, slot) {
+    let bar = match bar0(driver, bus, slot) {
         Ok(b) => b,
         Err(st) => return st,
     };
     let (mut space, mut pa) = (0u32, 0i64);
-    if HalTranslateBusAddress(PCI_BUS, 0, bar as i64, &mut space, &mut pa) == 0 {
+    if HalTranslateBusAddress(PCI_BUS, bus, bar as i64, &mut space, &mut pa) == 0 {
         say(NAME, "cannot translate BAR0");
         return UNSUCCESSFUL;
     }
@@ -573,7 +567,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
         dma_32bit: 1,
         ignore_count: 0,
         reserved: [0; 2],
-        bus_number: 0,
+        bus_number: bus,
         dma_channel: 0,
         interface_type: PCI_BUS,
         dma_width: 0,

@@ -11,9 +11,10 @@ use core::ptr::{read_volatile, write_volatile};
 use mmio::Io;
 use arcfw::disk::Disk;
 use arcfw::status::EIO;
-use arcfw::env::{Store, Volatile};
+use arcfw::env::{NvBlock, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
+use arcfw::restart;
 use arcfw::stage::{Exit, Layout, Platform, Time};
 use arcfw::tree::*;
 
@@ -31,6 +32,15 @@ mod irix {
     pub fn menu() -> ! {
         loop {}
     }
+    pub fn entry() -> u32 {
+        0
+    }
+}
+
+/// Whether NT has called the way back to IRIX (the panic handler halts silently then).
+#[cfg(feature = "irix")]
+pub fn serving() -> bool {
+    irix::serving()
 }
 
 /// The Origin 350's front-end: the PIC and the IOC4 in place of the two XBridge heads.
@@ -48,6 +58,61 @@ const RAM_BYTES: u32 = 256 << 20;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = 0x60;
 const PERMANENT_PAGES: (u32, u32) = (2, 4);
+/// The way back to IRIX's own firmware-permanent memory, a stack and then the arena `nodeflash` takes its sector images from (a
+/// peak near 400 KB on the host model), so NT's HAL can run the service after NT has taken every other page.
+#[cfg(feature = "irix")]
+const SWITCH_PHYS: u32 = 0x0045_0000;
+#[cfg(feature = "irix")]
+const SWITCH_BYTES: u32 = 0x9_0000;
+
+/// The memory list's fixed descriptors, `(first page, end page, type)`: what must outlive NT's loader block is firmware-permanent.
+const FIXED: ([(u32, u32, u32); 8], usize) = {
+    let mut f = [(0, 0, 0); 8];
+    f[0] = (0, 1, EXCEPTION_BLOCK);
+    f[1] = (1, 2, SYSTEM_PARAMETER_BLOCK);
+    f[2] = (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT);
+    f[3] = (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY);
+    #[allow(unused_mut)]
+    let mut n = 4;
+    #[cfg(feature = "chain")]
+    {
+        f[n] = (chainload::ip35::STAGING_PAGES.0, chainload::ip35::STAGING_PAGES.1, FIRMWARE_PERMANENT);
+        n += 1;
+    }
+    #[cfg(feature = "irix")]
+    {
+        f[n] = (SWITCH_PHYS >> 12, (SWITCH_PHYS + SWITCH_BYTES) >> 12, FIRMWARE_PERMANENT);
+        n += 1;
+    }
+    (f, n)
+};
+
+const fn permanent(lo: u32, hi: u32) -> bool {
+    let mut i = 0;
+    while i < FIXED.1 {
+        if FIXED.0[i].2 == FIRMWARE_PERMANENT && FIXED.0[i].0 <= lo && hi <= FIXED.0[i].1 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// Checked when the stage is built: sorted, inside RAM, and the environment page, the staged image and the switch region
+// all sit in firmware-permanent descriptors that do not overlap.
+const _: () = {
+    let mut i = 0;
+    while i < FIXED.1 {
+        assert!(FIXED.0[i].0 < FIXED.0[i].1 && FIXED.0[i].1 <= RAM_BYTES >> 12, "a fixed descriptor is empty or past RAM");
+        assert!(i == 0 || FIXED.0[i - 1].1 <= FIXED.0[i].0, "the fixed descriptors overlap or are out of order");
+        i += 1;
+    }
+    assert!(ENV_BYTES <= (PERMANENT_PAGES.1 - PERMANENT_PAGES.0) << 12 && permanent(PERMANENT_PAGES.0, PERMANENT_PAGES.1));
+    #[cfg(feature = "chain")]
+    assert!(permanent(chainload::ip35::STAGING_PAGES.0, chainload::ip35::STAGING_PAGES.1), "the staged image is not permanent");
+    #[cfg(feature = "irix")]
+    assert!(SWITCH_PHYS % 4096 == 0 && permanent(SWITCH_PHYS >> 12, (SWITCH_PHYS + SWITCH_BYTES) >> 12), "the switch region is not permanent");
+};
 
 /// XBridge head E (widget 14) and head F (widget 15) sit in adjacent 16 MiB small windows: one
 /// even-odd TLB pair maps both.
@@ -127,8 +192,10 @@ global_asm!(
     "  ori $11, $11, 0x20",
     "  or $10, $10, $11",
     "  ld $12, 0($10)",
+    "  dsrl32 $2, $12, 24",
+    "  andi $3, $12, 0xff",
     "  bnez $12, secondary_wait",
-    "  nop",
+    "  or $2, $2, $3",
     // Chained, the boot block's stub already restored the memory configuration.
     ".if {chain} == 0",
     "  lui $10, 0x9200",
@@ -157,9 +224,11 @@ global_asm!(
     "  addiu $9, $9, 4",
     "2: j fw_main",
     "  nop",
-    // Wait for the SPB's restart blocks, take the second, mark it ready and wait for the HAL to set
-    // ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the save area
-    // and jumps there with interrupts off, in kernel mode with the FPU on.
+    // Wait for the SPB's restart blocks, take the one for this processor's place among the fitted, mark it
+    // ready and wait for the HAL to set ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry
+    // address from the save area and jumps there with interrupts off, in kernel mode with the FPU on.
+    // $2 is PI_CPU_NUM, the position, from whichever end of the doubleword holds the byte (the model reads it byte-reversed);
+    // one past 3 takes position 1. The rank counts the fitted positions below it, as `arcfw::restart::rank` does.
     "secondary_wait:",
     "  lui $10, 0x9200",
     "  dsll32 $10, $10, 0",
@@ -171,6 +240,32 @@ global_asm!(
     "  nop",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
+    "  sltiu $13, $2, 4",
+    "  bnez $13, 9f",
+    "  nop",
+    "  li $2, 1",
+    "9:",
+    "  move $13, $zero",
+    "  move $14, $zero",
+    "5: beq $13, $2, secondary",
+    "  nop",
+    "  srl $15, $13, 1",
+    "  sll $15, $15, 21",
+    "  andi $24, $13, 1",
+    "  sll $24, $24, 3",
+    "  addu $15, $15, $24",
+    "  lui $24, 0x0180",
+    "  ori $24, $24, 0x40",
+    "  addu $15, $15, $24",
+    "  lui $24, 0x9200",
+    "  dsll32 $24, $24, 0",
+    "  or $15, $15, $24",
+    "  ld $15, 0($15)",
+    "  dsrl32 $15, $15, 24",
+    "  andi $15, $15, 1",
+    "  addu $14, $14, $15",
+    "  b 5b",
+    "  addiu $13, $13, 1",
     "secondary:",
     "  lui $9, 0xa000",
     "  ori $9, $9, 0x1000",
@@ -182,15 +277,21 @@ global_asm!(
     "  lw $10, 12($9)",
     "  beqz $10, secondary",
     "  nop",
+    "  move $13, $14",
+    "4: beqz $13, 3f",
+    "  nop",
     "  lw $10, 12($10)",
     "  beqz $10, secondary",
+    "  addiu $13, $13, -1",
+    "  b 4b",
     "  nop",
+    "3:",
     "  lw $11, 28($10)",
     "  ori $11, $11, 0x40",
     "  sw $11, 28($10)",
-    "3: lw $11, 28($10)",
+    "8: lw $11, 28($10)",
     "  andi $11, $11, 0x100",
-    "  beqz $11, 3b",
+    "  beqz $11, 8b",
     "  nop",
     "  lw $4, 40($10)",
     "  lw $9, 44($10)",
@@ -347,13 +448,12 @@ unsafe fn sd64(addr: u32, v: u64) {
 }
 
 /// Processors the HAL can start: those fitted in the node's four positions (two interfaces, slots A and
-/// B; a little-endian processor reads the registers byte-reversed), up to the two restart blocks published.
+/// B; a little-endian processor reads the registers byte-reversed), one restart block each.
 fn cpu_count() -> u32 {
-    let fitted = (0..4).filter(|&n| {
-        let reg = NODE_NAMED + (n >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (n & 1);
-        unsafe { ld64(VA_HUB + (reg - HUB_PHYS)) }.swap_bytes() & 1 != 0
-    });
-    (fitted.count() as u32).clamp(1, 2)
+    restart::fitted(core::array::from_fn(|n| {
+        let reg = NODE_NAMED + (n as u32 >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (n as u32 & 1);
+        unsafe { ld64(VA_HUB + (reg - HUB_PHYS)) }
+    }))
 }
 
 /// Device space as `mmio::Io` for the chip crates: the two heads' small windows are mapped at
@@ -490,7 +590,18 @@ impl Disk for Dev {
 }
 
 static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0 });
-static STORE: Global<Volatile> = Global::new(Volatile);
+static STORE: Global<Option<NvBlock<'static>>> = Global::new(None);
+
+fn store() -> &'static mut NvBlock<'static> {
+    STORE.m().as_mut().expect("set in boot")
+}
+
+/// The environment NT's HAL reads and writes. In the section the linker script places in the permanent pages, so NT keeps it
+/// (the stage's own data pages are firmware-temporary).
+#[repr(C, align(4096))]
+struct EnvPage([u8; 4096]);
+#[unsafe(link_section = ".bss.perm")]
+static ENV_PAGE: Global<EnvPage> = Global::new(EnvPage([0; 4096]));
 static RINGS: Global<[Rings; 2]> = Global::new([Rings::new(), Rings::new()]);
 static ISPS: Global<[Option<Isp>; 2]> = Global::new([None, None]);
 #[cfg(feature = "isp12160")]
@@ -586,11 +697,13 @@ fn cache_keys() -> (u32, u32) {
 /// device-specific descriptor holding these words: layout version 4, board kind (3 Origin 300, 5 Fuel),
 /// the head whose slots NT sees as PCI bus 0 and the head holding the IOC3 (PCI bus 1), the
 /// Bedrock's crossbar widget, nasid, CPU slice count, the IOC3's pin and device, and the masks
-/// of the two heads' slots holding a card.
+/// of the two heads' slots holding a card, and last the HAL's three words: the environment page's physical address and size and
+/// the KSEG1 address of the way back to IRIX (zero when this build has none).
 #[cfg(not(feature = "pic"))]
-fn platform_config(slots: u32, io_slots: u32) -> [u8; 68] {
-    let words: [u32; 17] = [0x0002_0001, 1, 0x0000_0005, 44, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots];
-    let mut b = [0u8; 68];
+fn platform_config(slots: u32, io_slots: u32) -> [u8; 80] {
+    let (page, entry) = hal_words();
+    let words: [u32; 20] = [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots, page, ENV_BYTES, entry];
+    let mut b = [0u8; 80];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -600,14 +713,26 @@ fn platform_config(slots: u32, io_slots: u32) -> [u8; 68] {
 /// The PIC machines' block, layout version 5 with board kind 6: the PIC's widget, the Bedrock's, the nasid, the CPU slice count, the
 /// IOC4's pin and device, then the occupied-device masks of head 0 and head 1.
 #[cfg(feature = "pic")]
-fn platform_config(slots: u32, io_slots: u32) -> [u8; 64] {
-    let words: [u32; 16] =
-        [0x0002_0001, 1, 0x0000_0005, 40, 0, 0, 5, BOARD_KIND, u32::from(pic::WIDGET), BEDROCK_WIDGET, 0, 1, ip53::IOC4_PIN, u32::from(ioc4::DEVICE), slots, io_slots];
-    let mut b = [0u8; 64];
+fn platform_config(slots: u32, io_slots: u32) -> [u8; 76] {
+    let (page, entry) = hal_words();
+    let words: [u32; 19] = [
+        0x0002_0001, 1, 0x0000_0005, 52, 0, 0, 5, BOARD_KIND, u32::from(pic::WIDGET), BEDROCK_WIDGET, 0, 1, ip53::IOC4_PIN, u32::from(ioc4::DEVICE), slots, io_slots,
+        page, ENV_BYTES, entry,
+    ];
+    let mut b = [0u8; 76];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
     b
+}
+
+const ENV_BYTES: u32 = 4096;
+
+/// The environment page's physical address (it must sit in the permanent pages) and the way back to IRIX's entry.
+fn hal_words() -> (u32, u32) {
+    let phys = ENV_PAGE.m() as *mut EnvPage as u32 & 0x1fff_ffff;
+    assert!(phys >> 12 >= PERMANENT_PAGES.0 && (phys + ENV_BYTES) >> 12 <= PERMANENT_PAGES.1, "the environment page is outside the permanent pages");
+    (phys, irix::entry())
 }
 
 /// Platform block board kind: 3 Origin 300, 5 Fuel, 6 Origin 350.
@@ -860,7 +985,11 @@ fn boot() -> ! {
     #[cfg(feature = "pic")]
     ip53::setup();
     plat.last = count();
-    fw::set_hooks(PLAT.m(), STORE.m());
+    // a node reset keeps RAM: what a run before this one left in the page is not this boot's environment
+    let page = unsafe { core::slice::from_raw_parts_mut(ENV_PAGE.m() as *mut EnvPage as *mut u8, ENV_BYTES as usize) };
+    page.fill(0);
+    *STORE.m() = Some(NvBlock { page });
+    fw::set_hooks(PLAT.m(), store());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
     #[cfg(feature = "chain")]
@@ -885,35 +1014,20 @@ fn boot() -> ! {
     let (found, nfound, mask, io_mask) = ip53::probe(plat);
 
     let st = fw::stage();
-    let ram_pages = plat.ram_bytes >> 12;
-    st.layout = Layout {
-        ram_pages,
-        fixed: [
-            (0, 1, EXCEPTION_BLOCK),
-            (1, 2, SYSTEM_PARAMETER_BLOCK),
-            (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
-            (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
-            #[cfg(feature = "chain")]
-            (chainload::ip35::STAGING_PAGES.0, chainload::ip35::STAGING_PAGES.1, FIRMWARE_PERMANENT),
-            #[cfg(not(feature = "chain"))]
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-        ],
-        nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
-        extra: (0, 0),
-    };
+    st.layout = Layout { ram_pages: plat.ram_bytes >> 12, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
     build_tree(st, &found[..nfound], mask, io_mask);
 
-    // the environment lives in RAM: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
+    // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
-    STORE.m().load(&mut st.env);
-    fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
-    if st.derive_boot(PLAT.m(), STORE.m()) {
+    store().load(&mut st.env);
+    fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
+    if st.derive_boot(PLAT.m(), store()) {
         pr("boot variables derived from the NT layout on disk\n");
     }
     st.runtime_defaults(ci, co);
+    if !store().save(&st.env, b"", b"") {
+        pr("the environment does not fit its page\n");
+    }
     arcfw::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
     fw::dump();
 

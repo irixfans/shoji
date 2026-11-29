@@ -2,7 +2,9 @@
 
 Register access for the chip crates. `Io` is a read or write of 1 to 8 bytes at a physical address,
 and it is all a chip crate needs. `Backend` adds the CPU operations an Origin HAL uses: CACHE,
-coprocessor 0, TLB writes and a plain RAM store.
+coprocessor 0, TLB writes and a plain RAM store. `Lane` is the byte-lane rule a little-endian CPU
+reaches a big-endian chip through (pass-through, address XOR 4, reversed); each chip crate finds its
+own rule with its own probe.
 
 The hardware backend (`Mmio`, feature `kx`) is MIPS assembly. It saves Status, does one access at
 the uncached xkphys address through the KX window and restores Status. `rec::Recorder` (feature

@@ -61,7 +61,7 @@ unsafe fn ipi_interrupt(frame: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     let s = crate::exports::state();
-    irq::dispatch_bank0(&mut Mmio, || s.enables.hub0, |vector| {
+    irq::dispatch_bank0(&mut Mmio, || s.enables[pcr().Number as usize % irq::MAX_CPUS].hub0, |vector| {
         #[cfg(feature = "trace")]
         if let Some(u) = s.uart {
             let mut t = fault::Text::new();
@@ -86,6 +86,10 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Ipi) => {
                 let cpu = crate::exports::slice_of(pcr().Number as u8);
                 if irq::take_ipi(&mut b, cpu) {
+                    crate::irix::stop_if_asked(pcr().Number as u8);
+                    if crate::irix::take_handover(pcr().Number as u8) {
+                        crate::exports::finish_return_to_irix();
+                    }
                     ipi_interrupt(frame);
                 } else {
                     break;
@@ -101,11 +105,7 @@ static mut TICKS: u32 = 0;
 
 unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     let s = crate::exports::state();
-    if pcr().Number == 0 {
-        s.clock.tick(b);
-    } else {
-        s.clock_b.tick(b);
-    }
+    s.clocks.tick(b, pcr().Number as usize);
     #[cfg(any(feature = "tick-log", feature = "trace"))]
     {
         TICKS += 1;
@@ -125,7 +125,7 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
             let w = s.platform.bridge_widget;
             let mut t = fault::Text::new();
             let _ = core::fmt::Write::write_fmt(&mut t, format_args!("pend0 {:#x} mask0 {:#x} bridge status {:#x} enable {:#x}\n",
-                bedrock::bedrock64(b, bedrock::PI + bedrock::pi::INT_PEND0), s.enables.hub0,
+                bedrock::bedrock64(b, bedrock::PI + bedrock::pi::INT_PEND0), s.enables[0].hub0,
                 bridge::bridge32(b, w, bridge::INT_STATUS), bridge::bridge32(b, w, bridge::INT_ENABLE)));
             crate::console::put_str(b, u, t.bytes());
         }

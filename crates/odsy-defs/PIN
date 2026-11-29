@@ -1,0 +1,10 @@
+# Copied unchanged from odsy, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
+repo https://forge.example/owner/odsy.git
+commit ed2b34b7cfb989870809ce84c8622af90af636f1
+sha256 c1dff70768a9d30b192c249d44fa4ce05f784effe66fc0508e3773fa4e190ff5 board.rs
+sha256 f9c105a9d916ce2ca4280209f64b15a6ba3c0f7396961dfe8374341a0b92077e buzz.rs
+sha256 c4addfcdc92b92e0316c8b15508d78a9c70909ad99acf91074e37ff6dc882c2b compositor.rs
+sha256 baab84d01bec3eae65b905a9d0413d9d19760329ba931b5fff07f6a8dab06019 display.rs
+sha256 00947f0afbb3e26996f4b683d48cfed815fd6257707e42996470fd6a63fea4cd dma.rs
+sha256 65babbd5eb3a0709eb166f798dd516fd940d3ad9fe8401b1caec2431a64b57cf pbj.rs
+sha256 bf69853703efaa7dbd8fdd480792626b9eba1cdbf65333c54ec7000d2f2fdffa texture.rs

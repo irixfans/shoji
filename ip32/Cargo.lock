@@ -25,6 +25,7 @@ name = "firmware"
 version = "0.0.0"
 dependencies = [
  "arcfw",
+ "shojiart",
 ]
 
 [[package]]
@@ -98,6 +99,10 @@ dependencies = [
 
 [[package]]
 name = "post1"
+version = "0.0.0"
+
+[[package]]
+name = "shojiart"
 version = "0.0.0"
 
 [[package]]

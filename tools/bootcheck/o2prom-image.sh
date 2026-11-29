@@ -1,0 +1,41 @@
+# shellcheck shell=bash
+# Sourced by tools/bootcheck/boot and ip32/prom/tools/run/run-dual-g.sh.
+# o2prom_image: builds the O2 PROM with the NT ARC layer into $out/prom.bin, the ship builds with the boot art.
+# Needs repo, out, PROM_UNPACK and a `ctr` function (devarc's loader is built in the toolchain image).
+#   PROM_DUAL=1  the dual-order image: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
+#   PROM_CONSOLE (default d), PROM_AUTOLOAD (default Yes) and PROM_MONITOR (default l, 1024 x 768) are the boot variables seeded into the image
+o2prom_image() {
+  : "${PROM_UNPACK:?}"
+  mkdir -p "$out/prom"
+  fwbuild() { env -u TMPDIR SHOJI_VARIANT=ship SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
+  shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
+  for crate in sloader post1 firmware; do
+    SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
+      $([ $crate = firmware ] && echo arcfw) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
+  done
+  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh o2prom /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  # NT's boot variables are seeded, so the first start does not rewrite the flash env segment; the console is the serial line
+  nt_env=(--env console=${PROM_CONSOLE:-d} --env AutoLoad=${PROM_AUTOLOAD:-Yes} --env monitor=${PROM_MONITOR:-l} --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)'
+    --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)'
+    --env 'OSLoadFilename=\WINNT' --env OSLoadOptions=)
+  if [ -n "${PROM_DUAL:-}" ]; then
+    for crate in sloader post1; do
+      fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mips-r5000-none "$out/prom/$crate-be" >"$out/prom-build-$crate-be.log" 2>&1 || { tail -20 "$out/prom-build-$crate-be.log"; exit 1; }
+    done
+    SHOJI_FW_OPT=z fwbuild sh "$repo/ip32/toolchain/build.sh" firmware mips-r5000-none "$out/prom/firmware-be" >"$out/prom-build-firmware-be.log" 2>&1 || { tail -20 "$out/prom-build-firmware-be.log"; exit 1; }
+    for t in mips mipsel; do
+      fwbuild sh "$repo/ip32/toolchain/build.sh" unpack $t-r5000-none "$out/prom/unpack-$t" >"$out/prom-build-unpack-$t.log" 2>&1 || { tail -20 "$out/prom-build-unpack-$t.log"; exit 1; }
+    done
+    python3 "$repo/tools/pack/dualpack.py" image "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+      --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
+      --be-sloader "$out/prom/sloader-be/sloader.bin" --be-post1 "$out/prom/post1-be/post1.bin" \
+      --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
+      --be-unpack "$out/prom/unpack-mips/unpack.bin" --le-unpack "$out/prom/unpack-mipsel/unpack.bin" \
+      --append arcfw="$out/devarc/flash-o2prom.bin" --pack-arcfw "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+  else
+    python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+      --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
+      --append arcfw="$out/devarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+  fi
+}

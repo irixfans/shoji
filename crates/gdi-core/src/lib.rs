@@ -15,6 +15,7 @@ mod geom;
 pub mod glesc;
 pub mod glstream;
 mod platform;
+pub mod stopblock;
 
 #[cfg(feature = "nt")]
 pub mod nt;
@@ -22,7 +23,8 @@ pub mod nt;
 pub use bus::{Counted, Counting};
 pub use dirty::Dirty;
 pub use geom::{Point, Rect};
-pub use platform::{Chip, Glyph, Mirror, Platform, Pointer, Stats};
+pub use platform::{Chip, Glyph, Mirror, Owner, Platform, Pointer, Stats};
+pub use stopblock::StopBlock;
 
 /// The private video request every head's miniport answers for its display driver: the input is a line of text, which the
 /// miniport puts on the HAL's console and so on the serial line. It is how a test program's counts leave a guest

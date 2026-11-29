@@ -3,6 +3,7 @@ import math
 import importlib.machinery
 import importlib.util
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -298,6 +299,29 @@ class PcapTest(unittest.TestCase):
         self.assertEqual(bc.icmp_echoes(pcap([arp])), [])
 
 
+class Bar2Test(unittest.TestCase):
+    BAR = ((1024 - 40 + 1) * 1280 + 1280 - 124) * 4
+
+    def scene(self):
+        return [("w", 0x100000, 3, 0), ("w", 0, 20, 0x10101), ("w", 0x400, 10, 0xfe), ("r", 0x400, 2, 0),  # boot: a short clear, a load
+                ("w", 0, 120, 0x20202),  # the image (run_min is 110 here)
+                ("w", 0x5000, 4, 1), ("w", 0x6400, 4, 2),  # fills
+                ("r", 0x5000, 4, 5), ("w", 0x7000, 4, 5), ("r", 0x5400, 4, 6), ("w", 0x7400, 4, 6),  # copies
+                ("w", 0x900004, 1, 7), ("w", 0x8000, 6, 0xffffff),  # text and a register
+                ("w", self.BAR, 100, 0xffffff), ("r", 0x10, 9, 0)]
+
+    def test_each_part_gets_what_it_drew(self):
+        r = bc.bar2_report(self.scene(), run_min=110)
+        self.assertEqual(r["image_run"], 120)
+        self.assertEqual(r["parts"], {"image": [0, 120, 0, 0], "fills": [0, 8, 0, 0], "copies": [8, 8, 0, 0], "text": [0, 6, 0, 1]})
+
+    def test_a_trace_without_the_bar_has_no_report(self):
+        self.assertIsNone(bc.bar2_report(self.scene()[:-2], run_min=110))
+
+    def test_runs_come_from_the_rle_text(self):
+        self.assertEqual(list(bc.bar2_runs(["w 16 2 0xff", "r 24 1 0x1"])), [("w", 16, 2, 255), ("r", 24, 1, 1)])
+
+
 def tlb(cpu, idx, lo0=0, lo1=0, hi=0xc0000fff80000000, mask=0, pc=0xffffffff800ff2e4):
     return f"mips_tlb_write cpu {cpu} idx {idx} entryhi {hi:#x} lo0 {lo0:#x} lo1 {lo1:#x} pagemask {mask:#x} pc {pc:#x}"
 
@@ -562,6 +586,137 @@ class InstallCheckTest(unittest.TestCase):
         self.assertEqual(len(problems), 3, problems)
 
 
+class O2AudioInstallCheckTest(unittest.TestCase):
+    TOML = HERE / "checks" / "o2-audio-install.toml"
+    BOOT = (HERE / "boot").read_text()
+
+    def test_the_check_file_parses_and_its_markers_compile(self):
+        check = bc.tomllib.loads(self.TOML.read_text())
+        self.assertEqual(check["name"], "o2-audio-install")
+        for m in check["marker"]:
+            re.compile(m["re"])
+        self.assertIn("begin_logon", check)
+        self.assertIn("audio", check)
+        self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
+
+    def test_the_script_is_accepted_and_ends_the_install_dialogs(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, "-I", str(HERE / "serialtest"), "seq", str(HERE / "o2-audio-install.script"), d, str(self.TOML)],
+                               capture_output=True, text=True, env={"PATH": "/nonexistent"})  # CI has no uv
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screendump", r.stdout)
+        self.assertEqual(r.stdout.count("mm-devices.ppm"), 1)
+
+    def test_boot_names_the_check_and_stages_the_driver_disk(self):
+        self.assertRegex(self.BOOT, r"(?m)^o2-audio-install\) port=ip32 desktop=1 audio=1 install=1")
+        self.assertRegex(self.BOOT, r"(?m)^#\s+o2-audio-install ")
+        self.assertIn("install_check maceaud maceaud.sys maceaud.dll", self.BOOT)
+        self.assertIn("drivers/maceaud/oemsetup.inf", self.BOOT)
+
+    def test_the_o2_driver_names_satisfy_the_install_check(self):
+        d32 = {"wave1": "maceaud.dll", "aux1": "maceaud.dll", "mixer1": "maceaud.dll"}
+        svc = {"Type": (4, b"\1\0\0\0"), "Start": (4, b"\1\0\0\0")}
+        self.assertEqual(ic.check(svc, d32, {"maceaud.sys", "maceaud.dll"}, "maceaud", "maceaud.sys", "maceaud.dll")[1], [])
+
+
+class IndyAudioInstallCheckTest(unittest.TestCase):
+    TOML = HERE / "checks" / "indy-audio-install.toml"
+    SCRIPT = HERE / "indy-audio-install.script"
+    BOOT = (HERE / "boot").read_text()
+
+    def test_the_check_file_parses_and_its_markers_compile(self):
+        check = bc.tomllib.loads(self.TOML.read_text())
+        self.assertEqual(check["name"], "indy-audio-install")
+        for m in check["marker"]:
+            re.compile(m["re"])
+        self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
+
+    def test_every_script_line_is_a_monitor_command_the_launcher_runs(self):
+        lines = [l for l in self.SCRIPT.read_text().splitlines() if l and not l.startswith("#")]
+        ok = re.compile(r"(wait \d+|shot [a-z-]+|ps2 (esc|enter|type \S.*|key (ctrl|alt|tab) (down|up)))$")
+        self.assertEqual([l for l in lines if not ok.match(l)], [])
+        self.assertNotIn("\\", self.SCRIPT.read_text())
+        self.assertEqual(sum(l == "shot mm-devices" for l in lines), 1)
+
+    def test_boot_joins_the_script_into_monitor_commands_with_shots_in_the_run_directory(self):
+        m = re.search(r'keys="\$keys;\$\((sed .*?indy-audio-install\.script"[^)]*)\)"', self.BOOT)
+        self.assertIsNotNone(m)
+        cmd = m[1].replace('$out', '/o').replace('"$here/', '"' + str(HERE) + '/')
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        steps = r.stdout.strip().split(";")
+        self.assertIn("shot /o/mm-devices.png", steps)
+        self.assertIn("ps2 type d:/", steps)
+        self.assertFalse([s for s in steps if s.startswith("#")])
+
+    def test_boot_names_the_check_and_stages_the_driver_disk(self):
+        self.assertRegex(self.BOOT, r"(?m)^indy-audio-install\) port=ip22 .*install=1")
+        self.assertRegex(self.BOOT, r"(?m)^#\s+indy-audio-install ")
+        self.assertIn("install_check hal2 hal2.sys hal2.dll", self.BOOT)
+        self.assertIn("drivers/hal2/oemsetup.inf", self.BOOT)
+
+    def test_the_hal2_names_satisfy_the_install_check(self):
+        d32 = {"wave1": "hal2.dll", "aux1": "hal2.dll", "mixer1": "hal2.dll"}
+        svc = {"Type": (4, b"\1\0\0\0"), "Start": (4, b"\1\0\0\0")}
+        self.assertEqual(ic.check(svc, d32, {"hal2.sys", "hal2.dll"}, "hal2", "hal2.sys", "hal2.dll")[1], [])
+
+
+class OriginReturnCheckTest(unittest.TestCase):
+    LOG = b"""Option? 5
+Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+usbohci: ready
+OSMODE: marker file status 00000000
+OSMODE: first boot, OSMODE absent (query c0000001, privilege 00000000)
+OSMODE: set OSMODE=irix status 00000000
+OSMODE: read back OSMODE=irix
+OSMODE: restarting
+HAL: OSMODE irix: restarting in IRIX
+HAL: return to IRIX: rewriting sector 0 from the stock copy
+HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
+Option? 5
+Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+usbohci: controller at bus address 10100000
+usbohci: ready
+OSMODE: marker file status c0000035
+OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
+"""
+
+    def setUp(self):
+        self.check = bc.tomllib.loads((HERE / "checks" / "origin300-return.toml").read_text())
+        self.markers = self.check["marker"]
+
+    def problems(self, log):
+        # the shim and stage lines the log above leaves out are not what is under test
+        keep = [m for m in self.markers if not m["re"].startswith(("shim:", "entered from", "board "))]
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            p.write_bytes(log)
+            return bc.verify(dict(name="t", marker=keep), p, {})
+
+    def test_the_program_and_hal_lines_in_the_order_they_are_printed_pass(self):
+        self.assertEqual(self.problems(self.LOG), [])
+
+    def test_the_second_boots_report_comes_after_the_drivers_and_finds_no_variable(self):
+        swapped = self.LOG.replace(b"OSMODE: marker file status c0000035\nOSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)\n", b"")
+        swapped = swapped.replace(b"usbohci: controller", b"OSMODE: marker file status c0000035\nOSMODE: second boot, OSMODE absent\nusbohci: controller")
+        self.assertTrue(self.problems(swapped))
+        self.assertEqual(len(self.problems(self.LOG.replace(b"second boot, OSMODE absent", b"second boot, OSMODE=irix"))), 1)
+
+    def test_the_screens_are_origin300_prom_desktops(self):
+        base = bc.tomllib.loads((HERE / "checks" / "origin300-prom-desktop.toml").read_text())
+        for k in ("screen", "proof", "begin_logon", "proof_dismiss"):
+            self.assertEqual(self.check[k], base[k], k)
+
+    def test_the_prelude_goes_back_to_the_menu_a_third_time(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("origin300-return) check=origin300-prom-desktop; return_check=1", boot)
+        self.assertIn('prelude="$prelude;expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
+
+
 class RecordTest(unittest.TestCase):
     R = dict(rate=48000, seconds=1.0, left_hz=1000, right_hz=2000, amplitude=16384, record_rate=22050, min_frames=2000, skip=500,
              gain=[0.95, 1.05], residual_max=0.02, tone_share=0.999)
@@ -604,6 +759,36 @@ class RecordTest(unittest.TestCase):
         noisy = [v + (4000 if i % 7 == 0 else -600) for i, v in enumerate(self.sine(1000, 16384, 0))]
         problems, _ = bc.record_problems(self.R, self.wav(noisy, self.sine(2000, 16384, 0)))
         self.assertTrue(any("left residual" in p for p in problems), problems)
+
+
+class Origin350MpTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+
+    def kernel_env(self, check):
+        line = next(l for l in self.BOOT.splitlines() if "KERNEL_MP=1" in l and "kbd_env" in l)
+        out = subprocess.run(["bash", "-c", f'check={check}; kbd_env=(A=1); {line}; echo "${{kbd_env[@]}}"'], capture_output=True, text=True, check=True).stdout
+        return out.split()
+
+    def test_only_the_mp_check_boots_the_multiprocessor_kernel(self):
+        self.assertIn("KERNEL_MP=1", self.kernel_env("origin350-mp-prom-desktop"))
+        self.assertNotIn("KERNEL_MP=1", self.kernel_env("origin350-prom-desktop"))
+
+    def test_both_origin350_checks_run_four_processors_with_the_desktop_flow(self):
+        self.assertIn("smp=4 mem=2G", self.BOOT)
+        for name in ("origin350-prom-desktop", "origin350-mp-prom-desktop"):
+            self.assertRegex(self.BOOT, rf"(?m)^case \$check in origin350-prom-stage\|[^\n]*\|{name}\|")
+            self.assertIn(f"[ $check = {name} ]", self.BOOT)
+
+    def test_the_check_file_parses_and_asks_for_four_processors(self):
+        check = bc.tomllib.loads((HERE / "checks" / "origin350-mp-prom-desktop.toml").read_text())
+        res = [m["re"] for m in check["marker"]]
+        for r in res:
+            re.compile(r)
+        self.assertIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertEqual(sum("class 1 type 1 key" in r for r in res), 4)
+        self.assertNotIn(r"1 System Processor \[", res)
+        self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
+        self.assertIn("to record at the first passing run", check["about"].lower())
 
 
 if __name__ == "__main__":

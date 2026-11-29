@@ -362,3 +362,101 @@ fn a_fifth_range_finds_no_window() {
     }
     assert_eq!(w.physical(&mut c, 0x0f00_0000, Space::Memory), None);
 }
+
+#[test]
+fn a_raw_identity_word_is_recognised_in_either_order_and_nothing_else_is() {
+    assert_eq!(Id::identify(0x3d10_2049), Some((Id(0x3d10_2049), true)));
+    assert_eq!(Id::identify(0x3d10_2049u64.swap_bytes()), Some((Id(0x3d10_2049), false)));
+    assert_eq!(Id::identify(0), None, "an absent widget reads zero");
+    assert_eq!(Id::identify(0x2d00_2049), None);
+}
+
+#[test]
+fn bus_numbers_run_over_the_pics_heads_in_order() {
+    let one = Pics::new(15, None);
+    assert_eq!((one.buses(), one.head(0), one.head(1), one.head(2)), (2, Some(Head::new(15, 0)), Some(Head::new(15, 1)), None));
+    let two = Pics::new(15, Some(SECOND_WIDGET));
+    assert_eq!(two.buses(), 4);
+    assert_eq!([2, 3].map(|b| two.head(b)), [Some(Head::new(11, 0)), Some(Head::new(11, 1))]);
+    assert_eq!(two.head(4), None);
+    for bus in 0..4 {
+        assert_eq!(two.bus_of(two.head(bus).unwrap()), Some(bus));
+    }
+    assert_eq!(two.bus_of(Head::new(14, 0)), None);
+    assert_eq!(one.bus_of(Head::new(11, 0)), None, "a PIC the board lacks has no bus");
+}
+
+#[test]
+fn a_pins_level_is_16_plus_pin_and_8_more_on_each_later_head() {
+    let two = Pics::new(15, Some(SECOND_WIDGET));
+    assert_eq!([0, 1, 2, 3].map(|b| two.level(b, 0)), [Some(16), Some(24), Some(32), Some(40)]);
+    assert_eq!(two.level(3, 7), Some(47));
+    assert_eq!(two.level(4, 0), None);
+    assert_eq!(Pics::new(15, None).level(2, 0), None);
+    assert_eq!(two.level(0, 8), None, "eight pins");
+}
+
+#[test]
+fn the_second_pics_heads_come_up_on_their_own_buses() {
+    for bus in [2u8, 3] {
+        let head = Pics::new(15, Some(SECOND_WIDGET)).head(bus).unwrap();
+        let mut c = Chip::new(head.widget, head.head, 0x3d10_2049);
+        head.bring_up(&mut c, &Config { bus, ..CFG }).unwrap();
+        assert_eq!(c.regs[&CONTROL] >> 48 & 0xff, bus as u64);
+        assert_eq!(c.regs[&CONTROL] & 0xf, 11);
+        assert_eq!(c.regs[&DIRECT_MAP] >> 20 & 0xf, 0xa);
+    }
+}
+
+mod block_tests {
+    use crate::block::*;
+
+    const ONE: Block = Block { widget: 15, bedrock_widget: 0xa, nasid: 0, cpu_slices: 1, ioc4_pin: 0, ioc4_device: 1, present: [0x1a, 0], second: None };
+    const TWO: Block = Block { second: Some(Second { widget: 11, present: [0x06, 0x02] }), cpu_slices: 2, ..ONE };
+
+    #[test]
+    fn one_pic_is_version_5_exactly_as_before() {
+        let (w, n) = ONE.words();
+        assert_eq!(&w[..n], &[5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0]);
+        assert_eq!(Block::decode(&w[..n]), Some(ONE));
+    }
+
+    #[test]
+    fn a_second_pic_is_version_6_and_round_trips() {
+        let (w, n) = TWO.words();
+        assert_eq!(&w[..n], &[6, 6, 15, 0xa, 0, 2, 0, 1, 0x1a, 0, 11, 0x06, 0x02]);
+        assert_eq!(Block::decode(&w[..n]), Some(TWO));
+    }
+
+    #[test]
+    fn a_version_5_block_with_trailing_words_still_decodes_as_one_pic() {
+        let (w, n) = ONE.words();
+        let mut long = w[..n].to_vec();
+        long.extend([0x3000, 0x1000, 0]);
+        assert_eq!(Block::decode(&long), Some(ONE));
+    }
+
+    #[test]
+    fn version_6_names_no_second_pic_with_widget_0() {
+        let none = [6, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0];
+        assert_eq!(Block::decode(&none), Some(ONE));
+        assert_eq!(Block::decode(&[6, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0x02, 0]), None, "devices with no PIC");
+    }
+
+    #[test]
+    fn a_bad_second_pic_refuses_the_whole_block() {
+        let with = |i: usize, v: u32| {
+            let mut w = TWO.words().0;
+            w[i] = v;
+            Block::decode(&w)
+        };
+        assert_eq!(Block::decode(&TWO.words().0[..12]), None, "short");
+        assert_eq!(with(10, 16), None);
+        assert_eq!(with(10, 15), None, "the first PIC's widget");
+        assert_eq!(with(10, 0xa), None, "the Bedrock's widget");
+        assert_eq!(with(11, 0x01), None, "a card in device 0");
+        assert_eq!(with(12, 0x20), None, "a card in device 5");
+        assert_eq!(with(1, 3), None, "an XBridge kind");
+        assert_eq!(with(0, 7), None, "a version that does not exist");
+    }
+}

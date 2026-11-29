@@ -10,7 +10,9 @@ mode and the byte-order rule with a private request and counts every store.
 Serves the O2 (IP32) at the modes `crime.sys` offers (1280x1024 and smaller, 8, 16 and 32 bits). `build.sh` makes `crime.dll` and
 `crime-punt.dll` (every call written from the mirror), the baseline the accelerated build's store counts are measured against.
 
-**Run.** `tools/bootcheck/boot o2-gdi-scene-8` (and `-16`, `-32`, `o2-desktop`, `o2-net`, `o2-prom-desktop`). Results: the
+**OpenGL.** The DLL carries the kernel half of the ICD chain for [`crimegl.dll`](../crime-gl), the same code as `newport.dll`'s (`gdi-core`): one device pixel format, `OPENGL_GETINFO` (name `crime`) and the `OPENGL_CMD` sub-escapes. A span stream from the ICD is clipped to the window, written to the mirror in the screen's format and drawn by the engine: a flat rectangle as an engine fill, a pixel run as a push from the mirror (the engine's transfer, or stores into the tiles for a short run).
+
+**Run.** `tools/bootcheck/boot o2-gdi-scene-8` (and `-16`, `-32`, `o2-gl-scene`, `o2-desktop`, `o2-net`, `o2-prom-desktop`). Results: the
 [graphics notebook](../../docs/notebooks/graphics.md).
 
 **Sources.** The crime repository at the commit [`crime-defs`](../../crates/crime-defs/PIN) pins; the DDK's `winddi.h`.

@@ -1,0 +1,91 @@
+name = "o2-gl-scene"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage with no RAM disk, as o2-gdi-scene-32 (crime.sys sets GBE to 1280 x 1024 at 32 bits, our display driver crime.dll draws), with our OpenGL installable client driver, crimegl.dll, beside glscene.exe on D:. glscene.exe registers the ICD (OpenGLDrivers\\crime = crimegl), makes a window at (100, 100) with a device pixel format, draws a lit, depth-tested, textured scene (gl-core's `scene`) through opengl32, finishes, swaps, and reads the frame back. It draws the scene twice: first with the ICD sending the whole frame as pixels (the CPU path, the baseline, pushed by the engine's transfer from the mirror), then with the ICD sending a span stream that crime.dll draws with engine fills and host-pixel pushes; each pass's register stores are counted from a reset. `gl renderer=` must be the ICD's string (Microsoft's software GL says "GDI Generic"), the hash of the read-back frame must equal the one gl-core's host test computes for the same scene, and the 256 by 192 window on the screen, which the span pass drew last, must hash to the value the host frame gives at 32 bits. The O2 pass is not required to store fewer registers than the pixel pass: one engine transfer moves the whole window, so the counts are recorded and not compared."""
+run = "tools/bootcheck/boot o2-gl-scene"
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the display driver offers a device format, and a context on it was made current
+[[marker]]
+re = 'gl formats count=\d+ device=[1-9]'
+
+[[marker]]
+re = 'gl context set_format=1 created=1 current=1'
+
+# opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
+[[marker]]
+re = 'gl renderer=Origami CRIME spans \(crimegl\)'
+
+# the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
+[[marker]]
+re = 'gl abi p0=40000000 p5=402aaaab p10=bf9c71c7 p14=c08e38e4 m0=3f6ed9ec m5=3f6ed9ec m12=bf19999a m14=c0c00000'
+
+[[marker]]
+re = 'gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 pow=40580000'
+
+# the frame as the ICD held it: the hash gl-core's host test gives for the same scene, and no GL error
+[[marker]]
+re = 'gl frame hash=0?c1d1247616676e7 error=0'
+
+# the register stores of each pass are printed; `fewer` is not required here
+[[marker]]
+re = 'gl frames cpu_stores=\d+ hw_stores=\d+ fewer=[01]'
+
+[[marker]]
+re = 'gl time t0=\d+ t1=\d+ t2=\d+ t3=\d+ p0=\d+ p1=\d+ p2=\d+ p3=\d+ present_faster=[01] total_faster=[01]'
+
+# the ICD's counters over both passes: 16 triangles and 21,741 fragments each, one frame uploaded in 192 rows (the CPU pass)
+[[marker]]
+re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124'
+
+# the second pass went as a span stream: one frame drawn by it
+[[marker]]
+re = 'gl span streams=\d+ drawn=1 fills=\d+ runs=\d+ run_pixels=\d+'
+
+# the display driver took both frames: its surface is the window's size and each swap put one on the screen
+[[marker]]
+re = 'gl display bus_writes=\d+ commands=\d+ rows=192 presents=2 surface=49152 ops=\d+'
+
+[[marker]]
+re = 'gl geometry cx=1280 cy=1024'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the white bar glscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the scene's window on the screen, drawn last by the span stream: gl-core's host frame as RGB, top row first
+[[screen]]
+shot = "scene"
+crop = [100, 100, 256, 192]
+sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"

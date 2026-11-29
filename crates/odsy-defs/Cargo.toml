@@ -1,0 +1,5 @@
+[package]
+name = "odsy-defs"
+version = "0.0.0"
+edition = "2021"
+description = "Register definitions of the Odyssey (VPro) graphics subsystem, generated from the odsy reverse-engineering repository at a pinned commit"

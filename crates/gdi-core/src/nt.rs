@@ -11,10 +11,13 @@ use core::ptr::{null_mut, read_volatile};
 
 pub use nt_bindings::winddi as d;
 
-use crate::glesc::{self, Format, Storage};
+use crate::glesc::{self, Format, PixelFormat, Storage};
 use crate::glstream;
-use crate::{Chip, Glyph, Mirror, Platform, Point, Pointer, Rect};
+use crate::stopblock::{self, StopBlock};
+use crate::{Chip, Glyph, Mirror, Owner, Platform, Point, Pointer, Rect};
 
+/// The one OpenGL context there is until the kernel half has a context table.
+const GL_CONTEXT: u32 = 1;
 const TAG: u32 = 0x6764_6943;
 /// Private escapes, outside the OpenGL range 0x1100..0x11ff: the counters, resetting them, and a line of text for the
 /// serial line ([`crate::IOCTL_SAY`]).
@@ -40,8 +43,21 @@ pub trait Driver {
     /// # Safety
     /// `hdriver` is the miniport's handle from `DrvEnablePDEV`.
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip>;
-    /// Whether the DLL carries the OpenGL side: one pixel format, `OPENGL_GETINFO` (answering `NAME`) and `OPENGL_CMD`.
+    /// Runs in `DrvEnablePDEV` before the mode queries, for a head whose mode list exists only after a firmware load.
+    /// False fails the enable.
+    ///
+    /// # Safety
+    /// `hdriver` is the miniport's handle from `DrvEnablePDEV`.
+    unsafe fn prepare(hdriver: d::HANDLE) -> bool {
+        let _ = hdriver;
+        true
+    }
+    /// Whether the DLL carries the OpenGL side: the pixel formats, `OPENGL_GETINFO` (answering `NAME`) and `OPENGL_CMD`.
     const GL: bool = false;
+    /// The head's pixel formats, in the order `DrvDescribePixelFormat` numbers them from 1.
+    fn pixel_formats() -> &'static [PixelFormat] {
+        glesc::CPU_ONLY
+    }
     /// The counters `ESC_STATS` returns after the platform's own.
     fn extra(chip: &Self::Chip, out: &mut [u32]) {
         let _ = (chip, out);
@@ -66,6 +82,8 @@ pub struct Pdev<D: Driver> {
     mirror: d::HSURF,
     pso_mirror: *mut d::SURFOBJ,
     up: bool,
+    /// The miniport's STOP block, null when it keeps none.
+    stop: *mut StopBlock,
     gl: glesc::Surface,
     gl_px: *mut u32,
     gl_n: usize,
@@ -333,6 +351,15 @@ unsafe fn set_mode<D: Driver>(p: &Pdev<D>) -> bool {
 
 // ---- the DDI entry points; `gdi_driver!` exports them for one head
 
+/// The miniport's STOP block, if it answers the private request and the block is of this layout.
+unsafe fn stop_block(h: d::HANDLE) -> *mut StopBlock {
+    let mut r = stopblock::Reply::default();
+    if !ioctl(h, stopblock::IOCTL_STOP_BLOCK, null_mut(), 0, &mut r as *mut _ as *mut c_void, size_of::<stopblock::Reply>() as u32) {
+        return null_mut();
+    }
+    StopBlock::at(r).unwrap_or(null_mut())
+}
+
 pub unsafe fn enable_pdev<D: Driver>(
     dm: *mut d::DEVMODEW, cjgi: u32, pgi: *mut u32, cjdi: u32, pdi: *mut d::DEVINFO, hdev: d::HDEV, hdriver: d::HANDLE,
 ) -> d::DHPDEV {
@@ -342,6 +369,11 @@ pub unsafe fn enable_pdev<D: Driver>(
     }
     (*p).hdriver = hdriver;
     (*p).hdev = hdev;
+    if !D::prepare(hdriver) {
+        d::EngFreeMem(p as *mut c_void);
+        return null_mut();
+    }
+    (*p).stop = stop_block(hdriver);
     let mut gi: d::GDIINFO = core::mem::zeroed();
     let mut di: d::DEVINFO = core::mem::zeroed();
     if !init_pdev(&mut *p, dm, &mut gi, &mut di) || !init_palette(&mut *p, &mut di) {
@@ -398,6 +430,7 @@ pub unsafe fn enable_surface<D: Driver>(dhpdev: d::DHPDEV) -> d::HSURF {
     core::ptr::write_bytes(ms.pvBits as *mut u8, 0, ms.cjBits as usize);
     let mirror = Mirror::new(ms.pvScan0 as *const u8, ms.lDelta as isize, p.cx as i32, p.cy as i32, p.bpp / 8);
     p.plat = MaybeUninit::new(Platform::new(chip, mirror));
+    p.plat.assume_init_mut().attach_stop(p.stop);
     p.up = true;
     let hooks = d::HOOK_BITBLT | d::HOOK_COPYBITS | d::HOOK_TEXTOUT | d::HOOK_STROKEPATH | d::HOOK_FILLPATH | d::HOOK_PAINT;
     let hsurf = d::EngCreateDeviceSurface(p as *mut Pdev<D> as d::DHSURF, sizl, fmt);
@@ -437,6 +470,9 @@ pub unsafe fn disable_surface<D: Driver>(dhpdev: d::DHPDEV) {
 pub unsafe fn assert_mode<D: Driver>(dhpdev: d::DHPDEV, enable: i32) -> i32 {
     let p = &mut *(dhpdev as *mut Pdev<D>);
     if enable == 0 {
+        if p.up {
+            p.plat.assume_init_mut().fence();
+        }
         return ioctl(p.hdriver, d::K_IOCTL_VIDEO_RESET_DEVICE, null_mut(), 0, null_mut(), 0) as i32;
     }
     let ok = set_mode(p) && (p.bpp != 8 || load_clut(p));
@@ -529,6 +565,9 @@ pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: 
         return (cjin != 0 && !pin.is_null() && ioctl((*p).hdriver, crate::IOCTL_SAY, pin, cjin, null_mut(), 0)) as u32;
     }
     let plat = (*p).plat.assume_init_mut();
+    if esc == ESC_STATS {
+        plat.fence();
+    }
     let (writes, reads) = plat.chip.bus();
     let s = plat.stats;
     match esc {
@@ -625,6 +664,7 @@ unsafe fn stream<D: Driver>(p: &mut Pdev<D>, body: &[u8]) -> bool {
     let win = Rect::new(p.gl.x, p.gl.y, p.gl.x + p.gl.w as i32, p.gl.y + p.gl.h as i32);
     let (fmt, lut): (Format, Option<&[u8; 256]>) = screen_format!(p);
     let plat = p.plat.assume_init_mut();
+    plat.set_owner(Owner::Context(GL_CONTEXT));
     match glstream::run(plat, win, &glstream::Target { fmt: &fmt, lut }, body) {
         Ok(n) => {
             p.gl.ops += n;
@@ -641,17 +681,15 @@ pub unsafe fn describe_pixel_format<D: Driver>(_dhpdev: d::DHPDEV, index: i32, c
     if !D::GL {
         return 0;
     }
-    if index >= 1 && !out.is_null() && (index > 1 || !glesc::describe(core::slice::from_raw_parts_mut(out as *mut u8, cj as usize))) {
-        return 0;
-    }
-    1
+    let out = (!out.is_null()).then(|| core::slice::from_raw_parts_mut(out as *mut u8, cj as usize));
+    glesc::describe_index(D::pixel_formats(), index, out)
 }
 
 unsafe extern "C" fn wnd_changed(_pwo: *mut d::WNDOBJ, _fl: u32) {}
 
 /// `win32k` looks the window's WNDOBJ up on every swap and fails the swap when the driver made none here.
 pub unsafe fn set_pixel_format<D: Driver>(pso: *mut d::SURFOBJ, index: i32, hwnd: *mut c_void) -> i32 {
-    if !D::GL || index != 1 {
+    if !D::GL || index < 1 || index as usize > D::pixel_formats().len() {
         return 0;
     }
     let pwo = d::EngCreateWnd(pso, hwnd as d::HWND, Some(wnd_changed), 0, index);
@@ -675,6 +713,7 @@ pub unsafe fn swap_buffers<D: Driver>(pso: *mut d::SURFOBJ, _pwo: *mut c_void) -
         return 0;
     }
     refresh_lut(p);
+    p.plat.assume_init_mut().set_owner(Owner::Desktop);
     let Some(r) = Rect::new(p.gl.x, p.gl.y, p.gl.x + p.gl.w as i32, p.gl.y + p.gl.h as i32).intersect(&p.plat.assume_init_ref().screen()) else { return 1 };
     let (fmt, lut): (Format, Option<&[u8; 256]>) = screen_format!(p);
     let plat = p.plat.assume_init_mut();
@@ -700,6 +739,13 @@ unsafe fn dev_of<D: Driver>(a: *mut d::SURFOBJ, b: *mut d::SURFOBJ) -> Option<*m
         }
     }
     None
+}
+
+/// [`dev_of`] for a hook that draws: the board is the desktop's from here, whatever an OpenGL context had it for.
+unsafe fn desk_of<D: Driver>(a: *mut d::SURFOBJ, b: *mut d::SURFOBJ) -> Option<*mut Pdev<D>> {
+    let p = dev_of::<D>(a, b)?;
+    (*p).plat.assume_init_mut().set_owner(Owner::Desktop);
+    Some(p)
 }
 
 /// The device surface stands for the mirror in every `Eng*` argument.
@@ -772,7 +818,7 @@ pub unsafe fn bit_blt<D: Driver>(
     pt: *mut d::SURFOBJ, ps: *mut d::SURFOBJ, pm: *mut d::SURFOBJ, pco: *mut d::CLIPOBJ, pxlo: *mut d::XLATEOBJ,
     prt: *mut d::RECTL, pps: *mut d::POINTL, ppm: *mut d::POINTL, pbo: *mut d::BRUSHOBJ, ppb: *mut d::POINTL, rop4: u32,
 ) -> i32 {
-    let Some(p) = dev_of::<D>(pt, ps) else { return 0 };
+    let Some(p) = desk_of::<D>(pt, ps) else { return 0 };
     let ok = d::EngBitBlt(sub(p, pt), sub(p, ps), pm, pco, pxlo, prt, pps, ppm, pbo, ppb, rop4);
     if ok == 0 || !is_device(pt) {
         return ok;
@@ -801,7 +847,7 @@ unsafe fn screen_copy<C: Chip>(plat: &mut Platform<C>, pco: *mut d::CLIPOBJ, trg
 pub unsafe fn copy_bits<D: Driver>(
     pd: *mut d::SURFOBJ, ps: *mut d::SURFOBJ, pco: *mut d::CLIPOBJ, pxlo: *mut d::XLATEOBJ, prd: *mut d::RECTL, pps: *mut d::POINTL,
 ) -> i32 {
-    let Some(p) = dev_of::<D>(pd, ps) else { return 0 };
+    let Some(p) = desk_of::<D>(pd, ps) else { return 0 };
     let ok = d::EngCopyBits(sub(p, pd), sub(p, ps), pco, pxlo, prd, pps);
     if ok == 0 || !is_device(pd) {
         return ok;
@@ -865,7 +911,7 @@ pub unsafe fn text_out<D: Driver>(
     pso: *mut d::SURFOBJ, pstro: *mut d::STROBJ, pfo: *mut d::FONTOBJ, pco: *mut d::CLIPOBJ, pextra: *mut d::RECTL,
     popaque: *mut d::RECTL, pfore: *mut d::BRUSHOBJ, pback: *mut d::BRUSHOBJ, porg: *mut d::POINTL, mix: u32,
 ) -> i32 {
-    let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
+    let Some(p) = desk_of::<D>(pso, null_mut()) else { return 0 };
     let ok = d::EngTextOut(sub(p, pso), pstro, pfo, pco, pextra, popaque, pfore, pback, porg, mix);
     if ok == 0 {
         return ok;
@@ -907,7 +953,7 @@ pub unsafe fn stroke_path<D: Driver>(
     pso: *mut d::SURFOBJ, ppo: *mut d::PATHOBJ, pco: *mut d::CLIPOBJ, pxo: *mut d::XFORMOBJ, pbo: *mut d::BRUSHOBJ,
     pbrush: *mut d::POINTL, pla: *mut d::LINEATTRS, mix: u32,
 ) -> i32 {
-    let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
+    let Some(p) = desk_of::<D>(pso, null_mut()) else { return 0 };
     let ok = d::EngStrokePath(sub(p, pso), ppo, pco, pxo, pbo, pbrush, pla, mix);
     if ok != 0 {
         // a geometric pen reaches as far as its width and joins say: the clip bounds are the cap
@@ -921,7 +967,7 @@ pub unsafe fn stroke_path<D: Driver>(
 pub unsafe fn fill_path<D: Driver>(
     pso: *mut d::SURFOBJ, ppo: *mut d::PATHOBJ, pco: *mut d::CLIPOBJ, pbo: *mut d::BRUSHOBJ, pbrush: *mut d::POINTL, mix: u32, fl: u32,
 ) -> i32 {
-    let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
+    let Some(p) = desk_of::<D>(pso, null_mut()) else { return 0 };
     let ok = d::EngFillPath(sub(p, pso), ppo, pco, pbo, pbrush, mix, fl);
     if ok != 0 {
         touched_clip(p, pco, path_rect(ppo, 1));
@@ -931,7 +977,7 @@ pub unsafe fn fill_path<D: Driver>(
 }
 
 pub unsafe fn paint<D: Driver>(pso: *mut d::SURFOBJ, pco: *mut d::CLIPOBJ, pbo: *mut d::BRUSHOBJ, pbrush: *mut d::POINTL, mix: u32) -> i32 {
-    let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
+    let Some(p) = desk_of::<D>(pso, null_mut()) else { return 0 };
     let ok = d::EngPaint(sub(p, pso), pco, pbo, pbrush, mix);
     if ok != 0 {
         let plat = (*p).plat.assume_init_mut();

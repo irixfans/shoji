@@ -1,42 +1,12 @@
-//! Texture objects, uploads, sampling, and the pixel transfer that goes with them.
+//! Texture objects, uploads and the pixel transfer that goes with them; sampling is the CPU rasteriser's (`raster`).
 use alloc::vec::Vec;
 
 use crate::consts::*;
 use crate::gl::{Gl, MAX_TEX};
-use crate::math::{abs, floor};
-
-/// `i / 255` and `i * (1/255)` for every byte `i`: the same single-precision results the colour conversions give, without the
-/// divide or the multiply per channel.
-pub(crate) const BYTE_DIV: [f32; 256] = byte_table(false);
-pub(crate) const BYTE_K: [f32; 256] = byte_table(true);
-
-const fn byte_table(times_recip: bool) -> [f32; 256] {
-    let (mut t, mut i) = ([0.0f32; 256], 0);
-    while i < 256 {
-        t[i] = if times_recip { i as f32 * (1.0 / 255.0) } else { i as f32 / 255.0 };
-        i += 1;
-    }
-    t
-}
-
-/// `floor(x)` as an integer, as `floor(x) as i32` gives it for every `x`.
-#[inline(always)]
-pub(crate) fn floor_i(x: f32) -> i32 {
-    if abs(x) < 8_388_608.0 {
-        // SAFETY: |x| is below 2^23, so the truncation fits an i32
-        let t = unsafe { x.to_int_unchecked::<i32>() };
-        if (t as f32) > x {
-            t - 1
-        } else {
-            t
-        }
-    } else {
-        x as i32
-    }
-}
+use crate::raster::{dirty, Plane, Raster};
 
 #[derive(Clone)]
-pub(crate) struct Texture {
+pub struct Texture {
     pub used: bool,
     pub w: u32,
     pub h: u32,
@@ -52,9 +22,12 @@ pub(crate) struct Texture {
     pub wrap_t: u32,
 }
 
+/// What a primitive that is not textured is handed in place of a texture.
+pub(crate) static NO_TEXTURE: Texture = Texture { used: false, w: 0, h: 0, fw: 0.0, fh: 0.0, wlog: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT };
+
 impl Default for Texture {
     fn default() -> Self {
-        Texture { used: false, w: 0, h: 0, fw: 0.0, fh: 0.0, wlog: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT }
+        NO_TEXTURE.clone()
     }
 }
 
@@ -85,59 +58,7 @@ fn row_bytes(w: u32, comps: usize, align: u32) -> usize {
     n.div_ceil(a) * a
 }
 
-impl Texture {
-    /// The texel at (x, y) after wrapping; the sizes are powers of two, so repeat is a mask.
-    #[inline(always)]
-    fn texel(&self, x: i32, y: i32) -> u32 {
-        let (mx, my) = (self.w as i32 - 1, self.h as i32 - 1);
-        let xi = if self.wrap_s == REPEAT { x & mx } else { x.max(0).min(mx) };
-        let yi = if self.wrap_t == REPEAT { y & my } else { y.max(0).min(my) };
-        // SAFETY: both indices are in range by the masks and clamps, and `px` holds `w * h` texels
-        unsafe { *self.px.get_unchecked(((yi as usize) << self.wlog) | xi as usize) }
-    }
-
-    /// The texture colour at (s, t), each channel 0 to 1. Minification and magnification differ only in the filter.
-    #[inline(always)]
-    pub fn sample(&self, s: f32, t: f32, minify: bool) -> [f32; 4] {
-        let filter = if minify { self.min } else { self.mag };
-        let (u, v) = (s * self.fw, t * self.fh);
-        if filter == NEAREST || filter == 0x2700 || filter == 0x2702 {
-            let p = self.texel(floor_i(u), floor_i(v));
-            return [BYTE_K[(p & 255) as usize], BYTE_K[(p >> 8 & 255) as usize], BYTE_K[(p >> 16 & 255) as usize], BYTE_K[(p >> 24) as usize]];
-        }
-        self.bilinear(u - 0.5, v - 0.5)
-    }
-
-    /// The four texels around (u, v), in texel units with the half-texel shift applied, blended by the fractions.
-    #[inline(never)]
-    fn bilinear(&self, u: f32, v: f32) -> [f32; 4] {
-        let k = 1.0 / 255.0;
-        let (x0, y0, fx, fy);
-        if abs(u) < 8_388_608.0 && abs(v) < 8_388_608.0 {
-            (x0, y0) = (floor_i(u), floor_i(v));
-            (fx, fy) = (u - x0 as f32, v - y0 as f32);
-        } else {
-            let (xf, yf) = (floor(u), floor(v));
-            (x0, y0, fx, fy) = (xf as i32, yf as i32, u - xf, v - yf);
-        }
-        // wrap each coordinate once; the four texels are the pairs of them
-        let (mx, my) = (self.w as i32 - 1, self.h as i32 - 1);
-        let wrap = |i: i32, m: i32, mode: u32| if mode == REPEAT { i & m } else { i.max(0).min(m) };
-        let (xa, xb) = (wrap(x0, mx, self.wrap_s) as usize, wrap(x0.wrapping_add(1), mx, self.wrap_s) as usize);
-        let (ya, yb) = ((wrap(y0, my, self.wrap_t) as usize) << self.wlog, (wrap(y0.wrapping_add(1), my, self.wrap_t) as usize) << self.wlog);
-        // SAFETY: the wrapped indices are inside the texture, which holds `w * h` texels
-        let (pa, pb, pc, pd) = unsafe { (*self.px.get_unchecked(ya | xa), *self.px.get_unchecked(ya | xb), *self.px.get_unchecked(yb | xa), *self.px.get_unchecked(yb | xb)) };
-        let ch = |sh: u32| {
-            let (a, b, c, d) = ((pa >> sh & 255) as f32, (pb >> sh & 255) as f32, (pc >> sh & 255) as f32, (pd >> sh & 255) as f32);
-            let top = a + (b - a) * fx;
-            let bot = c + (d - c) * fx;
-            (top + (bot - top) * fy) * k
-        };
-        [ch(0), ch(8), ch(16), ch(24)]
-    }
-}
-
-impl Gl {
+impl<R: Raster> Gl<R> {
     pub fn gen_textures(&mut self, n: i32) -> Vec<u32> {
         if n < 0 {
             self.err(INVALID_VALUE);
@@ -263,7 +184,10 @@ impl Gl {
 
     pub fn tex_env(&mut self, target: u32, pname: u32, v: u32) {
         match (target, pname, v) {
-            (TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE | DECAL | REPLACE) => self.tex_env_mode = v,
+            (TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE | DECAL | REPLACE) => {
+                self.rs.tex_env = v;
+                self.dirty |= dirty::TEXENV;
+            }
             // blend needs the environment colour, which is not kept
             _ => self.err(INVALID_ENUM),
         }
@@ -293,11 +217,11 @@ impl Gl {
         if out.len() < stride * h as usize {
             return self.err(INVALID_VALUE);
         }
+        let mut row = alloc::vec![0u32; w as usize];
         for j in 0..h {
-            for i in 0..w {
-                let (sx, sy) = (x + i, y + j);
-                let p = if sx >= 0 && sy >= 0 && (sx as u32) < self.w && (sy as u32) < self.h { self.color[(sy as u32 * self.w + sx as u32) as usize] } else { 0 };
-                let o = j as usize * stride + i as usize * n;
+            self.raster.read(Plane::Color, [x, y + j, w, 1], &mut row);
+            for (i, &p) in row.iter().enumerate() {
+                let o = j as usize * stride + i * n;
                 out[o] = p as u8;
                 out[o + 1] = (p >> 8) as u8;
                 out[o + 2] = (p >> 16) as u8;

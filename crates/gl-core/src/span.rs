@@ -1,6 +1,8 @@
-//! The span stream: the CPU rasteriser's finished pixels as the rectangles and pixel runs a board draws, for a head whose
-//! board can draw into the screen but cannot be read back (Newport). Transform, lighting, depth and texturing stay on the
-//! CPU, as they did on the board's own OpenGL; the board only paints what the CPU decided.
+//! The span raster back end: the CPU rasteriser's finished pixels as the rectangles and pixel runs a board draws, for a head
+//! whose board can draw into the screen but cannot be read back (Newport). It is the CPU back end with a [`SpanStream`] as
+//! its sink: primitives arrive as window-space triangles, lines and points, and what leaves is the stream. Transform,
+//! lighting, depth and texturing stay on the CPU, as they did on the board's own OpenGL; the board only paints what the
+//! CPU decided.
 //!
 //! A fragment only widens its row's dirty extent; the pixels are read from the colour buffer when the stream is flushed, so
 //! a pixel drawn over is sent once, in its final colour, and recording is a min and a max per fragment.
@@ -10,6 +12,9 @@
 //! A pixel is the colour buffer's word (red in the low byte). The display driver clips every op to the window, so a bad
 //! stream cannot draw elsewhere.
 use alloc::vec::Vec;
+
+use crate::gl::Gl;
+use crate::raster::{CpuRaster, Raster, Sink};
 
 pub const FILL: u32 = 1;
 pub const RUN: u32 = 2;
@@ -34,6 +39,89 @@ struct Rect {
     y0: i32,
     y1: i32,
     rgba: u32,
+}
+
+/// The CPU back end recording its writes as a span stream, once [`Gl::hw_enable`] turned that on.
+pub type SpanRaster = CpuRaster<Option<SpanStream>>;
+
+impl SpanRaster {
+    pub fn spans(w: u32, h: u32) -> Self {
+        CpuRaster::with_sink(w, h, None)
+    }
+}
+
+impl Gl<SpanRaster> {
+    pub fn new_spans(w: u32, h: u32, vendor: &'static str, renderer: &'static str) -> Self {
+        Gl::with_raster(w, h, vendor, renderer, SpanRaster::spans(w, h))
+    }
+
+    /// Starts or stops recording the colour buffer's writes as a [`SpanStream`]. Turning it on drops nothing
+    /// the screen already shows: the next frame's clear repaints the window.
+    pub fn hw_enable(&mut self, on: bool) {
+        let sink = &mut self.raster.sink;
+        match (on, sink.is_some()) {
+            (true, false) => *sink = Some(SpanStream::new(self.h)),
+            (false, true) => *sink = None,
+            _ => {}
+        }
+    }
+
+    pub fn hw_enabled(&self) -> bool {
+        self.raster.sink.is_some()
+    }
+
+    /// Words waiting in the stream, not counting a row or rectangle still being collected.
+    pub fn hw_pending(&self) -> usize {
+        self.raster.sink.as_ref().map_or(0, |s| s.len())
+    }
+
+    /// Closes what is being collected; the next [`Gl::hw_take`] returns all of it.
+    pub fn hw_flush(&mut self) {
+        self.raster.flush();
+    }
+
+    /// The first ops of the stream that fit in `max` words, removed from it.
+    pub fn hw_take(&mut self, max: usize) -> Vec<u32> {
+        self.raster.sink.as_mut().map_or_else(Vec::new, |s| s.take(max))
+    }
+
+    pub fn hw_stats(&self) -> StreamStats {
+        self.raster.sink.as_ref().map(|s| s.stats).unwrap_or_default()
+    }
+}
+
+impl Sink for Option<SpanStream> {
+    #[inline]
+    fn pixel(&mut self, x: i32, y: i32) {
+        if let Some(s) = self {
+            s.pixel(x, y);
+        }
+    }
+
+    #[inline]
+    fn row(&mut self, x0: i32, x1: i32, y: i32) {
+        if let Some(s) = self {
+            s.row(x0, x1, y);
+        }
+    }
+
+    fn cleared(&mut self, [x, y, w, h]: [i32; 4], rgba: u32) {
+        if let Some(s) = self {
+            s.fill(x, y, x + w, y + h, rgba);
+        }
+    }
+
+    fn flush(&mut self, color: &[u32], w: usize) {
+        if let Some(s) = self {
+            s.flush(color, w);
+        }
+    }
+
+    fn resize(&mut self, h: u32) {
+        if let Some(s) = self {
+            s.set_height(h);
+        }
+    }
 }
 
 pub struct SpanStream {

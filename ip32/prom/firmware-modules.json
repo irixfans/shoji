@@ -7065,7 +7065,7 @@
   {
    "id": "ip32-alt-copy",
    "title": "Second copy of the platform file (IP32.c)",
-   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it and nothing refers to its flash table; its strings carry IP32.c where the live copy says IP32k.c. Rebuilt, but not in the image: the `fixture` build keeps the routines and tests/record/ip32_alt_copy_compare.py checks them against SGI's under Unicorn. No boot trace covers it.",
+   "role": "An older copy of the root, CPU, FPU, cache and memory builders, the reset and power-off routines, the memory-descriptor creator and the version-segment finder. No call reaches it and nothing refers to its flash table; its strings carry IP32.c where the live copy says IP32k.c. Rebuilt, but not in the image: the `fixture` build keeps the routines and tests/record/ip32_alt_copy_compare.py checks them against SGI's under Unicorn, and tests/record/ip32_alt_copy_qemu.py is written to call them on QEMU's o2 beside SGI's (not yet run). No boot trace covers it.",
    "ranges": [
     [
      "0x81022c40",
@@ -7312,7 +7312,8 @@
    "spec": "specs/spec-fw-ip32-alt-copy.md",
    "in_image": false,
    "verified": "unicorn",
-   "compare": "firmware/tests/record/ip32_alt_copy_compare.py"
+   "compare": "firmware/tests/record/ip32_alt_copy_compare.py",
+   "compare_qemu": "firmware/tests/record/ip32_alt_copy_qemu.py"
   },
   {
    "id": "timeout-timer",

@@ -307,6 +307,10 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         }
     }
 
+    fn merge_rows(&self) -> bool {
+        self.engine_push()
+    }
+
     fn fill(&mut self, r: Rect, color: u32) -> bool {
         if !self.accel.fill {
             return false;
@@ -582,5 +586,315 @@ mod tests {
         assert!(g.copy(Point { x: 0, y: 0 }, Rect::new(100, 100, 164, 164)));
         assert_eq!(written(&g, re::bufmode_src::OFFSET), [buf_mode(Depth::Bits8) as u64]);
         assert_eq!(written(&g, re::xfer_src_xstep::OFFSET), [1 << 32 | 1]);
+    }
+
+    /// The OpenGL span stream on this head: `glstream::run` through a platform whose chip is [`Gdi`], with one ordered
+    /// timeline for register stores, status reads, tile stores and mirror write-backs.
+    mod stream {
+        use super::*;
+        use core::cell::RefCell;
+        use gdi_core::glesc::{cube_lut, wire, Format};
+        use gdi_core::glstream::{run, Target};
+        use gdi_core::Platform;
+        use std::format;
+        use std::rc::Rc;
+
+        #[derive(Debug, Clone, PartialEq)]
+        enum Ev {
+            Reg(u64, u64),
+            Status,
+            Store,
+            Writeback(usize, usize),
+        }
+        type Log = Rc<RefCell<Vec<Ev>>>;
+
+        struct Bus(Rule, Log);
+
+        impl Io for Bus {
+            fn io_read(&mut self, _pa: u64, bytes: u8) -> u64 {
+                assert_eq!(bytes, 4);
+                self.1.borrow_mut().push(Ev::Status);
+                let idle = 1u32 << 28;
+                match self.0 {
+                    Rule::Reversed => idle.swap_bytes() as u64,
+                    Rule::PassThrough => idle as u64,
+                }
+            }
+            fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+                let (off, v) = match (self.0, bytes) {
+                    (Rule::Reversed, 4) => (pa - RE_BASE, (v as u32).swap_bytes() as u64),
+                    (Rule::PassThrough, 4) => ((pa - RE_BASE) ^ 4, v),
+                    (Rule::Reversed, 8) => (pa - RE_BASE, v.swap_bytes()),
+                    (Rule::PassThrough, 8) => (pa - RE_BASE, v),
+                    _ => panic!("width {bytes}"),
+                };
+                self.1.borrow_mut().push(Ev::Reg(off, v));
+            }
+            fn sync(&mut self) {}
+        }
+
+        struct Ram(Vec<u8>, Log);
+
+        impl TileMem for Ram {
+            fn store(&mut self, off: usize, bytes: usize, v: u64) {
+                self.0[off..off + bytes].copy_from_slice(&v.to_le_bytes()[..bytes]);
+                self.1.borrow_mut().push(Ev::Store);
+            }
+            fn writeback(&mut self, off: usize, len: usize) {
+                self.1.borrow_mut().push(Ev::Writeback(off, len));
+            }
+        }
+
+        const W: usize = 1024;
+        const H: usize = 768;
+        const WIN: Rect = Rect { left: 0, top: 0, right: W as i32, bottom: H as i32 };
+
+        struct Rig {
+            plat: Platform<Gdi<Bus, Ram>>,
+            log: Log,
+            pix: Vec<u8>,
+            bpp: usize,
+        }
+
+        /// A 1024 by 768 screen at `bits` per pixel with every acceleration on, the mirror in the chip's own memory.
+        fn rig(rule: Rule, bits: usize) -> Rig {
+            let (mode, bpp) = match bits {
+                8 => (2 * 3, 1),
+                16 => (2 * 3 + 1, 2),
+                _ => (2 * 3 + 2, 4),
+            };
+            let m = gbe::mode::mode(mode);
+            let log = Log::default();
+            let pool = Ram(vec![0; m.tile_count() as usize * TILE_BYTES as usize], log.clone());
+            let mut pix = vec![0u8; W * H * bpp];
+            let mem = MirrorMem { va: pix.as_mut_ptr(), phys: 0x0100_0000 };
+            let g = Gdi::new(Bus(rule, log.clone()), pool, rule, m, Accel::ALL).with_mirror(mem);
+            let mirror = unsafe { Mirror::new(pix.as_ptr(), (W * bpp) as isize, W as i32, H as i32, bpp as u32) };
+            log.borrow_mut().clear();
+            Rig { plat: Platform::new(g, mirror), log, pix, bpp }
+        }
+
+        impl Rig {
+            fn stream(&mut self, win: Rect, bits: usize, ops: &[u32]) -> Result<u32, gdi_core::glstream::Bad> {
+                let mut pal = [[0u8; 3]; 256];
+                pal[9] = [255, 0, 0];
+                pal[200] = [0, 0, 255];
+                let lut = cube_lut(&pal);
+                let fmt = match bits {
+                    8 => Format::Palette(&pal),
+                    16 => Format::Masks { r: 0x7c00, g: 0x03e0, b: 0x1f, bytes: 2 },
+                    _ => Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 },
+                };
+                let bytes: Vec<u8> = ops.iter().flat_map(|w| w.to_le_bytes()).collect();
+                run(&mut self.plat, win, &Target { fmt: &fmt, lut: (bits == 8).then_some(&lut) }, &bytes)
+            }
+
+            fn mirror_px(&self, x: usize, y: usize) -> &[u8] {
+                &self.pix[(y * W + x) * self.bpp..][..self.bpp]
+            }
+
+            fn events(&self) -> Vec<Ev> {
+                self.log.borrow().clone()
+            }
+
+            /// What the display reads at (x, y) of the tile pool.
+            fn shown(&self, rule: Rule, x: usize, y: usize) -> Vec<u8> {
+                let (tile, at) = self.plat.chip.mode.locate(x as u32, y as u32);
+                let off = tile as usize * TILE_BYTES as usize + at as usize;
+                display(rule, &self.plat.chip.mem.0)[off..off + self.bpp].to_vec()
+            }
+        }
+
+        fn regs(ev: &[Ev], off: u64) -> Vec<u64> {
+            ev.iter().filter_map(|e| if let Ev::Reg(o, v) = e { (*o & !(GO as u64) == off).then_some(*v) } else { None }).collect()
+        }
+
+        fn go(off: u64) -> u64 {
+            off | GO as u64
+        }
+
+        fn at(ev: &[Ev], f: impl Fn(&Ev) -> bool) -> usize {
+            ev.iter().position(f).expect("event missing")
+        }
+
+        /// Pixel `i` of a test run: the surface word, and the bytes the mirror must hold for it.
+        fn pixel(bits: usize, i: usize) -> (u32, Vec<u8>) {
+            let (r, g, b) = ((i * 3) as u8, (i * 5) as u8, (i * 7) as u8);
+            let rgba = 0xff00_0000 | (b as u32) << 16 | (g as u32) << 8 | r as u32;
+            match bits {
+                // the palette holds a red and a blue; the cube maps them to entries 9 and 200
+                8 if i % 2 == 0 => (0xff00_00ff, vec![9]),
+                8 => (0xffff_0000, vec![200]),
+                16 => (rgba, (((r >> 3) as u16) << 10 | ((g >> 3) as u16) << 5 | (b >> 3) as u16).to_le_bytes().to_vec()),
+                _ => (rgba, vec![r, g, b, 0]),
+            }
+        }
+
+        fn run_op(x: usize, y: usize, bits: usize, n: usize) -> Vec<u32> {
+            let mut w = vec![wire::SPAN_RUN | (n as u32) << 8, x as u32 | (y as u32) << 16];
+            w.extend((0..n).map(|i| pixel(bits, i).0));
+            w
+        }
+
+        /// A 30 by 8 fill at (10, 20) of a window at (100, 50) draws once, with the engine's colour word, and the mirror
+        /// holds the pixel `mirror` everywhere in it and nowhere else.
+        fn fill_case(bits: usize, rule: Rule, rgba: u32, mirror: &[u8], word: u32) {
+            let ctx = format!("{bits} bits, {rule:?}");
+            let mut r = rig(rule, bits);
+            let win = Rect::new(100, 50, 200, 150);
+            assert_eq!(r.stream(win, bits, &[wire::SPAN_FILL, 10 | 20 << 16, 30 | 8 << 16, rgba]), Ok(1), "{ctx}");
+            let ev = r.events();
+            assert_eq!(regs(&ev, re::fg_color::OFFSET), [word as u64], "{ctx}");
+            assert_eq!(regs(&ev, re::vertex_x::OFFSET), [110 << 48 | 70 << 32 | 139 << 16 | 77], "{ctx}");
+            assert_eq!(ev.last(), Some(&Ev::Reg(go(re::vertex_x::OFFSET), 110 << 48 | 70 << 32 | 139 << 16 | 77)), "{ctx}: the pair commits last");
+            assert!(ev.iter().all(|e| matches!(e, Ev::Reg(..))), "{ctx}: no tile store, write-back or wait");
+            assert_eq!((r.plat.stats.hw_fills, r.plat.stats.pushes), (1, 0), "{ctx}");
+            for y in 68..80 {
+                for x in 108..142 {
+                    let inside = (110..140).contains(&x) && (70..78).contains(&y);
+                    let want = if inside { mirror.to_vec() } else { vec![0; mirror.len()] };
+                    assert_eq!(r.mirror_px(x, y), &want[..], "{ctx} at {x},{y}");
+                }
+            }
+            // the engine writes the word's pixel big-endian; a one-pixel run stores the same pixel by the CPU: both must show alike
+            let lane: Vec<u8> = match bits {
+                8 => vec![word as u8],
+                16 => ((word >> 16) as u16).to_be_bytes().to_vec(),
+                _ => word.to_be_bytes().to_vec(),
+            };
+            let mut p = rig(rule, bits);
+            assert_eq!(p.stream(win, bits, &[wire::SPAN_RUN | 1 << 8, 10 | 20 << 16, rgba]), Ok(1), "{ctx}");
+            assert_eq!(p.shown(rule, 110, 70), lane, "{ctx}: fill word and pushed pixel show alike");
+        }
+
+        #[test]
+        fn a_span_fill_at_8_bits_gives_the_engine_the_palette_index_in_every_byte() {
+            for rule in [Rule::Reversed, Rule::PassThrough] {
+                fill_case(8, rule, 0xff00_00ff, &[9], 0x0909_0909);
+                fill_case(8, rule, 0xffff_0000, &[200], 0xc8c8_c8c8);
+            }
+        }
+
+        #[test]
+        fn a_span_fill_at_16_bits_gives_the_engine_the_555_pixel_in_both_halves() {
+            for rule in [Rule::Reversed, Rule::PassThrough] {
+                // red 0x10, green 0x20, blue 0x30: 2 << 10 | 4 << 5 | 6, held little-endian in the mirror
+                fill_case(16, rule, 0xff30_2010, &[0x86, 0x08], 0x0886_0886);
+            }
+        }
+
+        #[test]
+        fn a_span_fill_at_32_bits_gives_the_engine_red_on_top_and_leaves_the_fourth_byte_clear() {
+            for rule in [Rule::Reversed, Rule::PassThrough] {
+                fill_case(32, rule, 0xff30_2010, &[0x10, 0x20, 0x30, 0], 0x1020_3000);
+            }
+        }
+
+        /// A run of `n` pixels at (10, 3) that the engine takes: the mirror is written back, then named by the transfer,
+        /// whose commit is the last store before the wait for the engine.
+        fn engine_run_case(bits: usize, n: usize) {
+            let mut r = rig(Rule::Reversed, bits);
+            assert_eq!(r.stream(WIN, bits, &run_op(10, 3, bits, n)), Ok(1), "{bits} bits");
+            for i in 0..n {
+                assert_eq!(r.mirror_px(10 + i, 3), &pixel(bits, i).1[..], "{bits} bits, pixel {i}");
+            }
+            let ev = r.events();
+            let (first, bytes) = ((3 * W + 10) * r.bpp, n * r.bpp);
+            let skew = (first % PAGE) as u64;
+            let wb = at(&ev, |e| *e == Ev::Writeback(first, bytes));
+            let table = at(&ev, |e| matches!(e, Ev::Reg(o, _) if *o == re::tlb_lin_a::OFFSET));
+            let commit = at(&ev, |e| *e == Ev::Reg(go(re::xfer_src_addr::OFFSET), skew));
+            let wait = at(&ev, |e| *e == Ev::Status);
+            assert!(wb < table && table < commit && commit < wait, "{bits} bits: write-back, table, commit, wait: {ev:?}");
+            assert!(!ev.contains(&Ev::Store), "{bits} bits: no tile store");
+            assert_eq!(regs(&ev, re::vertex_x::OFFSET), [10 << 48 | 3 << 32 | ((10 + n - 1) as u64) << 16 | 3], "{bits} bits");
+            assert_eq!((r.plat.stats.pushes, r.plat.stats.pushed_pixels), (1, n as u64), "{bits} bits");
+        }
+
+        #[test]
+        fn a_long_span_run_at_8_bits_is_a_transfer_from_the_mirror_after_its_write_back() {
+            engine_run_case(8, 600);
+        }
+
+        #[test]
+        fn a_long_span_run_at_32_bits_is_a_transfer_from_the_mirror_after_its_write_back() {
+            engine_run_case(32, 200);
+        }
+
+        /// A run of `n` pixels at (10, 3) the CPU stores: the display reads the mirror's pixels in its own byte order.
+        fn stored_run_case(rule: Rule, bits: usize, n: usize) {
+            let ctx = format!("{bits} bits, {rule:?}, {n} pixels");
+            let mut r = rig(rule, bits);
+            assert_eq!(r.stream(WIN, bits, &run_op(10, 3, bits, n)), Ok(1), "{ctx}");
+            let ev = r.events();
+            assert!(ev.contains(&Ev::Store), "{ctx}");
+            assert!(ev.iter().all(|e| *e == Ev::Store), "{ctx}: neither a write-back, a transfer nor a wait: {ev:?}");
+            for i in 0..n {
+                let mut want = pixel(bits, i).1;
+                if bits == 16 {
+                    want.reverse();
+                }
+                assert_eq!(r.shown(rule, 10 + i, 3), want, "{ctx}, pixel {i}");
+            }
+        }
+
+        #[test]
+        fn a_short_span_run_is_stored_by_the_cpu_at_8_16_and_32_bits() {
+            // 8 pixels of 8 bits and 100 of 32 are under the 512 bytes a transfer's set-up needs
+            for rule in [Rule::Reversed, Rule::PassThrough] {
+                stored_run_case(rule, 8, 40);
+                stored_run_case(rule, 16, 100);
+                stored_run_case(rule, 32, 100);
+            }
+        }
+
+        #[test]
+        fn a_long_span_run_is_stored_by_the_cpu_at_16_bits_and_under_the_pass_through_rule() {
+            stored_run_case(Rule::Reversed, 16, 300);
+            stored_run_case(Rule::PassThrough, 8, 600);
+            stored_run_case(Rule::PassThrough, 32, 200);
+        }
+
+        /// (transfers committed, register stores, status reads) so far.
+        fn cost(r: &Rig) -> (usize, u32, u32) {
+            let commits = r.events().iter().filter(|e| matches!(e, Ev::Reg(o, _) if *o == go(re::xfer_src_addr::OFFSET))).count();
+            let (w, rd) = r.plat.chip.bus();
+            (commits, w, rd)
+        }
+
+        /// What a stream of `rows` rows of `n` pixels at (20, 100) cost when each row was its own push, and what it costs now.
+        fn rows_cost(bits: usize, rows: usize, n: usize) -> ((usize, u32, u32), (usize, u32, u32)) {
+            let mut one = rig(Rule::Reversed, bits);
+            one.plat.chip.bus_reset();
+            for y in 100..100 + rows {
+                let p = &mut one.plat;
+                p.chip.push(&p.mirror, Rect::new(20, y as i32, (20 + n) as i32, y as i32 + 1));
+            }
+            let mut all = rig(Rule::Reversed, bits);
+            all.plat.chip.bus_reset();
+            let ops: Vec<u32> = (100..100 + rows).flat_map(|y| run_op(20, y, bits, n)).collect();
+            assert_eq!(all.stream(WIN, bits, &ops), Ok(rows as u32));
+            (cost(&one), cost(&all))
+        }
+
+        #[test]
+        fn rows_of_one_extent_at_32_bits_cost_one_transfer_instead_of_one_each() {
+            // each row is 512 bytes, the least the engine takes; 32 rows of 4096 bytes fill one window of the mirror
+            let (each, merged) = rows_cost(32, 32, 128);
+            assert_eq!((each, merged), ((32, 162, 32), (1, 22, 1)));
+        }
+
+        #[test]
+        fn rows_of_one_extent_at_8_bits_cost_one_transfer_instead_of_one_each() {
+            let (each, merged) = rows_cost(8, 32, 512);
+            assert_eq!((each, merged), ((32, 162, 32), (1, 10, 1)));
+        }
+
+        #[test]
+        fn short_rows_under_the_engines_minimum_go_by_the_engine_together() {
+            // 16 rows of 64 bytes are 128 doubleword stores by the CPU; together they are 1024 bytes
+            let (each, merged) = rows_cost(32, 16, 16);
+            assert_eq!((each, merged), ((0, 128, 0), (1, 14, 1)));
+        }
     }
 }

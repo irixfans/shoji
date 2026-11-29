@@ -134,6 +134,13 @@ pub struct Slots {
 }
 
 impl Slots {
+    /// PCI bus `bus` of a PIC board, `present` marking its occupied devices. No device is the IOC4: it is on bus 0 and an interrupt on a
+    /// PIC head never takes the IOC3 rule.
+    pub fn pic_bus(pics: &pic::Pics, bus: u8, present: u8) -> Option<Slots> {
+        let head = pics.head(bus)?;
+        Some(Slots { widget: head.widget, head: Some(head.head), present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
+    }
+
     /// A configuration dword of `device`, function 0.
     pub fn cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16) -> u32 {
         match self.head {
@@ -150,6 +157,8 @@ impl Slots {
     }
 }
 
+/// A device number no slot has.
+const NO_DEVICE: u8 = 0xff;
 const PAGE: u32 = 4096;
 const PCI_BUS: u32 = 5;
 const INTERNAL: u32 = 0;
@@ -183,6 +192,22 @@ pub const BIG_MAX: u32 = 16 << 20;
 pub struct SmallWindow {
     pub va: u32,
     pub small_window: u64,
+}
+
+impl SmallWindow {
+    /// The small window of the PIC that PCI bus `bus` is a head of, given the first PIC's: the second PIC's follows it in the wired
+    /// pair, one page on.
+    pub fn of_bus(self, pics: &pic::Pics, bus: u8) -> Option<SmallWindow> {
+        match (bus / pic::HEADS, pics.head(bus)?) {
+            (0, _) => Some(self),
+            (_, head) => Some(SmallWindow { va: self.va + wired::PAGE, small_window: pic::Head::new(head.widget, 0).base() }),
+        }
+    }
+}
+
+/// The physical pages of the HAL's wired pair on a PIC board: each PIC's 16 MiB widget window, first PIC first.
+pub fn wired_pages(pics: &pic::Pics) -> [Option<u64>; 2] {
+    [0, 1].map(|i| pics.widget(i).map(|w| pic::Head::new(w, 0).base()))
 }
 
 /// `HalTranslateBusAddress` for PCI bus 0 and the internal bus. A PCI port or memory address becomes a pointer into
@@ -966,5 +991,40 @@ mod tests {
         let a = translate(&mut r, &mut w, Some(small), None, 5, 0, 0x0a00_0040, SPACE_IO);
         assert_eq!(a, Some((0xc400_0000 + 0x80_0000 + 0x60_0000 + 0x40, 1)), "a 1 MiB window in the head's own 8 MiB");
         assert_eq!(r.regs[&(HEAD_BASE + 0x200 + 8 * 2)], 0x0a0, "Device(2): the I/O megabyte");
+    }
+    // ---- a board with two PICs ----
+
+    const TWO: pic::Pics = pic::Pics::new(15, Some(11));
+
+    #[test]
+    fn each_bus_of_a_two_pic_board_is_one_head_and_none_is_the_ioc4() {
+        let at = |bus| Slots::pic_bus(&TWO, bus, 0b0_0110).map(|s| (s.widget, s.head, s.ioc3_device));
+        assert_eq!([0, 1, 2, 3].map(at), [Some((15, Some(0), 0xff)), Some((15, Some(1), 0xff)), Some((11, Some(0), 0xff)), Some((11, Some(1), 0xff))]);
+        assert_eq!(at(4), None);
+        assert_eq!(Slots::pic_bus(&pic::Pics::new(15, None), 2, 0), None);
+        let later = Slots::pic_bus(&TWO, 2, 0b0_0010).unwrap();
+        assert_eq!(interrupt_pin(&later, 1, 1), Some(0), "device 1 on a later head is a card, not the IOC4");
+    }
+
+    #[test]
+    fn the_second_pics_configuration_is_read_at_widget_11() {
+        let mut r = Recorder::new();
+        let s = Slots::pic_bus(&TWO, 3, 0b0_0110).unwrap();
+        let mut b = [0u8; 4];
+        let base = 0x0b00_0000u64 + 0x80_0000 + 0x2_0000;
+        r.regs.insert(base + 2 * 0x1000, 0x1234_5678);
+        assert_eq!(config_read(&mut r, &s, 2, 0, &mut b), 4);
+        assert_eq!(b, [0x78, 0x56, 0x34, 0x12]);
+    }
+
+    #[test]
+    fn the_wired_pair_holds_each_pics_window_and_a_later_bus_gets_the_second() {
+        assert_eq!(wired_pages(&TWO), [Some(0x0f00_0000), Some(0x0b00_0000)]);
+        assert_eq!(wired_pages(&pic::Pics::new(15, None)), [Some(0x0f00_0000), None]);
+        let first = SmallWindow { va: 0xc400_0000, small_window: 0x0f00_0000 };
+        assert_eq!([0, 1].map(|b| first.of_bus(&TWO, b)), [Some(first); 2]);
+        let second = SmallWindow { va: 0xc500_0000, small_window: 0x0b00_0000 };
+        assert_eq!([2, 3].map(|b| first.of_bus(&TWO, b)), [Some(second); 2]);
+        assert_eq!(first.of_bus(&TWO, 4), None);
     }
 }

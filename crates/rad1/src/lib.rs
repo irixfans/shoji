@@ -7,9 +7,11 @@
 
 mod player;
 mod record;
+mod scan;
 
 pub use player::{Done, Format, Player, SLOTS};
 pub use record::Recorder;
+pub use scan::{find_on_buses, MAX_BUSES, SLOTS_PER_BUS};
 
 use core::ptr::write_volatile;
 use mmio::Io;
