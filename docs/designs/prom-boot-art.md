@@ -178,6 +178,8 @@ Decided by owner; recorded in [D-0027](../decisions/D-0027-boot-badge-variant-7.
 - **Two builds.** Each PROM builds twice: a proof build without the art, compared with stock as above, and a ship build with it. The art is the one declared divergence from stock.
 - **Real logos.** Badge 7 shows the classic SGI tube cube on the big-endian firmware and an era-correct Windows NT logo (the NT 4.0-era flag) on the little-endian firmware.
 - **Glint.** Both marks get a procedural chrome glint (palette cycling or a procedural sweep), drawn by code, not stored frames. It animates only while the PROM already waits, the unpack and the autoboot countdown, and adds no boot delay.
+- **Consequence for the glint (point for the owner to confirm, not a changed ruling).** Stage two cannot draw before the display is up: the [unpack-step display spike](dual-boot-image.md#progress-on-the-screen-spiked-2026-11-29-no-go) is no-go (1,644 and 1,880 bytes against a 1,024 limit).
+- So the glint would animate only in firmware waits after the display is up, the autoboot countdown and the Esc wait, not during the unpack, where UART A keeps its dots.
 
 Done since: the two marks and their placement ([the logos](#the-logos)). Not done: the glint and the ship builds' screendump references. Trademark use of either logo is not cleared here.
 

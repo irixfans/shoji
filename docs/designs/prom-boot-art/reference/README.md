@@ -22,3 +22,5 @@ uv run --script $R/render.py --check $WORK/dual-g/menu/shot-be.png docs/notebook
 ```
 
 `--check` is exact outside its box, which is `badge` (`ART_BOX` in `render.py`: the free corner under WELCOME TO, with room for the cube and flag), `none` or `X0,Y0,X1,Y1`. `test_render_check.py` has its tests.
+
+To prove the glint, take two screendumps of one boot at different instruction counts and run `render.py --glint SHOT_A SHOT_B` (exit 0 when they differ only inside `ART_BOX`, and the count inside is printed; 1 on any pixel outside; 2 when the sizes differ). `render.py --glint-any SHOT...` compares each shot with the first and also fails when none differs inside the box, so an animation that never moves is a failure.

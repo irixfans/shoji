@@ -322,7 +322,7 @@ An eager decode fails the budget on both sides, and the little-endian side fails
 2. **Interleave by module, decode lazily.** Store the stream as pairs, big-endian module *k* then little-endian module *k*. The little-endian side decodes big-endian module *k* only when it needs little-endian module *k*, so only the modules it uses before the prompt are paid for.
 3. **Overlays unpack on entry,** in units of at most about 200 KB raw (about 100 ms). The cold parts of section 5 are the candidates.
 4. **LZ4 for what the first screen needs, LZMA for the rest.** Only if rules 1 to 3 leave a gap over 100 ms, since the whole executed set costs 29,500 bytes a half to save about 70 ms (estimate at 5 to 10 instructions a byte for LZ4).
-5. **Keep the unpacked image in RAM across a warm reset,** checked by a checksum before reuse. Whether the PROM's memory initialisation leaves it intact is unknown. A switch between the OSes is a cold reset, so this helps only same-OS restarts.
+5. **Keep the unpacked image in RAM across a warm reset,** checked by a checksum before reuse. Not built, and not correct as first written ([notebook](../notebooks/windo2.md#2026-11-29-whether-a-restart-keeps-the-unpacked-firmware-image)). The PROM's memory set-up leaves the image's range alone (established, our source). A checksum over it fails after any run, because the firmware writes its data chunk and `cache_init` drops dirty lines on every re-entry, so only the text and read-only data (344,320 bytes) can be checked, at about 0.2 to 0.46 million instructions (arithmetic). A skip needs the image split at the data chunk into two streams first, so a match decodes only the data (about 4.3 million instructions big-endian, estimate); the flash cost of the split is unmeasured. It helps only the PROM's own re-entry (`init`, the ARCS restart slots), not an NMI, which hands to the OS or cold-resets, nor a switch between the OSes, which is a cold reset.
 
 How it gets measured. The comparer's captures carry an instruction count for every record, as the first proof's did (slice 2 ends at instruction 89,983,280 stock and 108,082,993 packed, 18.1 million added). For each build, take the instruction count at every console line, once from the stock image and once from the packed one under the same model. The difference per step is the added time and the largest difference between consecutive console bytes is the longest silent gap. Convert at 195 MHz. Real time needs a clock on hardware, which the project does not assume is online, so the model count is the gate and a hardware timing is a later check. The O2 prototype ([section 10](#10-next-steps)) gives the first real numbers.
 
@@ -370,7 +370,7 @@ What has to be built, in order of value: the stream with two stop points and the
 | Where the base I/O flash commands live, the card's flash access path and erase unit | Reading chips `devices/baseio` and the PROM's flash routines in the rebuild |
 | The logic share *f* of the monitor and the bytecode's real density and compression | The slice 7 classification, a bytecode sample, `codecs.py size` |
 | The field-split and ordering gains. (The overlay penalty is measured on the O2, section 12.) | `codecs.py` on the O2 builds |
-| Whether the PROM's memory initialisation keeps RAM across a warm reset | The PROM's start-up read in full, then a soft-reset capture |
+| Whether the data chunk can be restored after a restart, and what a real O2's RAM holds after an NMI or a cold reset. The PROM's own memory set-up is read and leaves the image alone (section 7 rule 5) | A RAM diff at stage two's entry after `init`; hardware for the NMI and cold reset |
 | The IP35 and Octane fitted flash parts | A part number from a board photograph or the parts' identifiers |
 
 ## 12. The O2 prototype, measured
@@ -381,7 +381,7 @@ What the image is. The flash starts with words both byte orders run: word 0 is `
 
 ### 12.1 Flash bytes, each technique on and off (measured: `dualpack.py measure`)
 
-Compressed bytes of the firmware's RAM image (393,216 bytes each side), both halves at -Oz, the little-endian one without `nt-arc` unless said.
+Compressed bytes of the firmware's RAM image (393,184 bytes each side), both halves at -Oz, the little-endian one without `nt-arc` unless said.
 
 | Technique | Off | On | Saved |
 |---|---|---|---|
@@ -427,7 +427,7 @@ Against the budget of [section 7](#7-no-visible-decode-delay):
 
 - **Added time**: the big-endian firmware starts 34.6 million instructions later than SGI's copy does (instruction 38.74 million against 4.09 million; the packed segment reads less flash, which the model does not price), 3.3 percent of the stock run's 1,057 million to the first `Option? `. Under the 5 percent. The little-endian figure, 57.4 million, is 5.4 percent of the same denominator (an estimate: the little-endian run was not traced). Under the 10 percent. The stock figure is mostly timed waits, which run to a clock, so the percentage is of that clock, not of busy work.
 - **Silent gap**: the step itself is 179 to 193 ms big-endian and 294 to 319 ms little-endian against 100 ms, and the stage-two dots below break it into pieces under 37 ms on UART A (not shown on a graphical console). The stock run already has a silent stretch there, 50.9 million instructions between its console bytes at instruction 880,000 and 51.8 million (the memory test and clear), which the step lengthens to 85.6 million.
-- **Warm reset**: adds the step again (nothing is kept across a reset).
+- **Warm reset**: adds the step again, 34.8 million instructions big-endian and 57.4 million little-endian. Only the PROM's re-entry (`init`, the ARCS restart slots) reaches stage two with RAM kept; an NMI never reaches post1 and a cold reset's RAM is unknown. Nothing in post1 or the firmware's start-up writes the decoded range (established, our source), but the firmware's data chunk differs after a run, so a checksum skip needs the split in section 7 rule 5. [Notebook](../notebooks/windo2.md#2026-11-29-whether-a-restart-keeps-the-unpacked-firmware-image).
 
 What would meet it, measured offline in 12.4: leaving the 44 modules that never ran to the first prompt out of the eager stream shrinks the big-endian half's stream from 122,754 to 77,198 bytes, so about 22 million instructions (112 to 122 ms), still over, at the cost below; and the little-endian half would still decode all of the big-endian prefix. Progress output is the design's other answer, and it is built (below).
 
@@ -437,7 +437,20 @@ Stage two sends one dot to MACE UART A for every 64 KiB it decodes, after settin
 
 Measured on QEMU's o2, a pc-trace capture of the big-endian half (`tools/pack/dualgaps.py`): the step is 35,296,117 instructions (34,819,628 without dots, 1.4 percent more; Unicorn counts 35,296,119), with **5 dots and a longest silence of 7,149,559 instructions, 36.7 ms** at 195 MHz and one instruction per cycle (an estimate, as above). The first dot comes 4,787,375 instructions after the step starts and the last 5,033,126 before the firmware's first block. Little-endian (Unicorn, `dualcount.py`; not captured on QEMU): 58,431,474 instructions (57,371,699 before, 1.8 percent more), 11 dots, longest silence 7,162,825 instructions, **36.7 ms**.
 
-`console=g` has nothing to draw on at this point: the firmware brings the display up after stage two. The dots go to UART A whichever console is chosen (a QEMU run of the image with `console=g` shows the 5 dots on UART A and nothing else on it), and the screen stays dark until the firmware's badge, as it does under SGI's image, whose length of dark screen was not measured. Drawing the badge progressively would need the display driver inside the unpacker and was not tried. The silence the stock run already has around this step (50.9 million instructions, its memory test and clear) is untouched and is not progress output.
+`console=g` has nothing to draw on at this point: the firmware brings the display up after stage two. The dots go to UART A whichever console is chosen (a QEMU run of the image with `console=g` shows the 5 dots on UART A and nothing else on it), and the screen stays dark until the firmware's badge, as it does under SGI's image, whose length of dark screen was not measured. Drawing progress on the screen was spiked and is no-go, below. The silence the stock run already has around this step (50.9 million instructions, its memory test and clear) is untouched and is not progress output.
+
+#### Progress on the screen (spiked 2026-11-29, no-go)
+
+A throwaway prototype of the smallest display bring-up in stage two (GBE timing, frame DMA, gamma ramp and a three-entry palette, a bar of fills along the bottom advanced at each dot, and a quiesce that puts CTRLSTAT, the dot clock, the timing counter's freeze and frame control back before the firmware starts) was measured on QEMU's o2 against four criteria, all required. Everything is the model or a byte count; nothing ran on hardware.
+
+| Criterion | Limit | Measured |
+|---|---|---|
+| Bytes added to each unpacker | 1,024 | **1,644 big-endian, 1,880 little-endian** (3,788 to 5,432 and 4,124 to 6,004). Fails |
+| Requests against SGI's image after the unpacker, big-endian, console=d | no new divergence | identical, 1,152,307 requests, 1,324 RAM stores, 477 console bytes, with `divergences-dual.txt` unchanged. Passes |
+| Firmware menu on console=g | screendump equal with and without the bar | the same `sha256` prefix `c1b77177eeae` for SGI's image, the dual image without the bar and with it, on both byte orders. Passes |
+| Added instructions against [section 7](#7-no-visible-decode-delay) | 5 percent big-endian, 10 little-endian | +12.8 million: 48.1 million, 4.55 percent, big-endian (captured); about 71 million, 6.7 percent, little-endian (estimate, not captured). Passes. Longest stretch without a dot or bar step 88 ms at 195 MHz, up from 36.7 |
+
+**Decision: no-go. The dots on UART A stay.** The bring-up alone is 1,140 bytes big-endian and 1,288 little-endian, and the prototype still fixes the timing at 1280 by 1024 at 59.94 Hz where the firmware reads the monitor's EDID, skips flat panels and does not time the 192 KiB of uncached stores it needs for the black tile and the bar. A bring-up that did those would be larger, not smaller. The 12.8 million added instructions are waiting on the CRIME timer (the PLL, the blank and frame waits), so a smaller bring-up would not shorten them. The little-endian build also overflows the staging slot. [The notebook entry](../notebooks/windo2.md) has the register sequence, the per-function bytes and the comparison output. What would reopen it is a higher byte limit, 1.6 to 1.8 KiB of the free flash plus the monitor choice, or a display bring-up the firmware shares with stage two.
 
 The comparison holds, big-endian half against SGI's image (`promtrace.py diff --ram --whole-run`): requests identical (1,152,307), RAM stores identical (1,324 records), console identical (477 bytes). `divergences-dual.txt`'s `skipours` range now covers the unpacker's code including its UART set-up and dots, and `skipours` drops the console bytes that code writes as well as its requests (a change to `tools/compare/promtrace.py`, with a test), so the dots are the only console bytes not compared.
 

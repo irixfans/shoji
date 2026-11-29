@@ -2,7 +2,7 @@
 
 Written from the shipped 4.17 image (`IP30prom.bin` from the IRIX 6.5.30 media, sha256 `ee4722ca...`, 879,312 bytes) read as a flat
 big-endian MIPS image at `0x1fc00000`, and the register fields from the R10000 manual's Config description (the chips page
-[reset-byte-order](https://forge.example/owner/chips) for the Octane reads the same reset path). Grades: established (the instructions
+reset-byte-order for the Octane reads the same reset path). Grades: established (the instructions
 were read), observed (the stock run did it on the model, see the [notebook](../../notebooks/prom.md)), inferred. Addresses are flash
 offsets. The reset block runs through the reset-vector alias `0xffffffffbfc00000`; the cache-size readers are called from the cached alias
 `0xffffffff9fc00000`.

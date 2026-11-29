@@ -89,7 +89,7 @@ Graphics is the part that does not carry over. The Origin 300 has no display hea
 | Keyboard | `ioc4kbd.sys` over the `ps2port` core: runs on the model (section 14) | which IOC4 port reaches which connector is unknown; `usbohci` serves the USB cards |
 | Network | none | `b57nt4.sys` (BCM5701), an NDIS 3.0 miniport |
 | CPUs | two (Origin 300) | four; the first runs park the others by Bedrock CPU number |
-| Second PIC | none | wired entries and bus numbering for widget 11 (Tezro two- and four-processor only); the one-processor Tezro, which has one PIC, runs on the Origin 350's code (section 15) |
+| Second PIC | the stage takes a PIC at widget 11 when it answers and publishes it in platform block version 6; the HAL maps its heads as PCI buses 2 and 3, with pins at levels 32 to 47 and the four processors' own masks; the one-processor Tezro, which has one PIC, runs on the Origin 350's code (section 15) | `tezro-two-pic-desktop` has not been run, so none of this has met the model; no card sits behind widget 11 on the model |
 | Display | none | headless on the first runs; a VGA card in a head 1 window on the model; VPro or InfiniteReality later |
 
 ### 4.3 What the chain loader changes
@@ -178,7 +178,7 @@ On the emulator none of these matter yet: QEMU's Fuel has a V12 slot for the VPr
 | 2 | Fuel desktop | **done 2026-11-26**: `Board::Fuel`, a devarc board row, `qlogic-isp`, `ql12160.sys`, the check file | `fuel-prom-desktop`: stock PROM, `install`, `commit`, then NT at a desktop with System Properties and winmsd naming the machine. Disk: the onboard ISP12160; display: VGA fixture; keyboard: the IOC3's PS/2 |
 | 3 | Origin 350 banner | `pic`, `ioc4` crates, QEMU P1 to P5, P7, P11, four-CPU parking | the chain-loaded layer prints on IOC4 UART 0 with the PIC identity and head modes: **done on the model 2026-11-27** (section 12; QEMU an earlier change for P1 to P4; parking not done) |
 | 4 | Origin 350 desktop (a display fixture; serial logon not done) | `ql12160.sys` behind the PIC, `ioc4kbd.sys`: **done on the model 2026-11-28** (section 14) | `origin350-prom-desktop`: logon and desktop on one processor, System Properties and winmsd naming the machine. Not done: four-CPU parking, the multiprocessor kernel |
-| 5 | `tezro-one-processor`, then two-PIC Tezro | step 3's code; the second PIC's wired entry | `tezro-prom-desktop` for the one-processor board: **done on the model 2026-11-28** (section 15). Two-PIC Tezro: milestone 13, not started |
+| 5 | `tezro-one-processor`, then two-PIC Tezro | step 3's code; the second PIC's wired entry | `tezro-prom-desktop` for the one-processor board: **done on the model 2026-11-28** (section 15). Two-PIC Tezro: milestone 13, the stage, HAL and `tezro-two-pic-desktop` check have landed, not yet run on the model |
 | 6 | Onyx 350 | step 4; the four-processor stage and HAL (read, host-tested, not booted); `origin350-mp-prom-desktop` and `origin350-net` run on the Origin 350 first (neither has run); and the Bedrock's widget read from the PROM's programming (not implemented; the list below) | `shim status` on `onyx350,topology=onyx350-ip53`, then `onyx350-prom-desktop`, the Origin 350's four-processor desktop check on it |
 | 7 | VPro backend on `fuel` | an IP35 HAL on the Fuel (step 2) and the three unknowns above | big-iron milestone 4 |
 

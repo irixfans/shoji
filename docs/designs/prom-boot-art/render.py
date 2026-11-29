@@ -8,6 +8,8 @@ Run from the repository root:  uv run --script docs/designs/prom-boot-art/render
 Also:  render.py --art [FILE]   (the badge's data for crates/shojiart; FILE defaults to its badge_data.rs)
        render.py --verify SCREENDUMP
        render.py --check SCREENDUMP REFERENCE [badge|none|X0,Y0,X1,Y1]   (nothing outside the box may differ from the reference)
+       render.py --glint SHOT_A SHOT_B     (two shots of one boot differ only inside ART_BOX: exit 0 and the inside count; 1 outside; 2 sizes)
+       render.py --glint-any SHOT...       (as --glint against the first shot, and at least one shot must differ inside the box)
 
 The screendumps are re-indexed with the PROM's own 256-entry colour map (reconstructed from
 gfx_terminal.rs), so every mockup is an 8-bit image and every new colour takes a free entry.
@@ -907,11 +909,56 @@ def check(shot, ref, box="badge"):
     return bad
 
 
+def glint_pair(a, b):
+    """Count the pixels that differ between two screendumps of one boot as (inside ART_BOX, outside it), or None when the sizes differ."""
+    im_a, im_b = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
+    if im_a.size != im_b.size:
+        print(f"{Path(a).name} is {im_a.size} but {Path(b).name} is {im_b.size}")
+        return None
+    r, g, bl = ImageChops.difference(im_a, im_b).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), bl).point(lambda v: 255 if v else 0)
+    total = diff.histogram()[255]
+    inside = diff.crop(ART_BOX).histogram()[255]
+    return inside, total - inside
+
+
+def glint(a, b):
+    """Exit status for --glint: 0 when the shots differ only inside ART_BOX, 1 on any pixel outside it, 2 when the sizes differ."""
+    got = glint_pair(a, b)
+    if got is None:
+        return 2
+    inside, outside = got
+    print(f"{inside} pixels differ inside {ART_BOX}, {outside} outside")
+    return 1 if outside else 0
+
+
+def glint_any(shots):
+    """Exit status for --glint-any: every shot matches the first outside ART_BOX and at least one differs inside it."""
+    if len(shots) < 2:
+        print("need at least two shots")
+        return 2
+    moved, status = 0, 0
+    for shot in shots[1:]:
+        got = glint_pair(shots[0], shot)
+        if got is None:
+            return 2
+        print(f"{Path(shot).name}: {got[0]} inside, {got[1]} outside")
+        moved += got[0]
+        status |= got[1] > 0
+    if not moved:
+        print("no shot differs inside the box: the animation never moved")
+    return 1 if status or not moved else 0
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--art":
         write_art(sys.argv[2] if len(sys.argv) > 2 else CRATE_ART)
     elif sys.argv[1] == "--check":
         sys.exit(1 if check(*sys.argv[2:5]) else 0)
+    elif sys.argv[1] == "--glint":
+        sys.exit(glint(*sys.argv[2:4]))
+    elif sys.argv[1] == "--glint-any":
+        sys.exit(glint_any(sys.argv[2:]))
     elif sys.argv[1] == "--verify":
         sys.exit(1 if verify(sys.argv[2]) else 0)
     else:

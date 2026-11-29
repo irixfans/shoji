@@ -2,7 +2,7 @@
 
 - Date: 2026-11-27
 - Decided by: owner (naming always goes to the owner)
-- Status: in force, amended 2026-11-28 (one user-mode DLL per chip; `wave-mixer` becomes `sgiaudio`); the amendment is written, not yet proven
+- Status: in force, amended 2026-11-28 (one user-mode DLL per chip; `wave-mixer` becomes `sgiaudio`); the amendment has run in guests (2026-11-29), not on every machine
 
 ## Context
 
@@ -50,6 +50,7 @@ What is written (2026-11-28):
   sample source was opened here.
 - `ice1724.dll` waits for the ice1724 driver, which is not written.
 
-What has not run: the three DLLs have not been built into a disk image, installed through the Add button or booted, and the host tests of the new wave and aux code
-are not recorded as passing. The check results the audio design records (the install, the volume, wave in) are for the earlier pair, the stock `mmdrv.dll` with `sgimix.dll`, and
-they do not carry over. The decision stands as written above; what remains is to prove it with `octane-audio-install`, `o2-audio` and, if iris's Indy runs NT, `indy-audio`.
+Guest runs (2026-11-29, on a stage build of an older main): the three DLLs were built into disk images. `o2-audio` and `octane-audio` passed with `maceaud.dll` and `rad1.dll` as the only wave, aux and mixer
+client; `indy-audio` passed two of three runs with `hal2.dll`, the first failing with every wave device in use at `mplay32`, unexplained; `octane-audio-install` installed `rad1.dll` through the Add button;
+`tools/build host-tests` passed. Not run with the per-chip DLLs: `origin2000-audio`, `origin200-audio`, `o2-audio-install` and `indy-audio-install`. Before the change that replaces the stock `mmdrv.dll` on
+install, the Add button left it registered, so two wave devices remained; that is unproven after the change.

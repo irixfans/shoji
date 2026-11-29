@@ -73,7 +73,7 @@ and the desktop, and a boot variable NT set before the restart is still there af
 
 `indy-setup` runs NT Setup itself on iris `indy/nt`: `setupldr` from a CD at SCSI id 4, text mode, GUI mode, two restarts and the installed system to the desktop and the proof screens. Setup's text mode draws into `newport.sys`'s shadow frame buffer ([notebook](notebooks/windy.md), 2026-11-27), and the installed system runs `newport.sys` and `newport.dll`, installed by Setup from an OEM display entry: the run keeps the disk and `tools/ntsetup/checkdisplay` reads it back.
 
-Not shown: the HAL's return to the PROM from NT (`SIN`); a one-bank Indy; the IP22 5.3 Rev E PROM; anything
+Not shown: the HAL's return to the PROM from NT (`SIN`); a one-bank Indy; anything
 on hardware.
 
 Proof: the [Indy notebook](notebooks/windy.md), 2026-11-24. Screenshots: [desktop](notebooks/windy/indy-desktop-ntarc.png),
@@ -81,6 +81,16 @@ Proof: the [Indy notebook](notebooks/windy.md), 2026-11-24. Screenshots: [deskto
 [restart desktop](notebooks/windy/indy-restart-desktop.png). Boot logs:
 [ten desktop runs](notebooks/windy/indy-desktop-ntarc-10-boots.boot.txt),
 [one restart run](notebooks/windy/indy-restart-ntarc.boot.txt).
+
+## Indigo2 (IP22) on iris
+
+The checks are `indigo2-desktop` and `indigo2-prom-desktop`, on iris `indy/nt` with `DEVARC_IRIS_MACHINE=indigo2_ip22` (the boot script sets it): an R4400,
+Newport graphics, the PS/2 keyboard, the WD33C93A on the first of its two controllers. The route is the Indy's: iris's built-in IP22 5.3 Rev E PROM,
+patched at load with the 25-word hook at that image's flip routine (`0xbfc01f00`, the call site `0xbfc003f4` is the same as the Indy's), the stub from the
+volume header (`devarc/build.sh ip22` with `FEATURES=,newport,indigo2` builds the stub, hook and layer for it), the EEROM flip and `WR_ST`. The same HAL runs
+on both boards and names the board from the IOC's system ID (`Windigo2 HAL (IP22 Indigo2)`). `indigo2-prom-desktop` also requires the layer's CPUCTRL0 line to read
+LITTLE 1 and EEROM word 0 `0xfbff`; on this iris the two checks take the same route. Not shown: the second SCSI controller, EISA, GR2 or Impact graphics, an R5000,
+the Indigo2's INT2 beyond what the keyboard and disk need, a power-off return to the PROM, hardware. Proof: the [Indy and Indigo2 notebook](notebooks/windy.md), 2026-11-27.
 
 ## O2 (IP32)
 

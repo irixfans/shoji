@@ -130,9 +130,10 @@ stub goes at the same time: a little-endian PROM with the ARC layer loads NT dir
 swap. Ruling 11, as amended on 2026-11-25, allows the PROM swap, and on 2026-11-26 the owner said to assume the PROMs can be modded as sdz-mods did,
 so the Indy's hardware route is open (whether its PROM is socketed is not established here). The divergence list says "PROM image replaced".
 
-Residual use of the existing mechanism: the chips table gives the flip call at `0xbfc003f4` in all six images, so the patch
-could be extended to IP22 Rev E and the other revisions with no new reading. It is worth doing only if those PROMs are needed
-before step 2.
+The patch is extended to IP22 5.3 Rev E, the Indigo2's PROM (chips `software/firmware/byte-order.md`: the call at `0xbfc003f4`, the routine at `0xbfc01f00`).
+The hook is the same 25 words with the routine's address changed, at the same free area (`0xbfc7fa00`, inside the image's 17 KB of zero fill; no `lui` plus
+offset reference into it was found in the image, a pattern search, not a proof, and nothing ran on hardware), pinned to that image's blake3. `indigo2-prom-desktop` boots it on iris. Other revisions would need their routine's
+address from the same chips table and a free area checked.
 
 **What `big-endian=off` is.** The O2 checks start the CPU little-endian from power-on, as a launch-time configuration of the processor
 module: `-cpu R5000,...,big-endian=off` (the catalogue setting `big-endian` of the QEMU `ip32` page, "CPU byte order"). QEMU reads

@@ -4,7 +4,7 @@ Written from the shipped IP24 5.3 Rev B10 image (sha256 `333a0b2e...`, 524,288 b
 ([notebook](../../notebooks/prom.md)). Grades: established (the instructions were read), observed (the stock run did it on iris), inferred. Addresses are
 flash offsets (image offset = address minus `0xbfc00000`; the PROM also runs from `0x9fc00000`). The code is 32-bit (o32 frames: `sw ra,20(sp)` under a 24-byte
 frame). The reset path, where this PROM first differs from the others, is on the chips pages
-[reset-byte-order](https://forge.example/owner/chips) and [prom-software](https://forge.example/owner/chips) (`platforms/ip22`); this page is the routines' own behaviour.
+reset-byte-order and prom-software (`platforms/ip22`); this page is the routines' own behaviour.
 
 | Address | Behaviour | Grade |
 |---|---|---|

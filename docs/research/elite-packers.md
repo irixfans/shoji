@@ -88,3 +88,58 @@ The tooling step passed in the toolchain image (`tools/build tooling`). test_cm 
 ## Sources
 
 Branches on shoji: `branch` (7cbf5af6), `branch` (2367cb1c), `branch` (8069dfdb), merged on `branch` (f67b164b). The design sections are [section 1](../designs/dual-boot-image.md#1-the-answer-per-machine), [section 6.3](../designs/dual-boot-image.md#63-what-it-saves), [section 6.5](../designs/dual-boot-image.md#65-measured-on-the-monitors), [section 7](../designs/dual-boot-image.md#7-no-visible-decode-delay), [section 12.3](../designs/dual-boot-image.md#123-decode-time-measured-as-instructions-wall-time-estimated) and [section 13](../designs/dual-boot-image.md#13-a-mips-aware-transform-before-lzma-measured-2026-11-28-no-gain). The prototypes are in [tools/pack/elite](../../tools/pack/elite/README.md).
+
+## Addendum, 2026-11-29: LZMA tuning on the O2 ship builds
+
+Question: does a different lc, lp or pb, a stronger encoder or another stream order beat the O2 dual stream's lc 1, lp 2, pb 2, and does any elite packer win on the ship builds? Measured with `tools/pack/lzmatune.py` on shoji `main` `6b8c517c`. Raw tables and input hashes: [o2-lzma-tuning-20261129.md](../notebooks/windo2/o2-lzma-tuning-20261129.md). Not independently reviewed. Nothing on QEMU or hardware.
+
+**Answer: the final flash keeps lc 1, lp 2, pb 2, liblzma at `xz -9e`'s mode (what `dualpack.py` does), big-endian image then little-endian. The best alternative of each kind saves under 0.12 percent of the stream, so no change.**
+
+Inputs: big-endian at -Oz (ship equals proof for it), little-endian ship at -Oz with arcfw at the flash shift (`firmware-le-dual`, the pair the dual image carries). The stream is 181,919 bytes, and 1 percent of it is 1,819.
+
+**The anchor does not reproduce.** [Section 12.1](../designs/dual-boot-image.md#121-flash-bytes-each-technique-on-and-off-measured-dualpackpy-measure) gives 187,106 bytes for the -Oz pair without arcfw at lc 1, lp 2, pb 2. On today's `main`, `dualpack.py measure` on the same pair (big-endian -Oz, little-endian proof) gives 175,661. The code half matches (59,235 bytes for the little-endian code after the big-endian code, *r* 0.599 in both) and the data chunks differ: the little-endian data alone is 18,419 bytes against 29,891 then. I did not trace which change shrank them. The sweep is anchored on 175,661. With the ship little-endian build and no arcfw the stream is 178,881, and with arcfw 181,919.
+
+**Settings** (liblzma, then p7zip, which also takes lc plus lp over 4). Best settings by input, bytes:
+
+| Input | 1 2 2, liblzma | Best liblzma | 1 2 2, 7z | Best 7z |
+|---|---|---|---|---|
+| Proof pair (anchor) | 175,661 | 1 2 2 | 175,662 | 1 2 2 |
+| Ship, no arcfw | 178,881 | 1 2 2 | 178,879 | 1 2 2 |
+| Ship with arcfw | 181,919 | 1 2 2 | 181,941 | 1 2 2 |
+
+Next best on the ship pair with arcfw: 0 2 2 at +478 (liblzma), 2 2 2 at +514, 1 2 3 at +613, and 3 2 2 at +80 with 7z. The best setting with lp 0 (the IP27 decoder's 3 0 2) is 2,672 bytes bigger, lp 1 is 1,805 bigger, lp 3 is 1,564 bigger. Every one of the 75 liblzma and 125 7z settings per input is in the raw tables; 1 2 2 comes first on all three inputs.
+
+**Decode cost.** Unicorn instructions from the thunk to the firmware's entry, unpackers built for each setting (the shipped source with the three constants edited, not committed; 1 2 2 is byte for byte the shipped build):
+
+| lc lp pb | Stream, liblzma | Stream, 7z | Decoder bytes (BE, LE) | Big-endian instructions (per output byte) | Little-endian instructions (per output byte) |
+|---|---|---|---|---|---|
+| 1 2 2 (shipped) | 181,919 | 181,941 | 3,788, 4,124 | 32.42 million (82.44) | 55.59 million (70.69) |
+| 0 2 2 | 182,397 | 182,187 | 3,760, 4,092 | 32.06 million (81.54) | 54.94 million (69.86) |
+| 2 2 2 | 182,433 | 182,122 | 3,792, 4,128 | 32.32 million (82.19) | 55.56 million (70.65) |
+| 3 2 2 | n/a (lc + lp over 4) | 182,021 | 3,792, 4,128 | 32.20 million (81.90) | 55.42 million (70.48) |
+| 1 2 3 | 182,532 | 182,409 | 3,796, 4,132 | 32.54 million (82.75) | 55.75 million (70.90) |
+| 3 0 2 | 184,591 | 184,211 | 3,788, 4,124 | 32.10 million (81.65) | 55.23 million (70.24) |
+| 0 0 0 | 191,915 | 191,666 | 3,712, 4,036 | 30.98 million (78.80) | 53.49 million (68.02) |
+
+The setting moves decode cost by under 1.1 percent among the viable ones, and 4.4 percent at 0 0 0, which costs 5.5 percent more stream. The shipped setting is 3.1 percent of the stock run's 1,057 million instructions on the big-endian side (section 7 allows 5 percent) and 5.3 percent on the little-endian side (10 percent allowed). The progress dots are per 64 KiB of output and are unaffected. The earlier 34.8 and 57.4 million (section 12.3) were for a larger image.
+
+**Encoders** at 1 2 2 on the same input, bytes against 181,919: liblzma depth 0 to 1,048,576 +4 to 0; bt3 -75; nice 128 -36; hc4 +582. p7zip bt4 +22 (no end marker), mc up to 10 million +11, bt3 -121, hc4 +1,373, no optimal parse (`a=0`) +17,333. liblzma and p7zip are independent optimal parsers and agree to 0.03 percent, so a parse at maximum effort is saturated here. The best option, bt3 at 7z, saves 0.07 percent. I did not write a third encoder: the two agree, and a gain above 1 percent would have to come from a different parse than both use, which nothing here suggests. This is a judgement, not a measurement.
+
+**Orders** (liblzma, 1 2 2, big-endian instructions with the little-endian unpacker decoding the prefix; the shipped order's real big-endian count is 32.42 million and this method gives 32.5):
+
+| Order | Stream | Big-endian prefix | Big-endian instructions |
+|---|---|---|---|
+| Big-endian, then little-endian (shipped) | 181,919 | 393,184 | 32.5 million (3.1 percent of 1,057 million) |
+| Little-endian, then big-endian | 182,110 | 786,368 | 53.9 million (5.1 percent, over) |
+| Code of both, then data of both | 181,812 | 691,792 | 51.7 million (4.9 percent) |
+| Code interleaved in 64 KiB blocks, then data | 181,717 | 691,792 | 51.6 million (4.9 percent) |
+| Same, 16 KiB blocks | 181,981 | 691,792 | 51.6 million |
+| Same, 4 KiB blocks | 182,911 | 691,792 | 51.7 million |
+
+Any order that puts little-endian bytes before the last big-endian byte makes a big-endian CPU decode them too. The best one saves 202 bytes (0.11 percent) for a 59 percent larger big-endian decode, a decoder that scatters the pieces, and 4.9 percent against a 5 percent limit. Rejected.
+
+**Elite packers on the ship builds.** Field split, run with the existing `mipsplit.py` on the text chunk of the ship pair (each stream at its best lc, lp, pb): the register-in-opcode plan is 7.6 percent bigger than plain LZMA for the big-endian code and 7.0 percent for both orders in one stream. The default plan is 21.9 and 24.2 percent bigger. This matches the earlier 6.2 to 17.4 percent; the split loses. Context mixing was not run. Its cost is 7,190 (lean) to 18,130 (full) instructions per byte against 82, so the big-endian half alone would take 87 to 220 times the shipped decode, from the earlier prototype's rates and not re-measured on these builds. Both fail as before; no elite packer wins on the O2.
+
+**The packed ARC layer** (46,800 bytes, packed 20,561 with the shipped encoder, same decoder instance at 1 2 2): the best setting is 0 2 2 at 20,435 with 7z, 20,522 with liblzma, saving 126 and 39 bytes. Encoder options save at most 68 bytes (7z bt3). Keep 1 2 2, which shares the decoder with the stage-two unpacker's.
+
+**What is left.** No change to `dualpack.py` or the unpackers. `test_lzmatune.py` is not in the `tooling` step of `tools/toolchain/build-all.sh`; the 75 liblzma settings take about 3 seconds, so wiring it is cheap. Hardware decode times are instruction counts at one instruction per cycle, as in section 12.3, not timings.

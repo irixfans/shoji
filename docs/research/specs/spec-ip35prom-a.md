@@ -3,7 +3,7 @@
 Written from the shipped 6.210 payload (segment sha256 `55492438...`, the PROM at `0x1fc00000`) and the first-slice stock trace
 ([notebook](../../notebooks/prom.md)). Grades: established (the instructions were read), observed (the stock run did it on the model), inferred.
 Addresses are segment offsets, which are flash offsets. The chips page
-[prom-l1-request-timeouts](https://forge.example/owner/chips) (`platforms/ip35`) reached the same unit from the code; this page is the
+prom-l1-request-timeouts (`platforms/ip35`) reached the same unit from the code; this page is the
 routines' own behaviour. "Node window" is the xkphys uncached I/O window of the node's own registers, `0x9200000000000000` plus the register offset.
 
 The counter is the real-time counter at node offset `+0x1030100`. The divider register at `+0x1604200` sets its rate; every conversion
