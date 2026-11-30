@@ -23,4 +23,4 @@ Authentic-firmware section 9 item 2 now says settled. IP35 still writes the topo
 ## Links
 
 - QEMU an earlier change
-- [authentic-firmware 1.2 and 11.6 item 6](../designs/authentic-firmware.md)
+- [authentic-firmware 1.2 and 11.6 item 8](../designs/authentic-firmware.md)

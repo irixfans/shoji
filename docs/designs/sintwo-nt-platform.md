@@ -1,6 +1,6 @@
 # The SN2 port (`sintwo`): 64-bit Windows on SGI's Itanium Altix and Prism machines
 
-Status: design; the IA-64 work is paused as of 2026-11-28 ([where it stands](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)). The first three proofs ran on 2026-11-28 ([section 7](#7-the-first-proofs-and-the-order-of-work)): the tables dump works, and the Windows loader runs only after a shim and then stops at its own error. Written 2026-11-27 against chips `92a0517c`, QEMU `sgi-origami` `26d07c743ec` and Launcher `main` `1021a44fc9e`. No Windows code has run on any SN2 machine, real or emulated. The port name `sintwo` (nickname shubby or shrub) is the maintainer's. Every crate, driver and file name below is a proposal until the owner names it. Amended 2026-11-28 with the owner's decisions of 2026-11-27 and the IA-64 Rust toolchain spike ([section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route)).
+Status: design; the IA-64 work is paused as of 2026-11-28 ([where it stands](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)). Of the first proofs ([section 7](#7-the-first-proofs-and-the-order-of-work)), P1 (the tables dump) is done, P2 runs only after a shim and stops at the Windows loader's own error, and P3 is not reached. Written 2026-11-27 against chips `92a0517c`, QEMU `sgi-origami` `26d07c743ec` and Launcher `main` `1021a44fc9e`, with the owner's decisions of 2026-11-27 and the IA-64 Rust toolchain spike added on 2026-11-28 ([section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route)). No Windows code has run on any SN2 machine, real or emulated. The port name `sintwo` (nickname shubby or shrub) is the maintainer's and the owner named the EFI driver `sintwo.efi`. Every other crate, driver and file name below is a proposal until the owner names it.
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification, SGI's own Linux platform code or a shipped binary read in full says so), **observed** (a run or capture shows it, here always an emulator or a third party), **software expectation** (a public driver, loader or manual assumes it), **inferred**, **approximation**, **unknown**. Choices carry no rating. Under the SN2 evidence order SGI's Linux platform code (`arch/ia64/sn`, `include/asm-ia64/sn`) ranks as vendor source, so a fact it defines is established (chips `platforms/sn2/README.md` at 92a0517c). Chips pages below are cited by path at `92a0517c`.
 
@@ -110,7 +110,7 @@ The owner's principle is that the authentic route runs SGI's real firmware, rebu
 
 On MIPS NT 4.0 the HAL owns the buses. On 5.2 `pci.sys` enumerates PCI and `acpi.sys` reads the namespace, and the HAL supplies translators, interrupt vectors, DMA adapters, port access and the processor-level services (software expectation from the 5.x driver model and the XP contract notes, [contract 02](../research/xp-hal-contract/contract-02-hal-exports.md) and [contract 07](../research/xp-hal-contract/contract-07-misc.md)). Those notes describe 32-bit XP and 5.2. The IA-64 kernel's processor block, control region, IRQL encoding (on IA-64 the IRQL is carried in `cr.tpr`), loader block extension (EFI system table, memory map, ACPI pointer) and HAL export list differ and are unknown here.
 
-The IA-64 contract is new work. Its sources are the shipped IA-64 `hal.dll` and `ntoskrnl.exe` read as data (export and import tables, constants), the public Server 2003 SP1 DDK and WDK 7.1 IA-64 headers and libraries, and Microsoft's public symbols. Never the WRK or leaked source, whatever they may hold for IA-64. The quarantine of ruling 26 governs only the existing x86 notes.
+The IA-64 contract is new work. Its sources are the shipped IA-64 `hal.dll` and `ntoskrnl.exe` read as data (export and import tables, constants), the public Server 2003 SP1 DDK and WDK 7.1 IA-64 headers and libraries, and Microsoft's public symbols. Never the WRK or leaked source, whatever they may hold for IA-64. The Windows Research Kernel quarantine (ruling 26) governs only the existing x86 notes.
 
 ### 4.2 Why the stock HAL cannot run SN2
 
@@ -141,7 +141,7 @@ One HAL for the SHub 1 machines, in Rust by the route of section 11: rustc's GCC
 
 | Part | SN2 role | What carries over from shoji |
 |---|---|---|
-| SHub 1 | node controller: memory, interrupts, IPIs, RTC, junk-bus UART to the L1 | nothing: the `bedrock` crate is a different chip. New C register headers come from chips `generated/c-clean/shub.h` (D-0035) |
+| SHub 1 | node controller: memory, interrupts, IPIs, RTC, junk-bus UART to the L1 | nothing: the `bedrock` crate is a different chip. New C register headers come from chips `generated/c-clean/shub.h` (register definitions are generated, D-0035) |
 | NUMAlink 4, routers | multi-module machines | nothing; the PROM programs the routers before the OS |
 | PIC | PCI-X bridge, two heads, behind XIO widget 0x0f | `crates/pic`'s register map, device windows, interrupt routing and direct DMA window, as the specification and host tests a C port is checked against. Its little-endian head bring-up is not needed: SGI's PROM does it |
 | TIO, TIOCA, TIOCE, TIOCP | Prism AGP and Altix 4700 I/O | nothing; chips has partial pages only |
@@ -166,7 +166,7 @@ One HAL for the SHub 1 machines, in Rust by the route of section 11: rustc's GCC
 
 ### 6.1 What exists
 
-- **QEMU `altix350`** on `sgi-origami`: one IP57 node, SHub 1, one or two Madison processors, exactly 2 GiB, the IO9 with the PIC under its SHub profile, the IOC4 at head 0 device 1 and the ISP12160 at device 3, an optional BCM5701, the L1 on the first serial port, an 8 MiB PROM flash that can persist (manual page (`docs/system/ia64/altix350.rst` on `sgi-origami`)). The unmodified SAL 5.04 PROM reaches `Shell>`. ELILO boots SLES 9 SP3 with ProPack 4 SP3, RHEL 5.11 and Debian 7 to a root login and a ping at `-smp 1` and `-smp 2` (observed, Launcher `docs/NOW.md`, boot logs of 2026-11-19 to 2026-11-21). `tools/launcher run prom --machine altix350` stops at the EFI shell.
+- **QEMU `altix350`** on `sgi-origami`: one IP57 node, SHub 1, one or two Madison processors, exactly 2 GiB, the IO9 with the PIC under its SHub profile, the IOC4 at head 0 device 1 and the ISP12160 at device 3, an optional BCM5701, the L1 on the first serial port, an 8 MiB PROM flash that can persist (manual page `docs/system/ia64/altix350.rst` on `sgi-origami`). The unmodified SAL 5.04 PROM reaches `Shell>`. ELILO boots SLES 9 SP3 with ProPack 4 SP3, RHEL 5.11 and Debian 7 to a root login and a ping at `-smp 1` and `-smp 2` (observed, Launcher `docs/NOW.md`, boot logs of 2026-11-19 to 2026-11-21). `tools/launcher run prom --machine altix350` stops at the EFI shell.
 - **The CPU** is imported from `syunnPC/qemu-system-ia64` at `cf190a5b` (`target/ia64/README.rst`). The donor's own README shows screenshots captioned Windows Server 2008 R2, Longhorn build 4051 and Whistler Advanced Server 64-bit on its synthetic HP-style machines with its own firmware. That is a third-party report of the instruction set running IA-64 Windows kernels, not ours and not on SN2 (observed by a third party, unverified).
 - **iris** has no IA-64 machine. It is not part of this port.
 
@@ -190,7 +190,7 @@ Each step names what it measures. A step's check joins `tools/bootcheck` when it
 
 | # | Proof | Measured by | Needs |
 |---|---|---|---|
-| P0 | Media and toolchain: the owner's Windows Server 2003 SP2 IA-64 CD held outside the repository (D-0014); its `txtsetup.sif` and `hal.inf` read for the HAL list and the in-box SCSI, network and display drivers; the IA-64 compiler found in the held WDK 7.1 or Server 2003 SP1 DDK and a do-nothing IA-64 PE built under Wine; an IA-64 GCC with gnu-efi building an EFI application | `tools/build check` builds both images and checks their PE machine type (`0x200`); a short note lists the HALs and drivers on the CD | done 2026-11-28 except the SP2 slipstream: media held, the HAL and SCSI lists read, the WDK's IA-64 tools run under Wine, and `tools/build ia64-efi` and `ia64-drv` build and check IA-64 images, outside `check` because the IA-64 image takes about 30 minutes to build ([study](../research/ia64-rust-toolchain.md)) |
+| P0 | Media and toolchain: the owner's Windows Server 2003 SP2 IA-64 CD held outside the repository (the media policy, D-0014); its `txtsetup.sif` and `hal.inf` read for the HAL list and the in-box SCSI, network and display drivers; the IA-64 compiler found in the held WDK 7.1 or Server 2003 SP1 DDK and a do-nothing IA-64 PE built under Wine; an IA-64 GCC with gnu-efi building an EFI application | `tools/build check` builds both images and checks their PE machine type (`0x200`); a short note lists the HALs and drivers on the CD | done 2026-11-28 except the SP2 slipstream: media held, the HAL and SCSI lists read, the WDK's IA-64 tools run under Wine, and `tools/build ia64-efi` and `ia64-drv` build and check IA-64 images, outside `check` because the IA-64 image takes about 30 minutes to build ([study](../research/ia64-rust-toolchain.md)) |
 | P1 | Our table dump at SGI's EFI shell on QEMU `altix350`: a small EFI application prints every configuration table and the bytes of the DSDT, with and without `NoACPIIO` | the dump matches chips' `os-handoff-tables.md` field by field, and says whether a DSDT exists at EFI time | P0 |
 | P2 | `setupldr.efi` from the CD on the ISP12160 CD-ROM (target 2), started at the shell | its first text on the serial console through EFI's console | P0, the CD |
 | P3 | The kernel starting under Microsoft's own HAL, one processor | the bugcheck code and parameters, read at `KeBugCheckEx` through QEMU's gdb stub (no display needed) | P2 |
@@ -204,9 +204,7 @@ Each step names what it measures. A step's check joins `tools/bootcheck` when it
 
 P1 to P3 need only the stock PROM, the CD and the landed QEMU model.
 
-Paused 2026-11-28: next is tracing the loader's allocator calls between its two `LocateHandle` calls ([notebook](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)).
-
-Status, 2026-11-28 ([notebook](../notebooks/sintwo.md#2026-11-28-the-tables-sgis-firmware-publishes-and-server-2003s-loader-at-the-efi-shell)):
+Status, 2026-11-28 ([notebook](../notebooks/sintwo.md#2026-11-28-the-tables-sgis-firmware-publishes-and-server-2003s-loader-at-the-efi-shell)); the work is paused:
 
 - **P1 done**, with `tools/build ia64-tables` (outside `check`, like the other IA-64 steps). A DSDT exists at EFI time as a header-only table whose AML sits behind it, with and without `NoACPIIO`; the MADT holds one local SAPIC per CPU and nothing else. Not yet run: a second CPU, or a machine with a VGA card (which adds the PCDP table).
 - **P2 passes only with a shim, and stops at the loader's own error.** Left alone, `setupldr.efi` from the Server 2003 SP1 and RTM CDs
@@ -214,19 +212,19 @@ Status, 2026-11-28 ([notebook](../notebooks/sintwo.md#2026-11-28-the-tables-sgis
   translation and faults inside itself forever. It is not the loader's translation register, key register or purge writes, and the
   model matches the SDM (`psr.dt` is unchanged on interruption). `sintwo.efi` (`tools/build ia64-sintwo`), run at the EFI shell before the
   loader, masks the timer and makes the `SAL_SET_OS_FEATURE_SET` call that unhides the DSDT and SSDTs. With it the loader prints
-  `BlGetDriveId: BlGetEfiProtocolHandles failed` and the PROM enters its POD on an unaligned reference, in two of two runs. Cause of that
-  failure not found. The firmware-version check it carries (an SMBIOS BIOS version compare, skipped without an SMBIOS table) has not run.
-  See [the notebook](../notebooks/sintwo.md#2026-11-28-the-loop-is-sgis-timer-interrupt-handler-and-a-shim-gets-setupldr-past-it).
-- **P3 not reached**, so no stop code. It waits on the loader's `BlGetDriveId` failure. `sintwo.efi` is an application for now: the
-  `Driver####` packaging and the SMBIOS and PCDP tables of P4 are not built, and masking the timer stops EFI timer events, which a
-  real driver should replace by handling the interrupt itself.
+  `BlGetDriveId: BlGetEfiProtocolHandles failed` and the PROM enters its POD on an unaligned reference, in two of two runs
+  ([notebook](../notebooks/sintwo.md#2026-11-28-the-loop-is-sgis-timer-interrupt-handler-and-a-shim-gets-setupldr-past-it)).
+  The loader's last call is `LocateHandle(ByProtocol, BlockIo)`, which returns `EFI_BUFFER_TOO_SMALL` with size 16, and it makes no second call.
+  Why is not established; a failed allocation between the calls is a guess. Next: trace `AllocatePool`, `AllocatePages` and `GetMemoryMap`
+  between the two points ([pause entry](../notebooks/sintwo.md#2026-11-28-paused-before-the-second-locatehandle-was-explained)).
+  The firmware-version check the loader carries (an SMBIOS BIOS version compare, skipped without an SMBIOS table) has not run.
+- **P3 not reached**, so no stop code. `sintwo.efi` is an application for now: the `Driver####` packaging and the SMBIOS and PCDP tables of P4 are not built, and masking the timer stops EFI timer events, which a real driver should replace by handling the interrupt itself.
 
 ## 8. What reuses and what is new, against the SN1 MIPS port
 
 | | Reused from the IP35 (SN1) port | New for SN2 |
 |---|---|---|
 | CPU | nothing: `mips-cpu` is MIPS | IA-64 PAL and SAL use, IRQL through `cr.tpr`, RSE and unwind data in our C |
-| Byte order | nothing is needed | none |
 | Firmware | the principle: real SGI firmware, our additions declared | an EFI driver instead of a chain loader and the ARC library; no flash writes, no latch, no two firmwares |
 | Node | nothing: Bedrock and SHub differ | SHub 1 headers from chips, SHub IPIs and interrupt registers |
 | PIC | `crates/pic` logic and tests as the specification; ip35 section 4.9's windows and routing | a C port; SGI's PROM already does bring-up and little-endian mode |
@@ -237,7 +235,7 @@ Status, 2026-11-28 ([notebook](../notebooks/sintwo.md#2026-11-28-the-tables-sgis
 | Install | D-0014's media policy and unattended Setup | GPT disks, a system partition, `Boot####` entries instead of ARC variables |
 | Checks | `tools/bootcheck` | an IA-64 QEMU launch, gdb-read stop codes |
 
-The Visual Workstation is the better model of the 5.x side and the poorer one of the firmware side. `vixnt` writes its own OS loader because SGI's PROM there is not a PC BIOS. SGI's SN2 firmware is the EFI that IA-64 Windows expects, so this port writes no loader.
+The Visual Workstation port (`visws`) writes its own OS loader because SGI's PROM there is not a PC BIOS. SGI's SN2 firmware is the EFI that IA-64 Windows expects, so this port writes no loader.
 
 ## 9. Risks and unknowns
 
@@ -248,12 +246,12 @@ The Visual Workstation is the better model of the 5.x side and the poorer one of
 5. **The IOC4 UART** may not be drivable by stock drivers, leaving no headless console and no debugger port.
 6. **Media and rights.** The IA-64 CDs are on archive.org; using them follows D-0014 (the owner's own media), and SGI's PROM image rights are unknown as for every held SN2 image.
 7. **GCC's IA-64 port** is live on GCC master (2026-11-28) with one volunteer maintainer and was argued over again for GCC 16. The IA-64 image pins one `rust-lang/gcc` commit.
-8. **Server 2003 SP1's `setupldr.efi` enforces minimum PAL and firmware versions.** Its firmware-version check reads the SMBIOS BIOS version and is skipped without an SMBIOS table; `sintwo.efi`'s SMBIOS table must then carry a high enough version (103 to be safe). The loader never reached the check in P2 (it stops in a firmware TLB loop first), and the RTM loader behaves the same, so RTM is not a fallback for this.
-9. **The loader's translation register rewrite** may collide with the PROM's own mappings (P2). If it is the PROM's, a different loader route or a PROM change is needed.
+8. **Server 2003 SP1's `setupldr.efi` enforces minimum PAL and firmware versions.** Its firmware-version check reads the SMBIOS BIOS version and is skipped without an SMBIOS table; `sintwo.efi`'s SMBIOS table must then carry a high enough version (103 to be safe). The loader has not reached the check: it stops at `BlGetDriveId` with the shim and loops in SGI's timer handler without it, and the RTM loader behaves the same, so RTM is not a fallback for this.
+9. **Closed by P2.** The loader's translation register rewrite is not the cause of the stop (section 7). Old text: `git show 5e1f9a9323e1:docs/designs/sintwo-nt-platform.md`.
 
 ## 10. Questions for the owner
 
-The first draft's questions on the Windows release and media, the HAL's language, the firmware route, the EFI driver's tables, the Altix 350's display, interrupt allocation and the order of machines were answered on 2026-11-27 ([section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route)). Open:
+Questions answered on 2026-11-27 are in [section 11](#11-owner-decisions-of-2026-11-27-and-the-rust-route). Open:
 
 1. Names: the port (`sintwo`), its directory and the HAL file. The EFI driver is `sintwo.efi` (section 11).
 
@@ -261,8 +259,8 @@ The first draft's questions on the Windows release and media, the HAL's language
 
 The owner decided, on 2026-11-27:
 
-- **Windows Server 2003 SP2 for Itanium-based systems first**, from IA-64 media acquired from archive.org under D-0014. The software mirror already holds the Server 2003 SP1 Enterprise and Datacenter DVDs, the RTM retail and evaluation CDs, the SP2 IA-64 CD, XP 64-Bit Edition 2002 and Version 2003, and Server 2008 and 2008 R2 with their service packs, all from archive.org; nothing needed fetching. [The toolchain study](../research/ia64-rust-toolchain.md#which-ia-64-windows-to-run) ranks them for SN2.
-- **SGI's stock PROM plus our EFI table driver**, which may add an SMBIOS naming SGI, a serial console entry in the PCDP and a DSDT supplement. The owner named the driver `sintwo.efi`.
+- **Windows Server 2003 SP2 for Itanium-based systems first**, from IA-64 media acquired from archive.org under D-0014. The software mirror holds the Server 2003 SP1 Enterprise and Datacenter DVDs, the RTM retail and evaluation CDs, the SP2 IA-64 CD, XP 64-Bit Edition 2002 and Version 2003, and Server 2008 and 2008 R2 with their service packs, all from archive.org. [The toolchain study](../research/ia64-rust-toolchain.md#which-ia-64-windows-to-run) ranks them for SN2.
+- **SGI's stock PROM plus our EFI table driver** (section 3.3), which the owner named `sintwo.efi`.
 - **A PCI VGA card first** on the Altix 350, with the Prism's ATI graphics as the goal.
 - **Interrupts allocated through SGI's firmware call** (`IOIF_INTERRUPT`), as Linux does.
 - **The Prism after the Altix 350, then every Altix**, the 4700 included.
@@ -270,7 +268,6 @@ The owner decided, on 2026-11-27:
 - **rustc gets a real `ia64` architecture.** The IA-64 image builds rustc from the nightly's source with our patches ([the study](../research/ia64-rust-toolchain.md#rustcs-ia64-architecture)), and the target spec says `ia64`. Offering the patches upstream is still open.
 - **Microsoft's WDK 7.1 IA-64 linker under Wine is the permanent linker**, as LINK32 is on MIPS. We do not write a PE writer around GNU `ld`.
 - **Pre-release IA-64 Windows builds** (Whistler, XP 64-Bit RC, Longhorn and the Longhorn Server betas) are acquired into the Library too. They are not public releases, so they stay out of the repository as the held media do (D-0014).
-- **The first proofs P1 to P3 start now** (section 7). P0 is done except the SP2 slipstream.
 
 The Rust route, from [the toolchain study](../research/ia64-rust-toolchain.md):
 
@@ -287,4 +284,4 @@ Gaps before the HAL is written, each bounded: the converter drops unwind data, s
 - QEMU `sgi-origami` `26d07c743ec`: `docs/system/ia64/altix350.rst`, `docs/system/ia64/shub.rst`, `target/ia64/README.rst`. Launcher `1021a44fc9e`: `docs/NOW.md` (Altix 350 section), `docs/plans/ia64-sgi-family.md`.
 - Library: Intel Itanium SDM rev 2.3 and SAL specification 3.4 (`cpu/itanium/`), EFI 1.10 (`standards/efi/`), ACPI 2.0 (`standards/acpi/`), DIG64 2.2 and PCDP 2.0 (`standards/dig64/`). Added for this design: the two HP Integrity Windows guides and the two Microsoft pages under `windows-ia64/`.
 - Web, public: Wikipedia articles "Windows XP 64-Bit Edition", "Windows Server 2003", "IA-64", "SGI Altix"; The Register 2011-02-03 on Windows on Altix UV; the `syunnPC/qemu-system-ia64` README at `e9acca32`; Rust's platform support list and LLVM's target list on 2026-11-27 (no IA-64); press on GCC's IA-64 port.
-- Exposure: no IRIX source, leaked Windows source or WRK was opened. One web-search summary quoted a site derived from leaked Windows Server 2003 source naming an IA-64 HAL directory; the page was not opened and nothing from it is used. Two Library result lists showed IRIX-source file paths; none was opened. The Library's mail service was down, so no list archives were searched.
+- Exposure: no IRIX source, leaked Windows source or WRK was opened. One web-search summary quoted a site derived from leaked Windows Server 2003 source naming an IA-64 HAL directory; the page was not opened and nothing from it is used. Two Library result lists showed IRIX-source file paths; none was opened.

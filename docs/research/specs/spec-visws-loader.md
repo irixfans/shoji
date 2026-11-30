@@ -1,7 +1,7 @@
 # Visual Workstation x86 ARC loader: SGI's two loader parts and the interface a replacement loader reproduces
 
 Independently reviewed in two rounds, 2026-11-27. Emulator results are model behaviour, not hardware. The supporting
-tables are in [spec-vixnt-loader-tables.md](spec-vixnt-loader-tables.md).
+tables are in [spec-visws-loader-tables.md](spec-visws-loader-tables.md).
 
 **What this is.** A spec in our words of two things, and only two. First, SGI's own contribution to the loaders that
 the Visual Workstation PROM runs for Windows 2000: a PROM-revision check in the text-mode Setup loader, and a

@@ -1,6 +1,6 @@
 # Visual Workstation x86 ARC loader: supporting tables
 
-Companion to the loader specification ([spec-vixnt-loader.md](spec-vixnt-loader.md)). Independently reviewed in two
+Companion to the loader specification ([spec-visws-loader.md](spec-visws-loader.md)). Independently reviewed in two
 rounds, 2026-11-27. Emulator results are model behaviour,
 not hardware. No decompiler output is reproduced here: every row is a fact in our own words with the address in the
 image where it was read.

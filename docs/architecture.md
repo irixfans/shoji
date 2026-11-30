@@ -180,7 +180,7 @@ flowchart TB
 
 No real Octane can run NT: RAM starts at `0x20000000` and the byte-order source is unknown. The low-RAM alias stays declared whatever the route ([D-0013](decisions/D-0013-octane-emulator-only.md)). Details: [octane design](designs/octane-nt-platform.md).
 
-The Indigo (IP20) follows the Indy and has a QEMU model on a held draft pull request ([windigo](designs/windigo-nt-platform.md)). The Everest machines (Challenge, Onyx) and the Crimson have no emulator model ([sherpa](designs/sherpa-nt-platform.md), [crimson](designs/crimson-nt-platform.md)). The Visual Workstation (`vixnt`, x86) is a separate effort with its own plans; its rulings are [D-0017](decisions/D-0017-visws-translation-ruling-25.md) and [D-0018](decisions/D-0018-wrk-quarantine-ruling-26.md).
+The Indigo (IP20) follows the Indy and has a QEMU model on a held draft pull request ([windigo](designs/windigo-nt-platform.md)). The Everest machines (Challenge, Onyx) and the Crimson have no emulator model ([sherpa](designs/sherpa-nt-platform.md), [crimson](designs/crimson-nt-platform.md)). The Visual Workstation (`visws`, x86; the project is named vixnt) is a separate effort with its own plans; its rulings are [D-0017](decisions/D-0017-visws-translation-ruling-25.md) and [D-0018](decisions/D-0018-wrk-quarantine-ruling-26.md).
 
 ## 4. Byte order per machine
 

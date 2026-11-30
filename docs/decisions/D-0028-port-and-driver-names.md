@@ -16,6 +16,8 @@ Owner decisions of 2026-11-26:
 - Drivers: `ql12160.sys`, `bcm570x.sys` (not `b57nt4.sys`), `ioc4kbd.sys`, `ioc4ser.sys` and `usbohci.sys`.
 - Port directory: `vixnt`, the Visual Workstation port (ruling 25).
 
+Amended 2026-11-30 by the owner: the port directory is `visws`. `vixnt` stays the name of the project only; no file, crate, image, directory, symbol or profile carries it. The loader image is `arcldrxp.exe` and its crate `visws-loader`.
+
 `usbohci.sys` was named on 2026-11-25: the host controller, core, hub and HID boot class in one image, with `usbstor.sys` later.
 
 ## Alternatives rejected
