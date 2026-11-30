@@ -56,6 +56,27 @@ unsafe extern "C" {
     fn fn_697bc(record: u64) -> u64;
     fn fn_6b79c(microseconds: u64);
     fn fn_683b8(text: u64, end: u64, base: u64) -> u64;
+    fn fn_03b28() -> u64;
+    fn fn_03c40(n: u64) -> u64;
+    fn fn_03d68(n: u64, value: u64);
+    fn fn_04474();
+    fn fn_05e70(address: u64) -> u64;
+    fn fn_156ec();
+    fn fn_15218(want: u64, start: u64, bytes: u64) -> i64;
+    fn fn_15480(want: u64, start: u64, bytes: u64) -> i64;
+    fn fn_15b0c(buf: u64, premium: u64, entry: u64);
+    fn fn_15fac(premium: u64, address: u64, entry: u64);
+    fn fn_161d0(a: u64, b: u64, c: u64) -> u64;
+    fn fn_2f744(address: u64, len: u64) -> u64;
+    fn fn_3d2d4(c: u64);
+    fn fn_58948(dst: u64, c: u64, n: u64);
+    fn fn_5c3c4(deadline: u64) -> u64;
+    fn fn_647c8() -> u64;
+    fn fn_64be8(dst: u64, src: u64, n: u64);
+    fn fn_675a0(s: u64) -> u64;
+    fn fn_675f4(out: u64, fmt: u64, ...) -> u64;
+    #[link_name = "fn_680cc"]
+    fn fn_680cc_one(fmt: u64, a: u64) -> u64;
 }
 
 /// 0x1af0c: Does nothing and returns 0.
@@ -474,6 +495,288 @@ pub unsafe extern "C" fn slot_command(args: u64, count: u64, mode: u64, slot: u6
         };
         fn_680cc(POOL + fmt, shown);
         0
+    }
+}
+
+/// 1 when `v` is nonzero, else 0, in one `sltu`; the compiler adds a zero-extension of the flag.
+#[inline(always)]
+fn nonzero(v: u64) -> u64 {
+    let r;
+    unsafe { asm!("sltu {r}, $zero, {v}", r = out(reg) r, v = in(reg) v, options(pure, nomem, nostack)) };
+    r
+}
+
+/// 0x293c8: Pops a value off the command (0x3d28c) and prints it with the `%P` line format.
+#[unsafe(export_name = "rb_fn_293c8")]
+#[unsafe(link_section = ".text.fn_293c8")]
+#[inline(never)]
+pub unsafe extern "C" fn print_popped_value_command(args: u64) -> u64 {
+    unsafe {
+        let v = fn_3d28c(args);
+        fn_680cc_one(g!(-31496) + 6608, v)
+    }
+}
+
+/// 0x18c28: Prints the low 32 bits of `value` as eight lowercase hex digits, high nibble first (0x3d2d4 a character).
+#[unsafe(export_name = "rb_fn_18c28")]
+#[unsafe(link_section = ".text.fn_18c28")]
+#[inline(never)]
+pub unsafe extern "C" fn print_hex_word(value: u32) {
+    unsafe {
+        let mut shift = 28;
+        loop {
+            // Hides the count from the loop rewrite, which would otherwise take a third saved register.
+            asm!("/* {0} */", inout(reg) shift, options(nomem, nostack, preserves_flags));
+            let nibble = (value >> shift) & 0xF;
+            fn_3d2d4(if nibble < 10 { nibble + 48 } else { nibble + 87 } as u64);
+            shift -= 4;
+            if shift < 0 {
+                break;
+            }
+        }
+    }
+}
+
+/// 0x17204: With `set`, pops a value into the 32-bit field at +16 of the record `args` points to at +8; otherwise
+/// prints that field as `maxerr`.
+#[unsafe(export_name = "rb_fn_17204")]
+#[unsafe(link_section = ".text.fn_17204")]
+#[inline(never)]
+pub unsafe extern "C" fn max_errors_command(args: u64, set: u64) {
+    unsafe {
+        if set != 0 {
+            let v = fn_3d28c(args);
+            wr32(rd64(args + 8) + 16, v as u32);
+        } else {
+            fn_680cc(POOL + 12336, rd32(rd64(args + 8) + 16) as i32 as i64);
+        }
+    }
+}
+
+/// 0x1848c: With `set`, pops a value into the interrupt mask (Status bits 15:8), with interrupts enabled (bit 0) when it is
+/// nonzero; then prints the mask and bit 0.
+#[unsafe(export_name = "rb_fn_1848c")]
+#[unsafe(link_section = ".text.fn_1848c")]
+#[inline(never)]
+pub unsafe extern "C" fn interrupt_mask_command(args: u64, set: u64) {
+    unsafe {
+        if set != 0 {
+            let mask = fn_3d28c(args);
+            fn_03d68(12, (fn_03c40(12) & !0xFF00) | (mask << 8) | nonzero(mask));
+        }
+        let status = fn_03c40(12);
+        fn_680cc(POOL + 11848, (status >> 8) & 0xFF, status & 1);
+    }
+}
+
+/// 0x15fac: Prints `address` and a colon, then the text of the directory `entry` (0x15b0c, laid out as `premium` says), as a
+/// line.
+#[unsafe(export_name = "rb_fn_15fac")]
+#[unsafe(link_section = ".text.fn_15fac")]
+#[inline(never)]
+pub unsafe extern "C" fn print_directory_line(premium: u64, address: u64, entry: u64) {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 80]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        // One base kept in a register: left alone the compiler builds each address and saves a shared piece.
+        let mut pool = POOL;
+        asm!("/* {0} */", inout(reg) pool, options(nomem, nostack, preserves_flags));
+        fn_675f4(b, pool + 12544, address);
+        fn_15b0c(b + fn_675a0(b), premium, entry);
+        fn_680cc(pool - 0x8000 + 11244, b);
+    }
+}
+
+/// 0x1ab34: With `set`, pops a value: nonzero turns ECC checking on, zero off (bit 0 of the node register at 0x17e0000 and bit 1
+/// of the one at 0x17c0000 set means off). Else says whether it is on.
+#[unsafe(export_name = "rb_fn_1ab34")]
+#[unsafe(link_section = ".text.fn_1ab34")]
+#[inline(never)]
+pub unsafe extern "C" fn ecc_checking_command(args: u64, set: u64) {
+    unsafe {
+        const IGNORE: u64 = 0x9200_0000_017E_0000;
+        const OTHER: u64 = 0x9200_0000_017C_0000;
+        if set != 0 {
+            if fn_3d28c(args) == 0 {
+                wr64(IGNORE, rd64(IGNORE) | 1);
+                wr64(OTHER, rd64(OTHER) | 2);
+            } else {
+                wr64(IGNORE, rd64(IGNORE) & !1);
+                wr64(OTHER, rd64(OTHER) & !2);
+            }
+            return;
+        }
+        let state = if rd64(IGNORE) & 1 == 0 { POOL + 11544 } else { POOL + 11548 };
+        fn_680cc(POOL + 11552, state, (rd64(IGNORE) & 1 != 0) as u64);
+    }
+}
+
+/// 0x16204: The memory commands by `which`: 0 fills (0x58948), 1 copies (0x64be8), 2 compares (0x161d0) and 3 sums (0x2f744),
+/// with the operands popped from `args`: a length (not for 3), a second address, the first.
+#[unsafe(export_name = "rb_fn_16204")]
+#[unsafe(link_section = ".text.fn_16204")]
+#[inline(never)]
+pub unsafe extern "C" fn mem_cmd(args: u64, which: u64) {
+    unsafe {
+        let mut third = 0;
+        if which != 3 {
+            third = fn_3d28c(args);
+        }
+        let second = fn_3d28c(args);
+        let first = fn_3d28c(args);
+        match which {
+            0 => fn_58948(first, second as i32 as i64 as u64, third),
+            1 => fn_64be8(first, second, third),
+            2 => {
+                let at = fn_161d0(first, second, third);
+                if at == u64::MAX {
+                    fn_680cc(POOL + 12488);
+                } else {
+                    fn_680cc(POOL + 12496, at);
+                }
+            }
+            3 => {
+                fn_680cc(POOL + 12528, fn_2f744(first, second));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// 0x16038: Lists the memory directory from an address, one line (0x15fac) for each run of 128-byte lines with the same entry,
+/// over a popped byte count (128 when there is none) rounded up to 128; the pager check (0x5c3c4) can end it.
+#[unsafe(export_name = "rb_fn_16038")]
+#[unsafe(link_section = ".text.fn_16038")]
+#[inline(never)]
+pub unsafe extern "C" fn directory_runs_command(args: u64, n: u64) {
+    unsafe {
+        let count = if n < 2 { 1 } else { fn_3d28c(args) };
+        let v = fn_3d28c(args);
+        let mut line = v & !127;
+        let end = line + ((count + 127) & !127);
+        let premium = (rd64(0x9200_0000_01FC_0000 + (((v >> 33) & 0x7F) << 33)) & 1 != 0) as u64;
+        let mut prev = directory_entry(v);
+        let mut start = line;
+        while line < end && fn_5c3c4(args + 1208) == 0 {
+            let entry = directory_entry(line);
+            if entry != prev {
+                fn_15fac(premium, start, prev);
+                start = line;
+            }
+            prev = entry;
+            line += 128;
+        }
+        fn_15fac(premium, start, prev);
+    }
+}
+
+/// 0x1a89c: With no word, says which node and CPU the console talks to. Else takes a CPU letter A to D (and a node), refuses
+/// on a platform whose register at 0x14000000 says so or when the node has one CPU, and hands the console over through
+/// the vector at 0x38 (then 0x4474).
+#[unsafe(export_name = "rb_fn_1a89c")]
+#[unsafe(link_section = ".text.fn_1a89c")]
+#[inline(never)]
+pub unsafe extern "C" fn switch_cpu_command(args: u64, n: u64) {
+    unsafe {
+        if n == 0 {
+            fn_680cc(POOL + 11592, fn_6b5d0(), rd64(0x9200_0000_0100_0020) + 65);
+            return;
+        }
+        let mut text = MaybeUninit::<[u8; 32]>::uninit();
+        fn_3c7a4(args, text.as_mut_ptr() as u64);
+        const PLATFORM: u64 = 0x9000_0000_1400_0000;
+        if rd64(PLATFORM) & 0xF000 == 0x4000 {
+            let name = if rd64(PLATFORM) & 0xF000 == 0x4000 {
+                4416
+            } else if rd64(PLATFORM) & 0xF000 == 0x8000 {
+                4424
+            } else {
+                4432
+            };
+            fn_680cc(POOL + 4384, POOL + name);
+            return;
+        }
+        let node = if n == 2 { fn_3d28c(args) } else { fn_6b5d0() };
+        let c = rd8(text.as_ptr() as u64);
+        let letter = if (97..123).contains(&c) { c - 32 } else { c } as u64;
+        if fn_6b5d0() == node && fn_647c8() < 2 {
+            fn_680cc(POOL + 11624);
+            return;
+        }
+        if (65..69).contains(&letter) {
+            fn_680cc(POOL + 11688, node, letter);
+            let handler = fn_05e70(0xC000_0000_1FC0_1C0C);
+            let gp = fn_03b28();
+            let vector: unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) = core::mem::transmute(0xFFFF_FFFF_BFC0_0038u64);
+            vector(node as i32 as i64 as u64, letter - 65, handler, 0, 0, gp);
+            fn_04474();
+        } else {
+            fn_680cc(POOL + 11656);
+        }
+    }
+}
+
+/// 0x15840: Lists memory directory entries bank by bank (1 GiB each) from an address, else every bank of the local node, with
+/// the optional byte count and state to match popped from `args`. A bank with size code 0 in the node register at
+/// 0x1f80008 ends a span; each span, cut to the count, goes to the standard or premium lister (0x15218, 0x15480).
+#[unsafe(export_name = "rb_fn_15840")]
+#[unsafe(link_section = ".text.fn_15840")]
+#[inline(never)]
+pub unsafe extern "C" fn dir_dump_cmd(args: u64, n: u64) {
+    unsafe {
+        let local = fn_6b5d0() as i16 as i64 as u64;
+        let want = if n >= 3 { fn_3d28c(args) } else { u64::MAX };
+        let count = if n >= 2 { fn_3d28c(args) } else { 0 };
+        let (node, mut start) = if n != 0 {
+            let v = fn_3d28c(args);
+            ((v >> 33) & 0x7F, v)
+        } else {
+            fn_680cc(POOL + 12560);
+            fn_156ec();
+            (local, 0)
+        };
+        let n33 = node << 33;
+        let sizes = rd64(0x9200_0000_01F8_0000 + n33 + 8);
+        let premium = rd64(0x9200_0000_01FC_0000 + n33) & 1 != 0;
+        let mut bank = if start != 0 { ((start & 0x1_FFFF_FFFF) >> 30) as i32 } else { 0 };
+        let end_bank = if count as i32 != 0 { (((count as u32 as u64) >> 30) as i32) + bank + 1 } else { 8 };
+        fn_680cc(POOL + 12600);
+        if bank >= end_bank {
+            return;
+        }
+        let want = want as i32 as i64 as u64;
+        let end = (end_bank as i64 as u64) << 30;
+        let mut at = (bank as i64 as u64) << 30;
+        let mut bytes = count as i32;
+        loop {
+            let shift = ((((bank >> 1) & 3) << 3) + 4) as u32;
+            let size_code = ((sizes & (15 << shift)) >> shift) as u32;
+            let address = n33 | at;
+            if start == 0 {
+                start = address;
+            }
+            let limit = if size_code == 0 {
+                address.wrapping_sub(start)
+            } else {
+                (((32i32 << size_code) << 20) as i64 as u64).wrapping_sub(start.wrapping_sub(address))
+            } as i32;
+            if bytes == 0 || (limit as u32) < (bytes as u32) {
+                bytes = limit;
+            }
+            if bytes != 0 {
+                let r = if premium { fn_15480(want, start, bytes as i64 as u64) } else { fn_15218(want, start, bytes as i64 as u64) };
+                if r != 0 {
+                    return;
+                }
+            }
+            bytes = 0;
+            at += 1 << 30;
+            start = 0;
+            bank += 1;
+            if at == end {
+                return;
+            }
+        }
     }
 }
 

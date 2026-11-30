@@ -4,7 +4,7 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd64, rd8, wr64};
+use crate::hw::{rd64, rd8, wr64, wr8};
 
 /// The address of a word of the string pool, as the PROM forms it: the mapped flash window plus a pool offset.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
@@ -19,6 +19,12 @@ const DIMM_SWAP_REG: u64 = 0x9200_0000_0178_0008;
 const BLOCK: u64 = 0x1_0000;
 /// The node register whose bit 0 the range set-up holds set while it works (node bits start at 33).
 const NODE_ENABLE_REG: u64 = 0x9200_0000_01FE_0000;
+/// The node register whose bit 1 the pattern run sets; bit 0 of it swaps the pair numbering in a failure report.
+const NODE_MODE_REG: u64 = 0x9200_0000_01FC_0000;
+/// The node register whose doubleword +8 holds the bank size and enable fields.
+const NODE_BANK_REG: u64 = 0x9200_0000_01F8_0000;
+/// The string pool as the environment-variable names see it, 0x8000 below `POOL`.
+const ENV_POOL: u64 = POOL - 0x8000;
 /// The base of the directory space the range clear works in.
 const DIRECTORY_BASE: u64 = 0x9000_0001_4000_0000;
 
@@ -44,6 +50,24 @@ unsafe extern "C" {
     fn fn_675f4(out: u64, fmt: u64, ...) -> u64;
     fn fn_6b934(buf: u64, saved: u64) -> u64;
     fn fn_6b99c(saved: u64);
+    fn fn_10df8(start: u64, end: u64, p1: u64, p2: u64, mask: u64, rec: u64, max: u64) -> i64;
+    fn fn_10c50(start: u64, end: u64, even: u64, odd: u64, bits: u64, rec: u64, max: u64) -> i64;
+    fn fn_10784(start: u64, end: u64, even: u64, odd: u64, mask: u64, rec: u64, max: u64) -> i64;
+    fn fn_105f8(start: u64, end: u64, pat: u64, step: u64, bits: u64, rec: u64, max: u64) -> i64;
+    fn fn_1029c(start: u64, end: u64, pat: u64, step: u64, mask: u64, rec: u64, max: u64) -> i64;
+    fn fn_1013c(out: u64, addr: u64) -> u64;
+    fn fn_101b0(out: u64, addr: u64, flags: u64) -> u64;
+    fn fn_3ab28(out: u64, addr: u64, n: u64) -> u64;
+    fn fn_038d8(v: u64) -> u64;
+    fn fn_038fc(v: u64, unused: u64) -> u64;
+    fn fn_03c40(n: u64) -> u64;
+    fn fn_31264(cause: u64, out: u64);
+    fn fn_313dc(node: u64, rec: u64);
+    fn fn_439b8(node: u64, rec: u64) -> u64;
+    fn fn_3d28c(args: u64) -> u64;
+    fn fn_57264(s: u64, c: u64) -> u64;
+    fn fn_69728(c: u64) -> u64;
+    fn fn_697ec(node: u64, name: u64, out: u64, default: u64, flags: u64) -> u64;
 }
 
 /// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
@@ -503,6 +527,58 @@ unsafe fn ram_pattern_test_body(fault: *mut u64, start: u64, end: u64, p1: u64, 
     }
 }
 
+/// 0x1113c: Runs the memory test's fills and checks over `[start, end)` in turn, logging each: store and load, A5 and 5A
+/// (and, when `verbose` is set, C3 and 3C), a pseudo-random series, and with `verbose` the address series. `wide` makes
+/// the check mask 64 bits, else 32. 0 when all pass, -1 at the first failure; `verbose` 2 only clears the node's records.
+#[unsafe(export_name = "rb_fn_1113c")]
+#[unsafe(link_section = ".text.fn_1113c")]
+#[inline(never)]
+pub unsafe extern "C" fn run_memory_patterns(wide: u64, start: u64, end: u64, verbose: u64, rec: u64, max: u64) -> i64 {
+    unsafe {
+        let node = node_of(start);
+        if verbose == 2 {
+            fn_55b34(node, 0);
+            return 0;
+        }
+        fn_55b34(node, 0);
+        let reg = NODE_MODE_REG + (node << 33);
+        wr64(reg, rd64(reg) | 2);
+        let mask = if wide != 0 { !0 } else { 0xFFFF_FFFF };
+        let (a5, c3, series, step) = (0x5555_5555_5555_5555u64, 0xC3C3_C3C3_C3C3_C3C3u64, 0x9E0D_E51C_090D_DE55u64, 0xC0FF_EE0C_0C0A_0B19u64);
+        let (p5, c3n) = (!a5, !c3);
+        macro_rules! run {
+            ($msg:expr, $f:ident, $x:expr, $y:expr, $z:expr) => {
+                fn_67d4c(POOL + $msg);
+                if $f(start, end, $x, $y, $z, rec, max) < 0 {
+                    fn_55b34(node, 0);
+                    return -1;
+                }
+            };
+        }
+        if verbose != 0 {
+            run!(20296, fn_10df8, a5, p5, mask);
+        }
+        run!(20312, fn_10c50, a5, p5, 0);
+        run!(20328, fn_10784, a5, p5, mask);
+        run!(20344, fn_10c50, p5, a5, 0);
+        run!(20360, fn_10784, p5, a5, mask);
+        if verbose != 0 {
+            run!(20376, fn_10c50, c3, c3n, 0);
+            run!(20392, fn_10784, c3, c3n, mask);
+            run!(20408, fn_10c50, c3n, c3, 0);
+            run!(20424, fn_10784, c3n, c3, mask);
+        }
+        run!(20440, fn_105f8, series, step, 0);
+        run!(20456, fn_1029c, series, step, mask);
+        if verbose != 0 {
+            run!(20480, fn_105f8, start, 8, 0);
+            run!(20496, fn_1029c, start, 8, mask);
+        }
+        fn_55b34(node, 0);
+        0
+    }
+}
+
 /// 0x11740: Tests and initializes the directory of `[addr, addr + len)`, then tests and zeroes the memory, logging each step
 /// (mode 2 skips both tests). Holds bit 0 of the node's register at +0x1fe0000 set meanwhile. 0, or -1 when a test fails.
 #[unsafe(export_name = "rb_fn_11740")]
@@ -631,6 +707,114 @@ pub unsafe extern "C" fn run_memory_self_test(addr: u64, verbose: u64, limit: i6
         }
         let r = fn_568f4(node_of(addr), (addr >> 31) & 3, (addr >> 30) & 1, limit as u64, 3);
         if r >= 0 && limit >= r { 0 } else { -1 }
+    }
+}
+
+/// 0x18830: Prints the memory configuration of the node (`which` nonzero: the one `args` names, else this one): for each of
+/// the eight banks its size and whether it is enabled, or disabled and why, from the node register, the `DisableMemSz`,
+/// `MemDisReason` and `DisableMemMask` variables.
+#[unsafe(export_name = "rb_fn_18830")]
+#[unsafe(link_section = ".text.fn_18830")]
+#[inline(never)]
+pub unsafe extern "C" fn print_memory_config(args: u64, which: u64) {
+    unsafe {
+        let node = (if which != 0 { fn_3d28c(args) } else { fn_6b5d0() }) as i16 as i64 as u64;
+        let mut sizes = MaybeUninit::<[u8; 32]>::uninit();
+        let mut reasons = MaybeUninit::<[u8; 32]>::uninit();
+        let mut mask = MaybeUninit::<[u8; 32]>::uninit();
+        let (sz, rs, mk) = (sizes.as_mut_ptr() as u64, reasons.as_mut_ptr() as u64, mask.as_mut_ptr() as u64);
+        let reg = NODE_BANK_REG + (node << 33) + 8;
+        let word = rd64(reg);
+        wr8(mk, 0);
+        fn_697ec(node, ENV_POOL + 11384, sz, ENV_POOL + 11400, 0);
+        fn_697ec(node, ENV_POOL + 11416, rs, ENV_POOL + 11400, 0);
+        fn_697ec(node, ENV_POOL + 1704, mk, 0, 0);
+        fn_680cc(POOL + 11720, node);
+        for bank in 0..8u64 {
+            let shift = ((bank >> 1) & 3) * 8;
+            let swap = (rd64(reg) >> 32) & 3;
+            let mut code = (word >> (shift + 4)) & 0xF;
+            let masked = fn_57264(mk, 48 + bank) != 0;
+            let present = (word >> (shift + (bank & 1))) & 1 != 0;
+            let mut reason = 0u64;
+            if masked || !present {
+                if code == 0 {
+                    code = (rd8(sz + bank) as u64).wrapping_sub(48);
+                }
+                reason = (rd8(rs + bank) as u64).wrapping_sub(48);
+            }
+            let size = if code == 0 { 0 } else { (32u32 << (code & 31)) as i32 as i64 as u64 };
+            fn_680cc(POOL + 11752, bank, bank ^ swap, size);
+            if masked || !present {
+                let c = if reason as u32 == 2 { 45 } else { 43 };
+                fn_680cc(POOL + 11800, fn_69728(c));
+            } else {
+                fn_680cc(POOL + 11832);
+            }
+        }
+    }
+}
+
+/// 0x30f0c: Prints a memory failure report from the record `rec` (address, mask, actual, expected and reread words): the
+/// node, the hub's memory errors when `show_hub` is set, the Cause register when `caught` says a bus error, the words
+/// that differ under the mask and, for a single wrong bit, the module it belongs to.
+#[unsafe(export_name = "rb_fn_30f0c")]
+#[unsafe(link_section = ".text.fn_30f0c")]
+#[inline(never)]
+pub unsafe extern "C" fn report_memory_failure(rec: u64, show_hub: u64, caught: u64) {
+    unsafe {
+        let mut buf = MaybeUninit::<[u64; 14]>::uninit();
+        let bp = buf.as_mut_ptr() as u64;
+        let why = if caught != 0 { POOL + 19984 } else { POOL + 20008 };
+        fn_680cc(POOL + 19936, why, fn_6b5d0());
+        if show_hub != 0 {
+            let node = node_of(rd64(rec));
+            if fn_439b8(node, rec + 40) != 0 {
+                fn_313dc(node, rec + 40);
+            } else {
+                fn_680cc(POOL + 20024);
+            }
+        }
+        if caught != 0 {
+            let cause = fn_03c40(13);
+            fn_31264(cause, bp);
+            fn_680cc(POOL + 20056, cause, bp);
+        }
+        fn_680cc(POOL + 20080, rd64(rec));
+        let mask = rd64(rec + 8);
+        if mask == 0 {
+            return;
+        }
+        if mask != !0 {
+            fn_680cc(POOL + 20104, mask);
+        }
+        fn_680cc(POOL + 20128, rd64(rec + 24) & rd64(rec + 8));
+        let (mask, actual, expected) = (rd64(rec + 8), rd64(rec + 24), rd64(rec + 16));
+        let diff = (actual ^ expected) & mask;
+        if diff != 0 {
+            fn_680cc(POOL + 20152, mask & expected);
+            fn_680cc(POOL + 20176, diff);
+            if fn_038d8(diff) == 1 {
+                let off = (rd64(rec) >> 33 & 0x7F) << 33;
+                let swap = rd64(NODE_MODE_REG + off);
+                let bit = fn_038fc(diff, rd64(NODE_BANK_REG + off + 8)) as i32 as i64 as u64;
+                let addr = rd64(rec);
+                if addr >> 56 == 0x90 {
+                    if swap & 1 == 0 {
+                        fn_1013c(bp + 80, addr);
+                    } else {
+                        fn_101b0(bp + 80, addr, bit + 7);
+                    }
+                } else {
+                    fn_3ab28(bp + 80, addr, bit + 8);
+                }
+                fn_680cc(POOL + 20200, bp + 80);
+            }
+        }
+        let (mask, actual, again) = (rd64(rec + 8), rd64(rec + 24), rd64(rec + 32));
+        if (actual ^ again) & mask != 0 {
+            fn_680cc(POOL + 20224, mask & again);
+        }
     }
 }
 

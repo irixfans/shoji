@@ -26,7 +26,7 @@ Each machine port lives in its own directory:
 | `ip35` | Origin 300 (IP35 software platform) |
 | `ip30` | Octane and Octane2 (IP30 software platform) |
 | `windigo` | Indigo (IP20); planned, not present |
-| `vixnt` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64); the [OS loader](vixnt/loader/README.md) and the HAL build's export tables so far |
+| `visws` | Visual Workstation 320 and 540 (x86; NT 4.0, Windows 2000, then XP and XP x64); the [OS loader](visws/loader/README.md) and the HAL build's export tables so far |
 
 | Path | Holds |
 |---|---|
@@ -55,7 +55,7 @@ Each machine port lives in its own directory:
 toolchain container, and exits non-zero if anything fails:
 
 ```sh
-tools/build check                      # host tests, firmware and devarc builds and checks, the vixnt loader build, and the vixnt HAL checks when the x86 kits are there
+tools/build check                      # host tests, firmware and devarc builds and checks, the Visual Workstation loader build and HAL checks when the x86 kits are there
 NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, with their image checks
 tools/build all                        # both; `tools/build --help` lists the single steps
 ```
@@ -63,7 +63,7 @@ tools/build all                        # both; `tools/build --help` lists the si
 The kits are not in this repository. `images` unpacks them from the `NT_KITS`
 mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)
 that has them baked in. The x86 kits (WDK 7.1, the Server 2003 SP1 DDK and the XP, Windows 2000 and XP x64 media) are
-used only by `tools/build hals-x86` ([vixnt](vixnt/README.md)). forge runs `check` on every push
+used only by `tools/build hals-x86` ([visws](visws/README.md)). forge runs `check` on every push
 (`.forge/workflows/checks.yml`); the kit steps wait for that image in a
 private registry (`.forge/workflows/kits.yml`).
 

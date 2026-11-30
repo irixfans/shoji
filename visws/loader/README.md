@@ -44,9 +44,9 @@ clang's `lld-link`.
 tools/build -w DIR loader-x86      # part of `tools/build check`; builds in the toolchain image and checks the image
 ```
 
-Run directly, `vixnt/loader/build.sh OUTDIR [WORKDIR]` keeps the container's home and cargo cache in `OUTDIR/work` unless given one.
+Run directly, `visws/loader/build.sh OUTDIR [WORKDIR]` keeps the container's home and cargo cache in `OUTDIR/work` unless given one.
 
-The step fails, never skips, when `cargo` or `lld-link` are missing. It builds `DIR/out/loader-x86/loader.exe` and runs
+The step fails, never skips, when `cargo` or `lld-link` are missing. It builds `DIR/out/loader-x86/arcldrxp.exe` and runs
 `tools/toolchain/check-loader-x86.py` on it. The build downloads the crates `-Zbuild-std` needs, as the `ntarc` step does.
 
 `boot-check` boots the image on the model (QEMU with the `visws540` machine; python3, mtools and xorriso on the host). It needs a
@@ -54,16 +54,16 @@ flash image whose ARC environment names the file, made with Launcher's `tools/vi
 
 ```sh
 tools/visws-prom-env make --prom prom1005.bin --out flash.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=vixnt loader,SystemPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoadPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoader=\os\vixnt\loader.exe,OSLoadFilename=\VIXNT,OSLoadOptions=/fastdetect /selftest'
-vixnt/loader/boot-check --qemu qemu-system-i386 --flash flash.bin --loader DIR/out/loader-x86/loader.exe --out RUNDIR
+  'w2k-disk,LoadIdentifier=arcldrxp,SystemPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoadPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoader=\os\visws\arcldrxp.exe,OSLoadFilename=\VISWS,OSLoadOptions=/fastdetect /selftest'
+visws/loader/boot-check --qemu qemu-system-i386 --flash flash.bin --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR
 ```
 
-It writes a FAT disk (FAT16; `--fat32` for FAT32) with `\os\vixnt\loader.exe` and a 9,973-byte data file `m2test.bin` beside
+It writes a FAT disk (FAT16; `--fat32` for FAT32) with `\os\visws\arcldrxp.exe` and a 9,973-byte data file `m2test.bin` beside
 it, and an ISO 9660 disc (ISO level 1, 7,001-byte `\i386\m2iso.bin`) on IDE 0's second device, presses the PROM's keys (Esc,
 `1`, Enter) and checks: the loader's first line on COM2 and on the PROM's console (a hash of a screendump crop); every
 `m2` line the loader prints on COM2 against the size, CRC-32, spot-read CRCs and status codes the host computes from the
 images; the same lines on the console (a hash of the block); and the PROM showing its Welcome menu again. The loader's own last
-COM2 line, `vixnt-loader: exit status 0`, is required: the PROM's "Client program exits with a status of 0" text shows in some runs and
+COM2 line, `arcldrxp: exit status 0`, is required: the PROM's "Client program exits with a status of 0" text shows in some runs and
 not others (probably the Enter key's release answers the "press any key" prompt; not tested), so the check accepts that text or the
 Welcome menu on the PROM side and takes the return code from the loader's line (a self-test failure returns the ARC status, nonzero). `--corrupt fat|iso` flips one byte of a data file after the expected values are taken, and the
 check then fails (exit 1); `--nocd` boots without the CD, so the loader's own check fails, and the check shows its exit line as `exit status 8`. The keys are timed, not looked for, and the PROM's start-up is known to vary (see
@@ -74,12 +74,12 @@ never written) and compares what the loader prints with what the host works out 
 
 ```sh
 tools/visws-prom-env make --prom prom1005.bin --out flash.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=vixnt loader,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\vixldr.exe,OSLoadOptions=/fastdetect /m3'
-vixnt/loader/boot-check --m3 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash.bin \
-  --loader DIR/out/loader-x86/loader.exe --out RUNDIR
+  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect /m3'
+visws/loader/boot-check --m3 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash.bin \
+  --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR
 ```
 
-It converts the disk to a raw copy in `RUNDIR`, puts the loader beside the HAL as `\os\winnt50\vixldr.exe` on the system partition
+It converts the disk to a raw copy in `RUNDIR`, puts the loader beside the HAL as `\os\winnt50\arcldrxp.exe` on the system partition
 (`--sys-part`, `--sys-dir`) and boots it. The host reads the kernel, HAL and every imported DLL out of the copy with mtools, parses them
 with `hostpe.py` (a second PE reader, `struct` only), predicts the placement from the memory list the loader printed, maps each image
 and snaps its imports, and compares every `m3` line the loader prints (file size and CRC-32, base, entry, relocation, export and import
@@ -159,7 +159,7 @@ real hardware.
 
 | Question | Answer |
 |---|---|
-| Open by name on FAT | `scsi(0)disk(0)rdisk(0)partition(1)\os\vixnt\m2test.bin`, mode 0, works; `GetFileInformation` gives start 0 and end = the file size, so the size is `end - start` |
+| Open by name on FAT | `scsi(0)disk(0)rdisk(0)partition(1)\os\visws\m2test.bin`, mode 0, works; `GetFileInformation` gives start 0 and end = the file size, so the size is `end - start` |
 | Raw handles | `Open` of a `partition(n)` and of `scsi(0)cdrom(1)fdisk(0)` in mode 0 works; `GetFileInformation` gives start 0 and end = the device's size in bytes (the partition's 512-byte sectors times the count; the CD's image size) |
 | Unaligned reads | `Seek` plus `Read` at byte 1001 for 3,333 bytes through the PROM by name, through ntarc's FAT reader on the raw partition, and through ntarc's ISO reader on the raw CD all return the exact bytes (CRC-32 equals the host's); so do raw reads of 77 bytes at 1,001 on the partition and 3,001 at 40,965 on the CD |
 | Short read at the end of a file | 300 bytes asked at 100 from the end: status 0, count 100 |
@@ -223,7 +223,7 @@ What the loader builds, and the rule behind each part:
 | Entry | The PROM's page directory stays; the table behind entry `0x3ff` is cleared and given the PCR page at `0xffdff000` and the shared-data page at `0xffdf0000`; the KSEG0 alias of free memory, the loader's image and stack, and the PROM's temporary memory below 16 MB is unmapped; GDT entries `0x28` and `0x30` are rebased and GDTR and IDTR reloaded with their KSEG0 aliases; then `call` with the block as the one argument |
 
 `boot-check --m4` boots SGI's loader and ours on copies of the same disk (each on its own qcow2 overlay of one raw copy, which holds
-`vixldr.exe` for ours), holds each at the kernel's first instruction with a gdb hardware breakpoint (`m4kdump.py`), saves registers and
+`arcldrxp.exe` for ours), holds each at the kernel's first instruction with a gdb hardware breakpoint (`m4kdump.py`), saves registers and
 the first 32 MB of memory through QMP, decodes both (`m4.py`: the block and everything it reaches), and prints one row per field:
 offset or name, ours, SGI's, and a verdict. `equal` and `expected` (a difference with the rule named in the row) pass; `DIFFERENT`
 fails the check. Some checks are against the files rather than SGI's block: the hive, NLS tables and font in memory against the disk
@@ -233,12 +233,12 @@ the boot-driver list against the host's reading of the hive (`hosthive.py`).
 ```sh
 tools/visws-prom-env make --prom prom1005.bin --out flash-sgi.bin --console g --boot w2k-disk
 tools/visws-prom-env make --prom prom1005.bin --out flash-ours.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=vixnt loader,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\vixldr.exe,OSLoadOptions=/fastdetect'
-vixnt/loader/boot-check --m4 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
-  --loader DIR/out/loader-x86/loader.exe --out RUNDIR           # the field-by-field diff; --tamper must exit 1
-vixnt/loader/boot-check --m4-boot --disk ... --flash flash-ours.bin --loader ... --out RUNDIR      # the desktop is reached
+  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect'
+visws/loader/boot-check --m4 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
+  --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR           # the field-by-field diff; --tamper must exit 1
+visws/loader/boot-check --m4-boot --disk ... --flash flash-ours.bin --loader ... --out RUNDIR      # the desktop is reached
 # the same with a flash whose OSLoadOptions add /bootdevice=scsi(0)disk(0)rdisk(7)partition(1): the kernel must stop
-vixnt/loader/boot-check --m4-boot --expect-stop --disk ... --flash flash-bad.bin --loader ... --out RUNDIR
+visws/loader/boot-check --m4-boot --expect-stop --disk ... --flash flash-bad.bin --loader ... --out RUNDIR
 ```
 
 Results (2026-11-27, the `visws-gfx-rebase` QEMU build of 2026-11-26 (tip `f509a76d732` in the milestone 0 notes, not re-checked), PROM 1.1005, SP4 disk): the diff has 176 rows, 140 equal, 36
@@ -295,12 +295,12 @@ requires the same code and parameters (addresses aside); `--expect-bugcheck` nam
 ```sh
 tools/visws-prom-env make --prom prom1005.bin --out flash-sgi.bin --console g --boot w2k-disk
 tools/visws-prom-env make --prom prom1005.bin --out flash-ours.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=vixnt loader,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\vixldr.exe,OSLoadOptions=/fastdetect'
-vixnt/loader/boot-check --m5 --disk xp-hybrid.raw --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
-  --loader DIR/out/loader-x86/loader.exe --out RUNDIR --kernel ntoskrnl.exe       # --tamper must exit 1
-vixnt/loader/boot-check --m5-boot --disk ... --flash flash-ours.bin --flash-sgi flash-sgi.bin --loader ... --out RUNDIR --kernel ntoskrnl.exe
+  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect'
+visws/loader/boot-check --m5 --disk xp-hybrid.raw --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
+  --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR --kernel ntoskrnl.exe       # --tamper must exit 1
+visws/loader/boot-check --m5-boot --disk ... --flash flash-ours.bin --flash-sgi flash-sgi.bin --loader ... --out RUNDIR --kernel ntoskrnl.exe
 # a flash whose OSLoadOptions add /bootdevice=scsi(0)disk(0)rdisk(7)partition(1)
-vixnt/loader/boot-check --m5-boot --expect-bugcheck 0x7b --disk ... --flash flash-bad.bin --loader ... --out RUNDIR --kernel ntoskrnl.exe
+visws/loader/boot-check --m5-boot --expect-bugcheck 0x7b --disk ... --flash flash-bad.bin --loader ... --out RUNDIR --kernel ntoskrnl.exe
 ```
 
 Results (2026-11-27, the `visws-gfx-rebase` QEMU build of 2026-11-26 20:58, PROM 1.1005, the XP test disk above with the experiment's
@@ -308,10 +308,10 @@ patched HAL):
 
 | Check | Result |
 |---|---|
-| `--m5`, SGI's loader against ours, at the kernel's first instruction (0x805eaabf) | 189 rows: 146 equal, 43 expected-difference, 0 `DIFFERENT`, exit 0 ([the diff](../../docs/notebooks/vixnt/xp-block-diff-20261127.txt)) |
+| `--m5`, SGI's loader against ours, at the kernel's first instruction (0x805eaabf) | 189 rows: 146 equal, 43 expected-difference, 0 `DIFFERENT`, exit 0 ([the diff](../../docs/notebooks/visws/xp-block-diff-20261127.txt)) |
 | `--m5 --tamper` (one bit of our boot device name) | 145 equal, 43 expected, 1 `DIFFERENT`, exit 1 |
-| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: c000021a` (bug check 0x4C), the session manager ended with 0xc0000005, the same parameters under both ([ours](../../docs/notebooks/vixnt/xp-our-loader-stop-c000021a-20261127.png), [SGI's](../../docs/notebooks/vixnt/xp-sgi-loader-stop-c000021a-20261127.png)); exit 0 |
-| `--m5-boot --expect-bugcheck 0x7b` with `/bootdevice=` naming a disk that is not there | `STOP: 0x0000007B (0xFD6E2524, 0xC0000034, 0, 0)` INACCESSIBLE_BOOT_DEVICE ([screen](../../docs/notebooks/vixnt/xp-our-loader-stop-7b-20261127.png)); exit 0 |
+| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: c000021a` (bug check 0x4C), the session manager ended with 0xc0000005, the same parameters under both ([ours](../../docs/notebooks/visws/xp-our-loader-stop-c000021a-20261127.png), [SGI's](../../docs/notebooks/visws/xp-sgi-loader-stop-c000021a-20261127.png)); exit 0 |
+| `--m5-boot --expect-bugcheck 0x7b` with `/bootdevice=` naming a disk that is not there | `STOP: 0x0000007B (0xFD6E2524, 0xC0000034, 0, 0)` INACCESSIBLE_BOOT_DEVICE ([screen](../../docs/notebooks/visws/xp-our-loader-stop-7b-20261127.png)); exit 0 |
 | `--m3` with the stock `halborg.dll` and the XP kernel | the three queued-lock imports unresolved, status 15, as the host predicts |
 | Milestone 4 on the Windows 2000 disk with this build | `--m4` 176 rows, 140 equal, 36 expected, 0 `DIFFERENT`, as before; `--m4-boot` reaches the desktop |
 
@@ -331,14 +331,14 @@ SYSTEM hive (format 1.5, lh leaves, a big-data value; 2.9 MB), see "A real insta
 The first runs double-faulted (0x7F) before the session manager, under both loaders. The cause was the test HAL: the patch added its
 stub section on the page that holds the end of the HAL's last discardable section, and XP freed that page with the HAL's start-up
 code, so the next spin lock took a page fault on the stub, the fault took a lock again, and the stack ran out. With the section on a
-page of its own the fault is gone.
+page of its own the fault is gone. The evidence's `patch_hal_pagealigned.py` makes that change.
 
 The patch appends its `.xpstub` section at RVA 0x244c0, four bytes after the end of the HAL's last discardable section, `.reloc` (RVA 0x244bc).
 Observed in a dump at the stop: the HAL's pages from `0x80371000` unmapped and about 49 nested page-fault frames of 0xEC bytes, the lowest
 one's EIP the stub's entry `0x803764C0`, until the 12 KB kernel stack ran out. Observed with a write watch on the page table entry of
 `0x80376000`: the kernel's routine that frees initialisation pages zeroed it. That the free routine takes a partly used last page is read from
 the observation, not from its code. The earlier experiment (`visws-xp-desktop-20261126`) did not fault on the same disk with unaligned stubs.
-That disk and this one both double-fault on today's QEMU build and on one of 2026-11-26 12:16; the build that experiment used is gone, so why
+That disk and this one both double-fault on today's QEMU build and on one of 2026-11-26 12:16; the build that experiment used (of 2026-11-26 00:14) is gone, so why
 it survived is not known.
 
 Not done or not verified: any measurement with a different `LoaderPagesSpanned`; the

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""usage: boot-check --qemu QEMU --flash FLASH --loader LOADER.EXE --out DIR [--corrupt fat|iso] [--nocd]   Boots loader.exe on the visws540 model through the PROM.
+"""usage: boot-check --qemu QEMU --flash FLASH --loader LOADER.EXE --out DIR [--corrupt fat|iso] [--nocd]   Boots arcldrxp.exe on the visws540 model through the PROM.
 
-Builds a FAT disk holding \\os\\vixnt\\loader.exe and a data file beside it, and an ISO 9660 CD with another, starts QEMU with
+Builds a FAT disk holding \\os\\visws\\arcldrxp.exe and a data file beside it, and an ISO 9660 CD with another, starts QEMU with
 FLASH (a PROM image whose ARC environment names the loader, see README.md), gets the PROM to start it, and checks that the loader's
 line is on COM2 and on the PROM's console (a crop of the screendump), that the loader's file reads (size and CRC-32 through the PROM,
 through its own FAT reader and through its ISO reader, unaligned reads, status codes) equal what the host computes, and that the PROM's
-Welcome menu is back afterwards, and that the loader's last COM2 line is "vixnt-loader: exit status 0" (mandatory: the PROM's
+Welcome menu is back afterwards, and that the loader's last COM2 line is "arcldrxp: exit status 0" (mandatory: the PROM's
 own exit text does not always show, and a failed self-test returns nonzero). --corrupt changes one byte of the data file on the disk
 or the CD after the expected values are taken, and --nocd drops the CD, to show the check fails. Needs mtools and xorriso. Saves the disks, logs and screendumps in DIR.
 
@@ -27,14 +27,14 @@ import argparse, hashlib, json, os, random, re, socket, struct, subprocess, sys,
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import m4
 
-BANNER = b"vixnt loader: hello from an ARC client, argc 9"
-EXIT_RE = re.compile(rb"vixnt-loader: exit status (\d+)\r?\n")
+BANNER = b"arcldrxp: hello from an ARC client, argc 9"
+EXIT_RE = re.compile(rb"arcldrxp: exit status (\d+)\r?\n")
 # sha256 of the screendump's raw pixels (x, y, width, height, hash): the loader's first text line, the PROM's
 # "Client program exits" line, and the Welcome menu's heading
-LINE_CROP = (148, 124, 620, 20, "0f027885a31c8d7d3c83828406efdafd81e71489760ab1443dedb05f969d9530")
+LINE_CROP = (148, 124, 620, 20, "362d42ddef02de5062e2bceed6bfd940a46f53c383b4af2c7fb92ff3407b8954")
 EXIT_CROP = (148, 524, 360, 20, "f7b7af8ee796e14f4044a6568e143c5eb150a2451a06004c6b6c6da7c7d15b08")
 # the loader's "m2 ..." lines, the same on each run
-M2_CROP = (148, 184, 700, 260, "3c3198bc24ebe9ef2e41d6751e2c9aa48cf610aac9230a0d1ca80ca56ac2e7d4")
+M2_CROP = (148, 184, 700, 260, "e301b53b5c1074fc1b2a4c9b32c3dccb659755192d93d300f44f2332edc2d850")
 WELCOME_CROP = (60, 100, 520, 100, "deacb8094386f638ead69973d058e14e0b22392e5cce45e9eeabbbb10df94e2f")
 PART_START = 63
 DISK_SECTORS = 64 << 11
@@ -51,12 +51,12 @@ def disk(path, loader, fat32):
         f.seek(446)
         f.write(struct.pack("<B3sB3sII", 0x80, b"\xfe\xff\xff", 6, b"\xfe\xff\xff", PART_START, DISK_SECTORS - PART_START) + bytes(48) + b"\x55\xaa")
     img = f"{path}@@{PART_START * 512}"
-    subprocess.run(["mformat", "-i", img, "-v", "VIXNT"] + (["-F"] if fat32 else []) + ["::"], check=True)
-    subprocess.run(["mmd", "-i", img, "::/os", "::/os/vixnt"], check=True)
-    subprocess.run(["mcopy", "-i", img, loader, "::/os/vixnt/loader.exe"], check=True)
+    subprocess.run(["mformat", "-i", img, "-v", "VISWS"] + (["-F"] if fat32 else []) + ["::"], check=True)
+    subprocess.run(["mmd", "-i", img, "::/os", "::/os/visws"], check=True)
+    subprocess.run(["mcopy", "-i", img, loader, "::/os/visws/arcldrxp.exe"], check=True)
     with open(path + ".data", "wb") as f:
         f.write(DATA)
-    subprocess.run(["mcopy", "-i", img, path + ".data", "::/os/vixnt/m2test.bin"], check=True)
+    subprocess.run(["mcopy", "-i", img, path + ".data", "::/os/visws/m2test.bin"], check=True)
     os.unlink(path + ".data")
 
 
@@ -64,12 +64,12 @@ def iso(path, work):
     tree = f"{work}/isotree"
     os.makedirs(f"{tree}/i386", exist_ok=True)
     open(f"{tree}/i386/m2iso.bin", "wb").write(ISO_DATA)
-    open(f"{tree}/readme.txt", "wb").write(b"vixnt loader m2 test disc\n")
+    open(f"{tree}/readme.txt", "wb").write(b"arcldrxp m2 test disc\n")
     # fixed times (the files' for the directory records, SOURCE_DATE_EPOCH for the volume's) make the raw CD reads repeat
     for d, _, files in os.walk(tree):
         for n in [d] + [f"{d}/{f}" for f in files]:
             os.utime(n, (1000000000, 1000000000))
-    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-iso-level", "1", "-V", "VIXNTM2", "-o", path, tree],
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-iso-level", "1", "-V", "VISWSM2", "-o", path, tree],
                    check=True, env={**os.environ, "SOURCE_DATE_EPOCH": "1000000000"})
 
 
@@ -81,7 +81,7 @@ def expected(disk_path, iso_path):
     """The lines the loader prints, from the clean images."""
     d, c = open(disk_path, "rb").read(), open(iso_path, "rb").read()
     part = d[PART_START * 512:]
-    pdev = f"{PART_DEV}\\os\\vixnt\\m2test.bin"
+    pdev = f"{PART_DEV}\\os\\visws\\m2test.bin"
     cdsize = len(c)
     return [
         f"m2 prom {len(DATA)} {crc(DATA)} {pdev}",
@@ -303,7 +303,7 @@ def main_m3(a):
     parts = partitions(raw)
     root, sysp = parts[a.root_part - 1], parts[a.sys_part - 1]
     sys_dir = a.sys_dir.strip("\\").replace("\\", "/")
-    subprocess.run(["mcopy", "-o"] + mtools(raw, sysp, a.loader, f"::/{sys_dir}/vixldr.exe"), check=True)
+    subprocess.run(["mcopy", "-o"] + mtools(raw, sysp, a.loader, f"::/{sys_dir}/arcldrxp.exe"), check=True)
     for put in a.put:
         name, _, src = put.partition("=")
         subprocess.run(["mcopy", "-o"] + mtools(raw, root, src, "::" + a.win.replace("\\", "/") + "/system32/" + name), check=True)
@@ -411,7 +411,7 @@ def main_m4(a):
         subprocess.run(["qemu-img", "convert", "-O", "raw", a.disk, base], check=True)  # a copy: the source is never written
     parts = partitions(base)
     # the loader goes onto the converted copy once; both boots start from it (SGI's does not look at the file)
-    subprocess.run(["mcopy", "-o"] + mtools(base, parts[a.sys_part - 1], a.loader, f"::/{a.sys_dir.strip(chr(92)).replace(chr(92), '/')}/vixldr.exe"), check=True)
+    subprocess.run(["mcopy", "-o"] + mtools(base, parts[a.sys_part - 1], a.loader, f"::/{a.sys_dir.strip(chr(92)).replace(chr(92), '/')}/arcldrxp.exe"), check=True)
     if a.grow_hive:
         hive_path = f"{a.win}\\system32\\config\\system"
         open(f"{out}/grown.hive", "wb").write(m4.grow_hive(fat_read(base, parts[a.root_part - 1], hive_path), a.grow_hive))

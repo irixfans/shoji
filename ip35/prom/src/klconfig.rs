@@ -1,10 +1,10 @@
 //! The configuration record subsystem (see subsystems.tsv): record lookups and the router path search over them.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_klconfig1.py and scenarios_ip35_klconfig_2.py.
+//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_klconfig1.py, scenarios_ip35_klconfig_2.py and scenarios_ip35_klconfig_r5.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
 
 /// A string of the pool, as the PROM forms the address: the mapped flash window plus an offset from a base the
 /// instructions name.
@@ -34,13 +34,19 @@ unsafe extern "C" {
 /// The address a 32-bit offset (sign-extended) names within the node whose number sits in bits 39:33 of `node_bits`.
 #[inline(always)]
 fn at_node(offset: u32, node_bits: u64) -> u64 {
+    at_node64(offset as i32 as i64 as u64, node_bits)
+}
+
+/// The address a 64-bit offset names within the node whose number sits in bits 39:33 of `node_bits`.
+#[inline(always)]
+fn at_node64(offset: u64, node_bits: u64) -> u64 {
     // Two instructions each for the window and the mask, where the compiler's constants take three.
     let (window, mask): (u64, u64);
     unsafe {
         asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
             w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
     }
-    window | ((offset as i32 as i64 as u64).wrapping_add(node_bits) & mask)
+    window | (offset.wrapping_add(node_bits) & mask)
 }
 
 /// 0x6000: The low byte of the doubleword at the start of the block 0x294ec returns.
@@ -474,6 +480,352 @@ pub unsafe extern "C" fn store_record_address_nibble(rec: u64) {
 #[inline(never)]
 pub unsafe extern "C" fn cpu_hook_always_zero(_offset: u64) -> u64 {
     0
+}
+
+/// 0x4a4d4: Bit 1 of the word at +284 of the 64-byte entry that bits 2:0 of `index` select, from `base`.
+#[unsafe(export_name = "rb_fn_4a4d4")]
+#[unsafe(link_section = ".text.fn_4a4d4")]
+#[inline(never)]
+pub unsafe extern "C" fn entry_flag_bit_1(base: u64, index: u64) -> u64 {
+    unsafe {
+        // The load in assembler, so its result stays a 64-bit value: Rust's 32-bit result costs a move to widen.
+        let word: u64;
+        asm!("lw {w}, 284({a})", w = out(reg) word, a = in(reg) base + ((index & 7) << 6), options(readonly, nostack, preserves_flags));
+        word & 2
+    }
+}
+
+/// 0x45440: Stores bits 27:24 of the record's address in the low four bits of the word at +36 and sets bits 19 and 8:4,
+/// leaving the rest.
+#[unsafe(export_name = "rb_fn_45440")]
+#[unsafe(link_section = ".text.fn_45440")]
+#[inline(never)]
+pub unsafe extern "C" fn set_record_address_nibble_and_flags(rec: u64) {
+    unsafe { wr32(rec + 36, (rd32(rec + 36) & !0xF) | ((rec >> 24) as u32 & 0xF) | 0x8_01F0) }
+}
+
+/// 0x45208: Copies up to `n` bytes of the string `src` to `dst`, the end mark included; returns `dst`.
+#[unsafe(export_name = "rb_fn_45208")]
+#[unsafe(link_section = ".text.fn_45208")]
+#[inline(never)]
+pub unsafe extern "C" fn copy_string_bounded(dst: *mut u8, src: *const u8, n: u64) -> *mut u8 {
+    unsafe {
+        if n != 0 {
+            let mut d = dst;
+            let mut s = src;
+            let end = src.add(n as usize);
+            loop {
+                let c = *s;
+                *d = c;
+                if c == 0 {
+                    break;
+                }
+                // Keeps the loop on the two pointers: the optimiser's offset addressing costs two instructions.
+                asm!("/* {0} {1} */", inout(reg) s, inout(reg) d, options(pure, nomem, nostack, preserves_flags));
+                s = s.add(1);
+                d = d.add(1);
+                if s == end {
+                    break;
+                }
+            }
+        }
+        dst
+    }
+}
+
+/// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
+macro_rules! g {
+    ($slot:expr) => {{
+        let v: u64;
+        asm!("ld {v}, {s}($gp)", v = out(reg) v, s = const $slot, options(readonly, nostack, preserves_flags));
+        v
+    }};
+}
+
+/// Calls the routine whose address the global pointer table holds at `slot`.
+macro_rules! gp_call {
+    ($slot:expr, ($($t:ty),*) $(-> $r:ty)?, $($a:expr),*) => {{
+        let f: unsafe extern "C" fn($($t),*) $(-> $r)? = core::mem::transmute(g!($slot));
+        f($($a),*)
+    }};
+}
+
+unsafe extern "C" {
+    fn fn_44e7c(slot: u64, byte: u64) -> u64;
+    fn fn_44e84(node: u64) -> u64;
+    fn fn_54494(node: u64, parent: u64) -> u64;
+    fn fn_54568(node: u64, rec: u64) -> u64;
+    fn fn_54a90(node: u64) -> u64;
+    fn fn_58a88(rec: u64, ptr: u64, kind: u64) -> u64;
+}
+
+/// 0x3915c: Reads a number from the text `src` (at most 15 characters, a leading `<` left out, leading zeros skipped) into
+/// `*first` and, from after the first `:`, a second into `*second`; with no `:` the second is the first.
+#[unsafe(export_name = "rb_fn_3915c")]
+#[unsafe(link_section = ".text.fn_3915c")]
+#[inline(never)]
+pub unsafe extern "C" fn parse_number_pair(src: u64, first: *mut u8, second: *mut u8) {
+    unsafe {
+        let mut text = MaybeUninit::<[u8; 16]>::uninit();
+        let buf = text.as_mut_ptr() as *mut u8;
+        gp_call!(-30904, (*mut u8, u64, u64), buf, src, 16);
+        *buf.add(15) = 0;
+        let mut p = if *buf == b'<' { buf.add(1) } else { buf };
+        while *p == b'0' {
+            p = p.add(1);
+        }
+        *first = gp_call!(-30896, (*const u8, u64) -> u8, p, 0);
+        let colon = gp_call!(-30984, (*const u8, u64) -> *const u8, p, 58);
+        if colon.is_null() {
+            *second = *first;
+            return;
+        }
+        p = colon.add(1) as *mut u8;
+        while *p == b'0' {
+            p = p.add(1);
+        }
+        *second = gp_call!(-30896, (*const u8, u64) -> u8, p, 0);
+    }
+}
+
+/// 0x44d7c: Adds a graphics component (type 10, class 0x50) for the widget at `id` (node in bits 39:33, a byte in bits 31:24)
+/// to its node's records; 0 with a warning when a record cannot be taken.
+#[unsafe(export_name = "rb_fn_44d7c")]
+#[unsafe(link_section = ".text.fn_44d7c")]
+#[inline(never)]
+pub unsafe extern "C" fn build_graphics_component(id: u64) -> u64 {
+    unsafe {
+        let node = (id >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30568));
+            return 0;
+        }
+        wr8(rec + 5, 80);
+        let r = fn_54494(node, rec);
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30624), node);
+            return 0;
+        }
+        wr64(r + 80, 0);
+        wr64(r + 72, 0);
+        wr32(r + 68, 0);
+        wr32(r + 92, 0);
+        wr32(r + 56, 0);
+        wr32(r + 60, 0);
+        wr32(r + 28, (node << 4) as u32);
+        wr8(r + 24, 0);
+        wr64(r + 16, u64::MAX);
+        wr8(r + 2, 21);
+        wr8(r, 10);
+        wr16(r + 34, node as u16);
+        wr32(r + 64, 0x0C0D_E000);
+        wr8(r + 32, (id >> 24) as u8);
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x44e8c: Adds an XTHD component (type 31, class 105) for the widget at `id`, as 0x44d7c does for a graphics one; its unit
+/// byte at +10 comes from 0x44e7c.
+#[unsafe(export_name = "rb_fn_44e8c")]
+#[unsafe(link_section = ".text.fn_44e8c")]
+#[inline(never)]
+pub unsafe extern "C" fn build_xthd_component(id: u64) -> u64 {
+    unsafe {
+        let node = (id >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30680));
+            return 0;
+        }
+        wr8(rec + 5, 105);
+        let byte = (id >> 24) & 0xFF;
+        wr8(rec + 10, fn_44e7c(fn_44e84(node), byte) as u8);
+        let r = fn_54494(node, rec);
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30728), node);
+            return 0;
+        }
+        wr32(r + 28, (node << 4) as u32);
+        wr8(r + 24, 0);
+        wr64(r + 16, u64::MAX);
+        wr8(r + 2, 21);
+        wr8(r, 31);
+        wr16(r + 34, node as u16);
+        wr8(r + 32, byte as u8);
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x450e4: Adds a component of type `kind` (class 0x84, or 0x83 for kind 29) for the record at `from` (node in bits 39:33, a
+/// byte in bits 31:24, a nibble from the word at +4) to its node's records; 0 with a warning when a record cannot be taken.
+#[unsafe(export_name = "rb_fn_450e4")]
+#[unsafe(link_section = ".text.fn_450e4")]
+#[inline(never)]
+pub unsafe extern "C" fn build_class_8_component(from: u64, kind: u64) -> u64 {
+    unsafe {
+        let node = (from >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30376));
+            return 0;
+        }
+        wr8(rec + 5, if kind == 29 { 131 } else { 132 });
+        let r = fn_54494(node, rec);
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30424), node);
+            return 0;
+        }
+        wr8(r + 2, 1);
+        wr64(r + 16, u64::MAX);
+        wr8(r, kind as u8);
+        let byte = (from >> 24) as u8;
+        wr8(r + 24, byte);
+        let nibble = (rd32(from + 4) as i32 >> 28) as u8 & 0xF;
+        wr16(r + 34, node as u16);
+        wr8(r + 32, byte);
+        wr32(r + 28, u32::MAX);
+        wr8(r + 3, nibble);
+        fn_54568(node, rec)
+    }
+}
+
+unsafe extern "C" {
+    fn fn_2c7c0(node: u64) -> u64;
+    fn fn_2c9a8(node: u64) -> u64;
+    fn fn_03a20() -> u64;
+    fn fn_3c9ac(ch: u64);
+    fn fn_4223c(rec: u64, code: u64, out: u64, a3: u64, flags: u64, a5: u64);
+    fn fn_44b34(rec: u64, key: u64) -> u64;
+    fn fn_47b04(node: u64, a: u64, b: u64, c: u64, d: u64) -> u64;
+    fn fn_64198(dst: u64, n: u64) -> u64;
+    fn fn_64be8(dst: u64, src: u64, n: u64);
+    fn fn_66810(rec: u64);
+    fn fn_668b0(rec: u64);
+    fn fn_697bc(flag: u64) -> u64;
+}
+
+/// The window address a board slot's key names: the first board record of `node` of kind 0x70 whose flag byte (+9) has bit 4 and
+/// that has a slot of kind `slot_kind` with bit 5 of +2, turned into an address from the key 0x47b04 gives; 0 when there is none.
+#[inline(always)]
+unsafe fn flagged_slot_address(node: u64, slot_kind: u64) -> u64 {
+    unsafe {
+        // The window and mask constants held once, as SGI's code does, instead of formed again at every use.
+        let (window, mask): (u64, u64);
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+        let node_bits = node << 33;
+        let table = rd64((window.wrapping_add(node_bits) | 0x2000) + 72);
+        let first = rd32((window.wrapping_add(node_bits) | (table & mask)) + 20);
+        let mut rec = if first == 0 { 0 } else { window | (first as i32 as i64 as u64).wrapping_add(node_bits) & mask };
+        let slot = loop {
+            if rec == 0 {
+                return 0;
+            }
+            rec = fn_44b34(rec, 112);
+            if rec == 0 {
+                return 0;
+            }
+            if rd8(rec + 9) & 0x10 != 0 {
+                let s = fn_58a88(rec, 0, slot_kind);
+                if s != 0 && rd8(s + 2) & 0x20 != 0 {
+                    break s;
+                }
+            }
+            let next = rd32(rec);
+            let home: u64;
+            // The node field of the record's address in place, in the three instructions SGI uses (a held mask costs a saved register).
+            asm!("dsrl32 {h}, {r}, 1", "andi {h}, {h}, 0x7f", "dsll32 {h}, {h}, 1", h = out(reg) home, r = in(reg) rec, options(pure, nomem, nostack));
+            rec = if next == 0 { 0 } else { window | (next as i32 as i64 as u64).wrapping_add(home) & mask };
+        };
+        let key = fn_47b04(node, rd8(slot + 32) as u64, rd8(slot + 24) as u64, ((rd16(slot + 36) >> 12) & 3) as u64, 0);
+        let step = ((key >> 32) & 7) as i64 - ((key >> 37) & 3) as i64;
+        let flag = (key >> 35) as u32 & 3 == 0;
+        let low = if step < 2 {
+            (step << 21) + if flag { 0x20_0000 } else { 0xA0_0000 }
+        } else {
+            (step << 20) + if flag { 0x40_0000 } else { 0xC0_0000 }
+        };
+        // The key's top halfword as the node field, and its byte at bit 40 as an offset: three and two instructions where
+        // the compiler's masks take more.
+        let (top, mid): (u64, u64);
+        asm!("dsra32 {t}, {k}, 16", "dsll32 {t}, {t}, 1", "dsrl32 {m}, {k}, 8", "andi {m}, {m}, 0xff", "dsll {m}, {m}, 24",
+            t = out(reg) top, m = out(reg) mid, k = in(reg) key, options(pure, nomem, nostack));
+        let bit = ((key >> 39) & 1) << 19;
+        bit | low as u64 | top.wrapping_add(mid).wrapping_add((-55i64 << 57) as u64)
+    }
+}
+
+/// 0x2c7c0: `flagged_slot_address` for a slot of kind 41 on `node` (-1 is the local node).
+#[unsafe(export_name = "rb_fn_2c7c0")]
+#[unsafe(link_section = ".text.fn_2c7c0")]
+#[inline(never)]
+pub unsafe extern "C" fn flagged_slot_41_address(node: u64) -> u64 {
+    unsafe { flagged_slot_address(node_or_local(node), 41) }
+}
+
+/// 0x2c9a8: `flagged_slot_address` for a slot of kind 6 on `node` (-1 is the local node).
+#[unsafe(export_name = "rb_fn_2c9a8")]
+#[unsafe(link_section = ".text.fn_2c9a8")]
+#[inline(never)]
+pub unsafe extern "C" fn flagged_slot_6_address(node: u64) -> u64 {
+    unsafe { flagged_slot_address(node_or_local(node), 6) }
+}
+
+/// Reads the console port's 56-byte record at `board` through 0x4223c (request `code`, the flags from two reads of 0x3a20) into
+/// `buf`; with it empty prints the text at `fail`, else prints `ok`, copies the record to `dest`, sets it up with `init` and
+/// reports with the text at `msg`.
+#[inline(always)]
+unsafe fn read_port_record(board: u64, code: u64, dest: u64, buf: u64, fail: u64, ok: u64, init: unsafe extern "C" fn(u64), msg: u64) {
+    unsafe {
+        let first = fn_03a20();
+        let second = fn_03a20();
+        let flags = (((second >> 48) & 1) << 1) | ((first >> 49) & 1);
+        fn_4223c(board, code, buf, 0, flags as u32 as i32 as i64 as u64, 1);
+        if rd64(buf) == 0 {
+            fn_680cc(g!(-31496i32).wrapping_add(fail));
+        } else {
+            fn_680cc(g!(-31496i32).wrapping_add(ok));
+            fn_64be8(dest, buf, 56);
+            init(dest);
+            fn_697bc(g!(-31480i32).wrapping_add(msg));
+            fn_3c9ac(10);
+        }
+    }
+}
+
+/// 0x2cb90: Sets up the console port record: the destination is the word at +16 of a node's block (found through the tables of
+/// four reads of 0x6b5d0) plus an address from the same tables; the record is read from the local node's slot of kind 6
+/// (0x2c9a8, request 33, set up with 0x668b0) or else of kind 41 (0x2c7c0, request 119, 0x66810), and copied to the destination.
+/// Prints a warning when neither is found.
+#[unsafe(export_name = "rb_fn_2cb90")]
+#[unsafe(link_section = ".text.fn_2cb90")]
+#[inline(never)]
+pub unsafe extern "C" fn read_console_port_record() {
+    unsafe {
+        let mut record = MaybeUninit::<[u64; 7]>::uninit();
+        let buf = record.as_mut_ptr() as u64;
+        let (a, b, c, d) = (fn_6b5d0(), fn_6b5d0(), fn_6b5d0(), fn_6b5d0());
+        let (window, mask): (u64, u64);
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+        let table_a = rd64((window.wrapping_add(a << 33) | 0x2000) + 72);
+        let table_c = rd64((window.wrapping_add(c << 33) | 0x2000) + 72);
+        let block = (table_a & mask) | window.wrapping_add(b << 33);
+        let dest = (rd32(block + 16) as i32 as i64 as u64).wrapping_add((table_c & mask) | window.wrapping_add(d << 33));
+        fn_64198(buf, 56);
+        let board = fn_2c9a8(fn_6b5d0());
+        if board != 0 {
+            read_port_record(board, 33, dest, buf, 6352, 6392, fn_668b0, 352);
+            return;
+        }
+        let board = fn_2c7c0(fn_6b5d0());
+        if board == 0 {
+            fn_680cc(g!(-31496i32).wrapping_add(6480));
+            return;
+        }
+        read_port_record(board, 119, dest, buf, 6416, 6456, fn_66810, 424);
+    }
 }
 
 /// 0xa28c: Reads the model name of the board a configuration record describes into the buffer `buf`, which it empties

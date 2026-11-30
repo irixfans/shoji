@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: check-loader-x86.py LOADER.EXE   Structure checks for the vixnt loader image the Visual Workstation's PROM starts.
+"""usage: check-loader-x86.py LOADER.EXE   Structure checks for the loader image the Visual Workstation's PROM starts.
 
 One line per check; exit 1 on any FAIL. Needs llvm-objdump; run with python3 -I."""
 import re, subprocess, sys, pefile
@@ -24,6 +24,8 @@ check('entry point inside code', text is not None and text.VirtualAddress <= o.A
       hex(o.AddressOfEntryPoint))
 pe.parse_data_directories()
 check('no imports', not getattr(pe, 'DIRECTORY_ENTRY_IMPORT', None))
+# the project name stays out of the image: its strings, section and debug names
+check('no "vix" anywhere in the image', b'vix' not in open(sys.argv[1], 'rb').read().lower())
 asm = subprocess.run(['llvm-objdump', '-d', '--no-show-raw-insn', sys.argv[1]], capture_output=True, text=True, check=True).stdout
 check('no SSE (the PROM leaves CR4.OSFXSR clear)', 'xmm' not in asm)
 # llvm-objdump 14 prints the immediate in decimal, 15 and later in hex

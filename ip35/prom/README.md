@@ -88,12 +88,12 @@ IP27's wherever the code does the same job. [`subsystems.tsv`](subsystems.tsv) i
 
 | Evidence | Meaning | Rows |
 |---|---|---|
-| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 789 |
-| `strings` | the text the function prints names its job | 95 |
-| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 56 |
+| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 875 |
+| `strings` | the text the function prints names its job | 82 |
+| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 40 |
 | `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 163 |
-| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 247 |
-| `none` | nothing settles it | 165 |
+| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 217 |
+| `none` | nothing settles it | 149 |
 
 The 25 subsystems used are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`, `klconfig`, `ioc3`, `uart`, `nic`, `l1`,
 `environment`, `flash`, `monitor`, `baseio`, `decompress`, `partition`, `diag`, `error_report`, `boot`, `time`, `util`, `libc` and

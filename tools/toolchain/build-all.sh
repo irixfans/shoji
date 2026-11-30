@@ -30,7 +30,7 @@ CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip2
 IMAGES="hals drivers spike"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
-# the vixnt HAL checks: import libraries, and the stock HAL and kernels to check against
+# the visws HAL checks: import libraries, and the stock HAL and kernels to check against
 KITS_X86="wdk71 ddk03 xpsp3 w2ksp4 xp64sp2"
 
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -75,6 +75,7 @@ in_tooling() {
   (cd /src/tools/ntsetup && python3 -m unittest test_refresh)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
+  (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
   python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
@@ -218,7 +219,7 @@ kits_ready() {
   fi
 }
 
-# the vixnt do-nothing HALs (XP SP3, Windows 2000 SP4, XP x64 SP2) against their stock export surfaces
+# the visws do-nothing HALs (XP SP3, Windows 2000 SP4, XP x64 SP2) against their stock export surfaces
 in_hals_x86() {
   if [ ! -d /mirror ]; then
     for k in $KITS_X86; do [ -d /opt/nt/kits/$k ] || { echo "skipped: kits missing ($k)"; return 0; }; done
@@ -240,11 +241,11 @@ in_hals_x86() {
   [ $ran -gt 0 ] || echo "skipped: kits missing"
 }
 
-# the vixnt loader: a Rust x86 PE for the Visual Workstation's PROM. No kits; it fails when the toolchain is missing
+# the visws loader: a Rust x86 PE for the Visual Workstation's PROM. No kits; it fails when the toolchain is missing
 in_loader_x86() {
   # the hive reader is the one loader module that builds on the host
-  rustc --edition 2024 --test /src/vixnt/loader/src/hive.rs -o /w/hive-test && /w/hive-test
-  sh /src/vixnt/loader/build.sh /w/out/loader-x86
+  rustc --edition 2024 --test /src/visws/loader/src/hive.rs -o /w/hive-test && /w/hive-test
+  sh /src/visws/loader/build.sh /w/out/loader-x86
 }
 
 # the NT 4.0 x86 driver and DLL build and image check, proved on fixtures: the checker against good and broken images,

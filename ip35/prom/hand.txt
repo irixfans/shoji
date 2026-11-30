@@ -29,13 +29,15 @@
 0x14960
 0x14c8c
 0x14d00
+# Table-proven start that follows the rebuilt memory command 0x16204 (monitor.rs), so the scan must start it too.
+0x16354
 # Table-proven start that follows the rebuilt hub function 0x3999c (hub.rs), so the scan must start it too.
 0x39a0c
 # Table-proven start that follows the rebuilt diag function 0x3a1ec (diag.rs), so the scan must start it too.
 0x3a258
 # Table-proven starts that later became rebuilt functions of their own (l1.rs, console.rs), so the scan must start them too.
 # Table-proven starts that later became rebuilt functions of their own (l1.rs, boot.rs), so the scan must start them too.
-# Table-proven starts that follow rebuilt functions of the cache module (cache.rs).
+# Table-proven starts that follow or are rebuilt functions of the cache module (cache.rs).
 # 0x13878 follows the rebuilt 0x13738; the code pointer tables prove it.
 0xd6d0
 0x1b9d4
@@ -44,8 +46,16 @@
 0x14b50
 0x37e08
 0x13878
+0x37fac
+0x380dc
+0x38744
+0x38278
+0x384dc
+0x385d0
 # Table-proven starts that follow rebuilt functions of the klconfig module (klconfig.rs): 0x12284 follows the rebuilt 0x1207c.
 0x12284
+# Table-proven start that became the rebuilt klconfig function 0x2cb90 (klconfig.rs), so the scan must start it too.
+0x2cb90
 # Table-proven starts that sit next to a rebuilt uart function (uart.rs), so the scan must start them too.
 # 0xfdfc follows the rebuilt 0xfb58; the code pointer tables prove it.
 0x60dc
@@ -58,7 +68,7 @@ data 0x6b9f4 0x6efa8
 data 0x6efa8 0x89a20
 data 0x89a20 0x8ac88
 data 0x8ac88 0x8bbb0
-# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 82 entries of pointer tables that
+# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 74 entries of pointer tables that
 # land in no switch table's single function. 28 more table targets lie inside rebuilt functions and are left alone,
 # since a start there would change a rebuilt function's size: 0x61fc, 0xc540, 0xcc5c, 0xccd0, 0xcd80, 0xced4, 0xd204,
 # 0xd384, 0xda34, 0x13c10, 0x13e48, 0x28c4c, 0x28e14, 0x28ec8, 0x28f9c, 0x2d928, 0x2d98c, 0x35cb0, 0x35ebc, 0x37538,
@@ -67,7 +77,6 @@ data 0x8ac88 0x8bbb0
 0x5824
 0xd118
 0xf754
-0x16354
 0x18430
 0x1a89c
 0x1ab34
@@ -84,7 +93,6 @@ data 0x8ac88 0x8bbb0
 0x289a4
 0x29300
 0x293c8
-0x2cb90
 0x2cf64
 0x2dddc
 0x301b8
@@ -97,12 +105,6 @@ data 0x8ac88 0x8bbb0
 0x349dc
 0x35160
 0x35760
-0x37fac
-0x380dc
-0x38278
-0x384dc
-0x385d0
-0x38744
 0x38838
 0x389c4
 0x38a08

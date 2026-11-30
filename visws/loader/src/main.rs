@@ -26,12 +26,12 @@ use core::panic::PanicInfo;
 /// The PROM redraws its menu as soon as a client returns, so hold the screen for a screendump.
 const PAUSE: u32 = 5;
 /// The last line on COM2, followed by the status the loader returns.
-const EXIT_LINE: &str = "vixnt-loader: exit status";
+const EXIT_LINE: &str = "arcldrxp: exit status";
 
 #[unsafe(no_mangle)]
 pub extern "system" fn arc_main(argc: u32, argv: *const *const u8, _envp: *const *const u8) -> u32 {
     let mut out = log::Log::new();
-    let _ = write!(out, "vixnt loader: hello from an ARC client, argc {argc}\r\n");
+    let _ = write!(out, "arcldrxp: hello from an ARC client, argc {argc}\r\n");
     if argc > 0 {
         let _ = write!(out, "argv[0] = {}\r\n", unsafe { arc::cstr(*argv) });
     }
@@ -58,7 +58,7 @@ pub extern "system" fn arc_main(argc: u32, argv: *const *const u8, _envp: *const
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    let _ = write!(log::Log::new(), "vixnt loader: panic: {info}\r\n");
+    let _ = write!(log::Log::new(), "arcldrxp: panic: {info}\r\n");
     loop {
         core::hint::spin_loop();
     }

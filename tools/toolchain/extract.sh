@@ -2,7 +2,7 @@
 # usage: [W=DIR] [KITS="name ..."] extract.sh   Inside the toolchain image: unpacks the kits from the
 # mirror at /mirror into DIR/kits (and the NT 4.0 MIPS kernel and HALs into DIR/nt4); DIR is /w
 # unless set. KITS names the ones to unpack (default all; nt4 is the media's MIPS directory).
-# The MIPS builds need ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4. The x86 HAL checks (vixnt) need
+# The MIPS builds need ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4. The x86 HAL checks (visws) need
 # wdk71 ddk03 xpsp3 w2ksp4 xp64sp2: the WDK 7.1 and Server 2003 SP1 DDK import libraries, and the
 # stock HAL and kernels from the XP SP3, Windows 2000 SP4 and XP x64 SP2 media. The IA-64 driver spike
 # needs wdk71ia64: the WDK 7.1's IA-64 linker and import libraries.
@@ -39,7 +39,7 @@ want msvcnt && x msvcnt     "$M/ftp.zx.net.nz/Media/Microsoft/MSVCNT.iso"
 if want nt4; then
   7z x -y -o"$W/nt4" "$M/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" MIPS/NTOSKRNL.EXE MIPS/NTKRNLMP.EXE "MIPS/HAL*.DLL" MIPS/OSLOADER.EX_ >/dev/null
 fi
-# The x86 kits are soft: a missing source file leaves the kit unpacked, and the vixnt check skips.
+# The x86 kits are soft: a missing source file leaves the kit unpacked, and the visws check skips.
 have() { [ -f "$1" ] || { echo "extract: $2 not in the mirror" >&2; return 1; }; }
 # NAME.lib from a kit cab whose members are named _NAME.lib_NNNNN, into DIR
 cablib() { mkdir -p "$3"; cabextract -q -L -d "$3" -F "_$2_*" "$1"; mv "$3"/_$2_* "$3/$2"; }

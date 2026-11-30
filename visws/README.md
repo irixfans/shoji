@@ -1,5 +1,6 @@
 # vixnt
 
+The directory is `visws`; vixnt is the name of the project only, and no file, crate or image carries it.
 The Visual Workstation 320 and 540 port (x86): NT 4.0, Windows 2000, then XP and XP x64. It is
 the home of the HAL and drivers for those machines. No HAL source lives here yet; this
 directory holds the loader and what the HAL build needs so far.
