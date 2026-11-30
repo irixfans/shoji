@@ -4,23 +4,27 @@ usage: buildcache path                 the cache directory ("" when there is non
        buildcache cargo-home           the CARGO_HOME every task shares
        buildcache prefix seed|publish DIR   a Wine prefix: clone the cached one into DIR, or keep DIR's as the cached one
        buildcache kits NAME...         unpack kits once (tools/toolchain/extract.sh), link them into /w
-       buildcache cargo ARG...         cargo, its target directory seeded from a finished build and published after one
+       buildcache target DIR LOCKFILE PROFILE TRIPLE   the shared cargo target to link as DIR (the target, then its lock file)
+       buildcache tag DIR              mark DIR as reclaimable with a CACHEDIR.TAG
        buildcache trim                 drop entries unused for IDLE_DAYS, then the least recently used beyond CAP_BYTES
 The cache is SHOJI_CACHE ("off" disables it), else <throwaway-root>/cache/shoji when Launcher names a throwaway root.
-Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy."""
+Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy.
+Shared cargo targets are CACHE/cargo-targets/KEY/target, one per toolchain, lock file, profile, triple and flags; builds
+point at them and hold the key's lock, and creating a new one removes all but the MAX_TARGETS most recently used."""
 import fcntl
 import hashlib
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
 import time
-import tomllib
 
 IDLE_DAYS = 7
 CAP_BYTES = 20 * 1024 ** 3
+TARGETS = "cargo-targets"
+MAX_TARGETS = 64  # about 140 MB each, so a few lock-file generations of every target name
+CACHEDIR_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Reclaimable build output (https://bford.info/cachedir/).\n"
 CLONE = ["cp", "--reflink=always", "-a"]
 HERE = pathlib.Path(__file__).resolve().parent
 EXTRACT = HERE.parent / "toolchain" / "extract.sh"
@@ -173,96 +177,81 @@ def kits(cache, names, work=pathlib.Path("/w")):
             extract_here(name, work)  # a cache that cannot be used must not stop the build
 
 
-def own_packages(manifest, seen=None):
-    """Names of the crates cargo reads from the tree for this manifest: its package, workspace members, path dependencies."""
-    seen = set() if seen is None else seen
-    manifest = pathlib.Path(manifest)
-    if manifest in seen:
-        return set()
-    seen.add(manifest)
+def write_cachedir_tag(directory):
+    """Mark directory as reclaimable so Launcher's prune (and any backup tool) may drop it when idle."""
+    tag = pathlib.Path(directory) / "CACHEDIR.TAG"
+    if not tag.exists():
+        tag.write_text(CACHEDIR_TAG)
+
+
+def target_key(name, lock_text, toolchain, profile, triple, flags=()):
+    """One shared cargo target per toolchain, lock file, profile, target triple and set of flags, for each target name."""
+    return digest(name, lock_text, toolchain, profile, triple, *flags)
+
+
+def shared_target(cache, directory, lockfile, profile, triple, environ=os.environ):
+    """The shared cargo target for a /w/target* directory, created (and tagged) when new, and its lock file; None when
+    there is no toolchain or lock file to key it by. Callers hold the lock for as long as they use the target."""
     try:
-        doc = tomllib.loads(manifest.read_text())
-    except (OSError, ValueError):
-        return set()
-    names = {doc["package"]["name"]} if isinstance(doc.get("package", {}).get("name"), str) else set()
-    found = [manifest.parent / member / "Cargo.toml"
-             for pattern in doc.get("workspace", {}).get("members", [])
-             for member in (p.relative_to(manifest.parent) for p in manifest.parent.glob(pattern))]
-    todo = [doc]
-    while todo:
-        node = todo.pop()
-        if isinstance(node.get("path"), str):
-            found.append(manifest.parent / node["path"] / "Cargo.toml")
-        todo.extend(v for v in node.values() if isinstance(v, dict))
-    for other in found:
-        names |= own_packages(other, seen)
-    return names
+        lock_text = pathlib.Path(lockfile).read_text()
+        toolchain = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    flags = [f"{k}={v}" for k, v in sorted(environ.items()) if k in ("RUSTFLAGS", "BUILD_STD") or k.startswith("CARGO_PROFILE_")]
+    key = target_key(pathlib.Path(directory).name, lock_text, toolchain, profile, triple, flags)
+    top = entry(cache, TARGETS, key)
+    created = not top.exists()
+    (top / "target").mkdir(parents=True, exist_ok=True)
+    (entry(cache, TARGETS, ".locks")).mkdir(exist_ok=True)
+    write_cachedir_tag(top)
+    write_cachedir_tag(top / "target")
+    touch(cache, TARGETS, key)
+    if created:
+        trim_targets(cache)  # the only writes that grow the store are new keys
+    return top / "target", entry(cache, TARGETS, ".locks") / f"{key}.lock"
 
 
-def forget_own_crates(roots, names):
-    """Cargo judges a path crate by file mtime, and a seed built after this tree was checked out would look
-    newer than the sources, so cargo would keep the seed's build of them."""
-    for root in map(pathlib.Path, roots):
-        for name in names:
-            for old in (*root.glob(f".fingerprint/{name}-*"), *root.glob(f"*/.fingerprint/{name}-*")):  # before per-unit build directories
-                if re.fullmatch(re.escape(name) + "-[0-9a-f]{16}", old.name):
-                    shutil.rmtree(old, ignore_errors=True)
-            for new in (*root.glob(f"build/{name}/*/fingerprint"), *root.glob(f"*/build/{name}/*/fingerprint")):
-                shutil.rmtree(new, ignore_errors=True)
-
-
-def real_cargo():
-    shim = os.environ.get("SHOJI_SHIM", "")
-    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p != shim)
-    return shutil.which("cargo", path=path)
-
-
-def is_fresh(target, argv):
-    """True when none of this build is in target yet: its --target triple's directory, or the whole directory
-    when there is no --target (a script may clear the triple's directory and build again in the same target)."""
-    for i, arg in enumerate(argv):
-        triple = arg.split("=", 1)[1] if arg.startswith("--target=") else argv[i + 1] if arg == "--target" and i + 1 < len(argv) else None
-        if triple:
-            return not (target / pathlib.Path(triple).name.removesuffix(".json")).exists()
-    return not target.exists() or not any(target.iterdir())
-
-
-def run_cargo(cache, argv):
-    real = real_cargo()
-    target = os.environ.get("CARGO_TARGET_DIR")
-    toolchain = [a for a in argv[:1] if a.startswith("+")]
-    command = next((a for a in argv if not a.startswith("+")), "")
-    if not (cache and target and command in ("build", "rustc", "test")):
-        os.execv(real, [real, *argv])
-    target = pathlib.Path(target)
-    key = None
-    try:
-        cold = is_fresh(target, argv)
-        located = subprocess.run([real, *toolchain, "locate-project", "--workspace", "--message-format", "plain"],
-                                 capture_output=True, text=True)
-        manifest = pathlib.Path(located.stdout.strip()) if located.returncode == 0 else None
-        if manifest and (manifest.parent / "Cargo.lock").is_file():
-            version = subprocess.run([real, *toolchain, "-vV"], capture_output=True, text=True).stdout
-            env = [f"{k}={v}" for k, v in sorted(os.environ.items()) if k == "RUSTFLAGS" or k.startswith("CARGO_PROFILE_")]
-            key = digest((manifest.parent / "Cargo.lock").read_text(), version, os.getcwd(), str(target), *env, *argv)
-        if key and find(cache, "cargo-seeds", key):
-            target.mkdir(parents=True, exist_ok=True)
-            added = clone(find(cache, "cargo-seeds", key), target)
-            if added:
-                forget_own_crates(added, own_packages(manifest))
-                touch(cache, "cargo-seeds", key)
-                print(f"buildcache: seeded {target} from {key}", file=sys.stderr)
-                cold = False
-    except Exception as error:  # the cache only speeds a build up; it never fails one
-        print(f"buildcache: building without a seed: {error}", file=sys.stderr)
-        key = None
-    status = subprocess.call([real, *argv])
-    if status == 0 and key and cold:
+def trim_targets(cache, keep=None):
+    """Remove all but the keep most recently used shared targets, each only while holding its own lock, so one a build
+    is using is skipped. The names removed."""
+    keep = MAX_TARGETS if keep is None else keep
+    found = []
+    for path in (pathlib.Path(cache) / TARGETS).glob("*"):
+        if path.name.startswith(".") or not path.is_dir():
+            continue
         try:
-            publish(cache, "cargo-seeds", key, target)
-        except Exception as error:
-            print(f"buildcache: not publishing {target}: {error}", file=sys.stderr)
-    return status
+            used = int((path / "last-use").read_text())
+        except (OSError, ValueError):
+            used = int(path.stat().st_mtime)
+        found.append((used, path))
+    removed = []
+    for _, path in sorted(found, reverse=True)[keep:]:
+        (path.parent / ".locks").mkdir(exist_ok=True)
+        with open(path.parent / ".locks" / f"{path.name}.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            gone = path.with_name(f".gone-{path.name}-{os.getpid()}")
+            try:
+                os.rename(path, gone)
+            except OSError:
+                continue
+            shutil.rmtree(gone, ignore_errors=True)
+            removed.append(path.name)
+    return removed
+
+
+def retire_seeds(cache):
+    """Builds no longer seed cargo targets from finished ones; drop the store the old seeding filled."""
+    old = pathlib.Path(cache) / "cargo-seeds"
+    if old.is_dir():
+        gone = old.with_name(f".gone-cargo-seeds-{os.getpid()}")
+        try:
+            os.rename(old, gone)
+        except OSError:
+            return
+        shutil.rmtree(gone, ignore_errors=True)
 
 
 def size(path):
@@ -283,7 +272,8 @@ def trim(cache, cap=None, idle_days=None, now=None):
     now = time.time() if now is None else now
     found = []
     for path in pathlib.Path(cache).glob("*/*"):
-        if path.name.startswith(".") or ".tmp-" in path.name or ".unpack-" in path.name or not path.is_dir():
+        if path.name.startswith(".") or ".tmp-" in path.name or ".unpack-" in path.name or not path.is_dir() \
+                or path.parent.name == TARGETS:
             continue
         try:
             used = int((path / "last-use").read_text())
@@ -310,9 +300,7 @@ def trim(cache, cap=None, idle_days=None, now=None):
 
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ("", [])
-    if command == "cargo":
-        return run_cargo(cache_dir(), args)
-    if command not in ("path", "cargo-home", "prefix", "kits", "trim"):
+    if command not in ("path", "cargo-home", "prefix", "kits", "trim", "target", "tag"):
         print(__doc__, file=sys.stderr)
         return 2
     try:
@@ -327,7 +315,14 @@ def main(argv):
             print(cargo_home(cache))
         elif cache and command == "prefix" and len(args) == 2 and args[0] in ("seed", "publish"):
             prefix(cache, *args)
+        elif command == "tag" and len(args) == 1:
+            write_cachedir_tag(args[0])
+        elif cache and command == "target" and len(args) == 4:
+            found = shared_target(cache, *args)
+            if found:
+                print(*found, sep="\n")
         elif cache and command == "trim":
+            retire_seeds(cache)
             for name in trim(cache):
                 print(f"removed {name}")
     except Exception as error:  # a full or unwritable cache slows a build down; it never fails one

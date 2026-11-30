@@ -1,6 +1,7 @@
 """Run: python3 -m unittest test_buildcache (from this directory)."""
 import contextlib
 import errno
+import fcntl
 import io
 import importlib.machinery
 import importlib.util
@@ -23,20 +24,6 @@ _l.exec_module(bc)
 # tmpfs cannot reflink; the tests only need the clone to be independent of its source
 GOOD_CLONE = ["cp", "--reflink=auto", "-a"]
 
-FAKE_CARGO = """#!/bin/sh
-case "$1" in
-locate-project) echo "$PROJECT/Cargo.toml" ;;
--vV) echo "cargo 1.0" ;;
-build)
-  b=$CARGO_TARGET_DIR${TRIPLE:+/$TRIPLE}
-  echo $(ls "$b/release/.fingerprint" "$b/release/deps" 2>/dev/null) >> "$LOG"
-  [ -z "$FAIL" ] || exit 1
-  mkdir -p "$b/release/.fingerprint/dep-0123456789abcdef" "$b/release/.fingerprint/mine-0123456789abcdef" "$b/release/deps"
-  touch "$b/release/deps/libdep.rlib" "$b/release/deps/libmine.rlib" ;;
-esac
-"""
-
-
 def script(path, text):
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -52,98 +39,7 @@ class Base(unittest.TestCase):
         self.addCleanup(patch.stop)
 
 
-class CargoBase(Base):
-    def setUp(self):
-        super().setUp()
-        self.project = self.tmp / "project"
-        (self.project / "dep").mkdir(parents=True)
-        (self.project / "Cargo.toml").write_text('[package]\nname = "mine"\n[dependencies]\ndep = { path = "dep" }\n')
-        (self.project / "dep" / "Cargo.toml").write_text('[package]\nname = "dep"\n')
-        (self.project / "Cargo.lock").write_text("lock one\n")
-        self.bin = self.tmp / "bin"
-        self.bin.mkdir()
-        script(self.bin / "cargo", FAKE_CARGO)
-        self.log = self.tmp / "log"
-        env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "PROJECT": str(self.project), "LOG": str(self.log)}
-        patch = mock.patch.dict(os.environ, env)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def build(self, name, args=("--release",), **env):
-        target = self.tmp / "w" / "target"  # one path for every task, as /w/target is
-        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target), **env}), contextlib.chdir(self.project), \
-                contextlib.redirect_stderr(io.StringIO()):
-            status = bc.run_cargo(self.cache, ["build", *args])
-        if target.exists():
-            target.rename(self.tmp / name)  # keep this task's result; the next one starts in a fresh /w
-        return self.tmp / name, status
-
-    def seen(self):
-        return self.log.read_text().splitlines()
-
-
-class CargoTests(CargoBase):
-    def test_a_second_target_starts_from_the_first_build_and_rebuilds_the_trees_own_crates(self):
-        self.build("t1")
-        self.build("t2")
-        self.assertEqual(self.seen()[0].strip(), "")
-        # cargo found the seed's compiled crates but no fingerprint of the tree's own two
-        self.assertIn("libdep.rlib", self.seen()[-1])
-        self.assertNotIn("mine-0123", self.seen()[-1])
-        self.assertNotIn("dep-0123", self.seen()[-1])
-
-    def test_a_target_a_script_partly_cleared_is_seeded_with_only_what_is_missing(self):
-        args = ("--target", "x.json")
-        self.build("t1", args, TRIPLE="x")
-        host = self.tmp / "w" / "target" / "release"  # what an earlier build in the same task left
-        host.mkdir(parents=True)
-        (host / "mine.txt").write_text("this task's own\n")
-        self.build("t2", args, TRIPLE="x")
-        self.assertIn("libdep.rlib", self.seen()[-1])
-        self.assertEqual((self.tmp / "t2" / "release" / "mine.txt").read_text(), "this task's own\n")
-
-    def test_cargos_per_unit_build_directories_are_forgotten_too(self):
-        unit = self.tmp / "t/x86/release/build/mine/0123abcd"
-        (unit / "fingerprint").mkdir(parents=True)
-        (unit / "out").mkdir()
-        (self.tmp / "t/x86/release/build/dep/0123abcd/fingerprint").mkdir(parents=True)
-        bc.forget_own_crates([self.tmp / "t" / "x86"], {"mine"})
-        self.assertFalse((unit / "fingerprint").exists())
-        self.assertTrue((unit / "out").exists())
-        self.assertTrue((self.tmp / "t/x86/release/build/dep/0123abcd/fingerprint").exists())
-
-    def test_what_a_task_adds_to_its_target_stays_in_that_target(self):
-        t1, _ = self.build("t1")
-        (t1 / "task.txt").write_text("one")
-        t2, _ = self.build("t2")
-        (t2 / "release/deps/libdep.rlib").write_text("changed")
-        self.assertFalse((t2 / "task.txt").exists())
-        t3, _ = self.build("t3")
-        self.assertEqual((t3 / "release/deps/libdep.rlib").read_text(), "")
-
-    def test_a_changed_lock_or_a_failed_build_leaves_nothing_to_seed_from(self):
-        self.build("t1", FAIL="1")
-        self.build("t2")
-        self.assertEqual(self.seen()[-1].strip(), "")  # the failure published nothing
-        (self.project / "Cargo.lock").write_text("lock two\n")
-        self.build("t3")
-        self.assertEqual(self.seen()[-1].strip(), "")
-
-    def test_a_filesystem_without_reflinks_starts_cold(self):
-        self.build("t1")
-        with mock.patch.object(bc, "CLONE", ["cp", "--no-such-flag"]):
-            target, _ = self.build("t2")
-        self.assertEqual(self.seen()[-1].strip(), "")
-
-    def test_own_packages_follow_members_and_path_dependencies(self):
-        ws = self.tmp / "ws"
-        (ws / "a").mkdir(parents=True)
-        (ws / "Cargo.toml").write_text('[workspace]\nmembers = ["a"]\n')
-        (ws / "a" / "Cargo.toml").write_text('[package]\nname = "a"\n[dependencies]\nmine = { path = "../../project" }\n')
-        self.assertEqual(bc.own_packages(ws / "Cargo.toml"), {"a", "mine", "dep"})
-
-
-class NeverFailsABuildTests(CargoBase):
+class NeverFailsABuildTests(Base):
     """A full, unwritable or disabled cache only slows a build down."""
 
     def full(self):
@@ -162,23 +58,6 @@ class NeverFailsABuildTests(CargoBase):
         blocker = self.tmp / "file"
         blocker.write_text("not a directory")
         return blocker / "cache"
-
-    def test_a_cache_that_is_full_still_builds(self):
-        with self.full():
-            _, status = self.build("t1")
-        self.assertEqual(status, 0)
-
-    def test_a_seed_that_cannot_be_cloned_still_builds(self):
-        self.build("t1")
-        with mock.patch.object(bc, "clone", side_effect=OSError(errno.ENOSPC, "No space left on device")):
-            _, status = self.build("t2")
-        self.assertEqual(status, 0)
-        self.assertEqual(self.seen()[-1].strip(), "")
-
-    def test_an_unexpected_error_in_the_cache_still_builds(self):
-        with mock.patch.object(bc, "find", side_effect=RuntimeError("corrupt entry")):
-            _, status = self.build("t1")
-        self.assertEqual(status, 0)
 
     def test_a_cache_that_cannot_be_written_is_skipped_by_every_command(self):
         cache = self.unwritable()
@@ -221,16 +100,6 @@ class NeverFailsABuildTests(CargoBase):
             bc.kits(None, ["ddk40x"], self.tmp / "w3")
         for work in ("w1", "w2", "w3"):
             self.assertEqual((self.tmp / work / "kits/ddk40x/f").read_text(), "kit\n")
-
-    def test_a_disabled_cache_runs_cargo_untouched(self):
-        target = self.tmp / "off-target"
-        env = {**os.environ, "SHOJI_CACHE": "off", "CARGO_TARGET_DIR": str(target)}
-        done = subprocess.run([sys.executable, "-I", str(HERE / "buildcache"), "cargo", "build"], env=env,
-                              cwd=self.project, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0)
-        self.assertEqual(len(self.seen()), 1)  # cargo ran once, and nothing was cached
-        self.assertFalse(self.cache.exists())
-
 
 class CacheTests(Base):
     def test_the_cache_is_off_unless_named_or_configured(self):
@@ -286,13 +155,132 @@ class CacheTests(Base):
             (d / "payload" / "f").write_bytes(b"x" * size)
             (d / "last-use").write_text(f"{used}\n")
         day = 86400
-        make("cargo-seeds", "old", 1000 - 8 * day)
-        make("cargo-seeds", "a", 1000 - 3 * day, 100)
-        make("cargo-seeds", "b", 1000 - 2 * day, 100)
-        make("cargo-seeds", "c", 1000 - day, 100)
+        make("prefix", "old", 1000 - 8 * day)
+        make("prefix", "a", 1000 - 3 * day, 100)
+        make("prefix", "b", 1000 - 2 * day, 100)
+        make("prefix", "c", 1000 - day, 100)
         removed = bc.trim(self.cache, cap=250, idle_days=7, now=1000)
-        self.assertEqual(sorted(removed), ["cargo-seeds/a", "cargo-seeds/old"])
-        self.assertEqual(sorted(p.name for p in (self.cache / "cargo-seeds").iterdir() if not p.name.startswith(".")), ["b", "c"])
+        self.assertEqual(sorted(removed), ["prefix/a", "prefix/old"])
+        self.assertEqual(sorted(p.name for p in (self.cache / "prefix").iterdir() if not p.name.startswith(".")), ["b", "c"])
+
+
+class SharedTargetTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.lock = self.tmp / "Cargo.lock"
+        self.lock.write_text("lock one\n")
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        script(bin / "rustc", '#!/bin/sh\necho "rustc 1.0 $RUSTC_ID"\n')
+        patch = mock.patch.dict(os.environ, {"PATH": f"{bin}{os.pathsep}{os.environ['PATH']}", "RUSTC_ID": "a"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def share(self, name="target-nt-x", profile="release", triple="mipsel-nt-coff", environ=None):
+        return bc.shared_target(self.cache, f"/w/{name}", self.lock, profile, triple, environ or {})
+
+    def test_the_key_changes_with_each_thing_a_target_depends_on(self):
+        base = ("target-nt", "lock", "rustc 1", "release", "mipsel-nt-coff", ["RUSTFLAGS=-Ca"])
+        self.assertEqual(bc.target_key(*base), bc.target_key(*base))
+        for i, other in enumerate(("target-host", "lock 2", "rustc 2", "debug", "x86_64", ["RUSTFLAGS=-Cb"])):
+            changed = list(base)
+            changed[i] = other
+            self.assertNotEqual(bc.target_key(*base), bc.target_key(*changed), i)
+
+    def test_work_trees_of_one_lock_and_toolchain_share_a_target_and_others_do_not(self):
+        first, lock = self.share()
+        self.assertEqual(self.share()[0], first)
+        self.assertTrue(first.is_dir() and str(first).startswith(str(self.cache / "cargo-targets")))
+        self.assertNotEqual(self.share("target-nt-y")[0], first)
+        self.assertNotEqual(self.share(profile="debug")[0], first)
+        self.assertNotEqual(self.share(environ={"RUSTFLAGS": "-Zx"})[0], first)
+        self.lock.write_text("lock two\n")
+        self.assertNotEqual(self.share()[0], first)
+        with mock.patch.dict(os.environ, {"RUSTC_ID": "b"}):
+            self.assertNotEqual(self.share()[0], first)
+
+    def test_a_shared_target_and_its_key_directory_are_tagged_as_caches(self):
+        target, _ = self.share()
+        for tagged in (target, target.parent):
+            lines = (tagged / "CACHEDIR.TAG").read_text().splitlines()
+            self.assertEqual(lines[0], "Signature: 8a477f597d28d172789f06886806bc55")
+
+    def test_no_lock_file_or_toolchain_means_no_shared_target(self):
+        self.lock.unlink()
+        self.assertIsNone(self.share())
+        self.assertFalse(self.cache.exists())
+
+    def test_the_tag_command_marks_a_work_tree(self):
+        work = self.tmp / "work"
+        work.mkdir()
+        with mock.patch.dict(os.environ, {"SHOJI_CACHE": "off"}):
+            self.assertEqual(bc.main(["tag", str(work)]), 0)
+        self.assertTrue((work / "CACHEDIR.TAG").read_text().startswith("Signature: 8a477f597d28d172789f06886806bc55\n"))
+
+    def keys(self, count, start=0):
+        """Make count targets under distinct locks, each used one second after the last."""
+        for n in range(start, start + count):
+            before = set((self.cache / "cargo-targets").glob("*")) if self.cache.exists() else set()
+            self.lock.write_text(f"lock {n}\n")
+            self.share()
+            (key,) = {p for p in (self.cache / "cargo-targets").glob("*") if not p.name.startswith(".")} - before
+            (key / "last-use").write_text(f"{1000 + n}\n")
+            yield key
+
+    def test_a_new_key_retires_all_but_the_most_recently_used(self):
+        with mock.patch.object(bc, "MAX_TARGETS", 3):
+            made = []
+            for key in self.keys(5):
+                made.append(key)
+        kept = {p.name for p in (self.cache / "cargo-targets").iterdir() if not p.name.startswith(".")}
+        self.assertEqual(kept, {k.name for k in made[-3:]})
+
+    def test_a_target_in_use_is_not_retired(self):
+        old = next(self.keys(1))
+        busy = open(self.cache / "cargo-targets" / ".locks" / f"{old.name}.lock", "w")
+        fcntl.flock(busy, fcntl.LOCK_EX)
+        self.addCleanup(busy.close)
+        for _ in self.keys(3, start=1):
+            pass
+        (old / "last-use").write_text("1\n")
+        removed = bc.trim_targets(self.cache, keep=1)
+        self.assertEqual(len(removed), 2)  # the other old ones
+        self.assertNotIn(old.name, removed)
+        self.assertTrue(old.exists())
+
+    def test_trim_drops_the_store_old_builds_seeded_from(self):
+        (self.cache / "cargo-seeds" / "k" / "payload").mkdir(parents=True)
+        (self.cache / "kits").mkdir()
+        with mock.patch.dict(os.environ, {"SHOJI_CACHE": str(self.cache)}):
+            bc.main(["trim"])
+        self.assertFalse((self.cache / "cargo-seeds").exists())
+        self.assertTrue((self.cache / "kits").exists())
+
+    def test_the_shell_helper_links_the_target_and_holds_its_lock(self):
+        helper = self.tmp / "shared-target.sh"
+        helper.write_text((HERE.parent / "toolchain" / "shared-target.sh").read_text().replace("/src/tools/buildcache", str(HERE)))
+        work = self.tmp / "w"
+        work.mkdir()
+        (work / "target-nt-x").mkdir()  # a directory an older run left
+        env = {**os.environ, "SHOJI_CACHE": str(self.cache)}
+        done = subprocess.run(["sh", "-c", f'. {helper}; shared_target {work}/target-nt-x {self.lock} release t; '
+                               f'echo "$CARGO_TARGET_DIR"; readlink {work}/target-nt-x; flock -n 9 || echo held'],
+                              env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shown, linked, *rest = done.stdout.split()
+        self.assertEqual(shown, f"{work}/target-nt-x")
+        self.assertEqual(pathlib.Path(linked), self.share("target-nt-x", triple="t")[0])
+        self.assertEqual(rest, [])  # flock 9 succeeded in the shell that took it
+        # while a script that took the target runs, its lock is held
+        first = subprocess.Popen(["sh", "-c", f'. {helper}; shared_target {work}/target-nt-x {self.lock} release t; echo ready; read x'],
+                                 env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(first.stdout.close)
+        self.addCleanup(first.wait)
+        self.assertEqual(first.stdout.readline().strip(), "ready")
+        lockfile = next((self.cache / "cargo-targets" / ".locks").glob("*.lock"))
+        with open(lockfile, "w") as probe, self.assertRaises(BlockingIOError):
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        first.stdin.close()
 
 
 if __name__ == "__main__":

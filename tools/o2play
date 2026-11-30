@@ -1,0 +1,101 @@
+#!/bin/bash
+# usage: o2play [--variant ship|proof] [--module r5000|r10000] [--dual] [--disk PATH | --no-disk]
+#               [--vnc :N | --display TYPE] [--dry-run]
+# Runs the rebuilt O2 PROM on QEMU's `o2` for a person at the keyboard: the window (or VNC), the serial console on this
+# terminal, and the kept NT disk behind a snapshot, so nothing played here reaches it. Nothing is scripted.
+# The machine is the one `tools/bootcheck/boot o2-prom-desktop` runs (devarc/run-qemu.py, o2 board). The image is built
+# the same way (o2prom-image.sh) and kept under the throwaway root, keyed on its inputs, so a second run starts at once.
+#   --variant   ship (default, with the boot art) or proof (no art)
+#   --module    r5000 (default) or r10000
+#   --dual      the dual-order image (both byte orders' loaders and firmware in one flash) in place of the little-endian one
+#   --disk      the disk to attach (default: the newest o2-setup-*/disk.raw under $SETUP_DISKS); --no-disk attaches none
+#   --vnc :N    VNC display N instead of the window; --display TYPE picks another QEMU display (default gtk)
+#   --dry-run   say what would run and stop, before any build
+# Needs QEMU_O2 (the O2 QEMU build), PROM_UNPACK (promkit's unpack of PROM 4.18) and SETUP_DISKS: `. .../testbench/ip32/ip32.env`.
+# O2PLAY_CACHE overrides the image cache (default: o2play under the root in ~/.config/launcher/throwaway-root).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/.." && pwd)
+
+die() { echo "o2play: $*" >&2; exit 2; }
+
+variant=ship module=r5000 dual="" disk="" nodisk="" vnc="" display=gtk dry=""
+while [ $# -gt 0 ]; do
+  case $1 in
+  --variant) [ $# -ge 2 ] || die "--variant needs ship or proof"; variant=$2; shift 2 ;;
+  --module) [ $# -ge 2 ] || die "--module needs r5000 or r10000"; module=$2; shift 2 ;;
+  --dual) dual=1; shift ;;
+  --disk) [ $# -ge 2 ] || die "--disk needs a path"; disk=$2; shift 2 ;;
+  --no-disk) nodisk=1; shift ;;
+  --vnc) [ $# -ge 2 ] || die "--vnc needs a display such as :1"; vnc=$2; shift 2 ;;
+  --display) [ $# -ge 2 ] || die "--display needs a QEMU display type"; display=$2; shift 2 ;;
+  --dry-run) dry=1; shift ;;
+  -h | --help) sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+  *) die "unknown argument $1" ;;
+  esac
+done
+case $variant in ship | proof) ;; *) die "--variant is ship or proof, not $variant" ;; esac
+# the processor catalogue id and -cpu string are devarc/run-qemu.py's O2_MODULES
+case $module in
+r5000) processor=r5000-200mhz-1mb cpu="R5000,r5000-ec=3,r5000-ep=5,big-endian=off" ;;
+r10000) processor=r10000-195mhz-1mb cpu="R10000,big-endian=off" ;;
+*) die "--module is r5000 or r10000, not $module" ;;
+esac
+[ -z "$disk" ] || [ -z "$nodisk" ] || die "--disk and --no-disk exclude each other"
+case $vnc in "" | :[0-9]*) ;; *) die "--vnc takes a display such as :1, not $vnc" ;; esac
+: "${QEMU_O2:?set QEMU_O2 (. testbench/ip32/ip32.env)}" "${PROM_UNPACK:?set PROM_UNPACK (. testbench/ip32/ip32.env)}"
+[ -x "$QEMU_O2" ] || die "QEMU_O2 $QEMU_O2 is not executable"
+[ -s "$PROM_UNPACK/ip32prom.image.prom.json" ] || die "$PROM_UNPACK has no ip32prom.image.prom.json"
+
+if [ -n "$nodisk" ]; then
+  disk=""
+elif [ -z "$disk" ]; then
+  : "${SETUP_DISKS:?set SETUP_DISKS, or give --disk or --no-disk}"
+  disk=$(ls -t "$SETUP_DISKS"/o2-setup-*/disk.raw 2>/dev/null | head -n 1) || :
+  [ -n "$disk" ] || die "no o2-setup-*/disk.raw under $SETUP_DISKS (run o2-setup, or give --disk or --no-disk)"
+fi
+[ -z "$disk" ] || [ -s "$disk" ] || die "disk $disk is missing or empty"
+
+order=single; [ -z "$dual" ] || order=dual
+if [ -n "${O2PLAY_CACHE:-}" ]; then
+  cache=$O2PLAY_CACHE
+else
+  root=$(cat ~/.config/launcher/throwaway-root 2>/dev/null) || die "no throwaway root: set O2PLAY_CACHE"
+  cache=$root/o2play
+fi
+shown_disk=${disk:-none}
+shown_display=${vnc:+vnc $vnc}; shown_display=${shown_display:-$display}
+if [ -n "$dry" ]; then
+  echo "o2play: would boot variant=$variant module=$module order=$order image=$cache/prom-$variant-$order-<inputs>.bin disk=$shown_disk display=$shown_display"
+  exit 0
+fi
+
+mkdir -p "$cache"
+# the build's inputs: the sources it reads, the unpacked stock image and the options
+key=$({ cd "$repo" && find ip32 devarc tools/pack tools/toolchain crates Cargo.toml Cargo.lock tools/bootcheck/o2prom-image.sh -type f -not -path '*/target/*' -print0 \
+          | sort -z | xargs -0 sha256sum; sha256sum "$PROM_UNPACK/ip32prom.image.prom.json"; echo "$variant $order"; } | sha256sum | cut -c1-16)
+image=$cache/prom-$variant-$order-$key.bin
+if [ ! -s "$image" ]; then
+  echo "o2play: building the $variant $order image (first run on these sources)" >&2
+  out=$cache/build-$$
+  trap 'podman unshare rm -rf "$out" 2>/dev/null || rm -rf "$out"' EXIT
+  mkdir -p "$out" "$cache/ctr/home"
+  export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
+  export CTR_MOUNTS="-v $out:/o"
+  ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$cache/ctr" "$@"; }
+  . "$here/bootcheck/o2prom-image.sh"
+  PROM_VARIANT=$variant PROM_DUAL=$dual o2prom_image
+  # the part wants the whole 512 KiB, padded with erased-flash bytes as run-qemu.py does
+  python3 -I -c 'import sys; open(sys.argv[2], "wb").write(open(sys.argv[1], "rb").read().ljust(524288, b"\xee"))' "$out/prom.bin" "$image.part"
+  mv "$image.part" "$image"
+  # exec below skips the trap
+  trap - EXIT
+  podman unshare rm -rf "$out" 2>/dev/null || rm -rf "$out"
+fi
+
+args=(-M "o2,password-clear-input=0,rom-image=$image,rom-size=524288,rom-offset=0,rom-pad-byte=238,rom-at29c040a-protection=disabled,rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,emu-id=42,processor=$processor"
+  -cpu "$cpu" -m 1G -accel tcg,thread=single -serial mon:stdio)
+if [ -n "$vnc" ]; then args+=(-display none -vnc "$vnc"); else args+=(-display "$display"); fi
+[ -z "$disk" ] || args+=(-drive "if=none,id=d0,file=$disk,format=raw,snapshot=on" -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0)
+echo "o2play: booting variant=$variant module=$module order=$order image=$image disk=$shown_disk display=$shown_display"
+exec "$QEMU_O2" "${args[@]}"

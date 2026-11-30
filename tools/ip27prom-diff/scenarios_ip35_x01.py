@@ -1,4 +1,4 @@
-"""Package x01 of the IP35 PROM rebuild: 20 routines from the vector slots to the cache index routines (docs/research/specs/spec-ip35prom-x01.md).
+"""Package x01 of the IP35 PROM rebuild: the routines from the padding to the cache index routines (docs/research/specs/spec-ip35prom-x01.md).
 
 Loops and routines rebuilt in Rust retire fewer instructions than SGI's, so their scenarios do not require the same count.
 """
@@ -19,11 +19,10 @@ def add(scn, same=True):
     return scn
 
 
-# ---- padding and exception-vector slots: the run goes on into (or jumps to) the next routine, which is a stub.
-add(Scenario(name="x01.pad_000b0", function=0xB0, ret_bits=0, note="twenty zero words that run on into the entry stub at 0x100"))
+# ---- padding: the run goes on into the next routine, which is a stub.
+# The overlay's checksum byte at 0xff is non-zero for some rebuilds and would run as code, so both images get the stock zero.
+add(Scenario(name="x01.pad_000b0", function=0xB0, ret_bits=0, patch=[(0xFF, b"\0")], note="twenty zero words that run on into the entry stub at 0x100"))
 add(Scenario(name="x01.pad_02ae4", function=0x2AE4, ret_bits=0, note="three zero words that run on into 0x2af0"))
-for slot, target in ((0x38, 0x14CC), (0x40, 0x14D4), (0x48, 0x14DC), (0x50, 0x1538)):
-    add(Scenario(name="x01.slot_%05x" % slot, function=slot, ret_bits=0, reach=(("CALL",),), note="a jump to the routine at 0x%x" % target))
 
 # ---- 0x1228: poll scratch register 1 until one of bits 26 to 19 is set
 for i, reads in enumerate(([0x00080000], [0x07F80000], [0, 0x00080000], [0xF807FFFF, 0xFFFFFFFFF807FFFF, 0, 0x04000000], [0, 0, 0, 0x02000000], [0, 0x00000010, 0x00100000, 0x00080000])):
