@@ -32,5 +32,26 @@ class SteadyStart(unittest.TestCase):
             self.assertNotIn("qmp", (pathlib.Path(d) / "calls").read_text())
 
 
+class IndyDisk(unittest.TestCase):
+    def test_disk_bytes_lead_a_64_mib_disk(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, dest = pathlib.Path(d) / "vh.img", pathlib.Path(d) / "disk.raw"
+            src.write_bytes(b"\x0b\xe5\xa9\x41" + bytes(508))
+            scenario.write_disk(dest, src)
+            self.assertEqual(dest.stat().st_size, 64 << 20)
+            self.assertEqual(dest.read_bytes()[:512], src.read_bytes())
+
+    def test_no_disk_is_empty_and_too_big_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest = pathlib.Path(d) / "disk.raw"
+            scenario.write_disk(dest, None)
+            self.assertEqual(dest.stat().st_size, 64 << 20)
+            self.assertEqual(dest.read_bytes()[:512], bytes(512))
+            big = pathlib.Path(d) / "big.img"
+            big.write_bytes(bytes((64 << 20) + 1))
+            with self.assertRaises(SystemExit):
+                scenario.write_disk(dest, big)
+
+
 if __name__ == "__main__":
     unittest.main()

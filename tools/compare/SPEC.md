@@ -63,6 +63,15 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   compares. Two lines declare the pointer stores that then differ, by code range and memory window
   (`ramloc PCLO PCHI ALO AHI reason` compares them by width and value without the address, `ramstk ...`
   not at all). Code in the overflow tail (`--ovf-map`) counts as the function it stands for, as for `ramfn`.
+- **Stack-frame class** (`ramframe LO HI reason`, flash offsets; needs `--stock-image`, `--ours-image` and `--functions`). A store
+  through sp at an offset inside the storing function's own frame (return-address saves, callee-saved spills, locals) is
+  implementation detail, so a Rust function may lay out its frame and place its calls as it likes. The trace has no register values,
+  but such a store gives sp itself (its address less the instruction's offset), so the frame is `[sp, sp + N)` with `N` read from the
+  function's `addiu`/`daddiu sp, sp, -N` and nothing is tracked between stores, whatever the processor. It applies to RAM stores and to
+  the stack device's writes in the requests (`promdata-filter`, the Origin 300's). Not folded, still compared exactly: a store through
+  any other register (a callee writing a caller's local through a pointer, an output parameter), a store through sp past the frame (the
+  caller's), a store by code whose frame size is not found, and every request outside the stack. `diff` prints how many stores each side
+  folded, per channel, so the class is never silent. `ramown` is the older, wider rule (any store through sp, by code range).
 - **Skipped stock code.** A build that does not yet rebuild a module (the graphics console, say) leaves
   that module's requests out. The divergence list names them in the stock trace: `skip LO HI reason`
   drops requests and stores issued from code in `[LO, HI)`, and `skipn LO HI reason` those with record
@@ -100,6 +109,9 @@ the first cache sweep on. The 17-function hybrid is request-identical to stock i
 functions retire SGI's instruction counts: QEMU cuts a processor's slice by the count, so a rebuilt function two instructions shorter moved the first cache run (prom notebook, 2026-11-26).
 This machine's cache-resident stack is the `promdata-filter` device, which is not a RAM device, so its stores are in the requests. `--ram` records the stores into RAM proper, which from slice 3 on are the PROM's copy of itself to `0x1a00000` (184,600 stores in 172,798 folded records); compare them with `--whole-run`, with the Rust functions' copies declared in `ip35/prom/divergences.d/s3.txt`.
 A sweep whose pass count differs between captures of one image (slice 4's cache-index loop at `0x3720` to `0x372c`: 19,677, 20,562 or 20,565 passes) is named by `cacherun LO HI reason`, flash offsets of the run's first operation: it compares as "a run happened here", its length and hash are not compared, and adjacent such runs are one request. The request before it and every request after it still compare; the instruction counts after it are attribution only, as everywhere. Declared in `ip35/prom/divergences.d/s4.txt`.
+
+`cachecode OP LO HI REASON` leaves the virtual address of cache operation OP out of the comparison when it lies in `[LO, HI)`, the PROM's own code: the O2 flush fills the line of its own loop (operation 0x14), and a rebuilt loop sits elsewhere. The operation, its order and every other operand still compare. Declared in `ip32/prom/divergences.txt`.
+`topup POS STATUS TIMER LO HI REASON` (physical addresses) declares a timing window: a run of requests that are writes of POS, reads of STATUS and reads or writes of TIMER, with the RAM stores in it, that starts at a write of POS and ends at any other request. The O2 chime's top-up loop is one: a pass waits on the timer, reads the play position, copies a chunk into the ring `[LO, HI)` and writes the new write position, and how many passes it takes follows the timer's phase. The run compares as one request: the bytes stored into the ring in order (hash and count), the ring's final image and the last POS written. Each POS write must equal the bytes stored so far modulo the ring's size. Passes and chunk sizes are not compared; a loop with no ring store is an error. `diff` prints each side's loop. Declared in `ip32/prom/divergences.txt`.
 The profile's state files are the flash, the NVRAM and its clock; `files --mask nvram0-clock.raw:8-9 --mask nvram0.raw:32761-32762` ignores the
 clock bytes the host's quit time moves.
 

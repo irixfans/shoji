@@ -710,7 +710,7 @@ B12F = BUF + 0x500
 for i, (hook, byte, want, rets, flip) in enumerate([(0, 0x25, 0x25, [0], 0), (0, 0x20, 0x25, [0], 0), (0, 0x30, 0x25, [0], 0), (1, 0x25, 0x25, [0], 0), (1, 0x25, 0x25, [3], 0), (1, 0x01, 0x25, [0, 0], 2),
                                                     (1, 0x01, 0x25, [0, 0, 0, 0], 4), (1, 0x01, 0x25, [0, 1, 0], 9), (1, 0x01, 0x25, [0, 0, 0x100000000], 9), (1, 0x30, 0x25, [0], 0), (1, 0x20, 0x20, [0], 0),
                                                     (1, 0x01, 0x25, [0, 0, 0, 5], 9), (1, 0x01, 0x25, [0], 1)]):
-    def hk(m, a, rets=rets, flip=flip):
+    def hk(m, a, rets=rets, flip=flip, want=want):
         n = m.state["n"] = m.state.get("n", 0) + 1
         if n == flip:
             m.model.write(B12F + 0x11, bytes([want]))
@@ -1550,6 +1550,8 @@ for i, (off, n) in enumerate(itertools.product((0, 1, 7), (0, 1, 9, 1023, 1024, 
 
 
 import scenarios_ip35_n  # noqa: E402,F401  (package n, in its own file)
+import scenarios_ip35_x01  # noqa: E402,F401  (package x01)
+import scenarios_ip35_x04  # noqa: E402,F401  (package x04, in its own file)
 # ---- package p: the config-record builders for a bridge and its devices, the IOC3 serial DMA diagnostic and the request entry helpers.
 # SGI's bytes, so a scenario shows that the stock run reaches the code; a record a stubbed callee returns is a RAM address.
 
@@ -2086,3 +2088,24 @@ CH = [NB + 0x1000, NB + 0x1100, NB + 0x1200]
 for i, (head, kind) in enumerate(itertools.product((0, 1), (7, 8, 9, 0x30))):
     add(o_scenario(0x5442C, i, (), args=lambda r, h=head, k=kind: (CH[0] if h else 0, k), name="pk_o.5442c.%d" % i,
                    init=lambda r: [(CH[0], word(0x1100)), (CH[0] + 5, b"\x07"), (CH[1], word(0x1200)), (CH[1] + 5, b"\x08"), (CH[2], word(0)), (CH[2] + 5, b"\x09")]))
+
+import scenarios_ip35_x02  # noqa: E402,F401  (package x02, in its own file)
+
+# ---- package x03: floating-point registers 18 to 24 and coprocessor 0 registers 1 to 12 and 14 read back
+
+for fn, n in zip((0x3BEC, 0x3BF8, 0x3C04, 0x3C10, 0x3C1C, 0x3C28, 0x3C34), range(18, 25)):
+    for i, v in enumerate(WORDS):
+        add(Scenario(name="x03.get_f%d.%d" % (n, i), function=fn, regs={"f%d" % n: v}, note="$f%d returned whole" % n))
+
+CP0_READS = dict(zip((0x3C70, 0x3C78, 0x3C80, 0x3C88, 0x3C90, 0x3C98, 0x3CA0, 0x3CA8, 0x3CB0, 0x3CB8, 0x3CC0, 0x3CC8, 0x3CD8), (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14)))
+for fn, n in CP0_READS.items():
+    for i, v in enumerate(WORDS):
+        add(Scenario(name="x03.get_cp0_%d.%d" % (n, i), function=fn, cp0={(n, 0): v}, note="coprocessor 0 register %d returned in 64 bits" % n))
+
+# ---- package new-05: 20 coprocessor 0 doubleword write routines (0x3db8-0x3e50), one per register 5 to 24. The harness logs each move as a CP0 request, so a
+# wrong register number, source register or width shows in the trace.
+for r in range(5, 25):
+    fn = 0x3DB8 + (r - 5) * 8
+    for i, (junk, v) in enumerate([(0, 0), (M64, 1), (0x1234, 0x12345678), (7, 0x80000000), (0, 0xFFFFFFFF), (M64, 0x1_89ABCDEF), (5, M64)]):
+        add(Scenario(name="x05.set_cp0_%d.%d" % (r, i), function=fn, args=(junk, v), ret_bits=0,
+                     note="coprocessor 0 register %d written from the second argument as a doubleword; the first is ignored" % r))

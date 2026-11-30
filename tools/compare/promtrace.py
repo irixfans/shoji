@@ -374,12 +374,14 @@ def _requests(records, time_regs=None):
             pend = [("r", w, va, pa, "time", st), "io r %d %s %#x time%s" % (w, va_text(va), pa, tag),
                     pc, n, first, last, count, va, pa, w]
             continue
-        if k not in ("io", "cp0", "cache", "sync"):
+        if k not in ("io", "cp0", "cache", "sync", "topup"):
             continue
         done = flush()
         if done:
             yield done
-        if k == "io":
+        if k == "topup":
+            yield Req(rec["key"], rec["text"], pc, n, None, None)
+        elif k == "io":
             w, pa = rec["w"], num(rec["pa"])
             # iris records no virtual address; a missing one agrees with any (see agree)
             va = num(rec["va"]) if "va" in rec else None
@@ -794,6 +796,81 @@ def own_frame(allow, image_path, overflow=()):
     return OwnFrame(rules, pathlib.Path(image_path).read_bytes() if image_path else b"", overflow)
 
 
+STACK_DEVICES = {"promdata-filter"}     # the Origin 300's cache-resident stack (named sn1.node0.cpu0.promdata-filter); its stores are requests
+FRAME_SCAN = 0x4000                     # bytes of a function searched for its `addiu sp, sp, -N`
+
+
+def load_ramframe(path):
+    """`ramframe LO HI REASON...` lines: flash offsets of code whose stores into its own stack frame are not compared."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "ramframe":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
+def frame_size(image, start, off):
+    """The bytes the code at flash offset `off` has taken off sp: the last `addiu`/`daddiu sp, sp, -N` from `start`
+    (its function's first word) to `off`, or None. The last, not the first: the function table can miss a start."""
+    size = None
+    for at in range(start, min(off + 4, start + FRAME_SCAN, len(image) - 3), 4):
+        w = struct.unpack_from(">I", image, at)[0]
+        if w >> 26 in (0x09, 0x19) and (w >> 21) & 31 == SP == (w >> 16) & 31 and w & 0x8000:
+            size = 0x10000 - (w & 0xFFFF)
+    return size
+
+
+class FrameFold:
+    """The stack-frame class: a store through sp at an offset inside the storing function's own frame, [sp, sp + N).
+    The store gives sp (address less offset) and the prologue gives N; anything else still compares (SPEC.md)."""
+
+    def __init__(self, ranges, image, overflow=()):
+        self.ranges, self.image, self.overflow = ranges, image, overflow
+        self.count, self.sizes = 0, {}
+
+    def start(self, off):
+        for lo, hi, _ in self.overflow:
+            if lo <= off < hi:
+                return lo
+        i = bisect.bisect_right(FUNCTIONS, off) - 1
+        return FUNCTIONS[i] if i >= 0 else None
+
+    def __call__(self, rec):
+        if rec["k"] not in ("ram", "io") or rec.get("d") != "w" or rec["k"] == "io" and not (
+                is_ram_io(rec) or rec.get("dev", "").rsplit(".", 1)[-1] in STACK_DEVICES):
+            return False
+        off = flash_offset(num(rec["pc"]))
+        if off is None or off + 4 > len(self.image) or not any(
+                lo <= named_offset(off, self.overflow) < hi for lo, hi in self.ranges):
+            return False
+        word = struct.unpack_from(">I", self.image, off)[0]
+        start = self.start(off)
+        if not sp_store(word) or start is None:
+            return False
+        if off not in self.sizes:
+            self.sizes[off] = frame_size(self.image, start, off)
+        if self.sizes[off] is None or word & 0xFFFF >= self.sizes[off]:
+            return False
+        self.count += 1
+        return True
+
+
+def fold_frames(records, fold):
+    """`records` without the stores `fold` (a FrameFold, or None) takes for the stack-frame class."""
+    return (r for r in records if not (fold and fold(r)))
+
+
+def frame_folds(allow, image_path, overflow=()):
+    """A FrameFold for one run, or None when the list has no `ramframe` line."""
+    ranges = load_ramframe(allow) if allow else []
+    if not ranges:
+        return None
+    if not (image_path and FUNCTIONS):
+        raise SystemExit("the divergence list has ramframe lines: give --stock-image, --ours-image and --functions")
+    return FrameFold(ranges, pathlib.Path(image_path).read_bytes(), overflow)
+
+
 def load_reqval(path):
     """`reqval PA PCLO PCHI REASON...` lines: the value of a write to physical address PA issued from
     flash offsets [PCLO, PCHI) is not compared. For a value SGI's code takes from a stack word it never
@@ -804,6 +881,76 @@ def load_reqval(path):
         if f and f[0] == "reqval":
             out.append((int(f[1], 0), int(f[2], 0), int(f[3], 0)))
     return out
+
+
+def load_topups(path):
+    """`topup POS STATUS TIMER LO HI REASON...` lines (physical addresses): see fold_topups."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 6)
+        if f and f[0] == "topup":
+            out.append(tuple(int(x, 0) for x in f[1:6]))
+    return out
+
+
+def fold_topups(records, rules, seen=None):
+    """The audio chime's top-up loop as one request. The loop writes the ring's write position POS, reads the play
+    position STATUS and waits on TIMER, and copies a chunk into the ring [LO, HI) each pass; how many passes it takes
+    follows the timer's phase, which the two builds do not share. A run of such requests (and the RAM stores in it)
+    that starts at a write of POS ends at any other request. It compares as the bytes stored into the ring, in order
+    and as the ring's final image, with each write of POS equal to the bytes stored so far modulo the ring's size
+    and the last one the final position. Passes and chunk sizes are not compared; a ring store of the wrong value,
+    a skipped chunk or a write of POS ahead of its data is. `seen` collects each loop's text, so diff can print it."""
+    if not rules:
+        yield from records
+        return
+    win = None
+    for rec in records:
+        if win is None:
+            rule = next((r for r in rules if rec["k"] == "io" and rec["d"] == "w" and num(rec["pa"]) == r[0]), None)
+            if rule is None:
+                yield rec
+                continue
+            win = {"rule": rule, "first": rec, "stream": hashlib.sha256(), "image": bytearray(rule[4] - rule[3]),
+                   "bytes": 0, "passes": 0, "last": None, "bad": None}
+        pos, status, timer, lo, hi = win["rule"]
+        k = rec["k"]
+        pa = num(rec["pa"]) if k in ("io", "ram") else None
+        if k in ("tb", "xseg"):
+            continue
+        if k == "ram":
+            if lo <= pa < hi and rec["d"] == "w":
+                data = (num(rec["v"]) & ((1 << 8 * rec["w"]) - 1)).to_bytes(rec["w"], "big")
+                win["stream"].update(data)
+                win["image"][pa - lo:pa - lo + len(data)] = data
+                win["bytes"] += len(data)
+            continue
+        if k == "io" and (pa, rec["d"]) in ((pos, "w"), (status, "r"), (timer, "w"), (timer, "r")):
+            if pa == pos:
+                v = num(rec["v"])
+                if v != win["bytes"] % (hi - lo) and win["bad"] is None:
+                    win["bad"] = (win["passes"], v, win["bytes"] % (hi - lo))
+                win["passes"] += 1
+                win["last"] = v
+            continue
+        yield _topup_record(win, seen)
+        win = None
+        yield rec
+    if win is not None:
+        yield _topup_record(win, seen)
+
+
+def _topup_record(win, seen):
+    if not win["bytes"]:
+        raise SystemExit("topup: no store to the ring [%#x, %#x) in the loop at record %s" % (*win["rule"][3:], win["first"].get("n")))
+    first, bad = win["first"], win["bad"]
+    key = ("topup", win["bytes"], win["last"], win["stream"].hexdigest(), hashlib.sha256(win["image"]).hexdigest(), bad)
+    text = "top-up loop: %d ring bytes (%d position writes), final position %#x, stream %s, ring %s%s" % (
+        win["bytes"], win["passes"], win["last"], key[3][:12], key[4][:12],
+        "" if bad is None else ", write %d of the position was %#x, not %#x" % bad)
+    if seen is not None:
+        seen.append(text)
+    return {"k": "topup", "n": first.get("n"), "pc": first.get("pc", 0), "key": key, "text": text}
 
 
 def load_lewrite(path):
@@ -855,6 +1002,26 @@ def mask_cache_runs(records, ranges):
         if ranges and rec["k"] == "cache" and "h" in rec and any(
                 lo <= (flash_offset(num(rec["pc"])) or -1) < hi for lo, hi in ranges):
             rec = dict(rec, free=True)
+        yield rec
+
+
+def load_cachecode(path):
+    """`cachecode OP LO HI REASON...` lines: the virtual address of a cache operation OP is not compared when it
+    lies in [LO, HI), the PROM's own code. For SGI's flush, which fills the line of its own loop: our loop is
+    elsewhere. The operation, its place in the order and every other operand still compare."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 4)
+        if f and f[0] == "cachecode":
+            out.append((int(f[1], 0), int(f[2], 0), int(f[3], 0)))
+    return out
+
+
+def mask_cache_code(records, rules):
+    for rec in records:
+        if rules and rec["k"] == "cache" and "va" in rec and any(
+                rec["op"] == op and lo <= num(rec["va"]) < hi for op, lo, hi in rules):
+            rec = dict(rec, va="0x0")
         yield rec
 
 
@@ -1006,11 +1173,16 @@ def cmd_diff(args):
     rules = load_reqval(args.allow) if args.allow else []
     cp0val = load_cp0val(args.allow) if args.allow else []
     cacheruns = load_cacheruns(args.allow) if args.allow else []
+    cachecode = load_cachecode(args.allow) if args.allow else []
+    topups = load_topups(args.allow) if args.allow else []
+    tops = ([], [])
     heap = load_heap(args.allow) if args.allow else ([], set())
     POLL_GROUPS[:] = load_pollgroups(args.allow) if args.allow else []
-    a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_values(raw(args.stock, getattr(args, "stock_le", False)), rules), cp0val), cacheruns)), skips)))))
+    ovf = OVERFLOW if getattr(args, "ovf_map", None) else ()
+    framed = (frame_folds(args.allow, getattr(args, "stock_image", None)), frame_folds(args.allow, getattr(args, "ours_image", None), ovf))
+    a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.stock, getattr(args, "stock_le", False)), topups, tops[0]), framed[0]), rules), cachecode), cp0val), cacheruns)), skips)))))
     ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
-    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_values(raw(args.ours, getattr(args, "ours_le", False)), rules), cp0val), cacheruns)), ours_skips)))))
+    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.ours, getattr(args, "ours_le", False)), topups, tops[1]), framed[1]), rules), cachecode), cp0val), cacheruns)), ours_skips)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     if getattr(args, "resync", False):
@@ -1046,6 +1218,11 @@ def cmd_diff(args):
                 bad = n + 1
             else:
                 print(f"requests: identical, {n}; {diag} reads returned a different value (diagnostic)")
+        for who, texts in zip(("stock", "ours"), tops):
+            for text in texts:
+                print(f"{who} {text}")
+        if framed[0]:
+            print(f"stack-frame class (requests): {framed[0].count} stock and {framed[1].count} ours stores folded")
     else:
         bad = 0
     status |= bool(bad)
@@ -1054,18 +1231,18 @@ def cmd_diff(args):
         allow = load_allow(args.allow, args.whole_run) if args.allow else []
         skip_pcs = load_ramfn(args.allow) if args.allow else []
         skip_abs = load_ramabs(args.allow) if args.allow else []
-        ovf = OVERFLOW if args.ovf_map else ()
         own = (own_frame(args.allow, getattr(args, "stock_image", None)),
                own_frame(args.allow, getattr(args, "ours_image", None), ovf))
-        def kept(path, own, overflow):
+        ramfold = (frame_folds(args.allow, getattr(args, "stock_image", None)), frame_folds(args.allow, getattr(args, "ours_image", None), ovf))
+        def kept(path, own, overflow, fold):
             le = getattr(args, "stock_le", False) if path == args.stock else getattr(args, "ours_le", False)
-            every = list(ram_stores(drop_skipped(raw(path, le), skips) if path == args.stock else raw(path, le),
+            every = list(ram_stores(drop_skipped(fold_frames(raw(path, le), fold), skips) if path == args.stock else fold_frames(raw(path, le), fold),
                                     until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
                                     own=own, overflow=overflow, skip_abs=skip_abs))
             kept = list(fold_stores(drop_allowed(every, allow)))
             return len(every), fold_repeats(kept, PROFILE["fold"]) if PROFILE["ram"] else kept
-        na, ka = kept(args.stock, own[0], ())
-        nb, kb = kept(args.ours, own[1], ovf)
+        na, ka = kept(args.stock, own[0], (), ramfold[0])
+        nb, kb = kept(args.ours, own[1], ovf, ramfold[1])
         left = "".join(f"\n  {k} {own[0].counts[k]} stock and {own[1].counts[k]} ours stores" for k in own[0].counts) if own[0] else ""
         if ka == kb:
             print(f"ram stores: identical, {len(ka)} records ({na} stock and {nb} ours stores before "
@@ -1078,6 +1255,8 @@ def cmd_diff(args):
             for r in kb[max(0, i - 2):i + 3]:
                 print("  ours ", fmt_run(r))
             status = 1
+        if ramfold[0]:
+            print(f"stack-frame class (ram stores): {ramfold[0].count} stock and {ramfold[1].count} ours stores folded")
     ca = console(raw(args.stock, getattr(args, "stock_le", False)))
     cb = console(raw(args.ours, getattr(args, "ours_le", False)), load_skips_ours(args.allow) if args.allow else ())
     conmask = load_conmask(args.allow) if args.allow else []

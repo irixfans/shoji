@@ -54,9 +54,9 @@ def draw(rng, kind, ptrs):
 
 
 def fuzz(name, function, count, args, callees, ram=None, init=None, regs=None, ret_bits=64, out=(), ptrs=(), dev=None,
-         budget=300000, patch=None, noise=True, note="", fout=(), cp0=None):
+         budget=300000, patch=None, noise=True, note="", fout=(), cp0=None, entry=0, real=()):
     """`count` scenarios of `function`. `args(rng)` gives the argument tuple; `callees` maps a flash offset to
-    (argument count, kind[, pointers]) or "printf"; `noise=False` leaves the stack zero (a routine that reads a stack word nobody wrote then reads 0 on both sides); `init(rng, args)` lists (address, bytes) writes; `dev(rng, args)` maps device addresses to values; `regs` may be a function(rng, args); `cp0(rng, args)` scripts CP0 reads; `fout` lists FP registers to compare."""
+    (argument count, kind[, pointers]) or "printf"; `noise=False` leaves the stack zero (a routine that reads a stack word nobody wrote then reads 0 on both sides); `init(rng, args)` lists (address, bytes) writes; `dev(rng, args)` maps device addresses to values; `regs` may be a function(rng, args); `cp0(rng, args)` scripts CP0 reads; `fout` lists FP registers to compare; `entry` starts inside the function and `real` names callees that run as SGI's code."""
     for i in range(count):
         seed = random.Random("%s/%d" % (name, i)).getrandbits(32)
         rng = random.Random(seed)
@@ -87,7 +87,7 @@ def fuzz(name, function, count, args, callees, ram=None, init=None, regs=None, r
         r.setdefault("gp", GP)
         add(Scenario("%s.fuzz%d" % (name, i), function, args=a, ram=windows, init=writes, regs=r,
                      dev=dev(rng, a) if dev else {}, dev_default=lambda m, a, w, s=seed: mix(s, a, w), stubs=stubs,
-                     ret_bits=ret_bits, out=list(out), budget=budget, patch=patch(rng, a) if patch else [], note=note, fout=tuple(fout), cp0=cp0(rng, a) if cp0 else {}))
+                     ret_bits=ret_bits, out=list(out), budget=budget, patch=patch(rng, a) if patch else [], note=note, fout=tuple(fout), cp0=cp0(rng, a) if cp0 else {}, entry=entry, real=real))
 
 
 def rand_bytes(rng, n):

@@ -8,8 +8,8 @@ Both images run under Unicorn: the user's `ip27prom.bin` (promkit's `segments/`)
 ELF laid over it by `tools/pack/overlay.py`. Loads, stores, CP0 moves, cache ops and `sync` are answered from a Python
 model, so both runs see the same scripted device reads, RAM and CP0. A run leaves a trace of device accesses and RAM
 stores (address, width, value, order), calls into stubbed callees with their arguments, CP0 and cache requests, the
-return value, callee-saved registers and declared output buffers. Stores into the function's own stack frame are not
-compared, because the rebuild's frame differs by design. Callees are stubs unless a scenario runs them for real.
+return value, callee-saved registers and declared output buffers. Stores below the entry sp are the stack-frame class:
+not compared, because a rebuild's frame and call sites differ by design, but counted (`run.py` prints the total). A store at or above the entry sp is the caller's and is compared. Callees are stubs unless a scenario runs them for real.
 
 | File | What |
 |---|---|

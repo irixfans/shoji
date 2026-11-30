@@ -5,7 +5,8 @@ ELF's functions laid over it (tools/pack/overlay.py). Every load, store, CP0 mov
 answered from a Python model instead of Unicorn's own memory, so both runs see the same scripted device
 reads and the same RAM, and both leave a trace to compare: device accesses and RAM writes in order, calls
 into stubbed callees with their arguments, CP0 and cache requests, the return value and the declared output
-buffers. Stores into the function's own stack frame are not compared (the rebuild's frame differs by design).
+buffers. Stores below the entry sp are the stack-frame class: implementation detail, not compared but counted
+(Trace.folded). A store at or above the entry sp is the caller's frame, a real output, and is compared.
 
 Only the user's payload carries SGI's bytes; nothing of SGI's is stored here. Needs unicorn (the toolchain image).
 """
@@ -31,7 +32,7 @@ SCRATCH = 0xFFFFFFFF80001000          # a window Unicorn really maps; accesses a
 SCRATCH_PHYS = 0x1000
 STACK_TOP = 0xFFFFFFFF80F00000
 STACK_SIZE = 0x100000
-FRAME_SPAN = 0x4000                  # stores below the entry sp by less than this are the function's own frame
+FRAME_SPAN = 0x4000                  # stores below the entry sp by less than this are the stack-frame class
 ARG_REGS = tuple(range(4, 12))       # n64: a0-a7
 GPR_NAMES = {"at": 1, "v0": 2, "v1": 3, "a0": 4, "a1": 5, "a2": 6, "a3": 7, "a4": 8, "a5": 9, "a6": 10, "a7": 11,
              "t0": 12, "t1": 13, "t2": 14, "t3": 15, "t8": 24, "t9": 25, "k0": 26, "k1": 27, "gp": 28, "sp": 29, "fp": 30,
@@ -213,6 +214,7 @@ class Machine:
         self.stubs = stubs
         self.state = {}                     # scratch for scenario callbacks, fresh for each run
         self.sp0 = STACK_TOP
+        self.folded = 0                     # stack-frame stores left out of the trace
         self.stack_lo = STACK_TOP - FRAME_SPAN
         self.nullify = False
         mu = self.mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | UC_MODE_BIG_ENDIAN)
@@ -389,7 +391,9 @@ class Machine:
             self.pend.append(lambda: self._after_unaligned(name, ea, before, rs))
             return
         if ram:
-            if not (self.stack_lo <= ea < self.sp0):
+            if self.stack_lo <= ea < self.sp0:
+                self.folded += 1
+            else:
                 self.log("W", ea, n, v)
             self.model.write(ea, v.to_bytes(n, "big"))
         else:
@@ -407,7 +411,9 @@ class Machine:
     def _after_unaligned(self, name, ea, before, rs):
         after = bytes(self.mu.mem_read(SCRATCH_PHYS, 8))
         if after != before:
-            if not (self.stack_lo <= ea < self.sp0):
+            if self.stack_lo <= ea < self.sp0:
+                self.folded += 1
+            else:
                 self.log("W", ea, name, after.hex())
             self.model.write(ea & ~7, after)
 
@@ -435,6 +441,8 @@ class Machine:
                 self.pend.append(lambda: self.w(rt, old))
         elif rs >= 16 and (w & 0x3F) == 2:                 # tlbwi
             self.log("TLBWI")
+        elif rs >= 16 and (w & 0x3F) == 6:                  # tlbwr
+            self.log("TLBWR")
         elif rs >= 16 and (w & 0x3F) == 0x18:               # eret: the run ends here with every register on record
             self.log("ERET", *(self.r(n) for n in range(32)))
             self.stopped = self.done = True
@@ -490,6 +498,7 @@ class Trace:
     error: Optional[str]
     returned: bool = True       # false when a stub ended the run: the callee-saved registers say nothing then
     pcs: frozenset = frozenset()    # flash offsets of the instructions the run executed
+    folded: int = 0             # stores into the stack-frame class, left out of `events`
 
 
 def stub_table(scn, functions):
@@ -520,7 +529,7 @@ def run_one(image, scn, functions):
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
     saved = {n: v for n, v in saved.items() if n != 29}
-    return Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs))
+    return Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded)
 
 
 def fmt(e):
@@ -718,10 +727,13 @@ class Session:
             seen.setdefault(scn.function, set()).update(run_one(self.stock, scn, self.functions).pcs)
         return {f: [a for a in range(f, f + self.sizes[f], 4) if a not in pcs] for f, pcs in seen.items()}
 
-    def mutation_report(self, scenarios):
-        """{function offset: (immediates changed, immediates some scenario noticed)} over the scenarios given."""
+    def mutation_report(self, scenarios, only=None):
+        """{function offset: (immediates changed, immediates some scenario noticed)} over the scenarios given,
+        limited to the offsets in `only` when it is given."""
         seen = {}
         for scn in scenarios:
+            if only is not None and scn.function not in only:
+                continue
             tried = seen.setdefault(scn.function, {})
             for o in self.mutations(scn):
                 tried[o.at] = tried.get(o.at, False) or o.status in ("diverge", "documented")

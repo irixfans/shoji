@@ -44,6 +44,7 @@ def main(argv):
     with tempfile.TemporaryDirectory(prefix="ip27prom-diff-") as d:
         s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"))
         bad = 0
+        folded = [0, 0]
         for scn in scenarios.ALL:
             if a.only not in scn.name:
                 continue
@@ -52,16 +53,21 @@ def main(argv):
             if a.verbose and scn.note:
                 print("          %s" % scn.note)
             if a.verbose and o.stock and o.ours:
-                print("          %d events, %d instructions stock / %d rebuilt" % (len(o.stock.events), o.stock.insns, o.ours.insns))
+                print("          %d events, %d instructions stock / %d rebuilt; stack-frame stores folded %d / %d"
+                      % (len(o.stock.events), o.stock.insns, o.ours.insns, o.stock.folded, o.ours.folded))
             if a.events and o.stock:
                 for i, e in enumerate(o.stock.events):
                     print("          %4d %s" % (i, H.fmt(e)))
             for line in o.detail:
                 print("          " + line)
             bad += o.status in ("diverge", "stale", "unreached")
+            if o.stock and o.ours:
+                folded[0] += o.stock.folded
+                folded[1] += o.ours.folded
             if a.mutate and o.status in ("pass", "documented"):
                 ms = s.mutations(scn)
                 print("          mutations caught: %d of %d" % (sum(m.status in ("diverge", "documented") for m in ms), len(ms)))
+        print("stack-frame class: %d stock and %d rebuilt stores folded, not compared" % tuple(folded))
         if a.report:
             for f, (tried, caught) in sorted(s.mutation_report([x for x in scenarios.ALL if a.only in x.name]).items()):
                 print("mutated   fn_%05x: %d of %d immediates noticed" % (f, caught, tried))

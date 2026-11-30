@@ -9,7 +9,7 @@
                 [--machine o2|octane|origin200|origin300] [--limit N] [--assets DIR]
                 [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
     scenario.py --iris BIN --machine indy|indigo2 --firmware PROM.bin --out DIR --stop-text TEXT
-                [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR]
+                [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR] [--disk FILE]
 
 Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
@@ -43,6 +43,7 @@ import time
 # The Indy under iris: the console is the second serial channel's data register on the peripheral bus, the
 # banks the run configures, and the files it leaves.
 INDY = dict(uart=0x1FBD9837, flash=0x80000, state=["nvram.bin", "nveeprom.bin"], banks=[128, 128, 128, 64])
+DISK_SIZE = 64 << 20
 SETTINGS = ["password-clear-input=0", "rom-at29c040a-protection=disabled",
             "rom-at29c040a-lower-lock=unlocked", "rom-at29c040a-upper-lock=unlocked"]
 # Per machine: the flash size the image must have, the physical address of the console's transmit
@@ -145,13 +146,21 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def write_disk(dest: pathlib.Path, src: pathlib.Path | None) -> None:
+    """The Indy's SCSI 1 disk: SRC's bytes (such as a volume header) at the start of 64 MiB of zeros; empty without one."""
+    data = src.read_bytes() if src else b""
+    if len(data) > DISK_SIZE:
+        raise SystemExit(f"--disk {src} is larger than the {DISK_SIZE >> 20} MiB disk")
+    dest.write_bytes(data)
+    os.truncate(dest, DISK_SIZE)
+
+
 def run_iris(a, mc) -> int:
     """One scenario on iris's Indy: see the module doc. The run's files live in a short directory under the
     per-user runtime storage (a UNIX socket path is limited to about 100 characters) and are copied out."""
     run = pathlib.Path(tempfile.mkdtemp(prefix="indy-", dir=os.environ.get("XDG_RUNTIME_DIR") or "/tmp"))
     try:
-        (run / "disk.raw").write_bytes(b"")
-        os.truncate(run / "disk.raw", 64 << 20)
+        write_disk(run / "disk.raw", a.disk)
         shutil.copyfile(a.firmware, run / "prom.bin")
         cfg = ['headless = true', 'ci = true', f'ci_socket = "{run}/ci"', 'no_audio = true',
                f'banks = {INDY["banks"]}', f'serial_socket_b = "{run}/ser"', f'serial_log = "{run}/console.log"',
@@ -200,6 +209,7 @@ def run_iris(a, mc) -> int:
         finally:
             proc.kill()
             proc.wait()
+        shutil.copyfile(run / "console.log", a.out / "console.txt")
         cut = cut_after_text(raw, a.out / "trace.jsonl", mc["uart"], a.stop_text.encode())
         if cut is None:
             print("the console never showed %r within the trace" % a.stop_text, file=sys.stderr)
@@ -209,7 +219,6 @@ def run_iris(a, mc) -> int:
             if (run / f).exists():
                 shutil.copyfile(run / f, a.out / f)
                 hashes[f] = sha256(a.out / f)
-        shutil.copyfile(run / "console.log", a.out / "console.txt")
         meta = {
             "schema": "shoji-scenario/1",
             "command": cmd,
@@ -218,6 +227,7 @@ def run_iris(a, mc) -> int:
             "iris_features": (lambda r: (r.stdout + r.stderr).splitlines()[:1])(
                 subprocess.run([str(a.iris), "--machine", "help"], capture_output=True, text=True)),
             "firmware_sha256": sha256(a.firmware),
+            "disk_sha256": sha256(a.disk) if a.disk else None,
             "stop_text": a.stop_text,
             "records": cut[0], "instructions": cut[1],
             "state_sha256": hashes,
@@ -256,6 +266,7 @@ def main() -> int:
                     help="take a QMP screendump (a .ppm name) at the end record, into --out")
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
     ap.add_argument("--io-prom", type=pathlib.Path, help="origin2000: the base I/O card's flash image (io6prom.img), laid beside the PROM")
+    ap.add_argument("--disk", type=pathlib.Path, help="indy, indigo2: the SCSI 1 disk's first bytes, such as a volume header (default empty); padded to 64 MiB")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")

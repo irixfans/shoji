@@ -1446,6 +1446,20 @@ import scenarios_av  # noqa: E402,F401  (and of package av)
 import scenarios_aw  # noqa: E402,F401  (and of package aw)
 import scenarios_ax  # noqa: E402,F401  (and of package ax)
 import scenarios_ay  # noqa: E402,F401  (and of package ay)
+import scenarios_az  # noqa: E402,F401  (and of package az)
+import scenarios_ba  # noqa: E402,F401  (and of package ba)
+import scenarios_bb  # noqa: E402,F401  (and of package bb)
+import scenarios_bc  # noqa: E402,F401  (and of package bc)
+import scenarios_bd  # noqa: E402,F401  (and of package bd)
+import scenarios_be  # noqa: E402,F401  (and of package be)
+import scenarios_bf  # noqa: E402,F401  (and of package bf)
+import scenarios_bg  # noqa: E402,F401  (and of package bg)
+import scenarios_nw01  # noqa: E402,F401  (and of package nw01)
+import scenarios_nw02  # noqa: E402,F401  (and of package cpu-new-02)
+import scenarios_nw03  # noqa: E402,F401  (and of package nw03)
+import scenarios_nw04  # noqa: E402,F401  (and of package cpu-new-04)
+import scenarios_nw05  # noqa: E402,F401  (and of package nw05)
+import scenarios_nw06  # noqa: E402,F401  (and of package nw06)
 
 # Functions whose scenarios the mutation test works through: each immediate of the rebuilt function is changed in turn.
 MUTATION_FUNCTIONS = (0x4244, 0x45884, 0x458EC, 0x54F1C, 0x55030, 0x55104, 0x51244, 0x512D8, 0x513B0, 0x3E3D8, 0x3E07C, 0x3E4D8, 0x3E6C8, 0x9C4C, 0x9E64, 0xA164, 0xA888, 0x16194, 0x16320, 0x1257C, 0x125E8, 0x12EC8, 0x130C0, 0x132E8, 0x2AD8C, 0x5EA8, 0x6430, 0x1B008, 0x371AC, 0x37314, 0x585A8, 0x46A90, 0x37FE0, 0x2A840, 0x4D61C, 0xFED8, 0x2BA34, 0x47668, 0x41B8C, 0x41D20, 0x3E87C, 0x3E34C, 0x511D4, 0x46494, 0x474A8, 0x475D0, 0x4629C, 0x463D0, 0x3F7CC,
@@ -1458,9 +1472,11 @@ MUTATION_FUNCTIONS = (0x4244, 0x45884, 0x458EC, 0x54F1C, 0x55030, 0x55104, 0x512
                       0x2A9A0, 0x2AA0C, 0x393CC, 0x3BB24, 0x3BB8C, 0x3D138, 0x3D2A8,
                       0x29EF4, 0x2A0F4, 0x2A144, 0x2A614, 0x2A674, 0x2A718, 0x39508, 0x3952C, 0x3A5AC,
                       0x3A2D0, 0x3B844,
-                      0x3AF0, 0x3C40, 0x3C88, 0x3CD4, 0x3D74, 0x3E68, 0x3E8C, 0x3FF8)
-                      0x436C)
-                      0x4494)
-                      0x3A2D0, 0x3B844, 0x45E0, 0x47A8)
+                      0x3AF0, 0x3C40, 0x3C88, 0x3CD4, 0x3D74, 0x3E68, 0x3E8C, 0x3FF8,
+                      0x436C,
+                      0x4494,
+                      0x3A2D0, 0x3B844, 0x45E0, 0x47A8,
+                      0x5B30, 0x5E98, 0x6598, 0x97EC, 0x9800,
+                      0x16524, 0x16544, 0x16564, 0x16584, 0x165C0, 0x165E0, 0x16600, 0x16620, 0x16640, 0x16660, 0x16A34, 0x16A6C, 0x18E78, 0x1D984, 0x1EA9C, 0x200AC, 0x238DC, 0x25D84, 0x26268, 0x262BC, 0x2702C, 0x280F8, 0x2812C, 0x28820)
 # The seeded random scenarios of package w are many; the first eight of each function are enough to notice a changed constant.
 MUTATION_SCENARIOS = [s for s in ALL if s.function in MUTATION_FUNCTIONS and not (".fuzz" in s.name and int(s.name.rsplit(".fuzz", 1)[1]) >= 8)]

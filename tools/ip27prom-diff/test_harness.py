@@ -110,6 +110,34 @@ class EngineTests(unittest.TestCase):
         t = self.run_fn([SW(29, 4, 0x100), JR_RA, NOP], args=(9,))
         self.assertEqual([e[:3] for e in t.events], [("W", H.STACK_TOP - 0x1000 + 0x100, 4)])
 
+    def frame_fn(self, frame, spills, data_reg=4, caller_reg=None):
+        """A function with a `frame`-byte frame holding `spills` (offset, register) stores, one RAM data store of
+        `data_reg`, and, with `caller_reg`, a store of it to the caller's frame (sp0 + 8)."""
+        w = [DADDIU(29, 29, -frame)] + [SD(29, r, o) for o, r in spills] + [lui(8, 0x8010), SW(8, data_reg, 0x40)]
+        w += [SW(29, caller_reg, frame + 8)] if caller_reg else []
+        return w + [JR_RA, DADDIU(29, 29, frame)]
+
+    def frame_diff(self, stock, ours):
+        kw = dict(args=(0xAA, 0xBB), ram=[(0xFFFFFFFF80100000, 0xFFFFFFFF80101000)])
+        a, b = (self.run_fn(w, **kw) for w in (stock, ours))
+        return H.compare(a, b), a, b
+
+    def test_frames_that_differ_in_size_and_layout_compare_identical_and_are_counted(self):
+        d, a, b = self.frame_diff(self.frame_fn(32, [(24, 31)]), self.frame_fn(64, [(56, 31), (48, 16), (8, 5)]))
+        self.assertEqual(d, [])
+        self.assertEqual((a.folded, b.folded), (1, 3))
+        self.assertEqual([e[:3] for e in a.events], [("W", 0xFFFFFFFF80100040, 4)])
+
+    def test_a_data_store_outside_the_stack_that_differs_still_diverges(self):
+        d, _, _ = self.frame_diff(self.frame_fn(32, [(24, 31)]), self.frame_fn(64, [(56, 31)], data_reg=5))
+        self.assertEqual(len(d), 1)
+        self.assertIn("event 0", d[0])
+
+    def test_a_store_into_the_callers_frame_that_differs_still_diverges(self):
+        d, _, _ = self.frame_diff(self.frame_fn(32, [(24, 31)], caller_reg=4), self.frame_fn(64, [(56, 31)], caller_reg=5))
+        self.assertEqual(len(d), 1)
+        self.assertIn("W %#x w4" % (H.STACK_TOP - 0x1000 + 8), d[0])
+
     def test_the_run_records_the_instructions_it_executed(self):
         t = self.run_fn([BEQ(4, 0, 2), NOP, li(2, 1), JR_RA, NOP], args=(0,))
         self.assertEqual(sorted(t.pcs), [0x0, 0x4, 0xC, 0x10])
@@ -261,8 +289,15 @@ class PayloadTests(unittest.TestCase):
         self.assertGreater(ran, 0)
 
     def test_a_changed_constant_in_a_rebuilt_function_is_caught(self):
-        report = self.session.mutation_report(self.scn.MUTATION_SCENARIOS)
-        self.assertEqual(set(report), set(self.scn.MUTATION_FUNCTIONS) & self.session.rebuilt)
+        # IP27PROM_MUTATION=skip or a comma list of offsets scopes a package build; CI runs all.
+        only = os.environ.get("IP27PROM_MUTATION", "")
+        if only == "skip":
+            self.skipTest("IP27PROM_MUTATION=skip")
+        want = set(self.scn.MUTATION_FUNCTIONS) & self.session.rebuilt
+        if only:
+            want &= {int(x, 16) for x in only.split(",")}
+        report = self.session.mutation_report(self.scn.MUTATION_SCENARIOS, only=want)
+        self.assertEqual(set(report), want)
         self.assertEqual([hex(f) for f, (tried, caught) in report.items() if not caught], [])
 
 

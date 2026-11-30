@@ -1818,3 +1818,11 @@ for i, (p, i29, f30, f31, f33, tb) in enumerate(((0, 0, 0, 0, 0, 0), (R0, 0, 1, 
     l("release_record.%d" % i, 0x1B494, bits=0, args=(p,), init=[(R0 + 29, bytes([i29, f30, f31])), (R0 + 33, bytes([f33])), at(R0 + 80, 0x1234), word(0x5AF0, BLK), (A8 + 0x2118, bytes([tb] * 16)),
       (BLK + 336 * i29 + 32 * f30 + 4 * f31 + 20, b"\xEE" * 4)] + ps(0, 0, 0, 0), out=[(A8 + 0x2118, 16), (BLK + 336 * i29 + 32 * f30 + 4 * f31 + 20, 4), (R0 + 33, 1)],
       stubs={0x1C3FC: Stub(0, 2), 0x48B20: Stub(0, 1), 0x2FE78: Stub(0, 1), 0x38D50: Stub(0, 1)}, note="a record in the table is detached: its slot byte and word are cleared and three clean-up routines run")
+
+import scenarios_ip24_m  # noqa: E402,F401  (work package m registers its own scenarios)
+import scenarios_ip24_n  # noqa: E402,F401  package n's scenarios register themselves
+import scenarios_ip24_o  # noqa: E402,F401  (package o)
+import scenarios_ip24_p  # noqa: E402,F401  (and of package p)
+import scenarios_ip24_u  # noqa: E402,F401  (and of package u)
+import scenarios_ip24_y  # noqa: E402,F401  (and of package y)
+import scenarios_ip24_z  # noqa: E402,F401  (package z: 25 leaf routines no slice runs)

@@ -613,6 +613,95 @@ class OwnFrame(unittest.TestCase):
             self.assertEqual(run(8, 10)[0], 1)
 
 
+class FrameClass(unittest.TestCase):
+    """The stack-frame class: a function's stores into its own frame are not compared, any other store is."""
+    BASE = 0xC00000001FC00000
+    DATA, FRAME, CALLER = 0x2000, 0x103000, 0x103100
+    PTR_STORE = store_word(0x3F, 4, 5, 0)
+    SP_PAST = store_word(0x3F, 29, 5, 40)      # through sp, past a 32-byte frame: the caller's
+
+    def setUp(self):
+        p.FUNCTIONS[:] = [0x100, 0x200]
+        self.addCleanup(p.FUNCTIONS.clear)
+
+    def image(self, size=32, ra=24):
+        words = {0x100: 0x19 << 26 | 29 << 21 | 29 << 16 | -size & 0xFFFF, 0x104: store_word(0x3F, 29, 31, ra),
+                 0x108: self.PTR_STORE, 0x10C: self.SP_PAST}
+        img = bytearray(0x300)
+        for off, w in words.items():
+            img[off:off + 4] = w.to_bytes(4, "big")
+        return bytes(img)
+
+    def ram(self, pc, pa, v):
+        return {"k": "ram", "d": "w", "w": 8, "pa": hex(pa), "v": hex(v), "pc": hex(self.BASE + pc)}
+
+    def diff(self, stock, ours, images=None, allow="ramframe 0 0x300 Rust lays out its own frame\n", ram=True):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for name, img in zip("ab", images or (self.image(), self.image(48, 40))):
+                paths.append(os.path.join(d, name + ".bin"))
+                with open(paths[-1], "wb") as f:
+                    f.write(img)
+            lst = os.path.join(d, "allow.txt")
+            with open(lst, "w") as f:
+                f.write(allow)
+            args = argparse.Namespace(stock=write_trace(d, "a.jsonl", QEMU_HEADER, stock), ours=write_trace(d, "b.jsonl", QEMU_HEADER, ours),
+                                      to_post1=False, ram=ram, allow=lst, to_firmware=False, whole_run=True,
+                                      ovf_map=None, stock_image=paths[0], ours_image=paths[1])
+            out = StringIO()
+            with redirect_stdout(out):
+                status = p.cmd_diff(args)
+            return status, out.getvalue()
+
+    def test_frame_stores_that_differ_in_place_and_value_compare_identical_and_are_counted(self):
+        stock = [self.ram(0x104, self.FRAME + 24, 0x1000), self.ram(0x108, self.DATA, 7)]
+        ours = [self.ram(0x104, self.FRAME + 40, 0x2000), self.ram(0x108, self.DATA, 7)]
+        status, out = self.diff(stock, ours)
+        self.assertEqual(status, 0, out)
+        self.assertIn("stack-frame class (ram stores): 1 stock and 1 ours stores folded", out)
+
+    def test_a_data_store_outside_the_stack_that_differs_still_diverges(self):
+        stock = [self.ram(0x104, self.FRAME + 24, 0x1000), self.ram(0x108, self.DATA, 7)]
+        ours = [self.ram(0x104, self.FRAME + 24, 0x1000), self.ram(0x108, self.DATA, 8)]
+        self.assertEqual(self.diff(stock, ours)[0], 1)
+
+    def test_a_store_into_the_callers_frame_still_diverges_through_a_pointer_or_through_sp(self):
+        same = (self.image(),) * 2
+        for pc in (0x108, 0x10C):
+            stock = [self.ram(pc, self.CALLER, 7)]
+            self.assertEqual(self.diff(stock, [self.ram(pc, self.CALLER, 7)], images=same)[0], 0, hex(pc))
+            self.assertEqual(self.diff(stock, [self.ram(pc, self.CALLER, 8)], images=same)[0], 1, hex(pc))
+
+    def test_without_a_ramframe_line_nothing_is_folded(self):
+        stock = [self.ram(0x104, self.FRAME + 24, 0x1000)]
+        status, out = self.diff(stock, [self.ram(0x104, self.FRAME + 40, 0x2000)], allow="ram 0x10 0x20 x\n")
+        self.assertEqual(status, 1)
+        self.assertNotIn("stack-frame class", out)
+
+    def test_code_with_no_known_frame_size_compares(self):
+        stock, ours = [self.ram(0x104, self.FRAME + 24, 1)], [self.ram(0x104, self.FRAME + 24, 2)]
+        self.assertEqual(self.diff(stock, ours, images=(bytes(0x300),) * 2)[0], 1)
+
+    def test_a_function_the_table_misses_gets_the_frame_of_its_own_prologue(self):
+        img = bytearray(self.image())
+        img[0x140:0x148] = (0x19 << 26 | 29 << 21 | 29 << 16 | -16 & 0xFFFF).to_bytes(4, "big") + self.SP_PAST.to_bytes(4, "big")
+        stock, ours = [self.ram(0x144, self.CALLER, 1)], [self.ram(0x144, self.CALLER + 8, 2)]
+        self.assertEqual(self.diff(stock, ours, images=(bytes(img),) * 2)[0], 1)      # sd 40(sp) is past 16 bytes
+        img[0x144:0x148] = store_word(0x3F, 29, 5, 8).to_bytes(4, "big")
+        self.assertEqual(self.diff(stock, ours, images=(bytes(img),) * 2)[0], 0)      # sd 8(sp) is inside them
+
+    def test_the_stack_device_of_the_requests_is_folded_the_same_way(self):
+        def req(pc, pa, v):
+            return dict(self.ram(pc, pa, v), k="io", va=hex(pa), dev="sn1.node0.cpu0.promdata-filter")
+        def run(frame_value, data_value):
+            return self.diff([req(0x104, self.FRAME + 24, 1), req(0x108, self.DATA, 7)],
+                             [req(0x104, self.FRAME + 40, frame_value), req(0x108, self.DATA, data_value)], ram=False)
+        status, out = run(2, 7)
+        self.assertEqual(status, 0, out)
+        self.assertIn("stack-frame class (requests): 1 stock and 1 ours stores folded", out)
+        self.assertEqual(run(2, 8)[0], 1)
+
+
 class Executed(unittest.TestCase):
     def test_blocks_are_listed_in_the_loader_range_or_the_windows(self):
         import argparse, contextlib, io as _io, json, tempfile
@@ -1036,6 +1125,39 @@ class FreeCacheRuns(unittest.TestCase):
         p.load_allow(path), p.load_ramfn(path), p.load_skips(path)
 
 
+class CacheCodeOperand(unittest.TestCase):
+    """The flush fills the line of its own loop: SGI's at one address, ours at another."""
+
+    ALLOW = "cachecode 0x14 0xffffffffa1000000 0xffffffffa1060000 the flush's own line\n"
+
+    def run_diff(self, stock, ours, allow=ALLOW):
+        def trace(op, va):
+            rec = {"n": 1, "ic": 1, "k": "cache", "pc": "0xffffffff81006548", "op": op, "va": va}
+            with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+                f.write(json.dumps({"schema": "prom-trace-draft/1"}) + "\n" + json.dumps(rec) + "\n")
+                f.write(json.dumps({"k": "end", "n": 1, "ic": 1, "stop": "ic"}) + "\n")
+            self.addCleanup(os.unlink, f.name)
+            return f.name
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write(allow)
+        self.addCleanup(os.unlink, f.name)
+        args = argparse.Namespace(stock=trace(*stock), ours=trace(*ours), allow=f.name, to_post1=False, ram=False, resync=False)
+        with redirect_stdout(StringIO()):
+            return p.cmd_diff(args)
+
+    def test_a_fill_of_code_at_another_address_compares_equal(self):
+        self.assertEqual(self.run_diff((20, "0xffffffffa1006554"), (20, "0xffffffffa1006944")), 0)
+
+    def test_without_the_rule_the_addresses_diverge(self):
+        self.assertEqual(self.run_diff((20, "0xffffffffa1006554"), (20, "0xffffffffa1006944"), ""), 1)
+
+    def test_a_fill_outside_the_code_still_compares_its_address(self):
+        self.assertEqual(self.run_diff((20, "0xffffffff80003fe0"), (20, "0xffffffff80003fc0")), 1)
+
+    def test_another_operation_in_the_code_still_compares_its_address(self):
+        self.assertEqual(self.run_diff((24, "0xffffffffa1006554"), (24, "0xffffffffa1006944")), 1)
+
+
 class PerRegister(unittest.TestCase):
     def trace(self, records):
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
@@ -1060,3 +1182,62 @@ class PerRegister(unittest.TestCase):
         a = self.trace([self.w("0x10", "0x1"), self.w("0x20", "0x2")])
         b = self.trace([self.w("0x10", "0x1"), self.w("0x20", "0x9")])
         self.assertEqual([k[1] for k, _, _ in perreg.compare(a, b)[2]], [0x20])
+
+
+class ChimeTopUp(unittest.TestCase):
+    """The chime's top-up loop makes as many passes as the timer's phase allows; the data it moves does not change."""
+
+    POS, STATUS, TIMER, LO, HI = 0x1F300050, 0x1F300000, 0x14000038, 0x1101000, 0x1102000
+    ALLOW = "topup 0x1f300050 0x1f300000 0x14000038 0x1101000 0x1102000 chime top-up\n"
+
+    def loop(self, chunks, flip=None, positions=None):
+        """Records of a loop that copies `chunks` bytes a pass (words of a counting pattern, `flip` one changed)."""
+        recs, at, total = [io("w", hex(self.POS), "0x0", w=8)], 0, 0
+        for i, n in enumerate(chunks):
+            recs += [io("w", hex(self.TIMER), "0x0", w=8), io("r", hex(self.TIMER), "0x5", w=8), io("r", hex(self.STATUS), "0x2", w=8)]
+            for off in range(0, n, 4):
+                word = (total + off) // 4 + (1 if flip == total + off else 0)
+                recs.append({"k": "ram", "d": "w", "pa": hex(self.LO + (total + off) % 0x1000), "v": hex(word), "w": 4, "n": 1})
+            total += n
+            recs.append(io("w", hex(self.POS), hex((positions[i] if positions else total) % 0x1000), w=8))
+        return recs + [io("r", "0x1f310008", "0x0", w=8)]
+
+    def diff(self, stock, ours):
+        def trace(recs):
+            with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+                f.write(json.dumps({"schema": "prom-trace-draft/1"}) + "\n")
+                f.writelines(json.dumps(r) + "\n" for r in recs)
+            self.addCleanup(os.unlink, f.name)
+            return f.name
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write(self.ALLOW)
+        self.addCleanup(os.unlink, f.name)
+        args = argparse.Namespace(stock=trace(stock), ours=trace(ours), allow=f.name, to_post1=False, ram=False, resync=False)
+        out = StringIO()
+        with redirect_stdout(out):
+            return p.cmd_diff(args), out.getvalue()
+
+    def test_other_pass_counts_and_chunks_move_the_same_data(self):
+        status, out = self.diff(self.loop([0xFF0, 0x100, 0x100, 0x800, 0x100]), self.loop([0xFF0, 0xB00]))
+        self.assertEqual(status, 0, out)
+        self.assertIn("6 position writes", out)
+
+    def test_one_changed_sample_diverges(self):
+        self.assertEqual(self.diff(self.loop([0xFF0, 0x100]), self.loop([0xFF0, 0x100], flip=0x200))[0], 1)
+
+    def test_less_data_diverges(self):
+        self.assertEqual(self.diff(self.loop([0xFF0, 0x100]), self.loop([0xFF0, 0xF0]))[0], 1)
+
+    def test_a_position_ahead_of_its_data_diverges(self):
+        status, out = self.diff(self.loop([0xFF0, 0x100]), self.loop([0xFF0, 0x100], positions=[0xFF0, 0x120]))
+        self.assertEqual(status, 1)
+        self.assertIn("not 0x", out)
+
+    def test_a_request_inside_the_loop_ends_it_and_compares(self):
+        extra = io("w", "0x1f340000", "0x1", w=8)
+        stock, ours = self.loop([0xFF0, 0x10]), self.loop([0xFF0, 0x10])
+        self.assertEqual(self.diff(stock, ours[:-1] + [extra] + ours[-1:])[0], 1)
+
+    def test_a_loop_with_no_ring_store_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.diff(self.loop([]), self.loop([]))
