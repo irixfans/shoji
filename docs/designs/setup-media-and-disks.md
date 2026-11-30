@@ -1,17 +1,8 @@
 # Setup, install media and disks: installing NT on an SGI machine, and sharing the machine with IRIX
 
-Status: design, 2026-11-25. Nothing here is built. Not independently reviewed. Read against shoji `main` `a276df6`. Every "observed" is a result in a
-notebook, a run of the Origin 200 check, or a reading of the shipped NT 4.0 Workstation CD (build 1381, an archive.org copy of the retail disc, sha256
-`56023bbc186c52ae…`; `SETUPLDR` sha256 `2b0b64ea87d69090…`, the same loader the earlier notes hash). Emulator results are results of that model, not of
-hardware. Names (the OEM disk's label, tag files, `ComputerType` strings, the OS-choice variable) are placeholders until the owner names them.
+Status: design of 2026-11-25, brought up to date on 2026-11-30 against shoji `main` `9299e33b`, the notebooks and the [machine status pages](../status/README.md). Unattended Setup is built and has run in emulation on the Origin 200, Origin 2000, Indy and O2 (sections 2.1 and 6.1). The O2's dual-order image boots both ways ([notebook](../notebooks/windo2.md)) and the Origin 300 returns to IRIX through `osmode` ([status](../status/ip35-origin-300.md)). Not built or not recorded: the interactive route, the NT window, the dual-boot checks, and Setup on the Octane, Indigo2, Origin 300/350, Fuel and Tezro. Not independently reviewed. Every "observed" is a result in a notebook, a run of an emulator check, or a reading of the shipped NT 4.0 Workstation CD (build 1381, an archive.org copy of the retail disc, sha256 `56023bbc186c52ae…`; `SETUPLDR` sha256 `2b0b64ea87d69090…`, the same loader the earlier notes hash). Emulator results are results of that model, not of hardware. Names (the OEM disk's label, tag files, `ComputerType` strings) are placeholders until the owner names them.
 
-Owner decisions of 2026-11-25 are built in: two disks are the baseline every machine supports; an NT disk inside the SGI volume header is the stretch goal and
-is designed in section 4.5; the OS choice is sticky and is set through the PROM's own `setenv` (section 5.1); the O2 and Indy PROM parts may be replaced, as the
-sdz-mods project replaces the O2 module's mode PROM.
-
-Owner decisions of 2026-11-26: the OS choice is a live view of the byte-order latch, not a stored copy (section 5.1); on the O2, `setenv` starts the switch, through an extended
-sdz-mods emulator that IRIX and our PROM can control ([authentic-firmware, section 11.8](authentic-firmware.md#118-o2-choosing-the-byte-order-from-the-running-machine)); the window is
-explored as a volume-directory file as well as a RAW partition (sections 4.5.1 and 4.5.10).
+Owner decisions in force ([D-0022](../decisions/D-0022-os-choice-is-the-latch.md), [D-0023](../decisions/D-0023-two-disks-baseline.md), [D-0024](../decisions/D-0024-sdz-mods-leveraged.md)): two disks are the baseline every machine supports; an NT disk inside the SGI volume header is the stretch goal (section 4.5), as a RAW partition now and a volume-directory file explored (4.5.10); the OS choice is sticky, set through the PROM's own `setenv`, and a live view of the byte-order latch, not a stored copy (section 5.1); on the O2, `setenv` starts the switch through an extended sdz-mods emulator ([authentic-firmware, section 11.8](authentic-firmware.md#118-o2-choosing-the-byte-order-from-the-running-machine)); the O2 and Indy PROM parts may be replaced. On the reflashable Origin and Onyx machines the user's control is a `boot ... nt` switch and a Return to IRIX menu item instead ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)), and the variable is named `osmode` ([D-0001](../decisions/D-0001-shoji-repository-and-port-names.md)).
 
 Ratings are the six of QEMU's SGI manual pages: established, observed, software expectation, inferred, approximation, unknown.
 
@@ -21,26 +12,13 @@ design in [authentic-firmware](authentic-firmware.md#11-two-firmwares-in-one-fla
 
 ## Summary
 
-- **Setup works unattended on one machine.** The Origin 200 reaches the installed desktop from the NT CD through the ARC stage (`origin200-setup`, one pass on the
-  rebased tree, 640 x 480 on QEMU's VGA card, no RAD4, no network). Nothing else has run Setup. The path is Microsoft's own OEM preinstall: an answer file, an
-  OEM set under `$OEM$\TEXTMODE`, and a local source staged on the target disk. The authentic interactive route (the "Other" entry on the computer list, an OEM
-  disk in drive A:) cannot work on these machines as they are: NT's text-mode kernel reads `\device\floppy0`, and the replan found no ISA floppy controller on them (inferred).
+- **Setup works unattended on four machines, in emulation.** The Origin 200 (one pass on 2026-11-25, 640 x 480 on QEMU's VGA card, no RAD4, no network), Origin 2000 (one node; two nodes 3 of 3 on 2026-11-28), Indy (three runs on 2026-11-28) and O2 (2026-11-29, R5000 module) reach the installed desktop from the NT CD ([status pages](../status/README.md)). Not run: Octane, Indigo2, Origin 300/350, Fuel, Tezro. The path is Microsoft's own OEM preinstall: an answer file, an OEM set under `$OEM$\TEXTMODE`, and a local source staged on the target disk. The authentic interactive route (the "Other" entry on the computer list, an OEM disk in drive A:) cannot work on these machines as they are: NT's text-mode kernel reads `\device\floppy0`, and the replan found no ISA floppy controller on them (inferred).
 - **Media.** The user brings the stock NT 4.0 MIPS CD. We publish only our HALs, drivers, `txtsetup.oem`, `oemsetup.inf` files and the answer file. One OEM tree is
   the source for every delivery form. Recommended: a private overlay CD made by a host tool (what exists), later an OEM-only image that the ARC layer merges over
   the unmodified CD, so a user never writes into Microsoft's disc.
-- **Disks.** Baseline, decided: two disks, one per OS, with a HAL guard so NT never writes a label disk. Stretch goal, designed in section 4.5: the NT disk lives
-  inside the SGI label holding a complete, position-independent NT disk image, as a RAW partition (chosen now) or as a volume-directory file (explored in section 4.5.10; promoted only
-  if measurements on the shipped IRIX tools pass, because routine `dvhtool` use may copy or move a large header file). A hybrid sector 0 is rejected: the label and the MBR collide on the
-  disk signature, three of four partition entries and the label's checksum, and either OS's partitioning tools break the other's table. The window's open question
-  (whether the kernel can match the loader's disk when sector 0 is a label) is answered by reading the shipped kernel: it can, if the loader's `partition(0)` is the
-  physical disk, the label's fill word carries `0x55 0xaa`, and the HAL reports the label's signature word. A risk the baseline must test: the checks so far
-  have one disk, which the kernel accepts without matching (as read, not run); with a label disk and an NT disk the matching runs for the first time.
-- **Boot variables and the OS choice.** The two OSes use the same names with different meanings, so each build keeps its own set. Today NT's HAL writes the
-  Origin 200's shared NVRAM fields, which would overwrite IRIX's `OSLoader`; that must end before dual-boot. The OS choice (decided 2026-11-26) is one variable that is a live view of
-  the platform's latch, sticky, set with `setenv` and read back with `printenv`, so it cannot disagree with the hardware. Setup restarts twice and needs the stickiness.
-- **Acceptance.** A per-machine `<machine>-setup` check shaped like `origin200-setup` plus a proof of the installed system and an assertion that a second,
-  SGI-labelled disk's sector 0 is untouched. One dual-boot check per machine with our PROM: the O2 is the only one that can have it first. The window has its own
-  tests (section 4.5.9).
+- **Disks.** Baseline, decided: two disks, one per OS, with a HAL guard so NT never writes a label disk. Stretch goal (section 4.5): the NT disk lives inside the SGI label as a complete, position-independent NT disk image, a RAW partition (chosen now) or a volume-directory file (promoted only if the measurements of section 4.5.10 pass on the shipped IRIX tools). A hybrid sector 0 is rejected (section 4.2). By a reading of the shipped kernel, not a run, it can match the loader's disk when sector 0 is a label, under three conditions (section 4.5.3). Every check so far has one disk, which the kernel accepts without matching, so a label disk plus an NT disk is the first real test.
+- **Boot variables and the OS choice.** The two OSes use the same names with different meanings, so each build keeps its own set (section 5). Today NT's HAL writes the Origin 200's shared NVRAM fields, which would overwrite IRIX's `OSLoader`; that must end before dual-boot. The OS choice is one variable that is a live view of the platform's latch, sticky, set with `setenv` and read back with `printenv` (section 5.1). Setup restarts twice and needs the stickiness.
+- **Acceptance.** A per-machine `<machine>-setup` check shaped like `origin200-setup`, plus a proof of the installed system and an assertion that a second, SGI-labelled disk's sector 0 is untouched. One dual-boot check per machine with our PROM; the O2 is the only one that can have it first. The window has its own tests (section 4.5.9).
 
 ## 1. What the shipped CD looks like
 
@@ -83,7 +61,7 @@ The OEM display entry that does work, observed on the Indy (iris `indy/nt`, 2026
 ### 2.1 What works today
 
 The chain on the Origin 200, observed in `tools/bootcheck/boot origin200-setup` (QEMU sgi-origami `fcb8415d77e`, 128 MiB, ISP1040 with the disk at target 1 and the
-CD at target 4, QEMU's VGA card):
+CD at target 4, QEMU's VGA card; passed once, 2026-11-25, boot log and screens in the [shared notebook](../notebooks/shared.md)):
 
 1. The ARC stage finds no disk holding an NT system and a 2048-byte-sector device holding `\mips\setupldr`, and sets `OSLOADER` to it with `AutoLoad`. The CD's target
    number is not fixed: the stage scans every CD-sized device for the file. The system partition defaults to the first hard disk's partition 1.
@@ -105,10 +83,7 @@ The local source is `winnt.exe`'s staging done on the host: `\$WIN_NT$.~LS\MIPS`
 `\$WIN_NT$.~LS\$OEM$\TEXTMODE`. [`tools/ntsetup/prepare`](../../tools/ntsetup/prepare) builds `setup.iso` (the user's CD with our files overlaid) and `disk.raw`
 (an `arcinst`-style layout holding the staged tree). Both hold Microsoft's files and stay private.
 
-What does not work yet, from the notebooks: `arcinst` run on an SGI stage (the disk is laid out offline), the restart into autoboot by firmware rather than by the
-stage (the emulator's run script flips the CPU back to little-endian each restart), the RAD4 as Setup's display, the IOC3 Ethernet from the answer file's network
-section, the interactive path, the HAL choice screen, and every other machine. The stage names the display controller `S3` so Setup maps it to stock `vga.sys`;
-that is a stand-in for QEMU's VGA card, not an SGI display.
+What does not work yet on the Origin 200, from the notebooks: `arcinst` run on an SGI stage (the disk is laid out offline), the restart into autoboot by firmware rather than by the stage (the emulator's run script flips the CPU back to little-endian each restart), the RAD4 as Setup's display, the IOC3 Ethernet from the answer file's network section, the interactive path and the HAL choice screen. The stage names the display controller `S3` so Setup maps it to stock `vga.sys`; that is a stand-in for QEMU's VGA card, not an SGI display. The Indy and O2 install their own display drivers through the OEM entry (section 1; [Indy](../status/ip22-indy.md), [O2](../status/ip32-o2.md)).
 
 ### 2.2 What each machine's stage or PROM must offer
 
@@ -117,7 +92,7 @@ The ARC stage is the same code on every machine (`crates/arcfw`); what differs i
 1. A CD that `SETUPLDR` is read from, as `scsi(c)cdrom(t)fdisk(0)\mips\setupldr`. The CD's peripheral is the floppy-disk type under a CDROM controller (observed in the
    Jazz trace). Our stage emits that; SGI's own PROM does not (its builder gives a CD a disk peripheral), so a PROM-hosted layer must too.
 2. ISO 9660 and FAT readers over byte-granular raw reads, and `partition(0)` as the whole disk. SGI's PROMs show no sign of reading either (binary scan of the O2 PROM).
-3. A root identifier that `[Map.Computer]` does not match and an OEM entry that names it: `SGI-IP22`, `SGI-IP27`, `SGI-IP32`, one per board (ruling 3).
+3. A root identifier that `[Map.Computer]` does not match and an OEM entry that names it: `SGI-IP22`, `SGI-IP27`, `SGI-IP32`, one per board ([D-0005](../decisions/D-0005-one-arc-identifier-per-board.md)).
 4. A configuration tree Setup can complete on: SCSI adapter with the identifier `[Map.SCSI]` maps, a display controller whose identifier `[Map.Display]` maps, the
    keyboard (`PCAT_ENHANCED`) and mouse (`PS2 MOUSE`) nodes. Without them Setup stops with 0x3B or asks for a video adapter (observed).
 5. Boot variables that persist across Setup's two restarts and that `HalSetEnvironmentVariable` writes (section 5).
@@ -126,11 +101,11 @@ The ARC stage is the same code on every machine (`crates/arcfw`); what differs i
 | Machine | Starts Setup how | Finds the CD and the disk how | Status | What is missing |
 |---|---|---|---|---|
 | Origin 200 (IP27, QEMU) | stage autostarts `\mips\setupldr` when no disk holds NT | any 2048-byte device with `\mips\setupldr`; first 512-byte disk with an MBR partition 1 (observed: CD target 4, disk target 1) | observed, one pass | RAD4 display, IOC3 network, `arcinst` on the stage, firmware-driven restart |
-| Origin 2000 (IP27, two nodes) | same stage | same, behind each BaseIO ISP1040; the second node's RAM is offered as a second block | not run | the second Bridge and the carrier display decisions are open (replan); otherwise the Origin 200's set (one board identifier) |
+| Origin 2000 (IP27, one and two nodes) | same stage | same, behind each BaseIO ISP1040; the second node's RAM is offered as a second block | observed: `origin2000-setup` and `origin2000-mp2-setup` pass (2026-11-28, [status](../status/ip27-origin-2000.md)) | nodes beyond two (not run); otherwise the Origin 200's set (one board identifier) |
 | Indy, Indigo2 (IP22/IP24, iris) | the stock PROM autoloads a big-endian stub from the volume-header disk; the stub stages the layer, which runs the same autostart | the layer's WD33C93A code; iris models a Sony CD-ROM at target 4 and the design puts the volume-header disk at 1 and the NT disk at 2 | observed: `indy-setup` passes on iris `indy/nt`, installing `newport.sys` and `newport.dll` ([notebook](../notebooks/windy.md), 2026-11-28) | the desktop checks still boot Jazz-made disks; a firmware-driven restart is the PROM hook's |
-| O2 (IP32, QEMU O2 branches) | the rebuilt PROM's Start System copies the `o2prom` segment and calls it; or the stand-alone stage | the PROM's own SCSI layer (`dksc` unit code) on two AIC-7880 controllers; no SGI label needed | not run | the layer must make the CD's peripheral the floppy type (inferred from the Jazz trace); a disk and a CD at once on the QEMU O2 branches (landing); the R10000 module fails (unknown cause) so only the R5000 module can be accepted |
-| Octane, Octane2 (IP30, QEMU) | the stage replaces the PROM | ISP1040s on the Bridge slots | not run | emulator-only by ruling 15; the set is the Origin 200's with the IP30 identifier |
-| Origin 300/350, Fuel, Tezro (IP35) | the stage | the ISP1040 option card on head E; the IO-8's own SCSI is not driven | not run | the model's interrupt wiring for head E (QEMU an earlier change), a `ql12160.sys` (ruling 2) for the onboard parts |
+| O2 (IP32, QEMU O2 branches) | the rebuilt PROM's Start System copies the `o2prom` segment and calls it; or the stand-alone stage | the PROM's own SCSI layer (`dksc` unit code) on two AIC-7880 controllers; no SGI label needed | observed: `o2-setup` passed 2026-11-29 on the R5000 module ([status](../status/ip32-o2.md)) | Setup at 16 and 32 bits; no R10000 Setup run is recorded |
+| Octane, Octane2 (IP30, QEMU) | the stage replaces the PROM | ISP1040s on the Bridge slots | not run | emulator-only ([D-0013](../decisions/D-0013-octane-emulator-only.md)); the set is the Origin 200's with the IP30 identifier |
+| Origin 300/350, Fuel, Tezro (IP35) | the stage | the ISP1040 option card on head E, which the desktop checks already boot from; the IO-8's own SCSI is not driven | not run: `origin300-setup` exists with no recorded run ([status](../status/ip35-origin-300.md)) | a `ql12160.sys` for the onboard parts (driver names, [D-0004](../decisions/D-0004-driver-names-are-device-names.md)) |
 
 A rebuilt PROM that hosts the layer also needs, for Setup: a menu entry or `boot -f` form that runs a CD path, and `arcinst` as a runnable program on the
 CD (it uses 19 ARC calls and writes the partition table through `partition(0)`, which on our layer is the whole disk; see section 4 for why that matters with a
@@ -144,7 +119,7 @@ One OEM tree per machine family, keyed to the ARC identifier (replan, kept). It 
 |---|---|---|
 | `txtsetup.oem` | `[Disks]`, `[Computer]` (the HAL), `[scsi]` (mass storage), `[Display]`, `[Keyboard]`, `[Mouse]`, `[Files.*]`, `[Config.*]`, `[HardwareIds.*]` | IP27 today: one HAL entry, `SGI_IP27`, display name "SGI Origin 200 (IP27)" |
 | the HAL | the computer entry, copied as `hal.dll` | `origint.dll`; the other families' HALs from their designs |
-| drivers | text mode: mass storage, keyboard and mouse port, display miniport | stock `ql10wnt`, `aic78xx`, `i8042prt` (Indy) stay stock where they work (ruling 4); ours: `ioc3kbd`, `macekbd`, `wdhpc3`, `gbe`, `newport`, `rad4` |
+| drivers | text mode: mass storage, keyboard and mouse port, display miniport | stock `ql10wnt`, `aic78xx`, `i8042prt` (Indy) stay stock where they work ([D-0006](../decisions/D-0006-stock-drivers-stay.md)); ours: `ioc3kbd`, `macekbd`, `wdhpc3`, `gbe`, `newport`, `rad4` |
 | `oemsetup.inf` and files | GUI mode "Have Disk" items: network adapters (`ioc3net`, `macenet`, `seeqhpc3`). A display is a `txtsetup.oem` entry instead (above); the GUI-mode display INF route installs nothing unattended | none written |
 | the tag file named by `[Disks]` | what Setup looks for when it asks for the disk | `\origint.tag`; whether it is checked in the preinstall path was never varied (unknown) |
 
@@ -191,7 +166,7 @@ The shipped route needs a diskette twice, so it needs two things on an SGI machi
   `floppy.sys` from the CD, so a stand-in under that name on the overlay CD could serve it, the way `ioc3kbd` stands in for `i8042prt`. Whether `setupdd` accepts a non-floppy
   device object behind that name is unknown, and the image would have to reach the driver from the loader (loader block memory) or from the CD.
 
-This is also the only OEM route for a display: the loader's video menu cannot be answered from `winnt.sif` (section 1), so the O2 and Indy stages name a `G364` stand-in until it exists.
+This is also the only way to drop the stand-in display: the loader's video menu cannot be answered from `winnt.sif` (section 1), so the stages name a stand-in display until it exists. A text-mode OEM display entry installs our driver today (section 1), with the stand-in kept for the loader.
 
 Until that is built, the HAL choice screen is not reachable. The owner decides whether it is worth building (section 8). A cheaper approximation of the experience is
 a `winnt.sif` with only `OemPreinstall = yes`: whether Setup then stays interactive for everything else with the HAL already chosen was not tried (unknown).
@@ -285,13 +260,11 @@ So every family gets the same layout, and the HAL guard is common. The window ne
 
 ### 4.5 The NT window in the SGI label (stretch goal)
 
-The owner's stretch goal: NT inside the SGI volume header (dvh), designed properly, so one disk holds both systems and the stock PROM and IRIX tools still see only a label.
-This reads "inside the volume header" as inside the label's own structures. Two placements fit that, compared in 4.5.1: a RAW partition, chosen now, and a volume-directory file, explored in 4.5.10.
+The owner's stretch goal: NT inside the SGI volume header (dvh), designed properly, so one disk holds both systems and the stock PROM and IRIX tools still see only a label. "Inside the volume header" means inside the label's own structures.
 
 #### 4.5.1 Where in the label: a RAW partition or a volume-directory file
 
-Two placements fit "inside the volume header". Owner direction (2026-11-26): explore the file route properly, not only the RAW partition. Section 4.5.10 holds the file route's detail; this
-table compares the two on what routine tools do to them.
+Two placements fit: a RAW partition (chosen now) and a volume-directory file (explored, 4.5.10). The table compares them on what routine tools do to them.
 
 | | P1, a RAW partition | P2, a volume-directory file |
 |---|---|---|
@@ -486,13 +459,9 @@ do (README). So a lost NT set costs only non-default choices (multiple entries, 
 
 ### 5.1 The OS choice: one variable, sticky, set with `setenv`
 
-Owner decision, 2026-11-26 ([authentic-firmware, section 11.6](authentic-firmware.md#116-decisions), item 5): the OS choice is sticky, is set through the PROM's regular
-commands as an environment variable, and the variable is a live view of the byte-order latch, not a stored copy. A one-shot choice would also break Setup, which restarts the machine after text
-mode and again after GUI mode and must come back the same way each time. This supersedes the maintainer's earlier call, in which a small module in the big-endian half read a stored variable at
-start-up and wrote the latch. A stored copy can disagree with the latch after a lost write or a reflash, the Indy's NVRAM has no field for a new name (8 free bytes at offset 242, and whether IRIX
-keeps them is unknown), and the module would add code to the boot path. The name `OSBOOT` and the values `irix` and `nt` stay placeholders for the owner.
+Owner decision, 2026-11-26 ([authentic-firmware, section 11.6](authentic-firmware.md#116-decisions), item 5): the OS choice is sticky, is set through the PROM's regular commands as an environment variable, and the variable is a live view of the byte-order latch, not a stored copy. A one-shot choice would also break Setup, which restarts the machine after text mode and again after GUI mode and must come back the same way each time. A stored variable read at start-up by a small big-endian module was rejected: a stored copy can disagree with the latch after a lost write or a reflash, the Indy's NVRAM has no field for a new name (8 free bytes at offset 242, and whether IRIX keeps them is unknown), and the module would add code to the boot path. The variable is `osmode` with the values `irix` and `nt` ([D-0001](../decisions/D-0001-shoji-repository-and-port-names.md)).
 
-- **A view of the latch, not a stored copy.** Reading `OSBOOT` returns what the platform's latch holds for the next cold reset; writing it calls the platform's latch writer and resets. There is no second
+- **A view of the latch, not a stored copy.** Reading `osmode` returns what the platform's latch holds for the next cold reset; writing it calls the platform's latch writer and resets. There is no second
   copy to disagree with the hardware, and so no loop in which the big-endian build sends the machine to NT because of a value the little-endian build then reverses (the two builds keep different
   stores, section 5).
 - **Where the writer goes.** Both builds' command monitors carry the variable: a default-table entry (so `printenv` lists it and `setenv` accepts it without the `-p` an unknown name needs)
@@ -503,10 +472,10 @@ keeps them is unknown), and the module would add code to the boot path. The name
 - **Effect.** The change applies at the next cold reset, as the latches do (authentic-firmware section 11.2), and `setenv` resets so it applies at once. The user changes it from the command monitor (Esc at the
   autoboot countdown). IRIX userland cannot change it, because the writer is PROM code, except on an O2 with the phase 2 emulator, where IRIX talks to the emulator itself (section 11.8 of the dual-boot design).
 
-| Machine | What `setenv OSBOOT` writes | Limit |
+| Machine | What `setenv osmode` writes | Limit |
 |---|---|---|
-| Indy, Indigo2 | CPU-board EEPROM word 0, mask `0x8400`, with the write path of the stock flip and a timeout added; takes effect at the restart | the owner's assumption that the PROM chip may be replaced makes the dual image's larger chip allowed; whether `WR_ST` reloads CPUCTRL0 `LITTLE` is unknown (section 11) |
-| Origin 200, 2000, Origin 300/350, Tezro | the flash mode word at `+0x64`, bit 15, through our flash routine; IRIX to NT is a program-only change, NT to IRIX needs an erase of the sector with the reset code, done from RAM | replay of the word at a cold reset is inferred; the Fuel and a one-node `setmodebits` are refused by SGI's own tool and need our routine |
+| Indy, Indigo2 | CPU-board EEPROM word 0, mask `0x8400`, with the write path of the stock flip and a timeout added; takes effect at the restart | the dual image fits the Indy's part without a larger chip ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md), amendment of 2026-11-27); whether `WR_ST` reloads CPUCTRL0 `LITTLE` is unknown (authentic-firmware section 11) |
+| Origin 200, 2000, Origin 300/350, Tezro | the flash mode word at `+0x64`, bit 15, through our flash routine (on these machines the user's control is the `boot ... nt` switch and the Return to IRIX item, [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)); IRIX to NT is a program-only change, NT to IRIX needs an erase of the sector with the reset code, done from RAM | replay of the word at a cold reset is inferred; the Fuel and a one-node `setmodebits` are refused by SGI's own tool and need our routine |
 | O2, phase 1 (the stock emulator) | nothing: the module's mode PROM cannot be written by firmware (CRIME 1.5 has no pin; established). `setenv` records the request, prints that the module's profile must be switched and the machine power-cycled, and does not reset. `printenv` shows what the CPU runs and a pending line | a note for the user and a start-up banner, never read by a boot decision. In QEMU the module property stands in and is logged as an approximation |
 | O2, phase 2 (the extended emulator) | the select command to the emulator over serial port 2, then a cold reset; the profile is stored in the emulator, and IRIX can send the same command | needs the board and firmware of authentic-firmware section 11.8; with no reply from the emulator `setenv` falls back to phase 1 |
 | Octane, Octane2 | no firmware path | refused with a message |
@@ -521,36 +490,34 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 1. **An untouched second disk.** Attach an SGI-labelled disk next to the target disk, hash its sector 0 before and after, and fail if it changed. This is the check for the
    HAL guard of section 4.2 (inferred hazard, so the first run decides whether the guard is needed at all).
 2. **Disk made by Setup becomes the desktop checks' disk.** The setup check keeps the installed disk (private durable evidence), and the machine's desktop check boots it, so Jazz-made disks retire
-   per machine (ruling 18).
+   per machine (policy in [D-0014](../decisions/D-0014-setup-and-test-policy.md)).
 3. **64 of 64** before the workstream closes, as the replan requires, once the check is stable; the Origin 200's single pass is not that.
-4. **The two-disk run.** Every existing check has one disk, which the kernel accepts without matching (section 4.5.3). Each setup check also runs with the label disk attached, so the
-   baseline exercises the multi-disk path; the window variant adds the tests of 4.5.9.
+4. **The two-disk run.** Each setup check also runs with the label disk attached, so the baseline exercises the multi-disk path that one-disk checks skip (section 4.5.3); the window variant adds the tests of 4.5.9.
 
 | Check | Machine and emulator | State | Prerequisites |
 |---|---|---|---|
 | `origin200-setup` | Origin 200, QEMU | exists, passed once | the proof stage; the untouched-disk assertion; repeats |
-| `origin2000-setup` | one-node Origin 2000, QEMU | exists, passed | the proof stage; repeats |
-| `origin2000-mp2-setup` | two-node Origin 2000, QEMU | exists, passed twice | the answer file's computer id ends in `_mp` so Setup installs the multiprocessor kernel; repeats |
-| `indy-setup` | Indy, iris `indy/nt` | exists; passed twice in a row on 2026-11-28 (earlier: two runs passed and one hung at the restart, not diagnosed) | an iris release with the BadVAddr fix; more repeats; retire the Indy's Jazz-made disk |
-| `o2-setup`, `o2-prom-setup` | O2, QEMU O2 branches | not written | a disk and a CD at once (landing); the CD peripheral type; the R5000 module only; the second adds the rebuilt PROM's Start System |
+| `origin2000-setup` | one-node Origin 2000, QEMU | exists, passed again 2026-11-28 (recorded in the notebook only; no log kept) | the proof stage; repeats |
+| `origin2000-mp2-setup` | two-node Origin 2000, QEMU | exists, passed 3 of 3 on 2026-11-28 | the answer file's computer id ends in `_mp` so Setup installs the multiprocessor kernel |
+| `indy-setup` | Indy, iris `indy/nt` | exists; three runs passed on 2026-11-28 with the display driver as an OEM entry (earlier: two runs passed and one hung at the restart, not diagnosed) | more repeats; retire the Indy's Jazz-made disk; the Setup disk refresh is not on `main` |
+| `o2-setup` | O2, QEMU O2 branches | exists; passed 2026-11-29 (8 bits, R5000 module) | repeats; Setup at 16 and 32 bits |
+| `o2-prom-setup` | O2, QEMU O2 branches | not written | adds the rebuilt PROM's Start System to `o2-setup` |
 | `octane-setup` | Octane, QEMU | not written | emulator-only; low priority |
-| `origin300-setup` | Origin 300, QEMU | not written | head E wiring; the option-card ISP1040 as the disk |
+| `origin300-setup` | Origin 300, QEMU | exists, no recorded run | its processor and identifier crops copy the Origin 2000's and are expected to fail until it is recorded |
 
 ### 6.2 A dual-boot check per machine with our PROM
 
-Only the O2 has a PROM that could host one, and only after the packaging step (neutral boot block, two compressed builds) that authentic-firmware section 11.7 says is
-not built. So `o2-prom-dualboot` is a plan: it cannot run today. Others follow their PROM rebuild: IP27 after slice 6 and its little-endian build, the Indy after the IP24
-rebuild, IP35 after its first slice, Octane never (no firmware path).
+Only the O2 has a PROM that can host one: its dual-order image boots both ways ([notebook](../notebooks/windo2.md)), but no `o2-prom-dualboot` check is written. The others follow their PROM rebuild: IP27 after slice 6 and its little-endian build, the Indy after the IP24 rebuild, IP35 after its first slice, Octane never (no firmware path).
 
-`o2-prom-dualboot`, QEMU O2 branches with the R5000 module, two disks (an SGI-labelled disk with IRIX from Launcher's IRIX image builder, which this repository does not
+`o2-prom-dualboot` (planned), QEMU O2 branches with the R5000 module, two disks (an SGI-labelled disk with IRIX from Launcher's IRIX image builder, which this repository does not
 duplicate, and the NT disk that `o2-prom-setup` made) and optionally the CD:
 
 1. Cold start with the module big-endian: the PROM menu, Start System, IRIX reaches its login banner on the serial console.
-2. Switch to NT. On the Indy and the Origins the check types `setenv OSBOOT nt` at the command monitor; it resets, and `printenv OSBOOT` must read `nt`. On the O2 in phase 1 the PROM records the
+2. Switch to NT. On the Indy and the Origins the check types `setenv osmode nt` at the command monitor; it resets, and `printenv osmode` must read `nt`. On the O2 in phase 1 the PROM records the
    request and prints the instruction without resetting (the check asserts both), so the harness sets the module's mode property and cold-resets, which is an approximation and is logged as one.
    In phase 2 the harness attaches the test double on serial port 2 and the same `setenv` does the select and the reset.
 3. The little-endian menu, Start System: NT's banner marker, then the desktop crop and the System Properties proof.
-4. In the little-endian build's monitor `setenv OSBOOT irix` (the menu's "Start IRIX" does the same), then reset: the machine comes back to the big-endian build and IRIX reaches the login banner
+4. In the little-endian build's monitor `setenv osmode irix` (the menu's "Start IRIX" does the same), then reset: the machine comes back to the big-endian build and IRIX reaches the login banner
    again. A further cold start with no change must land in IRIX again: the choice is sticky.
 5. Assertions across the whole run: sector 0 of each disk is byte-identical at the start and end (the label disk after the NT session, the MBR disk after the IRIX session);
    SGI's `env` segment is equal before and after the NT session (the regression for NT overwriting IRIX's `OSLoader`); the NT set after step 3 is the one Setup left.
@@ -559,32 +526,25 @@ A failed boot of either OS must leave the other one's menu reachable (the dual-b
 
 ## 7. Established, inferred, unknown
 
-| | |
-|---|---|
-| Established | the volume header's layout and checksum rule; the published statements that SGI's `dvhtool` copies all header files through `/tmp` when free space is fragmented, that `fx` clears the directory on `label/create/directory`, and that its standard layouts lose all data; the MBR layout; the loaders read FAT, NTFS and ISO themselves over raw reads |
-| Observed | the public dvhtool's behaviour on the volume header, including its read-all, write-all pass over the directory; the kernel's ArcName code as read from build 1381's `NTOSKRNL.EXE` (by disassembly, not run); the O2 PROM compares only the label magic; unattended Setup on the Origin 200 to the desktop; the answer file's keys; `$OEM$\TEXTMODE` read from the CD root and `WINNT.SIF` from `\MIPS`; the shipped CD's structure and the OEM strings in `SETUPLDR`, `SETUPDD.SYS` and `WINNT32.EXE`; shoji's HALs forward the three partition routines through the dispatch table |
-| Inferred | NT's behaviour toward a label disk (offers it as free space, writes an MBR); that the kernel's default partition code is the plain MBR; that the hook is honoured; that the kernel's phase reads the local source and not the CD; `fdisk(n)` and `\Device\Floppy0` stand-ins would satisfy Setup; `OSLOADER` takes its signature from offset `0x1b8` and sets its valid flag from `0xaa55`; the constant-`0x55` call is `HalExamineMBR` |
-| Unknown | the interactive path on any SGI stage; how SGI's own `dvhtool`, `fx`, the XLV label writer and IRIX's installer treat a RAW partition, the fill word, and a large last directory entry (the checks of 4.5.10); the effect of a standard `fx` layout on a non-standard partition and on an enlarged header; NT's cylinder per controller on the O2, Indy and Origin 300; whether `[Display]`, `[Keyboard]`, `[Mouse]` OEM entries are honoured from preinstall; the tag file's role; partial `winnt.sif` behaviour; IRIX's use of label partitions 11 to 15; free NVRAM on the IP27; internal bays per model; our set's size against a floppy |
+The ratings sit on each fact above. Still unknown: the interactive path on any SGI stage; how SGI's own `dvhtool`, `fx`, the XLV label writer and IRIX's installer treat a RAW partition, the fill word, and a large last directory entry (the checks of 4.5.10); the effect of a standard `fx` layout on a non-standard partition and on an enlarged header; NT's cylinder per controller on the O2, Indy and Origin 300; whether `[Display]`, `[Keyboard]`, `[Mouse]` OEM entries are honoured from preinstall; the tag file's role; partial `winnt.sif` behaviour; IRIX's use of label partitions 11 to 15; free NVRAM on the IP27; internal bays per model; our set's size against a floppy.
 
 ## 8. Decisions for the owner
 
-Decided on 2026-11-25 (authentic-firmware section 11.6) and built into this design: two disks as the baseline; the window as the stretch goal; the sticky OS choice set with `setenv`; replaceable O2 and Indy PROM parts.
-Decided on 2026-11-26: the OS choice is a live view of the latch (section 5.1); on the O2, `setenv` starts the switch through an extended sdz-mods emulator, built on sdz-mods' own firmware and board with attribution.
+Decided items are in the header and in the [decision records](../decisions/README.md).
 
 1. **Window placement.** The RAW partition is the choice for now (section 4.5.1). The volume-directory file is designed (4.5.10) and is promoted if the five measurements there pass on the shipped
    IRIX tools; the owner decides whether to fund those runs. Also whether the installation-order constraint is acceptable: IRIX first, window after, in space IRIX left free for a RAW window, or the
    window first for a file window (4.5.7).
-2. **Media delivery.** The private overlay CD as the supported route now and the OEM-only merged form later (lean), or the merged form first. This is replan decision 16, deferred.
+2. **Media delivery.** The private overlay CD as the supported route now and the OEM-only merged form later (lean), or the merged form first. This is the deferred media-redistribution ruling ([D-0014](../decisions/D-0014-setup-and-test-policy.md)).
 3. **The interactive HAL choice screen.** Build the floppy stand-ins (an `fdisk(0)` node and a `floppy.sys` replacement) so the shipped OEM-disk experience works, or keep
-   preinstall as the only route and treat the screen as documented history. Ruling 17 tests unattended only, so this is about product authenticity, not tests.
+   preinstall as the only route and treat the screen as documented history. Setup is tested unattended only ([D-0014](../decisions/D-0014-setup-and-test-policy.md)), so this is about product authenticity, not tests.
 4. **One OEM disk or one per family.** Replan says one set per family; a single image for all boards would be the authentic "one SGI support disk" and needs the size measured.
 5. **Where NT's boot set lives** on the Origin, IP35 and Indy: file on the NT system partition (lean), a second NVRAM or flash record, or the Indy's two-byte pointer. Needs the IP27 free-NVRAM fact.
-6. **The OS-choice variable's name and values.** The behaviour is decided (a live view of the latch, `resetenv` returns to `irix`, section 5.1). `OSBOOT`, `irix` and `nt` are still placeholders.
-7. **The O2's channel.** Decided: extend the sdz-mods emulator (authentic-firmware section 11.8). Still the owner's: whether the serial link of that section is the target (lean) with the
+6. **The O2's channel.** Decided: extend the sdz-mods emulator (authentic-firmware section 11.8). Still the owner's: whether the serial link of that section is the target (lean) with the
    reset-pulse code as the no-cable fallback, and whether to write to sdz-mods asking for permission and offering the protocol upstream.
-8. **Real-hardware media.** Whether a user burning the private overlay to a CD-R and writing the staged disk with `dd` is an acceptable product story, or Setup must stage its own local source.
-9. **Names.** The OEM disk's label, tag file names and `ComputerType` display strings are placeholders.
-10. **Which checks block a merge.** `origin200-setup` runs nightly as the replan says; which of the other setup and dual-boot checks are required before landing.
+7. **Real-hardware media.** Whether a user burning the private overlay to a CD-R and writing the staged disk with `dd` is an acceptable product story, or Setup must stage its own local source.
+8. **Names.** The OEM disk's label, tag file names and `ComputerType` display strings are placeholders.
+9. **Which checks block a merge.** `origin200-setup` runs nightly as the replan says; which of the other setup and dual-boot checks are required before landing.
 
 ## Sources
 

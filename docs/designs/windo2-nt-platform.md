@@ -1,18 +1,15 @@
 # windo2: the NT 4.0 platform layer for the SGI O2 (IP32, R5000)
 
-Status: built and run on QEMU's O2 to the desktop, through the NT ARC stage with no devarc, not on hardware ([O2 notebook](../notebooks/windo2.md), 2026-11-24). Revised after an independent
-[review](../research/review-windo2-nt-platform.md); the revision has not been reviewed again. It turns the
-[research notes](../research/) and the [plan](../plan.md) into one buildable design for
-the HAL, the drivers needed to install NT and reach a desktop, and the install path. windo2 lives in the shoji repository.
+Status: built and run on QEMU's O2 to a logged-in desktop through our rebuilt PROM, on the R5000 module (`o2-prom-desktop`) and the R10000 module (`o2-r10000-prom-desktop`), and through unattended NT Setup (`o2-setup`). Nothing has run on hardware ([O2 status](../status/ip32-o2.md), checked 2026-11-29; [O2 notebook](../notebooks/windo2.md)). Revised after an independent
+[review](../research/review-windo2-nt-platform.md); the revision has not been reviewed again. It is the buildable design for the HAL, the drivers needed to install NT and reach a desktop, and the install path. windo2 lives in the shoji repository.
 The firmware (a Rust rebuild of SGI's O2 PROM, [pipeline design](prom-rust-pipeline.md)) and QEMU's `o2` model are
 separate efforts; [section 6](#6-what-this-layer-needs-from-its-neighbours) lists what windo2 needs from each. Names are
 placeholders until the owner names them.
 
-Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
+Firmware route ([authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
 the O2 has no stock-PROM chain loader, since the stock big-endian PROM cannot run on a little-endian CPU. The target is a CPU module whose
 mode PROM says little-endian (QEMU's `big-endian=off` at launch models that variant; it is never changed at run time) with our 1:1 Rust rebuild of the PROM built
-little-endian and the ARC layer inside it: built and at the desktop on the R5000 module (`o2-prom-desktop`, the O2's primary check) and the R10000 module (`o2-r10000-prom-desktop`). **`ntarc` as the whole flash
-image (proven, being retired)** is how `o2-desktop` runs. **Rebuilt PROM** is the primary route here, and its remaining work is in
+little-endian and the ARC layer inside it. That is the primary route. The older route, our own bring-up firmware as the whole flash image (`o2-desktop`), is being retired. Remaining firmware work is in
 [prom-rebuilds](../plans/prom-rebuilds.md).
 
 Ratings are the six of QEMU's SGI manual pages (`docs/devel/sgi-manual-pages.rst` in the QEMU repository): **established**
@@ -28,11 +25,11 @@ the NEC VR5000 manual, "chips" our reading repository at `815f5956`. Design choi
 | Piece | Role | Stock, adapted or new |
 |---|---|---|
 | HAL | `hal.dll` once installed; every HAL export the kernel and drivers use | new |
-| PS/2 port driver | keyboard and mouse on MACE | new |
-| GBE video miniport | mode set, shadow buffer, tile refresh; runs under stock `videoprt.sys` and `framebuf.dll` | new |
-| `aic78xx.sys` over `scsiport.sys`; class drivers, file systems, `framebuf.dll`, `videoprt` | SCSI and the rest | stock, `aic78xx` conditional |
-| Install-image builder | extends `tools/launcher`; patches the owner's NT CD | new |
-| Ethernet NDIS miniport, serial driver | [later](#4-4-later-serial-and-ethernet) | new |
+| PS/2 port driver (`macekbd.sys`) | keyboard and mouse on MACE | new |
+| `crime.sys` miniport and `crime.dll` display driver | mode set and drawing into the GBE tiles, CRIME's drawing engine for fills and copies; under stock `videoprt.sys` ([4.3](#4-3-display)) | new |
+| `aic78xx.sys` over `scsiport.sys`; class drivers, file systems, `videoprt`; `framebuf.dll` in Setup | SCSI and the rest | stock |
+| Setup CD and disk builder | `tools/ntsetup` and `tools/bootcheck`; lays our files over the owner's NT CD | new |
+| Ethernet (`macenet.sys`), audio (`maceaud.sys`, [audio](audio.md)), OpenGL (`crimegl.dll`); serial not built | [4.4](#4-4-serial-and-ethernet), [O2 status](../status/ip32-o2.md) | new |
 
 ### 1.2 Language and build
 
@@ -55,7 +52,7 @@ Target: little-endian MIPS II, 32-bit pointers, soft float, no gp-relative data,
 and stores, which MIPS II lacks. The unavoidable hand-written assembly lives in one `global_asm!` module: cache
 operations, `ld`/`sd` helpers under `.set mips3`, TLB writes and the interrupt entry stubs ([3.4](#3-4-interrupt-routing)).
 
-Out of scope: SMP (the three multiprocessor exports are stubs), R12000, VICE, the CRIME renderer, audio, video
+Out of scope: SMP (the three multiprocessor exports are stubs), R12000, VICE, video
 in/out, USB, the parallel port, power management, RAM above 256 MiB.
 
 ## 2. The O2 as NT sees it
@@ -99,8 +96,7 @@ it inferred; the QEMU O2 pages (branch `o2-le-crime-rating-20261127`, QEMU `5df7
 the model's reversal an approximation and the hardware rule unknown. So the HAL and the drivers do not assume one: at
 start-up each does one `ld` of the CRIME ID and `crime::rule::init` takes the ID byte (family `0xa` on the specification; `0xb` is accepted too) in the low byte as pass-through and in
 the top byte as reversed (the model reads `0xa1`, in the top byte). An ID that fits neither stops the HAL
-with bug check `0x57494e43` carrying the value read (the drivers refuse to start). The earlier default here, "the CPU's
-own byte order reaches the device unchanged", and the build-time `wide-native` switch are gone.
+with bug check `0x57494e43` carrying the value read (the drivers refuse to start).
 
 | Access | `o2hw` primitive | Rule |
 |---|---|---|
@@ -196,7 +192,7 @@ and enough to continue.
 **Entry convention.** The kernel selects the IRQL from Cause and calls `InterruptRoutine[irql]`, first switching to an
 interrupt stack for IRQL 3 and above (observed: requirements note, `0xb0978` and `0xa66f4`). Which registers carry the
 trap frame, what the handler may clobber and how the stack is left are not in the DDK. They are read from the line
-handlers in `halfxs.dll` and the kernel dispatch code, and the note is due before milestone 3. The handlers are
+handlers in `halfxs.dll` and the kernel dispatch code. The handlers are
 `global_asm!` stubs that pass the trap frame to Rust.
 
 **Every source.** Vectors are `0x20 + CRIME bit` and `0x40 + ISA bit` (established: CRIME Table 5-5, MACE Table 90, ISA
@@ -272,8 +268,7 @@ pp.47-52). NT stays inside the low 256 MiB, so a page's CPU physical address equ
 them is right. The spec calls it the native view at `0x40000000`; the QEMU model reverses the two roles, an approximation
 in its MACE page. `PCI_DMA_VIEW_BASE` is the one constant. Measured on the model (stock aic78xx.sys, notebook entry of 2026-11-23): the
 `0x40000000` view reverses the bytes of byte accesses, so the sequencer's in-queue byte read back as the wrong one,
-while view 0 keeps them, and the constant is 0. A disagreement with the spec is reported to the model's owner; on
-hardware it is unknown.
+while view 0 keeps them, and the constant is 0. On hardware it is unknown.
 
 `HalGetAdapter(DeviceDescription)`: a 32-bit scatter/gather bus master (the AIC-7880 through `scsiport`) gets
 `IoMapTransfer` returning, per contiguous physical run, `physical + view` and the length. Hardware has no map registers,
@@ -388,17 +383,13 @@ reaches the HAL through `HalGetAdapter`, `IoMapTransfer`, `IoFlushAdapterBuffers
 `HalAssignSlotResources`, `HalTranslateBusAddress`, `HalGetInterruptVector` and `KeFlushWriteBuffer`, all covered in
 section 3.
 
-Setup does not find the driver by itself. The media's `[Map.SCSI]` has no `aic78xx` entry (it is only in `[SCSI.Load]` and
-`[SCSI]`, the manual "pick from list" route) and `SETUPLDR` matches the ARC `ScsiAdapter` identifier against `[Map.SCSI]`.
-The patched CD adds the entry ([5.2](#5-2-the-patched-cd)) for the identifier pinned in
-[6.2](#6-2-pinned-interface-contracts).
+Setup does not find the driver by itself: the media's `[Map.SCSI]` has no `aic78xx` entry, only `[SCSI.Load]` and
+`[SCSI]` (the manual "pick from list" route). The Setup CD asks for it by name ([5.2](#5-2-the-setup-cd)).
 
-Whether it **runs** depends on two unknowns. First, byte accesses to PCI I/O space: the driver's own loads reach a
-register at `base + offset` and the HAL cannot swap them, so if the bridge's byte rule (`PCI_BYTE_RULE`) puts device byte
-0 anywhere but `+0`, no stock driver can use a PCI register. The model's rule is inherited from the big-endian machine as
-an approximation, and its PCI I/O window is not yet modelled. Second, the bus-master view (3.7) must give the sequencer
-the structure order it expects. If either fails the fallback is a new Rust miniport on the same `scsiport` interface
-(public `HW_INITIALIZATION_DATA`) with `o2hw` doing the compensation, built only once a failure proves it necessary.
+It works: every boot check reads its disk through it ([O2 status](../status/ip32-o2.md)). Two hardware questions remain open
+(section 8): the byte rule for PCI I/O, since the driver's own loads reach a register at `base + offset` and the HAL cannot
+swap them, and the bus-master view (3.7). The model's byte rule is inherited from the big-endian machine as an approximation.
+A new Rust miniport on the same `scsiport` interface, with `o2hw` doing the compensation, is built only if hardware proves the stock driver cannot work.
 
 ### 4.2 Keyboard and mouse: new port driver
 
@@ -412,20 +403,17 @@ One driver serves both ports and exports what `kbdclass` and `mouclass` expect (
 callbacks), with a byte state machine per port (reset and enable, self-test and acknowledge, retry on resend) and
 interrupts on ISA bits 9 and 11, CRIME bit 5. NT's keyboard class expects XT (set 1) codes, which the 8042 produced by
 translating set 2; the keyboard talks set 2, so the driver translates, table-driven, with `E0` and `E1` prefixes. Mouse:
-three-byte packets, wheel mode optional. The patched `[Map.Keyboard]` and `[Map.Mouse]` map the identifiers in
-[6.2](#6-2-pinned-interface-contracts) to this driver; the stock class drivers stay.
+three-byte packets, wheel mode optional. The stock class drivers stay. Setup's text mode loads `i8042prt.sys` whatever the machine has, so the Setup CD carries this driver under that name ([`tools/ntsetup`](../../tools/ntsetup/README.md)).
 
 ### 4.3 Display
 
-**Stock `framebuf.dll`, new miniport.** `TXTSETUP.SIF` lists `framebuf.dll` in `[files.vga]` (always copied), and the
-`[Display]` entries `g300` and `g364` name only a miniport, so they use it. The shipped `FRAMEBUF.DLL` (machine `0x166`)
+**Superseded: a GBE miniport that offers the firmware's one 8-bit mode under stock `framebuf.dll`.** `crime.sys` and `crime.dll` replaced it. The miniport programs twelve modes (640x480 to 1280x1024, each at 8, 16 and 32 bits) and the display driver draws into the tiles, using CRIME's drawing engine for fills and copies ([`drivers/crime/README.md`](../../drivers/crime/README.md), [O2 status](../status/ip32-o2.md)). Old text: `git show 9299e33b:docs/designs/windo2-nt-platform.md`.
+
+**Stock `framebuf.dll` in Setup.** `TXTSETUP.SIF` lists `framebuf.dll` in `[files.vga]` (always copied), and the
+`[Display]` entries `g300` and `g364` name only a miniport, so Setup uses it. The shipped `FRAMEBUF.DLL` (machine `0x166`)
 imports only `WIN32K.SYS` and matches the DDK sample under `src/video/displays/framebuf`: no drawing hooks, it draws into
 the mapped linear buffer at 8, 16, 24 and 32 bpp and declines pointer shapes so the engine draws a software cursor
-(observed). windo2 ships no GDI driver.
-
-**Miniport.** Registers through the `Internal` bus at `0x16000000`. It offers one mode, the one the firmware left running, at
-8 bits a pixel, with the 8-bit colour map loaded through the colour registers. It does not program the timing or the pixel
-clock. `crime.sys` (which replaced this miniport) sets 8, 16 and 32 bits a pixel ([`drivers/crime/README.md`](../../drivers/crime/README.md)).
+(observed). It needs a linear frame buffer, which the shadow below provides.
 
 **Shadow buffer.** The engine draws into mapped video memory with a linear stride and GBE needs 64 KiB tiles; the two
 coincide only for a 512-pixel-wide 8-bit mode. So the miniport presents a linear shadow and a refresher copies it into the
@@ -438,23 +426,21 @@ tiles.
 - *Mapping.* `videoprt` maps it uncached through `MmMapIoSpace` for the engine, as for any video memory. The refresher
   reads it through the same uncached attribute (KSEG1, physical below 256 MiB), never a cached KSEG0 alias, so it cannot
   see stale lines. It never writes the shadow, and writes tiles through KSEG1.
-- *Dirty bands.* Stock `framebuf.dll` reports nothing, so the refresher keeps a private copy in pool memory, compares the
-  shadow against it in bands of 16 scan lines, and copies only changed bands to the tiles and the copy.
-- *Budget.* The refresher runs on a 33 ms DPC timer. Each tick scans up to 16 bands from a cursor that wraps round the
-  screen and stops after pushing four changed ones; a band left over stays dirty for the next tick
-  ([`crates/gbe`](../../crates/gbe), [`drivers/crime`](../../drivers/crime)). With nothing changed, 1024x768 (48 bands) takes three
-  ticks, about 100 ms, to scan. The cost on hardware is unknown and measured at milestone 4.
+- *Refresh.* Stock `framebuf.dll` reports no dirty regions, so the refresher keeps a private copy in pool memory, compares
+  the shadow against it in bands of 16 scan lines and copies only changed bands to the tiles. A 33 ms DPC timer scans up to 16
+  bands from a wrapping cursor and stops after pushing four ([`drivers/crime`](../../drivers/crime/README.md)). The cost on
+  hardware is unknown.
 
+### 4.4 Serial and Ethernet
 
-
-### 4.4 Later: serial and Ethernet
-
-Neither is needed to install or reach the desktop. Stock `serial.sys` uses registers 0 to 7 at a compile-time stride (DDK
-`SERIAL.H` `SERIAL_REGISTER_STRIDE`, default 1, baked into a shipped binary); the MACE UARTs have one register per 256
-bytes, so a new driver is needed (`ntddser.h` IOCTLs, 16550 FIFO, ISA bits 20 and 26). The MACE Ethernet block is a 64-bit
-register set with DMA rings, not a PCI NIC (chips MACE page): a new NDIS 4.0 miniport with `be64` descriptors and the
-station address from the network controller's configuration data (observed: magnum trace, the SONIC node). The payload
+Neither is needed to install or reach the desktop. Ethernet is built: `macenet.sys`, an NDIS 3.0 miniport over `mace-eth`
+with `be64` descriptors, passes the ping check ([crates/mace-eth](../../crates/mace-eth/README.md), [O2 status](../status/ip32-o2.md)). The MACE Ethernet block is a 64-bit
+register set with DMA rings, not a PCI NIC (chips MACE page); the station address comes from the network controller's configuration data (observed: magnum trace, the SONIC node). The payload
 byte order is unknown.
+
+Serial is not built. Stock `serial.sys` uses registers 0 to 7 at a compile-time stride (DDK
+`SERIAL.H` `SERIAL_REGISTER_STRIDE`, default 1, baked into a shipped binary); the MACE UARTs have one register per 256
+bytes, so a new driver is needed (`ntddser.h` IOCTLs, 16550 FIFO, ISA bits 20 and 26).
 
 ## 5. Install path
 
@@ -466,25 +452,14 @@ against `[Map.SCSI]`, `[Map.Display]`, `[Map.Keyboard]` and `[Map.Mouse]` the sa
 The installed system loads `hal.dll`, the name setup copies the chosen HAL under. The firmware keeps SGI's root identifier
 `SGI-IP32`, which matches no stock entry.
 
-### 5.2 The patched CD
+### 5.2 The Setup CD
 
-The baseline is a CD the builder makes from the owner's own NT 4.0 MIPS ISO at build time; nothing Microsoft is committed
-or redistributed and the output goes to ignored storage. The builder adds our files under the MIPS directory and our lines
-to `TXTSETUP.SIF`:
+The CD is made from the owner's own NT 4.0 MIPS ISO at build time; nothing Microsoft is committed or redistributed and the output goes to ignored storage.
 
-| Section | Our lines |
-|---|---|
-| `[Map.Computer]`, `[Computer]`, `[Hal]` | `"SGI-IP32"` mapped to the windo2 HAL, display name "SGI O2 (R5000)" |
-| `[Map.SCSI]` | `aic78xx = *<SCSI adapter identifier>`; `[SCSI.Load]` and `[SCSI]` already name the driver |
-| `[Map.Display]`, `[Display]` | `*<display identifier>` to our miniport; no DLL entry, since `framebuf.dll` is the default |
-| `[Map.Keyboard]`, `[Map.Mouse]`, `[Keyboard]`, `[Mouse]` | our identifiers to the PS/2 port driver |
-| file lists, registry values | our files, the driver services, the miniport's `InstalledDisplayDrivers` key |
+**Superseded: patching `TXTSETUP.SIF` with `[Map.Computer]`, `[Map.SCSI]`, `[Map.Display]`, `[Map.Keyboard]` and `[Map.Mouse]` entries for our identifiers.** [`tools/ntsetup`](../../tools/ntsetup/README.md) replaced it: an answer file and OEM set make text mode load `windo2.dll` as an OEM HAL, stock `aic78xx.sys` is asked for by name, `crime.sys` stands in as `jazzg364.sys` for the loader, with the OEM display entry `crime.sys` and `crime.dll` for the installed system, and `macekbd.sys` stands in as `i8042prt.sys`. Old text: `git show 9299e33b:docs/designs/windo2-nt-platform.md`.
 
-The exact grammar is copied from the shipped Jazz HAL, `g364`, keyboard and mouse entries when the builder is written;
-this design did not re-derive it, and other files that carry file names (`LAYOUT.INF`, `DRVINDEX.INF`) are checked then.
-The firmware reads ISO 9660 and boots by ARC path, so no bootable-CD structure is needed. There is no OEM disk:
-`SETUPDD.SYS` has floppy device strings and `FLOPPY.SYS` drives an ISA controller the O2 lacks (the code path was not
-traced), so an OEM floppy may not be reachable in setup's kernel phase. A diskette route is a later, optional extra.
+There is no OEM floppy: `SETUPDD.SYS` has floppy device strings and `FLOPPY.SYS` drives an ISA controller the O2 lacks (the code path was not
+traced). A diskette route is a later, optional extra.
 
 ### 5.3 The sequence
 
@@ -495,14 +470,9 @@ SCSI adapter, and takes the partition, format and file copy. At its end it write
 (flash pool) and restarts, and the HAL cold-resets. The firmware's autoboot builds `argv` from the variables and runs the
 OS loader from the FAT partition; GUI setup (name, key, computer name, no network) then restarts to the desktop.
 
-### 5.4 Builder (extends `tools/launcher`)
+### 5.4 Builder
 
-`tools/launcher run` cannot start a non-SGI payload on the O2 model with a custom firmware (the magnum trace notes the same
-gap for Jazz), so it gains an `nt` guest next to `irix`, `linux` and `openbsd`, on the existing run lifecycle and emulator
-MCP; no second launcher. Subcommands: `nt build` (shoji's container build, with `.pdata`), `nt cd-patch` (the patched ISO
-from the owner's ISO and a declarative patch file), `nt disk`, `nt run` (QEMU `o2` with the little-endian R5000, the
-firmware image, the disk and the CD as SCSI targets, serial ports captured) and `nt install-test` (see
-[7](#7-milestones-and-acceptance-tests)). Artifacts stay under the throwaway root.
+**Superseded: `nt` subcommands (`build`, `cd-patch`, `disk`, `run`, `install-test`) added to `tools/launcher`.** The shoji repository has no `tools/launcher`; `tools/bootcheck/boot CHECK` starts the emulator and drives the guest, and `tools/ntsetup` and `tools/ntdisk` make the CD and disk ([bootcheck README](../../tools/bootcheck/README.md)). Old text: `git show 9299e33b:docs/designs/windo2-nt-platform.md`.
 
 ### 5.5 Driving and checking the guest
 
@@ -510,19 +480,17 @@ The magnum spike drove NT with QMP `sendkey` and `screendump`; so does this. Two
 
 - **Text mode** (setup's text phase, the blue screen): the OEM font is known and cells are 8x16, so a screen dump decodes
   to characters by matching cells against the font, and tests assert on text.
-- **GUI** (GUI setup, the desktop): GDI text uses fonts such as MS Sans Serif, not the OEM font, so no cell decoding.
-  Tests assert on hashes of fixed crops of known screens, taken once from a passing run and kept as goldens (same fonts
-  and mode give identical pixels), and on a small test application that fills known rectangles with known colours and
-  changes one when clicked; the dump's pixels there are the readback. It starts from the installed system's `Run` key, set
-  up by an `$OEM$` command file on the patched CD (the standard unattended-setup mechanism; inferred, not checked on MIPS
-  media).
+- **GUI** (GUI setup, the desktop): GDI text uses fonts such as MS Sans Serif, not the OEM font, so there is no cell decoding.
+  Tests assert on hashes of fixed crops of known screens, taken once from a passing run and kept as goldens ([bootcheck](../../tools/bootcheck/README.md)),
+  and on a small test application that fills known rectangles with known colours and changes one when clicked. It starts from the installed
+  system's `Run` key, set up by an `$OEM$` command file on the Setup CD (the standard unattended-setup mechanism; inferred, not checked on MIPS media).
 
 UART 1 carries the HAL banner and `tick` lines in a debug build; UART 2 carries lines from a smoke driver started at boot
 that exercises DMA alignment, uncached allocation and an exception under structured handling.
 
 ### 5.6 Development loops
 
-The owner decided on 2026-11-22 that the patched CD is used only for the setup milestones (4, 5 and 7). Day-to-day
+Setup runs only for the setup milestones (4, 5 and 7). Day-to-day
 development runs on four loops that need no setup:
 
 1. **Host directory as a FAT partition.** A host directory is served as a read-only FAT system partition through QEMU's
@@ -531,7 +499,7 @@ development runs on four loops that need no setup:
    until tested. Read-only, because vvfat writes are fragile.
 2. **Offline patching.** The powered-off qcow2 is patched directly: files go in with mtools, or with guestfish or
    ntfs-3g for NTFS, and registry hives are edited with hivex or chntpw. Each experiment gets its own qcow2 overlay, so
-   reverting is deleting the overlay. All of it runs in a container.
+   reverting is deleting the overlay. All of it runs in a container. `tools/ntsetup/refresh` does the file swap for a Setup-made disk.
 3. **Skipping setup.** The NT 4.0 MIPS install from the magnum spike
    ([trace note](../research/spike-magnum-arc-trace.md)) is cloned: its system and boot trees are copied,
    our HAL and drivers are swapped in, and the registry is fixed offline, so NT boots on the O2 without setup. The
@@ -540,9 +508,6 @@ development runs on four loops that need no setup:
 4. **Debugging.** NT's kernel debugger runs over serial, with `/DEBUG /DEBUGPORT=COM1` in `OSLOADOPTIONS` (software
    expectation: an NT boot option, not yet run on MIPS). QEMU's gdbstub covers the earlier stages; the spike used it to
    trace the ARC calls (observed).
-
-The vvfat drive and the offline patch commands are added to `tools/launcher` generically, in the magnum launcher PR.
-The O2 run reuses them rather than gaining its own.
 
 ## 6. What this layer needs from its neighbours
 
@@ -563,7 +528,7 @@ The O2 run reuses them rather than gaining its own.
 
 ### 6.2 Pinned interface contracts
 
-Shared with the firmware design. The strings are placeholders until the owner names them; the patched `TXTSETUP.SIF` and
+Shared with the firmware design. The strings are placeholders until the owner names them; the Setup CD and
 the firmware must use the same ones. Node types are the ARC 1.2 names and numbers of
 [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) section 4.1. The firmware's divergences from SGI's tree
 are these strings, the ARC numbering, the display configuration data, the 256 MiB descriptors, SGR colour, the FAT and ISO
@@ -605,10 +570,10 @@ first measured run (three times the measured time); the starting placeholders ar
 | 1 | Image shape | HAL image builds with `.pdata`; 69 exports; host unit tests of pure logic (interrupt tables, BCD, tile addressing, scancode table, env checksum, flash page writer) and of each cache-touching call against the recording `o2hw` backend | a script compares the export list with `halfxs.dll`'s, checks every import resolves against the kernel's exports and the PE flags the loader needs, and checks that regenerated `.pdata` for `halfxs.dll` and `halr98b.dll` equals the shipped section. The smoke driver loads on magnum as a demand-start driver (as in the spike) and as a boot-start driver through `osloader` (new; reported separately). Its forced-exception test covers driver `.pdata` under the Jazz HAL, not windo2's | host tests; loop 2 for the magnum smoke driver |
 | 2 | Banner | the firmware reaches the OS loader on the little-endian O2; the kernel loads the HAL from the magnum-installed disk, `HAL=` in `OSLOADOPTIONS` naming our file | UART 1 holds one banner line with CRIME and MACE revisions and the measured Count rate; no bug check before the missing-boot-device one | loops 3 and 1 (HAL on the system partition, `HAL=` in `OSLOADOPTIONS`) |
 | 3 | Clock and interrupts | clock ISR, dispatch tables, CRIME demultiplexer, the entry-convention note | the boot reaches bug check `0x7B` (kernel and HAL phase 1 completed), shown through `HalDisplayString` on the GBE dump and UART; the banner's Count rate is within 1 percent of the model's configured rate, and `tick` lines on UART 1 number 100 per DS1685 second within 1 tick | loops 3, 1 and 4 |
-| 4 | Text setup screen | GBE miniport with shadow and refresher; keyboard port driver | from the patched CD, text setup's hardware summary decodes to our computer, display, keyboard and pointer entries; a scripted keystroke sequence advances past the licence; the refresher's pass time is recorded | setup from the patched CD |
-| 5 | Disk | stock `aic78xx.sys` with a disk and a CD at once; `HalAssignSlotResources` | the partition screen lists the disk size; setup formats, copies files and restarts; the HAL's cold reset returns to the firmware menu | setup from the patched CD |
+| 4 | Text setup screen | GBE miniport with shadow and refresher; keyboard port driver | from the Setup CD, text setup's hardware summary decodes to our computer, display, keyboard and pointer entries; a scripted keystroke sequence advances past the licence; the refresher's pass time is recorded | setup from the Setup CD |
+| 5 | Disk | stock `aic78xx.sys` with a disk and a CD at once; `HalAssignSlotResources` | the partition screen lists the disk size; setup formats, copies files and restarts; the HAL's cold reset returns to the firmware menu | setup from the Setup CD |
 | 6 | Installed boot | boot variables written by the HAL; firmware autoboot | after the restart the firmware's `printenv` shows the variables the HAL wrote, the loader runs, and the kernel reaches GUI setup's first window (a golden crop hash) with no HAL bug check | loops 1 and 2 on the disk milestone 5 produces |
-| 7 | GUI setup | stock `framebuf.dll` on the miniport, mouse | a golden crop hash for each wizard page; a mouse click advances one; setup completes and reboots | setup from the patched CD |
+| 7 | GUI setup | stock `framebuf.dll` on the miniport, mouse | a golden crop hash for each wizard page; a mouse click advances one; setup completes and reboots | setup from the Setup CD |
 | 8 | Desktop | logon, desktop, shutdown, restart | the test application's rectangles read back at the expected colours at 8, 16 and 32 bpp and a click changes one; the taskbar and open Start menu match goldens; Restart returns through the firmware and the desktop comes back; the smoke driver prints its pass line | loops 1, 2 and 4 on the disk milestone 5 produces |
 
 **One test per unknown**, each written to fail if the policy is wrong rather than the model: the PCI byte rule (a pattern
@@ -622,22 +587,20 @@ route for OEM drivers, and trials on the owner's O2 (each needs the owner's agre
 
 ## 8. Risks and unknowns
 
-
-
 | # | Item | Rating | Effect | What settles it |
 |---|---|---|---|---|
 | 1 | What CRIME and MACE do for a little-endian CPU (pass-through inferred on the chips page; reversal is the model's approximation) | unknown, read at run time by `crime::rule::init` | every `o2hw` swap; whether stock drivers work | a hardware read of the CRIME ID: low byte `0xa1`/`0xb1` is pass-through, top byte is reversed |
-| 2 | The PCI byte rule and DMA view for a little-endian CPU and device | unknown | stock AIC driver or the fallback miniport; Ethernet rings | the model's written rule, then hardware |
+| 2 | The PCI byte rule and DMA view for a little-endian CPU and device | unknown | whether the stock AIC driver works on hardware; Ethernet rings | the model's written rule, then hardware |
 | 3 | Count/Compare reaches IP7 only with mode bit 11 clear; the CRIME revision on the R5000 board (error offsets, bit 11 reset, line map) | unknown | no clock; bus-error decode; restart; IRQL order | the module's mode stream, a CRIME ID read |
 | 4 | NT's generic R4000 path on the R5000 (EntryLo reserved bits, `LLAddr`, 64-bit operations in 32-bit mode) | unknown | early crash | first boot on a model that enforces it |
-| 5 | What `setupdd.sys` needs beyond kernel, HAL display, keyboard and disk | unknown | extra driver or HAL export | disassemble it; watch the magnum install |
+| 5 | What `setupdd.sys` needs beyond kernel, HAL display, keyboard and disk | settled in QEMU: `o2-setup` completes with these drivers ([O2 status](../status/ip32-o2.md)); hardware unknown | extra driver or HAL export | a Setup run on hardware |
 | 6 | GBE pixel order; shadow pass cost | unknown | wrong colours; slow screen | frame dump; the milestone 4 measurement |
-| 7 | `TXTSETUP.SIF` grammar and the other files that name files | unknown | the patched CD does not install | the builder's first run |
+| 7 | `TXTSETUP.SIF` grammar and the other files that name files | settled in QEMU: `o2-setup` installs from the CD `tools/ntsetup` makes | Setup does not install | a Setup run on hardware |
 | 8 | QEMU is coherent; the secondary cache is off | limitation; choice | a missing flush is invisible | recording-backend tests; hardware |
 
 ## 9. Sources
 
-The [plan](../plan.md); the notes in `docs/research/windows-nt-mips/` (`nt4-mips-requirements`,
+The [plan](../plan.md); the notes in `docs/research/` (`nt4-mips-requirements`,
 `halr98b-reading`, `o2-feasibility`, `arcs-vs-nt-arc`, the spikes); chips `815f5956` and its copies of the CRIME 1.5
 (Tables 5-5, 5-7, 5-9), MACE 2.0 (9.3, Tables 70 and 90) and GBE 1.1 specifications; Linux `ip32-reset.c` (linux-mips
 `c9bace5bce3e`); NEC VR5000 manual U11761EJ6V0UM; Launcher datasheets `o2-mace-base`, `o2-gbe-dma-addressing` and

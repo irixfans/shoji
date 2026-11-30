@@ -1,8 +1,8 @@
 # Express (GR2) drivers: miniport, display DLL and OpenGL ICD for the Indigo, Indigo2 and Indy XZ
 
-Status: design. `crates/gr2` (step 1: probe, image checker, loaders, text start) is built and host-tested; nothing has run on a board or a model, and the drivers it names do not exist yet. It is the Express chapter of [graphics](graphics.md) (step 10 of its order of work), written against what the reverse-engineering repository and the existing Newport and O2 code give us. The owner settled the shape in [D-0033](../decisions/D-0033-own-display-dll-per-head.md) to [D-0037](../decisions/D-0037-graphics-driver-names.md): our own display DLL per head, a full OpenGL ICD per head, generated register definitions, names `gr2.sys`, `gr2.dll`, `gr2gl.dll`. This page says what each image does on this board, what the board needs before it draws anything, which facts the work rests on and how well they are established, and what we ask graphics-arch for.
+Status: design, part written. `crates/gr2` (step 1: probe, image checker, loaders, text start as data, token encoders, FIFO flow control, the 2D head's fill and push) is built and host-tested. `drivers/gr2-dll` (`gr2.dll`) and `drivers/gr2-gl` (`gr2gl.dll`) are code-complete and link under the NT kits but have never run. `gr2.sys` does not exist. No Express check has run: no NT bench boots a GR2 board ([graphics notebook](../notebooks/graphics.md), 2026-11-29). It is the Express chapter of [graphics](graphics.md) (step 10 of its order of work), written against what the reverse-engineering repository and the existing Newport and O2 code give us. The shape is settled in [D-0033](../decisions/D-0033-own-display-dll-per-head.md) to [D-0037](../decisions/D-0037-graphics-driver-names.md): our own display DLL per head, a full OpenGL ICD per head, generated register definitions, names `gr2.sys`, `gr2.dll`, `gr2gl.dll`.
 
-Express is the hardest head to start and the cheapest to cheat on. The rule of this page is **real hardware paths, not CPU rendering**. The mirror and the CPU rasteriser stay as the fallback every head has; they are never the design.
+The rule of this page is **real hardware paths, not CPU rendering**. The mirror and the CPU rasteriser stay as the fallback every head has; they are never the design.
 
 ## 1. Answer first
 
@@ -23,7 +23,7 @@ What blocks what: the text head waits for the data hand-over (5.2) and the revis
 
 ## 2. Rules, sources, and what was not opened
 
-Ratings are the six of QEMU's SGI manual pages: **established**, **observed**, **software expectation**, **inferred**, **approximation**, **unknown**. The gr2 repository grades what a shipped binary does as established; here that is a software expectation unless a published document says it. Nothing below is a hardware measurement and no GR2 board is ever available to us, so every claim rests on a document, a shipped binary read by graphics-arch, or an emulator run (a model result).
+Ratings are the six of QEMU's SGI manual pages: **established**, **observed**, **software expectation**, **inferred**, **approximation**, **unknown**. The gr2 repository grades what a shipped binary does as established; here that is a software expectation unless a published document says it. Nothing below is a hardware measurement, so every claim rests on a document, a shipped binary read by graphics-arch, or an emulator run (a model result).
 
 | Tag | Source | Read |
 |---|---|---|
@@ -34,7 +34,7 @@ Ratings are the six of QEMU's SGI manual pages: **established**, **observed**, *
 
 The Elan Graphics Technical Report, NetBSD `grtwo.c` and the IRIX 5.3, 6.2 and 6.5 objects are reached only through the gr2 pages' citations. A Library search for the report returned nothing usable. Not opened: IRIX source, the gr2 repository's decompiled-kernel and source submodule trees, SGI binaries, iris's GR2 notes, leaked Windows source, the WRK.
 
-Exposure, by device: the gr2 pages tag some facts `[source]`, taken from an IRIX PROM-library and diagnostic source tree by the repository's authors (the FIFO threshold names, the `diag_finish` sequence, the monitor-code comments). I read those pages, which ruling 24 ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)) allows, and used only the facts they state in their own words. The tree itself was not opened.
+Exposure, by device: the gr2 pages tag some facts `[source]`, taken from an IRIX PROM-library and diagnostic source tree by the repository's authors (the FIFO threshold names, the `diag_finish` sequence, the monitor-code comments). Those pages were read, as the driver-sources rule allows ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)), and only the facts they state in their own words were used. The tree itself was not opened.
 
 ## 3. The board, as far as it is known
 
@@ -90,11 +90,11 @@ The microcode is one pair for all of them: IRIX 6.5's `usr/gfx/ucode` holds one 
 | Layer | Image or crate | State today |
 |---|---|---|
 | Register definitions | `crates/gr2-defs`: the gr2 repository's `generated/rust` (`hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475`), pinned by `PIN` like `crates/crime-defs`, checked by `tools/defs-pin check` | new. The generated crate has no FIFO slot table, so the token catalogue is a gap in G6 |
-| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | new |
-| Miniport | `drivers/gr2` builds `gr2.sys`, a VideoPort miniport | new |
-| Display DLL | `drivers/gr2-dll` builds `gr2.dll` on `gdi-core` plus `crates/gr2` | new |
-| OpenGL ICD | `drivers/gr2-gl` builds `gr2gl.dll` on `gl-core` plus a Gr2 back end | new |
-| ICD kernel half | the `OPENGL_CMD` handler in `gr2.dll` and the replay in `gr2.sys` | new, in the two images above |
+| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | built and host-tested except the text head, which is not written (the start exists as data, `TEXT_START`). The 2D head fills solid 8-bit colours and pushes runs, and declines copies, glyphs and the pointer |
+| Miniport | `drivers/gr2` builds `gr2.sys`, a VideoPort miniport | not written: waits on the port-core crate and the microcode hand-over. The request code and two-word reply the DLL sends are defined in `gr2-dll` and unchecked against a miniport |
+| Display DLL | `drivers/gr2-dll` builds `gr2.dll` on `gdi-core` plus `crates/gr2` | code-complete, links, never run; `glesc::CPU_ONLY` is its one pixel format |
+| OpenGL ICD | `drivers/gr2-gl` builds `gr2gl.dll` on `gl-core` plus a Gr2 back end | code-complete, links, never run; it is `gl-core`'s CPU rasteriser as `newport-gl` is, with no Gr2 back end yet |
+| ICD kernel half | the `OPENGL_CMD` handler in `gr2.dll` and the replay in `gr2.sys` | not written |
 | Test programs | `gdiscene.exe` and `glscene.exe` as they are | exist |
 
 ## 5. Bring-up, microcode and the data we must carry
@@ -127,7 +127,7 @@ A load costs, by count not time, about 281,000 accesses for the GE7 image (23,42
 
 ### 5.2 The data the board needs, and where it comes from
 
-SGI's data is never committed or shipped (ruling 21, [D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)); disk preparation copies it from the user's own IRIX media or PROM. Express needs more than the other families because the restart empties it.
+SGI's data is never committed or shipped ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)); disk preparation copies it from the user's own IRIX media or PROM. Express needs more than the other families because the restart empties it.
 
 | Blob | Size | Source candidates | Rating of the source |
 |---|---|---|---|
@@ -140,15 +140,13 @@ Every blob is identified by SHA-256 and checked before use: the loader refuses a
 
 How the bytes reach the HAL, the miniport and the DLL is a design choice. Three routes:
 
-| Route | For | Against |
-|---|---|---|
-| A. The ARC stage reads the files from the NT disk into firmware-permanent memory and describes them in the display node's configuration data (base, size, hash), as the Newport shadow's base is passed today | One mechanism for the HAL (before any driver), the miniport and the DLL; no file API in any of them | About 0.7 MiB held for the system's life; the ARC stage must read the partition (it already does for the loader) |
-| B. The display DLL loads a resource-only image with `EngLoadModule` and `EngFindResource` and passes it to the miniport by IOCTL | No permanent memory | Whether NT 4.0's `winddi.h` has those calls is **unverified** here; the HAL still needs the console pair by route A |
-| C. The miniport reads the registry | None | Registry values of 600 KiB; VideoPort offers no file API |
+- **A.** The ARC stage reads the files from the NT disk into firmware-permanent memory and describes them in the display node's configuration data (base, size, hash), as the Newport shadow's base is passed today. One mechanism for the HAL (before any driver), the miniport and the DLL, and no file API in any of them. It holds about 0.7 MiB for the system's life, and the ARC stage must read the partition (it already does for the loader).
+- **B.** The display DLL loads a resource-only image with `EngLoadModule` and `EngFindResource` and passes it to the miniport by IOCTL. No permanent memory. Whether NT 4.0's `winddi.h` has those calls is **unverified** here, and the HAL still needs the console pair by route A.
+- **C.** The miniport reads the registry. Values of 600 KiB, and VideoPort offers no file API.
 
-**Choice: route A for the console pair, the timing image and the clock bytes, and for the full pair unless the kit shows B works.** The HAL needs the first three before any driver can load, so the mechanism must exist for them anyway. The mechanism is the same one Express, IMPACT (host-interface microcode if needed), VPro and InfiniteReality (four firmware files) need, so it is a shared piece (section 10).
+**Choice: route A for the console pair, the timing image and the clock bytes, and for the full pair unless the kit shows B works.** The HAL needs the first three before any driver can load, so the mechanism must exist for them anyway. It is the same one IMPACT (host-interface microcode if needed), VPro and InfiniteReality (four firmware files) need, so it is a shared piece (section 10).
 
-Which PROM or media object supplies the console pair (the kernel's, or the machine's own PROM read in place) is open ([GR2-1](#11-required-facts-and-requests)); the second makes disk preparation simpler and needs the Indy and Indigo2 PROMs identified by hash. Whether reading the machine's own ROM at run time is inside ruling 21 is a question for the owner (section 12).
+Which object supplies the console pair (the kernel's, or the machine's own PROM read in place) is open ([GR2-1](#11-required-facts-and-requests), section 12). The PROM route makes disk preparation simpler and needs the Indy and Indigo2 PROMs identified by hash.
 
 ### 5.3 The little-endian restart and narrow ports
 
@@ -162,7 +160,7 @@ A VideoPort miniport under stock `videoprt.sys`, like `newport.sys`: imports fro
 
 - **Finding the board.** The base address and the screen size come from the display controller node's configuration data, as Newport's do. Which of the GIO slot bases the Indy and Indigo2 use (NetBSD probes `0x1f000000`, `0x1f400000` and `0x1f600000`; software expectation) is the ARC stage's finding, not ours. The miniport checks the probe word and refuses to start without it.
 - **Init.** `HwInitialize` reads the shared word `+0x1fffc`. State Text: keep it, and go to Full only when the display DLL asks. State Off or anything else: ask the text head's bring-up (shared code in `crates/gr2`) to start from the data the node describes. This avoids a second reset and a second blank when the HAL has already started the board.
-- **Modes.** `QUERY_AVAIL_MODES` returns one 1280 by 1024 mode at 8 bits, palette-driven, 60 Hz (72 Hz for monitor codes 1 and 9). Code 6, which reads 1024 by 768, is refused as the IRIX kernel refuses it (established), and so is 14, which has no built-in timing either; the other codes use the built-in 60 Hz timing. A second depth (24) comes with the mode-word facts (GR2-5). `SET_CURRENT_MODE` re-sends the mode word and loads the palette.
+- **Modes.** `QUERY_AVAIL_MODES` returns one 1280 by 1024 mode at 8 bits, palette-driven, 60 Hz (72 Hz for monitor codes 1 and 9). Codes 6 (which reads 1024 by 768) and 14 (no built-in timing) are refused, as the IRIX kernel refuses 6 (established); the other codes use the built-in 60 Hz timing. A second depth (24) comes with the mode-word facts (GR2-5). `SET_CURRENT_MODE` re-sends the mode word and loads the palette.
 - **Palette.** `SET_COLOR_REGISTERS` writes CLUT entries through the XMAP5 broadcast window: address pair, then three bytes per entry, polling chip 0's status bit 1 every 256 entries as `_Gr2XMAPInit3` does. The 16 console colours live at CLUT index 4096 + n in the kernel's text port, and the PROM wrote 3073 and 3074; which page the boot window reads is inferred and decided by the mode word's page field, so the first palette write is read back through iris and the choice recorded (GR2-5).
 - **Private requests.** `IOCTL_GR2_WINDOW`: the register window's kernel address, the byte-lane rule, the board record (revision, monitor code, depth, Z, engine count) and the state. `IOCTL_GR2_FULL`: run the full start; returns the state. `IOCTL_GR2_SUBMIT`: replay a validated token stream (section 8.3). `IOCTL_GR2_FINISH`: wait for a finish flag. `IOCTL_SAY`, as every head. No interrupt is enabled in the first versions.
 - **Flow control by count, not by INT2.** Before each run of stores, wait until the HQ2 status word's FIFO count (bits 12:6) leaves room for the run (at most 63 words, and 25 where the PROM's rule is the model). The count field is established; reading it at any time is inferred from the kernel's handler. This works the same on every host, where the INT2 bit the PROM polls has a different address on the Indigo, the Indy and the Indigo2 (windy section 4.2). A bounded wait that gives up, with `fifo_full` raised to `min(count + 1, 63)` as the kernel does, comes first; interrupts replace it only if a measurement asks.
@@ -187,9 +185,9 @@ A VideoPort miniport under stock `videoprt.sys`, like `newport.sys`: imports fro
 | `DrvSetPalette` | CLUT writes | same | none |
 | `DrvRealizeBrush` | engine brush | engine brush | engine brush |
 
-`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The y origin is a hazard: `RECTCOPY` runs from the bottom of a 1024-line screen, while the PROM passes y as given for the other tokens and draws text from the top, so `RECTI2D` and `DRAWCHAR` are top-origin (inferred). The host test per token compares the mirror and the recording backend's token stream for a rectangle at each corner.
+`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The y origin is a hazard: `RECTCOPY` runs from the bottom of a 1024-line screen, while `RECTI2D` and `DRAWCHAR` are top-origin (inferred). The host test per token compares the mirror and the recording backend's token stream for a rectangle at each corner.
 
-The console image carries `RECTCOPY`; the full image does not (established for the HQ2 side). So D1 can scroll and copy, and D2 can copy only through the X tokens. This is the main reason D1 is its own stage.
+The console image carries `RECTCOPY` and the full image does not, so D1 can scroll and copy, and D2 can copy only through the X tokens. That is why D1 is its own stage.
 
 ### 7.2 The push
 
@@ -243,7 +241,7 @@ The shipped GL core writes stores straight into a user mapping of the FIFO windo
 
 **Windows and swap.** A single-buffered window needs no swap. A double-buffered one needs a display ID and the retrace swap of section 3.2, so it waits (8.1).
 
-**Context.** One hardware context at a time. A second context's `DrvSetContext` succeeds and its draws take the CPU path; `DrvReleaseContext` frees the board. Next step: the ICD can regenerate the board's whole state from `gl-core`'s state (the work the shipped core's `MakeCurrent` does for the same tokens), so a switch resends it rather than saving and restoring through microcode and MC DMA. That the tokens carry everything the microcode holds is inferred, not shown; if a missing piece appears, the shipped save and restore (tokens 481 to 484 and 496, four state buffers whose sizes the microcode publishes at shared words `+0xc0c` and `+0xc10`, DMA through `gedma`, finish flag 2) is the fallback, and it needs GR2-7. The 2D path and GL share the board: after a GL submit the display DLL sends `INIT` (the RE3 state initialiser, inferred) before a console-set draw, and the ICD resends state after 2D work (a board-owner tag decides).
+**Context.** One hardware context at a time. A second context's `DrvSetContext` succeeds and its draws take the CPU path; `DrvReleaseContext` frees the board. Next step: regenerate the board's whole state from `gl-core`'s state at a switch, as the shipped core's `MakeCurrent` does for the same tokens. That the tokens carry everything the microcode holds is inferred. The shipped save and restore (tokens 481 to 484 and 496, four state buffers sized at shared words `+0xc0c` and `+0xc10`, DMA through `gedma`, finish flag 2) is the fallback and needs GR2-7. The 2D path and GL share the board: after a GL submit the display DLL sends `INIT` (the RE3 state initialiser, inferred) before a console-set draw, and the ICD resends state after 2D work (a board-owner tag decides).
 
 **Process death.** `EngCreateDriverObj` per context frees it; the board returns to the 2D owner, as in the ICD kit.
 
@@ -272,7 +270,7 @@ The acceptance is the STOP-over-desktop check, run twice, idle and mid-repaint, 
 | Piece | Used as it is |
 |---|---|
 | `gdi-core` `Platform`, `Chip`, `Mirror`, `Dirty`, `Counted` and `nt` (`gdi_driver!`, `Driver`) | the 2D structure, counts and win32k glue |
-| `gdi-core::glesc` `Surface`, `wire::PIXELS`, `describe` (one fixed format), `convert_row` | the CPU fallback's frame upload and the swap conversion; `describe` needs to take a format list |
+| `gdi-core::glesc` `Surface`, `wire::PIXELS`, `describe` and `describe_index` (a format list), `convert_row` | the CPU fallback's frame upload and the swap conversion |
 | `gl-core` `Gl`, `slots`, `icd` (the fourteen exports and the 336-entry table), `scene`, `tests` | the state machine, the dispatch table, the scene and its hash |
 | `hal-display` `Console`, `Head`, `loader` | the text head's host |
 | `crates/mc`, `ip22hw`, `mmio` | the reset bit, the register window |
@@ -281,20 +279,20 @@ The acceptance is the STOP-over-desktop check, run twice, idle and mid-repaint, 
 
 ### 10.2 What this family would want shared
 
-None of these is built. Names are the owner's.
+Names are the owner's. None is built except the format list in 7.
 
-1. **A vertex-level back-end boundary in `gl-core`.** Today `Gl` turns `begin`, `vertex` and `end` into window-space primitives and calls `draw_tri`, `draw_line`, `draw_point`, which suits a head with its own rasteriser (Newport, the O2). Express, IMPACT, VPro and InfiniteReality take object-space vertices and state changes and do transform and lighting themselves. A trait with state-change and vertex calls, implemented by the CPU pipeline and by each board's recorder, is the one cut all four need. The CPU pipeline stays the fallback behind it.
-2. **A recorded-store stream: format, validator, replay.** Records of stores to board addresses with fences, a validator driven by a per-head table of allowed addresses, and a replay that takes a flow-control trait. Express uses it for the FIFO; IMPACT and VPro have FIFO windows too. Host-tested against a recording backend.
+1. **A vertex-level back-end boundary in `gl-core`.** Today `Gl` turns `begin`, `vertex` and `end` into window-space primitives and calls `draw_tri`, `draw_line`, `draw_point`, which suits a head with its own rasteriser (Newport, the O2). Express, IMPACT, VPro and InfiniteReality take object-space vertices and do transform and lighting themselves. One trait with state-change and vertex calls, implemented by the CPU pipeline (the fallback) and by each board's recorder, serves all four.
+2. **A recorded-store stream: format, validator, replay.** Records of stores to board addresses with fences, a validator driven by a per-head address table, and a replay that takes a flow-control trait. Express uses it for the FIFO; IMPACT and VPro have FIFO windows too.
 3. **The OpenGL escape set.** Create, set, release and delete a context; surface geometry; submit; finish; read and write pixels. The names and layouts are ours and the same per head; `gdi-core::glesc` takes the generic part and each head adds its sub-escapes.
 4. **Window and clip tracking.** A real `WNDOBJ` callback keeping each GL window's visible rectangle list, used to exclude GL windows from the push and to replay once per clip rectangle. Needed by every ICD that cannot clip by itself.
 5. **The firmware hand-over.** A blob list in the display node's data (name, base, size, SHA-256) and one checker that verifies hash, magic and record sums. Express needs it for the console pair; InfiniteReality for its four files; IMPACT and VPro if microcode turns out necessary.
-6. **The shared block between the DLL and the miniport.** State word, command in flight, words owed; one definition for every head, which [graphics 6](graphics.md#6-hand-off-and-stop-screens) already asks for.
-7. **A pixel-format list per head.** `describe` returning the board's real list from probe results, and the swap's conversion keyed by the chosen format.
+6. **The shared block between the DLL and the miniport.** State word, command in flight, words owed; one definition for every head ([graphics 6](graphics.md#6-hand-off-and-stop-screens) asks for it).
+7. **A pixel-format list per head.** `describe_index` already takes a list; the board's real list from probe results and the swap's conversion keyed by the chosen format are not built.
 8. **A token-sequence recorder test.** The recording backend that already counts stores keeps each access in order, so a bring-up or a stream can be compared with a known sequence from a repository page. One tool serves every head's bring-up check.
 
 ## 11. Required facts and requests
 
-Numbered `GR2-n` so they cannot collide with sibling pages' requests. G3 of [graphics section 10](graphics.md#10-unknowns-and-requests) (console microcode across a restart) stays open as written; GR2-6 extends G7 for this board.
+G3 of [graphics section 10](graphics.md#10-unknowns-and-requests) (console microcode across a restart) stays open as written; GR2-6 extends G7 for this board.
 
 | # | Fact needed | Status | Request to graphics-arch |
 |---|---|---|---|
@@ -311,13 +309,13 @@ Numbered `GR2-n` so they cannot collide with sibling pages' requests. G3 of [gra
 
 ## 12. Open decisions for the owner
 
-- Whether reading the machine's own PROM at run time, rather than the user's media at disk preparation, is inside ruling 21 for the console pair. Route A works either way; the PROM route removes one disk-preparation step.
+- Whether reading the machine's own PROM at run time, rather than the user's media at disk preparation, is inside the never-ship-SGI-data rule (D-0034) for the console pair. Route A works either way; the PROM route removes one disk-preparation step.
 - Whether Express ships with single-buffered hardware formats and the CPU path for double buffering until display IDs are decoded (8.1), or waits for them.
 - Names of the shared pieces in section 10.2.
 
 ## 13. Test plan
 
-Check names follow [D-0037](../decisions/D-0037-graphics-driver-names.md): `<machine>-gdi-scene`, `<machine>-gl-scene`, with the machine as the bench's name.
+Check names follow [D-0037](../decisions/D-0037-graphics-driver-names.md): `<machine>-gdi-scene`, `<machine>-gl-scene`, with the machine as the bench's name. `indigo2-desktop` and `indigo2-prom-desktop` already exist in `tools/bootcheck/checks` and run the Newport board, so the Express checks below need names that do not collide with them. None exists.
 
 **Host tests, no kits** (`tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p gr2 -p gr2-defs`):
 
@@ -351,12 +349,12 @@ Steps carry the graphics page's step 10. Each ends with a measurable proof.
 | # | Step | Needs | Proof |
 |---|---|---|---|
 | 0 | Bench: windy's IP22 path to a desktop on iris with a GR2 option | outside this page | `indigo2-desktop` on the all-punting `framebuf.dll` over a shadow miniport, if iris takes it |
-| 1 | `crates/gr2-defs` and `crates/gr2` skeleton: probe, image checker, loaders, bring-up, recording tests | G6; GR2-2 for revision 4 | the host tests above |
+| 1 | `crates/gr2-defs` and `crates/gr2` skeleton: probe, image checker, loaders, bring-up, recording tests. Built | G6; GR2-2 for revision 4 | the host tests above |
 | 2 | Blob hand-over (route A) in the ARC stage and disk preparation; the text head and `Head::reset` | GR2-1, GR2-2, owner question 1 | `indigo2-stop`-style banner hash at boot |
-| 3 | `gr2.sys` and the all-punting `gr2.dll`: mirror push as runs, palette | step 2 | `indigo2-desktop`, `indigo2-gdi-scene`; store count of the baseline |
+| 3 | `gr2.sys` and the all-punting `gr2.dll`: mirror push as runs, palette. The DLL is written, not run; `gr2.sys` is not | step 2 | `indigo2-desktop`, `indigo2-gdi-scene`; store count of the baseline |
 | 4 | D1 hardware: fills, glyph runs, rectangle copy, points, lines on the console set | step 3 | same hash; at most 6 stores per 64x64 fill, against the step 3 baseline's count for the same fills; per-part counts |
 | 5 | STOP over the desktop | step 4 | `indigo2-stop` idle and mid-repaint |
-| 6 | The CPU-rasteriser ICD through `gr2.dll`: `gr2gl.dll`, escapes, the format list | steps 3 and shared piece 7 | `indigo2-gl-scene`, hash equal to the host's |
+| 6 | The CPU-rasteriser ICD through `gr2.dll`: `gr2gl.dll`, escapes, the format list. `gr2gl.dll` is written, not run | steps 3 and shared piece 7 | `indigo2-gl-scene`, hash equal to the host's |
 | 7 | D2: full pair, Full state, X-token 2D, image draw or pixel DMA, hardware cursor | GR2-3, GR2-4, GR2-5 | same hash; the push's stores fall from runs to the image token's count; the pointer is in the board |
 | 8 | Stream, validator and replay with state, clear and finish tokens only | GR2-6, GR2-8, shared pieces 2 and 3 | the stream round trip; a cleared window reads back |
 | 9 | Hardware primitives: lines and triangles with Z, flat and shaded, one context, one clip rectangle | GR2-6, shared piece 1 | exact-coverage primitives hash equal to Microsoft's software GL if iris's model follows GL's coverage rules, else recorded as a model result; stream records per frame |

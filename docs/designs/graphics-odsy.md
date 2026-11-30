@@ -1,6 +1,10 @@
 # VPro (Odyssey) graphics under NT 4.0: miniport, display driver and OpenGL driver
 
-Status: design. Nothing here is built or run. It details step 12 of [graphics section 8](graphics.md#8-order-of-work-and-proofs) for VPro
+Status: design. Built so far is step 1 of section 10: the `odsy` chip crate over `odsy-defs` (widget probe, the FIFO writer, the quad
+fill and PIO cell words, and a `gdi-core` head), tested on the host only ([crates/odsy](../../crates/odsy/README.md)). `odsy.sys`,
+`odsy.dll` and `odsygl.dll` do not exist, and no guest has run with a VPro board fitted: `octane2-desktop` and `fuel-prom-desktop` run
+on QEMU's VGA card ([graphics notebook](../notebooks/graphics.md#2026-11-29-which-emulator-boots-nt-40-with-each-heads-board-present)).
+It details step 12 of [graphics section 8](graphics.md#8-order-of-work-and-proofs) for VPro
 (the V6, V8, V10 and V12 boards of the Octane2, Fuel, Tezro and Onyx 350) and answers the part of
 [big-iron-graphics section 5](big-iron-graphics.md#5-vpro-odyssey) that was left at "command FIFO and PIO rectangles". The shape follows
 [D-0033](../decisions/D-0033-own-display-dll-per-head.md) to [D-0037](../decisions/D-0037-graphics-driver-names.md). The target is real
@@ -11,7 +15,7 @@ rasteriser is only the fallback inside the ICD.
 
 | Image | Name | Role | Built on |
 |---|---|---|---|
-| Miniport | `odsy.sys` | finds the board, brings it up or inherits the PROM's state, sets modes from video format files, owns the command FIFO writer, the context switch, DMA, interrupts and the takeback | a chip crate `odsy` (new) over `odsy-defs` |
+| Miniport | `odsy.sys` | finds the board, brings it up or inherits the PROM's state, sets modes from video format files, owns the command FIFO writer, the context switch, DMA, interrupts and the takeback | the chip crate `odsy` over `odsy-defs` |
 | Display DLL | `odsy.dll` | GDI hooks over a cached mirror: board fills and copies, image push by PIO then DMA | `gdi-core` (reused), `odsy::gdi` in the chip crate |
 | OpenGL ICD | `odsygl.dll` | the whole OpenGL 1.1 API and state, then the board's own geometry and raster by command words | `gl-core` (reused for state and API), a hardware-geometry back end (new) |
 
@@ -40,12 +44,11 @@ None blocks the first steps, which only need what OpenBSD's text console already
 
 ## 2. Rules and sources
 
-Ratings are the six of the other designs: **established** (a published document says so), **observed** (a shipped binary, capture or run
-shows it), **software expectation** (a public driver or shipped SGI software relies on it), **inferred**, **approximation**, **unknown**. The
-odsy repository grades what a shipped binary does as "established"; here that is **observed** unless a published document is cited, and what
+Ratings are the six defined in [big-iron-graphics section 2](big-iron-graphics.md#2-rules-and-sources): established, observed, software
+expectation, inferred, approximation, unknown. The odsy repository grades what a shipped binary does as "established"; here that is **observed** unless a published document is cited, and what
 the hardware must do for that binary to work is a **software expectation**. Nothing here is a hardware measurement and no run is on silicon.
 
-Sources follow ruling 24 ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)). Read for this page:
+Sources follow [D-0016](../decisions/D-0016-driver-sources-ruling-24.md). Read for this page:
 
 | Tag | Repository and commit | Read |
 |---|---|---|
@@ -64,7 +67,7 @@ Not opened: `refs/irix-source`, any odsy or cobalt submodule or binary, leaked W
 (the FIFO depth and water marks, the abort register fields, the crash path in `interrupts-fifo-reset.md`) rest in part on the odsy authors'
 reading of IRIX 6.5.7 library and kernel source, and quote that source's identifiers.
 This page restates the facts in its own words and names registers by role (the abort register, the flow-control clear). The only
-identifier it keeps is `odsyLowLevelReset`, a symbol of the shipped binaries, to locate the reset. D-0038 lets implementers read the RE
+identifier it keeps is `odsyLowLevelReset`, a symbol of the shipped binaries, to locate the reset. Launcher's D-0038 lets implementers read the RE
 repositories, so the exposure is the repositories', not new.
 
 ## 3. What the board offers a driver
@@ -122,7 +125,7 @@ textport state. It is observed as a sequence on the IP35 kernel, both PROMs and 
 - Every IRIX wait is unbounded. Ours are bounded (a timeout per wait, a total budget for the sequence) and report which step failed.
 
 The microcode is SGI's: the array (27,196 bytes) and the file `buzz_xform.bin` come from the user's IRIX media by the disk preparation step,
-named by a registry value, never shipped or committed (ruling 21, [D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)).
+named by a registry value, never shipped or committed ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)).
 The miniport holds the array in non-paged memory for the life of the driver, because the STOP takeback needs it with no file system.
 
 **Which program the ICD needs is open (V7).** On shipped systems the array always loads first and `gfxinit` then downloads the file. The
@@ -184,7 +187,7 @@ NT operation the miniport must call; whether the host chip needs it on IP30 and 
 ### 4.6 Modes and the video format files
 
 [D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md) puts SGI's format files on the user's media. For VPro the
-chain is now fully read in our repositories (answering graphics request G5 for this board):
+chain is fully read in our repositories (answering graphics request G5 for this board):
 
 - The 71 `ODSY/vof/*.vfo` files (the 6.5.30m install) are the XDR container of kudzu `video-format-files.md`: magic `sdb `, big-endian words, a
   symbol directory looked up by name. A reader is about thirty lines and knows no board. Observed (established by kudzu: 486 of 487 files
@@ -410,7 +413,6 @@ open, the generation counter) and hands it to the DLL and the ICD's kernel half 
 specifies. With no padding, its use is diagnosis: the STOP check logs whether a burst was open and the post-takeback status is read. On a
 timeout of the takeback itself, the HAL falls back to the serial console it never stopped.
 
-A light path (abort pulse, FIFO set-up, no link reset or re-timing) would be faster. Nothing shipped tries it; it is not designed here.
 
 ## 8. Required facts, status and requests to graphics-arch
 
@@ -484,7 +486,8 @@ settle; if so, a proposal naming each register and its side effects goes to the 
 ## 9. Test plan
 
 Check names follow [D-0037](../decisions/D-0037-graphics-driver-names.md): `<machine>-gdi-scene` and `<machine>-gl-scene`. The two others are
-proposed names, following the `origin300-stop7b` and parent-page conventions; D-0037 names no STOP check.
+proposed names, following the `origin300-stop7b` and parent-page conventions; D-0037 names no STOP check. None of them exists yet: the
+`octane2` and `fuel` checks in `tools/bootcheck/checks` are desktop checks without the board.
 
 | Check | Runs | Proof |
 |---|---|---|
@@ -497,9 +500,8 @@ proposed names, following the `origin300-stop7b` and parent-page conventions; D-
 | `octane2-stop-over-desktop` (proposed) | same with the driver loaded | a STOP over the logged-in desktop, idle and during a forced `gdiscene` burst: the crop hash equals the boot-time STOP's. On QEMU, which executes each store synchronously, a cut command cannot be produced, so the mid-burst case is a host test of the shared block and takeback, not a boot proof |
 
 The bench (QEMU's `sgi-odyssey`, iris's engine crate on its fork) is a bench: a pass shows the stream and the model agree, never that a board
-accepts it ([graphics section 7](graphics.md#7-shared-knowledge-with-the-iris-and-qemu-engines)). The model's command self-test is a recognised
-sequence, its context switch port, save record layout and fence layout are its own approximations (QEMU `odyssey.rst`), so a failing probe,
-switch or fence on the bench first asks whether the model or the driver is wrong, and the model's page cites what it took from where. Register
+accepts it ([graphics section 7](graphics.md#7-shared-knowledge-with-the-iris-and-qemu-engines)). The model's approximations (section 12) mean a failing probe,
+switch or fence on the bench first asks whether the model or the driver is wrong; QEMU's `odyssey.rst` cites what it took from where. Register
 definitions come from `odsy-defs` (odsy `generated/rust`) at a pinned commit by the build, per [D-0035](../decisions/D-0035-register-definitions-are-generated.md),
 never from the model. The shared engine crates (`sgi-vpro` on the iris fork, `sgi-gpu-core`) stay out of the drivers: they are the replay target
 of the host test that feeds a recorded ring into the engine and hashes the frame.
@@ -510,7 +512,7 @@ Each step builds only what the one before proved. Bench: QEMU octane2 then fuel.
 
 | # | Step | Proof |
 |---|---|---|
-| 1 | The `odsy` chip crate: widget probe, the FIFO writer with its lane rule, the words of a quad fill and a PIO cell, over `odsy-defs`; host tests | `-p odsy`; the word streams match odsy's sequences word for word |
+| 1 | The `odsy` chip crate: widget probe, the FIFO writer with its lane rule, the words of a quad fill and a PIO cell, over `odsy-defs`; host tests. Built; its expected streams are written from OpenBSD's driver source, not from odsy's pages | `-p odsy`; the word streams match odsy's sequences word for word |
 | 2 | `odsy.sys` inherits the PROM's state; mode is the PROM's; `odsy.dll` with every call punting to the PIO cell push | `octane2-gdi-scene`: no `framebuf.dll` reference exists on a VPro board, so the reference is the same scene with every call punting |
 | 3 | Hardware fills and copies; state generation | same hash; FIFO words per scene below the punt baseline, per hook |
 | 4 | Takeback: the shared bring-up module, `HwResetHw`, the HAL head's cold path | `octane2-stop7b-vpro`, then `octane2-stop-over-desktop`; settles V11 on the bench |
@@ -523,7 +525,7 @@ Each step builds only what the one before proved. Bench: QEMU octane2 then fuel.
 | 11 | The IP35 hosts: Fuel, Tezro, Onyx 350 with the HAL's flags and interrupts (V3, V12) | `fuel-gdi-scene`, `fuel-gl-scene` |
 | 12 | Swap by flip, 8-bit mode, the remaining pixel formats, display lists and evaluators in `gl-core` | per feature |
 
-CPU rasteriser speed is a separate item: `gl-core`'s rasteriser is the fallback only here, and the parent plan covers its optimisation.
+CPU rasteriser speed is a separate item: `gl-core`'s rasteriser is the fallback only here ([graphics-shared section 14](graphics-shared.md#14-optimising-the-cpu-rasteriser)).
 
 ## 11. What is shared, and what VPro wants
 
@@ -537,23 +539,7 @@ Reused as they stand today:
 | `mmio::Block`, `nt-mem`, `check-videoport.py` | register access, mapped memory, the image checks (with `--allow-sd` and floating-point allowances as needed) |
 | `hal-display` `Head` | the boot-mode text on the HAL side |
 
-New, and wanted by other families (the second column says who):
-
-| Piece | Why VPro needs it | Other users |
-|---|---|---|
-| Hardware-geometry back-end trait in `gl-core` at begin, attribute, end and state-dirty level, with the CPU path as one implementation | the board transforms and rasterises; per-triangle `draw_tri` is below the work | Express (HQ2 tokens), IMPACT (FIFO), InfiniteReality (tokens) |
-| GL state recorded for features `gl-core` answers `GL_INVALID_OPERATION` today (display lists, evaluators, stencil, fog, clip planes, polygon modes, bitmaps, `glDrawPixels`) | hardware has most of these; state belongs in the core, encoding in the head | all hardware heads |
-| A head-supplied pixel format table and an `OPENGL_CMD` router in `gdi-core` (`glesc`) in place of its one format and two sub-escapes | the formats and sub-escapes of section 6 | every head after Newport and the O2 |
-| A command ring module: non-paged ring, mapped to user, closed-range submit, in-flight record, a head hook for framing and for how a cut command ends | VPro's word stream | IMPACT, InfiniteReality (which pads cut commands: its hook differs), Express |
-| The shared block and its private IOCTL at `DrvEnablePDEV` | STOP state, state generation | every head ([graphics 6](graphics.md#6-hand-off-and-stop-screens) already requires it) |
-| `WNDOBJ` clip delivery in `gdi-core` (clip rectangles, window id, origin) | the clip push and the swap | every ICD head ([graphics 5.4](graphics.md#54-gl-windows-and-the-mirror)) |
-| An SDB container reader (thirty lines, no board knowledge) and the disk preparation step that extracts `usr/gfx/ucode/<board>` from the user's media | the `.vfo` files | O2 (`CRM/vof`), IMPACT (`MGRAS/vof`), InfiniteReality (`KONA/dg4`), D-0034 |
-| A bounded-wait helper and a "reset sequence with delays as data" type, host-testable | bring-up, takeback | HAL heads, every cold start |
-| A board-memory tile extent allocator with object lifetimes | window and texture buffers | IMPACT, InfiniteReality, as far as their memory is the board's |
-| The bring-up module shared by the HAL head, the miniport start and `HwResetHw` | one sequence, three callers | the same shape on IMPACT and InfiniteReality |
-| Descriptor-DMA support in `nt-mem`: lock, map, page list, cache operation | image push and read-back | IMPACT (page-list DMA), InfiniteReality (map RAM) |
-
-Names of the new modules go to the owner (naming rule); none is chosen here.
+The new shared pieces VPro asked for here are designed in [graphics-shared](graphics-shared.md) (sections 5 to 8, 10, 12 and 15), which names the crates. The old table with VPro's reasons is `git show 9299e33b:docs/designs/graphics-odsy.md`.
 
 ## 12. Unknowns that remain, in one place
 

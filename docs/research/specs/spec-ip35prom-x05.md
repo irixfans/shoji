@@ -34,7 +34,7 @@ no memory, no device. Established for all 20.
 | 0x03e48 | 23 | Debug |
 | 0x03e50 | 24 | DEPC |
 
-**Rebuild.** [pk_x05.rs](../../../ip35/prom/src/pk_x05.rs) writes all 20 from one macro. They stay assembly because Rust cannot write coprocessor 0;
+**Rebuild.** [pk_x05.rs](../../../ip35/prom/src/pk_x05.rs) wrote all 20 from one macro; the routines for registers 8 to 24 (`0x3dd0` to `0x3e50`) now live in the CPU subsystem module [cpu.rs](../../../ip35/prom/src/cpu.rs), under the names `ip35/prom/subsystems.tsv` gives them, and `pk_x05.rs` keeps registers 5 to 7. They stay assembly because Rust cannot write coprocessor 0;
 the macro takes the register number and emits `jr $ra` then `dmtc0 $a1, $N`, which assembles to SGI's bytes and retires SGI's two instructions. The
 first draft used `mtc0` (32-bit) and the harness showed the difference at once: SGI's routines write the whole doubleword (bit 32 and above reach the
 register).

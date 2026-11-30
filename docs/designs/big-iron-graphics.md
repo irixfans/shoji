@@ -6,9 +6,8 @@ ratings, for the HAL boot-display backends and the display drivers. The driver d
 are in [graphics](graphics.md), which supersedes this page's earlier driver shape (a VideoPort miniport under stock
 `framebuf.dll`).
 
-The reverse-engineering requests of section 10 were answered on 2026-11-25 and are folded in below, replacing the claims they
-corrected. All four sets of answers are reviewed (section 2 lists the revisions). The owner also added one requirement, STOP
-screens on every head after logon (section 3.4).
+The reverse-engineering requests of section 10 were answered on 2026-11-25 and are folded in below. All four sets of answers are
+reviewed (section 2 lists the revisions). The owner's requirement of STOP screens on every head after logon is section 3.4.
 
 ## 1. Answer first
 
@@ -18,7 +17,7 @@ screens on every head after logon (section 3.4).
 | Host-addressable frame buffer | no | no | no |
 | Who brings the board up | the PROM when the console is graphics. With `console=d` the shipped Origin PROM returns before it touches any board (observed), so a serial console leaves the board at power-on state; the Octane PROM leaves it initialised but blank (software expectation) | both PROMs, when the console is graphics (observed: the IP35 PROM carries the same driver); with a serial console the board is reset and not started (inferred) | the PROM's text console; the host loads all four firmware files for the desktop |
 | Microcode we must load | none: the PROM loads none and draws text without any | none when a PROM started the board (it loads the built-in program, the same on both PROMs and the kernel) | none for text; the ARM firmware, slot table, distributor program and engine program for the desktop |
-| First test bench | QEMU Origin 2000 with an SI at IO3: the SI Viz Console is a shipped Origin 2000 option, so a real configuration | QEMU Octane2 (emulator-only NT) or Fuel (after the IP35 HAL) | QEMU Onyx2 (the authentic host) |
+| First test bench | QEMU Origin 2000 with an SI at IO3: the SI Viz Console is a shipped Origin 2000 option, so a real configuration | QEMU Octane2 (emulator-only NT) or Fuel | QEMU Onyx2 (the authentic host) |
 | Biggest RE gap | whether a plain-FIFO write needs host-interface microcode; execute completion | the board's side of DMA; the hardware contract behind any of it | what each bit of the pixel-setup words means (reproduce, not derive) |
 
 None of the three has a frame buffer the CPU can address: pixels reach the board through command streams or DMA. How the
@@ -26,9 +25,8 @@ display driver copes with that, and the order of work, are in [graphics](graphic
 
 ## 2. Rules and sources
 
-Ruling 24 of the replan decides what a driver may be written from. In order: our reverse-engineering repositories, then other
-operating systems' drivers (BSD-licensed code may be adapted with attribution), shipped binaries read for behaviour, vendor
-datasheets, and PROM behaviour. QEMU, iris and the graphics-arch emulator engines are test benches. Nothing below takes a
+[D-0016](../decisions/D-0016-driver-sources-ruling-24.md) sets what a driver may be written from: our reverse-engineering
+repositories first, PROM behaviour last. QEMU, iris and the graphics-arch emulator engines are test benches. Nothing below takes a
 register fact from them, and where this document names a QEMU device it is to say what can test the driver.
 
 Ratings are the six of QEMU's SGI manual pages, as in the other designs: **established** (a published specification states
@@ -45,14 +43,12 @@ a shipped binary does as "established"; here that is **observed**, and what the 
 | chips | `chips`, widget identity, crossbar, PROM console, XIO graphics DMA | `5be6baeb` | `ff94218e` (reviewed) |
 | OpenBSD | `openbsd/src` at `7011342f6a72`, the last commit before the `sgi` port was retired (`sys/arch/sgi/dev/impact.c` revision 1.12, `impactreg.h`, `impactvar.h`; `sys/arch/sgi/xbow/impact_xbow.c`, `odyssey.c`, `odysseyreg.h`) | as listed |
 
-gr4's `devices/re4/2d-transactions.md` cites a later community revision of the same driver, which I did not fetch. Paths inside a tag are relative to that repository.
+gr4's `devices/re4/2d-transactions.md` cites a later community revision of the same driver, which was not fetched. Paths inside a tag are relative to that repository.
 
-What I did not read: the restricted source tree, the Library, any leaked Windows source or the WRK. gr4 carries a
-vendor-source submodule; I did not open it. No wording or table is copied from a repository page. The 2026-11-25 answers were
-read from the four repositories' pages, not re-derived: I opened no binary, and where a page rests on a source tree rather than
-a shipped image (gr4's PROM hand-off and image-write pages) the fact is a **software expectation**, not **observed**. The
-[boot display design](hal-boot-display.md) (the backend trait) landed after this one was written; section 3.3 now maps onto
-the trait's names. I ran no guest and no emulator for this document.
+Not read: the restricted source tree, the Library, any leaked Windows source or the WRK. gr4 carries a vendor-source submodule,
+not opened. No wording or table is copied from a repository page. The 2026-11-25 answers were read from the four repositories'
+pages: no binary was opened, and where a page rests on a source tree rather than a shipped image (gr4's PROM hand-off and
+image-write pages) the fact is a **software expectation**, not **observed**. No guest or emulator ran for this document.
 
 ## 3. What every family needs
 
@@ -86,14 +82,13 @@ The shipped MIPS HALs export four display calls: `HalDisplayString`, `HalQueryDi
 `HalSetDisplayParameters` and `HalAcquireDisplayOwnership` (observed, [hal-boot-display-shipped-hals](../research/hal-boot-display-shipped-hals.md)).
 The shared layer that landed in `crates/hal-display` ([hal-boot-display](hal-boot-display.md)) splits the work: a `Console` owns
 cells, cursor, scrolling and colours, and a small `Head` trait (`size`, `reset`, `fill`, `glyph`, `copy_up`) is what each board
-writes. A backend therefore supplies the following, and the right-hand column says where each lands on the trait. The three
-families differ in the items marked.
+writes. A backend therefore supplies the following, and the right-hand column says where each lands on the trait.
 
 | # | Need | Where it lands |
 |---|---|---|
 | 1 | **Find the board** from the ARC display node. No probing of its own. | the stage's node with a new identifier and data block in the chip crate; the HAL matches the identifier |
 | 2 | **Map the window** through the HAL's wired entry, before any driver loads. | the head is built over an `mmio::Io` at the widget's address |
-| 3 | **Check, then draw, never initialise from cold.** One bounded read of the firmware's state, bounded in time, so a machine whose board is down still boots to the serial console. OpenBSD attaches only when the firmware reports the board alive (software expectation, `impact_xbow.c`, `odyssey.c`). Whether a PROM started the board depends on the console: both VPro PROMs and the IO6 PROM's graphics install start it for a graphics console; with `console=d` the shipped IO6 PROM returns before touching any board (observed, section 4.4), and the VPro PROMs only reset it (inferred, section 5.5). The backend then gives up and the machine stays on serial. A cold bring-up is a separate, larger piece: written out for VPro (section 5.5), outlined for IMPACT by source reading (section 4.4), not documented for InfiniteReality. | `reset` does the read and returns `Fault` if the board is down |
+| 3 | **Check, then draw, never initialise from cold.** One bounded read of the firmware's state, bounded in time, so a machine whose board is down still boots to the serial console. OpenBSD attaches only when the firmware reports the board alive (software expectation, `impact_xbow.c`, `odyssey.c`). Whether a PROM started the board depends on the console (sections 4.4, 5.5, 6.3): with a serial console it did not, and the backend gives up so the machine stays on serial. A cold bring-up is a separate, larger piece: written out for VPro (section 5.5), outlined for IMPACT by source reading (section 4.4), not documented for InfiniteReality. | `reset` does the read and returns `Fault` if the board is down |
 | 4 | **Text** as filled rectangles and glyph rows into the current pixel format. Scrolling repaints from the cell store: OpenBSD does so because framebuffer-to-framebuffer copies are not reliable on IMPACT (software expectation, `impact.c` header comment). | `fill`, `glyph`; `copy_up` returns `Ok(false)` |
 | 5 | **No mode switch.** None of the boards has a text mode; the boot display is the pixel mode the firmware left. Before a video driver runs, ownership reduces to the two text colours. After one has run, the board's state is the driver's and the backend must change its drawing path (section 3.4). | `reset` loads the colours; the post-driver switch is one added default method (section 3.4) |
 | 6 | **Callable at any IRQL**, in a bug check, with interrupts off: polled FIFO waits, no allocation, no pageable code, one spin lock for SMP. | polled waits inside the head; the HAL's one lock |
@@ -110,27 +105,28 @@ a bug check after the desktop driver loads would draw into a board whose state t
 
 **Mechanism.** `videoprt.sys` registers the miniport's `HwResetHw` through `HalAcquireDisplayOwnership`, and the HAL stores
 it ([hal-boot-display](hal-boot-display.md#handing-the-display-over)). On a bug check the kernel calls `HalDisplayString`, and
-the HAL calls that routine, then reclaims the console. The backend must also learn that a driver ran. The proposal is one new
-default method on `Head`, called by the HAL after a reset callback and before `reclaim`; Newport, RAD4 and `Linear` keep the
-no-op, and the name is open. The backend then draws in a **post-driver mode** that uses the same token or pixel-write path the
+the HAL calls that routine, then reclaims the console. The backend must also learn that a driver ran: `Head::driver_ran`, a
+default method for the HAL to call after a reset callback (`crates/hal-display/src/head.rs`), is that hook. Newport, RAD4 and
+`Linear` keep the no-op, and no head overrides it yet. The backend then draws in a **post-driver mode** that uses the same token or pixel-write path the
 desktop driver uses, in place of the PROM's text path:
 
 | Head | Before a driver runs | After the desktop driver ran | Why it must change |
 |---|---|---|---|
 | IMPACT | the six-write fill and the character-row stores, with window ID 0 switched to 24-bit RGB (section 4.4) | the programmed-I/O block write (fill-mode block type 3: pairs of staged and executing character stores, one 32-bit pixel per 64-bit FIFO write) or the burst write (type 5, two pixels per store), after the raster-engine set-up of section 4.2. While the miniport's push is still rectangle runs, the six-write fill after re-writing the visual state is the same path | the miniport's pushes leave transfer, mask and fill-mode state that the first path does not re-write (inferred); the set-up of section 4.2 writes all of it |
-| VPro | the PROM's state plus OpenBSD's rewrites (section 5.4) | the PIO rectangle write of section 5.2, one rectangle per character cell and no wider than 16 pixels | it starts with its own state words, so it does not depend on what the driver left, except that microcode is loaded and the FIFO is configured |
+| VPro | the PROM's state plus OpenBSD's rewrites (section 5.4) | the PIO rectangle write of section 5.2, one rectangle per character cell and no wider than 16 pixels | it starts with its own state words, so it does not depend on what the driver left, except that microcode is loaded and the FIFO is configured, which the miniport's reset routine restores ([graphics-odsy section 7](graphics-odsy.md#7-the-stop-screen-hand-back)) |
 | InfiniteReality | the textport's sub-commands (section 6.3) | the X server's image path: load-GC, pixel-setup, load-position, load-clip and pixel-write tokens (and the finish token the sequence ends with), one image write per cell | the textport does not survive the firmware load: its token is reached by the ARM's buffer-configuration handler afterwards (observed, kona `platforms/ir/non-irix-driver.md`), and restoring it would need an ARM restart |
 
-Rules that follow, all design and unproven:
+Rules that follow, all design, with no run on any of these three heads:
 
 - **Polled, bounded, single writer.** The bug check has stopped the other processors and masked interrupts; each wait is bounded
   (InfiniteReality: the fill-level poll of section 6.5; VPro: status bit 17; IMPACT: the FIFO-empty and busy words).
 - **A command half sent.** A bug check can land inside the desktop driver's own write. InfiniteReality tokens carry no length
-  field, so the HAL's first token would be swallowed as payload. Each miniport keeps a word recording how many payload words
-  it still owes the board, and its reset routine pads the open command with zeros before the HAL draws. VPro's class-1
+  field, so the HAL's first token would be swallowed as payload: its miniport keeps a word recording how many payload words
+  it still owes the board, and its reset routine pads the open command with zeros before the HAL draws. VPro does not pad: its
+  reset routine resets the whole board ([graphics-odsy section 7](graphics-odsy.md#7-the-stop-screen-hand-back)). VPro's class-1
   words carry an operand count and IMPACT's staged writes do nothing until the execute mark, so the hazard is mildest there.
   What a board does with padded or truncated commands is request 17.
-- **Whose words.** The InfiniteReality load-GC and pixel-setup words must match the visual the miniport set. kona now gives the
+- **Whose words.** The InfiniteReality load-GC and pixel-setup words must match the visual the miniport set. kona gives the
   13 load-GC words for the plain 8-bit and 24-bit visuals and the rule that builds them (`platforms/ir/x-state-words.md`, request
   18), so the miniport records its template at mode set and the HAL's backend reads it from the block the two share.
 - **Cost.** A STOP screen is a few thousand cells, so per-cell writes are acceptable; measure it with the STOP-over-desktop check ([graphics section 8](graphics.md#8-order-of-work-and-proofs)).
@@ -202,8 +198,8 @@ The console path is the fill and glyph sequences above. What the PROM leaves beh
 ### 4.5 Firmware and microcode
 
 OpenBSD loads no microcode, and neither PROM loads any (above), so text and rectangle fills need none: the PROM's own console
-draws without it. Whether a host image write needs the host-interface microcode is the open row of section 4.2. Our own
-position (replan decision 21 and section 5.1): we ship no SGI microcode. If a load turns out to be necessary, the driver reads
+draws without it. Whether a host image write needs the host-interface microcode is the open row of section 4.2. We ship no SGI
+microcode ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md), extending the replan's microcode ruling). If a load turns out to be necessary, the driver reads
 the file the user's disk-preparation step copied from the user's own IRIX media; it is not embedded and not published. The
 SI Viz Console's patch carries the host-interface microcode and a 1600 x 1024 two-raster-engine video format file, which is the
 only hint of a larger board.
@@ -212,17 +208,17 @@ only hint of a larger board.
 
 | Bench | What it gives | Rating |
 |---|---|---|
-| QEMU Origin 2000 (IP27), `-device sgi-mgras,slot=io3,product=si` | NT already boots here to the desktop (replan); the HAL needs only the widget mapping. The SI Viz Console is a shipped Origin 2000 option: the deskside and rackmount guides (007-3453-002, 007-3456-003) list it, in XIO slots 3 to 12 and at most one per system, supported from IRIX 6.4 patch 2379; the SGI 2100 guide lists it without a slot rule. That it is Solid IMPACT stays inferred, and no held manual maps XIO slot numbers to widget numbers, so `io3` and its widget are model choices | established (the option and its slot rule); inferred (that it is Solid IMPACT); approximation (the slot and widget) |
-| QEMU Octane (IP30), SI by default | the authentic host, but NT there is emulator-only and needs work area K | approximation (NT on IP30) |
-| iris | the project notes say iris carries an engine for this family; which machines take it and whether NT can boot there was not checked | unknown |
+| QEMU Origin 2000 (IP27), `-device sgi-mgras,slot=io3,product=si` | NT boots here to the desktop (`origin2000-desktop`, on a RAD4-KM with no MGRAS fitted); the HAL needs only the widget mapping. The SI Viz Console is a shipped Origin 2000 option: the deskside and rackmount guides (007-3453-002, 007-3456-003) list it, in XIO slots 3 to 12 and at most one per system, supported from IRIX 6.4 patch 2379; the SGI 2100 guide lists it without a slot rule. That it is Solid IMPACT stays inferred, and no held manual maps XIO slot numbers to widget numbers, so `io3` and its widget are model choices | established (the option and its slot rule); inferred (that it is Solid IMPACT); approximation (the slot and widget) |
+| QEMU Octane (IP30), SI by default | the authentic host; NT there is emulator-only and reaches the desktop (`octane-desktop`, with `-vga none` and QEMU's VGA card in Bridge slot 5), with no MGRAS fitted in any run | approximation (NT on IP30) |
+| iris | `--graphics solidimpact`, `highimpact` and `maximpact` on `octane_ip30` and `indigo2_ip28`; no iris NT check fits one | observed (`--help`) |
 | Real hardware | none proposed | none |
 
-The model-versus-driver rule of ruling 24 applies: when the driver written from OpenBSD and gr4 disagrees with the QEMU
+The model-versus-driver rule of D-0016 applies: when the driver written from OpenBSD and gr4 disagrees with the QEMU
 device, the device is checked against those sources.
 
 ### 4.7 RE gaps
 
-Requests 1 to 5 in section 10 are answered. What remains open: the board's side of the DMA (the entry-size selector and the
+Still open: the board's side of the DMA (the entry-size selector and the
 meaning of the mode-word bits are inferred or unknown), execute completion for a plain FIFO write, whether the host-image control
 commands need microcode, the meaning of format 4, and what a serial console on an Origin leaves other than power-on state.
 
@@ -274,7 +270,7 @@ the gamma ramp and the scan-out depth is unknown, and nothing then depends on it
 
 | Fact | Rating | Source |
 |---|---|---|
-| Both boot PROMs carry the same VPro driver as the kernel: the IP30 PROM, and the IP35 PROM's inflated base-I/O image (the earlier reading that the IP35 PROM only names the board was wrong; it rested on a string search of the compressed image). Both hold the kernel's 27196-byte microcode array byte for byte | observed | odsy `software/firmware/prom-board-handoff.md`, `firmware-images.md` |
+| Both boot PROMs carry the same VPro driver as the kernel: the IP30 PROM, and the IP35 PROM's inflated base-I/O image. Both hold the kernel's 27196-byte microcode array byte for byte | observed | odsy `software/firmware/prom-board-handoff.md`, `firmware-images.md` |
 | A PROM does two separate things: a hardware scan resets every VPro board it finds and nothing more, and installing the graphics console then runs the full start-up (command-FIFO set-up, microcode load, timing and scan-out size, cursor tables, a stored command stream). The IP35 PROM prints "Installing Graphics Console..." after its board diagnostics in three published transcripts | observed | odsy `software/firmware/prom-board-handoff.md` |
 | With a serial console (`console=d` on IP30) the scan still runs but the console install does not, so the board is reset and quiet: no microcode, no timing, no scan-out size. The link from the variable to the install method was not traced to the end, and the IP35 case was not examined | inferred | odsy `software/firmware/prom-board-handoff.md` |
 | The kernel sends one built-in program to the sequencer at start-up (2048 instructions of 12 bytes, 27196 bytes in the array, identical on IP30 and IP35 across 6.5.22, 6.5.30 and two patches) and checks a board identity word first | observed | odsy `software/ucode/buzz_ucode.md`; `software/firmware/firmware-images.md` |
@@ -288,21 +284,21 @@ with a serial console needs the whole bring-up from the board's power-on state: 
 a reset (with host-chip calls on IP35 whose effects belong to the Bedrock and XBridge and are unknown here), a drain wait, command-FIFO
 set-up with the microcode load, timing and scan-out, the stored command stream and the text state, with every delay written out. The two resets
 differ (last row above), so copy one sequence whole, the kernel's or a PROM's, and do not mix them. That serial-console driver carries the 24 KB
-array or the file, which is why it is a later and larger piece than the PROM-started case. The array is SGI's, so ruling 21 applies: the
-disk-preparation step copies it from the user's media.
+array or the file, which is why it is a later and larger piece than the PROM-started case. The array is SGI's, so the disk-preparation
+step copies it from the user's media ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)).
 
 ### 5.6 What can test it
 
 | Bench | Notes | Rating |
 |---|---|---|
-| QEMU Octane2, V12 at `widget-11` only | NT on IP30 is emulator-only and work area K is not started | approximation |
-| QEMU Fuel, V12 at XBridge widget 13 by default; Tezro and Onyx 350 at `widget-12` | IP35 HAL work first ([ip35 design](ip35-nt-platform.md)). The numbers agree with published captures (section 3.2), so the placement is no longer only a model choice | approximation |
-| iris | the project notes say iris carries an engine for this family; which machines take it and whether NT can boot there was not checked | unknown |
+| QEMU Octane2, V12 at `widget-11` only | NT on IP30 is emulator-only. `octane2-desktop` runs with `-vga none` and QEMU's VGA card, the V12 not fitted | approximation |
+| QEMU Fuel, V12 at XBridge widget 13 by default; Tezro and Onyx 350 at `widget-12` | `fuel-prom-desktop` passes on the VGA card with the V12 out: a fitted V12 moves the PROM console off the serial line ([ip35 notebook](../notebooks/ip35.md)). The numbers agree with published captures (section 3.2), so the placement is no longer only a model choice | approximation |
+| iris | `--graphics v6` to `v12` on `octane_ip30`, `fuel_ip34` and `tezro_ip53`; no iris NT check fits one | observed (`--help`) |
 | Real hardware | the owner's Octane2 takes VPro; a read on it needs an agreed plan that names each register and its side effects, and none is proposed here | none |
 
 ### 5.7 RE gaps
 
-Requests 6 to 10 are answered. What remains open: the board's side of the DMA kick, entry and tag; what the unnamed pair of set-up
+Still open: the board's side of the DMA kick, entry and tag; what the unnamed pair of set-up
 words and the count fields do; whether a wider-than-16-pixel quad works; whether a DMA write without a drawable binding lands on
 screen; the interrupt routing on the host chips (the driver picks vector and target at attach, so it is not a property of the slot);
 and the reset fields no software settles, where the rule is to write what the shipped code writes.
@@ -332,7 +328,7 @@ Every register fact below rests on shipped IRIX binaries and published papers, s
 | The map RAM is 32-bit entries, one per page of the pipe's DMA space: a 28-bit frame number in 4 KiB units, an invalid bit, a 2-bit page-size code and an odd-parity bit. The 6.5-base driver's codes 0 to 3 are 4 KiB, 16 KiB, 64 KiB and 1 MiB, but the 6.5.30m driver writes `0x20000000 \| ((physical >> 14) << 2)` for every 16 KiB piece, so code 1 is the only code a valid entry carries there, and a driver written against it uses code 1 and 16 KiB pages only. The driver never sets the parity bit and leaves the parity enable set; whether the chip generates, checks or ignores parity is unknown, so copy the attach writes. Reset contents are unknown: the driver writes every entry before use | observed (the driver); software expectation (the codes) | kona `platforms/ir/non-irix-driver.md` section 5 |
 | Address form from IP27's Hub: the physical address, unchanged, with the node number inside it (39:32 in M mode, 39:31 in N mode); the 28-bit frame field holds 40 bits of address exactly. Which widget receives the pipe's memory requests is named by a field of the widget's own control register, not by the address. On IP35 the node number starts at bit 33 | inferred (that nothing translates it); observed (the driver's arithmetic) | kona `platforms/ir/non-irix-driver.md` section 5; chips `platforms/ip35/xio-graphics-dma.md` |
 | The X server writes an image with these tokens in order: load-GC (`0x129`, 13 words) and pixel-setup (`0x136`, 7 words); load-position (`0x12a`, 4 words); load-clip (`0x12b`, 5 words, a count of 1 then one rectangle); pixel-write (`0x139`: two header words, the x and y halfwords of the destination box (inferred), then the pixels with no count); pixel-finish (`0x13a`, one word). Pixels are an X ZPixmap, rows padded to words, 8-bit pixels four to a word with the first in the high byte (inferred) | observed | kona `platforms/ir/non-irix-driver.md` section 3; `software/xsgi/kona-ddx.md`; `devices/ge/GE.h` |
-| The image threshold for a driver DMA request instead of FIFO tokens is 0x8000 bytes in the `kona.so` module and 0x9000 in the other three host modules, not 4096; it is skipped, and DMA never used, for one class of pixel format. An earlier figure of 4096 is in neither build | observed | kona `platforms/ir/non-irix-driver.md` section 3 |
+| The image threshold for a driver DMA request instead of FIFO tokens is 0x8000 bytes in the `kona.so` module and 0x9000 in the other three host modules, not 4096; it is skipped, and DMA never used, for one class of pixel format. | observed | kona `platforms/ir/non-irix-driver.md` section 3 |
 | The depth changes the contents of the load-GC and pixel-setup words, not the token sequence. What each bit of those 20 words means is not decoded: a driver can reproduce the words IRIX sends for a visual, not derive them | unknown | kona `platforms/ir/non-irix-driver.md` section 3 |
 | The X drawing tokens are routed in hardware and run on the geometry engines, so they need the engine microcode (`ge11.u`) and the slot table and distributor program (`geif.u`, `ged1b.u`) | observed | kona `platforms/ir/architecture.md` section 6; `platforms/ir/non-irix-driver.md` section 1 |
 
@@ -370,11 +366,11 @@ Two stages, because the textport is not a desktop. The driver design is in [grap
 1. **Text only, no microcode.** `HalDisplayString` and the bug-check screen use the textport: colour entries, glyphs, boxes. The
    board stays as the PROM left it. This is the boot-display backend and the first milestone for the family.
 2. **Desktop: shadow plus the X server's pixel tokens**, with DMA above 0x8000 or 0x9000 bytes by module. The host loads **all four
-   firmware files** (the ARM firmware, the slot table, the distributor program and the engine program), the way the IRIX loader does:
+   firmware files** (the ARM firmware, the slot table, the distributor program and the engine program, in that order), the way the IRIX loader does:
    the kernel's download is a stub that returns 0, and the loader is a user program (observed, kona `platforms/ir/non-irix-driver.md` section 1).
    The sequence is the loader's, copied in order: reset pulse in the host-interface reset, host access on, each file's sections stored by ARM
    address then by auto-incrementing data stores (the files are big-endian ARM images, so a little-endian host swaps each word; what the widget's
-   byte-order control does to this path is unknown), the 56-word section directory last, the ARM unstalled, then the kernel's start request. It
+   byte-order control does to this path is unknown), the 56-word section directory last (the ARM finds the engine programs in it by tag), the ARM unstalled, then the kernel's start request. It
    leaves the EEPROM alone. The ARM tolerates a missing engine program, but the engines do not work without all four for any host-driven
    drawing, so none can be skipped. The desktop also needs a flow-control layer or single-writer polling (section 6.1), the display tokens for
    colour map, gamma and window IDs, and the per-depth pixel packing. This is the largest driver in the set and comes last.
@@ -384,7 +380,7 @@ Two stages, because the textport is not a desktop. The driver design is in [grap
 
 A textport-only desktop (every dirty run as a box in an indexed palette) is possible without loading anything. It is an
 approximation of the driver, and slow by the same arithmetic as IMPACT's fills. The loading question that would have justified it is answered (an NT
-driver can do the load), so I do not recommend building it before the X path.
+driver can do the load), so it is not worth building before the X path.
 
 ### 6.5 Boot-display backend
 
@@ -398,26 +394,25 @@ X tokens instead (section 3.4).
 | Item | Rating | Source |
 |---|---|---|
 | Files the driver tools name under `usr/gfx/ucode/KONA` on the 6.5.30 media: the ARM firmware, two engine-side programs, the engine program and the EEPROM image | observed | kona `software/ucode/`; `references/irix-files.md` |
-| The host downloads all four files itself, in the order ARM firmware, slot table, distributor program, engine program, then writes the section directory; the ARM finds the engine programs in the directory by tag | observed | kona `platforms/ir/non-irix-driver.md` section 1 |
 | Text needs none of this | inferred | section 6.3 |
 
-Position, from replan decision 21 and section 5.1: the driver may load the files as IRIX does and ships none of them. The
-disk-preparation step copies them from the user's own IRIX media into the NT disk. The model accepts the load and does not run
-the code. This is already ruled; I raise nothing new, and flag it only because the InfiniteReality desktop, and VPro with a serial
-console, cannot start without SGI-copyrighted programs, where IMPACT and VPro behind a PROM-installed graphics console depend on
-firmware state.
+Position ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md), extending the replan's microcode
+ruling): the driver may load the files as IRIX does and ships none of them. The disk-preparation step copies them from the user's
+own IRIX media into the NT disk. The model accepts the load and does not run the code. The InfiniteReality desktop, and VPro with a
+serial console, cannot start without SGI-copyrighted programs; IMPACT and VPro behind a PROM-installed graphics console depend on
+firmware state instead.
 
 ### 6.7 What can test it
 
 | Bench | Notes | Rating |
 |---|---|---|
-| QEMU Onyx2 deskside (IR2) or rack (IR3, `io3`, second pipe `io7`) on the IP27 HAL | the authentic host; the IP27 HAL boots the Origin 2000 topologies, and the Onyx2 topologies are not in `tools/bootcheck` (unverified) | approximation (model) |
+| QEMU Onyx2 deskside (IR2) or rack (IR2E or IR3, `io3`, second pipe `io7`) on the IP27 HAL | the authentic host; no check boots any Onyx2 topology, with or without a pipe, and the HAL has no pipe window yet (graphics notebook, 2026-11-29) | approximation (model) |
 | QEMU Onyx 3000 G-brick topologies | IP35 hosts; not an NT target in the replan | out of scope |
-| iris | the project notes say iris carries an engine for this family; which machines take it and whether NT can boot there was not checked | unknown |
+| iris | `--machine onyx2_ip27 --graphics ir2`, `ir2:2rm`, `ir2e` or `ir2e:2rm`; no iris NT check fits one | observed (`--help`) |
 
 ### 6.8 RE gaps
 
-Requests 11 to 15 are answered. What remains open: what each bit of the 20 load-GC and pixel-setup words means; what holds the ARM between the
+Still open: what each bit of the 20 load-GC and pixel-setup words means; what holds the ARM between the
 reset pulse and the unstall; where the textport's engine handlers come from; the map RAM's parity rule and what the chip does with the page-size code;
 the PROM's per-character command order; and byte order on a little-endian host.
 
@@ -428,26 +423,23 @@ the PROM's per-character command order; and byte order on a little-endian host.
   the board; a serial console leaves IMPACT at power-on state and VPro reset and quiet, and is a later, larger piece. This keeps
   microcode out of every first milestone.
 - **Microcode.** One rule for all three: never embedded, never published, copied by the disk-preparation step from the user's
-  media into the NT disk, named by a registry value. It does not need a new decision; ruling 21 and section 5.1 cover it.
+  media into the NT disk, named by a registry value ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md)).
 - **Wired pages.** Each XIO graphics board costs one half of a 16 MiB wired pair on IP27. The IP27 design must state the
   count per configuration (replan 3.2); an Onyx2 with two pipes adds one page more.
-- **DMA addresses.** All three boards present the host's physical address unchanged, so the Hub, crossbar and XBridge translate
-  nothing and none of the Bridge family's mapped, direct or 64-bit forms is involved (chips `ff94218e`). What differs is the board's own table: the
+- **DMA addresses.** All three boards present the host's physical address unchanged (section 3.2). What differs is the board's own table: the
   InfiniteReality map RAM (16 KiB pages, code 1), VPro's 128-byte descriptors, IMPACT's translation table (64-bit entries on IP27,
   32-bit on IP30). The HAL's DMA code so far serves the Bridge and the IOC3, and has no call that hands a graphics widget a
-  physical address with the node number in it (bit 33 up on IP35, bit 32 or 31 on IP27 by mode). Every DMA push waits on that; text does not.
-- **After the desktop driver.** Every head's bug-check text changes drawing path once a video driver has run (section 3.4); none can
-  rely on its PROM text path afterwards.
+  physical address with the node number in it (bit 33 up on IP35, bit 32 or 31 on IP27 by mode). The private HAL interface defines one (`widget_dma_address` in `crates/hal-common/src/private.rs`) and no HAL implements it. Every DMA push waits on that; text does not.
 - **Polling.** All first versions poll. Interrupts stay masked, as the Newport miniport does.
 
 ## 8. What stays unverified
 
-Everything in sections 4 to 6 is a reading of other people's reading. I confirmed OpenBSD's constants against the source I
-fetched. I did not re-read any shipped binary, and I did not run NT on any of these boards. The 2026-11-25 answers were reviewed by
-the graphics-architecture session, not by me, and I read them as pages. The STOP-over-desktop mechanism of section 3.4 is a design
-with no run behind it, and its InfiniteReality half rests on inferences about the pixel-write token's two header words and on
-word blocks nobody has decoded. The topology claims for QEMU come
-from `docs/NOW.md` in the Launcher repository and are model facts, not hardware facts.
+Everything in sections 4 to 6 is a reading of other people's reading. OpenBSD's constants were checked against the source fetched.
+No shipped binary was re-read, and NT has not run on any of these boards (no check fits one; graphics notebook, 2026-11-29). The
+2026-11-25 answers were reviewed by the graphics-architecture session as pages. The STOP-over-desktop mechanism of section 3.4 is a
+design with no run behind it on these heads, and its InfiniteReality half rests on inferences about the pixel-write token's two
+header words and on word blocks nobody has decoded. The topology claims for QEMU come from `docs/NOW.md` in the Launcher
+repository and the notebook's `-device help` inspection and are model facts, not hardware facts.
 
 ## 9. Order and milestones
 
@@ -457,47 +449,39 @@ STOP-over-desktop check, with the desktop driver now our own display DLL.
 
 ## 10. RE requests
 
-For the graphics-arch session. All sixteen were answered on 2026-11-25 and reviewed; each answer is folded into the section it
-corrected, and the line under each request names the commit and what is still open. gr4 is the `origami-re` branch, so
-`5914884` is its tip at review. Two new requests follow the list.
+For the graphics-arch session. Requests 1 to 16 were answered on 2026-11-25 and reviewed, each folded into the section it
+corrected. The line under each names the commit, the page and what is still open. gr4 is the `origami-re` branch, so `5914884` is
+its tip at review. Requests 17 and 18 came later, from the STOP-over-desktop requirement (section 3.4).
 
-1. **IMPACT, DMA write.** The minimal sequence for a host-to-board image write on IP27 and IP30. **Answered**, gr4 `5914884`
-   (`software/kernel/hq4-image-write.md`): the sequence, the per-host entry width and address form, and polled completion
-   (section 4.2). Open: the entry-size selector (bit 22 of `0x040918`, inferred), the meaning of the mode-word bits 20 and 21.
-2. **IMPACT, inline write.** The register sequence for writing pixels through the FIFO without DMA. **Answered**, gr4 `5914884`:
-   rectangle runs, a programmed-I/O block write and a burst write, none using the geometry engine in the diagnostic. Open:
-   whether the scan-width and DMA-type control commands need host-interface microcode.
-3. **IMPACT, firmware state.** What the PROMs leave. **Answered**, gr4 `5914884` (`devices/mgras/prom-handoff.md`): section 4.4.
-   Open: whether the shipped Octane PROM 4.17 behaves as the source does for `console=d`.
-4. **IMPACT, pixel format.** The visual OpenBSD assumes. **Answered**, gr4 `5914884` (`devices/mgras/packed-colour.md`):
-   section 4.4. Open: what format 4 means for display.
-5. **IMPACT in an Origin 2000.** **Answered**, gr4 `5914884` (`devices/mgras/origin-xio-slot.md`): the SI Viz Console is a
-   shipped option (section 4.6). Open: that it is Solid IMPACT (inferred), and which widget it took.
-6. **VPro, IP30 handoff.** **Answered**, odsy `e4a086c7` (`software/firmware/prom-board-handoff.md`): section 5.4 and 5.5.
-   Open: the console-variable path to the install method.
-7. **VPro, bring-up without a PROM.** **Answered**, odsy `e4a086c7` (`software/kernel/bringup-without-prom.md`): section 5.5.
-   Open: whether the board accepts the file program at start-up, and the reset fields no software settles.
-8. **VPro, minimal pixel grammar.** **Answered**, odsy `e4a086c7` (`devices/buzz/rectangle-write.md`): section 5.2. Open: what the
-   unnamed pair and the count fields do.
-9. **VPro, DMA.** **Answered**, odsy `e4a086c7` (`devices/dma/README.md`): section 5.2. Open: the board's side.
-10. **VPro, widget placement.** **Answered**, odsy `e4a086c7` (`devices/board/widget-placement.md`): section 3.2. Open: interrupt
-    routing on the host chips.
-11. **InfiniteReality, loading from an NT driver.** **Answered**, kona `4e14bb94` (`platforms/ir/non-irix-driver.md`): the host loads
-    all four files; the kernel's download is a stub (sections 6.4, 6.6). Open: what holds the ARM between the reset pulse and the unstall.
-12. **InfiniteReality, textport behaviour.** **Answered**, kona `4e14bb94`: the cell sequence, the transparent glyph, colour range
-    and the PROM's bounded poll (sections 6.3, 6.5). Open: the PROM's per-character order, where the engine handlers come from.
-13. **InfiniteReality, X pixel grammar.** **Answered**, kona `4e14bb94`: the token sequence, the packing, the display tokens, and the
-    image threshold of 0x8000 (`kona.so`) or 0x9000 (the host modules), not 4096 (section 6.2). Open: the bits of the 20 setup words.
-14. **InfiniteReality, flow control.** **Answered**, kona `4e14bb94`: the credit layer is the Hub's, polling suffices for one writer,
-    plan on 1024 words (section 6.1). Open: the true FIFO size and what an overflow loses.
-15. **InfiniteReality, DMA.** **Answered**, kona `4e14bb94`: map RAM entry layout, the `0x9000` bits, the address form (section 6.2).
-    Open: reset contents and the parity rule.
-16. **IP35 XIO DMA** (all three). **Answered**, chips `ff94218e` (`platforms/ip35/xio-graphics-dma.md`): the physical address
-    unchanged, with the node number from bit 33; the widget names its target in its own register (section 7). Open: the node field's width,
-    and the widget-side address forms of IMPACT and VPro on IP35.
-
-New, from the STOP-over-desktop requirement (section 3.4):
-
+1. **IMPACT, DMA write**: the minimal host-to-board image write on IP27 and IP30. gr4 `5914884`
+   (`software/kernel/hq4-image-write.md`), section 4.2. Open: the entry-size selector (bit 22 of `0x040918`, inferred), the meaning
+   of mode-word bits 20 and 21.
+2. **IMPACT, inline write**: pixels through the FIFO without DMA. gr4 `5914884`, section 4.2. Open: whether the scan-width and
+   DMA-type control commands need host-interface microcode.
+3. **IMPACT, firmware state**: what the PROMs leave. gr4 `5914884` (`devices/mgras/prom-handoff.md`), section 4.4. Open: whether the
+   shipped Octane PROM 4.17 behaves as the source does for `console=d`.
+4. **IMPACT, pixel format**: the visual OpenBSD assumes. gr4 `5914884` (`devices/mgras/packed-colour.md`), section 4.4. Open: what
+   format 4 means for display.
+5. **IMPACT in an Origin 2000.** gr4 `5914884` (`devices/mgras/origin-xio-slot.md`), section 4.6. Open: that it is Solid IMPACT
+   (inferred), and which widget it took.
+6. **VPro, IP30 handoff.** odsy `e4a086c7` (`software/firmware/prom-board-handoff.md`), sections 5.4 and 5.5. Open: the
+   console-variable path to the install method.
+7. **VPro, bring-up without a PROM.** odsy `e4a086c7` (`software/kernel/bringup-without-prom.md`), section 5.5. Open: whether the
+   board accepts the file program at start-up, and the reset fields no software settles.
+8. **VPro, minimal pixel grammar.** odsy `e4a086c7` (`devices/buzz/rectangle-write.md`), section 5.2. Open: what the unnamed pair
+   and the count fields do.
+9. **VPro, DMA.** odsy `e4a086c7` (`devices/dma/README.md`), section 5.2. Open: the board's side.
+10. **VPro, widget placement.** odsy `e4a086c7` (`devices/board/widget-placement.md`), section 3.2. Open: interrupt routing on the
+    host chips.
+11. **InfiniteReality, loading from an NT driver.** kona `4e14bb94` (`platforms/ir/non-irix-driver.md`), sections 6.4 and 6.6. Open:
+    what holds the ARM between the reset pulse and the unstall.
+12. **InfiniteReality, textport behaviour.** kona `4e14bb94`, sections 6.3 and 6.5. Open: the PROM's per-character order, where the
+    engine handlers come from.
+13. **InfiniteReality, X pixel grammar.** kona `4e14bb94`, section 6.2. Open: the bits of the 20 setup words.
+14. **InfiniteReality, flow control.** kona `4e14bb94`, section 6.1. Open: the true FIFO size and what an overflow loses.
+15. **InfiniteReality, DMA.** kona `4e14bb94`, section 6.2. Open: reset contents and the parity rule.
+16. **IP35 XIO DMA** (all three). chips `ff94218e` (`platforms/ip35/xio-graphics-dma.md`), section 7: the widget names its target in
+    its own register. Open: the node field's width, and the widget-side address forms of IMPACT and VPro on IP35.
 17. **InfiniteReality, a command cut short.** What the FIFO and the geometry engines do when a token's payload stops short and the
     next token follows, and whether zero padding recovers; the same for a VPro class-1 word and an IMPACT staged write. Decides whether
     a bug check inside a driver's write can be cleaned up by the miniport's reset routine.

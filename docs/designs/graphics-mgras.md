@@ -1,6 +1,6 @@
 # IMPACT (MGRAS) drivers: miniport, display DLL, OpenGL driver and the STOP-screen take-back
 
-Status: design, 2026-11-27. Nothing here is built; no code in this repository touches an IMPACT board yet. This page is the detailed design of the
+Status: design, 2026-11-27; status lines revised 2026-11-30. Built so far: `mgras-defs` (pinned register definitions, gr4 `077eb45`) and the chip crate `crates/mgras` (identity and lane probe, numeric packet writer, six-write fill, glyph rows, read-only state check), host-tested on a recording double ([graphics notebook](../notebooks/graphics.md), 2026-11-29; [crate README](../../crates/mgras/README.md)). Not built: the miniport, display DLL, ICD, STOP block and the rest of this page. No guest has run with the board. The notebook rates MGRAS bench-ready: `origin2000-desktop` boots NT and `sgi-mgras` is one `-device` away. This page is the detailed design of the
 IMPACT row of [graphics](graphics.md#44-impact-mgras-fourth): the miniport `mgras.sys`, the display DLL `mgras.dll`, the OpenGL installable
 client driver (ICD) `mgrasgl.dll` and the kernel half between them ([D-0033](../decisions/D-0033-own-display-dll-per-head.md),
 [D-0036](../decisions/D-0036-full-opengl-icd-on-every-head.md), [D-0037](../decisions/D-0037-graphics-driver-names.md)). The register facts and
@@ -10,23 +10,19 @@ It is written for real board drivers: command FIFO and DMA, microcode loading, c
 
 ## 1. Answer first
 
-- **One board, three levels of what the host can use**, set by which SGI microcode is loaded (section 4). Level A needs none: numeric register packets to the raster
-  engine, which the PROMs themselves use for their text console. Level B needs the host-interface microcode: GL command tokens, DMA, the context switch, swap.
-  Level C needs the geometry-engine microcode as well: board transform, lighting and clipping. Everything the NT desktop needs is level A. Board OpenGL is levels B and C.
-- **The desktop driver is level A and is ready to design to code.** Fills are six staged 64-bit stores per rectangle. Everything else is pushed from the mirror by the
-  burst write (two pixels a store). Copies are not hooked (section 6). The first proof needs no open RE request.
+- **One board, three levels of what the host can use**, set by which SGI microcode is loaded (section 4). Level A needs none, B needs the host-interface microcode and C the geometry-engine microcode as well. Everything the NT desktop needs is level A. Board OpenGL is levels B and C.
+- **The desktop driver is level A and is ready to design to code.** Fills, pushes and copies are in section 6 (copies are not hooked). The first proof needs no open RE request.
 - **The ICD is the long pole and it is gated on microcode, not on the CPU.** `gl-core` as it stands gives a working level-A OpenGL (CPU geometry and raster, frame sent
   to the board by burst write) on the day the DLL works. Board OpenGL needs SGI's host-interface and geometry-engine programs loaded from the user's own IRIX media
-  (ruling 21), and no gr4 page yet gives the load sequence (request I1).
+  ([D-0015](../decisions/D-0015-graphics-scope.md): a driver may load SGI's microcode as IRIX does), and no gr4 page yet gives the load sequence (request I1).
   I do not recommend an intermediate "CPU geometry, board raster" back end; section 7.1 says why and names the gate that would reverse that.
 - **STOP screens use IRIX's own take-back, not a pad.** gr4 shows IRIX never pads or abandons a cut command: after a crash it resets the board and runs the whole start-up again
   (gr4 `0402d98`). `HwResetHw` does that, bounded, and the HAL then draws in the PROM's text mode. This amends the pad-to-wire-length rule in
   [graphics section 6](graphics.md#6-hand-off-and-stop-screens) for IMPACT, and removes the separate "post-driver" drawing mode that
   [big-iron section 3.4](big-iron-graphics.md#34-stop-screens-after-logon) asked for on this family.
 - **No IMPACT board can be read for this work.** The owner's SGI systems are an Origin 350, an Octane2 and an O2; none holds an IMPACT board. Every claim stays a reading
-  of gr4, OpenBSD and published documents, and QEMU's `sgi-mgras` is a bench, not a source (ruling 24).
-- **New shared pieces this family wants** (section 10): a generated-definitions crate, a HAL service for XIO widgets (link reset, DMA address, interrupt target), a STOP-screen block
-  shared by miniport and DLL, a hardware-ICD kernel half in `gdi-core`, and a fine-grained back-end trait in `gl-core` so a board that takes GL-level commands is not forced through the CPU pipeline.
+  of gr4, OpenBSD and published documents, and QEMU's `sgi-mgras` is a bench, not a source ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)).
+- **New shared pieces this family wants** (section 10): a HAL service for XIO widgets, a STOP-screen block, a hardware-ICD kernel half in `gdi-core` and a fine-grained back-end trait in `gl-core`. The generated-definitions crate exists.
 
 ## 2. Rules, sources and what was not opened
 
@@ -47,7 +43,7 @@ Nothing in this page is a hardware measurement.
 Not opened: IRIX source, gr4's source submodule and its `decomp`, `disasm` and `asm` trees, any SGI binary, leaked Windows source, the WRK, cobalt's submodule. Exposure:
 gr4's prose pages carry facts their writers took from restricted source and shipped binaries (the take-back and PROM pages name source files). I read the pages only. This page
 repeats no source path, routine name or table from them, only register offsets, word values and field facts, which gr4 states as hardware facts. A page that rests on source and not on a shipped image
-is rated software expectation here, not observed. The cobalt notes describe SGI's x86 Visual Workstation drivers and are used for architecture only (ruling 25 governs that port, not this one).
+is rated software expectation here, not observed. The cobalt notes describe SGI's x86 Visual Workstation drivers and are used for architecture only (the Visual Workstation port has its own translation method, which this page does not use).
 
 ## 3. The boards and where they sit
 
@@ -82,7 +78,7 @@ the chip crate selects by revision. If an Indigo2 host ever runs NT, request I9 
 
 The PROMs load no microcode at all; the PROM library compiles its download routines out (software expectation, source). So A is what a PROM-started board gives for free, and B and C are the
 miniport's job. Only A needs nothing SGI-copyrighted. B and C read SGI's files from the user's IRIX media at run time ([D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md),
-ruling 21), copied by disk preparation next to the other microcode ([setup-media-and-disks](setup-media-and-disks.md)); nothing is embedded or committed.
+[D-0015](../decisions/D-0015-graphics-scope.md)), copied by disk preparation next to the other microcode ([setup-media-and-disks](setup-media-and-disks.md)); nothing is embedded or committed.
 
 **The load sequence is not written down.** gr4's `GE11.h` records an inferred sequence (word `n` to a diagnostic window as three 32-bit stores, word 0 written again to reset the program counter,
 then a GO write; the read-back mask and latency are unknown) and the host-interface microcode RAM at `0x40000` with its program counter at `0x46000` and a stall bit in the config word. No page
@@ -122,7 +118,7 @@ The miniport does exactly that for the desktop, and no more at level A. It recor
 
 The **cold path** (serial console on an Origin) is the same sequence IRIX runs after a crash, section 8, plus the timing load. It needs a timing record. The PROM's own are in kernel data and the format
 files are on the user's media (`usr/gfx/ucode/MGRAS/vof/*.sdb`, gr4 `default-video-format`, `display-timing`); both are SGI data. The first version therefore **does not do a cold start**: it refuses, as big-iron says, until
-the owner rules on where a timing record may come from (section 13, question 1). The take-back needs the same record, so section 8 settles the question first.
+the owner rules on where a timing record may come from (section 13, question 1).
 
 ### 5.3 Modes
 
@@ -298,7 +294,7 @@ says what the board then does. Decoding the host-interface microcode would settl
    the raster back end with the saved timing, the text-port state. **Every poll is bounded** (the IRIX polls on bus status and FIFO level have no limit; ours give up and the HAL draws anyway). It marks the DLL dead.
 3. The HAL's head then draws as the PROM's textport does (window 0 in 8-bit colour index, two colour-map entries, fills and glyph rows), so **one colour model serves both the pre-driver and post-driver screen**. This replaces the "post-driver mode" row for IMPACT in
    [big-iron 3.4](big-iron-graphics.md#34-stop-screens-after-logon), and the 24-bit switch of [big-iron 4.4](big-iron-graphics.md#44-boot-display-backend) for the HAL (the miniport keeps the RGB switch for the desktop). Fallback if a bench shows the textport state wrong: the HAL switches to OpenBSD's RGB visual itself.
-4. A board the driver never touched takes the same path with the boot-mode state; so the HAL's first screen on a PROM-started board needs no take-back, and the take-back is also the cold start of section 5.2, which is why both wait on the timing question.
+4. A board the driver never touched takes the same path with the boot-mode state. The HAL's first screen on a PROM-started board needs no take-back, and the take-back is also the cold start of section 5.2.
 
 **Unknown, and how to settle it.** Whether the board needs the whole re-initialisation (DAC, RDRAM synchronisation, timing, the full-screen clear) or only the reset and the text-port set-up; IRIX always does all of it and its time was not measured. A model run can compare the orders but cannot say what a board needs.
 There is no board to read (section 1), so the answer is a decoder of the host-interface microcode and the Octane diagnostic's behaviour, graphics-arch's call. Until then the full path is the conservative, established one.
@@ -318,12 +314,12 @@ Facts the design leans on, each with where it stands. "Written" means a gr4 page
 | Microcode download (host interface and GE) | **none**; GE load inferred in `GE11.h` | inferred | **everything in level B and C** |
 | What runs with no microcode | **none** | unknown | I2 |
 | VC3 cursor, display-ID tables, window mapper programming | **none**; `VC3.h` and `CMAP.h` headers only | unknown | pointer, GL windows, double buffering |
-| Generated definitions | `generated/rust` has `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk`; **not `vc3` or `cmap`** | n/a | D-0035 |
+| Generated definitions | `mgras-defs` is pinned to gr4 `077eb45` with `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk`; `vc3` and `cmap` are generated there but **not copied**; no GE11 token constants | n/a | D-0035 |
 | Video format file layout | written (`display-timing`: the container, the symbols, the two tables) | established (a parser reproduces 51 files) | modes (G5 is mostly answered; the miniport side is not) |
 | Board-to-board copy, transparent glyphs, glyph over 16 wide, 8-bit packing | none | unknown | copy, text, 8-bit mode |
 | Little-endian host rule, the config endian bits | none | unknown | every store |
 
-Requests I1 to I10 add to [graphics section 10](graphics.md#10-unknowns-and-requests)'s G1 to G7. Three of those apply here: G5 (video format files) is mostly answered for IMPACT by `display-timing.md`, which reads the container; G6 (generated definitions) is open for `vc3` and `cmap`;
+Requests I1 to I10 add to [graphics section 10](graphics.md#10-unknowns-and-requests)'s G1 to G7. Three of those apply here: G5 (video format files) is mostly answered for IMPACT by `display-timing.md`, which reads the container; G6 (generated definitions) is open for `vc3` and `cmap`, which gr4 now generates and `mgras-defs` does not yet copy;
 G7 (GL command streams) is answered for the stream by `gl-commands.md` but not for context set-up, which I1, I3 and I6 cover.
 
 - **I1, microcode download.** The exact sequence for the host-interface program and for each GE11 (window, word order, verification, program-counter reset, start, waits), how the kernel chooses the file for HQ3, HQ4 and each GE revision, and the file names on the 6.5.22 and 6.5.30 media. Graded, for a driver that is not IRIX.
@@ -337,7 +333,7 @@ G7 (GL command streams) is answered for the stream by `gl-commands.md` but not f
 - **I9, interrupts, status and Indigo2.** Whether status bits 10, 19 and 28 read without their enables; the interrupt destination words for an IP27 host (the page records the Octane's, HEART widget 8, offset `0x80`); if an Indigo2 host is ever wanted, the HQ3 offset group.
 - **I10, clip.** What bounds a window with five or more visible rectangles; how mode 2 behaves.
 
-The model-versus-driver rule applies: a bench disagreement is filed against QEMU's model with the driver's sequence, never "fixed" in the driver (ruling 24).
+The model-versus-driver rule applies: a bench disagreement is filed against QEMU's model with the driver's sequence, never "fixed" in the driver ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)).
 
 ## 10. What reuses today's crates, and what is new and shared
 
@@ -350,13 +346,13 @@ The model-versus-driver rule applies: a bench disagreement is filed against QEMU
 | [`gl-core`](../../crates/gl-core): state, matrices, lighting, textures, client arrays, CPU raster, 336-entry table | built | state and API reused. A board that takes GL-level commands cannot use `Gl::draw_tri`/`draw_line`/`draw_point` (it needs the vertices and state words before transform) |
 | `gl-core` fine-grained back end | none | **new, shared**: split `Gl` into the state and a back-end trait with coarse methods (draw a window-space triangle, today's) and fine ones (state changed, begin, vertex, end, texture bound, flush), the fine ones defaulting to the CPU pipeline. The CPU rasteriser is then one back end and the MGRAS token writer another. Display-list recording (not in `gl-core` yet) is generic over this trait: a list is the recorded fine calls, and a head may keep a compiled form (MGRAS: the token buffer) |
 | `gl-core` texture manager | built (levels, formats, bilinear) | **a residency trait**: the manager keeps host copies, the head decides what is on the board (MGRAS: 16 KiB blocks, one base) |
-| chip crate `crates/mgras` | named in the replan, not started | new: board words, lane rule, the numeric packet writer, fill, glyph, burst push, take-back, microcode loader, token encoder, context image builder; `no_std`, over `mmio::Io` and tested on `mmio::rec::Recorder` |
-| definitions | none | **new**: `mgras-defs`, copied from gr4's `generated/rust` at a pinned commit by the existing `tools/defs-pin`, with the layout of [`crime-defs`](../../crates/crime-defs); modules `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk`; `vc3` and `cmap` wait for G6. The name follows the existing pattern; the owner confirms |
+| chip crate `crates/mgras` | built in part (2026-11-29): identity read, lane probe, numeric packet writer, fill, glyph rows, read-only state check, `Chip` head | the rest is new: board words, burst push, take-back, microcode loader, token encoder, context image builder; `no_std`, over `mmio::Io` and tested on `mmio::rec::Recorder` |
+| definitions | `mgras-defs`, built 2026-11-29 | copied from gr4's `generated/rust` at `077eb45` by the existing `tools/defs-pin`, with the layout of [`crime-defs`](../../crates/crime-defs); modules `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk`; `vc3` and `cmap` wait for G6. The name follows the existing pattern; the owner confirms |
 | HAL services for XIO widgets | the IP27 HAL hands out windows; no link reset, DMA address or interrupt call | **new, shared by IMPACT, VPro and InfiniteReality** (and any Crossbow widget), reached by a HAL dispatch-table query of a private class, as SGI's Visual Workstation miniport asks its HAL for one (cobalt `nt-software.md`, "Startup"), because a miniport may import only a fixed list of names: link-reset a widget (IMPACT's take-back, and VPro's and KONA's resets), physical to widget DMA address with the node bits (IP27 shift 31 or 32 by mode, IP35 bit 33), widget interrupt allocation returning destination words and a vector. Octane's HEART and the Origin's Hub differ behind one call |
 | bounded polled FIFO writer | per-head code | **shared with VPro and KONA** (and the HAL heads): write a word after polling a fill level against a limit, give up after a bound. A trait in `mmio` or `hal-display`; the three boards differ only in the status word |
 | microcode files | none | the disk-preparation step copies the host-interface and GE11 files and the video format files from the user's media; a registry value names each ([setup-media-and-disks](setup-media-and-disks.md)) |
 
-None of this is built; the owner names new crates and the kernel-half module (naming goes to the owner, [D-0037](../decisions/D-0037-graphics-driver-names.md)).
+The rest of this table is not built; the owner names new crates and the kernel-half module (naming goes to the owner, [D-0037](../decisions/D-0037-graphics-driver-names.md)).
 
 ## 11. Test plan
 
@@ -394,8 +390,8 @@ Each step names its proof and what it waits on. Steps 1 to 3 wait on no open req
 
 | # | Step | Proof | Waits on |
 |---|---|---|---|
-| 0 | Settle section 13's questions; file I1 to I10; `mgras-defs` pinned; HAL services for XIO widgets; the STOP block in `gdi-core` | the pin check; the HAL's calls host-tested | owner for the timing question and names |
-| 1 | `crates/mgras`: identity, lane probe, numeric packet writer, fill, glyph, bounded waits; the HAL head (check state, never initialise, textport colour model); `origin2000-stop7b` | host tests; the check | nothing |
+| 0 | Settle section 13's questions; file I1 to I10; HAL services for XIO widgets; the STOP block in `gdi-core`; `mgras-defs` is pinned (2026-11-29) | the pin check; the HAL's calls host-tested | owner for the timing question and names |
+| 1 | `crates/mgras` (the chip-crate parts are built, 2026-11-29): identity, lane probe, numeric packet writer, fill, glyph, bounded waits; the HAL head (check state, never initialise, textport colour model); `origin2000-stop7b` | host tests; the check | nothing |
 | 2 | `mgras.sys` and `mgras.dll` with every hook punting (the burst push or rectangle runs, whichever I2 allows); the 32-bit mode; `mgras-punt.dll` as the reference | `origin2000-desktop` stays green with the new driver; `origin2000-gdi-scene` hash equals the reference | nothing for runs; burst waits I2 |
 | 3 | Take-back in `HwResetHw` and the HAL head after it | `origin2000-gdi-stop` idle and mid-repaint | step 0's timing ruling for the full path; the bounded polls need none |
 | 4 | Fills by the six-write fill; horizontal and vertical lines; `DrvAssertMode` | same hash; the fill budget | nothing |
@@ -406,15 +402,12 @@ Each step names its proof and what it waits on. Steps 1 to 3 wait on no open req
 | 9 | Swap and double buffering (retrace vector), textures on a textured board, display lists by DMA, DMA push for the desktop (section 5.5) | per feature: stream equality, then a model baseline | I7, I6, I2, HAL services |
 | 10 | The Octane as a second host | the three Octane checks | the Octane model carrying the board and a capture |
 
-CPU rasteriser speed is not on this page's path: L0 is the safety net, and its speed is `gl-core`'s own (the crate's optimisation pass lifts L0 for every head with no work here).
-
 ## 13. Questions for the owner, and unknowns
 
 1. **Where may a timing record come from for the take-back and the cold start?** The take-back after a link reset must rewrite video timing. The boot-mode record is SGI data (in IRIX kernel data and in the `vof/*.sdb` files). The miniport can copy the user's `1280x1024_60.sdb` from the media into
    the STOP block at attach (D-0034 covers reading it at run time; copying it into driver memory for a bug check is the same data in a new place), or the first version can skip the link reset and keep the PROM's timing. I would copy it at attach; the owner confirms it is inside D-0034.
-2. **Is "one resident GL context, state replayed" an acceptable first hardware ICD?** It is a design choice, not a hardware fact, and it costs several-application performance.
-3. **Is hardware GL on the desktop's visual (8888, single-buffered, depth only if the planes exist at the boot timing) acceptable until I7 and the video format work land?** It is the largest limit in section 7.4.
+2. **Is "one resident GL context, state replayed" an acceptable first hardware ICD?**
+3. **Is hardware GL on the desktop's visual (8888, single-buffered, depth only if the planes exist at the boot timing) acceptable until I7 and the video format work land?**
 4. **The name of the shared kernel-half module, the fine-grained back-end trait and `mgras-defs`.** Naming goes to the owner.
 
-Unknowns that stay open and what would settle each: the table in section 9; the board's side of DMA and its mode-word bits (a decoder of the host-interface microcode, then nothing short of a board); retrace routing on an IP27 host; the entry-size selector of the page list. No physical test is proposed:
-the owner's systems have no IMPACT board.
+Unknowns that stay open and what would settle each: the table in section 9; the board's side of DMA and its mode-word bits (a decoder of the host-interface microcode, then nothing short of a board); retrace routing on an IP27 host; the entry-size selector of the page list. No physical test is proposed.

@@ -1,12 +1,14 @@
 # Audio for NT 4.0 on SGI MIPS machines
 
-Status: the O2 driver is written (2026-11-27): [`mace-audio`](../../crates/mace-audio/README.md) and [`maceaud.sys`](../../drivers/maceaud/README.md), with
-the `o2-audio` boot check ([windo2 notebook](../notebooks/windo2.md)). The Indy's HAL2 driver is written too (2026-11-27): [`hal2`](../../crates/hal2/README.md) and
-[`hal2.sys`](../../drivers/hal2/README.md), with the `indy-audio` check ([windy notebook](../notebooks/windy.md)). RAD1 is written too (2026-11-27 and 28): [`rad1`](../../crates/rad1/README.md) and
-[`rad1.sys`](../../drivers/rad1/README.md) drive the Octane (`octane-audio`, [octane notebook](../notebooks/octane.md)), the Origin 2000's MediaIO (`origin2000-audio`) and the PCI Digital Audio Board through its AES3 output (`origin200-audio`, [origint notebook](../notebooks/origint.md)).
-The drivers install through the Multimedia applet's Add button from an `oemsetup.inf` (run for the Octane's `rad1.sys`, 2026-11-28; the other two INFs are written and not run). Wave in works on the O2 and on the Octane's RAD1 (2026-11-28): `\Device\WaveIn0` in `maceaud.sys` and `rad1.sys`, recorded through `waveIn*` against a WAV the emulator feeds its input (the `o2-audio` and `octane-audio` checks). All three have a master volume through the mixer API too (2026-11-28): each check sets a volume in the guest and finds the capture's gain at the volume set.
-Every one of those runs used the first user-mode route: the stock `mmdrv.dll` for wave, and a separate mixer DLL, `sgimix.dll`, over the wave devices' volume codes. That route is replaced (2026-11-28, [D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md)) by one user-mode DLL per chip, [`maceaud.dll`, `hal2.dll` and `rad1.dll`](#one-user-mode-dll-per-chip), each carrying wave out, wave in, aux and the mixer over the shared crate [`sgiaudio`](../../crates/sgiaudio/README.md). The three DLLs have run in guests (2026-11-29, on a stage build of an older main): `octane-audio` (with wave in and the mixer volume) and `o2-audio` passed once each with the chip's DLL as the only wave, aux and mixer client in `Drivers32`, `indy-audio` passed two of three runs (the first failed, unexplained), and `octane-audio-install` installed `rad1.dll` through the Add button (`octane-audio` on the disk it left passed too). `origin2000-audio`, `origin200-audio`, `o2-audio-install` and `indy-audio-install` have not run with the per-chip DLLs. Before the change that replaces the stock `mmdrv.dll` on install, the Add button left it registered beside the chip's DLL and two wave devices opened the same driver device; that is unproven after the change. The rest of this page is design: the other chips have nothing built. The stock NT 4.0 MIPS
-sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)), which settles section 3 below as observed.
+Status (2026-11-30). NT 4.0 drivers are written for the O2 ([`mace-audio`](../../crates/mace-audio/README.md), [`maceaud.sys`](../../drivers/maceaud/README.md)), the Indy ([`hal2`](../../crates/hal2/README.md), [`hal2.sys`](../../drivers/hal2/README.md)) and RAD1 ([`rad1`](../../crates/rad1/README.md), [`rad1.sys`](../../drivers/rad1/README.md): the Octane, the Origin 2000's MediaIO and the PCI Digital Audio Board's AES3 output). The DM8's ICE1724 and the Indigo's HAL1 have nothing built. Each chip also has one user-mode DLL, `maceaud.dll`, `hal2.dll` or `rad1.dll`, carrying wave out, wave in, aux and the mixer ([below](#one-user-mode-dll-per-chip)). Results, from the notebooks and the [status pages](../status/README.md):
+
+- O2: `o2-audio` passed on 2026-11-29 with `maceaud.dll` as the only wave, aux and mixer client: playback, master volume through the mixer API, and wave in from a WAV the emulator feeds the codec ([O2 status](../status/ip32-o2.md)).
+- Octane: `octane-audio` passed the same day with `rad1.dll`: playback, volume and wave in ([Octane status](../status/ip30-octane.md)). Octane2 sound has not run.
+- Indy: `indy-audio` plays and sets volume. On 2026-11-29 one run matched all 96,000 source frames, a second run the same day failed with every wave device in use and the cause is not found, and a later run on main stopped at the PROM stub ([Indy status](../status/ip22-indy.md), [octane notebook](../notebooks/octane.md)). There is no wave in: iris's codec B delivers silence.
+- Origin 2000 MediaIO (`origin2000-audio`) and the PCI board on the Origin 200 (`origin200-audio`) passed on 2026-11-28 with the earlier route (stock `mmdrv.dll` for wave, a separate `sgimix.dll` for the mixer). Neither has run with the per-chip DLL. `origin200-audio` failed on 2026-11-29 on a newer QEMU with no firmware output, cause not found ([Origin 200 status](../status/ip27-origin-200.md)). `origin2000-audio-bus1` is written and has not run.
+- Install through the Multimedia applet's Add button: `octane-audio-install` and `o2-audio-install` installed the per-chip DLL on 2026-11-29, but their own install checks failed because the applet pads the `aux1` and `mixer` values with a trailing space. The disks the installs left passed the audio checks. The checker accepts the space since `8e9f784b` and has not rerun. The stock `mmdrv.dll` stays registered as `wave` and `aux` beside the chip's DLL, so two wave devices appear; the change that replaces it is on a branch, not on main. `indy-audio-install` has not booted.
+
+The stock NT 4.0 MIPS sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)).
 
 This page names every SGI audio part on the machines we target or plan, says what we hold on each, and orders the work. It
 settles no chip behaviour. Ratings follow the other designs: established (a published specification or an identified
@@ -15,8 +17,8 @@ driver or shipped software assumes it), inferred, approximation and unknown.
 
 Sources follow [ruling 24](../decisions/D-0016-driver-sources-ruling-24.md): our reverse-engineering repositories first, then
 BSD drivers (adaptable with attribution), Linux for facts only, vendor datasheets. QEMU and iris are test benches. A fact graded
-only from a model run does not count, and no register below is taken from a model. I opened no IRIX source, leaked Windows source
-or Windows Research Kernel for this page. Library searches used public roots only. The chips pages rest on shipped binaries and, for
+only from a model run does not count, and no register below is taken from a model. No IRIX source, leaked Windows source
+or Windows Research Kernel was opened for this page, and Library searches used public roots only. The chips pages rest on shipped binaries and, for
 the Indigo's HAL1 alone, on the public 6.5.7 diagnostics, graded as such there. Versions read are in the
 [last section](#10-versions-read).
 
@@ -59,10 +61,9 @@ The Fuel has no onboard audio (hardware guide 007-4480-001 p. 28, established). 
 
 ## 3. The NT 4.0 side, common to every chip
 
-NT 4.0 has no WDM, so audio is a kernel-mode driver plus the multimedia DLLs. This section is software expectation, written from
-memory of the NT 4.0 DDK and not re-read for this page. The [research note](../research/nt4-mips-sound-path.md) read the shipped Microsoft
-binaries and the DDK headers afterwards and corrects it: the data moves as pended `WriteFileEx` writes, not `IOCTL_WAVE_PLAY`; `mmdrv` has no mixer, which is a separate
-user-mode DLL; the device is found by opening `\\.\WaveOut0`, `WaveOut1` and so on until one fails.
+NT 4.0 has no WDM, so audio is a kernel-mode driver plus the multimedia DLLs. The [research note](../research/nt4-mips-sound-path.md) read the shipped Microsoft
+binaries and the DDK headers (observed): the data moves as pended `WriteFileEx` writes, not `IOCTL_WAVE_PLAY`; `mmdrv` has no mixer, which is a separate
+user-mode DLL; the device is found by opening `\\.\WaveOut0`, `WaveOut1` and so on until one fails. Where the note is silent, this section is software expectation.
 
 What the NT 4.0 MIPS media carries, from the symbol inventory ([nt4-mips-symbols-inventory.tsv](../research/nt4-mips-symbols-inventory.tsv),
 observed): `winmm.dll`, `mmdrv.dll`, `mciwave.dll`, `msacm32.dll` and its codec driver, `midimap.dll`, `dsound.dll`,
@@ -79,7 +80,7 @@ and `necsnd.sys`.
 - The interrupt routine does the minimum. A DPC moves samples between the pended buffers and the chip's ring, and completes
   each request when its buffer has played.
 - Registry settings live under the service's `Parameters` key. The user-facing install is the Multimedia applet's Add button reading an
-  `oemsetup.inf` (run on the Octane, 2026-11-28, with the earlier DLL pair: see [the octane notebook](../notebooks/octane.md)). The INF has one entry
+  `oemsetup.inf` (run on the Octane: [octane notebook](../notebooks/octane.md)). The INF has one entry
   per chip: the line names the chip's DLL with the types `wave,aux,mixer`, and a section of the same name lists the kernel driver. The applet copies the DLL
   to system32 and the `.sys` to system32\drivers, sends the DLL `DRV_INSTALL` and registers the DLL under `Drivers32` for each type. The DLL
   answers `DRV_INSTALL` by creating the service of its own chip only (`maceaud`, `hal2` or `rad1`, a kernel driver started at system start) and asking for a
@@ -89,7 +90,7 @@ and `necsnd.sys`.
 
 #### One user-mode DLL per chip
 
-Owner decision, 2026-11-28 ([D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md)). Each chip ships one user-mode DLL,
+Owner decision ([D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md)). Each chip ships one user-mode DLL,
 named like its driver: `maceaud.dll` (O2), `hal2.dll` (Indy) and `rad1.dll` (Octane, the Origin 2000's MediaIO and the PCI board: one driver, one
 DLL), and `ice1724.dll` for the DM8's chip under the same rule (not written). It has the layout of the stock card DLLs, `sndblst.dll` for one,
 which export `wodMessage`, `widMessage`, `auxMessage` and `mxdMessage` beside a `DriverProc` (observed). For its chip it replaces the stock `mmdrv.dll` for
@@ -99,7 +100,7 @@ the stock value; no chip here has MIDI.
 Three layers build it:
 
 - [`sgiaudio`](../../crates/sgiaudio/README.md) holds the message logic: wave out, wave in, aux and the mixer, over a `Sys` trait that stands
-  for Windows. It is host-tested against a fake wave device. It was named `wave-mixer` while it held only the mixer.
+  for Windows. It is host-tested against a fake wave device.
 - [`drivers/audioglue`](../../drivers/audioglue/src/lib.rs) is `Sys` over `kernel32`: transfers are overlapped writes and reads on one I/O
   completion port, completed by a thread of the DLL, so a buffer finishes whatever the program's own threads are doing. It also holds
   `DriverProc` and the service creation. It imports `kernel32`, `advapi32` and `winmm` only.
@@ -107,11 +108,7 @@ Three layers build it:
   [`rad1-dll`](../../drivers/rad1-dll/src/lib.rs) are one line each: the chip's service name. The three images differ in nothing else.
   `drivers/audioglue/build.sh` links all three.
 
-State: run in guests (2026-11-29, on a stage build of an older main). The images played, recorded (O2 and Octane) and set the volume through the mixer API in `o2-audio` and `octane-audio`, and in
-`indy-audio` for play and volume (two of three runs); `tools/build host-tests` passed including the `sgiaudio` tests. Boot logs and screenshots are under `docs/notebooks/octane`, `windo2` and `windy`.
-The Add button's route ran for `rad1.dll` only. It wrote the second and third type values with a trailing space (winmm still loaded them) and, before the change that replaces the stock `mmdrv.dll` on
-install, left it as `wave` and `aux`, so two wave devices remained; that is unproven after the change. The Indy's first run of three failed at `mplay32` with every wave device in use; the cause was
-not found and the reruns passed.
+State: see the status at the top. Boot logs and screenshots are under `docs/notebooks/octane`, `windo2` and `windy`, and `tools/build host-tests` passed including the `sgiaudio` tests.
 
 #### What winmm and the applets need from a device
 
@@ -210,11 +207,11 @@ The public iris tree has no such file.
 
 #### Smallest first proof
 
-Built as the `o2-audio` check ([windo2 notebook](../notebooks/windo2.md), 2026-11-27). It boots the `o2-prom-desktop` route with `maceaud.sys`, QEMU's `wav` audiodev on the MACE and a
+Built as the `o2-audio` check ([windo2 notebook](../notebooks/windo2.md)). It boots the `o2-prom-desktop` route with `maceaud.sys`, QEMU's `wav` audiodev on the MACE and a
 known file on the disk: two seconds of 48 kHz 16-bit stereo, silence, a click, then 1 kHz on the left and 2 kHz on the right. `mplay32` plays it from the Run box and the
-host compares the capture. Exact equality was the aim, and the model does not give it: its DAC interpolates between frames, so the check finds the click, fits each
+host compares the capture. The model's DAC interpolates between frames, so equality is not exact. The check finds the click, fits each
 channel's tone as a sine and asserts gain, the tone's phase against the click, the residual, each channel's own frequency and where the tone ends. The first run's gain
-showed the 12 dB the gain code needs (above). A second pass tests the volume: `audiotool mix 61440 49152` sets the master volume through the mixer API and the signal plays again; the capture shows 3 gain steps (0.5957) on the left and 13 (0.1059) on the right, as the data sheet's 1.5 dB steps say, within 1 per cent of each (gain 0.9983 and 0.9938 of those). A third step records: the emulator feeds the codec's input a looping WAV and `audiotool rec 22050` records about three seconds of it through winmm, `mmdrv.dll` and `maceaud.sys`'s wave-in device; the fit finds 1 kHz and 2 kHz in the two channels at gain 0.9986 and 0.9943.
+showed the 12 dB the gain code needs (above). A second pass tests the volume: `audiotool mix 61440 49152` sets the master volume through the mixer API and the signal plays again; the capture shows 3 gain steps (0.5957) on the left and 13 (0.1059) on the right, as the data sheet's 1.5 dB steps say, within 1 per cent of each (2026-11-29: 0.9984 and 0.9940 of those). A third step records: the emulator feeds the codec's input a looping WAV and `audiotool rec 22050` records about three seconds of it through winmm, `mmdrv.dll` and `maceaud.sys`'s wave-in device; the fit finds 1 kHz and 2 kHz in the two channels at gain 0.9986 and 0.9943.
 
 #### Unknowns
 
@@ -284,15 +281,15 @@ As built ([`hal2`](../../crates/hal2/README.md), [`hal2.sys`](../../drivers/hal2
 
 #### From the HAL
 
-Nothing. The first design wanted INT3 local 1 bit 4 enabled for the DMA interrupt. The shipped driver does not use it, iris does not raise it for this channel, and a polled driver needs no
+Nothing. The shipped driver does not use INT3 local 1 bit 4, iris does not raise it for this channel, and a polled driver needs no
 row there, so the HAL is unchanged. [Windy section 4.2](windy-nt-platform.md#42-interrupts) still leaves the source masked.
 
 #### Smallest first proof
 
-Built as the `indy-audio` check ([windy notebook](../notebooks/windy.md), 2026-11-27). It boots the `indy-desktop` route with `hal2.sys`, iris recording what the codec reads and the O2 check's
+Built as the `indy-audio` check ([windy notebook](../notebooks/windy.md)). It boots the `indy-desktop` route with `hal2.sys`, iris recording what the codec reads and the O2 check's
 test file on the disk: two seconds of 48 kHz 16-bit stereo, silence, a click, then 1 kHz on the left and 2 kHz on the right. After logon the Run box starts `mplay32` (NT's own logon
 sound holds the device for ten seconds first), and the host compares the dump with the source. The recording has no converter in it, so the check asks for more than the O2's: every
-source frame must be there, equal, where the click puts it. Two runs passed: all 96,000 frames equal, gain 1.0000 on both channels. The volume check follows: the driver applies the master volume to the samples (the registers' scale is unknown, so they stay at full), and a second pass after `audiotool mix 49152 24576` reaches the codec at 0.75 and 0.375.
+source frame must be there, equal, where the click puts it. Passing runs matched all 96,000 frames, gain 1.0000 on both channels (one run failed on 2026-11-29; see the status). The volume check follows: the driver applies the master volume to the samples (the registers' scale is unknown, so they stay at full), and a second pass after `audiotool mix 49152 24576` reaches the codec at 0.75 and 0.375.
 
 #### Unknowns
 
@@ -341,7 +338,7 @@ that disagrees with it sends us back to the sources.
 
 #### Driver
 
-Built for all three boards (2026-11-27 and 28): the Octane's board 12, the MediaIO's board 7 and the PCI board's board 13.
+Built for all three boards: the Octane's board 12, the MediaIO's board 7 and the PCI board's board 13.
 
 - One driver, with the board number choosing the start-up writes. The Octane and MediaIO variants expose an analog output
   (and input), and board 13 exposes no analog device, so there the one wave device plays through the AES3 output (type 3, clock generator 2, position at `0x24`; the same ring and word format is a software expectation). `rad1.sys` finds the chip by its PCI IDs on any bus (it scans bus 0, 1, 2 and so on, and stops at the first bus `HalGetBusData` returns nothing for; the scan order is host-tested in `crates/rad1`), has the HAL place BAR0 on that bus and takes its start-up from the board number. Board 7 differs from board 12 in two writes (`0x4c` = `0x05000000`, `0x84` = 0); the video-clock mux word is not written.
@@ -353,7 +350,7 @@ Built for all three boards (2026-11-27 and 28): the Octane's board 12, the Media
 - No interrupt means a timer. The driver uses a 10 ms periodic timer and a 16 KiB ring (2048 frames, 46 ms at 44.1 kHz; IRIX's 4 KiB would be 11 ms), and takes the
   progress from the position counter at `0x2c` with the status ring never started (the chips answer: position advances without it). The ring holds silence when the queue is empty, so the loop never
   replays old samples; the output stops once everything queued has played. The 14-bit counter wraps every 16384 frames, so the timer must see it more often than 371 ms.
-- Rates: exact divisions of the 176.4 kHz or 192 kHz master, 8 to 48 kHz, through clock generator 1 (`clockgen_load`, the master select at `0xb0`). The mapper does the rest. Fractional rates are not tried.
+- Rates: exact divisions of the 176.4 kHz or 192 kHz master, 8 to 48 kHz, through clock generator 1 (`clockgen_load`, the master select at `0xb0`). The mapper does the rest. Fractional rates are not tried. Board 13's AES3 output follows no generator in the QEMU model ([octane notebook](../notebooks/octane.md), 2026-11-30).
 
 #### From the HAL
 
@@ -366,16 +363,16 @@ Octane and Origin HALs already have provide.
 
 #### Smallest first proof
 
-Built as the `octane-audio` check ([octane notebook](../notebooks/octane.md), 2026-11-27): the `octane-desktop` disk with `rad1.sys` and the same two-second WAV as `o2-audio`, played by `mplay32`
+Built as the `octane-audio` check ([octane notebook](../notebooks/octane.md)): the `octane-desktop` disk with `rad1.sys` and the same two-second WAV as `o2-audio`, played by `mplay32`
 from the Run box, with QEMU's `wav` audiodev on the RAD1. The `octane` machine sets no audiodev, but `-global sgi-rad1-octane.audiodev=ID` reaches the device, so no QEMU change was needed. QEMU plays the ring's
-frames unchanged, so the capture equals the source to within 1.5e-5 of the amplitude, at 48 kHz exactly, which also shows the generator words decode to the rate asked for. The Origin 2000 follows as `origin2000-audio` (`origin2000-desktop`'s machine with `io6g`) at 44.1 kHz: QEMU's MediaIO and PCI-card models hold the analog and AES3 outputs at 44.1 kHz whatever the clock generators say, so those two checks cannot show that the generator words are right (the Octane's check can). Capture matches the source at gain 1.0000 on both channels and a residual of 1.5e-5 on each. `origin200-audio` plays the same signal through a PCI Digital Audio Board in a fixture slot of the Origin 200 (slot 3 holds a placeholder the HAL never reads, so the card sits in slot 4; no Origin 200 has that slot as a product).
+frames unchanged, so the capture equals the source to within 1.5e-5 of the amplitude, at 48 kHz exactly, which also shows the generator words decode to the rate asked for. The Origin 2000 follows as `origin2000-audio` (`origin2000-desktop`'s machine with `io6g`) at 44.1 kHz: QEMU's MediaIO and PCI-card models hold the analog and AES3 outputs at 44.1 kHz whatever the clock generators say, so those two checks cannot show that the generator words are right (the Octane's check can). Capture matches the source at gain 1.0000 on both channels and a residual of 1.5e-5 on each. `origin200-audio` plays the same signal through a PCI Digital Audio Board in a fixture slot of the Origin 200 (slot 3 holds a placeholder the HAL never reads, so the card sits in slot 4; no Origin 200 has that slot as a product). It passed on 2026-11-28 and failed on 2026-11-29 on a newer QEMU (status above).
 The Octane also records: the emulator feeds the analog input a looping WAV and `audiotool rec 44100` records it through winmm; each channel's sine comes back at gain 0.9986 and 0.9943 (the check's `[record]` table, `bootcheck record`). Each of the three also plays the signal a second time after `audiotool mix 49152 24576` and the capture shows 0.75 on the left and 0.375 on the right (the driver scales the samples; the gain register's mapping is unknown). The proof tests the driver against the model only, so the first RE request is a second reading of chips' board 12 start-up (the driver's own writes) by someone who did not write the model.
 
 #### A RAD1 off PCI bus 0
 
 `origin2000-audio-bus1` (written 2026-11-29, never run) puts the card where the scan has to leave bus 0. QEMU's `origin2000` takes its BaseIO from `baseio-preset`, and the plain `io6` preset (the default) has no MediaIO: devices 0, 1 and 2 only, and no RAD1 at device 7. `io6g` always has the RAD1 at device 7, and bus 0 comes first, so `origin2000-audio` can never reach the second bus. The fixture is `-M origin2000,topology=origin2000-deskside,nodes=1` with the RAD4-KM carrier of `origin2000-desktop` and, on its bus, `-device sgi-rad1-pci,bus=io2.0,addr=1` and `-device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff`. The second card is needed because the `io6` IOC3 has no keyboard or mouse port and the check logs on with keys; an add-in IOC3 with an unlisted identity gets the Cad Duo's keyboard, and `ioc3kbd.sys` already scans buses 0 and 1 and takes the first IOC3 whose keyboard answers. The log must show `rad1: RAD1 on PCI bus 00000001`, and the WAV compare is `origin200-audio`'s (AES3 output, 44.1 kHz).
 
-Read for this, QEMU `sgi-origami` `b5d0e2ed2da` (an older checkout; trunk not rechecked): `baseio.rst` (the preset table), `pci-expansion.rst` (the carrier takes devices 0 to 2), `rad1-audio.rst` (`sgi-rad1-pci` placement is `bus=BUS,addr=N`), `ip27.rst` (the plain BaseIO has no keyboard or mouse port), `tests/qtest/sn0-pci-carrier-test.c` (an `sgi-ioc3` at carrier devices 0 to 2 answers, and its keyboard takes host input) and the board table in `hw/misc/sgi-ioc3.c`. No QEMU option is missing. What the guest side has not shown:
+Checked against QEMU `sgi-origami` `b5d0e2ed2da` (an older checkout; trunk not rechecked): `baseio.rst`, `pci-expansion.rst`, `rad1-audio.rst`, `ip27.rst`, `tests/qtest/sn0-pci-carrier-test.c` and `hw/misc/sgi-ioc3.c`. No QEMU option is missing. What the guest side has not shown:
 
 - **DMA through the carrier's Bridge.** `HalAllocateCommonBuffer` computes the logical address from the primary Bridge's direct-map register, read once at start-up (`ip27/hal/src/exports.rs`, `direct_map`), and `HalGetAdapter` ignores the bus. A card behind the carrier's Bridge DMAs through that Bridge's own direct-map register, which the HAL never reads or sets. If the two differ the ring is read from the wrong address, and the HAL needs a per-bus direct map. This is the likely first failure.
 - **The add-in IOC3.** No run has had `ioc3kbd.sys` on a carrier IOC3, or the HAL's resource assignment for it on bus 1 (an Origin 300 IOC3 on bus 1 works, on the IP35 HAL).
@@ -412,7 +409,7 @@ The vendor data sheet is the first source for the register work, and the Revolut
 
 #### Models
 
-QEMU models it, newer than this page's first reading (2026-11-28): `sgi-dm8` (`hw/audio/sgi-dm8.c`, manual page `sgi-dm8.rst`, qtest `sgi-dm8-pic`) is an ICE1724 PCI device with two variants, `dm8` (the Revolution 7.1 wiring: AK4381 and AK4355 on the GPIO pins, a configuration EEPROM, subsystem ID `1412:3630`) and `ac97` (for the Tezro tower's onboard audio, inferred to be the same controller on its AC'97 link); it plays the interleaved and S/PDIF playback engines to a host audiodev and captures the first record engine from it. A further commit wires the Tezro tower's onboard audio behind a TI PCI2050 bridge. The model is on QEMU branches (`kasync-base` `3a2aeac067e` carries the card and its page; the Tezro wiring is `4373acc3e74` on `inferno2007-onyx2`), and none of the builds that exist also has the little-endian PIC (`e5558ae9d39`, QEMU an earlier change) the Origin 350's NT checks need, so no build runs both. iris has none. The model's page lists its approximations (soft reset, EEPROM image, converter behaviour); it is a test bench, not a specification.
+QEMU models it: `sgi-dm8` (`hw/audio/sgi-dm8.c`, manual page `sgi-dm8.rst`, qtest `sgi-dm8-pic`) is an ICE1724 PCI device with two variants, `dm8` (the Revolution 7.1 wiring: AK4381 and AK4355 on the GPIO pins, a configuration EEPROM, subsystem ID `1412:3630`) and `ac97` (for the Tezro tower's onboard audio, inferred to be the same controller on its AC'97 link); it plays the interleaved and S/PDIF playback engines to a host audiodev and captures the first record engine from it. A further commit wires the Tezro tower's onboard audio behind a TI PCI2050 bridge. The model is on QEMU branches (`kasync-base` `3a2aeac067e` carries the card and its page; the Tezro wiring is `4373acc3e74` on `inferno2007-onyx2`), and none of the builds that exist also has the little-endian PIC (`e5558ae9d39`, QEMU an earlier change) the Origin 350's NT checks need, so no build runs both. iris has none. The model's page lists its approximations (soft reset, EEPROM image, converter behaviour); it is a test bench, not a specification.
 
 #### What the IP35 machines carry (2026-11-28)
 
@@ -459,18 +456,7 @@ The interrupt wiring on the PIC. Whether the Fuel and Octane really support the 
 
 ## 8. The first steps that are not chip work
 
-1. **Read the stock sound path.** Take `mmdrv.dll`, `winmm.dll`, `sndvol32.exe` and `mipssnd.sys` from the user's own NT media
-   (shipped Microsoft binaries, no source) and from a Jazz-made install's registry. List the device names `mmdrv` opens,
-   the control codes it sends, the `Drivers32` keys, and what it needs for a mixer. This turns section 3 from software expectation
-   into observed. Nothing here needs a chip.
-2. **Glue before chips.** The first driver doubles as the test of the shared wave crate and the NT glue, which is one more
-   reason the O2 goes first. QEMU also has stock PCI sound cards (ES1370, AC'97). One in the Octane's PCI module would test the
-   glue on a second machine, as the VGA fixture does for display. It is a test fixture, not a product route.
-3. **A capture check in `tools/bootcheck`.** The harness needs three things it lacks: a launch option that adds the `wav`
-   audio backend and ties it to the chip, a WAV on the guest's disk, and a verb in `bootcheck verify` that compares frames of the
-   capture with the reference (click alignment, frame count, per-channel frequency and amplitude, exact match where the model's
-   gain allows). The guest side is `sndrec32` or `mplay32` from the Run box with output to a file, as `o2-net` does for `ping`
-   (the exact switches are unverified, and a small Win32 program built with our toolchain is the fall-back).
+Done. The stock sound path was read from the media ([research note](../research/nt4-mips-sound-path.md)). The O2 went first and tested the shared wave crate and the NT glue. The capture check is `tools/bootcheck` (`o2-audio` and the checks after it): a `wav` audio backend tied to the chip, a WAV on the guest's disk, and a frame comparison in `bootcheck verify`. QEMU's stock PCI sound cards (ES1370, AC'97) in the Octane's PCI module remain an untried test fixture for the glue on a second machine, not a product route. The earlier plan text is `git show 9299e33b:docs/designs/audio.md`.
 
 ## 9. Order and decisions
 
@@ -482,10 +468,10 @@ The order in section 1 follows evidence strength and test-bench readiness togeth
 | Public driver | OpenBSD, Linux | NetBSD, Linux | a posted, unmerged Linux driver | Linux |
 | RE in chips | MACE side | none | register file, thin grades | register file |
 | Model with a capture path | QEMU, set `audiodev` | iris, `IRIS_AUDIO_DUMP` | QEMU | QEMU, on branches without the IP35 little-endian PIC |
-| Machine state in NT | green desktop checks | green on iris | emulator-only or unbuilt | unbuilt |
+| Machine state in NT | `o2-audio` passes | `indy-audio` plays, one failed run | `octane-audio` passes; the Origin 2000 and Origin 200 checks passed on 2026-11-28 | unbuilt |
 
 The rule: HAL2 second when iris offers a capture path by the time the O2 driver lands, RAD1 second otherwise. RAD1's model is
-more ready and its evidence is worse. iris did offer one, and HAL2 was built second.
+more ready and its evidence is worse. iris offered a capture path, and HAL2 was built second.
 
 Requests this page implies:
 
@@ -495,7 +481,7 @@ Requests this page implies:
   from bytes in the order HAL2's `dma_end` gives (the layout Linux and NetBSD use), raise the PBUS channels' descriptor interrupt on INT3 local 1 bit 4 so an interrupt driver can run.
   Both are emulator gaps, not driver faults; the first would let both layouts be tried.
 - To the iris owner, for HAL2 recording (read at iris `0c410fe8c`, 2026-11-29): codec B writes zero words into its PBUS channel at the codec's rate (`arm_codecb`) and takes no input, and `iris-audio`'s input stream has no backend, so there is no way to feed the Indy a signal. The ask: let codec B take its frames from a looped WAV (as the QEMU O2 and Octane inputs do) or a host capture device, at the rate its generator selects, in the layout codec A's output reads (a 32-bit word per sample, 16 bits at 23:8). Until then the Indy has no wave in and no `[record]` pass in `indy-audio`; the driver and crate are not written for it.
-- To QEMU: no change is needed for a wired `audiodev`. The O2 and the Octane need none: `-global sgi-mace.audiodev=ID` reaches the O2's device (the `o2-audio` check uses it) and `-global sgi-rad1-octane.audiodev=ID` the Octane's RAD1 (the `octane-audio` check uses it). `-global sgi-rad1-audio.audiodev=ID` reaches the Origin 2000's MediaIO (`origin2000-audio`) and `-global sgi-rad1-pci.aes-audiodev=ID` the PCI board's AES3 output (`origin200-audio`).
+- To QEMU: no change is needed for a wired `audiodev`. The O2's and the Octane's `-global` properties are in sections 4 and 6; `-global sgi-rad1-audio.audiodev=ID` reaches the Origin 2000's MediaIO (`origin2000-audio`) and `-global sgi-rad1-pci.aes-audiodev=ID` the PCI board's AES3 output (`origin200-audio`).
 - To QEMU's owner, for a check that tests the rate: the MediaIO (`sgi-rad1-audio`) and the PCI card (`sgi-rad1-pci`) play their outputs at a fixed 44.1 kHz and store the clock generator registers (`0xa4` to `0xb4`, which the model leaves unimplemented) without acting on them, so a driver's generator words for 48 kHz or 22.05 kHz cannot be told from wrong ones on them, as they can on the Octane's type. The ask: let the MediaIO analog output and the PCI card's AES3 output follow the generator the control word selects (generator 1 for the analog output, 2 for AES3), as `sgi-rad1-octane` does for the analog pair, so `origin2000-audio` and `origin200-audio` can play a 48 kHz signal and fail on a wrong divisor.
 - Settled by [D-0038](../decisions/D-0038-audio-names-and-sound-acceptance.md), 2026-11-27: the crate and `.sys` names (section 3),
   and sound counts toward acceptance on every machine that has audio.
@@ -517,5 +503,4 @@ Read in full: NetBSD `haltwo.c`, OpenBSD `mavb.c` and `mavbreg.h`, the QEMU `ad1
 (`rad1-audio.rst` through its channel section), and the chips pages named above (`rad1` register pages in part). Read in part: Linux
 `hal2.c`, iris `docs/hal2.md`, the HPC3 specification (page 2). Not read: the HPC3 PBUS chapter, the MACE specification and AD1843
 data sheet themselves (the QEMU pages and chips quote them), the VIA ICE1724 data sheet, NetBSD `haltworeg.h` and `mavb.c`, Linux
-`hal2.h`, `sgio2audio.c`, `ad1843.c` and the RAD1 posting, iris code, and the NT 4.0 DDK. The chips mirror was fetched on
-2026-11-27 to read `7cd5dd46`.
+`hal2.h`, `sgio2audio.c`, `ad1843.c` and the RAD1 posting, iris code, and the NT 4.0 DDK.

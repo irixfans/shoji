@@ -3,22 +3,11 @@
 Analysis, no code. Question: for a clean-room little-endian rewrite of the O2 (IP32) and Indy
 (IP22/IP24) PROMs that behaves like SGI's PROM but boots Windows NT 4.0 for MIPS, where does SGI's
 ARCS differ from the ARC interface NT's loaders use, and what must the rewrite do about each
-difference. Nothing is implemented.
+difference.
 
-**Status: independently reviewed twice** ([review-arcs-vs-nt-arc.md](review-arcs-vs-nt-arc.md)). Neither
-reviewer wrote the document. The first review re-derived the call set, descriptor, console, restart and
-byte-order claims from the shipped images and its corrections are folded in. The second review rechecked
-those corrections and the call counts, and corrected the errors listed at the end of that file. Its
-evidence: the NT side from `SETUPLDR`, `ARCINST.EXE`, `NTOSKRNL.EXE` and the unpacked `OSLOADER.EXE` on
-`NTWKS40A.iso` (the `SETUPLDR`, `NTOSKRNL.EXE` and `OSLOADER.EXE` hashes match REQ), the SGI side from the O2 PROM 4.18 (`11230c35...`) and, for the type
-names, the Indigo2 5.3 Rev E image, the 13, 14 and 13 distinct calls and the read and seek statistics from
-the raw magnum trace logs rather than the trace note, and the spec numbers from ARC 1.2. Claims that rest
-only on the chips pages, the REQ note's Ghidra reading, hardware or bus behaviour, and the experiments in
-section 12 keep their grades and were not re-derived.
+**Built since.** `crates/arcfw` takes its call list from this note. On the model only, with nothing run on hardware: the O2 boots NT to a logged-in desktop from its rebuilt PROM with the ARC layer inside the image (`o2-prom-desktop`, 2026-11-29, one run), and Setup runs unattended (`o2-setup`). The Indy does not use a rebuilt PROM: SGI's stock PROM 5.3 runs a hook that stages the ARC layer and moves a memory bank to physical address 0 (`indy-prom-desktop`, 2026-11-29, one run). See the [O2](../status/ip32-o2.md) and [Indy](../status/ip22-indy.md) status pages.
 
-The comparison is call by call (section 3), structure by structure (sections 2, 4, 5, 6), then the
-environment, loading, console, restart and byte-order consequences (sections 7 to 11). Section 12
-ranks what is still open and names the smallest experiment for each.
+**Status: independently reviewed twice** ([review-arcs-vs-nt-arc.md](review-arcs-vs-nt-arc.md)), by readers who did not write it. Evidence: the NT side from `SETUPLDR`, `ARCINST.EXE`, `NTOSKRNL.EXE` and the unpacked `OSLOADER.EXE` on `NTWKS40A.iso` (the `SETUPLDR`, `NTOSKRNL.EXE` and `OSLOADER.EXE` hashes match REQ), the SGI side from the O2 PROM 4.18 (`11230c35...`) and, for the type names, the Indigo2 5.3 Rev E image, the 13, 14 and 13 distinct calls and the read and seek statistics from the raw magnum trace logs rather than the trace note, and the spec numbers from ARC 1.2. Claims that rest only on the chips pages, the REQ note's Ghidra reading, hardware or bus behaviour, and the experiments in section 12 keep their grades and were not re-derived.
 
 ## Grades and sources
 
@@ -42,16 +31,11 @@ observed in the NT 4.0 boot trace on QEMU `magnum` under Microsoft's own PROM.
 | B-P22 | same method on the Indigo2 5.3 Rev E image (sha256 `7b3eb338...`) |
 | B-SL | my disassembly of NT's `SETUPLDR` (MIPS LE ECOFF, sha256 `2b0b64ea...`, the file the trace used) |
 
-chips was fetched before reading; `origin/main` was `d4953ad9`. The cited pages are at the commits
-shown. P32, P22, P20 and BO are reviewed readings per the plan; the new facts marked B-... are from the
-disassembly listed in section 13 and were checked against the images by both reviews, except the items the
-review lists as not verified.
+The cited pages are at the commits shown. The new facts marked B-... are from the disassembly in section 13. Both reviews checked them against the images, except the items the review file lists as not verified.
 
 Names of nodes or identifiers proposed here are placeholders for the owner to decide.
 
 ## 1. Summary
-
-Eleven findings drive the rewrite. Each is expanded below.
 
 1. **The block and vector shape already match what NT reads.** SGI's SPB is at `0x1000` with the
    same field offsets as ARC; vector length `0x8c` (35 slots) covers every call the NT 4 loaders
@@ -85,8 +69,7 @@ Eleven findings drive the rewrite. Each is expanded below.
    the component version word, the `LARGEINTEGER` pair and the flash segment checksums (section 11).
 10. **The trace shows no firmware call after `FlushAllCaches`,** observed only with HALFXS on Jazz. The shipped HALSNIP and HALSNI4X call the private vector from `HalReturnToFirmware`, so restart is a design choice for the planned HAL. SGI patched the five termination vector entries to flash routines, so the HAL can
     still call them (section 10).
-11. **The Indy cannot meet NT's RAM rule with the stock memory map** (RAM at 6 MiB); that is a
-    hardware question the PROM cannot answer (section 12, item 2).
+11. **The Indy cannot meet NT's RAM rule with the stock memory map** (RAM at 6 MiB). Its route moves a memory bank to physical address 0 and boots on iris; whether the real memory controller does is unshown (section 12, item 2).
 
 Call counts (section 3): In the trace NT calls **19** distinct vector entries across `osloader`, `setupldr` and
 `arcinst`. Against SGI's implementation: **11 carry over unchanged**, **7 need a semantic change**,
@@ -149,7 +132,7 @@ RAM and the routines are in the ROM (`0xbfc...`) (E P32, P22, P20).
 | Slot (offset) | Call | SGI (IP32, IP22/24, IP20) | Jazz | NT 4 calls it |
 |---|---|---|---|---|
 | 0-2 (0x00-0x08) | Load, Invoke, Execute | present | present | firmware only |
-| 3-6 (0x0c-0x18) | Halt, PowerDown, Restart, Reboot | present | present | not reached in the trace (`setupldr` calls Restart at three sites, after a message and a key wait on error paths, E REQ 4.1 and the second review's scan of the image) |
+| 3-6 (0x0c-0x18) | Halt, PowerDown, Restart, Reboot | present | present | not reached in the trace (`setupldr` calls Restart at three sites, after a message and a key wait on error paths, E REQ 4.1 and the review's scan of the image) |
 | 7 (0x1c) | EnterInteractiveMode | present | present | never |
 | 8 (0x20) | reserved | 0 | 0 | never |
 | 9-11 | GetPeer, GetChild, GetParent | present | present | GetPeer, GetChild: all three programs; GetParent: `arcinst` |
@@ -416,7 +399,7 @@ only their own path (`argc = 1`, E TRACE 4.3) and setup ran, so for those two th
   **Consequence for windo2 and windy:** the HAL writes the PROM's own store, so the store format is a
   contract between our PROM and our HAL. The O2 store is the flash `env` segment (E ENV32): `NAME=VALUE`
   strings, checksummed, rewritten whole by 256-byte pages. The Indigo2 store is a 256-byte serial EEPROM (93CS56)
-  with fixed offsets (E ENV22). The same page says the image also holds a DS1386 path that the Indy PROM takes, and that its write path is not decoded (U). The two are not compatible, so the HAL needs a writer per machine.
+  with fixed offsets (E ENV22). The same page says the image also holds a DS1386 path that the Indy PROM takes, and that its write path is not decoded (U). The two are not compatible, so the HAL needs a writer per machine. The Indy design did not take this route: its HAL writes its own block ([windy-nt-platform](../designs/windy-nt-platform.md), Boot variables).
 * NT's loader derives the HAL path from the directory of `OSLOADER` (loader block `+0x40`, E TRACE 4.6),
   so `OSLOADER` must carry the directory.
 
@@ -429,10 +412,7 @@ only their own path (`argc = 1`, E TRACE 4.3) and setup ran, so for those two th
   `SystemPartition`; hand the loader the whole path in `OSLOADER=`.
 * **Field sizes on the Indy.** `OSLoader` holds 18 bytes, `OSLoadFilename` 28, `OSLoadOptions` 12,
   `SystemPartition` and `OSLoadPartition` 48 each (E ENV22). `scsi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe`
-  is 58 bytes and NT options can exceed 12. Either keep NT's loader in a short path (`\osloader.exe` with
-  the HAL beside it, directory `\`), change the layout (breaks `eaddr` at 250 and every other tool that
-  reads the store), or use the revision byte (layout revision `8`) for a new layout. The O2 has room
-  (940-byte body, E ENV32). This is an owner decision for the Indy.
+  is 58 bytes and NT options can exceed 12. The Indy design decided that NT's variables never go in the PROM's block, so these limits do not bind it: [windy-nt-platform](../designs/windy-nt-platform.md) (Boot variables). The O2 has room (940-byte body, E ENV32).
 * **Unknown names are not persisted.** `setenv` of a name not in the default table or in the stored
   list needs `-p` (I, ENV32). The names NT sets are all SGI names, except `LoadIdentifier`,
   `CountDown`, `LastKnownGood`, `FWSearchPath`; the HAL writes its own store directly, so this only
@@ -569,16 +549,8 @@ SGI side:
 Each has the smallest experiment that settles it. None needs physical hardware except where noted
 and then only as a proposal.
 
-1. **Does a PROM that implements this specification boot `osloader` to the kernel hand-off?** The whole
-   comparison rests on Jazz behaviour. Experiment: build the minimum (SPB, tree with ARC numbers, ARC
-   descriptors, FAT `Open`/`Read`/`Seek`, console with SGR, `Execute` of an LE ECOFF) on QEMU `o2` with
-   the LE CPU option, and replay the trace: the `Seek`/`Read` sequence the [trace scripts](magnum-trace/) record
-   (417 seeks, 417 reads in an installed boot) against an NT disk image. Pass: `osloader` reaches `FlushAllCaches` and the
-   kernel entry with the loader block of TRACE 4.6.
-2. **Can the Indy MC map RAM at physical `0x600000`?** NT's loader links at 6 MiB. P20 and P22 record
-   RAM at `0x08000000` and an 8 KiB alias at zero only; no bank is programmed at 0. This is plan open
-   question 1. Smallest experiment: store and load at `0x600000` after writing a bank base of 0 into
-   MEMCFG (a hardware proposal that needs owner agreement; iris answers only for the model).
+1. **Does a PROM that implements this specification boot `osloader` to the kernel hand-off?** Answered on the model, not on hardware: see **Built since** at the top ([O2](../status/ip32-o2.md), [Indy](../status/ip22-indy.md)). The planned replay experiment is in `git show 9299e33b:docs/research/arcs-vs-nt-arc.md`.
+2. **Can the Indy MC map RAM at physical `0x600000`?** NT's loader links at 6 MiB. P20 and P22 record RAM at `0x08000000` and an 8 KiB alias at zero only; no bank is programmed at 0. The Indy route's stub moves a memory bank to physical address 0 and NT boots on iris ([Indy status](../status/ip22-indy.md)), so only the model answers. Smallest experiment on hardware: store and load at `0x600000` after writing a bank base of 0 into MEMCFG (a hardware proposal that needs owner agreement).
 3. **Does SGI's raw disk path serve unaligned byte reads and seeks?** Only needed if the rewrite reuses
    the SGI driver; the contract is to serve them regardless. Experiment: small big-endian test program
    under the stock PROM: `Open` a disk `partition(0)`, `Seek` to 100, `Read` 62 bytes, compare to the
@@ -620,7 +592,7 @@ and then only as a proposal.
 
 Method: Capstone (MIPS64, big-endian for the PROMs, little-endian for `SETUPLDR`) over the held
 images, with the address mapping P32 and IN32 use (O2: text is image offset plus `0x80ff6d00`, read-only data `0x80ff6cf8`, initialised data `0x80ff6cf0`, after the 4.18 image's `0x100`-byte header, with an 8-byte `{address, length}` record before each chunk; flash code at `0xbfc00000 + flash offset`, image offset minus `0x100`). The text base was
-checked against P32's entry function: the branch at file `0x9300` reaches file `0x9348`, which is `0x81000048` under this base. The first review corrected the instruction addresses that had been quoted 8 bytes low, and the second spot-checked the cited ones: the vector table at `0x81058840` (data base `0x80ff6cf0`, not the read-only base) lists every vector entry address quoted in section 3. Scripts and output stayed in scratch; no decompiler output is reproduced here.
+checked against P32's entry function: the branch at file `0x9300` reaches file `0x9348`, which is `0x81000048` under this base. The vector table at `0x81058840` (data base `0x80ff6cf0`, not the read-only base) lists every vector entry address quoted in section 3. No decompiler output is reproduced here.
 
 | Fact | Address, image |
 |---|---|
@@ -637,6 +609,5 @@ checked against P32's entry function: the branch at file `0x9300` reaches file `
 | `SETUPLDR` does not reference the `ARCS` signature | search of code and data; B-SL |
 | Same ESC / `0x9b` test pair in the Indigo2 image | `0xbfc35828`-`0xbfc35854`; B-P22 |
 
-The NT `OSLOADER` image was unpacked from its cabinet for the reviews (`b906a56c...`, as in REQ); the `OSLOADER`
-addresses quoted above are from it. No physical machine was touched. No restricted source, the Windows Research Kernel or leaked NT source
+The `OSLOADER` addresses quoted above are from the image unpacked from its cabinet (`b906a56c...`, as in REQ). No physical machine was touched. No restricted source, the Windows Research Kernel or leaked NT source
 was read.

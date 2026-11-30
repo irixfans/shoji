@@ -1,21 +1,23 @@
 # OrigiNT: the NT 4.0 platform layer for the SGI Origin 200, Origin 2000 and Onyx2 (IP27, R10000)
 
-Status: built and run on QEMU's `sgi-origami` branch, not on hardware. The Origin 200 and the one-node Origin 2000 reach the
-NT desktop, and the two-processor Origin 200 and two-node Origin 2000 pass 64 of 64 runs each ([Origin notebook](../notebooks/origint.md), 2026-11-24).
-Unattended NT Setup also runs from the CD to the installed desktop on the Origin 200, the one-node Origin 2000 and the two-node Origin 2000
-(`origin200-setup`, `origin2000-setup`, `origin2000-mp2-setup`, one run each (two for the last), ending on System Properties and Windows NT Diagnostics; [shared notebook](../notebooks/shared.md), 2026-11-26).
+Status: built and run on QEMU's `sgi-origami` branch, not on hardware. Through SGI's stock CPU PROM 6.156 and the chain loader, the
+Origin 200 and the one-node Origin 2000 reach the logged-in NT desktop on one processor, and the two-processor Origin 200 and the two-node
+Origin 2000 on two (2026-11-28; [Origin 200 status](../status/ip27-origin-200.md), [Origin 2000 status](../status/ip27-origin-2000.md)).
+Before the chain loader, the two-processor Origin 200 and two-node Origin 2000 desktop checks passed 64 of 64 runs each ([Origin notebook](../notebooks/origint.md), 2026-11-24).
+Unattended NT Setup from the CD to the installed desktop passed 3 of 3 on the two-node Origin 2000 (`origin2000-mp2-setup`, 2026-11-28). The notebook also
+records passes on the one-node Origin 2000 and the Origin 200, with no kept log for the Origin 200. The Origin 200 audio check failed on 2026-11-29 on a newer
+QEMU build, before any firmware output; the status pages list it and the other open issues.
 It is the IP27 counterpart of the [windo2 design](windo2-nt-platform.md) and reuses its
-toolchain, loops, install path and many HAL parts by reference. Revised after the [independent
-review](../research/review-origint-nt-platform.md), which disassembled the shipped NT 4.0 MIPS kernel and
+toolchain, loops, install path and many HAL parts by reference. The [independent
+review](../research/review-origint-nt-platform.md) disassembled the shipped NT 4.0 MIPS kernel and
 drivers. OrigiNT lives in the shoji repository. Names are placeholders.
 
-Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
-and [chain-load](chain-load.md)): **stock PROM plus chain loader (target)**: the stock PROM boots a big-endian shim from a volume header,
+Firmware route ([authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)
+and [chain-load](chain-load.md)): **stock PROM plus chain loader (built)**: the stock PROM boots a big-endian shim from a volume header,
 which reflashes a dual-order boot block and our little-endian entry, clears mode-word bit 15 and cold-resets, and our entry runs the stage's
-front-end and the layer (the hardware's replay of the word is inferred). **devarc at the reset vector (proven, kept as the bring-up tool)**: the stage
-runs in place of the PROM with an emulator byte-order property, which is how the desktop was reached. **Rebuilt PROM (final route)**: the IP27
-and IP35 rebuilds of the [PROM pipeline](prom-rust-pipeline.md). The firmware sections below predate this order; where they call the
-shim-and-restart route interim or emulator-only, read it with this note.
+front-end and the layer (the hardware's replay of the word is inferred). **devarc at the reset vector (bring-up tool)**: the stage
+runs in place of the PROM with an emulator byte-order property. **Rebuilt PROM (final route, not yet in the desktop checks)**: the IP27
+and IP35 rebuilds of the [PROM pipeline](prom-rust-pipeline.md).
 
 Ratings are the six of QEMU's SGI manual pages: **established** (a published specification states it), **observed** (a
 shipped binary, capture or command run shows it), **software expectation** (a public driver or manual assumes it),
@@ -29,7 +31,7 @@ Stages, in order, each a QEMU boot with a stated acceptance test ([section 8](#8
 **Origin 200, one CPU**: the IP29 board, one node, the Hub wired straight to a Bridge (widget 8); (2) **Origin 2000, node
 0**: the same Hub and BaseIO with a Crossbow between them; (3) **both CPUs of a node**.
 
-Out of scope: more than one node, R12000 beyond the notes below, Onyx2 graphics (Onyx2 is the Origin 2000 board set, headless
+Out of scope: more than two nodes (two are built), R12000 beyond the notes below, Onyx2 graphics (Onyx2 is the Origin 2000 board set, headless
 or with a PCI VGA-class card), audio, USB, power management, NUMA-aware memory, the L1 controller and the router fabric. Real
 hardware is not a concern yet.
 
@@ -62,7 +64,7 @@ constant or one test.
 |---|---|---|---|
 | B1 | With `SYS_END` = 0 and the swap bits clear, a little-endian CPU access of 1, 2, 4 or 8 bytes through a device window, in I/O mode or in memory mode, reaches the device at natural lanes: byte *a* is PCI byte lane *a* mod 4 | Bridge spec A.2.2 Tables 89 to 96, from OCR (**inferred**; not cross-checked against page images) | every stock PCI driver |
 | B2 | Configuration space is a swap-clear window with natural lanes (no `offset ^ (4 - size)` correction) | the change's page (**approximation**); the spec does not say whether configuration cycles follow `SYS_END` | `ConfigLane` constant |
-| B3 | A 32-bit master's byte at PCI address *A* lands at RAM byte *A'*, byte-address-invariant, through the 32-bit direct-mapped window; the change uses the swap bits with sense reversed. Descriptors in RAM are little-endian | spec p.99 and A.2 (**inferred**); never run | ISP queues, NIC rings |
+| B3 | A 32-bit master's byte at PCI address *A* lands at RAM byte *A'*, byte-address-invariant, through the 32-bit direct-mapped window; the change uses the swap bits with sense reversed. Descriptors in RAM are little-endian | spec p.99 and A.2 (**inferred**); the disk checks run through it in the model | ISP queues, NIC rings |
 | B4 | `SYS_END` can be cleared by a big-endian read-modify-write; the clear, the PROM's PCI assignments and RAM survive the CPU-only restart | **observed**, spike (Control `0x7f0033ff` to `0x7f0031ff`, BAR0 kept) | handover ([6.2](#6-2-near-term-a-shim-on-the-stock-prom-handover)) |
 | B5 | Bridge's own 32-bit registers sit at the slot offset `+0` for a little-endian CPU | the change's page (**approximation**) | HAL init, interrupts |
 | B6 | The PCI-side regions follow B1 in the Bridge window ops. At `31bd5b20a13` `qlogic-isp` and `sgi-ioc3` already declare `DEVICE_LITTLE_ENDIAN`; only the Hub and Crossbow regions are `DEVICE_BIG_ENDIAN` | **observed** declarations | tests at every width |
@@ -137,7 +139,7 @@ reading](../research/halr98b-reading.md) section 2 and the review). It needs no 
 and no mapped memory. A stray TLB miss inside the window is serviced, not fatal: NT installs `KiXTbMiss` at `0x80000080`,
 which handles sign-extended compatibility addresses and sends others to `KiInvalidUserAddress` (**observed**, review). It
 stays a leaf anyway. NMI and cache error remain possible; a data bus error inside it is a HAL bug. Cost: two `mtc0 Status`
-per access, reported at milestone 3 as an instruction count (QEMU has no timing).
+per access, reported by the clock, interrupts and restart test as an instruction count (QEMU has no timing).
 
 **(b) A wired 16 MiB page onto the Bridge small window: every driver access.** No 32-bit PTE can carry the I/O attribute
 (EntryLo bits 63:62), so no page `MmMapIoSpace` builds reaches a widget. NT's own contract gives the HAL a way round:
@@ -161,9 +163,6 @@ addresses alike, and a pointer into the page it wires itself (`ip27/hal/src/wire
 - **Every processor.** `HalInitializeProcessor` writes the same entries on each processor, after the kernel's start-up flush
   of the fixed entries; the translated pointers are the same on both, so nothing is synchronised later. The entry does not
   change after start-up: only the Bridge's own window registers do, and those are not in the TLB.
-
-The refill rewrite and the `KeFillLargeEntryTb` stub of the first design (bit 35 as a device mark, three patched kernel
-paths, build-1381 addresses) are gone.
 
 What it costs, and what it does not do:
 
@@ -212,7 +211,7 @@ levels are the DDK's: `NTDDK.H` for MIPS defines `IPI_LEVEL` 7, `POWER_LEVEL` 7,
 IRQL must not decrease with the line number (the kernel takes the highest pending line: **inferred**; the shipped HAL tables
 are monotone). By windo2's rule (a line is masked at and below its own IRQL) `IrqlTable`, the Status mask bits left enabled
 at IRQL 0 to 8, is `ff fe fc f8 f8 f8 f8 00 00` (**inferred**; IRQL 4 to 6 carry no line, and `SYNCH_LEVEL` code masks only
-IP0 to IP2 so an IPI still preempts it). Milestone 3 reads the clock and `HalpIpi` entry convention from `NTKRNLMP.EXE`'s
+IP0 to IP2 so an IPI still preempts it). The clock, interrupts and restart test reads the clock and `HalpIpi` entry convention from `NTKRNLMP.EXE`'s
 paths and changes this table only if they differ.
 
 **Bridge pin to Hub level to vector.** A Bridge pin raises a Hub level by an XIO write to the node's `PI_INT_PEND_MOD`
@@ -321,7 +320,7 @@ BAR0 `0x08600000`: **observed**, spike) are kept if they fit; otherwise `HalAssi
 and sets I/O, memory and bus-master enable.
 
 **Configuration space** is direct: device *d* (0 to 7) at widget `+0x20000 + d * 0x1000`, function *f* within it (Bridge spec
-Table 43: **established**; the function stride is not in the text read, **unknown**, so milestone 5 reads function 0 only).
+Table 43: **established**; the function stride is not in the text read, **unknown**, so the model-assumptions test reads function 0 only).
 The HAL answers "no device" for devices 8 to 31 untouched (`scsiport` scans 32). An empty slot returns all ones in the model;
 on hardware a master abort may raise a bus error or the Bridge error interrupt (**unknown**), so the HAL masks the PCI error
 causes and clears them around each probe, as the PROM does (**software expectation**). Origin 200 devices: 0 and 1 ISP1040, 2
@@ -373,7 +372,7 @@ word (bits 27:24 name the failing port; **inferred**, its datasheet has suspende
 
 | Item | Design |
 |---|---|
-| Restart, reboot | flush caches, store the whole-Hub reset (`NI_PORT_RESET` bit 0 with the other bits the PROM writes: `0x81`) and spin: the PROM and Linux do the same (**observed**, chips; Linux `ip27-reset.c`). The machine restarts big-endian, the PROM netboots the shim ([6.2](#6-2-near-term-a-shim-on-the-stock-prom-handover)) and the harness repeats the handover. Halt prints "safe to turn off" and spins with interrupts off |
+| Restart, reboot | flush caches, store the whole-Hub reset (`NI_PORT_RESET` bit 0 with the other bits the PROM writes: `0x81`) and spin: the PROM and Linux do the same (**observed**, chips; Linux `ip27-reset.c`). The machine restarts through the firmware route of [6.2](#6-2-near-term-a-shim-on-the-stock-prom-handover). Halt prints "safe to turn off" and spins with interrupts off |
 | Calendar clock | the ST M48T35 on the IOC3 byte bus select 0, IOC3 `+0x80000`, clock in the top eight bytes of its 32 KiB (`+0x7ff8` to `+0x7fff`): **established** for part and window (chips prom-environment), **software expectation** for the registers. BCD, byte accesses, no century byte: years 70 to 99 are 19xx and 0 to 69 are 20xx (the PROM's rule is **unknown**) |
 | Boot variables | the same part holds the PROM's environment behind one rotating-XOR checksum over `0x0e` to `0x7fd1`. `OSLOADER`, `OSLOADPARTITION`, `OSLOADFILENAME`, `OSLOADOPTIONS`, `SYSTEMPARTITION` and `AUTOLOAD` map onto fixed fields; the HAL writes them and recomputes the checksum with the PROM's rule. `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field (the free space is **unknown**), so the stage keeps them in a small file on the system partition, reached through the handoff area. `HalSetEnvironmentVariable` never calls the ARC vector |
 | Console | the IOC3 UART (SuperIO window `+0x20178` port A, `+0x20170` port B, byte registers at stride 1: **established**, chips ioc3 page), polled, for `HalDisplayString` and the `KdPort*` routines, honouring `/BAUDRATE` |
@@ -389,14 +388,13 @@ word (bits 27:24 name the failing port; **inferred**, its datasheet has suspende
   only on the target) through `PI_INT_PEND_MOD`; the handler clears it and calls `KeIpiInterrupt`, as Linux does with its own
   levels (**software expectation**). The Hub's cross-call registers are not modelled and not used.
 - **Limits.** NT's interlocked sequences may meet the rev 2.6 LL/SC erratum Linux works around (**unknown**; QEMU cannot show
-  it). MTTCG is advertised only for the big-endian target (**observed**, feasibility section 5), so two little-endian CPUs
-  run round-robin.
+  it). Two little-endian CPUs run under QEMU's default threading; single-threaded TCG stops most two-node boots with `0x3B` ([D-0029](../decisions/D-0029-multiprocessor-stop-3b.md), [Origin 2000 status](../status/ip27-origin-2000.md)).
 
 ## 5. Drivers
 
 ### 5.1 SCSI
 
-No driver was run; the evidence is imports, strings and the review's disassembly of shipped NT 4.0 MIPS files.
+The evidence below is imports, strings and the review's disassembly of shipped NT 4.0 MIPS files. The driver runs in the model: every desktop check reads its disk through it ([status](../status/ip27-origin-2000.md)).
 
 **`ql10wnt.sys`: stock.** The shipped `TXTSETUP.SIF` has `[Map.SCSI]` `ql10wnt = *QL10WNT` (line 3133) and `[SCSI.Load]`
 `ql10wnt = ql10wnt.sys,4`, so an ARC `ScsiAdapter` node whose identifier contains `QL10WNT` selects it with no CD patch,
@@ -405,9 +403,7 @@ the model and the Origin 200's `0x10201077` (**observed**). All 14 imports are f
 `ScsiPortReadRegister*` and accesses registers only with `ScsiPortReadPortUshort` and `ScsiPortWritePortUshort`, plain
 `lhu`/`sh` through the pointer from `ScsiPortGetDeviceBase` (**observed**): the port-pointer route of
 [4.3(b)](#4-3-reaching-devices) at 16-bit width, needing B1 in I/O mode and B3. It downloads RISC firmware from its `.data`
-by mailbox commands; the model accepts a download and never executes it, and its mailbox set comes from other drivers, so the
-NT driver's sequence is untested: milestone 5 probes the shim's own commands and milestone 4 carries the rest of the risk. If
-the stock driver cannot run, the fallback is a new Rust miniport on `scsiport` (chips `isp1040`, the `qlogic-isp` model).
+by mailbox commands; the model accepts a download and never executes it.
 
 ### 5.2 IOC3 keyboard and mouse: new
 
@@ -424,7 +420,7 @@ default stride (software expectation: windo2 4.4). Its `SerialController` ARC no
 the [4.3(b)](#4-3-reaching-devices) route if `serial.sys` honours a returned address space (not verified). Whether the PIO
 path interrupts through `SIO_IR` bits 6 and 15 or only the SuperIO pin is **unknown** (IRIX uses a DMA ring: **observed**,
 chips). Verdict: `ioc3ser.sys` ([`drivers/ioc3ser`](../../drivers/ioc3ser)), a polled driver installed as `serial.sys`. On QEMU it moves a
-4 KiB file both ways over the Origin 200's COM1 ([shared notebook](../notebooks/shared.md), 2026-11-24). Stock `serial.sys` never touched the IOC3's
+4 KiB file both ways over the Origin 200's COM1 ([shared notebook](../notebooks/shared.md), 2026-11-24; no log is kept, so the [Origin 200 status](../status/ip27-origin-200.md) lists it as not yet shown). Stock `serial.sys` never touched the IOC3's
 UART in a 330 s trace there, so it was not used; the byte-lane cause is inferred. The Origin 2000 has not run it. The debug port and console need only
 polled access and are the HAL's.
 
@@ -433,7 +429,7 @@ polled access and are the HAL's.
 **`ioc3net.sys`, ours, over the IOC3's Ethernet MAC: observed.** On QEMU's `origin200` with the Jazz-made install's TCP/IP (192.0.2.1/24)
 bound to it, NT's `ping -n 10` to a host on a tap device got ten replies and the host's `ping -c 10` got ten from NT. The driver is
 an NDIS 3.0 miniport (the chip logic is [`ioc3-eth`](../../crates/ioc3-eth), written from OpenBSD's `iec(4)` and Linux's `ioc3-eth`; the
-OID answers are [`ndis-eth`](../../crates/ndis-eth)). What the run taught, each by a failed boot: `ndis.sys`'s `NdisMMapIoSpace` fails before it reaches the HAL when the adapter's key lacks `BusType`
+OID answers are [`ndis-eth`](../../crates/ndis-eth)). Constraints the driver meets: `ndis.sys`'s `NdisMMapIoSpace` fails before it reaches the HAL when the adapter's key lacks `BusType`
 and `BusNumber` (the disk builder gives `BusType` 5; whether the Jazz adapter's 0 would do was not tried);
 `NdisMAllocateSharedMemory` returns NULL until a bus master has asked for map registers, which is what creates the DMA adapter; INTA of the IOC3 is
 the Bridge pin of its device number (the HAL's bus level is the pin plus one); and the IOC3's DMA needs the swap bits of 4.7. The station
@@ -445,11 +441,9 @@ and are no longer needed for the Origin 200.
 Headless is the default: `HalDisplayString` goes to the UART and a boot-start smoke driver reports over serial. When the stage's configuration tree has a RAD4 display controller, the HAL also paints the blue boot text on it ([the boot display design](hal-boot-display.md)). With a PCI
 display: `s3.sys` is out (it imports `VideoPortInt10` and `VideoPortScanRom`, an x86 BIOS call only NEC's HAL carries:
 **observed**); `cirrus.sys` imports no `Int10` but uses port, banked-memory and `VideoPortSetTrappedEmulatorPorts` calls
-(**observed**). **`vga.sys` is tried first, before any new miniport**: it is on the media, imports no `Int10`, only port,
+(**observed**). `vga.sys` was tried before any new miniport: it is on the media, imports no `Int10`, only port,
 register and `VideoPortMapMemory` calls and `VideoPortSetTrappedEmulatorPorts` (**observed**, review), and setup's loader
-names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not
-work.** With the first design's frame-buffer refill in place `vga.sys` still made 44 port accesses and sets no mode, and its 128 KiB window
-at `0xa0000` would have needed the large-entry stub for a device that is not a frame buffer; the stub is gone and the window would now be a pointer like any other. The fallback is built:
+names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not work**: `vga.sys` made 44 port accesses and set no mode. The fallback is built:
 `ip27/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
 registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`, one mode, 800x600 at 16 bits.
 QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
@@ -463,7 +457,7 @@ PLL, the horizontal and vertical timing banks, the RGB561's tables and the plane
 hardware pointer, interrupt or DMA. **The Origin 2000's display is a RAD4-KM in the XIO PCI carrier: observed** (2026-11-25): `origin2000-desktop` and
 `origin2000-mp2-desktop` reach the logon dialog and the desktop at 1280x1024x32 with System Properties and winmsd naming `SGI-IP27`, the HAL's boot text and a
 deliberate STOP screen are legible on it, and the same `rad4.sys` is used (the access ranges are requested with the card's own device id, `0105`).
-Ruling 7 names the card cage and ruling 8 allows PsiTech's own Origin 2000 card; PsiTech's owner's guide pairs the RAD4-KM with the Origin 2000
+[D-0008](../decisions/D-0008-origin-2000-display-and-input.md) puts the display in the XIO PCI card cage and allows PsiTech's own Origin 2000 card; PsiTech's owner's guide pairs the RAD4-KM with the Origin 2000
 (QEMU's `psitech-rad4` page rates that established). The Origin 200 multiprocessor, serial and network checks keep the Bochs VGA fixture.
 
 ## 6. Firmware
@@ -496,34 +490,13 @@ OrigiNT HAL; `QL10WNT` matches the stock `[Map.SCSI]` line; keyboard and pointer
 
 ### 6.2 Near term: a shim on the stock PROM handover
 
-This is now the target route and is being built as the chain loader ([chain-load](chain-load.md)). Its restart differs from the
-harness restart described in step 2: the shim writes the dual-order boot block and our little-endian entry into free flash, clears the
-mode word's bit 15 and cold-resets, so the CPU comes up little-endian through the hardware's replay (inferred) and no emulator property
-is needed. The netboot below stays a way to run the shim without a disk.
-The stock IP27 PROM runs to its menu in the model and has done the hard part (memory, Hub, Crossbow, Bridge, PCI assignment,
-console). A big-endian stage loaded on it can hand over to a little-endian stage with Bridge, IOC3 and RAM state intact
-([spike](../research/spike-origin200-nt-path.md), **observed** in the model).
+Replaced by the chain loader ([chain-load](chain-load.md)): the stock PROM boots a big-endian shim from a volume header on the node's disk. The shim writes a dual-order boot block and our little-endian entry into free flash, clears bit 15 of the mode word and cold-resets, so the CPU comes up little-endian through the hardware's replay of the word (**inferred**), with no emulator property. The earlier route (a netbooted `shim-be` ELF, a harness restart through the emulator-only `x-cpu-byte-order` and `x-restart-entry`, devarc as the little-endian stage) is in `git show 9299e33b:docs/designs/origint-nt-platform.md`; devarc and `x-cpu-byte-order` remain the bring-up path.
 
-1. **Big-endian stage** (`shim-be`, ELF64, **netbooted** from a host TFTP directory through QEMU's user networking, as the
-   PROM loads Linux and OpenBSD: **observed**). A PC MBR and an SGI volume header both need sector 0, so the shim cannot
-   share the NT disk, which keeps its PC MBR; the PROM never reads it. The network path and boot variables are set once in
-   the harness's NVRAM image; that netboot works for this ELF on the Origin 200 model is **inferred**. Using ARCS64 the shim
-   reads memory descriptors, configuration tree, environment, time and KLCONFIG, writes a handover block in RAM as
-   little-endian words (the platform configuration data), clears `SYS_END` with a big-endian read-modify-write (B4), writes
-   back all cached lines, prints a marker line on the console and stops.
-2. **Restart.** The harness (`tools/launcher nt run`) waits for the marker line and a QMP stop, sets the model's emulator-only
-   properties that restart the CPUs little-endian at an entry address in RAM (landed: `x-cpu-byte-order` and
-   `x-restart-entry`, QEMU `bee53b3eb8f`, with the translated-block flush), then resumes. The guest cannot trigger it: a guest-writable register would invent hardware. The
-   entry address replaces the reset vector, so the PROM image is not patched.
-3. **Little-endian stage.** For bring-up this is the development-only ARC loader (shoji branch `devarc`, in progress, never
-   shipped); this design requires of it, on this machine: the polled IOC3 console, a polled **ISP1040 driver**, an MBR
-   parser, **FAT and ISO 9660 readers**, the 32-bit SPB and ARC vector, configuration tree and memory descriptors,
-   environment from the handover block and boot-variable file, `Execute`/`Load` of the NT loaders, and the CPU B park loop.
-   The stock PROM is unreachable after the BE stage.
-4. **Restart of NT** is the whole-Hub reset ([4.10](#4-10-restart-rtc-environment-and-console)): the machine comes back
-   big-endian, the PROM netboots the shim again, and the loop repeats.
+The stock IP27 PROM runs to its menu in the model and has done the hard part (memory, Hub, Crossbow, Bridge, PCI assignment, console). A big-endian stage loaded on it can hand over to a little-endian stage with Bridge, IOC3 and RAM state intact ([spike](../research/spike-origin200-nt-path.md), **observed** in the model).
 
-Open: the PROM's `Load` limits for a netbooted 64-bit ELF. On hardware this path has no counterpart yet. The Launcher `docs/datasheets/origin2000-cpu-reset-mode.md` shows the R10000 mode word `0x1211a785` in node flash at `0x64`,
+The little-endian stage (the layer; devarc for bring-up) must provide, on this machine: the polled IOC3 console, a polled **ISP1040 driver**, an MBR parser, **FAT and ISO 9660 readers**, the 32-bit SPB and ARC vector, configuration tree and memory descriptors, environment from the handover block and boot-variable file, `Execute`/`Load` of the NT loaders, and the CPU B park loop. The stock PROM is unreachable once it runs.
+
+On hardware, the Launcher `docs/datasheets/origin2000-cpu-reset-mode.md` shows the R10000 mode word `0x1211a785` in node flash at `0x64`,
 loaded from the system data bus at power-on and preserved by a soft reset, so the hardware route is a flash word with the
 endian bit clear plus little-endian code in the same flash; the Hub is **inferred** to drive it. The long-term firmware is
 the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md), which removes the handover.
@@ -535,7 +508,7 @@ the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md), which removes th
    model rejects.
 2. **Emulator-only restart of the CPUs little-endian** with the translated-block flush, as a reviewed machine option with
    an optional entry address, documented as not hardware: landed as `x-cpu-byte-order` and `x-restart-entry` (QEMU
-   `bee53b3eb8f`). Starting little-endian from reset is the long-term path.
+   `bee53b3eb8f`). Starting little-endian from reset replaced it for the chain route: QEMU's IP27 node flash replays the mode word at a cold reset (rated *inferred* on its manual page; [notebook](../notebooks/origint.md), 2026-11-26).
 3. **A decision on Hub and Crossbow 64-bit registers for a little-endian CPU** (value-preserving or byte-reversed); OrigiNT
    works with either.
 4. **PCI option cards on `origin200`** (`-device` of `pcnet`, `tulip`, `VGA`, `bochs-display` at devices 5 to 7; not tried),
@@ -553,17 +526,17 @@ stage without NT.
 | # | Stage | Name | Acceptance | Loop |
 |---|---|---|---|---|
 | 1 | 1 | Image shape | HAL builds with `.pdata`; 69 exports equal the shipped set; imports resolve; host unit tests for interrupt tables, level and vector arithmetic, BCD and year pivot, NVRAM checksum, window allocator, and cache calls against the recording backend | host |
-| 2 | 1 | Handover | the stock PROM netboots `shim-be`; the harness sees its marker line, restarts the CPUs little-endian, the little-endian stage loads `osloader` from L1, and the loader prints its banner on the IOC3 UART; Config0 read by the stage shows little-endian | L1 |
+| 2 | 1 | Handover | replaced by the chain loader ([6.2](#6-2-near-term-a-shim-on-the-stock-prom-handover)): the stock PROM boots the shim from a volume header, our little-endian stage loads `osloader`, and the loader prints its banner on the IOC3 UART. Old row: `git show 9299e33b:docs/designs/origint-nt-platform.md` | L1 |
 | 3 | 1 | Clock, interrupts, restart | the banner prints Hub, Bridge, nasid and measured Count rate, within 1 percent of the Count frequency the harness configures on the model (its property is named on the machine page; unknown today), checked against `PI_RT_COUNT`; `tick` lines number 100 per `PI_RT_COUNT` second within 1; boot reaches bug check `0x7B`. Then `HalReturnToFirmware(Reboot)` makes the PROM banner reappear and the shim run again; a boot variable written by the HAL is read back by the stage after the restart; `HalSetRealTimeClock` then `HalQueryRealTimeClock` two seconds later reads within one second, before and after the restart. The KX-window access reports its instruction count | L1, L3, L4 |
 | 4 | 1 | Disk | on the cloned install (a raw 1 GiB disk behind ISP1040 device 0), `ql10wnt.sys` boots NT from the SCSI disk. A boot-start smoke driver reads sector 0 and compares its hash with the host's, reads a named 1 MiB file through the file system and compares its CRC with the host's, reads 64 KiB into a buffer spanning three non-contiguous pages and compares it, and counts interrupts: equal to completed requests during the run, zero in ten idle seconds. It prints one pass line with the counts on UART B. A model rejection of an ISP mailbox command fails the milestone and the command is named in the model's log | L1, L2, L3 |
 | 5 | 1 | Model assumptions | from the little-endian stage, no NT, each test written to fail if its assumption is wrong: a non-palindromic pattern at 1, 2, 4 and 8 bytes through an I/O-mode window to the ISP1040 (the 16-bit product-id register equals the qtest's value) and through a memory-mode window to the IOC3 scratch register; a configuration dword at device 0 reads `0x10201077`; the same ISP1040 reached through a window whose number differs from its device number (B7); the shim's own ISP mailbox sequence runs; a bus-master write seen from the CPU, using the ISP mailbox RAM-dump command as the initiator if the model implements its DMA (otherwise the row records the gap and milestone 4's disk read is the first DMA test) | host + guest |
-| 6 | 1 | Console and keys | (a) stock `serial.sys` loads on the IOC3 port with a port-type resource and echoes a line sent from the harness; (b) the IOC3 keyboard driver delivers a `sendkey` sequence to the class driver and the smoke driver prints the scancodes | L3 |
-| 7 | 1 | Text setup | with `vga.sys` and QEMU's `VGA` in an option slot (two windows, B7) and the patched CD: (a) display: a QEMU screendump taken at the welcome screen decodes, with the OEM font, to the setup title line, golden crop hash; (b) keyboard: `sendkey` Enter advances to the licence screen and F8 past it, each checked by decode; (c) disk: setup lists the 1 GiB disk with its size, creates and formats a FAT partition, copies files and asks to restart. The wall-clock cap is three times the first run | patched CD |
-| 8 | 1 | Desktop and network | (a) the display path of milestone 7 under `framebuf.dll`: the test application's rectangles read back at 8, 16 and 32 bpp; (b) with `pcnet` and `amdpcn.sys`, then with `tulip` and `dc21x4.sys`, an ARP request and reply appear in QEMU's network dump | L3 |
+| 6 | 1 | Console and keys | (a) `ioc3ser.sys` moves a file both ways over the IOC3 port ([5.3](#5-3-serial-ports)); (b) the IOC3 keyboard driver delivers a `sendkey` sequence to the class driver and the smoke driver prints the scancodes | L3 |
+| 7 | 1 | Text setup | replaced: `vga.sys` does not work ([5.5](#5-5-display)), and unattended Setup from the patched CD runs as the `*-setup` boot checks ([Origin 2000 status](../status/ip27-origin-2000.md)). Old row: `git show 9299e33b:docs/designs/origint-nt-platform.md` | patched CD |
+| 8 | 1 | Desktop and network | (a) the display path under `framebuf.dll`: the test application's rectangles read back at 8, 16 and 32 bpp; (b) replaced by `ioc3net.sys` ([5.4](#5-4-network)); old text: `git show 9299e33b:docs/designs/origint-nt-platform.md` | L3 |
 | 9 | 2 | Origin 2000 node 0 | milestones 3 to 5 repeat unchanged in configuration on `origin2000` with one node, except the NIC test (no option slots); the banner reports a Crossbow at widget 0 and the BaseIO Bridge at widget 8; interrupts reach the Hub through the Crossbow; a forced bus error on a dead widget produces the HAL's decoded message | L1, L3 |
 | 10 | 3 | Second CPU | with `NTKRNLMP.EXE` as the kernel, `KeNumberProcessors` is 2 (printed by the smoke driver); an IPI test runs a function on each CPU through `KeIpiGenericCall`-style paths; a TLB shootdown test remaps a page under a reader on the other CPU and sees the change; both CPUs take clock ticks; the disk test of milestone 4 runs while both are busy | L3 |
 
-Later: more than one node. One test per unknown, each written to fail if the policy is wrong rather than the model: Bridge
+Later: more than two nodes. One test per unknown, each written to fail if the policy is wrong rather than the model: Bridge
 register lane, configuration lane, Hub swap, the clock level, and, a read through the wired page compared with the KX-window read of the same address.
 
 ## 9. Risks and unknowns
@@ -572,11 +545,11 @@ register lane, configuration lane, Hub swap, the clock level, and, a read throug
 |---|---|---|---|---|
 | 1 | `serial.sys` may not honour a returned non-zero address space (`ndis.sys`, `scsiport.sys` and `videoprt.sys` do: disassembly; `scsiport` and `videoprt` also run) | `ndis.sys` observed in the binary only; `serial.sys` unknown | a NIC or serial port with a driver that maps the pointer again needs new code | `ndis.sys` and `serial.sys` on a model that has them; milestones 6 and 8 |
 | 2 | Bridge A.2 tables read from OCR; device-window lanes in I/O mode, configuration cycles and register lane for little-endian | inferred / approximation | stock drivers and config reads | the Bridge change's manual page and milestone 5 |
-| 3 | DMA in little-endian mode never run; the ISP mailbox sequence of `ql10wnt.sys` untested on the model | unknown | ISP queues, NIC rings, disk | milestones 5 and 4 |
-| 4 | Clock IRQL and `HalpIpi` entry convention | unknown | stage 3 lost IPIs | reading `NTKRNLMP.EXE` at milestone 3 |
-| 5 | Netboot of the shim ELF and PROM `Load` limits on the model; handover works only in the emulator; what drives R10000 mode bits at reset is unknown | inferred / unknown | shim placement; the shim path is model-only | milestone 2; the rebuilt PROM |
+| 3 | DMA in little-endian mode has run only in the model (the disk checks pass); no hardware | unknown | ISP queues, NIC rings, disk | hardware |
+| 4 | Clock IRQL and `HalpIpi` entry convention | unknown | stage 3 lost IPIs | reading `NTKRNLMP.EXE` (the clock, interrupts and restart test) |
+| 5 | What drives R10000 mode bits at reset is unknown; the chain loader relies on the Hub replaying the mode word, which only the model does | inferred / unknown | the shim path is model-only | hardware; the rebuilt PROM |
 | 6 | R12000 takes the generic kernel path (no FrameMask write); LL/SC erratum on rev 2.6; NEC's `nop` padding | unknown | hardware or R12000 only | R10000 errata sheets (not read); a model R12000 |
-| 7 | NT boot variables without PROM fields; two-digit RTC year rule | unknown | restart and clock date | the write-and-reboot test of milestone 3 |
+| 7 | NT boot variables without PROM fields; two-digit RTC year rule | unknown | restart and clock date | the write-and-reboot test (the clock, interrupts and restart test) |
 
 ## 10. Sources and exposure
 
