@@ -800,8 +800,9 @@ for i, n in enumerate([0, 1, 5, 31, 32, 63, 64, 65]):
                  stubs={0x66F8: Stub(ret=0, args=0), 0x66DC: Stub(ret=0, args=0)}, note="bit n of a doubleword cleared between the two callees"))
 
 for i, (sel, name) in enumerate([(3, b"abcdefghijklmnopqr"), (0x13, b"short"), (0xF3, b""), (2, b"abc"), (4, b"abc"), (0, b"x"), (0x3, b"abcdefghijklmn")]):
+    # 0x45208 runs real and is Rust now, retiring fewer instructions than SGI's, so the count is not compared.
     add(Scenario(name="g.report_device_name.%d" % i, function=0x64258, args=(BUF + 0x200, sel), ram=RAM, regs={"gp": GP}, budget=2000, real=(0x45208,), init=[(BUF + 0x200, name + b"\0")],
-                 stubs={0x680CC: Stub(ret=0x31 + i, args=2, view=lambda m, a: (a[0], bytes(m.model.read(a[1], 16)).hex()))}, note="14 bytes of the name copied and reported when the low four bits of the selector are 3"))
+                 stubs={0x680CC: Stub(ret=0x31 + i, args=2, view=lambda m, a: (a[0], bytes(m.model.read(a[1], 16)).hex()))}, note="14 bytes of the name copied and reported when the low four bits of the selector are 3")).same_count = False
 
 for i, (r, args) in enumerate([(0x80, (0x1111, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88)), (0, (0x1111, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88)), (0x7F, (1, 2, 3, 4, 5, 6, 7, 8)),
                                (0xFF, (BUF, 0x1234, 0, M64, 0, 0, 0, 5)), (0x100, (BUF, 9, 9, 9, 9, 9, 9, 9)), (0x180, (0, 0, 0, 0, 0, 0, 0, 0))]):
@@ -2139,3 +2140,8 @@ import scenarios_ip35_router_r5  # noqa: E402,F401  (package ip35-router-r5, in 
 import scenarios_ip35_error_report_r5  # noqa: E402,F401  (package ip35-error_report-r5, in its own file)
 import scenarios_ip35_reset_r5  # noqa: E402,F401  (package reset-r5, in its own file)
 import scenarios_ip35_diag_r5  # noqa: E402,F401  (package diag-r5, in its own file)
+import scenarios_ip35_monitor_r5  # noqa: E402,F401  (package monitor-r5, in its own file)
+import scenarios_ip35_cpu_r5  # noqa: E402,F401  (package cpu-r5, in its own file)
+import scenarios_ip35_klconfig_r5  # noqa: E402,F401  (package ip35-klconfig-r5, in its own file)
+import scenarios_ip35_memory_r5  # noqa: E402,F401  (package ip35-memory-r5, in its own file)
+import scenarios_ip35_cache_r5  # noqa: E402,F401  (package ip35-cache-r5, in its own file)
