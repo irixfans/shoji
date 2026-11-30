@@ -1,0 +1,55 @@
+# IP27 CPU PROM 6.156, work package az: 27 functions no slice runs (flash 0x2a60 to 0xa394)
+
+Written from the shipped 6.156 payload (sha256 of the container `0dbd5d5f...`, payload `c2c69bf3...`) by reading the disassembly of each routine. None of the 27 runs in any stock capture, so every grade is inferred from the instructions alone. Callers are other SGI routines the reading did not follow, so the argument names are ours and say what the instructions do with each register. Where a routine reads or writes a PROM address the table gives the flash offset; what is stored there is SGI's data and is not read here.
+
+| Address | Name | Built as | Behaviour | Grade |
+|---|---|---|---|---|
+| 0x2a60 | exception_stop_243 | assembly | the first of three twin exception stops: sets CU1, FR and EXL in Status, writes Cause, EPC and BadVAddr to the local hub's word at 0x9200000001000020, then runs the handler parked in `$f2` if there is one, else the one in `$f1` (on `a0`, EXL cleared, `a1` = 1, through 0x5aea4); with neither it parks the registers (0x50c8), sets bit 53 of the hub word at 0x9200000001600108, calls 0x5914 and ends in the report routine 0x2788 with code 243 and a text pointer. | inferred |
+| 0x2b54 | exception_stop_244 | assembly | as 0x2a60, with code 244 and the next text. | inferred |
+| 0x2c48 | exception_stop_245 | assembly | as 0x2a60, with code 245 and the next text. | inferred |
+| 0x4884 | launch_wait | assembly | the launch mailbox: finds the node's block (0x4848), picks the register slot of the machine word at 0x9000000010000090, clears the 80-byte block and a magic doubleword, then toggles a marker (0x45, 0x46) in that slot while it waits for the block's launch word, checking the magic and the launch address's complement, sets `sp` and `gp` from the block and calls the address. Inside it are three entries SGI's code jumps to: 0x4bd0 posts a launch (`a2`, `~a2`, `a3`, `t0`, `t1`), 0x4c34 waits for the launch word to clear with `a2` tries of 10,000 loops and 0x4c78 reports the state (1 if the complement word is set, 2 if only the launch word is, else 0). | inferred |
+| 0x5840 | tlb_entry_hi | assembly | makes `t5` the uncached alias of its own body at 0x5868 and jumps there; the body reads the TLB entry `a0` and returns its EntryHi (the register's own value is put back). | inferred |
+| 0x5884 | tlb_entry_lo | assembly | as 0x5840 for 0x58ac: returns EntryLo0 of TLB entry `a0`, or EntryLo1 when `a1` is non-zero; EntryHi is put back. | inferred |
+| 0x5b30 | uncached_if_asid1 | Rust | `(a)`: `a` or-ed with 0xffffffffa0000000 when the current ASID is 1, else `a`. | inferred |
+| 0x5c10 | flash_check_programmable | assembly | `(dev, off, src, n)`: asks the device's prepare hook (+16) first and returns -5 if it reports a fault; with `n` zero returns 0; else checks that the `n` bytes (width 0/3: bytes, 1: halfwords, 2: bytes, byte offsets taken the device's way) at the device's base + `off` can take `src` without an erase, i.e. that no bit that is 0 in the flash is 1 in `src`, returning 0 when so and -3 at the first bit that is not. | inferred |
+| 0x5e88 | unsupported_a | Rust | returns -1. | inferred |
+| 0x5e90 | unsupported_b | Rust | returns -1. | inferred |
+| 0x5e98 | supported_zero | Rust | returns 0. | inferred |
+| 0x5ea0 | noop_hook | assembly | returns, doing nothing. | inferred |
+| 0x611c | unsupported_c | Rust | returns -1. | inferred |
+| 0x64a8 | put_string | assembly | `(dev, s)`: sends each byte of the string `s` (a default text in the PROM when `s` is 0) to 0x19fd8 with `dev`; returns 0 at the end and -1 when that call returns negative. Its second entry, 0x6568, takes `(s)`, asks 0x4010 for the device and calls the first with it. | inferred |
+| 0x6598 | ring_get | Rust | `(q)`: pops one byte from a 128-byte ring (write index at +132, read index at +136, bytes from +4) and returns it, or -1 when the indices are equal. | inferred |
+| 0x6674 | open_formatted | assembly | `(ctx, a, b, c)`: formats a text from `a`, `b`, `c` into `ctx` + 440 (0x581b4), asks 0x541c0 and 0x53f34 for a handle and a 16-byte record, and clears the 16 bytes with 0x57afc; returns the negative status of the first of them that fails, else the clear's return. | inferred |
+| 0x671c | command_poll | assembly | `(reg, a, b, delay)`: writes the command word `(a << 10) / (b << 2) / v` to `reg`, `v` being 0x5a908's return, waits for bit 1 of the reply, waits `delay` (0x5ad88) and returns bit 0. | inferred |
+| 0x6d70 | class_entry | assembly | `(code)`: the address of the PROM's data entry for the class `code & 0xf0`: 0x00 and 0x50 give flash 0x60e98, 0x10 gives 0x6ccb8, 0x20 gives 0x6c9c0, 0xf0 gives 0x6ccc0 and any other gives 0x6ccc8 (mapped at 0xc00000001fc00000 plus the offset). What the entries hold is SGI's data and is not read here. | inferred |
+| 0x8b28 | drain_log | assembly | `(call, flag)`: walks the node's message buffer (0x9600000001bd0000 of the node 0x5ac1c names), a text of lines ended by 10, calls `call` with each line (and `flag` first when it is non-zero) unless the line begins with `!` and `flag` is zero, then clears the buffer's length word. | inferred |
+| 0x8ff0 | read_hub_record | assembly | `(nasid, out, p)`: reads the node's hub block through 0x5aee4 and prints two texts (0x57844); then, when bit 0 of the block's word at +12 is set, fills a record in `out` (+8, or +88 when the bit is set) from 12, 20, 28 and 68 of the node's 0x92 window and eight pairs of words of its table, and calls 0x5af4c. | inferred |
+| 0x9124 | board_class | assembly | `(nasid, kind)`: the board record of `kind` on node `nasid` (0x45884), 2 when there is none; the record's byte 6 when its halfword at +32 equals `nasid`, else 2. | inferred |
+| 0x91a8 | refresh_samples | assembly | `(blk)`: rolls samples forward: for each of four stamp and value pairs of the block that is recent (the hub counter at 0x9200000001030100 within 90,000,000 ticks of the stamp), copies the value to the latest slot (+488, +504, +520, +536); then, for the two entries from +440, copies a recent third pair into the entry when it is empty. | inferred |
+| 0x9418 | refresh_sample | assembly | `(blk)`: when byte +57 is set: copies the three words at +8 to +48 over +32 when the counter is within 90,000,000 ticks of the stamp at +0, else clears the byte. | inferred |
+| 0x97ec | lock_release | Rust | `(dev)`: clears bit 1 of the word at +732. | inferred |
+| 0x9800 | hub_node_id | Rust | the low 16 bits of the doubleword at 0x9200000001000020, sign-extended. | inferred |
+| 0x9824 | lock_acquire | assembly | `(dev, verbose, v)`: waits for bit 1 of the word at `dev` + 732 to clear (up to 500 polls, 50 apart), sets it and checks it stuck; returns 1 when it did and 0 when the wait ran out or the bit did not stick, printing a text with `v` first when `verbose`. | inferred |
+| 0xa394 | flash_check_erased | assembly | `(dev, sector)`: asks the prepare hook (+16), returns -5 if it reports a fault, then checks that the 64 KiB at the device's base + `sector` << 16 are all ones in the device's width (bytes, halfwords or doublewords) and returns 0 if so, else -4. | inferred |
+
+## How the routines are built
+
+Rust only where a C caller can take it: 0x5b30, 0x5e88, 0x5e90, 0x5e98, 0x5ea0, 0x611c, 0x6598, 0x97ec and 0x9800 (9 routines; the constant returns and the no-op are two instructions, and 0x5ea0's Rust happens to equal SGI's bytes). The other 18 are SGI's instruction sequences in assembly (`ip27/prom/src/pk_az.rs`, first written by `tools/pack/asmgen.py --n64`), laid at SGI's addresses. They use `k0` and `k1` as scratch, `$f1` and `$f2` as parked handler pointers, `t0` to `t4` as arguments or results (the n64 assembler's `t0` is `$12`, not objdump's `$8`, so the source writes registers as numbers), keep a return address in `t4`, jump between their own entries, or depend on SGI's frame size, so a compiler's register use would change what a caller sees. After `tools/pack/overlay.py` the 20 routines that are assembly or equal-bytes Rust equal the payload over each function's range (a byte compare).
+
+Rust that was tried and dropped: 0x6d70 compiles to 108 bytes but LLVM turns its five-way choice into a lookup table in `.rodata`, which would sit in the flash tail the routine runs before the copy to RAM; 0x9418 comes out 104 bytes against SGI's 100 and 0x91a8 384 against 360, and the flash has no hole that size.
+
+0x5840 and 0x5884 each build the uncached alias of their own body at 0x5868 and 0x58ac and jump there; the bodies end in `tlbr`.
+
+## Checks
+
+The harness (`tools/ip27prom-diff/scenarios_az.py`, 250 scenarios, all identical or passing) runs SGI's bytes and the rebuild on the same inputs: the exception stops with a handler in `$f2`, in `$f1` or neither; the launch mailbox from its top, with the launch words posted when it stores marker 0x46 (the loop-back jump patched to a stub that stops the run), and from each of its three inner entries; the flash checks across each device width, a faulting prepare hook and a bit that needs an erase; the ring with the indices at, past and below the wrap; the sample routines with stamps either side of the 90,000,000-tick window; the lock with the bit free at once, free late, never free and set but not sticking.
+
+- 0x5840 and 0x5884 end in `tlbr`, which the harness does not model, so only the byte comparison covers them. 0x4884 never returns, so the launch scenarios patch its loop-back jump.
+- The mutation check changes each immediate of the Rust routines in turn: 0x5b30 3 of 3 noticed, 0x5e98 1 of 1, 0x6598 2 of 2, 0x97ec 1 of 1 and 0x9800 3 of 3. 0x5e88, 0x5e90 and 0x611c have no immediate to change and are not on the mutation list. The assembly routines are mutated as well and show how well the scenarios reach them (0x4884 66 of 80, 0x5c10 16 of 33, 0x9824 8 of 21, 0xa394 7 of 16, the rest 78 to 100 percent); that is a statement about the scenarios, since those routines are SGI's bytes.
+- Words no scenario reaches (flash offsets): 24 of 267 in 0x4884 (0x49d4-0x49e4, 0x4ae4-0x4b00, 0x4b80-0x4b9c, 0x4c70, 0x4c74, 0x4cac), 8 of 158 in 0x5c10 (0x5df4-0x5e00, 0x5e68, 0x5e6c, 0x5e80, 0x5e84), 2 in 0x6674 (0x66ec, 0x66f0), 7 in 0x6d70 (0x6de0-0x6df8, the 0xf0 class), 2 in 0x91a8 (0x92dc, 0x92e0) and 5 in 0xa394 (0xa474, 0xa4cc-0xa4d8). The routines not listed are reached whole, bar 0x5840 and 0x5884.
+- The callees of the larger routines are stubs, so what they do to the buffers they are handed is the scenario author's claim.
+- No comparer capture: no stock run reaches any of the 27.
+
+## Not settled
+
+What the data at flash 0x6ccb8 to 0x6ccc8 holds (0x6d70's three of five targets are eight bytes apart, so they are probably pointers or short records, not texts). Which routine calls each of the three exception stops, and what the codes 243 to 245 report. The launch mailbox's block layout comes from its stores (magic doubleword, launch flag at +8, address at +16, its complement at +24, argument at +32, stack and global pointer at +40 and +48), not from a caller.

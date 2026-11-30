@@ -1,0 +1,19 @@
+# IP27 CPU PROM 6.156, work package nw05: directory dump, memory compare and router table commands (flash 0x13e58-0x15774, in part)
+
+Written from the shipped 6.156 payload (sha256 of the payload `c2c69bf3...`) by reading the disassembly of each routine. No stock capture runs any of them, so every grade is inferred from the instructions alone. Argument names are ours. `args` is the console command's argument cursor: 0x32cbc pops the next value from it.
+
+Not in this package: 0x147c8 and 0x1485c (the directory line printer and the run-by-run scan) stay SGI's bytes; our Rust for them came out 12 and 48 bytes larger than SGI's ranges and the flash tail has no hole left for either.
+
+0x14a8c, 0x1517c and 0x153c4 each had a second routine inside the range functions.txt gave them. They are split off here as 0x14bdc, 0x153a0 and 0x15770, so each has its own section.
+
+| Address | Behaviour | Grade |
+|---|---|---|
+| 0x13e58 | `(state, addr, len)`: prints a header with the state (above 7 becomes -1), the address and the length. For each 128-byte line of `len` bytes from `addr` (40 bits, a 4,096-byte page at a time, at least one page) reads the directory word through the uncached node window; when the state is -1 or bits 9:7 of the low halfword equal it, asks 0x32d30 (with a zeroed local word and 23) whether to go on, returning -1 when it says no, and prints node, address, bits 15:12, an owner-kind name (bits 11:10), a state name (bits 9:7) and the halfword. Returns 0. | inferred |
+| 0x14078 | The same for the premium directory: one directory word per 4,096-byte page, the state in bits 15:13, the owner kind in bits 23:22 and the field in bits 32:24; the state is not clamped. | inferred |
+| 0x142c8 | `(args, mode)`: the directory dump command. Pops a state (mode 3 and up), a length (2 and up) and a start (1 and up). Mode 0 prints a notice, calls 0x14244 and dumps from the local node. Reads the node's memory register at +0x1a00018 of its window, whose 3-bit fields give the size of each 512 MB bank, and calls 0x13e58, or 0x14078 when bit 28 is set, once for each bank's span; only the first span is cut to the length, and an empty bank ends a span. Returns the last call's result. | inferred |
+| 0x14a8c | `(args, mode)`: the memory commands. Pops a count (not in mode 3) and two more values; mode 0 calls 0x47364, mode 1 0x549dc, mode 2 0x14a18 and prints `Same` or the address that differs, mode 3 prints the sum 0x2a840 returns. Returns the last call's result. | inferred |
+| 0x14bdc | Prints a banner line with the first doubleword of the PROM's data table. | inferred |
+| 0x1517c | `(handle)`: the router port counters. Reads register 0 through 0x53954; a low nibble other than 1 prints a refusal. Otherwise prints bits 27:24 as the local status and, for ports 1 to 6, the fields of the port's registers 0x88 and 0x10 under a header, then clears the second through 0x5390c. A failed access prints 0x24008's text for its code. | inferred |
+| 0x153a0 | `(args)`: pops a handle and runs 0x1517c. | inferred |
+| 0x153c4 | `(args, remote)`: prints the local register table (16 doublewords) and the meta table (32), four to a line as the low 24 bits, for a hub or a router. With `remote` zero reads the node's own hub through the window and takes the node to be a hub; otherwise pops a handle, reads through 0x53954 and decides hub or router from the low nibble of register 0x600000. A failed read in the second table reports the code the last good read of the first left, not its own, as SGI's code does (its error branch there does not store the failing code). On the local path SGI's code also loads two stack words it never wrote into a handle and a status it never uses; ours does not. | inferred |
+| 0x15770 | `(args, set)`: with `set`, pops a value into the 32-bit field at +16 of the record `args` points to at +8; otherwise prints it as `maxerr`. | inferred |

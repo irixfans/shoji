@@ -10,7 +10,7 @@ Ruling 20 kept stock `framebuf.dll` with a shadow push on every head. The graphi
 
 ## Decision
 
-Each SGI head gets its own display driver DLL, built on one shared platform: a shared crate holding the display driver interface glue, the cached mirror of the screen and the dirty-rectangle push, with one module per head that does what that head's engine does well and punts the rest. The heads are not separate one-off drivers. The RAD4 stays on `framebuf.dll` (its pixels are CPU-addressable and its engine is unidentified).
+Each SGI head gets its own display driver DLL, built on one shared platform: a shared crate holding the display driver interface glue, the cached mirror of the screen and the dirty-rectangle push, with one module per head that does what that head's engine does well and punts the rest. The heads are not separate one-off drivers. The RAD4 stayed on `framebuf.dll` when this was decided (its pixels are CPU-addressable and its engine is unidentified); the amendment below ends that.
 
 ## Alternatives rejected
 
@@ -26,7 +26,8 @@ Decided by owner.
 
 1. The RAD4 no longer stays on `framebuf.dll`. The run's definition of done includes a RAD4 display DLL on `gdi-core`, and a `gl-core`-backed OpenGL driver for it, `rad4gl.dll`. The names are [D-0037](D-0037-graphics-driver-names.md)'s pattern; the DLL's own name is still the owner's.
 2. The RAD4 has no drawing engine. Its display DLL draws every call on the mirror and pushes the rectangle, so `rad4gl.dll` is `gl-core` with a name and a swap, not a board ICD: it has no geometry or raster back end to drive and no escape stream. [D-0036](D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands for a hardware ICD.
-3. Order of work and proofs stay as [graphics-rad4](../designs/graphics-rad4.md) sets them. The first step is the stock-`framebuf.dll` baseline of its access to the card ([origint notebook](../notebooks/origint.md)), which says what the DLL has to beat.
+3. Every head ships on our own display DLL, so stock `framebuf.dll` stays in the tree only as the reference build: the baseline of the card's accesses and the screen hash our DLL has to match run against it, and `rad4.sys` keeps working under it. It is not a shipped configuration.
+4. Order of work and proofs stay as [graphics-rad4](../designs/graphics-rad4.md) sets them. The first step is the stock-`framebuf.dll` baseline of its access to the card ([origint notebook](../notebooks/origint.md)), which says what the DLL has to beat.
 
 ## Links
 

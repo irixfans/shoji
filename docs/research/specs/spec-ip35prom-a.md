@@ -18,7 +18,7 @@ between microseconds and counter ticks uses `ticks = ((divider & 0x3ff0) >> 3) +
 | 0x6b73c | no arguments. Reads the divider, then the counter, returns `counter * ticks / 200` (product modulo 2^64) | established; observed (it is the wait loops' time source, millions of calls per boot) |
 | 0x6b79c | `(us)`: computes `deadline = counter + us * 200 / ticks` (reading the divider first, then the counter once) and reads the counter again until it is not below the deadline. SGI's loop divides the counter's address by one twice a pass, which is kept | established |
 
-The rebuild ([ip35/prom/src/pk_a.rs](../../../ip35/prom/src/pk_a.rs)) writes the hold and release routines (0x6b68c, 0x6b6b4) in Rust, with the same device requests in the same
+The rebuild ([ip35/prom/src/time.rs](../../../ip35/prom/src/time.rs)) writes the hold and release routines (0x6b68c, 0x6b6b4) in Rust, with the same device requests in the same
 order, and keeps the other four as SGI's instructions. The wait's length sets how often the counter is read, so its pass count follows it. The start, set and read routines
 retire SGI's count too: QEMU schedules the two processors by instruction count, and Rust versions two and three instructions shorter (no delay-slot nops, folded address
 building) moved where the processors switch, so the hybrid's requests differed from stock's from the first cache sweep (prom notebook, 2026-11-26). The harness checks that every

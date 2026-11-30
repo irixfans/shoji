@@ -18,8 +18,10 @@ routine, which became a logged no-op) on recorded inputs: about 216,000 calls on
 about 1,500 of them kept as the committed test vectors. For each call the return words, the console messages,
 the stores outside the call stack, in order and width, and the memory the call may change were recorded. The
 Rust routines reproduce all of it, both as host code and as the MIPS code built from them, run under Unicorn.
-The four assembly routines (`memmove`, `memset_zero`, `setjmp`, `longjmp`) assemble to the same machine words
-as the stock ones. Stack stores (locals, saved registers) are not compared: compiled code frames differ.
+`memmove` and `memset_zero` are Rust over the volatile accessors; the one partial-word load and store pair they need is
+inline assembly. `setjmp` and `longjmp` stay assembly, written from the buffer layout below, because the call returns twice.
+The four were run against the previous build's instruction-for-instruction copies under Unicorn (6,272 runs, no difference in
+the stores outside the stack or the memory left). Stack stores (locals, saved registers) are not compared: compiled code frames differ.
 The stock boot ran only part of this (the `EXEC` entries of the module map); the rest is read and emulated, not
 observed on the machine model.
 
@@ -84,9 +86,9 @@ table as `libc_string_mem::CTYPE`; the other users must read that one.
   addresses differ in the low two bits; otherwise one partial word (`lwl`/`swl`, `4 - (dst & 3)` bytes) when
   misaligned, then blocks of 16 bytes (four loads, then four stores), then bytes. Backward: bytes for `n < 16` or
   unlike alignment of the two ends; otherwise 1, 2 or 3 bytes (`lb`, `lh`) to align the end, blocks of 32 bytes
-  (eight loads, eight stores, top down), blocks of 16, single words, then bytes. Kept as assembly.
+  (eight loads, eight stores, top down), blocks of 16, single words, then bytes.
 - `memset_zero(dst, n)`: `n < 12` stores bytes; otherwise a partial `swl` of zero up to the word boundary, blocks of
-  32 bytes (eight `sw`), words, then bytes. Kept as assembly.
+  32 bytes (eight `sw`), words, then bytes.
 
 **Not rebuilt**: `0x810461a0` (five arguments) and `0x8104629c` (three): both call through an object's method table
 and build small cell records; they belong to the graphics console and are placed here by address only. The rebuild
@@ -133,7 +135,7 @@ A pair is two words in memory, high word first.
 
 `setjmp(buf)` stores 13 words: return address, stack pointer, frame pointer, `$16` to `$23`, the frame pointer again
 (word 11), then `$25` (word 12); returns 0. `longjmp(buf, v)` loads them back and returns `v`, or 1 when `v` is 0, to the
-saved return address. The assembly is kept; the compiler does not know `setjmp` returns twice, so a caller must not
+saved return address. It is assembly; the compiler does not know `setjmp` returns twice, so a caller must not
 rely on locals changed between the two calls. `setjmp` has 15 call sites and `longjmp` 13 (**inferred** from the module map: the menu loop and the line input's timeout
 among them); the stock boot ran `setjmp` but did not reach `longjmp`.
 

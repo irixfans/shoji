@@ -34,7 +34,7 @@ Each row gives one representative input. Sizes are relative to LZMA on the same 
 
 ## Recommendation per machine
 
-- O2 (IP32): keep LZMA. The dual image already fits, with 223,864 bytes measured with both halves at -Oz, so the packers would save bytes the O2 does not need.
+- O2 (IP32): keep LZMA. The dual image already fits, with 222,596 bytes measured with both halves at -Oz and the stock assets, so the packers would save bytes the O2 does not need.
 - IP27 (Origin 200, Origin 2000): the only machine short of flash. It lacks 3,939 bytes at r = 0.79 and has 87,211 spare at r = 0.59. Keep LZMA and bring the little-endian half toward r = 0.59 by sharing the Rust code. If the rebuild lands near 0.79, the bytecode monitor is the reserve. It would leave 25,712 bytes spare. Context mixing saves 30,034 bytes on the big-endian CPU PROM and monitor stream, more than the 3,939-byte deficit. Its little-endian share was not measured on IP27, and its decode cost fails section 7, so it stays out unless the owner changes the budget.
 - IP35 (Origin 300, Origin 350, Fuel, Tezro): keep LZMA. The machine has 466,111 bytes spare at r = 1.00 with no packer.
 
@@ -95,9 +95,9 @@ Question: does a different lc, lp or pb, a stronger encoder or another stream or
 
 **Answer: the final flash keeps lc 1, lp 2, pb 2, liblzma at `xz -9e`'s mode (what `dualpack.py` does), big-endian image then little-endian. The best alternative of each kind saves under 0.12 percent of the stream, so no change.**
 
-Inputs: big-endian at -Oz (ship equals proof for it), little-endian ship at -Oz with arcfw at the flash shift (`firmware-le-dual`, the pair the dual image carries). The stream is 181,919 bytes, and 1 percent of it is 1,819.
+Inputs: big-endian at -Oz (ship equals proof for it), little-endian ship at -Oz with arcfw at the flash shift (`firmware-le-dual`, the pair the dual image carries). The stream is 181,919 bytes in the zero-asset build (193,474 with the assets), and 1 percent of it is 1,819.
 
-**The anchor does not reproduce.** [Section 12.1](../designs/dual-boot-image.md#121-flash-bytes-each-technique-on-and-off-measured-dualpackpy-measure) gives 187,106 bytes for the -Oz pair without arcfw at lc 1, lp 2, pb 2. On today's `main`, `dualpack.py measure` on the same pair (big-endian -Oz, little-endian proof) gives 175,661. The code half matches (59,235 bytes for the little-endian code after the big-endian code, *r* 0.599 in both) and the data chunks differ: the little-endian data alone is 18,419 bytes against 29,891 then. I did not trace which change shrank them. The sweep is anchored on 175,661. With the ship little-endian build and no arcfw the stream is 178,881, and with arcfw 181,919.
+**The anchor reproduces with the stock assets.** [Section 12.1](../designs/dual-boot-image.md#121-flash-bytes-each-technique-on-and-off-measured-dualpackpy-measure) gives 187,106 bytes for the -Oz pair without arcfw at lc 1, lp 2, pb 2. `dualpack.py measure` on today's pair gives 187,106 when the firmware is built with `SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin` and 175,661 without it, where the bitmaps and fonts `build.rs` copies in are zeros (the little-endian data alone is 18,419 bytes against 29,891). Every size in this addendum below is of a zero-asset build, 11,400 to 11,600 bytes under the shipped one, so read its percentages, not its byte counts. The with-assets pair with arcfw at the flash shift is 193,474 bytes; the decision does not change: next best setting 0 2 2 at +94, best order saves 365 bytes (0.19 percent) for a big-endian decode of 54.5 million instructions against 35.4 million, best encoder (liblzma bt3) saves 357. The field split ran on the text chunk, which assets do not touch.
 
 **Settings** (liblzma, then p7zip, which also takes lc plus lp over 4). Best settings by input, bytes:
 
@@ -136,7 +136,7 @@ The setting moves decode cost by under 1.1 percent among the viable ones, and 4.
 | Same, 16 KiB blocks | 181,981 | 691,792 | 51.6 million |
 | Same, 4 KiB blocks | 182,911 | 691,792 | 51.7 million |
 
-Any order that puts little-endian bytes before the last big-endian byte makes a big-endian CPU decode them too. The best one saves 202 bytes (0.11 percent) for a 59 percent larger big-endian decode, a decoder that scatters the pieces, and 4.9 percent against a 5 percent limit. Rejected.
+Any order that puts little-endian bytes before the last big-endian byte makes a big-endian CPU decode them too. The best one saves 202 bytes (0.11 percent) for a 59 percent larger big-endian decode, a decoder that scatters the pieces, and 4.9 percent against a 5 percent limit; with the assets it saves 365 bytes (0.19 percent) for 54 percent more big-endian decode. Rejected.
 
 **Elite packers on the ship builds.** Field split, run with the existing `mipsplit.py` on the text chunk of the ship pair (each stream at its best lc, lp, pb): the register-in-opcode plan is 7.6 percent bigger than plain LZMA for the big-endian code and 7.0 percent for both orders in one stream. The default plan is 21.9 and 24.2 percent bigger. This matches the earlier 6.2 to 17.4 percent; the split loses. Context mixing was not run. Its cost is 7,190 (lean) to 18,130 (full) instructions per byte against 82, so the big-endian half alone would take 87 to 220 times the shipped decode, from the earlier prototype's rates and not re-measured on these builds. Both fail as before; no elite packer wins on the O2.
 

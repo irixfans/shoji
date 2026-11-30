@@ -1,5 +1,6 @@
 # Documentation
 
+- [status/](status/README.md): the state of every machine in one table, with a page per machine: what works, how it boots, the firmware, the drivers, what is not done, and links to the boot logs and screenshots. Plain Markdown that reads on the forge.
 - [architecture.md](architecture.md): how the system fits together: the layers, how each machine boots from power-on to the NT desktop, byte order, display, input, disk and network per machine, and the source rules. Start here.
 - [plans/program.md](plans/program.md): the program plan: goals, workstreams with status and owners, the dependency graph and long poles, acceptance checks, the decisions log and the open inconsistencies between documents.
 - [decisions/](decisions/README.md): one short record per significant decision, with its date, who decided and the alternatives rejected.

@@ -180,8 +180,9 @@ Decided by owner; recorded in [D-0027](../decisions/D-0027-boot-badge-variant-7.
 - **Glint.** Both marks get a procedural chrome glint (palette cycling or a procedural sweep), drawn by code, not stored frames. It animates only while the PROM already waits, the unpack and the autoboot countdown, and adds no boot delay.
 - **Consequence for the glint (point for the owner to confirm, not a changed ruling).** Stage two cannot draw before the display is up: the [unpack-step display spike](dual-boot-image.md#progress-on-the-screen-spiked-2026-11-29-no-go) is no-go (1,644 and 1,880 bytes against a 1,024 limit).
 - So the glint would animate only in firmware waits after the display is up, the autoboot countdown and the Esc wait, not during the unpack, where UART A keeps its dots.
+  Built as the firmware hook `KeyInput::idle`, called once per poll of the key wait (`poll_key`), which serves both the Esc wait and the autoboot countdown; only the ship build overrides it, `boot_art::LAST_PLACEMENT` guards it, and `wait_for_key` restores the palette when the wait ends. The unpack (stage two) has no glint: the display spike ruled it out (no-go).
 
-Done since: the two marks and their placement ([the logos](#the-logos)). Not done: the glint and the ship builds' screendump references. Trademark use of either logo is not cleared here.
+Done since: the two marks and their placement ([the logos](#the-logos)). The glint is built ([the shared art crate](#the-shared-art-crate)). Not done: the ship builds' screendump references and any boot of the glint, so its look and the timer rate it assumes are unobserved. Trademark use of either logo is not cleared here.
 
 ## The shared art crate
 
@@ -191,11 +192,11 @@ Done since: the two marks and their placement ([the logos](#the-logos)). Not don
 - **Raster helpers** (`raster.rs`): a convex polygon, a thick line, a banded tube and an ellipse, all as one-pixel-high fills.
 - **Badge** (`badge.rs`): `draw_wordmark` is badge 7's chrome capitals, swoosh and tag, with the masks and per-row shear the O2 firmware used before it moved here; `render.py --art` generates `badge_data.rs`.
 - **Host**: `MemCanvas` hashes its pixels and writes PPM and PNG; its test checks the wordmark against the hash the generator records, and `cargo run -p shojiart --features host --example wordmark OUT.png` draws it.
-- **Marks**: `cube.rs` and `flag.rs` ([the logos](#the-logos)). **Stubs**: `glint.rs` and `cells.rs` are empty until their own changes.
+- **Marks**: `cube.rs` and `flag.rs` ([the logos](#the-logos)). **Glint** (`glint.rs`): `step(canvas, mark, last_frame, ticks, drawn)` cycles the wordmark's palette entries 11 to 13 and the mark's highlight entries (`GLINT` in `cube.rs`: 16 to 19; in `flag.rs`: the light shade of each pane, 61, 64, 67 and 70) toward white in one sweep, the mark first (peak at frame 3) and then the wordmark's top band, horizon and swoosh (7, 11, 15). The sweep takes 18 of every 64 frames, a frame being 2^22 ticks of the 66.6665 MHz CRIME timer (63 ms), and rests for the other 46. It writes the lit entries (at most eight) only when the frame changed, and nothing when the lockup was not drawn; `rest` puts every entry back for a wait that ends mid-sweep. Palette cycling won over a fill sweep because a sweep has to redraw the face rows through a diagonal clip (the mask walker again, hundreds of fills a frame) where the cycle is a table of peaks and a few writes. **Stub**: `cells.rs` is empty until its own change.
 
 ## The logos
 
-Each mark is one module of `crates/shojiart` with the same four items: `WIDTH`, `HEIGHT` (79, the badge's rows), `PALETTE` and `draw`. They are drawn from fills only, with the
+Each mark is one module of `crates/shojiart` with the same five items: `WIDTH`, `HEIGHT` (79, the badge's rows), `PALETTE`, `GLINT` (the entries the glint lifts) and `draw`. They are drawn from fills only, with the
 crate's raster helpers: no bitmap is stored, and the data is a palette and a few corner coordinates. The drawings follow the marks' public appearance (the Library had no
 holding of either logo that could be searched when this was written); nothing was taken from vendor source.
 
@@ -214,7 +215,7 @@ holding of either logo that could be searched when this was written); nothing wa
   firmwares; proof stays the stock-comparison build with no art. The mark's palette is installed with the colour map in `gfx_terminal.rs`.
 - **Host**: `cargo run -p shojiart --features host --example logos OUT.png` draws both lockups on the menu's background. Each mark has a pinned canvas hash, a check that no fill leaves
   the canvas and that every colour is one of the console's free entries, and the overlap and small-screen tests.
-- **Where the glint attaches** is not decided: `LAST_PLACEMENT` now holds the whole lockup's box.
+- **Where the glint attaches**: `boot_art::glint_tick` and `glint_restore`, behind `LAST_PLACEMENT` (the whole lockup's box); the firmware's `Arcs` key input calls them from `idle` and `wait_for_key` under the `boot-art` feature, reading the CRIME timer and writing entries through the console driver's palette operation.
 
 ## Option B: lattice
 

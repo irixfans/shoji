@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25
 - Decided by: maintainer's call (implemented in tools/compare, commit 02db0b31)
-- Status: in force
+- Status: in force, amended 2026-11-29 (see the amendment)
 
 ## Context
 
@@ -19,6 +19,10 @@ Counting passes; special timed entries per register.
 ## Consequences
 
 IP27 slice 6 compares identical to its last console line with eight leaf routines rebuilt. The IP35 stock capture is not identical to itself, so that hybrid is compared by register only.
+
+## Amendment, 2026-11-29: the test is behavioural, not bytes
+
+Every rebuilt PROM is Rust. A Rust rebuild is identical when it matches the stock run in requests, RAM stores and console, not in SGI's bytes. Stack-frame and return-address stores are a declared divergence class, in progress on branch `branch`.
 
 ## Links
 
