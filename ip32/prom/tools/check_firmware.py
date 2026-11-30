@@ -104,7 +104,7 @@ def main():
     ok &= image[0x34:0x38] == b"4.18"
     for off, (addr, length) in RECORDS.items():
         ok &= (word(off), word(off + 4)) == (addr, length)
-    ok &= syms.get("cache_flush_all") == CACHE_ROUTINES
+    ok &= syms.get("icache_fill_tags") == CACHE_ROUTINES      # the section's first routine; the Rust ones follow
     check("contract", bool(ok))
 
     bad = []

@@ -15,6 +15,8 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `newport-dll` | `newport.dll` | Indy Newport graphics: drawing through REX3 over a cached mirror ([README](newport-dll/README.md)) | display driver DLL for `win32k.sys` |
 | `newport-gl` | `newptgl.dll` | Indy Newport OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `newport.dll` at the swap ([README](newport-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
 | `crime-gl` | `crimegl.dll` | O2 OpenGL: `gl-core` with its CPU rasteriser, its pixels sent to `crime.dll` as a span stream the rendering engine draws ([README](crime-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
+| `gr2-dll` | `gr2.dll` | Express (GR2) graphics: solid fills by the console tokens, the rest pushed from a cached mirror as FIFO runs ([README](gr2-dll/README.md)) | display driver DLL for `win32k.sys` |
+| `gr2-gl` | `gr2gl.dll` | Express OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `gr2.dll` ([README](gr2-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
 | `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` and `o2-gl-scene` draw and check ([README](glscene/README.md)) | Win32 test program |
 | `gdiscene` | `gdiscene.exe` | the fixed GDI scene `indy-gdi-scene` draws and counts ([README](gdiscene/README.md)) | Win32 test program |
 | `stopdesk` | `stopdesk.exe` | the Indy's STOP-over-the-desktop check: a hard error from user mode makes the kernel bug-check with the display driver loaded ([README](stopdesk/README.md)) | Win32 test program |

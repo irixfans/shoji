@@ -287,6 +287,7 @@ name = "kona"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "gdi-core",
  "kona-defs",
  "mmio",
 ]
@@ -363,6 +364,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "mgras"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "mgras-defs",
+ "mmio",
+]
+
+[[package]]
 name = "mgras-defs"
 version = "0.0.0"
 
@@ -424,6 +435,16 @@ dependencies = [
 [[package]]
 name = "nt-mem"
 version = "0.0.0"
+
+[[package]]
+name = "odsy"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "mmio",
+ "odsy-defs",
+]
 
 [[package]]
 name = "odsy-defs"
@@ -501,6 +522,7 @@ dependencies = [
 name = "rad4"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
 ]

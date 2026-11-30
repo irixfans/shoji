@@ -177,7 +177,7 @@ pub struct Stage {
     pending: Option<u8>,
     scratch: [u8; MAX_SECTOR],
     fats: [FatSlot; MAX_VOLS],
-    next_fat: usize,
+    pub(crate) next_fat: usize,
     iso_disk: usize,
     iso_mounted: bool,
     iso: iso::Iso,
@@ -250,6 +250,8 @@ impl Stage {
         }
         let vol = fat::Vol::mount(p.disk(d), &mut self.scratch, base)?;
         let i = self.next_fat;
+        // A wild store reaches this counter before anything else checks it; name the address so the writer can be found.
+        assert!(i < MAX_VOLS, "stage data overwritten: next_fat at {:#x} holds {:#x}, stage at {:#x}, base {:#x}", &self.next_fat as *const usize as usize, i, self as *const Stage as usize, self.base);
         self.next_fat = (i + 1) % MAX_VOLS;
         self.fats[i] = FatSlot { used: true, disk: d, vol };
         Ok(i)

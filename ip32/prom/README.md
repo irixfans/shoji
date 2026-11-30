@@ -208,6 +208,7 @@ serial console; `tools/bootcheck/boot o2-prom-desktop` builds and boots it. Both
 big-endian ship build links at -Oz, which `build.sh` selects for it). The firmware draws the lockup through `crates/shojiart` (`firmware/src/boot_art.rs` adapts the toolkit's pen to its canvas), whose
 data `docs/designs/prom-boot-art/render.py --art` generates; [the design](../../docs/designs/prom-boot-art.md) has the details and `render.py --verify` checks a screendump.
 The `arcfw` feature no longer implies the art; the ship build adds it.
+The ship build also runs a chrome glint over the lockup while the menu waits for a key (the Esc wait and the autoboot countdown) and adds no delay; proof does not. It is built and unit-tested, not yet seen on a boot.
 
 ## NT ARC layer (build option)
 
@@ -232,6 +233,9 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
 - Stage two sends a dot to UART A for every 64 KiB it decodes (the decoder's `tick`), after setting the port up at 9600 baud, so the step is never silent for 100 ms: at most 36.7 ms measured, 5 dots big-endian and 11 little-endian. A graphical console shows nothing there. `dualgaps.py` measures it from a capture and `dualcount.py` under Unicorn.
 - With `arcfw` the layer segment is stored packed (`dualpack.py image --pack-arcfw`) and decoded when Start System offers the boot to it.
 - `divergences-dual.txt` lists what the big-endian comparison adds for the unpack step. `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1` builds the image from the ship builds of both firmwares and boots it little-endian.
+- `tools/run/ship-image.sh SHOJI_DIR OUT` builds the ship image into `OUT/prom.bin` with no boot and ends with `dualpack.py check`, which `o2prom_image`
+  runs after every dual pack: the image is within 524,288 bytes, every segment's sums are good, both halves decode from the stream equal to their
+  builds, the little-endian loaders and the packed ARC layer equal theirs. The stream stays lc 1, lp 2, pb 2: no other setting, encoder or order saved more than 0.19 percent ([notebook](../../docs/notebooks/windo2.md#2026-11-29-tuned-lzma-on-the-o2-dual-stream-keep-lc-1-lp-2-pb-2)).
 - `PROM_VARIANT=proof` makes `o2prom_image` (`tools/bootcheck/o2prom-image.sh`) build every firmware in the image with no art; the default is `ship`, which `boot` uses.
   `run-dual-d.sh SHOJI_DIR [d]` builds that proof image with `console=d AutoLoad=No`, captures the big-endian half on QEMU's o2 to `Option? `
   (`--ram --tb`) and runs `promtrace.py diff --ram --whole-run` against `$M5_RUN/cap-stock-d` with `divergences.txt` and `divergences-dual.txt`.
@@ -243,6 +247,7 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
 ```sh
 python3 tools/pack/dualpack.py measure BE_FIRMWARE.bin LE_FIRMWARE.bin      # stream sizes, techniques on and off, r
 python3 tools/pack/o2overlay.py BE_FW BE_NM LE_FW LE_NM EXECUTED            # what cold-module overlays cost the stream
+python3 tools/pack/dualpack.py check DUAL.bin --be-fw BE_FW --le-fw LE_FW [--arcfw LAYER]  # size, sums and both halves against their builds
 python3 tools/pack/dualcount.py DUAL.bin                                    # stage two's instructions, dots and longest silence per byte order (Unicorn)
 python3 tools/pack/dualgaps.py TRACE.jsonl                                   # the same for the big-endian half, from a pc-trace capture
 ```

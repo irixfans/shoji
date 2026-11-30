@@ -203,6 +203,7 @@ pub mod cache_r4x00;
 pub mod cache_rm7000;
 #[cfg(target_arch = "mips")]
 pub mod cache_op_stubs;
+pub mod r10k_tags;
 
 // -- group: monitor-core --
 

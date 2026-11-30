@@ -35,6 +35,10 @@ o2prom_image() {
       --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
       --be-unpack "$out/prom/unpack-mips/unpack.bin" --le-unpack "$out/prom/unpack-mipsel/unpack.bin" \
       --append arcfw="$out/devarc/flash-o2prom.bin" --pack-arcfw "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
+    # the host-side image check: fits the part, and both halves unpack to the builds they were packed from
+    python3 "$repo/tools/pack/dualpack.py" check "$out/prom.bin" --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
+      --arcfw "$out/devarc/flash-o2prom.bin" --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" >"$out/image-check.log" 2>&1 \
+      || { cat "$out/image-check.log"; exit 1; }
   else
     python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
       --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \

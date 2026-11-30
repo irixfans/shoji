@@ -313,6 +313,11 @@ impl Sys for Win32 {
     fn sleep(&mut self, ms: u32) {
         unsafe { Sleep(ms) };
     }
+
+    #[cfg(feature = "trace")]
+    fn refused(&mut self, dir: Dir, dev: u32, err: u32) {
+        unsafe { trace::line(&[6, (dir == Dir::In) as u32, dev, err, 0]) };
+    }
 }
 
 #[cfg(feature = "trace")]

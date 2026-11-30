@@ -173,6 +173,18 @@ impl<B: Bus> Player<B> {
         self.pushed = self.base;
     }
 
+    /// Returns the buffers the channel has played in full.
+    fn finish_played(&mut self) {
+        let (played, align) = (self.played(), self.fmt.align());
+        while self.len != 0 {
+            let s = self.slots[self.head];
+            if played < s.first + (s.len / align) as u64 {
+                break;
+            }
+            self.finish(s.len);
+        }
+    }
+
     /// Feeds the ring from the queue, completes the buffers that have played and stops an idle channel. Called when a buffer
     /// arrives and from the driver's timer.
     pub fn pump(&mut self) {
@@ -215,14 +227,7 @@ impl<B: Bus> Player<B> {
             self.started = true;
             self.last = 0;
         }
-        let played = self.played();
-        while self.len != 0 {
-            let s = self.slots[self.head];
-            if played < s.first + (s.len / align) as u64 {
-                break;
-            }
-            self.finish(s.len);
-        }
+        self.finish_played();
         if self.started && self.len == 0 && self.rd >= self.wr + TAIL {
             self.stop_run();
         }
@@ -236,6 +241,8 @@ impl<B: Bus> Player<B> {
         if self.started {
             self.track();
             self.stop_run();
+            // pump does nothing while paused, so a buffer already played would wait for the resume
+            self.finish_played();
             self.rewind();
         }
         self.paused = true;

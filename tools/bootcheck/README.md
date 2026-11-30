@@ -124,3 +124,24 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
 Run with `localhost/shoji-kits` as `TOOLCHAIN_IMAGE` and leave `TMPDIR` unset for the container steps,
 which makes wine segfault. QEMU's VGA card (the Origin 200's other checks' display) needs `vgamem_mb=1` to fit a Bridge device window; the RAD4's BAR2 goes through a Hub big window instead. Boots
 recorded from main are in `docs/notebooks/shared/bootcheck/`.
+
+## Running a proof
+
+The inputs `boot` needs that are not in the tree (a QEMU build, SGI's PROM payloads, the unpacked O2 PROM, a Jazz-made NT install, the NT CD mirror)
+are made once and kept in the test bench: `testbench/` in Launcher's durable root (the path in `~/.config/launcher/durable-root`). It has one
+directory per platform, `ip32` (O2), `ip27` (Origin 200 and 2000), `ip35` (Origin 300 family, Fuel) and `ip30` (Octane), each with an `ipNN.env`
+that exports the same names (`QEMU`, `INSTALLED`, `SETUP_DISKS`, `NT_KITS`, plus `QEMU_O2` and `PROM_UNPACK` on `ip32`, `IP27PROM_PAYLOAD` and
+`IO6_PROM` on `ip27`, `IP35PROM_PAYLOAD` on `ip35`) and says in comments how each was made. Never take an input from another run scratch; add
+it to the bench and its `README.md`. Only `ip32` has been run end to end; the other env files name inputs that exist but have not been tried, and
+the Indy and Indigo2 (iris) have nothing in the bench yet.
+
+```sh
+. "$(cat ~/.config/launcher/durable-root)"/testbench/ip32/ip32.env      # the platform's number; nothing else changes
+W=$(LAUNCHER/tools/launcher scratch new proof) && mkdir -p "$W/work" "$W/build"
+tools/bootcheck/stage-build "$W/work" "$W/build"                        # this tree's HAL and drivers; about half an hour on a busy host
+WORK=$W/work BUILD=$W/build tools/bootslot/bootslot tools/bootcheck/boot o2-prom-desktop
+```
+
+ORIGAMI is an Launcher checkout; the other commands run in this one. `boot` ends with the check's verdict (`bootcheck: CHECK: ok`); the serial log and
+screendumps are in `$W/work/boot/CHECK/`. Copy what the notebook needs, then `LAUNCHER/tools/launcher release "$W"`. A desktop check boots the disk its
+Setup check made (`o2-setup` for the O2), which the first run on new inputs makes (about 20 minutes on a busy host) and `SETUP_DISKS` keeps.

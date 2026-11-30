@@ -49,6 +49,15 @@ macro_rules! dmfc0 {
         v
     }};
 }
+/// `dmfc1 reg, $f<n>`: the 64-bit read of a floating-point register; Rust has no way to name one.
+#[macro_export]
+macro_rules! dmfc1 {
+    ($reg:literal) => {{
+        let v: u64;
+        unsafe { core::arch::asm!(concat!("dmfc1 {v}, $f", $reg), v = out(reg) v, options(nomem, nostack)) };
+        v
+    }};
+}
 /// `mtc0 value, reg`.
 #[macro_export]
 macro_rules! mtc0 {

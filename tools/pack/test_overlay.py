@@ -48,12 +48,12 @@ class Fixture:
     """The overlay run shared by the profiles' tests."""
     profile = []
 
-    def run_overlay(self, secs, stock=bytes([0xaa]) * 0x40):
+    def run_overlay(self, secs, stock=bytes([0xaa]) * 0x40, fns="0x10 0x10 fn_00010\n0x20 0x8 fn_00020\n"):
         with tempfile.TemporaryDirectory() as d:
             paths = [os.path.join(d, n) for n in ("stock", "elf", "fns", "out")]
             open(paths[0], "wb").write(stock)
             open(paths[1], "wb").write(elf(secs))
-            open(paths[2], "w").write("# c\n0x10 0x10 fn_00010\n0x20 0x8 fn_00020\n")
+            open(paths[2], "w").write("# c\n" + fns)
             rc = overlay.main(["overlay", *self.profile, *paths])
             return rc, open(paths[3], "rb").read() if rc == 0 else None
 
@@ -181,6 +181,17 @@ class Ip35Profile(Fixture, unittest.TestCase):
     def test_a_payload_that_does_not_sum_to_zero_is_left_alone(self):
         rc, out = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)], stock=self.payload(zero_sum=False))
         self.assertEqual(out[0xFF], 0)
+
+    def test_a_rebuilt_zero_pad_over_0xff_still_holds_the_checksum_byte(self):
+        pad = "0xb0 0x50 fn_000b0\n"
+        rc, out = self.run_overlay([(".text.fn_000b0", 0xc00000001fc000b0, bytes(80))], stock=self.payload(), fns=pad)
+        self.assertEqual(rc, 0)
+        self.assertEqual(sum(out) & 0xFF, 0)
+
+    def test_code_over_0xff_is_refused(self):
+        pad = "0xb0 0x50 fn_000b0\n"
+        with self.assertRaises(SystemExit):
+            self.run_overlay([(".text.fn_000b0", 0xc00000001fc000b0, b"\x11" * 80)], stock=self.payload(), fns=pad)
 
 
 class Ip30Profile(Fixture, unittest.TestCase):

@@ -386,6 +386,36 @@ fn pause_freezes_where_it_is_and_resume_continues_without_losing_or_repeating_a_
 }
 
 #[test]
+fn a_buffer_played_in_full_comes_back_even_when_the_stream_is_paused() {
+    let mut r = rig(Layout::Words);
+    r.p.chip.init().unwrap();
+    let mut keep = Vec::new();
+    submit(&mut r, &mut keep, 1, &ramp(1, 500));
+    submit(&mut r, &mut keep, 2, &ramp(1, 4000));
+    r.p.pump();
+    fake(&mut r).step(700);
+    r.p.pause();
+    assert_eq!(done(&mut r), [Done { tag: 1, bytes: 2000 }], "the first buffer finished before the pause");
+    r.p.resume();
+    play(&mut r, 4500, 100);
+    r.p.pump();
+    assert_eq!(done(&mut r).iter().map(|d| d.tag).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_queue_that_drained_before_the_pause_leaves_the_player_idle() {
+    let mut r = rig(Layout::Packed);
+    r.p.chip.init().unwrap();
+    let mut keep = Vec::new();
+    submit(&mut r, &mut keep, 7, &ramp(1, 300));
+    r.p.pump();
+    fake(&mut r).step(400);
+    r.p.pause();
+    assert!(r.p.is_idle() && r.p.is_paused());
+    assert_eq!(done(&mut r), [Done { tag: 7, bytes: 1200 }]);
+}
+
+#[test]
 fn reset_returns_the_buffers_with_the_bytes_that_played() {
     let mut r = rig(Layout::Words);
     r.p.chip.init().unwrap();

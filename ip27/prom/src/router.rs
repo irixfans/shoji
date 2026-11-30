@@ -1,4 +1,4 @@
-//! Work package ai: the network interface's table set-up of slice 5 (flash 0x4d8a8). Spec: docs/research/specs/spec-ip27prom-ai.md.
+//! Router and network discovery. Work package ai moved here: the routing tables' distribution (flash 0x4d8a8). Spec: docs/research/specs/spec-ip27prom-ai.md. Offsets of every function: subsystems.tsv.
 
 #![allow(dead_code, unused_unsafe)]
 
@@ -53,12 +53,12 @@ unsafe fn lh(a: u64) -> i64 {
     unsafe { rd16(a) as i16 as i64 }
 }
 
-/// Writes `n` words of the entry's table, from `src`, to the neighbour's registers from `reg`, eight bytes apart. False at the first failure.
+/// 0x4d8a8, helper: writes `n` words of the entry's table, from `src`, to the neighbour's registers from `reg`, eight bytes apart. False at the first failure.
 /// Its own piece: inlined four times the function is over its range.
 #[inline(never)]
 #[unsafe(export_name = "rb_fn_4d8a8_push")]
 #[unsafe(link_section = ".text.ovf.fn_4d8a8.push")]
-unsafe extern "C" fn push(blk: u64, idx: u64, reg: u64, src: u64, n: u64) -> bool {
+unsafe extern "C" fn write_table_words(blk: u64, idx: u64, reg: u64, src: u64, n: u64) -> bool {
     unsafe {
         let mut i = 0;
         while i < n {
@@ -76,7 +76,7 @@ unsafe extern "C" fn push(blk: u64, idx: u64, reg: u64, src: u64, n: u64) -> boo
 #[inline(never)]
 #[unsafe(export_name = "rb_fn_4d8a8")]
 #[unsafe(link_section = ".text.ovf.fn_4d8a8")]
-pub unsafe extern "C" fn distribute_tables() -> i64 {
+pub unsafe extern "C" fn distribute_routing_tables() -> i64 {
     unsafe {
         let mut frame = MaybeUninit::<[u64; 4]>::uninit();
         asm!("/* {0} */", in(reg) frame.as_mut_ptr(), options(nostack));
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn distribute_tables() -> i64 {
             let kind = rd8(e + 544);
             if kind == 1 {
                 fn_569cc(at!(pool, 608), idx, rd64(e + 576), lh(e + 546) as u64);
-                if !push(blk, idx, k!(0x63_8100u64), e + 584, 16) || !push(blk, idx, k!(0x63_8000u64), e + 648, 32) {
+                if !write_table_words(blk, idx, k!(0x63_8100u64), e + 584, 16) || !write_table_words(blk, idx, k!(0x63_8000u64), e + 648, 32) {
                     return ret;
                 }
                 count = lw(blk + 8);
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn distribute_tables() -> i64 {
                 }
                 let v = (rd64(sp + 8) & !0x7c0) | ((opaque(hw as u64) as i64 >> 4) as u64) << 6;
                 wr64(sp + 8, v);
-                if fn_5a854(blk, idx, 16, v) < 0 || !push(blk, idx, k!(0x7_0100u64), e + 676, 16) || !push(blk, idx, k!(0x7_0000u64), e + 740, 32) {
+                if fn_5a854(blk, idx, 16, v) < 0 || !write_table_words(blk, idx, k!(0x7_0100u64), e + 676, 16) || !write_table_words(blk, idx, k!(0x7_0000u64), e + 740, 32) {
                     return ret;
                 }
                 count = lw(blk + 8);

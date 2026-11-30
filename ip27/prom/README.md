@@ -21,6 +21,7 @@ every function start and its size, from the image's own control flow.
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `unpack/` | the unpacker of the packed image (below) |
 | `functions.txt` | flash offset, size and neutral name of every function |
+| `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
 | `targets/mips64-r10000-none.json` | big-endian MIPS IV, n64 |
 | `build.sh` | builds `ip27prom.elf` in the toolchain image |
 | `../../tools/pack/overlay.py` | lays the ELF's functions over the user's unpacked payload |
@@ -76,7 +77,7 @@ comparison.
 | `pk_af` | the routing tables (`0x4dd10`) |
 | `pk_ag` | the memory bank tests (`0x4caec`) |
 | `pk_ah` | leaf routines of slice 6 (`0x2ac04`, `0x326d0`, `0x326e8`, `0x3cdb4`, `0x44c94`, `0x46dc0`, `0x478d0`, `0x4b33c`) |
-| `pk_ai` | the network interface's table set-up (`0x4d8a8`) |
+| `pk_ai` | moved to `src/router.rs` (the routing tables' distribution, `0x4d8a8`) |
 | `pk_aj` | the NASID calculation (`0x4def0`, with its out-of-line tail `0x4e640`: one routine of 2,456 bytes) |
 | `pk_ak` | small routines of slice 6 (`0x2a9a0`, `0x2aa0c`, `0x393cc`, `0x3bb24`, `0x3bb8c`, `0x3d124`, `0x3d138`, `0x3d2a8`) |
 | `pk_al` | the decompressor's helpers, the program loader and small unit routines (`0x29ef4`, `0x2a0f4`, `0x2a144`, `0x2a614`, `0x2a674`, `0x2a718`, `0x39508`, `0x3952c`, `0x3a5ac`, `0x3a60c`) |
@@ -93,10 +94,44 @@ comparison.
 | `pk_aw` | the CP0 and FP register accessors slice 6 does not run: `dmtc0` of `$24` to `$31` (`0x432c`-`0x4364`), the `dmfc1` dispatcher (`0x436c`) and its table entries for `$f1` to `$f21` (`0x439c`-`0x443c`), SGI's instructions in assembly (30 routines) |
 | `pk_ax` | the floating-point register accessors slice 6 does not run: `dmfc1` of `$f22` to `$f31` and `dmtc1` of `$f1` to `$f19`, and the dispatcher that jumps into the `dmtc1` table by index (`0x4444`-`0x4554`, twenty-nine routines of 8 bytes and one of 48), SGI's instructions in assembly because Rust leaves the move out of the delay slot and comes out 12 bytes |
 | `pk_ay` | 30 functions slice 6 does not run: the FP-register setters, register spills and parks, reset-path steps and fill (`0x455c`-`0x45b4`, `0x45cc`, `0x45e0`, `0x46d4`-`0x4848`, `0x4cb0`, `0x4ed0`, `0x4fa4`, `0x50c8`-`0x513c`, `0x54d8`, `0x5598`, `0x5634`, `0x57ec`) |
+| `pk_az` | 27 functions no slice runs: the exception stops, the launch mailbox, TLB entry readers, flash programmable and erased checks, a string sender, a ring read, command polls, a message drain, hub record and board class readers, sample refreshers and a lock (`0x2a60`-`0x2c48`, `0x4884`, `0x5840`, `0x5884`, `0x5b30`, `0x5c10`, `0x5e88`-`0x5ea0`, `0x611c`, `0x64a8`-`0x6d70`, `0x8b28`-`0x9824`, `0xa394`) |
+| `pk_ba` | 27 functions no slice runs, 6,728 bytes, SGI's instructions in assembly: the flash erase sequence, record sorts and lookups, a postfix mask evaluator, node record addresses, the memory-fault line writers, a polling loop and printers (`0xa4ec`, `0xa5fc`, `0xadcc`, `0xb53c`, `0xbb0c`-`0xc3c8`, `0xc9d0`, `0xcfbc`, `0xdfb0`, `0xe2b0`, `0xf14c`-`0xf210`, `0xf99c`, `0xfc40`-`0xfea4`, `0x1173c`, `0x1240c`, `0x1349c`, `0x13c3c`, `0x14244`, `0x14574`) |
+| `pk_bb` | 27 functions no slice runs (`0x14a18`, `0x14c2c`, `0x14ed0`, `0x157d4`, `0x15be8`, `0x164c4`-`0x16660`, `0x16a34`-`0x16b98`, `0x18a18`-`0x18a80`): the PROM log's and the I2C driver's error texts, two Hub block commands, a widget register record; 12 are Rust, 15 assembly |
+| `pk_bc` | 27 functions no slice runs between `0x18a8c` and `0x1c3f8`: the address returns, the hub slot flush, the link-table lookups, the line reader, the flag-string and microsecond routines and the configuration dump (`0x18a8c`-`0x18abc`, `0x18e78`-`0x18ff4`, `0x1957c`, `0x1a35c`-`0x1a59c`, `0x1a7f4`-`0x1a828`, `0x1b444`, `0x1bb4c`, `0x1c09c`-`0x1c120`, `0x1c294`, `0x1c3f8`) |
+| `pk_bd` | 27 routing-topology, queue and request helpers no slice runs (`0x1c7c4`-`0x228f0`): 24 are SGI's instructions in assembly, `0x1d984`, `0x1ea9c` and `0x200ac` are Rust |
+| `pk_be` | 27 functions no slice runs between `0x2321c` and `0x28820`: a ring of 24-byte entries, the nibble helpers, the table-address getters and their dispatcher, two console reports, a decimal parser, the memory alias check and the trap address decoder (nine Rust, eighteen SGI's instructions in assembly) |
+| `pk_bf` | 22 functions no slice runs: the node-record dumps and register-field printers (`0x288cc`-`0x2c2d4`) and the routines they call outside that range (`0x2f204`, `0x30498`, `0x3043c`, `0x30ab8`, `0x32560`, `0x32cbc`), SGI's instructions in assembly |
+| `pk_bg` | 3 functions no slice runs: the answer prompt and its two flag setters (`0x187b8`, `0x1891c`, `0x189b8`), SGI's instructions in assembly; `0x187b8` is listed as three functions in `functions.txt` (the dispatcher and getters the package first carried are `pk_bb` and `pk_bc`) |
+| `pk_nw01` | 7 functions no slice runs, all Rust: the node record dump's heading, address report, entry walk, word, flag-mask and part printers (`0x65dc`, `0x6124`, `0x6aa0`, `0x6e3c`, `0x80e4`, `0x817c`, `0x845c`) |
+| `pk_nw02` | 16 of the 20 functions of package cpu-new-02, all Rust (`0x0857c`, `0x08868`, `0x08998`, `0x09310`, `0x0947c`, `0x09578`, `0x09680`, `0x0a588`, `0x0ab68`, `0x0ae1c`, `0x0b034`, `0x0b19c`, `0x0b460`, `0x0bf60`, `0x0c01c`, `0x0c278`): the component walkers, the router error report, the memory-bank percent lines, the promlog start and the slot helpers; `0x08c5c`, `0x0992c`, `0x0b598` and `0x0bc28` are still SGI's bytes. `0x0857c`, `0x08868`, `0x08998`, `0x09578` and `0x0ab68` are overflow functions |
+| `pk_nw03` | functions no slice runs, in Rust: the byte-limit clamps (`0xc4dc`), the node record word and window verdicts (`0xd4b0`, `0xd540`, `0xd634`), the slot entry check (`0xe49c`) and the record store (`0xf594`); the rest of the package is listed in [the spec](../../docs/research/specs/spec-ip27prom-nw03.md) |
+| `pk_nw03` | functions no slice runs, in Rust: the byte-limit clamps (`0xc4dc`, `0xc680`, `0xc7f8`, `0xd70c`), the node record word and window verdicts (`0xd4b0`, `0xd540`, `0xd634`), the tag dispatcher (`0xe0e4`), the slot entry check (`0xe49c`) and the record store (`0xf594`); the rest of the package is listed in [the spec](../../docs/research/specs/spec-ip27prom-nw03.md) |
+| `pk_nw04` | 25 Rust routines no slice runs (`0x10a34`-`0x13e58`): the RAM pattern test, the error-state walkers and printers, the PROM variable and log commands and the status bit commands; `0x11f04`, `0x135a0`, `0x13b7c` and `0x13d64` are listed as several functions in `functions.txt` |
+| `pk_nw05` | the directory dump, memory compare and router table commands, in Rust (`0x13e58`, `0x14078`, `0x142c8`, `0x14a8c`, `0x14bdc`, `0x1517c`, `0x153a0`, `0x153c4`, `0x15770`) |
+| `pk_nw06` | 30 monitor-command routines no slice runs (`0x18cec`-`0x1be78`, 7,172 bytes of Rust for SGI's 6,680; [spec](../../docs/research/specs/spec-ip27prom-nw06.md)), all Rust: the module NIC and partition id, the system controller's NVRAM dump and edit, password and debug switches, its input ring and console loop, the Hub error spool, CPU request words, the config print, NIC prints and the flash sector erase. Eight functions.txt entries held several routines each and are split here |
 | `pk_main` | `0x58c3c`-`0x5a7a0`: the main routine, which spans `pk_m` and `pk_n` (see below) |
 
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
 rebuilt whole, including paths that run never or only later.
+
+## Layout by subsystem
+
+The work packages above are the order the code was rebuilt in, not what it does. The target is the layout of
+[ip32/prom](../../ip32/prom/README.md): one module per subsystem, functions named for their behaviour.
+[`subsystems.tsv`](subsystems.tsv) is the plan: a row per function in `functions.txt` with its flash offset, subsystem, name,
+one-line purpose and evidence (`rebuilt` for names taken from the Rust, `strings` for text the function prints, `spec`, `calls`
+for a placement from the call graph, `none`). The 27 subsystems are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`,
+`klconfig`, `ioc3`, `uart`, `i2c`, `nic`, `l1`, `environment`, `flash`, `monitor`, `baseio`, `decompress`, `partition`, `diag`,
+`error_report`, `boot`, `time`, `util`, `libc`, `console` and `unknown`. A function whose role the evidence does not settle is
+`unknown` and, with no behaviour known, named `unknown_<offset>`; a known place with an unknown role keeps its subsystem and
+that name. Subsystem counts are `awk -F'\t' 'NR>1{c[$2]++} END{for(k in c)print k,c[k]}' subsystems.tsv`.
+
+Naming rule: a snake_case verb phrase for what the function does, with no flash offset, no `fn_`/`f_`/`asm_`/`ptr_` prefix and
+no name taken from SGI's text or tables; it is unique inside its module, so the module carries the subsystem and the name does
+not repeat it. A function keeps its `#[export_name]` (`rb_fn_<offset>`) and `.text.fn_<offset>` section whatever it is called, so
+the overlay, the comparer and every `extern fn_<offset>` call stay as they are, and its doc comment starts with `/// 0x<offset>`.
+Move a package one module at a time and check that the image is byte-identical (`cmp` of the overlay's output before and after).
+`src/router.rs` is the first move (the routing tables' distribution, from `pk_ai`).
 
 ## Packed image
 
@@ -124,9 +159,7 @@ The reader at `0x3a980` is hand assembly, because Rust's frame was 16 bytes over
 Slice 3 (to `Discovering local IO`, 335 executed functions) and slice 4 (to the NUMAlink discovery, 347) are all rebuilt, and so is the start-up
 sequence at `0x514c4` that runs through all of slice 5 (`pk_y`, 8,660 bytes: the file used to list it as two functions, `0x514c4` and `0x5289c`, but the second
 is the middle of a loop in the first). Slice 5 (to `Checking partitioning information`, 376 executed functions) has 375 rebuilt and 1 left (`0x4bccc`). The start-up routine `0x4def0` and its out-of-line tail `0x4e640` are one function, as `0x514c4` and `0x5289c` were.
-Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust. Outside the slices, package `au` rebuilds thirty of the readers slice 6 never runs; the differential harness covers each ([spec](../../docs/research/specs/spec-ip27prom-au.md)). After that line the base I/O PROM,
-Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust. The 30 coprocessor-0 move-table functions at `0x420c`-`0x4324` (`pk_av`) are rebuilt too, as assembly equal to SGI's bytes, though no slice runs them: the differential harness drives each ([spec](../../docs/research/specs/spec-ip27prom-av.md)). After that line the base I/O PROM,
-Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust. Of the functions slice 6 does not run, 30 more are rebuilt (`pk_ay`, 2,128 bytes: 28 are SGI's instructions in assembly and equal SGI's bytes, 0x45e0 and 0x47a8 are Rust); none runs in a stock capture, so the harness alone checks them ([spec](../../docs/research/specs/spec-ip27prom-ay.md)). After that line the base I/O PROM,
+Slice 6 (to the CPU PROM's last line, `Loading BASEIO prom` and its `DONE`, 433 executed functions, [notes](slices.d/s6.txt)) has all 433 rebuilt (`python3 -I tools/modmap.py --unrebuilt s6` lists none); the last 30 (packages `an` to `as`) are SGI's instruction sequences in assembly that assemble to SGI's bytes, not Rust, and are pending conversion to Rust. Outside the slices, no stock capture runs the functions rebuilt in `pk_au`, `pk_av`, `pk_ay` and `pk_az`, so the differential harness alone checks them: thirty readers (`pk_au`, [spec](../../docs/research/specs/spec-ip27prom-au.md)); the 30 coprocessor-0 move-table functions at `0x420c`-`0x4324`, as assembly equal to SGI's bytes (`pk_av`, [spec](../../docs/research/specs/spec-ip27prom-av.md)); 30 more (`pk_ay`, 2,128 bytes: 28 are SGI's instructions in assembly and equal SGI's bytes, 0x45e0 and 0x47a8 are Rust; [spec](../../docs/research/specs/spec-ip27prom-ay.md)); and 27 more (`pk_az`, 5,336 bytes: 9 in Rust, 18 in assembly; [spec](../../docs/research/specs/spec-ip27prom-az.md)). Package `ba` rebuilds 27 more, 6,728 bytes of SGI's instructions in assembly, equal to SGI's bytes and checked by the harness alone ([spec](../../docs/research/specs/spec-ip27prom-ba.md)). Package `bc` adds 27 more at `0x18a8c`-`0x1c3f8` (2,376 bytes; 26 are SGI's instructions in assembly, only 0x18e78 is Rust), checked the same way ([spec](../../docs/research/specs/spec-ip27prom-bc.md)). After that line the base I/O PROM,
 a separate image the CPU PROM loads and runs, prints the menu; its rebuild is [ip27/baseio](../baseio/README.md).
 `ovf_layout.py` and `pre_copy.txt` follow the longest capture: a function that a slice runs after the copy may not sit in the flash tail. The list follows slice 6.
 Free flash is nearly spent. `ovf_layout.py` places 60,356 bytes of overflow after the copy in 70,728 free bytes below the copy's end, and the 9,764 left are in holes of 472 bytes at most.
@@ -146,6 +179,8 @@ Rules a rebuilt function lives by, each learned from a divergence:
 - `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>` (`.text.k1.` before the
   PROM's TLB entry, `.text.ovf.` when Rust is bigger than SGI's function; `build.rs` checks the first two).
 - SGI's frame size, padded if need be: SGI's callees read stack words nobody wrote.
+- 2026-11-29: call sites and frame layout are free, so a Rust function may call others. A function's stores into its own frame are a declared, counted class: `ramown` in `divergences.d/frames.txt` (every store through sp)
+  or the bounded `ramframe` ([SPEC](../../tools/compare/SPEC.md)), and the harness's own-frame fold. Data, a caller's frame and every request still match.
 - SGI's instruction count where code runs after the Hub counter starts and before a timed wait.
 - Calls to other functions go through `extern` `fn_<offset>`, never by a Rust path across packages.
 - Overflow code that can run after the PROM copies itself to RAM must sit below flash `0xdde00`, the end of the copy

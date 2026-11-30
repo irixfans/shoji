@@ -9,7 +9,7 @@
 #![feature(asm_experimental_arch)]
 
 pub mod hw;
-// One module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (router so far) and, until each moves, one module per work package (see README.md).
 pub mod pk_a;
 pub mod pk_b;
 pub mod pk_c;
@@ -42,7 +42,7 @@ pub mod pk_ae;
 pub mod pk_af;
 pub mod pk_ag;
 pub mod pk_ah;
-pub mod pk_ai;
+pub mod router;
 pub mod pk_aj;
 pub mod pk_ak;
 pub mod pk_al;
@@ -59,8 +59,22 @@ pub mod pk_av;
 pub mod pk_aw;
 pub mod pk_ax;
 pub mod pk_ay;
+pub mod pk_az;
+pub mod pk_ba;
+pub mod pk_bb;
+pub mod pk_bc;
+pub mod pk_bd;
+pub mod pk_be;
+pub mod pk_bf;
+pub mod pk_bg;
+pub mod pk_nw01;
+pub mod pk_nw02;
+pub mod pk_nw04;
+pub mod pk_nw06;
 pub mod pk_l;
 pub mod pk_l2;
 pub mod pk_m;
 pub mod pk_n;
+pub mod pk_nw05;
 pub mod pk_main;
+pub mod pk_nw03;

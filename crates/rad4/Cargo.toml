@@ -2,12 +2,13 @@
 name = "rad4"
 version = "0.0.0"
 edition = "2021"
-description = "PsiTech RAD4 (PLX 9060 bus interface, RGB561 RAMDAC, 8 MiB frame buffer): the mode table, timing words and register sequences, host-tested"
+description = "PsiTech RAD4 (PLX 9060 bus interface, RGB561 RAMDAC, 8 MiB frame buffer): the mode table, timing words and register sequences, and the display driver DLL's head, host-tested"
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
+gdi-core = { path = "../gdi-core" }
 hal-display = { path = "../hal-display" }
 mmio = { path = "../mmio", default-features = false }
 

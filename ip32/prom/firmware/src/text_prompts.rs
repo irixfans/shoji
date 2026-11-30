@@ -167,6 +167,8 @@ pub trait KeyInput {
     fn ready(&mut self) -> bool;
     /// One byte from the console, or `None` when the read fails.
     fn read_byte(&mut self) -> Option<u8>;
+    /// Called once per poll while it waits; the ship build animates the boot art here.
+    fn idle(&mut self) {}
 }
 
 fn in_set(set: *const u8, c: u8) -> bool {
@@ -191,6 +193,7 @@ pub fn poll_key(io: &mut impl KeyInput, start: u32, timeout: u32, yes: *const u8
         return KEY_TIMEOUT;
     }
     loop {
+        io.idle();
         if io.ready() {
             if let Some(c) = io.read_byte() {
                 if in_set(yes, c) {

@@ -8,8 +8,8 @@
 #![feature(asm_experimental_arch)]
 
 pub mod hw;
-// One module per work package, named for the flash range it covers (see README.md).
-pub mod pk_a;
+// Subsystem modules (time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod time;
 pub mod pk_b;
 pub mod pk_c;
 pub mod pk_d;
@@ -28,3 +28,8 @@ pub mod pk_p;
 pub mod pk_q;
 pub mod pk_r;
 pub mod pk_u;
+pub mod pk_x01;
+pub mod pk_x02;
+pub mod pk_x03;
+pub mod pk_x04;
+pub mod pk_x05;

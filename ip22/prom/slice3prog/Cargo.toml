@@ -1,0 +1,18 @@
+[package]
+name = "slice3prog"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The test program of the Indy PROM's slice 3: prints one line through the PROM's console and spins"
+
+[[bin]]
+name = "slice3prog"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[workspace]

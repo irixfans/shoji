@@ -1,0 +1,396 @@
+use crate::fifo::{Fifo, Frame, BURST_WORDS, STATUS0_LOW_WATER};
+use crate::probe::{microcode_ready, probe, probe_lane, ProbeError};
+use crate::words::{pio_cell, quad_fill, Cell, Sink};
+use crate::{Gdi, Window};
+use cmd_core::{Error, Framer, Stall, SyncPolicy, Wait};
+use gdi_core::{Chip, Mirror, Point, Rect};
+use mmio::rec::{Op, Recorder};
+use mmio::{Io, Lane};
+use std::vec;
+use std::vec::Vec;
+
+const BASE: u64 = 0x1_0000_0000;
+const PORT: u64 = BASE + 0x110000;
+const STATUS: u64 = BASE + 0x1064;
+const ID: u32 = (2 << 28) | (0xc013 << 12) | (0x23 << 1);
+const SMALL: Wait = Wait { polls: 4, stall_us: 1 };
+
+struct Board {
+    rec: Recorder,
+    stalls: u32,
+}
+
+impl Board {
+    fn new() -> Self {
+        Board { rec: Recorder::new(), stalls: 0 }
+    }
+
+    /// A board whose command FIFO has room.
+    fn ready() -> Self {
+        let mut b = Board::new();
+        b.rec.regs.insert(STATUS, STATUS0_LOW_WATER as u64);
+        b
+    }
+
+    fn syncs(&self) -> usize {
+        self.rec.ops.iter().filter(|o| matches!(o, Op::Sync)).count()
+    }
+
+    fn status_reads(&self) -> usize {
+        self.rec.io_reads().iter().filter(|r| r.0 == STATUS).count()
+    }
+
+    /// The words stored to the command port, unswapped, for a pass-through rule.
+    fn stored(&self) -> Vec<u32> {
+        self.rec.io_writes().iter().filter(|w| w.0 == PORT).map(|w| w.2 as u32).collect()
+    }
+}
+
+impl Io for Board {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.rec.io_read(pa, bytes)
+    }
+
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.rec.io_write(pa, bytes, v)
+    }
+
+    fn sync(&mut self) {
+        self.rec.sync()
+    }
+}
+
+impl Stall for Board {
+    fn stall_us(&mut self, _us: u32) {
+        self.stalls += 1;
+    }
+}
+
+fn window(lane: Lane) -> Window {
+    Window { base: BASE, lane }
+}
+
+fn fifo(sync: SyncPolicy) -> Fifo {
+    Fifo::new(window(Lane::Through), sync, SMALL)
+}
+
+/// The words of a data file: hex tokens, `#` to end of line is a comment.
+fn data(text: &str) -> Vec<u32> {
+    text.lines().flat_map(|l| l.split('#').next().unwrap().split_whitespace()).map(|t| u32::from_str_radix(t, 16).unwrap()).collect()
+}
+
+const QUAD: &str = include_str!("../tests/data/quad_fill.txt");
+const CELL_3X2: &str = include_str!("../tests/data/pio_cell_3x2.txt");
+const CELL_16X1: &str = include_str!("../tests/data/pio_cell_16x1.txt");
+
+// ---- probe
+
+#[test]
+fn probe_reads_the_identity_then_the_strap_word() {
+    let mut b = Board::new();
+    b.rec.regs.insert(BASE + 4, ID as u64);
+    b.rec.regs.insert(BASE + 0x106c, 1 << 30);
+    let board = probe(&mut b, &window(Lane::Through)).unwrap();
+    assert_eq!((board.revision, board.memory_mb), (2, 64));
+    assert_eq!(b.rec.io_reads(), [(BASE + 4, 4), (BASE + 0x106c, 4)]);
+    assert!(b.rec.io_writes().is_empty());
+}
+
+#[test]
+fn probe_refuses_another_part_and_the_revisions_the_shipped_driver_refuses() {
+    for (id, want) in [
+        (ID & !(0xffff << 12), ProbeError::NotOdyssey(ID & !(0xffff << 12))),
+        (ID & !(0x7ff << 1), ProbeError::NotOdyssey(ID & !(0x7ff << 1))),
+        ((ID & 0x0fff_ffff) | 4 << 28, ProbeError::Revision(4)),
+        ((ID & 0x0fff_ffff) | 8 << 28, ProbeError::Revision(8)),
+        ((ID & 0x0fff_ffff) | 0 << 28, ProbeError::Revision(0)),
+    ] {
+        let mut b = Board::new();
+        b.rec.regs.insert(BASE + 4, id as u64);
+        assert_eq!(probe(&mut b, &window(Lane::Through)), Err(want));
+    }
+    for rev in [1u32, 3, 9, 15] {
+        let mut b = Board::new();
+        b.rec.regs.insert(BASE + 4, ((ID & 0x0fff_ffff) | rev << 28) as u64);
+        assert_eq!(probe(&mut b, &window(Lane::Through)).unwrap().revision, rev);
+    }
+}
+
+#[test]
+fn memory_follows_the_strap_word() {
+    for (strap, mb) in [(0u32, 32), (1 << 30, 64), (2 << 30, 128), (3 << 30, 32)] {
+        let mut b = Board::new();
+        b.rec.regs.insert(BASE + 4, ID as u64);
+        b.rec.regs.insert(BASE + 0x106c, strap as u64 | 0x7f);
+        assert_eq!(probe(&mut b, &window(Lane::Through)).unwrap().memory_mb, mb);
+    }
+}
+
+#[test]
+fn the_lane_probe_finds_the_one_rule_that_reads_the_identity() {
+    // where the identity register's bytes sit under each rule
+    for (lane, pa, raw) in [(Lane::Through, BASE + 4, ID), (Lane::Xor4, BASE, ID), (Lane::Reversed, BASE + 4, ID.swap_bytes())] {
+        let mut b = Board::new();
+        b.rec.regs.insert(pa, raw as u64);
+        assert_eq!(probe_lane(&mut b, BASE), Ok(lane), "{lane:?}");
+        // each rule is read once, in the probe's order
+        assert_eq!(b.rec.io_reads(), [(BASE + 4, 4), (BASE, 4), (BASE + 4, 4)], "{lane:?}");
+    }
+}
+
+#[test]
+fn the_lane_probe_refuses_a_silent_board_and_an_ambiguous_one() {
+    assert_eq!(probe_lane(&mut Board::new(), BASE), Err(ProbeError::NoLane));
+    let mut b = Board::new();
+    b.rec.regs.insert(BASE + 4, ID as u64);
+    b.rec.regs.insert(BASE, ID as u64);
+    assert_eq!(probe_lane(&mut b, BASE), Err(ProbeError::AmbiguousLane));
+}
+
+#[test]
+fn the_ready_word_is_the_microcode_probe_value() {
+    let mut b = Board::new();
+    assert!(!microcode_ready(&mut b, &window(Lane::Through)));
+    b.rec.regs.insert(BASE + 0x201594, 0x003d_0046);
+    assert!(microcode_ready(&mut b, &window(Lane::Through)));
+}
+
+// ---- words
+
+fn cell_words(c: Cell, pixel: impl Fn(u32, u32) -> u32) -> Vec<u32> {
+    let mut v = Vec::new();
+    pio_cell(&mut v, c, |r, out| {
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = pixel(r, i as u32);
+        }
+    });
+    v
+}
+
+#[test]
+fn the_quad_fill_words_equal_the_public_drivers_sequence() {
+    let mut v = Vec::new();
+    quad_fill(&mut v, 10, 20, 30, 40, 0x0033_2211);
+    assert_eq!(v, data(QUAD));
+    assert_eq!(v.len(), 23);
+}
+
+#[test]
+fn the_pio_cell_words_equal_the_public_drivers_sequence() {
+    assert_eq!(cell_words(Cell { x: 32, y: 48, w: 3, h: 2 }, |r, i| 0x0010_0000 | r << 8 | i), data(CELL_3X2));
+    assert_eq!(cell_words(Cell { x: 0, y: 0, w: 16, h: 1 }, |_, i| 0x0020_0000 | i), data(CELL_16X1));
+}
+
+#[test]
+fn every_data_stream_frames_into_whole_commands() {
+    for text in [QUAD, CELL_3X2, CELL_16X1] {
+        let w = data(text);
+        let mut at = 0;
+        while at < w.len() {
+            let n = Frame.len(w[at]) as usize;
+            assert!(n != 0, "word {at} starts no command");
+            at += n;
+        }
+        assert_eq!(at, w.len());
+    }
+}
+
+#[test]
+fn cell_chunks_are_whole_commands_so_a_sink_may_send_between_them() {
+    struct Chunks(Vec<Vec<u32>>);
+    impl Sink for Chunks {
+        fn put(&mut self, w: &[u32]) {
+            self.0.push(w.to_vec());
+        }
+    }
+    let mut c = Chunks(Vec::new());
+    pio_cell(&mut c, Cell { x: 0, y: 0, w: 16, h: 3 }, |_, out| out.fill(1));
+    // prelude, three rows, tail
+    assert_eq!(c.0.iter().map(Vec::len).collect::<Vec<_>>(), [47, 21, 21, 21, 29]);
+    for ch in &c.0 {
+        let mut at = 0;
+        while at < ch.len() {
+            at += Frame.len(ch[at]) as usize;
+        }
+        assert_eq!(at, ch.len());
+    }
+}
+
+// ---- writer
+
+#[test]
+fn a_fill_is_one_poll_all_its_words_and_one_sync() {
+    let mut b = Board::ready();
+    let mut f = fifo(SyncPolicy::PerBurst);
+    f.send(&mut b, &data(QUAD)).unwrap();
+    assert_eq!(b.stored(), data(QUAD));
+    assert_eq!((b.status_reads(), b.syncs()), (1, 1));
+    assert_eq!(f.acct.sent, 23);
+    // the poll comes first and the sync last
+    assert!(matches!(b.rec.ops[0], Op::IoRead { pa: STATUS, .. }));
+    assert_eq!(b.rec.ops.last(), Some(&Op::Sync));
+}
+
+#[test]
+fn the_shipped_form_syncs_after_every_word() {
+    let mut b = Board::ready();
+    fifo(SyncPolicy::PerWord).send(&mut b, &data(QUAD)).unwrap();
+    assert_eq!((b.status_reads(), b.syncs()), (1, 23));
+}
+
+#[test]
+fn a_run_of_exactly_the_burst_size_is_one_burst_and_one_more_word_is_a_second() {
+    let pad = 0x0001_0046;
+    for (n, bursts) in [(BURST_WORDS as usize, 1), (BURST_WORDS as usize + 1, 2)] {
+        let mut b = Board::ready();
+        fifo(SyncPolicy::PerBurst).send(&mut b, &vec![pad; n]).unwrap();
+        assert_eq!(b.stored().len(), n);
+        assert_eq!((b.status_reads(), b.syncs()), (bursts, bursts), "{n} words");
+    }
+}
+
+#[test]
+fn a_command_is_never_split_across_bursts() {
+    // 341 three-word commands are 1023 words; the next would pass the bound
+    let cmd = [0x0001_0840, 1, 2];
+    let words: Vec<u32> = cmd.iter().copied().cycle().take(3 * 342).collect();
+    let mut b = Board::ready();
+    fifo(SyncPolicy::PerBurst).send(&mut b, &words).unwrap();
+    assert_eq!(b.stored(), words);
+    assert_eq!((b.status_reads(), b.syncs()), (2, 2));
+    let first_sync = b.rec.ops.iter().position(|o| matches!(o, Op::Sync)).unwrap();
+    let before = b.rec.ops[..first_sync].iter().filter(|o| matches!(o, Op::IoWrite { .. })).count();
+    assert_eq!(before, 1023);
+}
+
+#[test]
+fn a_full_fifo_holds_the_writer_at_its_poll_bound_and_kills_the_board() {
+    let mut b = Board::new();
+    let mut f = fifo(SyncPolicy::PerBurst);
+    assert_eq!(f.send(&mut b, &data(QUAD)), Err(Error::Timeout));
+    assert_eq!((b.status_reads(), b.stalls), (4, 3));
+    assert!(b.rec.io_writes().is_empty() && b.syncs() == 0);
+    assert!(f.acct.is_dead());
+    let reads = b.rec.io_reads().len();
+    assert_eq!(f.send(&mut b, &data(QUAD)), Err(Error::Dead));
+    assert_eq!(b.rec.io_reads().len(), reads);
+}
+
+#[test]
+fn the_writer_waits_for_low_water_and_then_sends() {
+    let mut b = Board::new();
+    b.rec.queue(STATUS, 0);
+    b.rec.queue(STATUS, 0);
+    b.rec.queue(STATUS, STATUS0_LOW_WATER as u64);
+    fifo(SyncPolicy::PerBurst).send(&mut b, &data(QUAD)).unwrap();
+    assert_eq!((b.status_reads(), b.stalls), (3, 2));
+    assert_eq!(b.stored().len(), 23);
+}
+
+#[test]
+fn a_run_that_does_not_frame_touches_nothing() {
+    let mut b = Board::ready();
+    let mut f = fifo(SyncPolicy::PerBurst);
+    assert_eq!(f.send(&mut b, &[0]), Err(Error::BadCommand(0)));
+    assert_eq!(f.send(&mut b, &[0x0001_0443]), Err(Error::Truncated(0)));
+    assert!(b.rec.ops.is_empty());
+}
+
+#[test]
+fn stores_follow_the_lane_rule() {
+    let words = [0x0001_0443, 0xfa];
+    for (lane, pa, v1) in [(Lane::Through, PORT, 0xfa), (Lane::Xor4, PORT ^ 4, 0xfa), (Lane::Reversed, PORT, 0xfa000000)] {
+        // the status word is read through the same rule
+        let mut b = Board::new();
+        b.rec.regs.insert(lane.addr(STATUS, 4), lane.wire32(STATUS0_LOW_WATER) as u64);
+        Fifo::new(window(lane), SyncPolicy::PerBurst, SMALL).send(&mut b, &words).unwrap();
+        let w: Vec<_> = b.rec.io_writes().into_iter().filter(|w| w.0 == pa || w.0 == PORT).collect();
+        assert_eq!(w.len(), 2);
+        assert_eq!((w[1].0, w[1].2), (pa, v1), "{lane:?}");
+    }
+}
+
+// ---- head
+
+fn gdi(b: Board) -> Gdi<Board> {
+    Gdi::new(b, fifo(SyncPolicy::PerBurst))
+}
+
+#[test]
+fn the_head_fills_with_a_quad() {
+    let mut g = gdi(Board::ready());
+    assert!(g.fill(Rect::new(10, 20, 40, 60), 0xff33_2211));
+    assert_eq!(g.bus.stored(), data(QUAD));
+    assert_eq!((g.bus.status_reads(), g.bus.syncs()), (1, 1));
+}
+
+#[test]
+fn a_fill_on_a_dead_board_says_so_and_an_empty_one_draws_nothing() {
+    let mut g = gdi(Board::new());
+    assert!(g.fill(Rect::new(5, 5, 5, 9), 1));
+    assert!(g.bus.rec.ops.is_empty());
+    assert!(!g.fill(Rect::new(0, 0, 4, 4), 1));
+    assert!(!g.fill(Rect::new(0, 0, 4, 4), 1));
+    assert_eq!(g.bus.status_reads(), 4);
+}
+
+fn mirror(buf: &[u8], w: i32, h: i32, bpp: u32) -> Mirror {
+    // SAFETY: the buffer outlives the mirror in every test and holds w * h pixels
+    unsafe { Mirror::new(buf.as_ptr(), (w as u32 * bpp) as isize, w, h, bpp) }
+}
+
+fn pixels(w: i32, h: i32) -> Vec<u8> {
+    let mut v = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            v.extend_from_slice(&[x as u8, y as u8, 0x40, 0xff]);
+        }
+    }
+    v
+}
+
+#[test]
+fn a_push_is_cells_of_sixteen_with_the_mirrors_pixels() {
+    let buf = pixels(20, 2);
+    let m = mirror(&buf, 20, 2, 4);
+    let mut g = gdi(Board::ready());
+    g.push(&m, Rect::new(0, 0, 20, 2));
+    let px = |x0: u32| move |r: u32, i: u32| (x0 + i) | r << 8 | 0x40 << 16;
+    let mut want = cell_words(Cell { x: 0, y: 0, w: 16, h: 2 }, px(0));
+    want.extend(cell_words(Cell { x: 16, y: 0, w: 4, h: 2 }, px(16)));
+    assert_eq!(g.bus.stored(), want);
+    // 118 and 92 words fit one stage, so one burst
+    assert_eq!((g.bus.status_reads(), g.bus.syncs()), (1, 1));
+}
+
+#[test]
+fn a_tall_push_goes_out_in_bursts_and_every_word_arrives() {
+    let buf = pixels(16, 60);
+    let m = mirror(&buf, 16, 60, 4);
+    let mut g = gdi(Board::ready());
+    g.push(&m, Rect::new(0, 0, 16, 60));
+    let want = cell_words(Cell { x: 0, y: 0, w: 16, h: 60 }, |r, i| i | r << 8 | 0x40 << 16);
+    assert_eq!(want.len(), 47 + 60 * 21 + 29);
+    assert_eq!(g.bus.stored(), want);
+    assert!(g.bus.syncs() >= 2);
+    assert_eq!(g.bus.syncs(), g.bus.status_reads());
+    assert_eq!(g.accounting().sent, want.len() as u64);
+}
+
+#[test]
+fn a_push_of_a_mirror_that_is_not_32_bit_draws_nothing() {
+    let buf = vec![0u8; 16 * 4];
+    let m = mirror(&buf, 16, 4, 1);
+    let mut g = gdi(Board::ready());
+    g.push(&m, Rect::new(0, 0, 16, 4));
+    assert!(g.bus.rec.ops.is_empty());
+}
+
+#[test]
+fn everything_else_punts() {
+    let mut g = gdi(Board::ready());
+    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(10, 10, 20, 20)));
+    assert!(!g.glyph_accel());
+    assert!(!g.set_pointer(None, Point { x: 0, y: 0 }, None));
+    assert!(g.bus.rec.ops.is_empty());
+}

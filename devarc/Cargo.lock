@@ -134,6 +134,7 @@ version = "0.0.0"
 name = "rad4"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
 ]

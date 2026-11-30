@@ -10,6 +10,7 @@ extern crate std;
 #[cfg(test)]
 mod tests;
 pub mod display;
+pub mod gdi;
 
 pub const VENDOR: u16 = 0x12d1;
 pub const DEVICE: u16 = 0x0104;

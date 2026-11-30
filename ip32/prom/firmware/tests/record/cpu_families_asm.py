@@ -2,6 +2,7 @@
 
     tools/re-run --workspace DIR python3 rec/cpu_families_asm.py stock  > cpu_families_asm_stock.txt
     tools/re-run --workspace DIR python3 rec/cpu_families_asm.py check ELF [FIXTURE_DIR]   # default /work/rec: the two cpu_families_*stock.txt
+    tools/re-run --workspace DIR python3 rec/cpu_families_asm.py r10k OLD_ELF NEW_ELF      # the R10000 routines of two builds, request for request
 
 `stock` runs each routine at SGI's address on scripted inputs and prints its requests (CP0 reads and writes, `cache`
 operations with their addresses, `sync`, the return value) one line each, a run longer than 60 requests as a count,
@@ -272,6 +273,86 @@ def cmd_check(elf):
     return bad
 
 
+R10K = ("cache_flush_all", "icache_index_inv", "icache_fill_tags", "icache_fill", "icache_hit_inv_18", "icache_hit_inv_1c",
+        "cache_nothing", "dcache_index_inv", "dcache_set_tags", "dcache_probe", "dcache_op_19", "dcache_op_1d",
+        "scache_index_inv", "scache_set_tags", "dcache_op_17", "dcache_op_1b", "dcache_op_1f", "scache_probe")
+
+
+# SGI's epilogue stores its saved return address instead of loading it, so the routine re-enters itself after
+# the call it makes and never returns; the Rust returns. No boot calls it.
+NEVER_RETURNS = ("scache_set_tags",)
+
+
+def r10k_scenarios():
+    """(name, routine, a0, geometry, tags, Status) for the R10000 routines: no stock answers exist for them, so two
+    builds of the firmware are compared. The probe's tag word is compared with the address bits unshifted, so a0 is
+    chosen with a zero low byte in `a0 << 3 >> 15`."""
+    out = []
+    for g in ("g32", "g32s", "g16"):
+        out.append(("cache_flush_all-%s" % g, "cache_flush_all", 0, GEOM[g], [], 0))
+    hit = 0x81200000
+    want = (hit << 3 & M32) >> 15
+    tagsets = {"none": [], "hit0": [(want | 0xC0, 0)], "hit1": [(0, 0), (want | 0xC0, 0)], "state0": [(want, 0)] * 2,
+               "state-then-hit": [(want, 0), (want | 0x40, 0)], "other": [(want + 0x100 | 0xC0, 0)] * 2}
+    for a0 in (0x80001234, 0xA0005678, 0x80000000, hit):
+        for n in R10K:
+            if n in ("cache_flush_all", "icache_fill_tags") and a0 != hit:
+                continue
+            for label, tags in tagsets.items():
+                if n not in ("dcache_probe", "scache_probe") and label != "none":
+                    continue
+                for status in (0, 0x40000):
+                    if n != "dcache_op_17" and status:
+                        continue
+                    out.append(("%s-%x-%s-%x" % (n, a0, label, status), n, a0, GEOM["g32"], tags, status))
+    return out
+
+
+def run_r10k(m, addrs, sc):
+    name, routine, a0, geom, tags, status = sc
+    for k, v in derived(geom).items():
+        m.put(k, v)
+    m.taglo = list(tags)
+    m.cp0 = {12: status}
+    m.ev = []
+    m.loads = True
+    fault = []
+    try:
+        ret = m.call(addrs[routine], (a0,))
+    except Exception as ex:
+        ret, fault = 0, ["fault"]
+    ev = [text(m, e) for e in m.ev if e[0] != "W"]
+    if routine == "cache_flush_all" and ev and ev[0].startswith("C 0x14 0xa"):
+        ev[0] = "C 0x14 <the loops' uncached alias>"          # a code address: the one operand that moves with the build
+    return ev + fault + (["ret %#x" % ret] if routine == "scache_probe" else [])    # the others return nothing
+
+
+def cmd_r10k(old, new):
+    bad = n = 0
+    for sc in r10k_scenarios():
+        got = []
+        for elf in (old, new):
+            m, _, _, syms = rust_machine(elf)
+            got.append(run_r10k(m, {r: syms[r] for r in R10K}, sc))
+        n += 1
+        if sc[1] in NEVER_RETURNS:          # SGI's loops on its own return address: its first pass must be the whole new run
+            if got[0][:len(got[1])] == got[1]:
+                continue
+        if got[0] != got[1]:
+            bad += 1
+            print("DIFF", sc[0])
+            for a, b in zip(*got):
+                if a != b:
+                    print("  old", a)
+                    print("  new", b)
+                    break
+            else:
+                print("  length", len(got[0]), len(got[1]))
+    print("%d R10000 scenarios compared, %d differences" % (n, bad))
+    return bad
+
+
+
 def text_norm(l):
     """The recorded text of a printf or assert call, with the addresses of the strings replaced by the strings."""
     if l.startswith("CALL printf"):
@@ -284,6 +365,8 @@ def text_norm(l):
 if __name__ == "__main__":
     if sys.argv[1] == "stock":
         cmd_stock()
+    elif sys.argv[1] == "r10k":
+        sys.exit(1 if cmd_r10k(sys.argv[2], sys.argv[3]) else 0)
     else:
         FIXTURES = sys.argv[3] if len(sys.argv) > 3 else FIXTURES
         sys.exit(1 if cmd_check(sys.argv[2]) else 0)

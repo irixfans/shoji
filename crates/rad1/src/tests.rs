@@ -740,3 +740,49 @@ fn board_13_is_found_on_bus_3_slot_9_behind_three_buses_of_empty_slots() {
     assert_eq!((bus, slot), (3, 9));
     assert_eq!(Board::from_revision(rev), Some(Board::Pci));
 }
+
+/// An x86 PC shape: a host bridge on bus 0 (256 bytes, vendor 8086), buses 1 and 2 behind bridges with nothing in any slot (two
+/// bytes, vendor 0xffff), and board 13 on bus 3. The scan must not stop at an empty slot 0.
+#[test]
+fn board_13_on_bus_3_is_found_past_buses_1_and_2_whose_slots_are_all_empty() {
+    let mut probes = 0;
+    let get = |bus: u32, slot: u32, cfg: &mut [u32; 64]| {
+        probes += 1;
+        if bus > 3 {
+            return 0;
+        }
+        cfg[0] = 0xffff;
+        match (bus, slot) {
+            (0, 0) => {
+                cfg[0] = 0x8086;
+                256
+            }
+            (3, 9) => {
+                cfg[0] = VENDOR as u32 | (DEVICE as u32) << 16;
+                cfg[2] = 0x0780_00d0;
+                256
+            }
+            _ => 2,
+        }
+    };
+    assert_eq!(find_on_buses(get), Some((3, 9, 0xd0)));
+    assert!(probes <= 4 * SLOTS_PER_BUS, "{probes} probes, bounded by 32 slots a bus");
+}
+
+/// Unverified against the NT 4.0 DDK, which the Library does not hold: the scan ends at a bus whose slot 0 returns nothing,
+/// even if a later slot of that bus has the card.
+#[test]
+fn a_bus_whose_slot_0_returns_nothing_ends_the_scan_even_with_the_card_in_slot_4() {
+    let get = |bus: u32, slot: u32, cfg: &mut [u32; 64]| match (bus, slot) {
+        (1, 4) => {
+            cfg[0] = VENDOR as u32 | (DEVICE as u32) << 16;
+            256
+        }
+        (1, _) => 0,
+        _ => {
+            cfg[0] = 0xffff;
+            2
+        }
+    };
+    assert_eq!(find_on_buses(get), None);
+}

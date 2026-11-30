@@ -211,6 +211,14 @@ fn machine_on(hd: Vec<u8>, cd: Vec<u8>) -> (Stage, Fake) {
 const LOADER: &[u8] = b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe";
 
 #[test]
+#[should_panic(expected = "stage data overwritten: next_fat at")]
+fn a_clobbered_fat_slot_counter_names_its_address() {
+    let (mut st, mut p) = machine();
+    st.next_fat = 0xa000_9a5c;
+    let _ = st.open(&mut p, LOADER, 0);
+}
+
+#[test]
 fn osloader_opens_reads_seeks_and_loads_from_the_system_partition() {
     let (mut st, mut p) = machine();
     let id = st.open(&mut p, LOADER, 0).unwrap();

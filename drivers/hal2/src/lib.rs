@@ -105,9 +105,11 @@ struct Globals {
     armed: bool,
     /// The file object that opened the device for playing.
     owner: *mut c_void,
+    /// Refusals reported so far.
+    refusals: u32,
 }
 
-static mut G: Globals = Globals { magic: 0x4841_4c32, lock: 0, dpc: Dpc([0; 32]), timer: Timer([0; 48]), armed: false, owner: null_mut() };
+static mut G: Globals = Globals { magic: 0x4841_4c32, lock: 0, dpc: Dpc([0; 32]), timer: Timer([0; 48]), armed: false, owner: null_mut(), refusals: 0 };
 #[link_section = ".data"]
 static mut PLAYER: MaybeUninit<Player<Win>> = MaybeUninit::zeroed();
 
@@ -208,6 +210,23 @@ unsafe fn sysbuf(irp: *mut c_void) -> *mut u8 {
     *(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*mut u8>()
 }
 
+/// Reports a refused open on the HAL console with what held the device, so a wave device 'in use' can be told from a stuck
+/// stream (running, frames not advancing) and a leaked owner (idle). The first few only: a program may retry.
+unsafe fn refused(st: NtStatus, access: u32) {
+    if g().refusals >= 4 {
+        return;
+    }
+    g().refusals += 1;
+    let (state, played, at) = locked(|pl| {
+        (pl.is_running() as u32 | (pl.is_paused() as u32) << 1 | (!pl.is_idle() as u32) << 2, pl.played() as u32, pl.chip.read_point())
+    });
+    say_hex(NAME, "open refused, status ", Some(st as u32));
+    say_hex(NAME, "opener's access ", Some(access));
+    say_hex(NAME, "stream state (1 running, 2 paused, 4 queued) ", Some(state));
+    say_hex(NAME, "frames played ", Some(played));
+    say_hex(NAME, "read point (ffffffff outside the ring) ", Some(at.unwrap_or(u32::MAX)));
+}
+
 unsafe extern "C" fn dispatch_create(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let sp = stack(irp);
     let ctx = *sp.add(SL_SECURITY_CONTEXT).cast::<*const u8>();
@@ -216,6 +235,7 @@ unsafe extern "C" fn dispatch_create(_dev: *mut c_void, irp: *mut c_void) -> NtS
     // mmdrv opens with read access to ask questions and with write access to play
     if want & (FILE_WRITE_DATA | FILE_APPEND_DATA) != 0 {
         if !g().owner.is_null() {
+            refused(STATUS_DEVICE_BUSY, want);
             return finish(irp, STATUS_DEVICE_BUSY, 0, 0);
         }
         g().owner = fo;
@@ -292,7 +312,10 @@ unsafe extern "C" fn dispatch_control(_dev: *mut c_void, irp: *mut c_void) -> Nt
         },
         SET_FORMAT => match parse_format(buf, in_len) {
             Some(f) if locked(|pl| pl.set_format(f)) => finish(irp, SUCCESS, 0, 0),
-            Some(_) => finish(irp, STATUS_DEVICE_BUSY, 0, 0),
+            Some(_) => {
+                refused(STATUS_DEVICE_BUSY, 0);
+                finish(irp, STATUS_DEVICE_BUSY, 0, 0)
+            }
             None => finish(irp, STATUS_NOT_SUPPORTED, 0, 0),
         },
         GET_CAPABILITIES => {

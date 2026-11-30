@@ -14,6 +14,8 @@ pub const PALETTE: [(u8, u8, u8, u8); 13] = [
     (68, 170, 125, 0), (69, 250, 200, 20), (70, 255, 235, 110),
     (71, 20, 20, 30),
 ];
+/// Each pane's light shade, the one the glint lifts toward white.
+pub const GLINT: [(u8, u8, u8, u8); 4] = [PALETTE[2], PALETTE[5], PALETTE[8], PALETTE[11]];
 
 const SHADOW: u8 = 71;
 const PANE_W: i32 = 40;

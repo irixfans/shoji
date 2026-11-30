@@ -99,11 +99,20 @@ pub fn mm_error(e: u32) -> u32 {
     }
 }
 
-fn format_error(e: u32) -> u32 {
+/// `mm_error` for a failed open, telling the `Sys` when the answer is 'in use'.
+fn open_error(sys: &mut dyn Sys, dir: Dir, dev: u32, e: u32) -> u32 {
+    let rc = mm_error(e);
+    if rc == MMSYSERR_ALLOCATED {
+        sys.refused(dir, dev, e);
+    }
+    rc
+}
+
+fn format_error(sys: &mut dyn Sys, dir: Dir, dev: u32, e: u32) -> u32 {
     if e == ERROR_NOT_SUPPORTED {
         WAVERR_BADFORMAT
     } else {
-        mm_error(e)
+        open_error(sys, dir, dev, e)
     }
 }
 
@@ -151,7 +160,7 @@ unsafe fn open(sys: &mut dyn Sys, dir: Dir, dev: u32, user: usize, desc: usize, 
     if flags & WAVE_FORMAT_QUERY != 0 {
         return match sys.ask(dir, dev, QUERY_FORMAT, fmt, &mut []) {
             Ok(_) => MMSYSERR_NOERROR,
-            Err(e) => format_error(e),
+            Err(e) => format_error(sys, dir, dev, e),
         };
     }
     if user == 0 {
@@ -165,13 +174,13 @@ unsafe fn open(sys: &mut dyn Sys, dir: Dir, dev: u32, user: usize, desc: usize, 
     c.write(Client { dir, dev, handle: 0, cb, pending: 0 });
     if let Err(e) = sys.open(&mut *c) {
         sys.free(c);
-        return mm_error(e);
+        return open_error(sys, dir, dev, e);
     }
     // the driver claims the device with the format: a busy or refused one fails here
     if let Err(e) = sys.control(&*c, SET_FORMAT, fmt, &mut []) {
         sys.close(&mut *c);
         sys.free(c);
-        return format_error(e);
+        return format_error(sys, dir, dev, e);
     }
     write_unaligned(user as *mut usize, c as usize);
     sys.notify(cb, if dir == Dir::Out { WOM_OPEN } else { WIM_OPEN }, 0);

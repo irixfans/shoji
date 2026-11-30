@@ -1,0 +1,14 @@
+[package]
+name = "mgras"
+version = "0.0.0"
+edition = "2021"
+description = "The IMPACT (MGRAS) board's chip crate: identity and byte-lane probe, the numeric FIFO packet writer with bounded waits, the solid fill and glyph rows, the read-only board-state check, and the display driver DLL's head"
+
+[dependencies]
+cmd-core = { path = "../cmd-core" }
+gdi-core = { path = "../gdi-core" }
+mgras-defs = { path = "../mgras-defs" }
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }

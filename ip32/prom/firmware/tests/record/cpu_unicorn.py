@@ -92,6 +92,8 @@ class Machine:
         self.pend = None
         self.ev = []
         self.err = None
+        self.loads = False                  # log word loads outside the stack too, as ("L", name or address)
+        self.stores = False                 # log sb, sh, swl and sw outside the stack too, as ("T", width, address, value)
 
     def put(self, name, value):
         self.mu.mem_write(self.words[name] & 0x1FFFFFFF, struct.pack(">I", value & M32))
@@ -136,6 +138,12 @@ class Machine:
         op = w >> 26
         rs, rt, rd = (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
         d = self._depth(pc)
+        if op in (0x28, 0x29, 0x2A, 0x2B) and self.stores:        # sb, sh, swl, sw
+            a = (uc.reg_read(reg(rs)) + struct.unpack(">h", struct.pack(">H", w & 0xFFFF))[0]) & M32
+            if not STACK - 0x2000 <= a < STACK + 0x1000:
+                v = uc.reg_read(reg(rt)) & M32
+                k = {0x28: 1, 0x29: 2, 0x2A: 4 - (a & 3), 0x2B: 4}[op]
+                self.ev.append(("T", k, a, (v >> (32 - 8 * k) if op == 0x2A else v) & ((1 << 8 * k) - 1)))
         if op == 0x2B:                                  # sw
             a = (uc.reg_read(reg(rs)) + struct.unpack(">h", struct.pack(">H", w & 0xFFFF))[0]) & M32
             v = uc.reg_read(reg(rt)) & M32
@@ -143,6 +151,10 @@ class Machine:
                 self.ev.append(("W", self.by_addr[a], v, 0))
             elif self.table <= a < self.table + 4 * SLOTS:
                 self.ev.append(("W", "T%d" % ((a - self.table) // 4), self.routines.get(v, "%#x" % v), 0))
+        elif op == 0x23 and self.loads:                          # lw
+            a = (uc.reg_read(reg(rs)) + struct.unpack(">h", struct.pack(">H", w & 0xFFFF))[0]) & M32
+            if not STACK - 0x2000 <= a < STACK + 0x1000:
+                self.ev.append(("L", self.by_addr.get(a, "%#x" % a)))
         elif op == 0x10 and rs == 4 and (w & 0x7FF) == 0:        # mtc0
             v = uc.reg_read(reg(rt)) & M32
             self.cp0[rd] = v
@@ -196,6 +208,10 @@ def line(e):
         return "%sC %#x %#x" % ("~" if e[3] else "", e[1], e[2])
     if k == "S":
         return "%sS" % ("~" if e[1] else "")
+    if k == "L":
+        return "L %s" % e[1]
+    if k == "T":
+        return "T %d %#x %#x" % e[1:]
     return "CALL %s %s" % (e[1], " ".join("%#x" % x for x in e[2:]))
 
 

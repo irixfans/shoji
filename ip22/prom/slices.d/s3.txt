@@ -1,0 +1,17 @@
+Slice 3: from reset to the line `slice3: program running`, printed by our own test program (slice3prog) that the stock PROM loads from the SCSI 1 disk's volume header, on iris's indy_ip24, the stock IP24 5.3 Rev B10 PROM. Not captured: every number below is blank.
+
+Inputs
+  PROM image      ip24prom-5.3revB10.bin, 524,288 bytes, sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
+  iris            not captured
+  Machine         as slice 1 and 2, except the SCSI 1 disk starts with a volume header (scenario.py --disk): indy_ip24, R4400, --clock-fixed-mhz 75, banks 128/128/128/64 MiB, no graphics, fresh NVRAM and EEPROM files
+  Program         ip22/prom/slice3prog/build.sh OUT writes OUT/slice3prog.elf: big-endian MIPS, entry and load address 0x88100000, stack at 0x88200000, 676 bytes, our own code. It writes the line and `\r\n` through ARCS Write (firmware vector slot 27 counting from 0, fd 1) and spins.
+  Disk            tools/vhdisk/vhdisk build disk.img --bootfile sash sash=OUT/slice3prog.elf, then scenario.py --disk disk.img. The name `sash` is the loader name the PROM's OSLoader variable holds by default (public
+                  documentation; not checked on this PROM). Slice 2's console shows the PROM trying dks0d1s0 and finding no valid header on the empty disk. Unproven: that this header and file name start the program.
+  Stop text       'slice3: program running' on the console's data register (physical 0x1fbd9837); the trace is cut after the byte that completes it
+
+Stock captures (two runs, same settings)
+  s3-stock-a, s3-stock-b  not captured: records, instructions, trace sha256, requests, RAM stores, console bytes
+  executed          not captured: block starts, functions and bytes (executed.d/s3.txt does not exist yet)
+
+Open
+  Whether the stock PROM loads the program unaided (autoload on a fresh NVRAM) or the capture has to send a menu choice; whether ARCS Write reaches the same console data register the slice 1 and 2 lines use.

@@ -1,0 +1,3 @@
+# The stack-frame class (tools/compare/SPEC.md): a function's stores into its own frame are not compared, whatever frame a Rust function lays out.
+# Compare with --stock-image STOCK_PAYLOAD --ours-image HYBRID --functions ip35/prom/functions.txt.
+ramframe 0x0 0x1000000 stores into a function's own stack frame

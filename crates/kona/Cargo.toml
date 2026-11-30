@@ -3,12 +3,13 @@ name = "kona"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "InfiniteReality (KONA) chip crate: the byte-lane probe, the XG attach sequence, the map RAM test and the command writer with its cut-command pad rule, without firmware"
+description = "InfiniteReality (KONA) chip crate: the byte-lane probe, the XG attach sequence, the map RAM test, the command writer with its cut-command pad rule, and the display head's image-write push and solid fills, without firmware"
 
 [dependencies]
 kona-defs = { path = "../kona-defs" }
 mmio = { path = "../mmio", default-features = false }
 cmd-core = { path = "../cmd-core" }
+gdi-core = { path = "../gdi-core" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", default-features = false, features = ["rec"] }

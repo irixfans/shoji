@@ -7,7 +7,7 @@ ELF is a build that put every overflow function in the flash tail, only to measu
 tail (0xdde00 to the environment sectors at 0xe0000) and the cleared remains of rebuilt functions: the range
 of an overflow function after the 8-byte jump that enters it, and the unused end of a function that fit.
 A function may continue in a second piece, `.text.ovf.fn_<offset>.<word>`: it is placed on its own, has no SGI range
-to clear and no entry jump (the first piece jumps to it). Best fit, largest function first. OUT.txt has one
+to clear and no entry jump (the first piece jumps to it). Best fit, largest function first, ties in function offset order. OUT.txt has one
 `fn_<offset>[.<word>] 0x<address>` line per piece; build.rs reads it (ovf-layout.txt) and links each piece there.
 The code is position independent inside the flash window (jumps and calls encode the low 28 bits of the address), so the second link is the same size.
 
@@ -116,8 +116,8 @@ def main(argv):
     early = pre_copy_only(os.path.join(folder, "pre_copy.txt"))
     placed = {}
     # Functions that may run after the copy choose first, among the flash the copy takes; the ones that
-    # run only before it then prefer the flash it leaves out.
-    for fn, n in sorted(ovf.items(), key=lambda kv: (kv[0] in early, -kv[1])):
+    # run only before it then prefer the flash it leaves out. Equal sizes go in offset order, not ELF order.
+    for fn, n in sorted(ovf.items(), key=lambda kv: (kv[0] in early, -kv[1], sizes[kv[0].split(".")[0]][0], kv[0])):
         n = (n + 3) & ~3
         fit = [(hi - lo, lo, hi) for lo, hi in holes if hi - lo >= n and (fn in early or hi <= COPY_END)]
         if not fit:

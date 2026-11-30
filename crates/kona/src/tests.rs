@@ -214,11 +214,12 @@ fn map_ram_size_follows_the_classification_word() {
 
 #[test]
 fn wire_lengths_are_the_table_and_a_pixel_write_adds_its_pixels() {
+    // payload counts from the design's table; a command's length on the wire adds its token word
     let want = [13, 4, 5, 4, 2, 12, 2, 7, 4, 2, 1, 2];
     for (e, n) in WIRE.iter().zip(want) {
-        assert_eq!(XFramer::default().len(e.token), n, "{}", e.name);
+        assert_eq!(XFramer::default().len(e.token), n + 1, "{}", e.name);
     }
-    assert_eq!(XFramer { pixels: 9 }.len(WIRE[11].token), 11);
+    assert_eq!(XFramer { pixels: 9 }.len(WIRE[11].token), 12);
     assert_eq!(XFramer::default().len(0), 0);
     let mut tokens: Vec<u32> = WIRE.iter().map(|e| e.token).collect();
     tokens.sort();
@@ -264,10 +265,10 @@ fn a_whole_command_goes_to_the_command_page_under_the_lane_rule() {
         let mut r = Rec(Recorder::new());
         let mut acct = Accounting::new();
         let loadpos = WIRE[1].token;
-        pipe.writer().send(&mut r, &mut acct, &[loadpos, 1, 2, 3]).unwrap();
-        let want: Vec<_> = [loadpos, 1, 2, 3].iter().map(|&v| (BASE + lane.addr(xg::CMD_PAGE, 4), 4u8, lane.wire32(v) as u64)).collect();
+        pipe.writer().send(&mut r, &mut acct, &[loadpos, 0, 0, 1, 2]).unwrap();
+        let want: Vec<_> = [loadpos, 0, 0, 1, 2].iter().map(|&v| (BASE + lane.addr(xg::CMD_PAGE, 4), 4u8, lane.wire32(v) as u64)).collect();
         assert_eq!(r.0.io_writes(), want, "{lane:?}");
-        assert_eq!((acct.sent, acct.owed), (4, 0));
+        assert_eq!((acct.sent, acct.owed), (5, 0));
     }
 }
 
@@ -277,4 +278,406 @@ fn flow_room_is_the_fifo_less_the_held_words() {
     r.regs.insert(BASE + hip(host_gfifo_level::OFFSET), 100 << 1);
     let mut l = crate::wire::Level { base: BASE, lanes: Lanes::STRAIGHT };
     assert_eq!(l.free(&mut r), 924);
+}
+
+// The display head: push and fills over a recording bus, and a model that reads the word stream back into pixels.
+mod head {
+    use super::*;
+    use crate::attach::Pipe;
+    use crate::gdi::Chip;
+    use crate::tokens::{self as tk, Mode};
+    use gdi_core::{Chip as _, Glyph, Mirror, Point, Rect};
+    use std::boxed::Box;
+    use std::vec;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+
+    const W: i32 = 1280;
+    const H: i32 = 1024;
+    const CMD: u64 = BASE + xg::CMD_PAGE;
+    const LEVEL: u64 = BASE + hip(host_gfifo_level::OFFSET);
+
+    fn pipe() -> Pipe {
+        Pipe { base: BASE, lanes: Lanes::STRAIGHT, revision: 0, map_entries: 0 }
+    }
+
+    /// A bus that stops dead at the nth command-page store, as a bug check does: the store never lands, and the
+    /// writer's accounting is whatever it had after the one before.
+    struct Cut {
+        rec: Rec,
+        stores_left: Option<u32>,
+    }
+
+    struct Frozen;
+
+    impl Io for Cut {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            self.rec.io_read(pa, bytes)
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            if pa == CMD {
+                if let Some(n) = &mut self.stores_left {
+                    if *n == 0 {
+                        resume_unwind(Box::new(Frozen));
+                    }
+                    *n -= 1;
+                }
+            }
+            self.rec.io_write(pa, bytes, v)
+        }
+        fn sync(&mut self) {
+            self.rec.sync()
+        }
+    }
+
+    impl Stall for Cut {
+        fn stall_us(&mut self, _us: u32) {}
+    }
+
+    fn chip(mode: Mode, stores_left: Option<u32>) -> Chip<Cut> {
+        Chip::new(Cut { rec: Rec(Recorder::new()), stores_left }, &pipe(), mode, W, H)
+    }
+
+    fn words(c: &Chip<Cut>) -> Vec<u32> {
+        c.io.rec.0.io_writes().into_iter().filter(|w| w.0 == CMD).map(|w| w.2 as u32).collect()
+    }
+
+    /// A mirror of `w` by `h` pixels in big-endian memory, filled by `f`.
+    struct Fb {
+        buf: Vec<u8>,
+        w: i32,
+        h: i32,
+        bpp: u32,
+    }
+
+    impl Fb {
+        fn new(mode: Mode, w: i32, h: i32, f: impl Fn(i32, i32) -> u32) -> Fb {
+            let bpp = mode.bytes_per_pixel();
+            let mut buf = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    buf.extend_from_slice(&f(x, y).to_be_bytes()[4 - bpp as usize..]);
+                }
+            }
+            Fb { buf, w, h, bpp }
+        }
+
+        fn mirror(&self) -> Mirror {
+            // SAFETY: `buf` holds `h` rows of `w * bpp` bytes and outlives the mirror in every test
+            unsafe { Mirror::new(self.buf.as_ptr(), (self.w as u32 * self.bpp) as isize, self.w, self.h, self.bpp) }
+        }
+    }
+
+    fn pattern(mode: Mode) -> impl Fn(i32, i32) -> u32 {
+        move |x, y| match mode {
+            Mode::Rgb24 => ((x as u32 * 7 & 0xff) << 16) | ((y as u32 * 13 & 0xff) << 8) | ((x + y) as u32 * 5 & 0xff),
+            Mode::Index8 => (x as u32 * 3 + y as u32 * 5) & 0xff,
+        }
+    }
+
+    const GC24: [u32; 14] = [0x129, 0, 0, 0, 0, 0xff_ffff, 0xff_ffff, 0x2804, 0x6_0001, 1, 6, 8, 0, 0];
+    const GC8: [u32; 14] = [0x129, 0, 0, 0, 0, 0xf0_0fff, 0, 0x180c, 0x4_0001, 1, 6, 5, 1, 1];
+
+    /// The push the design writes out, built from its words and a pixel list; the pixels are the caller's.
+    fn design_push(gc: [u32; 14], setup: [u32; 8], rect: [u32; 4], pixels: &[u32]) -> Vec<u32> {
+        let mut v = Vec::new();
+        v.extend_from_slice(&gc);
+        v.extend_from_slice(&setup);
+        v.extend_from_slice(&[0x12a, 0, 0, W as u32, H as u32]);
+        v.extend_from_slice(&[0x12b, 1, rect[0], rect[1], rect[2], rect[3]]);
+        v.extend_from_slice(&[0x139, rect[0], rect[1]]);
+        v.extend_from_slice(pixels);
+        v.extend_from_slice(&[0x13a, 0]);
+        v
+    }
+
+    fn push(mode: Mode, fb: &Fb, r: Rect, stores_left: Option<u32>) -> Chip<Cut> {
+        let mut c = chip(mode, stores_left);
+        c.push(&fb.mirror(), r);
+        c
+    }
+
+    #[test]
+    fn push_of_3x2_is_the_design_sequence_at_24_and_8_bits() {
+        let r = Rect::new(0, 0, 3, 2);
+        let f = pattern(Mode::Rgb24);
+        let px: Vec<u32> = (0..2).flat_map(|y| (0..3).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect();
+        let fb = Fb::new(Mode::Rgb24, 3, 2, &f);
+        assert_eq!(words(&push(Mode::Rgb24, &fb, r, None)), design_push(GC24, [0x136, 0, 2, 2, 8, 3, 2, 0], [0, 0, 3, 2], &px));
+
+        // 8-bit rows are three bytes, padded to a word; the last row's pad is trimmed away with the word count
+        let f = pattern(Mode::Index8);
+        let b = |x, y| f(x, y);
+        let px = [b(0, 0) << 24 | b(1, 0) << 16 | b(2, 0) << 8, b(0, 1) << 24 | b(1, 1) << 16 | b(2, 1) << 8];
+        let fb = Fb::new(Mode::Index8, 3, 2, &f);
+        assert_eq!(words(&push(Mode::Index8, &fb, r, None)), design_push(GC8, [0x136, 0, 0, 1, 8, 3, 2, 0], [0, 0, 3, 2], &px));
+    }
+
+    #[test]
+    fn push_of_64x64_is_the_design_sequence_at_24_and_8_bits() {
+        let r = Rect::new(16, 8, 80, 72);
+        let f = pattern(Mode::Rgb24);
+        let fb = Fb::new(Mode::Rgb24, W, 80, &f);
+        let px: Vec<u32> = (8..72).flat_map(|y| (16..80).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect();
+        assert_eq!(px.len(), 4096);
+        assert_eq!(words(&push(Mode::Rgb24, &fb, r, None)), design_push(GC24, [0x136, 0, 2, 2, 8, 64, 64, 0], [16, 8, 80, 72], &px));
+
+        let f = pattern(Mode::Index8);
+        let fb = Fb::new(Mode::Index8, W, 80, &f);
+        let px: Vec<u32> = (8..72).flat_map(|y| (0..16).map(move |q| (16 + 4 * q, y))).map(|(x, y)| (0..4).fold(0, |a, i| a << 8 | f(x + i, y))).collect();
+        assert_eq!(px.len(), 1024);
+        assert_eq!(words(&push(Mode::Index8, &fb, r, None)), design_push(GC8, [0x136, 0, 0, 1, 8, 64, 64, 0], [16, 8, 80, 72], &px));
+    }
+
+    #[test]
+    fn fill_is_gc_clip_box_with_the_position_sent_once_first() {
+        let mut c = chip(Mode::Rgb24, None);
+        assert!(c.fill(Rect::new(10, 20, 50, 60), 0xff_ffff));
+        let gc = [0x129, 0xf_ff7f, 0xfbff_dffe, 0, 0x1ffe, 0xff_ffff, 0xff_ffff, 0x2804, 0x6_0001, 1, 6, 8, 0, 0];
+        let one = [&gc[..], &[0x12b, 1, 10, 20, 50, 60][..], &[0x154, 10 << 16 | 20, 49 << 16 | 59][..]].concat();
+        assert_eq!(words(&c), [&[0x12a, 0, 0, 1280, 1024][..], &one[..]].concat());
+        let n = words(&c).len();
+        assert!(c.fill(Rect::new(10, 20, 50, 60), 0xff_ffff));
+        assert_eq!(words(&c)[n..], one);
+
+        let mut c = chip(Mode::Index8, None);
+        assert!(c.fill(Rect::new(0, 0, 1, 1), 0x2a));
+        let w = words(&c);
+        assert_eq!(w[5..19], [0x129, 0x2a000, 0x1ffe, 0, 0x1ffe, 0xf0_0fff, 0, 0x180c, 0x4_0001, 1, 6, 5, 1, 1]);
+        assert_eq!(w[19..], [0x12b, 1, 0, 0, 1, 1, 0x154, 0, 0]);
+        // black and a rectangle off the screen
+        assert_eq!(Mode::Rgb24.colour(0), [0, 0x1ffe]);
+        let mut c = chip(Mode::Rgb24, None);
+        assert!(c.fill(Rect::new(2000, 0, 2010, 5), 1));
+        assert!(words(&c).is_empty());
+    }
+
+    #[test]
+    fn colour_words_round_trip_and_open_commands_match_the_wire_table() {
+        for p in (0..2000u32).map(|i| i.wrapping_mul(2_654_435_761) & 0xff_ffff).chain([0xff_ffff, 0, 0x12_3456]) {
+            assert_eq!(unpack(Mode::Rgb24, Mode::Rgb24.colour(p)), p);
+        }
+        assert_eq!(unpack(Mode::Index8, Mode::Index8.colour(0xa5)), 0xa5);
+        let counts = [
+            (tk::LOADGC, tk::LOADGC_WORDS),
+            (tk::LOADPOS, tk::LOADPOS_WORDS),
+            (tk::LOADCLIP, tk::LOADCLIP_WORDS),
+            (tk::BOX, tk::BOX_WORDS),
+            (tk::PIX_SETUP, tk::PIX_SETUP_WORDS),
+            (tk::PIX_WRITE, tk::PIX_WRITE_HEAD_WORDS),
+            (tk::PIX_FINISH, tk::PIX_FINISH_WORDS),
+        ];
+        for (tok, n) in counts {
+            assert_eq!(WIRE.iter().find(|e| e.token == tok).unwrap().words as usize, n, "{tok:#x}");
+        }
+        assert_eq!([tk::LOADGC, tk::LOADPOS, tk::LOADCLIP, tk::BOX, tk::PIX_SETUP, tk::PIX_WRITE, tk::PIX_FINISH], [0x129, 0x12a, 0x12b, 0x154, 0x136, 0x139, 0x13a]);
+        assert_eq!([tk::pixel_words(4, 3, 2), tk::pixel_words(1, 3, 2), tk::pixel_words(1, 64, 64), tk::pixel_words(1, 1, 3), tk::pixel_words(4, 64, 64)], [6, 2, 1024, 3, 4096]);
+    }
+
+    /// Splits a stream into commands by the table and says whether it ends on a boundary.
+    fn whole(stream: &[u32], pixels: u32) -> bool {
+        let mut i = 0;
+        while i < stream.len() {
+            let n = XFramer { pixels }.len(stream[i]) as usize;
+            if n == 0 || i + n > stream.len() {
+                return false;
+            }
+            i += n;
+        }
+        true
+    }
+
+    /// Cuts the call at every chosen store, pads, and checks the stream ends on a command boundary with exactly the
+    /// words sent so far followed by zeros.
+    fn cut_every(mode: Mode, pixels: u32, cuts: &[u32], call: &dyn Fn(&mut Chip<Cut>)) {
+        let mut full = chip(mode, None);
+        call(&mut full);
+        let want = words(&full);
+        for &n in cuts.iter().filter(|&&n| (n as usize) < want.len()) {
+            let mut c = chip(mode, Some(n));
+            let r = catch_unwind(AssertUnwindSafe(|| call(&mut c)));
+            assert!(r.is_err() && r.unwrap_err().is::<Frozen>(), "cut {n}");
+            assert!(c.acct.is_open() || whole(&words(&c), pixels), "cut {n}");
+            c.io.stores_left = None;
+            c.pad().unwrap();
+            let got = words(&c);
+            assert_eq!(got[..n as usize], want[..n as usize], "cut {n}");
+            assert!(got[n as usize..].iter().all(|&w| w == PAD_WORD), "cut {n}");
+            assert!(whole(&got, pixels), "cut {n} leaves a partial command");
+            assert_eq!((c.acct.owed, c.acct.burst_open), (0, 0));
+        }
+    }
+
+    #[test]
+    fn a_cut_mid_command_is_padded_to_its_wire_length() {
+        let all = |len: usize| (1..len as u32).collect::<Vec<_>>();
+        for (mode, w, h) in [(Mode::Rgb24, 3, 2), (Mode::Index8, 3, 2)] {
+            let fb = Fb::new(mode, w, h, pattern(mode));
+            let px = tk::pixel_words(mode.bytes_per_pixel(), w as u32, h as u32);
+            let len = 14 + 8 + 5 + 6 + 3 + px as usize + 2;
+            cut_every(mode, px, &all(len), &|c| c.push(&fb.mirror(), Rect::new(0, 0, w, h)));
+        }
+        cut_every(Mode::Rgb24, 0, &all(5 + 14 + 6 + 3), &|c| {
+            c.fill(Rect::new(3, 4, 9, 9), 0x12_3456);
+        });
+        // inside a long pixel write, across its burst boundaries
+        let fb = Fb::new(Mode::Rgb24, 64, 64, pattern(Mode::Rgb24));
+        let cuts = [33, 34, 35, 36, 37, 1000, 1055, 1056, 1057, 2079, 2080, 2081, 4000, 4130, 4131, 4132];
+        cut_every(Mode::Rgb24, 4096, &cuts, &|c| c.push(&fb.mirror(), Rect::new(0, 0, 64, 64)));
+    }
+
+    #[test]
+    fn the_pixel_write_polls_the_fifo_every_1024_words() {
+        let fb = Fb::new(Mode::Rgb24, 64, 64, pattern(Mode::Rgb24));
+        for held in [0u64, 24] {
+            let mut c = chip(Mode::Rgb24, None);
+            c.io.rec.0.regs.insert(LEVEL, held << 1);
+            c.push(&fb.mirror(), Rect::new(0, 0, 64, 64));
+            let room = 1024 - held as usize;
+            let mut run = 0;
+            let (mut polls, mut longest) = (0, 0);
+            for op in &c.io.rec.0.ops {
+                match *op {
+                    mmio::rec::Op::IoRead { pa, .. } if pa == LEVEL => {
+                        polls += 1;
+                        run = 0;
+                    }
+                    mmio::rec::Op::IoWrite { pa, .. } if pa == CMD => {
+                        run += 1;
+                        longest = longest.max(run);
+                    }
+                    _ => {}
+                }
+            }
+            assert!(longest <= room, "burst of {longest} with {held} words held");
+            let pixel_write: usize = 3 + 4096;
+            assert_eq!(polls, 1 + pixel_write.div_ceil(room) + 1, "held {held}");
+        }
+    }
+
+    /// The pipe as far as a push and a fill need: the stream read back into a 32-bit-per-pixel screen.
+    struct Model {
+        mode: Mode,
+        fb: Vec<u32>,
+        clip: [i32; 4],
+        fg: u32,
+        size: (u32, u32),
+    }
+
+    fn unpack(mode: Mode, [hi, lo]: [u32; 2]) -> u32 {
+        // the inverse of the documented packing: the top eight bits of each 12-bit component
+        match mode {
+            Mode::Rgb24 => {
+                let r = ((hi >> 8) & 0xfff) >> 4;
+                let g = ((((hi & 0x7f) << 5) | ((lo >> 27) & 0x1f)) & 0xfff) >> 4;
+                let b = ((lo >> 14) & 0xfff) >> 4;
+                (r << 16) | (g << 8) | b
+            }
+            Mode::Index8 => (hi >> 12) & 0xff,
+        }
+    }
+
+    impl Model {
+        fn new(mode: Mode) -> Model {
+            Model { mode, fb: vec![0; (W * H) as usize], clip: [0; 4], fg: 0, size: (0, 0) }
+        }
+
+        fn put(&mut self, x: i32, y: i32, v: u32) {
+            let [l, t, r, b] = self.clip;
+            if x >= l && x < r && y >= t && y < b {
+                self.fb[(y * W + x) as usize] = v;
+            }
+        }
+
+        fn run(&mut self, s: &[u32]) {
+            let mut i = 0;
+            while i < s.len() {
+                match s[i] {
+                    tk::LOADGC => {
+                        self.fg = unpack(self.mode, [s[i + 1], s[i + 2]]);
+                        i += 14;
+                    }
+                    tk::LOADPOS => i += 5,
+                    tk::LOADCLIP => {
+                        self.clip = [s[i + 2] as i32, s[i + 3] as i32, s[i + 4] as i32, s[i + 5] as i32];
+                        i += 6;
+                    }
+                    tk::PIX_SETUP => {
+                        self.size = (s[i + 5], s[i + 6]);
+                        i += 8;
+                    }
+                    tk::PIX_WRITE => {
+                        let bpp = self.mode.bytes_per_pixel();
+                        let n = tk::pixel_words(bpp, self.size.0, self.size.1) as usize;
+                        let bytes: Vec<u8> = s[i + 3..i + 3 + n].iter().flat_map(|w| w.to_be_bytes()).collect();
+                        let padded = (self.size.0 * bpp).div_ceil(4) * 4;
+                        for y in 0..self.size.1 {
+                            for x in 0..self.size.0 {
+                                let at = (y * padded + x * bpp) as usize;
+                                let v = bytes[at..at + bpp as usize].iter().fold(0u32, |a, &b| a << 8 | b as u32);
+                                self.put(s[i + 1] as i32 + x as i32, s[i + 2] as i32 + y as i32, v);
+                            }
+                        }
+                        i += 3 + n;
+                    }
+                    tk::PIX_FINISH => i += 2,
+                    tk::BOX => {
+                        let (x0, y0, x1, y1) = ((s[i + 1] >> 16) as i32, (s[i + 1] & 0xffff) as i32, (s[i + 2] >> 16) as i32, (s[i + 2] & 0xffff) as i32);
+                        for y in y0..=y1 {
+                            for x in x0..=x1 {
+                                self.put(x, y, self.fg);
+                            }
+                        }
+                        i += 3;
+                    }
+                    t => panic!("token {t:#x} at {i}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_push_and_a_fill_of_the_same_area_give_the_same_mirror() {
+        for (mode, colour) in [(Mode::Rgb24, 0x12_89ef), (Mode::Index8, 0x5b)] {
+            let r = Rect::new(7, 5, 71, 37);
+            let solid = Fb::new(mode, W, 40, |x, y| if r.left <= x && x < r.right && r.top <= y && y < r.bottom { colour } else { 0 });
+            let mut by_push = Model::new(mode);
+            by_push.run(&words(&push(mode, &solid, r, None)));
+            let mut c = chip(mode, None);
+            assert!(c.fill(r, colour));
+            let mut by_fill = Model::new(mode);
+            by_fill.run(&words(&c));
+            assert!(by_push.fb == by_fill.fb, "{mode:?}: push and fill differ");
+            assert_eq!(by_fill.fb[(5 * W + 7) as usize], colour);
+            assert_eq!(by_fill.fb[(36 * W + 70) as usize], colour);
+            assert_eq!([by_fill.fb[(37 * W + 70) as usize], by_fill.fb[(5 * W + 71) as usize]], [0, 0]);
+
+            // a push of ordinary pixels lands them where the mirror has them
+            let fb = Fb::new(mode, W, 40, pattern(mode));
+            let mut m = Model::new(mode);
+            m.run(&words(&push(mode, &fb, r, None)));
+            for (x, y) in [(7, 5), (70, 36), (33, 20), (8, 6)] {
+                assert_eq!(m.fb[(y * W + x) as usize], pattern(mode)(x, y), "{mode:?} {x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_the_head_does_not_draw_it_declines() {
+        let mut c = chip(Mode::Rgb24, None);
+        let g = [0u8; 1];
+        let mut it = core::iter::once(Glyph { x: 0, y: 0, w: 1, h: 1, pitch: 1, bits: &g });
+        assert!(!c.copy(Point { x: 0, y: 0 }, Rect::new(10, 10, 20, 20)));
+        assert!(!c.glyphs(1, &mut it) && !c.glyph_accel());
+        assert!(!c.set_pointer(None, Point::default(), None));
+        assert!(words(&c).is_empty());
+        // a mirror of the wrong pixel size is refused, not written
+        let fb = Fb::new(Mode::Index8, 4, 4, |_, _| 0);
+        c.push(&fb.mirror(), Rect::new(0, 0, 4, 4));
+        assert_eq!(c.fault, Some(crate::gdi::Fault::Format));
+        assert!(words(&c).is_empty());
+        c.fill(Rect::new(0, 0, 2, 2), 1);
+        assert_eq!(c.bus(), (words(&c).len() as u32, 0));
+        c.bus_reset();
+        assert_eq!(c.bus(), (0, 0));
+    }
 }

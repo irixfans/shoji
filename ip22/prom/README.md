@@ -16,7 +16,8 @@ for that function, so code pointers the PROM stores and every `jal` into it stil
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | flash offset, size and neutral name of every function; `data_<offset>` entries are inline text the compiler left between functions |
 | `hand.txt` | starts and removals set by hand (none yet) |
-| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, 176 of its 258 more functions rebuilt) |
+| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, 215 of its 258 more functions rebuilt) |
+| `slice3prog/` | slice 3's test program, our own code: the stock PROM loads it from a volume header and it prints one line through ARCS Write (`build.sh OUT` writes `OUT/slice3prog.elf`; unproven: slice 3 is not captured, [definition](slices.d/s3.txt)) |
 | `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `targets/mips-r4000-none.json` | 32-bit big-endian MIPS III, o32 |
 | `build.sh` | builds `ip24prom.elf` in the toolchain image (`FEATURES=boot-art` for the badge switch) |
@@ -60,15 +61,22 @@ with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace af
 | `pk_j` | 44 more routines of slice 2, the next smallest, 84 bytes or less (nine Rust, 35 in assembly; [spec j](../../docs/research/specs/spec-ip24prom-j.md)): the TLB clear, table walks, list search, byte swap, bank-half and port readers, and wrappers that call one to four routines |
 | `pk_k` | 45 more routines of slice 2, 88 to 156 bytes (six Rust, 39 in assembly; [spec k](../../docs/research/specs/spec-ip24prom-k.md)): string compare, copy and append, list and tree walks, allocators, channel and register-pair writers, and callers of two to six routines |
 | `pk_l` | 34 more routines of slice 2, 160 to 220 bytes (one Rust, 33 in assembly; [spec l](../../docs/research/specs/spec-ip24prom-l.md)): a 64-bit add, kind dispatchers through jump tables, queue and tree walkers with hooks, the pool free, device reset and probe sequences, and formatters |
+| `pk_m` | 25 routines at the leaf of slice 2's call closure, 8 of which it runs (two Rust, 23 in assembly; [spec m](../../docs/research/specs/spec-ip24prom-m.md)): the cache and memory clear, bank and key printers, request start routines, a page-list merge, port register loaders and request queueing |
+| `pk_n` | 25 leaf routines of slice 2's call closure, 84 to 912 bytes (three Rust, 22 in assembly; seven run in slice 2; [spec n](../../docs/research/specs/spec-ip24prom-n.md)): the two-register channel, key and escape translation, port commands and counts, page lists, list and tree lookups, and the byte-device probe with its callers |
+| `pk_o` | 25 leaf routines of slice 2's call closure, all SGI's instructions in assembly ([spec o](../../docs/research/specs/spec-ip24prom-o.md); `0x3e2c8` is a `break` the harness cannot run): two text printers that dispatch through jump tables, a call on another stack, the clock to seconds, a record walk with a cached result, the memory move, byte swaps, the name-table lookup, add and compact pair (`0x43668` and `0x439cc` call each other), string compare and last-character search, and one-line stores |
+| `pk_p` | 25 routines no slice runs, the leaves of slice 2's call closure (six Rust, 19 in assembly; [spec p](../../docs/research/specs/spec-ip24prom-p.md)): window list links and walks, rectangle tests, text widths, a tokenizer and the glyph, bitmap and gradient drawing through the display's operations |
+| `pk_u` | the 21 largest routines of slice 2, 628 to 1,820 bytes (all SGI's instructions in assembly; [spec u](../../docs/research/specs/spec-ip24prom-u.md)): device and host-adapter command sequences, the pool allocator, the device-tree and port builders, the memory tests and the service stages |
+| `pk_y` | 25 routines no slice runs (one Rust, 24 in assembly; [spec y](../../docs/research/specs/spec-ip24prom-y.md)): the exception vector handlers and register dump, stop loops, audio and DMA register sequences, a descriptor-chain writer, a 4-bit step decoder, a register test and six `nop` pads: `0x00e40`, `0x00f18`, `0x00f20`, `0x00f28`, `0x015e8`, `0x01ee0`, `0x02884`, `0x02a44`, `0x02c60`, `0x02d60`, `0x02e80`, `0x02f0c`, `0x02ff4`, `0x032cc`, `0x03554`, `0x03650`, `0x03c34`, `0x04348`, `0x0477c`, `0x0482c`, `0x04f28`, `0x04f30`, `0x06344`, `0x063b4`, `0x065a0` |
+| `pk_z` | 25 leaf routines no slice runs (four Rust, 21 in assembly; [spec z](../../docs/research/specs/spec-ip24prom-z.md)): five padding words, check and page-table routines, the `led` command, EEPROM pin and translation-entry writers, a bank search and a reset: `0x0665c`, `0x07268`, `0x08224`, `0x08414`, `0x08704`, `0x089f8`, `0x08a54`, `0x09994`, `0x09d28`, `0x0a098`, `0x0a0fc`, `0x0a134`, `0x0a144`, `0x0a450`, `0x0a494`, `0x0a5b8`, `0x0a5cc`, `0x0a83c`, `0x0a864`, `0x0a89c`, `0x0af44`, `0x0b594`, `0x0b5d0`, `0x0be38`, `0x0bf1c` |
 
 ## Rules a rebuilt function lives by
 
 As in [IP27](../../ip27/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size, calls to other functions through `extern`
-`fn_<offset>`. A routine whose frame, hazard slot or delay slot is its behaviour is SGI's own instructions in `naked_asm`, with the reason in its comment. Not carried over from IP27: the byte-sum fix-up (the Indy PROM has none known)
+`fn_<offset>`. A routine whose frame, hazard slot or delay slot is its behaviour is SGI's own instructions in `naked_asm`, with the reason in its comment. Those modules, generated from SGI's bytes, are interim: pending conversion to Rust (the counts per package are in the table above). Not carried over from IP27: the byte-sum fix-up (the Indy PROM has none known)
 and the flash-tail overflow functions (`build.rs` refuses them until the flash budget below is settled).
 
-A callee that saves its return address or an argument stores it in RAM, and the comparison sees those stores. A routine that calls another therefore stays Rust only when its `jal` words sit at SGI's offsets and it stores the same
-frame words (`ra` and nothing else, or what SGI's does). Check both on the built ELF before comparing: `objdump -d --section=.text.fn_<offset> ip24prom.elf`, against the same function in the image. The harness stubs callees and cannot see either.
+2026-11-29: a Rust routine may call others freely; its frame layout and call offsets are not compared. Stores into its own stack frame are a declared class, counted in the transcript: `ramframe` in `divergences.d/`, with
+`--stock-image`, `--ours-image` and `--functions` ([SPEC](../../tools/compare/SPEC.md)). Data, a caller's frame and every request must still match. The harness folds and counts the same stores.
 
 ## Flash budget
 
@@ -77,12 +85,16 @@ frame words (`ra` and nothing else, or what SGI's does). Check both on the built
 | IP24 5.3 Rev B10 | 524,288 | `0x7f9ff` | 1,536 bytes (`0x7fa00`-`0x7ffff`, erased `0xff`) | LZMA fits (476,732 of 524,288), deflate does not |
 | IP22 5.3 Rev E | 524,288 | `0x7bd01` | 17,150 bytes (`0x7bd02`-`0x7ffff`, zero-filled) | both fit |
 
-The rebuilt functions are shorter than SGI's: the 313 rebuilt functions write 50,232 bytes over 50,632, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
+The rebuilt functions are shorter than SGI's: the 484 rebuilt functions write 95,928 bytes over 96,480, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
 has two zero runs inside its data (`0x7284c`, 1,943 bytes, and `0x73a82`, 1,061 bytes, in the IP24 image) that may be padding; nothing says so, so they are not counted.
 
 The boot badge ([prom-boot-art](../../docs/designs/prom-boot-art.md), variant 7) needs about 1.73 KB of art data and, going by the O2's estimate, about 0.5 KB of code: 2.2 KB against the IP24's 1.5 KB. It
 does not fit until rebuilt functions have freed 0.7 KB, and the O2's drawing code is not the Indy's (the Newport board's REX3 draws, not the O2's GBE), so the code size here is unmeasured. The IP22 image has room. The `boot-art` cargo feature
 is the switch (off in the comparison build; today it changes nothing: no badge is drawn), and `overlay.py --profile ip24` refuses any function placed past `0x7fa00`, which keeps the free tail for it.
+
+## What must stay raw for the one-image packaging
+
+Measured from the slice 1 capture ([dual-boot design, section 2.7](../../docs/designs/dual-boot-image.md#27-the-indys-early-code-measured-2026-11-29)): main RAM is first used at record 34,078 (instruction 126,938 of 202,224,323), in the routine at `0x009d4`. The 21 functions run before it are 7,292 bytes, the 14 functions their error paths call but the capture never ran are 1,440, and the PROM reads one data word past `0x4a8a0` there (`0x6dd18`): 8,736 bytes of code and data stay raw in flash. The other 114 functions slice 1 runs (26,612 bytes) and everything after could be compressed and run from RAM, which needs every `jal`, `j`, jump-table word and absolute data address rewritten. `tools/pack/preram.py IMAGE functions.txt TRACE` makes the split and the compressed sizes from a capture made with the command above.
 
 ## Not known yet
 

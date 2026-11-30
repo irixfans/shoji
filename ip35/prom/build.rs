@@ -15,7 +15,8 @@ fn check_inline(path: &Path, text: &str) {
             continue;
         }
         let near = |r: std::ops::Range<usize>| lines[r].iter().any(|t| t.contains("inline(never)") || t.contains("naked"));
-        assert!(near(i.saturating_sub(4)..i) || near(i + 1..(i + 6).min(lines.len())),
+        let is_static = lines[i + 1..(i + 4).min(lines.len())].iter().any(|t| t.contains("pub static"));
+        assert!(is_static || near(i.saturating_sub(4)..i) || near(i + 1..(i + 6).min(lines.len())),
             "{}:{}: a rebuilt function needs #[inline(never)] (or naked)", path.display(), i + 1);
     }
 }

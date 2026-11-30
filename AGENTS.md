@@ -17,6 +17,8 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
   throwaway root; `SHOJI_CACHE=off` disables it.
 - Run every boot check, guest run and trace capture through `tools/bootslot/bootslot`, which
   admits three at a time host-wide; parallel agents' emulators otherwise drive the host's load past 300.
+- Take a boot check's inputs (QEMU, PROM payloads, installed disk) from the test bench, never another run scratch:
+  [running a proof](tools/bootcheck/README.md#running-a-proof).
 - Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.
 - Commit messages: lowercase component-prefixed imperative subjects, bodies that say why,
   committer date equal to author date, no AI trailers.
@@ -46,6 +48,12 @@ A piece of work is finished only when:
   specifications.
 - Rebuilds of SGI firmware go shipped binary, then a spec in our words under
   `docs/research/specs`, then Rust. Raw decompiler output is never committed.
+- 2026-11-29 (project decision): every rebuilt PROM is Rust. Assembly is allowed only where Rust
+  cannot express the operation (CP0 and cache instructions, exception and reset entry, TLB
+  writes), written by us from our spec. SGI's instruction sequences that `tools/pack/asmgen.py`
+  and `genpk.py` generate as `naked_asm` must not be committed; the ones in the tree are interim
+  and are to be converted to Rust. The comparer treats stack-frame and return-address stores as
+  a declared divergence class (in progress on branch `branch`).
 - Never open IRIX source, leaked Windows source or the Windows Research Kernel. The one exception
   is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.
 - The Visual Workstation port translates SGI's HAL and drivers by the spec route (ruling 25).

@@ -74,4 +74,6 @@ pub trait Sys {
     /// `DriverCallback`: tells the program a message of its device.
     fn notify(&mut self, cb: Cb, msg: u32, param: usize);
     fn sleep(&mut self, ms: u32);
+    /// An open was refused as 'in use' with this Win32 error; a trace build records it, as the message's result alone does not say which error it was.
+    fn refused(&mut self, _dir: Dir, _dev: u32, _err: u32) {}
 }

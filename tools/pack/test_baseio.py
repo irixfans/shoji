@@ -10,6 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseio  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ip27" / "baseio" / "tools"))
+import mkfunc  # noqa: E402
+
 SEG = baseio.SEG
 LEN_WORD, START_WORD, HEADER_AT = 0xDD700, 0xDD708, 0x74E00
 
@@ -130,6 +133,30 @@ class Card(unittest.TestCase):
         self.assertEqual((f[baseio.LENGTH], f[baseio.BODY_SUM]), (len(image), sum(image)))
         self.assertEqual(len(out) % 16, 0)
         self.assertEqual(zlib.decompress(stream, 31), bytes(image))
+
+
+class Mkfunc(unittest.TestCase):
+    def run_mkfunc(self, *extra):
+        import contextlib
+        import io
+        import tempfile
+        nop, jr_ra = 0, 0x03E00008
+        base = 0x13000000
+        ws = [3 << 26 | (base + 0x20) >> 2, nop, 0x1000FFFD, nop,       # 0x00: calls 0x20, then loops back to 0
+              0x67BDFFF0, nop, jr_ra, nop,                              # 0x10: a callback only the table below names
+              jr_ra, nop, 0, 0,                                         # 0x20
+              0xC0000000, base + 0x10]                                  # 0x30: the table
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(struct.pack(">%dI" % len(ws), *ws))
+            f.flush()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                mkfunc.main([f.name, "--code", "0:0x28", "--base", hex(base), *extra])
+        return [line.split()[0] for line in out.getvalue().splitlines()[1:]]
+
+    def test_a_branch_ended_callback_is_a_start_only_with_table_starts(self):
+        self.assertNotIn("0x00010", self.run_mkfunc())
+        self.assertIn("0x00010", self.run_mkfunc("--table-starts"))
 
 
 if __name__ == "__main__":

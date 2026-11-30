@@ -2,14 +2,15 @@
 //! cache operations, and the R10000 family's routines.
 //!
 //! The initialisers (`cache_select` and the family modules) are written against `cache_select::Hw`; `Real`
-//! is the machine. The R10000's routines are assembly in the order and with the operands SGI's have,
-//! because the sequence of `cache` and CP0 requests is what the machine sees. They are linked where SGI's
-//! are: the flush runs from the uncached alias of its own loop, and that address is an operand.
+//! is the machine. The R10000's routines are Rust around single `cache` and CP0 instructions, issued in the
+//! order SGI's are, because that sequence is what the machine sees. `icache_fill_tags` and `scache_probe`
+//! are still SGI's instructions.
 
-use core::arch::global_asm;
+use core::arch::{asm, global_asm};
 
 use crate::cache_select::{Hw, Routine, Word};
 use crate::hw::*;
+use crate::r10k_tags::*;
 use crate::regs::*;
 use crate::rt::Global;
 
@@ -47,23 +48,7 @@ const SLOT_DCACHE_INDEX_INV: usize = 10;
 const SLOT_SCACHE_INDEX_INV: usize = 20;
 
 unsafe extern "C" {
-    fn cache_flush_all(a: u32);
-    fn icache_index_inv(a: u32);
     fn icache_fill_tags(a: u32);
-    fn icache_fill(a: u32);
-    fn icache_hit_inv_18(a: u32);
-    fn icache_hit_inv_1c(a: u32);
-    fn cache_nothing(a: u32);
-    fn dcache_index_inv(a: u32);
-    fn dcache_set_tags(a: u32);
-    fn dcache_probe(a: u32);
-    fn dcache_op_19(a: u32);
-    fn dcache_op_1d(a: u32);
-    fn scache_index_inv(a: u32);
-    fn scache_set_tags(a: u32);
-    fn dcache_op_17(a: u32);
-    fn dcache_op_1b(a: u32);
-    fn dcache_op_1f(a: u32);
     fn scache_probe(a: u32);
 }
 
@@ -308,6 +293,166 @@ pub fn cache_range_op_a(addr: u32, len: u32) {
     }
 }
 
+/// A one-`cache`-instruction routine of the table: the operation on the address in `a0`.
+macro_rules! cache_stub {
+    ($name:ident, $op:literal) => {
+        #[unsafe(no_mangle)]
+        #[unsafe(link_section = ".text.cacheops")]
+        #[inline(never)]
+        pub unsafe extern "C" fn $name(a: u32) {
+            unsafe { asm!(".set push", ".set noat", concat!("cache ", $op, ", 0({a})"), ".set pop", a = in(reg) a, options(nostack)) }
+        }
+    };
+}
+
+/// Index-invalidate both ways of a set: way 1 first, two spacer instructions, then way 0.
+macro_rules! index_inv {
+    ($name:ident, $op:literal) => {
+        #[unsafe(no_mangle)]
+        #[unsafe(link_section = ".text.cacheops")]
+        #[inline(never)]
+        pub unsafe extern "C" fn $name(a: u32) {
+            unsafe {
+                asm!(".set push", ".set noat", concat!("cache ", $op, ", 1({a})"), "nop", "nop", concat!("cache ", $op, ", 0({a})"),
+                    ".set pop", a = in(reg) a, options(nostack))
+            }
+        }
+    };
+}
+
+cache_stub!(icache_fill, "0x14");
+cache_stub!(icache_hit_inv_18, "0x18");
+cache_stub!(icache_hit_inv_1c, "0x1c");
+cache_stub!(dcache_op_19, "0x19");
+cache_stub!(dcache_op_1d, "0x1d");
+cache_stub!(dcache_op_1b, "0x1b");
+cache_stub!(dcache_op_1f, "0x1f");
+index_inv!(icache_index_inv, "0x0");
+index_inv!(dcache_index_inv, "0x1");
+index_inv!(scache_index_inv, "0x3");
+
+/// A table slot that does nothing.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn cache_nothing(_a: u32) {}
+
+fn word(w: &Global<u32>) -> u32 {
+    unsafe { core::ptr::read_volatile(w.get()) }
+}
+
+/// Writes back and invalidates the whole of each cache, one set at a time from the top: the instruction
+/// cache by way, then the data cache, then the secondary cache when it has a size. Each loop issues the
+/// index operation on both ways and a fill after, as SGI's does.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn cache_flush_all(_a: u32) {
+    // The loops run from their uncached alias; the fill operation first brings that line in.
+    let alias = (flush_loops as *const () as usize as u32) | 0xa000_0000;
+    unsafe {
+        asm!(".set push", ".set noat", "cache 0x14, 0({a})", ".set pop", a = in(reg) alias, options(nostack));
+        core::mem::transmute::<u32, unsafe extern "C" fn()>(alias)();
+    }
+}
+
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+unsafe extern "C" fn flush_loops() {
+    let (ihalf, iline) = (word(&ICACHE_HALF), word(&ICACHE_LINE));
+    flush_set_loop::<0x0>(ihalf, iline);
+    let (dhalf, dline) = (word(&DCACHE_HALF), word(&DCACHE_LINE));
+    let (shalf, sline) = (word(&SCACHE_HALF), word(&SCACHE_LINE));
+    flush_set_loop::<0x1>(dhalf, dline);
+    if shalf != 0 {
+        flush_set_loop::<0x3>(shalf, sline);
+    }
+}
+
+/// Index operation `OP` on both ways of every set below `half`, from the top, then the fill.
+#[inline(always)]
+fn flush_set_loop<const OP: u32>(half: u32, line: u32) {
+    let mut i = half.wrapping_sub(line) as i32;
+    loop {
+        let p = 0x8000_0000 | i as u32;
+        i = i.wrapping_sub(line as i32);
+        unsafe {
+            match OP {
+                0 => asm!(".set push", ".set noat", "cache 0x0, 0({p})", "nop", "cache 0x0, 1({p})", "nop", "cache 0x14, 0({p})", ".set pop", p = in(reg) p, options(nostack)),
+                1 => asm!(".set push", ".set noat", "cache 0x1, 0({p})", "nop", "cache 0x1, 1({p})", "nop", "cache 0x14, 0({p})", ".set pop", p = in(reg) p, options(nostack)),
+                _ => asm!(".set push", ".set noat", "cache 0x3, 0({p})", "nop", "cache 0x3, 1({p})", "nop", "cache 0x14, 0({p})", ".set pop", p = in(reg) p, options(nostack)),
+            }
+        }
+        if i < 0 {
+            break;
+        }
+    }
+}
+
+/// Primary data cache: index-invalidate both ways, then store the tag for `a` with the cleared-state word.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn dcache_set_tags(a: u32) {
+    unsafe {
+        asm!(".set push", ".set noat", "cache 0x1, 1({a})", "cache 0x1, 0({a})", "mtc0 {hi}, $29", "mtc0 {lo}, $28", "nop", "nop", "cache 0x9, 0({a})",
+            ".set pop", a = in(reg) a, hi = in(reg) DCACHE_TAG_HI, lo = in(reg) dcache_tag_lo(a), options(nostack))
+    }
+}
+
+/// Secondary cache: the primary tag first, then the secondary's.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn scache_set_tags(a: u32) {
+    unsafe {
+        dcache_set_tags(a);
+        asm!(".set push", ".set noat", "cache 0x3, 1({a})", "cache 0x3, 0({a})", "mtc0 {hi}, $29", "mtc0 {lo}, $28", "nop", "nop", "cache 0xb, 0({a})",
+            ".set pop", a = in(reg) a, hi = in(reg) SCACHE_TAG_HI, lo = in(reg) scache_tag_lo(a), options(nostack))
+    }
+}
+
+/// The tag of way `W` after a index-load-tag, with two spacer instructions as SGI's has.
+#[inline(always)]
+fn dcache_tag<const W: u32>(a: u32) -> u32 {
+    let tag: u32;
+    unsafe {
+        match W {
+            0 => asm!(".set push", ".set noat", "cache 0x5, 0({a})", "nop", "nop", "mfc0 {t}, $28", ".set pop", a = in(reg) a, t = out(reg) tag, options(nostack)),
+            _ => asm!(".set push", ".set noat", "cache 0x5, 1({a})", "nop", "nop", "mfc0 {t}, $28", ".set pop", a = in(reg) a, t = out(reg) tag, options(nostack)),
+        }
+    }
+    tag
+}
+
+/// Looks `a` up in both ways of the primary data cache; on a hit writes the line back and touches it.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn dcache_probe(a: u32) {
+    if dcache_tag_hits(a, dcache_tag::<0>(a)) || dcache_tag_hits(a, dcache_tag::<1>(a)) {
+        unsafe {
+            asm!(".set push", ".set noat", "cache 0x15, 0({a})", "nop", "nop", ".set pop", a = in(reg) a, options(nostack));
+            let _ = core::ptr::read_volatile(a as usize as *const u32);
+        }
+    }
+}
+
+/// Write-back-invalidate by address, then, when Status bit 18 is set, a load of the line.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn dcache_op_17(a: u32) {
+    let status: u32;
+    unsafe {
+        asm!(".set push", ".set noat", "cache 0x17, 0({a})", "nop", "mfc0 {s}, $12", ".set pop", a = in(reg) a, s = out(reg) status, options(nostack));
+        if status & 0x4_0000 != 0 {
+            let _ = core::ptr::read_volatile(a as usize as *const u32);
+        }
+    }
+}
+
 global_asm!(
     r#"
     .set noreorder
@@ -315,89 +460,6 @@ global_asm!(
     .set mips3
 
     .section .text.cacheops, "ax"
-    .globl cache_flush_all
-cache_flush_all:
-            addiu $29,$29,-176             # 81006518
-            sd $8,128($29)                 # 8100651c
-            sd $9,120($29)                 # 81006520
-            lui $8,%hi(flush_uncached)          # 81006524
-            addiu $8,$8,%lo(flush_uncached)     # 81006528
-            lui $9,0xa000                  # 8100652c
-            sd $10,112($29)                # 81006530
-            sd $11,104($29)                # 81006534
-            sd $12,96($29)                 # 81006538
-            sd $13,88($29)                 # 8100653c
-            sd $14,80($29)                 # 81006540
-            or $8,$8,$9                    # 81006544
-            cache 0x14,0($8)               # 81006548
-            jr $8                          # 8100654c
-            nop                            # 81006550
-flush_uncached:
-            lui $8,%hi(ICACHE_HALF)        # 81006554
-            lui $9,%hi(ICACHE_LINE)        # 81006558
-            lw $8,%lo(ICACHE_HALF)($8)     # 8100655c
-            lw $9,%lo(ICACHE_LINE)($9)     # 81006560
-            sub $10,$8,$9                  # 81006564
-flush_icache_loop:
-            lui $12,0x8000                 # 81006568
-            or $12,$12,$10                 # 8100656c
-            cache 0x0,0($12)               # 81006570
-            sub $10,$10,$9                 # 81006574
-            nop                            # 81006578
-            cache 0x0,1($12)               # 8100657c
-            nop                            # 81006580
-            bgez $10,flush_icache_loop             # 81006584
-            cache 0x14,0($12)              # 81006588
-            lui $8,%hi(DCACHE_HALF)        # 8100658c
-            lui $9,%hi(DCACHE_LINE)        # 81006590
-            lw $8,%lo(DCACHE_HALF)($8)     # 81006594
-            lw $9,%lo(DCACHE_LINE)($9)     # 81006598
-            lui $13,%hi(SCACHE_HALF)       # 8100659c
-            lui $14,%hi(SCACHE_LINE)       # 810065a0
-            lw $13,%lo(SCACHE_HALF)($13)   # 810065a4
-            lw $14,%lo(SCACHE_LINE)($14)   # 810065a8
-            sub $10,$8,$9                  # 810065ac
-flush_dcache_loop:
-            lui $12,0x8000                 # 810065b0
-            or $12,$12,$10                 # 810065b4
-            cache 0x1,0($12)               # 810065b8
-            sub $10,$10,$9                 # 810065bc
-            nop                            # 810065c0
-            cache 0x1,1($12)               # 810065c4
-            nop                            # 810065c8
-            bgez $10,flush_dcache_loop             # 810065cc
-            cache 0x14,0($12)              # 810065d0
-            beqz $13,flush_done             # 810065d4
-            nop                            # 810065d8
-            sub $10,$13,$14                # 810065dc
-flush_scache_loop:
-            lui $12,0x8000                 # 810065e0
-            or $12,$12,$10                 # 810065e4
-            cache 0x3,0($12)               # 810065e8
-            sub $10,$10,$14                # 810065ec
-            nop                            # 810065f0
-            cache 0x3,1($12)               # 810065f4
-            nop                            # 810065f8
-            bgez $10,flush_scache_loop             # 810065fc
-            cache 0x14,0($12)              # 81006600
-flush_done:
-            ld $8,128($29)                 # 81006604
-            ld $9,120($29)                 # 81006608
-            ld $10,112($29)                # 8100660c
-            ld $11,104($29)                # 81006610
-            ld $12,96($29)                 # 81006614
-            ld $13,88($29)                 # 81006618
-            ld $14,80($29)                 # 8100661c
-            jr $31                         # 81006620
-            addiu $29,$29,176              # 81006624
-    .globl icache_index_inv
-icache_index_inv:
-            cache 0x0,1($4)                # 81006628
-            nop                            # 8100662c
-            nop                            # 81006630
-            cache 0x0,0($4)                # 81006634
-            jr $31                         # 81006638
-            nop                            # 8100663c
     .globl icache_fill_tags
 icache_fill_tags:
             addiu $29,$29,-176             # 81006640
@@ -446,163 +508,6 @@ icache_fill_tags_loop:
             ld $11,104($29)                # 810066e4
             jr $31                         # 810066e8
             addiu $29,$29,176              # 810066ec
-    .globl icache_fill
-icache_fill:
-            jr $31                         # 810066f0
-            cache 0x14,0($4)               # 810066f4
-    .globl icache_hit_inv_18
-icache_hit_inv_18:
-            jr $31                         # 810066f8
-            cache 0x18,0($4)               # 810066fc
-    .globl icache_hit_inv_1c
-icache_hit_inv_1c:
-            jr $31                         # 81006700
-            cache 0x1c,0($4)               # 81006704
-    .globl cache_nothing
-cache_nothing:
-            jr $31                         # 81006708
-            nop                            # 8100670c
-    .globl dcache_index_inv
-dcache_index_inv:
-            cache 0x1,1($4)                # 81006710
-            nop                            # 81006714
-            nop                            # 81006718
-            cache 0x1,0($4)                # 8100671c
-            jr $31                         # 81006720
-            nop                            # 81006724
-    .globl dcache_set_tags
-dcache_set_tags:
-            addiu $29,$29,-176             # 81006728
-            sd $8,128($29)                 # 8100672c
-            sd $9,120($29)                 # 81006730
-            cache 0x1,1($4)                # 81006734
-            sll $9,$4,0x3                  # 81006738
-            cache 0x1,0($4)                # 8100673c
-            lui $8,0x4000                  # 81006740
-            mtc0 $8,$29                    # 81006744
-            srl $9,$9,0xf                  # 81006748
-            sll $9,$9,0x8                  # 8100674c
-            ori $9,$9,0xc8                 # 81006750
-            mtc0 $9,$28                    # 81006754
-            nop                            # 81006758
-            nop                            # 8100675c
-            cache 0x9,0($4)                # 81006760
-            sd $8,128($29)                 # 81006764
-            sd $9,120($29)                 # 81006768
-            jr $31                         # 8100676c
-            addiu $29,$29,176              # 81006770
-    .globl dcache_probe
-dcache_probe:
-            addiu $29,$29,-176             # 81006774
-            sd $8,128($29)                 # 81006778
-            sll $8,$4,0x3                  # 8100677c
-            sd $9,120($29)                 # 81006780
-            sd $10,112($29)                # 81006784
-            sd $11,104($29)                # 81006788
-            srl $8,$8,0xf                  # 8100678c
-            cache 0x5,0($4)                # 81006790
-            li $9,255                      # 81006794
-            nor $9,$9,$0                   # 81006798
-            mfc0 $10,$28                   # 8100679c
-            and $9,$9,$10                  # 810067a0
-            bne $8,$9,dcache_probe_second            # 810067a4
-            nop                            # 810067a8
-            andi $10,$10,0xc0              # 810067ac
-            bnez $10,dcache_probe_hit             # 810067b0
-            nop                            # 810067b4
-dcache_probe_second:
-            cache 0x5,1($4)                # 810067b8
-            li $9,255                      # 810067bc
-            nor $9,$9,$0                   # 810067c0
-            mfc0 $10,$28                   # 810067c4
-            and $9,$9,$10                  # 810067c8
-            bne $8,$9,dcache_probe_done            # 810067cc
-            nop                            # 810067d0
-            andi $10,$10,0xc0              # 810067d4
-            beqz $10,dcache_probe_done             # 810067d8
-            nop                            # 810067dc
-dcache_probe_hit:
-            cache 0x15,0($4)               # 810067e0
-            nop                            # 810067e4
-            nop                            # 810067e8
-            lw $9,0($4)                    # 810067ec
-dcache_probe_done:
-            ld $8,128($29)                 # 810067f0
-            ld $9,120($29)                 # 810067f4
-            ld $10,112($29)                # 810067f8
-            ld $11,104($29)                # 810067fc
-            jr $31                         # 81006800
-            addiu $29,$29,176              # 81006804
-    .globl dcache_op_19
-dcache_op_19:
-            jr $31                         # 81006808
-            cache 0x19,0($4)               # 8100680c
-    .globl dcache_op_1d
-dcache_op_1d:
-            jr $31                         # 81006810
-            cache 0x1d,0($4)               # 81006814
-    .globl scache_index_inv
-scache_index_inv:
-            cache 0x3,1($4)                # 81006818
-            nop                            # 8100681c
-            nop                            # 81006820
-            cache 0x3,0($4)                # 81006824
-            jr $31                         # 81006828
-            nop                            # 8100682c
-    .globl scache_set_tags
-scache_set_tags:
-            addiu $29,$29,-176             # 81006830
-            sd $31,128($29)                # 81006834
-            sd $8,120($29)                 # 81006838
-            sd $9,112($29)                 # 8100683c
-            bal dcache_set_tags                  # 81006840
-            sd $10,104($29)                # 81006844
-            andi $10,$4,0x3000             # 81006848
-            cache 0x3,1($4)                # 8100684c
-            sll $9,$4,0x3                  # 81006850
-            cache 0x3,0($4)                # 81006854
-            lui $8,0x8000                  # 81006858
-            mtc0 $8,$29                    # 8100685c
-            srl $9,$9,0x15                 # 81006860
-            sll $9,$9,0xd                  # 81006864
-            ori $9,$9,0xc00                # 81006868
-            or $9,$9,$10                   # 8100686c
-            mtc0 $9,$28                    # 81006870
-            nop                            # 81006874
-            nop                            # 81006878
-            cache 0xb,0($4)                # 8100687c
-            sd $31,128($29)                # 81006880
-            sd $8,120($29)                 # 81006884
-            sd $9,112($29)                 # 81006888
-            sd $10,104($29)                # 8100688c
-            jr $31                         # 81006890
-            addiu $29,$29,176              # 81006894
-    .globl dcache_op_17
-dcache_op_17:
-            addi $29,$29,-176              # 81006898
-            sd $8,128($29)                 # 8100689c
-            sd $9,120($29)                 # 810068a0
-            cache 0x17,0($4)               # 810068a4
-            nop                            # 810068a8
-            mfc0 $8,$12                    # 810068ac
-            lui $9,0x4                     # 810068b0
-            and $8,$8,$9                   # 810068b4
-            beqz $8,dcache_op_17_done              # 810068b8
-            nop                            # 810068bc
-            lw $9,0($4)                    # 810068c0
-dcache_op_17_done:
-            ld $8,128($29)                 # 810068c4
-            ld $9,120($29)                 # 810068c8
-            jr $31                         # 810068cc
-            addiu $29,$29,176              # 810068d0
-    .globl dcache_op_1b
-dcache_op_1b:
-            jr $31                         # 810068d4
-            cache 0x1b,0($4)               # 810068d8
-    .globl dcache_op_1f
-dcache_op_1f:
-            jr $31                         # 810068dc
-            cache 0x1f,0($4)               # 810068e0
     .globl scache_probe
 scache_probe:
             addiu $29,$29,-176             # 810068e4

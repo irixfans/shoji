@@ -17,7 +17,8 @@
 # under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, finished cargo targets) is kept
 # in a shared cache that tools/buildcache/buildcache describes: SHOJI_CACHE names it, "off" turns it off.
 # With SHOJI_NATIVE set (the images, CI) the steps run in place.
-# IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios
+# IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios;
+# IP27PROM_MUTATION=skip or a comma list of offsets scopes its mutation test for a package build
 # (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
 # for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, IP30PROM_PAYLOAD
 # (promkit's image.bin of IP30prom.bin) for the ip30prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that
@@ -63,7 +64,7 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio test_lzmatune)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
@@ -92,7 +93,7 @@ in_host_tests() {
   sh /src/tools/toolchain/test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model
   sh /src/tools/toolchain/test-host.sh .
   # the chip crates that run in a driver must also build no_std for the NT target
-  (cd /w/t && CARGO_TARGET_DIR=/w/target-nt-chip cargo build -p gr2 -p kona --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
+  (cd /w/t && CARGO_TARGET_DIR=/w/target-nt-chip cargo build -p gr2 -p kona -p odsy -p mgras --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
 }
 
 in_firmware() {
@@ -121,6 +122,8 @@ in_firmware() {
   for c in sloader post1; do SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh $c mipsel-r5000-none $o/$c-le-dual; done
   SHOJI_VARIANT=ship SHOJI_FLASH_SHIFT=$shift sh $TC/build.sh firmware mipsel-r5000-none $o/firmware-le-dual arcfw
   SHOJI_FW_OPT=z sh $TC/build.sh firmware mips-r5000-none $o/firmware-be-oz
+  # the big-endian ship build (cube and glint) has its own -Oz size limits, which only a link checks
+  SHOJI_VARIANT=ship sh $TC/build.sh firmware mips-r5000-none $o/firmware-be-ship
   for t in mips mipsel; do sh $TC/build.sh unpack $t-r5000-none $o/unpack-$t; done
   (cd /src/tools/pack && O2UNPACK_BE=$o/unpack-mips/unpack.bin O2UNPACK_LE=$o/unpack-mipsel/unpack.bin python3 -m unittest -v test_dualpack)
 }
@@ -361,7 +364,12 @@ build_ia64() {
 }
 die() { echo "build-all: $*" >&2; exit 1; }
 
-[ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/shoji-build.XXXXXX")
+# Without -w, use Launcher's throwaway root, not the small shared /tmp tmpfs that unflagged builds filled.
+if [ -z "$work" ]; then
+  root=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/origami/throwaway-root" 2>/dev/null || true)
+  if [ -n "$root" ] && [ -d "$root/tmp" ]; then work=$(mktemp -d "$root/tmp/shoji-build.XXXXXX")
+  else work=$(mktemp -d "${TMPDIR:-/tmp}/shoji-build.XXXXXX"); fi
+fi
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 echo "work directory $work"
@@ -395,6 +403,7 @@ for s in "${todo[@]}"; do
   fi
   mounts=${CTR_MOUNTS:-}
   [ -z "${IP27PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP27PROM_PAYLOAD:/ip27prom.bin:ro -e IP27PROM_PAYLOAD=/ip27prom.bin"
+  [ -z "${IP27PROM_MUTATION:-}" ] || mounts="$mounts -e IP27PROM_MUTATION=$IP27PROM_MUTATION"
   [ -z "${IO6PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IO6PROM_PAYLOAD:/io6prom.elf:ro -e IO6PROM_PAYLOAD=/io6prom.elf"
   [ -z "${IP30PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP30PROM_PAYLOAD:/ip30prom.bin:ro -e IP30PROM_PAYLOAD=/ip30prom.bin"
   [ -z "${IP35PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP35PROM_PAYLOAD:/ip35prom.bin:ro -e IP35PROM_PAYLOAD=/ip35prom.bin"

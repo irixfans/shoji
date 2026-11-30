@@ -262,6 +262,11 @@ impl Bus for Fake {
                 let base = self.cfg.get(&cfg::REG_BASE).copied().unwrap_or(0);
                 self.io_write(base as u64, 4, v as u64);
             }
+            cfg::COMMAND => {
+                // the status half is read only
+                let old = self.cfg.get(&off).copied().unwrap_or(0);
+                self.cfg.insert(off, old & 0xffff_0000 | v & 0xffff);
+            }
             cfg::PCISTATE => {
                 // the bus mode bits are read only
                 let old = self.cfg[&cfg::PCISTATE];
@@ -374,6 +379,41 @@ fn the_dma_control_word_is_irixs_for_the_bus_mode() {
     assert_eq!(x.nic.io.cfg[&cfg::DMA_RW_CTL], 0x764b_0080);
 }
 
+/// A PCI-X capability at 0x48 with relaxed ordering enabled, behind a power-management capability at 0x40.
+fn with_pcix(f: &mut Fake) {
+    f.cfg.insert(cfg::COMMAND, 0x0017 | pci::STATUS_CAP_LIST);
+    f.cfg.insert(pci::CAP_PTR, 0x40);
+    f.cfg.insert(0x40, 0x0000_4801);
+    f.cfg.insert(0x48, 0x0000_0007 | pci::PCIX_RELAXED_ORDERING);
+}
+
+#[test]
+fn the_pcix_capability_is_found_and_relaxed_ordering_cleared_whatever_the_bus_mode() {
+    // QEMU's IO9 model must present the capability even on a conventional bus (`tg3` insists)
+    for state in [pci::STATE_PCI_MODE, 0] {
+        let mut r = rig_with(|f| { with_pcix(f); f.cfg.insert(cfg::PCISTATE, state); }, None);
+        r.nic.init().unwrap();
+        assert!(r.nic.pcix);
+        assert_eq!(r.nic.io.cfg[&0x48], 0x0000_0007, "relaxed ordering off, id and the rest kept");
+        let want = if state == 0 { 0x764b_0080 } else { 0x765b_0480 };
+        assert_eq!(r.nic.io.cfg[&cfg::DMA_RW_CTL], want);
+    }
+    assert!(!rig().nic.pcix, "no capability list: nothing to clear, bring-up still works");
+}
+
+#[test]
+fn bring_up_does_not_depend_on_the_pci_revision_or_chip_id() {
+    // the model's revision is 0x00, the IO9's capture shows 0x15, PG105 pairs 0x15 with an A3 chip id
+    let run = |rev: u32, chip: u32| {
+        let mut r = rig_with(|f| { f.cfg.insert(0x08, 0x0200_0000 | rev); f.cfg.insert(cfg::MISC_CTL, chip << 16); }, None);
+        r.nic.init().unwrap();
+        r.nic.io.log.iter().filter(|&&(k, o, _)| !(k == "cfg" && o == cfg::MISC_CTL as u64)).copied().collect::<Vec<_>>()
+    };
+    let base = run(0x00, 0x0105);
+    assert_eq!(base, run(0x15, 0x0105));
+    assert_eq!(base, run(0x25, 0x0003));
+}
+
 #[test]
 fn a_missing_boot_code_handshake_is_noted_and_init_goes_on() {
     let mut r = rig_with(|f| f.handshake = false, None);
@@ -480,6 +520,36 @@ fn the_transmit_ring_wraps_and_the_queue_is_bounded() {
     assert_eq!(n, TX_SLOTS - 1);
     assert_eq!(q.nic.tx_commit(60), Err(TxError::Full));
     assert_eq!(q.nic.tx_commit(MAX_FRAME + 1), Err(TxError::TooLong));
+}
+
+#[test]
+fn the_link_comes_up_when_the_phy_finishes_negotiating() {
+    // out of reset: negotiating, link down, the latched-low link bit
+    let mut r = rig_with(|f| { f.phy.insert(BMSR, 0x7809); f.phy.insert(ANLPAR, 0); f.phy.insert(GTSR, 0); }, None);
+    r.nic.init().unwrap();
+    assert!(!r.nic.link().up);
+    assert_eq!(r.nic.io.reg(reg::MAC_MODE) & MAC_PORT_MASK, MAC_PORT_GMII, "the port mode stays as init left it");
+    // link up but the negotiation not complete is still down
+    r.nic.io.phy.insert(BMSR, 0x7809 | BMSR_LINK);
+    assert!(!r.nic.link().up);
+    // settled at 100 Mbit/s full duplex, as QEMU's PHY answers (partner word equals ours)
+    r.nic.io.phy.insert(BMSR, 0x792d);
+    r.nic.io.phy.insert(ANLPAR, 0x01e1 | 1 << 14);
+    assert_eq!(r.nic.link(), Link { up: true, mbit: 100, full_duplex: true });
+    assert_eq!(r.nic.io.reg(reg::MAC_MODE) & (MAC_PORT_MASK | MAC_HALF_DUPLEX), MAC_PORT_MII);
+}
+
+#[test]
+fn the_mac_address_registers_hold_the_chips_bytes_in_the_order_the_boot_code_wrote_them() {
+    let r = rig_with(|f| f.chip_mac = [0x08, 0x00, 0x69, 0x12, 0x34, 0x56], None);
+    let mut r = r;
+    r.nic.init().unwrap();
+    assert_eq!(r.nic.mac(), [0x08, 0x00, 0x69, 0x12, 0x34, 0x56]);
+    assert_eq!(r.nic.io.reg(reg::MAC_ADDR), 0x0800);
+    assert_eq!(r.nic.io.reg(reg::MAC_ADDR + 4), 0x6912_3456);
+    // a group address is not a station address
+    let mut m = rig_with(|f| f.chip_mac = [0x01, 0, 0x5e, 0, 0, 1], None);
+    assert_eq!(m.nic.init(), Err(InitError::NoAddress));
 }
 
 #[test]

@@ -10,5 +10,9 @@ ramfw 0x2000 0x40000000 the firmware's own statics, heap, stack and tables are c
 ram 0x0 0x200 exception vectors: our stubs have SGI's shape but a different length each and a different handler address
 ram 0x1014 0x101c system parameter block: the general-exception and TLB-miss handler words hold the addresses of our code
 ram 0x1800 0x1c40 ARCS vector tables: the entries are the addresses of our functions
+# cachecode OP LO HI REASON: the virtual address of cache operation OP in [LO, HI) is not compared.
+cachecode 0x14 0xffffffffa1000000 0xffffffffa1060000 the flush's Fill (I) of its own loop's line: our loop is at another address, and the index sweep after it invalidates every line
+# topup POS STATUS TIMER LO HI REASON: a loop of requests to those registers and stores to the ring [LO, HI) compares as the data stored and the final position, not the passes.
+topup 0x1f300050 0x1f300000 0x14000038 0x1101000 0x1102000 audio chime ring top-up: the pass count follows the CRIME timer's phase (stock writes the ring position 1829 times, ours 1822); the bytes in the ring and the final position are compared
 
 # No skip windows: every module the stock run reaches is rebuilt, so it is compared whole.

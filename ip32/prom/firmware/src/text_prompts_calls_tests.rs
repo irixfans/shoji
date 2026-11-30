@@ -60,6 +60,40 @@ impl KeyInput for Keys {
     }
 }
 
+/// A console that never has a key, a clock that ticks per read, and a count of idle calls.
+struct Idle {
+    clock: u32,
+    polls: u32,
+    idles: u32,
+}
+
+impl KeyInput for Idle {
+    fn now(&mut self) -> u32 {
+        self.clock += 1;
+        self.clock
+    }
+    fn ready(&mut self) -> bool {
+        self.polls += 1;
+        false
+    }
+    fn read_byte(&mut self) -> Option<u8> {
+        None
+    }
+    fn idle(&mut self) {
+        self.idles += 1;
+    }
+}
+
+#[test]
+fn the_key_wait_calls_idle_once_per_poll_and_not_after_it_ends() {
+    let mut io = Idle { clock: 0, polls: 0, idles: 0 };
+    assert_eq!(poll_key(&mut io, 0, 5, core::ptr::null(), core::ptr::null()), KEY_TIMEOUT);
+    assert!(io.polls > 1 && io.idles == io.polls);
+    let mut done = Idle { clock: 9, polls: 0, idles: 0 };
+    assert_eq!(poll_key(&mut done, 0, 5, core::ptr::null(), core::ptr::null()), KEY_TIMEOUT);
+    assert_eq!(done.idles, 0);
+}
+
 fn script<'a>(token: &'a str, key: &str) -> Vec<&'a str> {
     match token.strip_prefix(key).unwrap() {
         "-" => vec![],

@@ -8,6 +8,8 @@ pub const WIDTH: i32 = 77;
 pub const HEIGHT: i32 = 79;
 /// Outline, then the tube's bands from dark to highlight.
 pub const PALETTE: [(u8, u8, u8, u8); 5] = [(15, 30, 20, 70), (16, 80, 80, 140), (17, 130, 135, 190), (18, 190, 195, 230), (19, 240, 240, 255)];
+/// The tube bands the glint lifts toward white: everything but the outline.
+pub const GLINT: [(u8, u8, u8, u8); 4] = [PALETTE[1], PALETTE[2], PALETTE[3], PALETTE[4]];
 
 const OUTLINE: u8 = 15;
 const EDGE: i32 = 9;

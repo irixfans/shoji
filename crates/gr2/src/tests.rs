@@ -335,3 +335,68 @@ fn an_indigo_board_opens_through_the_probe() {
     let c = Chip::open(rig, WIN).ok().unwrap();
     assert_eq!(c.stores(), 0);
 }
+
+/// The recording double as a board: it answers every status read with an empty FIFO.
+struct Recording(mmio::rec::Recorder);
+
+impl Io for Recording {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.0.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.0.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        self.0.sync()
+    }
+}
+
+impl Stall for Recording {
+    fn stall_us(&mut self, _: u32) {}
+}
+
+/// What the display DLL's platform does when the head declines everything: a fill of a colour the board cannot take, a
+/// copy and a text run are all pushed from the mirror, and the FIFO sees the runs in the order the dirty list holds them.
+#[test]
+fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
+    use gdi_core::{Glyph, Platform};
+    use mmio::rec::Op;
+
+    let mut pix = vec![0u8; 16 * 12];
+    let mut put = |x: usize, y: usize, p: u8| pix[y * 16 + x] = p;
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        put(x, y, 4);
+    }
+    for y in 4..6 {
+        put(4, y, 5);
+        put(5, y, 6);
+    }
+    for (x, p) in [(10, 7), (11, 7), (12, 8), (13, 8)] {
+        put(x, 8, p);
+    }
+    for (x, p) in [(10, 7), (11, 7), (12, 9), (13, 9)] {
+        put(x, 9, p);
+    }
+    let board = Board { revision: 2, backend: 2, monitor: 0, planes: 8, z: false, engines: 1, ge_rev: 0, class: 0, width: 16, height: 12 };
+    let chip = Chip::new(Recording(mmio::rec::Recorder::new()), WIN, &board).unwrap();
+    let mut p = Platform::new(chip, mirror(16, 12, &pix));
+
+    p.fill(Rect::new(0, 0, 2, 2), 0x100);
+    p.copy(Point { x: 8, y: 0 }, Rect::new(4, 4, 6, 6));
+    p.text(1, Rect::new(10, 8, 14, 10), &mut core::iter::empty::<Glyph>());
+    assert_eq!(p.chip.bus(), (0, 0), "nothing reaches the board before the push");
+    p.flush();
+
+    let run = |c: u32, x0: u32, y0: u32, x1: u32, y1: u32| [(COLOR, c), (RECT, x0), (DATA_PORT, y0), (DATA_PORT, x1), (DATA_PORT, y1)];
+    let want: Vec<(u64, u32)> = [run(4, 0, 0, 1, 1), run(5, 4, 4, 4, 5), run(6, 5, 4, 5, 5), run(7, 10, 8, 11, 9), run(8, 12, 8, 13, 8), run(9, 12, 9, 13, 9)].concat();
+    let writes: Vec<(u64, u32)> = p.chip.b.0.ops.iter().filter_map(|op| match *op {
+        Op::IoWrite { pa, bytes: 4, v } => Some((pa, v as u32)),
+        Op::IoWrite { .. } => panic!("a store that is not a word"),
+        _ => None,
+    }).collect();
+    assert_eq!(writes, want);
+    assert!(matches!(p.chip.b.0.ops[0], Op::IoRead { pa: STATUS, bytes: 4 }), "the first access waits on the FIFO count");
+    assert_eq!((p.stats.hw_fills, p.stats.hw_copies, p.stats.hw_text_runs, p.stats.pushes), (0, 0, 0, 3));
+    assert_eq!(p.chip.bus().0, 30);
+    assert!(p.chip.fault().is_none());
+}

@@ -1,0 +1,1287 @@
+# offset	subsystem	name	purpose	evidence
+0x00000	reset	reset_vector	the reset vector at the flash base, which jumps into the reset code	rebuilt
+0x00380	reset	general_exception_vector	the general exception vector, which jumps to the general exception entry	rebuilt
+0x0039c	reset	unknown_0039c	role not established	calls
+0x00800	reset	reset_entry	the reset code the reset vector enters	rebuilt
+0x01a58	reset	report_link_failure_at_reset	prints that the router link failed after reset, or that the IOC3 base is missing	strings
+0x01cd8	reset	reset_clear_registers	first routine after the reset block	rebuilt
+0x02174	reset	reset_progress_marks	stores 10, 11 and 12 in turn to a Hub register picked by a flash configuration word (0x1000_0090), each followed by a call to ...	rebuilt
+0x0230c	hub	hub_link_warm_reset	sets IIO_ILCSR bit 8 (the link warm reset) and returns	rebuilt
+0x02334	i2c	init_node_i2c_controller	sets up the node's I2C controller through the Hub junk-bus window; not run before the banner	spec
+0x02788	reset	report_exception	shared error reporter the exception entries jump to	spec
+0x02934	reset	unknown_02934	role not established	calls
+0x0296c	reset	general_exception_entry	general-exception entry (the 0x380 vector jumps here)	rebuilt
+0x02a60	reset	exception_stop_243	first of three twin exception stops: logs Cause, EPC and BadVAddr, runs the handler parked in `$f2` or `$f1`, else reports error ...	rebuilt
+0x02b54	reset	exception_stop_244	as 0x2a60, error 244	rebuilt
+0x02c48	reset	exception_stop_245	as 0x2a60, error 245	rebuilt
+0x02d3c	reset	exception_entry_common	target of the vector table's jal slots; parks registers and maps the boot flash	calls
+0x03070	cache	secondary_cache_size	returns the secondary-cache size, 0x80000 << Config[18:16], in v0 (clobbers v1, at)	rebuilt
+0x03090	cache	primary_icache_size	returns the primary instruction-cache size, 0x1000 << Config[31:29], in v0	rebuilt
+0x030b4	cache	primary_dcache_size	returns the primary data-cache size, 0x1000 << Config[28:26], in v0	rebuilt
+0x030d4	cache	icache_self_test	instruction-cache self-test	rebuilt
+0x032b0	cache	dcache_self_test	data-cache self-test, the same shape as `icache_self_test` over the table at flash 0x74b90 and the D-cache operations (32-byte ...	rebuilt
+0x03470	cache	icache_clear	clears the instruction cache: zeroes TagLo/TagHi/ECC, stores that tag in every set of both ways (one set more than the cache has; ...	rebuilt
+0x034ec	cache	clear_primary_dcache	zero the primary data cache's tags and data, both ways, by index	rebuilt
+0x0356c	cache	clear_secondary_cache	zero the secondary cache's tags and data, both ways, by index	rebuilt
+0x035f4	cache	test_secondary_cache	tests the secondary cache's tag and data arrays with index cache operations on both ways; 0, or 5, 6 (data) and 18, 19 (tag) with ...	rebuilt
+0x03aac	cache	invalidate_secondary_cache	invalidates every line of both ways of the secondary cache by index	rebuilt
+0x03af0	memory	read_dwords	reads doublewords from `src` while `bytes` is nonzero, 8 bytes at a time	rebuilt
+0x03b10	cache	tag_dcache_lines	give primary data-cache lines tags for the physical range starting at `phys` and `bytes` long, and zero their data, so the cache ...	rebuilt
+0x03c40	cache	cache_read_i_line	with `buf` set, runs cache op 0x18 at each word of the 64 bytes from `addr`, storing CP0 register 28 after each; then cache op ...	rebuilt
+0x03c88	cache	cache_read_d_line	the same shape as 0x3c40 with cache ops 0x19 and 0x5 and eight words	rebuilt
+0x03cd4	cache	cache_read_s_line	stores the cache op 0x7 tag at `*tagbuf` when set; when `flag` is set, calls 0x3070 for a size and leaves a line index in v1; ...	rebuilt
+0x03d74	cache	check_bits	the check bits of `data`'s low word: one parity bit per word of the 14-word table at flash 0x74bf0, first word in the top bit	rebuilt
+0x03df4	cache	cache_set_tag	writes CP0 registers 28 and 29 and runs cache op 0x1f at `addr`	rebuilt
+0x03e04	cache	set_taglo_entry	the entry that is also 0x3df4's delay slot: writes register 28 from a1 and falls into 0x3e08	rebuilt
+0x03e08	cache	cache_hit_op	writes register 29, then runs cache op 0xb at `addr` with offset 1 when `way` is set, else 0	rebuilt
+0x03e2c	cache	pad_nop	one padding word after 0x3e08	rebuilt
+0x03e30	util	parity64	parity (xor of all 64 bits) of `x`	rebuilt
+0x03e68	util	count_bits	number of set bits in `x`, by clearing the lowest one each pass	rebuilt
+0x03e8c	util	lowest_bit	index of the lowest set bit of `x`, 64 when none	rebuilt
+0x03ebc	util	block_byte_sum	sums the bytes of a block	rebuilt
+0x03f08	util	gcd	greatest common divisor by Euclid's rule; the choice of which operand to reduce compares signed, the remainder is unsigned	rebuilt
+0x03f58	cpu	read_prid	the processor revision register (CP0 15)	rebuilt
+0x03f64	cpu	get_fcr0	read floating-point control register 0 (the revision)	rebuilt
+0x03f74	cpu	set_f0	store `v` in FP register 0	rebuilt
+0x03f80	cpu	get_f0	read FP register 0	rebuilt
+0x03f8c	cpu	set_f3	store `v` in FP register 3	rebuilt
+0x03f98	cpu	get_f3	read FP register 3	rebuilt
+0x03fa4	cpu	set_f0_bit16	set bit 16 of FP register 0 when `on` is nonzero, clear it otherwise	rebuilt
+0x03fd0	boot	diagnostics_enabled	tells whether diagnostic printing is switched on	rebuilt
+0x03fe0	cpu	set_f4	store `v` in FP register 4	rebuilt
+0x03fec	cpu	get_f4	read FP register 4	rebuilt
+0x03ff8	uart	default_baud	the console's default baud rate	rebuilt
+0x04004	uart	set_f5	store `v` in FP register 5	rebuilt
+0x04010	uart	get_f5	read FP register 5	rebuilt
+0x0401c	cpu	set_sp	sets the stack pointer in the delay slot of the return	rebuilt
+0x04024	cpu	get_sp	returns the stack pointer	rebuilt
+0x0402c	cpu	set_gp	sets the global pointer	rebuilt
+0x04034	cpu	get_gp	returns the global pointer	rebuilt
+0x0403c	cpu	get_ra	returns its own return address	rebuilt
+0x04044	cpu	set_f14	store `v` in FP register 14	rebuilt
+0x04050	cpu	set_f15	store `v` in FP register 15	rebuilt
+0x0405c	cpu	set_f16	store `v` in FP register 16	rebuilt
+0x04068	cpu	set_f17	store `v` in FP register 17	rebuilt
+0x04074	cpu	set_f18	store `v` in FP register 18	rebuilt
+0x04080	cpu	set_f19	store `v` in FP register 19	rebuilt
+0x0408c	cpu	set_f20	store `v` in FP register 20	rebuilt
+0x04098	cpu	set_f21	store `v` in FP register 21	rebuilt
+0x040a4	cpu	set_f22	store `v` in FP register 22	rebuilt
+0x040b0	cpu	get_f14	read FP register 14	rebuilt
+0x040bc	cpu	read_f15	reads FP register 15	rebuilt
+0x040c8	cpu	read_f16	reads FP register 16	rebuilt
+0x040d4	cpu	read_f17	reads FP register 17	rebuilt
+0x040e0	cpu	read_f18	reads FP register 18	rebuilt
+0x040ec	cpu	read_f19	reads FP register 19	rebuilt
+0x040f8	cpu	read_f20	reads FP register 20	rebuilt
+0x04104	cpu	read_f21	reads FP register 21	rebuilt
+0x04110	cpu	read_f22	reads FP register 22	rebuilt
+0x0411c	cpu	read_cp0_register	dispatches to the CP0 register accessor by register number	rebuilt
+0x0414c	cpu	read_cp0_random	reads CP0 register random	rebuilt
+0x04154	cpu	read_cp0_entrylo0	reads CP0 register entrylo0	rebuilt
+0x0415c	cpu	read_cp0_entrylo1	reads CP0 register entrylo1	rebuilt
+0x04164	cpu	read_cp0_context	reads CP0 register context	rebuilt
+0x0416c	cpu	read_cp0_pagemask	reads CP0 register pagemask	rebuilt
+0x04174	cpu	read_cp0_wired	reads CP0 register wired	rebuilt
+0x0417c	cpu	read_cp0_7	reads CP0 register 7	rebuilt
+0x04184	cpu	read_cp0_badvaddr	reads CP0 register badvaddr	rebuilt
+0x0418c	cpu	read_cp0_count	reads CP0 register count	rebuilt
+0x04194	cpu	read_cp0_entryhi	reads CP0 register entryhi	rebuilt
+0x0419c	cpu	read_cp0_compare	reads CP0 register compare	rebuilt
+0x041a4	cpu	read_cp0_status	reads CP0 register status	rebuilt
+0x041ac	cpu	read_cause	reads CP0 cause	rebuilt
+0x041b4	cpu	read_cp0_epc	reads CP0 register epc	rebuilt
+0x041bc	cpu	read_processor_id	reads CP0 processor id	rebuilt
+0x041c4	cpu	read_cp0_config	reads CP0 register config	rebuilt
+0x041cc	cpu	read_cp0_lladdr	reads CP0 register lladdr	rebuilt
+0x041d4	cpu	read_cp0_watchlo	reads CP0 register watchlo	rebuilt
+0x041dc	cpu	read_cp0_watchhi	reads CP0 register watchhi	rebuilt
+0x041e4	cpu	read_cp0_xcontext	reads CP0 register xcontext	rebuilt
+0x041ec	cpu	read_cp0_21	reads CP0 register 21	rebuilt
+0x041f4	cpu	read_cp0_22	reads CP0 register 22	rebuilt
+0x041fc	cpu	read_cp0_23	reads CP0 register 23	rebuilt
+0x04204	cpu	read_cp0_24	reads CP0 register 24	rebuilt
+0x0420c	cpu	read_cp0_25	reads CP0 register 25	rebuilt
+0x04214	cpu	read_cp0_26	reads CP0 register 26	rebuilt
+0x0421c	cpu	read_cp0_27	reads CP0 register 27	rebuilt
+0x04224	cpu	read_cp0_28	reads CP0 register 28	rebuilt
+0x0422c	cpu	read_cp0_29	reads CP0 register 29	rebuilt
+0x04234	cpu	read_error_epc	reads CP0 error epc	rebuilt
+0x0423c	cpu	read_cp0_31	reads CP0 register 31	rebuilt
+0x04244	cpu	write_cp0_register	dispatches to the CP0 register accessor by register number	rebuilt
+0x04274	cpu	write_cp0_1	writes CP0 register 1	rebuilt
+0x0427c	cpu	write_cp0_2	writes CP0 register 2	rebuilt
+0x04284	cpu	write_cp0_3	writes CP0 register 3	rebuilt
+0x0428c	cpu	write_cp0_4	writes CP0 register 4	rebuilt
+0x04294	cpu	write_cp0_5	writes CP0 register 5	rebuilt
+0x0429c	cpu	write_cp0_6	writes CP0 register 6	rebuilt
+0x042a4	cpu	write_cp0_7	writes CP0 register 7	rebuilt
+0x042ac	cpu	write_cp0_8	writes CP0 register 8	rebuilt
+0x042b4	cpu	write_cp0_9	writes CP0 register 9	rebuilt
+0x042bc	cpu	write_cp0_10	writes CP0 register 10	rebuilt
+0x042c4	cpu	write_cp0_11	writes CP0 register 11	rebuilt
+0x042cc	cpu	write_cp0_12	writes CP0 register 12	rebuilt
+0x042d4	cpu	write_cp0_13	writes CP0 register 13	rebuilt
+0x042dc	cpu	write_cp0_14	writes CP0 register 14	rebuilt
+0x042e4	cpu	write_cp0_15	writes CP0 register 15	rebuilt
+0x042ec	cpu	write_cp0_16	writes CP0 register 16	rebuilt
+0x042f4	cpu	write_cp0_17	writes CP0 register 17	rebuilt
+0x042fc	cpu	write_cp0_18	writes CP0 register 18	rebuilt
+0x04304	cpu	write_cp0_19	writes CP0 register 19	rebuilt
+0x0430c	cpu	write_cp0_20	writes CP0 register 20	rebuilt
+0x04314	cpu	write_cp0_21	writes CP0 register 21	rebuilt
+0x0431c	cpu	write_cp0_22	writes CP0 register 22	rebuilt
+0x04324	cpu	write_cp0_23	writes CP0 register 23	rebuilt
+0x0432c	cpu	write_cp0_24	writes `v` to CP0 register 24	rebuilt
+0x04334	cpu	write_cp0_25	writes `v` to CP0 register 25	rebuilt
+0x0433c	cpu	write_cp0_26	writes `v` to CP0 register 26	rebuilt
+0x04344	cpu	write_cp0_27	writes `v` to CP0 register 27	rebuilt
+0x0434c	cpu	write_cp0_28	writes `v` to CP0 register 28	rebuilt
+0x04354	cpu	write_cp0_29	writes `v` to CP0 register 29	rebuilt
+0x0435c	cpu	write_cp0_30	writes `v` to CP0 register 30	rebuilt
+0x04364	cpu	write_cp0_31	writes `v` to CP0 register 31	rebuilt
+0x0436c	cpu	read_fpr	`(n) -> $f<n>`: jumps into the table of `dmfc1` entries that starts at 0x4394 (`$f0`, the last two words of this routine)	rebuilt
+0x0439c	cpu	read_fpr_1	reads FP register 1	rebuilt
+0x043a4	cpu	read_fpr_2	reads FP register 2	rebuilt
+0x043ac	cpu	read_fpr_3	reads FP register 3	rebuilt
+0x043b4	cpu	read_fpr_4	reads FP register 4	rebuilt
+0x043bc	cpu	read_fpr_5	reads FP register 5	rebuilt
+0x043c4	cpu	read_fpr_6	reads FP register 6	rebuilt
+0x043cc	cpu	read_fpr_7	reads FP register 7	rebuilt
+0x043d4	cpu	read_fpr_8	reads FP register 8	rebuilt
+0x043dc	cpu	read_fpr_9	reads FP register 9	rebuilt
+0x043e4	cpu	read_fpr_10	reads FP register 10	rebuilt
+0x043ec	cpu	read_fpr_11	reads FP register 11	rebuilt
+0x043f4	cpu	read_fpr_12	reads FP register 12	rebuilt
+0x043fc	cpu	read_fpr_13	reads FP register 13	rebuilt
+0x04404	cpu	read_fpr_14	reads FP register 14	rebuilt
+0x0440c	cpu	read_fpr_15	reads FP register 15	rebuilt
+0x04414	cpu	read_fpr_16	reads FP register 16	rebuilt
+0x0441c	cpu	read_fpr_17	reads FP register 17	rebuilt
+0x04424	cpu	read_fpr_18	reads FP register 18	rebuilt
+0x0442c	cpu	read_fpr_19	reads FP register 19	rebuilt
+0x04434	cpu	read_fpr_20	reads FP register 20	rebuilt
+0x0443c	cpu	read_fpr_21	reads FP register 21	rebuilt
+0x04444	cpu	get_f22	read FP register 22	rebuilt
+0x0444c	cpu	get_f23	read FP register 23	rebuilt
+0x04454	cpu	get_f24	read FP register 24	rebuilt
+0x0445c	cpu	get_f25	read FP register 25	rebuilt
+0x04464	cpu	get_f26	read FP register 26	rebuilt
+0x0446c	cpu	get_f27	read FP register 27	rebuilt
+0x04474	cpu	get_f28	read FP register 28	rebuilt
+0x0447c	cpu	get_f29	read FP register 29	rebuilt
+0x04484	cpu	get_f30	read FP register 30	rebuilt
+0x0448c	cpu	get_f31	read FP register 31	rebuilt
+0x04494	cpu	set_fp_by_index	stores `v` in FP register `idx` by jumping into the table of `jr ra` and `dmtc1` pairs that starts at 0x044bc, eight bytes to a ...	rebuilt
+0x044c4	cpu	set_f1_from_a1	store `v` in FP register 1	rebuilt
+0x044cc	cpu	set_f2_from_a1	store `v` in FP register 2	rebuilt
+0x044d4	cpu	set_f3_from_a1	store `v` in FP register 3	rebuilt
+0x044dc	cpu	set_f4_from_a1	store `v` in FP register 4	rebuilt
+0x044e4	cpu	set_f5_from_a1	store `v` in FP register 5	rebuilt
+0x044ec	cpu	set_f6_from_a1	store `v` in FP register 6	rebuilt
+0x044f4	cpu	set_f7_from_a1	store `v` in FP register 7	rebuilt
+0x044fc	cpu	set_f8_from_a1	store `v` in FP register 8	rebuilt
+0x04504	cpu	set_f9_from_a1	store `v` in FP register 9	rebuilt
+0x0450c	cpu	set_f10_from_a1	store `v` in FP register 10	rebuilt
+0x04514	cpu	set_f11_from_a1	store `v` in FP register 11	rebuilt
+0x0451c	cpu	set_f12_from_a1	store `v` in FP register 12	rebuilt
+0x04524	cpu	set_f13_from_a1	store `v` in FP register 13	rebuilt
+0x0452c	cpu	set_f14_from_a1	store `v` in FP register 14	rebuilt
+0x04534	cpu	set_f15_from_a1	store `v` in FP register 15	rebuilt
+0x0453c	cpu	set_f16_from_a1	store `v` in FP register 16	rebuilt
+0x04544	cpu	set_f17_from_a1	store `v` in FP register 17	rebuilt
+0x0454c	cpu	set_f18_from_a1	store `v` in FP register 18	rebuilt
+0x04554	cpu	set_f19_from_a1	store `v` in FP register 19	rebuilt
+0x0455c	cpu	put_f20	moves `a1` into FP register 20 in the return's delay slot	rebuilt
+0x04564	cpu	put_f21	as 0x455c, FP register 21	rebuilt
+0x0456c	cpu	put_f22	as 0x455c, FP register 22	rebuilt
+0x04574	cpu	put_f23	as 0x455c, FP register 23	rebuilt
+0x0457c	cpu	put_f24	as 0x455c, FP register 24	rebuilt
+0x04584	cpu	put_f25	as 0x455c, FP register 25	rebuilt
+0x0458c	cpu	put_f26	as 0x455c, FP register 26	rebuilt
+0x04594	cpu	put_f27	as 0x455c, FP register 27	rebuilt
+0x0459c	cpu	put_f28	as 0x455c, FP register 28	rebuilt
+0x045a4	cpu	put_f29	as 0x455c, FP register 29	rebuilt
+0x045ac	cpu	put_f30	as 0x455c, FP register 30	rebuilt
+0x045b4	cpu	put_f31	as 0x455c, FP register 31	rebuilt
+0x045bc	time	spin_delay	busy-wait `n` passes of a two-instruction loop (the count is tested before the decrement, so a zero count still takes one pass)	rebuilt
+0x045cc	cpu	hang	An endless branch to itself	rebuilt
+0x045d4	cpu	barrier	a memory barrier	rebuilt
+0x045e0	cpu	config_bit15_clear	1 when bit 15 of CP0 Config is clear, else 0	rebuilt
+0x045f8	baseio	jump_to_program	leaves the PROM for a loaded program	rebuilt
+0x046d4	cpu	save_callee_regs	stores `s0` to `s7` and `s8` at +0 to +64 of `buf`	rebuilt
+0x04700	cpu	load_callee_regs	loads `s0` to `s7` and `s8` from +0 to +64 of `buf`	rebuilt
+0x0472c	cpu	save_other_regs	stores `at`, `v0`, `v1`, `a1` to `t7`, `s0` to `s7`, `t8`, `t9`, `k0`, `k1`, `gp`, `sp` and `s8` at their register number times 8 ...	rebuilt
+0x047a8	hub	hub_random	the doubleword at 0x9200000001200020 shifted right 12 and kept to 12 bits, or-ed with CP0 Random's low 6 bits shifted left 12, ...	rebuilt
+0x04800	hub	node_block_addr	in the block at 0x9600000000002000 of that node, the doubleword at +8, plus the one at +40 when `flag`, with the node's block ...	rebuilt
+0x04848	hub	local_block_addr	0x4800 for the node number in bits 15:8 of the doubleword at 0x9200000001600000, with the doubleword at 0x9200000001000020 as the ...	rebuilt
+0x04884	boot	launch_wait	the launch mailbox: waits for a launch block, then calls its address	rebuilt
+0x04cb0	reset	reset_step_a	the PROM's instructions: a reset-path step that keeps its return address in `s6`	rebuilt
+0x04ed0	reset	reset_step_b	the PROM's instructions: a reset-path step that keeps its return address in `s6`	rebuilt
+0x04fa4	reset	reset_step_c	the PROM's instructions: as 0x4ed0 after calls to 0x5914, 0x3470, 0x34ec, 0x356c and 0x5a98 (the node number as its argument)	rebuilt
+0x050c8	cpu	park_regs	Moves `at`, `a0` to `a2`, `v0`, `v1`, `t4` to `t7`, `t0` to `t3`, `s0` to `s5`, `t8`, `t9` and `sp` into FP registers 6 to 25, ...	rebuilt
+0x0512c	cpu	enable_fp	Sets bits 29 and 26 of CP0 Status	rebuilt
+0x0513c	cpu	unpark_regs	The inverse of 0x50c8: moves FP registers 6 to 25, 27, 28 and 29 back into the same general registers, and returns	rebuilt
+0x051a0	unknown	unknown_051a0	role not established	none
+0x05340	reset	fatal_reset_entry	fatal-reset entry that stops the processor after reporting	spec
+0x05464	cache	unknown_05464	role not established	calls
+0x054d8	cpu	dump_parked_regs	stores zero, the parked FP registers (0x50c8's), `a3`, `s7`, `k0`, `k1`, `gp`, `s8` and `$f31` at their register number times 8 ...	rebuilt
+0x05598	cpu	call_with_gp	Calls `t0` with `gp` set to `t1`, on a 32-byte frame that keeps the caller's `gp` and `ra`	rebuilt
+0x055d0	memory	fill_blocks	fills memory in blocks	rebuilt
+0x05634	memory	fill_words	while `p` is below `end` (unsigned), stores the low word of `v` at +0, +8, +16 and +24 of `p` and steps `p` by 32	rebuilt
+0x05668	memory	copy_blocks	copies memory in blocks	rebuilt
+0x056e0	memory	compare_blocks	compares memory in blocks	rebuilt
+0x057ec	cpu	pad_nop	A single `nop` that runs on into 0x57f0	rebuilt
+0x057f0	cpu	write_tlb_entry	write TLB entry `index` with EntryHi `hi_bits | (va & !0x7fff)`, EntryLo0 `lo0` and EntryLo1 `lo1`	rebuilt
+0x05840	cpu	tlb_entry_hi	jumps to its own body through the uncached alias and returns EntryHi of TLB entry `a0`	rebuilt
+0x05884	cpu	tlb_entry_lo	as 0x5840 for EntryLo0, or EntryLo1 when `a1` is non-zero	rebuilt
+0x058e0	cpu	invalidate_tlb	write all 64 TLB entries with EntryHi 0xc000000000000000 and zero EntryLo, which invalidates them; index 63 first	rebuilt
+0x05914	cpu	map_boot_flash	map the boot flash (TLB index 62, ASID 1, 1 MB pages, uncached) and return into the mapped window	rebuilt
+0x059a0	cpu	enter_uncached_a	runs the body that follows its entry through the uncached alias of flash (the PROM is about to change the cache attributes of its ...	rebuilt
+0x05a1c	cpu	enter_uncached_b	as 0x059a0, for the call fn_057f0(60, 3, the flash base, 0x6802e, 0x6c02e)	rebuilt
+0x05a98	cpu	enter_uncached_node	as 0x05a1c (the body runs through the uncached alias of flash, then the return goes back through the mapped window), for ...	rebuilt
+0x05b30	cpu	uncached_if_asid1	`a` in the uncached window when the current ASID is 1, else `a`	rebuilt
+0x05b54	nic	nic_transfer64	one-wire transfer on a Bridge's number-in-a-can register, 64-bit variant	rebuilt
+0x05bc8	nic	nic_transfer	one transfer on a Bridge's number-in-a-can register at `reg`: write `(hi << 10) | (lo << 2)`, poll until bit 1 (done) is set, ...	rebuilt
+0x05c10	flash	flash_check_programmable	0 when `n` bytes of `src` need no erase over the device's contents, -3 when one does, -5 when its prepare hook faults	rebuilt
+0x05e88	util	unsupported_a	returns -1	rebuilt
+0x05e90	util	unsupported_b	returns -1	rebuilt
+0x05e98	util	supported_zero	returns 0	rebuilt
+0x05ea0	util	noop_hook	returns, doing nothing	rebuilt
+0x05ea8	boot	config_flag_slot_check	1 when bit 0 of the configuration-flags word is clear, otherwise 1 when `fn_569a8` returns less than 5	rebuilt
+0x05ef8	hub	clear_slice_pend_level	lower pending level 115 when the slice number (`fn_5aa80`) is nonzero, else level 116	rebuilt
+0x05f40	boot	slice_pair_wait	when at least two slices are marked alive (`fn_1878c`), raise this slice's pending levels and wait while the partner's stay as ...	rebuilt
+0x0611c	util	unsupported_c	returns -1	rebuilt
+0x06124	console	report_address	folds an address in the boot PROM's window (0xbfc00000-0xbfcfffff, sign-extended) to the mapped alias, asks 0x169d4 about it and ...	rebuilt
+0x06220	libc	put_padded_string	print `s` through `putc(char, ctx)`, padded with `pad` on the left to `width`, or on the right when `width` is negative	rebuilt
+0x063ac	libc	utoa_base	write `value` in `base` as lower-case digits to `dst`, zero padded to `min_digits` and at least one digit, then a NUL	rebuilt
+0x06430	libc	itoa_base	as `utoa_base` for a signed value, with a leading '-' for a negative one	rebuilt
+0x06464	cpu	processor_index	`PI_CPU_NUM + 2 * fn_569a8() - 2`, as a sign-extended 32-bit value (`fn_569a8` returns at most 0xff, so the 64-bit sum equals the ...	rebuilt
+0x064a8	console	put_string	sends the bytes of `s` (a default text when 0) to 0x19fd8; -1 when that fails	rebuilt
+0x06598	util	ring_get	pops a byte from the 128-byte ring at `q` + 4 (write index +132, read index +136), or -1 when empty	rebuilt
+0x065dc	util	current_ring_get	pops a byte from the ring the current data block holds	rebuilt
+0x06600	boot	clear_three_records	zero the three 136-byte records at `base + 4`, `base + 140` and `base + 276`	rebuilt
+0x06644	boot	clear_prom_data_records	clear the three records of the PROM data block that FP register 5 points to	rebuilt
+0x06674	l1	open_l1_record	formats a name, opens it on the controller and reads its record	rebuilt
+0x0671c	l1	command_poll	writes a command word to `reg`, waits for reply bit 1, waits `delay` and returns bit 0	rebuilt
+0x06790	unknown	unknown_06790	role not established	none
+0x06aa0	error_report	dump_part	prints a part (at `rec`+88 or `rec`+8 by bit 0 of the config word at +12): its first word's bits by name, then each of eight ...	rebuilt
+0x06d70	klconfig	class_entry	the address of the PROM's data entry for the class `code & 0xf0`	rebuilt
+0x06e3c	error_report	dump_mask	with bits 63 and 2 of the word at +8 set, prints it and the names of its low four bits; then prints the word at +16 (a mask: byte ...	rebuilt
+0x070a4	error_report	print_hub_io_registers	prints the Hub I/O interface registers of a node record	strings
+0x075d0	error_report	print_hub_memory_registers	prints the Hub memory and directory error registers	strings
+0x07d6c	error_report	print_hub_error_interrupt_registers	prints the Hub error interrupt registers	strings
+0x080e4	error_report	dump_record	prints the heading, then dumps the record's four parts; with bit 0 of the config word at +12 set, parts live at `rec`+392 on	rebuilt
+0x0817c	error_report	dump_word	the word is at `rec`+32 when bit 0 of the word at `cfg`+12 is set, else at `rec`+8	rebuilt
+0x0845c	error_report	dump_entries	prints the record's id; each of the `rec`+23 count words at +36 is an offset (plus the record's node bits) to an entry in the ...	rebuilt
+0x0857c	error_report	print_router_errors	prints the router's heading, then for each type 9 component the six error-status doublewords of its sub-record (at +16, +24 ..	rebuilt
+0x08868	error_report	print_node_slot_line	prints a node's slot line	rebuilt
+0x08998	error_report	print_node_components	prints a node's line and its components	rebuilt
+0x08b28	error_report	drain_log	hands each line of the node's message buffer to `call`, then clears the buffer's length	rebuilt
+0x08c5c	console	print_at_level	the PROM's leveled message printer that every walker prints through	spec
+0x08ff0	error_report	read_hub_record	reads a node's hub block into the record at `out`, printing two texts when 0x5aee4 fails	rebuilt
+0x09124	klconfig	board_class	byte 6 of the board record of `kind` when it belongs to `nasid`, else 2	rebuilt
+0x091a8	error_report	refresh_samples	takes each recent sample into its empty slot (counter within 90,000,000 ticks of the stamp)	rebuilt
+0x09310	error_report	hub_blocks_refresh	refreshes four Hub register blocks of node `nasid` (-1 is the local node) into `blk` (+392 when bit 0 of `ctx+12` is set), then, ...	rebuilt
+0x09418	error_report	refresh_sample	when byte +57 is set: copies the three words at +8 to +48 over +32 when the counter is within 90,000,000 ticks of the stamp at ...	rebuilt
+0x0947c	error_report	walk_type4	for each component of type 4 calls 0x8ff0 with its sub-record at +48	rebuilt
+0x09578	error_report	walk_type5	for each component of type 5 calls 0x15be8 with its sub-record at +48 and its flags byte at +24 without bit 4	rebuilt
+0x09680	error_report	walk_hub_blocks	for each type 1 component calls 0x9418 on its sub-record when bit 2 of `ctx+12` is set; for each type 2 calls 0x9310(a0, ...	rebuilt
+0x097ec	l1	lock_release	clears bit 1 of the word at +732	rebuilt
+0x09800	hub	hub_node_id	the low 16 bits of the doubleword at 0x9200000001000020, sign-extended	rebuilt
+0x09824	l1	lock_acquire	sets bit 1 of the word at +732 once clear (500 polls); 1 on success, else 0 with a text	rebuilt
+0x0992c	monitor	slot_command	command taking option letters and a slot number; rejects invalid options and slots	strings
+0x09c4c	flash	verify_flash	compares `len` bytes at `src` with the chip from byte offset `off`, in the context's bus width	rebuilt
+0x09e64	flash	program_flash	programs `len` bytes at index `idx` a byte (kinds 0, 1) or halfword (kind 2) at a time, skipping equal ones; a bit to set again ...	rebuilt
+0x0a164	flash	poll_flash	waits for the chip to finish the byte `want` at `idx`: 0 when it reads back, -2 when the timeout flag is set and it does not, -5 ...	rebuilt
+0x0a394	flash	flash_check_erased	0 when the 64 KiB sector reads all ones in the device's width, -4 when not, -5 when the prepare hook faults	rebuilt
+0x0a4ec	flash	erase_sector	runs the unlock and erase command cycle on a flash sector	rebuilt
+0x0a588	environment	promlog_read_header	asks 0x1be24 for the record at `(ctx+104 + x) << 16` and prints the promlog error and returns -1 when it fails, else 0	rebuilt
+0x0a5fc	unknown	flip_and_swap_pairs	flips the word at +112 between 0 and 1 and swaps the word pairs at +116/+124 and +120/+128	rebuilt
+0x0a630	flash	check_window_offset	Checks that `a1` lands inside the window at the offset held in the word at 104 of `a0`	rebuilt
+0x0a6a4	flash	set_window_bases	Stores four window bases in the structure at `a0`, derived from the word at 104	rebuilt
+0x0a6dc	flash	flash_write	One flash write at `index` of the context's chip, in the context's access width	rebuilt
+0x0a888	flash	identify_flash	reads the chip's manufacturer and device codes (autoselect) into `*id_a`, `*id_b` and the context, bit-reversed on a scrambled ...	rebuilt
+0x0ab68	environment	promlog_start	with `flag` zero asks 0x12c94 twice and returns the first failure or the second result; otherwise reads the two promlog headers, ...	rebuilt
+0x0acdc	environment	open_log	Builds a log context at `ctx` from the template at `src`, for the sector pair starting at flash sector `sector`, and starts at ...	rebuilt
+0x0adac	flash	flash_reset	Puts the chip behind `ctx` back in read mode	rebuilt
+0x0adcc	libc	format_at_cursor	formats text into a buffer at a cursor	rebuilt
+0x0ae1c	error_report	print_bank_percent	prints the percent line for entry `i` (code at +8, count at +12) of a memory-bank report: the code 271 names a bank pair or a ...	rebuilt
+0x0b034	error_report	print_slot_percent	prints the percent line for entry `i` by its code: 291 a named slot, 292 a bridge name, 288 a bare name, -1 the bridge itself	rebuilt
+0x0b19c	error_report	print_hub_percent	the percent line for entry `i` by its code: 266, 268 and 269 a hub name, 267 the bank line of 0xae1c when the next entry's code ...	rebuilt
+0x0b460	error_report	print_cpu_percent	prints the CPU percent line for entry `i`: the letter is `a` when the word at +4 is zero, else `b`; a code of -1 prints no name	rebuilt
+0x0b53c	error_report	find_record_by_key	finds the 36-byte record with a given first word	rebuilt
+0x0b598	error_report	print_link_error_bits	prints the decoded bits of a link error register	strings
+0x0bb0c	error_report	sort_slot_records	orders the five 168-byte slot records	rebuilt
+0x0bc28	error_report	print_fault_analysis	prints the field-replaceable-unit analysis summary and LLP receiver error bits	strings
+0x0bf00	error_report	records_equal	compares the first 48 bytes of two records	rebuilt
+0x0bf60	error_report	slot_replace	finds the first of the five 168-byte slots 0xbf00 reports as 2 for `key` and overwrites it with the 168 bytes at `key`; 1 then, ...	rebuilt
+0x0c01c	error_report	slot_highest	0 when 0xbf60 replaced a slot; else the slot whose byte at +48 is largest (the first of equals)	rebuilt
+0x0c0ac	error_report	check_entry_list	checks a list of 12-byte entries ended by -1	rebuilt
+0x0c13c	error_report	evaluate_postfix_list	evaluates a postfix list of 24-byte entries	rebuilt
+0x0c278	error_report	pair_check	1 unless 0xc13c accepts the 24-byte record indexed by `p[0]` and 0xc0ac then rejects the 12-byte record indexed by `p[1]`	rebuilt
+0x0c318	error_report	mask_is_valid	checks that a value fits in 32 bits, is nonzero and has valid set bits	rebuilt
+0x0c3c8	error_report	find_node_entry	finds the entry of the node in bits 39:32 of a key	rebuilt
+0x0c4dc	error_report	set_limit_bytes	the clamps of the byte the first setting pointer addresses by the selector in bits 52 to 54 of `x`, then the node record's two ...	rebuilt
+0x0c680	error_report	log_or_raise	with a record, logs it with code 269 for the byte at the pointer at +12560, restores it and returns 1	rebuilt
+0x0c7f8	error_report	log_limits	with a record, logs a copy of it with code 296 when the byte at the pointer at +12552 is 95, then the record itself with code 268 ...	rebuilt
+0x0c9d0	error_report	begin_record_copy	entry of the routine that copies a 21-doubleword record under limits	rebuilt
+0x0ca54	error_report	unknown_0ca54	role not established	calls
+0x0cd64	error_report	unknown_0cd64	role not established	calls
+0x0cfbc	error_report	raise_limit_bytes	raises two setting bytes to at least 40 or 70	rebuilt
+0x0d4b0	error_report	node_record_word	the record address the node's 0x2000 page names, as 0x45884 and 0x0f1bc resolve it; 0 when either finds none	rebuilt
+0x0d540	error_report	check_window	0, 90 or -1: a check of the address `a` (bits 6 to 22) and the node and address bits of `b` (bits 14 to 35, moved up 4) against ...	rebuilt
+0x0d634	error_report	two_window_verdict	the larger of the 0xd540 verdicts on `a` against `b` (when bit 26 of `a` is set) and `c` (bit 27), at least 0 when only `c` runs; ...	rebuilt
+0x0d70c	error_report	log_six	with a record, logs it for each of six setting bytes (codes 279 and 280 with the index at +20); without one, raises each of the ...	rebuilt
+0x0d8e8	error_report	log_slot_records	logs a slot's records and warns on an invalid serial number	strings
+0x0dc20	error_report	unknown_0dc20	role not established	calls
+0x0dfb0	environment	read_variable_value	finds the value of a named variable	rebuilt
+0x0e0e4	error_report	dispatch_tag	by the tag byte at `p`: 1 logs the node's entry (code 264 for the byte at the pointer at +12520) and goes on to 0x0dc20 with the ...	rebuilt
+0x0e2b0	error_report	unsupported_d	returns -1	rebuilt
+0x0e2b8	error_report	unknown_0e2b8	role not established	calls
+0x0e49c	error_report	slot_entries_pass	1 when the table entries of slot `i`, up to the one holding -1, all pass 0x0c278, else 0	rebuilt
+0x0e530	error_report	unknown_0e530	role not established	calls
+0x0eb00	error_report	unknown_0eb00	role not established	calls
+0x0f14c	error_report	board_record_address	address of the record for a board	rebuilt
+0x0f1bc	error_report	board_record_address_typed	address of the record for a key with a given type	rebuilt
+0x0f210	error_report	advance_board_cursor	advances a cursor through the board entries	rebuilt
+0x0f284	error_report	unknown_0f284	role not established	calls
+0x0f3b4	error_report	unknown_0f3b4	role not established	calls
+0x0f594	error_report	store_record	stores the 168-byte record `rec` over the one 0x0c01c finds for it when that one's byte at +48 is lower; `rec` itself is left as ...	rebuilt
+0x0f688	error_report	unknown_0f688	role not established	calls
+0x0f99c	error_report	text_for_value	writes a value into a buffer and looks up its text	rebuilt
+0x0fc40	error_report	format_error_line	writes one line naming an error word, count and parity	rebuilt
+0x0fd70	error_report	format_error_line_alt	as format_error_line with a separate format for each case	rebuilt
+0x0fea4	error_report	print_fixed_text	prints a fixed text from flash	rebuilt
+0x0fed8	memory	verify_series	checks that each doubleword of `[start, end)` equals the series that starts at `pat` and steps by `step`, under `mask`	rebuilt
+0x10234	memory	fill_series	stores the series that starts at `pat` and steps by `step`, OR `bits`, over `[start, end)`	rebuilt
+0x103c0	memory	verify_alternating	checks that doublewords 0 and 2 of every 32 bytes of `[start, end)` equal `even` and 1 and 3 equal `odd`, under `mask`	rebuilt
+0x1088c	memory	fill_alternating	stores `even | bits` in doublewords 0 and 2 and `odd | bits` in 1 and 3 of every 32 bytes of `[start, end)`	rebuilt
+0x10a34	memory	ram_pattern_test	Test 0x10a34: `(lo, hi, p1, p2, mask, rep, max)`: writes `p1` then `p2` to each doubleword of `lo..hi`, in 64 KiB steps, and ...	rebuilt
+0x10d78	memory	test_directory	the pattern tests over `[start, end)` of directory space; `wide` is set for 48-bit directory words, clear for 16-bit	rebuilt
+0x112c4	error_report	walk_error_nodes	announces `node` (0x8c5c, level 16), then dumps the error state (0x11cd8) of each node the current node's error table lists	rebuilt
+0x114fc	error_report	walk_error_nodes_quiet	the same walk as 0x112c4 with no announcement or tail, through 0x11f04, and without the entry flag test	rebuilt
+0x116c0	error_report	run_both_modes	sets the print mode word to 1 and calls 0xbc28; when that gives 1, sets mode 2 and calls it again	rebuilt
+0x1173c	error_report	fill_record_ones	sets a 48-byte record to 0xff	rebuilt
+0x11760	error_report	reset_fru_records	clears byte 48 of each of five 168-byte records and calls 0x1173c on the record	rebuilt
+0x117e8	error_report	print_by_mode	formats into a 144-byte buffer (0xadcc)	rebuilt
+0x11910	error_report	probe_node_chain	needs the node's header word to read 0xbeedbabe (else prints a warning and gives 0) and 0xf688 to agree	rebuilt
+0x11b84	error_report	print_banner_both_modes	prints two blank lines and the analysis banner through 0x117e8 in mode 1, then again in mode 2	rebuilt
+0x11c50	error_report	walk_error_nodes_printf	0x112c4 on (a, b) with a printer record (0x57844, word 0, word 1)	rebuilt
+0x11c94	error_report	walk_error_nodes_quiet_printf	0x114fc on a printer record (0x57844, word 0, word 5)	rebuilt
+0x11cd8	error_report	dump_node_records	node -1 means the current one	rebuilt
+0x11f04	error_report	dump_node_records_quiet	the chain walk of 0x11cd8 with no heading or tail; types 0x10, 0x20 and 0x40 call 0x9680, 0x9578 and 0x947c with the node, the ...	rebuilt
+0x12100	error_report	force_error_dump	the forced error dump command	rebuilt
+0x1240c	unknown	find_entry_backwards	walks the 4-byte slots of a ring in `q` back from its cursor at +132 through 0x12b14, until a slot's header (+136) is valid and ...	rebuilt
+0x1257c	environment	rewind_log	moves the log cursor to the start of bank 0 and, unless the entry there is an end marker (kind 3), steps to the first entry of ...	rebuilt
+0x125e8	environment	list_log	lists the log; `flags` bit 0 takes the count, bit 1 the skip and bit 2 the node from 0x32cbc	rebuilt
+0x127dc	environment	record_mode	the mode in bits 30:29 of the word at +136 of a record, -6 when its top bit is clear, or the error 0x12b14 gives for the record	rebuilt
+0x12820	environment	find_record	Walks the log from the cursor to the next live entry of type `kind` (any for `KIND_ANY`), wrapping once from the second sector to ...	rebuilt
+0x129a4	environment	show_prom_variables	shows PROM variables	rebuilt
+0x12b14	environment	fetch_header	Reads the four-byte entry header at the cursor into the context, after checking the cursor is inside one of the two sectors' ...	rebuilt
+0x12bc4	environment	unset_prom_variable	removes a PROM variable: reads a name (0x32560) and a node as 0x129a4 does	rebuilt
+0x12c94	environment	compact_prom_log	compacts the PROM log: frees a window of entries (0x1be78), then copies each live entry (kinds 0 and 1 of bits 30:29 of the ...	rebuilt
+0x12ec8	environment	make_room_in_log	makes room for the entry (`name`, `value`): 0 when it fits behind the cursor, else walks bank 0 to the end marker: -8 when the ...	rebuilt
+0x13010	environment	delete_prom_log_entry	deletes the current promlog entry: gives the status of 0x12b14 when negative, -6 for a header of kind 3, otherwise clears the ...	rebuilt
+0x130c0	environment	write_log_entry	writes (or, with `write` clear, checks) one entry at the cursor: header word, name, value (name under 16, value under 128, else ...	rebuilt
+0x132e8	environment	set_log_variable	sets log variable `name` to `value`: rewritten in place when it fits, else appended after cleaning the bank (0x13010, 0x12ec8, ...	rebuilt
+0x13434	environment	write_prom_log	runs 0x12ec8; on 0 or -8 (after 0x12c94 has compacted the log without error) it finishes with 0x130c0 (a, b, c, 2, 1)	rebuilt
+0x1349c	boot	poll_object_until_ready	polls an object's check with a heartbeat on the LED until it passes	rebuilt
+0x135a0	environment	set_prom_variable	sets a PROM variable	rebuilt
+0x136e4	environment	clear_all_prom_logs	clears every node's PROM log	rebuilt
+0x139b0	environment	clear_prom_log	clears one node's PROM log (node by bit 2 of `flags`, else the current one)	rebuilt
+0x13b7c	monitor	set_status_and_call	sets bit 18 of the status register (0x3f80, 0x3f74) and calls 0x5464 on `p`	rebuilt
+0x13c08	monitor	set_status_command	0x13b7c on the node 0x32cbc reads from `args`, or on 0 when `flag` is zero	rebuilt
+0x13c3c	monitor	report_status_bit	reports and clears status register bit 13, or says which state the node is in	rebuilt
+0x13d64	monitor	status_bit_command	with `flag` calls 0x36ffc on the node 0x32cbc reads and the block's second word; without it zeroes the word at +32 of that ...	rebuilt
+0x13dbc	monitor	verbose_command	with `flag` calls 0x3fa4 on the node 0x32cbc reads; without it prints whether bit 16 of the status register is set	rebuilt
+0x13e58	monitor	dir_std_dump	prints a header, then for each 128-byte line of the `len` bytes from `addr` (40 bits, a 4,096-byte page at a time) reads the ...	rebuilt
+0x14078	monitor	dir_premium_dump	as 0x13e58 for the premium directory, one word for each 4,096-byte page, the state in bits 15:13 and a wider line	rebuilt
+0x14244	monitor	print_help_lines	prints nine fixed help lines	rebuilt
+0x142c8	monitor	dir_dump_cmd	the directory dump command	rebuilt
+0x14574	monitor	format_decoded_line	writes a line decoding a word into a buffer	rebuilt
+0x147c8	monitor	print_directory_line	prints one line of a directory dump	spec
+0x1485c	monitor	scan_directory_runs	scans a directory dump run by run	spec
+0x14a18	monitor	find_mismatch	the address in `p` of the first of `n` bytes that differs from `q`'s, or -1 when none does (`n` zero too)	rebuilt
+0x14a8c	monitor	mem_cmd	the memory compare and checksum commands	rebuilt
+0x14bdc	console	print_banner	prints the PROM's banner line with the text at the start of the PROM's data table	rebuilt
+0x14c2c	hub	hub_block_write	a write command to the Hub block at 0x1e00000 of `node`, polled up to eight times	rebuilt
+0x14ed0	hub	hub_block_read	the read command of the same block: stores the data word to `out`	rebuilt
+0x1517c	router	router_ports	the router port counters	rebuilt
+0x153a0	router	router_ports_cmd	pops a handle and runs 0x1517c on it	rebuilt
+0x153c4	monitor	register_tables_command	prints a router's or hub's local register table (16 words from 0x638100 or 0x70100) and its meta table (32 words from 0x638000 or ...	rebuilt
+0x15770	monitor	max_errors_command	with `set`, pops a value into the 32-bit field at +16 of the record `args` points to at +8; otherwise prints it as `maxerr`	rebuilt
+0x157d4	hub	set_node_word_ones	stores 0xffffffff as a doubleword at 0x1c001f8 of the node's 0x9200 window (Rust is 48 bytes against the PROM's 40)	rebuilt
+0x157fc	xtalk	read_widget_id	Reads the 32-bit word at +4 of widget `widget` on node `nasid` (the widget ID register) with a bus-error guard	rebuilt
+0x158dc	error_report	unknown_158dc	role not established	calls
+0x15be8	xtalk	widget_regs_record	copies ten registers of a widget's window on `node` into the record at `rec`	rebuilt
+0x15d44	unknown	unknown_15d44	role not established	none
+0x160cc	unknown	unknown_160cc	role not established	none
+0x1610c	unknown	unknown_1610c	role not established	none
+0x16194	environment	read_log_entry	reads the entry at the log cursor: name and value into the buffers, each zero-ended (0 skips one)	rebuilt
+0x16320	environment	find_log_entry	steps to the next entry of `kind` (98: any) whose name matches, first wrapping the cursor to bank 0 from bank 1	rebuilt
+0x1642c	environment	locate_record	Puts the cursor at the start of the second sector for kind 2 and the first otherwise, and finds the first live entry of `kind` ...	rebuilt
+0x164c4	environment	promlog_error_text	the address of the PROM log's message for error `code` (-10 to 0), through the entry table at flash 0x5b3c0	rebuilt
+0x16524	environment	promlog_text_none	the address of the PROM log's message for no error	rebuilt
+0x16544	environment	promlog_text_flash	the message for error -1 (a flash PROM error)	rebuilt
+0x16564	environment	promlog_text_no_log	the message for error -2 (the PROM holds no valid log)	rebuilt
+0x16584	environment	promlog_text_inconsistent	the message for error -3 (the log is inconsistent)	rebuilt
+0x165a4	environment	promlog_text_at_start	the message for error -4; entered from the table with `v0` already set by the dispatcher's delay slot	rebuilt
+0x165c0	environment	promlog_text_at_end	the message for error -5 (the end of the log was reached)	rebuilt
+0x165e0	environment	promlog_text_bad_position	the message for error -6 (an illegal position)	rebuilt
+0x16600	environment	promlog_text_bad_replacement	the message for error -7 (an illegal replacement)	rebuilt
+0x16620	environment	promlog_text_compaction	the message for error -8 (the log needs compaction)	rebuilt
+0x16640	environment	promlog_text_full	the message for error -9 (the log is full)	rebuilt
+0x16660	environment	promlog_text_bad_argument	the message for error -10 (an invalid argument)	rebuilt
+0x16680	environment	read_entry	Looks up entry `a1` of the log and reads its value into `out`	rebuilt
+0x16728	unknown	unknown_16728	role not established	none
+0x169d4	console	print_address_report	prints an address and a word, in one of three texts	spec
+0x16a34	unknown	table_entry_a	the doubleword `i` (low 32 bits) of the table at flash 0xcb390	rebuilt
+0x16a6c	unknown	table_entry_b	the doubleword `i` (low 32 bits) of the table at flash 0xcb910	rebuilt
+0x16aa4	unknown	note_and_lookup	appends `v` to the counted word list unless present, then returns the table doubleword it selects	rebuilt
+0x16b3c	unknown	unknown_16b3c	role not established	none
+0x16b98	util	load_word	the 32-bit word at `p`, sign-extended, loaded in the return's delay slot (Rust is 12 bytes against the PROM's 8)	rebuilt
+0x16ba0	unknown	unknown_16ba0	role not established	none
+0x16c74	unknown	unknown_16c74	role not established	none
+0x18580	unknown	unknown_18580	role not established	none
+0x185a0	unknown	unknown_185a0	role not established	none
+0x186b8	unknown	unknown_186b8	role not established	none
+0x1878c	boot	scratch_state_count	how many of the two boot-state bits (22 and 23) of IIO_SCRATCH_REG0 are set; one read each	rebuilt
+0x187b8	monitor	answer_and_dispatch	has 0x32560 read a reply byte, folds it to upper case and accepts `A` or `B`, else prints a refusal; on a match it calls 0x5b30, ...	rebuilt
+0x1891c	monitor	set_or_show_flag_a	with `set` zero prints bit 29 of a global doubleword and two texts; else pops a word with 0x32cbc and sets the bit when it is ...	rebuilt
+0x189b8	monitor	set_or_show_flag_b	with `set` zero prints whether a global doubleword is zero; else pops a word with 0x32cbc and stores 63 when it is zero, 0 ...	rebuilt
+0x18a18	i2c	i2c_error_text	the I2C driver's message for error `code` (-10 to 0), through a table off `gp`	rebuilt
+0x18a50	i2c	i2c_text_none	the address of the I2C message for no error, from -32720(gp)	rebuilt
+0x18a5c	i2c	i2c_text_init	the I2C message for error -1 (controller initialisation), from -32744(gp)	rebuilt
+0x18a68	i2c	i2c_text_state	the I2C message for error -2 (unexpected controller state), from -32744(gp)	rebuilt
+0x18a74	i2c	i2c_text_no_ack	the I2C message for error -3 (addressed slave not responding), from -32744(gp)	rebuilt
+0x18a80	i2c	i2c_text_busy	the I2C message for error -5 (timeout on a busy bus), from -32744(gp)	rebuilt
+0x18a8c	i2c	i2c_text_addr_send_timeout	text 'Timed out sending address byte'	strings
+0x18a98	i2c	i2c_text_data_send_timeout	text 'Timed out sending data byte'	strings
+0x18aa4	i2c	i2c_text_addr_receive_timeout	text 'Timed out receiving address byte'	strings
+0x18ab0	i2c	i2c_text_data_receive_timeout	text 'Timed out receiving data byte'	strings
+0x18abc	i2c	i2c_text_no_message	text 'No message waiting'	strings
+0x18ac8	nic	nic_write_bit	send one bit through the bus operation (a 1 is a short low pulse, a 0 a long one)	rebuilt
+0x18b08	nic	nic_search_next	next device of the 1-wire ROM search	rebuilt
+0x18cec	nic	read_id_block	0x3e054 of a scratch block, the slot gp-32712 and `a`, then clears the doubleword at `out` and has 0x3ded8 fill `out`+2; a ...	rebuilt
+0x18d6c	nic	show_module_nic	reads the module NIC of the current node with 0x18cec and prints it, or the error text	rebuilt
+0x18dcc	l1	write_device_byte	writes one byte to a register of the system controller device	rebuilt
+0x18e18	console	err_line	Prints `fmt` with the error text 0x3ab30 gives for `code`	rebuilt
+0x18e78	klconfig	port_bit5	bit 5 of the word at +316 of record `n & 7` (64 bytes each) of `base`, as 0 or 1	rebuilt
+0x18eb4	klconfig	flush_slot	for each valid slot whose id byte equals `key`, clears it and issues a flush command, waiting for it to finish	rebuilt
+0x18f44	klconfig	has_peer	1 when byte 5 of `rec` is '1' and one of its links 1, 2, 3 or 6 leads to a record whose byte 5 is 17	rebuilt
+0x18ff4	klconfig	collect_peers	stores the address of each link in `mask` that leads to a record whose byte 5 is 17 and returns how many; -1 when `rec` has no ...	rebuilt
+0x190b8	klconfig	chain_boards	The rest of 0x190b8 for a board of kind 49: collects its chain of records into `out` (0x18ff4), through the router when the board ...	rebuilt
+0x193a8	monitor	module_command	mode 1 sets the module number (0x4ec64) when the system controller answers, else prints it (0x46dc0, or the PROM's own config ...	rebuilt
+0x1957c	l1	read_id_string	0x3d2a8's answer for `rec` when negative; else zeroes `buf[4]` and reads four characters at 0x701 into `buf` through 0x3d138	rebuilt
+0x195c8	l1	write_name	after 0x3d2a8 copies up to four bytes of the string `s`, padded with spaces, to the device's register 1793 (0x3a64c)	rebuilt
+0x19668	monitor	password_command	with `set` reads a name from `arg` (0x32560) and writes it with 0x195c8; without, reads it back (0x1957c) and prints it; errors ...	rebuilt
+0x19724	l1	write_two_bytes	after 0x3d2a8 writes the bytes `a` and `b` to the device's registers 1797 and 1798; the first negative answer is returned, else 0	rebuilt
+0x1979c	monitor	debug_switches_command	with `set` parses two numbers from `arg` (0x32cbc twice) and writes them as bytes with 0x19724; without, reads them (0x25d0c) and ...	rebuilt
+0x19878	monitor	print_bits	a space (0x32d00), then bits 7 to 0 of `m` as two texts ("XX" set, "--" clear)	rebuilt
+0x19920	monitor	show_switches	reads the debug switch pair (0x25d0c) and the hardware switches (0x25c88) and prints the three rows as bits and hex	rebuilt
+0x19a0c	monitor	nvram_dump	a hex dump of the controller's NVRAM: an optional count (n of 2 or more), a start address, 16 bytes a line with the address ...	rebuilt
+0x19bc4	monitor	nvram_edit	edits the controller's NVRAM: mode 0 or 1 reads hex bytes line by line (0x37f90) and writes each, mode 2 or more fills from a ...	rebuilt
+0x19e08	l1	console_ring_flush	send what the ring holds, up to 86 bytes at a time, to the remote console and drop the bytes it acknowledges	rebuilt
+0x19fd8	l1	console_ring_putc	put one character in the log ring, writing a line prefix (two letters and a number) at the start of each line and flushing when ...	rebuilt
+0x1a2d0	l1	ring_get	takes the next byte from the 128-byte input ring at `q` (read index +136, write index +132, bytes from +4), waiting on 0x1a35c ...	rebuilt
+0x1a35c	l1	read_line_step	one step of a console line reader on a record with two 128-byte rings (+132 and +404 indexes), echoing through a callback at +416	rebuilt
+0x1a4fc	l1	ring_ready	1 when the ring at `q` has a byte; when it looks empty asks 0x1a35c to fill it and looks again	rebuilt
+0x1a554	l1	ring_string_available	tells whether the console ring holds a counted string	rebuilt
+0x1a578	l1	console_ready	0x1a4fc on the current node's ring	rebuilt
+0x1a59c	l1	flush_current_ring	flushes the current console ring to the controller	rebuilt
+0x1a5c0	l1	console_putc	write one character to the log ring of the current processor's record	rebuilt
+0x1a5f0	l1	console_get	0x1a2d0 on the current node's ring	rebuilt
+0x1a614	l1	l1_console_loop	the ELSC console loop: each byte typed (0x1a5f0) is printed, a 3 ends it; between bytes it prints an interrupt note and clears ...	rebuilt
+0x1a6f8	l1	l1_command	with `set` reads a command line (0x32560), sends it to the controller (0x541c0) when it starts with "mon" and prints the answer; ...	rebuilt
+0x1a7f4	unknown	table_word	the doubleword at gp[-32704] + 0x60000 + (n & 7) * 8 + 0x2750, or +0x2770 when bit 12 of `n` is set	rebuilt
+0x1a828	util	flag_string	writes the nine letters of bits 10:2 of `v` (a '-' for a clear bit), then 'E', a digit from bits 1:0 and a NUL into `buf`	rebuilt
+0x1a890	error_report	spool_entry	prints one Hub error spool entry through `pf`: the entry number line, the command fields of `w` (0x1a828 spells a field) and the ...	rebuilt
+0x1a948	error_report	spool_dump	dumps a node's error spool through `pf`: the heading with the CPU letter, then each doubleword of the spool aligned down to its ...	rebuilt
+0x1aa54	monitor	spool_command	spool command: a CPU selection text from `n` (0x32560, else the default "A"/"B" by the word at gp-30912) and a node number ...	rebuilt
+0x1ab30	monitor	nmi_command	as 0x1aa54 but sends a non-maskable interrupt: prints a line and sets the node's CPU A or B request word (+112, +120 of the table ...	rebuilt
+0x1ac18	monitor	reset_command	soft reset: parses a node number (0x32cbc), prints it and sets that node's request words (+104 of gp-30848's table to 0, +128 of ...	rebuilt
+0x1ac6c	libc	hex_byte	the two lower-case hex digits of a byte, high digit first, stored at `out` (no terminator)	rebuilt
+0x1acec	nic	nic_read_bit	read one slot from the 1-wire bus (the bus operation with the read timing)	rebuilt
+0x1ad18	nic	nic_reset	reset pulse and presence sample (the bus operation with the reset timing)	rebuilt
+0x1ad44	nic	nic_match_rom	reset, then select one part: Match ROM, family code, the six serial bytes from the last to the first, and the CRC byte	rebuilt
+0x1ae84	nic	nic_read_page	follow the redirection map from page `first`, match the part and read that page (a Read Memory command, address, then 32 bytes ...	rebuilt
+0x1b008	libc	append_hex	append the hex of `n` bytes to the string at `dst`, and terminate it	rebuilt
+0x1b088	libc	append_text	append `n` bytes of text to the string at `dst`: ':' and ';' become '?' and 0xff a space (in the source too), visible characters ...	rebuilt
+0x1b180	nic	nic_describe	describe the part on the bus as text appended to `out`	rebuilt
+0x1b444	monitor	print_config_fields	prints the fields of a CPU configuration word through printf, the upper ones only when `brief` is zero	rebuilt
+0x1b600	monitor	print_config	prints the CPU and Hub speeds (the doublewords at +16 and +24 divided by one million), the config register line and has 0x1b444 ...	rebuilt
+0x1b680	monitor	config_command	config command: with bit 0 of `flags` takes a node number from `arg` (0x32cbc), else the local one; prints the config flashed in ...	rebuilt
+0x1b7a4	nic	router_nic_command	prints a router NIC: of the node `arg` names (0x32cbc) when `set`, else of node 0, through 0x216f8; failures print the error text ...	rebuilt
+0x1b80c	nic	nic_read_pages	read the part's two 32-byte data pages into `page_a` and `page_b`	rebuilt
+0x1badc	nic	nic_command	prints a NIC (the `%y` text) read by 0x562cc for the node `arg` names (0x32cbc) when `set`, else the local one; a failure prints ...	rebuilt
+0x1bb4c	util	take_largest	removes the 112-byte record with the largest key from the list, compacts the rest and hands the removed record to 0x5aea4	rebuilt
+0x1bc5c	environment	open_promlog	Opens the log for `node` (negative or the local node: the local flash), filling the context at `ctx`	rebuilt
+0x1be24	flash	program_and_verify	programs the range and then verifies it; the first negative answer is the result	rebuilt
+0x1be78	flash	erase_blocks	The first half of 0x1be78: erases the flash blocks of each sector `m` selects, by the mode word at ctx+8	rebuilt
+0x1c09c	flash	flash_error_text	text of a flash error code, from a table of getters	rebuilt
+0x1c0d8	flash	flash_text_none	text 'No error'	strings
+0x1c0e4	flash	flash_text_no_response	text 'Chip not responding'	strings
+0x1c0f0	flash	flash_text_zero_to_one	text 'Cannot program a 0 into a 1'	strings
+0x1c0fc	flash	flash_text_verify_failed	text 'Data verify failed'	strings
+0x1c108	flash	flash_text_aborted	text 'Operation externally aborted'	strings
+0x1c114	flash	flash_text_unknown_chip	text 'Unknown manufacturer/device ID'	strings
+0x1c120	flash	flash_text_odd_length	text 'Odd buffer or length not allowed'	strings
+0x1c12c	monitor	prompt_cache_size	asks for the secondary cache size in MB and rejects an invalid answer	strings
+0x1c294	time	parse_micros	a decimal seconds string with an optional fraction to microseconds (`0x55590` of the whole part times 1,000,000 plus the digits ...	rebuilt
+0x1c32c	unknown	unknown_1c32c	role not established	none
+0x1c36c	unknown	unknown_1c36c	role not established	none
+0x1c3f8	util	clear_word	stores a zero word at `p`	rebuilt
+0x1c400	flash	update_remote_prom	erases and reprograms a remote node's PROM, printing the manufacturer and device	strings
+0x1c7c4	router	record_checksum_delta	difference of two record checksums	rebuilt
+0x1c838	router	node_record_nibble	takes bits 7:4 of a node record's doubleword	rebuilt
+0x1c8d0	monitor	edit_node_settings	prompts for a node's settings, such as CPU frequency, showing current values	strings
+0x1d2ac	diag	test_remote_access	tests remote register access and exception handling on another node	strings
+0x1d8c8	router	unknown_1d8c8	role not established	calls
+0x1d984	util	reverse_nibbles	reverses the order of the hexadecimal digits of `x` (0 for 0)	rebuilt
+0x1d9ac	router	unknown_1d9ac	role not established	calls
+0x1dad4	router	unknown_1dad4	role not established	calls
+0x1dbe8	router	send_node_request	sends one request through a node's request registers	rebuilt
+0x1ddc8	router	unknown_1ddc8	role not established	calls
+0x1de10	router	print_route_entry	prints a route entry as port, turns and channel	strings
+0x1dffc	router	walk_topology_links	recursive step that walks the links of a topology	rebuilt
+0x1e224	router	print_dependency_graph	builds and prints each router's per-port dependency vectors	strings
+0x1e3ec	router	print_routing_indices	prints the index, NIC and NASID it gives each hub and router	strings
+0x1e7c0	router	trace_route	prints the steps of a route trace	strings
+0x1ea64	libc	format_two_values	formats two values into a 208-byte buffer	rebuilt
+0x1ea9c	util	step_wrap	steps the word at `p` by one, wrapping to 0 after 521	rebuilt
+0x1eabc	router	unknown_1eabc	role not established	calls
+0x1f00c	router	build_adjacency_matrices	builds adjacency matrices over a topology's records	rebuilt
+0x1f5b4	router	build_adjacency_matrices_small	smaller sibling of build_adjacency_matrices	rebuilt
+0x1f820	router	store_link_counts	stores a per-record link count for a topology	rebuilt
+0x1f884	router	verify_dependency_graph	checks the dependency graph and reports a failure code	strings
+0x1f978	router	distribute_route_info	sends route information to each node and checks the expected router	strings
+0x1fb4c	router	assign_routes	assigns each router's local routing table	strings
+0x1fe10	router	check_router_halfwords	compares halfwords of the type-2 records after a shift	rebuilt
+0x1ff40	console	print_value	prints a value with a fixed format	rebuilt
+0x1ff64	memory	bump_alloc	the PROM's bump allocator over the node's first 2 MB: adds `size` to the cursor and gives the address where the old cursor ...	rebuilt
+0x1ffcc	router	link_mask	bit mask of a record's link entries	rebuilt
+0x20070	util	queue_push	pushes a word into a half-word-indexed queue	rebuilt
+0x200ac	util	bit_clear	1 when bit `n` of the bitmap of doublewords at `map` is clear, 0 when it is set or `n` is -1	rebuilt
+0x200fc	util	queue_pop	takes the next word out of the queue	rebuilt
+0x2013c	util	queue_is_empty	tells whether the queue's two indexes are equal	rebuilt
+0x20150	util	queue_clear	clears the queue's indexes and fills its words	rebuilt
+0x20178	router	unknown_20178	role not established	calls
+0x2026c	router	link_records	links two records to each other	rebuilt
+0x202b4	router	find_matching_router	finds another type-2 record with the same properties	rebuilt
+0x203d8	router	compare_link_nibbles	compares the low nibbles of two records' halfwords	rebuilt
+0x204d4	router	assign_meta_ports	assigns dimension numbers to meta router ports	strings
+0x20b84	router	decode_port_code	decodes a port code's top two bits and low field	rebuilt
+0x20ca4	router	report_module_configuration_error	prints a module's configuration error and the misconfigured ports	strings
+0x20d08	router	check_module_links	checks a module's links and notes down links	strings
+0x21140	router	assign_router_port_types	fills each router's port types and counts mismatches	spec
+0x216f8	nic	read_router_nic	reads the NIC of one router for a node	spec
+0x217b0	router	unknown_217b0	role not established	calls
+0x21828	diag	router_link_vector_diag	router link vector diagnostic	strings
+0x21dac	router	table_byte_a	low byte of an entry of one table	rebuilt
+0x21de0	router	table_byte_b	low byte of an entry of the second table	rebuilt
+0x21e14	router	append_record	appends a record to a topology list	rebuilt
+0x21eec	router	find_router_index	index of the first type-2 record matching a value	rebuilt
+0x21f44	router	cache_router_nic	reads a router's NIC by vector, locking the router first	strings
+0x22120	router	unknown_22120	role not established	calls
+0x2216c	diag	hub_link_vector_diag	hub link vector diagnostic; counts CRC errors	strings
+0x228f0	router	store_log_entry	stores a 24-byte entry into a log	rebuilt
+0x22984	router	discover_router	walks a router found at a path and warns when the vector length limit is exceeded	strings
+0x22dcc	router	discover_hub	identifies the hub at a path and reports its NIC	strings
+0x230fc	router	read_chip_id	reads the chip ID of the object at a path	strings
+0x2321c	util	ring_take	takes the entry the byte at `q`+1 names (24 bytes each from `q`+8), steps that byte (stored twice) and copies the entry's word, ...	rebuilt
+0x23258	util	ring_empty	1 when the bytes at `q` and `q`+1 are equal, else 0	rebuilt
+0x2326c	router	discover_neighbour_chain	discovers the neighbours of a router NIC in a loop	strings
+0x23388	router	identify_neighbour	identifies a neighbour by chip ID, continuing past a bad link	strings
+0x234f8	util	ring_clear	clears the bytes at `q` and `q`+1	rebuilt
+0x23504	router	decode_link_status	decodes the 64-bit status word `w` of a link into the record: bytes at +9 to +12, and the flag bits of the word at +4 (bits 16, ...	rebuilt
+0x23664	router	add_table_entry	appends a 512-byte entry holding `v` to the table (count at +8, capacity at +4, entries from +32)	rebuilt
+0x23740	router	start_discovery	starts a link-discovery record (entry, chip ID, port status) and, with the link up and discovery on, discovers the neighbours ...	rebuilt
+0x23884	util	nibble_set	`w` with the nibble `n` (taken modulo 16) replaced by `v` shifted into place (not masked to a nibble)	rebuilt
+0x238a4	util	nibble_get	nibble `n` (modulo 16) of `w`	rebuilt
+0x238b4	util	nibbles_low	the low `n` nibbles of `w`; 0 for `n` of 0	rebuilt
+0x238dc	util	nibble_run	0 when nibble 0 of `w` is 0, else the index of the first zero nibble from 1 up	rebuilt
+0x23910	router	program_local_routing_table	writes local table entries as turn counts and prints the router path	strings
+0x24008	router	vector_error_text	text of a vector error code, from a table of getters	rebuilt
+0x24040	router	vector_text_none	text 'No error'	strings
+0x2404c	router	vector_text_hardware_error	text 'Hardware error'	strings
+0x24058	router	vector_text_extra_responses	text 'Extra response(s)'	strings
+0x24064	router	vector_text_reply_mismatch	text 'Reply parameters mismatch'	strings
+0x24070	router	vector_text_command_error	text 'Command error response'	strings
+0x2407c	router	vector_text_protection_error	text 'Protection error response'	strings
+0x24088	router	vector_text_response_timeout	text 'Vector response timeout'	strings
+0x24094	router	vector_text_invalid_vector	text 'Invalid vector'	strings
+0x240a0	router	vector_text_lock_timeout	text 'Timed out locking router'	strings
+0x240ac	router	vector_text_invalid_request	text 'Invalid vector request'	strings
+0x240b8	router	unknown_240b8	role not established	calls
+0x24128	router	program_remote_node_id	writes a remote node's NASID by path	strings
+0x2444c	error_report	dump_node_error_state	prints a node's error state, including the I/O request buffer entries	strings
+0x25a40	monitor	node_id_command	warns that changing a node ID is risky before doing it	strings
+0x25b38	router	link_name	writes into `buf` the name of the entry the halfword at `link` (+2: the port) points to: `Not connected` for a negative index, ...	rebuilt
+0x25bd0	router	dump_topology	prints the topology heading for a node and dumps its table (0x4e888, through the PROM's own print routine)	rebuilt
+0x25c88	unknown	read_rsw	reads the "rsw" attribute of the device record `dev` as a hex number and returns it with its low byte complemented; a negative ...	rebuilt
+0x25d0c	l1	write_device_pair	writes two bytes to the controller device at two registers	rebuilt
+0x25d84	unknown	apply_flags	0x580e8 with 0, then reads 0x3f80 twice and gives 0x47174 of bit 49 of the first and bit 48 of the second (as bits 0 and 1)	rebuilt
+0x25dd4	unknown	unknown_25dd4	role not established	none
+0x25e48	unknown	unknown_25e48	role not established	none
+0x25ea0	router	poll_vector_status	polls a vector status until valid, diagnosing an ID mismatch	spec
+0x261d8	unknown	read_ver	reads the "ver" attribute of `dev` into `buf`; 0 or a negative status	rebuilt
+0x26244	unknown	ver_readable	1 when the "ver" attribute of `dev` can be read, else 0	rebuilt
+0x26268	console	report_status_a	prints a status text	rebuilt
+0x262bc	console	report_status_b	prints a second status text	rebuilt
+0x26310	libc	doprnt	the formatted-output core	rebuilt
+0x26bf0	console	vprintf	formatted output of `fmt` with argument array `va` to the console	rebuilt
+0x26c1c	uart	uart_init	programs the 16550-style UART at `base` for `baud`: waits (bounded) for the transmitter to empty, then sets the divisor, 8N1, ...	rebuilt
+0x26d3c	uart	baud_rate_supported	1 when `rate` is one of the six console baud rates	rebuilt
+0x26d78	xtalk	pci_enable_master	turns on memory space and bus mastering and sets the latency timer of the PCI function whose configuration window the device ...	rebuilt
+0x26d94	libc	parse_decimal_after_prefix	parses a decimal string, skipping a fixed text prefix	rebuilt
+0x26e34	monitor	parse_slot_path	parses a hardware path of the form "/hw/module/N/slot/io<M>" or ".../slot/MotherBoard" into `N << 16 | slot` (25 for the ...	rebuilt
+0x27024	util	always_true	always 1	rebuilt
+0x2702c	util	even_unless_5x	0 when bits 7:4 of `x` are 5, else bit 0 of `x`-1	rebuilt
+0x27054	uart	ioc3_uart_write	writes `byte` to the transmit register of the IOC3 serial port B (`port` nonzero) or A	rebuilt
+0x27074	uart	ioc3_uart_read	waits for data ready on IOC3 serial port B (`port` nonzero) or A, 1000 polls with a 10 us delay each, reports a timeout through ...	rebuilt
+0x2712c	ioc3	ioc3_reset	resets the IOC3 at `base` and sets its serial control and general-purpose registers	rebuilt
+0x2716c	diag	console_serial_loopback_diag	the console serial diagnostic ("serial_pio")	rebuilt
+0x276c4	diag	pci_bus_walk_diag	the PCI bus diagnostic ("pcibus_sanity")	rebuilt
+0x27abc	xtalk	pci_window_offset	offset of a PCI device's memory window in the Bridge's address space: devices 0 and 1 at 2 and 4 MB, device 2 at 6 MB, then 1 MB ...	rebuilt
+0x27ae0	ioc3	ioc3_enable	enable an IOC3 (memory space, bus master, maximum latency timer) and, when its identity word matches, set its control, GPIO set ...	rebuilt
+0x27b28	ioc3	ioc3_window_value	a 16-bit value (sign-extended) that fn_3c674 and fn_55590 produce from an IOC3 window	rebuilt
+0x27b80	xtalk	bridge_clear_interrupts	clear all Bridge interrupts (write 1 to the low word of its reset register) under a fault handler	rebuilt
+0x27bdc	ioc3	ioc3_console_probe	find the IOC3 on a Bridge slot and fill console records	rebuilt
+0x27ddc	ioc3	switch_console_to_ioc3	switches the console to the IOC3 UART or reports that no IOC3 was found	strings
+0x280f8	unknown	local_wait_report	0x2b948 on the local node with 0, then prints the PROM's text at gp-32552+12056	rebuilt
+0x2812c	memory	alias_test	with bit 28 of the node's register at +24 of the PROM's base (gp-30808) set from `flag` and bit 29 set, and bits 5:0 of its ...	rebuilt
+0x2826c	memory	probe_pair	pattern pair through two directory words; 1 when the first reads back wrong	rebuilt
+0x28290	memory	probe_directory_bits	directory-entry probe: 1, 0 or -1 by what reads back	rebuilt
+0x282e0	memory	bank_type_name	the five-character name of a memory-bank type (0 to 10), or the "unknown" text	rebuilt
+0x28320	memory	bank_aliases	1 when the bank aliases the 32 MB above it: 0x55 written at `bank` no longer reads back after 0xaa goes to `bank + 0x2000000`	rebuilt
+0x28460	memory	probe_bank_class	the size class of the bank at `bank`, by probing directory entries at 0x200000 << n for n from 7 down to 3; 0 when the first ...	rebuilt
+0x285c0	unknown	unknown_285c0	role not established	none
+0x28624	reset	print_exception_trace	prints the trace of an exception that ended the run	strings
+0x287ec	unknown	unknown_287ec	role not established	none
+0x28820	reset	trap_address	the address the load or store that trapped uses, from the saved registers in `ctx` (general register n at +8n, Cause at +264, EPC ...	rebuilt
+0x288cc	error_report	dump_node_record	prints eight fields of the record at `rec` (offsets 32, 232, 248, 256, 280, 288, 296 and the 272 word twice over), formats its	rebuilt
+0x28a48	decompress	decode_codes	inflate: the literal/length and distance decoding loop of a block, using the PROM's input routine and the window flush 0x29ef4	rebuilt
+0x28f78	decompress	build_table	inflate: builds a Huffman decoding table from a list of code lengths	rebuilt
+0x295a4	decompress	init_decoder_tables	No arguments: fills four stack arrays with the constants 8, 9, 7 and 8 over their ranges, then calls 0x28f78 with 288 entries	rebuilt
+0x296c8	decompress	bit_reader_fill	No arguments: refills a bit-reader state in the global block (bit buffer at +28772, bit count at +28776, window position at	rebuilt
+0x298b4	decompress	dynamic_block	inflate: a dynamic-Huffman block: builds the tables with 0x28f78 (three calls) and decodes with 0x28a48	rebuilt
+0x29ef4	decompress	flush_output	the decompressor's output flush: runs the checksum (0x2a144) over the bytes held, hands each to the callback the PROM keeps at ...	rebuilt
+0x29f70	decompress	read_block	inflate: reads a block's last-block bit and two type bits and runs a stored (0x296c8), fixed (0x295a4) or dynamic (0x298b4) block	rebuilt
+0x2a0f4	decompress	decompress_loop	the decompression loop: clears the counters at +28772, +28776 and +28728 and runs 0x29f70 until it answers non-zero (that answer ...	rebuilt
+0x2a144	decompress	crc_update	the CRC-32 (reflected, the table at gp-32536 plus 0x50000 plus 28776) of `len` bytes folded into the running value at +30176 of ...	rebuilt
+0x2a1a8	decompress	name_for_code	returns a pointer to a text from the global string table for 0, -1, -2, -3, -4 and -5 (a different one each), and the last entry	rebuilt
+0x2a220	decompress	inflate_stream	the decompressor's entry, called by the program loader (0x2a718): runs the block loop (0x2a0f4) and the running checksum (0x2a144)	rebuilt
+0x2a544	partition	mark_node_flag	with -1 first asks 0x5ac1c for the local node	rebuilt
+0x2a614	partition	node_number	the number the node's variable `XboxNasid` (the name at gp-32552 plus 27888) holds, as a signed halfword; its default is "-1"	rebuilt
+0x2a674	baseio	place_segment	a segment of the program being loaded	rebuilt
+0x2a718	baseio	load_entry	loads the entry `idx` of the program record	rebuilt
+0x2a840	util	byte_sum	the sum of `len` bytes: single bytes to an 8-byte boundary, 1 KB blocks, single bytes	rebuilt
+0x2a9a0	baseio	check_name	when `name` starts with the seven characters of the PROM's text at +2088 and the record's doubleword at +72 is below 2, prints a ...	rebuilt
+0x2aa0c	baseio	find_entry	the index of the first of the record's 128-byte entries (from +128, their number a doubleword at +120) that 0x4791c accepts for ...	rebuilt
+0x2aa8c	baseio	dump_table	prints each of the `tab[15]` entries of 128 bytes starting at `tab + 128`: the index and seven or eight of its fields, with two	rebuilt
+0x2ac04	unknown	check_record	0 when the record's doubleword at +64 equals the PROM's expected value (gp-30472), else a message and -1	rebuilt
+0x2ac3c	flash	read_bytes	Copies `len` bytes from offset `off` of the chip behind `ctx` to `dst`, one byte per access as the context's width says: kinds 0 ...	rebuilt
+0x2ad8c	flash	identify_either_bus	identifies the chip on an unscrambled bus, then on a scrambled one; the scrambled flag stays set only when that worked	rebuilt
+0x2adfc	monitor	show_pair_status	runs 0x2f204 with 0 and, when it returns 0, handles mode 0, 1 or 2 by printing a message, calling 0x32560, or calling 0x32cbc and	rebuilt
+0x2aed0	monitor	log_status_bits	takes a value from 0x32cbc when `flag` is set (1 otherwise), reads the doubleword 0x3f80 returns, twice and passes bits 48 and 49	rebuilt
+0x2af3c	reset	call_reset_vector_entry	calls the code at the reset vector's second entry	rebuilt
+0x2af60	error_report	report_errors	reports and clears the node's errors, returning -1, when it has any flag set; else 0	rebuilt
+0x2afd4	error_report	report_errors_with	`report_errors` with a second value in the message	rebuilt
+0x2b050	error_report	show_link_state	flags the console state with 0x5571c (10), prints a header with 0x569a8's value, optionally looks up `ref` through 0x37fe0 and	rebuilt
+0x2b2a4	error_report	format_word	writes a text for `word` at `buf`: a flag text when bit 31 is set, a number from bits 29:28 when set, a fixed tag, an	rebuilt
+0x2b3e0	error_report	decode_register_fields	decodes a record the register tables describe: prints the fields it finds for each of several classes (the case chosen by the	rebuilt
+0x2b948	error_report	read_error_state	reads four Hub error registers into a ten-word frame array and copies all ten to `out`, the six unwritten ones included, as the ...	rebuilt
+0x2b9ac	monitor	check_entry_access	takes a value from 0x32cbc, passes it to 0x30498, looks up the entry its type byte selects in the global table, tests bit 28 of	rebuilt
+0x2ba34	memory	test_memory	the same tests over `[start, end)` of memory, with plain words and no high bit; the patterns come from the PROM's table of ...	rebuilt
+0x2be74	memory	test_directory_of	tests the directory entries of the memory `[start, end)` through 0x10d78	rebuilt
+0x2bee0	monitor	read_and_check_pair	pops two values with 0x32cbc, calls 0x3f74 and 0x3f80, prints a diagnostic, and depending on bits of the two values calls	rebuilt
+0x2c104	monitor	scan_and_report	builds a text in a 768-byte stack buffer: when bit 17 of `flags` is set it lists devices with 0x4cf50 and 0x54e20, then walks	rebuilt
+0x2c2d4	partition	set_node_flags	for each of the two bits of `mask`, sets a doubleword to 1 in the node's block at +80 or +88 and calls 0x5ac1c with the bit's	rebuilt
+0x2c394	memory	apply_memory_disable_variables	applies the memory disable size and mask variables	strings
+0x2c790	monitor	cpu_enable_command	enables or disables a node's CPU for the next boot	strings
+0x2c8d8	unknown	unknown_2c8d8	role not established	none
+0x2c988	monitor	cpu_disable_command	disables a CPU, noting a reset is needed and refusing the local node	strings
+0x2cb8c	unknown	unknown_2cb8c	role not established	none
+0x2cbe8	unknown	unknown_2cbe8	role not established	none
+0x2cc84	unknown	unknown_2cc84	role not established	none
+0x2cce0	unknown	unknown_2cce0	role not established	none
+0x2ce60	unknown	unknown_2ce60	role not established	none
+0x2ced0	unknown	unknown_2ced0	role not established	none
+0x2d02c	diag	print_abist_results	prints array built-in self test results	strings
+0x2d0dc	unknown	unknown_2d0dc	role not established	none
+0x2d168	diag	print_lbist_results	prints logic built-in self test results	strings
+0x2d218	diag	wait_link_reset_for_bist	waits for the LLP link to leave reset before a self test	strings
+0x2d2e8	diag	run_hub_abist	runs the Hub array self test	strings
+0x2d490	unknown	unknown_2d490	role not established	none
+0x2d51c	diag	run_hub_lbist	runs the Hub logic self test	strings
+0x2d750	monitor	bist_command	self test command taking exactly one of logic or array	strings
+0x2dab8	diag	unknown_2dab8	role not established	calls
+0x2dacc	diag	unknown_2dacc	role not established	calls
+0x2dae8	diag	router_send_data_error_test	router data error detection test	strings
+0x2de9c	diag	unknown_2de9c	role not established	calls
+0x2dee0	unknown	unknown_2dee0	role not established	none
+0x2df18	router	link_is_up	bit 29 of the Hub's network-interface status, the local link's up bit	rebuilt
+0x2df2c	diag	hub_send_data_error_test	Hub data error injection and detection test	strings
+0x2e36c	monitor	mode_switch_command	command that requires diagnostic mode before switching	strings
+0x2e620	monitor	unknown_2e620	role not established	calls
+0x2e664	unknown	unknown_2e664	role not established	none
+0x2e6a8	unknown	unknown_2e6a8	role not established	none
+0x2e6ec	unknown	unknown_2e6ec	role not established	none
+0x2e760	unknown	unknown_2e760	role not established	none
+0x2e7a4	unknown	unknown_2e7a4	role not established	none
+0x2e864	unknown	unknown_2e864	role not established	none
+0x2e924	cache	print_primary_cache_line	prints a primary cache line's tag state and words	strings
+0x2ea68	unknown	unknown_2ea68	role not established	none
+0x2eaac	cache	print_secondary_cache_tag	prints a secondary cache tag, state and LRU bits	strings
+0x2ebd0	cache	unknown_2ebd0	role not established	calls
+0x2ec14	unknown	unknown_2ec14	role not established	none
+0x2ec84	unknown	unknown_2ec84	role not established	none
+0x2ed08	unknown	unknown_2ed08	role not established	none
+0x2ed5c	cache	dump_icache_command	command for dumping the instruction cache; not implemented	strings
+0x2ee64	cache	unknown_2ee64	role not established	calls
+0x2ef14	cache	unknown_2ef14	role not established	calls
+0x2ef98	cache	unknown_2ef98	role not established	calls
+0x2efec	cpu	print_tlb_entry	prints a TLB entry as hi, lo0, lo1, ASID and frame	strings
+0x2f0e8	cpu	flush_tlb_command	TLB flush command; range-checks the slot, index flush not implemented	strings
+0x2f204	monitor	read_pair_entry	compares `code` with the word the pointer at +8 of `dev` holds, prints a message for an unexpected one, and otherwise reads two	rebuilt
+0x2f358	monitor	reset_system_command	prints that the system is resetting and resets it	strings
+0x2f380	unknown	unknown_2f380	role not established	none
+0x2f3f4	unknown	unknown_2f3f4	role not established	none
+0x2f6a4	unknown	unknown_2f6a4	role not established	none
+0x2f77c	unknown	unknown_2f77c	role not established	none
+0x2f94c	unknown	unknown_2f94c	role not established	none
+0x2f9a0	unknown	unknown_2f9a0	role not established	none
+0x2fa10	unknown	unknown_2fa10	role not established	none
+0x2fa78	unknown	unknown_2fa78	role not established	none
+0x2fac0	unknown	unknown_2fac0	role not established	none
+0x2fb00	unknown	unknown_2fb00	role not established	none
+0x2fb58	unknown	unknown_2fb58	role not established	none
+0x2fb8c	unknown	unknown_2fb8c	role not established	none
+0x2fc78	unknown	unknown_2fc78	role not established	none
+0x2fcc8	monitor	print_register_value	prints a register's name and value	strings
+0x2fd60	monitor	unknown_2fd60	role not established	calls
+0x2fda8	monitor	unknown_2fda8	role not established	calls
+0x2fdd8	monitor	unknown_2fdd8	role not established	calls
+0x30018	monitor	jump_command	jumps to an address and prints what it returns	strings
+0x301c0	monitor	unknown_301c0	role not established	calls
+0x301fc	monitor	store_command	stores a value and reports when the readback differs	strings
+0x3025c	monitor	unknown_3025c	role not established	calls
+0x302b0	monitor	dump_memory_line	prints one line of a memory dump	strings
+0x3043c	monitor	load_sized	returns the value read from `p` for `size` 1 (byte), 2 (halfword), 4 (word) and 8 (doubleword), zero-extended; any other size	rebuilt
+0x30498	monitor	check_type_a8	when the top byte of `v` is 0xa8 and the word the pointer at +8 of `dev` holds is zero, reads 0x3f80's doubleword, pops with	rebuilt
+0x306c4	monitor	unknown_306c4	role not established	calls
+0x306e0	monitor	describe_low_address	says which low address space an address falls in (PCI/GIO, flash)	strings
+0x30a88	monitor	unknown_30a88	role not established	calls
+0x30ab8	monitor	describe_slot	prints a text for slot `n` through 0x581b4: from the table at +18904 (or 18952 when the flag at the gp word is clear), with the	rebuilt
+0x30bf0	monitor	describe_mspec_address	says an address is in MSPEC space	strings
+0x30c10	monitor	describe_io_address	says an address is in I/O space and which widget window	strings
+0x30f04	monitor	describe_hspec_address	says an address is in HSPEC space	strings
+0x31084	monitor	describe_cached_address	says an address is in cached memory space of a module	strings
+0x31164	monitor	describe_baseio_address	says an address is in the base I/O PROM space	strings
+0x31458	monitor	print_fp_register	prints a floating-point register; rejects an out-of-range number	strings
+0x315a0	monitor	unknown_315a0	role not established	calls
+0x31b9c	monitor	print_gp_register	prints a general register by number and name; rejects an illegal number	strings
+0x323c4	monitor	unknown_323c4	role not established	calls
+0x32418	monitor	unknown_32418	role not established	calls
+0x3242c	monitor	unknown_3242c	role not established	calls
+0x324c0	monitor	push_word	pushes a word on the argument stack, reporting overflow	strings
+0x32560	monitor	pop_bytes_to_buffer	pops a count from 0x32cbc, then for each eight bytes pops one value, stores it through 0x549dc into `buf` and ends the buffer	rebuilt
+0x325e8	monitor	unknown_325e8	role not established	calls
+0x32668	monitor	unknown_32668	role not established	calls
+0x326ac	monitor	unknown_326ac	role not established	calls
+0x326d0	util	put_output_byte	stores a byte at the PROM's output cursor	rebuilt
+0x326e8	util	next_byte	the next byte of a stream of big-endian doublewords: gives the top byte of the word held at gp-32352 plus 28696 and shifts it up ...	rebuilt
+0x32728	util	put_byte_advance	stores a byte through a cursor pointer and advances it	rebuilt
+0x32740	console	console_write	Calls the character output entry (offset 32) of the console descriptor the FP register file holds, with the caller's argument	rebuilt
+0x32770	unknown	unknown_32770	role not established	none
+0x327f8	uart	uart_putc	Sends one character to the console UART, waiting up to 10000 counter units for the transmit register	rebuilt
+0x328ac	unknown	unknown_328ac	role not established	none
+0x3294c	unknown	unknown_3294c	role not established	none
+0x3296c	unknown	check_status_byte	the status byte's bit 0 when bits 3:1 are clear; else prints the line for the bit set	rebuilt
+0x329e4	unknown	unknown_329e4	role not established	none
+0x32a4c	unknown	unknown_32a4c	role not established	none
+0x32b04	unknown	unknown_32b04	role not established	none
+0x32b68	unknown	unknown_32b68	role not established	none
+0x32bdc	unknown	unknown_32bdc	role not established	none
+0x32bfc	unknown	unknown_32bfc	role not established	none
+0x32c1c	unknown	unknown_32c1c	role not established	none
+0x32c3c	unknown	unknown_32c3c	role not established	none
+0x32c5c	unknown	unknown_32c5c	role not established	none
+0x32c7c	unknown	unknown_32c7c	role not established	none
+0x32c9c	unknown	unknown_32c9c	role not established	none
+0x32cbc	monitor	pop_word	pops one doubleword from the stack of 8-byte slots at +1072 of `dev` (the count is the word at +1200); prints a message and	rebuilt
+0x32d00	monitor	unknown_32d00	role not established	calls
+0x32d30	console	page_output	pauses output with a --More-- prompt	strings
+0x32ea4	unknown	unknown_32ea4	role not established	none
+0x32f2c	unknown	unknown_32f2c	role not established	none
+0x33070	unknown	unknown_33070	role not established	none
+0x33078	unknown	unknown_33078	role not established	none
+0x3310c	unknown	unknown_3310c	role not established	none
+0x3313c	unknown	unknown_3313c	role not established	none
+0x33198	unknown	unknown_33198	role not established	none
+0x33240	monitor	parse_vector_register	parses a vector register name; rejects illegal ones	strings
+0x333a4	monitor	lookup_register_name	looks a register up by name, listing candidates when ambiguous	strings
+0x334f0	monitor	unknown_334f0	role not established	calls
+0x335d4	monitor	unknown_335d4	role not established	calls
+0x33600	unknown	unknown_33600	role not established	none
+0x3402c	monitor	time_command	times a command and prints the elapsed microseconds or milliseconds	strings
+0x34440	monitor	read_string_argument	reads a string argument; rejects one that is too long	strings
+0x34520	monitor	parse_command_line	the command line parser; reports syntax errors	strings
+0x36d98	monitor	unknown_36d98	role not established	calls
+0x36db4	monitor	print_diagnostic_code	prints a diagnostic code number	strings
+0x36e8c	monitor	unknown_36e8c	role not established	calls
+0x36fa4	monitor	find_debug_table	looks up the kernel debug function table by symbol	strings
+0x36ffc	monitor	use_alternate_register_set	switches to the alternate register set and says so	strings
+0x370cc	unknown	unknown_370cc	role not established	none
+0x371ac	xtalk	bridge_intr_quiesce	Disables and clears a bridge's interrupt state: PIC parts (id word, manufacturer 36) with 64-bit writes, Bridge parts with the ...	rebuilt
+0x3722c	xtalk	widget_part_is_plain	1 when the widget's part number (bits 27:12 of its ID word) is 0 or 0xd000, else 0	rebuilt
+0x3726c	libc	strncmp_words	strncmp that loads whole words; returns -1, 0 or 1	rebuilt
+0x37314	xtalk	bridge_id_check	Checks a bridge's id word (low bit set, a known part number); returns the part or -1	rebuilt
+0x373cc	ioc3	find_ioc3	Walks the eight PCI slots behind a bridge for an IOC3; on a hit hands the slot to the console setup, otherwise warns that no IOC3 ...	rebuilt
+0x37594	diag	io_config_space_diag	Probes the PCI slots behind a bridge, compares each known device's command/status and BAR0 with their reset values (unless ...	rebuilt
+0x37910	unknown	unknown_37910	role not established	none
+0x37944	unknown	unknown_37944	role not established	none
+0x37a94	xtalk	probe_bridge_console	Reads a bridge's board name, parses its kind and, for the kinds that carry an I/O console, runs the config-space diagnostic and ...	rebuilt
+0x37c68	xtalk	find_io_console	Looks for an I/O console behind a node's widget 0 and fills `out`: the Crosstalk bridges go to `probe_bridge_console`, the ...	rebuilt
+0x37df0	util	call_hook	Calls the hook function whose pointer lives in the first doubleword the hook-table accessor returns, if it is set	rebuilt
+0x37e30	console	call_with_display	calls a routine with the display set up; undocumented in the rebuild	rebuilt
+0x37e54	monitor	add_command	adds a command to the command table, refusing when full	strings
+0x37ef0	unknown	unknown_37ef0	role not established	none
+0x37f90	monitor	unknown_37f90	role not established	calls
+0x37fb0	monitor	unknown_37fb0	role not established	calls
+0x37fe0	error_report	count_errors	the number of error flags set in the node's four Hub error registers, or in the same words of `rec` when non-null	rebuilt
+0x3810c	unknown	unknown_3810c	role not established	none
+0x3812c	unknown	unknown_3812c	role not established	none
+0x38148	unknown	unknown_38148	role not established	none
+0x381b8	unknown	unknown_381b8	role not established	none
+0x381f0	error_report	print_node_fault_header	prints the field-replaceable-unit line naming a node	strings
+0x385b4	error_report	unknown_385b4	role not established	calls
+0x3866c	unknown	unknown_3866c	role not established	none
+0x38ee8	unknown	unknown_38ee8	role not established	none
+0x38f24	l1	display_char	Formats "dsc POS CHAR" into the L1 display buffer at `p + 440` and sends it; returns the first negative status or 0	rebuilt
+0x38f98	l1	display_hex_digit	Displays one hex digit; the case of a-f follows `upper` being zero (A-F) or not (a-f)	rebuilt
+0x38fe0	boot	disable_cpu_permanently	disables a CPU for good after a failed check and does not return	strings
+0x39048	unknown	unknown_39048	role not established	none
+0x39070	unknown	call_link_check_entry	calls the routine at word 1 of the call table, returning what it returns	rebuilt
+0x39098	unknown	unknown_39098	role not established	none
+0x39124	unknown	unknown_39124	role not established	none
+0x393cc	partition	swap_fields	when bits 33:32 of the node's register at +24 of the PROM's base (gp-30808) are not zero, swaps the three pairs of adjacent 3-bit ...	rebuilt
+0x394bc	partition	get_xbox_nasid_variable	reads the XboxNasid variable	strings
+0x39508	environment	clear_node_variable	0x55030 on the node with the variable named at gp-31200 plus 27888 (the same name 0x2a614 reads)	rebuilt
+0x3952c	klconfig	board_unit	-1 for a null record or when 0x50320 finds no board for it (kind 2)	rebuilt
+0x3958c	i2c	i2c_write	one PCF8584 write on `nasid`'s controller: the slave address, then `len` bytes, each acknowledged within `timeout`; the bytes ...	rebuilt
+0x3978c	uart	read_junk_uart_byte	reads one byte from the junk-bus UART, waiting for it	rebuilt
+0x39954	unknown	unknown_39954	role not established	none
+0x39bac	unknown	unknown_39bac	role not established	none
+0x39c14	unknown	unknown_39c14	role not established	none
+0x39c8c	unknown	unknown_39c8c	role not established	none
+0x39f0c	memory	directory_bump	bump allocator in the node's directory memory	rebuilt
+0x39f6c	nic	read_identity_with_table	reads the board identity through the access table	rebuilt
+0x39f94	unknown	unknown_39f94	role not established	none
+0x39f9c	unknown	unknown_39f9c	role not established	none
+0x39fdc	unknown	unknown_39fdc	role not established	none
+0x39ff0	klconfig	unknown_39ff0	role not established	calls
+0x3a1e8	klconfig	unknown_3a1e8	role not established	calls
+0x3a20c	klconfig	unknown_3a20c	role not established	calls
+0x3a21c	klconfig	unknown_3a21c	role not established	calls
+0x3a238	klconfig	unknown_3a238	role not established	calls
+0x3a2d0	klconfig	find_board	looks up the node's board of kind 65 in the list its range's table names (0x45884), then that board's own record (0x474a8, kind 4)	rebuilt
+0x3a3a4	klconfig	check_backplane_frequency	walks the module's eight board slots and prints the warnings about boards whose frequency does not match the backplane's (360 ...	rebuilt
+0x3a5ac	klconfig	set_unit_halfwords	stores `v` as a halfword at +32 and, for each of the record's `rd8(rec + 23)` words (from +36), at +34 of the address in the ...	rebuilt
+0x3a60c	klconfig	set_halfword_fields	stores `v` as a halfword at +32 and puts it in bits 63:32 of each of the three doublewords at +16, +8 and +0, keeping their low ...	rebuilt
+0x3a64c	i2c	eeprom_write	writes bytes to the node's I2C device at slave 0x50 (plus address bits 8 to 10) one at a time under lock 15; a negative `len` ...	rebuilt
+0x3a7dc	klconfig	board_description	writes a text line describing a board (node, IO, baseio, router, midplane, graphics or unknown, by the high nibble of its byte ...	rebuilt
+0x3a980	nic	read_board_identity	reads a board's identity record through the access table	spec
+0x3a9d8	klconfig	unknown_3a9d8	role not established	calls
+0x3aaf0	libc	strcat_bytes	strcat: appends `src` to `dst` and returns `dst`	rebuilt
+0x3ab30	unknown	unknown_3ab30	role not established	none
+0x3ab78	l1	l1_error_text	text for a system controller send or checksum error	strings
+0x3ac20	unknown	unknown_3ac20	role not established	none
+0x3ac48	unknown	unknown_3ac48	role not established	none
+0x3ac70	unknown	unknown_3ac70	role not established	none
+0x3acd8	unknown	unknown_3acd8	role not established	none
+0x3ae4c	unknown	unknown_3ae4c	role not established	none
+0x3af84	unknown	unknown_3af84	role not established	none
+0x3b094	unknown	unknown_3b094	role not established	none
+0x3b564	router	connect_router_port_to_hub	connects a router port to its hub, reporting a missing router	strings
+0x3b6d0	router	connect_hub_port	connects a hub's port, reporting a missing node config or board	strings
+0x3b844	router	walk_links	walks the table's entries	rebuilt
+0x3ba14	router	unknown_3ba14	role not established	calls
+0x3bb24	klconfig	set_unit_number	stores at +14 the number the variable named by the PROM's text at +392 (+376 when the word at gp-30880 is set) holds for the node ...	rebuilt
+0x3bb8c	klconfig	set_units	stores `v` at +24, then for each of the record's `rd8(rec + 23)` words (from +36) forms an address in the node's range ...	rebuilt
+0x3bc04	l1	display_hex_byte	Shows `v` as two hex digits at display columns 2n-1 and 2n	rebuilt
+0x3bc70	unknown	unknown_3bc70	role not established	none
+0x3bd20	klconfig	build_router_component	adds a router component to the config, reporting allocation failure	strings
+0x3be60	router	set_meta_router_module	finds the module number of a meta router	strings
+0x3c074	unknown	unknown_3c074	role not established	none
+0x3c174	unknown	unknown_3c174	role not established	none
+0x3c248	router	unknown_3c248	role not established	calls
+0x3c2c8	klconfig	add_meta_router_board	adds a meta router board, warning when it cannot	strings
+0x3c430	router	unknown_3c430	role not established	calls
+0x3c5a8	router	unknown_3c5a8	role not established	calls
+0x3c5cc	router	unknown_3c5cc	role not established	calls
+0x3c674	libc	copy_substring	Copies `len` bytes of `src` starting at index `start` into `dst` one at a time with a 200-unit pause after each; refuses ranges ...	rebuilt
+0x3c720	util	byte_at	`p[idx]`, or 0 when `p` is null; `idx` is taken as 32 bits	rebuilt
+0x3c740	klconfig	unknown_3c740	role not established	calls
+0x3c8a8	unknown	unknown_3c8a8	role not established	none
+0x3c8c8	router	check_router_connected	reports a router that is not connected	strings
+0x3c9b4	router	fence_router_ports	locks a router and fences its ports	strings
+0x3cb68	router	unknown_3cb68	role not established	calls
+0x3cbac	router	check_meta_ports	reports which module and slot a meta port connects to	strings
+0x3cd10	router	unknown_3cd10	role not established	calls
+0x3cd44	router	unknown_3cd44	role not established	calls
+0x3cdb4	router	mark_mismatch	sets bit 1 of byte +51 of the entry when byte +40 of the entry that its halfword +48 names differs from its own	rebuilt
+0x3cdec	router	unknown_3cdec	role not established	calls
+0x3cf7c	router	print_router_nic_line	prints a router NIC with its module and slot	strings
+0x3d04c	unknown	unknown_3d04c	role not established	none
+0x3d0b4	unknown	unknown_3d0b4	role not established	none
+0x3d0f0	unknown	unknown_3d0f0	role not established	none
+0x3d124	klconfig	clear_slot	clears the word at +284 of the 64-byte slot `i & 7`	rebuilt
+0x3d138	l1	read_device_bytes	reads bytes of the device at `addr` through 0x5435c, one request each under the lock 15, into `out`: `count` of them when it is ...	rebuilt
+0x3d2a8	l1	check_id	reads one byte at 1792 (0x3d138): 0 for 0x37, -124 for another value, and a negative answer as it is	rebuilt
+0x3d2ec	unknown	unknown_3d2ec	role not established	none
+0x3d334	unknown	unknown_3d334	role not established	none
+0x3d37c	unknown	unknown_3d37c	role not established	none
+0x3d38c	unknown	unknown_3d38c	role not established	none
+0x3d3c4	unknown	unknown_3d3c4	role not established	none
+0x3d434	unknown	unknown_3d434	role not established	none
+0x3d4b4	unknown	unknown_3d4b4	role not established	none
+0x3d504	klconfig	build_graphics_component	adds a graphics component to the config	strings
+0x3d628	klconfig	build_xthd_component	adds an XTHD component to the config	strings
+0x3d728	klconfig	read_gsn_nic	reads a GSN board's NIC, warning on a bad status	strings
+0x3d880	klconfig	build_gsn_component	adds a GSN component to the config	strings
+0x3da00	klconfig	unknown_3da00	role not established	calls
+0x3da24	klconfig	unknown_3da24	role not established	calls
+0x3da74	libc	find_keyed_field	Finds `key:value` in a `;`-separated list; copies up to 31 value bytes into `out` and returns the start of the next entry, or 0 ...	rebuilt
+0x3db94	unknown	unknown_3db94	role not established	none
+0x3dd44	unknown	unknown_3dd44	role not established	none
+0x3dd68	nic	onewire_crc16_step	One step of the 1-wire CRC-16 over `byte`, updating the halfword at `crc`; the halfword is stored three times as the PROM's step ...	rebuilt
+0x3ddf0	nic	onewire_read_byte	Reads eight bits from a 1-wire port, least significant first; a negative bit read aborts	rebuilt
+0x3de5c	nic	onewire_write_byte	Writes the eight bits of `byte` to a 1-wire port, least significant first; stops at a negative status	rebuilt
+0x3ded8	nic	onewire_read_rom	Reads a 1-wire ROM code through the port record and checks its CRC-8; stores the six serial bytes (reversed), the family code and ...	rebuilt
+0x3e054	nic	reader_init	Fills a reader record: two counters cleared, then pointer and length; calls its start hook	rebuilt
+0x3e07c	nic	read_serial	reads the 1-wire chip's 6-byte serial into `out`: probe, chip identifiers of a known family, command 0xf0, 14 bytes, checks ...	rebuilt
+0x3e34c	nic	scramble_serial	writes 8 bytes at `out` from `serial + 0x003b1af409d513c2`, the bytes of that big-endian value taken in the order 4, 3, 5, 2, 6, ...	rebuilt
+0x3e3d8	nic	read_node_identity	reads the node's identity chip into a record	rebuilt
+0x3e4c0	hub	window_offset	the address in a node's window of the 1 MB-aligned part of `addr`: its low 20 bits OR 0x1a00000	rebuilt
+0x3e4d8	ioc3	check_letters	checks the 126 doublewords 0x3e87c wrote at `base + index * 2048 + 1024` (four consecutive letters, low half 0xc0c0c0c0 under ...	rebuilt
+0x3e6c8	hub	setup_request_block	sets up a node's Hub request block at `rec` from 0x3e4c0 of `addr` and the Hub register at +0x20 of the node's I/O window, plus ...	rebuilt
+0x3e758	ioc3	reset_command_words	clears seven words of a controller's register block and sets the command words at +184 and +212 to the same start value, in the ...	rebuilt
+0x3e78c	ioc3	pulse_command_words	writes 0x80000000 to both command words, waits 2 microseconds and writes 1	rebuilt
+0x3e7cc	uart	program_ioc3_uart	programs the IOC3 UART divisor and line registers	spec
+0x3e824	unknown	unknown_3e824	role not established	none
+0x3e87c	ioc3	fill_letters	fills 126 doublewords at `base + (index << 11)` with four consecutive letters in the high half and 0x40404040 in the low, the ...	rebuilt
+0x3e8f4	memory	clear_blocks	zeroes `count * 1024` bytes at `base`; nothing when the count of doublewords is not positive	rebuilt
+0x3e918	xtalk	bridge_device_window	the address of the window through which bridge `bridge` (nasid in bits 39:32, widget in bits 31:24 of its address) shows device ...	rebuilt
+0x3e9ac	ioc3	ioc3_check_and_enable	checks that device `slot` of `bridge` is an IOC3 and, unless `quiet`, programs its BAR0 and the bridge's device register when ...	rebuilt
+0x3ec74	unknown	unknown_3ec74	role not established	none
+0x3ecb8	unknown	unknown_3ecb8	role not established	none
+0x3ecfc	unknown	unknown_3ecfc	role not established	none
+0x3ed94	klconfig	new_board_entry	a new entry of type `ty` in board record `rec` (0x41d20; none prints a line and gives 0): kind 49, slot, node, the ID byte of the ...	rebuilt
+0x3eebc	xtalk	pci_assign_device	gives device `slot`/`func` of `bridge` its memory window and turns on its memory and bus-master bits, with the per-device set-up ...	rebuilt
+0x3f1a8	klconfig	new_board_entry_pair	a pair of new entries (types 6 and 18) for board record `rec`, with the fields 0x3ed94 sets and a line, and bit 4 of `rec`[9], ...	rebuilt
+0x3f410	ioc3	ioc3_nic_is_serial_card	whether the NIC behind IOC3 window `win` names the dual-serial PCI card (part prefix 030-1657- or 030-1664-)	rebuilt
+0x3f4e4	klconfig	file_identity	with the machine word set, reads the identity chip of widget `x`'s block `sel` and files its serial through 0x3e34c into the ...	rebuilt
+0x3f6b8	xtalk	pci_probe_slot	for device `slot` of `bridge` whose BAR0 is still zero, builds its window address, assigns it (`pci_assign_device`) and, for an ...	rebuilt
+0x3f7cc	hub	drain_hub_requests	waits for the Hub's pending-request flags of `nasid` to clear: reads the doubleword at +936 of the node's block, and for each of ...	rebuilt
+0x3f900	diag	serial_dma_diag	the IOC3 serial DMA diagnostic (spec-ip27prom-w): letter patterns through both ports in loopback, polled for 50,000 tries of 100 ...	rebuilt
+0x3ff10	ioc3	is_console_device	whether the IOC3 at `cfg` (widget `handle`) is the console device	rebuilt
+0x40264	hub	read_block_flag	bit 7 of byte 2 of the word at +12 of the register block `(a0's node, widget a2, block a1)`	rebuilt
+0x402e8	hub	read_block_word	the word at +8 of the register block `(a0's node, widget a3, block a1, and a2 shifted left 39)`	rebuilt
+0x40368	xtalk	probe_device_id	reads the PCI ID of function `func` of device `slot` on `bridge` (widget `widget`) into `*out`, trapping a bus error, then checks ...	rebuilt
+0x40510	memory	node_alloc_checked	asks the node's allocator (0x39f0c) for `len` bytes when the allocator word plus `len` is below the end of the node's memory	rebuilt
+0x40594	klconfig	bridge_component	builds the Bridge component record of the widget at `bridge` (its ID word gives the part and revision); gives the record, or 0 ...	rebuilt
+0x406bc	xtalk	probe_bridge_devices	probes the eight PCI slots under a Bridge, files each device's ID and resource word in `table` and makes its component record by ...	rebuilt
+0x40e84	klconfig	describe_widget	describes the widget at `bridge`: parses the board text's Laser part number into `node`, builds its Bridge record (0x40594) and ...	rebuilt
+0x41094	klconfig	unknown_41094	role not established	calls
+0x411c0	klconfig	unknown_411c0	role not established	calls
+0x412e8	klconfig	unknown_412e8	role not established	calls
+0x41410	klconfig	new_board_record_for_widget	makes a board record for a widget's node	rebuilt
+0x41538	nic	nic_part_kind	classifies the part-number string `s`, token by token	rebuilt
+0x41990	klconfig	unknown_41990	role not established	calls
+0x419cc	klconfig	unknown_419cc	role not established	calls
+0x41b68	klconfig	unknown_41b68	role not established	calls
+0x41b8c	memory	heap_alloc	takes `size` bytes (rounded up to 8, and 16 for a header) from heap `kind` (0 to 3) of the node `nasid` (-1: the running one)	rebuilt
+0x41d20	klconfig	add_board_entry	adds a 192-byte entry for the node to the board record `rec`: heap 1 gives the room, the room's offset goes in the record's table ...	rebuilt
+0x41df4	klconfig	unknown_41df4	role not established	calls
+0x41e5c	klconfig	unknown_41e5c	role not established	calls
+0x41efc	klconfig	make_board_entry	makes the entry of a board at `base` in slot `slot` for the node in the record `rec` (the halfword at +32): `kind` goes in byte ...	rebuilt
+0x42024	klconfig	unknown_42024	role not established	calls
+0x4211c	klconfig	unknown_4211c	role not established	calls
+0x423d8	klconfig	unknown_423d8	role not established	calls
+0x42588	klconfig	unknown_42588	role not established	calls
+0x425a0	klconfig	unknown_425a0	role not established	calls
+0x42744	klconfig	unknown_42744	role not established	calls
+0x42758	klconfig	unknown_42758	role not established	calls
+0x42810	klconfig	unknown_42810	role not established	calls
+0x4291c	klconfig	unknown_4291c	role not established	calls
+0x42b64	klconfig	unknown_42b64	role not established	calls
+0x42d2c	klconfig	unknown_42d2c	role not established	calls
+0x43078	klconfig	unknown_43078	role not established	calls
+0x43274	klconfig	bridge_widget	builds the record of the Bridge-family widget at `bridge` by the board kind its NIC text names, describes it (0x40e84) and probes ...	rebuilt
+0x434d8	unknown	unknown_434d8	role not established	none
+0x43530	unknown	unknown_43530	role not established	none
+0x435bc	unknown	unknown_435bc	role not established	none
+0x43758	unknown	unknown_43758	role not established	none
+0x437e0	klconfig	unknown_437e0	role not established	calls
+0x437f8	klconfig	unknown_437f8	role not established	calls
+0x43878	unknown	unknown_43878	role not established	none
+0x43e00	klconfig	unknown_43e00	role not established	calls
+0x43e80	unknown	unknown_43e80	role not established	none
+0x43fbc	unknown	unknown_43fbc	role not established	none
+0x4421c	xtalk	bridge_reset	Bridge reset: widget number into widget control, a pulse of the reset bits, the per-board direct-map and arbitration set-up	rebuilt
+0x443d0	diag	report_bridge_sanity_failure	prints the bridge sanity failure with the value it saw	spec
+0x444b0	diag	bridge_sanity	the Bridge sanity diagnostic	rebuilt
+0x44bbc	unknown	unknown_44bbc	role not established	none
+0x44c94	hub	interface_nibble	the low nibble of the node's interface register at `0x9200000001c00020`	rebuilt
+0x44cb8	hub	ii_open_inbound_widgets	let every widget in (inbound widget access = 0xff01)	rebuilt
+0x44cdc	hub	ii_link_set_bit8	set link control bit 8, written twice with a delay after each	rebuilt
+0x44d38	hub	ii_wcr_set_field	widget control bits 15:13 = `v`, then wait	rebuilt
+0x44d8c	hub	unknown_44d8c	role not established	calls
+0x44dcc	hub	unknown_44dcc	role not established	calls
+0x450f4	klconfig	slot_table_byte	byte from the per-slot table for a slot code, 0xff when the slot is out of range	rebuilt
+0x45184	klconfig	local_slot_table_byte	the slot table byte for the slot code of `node`	rebuilt
+0x451ac	unknown	unknown_451ac	role not established	none
+0x451ec	hub	ii_widget_setup	set a node's II up for the widget id found in its first widget slot	rebuilt
+0x45334	hub	read_widget_id_flag1	reads a widget's ID with the third argument set to 1	rebuilt
+0x45350	hub	wait_link_then_setup_widget	waits for the local link, then sets up the node's widget	spec
+0x45390	hub	ii_link_set_bit10	set link control bit 10, then wait	rebuilt
+0x453d0	hub	ii_wcr_set_nibble	widget control low nibble = `v`, bit 4 cleared, then wait	rebuilt
+0x45424	hub	local_slot_table_byte_wrapper	the slot table byte of `node`, through a wrapper the PROM keeps separate	rebuilt
+0x45440	hub	ii_wcr_set_bit17	widget control bit 17 = `v`, then wait	rebuilt
+0x45494	hub	ii_link_is_up	whether link control reports the link up; warns and returns 0 if not	rebuilt
+0x454fc	hub	ii_open_access	open the protection and widget access masks wide	rebuilt
+0x4553c	hub	ii_reset_registers	put a node's II registers back to their cleared state	rebuilt
+0x456c4	klconfig	cpu_clock_fields	fills the CPU's clock and cache fields of component record `rec` from the mode word in the node's boot-flash header	rebuilt
+0x45884	klconfig	find_in_list	The entry of a board record list whose byte 5 is `kind`: the first node of the list is `head` (0: none); the next node's offset ...	rebuilt
+0x458ec	klconfig	append_to_list	appends the record `rec` (its low 32 bits) to the list in the node's table (the word at +20 of the node's root, a chain of words ...	rebuilt
+0x459ec	klconfig	board_is_ip31	whether the node's board is the IP31 kind: reads its identity text (`name`, or the Hub's NIC register when 0) and looks for "IP31"	rebuilt
+0x45ad8	klconfig	memory_component	builds the memory-bank component record of a node (eight bank sizes decoded from the memory configuration register); errors print ...	rebuilt
+0x45d04	klconfig	hub_component	builds the hub component record of a node: its board text, the allocation for it and the two blocks its record points at	rebuilt
+0x45f18	klconfig	cpu_component	builds the CPU component record of one of a node's two processors (`b` selects the second); `fill` also decodes the CPU's clock ...	rebuilt
+0x461fc	klconfig	local_slot_byte	byte from the per-slot table for a local slot value	rebuilt
+0x4629c	klconfig	new_board_record	a 192-byte board record for the node from heap 0, set to its defaults	rebuilt
+0x46360	memory	heap_size	the size of heap `kind`: 2112 (0), 25344 (1) or 17160 (2); anything else prints the kind and gives -1	rebuilt
+0x463d0	klconfig	start_node_table	starts the node's table: the magic at the root, the table's offset (80) and the offset of the heap 3 descriptor (24), and that ...	rebuilt
+0x46494	memory	init_node_heaps	sets up the node's heaps (-1: the running node): prints the node's table and clears it (0x4667c), starts the table (0x463d0), ...	rebuilt
+0x4667c	libc	bzero	zero `len` bytes at `p`	rebuilt
+0x4669c	unknown	unknown_4669c	role not established	none
+0x46728	unknown	unknown_46728	role not established	none
+0x46790	memory	memory_disable_list	settles the memory-disable variables for the node	rebuilt
+0x46a90	memory	swap_size_fields	swaps the 3-bit fields of each 6-bit group of the low 24 bits unless bits 33:32 are 0	rebuilt
+0x46b04	unknown	unknown_46b04	role not established	none
+0x46b84	router	route_lookup_cached	the routing lookup (0x1dad4), with the answers for `from` zero and `flag` zero kept in a table of 1024 doublewords (all ones ...	rebuilt
+0x46d68	unknown	unknown_46d68	role not established	none
+0x46dc0	l1	read_text_byte	reads one byte of device text from a controller record	rebuilt
+0x46e08	unknown	unknown_46e08	role not established	none
+0x46f2c	unknown	unknown_46f2c	role not established	none
+0x46f64	xtalk	probe_widget0	reads the part number of widget 0's identification register under the fault catcher (a fault prints a line, resets the node's ...	rebuilt
+0x470a0	router	probe_neighbour	0 when the widget 0 probe fails	rebuilt
+0x47174	router	discover_neighbours	waits up to a second for the local link, runs the discovery (0x23740) on the block at 0x1b00000 of the node's RAM and prints what ...	rebuilt
+0x47308	libc	compare_words	compares `len` bytes of 64-bit words of two arrays as unsigned numbers: 0 when equal (or under one word), -1 when the first ...	rebuilt
+0x47364	libc	memset	fill `len` bytes at `p` with the byte `c`: bytes up to an 8-byte boundary, then 32 bytes (four doublewords, highest first) at a ...	rebuilt
+0x474a8	klconfig	next_board_entry	the next entry of type `kind` (the byte at its +0) after the entry at `from` in the board record `rec`, whose entry table is at ...	rebuilt
+0x475d0	memory	node_memory_shape	the node's memory size from the registers in its page (+408 and +396): `*size` gets the word at +396 rounded to half of the power ...	rebuilt
+0x47668	memory	prepare_destination	tests and clears the destination `[dest, dest + len)` of the PROM's copy to RAM	rebuilt
+0x478d0	boot	local_node_setting	with the machine word at flash `0x10000090` non-zero, 0x2a614 on the local node's number; otherwise -1	rebuilt
+0x4791c	libc	str_compare_unbounded	`str_compare(a, b, 0x7fffffff)`	rebuilt
+0x4793c	unknown	unknown_4793c	role not established	none
+0x479f8	unknown	unknown_479f8	role not established	none
+0x47c9c	baseio	load_baseio_prom	loads the BASEIO PROM: transfers its segment from the board's PROM, uncompresses it (0x2a718) and enters it (0x2a674)	rebuilt
+0x482f0	klconfig	note_hub_boards	if bit 35 of the register at 0x9200_0000_0140_0150 is set, records the board of kind 17 of the local node and of each hub with ...	rebuilt
+0x484c0	partition	choose_xbox_nasid	with the word at 0x9000_0000_1000_0090 set, finds among the hubs of the first entry's group the one that passes 0x50fc0 (after ...	rebuilt
+0x48634	partition	announce_master	the memory-disable settings and master announcement: DisableMemSz, DisableMemMask, and "No other nodes present; becoming %s ...	rebuilt
+0x4899c	hub	report_hub_status_change	"Entering ust_change" and "Error in ust_change": the Hub's USTAT change	rebuilt
+0x48b08	boot	check_frequencies	checks the CPU, Hub and backplane frequencies and prints the mixed-frequency, illegal-combination and "does not know the ...	rebuilt
+0x491e8	partition	set_hub_fences	for each hub of the group `key` with bit 31 of its flags set, calls 0x39ff0 on its 0x9200_0000_0180_0000 window with the local ...	rebuilt
+0x492d0	diag	test_node_cpus	tests the node's CPUs under the bus-error catcher and prints "One or both CPUs might be bad	rebuilt
+0x49634	unknown	unknown_49634	role not established	none
+0x4966c	klconfig	describe_modules	prints a progress line and each module's board descriptions (0x3a7dc)	rebuilt
+0x49a20	nic	read_meta_router_nic	reads a meta router's manufacturing NIC and prints it ("M ROUTER MFG NIC") or the vector read error	rebuilt
+0x49bc4	nic	read_module_nic	"Reading module NIC": the midplane board's NIC, serial and module ID, with the barrier-sync and missing-component warnings	rebuilt
+0x4a008	nic	read_router_nics	reads each router's manufacturing NIC and prints it ("ROUTER MFG NIC") or the vector read error	rebuilt
+0x4a308	router	link_pass	runs the link walk 0x3b844 and the router passes 0x3ba14, 0x3bb24, 0x3bb8c and 0x3c248	rebuilt
+0x4a5e0	router	add_routers	adds meta and HUBless routers ("Adding meta router NIC", "Adding HUBless rtr NIC") and warns when one cannot be added to a node	rebuilt
+0x4a82c	klconfig	mark_headless	for each hub with bit 28 of its flags clear, reads two bytes of its state with 0x55fd8 and, when both are zero, sets bit 31 of ...	rebuilt
+0x4a90c	klconfig	update_modules	runs the backplane frequency check 0x3a3a4 and the unit setters 0x3a5ac and 0x3a60c	rebuilt
+0x4aa70	boot	check_sn_name	compares a name with "SN0" and "SN00" and prints "ERROR: %S: is NOT %s" on a mismatch	rebuilt
+0x4abb8	router	meta_router_setup	sets up a meta router for an intra-partition reset (0x3c9b4 three times, 0x3cbac, 0x3cd44) and prints "meta_rtr_setup: Unable to ...	rebuilt
+0x4add4	console	set_console	the ForceConsole check and the console change: "New console on module %d", "Setting ConsolePath variable and resetting"	rebuilt
+0x4af78	unknown	unknown_4af78	role not established	none
+0x4afd0	partition	erect_fences	"Erecting partition fences": clears a hub's fence register, or sets and clears a router's port fence masks (0x3c9b4)	rebuilt
+0x4b1e8	unknown	unknown_4b1e8	role not established	none
+0x4b33c	partition	mark_entries	for each hub entry (kind 1) on a machine whose word at flash `0x10000090` is non-zero, 0x3cdb4; for each router entry (kind 2), ...	rebuilt
+0x4b438	partition	check_partitions	prints the heading, then checks the router partitions	rebuilt
+0x4b5fc	partition	assign_router_partitions	gives each router entry (kind 2) its partition id (byte +161): zero when bit 0 of its halfword +38 is set, else 0x3d04c's answer ...	rebuilt
+0x4b70c	partition	all_hubs_numbered	0 when some hub entry (kind 1, bit 16 of its flags clear) has a byte +41 below 6, else 1	rebuilt
+0x4b778	memory	settle_bank_variables	settles the bank-enable variables of a node against the Hub's memory configuration	rebuilt
+0x4bcc4	unknown	unknown_4bcc4	role not established	none
+0x4bccc	klconfig	build_node_config	builds a node's configuration: LastModule, Origin200Module, PartitionID, DisableA and DisableB, the bank swap on a headless node, ...	rebuilt
+0x4c61c	partition	set_partition_ids	on an Origin 200 (the machine word at flash 0x10000090 is non-zero) gives `DomainID`, `ClusterID` and `CellID` the value of ...	rebuilt
+0x4c81c	unknown	unknown_4c81c	role not established	none
+0x4c980	memory	drop_empty_banks	drops the banks whose size character is '0' from the list `DisableMemMask` holds	rebuilt
+0x4caec	memory	test_banks	tests the node's memory banks	rebuilt
+0x4cf50	libc	copy_cstr	Copies the C string at `src` to `dst`, one aligned word load per byte, terminator included	rebuilt
+0x4cfa8	unknown	unknown_4cfa8	role not established	none
+0x4d28c	memory	fill_directory	fills the directory entries for `[start, end)` through `fill_blocks`; `premium` picks the patterns	rebuilt
+0x4d320	router	set_port_field	writes the network interface's port register three times (the old value twice, then the old value with `x` in bits 15:8 and bit ...	rebuilt
+0x4d3bc	router	set_neighbour_ports	gives 0 or -1: the coarse protection mode	rebuilt
+0x4d61c	router	poll_link	once the counter passes `*deadline`, moves it on 250,000 us and runs the link check	rebuilt
+0x4d6a4	router	set_neighbour_ids	`Distributing NASIDs`: gives 0 or -1	rebuilt
+0x4d8a8	router	distribute_routing_tables	copies a node's routing tables to its network registers	rebuilt
+0x4dd10	router	build_routing_tables	`Calculating routes`: builds the routing tables of the node's table, gives 0 or -1	rebuilt
+0x4def0	partition	calculate_nasids	calculates each node's NASID, with an out-of-line tail	rebuilt
+0x4e888	router	dump_table	dumps a node's table through `print`	rebuilt
+0x4ebb8	router	sweep_routers	0x3c8c8 on each router entry (kind 2) whose halfword +38 has bit 0 clear, with its index	rebuilt
+0x4ec64	unknown	unknown_4ec64	role not established	none
+0x4ecb0	unknown	unknown_4ecb0	role not established	none
+0x4ed34	unknown	unknown_4ed34	role not established	none
+0x4ee80	unknown	unknown_4ee80	role not established	none
+0x4efcc	router	read_neighbour_ports	for each kind-1 table entry from index 1 whose flag word has bit 28 clear, and bit 16 set when `all` is non-zero (clear when it ...	rebuilt
+0x4f0d0	unknown	unknown_4f0d0	role not established	none
+0x4f118	partition	global_barrier	the global barrier	rebuilt
+0x4f414	partition	elect_master	elects the global master (mode 1) or the partition master (mode 2) among the kind-1 entries of the node's table	rebuilt
+0x4f770	unknown	unknown_4f770	role not established	none
+0x4fd54	router	list_neighbour_mismatches	lists the kind-1 entries from index 1 that have a non-zero +576 and a byte +553 unlike the table's +41: prints a line for each ...	rebuilt
+0x4fe4c	router	discover_connectivity	the NUMAlink connectivity discovery: reruns 0x47174 until every hub reports the same object count or 120,000,000 ticks pass, then ...	rebuilt
+0x50320	klconfig	first_entry	the next entry of kind `kind` from the start of a record's table (0x474a8 with no starting entry)	rebuilt
+0x50340	diag	local_link_diag	the local network-link diagnostic	rebuilt
+0x504f4	diag	bte_diag	the block transfer engine diagnostic: two 512 KB copies, polled for 30,000,000 ticks, then compared (0x47308)	rebuilt
+0x507f4	klconfig	fill_cpu_clock	fills the clock fields (0x456c4) of the node's CPU record in slot `kind` (`nasid` -1 is this node)	rebuilt
+0x50910	klconfig	copy_config_blocks	copies the local node's configuration blocks (at 0x1bd0000 of its RAM) into the target node's: a flag word saying whether the ...	rebuilt
+0x50a28	klconfig	unknown_50a28	role not established	calls
+0x50ad4	xtalk	discover_local_widget	reads the local widget's ID under the fault catcher and builds its component by part number	rebuilt
+0x50d6c	klconfig	midplane_board	builds the midplane board record of a node from its module ID text (the module and serial strings, the Laser part number) and ...	rebuilt
+0x50fc0	klconfig	widget_is_plain_if_enabled	whether the widget's part is plain, when the machine word of the boot flash (0x90) is set; 0 when it is clear	rebuilt
+0x50ff8	klconfig	node_board	builds the node board record (the IP27 or IP31 board) and files it: the CPU, hub and memory components, the board's text copied ...	rebuilt
+0x511d4	klconfig	init_table_entry	clears an entry of the node's table: the entry sits `index * stride` past the table's start, where the node's window at +0x20a8 ...	rebuilt
+0x51228	memory	init_node_heaps_for_caller	runs the node heap set-up with the caller's arguments	rebuilt
+0x51244	memory	file_memory_shape	files the node's memory size and shift (0x475d0) in three PROM globals, the first two under their enable words; the second gets ...	rebuilt
+0x512d8	memory	fill_page_registers	fills the node's page registers (+0x2000) with the memory layout the PROM sets up, in the PROM's store order; the global at slot ...	rebuilt
+0x513b0	memory	clear_load_ranges	clears three of the PROM's ranges in the node's RAM with 0x47668 (uncached load area, text end, a global pair); -1 when one fails	rebuilt
+0x514c4	boot	startup_sequence	the start-up sequence run after the PROM has copied itself to RAM: discovers the node's I/O and the NUMAlink, sizes memory, runs ...	rebuilt
+0x53698	hub	interrupt_mask_clear	clears interrupt-mask bit `bit` (0 to 127) of the running processor	rebuilt
+0x53744	diag	print_hub_diag_failure	prints a failed Hub diagnostic with the node board slot	strings
+0x537d8	diag	unknown_537d8	role not established	calls
+0x537e4	hub	wait_register_13	waits up to 64 reads of Hub register 13 for `value & mask == want`; 0 when bits 13:10 also equal `want`, else -1	rebuilt
+0x53870	hub	interrupt_mask_set	sets interrupt-mask bit `bit` (0 to 127) of the running processor	rebuilt
+0x5390c	unknown	unknown_5390c	role not established	none
+0x53954	unknown	unknown_53954	role not established	none
+0x5399c	error_report	read_hub_io_requests	copy the Hub's fifteen I/O request-buffer entries (ICRB_B) and nine pending-request registers (IOPRB) into `out`, a 192-byte ...	rebuilt
+0x53a70	error_report	read_hub_ni_status	read the network interface's vector status and port error registers into words 1 and 2 of a 32-byte record	rebuilt
+0x53b14	error_report	read_hub_io_state	snapshot the I/O interface's write status, the six block-transfer registers and fifteen request-buffer entries (A, with bit 58 ...	rebuilt
+0x53c2c	error_report	read_hub_md_errors	read the memory/directory error registers into an 80-byte record, keeping each only when its top bits mark it valid (any of the ...	rebuilt
+0x53d30	error_report	read_hub_pi_errors	read the processor interface's error registers into an 80-byte record	rebuilt
+0x53e3c	error_report	hub_error_count_ok	count the local Hub's error indications; returns 1 when there are fewer than sixteen	rebuilt
+0x53f34	l1	parse_command_words	split the record's command text (at +536) into up to three words	rebuilt
+0x541c0	l1	l1_exchange	send the record's string (at +440) to the system controller as a length-prefixed, checksummed message and read the reply string ...	rebuilt
+0x5435c	i2c	i2c_transfer	one PCF8584 transaction on `nasid`'s controller: write `tx` to `slave`, then read up to `rx_max` bytes (a first-byte length when ...	rebuilt
+0x546b0	util	acquire_lock	take lock `bit` of `MD_PERF_CNT0` with interrupts off, waiting up to `timeout` microseconds (for ever when 0)	rebuilt
+0x54794	l1	ring_take_string	take one counted string from the 128-byte ring at `ring` +276 (head index at +408, tail at +404): the first byte is the count; up ...	rebuilt
+0x5485c	hub	node_slot_id	read node `nasid`'s MD_SLOTID_USTAT through the I2C window alias and hand its low byte to the slot-identity decoder	rebuilt
+0x54888	boot	copy_status_block	copies 16 bytes from `src` to the status block at flash 0xdddd0 + 0x7098	rebuilt
+0x548b0	klconfig	print_name_tag	when the low nibble of `flags` is 3, prints the first 14 characters of `name`	rebuilt
+0x548fc	unknown	unknown_548fc	role not established	none
+0x54924	klconfig	format_board_label	formats a board's slot label such as MotherBoard	strings
+0x549b8	klconfig	local_slot_id	the same for the local node, through MD_SLOTID_USTAT's own address	rebuilt
+0x549dc	libc	move_bytes	memmove	rebuilt
+0x54d54	boot	copy_table_to_node	copies 0x200 bytes from the PROM's table at 0xa800000000104400 to this node's window at 0x9600000001bd0000	rebuilt
+0x54d88	memory	mark_listed	for each of the eight digits '0' to '7' that `list` (a string) contains, 0x46728 marks that index of `table`	rebuilt
+0x54e20	libc	string_length	strlen, reading each byte through its aligned word	rebuilt
+0x54e84	boot	call_table_entry_6	runs the routine at word 6 of the call table, when there is one, and returns its result; else 0	rebuilt
+0x54ecc	unknown	unknown_54ecc	role not established	none
+0x54f1c	memory	clear_prom_ranges	clears the PROM's text and data ranges in the node's RAM with 0x47668 (page-aligned), then prints; -1 when one fails	rebuilt
+0x55030	environment	unset_variable	removes the log variable `name` (0x1bc5c on the node `a0` with `flags | 2`, find 0x1642c and 0x16320, delete 0x13010)	rebuilt
+0x55104	environment	set_variable	sets the log variable `name` to `value` under the PROM's lock; three special names go through 0x13434, the rest 0x132e8	rebuilt
+0x55220	environment	apply_disable_variable	checks a disable variable and writes it back	strings
+0x55590	libc	parse_decimal	decimal string to int, with an optional leading '-'	rebuilt
+0x5566c	libc	find_char	address of the first byte equal to `c` in the string, or 0 at the terminator	rebuilt
+0x556d8	hub	clear_perf_cnt0_bit	clears bit `n` of MD_PERF_CNT0, between the PROM's interrupt-mask enter and leave calls	rebuilt
+0x5571c	hub	lock_bit	takes lock `bit` with no time limit	rebuilt
+0x55738	boot	copy_prom_to_ram	copies the PROM image to the node's RAM at 0x1a00000 and, unless `mode` is 2, verifies the copy (read-back, then the byte sum of ...	rebuilt
+0x55918	unknown	unknown_55918	role not established	none
+0x559cc	unknown	unknown_559cc	role not established	none
+0x55a98	memory	test_directory_and_memory	stuck-bit test of the directory entry and then the memory word of physical address `addr`, under bus-error catchers	rebuilt
+0x55e9c	memory	bank_address_and_size	address (`*addr`) and size (`*size`) of bank `bank` on node `nasid`; either pointer may be null	rebuilt
+0x55f48	unknown	unknown_55f48	role not established	none
+0x55fd8	memory	read_bank_size_fields	the eight 3-bit bank size fields of node `nasid`'s memory configuration, a byte each into `out`	rebuilt
+0x56038	diag	hub_interrupt_diag	Hub interrupt diagnostic: raise and clear the L2, then the L3 interrupt	rebuilt
+0x562cc	nic	read_module_ident	reads and, with `detail`, prints the node's board identity record; `*out` gets the Laser number or -1	rebuilt
+0x56548	hub	pi_error_ack	acknowledges the processor's PI error status; returns 1 on every path	rebuilt
+0x56610	console	console_printf_locked	printf to the console the processor's state selects (the default descriptor, or the second or fourth when the $f0 flags and the ...	rebuilt
+0x566c8	memory	probe_memory_banks	probes the 8 banks of node `nasid`; `*out` gets a bit per premium bank and the memory configuration the bank types (bit 28 when ...	rebuilt
+0x568ec	memory	md_refresh_setup	loads the 16 directory selector pairs of node `nasid`, sets the refresh counter from `period`, waits 156 us and writes the ...	rebuilt
+0x569a8	klconfig	slot_nibble	low nibble of fn_549b8's result	rebuilt
+0x569cc	console	debug_printf	printf, but only while fn_03fd0 says diagnostics are on; the argument registers are spilled where the formatter reads them as a ...	rebuilt
+0x56a24	uart	ioc3_uart_setup	sets the IOC3 SIO control register for the console UART, then the baud rate	rebuilt
+0x56ad0	uart	uart_attach	attaches the console UART on this node's Hub I/O link	rebuilt
+0x56b9c	xtalk	xtalk_probe_widget	probes the widget at a node's I/O space and sets it up (Bridge/XBridge or xbow-class)	rebuilt
+0x56d68	router	node_link_bringup	brings up the network link of the node an address belongs to	rebuilt
+0x56e5c	unknown	unknown_56e5c	role not established	none
+0x5706c	hub	ni_reset_state	resets the node's network-interface registers (protection, vector, age and I/O protect registers) and sets the port parameters ...	rebuilt
+0x5714c	hub	pi_error_setup	programs the PI error and arbitration registers (0x490, 0x4b8, NACK counters, and with `a1` the spool compare words)	rebuilt
+0x57288	hub	hub_clear_errors	sets PI_ERR_INT_PEND, reads (and so clears) the PI, MD and NI error-clear registers, then sets IIO_IECLR	rebuilt
+0x572d8	hub	hub_node_init	node-level Hub init: error-pending and IECLR set-up, then the five table set-up routines	rebuilt
+0x57384	boot	checkpoint	reports progress `code` through fn_5ab14 and, when fn_585a8 says so and IIO scratch bit 21 is clear, passes it on to fn_3bc04 ...	rebuilt
+0x573dc	unknown	unknown_573dc	role not established	none
+0x57474	boot	flags_scratch_sync	saves the $f0 flag word in MD_PERF_CNT2..5 while fn_585a8 is non-zero, and merges the `mask` bits back into $f0 once it is zero	rebuilt
+0x57558	console	print_string_line	prints a string and a newline	strings
+0x57844	console	console_printf	printf to the PROM's console output descriptor	rebuilt
+0x57894	console	console_select_by_spec	picks the console from the letters of the console string: 'j', 'e' and 'i' choose the second, fourth and third descriptor; the ...	rebuilt
+0x57a7c	environment	env_hex_setting	reads the node's hex environment setting	rebuilt
+0x57afc	libc	strtoul	strtoul	rebuilt
+0x57e78	boot	apply_cpu_disable_vars	act on the DisableA / DisableB variables and the EarlyInitCnt counters	rebuilt
+0x580e8	boot	fold_module_id_into_flags	fold the node's two module-id bytes into the boot flags	rebuilt
+0x581b4	libc	format_string	format into the buffer at `buf` (a printf-style `sprintf`); the extra arguments are spilled to the frame where the formatter ...	rebuilt
+0x5820c	l1	set_display_name	put "dsp " and the first 8 characters of `name` (padded with spaces) in the context's display-name field at +440, then run the ...	rebuilt
+0x582e8	nic	read_module_id_bytes	read the 16 bytes at 0x700..0x70f of the node's ID device (the bus device at 0x50 plus the address's bits 10:8) into `out`, one ...	rebuilt
+0x583b8	klconfig	for_each_node_entry	remember a callback and its argument in the context (+416, +424), then call it with every 96-byte entry the context yields, until ...	rebuilt
+0x58438	boot	init_node_context	clear the 632-byte node context at `ctx` and give it its node number and two defaults	rebuilt
+0x5847c	hub	wait_remote_byte_change	wait up to `ticks` of the real-time counter for the low byte of node `nasid`'s register at local address 0x01a2_0000 to change	rebuilt
+0x58520	hub	init_remote_register_pair	bring up the register pair at local address 0x01a2_0000 / 0x01a2_0008 of node `nasid`: write a fixed sequence, check that the ...	rebuilt
+0x585a8	console	cpu_is_master	whether console output is wanted on this CPU	rebuilt
+0x5862c	hub	wait_for_pi_handshake	let the hub's interrupt-pending bit settle	rebuilt
+0x5878c	boot	sync_with_peer_cpu	record progress code 36, then wait for the other CPU on the hub to do the same	rebuilt
+0x588e0	diag	show_failure_leds	shows the failure LEDs, noting when interrupted	strings
+0x58a40	diag	report_diag_failure	prints a diagnostic's failure and result line	strings
+0x58ac4	unknown	unknown_58ac4	role not established	none
+0x58b30	boot	set_fp3_if_nonzero	when `v` is nonzero make it the value held in FP register 3, and return that register	rebuilt
+0x58b60	environment	env_lookup	read the PROM environment variable `name` of node `nasid` into `buf`	rebuilt
+0x58c3c	boot	main_body	the PROM's main routine, the boot flow after the start-up sequence	rebuilt
+0x5a7a0	router	vector_read_register	reads a register by vector, reporting a missing route or a read error	strings
+0x5a854	router	vector_write_register	writes a register by vector, reporting a missing route or a write error	strings
+0x5a908	time	timer_base_word	the timer base word from the flash clock rate	rebuilt
+0x5a93c	unknown	unknown_5a93c	role not established	none
+0x5aa28	unknown	unknown_5aa28	role not established	none
+0x5aa30	util	return_zero_a	Does nothing and returns 0	rebuilt
+0x5aa38	l1	handle_l1_interrupt	prints the interrupt message received from the system controller	strings
+0x5aa6c	util	return_zero_b	Does nothing and returns 0	rebuilt
+0x5aa80	cpu	cpu_number	This processor's number on its node (`PI_CPU_NUM`)	rebuilt
+0x5aa9c	unknown	unknown_5aa9c	role not established	none
+0x5ab14	hub	set_led	Writes `value` to this processor's progress indicator: `MD_LED0` plus 8 per processor on an Origin 2000, the Origin 200 pair plus ...	rebuilt
+0x5ab98	unknown	unknown_5ab98	role not established	none
+0x5ac1c	hub	node_number	This node's number: bits 15:8 of `NI_STATUS_REV_ID`	rebuilt
+0x5ac50	time	rt_counter_init	Starts the real-time counter from zero and programs `PI_RT_LOCAL_CTRL` with bit 16, bit 0 and the Hub-clock to real-time-clock ...	rebuilt
+0x5acd4	unknown	unknown_5acd4	role not established	none
+0x5acfc	unknown	unknown_5acfc	role not established	none
+0x5ad20	unknown	unknown_5ad20	role not established	none
+0x5ad4c	time	usec_now	The real-time counter in microseconds: the 1.25 MHz count times 8 over 10	rebuilt
+0x5ad88	time	delay_usec	Busy-waits `usec` microseconds: one counter read for the start, then reads until the counter reaches the start plus `usec * 10 / ...	rebuilt
+0x5ae00	unknown	unknown_5ae00	role not established	none
+0x5ae10	unknown	unknown_5ae10	role not established	none
+0x5ae1c	unknown	unknown_5ae1c	role not established	none
+0x5ae28	unknown	unknown_5ae28	role not established	none
+0x5ae34	cpu	read_lladdr	Reads CP0 register 17, LLAddr	rebuilt
+0x5ae40	cpu	write_lladdr	Writes CP0 register 17, LLAddr	rebuilt
+0x5ae4c	unknown	unknown_5ae4c	role not established	none
+0x5ae58	unknown	unknown_5ae58	role not established	none
+0x5ae70	cpu	save_context	Saves ra, sp, s8 and s0..s7 in the buffer at a0 (offsets 0, 8, 16, 24 ...) and returns 0	rebuilt
+0x5aea4	cpu	restore_context	Restores what `save_context` saved in the buffer at a0 and returns `value` (1 when it is 0) at the saved return address	rebuilt
+0x5aee4	cpu	set_handler	Installs the jump buffer at a0 as the handler held in FP register 1, unless the image's flag word at flash 0x74cd4 is set	rebuilt
+0x5af2c	unknown	unknown_5af2c	role not established	none
+0x5af4c	cpu	set_handler_plain	Loads FP register 1 with a0 after a `sync`, unless the image's flag word at flash 0x74cd4 is set	rebuilt
+0x5af80	unknown	unknown_5af80	role not established	none
+0x5c3c8	unknown	unknown_5c3c8	role not established	none
+0x734b4	unknown	unknown_734b4	role not established	none
+0x77a18	unknown	unknown_77a18	role not established	none

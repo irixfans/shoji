@@ -4,6 +4,8 @@
     dualpack.py measure BE_FW LE_FW              the stream's size with each technique on and off
     dualpack.py image PROM.json OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
                       --be-unpack F --le-unpack F [--append NAME=FILE]... [--env NAME=VALUE]...
+    dualpack.py check IMAGE --be-fw F --le-fw F [--arcfw F] [--le-sloader F --le-post1 F]
+                                                 the image fits the part and both halves unpack to their builds
 
 The firmware segments are built load-map segments (`ip32/prom/firmware`); pack the ship build (SHOJI_VARIANT=ship). Their chunks tile the RAM image the
 PROM runs, so both builds are cut to that image: the big-endian one first, then the little-endian one with its
@@ -191,12 +193,89 @@ def build_image(prom_json, parts, append, env_seeds, env_record, pack_arc=False)
     return bytes(flash), len(stream)
 
 
+def find_segment(flash, name):
+    """Offset of the segment called `name`: SGI's segments start on 0x200 boundaries with SHDR at +8 and the name at +0x14."""
+    n = name.encode()
+    for at in range(0, len(flash) - 0x40, pack.SEGMENT_ALIGN):
+        if flash[at + 8:at + 12] == pack.MAGIC and flash[at + 16] == len(n) and flash[at + 20:at + 20 + len(n)] == n:
+            return at
+    return None
+
+
+def segment_at(flash, at):
+    return flash[at:at + pack.seg_length(flash[at:at + 0x40])]
+
+
+def lzma_decode(stream, n, dict_n=None):
+    """The first n bytes of a raw stream `lzma_raw` made for dict_n (default n) bytes of input."""
+    f = [{"id": lzma.FILTER_LZMA1, "lc": LC, "lp": LP, "pb": PB, "dict_size": max(1 << 16, 1 << ((dict_n or n) - 1).bit_length())}]
+    return lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=f).decompress(stream, max_length=n)
+
+
+def unpack_halves(flash):
+    """(big-endian RAM image, little-endian RAM image) as stage two leaves them, from the flash's `firmware` segment."""
+    at = find_segment(flash, "firmware")
+    if at is None:
+        raise SystemExit("dualpack: the image has no firmware segment")
+    seg = segment_at(flash, at)
+    if seg[DESC:DESC + 4] != MAGIC:
+        raise SystemExit("dualpack: the firmware segment has no dual descriptor")
+    be_len, le_len, text_len, stream_at, _ = struct.unpack(">5I", seg[DESC + 4:DESC + 24])
+    try:
+        raw = lzma_decode(seg[stream_at:], be_len + le_len)
+    except lzma.LZMAError as e:
+        raise SystemExit(f"dualpack: the stream does not decode: {e}")
+    if len(raw) != be_len + le_len:
+        raise SystemExit(f"dualpack: the stream gives {len(raw)} bytes, the descriptor says {be_len + le_len}")
+    return raw[:be_len], le_for_stream(raw[be_len:], text_len)     # swapping the code words twice is the identity
+
+
+def check(flash, be_fw, le_fw, arcfw=None, le_loaders=()):
+    """[(what, ok, detail)] for a finished image against the builds it was made from."""
+    out = []
+    free = flash.count(bytes([pack.FILL]))
+    out.append(("size", len(flash) <= pack.FLASH_SIZE, f"{len(flash)} bytes of {pack.FLASH_SIZE}, {free} still erased (0xff)"))
+    bad = []
+    for name in ("sloader", "post1", "firmware", "env", "version"):
+        at = find_segment(flash, name)
+        try:
+            if at is None:
+                raise pack.PackError("not found")
+            pack.check_segment(name, segment_at(flash, at))
+        except pack.PackError as e:
+            bad.append(f"{name}: {e}")
+    out.append(("segment sums", not bad, "; ".join(bad) or "sloader, post1, firmware, env, version good"))
+    be_img, _, _, _ = load_map(be_fw)
+    le_img, _, _, _ = load_map(le_fw)
+    got_be, got_le = unpack_halves(flash)
+    out.append(("big-endian half", got_be == be_img, f"{len(got_be)} bytes " + ("equal to its build" if got_be == be_img else "DIFFER from its build")))
+    out.append(("little-endian half", got_le == le_img, f"{len(got_le)} bytes " + ("equal to its build" if got_le == le_img else "DIFFER from its build")))
+    for name, data in le_loaders:
+        at = SHIFT + (0 if name == "sloader" else 0x4400)
+        want = pack.fix_sums(data)
+        out.append((f"little-endian {name}", flash[at:at + len(want)] == want, f"at {at:#x}"))
+    if arcfw is not None:
+        at = find_segment(flash, "arcfw")
+        body = segment_at(flash, at)[0x40:] if at is not None else b""
+        n, = struct.unpack(">I", body[4:8]) if len(body) >= 8 else (0,)
+        ok = body[:4] == b"LZMA" and lzma_decode(body[8:], n) == arcfw
+        out.append(("ARC layer", ok, f"{n} bytes " + ("equal to its build" if ok else "DIFFER from its build")))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("measure")
     m.add_argument("be")
     m.add_argument("le")
+    c = sub.add_parser("check")
+    c.add_argument("image", type=pathlib.Path)
+    c.add_argument("--be-fw", required=True, type=pathlib.Path)
+    c.add_argument("--le-fw", required=True, type=pathlib.Path)
+    c.add_argument("--arcfw", type=pathlib.Path, help="the layer's flash build, as given to --append arcfw")
+    c.add_argument("--le-sloader", type=pathlib.Path)
+    c.add_argument("--le-post1", type=pathlib.Path)
     sub.add_parser("shift", help="print the little-endian loaders' flash shift in hex")
     i = sub.add_parser("image")
     i.add_argument("prom_json", type=pathlib.Path)
@@ -214,6 +293,12 @@ def main():
     if a.cmd == "measure":
         measure(a.be, a.le)
         return 0
+    if a.cmd == "check":
+        loaders = [(n, getattr(a, "le_" + n).read_bytes()) for n in ("sloader", "post1") if getattr(a, "le_" + n)]
+        res = check(a.image.read_bytes(), a.be_fw.read_bytes(), a.le_fw.read_bytes(), a.arcfw.read_bytes() if a.arcfw else None, loaders)
+        for what, ok, detail in res:
+            print(f"{what:20} {'ok' if ok else 'FAIL'}  {detail}")
+        return 0 if all(ok for _, ok, _ in res) else 1
     parts = {n: getattr(a, n.replace("-", "_")).read_bytes() for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack")}
     flash, n = build_image(a.prom_json, parts, [(k, pathlib.Path(v)) for k, _, v in (x.partition("=") for x in a.append)],
                            {k: v for k, _, v in (e.partition("=") for e in a.env)}, a.env_record, a.pack_arcfw)

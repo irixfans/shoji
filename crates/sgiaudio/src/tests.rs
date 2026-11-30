@@ -24,6 +24,9 @@ struct Fake {
     /// whether `sleep` completes what is queued, as the completion thread does
     drain_on_sleep: bool,
     freed: u32,
+    refusals: Vec<(Dir, u32, u32)>,
+    /// the kernel device takes one player: set while a handle is open
+    held: bool,
 }
 
 impl Fake {
@@ -42,6 +45,8 @@ impl Fake {
             caps_name: "Test Chip",
             drain_on_sleep: true,
             freed: 0,
+            refusals: vec![],
+            held: false,
         }
     }
 
@@ -115,6 +120,10 @@ impl Sys for Fake {
         if self.busy {
             return Err(ERROR_BUSY);
         }
+        if self.held {
+            return Err(ERROR_SHARING_VIOLATION);
+        }
+        self.held = true;
         c.handle = 0x100;
         Ok(())
     }
@@ -135,6 +144,7 @@ impl Sys for Fake {
 
     fn close(&mut self, c: &mut Client) {
         self.log.push(std::format!("close {:#x}", c.handle));
+        self.held = false;
     }
 
     fn transfer(&mut self, c: &Client, hdr: *mut WaveHdr) -> Result<(), u32> {
@@ -149,6 +159,10 @@ impl Sys for Fake {
     fn notify(&mut self, cb: Cb, msg: u32, param: usize) {
         self.notes.push((cb.instance, msg, param));
         self.cbs.push(cb);
+    }
+
+    fn refused(&mut self, dir: Dir, dev: u32, err: u32) {
+        self.refusals.push((dir, dev, err));
     }
 
     fn sleep(&mut self, _ms: u32) {
@@ -302,6 +316,61 @@ fn open_failures_map_to_the_errors_programs_know() {
 }
 
 #[test]
+fn an_in_use_open_reports_the_win32_error_it_mapped() {
+    let mut f = Fake::new();
+    f.busy = true;
+    unsafe {
+        assert_eq!(open_out(&mut f, 0).0, MMSYSERR_ALLOCATED);
+        // a format error and a missing device are not 'in use'
+        f.busy = false;
+        let mut bad = pcm(8000);
+        bad[0] = 2;
+        let d = desc(&bad);
+        let mut slot = 0usize;
+        assert_eq!(wod_message(&mut f, 0, WODM_OPEN, &mut slot as *mut usize as usize, d[0], 0), WAVERR_BADFORMAT);
+        assert_eq!(wod_message(&mut f, 3, WODM_OPEN, &mut slot as *mut usize as usize, d[0], 0), MMSYSERR_BADDEVICEID);
+    }
+    assert_eq!(f.refusals, vec![(Dir::Out, 0, ERROR_BUSY)]);
+}
+
+#[test]
+fn a_sharing_violation_on_the_second_open_is_reported_and_the_first_still_closes() {
+    // the driver allows one player: a second open is refused until the first handle closes
+    struct One(Fake, bool);
+    impl Sys for One {
+        fn probe(&mut self, d: Dir, n: u32) -> bool { self.0.probe(d, n) }
+        fn ask(&mut self, d: Dir, n: u32, c: u32, i: &[u8], o: &mut [u8]) -> Result<u32, u32> { self.0.ask(d, n, c, i, o) }
+        fn alloc(&mut self) -> *mut Client { self.0.alloc() }
+        fn free(&mut self, c: *mut Client) { self.0.free(c) }
+        fn open(&mut self, c: &mut Client) -> Result<(), u32> {
+            if self.1 {
+                return Err(ERROR_SHARING_VIOLATION);
+            }
+            self.1 = true;
+            self.0.open(c)
+        }
+        fn control(&mut self, c: &Client, k: u32, i: &[u8], o: &mut [u8]) -> Result<u32, u32> { self.0.control(c, k, i, o) }
+        fn close(&mut self, c: &mut Client) { self.1 = false; self.0.close(c) }
+        fn transfer(&mut self, c: &Client, h: *mut WaveHdr) -> Result<(), u32> { self.0.transfer(c, h) }
+        fn adjust(&mut self, p: *mut u32, d: i32) { self.0.adjust(p, d) }
+        fn notify(&mut self, cb: Cb, m: u32, p: usize) { self.0.notify(cb, m, p) }
+        fn sleep(&mut self, ms: u32) { self.0.sleep(ms) }
+        fn refused(&mut self, d: Dir, n: u32, e: u32) { self.0.refused(d, n, e) }
+    }
+    let mut s = One(Fake::new(), false);
+    let fmt = pcm(22050);
+    let d = desc(&fmt);
+    let (mut a, mut b) = (0usize, 0usize);
+    unsafe {
+        assert_eq!(wod_message(&mut s, 0, WODM_OPEN, &mut a as *mut usize as usize, d[0], 0), MMSYSERR_NOERROR);
+        assert_eq!(wod_message(&mut s, 0, WODM_OPEN, &mut b as *mut usize as usize, d[0], 0), MMSYSERR_ALLOCATED);
+        assert_eq!(wod_message(&mut s, 0, WODM_CLOSE, a, 0, 0), MMSYSERR_NOERROR);
+        assert_eq!(wod_message(&mut s, 0, WODM_OPEN, &mut b as *mut usize as usize, d[0], 0), MMSYSERR_NOERROR);
+    }
+    assert_eq!(s.0.refusals, vec![(Dir::Out, 0, ERROR_SHARING_VIOLATION)]);
+}
+
+#[test]
 fn a_buffer_is_written_then_completes_done_and_calls_back() {
     let mut f = Fake::new();
     unsafe {
@@ -330,6 +399,45 @@ fn a_buffer_is_written_then_completes_done_and_calls_back() {
         assert_eq!(f.notes, [(0xabcd, WOM_CLOSE, 0)]);
         assert_eq!(f.freed, 1);
         assert!(f.log.iter().any(|l| l.starts_with("close")));
+    }
+}
+
+#[test]
+fn a_close_before_the_buffers_complete_keeps_the_device_until_they_do() {
+    let mut f = Fake::new();
+    f.drain_on_sleep = false;
+    unsafe {
+        let (_, a) = open_out(&mut f, 0);
+        let (mut b1, mut b2) = ([0u8; 8], [0u8; 8]);
+        let (mut h1, mut h2) = (hdr(&mut b1), hdr(&mut b2));
+        for h in [&mut h1, &mut h2] {
+            let p = h as *mut WaveHdr as usize;
+            assert_eq!(wod_message(&mut f, 0, WODM_PREPARE, a, p, 32), 0);
+            assert_eq!(wod_message(&mut f, 0, WODM_WRITE, a, p, 32), 0);
+        }
+        assert_eq!(wod_message(&mut f, 0, WODM_CLOSE, a, 0, 0), WAVERR_STILLPLAYING);
+        assert_eq!(open_out(&mut f, 0).0, MMSYSERR_ALLOCATED, "the handle is still the player");
+        assert_eq!(f.refusals, vec![(Dir::Out, 0, ERROR_SHARING_VIOLATION)]);
+        f.complete_all(8);
+        assert_eq!(wod_message(&mut f, 0, WODM_CLOSE, a, 0, 0), 0);
+        assert_eq!(open_out(&mut f, 0).0, 0);
+    }
+}
+
+#[test]
+fn reset_then_close_frees_the_device_for_the_next_open() {
+    let mut f = Fake::new();
+    unsafe {
+        let (_, a) = open_out(&mut f, 0);
+        let mut buf = [0u8; 8];
+        let mut h = hdr(&mut buf);
+        let p = &mut h as *mut WaveHdr as usize;
+        assert_eq!(wod_message(&mut f, 0, WODM_PREPARE, a, p, 32), 0);
+        assert_eq!(wod_message(&mut f, 0, WODM_WRITE, a, p, 32), 0);
+        assert_eq!(wod_message(&mut f, 0, WODM_RESET, a, 0, 0), 0);
+        assert_eq!(wod_message(&mut f, 0, WODM_CLOSE, a, 0, 0), 0);
+        assert_eq!(open_out(&mut f, 0).0, 0);
+        assert!(f.refusals.is_empty());
     }
 }
 

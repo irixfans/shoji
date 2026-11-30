@@ -18,7 +18,7 @@ pub const FIFO_WORDS: u32 = 1024;
 pub struct WireLen {
     pub name: &'static str,
     pub token: u32,
-    /// Words including the token. For a pixel write, the words before its pixels.
+    /// Payload words after the token, as the X module sends them. For a pixel write, those before its pixels.
     pub words: u32,
     /// Pixel words follow the fixed part and are counted by the caller.
     pub pixels: bool,
@@ -45,11 +45,11 @@ pub const WIRE: [WireLen; 12] = [
     WireLen { name: "X_PIX_WRITE", token: PIX_WRITE, words: 2, pixels: true },
 ];
 
-/// Words a command still owes after `sent` of its words are out, or `None` for a token the table
+/// Words a command still owes after `sent` of its words (the token counts) are out, or `None` for a token the table
 /// does not hold. `pixels` is the pixel-word count of a pixel write and ignored otherwise.
 pub fn owed(token: u32, sent: u32, pixels: u32) -> Option<u32> {
     let e = WIRE.iter().find(|e| e.token == token)?;
-    let total = e.words + if e.pixels { pixels } else { 0 };
+    let total = 1 + e.words + if e.pixels { pixels } else { 0 };
     Some(total.saturating_sub(sent))
 }
 
@@ -63,8 +63,8 @@ pub struct XFramer {
 impl Framer for XFramer {
     fn len(&self, first: u32) -> u32 {
         match WIRE.iter().find(|e| e.token == first) {
-            Some(e) if e.pixels => e.words + self.pixels,
-            Some(e) => e.words,
+            Some(e) if e.pixels => 1 + e.words + self.pixels,
+            Some(e) => 1 + e.words,
             None => 0,
         }
     }

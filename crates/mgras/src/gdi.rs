@@ -1,0 +1,111 @@
+//! IMPACT as a display driver DLL's head: the hooks `gdi-core` calls. Only the solid fill is taken on the board;
+//! every other call returns the punt answer, and `push` writes the mirror as runs of one colour, the path known to
+//! work with no microcode loaded. 32-bit mirrors only, the one mode the board is driven in.
+use cmd_core::{Accounting, Stall};
+use gdi_core::{Chip, Mirror, Rect};
+use mmio::{Io, Lane};
+
+use crate::fifo::Fifo;
+use crate::packet::{fill, Block, Op};
+
+/// Counts the 32- and 64-bit accesses of the bus under it, for the store numbers a speed claim needs.
+pub struct Tally<B> {
+    pub inner: B,
+    writes: u32,
+    reads: u32,
+}
+
+impl<B: Io> Io for Tally<B> {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.reads = self.reads.wrapping_add(1);
+        self.inner.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.writes = self.writes.wrapping_add(1);
+        self.inner.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        self.inner.sync()
+    }
+}
+
+impl<B: Stall> Stall for Tally<B> {
+    fn stall_us(&mut self, us: u32) {
+        self.inner.stall_us(us)
+    }
+}
+
+pub struct Gdi<B: Io + Stall> {
+    bus: Tally<B>,
+    fifo: Fifo,
+    acct: Accounting,
+}
+
+impl<B: Io + Stall> Gdi<B> {
+    /// `base` is the board window's physical address and `lane` the rule the attach probe found.
+    pub fn new(bus: B, base: u64, lane: Lane) -> Self {
+        Gdi { bus: Tally { inner: bus, writes: 0, reads: 0 }, fifo: Fifo::new(base, lane), acct: Accounting::new() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bus_inner(&self) -> &B {
+        &self.bus.inner
+    }
+
+    /// The command left open and the dead flag, for the STOP block.
+    pub fn accounting(&self) -> &Accounting {
+        &self.acct
+    }
+
+    fn fill_block(&mut self, b: Block, color: u32) -> bool {
+        self.fifo.send(&mut self.bus, &mut self.acct, &fill(b, color, Op::Copy)).is_ok()
+    }
+}
+
+fn block(r: Rect) -> Option<Block> {
+    let ok = |v: i32| u16::try_from(v).ok();
+    let (w, h) = (ok(r.right.checked_sub(r.left)?)?, ok(r.bottom.checked_sub(r.top)?)?);
+    Block::new(ok(r.left)?, ok(r.top)?, w, h)
+}
+
+impl<B: Io + Stall> Chip for Gdi<B> {
+    fn push(&mut self, m: &Mirror, r: Rect) {
+        if m.bytes_per_pixel() != 4 {
+            return;
+        }
+        for y in r.top..r.bottom {
+            let row = m.row(y, r.left, r.right);
+            let mut px = row.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]])).enumerate().peekable();
+            while let Some((i, c)) = px.next() {
+                let mut n = 1;
+                while px.next_if(|&(_, d)| d == c).is_some() {
+                    n += 1;
+                }
+                let x = r.left + i as i32;
+                // a rejected run (off the board's 16-bit range) or a dead board draws nothing; the call has no way to report it
+                if let Some(b) = block(Rect::new(x, y, x + n, y + 1)) {
+                    if !self.fill_block(b, c) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    fn fence(&mut self) {
+        let _ = self.fifo.wait_idle(&mut self.bus);
+    }
+
+    fn fill(&mut self, r: Rect, color: u32) -> bool {
+        block(r).is_some_and(|b| self.fill_block(b, color))
+    }
+
+    fn bus(&self) -> (u32, u32) {
+        (self.bus.writes, self.bus.reads)
+    }
+
+    fn bus_reset(&mut self) {
+        self.bus.writes = 0;
+        self.bus.reads = 0;
+    }
+}

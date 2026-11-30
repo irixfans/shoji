@@ -109,8 +109,8 @@ def keep_checksum(stock, orig, cleared, written):
     fix = (-sum(stock[:n])) & 0xFF
     if not fix:
         return None
-    if SUM_WHOLE is not None:       # a fixed spot: zero in SGI's image and outside every function
-        if orig[SUM_WHOLE] or any(lo <= SUM_WHOLE < hi for lo, hi in cleared + written):
+    if SUM_WHOLE is not None:       # a fixed spot: zero in SGI's image and in the output (a rebuilt zero pad may cover it)
+        if orig[SUM_WHOLE] or stock[SUM_WHOLE]:
             raise SystemExit("overlay: byte %#x cannot hold the checksum byte" % SUM_WHOLE)
         stock[SUM_WHOLE] = fix
         return SUM_WHOLE

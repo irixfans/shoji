@@ -259,3 +259,101 @@ fn start_runs_the_bus_ramdac_mode_and_clear_in_that_order() {
     let last_mask = r.writes.iter().rposition(|x| x.1 == bar2::PLANE_MASK).unwrap();
     assert_eq!(last_mask, r.writes.len() - 1);
 }
+
+mod gdi_head {
+    use super::*;
+    use crate::gdi::{self, Gdi, Path};
+    use gdi_core::{Chip, Mirror, Point, Rect};
+
+    const MODE: usize = 7; // 640 x 480, stride 2560
+
+    /// A mirror of mode 7 whose pixel (x, y) is its own index with a set top byte, so a store names the pixel it came from.
+    fn pixels() -> Vec<u8> {
+        (0..640 * 480u32).flat_map(|i| (i | 0xaa00_0000).to_le_bytes()).collect()
+    }
+
+    fn mirror(p: &[u8]) -> Mirror {
+        // SAFETY: `p` outlives the mirror in each test
+        unsafe { Mirror::new(p.as_ptr(), 2560, 640, 480, 4) }
+    }
+
+    fn stores(rects: &[Rect]) -> Vec<(u8, u32, u32)> {
+        let mut w = Vec::new();
+        for r in rects {
+            for y in r.top..r.bottom {
+                for x in r.left..r.right {
+                    w.push((2, y as u32 * 2560 + 4 * x as u32, (y as u32 * 640 + x as u32) | 0xaa00_0000));
+                }
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn a_rectangle_is_stored_a_word_a_pixel_row_by_row_and_clipped_to_the_screen() {
+        let (p, mut g) = (pixels(), Gdi::new(Rec::default(), MODE, Path::Push));
+        g.push(&mirror(&p), Rect::new(10, 5, 14, 7));
+        g.push(&mirror(&p), Rect::new(-5, -5, 2, 1));
+        let w = g.into_bus().writes;
+        assert_eq!(w, [stores(&[Rect::new(10, 5, 14, 7)]), stores(&[Rect::new(0, 0, 2, 1)])].concat());
+    }
+
+    #[test]
+    fn a_split_rectangle_and_a_full_screen_push_store_the_same_pixels_as_their_parts() {
+        let p = pixels();
+        let parts = [Rect::new(0, 0, 3, 2), Rect::new(5, 4, 8, 5)];
+        let mut g = Gdi::new(Rec::default(), MODE, Path::Push);
+        g.push_many(&mirror(&p), &parts);
+        assert_eq!(g.into_bus().writes, stores(&parts));
+        let mut g = Gdi::new(Rec::default(), MODE, Path::Push);
+        g.push_many(&mirror(&p), &[Rect::new(0, 0, 640, 480)]);
+        let w = g.into_bus().writes;
+        assert_eq!(w.len(), 640 * 480);
+        assert_eq!(w, stores(&[Rect::new(0, 0, 640, 480)]));
+    }
+
+    #[test]
+    fn the_punt_reference_touches_no_register_and_hands_every_call_back() {
+        let (p, mut g) = (pixels(), Gdi::new(Rec::default(), MODE, Path::Punt));
+        g.push(&mirror(&p), Rect::new(0, 0, 640, 480));
+        g.push_many(&mirror(&p), &[Rect::new(1, 1, 9, 9)]);
+        g.fence();
+        assert!(!g.fill(Rect::new(0, 0, 8, 8), 1) && !g.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 16, 16)));
+        assert!(!g.set_pointer(None, Point::default(), None) && !g.glyph_accel());
+        assert_eq!(g.bus(), (0, 0));
+        assert!(g.into_bus().writes.is_empty());
+    }
+
+    #[test]
+    fn stores_and_loads_are_counted_apart_and_reset_together() {
+        let (p, mut g) = (pixels(), Gdi::new(Rec::default(), MODE, Path::Push));
+        g.push(&mirror(&p), Rect::new(0, 0, 4, 2));
+        assert_eq!(g.bus(), (8, 0));
+        g.read_word(0);
+        g.read_word(4);
+        g.read_word(8);
+        assert_eq!(g.bus(), (8, 3));
+        g.bus_reset();
+        assert_eq!(g.bus(), (0, 0));
+    }
+
+    #[test]
+    fn stop_writes_the_boot_mode_again_only_when_another_was_set_and_resets_nothing() {
+        let mut want = Rec::default();
+        program_mode(&mut want, &MODES[BOOT_MODE], DEFAULT_SYNC);
+        open_mask(&mut want);
+        let mut g = Gdi::new(Rec::default(), MODE, Path::Push);
+        g.stop();
+        let p = pixels();
+        g.push(&mirror(&p), Rect::new(0, 1, 1, 2));
+        let w = g.into_bus().writes;
+        assert_eq!(w[..want.writes.len()], want.writes[..]);
+        // no bus set-up, RAMDAC tables or clear, and the next push uses the boot mode's stride
+        assert!(w[..want.writes.len()].iter().all(|x| x.0 == 2 && x.1 >= 0x90_0000 && x.2 != 0xffff_ffff));
+        assert_eq!(&w[want.writes.len()..], &[(2, 5120, 640 | 0xaa00_0000)]);
+
+        let mut r = Rec::default();
+        assert_eq!(gdi::stop(&mut r, BOOT_MODE), BOOT_MODE);
+        assert_eq!(r.writes, [(2, bar2::PLANE_MASK, 0x00ff_ffff)]);
+    }
+}

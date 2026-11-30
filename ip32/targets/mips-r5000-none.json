@@ -5,7 +5,7 @@
   "data-layout": "E-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
   "disable-redzone": true,
   "target-endian": "big",
-  "features": "+mips4,-gp64,+soft-float,+noabicalls",
+  "features": "+mips4,-gp64,+noabicalls",
   "linker": "rust-lld",
   "linker-flavor": "gnu-lld",
   "llvm-abiname": "o32",

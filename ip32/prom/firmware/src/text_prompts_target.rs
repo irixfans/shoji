@@ -29,6 +29,10 @@ impl KeyInput for Arcs {
         let (mut byte, mut count) = (0u8, 0u32);
         (crate::arcs_io::Read(CONSOLE_INPUT, &mut byte, 1, &mut count) == 0).then_some(byte)
     }
+    #[cfg(feature = "boot-art")]
+    fn idle(&mut self) {
+        crate::boot_art::glint_idle();
+    }
 }
 
 /// The stdio console, and the menu's jump buffer for leaving.
@@ -56,6 +60,8 @@ pub fn wait_for_key(timeout: u32, yes: *const u8, no: *const u8) -> u32 {
     let old = crate::signals::signal_set_handler(SIGNAL_INTERRUPT, wait_interrupted as *const () as usize as u32);
     let answer = if setjmp(WAIT_JUMP.as_ptr().cast()) != 0 { KEY_NO } else { poll_key(&mut Arcs, start, timeout, yes, no) };
     crate::signals::signal_set_handler(SIGNAL_INTERRUPT, old);
+    #[cfg(feature = "boot-art")]
+    crate::boot_art::glint_rest();
     answer
 }
 

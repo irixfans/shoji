@@ -1,9 +1,45 @@
+// The reset, ring and interrupt sequence is derived from OpenBSD's sys/dev/pci/if_bge.c (bge(4)), which
+// carries the notice below. The values IRIX's driver programs come from the chips repository's
+// devices/bcm5701 page, and the register layout from Broadcom's programmer's guide through it.
+// docs/provenance.md lists which part comes from which source.
+//
+// Copyright (c) 2001 Wind River Systems
+// Copyright (c) 1997, 1998, 1999, 2001
+//	Bill Paul <wpaul@windriver.com>.  All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+// 1. Redistributions of source code must retain the above copyright
+//    notice, this list of conditions and the following disclaimer.
+// 2. Redistributions in binary form must reproduce the above copyright
+//    notice, this list of conditions and the following disclaimer in the
+//    documentation and/or other materials provided with the distribution.
+// 3. All advertising materials mentioning features or use of this software
+//    must display the following acknowledgement:
+//	This product includes software developed by Bill Paul.
+// 4. Neither the name of the author nor the names of any co-contributors
+//    may be used to endorse or promote products derived from this software
+//    without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY Bill Paul AND CONTRIBUTORS ``AS IS'' AND
+// ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED.  IN NO EVENT SHALL Bill Paul OR THE VOICES IN HIS HEAD
+// BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+// THE POSSIBILITY OF SUCH DAMAGE.
+
 //! The BCM5701's Ethernet MAC: global reset, the buffer manager and rings, the status block, transmit,
 //! receive, the PHY through the MII management port and the interrupt latch. The sequence follows OpenBSD's
 //! `bge(4)` (BSD licensed, little-endian host path) with the values chips' `devices/bcm5701` records for
 //! IRIX's driver where the two differ. Descriptors live in host memory as little-endian words, the layout
 //! `bge(4)` uses with the non-frame word swap set; the chip's own byte order is the model's and the PIC's
-//! business (rule R). `isr` only latches; every other call that touches registers runs with the interrupt
+//! business. `isr` only latches; every other call that touches registers runs with the interrupt
 //! held off, except the PHY and `rx_poll`.
 #![no_std]
 
@@ -138,6 +174,12 @@ pub mod pci {
     pub const STATE_ROM_ENABLE: u32 = 0x20;
     pub const STATE_ROM_RETRY: u32 = 0x40;
     pub const COMMAND_MWI: u32 = 0x10;
+    /// Status register bit 4 (in the command dword's high half): a capability list exists.
+    pub const STATUS_CAP_LIST: u32 = 0x10_0000;
+    pub const CAP_PTR: u32 = 0x34;
+    pub const CAP_PCIX: u32 = 0x07;
+    /// PCI-X command register (the high half of the capability's first dword): relaxed ordering.
+    pub const PCIX_RELAXED_ORDERING: u32 = 0x2_0000;
 }
 
 /// IRIX's two words for the 5701 (chips `devices/bcm5701`): conventional PCI, then PCI-X.
@@ -313,6 +355,8 @@ pub struct Nic<B: Bus> {
     link: Link,
     /// The chip's boot code answered the reset handshake.
     pub firmware: bool,
+    /// A PCI-X capability is present; `tg3` refuses a 5701 without one, even on a conventional bus.
+    pub pcix: bool,
     /// PHY identifier words, for the log.
     pub phy_id: (u16, u16),
     /// Slot in the standard ring the next buffer goes to.
@@ -347,6 +391,7 @@ impl<B: Bus> Nic<B> {
             promisc: false,
             link: Link { up: false, mbit: 0, full_duplex: true },
             firmware: false,
+            pcix: false,
             phy_id: (0, 0),
             std_prod: 0,
             slot_buf: [0; STD_RING],
@@ -526,6 +571,7 @@ impl<B: Bus> Nic<B> {
     /// A global reset: the core clocks, then the PCI state the reset zaps, the swap words and the boot
     /// code's handshake.
     fn reset_chip(&mut self) {
+        self.pcix = self.find_pcix_cap().is_some();
         let command = self.io.cfg_read(cfg::COMMAND) & 0xffff;
         let cache_line = self.io.cfg_read(cfg::CACHE_LINE);
         self.io.cfg_write(cfg::MISC_CTL, MISC_CTL_RESET);
@@ -536,6 +582,7 @@ impl<B: Bus> Nic<B> {
         self.io.cfg_write(cfg::PCISTATE, pci::STATE_ROM_ENABLE | pci::STATE_ROM_RETRY);
         self.io.cfg_write(cfg::CACHE_LINE, cache_line);
         self.io.cfg_write(cfg::COMMAND, command);
+        self.clear_relaxed_ordering();
         self.wr(reg::MARB_MODE, ENABLE);
         self.wr(reg::MODE_CTL, MODE_SWAPS);
         self.firmware = false;
@@ -545,6 +592,33 @@ impl<B: Bus> Nic<B> {
                 break;
             }
             self.io.stall_us(100);
+        }
+    }
+
+    /// Offset of the PCI-X capability, walking the list from the header's pointer.
+    fn find_pcix_cap(&mut self) -> Option<u32> {
+        if self.io.cfg_read(cfg::COMMAND) & pci::STATUS_CAP_LIST == 0 {
+            return None;
+        }
+        let mut p = self.io.cfg_read(pci::CAP_PTR) & 0xfc;
+        for _ in 0..48 {
+            if p < 0x40 {
+                return None;
+            }
+            let d = self.io.cfg_read(p);
+            if d & 0xff == pci::CAP_PCIX {
+                return Some(p);
+            }
+            p = d >> 8 & 0xfc;
+        }
+        None
+    }
+
+    /// PG105 step 11 and IRIX: a reset leaves PCI-X relaxed ordering as it found it, so clear it.
+    fn clear_relaxed_ordering(&mut self) {
+        if let Some(p) = self.find_pcix_cap() {
+            let d = self.io.cfg_read(p);
+            self.io.cfg_write(p, d & !pci::PCIX_RELAXED_ORDERING);
         }
     }
 

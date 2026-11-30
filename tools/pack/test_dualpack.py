@@ -120,6 +120,34 @@ class PackTests(unittest.TestCase):
             dp.start_block(bytes(sl), dp.SHIFT)
 
 
+class CheckTests(unittest.TestCase):
+    def setUp(self):
+        _, self.be_seg, _ = fake_firmware(5, False)
+        _, self.le_seg, _ = fake_firmware(6, True)
+        be, _, _, _ = dp.load_map(self.be_seg)
+        le, _, text, base = dp.load_map(self.le_seg)
+        self.layer = bytes(random.Random(7).choice(b"ab\0") for _ in range(3000))
+        chunk = dp.staging(b"\x11" * 64, b"\x22" * 64, dp.dual_stream(be, le, text), len(be), len(le), text, base)
+        segs = [pack.appended_segment(n, b"x" * 100) for n in ("sloader", "post1")]
+        segs += [dp.firmware_segment(chunk), pack.appended_segment("env", b"y" * 60), pack.appended_segment("version", b"z" * 60),
+                 pack.appended_segment("arcfw", dp.pack_layer(self.layer))]
+        self.flash = pack.build_flash(segs)
+
+    def verdicts(self, flash=None, le_seg=None):
+        res = dp.check(flash or self.flash, self.be_seg, le_seg or self.le_seg, self.layer)
+        return {what: ok for what, ok, _ in res}
+
+    def test_an_image_made_from_the_builds_passes(self):
+        self.assertTrue(all(self.verdicts().values()), self.verdicts())
+
+    def test_a_half_that_differs_from_its_build_fails(self):
+        _, other, _ = fake_firmware(9, True)
+        self.assertEqual([k for k, ok in self.verdicts(le_seg=other).items() if not ok], ["little-endian half"])
+
+    def test_an_image_over_the_part_fails(self):
+        self.assertFalse(self.verdicts(self.flash + b"\xff")["size"])
+
+
 class GapTests(unittest.TestCase):
     def test_silence_runs_from_the_steps_start_through_each_dot_to_its_end(self):
         import dualgaps as dg

@@ -98,6 +98,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "crime"
 version = "0.0.0"
 dependencies = [
@@ -146,6 +153,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "file-core"
+version = "0.0.0"
+
+[[package]]
 name = "gbe"
 version = "0.0.0"
 dependencies = [
@@ -178,6 +189,40 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "glscene-app"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+]
+
+[[package]]
+name = "gr2"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "file-core",
+ "gdi-core",
+ "gr2-defs",
+ "mmio",
+]
+
+[[package]]
+name = "gr2-defs"
+version = "0.0.0"
+
+[[package]]
+name = "gr2-dll"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "gr2",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+]
+
+[[package]]
+name = "gr2-gl"
 version = "0.0.0"
 dependencies = [
  "gl-core",
@@ -597,6 +642,7 @@ dependencies = [
 name = "rad4"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "hal-display",
  "mmio",
 ]
