@@ -243,7 +243,9 @@ global_asm!(
     "6: ld $12, 0($10)",
     "  beqz $12, 6b",
     "  nop",
-    "  mtc0 $8, $12",
+    // KX stays on: the rank loop below reads the other positions' PI registers with `ld`.
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
     "  nop", "  nop", "  nop", "  nop",
     "  sltiu $13, $2, 4",
     "  bnez $13, 9f",
@@ -1104,6 +1106,7 @@ fn boot() -> ! {
 /// PCI miniport for its adapter.
 fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: bool) {
     let t = &mut st.tree;
+    t.assert_empty();
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
     let cfg = &cfg[..cfg_len];
     let (ic, dc) = cache_keys();

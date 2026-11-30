@@ -11,7 +11,9 @@ T=/src/tools/toolchain
 K=/w/kits
 LINKDIR=$K/win32sdk35/MSTOOLS/BIN/I386
 export WINEPATH=$(winepath -w $LINKDIR)
-export CARGO_TARGET_DIR=/w/target CARGO_HOME=${CARGO_HOME:-/w/cargo-home}
+. $T/shared-target.sh
+shared_target /w/target "/src/$port/Cargo.lock" release mipsel-nt-coff
+export CARGO_HOME=${CARGO_HOME:-/w/cargo-home}
 OUT=/w/out/$what
 rm -rf "$OUT" /w/b
 mkdir -p "$OUT/objs" /w/gen

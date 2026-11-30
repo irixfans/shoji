@@ -199,6 +199,24 @@ Known limit: Launcher main's pc-trace plugin has no `dev le` line (the plugin re
 and the patch above no longer applies to its context, so the little-endian comparison cannot run against Launcher main
 until the plugin is updated there.
 
+## Assembly that stays
+
+The rebuild is Rust. Assembly is allowed only for what Rust cannot express: CP0 moves, `cache` operations, `eret`, exception vectors, the
+start before a stack exists. A routine that merely issues those in a loop is Rust around one-instruction `asm!` blocks, as the cache routines
+in `cpu.rs`, `cache_op_stubs.rs`, `cache_r4x00.rs`, `cache_r5000.rs` and `cache_rm7000.rs` are. One use of `asm!` reads the caller's `$9`
+(`icache_fill_tags` ANDs its argument with it, as SGI's does). Files that still hold `global_asm!`, and why:
+
+- `firmware/src/exception_vectors.rs`: the four exception entries and the context save and restore; they run with no usable stack and every register live, ending in `eret`.
+- `firmware/src/traps.rs`: the four vector stubs, byte-for-byte code copied to the bottom of RAM at fixed offsets, each saving one register and jumping through the parameter block.
+- `firmware/src/start.rs`: the segment header and `fw_entry`, which zeroes the RAM that includes the stack before setting `$sp`.
+- `firmware/src/text_prompts_target.rs`: `text_prompts_resume`, a jump-buffer resume point that tail-jumps through a pointer with `ra` and `sp` untouched; stable Rust has no guaranteed tail call.
+- `firmware/src/memory_commands/device.rs`: `call_on_stack` flushes the caches, then moves `$sp` to another stack and calls on it; Rust cannot write `$sp`.
+- `post1/src/boot.rs`: the segment header, the entry branch and `copy_stub_start`, a 7-instruction copy loop whose bytes are copied to RAM and run there, so its length and position independence are part of the contract.
+- `post1/src/cache.rs`: cache and TLB initialisation. It invalidates the whole cache the stack lives in and issues each CP0 and `cache` request in SGI's order, so no compiler-made frame can exist (the same routine as `sloader`'s).
+- `sloader/src/reset.rs` (first block): the reset vector, boot-exception vectors, warm start, cache and TLB initialisation and the stack builder: nothing here may touch RAM or the stack, and `.org` pins the addresses other code depends on.
+- `sloader/src/reset.rs` (second block): five ARCS slot thunks at fixed offsets (`.org` 0x00, 0x2c, 0x58, 0x84, 0xb0) that call `reenter` with a reason. Each is a plain call with a constant argument, so they could be Rust; they stay assembly only for the offset pinning, which Rust cannot give a function. Not converted.
+- `unpack/src/main.rs`: `_start`, which sets `$sp` and jumps to Rust.
+
 ## Boot art (build option)
 
 Each PROM builds in two variants, chosen by `SHOJI_VARIANT` for `ip32/toolchain/build.sh`. `proof` (the default) is the stock-comparison

@@ -13,7 +13,7 @@ The RAD1 audio ASIC (PCI `10a9:0005`) on the Octane and Octane2 base board (PCI 
 - A 10 ms timer is the driver's only clock, so the ring must hold several ticks; 4 KiB (11 ms) would not.
 - The engine's DMA byte order for a little-endian CPU: both Bridge swap bits are left clear (chips, from the Bridge specification's swap tables) and the driver probes the order at start-up with a one-shot status transfer. The done word reads `0x80080000` as the engine means it; the driver reports whether it arrived native or byte-reversed and writes sample words the same way round. No source says which a real Octane gives.
 - The counter counts frames, not words (chips: the model's and the driver's arithmetic agree, no measurement).
-- Rates are the exact divisions of the 176.4 kHz or 192 kHz master by an eight-bit divisor, 8 to 48 kHz (44.1, 22.05, 11.025, 48, 32, 24, 16, 12, 8 kHz and the like). Fractional rates are not tried: no source says what the generator does with them.
+- Rates are the exact divisions of the 176.4 kHz or 192 kHz master by an eight-bit divisor, 8 to 48 kHz (44.1, 22.05, 11.025, 48, 32, 24, 16, 12, 8 kHz and the like). Fractional rates are not tried: no source says what the generator does with them. Board 13 accepts only 44.1 kHz: the model's AES3 output does not follow generator 2 and no source says how the real board's does (`Board::rate_ok`).
 
 **Unknown.** Reset and read-back values of every register; what the clock flag bits 10:9 do (both public drivers write bit 9, the driver writes 0x600); the hardware gain mapping (the driver writes IRIX's start value `0xd6d6d6d6` and scales samples in software); whether silicon implements all 25 bits of the length field.
 

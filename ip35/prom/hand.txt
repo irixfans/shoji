@@ -17,37 +17,57 @@
 0x100
 0x380
 0x3c994
+# Table-proven starts that later became rebuilt functions of their own (l1.rs, router.rs), so the scan must start them too.
+0xd8e8
+0xd9b8
+0x208e8
+0x16b64
+0x16c4c
+0x17204
+# Table-proven starts that sit next to a rebuilt monitor function (monitor.rs), so the scan must start them too.
+0x14698
+0x14960
+0x14c8c
+0x14d00
+# Table-proven start that follows the rebuilt hub function 0x3999c (hub.rs), so the scan must start it too.
+0x39a0c
+# Table-proven start that follows the rebuilt diag function 0x3a1ec (diag.rs), so the scan must start it too.
+0x3a258
+# Table-proven starts that later became rebuilt functions of their own (l1.rs, console.rs), so the scan must start them too.
+# Table-proven starts that later became rebuilt functions of their own (l1.rs, boot.rs), so the scan must start them too.
+# Table-proven starts that follow rebuilt functions of the cache module (cache.rs).
+# 0x13878 follows the rebuilt 0x13738; the code pointer tables prove it.
+0xd6d0
+0x1b9d4
+0x1e200
+0x1e368
+0x14b50
+0x37e08
+0x13878
+# Table-proven starts that follow rebuilt functions of the klconfig module (klconfig.rs): 0x12284 follows the rebuilt 0x1207c.
+0x12284
+# Table-proven starts that sit next to a rebuilt uart function (uart.rs), so the scan must start them too.
+# 0xfdfc follows the rebuilt 0xfb58; the code pointer tables prove it.
+0x60dc
+0x3cc40
+0x3ce88
+0xfdfc
 # The span after fn_6b9d0's nine instructions (0x6b9d0-0x6b9f4) up to the base I/O gzip is data, not code: no return,
 # call or frame allocation in it. Records and code pointer tables, the string pool, more records, zero padding.
 data 0x6b9f4 0x6efa8
 data 0x6efa8 0x89a20
 data 0x89a20 0x8ac88
 data 0x8ac88 0x8bbb0
-# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 106 entries of pointer tables that
+# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 82 entries of pointer tables that
 # land in no switch table's single function. 28 more table targets lie inside rebuilt functions and are left alone,
 # since a start there would change a rebuilt function's size: 0x61fc, 0xc540, 0xcc5c, 0xccd0, 0xcd80, 0xced4, 0xd204,
 # 0xd384, 0xda34, 0x13c10, 0x13e48, 0x28c4c, 0x28e14, 0x28ec8, 0x28f9c, 0x2d928, 0x2d98c, 0x35cb0, 0x35ebc, 0x37538,
 # 0x377e0, 0x37904, 0x37ad0, 0x37ba8, 0x4ecd8, 0x4ece0, 0x4ece8, 0x4ecf0.
 0x5468
 0x5824
-0x60dc
 0xd118
-0xd6d0
-0xd8e8
-0xd9b8
 0xf754
-0xfdfc
-0x12284
-0x13878
-0x14698
-0x14960
-0x14b50
-0x14c8c
-0x14d00
 0x16354
-0x16b64
-0x16c4c
-0x17204
 0x18430
 0x1a89c
 0x1ab34
@@ -56,13 +76,9 @@ data 0x8ac88 0x8bbb0
 0x1ae60
 0x1b1f0
 0x1b2b4
-0x1b9d4
 0x1bf5c
-0x1e200
-0x1e368
 0x1e8a8
 0x202a8
-0x208e8
 0x27da0
 0x28960
 0x289a4
@@ -81,7 +97,6 @@ data 0x8ac88 0x8bbb0
 0x349dc
 0x35160
 0x35760
-0x37e08
 0x37fac
 0x380dc
 0x38278
@@ -99,12 +114,10 @@ data 0x8ac88 0x8bbb0
 0x3915c
 0x39244
 0x393cc
-0x39a0c
 0x39e98
 0x39fd0
 0x3a09c
 0x3a148
-0x3a258
 0x3a464
 0x3a518
 0x3a71c
@@ -128,9 +141,7 @@ data 0x8ac88 0x8bbb0
 0x3ca6c
 0x3cb2c
 0x3cb90
-0x3cc40
 0x3cd74
 0x3cdd8
-0x3ce88
 0x3d080
 0x3d0e4

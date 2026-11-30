@@ -18,7 +18,7 @@ every function start and its size, from the image's own control flow.
 | Path | What |
 |---|---|
 | `src/` | the Rust, a module per behaviour group |
-| `src/pk_*.rs` | one module per work package: a flash range each (below) |
+| `src/*.rs` | one module per subsystem, named as in `subsystems.tsv` (layout below) |
 | `unpack/` | the unpacker of the packed image (below) |
 | `functions.txt` | flash offset, size and neutral name of every function |
 | `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
@@ -42,7 +42,10 @@ comparison.
 
 ## Work packages
 
-| Module | Flash range |
+The code was rebuilt one package at a time, each its own module `src/pk_<name>.rs`. All of them have moved into the
+subsystem modules (below); the packages remain the names the notes and `modules.json` use for these flash ranges.
+
+| Package | Flash range |
 |---|---|
 | `pk_a` | `0x00000`-`0x01a58`: vector table, reset vector, exception vector, reset assembly |
 | `pk_b` | `0x01cd8`-`0x034ec` |
@@ -130,8 +133,10 @@ Naming rule: a snake_case verb phrase for what the function does, with no flash 
 no name taken from SGI's text or tables; it is unique inside its module, so the module carries the subsystem and the name does
 not repeat it. A function keeps its `#[export_name]` (`rb_fn_<offset>`) and `.text.fn_<offset>` section whatever it is called, so
 the overlay, the comparer and every `extern fn_<offset>` call stay as they are, and its doc comment starts with `/// 0x<offset>`.
-Move a package one module at a time and check that the image is byte-identical (`cmp` of the overlay's output before and after).
-`src/router.rs` is the first move (the routing tables' distribution, from `pk_ai`).
+Every package has moved: `src/router.rs` first (the routing tables' distribution, from `pk_ai`), then the other packages in
+seven batches of about ten. A move changes the compiler's output even when no source line changes (one codegen unit with
+LTO orders functions by symbol and module path), so the image is not byte-identical across a move. Each batch is checked
+by the build step with the stock payload: every scenario passes or is a documented divergence.
 
 ## Packed image
 
@@ -167,7 +172,7 @@ A function too big for any hole goes in pieces: a main piece in its own range an
 (its Rust inlined whole is 1,316 bytes against SGI's 1,128, and no hole that size is left once the other overflow functions are placed). A smaller opt-level does not help (`z` saves 1.1 percent of the overflow code and breaks the link).
 
 The main routine at `0x58c3c` is the exception to the rules below. SGI's callees need its 1,184-byte frame at SGI's
-address, and its Rust is larger than the function, so `src/pk_main.rs` makes the frame and saves registers in SGI's
+address, and its Rust is larger than the function, so `src/boot.rs` makes the frame and saves registers in SGI's
 order in assembly, and runs a body that has no frame of its own: it keeps its state in SGI's spill slots and reaches
 SGI's code through inline assembly. `tools/check_frameless.py` fails the build if the compiler gives the body a frame,
 a callee-saved register, or a value in `$at` across a call. It is larger than any one hole below the copy end, so it

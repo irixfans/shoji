@@ -1,0 +1,17 @@
+# usage: . shared-target.sh; shared_target DIR LOCKFILE PROFILE TRIPLE   Sets CARGO_TARGET_DIR to DIR. With the build
+# cache mounted, DIR becomes a link to the one cargo target kept for this toolchain, lock file, profile and triple
+# (tools/buildcache/buildcache), and the calling script holds that target's lock until it exits.
+shared_target() {
+  CARGO_TARGET_DIR=$1; export CARGO_TARGET_DIR
+  [ -n "${SHOJI_CACHE:-}" ] || return 0
+  found=$(python3 -I /src/tools/buildcache/buildcache target "$@" 2>/dev/null) || found=
+  [ -n "$found" ] || return 0
+  { read -r target; read -r lock; } <<EOT
+$found
+EOT
+  exec 9>"$lock"
+  flock 9
+  mkdir -p "$target"
+  [ -L "$1" ] || rm -rf "$1"
+  ln -sfn "$target" "$1"
+}

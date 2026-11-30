@@ -1,78 +1,46 @@
 //! The default cache-operation table entries: one `cache` instruction each, on the address masked to the line
 //! of the instruction, data or secondary cache. The R10000's own routines replace some.
 
-unsafe extern "C" {
-    pub fn cache_op_nop(a: u32);
-    pub fn cache_op_index_invalidate_i(a: u32);
-    pub fn cache_op_index_load_tag_i(a: u32);
-    pub fn cache_op_index_store_tag_i(a: u32);
-    pub fn cache_op_hit_invalidate_i(a: u32);
-    pub fn cache_op_fill_i(a: u32);
-    pub fn cache_op_fill_i_second(a: u32);
-    pub fn cache_op_index_wb_inval_d(a: u32);
-    pub fn cache_op_index_load_tag_d(a: u32);
-    pub fn cache_op_index_store_tag_d(a: u32);
-    pub fn cache_op_create_dirty_exclusive_d(a: u32);
-    pub fn cache_op_hit_invalidate_d(a: u32);
-    pub fn cache_op_hit_wb_inval_d(a: u32);
-    pub fn cache_op_hit_wb_inval_d_second(a: u32);
-    pub fn cache_op_index_wb_inval_s(a: u32);
-    pub fn cache_op_index_load_tag_s(a: u32);
-    pub fn cache_op_index_store_tag_s(a: u32);
-    pub fn cache_op_create_dirty_exclusive_s(a: u32);
-    pub fn cache_op_hit_invalidate_s(a: u32);
-    pub fn cache_op_hit_wb_inval_s(a: u32);
-    pub fn cache_op_hit_wb_inval_s_second(a: u32);
-    pub fn cache_op_hit_set_virtual_sd(a: u32);
+use core::arch::asm;
+
+use crate::cpu::{DCACHE_MASK, ICACHE_MASK, SCACHE_MASK, word};
+
+// The `second` entries are SGI's copies of other entries; the marker keeps the compiler from folding them.
+macro_rules! stub {
+    ($name:ident, $mask:ident, $op:literal $(, $copy:literal)?) => {
+        #[unsafe(no_mangle)]
+        #[unsafe(link_section = ".text.cache_op_stubs")]
+        #[inline(never)]
+        pub unsafe extern "C" fn $name(a: u32) {
+            let p = a & !word(&$mask);
+            unsafe { asm!(concat!("cache ", $op, ", 0({p})" $(, " # ", $copy)?), p = in(reg) p, options(nostack)) }
+        }
+    };
 }
 
-core::arch::global_asm!(
-    r#"
-    .set noreorder
-    .set noat
-    .set mips3
-    .section .text.cache_op_stubs, "ax"
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cache_op_stubs")]
+#[inline(never)]
+pub unsafe extern "C" fn cache_op_nop(_a: u32) {}
 
-    .macro CACHE_STUB name, mask, op
-    .globl \name
-\name:
-            addiu $sp,$sp,-0xb0
-            sd $t0,0x80($sp)
-            lui $t0,%hi(\mask)
-            lw $t0,%lo(\mask)($t0)
-            nor $t0,$t0,$zero
-            and $t0,$t0,$a0
-            cache \op,0($t0)
-            ld $t0,0x80($sp)
-            jr $ra
-            addiu $sp,$sp,0xb0
-    .endm
-
-    .globl cache_op_nop
-cache_op_nop:
-            jr $ra
-            add $zero,$zero,$zero
-
-    CACHE_STUB cache_op_index_invalidate_i, ICACHE_MASK, 0x00
-    CACHE_STUB cache_op_index_load_tag_i, ICACHE_MASK, 0x04
-    CACHE_STUB cache_op_index_store_tag_i, ICACHE_MASK, 0x08
-    CACHE_STUB cache_op_hit_invalidate_i, ICACHE_MASK, 0x10
-    CACHE_STUB cache_op_fill_i, ICACHE_MASK, 0x14
-    CACHE_STUB cache_op_fill_i_second, ICACHE_MASK, 0x14
-    CACHE_STUB cache_op_index_wb_inval_d, DCACHE_MASK, 0x01
-    CACHE_STUB cache_op_index_load_tag_d, DCACHE_MASK, 0x05
-    CACHE_STUB cache_op_index_store_tag_d, DCACHE_MASK, 0x09
-    CACHE_STUB cache_op_create_dirty_exclusive_d, DCACHE_MASK, 0x0d
-    CACHE_STUB cache_op_hit_invalidate_d, DCACHE_MASK, 0x11
-    CACHE_STUB cache_op_hit_wb_inval_d, DCACHE_MASK, 0x15
-    CACHE_STUB cache_op_hit_wb_inval_d_second, DCACHE_MASK, 0x15
-    CACHE_STUB cache_op_index_wb_inval_s, SCACHE_MASK, 0x03
-    CACHE_STUB cache_op_index_load_tag_s, SCACHE_MASK, 0x07
-    CACHE_STUB cache_op_index_store_tag_s, SCACHE_MASK, 0x0b
-    CACHE_STUB cache_op_create_dirty_exclusive_s, SCACHE_MASK, 0x0f
-    CACHE_STUB cache_op_hit_invalidate_s, SCACHE_MASK, 0x13
-    CACHE_STUB cache_op_hit_wb_inval_s, SCACHE_MASK, 0x17
-    CACHE_STUB cache_op_hit_wb_inval_s_second, SCACHE_MASK, 0x17
-    CACHE_STUB cache_op_hit_set_virtual_sd, SCACHE_MASK, 0x1f
-    "#
-);
+stub!(cache_op_index_invalidate_i, ICACHE_MASK, "0x00");
+stub!(cache_op_index_load_tag_i, ICACHE_MASK, "0x04");
+stub!(cache_op_index_store_tag_i, ICACHE_MASK, "0x08");
+stub!(cache_op_hit_invalidate_i, ICACHE_MASK, "0x10");
+stub!(cache_op_fill_i, ICACHE_MASK, "0x14");
+stub!(cache_op_fill_i_second, ICACHE_MASK, "0x14", "copy");
+stub!(cache_op_index_wb_inval_d, DCACHE_MASK, "0x01");
+stub!(cache_op_index_load_tag_d, DCACHE_MASK, "0x05");
+stub!(cache_op_index_store_tag_d, DCACHE_MASK, "0x09");
+stub!(cache_op_create_dirty_exclusive_d, DCACHE_MASK, "0x0d");
+stub!(cache_op_hit_invalidate_d, DCACHE_MASK, "0x11");
+stub!(cache_op_hit_wb_inval_d, DCACHE_MASK, "0x15");
+stub!(cache_op_hit_wb_inval_d_second, DCACHE_MASK, "0x15", "copy");
+stub!(cache_op_index_wb_inval_s, SCACHE_MASK, "0x03");
+stub!(cache_op_index_load_tag_s, SCACHE_MASK, "0x07");
+stub!(cache_op_index_store_tag_s, SCACHE_MASK, "0x0b");
+stub!(cache_op_create_dirty_exclusive_s, SCACHE_MASK, "0x0f");
+stub!(cache_op_hit_invalidate_s, SCACHE_MASK, "0x13");
+stub!(cache_op_hit_wb_inval_s, SCACHE_MASK, "0x17");
+stub!(cache_op_hit_wb_inval_s_second, SCACHE_MASK, "0x17", "copy");
+stub!(cache_op_hit_set_virtual_sd, SCACHE_MASK, "0x1f");

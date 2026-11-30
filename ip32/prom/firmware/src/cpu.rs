@@ -3,10 +3,9 @@
 //!
 //! The initialisers (`cache_select` and the family modules) are written against `cache_select::Hw`; `Real`
 //! is the machine. The R10000's routines are Rust around single `cache` and CP0 instructions, issued in the
-//! order SGI's are, because that sequence is what the machine sees. `icache_fill_tags` and `scache_probe`
-//! are still SGI's instructions.
+//! order SGI's are, because that sequence is what the machine sees.
 
-use core::arch::{asm, global_asm};
+use core::arch::asm;
 
 use crate::cache_select::{Hw, Routine, Word};
 use crate::hw::*;
@@ -46,11 +45,6 @@ pub static CACHE_TABLE: Global<[u32; 32]> = Global::new([0; 32]);
 const SLOT_ICACHE_INDEX_INV: usize = 0;
 const SLOT_DCACHE_INDEX_INV: usize = 10;
 const SLOT_SCACHE_INDEX_INV: usize = 20;
-
-unsafe extern "C" {
-    fn icache_fill_tags(a: u32);
-    fn scache_probe(a: u32);
-}
 
 /// The address of a table routine.
 fn address(r: Routine) -> u32 {
@@ -337,7 +331,7 @@ index_inv!(scache_index_inv, "0x3");
 #[inline(never)]
 pub unsafe extern "C" fn cache_nothing(_a: u32) {}
 
-fn word(w: &Global<u32>) -> u32 {
+pub(crate) fn word(w: &Global<u32>) -> u32 {
     unsafe { core::ptr::read_volatile(w.get()) }
 }
 
@@ -415,7 +409,7 @@ pub unsafe extern "C" fn scache_set_tags(a: u32) {
 
 /// The tag of way `W` after a index-load-tag, with two spacer instructions as SGI's has.
 #[inline(always)]
-fn dcache_tag<const W: u32>(a: u32) -> u32 {
+pub(crate) fn dcache_tag<const W: u32>(a: u32) -> u32 {
     let tag: u32;
     unsafe {
         match W {
@@ -453,158 +447,95 @@ pub unsafe extern "C" fn dcache_op_17(a: u32) {
     }
 }
 
-global_asm!(
-    r#"
-    .set noreorder
-    .set noat
-    .set mips3
+/// SGI's routine ANDs `a` with the caller's `$9` where it means the line mask, so the result depends on
+/// that register. A naked entry hands it on as the second argument before any compiled code can touch it.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[unsafe(naked)]
+pub unsafe extern "C" fn icache_fill_tags(_a: u32) {
+    core::arch::naked_asm!(".set push", ".set noreorder", "j {body}", "move $5, $9", ".set pop", body = sym icache_fill_tags_body);
+}
 
-    .section .text.cacheops, "ax"
-    .globl icache_fill_tags
-icache_fill_tags:
-            addiu $29,$29,-176             # 81006640
-            sd $8,128($29)                 # 81006644
-            lui $8,%hi(ICACHE_LINE)        # 81006648
-            lw $8,%lo(ICACHE_LINE)($8)     # 8100664c
-            sd $10,112($29)                # 81006650
-            sd $9,120($29)                 # 81006654
-            addi $10,$8,-1                 # 81006658
-            nor $10,$10,$0                 # 8100665c
-            and $9,$9,$4                   # 81006660
-            sw $9,168($29)                 # 81006664
-            lui $10,0xa000                 # 81006668
-            or $9,$9,$10                   # 8100666c
-            sw $9,164($29)                 # 81006670
-            lui $9,%hi(icache_fill_tags_uncached)          # 81006674
-            addiu $9,$9,%lo(icache_fill_tags_uncached)     # 81006678
-            or $10,$10,$9                  # 8100667c
-            sd $31,136($29)                # 81006680
-            jr $10                         # 81006684
-            sd $11,104($29)                # 81006688
-icache_fill_tags_uncached:
-            mtc0 $0,$29                    # 8100668c
-            lw $9,168($29)                 # 81006690
-            lw $11,164($29)                # 81006694
-            cache 0x0,0($9)                # 81006698
-icache_fill_tags_loop:
-            lw $10,0($11)                  # 8100669c
-            mtc0 $10,$28                   # 810066a0
-            addi $8,$8,-4                  # 810066a4
-            addi $11,$11,4                 # 810066a8
-            cache 0x1c,0($9)               # 810066ac
-            bgtz $8,icache_fill_tags_loop              # 810066b0
-            addi $9,$9,4                   # 810066b4
-            sll $8,$4,0x3                  # 810066b8
-            srl $8,$8,0xf                  # 810066bc
-            sll $8,$8,0x8                  # 810066c0
-            ori $8,$8,0x48                 # 810066c4
-            mtc0 $8,$28                    # 810066c8
-            lw $9,168($29)                 # 810066cc
-            cache 0x8,0($9)                # 810066d0
-            ld $31,136($29)                # 810066d4
-            ld $8,128($29)                 # 810066d8
-            ld $9,120($29)                 # 810066dc
-            ld $10,112($29)                # 810066e0
-            ld $11,104($29)                # 810066e4
-            jr $31                         # 810066e8
-            addiu $29,$29,176              # 810066ec
-    .globl scache_probe
-scache_probe:
-            addiu $29,$29,-176             # 810068e4
-            sd $8,120($29)                 # 810068e8
-            lui $8,%hi(DCACHE_MASK)        # 810068ec
-            lw $8,%lo(DCACHE_MASK)($8)     # 810068f0
-            sd $9,112($29)                 # 810068f4
-            sd $1,136($29)                 # 810068f8
-            nor $8,$8,$0                   # 810068fc
-            sd $31,128($29)                # 81006900
-            sd $10,104($29)                # 81006904
-            sd $4,96($29)                  # 81006908
-            and $9,$4,$8                   # 8100690c
-            cache 0x5,0($9)                # 81006910
-            nop                            # 81006914
-            nop                            # 81006918
-            mfc0 $8,$28                    # 8100691c
-            nop                            # 81006920
-            nop                            # 81006924
-            srl $8,$8,0x6                  # 81006928
-            andi $10,$8,0x3                # 8100692c
-            beqz $10,scache_probe_way1             # 81006930
-            nop                            # 81006934
-            sll $10,$4,0x3                 # 81006938
-            srl $8,$8,0x2                  # 8100693c
-            srl $10,$10,0xf                # 81006940
-            bne $8,$10,scache_probe_way1           # 81006944
-            nop                            # 81006948
-            b scache_probe_done                    # 8100694c
-            li $2,1                        # 81006950
-scache_probe_way1:
-            cache 0x5,1($9)                # 81006954
-            nop                            # 81006958
-            nop                            # 8100695c
-            mfc0 $8,$28                    # 81006960
-            nop                            # 81006964
-            nop                            # 81006968
-            srl $8,$8,0x6                  # 8100696c
-            andi $10,$8,0x3                # 81006970
-            beqz $10,scache_probe_way2             # 81006974
-            nop                            # 81006978
-            sll $10,$4,0x3                 # 8100697c
-            srl $8,$8,0x2                  # 81006980
-            srl $10,$10,0xf                # 81006984
-            bne $8,$10,scache_probe_way2           # 81006988
-            nop                            # 8100698c
-            b scache_probe_done                    # 81006990
-            li $2,1                        # 81006994
-scache_probe_way2:
-            cache 0x7,0($9)                # 81006998
-            nop                            # 8100699c
-            nop                            # 810069a0
-            mfc0 $8,$28                    # 810069a4
-            srl $8,$8,0xa                  # 810069a8
-            andi $10,$8,0x3                # 810069ac
-            beqz $10,scache_probe_way3             # 810069b0
-            nop                            # 810069b4
-            sll $10,$4,0x3                 # 810069b8
-            srl $8,$8,0x2                  # 810069bc
-            srl $10,$10,0x15               # 810069c0
-            bne $8,$10,scache_probe_way3           # 810069c4
-            nop                            # 810069c8
-            b scache_probe_done                    # 810069cc
-            li $2,1                        # 810069d0
-scache_probe_way3:
-            cache 0x7,1($9)                # 810069d4
-            nop                            # 810069d8
-            nop                            # 810069dc
-            mfc0 $8,$28                    # 810069e0
-            nop                            # 810069e4
-            nop                            # 810069e8
-            srl $8,$8,0xa                  # 810069ec
-            andi $10,$8,0x3                # 810069f0
-            beqz $10,scache_probe_miss             # 810069f4
-            nop                            # 810069f8
-            sll $10,$4,0x3                 # 810069fc
-            srl $8,$8,0x2                  # 81006a00
-            srl $10,$10,0x15               # 81006a04
-            bne $8,$10,scache_probe_miss           # 81006a08
-            nop                            # 81006a0c
-            b scache_probe_done                    # 81006a10
-            li $2,1                        # 81006a14
-scache_probe_miss:
-            move $2,$0                     # 81006a18
-scache_probe_done:
-            ld $31,128($29)                # 81006a1c
-            ld $1,136($29)                 # 81006a20
-            ld $8,120($29)                 # 81006a24
-            ld $9,112($29)                 # 81006a28
-            ld $10,104($29)                # 81006a2c
-            ld $4,96($29)                  # 81006a30
-            jr $31                         # 81006a34
-            addiu $29,$29,176              # 81006a38
-            nop                            # 81006a3c
-sync_helper:
-            sync                           # 81006a40
-            jr $31                         # 81006a44
-            nop                            # 81006a48
-    "#
-);
+/// Index-invalidates the line at `a & caller_t1`, fills it a word at a time from memory through its
+/// uncached view, then stores the line's tag.
+#[inline(never)]
+extern "C" fn icache_fill_tags_body(a: u32, caller_t1: u32) {
+    let line = word(&ICACHE_LINE);
+    let index = caller_t1 & a;
+    // The fill runs from the uncached alias so it does not invalidate its own code.
+    let alias = (icache_fill_loop as *const () as usize as u32) | 0xa000_0000;
+    unsafe {
+        core::mem::transmute::<u32, unsafe extern "C" fn(u32, u32, u32)>(alias)(index, line, a);
+    }
+}
+
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+unsafe extern "C" fn icache_fill_loop(index: u32, line: u32, a: u32) {
+    let (mut p, mut src, mut left) = (index, index | 0xa000_0000, line as i32);
+    unsafe { asm!(".set push", ".set noat", "mtc0 $0, $29", "cache 0x0, 0({p})", ".set pop", p = in(reg) p, options(nostack)) };
+    loop {
+        let w = unsafe { core::ptr::read_volatile(src as usize as *const u32) };
+        unsafe { asm!(".set push", ".set noat", "mtc0 {w}, $28", "nop", "nop", "cache 0x1c, 0({p})", ".set pop", w = in(reg) w, p = in(reg) p, options(nostack)) };
+        left = left.wrapping_sub(4);
+        src = src.wrapping_add(4);
+        p = p.wrapping_add(4);
+        if left <= 0 {
+            break;
+        }
+    }
+    unsafe {
+        asm!(".set push", ".set noat", "mtc0 {t}, $28", "nop", "cache 0x8, 0({i})", ".set pop",
+            t = in(reg) icache_tag_lo(a), i = in(reg) index, options(nostack));
+    }
+}
+
+/// The tag of way `W` (0 or 1) of the secondary cache after an index-load-tag, with two spacer instructions
+/// as SGI's has.
+#[inline(always)]
+fn scache_tag<const W: u32>(a: u32) -> u32 {
+    let tag: u32;
+    unsafe {
+        match W {
+            0 => asm!(".set push", ".set noat", "cache 0x7, 0({a})", "nop", "nop", "mfc0 {t}, $28", ".set pop", a = in(reg) a, t = out(reg) tag, options(nostack)),
+            _ => asm!(".set push", ".set noat", "cache 0x7, 1({a})", "nop", "nop", "mfc0 {t}, $28", ".set pop", a = in(reg) a, t = out(reg) tag, options(nostack)),
+        }
+    }
+    tag
+}
+
+/// Whether `a`'s line is in either way of the primary data cache or the secondary cache's two ways, read by
+/// index; 1 on the first hit, else 0.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".text.cacheops")]
+#[inline(never)]
+pub unsafe extern "C" fn scache_probe(a: u32) -> u32 {
+    let index = a & !word(&DCACHE_MASK);
+    let hit = tag_hits(a, dcache_tag::<0>(index), 6, 15)
+        || tag_hits(a, dcache_tag::<1>(index), 6, 15)
+        || tag_hits(a, scache_tag::<0>(index), 10, 21)
+        || tag_hits(a, scache_tag::<1>(index), 10, 21);
+    hit as u32
+}
+
+/// Index operation `OP` on every line of a cache from the top down, a `sync` before each when `SYNC`: the
+/// flush loop of the R4000 family.
+#[inline(always)]
+pub(crate) fn sweep_down<const OP: u32, const SYNC: bool>(size: u32, line: u32) {
+    let mut i = size.wrapping_sub(line) as i32;
+    while i >= 0 {
+        if SYNC {
+            sync();
+        }
+        unsafe { asm!("cache {op}, 0({p})", op = const OP, p = in(reg) 0x8000_0000 | i as u32, options(nostack)) };
+        i = i.wrapping_sub(line as i32);
+    }
+}
+
+/// Runs `f` from its uncached alias, as SGI's flush loops do, so they do not invalidate their own code.
+#[inline(always)]
+pub(crate) unsafe fn call_uncached<R>(f: unsafe extern "C" fn() -> R) -> R {
+    let alias = (f as usize as u32) | 0xa000_0000;
+    unsafe { core::mem::transmute::<u32, unsafe extern "C" fn() -> R>(alias)() }
+}

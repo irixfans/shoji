@@ -113,11 +113,13 @@ anything that changes between runs: clocks, the pointer, the dialogs that follow
   writes a HAL index after the kernel's last flush of the fixed entries, and every processor holds the same entries.
   With `--user-device FILE` (a trace of writes that map a user address to a device page) it also fails if any user-mode
   device mapping was made. `TLB_TRACE=1 boot CHECK` records both traces for an Origin check and runs the check.
+- `memwatch` finds what stores to a guest address, with no gdb: start the emulator with `BOOT_QEMU_EXTRA='-gdb unix:SOCK,server=on,wait=off'` (a unix socket reaches into `origin350-net`'s network namespace) and run `memwatch --sock SOCK --entry ADDR --watch ADDR:LEN`. It runs to the breakpoint ENTRY, watches the range through its KSEG0, KSEG1 and XKPHYS aliases, and logs the CPU, pc, ra, sp and registers of every CPU at the first non-zero store (`--nonzero`); `--also-break ADDR` and `--dump ADDR:LEN` log each CPU that reaches an address and the memory around it. Host test: `python3 -m unittest test_memwatch`.
 - `envtest` is the native program of `indy-restart` (built by `stage-build` to `BUILD/tests/autochk.exe`, installed by `bigdisk.sh`'s `AUTOCHK`):
   it prints `ENVTEST:` lines on the HAL's console for the boot variable `NTENVTEST`, absent on a first boot and kept across a restart.
   Its `osmode` feature is `origin300-return`'s program (`BUILD/tests/osmode.exe`): `OSMODE:` lines for `OSMODE=irix`, set on the first boot (told by a marker file) and absent on the second.
 - `../vhdisk/vhdisk` makes the chain loader's boot disk (an SGI volume header carrying `shim`, `layer` and `stock0`, and `stock1` for a second node) for the `*-prom-desktop` checks. `ip35flash` seeds the Origin 300's 16 MiB boot flash from SGI's payload, the fixture QEMU's own tests pin.
-- `stage-build WORK BUILD` builds each port's HAL and the drivers the checks install.
+- `stage-build WORK BUILD` builds each port's HAL and the drivers the checks install. `BUILD` holds the files a boot reads; the cargo
+  targets are in the shared build cache, so `WORK` stays small (it carries a `CACHEDIR.TAG`).
 - `imgcmp A B` says whether two PE images differ in anything but the linker's time stamp and
   checksum. A change that only moves code between crates should leave every HAL and driver identical.
 
@@ -143,5 +145,22 @@ WORK=$W/work BUILD=$W/build tools/bootslot/bootslot tools/bootcheck/boot o2-prom
 ```
 
 ORIGAMI is an Launcher checkout; the other commands run in this one. `boot` ends with the check's verdict (`bootcheck: CHECK: ok`); the serial log and
-screendumps are in `$W/work/boot/CHECK/`. Copy what the notebook needs, then `LAUNCHER/tools/launcher release "$W"`. A desktop check boots the disk its
+screendumps are in `$W/work/boot/CHECK/`. Copy what the notebook needs, then run `LAUNCHER/tools/launcher release "$W"`: every proof releases its scratch when done, and a proof that
+leaves it behind holds the space until it expires. A desktop check boots the disk its
 Setup check made (`o2-setup` for the O2), which the first run on new inputs makes (about 20 minutes on a busy host) and `SETUP_DISKS` keeps.
+
+## Playing with the O2 by hand
+
+`tools/o2play` starts QEMU's `o2` on the rebuilt PROM for someone at the keyboard. It builds the image the way `boot o2-prom-desktop`
+does (`o2prom-image.sh`) and keeps it under the throwaway root, keyed on the sources, so a second run starts at once. The window opens, the
+serial console is this terminal (`-serial mon:stdio`), and nothing is typed or screendumped for you.
+
+```sh
+. "$(cat ~/.config/launcher/durable-root)"/testbench/ip32/ip32.env
+tools/o2play [--variant ship|proof] [--module r5000|r10000] [--dual] [--disk PATH | --no-disk] [--vnc :N]
+```
+
+Defaults: the ship image (with the boot art), the R5000, the little-endian image, and the newest `o2-setup-*/disk.raw` under `SETUP_DISKS`
+attached on the aic0 bus at SCSI id 1 with `snapshot=on`, so the kept disk never changes. `--dual` builds the dual-order image, `--display TYPE`
+picks another QEMU display, `--dry-run` prints the plan and stops. That disk is the Setup result, not the copy a check refreshes with this
+tree's HAL and drivers (`tools/ntsetup/refresh`); `--disk` takes such a copy. `O2PLAY_CACHE` moves the image cache.

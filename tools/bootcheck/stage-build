@@ -5,6 +5,8 @@
 # The audio DLLs (maceaud, hal2, rad1) land in BUILD/drivers beside
 # their .sys files; a missing one stops the stage, since the audio checks would otherwise boot with mmdrv.dll alone.
 # build-all.sh leaves only the last HAL in out/hal, so the HALs are built one port at a time here.
+# The cargo targets live in the shared build cache (tools/buildcache/buildcache), not in WORK, so WORK is small and
+# tagged as a cache directory; only BUILD's files are what a boot reads.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -12,6 +14,7 @@ work=$(cd "$1" && pwd) build=$2
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
 mkdir -p "$build/hals" "$build/drivers" "$build/tests"
 build=$(cd "$build" && pwd)
+python3 -I "$repo/tools/buildcache/buildcache" tag "$work"
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$work" env SHOJI_NATIVE=1 "$@"; }
 [ -e "$work/kits" ] || { ctr sh -c 'ln -sfn /opt/nt/kits /w/kits; ln -sfn /opt/nt/nt4 /w/nt4'; }
 for port in ip27 ip35 ip30 ip22 ip32; do

@@ -122,6 +122,15 @@ impl Tree {
         self.n == 0
     }
 
+    /// A tree built into zeroed `.bss` is empty; if not, a wild store reached it, so say how and where.
+    pub fn assert_empty(&self) {
+        assert!(
+            self.n == 0 && self.id_used == 0 && self.cfg_used == 0,
+            "tree not empty before it is built: {} nodes, {} id bytes, {} cfg bytes, tree at {:#x}",
+            self.n, self.id_used, self.cfg_used, self as *const Tree as usize
+        );
+    }
+
     /// Add a component as the last child of `parent` (`None` for the system node); returns its
     /// index. `id` is the identifier text, `cfg` the configuration data. `None` when full.
     pub fn add(&mut self, parent: Option<usize>, class: u32, typ: u32, flags: u32, key: u32, id: &str, cfg: &[u8]) -> Option<usize> {

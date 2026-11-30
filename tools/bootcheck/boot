@@ -1143,8 +1143,11 @@ else
     cat "$out/audio.txt"
   fi
 fi
+# the audio verdict is printed above; verify's last line must not say ok over it
+failed=
+[ "${audio_rc:-0}" = 0 ] || failed="--failed audio"
 # shellcheck disable=SC2086
-"$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
+"$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs $failed
 if [ -p "$out/bar2.fifo" ]; then
   wait
   "$here/bootcheck" bar2 "$out/bar2.rle" | tee "$out/bar2.txt"
@@ -1153,4 +1156,3 @@ if [ -n "${TLB_TRACE:-}" ] && [ $port = ip27 ]; then
   wait
   "$here/bootcheck" tlb "$out/tlb-low.log" --wired "${TLB_WIRED:-$wired}" --user-device "$out/tlb-user-device.log"
 fi
-[ "${audio_rc:-0}" = 0 ] || exit 1

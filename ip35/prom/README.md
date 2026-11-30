@@ -22,7 +22,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 
 | Path | What |
 |---|---|
-| `src/pk_*.rs` | one module per work package: a flash range each (below); `src/time.rs` is the first subsystem module (layout below) |
+| `src/pk_*.rs` | one module per work package: a flash range each (below); `src/time.rs` and `src/cpu.rs` are the first subsystem modules (layout below) |
 | `functions.txt` | offset, size and neutral name of every function (1,464) and data span (4), from `tools/pack/funcmap.py` with `hand.txt` |
 | `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
 | `hand.txt` | the starts and removals set by hand, the `data LO HI` spans, and the starts the code pointer tables prove (`funcmap.py --table-starts --rebuilt src`, which leaves out a target inside a rebuilt function) |
@@ -74,7 +74,7 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 | `pk_x02` | 20 routines from `0x3404` to `0x3be0`, in Rust: secondary-cache tag and data accesses by index (`0x3404` and `0x3630` are assembly, cache operations that end in the return's delay slot), a bit count, a lowest-set-bit search, the nop pad before `0x38a0` and the setters of `$f16`-`$f24` and getters of `$f14`-`$f17` (one `dmtc1` or `dmfc1` each) ([spec](../../docs/research/specs/spec-ip35prom-x02.md)) |
 | `pk_x03` | 20 one-register readers at `0x3bec`-`0x3cd8`: `$f18` to `$f24` (7, Rust around one `dmfc1`) and coprocessor 0 registers 1 to 12 and 14 (13, one `dmfc0` each in `naked_asm`, eight bytes apiece) ([spec](../../docs/research/specs/spec-ip35prom-x03.md)) |
 | `pk_x04` | 20 coprocessor 0 accessors reached by register number: the reads of registers 16 to 29 and 31 (`0x3ce8` to `0x3d60`), the writes of registers 1 to 4 (`0x3d98` to `0x3db0`) and the dispatcher that writes a register by number (`0x3d68`); `naked` functions, because each is a coprocessor 0 move ([spec](../../docs/research/specs/spec-ip35prom-x04.md)) |
-| `pk_x05` | 20 coprocessor 0 write routines from `0x3db8` to `0x3e50`, one per register 5 to 24 (`dmtc0 $a1, $N` in the delay slot of the return), `naked_asm` in our words because Rust cannot write coprocessor 0 ([spec](../../docs/research/specs/spec-ip35prom-x05.md)) |
+| `pk_x05` | the 3 coprocessor 0 write routines for registers 5 to 7 (`0x3db8` to `0x3dc8`); the other 17 of its 20 (registers 8 to 24) are in `src/cpu.rs`, with the three for registers 25 to 27 (`0x3e58` to `0x3e68`, [spec](../../docs/research/specs/spec-ip35prom-new-06.md)). `dmtc0 $a1, $N` in the delay slot of the return, `naked_asm` in our words because Rust cannot write coprocessor 0 ([spec](../../docs/research/specs/spec-ip35prom-x05.md)) |
 
 The `naked_asm` modules in the table above are generated from SGI's bytes. They are interim: pending conversion to Rust (the counts per package are in the table).
 
@@ -88,11 +88,11 @@ IP27's wherever the code does the same job. [`subsystems.tsv`](subsystems.tsv) i
 
 | Evidence | Meaning | Rows |
 |---|---|---|
-| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 560 |
-| `strings` | the text the function prints names its job | 124 |
-| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 88 |
+| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 789 |
+| `strings` | the text the function prints names its job | 95 |
+| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 56 |
 | `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 163 |
-| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 364 |
+| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 247 |
 | `none` | nothing settles it | 165 |
 
 The 25 subsystems used are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`, `klconfig`, `ioc3`, `uart`, `nic`, `l1`,
@@ -111,7 +111,7 @@ prefix and no name taken from SGI's text or tables; it is unique inside its modu
 does not repeat it. A function keeps its `#[export_name]` (`rb_fn_<offset>`) and `.text.fn_<offset>` section whatever it is called,
 so the overlay, the comparer and every `extern fn_<offset>` call stay as they are, and its doc comment starts with `/// 0x<offset>`.
 Move a package one module at a time and check that the image is byte-identical (`cmp` of the ELF, and of the overlay's output, before and after).
-`src/time.rs` is the first move (the microsecond timer, from `pk_a`).
+`src/time.rs` is the first move (the microsecond timer, from `pk_a`); `src/cpu.rs` takes the coprocessor 0 write routines from `0x3dd0` on.
 
 ## Rules a rebuilt function lives by
 

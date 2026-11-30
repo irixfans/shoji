@@ -12,7 +12,7 @@ mod scan;
 
 pub use player::{Done, Format, Player, SLOTS};
 pub use record::Recorder;
-pub use resources::{memory_bar, ring_fits};
+pub use resources::{assign_bar0, memory_bar, ring_fits, STATUS_INVALID_PARAMETER};
 pub use scan::{find_on_buses, MAX_BUSES, SLOTS_PER_BUS};
 
 use core::ptr::write_volatile;
@@ -153,6 +153,20 @@ impl Board {
 
     pub fn has_analog(self) -> bool {
         self != Board::Pci
+    }
+
+    /// Whether the board plays `hz` at that rate. The PCI board's AES3 output is only known to run at 44.1 kHz (the model fixes it;
+    /// no source says how its generator 2 is set for others), so it takes no other rate.
+    pub fn rate_ok(self, hz: u32) -> bool {
+        match self {
+            Board::Pci => hz == START_RATE,
+            _ => rate_words(hz, 1).is_some(), // every generator divides alike
+        }
+    }
+
+    /// The `WAVEOUTCAPS` format bits for the rates `rate_ok` accepts: 11.025, 22.05 and 44.1 kHz groups, or 44.1 kHz alone.
+    pub fn caps_formats(self) -> u32 {
+        if self == Board::Pci { 0xf00 } else { 0xfff }
     }
 }
 

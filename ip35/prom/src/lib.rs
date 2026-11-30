@@ -8,8 +8,39 @@
 #![feature(asm_experimental_arch)]
 
 pub mod hw;
-// Subsystem modules (time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod hub;
+// Subsystem modules (cpu, l1, memory and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (cpu, error_report, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (cpu, klconfig, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (cpu, l1, router and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (cpu, l1, monitor and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (console, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod console;
+// Subsystem modules (boot, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod boot;
+// Subsystem modules (cache, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod cache;
+// Subsystem modules (cpu, l1, nic and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+// Subsystem modules (cpu, l1, reset and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod cpu;
+pub mod decompress;
+pub mod error_report;
+// Subsystem modules (cpu, diag, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod diag;
+// Subsystem modules (cpu, environment, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod environment;
+pub mod ioc3;
+pub mod l1;
+pub mod memory;
+pub mod router;
+pub mod monitor;
+pub mod nic;
+pub mod reset;
 pub mod time;
+pub mod util;
+pub mod uart;
+pub mod klconfig;
+pub mod flash;
 pub mod pk_b;
 pub mod pk_c;
 pub mod pk_d;

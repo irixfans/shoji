@@ -65,7 +65,7 @@ fn main() {
     for (_, _, text) in &entries {
         ld.push_str(text);
     }
-    ld.push_str("  /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }\n  .rodata : { *(.rodata .rodata.*) } :mapped\n}\n");
+    ld.push_str("  /DISCARD/ : { *(.MIPS.abiflags) *(.MIPS.options) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }\n  .rodata : { *(.rodata .rodata.*) } :mapped\n}\n");
     for line in std::fs::read_to_string(dir.join("functions.txt")).unwrap().lines() {
         if line.starts_with('#') || line.is_empty() {
             continue;

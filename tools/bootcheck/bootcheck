@@ -680,6 +680,7 @@ def main() -> int:
     v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
     v.add_argument("--blob", action="append", default=[], metavar="NAME=FILE")
     v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
+    v.add_argument("--failed", action="append", default=[], metavar="STEP", help="a step run outside verify (audio) failed: the verdict is FAILED")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
@@ -797,7 +798,7 @@ def main() -> int:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
-    problems = verify(check, a.log, shots, blobs, a.proof)
+    problems = verify(check, a.log, shots, blobs, a.proof) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
     print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")

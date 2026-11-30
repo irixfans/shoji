@@ -310,7 +310,7 @@ patched HAL):
 |---|---|
 | `--m5`, SGI's loader against ours, at the kernel's first instruction (0x805eaabf) | 189 rows: 146 equal, 43 expected-difference, 0 `DIFFERENT`, exit 0 ([the diff](../../docs/notebooks/vixnt/xp-block-diff-20261127.txt)) |
 | `--m5 --tamper` (one bit of our boot device name) | 145 equal, 43 expected, 1 `DIFFERENT`, exit 1 |
-| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: c000021a` (bug check 0x4C), the session manager ended with 0xc0000005, the same parameters under both; exit 0 |
+| `--m5-boot --flash-sgi`, both loaders | both stop with `STOP: c000021a` (bug check 0x4C), the session manager ended with 0xc0000005, the same parameters under both ([ours](../../docs/notebooks/vixnt/xp-our-loader-stop-c000021a-20261127.png), [SGI's](../../docs/notebooks/vixnt/xp-sgi-loader-stop-c000021a-20261127.png)); exit 0 |
 | `--m5-boot --expect-bugcheck 0x7b` with `/bootdevice=` naming a disk that is not there | `STOP: 0x0000007B (0xFD6E2524, 0xC0000034, 0, 0)` INACCESSIBLE_BOOT_DEVICE ([screen](../../docs/notebooks/vixnt/xp-our-loader-stop-7b-20261127.png)); exit 0 |
 | `--m3` with the stock `halborg.dll` and the XP kernel | the three queued-lock imports unresolved, status 15, as the host predicts |
 | Milestone 4 on the Windows 2000 disk with this build | `--m4` 176 rows, 140 equal, 36 expected, 0 `DIFFERENT`, as before; `--m4-boot` reaches the desktop |
@@ -332,6 +332,14 @@ The first runs double-faulted (0x7F) before the session manager, under both load
 stub section on the page that holds the end of the HAL's last discardable section, and XP freed that page with the HAL's start-up
 code, so the next spin lock took a page fault on the stub, the fault took a lock again, and the stack ran out. With the section on a
 page of its own the fault is gone.
+
+The patch appends its `.xpstub` section at RVA 0x244c0, four bytes after the end of the HAL's last discardable section, `.reloc` (RVA 0x244bc).
+Observed in a dump at the stop: the HAL's pages from `0x80371000` unmapped and about 49 nested page-fault frames of 0xEC bytes, the lowest
+one's EIP the stub's entry `0x803764C0`, until the 12 KB kernel stack ran out. Observed with a write watch on the page table entry of
+`0x80376000`: the kernel's routine that frees initialisation pages zeroed it. That the free routine takes a partly used last page is read from
+the observation, not from its code. The earlier experiment (`visws-xp-desktop-20261126`) did not fault on the same disk with unaligned stubs.
+That disk and this one both double-fault on today's QEMU build and on one of 2026-11-26 12:16; the build that experiment used is gone, so why
+it survived is not known.
 
 Not done or not verified: any measurement with a different `LoaderPagesSpanned`; the
 Setup path and the XP CD; a real XP install's registry and drivers; NTFS; more than 32 MB of memory; uniprocessor `ntoskrnl.exe` (the

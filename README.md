@@ -68,7 +68,8 @@ used only by `tools/build hals-x86` ([vixnt](vixnt/README.md)). forge runs `chec
 private registry (`.forge/workflows/kits.yml`).
 
 Builds share a cache for what does not depend on the task: the cargo home, unpacked kits, a Wine prefix
-and finished cargo targets that a new build clones with reflinks. Set `SHOJI_CACHE=DIR` (on the same
+and the cargo targets of the HAL, driver and host-test builds, which `/w/target*` links to (one per toolchain, lock
+file, profile and triple; a build holds its target's lock, and a new one removes all but the 64 most recently used). Set `SHOJI_CACHE=DIR` (on the same
 filesystem as the work directories), or let it default to `<throwaway-root>/cache/shoji` when Launcher names a
 throwaway root; `SHOJI_CACHE=off` turns it off. Entries unused for 7 days go, then the oldest beyond 20 GiB
 ([`tools/buildcache`](tools/buildcache/buildcache)).

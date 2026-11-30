@@ -22,7 +22,7 @@
 0x81004d40 0x81004d68 ~cpu::cache_probe  the table's probe slot; only the range write-back calls it
 0x81005c8c 0x81005cc0 ~cache_config_decode::load_cache_stub_table
 0x810062b0 0x81006518 ~cache_select::init_r10000 R10000 cache geometry and routine table
-0x81006518 0x81006a4c cache_flush_all,flush_loops,cache_nothing,icache_index_inv,icache_fill_tags,icache_fill,icache_hit_inv_18,icache_hit_inv_1c,dcache_index_inv,dcache_set_tags,dcache_probe,dcache_op_19,dcache_op_1d,scache_index_inv,scache_set_tags,dcache_op_17,dcache_op_1b,dcache_op_1f,scache_probe  the R10000 cache routines: Rust around single cache and CP0 instructions, except icache_fill_tags and scache_probe (assembly)
+0x81006518 0x81006a4c cache_flush_all,flush_loops,cache_nothing,icache_index_inv,icache_fill_tags,cpu::icache_fill_tags_body,icache_fill_loop,icache_fill,icache_hit_inv_18,icache_hit_inv_1c,dcache_index_inv,dcache_set_tags,dcache_probe,dcache_op_19,dcache_op_1d,scache_index_inv,scache_set_tags,dcache_op_17,dcache_op_1b,dcache_op_1f,scache_probe  the R10000 cache routines: Rust around single cache and CP0 instructions
 0x81006a40 0x81006a4c ~hw::sync       SYNC helper
 0x810181e0 0x8101830c ~trap_vectors::init_exception_tables
 0x8101830c 0x81018314 =               empty hook

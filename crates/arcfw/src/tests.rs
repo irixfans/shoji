@@ -211,6 +211,21 @@ fn machine_on(hd: Vec<u8>, cd: Vec<u8>) -> (Stage, Fake) {
 const LOADER: &[u8] = b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe";
 
 #[test]
+#[should_panic(expected = "tree not empty before it is built: 1 nodes")]
+fn a_tree_that_is_not_empty_is_named_before_the_first_add() {
+    let mut t = Tree::new();
+    t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", &[0; 88]).unwrap();
+    t.assert_empty();
+}
+
+#[test]
+fn a_fresh_tree_takes_the_platform_block_on_the_system_node() {
+    let mut t = Tree::new();
+    t.assert_empty();
+    assert_eq!(t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", &[0; 88]), Some(0));
+}
+
+#[test]
 #[should_panic(expected = "stage data overwritten: next_fat at")]
 fn a_clobbered_fat_slot_counter_names_its_address() {
     let (mut st, mut p) = machine();

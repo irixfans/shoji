@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, "/work/rec")
 from cpu_families_stock import R10K_CASES, R4X_CASES, R46_CASES, R5K_CASES, RM7K_CASES, OTHER_CASES
-from cpu_unicorn import (M32, STOCK_ROUTINES, STOCK_TABLE, STOCK_WORDS, Machine, line, load_elf, load_flat)
+from cpu_unicorn import (M32, STOCK_ROUTINES, STOCK_TABLE, STOCK_WORDS, Machine, line, load_elf, load_flat, reg)
 
 DISPATCH = 0x810040C0
 FIXTURES = "/work/rec"
@@ -152,6 +152,8 @@ def run_scenario(m, addrs, sc):
     m.cp0 = {}
     m.ev = []
     ret = m.call(addrs[routine], (a0,))
+    if not routine.endswith(("_probe", "scache_size", "reset_tags")):
+        ret = 0                     # a void routine leaves $v0 as the compiler likes; SGI's leaves the caller's
     return [text(m, e) for e in m.ev if e[0] != "W"] + ["ret %#x" % ret]
 
 
@@ -216,10 +218,9 @@ def cmd_check(elf):
     # The initialiser: requests in order (helper requests folded as the recording does), and the final state.
     _, syms = load_elf(elf)
     regions = []
-    for name in ("r4x00_scache_size", "rm7000_reset_tags"):
+    for name in ("r4x00_scache_size", "r4x00_size_probe", "rm7000_reset_tags", "rm7000_reset_uncached"):
         start = syms[name]
-        end = {"r4x00_scache_size": syms["r4x00_flush_all"], "rm7000_reset_tags": syms["rm7000_icache_index_inv"]}[name]
-        regions.append((start, end))
+        regions.append((start, min(a for a in syms.values() if a > start)))     # to the next symbol
     n = 0
     for header, lines in stock_cases(FIXTURES + "/cpu_families_stock.txt"):
         fields = dict(f.split("=") for f in header.split()[2:])
@@ -316,6 +317,8 @@ def run_r10k(m, addrs, sc):
     m.cp0 = {12: status}
     m.ev = []
     m.loads = True
+    if routine == "icache_fill_tags":
+        m.mu.reg_write(reg(9), 0xFFFFFFFF)          # the routine ANDs the address with the caller's $9
     fault = []
     try:
         ret = m.call(addrs[routine], (a0,))

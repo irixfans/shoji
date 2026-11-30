@@ -14,7 +14,7 @@
 # `ia64-efi` builds the Rust hello EFI application and its disk, `ia64-tables` the firmware table dump, `ia64-abi` the C calling convention test, `ia64-probe` the loader's translation setup replayed step by step, `ia64-sintwo` the shim that readies SGI's EFI for a Windows loader, `ia64-drv` the Rust kernel driver (needs
 # the wdk71ia64 kit from NT_KITS, else it skips). Kit steps take the kits from the NT_KITS mirror, or else from the
 # kits image (SHOJI_KITS_IMAGE, default localhost/shoji-kits). WORK_DIR keeps outputs; by default a new directory
-# under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, finished cargo targets) is kept
+# under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, the shared cargo targets of /w/target*) is kept
 # in a shared cache that tools/buildcache/buildcache describes: SHOJI_CACHE names it, "off" turns it off.
 # With SHOJI_NATIVE set (the images, CI) the steps run in place.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios;
@@ -73,11 +73,12 @@ in_tooling() {
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/ntsetup && python3 -m unittest test_refresh)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
   python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
+  python3 -I /src/tools/toolchain/test_test_host.py
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
@@ -93,7 +94,7 @@ in_host_tests() {
   sh /src/tools/toolchain/test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model
   sh /src/tools/toolchain/test-host.sh .
   # the chip crates that run in a driver must also build no_std for the NT target
-  (cd /w/t && CARGO_TARGET_DIR=/w/target-nt-chip cargo build -p gr2 -p kona -p odsy -p mgras --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
+  (cd /w/t && . /src/tools/toolchain/shared-target.sh && shared_target /w/target-nt-chip /src/Cargo.lock release mipsel-nt-coff && cargo build -p gr2 -p kona -p odsy -p mgras --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
 }
 
 in_firmware() {
@@ -241,6 +242,8 @@ in_hals_x86() {
 
 # the vixnt loader: a Rust x86 PE for the Visual Workstation's PROM. No kits; it fails when the toolchain is missing
 in_loader_x86() {
+  # the hive reader is the one loader module that builds on the host
+  rustc --edition 2024 --test /src/vixnt/loader/src/hive.rs -o /w/hive-test && /w/hive-test
   sh /src/vixnt/loader/build.sh /w/out/loader-x86
 }
 
@@ -337,13 +340,7 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
   if [ -n "${SHOJI_CACHE:-}" ]; then
     # a cache that cannot be used leaves the cargo home in the work directory
     if home=$(python3 -I $BC cargo-home 2>/dev/null) && [ -n "$home" ]; then export CARGO_HOME=$home; fi
-    export SHOJI_SHIM=/w/shim
     python3 -I $BC prefix seed /w/prefix
-    # the shim seeds each cargo target from a finished build and publishes cold ones
-    mkdir -p /w/shim
-    printf '#!/bin/sh\nexec python3 -I %s cargo "$@"\n' $BC > /w/shim/cargo
-    chmod +x /w/shim/cargo
-    export PATH=/w/shim:$PATH
   fi
   run_steps "${steps[@]}"
   exit

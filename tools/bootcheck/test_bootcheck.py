@@ -1302,6 +1302,33 @@ class Origin200MpSetupDiskTest(SetupDiskTest):
         self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["txtsetup.oem", "winnt.sif"])
 
 
+class VerdictTest(unittest.TestCase):
+    """A step that failed outside `verify` (the audio comparison) must turn the final verdict line into FAILED."""
+    BOOT = (HERE / "boot").read_text()
+
+    def verify(self, *extra):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "t.toml").write_text('name = "t"\n')
+            (d / "log").write_bytes(b"")
+            return subprocess.run([sys.executable, str(HERE / "bootcheck"), "verify", str(d / "t.toml"), "--log", str(d / "log"), *extra],
+                                  capture_output=True, text=True)
+
+    def test_verify_prints_ok_when_nothing_failed(self):
+        v = self.verify()
+        self.assertEqual((v.returncode, v.stdout.strip()), (0, "bootcheck: t: ok"))
+
+    def test_a_step_failed_elsewhere_makes_the_verdict_failed(self):
+        v = self.verify("--failed", "audio")
+        self.assertEqual(v.returncode, 1)
+        self.assertIn("bootcheck: t: audio", v.stdout)
+        self.assertEqual(v.stdout.strip().splitlines()[-1], "bootcheck: t: FAILED")
+
+    def test_boot_hands_a_failed_audio_verdict_to_verify(self):
+        self.assertRegex(self.BOOT, r'(?m)^\[ "\$\{audio_rc:-0\}" = 0 \] \|\| failed="--failed audio"$')
+        self.assertRegex(self.BOOT, r'(?m)^"\$here/bootcheck" verify .* \$failed$')
+
+
 class Origin200MpSetupTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
     CHECK = HERE / "checks" / "origin200-mp-setup.toml"

@@ -27,7 +27,9 @@ pub const REG_DWORD: u32 = 4;
 pub fn clear_volatile(d: &mut [u8]) -> Res<u32> {
     let mut changed = 0;
     let mut bin = BIN;
-    while bin + 0x20 <= d.len() {
+    // The base block counts the bins; XP leaves zero slack after them when it grows the file.
+    let limit = BIN.saturating_add(le32(d, 0x28)? as usize).min(d.len());
+    while bin + 0x20 <= limit {
         if d.get(bin..bin + 4) != Some(b"hbin") {
             return Err(Bad);
         }
@@ -255,5 +257,43 @@ impl<'a> Hive<'a> {
             Ok(found.is_some())
         })?;
         Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hive of one bin holding one key node with a volatile subkey list and a free cell, then `slack` zero bytes the base block does not count.
+    fn hive(slack: usize) -> Vec<u8> {
+        let mut d = vec![0u8; BIN * 2 + slack];
+        d[..4].copy_from_slice(b"regf");
+        d[0x28..0x2c].copy_from_slice(&(BIN as u32).to_le_bytes());
+        d[BIN..BIN + 4].copy_from_slice(b"hbin");
+        d[BIN + 8..BIN + 12].copy_from_slice(&(BIN as u32).to_le_bytes());
+        let cell = BIN + 0x20;
+        d[cell..cell + 4].copy_from_slice(&(-0x60i32).to_le_bytes());
+        d[cell + 4..cell + 6].copy_from_slice(b"nk");
+        d[cell + 4 + 0x18..cell + 4 + 0x1c].copy_from_slice(&2u32.to_le_bytes());
+        d[cell + 4 + 0x20..cell + 4 + 0x24].copy_from_slice(&0x40u32.to_le_bytes());
+        // a free cell for the rest of the bin
+        d[cell + 0x60..cell + 0x64].copy_from_slice(&((BIN - 0x20 - 0x60) as u32).to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn clears_volatile_in_the_bins() {
+        let mut d = hive(0);
+        assert_eq!(clear_volatile(&mut d), Ok(1));
+        assert_eq!(le32(&d, BIN + 0x24 + 0x18), Ok(0));
+        assert_eq!(le32(&d, BIN + 0x24 + 0x20), Ok(u32::MAX));
+    }
+
+    /// XP leaves no hbin signature after the bins when it grows the file, only zeros.
+    #[test]
+    fn stops_at_the_bins_length_not_the_end_of_the_file() {
+        let mut d = hive(0x1000);
+        assert_eq!(clear_volatile(&mut d), Ok(1));
+        assert!(d[BIN * 2..].iter().all(|&b| b == 0));
     }
 }

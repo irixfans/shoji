@@ -1,0 +1,238 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Find what stores to a guest address, through QEMU's gdbstub, with no gdb.
+
+    memwatch --sock PATH --entry ADDR --watch ADDR:LEN [--watch ...] [--log FILE] [--max N] [--nonzero]
+
+Start QEMU with `-gdb unix:PATH,server=on,wait=off`. memwatch connects, runs the guest to the hardware
+breakpoint ENTRY (so that the earlier firmware's own stores are not logged), then sets a write watchpoint on each
+range and on its KSEG0, KSEG1 and XKPHYS aliases, since QEMU matches watchpoints on virtual addresses. Every hit logs
+the stub's CPU, its pc, ra, sp (and each CPU's pc, ra and sp) and the non-zero words of each range; with --nonzero the run ends at the first hit that leaves a non-zero
+word in the first range. Addresses are 32-bit MIPS virtual addresses (0xa00072e8) or physical offsets.
+"""
+import argparse
+import json
+import socket
+import sys
+import time
+
+
+def checksum(data: bytes) -> bytes:
+    return b"%02x" % (sum(data) & 0xFF)
+
+
+class Rsp:
+    def __init__(self, sock: socket.socket):
+        self.s = sock
+        self.buf = b""
+
+    def send(self, payload: str) -> None:
+        data = payload.encode()
+        self.s.sendall(b"$" + data + b"#" + checksum(data))
+
+    def _fill(self, timeout: float) -> None:
+        self.s.settimeout(timeout)
+        chunk = self.s.recv(65536)
+        if not chunk:
+            raise ConnectionError("gdbstub closed")
+        self.buf += chunk
+
+    def recv(self, timeout: float = 30.0) -> str:
+        deadline = time.time() + timeout
+        while True:
+            self.buf = self.buf.lstrip(b"+-")
+            start = self.buf.find(b"$")
+            if start >= 0:
+                end = self.buf.find(b"#", start)
+                if end >= 0 and len(self.buf) >= end + 3:
+                    body = self.buf[start + 1:end]
+                    self.buf = self.buf[end + 3:]
+                    self.s.sendall(b"+")
+                    return body.decode()
+            left = deadline - time.time()
+            if left <= 0:
+                raise TimeoutError("no packet")
+            try:
+                self._fill(min(left, 1.0))
+            except (TimeoutError, socket.timeout):
+                pass
+
+    def call(self, payload: str, timeout: float = 30.0) -> str:
+        self.send(payload)
+        return self.recv(timeout)
+
+
+def sext(a: int) -> int:
+    """A 32-bit MIPS address as the 64-bit register value gdb uses."""
+    a &= 0xFFFFFFFF
+    return a | 0xFFFFFFFF00000000 if a & 0x80000000 else a
+
+
+def aliases(addr: int) -> list[int]:
+    """Every virtual address the same physical word can be stored through."""
+    phys = addr & 0x1FFFFFFF
+    return [sext(0x80000000 | phys), sext(0xA0000000 | phys)] + [(c << 56) | phys for c in range(0x80, 0xC0, 8)]
+
+
+def reg_values(hexregs: str) -> list[int]:
+    raw = bytes.fromhex(hexregs)
+    words = [raw[i:i + 8] for i in range(0, len(raw) - 7, 8)]
+    be = [int.from_bytes(w, "big") for w in words]
+    le = [int.from_bytes(w, "little") for w in words]
+    # r0 is zero and the pc (word 37) is a kernel address: either order shows which way the stub sends
+    pc_be, pc_le = be[37], le[37]
+    sane = lambda v: (v >> 32) in (0, 0xFFFFFFFF)
+    return be if sane(pc_be) and not sane(pc_le) else le if sane(pc_le) and not sane(pc_be) else be
+
+
+def thread_of(stop: str) -> str:
+    for part in stop.split(";"):
+        part = part.removeprefix("T05")
+        if part.startswith("thread:"):
+            return part[7:].split(".")[-1]
+        if part.startswith("core:"):  # the stub numbers threads from 1 and cores from 0
+            return "%x" % (int(part[5:], 16) + 1)
+    return "1"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sock", required=True)
+    ap.add_argument("--entry", type=lambda x: int(x, 0), required=True)
+    ap.add_argument("--watch", action="append", required=True, help="ADDR:LEN")
+    ap.add_argument("--also-break", action="append", default=[], help="ADDR: log every CPU that reaches it, then go on")
+    ap.add_argument("--dump", action="append", default=[], help="ADDR:LEN logged at each break and at the final hit")
+    ap.add_argument("--log")
+    ap.add_argument("--max", type=int, default=60)
+    ap.add_argument("--nonzero", action="store_true")
+    ap.add_argument("--connect-secs", type=int, default=300)
+    ap.add_argument("--secs", type=int, default=3000)
+    a = ap.parse_args()
+    log = open(a.log, "w") if a.log else sys.stdout
+
+    def emit(**kw):
+        log.write(json.dumps(kw) + "\n")
+        log.flush()
+
+    ranges = []
+    for w in a.watch:
+        ad, ln = w.split(":")
+        ranges.append((int(ad, 0), int(ln, 0)))
+
+    deadline = time.time() + a.connect_secs
+    while True:
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(a.sock)
+            break
+        except OSError:
+            s.close()
+            if time.time() > deadline:
+                emit(error="no gdbstub socket")
+                return 2
+            time.sleep(0.5)
+    r = Rsp(s)
+    r.call("qSupported")
+    emit(event="connected", stop=r.call("?"))
+
+    def regs(tid: str) -> list[int]:
+        r.call("Hg" + tid)
+        return reg_values(r.call("g"))
+
+    def read(addr: int, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            part = r.call("m%x,%x" % (addr + len(out), min(1024, n - len(out))))
+            if not part or part.startswith("E"):
+                break
+            out += bytes.fromhex(part)
+        return out
+
+    entry = sext(a.entry)
+    emit(event="breakpoint", reply=r.call("Z1,%x,4" % entry))
+    r.send("c")
+    stop = r.recv(a.connect_secs + a.secs)
+    tid = thread_of(stop)
+    g = regs(tid)
+    emit(event="entry", stop=stop, cpu=tid, pc=hex(g[37]), sp=hex(g[29]), ra=hex(g[31]))
+    r.call("z1,%x,4" % entry)
+    for ad, ln in ranges:
+        for v in aliases(ad):
+            emit(event="watch", addr=hex(v), len=ln, reply=r.call("Z2,%x,%x" % (v, ln)))
+    dumps = [(int(x.split(":")[0], 0), int(x.split(":")[1], 0)) for x in a.dump]
+    for b in a.also_break:
+        emit(event="break-set", addr=b, reply=r.call("Z1,%x,4" % sext(int(b, 0))))
+
+    def snapshot():
+        out = {}
+        for t in "1234":
+            x = regs(t)
+            top = read(x[29], 96)
+            out[t] = {"pc": hex(x[37]), "sr": hex(x[32]), "cause": hex(x[36]), "gpr": [hex(v) for v in x[:32]],
+                      "stack": [hex(int.from_bytes(top[i:i + 4], "little")) for i in range(0, len(top), 4)]}
+        mem = {hex(ad): [hex(int.from_bytes(raw[i:i + 4], "little")) for i in range(0, len(raw), 4)]
+               for ad, ln in dumps for raw in [read(sext(0xA0000000 | (ad & 0x1FFFFFFF)), ln)]}
+        return out, mem
+
+    hits = zero_hits = breaks = 0
+    t_end = time.time() + a.secs
+    while hits < a.max and time.time() < t_end:
+        r.send("c")
+        try:
+            stop = r.recv(max(1.0, t_end - time.time()))
+        except TimeoutError:
+            break
+        if not stop.startswith("T"):
+            emit(event="stop", stop=stop)
+            break
+        tid = thread_of(stop)
+        if "watch:" not in stop:
+            breaks += 1
+            cpu_state, mem = snapshot()
+            emit(event="break", n=breaks, stop=stop, cpu=tid, cpus=cpu_state, mem=mem)
+            for b in a.also_break:  # step past the breakpoint: remove, step, reinsert
+                r.call("z1,%x,4" % sext(int(b, 0)))
+            r.call("Hc" + tid)
+            r.call("s")
+            r.call("Hc-1")
+            for b in a.also_break:
+                r.call("Z1,%x,4" % sext(int(b, 0)))
+            if breaks >= 12:
+                for b in a.also_break:
+                    r.call("z1,%x,4" % sext(int(b, 0)))
+            continue
+        g = regs(tid)
+        words = {}
+        for ad, ln in ranges:
+            raw = read(sext(0xA0000000 | (ad & 0x1FFFFFFF)), ln)
+            nz = [(4 * i, int.from_bytes(raw[4 * i:4 * i + 4], "little")) for i in range(len(raw) // 4)]
+            words[hex(ad)] = {"+%#x" % o: hex(v) for o, v in nz if v}
+        # a store of zero into zeroed memory (the stage clearing its own tree) is not the stray write
+        if a.nonzero and not words[hex(ranges[0][0])]:
+            zero_hits += 1
+            continue
+        top = read(g[29], 64)
+        stack = [hex(int.from_bytes(top[4 * i:4 * i + 4], "little")) for i in range(len(top) // 4)]
+        hits += 1
+        # the stub's thread for a stop may not be the CPU that stored, so show where every CPU is
+        cpus = {t: [hex(x[37]), hex(x[31]), hex(x[29])] for t in "1234" for x in [regs(t)]}
+        cpu_state, mem = snapshot()
+        emit(event="hit", cpus_pc_ra_sp=cpus, cpus=cpu_state, mem=mem, n=hits, zero_hits_before=zero_hits, stop=stop, cpu=tid, pc=hex(g[37]), ra=hex(g[31]), sp=hex(g[29]),
+             badvaddr=hex(g[35]), gpr={f"r{i}": hex(g[i]) for i in range(1, 32)}, words=words, stack=stack)
+        if a.nonzero:
+            break
+    emit(event="done", hits=hits, zero_hits=zero_hits)
+    r.send("D")
+    try:
+        r.recv(2)
+    except (TimeoutError, ConnectionError):
+        pass
+    s.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

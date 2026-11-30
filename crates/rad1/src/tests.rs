@@ -786,3 +786,68 @@ fn a_bus_whose_slot_0_returns_nothing_ends_the_scan_even_with_the_card_in_slot_4
     };
     assert_eq!(find_on_buses(get), None);
 }
+
+#[test]
+fn the_registry_path_reaches_the_resource_call() {
+    let mut path = 0u8;
+    let reg = &mut path as *mut u8 as *mut core::ffi::c_void;
+    let mut seen = None;
+    let r = assign_bar0(reg, 1, 1, |p, bus, slot| {
+        seen = Some((p, bus, slot));
+        Ok(Some(0x8000_0000u32))
+    });
+    assert_eq!(r, Ok(Some(0x8000_0000u32)));
+    assert_eq!(seen, Some((reg, 1, 1)));
+}
+
+#[test]
+fn a_null_registry_path_never_reaches_the_hal() {
+    let r: Result<(), i32> = assign_bar0(core::ptr::null_mut(), 0, 3, |_, _, _| panic!("the HAL needs a registry path"));
+    assert_eq!(r, Err(STATUS_INVALID_PARAMETER));
+}
+
+fn wire(channels: u16, bits: u16, rate: u32) -> [u8; 16] {
+    let align = channels * bits / 8;
+    let mut w = [0u8; 16];
+    w[0..2].copy_from_slice(&1u16.to_le_bytes());
+    w[2..4].copy_from_slice(&channels.to_le_bytes());
+    w[4..8].copy_from_slice(&rate.to_le_bytes());
+    w[8..12].copy_from_slice(&(rate * align as u32).to_le_bytes());
+    w[12..14].copy_from_slice(&align.to_le_bytes());
+    w[14..16].copy_from_slice(&bits.to_le_bytes());
+    w
+}
+
+#[test]
+fn the_pci_board_plays_only_the_rate_its_aes3_output_runs_at() {
+    for (ch, bits) in [(1, 8), (2, 8), (1, 16), (2, 16)] {
+        assert_eq!(Format::from_wire(&wire(ch, bits, 44100), Board::Pci), Some(Format { channels: ch, bits, rate: 44100 }));
+        for hz in [11025, 22050, 48000, 8000] {
+            assert_eq!(Format::from_wire(&wire(ch, bits, hz), Board::Pci), None, "{hz}");
+        }
+    }
+    assert_eq!(Format::from_wire(&wire(1, 16, 22050), Board::Octane), Some(Format { channels: 1, bits: 16, rate: 22050 }));
+    assert_eq!(Format::from_wire(&wire(2, 16, 48000), Board::MediaIo).map(|f| f.rate), Some(48000));
+}
+
+#[test]
+fn the_pci_board_advertises_the_44_1_kilohertz_formats_only() {
+    assert_eq!(Board::Pci.caps_formats(), 0xf00);
+    assert_eq!(Board::Octane.caps_formats(), 0xfff);
+    let mut p = rig_board(Board::Pci);
+    p.chip.init();
+    assert!(!p.set_format(Format { channels: 1, bits: 16, rate: 22050 }));
+    assert!(p.set_format(Format { channels: 1, bits: 8, rate: 44100 }));
+}
+
+#[test]
+fn a_short_or_malformed_format_is_refused() {
+    let w = wire(2, 16, 44100);
+    assert_eq!(Format::from_wire(&w[..15], Board::Pci), None);
+    let mut bad = w;
+    bad[12] = 3; // block align that does not match
+    assert_eq!(Format::from_wire(&bad, Board::Pci), None);
+    let mut adpcm = w;
+    adpcm[0] = 2;
+    assert_eq!(Format::from_wire(&adpcm, Board::Pci), None);
+}

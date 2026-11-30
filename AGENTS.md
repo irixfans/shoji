@@ -13,7 +13,7 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
 - Give every `tools/build` run `-w DIR` in your own scratch directory. Without it the work
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
-  The builds' shared cache (cargo home, kits, Wine prefix, cargo targets) needs no setup where Launcher names a
+  The builds' shared cache (cargo home, kits, Wine prefix, shared cargo targets) needs no setup where Launcher names a
   throwaway root; `SHOJI_CACHE=off` disables it.
 - Run every boot check, guest run and trace capture through `tools/bootslot/bootslot`, which
   admits three at a time host-wide; parallel agents' emulators otherwise drive the host's load past 300.

@@ -12,7 +12,7 @@ use core::ptr::{addr_of_mut, null_mut, read_volatile, write_volatile};
 
 use mmio::Io;
 use ntglue::*;
-use rad1::{find_on_buses, memory_bar, ring_fits, Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DMA_BYTES, START_RATE};
+use rad1::{assign_bar0, find_on_buses, memory_bar, ring_fits, Board, Bus, Chip, Dma, Format, Lanes, Player, Recorder, BAR0_BYTES, DMA_BYTES, START_RATE};
 
 const NAME: &str = "rad1";
 
@@ -61,8 +61,8 @@ const CAPS_LEN: usize = 82;
 const CAPS_NAME: &str = "SGI Octane Audio (RAD1)";
 const CAPS_NAME_MEDIAIO: &str = "SGI MediaIO Audio (RAD1)";
 const CAPS_NAME_PCI: &str = "SGI PCI Digital Audio (RAD1)";
-/// Every PCM format of the 11.025, 22.05 and 44.1 kHz groups the structure can name; the clock generators do the
-/// rest through format queries.
+/// Every PCM format of the 11.025, 22.05 and 44.1 kHz groups the structure can name, for the wave-in device (boards 12 and 7
+/// only); the wave-out device asks `Board::caps_formats`. Other rates the board plays are reached by format queries.
 const CAPS_FORMATS: u32 = 0xfff;
 /// WAVECAPS_VOLUME | WAVECAPS_LRVOLUME
 const CAPS_SUPPORT: u32 = 0xc;
@@ -320,16 +320,9 @@ unsafe extern "system" fn dispatch_read(_dev: *mut c_void, irp: *mut c_void) -> 
     STATUS_PENDING
 }
 
-/// A `PCMWAVEFORMAT` (or the front of a `WAVEFORMATEX`): tag, channels, rate, bytes a second, block align, bits.
+/// The format in an IOCTL's input buffer, if the board plays it at its own rate.
 unsafe fn parse_format(p: *const u8, len: u32) -> Option<Format> {
-    if len < 16 {
-        return None;
-    }
-    let u16_at = |o: usize| u16::from_le_bytes([*p.add(o), *p.add(o + 1)]);
-    let u32_at = |o: usize| u32::from_le_bytes([*p.add(o), *p.add(o + 1), *p.add(o + 2), *p.add(o + 3)]);
-    let f = Format { channels: u16_at(2), bits: u16_at(14), rate: u32_at(4) };
-    let pcm = u16_at(0) == 1 && matches!(f.channels, 1 | 2) && matches!(f.bits, 8 | 16);
-    (pcm && u16_at(12) as u32 == f.align() && Player::<Win>::rate_ok(f.rate)).then_some(f)
+    Format::from_wire(core::slice::from_raw_parts(p, len as usize), g().board)
 }
 
 unsafe fn put(irp: *mut c_void, out_len: u32, bytes: &[u8]) -> NtStatus {
@@ -439,7 +432,7 @@ unsafe extern "system" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -
             for (i, b) in name.bytes().take(31).enumerate() {
                 c[8 + 2 * i] = b;
             }
-            c[72..76].copy_from_slice(&CAPS_FORMATS.to_le_bytes());
+            c[72..76].copy_from_slice(&g().board.caps_formats().to_le_bytes());
             c[76..78].copy_from_slice(&2u16.to_le_bytes());
             c[78..82].copy_from_slice(&CAPS_SUPPORT.to_le_bytes());
             put(irp, out_len, &c)
@@ -496,16 +489,22 @@ unsafe fn find() -> Option<(u32, u32, u8)> {
 }
 
 /// Has the HAL place BAR0, turn on memory decode and bus mastering, and give back the BAR's bus address.
-unsafe fn bar0(driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus> {
-    let mut list: *mut c_void = null_mut();
-    let st = HalAssignSlotResources(null_mut(), null_mut(), driver, null_mut(), PCI_BUS, bus, slot, &mut list);
-    if st != SUCCESS {
+unsafe fn bar0(registry: *mut c_void, driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus> {
+    let bar = assign_bar0(registry, bus, slot, |registry, bus, slot| {
+        let mut list: *mut c_void = null_mut();
+        let st = HalAssignSlotResources(registry, null_mut(), driver, null_mut(), PCI_BUS, bus, slot, &mut list);
+        if st != SUCCESS {
+            return Err(st);
+        }
+        let w = list.cast::<u32>();
+        let bar = memory_bar(core::slice::from_raw_parts(w, 5 + 4 * *w.add(4) as usize), BAR0_BYTES);
+        ExFreePool(list);
+        Ok(bar)
+    });
+    let bar = bar.map_err(|st| {
         say_hex(NAME, "cannot assign the card's resources, status ", Some(st as u32));
-        return Err(st);
-    }
-    let w = list.cast::<u32>();
-    let bar = memory_bar(core::slice::from_raw_parts(w, 5 + 4 * *w.add(4) as usize), BAR0_BYTES);
-    ExFreePool(list);
+        st
+    })?;
     bar.ok_or_else(|| {
         say(NAME, "the card has no memory BAR");
         NO_SUCH_DEVICE
@@ -513,7 +512,7 @@ unsafe fn bar0(driver: *mut c_void, bus: u32, slot: u32) -> Result<u32, NtStatus
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
+pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, registry: *mut c_void) -> NtStatus {
     let Some((bus, slot, rev)) = find() else {
         say(NAME, "no RAD1 on any PCI bus");
         return NO_SUCH_DEVICE;
@@ -527,7 +526,7 @@ pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, _registry: *mut c
         return NO_SUCH_DEVICE;
     };
     g().board = board;
-    let bar = match bar0(driver, bus, slot) {
+    let bar = match bar0(registry, driver, bus, slot) {
         Ok(b) => b,
         Err(st) => return st,
     };

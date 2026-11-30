@@ -8,7 +8,9 @@
 set -eu
 port=$1 pkg=$2 out=$3 feat=${4:-}
 T=/src/tools/toolchain
-export CARGO_TARGET_DIR=/w/target-nt-$pkg CARGO_PROFILE_RELEASE_CODEGEN_UNITS=10000
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=10000
+. $T/shared-target.sh
+shared_target /w/target-nt-$pkg "/src/$port/Cargo.lock" release "${TARGET:-mipsel-nt-coff}"
 rm -rf "$CARGO_TARGET_DIR/${TARGET:-mipsel-nt-coff}" "$out/objs"
 mkdir -p "$out/objs"
 (cd /src/$port && cargo rustc -p "$pkg" ${feat:+--features "$feat"} --release --target $T/${TARGET:-mipsel-nt-coff}.json \

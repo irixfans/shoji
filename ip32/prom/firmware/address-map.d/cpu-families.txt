@@ -2,12 +2,12 @@
 # START END ITEM [note]; the format is post1/address-map.txt's. The family dispatch (0x810040c0) and the R10000 set-up are in cpu.txt.
 # Only the R10000 family runs in the stock boot the map is checked against; the rest is "not run" there.
 0x81005770 0x810058a0 ~cache_r5000::init              not run: family 0x23 (R5000, RM52xx), cache variables from Config and the optional secondary cache
-0x810058a0 0x81005950 r5000_flush_all                 not run: runs from the uncached alias; no cache operand is its own address
+0x810058a0 0x81005950 r5000_flush_all,r5000_flush_loops                 not run: runs from the uncached alias; no cache operand is its own address
 0x81005950 0x81005a34 r5000_probe                     not run: no caller
 0x81005a34 0x81005a40 -                               padding
-0x81005a40 0x81005b14 r4x00_flush_all                 not run: runs from the uncached alias, the secondary cache too
+0x81005a40 0x81005b14 r4x00_flush_all,r4x00_flush_loops                 not run: runs from the uncached alias, the secondary cache too
 0x81005b14 0x81005b98 ~cache_config_decode::decode_config_cache_sizes   not run on the R10000
-0x81005b98 0x81005c88 r4x00_scache_size               not run: the secondary-cache size probe from the uncached alias; its line-size test is in cache_r4x00::init
+0x81005b98 0x81005c88 r4x00_scache_size,r4x00_size_probe               not run: the secondary-cache size probe from the uncached alias; its line-size test is in cache_r4x00::init
 0x81005c88 0x81005c8c -                               padding
 0x81005cc0 0x81005d48 ~cache_r4x00::init              not run: family 0x04 (R4000, R4400)
 0x81005d48 0x81005e20 r4x00_probe                     not run: no caller
@@ -38,8 +38,8 @@
 0x81006aac 0x81006b0c rm7000_dcache_index_inv         not run: the same for the data cache
 0x81006b0c 0x81006b70 ~cache_rm7000::init             not run: family 0x27 (RM7000)
 0x81006b70 0x81006b7c -                               padding
-0x81006b7c 0x81006c60 rm7000_reset_tags               not run: the tag clear and Config writes from the uncached alias
+0x81006b7c 0x81006c60 rm7000_reset_tags,rm7000_reset_uncached               not run: the tag clear and Config writes from the uncached alias
 0x81006c60 0x81006d78 ~cache_rm7000::init             not run: the geometry decode and the table fill that follow the tag clear
-0x81006d78 0x81006e24 rm7000_flush_all                not run: runs from the uncached alias, with a sync before each cache operation
+0x81006d78 0x81006e24 rm7000_flush_all,rm7000_flush_loops                not run: runs from the uncached alias, with a sync before each cache operation
 0x81006e24 0x81006fd0 rm7000_probe                    not run: no caller
 support <cpu::Real as cache_select::Hw>::slot

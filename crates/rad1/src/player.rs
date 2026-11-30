@@ -1,5 +1,5 @@
 //! The buffers a wave driver has queued, written into the free-running output ring and completed as the engine plays past them.
-use crate::{Bus, Chip, RING_FRAMES, START_RATE};
+use crate::{Board, Bus, Chip, RING_FRAMES, START_RATE};
 
 /// Buffers queued at once.
 pub const SLOTS: usize = 32;
@@ -15,6 +15,18 @@ pub struct Format {
 }
 
 impl Format {
+    /// A `PCMWAVEFORMAT` (or the front of a `WAVEFORMATEX`): tag, channels, rate, bytes a second, block align, bits.
+    /// `None` unless it is 8 or 16 bit mono or stereo PCM at a rate `board` plays.
+    pub fn from_wire(b: &[u8], board: Board) -> Option<Format> {
+        if b.len() < 16 {
+            return None;
+        }
+        let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let f = Format { channels: u16_at(2), bits: u16_at(14), rate: u32::from_le_bytes([b[4], b[5], b[6], b[7]]) };
+        let pcm = u16_at(0) == 1 && matches!(f.channels, 1 | 2) && matches!(f.bits, 8 | 16);
+        (pcm && u16_at(12) as u32 == f.align() && board.rate_ok(f.rate)).then_some(f)
+    }
+
     pub fn align(&self) -> u32 {
         (self.channels * self.bits / 8) as u32
     }
@@ -132,13 +144,9 @@ impl<B: Bus> Player<B> {
         self.fmt
     }
 
-    pub fn rate_ok(hz: u32) -> bool {
-        crate::rate_words(hz, 1).is_some() // every generator divides alike
-    }
-
     /// Takes a new format; false when the clock generator cannot make the rate or a stream is queued.
     pub fn set_format(&mut self, f: Format) -> bool {
-        if self.len != 0 || !Self::rate_ok(f.rate) || f.align() == 0 {
+        if self.len != 0 || !self.chip.board().rate_ok(f.rate) || f.align() == 0 {
             return false;
         }
         if f.rate != self.fmt.rate && !self.chip.set_rate(f.rate) {
