@@ -96,7 +96,8 @@ fuzz("ba.fn_0c3c8.node_record_addrs", 0xC3C8, 16, lambda r: (KEYS(r), BUF, BUF +
      init=node_words, out=[(BUF, 16)], noise=False, note="no record, no component, both addresses")
 
 # 0xc9d0: the entry of the routine at 0xca54, with a record or none.
-fuzz("ba.fn_0c9d0.record_entry", 0xC9D0, 6, lambda r: (r.choice((0, BUF)),), {0x45884: (2, "z")}, ram=DATA, init=lambda r, a: [(BUF, rand_bytes(r, 168)), (FZ + 0x3800, bytes([r.choice((95, 0, 7))]))],
+# fn_0f594 and fn_0e49c take one argument, so leftovers in the other argument registers are not compared.
+fuzz("ba.fn_0c9d0.record_entry", 0xC9D0, 6, lambda r: (r.choice((0, BUF)),), {0x45884: (2, "z"), 0xF594: (1, "z"), 0xE49C: (1, "b")}, ram=DATA, init=lambda r, a: [(BUF, rand_bytes(r, 168)), (FZ + 0x3800, bytes([r.choice((95, 0, 7))]))],
      patch=lambda r, a: cell(CELLB, [(12544, D(r.choice((0, FZ + 0x3800))))]), budget=20000, noise=False, note="a record and none, the byte 95 and not")
 
 # 0xcfbc: the clamps of the routine at 0xcd64, entered with the registers it has by then.

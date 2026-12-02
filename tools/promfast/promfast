@@ -1,0 +1,905 @@
+#!/usr/bin/env python3
+"""Shortcuts for rebuilding one SGI PROM function in Rust: listing, summary, decompile, sizes, scen.
+
+usage: promfast listing|summary|decompile --port ip27|ip35 OFFSET
+       promfast sizes --port ip27|ip35 [OFFSET...]
+       promfast scen --port ip27|ip35 FILE [NAME...]
+
+Needs the toolchain image (tools/toolchain/ctr) for listing, sizes and scen; summary reads the payload directly;
+decompile needs sgi-retools' Ghidra image (localhost/re-ghidra, or PROMFAST_GHIDRA_IMAGE) and caches the analysed
+project under PROMFAST_WORK, so only the first call per payload takes minutes.
+The payload is IP27PROM_PAYLOAD or IP35PROM_PAYLOAD (or --payload). Builds go to --work DIR or PROMFAST_WORK
+(make one with `tools/launcher scratch new promfast`). See README.md: listings and summaries are never committed.
+"""
+import argparse
+import collections
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+FLASH = 0x1FC00000
+PORTS = {
+    "ip27": dict(dir="ip27/prom", env="IP27PROM_PAYLOAD", elf="ip27prom", built="target/mips64-r10000-none/release/ip27prom",
+                data=(".data", ".bss", ".sdata")),
+    "ip35": dict(dir="ip35/prom", env="IP35PROM_PAYLOAD", elf="ip35prom", built="target/target/release/ip35prom",
+                data=(".rodata", ".data", ".bss", ".sdata")),
+}
+# Ghidra set-up, as sgi-retools' ghidra-export reads a flat PROM image: raw bytes, 64-bit big-endian MIPS, the
+# first byte at the flash base in the extended cached window (the window the PROM's own 64-bit pointers use).
+GHIDRA_LANG = "MIPS:BE:64:default"
+GHIDRA_BASE = 0xC000000000000000 + FLASH
+GHIDRA_CPUS = 2
+GHIDRA_TIMEOUT = 3600       # seconds of auto-analysis, as ghidra-export
+N64 = "zero at v0 v1 a0 a1 a2 a3 a4 a5 a6 a7 t0 t1 t2 t3 s0 s1 s2 s3 s4 s5 s6 s7 t8 t9 k0 k1 gp sp s8 ra".split()
+CALLEE_SAVED = {16, 17, 18, 19, 20, 21, 22, 23, 28, 30, 31}
+COP0 = {0: "Index", 1: "Random", 2: "EntryLo0", 3: "EntryLo1", 4: "Context", 5: "PageMask", 6: "Wired", 8: "BadVAddr", 9: "Count",
+        10: "EntryHi", 11: "Compare", 12: "Status", 13: "Cause", 14: "EPC", 15: "PRId", 16: "Config", 17: "LLAddr", 18: "WatchLo",
+        19: "WatchHi", 20: "XContext", 26: "ECC", 27: "CacheErr", 28: "TagLo", 29: "TagHi", 30: "ErrorEPC"}
+
+
+class Die(Exception):
+    pass
+
+
+def parse_offset(text):
+    try:
+        return int(text, 16)            # flash offsets are hex everywhere in the tree, with or without 0x
+    except ValueError:
+        raise Die("not a hex offset: %r" % text) from None
+
+
+# ---- the port's tables
+
+def load_functions(port):
+    """{offset: (size, name)} from the port's functions.txt."""
+    out = {}
+    with open(os.path.join(REPO, PORTS[port]["dir"], "functions.txt")) as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            off, size, name = line.split()
+            out[int(off, 16)] = (int(size, 16), name)
+    return out
+
+
+def load_subsystems(port):
+    """{offset: (subsystem, name)} from the port's subsystems.tsv."""
+    out = {}
+    with open(os.path.join(REPO, PORTS[port]["dir"], "subsystems.tsv")) as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            cols = line.rstrip("\n").split("\t")
+            out[int(cols[0], 16)] = (cols[1], cols[2])
+    return out
+
+
+def payload_path(args):
+    p = args.payload or os.environ.get(PORTS[args.port]["env"])
+    if not p:
+        raise Die("set %s (or pass --payload): the user's unpacked %s payload" % (PORTS[args.port]["env"], args.port))
+    if not os.path.isfile(p):
+        raise Die("no such payload file: %s" % p)
+    return os.path.abspath(p)
+
+
+def function_span(args, funcs):
+    off = parse_offset(args.offset)
+    if off in funcs:
+        size = funcs[off][0]
+    elif args.size:
+        size = parse_offset(args.size)
+    else:
+        near = [f for f in funcs if f < off <= f + funcs[f][0] - 4]
+        raise Die("%#x is not a function start in %s/functions.txt%s" % (
+            off, PORTS[args.port]["dir"], " (it is inside %#x; pass --size to disassemble from here)" % near[0] if near else ""))
+    return off, size
+
+
+def work_dir(args):
+    w = args.work or os.environ.get("PROMFAST_WORK")
+    if not w:
+        raise Die("set PROMFAST_WORK (or pass --work): a scratch directory, from `tools/launcher scratch new promfast`")
+    w = os.path.abspath(w)
+    os.makedirs(w, exist_ok=True)
+    return w
+
+
+def ctr(work, argv, mounts=()):
+    """Run argv in the toolchain image with work at /w and the checkout at /src."""
+    env = dict(os.environ, CTR_MOUNTS=" ".join("-v %s:%s" % m for m in mounts))
+    return subprocess.run([os.path.join(REPO, "tools", "toolchain", "ctr"), work] + argv, env=env)
+
+
+# ---- MIPS decoding (our own table; enough of MIPS IV for the PROM's integer code)
+
+Insn = collections.namedtuple("Insn", "off word op rs rt rd imm kind target")
+# kind: alu load store branch jump call ret jr jalr cop0 cp1 cache sys other; target: flash offset, or None
+
+
+def sx(v, bits=16):
+    v &= (1 << bits) - 1
+    return v - (1 << bits) if v >> (bits - 1) else v
+
+
+SPECIAL = {0: "sll", 2: "srl", 3: "sra", 4: "sllv", 6: "srlv", 7: "srav", 10: "movz", 11: "movn", 12: "syscall", 13: "break", 15: "sync",
+           16: "mfhi", 17: "mthi", 18: "mflo", 19: "mtlo", 20: "dsllv", 22: "dsrlv", 23: "dsrav", 24: "mult", 25: "multu", 26: "div",
+           27: "divu", 28: "dmult", 29: "dmultu", 30: "ddiv", 31: "ddivu", 32: "add", 33: "addu", 34: "sub", 35: "subu", 36: "and",
+           37: "or", 38: "xor", 39: "nor", 42: "slt", 43: "sltu", 44: "dadd", 45: "daddu", 46: "dsub", 47: "dsubu", 48: "tge",
+           49: "tgeu", 50: "tlt", 51: "tltu", 52: "teq", 54: "tne", 56: "dsll", 58: "dsrl", 59: "dsra", 60: "dsll32", 62: "dsrl32",
+           63: "dsra32", 1: "movci"}
+REGIMM = {0: "bltz", 1: "bgez", 2: "bltzl", 3: "bgezl", 16: "bltzal", 17: "bgezal", 18: "bltzall", 19: "bgezall"}
+OPS = {4: "beq", 5: "bne", 6: "blez", 7: "bgtz", 8: "addi", 9: "addiu", 10: "slti", 11: "sltiu", 12: "andi", 13: "ori", 14: "xori",
+       15: "lui", 20: "beql", 21: "bnel", 22: "blezl", 23: "bgtzl", 24: "daddi", 25: "daddiu"}
+# opcode -> (mnemonic, width in bytes, is_store)
+MEM = {26: ("ldl", 8, 0), 27: ("ldr", 8, 0), 32: ("lb", 1, 0), 33: ("lh", 2, 0), 34: ("lwl", 4, 0), 35: ("lw", 4, 0), 36: ("lbu", 1, 0),
+       37: ("lhu", 2, 0), 38: ("lwr", 4, 0), 39: ("lwu", 4, 0), 40: ("sb", 1, 1), 41: ("sh", 2, 1), 42: ("swl", 4, 1), 43: ("sw", 4, 1),
+       44: ("sdl", 8, 1), 45: ("sdr", 8, 1), 46: ("swr", 4, 1), 48: ("ll", 4, 0), 49: ("lwc1", 4, 0), 52: ("lld", 8, 0), 53: ("ldc1", 8, 0),
+       55: ("ld", 8, 0), 56: ("sc", 4, 1), 57: ("swc1", 4, 1), 60: ("scd", 8, 1), 61: ("sdc1", 8, 1), 63: ("sd", 8, 1)}
+LIKELY = {"beql", "bnel", "blezl", "bgtzl", "bltzl", "bgezl", "bltzall", "bgezall", "bc1fl", "bc1tl"}
+
+
+def decode(word, off):
+    op, rs, rt, rd = word >> 26, (word >> 21) & 31, (word >> 16) & 31, (word >> 11) & 31
+    imm = word & 0xFFFF
+
+    def mk(name, kind, imm=imm, target=None):
+        return Insn(off, word, name, rs, rt, rd, imm, kind, target)
+
+    rel = off + 4 + (sx(imm) << 2)
+    if op == 0:
+        fn = word & 63
+        name = SPECIAL.get(fn, "special.%d" % fn)
+        sh = (word >> 6) & 31
+        if fn == 8:
+            return mk("jr", "ret" if rs == 31 else "jr")
+        if fn == 9:
+            return mk("jalr", "jalr")
+        if fn in (12, 13, 15):
+            return mk(name, "sys")
+        if fn in (0, 2, 3, 56, 58, 59, 60, 62, 63):
+            return mk(name, "alu", sh)
+        return mk(name, "alu")
+    if op == 1:
+        name = REGIMM.get(rt)
+        if name is None:
+            return mk("regimm.%d" % rt, "other")
+        return mk(name, "call" if rt >= 16 else "branch", target=rel)
+    if op in (2, 3):
+        tgt = ((word & 0x3FFFFFF) << 2) - (FLASH & 0x0FFFFFFF)
+        return mk("j" if op == 2 else "jal", "jump" if op == 2 else "call", target=tgt)
+    if op in (4, 5, 6, 7, 20, 21, 22, 23):
+        return mk(OPS[op], "branch", target=rel)
+    if op in OPS:
+        return mk(OPS[op], "alu")
+    if op in MEM:
+        name, width, store = MEM[op]
+        return mk(name, "store" if store else "load")
+    if op == 47:
+        return mk("cache", "cache")
+    if op == 51:
+        return mk("pref", "other")
+    if op == 16:
+        if rs in (0, 1, 4, 5):
+            return mk(("mfc0", "dmfc0", None, None, "mtc0", "dmtc0")[rs], "cop0", imm=word & 7)
+        if rs & 16:
+            fn = word & 63
+            return mk({1: "tlbr", 2: "tlbwi", 6: "tlbwr", 8: "tlbp", 24: "eret"}.get(fn, "cop0.%d" % fn), "cop0")
+        return mk("cop0.rs%d" % rs, "cop0")
+    if op == 17:
+        if rs == 8:
+            name = ("bc1f", "bc1t", "bc1fl", "bc1tl")[rt & 3]
+            return mk(name, "branch", target=rel)
+        names = {0: "mfc1", 1: "dmfc1", 2: "cfc1", 4: "mtc1", 5: "dmtc1", 6: "ctc1"}
+        return mk(names.get(rs, "fp"), "cp1")
+    if op == 19:
+        return mk("cop1x", "cp1")
+    if op in (18, 50, 54, 58, 62):
+        return mk("cop2", "other")
+    return mk("op.%d" % op, "other")
+
+
+def decode_all(words, base):
+    return [decode(w, base + 4 * i) for i, w in enumerate(words)]
+
+
+def is_branch_always(i):
+    return i.kind == "branch" and i.op == "beq" and i.rs == i.rt
+
+
+# ---- blocks
+
+def blocks_of(insns, base, size):
+    """Basic blocks of one function: list of dicts {start, end, insns, succs: [(label, target start)], term}.
+
+    A branch's delay slot stays in the branch's block; a call does not end a block. term is one of fall,
+    branch, jump, return, tail (a jump or branch out of the function), indirect (jr through a register).
+    """
+    end = base + size
+    by = {i.off: i for i in insns}
+    leaders = {base}
+    for i in insns:
+        if i.kind in ("branch", "jump", "ret", "jr"):
+            leaders.add(i.off + 8)
+            if i.target is not None and base <= i.target < end:
+                leaders.add(i.target)
+    leaders = sorted(l for l in leaders if base <= l < end)
+    out = []
+    for n, start in enumerate(leaders):
+        stop = leaders[n + 1] if n + 1 < len(leaders) else end
+        body = [by[a] for a in range(start, stop, 4)]
+        last = body[-1]
+        branch = None
+        for i in body:
+            if i.kind in ("branch", "jump", "ret", "jr"):
+                branch = i
+        succs, term = [], "fall"
+        if branch is None:
+            if stop < end:
+                succs.append(("fall", stop))
+        elif branch.kind == "ret":
+            term = "return"
+        elif branch.kind == "jr":
+            term = "indirect"
+        else:
+            inside = branch.target is not None and base <= branch.target < end
+            if branch.kind == "jump" or is_branch_always(branch):
+                term = "jump" if inside else "tail"
+                if inside:
+                    succs.append(("jump", branch.target))
+            else:
+                term = "branch"
+                if inside:
+                    succs.append(("taken", branch.target))
+                else:
+                    term = "branch-tail"
+                if branch.off + 8 < end:
+                    succs.append(("likely-fall" if branch.op in LIKELY else "fall", branch.off + 8))
+        out.append(dict(start=start, end=stop, insns=body, succs=succs, term=term, branch=branch))
+    return out
+
+
+# ---- the facts
+
+def reg(n):
+    return N64[n]
+
+
+def mem_ops(insns):
+    """{(base, offset, width): {'ld': [flash offsets], 'st': [...], 'names': set}} for each load and store."""
+    out = collections.OrderedDict()
+    for i in insns:
+        if i.kind in ("load", "store"):
+            name, width, store = MEM[i.word >> 26]
+            e = out.setdefault((i.rs, sx(i.imm), width), dict(ld=[], st=[], names=set()))
+            e["st" if store else "ld"].append(i.off)
+            e["names"].add(name)
+    return out
+
+
+def constants(insns):
+    """[(flash offset, register, value)] of values built from lui, ori, addiu, daddiu and shifts, tracked inside straight-line runs.
+
+    A value the next instruction builds on (lui then ori of the same register) is reported once, at its last step.
+    """
+    known, out = {}, []
+    leaders = {i.target for i in insns if i.kind == "branch" and i.target is not None}
+    for i in insns:
+        if i.off in leaders:
+            known = {}
+        w = i.word >> 26
+        new = None
+        if i.op == "lui":
+            new = (i.rt, sx(i.imm) << 16, None)
+        elif i.op == "ori" and i.rs in known:
+            new = (i.rt, known[i.rs] | i.imm, i.rs)
+        elif i.op in ("addiu", "daddiu") and (i.rs == 0 or i.rs in known):
+            new = (i.rt, (known.get(i.rs, 0) + sx(i.imm)), i.rs)
+        elif i.op in ("dsll", "dsll32") and i.rt in known:
+            new = (i.rd, known[i.rt] << (i.imm if i.op == "dsll" else i.imm + 32), i.rt)
+        elif i.op in ("daddu", "or", "addu") and ((i.rs in known and i.rt == 0) or (i.rt in known and i.rs == 0)):
+            new = (i.rd, known[i.rs if i.rs in known else i.rt], None)
+        elif i.op == "ori" and i.rs == 0:
+            new = (i.rt, i.imm, None)
+        if new is not None:
+            dst, val, src = new
+            val &= (1 << 64) - 1
+            if src == dst and out and out[-1][1] == dst and src in known:
+                out.pop()
+            known[dst] = val
+            out.append((i.off, dst, val))
+            continue
+        for d in dest_regs(i):
+            known.pop(d, None)
+        if i.kind in ("call", "jalr"):
+            known = {}
+    return out
+
+
+def dest_regs(i):
+    if i.kind in ("load", "cop0") and i.op in ("mfc0", "dmfc0") or i.kind == "load":
+        return [i.rt]
+    if i.kind == "alu":
+        fn = i.op
+        if fn in ("addi", "addiu", "slti", "sltiu", "andi", "ori", "xori", "lui", "daddi", "daddiu"):
+            return [i.rt]
+        if fn in ("mult", "multu", "div", "divu", "dmult", "dmultu", "ddiv", "ddivu"):
+            return []
+        return [i.rd]
+    if i.kind == "cp1" and i.op in ("mfc1", "dmfc1", "cfc1"):
+        return [i.rt]
+    if i.kind == "store" and i.op in ("sc", "scd"):
+        return [i.rt]
+    if i.kind == "jalr":
+        return [i.rd]
+    return []
+
+
+def flash_note(v):
+    """' (flash offset 0x...)' when v is an address in the PROM's flash window under one of its aliases, else ''."""
+    if v & 0x1FFFFFFF >= FLASH and v & ~0x1FFFFFFF in (0, 0xFFFFFFFF80000000, 0xFFFFFFFFA0000000, 0xC000000000000000, 0x9000000000000000, 0x9800000000000000):
+        return " (flash offset %#x)" % ((v & 0x1FFFFFFF) - FLASH)
+    return ""
+
+
+def frame(insns):
+    """(frame size or None, [(register, sp offset)]) from the first sp adjustment and the callee-saved stores through sp."""
+    size = None
+    saved = []
+    for i in insns:
+        if size is None and i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt == 29 and sx(i.imm) < 0:
+            size = -sx(i.imm)
+        elif i.kind == "store" and i.rs == 29 and i.rt in CALLEE_SAVED and i.op in ("sd", "sw") and i.rt not in [r for r, _ in saved]:
+            saved.append((i.rt, sx(i.imm)))
+        elif i.kind in ("call", "jalr"):
+            break
+    return size, saved
+
+
+def call_sites(insns, base, size, funcs, subs):
+    """[(flash offset, description)] for each jal, jalr and bal."""
+    out = []
+    last_gp = {}
+    for i in insns:
+        if i.kind == "load" and i.rs == 28:
+            last_gp[i.rt] = sx(i.imm)
+        elif i.kind != "jalr":
+            for d in dest_regs(i):
+                last_gp.pop(d, None)
+        if i.kind == "call" and i.target is not None:
+            out.append((i.off, target_name(i.target, funcs, subs, base, size)))
+        elif i.kind == "jalr":
+            via = "gp slot %+#x" % last_gp[i.rs] if i.rs in last_gp else "register " + reg(i.rs)
+            out.append((i.off, "indirect through %s" % via))
+    return out
+
+
+def target_name(t, funcs, subs, base=None, size=0):
+    if base is not None and base <= t < base + size:
+        return "%#x (inside this function, +%#x)" % (t, t - base)
+    if t in funcs:
+        sub = subs.get(t)
+        return "%#x %s%s" % (t, funcs[t][1], " [%s %s]" % sub if sub else "")
+    for f, (s, n) in funcs.items():
+        if f < t < f + s:
+            return "%#x inside %#x %s" % (t, f, n)
+    return "%#x (no function there)" % t
+
+
+def cop_facts(insns):
+    out = []
+    for i in insns:
+        if i.kind == "cop0":
+            if i.op in ("mfc0", "dmfc0", "mtc0", "dmtc0"):
+                out.append((i.off, "%s %s, c0 %d%s (%s)" % (i.op, reg(i.rt), i.rd, "" if not i.imm else " sel %d" % i.imm, COP0.get(i.rd, "reg %d" % i.rd))))
+            else:
+                out.append((i.off, i.op))
+        elif i.kind == "cache":
+            out.append((i.off, "cache op %#x (cache %d, op %d), %+d(%s)" % (i.rt, i.rt & 3, i.rt >> 2, sx(i.imm), reg(i.rs))))
+        elif i.op in ("sync", "ll", "lld", "sc", "scd", "syscall", "break", "pref") or i.kind == "cp1":
+            out.append((i.off, i.op if i.kind != "cp1" else "%s (coprocessor 1)" % i.op))
+    return out
+
+
+def indirect_kind(blk, insns):
+    """'jump table' when the jr's register came from a load through a computed base, else 'indirect jump'."""
+    j = blk["branch"]
+    body = blk["insns"]
+    for k in range(len(body) - 1, -1, -1):
+        i = body[k]
+        if i.off < j.off and i.kind == "load" and i.rt == j.rs:
+            for p in body[:k]:
+                if p.op in ("addu", "daddu", "add", "dadd") and p.rd == i.rs:
+                    return "jump table"
+            return "indirect jump (loaded pointer)"
+    return "indirect jump"
+
+
+def summarize(words, base, funcs, subs, name=""):
+    size = 4 * len(words)
+    insns = decode_all(words, base)
+    blocks = blocks_of(insns, base, size)
+    ids = {b["start"]: n for n, b in enumerate(blocks)}
+    rel = lambda a: "+%#x" % (a - base)
+    out = []
+    p = out.append
+    p("function %#x %s%s" % (base, name, " [%s %s]" % subs[base] if base in subs else ""))
+    p("size %d bytes, %d instructions" % (size, len(words)))
+    fsize, saved = frame(insns)
+    p("frame %s; saved: %s" % ("%d bytes" % fsize if fsize else "none", ", ".join("%s@sp+%#x" % (reg(r), o) for r, o in saved) or "none"))
+    p("")
+    p("calls:")
+    sites = call_sites(insns, base, size, funcs, subs)
+    for off, text in sites:
+        p("  %s  %s" % (rel(off), text))
+    if not sites:
+        p("  none")
+    p("")
+    p("memory (base+offset, width in bytes; loads and stores with counts and first instruction):")
+    mem = mem_ops(insns)
+    for (b, o, w), e in sorted(mem.items(), key=lambda kv: (kv[0][0] != 29, kv[0][0], kv[0][1])):
+        if b == 28:
+            continue
+        p("  %s%+#x w%d  %s  %s" % (reg(b), o, w, " ".join("%s x%d@%s" % (k, len(e[k]), rel(e[k][0])) for k in ("ld", "st") if e[k]), "/".join(sorted(e["names"]))))
+    if not any(k[0] != 28 for k in mem):
+        p("  none")
+    p("")
+    p("global pointer slots (gp+offset):")
+    gp = [(k[1], k[2], e) for k, e in mem.items() if k[0] == 28]
+    for o, w, e in sorted(gp, key=lambda g: g[0]):
+        p("  gp%+#x w%d  %s  %s" % (o, w, " ".join("%s x%d@%s" % (k, len(e[k]), rel(e[k][0])) for k in ("ld", "st") if e[k]), "/".join(sorted(e["names"]))))
+    if not gp:
+        p("  none")
+    p("")
+    p("constants (at, register, value):")
+    cs = constants(insns)
+    for off, r, v in cs:
+        p("  %s  %s = %#x%s" % (rel(off), reg(r), v, flash_note(v)))
+    if not cs:
+        p("  none")
+    imm = [i for i in insns if i.op in ("andi", "xori", "slti", "sltiu") or (i.op == "ori" and i.rs != 0 and not any(c[0] == i.off for c in cs))]
+    if imm:
+        p("immediate operands: " + ", ".join("%s %#x@%s" % (i.op, i.imm, rel(i.off)) for i in imm))
+    p("")
+    p("coprocessor 0, cache, sync, atomics, coprocessor 1:")
+    cf = cop_facts(insns)
+    for off, text in cf:
+        p("  %s  %s" % (rel(off), text))
+    if not cf:
+        p("  none")
+    p("")
+    p("blocks (start..end, instructions; delay slots stay with their branch):")
+    ends = collections.Counter(b["term"] for b in blocks)
+    for n, b in enumerate(blocks):
+        last = b["branch"]
+        cond = ""
+        if last is not None and last.kind == "branch":
+            cond = " on %s %s" % (last.op, ",".join(reg(r) for r in (last.rs, last.rt) if last.op in ("beq", "bne", "beql", "bnel") or r == last.rs))
+        succ = ", ".join("%s b%d" % (lbl, ids[t]) for lbl, t in b["succs"])
+        term = b["term"]
+        if term == "indirect":
+            term = indirect_kind(b, insns)
+        elif term in ("tail", "branch-tail") and last.target is not None:
+            term += " to " + target_name(last.target, funcs, subs)
+        p("  b%d %s..%s %d%s -> %s" % (n, rel(b["start"]), rel(b["end"]), len(b["insns"]), cond, succ or (term if term != "fall" else "end of function (no instruction after it)")))
+        if succ and term not in ("fall", "branch", "jump"):
+            p("      then %s" % term)
+    p("")
+    kinds = []
+    if ends["return"]:
+        kinds.append("%d return(s)" % ends["return"])
+    tails = [b for b in blocks if b["term"] in ("tail", "branch-tail")]
+    if tails:
+        kinds.append("%d tail jump(s) out of the function" % len(tails))
+    ind = [indirect_kind(b, insns) for b in blocks if b["term"] == "indirect"]
+    if ind:
+        kinds.append("%d indirect jump(s): %s" % (len(ind), ", ".join(sorted(set(ind)))))
+    p("ends: " + ("; ".join(kinds) or "falls off the end"))
+    return "\n".join(out) + "\n"
+
+
+# ---- listing
+
+def objdump_args(off, size):
+    return ["mips-linux-gnu-objdump", "-b", "binary", "-m", "mips:10000", "-EB", "-D", "-z", "-M", "gpr-names=n32",
+            "--adjust-vma=%#x" % FLASH, "--start-address=%#x" % (FLASH + off), "--stop-address=%#x" % (FLASH + off + size), "/payload"]
+
+
+def tidy_listing(text, funcs, subs):
+    """objdump's rows with flash offsets in place of addresses, and call and branch targets as offsets with names."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\s*([0-9a-f]+):\t([0-9a-f]{8}) \t?(.*)", line)
+        if not m:
+            continue
+        off, word, rest = int(m.group(1), 16) - FLASH, m.group(2), m.group(3).strip()
+        t = re.search(r"\b(?:0x)?([0-9a-f]{8})\b(\s*<.*>)?$", rest)
+        if t and rest.split()[0] in ("j", "jal", "b", "bal", "beq", "bne", "blez", "bgtz", "bltz", "bgez", "beql", "bnel", "blezl", "bgtzl",
+                                        "bltzl", "bgezl", "bltzal", "bgezal", "bc1t", "bc1f", "bc1tl", "bc1fl", "beqz", "bnez", "beqzl", "bnezl"):
+            tgt = int(t.group(1), 16)
+            tgt = (tgt & 0x0FFFFFFF) - (FLASH & 0x0FFFFFFF) if rest.split()[0] in ("j", "jal") else tgt - FLASH
+            label = funcs[tgt][1] if tgt in funcs else ""
+            rest = rest[:t.start()] + "@%#x%s" % (tgt, " " + label if label else "")
+        out.append("%6x: %s  %s" % (off, word, rest))
+    return "\n".join(out) + "\n"
+
+
+def cmd_listing(args):
+    funcs, subs = load_functions(args.port), load_subsystems(args.port)
+    off, size = function_span(args, funcs)
+    pay = payload_path(args)
+    work = work_dir(args)
+    r = subprocess.run([os.path.join(REPO, "tools", "toolchain", "ctr"), work] + objdump_args(off, size),
+                       env=dict(os.environ, CTR_MOUNTS="-v %s:/payload:ro" % pay), capture_output=True, text=True)
+    if r.returncode:
+        raise Die("objdump failed:\n" + r.stderr.strip())
+    sys.stdout.write("# flash offset %#x, %d bytes, local only: never commit this\n" % (off, size))
+    sys.stdout.write(tidy_listing(r.stdout, funcs, subs))
+
+
+def cmd_summary(args):
+    funcs, subs = load_functions(args.port), load_subsystems(args.port)
+    off, size = function_span(args, funcs)
+    with open(payload_path(args), "rb") as f:
+        f.seek(off)
+        data = f.read(size)
+    if len(data) != size:
+        raise Die("the payload ends before %#x" % (off + size))
+    words = struct.unpack(">%dI" % (size // 4), data)
+    sys.stdout.write("# local only, for writing your own Rust from: never commit this\n")
+    sys.stdout.write(summarize(words, off, funcs, subs, funcs[off][1] if off in funcs else ""))
+
+
+# ---- decompile
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def cache_key(payload_sha, image_id, lang=GHIDRA_LANG, base=GHIDRA_BASE):
+    """Names an analysed project: what was analysed (bytes), how it was loaded, and which Ghidra analysed it."""
+    text = "promfast-ghidra-1\npayload=%s\nimage=%s\nlang=%s\nbase=%#x\n" % (payload_sha, image_id, lang, base)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def ghidra_names(funcs, subs, base=GHIDRA_BASE):
+    """names.tsv for the Java side: 'address size name' per function, the subsystems.tsv name where there is one."""
+    rows = []
+    for off in sorted(funcs):
+        name = subs[off][1] if off in subs else funcs[off][1]
+        rows.append("%#x %#x %s" % (base + off, funcs[off][0], re.sub(r"\W", "_", name)))
+    return "\n".join(rows) + "\n"
+
+
+def ghidra_script_args(names_path, off, size, out_path, base=GHIDRA_BASE):
+    return ["-postScript", "PromDecompile.java", names_path, "%#x" % (base + off), "%#x" % size, out_path]
+
+
+def ghidra_image():
+    """sgi-retools' Ghidra image: $PROMFAST_GHIDRA_IMAGE, else the newest local re-ghidra tag. (name, id)."""
+    name = os.environ.get("PROMFAST_GHIDRA_IMAGE")
+    if not name:
+        r = subprocess.run(["podman", "images", "--filter", "reference=re-ghidra", "--format", "json"], capture_output=True, text=True)
+        rows = sorted((i["Created"], i["Names"][0]) for i in (json.loads(r.stdout or "[]") if not r.returncode else []) if i.get("Names"))
+        if r.returncode or not rows:
+            raise Die("no re-ghidra image: build sgi-retools' with `tools/re-run --ghidra true` in an RE workspace, "
+                      "or set PROMFAST_GHIDRA_IMAGE")
+        name = rows[-1][1]
+    r = subprocess.run(["podman", "image", "inspect", "--format", "{{.Id}}", name], capture_output=True, text=True)
+    if r.returncode:
+        raise Die("no such image %s: %s" % (name, r.stderr.strip()))
+    return name, r.stdout.strip()
+
+
+def ghidra_run(image, mounts, argv, log):
+    """analyzeHeadless the way sgi-retools' re-run does: rootless podman, the caller's uid, no SELinux labels."""
+    cmd = ["podman", "run", "--rm", "--userns=keep-id", "--security-opt", "label=disable", "-e", "HOME=/tmp",
+           "-e", "XDG_CONFIG_HOME=/tmp/.config", "-w", "/tmp"]
+    for src, dst, mode in mounts:
+        cmd += ["-v", "%s:%s:%s" % (src, dst, mode)]
+    with open(log, "w") as f:
+        rc = subprocess.run(cmd + [image, "analyzeHeadless"] + argv, stdout=f, stderr=subprocess.STDOUT).returncode
+    if rc:
+        with open(log) as f:
+            tail = "".join(f.readlines()[-15:])
+        raise Die("Ghidra exited %d (full log %s):\n%s" % (rc, log, tail))
+
+
+def cmd_decompile(args):
+    funcs, subs = load_functions(args.port), load_subsystems(args.port)
+    off, size = function_span(args, funcs)
+    pay = payload_path(args)
+    work = work_dir(args)
+    image, image_id = ghidra_image()
+    key = cache_key(sha256_file(pay), image_id)
+    gdir = os.path.join(work, "ghidra")
+    proj = os.path.join(gdir, "%s-%s" % (args.port, key))
+    os.makedirs(gdir, exist_ok=True)
+    with open(proj + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)        # a Ghidra project admits one process; later callers wait
+        if not os.path.exists(os.path.join(proj, "analysed")):
+            shutil.rmtree(proj, ignore_errors=True)
+            os.makedirs(proj)
+            print("promfast: analysing %s once (about a minute); later calls reuse %s" % (os.path.basename(pay), proj), file=sys.stderr)
+            ghidra_run(image, [(proj, "/proj", "rw"), (pay, "/in/payload.bin", "ro")], [
+                "/proj", "promfast", "-import", "/in/payload.bin", "-processor", GHIDRA_LANG, "-loader", "BinaryLoader",
+                "-loader-baseAddr", "%#x" % GHIDRA_BASE, "-scriptPath", "/opt/re-scripts",
+                "-preScript", "ReMipsGp.java", "auto", "%#x" % GHIDRA_BASE,
+                "-analysisTimeoutPerFile", str(GHIDRA_TIMEOUT), "-max-cpu", str(GHIDRA_CPUS)], os.path.join(proj, "analyse.log"))
+            open(os.path.join(proj, "analysed"), "w").close()
+        job = os.path.join(gdir, "job-%d" % os.getpid())
+        os.makedirs(job)
+        try:
+            with open(os.path.join(job, "names.tsv"), "w") as f:
+                f.write(ghidra_names(funcs, subs))
+            ghidra_run(image, [(proj, "/proj", "rw"), (job, "/job", "rw"), (os.path.join(HERE, "ghidra"), "/opt/promfast", "ro")], [
+                "/proj", "promfast", "-process", "payload.bin", "-noanalysis", "-readOnly", "-scriptPath", "/opt/promfast"
+                ] + ghidra_script_args("/job/names.tsv", off, size, "/job/out.c"), os.path.join(job, "decompile.log"))
+            if not os.path.exists(os.path.join(job, "out.c")):      # a failing script does not fail analyzeHeadless
+                with open(os.path.join(job, "decompile.log")) as f:
+                    errs = [l for l in f if "ERROR" in l or "Exception" in l]
+                raise Die("Ghidra's script wrote nothing (log %s):\n%s" % (os.path.join(job, "decompile.log"), "".join(errs[:6])))
+            with open(os.path.join(job, "out.c")) as f:
+                code = f.read()
+        except Die:
+            raise
+        else:
+            shutil.rmtree(job, ignore_errors=True)
+    sys.stdout.write("// flash offset %#x, %d bytes, Ghidra's C: local only, never commit this\n" % (off, size))
+    sys.stdout.write(code)
+
+
+# ---- build and sizes
+
+def link_problems(text):
+    """Distinct linker complaints from cargo's output: with --noinhibit-exec lld's overlap errors come out as warnings."""
+    out = []
+    for l in text.splitlines():
+        m = re.search(r"lld: section (\S+) .*overlaps with (\S+)", l)
+        msg = "%s overlaps %s" % m.groups() if m else l.split("lld: ", 1)[1].strip() if "lld: error" in l else None
+        if not msg and "linker stderr: " in l and "lld: " in l:
+            msg = l.split("lld: ", 1)[1].strip()    # --noinhibit-exec turns a failed linker-script ASSERT into a bare message
+        if msg and msg not in out:
+            out.append(msg)
+    return out
+
+
+def build_in_image(port, quick):
+    """Runs inside the image: build the port's PROM crate the way its build.sh does and leave /w/PORT/NAME.elf.
+
+    The link keeps its output when sections overlap (--noinhibit-exec) so sizes can be read; the overlaps are printed.
+    """
+    cfg = PORTS[port]
+    out = "/w/" + port
+    tree = out + "/tree"
+    src = "/src/" + cfg["dir"]
+    shutil.rmtree(tree, ignore_errors=True)
+    shutil.copytree(src, tree, symlinks=True)           # copy2 keeps mtimes, so cargo rebuilds only what changed
+    env = dict(os.environ, CARGO_TARGET_DIR=out + "/target")
+    target = "targets/mips64-r10000-none.json"
+    if port == "ip35":
+        shutil.copy("/src/ip27/prom/targets/mips64-r10000-none.json", tree + "/target.json")
+        target = "target.json"
+
+    def build():
+        elf = out + "/" + cfg["built"]
+        if os.path.exists(elf):
+            os.remove(elf)                  # so a failed link cannot leave the last build's sizes behind
+        cmd = ["cargo", "rustc", "--release", "--target", target, "-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec",
+               "--bin", cfg["elf"], "--", "-Clink-arg=--noinhibit-exec"]
+        r = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True)
+        text = r.stdout + r.stderr
+        with open(out + "/build.log", "w") as f:
+            f.write(text)
+        lld = link_problems(text)
+        if r.returncode and not lld:
+            sys.stdout.write("\n".join(text.splitlines()[-60:]) + "\n")
+            raise Die("cargo build failed (full log: %s/build.log in the work directory)" % port)
+        return elf, lld
+
+    if port == "ip27":
+        if os.path.exists(tree + "/ovf-layout.txt"):
+            os.remove(tree + "/ovf-layout.txt")
+    elf, link_errors = build()
+    if port == "ip27" and not quick and not link_errors and b".text.ovf." in open(elf, "rb").read():
+        subprocess.run(["python3", "-I", src + "/tools/ovf_layout.py", elf, "functions.txt", "ovf-layout.txt"], cwd=tree, check=True)
+        elf, link_errors = build()
+    if not os.path.exists(elf):
+        raise Die("the link produced no ELF:\n  " + "\n  ".join(link_errors[:5]))
+    shutil.copy(elf, "%s/%s.elf" % (out, cfg["elf"]))
+    with open(out + "/link-errors.txt", "w") as f:
+        f.write("\n".join(link_errors) + "\n" if link_errors else "")
+    print("built %s.elf, %d linker error(s)" % (cfg["elf"], len(link_errors)), file=sys.stderr)
+
+
+def data_problems(sections, forbidden):
+    """Link-line texts for each output section the port's linker script has no place for (it ASSERTs them empty)."""
+    return ["%s has %d bytes of data the PROM rebuild has no place for" % (n, size) for n, size in sections if n in forbidden and size]
+
+
+def run_build(args, quick):
+    work = work_dir(args)
+    r = ctr(work, ["python3", "-I", "/src/tools/promfast/promfast", "_build", "--port", args.port] + ["--quick"] * quick)
+    if r.returncode:
+        raise Die("build failed")
+    errs = open(os.path.join(work, args.port, "link-errors.txt")).read().splitlines()
+    elf = os.path.join(work, args.port, PORTS[args.port]["elf"] + ".elf")
+    return elf, errs + data_problems(read_sections(elf), PORTS[args.port]["data"])
+
+
+def piece_sizes(sections):
+    """{offset: (kind, size)} from the ELF's `.text.fn_`, `.text.k1.fn_` and `.text.ovf.fn_` sections; an overflow function's pieces add up."""
+    out = {}
+    for name, size in sections:
+        m = re.match(r"\.text\.(k1\.|ovf\.)?fn_([0-9a-f]+)(\..*)?$", name)
+        if not m:
+            continue
+        off = int(m.group(2), 16)
+        kind = "ovf" if m.group(1) == "ovf." else "text"
+        old = out.get(off)
+        out[off] = (kind, size + (old[1] if old else 0))
+    return out
+
+
+def size_rows(pieces, funcs, only=None):
+    """[(offset, rust_size, sgi_size, fits)]; fits is yes, no, or ovf (the code is overflow code placed outside SGI's span)."""
+    rows = []
+    for off in sorted(pieces):
+        if only and off not in only:
+            continue
+        kind, rust = pieces[off]
+        sgi = funcs[off][0] if off in funcs else 0
+        rows.append((off, rust, sgi, "ovf" if kind == "ovf" else "yes" if rust <= sgi else "no"))
+    return rows
+
+
+def format_rows(rows):
+    return "".join("%#x %d %d %s\n" % r for r in rows)
+
+
+def read_sections(elf_path):
+    sys.path.insert(0, os.path.join(REPO, "tools", "pack"))
+    import overlay
+    with open(elf_path, "rb") as f:
+        return [(n, len(b)) for n, _, b in overlay.sections(f.read())]
+
+
+def cmd_sizes(args):
+    funcs = load_functions(args.port)
+    only = {parse_offset(o) for o in args.offsets}
+    elf, errs = run_build(args, quick=True)
+    rows = size_rows(piece_sizes(read_sections(elf)), funcs, only or None)
+    missing = only - {r[0] for r in rows}
+    sys.stdout.write("# offset rust_size sgi_size fits\n" + format_rows(rows))
+    for o in sorted(missing):
+        print("# %#x is not rebuilt in this tree" % o)
+    for e in errs[:10]:
+        print("# link: " + e.strip())
+    if len(errs) > 10:
+        print("# link: %d more" % (len(errs) - 10))
+    return 1 if [e for e in errs if "overlaps" not in e] else 0     # overlaps are an edit in progress; anything else is a failed link
+
+
+# ---- scenarios
+
+def container_path(path, work):
+    p = os.path.realpath(path)
+    for host, ctr_dir in ((os.path.realpath(REPO), "/src"), (os.path.realpath(work), "/w")):
+        if p == host or p.startswith(host + os.sep):
+            return ctr_dir + p[len(host):]
+    raise Die("%s is outside the checkout and the work directory, so the image cannot see it" % path)
+
+
+def cmd_scen(args):
+    work = work_dir(args)
+    scen_file = container_path(args.file, work)
+    pay = payload_path(args)
+    elf, errs = run_build(args, quick=False)
+    if errs:
+        raise Die("the link reports errors (run `promfast sizes --port %s` to see which function overflows):\n  %s" % (args.port, "\n  ".join(errs[:5])))
+    argv = ["python3", "-I", "/src/tools/promfast/promfast", "_scen", "--port", args.port, "--file", scen_file,
+            "--elf", container_path(elf, work)] + (["--any-count"] if args.any_count else []) + ["--"] + args.names
+    r = ctr(work, argv, mounts=[(pay, "/payload:ro")])
+    return r.returncode
+
+
+def scen_in_image(args):
+    """Runs inside the image: load FILE, keep the scenarios it creates (or the NAMEs among them), and hand them to run.py."""
+    import importlib.util
+    d = "/src/tools/ip27prom-diff"
+    sys.path.insert(0, d)
+    import harness as H
+    H.use_profile(args.port)
+    want = os.path.realpath(args.file)
+    stem = os.path.splitext(os.path.basename(want))[0]
+    mod = {"ip27": "scenarios", "ip35": "scenarios_ip35", "ip30": "scenarios_ip30", "ip24": "scenarios_ip24"}[args.port]
+    made = []
+    orig = H.Scenario.__init__
+
+    def init(self, *a, **k):
+        orig(self, *a, **k)
+        f = sys._getframe(1)
+        while f is not None and os.path.realpath(f.f_code.co_filename) != want:     # helpers such as fuzz() build them for the file
+            f = f.f_back
+        made.append((self, f is not None))
+    H.Scenario.__init__ = init
+    base = __import__(mod)              # imports every wired scenarios file, as run.py does
+    if stem not in sys.modules:         # a new file not wired into the machine's list yet
+        spec = importlib.util.spec_from_file_location(stem, want)
+        m = importlib.util.module_from_spec(spec)
+        sys.modules[stem] = m
+        spec.loader.exec_module(m)
+    mine = [s for s, mine_ in made if mine_]
+    if args.names:
+        mine = [s for s in mine if any(n in s.name for n in args.names)]
+    if not mine:
+        raise Die("no scenarios from %s%s" % (args.file, " match " + " ".join(args.names) if args.names else ""))
+    if args.any_count:
+        for s in mine:
+            s.same_count = False
+    base.ALL[:] = mine
+    import run
+    return run.main(["--machine", args.port, "/payload", args.elf])
+
+
+# ---- entry
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--port", required=True, choices=sorted(PORTS))
+        p.add_argument("--payload", help="the payload file; default $IP27PROM_PAYLOAD or $IP35PROM_PAYLOAD")
+        p.add_argument("--work", help="scratch directory; default $PROMFAST_WORK")
+
+    for name, hlp in (("listing", "SGI's disassembly of the function at OFFSET (local only)"),
+                      ("summary", "structured facts about the function at OFFSET (local only)"),
+                      ("decompile", "Ghidra's decompiled C for the function at OFFSET (local only)")):
+        p = sub.add_parser(name, help=hlp)
+        common(p)
+        p.add_argument("offset")
+        p.add_argument("--size", help="byte size when OFFSET is not a function start")
+    p = sub.add_parser("sizes", help="build the crate and print offset rust_size sgi_size fits")
+    common(p)
+    p.add_argument("offsets", nargs="*")
+    p = sub.add_parser("scen", help="run a scenarios file (or NAMEs in it) against the payload")
+    common(p)
+    p.add_argument("file")
+    p.add_argument("names", nargs="*", help="run only scenarios whose name contains one of these")
+    p.add_argument("--any-count", action="store_true", help="accept any instruction count (clears same_count; unsafe for timed code)")
+    p = sub.add_parser("_build")
+    p.add_argument("--port", required=True)
+    p.add_argument("--quick", action="store_true")
+    p = sub.add_parser("_scen")
+    p.add_argument("--port", required=True)
+    p.add_argument("--file", required=True)
+    p.add_argument("--elf", required=True)
+    p.add_argument("--any-count", action="store_true")
+    p.add_argument("names", nargs="*")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "_build":
+            return build_in_image(a.port, a.quick) or 0
+        if a.cmd == "_scen":
+            return scen_in_image(a)
+        return {"listing": cmd_listing, "summary": cmd_summary, "decompile": cmd_decompile, "sizes": cmd_sizes, "scen": cmd_scen}[a.cmd](a) or 0
+    except Die as e:
+        print("promfast: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
