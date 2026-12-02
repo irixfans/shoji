@@ -19,7 +19,9 @@ const POOL: u64 = 0xC000_0000_1FC7_6FA8;
 const NAMES: u64 = 0xC000_0000_1FC6_EFA8;
 
 unsafe extern "C" {
+    fn fn_03a20() -> u64;
     fn fn_040e0(microseconds: u64);
+    fn fn_65108(node: u64, name: u64, flags: u64) -> u64;
     fn fn_043f0(node: u64, index: u64) -> u64;
     fn fn_17268() -> i64;
     fn fn_58948(dst: u64, c: u64, n: u64);
@@ -321,5 +323,78 @@ pub unsafe extern "C" fn print_directory_entry(out: u64, premium: u64, w: u64) {
                 }
             }
         }
+    }
+}
+
+/// 0x3c688: Bits 39:32 of the doubleword the pointer at gp-32480 addresses.
+#[unsafe(export_name = "rb_fn_3c688")]
+#[unsafe(link_section = ".text.fn_3c688")]
+#[inline(never)]
+pub unsafe extern "C" fn read_register_byte() -> u64 {
+    unsafe { (rd64(g!(-32480)) >> 32) & 0xFF }
+}
+
+/// 0x35968: When bit 59 of `$f0` is clear, prints a notice and returns. Otherwise prints a heading and, for each of the
+/// four processors A to D, deletes three variables (0x65108) whose names are a stem and the letter: the PLL counters.
+#[unsafe(export_name = "rb_fn_35968")]
+#[unsafe(link_section = ".text.fn_35968")]
+#[inline(never)]
+pub unsafe extern "C" fn clear_pll_counters() {
+    unsafe {
+        let mut pool = POOL;
+        asm!("/* {0} */", inout(reg) pool, options(pure, nomem, nostack, preserves_flags));
+        let mut names = NAMES;
+        asm!("/* {0} */", inout(reg) names, options(pure, nomem, nostack, preserves_flags));
+        if (fn_03a20() << 4) as i64 >= 0 {
+            fn_680cc(pool + 5176);
+            return;
+        }
+        fn_680cc(pool + 5232);
+        let stems = [names + 9656, pool + 5264, names + 4632];
+        let mut b = core::mem::MaybeUninit::<[u8; 32]>::uninit();
+        let name = b.as_mut_ptr() as u64;
+        for letter in b'A'..b'E' {
+            for stem in stems {
+                fn_675c8(name, stem);
+                wr8(name + fn_675a0(name) - 1, letter);
+                fn_65108(fn_6b5d0(), name, 0);
+            }
+        }
+        fn_680cc(pool + 5280);
+    }
+}
+
+/// 0x3c564: For processor `cpu`, reads its processor interface register address twice through the function at gp-31280
+/// (the second answer is the selector, 0 or 1) and has it written back through the function at gp-30752: an address
+/// with the local-node bits set takes the node number the function at gp-30848 gives; an address outside the register
+/// window, or a selector of 2 or more, prints a message and is written back unchanged; selector 1 adds 0x200000.
+#[unsafe(export_name = "rb_fn_3c564")]
+#[unsafe(link_section = ".text.fn_3c564")]
+#[inline(never)]
+pub unsafe extern "C" fn parse_pi_modifier(cpu: u64) {
+    unsafe {
+        type Read = unsafe extern "C" fn(u64) -> u64;
+        type Write = unsafe extern "C" fn(u64, u64);
+        type Print = unsafe extern "C" fn(u64, ...) -> u64;
+        type Node = unsafe extern "C" fn() -> u64;
+        let first = core::mem::transmute::<u64, Read>(g!(-31280i32))(cpu);
+        let mut addr = first;
+        let sel = core::mem::transmute::<u64, Read>(g!(-31280i32))(cpu);
+        if sel >= 2 {
+            core::mem::transmute::<u64, Print>(g!(-31392i32))(g!(-31400i32).wrapping_add(760), sel);
+            core::mem::transmute::<u64, Write>(g!(-30752i32))(cpu, first);
+            return;
+        }
+        if first & g!(-32184i32) == g!(-32424i32) {
+            let node = core::mem::transmute::<u64, Node>(g!(-30848i32))();
+            addr = ((first | 0x80_0000) & g!(-32280i32)) | (node << 33);
+        }
+        if addr & g!(-32296i32) != g!(-32680i32) {
+            core::mem::transmute::<u64, Print>(g!(-31392i32))(g!(-31400i32).wrapping_add(800), sel);
+            core::mem::transmute::<u64, Write>(g!(-30752i32))(cpu, addr);
+            return;
+        }
+        let out = if sel == 0 { addr } else { addr.wrapping_add(0x20_0000) };
+        core::mem::transmute::<u64, Write>(g!(-30752i32))(cpu, out);
     }
 }

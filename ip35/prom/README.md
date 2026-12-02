@@ -78,6 +78,12 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 
 The `naked_asm` modules in the table above are generated from SGI's bytes. They are interim: pending conversion to Rust (the counts per package are in the table).
 
+## Fast loop
+
+Rebuilding one function: [`tools/promfast`](../../tools/promfast/README.md) gives `summary` (facts to write your Rust from),
+`listing` (SGI's instructions), `decompile` (Ghidra's C, analysed once per payload and cached), `sizes` (Rust against SGI's size per function, even when the link overlaps) and `scen`
+(one scenarios file against a fresh build), each one command. Their output is for your terminal only, never the repository.
+
 ## Layout by subsystem
 
 The work packages above are the order the code was rebuilt in, not what it does. The target is the layout of
@@ -88,12 +94,12 @@ IP27's wherever the code does the same job. [`subsystems.tsv`](subsystems.tsv) i
 
 | Evidence | Meaning | Rows |
 |---|---|---|
-| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 875 |
-| `strings` | the text the function prints names its job | 82 |
-| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 40 |
+| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 1215 |
+| `strings` | the text the function prints names its job | 38 |
+| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 4 |
 | `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 163 |
-| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 217 |
-| `none` | nothing settles it | 149 |
+| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 97 |
+| `none` | nothing settles it | 69 |
 
 The 25 subsystems used are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`, `klconfig`, `ioc3`, `uart`, `nic`, `l1`,
 `environment`, `flash`, `monitor`, `baseio`, `decompress`, `partition`, `diag`, `error_report`, `boot`, `time`, `util`, `libc` and

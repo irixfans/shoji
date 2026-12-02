@@ -20,7 +20,10 @@ macro_rules! g {
 
 unsafe extern "C" {
     fn fn_03a38() -> u64;
+    fn fn_03a14(value: u64) -> u64;
+    fn fn_03a20() -> u64;
     fn fn_03ad4() -> u64;
+    fn fn_28d04(tbl: u64, a: *mut u8, b: *mut u8) -> i64;
     fn fn_0d88c(tbl: u64) -> u64;
     fn fn_0d90c(tbl: u64) -> u64;
     fn fn_0d9dc(tbl: u64) -> u64;
@@ -44,6 +47,9 @@ unsafe extern "C" {
     fn fn_64be8(dst: u64, src: u64, n: u64);
     fn fn_675a0(s: u64) -> u64;
     fn fn_680cc(fmt: u64, ...) -> u64;
+    fn fn_42e30(s: u64, n: i32) -> u64;
+    fn fn_534b0(tbl: u64, entry: u64, buf: u64, len: u64, flag: u64) -> i64;
+    fn fn_58948(dst: u64, c: u64, n: u64) -> u64;
     fn fn_68724(node: u64) -> i64;
     fn fn_6b73c() -> u64;
     fn fn_6b79c(microseconds: u64);
@@ -388,6 +394,17 @@ fn controller_address(number: u64, field: u64) -> i32 {
     r
 }
 
+/// `controller_address` without the `pure` flag: kept ahead of the calls after it, so only its result needs a saved register.
+#[inline(always)]
+fn controller_address_here(number: u64, field: u64) -> i32 {
+    let r: i32;
+    unsafe {
+        asm!("sll {n}, {n}, 18", "sll {f}, {f}, 12", "or {r}, {n}, {f}", n = inout(reg) number => _, f = inout(reg) field => _,
+            r = lateout(reg) r, options(nomem, nostack));
+    }
+    r
+}
+
 /// Address word of a controller exchange: any controller.
 const ANY_CONTROLLER: i32 = 0x0FFF_F000;
 
@@ -577,5 +594,229 @@ pub unsafe extern "C" fn read_packed_revision(tbl: u64, number: u64, field: u64)
             return r;
         }
         fn_4e2c8(k.read_volatile() as i32, k.add(1).read_volatile() as i32, w.assume_init())
+    }
+}
+
+/// 0x53688: As 0x5358c on the controller (`number`, `field`) rather than any controller, with the word `id`.
+#[unsafe(export_name = "rb_fn_53688")]
+#[unsafe(link_section = ".text.fn_53688")]
+#[inline(never)]
+pub unsafe extern "C" fn set_controller_partition_id(tbl: u64, number: u64, field: u64, id: u64) -> i64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let mut len = 0u32;
+        let len = &mut len as *mut u32;
+        fn_64198(b, 128);
+        let e = fn_640f4(tbl, controller_address(number, field));
+        if e < 0 {
+            return -100;
+        }
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 0x1006, 2, 0u64, id);
+        len.write_volatile(n as u32);
+        if n < 0 {
+            fn_63e18(tbl, e as u64);
+            return -103;
+        }
+        if fn_63d38(tbl, e as u64, b, b, len) != 0 {
+            fn_63e18(tbl, e as u64);
+            return -100;
+        }
+        fn_63e18(tbl, e as u64);
+        if fn_63b24(b, 0) < 0 {
+            return -112;
+        }
+        0
+    }
+}
+
+/// 0x57290: Reads the table of code 9 from the controller (`number`, `field`) and gives the one word of its answer.
+/// Failures as 0x44ba4: -100, -103, -112.
+#[unsafe(export_name = "rb_fn_57290")]
+#[unsafe(link_section = ".text.fn_57290")]
+#[inline(never)]
+pub unsafe extern "C" fn read_table_9_word(tbl: u64, number: u64, field: u64) -> i64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let mut len = 0u32;
+        let mut word = MaybeUninit::<i32>::uninit();
+        let address = controller_address_here(number, field);
+        fn_64198(b, 128);
+        let e = fn_640f4(tbl, address);
+        if e < 0 {
+            return -100;
+        }
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 9, 0);
+        (&mut len as *mut u32).write_volatile(n as u32);
+        if n < 0 {
+            fn_63e18(tbl, e as u64);
+            return -103;
+        }
+        if fn_63d38(tbl, e as u64, b, b, &mut len) != 0 {
+            asm!("", options(nomem, nostack, preserves_flags));
+            fn_63e18(tbl, e as u64);
+            return -100;
+        }
+        fn_63e18(tbl, e as u64);
+        let r = fn_63b24(b, 2, 0u64, word.as_mut_ptr() as u64);
+        if r < 0 {
+            return -112;
+        }
+        word.assume_init() as i64
+    }
+}
+
+/// 0x57700: Reads the table of code 4 from the controller (`number`, `field`) of the node `$f5` holds, hashes the
+/// string of its answer (0x42e30) and stores the hash at `out`. 1 when any step fails, else 0.
+#[unsafe(export_name = "rb_fn_57700")]
+#[unsafe(link_section = ".text.fn_57700")]
+#[inline(never)]
+pub unsafe extern "C" fn read_name_hash(number: u64, field: u64, out: u64) -> u64 {
+    unsafe {
+        let mut keep = MaybeUninit::<u64>::uninit();
+        keep.as_mut_ptr().write_volatile(out);
+        let tbl = fn_03ad4();
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let mut len = 0u32;
+        let len = &mut len as *mut u32;
+        let mut text = MaybeUninit::<[u8; 64]>::uninit();
+        let name = text.as_mut_ptr() as u64;
+        fn_64198(b, 128);
+        let e = fn_640f4(tbl, controller_address(number, field));
+        if e < 0 {
+            return 1;
+        }
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 4, 0);
+        len.write_volatile(n as u32);
+        if n < 0 {
+            fn_63e18(tbl, e as u64);
+            return 1;
+        }
+        if fn_63d38(tbl, e as u64, b, b, len) != 0 {
+            fn_63e18(tbl, e as u64);
+            return 1;
+        }
+        fn_63e18(tbl, e as u64);
+        if fn_63b24(b, 2, 1u64, name) < 0 {
+            return 1;
+        }
+        let l = fn_675a0(name);
+        wr64(keep.as_mut_ptr().read_volatile(), fn_42e30(name, l as i32));
+        0
+    }
+}
+
+/// 0x53968: Sends the chain of requests at `node` (link at +0, length at +32, 16-bit, and the bytes from +32 on;
+/// bit 7 of the byte at +37 marks the first of a chain) through the entry the pair at `io` names (table at +0, entry at
+/// +8), in packets of at most 118 bytes behind a nine-byte header: kind 1 or 2 for the first, 3 for the rest. 0, or -1
+/// when 0x534b0 refuses a packet.
+#[unsafe(export_name = "rb_fn_53968")]
+#[unsafe(link_section = ".text.fn_53968")]
+#[inline(never)]
+pub unsafe extern "C" fn send_request_chain(_state: u64, _unused: u64, io: u64, mut node: u64) -> i64 {
+    unsafe {
+        let mut x = MaybeUninit::<[u8; 128]>::uninit();
+        let sp = x.as_mut_ptr() as u64;
+        fn_58948(sp, 0, 128);
+        while node != 0 {
+            let flags = rd8(node + 37);
+            if flags & 0x80 != 0 {
+                wr8(sp + 6, 1);
+                wr8(sp + 7, flags & 0x7F);
+            } else {
+                wr8(sp + 7, 0);
+                wr8(sp + 6, 2);
+            }
+            wr8(sp + 5, 48);
+            let mut left = rd16(node + 32) as u64;
+            wr8(sp + 9, left as u8);
+            wr8(sp + 8, (left >> 8) as u8);
+            let mut src = node + 32;
+            while left != 0 {
+                let n = if left < 119 { left } else { 118 };
+                fn_64be8(sp + 10, src, n);
+                left -= n;
+                src += n;
+                wr8(sp + 5, 48);
+                if fn_534b0(rd64(io), lw(io + 8) as u64, sp + 1, n + 9, 1) < 0 {
+                    return -1;
+                }
+                wr8(sp + 9, 0);
+                wr8(sp + 8, 0);
+                wr8(sp + 7, 0);
+                wr8(sp + 6, 3);
+            }
+            node = rd64(node);
+        }
+        0
+    }
+}
+
+/// 0x68964: For the node in `$f5`, takes the pair of bytes 0x28d04 reads (a negative result is returned as it is) and
+/// puts them in bits 63:48 of `$f0` as bytes 7 and 6, with bit 17 set and bit 23 set when either byte is non-zero.
+/// Returns the old `$f0`.
+#[unsafe(export_name = "rb_fn_68964")]
+#[unsafe(link_section = ".text.fn_68964")]
+#[inline(never)]
+pub unsafe extern "C" fn record_pair_in_f0() -> u64 {
+    unsafe {
+        let mut pair = MaybeUninit::<[u8; 2]>::uninit();
+        let p = pair.as_mut_ptr() as *mut u8;
+        let rc = fn_28d04(fn_03ad4(), p, p.add(1));
+        if rc < 0 {
+            return rc as u64;
+        }
+        let flag = if rd8(p as u64) as u64 | rd8(p as u64 + 1) as u64 != 0 { 0x82_0000u64 } else { 0x2_0000 };
+        let old = fn_03a20();
+        // The mask as SGI's two instructions: the compiler would build it in four.
+        let mut mask: u64;
+        asm!("addiu {v}, $zero, -1", "dsrl {v}, {v}, 16", v = out(reg) mask, options(nomem, nostack));
+        let hi = flag | (old & mask) | (rd8(p as u64) as u64) << 56;
+        let lo = (rd8(p as u64 + 1) as u64) << 48;
+        // 0x3a14 leaves $v0 alone, which is how the old value comes back. $ra cannot be named as a clobber: this function saves it.
+        let ret: u64;
+        asm!(
+            ".set push", ".set noreorder", "jal {f}", "or $4, {hi}, {lo}", ".set pop",
+            f = sym fn_03a14, hi = in(reg) hi, lo = in(reg) lo, inout("$2") old => ret,
+            out("$3") _, out("$4") _, out("$5") _, out("$6") _, out("$7") _, out("$8") _, out("$9") _, out("$10") _,
+            out("$11") _, out("$12") _, out("$13") _, out("$14") _, out("$15") _, out("$24") _, out("$25") _,
+        );
+        ret
+    }
+}
+
+/// 0x68d20: Sends request code 0x1009 (kind 6, four items, the low byte of `req` and bits 11:8 as its two fields) over
+/// controller table `tbl`: claims an entry at address 0xfff000, waits for the reply, releases the entry and unpacks the
+/// reply (0x63b24). Returns 0, or -100 (no entry or no reply), -103 (request not built) or -112 (unpack failed).
+#[unsafe(export_name = "rb_fn_68d20")]
+#[unsafe(link_section = ".text.fn_68d20")]
+#[inline(never)]
+pub unsafe extern "C" fn query_l1_code_1009(tbl: u64, req: u64) -> i64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        fn_64198(b, 128);
+        let entry = fn_640f4(tbl, 0x0fff_f000);
+        if entry < 0 {
+            return -100;
+        }
+        let entry = entry as u64;
+        let built = fn_63e78(tbl, entry, b, 128, 6, 0x1009, 4, 0u64, (req >> 8) & 0xf, 0u64, req & 0xff);
+        let mut len = built as u32;
+        if built < 0 {
+            fn_63e18(tbl, entry);
+            return -103;
+        }
+        if fn_63d38(tbl, entry, b, b, &mut len) != 0 {
+            fn_63e18(tbl, entry);
+            return -100;
+        }
+        fn_63e18(tbl, entry);
+        if fn_63b24(b, 0) < 0 {
+            return -112;
+        }
+        0
     }
 }

@@ -312,6 +312,28 @@ fn configuration_cycles_are_dword_accesses_at_the_devices_window() {
 }
 
 #[test]
+fn the_stage_places_the_ethernet_the_disk_and_the_console_in_megabytes_of_their_own() {
+    // a driver reads the BCM5701's BAR0 from configuration space; unplaced it reads 0 and the chip is mapped at bus address 0
+    let eth = cfg::onboard_bar(0x1645_14e4).expect("the IO9's BCM5701 gets a BAR");
+    assert_eq!(eth.reg, 0x10);
+    let all = [cfg::onboard_bar(0x100a_10a9).unwrap(), cfg::onboard_bar(0x1216_1077).unwrap(), eth];
+    for (i, a) in all.iter().enumerate() {
+        assert!(a.addr != 0 && a.addr % (1 << 20) == 0, "{a:x?}");
+        assert!(all[i + 1..].iter().all(|b| b.addr >> 20 != a.addr >> 20), "{a:x?} shares a megabyte");
+    }
+    assert_eq!(cfg::onboard_bar(0x0000_0000), None);
+}
+
+#[test]
+fn placing_a_bar_writes_it_and_turns_on_memory_and_bus_master() {
+    let mut r = Recorder::new();
+    let h = Head::new(15, 0);
+    h.place_bar(&mut r, 4, cfg::Bar { reg: 0x10, addr: 0x1040_0000 });
+    assert_eq!(r.regs[&(h.base() + cfg::offset(4, 0, 0x10))], 0x1040_0000);
+    assert_eq!(r.regs[&(h.base() + cfg::offset(4, 0, 0x04))], 0x6);
+}
+
+#[test]
 fn the_four_windows_sit_where_the_xbridge_scheme_puts_them() {
     use window::{offset, size_mib};
     assert_eq!([offset(0), offset(1), offset(2), offset(3)], [0x20_0000, 0x40_0000, 0x60_0000, 0x70_0000]);

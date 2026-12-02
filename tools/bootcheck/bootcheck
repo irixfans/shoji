@@ -162,7 +162,11 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         if name not in shots:
             problems.append(f"no screenshot named {name}")
             continue
-        got = crop_hash(shots[name], s["crop"])
+        try:
+            got = crop_hash(shots[name], s["crop"])
+        except (OSError, ValueError) as e:  # a stage that ended early saved no screen
+            problems.append(f"screen {name}: {e}")
+            continue
         want = s["sha256"] if isinstance(s["sha256"], list) else [s["sha256"]]
         if got not in want:
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")

@@ -6,11 +6,9 @@ use super::*;
 use pic::window::{Space, Windows};
 use pic::{Config, Head};
 
-/// The IOC4's INTA pin, and where its BAR0 goes on head 0 (a megabyte of its own).
+/// The IOC4's INTA pin.
 pub const IOC4_PIN: u32 = pic::irq::pin_of(ioc4::DEVICE, 0) as u32;
-const IOC4_BAR0: u32 = 0x1000_0000;
-/// The onboard ISP12160's BAR1, a megabyte clear of the IOC4's.
-const ISP12160_BAR1: u32 = 0x1020_0000;
+use pic::cfg::{IOC4_BAR0, ISP12160_BAR1};
 const BAUD: u32 = 9600;
 
 /// What `setup` found, kept for `report`: zero is a bring-up that worked. All zero, so it lives in `.bss`.
@@ -125,7 +123,8 @@ pub fn report() {
     }
 }
 
-/// Reads configuration devices 1 to 4 of every head under the bus-error guard, brings up the ISP12160 and lists its disks.
+/// Reads configuration devices 1 to 4 of every head under the bus-error guard, places the BARs of head 0's onboard devices, brings
+/// up the ISP12160 and lists its disks.
 pub fn probe(plat: &mut Ip35) -> Probed {
     let mut found: Probed0 = [(0, 0, 0, [0; 28], 0, 0); 8];
     let mut nfound = 0;
@@ -140,10 +139,13 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             let class = h.cfg_read32(&mut bus, dev, 0, 8) >> 8;
             masks[head as usize] |= 1 << dev;
             arcfw::p!("PIC head {} device {}: {:04x}:{:04x} class {:06x}\n", head, dev, id as u16, (id >> 16) as u16, class);
+            // the BCM5701's driver reads its BAR from configuration space, so it must be set before NT starts
+            if head == 0 && id == 0x1645_14e4 {
+                h.place_bar(&mut bus, dev, pic::cfg::onboard_bar(id).unwrap());
+            }
             if head == 0 && id == 0x1216_1077 {
                 let win = unsafe { WINDOWS.m().assume_init_mut() }.physical(&mut bus, ISP12160_BAR1, Space::Memory);
-                h.cfg_write32(&mut bus, dev, 0, 0x14, ISP12160_BAR1);
-                h.cfg_write32(&mut bus, dev, 0, 0x04, 0x6);
+                h.place_bar(&mut bus, dev, pic::cfg::onboard_bar(id).unwrap());
                 match win {
                     Some(pa) if start_onboard(va(pa), &mut found, &mut nfound) => {}
                     _ => arcfw::p!("ISP12160 in head 0 device {} did not answer\n", dev),

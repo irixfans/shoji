@@ -41,7 +41,7 @@ re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'"
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
 
 [[marker]]
 re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
@@ -117,17 +117,17 @@ name = "sysdm"
 crop = [132, 102, 402, 64]
 sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
 [[proof]]
 name = "winmsd-version"
-crop = [186, 78, 428, 88]
-sha256 = "5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3"
+crop = [186, 144, 428, 22]
+sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [186, 78, 428, 88]
-sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
+crop = [186, 144, 428, 22]
+sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
 
 # System Properties, Computer: the label and the processor
 [[screen]]

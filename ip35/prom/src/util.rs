@@ -263,3 +263,9 @@ pub unsafe extern "C" fn next_stream_byte() -> u64 {
         w >> 56
     }
 }
+
+/// Two zero words (nops) that run on into 0x6b530.
+#[used]
+#[unsafe(export_name = "rb_fn_6b528")]
+#[unsafe(link_section = ".text.fn_6b528")]
+pub static PAD_6B528: [u32; 2] = [0; 2];

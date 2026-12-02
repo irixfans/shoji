@@ -1,5 +1,5 @@
 name = "origin350-mp-prom-desktop"
-about = """The Origin 350 of origin350-prom-desktop (QEMU origin350, four processors, 2 GiB, an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader, with NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe, KERNEL_MP=1 to bigdisk.sh) on all four processors. The stage describes the four fitted positions (two processor interfaces, slots A and B) as four processor nodes and four restart blocks, and our HAL starts the other three through them. The disk, display, keyboard (ioc4kbd.sys) and serial port (ioc4ser.sys, loopback at 9600 and 115200 baud) are as in origin350-prom-desktop, and Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. A pass shows the stage, the HAL and the model agreeing on four processors, not what the hardware does. To record at the first passing run: the proof screens' crop hashes (System Properties, the winmsd Version kernel-type line, and the winmsd System list that must read four processors), because the multiprocessor kernel changes what they show and none has been captured; until then the only required shots are the logon dialog and the desktop, and the proof stage's navigation frames are kept as in origin350-prom-desktop. Gap: the shipping HAL prints no per-processor started line (its 'HAL: starting processor N' lines exist only in a build with the trace feature) and the stage prints one restart block address, not four, so the markers below stand on the stage's four processor nodes, NT's banner and winmsd. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
+about = """The Origin 350 of origin350-prom-desktop (QEMU origin350, four processors, 2 GiB, an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader, with NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe, KERNEL_MP=1 to bigdisk.sh). The install is NT 4.0 Workstation, which runs two processors (the disk's Session Manager key has RegisteredProcessors and LicensedProcessors 2), so NT starts one of the three other processors and the banner reads 2; the other two stay parked, and a four-processor run needs a Server install. The stage describes the four fitted positions (two processor interfaces, slots A and B) as four processor nodes and four restart blocks, and our HAL starts the one NT asks for through them. The disk, display, keyboard (ioc4kbd.sys) and serial port (ioc4ser.sys, loopback at 9600 and 115200 baud) are as in origin350-prom-desktop, and Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. A pass shows the stage, the HAL and the model agreeing on two started processors beside two parked ones, not what the hardware does. To record at the first passing run: the proof screens' crop hashes (System Properties, the winmsd Version kernel-type line, and the winmsd System list, which should read two processors), because the multiprocessor kernel changes what they show and none has been captured; until then the only required shots are the logon dialog and the desktop, and the proof stage's navigation frames are kept as in origin350-prom-desktop. Gap: the shipping HAL prints no per-processor started line (its 'HAL: starting processor N' lines exist only in a build with the trace feature) and the stage prints one restart block address, not four, so the markers below stand on the stage's four processor nodes, NT's banner and winmsd. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -41,7 +41,7 @@ re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'"
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
 
 [[marker]]
 re = "class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R1[46]000'"
@@ -68,7 +68,7 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]
-re = '4 System Processors \[[^]]*\] MultiProcessor Kernel'
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: keyboard reset replies 00aafa02'
@@ -129,14 +129,14 @@ name = "sysdm"
 crop = [132, 102, 402, 64]
 sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
 [[proof]]
 name = "winmsd-version"
-crop = [186, 78, 428, 88]
-sha256 = "5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3"
+crop = [186, 144, 428, 22]
+sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [186, 78, 428, 88]
-sha256 = "fe05ae3fdea911d48ecb8febb94be950c8fef7124bfed3291880a1e681c83e46"
+crop = [186, 144, 428, 22]
+sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"

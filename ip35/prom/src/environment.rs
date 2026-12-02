@@ -4,10 +4,39 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd32, rd64, rd8, wr32, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+
+/// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
+macro_rules! g {
+    ($slot:expr) => {{
+        let v: u64;
+        asm!("ld {v}, {s}($gp)", v = out(reg) v, s = const $slot, options(readonly, nostack, preserves_flags));
+        v
+    }};
+}
 
 /// The mapped flash window; an offset into the PROM payload added to it is the address the PROM uses.
 const FLASH: u64 = 0xC000_0000_1FC0_0000;
+
+/// `sp + off`: where the compiler puts a frame's one local buffer, written out so the address is rebuilt from `sp` after a call as
+/// SGI's code does, where the compiler would keep it in a saved register (two instructions more). The scenarios read through both.
+macro_rules! buf_addr {
+    ($off:expr) => {{
+        let v: u64;
+        asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack, preserves_flags));
+        v
+    }};
+}
+
+/// `addiu` of one: a 32-bit increment sign-extended, which the compiler writes as four instructions.
+#[inline(always)]
+unsafe fn next_count(n: u64) -> u64 {
+    unsafe {
+        let v: u64;
+        asm!("addiu {v}, {n}, 1", v = out(reg) v, n = in(reg) n, options(pure, nomem, nostack));
+        v
+    }
+}
 
 unsafe extern "C" {
     fn fn_125fc(code: u64) -> u64;
@@ -32,6 +61,26 @@ unsafe extern "C" {
     fn fn_667f0(a: u64, b: u64) -> u64;
     fn fn_675a0(s: u64) -> u64;
     fn fn_680cc(fmt: u64, ...) -> u64;
+    fn fn_67518(s: u64) -> u64;
+    fn fn_1c410(hay: u64, name: u64, out: u64) -> u64;
+    fn fn_1c498(text: u64, out: u64) -> u64;
+    fn fn_64be8(dst: u64, src: u64, n: u64);
+    fn fn_1edec(rec: u64, manufacturer: u64, device: u64) -> i64;
+    fn fn_03ad4() -> u64;
+    fn fn_040e0(count: u64);
+    fn fn_6b530() -> u64;
+    fn fn_6b54c(code: u64);
+    fn fn_647c8() -> u64;
+    fn fn_68fe0();
+    fn fn_62ca4(table: u64) -> u64;
+    fn fn_64f90(node: u64, name: u64, value: u64, flags: u64) -> u64;
+    fn fn_65670(code: u64) -> u64;
+    fn fn_675f4(out: u64, fmt: u64, ...) -> u64;
+    fn fn_68ad8(table: u64, text: u64);
+    fn fn_68ba0(node: u64) -> u64;
+    fn fn_68d20(table: u64, code: u64);
+    fn fn_683b8(s: u64, rest: u64, base: u64) -> u64;
+    fn fn_697ec(id: u64, name: u64, dst: u64, dflt: u64, opts: u64) -> u64;
 }
 
 /// 0x125fc: The text for a flash chip error `code` (-7 to 0, as 32 bits): the code's entry in the table at flash 0x6bec8 is code that returns the
@@ -292,5 +341,287 @@ pub unsafe extern "C" fn promlog_start(obj: u64, flag: u64) -> i64 {
             return r;
         }
         0
+    }
+}
+
+/// 0x51ba8: Reads the variable `LastModule` of the node whose number is bits 39:33 of `rec` (0x697ec, default `0`, no report) as a
+/// decimal number, stores its low 16 bits at `rec` + 14 and returns it.
+#[unsafe(export_name = "rb_fn_51ba8")]
+#[unsafe(link_section = ".text.fn_51ba8")]
+#[inline(never)]
+pub unsafe extern "C" fn read_last_module(rec: u64) -> u64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 8]>::uninit();
+        let pool = g!(-28952);
+        fn_697ec((rec >> 33) & 0x7F, pool + 1936, buf.as_mut_ptr() as u64, pool + 3488, 0);
+        let n = fn_67518(buf_addr!(8));
+        wr16(rec + 14, n as u16);
+        n
+    }
+}
+
+/// 0x1c498: Reads the variables of the configuration text `text` that the IP27 configuration record is made from. 0 unless
+/// `DataValid` is `Yes` and `HubModeBits`, `CpuCfg0Reg` to `CpuCfg3Reg`, `HubSpeed`, `CpuSpeed`, `MinIrixVer`, `MinPromVer` and
+/// `MinL1Ver` are all present; else 1 with `CpuCfg0Reg` (hexadecimal) at `out` + 4, `CpuSpeed` times 1,000,000 at +16 and
+/// `HubSpeed` times 1,000,000 at +24 (decimal numbers).
+#[unsafe(export_name = "rb_fn_1c498")]
+#[unsafe(link_section = ".text.fn_1c498")]
+#[inline(never)]
+pub unsafe extern "C" fn read_cpu_variables(text: u64, out: u64) -> u64 {
+    unsafe {
+        const NAMES: u64 = FLASH + 0x86FA8 + 9360;
+        let mut buf = MaybeUninit::<[u8; 24]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        if fn_1c410(text, NAMES, b) == 0 || fn_667f0(b, NAMES + 16) != 0 {
+            return 0;
+        }
+        if fn_1c410(text, NAMES + 24, b) == 0 || fn_1c410(text, NAMES + 40, b) == 0 {
+            return 0;
+        }
+        wr32(out + 4, fn_683b8(b, 0, 16) as u32);
+        if fn_1c410(text, NAMES + 56, b) == 0 || fn_1c410(text, NAMES + 72, b) == 0 || fn_1c410(text, NAMES + 88, b) == 0 || fn_1c410(text, NAMES + 104, b) == 0 {
+            return 0;
+        }
+        wr64(out + 24, fn_683b8(b, 0, 10).wrapping_mul(1_000_000));
+        if fn_1c410(text, NAMES + 120, b) == 0 {
+            return 0;
+        }
+        wr64(out + 16, fn_683b8(b, 0, 10).wrapping_mul(1_000_000));
+        (fn_1c410(text, NAMES + 136, b) != 0 && fn_1c410(text, NAMES + 152, b) != 0 && fn_1c410(text, NAMES + 168, b) != 0) as u64
+    }
+}
+
+/// 0x1db94: Fills in the configuration record `rec` from the configuration text `text`: 0 when 0x1c498 finds the variables
+/// incomplete, else the record gets the numbers 21, 16, 1250000, 1 and 16, the signature `ip27conf`, a kind (2 when bits 15:12 of the
+/// doubleword at 0x9000000014000000 are 4, 1 when they are 8, else 0) and 1 is returned.
+#[unsafe(export_name = "rb_fn_1db94")]
+#[unsafe(link_section = ".text.fn_1db94")]
+#[inline(never)]
+pub unsafe extern "C" fn build_config_record(text: u64, rec: u64) -> u64 {
+    unsafe {
+        if fn_1c498(text, rec) == 0 {
+            return 0;
+        }
+        const PORT: u64 = 0x9000_0000_1400_0000;
+        wr32(rec, 21);
+        wr32(rec + 44, 16);
+        wr64(rec + 32, 1_250_000);
+        wr64(rec + 8, u64::from_be_bytes(*b"ip27conf"));
+        wr32(rec + 40, 1);
+        let mut kind = 2;
+        if rd64(PORT) & 0xF000 != 0x4000 {
+            kind = (rd64(PORT) & 0xF000 == 0x8000) as u32;
+        }
+        wr32(rec + 60, 16);
+        wr32(rec + 52, 0);
+        wr32(rec + 48, kind);
+        1
+    }
+}
+
+/// 0x6481c: Reads the local node's variable `SCACHEWARCnt`; below 3 it stores the count plus one, prints the attempt, runs 0x62ca4 on the
+/// table `$f5` holds (a power cycle), waits 30000 and prints that the request failed. Then reports a port kind of 4 (0x68d20 with 1058)
+/// and a node class of 3 (258 and `Scache Err`), resets the variable to `0` and returns what 0x65670 gives for 133.
+#[unsafe(export_name = "rb_fn_6481c")]
+#[unsafe(link_section = ".text.fn_6481c")]
+#[inline(never)]
+pub unsafe extern "C" fn count_scache_failures() -> u64 {
+    unsafe {
+        // Opaque, so the compiler keeps the base in a saved register as SGI does instead of rebuilding it for each text.
+        let mut pool = FLASH + 0x6EFA8;
+        asm!("/* {0} */", inout(reg) pool);
+        let name = pool + 6784;
+        let zero = pool + 3488;
+        let mut buf = MaybeUninit::<[u8; 1024]>::uninit();
+        fn_697ec(fn_6b5d0(), name, buf.as_mut_ptr() as u64, zero, 0);
+        let count = fn_67518(buf_addr!(8));
+        if (count as i64) < 3 {
+            let next = next_count(count);
+            fn_675f4(buf_addr!(8), pool + 1928, next);
+            fn_64f90(fn_6b5d0(), name, buf_addr!(8), 0);
+            fn_680cc(pool + 9816, next);
+            fn_62ca4(fn_03ad4());
+            fn_040e0(30000);
+            fn_680cc(pool + 9776);
+        }
+        if rd64(0x9000_0000_1400_0000) & 0xF000 == 0x4000 {
+            fn_68d20(fn_03ad4(), 1058);
+        }
+        if fn_68ba0(fn_6b5d0()) == 3 {
+            fn_68d20(fn_03ad4(), 258);
+            fn_68ad8(fn_03ad4(), pool + 9880);
+        }
+        fn_64f90(fn_6b5d0(), name, zero, 0);
+        fn_65670(133)
+    }
+}
+
+/// 0x1e624: Rewrites the first 64 KiB of the flash of the node `rec` names (the halfword at `rec`): `buf` gets the flash's contents and
+/// the 80 bytes at `rec` + 8 at +96, then a flash session (0x1edec) erases sector 0 (0x1ed4c) and writes `buf` (0x1ed30). For another
+/// node than the running one it first sets that node's flash register from three global words. With `quiet` zero it reports each step.
+/// 0 when done, 1 when the session cannot start (-6, an unknown device code, is not a failure), 2 when the erase or write fails.
+#[unsafe(export_name = "rb_fn_1e624")]
+#[unsafe(link_section = ".text.fn_1e624")]
+#[inline(never)]
+pub unsafe extern "C" fn rewrite_remote_config_sector(rec: u64, buf: u64, quiet: u64) -> u64 {
+    unsafe {
+        let mut session = MaybeUninit::<[u32; 40]>::uninit();
+        let node = rd16(rec) as i16 as i64 as u64;
+        if fn_6b5d0() != node {
+            let reg = g!(-32752) + (node << 33);
+            let old = rd64(reg + 8);
+            let high = rd32(g!(-32736)) as u64;
+            let low = rd32(g!(-32744)) as u64;
+            wr64(reg + 8, old & 0xFFFF_0000_0000_0000 | low | high << 8 | g!(-32728));
+        }
+        let node = rd16(rec) as i16 as i64 as u64;
+        fn_64be8(buf, g!(-32720) + (node << 33), 0x10000);
+        fn_64be8(buf + 96, rec + 8, 80);
+        let s = session.as_mut_ptr() as u64;
+        let node = rd16(rec) as i16 as i64 as u64;
+        wr64(s + 32, 0);
+        wr64(s + 24, 0);
+        wr32(s + 12, 3);
+        wr64(s + 16, g!(-31616));
+        wr64(s, g!(-32720) + (node << 33));
+        let r = fn_1edec(s, s + 152, s + 156);
+        let pool = g!(-31608);
+        let node = rd16(rec) as i16 as i64 as u64;
+        if r < 0 && r != -6 {
+            if quiet == 0 {
+                fn_680cc(pool + 8968, node, fn_1edd0(r as u64));
+            }
+            return 1;
+        }
+        if quiet == 0 {
+            fn_680cc(pool + 9016, node, rd32(s + 152) as i32 as i64 as u64, rd32(s + 156) as i32 as i64 as u64);
+            if r == -6 {
+                fn_680cc(pool + 9856, node);
+            }
+            fn_680cc(pool + 9912, node, 0);
+        }
+        let r = fn_1ed4c(s, 1);
+        if r < 0 {
+            if quiet == 0 {
+                fn_680cc(pool + 9168, node, fn_1edd0(r as u64));
+            }
+            return 2;
+        }
+        if quiet == 0 {
+            fn_680cc(pool + 9944, node, 0x10000);
+        }
+        let r = fn_1ed30(s, 0, buf, 0x10000);
+        if r < 0 {
+            if quiet == 0 {
+                fn_680cc(pool + 9256, node, fn_1edd0(r as u64));
+            }
+            return 2;
+        }
+        if quiet == 0 {
+            fn_680cc(pool + 9976, node);
+        }
+        0
+    }
+}
+
+/// 0x14698: Asks `Clear all logs%s? [n] ` (bit 0 of `flags` leaves the extra words out) after three lines saying it needs NUMAlink
+/// discovery done; for y or Y it opens every entry of type 1 in the running node's log header (1,024 bytes each, the count at +8, a `.`
+/// printed for each) that has the header's tag byte and a node not reading 0xc in bits 15:12 of its register, in mode 20 (bit 0 set) or
+/// 5, printing a failure, then `DONE` and `All PROM logs cleared!`. Any other answer prints `Aborted`.
+#[unsafe(export_name = "rb_fn_14698")]
+#[unsafe(link_section = ".text.fn_14698")]
+#[inline(never)]
+pub unsafe extern "C" fn check_prom_logs(_arg: u64, flags: u64) {
+    unsafe {
+        let local = fn_6b5d0();
+        let mut pool = FLASH + 0x76FA8;
+        asm!("/* {0} */", inout(reg) pool);
+        fn_680cc(pool + 12840);
+        fn_680cc(pool + 12912);
+        fn_680cc(pool + 12976);
+        let quiet = flags & 1 != 0;
+        let extra = if quiet { FLASH + 0x6EFA8 + 11232 } else { pool + 12800 };
+        fn_680cc(pool + 12776, extra);
+        let mut answer = MaybeUninit::<[u8; 8]>::uninit();
+        let got = fn_67dc8(answer.as_mut_ptr() as u64, 4, 10_000_000, FLASH + 0x6EFA8 + 11536);
+        let c = rd8(answer.as_ptr() as u64);
+        if got == 0 || (c != b'y' && c != b'Y') {
+            fn_680cc(pool + 4152);
+            return;
+        }
+        let head = (local << 33) | 0xA800_0000_0200_0000;
+        let tag = rd8(head + 40) as i8 as i64 as u64;
+        fn_680cc(pool + 13024, rd32(head + 8) as i32 as i64 as u64, tag);
+        if (rd32(head + 8) as i32) > 0 {
+            let mode = if quiet { 20 } else { 5 };
+            let mut rec = MaybeUninit::<[u64; 32]>::uninit();
+            let mut i = 0i32;
+            let mut e = head;
+            loop {
+                fn_680cc(pool + 13064);
+                if rd8(e + 32) == 1 && tag == rd8(e + 40) as u64 {
+                    let node = rd16(e + 34) as i16 as i64 as u64;
+                    if rd64(0x9000_0000_3400_0000 + (node << 33)) & 0xF000 != 0xC000 && fn_3336c(rec.as_mut_ptr() as u64, node, mode) < 0 {
+                        fn_680cc(pool + 13072, rd16(e + 46) as i16 as i64 as u64);
+                    }
+                }
+                i += 1;
+                if i >= rd32(head + 8) as i32 {
+                    break;
+                }
+                e += 1024;
+            }
+        }
+        fn_680cc(FLASH + 0x6EFA8 + 2064);
+        fn_680cc(pool + 13104);
+    }
+}
+
+/// 0x68784: Reads the four processor disable variables (DisableA to DisableD) of this node with 0x697ec, then 0x68fe0. When the
+/// variable of this processor's slice (0x6b530, 0 to 3) reads as not negative, counts down 100 times the slice number (0x40e0),
+/// stores 0x9a in the local register pair's doubleword picked by bit 0 of the register at 0x9200000001000020 and as the slot
+/// value (0x6b54c), clears the slice's bit in the register at 0x9200000001400150, and when no processor is left enabled
+/// (0x647c8) zeroes the register at 0x9200000001608000. Then it zeroes the doubleword at +0x50 or +0x58 of the local
+/// registers (slice parity). Ends with a count of 800.
+#[unsafe(export_name = "rb_fn_68784")]
+#[unsafe(link_section = ".text.fn_68784")]
+#[inline(never)]
+pub unsafe extern "C" fn read_disable_variables() {
+    unsafe {
+        const NAMES: u64 = 0xC000_0000_1FC6_EFA8 + 1736;
+        let slice = fn_6b530();
+        let mut bufs = MaybeUninit::<[u64; 32]>::uninit();
+        // Each variable's buffer address is formed from `sp` afresh, as SGI's, so no register holds it across the calls.
+        macro_rules! at {
+            ($k:expr) => {{
+                let mut p = bufs.as_mut_ptr() as u64;
+                asm!("/* {0} */", inout(reg) p, options(nomem, nostack));
+                p + $k
+            }};
+        }
+        let mut vars = MaybeUninit::<[i64; 4]>::uninit();
+        let vars = vars.as_mut_ptr() as *mut i64;
+        for i in 0..4 {
+            vars.add(i).write(fn_697ec(fn_6b5d0(), NAMES + 16 * i as u64, at!(64 * i as u64), 0, 0) as i64);
+        }
+        fn_68fe0();
+        if slice < 4 && vars.add(slice as usize).read() >= 0 {
+            // slice * 100 as a 32-bit number, in SGI's five shifts and adds.
+            let wait: u64;
+            asm!("sll {t}, {s}, 2", "subu {t}, {t}, {s}", "sll {t}, {t}, 3", "addu {t}, {t}, {s}", "sll {w}, {t}, 2",
+                s = in(reg) slice, t = out(reg) _, w = out(reg) wait, options(pure, nomem, nostack));
+            fn_040e0(wait);
+            let pair = 0x9200_0000_0100_0000u64 + ((rd64(0x9200_0000_0100_0020) & 1) << 3);
+            wr64(pair + 264, 0x9a);
+            fn_6b54c(0x9a);
+            let keep: u64;
+            asm!("li {k}, 16", "sllv {k}, {k}, {s}", "nor {k}, {k}, $zero", k = out(reg) keep, s = in(reg) slice, options(pure, nomem, nostack));
+            wr64(0x9200_0000_0140_0150, rd64(0x9200_0000_0140_0150) & keep);
+            if fn_647c8() == 0 {
+                wr64(0x9200_0000_0160_8000, 0);
+            }
+            wr64(0x9200_0000_0100_0000 | if slice & 1 == 0 { 0x50 } else { 0x58 }, 0);
+        }
+        fn_040e0(800);
     }
 }

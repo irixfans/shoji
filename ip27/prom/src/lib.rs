@@ -24,6 +24,7 @@ pub mod i2c;
 pub mod ioc3;
 pub mod klconfig;
 pub mod l1;
+pub mod leaf;
 pub mod libc;
 pub mod memory;
 pub mod monitor;

@@ -21,6 +21,7 @@ macro_rules! g {
 
 unsafe extern "C" {
     fn fn_03ad4() -> u64;
+    fn fn_0d650(port: u64, s: u64) -> i64;
     fn fn_0d3b4(port: u64, c: u64) -> i64;
     fn fn_18ac0(addr: u64, offset: *mut u64) -> u64;
     fn fn_1a684(rec: *mut u64) -> i64;
@@ -85,6 +86,14 @@ pub unsafe extern "C" fn put_string_to_port(port: u64, s: u64) -> i64 {
             p += 1;
         }
     }
+}
+
+/// 0xd6d0: 0xd650 on the port `$f5` holds.
+#[unsafe(export_name = "rb_fn_0d6d0")]
+#[unsafe(link_section = ".text.fn_0d6d0")]
+#[inline(never)]
+pub unsafe extern "C" fn put_string_to_current_port(s: u64) -> i64 {
+    unsafe { fn_0d650(fn_03ad4(), s) }
 }
 
 /// 0x16354: Prints the PROM's banner line, with the text the doubleword at +8 of the PROM's data table points to.
@@ -346,5 +355,25 @@ pub unsafe extern "C" fn page_output(count: u64, limit: u64) -> u64 {
         let next = if c == 13 || c == 10 { (limit as u32).wrapping_sub(1) } else { 0 };
         wr32(count, next);
         1
+    }
+}
+
+/// 0x18c8c: Writes the text of `addr` at `buf`: the symbol that covers it (0x18ac0) and its offset as `name+0xNNNN`, the
+/// bare name when the offset is 0 and `omit_zero` is set, and plain hexadecimal when there is no symbol. Returns `buf`.
+#[unsafe(export_name = "rb_fn_18c8c")]
+#[unsafe(link_section = ".text.fn_18c8c")]
+#[inline(never)]
+pub unsafe extern "C" fn format_symbol_address(addr: u64, buf: u64, omit_zero: u64) -> u64 {
+    unsafe {
+        let mut offset = MaybeUninit::<u64>::uninit();
+        let name = fn_18ac0(addr, offset.as_mut_ptr());
+        if name == 0 {
+            fn_675f4(buf, POOL_NAMES + 17840, addr);
+        } else if offset.assume_init() == 0 && omit_zero != 0 {
+            fn_675f4(buf, POOL_NAMES + 17832, name);
+        } else {
+            fn_675f4(buf, POOL_NAMES + 17848, name, offset.assume_init());
+        }
+        buf
     }
 }

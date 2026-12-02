@@ -1,5 +1,5 @@
 //! The diagnostics subsystem (see subsystems.tsv): the test pattern and diagnostic code helpers and the memory test reports.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_diag1.py and scenarios_ip35_diag_r5.py.
+//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_diag1.py, scenarios_ip35_diag_r5.py and scenarios_ip35_diag_r9.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
@@ -13,6 +13,8 @@ unsafe fn lw(a: u64) -> u64 {
 
 /// The address of a word of the string pool, as the PROM forms it: the mapped flash window plus a pool offset.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
+/// The same for the pool before it, which holds the diagnostic names.
+const POOL_LOW: u64 = 0xC000_0000_1FC6_EFA8;
 
 /// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
 macro_rules! g {
@@ -24,15 +26,21 @@ macro_rules! g {
 }
 
 unsafe extern "C" {
+    fn fn_0f640(brick: u64, bus: u64) -> i64;
+    fn fn_0fb58(args: u64, count: u64, mode: *mut u32, slot: *mut i16, bank: *mut u32, cpu: *mut u32) -> u64;
+    fn fn_2c7c0(node: u64) -> u64;
+    fn fn_4be6c(flags: u64, address: u64);
+    fn fn_68ba0(node: u64) -> u64;
+    fn fn_6b5d0() -> u64;
     fn fn_305a4(sel: u64) -> u64;
     fn fn_55180(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64);
     fn fn_5573c(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64);
     fn fn_55940(out: u64, fmt: u64, ...) -> i64;
     fn fn_30cd4(a: u64, b: u64, c: u64) -> i64;
-    fn fn_313dc(node: u64, flag: u64);
+    fn fn_313dc(node: u64, rec: u64);
     fn fn_3d28c(rec: u64) -> u64;
-    fn fn_439b8(node: u64, flag: u64) -> u64;
-    fn fn_55b34(node: u64, flag: u64);
+    fn fn_439b8(node: u64, rec: u64) -> u64;
+    fn fn_55b34(node: u64, out: u64);
     fn fn_680cc(fmt: u64, ...) -> u64;
     fn fn_3a4c0(dev: u64, addr: u64);
     fn fn_32264(flag: u64, addr: u64, one: u64) -> i64;
@@ -44,6 +52,16 @@ unsafe extern "C" {
     fn fn_69728(code: u64) -> u64;
     fn fn_6967c(name: u64, code: u64, text: u64);
     fn fn_64258(name: u64, mode: u64) -> u64;
+    fn fn_03c40(reg: u64) -> u64;
+    fn fn_30df8(addr: u64) -> i64;
+    fn fn_30e80(addr: u64, value: u64) -> i64;
+    fn fn_30f0c(rec: u64, show_hub: u64, caught: u64);
+    fn fn_31264(cause: u64, out: u64);
+    fn fn_45208(dst: u64, src: u64, n: u64) -> u64;
+    fn fn_41fb8(a: u64, b: u64, n: u64) -> i64;
+    fn fn_6b79c(us: u64);
+    fn fn_6b934(buf: u64, saved: u64) -> u64;
+    fn fn_6b99c(saved: u64);
 }
 
 /// 0x305a4: A 64-bit memory test data pattern from `sel`: the low nibble twice in a byte, the second copy inverted
@@ -390,5 +408,291 @@ pub unsafe extern "C" fn link_cb_error_diag(mode: u64, tbl: u64, rec_a: u64, por
             mark_b!();
         }
         code
+    }
+}
+
+/// The base of the register space every node's blocks sit in (bits 63:56 `0x92`).
+const NODE_BASE: u64 = 0x9200_0000_0000_0000;
+
+/// 0xfdfc: The crossbar diagnostic command: reads its options (0xfb58, `count` of them from `args`: mode, slot) with the
+/// slot the local node by default, and when they parse runs the diagnostic (0x4be6c) on that node's crossbar with mode bit 6 set.
+#[unsafe(export_name = "rb_fn_0fdfc")]
+#[unsafe(link_section = ".text.fn_0fdfc")]
+#[inline(never)]
+pub unsafe extern "C" fn xbow_diagnostic_command(args: u64, count: u64) {
+    unsafe {
+        // SGI keeps `count` in a stack slot across the call; a volatile local does the same and saves a register.
+        let keep = count;
+        let mut mode = 0u32;
+        let mut slot = fn_6b5d0() as i16;
+        let parsed = fn_0fb58(args, core::ptr::read_volatile(&keep), &mut mode, &mut slot, core::ptr::null_mut(), core::ptr::null_mut());
+        // Read before the test, as SGI's code does, so the load fills the branch's delay slot.
+        let flags = core::ptr::read_volatile(&mode) | 0x40;
+        if parsed != 0 {
+            fn_4be6c(flags as i32 as u64, ((slot as i64 as u64) << 33).wrapping_add(NODE_BASE));
+        }
+    }
+}
+
+/// 0xf754: Parses the options (0xfb58) of a device diagnostic command and calls the diagnostic its kind (bits 7:4 of
+/// `packed`, 4 to 9) names on the widget of the bank's bus; kind 7 is refused when the word at `args + 8` points to is zero.
+#[unsafe(export_name = "rb_fn_0f754")]
+#[unsafe(link_section = ".text.fn_0f754")]
+#[inline(never)]
+pub unsafe extern "C" fn run_device_diagnostic(args: u64, packed: u64) {
+    unsafe {
+        let kind = (packed >> 4) & 0xF;
+        if kind == 7 && rd32(rd64(args + 8)) == 0 {
+            fn_680cc(POOL + 13472);
+            return;
+        }
+        let mut mode = 0u32;
+        let mut slot = fn_6b5d0() as i16;
+        let id = 0x9000_0000_1400_0000u64;
+        let mut bank = 3u32;
+        if rd64(id) & 0xF000 != 0x8000 && rd64(id) & 0xF000 != 0x4000 && fn_68ba0(fn_6b5d0()) == 0 && fn_2c7c0(slot as i64 as u64) != 0 {
+            bank = 5;
+        }
+        let mut cpu = if fn_68ba0(fn_6b5d0()) == 0 { 4u32 } else { 1 };
+        if fn_0fb58(args, packed & 0xF, &mut mode, &mut slot, &mut bank, &mut cpu) == 0 {
+            return;
+        }
+        if kind != 7 && kind != 8 && mode == 4 {
+            mode = 3;
+        }
+        mode |= 0x40;
+        if !(4..=9).contains(&kind) {
+            return;
+        }
+        let low = ((fn_0f640(114, bank as i32 as u64) as u64) << 32) >> 8;
+        let address = ((slot as i64 as u64) << 33).wrapping_add(low).wrapping_add(NODE_BASE);
+        let target: u64 = match kind {
+            4 => 0x2B9FC,
+            5 => 0x4247C,
+            6 => 0x4CA98,
+            7 => 0x46FA0,
+            8 => 0x2B0D4,
+            _ => 0xC540,
+        };
+        // The callees' third and fourth arguments are whatever SGI's code left in those registers.
+        let (x2, x3) = match kind {
+            5 | 6 => (NODE_BASE, low),
+            9 => (cpu as i32 as u64, 0),
+            _ => (cpu as i32 as u64, NODE_BASE),
+        };
+        let call: unsafe extern "C" fn(u64, u64, u64, u64) = core::mem::transmute(0xC000_0000_1FC0_0000u64 + target);
+        call(mode as i32 as u64, address, x2, x3);
+    }
+}
+
+/// The exception guard's context: 13 register words, the previous guard and the address of the access in flight.
+type Catch = [u64; 15];
+const SAVED: usize = 13;
+
+/// 0x32264: Tests the directory word and then the memory word of `addr`'s node. The directory word is written 0 and
+/// then all ones (64 bits when `wide` is set, else the low 32) and read back each time, a fault being reported with the
+/// Cause register, and the memory word at `addr` is written 0 and then all ones and read back. Each stuck bit prints
+/// the actual and expected values and the failure; `verbose` adds progress lines. Returns -1 on any failure, else 0.
+#[unsafe(export_name = "rb_fn_32264")]
+#[unsafe(link_section = ".text.fn_32264")]
+#[inline(never)]
+pub unsafe extern "C" fn test_directory_and_memory_bits(wide: u64, addr: u64, verbose: u64) -> i64 {
+    unsafe {
+        const DIR: u64 = 0x9000_0001_C000_0000;
+        let node = (addr >> 33) & 0x7F;
+        let mut words = MaybeUninit::<[u64; 12]>::uninit();
+        let wp = words.as_mut_ptr() as u64;
+        let mut result = 0i64;
+        if verbose != 0 {
+            fn_680cc(POOL + 19432);
+        }
+        fn_55b34(node, 0);
+        fn_55b34(node, wp);
+        if fn_439b8(node, wp) != 0 {
+            fn_680cc(POOL + 19472);
+            fn_313dc(node, wp);
+            result = -1;
+        }
+        if verbose != 0 {
+            fn_680cc(POOL + 19512);
+        }
+        let mut c = MaybeUninit::<Catch>::uninit();
+        let cp = c.as_mut_ptr().cast::<u64>();
+        if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
+            fn_680cc(POOL + 19544, node);
+            let cause = fn_03c40(13);
+            let mut text = MaybeUninit::<[u8; 80]>::uninit();
+            fn_31264(cause, text.as_mut_ptr() as u64);
+            fn_680cc(POOL + 19608, cause, text.as_mut_ptr() as u64);
+            fn_6967c(POOL_LOW + 26728, 44, POOL + 19632);
+            fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+            return -1;
+        }
+        let x = addr >> 3;
+        let node_bits = addr & (0x7F << 33);
+        let first = DIR | node_bits | (x & 0x3FFF_FFF0);
+        let mask = if wide != 0 { !0 } else { 0xFFFF_FFFF };
+        wr64(first, 0);
+        let v = rd64(first) & mask;
+        if v != 0 {
+            fn_680cc(POOL + 19656, v, 0);
+            fn_6967c(POOL_LOW + 26728, 44, POOL + 19712);
+            result = -1;
+        }
+        wr64(first, mask);
+        let v = rd64(first) & mask;
+        if v != mask {
+            fn_680cc(POOL + 19728, v);
+            fn_6967c(POOL_LOW + 26728, 44, POOL + 19784);
+            result = -1;
+        }
+        let second = (DIR | 0x408) | node_bits | (x & 0x3FFF_F800) | (x & 0x30);
+        wr64(first, 0);
+        wr64(second, 0);
+        if verbose != 0 {
+            fn_680cc(POOL + 19800);
+        }
+        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
+            let mut rec = MaybeUninit::<[u64; 14]>::uninit();
+            let rp = rec.as_mut_ptr().cast::<u64>();
+            wr64(0x9200_0000_0100_0020, 0x1111_1111);
+            rp.add(1).write_volatile(0);
+            rp.write_volatile(addr);
+            fn_55b34(node, rp.add(5) as u64);
+            fn_30f0c(rp as u64, 1, 1);
+            fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+            return -1;
+        }
+        wr64(addr, 0xDAED_BAEF_DAED_BAEF);
+        fn_55b34(node, 0);
+        wr64(addr, 0);
+        result |= fn_30e80(addr, 0);
+        let v = rd64(addr);
+        result |= fn_30df8(addr);
+        if v != 0 {
+            fn_680cc(POOL + 19824, v, 0);
+            fn_6967c(POOL_LOW + 26776, 43, POOL + 19712);
+            result = -1;
+        }
+        wr64(addr, !0);
+        result |= fn_30e80(addr, 0);
+        let v = rd64(addr);
+        result |= fn_30df8(addr);
+        if v != !0 {
+            fn_680cc(POOL + 19880, v, !0u64);
+            fn_6967c(POOL_LOW + 26776, 43, POOL + 19784);
+            result = -1;
+        }
+        fn_55b34(node, 0);
+        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        result
+    }
+}
+
+/// 0x454f4: Sets up the four serial ports' DMA at `regs`: ring base words from `ring` (the second 4096 on, bit 31 set), each
+/// port's control word to 0x100201ff and timer word to 0xfff, and the interrupt words to all ones. `rec` takes bits 47:31
+/// of `ring` and the low nibble of the doubleword the PROM's pointer names at +0x84.
+#[unsafe(export_name = "rb_fn_454f4")]
+#[unsafe(link_section = ".text.fn_454f4")]
+#[inline(never)]
+pub unsafe extern "C" fn init_serial_dma_rings(regs: u64, rec: u64, ring: u64) {
+    unsafe {
+        let chip = rd64(g!(-32064)) & 0xF;
+        wr32(rec + 0x84, (((ring >> 31) & 0x1_FFFF) | (chip << 20)) as u32);
+        let flag = 0x8000_0000u64;
+        wr32(regs + 0x300, (flag | ring) as u32);
+        wr32(regs + 0x308, (flag | (ring + 4096)) as u32);
+        wr32(regs + 0x378, 0xFFF);
+        wr32(regs + 0x35C, 0xFFF);
+        wr32(regs + 0x340, 0xFFF);
+        wr32(regs + 0x324, 0xFFF);
+        wr32(regs + 0x364, 0x1002_01FF);
+        wr32(regs + 0x348, 0x1002_01FF);
+        wr32(regs + 0x32C, 0x1002_01FF);
+        wr32(regs + 0x310, 0x1002_01FF);
+        wr32(regs + 8, !0);
+        wr32(regs + 0x18, !0);
+    }
+}
+
+/// 0x455d4: Resets the four serial ports at `regs`: stores 0x80000000 in the control word of each (+0x310, +0x32c,
+/// +0x348, +0x364), waits 2 microseconds (0x6b79c) and stores 1 in each.
+#[unsafe(export_name = "rb_fn_455d4")]
+#[unsafe(link_section = ".text.fn_455d4")]
+#[inline(never)]
+pub unsafe extern "C" fn pulse_serial_port_resets(regs: u64) {
+    unsafe {
+        wr32(regs + 0x310, 0x8000_0000);
+        wr32(regs + 0x32C, 0x8000_0000);
+        wr32(regs + 0x348, 0x8000_0000);
+        wr32(regs + 0x364, 0x8000_0000);
+        fn_6b79c(2);
+        wr32(regs + 0x310, 1);
+        wr32(regs + 0x32C, 1);
+        wr32(regs + 0x348, 1);
+        wr32(regs + 0x364, 1);
+    }
+}
+
+/// 0x456a0: Takes `size` bytes from the local node's heap, whose next free offset is the doubleword at +128 of the
+/// record the PROM's pointer names. Returns the address (offset, local node in bits 39:33 and the 0xa8 uncached
+/// window), or 0 after a report when the offset is below the heap's start or when the heap would pass its end.
+#[unsafe(export_name = "rb_fn_456a0")]
+#[unsafe(link_section = ".text.fn_456a0")]
+#[inline(never)]
+pub unsafe extern "C" fn alloc_local_heap(size: u64) -> u64 {
+    unsafe {
+        let heap = g!(-29000);
+        let start = g!(-32056);
+        let next = rd64(heap + 128);
+        if next < start {
+            fn_680cc(g!(-29016) + 896, next);
+            return 0;
+        }
+        let end = next + size;
+        if g!(-32520) < end {
+            return 0;
+        }
+        wr64(heap + 128, end);
+        let node = fn_6b5d0();
+        (next & 0xFF_FFFF_FFFF) | (node << 33) | 0xA800_0000_0000_0000
+    }
+}
+
+/// 0x62750: When the first three characters of the test name `name` (14 of them copied) are "hub", prints that the
+/// test failed on the nodeboard in module `id` (its low 16 bits) run by the CPU `slice` (its low 32).
+#[unsafe(export_name = "rb_fn_62750")]
+#[unsafe(link_section = ".text.fn_62750")]
+#[inline(never)]
+pub unsafe extern "C" fn report_hub_test_failure(name: u64, id: u64, slice: u64) {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 16]>::uninit();
+        let bp = buf.as_mut_ptr() as u64;
+        fn_45208(bp, name, 14);
+        wr8(bp + 14, 0);
+        if fn_41fb8(bp, POOL + 32336, 3) == 0 {
+            fn_680cc(POOL + 32344, bp, id as i16 as i64 as u64, slice as i32 as i64 as u64);
+        }
+    }
+}
+
+/// 0x6967c: Prints that the test `name` failed with `text`, then a result line of the name cut to 14 characters, `code`
+/// and the text cut to 26.
+#[unsafe(export_name = "rb_fn_6967c")]
+#[unsafe(link_section = ".text.fn_6967c")]
+#[inline(never)]
+pub unsafe extern "C" fn report_test_failure(name: u64, code: u64, text: u64) {
+    unsafe {
+        let mut short_name = MaybeUninit::<[u8; 16]>::uninit();
+        let mut short_text = MaybeUninit::<[u8; 32]>::uninit();
+        // Kept in memory across the calls, as SGI's does: a third saved register would not fit its size.
+        let keep = code;
+        fn_45208(short_name.as_mut_ptr() as u64, name, 14);
+        wr8(short_name.as_mut_ptr() as u64 + 14, 0);
+        fn_45208(short_text.as_mut_ptr() as u64, text, 26);
+        wr8(short_text.as_mut_ptr() as u64 + 26, 0);
+        fn_680cc(POOL + 32264, name, text);
+        fn_680cc(POOL + 32280, short_name.as_mut_ptr() as u64, core::ptr::read_volatile(&keep), short_text.as_mut_ptr() as u64);
     }
 }

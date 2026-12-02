@@ -17,6 +17,7 @@ pub mod hub;
 // Subsystem modules (console, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
 pub mod console;
 // Subsystem modules (boot, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
+pub mod baseio;
 pub mod boot;
 // Subsystem modules (cache, cpu, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
 pub mod cache;
@@ -31,14 +32,19 @@ pub mod diag;
 pub mod environment;
 pub mod ioc3;
 pub mod l1;
+pub mod leaf;
+pub mod libc;
 pub mod memory;
 pub mod router;
 pub mod monitor;
 pub mod nic;
+pub mod partition;
 pub mod reset;
 pub mod time;
 pub mod util;
 pub mod uart;
+pub mod unknown;
+pub mod xtalk;
 pub mod klconfig;
 pub mod flash;
 pub mod pk_b;

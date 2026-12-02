@@ -177,6 +177,26 @@ class ProofTest(unittest.TestCase):
             check["screen"][0]["sha256"] = ["0" * 64, "1" * 64]
             self.assertEqual(len(bc.verify(check, d / "log", {"s": d / "a.ppm"})), 1)
 
+    def test_a_screen_the_stage_never_saved_is_a_problem_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "log").write_bytes(b"")
+            check = {"name": "t", "screen": [dict(shot="winmsd-version", proof=True, crop=[0, 0, 2, 1], sha256="0" * 64)]}
+            got = bc.verify(check, d / "log", {"winmsd-version": d / "missing.ppm"}, proof=True)
+            self.assertEqual(len(got), 1)
+            self.assertIn("winmsd-version", got[0])
+
+    def test_the_ip35_winmsd_gates_match_the_plain_and_the_network_install(self):
+        # the network install's Diagnostics has a fourth tab in the top row, which the gate crop must leave out
+        notes = HERE.parent.parent / "docs/notebooks/ip35"
+        shots = [notes / "origin350-prom-desktop-codename-winmsd-version-20261128.png",
+                 notes / "2026-12-02-origin350-prom-desktop-FAILED.winmsd-version-never-showed.png"]
+        for name in ("origin350-prom-desktop", "tezro-prom-desktop"):
+            check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+            gate = next(g for g in check["proof"] if g["name"] == "winmsd-version")
+            for shot in shots:
+                self.assertEqual(bc.crop_hash(shot, gate["crop"]), gate["sha256"], f"{name} on {shot.name}")
+
     def test_the_check_files_with_a_proof_stage_make_a_script(self):
         for f in sorted((HERE / "checks").glob("*.toml")):
             check = bc.tomllib.loads(f.read_text())
@@ -886,12 +906,14 @@ class Origin350MpTest(unittest.TestCase):
             self.assertRegex(self.BOOT, rf"(?m)^case \$check in origin350-prom-stage\|[^\n]*\|{name}\|")
             self.assertIn(f"[ $check = {name} ]", self.BOOT)
 
-    def test_the_check_file_parses_and_asks_for_four_processors(self):
+    def test_the_check_file_parses_and_asks_for_the_two_processors_a_workstation_install_runs(self):
         check = bc.tomllib.loads((HERE / "checks" / "origin350-mp-prom-desktop.toml").read_text())
         res = [m["re"] for m in check["marker"]]
         for r in res:
             re.compile(r)
-        self.assertIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        # NT 4.0 Workstation runs two processors (the install's RegisteredProcessors and LicensedProcessors are 2), however many the stage lists
+        self.assertIn(r"2 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertNotIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
         self.assertEqual(sum("class 1 type 1 key" in r for r in res), 4)
         self.assertNotIn(r"1 System Processor \[", res)
         self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})

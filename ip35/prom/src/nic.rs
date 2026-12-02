@@ -5,7 +5,7 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr16, wr64};
+use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr16, wr32, wr64};
 
 /// The bus operation a port record holds at +0 (its context is at +8): `(context, low time, wait, recovery)` in
 /// microseconds, giving the sampled bit or a negative status.
@@ -26,7 +26,25 @@ macro_rules! g {
 // The count is a byte here: as a doubleword the compiler spends two shifts on its zero extension.
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
+    fn fn_03ad4() -> u64;
+    fn fn_1ad48(addr: u64, out: u64, a2: u64) -> i64;
+    fn fn_1b4d8(code: i64) -> u64;
+    fn fn_3d28c(dev: u64) -> u64;
+    fn fn_500a8(tbl: u64, entry: u64, mode: u64, arg: u64) -> u64;
+    fn fn_502d8(tbl: u64, entry: u64, mode: u64, arg: u64) -> u64;
+    fn fn_63e18(tbl: u64, entry: u64) -> u64;
+    fn fn_640f4(tbl: u64, address: i32) -> i64;
+    fn fn_65f14(node: u64, out: u64) -> u64;
+    fn fn_6b5d0() -> u64;
     fn fn_503d8(handle: u64, rec: u64, flags: u64) -> u64;
+    fn fn_509b8(index: u64, out: u64);
+    fn fn_50934(node: u64, size: u64) -> u64;
+    fn fn_50b14(restart: u64) -> u64;
+    fn fn_50ec8(tbl: u64, key: u64, first: *mut u64, second: *mut u64, id: u64, flag: u64) -> u64;
+    fn fn_52188(tbl: u64, rec: u64, flag: u64) -> u64;
+    fn fn_675a0(s: u64) -> u64;
+    fn fn_675c8(dst: u64, src: u64) -> u64;
+    fn fn_67d4c(fmt: u64, ...) -> u64;
     fn fn_50758(rec: u64, src: u64, arg: u64, flags: u64) -> u64;
     fn fn_64be8(dst: u64, src: u64, n: u8);
     fn fn_6b73c() -> u64;
@@ -385,5 +403,135 @@ pub unsafe extern "C" fn read_board_info_request(handle: u64, src: u64, flags: u
             return r;
         }
         if fn_503d8(handle, rec.as_mut_ptr() as u64, flags) != 0 { 0 } else { 4 }
+    }
+}
+
+const POOL: u64 = 0xC000_0000_1FC7_6FA8;
+
+/// 0x1ad64: Prints the module NIC: reads the halfword the floating-point register 5 addresses as a numeric field
+/// (0x1ad48) and prints it, or the text of the error code (0x1b4d8) when the read fails.
+#[unsafe(export_name = "rb_fn_1ad64")]
+#[unsafe(link_section = ".text.fn_1ad64")]
+#[inline(never)]
+pub unsafe extern "C" fn print_module_nic() {
+    unsafe {
+        let mut nic = MaybeUninit::<u64>::uninit();
+        let addr = fn_03ad4();
+        let r = fn_1ad48(addr, nic.as_mut_ptr() as u64, 1);
+        if r < 0 {
+            let text = fn_1b4d8(r);
+            fn_680cc(POOL + 11472, text);
+        } else {
+            fn_680cc(POOL + 11504, nic.assume_init());
+        }
+    }
+}
+
+/// 0x1d2c8: Runs a transfer on the NIC bus entry address `a1` << 18 | `a2` << 12 of the table in floating-point register 5,
+/// as `flags` says (bit 10 must be set, else 6): its bits 7:4 pick 0x400 (0x502d8 on the doubleword at +0 of `ids`, then
+/// 0x500a8 with mode 1 on the one at +8), 0x410 (0x500a8 mode 0) or 0x420 (0x500a8 mode `flags` & 15 + 2); another value
+/// returns 6. The entry (0x640f4) is released (0x63e18) after; a failed claim gives 1. Returns the first nonzero result.
+#[unsafe(export_name = "rb_fn_1d2c8")]
+#[unsafe(link_section = ".text.fn_1d2c8")]
+#[inline(never)]
+pub unsafe extern "C" fn run_bus_transfer(ids: u64, a1: u64, a2: u64, flags: u64) -> u64 {
+    unsafe {
+        let tbl = fn_03ad4();
+        if flags & 0x400 == 0 {
+            return 6;
+        }
+        let entry = fn_640f4(tbl, ((a1 as u32) << 18 | (a2 as u32) << 12) as i32);
+        if entry < 0 {
+            return 1;
+        }
+        let entry = entry as u64;
+        let kind = flags & !0xF;
+        let mut mode = 0u64;
+        if kind == 0x400 {
+            let r = fn_502d8(tbl, entry, 1, rd64(ids));
+            if r != 0 {
+                fn_63e18(tbl, entry);
+                return r;
+            }
+            mode = 1;
+        } else if kind == 0x410 {
+        } else if kind == 0x420 {
+            mode = (flags & 0xF) + 2;
+        } else {
+            fn_63e18(tbl, entry);
+            return 6;
+        }
+        let r = fn_500a8(tbl, entry, mode, rd64(ids + 8));
+        fn_63e18(tbl, entry);
+        if r == 0 { 0 } else { r }
+    }
+}
+
+/// 0x1e368: Prints a node's serial number: reads the numeric field (0x65f14) of the node popped from `dev` when `pop` is
+/// set, else of the local one (0x6b5d0), and prints it, or says it could not be read.
+#[unsafe(export_name = "rb_fn_1e368")]
+#[unsafe(link_section = ".text.fn_1e368")]
+#[inline(never)]
+pub unsafe extern "C" fn print_serial_number(dev: u64, pop: u64) {
+    unsafe {
+        let mut serial = MaybeUninit::<u64>::uninit();
+        let node = if pop != 0 { fn_3d28c(dev) } else { fn_6b5d0() };
+        if fn_65f14(node as i16 as i64 as u64, serial.as_mut_ptr() as u64) == 0 {
+            fn_680cc(POOL + 992, serial.assume_init());
+        } else {
+            fn_680cc(POOL + 10176);
+        }
+    }
+}
+
+/// The uncached window address of the low 40 bits of `a`, built in the instructions SGI uses so the compiler keeps no
+/// constant in a register across the calls.
+#[inline(always)]
+unsafe fn window_address(a: u64) -> u64 {
+    let r: u64;
+    asm!(
+        "addiu {m}, $zero, -1", "dsrl {m}, {m}, 24", "and {m}, {m}, {a}",
+        "addiu {r}, $zero, -53", "dsll32 {r}, {r}, 25", "or {r}, {r}, {m}",
+        a = in(reg) a, m = out(reg) _, r = out(reg) r, options(nomem, nostack)
+    );
+    r
+}
+
+/// 0x59aa8: For each meta router entry (kind 2) of table `tbl` whose id byte is `id` and that 0x52188 accepts, prints
+/// its name (0x509b8) with the "M ROUTER MFG NIC" text, finds its manufacturing NIC record (0x50ec8), copies the node
+/// halfword across and, when the heap has room for the name (0x50934), stores it there and records the address.
+#[unsafe(export_name = "rb_fn_59aa8")]
+#[unsafe(link_section = ".text.fn_59aa8")]
+#[inline(never)]
+pub unsafe extern "C" fn read_meta_router_nic(tbl: u64, id: u64) {
+    unsafe {
+        let mut text = MaybeUninit::<[u8; 512]>::uninit();
+        let name = text.as_mut_ptr() as u64;
+        wr8(name, 0);
+        let mut i = 0i64;
+        while i < core::ptr::read_volatile((tbl + 8) as *const i32) as i64 {
+            let e = tbl + (i as u64) * 1024;
+            if rd8(e + 32) == 2 && rd8(e + 193) as u64 == id && fn_52188(tbl, e + 32, 1) != 0 {
+                fn_509b8(i as u64, name);
+                fn_67d4c(g!(-28872i32).wrapping_add(3408), name);
+                let mut first = 0u64;
+                let mut second = 0u64;
+                if fn_50ec8(tbl, rd64(e + 40), &mut first, &mut second, id, 0) == 0 {
+                    if first != 0 {
+                        wr16(second + 34, rd16(first + 32));
+                        let len = fn_675a0(name) as i32 as i64 as u64;
+                        let node = rd16(first + 32) as i16 as i64 as u64;
+                        let at = fn_50934(node, len);
+                        wr32(second + 144, at as u32);
+                        if at != 0 {
+                            let dst = at.wrapping_add(rd16(first + 32) as i16 as i64 as u64 * 2u64.pow(33));
+                            fn_675c8(window_address(dst), name);
+                        }
+                    }
+                    fn_50b14(0);
+                }
+            }
+            i += 1;
+        }
     }
 }

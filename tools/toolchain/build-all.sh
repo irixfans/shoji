@@ -76,6 +76,7 @@ in_tooling() {
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
+  (cd /src/tools/promfast && python3 -m unittest test_promfast)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
   python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)

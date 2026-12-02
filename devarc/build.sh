@@ -65,6 +65,8 @@ elif [ "$board" = ip22 ]; then
   ls -l "$out/layer-ip22.bin" "$out/stub.elf" "$out/prom-patch.txt"
 else
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* --only-section=.ramtext "$out/devarc-$board.elf" "$out/flash-$board.bin"
+  # QEMU's IP27 node flash reads a little-endian CPU each doubleword unchanged (see flash-lane.py)
+  [ "$board" != ip27 ] || python3 "$here/flash-lane.py" "$out/flash-$board.bin"
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
   ls -l "$out/flash-$board.bin"
 fi

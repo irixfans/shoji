@@ -1,5 +1,5 @@
 //! The configuration record subsystem (see subsystems.tsv): record lookups and the router path search over them.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_klconfig1.py, scenarios_ip35_klconfig_2.py and scenarios_ip35_klconfig_r5.py.
+//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_klconfig1.py, scenarios_ip35_klconfig_2.py, scenarios_ip35_klconfig_r5.py, scenarios_ip35_klconfig_r6.py, scenarios_ip35_klconfig_r7.py, scenarios_ip35_klconfig_r8.py and scenarios_ip35_klconfig_r9.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn print_hub_error_blocks(base: u64, rec: u64, level: u64)
     }
 }
 unsafe extern "C" {
-    fn fn_0970c(p: u64, level: u64, which: u64);
+    fn fn_0970c(p: u64, node: u64, which: u64);
     fn fn_08ca0(p: u64);
     fn fn_08720(base: u64, flags: u64, level: u64);
     fn fn_080b8(p: u64);
@@ -871,5 +871,1151 @@ pub unsafe extern "C" fn read_board_model_name(rec: u64, buf: u64) -> u64 {
             return 1;
         }
         (fn_06dac(rec, field, buf, empty) != 0) as u64
+    }
+}
+
+/// `v` as the compiler cannot see through it, so a constant used at two widths stays one register and a value narrowed for a
+/// byte store is stored from the register it is in.
+#[inline(always)]
+fn opaque(v: u64) -> u64 {
+    let mut v = v;
+    unsafe { asm!("# {0}", inout(reg) v, options(pure, nomem, nostack)) };
+    v
+}
+
+/// 0x4f4c4: Stores `value` as the halfword at +(-8 + 8 * `index`) of `base`.
+#[unsafe(export_name = "rb_fn_4f4c4")]
+#[unsafe(link_section = ".text.fn_4f4c4")]
+#[inline(never)]
+pub unsafe extern "C" fn store_halfword_at_index(base: u64, index: u64, value: u64) {
+    unsafe { wr16(base + (index << 3) - 8, value as u16) }
+}
+
+/// 0x5325c: The text for a component's presence state: 2 is "Present & Enabled", 1 "Present & Disabled", anything else "Absent".
+#[unsafe(export_name = "rb_fn_5325c")]
+#[unsafe(link_section = ".text.fn_5325c")]
+#[inline(never)]
+pub unsafe extern "C" fn presence_text(state: u64) -> u64 {
+    unsafe {
+        let pool = g!(-28952i32);
+        if state == 2 {
+            pool.wrapping_add(12104)
+        } else if state == 1 {
+            pool.wrapping_add(12128)
+        } else {
+            pool.wrapping_add(12152)
+        }
+    }
+}
+
+/// The board record `kind` for the node in bits 39:33 of `id`, taken and added as the other board builders do; 0 with the
+/// warning `warn` when none can be taken.
+#[inline(always)]
+unsafe fn add_board_record(id: u64, kind: u64, warn: u64) -> u64 {
+    unsafe {
+        let node = (id >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(NAMES + warn);
+            return 0;
+        }
+        wr8(rec + 5, kind as u8);
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x49344: Adds the board record of class 35 for the widget at `id` (node in bits 39:33); 0 with a warning when
+/// a record cannot be taken.
+#[unsafe(export_name = "rb_fn_49344")]
+#[unsafe(link_section = ".text.fn_49344")]
+#[inline(never)]
+pub unsafe extern "C" fn build_board_class_35(id: u64) -> u64 {
+    unsafe { add_board_record(id, 35, 30936) }
+}
+
+/// 0x493b8: As 0x49344, for class 34.
+#[unsafe(export_name = "rb_fn_493b8")]
+#[unsafe(link_section = ".text.fn_493b8")]
+#[inline(never)]
+pub unsafe extern "C" fn build_board_class_34(id: u64) -> u64 {
+    unsafe { add_board_record(id, 34, 30224) }
+}
+
+/// 0x4942c: As 0x49344, for class 33.
+#[unsafe(export_name = "rb_fn_4942c")]
+#[unsafe(link_section = ".text.fn_4942c")]
+#[inline(never)]
+pub unsafe extern "C" fn build_board_class_33(id: u64) -> u64 {
+    unsafe { add_board_record(id, 33, 29208) }
+}
+
+/// 0x491ac: Adds a board record of class `kind` for the widget at `id`, on the node in bits 39:33 of `id` or, when the byte at +4
+/// of `src` is 2, the node whose number is the halfword at +150 of `src`; the record takes the byte at +4 and the halfword at +150 of `src`.
+#[unsafe(export_name = "rb_fn_491ac")]
+#[unsafe(link_section = ".text.fn_491ac")]
+#[inline(never)]
+pub unsafe extern "C" fn build_board_record(id: u64, kind: u64, src: u64) -> u64 {
+    unsafe {
+        let node = if rd8(src + 4) == 2 { rd16(src + 150) as i16 as i64 as u64 } else { (id >> 33) & 0x7F };
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(NAMES + 30776);
+            return 0;
+        }
+        wr8(rec + 5, kind as u8);
+        wr8(rec + 4, rd8(src + 4));
+        wr16(rec + 150, rd16(src + 150));
+        fn_54568((id >> 33) & 0x7F, rec)
+    }
+}
+
+/// 0x45358: Adds a component of type 28 (class 130) for the record at `from` (node in bits 39:33, a byte in bits 31:24, a nibble
+/// from the word at +4) to its node's records; 0 with a warning when a record cannot be taken.
+#[unsafe(export_name = "rb_fn_45358")]
+#[unsafe(link_section = ".text.fn_45358")]
+#[inline(never)]
+pub unsafe extern "C" fn build_class_130_component(from: u64) -> u64 {
+    unsafe {
+        let node = (from >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30280));
+            return 0;
+        }
+        wr8(rec + 5, 130);
+        let r = fn_54494(node, rec);
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(30328), node);
+            return 0;
+        }
+        wr8(r + 2, 1);
+        wr64(r + 16, u64::MAX);
+        wr8(r, 28);
+        let byte = (from >> 24) as u8;
+        wr8(r + 24, byte);
+        let nibble = (rd32(from + 4) as i32 >> 28) as u8 & 0xF;
+        wr16(r + 34, node as u16);
+        wr8(r + 32, byte);
+        wr32(r + 28, u32::MAX);
+        wr8(r + 3, nibble);
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x46af4: Adds an IOC4 component (type 41, with a second entry of type 42 at +72) for the widget at `id` under the record `src`,
+/// which it marks (bit 4 of the byte at +9); `n` is the IOC4's number, whose word at +0x20008 of the block 4096 * `n` on from `id`
+/// goes to the byte at +3. 0 with a warning when no record can be taken.
+#[unsafe(export_name = "rb_fn_46af4")]
+#[unsafe(link_section = ".text.fn_46af4")]
+#[inline(never)]
+pub unsafe extern "C" fn build_ioc4_component(id: u64, src: u64, n: u64) -> u64 {
+    unsafe {
+        // SGI keeps the arguments and the node on the stack across the call; volatile slots do too and save registers.
+        let mut keep = MaybeUninit::<[u64; 4]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.write_volatile(id);
+        k.add(1).write_volatile(src);
+        k.add(2).write_volatile(n);
+        let node = rd16(src + 32) as i16 as i64 as u64;
+        k.add(3).write_volatile(node);
+        let r = fn_54494(node, src);
+        // Read before the test so the load fills the branch's delay slot.
+        let src = k.add(1).read_volatile();
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(29624), k.add(3).read_volatile());
+            // Hidden, the zero is not returned as the record register, which would be kept in a saved register across the call.
+            return opaque(0);
+        }
+        wr8(src + 9, rd8(src + 9) | 0x10);
+        let n = k.add(2).read_volatile();
+        let id = k.read_volatile();
+        // The shift in assembler, as SGI's one instruction: Rust's 32-bit shift first narrows `n`.
+        let shifted: u64;
+        asm!("sll {o}, {i}, 12", o = out(reg) shifted, i = in(reg) n, options(pure, nomem, nostack));
+        let word = rd32(id + shifted + 0x20008);
+        let ones = opaque(u64::MAX);
+        wr64(r + 16, ones);
+        wr8(r + 2, 17);
+        wr8(r, 41);
+        wr8(r + 24, n as u8);
+        wr8(r + 3, word as u8);
+        let half = rd16(src + 32);
+        wr16(r + 76, 0);
+        wr32(r + 100, ones as u32);
+        wr8(r + 96, 0);
+        wr64(r + 88, ones);
+        wr8(r + 74, 17);
+        let top = opaque(id >> 24);
+        wr8(r + 32, top as u8);
+        wr16(r + 34, half);
+        wr8(r + 72, 42);
+        wr8(r + 75, 255);
+        wr8(r + 104, top as u8);
+        wr16(r + 106, half);
+        r
+    }
+}
+
+/// 0x46324: Adds a VGA graphics component (type 47, class 53) for the widget at `id` under the record `src`, with the bytes
+/// `a2` (at +24) and `a3` (at +84), `id` at +64 and `src` at +72; its address word at +96 is built from the key 0x47b04 gives.
+/// 0 with a warning when no record can be taken.
+#[unsafe(export_name = "rb_fn_46324")]
+#[unsafe(link_section = ".text.fn_46324")]
+#[inline(never)]
+pub unsafe extern "C" fn build_vga_component(id: u64, src: u64, a2: u64, a3: u64) -> u64 {
+    unsafe {
+        // SGI keeps the arguments on the stack across the calls; volatile slots do too and save registers.
+        let mut keep = MaybeUninit::<[u64; 4]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.write_volatile(id);
+        k.add(1).write_volatile(src);
+        k.add(2).write_volatile(a2);
+        k.add(3).write_volatile(a3);
+        let node = rd16(src + 32) as i16 as i64 as u64;
+        let r = fn_54494(node, src);
+        if r == 0 {
+            fn_680cc(g!(-29032i32).wrapping_add(29824), node);
+            return opaque(0);
+        }
+        wr32(r + 28, u32::MAX);
+        wr16(r + 34, node as u16);
+        wr8(r, 47);
+        wr8(r + 2, 53);
+        let (src, a2, id, a3) = (k.add(1).read_volatile(), k.add(2).read_volatile(), k.read_volatile(), k.add(3).read_volatile());
+        wr8(r + 84, a3 as u8);
+        wr8(r + 24, a2 as u8);
+        wr64(r + 72, src);
+        wr64(r + 64, id);
+        wr8(r + 32, (id >> 24) as u8);
+        let key = fn_47b04((id >> 33) & 0x7F, (id >> 24) & 0xFF, a2, (id >> 23) & 1, a3);
+        let bit = ((key >> 39) & 1) << 8;
+        let unit = ((key >> 32) & 7) << 12;
+        let base = if (key >> 35) & 3 == 0 { 0x2_0000 } else { 0x82_0000 };
+        let (top, mid): (u64, u64);
+        asm!("dsra32 {t}, {k}, 16", "dsll32 {t}, {t}, 1", "dsrl32 {m}, {k}, 8", "andi {m}, {m}, 0xff", "dsll {m}, {m}, 24",
+            t = out(reg) top, m = out(reg) mid, k = in(reg) key, options(pure, nomem, nostack));
+        wr64(r + 56, 0);
+        wr16(r + 140, 0);
+        wr16(r + 138, 0);
+        wr16(r + 136, 0);
+        wr64(r + 120, 0);
+        wr64(r + 104, 0);
+        wr8(r + 87, 0);
+        wr64(r + 96, (unit + base + bit) | top.wrapping_add(mid).wrapping_add((-55i64 << 57) as u64));
+        r
+    }
+}
+
+/// The string pool 0x10000 on from `NAMES`, where the text of the NIC and lock messages sits.
+const NAMES2: u64 = 0xC000_0000_1FC8_6FA8;
+
+unsafe extern "C" {
+    fn fn_44e8c(id: u64) -> u64;
+    fn fn_45208(dst: u64, src: u64, n: u64) -> u64;
+    fn fn_45238(text: u64, key: u64, out: u64) -> u64;
+    fn fn_45358(from: u64) -> u64;
+    fn fn_45440(rec: u64);
+    fn fn_49b84(rec: u64, name: u64) -> u64;
+    fn fn_4ab14(id: u64, part: u64) -> u64;
+    fn fn_50934(node: u64, size: u64) -> u64;
+    fn fn_683b8(text: u64, end: u64, base: u64) -> u64;
+}
+
+/// Stores at +24 of the component the number in the "Laser" item of the NIC text at `nic`, using `out` as room for the item.
+#[inline(always)]
+unsafe fn take_nic_items(comp: u64, nic: u64, out: u64) {
+    unsafe {
+        fn_45238(nic, NAMES2 + 4896, out);
+        wr64(comp + 24, fn_683b8(out, 0, 16));
+    }
+}
+
+/// 0x4a324: Adds a TPU component for the widget at `id`: the class 130 component of 0x45358 with the widget's NIC text (read by
+/// 0x49b84 from +92), whose "Laser" item is stored at +24 of the component and "Name" item at +153, and the text itself copied to
+/// the node's heap and recorded at +56 of the component's record of kind 28. Returns the component, 0 when it cannot be added.
+#[unsafe(export_name = "rb_fn_4a324")]
+#[unsafe(link_section = ".text.fn_4a324")]
+#[inline(never)]
+pub unsafe extern "C" fn build_tpu_component(id: u64, flags: u64) -> u64 {
+    unsafe {
+        fn_45440(id);
+        let comp = fn_45358(id);
+        if comp == 0 {
+            return 0;
+        }
+        let mut buf = MaybeUninit::<[u8; 1088]>::uninit();
+        let nic = buf.as_mut_ptr() as u64;
+        wr8(nic, 0);
+        let status = fn_49b84(id + 92, nic);
+        if status != 1 {
+            fn_680cc(NAMES2 + 5224, status, status, nic);
+        }
+        if rd8(nic) == 0 {
+            return comp;
+        }
+        if flags & 1 != 0 {
+            fn_680cc(NAMES2 + 5272, (id >> 24) & 0xFF, nic);
+        }
+        take_nic_items(comp, nic, nic + 1024);
+        fn_45238(nic, NAMES2 + 5216, nic + 1056);
+        fn_45208(comp + 153, nic + 1056, 31);
+        let sub = fn_58a88(comp, 0, 28);
+        if sub == 0 {
+            return comp;
+        }
+        let node = rd16(comp + 32) as i16 as i64 as u64;
+        let heap = fn_50934(node, fn_675a0(nic) as i32 as i64 as u64);
+        wr32(sub + 56, heap as u32);
+        if heap == 0 {
+            return comp;
+        }
+        fn_45208(at_node64(heap, node << 33), nic, 1024);
+        comp
+    }
+}
+
+/// 0x4adf4: Adds the component for the graphics widget at `id`: sets the low bits of the word at +36 (bits 27:24 of `id` in
+/// bits 3:0, 0x3000), then by the widget's subsystem (bits 2:0 of the word at +100) takes 0x4ab14 (0) or adds an XTHD component
+/// (1) with the NIC text 0x49b84 reads from +152, as 0x4a324 does for a TPU; any other subsystem prints a note and gives 0.
+#[unsafe(export_name = "rb_fn_4adf4")]
+#[unsafe(link_section = ".text.fn_4adf4")]
+#[inline(never)]
+pub unsafe extern "C" fn build_gfx_widget_component(id: u64, part: u64) -> u64 {
+    unsafe {
+        wr32(id + 36, (rd32(id + 36) & 0xFFFF_0FF0) | ((id >> 24) as u32 & 0xF) | 0x3000);
+        match rd32(id + 100) & 7 {
+            0 => return fn_4ab14(id, part),
+            1 => {}
+            _ => {
+                fn_680cc(NAMES2 + 5168);
+                return 0;
+            }
+        }
+        let mut buf = MaybeUninit::<[u8; 1056]>::uninit();
+        let nic = buf.as_mut_ptr() as u64;
+        wr8(nic, 0);
+        fn_49b84(id + 152, nic);
+        let comp = fn_44e8c(id);
+        if comp == 0 {
+            return 0;
+        }
+        if rd8(nic) != 0 {
+            take_nic_items(comp, nic, nic + 1024);
+            fn_45238(nic, NAMES2 + 5216, nic + 1024);
+            fn_45208(comp + 153, nic + 1024, 31);
+            wr8(comp + 5, 105);
+        }
+        let sub = fn_58a88(comp, 0, 31);
+        if sub == 0 {
+            return comp;
+        }
+        let node = rd16(comp + 32) as i16 as i64 as u64;
+        let heap = fn_50934(node, fn_675a0(nic) as i32 as i64 as u64);
+        wr32(sub + 56, heap as u32);
+        if heap == 0 {
+            return comp;
+        }
+        fn_675c8(at_node64(heap, node << 33), nic);
+        comp
+    }
+}
+
+unsafe extern "C" {
+    fn fn_040e0(microseconds: u64);
+    fn fn_44f8c(ctx: u64, comp: u64, kind: u64, flags: u64);
+    fn fn_450e4(id: u64, kind: u64) -> u64;
+    fn fn_451e4(rec: u64);
+}
+
+/// 0x4a068: Adds the GSN component for `id` (0x450e4; kind 29 for part 0xc104, else 30) and has 0x44f8c read its NIC while it
+/// holds the lock the card's two boards share: this side raises its flag (+2592 for part 0xc104, else +2600 of `id`), writes
+/// its side number (1 or 0) to the turn word (+2608) and waits up to 100 seconds for the other flag to drop or the turn to
+/// change, printing a countdown when `flags` has bit 0. Returns the component, 0 when it cannot be added.
+#[unsafe(export_name = "rb_fn_4a068")]
+#[unsafe(link_section = ".text.fn_4a068")]
+#[inline(never)]
+pub unsafe extern "C" fn build_gsn_component(id: u64, part: u64, flags: u64) -> u64 {
+    unsafe {
+        fn_451e4(id);
+        let kind = if part == 0xC104 { 29 } else { 30 };
+        let comp = fn_450e4(id, kind);
+        if comp == 0 {
+            return comp;
+        }
+        let (mine, other, turn) = if part == 0xC104 { (id + 2592, id + 2600, id + 2608) } else { (id + 2600, id + 2592, id + 2608) };
+        let gave = (part == 0xC104) as u32;
+        wr32(mine, 1);
+        wr32(turn, gave);
+        fn_040e0(100_000);
+        let mut left = 99i64;
+        let mut i = 0;
+        while i < 100 {
+            if rd32(other) == 0 || (rd32(turn) != 0) != (gave != 0) {
+                break;
+            }
+            fn_040e0(1_000_000);
+            if flags & 1 != 0 {
+                fn_680cc(POOL + 38064, left);
+            }
+            i += 1;
+            left -= 1;
+        }
+        left = 99 - i;
+        if left > 0 {
+            if flags & 1 != 0 {
+                fn_680cc(NAMES2 + if part == 0xC104 { 5328 } else { 5432 });
+            }
+            fn_44f8c(id, comp, kind, flags);
+        } else {
+            fn_680cc(NAMES2 + 5384);
+        }
+        wr32(mine, 0);
+        comp
+    }
+}
+
+unsafe extern "C" {
+    fn fn_41fb8(a: u64, b: u64, n: u64) -> u64;
+    fn fn_44d68(rec: u64);
+    fn fn_49c90(src: u64, dst: u64);
+    fn fn_49e48(addr: u64, parent: u64, slot: u64, kind: u64, with_class: u64) -> u64;
+    fn fn_546c8(node: u64, rec: u64);
+    fn fn_54898(node: u64, rec: u64);
+    fn fn_62f48(hay: u64, needle: u64) -> u64;
+    fn fn_67518(s: u64) -> u64;
+    fn fn_697ec(node: u64, name: u64, dst: u64, dflt: u64, opts: u64) -> u64;
+}
+
+/// The pool 0x10000 below `POOL`: the environment variable names.
+const LOW_POOL: u64 = 0xC000_0000_1FC6_EFA8;
+
+/// 0x5f778: The first slot of `rec` whose byte at +0 is `kind` (0x58a88 from slot 0).
+#[unsafe(export_name = "rb_fn_5f778")]
+#[unsafe(link_section = ".text.fn_5f778")]
+#[inline(never)]
+pub unsafe extern "C" fn first_slot_by_kind(rec: u64, kind: u64) -> u64 {
+    unsafe { fn_58a88(rec, 0, kind) }
+}
+
+/// 0x50cec: Follows the chain from `rec` and returns the first record whose doubleword at +24 is `key`, else 0. A record's
+/// word at +0 is the next one's offset within the node whose number is bits 39:33 of the record's address; 0 ends the chain.
+#[unsafe(export_name = "rb_fn_50cec")]
+#[unsafe(link_section = ".text.fn_50cec")]
+#[inline(never)]
+pub unsafe extern "C" fn find_chained_record_by_key(rec: u64, key: u64) -> u64 {
+    unsafe {
+        let mut r = rec;
+        while r != 0 {
+            if rd64(r + 24) == key {
+                return r;
+            }
+            let next = rd32(r);
+            if next == 0 {
+                break;
+            }
+            r = at_node(next, ((r >> 33) & 0x7F) << 33);
+        }
+        0
+    }
+}
+
+/// 0x4f068: Adds the IP35 board record (class 17) of `node`: bits 31:28 of the hub word at +0x600000 of `id` at +7, the module
+/// number (variable `LastModule`) at +14, the name text at +153, then the hub and memory bank records. 0 with a warning when no
+/// record can be taken.
+#[unsafe(export_name = "rb_fn_4f068")]
+#[unsafe(link_section = ".text.fn_4f068")]
+#[inline(never)]
+pub unsafe extern "C" fn build_ip35_board_record(id: u64, _unused: u64, node: u64) -> u64 {
+    unsafe {
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(NAMES + 28584);
+            return 0;
+        }
+        wr8(rec + 5, 17);
+        fn_44d68(rec);
+        let mut buf = MaybeUninit::<[u8; 8]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        wr8(rec + 7, ((rd64(id + 0x60_0000) >> 28) & 0xF) as u8);
+        fn_697ec((id >> 33) & 0x7F, LOW_POOL + 1936, b, LOW_POOL + 3488, 0);
+        wr16(rec + 14, fn_67518(b) as u16);
+        fn_54898(id, rec);
+        fn_546c8(id, rec);
+        fn_58a88(rec, 0, 2);
+        fn_675c8(rec + 153, NAMES + 28632);
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x4a758: Adds the midplane board record (class 65) for the node of `id`, with a type 26 child, from the text block of `widget`'s
+/// type 2 slot: up to ten bytes of the serial item go through 0x49c90 into the child and the laser number to +24 of the record.
+/// 0 with a warning when no record can be taken.
+#[unsafe(export_name = "rb_fn_4a758")]
+#[unsafe(link_section = ".text.fn_4a758")]
+#[inline(never)]
+pub unsafe extern "C" fn build_midplane_component(id: u64, widget: u64) -> u64 {
+    unsafe {
+        let node = (id >> 33) & 0x7F;
+        let rec = fn_54a90(node);
+        if rec == 0 {
+            fn_680cc(NAMES + 30072);
+            return 0;
+        }
+        wr8(rec + 5, 65);
+        let comp = fn_49e48(id, rec, 0, 26, 0);
+        wr8(comp + 2, 0);
+        wr8(rec + 23, rd8(rec + 23).wrapping_sub(1));
+        let sub = fn_58a88(widget, 0, 2);
+        if sub != 0 {
+            let offset = rd32(sub + 80);
+            if offset != 0 {
+                let block = at_node(offset, (rd16(widget + 32) as i16 as i64 as u64) << 33);
+                let found = fn_62f48(block, NAMES + 30120);
+                if found != 0 {
+                    let serial = fn_62f48(found, NAMES + 30136);
+                    let mut buf = MaybeUninit::<[u8; 10]>::uninit();
+                    let b = buf.as_mut_ptr() as *mut u8;
+                    let mut n = 0;
+                    while n < 10 {
+                        let c = rd8(serial + 7 + n);
+                        if c == b';' {
+                            break;
+                        }
+                        b.add(n as usize).write(c);
+                        n += 1;
+                    }
+                    if n < 10 {
+                        b.add(n as usize).write(0);
+                    }
+                    fn_49c90(b as u64, comp + 56);
+                    if serial != 0 {
+                        let mpln = fn_62f48(serial, NAMES + 30144);
+                        if mpln != 0 {
+                            let laser = fn_62f48(mpln, NAMES + 30152);
+                            if laser != 0 {
+                                wr64(rec + 24, fn_683b8(laser + 6, 0, 16));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fn_54568(node, rec)
+    }
+}
+
+/// 0x494a0: The board kind of a board text: each `Part` item's value is compared, nine bytes, with the 44 prefixes of the pool in
+/// order and the first match sets the kind (the last item wins) or, for the twelfth, bit 7 of the byte at `flags`; an unmatched item
+/// warns when no kind is set yet and sets 112. With `out` the `Name` item is copied to it. An empty text is kind 33.
+#[unsafe(export_name = "rb_fn_494a0")]
+#[unsafe(link_section = ".text.fn_494a0")]
+#[inline(never)]
+pub unsafe extern "C" fn identify_board_by_part_number(text: u64, flags: u64, out: u64) -> u64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 96]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        if out != 0 {
+            fn_675c8(b, POOL + 29096);
+            fn_45238(text, b, b + 32);
+            fn_675c8(out, b + 32);
+        }
+        if text == 0 || rd8(text) == 0 {
+            return 33;
+        }
+        fn_675c8(b, POOL + 29104);
+        let mut kind = 0;
+        let mut rest = text;
+        loop {
+            wr8(b + 64, 0);
+            rest = fn_45238(rest, b, b + 64);
+            let mut k = 0;
+            while k < 44 && fn_41fb8(b + 64, POOL + 29112 + 16 * k, 9) != 0 {
+                k += 1;
+            }
+            if k == 11 {
+                wr8(flags, rd8(flags) | 0x80);
+            } else if k < 44 {
+                // An empty asm in the arms stops LLVM turning the chain into .rodata tables the rebuild has no place for.
+                kind = if k < 2 { 38 } else if k < 7 { if k < 4 { 33 } else { 34 } } else if k < 11 { [35, 41, 38, 42][k as usize - 7] } else if k < 18 { 33 }
+                    else if k == 18 || k == 21 { 39 } else if k == 19 { asm!(""); 133 } else if k == 20 { asm!(""); 134 } else if k < 25 { 129 } else if k == 25 { 135 }
+                    else if k == 26 { asm!(""); 114 } else if k == 27 { asm!(""); 113 } else if k == 28 { 117 } else if k < 32 { 118 } else if k < 43 { 113 } else { 115 };
+            } else if kind == 0 {
+                fn_680cc(POOL + 29816, b + 64);
+                kind = 112;
+            }
+            if rest == 0 {
+                return kind;
+            }
+        }
+    }
+}
+
+/// The text pool 0x10000 above `NAMES`: graphics board names and the unknown-board warning.
+const BOARD_NAMES: u64 = 0xC000_0000_1FC8_6FA8;
+
+unsafe extern "C" {
+    fn fn_44d7c(id: u64) -> u64;
+    fn fn_4f068(id: u64, unused: u64, node: u64) -> u64;
+    fn fn_4fbf0(rec: u64, value: u64);
+    fn fn_50cec(rec: u64, key: u64) -> u64;
+    fn fn_51f44(base: u64, index: u64, entry: u64, arg: u64, flag: *mut u32, seen: *mut u16) -> u64;
+    fn fn_53fb0(node: u64, pool: u64, size: u64) -> u64;
+    fn fn_57620(node: u64) -> u64;
+    fn fn_58218(node: u64);
+    fn fn_6017c(rec: u64, flags: u64);
+    fn fn_62fe8(buf: u64, node: u64, len: u64, flags: u64) -> u64;
+    fn fn_66b08(node: u64, a: u64, b: u64);
+    fn fn_68ba0(node: u64) -> u64;
+    fn fn_67868(node: u64);
+    fn fn_671ec(hub: u64) -> u64;
+}
+
+/// 0x4ab14: Adds the board record of the graphics widget at `id` with part code `part`: sets the word at +36 as 0x4adf4 does, picks
+/// the board kind (81, 83, 84, else 80 with a warning) and name from the code, reads the identity text (0x62fe8, or 0x49b84) and
+/// keeps it in the type 10 slot's heap room. Code 0xc102 gives 0 unless the subsystem (bits 2:0 of the word at +100) is 0.
+#[unsafe(export_name = "rb_fn_4ab14")]
+#[unsafe(link_section = ".text.fn_4ab14")]
+#[inline(never)]
+pub unsafe extern "C" fn build_graphics_board(id: u64, part: u64) -> u64 {
+    unsafe {
+        wr32(id + 36, (rd32(id + 36) & 0xFFFF_0FF0) | ((id >> 24) as u32 & 0xF) | 0x3000);
+        wr32(id + 36, rd32(id + 36) & 0x1_FFFF);
+        wr32(id + 36, rd32(id + 36) | 0x0400_0000);
+        let (kind, name, widget) = match part {
+            0xC102 => {
+                if rd32(id + 100) & 7 != 0 {
+                    return 0;
+                }
+                (81, 5072, id + 152)
+            }
+            0xC003 => (83, 5080, id + 0x11098),
+            0xC013 => (84, 5088, id + 0x10D8),
+            _ => (80, 5096, 0),
+        };
+        let mut buf = MaybeUninit::<[u8; 1056]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        wr8(b, 0);
+        if widget != 0 {
+            let node = (id >> 33) & 0x7F;
+            if rd64(0x9000_0000_1400_0000) & 0xF000 == 0x4000 || fn_68ba0(node) != 0 {
+                fn_62fe8(b, node, 2048, 0);
+            } else {
+                fn_49b84(widget, b);
+            }
+        }
+        let rec = fn_44d7c(id);
+        if rec == 0 {
+            return 0;
+        }
+        fn_675c8(rec + 153, BOARD_NAMES + name);
+        wr8(rec + 5, kind);
+        let slot = fn_58a88(rec, 0, 10);
+        if slot != 0 {
+            let room = fn_50934(rd16(rec + 32) as i16 as i64 as u64, fn_675a0(b) as i32 as i64 as u64);
+            wr32(slot + 92, room as u32);
+            if room != 0 {
+                fn_675c8(at_node64(room, (rd16(rec + 32) as i16 as i64 as u64) << 33), b);
+            }
+        }
+        if kind == 80 {
+            fn_680cc(BOARD_NAMES + 5112, part, rd16(rec + 14) as i16 as i64 as u64, rd8(rec + 10) as u64);
+        }
+        rec
+    }
+}
+
+/// 0x4f1a0: Adds the expansion brick at `node` (four at most) to the brick table with its host node, builds its board record,
+/// and when the hub answers discovers its I/O and adds a child record (type 38) with a heap room; warns on each failure.
+#[unsafe(export_name = "rb_fn_4f1a0")]
+#[unsafe(link_section = ".text.fn_4f1a0")]
+#[inline(never)]
+pub unsafe extern "C" fn add_expansion_brick(node: u64) {
+    unsafe {
+        let pool = g!(-28944i32).wrapping_sub(0x8000);
+        let count_at = g!(-28960i32) + 5412;
+        let bricks = g!(-28928i32);
+        fn_58218(node);
+        let count = rd32(count_at) as i32 as i64;
+        if count >= 4 {
+            fn_680cc(pool + 8984);
+            fn_680cc(pool + 9008, node);
+            return;
+        }
+        let host = rd16(bricks + 574 + (count << 3) as u64) as i16 as i64 as u64;
+        if host == !0 {
+            fn_680cc(pool + 9040, node);
+            return;
+        }
+        let hub = (node << 33).wrapping_add(0x9200_0000_0180_0000);
+        let rec = fn_4f068(hub, 0, host);
+        wr8(rec + 4, 2);
+        fn_4fbf0(rec, node);
+        wr16(rec + 150, host as u16);
+        wr16(rec + 14, fn_57620(node) as u16);
+        let module = fn_57620(node);
+        fn_680cc(pool + 9080, rd16(rec + 150) as i16 as i64 as u64, node, module);
+        let n = rd32(count_at) as i32 as i64;
+        wr32(count_at, (n + 1) as u32);
+        wr16(bricks + 572 + (n << 3) as u64, node as u16);
+        wr32(bricks + 568 + (n << 3) as u64, 1);
+        fn_67868(node);
+        if fn_671ec(hub) == 0 {
+            return;
+        }
+        fn_66b08(node, 0, 1);
+        fn_6017c(rec, 0);
+        let child = fn_54494(host, rec);
+        if child == 0 {
+            fn_680cc(pool + 9120, host);
+            return;
+        }
+        wr8(child, 38);
+        let room = fn_53fb0(host, 2, 32);
+        wr32(child + 48, room as u32);
+        if room as i32 == -1 {
+            fn_680cc(pool + 9168, host);
+        }
+        wr16(child + 58, node as u16);
+        wr16(child + 56, host as u16);
+    }
+}
+
+/// The link word of the node `a`'s block at +0x2048 gives the base of a node's record directory; the word at +20 of the directory
+/// of node `b` is the offset of its first record, or 0.
+#[inline(always)]
+unsafe fn directory_link(a: u64, b: u64) -> u32 {
+    unsafe {
+        let hub = KSEG.wrapping_add(a << 33);
+        rd32((KSEG.wrapping_add(b << 33) | (rd64((hub | 0x2000) + 72) & OFFSET_MASK)) + 20)
+    }
+}
+
+/// 0x51000: Finds a record of `node` (by `key` as 0x50d54 does, else the first of type 17) and its type 2 slot: 0 and the record
+/// and slot stored through `rec_out` and `slot_out` (either may be 0) when both exist, else -1.
+#[unsafe(export_name = "rb_fn_51000")]
+#[unsafe(link_section = ".text.fn_51000")]
+#[inline(never)]
+pub unsafe extern "C" fn find_board_slot(node: u64, key: u64, rec_out: u64, slot_out: u64) -> u64 {
+    unsafe {
+        let link = directory_link(node, node);
+        let head = if link == 0 { 0 } else { at_node(link, node << 33) };
+        let rec = if key == !0 { fn_5442c(head, 17) } else { fn_50cec(head, key) };
+        if rec == 0 {
+            return !0;
+        }
+        let slot = fn_58a88(rec, 0, 2);
+        if slot == 0 {
+            return !0;
+        }
+        if rec_out != 0 {
+            wr64(rec_out, rec);
+        }
+        if slot_out != 0 {
+            wr64(slot_out, slot);
+        }
+        0
+    }
+}
+
+/// 0x51bfc: Stores `v` at +24 of `rec` and at +16 of each of its components (a count at +23, 32-bit offsets from +36, within
+/// the node of `rec`) whose type byte is 2.
+#[unsafe(export_name = "rb_fn_51bfc")]
+#[unsafe(link_section = ".text.fn_51bfc")]
+#[inline(never)]
+pub unsafe extern "C" fn set_units(rec: u64, v: u64) {
+    unsafe {
+        let mut n = rd8(rec + 23);
+        wr64(rec + 24, v);
+        let node_bits = ((rec >> 33) & 0x7F) << 33;
+        let mut i = 0;
+        while i < n {
+            let comp = at_node(rd32(rec + 36 + 4 * i as u64), node_bits);
+            if rd8(comp) == 2 {
+                wr64(comp + 16, v);
+                n = rd8(rec + 23);
+            }
+            i += 1;
+        }
+    }
+}
+
+/// 0x525b4: Adds the fat-tree router board for entry `index` of the 1024-byte entries at `base` through 0x51f44 (with `arg`, and
+/// a zero count and room for 128 halfwords of routers met); warns with the doubleword at +40 of the entry when it cannot.
+#[unsafe(export_name = "rb_fn_525b4")]
+#[unsafe(link_section = ".text.fn_525b4")]
+#[inline(never)]
+pub unsafe extern "C" fn add_fat_tree_router_for_entry(base: u64, index: u64, arg: u64) {
+    unsafe {
+        let mut flag = 0u32;
+        let mut text = MaybeUninit::<[u16; 128]>::uninit();
+        let entry = base + (index << 10);
+        if fn_51f44(base, index, entry + 32, arg, &mut flag, text.as_mut_ptr() as *mut u16) == 0 {
+            fn_680cc(g!(-28944i32).wrapping_add(31448), rd64(entry + 40));
+        }
+    }
+}
+
+/// 0x54130: The halfword of the first of the eight 4-byte entries of the table at +0xd6b70 of the pointer in `gp-0x7100` whose
+/// byte at +0 is `code`; 32 when none is.
+#[unsafe(export_name = "rb_fn_54130")]
+#[unsafe(link_section = ".text.fn_54130")]
+#[inline(never)]
+pub unsafe extern "C" fn lookup_board_code(code: u64) -> u64 {
+    unsafe {
+        let mut p = g!(-28928i32).wrapping_add(0xD6B70);
+        let end = p + 32;
+        while p != end {
+            if rd8(p) as u64 == code {
+                return rd16(p + 2) as u64;
+            }
+            p += 4;
+        }
+        32
+    }
+}
+
+unsafe extern "C" {
+    fn fn_039f8() -> u64;
+    fn fn_4f1a0(node: u64);
+    fn fn_51db4(base: u64, index: u64, port: u64, state: *mut i32) -> u64;
+    fn fn_51e88(base: u64, id: u64, entry: u64, code: u64) -> u64;
+    fn fn_56e2c(node: u64, out: *mut u8) -> u64;
+    fn fn_5fc7c(node: u64, cpu: u64) -> u64;
+    fn fn_5fddc(node: u64, half: u64) -> u64;
+    fn fn_67d4c(fmt: u64, id: u64);
+}
+
+/// A halfword read as a signed number.
+#[inline(always)]
+unsafe fn rd16s(addr: u64) -> u64 {
+    unsafe { rd16(addr) as i16 as i64 as u64 }
+}
+
+/// 0x51f44: An entry with ports (bits 14:12 of the halfword at +6 of `rec`) walks the routers beside it that have fewer, each noted once in
+/// `seen` (count in `count`), and returns the first board found. One without makes (0x51e88) a board of the first type 1 neighbour
+/// of `kind` with bit 31 of +36 clear, or warns. 0 when none.
+#[unsafe(export_name = "rb_fn_51f44")]
+#[unsafe(link_section = ".text.fn_51f44")]
+#[inline(never)]
+pub unsafe extern "C" fn add_fat_tree_router_board(base: u64, index: u64, rec: u64, kind: u64, count: *mut u32, seen: *mut u16) -> u64 {
+    unsafe {
+        let ports = (rd16(rec + 6) >> 12) & 7;
+        let mut port = rec;
+        if ports != 0 {
+            while port != rec + 128 {
+                let n = rd16s(port + 32);
+                if n != !0 && rd8(base + (n << 10) + 32) == 2 && rd8(port + 35) & 2 == 0 {
+                    let known = rd32(count as u64) as i32;
+                    if known >= 0 && !(0..known as usize).any(|i| rd16(seen as u64 + 2 * i as u64) == n as u16) {
+                        let near = base + (n << 10);
+                        wr16(seen as u64 + 2 * known as u64, n as u16);
+                        wr32(count as u64, known as u32 + 1);
+                        if (rd16(near + 38) >> 12) & 7 < ports {
+                            let found = fn_51f44(base, index, near + 32, kind, count, seen);
+                            if found != 0 {
+                                return found;
+                            }
+                        }
+                    }
+                }
+                port += 16;
+            }
+            return 0;
+        }
+        let from = base + (index << 10) + 32;
+        let warning = g!(-28944i32).wrapping_add(31400);
+        while port != rec + 128 {
+            let n = rd16s(port + 32);
+            if n != !0 {
+                let near = base + (n << 10);
+                if rd8(near + 32) == 1 && rd8(near + 40) as u64 == kind && rd32(near + 36) & 0x8000_0000 == 0 {
+                    let r = fn_51e88(base, rd16s(near + 34), from, 51);
+                    if r != 0 {
+                        wr8(r + 16, kind as u8);
+                        return r;
+                    }
+                    fn_67d4c(warning, rd16s(near + 34));
+                }
+            }
+            port += 16;
+        }
+        0
+    }
+}
+
+/// 0x52208: For each used port of entry `index` and each record 0x51db4 finds for it of `kind` with bit 31 of +36 clear, makes a router
+/// board (0x51e88; a failure warns). Marks all but the first with bit 2 of +9 and returns the first, or 0.
+#[unsafe(export_name = "rb_fn_52208")]
+#[unsafe(link_section = ".text.fn_52208")]
+#[inline(never)]
+pub unsafe extern "C" fn add_meta_router_board(base: u64, index: u64, kind: u64) -> u64 {
+    unsafe {
+        let mut first = 0u64;
+        let warning = g!(-28944i32).wrapping_add(31296);
+        let entry = base + (index << 10);
+        let mut port = 1u64;
+        let mut at = entry;
+        while at != entry + 128 {
+            if rd16s(at + 64) != !0 {
+                let mut cursor = -1i32;
+                loop {
+                    let v = fn_51db4(base, index, port, &mut cursor);
+                    if v == !0 {
+                        break;
+                    }
+                    let near = base + (v << 10);
+                    if rd8(near + 40) as u64 == kind && rd32(near + 36) & 0x8000_0000 == 0 {
+                        let r = fn_51e88(base, rd16s(near + 34), entry + 32, 51);
+                        if r == 0 {
+                            fn_680cc(warning, rd16s(near + 34));
+                        } else {
+                            wr8(r + 16, kind as u8);
+                            if first != 0 {
+                                wr8(r + 9, rd8(r + 9) | 4);
+                            } else {
+                                first = r;
+                            }
+                        }
+                    }
+                }
+            }
+            at += 16;
+            port += 1;
+        }
+        first
+    }
+}
+
+/// 0x5236c: For each router beside entry `index` with a free link, once, searches its used ports through 0x51db4 for records of `kind`
+/// with bit 31 of +36 clear and makes boards of them (code 52; a failure warns). Marks all but the first with bit 2 of +9; returns the first, or 0.
+#[unsafe(export_name = "rb_fn_5236c")]
+#[unsafe(link_section = ".text.fn_5236c")]
+#[inline(never)]
+pub unsafe extern "C" fn add_repeater_router_board(base: u64, index: u64, kind: u64) -> u64 {
+    unsafe {
+        let mut first = 0u64;
+        let mut met = MaybeUninit::<[u32; 8]>::uninit();
+        let met = met.as_mut_ptr() as *mut u32;
+        let mut count = 0usize;
+        let warning = g!(-28944i32).wrapping_add(31344);
+        let entry = base + (index << 10);
+        let mut at = entry;
+        while at != entry + 128 {
+            let n = rd16s(at + 64);
+            if n != !0 && rd8(base + (n << 10) + 32) == 2 && rd8(at + 67) & 2 == 0 && !(0..count).any(|i| *met.add(i) == n as u32) {
+                *met.add(count) = n as u32;
+                count += 1;
+                let router = base + (n << 10);
+                let mut inner = router;
+                let mut port = 1u64;
+                while inner != router + 128 {
+                    if rd16s(inner + 64) != !0 {
+                        let mut cursor = -1i32;
+                        loop {
+                            let v = fn_51db4(base, n, port, &mut cursor);
+                            if v == !0 {
+                                break;
+                            }
+                            let near = base + (v << 10);
+                            if rd8(near + 40) as u64 == kind && rd32(near + 36) & 0x8000_0000 == 0 {
+                                let r = fn_51e88(base, rd16s(near + 34), entry + 32, 52);
+                                if r == 0 {
+                                    fn_680cc(warning, rd16s(near + 34));
+                                } else {
+                                    wr8(r + 16, kind as u8);
+                                    if first != 0 {
+                                        wr8(r + 9, rd8(r + 9) | 4);
+                                    } else {
+                                        first = r;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    inner += 16;
+                    port += 1;
+                }
+            }
+            at += 16;
+        }
+        first
+    }
+}
+
+/// 0x53e34: Fills in the clock and bus record `rec` from node `node`'s registers: the clock in MHz (+60), a bit set by a count (+62), the
+/// PRId (+56), a word of bus fields (+58, bit 15 clear where SGI leaves stack leftovers) and (+64) half the clock when the PRId says 0x0f and
+/// bit 0 of the fields is set with 1 to 4 in bits 5:3, else twice the clock over one more than those bits. Sets the byte at +1 to 2.
+#[unsafe(export_name = "rb_fn_53e34")]
+#[unsafe(link_section = ".text.fn_53e34")]
+#[inline(never)]
+pub unsafe extern "C" fn read_clock_record(node: u64, rec: u64) {
+    unsafe {
+        let window = g!(-32720i32).wrapping_add(node << 33);
+        let clock = rd64(window + 112) / 1_000_000;
+        let reg = rd32(window + 100);
+        wr16(rec + 62, 1u32.wrapping_shl(((reg >> 16) & 7).wrapping_sub(1)) as u16);
+        wr16(rec + 60, clock as u16);
+        let prid = fn_039f8();
+        let ports = (reg >> 19) & 7;
+        let fields = ((reg >> 22) & 1) << 14 | ((reg >> 9) & 0xF) << 10 | ((reg >> 14) & 1) << 9 | ports << 5 | ((reg >> 25) & 0xF) << 1 | (reg >> 23) & 1;
+        wr16(rec + 56, prid as u16);
+        wr16(rec + 58, fields as u16);
+        let mhz = rd16(rec + 60) as u32;
+        if (prid >> 8) & 0xFF == 15 && fields & 1 != 0 && ports > 0 && ports < 5 {
+            wr16(rec + 64, (mhz >> 1) as u16);
+        } else {
+            wr16(rec + 64, (mhz * 2 / (ports + 1)) as u16);
+        }
+        wr8(rec + 1, 2);
+    }
+}
+
+/// 0x57864: Stores the node's start-up values in four register blocks the global pointer table names, after a read of one that nothing uses.
+#[unsafe(export_name = "rb_fn_57864")]
+#[unsafe(link_section = ".text.fn_57864")]
+#[inline(never)]
+pub unsafe extern "C" fn init_node_registers(node: u64) {
+    unsafe {
+        let n = node << 33;
+        let a = g!(-31992i32).wrapping_add(n);
+        let z = g!(-32016i32).wrapping_add(n);
+        let b = g!(-32528i32).wrapping_add(n);
+        // Hides the constant so the compiler derives 0xffffffff from the all-ones value, as SGI's does.
+        let mut ones = !0u64;
+        asm!("/* {0} */", inout(reg) ones, options(nomem, nostack, pure));
+        wr64(a + 16, 1);
+        wr64(a + 24, 0);
+        wr64(g!(-31976i32).wrapping_add(n), g!(-31984i32));
+        wr64(a + 32, 358);
+        wr64(z.wrapping_sub(16376), 0);
+        wr64(z.wrapping_sub(16368), 0);
+        wr64(z.wrapping_sub(16352), 0);
+        wr64(z.wrapping_sub(16344), 0);
+        wr64(z.wrapping_sub(16336), 0);
+        wr64(b + 16400, ones);
+        wr64(a + 48, 0xFFFF_FFFF_A3FF_1990);
+        wr64(a + 56, 0xC800);
+        wr64(a + 256, 0);
+        rd64(a + 288);
+        wr64(a + 280, 0);
+        wr64(b + 16456, ones >> 32);
+    }
+}
+
+/// 0x59650: For each type 1 entry of the 1024-byte entries from `base` (count at +8) of `kind` with bit 31 of +36 set, adds an expansion
+/// brick (0x4f1a0) when bit 16 is set, else the IP35 board record (0x4f068, type byte 2) of its node, set to that node (0x4fbf0).
+#[unsafe(export_name = "rb_fn_59650")]
+#[unsafe(link_section = ".text.fn_59650")]
+#[inline(never)]
+pub unsafe extern "C" fn add_flagged_node_boards(base: u64, kind: u64) {
+    unsafe {
+        let mut i = 0i64;
+        while i < rd32(base + 8) as i32 as i64 {
+            let e = base + ((i as u64) << 10);
+            if rd8(e + 32) == 1 && rd8(e + 40) as u64 == kind && rd32(e + 36) & 0x8000_0000 != 0 {
+                let id = rd16s(e + 34);
+                if rd32(e + 36) & 0x1_0000 != 0 {
+                    fn_4f1a0(id);
+                } else {
+                    let rec = fn_4f068(g!(-32680i32).wrapping_add(id << 33), 0, rd16s(base + 34));
+                    wr8(rec + 4, 2);
+                    fn_4fbf0(rec, id);
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
+/// 0x5a49c: For each type 1 entry of the 1024-byte entries from `base` (count at +8) with bit 28 of +36 clear, unpacks its node's lanes
+/// (0x56e2c) and, when the first four are zero, sets bit 31 of +36.
+#[unsafe(export_name = "rb_fn_5a49c")]
+#[unsafe(link_section = ".text.fn_5a49c")]
+#[inline(never)]
+pub unsafe extern "C" fn mark_entries_without_lanes(base: u64) {
+    unsafe {
+        let mut i = 0i64;
+        while i < rd32(base + 8) as i32 as i64 {
+            let e = base + ((i as u64) << 10);
+            if rd8(e + 32) == 1 && rd32(e + 36) & 0x1000_0000 == 0 {
+                let mut lanes = MaybeUninit::<u64>::uninit();
+                let p = lanes.as_mut_ptr();
+                fn_56e2c(rd16s(e + 34), p as *mut u8);
+                if *(p as *const u32) == 0 {
+                    wr32(e + 36, rd32(e + 36) | 0x8000_0000);
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
+/// 0x5bda4: Clears the node's two table doublewords for CPU pair `half` (0 or 1), sets the pair up (0x5fddc), then has 0x5fc7c update each of
+/// its two CPUs whose processor register (+0x40, +0x48 of the window, 0x200000 on for pair 1) is not zero. Returns 0.
+#[unsafe(export_name = "rb_fn_5bda4")]
+#[unsafe(link_section = ".text.fn_5bda4")]
+#[inline(never)]
+pub unsafe extern "C" fn refresh_cpu_pair(node: u64, half: u64) -> u64 {
+    unsafe {
+        let n = node << 33;
+        let table = if half == 0 { g!(-31896i32) } else { g!(-31904i32) };
+        wr64(table.wrapping_add(n), 0);
+        wr64(table.wrapping_add(n) + 8, 0);
+        fn_5fddc(node, half);
+        let window = g!(-32680i32).wrapping_add(n);
+        let (lo, hi) = if half != 0 { (0x20_0040, 0x20_0048) } else { (0x40, 0x48) };
+        let cpu = ((half as u32) << 1) as i32 as i64 as u64;
+        if rd64(window + lo) != 0 {
+            fn_5fc7c(node, cpu);
+        }
+        if rd64(window + hi) != 0 {
+            fn_5fc7c(node, (cpu as u32).wrapping_add(1) as i32 as i64 as u64);
+        }
+        0
+    }
+}
+
+/// 0x600d0: Sets the halfword at +4 of the type 2 slot of the node's first type 17 record to 155 when bits 13:12 of the doubleword at +296 of its
+/// window are 0 or 1, else to 0.
+#[unsafe(export_name = "rb_fn_600d0")]
+#[unsafe(link_section = ".text.fn_600d0")]
+#[inline(never)]
+pub unsafe extern "C" fn set_slot_halfword(node: u64) {
+    unsafe {
+        let n = node << 33;
+        let mode = (rd64(g!(-32432i32).wrapping_add(n) + 296) >> 12) & 3;
+        // The window and mask in two instructions each, where the compiler's constants take three.
+        let (window, mask): (u64, u64);
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+        let hub = window.wrapping_add(n);
+        let link = rd32((hub | (rd64((hub | 0x2000) + 72) & mask)) + 20) as i32 as i64 as u64;
+        let head = if link == 0 { 0 } else { window | (link.wrapping_add(n) & mask) };
+        let slot = fn_5f778(fn_5442c(head, 17), 2);
+        wr16(slot + 4, if mode <= 1 { 155 } else { 0 });
+    }
+}
+
+/// 0x60510: Clears entry `index` of the table of the node `node`: the entry sits `index` strides (the doubleword at +0xa8 of the
+/// node's window at +0x2000) past the table's start (+0x88), and gets the tag word the pointer table holds (slot -31720), a zero,
+/// all ones and a zero in its first four doublewords.
+#[unsafe(export_name = "rb_fn_60510")]
+#[unsafe(link_section = ".text.fn_60510")]
+#[inline(never)]
+pub unsafe extern "C" fn init_table_entry(node: u64, index: u64) {
+    unsafe {
+        let base = (node << 33).wrapping_add(KSEG);
+        // Two-instruction constants and one `ori`, as SGI's, where the compiler folds the window and mask into longer forms.
+        let (table, ones, mask): (u64, u64, u64);
+        asm!("ori {t}, {b}, 0x2000", "daddiu {o}, $zero, -1", "dsrl {m}, {o}, 24",
+            t = out(reg) table, o = out(reg) ones, m = out(reg) mask, b = in(reg) base, options(pure, nomem, nostack));
+        let stride = rd64(table + 0xa8);
+        let entry = base | (rd64(table + 0x88).wrapping_add(index.wrapping_mul(stride)) & mask);
+        let tag: u64;
+        asm!("ld {v}, -31720($gp)", v = out(reg) tag, options(readonly, nostack, preserves_flags));
+        wr64(entry + 32, 0);
+        wr64(entry + 24, ones);
+        wr64(entry + 16, 0);
+        wr64(entry, tag);
     }
 }

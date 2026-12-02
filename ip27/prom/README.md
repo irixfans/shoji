@@ -117,6 +117,12 @@ subsystem modules (below); the packages remain the names the notes and `modules.
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
 rebuilt whole, including paths that run never or only later.
 
+## Fast loop
+
+Rebuilding one function: [`tools/promfast`](../../tools/promfast/README.md) gives `summary` (facts to write your Rust from),
+`listing` (SGI's instructions), `decompile` (Ghidra's C, analysed once per payload and cached), `sizes` (Rust against SGI's size per function, even when the link overlaps) and `scen`
+(one scenarios file against a fresh build), each one command. Their output is for your terminal only, never the repository.
+
 ## Layout by subsystem
 
 The work packages above are the order the code was rebuilt in, not what it does. The target is the layout of
