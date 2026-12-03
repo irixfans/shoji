@@ -7,7 +7,7 @@
 - Names: platform directories are IP numbers (`ip22`, `ip27`, `ip30`, `ip32`, `ip35`) and the codenames (windy, windigo2, origint, octant, windo2, sindows) are display names; [D-0001](decisions/D-0001-shoji-repository-and-port-names.md) has the full set, including `osmode`, `arcfw` and `sherpa`. Notebooks and decision records keep the old directory names as history.
 - [running.md](running.md): how to build and boot each machine that reaches the NT desktop, with `tools/build` and `tools/bootcheck`.
 - [plan.md](plan.md): the first plan (2026-11-22), kept as history.
-- [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps.
+- [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps. [plans/origin-little-endian.md](plans/origin-little-endian.md): the plan for building the IP27 and IP35 PROMs little-endian with the ARC library, then the dual image.
 - Designs, in [designs/](designs/):
   - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware, and the two-firmware (Alpha-style) end state
   - [chain-load.md](designs/chain-load.md): the shim as the installer of the two-firmware flash, the boot block, the flash module and the erase safety rules
