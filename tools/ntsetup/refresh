@@ -117,6 +117,14 @@ def find(h, node, path):
     return node
 
 
+def value(h, node, name):
+    """A node's value, or None: hivex's binding raises RuntimeError for an absent one on some keys (a Server service with no Group)."""
+    try:
+        return h.node_get_value(node, name)
+    except RuntimeError:
+        return None
+
+
 def pending(h, name):
     """What the hive still lacks: ((key, value, type, data) to set, [other Video-group services not yet disabled])."""
     svcs = find(h, h.root(), SERVICES + r"\Services")
@@ -125,12 +133,12 @@ def pending(h, name):
     todo = []
     for key, val, typ, data in display_values(name):
         node = find(h, svcs, key)
-        v = node and h.node_get_value(node, val)
+        v = node and value(h, node, val)
         if not v or h.value_value(v) != (typ, data):
             todo.append((key, val, typ, data))
     old = []
     for n in h.node_children(svcs):
-        grp, start = h.node_get_value(n, "Group"), h.node_get_value(n, "Start")
+        grp, start = value(h, n, "Group"), value(h, n, "Start")
         if (h.node_name(n).lower() != name.lower() and grp and h.value_value(grp)[1].decode("utf-16le").rstrip("\0").lower() == "video"
                 and start and h.value_value(start)[1][:4] != struct.pack("<I", 4)):
             old.append(h.node_name(n))

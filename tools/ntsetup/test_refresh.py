@@ -253,6 +253,17 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(dump(self.hive(), "rad4")["Group"], (1, "Video\0".encode("utf-16le")))
         self.assertEqual(dump(self.hive(), "rad4\\Device0")["VgaCompatible"], (4, bytes(4)))
 
+    def test_a_service_with_no_values_does_not_stop_the_swap(self):
+        # a Server hive has service keys with no Group or Start, for which hivex's value lookup raises instead of returning nothing
+        h = hivex.Hivex(str(self.dir / "system"), write=True)
+        h.node_add_child(h.node_get_child(h.node_get_child(h.root(), "ControlSet001"), "Services"), "Bare")
+        h.commit(None)
+        del h
+        mt("mattrib", self.d, "-r", "::/WINNT/system32/config/system")
+        mt("mcopy", self.d, "-o", str(self.dir / "system"), "::/WINNT/system32/config/system")
+        self.run_refresh()
+        self.assertEqual(self.checkdisplay().returncode, 0)
+
     def test_a_second_run_leaves_the_disk_as_it_is(self):
         self.run_refresh()
         hive = get(self.d, "WINNT/system32/config/system")

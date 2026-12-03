@@ -7,8 +7,10 @@ usage: buildcache path                 the cache directory ("" when there is non
        buildcache target DIR LOCKFILE PROFILE TRIPLE   the shared cargo target to link as DIR (the target, then its lock file)
        buildcache tag DIR              mark DIR as reclaimable with a CACHEDIR.TAG
        buildcache trim                 drop entries unused for IDLE_DAYS, then the least recently used beyond CAP_BYTES
+       buildcache cargo-trim           keep the shared CARGO_HOME within CARGO_HOME_CAP, unless a build is using it
 The cache is SHOJI_CACHE ("off" disables it), else <throwaway-root>/cache/shoji when Launcher names a throwaway root.
 Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy.
+New prefix and kit entries trim the store as they are published, and handing out the cargo home trims it.
 Shared cargo targets are CACHE/cargo-targets/KEY/target, one per toolchain, lock file, profile, triple and flags; builds
 point at them and hold the key's lock, and creating a new one removes all but the MAX_TARGETS most recently used."""
 import fcntl
@@ -23,6 +25,7 @@ import time
 IDLE_DAYS = 7
 CAP_BYTES = 20 * 1024 ** 3
 TARGETS = "cargo-targets"
+CARGO_HOME_CAP = 64 * 1024 ** 2  # the lock files of every port need about 36 MB, 29 of it source extractions
 MAX_TARGETS = 64  # about 140 MB each, so a few lock-file generations of every target name
 CACHEDIR_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Reclaimable build output (https://bford.info/cachedir/).\n"
 CLONE = ["cp", "--reflink=always", "-a"]
@@ -108,6 +111,7 @@ def publish(cache, kind, key, source, move=False):
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
+    trim(cache)  # every write to the prefix and kits stores goes through here, so none can skip the bound
     return True
 
 
@@ -117,7 +121,37 @@ def cargo_home(cache):
     if not os.access(home, os.W_OK | os.X_OK):
         raise OSError(f"{home} is not writable")
     touch(cache, "cargo-home", "shared")
+    trim_cargo_home(cache)
     return home
+
+
+def trim_cargo_home(cache, cap=None):
+    """Keep the shared cargo home within cap bytes: source extractions first (cargo unpacks them again), then the
+    oldest downloads, index files and git databases. Skipped while any build holds users.lock shared."""
+    cap = CARGO_HOME_CAP if cap is None else cap
+    top = entry(cache, "cargo-home", "shared")
+    home = top / "payload"
+    if not home.is_dir():
+        return
+    with open(top / "users.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        total = size(home)
+        for extracted in (home / "registry" / "src", home / "git" / "checkouts"):
+            if total <= cap:
+                return
+            total -= size(extracted)
+            shutil.rmtree(extracted, ignore_errors=True)
+        units = [(f.lstat().st_mtime, f, f.lstat().st_size) for tree in ("cache", "index")
+                 for f in (home / "registry" / tree).glob("*/**/*") if f.is_file()]
+        units += [(d.stat().st_mtime, d, size(d)) for d in (home / "git" / "db").glob("*") if d.is_dir()]
+        for _, unit, unit_size in sorted(units, key=lambda u: u[0]):
+            if total <= cap:
+                return
+            remove(unit)
+            total -= unit_size
 
 
 def digest(*parts):
@@ -270,8 +304,11 @@ def trim(cache, cap=None, idle_days=None, now=None):
     cap = CAP_BYTES if cap is None else cap
     idle = (IDLE_DAYS if idle_days is None else idle_days) * 86400
     now = time.time() if now is None else now
-    found = []
+    found, doomed = [], []
     for path in pathlib.Path(cache).glob("*/*"):
+        if ".unpack-" in path.name and path.is_dir() and now - path.stat().st_mtime > idle:
+            doomed.append(path)  # left by a kits unpack that died; a live one never runs for days
+            continue
         if path.name.startswith(".") or ".tmp-" in path.name or ".unpack-" in path.name or not path.is_dir() \
                 or path.parent.name == TARGETS:
             continue
@@ -280,7 +317,7 @@ def trim(cache, cap=None, idle_days=None, now=None):
         except (OSError, ValueError):
             used = int(path.stat().st_mtime)
         found.append((used, path))
-    doomed, total = [], 0
+    total = 0
     for used, path in sorted(found, reverse=True):
         if now - used > idle or total > cap:
             doomed.append(path)
@@ -300,7 +337,7 @@ def trim(cache, cap=None, idle_days=None, now=None):
 
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ("", [])
-    if command not in ("path", "cargo-home", "prefix", "kits", "trim", "target", "tag"):
+    if command not in ("path", "cargo-home", "cargo-trim", "prefix", "kits", "trim", "target", "tag"):
         print(__doc__, file=sys.stderr)
         return 2
     try:
@@ -321,6 +358,8 @@ def main(argv):
             found = shared_target(cache, *args)
             if found:
                 print(*found, sep="\n")
+        elif cache and command == "cargo-trim":
+            trim_cargo_home(cache)
         elif cache and command == "trim":
             retire_seeds(cache)
             for name in trim(cache):

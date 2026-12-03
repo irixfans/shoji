@@ -709,12 +709,11 @@ def build_in_image(port, quick):
             raise Die("cargo build failed (full log: %s/build.log in the work directory)" % port)
         return elf, lld
 
-    if port == "ip27":
-        if os.path.exists(tree + "/ovf-layout.txt"):
-            os.remove(tree + "/ovf-layout.txt")
+    if os.path.exists(tree + "/ovf-layout.txt"):
+        os.remove(tree + "/ovf-layout.txt")
     elf, link_errors = build()
-    if port == "ip27" and not quick and not link_errors and b".text.ovf." in open(elf, "rb").read():
-        subprocess.run(["python3", "-I", src + "/tools/ovf_layout.py", elf, "functions.txt", "ovf-layout.txt"], cwd=tree, check=True)
+    if not quick and not link_errors and b".text.ovf." in open(elf, "rb").read():
+        subprocess.run(["python3", "-I", "/src/ip27/prom/tools/ovf_layout.py", "--port", port, elf, "functions.txt", "ovf-layout.txt"], cwd=tree, check=True)
         elf, link_errors = build()
     if not os.path.exists(elf):
         raise Die("the link produced no ELF:\n  " + "\n  ".join(link_errors[:5]))

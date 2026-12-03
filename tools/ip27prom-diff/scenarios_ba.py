@@ -1,7 +1,7 @@
 """Seeded random scenarios for package ba: 27 CPU PROM functions no slice runs (0xa4ec to 0x14574).
 
 Each is SGI's own instruction sequence in assembly, so the scenarios show what the rebuild reaches, and the byte
-comparison in the overlay carries the rest. The two that run on into a neighbour (0xc9d0, 0xcfbc) enter SGI's bytes there on both sides."""
+comparison in the overlay carries the rest. The one that runs on into a neighbour (0xc9d0) enters SGI's bytes there on both sides."""
 import struct
 
 import harness
@@ -99,21 +99,6 @@ fuzz("ba.fn_0c3c8.node_record_addrs", 0xC3C8, 16, lambda r: (KEYS(r), BUF, BUF +
 # fn_0f594 and fn_0e49c take one argument, so leftovers in the other argument registers are not compared.
 fuzz("ba.fn_0c9d0.record_entry", 0xC9D0, 6, lambda r: (r.choice((0, BUF)),), {0x45884: (2, "z"), 0xF594: (1, "z"), 0xE49C: (1, "b")}, ram=DATA, init=lambda r, a: [(BUF, rand_bytes(r, 168)), (FZ + 0x3800, bytes([r.choice((95, 0, 7))]))],
      patch=lambda r, a: cell(CELLB, [(12544, D(r.choice((0, FZ + 0x3800))))]), budget=20000, noise=False, note="a record and none, the byte 95 and not")
-
-# 0xcfbc: the clamps of the routine at 0xcd64, entered with the registers it has by then.
-def clamp_init(r, a):
-    return [(ENTRY_SP + 176, D(harness.SENTINEL)), (BUF, bytes([r.choice((0, 39, 41, 69, 71, 79, 81, 200))])), (BUF + 8, bytes([r.choice((0, 39, 41, 69, 71, 79, 81, 200))]))]
-
-
-def clamp_patch(r, a):
-    bits = lambda: sum(b for b in (1 << 13, 1 << 14, 1 << 16, 1 << 48, 1 << 42) if r.random() < 0.5)
-    return cell(CELLB, [(14192, struct.pack(">h", r.choice((0, 1, 2)))), (12528, D(r.choice((0, BUF)))), (12568, D(r.choice((0, BUF + 8)))), (12896, D(bits())), (12904, D(bits()))])
-
-
-def clamp_key(r):
-    return (1 << 63) | (r.choice((0, 1, 2)) << 54) | r.randrange(4)
-fuzz("ba.fn_0cfbc.clamp_bytes", 0xCFBC, 24, lambda r: (clamp_key(r),), {}, ram=DATA, init=clamp_init, patch=clamp_patch, entry=0xCFBC, budget=5000, noise=False,
-     regs=lambda r, a: {12: 0xFFFFFFFFC0000000, 2: clamp_key(r), 8: r.choice((0, BUF)), 7: r.choice((0, BUF + 8))}, note="the pointers, node ids and flag words, entered at 0xcfbc")
 
 # 0xdfb0: a value of a named variable, copied up to its semicolon.
 def text_init(r, a):

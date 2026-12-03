@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -162,6 +163,99 @@ class CacheTests(Base):
         removed = bc.trim(self.cache, cap=250, idle_days=7, now=1000)
         self.assertEqual(sorted(removed), ["prefix/a", "prefix/old"])
         self.assertEqual(sorted(p.name for p in (self.cache / "prefix").iterdir() if not p.name.startswith(".")), ["b", "c"])
+
+    def test_trim_drops_an_idle_unpack_staging_directory_and_keeps_a_fresh_one(self):
+        day = 86400
+        for name, mtime in (("ddk.unpack-41", 1000 - 8 * day), ("nt4.unpack-42", 1000 - 60)):
+            (self.cache / "kits" / name).mkdir(parents=True)
+            os.utime(self.cache / "kits" / name, (mtime, mtime))
+        bc.trim(self.cache, idle_days=7, now=1000)
+        self.assertEqual(sorted(p.name for p in (self.cache / "kits").iterdir()), ["nt4.unpack-42"])
+
+
+    def fill(self, kind, keys, size=100):
+        for n, key in enumerate(keys):
+            d = self.cache / kind / key
+            (d / "payload").mkdir(parents=True)
+            (d / "payload" / "f").write_bytes(b"x" * size)
+            (d / "last-use").write_text(f"{int(time.time()) - 1000 + n}\n")
+
+    def names(self, kind):
+        return sorted(p.name for p in (self.cache / kind).iterdir() if not p.name.startswith("."))
+
+    def test_publishing_a_wine_prefix_trims_the_store_without_a_build_all_run(self):
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        script(bin / "wine", "#!/bin/sh\necho wine-9\n")
+        script(bin / "wineserver", "#!/bin/sh\nexit 0\n")
+        self.fill("prefix", ["a", "b"])
+        (self.tmp / "p").mkdir()
+        (self.tmp / "p" / "system.reg").write_text("x" * 100)
+        with mock.patch.dict(os.environ, {"PATH": f"{bin}{os.pathsep}{os.environ['PATH']}", "SHOJI_CACHE": str(self.cache)}), \
+                mock.patch.object(bc, "CAP_BYTES", 250):
+            self.assertEqual(bc.main(["prefix", "publish", str(self.tmp / "p")]), 0)
+        self.assertEqual(len(self.names("prefix")), 2)
+        self.assertNotIn("a", self.names("prefix"))
+
+    def test_unpacking_a_kit_trims_the_store(self):
+        extract = self.tmp / "extract.sh"
+        script(extract, '#!/bin/sh\nmkdir -p "$W/kits/$KITS"\nhead -c 100 /dev/zero > "$W/kits/$KITS/f"\n')
+        self.fill("kits", ["a", "b"])
+        with mock.patch.object(bc, "EXTRACT", extract), mock.patch.object(bc, "CAP_BYTES", 250):
+            bc.kits(self.cache, ["ddk40x"], self.tmp / "w")
+        self.assertEqual(len(self.names("kits")), 2)
+        self.assertNotIn("a", self.names("kits"))
+
+
+class CargoHomeBoundTests(Base):
+    def home(self, crates=4, extracted=1000, crate_size=100):
+        """A cargo home with crates .crate files (the first the oldest) and one extraction of extracted bytes."""
+        home = bc.cargo_home(self.cache)
+        reg = home / "registry"
+        (reg / "cache" / "idx").mkdir(parents=True)
+        (reg / "src" / "idx" / "c-1").mkdir(parents=True)
+        (reg / "src" / "idx" / "c-1" / "lib.rs").write_bytes(b"x" * extracted)
+        for n in range(crates):
+            crate = reg / "cache" / "idx" / f"c{n}.crate"
+            crate.write_bytes(b"x" * crate_size)
+            os.utime(crate, (1000 + n, 1000 + n))
+        return home
+
+    def test_over_the_cap_the_extractions_go_before_any_download(self):
+        home = self.home()
+        bc.trim_cargo_home(self.cache, cap=500)
+        self.assertFalse((home / "registry" / "src").exists())
+        self.assertEqual(len(list((home / "registry" / "cache" / "idx").iterdir())), 4)
+
+    def test_still_over_the_cap_the_oldest_downloads_go_next(self):
+        home = self.home()
+        bc.trim_cargo_home(self.cache, cap=250)
+        left = sorted(p.name for p in (home / "registry" / "cache" / "idx").iterdir())
+        self.assertEqual(left, ["c2.crate", "c3.crate"])
+
+    def test_under_the_cap_nothing_is_removed(self):
+        home = self.home()
+        bc.trim_cargo_home(self.cache, cap=10_000)
+        self.assertTrue((home / "registry" / "src" / "idx" / "c-1" / "lib.rs").exists())
+
+    def test_a_build_using_the_home_keeps_its_extractions(self):
+        home = self.home()
+        with open(home.parent / "users.lock", "w") as build:
+            fcntl.flock(build, fcntl.LOCK_SH)
+            bc.trim_cargo_home(self.cache, cap=250)
+        self.assertTrue((home / "registry" / "src").exists())
+        self.assertEqual(len(list((home / "registry" / "cache" / "idx").iterdir())), 4)
+
+    def test_handing_out_the_home_and_the_trim_command_both_enforce_the_cap(self):
+        home = self.home()
+        with mock.patch.object(bc, "CARGO_HOME_CAP", 500):
+            bc.cargo_home(self.cache)
+            self.assertFalse((home / "registry" / "src").exists())
+            (home / "registry" / "src").mkdir()
+            (home / "registry" / "src" / "big").write_bytes(b"x" * 1000)
+            with mock.patch.dict(os.environ, {"SHOJI_CACHE": str(self.cache)}):
+                self.assertEqual(bc.main(["cargo-trim"]), 0)
+            self.assertFalse((home / "registry" / "src").exists())
 
 
 class SharedTargetTests(Base):
