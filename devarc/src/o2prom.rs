@@ -3,6 +3,7 @@
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
 
+use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Env, Store};
 use arcfw::fw::{self, Global};
@@ -116,6 +117,9 @@ impl Platform for O2Prom {
     fn disk(&mut self, i: usize) -> &mut dyn Disk {
         self.disks[i].as_mut().expect("a probed disk")
     }
+    fn ram_map(&mut self) -> RamMap {
+        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+    }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
@@ -219,7 +223,7 @@ pub extern "C" fn layer_entry(services: *const Services) -> u32 {
 fn boot(s: &'static Services) -> u32 {
     let plat = PLAT.m();
     plat.last = count();
-    fw::set_hooks(PLAT.m(), STORE.m());
+    fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
 
     let mut found: [Found; MAX_DISKS] = [(0, 0, 0, [0; 28], 0, 0); MAX_DISKS];
     let n = ((s.disk_count)() as usize).min(MAX_DISKS);
@@ -239,7 +243,7 @@ fn boot(s: &'static Services) -> u32 {
     (s.display)(&mut disp);
 
     let st = fw::stage();
-    let ram_pages = RAM_BYTES >> 12;
+    let ram_pages = fw::plat().ram_map().ram_pages;
     st.layout = Layout {
         ram_pages,
         fixed: [
@@ -259,7 +263,7 @@ fn boot(s: &'static Services) -> u32 {
     STORE.m().load(&mut st.env);
     fw::install(1, s.general_vector, s.utlb_vector);
 
-    let derived = st.derive_boot(PLAT.m(), STORE.m());
+    let derived = st.derive_boot(fw::plat(), STORE.m());
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     st.runtime_defaults(ci, co);
 

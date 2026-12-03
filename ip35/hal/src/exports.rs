@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{bootvars, clock, console, dma, entry, irix, irq, reset, rtc};
+use crate::{bootvars, clock, console, dma, entry, irix, irq, reset, rtc, smp};
 use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -717,41 +717,70 @@ pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
 pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state: *mut c_void) -> u8 {
     // the firmware parks a processor on its restart block (devarc's `secondary`); this takes the
     // first block that is ready and not started, as the shipped multiprocessor HALs do
-    const READY: u32 = 0x40;
-    const START: u32 = 0x100;
-    const SPB_RESTART_BLOCK: usize = 0x8000_1000 + 12;
     const CONTEXT_A0: usize = 160;
     const CONTEXT_FIR: usize = 284;
     const LOADER_PRCB: usize = 28;
     let s = st();
-    let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
-    let mut number = 0u8;
-    while !rb.is_null() {
-        let status = core::ptr::read_volatile(rb.add(7));
-        if status & READY != 0 && status & START == 0 {
-            // The firmware does not say which processor parked on which block: each takes the lowest
-            // fitted position the earlier ones do not hold (the Origin 300 fits interface 0 slot A
-            // and interface 1 slot A). The processor's own CPU number register settles it later.
-            if number as usize >= MAX_CPUS {
-                return FALSE;
-            }
-            if let Some(_pos) = irq::assign_position(&mut Mmio, s.platform.nasid, &mut s.at, number as usize) {
-                trace!("HAL: processor {} at {:#x}\n", number, _pos.0);
-            }
-            let ctx = state as *const u8;
-            core::ptr::write_volatile(rb.add(10), *(ctx.add(CONTEXT_A0) as *const u32));
-            core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));
-            let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
-            *prcb.add(16) = number;
-            *(prcb.add(24) as *mut u32) = rb as u32;
-            core::ptr::write_volatile(rb.add(7), status | START);
-            trace!("HAL: starting processor {} at {:#x}\n", number, *(ctx.add(CONTEXT_FIR) as *const u32));
-            return TRUE;
-        }
-        rb = core::ptr::read_volatile(rb.add(3)) as *mut u32;
-        number += 1;
+    let first = || word(arcfw::restart::SPB_KSEG0 as *mut u32, SPB_FIRST_BLOCK) as *mut u32;
+    // a processor the stage chained a block for may still be coming up; NT would otherwise run without it
+    let pause = || clock::stall(&mut Mmio, pcr().StallScaleFactor, 1000);
+    let waited_from = trace_rt();
+    let Some(number) = smp::take(|| block_status(), pause) else {
+        trace!("HAL: no processor to start, {} RT ticks waited\n", trace_rt().wrapping_sub(waited_from));
+        return FALSE;
+    };
+    let mut rb = first();
+    for _ in 0..number {
+        rb = word(rb, NEXT) as *mut u32;
     }
-    FALSE
+    let status = word(rb, BOOT_STATUS);
+    // The firmware does not say which processor parked on which block: each takes the lowest
+    // fitted position the earlier ones do not hold (the Origin 300 fits interface 0 slot A
+    // and interface 1 slot A). The processor's own CPU number register settles it later.
+    if let Some(_pos) = irq::assign_position(&mut Mmio, s.platform.nasid, &mut s.at, number) {
+        trace!("HAL: processor {} at {:#x}\n", number, _pos.0);
+    }
+    let ctx = state as *const u8;
+    set_word(rb, 10, *(ctx.add(CONTEXT_A0) as *const u32));
+    set_word(rb, 11, *(ctx.add(CONTEXT_FIR) as *const u32));
+    let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
+    *prcb.add(16) = number as u8;
+    *(prcb.add(24) as *mut u32) = rb as u32;
+    set_word(rb, BOOT_STATUS, status | smp::START);
+    trace!("HAL: starting processor {} at {:#x}, {} RT ticks waited\n", number, *(ctx.add(CONTEXT_FIR) as *const u32), trace_rt().wrapping_sub(waited_from));
+    TRUE
+}
+
+/// Word indexes of the SPB's first-block pointer, and of a restart block's next pointer and BootStatus.
+const SPB_FIRST_BLOCK: usize = 3;
+const NEXT: usize = 3;
+const BOOT_STATUS: usize = 7;
+
+/// Each chained restart block's BootStatus in chain order, and how many blocks there are.
+unsafe fn block_status() -> ([u32; MAX_CPUS], usize) {
+    let mut status = [0u32; MAX_CPUS];
+    let mut n = 0;
+    let mut rb = word(arcfw::restart::SPB_KSEG0 as *mut u32, SPB_FIRST_BLOCK) as *mut u32;
+    while !rb.is_null() && n < MAX_CPUS {
+        status[n] = word(rb, BOOT_STATUS);
+        rb = word(rb, NEXT) as *mut u32;
+        n += 1;
+    }
+    (status, n)
+}
+
+/// A word of a restart block (or the SPB), which the parked processors write.
+unsafe fn word(block: *mut u32, i: usize) -> u32 {
+    core::ptr::read_volatile(block.add(i))
+}
+
+unsafe fn set_word(block: *mut u32, i: usize, v: u32) {
+    core::ptr::write_volatile(block.add(i), v)
+}
+
+/// The Hub real-time count for the trace lines; 0 without the feature.
+unsafe fn trace_rt() -> u64 {
+    if cfg!(feature = "trace") { clock::rt_count(&mut Mmio) } else { 0 }
 }
 
 /// The Hub real-time counter, shared by the node's CPUs, at 1.25 MHz.
@@ -928,6 +957,7 @@ unsafe fn rewrite_and_reset(s: &State, entry: u32) -> Option<&'static str> {
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
+    trace!("HAL: return to firmware {} on processor {}, restart blocks {:x?}\n", routine, pcr().Number, block_status());
     match routine {
         RESTART | REBOOT | INTERACTIVE => {
             if routine != INTERACTIVE {
@@ -947,6 +977,7 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
+    trace!("HAL: display on processor {}\n", pcr().Number);
     if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
         console::put_str(&mut Mmio, u, cstr(s));
     }

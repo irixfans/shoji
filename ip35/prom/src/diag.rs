@@ -1,10 +1,11 @@
 //! The diagnostics subsystem (see subsystems.tsv): the test pattern and diagnostic code helpers and the memory test reports.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_diag1.py, scenarios_ip35_diag_r5.py, scenarios_ip35_diag_r9.py and scenarios_ip35_unknown2_r10.py.
+//! Scenarios are in tools/promdiff/scenarios_ip35_diag1.py, scenarios_ip35_diag_r5.py, scenarios_ip35_diag_r9.py, scenarios_ip35_unknown2_r10.py, scenarios_ip35_diag_h5.py and scenarios_ip35_diag_h6.py.
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd32, rd64, rd8, wr32, wr64, wr8};
+use crate::hw::{rd32, rd64, rd8, wr32, wr64, wr8, SgiPtr as _, SgiPtrMut as _};
+use crate::{c16, c32, c64};
 
 #[inline(always)]
 unsafe fn lw(a: u64) -> u64 {
@@ -26,6 +27,18 @@ macro_rules! g {
 }
 
 unsafe extern "C" {
+    #[cfg(free_link)]
+    fn fn_2b9fc();
+    #[cfg(free_link)]
+    fn fn_4247c();
+    #[cfg(free_link)]
+    fn fn_4ca98();
+    #[cfg(free_link)]
+    fn fn_46fa0();
+    #[cfg(free_link)]
+    fn fn_2b0d4();
+    #[cfg(free_link)]
+    fn fn_0c540();
     fn fn_0f640(brick: u64, bus: u64) -> i64;
     fn fn_0fb58(args: u64, count: u64, mode: *mut u32, slot: *mut i16, bank: *mut u32, cpu: *mut u32) -> u64;
     fn fn_2c7c0(node: u64) -> u64;
@@ -42,6 +55,7 @@ unsafe extern "C" {
     fn fn_439b8(node: u64, rec: u64) -> u64;
     fn fn_55b34(node: u64, out: u64);
     fn fn_680cc(fmt: u64, ...) -> u64;
+    fn fn_6280c(group: u64, detail: u64) -> u64;
     fn fn_3a4c0(dev: u64, addr: u64);
     fn fn_32264(flag: u64, addr: u64, one: u64) -> i64;
     fn fn_5f798(mode: u64) -> u64;
@@ -100,13 +114,13 @@ pub unsafe extern "C" fn report_node_store_error(addr: u64, value: u64) -> i64 {
         // Kept in memory across the call, as SGI's does: four more saved registers would not fit its size.
         let mut keep = MaybeUninit::<[u64; 2]>::uninit();
         let p = keep.as_mut_ptr() as *mut u64;
-        p.write_volatile(addr);
-        p.add(1).write_volatile(value);
+        p.sgi_write(addr);
+        p.add(1).sgi_write(value);
         let node = (addr >> 33) & 0x7F;
         if fn_439b8(node, 0) == 0 {
             return 0;
         }
-        fn_680cc(POOL + 19368, p.add(1).read_volatile(), p.read_volatile());
+        fn_680cc(POOL + 19368, p.add(1).sgi_read(), p.sgi_read());
         fn_313dc(node, 0);
         fn_55b34(node, 0);
         -1
@@ -139,10 +153,10 @@ pub unsafe extern "C" fn check_link_error_detection(mode: u64) -> u64 {
             fn_680cc(POOL + 22952);
             return 0;
         }
-        let mut word = rd64(0x9200_0000_0168_0120);
+        let mut word = c64!(rd64(0x9200_0000_0168_0120));
         let wp = &mut word as *mut u64 as u64;
         fn_5875c(0, 0, 0x60_0000, wp);
-        let chip = (word >> 12) & 0xFFFF;
+        let chip = (c64!(word) >> 12) & 0xFFFF;
         // The test the failed access belongs to, and its status.
         let failed: Option<(u64, i64)> = 'probe: {
             macro_rules! step {
@@ -158,19 +172,19 @@ pub unsafe extern "C" fn check_link_error_detection(mode: u64) -> u64 {
                     fn_680cc(POOL + 22984);
                 }
                 step!(HUB, fn_5875c(0, 0, 0x68_0018, wp));
-                step!(HUB, fn_58714(0, 0, 0x68_0018, word ^ 1));
+                step!(HUB, fn_58714(0, 0, 0x68_0018, c64!(word) ^ 1));
                 step!(HUB, fn_5875c(0, 0, 0x68_0018, wp));
             } else if chip == 0x3017 {
                 if mode == 3 {
                     fn_680cc(POOL + 23088);
                 }
                 step!(ROUTER, fn_5875c(0, 0, 0, wp));
-                let ports = (word >> 52) & 0xF;
+                let ports = (c64!(word) >> 52) & 0xF;
                 step!(ROUTER, fn_5875c(0, 0, 0x30, wp));
-                step!(ROUTER, fn_58714(0, 0, 0x30, word ^ (1u64 << (ports.wrapping_sub(1) & 63))));
+                step!(ROUTER, fn_58714(0, 0, 0x30, c64!(word) ^ (1u64 << (ports.wrapping_sub(1) & 63))));
                 step!(ROUTER, fn_5875c(0, 0, 0x30, wp));
             } else {
-                fn_680cc(POOL + 23264, word);
+                fn_680cc(POOL + 23264, c64!(word));
                 let text = fn_69728(0xFF);
                 fn_6967c(ROUTER, 0xFF, text);
                 return 0xFF;
@@ -222,6 +236,109 @@ pub unsafe extern "C" fn run_link_error_test_unless_ip34() -> u64 {
             POOL + 4432
         };
         fn_680cc(POOL + 4384, platform)
+    }
+}
+
+/// 0x34b70: The hub send data error test (`mode` 2 skips it, 3 prints what it finds). With the link up (0x34b50) it reads the far
+/// chip's identity (route 0, register 0x600000, bits 27:12: 0x3012 hub, 0x3017 router, else code 255) and flips bit 0 of the local
+/// node register at 0x9200000001680018 while that chip is made to send bad data: the hub gets 0x604000 written with all ones, the
+/// router the register 0x88 selected by its port count and then register 0x30 written back. The local error counts
+/// (0x9200000001680120, one byte each) are then read: none gives code 152 for a hub and 205 for a router, else 0. A failed access
+/// gives the code for its status, reported unless it is one of the router's first two.
+#[unsafe(export_name = "rb_fn_34b70")]
+#[unsafe(link_section = ".text.fn_34b70")]
+#[inline(never)]
+pub unsafe extern "C" fn check_send_data_error_detection(mode: u64) -> u64 {
+    unsafe {
+        const NAME: u64 = POOL + 23008;
+        const CTRL: u64 = 0x9200_0000_0168_0018;
+        const COUNTS: u64 = 0x9200_0000_0168_0120;
+        if mode == 2 {
+            return 0;
+        }
+        if fn_34b50() == 0 {
+            fn_680cc(POOL + 22952);
+            return 0;
+        }
+        let _ = rd64(COUNTS);
+        let saved = rd64(CTRL);
+        let mut word = c64!(0u64);
+        let wp = &mut word as *mut u64 as u64;
+        fn_5875c(0, 0, 0x60_0000, wp);
+        let chip = (c64!(word) >> 12) & 0xFFFF;
+        let mut val = c64!(0u64);
+        let vp = &mut val as *mut u64 as u64;
+        macro_rules! rd_val {
+            () => {
+                (&val as *const u64).sgi_read()
+            };
+        }
+        macro_rules! report {
+            ($code:expr) => {{
+                let code: u64 = $code;
+                let text = fn_69728(code);
+                fn_6967c(NAME, code, text);
+                code
+            }};
+        }
+        macro_rules! step {
+            ($r:expr) => {{
+                let r = $r;
+                if r != 0 {
+                    return report!(fn_34abc(r));
+                }
+            }};
+        }
+        // The two error counts: what the test found, with `$none` the code for neither being set.
+        macro_rules! verdict {
+            ($text:expr, $none:expr) => {{
+                let v = rd_val!();
+                let (sn, cb) = (v & 0xFF, (v >> 8) & 0xFF);
+                if mode == 3 {
+                    fn_680cc($text, cb, sn);
+                }
+                if sn | cb == 0 {
+                    report!(make_diag_code(0, $none))
+                } else {
+                    let code = make_diag_code(0, 0);
+                    fn_64258(POOL + 23056, mode);
+                    code
+                }
+            }};
+        }
+        if chip == 0x3012 {
+            if mode == 3 {
+                fn_680cc(POOL + 22984);
+            }
+            step!(fn_5875c(0, 0, 0x68_0120, vp));
+            wr64(CTRL, saved ^ 1);
+            step!(fn_58714(0, 0, 0x60_4000, !0));
+            step!(fn_5875c(0, 0, 0x68_0120, vp));
+            verdict!(POOL + 23032, 152)
+        } else if chip == 0x3017 {
+            if mode == 3 {
+                fn_680cc(POOL + 23088);
+            }
+            let r = fn_5875c(0, 0, 0, vp);
+            if r != 0 {
+                return fn_34abc(r);
+            }
+            let ports = (rd_val!() >> 52) & 0xF;
+            let next = ports + 1;
+            let sel = ((next & 1) << 11) | ((next & 0xE) << 15);
+            let r = fn_58714(0, 0, sel | 0x88, 0);
+            if r != 0 {
+                return fn_34abc(r);
+            }
+            wr64(CTRL, saved ^ 1);
+            fn_5875c(0, 0, 0x30, vp);
+            step!(fn_58714(0, 0, 0x30, rd_val!()));
+            step!(fn_5875c(0, 0, sel | 8, vp));
+            verdict!(POOL + 23120, 205)
+        } else {
+            fn_680cc(POOL + 23152, c64!(word));
+            report!(0xFF)
+        }
     }
 }
 
@@ -421,6 +538,94 @@ pub unsafe extern "C" fn count_node_error_flags(node: u64, rec: u64) -> u64 {
     }
 }
 
+/// 0x25088: Checks a link's error counts (bits 15:8 of a router port register) for growth, with the records of `tbl` (1024 bytes
+/// each). Returns 0 for mode 2. Reads the far chip's register 0 for its port count (bits 55:52), then the register of port count + 1
+/// (bit 0 in bit 11, bits 3:1 in bits 17:15, plus 8) of `far` and, from `near` (the local register when 0 and the byte at +32 of
+/// `rec_a` is 1), the near side's count; 64 reads of 0x100 of `far` later it reads the far count again. Growth of 6 or more on the far
+/// side sets bit `ports` of the byte at +192 of `rec_b`; on the near side the same, and either marks `rec_a` (bit 25 of the word at +36
+/// when its byte at +32 is 1, else bit `port` of the byte at +192) and returns a diagnostic code (206; 150 for the near side with that
+/// byte 1). A failed register read gives the code for its status, after its report.
+#[unsafe(export_name = "rb_fn_25088")]
+#[unsafe(link_section = ".text.fn_25088")]
+#[inline(never)]
+pub unsafe extern "C" fn router_link_error_growth_diag(mode: u64, tbl: u64, rec_a: u64, port: u64, rec_b: u64, near: u64, far: u64) -> u64 {
+    unsafe {
+        let name = g!(-31608) + 23608;
+        let mut res = c64!(0u64);
+        let rp = &mut res as *mut u64 as u64;
+        let a = tbl + (rec_a << 10);
+        macro_rules! read {
+            ($l:lifetime, $target:expr, $reg:expr) => {{
+                let r = fn_5875c($target, 0, $reg, rp);
+                if r != 0 {
+                    break $l fn_34abc(r);
+                }
+            }};
+        }
+        // The register of port `p` (its bit 0 in bit 11 and bits 3:1 in bits 17:15).
+        macro_rules! port_reg {
+            ($p:expr) => {{
+                let p = $p;
+                ((p & 1) << 11) | ((p & 0xE) << 15) | 8
+            }};
+        }
+        macro_rules! near_count {
+            ($l:lifetime) => {{
+                if rd8(a + 32) == 1 {
+                    if near == 0 {
+                        res = c64!(rd64(g!(-32496)));
+                    } else {
+                        read!($l, near, 0x68_0100);
+                    }
+                } else {
+                    read!($l, near, port_reg!(port + 1));
+                }
+                (c64!(res) >> 8) & 0xFF
+            }};
+        }
+        macro_rules! mark {
+            ($ports:expr, $equal:expr) => {{
+                let b = tbl + (rec_b << 10);
+                wr8(b + 192, rd8(b + 192) | (1u32 << ($ports & 31)) as u8);
+                if rd8(a + 32) == 1 {
+                    wr32(a + 36, rd32(a + 36) | 0x200_0000);
+                    make_diag_code(0, $equal)
+                } else {
+                    wr8(a + 192, rd8(a + 192) | (1u32 << (port & 31)) as u8);
+                    make_diag_code(0, 206)
+                }
+            }};
+        }
+        if mode == 2 {
+            return 0;
+        }
+        let code = 'out: {
+            read!('out, far, 0);
+            let ports = (c64!(res) >> 52) & 0xF;
+            read!('out, far, port_reg!(ports + 1));
+            let far0 = (c64!(res) >> 8) & 0xFF;
+            let near0 = near_count!('out);
+            for _ in 0..64 {
+                read!('out, far, 0x100);
+            }
+            read!('out, far, port_reg!(ports + 1));
+            let far1 = (c64!(res) >> 8) & 0xFF;
+            if far1 >= far0 + 6 {
+                break 'out mark!(ports, 206);
+            }
+            let near1 = near_count!('out);
+            if near1 >= near0 + 6 {
+                break 'out mark!(ports, 150);
+            }
+            fn_64258(name, mode);
+            return 0;
+        };
+        let text = fn_69728(code);
+        fn_6967c(name, code, text);
+        code
+    }
+}
+
 /// 0x25c90: Checks a link for new CB errors with the records of `tbl` (1024 bytes each) and prints a report. Returns 0 for
 /// mode 2; reads the error count (bits 15:8 of register 0x680100) of `far` first, then of `near` (0 is this node's own
 /// register, read directly); reads 0x608000 and 0x608008 of `far` 32 times between them and again reads its count. A count
@@ -433,7 +638,7 @@ pub unsafe extern "C" fn count_node_error_flags(node: u64, rec: u64) -> u64 {
 pub unsafe extern "C" fn link_cb_error_diag(mode: u64, tbl: u64, rec_a: u64, port: u64, rec_b: u64, near: u64, far: u64) -> u64 {
     unsafe {
         const NAME: u64 = POOL + 23384;
-        let mut res = 0u64;
+        let mut res = c64!(0u64);
         let rp = &mut res as *mut u64 as u64;
         let a = tbl + (rec_a << 10);
         macro_rules! read {
@@ -449,7 +654,7 @@ pub unsafe extern "C" fn link_cb_error_diag(mode: u64, tbl: u64, rec_a: u64, por
             ($l:lifetime) => {{
                 if rd8(a + 32) == 1 {
                     if near == 0 {
-                        res = rd64(0x9200_0000_0168_0100);
+                        res = c64!(rd64(0x9200_0000_0168_0100));
                     } else {
                         read!($l, near, 0x68_0100);
                     }
@@ -457,7 +662,7 @@ pub unsafe extern "C" fn link_cb_error_diag(mode: u64, tbl: u64, rec_a: u64, por
                     let p = port + 1;
                     read!($l, near, ((p & 1) << 11) | ((p & 0xE) << 15) | 8);
                 }
-                (res >> 8) & 0xFF
+                (c64!(res) >> 8) & 0xFF
             }};
         }
         macro_rules! mark_a {
@@ -483,14 +688,14 @@ pub unsafe extern "C" fn link_cb_error_diag(mode: u64, tbl: u64, rec_a: u64, por
         // One report for every way out: the code, and whether `rec_b` is marked after it.
         let (code, after) = 'out: {
             read!('out, far, 0x68_0100);
-            let far0 = (res >> 8) & 0xFF;
+            let far0 = (c64!(res) >> 8) & 0xFF;
             let near0 = near_count!('out);
             for _ in 0..32 {
                 read!('out, far, 0x60_8000);
                 read!('out, far, 0x60_8008);
             }
             read!('out, far, 0x68_0100);
-            let c = (res >> 8) & 0xFF;
+            let c = (c64!(res) >> 8) & 0xFF;
             if c >= far0 + 6 {
                 fn_680cc(POOL + 23408, c - far0);
                 fn_680cc(POOL + 23480, far0);
@@ -529,13 +734,13 @@ pub unsafe extern "C" fn xbow_diagnostic_command(args: u64, count: u64) {
     unsafe {
         // SGI keeps `count` in a stack slot across the call; a volatile local does the same and saves a register.
         let keep = count;
-        let mut mode = 0u32;
-        let mut slot = fn_6b5d0() as i16;
+        let mut mode = c32!(0u32);
+        let mut slot = (c16!(fn_6b5d0() as i16 as u16) as i16);
         let parsed = fn_0fb58(args, core::ptr::read_volatile(&keep), &mut mode, &mut slot, core::ptr::null_mut(), core::ptr::null_mut());
         // Read before the test, as SGI's code does, so the load fills the branch's delay slot.
-        let flags = core::ptr::read_volatile(&mode) | 0x40;
+        let flags = crate::hw::sgi_read(&mode) | 0x40;
         if parsed != 0 {
-            fn_4be6c(flags as i32 as u64, ((slot as i64 as u64) << 33).wrapping_add(NODE_BASE));
+            fn_4be6c(flags as i32 as u64, (((c16!(slot as u16) as i16) as i64 as u64) << 33).wrapping_add(NODE_BASE));
         }
     }
 }
@@ -552,42 +757,42 @@ pub unsafe extern "C" fn run_device_diagnostic(args: u64, packed: u64) {
             fn_680cc(POOL + 13472);
             return;
         }
-        let mut mode = 0u32;
-        let mut slot = fn_6b5d0() as i16;
+        let mut mode = c32!(0u32);
+        let mut slot = (c16!(fn_6b5d0() as i16 as u16) as i16);
         let id = 0x9000_0000_1400_0000u64;
-        let mut bank = 3u32;
-        if rd64(id) & 0xF000 != 0x8000 && rd64(id) & 0xF000 != 0x4000 && fn_68ba0(fn_6b5d0()) == 0 && fn_2c7c0(slot as i64 as u64) != 0 {
-            bank = 5;
+        let mut bank = c32!(3u32);
+        if rd64(id) & 0xF000 != 0x8000 && rd64(id) & 0xF000 != 0x4000 && fn_68ba0(fn_6b5d0()) == 0 && fn_2c7c0((c16!(slot as u16) as i16) as i64 as u64) != 0 {
+            bank = c32!(5);
         }
-        let mut cpu = if fn_68ba0(fn_6b5d0()) == 0 { 4u32 } else { 1 };
+        let mut cpu = c32!(if fn_68ba0(fn_6b5d0()) == 0 { 4u32 } else { 1 });
         if fn_0fb58(args, packed & 0xF, &mut mode, &mut slot, &mut bank, &mut cpu) == 0 {
             return;
         }
-        if kind != 7 && kind != 8 && mode == 4 {
-            mode = 3;
+        if kind != 7 && kind != 8 && c32!(mode) == 4 {
+            mode = c32!(3);
         }
-        mode |= 0x40;
+        mode = c32!(c32!(mode) | 0x40);
         if !(4..=9).contains(&kind) {
             return;
         }
-        let low = ((fn_0f640(114, bank as i32 as u64) as u64) << 32) >> 8;
-        let address = ((slot as i64 as u64) << 33).wrapping_add(low).wrapping_add(NODE_BASE);
-        let target: u64 = match kind {
-            4 => 0x2B9FC,
-            5 => 0x4247C,
-            6 => 0x4CA98,
-            7 => 0x46FA0,
-            8 => 0x2B0D4,
-            _ => 0xC540,
+        let low = ((fn_0f640(114, c32!(bank) as i32 as u64) as u64) << 32) >> 8;
+        let address = (((c16!(slot as u16) as i16) as i64 as u64) << 33).wrapping_add(low).wrapping_add(NODE_BASE);
+        let target = match kind {
+            4 => crate::code_at!(0x2B9FC, fn_2b9fc),
+            5 => crate::code_at!(0x4247C, fn_4247c),
+            6 => crate::code_at!(0x4CA98, fn_4ca98),
+            7 => crate::code_at!(0x46FA0, fn_46fa0),
+            8 => crate::code_at!(0x2B0D4, fn_2b0d4),
+            _ => crate::code_at!(0xC540, fn_0c540),
         };
         // The callees' third and fourth arguments are whatever SGI's code left in those registers.
         let (x2, x3) = match kind {
             5 | 6 => (NODE_BASE, low),
-            9 => (cpu as i32 as u64, 0),
-            _ => (cpu as i32 as u64, NODE_BASE),
+            9 => (c32!(cpu) as i32 as u64, 0),
+            _ => (c32!(cpu) as i32 as u64, NODE_BASE),
         };
-        let call: unsafe extern "C" fn(u64, u64, u64, u64) = core::mem::transmute(0xC000_0000_1FC0_0000u64 + target);
-        call(mode as i32 as u64, address, x2, x3);
+        let call: unsafe extern "C" fn(u64, u64, u64, u64) = core::mem::transmute(target);
+        call(c32!(mode) as i32 as u64, address, x2, x3);
     }
 }
 
@@ -631,7 +836,7 @@ pub unsafe extern "C" fn test_directory_and_memory_bits(wide: u64, addr: u64, ve
             fn_31264(cause, text.as_mut_ptr() as u64);
             fn_680cc(POOL + 19608, cause, text.as_mut_ptr() as u64);
             fn_6967c(POOL_LOW + 26728, 44, POOL + 19632);
-            fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+            fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
             return -1;
         }
         let x = addr >> 3;
@@ -658,16 +863,16 @@ pub unsafe extern "C" fn test_directory_and_memory_bits(wide: u64, addr: u64, ve
         if verbose != 0 {
             fn_680cc(POOL + 19800);
         }
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
             let mut rec = MaybeUninit::<[u64; 14]>::uninit();
             let rp = rec.as_mut_ptr().cast::<u64>();
             wr64(0x9200_0000_0100_0020, 0x1111_1111);
-            rp.add(1).write_volatile(0);
-            rp.write_volatile(addr);
+            rp.add(1).sgi_write(0);
+            rp.sgi_write(addr);
             fn_55b34(node, rp.add(5) as u64);
             fn_30f0c(rp as u64, 1, 1);
-            fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+            fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
             return -1;
         }
         wr64(addr, 0xDAED_BAEF_DAED_BAEF);
@@ -691,7 +896,7 @@ pub unsafe extern "C" fn test_directory_and_memory_bits(wide: u64, addr: u64, ve
             result = -1;
         }
         fn_55b34(node, 0);
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -801,4 +1006,43 @@ pub unsafe extern "C" fn report_test_failure(name: u64, code: u64, text: u64) {
         fn_680cc(POOL + 32264, name, text);
         fn_680cc(POOL + 32280, short_name.as_mut_ptr() as u64, core::ptr::read_volatile(&keep), short_text.as_mut_ptr() as u64);
     }
+}
+
+/// 0x34abc: The diagnostic code for a status (its low 32 bits) from 0 to -9, built through 0x6280c with no group: 0 for 0, 202 for -1, 201 for -2
+/// and -3, 150 for -4 and -5, 203 for -6, 200 for -7 and -9, 204 for -8, and 151 for any other status.
+/// Overflow code: 32 bytes over SGI's, which jumps into the cases at 0x34b18 where Rust has no form for a jump table; the cases
+/// and their end (0x34b04) stay in place.
+#[unsafe(export_name = "rb_fn_34abc")]
+#[unsafe(link_section = ".text.ovf.fn_34abc")]
+#[inline(never)]
+pub unsafe extern "C" fn diag_code_for_status(status: i32) -> u64 {
+    // The codes for the statuses -9 to -2, one byte each from the low end (a table in memory has no place in the image).
+    const CODES: u64 = 0xC9_C9_96_96_CB_C8_CC_C8;
+    let index = status.wrapping_add(9) as u32 as u64;
+    let code = if index < 8 {
+        (CODES >> (index * 8)) & 0xFF
+    } else if index == 8 {
+        202
+    } else if index == 9 {
+        0
+    } else {
+        151
+    };
+    unsafe { fn_6280c(0, code) }
+}
+
+/// 0x34b04: The end of SGI's 0x34abc, which the seven status cases from 0x34b18 branch into with the code in `$a1` and 0x34abc's
+/// frame (the return address at 0): reports the code through 0x6280c and returns from that frame. Not a routine to call.
+#[unsafe(export_name = "rb_fn_34b04")]
+#[unsafe(link_section = ".text.fn_34b04")]
+#[unsafe(naked)]
+pub unsafe extern "C" fn diag_code_rejoin() {
+    naked_asm!(
+        ".set noreorder",
+        "jal fn_6280c",
+        "move $a0, $zero",
+        "ld $ra, 0($sp)",
+        "jr $ra",
+        "daddiu $sp, $sp, 16",
+    )
 }

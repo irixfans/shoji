@@ -115,7 +115,7 @@ def main(argv):
     sizes = overlay.function_sizes(argv[2])
     folder = os.path.dirname(argv[2])
     ovf, holes = {}, [TAIL] if TAIL else []
-    for name, addr, data in overlay.sections(elf):
+    for name, addr, data in overlay.sections(elf, any_order=True):
         if ".fn_" not in name:
             continue
         fn = "fn_" + name.rsplit("fn_", 1)[1]

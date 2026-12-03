@@ -6,6 +6,7 @@ use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
 use mmio::Io;
+use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{ByteMem, Ip27Nvram, Store};
 use arcfw::fw::{self, Global};
@@ -471,6 +472,8 @@ unsafe fn number_partner() -> bool {
 
 #[cfg(feature = "origin2000")]
 static NODE1: Global<bool> = Global::new(false);
+#[cfg(feature = "origin2000")]
+static NODE1_BYTES: Global<u32> = Global::new(0);
 
 /// The widget the Bridge's packets name to reach the Hub: any on a direct-attached Origin 200. On an
 /// Origin 2000 it is the Hub's Crossbow port (9 on QEMU's one-node deskside), which the HAL finds
@@ -599,6 +602,12 @@ impl Platform for Ip27 {
         }
         #[cfg(not(feature = "ramdisk"))]
         self.disks[i].as_mut().expect("a probed disk")
+    }
+    fn ram_map(&mut self) -> RamMap {
+        #[cfg(feature = "origin2000")]
+        return RamMap { ram_pages: self.ram_bytes >> 12, extra_first: (NODE1_BASE >> 12) as u32, extra_pages: *NODE1_BYTES.m() >> 12 };
+        #[cfg(not(feature = "origin2000"))]
+        RamMap { ram_pages: self.ram_bytes >> 12, extra_first: 0, extra_pages: 0 }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(self.ram_bytes))
@@ -777,7 +786,7 @@ fn boot() -> ! {
         write_volatile(reg(3) as *mut u8, 0x03);
     }
     plat.last = count();
-    fw::set_hooks(PLAT.m(), NVSTORE.m());
+    fw::set_hooks(DevServices::for_platform(PLAT.m()), NVSTORE.m());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
     #[cfg(feature = "chain")]
@@ -801,12 +810,10 @@ fn boot() -> ! {
     }
     arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
     #[cfg(feature = "origin2000")]
-    let mut node1_bytes = 0;
-    #[cfg(feature = "origin2000")]
     if *NODE1.m() {
         pr("Hub on the other node numbered 1\n");
-        node1_bytes = size_node1();
-        arcfw::p!("node 1 RAM {} MiB at {:#x}\n", node1_bytes >> 20, NODE1_BASE);
+        *NODE1_BYTES.m() = size_node1();
+        arcfw::p!("node 1 RAM {} MiB at {:#x}\n", *NODE1_BYTES.m() >> 20, NODE1_BASE);
     }
 
     let slots = probe_slots(VA_BRIDGE);
@@ -911,9 +918,9 @@ fn boot() -> ! {
     plat.ndisks = nfound;
 
     let st = fw::stage();
-    let ram_pages = plat.ram_bytes >> 12;
+    let ram = fw::plat().ram_map();
     st.layout = Layout {
-        ram_pages,
+        ram_pages: ram.ram_pages,
         fixed: [
             (0, 1, EXCEPTION_BLOCK),
             (1, 2, SYSTEM_PARAMETER_BLOCK),
@@ -928,10 +935,7 @@ fn boot() -> ! {
             (0, 0, 0),
         ],
         nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
-        #[cfg(feature = "origin2000")]
-        extra: ((NODE1_BASE >> 12) as u32, node1_bytes >> 12),
-        #[cfg(not(feature = "origin2000"))]
-        extra: (0, 0),
+        extra: (ram.extra_first, ram.extra_pages),
     };
     #[cfg(feature = "ramdisk")]
     if nfound != 0 {
@@ -943,9 +947,9 @@ fn boot() -> ! {
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     NVSTORE.m().load(&mut st.env);
     fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
-    if st.derive_boot(PLAT.m(), NVSTORE.m()) {
+    if st.derive_boot(fw::plat(), NVSTORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(PLAT.m(), NVSTORE.m()) {
+    } else if st.derive_setup(fw::plat(), NVSTORE.m()) {
         pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

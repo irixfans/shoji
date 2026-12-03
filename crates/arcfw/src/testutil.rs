@@ -1,4 +1,5 @@
 //! In-memory disks, FAT and ISO builders and a fake machine, for the tests.
+use crate::devsvc::RamMap;
 use crate::disk::Disk;
 use crate::stage::{Platform, Time};
 use std::collections::VecDeque;
@@ -262,6 +263,9 @@ impl Platform for Fake {
     }
     fn disk(&mut self, i: usize) -> &mut dyn Disk {
         &mut self.disks[i]
+    }
+    fn ram_map(&mut self) -> RamMap {
+        RamMap { ram_pages: (self.ram.len() >> 12) as u32, extra_first: 0, extra_pages: 0 }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         let (a, n) = (phys as usize, len as usize);

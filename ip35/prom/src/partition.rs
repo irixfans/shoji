@@ -4,7 +4,7 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr64};
 
 /// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
 macro_rules! g {
@@ -21,12 +21,16 @@ const LOW40: u64 = 0xFF_FFFF_FFFF;
 
 unsafe extern "C" {
     fn fn_44ca8(rec: u64) -> u64;
+    fn fn_528dc(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64;
+    fn fn_5306c(table: u64, a1: u64, index: i32, a3: u64) -> i64;
     fn fn_53220(node: u64, a1: u64, fmt: u64, value: u64) -> u64;
     fn fn_5442c(head: u64, kind: u64) -> u64;
     fn fn_57264(s: u64, c: u64) -> u64;
     fn fn_58a88(rec: u64, prev: u64, kind: u64) -> u64;
     fn fn_697ec(node: u64, name: u64, dst: u64, dflt: u64, opts: u64) -> i64;
     fn fn_6b5d0() -> u64;
+    fn fn_67d4c(fmt: u64, ...) -> u64;
+    fn fn_680cc(fmt: u64, ...) -> u64;
 }
 
 /// 0x59338: Over the hub entries of table `tbl` that are neither disabled nor in a partition of their own (bits 28 and
@@ -110,5 +114,58 @@ pub unsafe extern "C" fn report_disabled_memory(tbl: u64) {
         if size != 0 {
             fn_53220(fn_6b5d0(), 0, g!(-28864i32).wrapping_add(24728), size as i64 as u64);
         }
+    }
+}
+
+/// 0x5ab38: Erects the partition fences of the table `tbl` (entry count at +8, 1,024-byte entries). Prints a banner, then for each
+/// entry of the table: a hub entry (kind byte 1 at +32) that is not disabled (bit 28 of +36) and belongs to the master's partition
+/// (byte +40) gets its fence register (+16 of the node's block at slot -31992) set to 1, or 0 when bit 1 of the byte at +51 is set;
+/// any other entry of that partition has the router ports it uses (bit 1 of the byte at +67 of each of its eight 16-byte port
+/// records) looked up through 0x5306c, reports a route it cannot find, and otherwise checks (0x528dc) the fence on the ports
+/// it uses and on the ones it does not, reporting each that fails.
+/// Overflow code: 4 bytes over SGI's, which compares the partition byte signed and unsigned out of one register.
+#[unsafe(export_name = "rb_fn_5ab38")]
+#[unsafe(link_section = ".text.ovf.fn_5ab38")]
+#[inline(never)]
+pub unsafe extern "C" fn erect_fences(tbl: u64) {
+    unsafe {
+        let b = |a: u64| *(a as *const i8);
+        let part = b(tbl + *((tbl + 28) as *const i32) as i64 as u64 * 0x400 + 0x28) as i64;
+        fn_67d4c(g!(-28888) + 23784);
+        let mut i = 0i32;
+        let mut e = tbl;
+        while i < *((tbl + 8) as *const i32) {
+            if b(e + 32) == 1 {
+                if *((e + 36) as *const i32) & 0x1000_0000 == 0 && b(e + 40) as u8 as i64 == part {
+                    let reg = g!(-31992).wrapping_add((*((e + 34) as *const i16) as i64 as u64) << 33);
+                    wr64(reg + 16, (((b(e + 51) & 2) ^ 2) >> 1) as u64);
+                }
+            } else if b(e + 193) as i64 == part {
+                let mut ports = 0i32;
+                let mut p = e + 67 + 7 * 16;
+                loop {
+                    ports = ports << 1 | (b(p) >> 1 & 1) as i32;
+                    p -= 16;
+                    if p == e + 67 - 16 {
+                        break;
+                    }
+                }
+                let r = fn_5306c(tbl, 0, i, 0);
+                if r == -1 {
+                    fn_680cc(g!(-28888) + 23856, *((e + 40) as *const u64));
+                } else {
+                    fn_67d4c(g!(-28888) + 23936, *((e + 40) as *const u64), r as u64, ports as u64);
+                    if fn_528dc(r as u64, ports as u64, 1, 3, 255) != 0 {
+                        fn_680cc(g!(-28888) + 24000, ports as u64, r as u64);
+                    }
+                    if fn_528dc(r as u64, !(ports as u64), 2, 3, 255) != 0 {
+                        fn_680cc(g!(-28888) + 24072, !(ports as u64), r as u64);
+                    }
+                }
+            }
+            i += 1;
+            e += 0x400;
+        }
+        fn_67d4c(g!(-28872) + 2064);
     }
 }

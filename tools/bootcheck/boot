@@ -116,6 +116,9 @@
 #                the Origin 200, the Indy and the O2 (o2-desktop) draw it
 #   PROOF=0  leaves out the proof stage the desktop checks of the machines with a keyboard end with: System Properties and
 #            Windows NT Diagnostics opened by keys after the desktop, a screen of each (see README.md)
+#   STAGE_FEATURES  (checks that build the stage without the chain loader) extra devarc Cargo features with a leading comma, for example
+#                   ,park-delay: the Origin 300 stage parks its second processor late, as a loaded host does
+#                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
@@ -304,7 +307,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|or
   board=ip27 halname=origint.dll hal=${2:-$BUILD/hals/ip27.dll}
   scsi="bus=scsi.0" isp=""
   if [ $check = origin300-setup ] || [ $check = origin300-server-setup ]; then
-    port=ip35 board=ip35 machine=origin300 nfeatures="" ssmp=2 smem=512M oemset=$(setup_dir $check) halname=sindows.dll hal=${2:-$BUILD/hals/ip35.dll}
+    port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M oemset=$(setup_dir $check) halname=sindows.dll hal=${2:-$BUILD/hals/ip35.dll}
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" oemfiles="" displaysys=""
   fi
@@ -431,12 +434,13 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     fi
     if [ $check = origin350-mp-prom-desktop-server ]; then
       # the NT 4.0 Server install origin300-server-setup made (INSTALLED_SERVER in the bench), with this HAL and the Origin 350's drivers: the ISP12160
-      # miniport goes in the ISP1040 miniport's boot-start service, the keyboard and serial drivers under the stock names, and originfb is the display
+      # miniport goes in the ISP1040 miniport's boot-start service, the keyboard and serial drivers under the stock names, and originfb is the display,
+      # in its one mode (Setup's own setting is the stock VGA's 640 x 480 x 4 bits, which refresh does not carry over)
       : "${INSTALLED_SERVER:?}"
       mkdir -p "$out/disk"; cp --sparse=always "$INSTALLED_SERVER" "$out/disk/big.img"
       ctr env CTR_ISO="${iso%NTWKS40A.iso}NTSVR40C.iso" sh -c 'cd /tmp && 7z e -y $CTR_ISO MIPS/FRAMEBUF.DL_ >/dev/null && 7z e -y FRAMEBUF.DL_ >/dev/null && cp framebuf.dll /o/originfb.dll' >"$out/disk-build.log" 2>&1 \
         && ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc4kbd.sys --file serial.sys=/o/ioc4ser.sys \
-          --file ql10wnt.sys=/o/ql12160.sys --display originfb=/o/originfb.sys,/o/originfb.dll >>"$out/disk-build.log" 2>&1 \
+          --file ql10wnt.sys=/o/ql12160.sys --display originfb=/o/originfb.sys,/o/originfb.dll --mode 800x600x16@60 >>"$out/disk-build.log" 2>&1 \
         || { tail -20 "$out/disk-build.log"; exit 1; }
     else
     ctr env "${kbd_env[@]}" MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=$services" \
@@ -641,6 +645,7 @@ elif [ $stage = chain ]; then
   mkdir -p "$out/devarc"
 else
   nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; indy*) nfeatures=",newport" ;; indigo2*) nfeatures=",newport,indigo2" ;; esac
+  nfeatures="$nfeatures${STAGE_FEATURES:-}"
   [ $ramdisk = 0 ] || nfeatures="$nfeatures,ramdisk"
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }

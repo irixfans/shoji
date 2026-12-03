@@ -36,6 +36,10 @@ irix = ["chain", "dep:nodeflash"]
 origin2000 = []
 # With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
 ramdisk = []
+# With ip35: a parked processor waits 8 s of Count time (315 MHz) before it marks its restart block ready, to reproduce NT's call finding no processor parked.
+park-delay = []
+# With ip35: after a restart the boot processor waits 4 s of Count time once the memory answers, so a parked processor reads the dead boot's SPB and restart blocks.
+slow-start = []
 # A line on the console for each firmware call.
 trace = ["arcfw/trace"]
 

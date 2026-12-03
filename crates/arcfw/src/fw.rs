@@ -4,6 +4,7 @@
 use core::cell::UnsafeCell;
 use core::fmt::{self, Write};
 
+use crate::devsvc::{DevPlatform, DevServices};
 use crate::restart::Blocks;
 use crate::stage::{Exit, Out, Platform, Stage};
 use crate::env::Store;
@@ -30,7 +31,7 @@ pub static STAGE: Global<Stage> = Global::new(Stage::new(crate::stage::Layout::E
 pub static RESTART: Global<Blocks> = Global::new(Blocks::new());
 
 struct Hooks {
-    plat: *mut dyn Platform,
+    plat: DevPlatform,
     store: *mut dyn Store,
 }
 static HOOKS: Global<Option<Hooks>> = Global::new(None);
@@ -38,8 +39,9 @@ static HOOKS: Global<Option<Hooks>> = Global::new(None);
 pub fn stage() -> &'static mut Stage {
     STAGE.m()
 }
+/// The machine below the stage, as the device-services table the front-end gave `set_hooks`.
 pub fn plat() -> &'static mut dyn Platform {
-    unsafe { &mut *HOOKS.m().as_ref().expect("platform installed").plat }
+    &mut HOOKS.m().as_mut().expect("platform installed").plat
 }
 fn store() -> &'static mut dyn Store {
     unsafe { &mut *HOOKS.m().as_ref().expect("platform installed").store }
@@ -318,9 +320,9 @@ fn install_spb(ge_vector: u32, utlb_vector: u32) {
     }
 }
 
-/// Make the platform and store the stage's: before this the stage has no console to print on.
-pub fn set_hooks(p: &'static mut dyn Platform, s: &'static mut dyn Store) {
-    *HOOKS.m() = Some(Hooks { plat: p, store: s });
+/// Make the machine's device services and the store the stage's: before this the stage has no console to print on.
+pub fn set_hooks(svc: DevServices, s: &'static mut dyn Store) {
+    *HOOKS.m() = Some(Hooks { plat: DevPlatform::new(svc), store: s });
 }
 
 /// Link the stage in place and publish the SPB and vector. The tree must be built first (`link`

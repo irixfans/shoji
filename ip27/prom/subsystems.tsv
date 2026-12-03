@@ -8,7 +8,13 @@
 0x02174	reset	reset_progress_marks	stores 10, 11 and 12 in turn to a Hub register picked by a flash configuration word (0x1000_0090), each followed by a call to ...	rebuilt
 0x0230c	hub	hub_link_warm_reset	sets IIO_ILCSR bit 8 (the link warm reset) and returns	rebuilt
 0x02334	i2c	init_node_i2c_controller	waits, then programs the node's PCF8584 (own address, clock, enable) through the Hub junk-bus window and waits again, the second wait only when the Hub's CPU number is not 1; not run before the banner	rebuilt
-0x023f0	reset	unknown_023f0	the rest of the old 0x2334 entry: the exit stubs that report an error through fatal_reset_entry and stop the CPU, the NMI entries at 0x2420 and 0x2510 that park the registers and map the boot flash, and the handler that compares the node's scratch record with a tag; not run before the banner	calls
+0x023f0	reset	report_pod_takeover	reports error 0 of kind 2 ("Taking over POD mode") through fatal_reset_entry and disables the CPU; not run before the banner	rebuilt
+0x02420	reset	nmi_in_prom_entry	the NMI entry the reset code takes when ErrorEPC is inside the PROM: saves Status in the processor's indicator word, parks the registers, invalidates the secondary cache unless $f0 bit 1 is set, maps the boot flash and reports error 249 ("NMI while in PROM"); not run before the banner	rebuilt
+0x02510	reset	nmi_in_kernel_entry	the NMI entry for an NMI outside the PROM: parks the registers, leaves 0x2680 in $f2 as the exception handler, checks the node's scratch record (tag, then a pointer and its complement) and either dumps the parked registers there and jumps to the record's pointer or goes on to one of the NMI error reports; not run before the banner	rebuilt
+0x02680	reset	report_nmi_memory_inaccessible	maps the boot flash, clears the FP scratch registers, reports error 250 ("NMI while in Kernel and memory inaccessible") and disables the CPU; the $f2 handler of 0x2510 enters here; not run before the banner	rebuilt
+0x026c0	reset	report_nmi_vectors_corrupt	as 0x2680 for error 251 ("NMI while in Kernel and NMI vectors corrupt"), taken when the scratch record's tag is wrong; not run before the banner	rebuilt
+0x02700	reset	report_nmi_no_vector	as 0x2680 for error 248 ("NMI while in Kernel and no NMI vector installed"), taken when the record's pointer is zero; not run before the banner	rebuilt
+0x02740	reset	report_second_nmi	as 0x2680 with the secondary cache invalidated, for error 252 ("Second NMI received"), taken when the record's complement is wrong; not run before the banner	rebuilt
 0x02788	reset	report_exception	shared error reporter the exception entries jump to	rebuilt
 0x02934	reset	report_pod_entry_after_led_flash	clears the registers, reports error 253 "Entering POD mode after flashing LEDs" through fatal_reset_entry and disables the CPU	rebuilt
 0x0296c	reset	general_exception_entry	general-exception entry (the 0x380 vector jumps here)	rebuilt
@@ -540,7 +546,7 @@
 0x1c400	flash	update_remote_prom	erases and reprograms a remote node's PROM, printing the manufacturer and device	rebuilt
 0x1c7c4	router	record_checksum_delta	difference of two record checksums	rebuilt
 0x1c838	router	node_record_nibble	takes bits 7:4 of a node record's doubleword	rebuilt
-0x1c8d0	monitor	edit_node_settings	prompts for a node's settings, such as CPU frequency, showing current values	strings
+0x1c8d0	monitor	edit_node_settings	prompts for a node's settings, such as CPU frequency, showing current values	rebuilt
 0x1d2ac	diag	test_remote_access	writes 0x5555 and 0xaaaa to a scratch register of another node and reads each back, reporting a fault or a mismatch	rebuilt
 0x1d368	flash	flash_nodes_command	the flash command: checks each named node answers, reads or copies its settings, asks before going on when they differ from the PROM's, holds the nodes' CPUs, flashes them and starts them again	rebuilt
 0x1d8c8	router	park_timed_context	appends a record with a deadline to a list and saves the caller's context in it, then hands the largest-key record to the list's reaper	rebuilt
@@ -577,11 +583,11 @@
 0x2026c	router	link_records	links two records to each other	rebuilt
 0x202b4	router	find_matching_router	finds another type-2 record with the same properties	rebuilt
 0x203d8	router	compare_link_nibbles	compares the low nibbles of two records' halfwords	rebuilt
-0x204d4	router	assign_meta_ports	assigns dimension numbers to meta router ports	strings
+0x204d4	router	assign_meta_ports	numbers the routers behind a hub and the metarouter ports	rebuilt
 0x20b84	router	decode_port_code	decodes a port code's top two bits and low field	rebuilt
 0x20ca4	router	report_module_configuration_error	prints a module's configuration error and the misconfigured ports, then lights their LEDs	rebuilt
 0x20d08	router	check_module_links	checks a router's links against its neighbours' and joins ports that should be linked	rebuilt
-0x21140	router	assign_router_port_types	fills each router's port types and counts mismatches	spec
+0x21140	router	assign_router_port_types	works out the type byte of each of a router's six ports (hub, router link, metarouter link, mismatched pair), fills or checks the caller's port bytes and reports clashes and too many ports of one kind	rebuilt
 0x216f8	nic	read_router_nic	reads the NIC of one router for a node	rebuilt
 0x217b0	router	set_router_port_leds	sets the router's port LED bits (register 0 bits 21:16) with a read-modify-write	rebuilt
 0x21828	diag	router_link_vector_diag	reads a router link port's error count through the router vector before and after 64 register reads, and flags the link in the records when the count (or the peer's) rose by 6 or more	rebuilt
@@ -592,8 +598,8 @@
 0x21f44	router	cache_router_nic	reads a router's ID register by vector and, when its low 48 bits are clear, locks the router and stores its NIC there	rebuilt
 0x2216c	diag	hub_link_vector_diag	reads the error count of a router or Hub link port, loads it with 32 rounds of status reads and a clearing write, and flags the link in the records and prints when the count (or the far side's) rose by 6 or more	rebuilt
 0x228f0	router	store_log_entry	stores a 24-byte entry into a log	rebuilt
-0x22984	router	discover_router	walks a router found at a path and warns when the vector length limit is exceeded	strings
-0x22dcc	router	discover_hub	identifies the hub at a path and reports its NIC	strings
+0x22984	router	discover_router	walks a router found at a path: reads its NIC, finds or adds its record, loads its six port registers, runs the link diagnostic and sets the per-port flag bytes	rebuilt
+0x22dcc	router	discover_hub	identifies the hub at a path: waits up to 45 s for its NIC, finds or adds its record, links it to its parent and runs the link diagnostic	rebuilt
 0x230fc	router	read_chip_id	reads a chip's ID register through a handle, retrying once and marking the record on a second failure	rebuilt
 0x2321c	util	ring_take	takes the entry the byte at `q`+1 names (24 bytes each from `q`+8), steps that byte (stored twice) and copies the entry's word, ...	rebuilt
 0x23258	util	ring_empty	1 when the bytes at `q` and `q`+1 are equal, else 0	rebuilt
@@ -622,7 +628,9 @@
 0x240b8	router	set_chip_id_field	reads register 0x600000 through a handle and writes it back with a value in bits 8 and up	rebuilt
 0x24128	router	program_remote_node_id	programs the tables for a node by path, then sets its chip ID field and marks its hub words	rebuilt
 0x24224	monitor	program_network_command	monitor command: with a flag pops a NASID and path and programs that node, else discovers the neighbours, calculates NASIDs and builds and distributes the routing tables	rebuilt
-0x2444c	error_report	dump_node_error_state	prints a node's error state, including the I/O request buffer entries	strings
+0x2444c	error_report	dump_node_error_state	prints the node's error heading and its 15 I/O request buffer entries, with the request, response, command and source named from the fields	rebuilt
+0x2594c	error_report	error_state_command	monitor command: dumps the error state of the node taken from the argument stack (else the current node) through the console printer	rebuilt
+0x25990	error_report	dump_io_request_words	prints the four raw doublewords of each of the 15 I/O request buffer entries of a node (the argument's, else the local one)	rebuilt
 0x25a40	monitor	node_id_command	warns that changing a node ID is risky before doing it	rebuilt
 0x25b38	router	link_name	writes into `buf` the name of the entry the halfword at `link` (+2: the port) points to: `Not connected` for a negative index, ...	rebuilt
 0x25bd0	router	dump_topology	prints the topology heading for a node and dumps its table (0x4e888, through the PROM's own print routine)	rebuilt
@@ -813,7 +821,13 @@
 0x315a0	monitor	print_register_fields	prints the bit fields of a register record, as lines or a one-line list	rebuilt
 0x31948	monitor	print_cp0_register	prints a coprocessor-0 register and its fields from a popped value, the saved registers or a live read	rebuilt
 0x31ae4	monitor	print_saved_registers	prints the saved general registers two to a line with their names	rebuilt
-0x31b9c	monitor	print_gp_register	prints a general register by number and name; rejects an illegal number	strings
+0x31b9c	monitor	print_gp_register	prints a saved general register by number and name, popping the number for -1; rejects a number past 32	rebuilt
+0x31c38	monitor	print_word_in_base	pops a word and prints it in base 16, 10, 8 or 2	rebuilt
+0x31cc8	monitor	set_cp0_register_command	pops a value and stores it as a saved register (12, 13, 14, 8, 30) with a note, else writes that coprocessor-0 register	rebuilt
+0x31d84	monitor	push_cp0_register_command	pushes a saved register (12, 13, 14, 8, 30) or a live coprocessor-0 read	rebuilt
+0x31e2c	monitor	apply_operator_command	monitor expression operator: pops one or two words, applies the operator its code selects (arithmetic, shifts, comparisons, loads of 1, 2, 4 or 8 bytes) and pushes the result	rebuilt
+0x3222c	monitor	push_directory_address_command	pops an address and pushes it rebuilt for one of the node's directory windows, by mode	rebuilt
+0x3237c	monitor	push_packed_words_command	pops two words and pushes the first or'd with the second shifted left 29	rebuilt
 0x323c4	monitor	push_widget_address_command	pops an offset and a widget number and pushes the I/O-space address (0x92 prefix) of the offset in that widget's window	rebuilt
 0x32418	monitor	node_number_9bit	this node's number as a 9-bit field: bits 16:8 of NI_STATUS_REV_ID	rebuilt
 0x3242c	monitor	push_node_address_command	pops an offset and a node number and pushes the node's address, marking a local processor-interface address for another node	rebuilt
@@ -857,10 +871,10 @@
 0x333a4	monitor	lookup_register_name	looks a register up by name, listing candidates when ambiguous	rebuilt
 0x334f0	monitor	find_name_index	finds a name in the monitor's string pointer table ignoring case	rebuilt
 0x335d4	monitor	append_token	appends a pair to a record's list of 64 pairs, dropping it when full	rebuilt
-0x33600	monitor	scan_command_word	one routine that scans a command line word by character class (space, tab, newline, quotes, # < > = !) through two jump tables at 0x5d0a8-0x5d3e8 and copies it out, with a number read by strtoul; called twice by the command line parser	calls
+0x33600	monitor	scan_command_word	reads one token of a command line: white space and # comments, quoted strings and character constants with escapes, two-character operators, one-letter labels (h: u: ...), register names (v0 a0 t0 s0 sp r12 pc ...), numbers with a k, m or g scale and other names looked up by record; called twice by the command line parser	rebuilt
 0x3402c	monitor	run_command_list	runs a list of operator and operand entries with repeat, loop, branch and timing operators, printing the elapsed time	rebuilt
 0x34440	monitor	report_command_error	reports a command line error: the text of the record a token names, else spaces under the token and a message	rebuilt
-0x34520	monitor	parse_command_line	the command line parser; reports syntax errors	strings
+0x34520	monitor	parse_command_line	the command line parser: a table-driven LALR(1) parser whose action cases append tokens to the list and report syntax errors; gives 0 for an accepted line	rebuilt
 0x36d98	monitor	init_scanner	points a scanner's three cursors at a start and clears its count and flag	rebuilt
 0x36db4	monitor	format_code_label	writes a code's label into a buffer: empty for 0xfd and 0xf1, else a prefix text and the code in three decimal digits	rebuilt
 0x36e8c	monitor	look_up_symbol	looks a symbol up in the kernel's table when the node's page names one, else in the PROM's own	rebuilt
@@ -890,7 +904,7 @@
 0x381b8	unknown	debug_register_setup	calls 0x370cc with the argument, 0x36ffc with -1 and the argument, then 0x36fa4 with the gp table pointer	rebuilt
 0x381f0	error_report	print_node_fault_header	sets the print hook, prints the banner, then a line for each node of the current node's error table (else the node and its discovery table's) that the chain probe answers 0 for, first without and then with a request record	rebuilt
 0x385b4	error_report	run_node_analysis	resets the node limit halfwords and the print hook, prints the analysis banner and walks the node's chain, then clears the request records and walks again with a request; gives the answer of 0x116c0 for 5, or 0 when the first walk fails	rebuilt
-0x3866c	monitor	pod_monitor_loop	the POD monitor entry: one routine with a 2,320-byte frame that reports the stop, reads a console line and runs it in a loop that never returns; entered from the fatal-reset entry and from the POD entry on a new stack	calls
+0x3866c	monitor	pod_monitor_loop	the POD monitor entry: one routine with a 2,320-byte frame that reports the stop, reads a console line and runs it in a loop that never returns; entered from the fatal-reset entry and from the POD entry on a new stack	rebuilt
 0x38ee8	unknown	clear_slot_word_and_report	zeroes the doubleword at +0x50 of the entry for node and index, then calls 0x5ab98 with 0x86	rebuilt
 0x38f24	l1	display_char	Formats "dsc POS CHAR" into the L1 display buffer at `p + 440` and sends it; returns the first negative status or 0	rebuilt
 0x38f98	l1	display_hex_digit	Displays one hex digit; the case of a-f follows `upper` being zero (A-F) or not (a-f)	rebuilt
@@ -936,7 +950,7 @@
 0x3acd8	klconfig	find_node_board	the board record of a given type in the node's board list: the first of that type, or with a NIC id the one 0x3ac70 finds when its type matches; node -1 is this node	rebuilt
 0x3ae4c	router	find_partition_router_entry	walks the table's hubs of a partition (any when -1) for the first whose router board for a NIC id has bit 2 of byte +9 equal to a flag; gives the board and entry from 0x3ba14, or -1	rebuilt
 0x3af84	klconfig	find_node_board_entry	the node's board of type 17 (the first, or the one 0x3ac70 finds for a NIC id) and its first entry of type 2, stored through the pointers that are not null; -1 when either is missing	rebuilt
-0x3b094	router	connect_router_port_to_router	records a router on a port of another router in the port tables of the router boards of the hubs behind it; SGI's bytes	calls
+0x3b094	router	connect_router_port_to_router	records the router found for the hubs behind one router in the port tables of the router boards behind another, then falls back on the partition table	rebuilt
 0x3b564	router	connect_router_ports_to_hub	connects each live hub port of a router to the router board entry that leads to it, reporting a missing node config or router	rebuilt
 0x3b6d0	router	connect_hub_port	connects a hub's port, reporting a missing node config or board	rebuilt
 0x3b844	router	walk_links	walks the table's entries	rebuilt
@@ -1259,7 +1273,7 @@
 0x57384	boot	checkpoint	reports progress `code` through fn_5ab14 and, when fn_585a8 says so and IIO scratch bit 21 is clear, passes it on to fn_3bc04 ...	rebuilt
 0x573dc	router	set_discovery_flags	sets bits 49 and 48 of the flags register (FP register 0) from bits 0 and 1 of the argument, the options the neighbour discovery receives	rebuilt
 0x57474	boot	flags_scratch_sync	saves the $f0 flag word in MD_PERF_CNT2..5 while fn_585a8 is non-zero, and merges the `mask` bits back into $f0 once it is zero	rebuilt
-0x57558	console	read_edited_line	reads an edited console line (backspace, ^U, ^R, tab, backslash continuation, ^C) with a first-key timeout and a default text	strings
+0x57558	console	read_edited_line	reads an edited console line (backspace, ^U, ^R, tab, backslash continuation, ^C) with a first-key timeout and a default text	rebuilt
 0x57844	console	console_printf	printf to the PROM's console output descriptor	rebuilt
 0x57894	console	console_select_by_spec	picks the console from the letters of the console string: 'j', 'e' and 'i' choose the second, fourth and third descriptor; the ...	rebuilt
 0x57a7c	environment	env_hex_setting	reads the node's hex environment setting	rebuilt

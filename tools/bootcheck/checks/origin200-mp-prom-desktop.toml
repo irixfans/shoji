@@ -60,8 +60,8 @@ sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 # first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
 [[proof]]
 name = "welcome"
-crop = [78, 56, 488, 56]
-sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
+crop = [75, 87, 488, 56]
+sha256 = "3d4a700a14d1ea1dc367e702fa7f4ccc885d8bd6db9a0b57eda3b33130a40639"
 
 # the Run box from Ctrl+Esc, R: title and prompt
 [[proof]]

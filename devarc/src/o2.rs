@@ -5,6 +5,7 @@
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
+use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Flash, O2Env, Store};
 use arcfw::fw::{self, Global};
@@ -349,6 +350,9 @@ impl Platform for O2 {
         #[cfg(not(feature = "ramdisk"))]
         self.disks[i].as_mut().expect("a probed disk")
     }
+    fn ram_map(&mut self) -> RamMap {
+        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+    }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
@@ -375,7 +379,7 @@ fn boot() -> ! {
         write_volatile(reg(3) as *mut u8, 0x03); // 8N1
     }
     plat.last = count();
-    fw::set_hooks(PLAT.m(), STORE.m());
+    fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
     arcfw::p!("board {}, CPU {}, RAM {} MiB{}\n", NAME, o2tree::cpu_names(prid()).0, RAM_BYTES >> 20, if memory_ok() { "" } else { " (does not read back)" });
     arcfw::p!("CRIME id {:#x}\n", unsafe { reg_ld(CRIME_ID) } & 0xff);
@@ -441,7 +445,7 @@ fn boot() -> ! {
     plat.ndisks = nfound;
 
     let st = fw::stage();
-    let ram_pages = RAM_BYTES >> 12;
+    let ram_pages = fw::plat().ram_map().ram_pages;
     st.layout = Layout {
         ram_pages,
         fixed: [
@@ -468,9 +472,9 @@ fn boot() -> ! {
     STORE.m().load(&mut st.env);
     gbe::start();
     fw::install(1, 0xbfc0_0380, 0xbfc0_0200);
-    if st.derive_boot(PLAT.m(), STORE.m()) {
+    if st.derive_boot(fw::plat(), STORE.m()) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(PLAT.m(), STORE.m()) {
+    } else if st.derive_setup(fw::plat(), STORE.m()) {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

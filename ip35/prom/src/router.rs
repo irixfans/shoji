@@ -1,7 +1,8 @@
 //! The router subsystem (see subsystems.tsv): the network vector register accessors, the router port report and the
-//! router record walks. Scenarios are in tools/ip27prom-diff/scenarios_ip35_router1.py and scenarios_ip35_router_2.py.
+//! router record walks. Scenarios are in tools/ip27prom-diff/scenarios_ip35_router1.py, scenarios_ip35_router_2.py and the later scenarios_ip35_router_*.py files.
 
 use core::arch::asm;
+use core::hint::assert_unchecked;
 use core::mem::MaybeUninit;
 
 use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
@@ -21,6 +22,24 @@ macro_rules! g {
     ($slot:expr) => {{
         let v: u64;
         asm!("ld {v}, {s}($gp)", v = out(reg) v, s = const $slot, options(readonly, nostack, preserves_flags));
+        v
+    }};
+}
+
+/// A constant built where it is used, so that the compiler does not hold it in a saved register across a loop's calls.
+macro_rules! imm {
+    ($n:expr) => {{
+        let v: u64;
+        asm!("li {v}, {n}", v = out(reg) v, n = const $n, options(nomem, nostack, preserves_flags));
+        v
+    }};
+}
+
+/// `imm!` for a constant wider than 32 bits.
+macro_rules! imm64 {
+    ($n:expr) => {{
+        let v: u64;
+        asm!("dli {v}, {n}", v = out(reg) v, n = const $n, options(nomem, nostack, preserves_flags));
         v
     }};
 }
@@ -60,11 +79,23 @@ unsafe extern "C" {
     fn fn_27444(w: u64, n: u64) -> u64;
     fn fn_27484(w: u64) -> u64;
     fn fn_27b70(code: i64) -> u64;
-    fn fn_3d28c() -> u64;
+    fn fn_3d28c(args: u64) -> u64;
+    fn fn_34b50() -> u64;
+    fn fn_263fc(table: u64, key: u64) -> i64;
+    fn fn_27210(table: u64, key: u64) -> i64;
+    fn fn_270b8(rec: u64, flags: u64);
+    fn fn_25c90(diag_arg: u64, table: u64, from: u64, port: u64, index: u64, link_arg: u64, route: u64) -> u64;
+    fn fn_38ba8(args: u64, mode: u64) -> u64;
+    fn fn_587a4(attempts: u64) -> i64;
+    fn fn_5d63c(table: u64, from: u64) -> i64;
+    fn fn_5d450(table: u64) -> i64;
+    fn fn_5cff0() -> i64;
     fn fn_2f744(addr: u64, len: u64) -> u64;
-    fn fn_58268(port: u64, route: u64) -> u64;
-    fn fn_58714(route: u64, a1: u64, reg: u64, value: u64) -> i64;
-    fn fn_5875c(route: u64, a1: u64, reg: u64, out: u64) -> i64;
+    fn fn_58268(route: u64, port: u64) -> u64;
+    fn fn_58714(route: u64, space: u64, reg: u64, value: u64) -> i64;
+    fn fn_5875c(route: u64, space: u64, reg: u64, out: u64) -> i64;
+    fn fn_163a4(route: u64, node: u64, space: u64, reg: u64, value: u64) -> i64;
+    fn fn_52abc(table: u64, rec: u64, want: u64, ports: *mut u64) -> u64;
     fn fn_5c3c4(deadline: u64) -> u64;
     fn fn_67d4c(fmt: u64, ...) -> u64;
     fn fn_680cc(fmt: u64, ...) -> u64;
@@ -94,7 +125,26 @@ unsafe extern "C" {
     fn fn_6b99c(saved: u64);
     fn fn_27c20(route: u64, id: u64) -> i64;
     fn fn_21368(base: u64, a: i64, b: i64, c: u64, d: u64, next_hop: u64, used_ports: u64, ids: u64) -> u64;
+    fn fn_51a98(half: i64, key: u64, first: u64, second: u64) -> u64;
+    fn fn_52784(a: u64, b: u64) -> i64;
+    fn fn_52b58(table: u64, rec: u64, want: u64) -> u64;
+    fn fn_5306c(ctx: u64, a: u64, b: u64, c: u64) -> i64;
     fn fn_20e8c(base: u64, node: u64, target: u64, route: u64, rev_out: u64, end_out: u64, long_form: u64, unused: u64);
+    fn fn_508a0(flags: u64, node: u64, kind: u64, route: u64) -> u64;
+    fn fn_50d54(half: i64, kind: u64, key: u64) -> u64;
+    fn fn_50ec8(table: u64, key: u64, first: u64, second: u64, id: i64, flag: u64) -> u64;
+    fn fn_51000(half: i64, key: u64, first: u64, second: u64) -> u64;
+    fn fn_51110(table: u64, rec: u64, far: u64, port: u64) -> i64;
+    fn fn_515e8(table: u64, rec: u64, far: u64, port: u64) -> i64;
+    fn fn_51754(rec: u64, far: u64) -> i64;
+    fn fn_51e88(table: u64, half: u64, a: u64, b: u64) -> u64;
+    fn fn_52e08(new: u64, head: u64) -> u64;
+    fn fn_64198(dst: u64, len: u64);
+    fn fn_03a20() -> u64;
+    fn fn_528dc(route: u64, bits: u64, op: u64, which: u64, ports: u64) -> i64;
+    fn fn_528a0(v: u64) -> u64;
+    fn fn_5cf3c(table: u64, index: u64, reg: u64, out: u64) -> i64;
+    fn fn_50b14(arg: u64);
 }
 
 /// The exception guard's context: 13 register words, the previous guard's $f1 and a word the code under the guard uses.
@@ -103,6 +153,8 @@ const SAVED: usize = 13;
 const SCRATCH: usize = 14;
 /// The string pool at flash 0x7efa8.
 const POOL_HI: u64 = 0xC000_0000_1FC7_EFA8;
+/// The string pool at flash 0x6efa8.
+const POOL_LOW: u64 = 0xC000_0000_1FC6_EFA8;
 
 /// The value, hidden from the optimizer so that it stays one register the accesses are displacements from.
 #[inline(always)]
@@ -655,7 +707,7 @@ pub unsafe extern "C" fn print_route_tables(_unused: u64, vector: u64) {
         let mut direct = true;
         let mut hub = true;
         if vector != 0 {
-            route = fn_3d28c();
+            route = fn_3d28c(_unused);
             const ID: u64 = 0x9000_0000_1400_0000;
             // The PROM reads this register three times, as SGI's code does.
             if rd64(ID) & 0xF000 == 0x4000 {
@@ -2407,6 +2459,2381 @@ pub unsafe extern "C" fn distribute_route_info(
             }
             i += 1;
             src += 1024;
+        }
+        0
+    }
+}
+
+/// 0x52188: `links` is a router record's address + 32. 1 when every hub behind one of its eight links (halfwords 16 bytes
+/// apart from `links + 32`; -1 is unused) has bits 31 and 16 of its flag word at +36 set, or when `skip` is not 0; else 0.
+#[unsafe(export_name = "rb_fn_52188")]
+#[unsafe(link_section = ".text.fn_52188")]
+#[inline(never)]
+pub unsafe extern "C" fn hubs_behind_links_ready(table: u64, links: u64, skip: u64) -> u64 {
+    unsafe {
+        let mut at = links;
+        let end = links + 128;
+        loop {
+            let far = rd16(at + 32) as i16 as i64;
+            at += 16;
+            let other = table.wrapping_add((far as u64) << 10);
+            if far != -1 && rd8(other + 32) == 1 && skip == 0 {
+                let flags = lw(other + 36) as u64;
+                if flags & 0x8000_0000 == 0 || flags & 0x1_0000 == 0 {
+                    return 0;
+                }
+            }
+            if at == end {
+                return 1;
+            }
+        }
+    }
+}
+
+/// 0x52784: Orders two records by the signed byte at +10, then by the unsigned doubleword at +0: -1, 0 or 1.
+#[unsafe(export_name = "rb_fn_52784")]
+#[unsafe(link_section = ".text.fn_52784")]
+#[inline(never)]
+pub unsafe extern "C" fn compare_record_order(a: u64, b: u64) -> i64 {
+    unsafe {
+        let (x, y) = (rd8(a + 10) as i8, rd8(b + 10) as i8);
+        if x < y {
+            return -1;
+        }
+        if y < x {
+            return 1;
+        }
+        let (x, y) = (rd64(a), rd64(b));
+        if x < y {
+            return -1;
+        }
+        (y < x) as i64
+    }
+}
+
+/// 0x528a0: 1 when exactly one bit of `v` is set, else 0.
+#[unsafe(export_name = "rb_fn_528a0")]
+#[unsafe(link_section = ".text.fn_528a0")]
+#[inline(never)]
+pub unsafe extern "C" fn has_single_bit(v: u64) -> u64 {
+    if v == 0 {
+        return 0;
+    }
+    let mut v = v;
+    let mut seen = opaque(0);
+    loop {
+        if v & 1 != 0 {
+            if seen != 0 {
+                return 0;
+            }
+            seen = opaque(1);
+        }
+        v >>= 1;
+        if v == 0 {
+            return seen;
+        }
+    }
+}
+
+/// 0x52b58: For a record whose byte at +161 is -1, asks 0x52abc which of its eight links match `want` and returns 1 when
+/// those links do not all lead to the same record, else 0. Rust is 28 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_52b58")]
+#[unsafe(link_section = ".text.ovf.fn_52b58")]
+#[inline(never)]
+pub unsafe extern "C" fn links_reach_different_records(table: u64, rec: u64, want: u64) -> u64 {
+    unsafe {
+        let mut kept = 0;
+        core::ptr::write_volatile(&mut kept, rec);
+        if *((rec + 161) as *const i8) != -1 {
+            return 0;
+        }
+        let mut mask = MaybeUninit::<u64>::uninit();
+        if fn_52abc(table, rec, want, mask.as_mut_ptr()) == 0 {
+            return 0;
+        }
+        let mask = mask.assume_init();
+        let mut at = core::ptr::read_volatile(&kept);
+        let mut first: i64 = -1;
+        let mut j = 0u32;
+        loop {
+            let far = *((at + 32) as *const i16) as i64;
+            if mask & 1u32.unchecked_shl(j) as i32 as i64 as u64 != 0 {
+                if first == -1 {
+                    first = far;
+                } else if far != first {
+                    return 1;
+                }
+            }
+            j += 1;
+            if j == 8 {
+                return 0;
+            }
+            at += 16;
+        }
+    }
+}
+
+/// 0x52d80: Prints the notice for the first node record of `table` (count at +8, 1,024 bytes each) whose byte at +32 is 1,
+/// bit 28 of its word at +36 is set and byte at +40 is `want`, naming the halfword at +34, and returns 1; else 0.
+#[unsafe(export_name = "rb_fn_52d80")]
+#[unsafe(link_section = ".text.fn_52d80")]
+#[inline(never)]
+pub unsafe extern "C" fn report_hub_with_partition(table: u64, want: u64) -> u64 {
+    unsafe {
+        let count = *((table + 8) as *const i32) as i64;
+        if count <= 0 {
+            return 0;
+        }
+        let end = table + ((count as u64) << 10);
+        let mut rec = table;
+        let mut found = 0;
+        loop {
+            if rd8(rec + 32) == 1 && rd32(rec + 36) & 0x1000_0000 != 0 && want == rd8(rec + 40) as u64 {
+                fn_680cc(gv!(-28944) + 23632, rd16(rec + 34) as i16 as u64);
+                found = 1;
+                break;
+            }
+            rec += 1024;
+            if rec >= end {
+                break;
+            }
+        }
+        found
+    }
+}
+
+/// 0x58268: Adds `port` to the hop string `route` as the nibble after its last: one more hop.
+#[unsafe(export_name = "rb_fn_58268")]
+#[unsafe(link_section = ".text.fn_58268")]
+#[inline(never)]
+pub unsafe extern "C" fn add_route_hop(route: u64, port: u64) -> u64 {
+    unsafe {
+        // The count is a word here: the shift amount then comes straight from `sll`.
+        #[allow(clashing_extern_declarations)]
+        unsafe extern "C" {
+            #[link_name = "fn_27484"]
+            fn first_zero_nibble(w: u64) -> i32;
+        }
+        let kept = port;
+        let at = first_zero_nibble(route);
+        route | (core::ptr::read_volatile(&kept) << (at << 2) as i64)
+    }
+}
+
+/// 0x58714: `vector_write_register` through the local node: 0x163a4 with the node from 0x6b5d0.
+#[unsafe(export_name = "rb_fn_58714")]
+#[unsafe(link_section = ".text.fn_58714")]
+#[inline(never)]
+pub unsafe extern "C" fn write_local_router_register(route: u64, space: u64, reg: u64, value: u64) -> i64 {
+    unsafe {
+        let args = [space, reg, value];
+        let node = fn_6b5d0();
+        let a = core::ptr::read_volatile(&args);
+        fn_163a4(route, node, a[0], a[1], a[2])
+    }
+}
+
+/// 0x5875c: `vector_read_register` through the local node: 0x1663c with the node from 0x6b5d0.
+#[unsafe(export_name = "rb_fn_5875c")]
+#[unsafe(link_section = ".text.fn_5875c")]
+#[inline(never)]
+pub unsafe extern "C" fn read_local_router_register(route: u64, space: u64, reg: u64, out: u64) -> i64 {
+    unsafe {
+        let args = [space, reg, out];
+        let node = fn_6b5d0();
+        let a = core::ptr::read_volatile(&args);
+        fn_1663c(route, node, a[0], a[1], a[2])
+    }
+}
+
+/// 0x50ec8: Walks the 1,024-byte node entries of `table` (count at +8) for one of type 1 whose byte at +40 is `id` (or any when
+/// `id` is -1) and whose word at +36 has bit 31 clear. 0x51a98 is asked about it with the halfword at +34 and `first` receives a
+/// record; the walk ends with 0 at the first entry where a record came back and bit 2 of its byte at +9 is clear (with `flag`
+/// nonzero: set), else -1.
+#[unsafe(export_name = "rb_fn_50ec8")]
+#[unsafe(link_section = ".text.fn_50ec8")]
+#[inline(never)]
+pub unsafe extern "C" fn find_node_by_record_flag(table: u64, key: u64, first: *mut u64, second: u64, id: u64, flag: u64) -> u64 {
+    unsafe {
+        let mut count = lw(table + 8) as i32;
+        let mut i = 0i32;
+        let mut e = table;
+        while i < count {
+            if rd8(e + 32) == 1 && (id == rd8(e + 40) as u64 || id == u64::MAX) && rd32(e + 36) & 0x8000_0000 == 0 {
+                if fn_51a98(rd16(e + 34) as i16 as i64, key, first as u64, second) == 0 {
+                    let rec = *first;
+                    if rec != 0 && ((rd8(rec + 9) & 4 != 0) == (flag != 0)) {
+                        return 0;
+                    }
+                }
+                count = lw(table + 8) as i32;
+            }
+            i += 1;
+            e += 1024;
+        }
+        u64::MAX
+    }
+}
+
+/// 0x52800: Polls bit 0 of register 0x518 of the router `route` leads to, `delay` microseconds apart, for up to `timeout`
+/// microseconds. 0 when it clears, a failed read's code, or -9 when the time is up.
+/// Rust is 8 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_52800")]
+#[unsafe(link_section = ".text.ovf.fn_52800")]
+#[inline(never)]
+pub unsafe extern "C" fn wait_router_register_clear(route: u64, delay: u64, timeout: u64) -> i64 {
+    unsafe {
+        let mut cell = MaybeUninit::<u64>::uninit();
+        let deadline = timeout.wrapping_add(fn_6b73c());
+        loop {
+            let r = fn_5875c(route, 0, 0x518, cell.as_mut_ptr() as u64);
+            if r < 0 {
+                return r;
+            }
+            let bit = core::ptr::read_volatile(cell.as_ptr()) & 1;
+            core::ptr::write_volatile(cell.as_mut_ptr(), bit);
+            if bit == 0 {
+                return 0;
+            }
+            if fn_6b73c() >= deadline {
+                return -9;
+            }
+            fn_6b79c(delay);
+        }
+    }
+}
+
+/// 0x52abc: For each of the eight links of the record at `rec + 32` (16 bytes apart, the far record's index in the halfword,
+/// -1 for none) whose far record in `table` is a type 2 with byte 193 equal to `want` or a type 1 with byte 40 equal to it, sets
+/// that link's bit in `*ports` (cleared first). 1 when any matched, else 0.
+#[unsafe(export_name = "rb_fn_52abc")]
+#[unsafe(link_section = ".text.fn_52abc")]
+#[inline(never)]
+pub unsafe extern "C" fn match_links_to_id(table: u64, rec: u64, want: u64, ports: *mut u64) -> u64 {
+    unsafe {
+        let mut found = 0;
+        let mut mask = 0u64;
+        *ports = 0;
+        let mut at = rec;
+        let mut j = 0u32;
+        loop {
+            let idx = rd16(at + 32) as i16 as i64;
+            at += 16;
+            if idx != -1 {
+                let far = table.wrapping_add((idx << 10) as u64);
+                let kind = rd8(far + 32);
+                if (kind == 2 && want == rd8(far + 193) as u64) || (kind == 1 && want == rd8(far + 40) as u64) {
+                    found = 1;
+                    mask |= 1u32.unchecked_shl(j) as i32 as i64 as u64;
+                    *ports = mask;
+                }
+            }
+            j += 1;
+            if j == 8 {
+                return found;
+            }
+        }
+    }
+}
+
+/// 0x52c74: For the node record `index` of `table`, with its wanted id the signed byte at +193 (-1: nothing to do), goes
+/// over its eight links (16 bytes apart from +64, far index in the halfword, flags in the byte at +67) and sets bit 1 of a
+/// link's flags when it leads nowhere, to a type 1 record whose byte at +40 is not the id, or to a type 2 record whose byte at
+/// +193 is not the id and from which 0x52b58 finds no links reaching different records; otherwise clears it. Returns 0.
+#[unsafe(export_name = "rb_fn_52c74")]
+#[unsafe(link_section = ".text.fn_52c74")]
+#[inline(never)]
+pub unsafe extern "C" fn mark_links_off_the_path(table: u64, index: u64) -> u64 {
+    unsafe {
+        let rec = table.wrapping_add(index << 10);
+        let want = rd8(rec + 193) as i8 as i64 as u64;
+        if want == u64::MAX {
+            return 0;
+        }
+        let mut flag = rec + 67;
+        let end = rec + 195;
+        loop {
+            let idx = rd16(flag - 3) as i16 as i64;
+            let far = table.wrapping_add((idx << 10) as u64);
+            let off = if idx == -1 {
+                true
+            } else {
+                let kind = rd8(far + 32);
+                if kind == 1 && want != rd8(far + 40) as u64 {
+                    true
+                } else if kind == 2 && want != rd8(far + 193) as u64 {
+                    fn_52b58(table, far + 32, want) == 0
+                } else {
+                    false
+                }
+            };
+            let flags = rd8(flag);
+            wr8(flag, if off { flags | 2 } else { flags & !2 });
+            flag += 16;
+            if flag == end {
+                return 0;
+            }
+        }
+    }
+}
+
+/// 0x52e08: Puts `new` into the singly linked list whose head pointer is at `*head` (links at +16), ordered by 0x52784. When a
+/// record that compares equal is already there it returns it and changes nothing, else 0.
+/// Rust is 20 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_52e08")]
+#[unsafe(link_section = ".text.ovf.fn_52e08")]
+#[inline(never)]
+pub unsafe extern "C" fn insert_record_in_order(new: u64, head: *mut u64) -> u64 {
+    unsafe {
+        let mut link = head as u64;
+        loop {
+            let cur = rd64(link);
+            if cur != 0 {
+                let c = fn_52784(new, cur);
+                if c == 0 {
+                    return cur;
+                }
+                if c > 0 {
+                    link = cur + 16;
+                    continue;
+                }
+            }
+            wr64(link, new);
+            wr64(new + 16, cur);
+            return 0;
+        }
+    }
+}
+
+/// 0x582a0: For each node index in the halfword list `list` (count in its first halfword), when the record's doubleword at
+/// +784 in `table` is nonzero writes it to register `0x8000 | n << 3` of the router at +776 (0x58714). 0, or -1 when a write fails.
+#[unsafe(export_name = "rb_fn_582a0")]
+#[unsafe(link_section = ".text.fn_582a0")]
+#[inline(never)]
+pub unsafe extern "C" fn write_listed_router_registers(table: u64, list: u64, n: u64) -> i64 {
+    unsafe {
+        let reg = (n << 3) | 0x8000;
+        let mut k = 0u64;
+        while (k as i64) < rd16(list) as i16 as i64 {
+            let rec = table.wrapping_add(((rd16(list + 2 + 2 * k) as i16 as i64) << 10) as u64);
+            let value = rd64(rec + 784);
+            if value != 0 {
+                if fn_58714(rd64(rec + 776), 0, reg, value) < 0 {
+                    return -1;
+                }
+            }
+            k += 1;
+        }
+        0
+    }
+}
+
+/// 0x5ce88: Writes `value` to register `reg` of the router the lookup 0x5306c gives for `name` through the local node (0x58714).
+/// 0, or -1 after printing why it failed.
+/// Rust is 4 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_5ce88")]
+#[unsafe(link_section = ".text.ovf.fn_5ce88")]
+#[inline(never)]
+pub unsafe extern "C" fn write_named_router_register(ctx: u64, name: u64, reg: u64, value: u64) -> i64 {
+    unsafe {
+        let args = [name, value];
+        let route = fn_5306c(ctx, 0, name, 0);
+        if route == -1 {
+            fn_680cc(gv!(-28872) + 488, core::ptr::read_volatile(&args[0]));
+            return -1;
+        }
+        let r = fn_58714(route as u64, 0, reg as i32 as i64 as u64, core::ptr::read_volatile(&args[1]));
+        if r < 0 {
+            let text = fn_27b70(r);
+            fn_680cc(gv!(-28872) + 544, text, core::ptr::read_volatile(&args[0]), route, reg);
+            return -1;
+        }
+        0
+    }
+}
+
+/// 0x5cf3c: `write_named_router_register`'s twin for a read: the value goes to `*out` (0x5875c).
+/// Rust is 4 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_5cf3c")]
+#[unsafe(link_section = ".text.ovf.fn_5cf3c")]
+#[inline(never)]
+pub unsafe extern "C" fn read_named_router_register(ctx: u64, name: u64, reg: u64, out: u64) -> i64 {
+    unsafe {
+        let args = [name, out];
+        let route = fn_5306c(ctx, 0, name, 0);
+        if route == -1 {
+            fn_680cc(gv!(-28872) + 488, core::ptr::read_volatile(&args[0]));
+            return -1;
+        }
+        let r = fn_5875c(route as u64, 0, reg as i32 as i64 as u64, core::ptr::read_volatile(&args[1]));
+        if r < 0 {
+            let text = fn_27b70(r);
+            fn_680cc(gv!(-28872) + 600, text, core::ptr::read_volatile(&args[0]), route, reg);
+            return -1;
+        }
+        0
+    }
+}
+
+/// 0x509b8: Looks up the router `name` leads to from the local node, waits for it to be idle and reads its board
+/// information into `out` (0x508a0, 512-byte kind), then clears register 0x118. 0, or -1 after printing why not.
+#[unsafe(export_name = "rb_fn_509b8")]
+#[unsafe(link_section = ".text.fn_509b8")]
+#[inline(never)]
+pub unsafe extern "C" fn read_router_board_info(name: u64, out: u64) -> i64 {
+    unsafe {
+        let kept = out;
+        let route = fn_5306c(fn_6b5d0() << 33 | 0xA800_0000_0200_0000, 0, name, 0);
+        if route == -1 {
+            fn_680cc(POOL_LOW + 3168);
+            return -1;
+        }
+        if (fn_52800(route as u64, 10000, 3_000_000) as i64) < 0 {
+            fn_680cc(POOL_LOW + 3216, route);
+            return -1;
+        }
+        let got = fn_508a0(core::ptr::read_volatile(&kept), fn_6b5d0(), 0x200, route as u64);
+        if fn_527dc(route as u64) < 0 {
+            fn_680cc(POOL_LOW + 3272, route);
+            return -1;
+        }
+        if got == 0 {
+            return 0;
+        }
+        fn_680cc(POOL_LOW + 3336, route);
+        -1
+    }
+}
+
+/// 0x515e8: For each used link of the router entry `rec` (flags bit 1 clear) that leads to a type 1 node entry of `table` whose
+/// bit 31 is clear, looks that node's record up (0x51a98) and, unless the node entry is already known (0x50ec8), writes the
+/// router's half and the board slot's word into the record's port `port` (halfword at +72, word at +76 of its eight bytes
+/// per port). 0, or -1 after printing why not.
+/// Rust is 12 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_515e8")]
+#[unsafe(link_section = ".text.ovf.fn_515e8")]
+#[inline(never)]
+pub unsafe extern "C" fn connect_router_port_to_hub(table: u64, rec: u64, entry: u64, port: u64) -> i64 {
+    unsafe {
+        let mut slot = 0u64;
+        let mut first = MaybeUninit::<u64>::uninit();
+        let mut second = MaybeUninit::<u64>::uninit();
+        if fn_51000(rd16(entry + 2) as i16 as i64, rd64(entry + 32), &mut slot as *mut u64 as u64, 0) != 0 {
+            fn_680cc(gv!(-28944) + 31536, rd16(entry + 2) as i16 as u64);
+            return -1;
+        }
+        let mut link = rec;
+        let end = rec + 128;
+        while link != end {
+            let idx = rd16(link + 32) as i16 as i64;
+            if idx != -1 && rd8(link + 35) & 2 == 0 {
+                let node = table.wrapping_add((idx << 10) as u64);
+                if rd8(node + 32) == 1 && rd32(node + 36) & 0x8000_0000 == 0 {
+                    let a = first.as_mut_ptr() as u64;
+                    let b = second.as_mut_ptr() as u64;
+                    let found = fn_51a98(rd16(node + 34) as i16 as i64, rd64(rec + 8), a, b);
+                    if found != 0 && fn_50ec8(table, rd64(rec + 8), a, b, rd8(rec + 161) as i8 as i64, 0) != 0 {
+                        fn_680cc(gv!(-28944) + 31712, rd16(node + 34) as i16 as u64);
+                        return -1;
+                    }
+                    let at = second.assume_init() + (port << 3);
+                    wr32(at + 76, slot as u32);
+                    wr16(at + 72, rd16(entry + 2));
+                }
+            }
+            link += 16;
+        }
+        0
+    }
+}
+
+/// 0x51754: Connects the node entry `entry` to its board slot (0x51000) for the far entry `far`. A type 2 far entry is a
+/// router: the local node's record for it (0x51a98, then 0x50ec8 for a duplicate) is the link; a type 1 far entry (bit 31
+/// clear) is the record 0x50d54 finds in its node. The slot gets the record's halfword at +32 and word, and bit 0 of
+/// its byte at +62 when bit 1 of the entry's byte at +19 is set. 0, or -1 after printing why not.
+#[unsafe(export_name = "rb_fn_51754")]
+#[unsafe(link_section = ".text.fn_51754")]
+#[inline(never)]
+pub unsafe extern "C" fn connect_hub_port(entry: u64, far: u64) -> i64 {
+    unsafe {
+        let mut found = 0u64;
+        let mut first = MaybeUninit::<u64>::uninit();
+        let mut second = MaybeUninit::<u64>::uninit();
+        if fn_51000(rd16(entry + 2) as i16 as i64, rd64(entry + 32), first.as_mut_ptr() as u64, second.as_mut_ptr() as u64) != 0 {
+            fn_680cc(gv!(-28944) + 31536, rd16(entry + 2) as i16 as u64);
+            return -1;
+        }
+        let kind = rd8(far);
+        if kind == 2 {
+            if fn_51a98(rd16(entry + 2) as i16 as i64, rd64(far + 8), &mut found as *mut u64 as u64, 0) != 0 {
+                let local = fn_6b5d0() << 33 | gv!(-32440);
+                let at = &mut found as *mut u64 as u64;
+                if fn_50ec8(local, rd64(far + 8), at, 0, rd8(far + 161) as i8 as i64, 0) != 0 {
+                    fn_680cc(gv!(-28944) + 31592, rd16(entry + 2) as i16 as u64, rd16(entry + 16) as i16 as u64);
+                    return -1;
+                }
+            }
+        } else if kind == 1 {
+            if rd32(far + 4) & 0x8000_0000 != 0 {
+                return 0;
+            }
+            found = fn_50d54(rd16(far + 2) as i16 as i64, 17, rd64(far + 32));
+        } else {
+            found = 0;
+        }
+        if found == 0 {
+            fn_680cc(gv!(-28944) + 31656, rd16(entry + 2) as i16 as u64, rd16(entry + 16) as i16 as u64);
+            return -1;
+        }
+        let second = second.assume_init();
+        wr16(second + 60, rd16(found + 32));
+        wr32(second + 64, found as u32);
+        if rd8(entry + 19) & 2 != 0 {
+            wr8(second + 62, rd8(second + 62) | 1);
+        }
+        0
+    }
+}
+
+/// 0x518c8: Over the node entries of `table` (count at +8, 1,024 bytes apart, entries at +32): a type 1 entry with byte 40
+/// `id`, bit 31 clear and a used link halfword at +48 (flags bit 1 clear) is connected (0x51754) to that link's entry; a type
+/// 2 entry with byte 193 `id` has each used link connected by what is on the far side (type 1: 0x515e8 unless bit 31 is set;
+/// type 2: 0x51110; else a message). The count is read again after each connection. Returns 0.
+#[unsafe(export_name = "rb_fn_518c8")]
+#[unsafe(link_section = ".text.fn_518c8")]
+#[inline(never)]
+pub unsafe extern "C" fn walk_links(table: u64, id: u64) -> i64 {
+    unsafe {
+        let mut count = lw(table + 8);
+        let mut i = 0i64;
+        let mut e = table;
+        if count > 0 {
+            loop {
+                let kind = rd8(e + 32);
+                if kind == 1 {
+                    let idx = rd16(e + 48) as i16 as i64;
+                    if id == rd8(e + 40) as u64 && rd32(e + 36) & 0x8000_0000 == 0 && idx != -1 && rd8(e + 51) & 2 == 0 {
+                        fn_51754(e + 32, table.wrapping_add((idx << 10) as u64) + 32);
+                        count = lw(table + 8);
+                    }
+                } else if kind == 2 && id == rd8(e + 193) as u64 {
+                    let mut link = e;
+                    let mut port = 1u64;
+                    loop {
+                        let idx = rd16(link + 64) as i16 as i64;
+                        if idx != -1 && rd8(link + 67) & 2 == 0 {
+                            let far = table.wrapping_add((idx << 10) as u64);
+                            let far_kind = rd8(far + 32);
+                            if far_kind == 1 {
+                                if rd32(far + 36) & 0x8000_0000 == 0 {
+                                    fn_515e8(table, e + 32, far + 32, port);
+                                }
+                            } else if far_kind == 2 {
+                                fn_51110(table, e + 32, far + 32, port);
+                            } else {
+                                fn_680cc(gv!(-28944) + 31488);
+                            }
+                        }
+                        port += 1;
+                        link += 16;
+                        if link == e + 128 {
+                            break;
+                        }
+                    }
+                    count = lw(table + 8);
+                }
+                i += 1;
+                e += 1024;
+                if i >= count {
+                    break;
+                }
+            }
+        }
+        0
+    }
+}
+
+/// 0x5260c: Makes a board for `first` (0x51e88) and notes it in the 128-bit set at +26,504 of the PROM's node table (cleared
+/// first); then for each type 1 entry of `table` with byte 40 `id` whose halfword at +34 is not in the set makes its board
+/// too and adds it. The first failing result, else 0.
+/// Rust is 12 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_5260c")]
+#[unsafe(link_section = ".text.ovf.fn_5260c")]
+#[inline(never)]
+pub unsafe extern "C" fn make_boards_for_node_id(table: u64, first: u64, a: u64, b: u64, id: u64) -> u64 {
+    unsafe {
+        let result = fn_51e88(table, first, a, b);
+        if result != 0 {
+            return result;
+        }
+        let set = || g!(-28936) + 26504;
+        fn_64198(set(), 24);
+        let mut h = first;
+        let mut i = 0i64;
+        let mut e = table;
+        loop {
+            if (h as i64) < 128 {
+                let w = set() + ((h >> 6) << 3);
+                wr64(w, rd64(w) | 1u64 << (63 - (h & 63)));
+            }
+            let count = lw(table + 8);
+            loop {
+                if i >= count {
+                    return 0;
+                }
+                let cur = e;
+                i += 1;
+                e += 1024;
+                if rd8(cur + 32) == 1 && id == rd8(cur + 40) as u64 {
+                    h = rd16(cur + 34) as i16 as i64 as u64;
+                    if (h >> 6).wrapping_add(1) >= 4 || rd64(set() + ((h >> 6) << 3)) & (1u64 << (63 - (h & 63))) == 0 {
+                        let r = fn_51e88(table, h, a, b);
+                        if r != 0 {
+                            return r;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 0x528dc: Waits for the router `route` to be idle (0x52800), then sets (`op` not 1) or clears (`op` 1) the bits of `bits`
+/// (a byte) in register 0x10 when `which` has bit 0, and, when it has bit 1, in the register of each port whose bit is set in
+/// `ports` (register `(p & 1) << 11 | (p & 14) << 15 | 0x18` for p from 2). Register 0x118 is cleared at the end. The last
+/// register result, or -1 when that clear fails; the wait's result when it fails.
+#[unsafe(export_name = "rb_fn_528dc")]
+#[unsafe(link_section = ".text.fn_528dc")]
+#[inline(never)]
+pub unsafe extern "C" fn change_router_mask_bits(route: u64, bits: u64, op: u64, which: u64, ports: u64) -> i64 {
+    unsafe {
+        let mut value = MaybeUninit::<u64>::uninit();
+        let mut r = fn_52800(route, 10000, 3_000_000) as i64;
+        if r < 0 {
+            fn_680cc(gv!(-28952) + 23248, route);
+            return r;
+        }
+        let at = value.as_mut_ptr() as u64;
+        let byte = bits & 0xFF;
+        'work: {
+            if which & 1 != 0 {
+                r = fn_5875c(route, 0, 0x10, at);
+                if r < 0 {
+                    break 'work;
+                }
+                let v = *value.as_ptr();
+                *value.as_mut_ptr() = if op == 1 { v & !byte } else { byte | v };
+                r = fn_58714(route, 0, 0x10, *value.as_ptr());
+                if r < 0 {
+                    break 'work;
+                }
+            }
+            if which & 2 != 0 {
+                let mut j = 0u32;
+                loop {
+                    if ports & (1u64 << j) != 0 {
+                        let p = opaque(j as u64 + 2) as u32;
+                        let reg = ((p & 1) << 11 | (p & 14) << 15 | 0x18) as u64;
+                        r = fn_5875c(route, 0, reg, at);
+                        if r < 0 {
+                            break 'work;
+                        }
+                        let v = *value.as_ptr();
+                        *value.as_mut_ptr() = if opaque(op) == 1 { !byte & v } else { byte | v };
+                        r = fn_58714(route, 0, reg, *value.as_ptr());
+                        if r < 0 {
+                            break 'work;
+                        }
+                    }
+                    j += 1;
+                    if j == 8 {
+                        break;
+                    }
+                }
+            }
+        }
+        if fn_527dc(route) < 0 {
+            fn_680cc(gv!(-28952) + 23304, route);
+            return -1;
+        }
+        r
+    }
+}
+
+/// 0x58400: For router record `index` of `table`, whose parent port is bits 17:14 of its doubleword at +784 and whose route is
+/// at +776, looks at its eight links: a type 2 neighbour (not the first record) with bits 17:14 of its +784 clear is claimed
+/// (the link's far port into those bits, the route extended by this link's port 0x58268, its index appended to the halfword
+/// list `list`); one that is the first, or already claimed, and whose port is this record's parent port is remembered. A type 1
+/// neighbour whose bits 28 and 16 of the word at +36 are clear is counted. The low six bits of +784 become the count when
+/// anything was claimed or counted, and the remembered neighbour's port set at +784 gets this port's bit.
+#[unsafe(export_name = "rb_fn_58400")]
+#[unsafe(link_section = ".text.fn_58400")]
+#[inline(never)]
+pub unsafe extern "C" fn claim_router_neighbours(table: u64, index: u64, list: *mut i16) {
+    unsafe {
+        let rec = table.wrapping_add(index << 10);
+        let parent = (rd64(rec + 784) >> 14) & 0xF;
+        let route = rd64(rec + 776);
+        let mut claimed = false;
+        let mut hubs = 0u64;
+        let mut parent_link = 0u64;
+        let mut parent_port = 0u64;
+        let mut j = 1u64;
+        while j != 9 {
+            let at = rec + (j << 4);
+            let idx = rd16(at + 48) as i16 as i64;
+            let far = table.wrapping_add((idx << 10) as u64);
+            let port = rd8(at + 50) as u64;
+            let kind = rd8(far + 32);
+            if kind == 2 {
+                if idx == 1 || rd64(far + 784) & 0x3C000 != 0 {
+                    if parent == j {
+                        parent_link = far + 776;
+                        parent_port = port;
+                    }
+                } else {
+                    claimed = true;
+                    wr64(far + 784, rd64(far + 784) & 0xFFFF_FFFF_FFFC_3FFF | port << 14);
+                    wr64(far + 776, fn_58268(route, j));
+                    let n = *list;
+                    *list = n + 1;
+                    *list.add(n as usize + 1) = idx as i16;
+                }
+            } else if kind == 1 && rd32(far + 36) & 0x1000_0000 == 0 && rd32(far + 36) & 0x1_0000 == 0 {
+                hubs += 1;
+            }
+            j += 1;
+        }
+        if claimed || hubs != 0 {
+            wr64(rec + 784, hubs | rd64(rec + 784) & !0x3F);
+            if parent_link != 0 {
+                let w = rd64(parent_link + 8);
+                let bit = (1u32.wrapping_shl(parent_port as u32 - 1) as i32 as i64 as u64) | (w >> 6) & 0xFF;
+                wr64(parent_link + 8, w & 0xFFFF_FFFF_FFFF_C03F | bit << 6);
+            }
+        }
+    }
+}
+
+/// 0x29054: Sends one vector request (register `reg` of the chip `route` leads to, `write` the command code: 0 reads, 1 writes
+/// `*buf`) through the local vector registers and polls the status for its valid bit up to 10,000 times, printing every fault
+/// flag the answer shows. Gives 0 when clean, else -1 (a down local link or a timeout included). A code other than 1 stores the read-data
+/// register at `buf`; a non-zero code writes `*buf` first.
+#[unsafe(export_name = "rb_fn_29054")]
+#[unsafe(link_section = ".text.fn_29054")]
+#[inline(never)]
+pub unsafe extern "C" fn poll_vector_status(route: u64, reg: u64, write: u64, buf: u64) -> i64 {
+    unsafe {
+        if fn_34b50() == 0 {
+            fn_680cc(gv!(-31496) + 6616);
+            return -1;
+        }
+        let clear = g!(-32400);
+        rd64(g!(-32416));
+        wr64(g!(-32408), route);
+        wr64(g!(-32392), clear);
+        wr64(g!(-32384), clear);
+        let data = if write != 0 { rd64(buf) } else { clear };
+        let masked = reg & 0xFF_FFF8;
+        wr64(g!(-32376), data);
+        wr64(g!(-32368), masked | write | (0x123 << 40));
+        let mut polls = 0u64;
+        let status = loop {
+            let s = rd64(g!(-32360));
+            if s >> 63 != 0 {
+                break s;
+            }
+            polls += 1;
+            if polls == 10000 {
+                fn_680cc(gv!(-31496) + 6648, 10000u64);
+                if write != 1 {
+                    wr64(buf, rd64(g!(-32384)));
+                }
+                return -1;
+            }
+        };
+        let f = gv!(-31496);
+        fn_680cc(f + 6696);
+        fn_680cc(f + 6704);
+        let mut bad = false;
+        if status >> 62 & 1 != 0 {
+            fn_680cc(f + 6712);
+            bad = true;
+        }
+        match status & 7 {
+            4 => {
+                fn_680cc(f + 6728);
+                bad = true;
+            }
+            5 => {
+                fn_680cc(f + 6744);
+                bad = true;
+            }
+            6 => {
+                fn_680cc(f + 6760);
+                bad = true;
+            }
+            _ => {}
+        }
+        if status >> 40 & 0x7FF != 0x123 {
+            fn_680cc(f + 6776);
+            bad = true;
+        }
+        if status >> 32 & 0xFF != 0 {
+            fn_680cc(f + 6800, status >> 32 & 0xFF);
+            bad = true;
+        }
+        if masked != status & 0xFF_FFF8 {
+            fn_680cc(f + 6824);
+            bad = true;
+        }
+        if bad {
+            fn_680cc(f + 6848, status >> 51 & 0x7FF);
+        }
+        fn_680cc(f + 6864, polls);
+        if bad {
+            fn_680cc(f + 6880, rd64(g!(-32392)));
+            fn_680cc(f + 6912, rd64(g!(-32384)));
+        }
+        if write != 1 {
+            wr64(buf, rd64(g!(-32384)));
+        }
+        if bad { -1 } else { 0 }
+    }
+}
+
+/// 0x27da0: The network setup command, `(args, argc)`. Refused with a message naming the platform when the platform register's
+/// type field is 4; a down local link is reported. With a count it pops a node number and a route and gives the node to
+/// `program_remote_node`. Without, it runs the discovery (0x587a4, mode 2), numbers the nodes, lists the NASIDs, calculates
+/// and distributes the routes and sets each remote node's id; a failed id set prints its status text and ends the command.
+#[unsafe(export_name = "rb_fn_27da0")]
+#[unsafe(link_section = ".text.fn_27da0")]
+#[inline(never)]
+pub unsafe extern "C" fn configure_network_command(args: u64, argc: u64) {
+    unsafe {
+        let mut popped = [0u64; 2];
+        if argc != 0 {
+            popped[0] = fn_3d28c(args) & 0xFFFF;
+            popped[1] = fn_3d28c(args);
+        }
+        let id = g!(-32624);
+        // The register is read three times, as SGI's code does.
+        if rd64(id) & 0xF000 == 0x4000 {
+            let name = if rd64(id) & 0xF000 == 0x4000 {
+                POOL + 4416
+            } else if rd64(id) & 0xF000 == 0x8000 {
+                POOL + 4424
+            } else {
+                POOL + 4432
+            };
+            fn_680cc(POOL + 4384, name);
+            return;
+        }
+        if fn_34b50() == 0 {
+            fn_680cc(gv!(-31496) + 6616);
+            return;
+        }
+        if argc != 0 {
+            program_remote_node(popped[0] as i16 as i64, popped[1]);
+            return;
+        }
+        if fn_38ba8(args, 0) != 0 {
+            return;
+        }
+        let local = fn_6b5d0();
+        if fn_587a4(2) < 0 {
+            return;
+        }
+        let table = (local << 33) | g!(-32440);
+        if fn_5d63c(table, 0) < 0 {
+            return;
+        }
+        fn_680cc(gv!(-31496) + 7464);
+        let mut i = 1i64;
+        while i < lw(table + 8) {
+            let rec = table + ((i as u64) << 10);
+            if rd8(rec + 32) == 1 {
+                fn_680cc(gv!(-31496) + 7480, rd16(rec + 34) as i16 as u64);
+            }
+            i += 1;
+        }
+        fn_680cc(gv!(-31496) + 7488);
+        if fn_5d450(table) < 0 || fn_5cff0() < 0 {
+            return;
+        }
+        fn_67d4c(g!(-31512) + 816);
+        let mut i = 1i64;
+        while i < lw(table + 8) {
+            let rec = table + ((i as u64) << 10);
+            if rd8(rec + 32) == 1 {
+                let route = fn_5306c(table, 0, i as u64, 0);
+                let r = fn_27c20(route as u64, rd16(rec + 34) as i16 as u64);
+                if r < 0 {
+                    fn_680cc(gv!(-31496) + 7520, fn_27b70(r));
+                    return;
+                }
+            }
+            i += 1;
+        }
+        fn_680cc(gv!(-31496) + 7560);
+    }
+}
+
+/// 0x26938: Identifies the hub `route` leads to, seen through port `port` of record `from` of the table `base`. It reads the
+/// hub's id register 0x608000 until it is not all ones (a try every 100 ms, up to 120 s, or until the interrupt key is pressed;
+/// the id is then 0), finds the record with the id's low 48 bits or appends one, and sets the record's type, hub byte and port
+/// and links it into `from`. Register 0x680010 bit 0 clear sets bit 1 of the flag byte at +51; the link check 0x25c90 runs, the
+/// port flags (0x608008) are decoded, and bit 28 of the word at +36 takes `id` bits 39:32 into +34. Returns the record's index,
+/// or -1 after a message when a register read fails or no record can be made.
+#[unsafe(export_name = "rb_fn_26938")]
+#[unsafe(link_section = ".text.fn_26938")]
+#[inline(never)]
+pub unsafe extern "C" fn discover_hub(base: u64, from: u64, port: u64, link_arg: u64, route: u64, id: u64, diag_arg: u64) -> i64 {
+    unsafe {
+        let pool = g!(-31512);
+        let debug = g!(-31520);
+        // Kept in memory, not in saved registers, across the wait loop's calls.
+        let mut kept = [link_arg, diag_arg, from];
+        let kp = kept.as_mut_ptr() as u64;
+        let mut key = 0u64;
+        let mut ident = MaybeUninit::<u64>::uninit();
+        let mut flags = MaybeUninit::<u64>::uninit();
+        let (ip, fp) = (ident.as_mut_ptr() as u64, flags.as_mut_ptr() as u64);
+        if lw(debug) != 0 {
+            fn_67d4c(pool + 14888, route, id, from, port);
+        }
+        let deadline = fn_6b73c() + 120_000_000;
+        let low = loop {
+            let r = fn_5875c(route, 0, imm!(0x60_8000), ip);
+            if r < 0 {
+                fn_680cc(pool + 14936, route, fn_27b70(r));
+                return -1;
+            }
+            // Built inside the loop, as are the two `imm!` constants: held across its calls they cost saved registers.
+            let ones = pin(u64::MAX);
+            if rd64(ip) != ones {
+                break rd64(ip) & (ones >> 16);
+            }
+            if deadline < fn_6b73c() || fn_5c3c4(&mut key as *mut u64 as u64) != 0 {
+                wr64(ip, 0);
+                wr64(fp, 0);
+                break 0;
+            }
+            fn_6b79c(imm!(100_000));
+        };
+        if lw(debug) != 0 {
+            fn_67d4c(pool + 14984, low);
+        }
+        if rd64(ip) != 0 {
+            let r = fn_5875c(route, 0, 0x60_8008, fp);
+            if r < 0 {
+                fn_680cc(pool + 15016, route, fn_27b70(r));
+                return -1;
+            }
+        }
+        if lw(debug) != 0 {
+            fn_67d4c(pool + 15064, rd64(ip), rd64(fp));
+        }
+        let mut index = if low == 0 { -1 } else { fn_263fc(base, low) };
+        if index < 0 {
+            index = fn_27210(base, low);
+            if index < 0 {
+                return -1;
+            }
+        }
+        let rec = base + ((index as u64) << 10);
+        wr8(rec + 0x21, ((id >> 28) & 0xF) as u8);
+        wr8(rec + 0x28, (rd64(ip) >> 48) as u8);
+        let near = base + (rd64(kp + 16) << 10);
+        let kind = rd8(near + 0x20);
+        if kind == 1 {
+            wr8(near + 0x32, 0xFF);
+            wr16(near + 0x30, index as u16);
+        } else if kind == 2 {
+            let link = near + (port << 4);
+            wr8(link + 0x32, 0xFF);
+            wr16(link + 0x30, index as u16);
+        }
+        wr8(rec + 0x32, port as u8);
+        wr16(rec + 0x30, rd64(kp + 16) as u16);
+        let mut up = MaybeUninit::<u64>::uninit();
+        let up_p = up.as_mut_ptr() as u64;
+        if fn_5875c(route, 0, 0x68_0010, up_p) < 0 {
+            fn_680cc(pool + 15096, route);
+            wr64(up_p, 0);
+        }
+        let debug_now = lw(debug);
+        // `pin` keeps the compare a single set-on-less-than; otherwise it becomes a longer xor sequence.
+        wr8(rec + 0x33, (rd8(rec + 0x33) & 0xFD) | (((pin(rd64(up_p) & 1) == 0) as u8) << 1));
+        if debug_now != 0 {
+            fn_67d4c(pool + 15144);
+        }
+        let diag = fn_25c90(rd64(kp + 8), base, rd64(kp + 16), port, index as u64, rd64(kp), route);
+        fn_270b8(rec + 0x20, rd64(fp));
+        if lw(rec + 0x24) & 0x1000_0000 != 0 {
+            wr16(rec + 0x22, ((id >> 32) & 0xFF) as u16);
+        }
+        if diag != 0 {
+            fn_680cc(pool + 15176, rd16(rec + 0x2E) as i16 as u64);
+        }
+        if lw(debug) != 0 {
+            fn_67d4c(pool + 15224, rd64(fp), lw(rec + 0x24) as u64, rd8(rec + 0x29) as u64);
+        }
+        index
+    }
+}
+
+unsafe extern "C" {
+    fn fn_52188(table: u64, links: u64, skip: u64) -> u64;
+    fn fn_52208(table: u64, index: u64, id: u64) -> u64;
+    fn fn_5236c(table: u64, index: u64, id: u64) -> u64;
+    fn fn_525b4(table: u64, index: u64, id: u64) -> u64;
+    fn fn_5260c(table: u64, first: u64, links: u64, kind: u64, id: u64) -> u64;
+    fn fn_5f778(rec: u64, kind: u64) -> u64;
+}
+
+/// 0x52e98: For node record `index` of `table`, lists in order (0x52e08, on nodes in its frame) one entry for each of its
+/// eight links (16 bytes apart from +64, far index in the halfword, -1 unused): the id (byte +193) and key (+40) of the far
+/// record when this record's flags at +38 and the far one's say to (or the PROM's flag word is set and the far level, bits
+/// 14:12, is below this one's), else the id (+40) and key (+64) of a far type 1 record. Returns the id two adjacent list
+/// entries share; when two pairs share different ids, -1 if bit 0 of this record's flags is set, else the first pair's id;
+/// with no pair, the first entry's id; 0 for an empty list.
+/// Rust is 4 bytes over SGI's span, so it runs from a hole.
+#[unsafe(export_name = "rb_fn_52e98")]
+#[unsafe(link_section = ".text.ovf.fn_52e98")]
+#[inline(never)]
+pub unsafe extern "C" fn pick_common_link_id(table: u64, index: u64) -> i64 {
+    unsafe {
+        let rec = table.wrapping_add(index << 10);
+        let mut level = pin(0);
+        if lw(g!(-28928)) != 0 {
+            level = (rd16(rec + 38) as u64 >> 12) & 7;
+        }
+        let mut nodes = MaybeUninit::<[[u64; 3]; 8]>::uninit();
+        let mut node = nodes.as_mut_ptr() as u64;
+        let mut head = 0u64;
+        let hp = &mut head as *mut u64 as u64;
+        let mut link = rec;
+        let end = pin(rec + 128);
+        loop {
+            let idx = rd16(link + 64) as i16 as i64;
+            link += 16;
+            if idx != imm!(-1i64) as i64 {
+                let far = table.wrapping_add((idx << 10) as u64);
+                let mine = rd16(rec + 38);
+                let theirs = pin(rd16(far + 38) as u64);
+                let router = (level != 0 && ((theirs >> 12) & 7) < level)
+                    || (mine & 1 != 0 && (mine & 2 != 0 || theirs & 1 == 0));
+                if router {
+                    wr8(node + 10, rd8(far + 193));
+                    wr64(node, rd64(far + 40));
+                    asm!("/* router */");
+                    fn_52e08(node, opaque(hp));
+                    node += 24;
+                } else if rd8(far + 32) as u64 == imm!(1) {
+                    wr8(node + 10, rd8(far + 40));
+                    wr64(node, rd64(far + 64));
+                    asm!("/* hub */");
+                    fn_52e08(node, opaque(hp));
+                    node += 24;
+                }
+            }
+            if link == end {
+                break;
+            }
+        }
+        let first = rd64(hp);
+        if first == 0 {
+            return 0;
+        }
+        let mut found = -1i64;
+        let mut prev = first;
+        let mut cur = rd64(first + 16);
+        while cur != 0 {
+            let id = pin(core::ptr::read_volatile((cur + 10) as *const i8) as i64 as u64) as i64;
+            if core::ptr::read_volatile((prev + 10) as *const i8) as i64 == id {
+                if found == -1 {
+                    found = id;
+                } else if id != found {
+                    let low = rd16(rec + 38) as i64 & 1;
+                    return if low != 0 { -1 } else { found };
+                }
+            }
+            prev = cur;
+            cur = rd64(cur + 16);
+        }
+        if found == -1 {
+            found = core::ptr::read_volatile((first + 10) as *const i8) as i64;
+        }
+        found
+    }
+}
+
+/// 0x5a204: For each entry of `table` (count at +8, 1,024 bytes each) whose id is `id`: a hub entry (kind 1, bit 31 of the
+/// word at +36 clear) whose link at +48 leads to a router with that id gets boards from 0x5260c, the first marked with the
+/// router's byte; a router entry (kind 2) gets a fat-tree router board (0x525b4) when the PROM's flag word is set and its
+/// level bits at +38 are, a repeater board (0x5236c) when bit 1 of +38 is set, a meta router board (0x52208) when bit 0 is,
+/// else, when the hubs behind its links are ready (0x52188), boards of the local node (0x5260c) with bit 6 set in the
+/// first one's kind 9 slot. Each step prints which it takes. 0, or -1 after a message when 0x5260c makes nothing.
+#[unsafe(export_name = "rb_fn_5a204")]
+#[unsafe(link_section = ".text.fn_5a204")]
+#[inline(never)]
+pub unsafe extern "C" fn make_boards_for_each_entry(table: u64, id: u64) -> i64 {
+    unsafe {
+        let mut count = lw(table + 8);
+        let mut flag_word;
+        let mut i = 0i64;
+        let mut rec = table;
+        if count <= 0 {
+            return 0;
+        }
+        loop {
+            let kind = rd8(rec + 32);
+            if kind == 1 && id == rd8(rec + 40) as u64 {
+                let far_i = rd16(rec + 48) as i16 as i64;
+                if rd32(rec + 36) & 0x8000_0000 == 0 && far_i != -1 {
+                    let far = table.wrapping_add((far_i << 10) as u64);
+                    if rd8(far + 32) == 2 && id == rd8(far + 193) as u64 {
+                        let half = rd16(rec + 34) as i16 as u64;
+                        let r = fn_5260c(table, half, far + 32, 0x31, rd8(far + 193) as i8 as i64 as u64);
+                        if r == 0 {
+                            fn_680cc(g!(-28888) + 31760, half);
+                            return -1;
+                        }
+                        wr8(r + 16, rd8(far + 193));
+                        count = lw(table + 8);
+                    }
+                }
+            } else if kind == 2 && {
+                let mine = rd8(rec + 193) as u64;
+                // SGI's code reads the flag word in the branch's delay slot, wanted or not.
+                flag_word = lw(g!(-28880));
+                id == mine
+            } {
+                let flags = rd16(rec + 38);
+                let pool = g!(-28888);
+                if flag_word != 0 && (flags as i16 >> 12) & 7 != 0 {
+                    fn_67d4c(pool + 31800, rd64(rec + 40));
+                    fn_525b4(table, i as u64, id);
+                } else if flags & 2 != 0 {
+                    fn_67d4c(pool + 31832, rd64(rec + 40));
+                    fn_5236c(table, i as u64, id);
+                } else if flags & 1 != 0 {
+                    fn_67d4c(pool + 31872, rd64(rec + 40));
+                    fn_52208(table, i as u64, id);
+                } else if fn_52188(table, rec + 32, 0) != 0 {
+                    fn_67d4c(pool + 31904, rd64(rec + 40));
+                    let r = fn_5260c(table, fn_6b5d0(), rec + 32, 0x31, id);
+                    if r == 0 {
+                        fn_67d4c(pool + 31936, rd64(rec + 40), fn_6b5d0());
+                    } else {
+                        wr8(r + 16, rd8(rec + 193));
+                        let slot = fn_5f778(r, 9);
+                        wr8(slot + 2, rd8(slot + 2) | 0x40);
+                    }
+                }
+                count = lw(table + 8);
+            }
+            i += 1;
+            rec += 1024;
+            if i >= count {
+                return 0;
+            }
+        }
+    }
+}
+
+unsafe extern "C" {
+    fn fn_44b34(rec: u64, key: u64) -> u64;
+    fn fn_44ba4(unit: u64, out: u64) -> i64;
+    fn fn_51ba8(rec: u64) -> u64;
+    fn fn_51bfc(rec: u64, units: u64) -> u64;
+    fn fn_518c8(table: u64, node: u64) -> u64;
+    fn fn_65670(code: u64) -> u64;
+    fn fn_68ad8(unit: u64, text: u64) -> u64;
+    fn fn_68d20(unit: u64, code: u64) -> u64;
+}
+
+/// Bits 39:0 of a node's block address, the part a stored offset or a table pointer contributes.
+const OFFSET_MASK: u64 = 0xFF_FFFF_FFFF;
+/// The window the nodes' configuration blocks are read through, node 0's.
+const WINDOW: u64 = 0x9600_0000_0000_0000;
+
+/// The record a 32-bit offset (sign-extended) names inside the node `node_bits` (number shifted left 33), 0 for no offset.
+#[inline(always)]
+fn chain_at(off: i64, node_bits: u64) -> u64 {
+    if off == 0 { 0 } else { WINDOW | (off as u64).wrapping_add(node_bits) & OFFSET_MASK }
+}
+
+/// The header of the configuration block of `node_bits` (a node number shifted left 33) and the offset of its first record.
+#[inline(always)]
+unsafe fn chain_head(node_bits: u64) -> (u64, i64) {
+    unsafe {
+        let blk = WINDOW.wrapping_add(node_bits);
+        let hdr = blk | (rd64((blk | 0x2000) + 72) & OFFSET_MASK);
+        (hdr, lw(hdr + 20))
+    }
+}
+
+/// 0x58eac: Counts the hub records of the table for node `table[+40]` (not flagged at bit 28, its region word not 0xc000, block header
+/// magic right) whose configuration chain holds a record with a slot of kind 0x2f, stopping at the first; a block with a wrong
+/// magic is reported. The controller id (0x44ba4, a read failure is printed and ends the call) picks flags from 0x37, 0x38, 0x39
+/// and 0x51, and with the count, the region word and the router count at +20 they decide whether the routers are wanted. Prints
+/// the count and the decision and, when wanted, a line for each later record of the node, with controller names for id 0x39.
+#[unsafe(export_name = "rb_fn_58eac")]
+#[unsafe(link_section = ".text.fn_58eac")]
+#[inline(never)]
+pub unsafe extern "C" fn check_router_config(table: u64) {
+    unsafe {
+        let node = rd8(table + 0x28) as i8 as i64 as u64;
+        let mut chip = MaybeUninit::<u32>::uninit();
+        let cp = chip.as_mut_ptr() as u64;
+        let status = fn_44ba4(fn_6b5d0(), cp);
+        if status < 0 {
+            fn_680cc(gv!(-28888) + 24264, fn_6b5d0(), status as u64);
+            return;
+        }
+        let code = rd32(cp);
+        let (is37, is38, is39, is51) = (code == 0x37, code == 0x38, code == 0x39, code == 0x51);
+        let mut found = 0u32;
+        if lw(table + 8) > 0 {
+            let mut idx = 0i64;
+            let mut rec = table;
+            loop {
+                'skip: {
+                    if rd8(rec + 32) != 1 || rd32(rec + 36) & 0x1000_0000 != 0 {
+                        break 'skip;
+                    }
+                    let hub = rd16(rec + 34) as i16 as i64;
+                    let bits = (hub as u64) << 33;
+                    if rd64(g!(-32648) + bits) & 0xF000 == 0xC000 || node != rd8(rec + 40) as u64 || rd32(rec + 36) & 0x8000_0000 != 0 || hub == -1 {
+                        break 'skip;
+                    }
+                    let (hdr, first) = chain_head(bits);
+                    if rd64(hdr) != g!(-32024) {
+                        fn_680cc(gv!(-28888) + 24328);
+                        break 'skip;
+                    }
+                    let mut cur = fn_44b34(chain_at(first, bits), 0x70);
+                    while cur != 0 {
+                        if fn_5f778(cur, 0x2F) != 0 {
+                            found += 1;
+                            break;
+                        }
+                        cur = fn_44b34(chain_at(lw(cur), ((cur >> 33) & 0x7F) << 33), 0x70);
+                    }
+                }
+                rec += 1024;
+                idx += 1;
+                if found != 0 || idx >= lw(table + 8) {
+                    break;
+                }
+            }
+        }
+        let listed = rd64(g!(-32624)) & 0xF000 == 0x8000 || is37 || is38;
+        let count = lw(table + 20);
+        let wanted = if found != 0 { listed && count >= 5 } else if listed { count >= 2 || (is51 && count > 0) } else { is51 && count > 0 };
+        fn_67d4c(gv!(-28888) + 24392, fn_6b5d0(), found as u64, wanted as u64);
+        if wanted && lw(table + 8) >= 2 {
+            let mut i = 1i64;
+            let mut rec = table + 1024;
+            let mut n = lw(table + 8);
+            while i < n {
+                if rd8(rec + 32) == 1 && rd32(rec + 36) & 0x1000_0000 == 0 && node == rd8(rec + 40) as u64 {
+                    fn_680cc(gv!(-28888) + 24456);
+                    if is39 {
+                        fn_68d20(fn_03ad4(), 0x102);
+                        fn_68ad8(fn_03ad4(), gv!(-28888) + 24488);
+                    }
+                    fn_65670(0xB2);
+                    n = lw(table + 8);
+                }
+                i += 1;
+                rec += 1024;
+            }
+        }
+    }
+}
+
+/// 0x59f20: For the node `node`: gives each hub record's configuration chain entries of kind 0x11 their units (0x51bfc), last
+/// module (0x51ba8) and the record's node byte; for each router record of the node whose hubs are not all ready (0x52188) it walks
+/// the eight link slots and sets bit 2 of byte +9 of the record 0x51a98 finds for every usable hub after the first. Then runs
+/// the link walk 0x518c8. Returns 0.
+#[unsafe(export_name = "rb_fn_59f20")]
+#[unsafe(link_section = ".text.fn_59f20")]
+#[inline(never)]
+pub unsafe extern "C" fn link_pass(table: u64, node: u64) -> u64 {
+    unsafe {
+        let mut idx = 0i64;
+        let mut rec = table;
+        while idx < lw(table + 8) {
+            let kind = rd8(rec + 32);
+            if kind == 1 {
+                if node == rd8(rec + 40) as u64 && rd32(rec + 36) & 0x8000_0000 == 0 {
+                    let bits = ((rd16(rec + 34) as i16 as i64) as u64) << 33;
+                    let (_, first) = chain_head(bits);
+                    let mut cur = chain_at(first, bits);
+                    while cur != 0 {
+                        if rd8(cur + 5) == 0x11 {
+                            fn_51bfc(cur, rd64(rec + 64));
+                            fn_51ba8(cur);
+                            wr8(cur + 16, rd8(rec + 40));
+                        }
+                        cur = chain_at(lw(cur), ((cur >> 33) & 0x7F) << 33);
+                    }
+                }
+            } else if kind == 2 && rd16(rec + 38) & 1 == 0 && fn_52188(table, rec + 32, 0) == 0 && node == rd8(rec + 0xC1) as u64 {
+                let mut usable = 0;
+                let mut link = rec;
+                while link != rec + 128 {
+                    let far = rd16(link + 64) as i16 as i64;
+                    link += 16;
+                    let other = table.wrapping_add((far as u64) << 10);
+                    if far != -1 && rd8(other + 32) == 1 && rd32(other + 36) & 0x8000_0000 == 0 && rd8(other + 40) as u64 == node {
+                        if usable != 0 {
+                            let mut slot = MaybeUninit::<u64>::uninit();
+                            let sp = slot.as_mut_ptr() as u64;
+                            if fn_51a98(rd16(other + 34) as i16 as i64, rd64(rec + 40), sp, 0) == 0 {
+                                let found = rd64(sp);
+                                wr8(found + 9, rd8(found + 9) | 4);
+                            }
+                        }
+                        usable += 1;
+                    }
+                }
+            }
+            idx += 1;
+            rec += 1024;
+        }
+        fn_518c8(table, node);
+        0
+    }
+}
+
+unsafe extern "C" {
+    fn fn_3c7a4(args: u64, buf: u64);
+    fn fn_642b8();
+    fn fn_667f0(a: u64, b: u64) -> i64;
+    fn fn_67dc8(buf: u64, n: u64, timeout: u64, default: u64) -> u64;
+    fn fn_27454(w: u64, n: u64) -> u64;
+}
+
+/// 0x38c10: The monitor reset command. With an argument (`argc` not 0) it must be the word `all`, the mode check (0x38ba8) must
+/// allow it and a `y` or `Y` must answer the prompt (10 seconds); then the network is discovered (0x587a4) and, for every record of the
+/// local node's table, a hub gets 1 in its register 0x680010 and a router gets 0xff ORed into register 0x10 and written to the
+/// eight port registers from 0x18 up. Prints that the system is resetting and resets this node (0x642b8).
+#[unsafe(export_name = "rb_fn_38c10")]
+#[unsafe(link_section = ".text.fn_38c10")]
+#[inline(never)]
+pub unsafe extern "C" fn reset_system_command(args: u64, argc: u64) {
+    unsafe {
+        if argc != 0 {
+            let mut word = MaybeUninit::<[u8; 32]>::uninit();
+            let buf = word.as_mut_ptr() as u64;
+            fn_3c7a4(args, buf);
+            if fn_667f0(buf, gv!(-31400) + 4072) != 0 {
+                fn_680cc(gv!(-31400) + 4080);
+                return;
+            }
+            if fn_38ba8(args, 0) != 0 {
+                return;
+            }
+            fn_680cc(gv!(-31400) + 4104);
+            if fn_67dc8(buf, 32, 10_000_000, gv!(-31376) + 11536) == 0 || (rd8(buf) != b'y' && rd8(buf) != b'Y') {
+                fn_680cc(gv!(-31400) + 4152);
+                return;
+            }
+            if fn_587a4(2) < 0 {
+                return;
+            }
+            // The table, index, route and port counter live in stack slots, as in SGI's code, so the frame and the loop match.
+            let mut table = (fn_6b5d0() << 33) | gv!(-32440);
+            let (mut idx, mut route, mut port, mut seen) = (0i64, 0u64, 0i64, 0u64);
+            core::ptr::write_volatile(&mut table, table);
+            core::ptr::write_volatile(&mut idx, 0);
+            let mut rec = table;
+            if lw(table + 8) > 0 {
+                loop {
+                    let t = core::ptr::read_volatile(&table);
+                    core::ptr::write_volatile(&mut route, fn_5306c(t, 0, core::ptr::read_volatile(&idx) as u64, 0) as u64);
+                    let mut kind = rd8(rec + 32) as u64;
+                    if kind == fresh(1) {
+                        fn_58714(core::ptr::read_volatile(&route), 0, fresh(0x68_0010), fresh(1));
+                        kind = rd8(rec + 32) as u64;
+                    }
+                    if kind == fresh(2) {
+                        fn_5875c(core::ptr::read_volatile(&route), 0, 0x10, &mut seen as *mut u64 as u64);
+                        fn_58714(core::ptr::read_volatile(&route), 0, 0x10, core::ptr::read_volatile(&seen) | 0xFF);
+                        core::ptr::write_volatile(&mut port, fresh(2) as i64);
+                        loop {
+                            let p = core::ptr::read_volatile(&port);
+                            fn_58714(core::ptr::read_volatile(&route), 0, ((p & 1) << 11 | (p & 0xE) << 15 | 0x18) as u64, 0xFF);
+                            let np = core::ptr::read_volatile(&port) + 1;
+                            core::ptr::write_volatile(&mut port, np);
+                            if np == fresh(10) as i64 {
+                                break;
+                            }
+                        }
+                    }
+                    let ni = core::ptr::read_volatile(&idx) + 1;
+                    core::ptr::write_volatile(&mut idx, ni);
+                    rec += 1024;
+                    if ni >= core::ptr::read_volatile((core::ptr::read_volatile(&table) + 8) as *const i32) as i64 {
+                        break;
+                    }
+                }
+            }
+        }
+        fn_680cc(gv!(-31400) + 4168);
+        fn_642b8();
+    }
+}
+
+/// The distance, modulo 8, from port `n` up to hop `i` of `route`; the hop is read again after the compare, as SGI's code does.
+#[inline(always)]
+unsafe fn gap_from(route: u64, i: i64, n: u64) -> u64 {
+    unsafe {
+        let i = i as u64;
+        if fn_27444(route, i) < n { fn_27444(route, i).wrapping_sub(n).wrapping_add(8) } else { fn_27444(route, i).wrapping_sub(n) }
+    }
+}
+
+/// The distance, modulo 8, from hop `j` of `back` up to hop `i` of `fwd`, each hop read again after the compare.
+#[inline(always)]
+unsafe fn gap_between(fwd: u64, i: i64, back: u64, j: i64) -> u64 {
+    unsafe {
+        let (i, j) = (i as u64, j as u64);
+        if fn_27444(fwd, i) < fn_27444(back, j) {
+            fn_27444(fwd, i).wrapping_sub(fn_27444(back, j)).wrapping_add(8)
+        } else {
+            fn_27444(fwd, i).wrapping_sub(fn_27444(back, j))
+        }
+    }
+}
+
+/// The port field of a router's register 0x200 + 8 * slot: the next hop's port, from the two reads SGI's code makes of it.
+#[inline(always)]
+unsafe fn port_field(w: u64, i: i64) -> u64 {
+    unsafe {
+        let a = fn_27444(w, i as u64);
+        let b = fn_27444(w, i as u64);
+        ((a + 1) & 0xE) << 15 | ((b + 1) & 1) << 11 | 0x200
+    }
+}
+
+/// 0x274b8: Writes the port offsets a packet needs along `route` (the hop ports, a nibble each from the low end). Each of the
+/// `n` routers it passes must answer register 0 with a router's id (0x3017) and have the bit for its hop port set, else -8;
+/// the port number it reports and the hop ports give the difference modulo 8 that goes into the previous router's register
+/// at `0x200 + 8 * router_slot` plus the port fields (the first hop's goes to the PROM table at +0x1000 of the entry for
+/// `router_slot` instead), then the hub's register `0x681000 + 8 * hub_slot`, then the same back along the route with the
+/// hub's slot. Prints each step. 0 when the route is empty, else the last write's status or the first failure's (its text is
+/// printed).
+#[unsafe(export_name = "rb_fn_274b8")]
+#[unsafe(link_section = ".text.fn_274b8")]
+#[inline(never)]
+pub unsafe extern "C" fn write_route_port_offsets(route: u64, hub_slot: u64, router_slot: u64) -> i64 {
+    unsafe {
+        let n = fn_27484(route) as i32;
+        if n == 0 {
+            fn_67d4c(gv!(-31512) + 22848);
+            return 0;
+        }
+        let mut hops = 0u64;
+        let router8 = (router_slot as i32).wrapping_mul(8) as i64;
+        let hub8 = (hub_slot as i32).wrapping_mul(8) as i64;
+        let entry = g!(-32456).wrapping_add(router8 as u64);
+        let r = 'work: {
+            let mut i = 0i32;
+            if n > 0 {
+                loop {
+                    let at = i as i64;
+                    fn_67d4c(gv!(-31512) + 22896, fn_27454(route, at as u64));
+                    let mut head = 0u64;
+                    let r = fn_5875c(fn_27454(route, at as u64), 0, 0, &mut head as *mut u64 as u64);
+                    if r < 0 {
+                        break 'work r;
+                    }
+                    if (head >> 12) & 0xFFFF != 0x3017 {
+                        fn_680cc(gv!(-31512) + 22936, fn_27454(route, at as u64));
+                        break 'work -8;
+                    }
+                    if head & 1u64.wrapping_shl((fn_27444(route, at as u64) * 2 + 35) as u32) == 0 {
+                        fn_680cc(gv!(-31512) + 22968, fn_27454(route, at as u64), fn_27444(route, at as u64));
+                        break 'work -8;
+                    }
+                    let arrive = (head >> 52) & 0xF;
+                    fn_67d4c(gv!(-31512) + 23008, fn_27454(route, at as u64), arrive);
+                    hops = fn_58268(arrive, hops);
+                    if i == 0 {
+                        fn_67d4c(gv!(-31512) + 23048, router_slot, gap_from(route, at, arrive));
+                        wr64(entry + 0x1000, gap_from(route, at, arrive));
+                    } else {
+                        let prev = (i - 1) as i64;
+                        let (low, port) = (fn_27454(route, prev as u64), fn_27444(route, prev as u64));
+                        fn_67d4c(gv!(-31512) + 23088, low, router_slot, port, gap_from(route, at, arrive));
+                        let gap = gap_from(route, at, arrive);
+                        let reg = (router8 as u64).wrapping_add(port_field(hops, 1));
+                        let r = fn_58714(fn_27454(route, prev as u64), 0, reg as i32 as i64 as u64, gap);
+                        if r < 0 {
+                            break 'work r;
+                        }
+                    }
+                    i += 1;
+                    if i == n {
+                        break;
+                    }
+                }
+            }
+            fn_67d4c(gv!(-31512) + 23152, hops);
+            let last = (n - 1) as i64;
+            fn_67d4c(gv!(-31512) + 23176, hub_slot, gap_between(hops, 0, route, last));
+            let gap = gap_between(hops, 0, route, last);
+            let r = fn_58714(route, 0, (hub8 as i32).wrapping_add(0x68_1000) as i64 as u64, gap);
+            if r < 0 || n < 2 {
+                break 'work r;
+            }
+            let (mut j, mut k, mut back, mut at) = (0i32, 1i32, n - 2, n - 1);
+            loop {
+                let low = fn_27454(route, at as i64 as u64);
+                let hj = fn_27444(hops, j as i64 as u64);
+                let fwd = gap_between(hops, k as i64, route, back as i64);
+                fn_67d4c(gv!(-31512) + 23088, low, hub_slot, hj, fwd);
+                let gap = gap_between(hops, k as i64, route, back as i64);
+                let reg = (hub8 as u64).wrapping_add(port_field(route, at as i64));
+                let r = fn_58714(fn_27454(route, at as i64 as u64), 0, reg as i32 as i64 as u64, gap);
+                if r < 0 {
+                    break 'work r;
+                }
+                j += 1;
+                at -= 1;
+                back -= 1;
+                if j == n - 1 {
+                    break 'work r;
+                }
+                k += 1;
+            }
+        };
+        if r < 0 {
+            fn_680cc(gv!(-31512) + 23224, fn_27b70(r));
+        }
+        r
+    }
+}
+
+/// Offsets of the fat-tree route messages in the string pool the global pointer table holds.
+const FAT_TRACE: u64 = 13800;
+const FAT_CHAIN_ERR: u64 = 13832;
+const FAT_CONFLICT: u64 = 13960;
+const FAT_NO_DEPTH: u64 = 13920;
+const FAT_ENTRY: u64 = 14016;
+const FAT_LEFT: u64 = 14048;
+const FAT_DONE: u64 = 14088;
+
+/// 0x5c438: Gives each router record of `base` a depth (7 = not reached yet, from bit 0 of its halfword at +38) and each of
+/// the eight link slots of a depth a route type in a nine-word row of the PROM's table (0x80 free, 0x40 set with the kind of the
+/// record behind the link, bits 5:4 the class), following links through routers with bit 1 set; 0 when two links of a slot
+/// disagree or a depth is impossible. Returns the depths used when the numbering fits the router count at +16, else 0.
+#[unsafe(export_name = "rb_fn_5c438")]
+#[unsafe(link_section = ".text.fn_5c438")]
+#[inline(never)]
+pub unsafe extern "C" fn calculate_fat_tree_routes(base: u64) -> u64 {
+    unsafe {
+        let mut i = 0i32;
+        while i < lw(base + 8) as i32 {
+            let r = base + ((i as u64) << 10);
+            if rd8(r + 32) == 2 {
+                let h = rd16(r + 38);
+                wr16(r + 38, h & 0x8FFF | if h & 1 != 0 { 0x7000 } else { 0 });
+            }
+            i += 1;
+        }
+        let mut left = (lw(base + 20) as i32) << 3;
+        if left <= 0 {
+            return 0;
+        }
+        let mut level = 0i32;
+        let mut acc = 0i32;
+        let mut row = 0u64;
+        while level < 7 && left > 0 {
+            let next = ((level + 1) as u64) << 12;
+            let mut placed = 0i32;
+            let mut seq = -1i32;
+            let mut j = 0i32;
+            while j != 8 {
+                let e = gv!(-28856) + ((j as u64 + row) << 2) + 12;
+                wr32(e, 0x80);
+                let mut r = 0i32;
+                while r < lw(base + 8) as i32 {
+                    let rec = base + ((r as u64) << 10);
+                    r += 1;
+                    if rd8(rec + 32) != 2 || (rd16(rec + 38) >> 12) & 7 != level as u16 {
+                        continue;
+                    }
+                    left -= 1;
+                    let slot = rec + ((j as u64) << 4);
+                    let far = rd16(slot + 64) as i16 as i64;
+                    if rd16(rec + 38) & 2 != 0 || far == -1 {
+                        continue;
+                    }
+                    let mut nidx = far;
+                    let mut nrec = base.wrapping_add((far as u64) << 10);
+                    let kind = rd8(nrec + 32);
+                    let mut val = kind as i64 | 0x40;
+                    if kind == 2 {
+                        let mut pb = rd8(slot + 66) as i32;
+                        let mut h = rd16(nrec + 38);
+                        while h & 2 != 0 {
+                            let v = ((pb + 3) % 8) as u64;
+                            let hop = nrec + (v << 4);
+                            if (h >> 12) & 7 == 7 {
+                                wr16(nrec + 38, next as u16 | rd16(nrec + 38) & 0x8FFF);
+                                if rd32(gv!(-28848) + 0x1C48) != 0 {
+                                    fn_67d4c(gv!(-28872) + FAT_TRACE, nidx, (level + 1) as u64);
+                                }
+                            }
+                            let far2 = rd16(hop + 64) as i16 as i64;
+                            let n2 = base.wrapping_add((far2 as u64) << 10);
+                            if far2 == -1 || rd8(n2 + 32) != 2 {
+                                fn_67d4c(gv!(-28872) + FAT_CHAIN_ERR, nidx, pb as u64, v + 1);
+                                return 0;
+                            }
+                            pb = rd8(hop + 66) as i32;
+                            nidx = far2;
+                            nrec = n2;
+                            h = rd16(n2 + 38);
+                        }
+                        let nd = ((h >> 12) & 7) as i32;
+                        let mut k = 0i32;
+                        let mut found = false;
+                        while k != j {
+                            let s = rec + (((k % 8) as u64) << 4);
+                            let mut f3 = rd16(s + 64) as i16 as i64;
+                            let mut p3 = rd8(s + 66) as i32;
+                            let mut t = base.wrapping_add((f3 as u64) << 10);
+                            if f3 != -1 && rd8(t + 32) == 2 {
+                                while rd16(t + 38) & 2 != 0 {
+                                    let v = ((p3 + 3) % 8) as u64;
+                                    f3 = rd16(t + (v << 4) + 64) as i16 as i64;
+                                    p3 = rd8(t + (v << 4) + 66) as i32;
+                                    t = base.wrapping_add((f3 as u64) << 10);
+                                }
+                            }
+                            if f3 == nidx {
+                                found = true;
+                                break;
+                            }
+                            k += 1;
+                        }
+                        if found {
+                            val = 0x52 | (((k % 8) as i64 + 1) << 8);
+                        } else if nd == 7 {
+                            wr16(nrec + 38, next as u16 | rd16(nrec + 38) & 0x8FFF);
+                            if rd32(gv!(-28848) + 0x1C48) != 0 {
+                                fn_67d4c(gv!(-28872) + FAT_TRACE, nidx, (level + 1) as u64);
+                            }
+                            val = 0x62;
+                        } else if nd == level + 1 {
+                            val = 0x62;
+                        } else if nd == level {
+                            val = 0x72;
+                        } else if nd != level - 1 {
+                            if rd32(gv!(-28848) + 0x1C48) != 0 {
+                                fn_67d4c(gv!(-28872) + FAT_NO_DEPTH, (r - 1) as u64, j as u64 + 1, nd as u64, level as u64);
+                            }
+                            return 0;
+                        } else {
+                            val = 0x42;
+                        }
+                    }
+                    let cur = lw(e);
+                    if cur & 0x40 != 0 && cur != val {
+                        if rd32(gv!(-28848) + 0x1C48) != 0 {
+                            fn_67d4c(gv!(-28872) + FAT_CONFLICT, (r - 1) as u64, j as u64 + 1, val as u64);
+                        }
+                        return 0;
+                    }
+                    if cur == 0x80 {
+                        wr32(e, val as u32);
+                    }
+                }
+                let cur = lw(e);
+                if cur & 0x40 != 0 && (cur >> 4) & 3 == 0 {
+                    placed += 1;
+                    seq += 1;
+                    wr32(e, ((cur as u32 & 0xFFFF_00FF) | (((seq << (acc & 31)) as u32) << 8)) & !0x40);
+                }
+                j += 1;
+            }
+            let mut n = placed - 1;
+            let mut bits = 0i32;
+            while n > 0 {
+                n >>= 1;
+                bits += 1;
+            }
+            acc += bits;
+            let mut run = acc - 1;
+            let mut m = 0u64;
+            while m < 8 {
+                let ea = gv!(-28856) + level as u64 * 36 + 12 + 4 * m;
+                m += 1;
+                let mut w = lw(ea);
+                if w & 0x80 != 0 {
+                    continue;
+                }
+                if w & 0x40 != 0 {
+                    let class = (w as u32 >> 4) & 3;
+                    if class == 1 {
+                        let v = lw(gv!(-28856) + (((w as u32 >> 8) & 0xFF) as u64 + row) * 4 + 8);
+                        if (v as u32 >> 4) & 3 != 2 {
+                            wr32(ea, v as u32);
+                            w = v;
+                        }
+                    } else if class == 3 {
+                        acc += 1;
+                        run += 1;
+                        w = ((w & !0xFF00 | (run as i64) << 8) as u32 & !0x40) as i32 as i64;
+                        wr32(ea, w as u32);
+                    }
+                }
+                if rd32(gv!(-28848) + 0x1C48) != 0 {
+                    fn_67d4c(gv!(-28872) + FAT_ENTRY, level as u64, m, w as u64);
+                }
+            }
+            row += 9;
+            if level == 0 {
+                acc = 0;
+            }
+            level += 1;
+        }
+        if acc == 0 {
+            return 0;
+        }
+        if left > 0 {
+            fn_680cc(gv!(-28872) + FAT_LEFT, 7);
+            return 0;
+        }
+        let mut x = lw(base + 16) as i32 - 1;
+        let mut k = 0i32;
+        while x > 0 {
+            x >>= 1;
+            k += 1;
+        }
+        if acc - k < -3 {
+            return 0;
+        }
+        wr32(gv!(-28848) + 0x1C4C, (k - acc) as u32);
+        fn_67d4c(gv!(-28872) + FAT_DONE, (k - acc) as u64);
+        level as u64
+    }
+}
+
+/// Writes `hub`'s record into port `port` of `slot`; bit 0 of byte +74 marks a link whose flags have bit 1 set.
+#[inline(always)]
+unsafe fn note_far_hub(slot: u64, rec: u64, port: u64, hub: u64) {
+    unsafe {
+        let at = slot + (port << 3);
+        wr32(at + 76, hub as u32);
+        wr16(at + 72, rd16(hub + 32));
+        if rd8(rec + (port << 4) + 19) & 2 != 0 {
+            wr8(at + 74, rd8(at + 74) | 1);
+        }
+    }
+}
+
+/// 0x51110: For the link `port` of router entry `rec` to router entry `far`, writes the board record of a hub on the far
+/// side into port `port` of each hub's slot on the near side (the slot 0x50ec8 finds when none was counted). 0, or -1.
+#[unsafe(export_name = "rb_fn_51110")]
+#[unsafe(link_section = ".text.fn_51110")]
+#[inline(never)]
+pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far: u64, port: u64) -> i64 {
+    unsafe {
+        let mut hub = 0u64;
+        let mut found = 1u64;
+        let hub_p = &mut hub as *mut u64 as u64;
+        let key = rd64(far + 8);
+        let mut l = far;
+        'far: {
+            loop {
+                'skip: {
+                    let idx = rd16(l + 32) as i16 as i64;
+                    if idx == -1 || rd8(l + 35) & 2 != 0 {
+                        break 'skip;
+                    }
+                    let n = table.wrapping_add((idx << 10) as u64);
+                    let kind = rd8(n + 32);
+                    if kind == 1 {
+                        if rd32(n + 36) & 0x8000_0000 != 0 {
+                            break 'skip;
+                        }
+                        found = fn_51a98(rd16(n + 34) as i16 as i64, key, hub_p, 0);
+                    }
+                    if rd16(far + 6) & 1 != 0 && kind == 2 {
+                        let mut k = n;
+                        loop {
+                            let h = rd16(k + 64) as i16 as i64;
+                            if h != -1 {
+                                let m = table.wrapping_add((h << 10) as u64);
+                                if rd8(m + 32) == 1 && rd32(m + 36) & 0x8000_0000 == 0 {
+                                    found = fn_51a98(rd16(m + 34) as i16 as i64, key, hub_p, 0);
+                                    if found == 0 {
+                                        break 'far;
+                                    }
+                                }
+                            }
+                            k = opaque(k + 16);
+                            if k == n + 128 {
+                                break;
+                            }
+                        }
+                    }
+                    if found == 0 {
+                        break 'far;
+                    }
+                }
+                l = opaque(l + 16);
+                if l == far + 128 {
+                    break;
+                }
+            }
+            if fn_50ec8(table, key, hub_p, 0, rd8(far + 161) as i8 as i64, 0) != 0 {
+                return -1;
+            }
+        }
+        let mut count = 0i32;
+        let mut failed = false;
+        let mut first = 0u64;
+        let mut slot = 0u64;
+        let first_p = &mut first as *mut u64 as u64;
+        let slot_p = &mut slot as *mut u64 as u64;
+        let key = rd64(rec + 8);
+        let id = rd8(rec + 161) as i8 as i64;
+        let mut l = rec;
+        let mut off = 0u64;
+        loop {
+            'skip: {
+                let idx = rd16(l + 32) as i16 as i64;
+                if idx == -1 {
+                    break 'skip;
+                }
+                let n = table.wrapping_add((idx << 10) as u64);
+                if rd8(l + 35) & 2 == 0 {
+                    if rd8(n + 32) == 1 {
+                        if rd32(n + 36) & 0x8000_0000 != 0 {
+                            break 'skip;
+                        }
+                        count += 1;
+                        if fn_51a98(rd16(n + 34) as i16 as i64, key, first_p, slot_p) == 0 {
+                            note_far_hub(slot, rec, port, hub);
+                        } else {
+                            failed = true;
+                        }
+                    }
+                    if rd16(rec + 6) & 1 != 0 && rd8(n + 32) == 2 {
+                        let mut k = n;
+                        loop {
+                            let h = rd16(k + 64) as i16 as i64;
+                            if h != -1 {
+                                let m = table.wrapping_add((h << 10) as u64);
+                                if rd8(m + 32) == 1 && rd32(m + 36) & 0x8000_0000 == 0 {
+                                    count += 1;
+                                    if fn_51a98(rd16(m + 34) as i16 as i64, key, first_p, slot_p) == 0 {
+                                        note_far_hub(slot, rec, port, hub);
+                                    }
+                                }
+                            }
+                            k = opaque(k + 16);
+                            if k == n + 128 {
+                                break;
+                            }
+                        }
+                    }
+                } else if rd16(n + 38) & 1 != 0 {
+                    let mut a = 0u64;
+                    let mut b = 0u64;
+                    let mut c = 0u64;
+                    let (a_p, b_p, c_p) = (&mut a as *mut u64 as u64, &mut b as *mut u64 as u64, &mut c as *mut u64 as u64);
+                    if fn_50ec8(table, key, b_p, a_p, id, 0) == 0 && b != 0 {
+                        fn_50ec8(table, rd64(n + 40), c_p, 0, id, 0);
+                        if c != 0 && a != 0 {
+                            wr32(a + off + 84, c as u32);
+                            wr16(a + off + 80, rd16(c + 32));
+                            if fn_50ec8(table, key, b_p, a_p, id, 1) == 0 && b != 0 && a != 0 {
+                                wr32(a + off + 84, c as u32);
+                                wr16(a + off + 80, rd16(c + 32));
+                            }
+                        }
+                    }
+                }
+            }
+            l = opaque(l + 16);
+            off += 8;
+            if l == rec + 128 {
+                break;
+            }
+        }
+        if count == 0 || failed {
+            if fn_50ec8(table, key, first_p, slot_p, id, 0) != 0 {
+                return -1;
+            }
+            note_far_hub(slot, rec, port, hub);
+        }
+        0
+    }
+}
+
+unsafe extern "C" {
+    fn fn_23578(base: u64, queue: u64, start: u64);
+    fn fn_2353c(queue: u64) -> u64;
+    fn fn_234fc(queue: u64) -> i64;
+    fn fn_233cc(base: u64, index: i64) -> u64;
+    fn fn_234ac(n: i64, map: u64) -> u64;
+}
+
+/// 0x237d0: Gives every router reachable from the router hub record `index` hangs off a 16-bit id, walking breadth first with
+/// the routers whose flag bit 0 is set queued apart. A neighbour (past any pass-through routers, which copy the id of the one
+/// before) gets its id from the current router's by flipping a bit or adding a step, taken from bits 15:8 of a word of
+/// `steps_a` or `steps_b` or, with the DisableExpress word set, of the table by dimension; each hub on a router gets its id
+/// plus a step. 0 when the walk ends, -1 for a bad record, an id used twice or links that disagree (reported by 0x24178).
+#[unsafe(export_name = "rb_fn_237d0")]
+#[unsafe(link_section = ".text.fn_237d0")]
+#[inline(never)]
+pub unsafe extern "C" fn assign_router_ids(base: u64, index: u64, steps_a: u64, steps_b: u64) -> i64 {
+    unsafe {
+        let flag = g!(-31576);
+        let mut qa = MaybeUninit::<[u64; 33]>::uninit();
+        let mut qb = MaybeUninit::<[u64; 33]>::uninit();
+        let qa = qa.as_mut_ptr() as u64;
+        let qb = qb.as_mut_ptr() as u64;
+        let mut seen = MaybeUninit::<[u64; 8]>::uninit();
+        let seen_p = seen.as_mut_ptr() as u64;
+        for i in 0..8 {
+            wr64(seen_p + 8 * i, 0);
+        }
+        let mut start = rd16(base.wrapping_add(index << 10) + 48) as i16 as i64;
+        let rec0 = base.wrapping_add((start as u64) << 10);
+        if rd16(rec0 + 34) as i16 == -1 {
+            let mut at = rec0;
+            if rd32(flag) == 0 {
+                let mut l = rec0;
+                while l != rec0 + 128 {
+                    let n = rd16(l + 64) as i16 as i64;
+                    if n != -1 {
+                        let far = base.wrapping_add((n as u64) << 10);
+                        if rd8(far + 32) == 2 && rd16(far + 38) & 1 != 0 {
+                            start = n;
+                            at = far;
+                            break;
+                        }
+                    }
+                    l += 16;
+                }
+            } else {
+                let want = (rd32(flag) as i32).wrapping_sub(1) as u32;
+                let mut i = 0i64;
+                while i < lw(base + 8) {
+                    let r = base.wrapping_add((i as u64) << 10);
+                    if rd8(r + 32) == 2 && want == (rd16(r + 38) as u32 >> 12) & 7 {
+                        start = i;
+                        at = r;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            wr16(at + 34, 0);
+        }
+        fn_23578(base, qa, start as u64);
+        fn_23550(qb);
+        let dbg = g!(-31528);
+        loop {
+            if fn_2353c(qa) != 0 && fn_2353c(qb) != 0 {
+                return 0;
+            }
+            let cur = if fn_2353c(qa) != 0 { fn_234fc(qb) } else { fn_234fc(qa) };
+            let rec = base.wrapping_add((cur as u64) << 10);
+            let fl = rd16(rec + 38);
+            if rd8(rec + 32) != 2 || rd16(rec + 34) as i16 == -1 || (fl >> 4) & 0xF != 1 {
+                fn_680cc(g!(-31560) + 12880, cur as u64);
+                return -1;
+            }
+            if lw(dbg + 7240) != 0 {
+                fn_67d4c(g!(-31560) + if fl & 1 == 0 { 12976 } else { 12920 }, cur as u64);
+            }
+            if rd16(rec + 38) & 1 == 0 {
+                let id = rd16(rec + 34) as i16 as i64;
+                if fn_234ac(id, seen_p) == 0 {
+                    fn_680cc(g!(-31560) + 13024);
+                    return -1;
+                }
+                let w = seen_p.wrapping_add(((id as u64) >> 6) << 3);
+                wr64(w, rd64(w) | 1u64.wrapping_shl(id as u32));
+            }
+            let dim = (((rd16(rec + 38) as u32 >> 8) & 0xF) + 1) << 8;
+            let mut ca = steps_a;
+            let mut cb = steps_b;
+            let mut link = rec;
+            let mut n = 1u32;
+            let mut k = 4i32;
+            loop {
+                let far_i = rd16(link + 64) as i16 as i64;
+                let mut port = rd8(link + 66) as u32;
+                let mut far = base.wrapping_add((far_i as u64) << 10);
+                let mut far_i2 = far_i;
+                if far_i != -1 && rd8(far + 32) == 2 && rd8(link + 67) & 0x10 == 0 {
+                    if lw(dbg + 7240) != 0 {
+                        fn_67d4c(g!(-31560) + 13088, n as u64);
+                    }
+                    let mut ff = rd16(far + 38);
+                    while ff & 2 != 0 {
+                        let p = (port + 3) & 7;
+                        wr16(far + 34, rd16(rec + 34));
+                        let l2 = far + 16 * p as u64;
+                        far_i2 = rd16(l2 + 64) as i16 as i64;
+                        port = rd8(l2 + 66) as u32;
+                        far = base.wrapping_add((far_i2 as u64) << 10);
+                        ff = rd16(far + 38);
+                    }
+                    let state = (ff >> 4) & 0xF;
+                    if state == 2 || fn_236b4(rec + 32, far + 32) >= 0 {
+                        if lw(dbg + 7240) != 0 {
+                            fn_67d4c(g!(-31560) + 13136, rd16(far + 34) as i16 as i64 as u64);
+                        }
+                    } else {
+                        let cf = rd16(rec + 38);
+                        let cid = rd16(rec + 34);
+                        let dc = ((cf >> 12) & 7) as u64;
+                        let df = ((ff >> 12) & 7) as u64;
+                        let sh = lw(dbg + 7244) as u32;
+                        let nid: u16;
+                        if cf & 1 == 0 {
+                            if ff & 1 == 0 {
+                                nid = (cid as u32 ^ 1u32.wrapping_shl(rd32(ca + 4) >> 8)) as u16;
+                            } else {
+                                let mut q = rd8(link + 66) as u64;
+                                if cid & 4 != 0 {
+                                    q = (((rd8(link + 66) as u32 + 3) & 7) + 1) as u64;
+                                }
+                                let w = if rd32(flag) == 0 {
+                                    rd32(steps_b + q * 4)
+                                } else {
+                                    rd32(g!(-31536) + (q + df * 9) * 4 + 8)
+                                };
+                                nid = cid.wrapping_sub((((w >> 8) & 0xFF) << (sh & 31)) as u16);
+                            }
+                        } else if rd32(flag) == 0 {
+                            let mut w = rd32(cb + 4) >> 8;
+                            if ff & 1 == 0 {
+                                if cid & 4 != 0 {
+                                    w = rd32(steps_b + ((k as u32 & 7) as u64) * 4 + 4) >> 8;
+                                }
+                                nid = cid.wrapping_add((((w & 0xFF) << (sh & 31))) as u16);
+                            } else {
+                                nid = (cid as u32 ^ 1u32.wrapping_shl(w)) as u16;
+                            }
+                        } else {
+                            let mut q = rd8(link + 66) as u64;
+                            let mut m = n as u64;
+                            if cid & 4 != 0 {
+                                q = (((rd8(link + 66) as u32 + 3) & 7) + 1) as u64;
+                                m = ((k as u32 & 7) + 1) as u64;
+                            }
+                            let tab = g!(-31536);
+                            let w = (rd32(tab + (m + dc * 9) * 4 + 8) >> 8) & 0xFF;
+                            if df == dc {
+                                nid = (cid as u32 ^ 1u32.wrapping_shl(w.wrapping_add(sh))) as u16;
+                            } else {
+                                let s = if dc < df {
+                                    ((rd32(tab + (q + df * 9) * 4 + 8) >> 8) & 0xFF).wrapping_neg() << (sh & 31)
+                                } else {
+                                    w << (sh & 31)
+                                };
+                                nid = cid.wrapping_add(s as u16);
+                            }
+                        }
+                        wr16(far + 34, nid);
+                        if lw(dbg + 7240) != 0 {
+                            fn_67d4c(g!(-31560) + 13112, nid as i16 as i64 as u64);
+                        }
+                    }
+                    if state == 0 {
+                        let nf = (dim as u64 | ((rd16(far + 38) as u64 & 0xFF0F) | 0x10) & 0xF0FF) as u16;
+                        wr16(far + 38, nf);
+                        fn_23470(if nf & 1 == 0 { qa } else { qb }, far_i2 as u64);
+                    }
+                }
+                ca += 4;
+                cb += 4;
+                k += 1;
+                n += 1;
+                if link + 16 == rec + 128 {
+                    break;
+                }
+                link += 16;
+            }
+            if lw(flag) == 0 {
+                let m = fn_233cc(base + 32, cur) as u8;
+                if m != 0 {
+                    fn_24178(base, cur, m as u64, g!(-31560) + 13168);
+                    return -1;
+                }
+            }
+            let f2 = rd16(rec + 38);
+            wr16(rec + 38, f2 & 0xFF0F | 0x20);
+            if f2 & 1 == 0 {
+                let mut c = steps_a;
+                let mut l = rec;
+                while l != rec + 128 {
+                    let far_i = rd16(l + 64) as i16 as i64;
+                    let far = base.wrapping_add((far_i as u64) << 10);
+                    if far_i != -1 && rd8(far + 32) == 1 {
+                        wr16(far + 34, rd16(rec + 34).wrapping_add(((rd32(c + 4) >> 8) & 0xFF) as u16));
+                    }
+                    c += 4;
+                    l += 16;
+                }
+            }
+        }
+    }
+}
+
+/// 0x44758: Waits until the port of table entry `index` shows the state `want_up` asks for (status bit 13 set for up), reading the
+/// status register (0x608008) through `table` and ending early when the interrupt key is pressed. A set bit 40 (unless
+/// bit 56 of `$f0`) or bit 35 flags the entry, or fails for the local one. Reports a link whose id is not `id`, the first ten
+/// times. 0, or -1 when the read or the local entry fails.
+#[unsafe(export_name = "rb_fn_44758")]
+#[unsafe(link_section = ".text.fn_44758")]
+#[inline(never)]
+pub unsafe extern "C" fn wait_for_link_state(table: u64, index: u64, want_up: u64, id: i64) -> i64 {
+    unsafe {
+        // The key flag, status, two texts and the poll count are stack slots, as in SGI's code.
+        let mut key = 0u64;
+        let mut status = MaybeUninit::<u64>::uninit();
+        let mut count = 0u64;
+        let text = gv!(-29056);
+        let entry = table + (index << 10);
+        let local = lw(table + 24) as u64 == index;
+        let who = if local { text + 992 } else { text + 1000 };
+        let dir = if want_up == 0 { text + 1016 } else { text + 1008 };
+        fn_67d4c(text + 936, who, dir, index, rd64(entry + 64), rd16(entry + 34) as i16 as i64);
+        let mut first_text = text + 1024;
+        let mut later_text = text + 1088;
+        core::ptr::write_volatile(&mut count, 0);
+        let mut first = 1u64;
+        let failed = loop {
+            if fn_5cf3c(table, index, imm!(0x60_8008), status.as_mut_ptr() as u64) < 0 {
+                break true;
+            }
+            fn_50b14(0);
+            let up = core::ptr::read_volatile(status.as_ptr()) & 0x2000 != 0;
+            if (if up { want_up != 0 } else { want_up == 0 }) || fn_5c3c4(&mut key as *mut u64 as u64) != 0 {
+                break false;
+            }
+            fn_50b14(0);
+            let s = core::ptr::read_volatile(status.as_ptr());
+            let flag = if s & imm64!(0x100_0000_0000i64) != 0 && (pin(fn_03a20() << 7) as i64) >= 0 {
+                0x4001_0000
+            } else if s & imm64!(0x8_0000_0000i64) != 0 {
+                0x1_0000
+            } else {
+                0
+            };
+            if flag != 0 {
+                if lw(table + 24) as u64 == index {
+                    break true;
+                }
+                wr32(entry + 36, rd32(entry + 36) | flag);
+                break false;
+            }
+            let r: u64;
+            asm!("addiu {t}, {a}, 1", "div $zero, {t}, {b}", "mfhi {r}", a = in(reg) core::ptr::read_volatile(&count), t = out(reg) _, b = in(reg) imm!(100), r = out(reg) r, options(nomem, nostack));
+            core::ptr::write_volatile(&mut count, r);
+            if r == 0 {
+                if first != 0 {
+                    fn_680cc(core::ptr::read_volatile(&first_text), rd64(entry + 64), rd16(entry + 46) as i16 as i64);
+                    first = 0;
+                } else {
+                    fn_680cc(core::ptr::read_volatile(&later_text));
+                }
+            }
+            fn_6b79c(imm!(100_000));
+            fn_50b14(0);
+        };
+        if failed {
+            fn_680cc(text + 1216, id, rd16(entry + 34) as i16 as i64);
+            return -1;
+        }
+        if first == 0 {
+            fn_680cc(text + 1092);
+        }
+        let s = core::ptr::read_volatile(status.as_ptr());
+        if id > 0 && id as u64 != (s >> 19) & 0xFFFF {
+            let shown = gv!(-29048) + 5408;
+            if lw(shown) < 10 {
+                fn_680cc(text + 1096, id, rd64(entry + 64) & 0xFFFF_FFFF_FFFF);
+                let n = lw(shown) + 1;
+                wr32(shown, n as u32);
+                if n == 10 {
+                    fn_680cc(text + 1168);
+                }
+            }
+        }
+        0
+    }
+}
+
+/// 0x5a588: Gives id `id` to the routers beside it. A router entry of `table` (count at +8, 1,024 bytes each) that already has the id
+/// is flagged (bit 3 of its halfword at +38). For a router with no id (byte at +193 is 255) whose links reach records with the id
+/// (0x52abc), it clears and sets the router's mask bits so that only those links count (0x528dc, a failure printed) and flags each
+/// link's byte at +67 by the mask; with several such links it queues the router for the id. It then lists the neighbours of its
+/// links in order (0x52e08), a hub by its key at +64 and a router by its key at +40, giving up on this router when a hub's
+/// register 0x604200 or a router's register 0x20 shows the link is not usable. Each pair of listed neighbours with the same byte
+/// goes into a list in the context (128 records at most, else a message), whose records are flagged the same way once
+/// it is thinned out; last, the queued routers get the id. 0.
+#[unsafe(export_name = "rb_fn_5a588")]
+#[unsafe(link_section = ".text.fn_5a588")]
+#[inline(never)]
+pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
+    unsafe {
+        let ctx = gv!(-28856);
+        let head_var = ctx + 0x6770;
+        wr64(head_var, 0);
+        let mut queued = MaybeUninit::<[i32; 128]>::uninit();
+        let queued = queued.as_mut_ptr() as *mut i32;
+        let mut n_queued = 0usize;
+        let mut ports = MaybeUninit::<u64>::uninit();
+        let mut list = MaybeUninit::<u64>::uninit();
+        let mut value = MaybeUninit::<u64>::uninit();
+        let mut near = MaybeUninit::<[[u64; 3]; 8]>::uninit();
+        let mut used = 0u64;
+        let mut i = 0u64;
+        while (i as i64) < core::ptr::read_volatile((table + 8) as *const i32) as i64 {
+            let rec = table + (i << 10);
+            'rec: {
+                if rd8(rec + 32) as u64 != imm!(2) {
+                    break 'rec;
+                }
+                let have = rd8(rec + 193) as u64;
+                if have == id {
+                    wr16(rec + 38, rd16(rec + 38) | 8);
+                    break 'rec;
+                }
+                if have != imm!(0xFF) {
+                    break 'rec;
+                }
+                if fn_52abc(table, rec + 32, id, ports.as_mut_ptr()) != 0 {
+                    let route = fn_5306c(table, 0, i, 0) as u64;
+                    let text = gv!(-28888);
+                    if fn_528dc(route, 0xFF, 1, 1, 0xFF) != 0 {
+                        fn_680cc(text + 24144, rd64(rec + 40));
+                    }
+                    let mask = if fn_528a0(*ports.as_ptr()) == 0 {
+                        *queued.add(n_queued) = i as i32;
+                        n_queued += 1;
+                        !*ports.as_ptr()
+                    } else {
+                        0xFF
+                    };
+                    if fn_528dc(route, mask, 1, 2, *ports.as_ptr()) != 0 {
+                        fn_680cc(text + 24144, rd64(rec + 40));
+                    }
+                    if fn_528dc(route, !mask, 2, 2, *ports.as_ptr()) != 0 {
+                        fn_680cc(text + 24144, rd64(rec + 40));
+                    }
+                    let mut j = 0u32;
+                    while j < 8 {
+                        let flags = rd8(rec + 67 + 16 * j as u64);
+                        wr8(rec + 67 + 16 * j as u64, if !mask & 1u32.unchecked_shl(j) as u64 == 0 { flags | 2 } else { flags & !2 });
+                        j += 1;
+                    }
+                }
+                *list.as_mut_ptr() = 0;
+                let mut cursor = 0usize;
+                let mut j = 0u64;
+                while j < 8 {
+                    let far_i = rd16(rec + 64 + 16 * j) as i16 as i64;
+                    j += 1;
+                    if far_i == -1 {
+                        continue;
+                    }
+                    let far = table.wrapping_add((far_i << 10) as u64);
+                    let slot = (near.as_mut_ptr() as *mut [u64; 3]).add(cursor) as u64;
+                    if rd8(far + 32) == 1 {
+                        if rd32(far + 36) & 0x1000_0000 == 0 {
+                            wr8(slot + 10, rd8(far + 40));
+                            wr64(slot, rd64(far + 64));
+                            fn_52e08(slot, list.as_mut_ptr() as u64);
+                            cursor += 1;
+                        } else {
+                            fn_5875c(fn_5306c(table, 0, far_i as u64, 0) as u64, 0, imm!(0x60_4200), value.as_mut_ptr() as u64);
+                            if *value.as_ptr() & 0x1_0000_0000 == 0 {
+                                break 'rec;
+                            }
+                        }
+                    } else if rd16(far + 38) & 4 == 0 {
+                        wr8(slot + 10, rd8(far + 193));
+                        wr64(slot, rd64(far + 40));
+                        fn_52e08(slot, list.as_mut_ptr() as u64);
+                        cursor += 1;
+                    } else {
+                        fn_5875c(fn_5306c(table, 0, far_i as u64, 0) as u64, 0, 0x20, value.as_mut_ptr() as u64);
+                        if rd8(rec + 64 + 16 * (j - 1) + 2) as i32 - 1 == (*value.as_ptr() >> 1 & 0xF) as i32 {
+                            break 'rec;
+                        }
+                    }
+                }
+                let head = *list.as_ptr();
+                if head == 0 {
+                    break 'rec;
+                }
+                let mut prev = head;
+                let mut at = rd64(head + 16);
+                while at != 0 {
+                    if rd8(prev + 10) == rd8(at + 10) {
+                        if used >= 128 {
+                            fn_680cc(gv!(-28888) + 24224);
+                            break 'rec;
+                        }
+                        let new = ctx + 0x5B70 + used * 24;
+                        wr16(new + 8, i as u16);
+                        wr8(new + 10, rd8(at + 10));
+                        wr64(new, rd64(rec + 40));
+                        fn_52e08(new, head_var);
+                        used += 1;
+                    }
+                    prev = at;
+                    at = rd64(at + 16);
+                }
+            }
+            i += 1;
+        }
+        let mut cur = rd64(head_var);
+        while cur != 0 {
+            let mut next = rd64(cur + 16);
+            while next != 0 && rd8(next + 10) == rd8(cur + 10) {
+                next = rd64(next + 16);
+            }
+            wr64(cur + 16, next);
+            let mut prev = cur;
+            let mut at = next;
+            while at != 0 {
+                if rd64(at) == rd64(cur) {
+                    wr64(prev + 16, rd64(at + 16));
+                } else {
+                    prev = at;
+                }
+                at = rd64(at + 16);
+            }
+            if rd8(cur + 10) as i8 as i64 as u64 == id {
+                let e = table.wrapping_add(((rd16(cur + 8) as i16 as i64) << 10) as u64);
+                wr16(e + 38, rd16(e + 38) | 8);
+            }
+            cur = rd64(cur + 16);
+        }
+        let mut k = 0;
+        while k < n_queued {
+            wr8(table + ((*queued.add(k) as i64 as u64) << 10) + 193, id as u8);
+            k += 1;
         }
         0
     }

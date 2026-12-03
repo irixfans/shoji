@@ -72,8 +72,8 @@ sha256 = "b7c84927691d42bc5b20360cd5b9538fca4c1dc57d2574b76666cbf81b0a2b4b"
 # System Properties: title bar and tabs, General selected
 [[proof]]
 name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "7508f5df7ff84779f374154e0267e7dfc05c7936b9d9e23eec7492e222f47eac"
+crop = [155, 155, 402, 76]
+sha256 = "9aa9e9eec7b0803bef81345a82c21e9ea70d2c90e4045e71798207e5ef508a81"
 
 # Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
@@ -91,22 +91,22 @@ sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 357, 200, 34]
-sha256 = "dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25"
+crop = [358, 420, 200, 34]
+sha256 = "e7b17b4b53d0556b7041cfdc614a4ff6745d7fa69a7c8e9f71ce9b4acc7af688"
 
 # the identifier
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [312, 392, 150, 15]
-sha256 = "03e2a6ad7aac01bc29c8aa15219666e151545d56c6cd460579ca23ce194f6048"
+crop = [375, 455, 150, 15]
+sha256 = "ee030b8c4fec15697a883ce9220ec1c1a075d62462b7ff3049ade1a565f687b4"
 
 # the memory size
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 410, 200, 16]
-sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
+crop = [358, 473, 200, 16]
+sha256 = "e38aa46fa33c212eba5432cda7fcadf946662f0fc39a240c90c56aa78f09c70c"
 
 # the build and the kernel type (uniprocessor or multiprocessor)
 [[screen]]

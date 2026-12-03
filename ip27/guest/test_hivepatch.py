@@ -32,6 +32,7 @@ def hive():
     head = bytearray(0x1000)
     head[0:4] = b"regf"
     struct.pack_into("<I", head, 0x24, offs[0])
+    struct.pack_into("<I", head, 0x28, 0x1000)
     return bytearray(head) + body
 
 
@@ -48,6 +49,15 @@ class SetDword(unittest.TestCase):
             hivepatch.set_dword(hive(), "Nope", "Start", 4)
         with self.assertRaises(KeyError):
             hivepatch.set_dword(hive(), "Svc", "Type", 4)
+
+
+class LhToLf(unittest.TestCase):
+    def test_a_hash_leaf_becomes_a_leaf_keyed_by_the_name(self):
+        d = hive()
+        at = bytes(d).index(b"lf\1\0")
+        d[at:at + 2], d[at + 8:at + 12] = b"lh", b"\xde\xad\xbe\xef"
+        hivepatch.lh_to_lf(d)
+        self.assertEqual(bytes(d[at:at + 12]), b"lf\1\0" + struct.pack("<I", struct.unpack_from("<I", hive(), at + 4)[0]) + b"Svc\0")
 
 
 if __name__ == "__main__":

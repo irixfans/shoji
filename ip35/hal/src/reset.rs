@@ -3,8 +3,10 @@
 use crate::cache::{self, Geometry};
 use mmio::Backend;
 
-/// Flushes the caches and resets the node (NI port reset bit 2). The caller spins afterwards.
+/// Invalidates the SPB, flushes the caches and resets the node (NI port reset bit 2). The caller spins afterwards.
+/// The old restart blocks still say started: a processor the reset parks early would jump to the dead kernel's entry.
 pub fn local_reset<B: Backend>(b: &mut B, g: &Geometry) {
+    b.ram_store64(arcfw::restart::SPB_KSEG0, 0);
     cache::sweep_dcache(b, g);
     bedrock::set_bedrock64(b, bedrock::NI_PORT_RESET, bedrock::PORT_RESET_LOCAL);
     b.sync();
@@ -26,5 +28,14 @@ mod tests {
         assert!(last_cache < reset);
         assert_eq!(r.io_writes(), [(0x0168_0008, 8, 4u64.swap_bytes())]);
         assert_eq!(r.ops.last(), Some(&Op::Sync));
+    }
+
+    #[test]
+    fn restart_invalidates_the_spb_before_the_write_back() {
+        let mut r = Recorder::new();
+        local_reset(&mut r, &Geometry::r10000(0));
+        let spb = r.ops.iter().position(|o| *o == Op::RamStore64 { addr: arcfw::restart::SPB_KSEG0, v: 0 });
+        let first_cache = r.ops.iter().position(|o| matches!(o, Op::Cache { .. }));
+        assert!(spb.is_some() && spb < first_cache);
     }
 }

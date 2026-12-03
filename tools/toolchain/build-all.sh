@@ -64,11 +64,13 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio test_lzmatune)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio test_lzmatune test_datamap test_freelink)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
-  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_hw)
+  (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
@@ -86,7 +88,7 @@ in_tooling() {
   (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd $P/tools && python3 -m unittest test_alt_copy_qemu)
-  (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness)
+  (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness test_discover)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
@@ -131,6 +133,22 @@ in_firmware() {
   (cd /src/tools/pack && O2UNPACK_BE=$o/unpack-mips/unpack.bin O2UNPACK_LE=$o/unpack-mipsel/unpack.bin python3 -m unittest -v test_dualpack)
 }
 
+# The free link of a CPU PROM (build.sh --layout free): image, address map and the checks over them, then the differential
+# scenarios of the named groups on the image. The groups are the ones that pass on it today; the rest still name SGI addresses.
+free_link_check() {
+  port=$1 payload=$2 elf=$3
+  shift 3
+  d=$(dirname "$elf")
+  up=$(echo "$port" | tr a-z A-Z)
+  python3 -I /src/tools/pack/freelink.py image "$port" "$payload" "$elf" "$d/$port.free.img" "$d/$port.free.map"
+  python3 -I /src/tools/pack/freelink.py check "$port" "$payload" "$d/$port.free.img" "$d/$port.free.map" "$elf"
+  (cd /src/tools/pack && env "${up}PROM_PAYLOAD=$payload" "${up}PROM_FREE_ELF=$elf" python3 -m unittest -v "test_freelink.Committed.test_$port")
+  for only in "$@"; do
+    python3 -W ignore -I /src/tools/ip27prom-diff/run.py --machine "$port" --free --only "$only" "$payload" "$elf" | tail -1
+    [ "${PIPESTATUS[0]}" = 0 ] || return 1
+  done
+}
+
 # the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section; the unpacker of the packed image builds and rebuilds a copy in Unicorn
 in_ip27prom() {
   export PYTHONDONTWRITEBYTECODE=1
@@ -138,6 +156,9 @@ in_ip27prom() {
   sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
   (cd /src/tools/pack && IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt /w/out/ip27prom/ip27prom.elf
+  sh /src/ip27/prom/build.sh --layout free /w/out/ip27prom-free
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-free/ip27prom-free.elf ioc3 ^aa. ^ab. ^ac. ^ad. ^t. ^w.
 }
 
 # the IP27 base I/O PROM monitor rebuild: builds, and the differential scenarios run against SGI's monitor image when the user supplies it
@@ -167,10 +188,13 @@ in_ip35prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip35/prom/build.sh /w/out/ip35prom
   if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
+    python3 -I /src/tools/pack/datamap.py check "$IP35PROM_PAYLOAD" /src/ip35/prom/data.txt /w/out/ip35prom/ip35prom.elf
     python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom/ip35prom.elf
   else
     echo "ip35prom: IP35PROM_PAYLOAD not set, the differential scenarios skip"
   fi
+  sh /src/ip35/prom/build.sh --layout free /w/out/ip35prom-free
+  [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ^boot_r6. ^console. ^x03. ^x05.
 }
 
 # the Indy and Indigo2 PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it

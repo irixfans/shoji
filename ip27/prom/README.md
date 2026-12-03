@@ -21,15 +21,18 @@ every function start and its size, from the image's own control flow.
 | `src/*.rs` | one module per subsystem, named as in `subsystems.tsv` (layout below) |
 | `unpack/` | the unpacker of the packed image (below) |
 | `functions.txt` | flash offset, size and neutral name of every function |
+| `data.txt` | the payload's non-code bytes by kind (text, pointer tables, zero fill, the monitor's gzip stream), the 1,690 code pointers a free link must relocate and whether our code reads each table of those inside functions (`live`, with a label symbol per pointer) or not (`dead`): offsets, kinds and lengths only, no SGI bytes (`../../tools/pack/datamap.py`) |
 | `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
-| `targets/mips64-r10000-none.json` | big-endian MIPS IV, n64 |
-| `build.sh` | builds `ip27prom.elf` in the toolchain image |
+| `targets/mips64-r10000-none.json`, `targets/mips64el-r10000-none.json` | MIPS IV, n64, big-endian and little-endian (both ports use them) |
+| `build.sh` | builds `ip27prom.elf` in the toolchain image, or `ip27prom-le.elf` with `--order le` |
 | `../../tools/pack/overlay.py` | lays the ELF's functions over the user's unpacked payload |
+| `../../tools/pack/datamap.py` | writes `data.txt` from the payload and `functions.txt`, checks that it rebuilds the payload's non-code bytes and, given our ELF, its tables' states and labels, and builds them (`python3 tools/pack/datamap.py check PAYLOAD data.txt [ELF]`) |
 | `../../tools/compare` | captures a run on QEMU's `origin200` and compares two traces |
 
 ```sh
 promkit unpack ip27prom.img --out UNPACK          # sgi-retools; 6.156 is sha256 0dbd5d5f...
 ip27/prom/build.sh OUT                          # OUT/ip27prom.elf
+ip27/prom/build.sh --order le OUT               # OUT/ip27prom-le.elf, not yet laid out for the overlay
 python3 tools/pack/overlay.py UNPACK/segments/ip27prom.bin OUT/ip27prom.elf ip27/prom/functions.txt hybrid.bin
 python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin200 --firmware hybrid.bin \
     --out CAPTURE --limit 4000000 --tb --ram --stop-text 'Nov 18, 2003'
@@ -143,6 +146,22 @@ Every package has moved: `src/router.rs` first (the routing tables' distribution
 seven batches of about ten. A move changes the compiler's output even when no source line changes (one codegen unit with
 LTO orders functions by symbol and module path), so the image is not byte-identical across a move. Each batch is checked
 by the build step with the stock payload: every scenario passes or is a documented divergence.
+
+## Free link
+
+`build.sh --layout free OUTDIR` links our code anywhere in the flash's code ranges instead of at SGI's addresses and writes
+`ip27prom-free.elf` (`-le` for the little-endian build). A first pass measures every section, `tools/pack/freelink.py layout`
+places them (`fixed.txt` stays at SGI's offsets; the rest goes best-fit into the gaps of the code ranges in `data.txt`), and
+a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>` and `k1_fn_<offset>` name our section).
+`freelink.py image` lays the ELF over the user's payload (`datamap.py` data at SGI's offsets, every code pointer and vector
+`j` word rewritten, a pointer table our code never reads left as SGI's bytes) and writes the address map that
+`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `ip27prom-diff/run.py --free`
+runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
+code, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
+outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. The default
+layout is unchanged. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
+function's range, a string in a function) instead of a symbol; those scenarios fail on the free image until they do
+(the access ratchet counts them).
 
 ## Packed image
 

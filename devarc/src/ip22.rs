@@ -14,6 +14,7 @@ use hpc3::dma::{self, Desc};
 use hpc3::{Layout as HpcLayout, Regs};
 use mmio::Block;
 use wd33c93::controller::{Config, Controller, Dir, Irq, Request};
+use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Env, NvBlock, Store};
 use arcfw::fw::{self, Global};
@@ -500,6 +501,9 @@ impl Platform for Ip22 {
         #[cfg(not(feature = "ramdisk"))]
         self.disks[i].as_mut().expect("a probed disk")
     }
+    fn ram_map(&mut self) -> RamMap {
+        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+    }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut(kseg1(phys) as *mut u8, len as usize) })
@@ -547,7 +551,7 @@ fn boot() -> ! {
         read_volatile(r)
     };
     scc_cmd(5, 0x68); // 8 bits, transmitter on
-    fw::set_hooks(PLAT.m(), nv_store());
+    fw::set_hooks(DevServices::for_platform(PLAT.m()), nv_store());
     plat.last = count();
     let cfg = config();
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
@@ -623,7 +627,7 @@ fn boot() -> ! {
     let st = fw::stage();
     let shadow_pages = SHADOW_RESERVE >> 12;
     st.layout = Layout {
-        ram_pages: RAM_BYTES >> 12,
+        ram_pages: fw::plat().ram_map().ram_pages,
         fixed: [
             (0, 1, EXCEPTION_BLOCK),
             (1, 2, SYSTEM_PARAMETER_BLOCK),
@@ -654,9 +658,9 @@ fn boot() -> ! {
         arcfw::p!("[ip22] environment restored from the NT block\n");
     }
     fw::install(1, 0x8000_0180, 0x8000_0000);
-    if st.derive_boot(PLAT.m(), nv) {
+    if st.derive_boot(fw::plat(), nv) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(PLAT.m(), nv) {
+    } else if st.derive_setup(fw::plat(), nv) {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");

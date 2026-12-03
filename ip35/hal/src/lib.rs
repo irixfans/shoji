@@ -20,6 +20,7 @@ pub mod bootvars;
 pub mod irix;
 pub mod banner;
 pub mod init;
+pub mod smp;
 
 #[cfg(target_os = "none")]
 mod entry;

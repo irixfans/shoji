@@ -1,6 +1,8 @@
 //! ARC restart blocks, one per CPU, chained from the SPB. NT's `HalStartNextProcessor` finds a
 //! block with ProcessorReady set, fills its save area and sets ProcessorStart.
 
+/// The SPB's address through KSEG0, where the HAL reads it and the first restart block's pointer at word 3.
+pub const SPB_KSEG0: u32 = 0x8000_1000;
 pub const SIGNATURE: u32 = 0x4254_5352;
 pub const WORDS: usize = 16;
 const HEADER_WORDS: usize = 10;

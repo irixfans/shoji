@@ -1,8 +1,8 @@
 //! The decompressor subsystem (see subsystems.tsv): the block decoders of the gzip stream the PROM inflates (the base I/O PROM).
-//! The block loop (0x2f648) and the output flush (0x2f420) stay SGI's bytes: the Rust the compiler writes is 8 and 28 bytes longer than SGI's.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_decompress_1.py and _r8.py.
+//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_decompress_1.py, _r8.py and scenarios_ip35_diag_h5.py (the dynamic block).
 
 use core::arch::asm;
+use core::mem::MaybeUninit;
 
 use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr32, wr64};
 
@@ -50,6 +50,7 @@ unsafe extern "C" {
     fn fn_2ed64() -> i64;
     fn fn_2f420();
     fn fn_2f648() -> i64;
+    fn fn_2f4b0(last: *mut u32) -> i64;
     fn fn_2f6ac(buf: u64, len: u64) -> i64;
 }
 
@@ -267,6 +268,136 @@ pub unsafe extern "C" fn inflate_stored_block() -> i64 {
         wr32(g + BIT_COUNT, k);
         wr32(g + BIT_BUF, b);
         wr32(g + HELD, w);
+        0
+    }
+}
+
+/// The order the code-length code lengths arrive in.
+const BORDER: u64 = 0xC000_0000_1FD3_A168;
+
+/// 0x2ed64: inflate: a dynamic-Huffman block: reads the three counts, the code-length code lengths and the run-length coded literal/length
+/// and distance lengths, builds the three tables with 0x2e3b4 (a failure is returned, or -2 when it is not negative) and decodes with 0x2de40.
+#[unsafe(export_name = "rb_fn_2ed64")]
+#[unsafe(link_section = ".text.fn_2ed64")]
+#[inline(never)]
+pub unsafe extern "C" fn inflate_dynamic_block() -> i64 {
+    unsafe {
+        let g = base();
+        let mut lens = MaybeUninit::<[u32; 316]>::uninit();
+        let l = lens.as_mut_ptr() as *mut u32;
+        let mut bl: u32 = 7;
+        let mut bd: u32 = 6;
+        let mut tl = MaybeUninit::<u64>::uninit();
+        let mut td = MaybeUninit::<u64>::uninit();
+        let mut k = rd32(g + BIT_COUNT);
+        let mut b = rd32(g + BIT_BUF);
+        need(g, &mut b, &mut k, 5);
+        let nl = (b & 0x1F) + 257;
+        b >>= 5;
+        k -= 5;
+        need(g, &mut b, &mut k, 5);
+        let nd = (b & 0x1F) + 1;
+        b >>= 5;
+        k -= 5;
+        need(g, &mut b, &mut k, 4);
+        let nb = (b & 0xF) + 4;
+        b >>= 4;
+        k -= 4;
+        if nl > 286 || nd > 30 {
+            return -2;
+        }
+        let mut j = 0;
+        while j < nb {
+            need(g, &mut b, &mut k, 3);
+            wr32(l as u64 + 4 * rd32(BORDER + 4 * j as u64) as u64, b & 7);
+            b >>= 3;
+            k -= 3;
+            j += 1;
+        }
+        while j < 19 {
+            wr32(l as u64 + 4 * rd32(BORDER + 4 * j as u64) as u64, 0);
+            j += 1;
+        }
+        let r = fn_2e3b4(l as u64, 19, 19, 0, 0, tl.as_mut_ptr() as u64, &mut bl as *mut u32 as u64);
+        if r != 0 {
+            return if r < 0 { r } else { -2 };
+        }
+        let n = nl + nd;
+        let m = mask(core::ptr::read_volatile(&bl));
+        let mut i = 0u32;
+        let mut prev = 0u32;
+        while i < n {
+            need(g, &mut b, &mut k, core::ptr::read_volatile(&bl));
+            let t = tl.as_ptr().read_volatile() + (((b & m) as u64) << 4);
+            td.as_mut_ptr().write_volatile(t);
+            let used = rd8(t + 1) as u32;
+            b = b.wrapping_shr(used);
+            k -= used;
+            let code = rd16(t + 8) as u32;
+            if code < 16 {
+                prev = code;
+                wr32(l as u64 + 4 * i as u64, code);
+                i += 1;
+                continue;
+            }
+            let (bits, add, val) = if code == 16 {
+                (2, 3, prev)
+            } else if code == 17 {
+                (3, 3, 0)
+            } else {
+                (7, 11, 0)
+            };
+            need(g, &mut b, &mut k, bits);
+            let run = (b & mask(bits)) + add;
+            b >>= bits;
+            k -= bits;
+            if i + run > n {
+                return -2;
+            }
+            fill(l, i as usize, (i + run) as usize, val);
+            i += run;
+            if code != 16 {
+                prev = 0;
+            }
+        }
+        wr32(g + BIT_COUNT, k);
+        wr32(g + BIT_BUF, b);
+        core::ptr::write_volatile(&mut bl, 9);
+        let r = fn_2e3b4(l as u64, nl as u64, 257, LEN_BASE, LEN_EXTRA, tl.as_mut_ptr() as u64, &mut bl as *mut u32 as u64);
+        if r != 0 {
+            return if r < 0 { r } else { -2 };
+        }
+        let r = fn_2e3b4(l as u64 + 4 * nl as u64, nd as u64, 0, DIST_BASE, DIST_EXTRA, td.as_mut_ptr() as u64, &mut bd as *mut u32 as u64);
+        if r != 0 {
+            return if r < 0 { r } else { -2 };
+        }
+        decode_codes(tl.as_ptr().read_volatile(), td.as_ptr().read_volatile(), core::ptr::read_volatile(&bl), core::ptr::read_volatile(&bd))
+    }
+}
+
+/// 0x2f648: inflate: the block loop: clears the bit buffer, bit count and held bytes, reads blocks (0x2f4b0) until one fails (that result
+/// is returned) or the last one is read, then flushes the window (0x2f420).
+/// Overflow code: 4 bytes over SGI's, because the compiler keeps the address of `last` in a saved register.
+#[unsafe(export_name = "rb_fn_2f648")]
+#[unsafe(link_section = ".text.ovf.fn_2f648")]
+#[inline(never)]
+pub unsafe extern "C" fn inflate_blocks() -> i64 {
+    unsafe {
+        let g = base();
+        wr32(g + BIT_BUF, 0);
+        wr32(g + BIT_COUNT, 0);
+        wr32(g + HELD, 0);
+        let mut last = MaybeUninit::<u32>::uninit();
+        loop {
+            let r = fn_2f4b0(last.as_mut_ptr());
+            if r != 0 {
+                return r;
+            }
+            if core::ptr::read_volatile(last.as_ptr()) != 0 {
+                break;
+            }
+        }
+        fn_2f420();
         0
     }
 }
@@ -656,5 +787,34 @@ pub unsafe extern "C" fn copy_in_and_verify(base: u64, idx: u64, src: u64, dst: 
             return u64::MAX;
         }
         0
+    }
+}
+
+/// 0x2f420: the decompressor's output flush: runs the checksum (0x2f6ac) over the bytes held in the window, hands each to the sink
+/// callback, adds the count to the running output length and empties the window. Does nothing when no byte is held.
+/// Overflow code: 20 bytes over SGI's, whose compiler fills the call's delay slot with a prologue store and keeps the window length in a register.
+#[unsafe(export_name = "rb_fn_2f420")]
+#[unsafe(link_section = ".text.ovf.fn_2f420")]
+#[inline(never)]
+pub unsafe extern "C" fn flush_output() {
+    unsafe {
+        let g = base();
+        let held = &mut *((g + HELD) as *mut i32);
+        let out_len = &mut *((g + OUT_LEN) as *mut i32);
+        let window = (g + WINDOW) as *const u64;
+        if *held == 0 {
+            return;
+        }
+        fn_2f6ac(*window, *held as u64);
+        let mut i = 0i64;
+        while (i as u64) < *held as u64 {
+            let sink: unsafe extern "C" fn(u64) = core::mem::transmute(rd64(g + SINK));
+            sink(*((*window).wrapping_add(i as u64) as *const u8) as u64);
+            i += 1;
+        }
+        let n = *held;
+        let total = (*out_len).wrapping_add(n);
+        wr32(g + HELD, 0);
+        wr32(g + OUT_LEN, total as u32);
     }
 }

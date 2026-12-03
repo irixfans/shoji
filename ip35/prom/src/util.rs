@@ -269,3 +269,9 @@ pub unsafe extern "C" fn next_stream_byte() -> u64 {
 #[unsafe(export_name = "rb_fn_6b528")]
 #[unsafe(link_section = ".text.fn_6b528")]
 pub static PAD_6B528: [u32; 2] = [0; 2];
+
+/// Twelve zero words (nops) that run on into 0x4980.
+#[used]
+#[unsafe(export_name = "rb_fn_04950")]
+#[unsafe(link_section = ".text.fn_04950")]
+pub static PAD_04950: [u32; 12] = [0; 12];

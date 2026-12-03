@@ -9,6 +9,8 @@ const KSEG1: u64 = 0xffff_ffff_bfc0_0000;
 // The flash's unused tail, between the payload's end (0xdddd0) and the environment sectors at 0xe0000,
 // holds the functions that came out larger than SGI's (`.text.ovf.fn_<offset>`, entered by a jump the
 // overlay writes at SGI's address) and then data that has no SGI address to replace.
+// Where the free link's measuring pass starts its sections: inside the 4 MiB window a `jal` reaches from the boot window.
+const SCRATCH: u64 = 0x20_0000;
 const TAIL: u64 = MAPPED + 0xd_de00;
 
 /// A rebuilt function that LLVM inlines into another rebuilt function stops being SGI's function: its
@@ -34,7 +36,46 @@ fn check_inline(path: &Path, text: &str) {
     }
 }
 
-fn sections(dir: &Path, out: &mut Vec<String>) {
+/// A section name in the source, `<prefix><offset>[_<alias>][.<piece>]`. The script places it under the name without the
+/// alias, which the tools reading the ELF expect, and matches the input section by its full name.
+struct Placed {
+    input: String,
+    output: String,
+}
+
+fn section_name(prefix: &str, token: &str) -> Result<Placed, String> {
+    let alnum = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric());
+    let (head, piece) = match token.split_once('.') {
+        Some((h, p)) if prefix == ".text.ovf.fn_" && alnum(p) => (h, Some(p)),
+        Some(_) => return Err(format!("`{prefix}{token}` has a piece the prefix does not allow")),
+        None => (token, None),
+    };
+    let hex = match head.split_once('_') {
+        Some((h, a)) if prefix.starts_with(".text.") && alnum(a) => h,
+        Some(_) => return Err(format!("`{prefix}{token}` has an alias the prefix does not allow")),
+        None => head,
+    };
+    if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)) {
+        return Err(format!("`{prefix}{token}` does not name a flash offset in lower-case hex"));
+    }
+    let output = match piece {
+        Some(p) => format!("{prefix}{hex}.{p}"),
+        None => format!("{prefix}{hex}"),
+    };
+    Ok(Placed { input: format!("{prefix}{token}"), output })
+}
+
+/// A section that starts a function, not an overflow piece of one (`.text.ovf.fn_4def0.show`).
+fn is_main(s: &str) -> bool {
+    !s.rsplit("fn_").next().unwrap().contains('.')
+}
+
+/// SGI's flash offset in an output section name (`.text.ovf.fn_58c3c.post` is 0x58c3c).
+fn section_offset(s: &str) -> u64 {
+    u64::from_str_radix(s.rsplit('_').next().unwrap().split('.').next().unwrap(), 16).unwrap()
+}
+
+fn sections(dir: &Path, out: &mut Vec<Placed>) {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
         if p.is_dir() {
@@ -43,20 +84,46 @@ fn sections(dir: &Path, out: &mut Vec<String>) {
             let text = std::fs::read_to_string(&p).unwrap();
             check_inline(&p, &text);
             // `link_section` attributes and `.section` lines in global_asm both name a placed section.
-            for prefix in [".text.fn_", ".text.k1.fn_", ".text.ovf.fn_", ".rodata.at_"] {
-                for part in text.split(prefix).skip(1) {
-                    let hex: String = part.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-                    if !hex.is_empty() {
-                        // An overflow function may continue in a second piece, `.text.ovf.fn_<offset>.<word>`.
-                        let rest = part[hex.len()..].strip_prefix('.').filter(|_| prefix == ".text.ovf.fn_");
-                        let piece: String = rest.map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric()).collect()).unwrap_or_default();
-                        let dot = if piece.is_empty() { "" } else { "." };
-                        out.push(format!("{prefix}{hex}{dot}{piece}"));
+            for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
+                for prefix in [".text.fn_", ".text.k1.fn_", ".text.ovf.fn_", ".rodata.at_"] {
+                    for part in line.split(prefix).skip(1) {
+                        let token: String = part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.').collect();
+                        match section_name(prefix, &token) {
+                            Ok(s) => out.push(s),
+                            Err(why) => panic!("{}:{}: {why}", p.display(), n + 1),
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/// The function-list entries that are code: not the `data_` ones and not the rows of subsystems.tsv that say
+/// "data and not code" (tools/pack/datamap.py reads the same two).
+fn code_entries(dir: &Path) -> Vec<(u64, String)> {
+    let tsv = std::fs::read_to_string(dir.join("subsystems.tsv")).unwrap_or_default();
+    let data: Vec<u64> = tsv
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            u64::from_str_radix(f[0].trim_start_matches("0x"), 16).ok().filter(|_| f.len() >= 4 && f[3].contains("data and not code"))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for line in std::fs::read_to_string(dir.join("functions.txt")).unwrap().lines() {
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        let mut f = line.split_whitespace();
+        let off = u64::from_str_radix(f.next().unwrap().trim_start_matches("0x"), 16).unwrap();
+        let name = f.nth(1).unwrap();
+        if !name.starts_with("data_") && !data.contains(&off) {
+            out.push((off, name.to_string()));
+        }
+    }
+    out
 }
 
 fn main() {
@@ -72,36 +139,79 @@ fn main() {
             Some((f.next()?.to_string(), u64::from_str_radix(f.next()?.trim_start_matches("0x"), 16).ok()?))
         })
         .collect();
+    // PROM_LAYOUT=free: code goes where free-layout.txt (tools/pack/freelink.py layout) puts it, and `fn_<offset>`
+    // names the section instead of SGI's address. The first pass has no layout file and only measures sizes.
+    let free = std::env::var("PROM_LAYOUT").as_deref() == Ok("free");
+    println!("cargo:rerun-if-env-changed=PROM_LAYOUT");
+    println!("cargo:rustc-check-cfg=cfg(free_link)");
+    if free {
+        println!("cargo:rustc-cfg=free_link");
+    }
+    println!("cargo:rerun-if-changed=free-layout.txt");
+    let free_layout: std::collections::HashMap<String, u64> = std::fs::read_to_string(dir.join("free-layout.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.to_string(), u64::from_str_radix(f.next()?.trim_start_matches("0x"), 16).ok()?))
+        })
+        .collect();
+    let (mut scratch_started, mut scratch_next) = ([false; 2], 0u64);
     println!("cargo:rerun-if-changed=src");
-    let mut found = Vec::new();
-    sections(&dir.join("src"), &mut found);
-    found.sort();
-    found.dedup();
+    let mut placed = Vec::new();
+    sections(&dir.join("src"), &mut placed);
+    // Two spellings of one function's section would leave one of them unplaced and dropped by the linker.
+    let mut by_output = std::collections::BTreeMap::new();
+    for s in placed {
+        if let Some(prev) = by_output.insert(s.output.clone(), s.input.clone()) {
+            assert!(prev == s.input, "{} and {} both place {}", prev, s.input, s.output);
+        }
+    }
+    let found: Vec<(String, String)> = by_output.into_iter().collect();
+    let missing: Vec<String> = code_entries(&dir)
+        .into_iter()
+        .filter(|(off, _)| !found.iter().any(|(o, _)| o.starts_with(".text.") && section_offset(o) == *off))
+        .map(|(off, name)| format!("{off:#x} {name}"))
+        .collect();
+    assert!(missing.is_empty(), "functions.txt has {} code entries with no .text.[k1.|ovf.]fn_<offset> section in src: {}", missing.len(), missing.join(", "));
     let mut ld = String::new();
     ld.push_str("ENTRY(0xc00000001fc00000)\nPHDRS { mapped PT_LOAD; k1 PT_LOAD; }\nSECTIONS {\n");
     // The linker wants output sections in address order within a segment. Overflow functions without a
     // laid-out address follow one another from the tail's start (the first measuring build).
     let mut entries: Vec<(u8, u64, String)> = Vec::new();
     let mut tail_next = 0u64;
-    for s in &found {
+    for (s, input) in &found {
         let k1 = s.starts_with(".text.k1.");
+        if free && s.starts_with(".text.") {
+            let (base, seg) = if k1 { (KSEG1, "k1") } else { (MAPPED, "mapped") };
+            // The layout pass gave this section its offset; the measuring pass (no layout file) lines them up from SCRATCH.
+            let at = match free_layout.get(s) {
+                Some(off) => format!("{:#x}", base + off),
+                None if !std::mem::replace(&mut scratch_started[k1 as usize], true) => format!("{:#x}", base + SCRATCH),
+                None => String::new(),
+            };
+            scratch_next += 1;
+            let key = base + free_layout.get(s).copied().unwrap_or(SCRATCH + scratch_next);
+            entries.push((k1 as u8, key, format!("  {s} {at} : SUBALIGN(4) {{ KEEP(*({input})) }} :{seg}\n")));
+            continue;
+        }
         if s.starts_with(".text.ovf.") {
             let name = format!("fn_{}", s.rsplit("fn_").next().unwrap());
             if let Some(a) = layout.get(&name) {
-                entries.push((0, *a, format!("  {s} {a:#x} : SUBALIGN(4) {{ KEEP(*({s})) }} :mapped\n")));
+                entries.push((0, *a, format!("  {s} {a:#x} : SUBALIGN(4) {{ KEEP(*({input})) }} :mapped\n")));
             } else {
                 let at = if tail_next == 0 { format!("{TAIL:#x}") } else { String::new() };
-                entries.push((0, TAIL + tail_next, format!("  {s} {at} : SUBALIGN(4) {{ KEEP(*({s})) }} :mapped\n")));
+                entries.push((0, TAIL + tail_next, format!("  {s} {at} : SUBALIGN(4) {{ KEEP(*({input})) }} :mapped\n")));
                 tail_next += 1;
             }
             continue;
         }
-        let off = u64::from_str_radix(s.rsplit(|c| c == '_').next().unwrap(), 16).unwrap();
+        let off = section_offset(s);
         let base = if k1 { KSEG1 } else { MAPPED };
         entries.push((
             k1 as u8,
             base + off,
-            format!("  {s} {:#x} : SUBALIGN(4) {{ KEEP(*({s})) }} :{}\n", base + off, if k1 { "k1" } else { "mapped" }),
+            format!("  {s} {:#x} : SUBALIGN(4) {{ KEEP(*({input})) }} :{}\n", base + off, if k1 { "k1" } else { "mapped" }),
         ));
     }
     entries.sort_by_key(|e| (e.0, e.1));
@@ -121,6 +231,18 @@ fn main() {
         let mut f = line.split_whitespace();
         let off = u64::from_str_radix(f.next().unwrap().trim_start_matches("0x"), 16).unwrap();
         let name = f.nth(1).unwrap();
+        if free {
+            // The section that holds the function, wherever it was placed, reached through either alias.
+            if let Some((out, _)) = found.iter().find(|(o, _)| o.starts_with(".text.") && is_main(o) && section_offset(o) == off) {
+                let (fn_at, k1_at) = if out.starts_with(".text.k1.") {
+                    (format!("{MAPPED:#x} + ADDR({out}) - {KSEG1:#x}"), format!("ADDR({out})"))
+                } else {
+                    (format!("ADDR({out})"), format!("{KSEG1:#x} + ADDR({out}) - {MAPPED:#x}"))
+                };
+                writeln!(ld, "PROVIDE({name} = {fn_at});\nPROVIDE(k1_{name} = {k1_at});").unwrap();
+                continue;
+            }
+        }
         writeln!(ld, "PROVIDE({name} = {:#x});\nPROVIDE(k1_{name} = {:#x});", MAPPED + off, KSEG1 + off).unwrap();
     }
     ld.push_str("ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, \"the PROM rebuild has no RAM data\")\n");

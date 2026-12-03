@@ -25,9 +25,11 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | `src/pk_*.rs` | one module per work package: a flash range each (below); `src/time.rs` and `src/cpu.rs` are the first subsystem modules (layout below) |
 | `functions.txt` | offset, size and neutral name of every function (1,464) and data span (4), from `tools/pack/funcmap.py` with `hand.txt` |
 | `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
+| `data.txt` | the segment's non-code bytes by kind and the 1,891 code pointers (1,883 of 64 bits, 8 of 32) a free link must relocate, and whether our code reads each table of those inside functions (`live`, with a label symbol per pointer) or not (`dead`): offsets, kinds and lengths only, no SGI bytes (`../../tools/pack/datamap.py`) |
 | `hand.txt` | the starts and removals set by hand, the `data LO HI` spans, and the starts the code pointer tables prove (`funcmap.py --table-starts --rebuilt src`, which leaves out a target inside a rebuilt function) |
-| `build.sh` | builds `ip35prom.elf` in the toolchain image; the target is the IP27 rebuild's |
+| `build.sh` | builds `ip35prom.elf` in the toolchain image, or `ip35prom-le.elf` with `--order le`; the targets are the IP27 rebuild's |
 | `../../tools/pack/overlay.py --profile ip35` | lays the ELF's functions over the user's unpacked segment |
+| `../../tools/pack/datamap.py` | writes `data.txt` from the segment and `functions.txt`, checks that it rebuilds the segment's non-code bytes and, given our ELF, its tables' states and labels, and builds them (`python3 tools/pack/datamap.py check SEGMENT data.txt [ELF]`) |
 | `tools/console_stops.py` | finds the RAM console text of a stock capture and cuts the trace at a line (slice 4 on; the plugin's text stop sees only the shared data page) |
 | `tools/genpk.py` | writes functions of the payload as `naked_asm` items that assemble to SGI's bytes (names, labels, `fn_` calls) |
 | `../../tools/compare` | captures a run on QEMU's `origin300` (`scenario.py --machine origin300`) and compares two traces |
@@ -36,6 +38,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 ```sh
 promkit unpack ip35prom.img --out UNPACK          # sgi-retools; 6.210 is sha256 d74b4b7e...
 ip35/prom/build.sh OUT                             # OUT/ip35prom.elf
+ip35/prom/build.sh --order le OUT                  # OUT/ip35prom-le.elf, not yet laid out for the overlay
 python3 tools/pack/overlay.py --profile ip35 UNPACK/segments/ip35prom.bin OUT/ip35prom.elf ip35/prom/functions.txt hybrid.bin
 python3 tools/compare/scenario.py --steady --origami LAUNCHER --qemu QEMU --machine origin300 --firmware hybrid.bin \
     --out CAPTURE --limit 20000000 --tb --stop-text 'Aug 26, 2004'
@@ -94,12 +97,12 @@ IP27's wherever the code does the same job. [`subsystems.tsv`](subsystems.tsv) i
 
 | Evidence | Meaning | Rows |
 |---|---|---|
-| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 1289 |
-| `strings` | the text the function prints names its job | 20 |
-| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 3 |
-| `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 37 |
-| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 76 |
-| `none` | nothing settles it | 49 |
+| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 1483 |
+| `strings` | the text the function prints names its job | 0 |
+| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 1 |
+| `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 0 |
+| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 0 |
+| `none` | nothing settles it | 0 |
 
 The 25 subsystems used are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`, `klconfig`, `ioc3`, `uart`, `nic`, `l1`,
 `environment`, `flash`, `monitor`, `baseio`, `decompress`, `partition`, `diag`, `error_report`, `boot`, `time`, `util`, `libc` and
@@ -118,6 +121,22 @@ does not repeat it. A function keeps its `#[export_name]` (`rb_fn_<offset>`) and
 so the overlay, the comparer and every `extern fn_<offset>` call stay as they are, and its doc comment starts with `/// 0x<offset>`.
 Move a package one module at a time and check that the image is byte-identical (`cmp` of the ELF, and of the overlay's output, before and after).
 `src/time.rs` is the first move (the microsecond timer, from `pk_a`); `src/cpu.rs` takes the coprocessor 0 write routines from `0x3dd0` on.
+
+## Free link
+
+`build.sh --layout free OUTDIR` links our code anywhere in the flash's code ranges instead of at SGI's addresses and writes
+`ip35prom-free.elf` (`-le` for the little-endian build). A first pass measures every section, `tools/pack/freelink.py layout`
+places them (`fixed.txt` stays at SGI's offsets; the rest goes best-fit into the gaps of the code ranges in `data.txt`), and
+a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>` and `k1_fn_<offset>` name our section).
+`freelink.py image` lays the ELF over the user's payload (`datamap.py` data at SGI's offsets, every code pointer and vector
+`j` word rewritten, a pointer table our code never reads left as SGI's bytes) and writes the address map that
+`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `ip27prom-diff/run.py --free`
+runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
+code, and the cache-line walk at `0x4980` with the code it jumps into, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
+outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. The default
+layout is unchanged. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
+function's range, a string in a function) instead of a symbol; those scenarios fail on the free image until they do
+(the access ratchet counts them).
 
 ## Rules a rebuilt function lives by
 

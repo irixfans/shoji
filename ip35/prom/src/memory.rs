@@ -1633,3 +1633,128 @@ pub unsafe extern "C" fn swap_banks(node: u64, bank: u64) -> u64 {
         0
     }
 }
+
+/// 0x3a4c0: Warns that an access to cached memory is illegal here: only for an address in the cached window (top byte 0xa8) when the
+/// word the record at +8 of `args` points to is zero and bit 18 of $f0 (0x3a20) is clear.
+/// Overflow code: 12 bytes over SGI's.
+#[unsafe(export_name = "rb_fn_3a4c0")]
+#[unsafe(link_section = ".text.ovf.fn_3a4c0")]
+#[inline(never)]
+pub unsafe extern "C" fn warn_cached_access(args: u64, address: u64) {
+    unsafe {
+        if address >> 56 != 0xa8 || rd32(rd64(args + 8)) != 0 {
+            return;
+        }
+        let mode: u64 = {
+            let f: unsafe extern "C" fn() -> u64 = core::mem::transmute(g!(-30800));
+            f()
+        };
+        if (mode << 45) as i64 >= 0 {
+            let print: unsafe extern "C" fn(u64, ...) -> u64 = core::mem::transmute(g!(-31392));
+            print(g!(-31400) + 696);
+        }
+    }
+}
+
+/// Copies `n` doublewords to the stack as SGI's code copies a constant table, one volatile pair at a time so the compiler
+/// keeps a loop where `memcpy` would otherwise be called.
+#[inline(always)]
+unsafe fn copy_table(dst: *mut u64, src: u64, n: usize) {
+    unsafe {
+        let mut i = 0;
+        while i < n {
+            wr64(dst.add(i) as u64, rd64(src + i as u64 * 8));
+            i += 1;
+        }
+    }
+}
+
+/// 0x55180: Prints the memory modules a failed address can lie in. Walks a table of 24-byte entries (bit mask, kind, name) picked
+/// by bit `bank / 2 * 8 + 3` of the node's bank register: for each entry whose mask meets `mask`, a separator when an even number
+/// were printed already, then the module number (the entry's kind plus `bank`) and its name, the standard or the premium text
+/// by `premium`. A kind of 2 or 3 switches the mask to `mask2` or `mask3`; a kind of 4 or more ends the table.
+#[unsafe(export_name = "rb_fn_55180")]
+#[unsafe(link_section = ".text.fn_55180")]
+#[inline(never)]
+pub unsafe extern "C" fn print_dimm_location(node: u64, bank: i32, premium: u64, mask: u64, mask2: u64, mask3: u64) {
+    unsafe {
+        let mut tall = MaybeUninit::<[u64; 117]>::uninit();
+        let mut small = MaybeUninit::<[u64; 63]>::uninit();
+        copy_table(tall.as_mut_ptr() as *mut u64, g!(-28904), 117);
+        copy_table(small.as_mut_ptr() as *mut u64, g!(-28904) + 936, 63);
+        fn_680cc(g!(-28952) + 1092);
+        fn_680cc(g!(-28944) + 18424);
+        let swapped = rd64((node << 33).wrapping_add(g!(-32104)) + 8) & 1u64.wrapping_shl((bank / 2 * 8 + 3) as u32) != 0;
+        let mut e = if swapped { tall.as_mut_ptr() as *const u64 } else { small.as_mut_ptr() as *const u64 };
+        let kind = |e: *const u64| *(e.add(1) as *const i32);
+        let mut printed = 0i32;
+        let mut mask = mask;
+        if kind(e) < 4 {
+            loop {
+                if *e & mask != 0 {
+                    if printed != 0 && printed % 2 == 0 {
+                        fn_680cc(g!(-28944) + 18448);
+                    }
+                    let name = if premium != 0 { g!(-28944) + 18490 } else { g!(-28944) + 18488 };
+                    fn_680cc(g!(-28944) + 18640, (kind(e) + bank) as i64, *e.add(2), name);
+                    printed += 1;
+                }
+                mask = match kind(e) {
+                    2 => mask2,
+                    3 => mask3,
+                    _ => mask,
+                };
+                let next = e.add(3);
+                if kind(next) >= 4 {
+                    break;
+                }
+                e = next;
+            }
+        }
+        fn_680cc(g!(-28944) + 18492);
+    }
+}
+
+/// 0x5573c: The short form of 0x55180: the same walk over a table of 24-byte entries (a three-entry or a five-entry one, by
+/// bit `bank / 2 * 8 + 3` of the node's bank register) with one mask, printing the module number and its name; the standard
+/// text unless `premium` is set and `kind` is not 1.
+#[unsafe(export_name = "rb_fn_5573c")]
+#[unsafe(link_section = ".text.fn_5573c")]
+#[inline(never)]
+pub unsafe extern "C" fn print_dimm_location_short(node: u64, bank: i32, kind: i64, mask: u64, premium: u64) {
+    unsafe {
+        let mut small = MaybeUninit::<[u64; 9]>::uninit();
+        let mut large = MaybeUninit::<[u64; 15]>::uninit();
+        copy_table(small.as_mut_ptr() as *mut u64, g!(-28904) + 1440, 9);
+        copy_table(large.as_mut_ptr() as *mut u64, g!(-28904) + 1512, 15);
+        let swapped = rd64((node << 33).wrapping_add(g!(-32104)) + 8) & 1u64.wrapping_shl((bank / 2 * 8 + 3) as u32) != 0;
+        let mut e = if swapped { large.as_mut_ptr() as *const u64 } else { small.as_mut_ptr() as *const u64 };
+        fn_680cc(g!(-28952) + 1092);
+        fn_680cc(g!(-28944) + 18424);
+        let mut printed = 0i32;
+        if *(e.add(1) as *const i32) < 4 {
+            loop {
+                if *e & mask != 0 {
+                    if printed != 0 && printed % 2 == 0 {
+                        fn_680cc(g!(-28944) + 18448);
+                    }
+                    let (module, name) = if premium != 0 && kind != 1 {
+                        ((*(e.add(1) as *const i32) + bank) as i64, g!(-28944) + 18488)
+                    } else if premium != 0 {
+                        ((*(e.add(1) as *const i32) + bank) as i64, g!(-28944) + 18490)
+                    } else {
+                        ((bank + kind as i32) as i64, g!(-28944) + 18490)
+                    };
+                    fn_680cc(g!(-28944) + 18472, module, *e.add(2), name);
+                    printed += 1;
+                }
+                let next = e.add(3);
+                if *(next.add(1) as *const i32) >= 4 {
+                    break;
+                }
+                e = next;
+            }
+        }
+        fn_680cc(g!(-28944) + 18492);
+    }
+}

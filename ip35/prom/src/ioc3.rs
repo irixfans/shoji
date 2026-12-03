@@ -1,6 +1,6 @@
 //! The IOC3 keyboard and mouse port (see subsystems.tsv): the byte exchange with the two PS/2 devices and their
 //! self-tests, then the serial port's set-up and receive routines. Scenarios are in
-//! tools/ip27prom-diff/scenarios_ip35_unknown_r5.py and scenarios_ip35_ioc3_r7.py.
+//! tools/ip27prom-diff/scenarios_ip35_unknown_r5.py, scenarios_ip35_ioc3_r7.py and scenarios_ip35_error_report_h2.py.
 //!
 //! `base` is the IOC3 register block; the port's registers are the control and status word at +156, then a read and a
 //! write word per device (keyboard +160 and +168, mouse +164 and +172). `mouse` selects the mouse.
@@ -36,6 +36,19 @@ unsafe extern "C" {
     fn fn_06978(base: u64, mouse: u64, value: u64) -> i64;
     fn fn_0c2b4(base: u64, mouse: u64);
     fn fn_0c2d0(base: u64, mouse: u64, command: u64);
+    fn fn_0c084(base: u64, mouse: u64) -> u64;
+    fn fn_0bdd4(base: u64, mouse: u64, verbose: u64) -> u64;
+    fn fn_0bf10(base: u64, mouse: u64, verbose: u64) -> u64;
+    fn fn_0c2ec(base: u64, verbose: u64) -> u64;
+    fn fn_0c434(base: u64);
+    fn fn_45c2c(a: u64, b: u64) -> u64;
+    fn fn_462c8();
+    fn fn_46268(start: u64, end: u64) -> u64;
+    fn fn_46298();
+    fn fn_64258(name: u64, mode: u64) -> u64;
+    fn fn_6967c(name: u64, code: u64, text: u64);
+    fn fn_6b934(buf: u64, saved: u64) -> u64;
+    fn fn_6b99c(saved: u64);
     fn fn_29c4c(rate: u64) -> u64;
     fn fn_29c88(uart: u64, rec: u64);
     fn fn_29dd4(rec: u64);
@@ -287,6 +300,169 @@ pub unsafe extern "C" fn test_control_register(base: u64, verbose: u64) -> u64 {
         }
         1
     }
+}
+
+/// 0xc434: Prints the IOC3 base address and then the five port registers (the control and status word at +156, the keyboard
+/// and mouse read words at +160 and +164, their write words at +168 and +172), each as its value and its address.
+#[unsafe(export_name = "rb_fn_0c434")]
+#[unsafe(link_section = ".text.fn_0c434")]
+#[inline(never)]
+pub unsafe extern "C" fn print_port_registers(base: u64) {
+    unsafe {
+        fn_680cc(POOL + 2584, base);
+        fn_680cc(POOL + 2616, rd32(base + 156) as i32 as i64, base + 156);
+        fn_680cc(POOL + 2656, rd32(base + 160) as i32 as i64, base + 160);
+        fn_680cc(POOL + 2696, rd32(base + 164) as i32 as i64, base + 164);
+        fn_680cc(POOL + 2736, rd32(base + 168) as i32 as i64, base + 168);
+        fn_680cc(POOL + 2776, rd32(base + 172) as i32 as i64, base + 172);
+    }
+}
+
+/// The strings the PS/2 diagnostic prints from: the pool at flash `0x76fa8` and the one at `0x7efa8`.
+const FIXED_TEXTS: u64 = 0xC000_0000_1FC7_6FA8;
+const NAME_TEXTS: u64 = 0xC000_0000_1FC7_EFA8;
+/// The register the diagnostic reads to tell the platform: bits 12 to 15 are 4 on the supported one.
+const PLATFORM_REGISTER: u64 = 0x9000_0000_1400_0000;
+
+/// 0xc540: The PS/2 keyboard and mouse diagnostic, which returns 0 on a pass. Nothing happens when the low four bits of
+/// `verbose` are 2. Otherwise it checks the platform register (253), runs under the exception guard (89), finds the IOC3
+/// base from `a1` and `a2` (52 without one), tests the control register (253), scans ports 0 and 1 and self-tests what it
+/// finds (73 keyboard, 74 mouse, 254 two of a kind). A missing device prints the `name` text and gives 255 unless it starts with `d`.
+#[unsafe(export_name = "rb_fn_0c540")]
+#[unsafe(link_section = ".text.fn_0c540")]
+#[inline(never)]
+pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: u64) -> u64 {
+    unsafe {
+        let mut f = MaybeUninit::<Frame>::uninit();
+        let f = f.as_mut_ptr();
+        let saved = (&raw mut (*f).saved) as *mut u64;
+        saved.write_volatile(0);
+        if verbose & 0xF == 2 {
+            return 0;
+        }
+        fn_680cc(POOL + 1528);
+        if rd64(PLATFORM_REGISTER) & 0xF000 != 0x4000 {
+            let kind = if rd64(PLATFORM_REGISTER) & 0xF000 == 0x4000 {
+                4416
+            } else if rd64(PLATFORM_REGISTER) & 0xF000 == 0x8000 {
+                4424
+            } else {
+                4432
+            };
+            fn_680cc(POOL + 1568, FIXED_TEXTS + kind);
+            return 253;
+        }
+        if fn_6b934((&raw mut (*f).catch) as u64, saved as u64) != 0 {
+            fn_680cc(POOL + 1608, POOL + 1656);
+            fn_462c8();
+            fn_46298();
+            fn_46268(FIXED_TEXTS + 11888, FIXED_TEXTS + 11936);
+            fn_6967c(POOL + 1656, 89, POOL + 1664);
+            fn_6b99c(saved.read_volatile());
+            return 89;
+        }
+        let base = fn_45c2c(a1, a2);
+        let name = if name == 0 { POOL + 1696 } else { name };
+        let (old, mut code, mut kbd_n, mut mouse_n): (i64, u64, i32, i32);
+        if base == 0 {
+            fn_680cc(NAME_TEXTS + 25992, POOL + 1656);
+            code = 52;
+            mouse_n = (&raw const (*f).junk[0]).read_volatile();
+            old = (&raw const (*f).junk[1]).read_volatile() as i64;
+            kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).read_volatile() } else { 0 };
+        } else {
+            if verbose & 0x13 != 0 {
+                fn_0c434(base);
+            }
+            old = rd32(base + 32) as i32 as i64;
+            wr32(base + 32, rd32(base + 32) | 0x40_0000);
+            if fn_0c2ec(base, verbose) == 0 {
+                code = 253;
+                mouse_n = (&raw const (*f).junk[0]).read_volatile();
+                kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).read_volatile() } else { 0 };
+            } else {
+                wr32(base + 156, 0xC0_0880);
+                fn_6b79c(10);
+                wr32(base + 156, rd32(base + 156) & 0xFFFF_F77F);
+                if verbose & 1 != 0 {
+                    fn_680cc(POOL + 1704, rd32(base + 156) as i32 as i64);
+                }
+                fn_0c2d0(base, 0, 245);
+                fn_0c2d0(base, 1, 245);
+                fn_0c2b4(base, 0);
+                fn_0c2b4(base, 1);
+                (kbd_n, mouse_n) = (0, 0);
+                let (mut kbd_port, mut mouse_port) = (13u64, 13u64);
+                for port in 0..2u64 {
+                    match fn_0c084(base, port) {
+                        0 => {
+                            fn_680cc(POOL + 1752, port);
+                            kbd_port = port;
+                            kbd_n += 1;
+                        }
+                        1 => {
+                            fn_680cc(POOL + 1784, port);
+                            mouse_port = port;
+                            mouse_n += 1;
+                        }
+                        _ => {}
+                    }
+                }
+                if kbd_n >= 2 || mouse_n >= 2 {
+                    fn_680cc(POOL + 1816);
+                    code = 254;
+                } else {
+                    code = 0;
+                    if kbd_n == 0 {
+                        fn_680cc(POOL + 1864);
+                    } else if fn_0bf10(base, kbd_port, verbose) == 0 {
+                        code = 73;
+                    }
+                    if mouse_n == 0 {
+                        fn_680cc(POOL + 1912);
+                    } else if fn_0bdd4(base, mouse_port, verbose) == 0 {
+                        code = 74;
+                    }
+                }
+            }
+        }
+        if mouse_n == 0 || kbd_n == 0 {
+            fn_680cc(TEXTS + 1092);
+            if rd8(name) == b'd' {
+                fn_680cc(POOL + 2016, name);
+            } else {
+                fn_680cc(POOL + 1960, name);
+                code = 255;
+            }
+        }
+        if code == 0 {
+            fn_64258(POOL + 1656, verbose);
+            fn_680cc(POOL + 2072);
+        } else if code == 255 {
+            fn_64258(POOL + 1656, verbose);
+            fn_680cc(POOL + 2120);
+        } else {
+            fn_6967c(POOL + 1656, code, NAME_TEXTS + 24200);
+            fn_680cc(POOL + 2192);
+        }
+        fn_0c2b4(base, 0);
+        fn_0c2b4(base, 1);
+        wr32(base + 36, !old as u32);
+        fn_0c2d0(base, 0, 244);
+        fn_0c2d0(base, 1, 244);
+        fn_6b99c(saved.read_volatile());
+        code
+    }
+}
+
+/// The diagnostic's frame. The three words are read on the paths that skip the device scan, though nothing stores them: SGI's
+/// code reads the same stack addresses, 152 bytes below its caller's `sp`, so the tail keeps them that far from the frame's top.
+#[repr(C)]
+struct Frame {
+    saved: u64,
+    catch: [u64; 13],
+    junk: [i32; 3],
+    tail: [u8; 60],
 }
 
 /// 0xc084: Finds out what is on the port by asking it to identify itself. Flushes the port (0xc2b4), sends the read-ID

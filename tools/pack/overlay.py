@@ -60,19 +60,21 @@ def set_profile(name):
     LEN_WORD, START_WORD = prof["sum_words"] or (None, None)
 
 
-def sections(elf):
-    """(name, addr, bytes) for each allocated section with contents of a big-endian ELF32 or ELF64."""
-    if elf[:4] != b"\x7fELF" or elf[4] not in (1, 2) or elf[5] != 2:
+def sections(elf, any_order=False):
+    """(name, addr, bytes) for each allocated section with contents of a big-endian ELF32 or ELF64, or with
+    any_order of a little-endian one (only for reading sizes: the overlay itself takes big-endian code)."""
+    if elf[:4] != b"\x7fELF" or elf[4] not in (1, 2) or elf[5] not in ((1, 2) if any_order else (2,)):
         raise SystemExit("not a big-endian ELF file")
+    o = "<" if elf[5] == 1 else ">"
     wide = elf[4] == 2
     if wide:
-        shoff, = struct.unpack_from(">Q", elf, 0x28)
-        shentsize, shnum, shstrndx = struct.unpack_from(">HHH", elf, 0x3A)
-        fmt = ">IIQQQQ"
+        shoff, = struct.unpack_from(o + "Q", elf, 0x28)
+        shentsize, shnum, shstrndx = struct.unpack_from(o + "HHH", elf, 0x3A)
+        fmt = o + "IIQQQQ"
     else:
-        shoff, = struct.unpack_from(">I", elf, 0x20)
-        shentsize, shnum, shstrndx = struct.unpack_from(">HHH", elf, 0x2E)
-        fmt = ">IIIIII"
+        shoff, = struct.unpack_from(o + "I", elf, 0x20)
+        shentsize, shnum, shstrndx = struct.unpack_from(o + "HHH", elf, 0x2E)
+        fmt = o + "IIIIII"
     hdrs = []
     for i in range(shnum):
         name, typ, flags, addr, off, size = struct.unpack_from(fmt, elf, shoff + i * shentsize)

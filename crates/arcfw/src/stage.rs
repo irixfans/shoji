@@ -4,6 +4,7 @@ use core::fmt::{self, Write};
 use core::mem::offset_of;
 
 use crate::coff::{self, Image, LoadError};
+use crate::devsvc::RamMap;
 use crate::disk::{self, Disk, Extent, MAX_SECTOR};
 use crate::env::{Env, Store};
 use crate::fat;
@@ -22,6 +23,8 @@ pub trait Platform {
     fn millis(&mut self) -> u64;
     fn ndisks(&self) -> usize;
     fn disk(&mut self, i: usize) -> &mut dyn Disk;
+    /// The RAM the machine has, for the memory list.
+    fn ram_map(&mut self) -> RamMap;
     /// Writable RAM at a physical address for a program load; `None` outside RAM.
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]>;
     fn flush_caches(&mut self) {}

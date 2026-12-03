@@ -7,8 +7,8 @@ import unittest
 import overlay
 
 
-def elf(secs):
-    """A big-endian ELF64 with the given (name, addr, data) PROGBITS sections and nothing else."""
+def elf(secs, o=">"):
+    """A big-endian (o "<": little-endian) ELF64 with the given (name, addr, data) PROGBITS sections and nothing else."""
     names = b"\0" + b"".join(n.encode() + b"\0" for n, _, _ in secs) + b".shstrtab\0"
     body = b"".join(d for _, _, d in secs)
     hdr = 0x40
@@ -18,11 +18,11 @@ def elf(secs):
     shs = [bytes(64)]
     pos, noff = data_off, 1
     for n, a, d in secs:
-        shs.append(struct.pack(">IIQQQQIIQQ", noff, 1, 6, a, pos, len(d), 0, 0, 4, 0))
+        shs.append(struct.pack(o + "IIQQQQIIQQ", noff, 1, 6, a, pos, len(d), 0, 0, 4, 0))
         pos += len(d)
         noff += len(n) + 1
-    shs.append(struct.pack(">IIQQQQIIQQ", noff, 3, 0, 0, str_off, len(names), 0, 0, 1, 0))
-    head = b"\x7fELF" + bytes([2, 2, 1]) + bytes(9) + struct.pack(">HHIQQQIHHHHHH", 2, 8, 1, 0, 0, sh_off, 0, 64, 0, 0, 64, len(shs), len(shs) - 1)
+    shs.append(struct.pack(o + "IIQQQQIIQQ", noff, 3, 0, 0, str_off, len(names), 0, 0, 1, 0))
+    head = b"\x7fELF" + bytes([2, 2 if o == ">" else 1, 1]) + bytes(9) + struct.pack(o + "HHIQQQIHHHHHH", 2, 8, 1, 0, 0, sh_off, 0, 64, 0, 0, 64, len(shs), len(shs) - 1)
     return head + body + names + bytes(sh_off - str_off - len(names)) + b"".join(shs)
 
 
@@ -85,6 +85,16 @@ class Ip24Profile(Fixture, unittest.TestCase):
     def test_a_function_at_the_wrong_address_is_refused(self):
         rc, _ = self.run_elf32([(".text.fn_00010", 0xbfc00014, b"\x22" * 8)], bytes([0xaa]) * 0x40)
         self.assertEqual(rc, 1)
+
+
+class LittleEndianElf(unittest.TestCase):
+    SECS = [(".text.fn_10", 0xC00000001FC00010, b"\x01\x02\x03\x04"), (".text.fn_20", 0xC00000001FC00020, b"\x05\x06")]
+
+    def test_read_only_for_sizes(self):
+        le = elf(self.SECS, "<")
+        self.assertEqual(overlay.sections(le, any_order=True), overlay.sections(elf(self.SECS)))
+        with self.assertRaises(SystemExit):
+            overlay.sections(le)        # the overlay itself takes big-endian code only
 
 
 class Overlay(Fixture, unittest.TestCase):

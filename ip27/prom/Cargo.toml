@@ -16,6 +16,12 @@ name = "ip27prom"
 path = "src/main.rs"
 test = false
 
+# How the node hands a flash doubleword to a little-endian CPU (hw.rs); at most one, none is QEMU's model.
+[features]
+flash-bytes = []
+flash-words = []
+flash-pairs = []
+
 [profile.release]
 panic = "abort"
 opt-level = "s"

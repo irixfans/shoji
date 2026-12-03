@@ -9,6 +9,7 @@ use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
 use mmio::Io;
+use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::status::EIO;
 use arcfw::env::{NvBlock, Store};
@@ -166,6 +167,10 @@ const STATUS_HI: u32 = 0x2040;
 #[cfg(feature = "chain")]
 const STATUS_HI: u32 = 0x2000;
 const CHAIN: u32 = cfg!(feature = "chain") as u32;
+/// Count ticks a parked processor spins before it marks its block ready (feature `park-delay`): 8 s at the model's 315.59 MHz.
+const PARK_DELAY: u32 = if cfg!(feature = "park-delay") { 2_524_748_600 } else { 0 };
+/// Count ticks the boot processor waits after the memory answers, before it clears its data (feature `slow-start`): 4 s.
+const SLOW_START: u32 = if cfg!(feature = "slow-start") { 1_262_374_300 } else { 0 };
 
 global_asm!(
     ".set noreorder",
@@ -216,6 +221,15 @@ global_asm!(
     ".endif",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
+    ".if {slow_start}",
+    "  mfc0 $9, $9",
+    "  li $15, {slow_start}",
+    "7: mfc0 $24, $9",
+    "  subu $24, $24, $9",
+    "  sltu $24, $24, $15",
+    "  bnez $24, 7b",
+    "  nop",
+    ".endif",
     "  lui $29, 0xa006",
     "  lui $9, %hi(__bss_start)",
     "  addiu $9, $9, %lo(__bss_start)",
@@ -293,6 +307,15 @@ global_asm!(
     "  b 4b",
     "  nop",
     "3:",
+    ".if {park_delay}",
+    "  mfc0 $9, $9",
+    "  li $15, {park_delay}",
+    "7: mfc0 $24, $9",
+    "  subu $24, $24, $9",
+    "  sltu $24, $24, $15",
+    "  bnez $24, 7b",
+    "  nop",
+    ".endif",
     "  lw $11, 28($10)",
     "  ori $11, $11, 0x40",
     "  sw $11, 28($10)",
@@ -366,6 +389,8 @@ global_asm!(
     "  li $3, 1",
     status = const STATUS_HI,
     chain = const CHAIN,
+    park_delay = const PARK_DELAY,
+    slow_start = const SLOW_START,
 );
 
 unsafe extern "C" {
@@ -690,6 +715,9 @@ impl Platform for Ip35 {
     }
     fn disk(&mut self, i: usize) -> &mut dyn Disk {
         &mut self.disks[i]
+    }
+    fn ram_map(&mut self) -> RamMap {
+        RamMap { ram_pages: self.ram_bytes >> 12, extra_first: 0, extra_pages: 0 }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(self.ram_bytes))
@@ -1043,7 +1071,7 @@ fn boot() -> ! {
     let page = unsafe { core::slice::from_raw_parts_mut(ENV_PAGE.m() as *mut EnvPage as *mut u8, ENV_BYTES as usize) };
     page.fill(0);
     *STORE.m() = Some(NvBlock { page });
-    fw::set_hooks(PLAT.m(), store());
+    fw::set_hooks(DevServices::for_platform(PLAT.m()), store());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
     #[cfg(feature = "chain")]
@@ -1068,16 +1096,16 @@ fn boot() -> ! {
     let (found, nfound, mask, io_mask) = ip53::probe(plat);
 
     let st = fw::stage();
-    st.layout = Layout { ram_pages: plat.ram_bytes >> 12, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
     build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     store().load(&mut st.env);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
-    if st.derive_boot(PLAT.m(), store()) {
+    if st.derive_boot(fw::plat(), store()) {
         pr("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(PLAT.m(), store()) {
+    } else if st.derive_setup(fw::plat(), store()) {
         pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

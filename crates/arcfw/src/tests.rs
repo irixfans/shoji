@@ -480,3 +480,5 @@ fn osmode_irix_asks_for_irix_in_any_case_and_nt_or_nothing_does_not() {
         assert_eq!(st.wants_irix(), want, "{:?}", core::str::from_utf8(v));
     }
 }
+
+mod devsvc;

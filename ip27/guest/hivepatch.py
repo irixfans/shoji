@@ -34,6 +34,25 @@ def _children(d, nk):
     return walk(_u32(d, nk + 28), []) if _u32(d, nk + 20) else []
 
 
+def lh_to_lf(d):
+    """Rewrites every "lh" subkey list as the "lf" list NT 4 reads (hivex writes lh, from NT 5): the cells keep their size."""
+    off, end = 0, _u32(d, 0x28)
+    while off < end:
+        size, c = _u32(d, HBIN + off + 8), HBIN + off + 0x20
+        while c < HBIN + off + size:
+            cell = struct.unpack_from("<i", d, c)[0]
+            if cell < 0 and bytes(d[c + 4:c + 6]) == b"lh":
+                d[c + 4:c + 6] = b"lf"
+                for i in range(_u16(d, c + 6)):
+                    e = c + 8 + 8 * i
+                    nk = HBIN + _u32(d, e) + 4
+                    if not _u16(d, nk + 2) & 0x20:
+                        raise ValueError("a key name that is not ASCII")
+                    d[e + 4:e + 8] = bytes(d[nk + 76:nk + 76 + min(4, _u16(d, nk + 72))]).ljust(4, b"\0")
+            c += abs(cell)
+        off += size
+
+
 def set_dword(d, key, name, value):
     nk = HBIN + _u32(d, 0x24) + 4
     for part in key.strip("\\").split("\\"):

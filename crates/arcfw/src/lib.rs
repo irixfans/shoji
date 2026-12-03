@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(all(target_arch = "mips", feature = "fw"), feature(asm_experimental_arch))]
 
+pub mod devsvc;
 pub mod disk;
 pub mod fat;
 pub mod iso;

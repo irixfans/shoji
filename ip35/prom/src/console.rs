@@ -4,7 +4,7 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd32, rd64, rd8, wr32};
+use crate::hw::{rd32, rd64, rd8, wr32, wr8};
 
 /// The two text pools the PROM forms addresses in: flash `0x76fa8` and `0x6efa8` in the mapped window.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
@@ -42,6 +42,8 @@ unsafe extern "C" {
     fn fn_697bc(rec: u64) -> u64;
     fn fn_29474() -> u64;
     fn fn_680cc(fmt: u64, ...) -> u64;
+    fn fn_144b8(wait: u64) -> i64;
+    fn fn_675c8(dst: u64, src: u64) -> u64;
 }
 
 /// 0x63dc: Formats `addr` into the buffer `out` as `name+0xoffset`, `name` or `0xaddress`, by the name 0x18ac0
@@ -374,6 +376,104 @@ pub unsafe extern "C" fn format_symbol_address(addr: u64, buf: u64, omit_zero: u
         } else {
             fn_675f4(buf, POOL_NAMES + 17848, name, offset.assume_init());
         }
+        buf
+    }
+}
+
+/// 0x67dc8: `(buf, size, wait, default)`: reads a line of at most `size - 1` characters from the console into `buf`, echoing it.
+/// Backspace and delete rub out one character, ^U the line, ^R reprints it, tab pads with blanks to a multiple of 8, a backslash
+/// before return continues the line and ^C gives 0 with `buf` emptied; anything else unprintable, or a full line, rings the bell.
+/// A `wait` that runs out before the first key, or an empty line with a default whose first byte is non-zero, prints and copies
+/// the default (null is the text at a fixed pool offset) and gives `buf`.
+#[unsafe(export_name = "rb_fn_67dc8")]
+#[unsafe(link_section = ".text.fn_67dc8")]
+#[inline(never)]
+pub unsafe extern "C" fn read_edited_line(buf: u64, size: u64, wait: u64, default: u64) -> u64 {
+    unsafe {
+        let default = if default == 0 { POOL_NAMES + 11232 } else { default };
+        let end = buf.wrapping_add(size).wrapping_sub(1);
+        let mut p = buf;
+        let mut c = fn_144b8(wait);
+        loop {
+            if c < 0 {
+                break;
+            }
+            match c {
+                3 => {
+                    fn_3c9ac(94);
+                    fn_3c9ac(67);
+                    fn_3c9ac(10);
+                    wr8(buf, 0);
+                    return 0;
+                }
+                8 | 127 => {
+                    asm!("/* {0} */", inout(reg) p, options(nomem, nostack, preserves_flags));
+                    if buf < p {
+                        p -= 1;
+                        fn_3c9ac(8);
+                        fn_3c9ac(32);
+                        fn_3c9ac(8);
+                    } else {
+                        fn_3c9ac(7);
+                    }
+                }
+                9 => loop {
+                    if p >= end {
+                        fn_3c9ac(7);
+                        break;
+                    }
+                    wr8(p, b' ');
+                    p += 1;
+                    fn_3c9ac(32);
+                    if (p - buf) & 7 == 0 {
+                        break;
+                    }
+                },
+                10 | 13 => {
+                    asm!("/* {0} */", inout(reg) p, options(nomem, nostack, preserves_flags));
+                    if buf < p && rd8(p - 1) == b'\\' {
+                        wr8(p - 1, b'\n');
+                        fn_3c9ac(10);
+                        c = fn_144b8(0);
+                        continue;
+                    }
+                    wr8(p, 0);
+                    if rd8(buf) != 0 || rd8(default) == 0 {
+                        fn_3c9ac(10);
+                        return buf;
+                    }
+                    break;
+                }
+                18 => {
+                    fn_3c9ac(10);
+                    let mut q = buf;
+                    while q != p {
+                        fn_3c9ac(rd8(q) as u64);
+                        q += 1;
+                    }
+                }
+                21 => {
+                    let n = p.wrapping_sub(buf);
+                    for _ in 0..n {
+                        fn_3c9ac(8);
+                        fn_3c9ac(32);
+                        fn_3c9ac(8);
+                    }
+                    p = buf;
+                }
+                32..=126 if p < end => {
+                    wr8(p, c as u8);
+                    p += 1;
+                    fn_3c9ac(c as u64);
+                }
+                _ => {
+                    fn_3c9ac(7);
+                }
+            }
+            c = fn_144b8(0);
+        }
+        fn_680cc(POOL_NAMES + 11244, default);
+        fn_675c8(buf, default);
         buf
     }
 }

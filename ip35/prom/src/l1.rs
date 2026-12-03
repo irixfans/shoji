@@ -1,5 +1,5 @@
 //! The system controller (L1) subsystem (see subsystems.tsv): the console input rings, the controller UART set-up and
-//! the revision and table reports. Scenarios are in tools/ip27prom-diff/scenarios_ip35_l11.py and scenarios_ip35_l1_h1.py.
+//! the revision and table reports. Scenarios are in tools/ip27prom-diff/scenarios_ip35_l11.py, scenarios_ip35_l1_h1.py, scenarios_ip35_l1_h2.py, scenarios_ip35_l1_h3.py and scenarios_ip35_l1_h4.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
@@ -14,6 +14,16 @@ macro_rules! g {
     ($slot:expr) => {{
         let v: u64;
         asm!("ld {v}, {s}($gp)", v = out(reg) v, s = const $slot, options(readonly, nostack, preserves_flags));
+        v
+    }};
+}
+
+/// The address `off` bytes above the stack pointer, formed fresh at each use. Valid for a frame the compiler puts at the stack
+/// pointer: check the listing.
+macro_rules! sp_at {
+    ($off:expr) => {{
+        let v: u64;
+        asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack));
         v
     }};
 }
@@ -55,7 +65,19 @@ unsafe extern "C" {
     fn fn_6b79c(microseconds: u64);
     fn fn_6b5d0() -> u64;
     fn fn_503bc(rec: u64, node: u64, arg: u64);
+    fn fn_63008(node: u64, a: *mut i32, b: *mut i32, c: *mut i32) -> i64;
+    fn fn_675f4(buf: u64, fmt: u64, ...) -> u64;
+    fn fn_68f48(tbl: u64, node: u64);
+    fn fn_4d2f4(tbl: u64, number: *mut i32, field: *mut i32, value: *mut i32) -> i64;
     fn fn_500a8(tbl: u64, entry: u64, mode: u64, arg: u64) -> u64;
+    fn fn_533e4(tbl: u64, entry: u64, buf: u64, len: u64, timeout: u64) -> i64;
+    fn fn_5354c(src: u64, dst: u64) -> u64;
+    fn fn_53688(tbl: u64, number: u64, field: u64, id: u64) -> i64;
+    fn fn_53798(state: u64, unused: u64, io: u64, cursor: u64) -> i64;
+    fn fn_53968(state: u64, unused: u64, io: u64, node: u64) -> i64;
+    fn fn_53ae0(state: u64, word: u64, tag: u64, byte: u64, count: i64, items: u64) -> u64;
+    fn fn_53ddc(state: u64, unused: u64, flag: u64) -> u64;
+    fn fn_53df0(tbl: u64, number: u64, field: u64) -> i64;
 }
 
 #[inline(always)]
@@ -524,6 +546,17 @@ fn controller_address(number: u64, field: u64) -> i32 {
     r
 }
 
+/// `controller_address` for arguments that stay live afterwards: the two shifts go to scratch registers, so the compiler need not copy them.
+#[inline(always)]
+fn controller_address_keep(number: u64, field: u64) -> i32 {
+    let r: i32;
+    unsafe {
+        asm!("sll {a}, {n}, 18", "sll {b}, {f}, 12", "or {r}, {a}, {b}", n = in(reg) number, f = in(reg) field,
+            a = out(reg) _, b = out(reg) _, r = lateout(reg) r, options(pure, nomem, nostack));
+    }
+    r
+}
+
 /// `controller_address` without the `pure` flag: kept ahead of the calls after it, so only its result needs a saved register.
 #[inline(always)]
 fn controller_address_here(number: u64, field: u64) -> i32 {
@@ -951,5 +984,613 @@ pub unsafe extern "C" fn query_l1_code_1009(tbl: u64, req: u64) -> i64 {
             return -112;
         }
         0
+    }
+}
+
+/// 0x293f4: Reads the three numbers of the controller revision of `node` (0x63008) and formats them as "a.b.c" into `buf`;
+/// an empty string and the negative error when the read fails, else 0. Overflow code: the Rust is 4 bytes over SGI's.
+#[unsafe(export_name = "rb_fn_293f4")]
+#[unsafe(link_section = ".text.ovf.fn_293f4")]
+#[inline(never)]
+pub unsafe extern "C" fn format_controller_version(node: u64, buf: *mut u8) -> i64 {
+    unsafe {
+        let mut n = MaybeUninit::<[i32; 3]>::uninit();
+        let p = n.as_mut_ptr() as *mut i32;
+        let mut r = fn_63008(node, p, p.add(1), p.add(2));
+        if r < 0 {
+            *buf = 0;
+        } else {
+            fn_675f4(buf as u64, g!(-31496) + 27648, *p as i64, *p.add(1) as i64, *p.add(2) as i64);
+            r = 0;
+        }
+        r
+    }
+}
+
+/// 0x44ba4: Builds the request table for `node` (0x68f48), asks any controller for its table of code 3 and unpacks the answer, storing
+/// its second word at `out`. 0, or -100 (no controller or a failed exchange), -103 (the request fails) or -112 (the answer does not unpack).
+#[unsafe(export_name = "rb_fn_44ba4")]
+#[unsafe(link_section = ".text.fn_44ba4")]
+#[inline(never)]
+pub unsafe extern "C" fn read_any_controller_id(node: u64, out: u64) -> i64 {
+    unsafe {
+        // `out` waits in a stack slot across the calls, as in SGI's; a register would cost a save and restore.
+        let mut keep = MaybeUninit::<u64>::uninit();
+        keep.as_mut_ptr().write_volatile(out);
+        let mut tbl = MaybeUninit::<[u8; 1464]>::uninit();
+        let t = tbl.as_mut_ptr() as u64;
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let mut len = MaybeUninit::<u32>::uninit();
+        fn_68f48(t, node);
+        fn_64198(b, 128);
+        let e = fn_640f4(t, ANY_CONTROLLER);
+        if e < 0 {
+            return -100;
+        }
+        let n = fn_63e78(t, e as u64, b, 128, 6, 3, 0);
+        len.as_mut_ptr().write_volatile(n as u32);
+        if n < 0 {
+            fn_63e18(t, e as u64);
+            return -103;
+        }
+        if fn_63d38(t, e as u64, b, b, len.as_mut_ptr()) != 0 {
+            fn_63e18(t, e as u64);
+            return -100;
+        }
+        // The barriers keep the compiler from merging the exits, which costs a saved register for the result.
+        asm!("", options(nomem, nostack, preserves_flags));
+        fn_63e18(t, e as u64);
+        let mut word = MaybeUninit::<u32>::uninit();
+        let r = fn_63b24(b, 4, 0u64, word.as_mut_ptr() as u64, 0u64, keep.as_ptr().read_volatile());
+        asm!("", options(nomem, nostack, preserves_flags));
+        if r < 0 { -112 } else { 0 }
+    }
+}
+
+/// 0x4d4ec: Reads four number, field and value triples (0x4d2f4); a value 38 becomes 78 and 54 becomes 67, and each triple is packed
+/// into a halfword (0x4e2c8) stored through one of the four pointers. 0, or the error of 0x4d2f4.
+#[unsafe(export_name = "rb_fn_4d4ec")]
+#[unsafe(link_section = ".text.fn_4d4ec")]
+#[inline(never)]
+pub unsafe extern "C" fn read_four_revisions(tbl: u64, a: *mut u16, b: *mut u16, c: *mut u16, d: *mut u16) -> i64 {
+    unsafe {
+        // The four output pointers wait in stack slots across the calls, as in SGI's.
+        let mut keep = MaybeUninit::<[u64; 4]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.write_volatile(a as u64);
+        k.add(1).write_volatile(b as u64);
+        k.add(2).write_volatile(c as u64);
+        k.add(3).write_volatile(d as u64);
+        let mut number = MaybeUninit::<[i32; 4]>::uninit();
+        let mut field = MaybeUninit::<[i32; 4]>::uninit();
+        let mut value = MaybeUninit::<[i32; 4]>::uninit();
+        let (n, f, v) = (number.as_mut_ptr() as *mut i32, field.as_mut_ptr() as *mut i32, value.as_mut_ptr() as *mut i32);
+        let r = fn_4d2f4(tbl, n, f, v);
+        if r < 0 {
+            return r;
+        }
+        for i in 0..4 {
+            let x = *v.add(i);
+            if x == 38 {
+                *v.add(i) = 78;
+            } else if x == 54 {
+                *v.add(i) = 67;
+            }
+        }
+        for i in 0..4 {
+            *(k.add(i).read_volatile() as *mut u16) = fn_4e2c8(*n.add(i), *f.add(i), *v.add(i)) as u16;
+        }
+        0
+    }
+}
+
+/// 0x4e1b0: Asks the controller at (`number` << 18 | `field` << 12) of the table `tbl` for its table of code 10: 400 when the first word of
+/// the answer is zero, else 600. -100, -103 or -112 as 0x44ba4.
+#[unsafe(export_name = "rb_fn_4e1b0")]
+#[unsafe(link_section = ".text.fn_4e1b0")]
+#[inline(never)]
+pub unsafe extern "C" fn read_rate_code(tbl: u64, number: u64, field: u64) -> i64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let mut len = MaybeUninit::<u32>::uninit();
+        let mut word = MaybeUninit::<[u32; 2]>::uninit();
+        fn_64198(b, 128);
+        let e = fn_640f4(tbl, controller_address(number, field));
+        if e < 0 {
+            return -100;
+        }
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 10, 0);
+        len.as_mut_ptr().write(n as u32);
+        if n < 0 {
+            fn_63e18(tbl, e as u64);
+            return -103;
+        }
+        if fn_63d38(tbl, e as u64, b, b, len.as_mut_ptr()) < 0 {
+            fn_63e18(tbl, e as u64);
+            return -100;
+        }
+        fn_63e18(tbl, e as u64);
+        let w = word.as_mut_ptr() as *mut u32;
+        if fn_63b24(b, 4, 0u64, w as u64, 0u64, w.add(1) as u64) < 0 {
+            return -112;
+        }
+        if *w == 0 { 400 } else { 600 }
+    }
+}
+
+/// 0x53798: Reads the reply to a request, a chain of packets from the entry the pair at `io` names (table at +0, entry at +8,
+/// 4 seconds each), into the node list at `*cursor`. A packet has a nine-byte header (0x30 and kind in bytes 4 and 5, count in
+/// 6, payload length in 7 and 8): kind 0x3001 gives the number of records and the start of the first, 0x3002 the start of
+/// another and 0x3003 continues one. The payload goes at 32 bytes past a node and each finished record starts the next
+/// node, 16 aligned bytes after it; the last node's link is zeroed. 0, or -1 with a message when a packet fails or is out
+/// of order.
+#[unsafe(export_name = "rb_fn_53798")]
+#[unsafe(link_section = ".text.fn_53798")]
+#[inline(never)]
+pub unsafe extern "C" fn receive_reply_chain(_state: u64, _unused: u64, io: u64, cursor: u64) -> i64 {
+    unsafe {
+        // The frame holds the packet length (0), the packet (8) and the node being filled (136), which waits there across the
+        // calls as in SGI's; it sits at the stack pointer, so `sp_at!` forms each address where it is used.
+        let mut frame = MaybeUninit::<[u64; 20]>::uninit();
+        let f = frame.as_mut_ptr() as *mut u64;
+        let pkt = f as *mut u8;
+        f.add(17).write(rd64(cursor));
+        pkt.cast::<u32>().write(0);
+        let mut dst = 0u64;
+        let mut left = 0i32;
+        let mut done = 0i32;
+        let mut want = 0i32;
+        loop {
+            let r = fn_533e4(rd64(io), rd32(io + 8) as i32 as i64 as u64, sp_at!(8), f as u64, 4_000_000);
+            if r != 0 {
+                fn_680cc(g!(-28920i32) + 22904, r);
+                return -1;
+            }
+            let kind = (pkt.add(12).read() as u32) << 8 | pkt.add(13).read() as u32;
+            let n = pkt.cast::<u32>().read() as i32 - 9;
+            pkt.cast::<u32>().write(n as u32);
+            if kind == 0x3001 {
+                want = pkt.add(14).read() as i32;
+                dst = f.add(17).read() + 32;
+            } else if kind != 0x3002 && kind != 0x3003 {
+                fn_680cc(g!(-28920i32) + 23032);
+                return -1;
+            }
+            if kind != 0x3003 {
+                if left != 0 {
+                    fn_680cc(g!(-28920i32) + 22952);
+                    return -1;
+                }
+                left = (pkt.add(15).read() as i32) << 8 | pkt.add(16).read() as i32;
+            }
+            if left < n {
+                fn_680cc(g!(-28920i32) + 22984, n as i64, left as i64);
+                return -1;
+            }
+            fn_64be8(dst, sp_at!(17), n as u64);
+            left -= n;
+            dst += n as i64 as u64;
+            if left == 0 {
+                done += 1;
+                if dst & 7 != 0 {
+                    dst = (dst + 8) & !7;
+                }
+                let next = dst + 16;
+                wr64(f.add(17).read(), next);
+                f.add(17).write(next);
+                dst += 48;
+            }
+            if done >= want {
+                wr64(f.add(17).read(), 0);
+                return 0;
+            }
+        }
+    }
+}
+
+/// 0x53ae0: Builds the request for the state `state` (0x53ddc): a list of nodes of 1,000 payload bytes behind a 52-byte header
+/// (0x5354c makes each next one), from `count` items of 16 bytes at `items` (type byte at +0, length at +2, address at +8;
+/// types 0, 1, 2, 9 and 10 only, else a message and 0). The header holds the state's id (+4, +6), `byte`, `tag`, the word
+/// `*word`, and one entry per item (type, record number, offset) at +52 and on; each item's bytes are copied into the
+/// payload, going on in a new node when one fills. Returns the first node, whose item count and chain numbers are set.
+#[unsafe(export_name = "rb_fn_53ae0")]
+#[unsafe(link_section = ".text.fn_53ae0")]
+#[inline(never)]
+pub unsafe extern "C" fn build_request_chain(state: u64, word: u64, tag: u64, byte: u64, count: i64, items: u64) -> u64 {
+    unsafe {
+        let node = fn_6b5d0() << 33;
+        if count > 0 {
+            let mut it = items;
+            while it != items + (count as u64) * 16 {
+                let t = rd8(it);
+                it += 16;
+                if t != 0 && t != 1 && t != 9 && t != 2 && t != 10 {
+                    fn_680cc(g!(-28920i32) + 23064, t as u64);
+                    return 0;
+                }
+            }
+        }
+        let head = node | g!(-32032i32);
+        fn_58948(head, 0, 64);
+        // The node being filled waits in a stack slot across the calls, as in SGI's.
+        let mut keep = MaybeUninit::<u64>::uninit();
+        let k = keep.as_mut_ptr();
+        k.write_volatile(head);
+        wr16(head + 10, 1);
+        let id = rd16(state + 6);
+        wr8(head + 36, id as u8);
+        wr8(head + 49, (id >> 8) as u8);
+        wr8(head + 38, byte as u8);
+        wr16(head + 50, tag as u16);
+        wr8(head + 39, rd8(state + 4));
+        let mut room = (1000 - count * 8) as i32;
+        let mut used = (count * 8 + 24) as i32;
+        wr16(head + 32, used as u16);
+        let mut p = head + (count as u64) * 8 + 52;
+        wr32(head + 40, rd32(word));
+        let mut chain = 1i32;
+        if count > 0 {
+            let mut it = items;
+            let mut h = head;
+            loop {
+                let t = rd8(it);
+                let mut off = 0u64;
+                wr8(h + 52, t);
+                if t == 0 {
+                    wr32(h + 56, rd64(it + 8) as u32);
+                } else {
+                    let mut rem = 0;
+                    if room == 0 {
+                        wr32(h + 56, 0);
+                    } else {
+                        wr8(h + 53, chain as u8);
+                        wr32(h + 56, (p as i32).wrapping_sub(k.read_volatile() as i32).wrapping_sub(16) as u32);
+                        rem = rd16(it + 2) as i32;
+                        wr16(h + 54, rem as u16);
+                    }
+                    while rem != 0 {
+                        if room == 0 {
+                            wr16(k.read_volatile() + 32, (used - 4) as u16);
+                            let next = fn_5354c(head, k.read_volatile());
+                            k.write_volatile(next);
+                            p = next + 52;
+                            used = 24;
+                            room = 1000;
+                            chain += 1;
+                        }
+                        let n = if (room as i64) < rem as i64 { room } else { rem };
+                        fn_64be8(p, off + rd64(it + 8), n as u64);
+                        p += n as u64;
+                        off += n as u64;
+                        room -= n;
+                        used += n;
+                        rem -= n;
+                    }
+                }
+                it += 16;
+                h += 8;
+                if it == items + (count as u64) * 16 {
+                    break;
+                }
+            }
+        }
+        wr16(k.read_volatile() + 32, (used - 4) as u16);
+        let mut n = head;
+        loop {
+            if n != 0 {
+                wr8(n + 37, chain as u8 | (rd8(n + 37) & 0x80));
+                n = rd64(n);
+            }
+            chain -= 1;
+            if chain == 0 {
+                break;
+            }
+        }
+        wr16(head + 8, 1);
+        wr8(head + 48, count as u8);
+        wr8(head + 37, (rd8(head + 37) & 0x7F) | 0x80);
+        head
+    }
+}
+
+/// 0x57398: Reads the packed revision (0x53df0) of the controller (`number`, `field`), takes an entry for it, asks for its table of
+/// code 11 and, when that unpacks to a non-zero count, sends it a request of one item, the packed revision, with parameter word
+/// 0x1ffff00a (0x53ae0, 0x53968), reads the reply (0x53798) and, when its byte at +35 is zero and its word at +64 is not -1, releases
+/// the entry and sets that word as the controller's partition id (0x53688). Any failure releases the entry and gives up.
+#[unsafe(export_name = "rb_fn_57398")]
+#[unsafe(link_section = ".text.fn_57398")]
+#[inline(never)]
+pub unsafe extern "C" fn assign_controller_partition_id(tbl: u64, number: u64, field: u64) {
+    unsafe {
+        // The frame (reply 0, length 128, count 132, entry pair 136, state 152, item 160, word 224, chain 232, revision 240) sits at
+        // the stack pointer; `sp_at!` forms each address where used, as SGI does, so no register holds one.
+        let mut frame = MaybeUninit::<[u64; 31]>::uninit();
+        let f = frame.as_mut_ptr() as *mut u8;
+        f.add(240).cast::<u64>().write(fn_53df0(tbl, number, field) as u64);
+        let e = fn_640f4(tbl, controller_address_keep(number, field));
+        if e >= 0 {
+            let n = fn_63e78(tbl, e as u64, f as u64, 128, 6, 11, 0);
+            f.add(128).cast::<u32>().write(n as u32);
+            if n >= 0
+                && fn_63d38(tbl, e as u64, sp_at!(0), sp_at!(0), sp_at!(128) as *mut u32) == 0
+                && fn_63b24(sp_at!(0), 2, 0u64, sp_at!(132)) >= 0
+                && f.add(132).cast::<u32>().read() != 0
+            {
+                f.add(144).cast::<u32>().write(e as u32);
+                f.add(136).cast::<u64>().write(tbl);
+                fn_53ddc(sp_at!(152), 10, 0);
+                f.add(162).cast::<u16>().write(0);
+                f.add(161).write(0);
+                f.add(160).write(0);
+                f.add(168).cast::<u64>().write(f.add(240).cast::<u64>().read());
+                f.add(224).cast::<u32>().write(0x1fff_f00a);
+                let chain = fn_53ae0(sp_at!(152), sp_at!(224), 1, 0, 1, sp_at!(160));
+                f.add(232).cast::<u64>().write(chain);
+                if chain != 0
+                    && fn_53968(sp_at!(152), 0, sp_at!(136), chain) == 0
+                    && fn_53798(sp_at!(152), 0, sp_at!(136), sp_at!(232)) == 0
+                    && rd8(f.add(232).cast::<u64>().read() + 35) == 0
+                    && rd32(f.add(232).cast::<u64>().read() + 64) as i32 != -1
+                {
+                    fn_63e18(tbl, e as u64);
+                    fn_53688(tbl, number, field, rd32(f.add(232).cast::<u64>().read() + 64) as i32 as i64 as u64);
+                    return;
+                }
+            }
+            fn_63e18(tbl, e as u64);
+        }
+    }
+}
+
+unsafe extern "C" {
+    fn fn_05764(buf: u64);
+    fn fn_438c8(p: u64, off: i32, n: i32, s: u64) -> u64;
+    fn fn_4382c(cmd: u64, line: u64, len: u64) -> u64;
+    fn fn_43968(buf: *mut u8, n: u64) -> u64;
+    fn fn_43988(text: u64);
+    fn fn_439b8(node: u64, out: u64) -> u64;
+    fn fn_43b78() -> u64;
+    fn fn_43b98(addr: u64, flags: i32, value: u64);
+    fn fn_43c78() -> u64;
+    fn fn_43c94(id: u64) -> u64;
+    fn fn_43ce4(session: u64);
+    fn fn_43d1c(print: u64);
+    fn fn_43d44(node: u64, print: u64);
+    fn fn_57264(s: u64, c: u64) -> u64;
+    fn fn_62f48(hay: u64, needle: u64) -> u64;
+    fn fn_667f0(a: u64, b: u64) -> u64;
+    fn fn_675c8(dst: u64, src: u64) -> u64;
+    fn fn_6813c(buf: u64, text: u64, flag: u64, one: u64);
+    fn fn_68e30(dev: u64, v: u64);
+    fn fn_697bc(flag: u64) -> u64;
+    fn fn_697ec(node: u64, name: u64, out: u64, default: u64, a4: u64) -> u64;
+    fn fn_6b530() -> u64;
+    fn fn_6b54c(code: u64);
+}
+
+/// The frame of `run_monitor_prompt`, at SGI's offsets (the stop session record, the previous line, the line being edited and
+/// the command record sit where the callees expect them).
+#[repr(C)]
+struct Prompt {
+    env: [u8; 32],
+    banner: [u8; 56],
+    regs: [u64; 39],
+    arg0: u32,
+    code: u32,
+    one: u32,
+    _p0: u8,
+    slice: u8,
+    mark: u8,
+    zero: u8,
+    limit: u32,
+    _p1: u32,
+    third: u64,
+    ring: u64,
+    prev: [u8; 192],
+    line: [u8; 192],
+    count: u32,
+    _p2: u32,
+    prefix: [u8; 16],
+    text: [u8; 32],
+    cmd: [u64; 2],
+    _gap: [u8; 1192],
+    tail: u64,
+}
+
+/// 0x43d70: The monitor's prompt, entered with `code` (0xf7 to 0xfd, 0xd1, 0xd2 or 0 for a plain stop) after the processor
+/// parked its registers: shows who stopped and why, then reads command lines forever. A line is edited before it is run: the
+/// previous line replaces each `!!`, its last word each `!$`, `^old^new` replaces text in the previous line and a name
+/// between backquotes is replaced by its environment value; an edited line is shown again.
+#[unsafe(export_name = "rb_fn_43d70")]
+#[unsafe(link_section = ".text.fn_43d70")]
+#[inline(never)]
+pub unsafe extern "C" fn run_monitor_prompt(arg0: u32, code: u64, third: u64, fourth: u64) -> ! {
+    unsafe {
+        fn_6b54c(0x21);
+        let node = fn_6b5d0() as i16 as i64;
+        let slice = fn_6b530();
+        let (window, mask): (u64, u64);
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+        let nb = window.wrapping_add((node << 33) as u64);
+        let regs = (nb | 0x2000) as u64;
+        let stride = rd64(regs + 0xa8);
+        let rec = nb | (rd64(regs + 0x88).wrapping_add(slice.wrapping_mul(stride)) & mask);
+        let mut f = MaybeUninit::<Prompt>::uninit();
+        let fp = f.as_mut_ptr();
+        let base = fp as u64;
+        let at = |o: u64| base + o;
+        let (multi, shows) = if code == 0xfc && rd64(rec + 0x20) != 0 {
+            (false, false)
+        } else {
+            (!matches!(code, 0 | 0xd1 | 0xd2 | 0xfd), matches!(code, 0xf7..=0xfc))
+        };
+        let print: u64 = g!(-28984i32);
+        if code == 0xd1 {
+            fn_43d44(fn_6b5d0(), print);
+        }
+        if code == 0xd2 {
+            fn_43d1c(print);
+        }
+        let s = g!(-29056i32);
+        fn_697ec(fn_6b5d0(), s + 4760, at(0), s + 4776, 0);
+        let mut mode = s + 4808;
+        if fn_667f0(s + 4784, at(0)) == 0 || fn_667f0(s + 4792, at(0)) == 0 {
+            mode = s + 4800;
+        }
+        fn_6813c(at(32), mode, (fn_03a20() >> 58) & 1, 1);
+        let here = fn_697bc(0);
+        let alt = g!(-29000i32) + 496;
+        if here == alt {
+            let t = fn_03ad4();
+            fn_63e18(t, 4);
+            wr8(t + 4, 1);
+        }
+        fn_68e30(fn_03ad4(), 0x46);
+        fn_05764(at(88));
+        wr8(at(415), 0);
+        wr8(at(414), 0xff);
+        wr32(at(404), code as u32);
+        wr32(at(400), arg0);
+        wr8(at(413), fn_6b530() as u8);
+        wr64(at(432), 0);
+        wr64(at(424), fourth);
+        wr32(at(416), 0x20);
+        fn_03a14(fn_03a20() & 0xffff_ffff_ffff_9fff);
+        if (fn_03a20() >> 18) & 1 != 0 {
+            fn_43ce4(at(400));
+        }
+        fn_680cc(s + 1092);
+        let fmt = s + 11024;
+        if code != 0xfc || rd64(rec + 0x20) == 0 {
+            if here != alt {
+                fn_680cc(fmt, fn_6b5d0());
+            }
+            fn_680cc(s + 11040, third, fn_6b5d0());
+            if multi {
+                if here != alt {
+                    fn_680cc(fmt, fn_6b5d0());
+                }
+                if code == 0xf7 {
+                    fn_680cc(s + 11064, rd64(at(384)));
+                }
+                if shows {
+                    fn_680cc(s + 11096, rd64(at(376)));
+                } else {
+                    fn_680cc(s + 11128, rd64(at(360)));
+                }
+            }
+            fn_43c94(code & 0xff);
+            wr32(at(408), 1);
+            if multi {
+                if here != alt {
+                    fn_680cc(fmt, fn_6b5d0());
+                }
+                fn_680cc(s + 11152);
+                fn_43c78();
+            }
+        }
+        let owner = rd64(rec + 0x20);
+        if owner != 0 {
+            let shift = (rd64(g!(-32480i32)) >> 46) & 3;
+            let a = ((node as i32) >> shift) as i32;
+            fn_43b98(owner, a, 0xff);
+            wr16(rd64(rec + 0x20), node as u16);
+            fn_43b98(rd64(rec + 0x20), a, 0xf);
+        }
+        wr8(at(440), 0);
+        fn_6b54c(0x22);
+        let mut len = rd32(at(824));
+        loop {
+            if (code == 0xfc && rd64(rec + 0x20) != 0) || fn_697bc(0) != alt {
+                fn_675f4(at(832), fmt, fn_6b5d0());
+            } else {
+                wr8(at(832), 0);
+            }
+            if code != 0xfc || rd64(rec + 0x20) == 0 {
+                fn_675f4(at(848), s + 11184, rd64(at(432)));
+                let word = fn_43b78();
+                let errs = fn_439b8(fn_6b5d0(), 0);
+                let a5 = if errs == 0 { s + 11232 } else { s + 11224 };
+                let a6 = if rd64(at(432)) != 0 { at(848) } else { s + 11232 };
+                let row = g!(-29000i32) + (u64::from(rd32(at(400)) & 3) << 2) + 0xa1838;
+                fn_675f4(at(632), s + 11200, at(832), word, row, a5, a6);
+                len = fn_675a0(at(632)) as u32;
+                fn_43988(at(632));
+            }
+            if fn_43968(at(632) as *mut u8, 192) == 0 {
+                continue;
+            }
+            let mut edited = false;
+            loop {
+                let hit = fn_62f48(at(632), s + 11236);
+                if hit == 0 || fn_675a0(at(440)).wrapping_add(fn_675a0(at(632))).wrapping_sub(2) >= 192 {
+                    break;
+                }
+                fn_438c8(at(632), (hit - at(632)) as i32, 2, at(440));
+                edited = true;
+            }
+            let end = at(440) + fn_675a0(at(440));
+            let mut word = end;
+            while at(440) < word && rd8(word - 1) != b' ' && rd8(word - 1) != b'\t' {
+                word -= 1;
+            }
+            loop {
+                let hit = fn_62f48(at(632), s + 11240);
+                if hit == 0 || fn_675a0(word).wrapping_add(fn_675a0(at(632))).wrapping_sub(2) >= 192 {
+                    break;
+                }
+                fn_438c8(at(632), (hit - at(632)) as i32, 2, word);
+                edited = true;
+            }
+            if rd8(at(632)) == b'^' {
+                let mid = fn_57264(at(633), 0x5e);
+                if mid != 0 {
+                    wr8(mid, 0);
+                    let hit = fn_62f48(at(440), at(633));
+                    if hit != 0 {
+                        let new = fn_675a0(mid + 1);
+                        if new.wrapping_add(fn_675a0(at(440))).wrapping_sub(fn_675a0(at(633))) < 192 {
+                            fn_438c8(at(440), (hit - at(440)) as i32, fn_675a0(at(633)) as i32, mid + 1);
+                            fn_675c8(at(632), at(440));
+                            edited = true;
+                        }
+                    }
+                }
+            }
+            loop {
+                let open = fn_57264(at(632), 0x60);
+                if open == 0 {
+                    break;
+                }
+                let close = fn_57264(open + 1, 0x60);
+                if close == 0 {
+                    break;
+                }
+                wr8(close, 0);
+                let span = close - open;
+                if (fn_697ec(fn_6b5d0(), open + 1, at(440), 0, 4) as i64) < 0
+                    || fn_675a0(at(440)).wrapping_add(fn_675a0(at(632))).wrapping_sub(span).wrapping_sub(1) >= 192
+                {
+                    wr8(at(440), 0);
+                }
+                fn_438c8(at(632), (open - at(632)) as i32, (span + 1) as i32, at(440));
+                edited = true;
+            }
+            if edited {
+                fn_680cc(s + 11244, at(632));
+                len = 0;
+            }
+            if rd8(at(632)) != 0 {
+                fn_675c8(at(440), at(632));
+            }
+            let ring = rd64(at(432));
+            wr64(at(880), if ring != 0 { ring } else { at(88) });
+            wr64(at(888), at(400));
+            wr64(at(2088), 0);
+            fn_4382c(at(880), at(632), len as u64);
+        }
     }
 }

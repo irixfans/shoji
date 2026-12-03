@@ -1,7 +1,7 @@
 //! The error reporting subsystem (see subsystems.tsv): the routines that decode error registers and print what they hold.
 //! Scenarios are in tools/ip27prom-diff/scenarios_ip35_error_report1.py, scenarios_ip35_error_report_r5.py, scenarios_ip35_error_report_r6.py and
 //! scenarios_ip35_error_report_r7.py, scenarios_ip35_error_report_r8.py, scenarios_ip35_error_report_r9.py and
-//! scenarios_ip35_error_report_r10.py.
+//! scenarios_ip35_error_report_r10.py, scenarios_ip35_error_report_h2.py, scenarios_ip35_error_report_h3.py, scenarios_ip35_error_report_h4.py and scenarios_ip35_error_report_h6.py.
 
 use core::mem::MaybeUninit;
 
@@ -53,6 +53,7 @@ fn keep(x: u64) -> u64 {
 
 unsafe extern "C" {
     fn fn_06a04(xbow: u64, cfg: u64);
+    fn fn_07474(bits: u64);
     fn fn_06ee0(errs: u64, who: u64, sink: u64, say: u64, flag: u64);
     fn fn_071d8(rec: u64);
     fn fn_07754(w: u64, n: u64);
@@ -1661,4 +1662,956 @@ pub unsafe extern "C" fn format_diagnostic_code(code: u64, out: u64) {
         wr8(p + 2, (ones + 48) as u8);
         wr8(p + 1, (remainder(tens as u64, 10) + 48) as u8);
     }
+}
+
+unsafe extern "C" {
+    fn fn_313dc(node: u64, out: u64);
+    fn fn_439b8(node: u64, out: u64) -> u64;
+    fn fn_55180(node: u64, bank_x2: u64, dimm: u64, data_diff: u64, ecc_diff: u64, check_diff: u64);
+    fn fn_55940(out: u64, fmt: u64, ...) -> i64;
+    fn fn_55b34(node: u64, out: u64);
+}
+
+/// `word` for a record in ordinary memory: read without `volatile`, the compiler folds the sign extension into the load.
+#[inline(always)]
+unsafe fn record_word(a: u64) -> u64 {
+    unsafe { *(a as *const i32) as i64 as u64 }
+}
+
+/// 0x30df8: Reports the errors of the node whose address is `addr` (bits 33 to 39): when the node has any error flag set it
+/// prints the address, then the memory ECC report and the gathered node words, and returns -1; else returns 0.
+#[unsafe(export_name = "rb_fn_30df8")]
+#[unsafe(link_section = ".text.fn_30df8")]
+#[inline(never)]
+pub unsafe extern "C" fn report_errors(addr: u64) -> i64 {
+    unsafe {
+        let node = ((addr >> 33) & 0x7F) as i16 as i64 as u64;
+        if fn_439b8(node, 0) == 0 {
+            return 0;
+        }
+        fn_680cc(FIXED_TEXTS + 19400, addr);
+        fn_313dc(node, 0);
+        fn_55b34(node, 0);
+        -1
+    }
+}
+
+/// 0x5539c: Prints the main memory error record `rec` through the paged printer `printer`: its fields, and the xor of its
+/// two sets of words as hex text with the zeros shown as dots. Unless the printer fails it then prints the DIMM location.
+/// Returns the printer's result.
+#[unsafe(export_name = "rb_fn_5539c")]
+#[unsafe(link_section = ".text.fn_5539c")]
+#[inline(never)]
+pub unsafe extern "C" fn report_main_memory_error(printer: u64, rec: u64) -> i64 {
+    unsafe {
+        let mut f = MaybeUninit::<Frame>::uninit();
+        let f = f.as_mut_ptr();
+        let b = (*f).buf.as_mut_ptr();
+        let keep = (*f).keep.as_mut_ptr();
+        let diff_a = rd64(rec + 40) ^ rd64(rec + 64);
+        let diff_b = rd64(rec + 48) ^ rd64(rec + 72);
+        let diff_c = (rd16(rec + 56) ^ rd16(rec + 80)) as u64 & 0xFFFF;
+        keep.write_volatile(diff_a);
+        keep.add(1).write_volatile(diff_c);
+        keep.add(3).write_volatile(diff_b);
+        fn_675f4(b as u64, g!(-28944i32) + 20576, diff_a, diff_b, diff_c);
+        let mut p = frame_buf();
+        let mut c = *p;
+        while c != 0 {
+            if c == b'0' {
+                *p = b'.';
+            }
+            p = p.add(1);
+            c = *p;
+        }
+        let node = rd16(rec) as i16 as i64 as u64;
+        let bank = (record_word(rec + 4) as u32).wrapping_mul(2) as i32 as i64 as u64;
+        keep.add(2).write_volatile(bank);
+        let at = rd64(g!(-32016i32).wrapping_add(node << 33).wrapping_sub(0x7ff8)) >> 43;
+        let r = fn_55940(
+            printer, g!(-28944i32) + 20600, rd64(rec + 32), at as i16 as i64 as u64, bank, bank.wrapping_add(1) as i32 as i64 as u64,
+            record_word(rec + 8), rd64(rec + 24), rd64(rec + 16), rd64(rec + 40), rd64(rec + 48), rd16(rec + 56) as u64, rd64(rec + 64),
+            rd64(rec + 72), rd16(rec + 80) as u64, frame_buf() as u64,
+        );
+        if r >= 0 {
+            fn_55180(rd16(rec) as i16 as i64 as u64, keep.add(2).read_volatile(), record_word(rec + 8), keep.read_volatile(), keep.add(3).read_volatile(), keep.add(1).read_volatile());
+        }
+        r
+    }
+}
+
+/// The address of the report's string buffer after its first use, formed from `sp` so it does not take a saved register. The
+/// offset is `Frame::buf`'s above the outgoing arguments, which the disassembly checks.
+#[inline(always)]
+fn frame_buf() -> *mut u8 {
+    let p: *mut u8;
+    unsafe { core::arch::asm!("daddiu {0}, $sp, 64", out(reg) p, options(nomem, nostack, preserves_flags)) };
+    p
+}
+
+/// The report's string buffer and the four words it keeps across its calls, in SGI's stack order.
+#[repr(C)]
+struct Frame {
+    buf: [u8; 48],
+    keep: [u64; 4],
+    pad: u64,
+}
+
+/// The tables of pointers to the names of a memory error source code and of a directory state.
+const MEM_ERROR_NAMES: u64 = 0xC000_0000_1FD5_2CB0;
+const DIR_STATE_NAMES: u64 = 0xC000_0000_1FD5_2C10;
+
+/// 0x8ca0: Decodes the memory error registers of the block `rec`: the directory error word at +8, the memory error word at
+/// +24, the protocol error word at +40 (valid in bit 63) and the two miscellaneous words at +56 and +64, which are
+/// reported when any of their top 16 bits is set. Each prints a heading with its raw value, then one line per field.
+#[unsafe(export_name = "rb_fn_08ca0")]
+#[unsafe(link_section = ".text.fn_08ca0")]
+#[inline(never)]
+pub unsafe extern "C" fn report_memory_error_register(rec: u64) {
+    unsafe {
+        let d = rd64(rec + 8);
+        // The error kind is the highest of bits 63, 62, 61 and 60 that is set.
+        let kind = if (d as i64) < 0 {
+            4
+        } else if ((d << 1) as i64) < 0 {
+            3
+        } else if ((d << 2) as i64) < 0 {
+            2
+        } else if ((d << 3) as i64) < 0 {
+            1
+        } else {
+            0
+        };
+        if kind != 0 {
+            fn_0ac34(4, text(13472), d);
+            let index = (d >> 3) & 0x3FFF_FFFF;
+            fn_0ac34(5, text(13512), index, index << 3);
+            if kind == 4 || kind == 2 {
+                fn_0ac34(5, text(13576), (d >> 40) & 0x7F);
+            }
+            if kind == 3 || kind == 1 {
+                fn_0ac34(5, text(13616), (d >> 48) & 0xF);
+                fn_0ac34(5, text(13656), (d >> 52) & 7);
+            }
+            for (bit, off) in [(60, 13696), (61, 13744), (62, 13784), (63, 13832)] {
+                if d & (1 << bit) != 0 && d & (1 << (bit - 4)) != 0 {
+                    fn_0ac34(5, text(off));
+                }
+            }
+            for (bit, off) in [(60, 13872), (61, 13912), (62, 13944), (63, 13992)] {
+                if d & (1 << bit) != 0 {
+                    fn_0ac34(5, text(off));
+                }
+            }
+        }
+        let m = rd64(rec + 24);
+        let read_unc = (m >> 60) & 3;
+        let write_unc = (m >> 56) & 3;
+        let read_corr = (m >> 52) & 3;
+        if read_unc != 0 || write_unc != 0 || read_corr != 0 {
+            fn_0ac34(4, text(14032), m);
+            let index = (m >> 3) & 0x3FFF_FFFF;
+            fn_0ac34(5, text(14072), index, index << 3);
+            fn_0ac34(5, text(14120), (m >> 40) & 0xFF);
+            if read_corr != 0 {
+                fn_0ac34(5, text(14160), rd64(MEM_ERROR_NAMES + 8 * read_corr));
+            }
+            if write_unc != 0 {
+                fn_0ac34(5, text(14208), rd64(MEM_ERROR_NAMES + 8 * write_unc));
+            }
+            if read_unc != 0 {
+                fn_0ac34(5, text(14256), rd64(MEM_ERROR_NAMES + 8 * read_unc));
+            }
+            if (m as i64) < 0 {
+                fn_0ac34(5, text(14304));
+            }
+        }
+        let p = rd64(rec + 40);
+        if (p as i64) < 0 {
+            fn_0ac34(4, text(14360), p);
+            if p & 1 != 0 {
+                fn_0ac34(5, text(14408));
+            }
+            fn_0ac34(5, text(if p & 2 != 0 { 14448 } else { 14488 }));
+            let index = (p >> 3) & 0x3FFF_FFFF;
+            fn_0ac34(5, text(14528), index, index << 3);
+            fn_0ac34(5, text(14576), (p >> 34) & 7);
+            let format = (p >> 37) & 3;
+            fn_0ac34(5, text(14632), format);
+            let state = (p >> 39) & 7;
+            let name = if format == 1 { state } else if format == 0 { 1 } else { 2 };
+            fn_0ac34(5, text(14664), state, rd64(DIR_STATE_NAMES + 8 * name));
+            if p & (1 << 42) != 0 {
+                fn_0ac34(5, text(14704), (p >> 42) & 1);
+            }
+            fn_0ac34(5, text(14736), (p >> 43) & 1);
+            fn_0ac34(5, text(14776), (p >> 44) & 0xFF);
+            fn_0ac34(5, text(14808), (p >> 55) & 0xFF, rd64(NI_SOURCE_NAMES + 8 * ((p >> 52) & 7)));
+            fn_0ac34(5, text(14856));
+        }
+        let a = rd64(rec + 56);
+        if a >> 48 != 0 {
+            fn_0ac34(4, text(14888), a);
+            fn_0ac34(5, text(14928), a & 0x7F);
+            fn_0ac34(5, text(14976), (a >> 11) & 0xFF, rd64(NI_SOURCE_NAMES + 8 * ((a >> 8) & 7)));
+            fn_0ac34(5, text(15024), (a >> 20) & 0x7FF);
+            fn_0ac34(5, text(15072), (a >> 32) & 3);
+            fn_0ac34(5, text(15120), (a >> 36) & 1);
+            fn_07474(a);
+        }
+        let b = rd64(rec + 64);
+        if b >> 48 != 0 {
+            fn_0ac34(4, text(15152), b);
+            let address = (b >> 3) & (u64::MAX >> 26);
+            fn_0ac34(5, text(15192), address, address << 3);
+            fn_07474(b);
+        }
+    }
+}
+
+/// 0x28050: Prints the CRB table of `node` through `say`: a heading and seven title lines, then four lines for each of the 15
+/// entries at +0x400 of the node's hub registers. Four short names taken from an entry's second word (its request kind, a name
+/// that kind selects, a code and a part), copied or formatted into one buffer, are printed with its fields.
+#[unsafe(export_name = "rb_fn_28050")]
+#[unsafe(link_section = ".text.fn_28050")]
+#[inline(never)]
+pub unsafe extern "C" fn dump_crb_table(node: u64, say: Print) {
+    unsafe {
+        let mut buf = MaybeUninit::<[u8; 32]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let sources = [text(27360), text(27364), text(27368), FIXED_TEXTS + 17040];
+        say(text(27376), node);
+        for off in [27392, 27528, 27664, 27800, 27936, 28072, 28208] {
+            say(text(off));
+        }
+        let regs = (node << 33).wrapping_add(g!(-32432i32));
+        for i in 0..15u64 {
+            let e = regs + 32 * i;
+            let (w0, w1, w2, w3) = (rd64(e + 0x400), rd64(e + 0x408), rd64(e + 0x410), rd64(e + 0x418));
+            let v = w1 >> 33;
+            let low = v & 0xFF;
+            // A name written to `dst`: the text at `off`, or when `off` is zero the value formatted with `fmt`.
+            let put = |dst: u64, off: u64, fmt: u64, a: u64, b2: u64, c: u64| {
+                if off != 0 {
+                    fn_675c8(dst, text(off));
+                } else {
+                    fn_675f4(dst, text(fmt), a, b2, c);
+                }
+            };
+            let kind = (w1 >> 41) & 3;
+            let kind_name = if kind == 0 {
+                28344
+            } else if kind == 1 {
+                28432
+            } else if kind == 2 {
+                28496
+            } else {
+                28520
+            };
+            put(b, kind_name, 0, 0, 0, 0);
+            let name = if kind == 0 {
+                match v & 0xAF {
+                    0 => 28352,
+                    2 => 28368,
+                    6 => 28384,
+                    8 => 28392,
+                    32 => 28360,
+                    34 => 28376,
+                    128 => 28400,
+                    130 => 28408,
+                    _ => 0,
+                }
+            } else if kind == 1 {
+                // A single bit up to 64 names itself: the text after the first is 8 bytes on per bit.
+                if low != 0 && low & (low - 1) == 0 && low <= 64 {
+                    let bit = u64::from(low & 0xAA != 0) + 2 * u64::from(low & 0xCC != 0) + 4 * u64::from(low & 0xF0 != 0);
+                    28440 + 8 * bit
+                } else {
+                    0
+                }
+            } else if kind == 3 {
+                if low == 0 {
+                    28524
+                } else if low & (low - 1) == 0 && low <= 8 {
+                    28528 + 8 * (u64::from(low & 0xA != 0) + 2 * u64::from(low & 0xC != 0))
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            if kind == 2 {
+                let direction = text(if v & 0x80 != 0 { 11936 } else { 11944 });
+                fn_675f4(b + 8, text(28504), low, direction, rd64(CRB_COMMAND_NAMES + 8 * low));
+            } else {
+                put(b + 8, name, 28416, low, 0, 0);
+            }
+            let code = (w1 >> 25) & 0x1F;
+            let code_name = if code < 2 {
+                28560 + 8 * code
+            } else if (3..=10).contains(&code) {
+                28552 + 8 * code
+            } else {
+                0
+            };
+            put(b + 16, code_name, 28640, code, 0, 0);
+            let part = (w1 >> 30) & 7;
+            let part_name = if part < 4 {
+                28648 + 8 * part
+            } else if part == 5 {
+                28680
+            } else {
+                0
+            };
+            put(b + 22, part_name, 28688, part, 0, 0);
+            say(
+                text(28696), i, (w0 >> 57) & 1, (w0 >> 56) & 1, (w0 >> 55) & 1, (w0 >> 52) & 7, (w0 >> 51) & 1, (w0 >> 50) & 1,
+                (w0 >> 49) & 1, (w0 >> 45) & 0xF, (w0 >> 40) & 0x1F, ((w0 >> 2) & (u64::MAX >> 26)) << 3, (w0 >> 1) & 1, w0 & 1,
+            );
+            say(
+                text(28752), (w1 >> 58) & 1, (w1 >> 57) & 1, sources[((w1 >> 55) & 3) as usize], (w1 >> 44) & 0x7FF, (w1 >> 43) & 1,
+                b, b + 8, b + 22, b + 16,
+            );
+            say(text(28784), (w1 >> 7) & 0x7FF, (w1 >> 6) & 1, (w1 >> 5) & 1, (w1 >> 4) & 1, (w1 >> 3) & 1, (w1 >> 2) & 1, (w1 >> 1) & 1, w1 & 1);
+            say(
+                text(28816), (w2 >> 53) & 0xF, (w2 >> 49) & 0xF, (w2 >> 48) & 1, (w2 >> 14) & (u64::MAX >> 30), (w2 >> 3) & 0x7FF,
+                (w2 >> 2) & 1, (w2 >> 1) & 1, w2 & 1, (w3 >> 24) & 1, (w3 >> 25) & 1, (w3 >> 8) & 0x7FFF, w3 & 0xFF,
+            );
+        }
+    }
+}
+
+/// A text of the fixed-text pool, formed as `text` forms one of the other pool's.
+#[inline(always)]
+fn fixed_text(off: u64) -> u64 {
+    let base: u64;
+    unsafe { core::arch::asm!("/* {0} */", inout(reg) FIXED_TEXTS => base, options(pure, nomem, nostack, preserves_flags)) };
+    base + off
+}
+
+/// The pair of pointers to the words a flagged error prints after its title (the first when the bit is clear).
+const ECC_WORDS: u64 = 0xC000_0000_1FD4_0508;
+/// The hub register that says whether the running node's memory is the paired kind.
+const MEMORY_MODE: u64 = 0x9200_0000_017C_0000;
+
+unsafe extern "C" {
+    fn fn_0fe70(out: u64, kind: u64, code: u64) -> u64;
+    fn fn_1013c(out: u64, addr: u64);
+    fn fn_101b0(out: u64, addr: u64, flags: u64);
+    fn fn_3ab28(out: u64, addr: u64, n: u64);
+}
+
+/// 0x313dc: Prints the directory and memory ECC errors the hub of node `node` holds, or those of the record `rec` (the words
+/// at +8, +24, +40, +56 and +64) when it is not 0: one block of lines per error in the directory word, the memory word, the
+/// protocol word and the message words. Returns how many blocks it printed.
+#[unsafe(export_name = "rb_fn_313dc")]
+#[unsafe(link_section = ".text.fn_313dc")]
+#[inline(never)]
+pub unsafe extern "C" fn report_memory_ecc_errors(node: u64, rec: u64) -> i64 {
+    unsafe {
+        let mut buf = MaybeUninit::<[u64; 4]>::uninit();
+        let buf = buf.as_mut_ptr() as u64;
+        let paired = rd64(MEMORY_MODE) & 1 != 0;
+        let window = 0x9200_0000_0000_0000u64.wrapping_add(node << 33);
+        let word = |hub: u64, at: u64| if rec == 0 { rd64(window + hub) } else { rd64(rec + at) };
+        let mut count = 0;
+
+        let dir = word(0x1FC_0010, 8);
+        if dir >> 60 != 0 {
+            let addr = ((dir >> 3) & 0x3FFF_FFFF) << 3;
+            let protection_only = dir >> 62 == 1;
+            let (title, bit) = if dir >> 63 != 0 {
+                (14424, 59)
+            } else if protection_only {
+                (14544, 58)
+            } else if (dir >> 61) & 1 != 0 {
+                (14632, 57)
+            } else {
+                (14672, 56)
+            };
+            fn_680cc(fixed_text(title), rd64(ECC_WORDS + 8 * ((dir >> bit) & 1)));
+            fn_680cc(fixed_text(14464), addr);
+            if protection_only {
+                fn_680cc(fixed_text(14600), (dir >> 48) & 0xF);
+            } else {
+                let syndrome = fn_0fe70(buf, if paired { 2 } else { 1 }, (dir >> 40) & 0x7F);
+                fn_680cc(fixed_text(14496), buf);
+                if paired {
+                    fn_101b0(buf, (addr & 0x3FFF_FFF0) << 3, syndrome);
+                } else {
+                    fn_1013c(buf, (addr & 0x3FFF_FFF0) << 3);
+                }
+                fn_680cc(fixed_text(14520), buf);
+            }
+            count = 1;
+        }
+
+        let mem = word(0x1FE_0010, 24);
+        if (mem >> 60) & 3 != 0 || (mem >> 56) & 3 != 0 || (mem >> 52) & 3 != 0 {
+            let (title, bit) = if (mem >> 60) & 3 != 0 {
+                (14728, 61)
+            } else if (mem >> 56) & 3 != 0 {
+                (14800, 57)
+            } else {
+                (14840, 53)
+            };
+            fn_680cc(fixed_text(title), rd64(ECC_WORDS + 8 * ((mem >> bit) & 1)));
+            let addr = ((mem >> 3) & 0x3FFF_FFFF) << 3;
+            fn_680cc(fixed_text(14768), addr);
+            let syndrome = fn_0fe70(buf, 0, (mem >> 40) & 0xFF);
+            fn_680cc(fixed_text(14496), buf);
+            fn_3ab28(buf, addr, syndrome);
+            fn_680cc(fixed_text(14520), buf);
+            count += 1;
+        }
+
+        let proto = word(0x1FC_0020, 40);
+        if proto >> 63 != 0 {
+            fn_680cc(fixed_text(14880), rd64(ECC_WORDS + 8 * (proto & 1)));
+            fn_680cc(fixed_text(14912), proto);
+            fn_680cc(fixed_text(14952), (proto >> 52) & 0x7FF);
+            fn_680cc(fixed_text(14992), (proto >> 44) & 0xFF);
+            fn_680cc(fixed_text(15032), (proto >> 43) & 1);
+            fn_680cc(fixed_text(15072), (proto >> 42) & 1);
+            fn_680cc(fixed_text(15112), (proto >> 39) & 7);
+            fn_680cc(fixed_text(15152), (proto >> 37) & 3);
+            fn_680cc(fixed_text(15192), (proto >> 34) & 7);
+            fn_680cc(fixed_text(15232), ((proto >> 3) & 0x3FFF_FFFF) << 3);
+            fn_680cc(fixed_text(15272), (proto >> 1) & 1);
+            count += 1;
+        }
+
+        let misc0 = word(0x1F8_0040, 56);
+        let misc1 = word(0x1F8_0048, 64);
+        let mut seen = misc0 >> 62 != 0;
+        if seen {
+            fn_680cc(fixed_text(15312), rd64(ECC_WORDS + 8 * (misc0 >> 63)));
+            count += 1;
+        }
+        let kinds: [(u64, u32); 5] = [(15376, 60), (15432, 58), (15472, 56), (15512, 54), (15576, 52)];
+        for (title, lo) in kinds {
+            if (misc0 >> lo) & 3 != 0 {
+                fn_680cc(fixed_text(title), rd64(ECC_WORDS + 8 * ((misc0 >> (lo + 1)) & 1)));
+                count += 1;
+                seen = true;
+            }
+        }
+        if (misc0 >> 48) & 0xF != 0 {
+            fn_680cc(fixed_text(15640));
+            count += 1;
+            seen = true;
+        }
+        if seen {
+            fn_680cc(fixed_text(15696), misc0);
+            fn_680cc(fixed_text(15736), (misc0 >> 36) & 1);
+            fn_680cc(fixed_text(15776), (misc0 >> 32) & 3);
+            fn_680cc(fixed_text(15816), (misc0 >> 20) & 0x7FF);
+            fn_680cc(fixed_text(15856), (misc0 >> 8) & 0x7FF);
+            fn_680cc(fixed_text(15896), misc0 & 0x7F);
+            fn_680cc(fixed_text(15936), misc1);
+            fn_680cc(fixed_text(15976), ((misc1 >> 3) & 0x3F_FFFF_FFFF) << 3);
+        }
+        count
+    }
+}
+
+unsafe extern "C" {
+    fn fn_18c8c(addr: u64, buf: u64, omit_zero: u64) -> u64;
+    fn fn_6b8c0(buf: u64) -> u64;
+    fn fn_18c84(addr: u64) -> u64;
+    fn fn_18b90(value: u64, group: u64, count: u64, list: u64) -> u64;
+    fn fn_18b58(index: u64) -> u64;
+    fn fn_18b20(index: u64) -> u64;
+    fn fn_18c28(word: u64);
+    fn fn_3d2d4(ch: u64);
+    fn fn_18d5c(addr: u64, regs: u64, quiet: u64) -> u64;
+}
+
+/// The mnemonic tables of the disassembler: 64-bit pointers to texts, by opcode, SPECIAL function, REGIMM rt, COP1 function,
+/// branch condition, COP0 function (two tables), COP1X function, COP1 format and cache selector.
+const OP_NAMES: u64 = 0xC000_0000_1FD3_8A98;
+const SPECIAL_NAMES: u64 = 0xC000_0000_1FD3_8C98;
+const REGIMM_NAMES: u64 = 0xC000_0000_1FD3_8E98;
+const COP1_NAMES: u64 = 0xC000_0000_1FD3_8F98;
+const BRANCH_NAMES: u64 = 0xC000_0000_1FD3_9198;
+const COP0_NAMES: u64 = 0xC000_0000_1FD3_9298;
+const COP0_TLB_NAMES: u64 = 0xC000_0000_1FD3_9498;
+const COP1X_NAMES: u64 = 0xC000_0000_1FD3_9798;
+const FORMAT_NAMES: u64 = 0xC000_0000_1FD3_9998;
+const CACHE_NAMES: u64 = 0xC000_0000_1FD3_9D18;
+
+/// A text of the pool by its flash address; the base goes through an empty asm block so each text costs one `daddiu`.
+#[inline(always)]
+fn pool(addr: u64) -> u64 {
+    let base: u64;
+    unsafe { core::arch::asm!("/* {0} */", inout(reg) 0xC000_0000_1FC6_EFA8u64 => base, options(pure, nomem, nostack, preserves_flags)) };
+    base + (addr - 0x1FC6_EFA8)
+}
+
+/// 0x18d5c: `(addr, regs, quiet)`: prints the MIPS instruction at `addr`: symbol or address, the word unless `quiet`, mnemonic
+/// and operands (`regs` adds the registers' values), then a jump or branch's delay slot by calling itself. Returns 4, or 8 with
+/// the delay slot; a faulting read prints "inaccessible" and returns 4.
+#[unsafe(export_name = "rb_fn_18d5c")]
+#[unsafe(link_section = ".text.fn_18d5c")]
+#[inline(never)]
+pub unsafe extern "C" fn disassemble_instruction(addr: u64, regs: u64, quiet: u64) -> u64 {
+    unsafe {
+        let mut count = MaybeUninit::<u32>::uninit();
+        let mut names = MaybeUninit::<[u64; 3]>::uninit();
+        let mut sym_buf = MaybeUninit::<[u64; 10]>::uninit();
+        let mut saved = MaybeUninit::<[u64; 13]>::uninit();
+        count.as_mut_ptr().write_volatile(0);
+        let (count, names, sym_buf) = (count.as_mut_ptr() as u64, names.as_mut_ptr() as u64, sym_buf.as_mut_ptr() as u64);
+        let flag = (regs != 0) as u64;
+
+        let sym = fn_18c8c(addr, sym_buf, 0);
+        if sym == 0 {
+            fn_680cc(pool(0x1FC7_4528), addr);
+        } else {
+            fn_680cc(pool(0x1FC7_4518), sym, addr);
+        }
+        if fn_6b8c0(saved.as_mut_ptr() as u64) != 0 {
+            fn_680cc(pool(0x1FC7_4530));
+            return 4;
+        }
+        let w = fn_18c84(addr);
+        let ins = w as u32 as u64;
+        if quiet == 0 {
+            fn_18c28(w);
+            fn_3d2d4(9);
+        }
+        let op = ins >> 26;
+        let rs = (ins >> 21) & 0x1F;
+        let rt = (ins >> 16) & 0x1F;
+        let rd = (ins >> 11) & 0x1F;
+        let sa = (ins >> 6) & 0x1F;
+        let f = ins & 0x3F;
+        let simm = ins as i16 as i64 as u64;
+        let uimm = ins & 0xFFFF;
+        let opname = rd64(OP_NAMES + 8 * op);
+        macro_rules! reg {
+            ($n:expr) => {
+                fn_18b90($n, flag, count, names)
+            };
+        }
+        // (delay slot follows, branch target follows)
+        let (delay, target) = match op {
+            0 => {
+                if w == 0 {
+                    fn_680cc(pool(0x1FC7_4540));
+                    (false, false)
+                } else if (f == 0x21 || f == 0x2D || f == 0x25) && rt == 0 && (f != 0x21 || rd != 0 || rs != 0) {
+                    let a = reg!(rd);
+                    let b = reg!(rs);
+                    fn_680cc(pool(0x1FC7_4550), a, b);
+                    (false, false)
+                } else if f == 0x21 && rt == 0 {
+                    fn_680cc(pool(0x1FC7_4548));
+                    (false, false)
+                } else if f == 0 && rd == 0 && rs == 0 && sa == 1 {
+                    fn_680cc(pool(0x1FC7_4560));
+                    (false, false)
+                } else {
+                    fn_680cc(rd64(SPECIAL_NAMES + 8 * f));
+                    match f {
+                        0 | 2 | 3 => {
+                            let a = reg!(rd);
+                            let b = reg!(rt);
+                            fn_680cc(pool(0x1FC7_4578), a, b, sa);
+                            (false, false)
+                        }
+                        1 => {
+                            let a = reg!(rd);
+                            let b = reg!(rs);
+                            let c = if ins & 0x1_0000 != 0 { 0x74 } else { 0x66 };
+                            fn_680cc(pool(0x1FC7_4598), c, a, b, (ins >> 18) & 7);
+                            (false, false)
+                        }
+                        4 | 6 | 7 | 0x14 | 0x16 | 0x17 => {
+                            let a = reg!(rd);
+                            let b = reg!(rt);
+                            let c = reg!(rs);
+                            fn_680cc(pool(0x1FC7_4588), a, b, c);
+                            (false, false)
+                        }
+                        8 => {
+                            let a = reg!(rs);
+                            fn_680cc(pool(0x1FC7_45B0), a);
+                            (true, false)
+                        }
+                        9 => {
+                            let a = reg!(rd);
+                            let b = reg!(rs);
+                            fn_680cc(pool(0x1FC7_45B8), a, b);
+                            (true, false)
+                        }
+                        0xA | 0xB => {
+                            let a = reg!(rd);
+                            let b = reg!(rs);
+                            let c = reg!(rt);
+                            fn_680cc(pool(0x1FC7_4588), a, b, c);
+                            (false, false)
+                        }
+                        0xC | 0xF => (false, false),
+                        0xD => {
+                            let t = if sa + rd * 32 != 0 { pool(0x1FC7_45C8) } else { pool(0x1FC7_45C0) };
+                            fn_680cc(t, rt + rs * 32, sa + rd * 32);
+                            (false, false)
+                        }
+                        0x10 | 0x12 => {
+                            let a = reg!(rd);
+                            fn_680cc(pool(0x1FC7_45B0), a);
+                            (false, false)
+                        }
+                        0x11 | 0x13 => {
+                            let a = reg!(rs);
+                            fn_680cc(pool(0x1FC7_45B0), a);
+                            (false, false)
+                        }
+                        0x18..=0x1F | 0x30..=0x34 | 0x36 => {
+                            let a = reg!(rs);
+                            let b = reg!(rt);
+                            fn_680cc(pool(0x1FC7_45B8), a, b);
+                            (false, false)
+                        }
+                        0x38 | 0x3A | 0x3B | 0x3C | 0x3E | 0x3F => {
+                            let a = reg!(rd);
+                            let b = reg!(rt);
+                            fn_680cc(pool(0x1FC7_4568), a, b, sa + rs * 32);
+                            (false, false)
+                        }
+                        _ => {
+                            let a = reg!(rd);
+                            let b = reg!(rs);
+                            let c = reg!(rt);
+                            fn_680cc(pool(0x1FC7_4588), a, b, c);
+                            (false, false)
+                        }
+                    }
+                }
+            }
+            1 => {
+                let a = reg!(rs);
+                if matches!(rt, 8..=12 | 14) {
+                    fn_680cc(pool(0x1FC7_45D8), rd64(REGIMM_NAMES + 8 * rt), a, simm);
+                    (false, false)
+                } else {
+                    fn_680cc(pool(0x1FC7_45E8), rd64(REGIMM_NAMES + 8 * rt), a);
+                    (true, true)
+                }
+            }
+            2 | 3 => {
+                fn_680cc(pool(0x1FC7_4608), opname);
+                let t = (((ins & 0x03FF_FFFF) << 2) as u32 as i32 as i64 as u64).wrapping_add((addr + 1) & 0xFFFF_FFFF_F000_0000);
+                let s = fn_18c8c(t, sym_buf, 1);
+                if s == 0 {
+                    fn_680cc(pool(0x1FC7_4610), t);
+                } else {
+                    fn_680cc(pool(0x1FC7_3550), s);
+                }
+                (true, false)
+            }
+            4 | 5 | 0x14 | 0x15 => {
+                if op == 4 && rs == 0 && rt == 0 {
+                    fn_680cc(pool(0x1FC7_45F0));
+                } else {
+                    let a = reg!(rs);
+                    let b = reg!(rt);
+                    fn_680cc(pool(0x1FC7_45F8), opname, a, b);
+                }
+                (true, true)
+            }
+            6 | 7 | 0x16 | 0x17 => {
+                let a = reg!(rs);
+                fn_680cc(pool(0x1FC7_45E8), opname, a);
+                (true, true)
+            }
+            8 | 9 if rs == 0 => {
+                let a = reg!(rt);
+                fn_680cc(pool(0x1FC7_46F8), a, simm);
+                (false, false)
+            }
+            8 | 9 | 0xA | 0xB | 0x18 | 0x19 | 0x1C..=0x1F | 0x3B => {
+                let a = reg!(rt);
+                let b = reg!(rs);
+                fn_680cc(pool(0x1FC7_4708), opname, a, b, simm);
+                (false, false)
+            }
+            0xC | 0xD | 0xE if op == 0xC || rs != 0 => {
+                let a = reg!(rt);
+                let b = reg!(rs);
+                fn_680cc(pool(0x1FC7_4708), opname, a, b, uimm);
+                (false, false)
+            }
+            0xD | 0xE => {
+                let a = reg!(rt);
+                fn_680cc(pool(0x1FC7_46F8), a, uimm);
+                (false, false)
+            }
+            0xF => {
+                let a = reg!(rt);
+                if rs == 0 {
+                    fn_680cc(pool(0x1FC7_45D8), opname, a, uimm);
+                } else {
+                    let b = reg!(rs);
+                    fn_680cc(pool(0x1FC7_4708), opname, a, b, uimm);
+                }
+                (false, false)
+            }
+            0x10 => {
+                let mut r = (false, false);
+                match rs {
+                    0 | 1 => {
+                        if rs == 1 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        let b = fn_18b20(rd);
+                        fn_680cc(pool(0x1FC7_4730), a, b);
+                    }
+                    2 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_4740), a, rd);
+                    }
+                    4 | 5 => {
+                        if rs == 5 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        let b = fn_18b20(rd);
+                        fn_680cc(pool(0x1FC7_4720), a, b);
+                    }
+                    6 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_4750), a, rd);
+                    }
+                    8 => {
+                        fn_680cc(pool(0x1FC7_4718), rd64(BRANCH_NAMES + 8 * rt));
+                        r = (true, true);
+                    }
+                    0x10 => {
+                        fn_680cc(pool(0x1FC7_4760), rd64(COP0_NAMES + 8 * f));
+                    }
+                    0x18 => {
+                        fn_680cc(pool(0x1FC7_4760), rd64(COP0_TLB_NAMES + 8 * f));
+                    }
+                    _ => {
+                        fn_680cc(pool(0x1FC7_4768), rs);
+                    }
+                }
+                r
+            }
+            0x11 => {
+                let mut r = (false, false);
+                match rs {
+                    0 | 1 => {
+                        if rs == 1 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        let b = fn_18b58(rd);
+                        fn_680cc(pool(0x1FC7_47A0), a, b);
+                    }
+                    2 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_47B0), a, rd);
+                    }
+                    4 | 5 => {
+                        if rs == 5 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        let b = fn_18b58(rd);
+                        fn_680cc(pool(0x1FC7_4790), a, b);
+                    }
+                    6 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_47C0), a, rd);
+                    }
+                    8 => {
+                        if (ins >> 18) & 7 == 0 {
+                            fn_680cc(pool(0x1FC7_4788), rd64(BRANCH_NAMES + 8 * rt));
+                        } else {
+                            fn_680cc(pool(0x1FC7_4778), rd64(BRANCH_NAMES + 8 * (rt & 3)), (ins >> 18) & 7);
+                        }
+                        r = (true, true);
+                    }
+                    0x10..=0x15 => {
+                        if f == 0x11 {
+                            let c = if ins & 0x1_0000 != 0 { 0x74 } else { 0x66 };
+                            fn_680cc(pool(0x1FC7_47D0), rd64(COP1_NAMES + 8 * f), c, rd64(FORMAT_NAMES + 8 * (rs - 0x10)));
+                        } else {
+                            fn_680cc(pool(0x1FC7_47E0), rd64(COP1_NAMES + 8 * f), rd64(FORMAT_NAMES + 8 * (rs - 0x10)));
+                        }
+                        match f {
+                            4..=7 | 0xC..=0xF | 0x15 | 0x16 | 0x20..=0x22 | 0x24 | 0x25 => {
+                                let a = fn_18b58(sa);
+                                let b = fn_18b58(rd);
+                                fn_680cc(pool(0x1FC7_47E8), a, b);
+                            }
+                            0x11 => {
+                                let a = fn_18b58(sa);
+                                let b = fn_18b58(rd);
+                                fn_680cc(pool(0x1FC7_4800), a, b, (ins >> 18) & 7);
+                            }
+                            0x12 | 0x13 => {
+                                let a = fn_18b58(sa);
+                                let b = fn_18b58(rd);
+                                let c = reg!(rt);
+                                fn_680cc(pool(0x1FC7_4810), a, b, c);
+                            }
+                            0x30..=0x3F => {
+                                let cc = (ins >> 8) & 7;
+                                let a = fn_18b58(rd);
+                                let b = fn_18b58(rt);
+                                if cc == 0 {
+                                    fn_680cc(pool(0x1FC7_47E8), a, b);
+                                } else {
+                                    fn_680cc(pool(0x1FC7_47F0), cc, a, b);
+                                }
+                            }
+                            _ => {
+                                let a = fn_18b58(sa);
+                                let b = fn_18b58(rd);
+                                let c = fn_18b58(rt);
+                                fn_680cc(pool(0x1FC7_4810), a, b, c);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                r
+            }
+            0x12 => {
+                let cop = op - 0x10;
+                let mut r = (false, false);
+                match rs {
+                    0 | 1 => {
+                        if rs == 1 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_4878), cop, a, rd);
+                    }
+                    2 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_4890), cop, a, rd);
+                    }
+                    4 | 5 => {
+                        if rs == 5 {
+                            fn_680cc(pool(0x1FC7_4362));
+                        }
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_4860), cop, a, rd);
+                    }
+                    6 => {
+                        let a = reg!(rt);
+                        fn_680cc(pool(0x1FC7_48A8), cop, a, rd);
+                    }
+                    8 => {
+                        fn_680cc(pool(0x1FC7_4850), cop, rd64(BRANCH_NAMES + 8 * rt));
+                        r = (true, true);
+                    }
+                    _ => {
+                        fn_680cc(pool(0x1FC7_48C0), cop, rs, f);
+                    }
+                }
+                r
+            }
+            0x13 => {
+                fn_680cc(pool(0x1FC7_4608), rd64(COP1X_NAMES + 8 * f));
+                if f <= 0x3A {
+                    match f {
+                        0 | 1 => {
+                            let a = fn_18b58(sa);
+                            let b = reg!(rt);
+                            let c = reg!(rs);
+                            fn_680cc(pool(0x1FC7_4820), a, b, c);
+                        }
+                        8 | 9 => {
+                            let a = fn_18b58(rd);
+                            let b = reg!(rt);
+                            let c = reg!(rs);
+                            fn_680cc(pool(0x1FC7_4820), a, b, c);
+                        }
+                        0xF => {
+                            let a = reg!(rt);
+                            let b = reg!(rs);
+                            fn_680cc(pool(0x1FC7_4830), rd, a, b);
+                        }
+                        0x20..=0x22 | 0x28..=0x2A | 0x30..=0x32 | 0x38..=0x3A => {
+                            let a = fn_18b58(sa);
+                            let b = fn_18b58(rs);
+                            let c = fn_18b58(rd);
+                            let d = fn_18b58(rt);
+                            fn_680cc(pool(0x1FC7_4840), a, b, c, d);
+                        }
+                        _ => {}
+                    }
+                }
+                (false, false)
+            }
+            0x2F => {
+                let mut which = rt & 3;
+                let name: u64 = match (ins >> 18) & 7 {
+                    0 if which == 0 || which == 2 => pool(0x1FC7_4630),
+                    0 => pool(0x1FC7_4648),
+                    1 => pool(0x1FC7_4668),
+                    2 => pool(0x1FC7_4678),
+                    4 => pool(0x1FC7_4688),
+                    5 if which == 0 => {
+                        which = 2;
+                        pool(0x1FC7_4698)
+                    }
+                    5 => pool(0x1FC7_46A0),
+                    6 => pool(0x1FC7_46C0),
+                    7 => pool(0x1FC7_46D0),
+                    // Selector 3 names nothing: SGI's code prints a stack word it never wrote.
+                    _ => core::ptr::read_volatile(MaybeUninit::<u64>::uninit().as_ptr()),
+                };
+                fn_680cc(pool(0x1FC7_46E8), opname, name, rd64(CACHE_NAMES + 8 * which));
+                memory_operand(rs, uimm, flag, count, names)
+            }
+            0x31 | 0x35 | 0x39 | 0x3D => {
+                let a = fn_18b58(rt);
+                fn_680cc(pool(0x1FC7_45E8), opname, a);
+                memory_operand(rs, uimm, flag, count, names)
+            }
+            0x32 | 0x36 | 0x3A | 0x3E => {
+                fn_680cc(pool(0x1FC7_4618), opname, rt);
+                memory_operand(rs, uimm, flag, count, names)
+            }
+            0x33 => {
+                fn_680cc(pool(0x1FC7_4628), opname, rt);
+                memory_operand(rs, uimm, flag, count, names)
+            }
+            _ => {
+                let a = reg!(rt);
+                fn_680cc(pool(0x1FC7_45E8), opname, a);
+                memory_operand(rs, uimm, flag, count, names)
+            }
+        };
+        if target {
+            let t = addr.wrapping_add(simm << 2).wrapping_add(4);
+            if fn_18c8c(t, sym_buf, 1) != 0 {
+                fn_680cc(pool(0x1FC7_4610), t);
+            }
+        }
+        fn_3d2d4(10);
+        if delay {
+            fn_18d5c(addr + 4, flag, quiet);
+            return 8;
+        }
+        4
+    }
+}
+
+/// The `offset(base)` tail the loads, stores and cache operations share.
+#[inline(always)]
+unsafe fn memory_operand(rs: u64, offset: u64, flag: u64, count: u64, names: u64) -> (bool, bool) {
+    unsafe {
+        let a = fn_18b90(rs, flag, count, names);
+        fn_680cc(pool(0x1FC7_48D8), offset, a);
+    }
+    (false, false)
 }
