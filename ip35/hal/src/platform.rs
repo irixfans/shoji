@@ -130,6 +130,11 @@ impl Platform {
         if self.board.is_pic() { self.pics().buses() } else { 2 }
     }
 
+    /// Whether `HalAssignSlotResources` serves PCI bus `bus`: every PIC head, but an XBridge board's bus 1 is the IOC3 head.
+    pub fn assignable_bus(&self, bus: u32) -> bool {
+        bus == 0 || (self.board.is_pic() && bus < self.buses() as u32)
+    }
+
     /// The occupied-device mask of PCI bus `bus`.
     pub fn present(&self, bus: u8) -> u8 {
         match bus {
@@ -227,6 +232,15 @@ mod tests {
         assert_eq!((p.slots().head, p.io_slots().head), (Some(0), Some(1)));
         assert_eq!((p.slots().widget, p.io_slots().widget), (15, 15));
         assert_eq!((Platform::ORIGIN300.slots().head, Platform::ORIGIN300.io_slots().head), (None, None));
+    }
+
+    #[test]
+    fn a_pic_boards_every_head_takes_slot_resources_but_an_xbridge_boards_bus_1_does_not() {
+        let one = Platform::parse(&PIC).unwrap();
+        assert_eq!([0, 1, 2].map(|b| one.assignable_bus(b)), [true, true, false]);
+        let two = Platform::parse(&TWO_PICS).unwrap();
+        assert_eq!([0, 1, 2, 3, 4].map(|b| two.assignable_bus(b)), [true, true, true, true, false]);
+        assert_eq!([0, 1, 2].map(|b| Platform::ORIGIN300.assignable_bus(b)), [true, false, false]);
     }
 
     #[test]

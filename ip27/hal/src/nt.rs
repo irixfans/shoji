@@ -23,6 +23,7 @@ extern "C" {
     pub fn KeReleaseSpinLock(lock: *mut u32, new_irql: u8);
     pub fn MmAllocateContiguousMemory(bytes: u32, highest_acceptable: u64) -> *mut c_void;
     pub fn MmFreeContiguousMemory(base: *mut c_void);
+    pub fn MmIsAddressValid(va: *mut c_void) -> u8;
     pub fn MmUnmapIoSpace(base: *mut c_void, bytes: u32);
 
     pub static KeNumberTbEntries: *mut u32;

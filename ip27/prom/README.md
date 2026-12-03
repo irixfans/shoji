@@ -194,6 +194,8 @@ Rules a rebuilt function lives by, each learned from a divergence:
   or the bounded `ramframe` ([SPEC](../../tools/compare/SPEC.md)), and the harness's own-frame fold. Data, a caller's frame and every request still match.
 - SGI's instruction count where code runs after the Hub counter starts and before a timed wait.
 - Calls to other functions go through `extern` `fn_<offset>`, never by a Rust path across packages.
+- Every module declares an `extern` `fn_<offset>` with SGI's signature: one `-> !` declaration makes LLVM drop the code after
+  every call to it, in every module (IP35 0x69438 ran into padding after 0x50c34 returned).
 - Overflow code that can run after the PROM copies itself to RAM must sit below flash `0xdde00`, the end of the copy
   (`tools/ovf_layout.py` places it and fails the build when it cannot). `pre_copy.txt` lists the functions seen only
   before the copy, which may use the tail above it; `tools/precopy.py` regenerates it from a stock capture.

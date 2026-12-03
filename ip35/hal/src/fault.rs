@@ -83,6 +83,13 @@ pub fn describe_pi(pending: u64, status0: u64) -> Text {
     t
 }
 
+/// The kernel-mode instruction a bus error stopped at and the address the kernel gives the handler.
+pub fn describe_bus_error(pc: u32, va: u32) -> Text {
+    let mut t = Text::new();
+    let _ = write!(t, "HAL: bus error at pc {:#x}, address {:#x}\n", pc, va);
+    t
+}
+
 /// What `CacheErr` says failed: bits 31:30 select the structure (NEC's HAL reads them this way:
 /// 0 primary instruction, 1 primary data, 2 secondary, 3 system interface).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +172,11 @@ mod tests {
         let s = text(&describe_pi(0x10, v));
         assert_eq!(s, "HAL: Hub error pending 0x10: address 0x4000, command 0x0, request 0, type 2\n");
         assert!(text(&describe_pi(0x10, 0)).contains("no error status latched"));
+    }
+
+    #[test]
+    fn the_bus_error_message_names_the_pc_and_address() {
+        assert_eq!(text(&describe_bus_error(0x8010_a5c4, 0xbfd0_03c0)), "HAL: bus error at pc 0x8010a5c4, address 0xbfd003c0\n");
     }
 
     #[test]

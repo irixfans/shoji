@@ -123,6 +123,12 @@ pub fn report() {
     }
 }
 
+/// The buses the configuration tree gets a `PCI` node for, as a bit mask: head 0's, and each head with a card.
+pub fn pci_buses(mask: u32, io_mask: u32) -> u8 {
+    let second = STATE.m().second_present;
+    pics().described_buses(&[mask, io_mask, second[0] as u32, second[1] as u32])
+}
+
 /// Reads configuration devices 1 to 4 of every head under the bus-error guard, places the BARs of head 0's onboard devices, brings
 /// up the ISP12160 and lists its disks.
 pub fn probe(plat: &mut Ip35) -> Probed {

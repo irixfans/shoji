@@ -29,6 +29,12 @@ impl Pics {
         self.count * HEADS
     }
 
+    /// Which buses the ARC configuration tree needs a `PCI` node for, as a bit mask: bus 0, and each later bus with a card
+    /// (`present[bus]` is its device mask). NT's `videoprt` calls a PCI display miniport only for the buses the tree names.
+    pub fn described_buses(self, present: &[u32]) -> u8 {
+        (0..self.buses()).filter(|&b| b == 0 || present.get(b as usize).is_some_and(|&m| m != 0)).fold(0, |m, b| m | 1 << b)
+    }
+
     pub const fn widget(self, index: u8) -> Option<u8> {
         if index < self.count { Some(self.widgets[index as usize]) } else { None }
     }

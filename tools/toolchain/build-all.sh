@@ -341,11 +341,18 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
   export WINEPREFIX=/w/prefix HOME=/w/home XDG_RUNTIME_DIR=/tmp/xdg CARGO_HOME=/w/cargo-home
   if [ -n "${SHOJI_CACHE:-}" ]; then
     # a cache that cannot be used leaves the cargo home in the work directory
-    if home=$(python3 -I $BC cargo-home 2>/dev/null) && [ -n "$home" ]; then export CARGO_HOME=$home; fi
+    if home=$(python3 -I $BC cargo-home 2>/dev/null) && [ -n "$home" ]; then
+      export CARGO_HOME=$home
+      exec 8>"$home/../users.lock"  # shared while this build runs, so a trim elsewhere leaves the cargo home alone
+      flock -s 8
+    fi
     python3 -I $BC prefix seed /w/prefix
   fi
-  run_steps "${steps[@]}"
-  exit
+  ( run_steps "${steps[@]}" )
+  rc=$?
+  exec 8>&-
+  [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC cargo-trim >&2 || true
+  exit $rc
 fi
 
 # ---- on the host: build what is asked, then run each step in the container

@@ -22,7 +22,15 @@ cp -r "$here"/. "$tree"/
 cp "$root/ip27/prom/targets/mips64-r10000-none.json" "$tree/target.json"
 cd "$tree"
 export CARGO_TARGET_DIR=$out/target
-cargo build --release --target target.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec
+build() { cargo build --release --target target.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec; }
 elf=$out/target/target/release/ip35prom
+# Pass one measures the overflow functions past the payload; pass two links each into the hole inside the payload
+# that ovf_layout.py chose for it (IP27's tool, with the IP35 copy end).
+rm -f ovf-layout.txt
+build
+if python3 -I -c 'import sys; sys.exit(0 if b".text.ovf." in open(sys.argv[1], "rb").read() else 1)' "$elf" 2>/dev/null; then
+  python3 -I "$root/ip27/prom/tools/ovf_layout.py" --port ip35 "$elf" functions.txt ovf-layout.txt
+  build
+fi
 cp "$elf" "$out/ip35prom.elf"
 ls -l "$out/ip35prom.elf"

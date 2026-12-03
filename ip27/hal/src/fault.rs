@@ -2,6 +2,7 @@
 //! error registers for bus errors and Cause IP6, and CacheErr for a cache error. Pure functions;
 //! the printing and the bug check are the callers'.
 use core::fmt::{self, Write};
+use hal_common::image::Image;
 
 /// `PI_ERR_STATUS0` (processor A at `0x430`, clearing read at `0x438`; processor B at `0x450` and
 /// `0x458`): bit 63 valid, 62 overrun, 61:25 failing physical address bits 39:3, 24:17 message command, 5:3
@@ -84,10 +85,28 @@ pub fn describe_pi(pending: u64, status0: u64) -> Text {
     t
 }
 
-/// The kernel-mode instruction a bus error stopped at.
-pub fn describe_bus_error_pc(pc: u32) -> Text {
+fn write_image(t: &mut Text, i: &Image) {
+    let _ = write!(t, " in image {:#x}+{:#x} (size {:#x}, stamp {:#x}, checksum {:#x})", i.base, i.offset, i.size, i.time_date_stamp, i.checksum);
+}
+
+/// The kernel-mode instruction a bus error stopped at, and the PE image holding it when one is found.
+pub fn describe_bus_error_pc(pc: u32, image: Option<&Image>) -> Text {
     let mut t = Text::new();
-    let _ = write!(t, "HAL: bus error at pc {:#x}\n", pc);
+    let _ = write!(t, "HAL: bus error at pc {:#x}", pc);
+    if let Some(i) = image {
+        write_image(&mut t, i);
+    }
+    let _ = write!(t, "\n");
+    t
+}
+
+/// A word of the trap frame that points into another image: the faulting routine's callers leave
+/// their return addresses there (the frame's layout is not in the DDK, so the HAL scans it).
+pub fn describe_frame_word(offset: usize, value: u32, image: &Image) -> Text {
+    let mut t = Text::new();
+    let _ = write!(t, "HAL: trap frame +{:#x} = {:#x}", offset, value);
+    write_image(&mut t, image);
+    let _ = write!(t, "\n");
     t
 }
 
@@ -185,7 +204,25 @@ mod tests {
 
     #[test]
     fn the_bus_error_message_names_the_pc() {
-        assert_eq!(text(&describe_bus_error_pc(0x8010_a5c4)), "HAL: bus error at pc 0x8010a5c4\n");
+        assert_eq!(text(&describe_bus_error_pc(0x8010_a5c4, None)), "HAL: bus error at pc 0x8010a5c4\n");
+    }
+
+    #[test]
+    fn the_bus_error_message_names_the_image_and_offset() {
+        let i = Image { base: 0xf540_0000, offset: 0xa_3484, size: 0x2_0000, time_date_stamp: 0x3456_789a, checksum: 0x1234 };
+        assert_eq!(
+            text(&describe_bus_error_pc(0xf54a_3484, Some(&i))),
+            "HAL: bus error at pc 0xf54a3484 in image 0xf5400000+0xa3484 (size 0x20000, stamp 0x3456789a, checksum 0x1234)\n"
+        );
+    }
+
+    #[test]
+    fn a_trap_frame_word_names_its_offset_and_image() {
+        let i = Image { base: 0xf540_0000, offset: 0x1234, size: 0x2_0000, time_date_stamp: 7, checksum: 8 };
+        assert_eq!(
+            text(&describe_frame_word(0x98, 0xf540_1234, &i)),
+            "HAL: trap frame +0x98 = 0xf5401234 in image 0xf5400000+0x1234 (size 0x20000, stamp 0x7, checksum 0x8)\n"
+        );
     }
 
     #[test]

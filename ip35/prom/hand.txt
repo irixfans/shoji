@@ -19,6 +19,13 @@
 0x3c688
 0x3c994
 0x202a8
+# The seven entries at 0x34b18 each set $a1 and branch into fn_34abc; no call reaches the later six, so the scan must start them.
+0x34b20
+0x34b28
+0x34b30
+0x34b38
+0x34b40
+0x34b48
 # Table-proven starts that later became rebuilt functions of their own (l1.rs, router.rs, uart.rs, diag.rs), so the scan must start them too.
 0xd118
 0xf754
@@ -28,6 +35,8 @@
 0x16b64
 0x16c4c
 0x17204
+# Table-proven start that follows the rebuilt router function 0x27c90 (router.rs), so the scan must start it too.
+0x27da0
 # Table-proven starts that sit next to a rebuilt monitor function (monitor.rs), so the scan must start them too.
 0x14698
 0x14960
@@ -104,6 +113,12 @@
 0x1adec
 0x1ae60
 0x327c0
+0x349dc
+# 0x5468 held three routines, and the rebuilt 0x1b4d8 and 0x2cf10 end where these starts begin; 0x1b514 is also the target of a jump table.
+0x1b514
+0x54d8
+0x5594
+0x2cf64
 # The span after fn_6b9d0's nine instructions (0x6b9d0-0x6b9f4) up to the base I/O gzip is data, not code: no return,
 # call or frame allocation in it. Records and code pointer tables, the string pool, more records, zero padding.
 data 0x6b9f4 0x6efa8
@@ -130,18 +145,15 @@ data 0x8ac88 0x8bbb0
 0x3a09c
 0x3a148
 0x3a464
-# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 33 entries of pointer tables that
+# Starts the code pointer tables prove (funcmap.py --table-starts --rebuilt src): 22 entries of pointer tables that
 # land in no switch table's single function. 28 more table targets lie inside rebuilt functions and are left alone,
 # since a start there would change a rebuilt function's size: 0x61fc, 0xc540, 0xcc5c, 0xccd0, 0xcd80, 0xced4, 0xd204,
 # 0xd384, 0xda34, 0x13c10, 0x13e48, 0x28c4c, 0x28e14, 0x28ec8, 0x28f9c, 0x2d928, 0x2d98c, 0x35cb0, 0x35ebc, 0x37538,
 # 0x377e0, 0x37904, 0x37ad0, 0x37ba8, 0x4ecd8, 0x4ece0, 0x4ece8, 0x4ecf0.
-0x27da0
 0x28960
 0x289a4
 0x29300
 0x293c8
-0x2cf64
-0x349dc
 0x35160
 0x38838
 0x3915c
@@ -153,7 +165,6 @@ data 0x8ac88 0x8bbb0
 0x3b6ac
 0x3ba68
 0x3bc18
-0x3c688
 0x3ca6c
 0x3cb2c
 0x3cb90
@@ -161,10 +172,3 @@ data 0x8ac88 0x8bbb0
 0x3cdd8
 0x3d080
 0x3d0e4
-# The seven entries at 0x34b18 each set $a1 and branch into fn_34abc; no call reaches the later six, so the scan must start them.
-0x34b20
-0x34b28
-0x34b30
-0x34b38
-0x34b40
-0x34b48

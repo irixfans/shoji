@@ -409,6 +409,15 @@ fn bus_numbers_run_over_the_pics_heads_in_order() {
 }
 
 #[test]
+fn the_configuration_tree_names_bus_0_and_each_later_bus_with_a_card() {
+    let two = Pics::new(15, Some(SECOND_WIDGET));
+    assert_eq!(two.described_buses(&[0x0c, 0, 0, 0]), 0b0001);
+    assert_eq!(two.described_buses(&[0x1e, 0x04, 0, 0]), 0b0011, "a card on head 1");
+    assert_eq!(two.described_buses(&[0, 0x04, 0, 0x02]), 0b1011);
+    assert_eq!(Pics::new(15, None).described_buses(&[0x1e, 0x04, 0x02, 0x02]), 0b0011, "no bus a board lacks");
+}
+
+#[test]
 fn a_pins_level_is_16_plus_pin_and_8_more_on_each_later_head() {
     let two = Pics::new(15, Some(SECOND_WIDGET));
     assert_eq!([0, 1, 2, 3].map(|b| two.level(b, 0)), [Some(16), Some(24), Some(32), Some(40)]);

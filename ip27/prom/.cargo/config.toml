@@ -1,4 +1,6 @@
 [build]
 # SGI's functions start on 4-byte boundaries; LLVM's preferred 8 would pad ours off their addresses.
 # A jump table would land in a data section the PROM image has no room for (the link fails with "Cannot allocate memory").
-rustflags = ["-Cllvm-args=-align-all-functions=2", "-Cllvm-args=-min-jump-table-entries=1000"]
+# The delay-slot filler's forward search fills slots SGI's compiler filled.
+# Its successor-block search fills slots from the branch target and shrinks about 600 functions.
+rustflags = ["-Cllvm-args=-align-all-functions=2", "-Cllvm-args=-min-jump-table-entries=1000", "-Cllvm-args=-disable-mips-df-forward-search=false", "-Cllvm-args=-disable-mips-df-succbb-search=false"]

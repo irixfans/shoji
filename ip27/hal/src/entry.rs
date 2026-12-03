@@ -165,12 +165,28 @@ unsafe fn hub_error(b: &mut Mmio) {
 
 /// `PCR.DataBusError` and `InstructionBusError`: say what the Hub saw, then decline, so the kernel
 /// raises its own bus error bug check with the exception's parameters.
-pub unsafe extern "C" fn bus_error(record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, _va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
+pub unsafe extern "C" fn bus_error(record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
     let mut b = Mmio;
     // ExceptionAddress is the fourth word of the record
     if let Some(u) = crate::exports::state_opt().and_then(|s| s.uart) {
         if !record.is_null() {
-            crate::console::put_str(&mut b, u, fault::describe_bus_error_pc(*(record as *const u32).add(3)).bytes());
+            let pc = *(record as *const u32).add(3);
+            // the faulting page is mapped (that is how the read got to the Hub) and faults again if read
+            let bad = va as usize as u32 & !0xfff;
+            let valid = |a: u32| hal_common::image::may_hold_image(a) && a & !0xfff != bad && MmIsAddressValid(a as *mut c_void) != 0;
+            let find = |a: u32| hal_common::image::image_containing(&valid, &|x| *(x as *const u8), a);
+            let image = find(pc);
+            crate::console::put_str(&mut b, u, fault::describe_bus_error_pc(pc, image.as_ref()).bytes());
+            // the trap frame's layout is not in the DDK: the trace build scans its words for return addresses
+            #[cfg(feature = "trace")]
+            for i in 0..if _trap.is_null() { 0 } else { 128usize } {
+                let v = *(_trap as *const u32).add(i);
+                if v != pc && valid(v) {
+                    if let Some(hit) = find(v).filter(|h| Some(h.base) != image.map(|m| m.base)) {
+                        crate::console::put_str(&mut b, u, fault::describe_frame_word(i * 4, v, &hit).bytes());
+                    }
+                }
+            }
         }
     }
     report_hub_error(&mut b);

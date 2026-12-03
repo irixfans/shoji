@@ -612,9 +612,8 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     bus_type: u32, bus: u32, slot: u32, resources: *mut *mut c_void,
 ) -> i32 {
     let s = st();
-    // bus 1 is the IOC3 head (a PIC board's second head), whose cards the HAL does not assign
-    let known = bus == 0 || (s.platform.board.is_pic() && (2..s.platform.buses() as u32).contains(&bus));
-    if bus_type != 5 || !known {
+    // an XBridge board's bus 1 is the IOC3 head, whose cards the HAL does not assign
+    if bus_type != 5 || !s.platform.assignable_bus(bus) {
         return STATUS_INVALID_PARAMETER;
     }
     let Some(p) = s.platform.bus_slots(bus as u8) else { return STATUS_INVALID_PARAMETER };

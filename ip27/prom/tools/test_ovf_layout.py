@@ -15,7 +15,7 @@ ADDR = 0xC00000001FC00000
 
 
 class Layout(unittest.TestCase):
-    def run_layout(self, fns, secs, pre=None, extra=None, executed=None, out=None):
+    def run_layout(self, fns, secs, pre=None, extra=None, executed=None, out=None, port=()):
         """The placements ovf_layout chooses for functions.txt lines `fns` and ELF sections `secs`. `out`, if
         given, collects the layout's printed lines."""
         with tempfile.TemporaryDirectory() as d:
@@ -28,7 +28,7 @@ class Layout(unittest.TestCase):
                 open(os.path.join(d, "executed.txt"), "w").write("# c\n" + executed)
             open(os.path.join(d, "elf"), "wb").write(elf([(n, ADDR, b"\x11" * size) for n, size in secs]))
             with contextlib.redirect_stdout(out if out is not None else io.StringIO()):
-                ovf_layout.main(["", os.path.join(d, "elf"), os.path.join(d, "functions.txt"), os.path.join(d, "out")])
+                ovf_layout.main(["", *port, os.path.join(d, "elf"), os.path.join(d, "functions.txt"), os.path.join(d, "out")])
             return {k: int(v, 16) - ADDR for k, v in (l.split() for l in open(os.path.join(d, "out")))}
 
     # fn_00200's code leaves a hole of 0x3fe0 bytes, bigger than the tail (0x2200), so best fit alone takes the tail.
@@ -85,6 +85,23 @@ class Layout(unittest.TestCase):
         self.assertEqual(self.run_layout(fns, secs)["fn_00100"], 0xDD020)
         with self.assertRaises(SystemExit):
             self.run_layout(fns, [(".text.ovf.fn_00100", 0xDE4), (".text.fn_dd000", 0x20)])
+
+    IP35 = ("--port", "ip35")
+
+    def test_ip35_has_no_tail_so_an_overflow_function_takes_the_cleared_end_of_another(self):
+        fns = "0x00100 0x80 fn_00100\n0x00200 0x100 fn_00200\n"
+        secs = [(".text.ovf.fn_00100", 0xA0), (".text.fn_00200", 0x20)]
+        self.assertEqual(self.run_layout(fns, secs, port=self.IP35)["fn_00100"], 0x220)
+
+    def test_ip35_fails_when_no_hole_below_the_payload_end_is_big_enough(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_layout("0x00100 0x80 fn_00100\n", [(".text.ovf.fn_00100", 0x300)], port=self.IP35)
+        self.assertIn("below 0x1686a8", str(e.exception))
+
+    def test_ip35_extra_range_is_bounded_by_the_payload_end(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_layout("0x00100 0x80 fn_00100\n", [(".text.ovf.fn_00100", 0x300)], extra="0x168000 0x169000\n", port=self.IP35)
+        self.assertIn("bad range", str(e.exception))
 
 
 if __name__ == "__main__":

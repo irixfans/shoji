@@ -1,5 +1,5 @@
 //! The system controller (L1) subsystem (see subsystems.tsv): the console input rings, the controller UART set-up and
-//! the revision and table reports. Scenarios are in tools/ip27prom-diff/scenarios_ip35_l11.py.
+//! the revision and table reports. Scenarios are in tools/ip27prom-diff/scenarios_ip35_l11.py and scenarios_ip35_l1_h1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
@@ -53,6 +53,9 @@ unsafe extern "C" {
     fn fn_68724(node: u64) -> i64;
     fn fn_6b73c() -> u64;
     fn fn_6b79c(microseconds: u64);
+    fn fn_6b5d0() -> u64;
+    fn fn_503bc(rec: u64, node: u64, arg: u64);
+    fn fn_500a8(tbl: u64, entry: u64, mode: u64, arg: u64) -> u64;
 }
 
 #[inline(always)]
@@ -245,6 +248,92 @@ pub unsafe extern "C" fn report_revision_code(_unused: u64, unreadable: u64) {
     }
 }
 
+/// 0x1da84: Runs the NIC transfer 0x500a8 for `node` when bit 11 of `flags` is set, else gives 6. The table is the one
+/// `$f5` holds when `node` is this node, else one 0x503bc builds for it. Mode 3 when bits 15:12 of the platform ID
+/// register are 4; else 2, or the word after the table's stack space when 0x68ba0 says 0 for `node`. The argument is
+/// the doubleword at +8 of `rec`. 1 when no entry is free, else 0x500a8's result.
+#[unsafe(export_name = "rb_fn_1da84")]
+#[unsafe(link_section = ".text.fn_1da84")]
+#[inline(never)]
+pub unsafe extern "C" fn run_nic_transfer_for_node(rec: u64, node: u64, flags: u64) -> u64 {
+    unsafe {
+        let mut keep = MaybeUninit::<[u64; 2]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.write_volatile(rec);
+        k.add(1).write_volatile(fn_68ba0(node));
+        let local = fn_6b5d0();
+        if flags & 0x800 == 0 {
+            return 6;
+        }
+        let mut buf = MaybeUninit::<[u64; 184]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        let tbl = if node == local {
+            fn_03ad4()
+        } else {
+            fn_503bc(b, node, 15);
+            b
+        };
+        let e = fn_640f4(tbl, ANY_CONTROLLER);
+        let stale = rd32(b + 1464) as i32 as u64;
+        if e < 0 {
+            return 1;
+        }
+        let mode = if rd64(PLATFORM_ID) & 0xF000 == 0x4000 {
+            3
+        } else if k.add(1).read_volatile() == 0 {
+            stale
+        } else {
+            2
+        };
+        let r = fn_500a8(tbl, e as u64, mode, rd64(k.read_volatile() + 8));
+        fn_63e18(tbl, e as u64);
+        r
+    }
+}
+
+/// 0x24ef0: Reads the table of code 4 from any controller of `node`'s table (built by 0x503bc from `node` and `arg`),
+/// hashes the string of its answer (0x42e30) and stores the hash at `out`. 1 when any step fails, else 0.
+#[unsafe(export_name = "rb_fn_24ef0")]
+#[unsafe(link_section = ".text.fn_24ef0")]
+#[inline(never)]
+pub unsafe extern "C" fn read_any_name_hash(node: u64, arg: u64, out: u64) -> u64 {
+    unsafe {
+        let mut keep = MaybeUninit::<u64>::uninit();
+        keep.as_mut_ptr().write_volatile(out);
+        let mut tbl = MaybeUninit::<[u64; 183]>::uninit();
+        let t = tbl.as_mut_ptr() as u64;
+        fn_503bc(t, node, arg);
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        fn_64198(b, 128);
+        let e = fn_640f4(t, ANY_CONTROLLER);
+        if e < 0 {
+            return 1;
+        }
+        let n = fn_63e78(t, e as u64, b, 128, 6, 4, 0);
+        let mut len = 0u32;
+        (&mut len as *mut u32).write_volatile(n as u32);
+        if n < 0 {
+            fn_63e18(t, e as u64);
+            return 1;
+        }
+        if fn_63d38(t, e as u64, b, b, &mut len) != 0 {
+            asm!("", options(nomem, nostack, preserves_flags));
+            fn_63e18(t, e as u64);
+            return 1;
+        }
+        fn_63e18(t, e as u64);
+        let mut text = MaybeUninit::<[u8; 32]>::uninit();
+        let s = text.as_mut_ptr() as u64;
+        if fn_63b24(b, 2, 1u64, s) < 0 {
+            return 1;
+        }
+        let hash = fn_42e30(s, fn_675a0(s) as i32);
+        (keep.as_mut_ptr().read_volatile() as *mut u64).write(hash);
+        0
+    }
+}
+
 /// 0x29450: 1 when 0x293f4 can format the revision of `node` into a scratch buffer, else 0.
 #[unsafe(export_name = "rb_fn_29450")]
 #[unsafe(link_section = ".text.fn_29450")]
@@ -382,6 +471,47 @@ pub unsafe extern "C" fn id_in_table(id: u64) -> u64 {
     }
 }
 
+/// 0x44a10: Sends any controller the command 0x1004 + `n` (as a halfword) with the string `name` as its one argument and
+/// unpacks the answer, which has no items. -103 for a name over 12 characters or when the request cannot be built.
+/// 0, or -100, -103, -112 as 0x44ba4.
+#[unsafe(export_name = "rb_fn_44a10")]
+#[unsafe(link_section = ".text.fn_44a10")]
+#[inline(never)]
+pub unsafe extern "C" fn send_name_command(tbl: u64, name: u64, n: u64) -> i64 {
+    unsafe {
+        let mut keep = MaybeUninit::<[u64; 2]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.write_volatile(name);
+        k.add(1).write_volatile(n);
+        if fn_675a0(name) >= 13 {
+            return -103;
+        }
+        let mut buf = MaybeUninit::<[u8; 128]>::uninit();
+        let b = buf.as_mut_ptr() as u64;
+        fn_64198(b, 128);
+        let e = fn_640f4(tbl, ANY_CONTROLLER);
+        if e < 0 {
+            return -100;
+        }
+        let code = k.add(1).read_volatile().wrapping_add(0x1004) as i16 as i64 as u64;
+        let r = fn_63e78(tbl, e as u64, b, 128, 6, code, 2, 1u64, k.read_volatile());
+        let mut len = r as u32;
+        if r < 0 {
+            fn_63e18(tbl, e as u64);
+            return -103;
+        }
+        if fn_63d38(tbl, e as u64, b, b, &mut len) < 0 {
+            fn_63e18(tbl, e as u64);
+            return -100;
+        }
+        fn_63e18(tbl, e as u64);
+        if fn_63b24(b, 0) < 0 {
+            return -112;
+        }
+        0
+    }
+}
+
 /// The 32-bit address word of the controller (`number`, `field`): `sll`, `sll`, `or`, as SGI's. Plain Rust adds an
 /// instruction to make the sign extension.
 #[inline(always)]
@@ -407,6 +537,9 @@ fn controller_address_here(number: u64, field: u64) -> i32 {
 
 /// Address word of a controller exchange: any controller.
 const ANY_CONTROLLER: i32 = 0x0FFF_F000;
+
+/// The platform ID register of the node-local block.
+const PLATFORM_ID: u64 = 0x9000_0000_1400_0000;
 
 /// 0x4d2f4: Reads the table of code 12 from the node `tbl` names (its halfword at +0; address 0x4fff f000 instead of
 /// 0x0fff f000 when the node's register at 0x9000000034000000 + (id << 33) shows neither type 0x8000 nor 0x4000 in

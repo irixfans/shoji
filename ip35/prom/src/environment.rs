@@ -1,10 +1,11 @@
 //! The environment subsystem (see subsystems.tsv): the PROM log and its flash windows, the flash and log error texts and
-//! the lookup of fields in a variable record. Scenarios are in tools/ip27prom-diff/scenarios_ip35_environment1.py.
+//! the lookup of fields in a variable record. Scenarios are in tools/promdiff/scenarios_ip35_environment1.py and scenarios_ip35_flash_h1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8, SgiPlain as _, SgiPlainMut as _};
+use crate::c32;
 
 /// `ld gp[slot]`: a pointer the PROM keeps in its global pointer table.
 macro_rules! g {
@@ -21,10 +22,18 @@ const FLASH: u64 = 0xC000_0000_1FC0_0000;
 /// `sp + off`: where the compiler puts a frame's one local buffer, written out so the address is rebuilt from `sp` after a call as
 /// SGI's code does, where the compiler would keep it in a saved register (two instructions more). The scenarios read through both.
 macro_rules! buf_addr {
-    ($off:expr) => {{
-        let v: u64;
-        asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack, preserves_flags));
-        v
+    ($buf:expr, $off:expr) => {{
+        #[cfg(target_endian = "big")]
+        {
+            let v: u64;
+            asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack, preserves_flags));
+            v
+        }
+        // The little-endian build's frame need not put the buffer at `$sp + off`.
+        #[cfg(target_endian = "little")]
+        {
+            $buf.as_mut_ptr() as u64
+        }
     }};
 }
 
@@ -46,6 +55,13 @@ unsafe extern "C" {
     fn fn_131d4(obj: u64);
     fn fn_13280(obj: u64);
     fn fn_14108(obj: u64) -> i64;
+    fn fn_1dc54(buf: u64, node: u64, limit: u64, flag: u64) -> u64;
+    fn fn_1db94(text: u64, rec: u64) -> u64;
+    fn fn_13738(obj: u64, kind: u64) -> i64;
+    fn fn_186d8(obj: u64, kind: u64) -> i64;
+    fn fn_18558(obj: u64, name: u64, value: u64) -> i64;
+    fn fn_3d304(state: u64, rows: u64) -> u64;
+    fn fn_41fb8(a: u64, b: u64, n: u64) -> i64;
     fn fn_13160(obj: u64, index: u64, buf: u64) -> i64;
     fn fn_13ac0(obj: u64, kind: u64) -> i64;
     fn fn_13d8c(obj: u64, a: u64, b: u64) -> i64;
@@ -81,6 +97,101 @@ unsafe extern "C" {
     fn fn_68d20(table: u64, code: u64);
     fn fn_683b8(s: u64, rest: u64, base: u64) -> u64;
     fn fn_697ec(id: u64, name: u64, dst: u64, dflt: u64, opts: u64) -> u64;
+    fn fn_64198(dst: u64, len: u64);
+    fn fn_56e2c(node: u64, out: u64) -> u64;
+    fn fn_57264(s: u64, c: u64) -> u64;
+    fn fn_64300(node: u64, name: u64, value: u64, scratch: u64, a4: u64, flag: u64) -> u64;
+    fn fn_65108(node: u64, name: u64, flags: u64) -> u64;
+}
+
+/// 0x14108: Compacts the log record `obj`. It erases the sectors the two windows use (0x1ed4c), then copies the entries of kind 1 and 2
+/// (bits 31:28 of the word at +184) from the cursor window to the other, 64 bytes at a time (0x1ed30), reading the next entry with
+/// 0x13d8c and stepping back with 0x13ac0 (-5 and -11 end the walk). Then it reads the new window's header (0x1320c), writes a
+/// `PLOI` header with the old count plus one (0x13160), swaps the windows (0x131d4) and rescans (0x142d8). Any failure prints the
+/// flash and log error texts; the result is the first failure's code (-1 after a failed copy), else the rescan's result.
+/// Overflow code: the Rust is 24 bytes over SGI's.
+#[unsafe(export_name = "rb_fn_14108")]
+#[unsafe(link_section = ".text.ovf.fn_14108")]
+#[inline(never)]
+pub unsafe extern "C" fn compact_log(obj: u64) -> i64 {
+    unsafe {
+        let mut hdr = MaybeUninit::<[u32; 8]>::uninit();
+        let mut new_hdr = MaybeUninit::<[u32; 8]>::uninit();
+        let (hdr, new_hdr) = (hdr.as_mut_ptr() as u64, new_hdr.as_mut_ptr() as u64);
+        let entry = obj + 184;
+        let span = (rd32(obj + 152) as i32).wrapping_sub(rd32(obj + 160) as i32).wrapping_add(1);
+        let mut status = fn_1ed4c(obj, (1i32 << (span & 31)) as i64 as u64);
+        'done: {
+            if status < 0 {
+                break 'done;
+            }
+            let mut dst = rd32(obj + 172) as i32;
+            wr32(obj + 180, rd32(obj + 164));
+            while rd32(obj + 168) != rd32(obj + 180) {
+                status = fn_13d8c(obj, 64, 0);
+                if status < 0 {
+                    break 'done;
+                }
+                let kind = rd32(entry) >> 28;
+                if kind == 1 || kind == 2 {
+                    status = fn_1ed30(obj, dst as i64 as u64, entry, 64);
+                    dst = dst.wrapping_add(64);
+                    if status < 0 {
+                        fn_680cc(FLASH + 0x7EFA8 + 22320, fn_1edd0(status as u64));
+                        status = -1;
+                        break 'done;
+                    }
+                }
+                status = fn_13ac0(obj, 98);
+                if status < 0 {
+                    if status == -5 || status == -11 {
+                        break;
+                    }
+                    break 'done;
+                }
+            }
+            status = fn_1320c(obj, rd32(obj + 160) as u64, hdr);
+            if status < 0 {
+                break 'done;
+            }
+            fn_58948(new_hdr, 255, 28);
+            wr32(new_hdr + 20, 1);
+            wr32(new_hdr + 16, 0x504C_4F49);
+            wr32(new_hdr + 24, rd32(hdr + 24).wrapping_add(1));
+            status = fn_13160(obj, 1u32.wrapping_sub(rd32(obj + 160)) as i32 as i64 as u64, new_hdr);
+            if status < 0 {
+                break 'done;
+            }
+            fn_131d4(obj);
+            status = fn_142d8(obj);
+        }
+        if status < 0 {
+            fn_680cc(FLASH + 0x7EFA8 + 22368, fn_33190(status as u64));
+        }
+        status
+    }
+}
+
+/// 0x1f4dc: Reads the configuration text of node `node` into a 512-byte local buffer (0x1dc54, limit 256) and, when that gives 0,
+/// builds the configuration record `rec` from it (0x1db94) and returns that result; any other read result gives 0. Overflow code:
+/// the Rust is 4 bytes over SGI's.
+#[unsafe(export_name = "rb_fn_1f4dc")]
+#[unsafe(link_section = ".text.ovf.fn_1f4dc")]
+#[inline(never)]
+pub unsafe extern "C" fn read_config_record(node: u64, rec: u64) -> u64 {
+    unsafe {
+        // The 512-byte buffer and the spilled `rec` share one frame object, as in SGI's.
+        let mut frame = MaybeUninit::<[u64; 65]>::uninit();
+        let text = frame.as_mut_ptr() as u64;
+        wr64(text + 512, rec);
+        if fn_1dc54(text, node, 256, 0) == 0 {
+            return fn_1db94(text, rd64(text + 512));
+        }
+        // Built here, not in a saved register for the whole call.
+        let zero: u64;
+        asm!("move {z}, $zero", z = out(reg) zero, options(nomem, nostack, preserves_flags));
+        zero
+    }
 }
 
 /// 0x125fc: The text for a flash chip error `code` (-7 to 0, as 32 bits): the code's entry in the table at flash 0x6bec8 is code that returns the
@@ -93,7 +204,7 @@ pub unsafe extern "C" fn flash_error_text(code: u64) -> u64 {
         let i = (code as i32).wrapping_add(7) as i64 as u64;
         if i < 8 {
             // A jump, not a call: the entry answers to our caller, as in SGI's.
-            asm!("jr {t}", t = in(reg) rd64(FLASH + 0x6BEC8 + i * 8), options(noreturn));
+            asm!("jr {t}", t = in(reg) crate::hw::rd64_in(FLASH + 0x6BEC8 + i * 8), options(noreturn));
         }
         FLASH + 0x76FA8 + 28120
     }
@@ -145,6 +256,24 @@ pub unsafe extern "C" fn flash_error_text_of(code: u64) -> u64 {
     unsafe { fn_125fc(code) }
 }
 
+/// 0x1ad48: 0x65f14 on the signed halfword at `addr`, with the same `out` and third argument. Assembly: the compiler leaves the load
+/// out of the call's delay slot, which makes the function four bytes longer than SGI's.
+#[unsafe(export_name = "rb_fn_1ad48")]
+#[unsafe(link_section = ".text.fn_1ad48")]
+#[unsafe(naked)]
+pub unsafe extern "C" fn read_halfword_numeric_field(_addr: u64, _out: u64, _a2: u64) -> i64 {
+    core::arch::naked_asm!(
+        ".set noreorder",
+        "daddiu $sp, $sp, -16",
+        "sd $ra, 0($sp)",
+        "jal fn_65f14",
+        "lh $a0, 0($a0)",
+        "ld $ra, 0($sp)",
+        "jr $ra",
+        "daddiu $sp, $sp, 16",
+    )
+}
+
 /// 0x1c410: Finds `name` in the text `hay` (0x62f48) and copies the field after it to `out`, skipping one separator
 /// byte and stopping at a `;` or the end of the text; 1 when `name` is found, else 0 and `out` is left alone.
 #[unsafe(export_name = "rb_fn_1c410")]
@@ -178,7 +307,7 @@ pub unsafe extern "C" fn promlog_error_text(code: u64) -> u64 {
     unsafe {
         let i = (code as i32).wrapping_add(11) as i64 as u64;
         if i < 12 {
-            asm!("jr {t}", t = in(reg) rd64(FLASH + 0x6D0E0 + i * 8), options(noreturn));
+            asm!("jr {t}", t = in(reg) crate::hw::rd64_in(FLASH + 0x6D0E0 + i * 8), options(noreturn));
         }
         FLASH + 0x7EFA8 + 22880
     }
@@ -252,6 +381,79 @@ pub unsafe extern "C" fn find_previous_log_entry(obj: u64, kind: u64) -> i64 {
             }
             cur = rd32(obj + 180);
         }
+    }
+}
+
+/// 0x13878: Lists the log: `flags` bit 0 takes the entry count from 0x3d28c (else no limit), bit 1 the number of entries to skip
+/// from the end and bit 2 the node (else the local block's, 0x6b5d0). Opens the node's log record (0x3336c, mode 4), steps to
+/// the first entry, or back over the skip count from the end, and prints each entry's kind letter, name and value, a line
+/// the pager (0x3d304) allows; an entry named as the text at 0x76fa8+13184 prints its value alone. A failure other than -5 and -11 is
+/// printed. Gives the last callee's result.
+#[unsafe(export_name = "rb_fn_13878")]
+#[unsafe(link_section = ".text.fn_13878")]
+#[inline(never)]
+pub unsafe extern "C" fn list_log(arg: u64, flags: u64) -> i64 {
+    unsafe {
+        let mut pager = c32!(0u32);
+        let mut rec = MaybeUninit::<[u64; 31]>::uninit();
+        let mut name = MaybeUninit::<[u64; 2]>::uninit();
+        let mut value = MaybeUninit::<[u64; 6]>::uninit();
+        let r = rec.as_mut_ptr() as u64;
+        let nm = name.as_mut_ptr() as u64;
+        let vl = value.as_mut_ptr() as u64;
+        let count = if flags & 1 != 0 { fn_3d28c(arg) as i32 } else { 0x07ff_ffff };
+        let skip = if flags & 2 != 0 { fn_3d28c(arg) as i32 } else { -1 };
+        let node = if flags & 4 != 0 { fn_3d28c(arg) } else { fn_6b5d0() };
+        let mut last = fn_3336c(r, node as i16 as i64 as u64, 4);
+        if last < 0 {
+            return last;
+        }
+        if skip < 0 {
+            last = fn_186d8(r, 3);
+        } else {
+            last = fn_142d8(r);
+            if last >= 0 {
+                let mut n = 0;
+                while n < skip {
+                    last = fn_13738(r, 3);
+                    if last < 0 {
+                        break;
+                    }
+                    n += 1;
+                }
+            }
+        }
+        if last >= 0 {
+            let mut n = 0;
+            while n < count {
+                last = fn_18558(r, nm, vl);
+                if last < 0 {
+                    break;
+                }
+                if fn_41fb8(nm, FLASH + 0x76FA8 + 13184, 14) == 0 {
+                    fn_680cc(FLASH + 0x6EFA8 + 17832, vl);
+                } else {
+                    last = fn_3d304(&mut pager as *mut u32 as u64, 23) as i64;
+                    if last == 0 {
+                        break;
+                    }
+                    let kind = 0x41 + ((rd32(r + 184) >> 24) & 0xf) as u64;
+                    fn_680cc(FLASH + 0x76FA8 + 13192, kind, nm, vl);
+                }
+                last = fn_13ac0(r, 3);
+                if last < 0 {
+                    break;
+                }
+                n += 1;
+            }
+            if last >= 0 {
+                return last;
+            }
+        }
+        if last != -5 && last != -11 {
+            return fn_680cc(FLASH + 0x76FA8 + 13208, fn_33190(last as u64)) as i64;
+        }
+        last
     }
 }
 
@@ -354,7 +556,7 @@ pub unsafe extern "C" fn read_last_module(rec: u64) -> u64 {
         let mut buf = MaybeUninit::<[u8; 8]>::uninit();
         let pool = g!(-28952);
         fn_697ec((rec >> 33) & 0x7F, pool + 1936, buf.as_mut_ptr() as u64, pool + 3488, 0);
-        let n = fn_67518(buf_addr!(8));
+        let n = fn_67518(buf_addr!(buf, 8));
         wr16(rec + 14, n as u16);
         n
     }
@@ -434,11 +636,11 @@ pub unsafe extern "C" fn count_scache_failures() -> u64 {
         let zero = pool + 3488;
         let mut buf = MaybeUninit::<[u8; 1024]>::uninit();
         fn_697ec(fn_6b5d0(), name, buf.as_mut_ptr() as u64, zero, 0);
-        let count = fn_67518(buf_addr!(8));
+        let count = fn_67518(buf_addr!(buf, 8));
         if (count as i64) < 3 {
             let next = next_count(count);
-            fn_675f4(buf_addr!(8), pool + 1928, next);
-            fn_64f90(fn_6b5d0(), name, buf_addr!(8), 0);
+            fn_675f4(buf_addr!(buf, 8), pool + 1928, next);
+            fn_64f90(fn_6b5d0(), name, buf_addr!(buf, 8), 0);
             fn_680cc(pool + 9816, next);
             fn_62ca4(fn_03ad4());
             fn_040e0(30000);
@@ -602,10 +804,10 @@ pub unsafe extern "C" fn read_disable_variables() {
         let mut vars = MaybeUninit::<[i64; 4]>::uninit();
         let vars = vars.as_mut_ptr() as *mut i64;
         for i in 0..4 {
-            vars.add(i).write(fn_697ec(fn_6b5d0(), NAMES + 16 * i as u64, at!(64 * i as u64), 0, 0) as i64);
+            vars.add(i).sgi_wr(fn_697ec(fn_6b5d0(), NAMES + 16 * i as u64, at!(64 * i as u64), 0, 0) as i64);
         }
         fn_68fe0();
-        if slice < 4 && vars.add(slice as usize).read() >= 0 {
+        if slice < 4 && vars.add(slice as usize).sgi_rd() >= 0 {
             // slice * 100 as a 32-bit number, in SGI's five shifts and adds.
             let wait: u64;
             asm!("sll {t}, {s}, 2", "subu {t}, {t}, {s}", "sll {t}, {t}, 3", "addu {t}, {t}, {s}", "sll {w}, {t}, 2",
@@ -623,5 +825,100 @@ pub unsafe extern "C" fn read_disable_variables() {
             wr64(0x9200_0000_0100_0000 | if slice & 1 == 0 { 0x50 } else { 0x58 }, 0);
         }
         fn_040e0(800);
+    }
+}
+
+/// The frame of 0x336dc: the bank list, the two size and reason texts, the bank sizes, the answer and the description text.
+#[repr(C)]
+struct BankText {
+    mask: [u8; 16],
+    sizes: [u8; 16],
+    reasons: [u8; 16],
+    lanes: [u8; 8],
+    answer: [u8; 8],
+    note: [u8; 64],
+}
+
+/// 0x336dc: `(node, banks, enable)`: records the memory banks named by the digits 0 to 7 of `banks` (at most 8) as disabled in the
+/// node's `DisableMemMask`, `DisableMemSz` and `MemDisReason` variables, or with `enable` set takes them out of the mask (dropping
+/// `SwapBank` when bank 0 ends up enabled). A disable that leaves banks 0 to 3 all out of use (a bank counts when it is in the mask or
+/// has no size) asks first and an answer of n stops with "No bank(s) disabled". Gives the variable writer's result.
+#[unsafe(export_name = "rb_fn_336dc")]
+#[unsafe(link_section = ".text.fn_336dc")]
+#[inline(never)]
+pub unsafe extern "C" fn set_disabled_memory_banks(node: u64, banks: u64, enable: u64) -> u64 {
+    unsafe {
+        let mut pool = 0xC000_0000_1FC6_EFA8u64;
+        asm!("/* {0} */", inout(reg) pool, options(nomem, nostack, preserves_flags));
+        let mut f = MaybeUninit::<BankText>::uninit();
+        let b = f.as_mut_ptr() as u64;
+        let (mask, sizes, reasons, lanes, answer, note) = (b, b + 16, b + 32, b + 48, b + 56, b + 64);
+        fn_64198(b, 9);
+        fn_697ec(node, pool + 11384, sizes, pool + 11400, 0);
+        fn_697ec(node, pool + 11416, reasons, pool + 11400, 0);
+        let have = fn_697ec(node, pool + 1704, mask, 0, 0) as i64;
+        fn_56e2c(node, lanes);
+        let n = fn_675a0(banks).min(8);
+        if have >= 0 {
+            if enable != 0 {
+                for i in 0..n {
+                    let mut p = fn_57264(mask, rd8(banks + i) as u64);
+                    if p != 0 {
+                        while rd8(p) != 0 {
+                            wr8(p, rd8(p + 1));
+                            p += 1;
+                        }
+                    }
+                }
+            } else {
+                for i in 0..n {
+                    let c = rd8(banks + i);
+                    if (b'0'..=b'7').contains(&c) && fn_57264(mask, c as u64) == 0 {
+                        let d = (c - b'0') as u64;
+                        let at = mask + fn_675a0(mask);
+                        wr8(reasons + d, b'2');
+                        wr8(at, c);
+                        wr8(sizes + d, rd8(lanes + d) + b'0');
+                    }
+                }
+            }
+        } else if enable == 0 {
+            let mut at = mask;
+            for i in 0..n {
+                let c = rd8(banks + i);
+                if (b'0'..=b'7').contains(&c) {
+                    let d = (c - b'0') as u64;
+                    wr8(at, c);
+                    at += 1;
+                    wr8(reasons + d, b'2');
+                    wr8(sizes + d, rd8(lanes + d) + b'0');
+                }
+            }
+        }
+        if enable != 0 {
+            if fn_57264(mask, 48) == 0 {
+                fn_65108(node, pool + 11432, 0);
+            }
+        } else if fn_57264(mask, 48) != 0
+            && (fn_57264(mask, 49) != 0 || rd8(lanes + 1) == 0)
+            && (fn_57264(mask, 50) != 0 || rd8(lanes + 2) == 0)
+            && (fn_57264(mask, 51) != 0 || rd8(lanes + 3) == 0)
+        {
+            fn_680cc(pool + 11448);
+            fn_67dc8(answer, 8, 5_000_000, pool + 11536);
+            let a = rd8(answer);
+            if a == b'n' || a == b'N' {
+                fn_680cc(pool + 11544);
+                return 0;
+            }
+        }
+        fn_64f90(node, pool + 11384, sizes, 0);
+        fn_64f90(node, pool + 11416, reasons, 0);
+        let word = if enable != 0 { pool + 11344 } else { pool + 11348 };
+        fn_675f4(note, pool + 11320, word);
+        let rc = fn_64300(node, pool + 1704, mask, note, 0, enable);
+        let word = if enable != 0 { pool + 11312 } else { pool + 11316 };
+        fn_680cc(pool + 11568, mask, word);
+        rc
     }
 }

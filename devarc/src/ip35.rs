@@ -1124,12 +1124,18 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
-    let mut res = [0u8; 64];
-    let n = resource_list(&mut res, &[(1, [uart(), 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
-    let (chip, port) = if cfg!(feature = "pic") { ("IOC4", "IOC4-UART") } else { ("IOC3", "IOC3-UART") };
-    let ioc = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
-    t.add(Some(ioc), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, port, &res[..n]).expect("tree");
-    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    // No serial controller node: its port is the stage's own virtual address, which the stock serial.sys Setup installs
+    // maps as a physical one and takes a data bus error on (STOP 0x2E). The stage's console needs no node.
+    let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };
+    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
+    // videoprt asks a PCI display miniport only for buses with a PCI node, keyed by bus number
+    #[cfg(feature = "pic")]
+    let pci_buses = ip53::pci_buses(slot_mask, io_mask);
+    #[cfg(not(feature = "pic"))]
+    let pci_buses = 1u8;
+    for bus in (0..8).filter(|b| pci_buses >> b & 1 != 0) {
+        t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
+    }
     if cad_duo {
         // Named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them: Setup stops at a NULL string copying files without them.
         let cad = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "IOC3", &[]).expect("tree");

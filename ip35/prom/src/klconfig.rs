@@ -1,10 +1,11 @@
 //! The configuration record subsystem (see subsystems.tsv): record lookups and the router path search over them.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_klconfig1.py, scenarios_ip35_klconfig_2.py, scenarios_ip35_klconfig_r5.py, scenarios_ip35_klconfig_r6.py, scenarios_ip35_klconfig_r7.py, scenarios_ip35_klconfig_r8.py and scenarios_ip35_klconfig_r9.py.
+//! Scenarios are in tools/promdiff/scenarios_ip35_klconfig1.py, scenarios_ip35_klconfig_2.py, scenarios_ip35_klconfig_r5.py, scenarios_ip35_klconfig_r6.py, scenarios_ip35_klconfig_r7.py, scenarios_ip35_klconfig_r8.py, scenarios_ip35_klconfig_r9.py, scenarios_ip35_klconfig_h1.py, scenarios_ip35_klconfig_h5.py, scenarios_ip35_l1_h2.py, scenarios_ip35_l1_h3.py and scenarios_ip35_l1_h4.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8, SgiPtr as _, SgiPtrMut as _, SgiPlain as _, SgiPlainMut as _};
+use crate::{c32, c64};
 
 /// A string of the pool, as the PROM forms the address: the mapped flash window plus an offset from a base the
 /// instructions name.
@@ -190,10 +191,10 @@ pub unsafe extern "C" fn find_router_path(rec: u64, target: u64, depth: u64, pat
                     return fn_58268(port, path);
                 }
             }
-            if (0..n).any(|k| *seen.add(k) == key) {
+            if (0..n).any(|k| crate::hw::sgi_get(seen.add(k)) == key) {
                 continue;
             }
-            *seen.add(n) = key;
+            crate::hw::sgi_put(seen.add(n), key);
             n += 1;
             if !deeper || rd8(nb + 5) & 0xF0 != 0x30 {
                 continue;
@@ -251,7 +252,7 @@ pub unsafe extern "C" fn find_path_between_records(from: u64, to: u64, hops: u64
             if wrapped != 0 {
                 return fn_20920(path);
             }
-            if (left.assume_init() as i32 as i64) < hops as i64 || depth == 15 {
+            if (crate::hw::sgi_get(left.as_ptr()) as i32 as i64) < hops as i64 || depth == 15 {
                 return u64::MAX;
             }
         }
@@ -329,7 +330,7 @@ unsafe fn next_board(rec: u64) -> u64 {
 
 /// A node argument as the callers pass it: -1 means the local node.
 #[inline(always)]
-unsafe fn node_or_local(node: u64) -> u64 {
+pub(crate) unsafe fn node_or_local(node: u64) -> u64 {
     unsafe { if node == u64::MAX { fn_6b5d0() as i16 as i64 as u64 } else { node } }
 }
 
@@ -490,7 +491,12 @@ pub unsafe extern "C" fn entry_flag_bit_1(base: u64, index: u64) -> u64 {
     unsafe {
         // The load in assembler, so its result stays a 64-bit value: Rust's 32-bit result costs a move to widen.
         let word: u64;
+        #[cfg(target_endian = "big")]
         asm!("lw {w}, 284({a})", w = out(reg) word, a = in(reg) base + ((index & 7) << 6), options(readonly, nostack, preserves_flags));
+        #[cfg(target_endian = "little")]
+        {
+            word = crate::hw::lw_at((base + ((index & 7) << 6)).wrapping_add(284));
+        }
         word & 2
     }
 }
@@ -706,9 +712,10 @@ unsafe extern "C" {
 }
 
 /// The window address a board slot's key names: the first board record of `node` of kind 0x70 whose flag byte (+9) has bit 4 and
-/// that has a slot of kind `slot_kind` with bit 5 of +2, turned into an address from the key 0x47b04 gives; 0 when there is none.
+/// that has a slot of kind `slot_kind` with the bits of `need` set in +2 (SGI's callers want bit 5, 0x20), turned into an address
+/// from the key 0x47b04 gives; 0 when there is none.
 #[inline(always)]
-unsafe fn flagged_slot_address(node: u64, slot_kind: u64) -> u64 {
+pub(crate) unsafe fn flagged_slot_address(node: u64, slot_kind: u64, need: u8) -> u64 {
     unsafe {
         // The window and mask constants held once, as SGI's code does, instead of formed again at every use.
         let (window, mask): (u64, u64);
@@ -728,7 +735,7 @@ unsafe fn flagged_slot_address(node: u64, slot_kind: u64) -> u64 {
             }
             if rd8(rec + 9) & 0x10 != 0 {
                 let s = fn_58a88(rec, 0, slot_kind);
-                if s != 0 && rd8(s + 2) & 0x20 != 0 {
+                if s != 0 && rd8(s + 2) & need == need {
                     break s;
                 }
             }
@@ -761,7 +768,7 @@ unsafe fn flagged_slot_address(node: u64, slot_kind: u64) -> u64 {
 #[unsafe(link_section = ".text.fn_2c7c0")]
 #[inline(never)]
 pub unsafe extern "C" fn flagged_slot_41_address(node: u64) -> u64 {
-    unsafe { flagged_slot_address(node_or_local(node), 41) }
+    unsafe { flagged_slot_address(node_or_local(node), 41, 0x20) }
 }
 
 /// 0x2c9a8: `flagged_slot_address` for a slot of kind 6 on `node` (-1 is the local node).
@@ -769,7 +776,7 @@ pub unsafe extern "C" fn flagged_slot_41_address(node: u64) -> u64 {
 #[unsafe(link_section = ".text.fn_2c9a8")]
 #[inline(never)]
 pub unsafe extern "C" fn flagged_slot_6_address(node: u64) -> u64 {
-    unsafe { flagged_slot_address(node_or_local(node), 6) }
+    unsafe { flagged_slot_address(node_or_local(node), 6, 0x20) }
 }
 
 /// Reads the console port's 56-byte record at `board` through 0x4223c (request `code`, the flags from two reads of 0x3a20) into
@@ -1013,22 +1020,22 @@ pub unsafe extern "C" fn build_ioc4_component(id: u64, src: u64, n: u64) -> u64 
         // SGI keeps the arguments and the node on the stack across the call; volatile slots do too and save registers.
         let mut keep = MaybeUninit::<[u64; 4]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(id);
-        k.add(1).write_volatile(src);
-        k.add(2).write_volatile(n);
+        k.sgi_write(id);
+        k.add(1).sgi_write(src);
+        k.add(2).sgi_write(n);
         let node = rd16(src + 32) as i16 as i64 as u64;
-        k.add(3).write_volatile(node);
+        k.add(3).sgi_write(node);
         let r = fn_54494(node, src);
         // Read before the test so the load fills the branch's delay slot.
-        let src = k.add(1).read_volatile();
+        let src = k.add(1).sgi_read();
         if r == 0 {
-            fn_680cc(g!(-29032i32).wrapping_add(29624), k.add(3).read_volatile());
+            fn_680cc(g!(-29032i32).wrapping_add(29624), k.add(3).sgi_read());
             // Hidden, the zero is not returned as the record register, which would be kept in a saved register across the call.
             return opaque(0);
         }
         wr8(src + 9, rd8(src + 9) | 0x10);
-        let n = k.add(2).read_volatile();
-        let id = k.read_volatile();
+        let n = k.add(2).sgi_read();
+        let id = k.sgi_read();
         // The shift in assembler, as SGI's one instruction: Rust's 32-bit shift first narrows `n`.
         let shifted: u64;
         asm!("sll {o}, {i}, 12", o = out(reg) shifted, i = in(reg) n, options(pure, nomem, nostack));
@@ -1067,10 +1074,10 @@ pub unsafe extern "C" fn build_vga_component(id: u64, src: u64, a2: u64, a3: u64
         // SGI keeps the arguments on the stack across the calls; volatile slots do too and save registers.
         let mut keep = MaybeUninit::<[u64; 4]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(id);
-        k.add(1).write_volatile(src);
-        k.add(2).write_volatile(a2);
-        k.add(3).write_volatile(a3);
+        k.sgi_write(id);
+        k.add(1).sgi_write(src);
+        k.add(2).sgi_write(a2);
+        k.add(3).sgi_write(a3);
         let node = rd16(src + 32) as i16 as i64 as u64;
         let r = fn_54494(node, src);
         if r == 0 {
@@ -1081,7 +1088,7 @@ pub unsafe extern "C" fn build_vga_component(id: u64, src: u64, a2: u64, a3: u64
         wr16(r + 34, node as u16);
         wr8(r, 47);
         wr8(r + 2, 53);
-        let (src, a2, id, a3) = (k.add(1).read_volatile(), k.add(2).read_volatile(), k.read_volatile(), k.add(3).read_volatile());
+        let (src, a2, id, a3) = (k.add(1).sgi_read(), k.add(2).sgi_read(), k.sgi_read(), k.add(3).sgi_read());
         wr8(r + 84, a3 as u8);
         wr8(r + 24, a2 as u8);
         wr64(r + 72, src);
@@ -1104,6 +1111,24 @@ pub unsafe extern "C" fn build_vga_component(id: u64, src: u64, a2: u64, a3: u64
         wr64(r + 96, (unit + base + bit) | top.wrapping_add(mid).wrapping_add((-55i64 << 57) as u64));
         r
     }
+}
+
+/// The address `off` bytes above the stack pointer, formed fresh at each use. Valid for a frame the compiler puts at the stack
+/// pointer: check the listing.
+macro_rules! sp_at {
+    ($frame:expr, $off:expr) => {{
+        #[cfg(target_endian = "big")]
+        {
+            let v: u64;
+            asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack));
+            v
+        }
+        // The little-endian build's frame need not sit at the stack pointer.
+        #[cfg(target_endian = "little")]
+        {
+            ($frame as u64) + $off
+        }
+    }};
 }
 
 /// The string pool 0x10000 on from `NAMES`, where the text of the NIC and lock messages sits.
@@ -1225,6 +1250,52 @@ unsafe extern "C" {
     fn fn_44f8c(ctx: u64, comp: u64, kind: u64, flags: u64);
     fn fn_450e4(id: u64, kind: u64) -> u64;
     fn fn_451e4(rec: u64);
+}
+
+/// 0x44f8c: Reads the NIC text of the board at `id` + 88 (0x49b84; any status but 1 is reported), and when it is not empty (and
+/// `flags` has bit 0, says so) stores its "Laser" number at +24 of the component `comp`, its "Name" item at +153 and a copy of the
+/// text on the node's heap, recorded at +56 of the component's record of kind `kind`.
+#[unsafe(export_name = "rb_fn_44f8c")]
+#[unsafe(link_section = ".text.fn_44f8c")]
+#[inline(never)]
+pub unsafe extern "C" fn read_gsn_nic(id: u64, comp: u64, kind: u64, flags: u64) {
+    unsafe {
+        // One frame holds the text, the two items and the slots SGI keeps its arguments and the record in across calls.
+        let mut frame = MaybeUninit::<[u64; 144]>::uninit();
+        let f = frame.as_mut_ptr() as *mut u64;
+        f.add(136).sgi_write(id);
+        f.add(137).sgi_write(kind);
+        f.add(138).sgi_write(flags);
+        (f as *mut u8).sgi_write(0);
+        let status = fn_49b84(f.add(136).sgi_read() + 88, f as u64);
+        let say = f.add(138).sgi_read() & 1;
+        if status != 1 {
+            fn_680cc(g!(-29016i32) + 5488, status, status, sp_at!(f, 0));
+            return;
+        }
+        if (f as *mut u8).sgi_read() == 0 {
+            return;
+        }
+        if say != 0 {
+            fn_680cc(g!(-29016i32) + 5544, (f.add(136).sgi_read() >> 24) & 0xFF, sp_at!(f, 0));
+        }
+        fn_45238(sp_at!(f, 0), g!(-29016i32) + 4896, sp_at!(f, 1024));
+        wr64(comp + 24, fn_683b8(sp_at!(f, 1024), 0, 16));
+        fn_45238(sp_at!(f, 0), g!(-29016i32) + 5216, sp_at!(f, 1056));
+        fn_45208(comp + 153, sp_at!(f, 1056), 31);
+        let sub = fn_58a88(comp, 0, f.add(137).sgi_read() & 0xFF);
+        f.add(139).sgi_write(sub);
+        if sub == 0 {
+            return;
+        }
+        let len = fn_675a0(f as u64) as i32 as i64 as u64;
+        let heap = fn_50934(rd16s(comp + 32), len);
+        wr32(f.add(139).sgi_read() + 56, heap as u32);
+        if heap == 0 {
+            return;
+        }
+        fn_45208(at_node64(heap, rd16s(comp + 32) << 33), sp_at!(f, 0), 1024);
+    }
 }
 
 /// 0x4a068: Adds the GSN component for `id` (0x450e4; kind 29 for part 0xc104, else 30) and has 0x44f8c read its NIC while it
@@ -1381,11 +1452,11 @@ pub unsafe extern "C" fn build_midplane_component(id: u64, widget: u64) -> u64 {
                         if c == b';' {
                             break;
                         }
-                        b.add(n as usize).write(c);
+                        b.add(n as usize).sgi_wr(c);
                         n += 1;
                     }
                     if n < 10 {
-                        b.add(n as usize).write(0);
+                        b.add(n as usize).sgi_wr(0);
                     }
                     fn_49c90(b as u64, comp + 56);
                     if serial != 0 {
@@ -1646,7 +1717,7 @@ pub unsafe extern "C" fn set_units(rec: u64, v: u64) {
 #[inline(never)]
 pub unsafe extern "C" fn add_fat_tree_router_for_entry(base: u64, index: u64, arg: u64) {
     unsafe {
-        let mut flag = 0u32;
+        let mut flag = c32!(0u32);
         let mut text = MaybeUninit::<[u16; 128]>::uninit();
         let entry = base + (index << 10);
         if fn_51f44(base, index, entry + 32, arg, &mut flag, text.as_mut_ptr() as *mut u16) == 0 {
@@ -1682,13 +1753,73 @@ unsafe extern "C" {
     fn fn_56e2c(node: u64, out: *mut u8) -> u64;
     fn fn_5fc7c(node: u64, cpu: u64) -> u64;
     fn fn_5fddc(node: u64, half: u64) -> u64;
-    fn fn_67d4c(fmt: u64, id: u64);
+    fn fn_54170(cpu: u64, board: u64, index: u64, flag: u64) -> u64;
+    fn fn_51c74(entry: u64, rec: u64, a: u64, b: u64);
+    fn fn_67d4c(fmt: u64, ...);
 }
 
 /// A halfword read as a signed number.
 #[inline(always)]
 unsafe fn rd16s(addr: u64) -> u64 {
     unsafe { rd16(addr) as i16 as i64 as u64 }
+}
+
+/// 0x51c74: Adds a router component for the board record `rec` of port entry `entry`: a child record (0x54494, linked into `rec`) of type 9 with the entry's
+/// word at +8, `byte` at +24, `word` at +28 and its halfword at +6 at +56, all eight ports at +80 on unconnected, and an 88-byte block
+/// (pool 2 of the node, 0x53fb0) at +48 that takes eight doublewords of the entry, every 16 bytes from +40. A message when either allocation fails.
+#[unsafe(export_name = "rb_fn_51c74")]
+#[unsafe(link_section = ".text.fn_51c74")]
+#[inline(never)]
+pub unsafe extern "C" fn build_router_component(entry: u64, rec: u64, word: u64, byte: u64) {
+    unsafe {
+        // `rec`, `word` and `byte` wait in stack slots across the calls, as in SGI's; registers would cost saves and restores.
+        let mut keep = MaybeUninit::<[u64; 3]>::uninit();
+        let k = keep.as_mut_ptr() as *mut u64;
+        k.sgi_write(rec);
+        k.add(1).sgi_write(word);
+        k.add(2).sgi_write(byte);
+        let node = rd16s(rec + 32);
+        let c = fn_54494(node, rec);
+        if c == 0 {
+            fn_680cc(g!(-28944i32).wrapping_add(29424), node);
+            return;
+        }
+        wr8(c + 2, 1);
+        wr8(c + 1, 2);
+        wr8(c, 9);
+        wr8(c + 24, k.add(2).sgi_read() as u8);
+        wr32(c + 28, k.add(1).sgi_read() as u32);
+        wr64(c + 16, rd64(entry + 8));
+        // -1 in a register kept across the call: the port marks and the allocation failure test both use it.
+        let m1: i32;
+        asm!("daddiu {m}, $zero, -1", m = out(reg) m1, options(pure, nomem, nostack));
+        wr32(c + 56, rd16(entry + 6) as u32);
+        let mut p = c;
+        loop {
+            p += 8;
+            wr16(p + 72, m1 as u16);
+            if p == c + 64 {
+                break;
+            }
+        }
+        wr32(c + 144, 0);
+        let off = fn_53fb0(node, 2, 88) as i32;
+        wr32(c + 48, off as u32);
+        if off == m1 {
+            fn_680cc(g!(-28944i32).wrapping_add(29480), node);
+            return;
+        }
+        let mut dst = at_node64(off as i64 as u64, ((k.sgi_read() >> 33) & 0x7F) << 33);
+        let mut src = entry;
+        loop {
+            src += 16;
+            dst += 8;
+            wr64(dst + 8, rd64(src + 24));
+            if src == entry + 128 {
+                break;
+            }
+        }
+    }
 }
 
 /// 0x51f44: An entry with ports (bits 14:12 of the halfword at +6 of `rec`) walks the routers beside it that have fewer, each noted once in
@@ -1757,7 +1888,7 @@ pub unsafe extern "C" fn add_meta_router_board(base: u64, index: u64, kind: u64)
         let mut at = entry;
         while at != entry + 128 {
             if rd16s(at + 64) != !0 {
-                let mut cursor = -1i32;
+                let mut cursor = (c32!(-1i32 as u32) as i32);
                 loop {
                     let v = fn_51db4(base, index, port, &mut cursor);
                     if v == !0 {
@@ -1802,15 +1933,15 @@ pub unsafe extern "C" fn add_repeater_router_board(base: u64, index: u64, kind: 
         let mut at = entry;
         while at != entry + 128 {
             let n = rd16s(at + 64);
-            if n != !0 && rd8(base + (n << 10) + 32) == 2 && rd8(at + 67) & 2 == 0 && !(0..count).any(|i| *met.add(i) == n as u32) {
-                *met.add(count) = n as u32;
+            if n != !0 && rd8(base + (n << 10) + 32) == 2 && rd8(at + 67) & 2 == 0 && !(0..count).any(|i| crate::hw::sgi_get(met.add(i)) == n as u32) {
+                crate::hw::sgi_put(met.add(count), n as u32);
                 count += 1;
                 let router = base + (n << 10);
                 let mut inner = router;
                 let mut port = 1u64;
                 while inner != router + 128 {
                     if rd16s(inner + 64) != !0 {
-                        let mut cursor = -1i32;
+                        let mut cursor = (c32!(-1i32 as u32) as i32);
                         loop {
                             let v = fn_51db4(base, n, port, &mut cursor);
                             if v == !0 {
@@ -1941,7 +2072,7 @@ pub unsafe extern "C" fn mark_entries_without_lanes(base: u64) {
                 let mut lanes = MaybeUninit::<u64>::uninit();
                 let p = lanes.as_mut_ptr();
                 fn_56e2c(rd16s(e + 34), p as *mut u8);
-                if *(p as *const u32) == 0 {
+                if crate::hw::sgi_get(p as *mut u32) == 0 {
                     wr32(e + 36, rd32(e + 36) | 0x8000_0000);
                 }
             }
@@ -2017,5 +2148,744 @@ pub unsafe extern "C" fn init_table_entry(node: u64, index: u64) {
         wr64(entry + 24, ones);
         wr64(entry + 16, 0);
         wr64(entry, tag);
+    }
+}
+
+unsafe extern "C" {
+    #[link_name = "fn_53208"]
+    fn node_nibble(node: u64) -> i32;
+}
+
+/// A 32-bit load that keeps its sign-extended 64-bit result: Rust's own costs a move to widen.
+#[inline(always)]
+unsafe fn rd32s(addr: u64) -> u64 {
+    unsafe {
+        let v: u64;
+        #[cfg(target_endian = "big")]
+        asm!("lw {v}, 0({a})", v = out(reg) v, a = in(reg) addr, options(readonly, nostack, preserves_flags));
+        #[cfg(target_endian = "little")]
+        {
+            v = crate::hw::lw_at(addr);
+        }
+        v
+    }
+}
+
+/// 0x4a4ec: Loads the word at +300 of the 64-byte entry that bits 2:0 of `index` select, from `base`, into `$at`, in the
+/// return's delay slot; it returns nothing. Assembly: Rust cannot name `$at` or place the load there.
+#[unsafe(export_name = "rb_fn_4a4ec")]
+#[unsafe(link_section = ".text.fn_4a4ec")]
+#[unsafe(naked)]
+pub unsafe extern "C" fn entry_word_at_300(_base: u64, _index: u64) {
+    core::arch::naked_asm!(
+        ".set noreorder",
+        ".set noat",
+        "andi $1, $5, 7",
+        "sll $1, $1, 6",
+        "daddu $1, $4, $1",
+        "jr $ra",
+        "lw $1, 300($1)",
+    )
+}
+
+/// 0x4f4f0: Sets the eight 8-byte entries of the crossbar pair table `table`: a halfword at +56 (`id` for the entry the node's
+/// nibble names, `value` for the rest) and, for the rest, the byte at +58 and word at +60 copied from the source table `src`.
+#[unsafe(export_name = "rb_fn_4f4f0")]
+#[unsafe(link_section = ".text.fn_4f4f0")]
+#[inline(never)]
+pub unsafe extern "C" fn copy_port_entries(table: u64, id: u64, src: u64, value: u64) {
+    unsafe {
+        let special = table.wrapping_add(((node_nibble(id) - 8) as i64 as u64) << 3);
+        let end = table + 64;
+        let mut p = table;
+        let mut q = src;
+        loop {
+            // Hides the two pointers' steps from the loop rewriter, which would index both from a count.
+            p = opaque(p);
+            q = opaque(q);
+            if p == special {
+                wr16(p + 56, id as u16);
+            } else {
+                wr16(p + 56, value as u16);
+                wr8(p + 58, rd8(q + 58));
+                wr32(p + 60, rd32(q + 60));
+            }
+            p += 8;
+            q += 8;
+            if p == end {
+                break;
+            }
+        }
+    }
+}
+
+/// The window and mask of node addresses, two instructions each where the compiler's constants take three.
+#[inline(always)]
+fn window_mask() -> (u64, u64) {
+    let (window, mask): (u64, u64);
+    unsafe {
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+    }
+    (window, mask)
+}
+
+/// The offset of the first record in the directory of node `b`, as the table that node `a`'s block points to gives it: the word
+/// at +20 (sign-extended) of the directory.
+#[inline(always)]
+unsafe fn directory_first(window: u64, mask: u64, a: u64, b: u64) -> u64 {
+    unsafe {
+        let table = rd64(((window + (a << 33)) | 0x2000) + 72);
+        rd32s(((window + (b << 33)) | (table & mask)) + 20)
+    }
+}
+
+/// 0x50d54: The record of type `kind` in the chain of `node`'s directory (the local node's when `node` is -1), or 0: with `key`
+/// -1 the first of that type (0x5442c), else the one 0x50cec finds for `key`, when its byte at +5 is `kind`.
+#[unsafe(export_name = "rb_fn_50d54")]
+#[unsafe(link_section = ".text.fn_50d54")]
+#[inline(never)]
+pub unsafe extern "C" fn find_record_in_node(node: u64, kind: u64, key: u64) -> u64 {
+    unsafe {
+        let (window, mask) = window_mask();
+        let head = if node == u64::MAX {
+            let (a, b) = (fn_6b5d0(), fn_6b5d0());
+            if directory_first(window, mask, a, b) == 0 {
+                0
+            } else {
+                let (a, b, c) = (fn_6b5d0(), fn_6b5d0(), fn_6b5d0());
+                window | (directory_first(window, mask, a, b).wrapping_add(c << 33) & mask)
+            }
+        } else {
+            let link = directory_first(window, mask, node, node);
+            if link == 0 { 0 } else { window | (link.wrapping_add(node << 33) & mask) }
+        };
+        if key == u64::MAX {
+            fn_5442c(head, kind)
+        } else {
+            let rec = fn_50cec(head, key);
+            if rec == 0 || rd8(rec + 5) as u64 != kind { 0 } else { rec }
+        }
+    }
+}
+
+/// The log area every node keeps from `0x20d0000` of its window: the word at +0 counts the bytes of the collected text from +4,
+/// 256-byte lines for each depth start at +0x4004 and the formatted message at +0x4604.
+const LOG_AREA: u64 = 0x9600_0000_020D_0000;
+
+unsafe extern "C" {
+    fn fn_3368c(buf: u64, fmt: u64, args: u64) -> u64;
+}
+
+/// 0x0ac34: Formats the message `fmt` with up to six further arguments into the local node's log area, then copies it onto the
+/// line of the depth `level` (bit 4 of `level` is dropped; level 5 or bit 4 asks for the echo) after a `+` and two spaces per level,
+/// cut to the line's room. With the echo, it appends each line from 0 to `level` to the collected text in the area, within 0x3fff
+/// bytes, and clears the lines it takes.
+#[unsafe(export_name = "rb_fn_0ac34")]
+#[unsafe(link_section = ".text.fn_0ac34")]
+#[inline(never)]
+pub unsafe extern "C" fn log_message(level: u64, fmt: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) {
+    unsafe {
+        // The area's address stays in one register across the calls, as SGI's does, instead of being rebuilt at each use.
+        let la = opaque(LOG_AREA);
+        let area = |node: u64| la | (node << 33);
+        let args = [a2, a3, a4, a5, a6, a7];
+        fn_3368c(area(fn_6b5d0()) + 0x4604, fmt, args.as_ptr() as u64);
+        let flag = level & 0x10;
+        let level = if flag != 0 { level & !0x10 } else { level };
+        let echo = opaque(if level == 5 { 1 } else { flag });
+        let line = area(fn_6b5d0()) + (level << 8);
+        let mut at = line + 0x4004;
+        if level != 0 {
+            wr8(at, b'+');
+            let pad = (level as i32).wrapping_mul(2) as i64;
+            let mut done = 0;
+            if pad > 0 {
+                let mut p = at;
+                loop {
+                    p += 1;
+                    wr8(p, b' ');
+                    if p == at + pad as u64 {
+                        break;
+                    }
+                }
+                done = pad as u64;
+            }
+            at = at + done + 1;
+        }
+        let mut len = fn_675a0(area(fn_6b5d0()) + 0x4604) as i32;
+        let line_end = area(fn_6b5d0()) + (level << 8);
+        if (len as i64 + at.wrapping_sub(line_end) as i64) >= 0x4104 {
+            len = opaque((area(fn_6b5d0()) + (level << 8)).wrapping_sub(at).wrapping_add(0x4103)) as i32;
+        }
+        fn_45208(at, area(fn_6b5d0()) + 0x4604, len as i64 as u64);
+        wr8(at + len as i64 as u64, 0);
+        if echo != 0 && (level as i64) >= 0 {
+            let limit = ((level as i32).wrapping_add(1) as i64 as u64) << 8;
+            let mut off = 0u64;
+            loop {
+                let src_line = off + area(fn_6b5d0());
+                let src = src_line + 0x4004;
+                let mut n = fn_675a0(src) as i32;
+                if n != 0 {
+                    if rd32(area(fn_6b5d0())) as i32 + n >= 0x4000 {
+                        n = 0x3fff - rd32(area(fn_6b5d0())) as i32;
+                    }
+                    let (pos, base) = (fn_6b5d0(), fn_6b5d0());
+                    fn_64be8(rd32s(area(pos)) + area(base) + 4, src, n as i64 as u64);
+                    let word = area(fn_6b5d0());
+                    wr32(word, (rd32(word) as i32 + n) as u32);
+                    let (pos, base) = (fn_6b5d0(), fn_6b5d0());
+                    wr8(rd32s(area(pos)) + area(base) + 4, 0);
+                    wr8(src_line + 0x4004, 0);
+                }
+                off = opaque(off + 256);
+                if off == limit {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// 0x44ca8: The unit of a board record: -1 for a null record or when 0x5f778 finds no component of kind 2 in it; else the halfword at
+/// +32 of the record when bit 0 of the byte at +2 of the component is set, the byte at +24 of the component when not.
+#[unsafe(export_name = "rb_fn_44ca8")]
+#[unsafe(link_section = ".text.fn_44ca8")]
+#[inline(never)]
+pub unsafe extern "C" fn board_unit(rec: u64) -> i64 {
+    unsafe {
+        // `rec` waits in a stack slot across the call, as SGI's does in a saved register that holds the result as well.
+        let mut keep = MaybeUninit::<u64>::uninit();
+        keep.as_mut_ptr().sgi_write(rec);
+        if rec != 0 {
+            let c = fn_5f778(rec, 2);
+            if c != 0 {
+                return if rd8(c + 2) & 1 != 0 { rd16(keep.as_ptr().sgi_read() + 32) as i16 as i64 } else { rd8(c + 24) as i64 };
+            }
+        }
+        -1
+    }
+}
+
+/// 0x51db4: The next node (type 1) behind port `port` of entry `index`, directly or through the router at that port, as an entry
+/// number; -1 when there is none. `*state` is the position of the last answer: -1 to start, a port of the router after that,
+/// -2 once the direct node has been given. A router with bit 0 of its halfword at +38 set gives none.
+#[unsafe(export_name = "rb_fn_51db4")]
+#[unsafe(link_section = ".text.fn_51db4")]
+#[inline(never)]
+pub unsafe extern "C" fn next_node_behind_port(base: u64, index: u64, port: u64, state: *mut i32) -> u64 {
+    unsafe {
+        let v = rd16s(base + (index << 10) + (port << 4) + 48);
+        if v == !0 {
+            return !0;
+        }
+        let near = base + (v << 10);
+        if rd8(near + 32) == 1 {
+            if rd32(state as u64) as i32 == -2 {
+                return !0;
+            }
+            crate::hw::sgi_put(state, -2);
+            return v;
+        }
+        if rd16(near + 38) & 1 != 0 {
+            return !0;
+        }
+        let st = rd32(state as u64) as i32;
+        let mut k = 1i32;
+        if st != -1 {
+            if st >= 8 {
+                return !0;
+            }
+            k = st + 1;
+        }
+        let mut at = near + ((k as i64 as u64) << 4);
+        let end = near + 144;
+        loop {
+            // Stepped as SGI's walk is: the compiler would turn it into a count and a second pointer.
+            asm!("/* {a} */", a = inout(reg) at, options(nomem, nostack, preserves_flags));
+            let n = rd16s(at + 48);
+            at += 16;
+            if n != !0 && rd8(base + (n << 10) + 32) == 1 {
+                crate::hw::sgi_put(state, k);
+                return n;
+            }
+            if at == end {
+                return !0;
+            }
+            k += 1;
+        }
+    }
+}
+
+/// 0x51e88: Makes a board record (0x54a90) for the entry `id`, of type `code`, from the entry at `entry` (its doubleword at +8, its
+/// byte at +161 unless bit 0 of its halfword at +6 is set, and its halfword at +162), refines it with 0x51c74 for any code but 50
+/// and adds it to the node's records (0x54568). 0 with a message when no record can be taken.
+#[unsafe(export_name = "rb_fn_51e88")]
+#[unsafe(link_section = ".text.fn_51e88")]
+#[inline(never)]
+pub unsafe extern "C" fn make_router_board(_base: u64, id: u64, entry: u64, code: u64) -> u64 {
+    unsafe {
+        // `id` waits in a stack slot across the calls, as in SGI's; a register costs a save and restore.
+        let mut keep = MaybeUninit::<u64>::uninit();
+        keep.as_mut_ptr().sgi_write(id);
+        let rec = fn_54a90(id);
+        if rec == 0 {
+            fn_67d4c(g!(-28944i32).wrapping_add(29264));
+            return 0;
+        }
+        wr8(rec + 5, code as u8);
+        wr64(rec + 24, rd64(entry + 8));
+        if rd16(entry + 6) & 1 == 0 {
+            wr8(rec + 16, rd8(entry + 161));
+        }
+        wr16(rec + 14, rd16(entry + 162));
+        if code != 50 {
+            fn_51c74(entry, rec, 0, 0);
+        }
+        fn_54568(keep.as_ptr().sgi_read(), rec)
+    }
+}
+
+/// 0x5fddc: Makes the board records of the two processors of side `half` of the IP35 board of `node` (-1 is the local node): finds the
+/// board record (kind 17), then a processor record (0x54170) for each of the two whose register word is not zero. -1 with a message
+/// when there is no board record, else 0.
+#[unsafe(export_name = "rb_fn_5fddc")]
+#[unsafe(link_section = ".text.fn_5fddc")]
+#[inline(never)]
+pub unsafe extern "C" fn build_board_cpu_records(node: u64, half: u64) -> i64 {
+    unsafe {
+        let node = node_or_local(node);
+        let n = node << 33;
+        // The window and mask are made once and shared by both address forms, as SGI's does.
+        let (window, mask): (u64, u64);
+        asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+            w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+        let blk = window.wrapping_add(n);
+        let reg = rd64((blk | 0x2000) + 72) & mask;
+        // `lw` in assembly: the sign extension is already in the load, and the compiler adds an instruction for it.
+        let w: u64;
+        #[cfg(target_endian = "big")]
+        asm!("lw {w}, 20({p})", w = out(reg) w, p = in(reg) blk | reg, options(readonly, nostack, preserves_flags));
+        #[cfg(target_endian = "little")]
+        {
+            w = crate::hw::lw_at((blk | reg).wrapping_add(20));
+        }
+        let head = if w == 0 { 0 } else { window | (w.wrapping_add(n) & mask) };
+        let board = fn_5442c(head, 17);
+        let base = g!(-32680i32);
+        if board == 0 {
+            fn_680cc(g!(-28888i32).wrapping_add(32184), node);
+            return -1;
+        }
+        let cpu = n.wrapping_add(if half == 0 { 0 } else { 0x20_0000 }).wrapping_add(base);
+        let side: u64;
+        asm!("sll {s}, {h}, 1", s = lateout(reg) side, h = in(reg) half, options(pure, nomem, nostack));
+        if rd64(cpu + 64) != 0 {
+            fn_54170(cpu, board, side, 0);
+        }
+        if rd64(cpu + 72) != 0 {
+            fn_54170(cpu, board, side | 1, 0);
+        }
+        let zero: i64;
+        asm!("move {z}, $zero", z = out(reg) zero, options(nomem, nostack, preserves_flags));
+        zero
+    }
+}
+
+unsafe extern "C" {
+    fn fn_6b934(buf: u64, saved: u64) -> u64;
+    fn fn_6b99c(saved: u64);
+    fn fn_69728(byte: u64) -> u64;
+    fn fn_64300(node: u64, name: u64, value: u64, scratch: u64, a4: u64, flag: u64) -> u64;
+    fn fn_5b8c0(node: u64, mode: u64) -> u64;
+}
+
+/// The frame of `disable_cpus_after_exception`: the catch buffer with its saved word, then the format text and spilled slots.
+#[repr(C)]
+struct DisableFrame {
+    catch: [u64; 13],
+    saved: u64,
+    text: [u8; 64],
+    slots: [u64; 8],
+}
+
+/// 0x59764: For each of the `tbl[2]` node entries (1,024 bytes apiece) that is live (byte 0x20 is 1), has `kind` in byte 0x28
+/// and bit 30 of word 0x24, finds the node's board record (kind 17) and clears bit 0 of each of its CPU slots (kind 1), whose
+/// half-word 4 becomes 0x21. A board or slot with bit 0 clear or bit 1 set leaves the entry alone. Otherwise it reports that the
+/// node's CPUs took an exception, zeroes two doublewords in each of two per-node tables, sets the four variables DisableA to
+/// DisableD (0x64300) and walks the node's list. Returns 0, or -1 after one line when the catch point is reached.
+#[unsafe(export_name = "rb_fn_59764")]
+#[unsafe(link_section = ".text.fn_59764")]
+#[inline(never)]
+pub unsafe extern "C" fn disable_cpus_after_exception(tbl: u64, kind: u64) -> i64 {
+    unsafe {
+        let mut f = MaybeUninit::<DisableFrame>::uninit();
+        let fp = f.as_mut_ptr();
+        let catch = core::ptr::addr_of_mut!((*fp).catch) as u64;
+        let saved = core::ptr::addr_of_mut!((*fp).saved);
+        let text = core::ptr::addr_of_mut!((*fp).text) as u64;
+        let slots = core::ptr::addr_of_mut!((*fp).slots) as *mut u64;
+        if fn_6b934(catch, saved as u64) != 0 {
+            fn_680cc(g!(-28888i32).wrapping_add(32000));
+            fn_6b99c(saved.sgi_read());
+            return -1;
+        }
+        let mut i = 0i32;
+        let mut ent = tbl;
+        if rd32(tbl + 8) as i32 > 0 {
+            slots.add(7).sgi_write(kind);
+            let names = g!(-28872i32);
+            slots.add(4).sgi_write(names.wrapping_add(1784));
+            slots.add(3).sgi_write(names.wrapping_add(1768));
+            slots.add(2).sgi_write(names.wrapping_add(1752));
+            slots.add(1).sgi_write(names.wrapping_add(1736));
+            let msgs = g!(-28888i32);
+            slots.sgi_write(msgs.wrapping_add(32168));
+            slots.add(5).sgi_write(msgs.wrapping_add(32112));
+            slots.add(6).sgi_write(msgs.wrapping_add(32056));
+            loop {
+                if rd8(ent + 0x20) == 1 && slots.add(7).sgi_read() == rd8(ent + 0x28) as u64 && rd32(ent + 0x24) & 0x4000_0000 != 0 {
+                    let n = ((rd16(ent + 0x22) as i16 as i64) << 33) as u64;
+                    let (window, mask): (u64, u64);
+                    asm!("daddiu {w}, $zero, -53", "dsll32 {w}, {w}, 25", "daddiu {m}, $zero, -1", "dsrl {m}, {m}, 24",
+                        w = out(reg) window, m = out(reg) mask, options(pure, nomem, nostack));
+                    let blk = window.wrapping_add(n);
+                    let reg = rd64((blk | 0x2000) + 72) & mask;
+                    let w = rd32((blk | reg) + 20) as i32 as i64 as u64;
+                    let head = if w == 0 { 0 } else { window | (w.wrapping_add(n) & mask) };
+                    let board = fn_5442c(head, 17);
+                    if board != 0 {
+                        let flags = rd8(board + 9);
+                        let mut skip = flags & 1 == 0 || flags & 2 != 0;
+                        let mut s = fn_5f778(board, 1);
+                        while s != 0 {
+                            let b = rd8(s + 2);
+                            if b & 1 == 0 || b & 2 != 0 {
+                                skip = true;
+                            } else {
+                                wr8(s + 2, b & 0xFE);
+                            }
+                            wr16(s + 4, 0x21);
+                            s = fn_58a88(board, s, 1);
+                        }
+                        if !skip {
+                            fn_680cc(slots.add(6).sgi_read(), rd16(ent + 0x2e) as i16 as i64 as u64);
+                            fn_680cc(slots.add(5).sgi_read());
+                            let t1 = g!(-32680i32);
+                            let nn = |e: u64| ((rd16(e + 0x22) as i16 as i64) << 33) as u64;
+                            wr64(t1.wrapping_add(nn(ent)) + 0x50, 0);
+                            wr64(t1.wrapping_add(nn(ent)) + 0x58, 0);
+                            let t2 = g!(-32536i32);
+                            wr64(t2.wrapping_add(nn(ent)) + 0x50, 0);
+                            wr64(t2.wrapping_add(nn(ent)) + 0x58, 0);
+                            let v = rd64(t1.wrapping_add(nn(ent)) + 0x108) & 0xFF;
+                            let row = fn_69728(0x21);
+                            fn_675f4(text, slots.sgi_read(), 0x21u64, v, row);
+                            for k in 1..5 {
+                                fn_64300(rd16(ent + 0x22) as i16 as i64 as u64, slots.add(k).sgi_read(), text, text, 0, 0);
+                            }
+                            fn_5b8c0(rd16(ent + 0x22) as i16 as i64 as u64, 1);
+                        }
+                    }
+                }
+                i += 1;
+                if i >= rd32(tbl + 8) as i32 {
+                    break;
+                }
+                ent += 0x400;
+            }
+        }
+        fn_6b99c(saved.sgi_read());
+        0
+    }
+}
+
+unsafe extern "C" {
+    fn fn_3d814(name: *const u8) -> u64;
+}
+
+/// The reader's place in the text: the cursor, the start of the token last read and one pushed-back character.
+#[repr(C)]
+pub struct TokenText {
+    cursor: *const u8,
+    _pad: u64,
+    start: *const u8,
+    /// 0: none; -1: the text is used up; else the character the next read starts with.
+    pushback: i32,
+    too_long: u8,
+}
+
+/// What `register_number` gives for a name that is no register.
+const NO_REGISTER: u64 = u64::MAX;
+
+/// The register a name of at most three characters stands for in the monitor's expressions, or `NO_REGISTER`.
+#[inline(always)]
+fn register_number(b: &[u8; 32]) -> u64 {
+    let (b0, c1, c2, c3) = (b[0], b[1], b[2], b[3]);
+    let d = (c1 as u64).wrapping_sub(48);
+    if c2 == 0 {
+        let v = match (b0 as u32) << 8 | c1 as u32 {
+            0x4154 | 0x6174 => 1,
+            0x6670 | 0x7338 => 30,
+            0x6770 => 28,
+            0x6a70 => 25,
+            0x7063 => 32,
+            0x7261 => 31,
+            0x7370 => 29,
+            _ => NO_REGISTER,
+        };
+        if v != NO_REGISTER {
+            return v;
+        }
+        let (max, base) = match b0 {
+            b'a' => (7, 4),
+            b'k' => (1, 26),
+            b'r' => (9, 0),
+            b's' => (7, 16),
+            b't' => (3, 12),
+            b'v' => (1, 2),
+            _ => return NO_REGISTER,
+        };
+        if d <= max {
+            return d + base;
+        }
+        if b0 == b't' && d.wrapping_sub(8) < 2 {
+            return d + 16;
+        }
+    } else if c3 == 0 {
+        let e = (c2 as u64).wrapping_sub(48);
+        if b0 == b't' && c1 == b'a' && e < 4 {
+            return e + 8;
+        }
+        if b0 == b'r' && d < 10 && e < 10 && d * 10 + e < 32 {
+            return d * 10 + e;
+        }
+    }
+    NO_REGISTER
+}
+
+/// 0x3ded4: Reads the next token of a monitor expression into `out` and returns its kind: 412-422 two-character operators, 423-437
+/// the letter (or "pi") before a colon, 438 the end of the text, 439 a bad token, 440 a number or single-quoted constant, 441 double-quoted
+/// text or an unknown name, 442 a register (number, then its name at +8); a known symbol's value is its own kind, as is any other character.
+#[unsafe(export_name = "rb_fn_3ded4")]
+#[unsafe(link_section = ".text.fn_3ded4")]
+#[inline(never)]
+pub unsafe extern "C" fn read_expression_token(out: *mut u64, text: *mut TokenText) -> u64 {
+    unsafe {
+        let mut p = crate::hw::sgi_get(core::ptr::addr_of!((*text).cursor) as *const u64) as *const u8;
+        let held = crate::hw::sgi_get(core::ptr::addr_of!((*text).pushback));
+        let kind = 'done: {
+            if held < 0 {
+                crate::hw::sgi_put(out, 0);
+                break 'done 0;
+            }
+            let mut c = held as i64 as u64;
+            if held == 0 {
+                c = crate::hw::sgi_get(p) as u64;
+                if c != 0 {
+                    p = p.add(1);
+                }
+            } else {
+                crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).pushback), 0);
+            }
+            if c == 32 || c == 9 || c == 10 {
+                loop {
+                    let d = crate::hw::sgi_get(p);
+                    c = 0;
+                    if d == 0 {
+                        break;
+                    }
+                    p = p.add(1);
+                    if d != 32 && d != 9 && d != 10 {
+                        c = d as u64;
+                        break;
+                    }
+                }
+            }
+            if c == 0 || c == 35 {
+                crate::hw::sgi_put(out, 438);
+                crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).pushback), -1);
+                break 'done 438;
+            }
+            crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).start) as *mut u64, p.sub(1) as u64);
+            let mut buf = MaybeUninit::<[u8; 32]>::uninit();
+            let buf = buf.as_mut_ptr() as *mut u8;
+            if c == 34 || c == 39 {
+                let mut len = 0usize;
+                loop {
+                    let ch = crate::hw::sgi_get(p);
+                    if ch == 0 {
+                        break;
+                    }
+                    p = p.add(1);
+                    if ch as u64 == c {
+                        break;
+                    }
+                    let mut v = ch;
+                    if ch == b'\\' {
+                        v = 0;
+                        if crate::hw::sgi_get(p) != 0 {
+                            v = crate::hw::sgi_get(p);
+                            p = p.add(1);
+                        }
+                        v = match v {
+                            b'b' => 8,
+                            b't' => 9,
+                            b'n' => 10,
+                            b'f' => 12,
+                            b'r' => 13,
+                            b'0'..=b'7' => {
+                                let mut n = v - b'0';
+                                for _ in 0..2 {
+                                    let d = crate::hw::sgi_get(p);
+                                    if d == 0 {
+                                        break;
+                                    }
+                                    p = p.add(1);
+                                    if !(b'0'..=b'7').contains(&d) {
+                                        p = p.sub(1);
+                                        break;
+                                    }
+                                    n = n.wrapping_mul(8).wrapping_add(d - b'0');
+                                }
+                                n
+                            }
+                            _ => v,
+                        };
+                    }
+                    *buf.add(len) = v;
+                    len += 1;
+                    if len == 32 {
+                        crate::hw::sgi_put(out, 439);
+                        break 'done 439;
+                    }
+                }
+                if c == 39 {
+                    if len > 8 {
+                        crate::hw::sgi_put(out, 439);
+                        break 'done 439;
+                    }
+                    let mut v = 0u64;
+                    for i in 0..len {
+                        v = v << 8 | *buf.add(i) as u64;
+                    }
+                    crate::hw::sgi_put(out, v);
+                    break 'done 440;
+                }
+                *buf.add(len) = 0;
+                fn_675c8(out as u64, buf as u64);
+                break 'done 441;
+            }
+            let next = crate::hw::sgi_get(p);
+            if next != 0 {
+                p = p.add(1);
+            }
+            let op = match (c, next) {
+                (60, 60) => 414,
+                (60, 61) => 420,
+                (62, 62) => 415,
+                (62, 61) => 421,
+                (61, 61) => 418,
+                (33, 61) => 419,
+                (43, 43) => 416,
+                (45, 45) => 417,
+                (38, 38) => 413,
+                (124, 124) => 412,
+                (36, 102) => 422,
+                _ => 0,
+            };
+            if op != 0 {
+                crate::hw::sgi_put(out, op);
+                break 'done op;
+            }
+            let word = |c: u64| c == 95 || (c | 32).wrapping_sub(97) < 26 || c.wrapping_sub(48) < 10;
+            if !word(c) {
+                crate::hw::sgi_put(out, c);
+                crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).pushback), next as i32);
+                break 'done c;
+            }
+            *buf = c as u8;
+            let mut len = 1usize;
+            let mut ch = next as u64;
+            while word(ch) {
+                *buf.add(len) = ch as u8;
+                len += 1;
+                ch = crate::hw::sgi_get(p) as u64;
+                if ch != 0 {
+                    p = p.add(1);
+                }
+                if len == 32 {
+                    crate::hw::sgi_put(out, 439);
+                    wr32(core::ptr::addr_of_mut!((*text).pushback) as u64, -1i32 as u32);
+                    wr8(core::ptr::addr_of_mut!((*text).too_long) as u64, 1);
+                    break 'done 439;
+                }
+            }
+            *buf.add(len) = 0;
+            let b = &*(buf as *const [u8; 32]);
+            if ch == 58 && len <= 2 {
+                let k = if len == 2 {
+                    if b[0] == b'p' && b[1] == b'i' { 437 } else { 439 }
+                } else {
+                    match b[0] {
+                        b'E' => 436,
+                        b'H' => 434,
+                        b'L' => 433,
+                        b'P' => 435,
+                        b'b' => 432,
+                        b'c' => 427,
+                        b'h' => 423,
+                        b'i' => 424,
+                        b'm' => 425,
+                        b'n' => 430,
+                        b'p' => 428,
+                        b's' => 429,
+                        b'u' => 426,
+                        b'w' => 431,
+                        _ => 439,
+                    }
+                };
+                crate::hw::sgi_put(out, k);
+                break 'done k;
+            }
+            crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).pushback), ch as i32);
+            if b[0].wrapping_sub(b'0') < 10 {
+                let mut end = c64!(0u64);
+                let mut v = fn_683b8(buf as u64, &mut end as *mut u64 as u64, 0);
+                let mut e = c64!(end) as *const u8;
+                let shift = match *e {
+                    b'G' | b'g' => 30,
+                    b'M' | b'm' => 20,
+                    b'K' | b'k' => 10,
+                    _ => 0,
+                };
+                if shift != 0 {
+                    v <<= shift;
+                    e = e.add(1);
+                }
+                if *e == 0 {
+                    crate::hw::sgi_put(out, v);
+                    break 'done 440;
+                }
+                crate::hw::sgi_put(out, 439);
+                break 'done 439;
+            }
+            let n = register_number(b);
+            if n != NO_REGISTER {
+                crate::hw::sgi_put(out, n);
+                fn_675c8(out as u64 + 8, buf as u64);
+                break 'done 442;
+            }
+            fn_45208(out as u64, buf as u64, 31);
+            let v = fn_3d814(buf);
+            if v == 0 {
+                break 'done 441;
+            }
+            crate::hw::sgi_put(out, v);
+            v
+        };
+        crate::hw::sgi_put(core::ptr::addr_of_mut!((*text).cursor) as *mut u64, p as u64);
+        kind
     }
 }

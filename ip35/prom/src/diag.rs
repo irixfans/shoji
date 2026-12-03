@@ -1,5 +1,5 @@
 //! The diagnostics subsystem (see subsystems.tsv): the test pattern and diagnostic code helpers and the memory test reports.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_diag1.py, scenarios_ip35_diag_r5.py and scenarios_ip35_diag_r9.py.
+//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_diag1.py, scenarios_ip35_diag_r5.py, scenarios_ip35_diag_r9.py and scenarios_ip35_unknown2_r10.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;
@@ -47,6 +47,8 @@ unsafe extern "C" {
     fn fn_5f798(mode: u64) -> u64;
     fn fn_5875c(target: u64, a1: u64, reg: u64, out: u64) -> i64;
     fn fn_34abc(status: i64) -> u64;
+    fn fn_34b50() -> u64;
+    fn fn_58714(target: u64, a1: u64, reg: u64, value: u64) -> i64;
     fn fn_6b530() -> u64;
     fn fn_62750(name: u64, id: u64, slice: u64);
     fn fn_69728(code: u64) -> u64;
@@ -117,6 +119,110 @@ pub unsafe extern "C" fn report_node_store_error(addr: u64, value: u64) -> i64 {
 #[inline(never)]
 pub unsafe extern "C" fn link_state_bits() -> u64 {
     unsafe { rd64(0x9200_0000_0168_0000) & 3 }
+}
+
+/// 0x344b8: The link error detection test (`mode` 2 skips it, 3 prints what it finds). With the link up (0x34b50) it reads the
+/// far chip's identity (route 0, register 0x600000, bits 27:12: 0x3012 hub, 0x3017 router, else code 255), flips one bit of
+/// a register of it (hub 0x680018 bit 0; router 0x30, the bit its port count names) and reads it back. A failed access
+/// gives the code for its status; no local error counts (0x9200000001680100) gives code 152, else 0.
+#[unsafe(export_name = "rb_fn_344b8")]
+#[unsafe(link_section = ".text.fn_344b8")]
+#[inline(never)]
+pub unsafe extern "C" fn check_link_error_detection(mode: u64) -> u64 {
+    unsafe {
+        const HUB: u64 = POOL + 23208;
+        const ROUTER: u64 = POOL + 23240;
+        if mode == 2 {
+            return 0;
+        }
+        if fn_34b50() == 0 {
+            fn_680cc(POOL + 22952);
+            return 0;
+        }
+        let mut word = rd64(0x9200_0000_0168_0120);
+        let wp = &mut word as *mut u64 as u64;
+        fn_5875c(0, 0, 0x60_0000, wp);
+        let chip = (word >> 12) & 0xFFFF;
+        // The test the failed access belongs to, and its status.
+        let failed: Option<(u64, i64)> = 'probe: {
+            macro_rules! step {
+                ($name:expr, $r:expr) => {{
+                    let r = $r;
+                    if r != 0 {
+                        break 'probe Some(($name, r));
+                    }
+                }};
+            }
+            if chip == 0x3012 {
+                if mode == 3 {
+                    fn_680cc(POOL + 22984);
+                }
+                step!(HUB, fn_5875c(0, 0, 0x68_0018, wp));
+                step!(HUB, fn_58714(0, 0, 0x68_0018, word ^ 1));
+                step!(HUB, fn_5875c(0, 0, 0x68_0018, wp));
+            } else if chip == 0x3017 {
+                if mode == 3 {
+                    fn_680cc(POOL + 23088);
+                }
+                step!(ROUTER, fn_5875c(0, 0, 0, wp));
+                let ports = (word >> 52) & 0xF;
+                step!(ROUTER, fn_5875c(0, 0, 0x30, wp));
+                step!(ROUTER, fn_58714(0, 0, 0x30, word ^ (1u64 << (ports.wrapping_sub(1) & 63))));
+                step!(ROUTER, fn_5875c(0, 0, 0x30, wp));
+            } else {
+                fn_680cc(POOL + 23264, word);
+                let text = fn_69728(0xFF);
+                fn_6967c(ROUTER, 0xFF, text);
+                return 0xFF;
+            }
+            None
+        };
+        if let Some((name, r)) = failed {
+            let code = fn_34abc(r);
+            let text = fn_69728(code);
+            fn_6967c(name, code, text);
+            return code;
+        }
+        let errors = rd64(0x9200_0000_0168_0100);
+        let sn = errors & 0xFF;
+        let cb = (errors >> 8) & 0xFF;
+        if mode == 3 {
+            fn_680cc(POOL + 23120, cb, sn);
+        }
+        if sn | cb == 0 {
+            let code = make_diag_code(0, 152);
+            let text = fn_69728(code);
+            fn_6967c(ROUTER, code, text);
+            code
+        } else {
+            let code = make_diag_code(0, 0);
+            fn_64258(POOL + 23320, mode);
+            code
+        }
+    }
+}
+
+/// 0x349dc: The link error detection test as a table entry: runs 0x344b8 with mode 1 unless bits 15:12 of the register at
+/// 0x9000000014000000 are 4, when it says the test is not implemented on this platform instead (named IP34, IP45 for 8 or
+/// IP35 for any other value, by two more reads) and gives that print's result.
+#[unsafe(export_name = "rb_fn_349dc")]
+#[unsafe(link_section = ".text.fn_349dc")]
+#[inline(never)]
+pub unsafe extern "C" fn run_link_error_test_unless_ip34() -> u64 {
+    unsafe {
+        const KIND: u64 = 0x9000_0000_1400_0000;
+        if rd64(KIND) & 0xF000 != 0x4000 {
+            return check_link_error_detection(1);
+        }
+        let platform = if rd64(KIND) & 0xF000 == 0x4000 {
+            POOL + 4416
+        } else if rd64(KIND) & 0xF000 == 0x8000 {
+            POOL + 4424
+        } else {
+            POOL + 4432
+        };
+        fn_680cc(POOL + 4384, platform)
+    }
 }
 
 /// 0x6280c: A diagnostic code: `group` in bits 31:16 (the 32-bit result sign-extended) or `detail`.

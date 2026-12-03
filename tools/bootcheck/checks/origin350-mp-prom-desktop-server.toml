@@ -1,0 +1,211 @@
+name = "origin350-mp-prom-desktop-server"
+about = """The Origin 350 of origin350-mp-prom-desktop (QEMU origin350, four processors, 2 GiB, the stock IP35 PROM 6.210, the chain loader, NT's multiprocessor kernel) booting an NT 4.0 Server install, which runs four processors where Workstation stops at two (its Session Manager key has LicensedProcessors 2). The disk is the one origin300-server-setup made (INSTALLED_SERVER in the bench): a copy with this tree's HAL, ioc4kbd.sys as i8042prt.sys, ioc4ser.sys as serial.sys, ql12160.sys as ql10wnt.sys (the ISP1040 miniport's boot-start service) and originfb as the installed display, put on by tools/ntsetup/refresh. The stage describes the four fitted positions as four processor nodes and four restart blocks, our HAL starts the three NT asks for through them, and the banner reads 4. A pass shows the stage, the HAL and the model agreeing on four started processors, not what the hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
+run = "INSTALLED_SERVER=.../server.raw IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop-server"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R1[46]000'"
+
+[[marker]]
+re = "class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R1[46]000'"
+
+[[marker]]
+re = "class 1 type 1 key 2 flags 0x0 cfg 0 id 'MIPS-R1[46]000'"
+
+[[marker]]
+re = "class 1 type 1 key 3 flags 0x0 cfg 0 id 'MIPS-R1[46]000'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '4 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: UART clock Hz'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC4's PS/2 keyboard: title bar, prompt and user name (the password caret blinks).
+# Enter is typed when this shows, so a crop that does not match this disk's 640 x 480 screen means no logon
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box's prompt text, up before Ctrl+Alt+Delete: boot waits for it. The crop leaves out the animated hand and the pointer
+# (at 320, 240): with either in it the hash never matched and the keys went out only when the run's time ran out
+[begin_logon]
+crop = [262, 176, 164, 18]
+sha256 = "4b6cb4207f06fe6fae6d8958da0175df8b89bcd631ff35d0ff759e51566c3331"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [78, 56, 488, 56]
+sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 270, 340, 60]
+sha256 = "004fe147b2f9a36409648318b944696550ced8394832db91e54f97a68a3268b1"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [90, 2, 402, 70]
+sha256 = "fd35e9ffbffcfd245fb9e03cc043facaa8549e573396c4f1d2aeb706303ed3a4"
+
+# Windows NT Diagnostics: title (with the computer name), menu and tabs, Version selected
+[[proof]]
+name = "winmsd-version"
+crop = [104, 16, 428, 88]
+sha256 = "13ba2e2c3acdfdbb19115706cc6112abb3968d92db30050e0579f4b2c67f03fc"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [104, 16, 428, 88]
+sha256 = "ee692cf0c2c8cbea34bcee369d883d91e46f49589bec467e3a77bbef8277c9f8"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [288, 266, 200, 34]
+sha256 = "992228910c799ab083d73e34c4253444d1ac94dafc6e09bec2dce0894b8e7616"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [288, 301, 150, 16]
+sha256 = "46c292823ab5e6349edda642700d55ed41132592749a3b80245f4b96d21786fd"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [288, 321, 200, 16]
+sha256 = "568b585a33d36eef91c2c5d6f6c50cd4ba1bcaa1ea7aac6461e71d67e958bf46"
+
+# the product: "Microsoft (R) Windows NT (TM) Server"
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [138, 258, 230, 18]
+sha256 = "7a3b85fbe4cbfde1c78e7ba9fcace313abfe69a6f958d68a79743b935caf2b27"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [150, 274, 230, 34]
+sha256 = "e05d06af5cf24a9f2a6750e76616981772ba64cd6b6de14a1d1ae04fd609486b"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [240, 136, 150, 17]
+sha256 = "43ba1414fd9f074bca93a631905d0f19bde62332403799e3719d3674525d55c9"
+
+# the four processors, one row each
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 334, 130, 16]
+sha256 = "10ef954a72c2ce1c670d7a239580f2f7cd0154d52382b19f8b2451a0068db399"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 348, 130, 16]
+sha256 = "7ddeb18c736f04c41c967b3f628edd5c2a29653da4dce77aaf34a66687050a3c"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 362, 130, 16]
+sha256 = "693c5880fec1340d5c542279639efb4d251b22968ea43b81c3aba0a3696a2466"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [140, 376, 130, 16]
+sha256 = "cb020a58a1639e6016adedae9ea41927355f5db3db66e783dfb8bb72326b4682"

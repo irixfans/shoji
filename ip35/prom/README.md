@@ -94,12 +94,12 @@ IP27's wherever the code does the same job. [`subsystems.tsv`](subsystems.tsv) i
 
 | Evidence | Meaning | Rows |
 |---|---|---|
-| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 1215 |
-| `strings` | the text the function prints names its job | 38 |
-| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 4 |
-| `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 163 |
-| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 97 |
-| `none` | nothing settles it | 69 |
+| `rebuilt` | the name and purpose come from the Rust (the doc comment), the subsystem from the doc, the call graph or the IP27 twin | 1289 |
+| `strings` | the text the function prints names its job | 20 |
+| `spec` | the instruction words settle it: coprocessor 0 and floating-point register moves, the reset-vector slots | 3 |
+| `twin` | the function has the same code shape as one IP27 function (`twin 0x...` is the IP27 offset): its opcode sequence, ignoring registers and immediates, is at least 85% the same (difflib ratio), the match is unique and no better IP35 function claims that IP27 function. The name is IP27's and the purpose is marked `IP27 twin:` because its details (offsets, registers) are IP27's | 37 |
+| `calls` | the placement only: most of the subsystem-known functions it calls, points to or is called by are in that subsystem; the name is `unknown_<offset>` unless the instructions give one | 76 |
+| `none` | nothing settles it | 49 |
 
 The 25 subsystems used are `reset`, `cpu`, `cache`, `memory`, `hub`, `xtalk`, `router`, `klconfig`, `ioc3`, `uart`, `nic`, `l1`,
 `environment`, `flash`, `monitor`, `baseio`, `decompress`, `partition`, `diag`, `error_report`, `boot`, `time`, `util`, `libc` and
@@ -122,8 +122,13 @@ Move a package one module at a time and check that the image is byte-identical (
 ## Rules a rebuilt function lives by
 
 As in [IP27](../../ip27/prom/README.md): `#[inline(never)]`, export name `rb_fn_<offset>`, section `.text.fn_<offset>`, SGI's frame size,
-SGI's instruction count (the harness checks it: QEMU schedules the two processors by it, and a shorter function moved the hybrid's requests), calls to other functions through `extern` `fn_<offset>`. Not carried over: the
-flash-tail overflow functions (see below). The byte-sum fix-up is the overlay's, through a fixed byte.
+SGI's instruction count (the harness checks it: QEMU schedules the two processors by it, and a shorter function moved the hybrid's requests), calls to other functions through `extern` `fn_<offset>`. The byte-sum fix-up is the overlay's, through a fixed byte.
+
+A function whose Rust is bigger than SGI's span goes in section `.text.ovf.fn_<offset>` instead. The overlay leaves a `j` to it and a `nop` at SGI's address and clears the rest of the span, and `build.sh` links it
+twice: `ip27/prom/tools/ovf_layout.py --port ip35` (IP27's tool) places each overflow function in the cleared remains of rebuilt functions, never past the payload's end at `0x1686a8`, because the PROM copies exactly the
+payload to RAM and runs from the copy at the same addresses (TLB entry 59 of `0x5dd8`: two 1 MiB pages at `0x1a00000` of its node, cached) so flash after the payload is not there. The budget is the sum of those
+remains: 25,444 bytes with no overflow function (each adds its span less 8 bytes), the largest hole 1,064 bytes, so a function may exceed SGI's size by at most that; the build fails when one fits no hole. The 3,880 zero bytes
+at `0x8ac88` are free too but unclaimed until a trace shows nothing reads them. The jump and its delay slot add two instructions, so SGI's span stays for code on the instruction-counted path.
 
 ## Slice 4
 
@@ -134,9 +139,9 @@ copy, so the capture runs to `--stop-ic` and `tools/console_stops.py --cut --cop
 ## Known since slice 3, and not known yet
 
 - The PROM copies exactly its payload, the first `0x1686a8` bytes of the flash, to RAM at `0x1a00000` of its node ([spec m](../../docs/research/specs/spec-ip35prom-m.md)); code placed after the
-  payload would not exist after the copy, so overflow code stays refused by `build.rs`.
+  payload would not exist after the copy, so overflow code sits inside the payload (rules above).
 - The PROM adds up the bytes of that copy (`0x2f744`) and goes on when the low byte of the sum is zero, else it reports `RAM checksum is incorrect (0x%02lx)` (the first hybrids printed
   `0x11` and `0x2c`). `tools/pack/overlay.py --profile ip35` keeps the low byte zero through the byte at flash `0xff`, the last of 80 zero bytes before the entry stubs at `0x100`, which nothing fetches;
   in the first three slices the stock run's only reads of it are the copy's own. Not known: whether a later slice or another product reads it.
 - The flash that is free: the boot window at `0x1fc00000` reaches 4 MiB, the payload ends at `0x1686a8`, so 2,718,040 bytes lie after it in the window;
-  the environment store sits at `0x9e0000`, outside it.
+  the environment store sits at `0x9e0000`, outside it. None of it is there for code that runs from the RAM copy.

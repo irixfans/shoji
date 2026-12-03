@@ -3,7 +3,8 @@
 
 #![allow(dead_code, unused_unsafe)]
 
-use core::arch::asm;
+use crate::names;
+use core::arch::{asm, naked_asm};
 use core::mem::MaybeUninit;
 use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8};
 
@@ -24,23 +25,7 @@ fn node_field(x: u64) -> u64 {
     ((x as u16 as i16 as i64) as u64) << 32
 }
 
-unsafe extern "C" {
-    fn fn_32cbc(dev: u64) -> u64;
-    fn fn_2e7a4(a: u64, b: u64, c: u64) -> u64;
-    fn fn_2e864(a: u64, b: u64, c: u64) -> u64;
-    fn fn_2e6ec(a: u64, b: u64, c: u64) -> u64;
-    fn fn_2ed5c(index: u64, way: u64, with_data: u64) -> u64;
-    fn fn_2ec14(index: u64, way: u64, with_data: u64) -> u64;
-    fn fn_2ec84(flag: u64) -> u64;
-    fn fn_2fb8c(table: u64) -> u64;
-    fn fn_2fcc8(table: u64, rec: u64, addr: u64, value: u64, flag: u64) -> u64;
-    fn fn_5ac1c() -> u64;
-    fn fn_03fec() -> u64;
-    fn fn_03f98() -> u64;
-    fn fn_33078(name: u64) -> u64;
-    fn fn_3da74(list: u64, key: u64, out: u64) -> u64;
-    fn fn_1349c(wait: u64) -> u64;
-}
+
 
 /// 0x2e664: `(dev)`: pops a word and calls the helper at 0x2e7a4 with it for ways 0 and 1, flag 1.
 #[inline(never)]
@@ -48,9 +33,9 @@ unsafe extern "C" {
 #[unsafe(link_section = ".text.ovf.fn_2e664")]
 pub unsafe extern "C" fn pop_and_set_pair_a(dev: u64, _rec: u64) -> u64 {
     unsafe {
-        let v = fn_32cbc(dev) as i32 as i64 as u64;
-        fn_2e7a4(v, 0, 1);
-        fn_2e7a4(v, 1, 1)
+        let v = names::pop_word(dev) as i32 as i64 as u64;
+        names::read_print_icache_line_at(v, 0, 1);
+        names::read_print_icache_line_at(v, 1, 1)
     }
 }
 
@@ -60,9 +45,9 @@ pub unsafe extern "C" fn pop_and_set_pair_a(dev: u64, _rec: u64) -> u64 {
 #[unsafe(link_section = ".text.ovf.fn_2e6a8")]
 pub unsafe extern "C" fn pop_and_set_pair_b(dev: u64, _rec: u64) -> u64 {
     unsafe {
-        let v = fn_32cbc(dev) as i32 as i64 as u64;
-        fn_2e864(v, 0, 1);
-        fn_2e864(v, 1, 1)
+        let v = names::pop_word(dev) as i32 as i64 as u64;
+        names::read_print_dcache_line_at(v, 0, 1);
+        names::read_print_dcache_line_at(v, 1, 1)
     }
 }
 
@@ -72,9 +57,9 @@ pub unsafe extern "C" fn pop_and_set_pair_b(dev: u64, _rec: u64) -> u64 {
 #[unsafe(link_section = ".text.ovf.fn_2e760")]
 pub unsafe extern "C" fn pop_and_clear_pair(dev: u64, _rec: u64) -> u64 {
     unsafe {
-        let v = fn_32cbc(dev) as i32 as i64 as u64;
-        fn_2e6ec(v, 0, 0);
-        fn_2e6ec(v, 1, 0)
+        let v = names::pop_word(dev) as i32 as i64 as u64;
+        names::read_print_secondary_line_at(v, 0, 0);
+        names::read_print_secondary_line_at(v, 1, 0)
     }
 }
 
@@ -84,9 +69,9 @@ pub unsafe extern "C" fn pop_and_clear_pair(dev: u64, _rec: u64) -> u64 {
 #[unsafe(link_section = ".text.ovf.fn_2ea68")]
 pub unsafe extern "C" fn pop_and_print_icache_ways(dev: u64, _rec: u64) -> u64 {
     unsafe {
-        let v = fn_32cbc(dev) as i32 as i64 as u64;
-        fn_2ed5c(v, 0, 1);
-        fn_2ed5c(v, 1, 1)
+        let v = names::pop_word(dev) as i32 as i64 as u64;
+        names::read_print_icache_line(v, 0, 1);
+        names::read_print_icache_line(v, 1, 1)
     }
 }
 
@@ -97,11 +82,11 @@ pub unsafe extern "C" fn pop_and_print_icache_ways(dev: u64, _rec: u64) -> u64 {
 pub unsafe extern "C" fn pop_ways_unless_zero(dev: u64, flag: u64) -> u64 {
     unsafe {
         if flag == 0 {
-            return fn_2ec84(1);
+            return names::dump_all_secondary_cache(1);
         }
-        let v = fn_32cbc(dev) as i32 as i64 as u64;
-        fn_2ec14(v, 0, 0);
-        fn_2ec14(v, 1, 0)
+        let v = names::pop_word(dev) as i32 as i64 as u64;
+        names::read_print_secondary_line(v, 0, 0);
+        names::read_print_secondary_line(v, 1, 0)
     }
 }
 
@@ -111,10 +96,10 @@ pub unsafe extern "C" fn pop_ways_unless_zero(dev: u64, flag: u64) -> u64 {
 #[unsafe(link_section = ".text.ovf.fn_2f94c")]
 pub unsafe extern "C" fn print_local_hub_word(_dev: u64, rec: u64) -> u64 {
     unsafe {
-        let node = fn_5ac1c();
+        let node = names::node_number_5ac1c();
         let addr = rd64(rec + 8) | (node << 32).wrapping_add(NODE_WINDOW);
         let value = rd32(addr) as i32 as i64 as u64;
-        fn_2fcc8(gp_slot!(-32432).wrapping_add(30248), rec, addr, value, 2)
+        names::print_register_value(gp_slot!(-32432).wrapping_add(30248), rec, addr, value, 2)
     }
 }
 
@@ -125,8 +110,8 @@ pub unsafe extern "C" fn print_local_hub_word(_dev: u64, rec: u64) -> u64 {
 pub unsafe extern "C" fn print_table_value(_dev: u64, rec: u64) -> u64 {
     unsafe {
         let table = gp_slot!(-32432).wrapping_add(30216);
-        let value = fn_2fb8c(table);
-        fn_2fcc8(table, rec, rd64(rec + 8), value, 1)
+        let value = names::combine_register_fields(table);
+        names::print_register_value(table, rec, rd64(rec + 8), value, 1)
     }
 }
 
@@ -136,8 +121,8 @@ pub unsafe extern "C" fn print_table_value(_dev: u64, rec: u64) -> u64 {
 #[unsafe(link_section = ".text.fn_2fac0")]
 pub unsafe extern "C" fn pop_and_print_value(dev: u64, rec: u64) -> u64 {
     unsafe {
-        let value = fn_32cbc(dev);
-        fn_2fcc8(gp_slot!(-32432).wrapping_add(30216), rec, rd64(rec + 8), value, 0)
+        let value = names::pop_word(dev);
+        names::print_register_value(gp_slot!(-32432).wrapping_add(30216), rec, rd64(rec + 8), value, 0)
     }
 }
 
@@ -147,12 +132,12 @@ pub unsafe extern "C" fn pop_and_print_value(dev: u64, rec: u64) -> u64 {
 #[unsafe(link_section = ".text.fn_2fb00")]
 pub unsafe extern "C" fn pop_and_print_node_word(dev: u64, rec: u64) -> u64 {
     unsafe {
-        let v = fn_32cbc(dev);
+        let v = names::pop_word(dev);
         let addr = rd64(rec + 8)
             .wrapping_add(node_field(v))
             .wrapping_add(gp_slot!(-30856));
         let value = rd64(addr);
-        fn_2fcc8(gp_slot!(-32432).wrapping_add(30184), rec, addr, value, 3)
+        names::print_register_value(gp_slot!(-32432).wrapping_add(30184), rec, addr, value, 3)
     }
 }
 
@@ -164,7 +149,7 @@ pub unsafe extern "C" fn print_record_doubleword(_dev: u64, rec: u64) -> u64 {
     unsafe {
         let addr = rd64(rec + 8).wrapping_add(gp_slot!(-30576));
         let value = rd64(addr);
-        fn_2fcc8(gp_slot!(-32432).wrapping_add(30184), rec, addr, value, 2)
+        names::print_register_value(gp_slot!(-32432).wrapping_add(30184), rec, addr, value, 2)
     }
 }
 
@@ -175,9 +160,9 @@ pub unsafe extern "C" fn print_record_doubleword(_dev: u64, rec: u64) -> u64 {
 pub unsafe extern "C" fn print_table_value_at_base(_dev: u64, rec: u64) -> u64 {
     unsafe {
         let table = gp_slot!(-32432).wrapping_add(30184);
-        let value = fn_2fb8c(table);
+        let value = names::combine_register_fields(table);
         let addr = rd64(rec + 8).wrapping_add(gp_slot!(-30576));
-        fn_2fcc8(table, rec, addr, value, 1)
+        names::print_register_value(table, rec, addr, value, 1)
     }
 }
 
@@ -186,7 +171,7 @@ pub unsafe extern "C" fn print_table_value_at_base(_dev: u64, rec: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3294c")]
 #[unsafe(link_section = ".text.fn_3294c")]
 pub unsafe extern "C" fn read_byte_at_f4() -> u64 {
-    unsafe { rd8(fn_03fec()) as u64 }
+    unsafe { rd8(names::get_f4()) as u64 }
 }
 
 /// 0x32bdc: `(_, out, node)`: stores the node's register at +0x208 into `out`.
@@ -266,7 +251,7 @@ pub unsafe extern "C" fn write_node_reg_210(_dev: u64, src: u64, node: u64) {
 #[unsafe(link_section = ".text.ovf.fn_3310c")]
 pub unsafe extern "C" fn read_named_record_word(name: u64) -> u64 {
     unsafe {
-        let rec = fn_33078(name);
+        let rec = names::find_record_by_name(name);
         if rec != 0 { rd32(rec + 8) as i32 as i64 as u64 } else { 0 }
     }
 }
@@ -308,7 +293,7 @@ pub unsafe extern "C" fn probe_empty_keyed_list() -> u64 {
         let o = out.as_mut_ptr() as u64;
         wr8(l, 0);
         wr8(o, 0);
-        fn_3da74(l, gp_slot!(-31184).wrapping_add(19672), o);
+        names::find_keyed_field(l, gp_slot!(-31184).wrapping_add(19672), (o as *mut u8));
         1
     }
 }
@@ -318,7 +303,7 @@ pub unsafe extern "C" fn probe_empty_keyed_list() -> u64 {
 #[unsafe(export_name = "rb_fn_3810c")]
 #[unsafe(link_section = ".text.fn_3810c")]
 pub unsafe extern "C" fn read_fp3_pointer_word() -> u64 {
-    unsafe { rd64(fn_03f98().wrapping_add(64)) }
+    unsafe { rd64(names::get_f3().wrapping_add(64)) }
 }
 
 /// 0x3812c: `()`: waits on object 0 until its check passes, with no deadline.
@@ -326,23 +311,10 @@ pub unsafe extern "C" fn read_fp3_pointer_word() -> u64 {
 #[unsafe(export_name = "rb_fn_3812c")]
 #[unsafe(link_section = ".text.fn_3812c")]
 pub unsafe extern "C" fn wait_object_no_deadline() -> u64 {
-    unsafe { fn_1349c(0) }
+    unsafe { names::poll_object_until_ready(0) }
 }
 
-unsafe extern "C" {
-    fn fn_370cc(a: u64) -> u64;
-    fn fn_36ffc(a: u64, b: u64) -> u64;
-    fn fn_36fa4(a: u64) -> u64;
-    fn fn_5ab98(node: u64, reg: u64, v: u64) -> u64;
-    fn fn_18a18(code: u64) -> u64;
-    fn fn_3a980(table: u64, a: u64, b: u64) -> u64;
-    fn fn_2c104(a: u64, b: u64, c: u64, d: u64) -> u64;
-    fn fn_3d2a8(rec: u64) -> i64;
-    fn fn_3d138(rec: u64, reg: u64, buf: u64, n: u64) -> i64;
-    fn fn_112c4(a: u64, b: u64, c: u64) -> u64;
-    fn fn_114fc(rec: u64) -> u64;
-    fn fn_238dc(w: u64) -> u64;
-}
+
 
 /// 0x381b8: `(arg)`: calls 0x370cc with `arg`, 0x36ffc with -1 and `arg`, then 0x36fa4 with the gp table.
 #[inline(never)]
@@ -350,9 +322,9 @@ unsafe extern "C" {
 #[unsafe(link_section = ".text.ovf.fn_381b8")]
 pub unsafe extern "C" fn debug_register_setup(arg: u64) -> u64 {
     unsafe {
-        fn_370cc(arg);
-        fn_36ffc(u64::MAX, arg);
-        fn_36fa4(gp_slot!(-31168))
+        names::enable_symbol_lookup(arg);
+        names::use_alternate_register_set(u64::MAX, arg);
+        names::find_debug_table(gp_slot!(-31168))
     }
 }
 
@@ -364,7 +336,7 @@ pub unsafe extern "C" fn clear_slot_word_and_report(dev: u64, index: u64) -> u64
     unsafe {
         let base = gp_slot!(-30856).wrapping_add(dev << 32).wrapping_add(index << 3);
         wr64(base.wrapping_add(0x50), 0);
-        fn_5ab98(dev, index, 0x86)
+        names::write_node_indexed_register(dev, index, 0x86)
     }
 }
 
@@ -374,7 +346,7 @@ pub unsafe extern "C" fn clear_slot_word_and_report(dev: u64, index: u64) -> u64
 #[unsafe(link_section = ".text.fn_39048")]
 pub unsafe extern "C" fn call_f3_handler() -> u64 {
     unsafe {
-        let obj = fn_03f98();
+        let obj = names::get_f3();
         let f: unsafe extern "C" fn() -> u64 = core::mem::transmute(rd64(obj + 0x10));
         f()
     }
@@ -417,7 +389,7 @@ pub unsafe extern "C" fn dispatch_error_text(code: u64) -> u64 {
             let h: unsafe extern "C" fn(u64) -> u64 = core::mem::transmute(f);
             return h(code);
         }
-        fn_18a18(code)
+        names::i2c_error_text(code)
     }
 }
 
@@ -426,7 +398,7 @@ pub unsafe extern "C" fn dispatch_error_text(code: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3ac20")]
 #[unsafe(link_section = ".text.fn_3ac20")]
 pub unsafe extern "C" fn read_board_identity_a(a: u64, b: u64) -> u64 {
-    unsafe { fn_3a980(gp_slot!(-31120), a, b) }
+    unsafe { names::read_board_identity(gp_slot!(-31120), a, b) }
 }
 
 /// 0x3ac48: `(a, b)`: calls 0x3a980 with the table in gp slot -31112, then `a` and `b`.
@@ -434,7 +406,7 @@ pub unsafe extern "C" fn read_board_identity_a(a: u64, b: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3ac48")]
 #[unsafe(link_section = ".text.fn_3ac48")]
 pub unsafe extern "C" fn read_board_identity_b(a: u64, b: u64) -> u64 {
-    unsafe { fn_3a980(gp_slot!(-31112), a, b) }
+    unsafe { names::read_board_identity(gp_slot!(-31112), a, b) }
 }
 
 /// 0x3c8a8: `(table, index)`: returns the signed halfword at `index` if negative, else the byte at +0x2c of record `index`.
@@ -459,7 +431,7 @@ pub unsafe extern "C" fn call_scan_with_stacked_args(
     a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64,
 ) -> u64 {
     let rest = [a3, a4, a5, a6, a7];
-    unsafe { fn_2c104(a0 as u16 as i16 as i64 as u64, a1, a2, rest.as_ptr() as u64) }
+    unsafe { names::scan_and_report(a0 as u16 as i16 as i64 as u64, a1, a2, rest.as_ptr() as u64) }
 }
 
 /// 0x3d0f0: `(mode)`: returns table entry +0x3068 for mode 2, +0x3080 for 1, else +0x3098.
@@ -482,7 +454,7 @@ unsafe fn read_l1_byte(check: i64, dev: u64, reg: u64) -> u64 {
         return check as u64;
     }
     let mut buf = [0u8; 8];
-    let r = unsafe { fn_3d138(dev, reg, buf.as_mut_ptr() as u64, 1) };
+    let r = unsafe { names::read_device_bytes(dev, reg, buf.as_mut_ptr() as u64, 1) };
     if r < 0 {
         return r as u64;
     }
@@ -494,7 +466,7 @@ unsafe fn read_l1_byte(check: i64, dev: u64, reg: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3d2ec")]
 #[unsafe(link_section = ".text.ovf.fn_3d2ec")]
 pub unsafe extern "C" fn read_l1_reg_70d(dev: u64) -> u64 {
-    unsafe { read_l1_byte(fn_3d2a8(dev), dev, 0x70d) }
+    unsafe { read_l1_byte(names::check_id(dev), dev, 0x70d) }
 }
 
 /// 0x3d334: `(dev)`: the byte of L1 register 0x70c after the id check.
@@ -502,7 +474,7 @@ pub unsafe extern "C" fn read_l1_reg_70d(dev: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3d334")]
 #[unsafe(link_section = ".text.ovf.fn_3d334")]
 pub unsafe extern "C" fn read_l1_reg_70c(dev: u64) -> u64 {
-    unsafe { read_l1_byte(fn_3d2a8(dev), dev, 0x70c) }
+    unsafe { read_l1_byte(names::check_id(dev), dev, 0x70c) }
 }
 
 /// 0x3d37c: `(dev)`: the byte of L1 register 0x70b after the id check, the same as 0x3d38c's tail.
@@ -510,7 +482,7 @@ pub unsafe extern "C" fn read_l1_reg_70c(dev: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3d37c")]
 #[unsafe(link_section = ".text.ovf.fn_3d37c")]
 pub unsafe extern "C" fn read_l1_reg_70b(dev: u64) -> u64 {
-    unsafe { read_l1_reg_after_check(fn_3d2a8(dev), dev) }
+    unsafe { read_l1_reg_after_check(names::check_id(dev), dev) }
 }
 
 /// 0x3d38c: `(check, dev)`: the tail of 0x3d37c, which reaches here by falling through with the id check in v0.
@@ -554,8 +526,8 @@ pub unsafe extern "C" fn set_low_nibble_from_address(dev: u64) {
 #[unsafe(export_name = "rb_fn_3ec74")]
 #[unsafe(link_section = ".text.fn_3ec74")]
 pub unsafe extern "C" fn print_error_nodes(a: u64, b: u64) -> u64 {
-    let rec: [u64; 2] = [0xc000_0000_1fc5_7844, 2];
-    unsafe { fn_112c4(a, b, rec.as_ptr() as u64) }
+    let rec: [u64; 2] = [crate::code_at!(0x57844, names::console_printf) as u64, 2];
+    unsafe { names::walk_error_nodes(a, b, rec.as_ptr() as u64) }
 }
 
 /// 0x3ecb8: `()`: calls 0x114fc with a record of the console printf and level 2.
@@ -563,8 +535,8 @@ pub unsafe extern "C" fn print_error_nodes(a: u64, b: u64) -> u64 {
 #[unsafe(export_name = "rb_fn_3ecb8")]
 #[unsafe(link_section = ".text.fn_3ecb8")]
 pub unsafe extern "C" fn print_all_error_nodes() -> u64 {
-    let rec: [u64; 2] = [0xc000_0000_1fc5_7844, 2];
-    unsafe { fn_114fc(rec.as_ptr() as u64) }
+    let rec: [u64; 2] = [crate::code_at!(0x57844, names::console_printf) as u64, 2];
+    unsafe { names::walk_error_nodes_quiet(rec.as_ptr() as u64) }
 }
 
 /// 0x434d8: `(key)`: returns the 16-byte record of the 14 whose word is `key`, plus 0x64aa0, or 0.
@@ -614,8 +586,250 @@ pub unsafe extern "C" fn find_record_index(table: u64, key: u64) -> u64 {
 #[unsafe(link_section = ".text.ovf.fn_46f2c")]
 pub unsafe extern "C" fn or_in_at_nibble_run(a: u64, b: u64) -> u64 {
     unsafe {
-        let n = fn_238dc(a);
+        let n = names::nibble_run(a);
         let sh = (((n as u32) << 2) as u64) & 63;
         a | (b << sh)
+    }
+}
+
+/// The PROM's string pool, as the mapped window shows it.
+const POOL_MAPPED: u64 = 0xc000_0000_1fc6_5fe8;
+
+/// The local Hub's flag register, in the node-0 window.
+const LOCAL_HUB_FLAG: u64 = NODE_WINDOW + 0x0100_0160;
+
+
+
+/// 0x49634: `()`: prints the error nodes between two pool strings and returns what that returns.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_49634")]
+#[unsafe(link_section = ".text.fn_49634")]
+pub unsafe extern "C" fn dump_error_nodes_with_labels() -> u64 {
+    unsafe { names::print_error_nodes(POOL_MAPPED + 0x48f8, POOL_MAPPED + 0x4920) }
+}
+
+/// 0x4af78: `(table)`: clears byte 40 of each 512-byte record whose byte 32 is 1 and whose word 36 lacks bit 28.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_4af78")]
+#[unsafe(link_section = ".text.ovf.fn_4af78")]
+pub unsafe extern "C" fn clear_stale_entry_flags(table: u64) -> u64 {
+    unsafe {
+        let n = rd32(table + 8) as i32 as i64;
+        let mut last = 0u64;
+        for k in 0..n.max(0) as u64 {
+            let rec = table.wrapping_add(k << 9);
+            last = rd8(rec + 32) as u64;
+            if last == 1 && rd32(rec + 36) & 0x1000_0000 == 0 {
+                wr8(rec + 40, 0);
+            }
+        }
+        last
+    }
+}
+
+/// 0x4bcc4: `()`: returns zero.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_4bcc4")]
+#[unsafe(link_section = ".text.fn_4bcc4")]
+pub unsafe extern "C" fn return_zero() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "jr $ra", "move $v0, $zero", ".set pop")
+}
+
+/// 0x4ec64: `(dev, value)`: if the device at 0x3d2a8 answers, writes `value` as one byte at EEPROM offset 0x708.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_4ec64")]
+#[unsafe(link_section = ".text.ovf.fn_4ec64")]
+pub unsafe extern "C" fn write_eeprom_byte_after_check(dev: u64, value: u64) -> u64 {
+    unsafe {
+        let r = names::check_id(dev, value);
+        if r < 0 {
+            return r as u64;
+        }
+        let buf = [value as u8];
+        let w = names::eeprom_write(dev, 0x708, buf.as_ptr() as u64, 1);
+        if w < 0 { w as u64 } else { 0 }
+    }
+}
+
+/// 0x4f0d0: `(dev, value)`: if the device at 0x3d2a8 answers, returns the byte at EEPROM offset 0x70a, or the error.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_4f0d0")]
+#[unsafe(link_section = ".text.ovf.fn_4f0d0")]
+pub unsafe extern "C" fn read_eeprom_byte_after_check(dev: u64, value: u64) -> u64 {
+    unsafe {
+        let r = names::check_id(dev, value);
+        if r < 0 {
+            return r as u64;
+        }
+        let mut buf = [0u8];
+        let rd = names::read_device_bytes(dev, 0x70a, buf.as_mut_ptr() as u64, 1);
+        if rd < 0 { rd as u64 } else { buf[0] as u64 }
+    }
+}
+
+/// 0x5390c: `(dev, a, b, c)`: hub block write at 0x14c2c for the local node, with the same arguments.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_5390c")]
+#[unsafe(link_section = ".text.ovf.fn_5390c")]
+pub unsafe extern "C" fn hub_block_write_local(dev: u64, a: u64, b: u64, c: u64) -> u64 {
+    unsafe {
+        let node = names::node_number_5ac1c();
+        names::hub_block_write(dev, node, a, b, c)
+    }
+}
+
+/// 0x53954: `(dev, a, b, c)`: hub block read at 0x14ed0 for the local node, with the same arguments.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_53954")]
+#[unsafe(link_section = ".text.ovf.fn_53954")]
+pub unsafe extern "C" fn hub_block_read_local(dev: u64, a: u64, b: u64, c: u64) -> u64 {
+    unsafe {
+        let node = names::node_number_5ac1c();
+        names::hub_block_read(dev, node, a, b, c)
+    }
+}
+
+/// 0x548fc: `()`: busy-waits 0x40000 passes, stores 0x81 at the pointer in its gp slot, returns that pointer.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_548fc")]
+#[unsafe(link_section = ".text.fn_548fc")]
+pub unsafe extern "C" fn spin_then_store_flag() -> u64 {
+    unsafe {
+        names::spin_delay(0x40000);
+        let p = gp_slot!(-29816);
+        wr64(p, 0x81);
+        p
+    }
+}
+
+/// 0x54ecc: `(a0..a7)`: calls 0x2c104 with the local node, a0 and a1, and a pointer to a2..a7 as its argument block.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_54ecc")]
+#[unsafe(link_section = ".text.ovf.fn_54ecc")]
+pub unsafe extern "C" fn report_with_local_node(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> u64 {
+    unsafe {
+        let node = names::node_number_5ac1c() as u16 as i16 as i64 as u64;
+        let rest = [a2, a3, a4, a5, a6, a7];
+        names::scan_and_report(node, a0 as i32 as i64 as u64, a1, rest.as_ptr() as u64)
+    }
+}
+
+/// 0x5aa28: `()`: returns -1.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5aa28")]
+#[unsafe(link_section = ".text.fn_5aa28")]
+pub unsafe extern "C" fn return_minus_one() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "jr $ra", "li $v0, -1", ".set pop")
+}
+
+/// 0x5acd4: `()`: clears bit 0 of the local Hub flag register and returns the new value.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_5acd4")]
+#[unsafe(link_section = ".text.fn_5acd4")]
+pub unsafe extern "C" fn clear_local_hub_flag() -> u64 {
+    unsafe {
+        let v = rd64(LOCAL_HUB_FLAG) & !1;
+        wr64(LOCAL_HUB_FLAG, v);
+        v
+    }
+}
+
+/// 0x5acfc: `()`: sets bit 0 of the local Hub flag register and returns the new value.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_5acfc")]
+#[unsafe(link_section = ".text.fn_5acfc")]
+pub unsafe extern "C" fn set_local_hub_flag() -> u64 {
+    unsafe {
+        let v = rd64(LOCAL_HUB_FLAG) | 1;
+        wr64(LOCAL_HUB_FLAG, v);
+        v
+    }
+}
+
+/// 0x5ad20: `(count)`: writes count times ten, divided by eight, to the local Hub count register.
+/// Naked so the return register is left alone, as SGI's routine leaves it.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ad20")]
+#[unsafe(link_section = ".text.fn_5ad20")]
+pub unsafe extern "C" fn write_scaled_hub_count(count: u64) {
+    naked_asm!(
+        ".set push",
+        ".set noreorder",
+        "li $a2, 10",
+        "lui $a1, 0x9200",
+        "dmultu $a0, $a2",
+        "dsll $a1, $a1, 16",
+        "ori $a1, $a1, 0x103",
+        "dsll $a1, $a1, 16",
+        "ori $a1, $a1, 0x100",
+        "mflo $a0",
+        "dsrl $a0, $a0, 3",
+        "jr $ra",
+        "sd $a0, 0($a1)",
+        ".set pop"
+    )
+}
+
+/// 0x5ae00: `(passes)`: spins on a one-instruction loop; the loop's length is SGI's, so a timed wait keeps its count.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae00")]
+#[unsafe(link_section = ".text.fn_5ae00")]
+pub unsafe extern "C" fn spin_passes(passes: u64) {
+    naked_asm!(".set push", ".set noreorder", "1: bnez $a0, 1b", "daddiu $a0, $a0, -1", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5ae10: `()`: returns coprocessor 0's EPC.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae10")]
+#[unsafe(link_section = ".text.fn_5ae10")]
+pub unsafe extern "C" fn read_epc() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "dmfc0 $v0, $14", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5ae1c: `()`: returns coprocessor 0's BadVAddr.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae1c")]
+#[unsafe(link_section = ".text.fn_5ae1c")]
+pub unsafe extern "C" fn read_bad_vaddr() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "dmfc0 $v0, $8", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5ae28: `()`: returns coprocessor 0's Cause.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae28")]
+#[unsafe(link_section = ".text.fn_5ae28")]
+pub unsafe extern "C" fn read_cause() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "dmfc0 $v0, $13", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5ae4c: `()`: returns coprocessor 0's XContext.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae4c")]
+#[unsafe(link_section = ".text.fn_5ae4c")]
+pub unsafe extern "C" fn read_xcontext() -> u64 {
+    naked_asm!(".set push", ".set noreorder", "dmfc0 $v0, $20", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5ae58: `(value)`: writes coprocessor 0's XContext.
+#[unsafe(naked)]
+#[unsafe(export_name = "rb_fn_5ae58")]
+#[unsafe(link_section = ".text.fn_5ae58")]
+pub unsafe extern "C" fn write_xcontext(value: u64) {
+    naked_asm!(".set push", ".set noreorder", "dmtc0 $a0, $20", "jr $ra", "nop", ".set pop")
+}
+
+/// 0x5af2c: `(_, ptr)`: stores FP register 1 at `ptr` when it is set, sets FP register 1 to 1, then tail-calls 0x5ae70 with 1.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_5af2c")]
+#[unsafe(link_section = ".text.ovf.fn_5af2c")]
+pub unsafe extern "C" fn save_f1_then_save_context(_a0: u64, ptr: u64) -> u64 {
+    unsafe {
+        if ptr != 0 {
+            let f1: u64;
+            asm!("dmfc1 {v}, $f1", v = out(reg) f1, options(nostack));
+            wr64(ptr, f1);
+        }
+        asm!("dmtc1 {v}, $f1", v = in(reg) 1u64, options(nostack));
+        names::save_context(1)
     }
 }

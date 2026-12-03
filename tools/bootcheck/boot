@@ -139,11 +139,13 @@ setup_dir() {
   origin2000-setup) echo "$repo/ip27/setup-vga" ;;
   origin200-mp-setup) echo "$repo/ip27/setup-vga-mp" ;;
   origin2000-mp2-setup) echo "$repo/ip27/setup-mp" ;;
+  origin300-setup) echo "$repo/ip35/setup" ;;
+  origin300-server-setup) echo "$repo/ip35/setup-server" ;;
   *) echo "$repo/ip27/setup" ;;
   esac
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|o2-setup|indy-setup|indy-desktop|indy-prom-desktop|o2-desktop|o2-prom-desktop|o2-r10000-prom-desktop|origin200-desktop|origin200-prom-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|origin2000-desktop|origin2000-mp2-desktop|origin2000-prom-desktop|origin2000-mp2-prom-desktop|origin350-prom-stage|origin300-switch) ;; *) : "${INSTALLED:?}" ;; esac
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup|o2-setup|indy-setup|indy-desktop|indy-prom-desktop|o2-desktop|o2-prom-desktop|o2-r10000-prom-desktop|origin200-desktop|origin200-prom-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|origin2000-desktop|origin2000-mp2-desktop|origin2000-prom-desktop|origin2000-mp2-prom-desktop|origin350-prom-stage|origin300-switch|origin350-mp-prom-desktop-server) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
@@ -219,14 +221,22 @@ setup_src() {
   origin200-mp-setup) echo ip27/setup-vga-mp ;;
   origin2000-mp2-setup) echo ip27/setup-mp ;;
   origin300-setup) echo ip35/setup ;;
+  origin300-server-setup) echo ip35/setup-server ;;
   o2-setup) echo ip32/setup ;;
   indy-setup) echo ip22/setup ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
   esac
 }
+# the NT CD a Setup check installs from: the Server CD for the Server check, the Workstation CD otherwise
+setup_cd() {
+  case $1 in
+  origin300-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
+  *) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" ;;
+  esac
+}
 # the CD's hash, kept by file size and time so the 600 MB is read once
 cd_hash() {
-  local iso=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso root=${SETUP_DISKS:-$WORK/setup-disks} key
+  local iso=$(setup_cd "$1") root=${SETUP_DISKS:-$WORK/setup-disks} key
   key=$(stat -c %s-%Y "$iso") || return 1
   if [ ! -s "$root/cd-$key" ]; then
     mkdir -p "$root"
@@ -238,7 +248,7 @@ setup_stamp() {
   local dir iso_hash files toml
   dir=$(setup_src "$1") || return 1
   # one step each: in a single pipeline a missing input would only warn and shrink the stamp
-  iso_hash=$(cd_hash) || return 1
+  iso_hash=$(cd_hash "$1") || return 1
   files=$(cd "$repo" && sha256sum "$dir"/* tools/ntsetup/{prepare,mkdisk.sh,mkiso.sh,mklocalsrc.sh,checkdisplay}) || return 1
   toml=$(cd "$here/checks" && sha256sum "$1.toml") || return 1
   printf '%s\n' "$iso_hash" "$files" "$toml" | sha256sum | cut -c1-16
@@ -274,7 +284,7 @@ refresh_files() {
   esac
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup)
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the proof stage
@@ -293,8 +303,8 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|or
   # has an ISP1040 option card in head E's first slot, the Cad Duo in the second and the bench VGA card in the third (as origin300-desktop)
   board=ip27 halname=origint.dll hal=${2:-$BUILD/hals/ip27.dll}
   scsi="bus=scsi.0" isp=""
-  if [ $check = origin300-setup ]; then
-    port=ip35 board=ip35 machine=origin300 nfeatures="" ssmp=2 smem=512M oemset=$repo/ip35/setup halname=sindows.dll hal=${2:-$BUILD/hals/ip35.dll}
+  if [ $check = origin300-setup ] || [ $check = origin300-server-setup ]; then
+    port=ip35 board=ip35 machine=origin300 nfeatures="" ssmp=2 smem=512M oemset=$(setup_dir $check) halname=sindows.dll hal=${2:-$BUILD/hals/ip35.dll}
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" oemfiles="" displaysys=""
   fi
@@ -305,7 +315,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|or
     cp "$BUILD/drivers/rad4.sys" "$out/"
     ctr sh -c "cd /tmp && 7z e -y $iso MIPS/FRAMEBUF.DL_ >/dev/null && 7z e -y FRAMEBUF.DL_ >/dev/null && cp framebuf.dll /o/rad4.dll"
   fi
-  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=$hal HAL_NAME=$halname KBD=$BUILD/drivers/ioc3kbd.sys OEM_FILES="$oemfiles" DISPLAY_SYS=$displaysys SETUP=$oemset "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+  NT_CD=$(setup_cd $check) HAL=$hal HAL_NAME=$halname KBD=$BUILD/drivers/ioc3kbd.sys OEM_FILES="$oemfiles" DISPLAY_SYS=$displaysys SETUP=$oemset "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -379,7 +389,7 @@ case $check in origin300-switch)
   exit ;;
 esac
 
-case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop)
+case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop)
   # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
   # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
   # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen; the desktop check types
@@ -388,8 +398,8 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   # the one-processor Tezro board has one PIC at widget 15, so the Origin 350's stage serves it unchanged
   machine=origin350,topology=origin350-ip53,nodes=1 smp=4 mem=2G vgabus=pic-pic-head-0.0
   case $check in tezro-prom-desktop) machine=tezro,topology=tezro-one-processor,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
-  # the two-PIC board: widget 15's PIC is "xio-f" and the VGA stays on its head 0 as above; NT's uniprocessor kernel runs on one of the topology's four CPUs
-  case $check in tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
+  # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the VGA goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
+  case $check in tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
   init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
   rm -rf "$out/stores"
   "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
@@ -410,7 +420,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     cp "$hal" "$out/hal.dll"; cp "$BUILD/drivers/ql12160.sys" "$BUILD/drivers/originfb.sys" "$out/"
     services="Ncr53c9x Serial"
     # ioc4ser.sys takes serial.sys's place, so the Serial service stays on
-    case $check in origin350-prom-desktop|origin350-mp-prom-desktop|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop) cp "$BUILD/drivers/ioc4kbd.sys" "$BUILD/drivers/ioc4ser.sys" "$out/"; kbd_env=(KBD_SYS=/o/ioc4kbd.sys SERIAL_SYS=/o/ioc4ser.sys); services=Ncr53c9x ;; esac
+    case $check in origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop) cp "$BUILD/drivers/ioc4kbd.sys" "$BUILD/drivers/ioc4ser.sys" "$out/"; kbd_env=(KBD_SYS=/o/ioc4kbd.sys SERIAL_SYS=/o/ioc4ser.sys); services=Ncr53c9x ;; esac
     # the multiprocessor kernel, NTKRNLMP as ntoskrnl.exe, on the model's four processors
     case $check in origin350-mp-prom-desktop) kbd_env+=(KERNEL_MP=1) ;; esac
     # bcm570x.sys takes the Jazz adapter driver's place; the station address is the chip's
@@ -419,16 +429,27 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
       kbd_env+=(PUT_FILES=/o/PAT.BIN)
       "$here/serialtest" pattern "$out" >/dev/null
     fi
+    if [ $check = origin350-mp-prom-desktop-server ]; then
+      # the NT 4.0 Server install origin300-server-setup made (INSTALLED_SERVER in the bench), with this HAL and the Origin 350's drivers: the ISP12160
+      # miniport goes in the ISP1040 miniport's boot-start service, the keyboard and serial drivers under the stock names, and originfb is the display
+      : "${INSTALLED_SERVER:?}"
+      mkdir -p "$out/disk"; cp --sparse=always "$INSTALLED_SERVER" "$out/disk/big.img"
+      ctr env CTR_ISO="${iso%NTWKS40A.iso}NTSVR40C.iso" sh -c 'cd /tmp && 7z e -y $CTR_ISO MIPS/FRAMEBUF.DL_ >/dev/null && 7z e -y FRAMEBUF.DL_ >/dev/null && cp framebuf.dll /o/originfb.dll' >"$out/disk-build.log" 2>&1 \
+        && ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc4kbd.sys --file serial.sys=/o/ioc4ser.sys \
+          --file ql10wnt.sys=/o/ql12160.sys --display originfb=/o/originfb.sys,/o/originfb.dll >>"$out/disk-build.log" 2>&1 \
+        || { tail -20 "$out/disk-build.log"; exit 1; }
+    else
     ctr env "${kbd_env[@]}" MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=$services" \
       sh /src/ip27/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
       || { tail -20 "$out/disk-build.log"; exit 1; }
+    fi
     last="executing"
     # QEMU's VGA is a bench display in head 0's free device 2, where the IO9's second connector is (inferred)
     nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device VGA,bus=$vgabus,addr=2,romfile=,vgamem_mb=1"
     stop=2
     [ $check != origin350-prom-boot ] || { shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
-  if [ $check = origin350-prom-desktop ] || [ $check = origin350-mp-prom-desktop ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = origin350-net ] || [ $check = origin350-serial ]; then
+  if [ $check = origin350-prom-desktop ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = origin350-net ] || [ $check = origin350-serial ]; then
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
     shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"

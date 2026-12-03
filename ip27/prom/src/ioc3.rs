@@ -692,3 +692,71 @@ pub unsafe extern "C" fn is_console_device(
         0
     }
 }
+
+/// 0x27f88: switches the console to the IOC3 UART of the running node's base I/O board: finds its widget (0x27ddc),
+/// probes the IOC3 behind it, copies the probe record to the node's board data and sets the UART up, or reports why not.
+#[inline(never)]
+#[unsafe(export_name = "rb_fn_27f88")]
+#[unsafe(link_section = ".text.ovf.fn_27f88")]
+pub unsafe extern "C" fn switch_console_to_ioc3() {
+    unsafe extern "C" {
+        #[link_name = "fn_5ac1c"]
+        fn fn_5ac1c_sc() -> u64;
+        #[link_name = "fn_27ddc"]
+        fn fn_27ddc_sc(node: u64) -> u64;
+        #[link_name = "fn_4667c"]
+        fn fn_4667c_sc(p: u64, n: u64);
+        #[link_name = "fn_373cc"]
+        fn fn_373cc_sc(widget: u64, class: u64, out: u64, a: u64, b: u64, c: u64);
+        #[link_name = "fn_549dc"]
+        fn fn_549dc_sc(dst: u64, src: u64, n: u64);
+        #[link_name = "fn_57844"]
+        fn fn_57844_sc(fmt: u64);
+        #[link_name = "fn_56a24"]
+        fn fn_56a24_sc(p: u64);
+        #[link_name = "fn_58b30"]
+        fn fn_58b30_sc(p: u64);
+        #[link_name = "fn_32740"]
+        fn fn_32740_sc(c: u64);
+    }
+    const MASK: u64 = 0xff_ffff_ffff;
+    const KERNEL_SPACE: u64 = 0x9600_0000_0000_0000;
+    macro_rules! gp {
+        ($off:literal) => {{
+            let v: u64;
+            asm!(concat!("ld {v}, ", $off, "($gp)"), v = out(reg) v, options(readonly, nostack, preserves_flags));
+            v
+        }};
+    }
+    let mut probe = MaybeUninit::<[u64; 7]>::uninit();
+    let sp0 = || {
+        let r: u64;
+        asm!("daddiu {r}, $sp, 0", r = out(reg) r, options(nomem, nostack, preserves_flags));
+        r
+    };
+    let n1 = fn_5ac1c_sc();
+    let n2 = fn_5ac1c_sc();
+    let n3 = fn_5ac1c_sc();
+    let n4 = fn_5ac1c_sc();
+    let hub = |n: u64| KERNEL_SPACE.wrapping_add(n << 32);
+    let mem1 = rd32((rd64((hub(n1) | 0x2000) + 0x48) & MASK | hub(n2)) + 0x10) as i32 as i64 as u64;
+    let mem2 = rd64((hub(n3) | 0x2000) + 0x48) & MASK | hub(n4);
+    let dest = mem1.wrapping_add(mem2);
+    let widget = fn_27ddc_sc(fn_5ac1c_sc());
+    if widget == 0 {
+        fn_57844_sc(gp!("-32552") + 12080);
+        return;
+    }
+    core::hint::black_box(probe.as_mut_ptr());
+    fn_4667c_sc(sp0(), 56);
+    fn_373cc_sc(widget, 0x21, sp0(), 0, 2, 1);
+    if rd64(sp0()) == 0 {
+        fn_57844_sc(gp!("-32552") + 12096);
+        return;
+    }
+    fn_549dc_sc(dest, sp0(), 56);
+    fn_57844_sc(gp!("-32552") + 12136);
+    fn_56a24_sc(dest);
+    fn_58b30_sc(gp!("-32536") + 168);
+    fn_32740_sc(10);
+}

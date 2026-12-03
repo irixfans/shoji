@@ -88,7 +88,21 @@ unsafe extern "C" {
     fn fn_264f0(base: u64, from: u64, port: u64, link_arg: u64, route: u64, id: u64, diag_arg: u64) -> i64;
     fn fn_26454(log: u64, entry: u64);
     fn fn_26ca4(base: u64, index: u64, bit: u64, unused: u64, route: u64, out: u64) -> i64;
+    fn fn_1663c(route: u64, node: u64, space: u64, reg: u64, out: u64) -> i64;
+    fn fn_274b8(route: u64, local: u64, nasid: u64) -> i64;
+    fn fn_6b934(buf: u64, saved: u64) -> u64;
+    fn fn_6b99c(saved: u64);
+    fn fn_27c20(route: u64, id: u64) -> i64;
+    fn fn_21368(base: u64, a: i64, b: i64, c: u64, d: u64, next_hop: u64, used_ports: u64, ids: u64) -> u64;
+    fn fn_20e8c(base: u64, node: u64, target: u64, route: u64, rev_out: u64, end_out: u64, long_form: u64, unused: u64);
 }
+
+/// The exception guard's context: 13 register words, the previous guard's $f1 and a word the code under the guard uses.
+type Catch = [u64; 15];
+const SAVED: usize = 13;
+const SCRATCH: usize = 14;
+/// The string pool at flash 0x7efa8.
+const POOL_HI: u64 = 0xC000_0000_1FC7_EFA8;
 
 /// The value, hidden from the optimizer so that it stays one register the accesses are displacements from.
 #[inline(always)]
@@ -2226,5 +2240,174 @@ pub unsafe extern "C" fn identify_neighbour(base: u64, index: u64, port: u64, en
             }
         }
         r
+    }
+}
+
+/// 0xb1ec: Saves what the router `route` leads to says about its ports into the 88 bytes at `buf`: register 0 first, then
+/// register 8 of each of the eight port blocks into `buf + 16 + 8 * port`, skipping a port whose bit `36 + 2 * port` of register 0
+/// is set. A failed read leaves its error code in the port's word. An exception reports the node and that the state may be incomplete.
+#[unsafe(export_name = "rb_fn_0b1ec")]
+#[unsafe(link_section = ".text.fn_0b1ec")]
+#[inline(never)]
+pub unsafe extern "C" fn save_router_port_status(node: u64, route: u64, buf: u64) {
+    unsafe {
+        let mut c = MaybeUninit::<Catch>::uninit();
+        let cp = c.as_mut_ptr().cast::<u64>();
+        if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
+            fn_680cc(POOL_HI + 10368, node);
+            fn_680cc(POOL_HI + 10424);
+        } else {
+            fn_58948(buf, 0, 88);
+            let chip = cp.add(SCRATCH);
+            let first = fn_1663c(route, node, 0, 0, chip as u64);
+            for port in 0..8u32 {
+                let slot = buf + 16 + 8 * port as u64;
+                if first < 0 {
+                    wr64(slot, first as u64);
+                } else if rd64(chip as u64) & (1 << (36 + 2 * port)) == 0 {
+                    let n = port + 2;
+                    let reg = ((n & 1) << 11) | ((n & 0xE) << 15) | 8;
+                    let r = fn_1663c(route, node, 0, reg as u64, slot);
+                    if r < 0 {
+                        wr64(slot, r as u64);
+                    }
+                }
+            }
+        }
+        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+    }
+}
+
+/// 0x27b70: The text for the result `code` of a vector register access: -10 to 0 (as 32 bits) is the code's entry in the
+/// table of routines the global pointer table holds, which returns the text in place of this routine; any other code gets the undefined-code text.
+#[unsafe(export_name = "rb_fn_27b70")]
+#[unsafe(link_section = ".text.fn_27b70")]
+#[inline(never)]
+pub unsafe extern "C" fn vector_status_text(code: i64) -> u64 {
+    unsafe {
+        // 64-bit add: the same for the sign-extended 32-bit codes callers pass.
+        let i = (code.wrapping_add(10)) as u64;
+        if i < 11 {
+            // A jump, not a call: the entry answers to our caller. The entry for -4 is the return below.
+            asm!(".set push", ".set noreorder", "jr {t}", "daddiu $2, $2, 27944", ".set pop",
+                 t = in(reg) rd64(g!(-31504) + (i << 3)), inout("$2") g!(-31496) => _);
+        }
+        opaque(g!(-31496) + 28120)
+    }
+}
+
+/// 0x27c20: Sets the node id of the chip `route` leads to: replaces bits 39:32 of vector register 0x600000 with `id`.
+/// Returns 0, or the first failing access's error code.
+#[unsafe(export_name = "rb_fn_27c20")]
+#[unsafe(link_section = ".text.fn_27c20")]
+#[inline(never)]
+pub unsafe extern "C" fn set_remote_node_id(route: u64, id: u64) -> i64 {
+    unsafe {
+        let mut word = MaybeUninit::<u64>::uninit();
+        let r = fn_5875c(route, 0, 0x60_0000, word.as_mut_ptr() as u64);
+        if r < 0 {
+            return r;
+        }
+        let word = (word.assume_init() & g!(-32448)) | (id << 32);
+        let r = fn_58714(route, 0, 0x60_0000, word);
+        if r < 0 {
+            return r;
+        }
+        0
+    }
+}
+
+/// 0x27c90: Gives the chip `route` leads to the node number `nasid` (a number above 127 draws a warning but goes on): writes its
+/// port offsets (0x274b8), sets its node id (0x27c20) and marks the local node's two register pairs for `nasid`. A failure of either
+/// step prints its status text; the first ends the routine, the second goes on to the marks.
+#[unsafe(export_name = "rb_fn_27c90")]
+#[unsafe(link_section = ".text.fn_27c90")]
+#[inline(never)]
+pub unsafe extern "C" fn program_remote_node(nasid: i64, route: u64) -> u64 {
+    unsafe {
+        if nasid >= 128 {
+            fn_680cc(gv!(-31496) + 7264, 127);
+        }
+        fn_680cc(gv!(-31496) + 7320, nasid as u64, route);
+        let r = fn_274b8(route, fn_6b5d0(), nasid as u64);
+        if r < 0 {
+            return fn_680cc(gv!(-31496) + 7360, fn_27b70(r));
+        }
+        fn_680cc(gv!(-31496) + 7392, nasid as u64);
+        let r = fn_27c20(route, nasid as u64);
+        if r < 0 {
+            fn_680cc(gv!(-31496) + 7424, fn_27b70(r));
+        }
+        let a = g!(-32680) + ((nasid as u64) << 33);
+        let b = g!(-32536) + ((nasid as u64) << 33);
+        wr64(a + 0x70, 1);
+        wr64(a + 0x78, 1);
+        wr64(b + 0x70, 1);
+        wr64(b + 0x78, 1);
+        fn_680cc(gv!(-31496) + 7440)
+    }
+}
+
+/// 0x22bdc: For each node record of `base` (type byte 1, 1,024 bytes each, the count at +8) whose id halfword at +34 has
+/// remainder `residue` modulo `modulus`, traces the route (0x21368) from it to every node record and sets the route in each
+/// router it passes (0x20e8c); for a node with another id, also fills in the nibble of `table` (64 bytes a node, one nibble a
+/// destination) that gives the hop count to it plus one. Returns 0, or -1 after a message when a node does not hang on a router
+/// or a route cannot be traced; `next_hop`, `used_ports` and `ids` are passed on to the tracer.
+#[unsafe(export_name = "rb_fn_22bdc")]
+#[unsafe(link_section = ".text.fn_22bdc")]
+#[inline(never)]
+pub unsafe extern "C" fn distribute_route_info(
+    base: u64, next_hop: u64, table: u64, used_ports: u64, ids: u64, residue: i64, modulus: i32,
+) -> i64 {
+    unsafe {
+        let pool = g!(-31608);
+        let mut count = lw(base + 8);
+        let mut i = 0;
+        let mut src = base;
+        let base = opaque(base);
+        while i < count {
+            if rd8(src + 32) == 1 {
+                let src_id = rd16(src + 34) as i16 as i32;
+                core::hint::assert_unchecked(modulus != 0);
+                if (src_id % modulus) as i64 == residue {
+                    let src_hub = rd16(src + 48) as i16 as i64;
+                    if src_hub == -1 || rd8(opaque(base + ((src_hub as u64) << 10)) + 32) != 2 {
+                        fn_218dc(pool + 22112, i as u64);
+                        return -1;
+                    }
+                    let mut j = 0;
+                    let mut dst = base;
+                    while j < count {
+                        if rd8(dst + 32) == 1 {
+                            let dst_hub = rd16(dst + 48) as i16 as i64;
+                            let dst_id = rd16(dst + 34) as i16 as i32;
+                            if dst_hub == -1 || rd8(opaque(base + ((dst_hub as u64) << 10)) + 32) != 2 {
+                                fn_218dc(pool + 22112, j as u64);
+                                return -1;
+                            }
+                            let route = fn_21368(base, src_hub, dst_hub, i as u64, j as u64, next_hop, used_ports, ids);
+                            if lw(g!(-31536)) != 0 {
+                                fn_67d4c(pool + 22176, i, src_hub, j, dst_hub, route);
+                            }
+                            if route == 0xF0 {
+                                return -1;
+                            }
+                            fn_20e8c(base, i as u64, dst_id as i64 as u64, route, 0, 0, 1, 0);
+                            if src_id != dst_id {
+                                let slot = table + ((src_id as i64 as u64) << 6) + (dst_id / 2) as i64 as u64;
+                                let nibble = ((dst_id % 2) ^ 1) as i64 as u64;
+                                wr8(slot, fn_20e6c(rd8(slot) as u64, nibble, fn_27484(route) + 1) as u8);
+                            }
+                            count = lw(base + 8);
+                        }
+                        j += 1;
+                        dst += 1024;
+                    }
+                }
+            }
+            i += 1;
+            src += 1024;
+        }
+        0
     }
 }

@@ -776,9 +776,9 @@ class TezroTwoPicTest(unittest.TestCase):
             p.write_bytes(two.replace(b"second PIC at widget 11: PCI buses 2 and 3\n", b""))
             self.assertEqual(len(bc.verify(pics, p, {})), 1)
 
-    def test_the_boot_script_starts_the_two_pic_topology_with_the_vga_on_widget_15(self):
+    def test_the_boot_script_starts_the_two_pic_topology_with_the_vga_on_widget_15_head_1(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-0.0", boot)
+        self.assertIn("tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0", boot)
         self.assertIn("#          tezro-two-pic-desktop (", boot)
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
@@ -918,6 +918,22 @@ class Origin350MpTest(unittest.TestCase):
         self.assertNotIn(r"1 System Processor \[", res)
         self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
         self.assertIn("to record at the first passing run", check["about"].lower())
+
+    def test_the_server_check_asks_for_four_processors_and_boots_the_server_install(self):
+        check = bc.tomllib.loads((HERE / "checks" / "origin350-mp-prom-desktop-server.toml").read_text())
+        res = [m["re"] for m in check["marker"]]
+        self.assertIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertNotIn(r"2 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertRegex(self.BOOT, r"(?m)^case \$check in origin350-prom-stage\|[^\n]*\|origin350-mp-prom-desktop-server\|")
+        self.assertIn(': "${INSTALLED_SERVER:?}"', self.BOOT)
+        self.assertEqual(self.kernel_env("origin350-mp-prom-desktop-server").count("KERNEL_MP=1"), 0)
+
+    def test_the_server_setup_check_installs_from_the_server_cd(self):
+        self.assertRegex(self.BOOT, r"origin300-server-setup\) echo \"\$NT_KITS/[^\"]*NTSVR40C\.iso\"")
+        check = bc.tomllib.loads((HERE / "checks" / "origin300-server-setup.toml").read_text())
+        for m in check["marker"]:
+            re.compile(m["re"])
+        self.assertIn("PerServer", (HERE / ".." / ".." / "ip35" / "setup-server" / "winnt.sif").read_text())
 
 
 class PromVariantTest(unittest.TestCase):
@@ -1135,7 +1151,7 @@ class SetupDiskTest(unittest.TestCase):
         self.put("ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso", "a CD", base="kits")
         text = (HERE / "boot").read_text()
         self.funcs = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M).group(0)
-                             for name in ("setup_src", "cd_hash", "setup_stamp", "setup_disk"))
+                             for name in ("setup_src", "setup_cd", "cd_hash", "setup_stamp", "setup_disk"))
 
     def put(self, name, text, base="."):
         p = self.root / base / name
