@@ -85,7 +85,7 @@ def system_hive(path):
     pathlib.Path(path).write_bytes(minimal_hive())
     h = hivex.Hivex(path, write=True)
     svcs = h.node_add_child(h.node_add_child(h.root(), "ControlSet001"), "Services")
-    for name, start, group in (("Jazzg364", 1, "Video"), ("VgaSave", 1, "Video Save"), ("i8042prt", 1, "Keyboard Port")):
+    for name, start, group in (("Jazzg364", 1, "Video"), ("VgaSave", 1, "Video Save"), ("VgaStart", 1, "Video Init"), ("i8042prt", 1, "Keyboard Port")):
         n = h.node_add_child(svcs, name)
         h.node_set_values(n, [{"key": "Type", "t": 4, "value": struct.pack("<I", 1)}, {"key": "Start", "t": 4, "value": struct.pack("<I", start)},
                               {"key": "Group", "t": 1, "value": (group + "\0").encode("utf-16le")}])
@@ -218,9 +218,9 @@ class DisplayTest(unittest.TestCase):
         p.write_bytes(data)
         return str(p)
 
-    def run_refresh(self):
+    def run_refresh(self, *extra):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys},{self.dll}"]), contextlib.redirect_stdout(out):
+        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys},{self.dll}", *extra]), contextlib.redirect_stdout(out):
             refresh.main()
         return out.getvalue()
 
@@ -244,13 +244,22 @@ class DisplayTest(unittest.TestCase):
     def test_only_the_display_changes_in_the_hive(self):
         before = self.hive()
         self.run_refresh()
-        for svc in ("VgaSave", "i8042prt"):
-            self.assertEqual(dump(before, svc), dump(self.hive(), svc))
-        old, new = dump(before, "Jazzg364"), dump(self.hive(), "Jazzg364")
-        self.assertEqual(new.pop("Start"), (4, struct.pack("<I", 4)))
-        del old["Start"]
-        self.assertEqual(old, new)
+        self.assertEqual(dump(before, "i8042prt"), dump(self.hive(), "i8042prt"))
+        # the stock VGA services load vga.sys, which probes ports no card here decodes, so they go with the stand-in
+        for svc in ("Jazzg364", "VgaSave", "VgaStart"):
+            old, new = dump(before, svc), dump(self.hive(), svc)
+            self.assertEqual(new.pop("Start"), (4, struct.pack("<I", 4)), svc)
+            del old["Start"]
+            self.assertEqual(old, new)
         self.assertEqual(dump(self.hive(), "rad4")["Group"], (1, "Video\0".encode("utf-16le")))
+        self.assertEqual(dump(self.hive(), "rad4\\Device0")["VgaCompatible"], (4, bytes(4)))
+
+    def test_the_hive_has_no_subkey_list_nt4_cannot_read(self):
+        # hivex writes a new key's children as an "lh" list, which NT 4 does not know: osloader rejects the hive and boots SYSTEM.ALT instead
+        self.run_refresh()
+        data = get(self.d, "WINNT/system32/config/system")
+        self.assertEqual(cells(data, b"lh"), 0)
+        self.assertGreater(cells(data, b"lf"), 0)
         self.assertEqual(dump(self.hive(), "rad4\\Device0")["VgaCompatible"], (4, bytes(4)))
 
     def test_a_service_with_no_values_does_not_stop_the_swap(self):
@@ -272,6 +281,19 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(get(self.d, "WINNT/system32/config/system"), hive)
         self.assertEqual(self.checkdisplay().returncode, 0)
 
+    def test_a_mode_gives_the_display_its_default_settings_and_without_one_there_are_none(self):
+        self.run_refresh()
+        self.assertFalse([k for k in dump(self.hive(), "rad4\\Device0") if k.startswith("DefaultSettings")])
+        self.run_refresh("--mode", "800x600x16@60")
+        dev = dump(self.hive(), "rad4\\Device0")
+        got = {k: struct.unpack("<I", dev[f"DefaultSettings.{k}"][1])[0] for k in ("XResolution", "YResolution", "BitsPerPel", "VRefresh")}
+        self.assertEqual(got, {"XResolution": 800, "YResolution": 600, "BitsPerPel": 16, "VRefresh": 60})
+        self.assertEqual(self.checkdisplay().returncode, 0)
+
+    def test_a_malformed_mode_is_an_error(self):
+        with self.assertRaisesRegex(SystemExit, "WxHxBITS@HZ"):
+            self.run_refresh("--mode", "800x600")
+
     def test_a_hive_attribute_set_survives(self):
         self.run_refresh()
         self.assertEqual(refresh.attrs(self.d, "WINNT/system32/config/system") & {"R"}, {"R"})
@@ -286,6 +308,19 @@ class DisplayTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys}"]):
             with self.assertRaisesRegex(SystemExit, "NAME=SYS,DLL"):
                 refresh.main()
+
+
+def cells(data, sig):
+    """How many allocated cells of the hive image start with the two-byte record signature SIG."""
+    n, off, end = 0, 0, struct.unpack_from("<I", data, 0x28)[0]
+    while off < end:
+        size, c = struct.unpack_from("<I", data, 0x1000 + off + 8)[0], 0x1020 + off
+        while c < 0x1000 + off + size:
+            cell = struct.unpack_from("<i", data, c)[0]
+            n += cell < 0 and data[c + 4:c + 6] == sig
+            c += abs(cell)
+        off += size
+    return n
 
 
 def dump(path, svc):

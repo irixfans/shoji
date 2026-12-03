@@ -72,6 +72,30 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   any other register (a callee writing a caller's local through a pointer, an output parameter), a store through sp past the frame (the
   caller's), a store by code whose frame size is not found, and every request outside the stack. `diff` prints how many stores each side
   folded, per channel, so the class is never silent. `ramown` is the older, wider rule (any store through sp, by code range).
+- **Free link** (`--link-map MAP`, origin200 and origin300; needs `--functions`; excludes `--ovf-map`). Our code sits anywhere, so
+  a pc of ours is taken back to SGI's function and offset by the address map the link writes beside the image, one line per placed
+  section: `fn_<SGI offset> <our offset> <length> [label=<offset in the section> ...]`, hex numbers, `#` comments. A section holds SGI's
+  code from `<SGI offset>` on, in order, and the sections do not overlap. A pc outside every section counts as SGI's offset of the
+  same number (data stays where SGI had it). Every rule above that names flash offsets (`ramown`, `ramloc`, `ramstk`, `ramfn`, `ramframe`) then
+  names SGI's, and `ramframe` reads the frame size from the prologue at our address in `--ours-image`. `skip` lines drop stock code and so
+  already name SGI's offsets. `ramcode LO HI reason` (SGI offsets) declares code that stores our code addresses, through any base
+  register: such a value, one of a section the link moved, is taken through the map and compared with stock's value as the SGI
+  function it lands in, so the address of a neighbouring function, or SGI's own value left unrelocated, diverges. Stores by other code that
+  hold a moved code address stay raw and diverge, so every such store needs a line. A pointer to data or to code left in place compares as
+  in any run. A `--ovf-map` run ignores `ramcode` lines and compares every code address as its function.
+  `tools/pack/freelink.py image` writes the map (a pinned function at its own offset is a line too; each overflow piece continues where the pieces before it end, and a label is the symbol our code exports for an address inside the function). `scenario.py --link-map` records the map's hash in `meta.json`; `ip27/prom/tools/precopy.py` and `copycheck.py` take `--link-map` too.
+- **Little-endian traces** (`--stock-le`, `--ours-le`). A load or store wider than a byte is compared by the bytes at its address, and a
+  Config write carries the byte-order bit the strap set. What the strap or the stored mode word decides, and the PROM does not, is declared:
+  `lewrite PA BITS reason` (an io write: CRIME control bit 8), `lewrite ram:PA BITS reason` (a RAM store: the mode word's copy, whose bit 15 is
+  clear in a little-endian flash) and `lewrite cp0:REG BITS reason` (`mtc0` and `dmtc0`: `cp0:16 0x8000` for Config). Each ORs BITS into
+  our value. A list with any `cp0:` line replaces the built-in Config rule with its own lines.
+  `lewindow LO HI MAXREC reason` (SGI's flash offsets) declares a timing window, where a poll's pass count follows the instruction count and
+  the two runs drop out of step and come back (the O2's SCSI selection time-out). With any such line `diff` resynchronises after each divergence
+  (as `--resync`) and fails unless every window is covered by one line: each request in it, on both sides, was issued from code in
+  `[LO, HI)` (ours taken through `--link-map` or `--ovf-map` first; a pc outside the flash is in no range), and neither side has more than
+  MAXREC requests in it. A window that is too long, comes from other code or never ends in a run that agrees again is reported as
+  `NOT DECLARED` with the reason. Only the requests' alignment is excused: what a window's requests carried is not compared, so a line
+  names the narrowest code and bound that holds. Without `lewindow` lines `diff` stops at the first divergence as before.
 - **Skipped stock code.** A build that does not yet rebuild a module (the graphics console, say) leaves
   that module's requests out. The divergence list names them in the stock trace: `skip LO HI reason`
   drops requests and stores issued from code in `[LO, HI)`, and `skipn LO HI reason` those with record

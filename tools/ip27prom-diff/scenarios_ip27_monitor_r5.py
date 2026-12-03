@@ -91,3 +91,28 @@ fuzz("ip27_monitor_r5.fn_36d98.init_scanner", 0x36D98, 3, lambda r: (FZ + 0x100,
      init=lambda r, a: [(FZ + 0x100, bytes(r.getrandbits(8) for _ in range(48)))], out=[(FZ + 0x100, 48)], note="three cursors, a count and a flag byte")
 fuzz("ip27_monitor_r5.fn_37f90.read_console_line", 0x37F90, 3, lambda r: (BUF, r.getrandbits(8)), {0x57558: (4, "a")}, ret_bits=64,
      note="the line reader gets the buffer and size with no timeout and no default")
+
+# 0x333a4: the register name lookup. Its callees (0x32f2c with the string and compare routines under it) run for real, so the table's records decide the path
+DESC, RECS, POOL, OUT = FZ + 0x1000, FZ + 0x1100, FZ + 0x1400, FZ + 0x200
+
+
+def table_init(names, query):
+    def init(r, a):
+        w, pos = [(DESC, be64(RECS)), (DESC + 16, be64(POOL)), (BUF, query + b"\0"), (OUT, bytes(r.getrandbits(8) for _ in range(48)))], 1
+        for k, n in enumerate(names):
+            w += [(RECS + 24 * k, struct.pack(">I", pos)), (POOL + pos, n + b"\0")]
+            pos += len(n) + 1
+        return w + [(RECS + 24 * len(names), bytes(4))]
+    return init
+
+
+NAMES333 = [b"NI_STATUS", b"NI_STATUS_REV", b"NI_PORT", b"NI_PORT_PARMS", b"NI_RESET", b"RR_ROUTE"]
+for tag, names, query, answers in (("exact", NAMES333, b"ni_port", (1,)), ("unique_prefix", NAMES333, b"rr", (1,)), ("exact_among_longer", NAMES333, b"NI_STATUS", (1,)),
+                                   ("ambiguous", NAMES333, b"ni_p", (1, 1, 1)), ("ambiguous_stopped_first", NAMES333, b"ni_", (0,)),
+                                   ("ambiguous_stopped_second", NAMES333, b"ni_", (1, 0)), ("ambiguous_all", NAMES333, b"n", (1, 1, 1, 1, 1, 1)),
+                                   ("none", NAMES333, b"zz", (1,)), ("empty_table", [], b"ni_", (1,)), ("empty_name", NAMES333, b"", (1,))):
+    for lst in (0, 1):
+        fuzz("ip27_monitor_r5.fn_333a4.lookup_register_name.%s_list%d" % (tag, lst), 0x333A4, 1, lambda r, l=lst: (OUT, DESC, BUF, l),
+             {0x32D30: ("callrng", 2, lambda r, v=answers: seq(list(v))), 0x57844: P}, ret_bits=64, real=(0x32F2C, 0x32EA4, 0x54E20, 0x3726C, 0x4791C),
+             init=table_init(names, query), out=[(OUT, 48)],
+             note="a found record is stored with its table; with none, list asks the pager before each candidate line and the heading comes once")

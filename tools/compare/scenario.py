@@ -87,6 +87,11 @@ MACHINES = {
 POLL_SECONDS = 5
 
 
+def link_map_meta(a) -> dict:
+    """meta.json's name for the address map of a free-linked image: promtrace.py diff --link-map takes the same file."""
+    return {"link_map_sha256": sha256(a.link_map)} if a.link_map else {}
+
+
 def sha256(path: pathlib.Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -267,6 +272,7 @@ def main() -> int:
     ap.add_argument("--rtc", default="vm,base=2026-01-01T00:00:00")
     ap.add_argument("--io-prom", type=pathlib.Path, help="origin2000: the base I/O card's flash image (io6prom.img), laid beside the PROM")
     ap.add_argument("--disk", type=pathlib.Path, help="indy, indigo2: the SCSI 1 disk's first bytes, such as a volume header (default empty); padded to 64 MiB")
+    ap.add_argument("--link-map", type=pathlib.Path, help="the address map of a free-linked --firmware, recorded in meta.json")
     ap.add_argument("--cpu", help="CPU offering, such as R10000")
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
@@ -402,6 +408,7 @@ def main() -> int:
         "origami_rev": git_rev(a.origami),
         "qemu_rev": git_rev(a.qemu),
         "firmware_sha256": sha256(a.firmware),
+        **link_map_meta(a),
         "run": run,
         "state_sha256": hashes,
         "trace_sha256": sha256(a.out / "trace.jsonl"),

@@ -24,6 +24,7 @@ average read-to-read interval. Values read from other registers are not
 compared, except for a poll on the origin200 profile (SPEC.md, Polls). The divergence list (--allow) names deliberate differences: stores (`ram`, `ramfw`), stock
 requests left out (`skip`, `skipn`; `skipours` for code only our build has), unnamed io that is RAM (`lowio`) and, when omitted installers move
 the firmware heap, `heap LO HI` and `heapbyte PA`, which make heap pointers in requests compare equal.
+For a little-endian trace, `lewrite` lines excuse the bits the strap or mode word set and `lewindow` lines declare the timing windows that may drop out of step (SPEC.md).
 """
 import argparse
 import bisect
@@ -107,13 +108,86 @@ def load_overflow(path):
             OVERFLOW.append((lo, hi, off))
 
 
-def code_token(v):
+class LinkMap:
+    """Where a free link put our code: sections `(lo, hi, sgi)`, sorted and disjoint, each holding SGI's code
+    from offset `sgi` in the same order, so a pc of ours is SGI's offset `sgi + pc - lo` (unlike an
+    overflow piece, which stands for its function as a whole)."""
+
+    def __init__(self, sections):
+        self.sections = sorted(sections)
+        self.starts = [s[0] for s in self.sections]
+
+    def __iter__(self):
+        return iter(self.sections)
+
+    def find(self, off):
+        i = bisect.bisect_right(self.starts, off) - 1
+        return self.sections[i] if i >= 0 and off < self.sections[i][1] else None
+
+    def named(self, off):
+        """SGI's offset for our `off`; an offset in no section is returned as it is."""
+        sec = self.find(off)
+        return off if sec is None else sec[2] + off - sec[0]
+
+    def start(self, off):
+        """The first offset of our section holding `off`, or None."""
+        sec = self.find(off)
+        return None if sec is None else sec[0]
+
+
+def parse_link_map(text):
+    """`fn_<SGI offset> OURS LENGTH [label=OFFSET ...]` lines (SPEC.md): one placed section each, hex numbers."""
+    sections, seen = [], set()
+    for n, line in enumerate(text.splitlines(), 1):
+        f = line.split("#")[0].split()
+        if not f:
+            continue
+        try:
+            if len(f) < 3 or not f[0].startswith("fn_"):
+                raise ValueError
+            sgi, lo, length = int(f[0][3:], 16), int(f[1], 16), int(f[2], 16)
+            if length <= 0 or sgi in seen or any("=" not in x for x in f[3:]):
+                raise ValueError
+        except ValueError:
+            raise SystemExit(f"link map line {n}: want `fn_<SGI offset> OURS LENGTH [label=OFFSET ...]`, got {line.strip()!r}")
+        seen.add(sgi)
+        sections.append((lo, lo + length, sgi))
+    link = LinkMap(sections)
+    for a, b in zip(link.sections, link.sections[1:]):
+        if a[1] > b[0]:
+            raise SystemExit(f"link map: the sections at {a[0]:#x} and {b[0]:#x} overlap")
+    return link
+
+
+def load_link_map(path):
+    return parse_link_map(pathlib.Path(path).read_text())
+
+
+def link_token(v, link, declared):
+    """`code_token` for a stored value of ours: a code address that the link moved compares through the map only when
+    the storing code is declared (`ramcode`) and is otherwise left raw, so it diverges. Data, and code left where
+    SGI had it, compare as in SGI's trace."""
+    for base in CODE_ALIASES:
+        sec = link.find(v - base) if 0 <= v - base < FLASH_SIZE else None
+        if sec is not None and sec[0] != sec[2] and not declared:
+            return v
+    return code_token(v, link)
+
+
+def code_token(v, link=None):
     """A stored code address (a return address, a function pointer) as the function holding it: SGI's
     build and ours put different instructions at different offsets inside one function, but the function
-    is the same. Anything that is not a PROM code address is returned unchanged."""
+    is the same. Anything that is not a PROM code address is returned unchanged. With `link` (our build's
+    map), the address is ours and is taken back to SGI's offset first."""
     if not FUNCTIONS:
         return v
     for base in CODE_ALIASES:
+        if link is not None:
+            if 0 <= v - base < FLASH_SIZE:
+                sgi = link.named(v - base)
+                i = bisect.bisect_right(FUNCTIONS, sgi) - 1
+                return FN_TOKEN | FUNCTIONS[i] if sgi < CODE_END and i >= 0 else v
+            continue
         for lo, hi, off in OVERFLOW:
             if base + lo <= v < base + hi:
                 return FN_TOKEN | off
@@ -204,8 +278,10 @@ def by_address(rec):
     byte reversal of what a big-endian CPU moves for the same bytes at the same address. Register moves
     (cp0) are not memory and stay as they are, except that Config's byte-order bit (15) is set: the strap
     that makes the CPU little-endian is not something the PROM writes, so a write of Config carries the
-    bit it read, and the comparison takes the big-endian CPU's value."""
-    if rec.get("k") == "cp0" and rec.get("reg") == 16 and rec.get("op") in ("mtc0", "dmtc0") and "v" in rec:
+    bit it read, and the comparison takes the big-endian CPU's value. A list that declares any
+    `lewrite cp0:REG` line states that rule itself (apply_lewrite) and this one is off."""
+    if (rec.get("k") == "cp0" and rec.get("reg") == 16 and rec.get("op") in ("mtc0", "dmtc0") and "v" in rec
+            and not any(kind == "cp0" for kind, _, _ in LE_WRITES)):
         rec["v"] = num(rec["v"]) | 0x8000
     if rec.get("k") in ("io", "ram") and rec.get("w", 1) > 1:
         w = rec["w"]
@@ -216,7 +292,7 @@ def by_address(rec):
     return rec
 
 
-LE_WRITES = []      # (physical address, bits) from `lewrite` lines of the divergence list
+LE_WRITES = []      # (kind, key, bits) from `lewrite` lines of the divergence list: io and ram by physical address, cp0 by register
 STOP_BLOCK = []     # [physical address]: a trace ends before the first run of the block there (--stop-block)
 
 
@@ -243,11 +319,7 @@ def raw(path, little=False):
                     yield dict(part, n=rec["n"], ic=rec["ic"])
                 continue
             if little:
-                rec = by_address(rec)
-                if LE_WRITES and rec["k"] == "io" and rec["d"] == "w":
-                    for pa, bits in LE_WRITES:
-                        if num(rec["pa"]) == pa:
-                            rec["v"] = num(rec["v"]) | bits
+                rec = apply_lewrite(by_address(rec))
             yield rec
 
 
@@ -616,12 +688,14 @@ def fold_repeats(items, longest=8):
 FIRMWARE = (0x81000000, 0x82000000)
 
 
-def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=(), own=None, overflow=(), skip_abs=()):
+def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, skip_pcs=(), own=None, overflow=(), skip_abs=(), code=()):
     """RAM stores from reset up to the first block outside `window`, with
     `until_firmware` up to the first block of the firmware, or with `whole_run`
     to the end. `own` (an OwnFrame) applies the stack rules; `overflow` maps code in the flash tail to the
-    function it stands for, for `skip_pcs`."""
+    function it stands for, for `skip_pcs`. When it is our LinkMap, a stored code address of ours is taken
+    through the map only for stores by code in the `code` ranges (`ramcode` lines) and is raw elsewhere."""
     lo, hi = window
+    linked = isinstance(overflow, LinkMap)
     rt, last_rt = PROFILE["rt"], None
     for rec in records:
         hit = None
@@ -646,7 +720,12 @@ def ram_stores(records, window=LOADER, until_firmware=False, whole_run=False, sk
             v = num(rec["v"])
             # A store of the value the real-time counter just returned holds a time, which moves with
             # the instruction count of the build under test: compare it as "the counter's value".
-            yield rec["w"], NO_ADDRESS if hit == NO_ADDRESS else num(rec["pa"]), RT_VALUE if v and v == last_rt else code_token(v)
+            if linked:
+                at = flash_offset(num(rec["pc"]))
+                v = link_token(v, overflow, at is not None and any(a <= overflow.named(at) < b for a, b in code))
+            else:
+                v = code_token(v)
+            yield rec["w"], NO_ADDRESS if hit == NO_ADDRESS else num(rec["pa"]), RT_VALUE if v and num(rec["v"]) == last_rt else v
 
 
 def console(records, skip=()):
@@ -714,6 +793,17 @@ def load_ramfn(path):
     return out
 
 
+def load_ramcode(path):
+    """`ramcode LO HI REASON...` lines: SGI offsets of code whose stored code addresses (through any base register)
+    compare as the SGI function they stand for, by the `--link-map`. Without a map every such value already does."""
+    out = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        f = line.split("#")[0].split(None, 3)
+        if f and f[0] == "ramcode":
+            out.append((int(f[1], 0), int(f[2], 0)))
+    return out
+
+
 def load_ramabs(path):
     """`ramabs LO HI REASON...` lines: `ramfn` for code the PROM copied to RAM, by absolute address."""
     out = []
@@ -746,7 +836,9 @@ def flash_offset(pc):
 
 
 def named_offset(off, overflow=()):
-    """`off`, or the function an address in the overflow tail stands for."""
+    """`off`, or the function an address in the overflow tail stands for; with our LinkMap, SGI's offset."""
+    if isinstance(overflow, LinkMap):
+        return overflow.named(off)
     return next((fn for lo, hi, fn in overflow if lo <= off < hi), off)
 
 
@@ -830,9 +922,13 @@ class FrameFold:
         self.count, self.sizes = 0, {}
 
     def start(self, off):
-        for lo, hi, _ in self.overflow:
-            if lo <= off < hi:
-                return lo
+        if isinstance(self.overflow, LinkMap):
+            if self.overflow.start(off) is not None:
+                return self.overflow.start(off)
+        else:
+            for lo, hi, _ in self.overflow:
+                if lo <= off < hi:
+                    return lo
         i = bisect.bisect_right(FUNCTIONS, off) - 1
         return FUNCTIONS[i] if i >= 0 else None
 
@@ -954,15 +1050,81 @@ def _topup_record(win, seen):
 
 
 def load_lewrite(path):
-    """`lewrite PA BITS REASON...` lines: a write to physical address PA by the little-endian CPU carries
-    BITS the big-endian one wrote. For a read-only status bit (CRIME control bit 8, the CPU's byte order)
-    that the PROM writes back as it read it: the strap, not the PROM, decides it."""
+    """`lewrite WHERE BITS REASON...` lines: a write by the little-endian CPU carries BITS the big-endian one
+    wrote, for a bit the strap or the stored mode word decides rather than the PROM. WHERE is a physical address
+    (an io write: CRIME control bit 8, which the PROM writes back as it read it), `ram:PA` (a RAM store: the mode
+    word's copy, bit 15 clear in the little-endian flash) or `cp0:REG` (an mtc0 or dmtc0: Config's byte-order
+    bit 15)."""
     out = []
-    for line in pathlib.Path(path).read_text().splitlines():
+    for n, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
         f = line.split("#")[0].split(None, 3)
-        if f and f[0] == "lewrite":
-            out.append((int(f[1], 0), int(f[2], 0)))
+        if not f or f[0] != "lewrite":
+            continue
+        try:
+            kind, _, key = f[1].rpartition(":")
+            if kind not in ("", "ram", "cp0") or len(f) < 3:
+                raise ValueError
+            out.append((kind or "io", int(key, 0), int(f[2], 0)))
+        except (ValueError, IndexError):
+            raise SystemExit(f"{path}:{n}: want `lewrite PA|ram:PA|cp0:REG BITS REASON`, got {line.strip()!r}")
     return out
+
+
+def apply_lewrite(rec):
+    """`rec` with the bits of every matching `lewrite` line set."""
+    for kind, key, bits in LE_WRITES:
+        if kind == "cp0":
+            hit = rec["k"] == "cp0" and rec.get("reg") == key and rec.get("op") in ("mtc0", "dmtc0") and "v" in rec
+        else:
+            hit = (rec["k"] == ("io" if kind == "io" else "ram") and rec.get("d", "w") == "w" and "pa" in rec
+                   and num(rec["pa"]) == key and "v" in rec)
+        if hit:
+            rec["v"] = num(rec["v"]) | bits
+    return rec
+
+
+def load_lewindows(path):
+    """`lewindow LO HI MAXREC REASON...` lines: [(LO, HI, MAXREC, reason)]. A divergence window of the requests
+    is allowed when every request in it was issued by code in SGI's flash offsets [LO, HI) and neither
+    side has more than MAXREC requests in it (window_check)."""
+    out = []
+    for n, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        f = line.split("#")[0].split(None, 4)
+        if not f or f[0] != "lewindow":
+            continue
+        try:
+            lo, hi, bound = int(f[1], 0), int(f[2], 0), int(f[3], 0)
+            if lo >= hi or bound < 1 or len(f) < 5:
+                raise ValueError
+        except (ValueError, IndexError):
+            raise SystemExit(f"{path}:{n}: want `lewindow LO HI MAXREC REASON` with LO < HI and MAXREC >= 1, got {line.strip()!r}")
+        out.append((lo, hi, bound, f[4]))
+    return out
+
+
+def window_check(a, b, window, lines, link=()):
+    """Whether one divergence window `(i, j, da, db)` of the request lists is declared: (line, None) with the
+    line that covers it, or (None, why). Stock's pcs are flash offsets as they are; ours go back through `link`
+    (a LinkMap or the overflow list), so the lines name SGI's offsets."""
+    i, j, da, db = window
+    if i + da >= len(a) and j + db >= len(b):
+        return None, "the runs never agree again"
+    def sgi(r, through):
+        off = flash_offset(r.pc)
+        return None if off is None else named_offset(off, through)
+    offs = [sgi(r, ()) for r in a[i:i + da]] + [sgi(r, link) for r in b[j:j + db]]
+    cover = [ln for ln in lines if all(o is not None and ln[0] <= o < ln[1] for o in offs)]
+    if not cover:
+        bad = [o for o in offs if o is None or not any(ln[0] <= o < ln[1] for ln in lines)]
+        if not bad:
+            return None, "its code spans more than one lewindow line, and no one line covers it"
+        what = "a request not issued from the flash" if bad[0] is None else f"a request issued from offset {bad[0]:#x}"
+        return None, f"{what} lies outside every lewindow line"
+    length = max(da, db)
+    for ln in cover:
+        if length <= ln[2]:
+            return ln, None
+    return None, f"{length} requests, longer than its bound of {max(ln[2] for ln in cover)} (lewindow {cover[0][0]:#x} {cover[0][1]:#x})"
 
 
 def load_cp0val(path):
@@ -1175,27 +1337,44 @@ def cmd_diff(args):
     cacheruns = load_cacheruns(args.allow) if args.allow else []
     cachecode = load_cachecode(args.allow) if args.allow else []
     topups = load_topups(args.allow) if args.allow else []
+    lewindows = load_lewindows(args.allow) if args.allow else []
     tops = ([], [])
     heap = load_heap(args.allow) if args.allow else ([], set())
     POLL_GROUPS[:] = load_pollgroups(args.allow) if args.allow else []
     ovf = OVERFLOW if getattr(args, "ovf_map", None) else ()
+    if getattr(args, "link_map", None):
+        if ovf:
+            raise SystemExit("--link-map and --ovf-map describe the same thing: give one")
+        if not FUNCTIONS:
+            raise SystemExit("--link-map needs --functions: a stored code address compares as SGI's function")
+        ovf = load_link_map(args.link_map)
     framed = (frame_folds(args.allow, getattr(args, "stock_image", None)), frame_folds(args.allow, getattr(args, "ours_image", None), ovf))
     a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.stock, getattr(args, "stock_le", False)), topups, tops[0]), framed[0]), rules), cachecode), cp0val), cacheruns)), skips)))))
     ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
     b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.ours, getattr(args, "ours_le", False)), topups, tops[1]), framed[1]), rules), cachecode), cp0val), cacheruns)), ours_skips)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
-    if getattr(args, "resync", False):
+    windowed = getattr(args, "resync", False) or bool(lewindows)
+    if windowed:
         a, b = list(a), list(b)
         windows = diverge_windows(a, b)
-        print(f"requests: {len(a)} stock, {len(b)} ours, {len(windows)} divergence windows"
-              f" ({sum(w[2] for w in windows)} stock and {sum(w[3] for w in windows)} ours requests inside them)")
-        for n, (i, j, da, db) in enumerate(windows[:getattr(args, "show", 20)], 1):
+        verdicts = [window_check(a, b, w, lewindows, ovf) for w in windows] if lewindows else []
+        undeclared = sum(why is not None for _, why in verdicts)
+        print(f"requests: {len(a)} stock, {len(b)} ours, {len(windows)} " + (
+            f"windows, {len(windows) - undeclared} declared (lewindow), {undeclared} not" if lewindows else "divergence windows")
+              + f" ({sum(w[2] for w in windows)} stock and {sum(w[3] for w in windows)} ours requests inside them)")
+        for n, (i, j, da, db) in enumerate(windows, 1):
+            if n > getattr(args, "show", 20) and not (verdicts and verdicts[n - 1][1]):
+                continue
             regs = sorted({x.text.split()[3] for x in a[i:i + da] + b[j:j + db] if x.text.startswith("io")})
-            print(f"  window {n}: stock request {i + 1} (pc {a[i].pc:#x}), -{da} stock +{db} ours; registers {' '.join(regs[:8])}")
-        if windows:
+            how = ""
+            if verdicts:
+                line, why = verdicts[n - 1]
+                how = f"; declared by lewindow {line[0]:#x} {line[1]:#x} {line[2]} ({line[3]})" if line else f"; NOT DECLARED: {why}"
+            print(f"  window {n}: stock request {i + 1} (pc {a[i].pc:#x}), -{da} stock +{db} ours; registers {' '.join(regs[:8])}{how}")
+        if undeclared or windows and not lewindows:
             status = 1
-    if not getattr(args, "resync", False):
+    if not windowed:
         seen = collections.deque(maxlen=4)
         n, bad = 0, 0
         diag = 0
@@ -1231,6 +1410,7 @@ def cmd_diff(args):
         allow = load_allow(args.allow, args.whole_run) if args.allow else []
         skip_pcs = load_ramfn(args.allow) if args.allow else []
         skip_abs = load_ramabs(args.allow) if args.allow else []
+        ramcode = load_ramcode(args.allow) if args.allow else []
         own = (own_frame(args.allow, getattr(args, "stock_image", None)),
                own_frame(args.allow, getattr(args, "ours_image", None), ovf))
         ramfold = (frame_folds(args.allow, getattr(args, "stock_image", None)), frame_folds(args.allow, getattr(args, "ours_image", None), ovf))
@@ -1238,7 +1418,7 @@ def cmd_diff(args):
             le = getattr(args, "stock_le", False) if path == args.stock else getattr(args, "ours_le", False)
             every = list(ram_stores(drop_skipped(fold_frames(raw(path, le), fold), skips) if path == args.stock else fold_frames(raw(path, le), fold),
                                     until_firmware=args.to_firmware, whole_run=args.whole_run, skip_pcs=skip_pcs,
-                                    own=own, overflow=overflow, skip_abs=skip_abs))
+                                    own=own, overflow=overflow, skip_abs=skip_abs, code=ramcode))
             kept = list(fold_stores(drop_allowed(every, allow)))
             return len(every), fold_repeats(kept, PROFILE["fold"]) if PROFILE["ram"] else kept
         na, ka = kept(args.stock, own[0], (), ramfold[0])
@@ -1410,6 +1590,8 @@ def main():
                    "compares as the function it lies in")
     p.add_argument("--ovf-map", help="origin200: the overlay's .ovf list, so a stored address in the flash tail "
                    "compares as the function it stands for")
+    p.add_argument("--link-map", help="a free link's address map (SPEC.md): our code is placed anywhere, and the stack rules, "
+                   "`ramfn` and `ramcode` lines keep SGI's offsets; the frame sizes are read in --ours-image")
     p.add_argument("--code-window", metavar="BASE[,BASE...]:SIZE", help="origin200: the code is a program loaded to RAM (the base I/O PROM) "
                    "that runs at each BASE, SIZE bytes, in place of the PROM's flash aliases, and --functions lists offsets from BASE")
     p.add_argument("--stop-block", metavar="PA", help="end every trace read before the first run of the block at this physical address "

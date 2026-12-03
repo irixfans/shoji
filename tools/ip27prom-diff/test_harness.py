@@ -40,7 +40,7 @@ def lui(rt, v):
 
 JR_RA = r_(31, 0, 0, 8)
 NOP = 0
-SW, LW, SD, LD, SB, LL, SC = [(lambda op: lambda b, rt, o: i_(op, b, rt, o))(op) for op in (0x2B, 0x23, 0x3F, 0x37, 0x28, 0x30, 0x38)]
+SW, LW, SD, LD, SB, LL, SC, LB = [(lambda op: lambda b, rt, o: i_(op, b, rt, o))(op) for op in (0x2B, 0x23, 0x3F, 0x37, 0x28, 0x30, 0x38, 0x20)]
 DSLL32 = lambda rd, rt, sh: r_(0, rt, rd, 0x3C, sh)
 OR = lambda rd, rs, rt: r_(rs, rt, rd, 0x25)
 ADDU = lambda rd, rs, rt: r_(rs, rt, rd, 0x21)
@@ -234,6 +234,220 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((out.status, out.detail), ("diverge", ["instructions retired: 4 stock, 3 rebuilt"]))
 
 
+def image_le(*funcs):
+    """The little-endian CPU's flash: the same instruction words, each stored byte-reversed."""
+    return H.swap_words(image(*funcs))
+
+
+# a 32-bit byte reversal in MIPS IV, as a little-endian rebuild's accessor does it (v0 = swap(a0), clobbers t0-t3)
+BSWAP32 = [r_(0, 4, 8, 2, 24), r_(0, 4, 9, 2, 8), i_(0x0C, 9, 9, 0xFF00), r_(0, 4, 10, 0, 8), lui(11, 0xFF),
+           r_(10, 11, 10, 0x24), r_(0, 4, 11, 0, 24), OR(2, 8, 9), OR(2, 2, 10), OR(2, 2, 11)]
+
+
+def elf_le(sections, little=True):
+    """A minimal ELF64 with the (name, address, bytes) sections, for the overlay tests; no SGI bytes."""
+    e = "<" if little else ">"
+    strtab, offs = b"\0", {}
+    for name, _, _ in sections:
+        offs[name] = len(strtab)
+        strtab += name.encode() + b"\0"
+    offs[".shstrtab"] = len(strtab)
+    strtab += b".shstrtab\0"
+    body, hdrs = b"", [bytes(64)]
+    base = 64
+    for name, addr, blob in sections:
+        hdrs.append(struct.pack(e + "IIQQQQIIQQ", offs[name], 1, 6, addr, base + len(body), len(blob), 0, 0, 4, 0))
+        body += blob
+    hdrs.append(struct.pack(e + "IIQQQQIIQQ", offs[".shstrtab"], 3, 0, 0, base + len(body), len(strtab), 0, 0, 1, 0))
+    body += strtab
+    shoff = base + len(body)
+    head = b"\x7fELF" + bytes([2, 1 if little else 2, 1]) + bytes(9) + struct.pack(e + "HHIQQQIHHHHHH", 2, 8, 1, 0, 0, shoff, 0, 64, 0, 0, 64, len(hdrs), len(hdrs) - 1)
+    return head + body + b"".join(hdrs)
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class FreeLinkEngine(unittest.TestCase):
+    """A free link keeps SGI's function numbers and moves the code: SGI's 0x0 runs at 0x300 and its callee 0x100 is at 0x400."""
+    fns = {0x100: "callee", 0x0: "fn_0"}
+    sizes = {0x0: 0x40, 0x100: 0x40}
+    place = None
+
+    def setUp(self):
+        self.place = H.Placement({0x0: 0x300, 0x100: 0x400}, [(0x300, 0x340), (0x400, 0x408)], self.sizes, {0x0: 0x20, 0x100: 8})
+
+    def test_addresses_go_through_the_placement(self):
+        p, base = self.place, H.FLASH_ALIASES[2]
+        self.assertEqual((p.ours(0x104), p.ours(0x200), p.ours(0x300)), (0x404, 0x200, 0x300))      # an address no function holds stays
+        self.assertEqual((p.sgi_value(base + 0x304), p.sgi_value(base + 0x330), p.sgi_value(base + 0x340)), (base + 4, base + 0x330, base + 0x340))
+        self.assertEqual((p.sgi_value(7), p.sgi_value("x"), p.sgi_value(base + 0x2FC)), (7, "x", base + 0x2FC))
+        self.assertTrue(p.covered(0x300, 0x308) and p.covered(0x3FC, 0x404) and not p.covered(0x340, 0x400))
+
+    def test_a_moved_code_address_compares_as_sgis_and_a_value_that_agrees_is_left_alone(self):
+        base = H.FLASH_ALIASES[2]
+        t = lambda *ev, ret=0: H.Trace(list(ev), ret, {}, [], 0, None)
+        stock = t(("CALL", "f", base + 0x4), ("MF", 30, base + 0x304), ret=base + 0x104)
+        ours = t(("CALL", "f", base + 0x304), ("MF", 30, base + 0x304), ret=base + 0x404)
+        got = self.place.align(stock, ours)
+        self.assertEqual(got.events, [("CALL", "f", base + 0x4), ("MF", 30, base + 0x304)])      # the second agrees: its constant stays
+        self.assertEqual(got.ret, base + 0x104)
+        self.assertEqual(self.place.align(stock, t(("CALL", "f", base + 0x314), ("MF", 30, base + 0x304))).events[0], ("CALL", "f", base + 0x314))   # SGI's was 0x4, not 0x14
+
+    def test_the_code_under_test_runs_where_the_link_put_it_and_its_callee_is_stubbed_there(self):
+        body = [DADDIU(29, 29, -16), SD(29, 31, 8), JAL(0x400), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        img = image((0x300, body))
+        t = H.run_one(img, H.Scenario("t", 0, args=(1, 2)), self.fns, place=self.place)
+        self.assertEqual((t.error, [e[:2] for e in t.events]), (None, [("CALL", "callee")]))
+
+    def test_a_pointer_to_the_callee_at_sgis_address_is_stubbed_too(self):
+        body = [lui(8, 0xBFC0), i_(0x0D, 8, 8, 0x100), DADDIU(29, 29, -16), SD(29, 31, 8), r_(8, 0, 31, 9), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        t = H.run_one(image((0x300, body)), H.Scenario("t", 0), self.fns, place=self.place)
+        self.assertEqual((t.error, [e[:2] for e in t.events]), (None, [("CALL", "callee")]))
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class LittleEndianEngine(unittest.TestCase):
+    """A little-endian CPU on the same bytes as a big-endian one: memory by byte address, registers by value."""
+    fns = {0x100: "callee", 0x0: "fn_0"}
+    BASE = 0xFFFFFFFF80100000
+    RAM = dict(ram=[(BASE, BASE + 0x1000)])
+
+    def run_le(self, words, **kw):
+        code = image_le((0x0, words), (0x100, [JR_RA, NOP]))
+        return H.run_one(code, H.Scenario("t", 0, **kw), self.fns, True, image((0x0, words)))
+
+    def run_be(self, words, **kw):
+        return H.run_one(image((0x0, words), (0x100, [JR_RA, NOP])), H.Scenario("t", 0, **kw), self.fns)
+
+    def test_arguments_results_and_calls_are_values_and_order_neutral_code_runs(self):
+        w = [DADDIU(29, 29, -16), SD(29, 31, 0), JAL(0x100), NOP, ADDU(2, 2, 2), LD(29, 31, 0), JR_RA, DADDIU(29, 29, 16)]
+        stub = {0x100: H.Stub(ret=[5, 9], args=2, name="callee")}
+        a, b = self.run_be(w, args=(7, 8), stubs=stub), self.run_le(w, args=(7, 8), stubs=stub)
+        self.assertEqual((b.events, b.ret, b.error), ([("CALL", "callee", 7, 8)], 10, None))
+        self.assertEqual(H.compare(a, b), [])
+
+    def test_a_branch_likely_and_cp0_run_in_little_endian(self):
+        w = hw_base(8) + [MFC0(9, 15), BNEL(4, 0, 1), SB(8, 9, 0), JR_RA, NOP]
+        kw = dict(cp0={(15, 0): 0x0F0003A5})
+        a, b = self.run_be(w, args=(1,), **kw), self.run_le(w, args=(1,), **kw)
+        self.assertEqual(b.events, [("MF", 15, 0, 0x0F0003A5), ("DW", HW, 1, 0xA5)])
+        self.assertEqual(H.compare(a, b), [])
+        self.assertEqual(self.run_le(w, args=(0,), **kw).events, [("MF", 15, 0, 0x0F0003A5)])
+
+    def test_a_load_reads_the_bytes_at_the_address_in_the_cpus_own_order(self):
+        t = self.run_le(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: 0x12345678})
+        self.assertEqual((t.events, t.ret), ([("DR", HW, 4, 0x12345678)], 0x78563412))
+        t = self.run_le(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: 0x12345678}, ret_bits=32)
+        self.assertEqual(t.ret, 0x78563412)
+
+    def test_a_store_is_logged_as_the_bytes_in_address_order(self):
+        t = self.run_le([lui(8, 0x8010), li(9, 0x1234), SW(8, 9, 0x40), JR_RA, NOP], **self.RAM, out=[(self.BASE + 0x40, 4)])
+        self.assertEqual((t.events, t.out), ([("W", self.BASE + 0x40, 4, 0x34120000)], [bytes([0x34, 0x12, 0, 0])]))
+
+    def test_bytes_need_no_reversal(self):
+        a = self.run_be(hw_base(8) + [LB(8, 2, 0), JR_RA, NOP], dev={HW: 0x7F})
+        b = self.run_le(hw_base(8) + [LB(8, 2, 0), JR_RA, NOP], dev={HW: 0x7F})
+        self.assertEqual((b.ret, H.compare(a, b)), (0x7F, []))
+
+    def get32(self, reverse):
+        return hw_base(8) + [LW(8, 4, 0)] + (BSWAP32 if reverse else [ADDU(2, 4, 0)]) + [JR_RA, NOP]
+
+    def test_a_reversing_load_matches_the_big_endian_one_and_an_unreversed_load_diverges(self):
+        for v in (0x12345678, 0x80000001, 0):
+            a = self.run_be(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: v})
+            self.assertEqual(H.compare(a, self.run_le(self.get32(True), dev={HW: v})), [])
+        a = self.run_be(hw_base(8) + [LW(8, 2, 0), JR_RA, NOP], dev={HW: 0x12345678})
+        d = H.compare(a, self.run_le(self.get32(False), dev={HW: 0x12345678}))
+        self.assertEqual(len(d), 1)
+        self.assertIn("return: stock 0x12345678, rebuilt 0x78563412", d[0])
+
+    def put32(self, reverse):
+        return [lui(12, 0x8010)] + (BSWAP32 if reverse else [ADDU(2, 4, 0)]) + [SW(12, 2, 0x40), JR_RA, NOP]
+
+    def test_a_reversing_store_matches_the_big_endian_one_and_an_unreversed_store_diverges(self):
+        kw = dict(args=(0x12345678,), ret_bits=0, out=[(self.BASE + 0x40, 4)], **self.RAM)
+        a = self.run_be([lui(12, 0x8010), SW(12, 4, 0x40), JR_RA, NOP], **kw)
+        self.assertEqual(H.compare(a, self.run_le(self.put32(True), **kw)), [])
+        d = H.compare(a, self.run_le(self.put32(False), **kw))
+        self.assertEqual(len(d), 2)
+        self.assertIn("event 0", d[0])
+        self.assertIn("output 0 differs at byte 0: stock 12, rebuilt 78", d[1])
+
+    def test_flash_data_reads_see_the_payload_bytes_not_the_reversed_instruction_words(self):
+        w = [lui(8, 0xBFC0), LW(8, 2, 0x20), JR_RA, NOP]
+        img = bytearray(image((0x0, w)))
+        img[0x20:0x24] = bytes([1, 2, 3, 4])
+        t = H.run_one(H.swap_words(img), H.Scenario("t", 0), {0: "fn_0"}, True, bytes(img))
+        self.assertEqual((t.events, t.ret, t.error), ([], 0x04030201, None))
+
+    def test_byte_stores_land_at_their_addresses(self):
+        t = self.run_le([lui(8, 0x8010), SB(8, 4, 3), SB(8, 5, 4), JR_RA, NOP], args=(0xAA, 0xBB), **self.RAM, out=[(self.BASE, 8)])
+        self.assertEqual(t.out, [bytes([0, 0, 0, 0xAA, 0xBB, 0, 0, 0])])
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class LittleEndianSession(unittest.TestCase):
+    """The ELF overlay of a little-endian rebuild, on a synthetic payload and ELF (no SGI bytes)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="le-harness-")
+        self.addCleanup(self.dir.cleanup)
+
+    def session(self, payload, sections, functions="00000000 20 fn_0\n00000100 20 other\n00000200 20 data_tab\n"):
+        def path(name, content):
+            p = os.path.join(self.dir.name, name)
+            with open(p, "wb") as f:
+                f.write(content if isinstance(content, bytes) else content.encode())
+            return p
+        return H.Session(path("p.bin", payload), path("e.elf", elf_le(sections)), path("f.txt", functions), os.path.join(self.dir.name, "h.bin"))
+
+    GET32_BE = [lui(8, 0x8010), LW(8, 2, 0x40), JR_RA, NOP]
+
+    def le_get32(self, reverse):
+        w = [lui(8, 0x8010), LW(8, 4, 0x40)] + (BSWAP32 if reverse else [ADDU(2, 4, 0)]) + [JR_RA, NOP]
+        return struct.pack("<%dI" % len(w), *w)
+
+    def scn(self):
+        base = 0xFFFFFFFF80100000
+        return H.Scenario("t", 0, ram=[(base, base + 0x1000)], init=[(base + 0x40, bytes([0x12, 0x34, 0x56, 0x78]))], ret_bits=32)
+
+    def test_a_reversing_function_larger_than_sgis_passes_and_an_unreversed_one_diverges(self):
+        payload = image((0, self.GET32_BE), (0x100, [JR_RA, NOP]))
+        good = self.session(payload, [(".text.fn_00000", H.KSEG1, self.le_get32(True))])
+        self.assertTrue(good.little)
+        self.assertEqual(good.ovf, {0: (0x1000, 0x1038)})      # 56 bytes against SGI's 32: it sits after the payload
+        self.assertEqual(good.check(self.scn()).status, "pass")
+        bad = self.session(payload, [(".text.fn_00000", H.KSEG1, self.le_get32(False))])
+        o = bad.check(self.scn())
+        self.assertEqual(o.status, "diverge")
+        self.assertIn("return: stock 0x12345678, rebuilt 0x78563412", o.detail[0])
+
+    def test_a_function_that_is_sgis_own_bytes_in_the_little_endian_elf_is_skipped(self):
+        s = self.session(image((0, self.GET32_BE)), [(".text.fn_00100", H.KSEG1 + 0x100, struct.pack("<II", JR_RA, NOP))])
+        self.assertEqual(s.check(self.scn()).status, "skip")
+
+    def test_hand_assembled_order_neutral_code_is_identical(self):
+        words = [ADDU(2, 4, 5), JR_RA, NOP]
+        s = self.session(image((0, words)), [(".text.fn_00000", H.KSEG1, struct.pack("<3I", *words))])
+        o = s.check(H.Scenario("t", 0, args=(3, 4)))
+        self.assertEqual((o.status, o.detail), ("identical", []))
+
+    def test_rodata_lands_in_the_data_view_and_a_big_endian_elf_is_not_accepted_as_little(self):
+        sec = [(".text.fn_00000", H.KSEG1, struct.pack("<3I", ADDU(2, 4, 5), JR_RA, NOP)), (".rodata.at_00800", H.KSEG1 + 0x800, b"\xaa\xbb")]
+        payload = image((0, [ADDU(2, 4, 5), JR_RA, NOP]))
+        s = self.session(payload, sec)
+        self.assertEqual(s.ours_data[0x800:0x802], b"\xaa\xbb")
+        self.assertEqual(s.stock[0x800:0x802], b"\0\0")
+        secs, little = H.elf_sections(elf_le(sec, little=False))
+        self.assertFalse(little)
+        self.assertEqual([n for n, _, _ in secs], [n for n, _, _ in sec])
+        with self.assertRaises(H.HarnessError):
+            H.hybrid_le(payload, elf_le(sec, little=False), {0: 0x20})
+
+    def test_a_section_the_little_endian_overlay_does_not_place_is_refused(self):
+        with self.assertRaises(H.HarnessError):
+            self.session(image((0, [JR_RA, NOP])), [(".data.x", H.KSEG1 + 0x10, b"\0\0\0\0")])
+
+
 @unittest.skipIf(H is None, "needs unicorn")
 class Io6Profile(unittest.TestCase):
     """The base I/O PROM's image is a program in RAM at 0xc000000011c00000: loads read it, stores change it and are RAM stores."""
@@ -299,6 +513,34 @@ class PayloadTests(unittest.TestCase):
         report = self.session.mutation_report(self.scn.MUTATION_SCENARIOS, only=want)
         self.assertEqual(set(report), want)
         self.assertEqual([hex(f) for f, (tried, caught) in report.items() if not caught], [])
+
+
+class LittleEndianPayloadTests(unittest.TestCase):
+    """The scenarios of the functions a little-endian build has made byte-order clean, against SGI's payload."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.payload = os.environ.get("IP27PROM_PAYLOAD")
+        cls.elf = os.environ.get("IP27PROM_LE_ELF")
+        cls.only = {int(x, 16) for x in os.environ.get("IP27PROM_LE_FUNCTIONS", "").split(",") if x}
+        if H is None or not (cls.payload and cls.elf and cls.only and os.path.exists(cls.payload) and os.path.exists(cls.elf)):
+            raise unittest.SkipTest("needs IP27PROM_PAYLOAD, IP27PROM_LE_ELF (a little-endian ip27prom.elf) and IP27PROM_LE_FUNCTIONS (hex offsets, comma separated)")
+        import scenarios
+        cls.scn = scenarios
+        cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"))
+
+    def test_the_named_functions_pass_in_little_endian_mode(self):
+        self.assertTrue(self.session.little)
+        mine = [s for s in self.scn.ALL if s.function in self.only]
+        self.assertTrue(mine)
+        bad = []
+        for s in mine:
+            o = self.session.check(s)
+            if o.status not in ("pass", "identical"):
+                bad.append("%s: %s %s" % (s.name, o.status, "; ".join(o.detail)))
+        self.assertEqual(bad, [])
 
 
 if __name__ == "__main__":

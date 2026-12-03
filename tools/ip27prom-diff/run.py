@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Run the PROM differential scenarios: SGI's function against the rebuild's on the same inputs.
 
-    run.py [--machine ip27|ip30|ip35|ip24|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate] [--cover] [--report]
+    run.py [--machine ip27|ip30|ip35|ip24|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate] [--cover] [--report] [--free]
+
+An ELF of either byte order is accepted: a little-endian one runs on a little-endian CPU against SGI's big-endian code and is
+compared by byte address (harness.py).
 
 PAYLOAD is promkit's segments/ip27prom.bin (or ip35prom.bin, the Octane's image.bin, the Indy's 512 KiB image or, for io6, the base I/O
 monitor's ELF that tools/pack/baseio.py extracts) and ELF the rebuild
@@ -31,22 +34,26 @@ def main(argv):
     ap.add_argument("--machine", default="ip27", choices=sorted(FUNCTIONS))
     ap.add_argument("payload")
     ap.add_argument("elf")
-    ap.add_argument("--only", default="")
+    ap.add_argument("--only", default="", help="run the scenarios whose name contains TEXT, or starts with TEXT after a leading ^")
     ap.add_argument("-v", "--verbose", action="store_true", help="print each scenario's note and event counts")
     ap.add_argument("--events", action="store_true", help="print the stock run's event log for each scenario")
     ap.add_argument("--mutate", action="store_true", help="also change each immediate of each rebuilt function in turn and count the catches")
     ap.add_argument("--report", action="store_true", help="also print, per rebuilt function, how many of its changed immediates some scenario noticed")
+    ap.add_argument("--free", action="store_true", help="ELF is a free link (build.sh --layout free): run the scenarios on freelink.py's image of it, with our code where the link put it")
     ap.add_argument("--cover", action="store_true", help="also list the instructions of each function that no scenario's stock run reaches")
     a = ap.parse_args(argv)
+    wanted = (lambda n: n.startswith(a.only[1:])) if a.only.startswith("^") else (lambda n: a.only in n)
     H.use_profile(a.machine)
     # The scenario modules register themselves on import, so the machine's own are imported after the profile is set.
     scenarios = __import__({"ip27": "scenarios", "ip30": "scenarios_ip30", "ip35": "scenarios_ip35", "ip24": "scenarios_ip24", "io6": "scenarios_io6"}[a.machine])
     with tempfile.TemporaryDirectory(prefix="ip27prom-diff-") as d:
-        s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"))
+        s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"), a.free)
+        if s.little:
+            print("little-endian ELF: the rebuild runs on a little-endian CPU, compared with SGI's big-endian run by byte address")
         bad = 0
         folded = [0, 0]
         for scn in scenarios.ALL:
-            if a.only not in scn.name:
+            if not wanted(scn.name):
                 continue
             o = s.check(scn)
             print("%-9s %s" % (o.status.upper() if o.status in ("diverge", "stale", "unreached") else o.status, scn.name))
@@ -69,10 +76,10 @@ def main(argv):
                 print("          mutations caught: %d of %d" % (sum(m.status in ("diverge", "documented") for m in ms), len(ms)))
         print("stack-frame class: %d stock and %d rebuilt stores folded, not compared" % tuple(folded))
         if a.report:
-            for f, (tried, caught) in sorted(s.mutation_report([x for x in scenarios.ALL if a.only in x.name]).items()):
+            for f, (tried, caught) in sorted(s.mutation_report([x for x in scenarios.ALL if wanted(x.name)]).items()):
                 print("mutated   fn_%05x: %d of %d immediates noticed" % (f, caught, tried))
         if a.cover:
-            for f, miss in sorted(s.unreached([x for x in scenarios.ALL if a.only in x.name]).items()):
+            for f, miss in sorted(s.unreached([x for x in scenarios.ALL if wanted(x.name)]).items()):
                 print("cover     fn_%05x: %d of %d words not reached%s" % (f, len(miss), s.sizes[f] // 4, ": " + " ".join("%05x" % m for m in miss) if miss else ""))
         return 1 if bad else 0
 

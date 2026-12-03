@@ -48,7 +48,7 @@ for off in (0x18B20, 0x18B58):
 
 # ---- 0x1a664: the hardware dump with zero options
 for i, a0 in enumerate((0, BUF, M64, 0x1234_5678_9ABC)):
-    add(Scenario(name="unknown.dump_hardware_state_default.%d" % i, function=0x1A664, args=(a0,), ret_bits=64,
+    add(Scenario(name="unknown.disassemble_instruction_default.%d" % i, function=0x1A664, args=(a0,), ret_bits=64,
                  stubs={0x18D5C: Stub(ret=0x42 + i, args=3)},
                  note="0x18d5c with a0 and two zero arguments; its return value passes through"))
 

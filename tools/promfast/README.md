@@ -15,7 +15,7 @@ from the middle of one).
 | `promfast listing --port P OFFSET` | you want SGI's instructions with flash offsets, named call targets and branch targets as offsets | payload, image |
 | `promfast summary --port P OFFSET` | you are about to write the Rust: size, frame, calls, memory accesses, constants, gp slots, basic blocks, coprocessor 0 and cache use | payload |
 | `promfast decompile --port P OFFSET` | you want Ghidra's C for the function to read beside `listing` and `summary` | payload, Ghidra image |
-| `promfast sizes --port P [OFFSET...]` | after an edit: `offset rust_size sgi_size fits` for each rebuilt function, even when the link overlaps | image |
+| `promfast sizes --port P [--order be\|le] [OFFSET...]` | after an edit: `offset rust_size sgi_size fits` for each rebuilt function, even when the link overlaps | image |
 | `promfast scen --port P FILE [NAME...]` | you want the scenarios of one file (or those whose names contain NAME) run against the fresh build | payload, image |
 
 - `summary` decodes the payload itself and runs on the host. It lists facts, not code: call targets with their
@@ -30,7 +30,7 @@ from the middle of one).
   project read-only (about 8 s), make the function at OFFSET with its `functions.txt` size, define and name its known callees
   from `subsystems.tsv`, and print the C. Calls on one payload queue behind a lock. Ghidra's C is an aid to reading, not
   a spec: check it against `listing`.
-- `sizes` builds the crate the way the port's `build.sh` does (in the image, in `$PROMFAST_WORK/P`, reusing
+- `sizes` builds the crate the way the port's `build.sh` does (in the image, in `$PROMFAST_WORK/P`, or `P-le` with `--order le`, reusing
   cargo's cache) but keeps the link output when sections overlap, then reads section sizes. `fits` is `yes`
   when the Rust is no larger than SGI's span, `no` when it overflows it, `ovf` for IP27 overflow code
   (`.text.ovf.*`, which sits elsewhere; its pieces are added up). Linker errors print as `# link:` lines. A data section the port forbids (`.rodata` on IP35) or the linker script's own assertion message exits 1; an overlap alone does not.

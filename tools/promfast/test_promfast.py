@@ -5,7 +5,9 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -138,6 +140,34 @@ class Sizes(unittest.TestCase):
         rows = pf.size_rows(pf.piece_sizes(self.SECTIONS), self.FN)
         self.assertEqual(pf.format_rows(rows), "0x100 16 16 yes\n0x200 32 24 no\n0x300 48 32 ovf\n0x400 12 12 yes\n")
         self.assertEqual([r[0] for r in pf.size_rows(pf.piece_sizes(self.SECTIONS), self.FN, {0x200})], [0x200])
+
+
+class Order(unittest.TestCase):
+    def test_build_dirs(self):
+        self.assertEqual(pf.build_dirs("ip27", "be"), ("mips64-r10000-none", "mips64-r10000-none", "ip27"))
+        self.assertEqual(pf.build_dirs("ip27", "le"), ("mips64el-r10000-none", "mips64el-r10000-none", "ip27-le"))
+        self.assertEqual(pf.build_dirs("ip35", "be"), ("mips64-r10000-none", "target", "ip35"))
+        self.assertEqual(pf.build_dirs("ip35", "le"), ("mips64el-r10000-none", "target-le", "ip35-le"))
+
+    def test_little_endian_target_differs_only_in_byte_order(self):
+        def load(order):
+            with open(os.path.join(pf.REPO, "ip27/prom/targets", pf.TARGETS[order] + ".json")) as f:
+                return json.load(f)
+        be, le = load("be"), load("le")
+        self.assertEqual((le["target-endian"], le["llvm-target"], le["data-layout"][0]), ("little", "mips64el-unknown-none", "e"))
+        for k in ("target-endian", "llvm-target", "data-layout", "metadata"):
+            be.pop(k), le.pop(k)
+        self.assertEqual(be, le)
+
+    def test_sizes_takes_an_order(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            pf.main(["sizes", "--port", "ip35", "--order", "mixed"])
+        self.assertEqual(e.exception.code, 2)
+
+    def test_build_scripts_check_the_order_before_building(self):
+        for port in ("ip27", "ip35"):
+            r = subprocess.run(["sh", os.path.join(pf.REPO, port, "prom", "build.sh"), "--order", "mixed", "/nonexistent"], capture_output=True, text=True)
+            self.assertEqual((r.returncode, "--order be|le" in r.stderr), (2, True), port)
 
 
 class Link(unittest.TestCase):

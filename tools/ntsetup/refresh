@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put a new HAL and driver files on a disk NT Setup made, without running Setup again.
 
-usage: refresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS,DLL]
+usage: refresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS,DLL [--mode WxHxBITS@HZ]]
 
 The HAL replaces os/winnt40/hal.dll on partition 1 (and WINNT/system32/hal.dll on D: if Setup left one: the Indy's does not). Each
 --file replaces the file of that name wherever Setup installed it (D:'s WINNT/system32/drivers and WINNT/system32, partition 1's
@@ -11,14 +11,16 @@ tools/ntsetup/mkdisk.sh lays them out.
 
 --display NAME=SYS,DLL makes NAME the installed display: SYS and DLL are written as D:'s NAME.sys and NAME.dll (created if absent), and
 the SYSTEM hive's ControlSet001 gets service NAME (system start, group Video) with Device0's InstalledDisplayDrivers, and every other
-Video-group service is disabled. Nothing else in the hive changes, and a disk that already runs NAME is left as it is. Needs the hivex
-Python binding, so run it in the toolchain image. Needs mtools and a stopped guest.
+service in groups Video, Video Init and Video Save (the stock VgaStart and VgaSave) is disabled. Nothing else in the hive changes, and a
+disk that already runs NAME is left as it is. --mode also gives Device0 the DefaultSettings of that mode (the display's own, such as
+800x600x16@60, which Setup's stock VGA settings of 640 x 480 x 4 bits are not); without it the miniport's first mode applies. Needs the hivex Python binding, so run it in the toolchain image. Needs mtools and a stopped guest.
 """
 import argparse
 import hashlib
 import importlib.util
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -31,6 +33,7 @@ D_DIRS = ("WINNT/system32/drivers", "WINNT/system32")
 P1_DIRS = ("os/winnt40",)
 D_SYSTEM = "WINNT/system32/config/system"
 SERVICES = "ControlSet001"
+VIDEO_GROUPS = ("video", "video init", "video save")  # Video Init and Video Save hold the stock VgaStart and VgaSave, both vga.sys
 
 
 def partitions(disk):
@@ -102,13 +105,16 @@ def u16(*strings):
     return b"".join((s + "\0").encode("utf-16le") for s in strings)
 
 
-def display_values(name):
-    """(key under Services, value, type, data) for the service and its Device0 key, as Setup's own OEM display entry writes them."""
+def display_values(name, mode=None):
+    """(key under Services, value, type, data) for the service and its Device0 key, as Setup's own OEM display entry writes them, and
+    DefaultSettings for mode (width, height, bits, hertz) when given."""
     dw = lambda n: struct.pack("<I", n)
+    settings = [] if mode is None else [(name + r"\Device0", f"DefaultSettings.{k}", 4, dw(v))
+                                        for k, v in zip(("XResolution", "YResolution", "BitsPerPel", "VRefresh"), mode)]
     return [(name, "Type", 4, dw(1)), (name, "Start", 4, dw(1)), (name, "ErrorControl", 4, dw(1)), (name, "Group", 1, u16("Video")),
             (name, "ImagePath", 2, u16(rf"system32\drivers\{name}.sys")),
             (name + r"\Device0", "InstalledDisplayDrivers", 7, u16(name) + b"\0\0"),
-            (name + r"\Device0", "VgaCompatible", 4, dw(0))]
+            (name + r"\Device0", "VgaCompatible", 4, dw(0))] + settings
 
 
 def find(h, node, path):
@@ -125,13 +131,13 @@ def value(h, node, name):
         return None
 
 
-def pending(h, name):
-    """What the hive still lacks: ((key, value, type, data) to set, [other Video-group services not yet disabled])."""
+def pending(h, name, mode=None):
+    """What the hive still lacks: ((key, value, type, data) to set, [other video-group services not yet disabled])."""
     svcs = find(h, h.root(), SERVICES + r"\Services")
     if not svcs:
         sys.exit(f"refresh: the SYSTEM hive has no {SERVICES}\\Services")
     todo = []
-    for key, val, typ, data in display_values(name):
+    for key, val, typ, data in display_values(name, mode):
         node = find(h, svcs, key)
         v = node and value(h, node, val)
         if not v or h.value_value(v) != (typ, data):
@@ -139,17 +145,17 @@ def pending(h, name):
     old = []
     for n in h.node_children(svcs):
         grp, start = value(h, n, "Group"), value(h, n, "Start")
-        if (h.node_name(n).lower() != name.lower() and grp and h.value_value(grp)[1].decode("utf-16le").rstrip("\0").lower() == "video"
+        if (h.node_name(n).lower() != name.lower() and grp and h.value_value(grp)[1].decode("utf-16le").rstrip("\0").lower() in VIDEO_GROUPS
                 and start and h.value_value(start)[1][:4] != struct.pack("<I", 4)):
             old.append(h.node_name(n))
     return todo, old
 
 
-def swap_display(path, name):
+def swap_display(path, name, mode=None):
     """Edit the hive file at path to run display service NAME; False when it already does."""
     import hivex
     h = hivex.Hivex(path)
-    todo, old = pending(h, name)
+    todo, old = pending(h, name, mode)
     del h
     if not todo and not old:
         return False
@@ -162,23 +168,24 @@ def swap_display(path, name):
         h.node_set_value(node, {"key": val, "t": typ, "value": data})
     h.commit(None)
     del h
-    # hivexsh and hivex rewrite a value and grow the hive; an existing Start is flipped in place (see hivepatch.py)
+    # hivexsh and hivex rewrite a value and grow the hive; an existing Start is flipped in place (see hivepatch.py), and hivex's lh lists become lf, which NT 4 reads
     spec = importlib.util.spec_from_file_location("hivepatch", pathlib.Path(__file__).resolve().parents[2] / "ip27/guest/hivepatch.py")
     hivepatch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hivepatch)
     buf = bytearray(pathlib.Path(path).read_bytes())
+    hivepatch.lh_to_lf(buf)
     for svc in old:
         hivepatch.set_dword(buf, f"\\{SERVICES}\\Services\\{svc}", "Start", 4)
     pathlib.Path(path).write_bytes(buf)
     h = hivex.Hivex(path)
-    left = pending(h, name)
+    left = pending(h, name, mode)
     del h
     if left != ([], []):
         sys.exit(f"refresh: the SYSTEM hive still lacks {left} after the edit")
     return True
 
 
-def set_display(d, p1, name, sys_path, dll_path):
+def set_display(d, p1, name, sys_path, dll_path, mode=None):
     for f, canon, src in ((f"{name}.sys", "WINNT/system32/drivers", sys_path), (f"{name}.dll", "WINNT/system32", dll_path)):
         targets = hits(d, p1, f)
         if not any(path == f"{canon}/{f}" for _, _, path in targets):
@@ -190,7 +197,7 @@ def set_display(d, p1, name, sys_path, dll_path):
     with tempfile.TemporaryDirectory() as tmp:
         hive = pathlib.Path(tmp, "system")
         hive.write_bytes(read(d, D_SYSTEM))
-        if swap_display(str(hive), name):
+        if swap_display(str(hive), name, mode):
             replace(d, "D", D_SYSTEM, str(hive))
         else:
             print(f"refresh: D:{D_SYSTEM} already runs {name}")
@@ -202,23 +209,30 @@ def main():
     ap.add_argument("--hal")
     ap.add_argument("--file", action="append", default=[], metavar="NAME=PATH")
     ap.add_argument("--display", metavar="NAME=SYS,DLL")
+    ap.add_argument("--mode", metavar="WxHxBITS@HZ")
     a = ap.parse_args()
     if not (a.hal or a.file or a.display):
         sys.exit("refresh: nothing to do: give --hal, --file or --display")
+    mode = None
+    if a.mode:
+        m = re.fullmatch(r"(\d+)x(\d+)x(\d+)@(\d+)", a.mode)
+        if not m or not a.display:
+            sys.exit(f"refresh: --mode WxHxBITS@HZ goes with --display, not {a.mode!r}")
+        mode = tuple(int(g) for g in m.groups())
     display = None
     if a.display:
         name, _, rest = a.display.partition("=")
         sys_path, _, dll_path = rest.partition(",")
         if not name.isidentifier() or not sys_path or not dll_path:
             sys.exit(f"refresh: --display wants NAME=SYS,DLL, not {a.display!r}")
-        display = (name, sys_path, dll_path)
+        display = (name, sys_path, dll_path, mode)
     files = []
     for spec in a.file:
         name, sep, path = spec.partition("=")
         if not sep or not name or not path:
             sys.exit(f"refresh: --file wants NAME=PATH, not {spec!r}")
         files.append((name, path))
-    for path in ([a.hal] if a.hal else []) + [p for _, p in files] + (list(display[1:]) if display else []):
+    for path in ([a.hal] if a.hal else []) + [p for _, p in files] + (list(display[1:3]) if display else []):
         if not os.path.isfile(path):
             sys.exit(f"refresh: {path} is not a file")
     o1, od = partitions(a.disk)

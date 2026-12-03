@@ -252,6 +252,165 @@ class Resync(unittest.TestCase):
         self.assertEqual(p.diverge_windows(stock, ours), [(10, 10, 0, 15)])
 
 
+def reg_write(pa, v, pc, w=4):
+    return {"k": "io", "d": "w", "pa": pa, "va": pa, "v": v, "w": w, "pc": pc}
+
+
+FLASH_PC = 0xFFFFFFFFBFC00000
+
+
+def at(off):
+    return hex(FLASH_PC + off)
+
+
+class LittleEndianLines(unittest.TestCase):
+    """`lewrite` lines for the Origin's mode word and Config's byte-order bit."""
+
+    def setUp(self):
+        self.addCleanup(p.LE_WRITES.clear)
+
+    def lines(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "list.txt")
+            with open(path, "w") as f:
+                f.write(text)
+            p.LE_WRITES[:] = p.load_lewrite(path)
+
+    def little(self, rec):
+        return reqs([p.apply_lewrite(p.by_address(rec))])[0]
+
+    def test_a_declared_config_bit_is_the_one_that_applies(self):
+        self.lines("lewrite cp0:16 0x8000 the strap sets the byte order\n")
+        rec = {"k": "cp0", "op": "mtc0", "reg": 16, "v": "0x6c190603"}
+        self.assertEqual(p.apply_lewrite(p.by_address(rec))["v"], 0x6c198603)
+
+    def test_a_list_that_declares_config_replaces_the_built_in_bit(self):
+        self.lines("lewrite cp0:16 0x0 declared, and no bit\n")
+        rec = {"k": "cp0", "op": "mtc0", "reg": 16, "v": "0x6c190603"}
+        self.assertEqual(p.apply_lewrite(p.by_address(rec))["v"], 0x6c190603)
+
+    def test_another_register_is_not_touched(self):
+        self.lines("lewrite cp0:16 0x8000 the strap sets the byte order\n")
+        rec = {"k": "cp0", "op": "mtc0", "reg": 12, "v": "0x34410080"}
+        self.assertEqual(p.apply_lewrite(p.by_address(rec))["v"], "0x34410080")
+
+    def test_the_mode_word_stored_to_ram_carries_bit_15_of_the_big_endian_word(self):
+        self.lines("lewrite ram:0x1800 0x8000 the flash word's byte-order bit is clear in the little-endian build\n")
+        stock = {"k": "ram", "d": "w", "pa": "0x1800", "va": "0x1800", "w": 4, "v": "0x5219a785"}
+        ours = dict(stock, v="0x85271952")      # the bytes 52 19 27 85, read by a little-endian CPU
+        self.assertEqual(p.apply_lewrite(p.by_address(ours))["v"], 0x5219a785)
+        # the same bytes with bit 15 still clear elsewhere do not match: only bit 15 is excused
+        wrong = dict(stock, v="0x86271952")
+        self.assertNotEqual(p.apply_lewrite(p.by_address(wrong))["v"], 0x5219a785)
+
+    def test_a_store_to_another_address_is_not_touched(self):
+        self.lines("lewrite ram:0x1800 0x8000 the mode word\n")
+        ours = {"k": "ram", "d": "w", "pa": "0x1804", "va": "0x1804", "w": 4, "v": "0x85271952"}
+        self.assertEqual(p.apply_lewrite(p.by_address(ours))["v"], 0x52192785)
+
+    def test_an_io_write_line_still_names_a_physical_address(self):
+        self.lines("lewrite 0x14000008 0x100 CRIME control bit 8\n")
+        rec = io("w", "0x14000008", "0x0", w=4)
+        self.assertEqual(p.apply_lewrite(p.by_address(rec))["v"], 0x100)
+
+    def test_a_malformed_line_is_refused(self):
+        for bad in ("lewrite cp0:x 0x8000 r\n", "lewrite ram:0x10 r\n", "lewrite\n"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.lines(bad)
+
+
+class LittleEndianWindows(unittest.TestCase):
+    """A timing window is declared by the code that issues it and by a bound on its length."""
+
+    def stretch(self, pcs_values, base=0):
+        return [reg_write(hex(0x100 + v), hex(v), at(pc)) for v, pc in pcs_values]
+
+    def traces(self, extra_pc=0x1100, extra=15, ours_extra=0, ours_pc=None):
+        """Stock has `extra` more requests than ours at positions 10 to 10+extra."""
+        stock = [(v, 0x2000 + 4 * v) for v in range(10)]
+        stock += [(100 + v, extra_pc + 4 * v) for v in range(extra)]
+        stock += [(v, 0x2000 + 4 * v) for v in range(10, 40)]
+        ours = [(v, 0x2000 + 4 * v) for v in range(10)]
+        ours += [(500 + v, ours_pc or extra_pc) for v in range(ours_extra)]
+        ours += [(v, 0x2000 + 4 * v) for v in range(10, 40)]
+        return self.stretch(stock), self.stretch(ours)
+
+    def run_diff(self, stock, ours, allow, **extra):
+        with tempfile.TemporaryDirectory() as d:
+            a = write_trace(d, "a.jsonl", {"schema": "prom-trace-draft/1"}, stock)
+            b = write_trace(d, "b.jsonl", {"schema": "prom-trace-draft/1"}, ours)
+            lst = os.path.join(d, "list.txt")
+            with open(lst, "w") as f:
+                f.write(allow)
+            args = argparse.Namespace(stock=a, ours=b, allow=lst, to_post1=False, ram=False, resync=False, **extra)
+            out = StringIO()
+            with redirect_stdout(out):
+                status = p.cmd_diff(args)
+            return status, out.getvalue()
+
+    def test_a_window_inside_its_bound_passes(self):
+        status, out = self.run_diff(*self.traces(), "lewindow 0x1000 0x1200 15 SCSI selection time-out\n")
+        self.assertEqual(status, 0, out)
+        self.assertIn("1 declared", out)
+
+    def test_one_request_over_the_bound_fails(self):
+        status, out = self.run_diff(*self.traces(), "lewindow 0x1000 0x1200 14 SCSI selection time-out\n")
+        self.assertEqual(status, 1)
+        self.assertIn("longer than its bound", out)
+
+    def test_a_window_from_undeclared_code_fails(self):
+        status, out = self.run_diff(*self.traces(extra_pc=0x1800), "lewindow 0x1000 0x1200 15 SCSI selection time-out\n")
+        self.assertEqual(status, 1)
+        self.assertIn("outside every lewindow", out)
+
+    def test_our_side_of_a_window_is_checked_too(self):
+        stock, ours = self.traces(extra=0, ours_extra=15, ours_pc=0x1100)
+        self.assertEqual(self.run_diff(stock, ours, "lewindow 0x1000 0x1200 15 ours polls more\n")[0], 0)
+        stock, ours = self.traces(extra=0, ours_extra=15, ours_pc=0x1800)
+        self.assertEqual(self.run_diff(stock, ours, "lewindow 0x1000 0x1200 15 ours polls more\n")[0], 1)
+
+    def test_a_window_needs_one_line_to_cover_all_its_code_and_its_length(self):
+        allow = "lewindow 0x1000 0x1120 15 first half\nlewindow 0x1120 0x1200 15 second half\n"
+        self.assertEqual(self.run_diff(*self.traces(), allow)[0], 1)
+
+    def test_a_run_that_never_agrees_again_fails_though_its_code_is_declared(self):
+        stock, ours = self.traces()
+        ours = ours[:12] + [reg_write("0x999", "0x1", at(0x1100))] * 5
+        status, out = self.run_diff(stock, ours, "lewindow 0x1000 0x3000 100000 anything\n")
+        self.assertEqual(status, 1)
+        self.assertIn("never agree again", out)
+
+    def test_identical_runs_pass_with_a_line_that_is_never_used(self):
+        stock, _ = self.traces(extra=0)
+        status, out = self.run_diff(stock, stock, "lewindow 0x1000 0x1200 15 unused\n")
+        self.assertEqual(status, 0)
+        self.assertIn("0 declared", out)
+
+    def test_without_a_line_the_first_divergence_is_reported_as_before(self):
+        status, out = self.run_diff(*self.traces(), "")
+        self.assertEqual(status, 1)
+        self.assertIn("first divergence at request 11", out)
+
+    def test_ours_is_taken_back_through_the_link_map(self):
+        # a pc of ours at 0x8004 stands for SGI's 0x1004, inside the declared range
+        link = p.LinkMap([(0x8000, 0x8100, 0x1000)])
+        lines = [(0x1000, 0x1200, 20, "x")]
+        req = p.Req(("w",), "", FLASH_PC + 0x8004, 1, None, None)
+        rest = [req] * 30
+        self.assertEqual(p.window_check(rest, rest, (0, 0, 0, 1), lines, link)[1], None)
+        self.assertIn("outside every lewindow", p.window_check(rest, rest, (0, 0, 0, 1), lines, ())[1])
+
+    def test_a_malformed_line_is_refused(self):
+        for bad in ("lewindow 0x1000 0x1200 many why\n", "lewindow 0x1000 0x1200 15\n", "lewindow 0x1200 0x1000 15 why\n",
+                    "lewindow 0x1000 0x1200 0 why\n"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "l.txt")
+                with open(path, "w") as f:
+                    f.write(bad)
+                with self.assertRaises(SystemExit):
+                    p.load_lewindows(path)
+
+
 class Requests(unittest.TestCase):
     def test_reads_compare_by_register_not_by_value(self):
         a, b = reqs([io("r", "0x10", "0x1")]), reqs([io("r", "0x10", "0x2")])
@@ -700,6 +859,176 @@ class FrameClass(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertIn("stack-frame class (requests): 1 stock and 1 ours stores folded", out)
         self.assertEqual(run(2, 8)[0], 1)
+
+
+class LinkMap(unittest.TestCase):
+    """A free link places SGI's functions elsewhere: the map takes our pc back to SGI's function and offset."""
+    BASE = 0xC00000001FC00000
+    DATA, FRAME = 0x2000, 0x103000
+    # SGI's function 0x100 sits at 0x400 in ours, and 0x200 at 0x300
+    MAP = ("# SGI offset, our offset, length, labels\nfn_00100 0x400 0x80 entry=0x0 case=0x20\nfn_00200 0x300 0x80\n"
+           "fn_00300 0x200 0x80\n")
+    PTR_STORE = store_word(0x3F, 4, 5, 0)
+
+    def setUp(self):
+        p.FUNCTIONS[:] = [0x100, 0x200, 0x300]
+        self.addCleanup(p.FUNCTIONS.clear)
+
+    def image(self, at, size, ra):
+        img = bytearray(0x500)
+        for off, w in {at: 0x19 << 26 | 29 << 21 | 29 << 16 | -size & 0xFFFF, at + 4: store_word(0x3F, 29, 31, ra),
+                       at + 8: self.PTR_STORE}.items():
+            img[off:off + 4] = w.to_bytes(4, "big")
+        return bytes(img)
+
+    def ram(self, pc, pa, v):
+        return {"k": "ram", "d": "w", "w": 8, "pa": hex(pa), "v": hex(v), "pc": hex(self.BASE + pc)}
+
+    def diff(self, stock, ours, allow, link=True, ours_frame=48, ovf=False):
+        with tempfile.TemporaryDirectory() as d:
+            files = {}
+            for name, text in (("a.bin", self.image(0x100, 32, 24)), ("b.bin", self.image(0x400, ours_frame, 40)),
+                               ("map.txt", self.MAP), ("allow.txt", allow)):
+                files[name] = os.path.join(d, name)
+                with open(files[name], "wb" if isinstance(text, bytes) else "w") as f:
+                    f.write(text)
+            args = argparse.Namespace(stock=write_trace(d, "a.jsonl", QEMU_HEADER, stock), ours=write_trace(d, "b.jsonl", QEMU_HEADER, ours),
+                                      to_post1=False, ram=True, allow=files["allow.txt"], to_firmware=False, whole_run=True,
+                                      ovf_map="x" if ovf else None, link_map=files["map.txt"] if link else None,
+                                      stock_image=files["a.bin"], ours_image=files["b.bin"])
+            out = StringIO()
+            with redirect_stdout(out):
+                status = p.cmd_diff(args)
+            return status, out.getvalue()
+
+    def test_the_map_lists_our_sections_with_their_sgi_offsets(self):
+        m = p.parse_link_map(self.MAP)
+        self.assertEqual(list(m), [(0x200, 0x280, 0x300), (0x300, 0x380, 0x200), (0x400, 0x480, 0x100)])
+        self.assertEqual((m.named(0x300), m.named(0x37c), m.named(0x424)), (0x200, 0x27c, 0x124))
+        self.assertEqual((m.named(0x1ff), m.named(0x380), m.named(0x1000)), (0x1ff, 0x380, 0x1000))   # unplaced: as is
+        self.assertEqual((m.start(0x424), m.start(0x500)), (0x400, None))
+
+    def test_a_map_with_overlapping_sections_or_a_bad_line_is_refused(self):
+        for text in ("fn_00100 0x400 0x80\nfn_00200 0x440 0x80\n", "fn_00100 0x400 0\n", "fn_00100 0x400\n",
+                     "0x100 0x400 0x80\n", "fn_00100 0x400 0x80\nfn_00100 0x500 0x80\n"):
+            with self.assertRaises(SystemExit, msg=text):
+                p.parse_link_map(text)
+
+    def test_stores_by_our_function_keep_sgis_offsets_in_every_range_rule(self):
+        own = p.OwnFrame(([(0x100, 0x200)], [(0x100, 0x200, self.FRAME, self.FRAME + 0x100)], []), self.image(0x400, 48, 40),
+                         p.parse_link_map(self.MAP))
+        self.assertEqual(own(self.BASE + 0x404, self.FRAME), p.DROP)                 # sd ra,40(sp) in 0x100's range
+        self.assertEqual(own(self.BASE + 0x408, self.FRAME + 8), p.NO_ADDRESS)       # a pointer store: ramloc
+        self.assertIsNone(own(self.BASE + 0x304, self.FRAME))                        # 0x200's code, outside 0x100..0x200
+        self.assertEqual(p.named_offset(0x424, p.parse_link_map(self.MAP)), 0x124)
+
+    def test_the_frame_size_is_read_at_our_address_and_the_range_is_sgis(self):
+        stock = [self.ram(0x104, self.FRAME + 24, 0x1000), self.ram(0x108, self.DATA, 7)]
+        ours = [self.ram(0x404, self.FRAME + 40, 0x2000), self.ram(0x408, self.DATA, 7)]
+        allow = "ramframe 0x100 0x200 Rust lays out its own frame\n"
+        status, out = self.diff(stock, ours, allow)
+        self.assertEqual(status, 0, out)
+        self.assertIn("stack-frame class (ram stores): 1 stock and 1 ours stores folded", out)
+        self.assertEqual(self.diff(stock, ours, allow, link=False)[0], 1)            # unmapped, our pc is nobody's frame
+        self.assertEqual(self.diff(stock, ours, allow, ours_frame=32)[0], 1)         # our prologue takes 32: 40(sp) is the caller's
+
+    def test_a_stored_code_address_of_the_right_function_compares_equal(self):
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x210)]            # SGI's 0x200 plus 0x10
+        allow = "ramcode 0x100 0x200 a jump buffer holds code addresses\n"
+        right = [self.ram(0x408, self.DATA, self.BASE + 0x31c)]            # ours: 0x200 now at 0x300, another offset in it
+        status, out = self.diff(stock, right, allow)
+        self.assertEqual(status, 0, out)
+
+    def test_a_stored_address_of_a_neighbouring_function_diverges(self):
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x210)]
+        allow = "ramcode 0x100 0x200 a jump buffer holds code addresses\n"
+        self.assertEqual(self.diff(stock, [self.ram(0x408, self.DATA, self.BASE + 0x410)], allow)[0], 1)    # 0x100's code
+        self.assertEqual(self.diff(stock, [self.ram(0x408, self.DATA, self.BASE + 0x210)], allow)[0], 1)    # SGI's value, left unrelocated
+
+    def test_a_code_address_stored_by_code_no_ramcode_line_names_diverges(self):
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x210)]
+        ours = [self.ram(0x408, self.DATA, self.BASE + 0x31c)]
+        self.assertEqual(self.diff(stock, ours, "ramcode 0x200 0x300 elsewhere\n")[0], 1)
+        self.assertEqual(self.diff(stock, ours, "ram 0x10 0x20 x\n")[0], 1)
+
+    def test_a_pointer_to_data_that_did_not_move_compares_in_any_code(self):
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x1000)]       # past every section: data stays at SGI's offsets
+        self.assertEqual(self.diff(stock, [self.ram(0x408, self.DATA, self.BASE + 0x1000)], "ram 0x10 0x20 x\n")[0], 0)
+
+    def test_other_values_compare_as_before_in_a_ramcode_range(self):
+        allow = "ramcode 0x100 0x200 a jump buffer holds code addresses\n"
+        self.assertEqual(self.diff([self.ram(0x108, self.DATA, 7)], [self.ram(0x408, self.DATA, 7)], allow)[0], 0)
+        self.assertEqual(self.diff([self.ram(0x108, self.DATA, 7)], [self.ram(0x408, self.DATA, 8)], allow)[0], 1)
+
+    def test_the_ramcode_lines_are_read_from_the_divergence_list(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("ram 0x10 0x20 x\nramcode 0x100 0x200 a jump buffer\n")
+            f.flush()
+            self.assertEqual(p.load_ramcode(f.name), [(0x100, 0x200)])
+
+    def test_a_map_needs_the_function_table_and_excludes_the_overflow_list(self):
+        p.FUNCTIONS.clear()
+        with self.assertRaises(SystemExit):
+            self.diff([], [], "ram 0x10 0x20 x\n")
+        p.FUNCTIONS[:] = [0x100]
+        p.OVERFLOW[:] = [(0xe0, 0xf0, 0x180)]
+        self.addCleanup(p.OVERFLOW.clear)
+        with self.assertRaises(SystemExit):
+            self.diff([], [], "ram 0x10 0x20 x\n", ovf=True)
+
+    def test_the_overflow_list_still_names_the_function_and_not_an_offset(self):
+        self.assertEqual(p.named_offset(0xe8, [(0xe0, 0xf0, 0x180)]), 0x180)
+
+
+class LinkMapTools(unittest.TestCase):
+    """The IP27 helpers that read a trace or its image take the same address map."""
+    MAP = "fn_00100 0x400 0x80\nfn_00200 0x300 0x80\n"
+    TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ip27", "prom", "tools")
+
+    def tool(self, name):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, os.path.join(self.TOOLS, name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_precopy_names_the_sgi_function_a_pc_of_ours_runs(self):
+        pre = self.tool("precopy")
+        def tb(va, pa):
+            return json.dumps({"k": "tb", "va": hex(va), "pa": hex(pa)}, separators=(",", ":"))
+        with tempfile.TemporaryDirectory() as d:
+            trace = os.path.join(d, "t.jsonl")
+            with open(trace, "w") as f:      # ours: 0x200's code (at 0x310) from flash, 0x100's (at 0x410) from the copy
+                f.write(tb(0xFFFFFFFFBFC00310, 0x1FC00310) + "\n" + tb(0xFFFFFFFFBFC00410, 0x1A00410) + "\n")
+            m = os.path.join(d, "map.txt")
+            with open(m, "w") as f:
+                f.write(self.MAP)
+            self.assertEqual(pre.classify([0x100, 0x200], [trace], pre.link_map(m)), ({0x200}, {0x100}))
+            self.assertEqual(pre.classify([0x100, 0x200], [trace]), ({0x200}, {0x200}))      # unmapped, both pcs are 0x200's
+
+    def test_copycheck_names_the_sgi_offset_of_a_wrong_byte(self):
+        cc = self.tool("copycheck")
+        with tempfile.TemporaryDirectory() as d:
+            image = bytearray(0xDD740)
+            image[0xDD700:0xDD710] = (0x40).to_bytes(8, "big") + bytes(8)      # end and start: a 64-byte copy
+            paths = {}
+            for name, data in (("image.bin", image), ("flash.raw", image), ("map.txt", b"fn_00100 0x0 0x80\n")):
+                paths[name] = os.path.join(d, name)
+                with open(paths[name], "wb") as f:
+                    f.write(data)
+            store = {"k": "ram", "d": "w", "w": 8, "pa": hex(0x1A00000 + 0x30), "v": "0x1"}      # the last byte, 0x37, is wrong
+            trace = os.path.join(d, "t.jsonl")
+            with open(trace, "w") as f:
+                f.write(json.dumps(store, separators=(",", ":")) + "\n")
+            def run(*opt):
+                out = StringIO()
+                with redirect_stdout(out):
+                    status = cc.main(["copycheck.py", *opt, trace, paths["image.bin"], paths["flash.raw"]])
+                return status, out.getvalue()
+            status, out = run("--link-map", paths["map.txt"])
+            self.assertEqual(status, 1)
+            self.assertIn("first at flash offset 0x37 (SGI's offset 0x137)", out)
+            self.assertIn("first at flash offset 0x37 (ram", run()[1])      # without the map, the offset alone
 
 
 class Executed(unittest.TestCase):

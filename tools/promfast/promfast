@@ -2,7 +2,7 @@
 """Shortcuts for rebuilding one SGI PROM function in Rust: listing, summary, decompile, sizes, scen.
 
 usage: promfast listing|summary|decompile --port ip27|ip35 OFFSET
-       promfast sizes --port ip27|ip35 [OFFSET...]
+       promfast sizes --port ip27|ip35 [--order be|le] [OFFSET...]
        promfast scen --port ip27|ip35 FILE [NAME...]
 
 Needs the toolchain image (tools/toolchain/ctr) for listing, sizes and scen; summary reads the payload directly;
@@ -27,11 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 FLASH = 0x1FC00000
 PORTS = {
-    "ip27": dict(dir="ip27/prom", env="IP27PROM_PAYLOAD", elf="ip27prom", built="target/mips64-r10000-none/release/ip27prom",
-                data=(".data", ".bss", ".sdata")),
-    "ip35": dict(dir="ip35/prom", env="IP35PROM_PAYLOAD", elf="ip35prom", built="target/target/release/ip35prom",
-                data=(".rodata", ".data", ".bss", ".sdata")),
+    "ip27": dict(dir="ip27/prom", env="IP27PROM_PAYLOAD", elf="ip27prom", data=(".data", ".bss", ".sdata")),
+    "ip35": dict(dir="ip35/prom", env="IP35PROM_PAYLOAD", elf="ip35prom", data=(".rodata", ".data", ".bss", ".sdata")),
 }
+TARGETS = {"be": "mips64-r10000-none", "le": "mips64el-r10000-none"}      # in ip27/prom/targets, for both ports
 # Ghidra set-up, as sgi-retools' ghidra-export reads a flat PROM image: raw bytes, 64-bit big-endian MIPS, the
 # first byte at the flash base in the extended cached window (the window the PROM's own 64-bit pointers use).
 GHIDRA_LANG = "MIPS:BE:64:default"
@@ -676,25 +675,32 @@ def link_problems(text):
     return out
 
 
-def build_in_image(port, quick):
-    """Runs inside the image: build the port's PROM crate the way its build.sh does and leave /w/PORT/NAME.elf.
+def build_dirs(port, order):
+    """(target JSON name, cargo's target directory name, work subdirectory) of a build; IP35 copies the JSON to target[-le].json."""
+    le = order == "le"
+    return TARGETS[order], TARGETS[order] if port == "ip27" else "target-le" if le else "target", port + "-le" * le
+
+
+def build_in_image(port, quick, order="be"):
+    """Runs inside the image: build the port's PROM crate the way its build.sh does and leave /w/PORT[-le]/NAME.elf.
 
     The link keeps its output when sections overlap (--noinhibit-exec) so sizes can be read; the overlaps are printed.
     """
     cfg = PORTS[port]
-    out = "/w/" + port
+    json, tname, sub = build_dirs(port, order)
+    out = "/w/" + sub
     tree = out + "/tree"
     src = "/src/" + cfg["dir"]
     shutil.rmtree(tree, ignore_errors=True)
     shutil.copytree(src, tree, symlinks=True)           # copy2 keeps mtimes, so cargo rebuilds only what changed
     env = dict(os.environ, CARGO_TARGET_DIR=out + "/target")
-    target = "targets/mips64-r10000-none.json"
+    target = "targets/%s.json" % json
     if port == "ip35":
-        shutil.copy("/src/ip27/prom/targets/mips64-r10000-none.json", tree + "/target.json")
-        target = "target.json"
+        target = tname + ".json"
+        shutil.copy("/src/ip27/prom/targets/%s.json" % json, tree + "/" + target)
 
     def build():
-        elf = out + "/" + cfg["built"]
+        elf = "%s/target/%s/release/%s" % (out, tname, cfg["elf"])
         if os.path.exists(elf):
             os.remove(elf)                  # so a failed link cannot leave the last build's sizes behind
         cmd = ["cargo", "rustc", "--release", "--target", target, "-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec",
@@ -728,13 +734,14 @@ def data_problems(sections, forbidden):
     return ["%s has %d bytes of data the PROM rebuild has no place for" % (n, size) for n, size in sections if n in forbidden and size]
 
 
-def run_build(args, quick):
+def run_build(args, quick, order="be"):
     work = work_dir(args)
-    r = ctr(work, ["python3", "-I", "/src/tools/promfast/promfast", "_build", "--port", args.port] + ["--quick"] * quick)
+    sub = build_dirs(args.port, order)[2]
+    r = ctr(work, ["python3", "-I", "/src/tools/promfast/promfast", "_build", "--port", args.port, "--order", order] + ["--quick"] * quick)
     if r.returncode:
         raise Die("build failed")
-    errs = open(os.path.join(work, args.port, "link-errors.txt")).read().splitlines()
-    elf = os.path.join(work, args.port, PORTS[args.port]["elf"] + ".elf")
+    errs = open(os.path.join(work, sub, "link-errors.txt")).read().splitlines()
+    elf = os.path.join(work, sub, PORTS[args.port]["elf"] + ".elf")
     return elf, errs + data_problems(read_sections(elf), PORTS[args.port]["data"])
 
 
@@ -772,13 +779,13 @@ def read_sections(elf_path):
     sys.path.insert(0, os.path.join(REPO, "tools", "pack"))
     import overlay
     with open(elf_path, "rb") as f:
-        return [(n, len(b)) for n, _, b in overlay.sections(f.read())]
+        return [(n, len(b)) for n, _, b in overlay.sections(f.read(), any_order=True)]
 
 
 def cmd_sizes(args):
     funcs = load_functions(args.port)
     only = {parse_offset(o) for o in args.offsets}
-    elf, errs = run_build(args, quick=True)
+    elf, errs = run_build(args, quick=True, order=args.order)
     rows = size_rows(piece_sizes(read_sections(elf)), funcs, only or None)
     missing = only - {r[0] for r in rows}
     sys.stdout.write("# offset rust_size sgi_size fits\n" + format_rows(rows))
@@ -873,6 +880,7 @@ def main(argv):
         p.add_argument("--size", help="byte size when OFFSET is not a function start")
     p = sub.add_parser("sizes", help="build the crate and print offset rust_size sgi_size fits")
     common(p)
+    p.add_argument("--order", choices=sorted(TARGETS), default="be", help="byte order of the build (default be)")
     p.add_argument("offsets", nargs="*")
     p = sub.add_parser("scen", help="run a scenarios file (or NAMEs in it) against the payload")
     common(p)
@@ -881,6 +889,7 @@ def main(argv):
     p.add_argument("--any-count", action="store_true", help="accept any instruction count (clears same_count; unsafe for timed code)")
     p = sub.add_parser("_build")
     p.add_argument("--port", required=True)
+    p.add_argument("--order", choices=sorted(TARGETS), default="be")
     p.add_argument("--quick", action="store_true")
     p = sub.add_parser("_scen")
     p.add_argument("--port", required=True)
@@ -891,7 +900,7 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "_build":
-            return build_in_image(a.port, a.quick) or 0
+            return build_in_image(a.port, a.quick, a.order) or 0
         if a.cmd == "_scen":
             return scen_in_image(a)
         return {"listing": cmd_listing, "summary": cmd_summary, "decompile": cmd_decompile, "sizes": cmd_sizes, "scen": cmd_scen}[a.cmd](a) or 0

@@ -1,3 +1,4 @@
+import argparse
 import pathlib
 import stat
 import tempfile
@@ -30,6 +31,15 @@ class SteadyStart(unittest.TestCase):
             run_dir.mkdir()
             self.assertIn("qemu-gdb failed", scenario.steady_start(self.fake_origami(d, "r1"), "r1", run_dir))
             self.assertNotIn("qmp", (pathlib.Path(d) / "calls").read_text())
+
+
+class LinkMapMeta(unittest.TestCase):
+    def test_the_map_of_a_free_linked_image_is_named_by_its_hash_in_meta(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = pathlib.Path(d) / "map.txt"
+            m.write_text("fn_00100 0x400 0x80\n")
+            self.assertEqual(scenario.link_map_meta(argparse.Namespace(link_map=m)), {"link_map_sha256": scenario.sha256(m)})
+            self.assertEqual(scenario.link_map_meta(argparse.Namespace(link_map=None)), {})
 
 
 class IndyDisk(unittest.TestCase):
