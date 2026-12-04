@@ -133,6 +133,10 @@ fn main() {
     // names the section instead of SGI's address. The first pass has no layout file and only measures sizes.
     let free = std::env::var("PROM_LAYOUT").as_deref() == Ok("free");
     println!("cargo:rerun-if-env-changed=PROM_LAYOUT");
+    println!("cargo:rustc-check-cfg=cfg(free_link)");
+    if free {
+        println!("cargo:rustc-cfg=free_link");
+    }
     println!("cargo:rerun-if-changed=free-layout.txt");
     let free_layout: std::collections::HashMap<String, u64> = std::fs::read_to_string(dir.join("free-layout.txt"))
         .unwrap_or_default()

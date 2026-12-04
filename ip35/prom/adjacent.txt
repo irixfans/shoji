@@ -1,0 +1,9 @@
+# Code that cannot move apart (tools/pack/freelink.py, `adjacent`): LO HI, every function starting in [LO, HI) stays.
+0x02ae4 0x02af1 a pad of no-ops that runs on into 0x2af0
+0x033cc 0x03405 the cache-tag setters run on into each other: 0x33cc into 0x33e0 and 0x33e0 into 0x3404, entered by a label at their last word
+0x03c40 0x040e0 the coprocessor 0 and FP register readers and writers, each entered at an 8-byte stride from its dispatcher
+0x05380 0x05391 0x5380 sets Status and runs on into 0x5390
+0x6b528 0x6b531 a pad of no-ops that runs on into the next function
+0x6b5f8 0x6b601 a pad of no-ops that runs on into the next function
+0x6b85c 0x6b861 a pad of one no-op that runs on into 0x6b860
+0x6b8b4 0x6b97d a pad that runs on into 0x6b8c0, the register save routine that 0x6b934 and 0x6b97c reach with a 16-bit branch

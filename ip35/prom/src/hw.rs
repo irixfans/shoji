@@ -30,6 +30,19 @@ use core::arch::asm;
 /// True on the little-endian build.
 pub const LE: bool = cfg!(target_endian = "little");
 
+/// The address of the function at flash offset `$off`: SGI's in the default layout, the symbol `$sym`'s in a free link,
+/// where the function moves.
+#[macro_export]
+macro_rules! code_at {
+    ($off:expr, $sym:path) => {{
+        #[cfg(free_link)]
+        let a = $sym as usize as u64;
+        #[cfg(not(free_link))]
+        let a = 0xc000_0000_1fc0_0000u64 + $off;
+        a
+    }};
+}
+
 /// A value with a byte order to change: the one place bytes are swapped.
 trait Word: Copy {
     fn rev(self, rev: bool) -> Self;

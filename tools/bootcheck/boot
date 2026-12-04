@@ -25,6 +25,7 @@
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
 #          origin350-net (the Origin 350 as origin350-prom-desktop with bcm570x.sys in place of the Jazz adapter's driver, on a tap device in a private network
 #          namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest; needs QEMU an earlier change and INSTALLED to be a network install)
+#          onyx350-prom-desktop (QEMU `onyx350,topology=onyx350-ip53`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; needs INSTALLED)
 #          tezro-two-pic-desktop (the two-PIC Tezro, QEMU `tezro,topology=tezro-ip53`: widget 15's PIC and a second at widget 11, then as tezro-prom-desktop; needs QEMU an earlier change and INSTALLED)
 #          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro,topology=tezro-one-processor`, with the Origin 350's stage and drivers; needs QEMU an earlier change and INSTALLED)
 #          origin350-mp-prom-desktop (origin350-prom-desktop on NT's multiprocessor kernel, KERNEL_MP=1, and the stage's and HAL's four processors; the proof screens' hashes are yet to be recorded)
@@ -392,7 +393,7 @@ case $check in origin300-switch)
   exit ;;
 esac
 
-case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop)
+case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|onyx350-prom-desktop|tezro-prom-desktop|tezro-two-pic-desktop)
   # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
   # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
   # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen; the desktop check types
@@ -400,6 +401,8 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
   # the one-processor Tezro board has one PIC at widget 15, so the Origin 350's stage serves it unchanged
   machine=origin350,topology=origin350-ip53,nodes=1 smp=4 mem=2G vgabus=pic-pic-head-0.0
+  # the Onyx 350 board takes 8 GiB and nothing else
+  case $check in onyx350-prom-desktop) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G ;; esac
   case $check in tezro-prom-desktop) machine=tezro,topology=tezro-one-processor,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
   # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the VGA goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
   case $check in tezro-two-pic-desktop) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
@@ -423,7 +426,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     cp "$hal" "$out/hal.dll"; cp "$BUILD/drivers/ql12160.sys" "$BUILD/drivers/originfb.sys" "$out/"
     services="Ncr53c9x Serial"
     # ioc4ser.sys takes serial.sys's place, so the Serial service stays on
-    case $check in origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|tezro-prom-desktop|tezro-two-pic-desktop) cp "$BUILD/drivers/ioc4kbd.sys" "$BUILD/drivers/ioc4ser.sys" "$out/"; kbd_env=(KBD_SYS=/o/ioc4kbd.sys SERIAL_SYS=/o/ioc4ser.sys); services=Ncr53c9x ;; esac
+    case $check in origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|onyx350-prom-desktop|tezro-prom-desktop|tezro-two-pic-desktop) cp "$BUILD/drivers/ioc4kbd.sys" "$BUILD/drivers/ioc4ser.sys" "$out/"; kbd_env=(KBD_SYS=/o/ioc4kbd.sys SERIAL_SYS=/o/ioc4ser.sys); services=Ncr53c9x ;; esac
     # the multiprocessor kernel, NTKRNLMP as ntoskrnl.exe, on the model's four processors
     case $check in origin350-mp-prom-desktop) kbd_env+=(KERNEL_MP=1) ;; esac
     # bcm570x.sys takes the Jazz adapter driver's place; the station address is the chip's
@@ -453,7 +456,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     stop=2
     [ $check != origin350-prom-boot ] || { shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
-  if [ $check = origin350-prom-desktop ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = origin350-net ] || [ $check = origin350-serial ]; then
+  if [ $check = origin350-prom-desktop ] || [ $check = onyx350-prom-desktop ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = origin350-net ] || [ $check = origin350-serial ]; then
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
     shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"

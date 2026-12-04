@@ -100,7 +100,8 @@ fn check_pic<B: Backend>(b: &mut B, p: &Platform) -> Result<u32, BugCheck> {
         let Some(head) = p.pics().head(bus) else { continue };
         let id = head.check(b, p.bedrock_widget).map_err(|e| match e {
             pic::Error::BigEndian(id) => BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id.0 },
-            pic::Error::NotAPic(v) | pic::Error::ControlReadback(v) => BugCheck { code: HAL_BUGCHECK, a: WHY_NOT_A_PIC, b: v as u32 },
+            // `check` never reads the PROM's direct map, so DirectMap cannot come from it
+            pic::Error::NotAPic(v) | pic::Error::ControlReadback(v) | pic::Error::DirectMap(v) => BugCheck { code: HAL_BUGCHECK, a: WHY_NOT_A_PIC, b: v as u32 },
         })?;
         if bus == 0 {
             first = id.0;

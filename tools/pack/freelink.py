@@ -27,8 +27,9 @@ code entry has no section, sections overlap or run over data, or code that runs 
 range (code only pre_copy.txt runs may sit anywhere in the flash).
 
 adjacent.txt (optional, `LO HI [reason]` per line, offsets in hex) names code that depends on its neighbours' positions: a
-function that falls through into the next one, or a computed jump into a run of equal-sized functions. Every function that
-starts in [LO, HI) stays at SGI's offset (class `adjacent`, hard).
+function or a label inside one that falls through into the next function, a computed jump into a run of equal-sized
+functions, or a branch that reaches only 128 KiB. Every function that starts in [LO, HI) stays at SGI's offset (class
+`adjacent`, hard).
 """
 import hashlib
 import re
@@ -55,7 +56,7 @@ CLASSES = ("vector", "reset", "k1", "k1alias", "precopy", "cachewalk", "adjacent
 HARD = {"vector", "reset", "cachewalk", "adjacent"}
 
 # vector_end: functions that start below it are the vector area; reset: the reset code; walk: the IP35's cache-line walk
-# and the code it jumps into; copy: the words that give the IP27's copy end, else the whole payload up to `window`
+# and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`.
 PORTS = {
     "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None),
     "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF),

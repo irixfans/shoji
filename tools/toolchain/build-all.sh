@@ -134,7 +134,7 @@ in_firmware() {
 }
 
 # The free link of a CPU PROM (build.sh --layout free): image, address map and the checks over them, then the differential
-# scenarios of the named groups on the image. The groups are the ones that pass on it today; the rest still name SGI addresses.
+# scenarios whose names match each argument (an empty one is the whole set).
 free_link_check() {
   port=$1 payload=$2 elf=$3
   shift 3
@@ -158,7 +158,7 @@ in_ip27prom() {
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt /w/out/ip27prom/ip27prom.elf
   sh /src/ip27/prom/build.sh --layout free /w/out/ip27prom-free
-  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-free/ip27prom-free.elf ioc3 ^aa. ^ab. ^ac. ^ad. ^t. ^w.
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-free/ip27prom-free.elf ""
 }
 
 # the IP27 base I/O PROM monitor rebuild: builds, and the differential scenarios run against SGI's monitor image when the user supplies it
@@ -194,7 +194,7 @@ in_ip35prom() {
     echo "ip35prom: IP35PROM_PAYLOAD not set, the differential scenarios skip"
   fi
   sh /src/ip35/prom/build.sh --layout free /w/out/ip35prom-free
-  [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ^boot_r6. ^console. ^x03. ^x05.
+  [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ""
 }
 
 # the Indy and Indigo2 PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it

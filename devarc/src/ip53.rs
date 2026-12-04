@@ -82,7 +82,7 @@ pub fn setup() {
             }
             Err(pic::Error::NotAPic(v)) => (st.err[n as usize], st.raw[n as usize]) = (1, v),
             Err(pic::Error::ControlReadback(v)) => (st.err[n as usize], st.raw[n as usize]) = (2, v),
-            Err(pic::Error::BigEndian(_)) => st.err[n as usize] = 3,
+            Err(pic::Error::BigEndian(_) | pic::Error::DirectMap(_)) => st.err[n as usize] = 3,
         }
     }
     // the console is worth trying whatever else failed, so the failure can be printed

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Classify the bytes of a CPU PROM payload that are not our code, and list the code pointers among them.
 
-    datamap.py generate PAYLOAD FUNCTIONS.txt [SUBSYSTEMS.tsv] [--elf ELF --gp OFFSET] > data.txt
+    datamap.py generate PAYLOAD FUNCTIONS.txt [SUBSYSTEMS.tsv] [--elf ELF --gp OFFSET [--indexed[=BASE,...]]] > data.txt
     datamap.py check PAYLOAD data.txt [ELF]      the map covers the payload and rebuilds every non-code byte of it; with
                                                  our ELF, each table is `dead` (unread by our code) or `live` (every
                                                  label it needs is a symbol of the ELF)
@@ -35,7 +35,8 @@ excursion, several) form a `table`. `generate --elf` reads our ELF and marks eac
 it loads or our data can address any byte of it, else `dead`: a dead table is never read, so a free link leaves it as
 SGI's bytes. A live table needs a symbol `rb_fn_<offset>_at_<addend in hex>` in our code for each inner pointer
 (`rb_fn_3ab78_at_c` for `fn_3ab78+0xc`), which the link relocates the pointer to. `--gp` is the flash offset the PROM's
-global pointer holds, so a load through it resolves to the slot's value.
+global pointer holds, so a load through it resolves to the slot's value. `--indexed[=BASE,...]` (a `scan indexed [BASE ...]` line in the map)
+also counts the span a bounded index can reach from a constant base, from the named bases (flash offsets in hex) or all.
 `build` writes 64-bit pointers as 0xc0000000 and the flash window address, as SGI's data holds them, in SGI's byte order.
 """
 import bisect
@@ -57,7 +58,7 @@ MIN_TEXT = 4
 # the SPECIAL functions with no register result (jr, syscall, break, sync, mthi, mtlo, mult, div, traps), and the opcodes
 # that write none (REGIMM, j, branches, stores, cache, FP loads and stores, cop1x)
 VECTOR_AREA = {"ip27": 0x800, "ip35": 0x420}   # where a `j` word of the vector table can sit
-EXCURSION = 16                  # the most pointers of another function that a table absorbs between two runs of its own
+EXCURSION = 20                # the most pointers of another function that a table absorbs between two runs of its own (the IP35's code-character table has 19 defaults in a row)
 NO_DEST = {0x08, 0x0C, 0x0D, 0x0F, 0x11, 0x13, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x36}
 NO_DEST_OPS = {0x01, 0x02, 0x04, 0x05, 0x06, 0x07, 0x14, 0x15, 0x16, 0x17, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
                0x31, 0x35, 0x39, 0x3D, 0x13}
@@ -222,27 +223,34 @@ def elf_image(elf):
     return o, code, data, syms
 
 
-def code_refs(image, payload, gp_offset):
+def code_refs(image, payload, gp_offset, indexed=False):
     """The flash offsets inside the payload that our ELF can address: a constant a register holds (built with lui, ori,
-    addiu, daddiu, shifts, or and daddu), the address of a load or store through such a register or $gp, the value a
+    addiu, daddiu, shifts, or, and, addu, daddu, add and dadd), the address of a load or store through such a register or $gp, the value a
     `ld` from SGI's data reads (a gp slot), and the address words in our own data. One linear scan with no state kept
-    across a branch: it sees a constant where it is made, not where it is used."""
+    across a branch: it sees a constant where it is made, not where it is used. With `indexed`, a constant added to an
+    index that a `sltiu` bounded (shifted left to a byte offset) addresses the whole span: a switch whose other entries are
+    function starts holds its only inside pointer away from the table's base, which is the address the code loads.
+    `indexed` is True (every base) or the flash offsets of the bases it applies to."""
     order, code, data, _ = image
     n = len(payload)
     mask = (1 << 64) - 1
     refs = set()
 
-    def note(v):
+    def flash(v):
         hi, lo = (v & mask) >> 32, v & 0xFFFFFFFF
         t = lo - WINDOW if hi == PTR_HI else (lo & 0x1FFFFFFF) - WINDOW if hi in (0, 0xFFFFFFFF) else -1
-        if 0 <= t < n:
-            refs.add(t)
+        return t if 0 <= t < n else -1
+
+    def note(v):
+        if flash(v) >= 0:
+            refs.add(flash(v))
 
     def sx(v, bits):
         return v - (1 << bits) if v >> (bits - 1) & 1 else v
 
     for base, text in code:
         regs = {28: PTR_HI << 32 | (WINDOW + gp_offset)}
+        span = {}       # with `indexed`: register -> the bytes an index in it can span
 
         def put(r, v):
             if r:
@@ -258,17 +266,27 @@ def code_refs(image, payload, gp_offset):
             a = 0 if rs == 0 else regs.get(rs)
             if op == 0x0F:
                 put(rt, sx(imm << 16, 32))
+            elif op == 0x0B and imm < 0x8000 and indexed:
+                span[rs] = imm
+                regs.pop(rt, None)
             elif op in (0x09, 0x19, 0x0D, 0x0C, 0x0E):
                 put(rt, None if a is None else {0x09: sx((a + sx(imm, 16)) & 0xFFFFFFFF, 32), 0x19: a + sx(imm, 16),
                                                 0x0D: a | imm, 0x0C: a & imm, 0x0E: a ^ imm}[op])
             elif op == 0 and fn in (0x00, 0x38, 0x3C, 0x3A, 0x3E):
                 t = regs.get(rt)
+                if fn in (0x00, 0x38) and rt in span:
+                    span[rd] = span[rt] << sa
                 put(rd, None if t is None else {0x00: sx((t << sa) & 0xFFFFFFFF, 32), 0x38: t << sa, 0x3C: t << (sa + 32),
                                                 0x3A: t >> sa, 0x3E: t >> (sa + 32)}[fn])
-            elif op == 0 and fn in (0x25, 0x2D, 0x21, 0x24):
+            elif op == 0 and fn in (0x25, 0x2D, 0x2C, 0x21, 0x20, 0x24):
                 b = 0 if rt == 0 else regs.get(rt)
+                for base_, idx in ((a, rt), (b, rs)):
+                    if fn in (0x2D, 0x2C, 0x21, 0x20) and base_ is not None and idx in span and (indexed is True or flash(base_) in indexed):
+                        for k in range(0, span[idx], 4):
+                            note(base_ + k)
                 put(rd, None if a is None or b is None else
-                    {0x25: a | b, 0x2D: a + b, 0x21: sx((a + b) & 0xFFFFFFFF, 32), 0x24: a & b}[fn])
+                    {0x25: a | b, 0x2D: a + b, 0x2C: a + b, 0x21: sx((a + b) & 0xFFFFFFFF, 32),
+                     0x20: sx((a + b) & 0xFFFFFFFF, 32), 0x24: a & b}[fn])
             elif op in (0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x37, 0x28, 0x29, 0x2B, 0x3F, 0x31, 0x35, 0x39, 0x3D):
                 slot = None
                 if a is not None:
@@ -281,6 +299,7 @@ def code_refs(image, payload, gp_offset):
                     put(rt, slot)
             elif op == 0x03:
                 regs.pop(31, None)
+                span.clear()
             elif op == 0:
                 if fn not in NO_DEST:
                     regs.pop(rd, None)
@@ -307,7 +326,7 @@ def table_states(tabs, refs):
     return out
 
 
-def dumps(payload, spans, relocs, name, gp=None, states=(), jumps=()):
+def dumps(payload, spans, relocs, name, gp=None, states=(), jumps=(), indexed=False):
     out = ["# %s CPU PROM data map: every byte of the payload by kind, and the code pointers a free link relocates." % name,
            "# Offsets, kinds and lengths only, no SGI bytes (tools/pack/datamap.py; its docstring defines the kinds).",
            "payload %d sha256 %s" % (len(payload), hashlib.sha256(payload).hexdigest()),
@@ -320,7 +339,10 @@ def dumps(payload, spans, relocs, name, gp=None, states=(), jumps=()):
         out += ["jump 0x%05x %s%s" % (o, f, "+0x%x" % a if a else "") for o, f, a in jumps]
     if states:
         out += ["# tables of code pointers inside functions: offset, pointers, whether our code can read them (gp is the PROM's global pointer)",
-                "gp 0x%x" % gp, "# table offset pointers state"]
+                "gp 0x%x" % gp]
+        if indexed:
+            out.append("scan indexed" + ("" if indexed is True else "".join(" 0x%x" % b for b in indexed)))
+        out.append("# table offset pointers state")
         out += ["table 0x%05x %d %s" % st for st in states]
     return "\n".join(out) + "\n"
 
@@ -340,7 +362,7 @@ def loads(text):
             if not m or f[2] not in ("4", "8"):
                 raise SystemExit("datamap: bad line: " + line)
             relocs.append((int(f[1], 16), int(f[2]), m.group(1), int(m.group(2) or "0", 16)))
-        elif f[0] in ("gp", "table", "jump"):
+        elif f[0] in ("gp", "table", "jump", "scan"):
             continue
         elif len(f) == 3 and f[2] in KINDS:
             spans.append((int(f[0], 16), int(f[1], 16), f[2]))
@@ -374,6 +396,15 @@ def jump_word(flash_offset):
     return 2 << 26 | ((WINDOW & 0x0FFFFFFF) + flash_offset) >> 2 & 0x3FFFFFF
 
 
+def load_indexed(text):
+    """True, False, or the base offsets for a map's `scan indexed [BASE ...]` line: the scan that follows bounded indexes."""
+    for line in text.splitlines():
+        f = line.split()
+        if f[:2] == ["scan", "indexed"]:
+            return tuple(int(x, 16) for x in f[2:]) or True
+    return False
+
+
 def load_tables(text):
     """(gp offset or None, [(offset, pointers, state)]) of a map."""
     gp, states = None, []
@@ -395,7 +426,7 @@ def check_tables(relocs, text, image, payload):
     tabs = tables(relocs)
     if gp is None or [(t[0][0], len(t)) for t in tabs] != [(o, n) for o, n, _ in states]:
         raise SystemExit("datamap: the table lines are not the tables of the pointers (regenerate the map)")
-    refs = code_refs(image, payload, gp)
+    refs = code_refs(image, payload, gp, load_indexed(text))
     syms = image[3]
     for (lo, n, state), t in zip(states, tabs):
         read = any(lo <= x < t[-1][0] + t[-1][1] for x in refs)
@@ -482,6 +513,10 @@ def main(argv):
         funcs = read_functions(argv[2])
         rest = argv[3:]
         opts = {}
+        indexed = False
+        for x in [x for x in rest if x.split("=")[0] == "--indexed"]:
+            indexed = tuple(int(b, 16) for b in x.partition("=")[2].split(",") if b) or True
+            rest.remove(x)
         while "--elf" in rest or "--gp" in rest:
             i = min(rest.index(k) for k in ("--elf", "--gp") if k in rest)
             opts[rest[i]] = rest[i + 1]
@@ -492,8 +527,8 @@ def main(argv):
         gp, states = None, ()
         if "--elf" in opts:
             gp = int(opts["--gp"], 16)
-            states = table_states(tables(relocs), code_refs(elf_image(Path(opts["--elf"]).read_bytes()), payload, gp))
-        sys.stdout.write(dumps(payload, spans, relocs, name, gp, states, jumps))
+            states = table_states(tables(relocs), code_refs(elf_image(Path(opts["--elf"]).read_bytes()), payload, gp, indexed))
+        sys.stdout.write(dumps(payload, spans, relocs, name, gp, states, jumps, indexed))
         return 0
     if len(argv) in (3, 4) and argv[0] == "check":
         show(check(Path(argv[1]).read_bytes(), Path(argv[2]).read_text(), Path(argv[3]).read_bytes() if len(argv) == 4 else None))

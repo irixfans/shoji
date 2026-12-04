@@ -2335,6 +2335,7 @@ pub unsafe extern "C" fn save_router_port_status(node: u64, route: u64, buf: u64
 #[unsafe(export_name = "rb_fn_27b70")]
 #[unsafe(link_section = ".text.fn_27b70")]
 #[inline(never)]
+#[allow(named_asm_labels)]
 pub unsafe extern "C" fn vector_status_text(code: i64) -> u64 {
     unsafe {
         // 64-bit add: the same for the sign-extended 32-bit codes callers pass.
@@ -2344,7 +2345,10 @@ pub unsafe extern "C" fn vector_status_text(code: i64) -> u64 {
             asm!(".set push", ".set noreorder", "jr {t}", "daddiu $2, $2, 27944", ".set pop",
                  t = in(reg) rd64(g!(-31504) + (i << 3)), inout("$2") g!(-31496) => _);
         }
-        opaque(g!(-31496) + 28120)
+        let text = opaque(g!(-31496) + 28120);
+        // The table entry for -4 points at the return, 0x30 into SGI's routine; a free link finds it by this label.
+        asm!(".global rb_fn_27b70_at_30", "rb_fn_27b70_at_30:", options(nomem, nostack, preserves_flags));
+        text
     }
 }
 

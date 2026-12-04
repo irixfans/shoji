@@ -134,6 +134,8 @@ pub enum Error {
     ControlReadback(u64),
     /// `check` found the head still in big-endian system mode.
     BigEndian(Id),
+    /// The direct map (the value read) names no crossbar I/O port other than the head's own.
+    DirectMap(u64),
 }
 
 /// One head of one PIC: a crossbar widget and head 0 or 1.
@@ -196,6 +198,15 @@ impl Head {
     pub fn probe<B: Io>(self, b: &mut B) -> Result<(Id, bool), Error> {
         let raw = b.io_read(self.base() + ID, 8);
         Id::identify(raw).ok_or(Error::NotAPic(raw))
+    }
+
+    /// The Bedrock widget the PROM left in the direct map, read before `bring_up` overwrites it. Crossbar I/O ports are 8 to 0xf
+    /// and the Bedrock is never the head's own widget; an unwritten register (zero) fails both.
+    pub fn prom_bedrock_widget<B: Io>(self, b: &mut B) -> Result<u8, Error> {
+        let (_, le) = self.probe(b)?;
+        let dm = if le { self.read(b, DIRECT_MAP) } else { self.read_be(b, DIRECT_MAP) };
+        let w = (dm >> DIRECT_WIDGET_SHIFT & 0xf) as u8;
+        if w < 8 || w == self.widget { Err(Error::DirectMap(dm)) } else { Ok(w) }
     }
 
     pub fn bus_mode<B: Io>(self, b: &mut B) -> BusMode {

@@ -10985,6 +10985,7 @@ reloc 0x168608 8 fn_680cc
 reloc 0x168698 8 fn_67d4c
 # tables of code pointers inside functions: offset, pointers, whether our code can read them (gp is the PROM's global pointer)
 gp 0x16f740
+scan indexed 0x6caf8
 # table offset pointers state
 table 0x6baa8 16 dead
 table 0x6bb48 4 dead
@@ -10995,7 +10996,7 @@ table 0x6bf70 64 dead
 table 0x6c178 247 dead
 table 0x6c940 1 dead
 table 0x6ca28 26 dead
-table 0x6cb28 1 dead
+table 0x6cb28 1 live
 table 0x6cb50 76 dead
 table 0x6cdb0 85 live
 table 0x6d058 7 live
@@ -11003,13 +11004,11 @@ table 0x6d1c8 100 dead
 table 0x6d4e8 105 dead
 table 0x6d830 368 dead
 table 0x6e3c0 1 dead
-table 0x6e3d8 54 dead
-table 0x6e590 88 dead
-table 0x6e868 32 dead
-table 0x6e968 19 dead
-table 0x6ea00 1 dead
-table 0x6ed30 16 dead
-table 0x6edd0 54 dead
+table 0x6e3d8 54 live
+table 0x6e590 88 live
+table 0x6e868 52 live
+table 0x6ed30 16 live
+table 0x6edd0 54 live
 table 0x89a24 1 dead
 table 0x89af4 1 dead
 table 0x89bc4 1 dead
@@ -11018,7 +11017,7 @@ table 0x89d64 1 dead
 table 0x89e34 1 dead
 table 0x89f04 1 dead
 table 0x89fd4 1 dead
-table 0x8a9e0 6 dead
+table 0x8a9e0 6 live
 table 0x8ab50 1 dead
 table 0x8ab68 1 dead
 table 0x8ab78 1 dead

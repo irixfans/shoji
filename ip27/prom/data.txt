@@ -3180,15 +3180,16 @@ jump 0x00280 fn_02c48
 jump 0x00300 fn_02d3c+0x1f4
 # tables of code pointers inside functions: offset, pointers, whether our code can read them (gp is the PROM's global pointer)
 gp 0xe5028
+scan indexed
 # table offset pointers state
 table 0x5b080 39 dead
 table 0x5b1c0 49 dead
 table 0x5b420 311 dead
-table 0x5be08 1 dead
+table 0x5be08 1 live
 table 0x5be30 7 dead
-table 0x5be90 1 dead
+table 0x5be90 1 live
 table 0x5bea8 16 dead
-table 0x5bf58 1 dead
+table 0x5bf58 1 live
 table 0x5bf80 339 dead
 table 0x5ca18 85 dead
 table 0x5ccc0 10 live

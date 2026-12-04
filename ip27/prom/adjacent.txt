@@ -1,0 +1,4 @@
+# Code that cannot move apart (tools/pack/freelink.py, `adjacent`): LO HI, every function starting in [LO, HI) stays.
+0x03df4 0x03e30 the cache-tag setters fall through: 0x3df4 into 0x3e04, 0x3e04 into 0x3e08, 0x3e08 into 0x3e2c
+0x0411c 0x045bc the coprocessor 0 reader and writer tables and the FP register read and write tables, each entered at an 8-byte stride from its dispatcher
+0x0512c 0x0513d 0x512c ends by falling into 0x513c

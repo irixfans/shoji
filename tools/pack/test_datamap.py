@@ -280,6 +280,10 @@ class Tables(unittest.TestCase):
         r = [(0x100 + 8 * k, 8, "fn_" + f, 4) for k, f in enumerate("aabbbaa")]
         self.assertEqual([len(t) for t in datamap.tables(r)], [7])
 
+    def test_a_run_of_nineteen_defaults_between_two_runs_belongs_to_the_table(self):
+        r = [(0x100 + 8 * k, 8, "fn_" + f, 4) for k, f in enumerate("aa" + "b" * 19 + "aa")]
+        self.assertEqual([len(t) for t in datamap.tables(r)], [23])
+
     def test_a_run_that_does_not_come_back_starts_another_table(self):
         r = [(0x100 + 8 * k, 8, "fn_" + f, 4) for k, f in enumerate("aabbcc")]
         self.assertEqual([len(t) for t in datamap.tables(r)], [2, 2, 2])
@@ -303,12 +307,37 @@ class CodeRefs(unittest.TestCase):
     def test_a_little_endian_elf_reads_the_same(self):
         self.assertIn(0x100, self.refs(load_table_base(), "<"))
 
+    def test_a_constant_summed_by_dadd_is_a_reference(self):
+        words = [mips(0x0F, 0, 9, 0xC000), mips_r(0x3C, 9, 0, 9, 0), mips(0x0F, 0, 10, 0x1FC0), mips(0x0D, 10, 10, 0x100),
+                 mips_r(0x2C, 11, 9, 10), mips(0x19, 11, 11, 8)]
+        self.assertIn(0x108, self.refs(words))
+
     def test_a_value_loaded_through_gp_is_a_reference_when_the_slot_holds_a_table_address(self):
         p, _ = table_map()
         p = bytearray(p)
         p[0x300:0x308] = ptr(0x108)
         words = [mips(0x37, 28, 9, 0)]
         self.assertIn(0x108, datamap.code_refs(datamap.elf_image(make_elf(words)), bytes(p), 0x300))
+
+    def test_a_bounded_index_added_to_a_constant_addresses_the_span_when_asked(self):
+        words = [mips(0x0F, 0, 9, 0x1FC0), mips(0x0D, 9, 9, 0x100), mips(0x0B, 10, 8, 3), mips_r(0x38, 11, 0, 10, 3),
+                 mips_r(0x2D, 12, 9, 11), mips(0x37, 12, 13, 0)]
+        elf = datamap.elf_image(make_elf(words))
+        p, _ = table_map()
+        self.assertEqual({x for x in datamap.code_refs(elf, p, 0x300, True) if 0x100 <= x < 0x140}, {0x100, 0x104, 0x108, 0x10C, 0x110, 0x114})
+        self.assertEqual({x for x in datamap.code_refs(elf, p, 0x300) if 0x100 <= x < 0x140}, {0x100})
+
+    def test_a_bounded_index_addresses_the_span_only_from_the_bases_the_map_names(self):
+        words = [mips(0x0F, 0, 9, 0x1FC0), mips(0x0D, 9, 9, 0x100), mips(0x0B, 10, 8, 3), mips_r(0x38, 11, 0, 10, 3),
+                 mips_r(0x2D, 12, 9, 11), mips(0x37, 12, 13, 0)]
+        elf = datamap.elf_image(make_elf(words))
+        p, _ = table_map()
+        span = lambda only: {x for x in datamap.code_refs(elf, p, 0x300, only) if 0x100 <= x < 0x140}
+        self.assertEqual(span((0x100,)), {0x100, 0x104, 0x108, 0x10C, 0x110, 0x114})
+        self.assertEqual(span((0x200,)), {0x100})
+        self.assertEqual(datamap.load_indexed("scan indexed 0x100 0x200\n"), (0x100, 0x200))
+        self.assertIs(datamap.load_indexed("scan indexed\n"), True)
+        self.assertIs(datamap.load_indexed("gp 0x300\n"), False)
 
     def test_a_register_overwritten_by_an_unmodelled_instruction_forgets_its_constant(self):
         words = [mips(0x0F, 0, 9, 0x1FC0), mips(0x0D, 9, 9, 0x100), mips_r(0x3F, 9, 0, 11, 0),     # dsra32 t1, t3, 0
@@ -409,7 +438,7 @@ class Committed(unittest.TestCase):
         spans, rel, jumps = datamap.classify(pay, funcs, datamap.data_functions(funcs, (root / "subsystems.tsv").read_text()),
                                              datamap.monitor(pay), datamap.VECTOR_AREA[port])
         gp, states = datamap.load_tables(text)
-        self.assertEqual(datamap.dumps(pay, spans, rel, port, gp, states, jumps), text, "data.txt is stale: regenerate it")
+        self.assertEqual(datamap.dumps(pay, spans, rel, port, gp, states, jumps, datamap.load_indexed(text)), text, "data.txt is stale: regenerate it")
 
     def test_ip27(self):
         self.run_port("ip27", "IP27PROM_PAYLOAD", 1690, "IP27PROM_ELF")

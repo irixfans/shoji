@@ -191,6 +191,32 @@ fn check_refuses_a_big_endian_head_and_leaves_it_alone() {
 }
 
 #[test]
+fn the_bedrock_widget_is_read_from_the_proms_direct_map_in_either_byte_order() {
+    for widget in [0xa, 0xb] {
+        let mut big = Chip::new(15, 0, 0x3d10_2049);
+        big.regs.insert(DIRECT_MAP, (widget as u64) << 20 | 0x2_0000);
+        assert_eq!(Head::new(15, 0).prom_bedrock_widget(&mut big), Ok(widget));
+        let mut little = Chip::new(15, 0, 0x3d10_2049);
+        little.regs.insert(CONTROL, 0x0f00_300f);
+        little.regs.insert(DIRECT_MAP, (widget as u64) << 20);
+        assert_eq!(Head::new(15, 0).prom_bedrock_widget(&mut little), Ok(widget));
+        assert!(big.log.is_empty() && little.log.is_empty(), "reading writes nothing");
+    }
+}
+
+#[test]
+fn a_direct_map_that_names_no_crossbar_port_is_refused() {
+    // an unwritten register, a widget below the I/O ports, and the head's own widget
+    for dm in [0, 0x0070_0000, 0x00f0_0000] {
+        let mut c = Chip::new(15, 0, 0x3d10_2049);
+        c.regs.insert(DIRECT_MAP, dm);
+        assert_eq!(Head::new(15, 0).prom_bedrock_widget(&mut c), Err(Error::DirectMap(dm)), "{dm:#x}");
+    }
+    let mut c = Chip::new(15, 0, 0x2d00_2049);
+    assert!(matches!(Head::new(15, 0).prom_bedrock_widget(&mut c), Err(Error::NotAPic(_))));
+}
+
+#[test]
 fn check_clears_swappers_and_points_the_direct_map_at_the_bedrock() {
     let mut c = Chip::new(15, 0, 0x3d10_2049);
     c.regs.insert(CONTROL, 0x0f00_300f);
