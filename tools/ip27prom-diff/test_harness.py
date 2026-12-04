@@ -292,6 +292,70 @@ class FreeLinkEngine(unittest.TestCase):
         self.assertEqual(got.ret, base + 0x104)
         self.assertEqual(self.place.align(stock, t(("CALL", "f", base + 0x314), ("MF", 30, base + 0x304))).events[0], ("CALL", "f", base + 0x314))   # SGI's was 0x4, not 0x14
 
+    def test_a_moved_code_address_inside_a_buffer_a_call_gets_compares_as_sgis(self):
+        base = H.FLASH_ALIASES[2]
+        q = lambda v: struct.pack(">Q", v)
+        t = lambda b: H.Trace([("CALL", "f", b)], 0, {}, [], 0, None)
+        stock = q(7) + q(base + 0x4) + q(base + 0x4)
+        got = self.place.align(H.Trace([("CALL", "f", stock)], 0, {}, [], 0, None), t(q(7) + q(base + 0x304) + q(base + 0x314)))
+        self.assertEqual(got.events[0][2], q(7) + q(base + 0x4) + q(base + 0x314))      # the second doubleword was SGI's 0x4; the third is not
+
+    def test_a_code_address_inside_an_output_compares_as_sgis(self):
+        base = H.FLASH_ALIASES[2]
+        q = lambda v: struct.pack(">Q", v)
+        t = lambda o: H.Trace([], 0, {}, [o], 0, None)
+        self.assertEqual(self.place.align(t(q(base + 0x4)), t(q(base + 0x304))).out, [q(base + 0x4)])
+        self.assertEqual(self.place.align(t(b"\0" * 4 + q(base + 0x4)), t(b"\0" * 4 + q(base + 0x304))).out, [b"\0" * 4 + q(base + 0x4)])
+
+    def test_a_stub_that_returns_sgis_address_of_a_function_returns_ours(self):
+        place = H.Placement({0x0: 0x300, 0x100: 0x400}, [(0x100, 0x140), (0x300, 0x340), (0x400, 0x408)], self.sizes, {0x0: 0x20, 0x100: 8})
+        base = H.FLASH_ALIASES[2]
+        body = [DADDIU(29, 29, -16), SD(29, 31, 8), JAL(0x400), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        scn = H.Scenario("t", 0, stubs={0x100: H.Stub(ret=base + 0x100)})
+        t = H.run_one(image((0x300, body)), scn, self.fns, place=place)
+        self.assertEqual(t.ret, base + 0x400)
+
+    def test_a_patched_doubleword_that_is_sgis_address_of_a_function_becomes_ours(self):
+        place = H.Placement({0x0: 0x300, 0x100: 0x400}, [(0x100, 0x140), (0x300, 0x340), (0x400, 0x408)], self.sizes, {0x0: 0x20, 0x100: 8})
+        base = H.FLASH_ALIASES[2]
+        scn = H.Scenario("t", 0, patch=[(0x800, struct.pack(">Q", base + 0x100)), (0x808, b"\x01\x02")])
+        self.assertEqual(place.ours_scenario(scn).patch, [(0x800, struct.pack(">Q", base + 0x400)), (0x808, b"\x01\x02")])
+
+    def test_a_device_word_that_is_sgis_address_of_a_function_or_its_complement_becomes_ours(self):
+        base, m64 = H.FLASH_ALIASES[2], (1 << 64) - 1
+        scn = H.Scenario("t", 0, dev={0x10: base + 0x100, 0x18: ~(base + 0x100) & m64, 0x20: [base + 0x100, 7], 0x28: 5})
+        dev = self.place.ours_scenario(scn).dev
+        self.assertEqual(dev, {0x10: base + 0x400, 0x18: ~(base + 0x400) & m64, 0x20: [base + 0x400, 7], 0x28: 5})
+
+    def test_a_stub_at_an_address_inside_a_function_is_handed_over_where_it_runs(self):
+        base = H.FLASH_ALIASES[2]
+        scn = H.Scenario("t", 0, stubs={0x110: 0}, args=(base + 0x110, base + 0x120))
+        self.assertEqual(self.place.ours_scenario(scn).args, (base + 0x410, base + 0x120))
+
+    def test_align_maps_back_a_raw_offset_a_nested_tuple_a_hex_string_and_a_complement(self):
+        p, base = self.place, H.FLASH_ALIASES[2]
+        t = lambda *ev: H.Trace(list(ev), 0, {}, [], 0, None)
+        m64 = (1 << 64) - 1
+        stock = t(("CALL", "f", 0x4, (base + 0x4, 0, 2), "%016x" % (base + 0x4), m64 ^ (base + 0x4)))
+        ours = t(("CALL", "f", 0x304, (base + 0x304, 0, 2), "%016x" % (base + 0x304), m64 ^ (base + 0x304)))
+        self.assertEqual(p.align(stock, ours).events, stock.events)
+        other = t(("CALL", "f", 0x314, (base + 0x314, 0, 2), "%016x" % (base + 0x314), m64 ^ (base + 0x314)))
+        self.assertEqual(p.align(stock, other).events, other.events)        # SGI's value was 0x4, not 0x14
+
+    def test_a_patch_inside_a_moved_function_goes_with_it(self):
+        body = [DADDIU(29, 29, -16), SD(29, 31, 8), JAL(0x400), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        scn = H.Scenario("t", 0, patch=[(0x8, bytes(4))])           # the call's word, at SGI's offset
+        t = H.run_one(image((0x300, body)), scn, self.fns, place=self.place)
+        self.assertEqual((t.error, t.events), (None, []))
+
+    def test_a_popped_callback_answers_with_ours_once(self):
+        place = H.Placement({0x0: 0x300, 0x100: 0x400, 0x400: 0x500}, [(0x100, 0x140), (0x300, 0x340), (0x400, 0x408), (0x500, 0x508)], {**self.sizes, 0x400: 8}, {0x0: 0x20, 0x100: 8, 0x400: 8})
+        base = H.FLASH_ALIASES[2]
+        body = [DADDIU(29, 29, -16), SD(29, 31, 8), JAL(0x400), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        scn = H.Scenario("t", 0, stubs={0x100: H.Stub(ret=[base + 0x100, 5])})
+        t = H.run_one(image((0x300, body)), scn, self.fns, place=place)
+        self.assertEqual(t.ret, base + 0x400)      # ours for 0x100, not ours for 0x400 (which SGI also has a function at)
+
     def test_the_code_under_test_runs_where_the_link_put_it_and_its_callee_is_stubbed_there(self):
         body = [DADDIU(29, 29, -16), SD(29, 31, 8), JAL(0x400), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
         img = image((0x300, body))
@@ -301,6 +365,15 @@ class FreeLinkEngine(unittest.TestCase):
     def test_a_pointer_to_the_callee_at_sgis_address_is_stubbed_too(self):
         body = [lui(8, 0xBFC0), i_(0x0D, 8, 8, 0x100), DADDIU(29, 29, -16), SD(29, 31, 8), r_(8, 0, 31, 9), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
         t = H.run_one(image((0x300, body)), H.Scenario("t", 0), self.fns, place=self.place)
+        self.assertEqual((t.error, [e[:2] for e in t.events]), (None, [("CALL", "callee")]))
+
+
+    def test_a_callback_the_scenario_hands_over_at_sgis_address_runs_at_ours_when_another_section_holds_sgis(self):
+        place = H.Placement({0x0: 0x300, 0x100: 0x400}, [(0x100, 0x140), (0x300, 0x340), (0x400, 0x408)], self.sizes, {0x0: 0x20, 0x100: 8})
+        base = H.FLASH_ALIASES[2]
+        self.assertEqual((place.ours_value(base + 0x100), place.ours_value(base + 0x104), place.ours_value(5)), (base + 0x400, base + 0x104, 5))
+        body = [DADDIU(29, 29, -16), SD(29, 31, 8), r_(4, 0, 31, 9), NOP, LD(29, 31, 8), DADDIU(29, 29, 16), JR_RA, NOP]
+        t = H.run_one(image((0x300, body)), H.Scenario("t", 0, args=(base + 0x100,)), self.fns, place=place)
         self.assertEqual((t.error, [e[:2] for e in t.events]), (None, [("CALL", "callee")]))
 
 

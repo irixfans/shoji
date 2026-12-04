@@ -43,6 +43,8 @@ SGI's function, and puts each callee's stub at ours and at SGI's (a scenario may
 that is a flash address of our code is taken back to SGI's address for it before the runs compare, so a string kept in a function's own
 section compares as the same pointer. A scenario that makes our code read data at an SGI address inside a function's old range (a table
 kept in a function, a string in a function) fails on a free image until the Rust names the object by symbol: `--free` shows which.
+A scripted device word that is SGI's address of a function (or its complement, a check word) is handed to our run as ours, like an argument.
+A `documented` divergence that comes from the default layout's code sitting where SGI's flash is free is marked `default_layout_only`; a free image must match.
 
 ## Little-endian rebuilds
 

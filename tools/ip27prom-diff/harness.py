@@ -130,6 +130,7 @@ class Scenario:
     budget: int = 200000
     note: str = ""                      # the unverified path the scenario exercises
     expect_divergence: str = ""         # a documented divergence: the scenario passes only if it still diverges
+    default_layout_only: bool = False   # expect_divergence is the default layout's: a free link must match SGI's run
     on_dev_write: Optional[Callable] = None      # function(machine, address, width, value)
     reach: tuple = ()                   # event prefixes the stock run must produce: proof the scenario takes its path
     sp_args: tuple = ()                 # stack arguments (past the eighth): doublewords at sp+0 upward
@@ -217,6 +218,7 @@ class Machine:
         self.scn = scn
         self.canon = canon or {}
         self.entry_at = None                # a free link's address of the code under test
+        self.place = None                   # a free link's Placement
         self.little = little
         self.E = "<" if little else ">"
         self.model = Model(scn, image if data is None else data)
@@ -361,6 +363,8 @@ class Machine:
             ret = ret(self, args)
         elif isinstance(ret, (list, tuple)):
             ret = ret[min(n, len(ret) - 1)]
+        if self.place:
+            ret = self.place.ours_value(ret & M64)  # a stub that hands back SGI's address of a function hands back ours
         self.w(2, ret & M64)
         if st.stop:
             self.stopped = True
@@ -559,15 +563,81 @@ class Placement:
                     return base + self.inverse[i][2] + (v - base - self.inverse[i][0])
         return v
 
+    def sgi_offset(self, v):
+        """`v`, a flash offset in one of our functions, as SGI's offset for it; anything else is as it was."""
+        i = bisect.bisect_right(self.inverse, (v, FLASH, 0)) - 1
+        return self.inverse[i][2] + v - self.inverse[i][0] if i >= 0 and v < self.inverse[i][1] else v
+
+    def ours_value(self, v, stubs=()):
+        """`v` with SGI's address for a function's entry, or for a stub the scenario names (a callback the scenario hands
+        over), turned into our address for it, as the free link's relocation does for a pointer in the data; anything else
+        is as it was."""
+        for base in FLASH_ALIASES:
+            if isinstance(v, int) and (v - base in self.start or v - base in stubs):
+                return base + self.ours(v - base)
+        return v
+
+    def ours_scenario(self, scn):
+        """`scn` with each 64-bit argument, register, `init` and `patch` doubleword that is SGI's address of a function's entry
+        or of one of its stubs moved to ours (where the stub runs)."""
+        mv = lambda v: self.ours_value(v, scn.stubs)
+        init = [(a, struct.pack(">Q", mv(struct.unpack(">Q", b)[0]))) if len(b) == 8 else (a, b) for a, b in scn.init]
+        patch = [(a, struct.pack(">Q", mv(struct.unpack(">Q", b)[0]))) if len(b) == 8 else (a, b) for a, b in scn.patch]
+
+        def dev(v):     # a scripted device word: an address, or its complement (a check word)
+            if isinstance(v, (list, tuple)):
+                return [dev(x) for x in v]
+            if not isinstance(v, int) or v < 0 or v > M64:
+                return v
+            c = mv(~v & M64)
+            return mv(v) if mv(v) != v else ~c & M64 if c != ~v & M64 else v
+        return dataclasses.replace(scn, init=init, patch=patch, args=tuple(mv(a) for a in scn.args),
+                                   regs={k: mv(v) for k, v in scn.regs.items()},
+                                   dev={a: dev(v) for a, v in scn.dev.items()})
+
     def align(self, stock, ours):
         """`ours` with each value that differs from SGI's run's in the same place, and is our code's address for it, put back
-        to SGI's. A value that agrees stays, so a scenario's own flash-shaped constant is never rewritten."""
+        to SGI's. A value that agrees stays, so a scenario's own flash-shaped constant is never rewritten. The place may be
+        an int or a flash offset (a function pointer kept as a 32-bit word), the complement of an address (a check word), a
+        16-digit hex string (a record's field a view read) or inside a tuple."""
+        m64 = (1 << 64) - 1
+
+        def back(v):
+            if isinstance(v, int) and 0 <= v < FLASH:
+                return self.sgi_offset(v)
+            if isinstance(v, str) and len(v) == 16:
+                try:
+                    return "%016x" % self.sgi_value(int(v, 16))
+                except ValueError:
+                    return v
+            return self.sgi_value(v)
+
         def fix(a, b):
-            return self.sgi_value(b) if a != b and self.sgi_value(b) == a else b
+            if isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b):
+                return tuple(fix(x, y) for x, y in zip(a, b))
+            if isinstance(a, bytes) and isinstance(b, bytes) and a != b and len(a) == len(b):
+                # a buffer (a record a call gets, a region a scenario reads back): each doubleword, at any offset, that holds
+                # our address where SGI's run has SGI's
+                out, i = bytearray(b), 0
+                while i + 8 <= len(b):
+                    w = struct.unpack_from(">Q", b, i)[0]
+                    if b[i:i + 8] != a[i:i + 8] and struct.pack(">Q", self.sgi_value(w)) == a[i:i + 8]:
+                        out[i:i + 8] = a[i:i + 8]
+                        i += 8
+                    else:
+                        i += 1
+                return bytes(out)
+            if a == b:
+                return b
+            if back(b) == a:
+                return a
+            if isinstance(a, int) and isinstance(b, int) and self.sgi_value(m64 ^ b) == m64 ^ a:
+                return a
+            return b
         ev = [tuple(fix(x, y) for x, y in zip(e, f)) + f[len(e):] if len(e) <= len(f) else f for e, f in zip(stock.events, ours.events)]
         ev += ours.events[len(ev):]
         saved = {k: fix(stock.saved.get(k), v) for k, v in ours.saved.items()}
-        return dataclasses.replace(ours, events=ev, ret=fix(stock.ret, ours.ret), saved=saved)
+        return dataclasses.replace(ours, events=ev, ret=fix(stock.ret, ours.ret), saved=saved, out=[fix(a, b) for a, b in zip(stock.out, ours.out)] + ours.out[len(stock.out):])
 
     def covered(self, lo, hi):
         i = bisect.bisect_right(self.reserved, (hi, 0)) - 1
@@ -578,9 +648,11 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     """Run `scn` on `image`. With `little`, the CPU is little-endian and `image` holds its instruction words;
     `data` is then the flash as bytes in address order (what loads read). With `place`, `image` is a free link: every
     stub and the code under test are at our addresses, and each stub is also at SGI's, which a scenario may pass as a pointer."""
+    if place:
+        scn = place.ours_scenario(scn)
     if scn.patch:
         data = bytearray(image if data is None else data)       # a patch is data: a flag word, not an instruction
-        for off, b in scn.patch:
+        for off, b in ((place.ours(o), b) for o, b in scn.patch) if place else scn.patch:
             data.extend(b"\xff" * (off + len(b) - len(data)))   # a patch past the image's end lands there, not at its tail
             data[off:off + len(b)] = b
         if not little:
@@ -600,6 +672,7 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     m = Machine(image, scn, stubs, little, data, nowrite, canon)
     if place:
         m.entry_at = entry
+        m.place = place
     m.run(entry, scn.args, scn.sp_args)
     out = [bytes(m.model.read(a, n)) for a, n in scn.out]
     out += [m.mu.reg_read(getattr(mc, "UC_MIPS_REG_F%d" % n)).to_bytes(8, "big") for n in scn.fout]
@@ -840,12 +913,13 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
     if miss:
         return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a, b)
     diff = compare(a, b)
-    if diff and scn.expect_divergence:
+    expect = "" if place and scn.default_layout_only else scn.expect_divergence
+    if diff and expect:
         return Outcome(scn, "documented", diff, a, b)
     if diff:
         return Outcome(scn, "diverge", diff, a, b)
-    if scn.expect_divergence:
-        return Outcome(scn, "stale", ["documented divergence no longer occurs: " + scn.expect_divergence], a, b)
+    if expect:
+        return Outcome(scn, "stale", ["documented divergence no longer occurs: " + expect], a, b)
     if scn.same_count and a.insns != b.insns:
         return Outcome(scn, "diverge", ["instructions retired: %d stock, %d rebuilt" % (a.insns, b.insns)], a, b)
     at = place.ours(off) if place else off

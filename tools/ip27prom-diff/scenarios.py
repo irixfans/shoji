@@ -339,8 +339,8 @@ def loader_stubs(over):
     return s
 
 
-BUS_ERROR_MESSAGE = ("the 'Bus error trying to access BASEIO PROM' message goes through fn_569cc (the log routine) in the rebuild "
-                     "and through fn_57844 (printf) in SGI's code: a finding against the rebuild")
+BUS_ERROR_MESSAGE = ("the retry reads entry 1 of the PROM's own header at 0x74e00, past its end at 0x74ed8: SGI's flash is zero there "
+                     "and the default layout's overflow code is not, so the '%s segment %s' text differs (the function is SGI's bytes)")
 NAME = BUF + 0x300
 for name, flags, over in (
         ("flash_load_only", 3, {}),
@@ -351,7 +351,7 @@ for name, flags, over in (
     add(Scenario(
         "s4b.fn_47c9c.load_baseio_" + name, 0x47C9C, args=(NAME, flags, 0x77), regs={"gp": GP}, ram=HDR_RAM,
         init=[(NAME, b"sash\0")], stubs=loader_stubs(over), ret_bits=64, reach=(("CALL", "fn_5aee4"),) if flags & 1 and "unset" not in name else (),
-        dev_default=lambda m, a, w: 0, budget=400000, expect_divergence=BUS_ERROR_MESSAGE if "bus_error" in name else "",
+        dev_default=lambda m, a, w: 0, budget=400000, expect_divergence=BUS_ERROR_MESSAGE if "bus_error" in name else "", default_layout_only="bus_error" in name,
         note="the flash path: window behind the Bridge, bus-error guard, checksum, and the retry from the PROM's own copy"))
 
 
