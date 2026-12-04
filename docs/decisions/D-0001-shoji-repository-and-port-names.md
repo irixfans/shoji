@@ -3,6 +3,7 @@
 - Date: 2026-11-22
 - Decided by: owner
 - Status: in force; amended 2026-11-27: directories carry IP numbers and the codenames are display names (see the amendment at the end)
+- Amended on 2026-12-03 by [D-0039](D-0039-os-type.md): the dual-boot selector is `os_type`, not `osmode`
 
 ## Context
 

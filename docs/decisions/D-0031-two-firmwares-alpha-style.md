@@ -3,6 +3,7 @@
 - Date: 2026-11-26
 - Decided by: owner
 - Status: in force, amended 2026-11-28 (space by tuned LZMA, elite packers where measured) and twice on 2026-11-27: the little-endian firmware is a build of SGI's rebuilt PROM, not a thin NT console, and the owner's review of the dual-boot image settled how it fits (see the amendments at the end). Nothing built beyond what the chain loader already does on QEMU and a first packed IP27 image
+- Amended on 2026-12-03 by [D-0039](D-0039-os-type.md): `os_type` replaces the `boot ... nt` switch and the Return to IRIX item as the user's control
 
 ## Context
 
