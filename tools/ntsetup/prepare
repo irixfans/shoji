@@ -12,6 +12,8 @@
 #          gives the HAL (default origint.dll)
 #   DISPLAY_SYS  optional: a display miniport (crime.sys, newport.sys) the CD copy carries as jazzg364.sys, the frame-buffer entry that Setup
 #                loads for a machine whose display is not a VGA card; an OEM display entry (OEM_FILES) is what the installed system runs
+#   OEM_TREE_CD  optional: a directory laid over the CD's \$OEM$ (CMDLINES.TXT, $$, drive-letter folders; TEXTMODE is made from the OEM set)
+#   OEM_TREE_LS  optional: the same for the local source on D:, which is what Setup reads when the answer file says MsDosInitiated
 # Needs xorriso and mtools.
 set -eu
 out=$1
@@ -30,6 +32,7 @@ cp "$setup/txtsetup.oem" "$out/oem/"
 cp "$HAL" "$out/oem/${HAL_NAME:-origint.dll}"
 for f in ${OEM_FILES:-}; do cp "$f" "$out/oem/"; done
 cp "$out/oem"/* "$out/cd/\$OEM\$/TEXTMODE/"
+[ -z "${OEM_TREE_CD:-}" ] || cp -R "$OEM_TREE_CD"/. "$out/cd/\$OEM\$/"
 cp "$sif" "$out/cd/MIPS/WINNT.SIF"
 [ -z "${KBD:-}" ] || cp "$KBD" "$out/cd/MIPS/I8042PRT.SYS"
 [ -z "${DISPLAY_SYS:-}" ] || cp "$DISPLAY_SYS" "$out/cd/MIPS/JAZZG364.SYS"
@@ -38,7 +41,7 @@ rm -f "$out/setup.iso"
 sh "$here/mkiso.sh" "$out/setup.iso" "$out/cd" >/dev/null 2>&1
 # the local source comes from the CD copy, so the installed system gets the same keyboard driver
 sh "$here/mkdisk.sh" "$out/disk.raw"
-NT_CD=$out/setup.iso sh "$here/mklocalsrc.sh" "$out/disk.raw" "$out/lsw" "$out/oem" >/dev/null
+NT_CD=$out/setup.iso sh "$here/mklocalsrc.sh" "$out/disk.raw" "$out/lsw" "$out/oem" ${OEM_TREE_LS:+"$OEM_TREE_LS"} >/dev/null
 chmod -R u+w "$out/lsw"
 rm -rf "$out/lsw" "$out/cd"
 echo "prepare: $out/setup.iso $out/disk.raw"

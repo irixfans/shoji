@@ -339,8 +339,6 @@ def loader_stubs(over):
     return s
 
 
-BUS_ERROR_MESSAGE = ("the retry reads entry 1 of the PROM's own header at 0x74e00, past its end at 0x74ed8: SGI's flash is zero there "
-                     "and the default layout's overflow code is not, so the '%s segment %s' text differs (the function is SGI's bytes)")
 NAME = BUF + 0x300
 for name, flags, over in (
         ("flash_load_only", 3, {}),
@@ -351,7 +349,7 @@ for name, flags, over in (
     add(Scenario(
         "s4b.fn_47c9c.load_baseio_" + name, 0x47C9C, args=(NAME, flags, 0x77), regs={"gp": GP}, ram=HDR_RAM,
         init=[(NAME, b"sash\0")], stubs=loader_stubs(over), ret_bits=64, reach=(("CALL", "fn_5aee4"),) if flags & 1 and "unset" not in name else (),
-        dev_default=lambda m, a, w: 0, budget=400000, expect_divergence=BUS_ERROR_MESSAGE if "bus_error" in name else "", default_layout_only="bus_error" in name,
+        dev_default=lambda m, a, w: 0, budget=400000,
         note="the flash path: window behind the Bridge, bus-error guard, checksum, and the retry from the PROM's own copy"))
 
 
@@ -724,6 +722,10 @@ for fn, a, b in ((0x59A0, 61, 2), (0x5A1C, 60, 3)):
     add(Scenario(
         "r.fn_%05x.enter_uncached" % fn, fn, regs={"gp": GP}, stubs={0x57F0: Stub(0, 5, "fn_057f0")},
         ret_bits=0, note="the body runs through the uncached alias and returns through the mapped one"))
+for node in (0, 1):
+    add(Scenario(
+        "r.fn_05a98.enter_uncached_node_%d" % node, 0x5A98, args=(node,), regs={"gp": GP}, stubs={0x57F0: Stub(0, 5, "fn_057f0")},
+        ret_bits=0, note="the body of the node's flash window runs through the uncached alias and returns through the mapped one"))
 for flags in range(8):
     for stack in (0, BUF + 0x800):
         add(Scenario(

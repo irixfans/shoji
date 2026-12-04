@@ -3,7 +3,7 @@
     python3 -m unittest test_harness        (in the toolchain image, which has unicorn)
 
 The payload tests skip without IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (the rebuild's
-ip27prom.elf, from ip27/prom/build.sh).
+ip27prom.elf, from ip27/prom/build.sh; IP27PROM_LAYOUT=sgi if it is from --layout sgi).
 """
 import os
 import struct
@@ -562,7 +562,8 @@ class PayloadTests(unittest.TestCase):
         cls.scn = scenarios
         cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")
         cls.addClassCleanup(cls.work.cleanup)
-        cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"))
+        # the ELF is the free layout's (build.sh's default) unless IP27PROM_LAYOUT=sgi says it is the reference one
+        cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"), os.environ.get("IP27PROM_LAYOUT", "free") == "free")
 
     def test_every_scenario_passes_or_is_a_documented_divergence(self):
         bad = []

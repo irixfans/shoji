@@ -1,0 +1,10 @@
+; what an INF run from cmdlines.txt can do on MIPS NT 4.0
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Probe.AddReg
+
+[Probe.AddReg]
+HKLM,"Software\SgiProbe","inf",0,"ran"
+HKLM,"Software\Microsoft\Windows\CurrentVersion\RunOnce","SgiProbe",0,"D:\WINNT\PROBE\RUNONCE.CMD"

@@ -142,6 +142,38 @@ class Sizes(unittest.TestCase):
         self.assertEqual([r[0] for r in pf.size_rows(pf.piece_sizes(self.SECTIONS), self.FN, {0x200})], [0x200])
 
 
+class Layout(unittest.TestCase):
+    def test_the_ip27_builds_the_free_layout_by_default_and_the_ip35_still_the_sgi_one(self):
+        self.assertEqual((pf.layout_of("ip27", None), pf.layout_of("ip35", None)), ("free", "sgi"))
+        self.assertEqual((pf.layout_of("ip27", "sgi"), pf.layout_of("ip35", "free")), ("sgi", "free"))
+
+    def test_the_free_layout_is_placed_by_the_free_link_and_the_sgi_layout_by_the_overflow_list(self):
+        self.assertEqual(pf.layout_pass("ip27", "free", "/e.elf"), ["python3", "-I", "/src/tools/pack/freelink.py", "layout", "ip27", "/e.elf", "free-layout.txt"])
+        self.assertEqual(pf.layout_pass("ip35", "sgi", "/e.elf"),
+                         ["python3", "-I", "/src/ip27/prom/tools/ovf_layout.py", "--port", "ip35", "/e.elf", "functions.txt", "ovf-layout.txt"])
+
+    def test_only_the_free_layout_sets_prom_layout(self):
+        self.assertEqual((pf.layout_env("free"), pf.layout_env("sgi")), ({"PROM_LAYOUT": "free"}, {}))
+
+    def test_the_free_layout_always_has_a_second_pass_and_the_sgi_layout_only_for_overflow_code(self):
+        self.assertEqual([pf.needs_layout_pass(l, ovf) for l in ("free", "sgi") for ovf in (False, True)], [True, True, False, True])
+
+    def test_the_scenarios_run_on_the_free_image_for_a_free_link(self):
+        self.assertEqual(pf.run_argv("ip27", "free", "/e.elf"), ["--machine", "ip27", "--free", "/payload", "/e.elf"])
+        self.assertEqual(pf.run_argv("ip35", "sgi", "/e.elf"), ["--machine", "ip35", "/payload", "/e.elf"])
+
+    def test_a_function_that_outgrew_sgis_span_moves_in_the_free_layout(self):
+        sections, fn = [(".text.fn_100", 16), (".text.fn_200", 32), (".text.ovf.fn_300", 40)], {0x100: (16, "a"), 0x200: (24, "b"), 0x300: (32, "c")}
+        rows = pf.size_rows(pf.piece_sizes(sections), fn, layout="free")
+        self.assertEqual(pf.format_rows(rows), "0x100 16 16 yes\n0x200 32 24 moves\n0x300 40 32 moves\n")
+
+    def test_the_layout_option_is_checked_before_building(self):
+        for cmd in ("sizes", "scen"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+                pf.main([cmd, "--port", "ip27", "--layout", "hybrid"] + (["f.py"] if cmd == "scen" else []))
+            self.assertEqual(e.exception.code, 2)
+
+
 class Order(unittest.TestCase):
     def test_build_dirs(self):
         self.assertEqual(pf.build_dirs("ip27", "be"), ("mips64-r10000-none", "mips64-r10000-none", "ip27"))

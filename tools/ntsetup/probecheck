@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""usage: probecheck [--snapshot] DISK.raw [OUTDIR]   Reads a disk NT Setup made from the OEM probe tree (tools/ntsetup/probes) and prints one
+verdict line per question: what Setup copied, what cmdlines.txt ran and what it left in the registry. Host side, a stopped guest.
+Needs mtools, and hivexsh for the registry lines. OUTDIR gets the listings and the files the lines quote.
+With --snapshot it reads a disk stopped part-way through Setup instead: both listings, and which files hold answer-file text."""
+import pathlib
+import re
+import subprocess
+import sys
+
+ENV = {"MTOOLS_SKIP_CHECK": "1", "PATH": "/usr/bin:/bin"}
+PART = {"C": 32 * 512, "D": 12320 * 512}
+
+
+class Disk:
+    """The two FAT volumes of a Setup-made disk, read with mtools."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def _vol(self, drive):
+        return f"{self.path}@@{PART[drive]}"
+
+    def cat(self, drive, name):
+        r = subprocess.run(["mcopy", "-n", "-i", self._vol(drive), f"::{name}", "-"], env=ENV, capture_output=True)
+        return r.stdout if r.returncode == 0 else None
+
+    def walk(self, drive):
+        r = subprocess.run(["mdir", "-/", "-b", "-i", self._vol(drive), "::"], env=ENV, capture_output=True, text=True)
+        return [l.removeprefix("::").rstrip("/") for l in r.stdout.splitlines() if l.startswith("::/")]
+
+
+def text(data):
+    return data.decode("latin-1").strip() if data is not None else None
+
+
+def find(files, base):
+    return [f for f in files if f.rsplit("/", 1)[-1].upper() == base.upper()]
+
+
+def side(content):
+    """Which probe tree a marker file's text names."""
+    if content is None:
+        return None
+    return "ls" if "ls tree" in content else "cd" if "cd tree" in content else "unknown"
+
+
+def verdicts(read, listing, hive):
+    """(question, yes/no, evidence) lines. read(drive, path) gives a file's bytes or None, listing(drive) its paths, hive(name, key) the values of a registry key."""
+    out = []
+
+    def add(q, ok, ev):
+        out.append((q, "yes" if ok else "no", ev))
+
+    def copied(q, drive, path):
+        c = text(read(drive, path))
+        add(q, c is not None, f"{drive}:{path} " + (f"holds '{c}'" if c is not None else "is absent"))
+
+    copied("$OEM$\\$$ copies a file to %SystemRoot% in a new directory", "D", "/WINNT/PROBE/SOURCE.TXT")
+    copied("$OEM$\\$$ copies a file to system32", "D", "/WINNT/SYSTEM32/PRBSYS.TXT")
+    copied("$OEM$\\C copies to the root of C:", "C", "/PRBC.TXT")
+    copied("$OEM$\\D copies to the root of D:", "D", "/PRBD.TXT")
+    copied("$OEM$\\D copies a subfolder", "D", "/PRBDIR/IN.TXT")
+    for tag, name in (("only the local-source tree", "ONLYLS.TXT"), ("only the CD tree", "ONLYCD.TXT")):
+        add(f"a file that is in {tag} reaches %SystemRoot%", bool(find(listing("D"), name)),
+            f"{name} " + ("at " + ", ".join(find(listing("D"), name)) if find(listing("D"), name) else "is nowhere on D:"))
+    for q, name in (("$OEM$\\Net is copied somewhere that survives Setup", "PRBNET.TXT"),
+                    ("$OEM$\\Display is copied somewhere that survives Setup", "PRBDISP.TXT")):
+        hits = [f"{d}:{f}" for d in "CD" for f in find(listing(d), name)]
+        add(q, bool(hits), f"{name} " + ("at " + ", ".join(hits) if hits else "is on neither volume"))
+    add("the local source $WIN_NT$.~LS is gone from D:", not any(f.upper().startswith("/$WIN_NT$.~LS") for f in listing("D")),
+        "listing of D:")
+    src = text(read("D", "/WINNT/PROBE/SOURCE.TXT"))
+    if src is not None:
+        add("a file in both trees comes from the local source, not the CD", side(src) == "ls", f"the winner is the {side(src)} tree")
+    # cmdlines.txt
+    cd = text(read("D", "/PRBCMD1.TXT"))
+    add("cmdlines.txt runs", cd is not None, "D:/PRBCMD1.TXT " + (f"says the running directory is '{cd}'" if cd is not None else "is absent"))
+    add("the CD tree's cmdlines.txt runs", read("D", "/PRBCD.TXT") is not None, "D:/PRBCD.TXT")
+    env = text(read("D", "/PRBCMD2.TXT"))
+    if env is not None:
+        user = re.search(r"^USERNAME=(.*)$", env, re.M | re.I)
+        add("cmdlines.txt has an environment", True, f"USERNAME={user.group(1).strip() if user else '(unset)'}, {len(env.splitlines())} variables")
+    copied("a .cmd file copied by $$ runs from cmdlines.txt", "D", "/WINNT/PROBE/CMDL-CD.TXT")
+    # the registry
+    probe = hive("software", "\\SgiProbe")
+    add("rundll32 setupapi,InstallHinfSection from cmdlines.txt runs an INF", probe.get("inf") == "ran", f"SgiProbe\\inf = {probe.get('inf')!r}")
+    add("regedit /s from cmdlines.txt imports a file", probe.get("regedit") == "ran", f"SgiProbe\\regedit = {probe.get('regedit')!r}")
+    once = hive("software", "\\Microsoft\\Windows\\CurrentVersion\\RunOnce")
+    add("an INF's RunOnce value is registered", "SgiProbe" in once or read("D", "/WINNT/PROBE/RUNONCE-CD.TXT") is not None,
+        f"RunOnce\\SgiProbe = {once.get('SgiProbe')!r}")
+    ro = text(read("D", "/WINNT/PROBE/RUNONCE-CD.TXT"))
+    add("the RunOnce entry has run by the end of the run", ro is not None, "D:/WINNT/PROBE/RUNONCE-CD.TXT " + (f"says '{ro}'" if ro is not None else "is absent"))
+    for who in ("Administrator", "Default User"):
+        prof = f"/WINNT/Profiles/{who}/NTUSER.DAT"
+        probe_user = hive(prof, "\\Software\\SgiProbe")
+        tips = hive(prof, "\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Tips")
+        add(f"an INF's HKCU value reaches {who}'s profile", probe_user.get("hkcu") == "ran", f"{who}: SgiProbe\\hkcu = {probe_user.get('hkcu')!r}, Tips\\Show = {tips.get('Show')!r}")
+    name = hive("system", "\\ControlSet001\\Control\\ComputerName\\ComputerName").get("ComputerName")
+    add("the installed system has a computer name", name is not None, f"ControlSet001 ComputerName = {name!r}")
+    win = hive("software", "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon")
+    add("Winlogon is set to log Administrator on by itself", win.get("AutoAdminLogon") == "1" and win.get("DefaultUserName") == "Administrator",
+        f"AutoAdminLogon = {win.get('AutoAdminLogon')!r}, DefaultUserName = {win.get('DefaultUserName')!r}, DefaultPassword = {win.get('DefaultPassword')!r}")
+    return out
+
+
+SKIP = (".DLL", ".EXE", ".SYS", ".FON", ".TTF", ".NLS", ".BMP", ".HLP", ".CHM", ".SCR", ".CUR", ".ICO", ".CPL", ".DRV", ".SY_")
+
+
+def holders(read, listing, needles):
+    """The files on C: and D: whose text holds any of NEEDLES (case-insensitive): where Setup keeps what the answer file said.
+    Binaries by extension and everything under the local source's \\MIPS are skipped."""
+    found = []
+    for d in "CD":
+        names = listing(d)
+        dirs = {n.rsplit("/", i)[0] for n in names for i in range(1, n.count("/"))}
+        for f in names:
+            if f in dirs or f.upper().endswith(SKIP) or f.upper().startswith("/$WIN_NT$.~LS/MIPS/"):
+                continue
+            data = read(d, f)
+            if data and any(n.lower() in data.lower() for n in needles):
+                found.append(f"{d}:{f}")
+    return sorted(found)
+
+
+def parse_lsval(text):
+    """hivexsh's lsval output as {name: string, or "dword:XXXXXXXX"}; other value types are left out."""
+    return {m.group(1): m.group(2) if m.group(2) is not None else "dword:" + m.group(3)
+            for m in re.finditer(r'^"([^"]*)"=(?:"(.*)"|dword:([0-9a-f]{8}))$', text, re.M)}
+
+
+def hive_reader(disk, work):
+    """hive(name, key): the string values of a key in one of the installed hives, via hivexsh."""
+    cache = {}
+
+    def load(name):
+        if name not in cache:
+            data = disk.cat("D", name if name.startswith("/") else f"/WINNT/system32/config/{name}")
+            if data is not None:
+                p = work / name.strip("/").replace("/", "-").replace(" ", "_")
+                p.write_bytes(data)
+            cache[name] = p if data is not None else None
+        return cache[name]
+
+    def hive(name, key):
+        p = load(name)
+        if p is None:
+            return {}
+        r = subprocess.run(["hivexsh", str(p)], input=f"cd {key}\nlsval\n", env=ENV, capture_output=True, text=True)
+        return parse_lsval(r.stdout)
+
+    return hive
+
+
+def main(argv):
+    snapshot = argv[1] == "--snapshot"
+    argv = argv[:1] + argv[2:] if snapshot else argv
+    disk = Disk(argv[1])
+    work = pathlib.Path(argv[2] if len(argv) > 2 else ".")
+    work.mkdir(parents=True, exist_ok=True)
+    lists = {}
+
+    def listing(d):
+        if d not in lists:
+            lists[d] = disk.walk(d)
+            (work / f"listing-{d}.txt").write_text("\n".join(lists[d]) + "\n")
+        return lists[d]
+
+    if snapshot:
+        hits = holders(disk.cat, listing, [b"OemSkipEula", b"NoWaitAfterTextMode", b"MsDosInitiated"])
+        lines = [f"probe snapshot: {d}: {len(listing(d))} entries, local source {'present' if any(f.upper().startswith('/$WIN_NT$.~LS') for f in listing(d)) else 'absent'}" for d in "CD"]
+        lines += [f"probe snapshot: answer-file text is in {h}" for h in hits] or ["probe snapshot: answer-file text is in no file"]
+        (work / "snapshot.txt").write_text("\n".join(lines) + "\n")
+        print("\n".join(lines))
+        return 0
+    out = verdicts(disk.cat, listing, hive_reader(disk, work))
+    lines = [f"probe: {q}: {v} ({ev})" for q, v, ev in out]
+    (work / "verdicts.txt").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    # what Setup and the probe's commands left, small enough to keep beside the verdicts
+    for name in ("WINNT/setuplog.txt", "WINNT/setuperr.log", "PRBCMD1.TXT", "PRBCMD2.TXT", "PRBCMD3.TXT", "WINNT/PROBE/CMDL-CD.TXT",
+                 "WINNT/PROBE/CMDL-ROOTS.TXT", "WINNT/PROBE/RUNONCE-CD.TXT", "WINNT/PROBE/RUNONCE-ENV.TXT"):
+        data = disk.cat("D", f"/{name}")
+        if data is not None:
+            (work / name.rsplit("/", 1)[-1]).write_bytes(data)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

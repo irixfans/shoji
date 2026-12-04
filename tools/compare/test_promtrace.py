@@ -874,21 +874,21 @@ class LinkMap(unittest.TestCase):
         p.FUNCTIONS[:] = [0x100, 0x200, 0x300]
         self.addCleanup(p.FUNCTIONS.clear)
 
-    def image(self, at, size, ra):
-        img = bytearray(0x500)
+    def image(self, at, size, ra, words=None):
+        img = bytearray(0x600)
         for off, w in {at: 0x19 << 26 | 29 << 21 | 29 << 16 | -size & 0xFFFF, at + 4: store_word(0x3F, 29, 31, ra),
-                       at + 8: self.PTR_STORE}.items():
+                       at + 8: self.PTR_STORE, **(words or {})}.items():
             img[off:off + 4] = w.to_bytes(4, "big")
         return bytes(img)
 
     def ram(self, pc, pa, v):
         return {"k": "ram", "d": "w", "w": 8, "pa": hex(pa), "v": hex(v), "pc": hex(self.BASE + pc)}
 
-    def diff(self, stock, ours, allow, link=True, ours_frame=48, ovf=False):
+    def diff(self, stock, ours, allow, link=True, ours_frame=48, ovf=False, map_text=None, words=None):
         with tempfile.TemporaryDirectory() as d:
             files = {}
-            for name, text in (("a.bin", self.image(0x100, 32, 24)), ("b.bin", self.image(0x400, ours_frame, 40)),
-                               ("map.txt", self.MAP), ("allow.txt", allow)):
+            for name, text in (("a.bin", self.image(0x100, 32, 24)), ("b.bin", self.image(0x400, ours_frame, 40, words)),
+                               ("map.txt", map_text or self.MAP), ("allow.txt", allow)):
                 files[name] = os.path.join(d, name)
                 with open(files[name], "wb" if isinstance(text, bytes) else "w") as f:
                     f.write(text)
@@ -978,6 +978,80 @@ class LinkMap(unittest.TestCase):
 
     def test_the_overflow_list_still_names_the_function_and_not_an_offset(self):
         self.assertEqual(p.named_offset(0xe8, [(0xe0, 0xf0, 0x180)]), 0x180)
+
+    GROWN = "fn_00100 0x400 0x80 span=0x40\nfn_00140 0x300 0x40\nfn_00200 0x200 0x80\n"
+
+    def test_a_pc_past_the_sgi_span_of_a_grown_function_is_still_that_function(self):
+        p.FUNCTIONS[:] = [0x100, 0x140, 0x200]
+        m = p.parse_link_map(self.GROWN)
+        self.assertEqual((m.named(0x400), m.named(0x43c), m.named(0x440), m.named(0x47c)), (0x100, 0x13c, 0x13c, 0x13c))
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x110)]
+        allow = "ramcode 0x100 0x140 a jump buffer holds code addresses\n"
+        ours = [self.ram(0x408, self.DATA, self.BASE + 0x470)]               # 0x70 into a function SGI had 0x40 long
+        status, out = self.diff(stock, ours, allow, map_text=self.GROWN)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.diff(stock, ours, allow, map_text=self.GROWN.replace(" span=0x40", ""))[0], 1)  # read as 0x140's code
+
+    def test_a_pinned_function_past_its_sgi_span_is_still_that_function(self):
+        p.FUNCTIONS[:] = [0x100, 0x140, 0x200]
+        pinned = self.GROWN.replace("fn_00100 0x400", "fn_00100 0x100")
+        self.assertEqual(p.parse_link_map(pinned).named(0x170), 0x13c)
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x110)]
+        allow = "ramcode 0x100 0x140 a jump buffer holds code addresses\n"
+        self.assertEqual(self.diff(stock, [self.ram(0x108, self.DATA, self.BASE + 0x170)], allow, map_text=pinned)[0], 0)
+        self.assertEqual(self.diff(stock, [self.ram(0x108, self.DATA, self.BASE + 0x170)], allow,
+                                   map_text=pinned.replace(" span=0x40", ""))[0], 1)
+
+    PIECES = "fn_00100 0x400 0x80 span=0x80\nfn_00100 0x500 0x40 piece\nfn_00200 0x300 0x80\n"
+
+    def test_an_overflow_piece_stands_for_its_function_as_a_whole(self):
+        p.FUNCTIONS[:] = [0x100, 0x200, 0x300]
+        m = p.parse_link_map(self.PIECES)
+        self.assertEqual((m.named(0x404), m.named(0x500), m.named(0x53c)), (0x104, 0x100, 0x100))
+        self.assertEqual((m.start(0x520), m.frame_range(0x520), m.frame_range(0x404)), (0x500, (0x400, 0x47c), (0x400, 0x404)))
+        stock = [self.ram(0x108, self.DATA, self.BASE + 0x110)]
+        allow = "ramcode 0x100 0x200 a jump buffer holds code addresses\n"
+        status, out = self.diff(stock, [self.ram(0x408, self.DATA, self.BASE + 0x520)], allow, map_text=self.PIECES)
+        self.assertEqual(status, 0, out)                                   # an address in the piece is the function's
+        self.assertEqual(self.diff(stock, [self.ram(0x408, self.DATA, self.BASE + 0x320)], allow, map_text=self.PIECES)[0], 1)
+
+    def test_a_store_through_sp_in_a_piece_takes_the_frame_of_the_main_piece(self):
+        p.FUNCTIONS[:] = [0x100, 0x200, 0x300]
+        stock = [self.ram(0x104, self.FRAME + 24, 0x1000)]
+        ours = [self.ram(0x504, self.FRAME + 40, 0x2000)]                  # sd ra,40(sp) in the piece, 48-byte frame at 0x400
+        words = {0x504: store_word(0x3F, 29, 31, 40)}
+        allow = "ramframe 0x100 0x200 Rust lays out its own frame\n"
+        status, out = self.diff(stock, ours, allow, map_text=self.PIECES, words=words)
+        self.assertEqual(status, 0, out)
+        self.assertIn("stack-frame class (ram stores): 1 stock and 1 ours stores folded", out)
+
+    def test_a_piece_may_come_before_its_function_in_the_file(self):
+        m = p.parse_link_map("fn_00100 0x300 0x40 piece\nfn_00100 0x400 0x80 span=0x80\n")
+        self.assertEqual((m.named(0x320), m.named(0x404), m.frame_range(0x320)), (0x100, 0x104, (0x400, 0x47c)))
+
+    def test_the_value_rules_by_pc_name_sgi_offsets_for_our_pcs(self):
+        link = p.parse_link_map(self.MAP)
+        write = {"k": "io", "d": "w", "pa": hex(0x20001000020), "v": "0x5", "pc": hex(self.BASE + 0x40c)}
+        cp0 = {"k": "cp0", "op": "mfc0", "reg": 9, "v": "0x7", "pc": hex(self.BASE + 0x40c)}
+        run = {"k": "cache", "op": 3, "pc": hex(self.BASE + 0x40c), "h": "x"}
+        rules = [(0x20001000020, 0x100, 0x200)]
+        self.assertEqual(list(p.mask_values([write], rules, link))[0]["v"], "0x0")            # ours 0x40c is SGI's 0x10c
+        self.assertEqual(list(p.mask_values([write], rules))[0]["v"], "0x5")                  # unmapped, 0x40c is nobody's
+        self.assertEqual(list(p.mask_cp0([cp0], [(0x100, 0x200)], link))[0]["v"], "0x0")
+        self.assertEqual(list(p.mask_cp0([cp0], [(0x100, 0x200)]))[0]["v"], "0x7")
+        self.assertTrue(list(p.mask_cache_runs([run], [(0x100, 0x200)], link))[0].get("free"))
+        self.assertFalse(list(p.mask_cache_runs([run], [(0x100, 0x200)]))[0].get("free"))
+
+    def test_a_map_without_span_or_piece_reads_as_before(self):
+        m = p.parse_link_map("fn_00100 0x400 0x80\n")
+        self.assertEqual((m.named(0x47c), m.named(0x480)), (0x17c, 0x480))
+
+    def test_a_bad_span_or_a_piece_without_its_function_is_refused(self):
+        for text in ("fn_00100 0x400 0x80 span=0\n", "fn_00100 0x400 0x80 span=zz\n", "fn_00100 0x500 0x40 piece\n",
+                     "fn_00100 0x400 0x80\nfn_00100 0x500 0x40 piece span=0x40\n", "fn_00100 0x400 0x80 bogus\n",
+                     "fn_00100 0x400 0x80\nfn_00100 0x500 0x80\n"):
+            with self.assertRaises(SystemExit, msg=text):
+                p.parse_link_map(text)
 
 
 class LinkMapTools(unittest.TestCase):

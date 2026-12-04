@@ -110,12 +110,15 @@ def load_overflow(path):
 
 class LinkMap:
     """Where a free link put our code: sections `(lo, hi, sgi)`, sorted and disjoint, each holding SGI's code
-    from offset `sgi` in the same order, so a pc of ours is SGI's offset `sgi + pc - lo` (unlike an
-    overflow piece, which stands for its function as a whole)."""
+    from offset `sgi` in the same order, so a pc of ours is SGI's offset `sgi + pc - lo`. A grown function's section
+    stands for only `span` bytes of SGI's, and a pc past them is the function's last word. An overflow piece (`pieces`,
+    a set of `lo`) has no SGI offsets of its own and stands for its function as a whole, as an overflow list entry does."""
 
-    def __init__(self, sections):
+    def __init__(self, sections, spans=None, pieces=()):
         self.sections = sorted(sections)
         self.starts = [s[0] for s in self.sections]
+        self.spans, self.pieces = spans or {}, set(pieces)
+        self.mains = {sgi: (lo, hi) for lo, hi, sgi in self.sections if lo not in self.pieces}
 
     def __iter__(self):
         return iter(self.sections)
@@ -127,17 +130,34 @@ class LinkMap:
     def named(self, off):
         """SGI's offset for our `off`; an offset in no section is returned as it is."""
         sec = self.find(off)
-        return off if sec is None else sec[2] + off - sec[0]
+        if sec is None:
+            return off
+        if sec[0] in self.pieces:
+            return sec[2]
+        span = self.spans.get(sec[0], sec[1] - sec[0])
+        return sec[2] + min(off - sec[0], (span - 1) & ~3)
 
     def start(self, off):
         """The first offset of our section holding `off`, or None."""
         sec = self.find(off)
         return None if sec is None else sec[0]
 
+    def frame_range(self, off):
+        """(first, last) of the code of ours that holds the prologue the frame size at `off` comes from: the section up to
+        `off`, or for an overflow piece the whole main section of its function. None outside every section."""
+        sec = self.find(off)
+        if sec is None:
+            return None
+        if sec[0] in self.pieces:
+            main = self.mains.get(sec[2])
+            return None if main is None else (main[0], main[1] - 4)
+        return sec[0], off
+
 
 def parse_link_map(text):
-    """`fn_<SGI offset> OURS LENGTH [label=OFFSET ...]` lines (SPEC.md): one placed section each, hex numbers."""
-    sections, seen = [], set()
+    """`fn_<SGI offset> OURS LENGTH [span=BYTES | piece] [label=OFFSET ...]` lines (SPEC.md): one placed section each,
+    hex numbers. A piece repeats its function's offset; its function has a line of its own, before or after."""
+    sections, spans, pieces, seen, pending = [], {}, set(), set(), []
     for n, line in enumerate(text.splitlines(), 1):
         f = line.split("#")[0].split()
         if not f:
@@ -146,13 +166,27 @@ def parse_link_map(text):
             if len(f) < 3 or not f[0].startswith("fn_"):
                 raise ValueError
             sgi, lo, length = int(f[0][3:], 16), int(f[1], 16), int(f[2], 16)
-            if length <= 0 or sgi in seen or any("=" not in x for x in f[3:]):
+            piece = "piece" in f[3:]
+            keys = [x for x in f[3:] if x != "piece"]
+            span = [int(x[5:], 16) for x in keys if x.startswith("span=")]
+            if length <= 0 or any("=" not in x for x in keys) or len(span) > 1 or piece and span or span and span[0] <= 0:
+                raise ValueError
+            if not piece and sgi in seen:
                 raise ValueError
         except ValueError:
-            raise SystemExit(f"link map line {n}: want `fn_<SGI offset> OURS LENGTH [label=OFFSET ...]`, got {line.strip()!r}")
-        seen.add(sgi)
+            raise SystemExit(f"link map line {n}: want `fn_<SGI offset> OURS LENGTH [span=BYTES | piece] [label=OFFSET ...]`, got {line.strip()!r}")
+        if not piece:
+            seen.add(sgi)
         sections.append((lo, lo + length, sgi))
-    link = LinkMap(sections)
+        if piece:
+            pieces.add(lo)
+            pending.append((n, sgi, line))
+        if span:
+            spans[lo] = span[0]
+    for n, sgi, line in pending:
+        if sgi not in seen:
+            raise SystemExit(f"link map line {n}: a piece of fn_{sgi:05x} has no section of its own: {line.strip()!r}")
+    link = LinkMap(sections, spans, pieces)
     for a, b in zip(link.sections, link.sections[1:]):
         if a[1] > b[0]:
             raise SystemExit(f"link map: the sections at {a[0]:#x} and {b[0]:#x} overlap")
@@ -921,16 +955,17 @@ class FrameFold:
         self.ranges, self.image, self.overflow = ranges, image, overflow
         self.count, self.sizes = 0, {}
 
-    def start(self, off):
+    def prologue(self, off):
+        """(first, last) offset to search for the frame size of the code at `off`, or None."""
         if isinstance(self.overflow, LinkMap):
             if self.overflow.start(off) is not None:
-                return self.overflow.start(off)
+                return self.overflow.frame_range(off)
         else:
             for lo, hi, _ in self.overflow:
                 if lo <= off < hi:
-                    return lo
+                    return lo, off
         i = bisect.bisect_right(FUNCTIONS, off) - 1
-        return FUNCTIONS[i] if i >= 0 else None
+        return (FUNCTIONS[i], off) if i >= 0 else None
 
     def __call__(self, rec):
         if rec["k"] not in ("ram", "io") or rec.get("d") != "w" or rec["k"] == "io" and not (
@@ -941,11 +976,11 @@ class FrameFold:
                 lo <= named_offset(off, self.overflow) < hi for lo, hi in self.ranges):
             return False
         word = struct.unpack_from(">I", self.image, off)[0]
-        start = self.start(off)
-        if not sp_store(word) or start is None:
+        where = self.prologue(off)
+        if not sp_store(word) or where is None:
             return False
         if off not in self.sizes:
-            self.sizes[off] = frame_size(self.image, start, off)
+            self.sizes[off] = frame_size(self.image, *where)
         if self.sizes[off] is None or word & 0xFFFF >= self.sizes[off]:
             return False
         self.count += 1
@@ -1139,10 +1174,16 @@ def load_cp0val(path):
     return out
 
 
-def mask_cp0(records, ranges):
+def pc_offset(rec, link=None):
+    """The flash offset of the code that made `rec`, as SGI's when `link` (our LinkMap) is given."""
+    pc = num(rec["pc"])
+    return pc & 0xFFFFF if link is None else named_offset(flash_offset(pc), link) if flash_offset(pc) is not None else -1
+
+
+def mask_cp0(records, ranges, link=None):
     for rec in records:
         if ranges and rec["k"] == "cp0" and rec["op"] in ("mfc0", "dmfc0") and any(
-                lo <= num(rec["pc"]) & 0xFFFFF < hi for lo, hi in ranges):
+                lo <= pc_offset(rec, link) < hi for lo, hi in ranges):
             rec = dict(rec, v="0x0")
         yield rec
 
@@ -1159,10 +1200,10 @@ def load_cacheruns(path):
     return out
 
 
-def mask_cache_runs(records, ranges):
+def mask_cache_runs(records, ranges, link=None):
     for rec in records:
         if ranges and rec["k"] == "cache" and "h" in rec and any(
-                lo <= (flash_offset(num(rec["pc"])) or -1) < hi for lo, hi in ranges):
+                lo <= (pc_offset(rec, link) if link is not None else flash_offset(num(rec["pc"])) or -1) < hi for lo, hi in ranges):
             rec = dict(rec, free=True)
         yield rec
 
@@ -1187,10 +1228,10 @@ def mask_cache_code(records, rules):
         yield rec
 
 
-def mask_values(records, rules):
+def mask_values(records, rules, link=None):
     for rec in records:
         if rules and rec["k"] == "io" and rec["d"] == "w" and any(
-                num(rec["pa"]) == pa and lo <= num(rec["pc"]) & 0xFFFFF < hi for pa, lo, hi in rules):
+                num(rec["pa"]) == pa and lo <= pc_offset(rec, link) < hi for pa, lo, hi in rules):
             rec = dict(rec, v="0x0")
         yield rec
 
@@ -1351,7 +1392,8 @@ def cmd_diff(args):
     framed = (frame_folds(args.allow, getattr(args, "stock_image", None)), frame_folds(args.allow, getattr(args, "ours_image", None), ovf))
     a = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.stock, getattr(args, "stock_le", False)), topups, tops[0]), framed[0]), rules), cachecode), cp0val), cacheruns)), skips)))))
     ours_skips = (load_skips_ours(args.allow) if args.allow else [], [])
-    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.ours, getattr(args, "ours_le", False)), topups, tops[1]), framed[1]), rules), cachecode), cp0val), cacheruns)), ours_skips)))))
+    through = ovf if isinstance(ovf, LinkMap) else None
+    b = group_polls(fold_polls(requests(cut(drop_skipped(tail(mask_cache_runs(mask_cp0(mask_cache_code(mask_values(fold_frames(fold_topups(raw(args.ours, getattr(args, "ours_le", False)), topups, tops[1]), framed[1]), rules, through), cachecode), cp0val, through), cacheruns, through)), ours_skips)))))
     if heap[0]:
         a, b = wild_heap(a, heap), wild_heap(b, heap)
     windowed = getattr(args, "resync", False) or bool(lewindows)

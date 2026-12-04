@@ -2,13 +2,14 @@
 """Shortcuts for rebuilding one SGI PROM function in Rust: listing, summary, decompile, sizes, scen.
 
 usage: promfast listing|summary|decompile --port ip27|ip35 OFFSET
-       promfast sizes --port ip27|ip35 [--order be|le] [OFFSET...]
-       promfast scen --port ip27|ip35 FILE [NAME...]
+       promfast sizes --port ip27|ip35 [--order be|le] [--layout free|sgi] [OFFSET...]
+       promfast scen --port ip27|ip35 [--layout free|sgi] FILE [NAME...]
 
 Needs the toolchain image (tools/toolchain/ctr) for listing, sizes and scen; summary reads the payload directly;
 decompile needs sgi-retools' Ghidra image (localhost/re-ghidra, or PROMFAST_GHIDRA_IMAGE) and caches the analysed
 project under PROMFAST_WORK, so only the first call per payload takes minutes.
-The payload is IP27PROM_PAYLOAD or IP35PROM_PAYLOAD (or --payload). Builds go to --work DIR or PROMFAST_WORK
+The IP27 builds the free layout (its main one) unless --layout sgi says otherwise; the IP35 builds SGI's addresses until its free
+layout is proven. The payload is IP27PROM_PAYLOAD or IP35PROM_PAYLOAD (or --payload). Builds go to --work DIR or PROMFAST_WORK
 (make one with `tools/launcher scratch new promfast`). See README.md: listings and summaries are never committed.
 """
 import argparse
@@ -27,10 +28,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 FLASH = 0x1FC00000
 PORTS = {
-    "ip27": dict(dir="ip27/prom", env="IP27PROM_PAYLOAD", elf="ip27prom", data=(".data", ".bss", ".sdata")),
-    "ip35": dict(dir="ip35/prom", env="IP35PROM_PAYLOAD", elf="ip35prom", data=(".rodata", ".data", ".bss", ".sdata")),
+    "ip27": dict(dir="ip27/prom", env="IP27PROM_PAYLOAD", elf="ip27prom", data=(".data", ".bss", ".sdata"), layout="free"),
+    "ip35": dict(dir="ip35/prom", env="IP35PROM_PAYLOAD", elf="ip35prom", data=(".rodata", ".data", ".bss", ".sdata"), layout="sgi"),
 }
 TARGETS = {"be": "mips64-r10000-none", "le": "mips64el-r10000-none"}      # in ip27/prom/targets, for both ports
+LAYOUTS = ("free", "sgi")
 # Ghidra set-up, as sgi-retools' ghidra-export reads a flat PROM image: raw bytes, 64-bit big-endian MIPS, the
 # first byte at the flash base in the extended cached window (the window the PROM's own 64-bit pointers use).
 GHIDRA_LANG = "MIPS:BE:64:default"
@@ -681,11 +683,39 @@ def build_dirs(port, order):
     return TARGETS[order], TARGETS[order] if port == "ip27" else "target-le" if le else "target", port + "-le" * le
 
 
-def build_in_image(port, quick, order="be"):
+def layout_of(port, chosen):
+    """The layout to build: the one asked for, else the port's main one."""
+    return chosen or PORTS[port]["layout"]
+
+
+def layout_env(layout):
+    """Environment the build adds: build.rs places the code by the free layout's file only with PROM_LAYOUT=free."""
+    return {"PROM_LAYOUT": "free"} if layout == "free" else {}
+
+
+def needs_layout_pass(layout, has_overflow):
+    """Whether a second build follows the first: the free layout always places the first pass's sections, SGI's only overflow code."""
+    return layout == "free" or has_overflow
+
+
+def layout_pass(port, layout, elf):
+    """The command, run in the build tree, that turns the first pass's ELF into the layout file the second pass reads."""
+    if layout == "free":
+        return ["python3", "-I", "/src/tools/pack/freelink.py", "layout", port, elf, "free-layout.txt"]
+    return ["python3", "-I", "/src/ip27/prom/tools/ovf_layout.py", "--port", port, elf, "functions.txt", "ovf-layout.txt"]
+
+
+def run_argv(port, layout, elf):
+    """run.py's arguments: a free link runs on freelink.py's image of it."""
+    return ["--machine", port] + ["--free"] * (layout == "free") + ["/payload", elf]
+
+
+def build_in_image(port, quick, order="be", layout=None):
     """Runs inside the image: build the port's PROM crate the way its build.sh does and leave /w/PORT[-le]/NAME.elf.
 
     The link keeps its output when sections overlap (--noinhibit-exec) so sizes can be read; the overlaps are printed.
     """
+    layout = layout_of(port, layout)
     cfg = PORTS[port]
     json, tname, sub = build_dirs(port, order)
     out = "/w/" + sub
@@ -693,7 +723,7 @@ def build_in_image(port, quick, order="be"):
     src = "/src/" + cfg["dir"]
     shutil.rmtree(tree, ignore_errors=True)
     shutil.copytree(src, tree, symlinks=True)           # copy2 keeps mtimes, so cargo rebuilds only what changed
-    env = dict(os.environ, CARGO_TARGET_DIR=out + "/target")
+    env = dict(os.environ, CARGO_TARGET_DIR=out + "/target", **layout_env(layout))
     target = "targets/%s.json" % json
     if port == "ip35":
         target = tname + ".json"
@@ -715,11 +745,12 @@ def build_in_image(port, quick, order="be"):
             raise Die("cargo build failed (full log: %s/build.log in the work directory)" % port)
         return elf, lld
 
-    if os.path.exists(tree + "/ovf-layout.txt"):
-        os.remove(tree + "/ovf-layout.txt")
+    for stale in ("ovf-layout.txt", "free-layout.txt"):
+        if os.path.exists(tree + "/" + stale):
+            os.remove(tree + "/" + stale)
     elf, link_errors = build()
-    if not quick and not link_errors and b".text.ovf." in open(elf, "rb").read():
-        subprocess.run(["python3", "-I", "/src/ip27/prom/tools/ovf_layout.py", "--port", port, elf, "functions.txt", "ovf-layout.txt"], cwd=tree, check=True)
+    if not quick and not link_errors and needs_layout_pass(layout, b".text.ovf." in open(elf, "rb").read()):
+        subprocess.run(layout_pass(port, layout, elf), cwd=tree, check=True)
         elf, link_errors = build()
     if not os.path.exists(elf):
         raise Die("the link produced no ELF:\n  " + "\n  ".join(link_errors[:5]))
@@ -737,7 +768,8 @@ def data_problems(sections, forbidden):
 def run_build(args, quick, order="be"):
     work = work_dir(args)
     sub = build_dirs(args.port, order)[2]
-    r = ctr(work, ["python3", "-I", "/src/tools/promfast/promfast", "_build", "--port", args.port, "--order", order] + ["--quick"] * quick)
+    r = ctr(work, ["python3", "-I", "/src/tools/promfast/promfast", "_build", "--port", args.port, "--order", order,
+                   "--layout", layout_of(args.port, args.layout)] + ["--quick"] * quick)
     if r.returncode:
         raise Die("build failed")
     errs = open(os.path.join(work, sub, "link-errors.txt")).read().splitlines()
@@ -759,15 +791,19 @@ def piece_sizes(sections):
     return out
 
 
-def size_rows(pieces, funcs, only=None):
-    """[(offset, rust_size, sgi_size, fits)]; fits is yes, no, or ovf (the code is overflow code placed outside SGI's span)."""
+def size_rows(pieces, funcs, only=None, layout="sgi"):
+    """[(offset, rust_size, sgi_size, fits)]; fits is yes, no, or ovf (the code is overflow code placed outside SGI's span).
+    In the free layout code that outgrew SGI's span moves instead, so it is yes or moves."""
     rows = []
     for off in sorted(pieces):
         if only and off not in only:
             continue
         kind, rust = pieces[off]
         sgi = funcs[off][0] if off in funcs else 0
-        rows.append((off, rust, sgi, "ovf" if kind == "ovf" else "yes" if rust <= sgi else "no"))
+        if layout == "free":
+            rows.append((off, rust, sgi, "yes" if rust <= sgi else "moves"))
+        else:
+            rows.append((off, rust, sgi, "ovf" if kind == "ovf" else "yes" if rust <= sgi else "no"))
     return rows
 
 
@@ -786,7 +822,7 @@ def cmd_sizes(args):
     funcs = load_functions(args.port)
     only = {parse_offset(o) for o in args.offsets}
     elf, errs = run_build(args, quick=True, order=args.order)
-    rows = size_rows(piece_sizes(read_sections(elf)), funcs, only or None)
+    rows = size_rows(piece_sizes(read_sections(elf)), funcs, only or None, layout_of(args.port, args.layout))
     missing = only - {r[0] for r in rows}
     sys.stdout.write("# offset rust_size sgi_size fits\n" + format_rows(rows))
     for o in sorted(missing):
@@ -815,8 +851,8 @@ def cmd_scen(args):
     elf, errs = run_build(args, quick=False)
     if errs:
         raise Die("the link reports errors (run `promfast sizes --port %s` to see which function overflows):\n  %s" % (args.port, "\n  ".join(errs[:5])))
-    argv = ["python3", "-I", "/src/tools/promfast/promfast", "_scen", "--port", args.port, "--file", scen_file,
-            "--elf", container_path(elf, work)] + (["--any-count"] if args.any_count else []) + ["--"] + args.names
+    argv = ["python3", "-I", "/src/tools/promfast/promfast", "_scen", "--port", args.port, "--layout", layout_of(args.port, args.layout),
+            "--file", scen_file, "--elf", container_path(elf, work)] + (["--any-count"] if args.any_count else []) + ["--"] + args.names
     r = ctr(work, argv, mounts=[(pay, "/payload:ro")])
     return r.returncode
 
@@ -857,7 +893,7 @@ def scen_in_image(args):
             s.same_count = False
     base.ALL[:] = mine
     import run
-    return run.main(["--machine", args.port, "/payload", args.elf])
+    return run.main(run_argv(args.port, args.layout, args.elf))
 
 
 # ---- entry
@@ -878,21 +914,28 @@ def main(argv):
         common(p)
         p.add_argument("offset")
         p.add_argument("--size", help="byte size when OFFSET is not a function start")
+    def layout_option(p):
+        p.add_argument("--layout", choices=LAYOUTS, help="free or SGI's addresses (default: the port's main layout, free on the IP27)")
+
     p = sub.add_parser("sizes", help="build the crate and print offset rust_size sgi_size fits")
     common(p)
+    layout_option(p)
     p.add_argument("--order", choices=sorted(TARGETS), default="be", help="byte order of the build (default be)")
     p.add_argument("offsets", nargs="*")
     p = sub.add_parser("scen", help="run a scenarios file (or NAMEs in it) against the payload")
     common(p)
+    layout_option(p)
     p.add_argument("file")
     p.add_argument("names", nargs="*", help="run only scenarios whose name contains one of these")
     p.add_argument("--any-count", action="store_true", help="accept any instruction count (clears same_count; unsafe for timed code)")
     p = sub.add_parser("_build")
     p.add_argument("--port", required=True)
+    p.add_argument("--layout", choices=LAYOUTS, required=True)
     p.add_argument("--order", choices=sorted(TARGETS), default="be")
     p.add_argument("--quick", action="store_true")
     p = sub.add_parser("_scen")
     p.add_argument("--port", required=True)
+    p.add_argument("--layout", choices=LAYOUTS, required=True)
     p.add_argument("--file", required=True)
     p.add_argument("--elf", required=True)
     p.add_argument("--any-count", action="store_true")
@@ -900,7 +943,7 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "_build":
-            return build_in_image(a.port, a.quick, a.order) or 0
+            return build_in_image(a.port, a.quick, a.order, a.layout) or 0
         if a.cmd == "_scen":
             return scen_in_image(a)
         return {"listing": cmd_listing, "summary": cmd_summary, "decompile": cmd_decompile, "sizes": cmd_sizes, "scen": cmd_scen}[a.cmd](a) or 0

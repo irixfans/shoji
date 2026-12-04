@@ -74,16 +74,21 @@ JSON lines. First line `{"schema":"prom-trace-draft/1",...}`, last line
   folded, per channel, so the class is never silent. `ramown` is the older, wider rule (any store through sp, by code range).
 - **Free link** (`--link-map MAP`, origin200 and origin300; needs `--functions`; excludes `--ovf-map`). Our code sits anywhere, so
   a pc of ours is taken back to SGI's function and offset by the address map the link writes beside the image, one line per placed
-  section: `fn_<SGI offset> <our offset> <length> [label=<offset in the section> ...]`, hex numbers, `#` comments. A section holds SGI's
-  code from `<SGI offset>` on, in order, and the sections do not overlap. A pc outside every section counts as SGI's offset of the
-  same number (data stays where SGI had it). Every rule above that names flash offsets (`ramown`, `ramloc`, `ramstk`, `ramfn`, `ramframe`) then
-  names SGI's, and `ramframe` reads the frame size from the prologue at our address in `--ours-image`. `skip` lines drop stock code and so
+  section: `fn_<SGI offset> <our offset> <length> [span=<bytes> | piece] [label=<offset in the section> ...]`, hex numbers, `#` comments.
+  A section holds SGI's code from `<SGI offset>` on, in order, and the sections do not overlap. A pc outside every section counts as
+  SGI's offset of the same number (data stays where SGI had it). `span` is how many bytes of SGI's code the section stands for (the
+  function's size in `functions.txt`): a function that grew is longer than its span, and a pc of ours past it is SGI's last word of the
+  function rather than the start of the next one. This holds for a function left at SGI's offset as for a moved one. Without `span` the
+  section's length is the span. An overflow piece is a further section of a function whose first section has its own line: it repeats the
+  function's `fn_<offset>` with `piece` (no `span`), has no SGI offsets of its own and stands for the function as a whole, as an entry of
+  the overflow list does; a store through sp in a piece takes the frame size from the function's first section. Every rule above that names flash offsets (`ramown`, `ramloc`, `ramstk`, `ramfn`, `ramframe`) then
+  names SGI's, and `ramframe` reads the frame size from the prologue at our address in `--ours-image`. `reqval`, `cp0val` and `cacherun` lines name SGI's offsets too, and `skip` lines drop stock code and so
   already name SGI's offsets. `ramcode LO HI reason` (SGI offsets) declares code that stores our code addresses, through any base
   register: such a value, one of a section the link moved, is taken through the map and compared with stock's value as the SGI
   function it lands in, so the address of a neighbouring function, or SGI's own value left unrelocated, diverges. Stores by other code that
   hold a moved code address stay raw and diverge, so every such store needs a line. A pointer to data or to code left in place compares as
   in any run. A `--ovf-map` run ignores `ramcode` lines and compares every code address as its function.
-  `tools/pack/freelink.py image` writes the map (a pinned function at its own offset is a line too; each overflow piece continues where the pieces before it end, and a label is the symbol our code exports for an address inside the function). `scenario.py --link-map` records the map's hash in `meta.json`; `ip27/prom/tools/precopy.py` and `copycheck.py` take `--link-map` too.
+  `tools/pack/freelink.py image` writes the map (a pinned function at its own offset is a line too, each overflow piece is a `piece` line, and a label is the symbol our code exports for an address inside the function); `freelink.py check` fails when a line's span is not the function's size. `scenario.py --link-map` records the map's hash in `meta.json`; `ip27/prom/tools/precopy.py` and `copycheck.py` take `--link-map` too.
 - **Little-endian traces** (`--stock-le`, `--ours-le`). A load or store wider than a byte is compared by the bytes at its address, and a
   Config write carries the byte-order bit the strap set. What the strap or the stored mode word decides, and the PROM does not, is declared:
   `lewrite PA BITS reason` (an io write: CRIME control bit 8), `lewrite ram:PA BITS reason` (a RAM store: the mode word's copy, whose bit 15 is

@@ -1,0 +1,11 @@
+# What a disk the Origin 300 Setup check made must hold, for tools/ntsetup/checkinstall. No file hashes: they change with every HAL build.
+csdversion = 0x100
+
+[[service]]
+name = "i8042prt"
+start = 1
+type = 1
+
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"

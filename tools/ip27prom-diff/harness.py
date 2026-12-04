@@ -130,7 +130,6 @@ class Scenario:
     budget: int = 200000
     note: str = ""                      # the unverified path the scenario exercises
     expect_divergence: str = ""         # a documented divergence: the scenario passes only if it still diverges
-    default_layout_only: bool = False   # expect_divergence is the default layout's: a free link must match SGI's run
     on_dev_write: Optional[Callable] = None      # function(machine, address, width, value)
     reach: tuple = ()                   # event prefixes the stock run must produce: proof the scenario takes its path
     sp_args: tuple = ()                 # stack arguments (past the eighth): doublewords at sp+0 upward
@@ -913,7 +912,7 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
     if miss:
         return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a, b)
     diff = compare(a, b)
-    expect = "" if place and scn.default_layout_only else scn.expect_divergence
+    expect = scn.expect_divergence
     if diff and expect:
         return Outcome(scn, "documented", diff, a, b)
     if diff:

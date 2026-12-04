@@ -1,0 +1,13 @@
+#!/bin/sh
+# usage: setclonename DISK.raw NAME   On a disk stopped after text mode, sets the computer name in the answer file text Setup keeps in
+# WINNT\system32\$winnt$.inf, which GUI mode reads: the one edit a clone of that disk needs to come up under its own name. Needs mtools.
+set -eu
+disk=$1 name=$2
+export MTOOLS_SKIP_CHECK=1
+d=$disk@@$((12320 * 512))
+w=$(mktemp -d "${TMPDIR:-/tmp}/setclonename.XXXXXX")
+trap 'rm -rf "$w"' EXIT
+mcopy -n -i "$d" '::WINNT/system32/$winnt$.inf' "$w/winnt.inf"
+grep -q '^ComputerName = ' "$w/winnt.inf" || { echo "setclonename: no ComputerName line" >&2; exit 1; }
+sed "s/^ComputerName = .*/ComputerName = \"$name\"\r/" "$w/winnt.inf" >"$w/new.inf"
+mcopy -o -i "$d" "$w/new.inf" '::WINNT/system32/$winnt$.inf'

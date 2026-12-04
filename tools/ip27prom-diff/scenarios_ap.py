@@ -67,32 +67,32 @@ fuzz("ap.fn_3a3a4.check_backplane_frequency.s5", 0x3A3A4, 1, lambda r: (r.choice
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s0", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s1", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s2", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s3", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s4", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 
 fuzz("ap.fn_3a64c.eeprom_write.s5", 0x3A64C, 1, lambda r: (r.choice(ARGS), r.choice(ARGS), r.choice(ARGS), r.choice(ARGS)),
-     {0x3958C: (6, "s"), 0x546B0: (6, "s"), 0x54E20: (6, "s"), 0x556D8: (6, "s")},
+     {0x3958C: (6, "s"), 0x546B0: (2, "s"), 0x54E20: (1, "s"), 0x556D8: (1, "s")},
      init=blk_table, ret_bits=64, noise=False,
      note="random table and register values; paths read")
 

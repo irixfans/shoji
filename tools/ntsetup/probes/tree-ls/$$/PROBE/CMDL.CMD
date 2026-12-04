@@ -1,0 +1,4 @@
+@echo off
+cd > D:\WINNT\PROBE\CMDL-CD.TXT
+dir /b C:\ D:\ > D:\WINNT\PROBE\CMDL-ROOTS.TXT
+ver > D:\WINNT\PROBE\CMDL-VER.TXT

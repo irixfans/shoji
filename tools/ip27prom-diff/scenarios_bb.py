@@ -100,10 +100,12 @@ fuzz("bb.fn_15be8.widget_regs_record", 0x15BE8, 12, lambda r: (r.choice((0, 2)),
      dev=widget_dev, init=lambda r, a: [(BUF, rand_bytes(r, 64)), (BUF + 0x200, bytes(12) + struct.pack(">I", r.getrandbits(32)))], out=[(BUF, 64)],
      ret_bits=0, note="the half by bit 0, the extra register, and the lock call failing")
 
-# 0x164c4 and the I2C copy: every code in range and either side of it.
+# 0x164c4 and the I2C copy: every code in range and either side of it. 0x18a18 enters a text routine with no argument that matters.
+I2C_TEXT_GETTERS = {off: (0, "z") for off in (0x18A50, 0x18A5C, 0x18A68, 0x18A74, 0x18A80, 0x18A8C, 0x18A98, 0x18AA4, 0x18AB0, 0x18ABC)}
 for code in range(-12, 3):
     fuzz("bb.fn_164c4.promlog_error_text.%d" % code, 0x164C4, 1, lambda r, c=code: (c & 0xFFFFFFFFFFFFFFFF,), {}, ret_bits=64, noise=False, note="code %d" % code)
-    fuzz("bb.fn_18a18.i2c_error_text.%d" % code, 0x18A18, 1, lambda r, c=code: (c & 0xFFFFFFFFFFFFFFFF,), {}, ret_bits=64, noise=False, note="code %d" % code)
+    fuzz("bb.fn_18a18.i2c_error_text.%d" % code, 0x18A18, 1, lambda r, c=code: (c & 0xFFFFFFFFFFFFFFFF,), I2C_TEXT_GETTERS, ret_bits=64, noise=False,
+         note="code %d; the call to the code's text routine is the result, its own scenario below checks the address" % code)
 
 for off in (0x16524, 0x16544, 0x16564, 0x16584, 0x165C0, 0x165E0, 0x16600, 0x16620, 0x16640, 0x16660, 0x18A50, 0x18A5C, 0x18A68, 0x18A74, 0x18A80):
     fuzz("bb.fn_%05x.text_address" % off, off, 1, lambda r: (), {}, ret_bits=64, noise=False, note="the message address")

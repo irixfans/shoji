@@ -1,0 +1,7 @@
+[Commands]
+"cmd /c cd > D:\PRBCMD1.TXT"
+"cmd /c set > D:\PRBCMD2.TXT"
+"cmd /c dir /s /b > D:\PRBCMD3.TXT"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\PROBE.INF"
+"regedit /s .\PROBE.REG"
+"cmd /c D:\WINNT\PROBE\CMDL.CMD"

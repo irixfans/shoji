@@ -1,0 +1,80 @@
+import hashlib
+import importlib.machinery
+import importlib.util
+import pathlib
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def load(name):
+    loader = importlib.machinery.SourceFileLoader(name, str(HERE / name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+checkinstall = load("checkinstall")
+HAL = b"hal bytes"
+MANIFEST = {
+    "csdversion": 0x100,
+    "file": [{"drive": "D", "path": "/WINNT/system32/hal.dll", "sha256": hashlib.sha256(HAL).hexdigest()}],
+    "service": [{"name": "ioc3kbd", "start": 1, "type": 1, "group": "Keyboard Port"}],
+    "value": [{"hive": "software", "key": "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "name": "AutoAdminLogon", "expect": "1"}],
+    "absent": [{"drive": "D", "path": "/$WIN_NT$.~LS"}],
+}
+
+
+def good():
+    files = {("D", "/WINNT/system32/hal.dll"): HAL}
+    hives = {("system", "\\ControlSet001\\Services\\ioc3kbd"): {"Start": "dword:00000001", "Type": "dword:00000001", "Group": "Keyboard Port"},
+             ("system", "\\ControlSet001\\Control\\Windows"): {"CSDVersion": "dword:00000100"},
+             ("software", "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"): {"AutoAdminLogon": "1"}}
+    return files, hives
+
+
+def run(files, hives, manifest=MANIFEST):
+    exists = lambda d, p: (d, p) in files or any(k[0] == d and k[1].startswith(p + "/") for k in files)
+    return checkinstall.check(manifest, lambda d, p: files.get((d, p)), exists, lambda h, k: hives.get((h, k), {}))
+
+
+class Check(unittest.TestCase):
+    def failures(self, files, hives):
+        return [text for ok, text in run(files, hives) if not ok]
+
+    def test_a_disk_that_matches_passes(self):
+        self.assertEqual(self.failures(*good()), [])
+
+    def test_a_changed_file_fails(self):
+        files, hives = good()
+        files[("D", "/WINNT/system32/hal.dll")] = b"other"
+        self.assertEqual(len(self.failures(files, hives)), 1)
+
+    def test_a_missing_file_fails(self):
+        files, hives = good()
+        del files[("D", "/WINNT/system32/hal.dll")]
+        self.assertIn("absent", self.failures(files, hives)[0])
+
+    def test_a_service_start_that_differs_fails(self):
+        files, hives = good()
+        hives[("system", "\\ControlSet001\\Services\\ioc3kbd")]["Start"] = "dword:00000004"
+        self.assertIn("Start", self.failures(files, hives)[0])
+
+    def test_csdversion_that_differs_fails(self):
+        files, hives = good()
+        hives[("system", "\\ControlSet001\\Control\\Windows")]["CSDVersion"] = "dword:00000000"
+        self.assertIn("CSDVersion", self.failures(files, hives)[0])
+
+    def test_a_registry_value_that_differs_fails(self):
+        files, hives = good()
+        hives[("software", "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon")]["AutoAdminLogon"] = "0"
+        self.assertIn("AutoAdminLogon", self.failures(files, hives)[0])
+
+    def test_a_leftover_fails(self):
+        files, hives = good()
+        files[("D", "/$WIN_NT$.~LS/MIPS/X")] = b"x"
+        self.assertIn("$WIN_NT$.~LS", self.failures(files, hives)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

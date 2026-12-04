@@ -20,7 +20,7 @@ not compared, because a rebuild's frame and call sites differ by design, but cou
 | `test_harness.py` | engine tests on hand-encoded code, then every scenario and a mutation check against the user's files |
 | `test_discover.py` | a new file is found and counted; no scenario file is left unfound |
 
-The scenario tests skip without `IP27PROM_PAYLOAD` and `IP27PROM_ELF`; the engine tests need only unicorn. In the toolchain
+The scenario tests skip without `IP27PROM_PAYLOAD` and `IP27PROM_ELF`; the engine tests need only unicorn. `IP27PROM_ELF` is the free layout's (`build.sh`'s default); `IP27PROM_LAYOUT=sgi` says it is `build.sh --layout sgi`'s. In the toolchain
 image, `IP27PROM_PAYLOAD=/path/ip27prom.bin tools/build check` runs the scenarios against the ELF the `ip27prom` step builds.
 
 A scenario ends as:
@@ -37,14 +37,13 @@ a catch for every function in `MUTATION_FUNCTIONS`.
 
 ## Free-linked builds
 
-`run.py --free PAYLOAD ELF` takes an ELF from `build.sh --layout free` (`ip27/prom`, `ip35/prom`): it lays the ELF over the payload with
+`run.py --free PAYLOAD ELF` takes an ELF from `build.sh` (`ip27/prom`, where free is the default) or `build.sh --layout free` (`ip35/prom`): it lays the ELF over the payload with
 `tools/pack/freelink.py` (SGI's data in place, every code pointer and vector `j` word rewritten), starts each scenario at our address for
 SGI's function, and puts each callee's stub at ours and at SGI's (a scenario may pass SGI's address as a pointer). A stub or store value
 that is a flash address of our code is taken back to SGI's address for it before the runs compare, so a string kept in a function's own
 section compares as the same pointer. A scenario that makes our code read data at an SGI address inside a function's old range (a table
 kept in a function, a string in a function) fails on a free image until the Rust names the object by symbol: `--free` shows which.
 A scripted device word that is SGI's address of a function (or its complement, a check word) is handed to our run as ours, like an argument.
-A `documented` divergence that comes from the default layout's code sitting where SGI's flash is free is marked `default_layout_only`; a free image must match.
 
 ## Little-endian rebuilds
 
@@ -68,8 +67,7 @@ scenario, and the two compare by byte address, as `tools/compare`'s `promtrace.p
 
 The engine tests in `test_harness.py` carry the positive control on hand-encoded code: the same accessor with and without its
 byte reversal, which diverges without it. `IP27PROM_LE_ELF` and `IP27PROM_LE_FUNCTIONS` (hex offsets) let `LittleEndianPayloadTests`
-require every scenario of those functions to pass against a little-endian `ip27prom.elf` and the payload. Until `ip27/prom/build.sh`
-builds little-endian, such an ELF is made by hand: the target JSON with `target-endian` `little`, an `e-` data layout and `mips64el-unknown-none`,
+require every scenario of those functions to pass against a little-endian `ip27prom-sgi-le.elf` (`build.sh --order le --layout sgi`: the harness has no little-endian free image yet) and the payload. Such an ELF was first made by hand: the target JSON with `target-endian` `little`, an `e-` data layout and `mips64el-unknown-none`,
 the `hw.rs` accessors reversing 16-, 32- and 64-bit values, and the `$gp` table loads going through `rd64`.
 
 Three `Scenario` fields serve routines too big to script by hand. `fill` is a seed: RAM nobody wrote reads back as seeded words (mostly 0, 1 and small

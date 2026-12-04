@@ -1,0 +1,10 @@
+; HKCU as the process running cmdlines.txt sees it: does the new user inherit it, and does the Welcome box stay away
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Welcome.AddReg
+
+[Welcome.AddReg]
+HKCU,"Software\SgiProbe","hkcu",0,"ran"
+HKCU,"Software\Microsoft\Windows\CurrentVersion\Explorer\Tips","Show",0x00010001,0

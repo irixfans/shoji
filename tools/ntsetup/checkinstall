@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""usage: checkinstall DISK.raw MANIFEST.toml   Reads a disk NT Setup made (host side, a stopped guest) and fails unless it holds what the manifest
+says Setup installed: each file by SHA-256, each service's Start, Type and Group, CSDVersion, named registry values, and that the listed leftovers
+(the local source) are gone. Needs mtools and hivexsh. The manifest is TOML: `csdversion`, and arrays of tables `file` (drive, path, sha256),
+`service` (name, start, type, group), `value` (hive, key, name, expect) and `absent` (drive, path)."""
+import hashlib
+import importlib.machinery
+import importlib.util
+import pathlib
+import sys
+import tempfile
+import tomllib
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def probecheck():
+    loader = importlib.machinery.SourceFileLoader("probecheck", str(HERE / "probecheck"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("probecheck", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def dword(v):
+    return int(v.removeprefix("dword:"), 16) if v and v.startswith("dword:") else None
+
+
+def check(manifest, read, exists, hive):
+    """[(ok, text)] for every assertion in MANIFEST. read(drive, path) gives bytes or None, exists(drive, path) a bool, hive(name, key) a {value: text} dict."""
+    out = []
+    for f in manifest.get("file", []):
+        data = read(f["drive"], f["path"])
+        if data is None:
+            out.append((False, f"{f['drive']}:{f['path']} is absent"))
+        else:
+            got = hashlib.sha256(data).hexdigest()
+            out.append((got == f["sha256"], f"{f['drive']}:{f['path']} sha256 {got[:12]}" + ("" if got == f["sha256"] else f", the manifest has {f['sha256'][:12]}")))
+    for s in manifest.get("service", []):
+        v = hive("system", f"\\ControlSet001\\Services\\{s['name']}")
+        for field, want in (("Start", s.get("start")), ("Type", s.get("type"))):
+            if want is not None:
+                out.append((dword(v.get(field)) == want, f"service {s['name']} {field} = {v.get(field)}, wanted {want}"))
+        if s.get("group") is not None:
+            out.append((v.get("Group") == s["group"], f"service {s['name']} Group = {v.get('Group')!r}, wanted {s['group']!r}"))
+    if "csdversion" in manifest:
+        v = hive("system", "\\ControlSet001\\Control\\Windows").get("CSDVersion")
+        out.append((dword(v) == manifest["csdversion"], f"CSDVersion = {v}, wanted {manifest['csdversion']:#x}"))
+    for r in manifest.get("value", []):
+        got = hive(r["hive"], r["key"]).get(r["name"])
+        out.append((got == r["expect"], f"{r['hive']} {r['key']} {r['name']} = {got!r}, wanted {r['expect']!r}"))
+    for a in manifest.get("absent", []):
+        out.append((not exists(a["drive"], a["path"]), f"{a['drive']}:{a['path']} " + ("is still there" if exists(a["drive"], a["path"]) else "is gone")))
+    return out
+
+
+def main(argv):
+    pc = probecheck()
+    disk = pc.Disk(argv[1])
+    manifest = tomllib.loads(pathlib.Path(argv[2]).read_text())
+    lists = {}
+
+    def exists(d, p):
+        lists.setdefault(d, disk.walk(d))
+        return any(n.upper() == p.upper() or n.upper().startswith(p.upper() + "/") for n in lists[d])
+
+    with tempfile.TemporaryDirectory(dir=None) as t:
+        results = check(manifest, disk.cat, exists, pc.hive_reader(disk, pathlib.Path(t)))
+    for ok, text in results:
+        print(f"checkinstall: {'ok  ' if ok else 'FAIL'} {text}")
+    bad = sum(not ok for ok, _ in results)
+    print(f"checkinstall: {len(results) - bad} of {len(results)} assertions hold" + (f", {bad} FAILED" if bad else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,102 @@
+#!/bin/bash
+# usage: probe NAME   Runs NT 4.0 Setup on the Origin 300 (QEMU origin300, as `boot origin300-setup`) with the inputs probe NAME names, records the
+# run, and reads the disk it made. The probes ask what Setup does with OEM inputs; tools/ntsetup/probes/README.md lists them.
+#   control           the Origin 300's own answer file and OEM set, as `boot origin300-setup` runs it
+#   tree              probes/oembootfiles.sif and the marker trees (CD and local source), snapshots of the disk at each osloader line
+#   bootfiles-missing the control with an [OemBootFiles] section that names a file the OEM set lacks
+#   zerokey[-N]       probes/zerokey.sif and tree-zerokey (an INF that turns on Winlogon's AutoAdminLogon), no key sent at all
+#   nowait-only       probes/zerokey.sif with no OEM tree: no autologon entry, no key sent
+#   welcome           zerokey plus an INF that writes HKCU, to see whether the new user's Welcome box stays away
+#   clone[-N] DISK    boots a copy of a disk (no CD) and sends the keys Setup then needs, or none with CLONE_KEYS=0
+# Environment as `boot` (absolute paths): WORK, BUILD (hals/ip35.dll, drivers/ioc3kbd.sys), QEMU, NT_KITS; SECS (default 1800); VIDEO=0 turns the
+# recording off. Run it through tools/bootslot/bootslot. Leaves $WORK/probe/NAME/{serial.log,verdicts.txt,NAME.mp4,...} and the disk in media/.
+set -eu
+name=$1; snapshot=${2:-}
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+bc=$repo/tools/bootcheck
+: "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}" "${QEMU:?}"
+out=$WORK/probe/$name
+rm -rf "$out"; mkdir -p "$out" "$WORK/tmp"
+export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
+ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$name" "$@"; }
+mkdir -p "$WORK/ctr-$name/home"
+export CTR_MOUNTS="-v $out:/o"
+# the frames stay until the closing dialog has been looked for in them
+if [ "${VIDEO:-1}" != 0 ]; then export DEVARC_VIDEO="$out/$name" DEVARC_VIDEO_FPS="${VIDEO_FPS:-2}" DEVARC_VIDEO_ARGS="--keep-frames ${VIDEO_ARGS:-}"; else unset DEVARC_VIDEO; fi
+
+sif=$repo/ip35/setup/winnt.sif cdtree="" lstree="" keys=3 snaps=0 prepare=1
+case $name in
+control) ;;
+tree) sif=$here/probes/oembootfiles.sif cdtree=$here/probes/tree-cd lstree=$here/probes/tree-ls snaps=2 ;;
+bootfiles-missing) sif=$here/probes/oembootfiles-missing.sif ;;
+zerokey | zerokey-*) sif=$here/probes/zerokey.sif lstree=$here/probes/tree-zerokey keys=0 ;;
+nowait-only) sif=$here/probes/zerokey.sif keys=0 ;;
+welcome) sif=$here/probes/zerokey.sif lstree=$here/probes/tree-welcome keys=0 ;;
+clone | clone-*) [ -s "$snapshot" ] || { echo "probe: clone needs the disk's path" >&2; exit 2; }; prepare=0 keys=${CLONE_KEYS:-3} ;;
+*) echo "probe: unknown probe $name" >&2; exit 2 ;;
+esac
+
+# the check whose markers and screens a run is compared with; a run with no closing dialog has no such screen
+toml=$bc/checks/origin300-setup.toml
+if [ $keys = 0 ]; then
+  toml=$out/check.toml
+  python3 -I - "$bc/checks/origin300-setup.toml" "$toml" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+for shot in ("install-done", "logon-dialog"):
+    s = re.sub(r'(?:#[^\n]*\n)*\[\[screen\]\]\nshot = "%s"\n(?:[^\n]+\n)*\n' % shot, '', s)
+open(sys.argv[2], "w").write(s)
+PY
+fi
+gate() { "$bc/bootcheck" gate "$bc/checks/origin300-setup.toml" "$1"; }
+
+ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh ip35 /o/devarc >"$out/devarc-build.log" 2>&1 || { tail -20 "$out/devarc-build.log"; exit 1; }
+mkdir -p "$out/setup"
+cp "$repo/ip35/setup/txtsetup.oem" "$out/setup/"; cp "$sif" "$out/setup/winnt.sif"
+mkdir -p "$out/media"
+if [ $prepare = 1 ]; then
+  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=$BUILD/hals/ip35.dll HAL_NAME=sindows.dll KBD=$BUILD/drivers/ioc3kbd.sys SETUP=$out/setup \
+    OEM_TREE_CD=$cdtree OEM_TREE_LS=$lstree "$here/prepare" "$out/media" >"$out/prepare.log" 2>&1 || { tail -20 "$out/prepare.log"; exit 1; }
+  cdargs="-drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=isp0.0,scsi-id=4,drive=c0"
+else
+  cp --sparse=always "$snapshot" "$out/media/disk.raw"; cdargs=""
+fi
+export TMPDIR=$WORK/tmp
+secs=${SECS:-1800}
+shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
+inputs="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
+shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+if [ $keys = 0 ]; then
+  shots="563@$(gate desktop):$out/desktop.ppm"; inputs=""; shotargs="--shot desktop=$out/desktop.ppm"
+fi
+
+# a copy of the disk at the Nth line that shows the loader reading the installed system's osloader: text mode is done at the first, GUI mode at the second
+osl='executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader\.exe'
+pids=()
+for n in $(seq 1 $snaps); do
+  ( while c=$(grep -c "$osl" "$out/serial.log" 2>/dev/null || :); [ "${c:-0}" -lt "$n" ]; do sleep 1; done
+    cp --sparse=always "$out/media/disk.raw" "$out/snapshot-osloader-$n.raw" && echo "probe: snapshot $n taken at $(date +%T)" >>"$out/probe.log" ) &
+  pids+=($!)
+done
+trap 'for p in "${pids[@]}"; do kill $p 2>/dev/null || :; done' EXIT
+
+# the stop, as boot origin300-setup has it: the ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo the second, QEMU's VGA the third
+DEVARC_MACHINE=origin300 DEVARC_MEM=512M DEVARC_SMP=2 DEVARC_SHOTS=$shots DEVARC_INPUT=$inputs DEVARC_STOP_AFTER=5 DEVARC_QUIT=1 \
+  DEVARC_QEMU_ARGS="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 $cdargs -device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" \
+  python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs || echo "probe: run-qemu exited $?" >>"$out/probe.log"
+# shellcheck disable=SC2086
+"$bc/bootcheck" verify "$toml" --log "$out/serial.log" $shotargs | tee "$out/verify.txt" || :
+ctr python3 -I /src/tools/ntsetup/probecheck /o/media/disk.raw /o/disk-files | sed "s/^probe:/probe $name:/" | tee "$out/verdicts.txt"
+# the closing dialog's crop (the check's install-done screen) in each frame the recording kept: a hit proves the scan can see it, no hit that the dialog never showed
+if [ -d "$out/$name.frames" ]; then
+  want=$(gate install-done); read -r _ _ _ _ sha <<<"${want//+/ }"; crop=$(echo "$want" | awk -F+ '{print $1","$2","$3","$4}')
+  [ -n "$crop" ] || crop=150,176,345,16
+  hits=0 total=0
+  for f in "$out/$name.frames"/*.png "$out/$name.frames"/*.ppm; do
+    [ -e "$f" ] || continue
+    total=$((total + 1)); [ "$("$bc/bootcheck" hash "$f" "$crop" 2>/dev/null)" != "$sha" ] || hits=$((hits + 1))
+  done
+  echo "probe $name: closing dialog in $hits of $total kept frames (crop $crop)" | tee -a "$out/probe.log"
+  mv "$out/$name.frames/index.tsv" "$out/$name.index.tsv" 2>/dev/null || :; rm -rf "$out/$name.frames"
+fi
