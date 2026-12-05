@@ -2,6 +2,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import pathlib
+import tomllib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -88,6 +89,32 @@ class Merge(unittest.TestCase):
         built = {"file": [{"dest": "X", "sha256": "00", "installed": ["D:/WINNT/system32/hal.dll"]}]}
         files, hives = good()
         self.assertTrue(any(not ok for ok, _ in run(files, hives, checkinstall.merge([built]))))
+
+
+SERVER_DIRS = ["ip27/setup-server", "ip27/setup-vga-server", "ip27/setup-mp-server"]
+PRODUCT = "\\ControlSet001\\Control\\ProductOptions"
+
+
+class ServerAnswerDirs(unittest.TestCase):
+    """The Origin 200 and 2000 Server installs must be told apart from a Workstation install by the disk they leave."""
+
+    def disk_hives(self, product):
+        return {("system", PRODUCT): {"ProductType": product},
+                ("system", "\\ControlSet001\\Services\\i8042prt"): {"Start": "dword:00000001", "Type": "dword:00000001"},
+                ("system", "\\ControlSet001\\Control\\Windows"): {"CSDVersion": "dword:00000100"}}
+
+    def test_a_server_disk_passes_and_a_workstation_disk_fails(self):
+        for d in SERVER_DIRS:
+            manifest = checkinstall.merge([tomllib.loads((HERE / "../.." / d / "installed.toml").read_text())])
+            bad = lambda product: [t for ok, t in run({}, self.disk_hives(product), manifest) if not ok and "ProductType" in t]
+            self.assertEqual(bad("ServerNT"), [], d)
+            self.assertEqual(len(bad("WinNT")), 1, d)
+
+    def test_the_answer_file_asks_for_a_server(self):
+        for d in SERVER_DIRS + ["ip35/setup-server"]:
+            sif = (HERE / "../.." / d / "winnt.sif").read_text()
+            self.assertIn("AdvServerType = SERVERNT", sif, d)
+            self.assertIn("[LicenseFilePrintData]", sif, d)
 
 
 if __name__ == "__main__":

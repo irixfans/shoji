@@ -21,6 +21,7 @@ LAYOUTS = {
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
     "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL"], "ip27/setup-vga-mp": ["ORIGINT.DLL"], "ip27/setup-mp": ["ORIGINT.DLL"],
     "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4.DLL"],
+    "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
 EXTRA = {"ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT"]}

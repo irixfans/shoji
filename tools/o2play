@@ -37,7 +37,7 @@ done
 case $variant in ship | proof) ;; *) die "--variant is ship or proof, not $variant" ;; esac
 # the processor catalogue id and -cpu string are devarc/run-qemu.py's O2_MODULES
 case $module in
-r5000) processor=r5000-200mhz-1mb cpu="R5000,r5000-ec=3,r5000-ep=5,big-endian=off" ;;
+r5000) processor=r5000-200mhz-1mb cpu="R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off" ;;
 r10000) processor=r10000-195mhz-1mb cpu="R10000,big-endian=off" ;;
 *) die "--module is r5000 or r10000, not $module" ;;
 esac
