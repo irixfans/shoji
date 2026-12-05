@@ -1,0 +1,64 @@
+name = "onyx2-kona-gdi-scene"
+about = """onyx2-kona-desktop's machine (one-node Onyx2 rack, the pipe in XIO slot 3, no VGA card) on INSTALLED's disk (kona.sys in the Magnum miniport's place, kona.dll in framebuf.dll's), plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (KONA_DLL=kona-punt) and the pipe stores kona.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
+run = "tools/bootcheck/boot onyx2-kona-gdi-scene"
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'kona\.sys: pipe at widget 15 attached, 1280x1024x32'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# the scene area, above the taskbar and the done bar: the pixels the all-punting build draws for the same calls
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "8e53945ba0f414038b4b1f76c73ab6aaee59b25251068d2d7137d56473ede5df"
+
+# the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# pipe stores the driver counted in each part (image, fills, copies, text), added up: the accelerated run measured 7,107,558 and 7,108,736 in two runs, the all-punting run 11,218,558
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 8000000

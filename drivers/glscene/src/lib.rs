@@ -280,6 +280,7 @@ unsafe fn register_icd() {
     if RegCreateKeyExA(HKLM, b"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers\0".as_ptr(), 0, null(), 0, 0xF003F, null(), &mut key, &mut disp) == 0 {
         RegSetValueExA(key, b"newport\0".as_ptr(), 0, 1, b"newptgl\0".as_ptr(), 8);
         RegSetValueExA(key, b"crime\0".as_ptr(), 0, 1, b"crimegl\0".as_ptr(), 8);
+        RegSetValueExA(key, b"mgras\0".as_ptr(), 0, 1, b"mgrasgl\0".as_ptr(), 8);
         RegCloseKey(key);
     }
 }

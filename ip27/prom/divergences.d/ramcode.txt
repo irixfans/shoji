@@ -1,0 +1,4 @@
+ramcode 0x3e054 0x3e07c a reader record keeps the address of its start hook, which a free link moves
+ramcode 0x549dc 0x54d54 memmove copies tables that hold code addresses, which a free link has rewritten
+ramcode 0x583b8 0x58438 a callback's address is kept in the context record
+ramcode 0x5ae70 0x5aea4 the jump buffer holds the return address of the saving code

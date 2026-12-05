@@ -8,6 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
 use crate::{clock, console, dma, entry, irq, reset, rtc};
+use hal_display::{font, loader, Console};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use mips_cpu::Cp0;
@@ -57,9 +58,36 @@ pub struct State {
     mem_packer: MemPacker,
     pub uart: Option<u64>,
     reset_display: *mut c_void,
+    /// The boot text on the V12, when the loader's tree describes one and gave a font.
+    screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
+    /// False while a video driver has the display; the next text takes it back.
+    hal_owns_display: bool,
+}
+
+/// The V12's FIFO waits are bounded by their poll counts, so the stall does nothing.
+pub struct Port;
+
+impl Io for Port {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        Mmio.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        Mmio.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        Mmio.sync()
+    }
+}
+
+impl odsy::Stall for Port {
+    fn stall_us(&mut self, _us: u32) {}
 }
 
 static mut STATE: Option<State> = None;
+/// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
+static mut GLYPHS: font::Rows = [[0; 16]; 256];
+/// The console's character cells: 24 KB of zeroes in the image's bss, not on the kernel stack.
+static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
 
 pub fn state_opt() -> Option<&'static mut State> {
     unsafe { (*(&raw mut STATE)).as_mut() }
@@ -182,14 +210,37 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 mem_packer: MemPacker::new(),
                 uart: ph.uart,
                 reset_display: core::ptr::null_mut(),
+                screen: open_screen(loader_block as u32),
+                hal_owns_display: true,
             });
+            let line = crate::banner::format(&ph.banner);
+            if let Some(c) = st().screen.as_mut() {
+                c.write(line.bytes());
+            }
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
-                console::put_str(&mut b, u, crate::banner::format(&ph.banner).bytes());
+                console::put_str(&mut b, u, line.bytes());
             }
         }
     }
     TRUE
+}
+
+/// The boot text head the loader's display controller names, when the loader gave a font.
+unsafe fn open_screen(block: u32) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+    let mem = |a: u32| *(a as *const u8);
+    let at = loader::font_address(&mem, block);
+    if at == 0 {
+        return None;
+    }
+    let mut cfg = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    let d = odsy::display::Config::parse_list(&cfg[..n])?;
+    // the resource's own size field, capped
+    let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    let fifo = odsy::fifo::Fifo::standard(odsy::Window { base: d.base as u64, lane: d.lane });
+    Console::new(odsy::head::TextHead::new(Port, fifo, d.width, d.height), font, &mut *(&raw mut CELLS)).ok()
 }
 
 /// The Bridge small window of widget 15 through KSEG1: a device pointer is `0xa0000000 | physical`.
@@ -672,27 +723,54 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Serialises the screen and the UART between processors; a stopped holder is taken over after a bounded wait.
+static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
+/// Text goes to the head the loader described, if any, and always to the UART.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
-    if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
-        console::put_str(&mut Mmio, u, cstr(s));
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(state) = (*(&raw mut STATE)).as_mut() {
+        if let Some(c) = state.screen.as_mut() {
+            if !state.hal_owns_display {
+                state.hal_owns_display = true;
+                if !state.reset_display.is_null() {
+                    let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
+                    let (cols, rows) = c.size();
+                    reset(cols, rows);
+                }
+                let _ = c.reclaim();
+            }
+            c.write(cstr(s));
+        }
+        if let Some(u) = state.uart {
+            console::put_str(&mut Mmio, u, cstr(s));
+        }
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
-    *w = 80;
-    *h = 25;
-    *col = 0;
-    *row = 0;
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    let (cols, rows, c, r) = match state_opt().and_then(|s| s.screen.as_ref()) {
+        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        None => (80, 25, 0, 0),
+    };
+    (*w, *h, *col, *row) = (cols, rows, c, r);
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
+pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = state_opt().and_then(|s| s.screen.as_mut()) {
+        c.set_cursor(column, row);
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
+    st().hal_owns_display = false;
 }
 
 #[no_mangle]

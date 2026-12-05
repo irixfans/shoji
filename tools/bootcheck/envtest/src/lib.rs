@@ -1,7 +1,8 @@
 //! The restart checks' native program, run by the session manager in place of `autochk.exe`: reads the
 //! boot variable `NTENVTEST`, sets it when absent, and prints each step on the HAL's console.
-//! With the feature `osmode` (the Origin 300's return check) it sets `OSMODE=irix` and restarts the machine on the first boot,
-//! and on the next boot, which a file in the system root marks, only reports what the variable holds.
+//! With the feature `osmode` (the Origin 300's return check, and the os_type checks) it sets `os_type=irix` (the Origin HALs'
+//! NVRAM byte) and `OSMODE=irix` and restarts the machine on the first boot, and on the next boot, which a file in the
+//! system root marks, only reports what the variables hold.
 #![no_std]
 
 use core::panic::PanicInfo;
@@ -60,6 +61,8 @@ const VALUE: &[u8] = b"shoji-1";
 const NAME: &[u8] = b"OSMODE";
 #[cfg(feature = "osmode")]
 const VALUE: &[u8] = b"irix";
+#[cfg(feature = "osmode")]
+const OS_TYPE: &[u8] = b"os_type";
 
 /// ASCII text in a fixed UTF-16 buffer.
 struct Line {
@@ -141,9 +144,10 @@ pub extern "system" fn NtProcessStartup(_peb: *mut u8) {
     const COLLISION: i32 = 0xc000_0035u32 as i32;
     let mut was = 0u8;
     let adj = unsafe { RtlAdjustPrivilege(SE_SYSTEM_ENVIRONMENT_PRIVILEGE, 1, 0, &mut was) };
-    let (mut nbuf, mut vbuf, mut buf) = ([0u16; 16], [0u16; 16], [0u16; 64]);
+    let (mut nbuf, mut vbuf, mut tbuf, mut buf) = ([0u16; 16], [0u16; 16], [0u16; 16], [0u16; 64]);
     let name = wide(NAME, &mut nbuf);
     let value = wide(VALUE, &mut vbuf);
+    let os_type = wide(OS_TYPE, &mut tbuf);
     let first = mark();
     // the status is the answer to whether the volume takes the marker file
     Line::new().text(b"OSMODE: marker file status ").hex(first as u32).print();
@@ -164,7 +168,21 @@ pub extern "system" fn NtProcessStartup(_peb: *mut u8) {
             Line::new().text(b"OSMODE: ").text(boot).text(b", ").text(NAME).text(b" absent (query ").hex(st as u32).text(b", privilege ").hex(adj as u32).text(b")").print();
         }
     }
+    // the byte the HAL keeps in the Timekeeper NVRAM: what it holds now, and (on a first boot) irix after the set
+    match query(&os_type, &mut buf) {
+        Ok(n) => {
+            Line::new().text(b"OSMODE: ").text(boot).text(b", ").text(OS_TYPE).text(b"=").wide(buf.get(..n).unwrap_or(&[])).print();
+        }
+        Err(st) => {
+            Line::new().text(b"OSMODE: ").text(boot).text(b", ").text(OS_TYPE).text(b" absent (query ").hex(st as u32).text(b")").print();
+        }
+    }
     if first >= 0 {
+        let st = unsafe { NtSetSystemEnvironmentValue(&os_type, &value) };
+        Line::new().text(b"OSMODE: set ").text(OS_TYPE).text(b"=").text(VALUE).text(b" status ").hex(st as u32).print();
+        if let Ok(n) = query(&os_type, &mut buf) {
+            Line::new().text(b"OSMODE: read back ").text(OS_TYPE).text(b"=").wide(buf.get(..n).unwrap_or(&[])).print();
+        }
         let st = unsafe { NtSetSystemEnvironmentValue(&name, &value) };
         Line::new().text(b"OSMODE: set ").text(NAME).text(b"=").text(VALUE).text(b" status ").hex(st as u32).print();
         if let Ok(n) = query(&name, &mut buf) {

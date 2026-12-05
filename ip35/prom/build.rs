@@ -10,6 +10,7 @@ const KSEG1: u64 = 0xffff_ffff_bfc0_0000;
 // leaves out. ovf-layout.txt (tools/ovf_layout.py --port ip35) then moves each into a hole inside the payload.
 // Where the free link's measuring pass starts its sections: inside the 4 MiB window a `jal` reaches from the boot window.
 const SCRATCH: u64 = 0x20_0000;
+const HELPERS: &str = ".text.helpers";
 const TAIL: u64 = MAPPED + 0x16_86c0;
 
 /// A rebuilt function that LLVM inlines into another stops being SGI's function: its size and frame change.
@@ -71,6 +72,10 @@ fn sections(dir: &Path, out: &mut Vec<Placed>) {
         if p.is_dir() {
             sections(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs") {
+            // the ship build's pieces are named in ostype.rs; the stock build's script must not know them
+            if p.file_name().is_some_and(|n| n == "ostype.rs") && std::env::var_os("CARGO_FEATURE_OS_TYPE").is_none() {
+                continue;
+            }
             let text = std::fs::read_to_string(&p).unwrap();
             check_inline(&p, &text);
             // `link_section` attributes and `.section` lines in global_asm both name a placed section.
@@ -199,6 +204,15 @@ fn main() {
         let off = section_offset(s);
         let base = if k1 { KSEG1 } else { MAPPED };
         entries.push((k1, base + off, format!("  {s} {:#x} : SUBALIGN(4) {{ KEEP(*({input})) }} :{}\n", base + off, if k1 { "k1" } else { "mapped" })));
+    }
+    if free {
+        // The compiler-made functions (the little-endian bus accessors) have no fn_<offset> name: one section takes them,
+        // which freelink.py places (the linker's own orphan placement overlaps flash the layout gave to code).
+        let (at, key) = match free_layout.get(HELPERS) {
+            Some(off) => (format!("{:#x}", MAPPED + off), MAPPED + off),
+            None => (String::new(), MAPPED + SCRATCH + (1 << 20)),
+        };
+        entries.push((false, key, format!("  {HELPERS} {at} : SUBALIGN(4) {{ *(.text._R* .text._ZN*) }} :mapped\n")));
     }
     entries.sort_by_key(|e| (e.0, e.1));
     for (_, _, text) in &entries {

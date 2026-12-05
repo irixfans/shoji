@@ -25,6 +25,8 @@ DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script en
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
 branch spike/indy-ps2-tab for Tab. If a step never finishes the screen is saved in SERIAL.LOG.failed.png.
+DEVARC_VIDEO=PREFIX records the screen (through the CI socket, so it turns Newport on as DEVARC_SHOT does) and the serial console for the
+whole run (`tools/bootcheck/videorec`): DEVARC_VIDEO_FPS screenshots a second, and PREFIX.mp4 is encoded once iris has exited.
 """
 import importlib.machinery
 import importlib.util
@@ -88,6 +90,15 @@ def bootcheck():
     return mod
 
 
+def videorec():
+    """tools/bootcheck/videorec as a module, for the recording of a run."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bootcheck", "videorec")
+    loader = importlib.machinery.SourceFileLoader("videorec", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("videorec", loader))
+    loader.exec_module(mod)
+    return mod
+
+
 class Console:
     """The monitor as the script runner's keyboard and screen."""
     ext = "png"
@@ -135,8 +146,9 @@ def main():
         if audio:
             extra += AUDIO
         shot = os.environ.get("DEVARC_SHOT")
-        ci = CI.format(sock=f"{d}/ci") if shot else ""
-        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot else "true", ci=ci,
+        video = os.environ.get("DEVARC_VIDEO")
+        ci = CI.format(sock=f"{d}/ci") if shot or video else ""
+        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot or video else "true", ci=ci,
                                        noaudio="" if audio else "no_audio = true\n"))
         env = dict(os.environ)
         if audio:
@@ -154,13 +166,15 @@ def main():
                     if n < 3000:
                         f.write(line)
         threading.Thread(target=keep_head, daemon=True).start()
+        rec = None
         try:
             for _ in range(100):
                 if os.path.exists(sock):
                     break
                 time.sleep(0.1)
-            if shot:  # --ci parks the CPU until told to start
+            if shot or video:  # --ci parks the CPU until told to start
                 ci_call(f"{d}/ci", {"cmd": "start"})
+            rec = videorec().start("ci", f"{d}/ci", log) if video else None
             c = socket.socket(socket.AF_UNIX)
             c.connect(sock)
             c.settimeout(0.5)
@@ -223,8 +237,12 @@ def main():
             if shot:
                 print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(shot)}}))
         finally:
+            if rec:
+                rec.stop()  # while iris still answers, so the video ends on the last screen
             p.kill()
             p.wait()
+            if rec:
+                rec.encode()
 
 
 main()

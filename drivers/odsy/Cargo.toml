@@ -1,0 +1,15 @@
+[package]
+name = "odsy-drv"
+version = "0.0.0"
+edition = "2021"
+description = "VideoPort miniport (odsy.sys) for the VPro (Odyssey) board: takes the board as the firmware left it and hands odsy.dll the register window"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+odsy = { path = "../../crates/odsy" }
+mmio = { path = "../../crates/mmio", default-features = false }
+cmd-core = { path = "../../crates/cmd-core" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }

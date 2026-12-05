@@ -1,0 +1,230 @@
+//! VideoPort miniport for the InfiniteReality (KONA) pipe on an Onyx2's XIO widget, under stock `videoprt.sys` with our
+//! `kona.dll` as the display driver. The pipe has no host-addressable pixels, so the DLL draws through the command
+//! FIFO and this driver only finds the pipe, attaches to it, clears the screen and hands the DLL the register window and what
+//! the attach found. The chip logic is in `kona`. The window is reached through the KX window (the HAL and the firmware
+//! stage do the same), since the HAL maps no XIO widget for a driver.
+#![no_std]
+#![no_builtins]
+
+use core::ffi::c_void;
+use core::mem::{size_of, MaybeUninit};
+use core::panic::PanicInfo;
+use core::ptr;
+use core::slice;
+
+use cmd_core::Wait;
+use gdi_core::{Chip as _, Rect};
+use kona::display::Config;
+use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
+use kona::kx::Kx;
+use kona::tokens::Mode as PixelMode;
+use kona::Pipe;
+use nt_bindings::kernel as nk;
+use nt_bindings::videoport as vp;
+use nt_mem as _;
+use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
+
+mod modes;
+use modes::MODES;
+
+extern "C" {
+    fn HalDisplayString(s: *const u8);
+}
+
+/// One line on the serial console once the pipe is attached, for the boot check to wait on. It goes out before the
+/// video port hands the display to the HAL: a later print would use up the HAL's take-back at a bug check.
+unsafe fn announce(widget: u32) {
+    let mut line = *b"kona.sys: pipe at widget 00 attached, 1280x1024x32\n\0";
+    line[25] = b'0' + (widget / 10 % 10) as u8;
+    line[26] = b'0' + (widget % 10) as u8;
+    HalDisplayString(line.as_ptr());
+}
+
+fn stall(us: u32) {
+    unsafe { vp::VideoPortStallExecution(us) }
+}
+
+#[repr(C)]
+pub struct DevExt {
+    pipe: MaybeUninit<Pipe>,
+}
+
+/// The map RAM entries the attach tests: a full test of the 262144 takes minutes on QEMU's model, a bounded poll of KX accesses.
+const MAP_TEST_ENTRIES: u32 = 4096;
+
+unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
+    &mut *(p as *mut DevExt)
+}
+
+struct Found(Option<Config>);
+
+/// Called by the video port with the display controller node's configuration data: the registry's full resource
+/// descriptor, whose device-specific block is the firmware stage's ([`kona::display`]).
+unsafe extern "C" fn query_display(
+    _e: vp::PVOID,
+    ctx: vp::PVOID,
+    ty: vp::VIDEO_DEVICE_DATA_TYPE,
+    _id: vp::PVOID,
+    _id_len: u32,
+    data: vp::PVOID,
+    len: u32,
+    _component: vp::PVOID,
+    _component_len: u32,
+) -> vp::VP_STATUS {
+    if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+    let found = &mut *(ctx as *mut Found);
+    if found.0.is_none() {
+        found.0 = Config::parse(slice::from_raw_parts(data as *const u8, len as usize));
+    }
+    if found.0.is_some() {
+        vp::NO_ERROR as i32
+    } else {
+        vp::ERROR_INVALID_PARAMETER as i32
+    }
+}
+
+unsafe extern "C" fn find_adapter(
+    e: vp::PVOID,
+    _context: vp::PVOID,
+    _args: vp::PWSTR,
+    cfg: vp::PVIDEO_PORT_CONFIG_INFO,
+    again: vp::PUCHAR,
+) -> vp::VP_STATUS {
+    *again = 0;
+    let c = &mut *cfg;
+    if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+
+    let mut found = Found(None);
+    vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut found as *mut Found).cast());
+    let Some(dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let mode = &MODES[0];
+    if dc.width != mode.width || dc.height != mode.height || dc.bits_per_pixel != mode.bits_per_pixel {
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+    // the stage attached to the pipe; do it again here, which checks the identity and the lane rule before anything is drawn
+    let mut kx = Kx { stall };
+    let wait = Wait { polls: 5000, stall_us: 1 };
+    let Ok(pipe) = kona::bring_up(&mut kx, dc.base as u64, wait, 0, MAP_TEST_ENTRIES) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+
+    c.NumEmulatorAccessEntries = 0;
+    c.EmulatorAccessEntries = ptr::null_mut();
+    c.EmulatorAccessEntriesContext = 0;
+    c.HardwareStateSize = 0;
+    c.VdmPhysicalVideoMemoryAddress.QuadPart = 0;
+    c.VdmPhysicalVideoMemoryLength = 0;
+
+    let d = ext(e);
+    d.pipe = MaybeUninit::new(pipe);
+    announce(dc.widget);
+    vp::NO_ERROR as i32
+}
+
+unsafe extern "C" fn initialize(_e: vp::PVOID) -> vp::BOOLEAN {
+    1
+}
+
+/// The HAL's hand-over for a bug check. The pipe is not taken back (the HAL has no head for it), so it reports that.
+unsafe extern "C" fn reset_hw(_e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    0
+}
+
+/// Unless the caller keeps the screen it is cleared to black. No start-up packet sequence
+/// is sent: the pipe is in the mode its fallback format gives it (K1).
+unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
+    let pipe = d.pipe.assume_init_ref();
+    if !keep {
+        let m = &MODES[0];
+        let mut chip = Chip::new(Kx { stall }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32);
+        if !chip.fill(Rect::new(0, 0, m.width as i32, m.height as i32), 0) {
+            return vp::ERROR_INVALID_PARAMETER as i32;
+        }
+    }
+    vp::NO_ERROR as i32
+}
+
+unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
+    let d = ext(e);
+    let r = &*rp;
+    let sb = &mut *r.StatusBlock;
+    sb.Information = 0;
+    let too_small = vp::ERROR_INSUFFICIENT_BUFFER as i32;
+    let ok = vp::NO_ERROR as i32;
+
+    sb.Status = match r.IoControlCode {
+        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => num_modes(r, &MODES),
+        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => avail_modes(r, &MODES),
+        vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => current_mode(r, &MODES[0]),
+        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match requested_mode(r, MODES.len()) {
+            Ok(m) => set_mode(d, m.keep_memory),
+            Err(st) => st,
+        },
+        vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        IOCTL_SAY => say(r),
+        IOCTL_REGS => match out_buf::<RegsReply>(r) {
+            Some(o) => {
+                *o = RegsReply::of(d.pipe.assume_init_ref());
+                sb.Information = size_of::<RegsReply>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        // none reported: kona.dll draws the pointer into its mirror
+        vp::K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES => match out_buf::<vp::VIDEO_POINTER_CAPABILITIES>(r) {
+            Some(p) => {
+                *p = core::mem::zeroed();
+                sb.Information = size_of::<vp::VIDEO_POINTER_CAPABILITIES>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        // no frame buffer to map, no palette at 32 bits, and the rest: the display driver uses its defaults
+        _ => vp::ERROR_INVALID_FUNCTION as i32,
+    };
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void) -> u32 {
+    let mut hw: vp::VIDEO_HW_INITIALIZATION_DATA = core::mem::zeroed();
+    hw.HwInitDataSize = size_of::<vp::VIDEO_HW_INITIALIZATION_DATA>() as u32;
+    hw.AdapterInterfaceType = vp::_INTERFACE_TYPE_Internal;
+    hw.HwFindAdapter = Some(find_adapter);
+    hw.HwInitialize = Some(initialize);
+    hw.HwInterrupt = None;
+    hw.HwStartIO = Some(start_io);
+    hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;
+    hw.HwResetHw = Some(reset_hw);
+    vp::VideoPortInitialize(driver, registry, &mut hw, ptr::null_mut())
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}
+
+// Layouts from clang's view of the DDK headers, for the MIPS build.
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use core::mem::offset_of;
+    assert!(size_of::<vp::VIDEO_MODE_INFORMATION>() == 80);
+    assert!(size_of::<vp::VIDEO_PORT_CONFIG_INFO>() == 72);
+    assert!(offset_of!(vp::VIDEO_PORT_CONFIG_INFO, NumEmulatorAccessEntries) == 24);
+    assert!(offset_of!(vp::VIDEO_PORT_CONFIG_INFO, HardwareStateSize) == 52);
+    assert!(size_of::<vp::VIDEO_HW_INITIALIZATION_DATA>() == 40);
+    assert!(offset_of!(vp::VIDEO_HW_INITIALIZATION_DATA, HwStartIO) == 20);
+    assert!(offset_of!(vp::VIDEO_HW_INITIALIZATION_DATA, HwDeviceExtensionSize) == 24);
+    assert!(size_of::<vp::VIDEO_REQUEST_PACKET>() == 24);
+    assert!(offset_of!(vp::VIDEO_REQUEST_PACKET, OutputBuffer) == 16);
+    assert!(size_of::<vp::STATUS_BLOCK>() == 8);
+    assert!(size_of::<vp::VIDEO_NUM_MODES>() == 8);
+    assert!(size_of::<vp::VIDEO_POINTER_CAPABILITIES>() == 20);
+    // the resource list layout `kona::display` reads
+    assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == kona::display::DESC);
+    assert!(offset_of!(nk::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == kona::display::HEADER);
+    assert!(offset_of!(nk::CM_FULL_RESOURCE_DESCRIPTOR, PartialResourceList) == kona::display::FULL_PREFIX);
+    assert!(nk::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as u8 == kona::display::TYPE_DEVICE_SPECIFIC);
+};

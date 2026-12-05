@@ -1,0 +1,16 @@
+[package]
+name = "mgras-drv"
+version = "0.0.0"
+edition = "2021"
+description = "VideoPort miniport (mgras.sys) for the IMPACT (MGRAS) graphics board on an Origin 2000's XIO widget: mode set and the register window for mgras.dll"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+cmd-core = { path = "../../crates/cmd-core" }
+mgras = { path = "../../crates/mgras", features = ["kx"] }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }
+port-core = { path = "../../crates/port-core", features = ["nt"] }

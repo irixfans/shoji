@@ -1,0 +1,11 @@
+[package]
+name = "mgras-gl"
+version = "0.0.0"
+edition = "2021"
+description = "mgrasgl.dll, the OpenGL installable client driver for the IMPACT (MGRAS) board: gl-core's CPU geometry and raster, its pixels sent to mgras.dll as a span stream the board's solid fills draw"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+gl-core = { path = "../../crates/gl-core", features = ["nt"] }

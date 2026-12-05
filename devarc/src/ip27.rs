@@ -51,6 +51,8 @@ const STATUS_HI: u32 = 0x2040;
 #[cfg(feature = "chain")]
 const STATUS_HI: u32 = 0x2000;
 const CHAIN: u32 = cfg!(feature = "chain") as u32;
+/// Whether the reset code copies the stage's code from flash to RAM (link-ip27-ram.ld), which the chained build does not.
+const COPY: u32 = !cfg!(feature = "chain") as u32;
 #[cfg(feature = "origin2000")]
 const O2K: u32 = 1;
 #[cfg(not(feature = "origin2000"))]
@@ -108,8 +110,31 @@ global_asm!(
     "  sw $zero, 0($9)",
     "  b 1b",
     "  addiu $9, $9, 4",
-    "2: j fw_main",
+    "2:",
+    ".if {copy}",
+    // the code runs from RAM (link-ip27-ram.ld); `j` cannot leave the flash's 256 MiB region
+    "  lui $9, %hi(__text_load)",
+    "  addiu $9, $9, %lo(__text_load)",
+    "  lui $10, %hi(__text_start)",
+    "  addiu $10, $10, %lo(__text_start)",
+    "  lui $11, %hi(__text_end)",
+    "  addiu $11, $11, %lo(__text_end)",
+    "7: sltu $12, $10, $11",
+    "  beqz $12, 8f",
     "  nop",
+    "  lw $13, 0($9)",
+    "  sw $13, 0($10)",
+    "  addiu $9, $9, 4",
+    "  b 7b",
+    "  addiu $10, $10, 4",
+    "8: lui $9, %hi(fw_main)",
+    "  addiu $9, $9, %lo(fw_main)",
+    "  jr $9",
+    "  nop",
+    ".else",
+    "  j fw_main",
+    "  nop",
+    ".endif",
     // Wait for the SPB's restart blocks, take the second, mark it ready and wait for the HAL to set
     // ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the save area
     // and jumps there with interrupts off, in kernel mode with the FPU on.
@@ -193,13 +218,19 @@ global_asm!(
     "  lui $29, 0xa005",
     ".else",
     ".section .text.exc200,\"ax\"",
-    "  j fw_exception",
+    "  lui $26, %hi(fw_exception)",
+    "  addiu $26, $26, %lo(fw_exception)",
+    "  jr $26",
     "  lui $29, 0xa005",
     ".section .text.exc280,\"ax\"",
-    "  j fw_exception",
+    "  lui $26, %hi(fw_exception)",
+    "  addiu $26, $26, %lo(fw_exception)",
+    "  jr $26",
     "  lui $29, 0xa005",
     ".section .text.exc300,\"ax\"",
-    "  j fw_exception",
+    "  lui $26, %hi(fw_exception)",
+    "  addiu $26, $26, %lo(fw_exception)",
+    "  jr $26",
     "  lui $29, 0xa005",
     // The general exception vector recovers from one guarded load: a bus error at `probe_lw` resumes
     // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
@@ -215,7 +246,9 @@ global_asm!(
     "  nop", "  nop",
     "  eret",
     "  nop",
-    "6: j fw_exception",
+    "6: lui $26, %hi(fw_exception)",
+    "  addiu $26, $26, %lo(fw_exception)",
+    "  jr $26",
     "  lui $29, 0xa005",
     ".endif",
     ".text",
@@ -232,6 +265,7 @@ global_asm!(
     status = const STATUS_HI,
     o2k = const O2K,
     chain = const CHAIN,
+    copy = const COPY,
 );
 
 unsafe extern "C" {
@@ -387,14 +421,15 @@ impl Io for Bus {
     }
 }
 
-/// The Timekeeper NVRAM's bytes, for the environment store.
+/// The Timekeeper NVRAM's bytes, for the environment store: at offset XOR 3 with the Bridge little-endian, as the clock's are, so a
+/// big-endian PROM reads the table and the HAL finds it.
 struct Nv;
 impl ByteMem for Nv {
     fn rd(&mut self, off: u32) -> u8 {
-        unsafe { read_volatile((NVRAM + off) as *const u8) }
+        unsafe { read_volatile((NVRAM + (off ^ 3)) as *const u8) }
     }
     fn wr(&mut self, off: u32, v: u8) {
-        unsafe { write_volatile((NVRAM + off) as *mut u8, v) }
+        unsafe { write_volatile((NVRAM + (off ^ 3)) as *mut u8, v) }
     }
 }
 
@@ -551,6 +586,60 @@ fn find_carrier() -> Option<Carrier> {
         return Some(Carrier { widget: widget as u8, slots, mask });
     }
     None
+}
+
+/// An InfiniteReality pipe on one of the Crossbow's XIO widgets: the first whose identification word (offset 4) names the
+/// XG widget, in either byte order. Its textport answers the lane probe, so the attach runs here too and the stage's console
+/// says what it found. Uses TLB entry 3, which the carrier scan that follows takes over.
+#[cfg(feature = "origin2000")]
+fn find_kona() -> Option<kona::display::Config> {
+    for widget in 10..16u32 {
+        unsafe { map_io(3, VA_CARRIER, widget << 24) };
+        let Some(raw) = guarded_read(VA_CARRIER + 4) else { continue };
+        let is_xg = |id: u32| id >> 12 & 0xffff == kona::xg::PART && id >> 1 & 0x7ff == kona::xg::MANUFACTURER;
+        if !(is_xg(raw) || is_xg(raw.swap_bytes())) {
+            continue;
+        }
+        let mut kx = kona::kx::Kx { stall: stage_stall };
+        let wait = cmd_core::Wait { polls: 5000, stall_us: 1 };
+        match kona::bring_up(&mut kx, u64::from(widget) << 24, wait, 0, 4096) {
+            Ok(p) => {
+                arcfw::p!("InfiniteReality at widget {}: revision {}, lane rule {:?}, SYS_END {}, {} map RAM entries\n", widget, p.revision, p.lanes.lane, p.lanes.sys_end, p.map_entries);
+                return Some(kona::display::Config::new(widget as u8, p.lanes.lane, p.lanes.sys_end));
+            }
+            Err(e) => arcfw::p!("InfiniteReality at widget {} (id word {:#010x}): attach failed: {:?}\n", widget, raw, e),
+        }
+    }
+    None
+}
+
+/// An IMPACT board on one of the Crossbow's XIO widgets: the first whose widget identification word (offset 4, big-endian on the
+/// widget) names the IMPACT part and manufacturer, with the byte-lane rule that makes its identity word at offset 0 read as one.
+/// Reads only. Uses TLB entry 3, which the carrier scan that follows takes over.
+#[cfg(feature = "origin2000")]
+fn find_mgras() -> Option<mgras::display::Config> {
+    for widget in 10..16u32 {
+        unsafe { map_io(3, VA_CARRIER, widget << 24) };
+        let Some(raw) = guarded_read(VA_CARRIER + 4) else { continue };
+        if !(mgras::Identity::decode(raw).is_impact() || mgras::Identity::decode(raw.swap_bytes()).is_impact()) {
+            continue;
+        }
+        match mgras::probe_lane(&mut mmio::Mmio, u64::from(widget) << 24) {
+            Ok((lane, id)) => {
+                arcfw::p!("IMPACT at widget {}: identity {:#010x}, HQ revision {}, lane rule {:?}\n", widget, id.raw, id.hq_revision, lane);
+                return Some(mgras::display::Config::new(widget as u8, lane));
+            }
+            Err(e) => arcfw::p!("IMPACT at widget {} (id word {:#010x}): no byte-lane rule fits its identity word ({:?})\n", widget, raw, e),
+        }
+    }
+    None
+}
+
+/// A busy wait on the CP0 Count, for the chip crates' bounded polls.
+#[cfg(feature = "origin2000")]
+fn stage_stall(us: u32) {
+    let start = count();
+    while count().wrapping_sub(start) < us.saturating_mul(COUNT_HZ / 1_000_000) {}
 }
 
 // ---- the platform
@@ -740,9 +829,10 @@ fn cache_keys() -> (u32, u32) {
 /// The platform block the HAL reads from the system node: OrigiNT's platform words (version 2, board
 /// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card, the second Bridge's widget (0 for none)
 /// and its mask).
-fn platform_config(slots: u32, carrier: (u32, u32)) -> [u8; 68] {
-    let words: [u32; 17] = [0x0002_0001, 1, 0x0000_0005, 44, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1];
-    let mut b = [0u8; 68];
+fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32) -> [u8; 72] {
+    let words: [u32; 18] =
+        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
+    let mut b = [0u8; 72];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -837,6 +927,14 @@ fn boot() -> ! {
         }
     }
 
+    #[cfg(feature = "origin2000")]
+    let pipe = find_kona();
+    #[cfg(not(feature = "origin2000"))]
+    let pipe: Option<kona::display::Config> = None;
+    #[cfg(feature = "origin2000")]
+    let mgras = find_mgras();
+    #[cfg(not(feature = "origin2000"))]
+    let mgras: Option<mgras::display::Config> = None;
     #[cfg(feature = "origin2000")]
     let carrier = find_carrier();
     #[cfg(feature = "origin2000")]
@@ -941,7 +1039,7 @@ fn boot() -> ! {
     if nfound != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
-    build_tree(st, &found[..nfound], mask, carrier_words, rad4, &slots);
+    build_tree(st, &found[..nfound], mask, carrier_words, rad4, pipe, mgras, &slots);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -997,9 +1095,11 @@ fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device:
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter. `rad4` is the display card's node data and the PCI bus it is on; a carrier's Bridge is a
 /// second `PCI` node (key 1), which is how videoprt comes to ask a miniport about bus 1.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, slots: &[Slot; 8]) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, pipe: Option<kona::display::Config>, mgras: Option<mgras::display::Config>, slots: &[Slot; 8]) {
     let t = &mut st.tree;
-    let cfg = platform_config(slot_mask, carrier);
+    // widgets 8 to 15 as bits 0 to 7: the HAL's search for the Hub's port leaves an XIO board out
+    let xio_boards = pipe.as_ref().map_or(0, |k| 1 << (k.widget - 8)) | mgras.as_ref().map_or(0, |m| 1 << (m.widget - 8));
+    let cfg = platform_config(slot_mask, carrier, xio_boards);
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",
@@ -1025,6 +1125,22 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
     let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
     t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
+    // an XIO pipe is no PCI device: its display controller goes under the first multifunction adapter, the machine's internal bus,
+    // where an Internal-bus miniport asks for bus 0. "G364" is Setup's stand-in, the second node the real one. Without the feature
+    // the pipe stays unclaimed and the VGA fixture is the display.
+    #[cfg(feature = "kona-display")]
+    if let Some(k) = &pipe {
+        let mut disp = [0u8; 72];
+        let d = resource_list(&mut disp, &[], &k.words());
+        t.add_display(Some(ioc3), "G364", kona::display::IDENTIFIER, &disp[..d]).expect("tree");
+    }
+    // an XIO board is no PCI device: its display controller goes under the first multifunction adapter, the machine's internal bus,
+    // where an Internal-bus miniport asks for bus 0. "G364" is Setup's stand-in, the second node the real one, as for the RAD4.
+    if let Some(m) = &mgras {
+        let mut disp = [0u8; 64];
+        let d = resource_list(&mut disp, &[], &m.words());
+        t.add_display(Some(ioc3), "G364", mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
+    }
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
     let pci1 = (carrier.0 != 0).then(|| t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "PCI", &[]).expect("tree"));
     if let Some((c, bus)) = rad4 {

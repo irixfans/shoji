@@ -371,6 +371,56 @@ fn count_hz() -> u32 {
     if prid() >> 8 & 0xff == 0x09 { COUNT_HZ } else { COUNT_HZ_R12000 }
 }
 
+/// The VPro board's widget: the Octane2's V12 sits at widget 11, whose small window is at physical 0x1b000000.
+#[cfg(feature = "vpro")]
+const VPRO_WIDGET_PHYS: u64 = 0x1b00_0000;
+
+/// The start-up a boot PROM gives a graphics console, so the driver inherits a board that has a command FIFO and a scan-out.
+#[cfg(feature = "vpro")]
+fn start_vpro() -> Option<odsy::display::Config> {
+    use mmio::Mmio;
+    use odsy::{probe, startup, Window};
+    struct Bus(Mmio);
+    impl mmio::Io for Bus {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            self.0.io_read(pa, bytes)
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            self.0.io_write(pa, bytes, v)
+        }
+        fn sync(&mut self) {
+            self.0.sync()
+        }
+    }
+    impl odsy::Stall for Bus {
+        fn stall_us(&mut self, us: u32) {
+            // CP0 Count ticks at half the processor clock
+            let ticks = us * (count_hz() / 1_000_000);
+            let t0 = count();
+            while count().wrapping_sub(t0) < ticks {}
+        }
+    }
+    let mut bus = Bus(Mmio);
+    let lane = match probe::probe_lane(&mut bus, VPRO_WIDGET_PHYS) {
+        Ok(l) => l,
+        Err(e) => {
+            arcfw::p!("VPro: no board at widget 11 ({:?})\n", e);
+            return None;
+        }
+    };
+    let win = Window { base: VPRO_WIDGET_PHYS, lane };
+    match startup::start(&mut bus, &win, HEART_WIDGET, None) {
+        Ok(b) => {
+            arcfw::p!("VPro: rev {}, {} MB, lane {:?}; started without microcode or timing tables\n", b.revision, b.memory_mb, lane);
+            Some(odsy::display::Config::new(11, lane))
+        }
+        Err(e) => {
+            arcfw::p!("VPro: start-up failed ({:?})\n", e);
+            None
+        }
+    }
+}
+
 fn boot() -> ! {
     let plat = PLAT.m();
     unsafe {
@@ -394,6 +444,12 @@ fn boot() -> ! {
         pr("no RAM answers where the bank descriptors say: x-heart-bank-wrap off?\n");
         loop {}
     }
+
+    // the display node the HAL draws its console from, when a started board is there
+    #[cfg(feature = "vpro")]
+    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, c.words()));
+    #[cfg(not(feature = "vpro"))]
+    let display: Option<(&str, [u32; 6])> = None;
 
     let slots = probe_slots();
     let mut mask = 0u32;
@@ -491,7 +547,7 @@ fn boot() -> ! {
         nfixed: 4,
         extra: (0, 0),
     };
-    build_tree(st, &found[..nfound], mask);
+    build_tree(st, &found[..nfound], mask, display);
 
     // the environment lives in RAM: the IP30 PROM keeps its own in the DS1687 NVRAM, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -521,7 +577,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, display: Option<(&str, [u32; 6])>) {
     let t = &mut st.tree;
     let cfg = platform_config(slot_mask);
     let (ic, dc) = cache_keys();
@@ -546,6 +602,12 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let n = resource_list(&mut res, &[(1, [UART, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
     t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART", &res[..n]).expect("tree");
+    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do; "G364" is Setup's stand-in
+    if let Some((id, words)) = display {
+        let mut disp = [0u8; 64];
+        let d = resource_list(&mut disp, &[], &words);
+        t.add_display(Some(ioc3), "G364", id, &disp[..d]).expect("tree");
+    }
     t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {

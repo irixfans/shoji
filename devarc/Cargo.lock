@@ -28,20 +28,31 @@ name = "chainload"
 version = "0.0.0"
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "devarc"
 version = "0.0.0"
 dependencies = [
  "arcfw",
  "bridge",
  "chainload",
+ "cmd-core",
  "hpc3",
  "hub",
  "ioc4",
+ "kona",
  "m48t35",
  "mc",
+ "mgras",
  "mmio",
  "newport",
  "nodeflash",
+ "odsy",
  "pic",
  "qlogic-isp",
  "rad4",
@@ -81,6 +92,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kona"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "kona-defs",
+ "mmio",
+]
+
+[[package]]
+name = "kona-defs"
+version = "0.0.0"
+
+[[package]]
 name = "m48t35"
 version = "0.0.0"
 dependencies = [
@@ -93,6 +119,21 @@ version = "0.0.0"
 dependencies = [
  "mmio",
 ]
+
+[[package]]
+name = "mgras"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mgras-defs",
+ "mmio",
+]
+
+[[package]]
+name = "mgras-defs"
+version = "0.0.0"
 
 [[package]]
 name = "mips-cpu"
@@ -116,6 +157,21 @@ dependencies = [
 
 [[package]]
 name = "nodeflash"
+version = "0.0.0"
+
+[[package]]
+name = "odsy"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mmio",
+ "odsy-defs",
+]
+
+[[package]]
+name = "odsy-defs"
 version = "0.0.0"
 
 [[package]]

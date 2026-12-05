@@ -81,6 +81,10 @@ fold, and a stop text over a range) and a one-line Launcher change that lets the
 
 The `naked_asm` modules in the table above are generated from SGI's bytes. They are interim: pending conversion to Rust (the counts per package are in the table).
 
+## Ship build: os_type
+
+`build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 300 family's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port the check is wired at the start of the base I/O segment loader but never reads a table on the Origin 300 model, whose console is the L1 (open: it needs the base I/O board's window, which this rebuild does not look up in Rust). Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
+
 ## Fast loop
 
 Rebuilding one function: [`tools/promfast`](../../tools/promfast/README.md) gives `summary` (facts to write your Rust from),
@@ -137,6 +141,16 @@ outside the first group stays at SGI's offset while its code fits SGI's span and
 layout is unchanged. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
 function's range, a string in a function) instead of a symbol; those scenarios fail on the free image until they do
 (the access ratchet counts them).
+
+The free image is compared with the stock captures as the hybrid is: give `promtrace.py` its `--link-map` (the map `freelink.py image` wrote) and the image
+as `--ours-image`, and `scenario.py` the same map for `meta.json`. That comparison has not been run: it needs the private Launcher changes above (`dev foldcache`,
+`dev timer`, the repeated-poll fold, the stop text over a range and the one-line hybrid boot), none of which is on Launcher's main, and no `ramcode` file
+exists for this port until a capture shows which routines store code addresses.
+
+The little-endian free link (`--order le --layout free`) is an ELF only: `freelink.py image` and `check` refuse it until the
+flash reading is settled, and `freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned
+functions in place). The compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that
+the layout places. build-all.sh builds and checks it last in the `ip35prom` step.
 
 ## Rules a rebuilt function lives by
 

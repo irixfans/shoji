@@ -1,0 +1,15 @@
+[package]
+name = "maceser"
+version = "0.0.0"
+edition = "2021"
+description = "maceser.sys: serial port driver for the O2's second MACE UART (COM1), in place of serial.sys, which cannot address the MACE's byte lanes"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mace = { path = "../../crates/mace" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }
+serialport = { path = "../serialport" }

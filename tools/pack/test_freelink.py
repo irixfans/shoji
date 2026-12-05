@@ -5,6 +5,7 @@ by tools/pack/freelink.py. IP27PROM_PAYLOAD and IP35PROM_PAYLOAD with IP27PROM_F
 `build.sh --layout free`) also run each port's committed files against the user's payload."""
 import os
 import struct
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,14 +73,14 @@ OURS = {"fn_00000": (".text.fn_00000", 0x00, 8), "fn_00040": (".text.fn_00040", 
         "fn_000c0": (".text.fn_000c0", 0xE0, 0x20), "fn_00100": (".text.fn_00100", 0x100, 0x20)}
 
 
-def elf(moves=None, drop=(), extra=()):
+def elf(moves=None, drop=(), extra=(), label=None):
     secs, syms = [], []
     for fn, (name, off, ln) in OURS.items():
         off = (moves or {}).get(fn, off)
         if fn not in drop:
             secs.append((name, M + off, code(ln)))
             if fn == "fn_000c0":
-                syms.append(("rb_fn_000c0_at_10", M + off + 0x10))
+                syms.append(("rb_fn_000c0_at_10", M + (label or off + 0x10)))
     return make_elf(secs + list(extra), syms)
 
 
@@ -138,6 +139,56 @@ class FreeLink(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no gap holds"):
             F.layout(w, F.elf_sections(big.replace(b".text.fn_0xxxx", b".text.fn_00500"))[0])
 
+    def test_a_little_endian_layout_may_use_the_monitor_stream_and_a_big_endian_one_may_not(self):
+        big = elf(extra=[(".text.fn_00500", M, bytes(0x100))])
+        w = world(self.d.name)
+        w.funcs.append((0x500, 8, "fn_00500"))
+        w.sizes[0x500] = 8
+        w.gzip_spans = [(0x340, 0x3C0)]
+        secs = F.elf_sections(big)[0]
+        for s in secs:
+            if s.name == ".text.fn_00500":
+                s.data = bytes(0x70)
+        with self.assertRaisesRegex(SystemExit, "no gap holds"):
+            F.layout(w, secs)
+        offs = F.layout(w, secs, "<")
+        self.assertTrue(0x340 <= offs[".text.fn_00500"] and offs[".text.fn_00500"] + 0x70 <= 0x3C0)
+
+    def test_the_compiler_made_helpers_are_one_section_the_layout_places(self):
+        e = elf(extra=[(F.HELPERS, M + 0x10, bytes(0x20))])
+        secs = F.elf_sections(e)[0]
+        offs = F.layout(self.w, secs)
+        at = offs[F.HELPERS]
+        self.assertTrue(any(lo <= at and at + 0x20 <= hi for lo, hi in self.w.code_spans))
+        taken = [(offs[s.name], offs[s.name] + len(s.data)) for s in F.text_sections(secs)]
+        self.assertFalse(any(at < b and a < at + 0x20 for a, b in taken))
+
+    def test_any_other_unnamed_section_is_refused_by_the_layout(self):
+        secs = F.elf_sections(elf(extra=[(".text.memcpy", M + 0x10, bytes(8))]))[0]
+        with self.assertRaisesRegex(SystemExit, "cannot place: .text.memcpy"):
+            F.layout(self.w, secs)
+
+    def test_the_elf_check_catches_overlap_a_moved_pin_and_a_section_over_data(self):
+        for kind, e, want in (
+            ("clean", elf(), None),
+            ("overlap", elf(moves={"fn_000c0": 0x110}), "overlap"),
+            ("pin", elf(moves={"fn_00040": 0xC0}), "pinned fn_00040"),
+            ("data", elf(moves={"fn_000c0": 0x180}), "runs over data"),
+        ):
+            with self.subTest(kind):
+                errs = F.elf_check(self.w, *F.elf_sections(e)[::2])
+                if want:
+                    self.assertTrue(any(want in x for x in errs), errs)
+                else:
+                    self.assertEqual(errs, [])
+
+    def test_the_elf_check_lets_little_endian_code_sit_in_the_monitor_stream(self):
+        self.w.gzip_spans = [(0x340, 0x3C0)]
+        e = elf(extra=[(F.HELPERS, M + 0x340, bytes(0x20))])
+        secs = F.elf_sections(e)[0]
+        self.assertTrue(any("runs over data" in x for x in F.elf_check(self.w, secs, ">")))
+        self.assertEqual(F.elf_check(self.w, secs, "<"), [])
+
     def test_a_pinned_function_that_outgrew_its_span_cannot_move_if_hard_and_may_if_soft(self):
         secs = F.elf_sections(elf())[0]
         for s in secs:
@@ -160,7 +211,7 @@ class FreeLink(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">I", img, 0x08)[0], datamap.jump_word(0xE4))
         self.assertEqual(img[0x300:0x308], self.p[0x300:0x308])                                     # a dead table stays SGI's
         self.assertEqual(img[0x140:0x14C], b"hello world\0")
-        self.assertIn("\nfn_000c0 0xe0 0x20 rb_fn_000c0_at_10=0x10\n", mt)
+        self.assertIn("\nfn_000c0 0xe0 0x20 span=0x40 rb_fn_000c0_at_10=0x10\n", mt)
 
     def test_the_map_is_the_comparers(self):
         _, mt, _ = self.image()
@@ -169,6 +220,32 @@ class FreeLink(unittest.TestCase):
         import promtrace
         link = promtrace.parse_link_map(mt)
         self.assertEqual(link.named(0xE0 + 4), 0xC0 + 4)
+
+    def test_a_map_line_carries_the_sgi_span_and_an_overflow_piece_names_its_function(self):
+        post = (".text.ovf.fn_000c0.post", M + 0x120, code(0x10))
+        img, mt, e = self.image(elf(extra=[post]))
+        self.assertIn("\nfn_000c0 0xe0 0x20 span=0x40 ", mt)
+        self.assertIn("\nfn_000c0 0x120 0x10 piece\n", mt)            # the function's own offset, not one that continues the main piece
+        self.assertEqual(self.errs(img, mt, e), [])
+        self.assertEqual(struct.unpack_from(">Q", img, 0x200)[0], 0xC0000000 << 32 | datamap.WINDOW + 0xE0)   # pointers go to the main piece
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compare"))
+        import promtrace
+        link = promtrace.parse_link_map(mt)
+        self.assertEqual((link.named(0xE0 + 0x1C), link.named(0x120 + 4)), (0xC0 + 0x1C, 0xC0))
+
+    def test_a_label_inside_an_overflow_piece_is_resolved_to_the_piece(self):
+        post = (".text.ovf.fn_000c0.post", M + 0x120, code(0x10))
+        img, mt, e = self.image(elf(extra=[post], label=0x124))
+        self.assertIn("\nfn_000c0 0x120 0x10 piece rb_fn_000c0_at_10=0x4\n", mt)
+        self.assertEqual(struct.unpack_from(">Q", img, 0x208)[0] & 0xFFFFFFFF, datamap.WINDOW + 0x124)   # the table entry for fn_000c0+0x10
+        self.assertEqual(self.errs(img, mt, e), [])
+        img[0x208:0x210] = struct.pack(">II", 0xC0000000, datamap.WINDOW + 0xE0 + 0x10)                   # main piece + the addend
+        self.assertTrue(any("0x208" in x for x in self.errs(img, mt, e)))
+
+    def test_a_piece_left_at_a_wrong_place_in_the_map_fails(self):
+        post = (".text.ovf.fn_000c0.post", M + 0x120, code(0x10))
+        img, mt, e = self.image(elf(extra=[post]))
+        self.assertTrue(any("different sections" in x for x in self.errs(img, mt.replace("0x120 0x10", "0x130 0x10"), e)))
 
     def test_a_code_pointer_left_at_its_sgi_value_fails(self):
         img, mt, e = self.image()

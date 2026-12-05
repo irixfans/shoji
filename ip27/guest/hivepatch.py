@@ -1,7 +1,7 @@
-"""usage: hivepatch.py HIVE KEY VALUE DWORD
+"""usage: hivepatch.py HIVE KEY VALUE DWORD|hex:BYTES
 
-Sets an existing inline REG_DWORD in a registry hive without moving anything. hivexsh's setval
-rewrites the key and grows the hive by a bin each time.
+Sets an existing inline REG_DWORD (or, with hex:, the one to four bytes of an existing inline REG_BINARY) in a registry
+hive without moving anything. hivexsh's setval rewrites the key and grows the hive by a bin each time.
 """
 import struct
 import sys
@@ -53,7 +53,7 @@ def lh_to_lf(d):
         off += size
 
 
-def set_dword(d, key, name, value):
+def _value_cell(d, key, name):
     nk = HBIN + _u32(d, 0x24) + 4
     for part in key.strip("\\").split("\\"):
         for off in _children(d, nk):
@@ -67,15 +67,29 @@ def set_dword(d, key, name, value):
     for i in range(_u32(d, nk + 36)):
         vk = HBIN + _u32(d, vals + 4 * i) + 4
         if bytes(d[vk + 20:vk + 20 + _u16(d, vk + 2)]).decode("latin1").lower() == name.lower():
-            if _u32(d, vk + 4) != 0x80000004 or _u32(d, vk + 12) != 4:
-                raise ValueError(f"{name} is not an inline REG_DWORD")
-            struct.pack_into("<I", d, vk + 8, value)
-            return
+            return vk
     raise KeyError(name)
+
+
+def set_dword(d, key, name, value):
+    vk = _value_cell(d, key, name)
+    if _u32(d, vk + 4) != 0x80000004 or _u32(d, vk + 12) != 4:
+        raise ValueError(f"{name} is not an inline REG_DWORD")
+    struct.pack_into("<I", d, vk + 8, value)
+
+
+def set_binary(d, key, name, data):
+    vk = _value_cell(d, key, name)
+    if _u32(d, vk + 4) != 0x80000000 | len(data) or _u32(d, vk + 12) != 3 or not 0 < len(data) <= 4:
+        raise ValueError(f"{name} is not an inline REG_BINARY of {len(data)} bytes")
+    d[vk + 8:vk + 8 + len(data)] = data
 
 
 if __name__ == "__main__":
     path, key, name, value = sys.argv[1:5]
     data = bytearray(open(path, "rb").read())
-    set_dword(data, key, name, int(value, 0))
+    if value.startswith("hex:"):
+        set_binary(data, key, name, bytes.fromhex(value[4:]))
+    else:
+        set_dword(data, key, name, int(value, 0))
     open(path, "wb").write(data)

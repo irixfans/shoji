@@ -1,0 +1,4 @@
+# ffmpeg for tools/bootcheck/videorec, which encodes a boot's screen recording. Kept apart from the toolchain image so a
+# video change does not rebuild 6 GB: `podman build -t localhost/shoji-video -f tools/bootcheck/Containerfile.video tools/bootcheck`.
+FROM docker.io/library/debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core && rm -rf /var/lib/apt/lists/*

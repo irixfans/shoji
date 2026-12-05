@@ -55,6 +55,8 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
         }
     };
     release(plat, &mut held);
+    // a fill the chip refused was only marked dirty: put it on the screen before the stream returns
+    plat.flush();
     plat.chip.batch(false);
     plat.end_board();
     end.map(|_| done)
@@ -304,6 +306,30 @@ mod tests {
         let pushes: Vec<_> = p.chip.0.iter().filter_map(|o| if let Op::Push(r, _) = o { Some(*r) } else { None }).collect();
         assert_eq!(pushes, [Rect::new(2, 1, 6, 2), Rect::new(2, 2, 6, 3), Rect::new(2, 3, 6, 4), Rect::new(3, 4, 7, 5), Rect::new(3, 5, 7, 6)]);
         assert_eq!(p.stats.pushes, 5);
+    }
+
+    #[test]
+    fn a_fill_the_chip_refuses_is_on_the_screen_when_the_stream_returns() {
+        struct NoFill(Vec<Op>);
+        impl Chip for NoFill {
+            fn push(&mut self, m: &Mirror, r: Rect) {
+                self.0.push(Op::Push(r, m.row(r.top, r.left, r.right).to_vec()));
+            }
+            fn fill(&mut self, _: Rect, _: u32) -> bool {
+                false
+            }
+            fn copy(&mut self, _: Point, _: Rect) -> bool {
+                false
+            }
+        }
+        let mut pix = [0u8; 16 * 8];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 8, 1) };
+        let mut p = Platform::new(NoFill(Vec::new()), m);
+        let pal = pal();
+        let lut = crate::glesc::cube_lut(&pal);
+        let t = Target { fmt: &Format::Palette(&pal), lut: Some(&lut) };
+        assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &t, &words(&[wire::SPAN_FILL, 2 | 3 << 16, 4 | 1 << 16, 0xff00_00ff])), Ok(1));
+        assert_eq!(p.chip.0, [Op::Push(Rect::new(2, 3, 6, 4), vec![9; 4])]);
     }
 
     #[test]

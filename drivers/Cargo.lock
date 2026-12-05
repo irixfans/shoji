@@ -350,6 +350,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "kona"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "kona-defs",
+ "mmio",
+]
+
+[[package]]
+name = "kona-defs"
+version = "0.0.0"
+
+[[package]]
+name = "kona-dll"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "kona",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+]
+
+[[package]]
+name = "kona-drv"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "kona",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+ "port-core",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -439,10 +479,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "maceser"
+version = "0.0.0"
+dependencies = [
+ "mace",
+ "mmio",
+ "nt-mem",
+ "ntglue",
+ "serialport",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "mgras"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mgras-defs",
+ "mmio",
+]
+
+[[package]]
+name = "mgras-defs"
+version = "0.0.0"
+
+[[package]]
+name = "mgras-dll"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+ "mgras",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+]
+
+[[package]]
+name = "mgras-drv"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "mgras",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+ "port-core",
+]
+
+[[package]]
+name = "mgras-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+]
 
 [[package]]
 name = "minimal-lexical"
@@ -530,6 +626,44 @@ version = "0.0.0"
 dependencies = [
  "ioc3",
  "nt-mem",
+]
+
+[[package]]
+name = "odsy"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mmio",
+ "odsy-defs",
+]
+
+[[package]]
+name = "odsy-defs"
+version = "0.0.0"
+
+[[package]]
+name = "odsy-dll"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+ "odsy",
+]
+
+[[package]]
+name = "odsy-drv"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+ "odsy",
 ]
 
 [[package]]

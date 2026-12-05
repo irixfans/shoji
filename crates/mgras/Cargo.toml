@@ -4,9 +4,14 @@ version = "0.0.0"
 edition = "2021"
 description = "The IMPACT (MGRAS) board's chip crate: identity and byte-lane probe, the numeric FIFO packet writer with bounded waits, the solid fill and glyph rows, the read-only board-state check, and the display driver DLL's head"
 
+[features]
+# the board through the KX window, for the miniport and the display driver
+kx = ["mmio/kx"]
+
 [dependencies]
 cmd-core = { path = "../cmd-core" }
 gdi-core = { path = "../gdi-core" }
+hal-display = { path = "../hal-display" }
 mgras-defs = { path = "../mgras-defs" }
 mmio = { path = "../mmio", default-features = false }
 

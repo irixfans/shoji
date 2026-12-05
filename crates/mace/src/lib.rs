@@ -100,6 +100,101 @@ pub mod dev {
     }
 }
 
+/// The 16550s in the ISA window as a little-endian CPU reaches them: register `n` is at base + 0x100 * n, the big-endian
+/// lane's address XOR 7 (observed on QEMU's O2, which devarc's console uses; unknown on hardware).
+pub mod uart {
+    use super::dev;
+    use mmio::Io;
+
+    const RBR_THR_DLL: u32 = 0;
+    const IER_DLM: u32 = 1;
+    const IIR_FCR: u32 = 2;
+    const LCR: u32 = 3;
+    const MCR: u32 = 4;
+    const LSR: u32 = 5;
+    const MSR: u32 = 6;
+
+    pub const LSR_DATA_READY: u8 = 0x01;
+    pub const LSR_OVERRUN: u8 = 0x02;
+    pub const LSR_PARITY: u8 = 0x04;
+    pub const LSR_FRAMING: u8 = 0x08;
+    pub const LSR_BREAK: u8 = 0x10;
+    pub const LSR_THR_EMPTY: u8 = 0x20;
+    pub const LSR_TX_EMPTY: u8 = 0x40;
+    pub const LCR_DLAB: u8 = 0x80;
+    pub const FCR_ENABLE_CLEAR: u8 = 0x07;
+    /// 1.8432 MHz / 16 (software expectation: Linux's O2 platform code; the MACE manual's figure is not yet read).
+    pub const BASE_BAUD: u32 = 115_200;
+    pub const FIFO_DEPTH: usize = 16;
+
+    pub const fn reg(base: u64, n: u32) -> u64 {
+        base + dev::BYTE_STRIDE * n as u64
+    }
+
+    /// The divisor for `baud`, rounded to nearest; `None` outside what the latch holds.
+    pub fn divisor(baud: u32) -> Option<u16> {
+        if baud == 0 || baud > BASE_BAUD {
+            return None;
+        }
+        u16::try_from((BASE_BAUD + baud / 2) / baud).ok().filter(|&d| d != 0)
+    }
+
+    /// The line control register for NT's stop bits (0 one, 1 one and a half, 2 two), parity (0 none, 1 odd, 2 even,
+    /// 3 mark, 4 space) and word length (5 to 8); `None` for an invalid mix.
+    pub fn line_control(stop: u8, parity: u8, word: u8) -> Option<u8> {
+        let w = word.checked_sub(5).filter(|&w| w < 4)?;
+        let s = match (stop, word) {
+            (0, _) => 0,
+            (1, 5) | (2, 6..=8) => 4,
+            _ => return None,
+        };
+        let p = match parity {
+            0 => 0x00,
+            1 => 0x08,
+            2 => 0x18,
+            3 => 0x28,
+            4 => 0x38,
+            _ => return None,
+        };
+        Some(w | s | p)
+    }
+
+    /// Opens the latch, sets the divisor, and closes it on `lcr`.
+    pub fn set_baud<B: Io>(b: &mut B, base: u64, divisor: u16, lcr: u8) {
+        b.write8(reg(base, LCR), lcr | LCR_DLAB);
+        b.write8(reg(base, RBR_THR_DLL), divisor as u8);
+        b.write8(reg(base, IER_DLM), (divisor >> 8) as u8);
+        b.write8(reg(base, LCR), lcr);
+    }
+
+    /// No interrupt enabled, FIFOs on and empty, the modem lines as `mcr` says.
+    pub fn reset<B: Io>(b: &mut B, base: u64, mcr: u8) {
+        b.write8(reg(base, IER_DLM), 0);
+        b.write8(reg(base, IIR_FCR), FCR_ENABLE_CLEAR);
+        b.write8(reg(base, MCR), mcr);
+    }
+
+    pub fn set_modem_control<B: Io>(b: &mut B, base: u64, mcr: u8) {
+        b.write8(reg(base, MCR), mcr);
+    }
+
+    pub fn modem_status<B: Io>(b: &mut B, base: u64) -> u8 {
+        b.read8(reg(base, MSR))
+    }
+
+    pub fn line_status<B: Io>(b: &mut B, base: u64) -> u8 {
+        b.read8(reg(base, LSR))
+    }
+
+    pub fn put<B: Io>(b: &mut B, base: u64, c: u8) {
+        b.write8(reg(base, RBR_THR_DLL), c);
+    }
+
+    pub fn get<B: Io>(b: &mut B, base: u64) -> u8 {
+        b.read8(reg(base, RBR_THR_DLL))
+    }
+}
+
 /// The boot flash, which holds the PROM environment segment.
 pub mod flash {
     pub const BASE: u64 = 0x1fc0_0000;
@@ -233,6 +328,36 @@ mod tests {
         assert_eq!(dev::reg(dev::RTC, 0), 0x1f3a_0007);
         assert_eq!(dev::reg(dev::RTC, 0x0b), 0x1f3a_0b07);
         assert_eq!(dev::reg(dev::UART1, 5), 0x1f39_0507);
+    }
+
+    #[test]
+    fn uart_registers_sit_in_lane_zero_for_a_little_endian_cpu() {
+        // address XOR 7 of the big-endian lane, measured on QEMU's O2 (devarc's console): register n is at base + 0x100 * n
+        assert_eq!(uart::reg(dev::UART2, 0), 0x1f39_8000);
+        assert_eq!(uart::reg(dev::UART2, 5), 0x1f39_8500);
+    }
+
+    #[test]
+    fn uart_divisors_come_from_the_1_8432_mhz_clock() {
+        assert_eq!(uart::divisor(115_200), Some(1));
+        assert_eq!(uart::divisor(9600), Some(12));
+        assert_eq!(uart::divisor(0), None);
+        assert_eq!(uart::divisor(230_400), None);
+    }
+
+    #[test]
+    fn uart_line_control_matches_nts_stop_parity_and_word_codes() {
+        assert_eq!(uart::line_control(0, 0, 8), Some(0x03));
+        assert_eq!(uart::line_control(2, 2, 7), Some(0x1e));
+        assert_eq!(uart::line_control(1, 0, 8), None);
+    }
+
+    #[test]
+    fn uart_set_baud_opens_the_latch_and_closes_it_on_the_line_control() {
+        let mut r = Recorder::new();
+        uart::set_baud(&mut r, dev::UART2, 12, 0x03);
+        let w = |n: u64, v: u64| Op::IoWrite { pa: dev::UART2 + 0x100 * n, bytes: 1, v };
+        assert_eq!(r.ops.as_slice(), [w(3, 0x83), w(0, 12), w(1, 0), w(3, 0x03)]);
     }
 
     #[test]

@@ -15,6 +15,7 @@ disks and RAM. It also has:
 - environment stores: `Env` holds the strings, and `NvBlock` (the Indy's firmware-permanent page),
   `Ip27Nvram` (the Origin's PROM variables under a checksum) and `O2Env` (the O2's flash segment) keep
   them.
+- `ostype`: the one-byte `os_type` the Origin HALs keep at `0x7c00` of the Timekeeper window, under `Ip27Nvram`'s checksum (HAL side only; no PROM reads it yet).
 
 The default `fw` feature adds the firmware's C entry points over one global stage. The Indy HAL builds
 the crate without it, to read and write its environment store.

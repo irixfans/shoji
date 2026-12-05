@@ -21,9 +21,9 @@ pub const PIX_SETUP_WORDS: usize = 7;
 pub const PIX_WRITE_HEAD_WORDS: usize = 2;
 pub const PIX_FINISH_WORDS: usize = 1;
 
-/// A box's high edge is sent as the last pixel, as the module's clip repaint does (inferred, K15; the fill path may be
-/// exclusive). The one line to change when K15 settles.
-pub const BOX_HIGH_EDGE_ADJUST: i32 = 1;
+/// A box's high corner is exclusive: QEMU's model leaves the pixel at it unpainted (observed on the model, as the kona
+/// note reads the fill path; K15). Not a hardware measurement.
+pub const BOX_HIGH_EDGE_ADJUST: i32 = 0;
 
 /// The hardware pixel mode the pipe was set up in, which fixes the 13 graphics-context words and the push's set-up words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

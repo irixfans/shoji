@@ -288,6 +288,7 @@ version = "0.0.0"
 dependencies = [
  "cmd-core",
  "gdi-core",
+ "hal-display",
  "kona-defs",
  "mmio",
 ]
@@ -369,6 +370,7 @@ version = "0.0.0"
 dependencies = [
  "cmd-core",
  "gdi-core",
+ "hal-display",
  "mgras-defs",
  "mmio",
 ]
@@ -442,6 +444,7 @@ version = "0.0.0"
 dependencies = [
  "cmd-core",
  "gdi-core",
+ "hal-display",
  "mmio",
  "odsy-defs",
 ]

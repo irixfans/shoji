@@ -1,16 +1,21 @@
 //! `HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` over the PROM's environment in the Timekeeper NVRAM, the store the
 //! ARC stage reads at start: what Setup writes (`OSLOADER` and the rest) is what the next boot finds. A name the PROM keeps no
 //! field for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) lives in RAM until restart.
+use m48t35::Lanes;
 use mmio::Io;
 use arcfw::env::{ByteMem, Env, Ip27Nvram, Store};
+use arcfw::ostype;
 
 pub const ESUCCESS: u32 = 0;
+pub const EINVAL: u32 = 7;
 pub const EIO: u32 = 8;
 pub const ENOENT: u32 = 14;
 pub const ENOMEM: u32 = 16;
 
+/// Each byte of the window sits at its offset XOR `ioc3::SUPERIO_BYTE_XOR` once the Bridge is little-endian, as the clock's do, so a
+/// big-endian PROM reads the table the HAL writes.
 struct Nv<'a, B: Io> {
-    b: &'a mut B,
+    b: Lanes<'a, B>,
     base: u64,
 }
 
@@ -23,9 +28,16 @@ impl<B: Io> ByteMem for Nv<'_, B> {
     }
 }
 
+fn table<B: Io>(b: &mut B, base: u64) -> Ip27Nvram<Nv<'_, B>> {
+    Ip27Nvram { m: Nv { b: Lanes(b, ioc3::SUPERIO_BYTE_XOR), base } }
+}
+
 /// Copy `name`'s value and a NUL into `out`; a value that does not fit is cut and gets `ENOMEM`.
 pub fn get<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], out: &mut [u8]) -> u32 {
-    Ip27Nvram { m: Nv { b, base: nvram } }.load(env);
+    if ostype::is_name(name) {
+        return ostype::read(&mut table(b, nvram), out);
+    }
+    table(b, nvram).load(env);
     let Some(v) = env.get(name) else { return ENOENT };
     let Some(room) = out.len().checked_sub(1) else { return ENOMEM };
     let n = v.len().min(room);
@@ -35,7 +47,10 @@ pub fn get<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], out: &mut [
 }
 
 pub fn set<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
-    let mut store = Ip27Nvram { m: Nv { b, base: nvram } };
+    if ostype::is_name(name) {
+        return ostype::write(&mut table(b, nvram), value);
+    }
+    let mut store = table(b, nvram);
     store.load(env); // starts a store that is not valid, as the PROM does, before the checksum is updated in place
     if name.is_empty() || name.contains(&b'=') || !env.set(name, value) {
         return ENOMEM;
@@ -76,7 +91,7 @@ mod tests {
         // a fresh RAM copy, as after a restart: the NVRAM still has it, under any spelling
         assert_eq!(get_s(&mut r, &mut Env::new(), b"osloader"), (ESUCCESS, path.to_vec()));
         let mut stage = Env::new();
-        Ip27Nvram { m: Nv { b: &mut r, base: BASE } }.load(&mut stage);
+        Ip27Nvram { m: Prom(&mut r) }.load(&mut stage);
         assert_eq!(stage.get(b"OSLOADER"), Some(&path[..]));
     }
 
@@ -99,5 +114,71 @@ mod tests {
         assert_eq!(get(&mut r, BASE, &mut env, b"OSLOADFILENAME", &mut out), ENOMEM);
         assert_eq!(out, *b"\\WI\0");
         assert_eq!(set(&mut r, BASE, &mut env, b"A=B", b"1"), ENOMEM);
+    }
+
+    /// The table as the big-endian PROM reads it: logical offset `n` is the window's byte `n ^ XOR`, where the model's byte bus puts it.
+    struct Prom<'a>(&'a mut Ram);
+    impl ByteMem for Prom<'_> {
+        fn rd(&mut self, off: u32) -> u8 {
+            self.0 .0[(off as u64 ^ ioc3::SUPERIO_BYTE_XOR) as usize]
+        }
+        fn wr(&mut self, off: u32, v: u8) {
+            self.0 .0[(off as u64 ^ ioc3::SUPERIO_BYTE_XOR) as usize] = v;
+        }
+    }
+
+    fn valid(r: &mut Ram) -> bool {
+        Ip27Nvram { m: Prom(r) }.valid()
+    }
+
+    fn byte(r: &mut Ram, off: u32) -> u8 {
+        Prom(r).rd(off)
+    }
+
+    #[test]
+    fn a_table_the_prom_wrote_is_read_and_written_at_the_lanes_the_model_gives_its_bytes() {
+        let mut r = Ram(std::vec![0; 0x8000]);
+        let mut prom = Ip27Nvram { m: Prom(&mut r) };
+        prom.reinit();
+        let mut env = Env::new();
+        assert_eq!(get_s(&mut r, &mut env, b"OSLoader"), (ESUCCESS, b"sash".to_vec()), "the PROM's own default");
+        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADER", b"x"), ESUCCESS);
+        assert!(valid(&mut r), "the PROM's checksum rule still holds");
+        assert_eq!(byte(&mut r, 0x111), b'x');
+    }
+
+    #[test]
+    fn os_type_set_from_nt_is_one_byte_at_0x7c00_under_the_checksum_the_prom_checks() {
+        let mut r = Ram(std::vec![0; 0x8000]);
+        let mut env = Env::new();
+        assert_eq!(set(&mut r, BASE, &mut env, b"OS_TYPE", b"nt"), ESUCCESS);
+        assert_eq!(byte(&mut r, 0x7c00), 1);
+        assert!(valid(&mut r));
+        assert_eq!(get_s(&mut r, &mut Env::new(), b"os_type"), (ESUCCESS, b"nt".to_vec()));
+        assert_eq!(set(&mut r, BASE, &mut env, b"os_type", b"irix"), ESUCCESS);
+        assert_eq!(byte(&mut r, 0x7c00), 0);
+        assert!(valid(&mut r));
+        assert_eq!(get_s(&mut r, &mut Env::new(), b"OS_TYPE"), (ESUCCESS, b"irix".to_vec()));
+        assert!(env.get(b"os_type").is_none(), "the byte is the store, not a RAM variable");
+    }
+
+    #[test]
+    fn a_refused_os_type_value_changes_nothing() {
+        let mut r = Ram(std::vec![0; 0x8000]);
+        let mut env = Env::new();
+        set(&mut r, BASE, &mut env, b"os_type", b"nt");
+        let before = r.0.clone();
+        assert_eq!(set(&mut r, BASE, &mut env, b"os_type", b"linux"), EINVAL);
+        assert_eq!(r.0, before);
+    }
+
+    #[test]
+    fn a_boot_variable_set_after_os_type_keeps_the_byte_and_the_checksum() {
+        let mut r = Ram(std::vec![0; 0x8000]);
+        let mut env = Env::new();
+        set(&mut r, BASE, &mut env, b"os_type", b"nt");
+        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"), ESUCCESS);
+        assert_eq!(byte(&mut r, 0x7c00), 1);
+        assert!(valid(&mut r));
     }
 }

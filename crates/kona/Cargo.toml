@@ -5,11 +5,16 @@ edition = "2021"
 publish = false
 description = "InfiniteReality (KONA) chip crate: the byte-lane probe, the XG attach sequence, the map RAM test, the command writer with its cut-command pad rule, and the display head's image-write push and solid fills, without firmware"
 
+[features]
+# the pipe through the KX window, for the miniport and the display driver
+kx = ["mmio/kx"]
+
 [dependencies]
 kona-defs = { path = "../kona-defs" }
 mmio = { path = "../mmio", default-features = false }
 cmd-core = { path = "../cmd-core" }
 gdi-core = { path = "../gdi-core" }
+hal-display = { path = "../hal-display" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", default-features = false, features = ["rec"] }

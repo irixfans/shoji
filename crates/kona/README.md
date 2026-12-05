@@ -2,7 +2,7 @@
 
 The InfiniteReality (KONA) pipe's XIO widget below the drivers, without firmware: the byte-lane probe, the XG attach
 sequence, the map RAM test, the command writer with the finish rule for a cut command, and the display head's
-image-write push and solid fills.
+image-write push and solid fills, and what the miniport and display driver need of it (the display node the stage writes, the KX window, the private request that hands the DLL what the attach found).
 Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the fill half of E.
 
 - `probe`: `probe_lanes` sends the textport sync probe (`1, 9, 0`, reply `0x1234abcd`) under each of six candidates, IRIX's
@@ -24,9 +24,14 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 
 ## Gaps
 
-- No Onyx2 NT boot exists, so none of this has run against a guest or a model: host tests only, against a scripted pipe.
-  QEMU's `onyx2-rack` refuses `product=ir2`, so a bench would need `ir2e` or `ir3`, not the InfiniteReality this head drives.
-  The probe passes on QEMU's model by construction and proves nothing about silicon.
+- It has run against QEMU's `sgi-kona` model only (`onyx2-rack`, `product=ir3`; the rack refuses `ir2`): the stage attaches, the
+  miniport attaches again and the DLL fills and pushes, in `onyx2-kona-desktop`. The probe passes on the model by construction and
+  proves nothing about silicon, and no firmware is loaded and no start-up packet sequence is sent (K1): the model draws from power-up.
+- The widget block follows the lane rule like the rest of the window. On the model a little-endian processor reads the identity
+  word byte-reversed (lane `Reversed`), so `bring_up` reads it under each rule and every attach write goes through the rule.
+  The design's "widget block is plain" was wrong for the model; what hardware does is K3.
+- A full map RAM test is 262144 entries, minutes of KX accesses on the model, so `bring_up` takes how many to test (the stage and
+  miniport pass 4096). Not every entry is tested.
 - K14: XG, DG and GE definitions are not in kona-defs. The tokens in `wire::WIRE` come from kona-defs's descriptive names,
   not the header names, and that map is unconfirmed. `X_BOX6` and `X_LOADPOS` are the least certain.
 - The widget control register's target-widget and credit fields, the water marks at `+0x74`, and the interrupt destination
@@ -42,12 +47,12 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   the pipe does.
 - K1: the start-up sequence that puts the pipe in the 24-bit or 8-bit pixel mode is unassembled, so `Mode` takes the recorded
   words on trust and nothing here sets the mode up.
-- K3: the byte order is found by the probe, and `Lanes` only moves the stores. A push builds its words as a big-endian server's
-  (first 8-bit pixel in the high byte, a 32-bit pixel as it sits in a big-endian mirror), which is inferred; a little-endian
-  mirror needs the answer first.
-- K15: coordinate conventions. A box is sent as the module's clip repaint sends it, high edges minus one, with no y offset
-  (the module's is the stereo eye offset, zero in mono, inferred); the kona note reads the fill path's high edge as exclusive,
-  which would leave a fill one pixel short. `BOX_HIGH_EDGE_ADJUST` is the one line to change. A clip rectangle is sent with
+- K3: the byte order is found by the probe, and `Lanes` only moves the stores. A 32-bit pixel is the word `0x00RRGGBB` from NT's
+  little-endian mirror, which the model draws as that colour (a 16 x 8 image write read back exactly); 8-bit pixels still pack first
+  pixel in the high byte, which is inferred and has not run.
+- K15: coordinate conventions. A box's high corner is exclusive: on the model a box sent with high edges minus one left the last
+  row and column unpainted, as the kona note reads the fill path (`BOX_HIGH_EDGE_ADJUST` is 0). That is a model observation, not a
+  measurement. No y offset is added (the module's is the stereo eye offset, zero in mono, inferred). A clip rectangle is sent with
   exclusive high edges, as the full-screen form `1, 0, 0, w, h` is; the push's destination is the x and y of two header words
   (inferred), and a fill clips to its own rectangle because the platform hands the chip no clip.
 - The push is by FIFO only; the DMA form waits on pinned memory (open question 2). So a full-screen push is about 1.3 million stores.

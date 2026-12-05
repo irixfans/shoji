@@ -1,0 +1,46 @@
+name = "onyx2-kona-desktop"
+about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine fits (QEMU sgi-kona, product ir3) in XIO slot 3 and no VGA card. The stage finds the pipe's widget, attaches to it (the byte-lane probe, the XG attach sequence and a map RAM test of its first 4096 entries) and describes it in a display controller node; kona.sys attaches again from that node, answers the mode requests and clears the screen; kona.dll, in framebuf.dll's place, draws from a cached mirror of the screen through the pipe's command FIFO, since the pipe has no host-addressable pixels. No firmware is loaded into the pipe and no start-up sequence is sent: the model draws from its power-up state, which proves nothing about a pipe. The window is reached through the KX window, as the HAL and the stage reach every device. The first logon shows the 1280 x 1024 x 32 desktop. Boots the disk origin2000-setup made, refreshed with this HAL, ioc3kbd.sys and the display swap; the first run makes that disk."""
+run = "tools/bootcheck/boot onyx2-kona-desktop"
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'kona\.sys: pipe at widget 15 attached, 1280x1024x32'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

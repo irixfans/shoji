@@ -30,11 +30,15 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 "SECONDS@X+Y+W+H+SHA256:...": the event waits until that crop of the screen hashes to SHA256 (the digest
 `bootcheck hash` prints), at most until SECONDS-20 of the run, so a slow host does not miss its keys. With
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
+DEVARC_UNTIL_LOG=TEXT ends the run once the console log shows TEXT (SECS still caps it), DEVARC_STOP_AFTER seconds later.
 DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are closed cleanly, before the kill.
 DEVARC_SEQ="DELAY:COMMAND|..." runs monitor commands one after another, each DELAY seconds after the one before finished
 (the first after the start), and a gate ("DELAY@X+Y+W+H+SHA256") holds a command until the screen matches as above; a
 `host FILE CMD ARGS...` command starts a host program with its output in FILE, so a script can follow the guest
 without guessing how slow the host is.
+DEVARC_VIDEO=PREFIX records the screen and the serial console for the whole run (`tools/bootcheck/videorec`): QEMU gets a QMP socket,
+a capture process takes a screendump DEVARC_VIDEO_FPS times a second, and PREFIX.mp4 is encoded once QEMU has exited (DEVARC_VIDEO_ARGS
+are `videorec encode`'s options).
 DEVARC_SCRIPT="STEP|STEP|..." runs after the timed events: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys, type text and save screendumps. If one never finishes the
 screen is saved in SERIAL.LOG.failed.ppm.
@@ -107,6 +111,15 @@ def bootcheck():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bootcheck", "bootcheck")
     loader = importlib.machinery.SourceFileLoader("bootcheck", path)
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("bootcheck", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def videorec():
+    """tools/bootcheck/videorec as a module, for the recording of a run."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bootcheck", "videorec")
+    loader = importlib.machinery.SourceFileLoader("videorec", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("videorec", loader))
     loader.exec_module(mod)
     return mod
 
@@ -286,6 +299,8 @@ def main():
         cmd += os.environ.get("DEVARC_QEMU_ARGS", "").split()
         mon = f"{d}/mon"
         cmd += ["-monitor", f"unix:{mon},server=on,wait=off"]
+        if os.environ.get("DEVARC_VIDEO"):
+            cmd += ["-qmp", f"unix:{d}/qmp,server=on,wait=off"]
         cmd += loader + ["-nodefaults", "-display", "none"]
         send = os.environ.get("DEVARC_SEND")  # "SECONDS:TEXT" typed on the console
         if board == "ip35prom":
@@ -306,6 +321,7 @@ def main():
             cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         hosts = []
+        rec = videorec().start("qmp", f"{d}/qmp", log) if os.environ.get("DEVARC_VIDEO") else None
         try:
             if board in ("ip27", "ip35", "ip30"):
                 switch_little(mon)
@@ -365,13 +381,22 @@ def main():
                     bc = bootcheck()
                     bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
                 stop = os.environ.get("DEVARC_STOP_AFTER")
-                idle(mon, board, float(stop) if stop else max(secs - (time.time() - t0), 0))
+                if os.environ.get("DEVARC_UNTIL_LOG"):
+                    # end when the console shows the text (at most SECS), then DEVARC_STOP_AFTER seconds later
+                    want = os.environ["DEVARC_UNTIL_LOG"].encode()
+                    while time.time() < t0 + secs and want not in open(log, "rb").read():
+                        idle(mon, board, 3)
+                    idle(mon, board, float(stop or 0))
+                else:
+                    idle(mon, board, float(stop) if stop else max(secs - (time.time() - t0), 0))
             regs = monitor(mon, "info registers")
             for extra in os.environ.get("DEVARC_HMP", "").split(";"):
                 if extra:
                     regs += "\n== " + extra + "\n" + monitor(mon, extra)
             open(log + ".regs", "w").write(regs)
         finally:
+            if rec:
+                rec.stop()  # while QEMU still answers, so the video ends on the last screen
             for h in hosts:
                 if h.poll() is None:
                     h.kill()
@@ -384,6 +409,8 @@ def main():
                     pass
             p.kill()
             p.wait()
+            if rec:
+                rec.encode()
 
 
 main()

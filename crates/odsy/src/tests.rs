@@ -325,6 +325,18 @@ fn the_head_fills_with_a_quad() {
 }
 
 #[test]
+fn the_head_counts_its_bus_accesses_and_resets_the_count() {
+    let mut g = gdi(Board::ready());
+    assert_eq!(g.bus(), (0, 0));
+    assert!(g.fill(Rect::new(10, 20, 40, 60), 0xff33_2211));
+    let ops = &g.bus.rec;
+    assert_eq!(g.bus(), (ops.io_writes().len() as u32, ops.io_reads().len() as u32));
+    assert!(g.bus().0 > 0 && g.bus().1 > 0);
+    g.bus_reset();
+    assert_eq!(g.bus(), (0, 0));
+}
+
+#[test]
 fn a_fill_on_a_dead_board_says_so_and_an_empty_one_draws_nothing() {
     let mut g = gdi(Board::new());
     assert!(g.fill(Rect::new(5, 5, 5, 9), 1));
@@ -350,27 +362,27 @@ fn pixels(w: i32, h: i32) -> Vec<u8> {
 }
 
 #[test]
-fn a_push_is_cells_of_sixteen_with_the_mirrors_pixels() {
+fn a_push_is_cells_of_twelve_with_the_mirrors_pixels() {
     let buf = pixels(20, 2);
     let m = mirror(&buf, 20, 2, 4);
     let mut g = gdi(Board::ready());
     g.push(&m, Rect::new(0, 0, 20, 2));
     let px = |x0: u32| move |r: u32, i: u32| (x0 + i) | r << 8 | 0x40 << 16;
-    let mut want = cell_words(Cell { x: 0, y: 0, w: 16, h: 2 }, px(0));
-    want.extend(cell_words(Cell { x: 16, y: 0, w: 4, h: 2 }, px(16)));
+    let mut want = cell_words(Cell { x: 0, y: 0, w: 12, h: 2 }, px(0));
+    want.extend(cell_words(Cell { x: 12, y: 0, w: 8, h: 2 }, px(12)));
     assert_eq!(g.bus.stored(), want);
-    // 118 and 92 words fit one stage, so one burst
+    // both cells fit one stage, so one burst
     assert_eq!((g.bus.status_reads(), g.bus.syncs()), (1, 1));
 }
 
 #[test]
 fn a_tall_push_goes_out_in_bursts_and_every_word_arrives() {
-    let buf = pixels(16, 60);
-    let m = mirror(&buf, 16, 60, 4);
+    let buf = pixels(12, 60);
+    let m = mirror(&buf, 12, 60, 4);
     let mut g = gdi(Board::ready());
-    g.push(&m, Rect::new(0, 0, 16, 60));
-    let want = cell_words(Cell { x: 0, y: 0, w: 16, h: 60 }, |r, i| i | r << 8 | 0x40 << 16);
-    assert_eq!(want.len(), 47 + 60 * 21 + 29);
+    g.push(&m, Rect::new(0, 0, 12, 60));
+    let want = cell_words(Cell { x: 0, y: 0, w: 12, h: 60 }, |r, i| i | r << 8 | 0x40 << 16);
+    assert_eq!(want.len(), 47 + 60 * 16 + 29);
     assert_eq!(g.bus.stored(), want);
     assert!(g.bus.syncs() >= 2);
     assert_eq!(g.bus.syncs(), g.bus.status_reads());
@@ -393,4 +405,108 @@ fn everything_else_punts() {
     assert!(!g.glyph_accel());
     assert!(!g.set_pointer(None, Point { x: 0, y: 0 }, None));
     assert!(g.bus.rec.ops.is_empty());
+}
+
+// ---- start-up and driver set-up
+
+fn started_board() -> Board {
+    let mut b = Board::ready();
+    b.rec.regs.insert(BASE + 4, ID as u64);
+    b.rec.regs.insert(BASE + 0x106c, 2 << 30);
+    b.rec.regs.insert(BASE + 0x201594, 0x003d_0046);
+    b
+}
+
+#[test]
+fn start_resets_first_and_sets_the_command_fifo_up_in_the_prom_order() {
+    use crate::startup::start;
+    let mut b = started_board();
+    let board = start(&mut b, &window(Lane::Through), 8, None).unwrap();
+    assert_eq!(board.memory_mb, 128);
+    let w = b.rec.io_writes();
+    assert_eq!(w[0], (BASE + 0x100c, 4, 0x200));
+    assert_eq!(w[1], (BASE + 0x1004, 4, 8 << 19));
+    // the command FIFO's five set-up doublewords, register id in the high word, then the bare 0x46 word
+    let fifo: Vec<(u8, u64)> = w.iter().filter(|x| x.0 == PORT).map(|x| (x.1, x.2)).collect();
+    let dw = |id: u64, v: u64| (8u8, id << 32 | v);
+    assert_eq!(&fifo[..9], [(4, 0x0001_0854), (4, 0), (4, 0x0fff_ffff), dw(0x6b0, 0), dw(0x6b1, 0x100), dw(0x6b3, 0x5e50), dw(0x6b2, 0x7dc0), dw(0x7b5, 1), (4, 0x0001_0046)]);
+    assert_eq!(fifo.last(), Some(&dw(0x7f0, 0x3b9a_ca00)));
+    // the scan-out size is the last thing set
+    let last = w.last().unwrap();
+    assert_eq!((last.0, last.1, last.2), (BASE + 0x400000, 8, 0x3000_0001u64 << 32 | (0x2803u64 << 14) << 32 | 1024));
+}
+
+#[test]
+fn start_stops_when_the_self_test_word_is_wrong() {
+    use crate::startup::{start, StartError};
+    let mut b = started_board();
+    b.rec.regs.insert(BASE + 0x201594, 0);
+    assert_eq!(start(&mut b, &window(Lane::Through), 8, None), Err(StartError::SelfTest(0)));
+    assert!(b.rec.io_writes().iter().all(|w| w.0 != PORT || w.2 != 0x3b9a_ca00 | 0x7f0 << 32), "no microcode or later word after a failed test");
+}
+
+#[test]
+fn setup_words_frame_as_whole_commands() {
+    let mut words = Vec::<u32>::new();
+    crate::setup::engine_words(&mut words);
+    let mut i = 0;
+    while i < words.len() {
+        let n = Frame.len(words[i]) as usize;
+        assert!(n >= 1, "a zero word starts no command at {i}");
+        i += n;
+    }
+    assert_eq!(i, words.len());
+    assert_eq!(words[0], 0x2000_8003);
+}
+
+#[test]
+fn an_operand_count_of_fifteen_means_sixteen() {
+    assert_eq!(Frame.len(0x9080_bda2), 17);
+    assert_eq!(Frame.len(0x0001_0443), 2);
+}
+
+// ---- text head
+
+use crate::head::TextHead;
+use hal_display::{Head, Rgb, BLUE, WHITE};
+
+fn text_head(b: Board) -> TextHead<Board> {
+    TextHead::new(b, fifo(SyncPolicy::PerBurst), 1280, 1024)
+}
+
+fn quads(parts: &[(i32, i32, u32, u32, u32)]) -> Vec<u32> {
+    let mut v = Vec::new();
+    for &(x, y, w, h, c) in parts {
+        quad_fill(&mut v, x, y, w, h, c);
+    }
+    v
+}
+
+#[test]
+fn the_text_head_clears_to_the_background_then_fills_with_it() {
+    let mut h = text_head(Board::ready());
+    h.reset(BLUE, WHITE).unwrap();
+    h.fill(8, 16, 100, 2).unwrap();
+    assert_eq!(h.bus().stored(), quads(&[(0, 0, 1280, 1024, 0x00aa_0000), (8, 16, 100, 2, 0x00aa_0000)]));
+}
+
+#[test]
+fn a_glyph_is_its_background_and_a_quad_for_each_run_of_set_bits_in_one_burst() {
+    let mut h = text_head(Board::ready());
+    h.reset(Rgb(1, 2, 3), Rgb(0xff, 0x80, 0x40)).unwrap();
+    let before = (h.bus().stored().len(), h.bus().status_reads());
+    h.glyph(16, 32, 8, &[0b1100_0000, 0b0000_0011, 0]).unwrap();
+    let (back, fore) = (0x0003_0201, 0x0040_80ff);
+    assert_eq!(h.bus().stored()[before.0..], quads(&[(16, 32, 8, 3, back), (16, 32, 2, 1, fore), (22, 33, 2, 1, fore)])[..]);
+    assert_eq!(h.bus().status_reads() - before.1, 1);
+    assert_eq!(h.copy_up(0, 1280, 100, 16), Ok(false));
+}
+
+#[test]
+fn a_board_that_never_drains_is_a_fault_not_a_hang() {
+    let mut h = text_head(Board::new());
+    assert_eq!(h.reset(BLUE, WHITE), Err(hal_display::Fault));
+    let reads = h.bus().status_reads();
+    assert_eq!(h.fill(0, 0, 8, 8), Err(hal_display::Fault));
+    assert_eq!(h.bus().status_reads(), reads);
 }

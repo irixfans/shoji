@@ -185,6 +185,9 @@ mcopy -o -i "$w/p2.img" "$w/QL10WNT.SYS" "::/WINNT/system32/drivers/$miniport.sy
 [ -z "${SERIAL_SYS:-}" ] || mcopy -o -i "$w/p2.img" "$SERIAL_SYS" ::/WINNT/system32/drivers/serial.sys
 for f in ${PUT_FILES:-}; do mcopy -o -i "$w/p2.img" "$f" "::/$(basename "$f")"; done
 [ -z "${AUTOCHK:-}" ] || mcopy -o -i "$w/p2.img" "$AUTOCHK" ::/WINNT/system32/autochk.exe
+# the Welcome box shows the tip counted in the Administrator profile's Tips\Next, so a checked tip would move with the install's history
+hive=$(find "$w/inst" -ipath '*/profiles/administrator/ntuser.dat')
+python3 -I "$(dirname "$0")/hivepatch.py" "$hive" 'Software\Microsoft\Windows\CurrentVersion\Explorer\Tips' Next hex:0000
 mcopy -s -n -i "$w/p2.img" "$w/inst/winnt/"* ::/WINNT/ 2>/dev/null || true
 python3 -I - "$w" "$out" <<'PY'
 import os, struct, sys

@@ -35,9 +35,10 @@ def image(seed=7):
 
 
 PINNED = [(0x5E000, 0x5E100), (0x60000, 0x60800), (0xCC000, 0xCC040)]
+PAYLOAD_LEN = 0xDDDD0       # the stock payload's length: a free-linked hybrid is no longer, since no code goes in the tail
 
 
-def run_unpacker(packed):
+def run_unpacker(packed, count=40_000_000):
     """Runs the packed image's copy routine in Unicorn and returns (RAM after, v0)."""
     from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS64, UC_MODE_BIG_ENDIAN
     from unicorn import mips_const as mc
@@ -51,7 +52,7 @@ def run_unpacker(packed):
     for reg, val in ((mc.UC_MIPS_REG_4, FLASH), (mc.UC_MIPS_REG_5, RAM), (mc.UC_MIPS_REG_6, ip27pack.COPY_LEN),
                      (mc.UC_MIPS_REG_29, RAM + 0x1FFFF0), (mc.UC_MIPS_REG_31, STOP)):
         mu.reg_write(reg, val)
-    mu.emu_start(FLASH + ip27pack.COPY_FN, STOP, count=40_000_000)
+    mu.emu_start(FLASH + ip27pack.COPY_FN, STOP, count=count)
     assert mu.reg_read(mc.UC_MIPS_REG_PC) == STOP
     return bytes(mu.mem_read(RAM_PA, 0x200000)), mu.reg_read(mc.UC_MIPS_REG_2)
 
@@ -91,6 +92,39 @@ class PackTests(unittest.TestCase):
         packed[0x5C800] ^= 0x10
         ram, _ = run_unpacker(bytes(packed))
         self.assertNotEqual(ram[:ip27pack.COPY_LEN], img[:ip27pack.COPY_LEN])
+
+    def test_an_image_shorter_than_the_rounded_copy_is_refused(self):
+        img, _ = image()
+        with self.assertRaises(SystemExit):
+            ip27pack.pack(img[:ip27pack.COPY_LEN - 64], b"")
+
+    @unittest.skipUnless(ELF, "IP27UNPACK_ELF not set")
+    def test_an_image_the_length_of_the_payload_is_padded_with_erased_flash(self):
+        img, _ = image()
+        img = img[:PAYLOAD_LEN]
+        packed, _, _ = ip27pack.pack(img, Path(ELF).read_bytes(), PINNED)
+        ram, v0 = run_unpacker(packed)
+        self.assertEqual(v0, 0)
+        self.assertEqual(ram[:ip27pack.COPY_LEN], img + b"\xff" * (ip27pack.COPY_LEN - PAYLOAD_LEN))
+
+
+PAYLOAD, FREE_ELF = os.environ.get("IP27PROM_PAYLOAD"), os.environ.get("IP27PROM_FREE_ELF")
+
+
+@unittest.skipUnless(ELF and PAYLOAD and FREE_ELF, "IP27UNPACK_ELF, IP27PROM_PAYLOAD and IP27PROM_FREE_ELF not all set")
+class FreeLinkedHybrid(unittest.TestCase):
+    """The packed image of the real free-linked hybrid unpacks to the hybrid's copy."""
+
+    def test_the_unpacker_rebuilds_the_copy_of_the_hybrid(self):
+        import freelink
+        root = Path(__file__).resolve().parents[2] / "ip27" / "prom"
+        hybrid, _ = freelink.build_image(freelink.World("ip27", root), Path(PAYLOAD).read_bytes(), Path(FREE_ELF).read_bytes())
+        packed, idle, _ = ip27pack.pack(hybrid, Path(ELF).read_bytes(), ip27pack.read_pinned(root / "pinned.txt"))
+        self.assertGreater(idle, 0)
+        ram, v0 = run_unpacker(packed, count=400_000_000)
+        self.assertEqual(v0, 0)
+        want = hybrid + b"\xff" * (ip27pack.COPY_LEN - len(hybrid))
+        self.assertEqual(ram[:ip27pack.COPY_LEN], want)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ const KSEG1: u64 = 0xffff_ffff_bfc0_0000;
 // overlay writes at SGI's address) and then data that has no SGI address to replace.
 // Where the free link's measuring pass starts its sections: inside the 4 MiB window a `jal` reaches from the boot window.
 const SCRATCH: u64 = 0x20_0000;
+const HELPERS: &str = ".text.helpers";
 const TAIL: u64 = MAPPED + 0xd_de00;
 
 /// A rebuilt function that LLVM inlines into another rebuilt function stops being SGI's function: its
@@ -81,6 +82,10 @@ fn sections(dir: &Path, out: &mut Vec<Placed>) {
         if p.is_dir() {
             sections(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs") {
+            // the ship build's pieces are named in ostype.rs; the stock build's script must not know them
+            if p.file_name().is_some_and(|n| n == "ostype.rs") && std::env::var_os("CARGO_FEATURE_OS_TYPE").is_none() {
+                continue;
+            }
             let text = std::fs::read_to_string(&p).unwrap();
             check_inline(&p, &text);
             // `link_section` attributes and `.section` lines in global_asm both name a placed section.
@@ -214,6 +219,15 @@ fn main() {
             format!("  {s} {:#x} : SUBALIGN(4) {{ KEEP(*({input})) }} :{}\n", base + off, if k1 { "k1" } else { "mapped" }),
         ));
     }
+    if free {
+        // The compiler-made functions (the little-endian bus accessors) have no fn_<offset> name: one section takes them,
+        // which freelink.py places (the linker's own orphan placement overlaps flash the layout gave to code).
+        let (at, key) = match free_layout.get(HELPERS) {
+            Some(off) => (format!("{:#x}", KSEG1 + off), KSEG1 + off),
+            None => (String::new(), KSEG1 + SCRATCH + (1 << 20)),
+        };
+        entries.push((1, key, format!("  {HELPERS} {at} : SUBALIGN(4) {{ *(.text._R* .text._ZN*) }} :k1\n")));
+    }
     entries.sort_by_key(|e| (e.0, e.1));
     // The mapped segment's sections sit in the order of their addresses; the tail-only ones come last.
     entries.sort_by_key(|e| (e.0, e.1 >= MAPPED + 0xd_de00 && e.1 < MAPPED + 0xe_0000 && layout.is_empty(), e.1));
@@ -223,7 +237,9 @@ fn main() {
     // `.rodata.at_<offset>` replaces SGI's data object at that flash offset; the rest lands in the tail.
     let at = if layout.is_empty() && tail_next == 0 { format!("{TAIL:#x}") } else { String::new() };
     writeln!(ld, "  .rodata {at} : {{ *(.rodata .rodata.*) }} :mapped").unwrap();
-    ld.push_str("  /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }\n}\n");
+    // The ship build's data piece is a section the linker places an orphan `.MIPS.options` after, inside the layout's pieces.
+    let options = if std::env::var_os("CARGO_FEATURE_OS_TYPE").is_some() { "*(.MIPS.options) " } else { "" };
+    writeln!(ld, "  /DISCARD/ : {{ *(.MIPS.abiflags) {options}*(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }}\n}}").unwrap();
     for line in std::fs::read_to_string(dir.join("functions.txt")).unwrap().lines() {
         if line.starts_with('#') || line.is_empty() {
             continue;

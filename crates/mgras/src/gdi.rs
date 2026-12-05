@@ -5,8 +5,28 @@ use cmd_core::{Accounting, Stall};
 use gdi_core::{Chip, Mirror, Rect};
 use mmio::{Io, Lane};
 
+use crate::display::lane_from_code;
 use crate::fifo::Fifo;
 use crate::packet::{fill, Block, Op};
+
+/// The miniport's private request for the display driver: the board window and the lane rule the stage found.
+pub const IOCTL_REGS: u32 = 0x0023_2000;
+pub use gdi_core::IOCTL_SAY;
+
+/// What `IOCTL_REGS` returns: the window's address where the KX window reaches it (the widget number shifted left 24)
+/// and the lane rule as [`crate::display::lane_code`] gives it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RegsReply {
+    pub base: u32,
+    pub lane: u32,
+}
+
+impl RegsReply {
+    pub fn lane(&self) -> Option<Lane> {
+        lane_from_code(self.lane)
+    }
+}
 
 /// Counts the 32- and 64-bit accesses of the bus under it, for the store numbers a speed claim needs.
 pub struct Tally<B> {

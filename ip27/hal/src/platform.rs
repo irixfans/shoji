@@ -24,6 +24,9 @@ pub struct Platform {
     pub pci_present: u8,
     /// A second Bridge on an XIO board (the Origin 2000's PCI carrier), PCI bus 1.
     pub carrier: Option<Carrier>,
+    /// Bit n set: widget 8 + n holds an XIO board that is neither the Hub nor a Bridge (an IMPACT graphics board), so the search
+    /// for the Hub's port leaves it out.
+    pub xio_boards: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub const HUB_WIDGET_AUTO: u32 = 0xff;
 pub const WORDS: usize = 9;
 /// Two more words follow when the machine has a carrier: its Bridge widget (0 for none) and its mask of occupied slots.
 const WORDS_WITH_CARRIER: usize = 11;
+/// One more follows the carrier's two when the machine has XIO boards of other kinds: the mask of their widgets.
+const WORDS_WITH_XIO: usize = 12;
 
 impl Platform {
     pub const ORIGIN200: Platform = Platform {
@@ -51,12 +56,13 @@ impl Platform {
         ioc3_device: ioc3::DEVICE,
         pci_present: 0b0000_0111,
         carrier: None,
+        xio_boards: 0,
     };
 
     /// Words: version, board kind (1 Origin 200, 2 Origin 2000), Bridge widget, Hub widget (or
     /// `HUB_WIDGET_AUTO`), nasid,
     /// CPU slice count, IOC3 pin, IOC3 device, the mask of occupied device slots, and optionally the carrier's Bridge widget and
-    /// slot mask. `None` when the block is short, of another version or names a value out of range, so a bad block is not half
+    /// slot mask, and then the mask of widgets holding other XIO boards (bit n for widget 8 + n). `None` when the block is short, of another version or names a value out of range, so a bad block is not half
     /// used.
     pub fn parse(w: &[u32]) -> Option<Platform> {
         if w.len() < WORDS || w[0] != VERSION {
@@ -80,6 +86,10 @@ impl Platform {
             carrier: match w.get(9..WORDS_WITH_CARRIER) {
                 Some(&[widget, present]) if widget != 0 => Some(Carrier { widget: small(widget, 15).filter(|&v| v != 0)?, present: small(present, 0xff)? }),
                 _ => None,
+            },
+            xio_boards: match w.get(WORDS_WITH_CARRIER) {
+                Some(&m) => small(m, 0xff)?,
+                None => 0,
             },
         })
     }
@@ -122,8 +132,8 @@ impl Platform {
         if size < 4 * WORDS || data.len() < 24 + size {
             return None;
         }
-        let mut w = [0u32; WORDS_WITH_CARRIER];
-        let n = (size / 4).min(WORDS_WITH_CARRIER);
+        let mut w = [0u32; WORDS_WITH_XIO];
+        let n = (size / 4).min(WORDS_WITH_XIO);
         for (i, v) in w[..n].iter_mut().enumerate() {
             *v = word(6 + i)?;
         }
@@ -149,6 +159,14 @@ mod tests {
         assert_eq!(p.carrier, Some(Carrier { widget: 12, present: 1 }));
         assert_eq!(Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 0, 0]).unwrap().carrier, None, "widget 0 is none");
         assert_eq!(Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 16, 1]), None, "no such widget");
+    }
+
+    #[test]
+    fn a_block_may_name_the_widgets_of_other_xio_boards() {
+        let p = Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 0, 0, 0x80]).unwrap();
+        assert_eq!((p.carrier, p.xio_boards), (None, 0x80), "widget 15");
+        assert_eq!(Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 0, 0]).unwrap().xio_boards, 0, "the 11-word block has none");
+        assert_eq!(Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 0, 0, 0x100]), None, "no such widget");
     }
 
     #[test]
@@ -186,6 +204,13 @@ mod tests {
         assert_eq!((p.hub_widget, p.carrier), (0xff, Some(Carrier { widget: 12, present: 1 })));
         let old = list(&[0x0002_0001, 1, 5, 36, 0, 0, 2, 2, 8, 9, 0, 1, 4, 2, 7]);
         assert_eq!(Platform::from_resource_list(&old).unwrap().carrier, None);
+    }
+
+    #[test]
+    fn the_block_the_arc_stage_publishes_carries_the_xio_mask() {
+        let d = list(&[0x0002_0001, 1, 5, 48, 0, 0, 2, 2, 8, 0xff, 0, 1, 4, 2, 7, 0, 0, 0x80]);
+        let p = Platform::from_resource_list(&d).unwrap();
+        assert_eq!((p.hub_widget, p.carrier, p.xio_boards), (0xff, None, 0x80));
     }
 
     #[test]

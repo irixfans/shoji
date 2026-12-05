@@ -10,7 +10,11 @@
 extern crate std;
 
 pub mod attach;
+pub mod display;
 pub mod gdi;
+pub mod head;
+#[cfg(all(target_arch = "mips", feature = "kx"))]
+pub mod kx;
 pub mod lanes;
 pub mod mapram;
 pub mod probe;
@@ -22,4 +26,5 @@ pub mod xg;
 mod tests;
 
 pub use attach::{attach, bring_up, Error, Pipe};
+pub use cmd_core::Stall;
 pub use lanes::{Lanes, Rule};

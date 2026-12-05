@@ -1,0 +1,26 @@
+# maceser
+
+`maceser.sys`, the serial port driver for the O2's second MACE UART, installed as `serial.sys` in place of the stock driver.
+The second UART is COM1; the first stays the HAL's console and debugger port. The register functions are `mace::uart` in
+[`crates/mace`](../../crates/mace), host-tested; the driver body is the shared [`serialport`](../serialport) core.
+
+Serves the O2 (IP32) with a little-endian CPU. Not yet run in a guest.
+
+Why not stock `serial.sys`: it takes a controller node's port as consecutive byte registers, and the MACE UARTs' registers
+are 256 bytes apart (observed: STOP 0x2E at the third register in the 2026-11-25 Setup run).
+
+Design: polled, as [ioc3ser](../ioc3ser). On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200
+baud, printing `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200.
+
+Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
+
+```sh
+NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/maceser/build.sh
+```
+
+Sources: the 16550 register set; the byte lane (address XOR 7 of the big-endian lane, so lane 0) as devarc's console
+measured it on QEMU's O2 (unknown on hardware); the 1.8432 MHz UART clock (115200 base) from Linux's O2 platform code
+(software expectation, unchecked against the MACE manual).
+
+Unsure: the UART clock; whether the second port interrupts (this driver is polled); the byte lane on hardware; the HAL
+exporting every import the image lists (`HalGetBusData`, `HalTranslateBusAddress`, unused at run time).

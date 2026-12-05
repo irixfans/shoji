@@ -1,8 +1,12 @@
 //! `HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` over the page the ARC stage keeps in firmware-permanent RAM
 //! (the stage's own data pages are firmware-temporary, which NT frees), and the stage's entry for the way back to IRIX.
-use arcfw::env::{Env, NvBlock};
+use arcfw::env::{ByteMem, Env, Ip27Nvram, NvBlock};
+use arcfw::ostype;
+use m48t35::Lanes;
+use mmio::Io;
 
 pub const ESUCCESS: u32 = 0;
+pub const EINVAL: u32 = 7;
 pub const EIO: u32 = 8;
 pub const ENOENT: u32 = 14;
 pub const ENOMEM: u32 = 16;
@@ -67,6 +71,40 @@ pub fn set(page: &mut [u8], env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
         return ENOMEM;
     }
     if b.write(env) { ESUCCESS } else { ENOMEM }
+}
+
+/// The Timekeeper NVRAM's bytes behind the little-endian XBridge: each at its offset XOR 3, as the clock's are.
+struct Nv<'a, B: Io> {
+    b: Lanes<'a, B>,
+    base: u64,
+}
+
+impl<B: Io> ByteMem for Nv<'_, B> {
+    fn rd(&mut self, off: u32) -> u8 {
+        self.b.read8(self.base + off as u64)
+    }
+    fn wr(&mut self, off: u32, v: u8) {
+        self.b.write8(self.base + off as u64, v)
+    }
+}
+
+fn nvram<B: Io>(b: &mut B, bar0: u64) -> Ip27Nvram<Nv<'_, B>> {
+    Ip27Nvram { m: Nv { b: Lanes(b, crate::rtc::BYTE_XOR), base: bar0 + crate::rtc::NVRAM } }
+}
+
+/// Whether a name lives in the Timekeeper NVRAM (`os_type`) rather than in the stage's page.
+pub fn in_nvram(name: &[u8]) -> bool {
+    ostype::is_name(name)
+}
+
+/// `HalGetEnvironmentVariable` for an NVRAM name; `bar0` is the IOC's memory BAR0.
+pub fn get_nvram<B: Io>(b: &mut B, bar0: u64, out: &mut [u8]) -> u32 {
+    ostype::read(&mut nvram(b, bar0), out)
+}
+
+/// `HalSetEnvironmentVariable` for an NVRAM name.
+pub fn set_nvram<B: Io>(b: &mut B, bar0: u64, value: &[u8]) -> u32 {
+    ostype::write(&mut nvram(b, bar0), value)
 }
 
 /// Whether `OSMODE` in the page asks for IRIX at the next restart; the stage's own rule (`Stage::wants_irix`).
@@ -178,5 +216,94 @@ mod tests {
         assert_eq!(set(&mut page, &mut env, b"", b"1"), ENOMEM);
         assert_eq!(set(&mut page, &mut env, b"B", &[b'x'; 3000]), ENOMEM);
         assert_eq!(page, before);
+    }
+
+    /// A Timekeeper window for the host: each byte access lands at its address, so the XOR 3 the HAL applies shows in the vector.
+    struct Window {
+        mem: Vec<u8>,
+        accesses: Vec<(u64, u8)>,
+    }
+    const BAR0: u64 = 0x1000_0000;
+    const AT: u64 = BAR0 + crate::rtc::NVRAM;
+    impl Io for Window {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            self.accesses.push((pa, bytes));
+            self.mem[(pa - AT) as usize] as u64
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            self.accesses.push((pa, bytes));
+            self.mem[(pa - AT) as usize] = v as u8;
+        }
+        fn sync(&mut self) {}
+    }
+    fn window() -> Window {
+        Window { mem: vec![0; 0x8000], accesses: Vec::new() }
+    }
+
+    /// The table as the big-endian PROM reads it: logical offset `n` is the window's byte `n ^ 3`.
+    struct Prom<'a>(&'a mut Vec<u8>);
+    impl ByteMem for Prom<'_> {
+        fn rd(&mut self, off: u32) -> u8 {
+            self.0[(off ^ 3) as usize]
+        }
+        fn wr(&mut self, off: u32, v: u8) {
+            self.0[(off ^ 3) as usize] = v;
+        }
+    }
+
+    fn get_s(w: &mut Window) -> (u32, Vec<u8>) {
+        let mut out = [0xaau8; 8];
+        let s = get_nvram(w, BAR0, &mut out);
+        (s, out.iter().take_while(|&&c| c != 0xaa && c != 0).copied().collect())
+    }
+
+    #[test]
+    fn os_type_lands_at_the_lane_a_little_endian_xbridge_gives_its_byte_and_the_prom_sees_it_at_0x7c00() {
+        let mut w = window();
+        assert_eq!(set_nvram(&mut w, BAR0, b"nt"), ESUCCESS);
+        assert_eq!((w.mem[0x7c03], w.mem[0x7c00]), (1, 0), "the byte is at 0x7c00 ^ 3 in the window");
+        let mut prom = Ip27Nvram { m: Prom(&mut w.mem) };
+        assert_eq!(prom.m.rd(0x7c00), 1);
+        assert!(prom.valid(), "the checksum as the PROM reads the table");
+        assert_eq!(get_s(&mut w), (ESUCCESS, b"nt".to_vec()));
+        assert_eq!(set_nvram(&mut w, BAR0, b"IRIX"), ESUCCESS);
+        assert!(Ip27Nvram { m: Prom(&mut w.mem) }.valid());
+        assert_eq!(get_s(&mut w), (ESUCCESS, b"irix".to_vec()));
+    }
+
+    #[test]
+    fn a_table_the_prom_wrote_with_the_byte_set_reads_back_and_keeps_its_rows() {
+        let mut w = window();
+        let mut prom = Ip27Nvram { m: Prom(&mut w.mem) };
+        prom.reinit();
+        assert!(ostype::set(&mut prom, b"nt"));
+        let rows = w.mem.clone();
+        assert_eq!(get_s(&mut w), (ESUCCESS, b"nt".to_vec()));
+        assert_eq!(set_nvram(&mut w, BAR0, b"irix"), ESUCCESS);
+        let changed = (0..0x8000).filter(|&i| w.mem[i] != rows[i]).map(|i| i as u32 ^ 3).collect::<Vec<_>>();
+        assert_eq!(changed, [0x04bc, 0x7c00], "the checksum byte and os_type, no other byte");
+    }
+
+    #[test]
+    fn every_access_is_one_byte_inside_the_window() {
+        let mut w = window();
+        set_nvram(&mut w, BAR0, b"nt");
+        get_s(&mut w);
+        assert!(w.accesses.iter().all(|&(pa, bytes)| bytes == 1 && (AT..AT + 0x8000).contains(&pa)));
+    }
+
+    #[test]
+    fn a_value_that_is_neither_mode_is_einval_and_changes_nothing() {
+        let mut w = window();
+        set_nvram(&mut w, BAR0, b"nt");
+        let before = w.mem.clone();
+        assert_eq!(set_nvram(&mut w, BAR0, b"openbsd"), EINVAL);
+        assert_eq!(w.mem, before);
+    }
+
+    #[test]
+    fn only_os_type_is_an_nvram_name() {
+        assert!(in_nvram(b"OS_TYPE") && in_nvram(b"os_type"));
+        assert!(!in_nvram(b"OSMODE") && !in_nvram(b"OSLOADER"));
     }
 }

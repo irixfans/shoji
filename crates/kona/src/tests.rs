@@ -47,40 +47,47 @@ impl Dev {
         }
     }
 
-    fn at(&self, off: u64) -> u64 {
-        BASE + self.lane.addr(off, 4)
-    }
-
     fn sys_end_ok(&self) -> bool {
         self.need_sys_end.map_or(true, |n| (self.ctrl & xg::SYS_END != 0) == n) && (!self.needs_arm || self.armed)
     }
 }
 
+impl Dev {
+    /// The register a bus access reaches: a word access under `Xor4` lands in the mirrored word.
+    fn logical(&self, pa: u64) -> u64 {
+        let o = pa - BASE;
+        if self.lane == Lane::Xor4 {
+            o ^ 4
+        } else {
+            o
+        }
+    }
+}
+
 impl Io for Dev {
     fn io_read(&mut self, pa: u64, _bytes: u8) -> u64 {
-        let off = pa - BASE;
+        let off = self.logical(pa);
         let v = if off == xg::WIDGET_ID {
             self.id
         } else if off == kona_defs::hip::widget_config::OFFSET {
             self.config
-        } else if pa == self.at(hip(host_arm_mbox::OFFSET)) {
-            self.lane.wire32(self.mbox.pop_front().unwrap_or(0))
+        } else if off == hip(host_arm_mbox::OFFSET) {
+            self.mbox.pop_front().unwrap_or(0)
         } else {
             self.plain.get(&off).copied().unwrap_or(0)
         };
-        v as u64
+        self.lane.wire32(v) as u64
     }
 
     fn io_write(&mut self, pa: u64, _bytes: u8, v: u64) {
-        let off = pa - BASE;
-        let v = v as u32;
+        let off = self.logical(pa);
+        let v = self.lane.wire32(v as u32);
         if off == xg::XT_CTRL {
             self.ctrl = v;
         } else if off == hip(host_reset::OFFSET) {
             self.armed |= v == 2;
-        } else if pa == self.at(xg::CMD_PAGE) {
-            let w = self.lane.wire32(v);
-            self.seen = match (self.seen, w) {
+        } else if off == xg::CMD_PAGE {
+            self.seen = match (self.seen, v) {
                 (0, 1) => 1,
                 (1, 9) => 2,
                 (2, _) => {
@@ -127,7 +134,7 @@ impl Stall for Rec {
 fn lane_probe_finds_each_of_the_three_rules() {
     for lane in LANES {
         let mut d = Dev::new(lane);
-        let got = probe::probe_lanes(&mut d, BASE, WAIT).unwrap_or_else(|| panic!("{lane:?} not found"));
+        let got = probe::probe_lanes(&mut d, BASE, WAIT, Lane::Through).unwrap_or_else(|| panic!("{lane:?} not found"));
         assert_eq!(got, Lanes { lane, sys_end: true }, "{lane:?}");
     }
 }
@@ -136,14 +143,14 @@ fn lane_probe_finds_each_of_the_three_rules() {
 fn lane_probe_follows_the_sys_end_the_pipe_needs() {
     let mut d = Dev::new(Lane::Xor4);
     d.need_sys_end = Some(false);
-    assert_eq!(probe::probe_lanes(&mut d, BASE, WAIT), Some(Lanes { lane: Lane::Xor4, sys_end: false }));
+    assert_eq!(probe::probe_lanes(&mut d, BASE, WAIT, Lane::Through), Some(Lanes { lane: Lane::Xor4, sys_end: false }));
 }
 
 #[test]
 fn lane_probe_refuses_when_nothing_answers() {
     let mut d = Dev::new(Lane::Through);
     d.needs_arm = true;
-    assert_eq!(probe::probe_lanes(&mut d, BASE, WAIT), None);
+    assert_eq!(probe::probe_lanes(&mut d, BASE, WAIT, Lane::Through), None);
     assert_eq!(CANDIDATES.len(), 6);
 }
 
@@ -151,7 +158,7 @@ fn lane_probe_refuses_when_nothing_answers() {
 fn bring_up_starts_the_arm_and_retries_once() {
     let mut d = Dev::new(Lane::Reversed);
     d.needs_arm = true;
-    let p = attach::bring_up(&mut d, BASE, WAIT, 0).unwrap();
+    let p = attach::bring_up(&mut d, BASE, WAIT, 0, u32::MAX).unwrap();
     assert_eq!(p.lanes, Lanes { lane: Lane::Reversed, sys_end: true });
     assert_eq!((p.revision, p.map_entries), (0, 8 << 15));
     assert!(d.armed);
@@ -161,10 +168,10 @@ fn bring_up_starts_the_arm_and_retries_once() {
 fn bring_up_refuses_a_widget_that_is_not_the_pipe() {
     let mut d = Dev::new(Lane::Through);
     d.id = 0x0c10_3555;
-    assert_eq!(attach::bring_up(&mut d, BASE, WAIT, 0), Err(Error::NotKona(0x0c10_3555)));
+    assert_eq!(attach::bring_up(&mut d, BASE, WAIT, 0, u32::MAX), Err(Error::NotKona(0x0c10_3555)));
     let mut d = Dev::new(Lane::Through);
     d.config = 1;
-    assert_eq!(attach::bring_up(&mut d, BASE, WAIT, 0), Err(Error::Classification(1)));
+    assert_eq!(attach::bring_up(&mut d, BASE, WAIT, 0, u32::MAX), Err(Error::Classification(1)));
 }
 
 #[test]
@@ -181,18 +188,31 @@ fn attach_writes_the_recorded_sequence_in_order() {
             (BASE + 0x6c, 4, 0),
         ]
     );
-    // cleared SYS_END drops bit 9 and the host-window write sits in its lane's position
+    // cleared SYS_END drops bit 9 and every write sits in its lane's position, the widget block's too
     let mut r = Recorder::new();
     attach::attach(&mut r, BASE, &Lanes { lane: Lane::Xor4, sys_end: false }, 0);
     let w = r.io_writes();
-    assert_eq!(w[0], (BASE + 0x24, 4, 0x0024_0000));
+    assert_eq!(w[0], (BASE + 0x24 ^ 4, 4, 0x0024_0000));
     assert_eq!(w[2], (BASE + 0x80_0238 ^ 4, 4, 0xfff));
+    // and a reversing lane reverses every value, the control word included
+    let mut r = Recorder::new();
+    attach::attach(&mut r, BASE, &Lanes { lane: Lane::Reversed, sys_end: true }, 0);
+    assert_eq!(r.io_writes()[0], (BASE + 0x24, 4, 0x0002_2400));
+}
+
+#[test]
+fn the_identity_word_reads_as_the_pipes_under_the_rule_it_arrives_in() {
+    for lane in LANES {
+        let mut d = Dev::new(lane);
+        let p = attach::bring_up(&mut d, BASE, WAIT, 0, u32::MAX).unwrap_or_else(|e| panic!("{lane:?}: {e:?}"));
+        assert_eq!(p.lanes.lane, lane);
+    }
 }
 
 #[test]
 fn map_ram_test_passes_and_fails_on_scripted_memory() {
     let mut r = Recorder::new();
-    assert_eq!(mapram::test(&mut r, BASE, 64), Ok(()));
+    assert_eq!(mapram::test(&mut r, BASE, Lane::Through, 64), Ok(()));
     let w = r.io_writes();
     assert_eq!(w.len(), 64);
     assert_eq!(w[5], (BASE + xg::MAP_RAM + 20, 4, 0x1000_0005));
@@ -200,7 +220,7 @@ fn map_ram_test_passes_and_fails_on_scripted_memory() {
     // entry 9 drops its low bit, as a faulty RAM cell would
     let mut r = Recorder::new();
     r.masked.insert(BASE + xg::MAP_RAM + 36, (0xffff_fffe, 0));
-    assert_eq!(mapram::test(&mut r, BASE, 64), Err(mapram::Mismatch { index: 9, wrote: 0x1000_0009, read: 0x1000_0008 }));
+    assert_eq!(mapram::test(&mut r, BASE, Lane::Through, 64), Err(mapram::Mismatch { index: 9, wrote: 0x1000_0009, read: 0x1000_0008 }));
     assert_eq!(r.io_writes().len(), 10);
 }
 
@@ -341,7 +361,7 @@ mod head {
         c.io.rec.0.io_writes().into_iter().filter(|w| w.0 == CMD).map(|w| w.2 as u32).collect()
     }
 
-    /// A mirror of `w` by `h` pixels in big-endian memory, filled by `f`.
+    /// A mirror of `w` by `h` pixels as NT's little-endian memory holds them (one byte a pixel is the same either way), filled by `f`.
     struct Fb {
         buf: Vec<u8>,
         w: i32,
@@ -355,7 +375,7 @@ mod head {
             let mut buf = Vec::new();
             for y in 0..h {
                 for x in 0..w {
-                    buf.extend_from_slice(&f(x, y).to_be_bytes()[4 - bpp as usize..]);
+                    buf.extend_from_slice(&f(x, y).to_le_bytes()[..bpp as usize]);
                 }
             }
             Fb { buf, w, h, bpp }
@@ -433,7 +453,7 @@ mod head {
         let mut c = chip(Mode::Rgb24, None);
         assert!(c.fill(Rect::new(10, 20, 50, 60), 0xff_ffff));
         let gc = [0x129, 0xf_ff7f, 0xfbff_dffe, 0, 0x1ffe, 0xff_ffff, 0xff_ffff, 0x2804, 0x6_0001, 1, 6, 8, 0, 0];
-        let one = [&gc[..], &[0x12b, 1, 10, 20, 50, 60][..], &[0x154, 10 << 16 | 20, 49 << 16 | 59][..]].concat();
+        let one = [&gc[..], &[0x12b, 1, 10, 20, 50, 60][..], &[0x154, 10 << 16 | 20, 50 << 16 | 60][..]].concat();
         assert_eq!(words(&c), [&[0x12a, 0, 0, 1280, 1024][..], &one[..]].concat());
         let n = words(&c).len();
         assert!(c.fill(Rect::new(10, 20, 50, 60), 0xff_ffff));
@@ -443,7 +463,7 @@ mod head {
         assert!(c.fill(Rect::new(0, 0, 1, 1), 0x2a));
         let w = words(&c);
         assert_eq!(w[5..19], [0x129, 0x2a000, 0x1ffe, 0, 0x1ffe, 0xf0_0fff, 0, 0x180c, 0x4_0001, 1, 6, 5, 1, 1]);
-        assert_eq!(w[19..], [0x12b, 1, 0, 0, 1, 1, 0x154, 0, 0]);
+        assert_eq!(w[19..], [0x12b, 1, 0, 0, 1, 1, 0x154, 0, 1 << 16 | 1]);
         // black and a rectangle off the screen
         assert_eq!(Mode::Rgb24.colour(0), [0, 0x1ffe]);
         let mut c = chip(Mode::Rgb24, None);
@@ -622,8 +642,9 @@ mod head {
                     tk::PIX_FINISH => i += 2,
                     tk::BOX => {
                         let (x0, y0, x1, y1) = ((s[i + 1] >> 16) as i32, (s[i + 1] & 0xffff) as i32, (s[i + 2] >> 16) as i32, (s[i + 2] & 0xffff) as i32);
-                        for y in y0..=y1 {
-                            for x in x0..=x1 {
+                        // the high corner is exclusive: the QEMU model leaves its pixel unpainted
+                        for y in y0..y1 {
+                            for x in x0..x1 {
                                 self.put(x, y, self.fg);
                             }
                         }
@@ -679,5 +700,73 @@ mod head {
         assert_eq!(c.bus(), (words(&c).len() as u32, 0));
         c.bus_reset();
         assert_eq!(c.bus(), (0, 0));
+    }
+}
+
+#[test]
+fn the_regs_reply_round_trips_a_pipe() {
+    let p = crate::Pipe { base: 0x0f00_0000, lanes: Lanes { lane: mmio::Lane::Xor4, sys_end: false }, revision: 0, map_entries: 128 * 1024 };
+    let r = crate::gdi::RegsReply::of(&p);
+    assert_eq!(r.pipe(), Some(p));
+    assert_eq!(crate::gdi::RegsReply { lane: 3, ..r }.pipe(), None, "no such lane rule");
+}
+
+// The HAL's text head: the console's fills as boxes, in the pipe's colour order.
+mod text_head {
+    use super::*;
+    use crate::attach::Pipe;
+    use crate::head::TextHead;
+    use crate::tokens::{self as tk, Mode};
+    use hal_display::{Head, Rgb, BLUE, WHITE};
+    use std::vec;
+
+    const CMD: u64 = BASE + xg::CMD_PAGE;
+
+    fn head(level: u64) -> TextHead<Rec> {
+        let mut r = Recorder::new();
+        r.regs.insert(BASE + hip(host_gfifo_level::OFFSET), level << 1);
+        let pipe = Pipe { base: BASE, lanes: Lanes::STRAIGHT, revision: 0, map_entries: 0 };
+        TextHead::new(Rec(r), &pipe, 1280, 1024)
+    }
+
+    fn sent(h: &TextHead<Rec>) -> Vec<u32> {
+        h.bus().0.io_writes().into_iter().filter(|w| w.0 == CMD).map(|w| w.2 as u32).collect()
+    }
+
+    fn boxes(parts: &[(i32, i32, i32, i32, u32)]) -> Vec<u32> {
+        let mut v = tk::loadpos(1280, 1024).to_vec();
+        for &(l, t, r, b, c) in parts {
+            v.extend(tk::loadgc(Mode::Rgb24, Some(c)));
+            v.extend(tk::loadclip(l, t, r, b));
+            v.extend(tk::fill_box(l, t, r, b));
+        }
+        v
+    }
+
+    #[test]
+    fn reset_clears_the_screen_to_the_background_and_fills_follow() {
+        let mut h = head(0);
+        h.reset(BLUE, WHITE).unwrap();
+        h.fill(8, 16, 100, 2).unwrap();
+        // the position is sent once, with the first box
+        let want = boxes(&[(0, 0, 1280, 1024, 0x0000_00aa), (8, 16, 108, 18, 0x0000_00aa)]);
+        assert_eq!(sent(&h), want);
+    }
+
+    #[test]
+    fn a_glyph_is_its_background_and_a_box_for_each_run_of_set_bits() {
+        let mut h = head(0);
+        h.reset(Rgb(1, 2, 3), Rgb(0xff, 0x80, 0x40)).unwrap();
+        let before = sent(&h).len();
+        h.glyph(16, 32, 8, &[0b1100_0000, 0b0000_0011, 0]).unwrap();
+        let (back, fore) = (0x0001_0203, 0x00ff_8040);
+        let mut want = vec![];
+        for (l, t, r, b, c) in [(16, 32, 24, 35, back), (16, 32, 18, 33, fore), (22, 33, 24, 34, fore)] {
+            want.extend(tk::loadgc(Mode::Rgb24, Some(c)));
+            want.extend(tk::loadclip(l, t, r, b));
+            want.extend(tk::fill_box(l, t, r, b));
+        }
+        assert_eq!(sent(&h)[before..], want[..]);
+        assert_eq!(h.copy_up(0, 1280, 100, 16), Ok(false));
     }
 }

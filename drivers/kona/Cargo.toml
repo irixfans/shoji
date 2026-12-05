@@ -1,0 +1,17 @@
+[package]
+name = "kona-drv"
+version = "0.0.0"
+edition = "2021"
+description = "VideoPort miniport (kona.sys) for the InfiniteReality (KONA) pipe on an Onyx2's XIO widget: attach, mode set and the register window for kona.dll"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+cmd-core = { path = "../../crates/cmd-core" }
+gdi-core = { path = "../../crates/gdi-core" }
+kona = { path = "../../crates/kona", features = ["kx"] }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }
+port-core = { path = "../../crates/port-core", features = ["nt"] }

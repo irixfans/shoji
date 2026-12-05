@@ -7,7 +7,7 @@ description = "The bring-up and diagnostics firmware for one machine: ip27 is th
 
 [features]
 # Exactly one machine.
-ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4"]
+ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4", "dep:kona", "dep:cmd-core", "dep:mgras"]
 # The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
 ip35 = ["dep:m48t35", "dep:mmio"]
 # With ip35: the Fuel (IP34) instead of the Origin 300: its name and platform block board kind, and its disk through the onboard ISP12160.
@@ -18,6 +18,8 @@ isp12160 = ["dep:qlogic-isp"]
 pic = ["isp12160", "dep:pic", "dep:ioc4"]
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
 ip30 = []
+# With ip30: start the VPro board at widget 11 as the PROM's graphics console install does (reset, command FIFO, scan-out), for NT's odsy.sys to inherit.
+vpro = ["dep:odsy", "dep:mmio", "mmio/kx", "mmio/uncached-xkphys"]
 # The O2 (IP32) on QEMU, little-endian from reset.
 o2 = []
 # The O2's ARC layer inside the PROM image (ip32/prom, option arcfw): the PROM did the hardware set-up and serves console, disks and environment.
@@ -34,6 +36,9 @@ chain = ["dep:chainload"]
 irix = ["chain", "dep:nodeflash"]
 # The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
+# With ip27 and origin2000: an InfiniteReality pipe on the Crossbow is the NT display, in a display controller node for kona.sys. Without it the pipe is found and
+# left unclaimed, and a VGA fixture is the display.
+kona-display = []
 # With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
 ramdisk = []
 # With ip35: a parked processor waits 8 s of Count time (315 MHz) before it marks its restart block ready, to reproduce NT's call finding no processor parked.
@@ -56,8 +61,12 @@ newport = { path = "../crates/newport", optional = true }
 bridge = { path = "../crates/bridge", optional = true }
 hub = { path = "../crates/hub", optional = true }
 rad4 = { path = "../crates/rad4", optional = true }
+kona = { path = "../crates/kona", optional = true, features = ["kx"] }
+cmd-core = { path = "../crates/cmd-core", optional = true }
+mgras = { path = "../crates/mgras", optional = true }
 qlogic-isp = { path = "../crates/qlogic-isp", optional = true }
 pic = { path = "../crates/pic", optional = true }
+odsy = { path = "../crates/odsy", optional = true }
 ioc4 = { path = "../crates/ioc4", optional = true }
 
 [[bin]]

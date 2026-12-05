@@ -12,6 +12,8 @@ usage:
   bootcheck proof CHECK.toml OUTDIR [ppm|png]
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
+  bootcheck nvram IMAGE --os-type irix|nt
+  bootcheck nvram-seed IMAGE --os-type irix|nt [--bare]
   bootcheck pcap FILE --guest IP --host IP --count N
   bootcheck audio-make CHECK.toml OUT.wav
   bootcheck audio CHECK.toml CAPTURE.wav
@@ -24,7 +26,8 @@ captured from a guest port: `offset` and `length` with the `sha256` of that rang
 must match after `offset`. Images are PPM (QEMU's
 screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that opens System
 Properties and Windows NT Diagnostics on the desktop and saves a screen of each (see `proof_script`). `tlb` checks the HAL's wired TLB
-entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `audio-make` writes the test WAV the
+entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `nvram` reads an Origin Timekeeper image a run left
+and checks the table's checksum and the `os_type` byte (see `nvram_problems`); `nvram-seed` writes a valid table with that byte into one. `audio-make` writes the test WAV the
 `[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
 `audio_problems`).
 """
@@ -423,6 +426,50 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
     return problems
 
 
+NV_REV, NV_SUM, NV_RESTART, NV_END, NV_OS_TYPE = 0x0e, 0x4bc, 0x46f, 0x7fd1, 0x7c00
+NV_MODES = {0: "irix", 1: "nt"}
+
+
+def nvram_checksum(img: bytes) -> int:
+    """The Origin PROM's table checksum (QEMU's timekeeper page): 8 bits from 0xa5, each byte from 0x0e up to 0x7fd1 XORed in
+    except the checksum byte and the restart byte, rotated left one bit after every position."""
+    c = 0xa5
+    for p in range(NV_REV, NV_END):
+        if p not in (NV_SUM, NV_RESTART):
+            c ^= img[p]
+        c = ((c << 1) | (c >> 7)) & 0xff
+    return c
+
+
+def nvram_problems(img: bytes, want: str) -> tuple[list[str], list[str]]:
+    """(problems, report) for a Timekeeper image: revision 4, the checksum the rule gives, and the `os_type` byte at 0x7c00 naming `want`."""
+    if len(img) < NV_END:
+        return [f"image is {len(img)} bytes, the table needs {NV_END}"], []
+    problems, report = [], []
+    mode = NV_MODES.get(img[NV_OS_TYPE], f"neither mode ({img[NV_OS_TYPE]:#04x})")
+    report.append(f"os_type byte at {NV_OS_TYPE:#x} = {img[NV_OS_TYPE]} ({mode})")
+    if mode != want:
+        problems.append(f"os_type is {mode}, wanted {want}")
+    report.append(f"table revision {img[NV_REV]}")
+    if img[NV_REV] != 4:
+        problems.append(f"table revision {img[NV_REV]}, a PROM reinitialises anything but 4")
+    got, rule = img[NV_SUM], nvram_checksum(img)
+    report.append(f"checksum byte {NV_SUM:#x}: stored {got:#04x}, the table's rule gives {rule:#04x}")
+    if got != rule:
+        problems.append(f"checksum stored {got:#04x}, the rule gives {rule:#04x}: a PROM would reinitialise the table")
+    return problems, report
+
+
+def nvram_seed(img: bytes, mode: str, valid: bool = True) -> bytes:
+    """`img` with the `os_type` byte at `mode`; with `valid`, also revision 4 and the checksum that makes the table valid. Every other byte kept."""
+    out = bytearray(img)
+    out[NV_OS_TYPE] = {v: k for k, v in NV_MODES.items()}[mode]
+    if valid:
+        out[NV_REV] = 4
+        out[NV_SUM] = nvram_checksum(out)
+    return bytes(out)
+
+
 def audio_reference(a: dict) -> tuple[list[int], list[int]]:
     """The test signal of an `[audio]` table, a sample list a channel: `lead` frames of silence, a click of `click` frames at
     full scale on both channels, then a sine of `left_hz` on the left and `right_hz` on the right at `amplitude`, `seconds`
@@ -699,6 +746,13 @@ def main() -> int:
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
     t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
+    for name, what in (("nvram", "check an Origin Timekeeper image's checksum and os_type byte"),
+                       ("nvram-seed", "write a valid table with the os_type byte into an Origin Timekeeper image")):
+        nv = sub.add_parser(name, help=what)
+        nv.add_argument("image", type=pathlib.Path)
+        nv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
+        if name == "nvram-seed":
+            nv.add_argument("--bare", action="store_true", help="set the byte only: the firmware that starts the table leaves it alone")
     b2 = sub.add_parser("bar2", help="count a guest's accesses to the RAD4's BAR2 per part of gdiscene.exe's scene from bar2rle's runs")
     b2.add_argument("runs", type=pathlib.Path)
     b2.add_argument("--width", type=int, default=1280)
@@ -740,6 +794,15 @@ def main() -> int:
             bad |= answered < a.count
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
+    if a.cmd == "nvram":
+        problems, report = nvram_problems(a.image.read_bytes(), a.os_type)
+        for line in report + problems:
+            print(f"bootcheck: nvram: {line}")
+        print(f"bootcheck: nvram: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
+    if a.cmd == "nvram-seed":
+        a.image.write_bytes(nvram_seed(a.image.read_bytes(), a.os_type, not a.bare))
+        return 0
     if a.cmd == "bar2":
         r = bar2_report(bar2_runs(a.runs.read_text().splitlines()), a.width, a.height, a.run_min)
         if r is None:

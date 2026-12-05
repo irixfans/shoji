@@ -94,7 +94,59 @@ struct CarrierBus {
     mem_packer: MemPacker,
 }
 
-type Screen = Console<'static, Linear<rad4::display::Framebuffer<Mmio>>>;
+/// The boards' FIFO waits are bounded by their poll counts, so the stall does nothing.
+pub struct Port;
+
+impl Io for Port {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        Mmio.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        Mmio.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        Mmio.sync()
+    }
+}
+
+impl mgras::Stall for Port {
+    fn stall_us(&mut self, _us: u32) {}
+}
+
+/// The text head of whichever board the loader's display node names.
+pub enum Screen {
+    Rad4(Console<'static, Linear<rad4::display::Framebuffer<Mmio>>>),
+    Mgras(Console<'static, mgras::head::TextHead<Port>>),
+    Kona(Console<'static, kona::head::TextHead<Port>>),
+}
+
+macro_rules! screen {
+    ($s:expr, $c:ident => $e:expr) => {
+        match $s {
+            Screen::Rad4($c) => $e,
+            Screen::Mgras($c) => $e,
+            Screen::Kona($c) => $e,
+        }
+    };
+}
+
+impl Screen {
+    fn size(&self) -> (u32, u32) {
+        screen!(self, c => c.size())
+    }
+    fn cursor(&self) -> (u32, u32) {
+        screen!(self, c => c.cursor())
+    }
+    fn set_cursor(&mut self, col: u32, row: u32) {
+        screen!(self, c => c.set_cursor(col, row))
+    }
+    fn write(&mut self, s: &[u8]) {
+        screen!(self, c => c.write(s))
+    }
+    fn reclaim(&mut self) -> Result<(), hal_display::Fault> {
+        screen!(self, c => c.reclaim())
+    }
+}
 
 static mut STATE: Option<State> = None;
 /// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
@@ -326,9 +378,6 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
 /// The boot text head the loader's display controller names, when this HAL has one for it and the loader gave a font.
 unsafe fn open_screen(block: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
-    let mut cfg = [0u8; 128];
-    let n = loader::display_node_named(&mem, block, rad4::display::IDENTIFIER.as_bytes(), &mut cfg)?;
-    let d = rad4::display::Config::parse_list(&cfg[..n])?;
     let at = loader::font_address(&mem, block);
     if at == 0 {
         return None;
@@ -336,7 +385,21 @@ unsafe fn open_screen(block: u32) -> Option<Screen> {
     // the resource's own size field, capped
     let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
     let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
-    Console::new(rad4::display::head(Mmio, &d), font, &mut *(&raw mut CELLS)).ok()
+    let mut cfg = [0u8; 128];
+    if let Some(n) = loader::display_node_named(&mem, block, rad4::display::IDENTIFIER.as_bytes(), &mut cfg) {
+        let d = rad4::display::Config::parse_list(&cfg[..n])?;
+        return Console::new(rad4::display::head(Mmio, &d), font, &mut *(&raw mut CELLS)).ok().map(Screen::Rad4);
+    }
+    if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut cfg) {
+        let d = mgras::display::Config::parse_list(&cfg[..n])?;
+        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height);
+        return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Mgras);
+    }
+    let n = loader::display_node_named(&mem, block, kona::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    let d = kona::display::Config::parse_list(&cfg[..n])?;
+    let pipe = kona::Pipe { base: d.base as u64, lanes: kona::Lanes { lane: d.lane, sys_end: d.sys_end }, revision: 0, map_entries: 0 };
+    let head = kona::head::TextHead::new(Port, &pipe, d.width, d.height);
+    Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Kona)
 }
 
 #[no_mangle]

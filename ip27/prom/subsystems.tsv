@@ -461,7 +461,7 @@
 0x187b8	monitor	answer_and_dispatch	has 0x32560 read a reply byte, folds it to upper case and accepts `A` or `B`, else prints a refusal; on a match it calls 0x5b30, ...	rebuilt
 0x1891c	monitor	set_or_show_flag_a	with `set` zero prints bit 29 of a global doubleword and two texts; else pops a word with 0x32cbc and sets the bit when it is ...	rebuilt
 0x189b8	monitor	set_or_show_flag_b	with `set` zero prints whether a global doubleword is zero; else pops a word with 0x32cbc and stores 63 when it is zero, 0 ...	rebuilt
-0x18a18	i2c	i2c_error_text	the I2C driver's message for error `code` (-10 to 0), through a table off `gp`	rebuilt
+0x18a18	i2c	i2c_error_text	the I2C driver's message for error `code` (-10 to 0), entering the text routine for that code	rebuilt
 0x18a50	i2c	i2c_text_none	the address of the I2C message for no error, from -32720(gp)	rebuilt
 0x18a5c	i2c	i2c_text_init	the I2C message for error -1 (controller initialisation), from -32744(gp)	rebuilt
 0x18a68	i2c	i2c_text_state	the I2C message for error -2 (unexpected controller state), from -32744(gp)	rebuilt
@@ -1331,6 +1331,6 @@
 0x5af80	util	run_on_stack_then_take_largest	calls `entry(list, arg)` with the stack pointer moved to the given stack, then removes the largest record from the list (take_largest); used by park_and_start	rebuilt
 0x5afa8	unknown	switch_tables_data	data and not code: 0x88 bytes of small records, then 1,527 64-bit pointers (0x5b030-0x5dfe8) that hold the jump tables of the big switch routines (disassemble_instruction and scan_command_word among them) and other code and data pointers; the control-flow pass took the whole span for part of two functions	calls
 0x5dfe8	unknown	message_strings_data	data and not code: about 92 KB of NUL-terminated message and format texts with a few numeric constants (0x5dfe8-0x74cc8), no instruction, no call target; the control-flow pass took it for a function	strings
-0x74cc8	unknown	initialised_data	data and not code: tables of pointers and counts, the descriptor words of the embedded base I/O PROM image (name string at 0x74e80) and 3,880 bytes of zero padding (0x74ed8-0x75e00, already in extra_holes.txt)	strings
+0x74cc8	unknown	initialised_data	data and not code: tables of pointers and counts, the descriptor words of the embedded base I/O PROM image (name string at 0x74e80) and 3,880 bytes of zero padding (0x74ed8-0x75e00; extra_holes.txt offers only 0x75180 on, past the table's six entries)	strings
 0x75e00	baseio	baseio_image_gzip_data	data and not code: the first 7,192 bytes of the base I/O PROM's gzip stream (it runs from 0x75e00 to 0xca017 and unpacks to an ELF image), of which 0x77a18 is a further four bytes	spec
 0x77a18	baseio	baseio_image_data	four bytes inside the base I/O PROM's gzip stream (it starts at 0x75e00), data and not code; the control-flow pass took it for a function	spec

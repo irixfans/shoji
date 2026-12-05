@@ -752,6 +752,119 @@ OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
         self.assertIn('prelude="$prelude;expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
 
 
+def nv_checksum(img):
+    """The Origin PROM's table checksum, written out here on its own: 8 bits, seed 0xa5, XOR each byte from 0x0e up to 0x7fd1
+    except 0x4bc and 0x46f, rotating left one bit after every position (skipped ones too)."""
+    c = 0xa5
+    for p in range(0x0e, 0x7fd1):
+        if p not in (0x4bc, 0x46f):
+            c ^= img[p]
+        c = ((c << 1) | (c >> 7)) & 0xff
+    return c
+
+
+class NvramTest(unittest.TestCase):
+    def table(self, os_type=0, rev=4):
+        img = bytearray(0x8000)
+        img[0x0e] = rev
+        img[0x7c00] = os_type
+        img[0x4bc] = nv_checksum(img)
+        return bytes(img)
+
+    def problems(self, img, want="irix"):
+        return bc.nvram_problems(img, want)[0]
+
+    def test_a_valid_table_with_the_byte_at_the_wanted_mode_passes(self):
+        self.assertEqual(self.problems(self.table(0), "irix"), [])
+        self.assertEqual(self.problems(self.table(1), "nt"), [])
+
+    def test_the_report_names_the_byte_and_both_checksums(self):
+        report = "\n".join(bc.nvram_problems(self.table(1), "nt")[1])
+        self.assertIn("os_type byte at 0x7c00 = 1 (nt)", report)
+        self.assertIn(f"stored {nv_checksum(self.table(1)):#04x}, the table's rule gives {nv_checksum(self.table(1)):#04x}", report)
+
+    def test_the_other_mode_fails(self):
+        self.assertEqual(len(self.problems(self.table(1), "irix")), 1)
+        self.assertEqual(len(self.problems(self.table(0), "nt")), 1)
+
+    def test_a_byte_changed_without_the_checksum_fails(self):
+        img = bytearray(self.table(0))
+        img[0x7c00] = 1
+        self.assertTrue(any("checksum" in p for p in self.problems(bytes(img), "nt")))
+
+    def test_a_wrong_revision_or_a_short_image_fails(self):
+        self.assertTrue(any("revision" in p for p in self.problems(self.table(0, rev=3))))
+        self.assertTrue(self.problems(self.table(0)[:0x7000]))
+
+    def test_the_byte_and_checksum_are_the_only_bytes_a_mode_change_moves(self):
+        a, b = self.table(0), self.table(1)
+        self.assertEqual([i for i in range(0x8000) if a[i] != b[i]], [0x4bc, 0x7c00])
+
+    def test_a_seed_is_a_valid_table_at_the_given_mode_and_keeps_the_rest(self):
+        base = bytearray(0x8000)
+        base[0x3883] = 1
+        base[0x100] = 0x55
+        seeded = bc.nvram_seed(bytes(base), "nt")
+        self.assertEqual(self.problems(seeded, "nt"), [])
+        self.assertEqual((seeded[0x3883], seeded[0x100]), (1, 0x55))
+        self.assertEqual(seeded[0x4bc], nv_checksum(seeded))
+
+
+    def test_a_bare_seed_sets_the_byte_only_and_leaves_the_table_for_the_firmware_to_start(self):
+        seeded = bc.nvram_seed(bytes(0x8000), "nt", valid=False)
+        self.assertEqual([i for i in range(0x8000) if seeded[i]], [0x7c00])
+        self.assertTrue(self.problems(seeded, "nt"))
+
+
+class OsTypeCheckTest(unittest.TestCase):
+    LOG = b"""board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+OSMODE: marker file status 00000000
+OSMODE: first boot, OSMODE absent (query c0000001, privilege 00000000)
+OSMODE: first boot, os_type=nt
+OSMODE: set os_type=irix status 00000000
+OSMODE: read back os_type=irix
+OSMODE: set OSMODE=irix status 00000000
+OSMODE: restarting
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+OSMODE: marker file status c0000035
+OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
+OSMODE: second boot, os_type=irix
+"""
+
+    def problems(self, name, log):
+        check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+        keep = [m for m in check["marker"] if not m["re"].startswith(("board ", "Sindows", "OrigiNT"))]
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            p.write_bytes(log)
+            return bc.verify(dict(name="t", marker=keep), p, {})
+
+    def test_the_program_reads_nt_sets_irix_and_reads_irix_after_the_restart(self):
+        for name in ("origin300-os-type", "origin200-os-type"):
+            self.assertEqual(self.problems(name, self.LOG), [], name)
+
+    def test_a_start_that_reads_irix_or_a_second_boot_that_reads_nt_fails(self):
+        for name in ("origin300-os-type", "origin200-os-type"):
+            self.assertTrue(self.problems(name, self.LOG.replace(b"first boot, os_type=nt", b"first boot, os_type=irix")), name)
+            self.assertTrue(self.problems(name, self.LOG.replace(b"second boot, os_type=irix", b"second boot, os_type=nt")), name)
+            self.assertTrue(self.problems(name, self.LOG.replace(b"set os_type=irix status 00000000", b"set os_type=irix status c000000d")), name)
+
+    def test_the_checks_are_wired_to_their_machines_and_end_on_the_second_boot(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("origin300-os-type) check=origin300-logon; return_check=1; os_type_check=1", boot)
+        self.assertIn("origin200-os-type) check=origin200-desktop; os_type_check=1", boot)
+        self.assertIn("DEVARC_UNTIL_LOG='OSMODE: second boot, os_type=irix'", boot)
+        self.assertIn('"$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix', boot)
+
+    def test_the_check_needs_no_installed_disk_on_the_origin_200_only(self):
+        text = (HERE / "boot").read_text()
+        free = re.search(r'^case \$check in ([^)]*)\) ;; \*\) : "\$\{INSTALLED:\?\}"', text, re.M).group(1).split("|")
+        self.assertIn("origin200-os-type", free)
+        self.assertNotIn("origin300-os-type", free)
+
+
 class TezroTwoPicTest(unittest.TestCase):
     def setUp(self):
         self.check = bc.tomllib.loads((HERE / "checks" / "tezro-two-pic-desktop.toml").read_text())
@@ -1282,8 +1395,9 @@ class Origin200DesktopOnSetupDiskTest(unittest.TestCase):
                 self.assertTrue(any("MIPS/FRAMEBUF.DL_" in l and "/o/rad4.dll" in l for l in log))
                 refresh = [l for l in log if "ntsetup/refresh" in l]
                 self.assertEqual(len(refresh), 1)
+                mode = " --mode 1280x1024x32@60" if check.endswith("-prom-desktop") else ""
                 self.assertEqual(refresh[0].split("refresh ", 1)[1],
-                                 "/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll")
+                                 "/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll" + mode)
 
     def test_a_display_mode_the_bigdisk_path_would_set_is_refused(self):
         r, log, _ = self.run_branch("origin200-prom-desktop", DISPLAY_MODE="800 600 16 60")

@@ -35,7 +35,7 @@ the Count/Compare clock calibrated against the Hub real-time counter, R10000 cac
 ways, coherent DMA with a bus-master adapter, PCI configuration data and slot resource assignment
 through Bridge device windows, the calendar clock and the phase 0 sequence with its banner on the
 IOC3 UART, and the boot variables (`HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` read and write the PROM's environment in the
-Timekeeper NVRAM through `arcfw::env`, the code the ARC stage uses, which is what NT Setup relies on to leave a bootable system). Every export not
+Timekeeper NVRAM through `arcfw::env`, the code the ARC stage uses, which is what NT Setup relies on to leave a bootable system; the name `os_type` is one byte at offset `0x7c00` of that window, `irix` or `nt`, written with the table's checksum updated: [os-type](../docs/designs/os-type.md)). Every export not
 built yet stops the machine with bug check `0x4f524947` ("ORIG") and its ordinal as parameter 1: the adapter-less DMA calls.
 `HalReportResourceUsage` marks the AT disk ports claimed: the machine has no ISA bus, and stock `atdisk.sys`, which `setupldr` always loads,
 would otherwise probe the ports through a failed translation and store through a NULL base.

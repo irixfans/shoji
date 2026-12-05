@@ -85,6 +85,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -113,7 +120,9 @@ dependencies = [
  "hal-display",
  "hub",
  "ioc3",
+ "kona",
  "m48t35",
+ "mgras",
  "mips-cpu",
  "mmio",
  "nt-bindings",
@@ -153,6 +162,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kona"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "kona-defs",
+ "mmio",
+]
+
+[[package]]
+name = "kona-defs"
+version = "0.0.0"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -186,6 +210,21 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "mgras"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mgras-defs",
+ "mmio",
+]
+
+[[package]]
+name = "mgras-defs"
+version = "0.0.0"
 
 [[package]]
 name = "minimal-lexical"

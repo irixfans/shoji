@@ -17,6 +17,7 @@
 # under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, the shared cargo targets of /w/target*) is kept
 # in a shared cache that tools/buildcache/buildcache describes: SHOJI_CACHE names it, "off" turns it off.
 # With SHOJI_NATIVE set (the images, CI) the steps run in place.
+# `ip27prom-sgi`, in no group, builds the IP27 CPU PROM at SGI's addresses (build.sh --layout sgi) for reference; the free layout is the main build.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios;
 # IP27PROM_MUTATION=skip or a comma list of offsets scopes its mutation test for a package build
 # (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
@@ -28,6 +29,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 drivers-x86"
 IMAGES="hals drivers spike"
+REFERENCE="ip27prom-sgi"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
 KITS="ddk40x vc40x win32sdk35 ddk40b2 msvcnt nt4"
 # the visws HAL checks: import libraries, and the stock HAL and kernels to check against
@@ -49,7 +51,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#steps[@]} -gt 0 ] || steps=($CHECK $IMAGES)
 for s in "${steps[@]}"; do
-  case " $CHECK $IMAGES $IA64 image kits-image ia64-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
+  case " $CHECK $IMAGES $REFERENCE $IA64 image kits-image ia64-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
 done
 
 needs_kits() { case " $IMAGES " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -68,14 +70,15 @@ in_tooling() {
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
-  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs test_build_sh)
   (cd /src/ip27/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/ntsetup && python3 -m unittest test_refresh)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play)
+  (cd /src/tools/ntsetup && python3 -m unittest test_refresh test_oemtree test_clonename test_probecheck test_checkinstall)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)
@@ -83,6 +86,7 @@ in_tooling() {
   python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   python3 -I /src/tools/toolchain/test_test_host.py
+  python3 -I /src/tools/toolchain/test_build_all.py
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
@@ -149,16 +153,34 @@ free_link_check() {
   done
 }
 
-# the IP27 CPU PROM rebuild: builds, and the overlay's function list must cover every rebuilt section; the unpacker of the packed image builds and rebuilds a copy in Unicorn
+# The little-endian free link of a CPU PROM: the ELF only, since its image waits on the flash reading. Run last in a step,
+# so a broken build cannot hide the big-endian checks. Arguments: port, output directory, the ELF's name in it.
+le_free_link() {
+  sh /src/$1/prom/build.sh --order le --layout free "$2"
+  python3 -I /src/tools/pack/freelink.py elf "$1" "$2/$3"
+}
+
+# the IP27 CPU PROM rebuild, in the free layout (build.sh's default): builds, and the packed image's unpacker builds and rebuilds
+# the free-linked hybrid's copy in Unicorn
 in_ip27prom() {
   export PYTHONDONTWRITEBYTECODE=1
+  elf=/w/out/ip27prom/ip27prom.elf
   sh /src/ip27/prom/build.sh /w/out/ip27prom
   sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
-  (cd /src/tools/pack && IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
-  (cd /src/tools/ip27prom-diff && IP27PROM_ELF=/w/out/ip27prom/ip27prom.elf python3 -m unittest -v test_harness.PayloadTests)
-  [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt /w/out/ip27prom/ip27prom.elf
-  sh /src/ip27/prom/build.sh --layout free /w/out/ip27prom-free
-  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-free/ip27prom-free.elf ""
+  (cd /src/tools/pack && IP27PROM_FREE_ELF=$elf IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
+  (cd /src/tools/ip27prom-diff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt $elf
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" $elf ""
+  le_free_link ip27 /w/out/ip27prom-le ip27prom-le.elf
+}
+
+# the IP27 CPU PROM at SGI's addresses, kept for reference (build.sh --layout sgi): the build, its data map and the scenarios on the
+# hybrid overlay.py writes. Not in the default set: the free layout is the main build.
+in_ip27prom_sgi() {
+  export PYTHONDONTWRITEBYTECODE=1
+  sh /src/ip27/prom/build.sh --layout sgi /w/out/ip27prom-sgi
+  (cd /src/tools/ip27prom-diff && IP27PROM_LAYOUT=sgi IP27PROM_ELF=/w/out/ip27prom-sgi/ip27prom-sgi.elf python3 -m unittest -v test_harness.PayloadTests)
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt /w/out/ip27prom-sgi/ip27prom-sgi.elf
 }
 
 # the IP27 base I/O PROM monitor rebuild: builds, and the differential scenarios run against SGI's monitor image when the user supplies it
@@ -195,6 +217,7 @@ in_ip35prom() {
   fi
   sh /src/ip35/prom/build.sh --layout free /w/out/ip35prom-free
   [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ""
+  le_free_link ip35 /w/out/ip35prom-le-free ip35prom-le-free.elf
 }
 
 # the Indy and Indigo2 PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it

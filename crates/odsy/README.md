@@ -10,15 +10,24 @@ The VPro (Odyssey) chip crate over [`odsy-defs`](../odsy-defs), step 1 of the [V
 - `words`: the quad fill (19 words and the 4-word quick settle) and the PIO pixel cell (state, full settle, destination box, per-row pairs and
   bursts of at most 14 pixels, end, restore), as the public OpenBSD console driver sends them. The cell leaves out that driver's cell-sized quad
   fill; whether the pixel path needs the state it leaves is unknown. Expected streams are kept in `tests/data/` and written from the driver's source, not from the encoder.
-- `gdi`: the display driver head. `fill` is the quad and `push` is cells at most 16 pixels wide; copy, glyphs and the pointer punt. `Chip::bus`
-  does not count.
+- `gdi`: the display driver head. `fill` is the quad and `push` is cells at most 12 pixels wide (QEMU's model draws a 14-pixel burst one pixel
+  short, so the cell is kept to one burst the public driver sends for a 12-pixel font); copy, glyphs and the pointer punt. `Chip::bus` does not count.
+- `display`, `head`: the display node the stage writes for a started board (`SGI-ODSY`: widget, window, lane rule, size) and `TextHead`, the HAL's console head. It draws only solid quads, a glyph being its cell's background and one quad per run of set bits, sent as one burst; no copy, so the console repaints to scroll.
+- `startup`: what a boot PROM's graphics-console install does before a driver runs (reset, command FIFO set-up and self-test, scan-out surfaces
+  and size), from odsy's `bringup-without-prom.md` and `prom-board-handoff.md`. It leaves out SGI's microcode (pass the array as `ucode`) and the
+  display timing tables, so on real hardware it would give a board that scans out nothing; the bench stage uses it as the PROM's stand-in.
+- `setup`: the words the public OpenBSD console driver sends after the firmware's start-up (sequencer, transform tables, raster blocks, the
+  drawable, display-mode words, cursor control, gamma ramp).
+- `mapped`: the register window as an OS driver sees it (volatile accesses, `ld` and `sd` for doublewords), and `gdi::IOCTL_REGS` and `RegsReply`,
+  the miniport's private request.
 
-Not here: overlapping or any hardware copy, DMA, bring-up, modes, context switch and every row the design rates below observed.
+Not here: overlapping or any hardware copy, DMA, the microcode and timing data, modes, the takeback, context switch and every row the design rates below observed.
 
 ## Bench
 
-Code-complete only. VPro becomes bench-ready when `octane2-desktop` runs with a V12 fitted (the graphics notebook's judgement, 2026-11-29): its
-two NT checks run on a VGA fixture with the board kept out. QEMU fits the board with `-M octane2 -device sgi-odyssey,slot=widget-11,product=v12`
+Bench-ready: `octane2-vpro-desktop` runs NT 4.0 to a logged-in desktop on a V12 under `odsy.sys` and `odsy.dll` ([drivers/odsy](../../drivers/odsy/README.md)).
+The graphics notebook's 2026-11-29 judgement was that VPro moves to bench-ready when `octane2-desktop` runs with a V12 fitted, which it does as well;
+the Fuel's check still runs on a VGA fixture. QEMU fits the board with `-M octane2 -device sgi-odyssey,slot=widget-11,product=v12`
 (the pipe is also the default unless `-vga none`; `fuel` has a V12 at `widget-13`, `onyx350` and `tezro` at `widget-12`, and `octane` refuses VPro).
 QEMU's model matches the microcode load by its stores, so it cannot prove the lane probe.
 

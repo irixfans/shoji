@@ -1,4 +1,6 @@
 use crate::gdi::Gdi;
+use crate::head::TextHead;
+use hal_display::{Head, Rgb, BLUE, WHITE};
 use crate::*;
 use cmd_core::{Accounting, Error, Stall, SyncPolicy, Wait};
 use gdi_core::{Chip, Glyph, Mirror, Point, Rect};
@@ -353,4 +355,151 @@ fn push_sends_one_fill_per_run_of_one_colour() {
     // per run: the colour, then the start and end corners (x in the high half)
     let runs: Vec<[u32; 3]> = s.chunks(6).map(|c| [c[2] as u32, c[3] as u32, c[4] as u32]).collect();
     assert_eq!(runs, [[0x11_2233, 0, 1 << 16], [0x44_5566, 2 << 16, 2 << 16], [0x11_2233, 3 << 16, 3 << 16]]);
+}
+
+/// An ICD's span stream (the frame `gl-core` rasterised on the CPU) is drawn with the solid fills and nothing else: a
+/// rectangle is one fill, a pixel run one fill per run of one colour, so the OpenGL frame needs no GL token or microcode.
+#[test]
+fn an_icd_span_stream_is_drawn_by_solid_fills_only() {
+    use gdi_core::glesc::{wire, Format};
+    use gdi_core::glstream::{run, Target};
+    use gdi_core::Platform;
+
+    let mut pix = [0u8; 16 * 8 * 4];
+    // SAFETY: `pix` outlives the mirror and holds 8 rows of 16 32-bit pixels
+    let m = unsafe { Mirror::new(pix.as_ptr(), 64, 16, 8, 4) };
+    let mut p = Platform::new(gdi(), m);
+    let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+    let w = [
+        wire::SPAN_FILL, 1 | 1 << 16, 4 | 2 << 16, 0xff30_2010,
+        wire::SPAN_RUN | 3 << 8, 2 | 5 << 16, 0xff00_00ff, 0xff00_00ff, 0xffff_0000,
+    ];
+    let bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+    assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &Target { fmt: &f, lut: None }, &bytes), Ok(2));
+    let want = fills(&[(1, 1, 4, 2, 0x0030_2010), (2, 5, 2, 1, 0x0000_00ff), (4, 5, 1, 1, 0x00ff_0000)]);
+    assert_eq!(stream(&p.chip.bus_inner()), want);
+    assert_eq!(p.chip.bus().0 as usize, want.len());
+    assert_eq!(&pix[(5 * 16 + 2) * 4..][..12], [0xff, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0xff, 0]);
+}
+
+/// The set-up sequence: the public driver's HQ4 set-up with the kernel's context selection and the display enable added.
+mod start_tests {
+    use super::*;
+    use mmio::rec::Op;
+
+    const PENDING: u64 = BASE + 0x11020;
+
+    /// A board that has every wait satisfied, its registers placed as `lane` reads them.
+    fn board(lane: Lane) -> Bus {
+        let mut b = bus();
+        for (pa, v) in [(FIFO_STATUS, 0), (PENDING, 0x1008_0000), (BASE + 0x8000, 0)] {
+            b.0.regs.insert(lane.addr(pa, 4), lane.wire32(v) as u64);
+        }
+        b
+    }
+
+    fn run(lane: Lane) -> Vec<Op> {
+        let mut b = board(lane);
+        let mut acct = Accounting::new();
+        start_desktop(&mut b, &Fifo::new(BASE, lane), &mut acct).unwrap();
+        b.0.ops.into_iter().filter(|o| !matches!(o, Op::IoRead { .. } | Op::Sync | Op::Nops(_))).collect()
+    }
+
+    #[test]
+    fn thresholds_cursor_context_raster_state_xmap_then_display() {
+        let ops = run(Lane::Through);
+        let w = |pa: u64, bytes: u8, v: u64| Op::IoWrite { pa: BASE + pa, bytes, v };
+        let mut want: Vec<Op> = FIFO_THRESHOLDS.iter().map(|&(o, v)| w(o as u64, 4, v as u64)).collect();
+        want.push(w(0x72038, 4, 0x1d00_0100));
+        want.extend([w(0x11000, 4, 0), w(0x130500, 4, 0x4fc), w(0x11028, 4, 0x80000)]);
+        want.extend((0..CONTEXT_WORDS).map(|i| w(0x120400, 4, match i { 0 => 0xffff_ffff, 1 => 0xc000_0000, _ => 0 })));
+        want.push(w(0x11028, 4, 0x1000_0000));
+        want.extend(RASTER_STATE.iter().map(|&(r, v)| w(0x20400, 8, packet(r, v, false))));
+        want.extend([w(0x71c08, 1, 1), w(0x71c88, 1, 0), w(0x71e00, 4, 0x7a4), w(0x72038, 4, 0x1e00_0400)]);
+        assert_eq!(ops, want);
+    }
+
+    #[test]
+    fn the_context_image_is_all_zero_but_word_0_minus_one_and_the_flags_in_word_1() {
+        let words: Vec<u64> = run(Lane::Through).into_iter().filter_map(|o| match o {
+            Op::IoWrite { pa, v, .. } if pa == BASE + 0x120400 => Some(v),
+            _ => None,
+        }).collect();
+        assert_eq!(words.len(), CONTEXT_WORDS);
+        assert_eq!((words[0], words[1]), (0xffff_ffff, 0xc000_0000));
+        assert!(words[2..].iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn no_raster_packet_executes() {
+        assert!(RASTER_STATE.iter().all(|&(r, v)| packet(r, v, false) & EXECUTE == 0));
+    }
+
+    #[test]
+    fn a_reversed_lane_swaps_every_value_and_an_xor4_lane_the_narrow_addresses() {
+        let ops = run(Lane::Reversed);
+        assert!(ops.contains(&Op::IoWrite { pa: BASE + 0x71e00, bytes: 4, v: 0xa407_0000 }));
+        let ops = run(Lane::Xor4);
+        assert!(ops.contains(&Op::IoWrite { pa: (BASE + 0x71c08) ^ 7, bytes: 1, v: 1 }));
+        assert!(ops.contains(&Op::IoWrite { pa: (BASE + 0x71e00) ^ 4, bytes: 4, v: 0x7a4 }));
+    }
+
+    #[test]
+    fn a_context_that_never_completes_stops_the_start_before_any_drawing() {
+        let mut b = board(Lane::Through);
+        b.0.regs.insert(PENDING, 0);
+        let mut acct = Accounting::new();
+        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct), Err(Error::Timeout));
+        assert_eq!(acct.sent, 0);
+        assert!(!b.0.ops.iter().any(|o| matches!(o, Op::IoWrite { pa, bytes: 8, .. } if *pa == BASE + 0x20400)));
+    }
+
+    #[test]
+    fn a_fifo_that_never_drains_stops_the_start_with_the_board_dead() {
+        let mut b = board(Lane::Through);
+        b.0.regs.insert(FIFO_STATUS, 0xff);
+        let mut acct = Accounting::new();
+        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct), Err(Error::Timeout));
+        assert!(acct.is_dead());
+    }
+}
+
+fn text_head(status: u64) -> TextHead<Bus> {
+    TextHead::new(rec_with(&[(FIFO_STATUS, status)]), BASE, Lane::Through, 1280, 1024)
+}
+
+fn fills(parts: &[(u16, u16, u16, u16, u32)]) -> Vec<u64> {
+    parts.iter().flat_map(|&(x, y, w, h, c)| fill(Block::new(x, y, w, h).unwrap(), c, Op::Copy)).collect()
+}
+
+fn sent(h: &TextHead<Bus>) -> Vec<u64> {
+    h.bus().0.io_writes().iter().map(|w| w.2).collect()
+}
+
+#[test]
+fn the_text_head_clears_to_the_background_then_fills_with_it() {
+    let mut h = text_head(0);
+    h.reset(BLUE, WHITE).unwrap();
+    h.fill(8, 16, 100, 2).unwrap();
+    assert_eq!(sent(&h), fills(&[(0, 0, 1280, 1024, 0x00aa_0000), (8, 16, 100, 2, 0x00aa_0000)]));
+}
+
+#[test]
+fn a_glyph_is_its_background_and_a_fill_for_each_run_of_set_bits() {
+    let mut h = text_head(0);
+    h.reset(Rgb(1, 2, 3), Rgb(0xff, 0x80, 0x40)).unwrap();
+    let before = sent(&h).len();
+    h.glyph(16, 32, 8, &[0b1100_0000, 0b0000_0011, 0]).unwrap();
+    let back = 0x0003_0201;
+    let fore = 0x0040_80ff;
+    assert_eq!(sent(&h)[before..], fills(&[(16, 32, 8, 3, back), (16, 32, 2, 1, fore), (22, 33, 2, 1, fore)])[..]);
+    assert_eq!(h.copy_up(0, 1280, 100, 16), Ok(false));
+}
+
+#[test]
+fn a_board_that_never_drains_is_a_fault_not_a_hang() {
+    let mut h = text_head(FLOW_HIGH as u64);
+    assert_eq!(h.reset(BLUE, WHITE), Err(hal_display::Fault));
+    assert_eq!(h.fill(0, 0, 8, 8), Err(hal_display::Fault));
+    assert_eq!(h.fill(70_000, 0, 8, 8), Err(hal_display::Fault));
 }

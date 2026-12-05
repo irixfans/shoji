@@ -8,15 +8,21 @@ use m48t35::{Lanes, Years};
 /// The IO-8's year cell counts from 1968, as the IRIX 6.5.30 kernel and OpenBSD read it on the IP35 machines (the PROM reads it from 1970).
 const YEARS: Years = Years::Base(1968);
 
+/// Where the little-endian XBridge puts a byte of the Timekeeper window: at its address XOR this.
+pub const BYTE_XOR: u64 = 3;
+
+/// Offset of the Timekeeper's 32 KiB from the chip's memory BAR0.
+pub const NVRAM: u64 = 0x8_0000;
+
 /// Offset of the clock's eight bytes from the chip's memory BAR0.
-pub const CLOCK: u64 = 0x8_0000 + 0x7ff8;
+pub const CLOCK: u64 = NVRAM + 0x7ff8;
 
 pub fn read_time<B: Backend>(b: &mut B, bar0: u64) -> Option<Time> {
-    m48t35::read_time_with(&mut Lanes(b, 3), bar0 + CLOCK, YEARS)
+    m48t35::read_time_with(&mut Lanes(b, BYTE_XOR), bar0 + CLOCK, YEARS)
 }
 
 pub fn write_time<B: Backend>(b: &mut B, bar0: u64, t: &Time) {
-    m48t35::write_time_with(&mut Lanes(b, 3), bar0 + CLOCK, t, YEARS)
+    m48t35::write_time_with(&mut Lanes(b, BYTE_XOR), bar0 + CLOCK, t, YEARS)
 }
 
 #[cfg(test)]

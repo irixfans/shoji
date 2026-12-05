@@ -108,7 +108,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     }
     let found;
     let p = if p.hub_widget == HUB_WIDGET_AUTO as u8 {
-        match xbow::hub_widget(b, p.bridge_widget, p.carrier.map(|c| c.widget)) {
+        match xbow::hub_widget(b, p.bridge_widget, p.xio_boards | p.carrier.and_then(|c| c.widget.checked_sub(8)).map_or(0, |n| 1 << n)) {
             Some(w) => {
                 found = Platform { hub_widget: w, ..*p };
                 // the firmware that left the widget to us has not pointed the direct map at it

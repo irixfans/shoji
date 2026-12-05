@@ -30,7 +30,8 @@ impl Flow for Status {
     }
 }
 
-/// A command is its first word and the operands that word counts: bits 13:10, in both classes. A zero word starts none.
+/// A command is its first word and the operands that word counts: bits 13:10, in both classes, where 15 is 16 (the transform
+/// tables' 16-word loads). A zero word starts none.
 pub struct Frame;
 
 impl Framer for Frame {
@@ -38,7 +39,10 @@ impl Framer for Frame {
         if first == 0 {
             0
         } else {
-            1 + ((first >> 10) & 0xf)
+            match (first >> 10) & 0xf {
+                15 => 17,
+                n => 1 + n,
+            }
         }
     }
 }
@@ -71,6 +75,11 @@ impl Fifo {
             sync,
         };
         Fifo { writer, acct: Accounting::new() }
+    }
+
+    /// The writer a driver starts with: one `sync` per burst and the one-second poll bound.
+    pub fn standard(win: Window) -> Self {
+        Fifo::new(win, SyncPolicy::PerBurst, WAIT)
     }
 
     /// Sends a closed run of whole commands. A run that fails its framing check touches nothing.

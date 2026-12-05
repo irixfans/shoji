@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""Records a boot's screen and serial console as a video (tools/bootcheck/README.md, "Recording a boot").
+
+    videorec capture --qmp SOCK|--ci SOCK --out PREFIX [--serial-log FILE] [--fps N]
+    videorec encode PREFIX [--codec h264|vp9] [--fps N] [--serial-lines N] [--keep-frames] [--dry-run]
+
+`capture` runs beside the emulator: at a steady rate it takes a screendump (QEMU's QMP, or iris's CI socket), keeps the frames
+that differ from the last as PNGs with their times, and times each line the serial log gains. `encode` runs after the emulator
+has stopped: it turns those into PREFIX.mp4 (or .webm) in the video container, with the run time burned into every frame, the
+last serial lines in a strip under the screen, and the whole console as a subtitle track (PREFIX.srt or .vtt).
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zlib
+
+DEFAULT_FPS = 2.0
+SERIAL_LINES = 8
+SERIAL_HOLD = 6.0  # seconds a subtitle cue stays up when no later line replaces it
+LINE_PX = 16  # height of one overlay line; the font is 13 px
+FONT_PX = 13
+FONT_FILE = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+IMAGE = "localhost/shoji-video"
+
+
+class GrabError(Exception):
+    """The emulator gave no frame this time (no display yet, a socket not up, a short file)."""
+
+
+# ---- frames
+
+
+def ppm_header(data):
+    """Width, height and the offset of the pixels of an 8-bit P6 image."""
+    if data[:2] != b"P6":
+        raise GrabError("not a P6 image")
+    toks, i = [], 2
+    while len(toks) < 3:
+        while data[i:i + 1].isspace():
+            i += 1
+        if data[i:i + 1] == b"#":
+            i = data.index(b"\n", i)
+            continue
+        j = i
+        while data[j:j + 1] and not data[j:j + 1].isspace():
+            j += 1
+        if j == i:
+            raise GrabError("short PPM header")
+        toks.append(int(data[i:j]))
+        i = j
+    w, h, maxv = toks
+    if maxv != 255 or len(data) < i + 1 + w * h * 3:
+        raise GrabError(f"PPM {w}x{h} max {maxv} holds {len(data)} bytes")
+    return w, h, i + 1
+
+
+def png_chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def rgb_to_png(w, h, rgb, level=1):
+    """An RGB PNG, deflated lightly: a frame is saved while the guest runs, so speed beats size."""
+    stride = w * 3
+    raw = b"".join(b"\0" + rgb[y * stride:(y + 1) * stride] for y in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(raw, level)) + png_chunk(b"IEND", b""))
+
+
+def to_png(data):
+    """A grabbed image as PNG bytes: PPM is converted, PNG passes through."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return data
+    w, h, off = ppm_header(data)
+    return rgb_to_png(w, h, data[off:off + w * h * 3])
+
+
+def png_size(data):
+    """Width and height from a PNG's IHDR."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise ValueError("not a PNG")
+    return struct.unpack(">II", data[16:24])
+
+
+# ---- the sampling schedule
+
+
+class Schedule:
+    """Ticks at T0 + n/fps. A tick that is late skips the ones it missed instead of catching up in a burst, which would load the guest."""
+
+    def __init__(self, fps):
+        if fps <= 0:
+            raise ValueError("fps must be positive")
+        self.fps = fps
+
+    def due(self, n):
+        return n / self.fps
+
+    def next_tick(self, n, now):
+        """The tick to take after tick n, finished at time `now` since T0, and how many ticks that skipped."""
+        nxt = max(n + 1, math.ceil(now * self.fps - 1e-9))
+        return nxt, nxt - (n + 1)
+
+
+# ---- grabbers: each returns the image bytes (PPM or PNG) or raises GrabError
+
+
+def dump_path(ext, fallback):
+    """Where the emulator writes each screen: RAM. QEMU writes the dump on its main thread with the big lock held, which stalls the
+    guest's CPUs while it waits on disk: 65 ms a screendump to the scratch disk against 4.5 ms to tmpfs (measured on an idle QEMU)."""
+    for d in (os.environ.get("XDG_RUNTIME_DIR"), "/dev/shm"):
+        if d and os.path.isdir(d) and os.access(d, os.W_OK):
+            return os.path.join(d, f"videorec-{os.getpid()}.{ext}")
+    return fallback
+
+
+class QmpGrabber:
+    """QEMU's QMP screendump, over one connection kept open. The dump is a PPM, which costs QEMU a plain copy."""
+
+    def __init__(self, sock, scratch):
+        self.sock, self.scratch, self.conn, self.rd = sock, scratch, None, None
+
+    def connect(self):
+        c = socket.socket(socket.AF_UNIX)
+        c.settimeout(30)
+        try:
+            c.connect(self.sock)
+        except OSError:
+            c.close()
+            raise
+        self.conn, self.rd = c, c.makefile("rb")
+        self.rd.readline()  # the greeting
+        self.call({"execute": "qmp_capabilities"})
+
+    def call(self, req):
+        self.conn.sendall(json.dumps(req).encode() + b"\n")
+        while True:
+            line = self.rd.readline()
+            if not line:
+                raise OSError("QMP closed")
+            msg = json.loads(line)
+            if "return" in msg:
+                return msg["return"]
+            if "error" in msg:
+                raise GrabError(msg["error"].get("desc", "QMP error"))
+
+    def close(self):
+        if self.conn:
+            self.rd.close()
+            self.conn.close()
+        self.conn = self.rd = None
+
+    def __call__(self):
+        try:
+            if self.conn is None:
+                self.connect()
+            self.call({"execute": "screendump", "arguments": {"filename": self.scratch, "format": "ppm"}})
+            with open(self.scratch, "rb") as f:
+                return f.read()
+        except (OSError, ValueError) as e:
+            self.close()
+            raise GrabError(str(e)) from e
+
+
+class CiGrabber:
+    """iris's CI socket, one connection a screenshot; iris writes the PNG itself."""
+
+    def __init__(self, sock, scratch):
+        self.sock, self.scratch = sock, scratch
+
+    def __call__(self):
+        try:
+            c = socket.socket(socket.AF_UNIX)
+            c.settimeout(30)
+            with c:
+                c.connect(self.sock)
+                req = {"cmd": "screenshot", "args": {"path": self.scratch}}
+                c.sendall(json.dumps(req).encode() + b"\n")
+                reply = json.loads(c.makefile().readline())
+            if not reply.get("ok"):
+                raise GrabError(reply.get("error", "screenshot failed"))
+            with open(self.scratch, "rb") as f:
+                return f.read()
+        except (OSError, ValueError) as e:
+            raise GrabError(str(e)) from e
+
+
+# ---- the serial console
+
+
+def clean_line(raw, cols=300):
+    """One console line as text: escapes, control characters and the carriage return gone, long lines cut."""
+    s = raw.decode("utf-8", "replace")
+    s = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", s)
+    s = s.replace("\t", "    ")
+    s = "".join(c for c in s if c >= " " and c != "\x7f" and c != "�")
+    return s if len(s) <= cols else s[:cols - 1] + "…"
+
+
+class SerialTail:
+    """New complete lines of a growing log file. What the file held when the tail started (an earlier run's log) is skipped, and a log that
+    restarts (shrinks) is read from its start. The HAL's console redraws NT Setup's screen with cursor addressing, so a cursor move ends
+    a line, and a line equal to the one before it is dropped."""
+
+    def __init__(self, path):
+        try:
+            self.pos = os.path.getsize(path)
+        except OSError:
+            self.pos = 0
+        self.path, self.partial, self.prev = path, b"", None
+
+    def poll(self):
+        try:
+            with open(self.path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size < self.pos:
+                    self.pos, self.partial = 0, b""
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return []
+        self.pos += len(data)
+        data = re.sub(rb"\x1b\[[0-9;]*[Hf]", b"\n", self.partial + data)
+        parts = re.split(rb"\r\n|\n|\r", data)
+        self.partial = parts.pop()
+        return self.new([p for p in parts if p.strip()])
+
+    def new(self, raw):
+        lines = []
+        for r in raw:
+            line = clean_line(r)
+            if line.strip() and line != self.prev:
+                lines.append(line)
+                self.prev = line
+        return lines
+
+    def flush(self):
+        rest, self.partial = self.partial, b""
+        return self.new([rest])
+
+
+# ---- the capture
+
+
+class Capture:
+    """Samples the screen on a Schedule and writes PREFIX.frames/: the frames that changed, index.tsv, serial.tsv, stats.json."""
+
+    def __init__(self, out, grab, fps, serial=None, clock=time.monotonic, alive=lambda: True):
+        self.dir, self.grab, self.fps, self.clock, self.alive = out, grab, fps, clock, alive
+        self.sched = Schedule(fps)
+        self.tail = SerialTail(serial) if serial else None
+        os.makedirs(out, exist_ok=True)
+        self.index = open(os.path.join(out, "index.tsv"), "w")
+        self.serial = open(os.path.join(out, "serial.tsv"), "w")
+        self.last = None
+        self.stored = self.grabs = self.errors = self.skipped = self.ticks = 0
+        self.lat = []
+        self.cpu0 = sum(os.times()[:2])
+
+    def sample(self, t):
+        """One tick at T seconds since the start: grab, keep the frame when it differs, then read the console."""
+        self.ticks += 1
+        t_req = self.clock()
+        try:
+            data = self.grab()
+            self.lat.append(self.clock() - t_req)
+            key = hashlib.blake2b(data, digest_size=16).digest()
+            png = to_png(data) if key != self.last else None
+        except GrabError:
+            self.errors += 1
+        else:
+            self.grabs += 1
+            if png:
+                self.last = key
+                self.stored += 1
+                name = f"f{self.stored:06d}.png"
+                with open(os.path.join(self.dir, name), "wb") as f:
+                    f.write(png)
+                self.index.write(f"{t:.3f}\t{name}\n")
+                self.index.flush()
+        if self.tail:
+            self.write_lines(t, self.tail.poll())
+
+    def write_lines(self, t, lines):
+        for line in lines:
+            self.serial.write(f"{t:.3f}\t{line}\n")
+        if lines:
+            self.serial.flush()
+
+    def run(self, stop, wait=None):
+        """Samples until `stop` is set or `alive()` is false (the runner was killed); `wait(seconds)` sleeps and returns early when stopped."""
+        wait = wait or stop.wait
+        t0 = self.clock()
+        n = 0
+        while not stop.is_set() and self.alive():
+            lag = t0 + self.sched.due(n) - self.clock()
+            if lag > 0:
+                wait(lag)
+                if stop.is_set() or not self.alive():
+                    break
+            self.sample(self.clock() - t0)
+            n, skipped = self.sched.next_tick(n, self.clock() - t0)
+            self.skipped += skipped
+        self.sample(self.clock() - t0)  # the screen as the run ended
+        end = self.clock() - t0
+        if self.tail:
+            self.write_lines(end, self.tail.poll() + self.tail.flush())
+        end += 1 / self.fps  # the last frame and line stay up for a tick
+        self.index.write(f"end\t{end:.3f}\n")
+        self.finish(end)
+
+    def finish(self, end):
+        self.index.close()
+        self.serial.close()
+        lat = sorted(self.lat)
+        stats = {"fps": self.fps, "seconds": round(end, 3), "ticks": self.ticks, "grabs": self.grabs, "errors": self.errors,
+                 "skipped_ticks": self.skipped, "stored_frames": self.stored,
+                 "grab_ms_mean": round(1000 * sum(lat) / len(lat), 2) if lat else None,
+                 "grab_ms_p99": round(1000 * lat[int(len(lat) * 0.99)], 2) if lat else None,
+                 "grab_ms_max": round(1000 * lat[-1], 2) if lat else None,
+                 "capture_cpu_s": round(sum(os.times()[:2]) - self.cpu0, 2)}
+        with open(os.path.join(self.dir, "stats.json"), "w") as f:
+            json.dump(stats, f, indent=1)
+            f.write("\n")
+        return stats
+
+
+# ---- subtitles
+
+
+def srt_time(t, comma=True):
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d}{',' if comma else '.'}{ms % 1000:03d}"
+
+
+def ass_time(t):
+    cs = int(round(t * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def group_lines(rows):
+    """[(t, line)] as [(t, [lines])], the lines of one tick together."""
+    groups = []
+    for t, line in rows:
+        if groups and groups[-1][0] == t:
+            groups[-1][1].append(line)
+        else:
+            groups.append((t, [line]))
+    return groups
+
+
+def subtitle_cues(groups, end, hold=SERIAL_HOLD):
+    """(start, stop, text) per group: each cue runs to the next group or `hold` seconds, whichever is sooner."""
+    cues = []
+    for i, (t, lines) in enumerate(groups):
+        nxt = groups[i + 1][0] if i + 1 < len(groups) else end
+        stop = min(nxt, t + hold, end)
+        if stop > t:
+            cues.append((t, stop, "\n".join(lines)))
+    return cues
+
+
+def srt_text(cues):
+    return "".join(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{text}\n\n" for i, (a, b, text) in enumerate(cues, 1))
+
+
+def vtt_text(cues):
+    return "WEBVTT\n\n" + "".join(
+        f"{srt_time(a, False)} --> {srt_time(b, False)}\n{text.replace('&', '&amp;').replace('<', '&lt;')}\n\n" for a, b, text in cues)
+
+
+def ass_escape(s):
+    # libass reads \n, \N and \h inside a line as breaks, and NT paths are full of backslashes
+    return s.replace("\\", "∖").replace("{", "(").replace("}", ")")
+
+
+def window_cues(groups, end, lines, cols):
+    """(start, stop, text): at each change the last `lines` console lines, shown until the next change."""
+    cues, window = [], []
+    for i, (t, new) in enumerate(groups):
+        window = (window + [x if len(x) <= cols else x[:cols - 1] + "…" for x in new])[-lines:]
+        stop = groups[i + 1][0] if i + 1 < len(groups) else end
+        if stop > t:
+            cues.append((t, stop, "\\N".join(ass_escape(x) for x in window)))
+    return cues
+
+
+def ass_document(cues, width, height):
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\n"
+            f"PlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
+            "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            f"Style: Serial,DejaVu Sans Mono,{FONT_PX},&H00D8D8D8,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,1,8,8,4,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    return head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Serial,,0,0,0,,{text}\n" for a, b, text in cues)
+
+
+# ---- the encode
+
+
+def even(n):
+    return n + n % 2
+
+
+def canvas_size(sizes):
+    """The screen area of the video: the largest frame seen, both sides even for the encoder."""
+    return even(max(w for w, _ in sizes)), even(max(h for _, h in sizes))
+
+
+def strip_height(lines):
+    """Pixels under the screen for the serial lines and the clock row; 0 when there are none."""
+    return even(LINE_PX * lines + 22) if lines else 0
+
+
+def concat_list(frames, end, black):
+    """An ffconcat list: each stored frame for as long as it stayed on screen, black before the first. `black` is None when t=0 has a frame."""
+    rows = []
+    if frames and frames[0][0] > 0.0005:
+        rows.append((black, frames[0][0]))
+    for i, (t, name) in enumerate(frames):
+        rows.append((name, (frames[i + 1][0] if i + 1 < len(frames) else end) - t))
+    rows = [(n, d) for n, d in rows if d > 0]
+    text = "ffconcat version 1.0\n" + "".join(f"file '{n}'\nduration {d:.6f}\n" for n, d in rows)
+    return text + (f"file '{rows[-1][0]}'\n" if rows else "")  # the last duration only counts when the file repeats (then twice: -t cuts it)
+
+
+def video_filter(width, height, fps, strip):
+    """Constant rate, the screen scaled into the canvas, the run time burned in, the serial strip below."""
+    f = [f"fps={fps:g}", f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
+         f"pad={width}:{height + strip}:(ow-iw)/2:0:black"]
+    y = height + 4 if strip else 6
+    f.append(f"drawtext=fontfile={FONT_FILE}:text='%{{pts\\:hms}}':x=8:y={y}:fontsize=14:fontcolor=white"
+             + ("" if strip else ":box=1:boxcolor=black@0.6:boxborderw=3"))
+    if strip:
+        f.append("subtitles=/v/overlay.ass")
+    return ",".join(f)
+
+
+def ffmpeg_args(codec, fps, width, height, strip, subs, end):
+    """ffmpeg's arguments, paths as the container sees them (the frames directory is /v). `subs` names the subtitle input, or is None."""
+    a = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-i", "/v/list.ffconcat"]
+    if subs:
+        a += ["-i", f"/v/{subs}"]
+    a += ["-map", "0:v"] + (["-map", "1:s"] if subs else [])
+    a += ["-vf", video_filter(width, height, fps, strip) + ",format=yuv420p", "-fps_mode", "cfr", "-r", f"{fps:g}", "-t", f"{end:.3f}"]
+    if codec == "vp9":
+        a += ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", "-g", str(int(fps * 10))]
+        out, sub_codec = "out.webm", "webvtt"
+    elif codec == "h264":
+        a += ["-c:v", "libx264", "-preset", "medium", "-crf", "28", "-g", str(int(fps * 10)), "-movflags", "+faststart"]
+        out, sub_codec = "out.mp4", "mov_text"
+    else:
+        raise ValueError(f"unknown codec {codec}")
+    if subs:
+        a += ["-c:s", sub_codec, "-metadata:s:s:0", "language=eng"]
+    return a + ["-an", f"/v/{out}"], out
+
+
+def container_argv(engine, image, frames_dir, ffmpeg):
+    """The ffmpeg command inside the video image: the frames directory at /v, a few CPUs, no network."""
+    return [engine, "run", "--rm", "--userns=keep-id", "--network=none", "--cpus", "4", "--memory", "4g",
+            "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,mode=1777", "-v", f"{frames_dir}:/v", image] + ffmpeg
+
+
+def ensure_image(engine, image, here):
+    if subprocess.run([engine, "image", "exists", image]).returncode == 0:
+        return
+    print(f"videorec: building {image}", file=sys.stderr)
+    subprocess.run([engine, "build", "-q", "-t", image, "-f", os.path.join(here, "Containerfile.video"), here], check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def load_index(d):
+    frames, end = [], None
+    with open(os.path.join(d, "index.tsv")) as f:
+        for line in f:
+            a, _, b = line.rstrip("\n").partition("\t")
+            if a == "end":
+                end = float(b)
+            elif b:
+                frames.append((float(a), b))
+    return frames, end
+
+
+def load_serial(d):
+    rows = []
+    try:
+        with open(os.path.join(d, "serial.tsv")) as f:
+            for line in f:
+                a, _, b = line.rstrip("\n").partition("\t")
+                rows.append((float(a), b))
+    except OSError:
+        pass
+    return rows
+
+
+def encode(prefix, codec="h264", fps=DEFAULT_FPS, lines=SERIAL_LINES, keep=False, dry=False, engine=None, image=None):
+    """Makes PREFIX.mp4 (or .webm) and PREFIX.srt (or .vtt) from PREFIX.frames; returns the video's path."""
+    d = prefix + ".frames"
+    engine = engine or os.environ.get("CONTAINER_ENGINE", "podman")
+    image = image or os.environ.get("VIDEO_IMAGE", IMAGE)
+    frames, end = load_index(d)
+    rows = load_serial(d)
+    if not frames:
+        raise SystemExit(f"videorec: {d} holds no frame; the emulator never showed a screen")
+    if end is None:  # the capture was killed: end a tick after the last thing it saw
+        end = max([frames[-1][0]] + [t for t, _ in rows]) + 1 / fps
+    sizes = []
+    for _, name in frames:
+        with open(os.path.join(d, name), "rb") as f:
+            sizes.append(png_size(f.read(32)))
+    w, h = canvas_size(sizes)
+    strip = strip_height(lines if rows else 0)
+    cols = max(20, int((w - 16) / (FONT_PX * 0.61)))  # DejaVu Sans Mono advances 0.6 em
+    with open(os.path.join(d, "black.png"), "wb") as f:
+        f.write(rgb_to_png(w, h, bytes(w * h * 3)))
+    with open(os.path.join(d, "list.ffconcat"), "w") as f:
+        f.write(concat_list(frames, end, "black.png"))
+    groups = group_lines(rows)
+    ext = "webm" if codec == "vp9" else "mp4"
+    subs = None
+    if rows:
+        cues = subtitle_cues(groups, end)
+        subs = "serial.vtt" if codec == "vp9" else "serial.srt"
+        with open(os.path.join(d, subs), "w") as f:
+            f.write(vtt_text(cues) if codec == "vp9" else srt_text(cues))
+        if strip:
+            with open(os.path.join(d, "overlay.ass"), "w") as f:
+                f.write(ass_document(window_cues(groups, end, lines, cols), w, h + strip))
+    ff, out = ffmpeg_args(codec, fps, w, h, strip, subs, end)
+    argv = container_argv(engine, image, os.path.abspath(d), ff)
+    if dry:
+        print(" ".join(argv))
+        return None
+    ensure_image(engine, image, os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run(argv)
+    if r.returncode:
+        raise SystemExit(f"videorec: ffmpeg failed ({r.returncode}); the frames stay in {d}")
+    video = f"{prefix}.{ext}"
+    shutil.move(os.path.join(d, out), video)
+    if rows:
+        shutil.copyfile(os.path.join(d, subs), f"{prefix}.{subs.split('.')[1]}")
+    stats = {}
+    try:
+        with open(os.path.join(d, "stats.json")) as f:
+            stats = json.load(f)
+    except (OSError, ValueError):
+        pass
+    stats.update({"video": os.path.basename(video), "codec": codec, "canvas": f"{w}x{h + strip}", "frames_per_second": fps,
+                  "video_bytes": os.path.getsize(video), "serial_lines": len(rows)})
+    with open(f"{prefix}.json", "w") as f:
+        json.dump(stats, f, indent=1)
+        f.write("\n")
+    if not keep:
+        shutil.rmtree(d)
+    return video
+
+
+# ---- the runners' side
+
+
+class Recording:
+    """A capture process started beside an emulator: stop() it while the emulator runs, encode() once it has exited."""
+
+    def __init__(self, prefix, kind, sock, serial, fps, extra):
+        self.prefix, self.extra = prefix, extra
+        cmd = [sys.executable, os.path.abspath(__file__), "capture", f"--{kind}", sock, "--out", prefix, "--fps", f"{fps:g}"]
+        if serial:
+            cmd += ["--serial-log", serial]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+
+    def stop(self):
+        """Ends the capture with a last frame; call it while the emulator still runs."""
+        self.proc.send_signal(signal.SIGTERM)
+        try:
+            self.proc.wait(60)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+    def encode(self):
+        # the video is evidence, not the verdict: a failed encode is reported and leaves the frames, never fails the boot
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "encode", self.prefix] + self.extra)
+        if r.returncode:
+            print(f"videorec: no video for {self.prefix}; rerun `videorec encode {self.prefix}`", file=sys.stderr)
+
+
+def start(kind, sock, serial):
+    """A Recording when DEVARC_VIDEO names a prefix, else None. kind is "qmp" or "ci"; DEVARC_VIDEO_FPS and DEVARC_VIDEO_ARGS tune it."""
+    prefix = os.environ.get("DEVARC_VIDEO")
+    if not prefix:
+        return None
+    os.makedirs(os.path.dirname(prefix), exist_ok=True)
+    fps = float(os.environ.get("DEVARC_VIDEO_FPS") or DEFAULT_FPS)
+    return Recording(prefix, kind, sock, serial, fps, os.environ.get("DEVARC_VIDEO_ARGS", "").split())
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("capture", help="sample the emulator's screen and console until SIGTERM")
+    g = c.add_mutually_exclusive_group(required=True)
+    g.add_argument("--qmp", help="QEMU's QMP socket")
+    g.add_argument("--ci", help="iris's CI socket")
+    c.add_argument("--out", required=True, help="PREFIX of the files; the frames go in PREFIX.frames/")
+    c.add_argument("--serial-log", help="the serial console's log file, timed line by line")
+    c.add_argument("--fps", type=float, default=DEFAULT_FPS)
+    e = sub.add_parser("encode", help="make the video from a capture")
+    e.add_argument("prefix")
+    e.add_argument("--codec", choices=("h264", "vp9"), default="h264")
+    e.add_argument("--fps", type=float, default=None, help="the video's frame rate (default: the capture's)")
+    e.add_argument("--serial-lines", type=int, default=SERIAL_LINES, help="lines of the console burned in under the screen; 0 for none")
+    e.add_argument("--keep-frames", action="store_true")
+    e.add_argument("--dry-run", action="store_true", help="print the container command and stop")
+    a = ap.parse_args(argv)
+    if a.cmd == "capture":
+        d = a.out + ".frames"
+        os.makedirs(d, exist_ok=True)
+        ext = "ppm" if a.qmp else "png"
+        scratch = dump_path(ext, os.path.join(d, "grab.tmp." + ext))
+        grab = QmpGrabber(a.qmp, scratch) if a.qmp else CiGrabber(a.ci, scratch)
+        stop = threading.Event()
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        signal.signal(signal.SIGINT, lambda *_: stop.set())
+        parent = os.getppid()
+        try:
+            Capture(d, grab, a.fps, a.serial_log, alive=lambda: os.getppid() == parent).run(stop)
+        finally:
+            if os.path.exists(scratch):
+                os.unlink(scratch)
+        return 0
+    fps = a.fps
+    if fps is None:
+        try:
+            with open(os.path.join(a.prefix + ".frames", "stats.json")) as f:
+                fps = float(json.load(f)["fps"])
+        except (OSError, ValueError, KeyError):
+            fps = DEFAULT_FPS
+    video = encode(a.prefix, a.codec, fps, a.serial_lines, a.keep_frames, a.dry_run)
+    if video:
+        print(f"videorec: {video} ({os.path.getsize(video)} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

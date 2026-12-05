@@ -851,13 +851,21 @@ unsafe fn boot_vars() -> Option<&'static mut [u8]> {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
-    let Some(page) = boot_vars() else { return bootvars::ENOENT };
     let out = core::slice::from_raw_parts_mut(buffer, length as usize);
+    if bootvars::in_nvram(cstr(name)) {
+        let Some(bar0) = state_opt().and_then(|s| s.clock_bar) else { return bootvars::ENOENT };
+        return at_high(|| bootvars::get_nvram(&mut Mmio, bar0, out));
+    }
+    let Some(page) = boot_vars() else { return bootvars::ENOENT };
     at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), cstr(name), out))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
+    if bootvars::in_nvram(cstr(name)) {
+        let Some(bar0) = state_opt().and_then(|s| s.clock_bar) else { return bootvars::EIO };
+        return at_high(|| bootvars::set_nvram(&mut Mmio, bar0, cstr(value)));
+    }
     let Some(page) = boot_vars() else { return bootvars::EIO };
     at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)))
 }

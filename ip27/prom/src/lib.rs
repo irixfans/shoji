@@ -28,7 +28,10 @@ pub mod leaf;
 pub mod libc;
 pub mod memory;
 pub mod monitor;
+pub mod names;
 pub mod nic;
+#[cfg(feature = "os-type")]
+pub mod ostype;
 pub mod partition;
 pub mod reset;
 pub mod router;

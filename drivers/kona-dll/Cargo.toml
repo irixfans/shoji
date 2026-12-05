@@ -1,0 +1,20 @@
+[package]
+name = "kona-dll"
+version = "0.0.0"
+edition = "2021"
+description = "kona.dll, the display driver for the InfiniteReality (KONA) pipe on an Onyx2: gdi-core's platform over the head of the kona crate, under stock win32k.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+# every call is written from the mirror: the screen the accelerated build's hash must equal
+punt = []
+
+[dependencies]
+cmd-core = { path = "../../crates/cmd-core" }
+gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+kona = { path = "../../crates/kona", features = ["kx"] }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["winddi"] }
+nt-mem = { path = "../../crates/nt-mem" }

@@ -15,9 +15,9 @@ def nk(name, subkeys=0, list_off=0xFFFFFFFF, nvals=0, vals_off=0xFFFFFFFF):
     return cell(b + struct.pack("<HH", len(name), 0) + name)
 
 
-def hive():
+def hive(size=4, kind=4):
     """A root with one key, Svc, holding Start = 2: root, its lf list, Svc, its value list, the vk."""
-    vk = cell(struct.pack("<2sHIII", b"vk", 5, 0x80000004, 2, 4) + struct.pack("<HH", 1, 0) + b"Start")
+    vk = cell(struct.pack("<2sHIII", b"vk", 5, 0x80000000 | size, 2, kind) + struct.pack("<HH", 1, 0) + b"Start")
     offs, pos = [], 0x20
     cells = [nk(b"ROOT"), cell(b"lf\1\0\0\0\0\0\0\0\0\0"), nk(b"Svc"), cell(b"\0\0\0\0"), vk]
     for c in cells:
@@ -49,6 +49,22 @@ class SetDword(unittest.TestCase):
             hivepatch.set_dword(hive(), "Nope", "Start", 4)
         with self.assertRaises(KeyError):
             hivepatch.set_dword(hive(), "Svc", "Type", 4)
+
+
+class SetBinary(unittest.TestCase):
+    def test_changes_only_the_value_bytes(self):
+        d, before = hive(2, 3), bytes(hive(2, 3))
+        hivepatch.set_binary(d, "\\Svc", "start", b"\0\0")
+        diff = [i for i in range(len(d)) if d[i] != before[i]]
+        self.assertEqual(len(diff), 1)
+        self.assertEqual(d[diff[0]], 0)
+
+    def test_other_shapes_raise(self):
+        for size, kind in ((2, 4), (4, 3)):
+            with self.assertRaises(ValueError):
+                hivepatch.set_binary(hive(size, kind), "Svc", "Start", b"\0\0")
+        with self.assertRaises(ValueError):
+            hivepatch.set_binary(hive(2, 3), "Svc", "Start", b"\0\0\0")
 
 
 class LhToLf(unittest.TestCase):

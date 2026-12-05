@@ -38,6 +38,8 @@ pub mod memory;
 pub mod router;
 pub mod monitor;
 pub mod nic;
+#[cfg(feature = "os-type")]
+pub mod ostype;
 pub mod partition;
 pub mod reset;
 pub mod time;

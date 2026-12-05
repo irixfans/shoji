@@ -12,6 +12,8 @@ trace = []
 
 [dependencies]
 hal-common = { path = "../../crates/hal-common" }
+hal-display = { path = "../../crates/hal-display" }
+odsy = { path = "../../crates/odsy" }
 mmio = { path = "../../crates/mmio", features = ["uncached-xkphys"] }
 mips-cpu = { path = "../../crates/mips-cpu" }
 heart = { path = "../../crates/heart" }

@@ -2,15 +2,22 @@
 //! the command FIFO writer, the words of a quad fill and of a PIO pixel cell, and the display driver head that sends them.
 //! Only what a public driver (OpenBSD's text console) has run on a real board is here; the rest of the design waits for a bench.
 #![no_std]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 #[cfg(test)]
 extern crate std;
 
+pub mod display;
 pub mod fifo;
 pub mod gdi;
+pub mod head;
+pub mod mapped;
 pub mod probe;
+pub mod setup;
+pub mod startup;
 pub mod words;
 
+pub use cmd_core::Stall;
 pub use gdi::Gdi;
 
 use mmio::{Io, Lane};
@@ -29,6 +36,11 @@ impl Window {
 
     pub fn wr<B: Io>(&self, b: &mut B, off: u32, v: u32) {
         self.lane.write32(b, self.base + off as u64, v)
+    }
+
+    /// A doubleword store: `hi` is the word the board takes first.
+    pub fn wr64<B: Io>(&self, b: &mut B, off: u32, hi: u32, lo: u32) {
+        self.lane.write64(b, self.base + off as u64, (hi as u64) << 32 | lo as u64)
     }
 }
 

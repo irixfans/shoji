@@ -3,7 +3,7 @@
 
     ip27pack.py HYBRID.bin UNPACK.elf PINNED.txt OUT.bin [--map OUT.map]
 
-HYBRID.bin is the image `overlay.py` writes (SGI's PROM with our functions laid over it); UNPACK.elf is
+HYBRID.bin is the image `freelink.py image` writes (SGI's PROM with our functions laid over it; `overlay.py` for the SGI-address layout); UNPACK.elf is
 `ip27/prom/unpack`'s build. The PROM's own routine at flash 0x5668 copies the first COPY_LEN bytes of flash
 to RAM; OUT.bin replaces it with a jump to the unpacker, which rebuilds the same COPY_LEN bytes in RAM from three
 raw pieces (the code that runs before the copy, the base I/O PROM's gzip stream, the flash tail) and two LZMA
@@ -64,8 +64,9 @@ def free_spans(lo, hi, blocked, least=64):
 def pack(image, elf, pinned=()):
     """(packed image, bytes left idle, ranges rewritten). `pinned` is the flash the PROM runs or reads as data: it stays."""
     image = bytes(image)
-    if len(image) < COPY_LEN:
+    if len(image) < COPY_LEN - 63:
         raise SystemExit("ip27pack: image shorter than the copy")
+    image += bytes([FILL]) * (COPY_LEN - len(image))   # a free-linked hybrid ends with the payload; the copy reads erased flash past it
     g0, g1 = gzip_range(image)
     if not RAW_HEAD < g0 < g1 < RAW_TAIL or g1 - g0 < 15980:
         raise SystemExit("ip27pack: the gzip stream is not where the layout expects it")

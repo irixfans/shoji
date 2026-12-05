@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""usage: ostype-prom --image HYBRID.bin --out DIR [--port ip27] [--byte N] [--seconds S] [--seed NVRAM] [--prime-image STOCK.bin]
+
+Boots a PROM image on QEMU's origin200 with the os_type byte (NVRAM offset 0x7c00) preset, and reports what the ship build's early
+check did: the console lines, the node flash's mode word before and after, and how many times the CPU started. The NVRAM is
+a table the base I/O PROM wrote (a first run of --prime-image, the stock payload, when no --seed is given) with the byte and the
+table's checksum changed, so no PROM reinitialises it. QEMU comes from $QEMU (tools/bootcheck/README.md, "Running a proof").
+Every run is started and stopped by pid; nothing is killed by name.
+"""
+import argparse
+import os
+import pathlib
+import re
+import socket
+import subprocess
+import sys
+import time
+
+NVRAM_BYTES = 0x8000
+NVRAM_OS_TYPE = 0x7C00
+NVRAM_REV, NVRAM_SUM, NVRAM_RESTART, NVRAM_END = 0x0E, 0x4BC, 0x46F, 0x7FD1
+FLASH_PHYS = 0x1FC00000
+MODE_WORD = 0x64
+FLASH_BYTES = 1 << 20
+CPU_START = "progress: initializing the CPU"
+MENU = "System Maintenance Menu"
+SWITCH_LINE = "Switching to Windows NT mode and restarting"
+
+
+def nvram_checksum(nv):
+    """The table's rotating XOR over 0x0e to 0x7fd0 less the checksum and restart bytes (as Ip27Nvram::checksum)."""
+    c = 0xA5
+    for p in range(NVRAM_REV, NVRAM_END):
+        if p not in (NVRAM_SUM, NVRAM_RESTART):
+            c ^= nv[p]
+        c = ((c << 1) | (c >> 7)) & 0xFF
+    return c
+
+
+def nvram_valid(nv):
+    return len(nv) == NVRAM_BYTES and nv[NVRAM_REV] == 4 and nvram_checksum(nv) == nv[NVRAM_SUM]
+
+
+def with_os_type(nv, value):
+    """The table with the os_type byte set and the checksum redone."""
+    out = bytearray(nv)
+    out[NVRAM_OS_TYPE] = value
+    out[NVRAM_SUM] = nvram_checksum(out)
+    return bytes(out)
+
+
+def mode_word(header):
+    """The flash mode word from the first 0x100 bytes the guest reads. A little-endian CPU sees each doubleword reversed,
+    which the signature `ip27conf` at 0x68 shows."""
+    if header[0x68:0x70] == b"fnoc72pi":
+        return int.from_bytes(header[0x60:0x64], "little")
+    return int.from_bytes(header[MODE_WORD:MODE_WORD + 4], "big")
+
+
+def config0(registers):
+    m = re.search(r"Config0 0x([0-9a-f]+)", registers)
+    return int(m.group(1), 16) if m else None
+
+
+def parse_xp(text, base):
+    """The bytes of a monitor `xp /Nxb ADDR` dump, as a dict of offset from `base`."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"([0-9a-f]+):((?: 0x[0-9a-f]{2})+)", line)
+        if m:
+            at = int(m.group(1), 16) - base
+            for i, v in enumerate(m.group(2).split()):
+                out[at + i] = int(v, 16)
+    return out
+
+
+def count(text, needle):
+    return text.count(needle)
+
+
+def hmp(sock_path, command):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sock_path)
+    f = s.makefile("rw")
+    f.readline()
+    for msg in ('{"execute":"qmp_capabilities"}', '{"execute":"human-monitor-command","arguments":{"command-line":%s}}' % __import__("json").dumps(command)):
+        f.write(msg + "\n")
+        f.flush()
+        while True:
+            r = __import__("json").loads(f.readline())
+            if "return" in r or "error" in r:
+                break
+    s.close()
+    return r.get("return", "")
+
+
+class Run:
+    """One QEMU run of an origin200: serial to a file, the machine's own log to another, a QMP socket for the flash read-back."""
+
+    def __init__(self, qemu, image, nvram, out, name):
+        self.out = out
+        self.serial = out / f"{name}.serial.txt"
+        self.log = out / f"{name}.qemu.txt"
+        self.qmp = str(out / f"{name}.qmp")
+        for p in (self.serial, self.log, pathlib.Path(self.qmp)):
+            p.unlink(missing_ok=True)
+        clock = out / "nvram-clock.raw"
+        clock.write_bytes(bytes(16))
+        argv = [qemu, "-M", "origin200,nvram0=nv,nvram0-clock=nvclk", "-cpu", "R10000", "-m", "128M", "-smp", "1", "-bios", str(image),
+                "-blockdev", f"driver=file,filename={nvram},node-name=nv", "-blockdev", f"driver=file,filename={clock},node-name=nvclk",
+                "-nographic", "-display", "none", "-serial", f"file:{self.serial}", "-monitor", "none", "-qmp", f"unix:{self.qmp},server=on,wait=off"]
+        self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=open(self.log, "wb"))
+
+    def text(self):
+        return self.serial.read_text(errors="replace") if self.serial.exists() else ""
+
+    def wait_for(self, needle, seconds):
+        end = time.time() + seconds
+        while time.time() < end and self.proc.poll() is None:
+            if needle in self.text():
+                return True
+            time.sleep(1)
+        return needle in self.text()
+
+    def flash_header(self):
+        """The node flash's first 0x100 bytes as the guest's physical address space shows them."""
+        text = hmp(self.qmp, "xp /256xb 0x%x" % FLASH_PHYS)
+        (self.out / "flash-header.txt").write_text(text)
+        got = parse_xp(text, FLASH_PHYS)
+        return bytes(got.get(i, 0) for i in range(256))
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+    def starts(self):
+        return count(self.log.read_text(errors="replace"), CPU_START)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--image", required=True, type=pathlib.Path)
+    ap.add_argument("--out", required=True, type=pathlib.Path)
+    ap.add_argument("--byte", type=int, default=1)
+    ap.add_argument("--seconds", type=int, default=120)
+    ap.add_argument("--seed", type=pathlib.Path, help="a valid NVRAM table; default is made by a run of --prime-image")
+    ap.add_argument("--prime-image", type=pathlib.Path, default=pathlib.Path(os.environ.get("IP27PROM_PAYLOAD", "")))
+    ap.add_argument("--stop-text", default=None, help="stop the run when the console shows this (default: the menu, or the switch line)")
+    a = ap.parse_args(argv)
+    qemu = os.environ.get("QEMU")
+    if not qemu:
+        sys.exit("ostype-prom: QEMU is not set (source the test bench's ip27.env)")
+    a.out.mkdir(parents=True, exist_ok=True)
+    seed = a.seed
+    if seed is None:
+        seed = a.out / "nvram-seed.raw"
+        nv = a.out / "nvram-prime.raw"
+        nv.write_bytes(bytes(NVRAM_BYTES))
+        prime = Run(qemu, a.prime_image, nv, a.out, "prime")
+        ok = prime.wait_for(MENU, 240)
+        time.sleep(3)
+        prime.stop()
+        if not (ok and nvram_valid(nv.read_bytes())):
+            sys.exit("ostype-prom: the priming run left no valid NVRAM table (see prime.serial.txt)")
+        seed.write_bytes(nv.read_bytes())
+    table = seed.read_bytes()
+    if not nvram_valid(table):
+        sys.exit("ostype-prom: %s is not a valid revision 4 table" % seed)
+    nv = a.out / "nvram.raw"
+    nv.write_bytes(with_os_type(table, a.byte))
+    run = Run(qemu, a.image, nv, a.out, "run")
+    try:
+        time.sleep(2)
+        before = mode_word(run.flash_header())
+        config_before = config0(hmp(run.qmp, "info registers"))
+        stop = a.stop_text or MENU
+        # a switch ends in a reset; wait for the second start (or the menu) rather than a fixed time
+        end = time.time() + a.seconds
+        while time.time() < end and run.proc.poll() is None:
+            t = run.text()
+            if stop in t or (SWITCH_LINE in t and run.starts() >= 2):
+                break
+            time.sleep(1)
+        time.sleep(3)
+        after = mode_word(run.flash_header())
+        registers = hmp(run.qmp, "info registers")
+        (a.out / "registers.txt").write_text(registers)
+        config_after = config0(registers)
+        said = run.text()
+        print("ostype-prom: nvram 0x%x = %d" % (NVRAM_OS_TYPE, nv.read_bytes()[NVRAM_OS_TYPE]))
+        print("ostype-prom: console shows the switch line: %s" % ("yes" if SWITCH_LINE in said else "no"))
+        print("ostype-prom: console reached the menu: %s" % ("yes" if MENU in said else "no"))
+        print("ostype-prom: flash mode word %08x -> %08x (bit 15 %s)" % (before, after, "clear" if not after & 0x8000 else "set"))
+        if config_before is not None and config_after is not None:
+            print("ostype-prom: CPU Config0 %08x -> %08x (bit 15 %s: %s)" % (config_before, config_after, "set" if config_after & 0x8000 else "clear",
+                  "big-endian" if config_after & 0x8000 else "little-endian"))
+        print("ostype-prom: CPU starts seen: %d" % run.starts())
+    finally:
+        run.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

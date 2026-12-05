@@ -66,7 +66,10 @@ elif [ "$board" = ip22 ]; then
 else
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* --only-section=.ramtext "$out/devarc-$board.elf" "$out/flash-$board.bin"
   # QEMU's IP27 node flash reads a little-endian CPU each doubleword unchanged (see flash-lane.py)
-  [ "$board" != ip27 ] || python3 "$here/flash-lane.py" "$out/flash-$board.bin"
+  if [ "$board" = ip27 ]; then
+    python3 "$here/flash-lane.py" "$out/flash-$board.bin"
+    python3 -I "$here/check-ramtext.py" "$out/devarc-$board.elf" "$out/flash-$board.bin"
+  fi
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
   ls -l "$out/flash-$board.bin"
 fi

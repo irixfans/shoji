@@ -12,6 +12,7 @@ pub mod status;
 pub mod coff;
 pub mod env;
 pub mod memdesc;
+pub mod ostype;
 pub mod promsvc;
 pub mod ramdisk;
 pub mod restart;

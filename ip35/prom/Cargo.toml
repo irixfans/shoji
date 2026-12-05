@@ -21,6 +21,8 @@ test = false
 flash-bytes = []
 flash-words = []
 flash-pairs = []
+# The ship build: the os_type early check (docs/designs/os-type.md). Off, the image is the stock build.
+os-type = []
 
 [profile.release]
 panic = "abort"

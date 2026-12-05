@@ -5,6 +5,7 @@
     freelink.py layout PORT ELF OUT                where each of the ELF's code sections goes (build.rs reads it)
     freelink.py image  PORT PAYLOAD ELF OUT MAP    the image: SGI's data, our code, every code pointer rewritten
     freelink.py check  PORT PAYLOAD IMAGE MAP ELF  fails unless the image and its map hold together
+    freelink.py elf    PORT ELF                    fails unless the ELF's placement holds alone (a little-endian link has no image yet)
 
 PORT is ip27 or ip35 (the files of `<port>/prom` are read from this checkout; `--root DIR` names another). PAYLOAD is
 the user's unpacked CPU PROM. ELF is a build with `PROM_LAYOUT=free` (build.rs): each `.text[.k1|.ovf].fn_<offset>`
@@ -15,7 +16,7 @@ says which bytes are data and which words are code pointers. The image is `datam
 through the placement, our sections written over the cleared code, and the vector table's `j` words rewritten. A table
 of pointers into the middle of functions that our code never reads (`dead`) is left as SGI's bytes. The address map
 beside the image is the file `tools/compare` reads (SPEC.md, "Free link"): one line per placed section,
-`fn_<SGI offset> <our offset> <length> [label=<offset in the section> ...]`.
+`fn_<SGI offset> <our offset> <length> [span=<SGI's bytes> | piece] [label=<offset in the section> ...]`.
 
 fixed.txt lists the functions that cannot move: the vector area and the reset code (the hardware and a second processor
 enter there), every function linked at the reset-vector alias (`.text.k1`), every function the source calls through
@@ -35,6 +36,7 @@ import hashlib
 import re
 import struct
 import sys
+from collections import namedtuple
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +49,7 @@ KSEG1 = 0xFFFF_FFFF_BFC0_0000
 ALIGN = 4
 STUB = 8        # the differential harness writes a `jr ra; nop` over every function's first 8 bytes
 TEXT = re.compile(r"\.text\.(k1\.|ovf\.)?fn_([0-9a-f]+)(?:\.(\w+))?")
+HELPERS = ".text.helpers"   # build.rs gathers the compiler-made functions (`_R...` names) here; the layout places it
 RODATA = re.compile(r"\.rodata\.at_([0-9a-f]+)")
 LABEL = re.compile(r"rb_fn_([0-9a-f]+)_at_([0-9a-f]+)")
 K1_USE = re.compile(r"\bk1_fn_([0-9a-f]+)")
@@ -61,6 +64,9 @@ PORTS = {
     "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None),
     "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF),
 }
+
+
+Entry = namedtuple("Entry", "sgi ours length labels span piece")
 
 
 class Sec:
@@ -155,6 +161,7 @@ class World:
         adj = self.root / "adjacent.txt"
         self.adjacent = read_ranges(adj.read_text()) if adj.exists() else []
         self.code_spans = [(o, o + n) for o, n, k in self.spans if k == "code"]
+        self.gzip_spans = [(o, o + n) for o, n, k in self.spans if k == "gzip"]
         self.dead = self.dead_offsets()
 
     def dead_offsets(self):
@@ -246,15 +253,20 @@ def stays(world, s):
     return False
 
 
-def layout(world, secs):
+def layout(world, secs, order=">"):
     """{section name: flash offset} for every code section: pinned ones at SGI's offset, the rest best-fit, largest
-    first, into the code spans' gaps. Raises SystemExit when a pinned section does not fit or the rest do not."""
+    first, into the code spans' gaps (little-endian code also into the monitor's gzip stream, which that image lacks).
+    Raises SystemExit when a pinned section does not fit or the rest do not."""
+    spans = world.code_spans + (world.gzip_spans if order == "<" else [])
+    if bad := [n for n in unplaceable(secs) if n != HELPERS]:
+        raise SystemExit("freelink: the ELF has sections the link cannot place: " + " ".join(bad[:6]))
     pins, movable, offs = world.fixed, [], {}
     for s in text_sections(secs):
         if s.piece is None and stays(world, s):
             offs[s.name] = s.fn
         else:
             movable.append(s)
+    movable += [s for s in secs if s.name == HELPERS]
     missing = sorted(set(pins) - {s.fn for s in text_sections(secs) if s.piece is None})
     if missing:
         raise SystemExit("freelink: fixed.txt names functions with no section: " + " ".join("fn_%05x" % m for m in missing[:8]))
@@ -264,9 +276,9 @@ def layout(world, secs):
     for (a, b), (c, d) in zip(occupied, occupied[1:]):
         if b > c:
             raise SystemExit("freelink: pinned sections at %#x and %#x overlap" % (a, c))
-    free = gaps(world.code_spans, occupied)
+    free = gaps(spans, occupied)
     for a, b in occupied:
-        if not any(lo <= a and b <= hi for lo, hi in world.code_spans):
+        if not any(lo <= a and b <= hi for lo, hi in spans):
             raise SystemExit("freelink: the pinned section at %#x runs outside the code spans" % a)
     free = sorted(free)
     for s in sorted(movable, key=lambda s: (-len(s.data), s.name)):
@@ -288,32 +300,23 @@ def layout(world, secs):
     return offs
 
 
-def sgi_starts(secs):
-    """{section name: SGI offset its first byte stands for}: a function's section starts at the function, and each
-    overflow piece continues where the pieces before it end."""
-    out, nxt = {}, {}
-    for s in sorted(text_sections(secs), key=lambda s: (s.fn, s.piece is not None, s.off)):
-        out[s.name] = nxt.get(s.fn, s.fn)
-        nxt[s.fn] = out[s.name] + len(s.data)
-    return out
-
-
-def map_text(secs, syms):
-    """The address map: one line per placed code section."""
-    starts = sgi_starts(secs)
-    lines = ["# free link address map: fn_<SGI offset> <our offset> <length> [label=<offset in the section> ...]"]
+def map_text(secs, syms, sizes):
+    """The address map: one line per placed code section. A function's section carries the bytes SGI's function had
+    (`span`, from `sizes`), and an overflow piece repeats its function's offset with `piece`."""
+    lines = ["# free link address map: fn_<SGI offset> <our offset> <length> [span=<SGI's bytes> | piece] [label=<offset in the section> ...]"]
     labels = {}
     for name, addr in syms.items():
         if LABEL.fullmatch(name):
             labels[name] = addr
     for s in sorted(text_sections(secs), key=lambda s: s.off):
         inside = sorted((a - s.addr, n) for n, a in labels.items() if 0 <= a - s.addr < len(s.data) and int(LABEL.fullmatch(n).group(1), 16) == s.fn)
-        lines.append("fn_%05x 0x%x 0x%x%s" % (starts[s.name], s.off, len(s.data), "".join(" %s=0x%x" % (n, o) for o, n in inside)))
+        mark = " piece" if s.piece is not None else " span=0x%x" % sizes[s.fn] if s.fn in sizes else ""
+        lines.append("fn_%05x 0x%x 0x%x%s%s" % (s.fn, s.off, len(s.data), mark, "".join(" %s=0x%x" % (n, o) for o, n in inside)))
     return "\n".join(lines) + "\n"
 
 
 def read_map(text):
-    """[(SGI offset, our offset, length, {label: offset in the section})] of an address map, refusing a bad line."""
+    """[Entry] of an address map, refusing a bad line."""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         f = line.split("#")[0].split()
@@ -322,26 +325,32 @@ def read_map(text):
         try:
             if len(f) < 3 or not f[0].startswith("fn_"):
                 raise ValueError
-            labels = {k: int(v, 16) for k, v in (x.split("=", 1) for x in f[3:])}
-            out.append((int(f[0][3:], 16), int(f[1], 16), int(f[2], 16), labels))
+            keys = [x for x in f[3:] if x != "piece"]
+            span = [int(x[5:], 16) for x in keys if x.startswith("span=")]
+            labels = {k: int(v, 16) for k, v in (x.split("=", 1) for x in keys if not x.startswith("span="))}
+            out.append(Entry(int(f[0][3:], 16), int(f[1], 16), int(f[2], 16), labels, span[0] if span else None, "piece" in f[3:]))
         except ValueError:
-            raise SystemExit("freelink: map line %d is not `fn_<SGI offset> OURS LENGTH [label=OFFSET ...]`: %r" % (n, line))
+            raise SystemExit("freelink: map line %d is not `fn_<SGI offset> OURS LENGTH [span=BYTES | piece] [label=OFFSET ...]`: %r" % (n, line))
     return out
 
 
 def resolver(entries):
-    """resolve(function, addend) for datamap.build: a function's section start plus the addend, or the offset of the label
-    our code exports for an address inside it. A function the map lacks (data) stays where SGI had it."""
-    start = {sgi: (ours, labels) for sgi, ours, _, labels in entries}
+    """resolve(function, addend) for datamap.build: a function's section start plus the addend, or the address of the label
+    our code exports for an address inside it (in the function's section or in one of its overflow pieces). A function the
+    map lacks (data) stays where SGI had it."""
+    start = {e.sgi: e.ours for e in entries if not e.piece}
+    where = {}
+    for e in entries:
+        for name, off in e.labels.items():
+            where[name] = e.ours + off
 
     def resolve(function, addend):
         fn = int(function.split("_")[1], 16)
         if fn not in start:
             return fn + addend
-        ours, labels = start[fn]
-        if addend and datamap.label_name(function, addend) in labels:
-            return ours + labels[datamap.label_name(function, addend)]
-        return ours + addend
+        if addend and datamap.label_name(function, addend) in where:
+            return where[datamap.label_name(function, addend)]
+        return start[fn] + addend
     return resolve
 
 
@@ -352,7 +361,7 @@ def build_image(world, payload, elf):
         raise SystemExit("freelink: a little-endian image needs the flash reading, which is not settled; link the ELF only")
     if bad := unplaceable(secs):
         raise SystemExit("freelink: the ELF has sections the link cannot place: " + " ".join(bad[:6]))
-    mt = map_text(secs, syms)
+    mt = map_text(secs, syms, world.sizes)
     relocs = [r for r in world.relocs if r[0] not in world.dead]
     image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), jumps=world.jumps)
     cleared, written = list(world.code_spans), []
@@ -380,16 +389,18 @@ def check(world, payload, image, mt, elf, src=None):
         errs.append("the image is %d bytes, the payload %d" % (len(image), len(payload)))
         return errs
     by_sgi = {}
-    for sgi, ours, ln, labels in entries:
-        if (ours, ln) in [(x[1], x[2]) for x in by_sgi.get(sgi, [])]:
-            errs.append("the map lists fn_%05x twice" % sgi)
-        by_sgi.setdefault(sgi, []).append((sgi, ours, ln, labels))
+    for e in entries:
+        if (e.ours, e.length) in [(x.ours, x.length) for x in by_sgi.get(e.sgi, [])]:
+            errs.append("the map lists fn_%05x twice" % e.sgi)
+        by_sgi.setdefault(e.sgi, []).append(e)
+        if not e.piece and e.span != world.sizes.get(e.sgi):
+            errs.append("the map gives fn_%05x a span of %s, SGI's function is %s bytes" % (e.sgi, e.span, world.sizes.get(e.sgi)))
     for fn in world.code_fns:
         if fn not in by_sgi:
             errs.append("code entry fn_%05x has no section in the map" % fn)
     # the map is the ELF's: same places, same lengths, same bytes in the image
     placed = sorted((s.off, s.end, s.name) for s in text_sections(secs))
-    if sorted((e[1], e[1] + e[2]) for e in entries) != [(a, b) for a, b, _ in placed]:
+    if sorted((e.ours, e.ours + e.length) for e in entries) != [(a, b) for a, b, _ in placed]:
         errs.append("the map and the ELF place different sections")
     fix = world.prof["sum_byte"]       # the one byte the checksum fix-up may change inside a rebuilt function's padding
     for s in text_sections(secs):
@@ -414,8 +425,8 @@ def check(world, payload, image, mt, elf, src=None):
     for fn, classes in world.fixed.items():
         for e in by_sgi.get(fn, []):
             fits = fn in main and len(main[fn].data) <= world.sizes[fn]
-            if e[1] != fn and (fits or HARD & set(classes)):
-                errs.append("pinned fn_%05x (%s) moved to %#x" % (fn, ",".join(classes), e[1]))
+            if not e.piece and e.ours != fn and (fits or HARD & set(classes)):
+                errs.append("pinned fn_%05x (%s) moved to %#x" % (fn, ",".join(classes), e.ours))
         if fn not in by_sgi:
             errs.append("pinned fn_%05x has no section" % fn)
     # code pointers and j words
@@ -445,6 +456,30 @@ def check(world, payload, image, mt, elf, src=None):
     return errs
 
 
+def elf_check(world, secs, order):
+    """What is wrong with the placement of an ELF with no image: sections that overlap or leave the spans, a pinned function
+    that moved, a code entry without a section, a section the link has no rule for. Empty when it holds."""
+    errs = []
+    spans = world.code_spans + (world.gzip_spans if order == "<" else [])
+    placed = sorted((s.off, s.end, s.name) for s in secs if s.kind or s.name == HELPERS)
+    every = sorted(placed + [(s.off, s.end, s.name) for s in secs if s.at is not None])
+    for (a, b, na), (c, d, nc) in zip(every, every[1:]):
+        if b > c:
+            errs.append("%s and %s overlap" % (na, nc))
+    for a, b, name in placed:
+        if not any(lo <= a and b <= hi for lo, hi in spans):
+            errs.append("%s at %#x..%#x runs over data" % (name, a, b))
+    main = main_sections(secs)
+    for fn in world.code_fns:
+        if fn not in main:
+            errs.append("code entry fn_%05x has no section" % fn)
+    for fn, classes in world.fixed.items():
+        if fn in main and main[fn].off != fn and (len(main[fn].data) <= world.sizes[fn] or HARD & set(classes)):
+            errs.append("pinned fn_%05x (%s) moved to %#x" % (fn, ",".join(classes), main[fn].off))
+    errs += ["%s is a section the link cannot place" % n for n in unplaceable(secs) if n != HELPERS]
+    return errs
+
+
 def port_args(argv):
     argv = list(argv)
     root = None
@@ -459,7 +494,7 @@ def port_args(argv):
 
 
 def main(argv):
-    if len(argv) < 3 or argv[0] not in ("pinned", "layout", "image", "check"):
+    if len(argv) < 3 or argv[0] not in ("pinned", "layout", "image", "check", "elf"):
         raise SystemExit(__doc__)
     cmd = argv[0]
     port, root, a = port_args(argv[1:])
@@ -472,9 +507,19 @@ def main(argv):
             print("fn_%05x %s" % (fn, ",".join(cls)))
         return 0
     if cmd == "layout" and len(a) == 2:
-        secs, _, _ = elf_sections(Path(a[0]).read_bytes())
-        offs = layout(world, secs)
+        secs, _, order = elf_sections(Path(a[0]).read_bytes())
+        offs = layout(world, secs, order)
         Path(a[1]).write_text("".join("%s 0x%x\n" % (n, o) for n, o in sorted(offs.items(), key=lambda x: x[1])))
+        return 0
+    if cmd == "elf" and len(a) == 1:
+        secs, _, order = elf_sections(Path(a[0]).read_bytes())
+        errs = elf_check(world, secs, order)
+        for e in errs[:40]:
+            print("freelink: " + e, file=sys.stderr)
+        if errs:
+            print("freelink: %d problems" % len(errs), file=sys.stderr)
+            return 1
+        print("freelink: ok, %d sections placed, %d pinned functions" % (len(text_sections(secs)), len(world.fixed)))
         return 0
     if cmd == "image" and len(a) == 4:
         payload = Path(a[0]).read_bytes()

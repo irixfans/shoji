@@ -8,6 +8,33 @@ use cmd_core::{Accounting, Flow, LaneRule, Stall, SyncPolicy, Writer};
 use gdi_core::{Mirror, Rect};
 use mmio::Io;
 
+/// The miniport's private request for the display driver: the pipe window and what the attach found.
+pub const IOCTL_REGS: u32 = 0x0023_2000;
+pub use gdi_core::IOCTL_SAY;
+
+/// What `IOCTL_REGS` returns: the window's address where the KX window reaches it (the widget number shifted left 24),
+/// the lane rule as [`crate::display::lane_code`] gives it, `SYS_END` and the map RAM's entry count.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegsReply {
+    pub base: u32,
+    pub lane: u32,
+    pub sys_end: u32,
+    pub map_entries: u32,
+}
+
+impl RegsReply {
+    pub fn of(p: &Pipe) -> RegsReply {
+        RegsReply { base: p.base as u32, lane: crate::display::lane_code(p.lanes.lane), sys_end: p.lanes.sys_end as u32, map_entries: p.map_entries }
+    }
+
+    /// The attached pipe this reply describes, `None` for a lane code that is no rule.
+    pub fn pipe(&self) -> Option<Pipe> {
+        let lane = crate::display::lane_from_code(self.lane)?;
+        Some(Pipe { base: self.base as u64, lanes: crate::Lanes { lane, sys_end: self.sys_end != 0 }, revision: 0, map_entries: self.map_entries })
+    }
+}
+
 /// Why the last drawing call stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -104,8 +131,9 @@ impl<B: Io + Stall> Chip<B> {
     }
 }
 
-/// The mirror's pixel words of a rectangle in wire order: rows padded to whole words with zeros, first pixel in the high
-/// byte (a big-endian server's order, inferred; K3 for a little-endian host).
+/// The mirror's pixel words of a rectangle in wire order: rows padded to whole words with zeros. A 32-bit pixel is the word
+/// `0x00RRGGBB` as NT's little-endian mirror holds it, which QEMU's model draws as that colour whatever lane rule stores it;
+/// 8-bit pixels pack first pixel in the high byte (K3: the 8-bit order on a little-endian host is inferred, not run).
 struct Pixels<'a> {
     m: &'a Mirror,
     r: Rect,
@@ -138,7 +166,7 @@ impl Iterator for Pixels<'_> {
         let mut w = [0u8; 4];
         w[..end - self.at].copy_from_slice(&self.row[self.at..end]);
         self.at = end;
-        Some(u32::from_be_bytes(w))
+        Some(if self.m.bytes_per_pixel() == 4 { u32::from_le_bytes(w) & 0x00ff_ffff } else { u32::from_be_bytes(w) })
     }
 }
 

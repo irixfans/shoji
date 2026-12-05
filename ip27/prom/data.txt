@@ -3185,7 +3185,7 @@ scan indexed
 table 0x5b080 39 dead
 table 0x5b1c0 49 dead
 table 0x5b420 311 dead
-table 0x5be08 1 live
+table 0x5be08 1 dead
 table 0x5be30 7 dead
 table 0x5be90 1 live
 table 0x5bea8 16 dead

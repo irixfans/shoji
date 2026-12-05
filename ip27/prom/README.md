@@ -8,37 +8,45 @@ the user.
 
 The PROM is one flat segment of 908,752 bytes that runs from flash, first through the reset-vector
 alias (`0xffffffffbfc00000`), then, after its own TLB entry, through a mapped window at
-`0xc00000001fc00000`; both show the same flash bytes. The rebuild keeps SGI's layout. Every rebuilt
-function is a Rust function with the section `.text.fn_<flash offset>` (`.text.k1.fn_<offset>` to link
-it at the reset-vector alias), and `build.rs` places it at SGI's address for that function, so code
-pointers the PROM stores and every jump into it still land. A function SGI's image has and the rebuild
-does not yet is called through the symbol `fn_<offset>`; its bytes stay the user's. `functions.txt` lists
-every function start and its size, from the image's own control flow.
+`0xc00000001fc00000`; both show the same flash bytes. The rebuild links the free layout: each rebuilt function is a Rust function with the section `.text.fn_<flash offset>`
+(`.text.k1.fn_<offset>` to link it at the reset-vector alias), and `tools/pack/freelink.py` places it anywhere in the flash's
+code ranges, keeping SGI's data at SGI's offsets and rewriting every code pointer and jump to the new address
+([Free link](#free-link)). A function SGI's image has and the rebuild does not yet is called through the symbol
+`fn_<offset>`; its bytes stay the user's. `functions.txt` lists every function start and its size, from the image's own
+control flow. The layout that links every function at SGI's address (`build.sh --layout sgi`) is kept for reference; the
+last commit where it was the default is the tag `ip27prom-sgi-layout-final`. Sections below that speak of SGI's spans,
+overflow functions and `ovf_layout.py` describe that layout.
 
 | Path | What |
 |---|---|
 | `src/` | the Rust, a module per behaviour group |
 | `src/*.rs` | one module per subsystem, named as in `subsystems.tsv` (layout below) |
+| `src/names.rs` | the PROM functions a module calls, declared once under their `subsystems.tsv` names and bound to SGI's `fn_<offset>` symbols; `i2c.rs` calls through it, the other modules still declare their own |
 | `unpack/` | the unpacker of the packed image (below) |
 | `functions.txt` | flash offset, size and neutral name of every function |
 | `data.txt` | the payload's non-code bytes by kind (text, pointer tables, zero fill, the monitor's gzip stream), the 1,690 code pointers a free link must relocate and whether our code reads each table of those inside functions (`live`, with a label symbol per pointer) or not (`dead`): offsets, kinds and lengths only, no SGI bytes (`../../tools/pack/datamap.py`) |
 | `subsystems.tsv` | every function's subsystem, name in our words, purpose and the evidence for them (layout below) |
 | `targets/mips64-r10000-none.json`, `targets/mips64el-r10000-none.json` | MIPS IV, n64, big-endian and little-endian (both ports use them) |
-| `build.sh` | builds `ip27prom.elf` in the toolchain image, or `ip27prom-le.elf` with `--order le` |
-| `../../tools/pack/overlay.py` | lays the ELF's functions over the user's unpacked payload |
+| `build.sh` | builds `ip27prom.elf` (free layout) in the toolchain image, `ip27prom-le.elf` with `--order le`, or with `--layout sgi` `ip27prom-sgi.elf` and `ip27prom-sgi-le.elf` |
+| `../../tools/pack/freelink.py` | lays the free-linked ELF over the user's unpacked payload and writes the address map (`image`, `check`) |
+| `../../tools/pack/overlay.py` | lays an `--layout sgi` ELF's functions over the payload at SGI's addresses (reference) |
 | `../../tools/pack/datamap.py` | writes `data.txt` from the payload and `functions.txt`, checks that it rebuilds the payload's non-code bytes and, given our ELF, its tables' states and labels, and builds them (`python3 tools/pack/datamap.py check PAYLOAD data.txt [ELF]`) |
 | `../../tools/compare` | captures a run on QEMU's `origin200` and compares two traces |
 
 ```sh
 promkit unpack ip27prom.img --out UNPACK          # sgi-retools; 6.156 is sha256 0dbd5d5f...
-ip27/prom/build.sh OUT                          # OUT/ip27prom.elf
-ip27/prom/build.sh --order le OUT               # OUT/ip27prom-le.elf, not yet laid out for the overlay
-python3 tools/pack/overlay.py UNPACK/segments/ip27prom.bin OUT/ip27prom.elf ip27/prom/functions.txt hybrid.bin
+ip27/prom/build.sh OUT                          # OUT/ip27prom.elf, the free layout
+python3 tools/pack/freelink.py image ip27 UNPACK/segments/ip27prom.bin OUT/ip27prom.elf hybrid.bin hybrid.map
+python3 tools/pack/freelink.py check ip27 UNPACK/segments/ip27prom.bin hybrid.bin hybrid.map OUT/ip27prom.elf
 python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin200 --firmware hybrid.bin \
-    --out CAPTURE --limit 4000000 --tb --ram --stop-text 'Nov 18, 2003'
-python3 tools/compare/promtrace.py --machine origin200 diff STOCK_TRACE CAPTURE/trace.jsonl --ram --whole-run \
-    --allow ip27/prom/divergences.txt
+    --link-map hybrid.map --out CAPTURE --limit 4000000 --tb --ram --stop-text 'Nov 18, 2003'
+python3 tools/compare/promtrace.py --machine origin200 --link-map hybrid.map diff STOCK_TRACE CAPTURE/trace.jsonl --ram --whole-run \
+    --allow ip27/prom/divergences.d/ramcode.txt   # with the other divergences.d files
 ```
+
+`ip27/prom/build.sh --order le OUT` writes `OUT/ip27prom-le.elf`, a little-endian free link that only `freelink.py elf` checks.
+The little-endian scenario checks (`IP27PROM_LE_ELF`) still need `--order le --layout sgi`, whose ELF the harness lays out
+itself: the free layout has no little-endian image until the flash reading is settled.
 
 Traces are 450 MB for the first 2.94 million requests: keep them in scratch and delete them after the
 comparison.
@@ -120,6 +128,10 @@ subsystem modules (below); the packages remain the names the notes and `modules.
 The ranges are the functions stock executes from reset to the end of the banner line (`pk_o` and `pk_p` hold what the later slices add). A function is
 rebuilt whole, including paths that run never or only later.
 
+## Ship build: os_type
+
+`build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 200 and 2000's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port on QEMU's `origin200` the console shows the switch line and the CPU restarts little-endian; the little-endian half does not exist in the image yet. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
+
 ## Fast loop
 
 Rebuilding one function: [`tools/promfast`](../../tools/promfast/README.md) gives `summary` (facts to write your Rust from),
@@ -149,8 +161,9 @@ by the build step with the stock payload: every scenario passes or is a document
 
 ## Free link
 
-`build.sh --layout free OUTDIR` links our code anywhere in the flash's code ranges instead of at SGI's addresses and writes
-`ip27prom-free.elf` (`-le` for the little-endian build). A first pass measures every section, `tools/pack/freelink.py layout`
+`build.sh OUTDIR` (the free layout is the default; `--layout free` says it outright) links our code anywhere in the flash's code
+ranges instead of at SGI's addresses and writes `ip27prom.elf` (`ip27prom-le.elf` for the little-endian build), then (big-endian only) checks that the main routine's body has no frame
+(`tools/check_frameless.py`). A first pass measures every section, `tools/pack/freelink.py layout`
 places them (`fixed.txt` stays at SGI's offsets; the rest goes best-fit into the gaps of the code ranges in `data.txt`), and
 a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>` and `k1_fn_<offset>` name our section).
 `freelink.py image` lays the ELF over the user's payload (`datamap.py` data at SGI's offsets, every code pointer and vector
@@ -158,22 +171,32 @@ a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>
 `tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `ip27prom-diff/run.py --free`
 runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
 code, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
-outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. The default
-layout is unchanged. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
+outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
 function's range, a string in a function) instead of a symbol; those scenarios fail on the free image until they do
 (the access ratchet counts them).
 
+Against stock (QEMU `sgi-origami` `a6d4df441a5`, one processor): the free image's slice 2 with RAM stores has the same 379,976 requests, 4,965
+RAM store records and 200 console bytes, with `copycheck.py --link-map` passing, and slice 6 (`RAM=0`) the same 10,106,809 requests and 818 console bytes,
+through the address map (`tools/compare` `--link-map`; `tools/trial.sh` builds and runs it that way). `divergences.d/ramcode.txt` is the one class
+the free link adds: the four routines that store code addresses other than through sp (the jump buffer, a start hook, a callback, a table copy).
+The same image with the one pointer at `0xdd738` left at SGI's value diverges at request 249,298 of slice 2 and the run stalls.
+
+The little-endian free link (`--order le --layout free`) is an ELF only: `freelink.py image` and `check` refuse it until the
+flash reading is settled, and `freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned
+functions in place). Little-endian code may also use the monitor's gzip stream, which that image lacks. The
+compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that the layout places. build-all.sh builds and checks it last in the `ip27prom` step. `tools/build ip27prom-sgi` builds and checks the layout at SGI's addresses; it is in no default group.
+
 ## Packed image
 
-`../../tools/pack/ip27pack.py HYBRID.bin unpack/ip27unpack.elf pinned.txt PACKED.bin --map PACKED.map` turns the hybrid into an
+`../../tools/pack/ip27pack.py HYBRID.bin unpack/ip27unpack.elf pinned.txt PACKED.bin --map PACKED.map` turns the hybrid (`freelink.py image`'s, which ends with the payload and is padded here with the erased flash the PROM's copy reads past it) into an
 image whose PROM unpacks itself: SGI's routine at `0x5668`, which copies flash to RAM at `Copying PROM code to memory`, becomes a
 jump to `unpack/` (an LZMA decoder, `no_std` Rust, 5.2 KB, built by `unpack/build.sh OUT`). The unpacker rebuilds the same
 `0xdde00` bytes in RAM from raw pieces (`0` to `0x5b000`, which runs before the copy, the base I/O PROM's gzip stream, `0xdd000` on)
 and two LZMA streams for the rest. The streams are stored in the flash between `0x5b000` and `0xdd000` that the copy leaves idle,
 around `pinned.txt`: the ranges the PROM reads as data or runs from there before the copy. Design and numbers:
 [ip27-compressed-prom](../../docs/designs/ip27-compressed-prom.md). `tools/pack/test_ip27pack.py` runs the unpacker in Unicorn
-(`IP27UNPACK_ELF`). Compare a packed run with the stock captures as above, with `--ours-image PACKED.bin` and `packed.d/` added to
-the divergence list; `tools/copycheck.py TRACE HYBRID FLASH PACKED.map` checks the RAM copy against the hybrid.
+(`IP27UNPACK_ELF`), and with `IP27PROM_PAYLOAD` and `IP27PROM_FREE_ELF` on the real free-linked hybrid; the `ip27prom` step does both. Compare a packed run with the stock captures as above, with `--ours-image PACKED.bin` and `packed.d/` added to
+the divergence list; `tools/copycheck.py TRACE HYBRID FLASH PACKED.map` checks the RAM copy against the hybrid. A packed free-linked image has been checked only in Unicorn, not yet against stock's slices on QEMU.
 
 ## Status
 

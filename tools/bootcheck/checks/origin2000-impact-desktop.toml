@@ -1,0 +1,46 @@
+name = "origin2000-impact-desktop"
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) with an IMPACT SI board (QEMU sgi-mgras) in XIO slot 3 and nothing in the PCI carrier's slot. The stage finds the board's widget on the Crossbow, probes the byte-lane rule from its identity word and describes both in a display controller node; mgras.sys finds the board from that node, sets the board up for 24-bit RGB as the public driver does and answers the mode requests; mgras.dll, in framebuf.dll's place, draws from a cached mirror of the screen through the board's command FIFO, since the board has no host-addressable pixels. The window is reached through the KX window, as the HAL and the stage reach every device. Otherwise as origin2000-desktop, whose crops it reuses: the same NT drawing the same pixels through a different board. It reaches the logon dialog and the desktop at 1280x1024x32, with no Invalid Display Settings box because refresh gives the display its mode. It has no proof stage: the RAD4 check's proof crops cannot be reused (the Welcome box's title bar differs from the RAD4 run's in one pixel column, where the RAD4 run shows desktop through the caption), and none has been recorded for this board. Boots the disk origin2000-setup made and kept, refreshed with this HAL, ioc3kbd.sys and the display swap (tools/ntsetup/refresh --display mgras=mgras.sys,mgras.dll); no INSTALLED is needed."""
+run = "tools/bootcheck/boot origin2000-impact-desktop"
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'IMPACT at widget [0-9]+: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule '
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'mgras\.sys: board at widget [0-9]+, 1280x1024x32'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

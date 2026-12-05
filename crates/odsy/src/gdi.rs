@@ -1,26 +1,87 @@
 //! The VPro head of a display driver DLL. Two calls reach the board: a solid fill is a quad, and a push is the PIO pixel
-//! write in cells at most 16 pixels wide. Everything else punts, so the platform pushes the mirror's pixels. The mirror is
+//! write in cells at most [`PUSH_CELL_WIDTH`] pixels wide. Everything else punts, so the platform pushes the mirror's pixels. The mirror is
 //! 32-bit, red in bits 7:0, which is the board's own order.
 pub use gdi_core::IOCTL_SAY;
+
+/// The miniport's private request for the board window and the byte-lane rule.
+pub const IOCTL_REGS: u32 = 0x0023_2000;
+
+/// What `IOCTL_REGS` returns: the mapped window's address and the lane rule's number (see [`lane_code`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RegsReply {
+    pub base: u32,
+    pub lane: u32,
+}
+
+pub const fn lane_code(l: mmio::Lane) -> u32 {
+    match l {
+        mmio::Lane::Through => 0,
+        mmio::Lane::Xor4 => 1,
+        mmio::Lane::Reversed => 2,
+    }
+}
+
+pub const fn lane_from_code(c: u32) -> Option<mmio::Lane> {
+    match c {
+        0 => Some(mmio::Lane::Through),
+        1 => Some(mmio::Lane::Xor4),
+        2 => Some(mmio::Lane::Reversed),
+        _ => None,
+    }
+}
 use gdi_core::{Chip, Mirror, Rect};
 use mmio::Io;
 
 use crate::fifo::{Fifo, Stage, BURST_WORDS};
-use crate::words::{pio_cell, quad_fill, Cell, CELL_WIDTH_MAX};
+use crate::words::{pio_cell, quad_fill, Cell};
 use cmd_core::{Accounting, Stall};
+
+/// A push cell's width. The public driver sends cells up to 16 wide, but QEMU's model reads a 14-pixel burst as 13 (a bench
+/// run drew each 14-burst short by its last pixel); 12 is one burst the public driver sends for its 12-pixel font.
+pub const PUSH_CELL_WIDTH: u32 = 12;
 
 /// Pixel bits 31:24 are zero as the public driver sends them.
 const PIXEL_MASK: u32 = 0x00ff_ffff;
+
+/// The bus with the accesses made through it counted, for the store numbers a speed claim needs.
+struct Tally<'a, B> {
+    bus: &'a mut B,
+    writes: &'a mut u32,
+    reads: &'a mut u32,
+}
+
+impl<B: Io> Io for Tally<'_, B> {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        *self.reads = self.reads.wrapping_add(1);
+        self.bus.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        *self.writes = self.writes.wrapping_add(1);
+        self.bus.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        self.bus.sync()
+    }
+}
+
+impl<B: Stall> Stall for Tally<'_, B> {
+    fn stall_us(&mut self, us: u32) {
+        self.bus.stall_us(us)
+    }
+}
 
 pub struct Gdi<B> {
     pub bus: B,
     fifo: Fifo,
     stage: [u32; BURST_WORDS as usize],
+    writes: u32,
+    reads: u32,
 }
 
 impl<B: Io + Stall> Gdi<B> {
     pub fn new(bus: B, fifo: Fifo) -> Self {
-        Gdi { bus, fifo, stage: [0; BURST_WORDS as usize] }
+        Gdi { bus, fifo, stage: [0; BURST_WORDS as usize], writes: 0, reads: 0 }
     }
 
     /// The words sent so far and the command left open, for the STOP block.
@@ -35,10 +96,11 @@ impl<B: Io + Stall> Chip for Gdi<B> {
         if r.is_empty() || m.bytes_per_pixel() != 4 {
             return;
         }
-        let mut out = Stage::new(&mut self.fifo, &mut self.bus, &mut self.stage);
+        let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
+        let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
         let mut x = r.left;
         while x < r.right {
-            let w = ((r.right - x) as u32).min(CELL_WIDTH_MAX);
+            let w = ((r.right - x) as u32).min(PUSH_CELL_WIDTH);
             let cell = Cell { x, y: r.top, w, h: r.height() };
             pio_cell(&mut out, cell, |row, px| {
                 let bytes = m.row(r.top + row as i32, x, x + w as i32);
@@ -59,8 +121,18 @@ impl<B: Io + Stall> Chip for Gdi<B> {
         if self.fifo.acct.is_dead() {
             return false;
         }
-        let mut out = Stage::new(&mut self.fifo, &mut self.bus, &mut self.stage);
+        let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
+        let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
         quad_fill(&mut out, r.left, r.top, r.width(), r.height(), color);
         out.finish().is_ok()
+    }
+
+    fn bus(&self) -> (u32, u32) {
+        (self.writes, self.reads)
+    }
+
+    fn bus_reset(&mut self) {
+        self.writes = 0;
+        self.reads = 0;
     }
 }

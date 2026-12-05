@@ -1,7 +1,7 @@
 //! The map RAM test: every entry is written invalid with its index and must read back.
 use crate::xg;
 use kona_defs::hip::widget_config;
-use mmio::Io;
+use mmio::{Io, Lane};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mismatch {
@@ -17,12 +17,12 @@ pub const fn entries(config: u32) -> u32 {
 }
 
 /// The attach check: the first mismatch means the map RAM is not what we think, and the attach fails.
-pub fn test<B: Io>(b: &mut B, base: u64, entries: u32) -> Result<(), Mismatch> {
+pub fn test<B: Io>(b: &mut B, base: u64, lane: Lane, entries: u32) -> Result<(), Mismatch> {
     for index in 0..entries {
         let pa = base + xg::MAP_RAM + 4 * index as u64;
         let wrote = xg::MAP_INVALID | index;
-        b.write32(pa, wrote);
-        let read = b.read32(pa);
+        lane.write32(b, pa, wrote);
+        let read = lane.read32(b, pa);
         if read != wrote {
             return Err(Mismatch { index, wrote, read });
         }

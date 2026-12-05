@@ -1,0 +1,83 @@
+//! mgras.dll: the display driver of the IMPACT (MGRAS) board. `gdi-core` is the platform (a cached mirror of the screen
+//! and the `Drv*` entry points), `mgras::gdi` the head; this file asks the miniport (`mgras.sys`) for the board window
+//! and the byte-lane rule and reaches the board through the KX window.
+#![no_std]
+#![no_builtins]
+
+use core::ffi::c_void;
+use core::ptr::null_mut;
+
+use gdi_core::glesc::{self, PixelFormat};
+use gdi_core::nt::{d, Driver};
+use mgras::gdi::{Gdi, RegsReply, IOCTL_REGS};
+use mgras::kx::Kx;
+use nt_mem as _;
+
+/// The DLL has no clock; every wait on the FIFO is bounded by its poll count.
+fn no_stall(_us: u32) {}
+
+/// The chip with every hook turned down: each call is written from the mirror, as the accelerated build's screen must be.
+#[cfg(feature = "punt")]
+pub struct Punt(Gdi<Kx>);
+
+#[cfg(feature = "punt")]
+impl gdi_core::Chip for Punt {
+    fn push(&mut self, m: &gdi_core::Mirror, r: gdi_core::Rect) {
+        self.0.push(m, r)
+    }
+    fn fence(&mut self) {
+        self.0.fence()
+    }
+    fn bus(&self) -> (u32, u32) {
+        self.0.bus()
+    }
+    fn bus_reset(&mut self) {
+        self.0.bus_reset()
+    }
+}
+
+#[cfg(feature = "punt")]
+type Board = Punt;
+#[cfg(not(feature = "punt"))]
+type Board = Gdi<Kx>;
+
+pub struct MgrasDriver;
+
+impl Driver for MgrasDriver {
+    type Chip = Board;
+    const NAME: &'static str = "mgras";
+    const GL: bool = true;
+
+    /// The CPU path's one format: the board's own are not built (the design's requests I1, I2, I6 and I7).
+    fn pixel_formats() -> &'static [PixelFormat] {
+        glesc::CPU_ONLY
+    }
+
+    unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
+        let mut r = RegsReply::default();
+        let mut ret = 0u32;
+        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, 8, &mut ret) == 0;
+        if !ok || r.base == 0 {
+            return None;
+        }
+        let gdi = Gdi::new(Kx { stall: no_stall }, r.base as u64, r.lane()?);
+        #[cfg(feature = "punt")]
+        return Some(Punt(gdi));
+        #[cfg(not(feature = "punt"))]
+        Some(gdi)
+    }
+
+    /// Board stores and reads since the last reset of the count.
+    fn extra(chip: &Self::Chip, out: &mut [u32]) {
+        let (w, r) = gdi_core::Chip::bus(chip);
+        out[0] = w;
+        out[1] = r;
+    }
+}
+
+gdi_core::gdi_driver!(MgrasDriver);
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    loop {}
+}
