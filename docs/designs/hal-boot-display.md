@@ -79,6 +79,7 @@ identifier strings beside their `KeFindConfigurationEntry` lookup (inferred; the
 | Origin 200 with the QEMU VGA fixture, Origin 2000 | none | none | serial only: the fixture is no SGI display and nothing draws on it |
 | O2 | GBE | `SGI-CRM, Rev B/C`: size, depth, tile list, view, shadow | stage brings the board up, HAL draws into the tiles (observed on QEMU) |
 | Origin 300 | none | none | serial only |
+| Octane2 with a V12 | VPro | `SGI-ODSY`: widget, window address, lane rule, size | stage starts the board, HAL draws solid quads through the command FIFO (observed on QEMU) |
 
 ### RAD4 on the Origin 200
 

@@ -1,9 +1,12 @@
 # VPro (Odyssey) graphics under NT 4.0: miniport, display driver and OpenGL driver
 
-Status: design. Built so far is step 1 of section 10: the `odsy` chip crate over `odsy-defs` (widget probe, the FIFO writer, the quad
-fill and PIO cell words, and a `gdi-core` head), tested on the host only ([crates/odsy](../../crates/odsy/README.md)). `odsy.sys`,
-`odsy.dll` and `odsygl.dll` do not exist, and no guest has run with a VPro board fitted: `octane2-desktop` and `fuel-prom-desktop` run
-on QEMU's VGA card ([graphics notebook](../notebooks/graphics.md#2026-11-29-which-emulator-boots-nt-40-with-each-heads-board-present)).
+Status: design, with steps 1 and 2 of section 10 built and run on the bench. The `odsy` chip crate over `odsy-defs` has the widget probe, the FIFO
+writer, the quad fill and PIO cell words, the console driver's set-up words and a `gdi-core` head, tested on the host ([crates/odsy](../../crates/odsy/README.md));
+`odsy.sys` and `odsy.dll` ([drivers/odsy](../../drivers/odsy/README.md), [drivers/odsy-dll](../../drivers/odsy-dll/README.md)) take the board as the firmware left it and
+draw NT 4.0 on it at 1280 x 1024 x 32, every call but the fill punting to the PIO cell push: `octane2-vpro-desktop` reaches a logged-in desktop on QEMU's V12
+([graphics notebook](../notebooks/graphics.md#2026-12-04-nt-40-reaches-a-desktop-on-a-v12-octane2-vpro-desktop)). The firmware's part is the bench stage's, without
+SGI's microcode or timing tables (section 4.2). `odsygl.dll`, the takeback, `.vfo` modes and every IP35 host do not exist. `fuel-prom-desktop` still runs
+on QEMU's VGA card ([notebook](../notebooks/graphics.md#2026-11-29-which-emulator-boots-nt-40-with-each-heads-board-present)).
 It details step 12 of [graphics section 8](graphics.md#8-order-of-work-and-proofs) for VPro
 (the V6, V8, V10 and V12 boards of the Octane2, Fuel, Tezro and Onyx 350) and answers the part of
 [big-iron-graphics section 5](big-iron-graphics.md#5-vpro-odyssey) that was left at "command FIFO and PIO rectangles". The shape follows
@@ -104,7 +107,9 @@ A second board (the shipped scan looks for two) is a second instance of the mini
 
 ### 4.2 Bring-up: inherit, then the whole path
 
-**Inherit (first).** When the console is graphics, both PROMs leave the board with the built-in microcode loaded, the FIFO marks set, flow
+**Inherit (first).** On the bench the Octane2 has no PROM: the stage (`devarc` with feature `vpro`) stands in for its graphics-console install, using
+`odsy::startup` (reset, command FIFO set-up and self-test, scan-out surfaces and size) and leaving out the microcode array and the timing tables, which are SGI's data and
+which QEMU's model does not need. `odsy.sys` then sends the console driver's set-up words (`odsy::setup`). When the console is graphics, both PROMs leave the board with the built-in microcode loaded, the FIFO marks set, flow
 control off, 1280x1024 scan-out at 60 Hz (or 72 Hz with `monitor=72hz` on variant-1 boards) and the cursor tables loaded (odsy
 `prom-board-handoff.md`; observed in both PROM images). The miniport checks the identity word, reads the strap word, polls status bit 16 with a
 bound and uses the board. A board found down (serial console: reset and quiet) makes `odsy.sys` fail to start and leaves the HAL's serial console, as the
@@ -513,7 +518,7 @@ Each step builds only what the one before proved. Bench: QEMU octane2 then fuel.
 | # | Step | Proof |
 |---|---|---|
 | 1 | The `odsy` chip crate: widget probe, the FIFO writer with its lane rule, the words of a quad fill and a PIO cell, over `odsy-defs`; host tests. Built; its expected streams are written from OpenBSD's driver source, not from odsy's pages | `-p odsy`; the word streams match odsy's sequences word for word |
-| 2 | `odsy.sys` inherits the PROM's state; mode is the PROM's; `odsy.dll` with every call punting to the PIO cell push | `octane2-gdi-scene`: no `framebuf.dll` reference exists on a VPro board, so the reference is the same scene with every call punting |
+| 2 | `odsy.sys` inherits the PROM's state; mode is the PROM's; `odsy.dll` with every call punting to the PIO cell push. Built; `octane2-vpro-desktop` runs it (the fill is a quad already) | `octane2-gdi-scene`: no `framebuf.dll` reference exists on a VPro board, so the reference is the same scene with every call punting. Not run: the check does not exist yet; `octane2-vpro-desktop` shows the desktop |
 | 3 | Hardware fills and copies; state generation | same hash; FIFO words per scene below the punt baseline, per hook |
 | 4 | Takeback: the shared bring-up module, `HwResetHw`, the HAL head's cold path | `octane2-stop7b-vpro`, then `octane2-stop-over-desktop`; settles V11 on the bench |
 | 5 | `.vfo` files from the user's media: reader, structure map, mode list; disk preparation extracts them | a second mode on the bench; a host test, skipped without the user's media, compares the converted `1280x1024_60` structure with the 60 Hz table the PROM carries |
@@ -548,5 +553,9 @@ The new shared pieces VPro asked for here are designed in [graphics-shared](grap
 - Whether the shipped start-up stream is needed for a drawable console after a reset (V11).
 - The DMA contract (V4), and everything about interrupts on HEART and Bedrock (V12).
 - Most field layouts of the GL state blocks (V8), which bound how much of OpenGL the first ICD can send.
+- Where the microcode array and the display timing tables come from on a bench with no PROM: both are SGI's bytes, never committed, and the stage skips them.
+  `odsy::startup::start` takes the array (`ucode`) for the disk-preparation step that does not exist yet; the timing needs the `.vfo` reader (step 5).
+- How many pixels one PIO burst may carry: the public driver sends bursts of 14, and QEMU's model draws a 14-pixel burst short by its last pixel (a bench run,
+  notebook 2026-12-04), so the head pushes cells of 12. Whether a board takes 14 is unknown.
 - Whether QEMU's `sgi-odyssey` is faithful in any of the above. It is an approximation in the context switch port, save record, fence layout,
   command self-test and DMA table packing, per its own page, so passing on it says the driver and the model agree.

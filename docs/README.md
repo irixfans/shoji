@@ -14,6 +14,7 @@
   - [ip27-compressed-prom.md](designs/ip27-compressed-prom.md): the rebuilt, compressed IP27 PROM that makes room for both builds on the Origin 200 and 2000
   - [dual-boot-image.md](designs/dual-boot-image.md): how both builds of SGI's PROM fit each machine's flash: measured sizes, ranked space techniques, the bytecode option, the decode budget and the owner's decisions
   - [setup-media-and-disks.md](designs/setup-media-and-disks.md): NT Setup per machine, the install media, the dual-boot disk layout and the two OSes' boot variables
+  - [nt-unattended-install.md](designs/nt-unattended-install.md): the era's unattended-install mechanisms for NT 4.0 and which apply to MIPS, the target per machine family, a fully unattended recorded install, images, and the work packages
   - [windo2-nt-platform.md](designs/windo2-nt-platform.md): O2 (IP32), R5000
   - [windy-nt-platform.md](designs/windy-nt-platform.md): Indy and Indigo2 (IP22, IP24)
   - [indy-firmware-handoff.md](designs/indy-firmware-handoff.md): the Indy PROM hook and what the ARC stage must provide
