@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""usage: mkoem build SRC OUT [--build NAME=PATH]...   assembles one machine's OEM tree from SRC/manifest.toml
+       mkoem lint SRC                              checks SRC's answer file, txtsetup.oem, cmdlines.txt and names
+       mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso   checks the overlay CD is the user's CD plus the manifest
+
+SRC (ip35/setup, ...) holds committed text and a manifest.toml of `[[file]]` tables: `dest` (path from the CD root, 8.3, upper case),
+`source` (a file under SRC, or `build:NAME` for a binary given with --build), `replaces = true` for the only two Microsoft files
+we stand in for (MIPS/I8042PRT.SYS, MIPS/JAZZG364.SYS) and `installed`, the paths ("D:/WINNT/system32/hal.dll") where Setup leaves the file,
+which tools/ntsetup/checkinstall reads from the built manifest. OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE),
+ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each file's SHA-256. Needs xorriso for verify."""
+import argparse
+import configparser
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+STAND_INS = {"MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"}
+OEM = "$OEM$/"
+TEXTMODE = OEM + "TEXTMODE/"
+# winnt.sif sections and keys (design section 3.1); a name outside this list is a typo or a key nobody has tried
+SIF = {
+    "data": {"msdosinitiated"},
+    "unattended": {"oempreinstall", "confirmhardware", "ntupgrade", "win31upgrade", "targetpath", "overwriteoemfilesonupgrade", "oemskipeula",
+                   "nowaitaftertextmode", "nowaitafterguimode", "computertype", "filesystem", "extendoempartition"},
+    "userdata": {"fullname", "orgname", "computername", "productid"},
+    "guiunattended": {"timezone", "oemskipwelcome", "oemblankadminpassword", "detachedprogram", "arguments", "advservertype"},
+    "display": {"configureatlogon", "bitsperpel", "xresolution", "yresolution", "vrefresh", "autoconfirm", "installdriver", "inffile", "infoption"},
+    "licensefileprintdata": {"automode", "autousers"},
+}
+FREE = {"massstoragedrivers", "displaydrivers", "keyboarddrivers", "pointingdevicedrivers", "oembootfiles"}
+OEM_SECTION = {"massstoragedrivers": "scsi", "displaydrivers": "display", "keyboarddrivers": "keyboard", "pointingdevicedrivers": "mouse"}
+
+
+def parse_ini(text):
+    """{section: {key: value}}, names in lower case, `;` comments dropped."""
+    out, sec = {}, None
+    for line in text.splitlines():
+        line = line.split(";", 1)[0].strip() if not line.lstrip().startswith('"') else line.strip()
+        if line.startswith("["):
+            sec = out.setdefault(line.strip("[]").lower(), {})
+        elif line and sec is not None:
+            k, _, v = line.partition("=")
+            sec[k.strip().strip('"').lower()] = v.strip()
+    return out
+
+
+def unquote(v):
+    return (v or "").strip().strip('"')
+
+
+def short(part):
+    name, dot, ext = part.partition(".")
+    return bool(name) and len(name) <= 8 and len(ext) <= 3 and "." not in ext
+
+
+def load(src):
+    src = pathlib.Path(src)
+    return src, tomllib.loads((src / "manifest.toml").read_text()).get("file", [])
+
+
+def lint(src):
+    """Problems in SRC's tree, as text; an empty list is a clean tree."""
+    src, files = load(src)
+    bad = []
+    dests = {}
+    for f in files:
+        d = f["dest"]
+        if d in dests:
+            bad.append(f"{d} is listed twice")
+        dests[d] = f
+        if d != d.upper():
+            bad.append(f"{d} is not upper case")
+        if not all(p == "$$" or short(p.replace("$", "")) for p in d.split("/")):
+            bad.append(f"{d} has a name that is not 8.3")
+        if len(d) > 64:
+            bad.append(f"{d} is {len(d)} characters; the DOS first phase takes 64")
+        if f.get("replaces") and d not in STAND_INS:
+            bad.append(f"{d} replaces a Microsoft file; only {', '.join(sorted(STAND_INS))} may")
+        if d in STAND_INS and not f.get("replaces"):
+            bad.append(f"{d} is on the CD: it needs replaces = true")
+        s = f["source"]
+        for i in f.get("installed", []):
+            if not re.fullmatch(r"[CD]:/\S+", i):
+                bad.append(f"{d}: installed path {i!r} is not C:/... or D:/...")
+        if not s.startswith("build:") and not (src / s).is_file():
+            bad.append(f"{d}: source {s} is not in {src}")
+    tm = {d[len(TEXTMODE):].lower() for d in dests if d.startswith(TEXTMODE)}
+    if any("/" in t for t in tm):
+        bad.append("TEXTMODE takes no subfolders")
+    by_src = {f["source"]: d for d, f in dests.items()}
+    sif = next((s for s, d in by_src.items() if d == "MIPS/WINNT.SIF"), None)
+    oem = next((s for s, d in by_src.items() if d == TEXTMODE + "TXTSETUP.OEM"), None)
+    if not sif or not oem:
+        return bad + ["the manifest needs MIPS/WINNT.SIF and $OEM$/TEXTMODE/TXTSETUP.OEM"]
+    answers = parse_ini((src / sif).read_text())
+    setup = parse_ini((src / oem).read_text())
+    for sec in answers:
+        if sec in FREE or sec in ("network", "protocolssection", "tcparameters"):
+            continue
+        if sec not in SIF:
+            bad.append(f"winnt.sif: section [{sec}] is not in the key list")
+            continue
+        for k in answers[sec]:
+            if k not in SIF[sec]:
+                bad.append(f"winnt.sif: [{sec}] {k} is not in the key list")
+    un = answers["unattended"] if ("unattended" in answers) else {}
+    has_oem = any(d.startswith(OEM) for d in dests)
+    if has_oem and unquote(un.get("oempreinstall")).lower() != "yes":
+        bad.append("winnt.sif: $OEM$ files need OemPreinstall = yes")
+    ctype = un.get("computertype")
+    if ctype:
+        desc = [x.strip().strip('"') for x in ctype.split(",")]
+        if desc[-1].upper() == "OEM":
+            comps = {unquote(v.split(",")[0]) for v in setup["computer"].values()} if ("computer" in setup) else set()
+            if desc[0] not in comps:
+                bad.append(f"winnt.sif: ComputerType {desc[0]!r} is not a [Computer] entry of txtsetup.oem")
+    for sec, comp in OEM_SECTION.items():
+        if not (sec in answers):
+            continue
+        listed = {unquote(v.split(",")[0]) for v in setup[comp].values()} if (comp in setup) else set()
+        for desc, how in answers[sec].items():
+            if (how or "").strip().strip('"').upper() == "OEM" and unquote(desc).lower() not in {x.lower() for x in listed}:
+                bad.append(f"winnt.sif: [{sec}] {unquote(desc)!r} = OEM has no [{comp}] entry in txtsetup.oem")
+    for sec in setup:
+        if sec.startswith("files."):
+            for k, v in setup[sec].items():
+                parts = [x.strip() for x in (v or "").split(",")]
+                if len(parts) > 1 and parts[1].lower() not in tm:
+                    bad.append(f"txtsetup.oem: [{sec}] {k} names {parts[1]}, which TEXTMODE does not hold")
+    if ("oembootfiles" in answers):
+        for k in answers["oembootfiles"]:
+            if k.lower() not in tm:
+                bad.append(f"winnt.sif: [OemBootFiles] {k} is not in TEXTMODE")
+    rest = {d[len(OEM):].lower() for d in dests if d.startswith(OEM) and not d.startswith(TEXTMODE)}
+    cmd = next((s for s, d in by_src.items() if d == OEM + "CMDLINES.TXT"), None)
+    autologon = False
+    if cmd:
+        for m in re.finditer(r"\.\\([A-Za-z0-9_$]+\.[A-Za-z]+)", (src / cmd).read_text()):
+            if m.group(1).lower() not in rest:
+                bad.append(f"cmdlines.txt: {m.group(1)} is not in the tree")
+            elif m.group(1).lower().endswith(".inf"):
+                s = next(s for s, d in by_src.items() if d.lower() == OEM.lower() + m.group(1).lower())
+                autologon |= "autoadminlogon" in (src / s).read_text().lower()
+    elif any(r.endswith(".inf") for r in rest):
+        bad.append("INF files in $OEM$ need a CMDLINES.TXT to run them")
+    if unquote(un.get("nowaitafterguimode")) == "1" and not autologon:
+        bad.append("winnt.sif: NoWaitAfterGuiMode = 1 with no INF that sets AutoAdminLogon leaves Setup at Begin Logon")
+    return bad
+
+
+def sha(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def build(src, out, builds):
+    src, files = load(src)
+    problems = lint(src)
+    if problems:
+        raise SystemExit("mkoem: " + "\nmkoem: ".join(problems))
+    out = pathlib.Path(out)
+    for d in ("cd", "textmode", "ls"):
+        shutil.rmtree(out / d, ignore_errors=True)
+    lines = ["# written by mkoem: the files this tree holds, from SRC and the build, with their SHA-256\n"]
+    for f in files:
+        s = f["source"]
+        if s.startswith("build:"):
+            if s[6:] not in builds:
+                raise SystemExit(f"mkoem: {f['dest']} needs --build {s[6:]}=PATH")
+            origin = pathlib.Path(builds[s[6:]])
+        else:
+            origin = src / s
+        if not origin.is_file():
+            raise SystemExit(f"mkoem: {origin} is missing")
+        places = [out / "cd" / f["dest"]]
+        if f["dest"].startswith(TEXTMODE):
+            places.append(out / "textmode" / f["dest"][len(TEXTMODE):])
+        elif f["dest"].startswith(OEM):
+            places.append(out / "ls" / f["dest"][len(OEM):])
+        for p in places:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origin, p)
+        lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n' + ("replaces = true\n" if f.get("replaces") else "")
+                     + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
+    (out / "manifest.toml").write_text("".join(lines))
+
+
+def iso_files(iso):
+    """{PATH: SHA-256 of the file's data} for every file on ISO; xorriso lists the extents and the data is read straight from the image."""
+    r = subprocess.run(["xorriso", "-indev", str(iso), "-find", "/", "-type", "f", "-exec", "report_lba"], capture_output=True, text=True, check=True)
+    out = {}
+    with open(iso, "rb") as fh:
+        for line in r.stdout.splitlines():
+            m = re.match(r"File data lba:\s*\d+ ,\s*(\d+) ,\s*\d+ ,\s*(\d+) , '(.*)'$", line)
+            if m:
+                lba, size, path = int(m[1]), int(m[2]), m[3]
+                h = hashlib.sha256()
+                fh.seek(lba * 2048)
+                while size:
+                    chunk = fh.read(min(size, 1 << 20))
+                    h.update(chunk)
+                    size -= len(chunk)
+                out[path.lstrip("/").upper()] = h.hexdigest()
+    return out
+
+
+def verify(manifest, cd, overlay):
+    """Problems with OVERLAY as the user's CD plus the manifest's files: no CD file gone or changed except a stand-in, nothing else added, each file as hashed."""
+    files = tomllib.loads(pathlib.Path(manifest).read_text())["file"]
+    before, after = iso_files(cd), iso_files(overlay)
+    ours = {f["dest"]: f for f in files}
+    bad = [f"{p} is on the CD and not in the overlay" for p in sorted(before) if p not in after]
+    bad += [f"{p} was added and is not in the manifest" for p in sorted(after) if p not in before and p not in ours]
+    bad += [f"{p} is a Microsoft file and differs from the CD's" for p in sorted(before) if p in after and p not in ours and after[p] != before[p]]
+    for d, f in ours.items():
+        if f.get("replaces") and d not in before:
+            bad.append(f"{d} replaces a file that is not on the CD")
+        if not f.get("replaces") and d in before:
+            bad.append(f"{d} is on the CD and is not a stand-in")
+        if d not in after:
+            bad.append(f"{d} is missing from the overlay")
+        elif after[d] != f["sha256"]:
+            bad.append(f"{d} on the overlay differs from the manifest's hash")
+    return bad
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("src")
+    b.add_argument("out")
+    b.add_argument("--build", action="append", default=[], metavar="NAME=PATH")
+    li = sub.add_parser("lint")
+    li.add_argument("src")
+    v = sub.add_parser("verify")
+    v.add_argument("manifest")
+    v.add_argument("--cd", required=True)
+    v.add_argument("--overlay", required=True)
+    a = ap.parse_args(argv[1:])
+    if a.cmd == "build":
+        build(a.src, a.out, dict(x.split("=", 1) for x in a.build))
+        return 0
+    if a.cmd == "lint":
+        bad = lint(a.src)
+    else:
+        bad = verify(a.manifest, a.cd, a.overlay)
+    for p in bad:
+        print(f"mkoem: {p}", file=sys.stderr)
+    print(f"mkoem: {a.cmd}: " + (f"{len(bad)} problems" if bad else "ok"))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

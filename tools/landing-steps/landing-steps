@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""The tools/build steps a landing must run for what changed since BASE, on one line:
+tools/build -w DIR $(tools/landing-steps/landing-steps [-C DIR] origin/main). The steps are build-all.sh's `check` set; a PROM
+step stays only when a changed file is one it reads (trace-opens lists them), `images` joins when a HAL, driver or crate
+changed, and every step runs when the diff cannot be computed or the build itself changed."""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# The build scripts, the toolchain image and this tool: a change here can alter any step.
+EVERYTHING = ("tools/build", "tools/toolchain/", "tools/buildcache/", "tools/landing-steps/")
+
+# What every PROM step runs besides its own sources: the free-link packer and the differential.
+SHARED = ("tools/pack/", "tools/ip27prom-diff/")
+# The IP27 target specs are borrowed by the other CPU PROMs' build.sh scripts.
+TARGETS = "ip27/prom/targets/"
+INPUTS = {
+    "ip27prom": ("ip27/prom/",) + SHARED,
+    "io6prom": ("ip27/baseio/", TARGETS) + SHARED,
+    "ip30prom": ("ip30/prom/", TARGETS) + SHARED,
+    "ip35prom": ("ip35/prom/", TARGETS, "ip27/prom/tools/ovf_layout.py") + SHARED,
+    "ip24prom": ("ip22/prom/",) + SHARED,
+}
+
+# The HAL, driver and spike images build from the crates, the drivers, each port's directory and the root manifests.
+# The PROM crates are their own workspaces and no HAL build.sh names them.
+IMAGE_INPUTS = ("crates/", "drivers/", "ip22/", "ip27/", "ip30/", "ip32/", "ip35/", "Cargo.toml", "Cargo.lock", "tools/bootcheck/envtest/")
+IMAGE_EXCLUDE = ("ip27/prom/", "ip27/baseio/", "ip30/prom/", "ip35/prom/", "ip22/prom/")
+
+
+def matches(path, patterns):
+    return any(path == p or (p.endswith("/") and path.startswith(p)) for p in patterns)
+
+
+def groups(root):
+    """build-all.sh's `check` and `images` step lists."""
+    text = (Path(root) / "tools/toolchain/build-all.sh").read_text()
+    return [re.search(r'^%s="([^"]*)"' % g, text, re.M)[1].split() for g in ("CHECK", "IMAGES")]
+
+
+def steps_for_files(files, check, images):
+    if any(matches(f, EVERYTHING) for f in files):
+        return check + images
+    out = [s for s in check if s not in INPUTS or any(matches(f, INPUTS[s]) for f in files)]
+    if any(matches(f, IMAGE_INPUTS) and not matches(f, IMAGE_EXCLUDE) for f in files):
+        out += images
+    return out
+
+
+def git(root, *args):
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    return r.stdout.split("\0")[:-1] if r.returncode == 0 else None
+
+
+def changed_files(base, root):
+    """The paths changed since BASE's merge base with HEAD, in the working tree too, or None when git cannot say.
+    A rename counts as a delete and an add, so the old path's PROM is still checked."""
+    if not base or base.startswith("-"):
+        return None
+    mb = subprocess.run(["git", "-C", str(root), "merge-base", base, "HEAD"], capture_output=True, text=True)
+    if mb.returncode != 0 or not mb.stdout.strip():
+        return None
+    tracked = git(root, "diff", "--name-only", "--no-renames", "-z", mb.stdout.strip(), "--")
+    untracked = git(root, "ls-files", "-o", "--exclude-standard", "-z")
+    return None if tracked is None or untracked is None else tracked + untracked
+
+
+def steps(base, root):
+    try:
+        check, images = groups(root)
+    except (OSError, TypeError):
+        return ["all"]
+    files = changed_files(base, root)
+    return check + images if files is None else steps_for_files(files, check, images)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    root = Path(__file__).resolve().parents[2]
+    if args[:1] == ["-C"] and len(args) > 1:
+        root, args = Path(args[1]), args[2:]
+    if len(args) != 1:
+        sys.exit(__doc__)
+    print(" ".join(steps(args[0], root)))

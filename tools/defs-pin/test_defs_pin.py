@@ -46,6 +46,10 @@ class PinTests(unittest.TestCase):
     def test_the_committed_pins_hold(self):
         self.assertEqual(defs_pin.check(sorted(p.parent for p in defs_pin.ROOT.glob("crates/*/PIN"))), 0)
 
+    def test_every_pin_names_the_full_commit(self):
+        for crate in sorted(p.parent for p in defs_pin.ROOT.glob("crates/*/PIN")):
+            self.assertRegex(defs_pin.read_pin(crate)["commit"], r"^[0-9a-f]{40}$", crate.name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -76,5 +76,19 @@ class Check(unittest.TestCase):
         self.assertIn("$WIN_NT$.~LS", self.failures(files, hives)[0])
 
 
+class Merge(unittest.TestCase):
+    def test_built_files_become_one_assertion_per_installed_path(self):
+        built = {"file": [{"dest": "$OEM$/TEXTMODE/HAL.DLL", "sha256": "ab", "installed": ["D:/WINNT/system32/hal.dll", "C:/os/winnt40/hal.dll"]},
+                          {"dest": "MIPS/WINNT.SIF", "sha256": "cd"}]}
+        got = checkinstall.merge([{"csdversion": 0x100, "absent": [{"drive": "D", "path": "/x"}]}, built])
+        self.assertEqual(got["file"], [{"drive": "D", "path": "/WINNT/system32/hal.dll", "sha256": "ab"}, {"drive": "C", "path": "/os/winnt40/hal.dll", "sha256": "ab"}])
+        self.assertEqual((got["csdversion"], got["absent"]), (0x100, [{"drive": "D", "path": "/x"}]))
+
+    def test_a_wrong_installed_hash_fails_the_merged_manifest(self):
+        built = {"file": [{"dest": "X", "sha256": "00", "installed": ["D:/WINNT/system32/hal.dll"]}]}
+        files, hives = good()
+        self.assertTrue(any(not ok for ok, _ in run(files, hives, checkinstall.merge([built]))))
+
+
 if __name__ == "__main__":
     unittest.main()

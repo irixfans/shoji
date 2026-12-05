@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Lists the repository files a tools/build step touches, for checking landing-steps' input sets.
+usage: trace-opens run STEP WORKDIR OUT   runs the step in the toolchain container under strace (the host's, mounted in) and writes
+                                          the repository paths it opened, stat'ed, read or ran to OUT, one per line
+       trace-opens parse TRACE [OUT]      the same from a saved strace -f -y log
+Set the PROM payload variables (IP27PROM_PAYLOAD, IP35PROM_PAYLOAD) to trace the differential too."""
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SYSCALLS = "open,openat,openat2,stat,lstat,newfstatat,statx,access,faccessat,faccessat2,readlink,readlinkat,execve,execveat,chdir,fchdir"
+FORKS = "clone,clone3,fork,vfork"
+PAYLOADS = ("IP27PROM_PAYLOAD", "IP35PROM_PAYLOAD")
+
+LINE = re.compile(r"^(\d+)\s+(?:<\.\.\. (\w+) resumed>|(\w+)\()(.*)$")
+STR = re.compile(r'(?:(?:AT_FDCWD|\d+)(?:<([^>]*)>)?)?,?\s*"((?:[^"\\]|\\.)*)"')
+
+
+def parse(lines, prefix="/src/"):
+    cwd = {}
+    seen = set()
+    for line in lines:
+        m = LINE.match(line)
+        if not m:
+            continue
+        pid, name, rest = int(m[1]), m[2] or m[3], m[4]
+        if name in FORKS.split(","):
+            child = re.search(r"= (\d+)\s*$", line)
+            if child:
+                cwd[int(child[1])] = cwd.get(pid, "/")
+            continue
+        if m[2] or name not in SYSCALLS.split(","):
+            continue
+        if name == "fchdir":
+            fd = re.match(r"\d+<([^>]*)>\)", rest)
+            if fd and " = 0" in line:
+                cwd[pid] = fd[1]
+            continue
+        s = STR.match(rest)
+        if not s:
+            continue
+        path = s[2].encode().decode("unicode_escape")
+        if not path.startswith("/"):
+            path = posixpath.join(s[1] or cwd.get(pid, "/"), path)
+        path = posixpath.normpath(path)
+        if name == "chdir":
+            if " = -1 " not in line:
+                cwd[pid] = path
+        elif path.startswith(prefix):
+            seen.add(path[len(prefix):])
+    return sorted(seen)
+
+
+def mounts(strace, environ):
+    """ctr splits CTR_MOUNTS on white space and podman's -v on a colon, so a path with either cannot be passed."""
+    paths = [("strace", strace)] + [(v, os.path.abspath(environ[v])) for v in PAYLOADS if environ.get(v)]
+    for name, path in paths:
+        if re.search(r"[\s:]", path):
+            sys.exit(f"trace-opens: the path of {name} has white space or a colon, which ctr cannot mount")
+    out = f"--cap-add SYS_PTRACE -v {strace}:/strace:ro"
+    for var, path in paths[1:]:
+        out += f" -v {path}:/{var}.bin:ro -e {var}=/{var}.bin"
+    return out
+
+
+def run(step, work, out):
+    strace = shutil.which("strace")
+    if not strace:
+        sys.exit("trace-opens: strace is not on PATH")
+    work = Path(work).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["CTR_MOUNTS"] = mounts(strace, os.environ) + " " + env.get("CTR_MOUNTS", "")
+    cmd = [str(ROOT / "tools/toolchain/ctr"), str(work), "/strace", "-f", "-y", "--seccomp-bpf", "-s", "400", "-o", "/w/strace.txt",
+           "-e", f"trace={SYSCALLS},{FORKS}", "bash", "/src/tools/toolchain/build-all.sh", "-w", "/w", step]
+    rc = subprocess.run(cmd, env=env).returncode
+    if rc:
+        sys.exit(f"trace-opens: {step} failed ({rc}); the list would be partial")
+    parse_to(work / "strace.txt", out)
+
+
+def parse_to(trace, out):
+    with open(trace, errors="replace") as f:
+        paths = parse(f)
+    text = "".join(p + "\n" for p in paths)
+    if out:
+        Path(out).write_text(text)
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["run"] and len(a) == 4:
+        run(*a[1:])
+    elif a[:1] == ["parse"] and len(a) in (2, 3):
+        parse_to(a[1], a[2] if len(a) == 3 else None)
+    else:
+        sys.exit(__doc__)
