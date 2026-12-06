@@ -2,6 +2,7 @@
 //! Ctrl, then asks the kernel for a shutdown hard error, which bug-checks. The blue STOP screen the HAL draws then replaces the
 //! desktop; the host saves it. With no `ack` on the command line the program waits a fixed minute instead. With `busy` a
 //! second thread pushes images and fills the whole time, so the stop lands in the middle of the display driver's drawing.
+//! With `cut` the display driver is first asked to leave a command half-written on the board (a header with no operands).
 #![no_std]
 #![no_builtins]
 
@@ -19,6 +20,7 @@ extern "C" {
     fn CreateSolidBrush(color: u32) -> Handle;
     fn SelectObject(hdc: Hdc, obj: Handle) -> Handle;
     fn GdiFlush() -> i32;
+    fn ExtEscape(hdc: Hdc, esc: i32, cbin: i32, pin: *const u8, cbout: i32, pout: *mut u8) -> i32;
     fn GetDeviceCaps(hdc: Hdc, index: i32) -> i32;
     fn Sleep(ms: u32);
     fn GetCommandLineA() -> *const u8;
@@ -34,6 +36,8 @@ extern "C" {
 
 const PATCOPY: u32 = 0x00F0_0021;
 const VK_CONTROL: i32 = 0x11;
+/// The display driver's test escape (`gdi-core`'s `ESC_CUT`); only `odsy-cut.dll` answers it.
+const ESC_CUT: i32 = 0x1F04;
 const SE_SHUTDOWN_PRIVILEGE: u32 = 19;
 const OPTION_SHUTDOWN_SYSTEM: u32 = 6;
 /// STATUS_SYSTEM_PROCESS_TERMINATED, the status the kernel's own csrss-death bug check carries.
@@ -41,21 +45,15 @@ const STATUS: i32 = 0xC000_021Au32 as i32;
 /// Where the pointer waits: left of centre and low, over a part of the STOP screen that has no text.
 const POINTER: (i32, i32) = (200, 700);
 
-unsafe fn acked() -> bool {
-    let mut p = GetCommandLineA();
-    let mut last = [0u8; 3];
-    while *p != 0 {
-        last = [last[1], last[2], *p];
-        p = p.add(1);
-    }
-    last == *b"ack"
-}
-
-unsafe fn busy() -> bool {
+/// Whether the command line has `word` in it. Each test stops at the string's end, so nothing past it is read.
+unsafe fn has(word: &[u8]) -> bool {
     let mut p = GetCommandLineA();
     while *p != 0 {
-        // each test stops at the string's end, so nothing past it is read
-        if *p == b'b' && *p.add(1) == b'u' && *p.add(2) == b's' && *p.add(3) == b'y' {
+        let mut i = 0;
+        while i < word.len() && *p.add(i) == word[i] {
+            i += 1;
+        }
+        if i == word.len() {
             return true;
         }
         p = p.add(1);
@@ -97,7 +95,7 @@ unsafe extern "system" fn repaint(hdc: *mut c_void) -> u32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn start() -> ! {
-    let ack = acked();
+    let ack = has(b"ack");
     // let the logon finish and the shell's own painting settle first
     Sleep(30_000);
     GetAsyncKeyState(VK_CONTROL); // forget the Ctrl of the logon keys
@@ -120,9 +118,13 @@ pub unsafe extern "C" fn start() -> ! {
     } else {
         Sleep(60_000);
     }
-    if busy() {
+    if has(b"busy") {
         CreateThread(null_mut(), 0, repaint, hdc, 0, null_mut());
         Sleep(600);
+    }
+    if has(b"cut") {
+        // the display driver leaves a command half-written, then the kernel stops
+        ExtEscape(hdc, ESC_CUT, 0, null_mut(), 0, null_mut());
     }
     let mut was = 0u8;
     RtlAdjustPrivilege(SE_SHUTDOWN_PRIVILEGE, 1, 0, &mut was);

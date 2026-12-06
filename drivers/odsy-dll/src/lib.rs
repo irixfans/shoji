@@ -65,6 +65,7 @@ pub struct OdsyDriver;
 impl Driver for OdsyDriver {
     type Chip = Board;
     const NAME: &'static str = "odsy";
+    const CUT_ESCAPE: bool = cfg!(feature = "cut-check");
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();

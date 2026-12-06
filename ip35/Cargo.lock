@@ -85,10 +85,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "glob"
@@ -104,17 +118,23 @@ dependencies = [
  "bedrock",
  "bridge",
  "hal-common",
+ "hal-display",
  "ioc3",
  "ioc4",
  "m48t35",
  "mips-cpu",
  "mmio",
  "nt-bindings",
+ "odsy",
  "pic",
 ]
 
 [[package]]
 name = "hal-common"
+version = "0.0.0"
+
+[[package]]
+name = "hal-display"
 version = "0.0.0"
 
 [[package]]
@@ -215,6 +235,21 @@ version = "0.0.0"
 dependencies = [
  "bindgen",
 ]
+
+[[package]]
+name = "odsy"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "mmio",
+ "odsy-defs",
+]
+
+[[package]]
+name = "odsy-defs"
+version = "0.0.0"
 
 [[package]]
 name = "pic"

@@ -4,6 +4,19 @@ run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-desktop"   # no INSTALLED, s
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 
+# The PS/2 mouse: QEMU's model keeps what a long move leaves over for the next one, so no move is over 100 counts but the first, which
+# leaves the pointer in the top left corner whatever it was doing. NT doubles a packet over 6 counts (measured: 100 counts made 200 pixels,
+# 5 made 5), so 342 right and 184 down put the pointer on Next Tip, which is then clicked.
+[click]
+after = "welcome"
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [42, 0], [0, 100], [0, 84]]
+
+# the tip text of the Welcome box must change when Next Tip is clicked
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [285, 300, 328, 152]
+
 [[marker]]
 re = 'Starting up the system'
 

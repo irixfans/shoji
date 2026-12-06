@@ -6,6 +6,10 @@ about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it,
 proof_dismiss = ["welcome"]
 run = "tools/bootcheck/boot origin300-setup"
 
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
+[install]
+keys = 0
+
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 
@@ -46,28 +50,11 @@ re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 [[marker]]
 re = 'ioc3kbd: ready'
 
-# the end of GUI mode: its closing dialog, before the key that restarts the computer
-[[screen]]
-shot = "install-done"
-crop = [150, 176, 345, 16]
-sha256 = "da9a74f908952e1857c32aba9036fc4538deed52230a276a5cb95eb99db94e21"
-
-# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
-[[screen]]
-shot = "logon-dialog"
-crop = [128, 90, 385, 100]
-sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
-
-# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+# the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
 [[screen]]
 shot = "desktop"
 crop = [0, 452, 58, 28]
 sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
-
-# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
-[begin_logon]
-crop = [160, 125, 320, 110]
-sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
 [[proof]]

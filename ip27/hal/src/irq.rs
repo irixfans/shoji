@@ -189,22 +189,23 @@ pub fn high_source(cause: u32) -> Option<High> {
 /// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
 const PEND_MOD_SET: u64 = 0x100;
 
-/// Where NT processor `cpu` takes interrupts: its node and the slice on that node's Hub. A second
-/// processor on another node (`peer`) is that node's slice A.
-pub fn target(cpu: u8, peer: Option<u8>) -> (u8, u8) {
-    match (cpu, peer) {
-        (1, Some(nasid)) => (nasid, 0),
-        _ => (0, cpu),
-    }
+/// Processors the HAL starts: two nodes of two, the largest population the stage numbers.
+pub const MAX_CPUS: u8 = 4;
+
+/// Where NT processor `cpu` takes interrupts: its node and the slice on that node's Hub. The
+/// processors fill a node's slices (`slices` is 1 or 2) before the next node's, as the stage's
+/// parked processors take their restart blocks.
+pub fn target(cpu: u8, slices: u8) -> (u8, u8) {
+    (cpu / slices, cpu % slices)
 }
 
 /// Raises the IPI level of each NT processor in `mask` (bit n is processor n), sent by processor
 /// `me`. A processor on another node is reached through that node's Hub registers, named in the address.
-pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, me: u8, peer: Option<u8>) {
-    for cpu in 0..2u8 {
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, me: u8, slices: u8) {
+    for cpu in 0..MAX_CPUS {
         if mask & (1 << cpu) != 0 {
-            let (nasid, slice) = target(cpu, peer);
-            let at = if nasid == target(me, peer).0 {
+            let (nasid, slice) = target(cpu, slices);
+            let at = if nasid == target(me, slices).0 {
                 hub::HUB_PI + pi::INT_PEND_MOD
             } else {
                 (nasid as u64) << 32 | hub::HUB_NAMED + pi::INT_PEND_MOD
@@ -443,17 +444,17 @@ mod tests {
     #[test]
     fn an_ipi_is_a_second_bank_level_per_target_cpu() {
         let mut r = Recorder::new();
-        send_ipi(&mut r, 0b10, 0, None);
-        send_ipi(&mut r, 0b01, 0, None);
+        send_ipi(&mut r, 0b10, 0, 2);
+        send_ipi(&mut r, 0b01, 0, 2);
         assert_eq!(r.io_writes(), [(0x0100_0090, 8, 0x141u64.swap_bytes()), (0x0100_0090, 8, 0x140u64.swap_bytes())]);
     }
 
     #[test]
     fn a_processor_on_another_node_is_that_nodes_slice_a_through_its_named_registers() {
         let mut r = Recorder::new();
-        send_ipi(&mut r, 0b10, 0, Some(1));
-        send_ipi(&mut r, 0b01, 1, Some(1));
-        send_ipi(&mut r, 0b10, 1, Some(1));
+        send_ipi(&mut r, 0b10, 0, 1);
+        send_ipi(&mut r, 0b01, 1, 1);
+        send_ipi(&mut r, 0b10, 1, 1);
         assert_eq!(
             r.io_writes(),
             [
@@ -462,6 +463,31 @@ mod tests {
                 (0x0100_0090, 8, 0x140u64.swap_bytes()),
             ]
         );
+    }
+
+    #[test]
+    fn two_nodes_of_two_processors_fill_a_node_before_the_next() {
+        assert_eq!((0..4).map(|c| target(c, 2)).collect::<Vec<_>>(), [(0, 0), (0, 1), (1, 0), (1, 1)]);
+        assert_eq!((0..2).map(|c| target(c, 1)).collect::<Vec<_>>(), [(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn an_ipi_to_every_other_processor_of_two_nodes_of_two_reaches_each_slice_of_each_hub() {
+        let mut r = Recorder::new();
+        // from processor 3 (node 1, slice B) to all of 0, 1 and 2
+        send_ipi(&mut r, 0b0111, 3, 2);
+        assert_eq!(
+            r.io_writes(),
+            [
+                (0x0_0180_0090, 8, 0x140u64.swap_bytes()),
+                (0x0_0180_0090, 8, 0x141u64.swap_bytes()),
+                (0x0100_0090, 8, 0x140u64.swap_bytes()),
+            ]
+        );
+        // from processor 0 to node 1's two slices
+        let mut r = Recorder::new();
+        send_ipi(&mut r, 0b1100, 0, 2);
+        assert_eq!(r.io_writes(), [(0x1_0180_0090, 8, 0x140u64.swap_bytes()), (0x1_0180_0090, 8, 0x141u64.swap_bytes())]);
     }
 
     #[test]

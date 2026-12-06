@@ -75,6 +75,7 @@ pub fn calibrate<B: Backend>(b: &mut B) -> Calibration {
 }
 
 /// The system clock: Compare advances by one interval per interrupt.
+#[derive(Clone, Copy)]
 pub struct Clock {
     pub interval: u32,
     pub compare: u32,

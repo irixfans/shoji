@@ -45,6 +45,8 @@ pub struct Writer<F, R, L> {
     /// Most words in one burst; at least the longest command.
     pub burst_limit: u32,
     pub wait: Wait,
+    /// How long a poll that outlasts `wait` keeps going, in microseconds; zero leaves `wait` the whole bound.
+    pub bound_us: u64,
     pub sync: SyncPolicy,
 }
 
@@ -108,6 +110,26 @@ impl<F: Flow, R: Framer, L: LaneRule> Writer<F, R, L> {
         Ok(())
     }
 
+    /// Stores the first `words.len()` words of one command and stops, leaving the rest owed: what a bug check finds when
+    /// it stops a writer mid-command, for tests that need a board left that way.
+    pub fn send_cut<B: Io + Stall>(&mut self, b: &mut B, acct: &mut Accounting, words: &[u32]) -> Result<(), Error> {
+        self.ready(acct)?;
+        if acct.is_open() {
+            return Err(Error::Open);
+        }
+        let Some(&first) = words.first() else { return Err(Error::Truncated(0)) };
+        let n = self.framer.len(first) as usize;
+        if n <= words.len() {
+            return Err(Error::BadCommand(0));
+        }
+        self.poll(b, acct, words.len() as u32)?;
+        for (i, &w) in words.iter().enumerate() {
+            self.store(b, acct, w, i == 0, (n - 1 - i) as u32);
+        }
+        self.end_burst(b, acct);
+        Ok(())
+    }
+
     fn ready(&self, acct: &Accounting) -> Result<(), Error> {
         if acct.is_dead() {
             return Err(Error::Dead);
@@ -116,9 +138,9 @@ impl<F: Flow, R: Framer, L: LaneRule> Writer<F, R, L> {
     }
 
     /// Waits until the board takes `need` words; returns how many it takes, capped at the burst limit.
-    fn poll<B: Io + Stall>(&mut self, b: &mut B, acct: &mut Accounting, need: u32) -> Result<u32, Error> {
+    pub fn poll<B: Io + Stall>(&mut self, b: &mut B, acct: &mut Accounting, need: u32) -> Result<u32, Error> {
         let flow = &mut self.flow;
-        match self.wait.run(b, |b| Some(flow.free(b)).filter(|&f| f >= need)) {
+        match self.wait.run_for(b, self.bound_us, |b| Some(flow.free(b)).filter(|&f| f >= need)) {
             Ok(f) => Ok(f.min(self.burst_limit)),
             Err(_) => {
                 acct.dead = 1;

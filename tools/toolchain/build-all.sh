@@ -70,7 +70,7 @@ in_tooling() {
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
-  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs test_build_sh)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs test_build_sh test_names)
   (cd /src/ip27/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
@@ -78,7 +78,7 @@ in_tooling() {
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
   (cd /src/tools/ntsetup && python3 -m unittest test_refresh test_oemtree test_clonename test_probecheck test_checkinstall)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)
@@ -87,6 +87,7 @@ in_tooling() {
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   python3 -I /src/tools/toolchain/test_test_host.py
   python3 -I /src/tools/toolchain/test_build_all.py
+  (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd /src/ip27/guest && python3 -m unittest test_hivepatch)

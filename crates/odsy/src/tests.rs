@@ -510,3 +510,34 @@ fn a_board_that_never_drains_is_a_fault_not_a_hang() {
     assert_eq!(h.fill(0, 0, 8, 8), Err(hal_display::Fault));
     assert_eq!(h.bus().status_reads(), reads);
 }
+
+// ---- taking the board back after a display driver
+
+#[test]
+fn driver_ran_resets_and_restarts_the_board_then_the_head_draws() {
+    let mut h = TextHead::new(started_board(), fifo(SyncPolicy::PerBurst), 1280, 1024).with_takeback(window(Lane::Through), 8);
+    h.driver_ran();
+    let mut set_up = Vec::<u32>::new();
+    crate::setup::engine_words(&mut set_up);
+    assert_eq!(h.bus().rec.io_writes()[0], (BASE + 0x100c, 4, 0x200));
+    assert!(h.bus().stored().ends_with(&set_up), "the console driver's words are the last through the command port");
+    let sent = h.bus().stored().len();
+    h.reset(BLUE, WHITE).unwrap();
+    assert_eq!(h.bus().stored()[sent..], quads(&[(0, 0, 1280, 1024, 0x00aa_0000)])[..]);
+}
+
+#[test]
+fn a_take_back_that_fails_leaves_the_head_dead() {
+    let mut b = started_board();
+    b.rec.regs.insert(BASE + 0x201594, 0);
+    let mut h = TextHead::new(b, fifo(SyncPolicy::PerBurst), 1280, 1024).with_takeback(window(Lane::Through), 8);
+    h.driver_ran();
+    assert_eq!(h.reset(BLUE, WHITE), Err(hal_display::Fault));
+}
+
+#[test]
+fn a_head_with_no_take_back_leaves_the_board_alone() {
+    let mut h = text_head(Board::ready());
+    h.driver_ran();
+    assert!(h.bus().rec.ops.is_empty());
+}

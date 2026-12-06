@@ -18,8 +18,10 @@ isp12160 = ["dep:qlogic-isp"]
 pic = ["isp12160", "dep:pic", "dep:ioc4"]
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
 ip30 = []
-# With ip30: start the VPro board at widget 11 as the PROM's graphics console install does (reset, command FIFO, scan-out), for NT's odsy.sys to inherit.
+# With ip30 (widget 11) or ip35 (the Fuel's widget 13): start the VPro board as the PROM's graphics console install does (reset, command FIFO, scan-out), for NT's odsy.sys to inherit.
 vpro = ["dep:odsy", "dep:mmio", "mmio/kx", "mmio/uncached-xkphys"]
+# With ip30: find an IMPACT board on a graphics port (widgets 9 to 12) and describe it in the display node, for NT's mgras.sys. Not with vpro.
+impact = ["dep:mgras", "dep:mmio", "mmio/kx", "mmio/uncached-xkphys"]
 # The O2 (IP32) on QEMU, little-endian from reset.
 o2 = []
 # The O2's ARC layer inside the PROM image (ip32/prom, option arcfw): the PROM did the hardware set-up and serves console, disks and environment.

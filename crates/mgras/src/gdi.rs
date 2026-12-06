@@ -13,13 +13,14 @@ use crate::packet::{fill, Block, Op};
 pub const IOCTL_REGS: u32 = 0x0023_2000;
 pub use gdi_core::IOCTL_SAY;
 
-/// What `IOCTL_REGS` returns: the window's address where the KX window reaches it (the widget number shifted left 24)
-/// and the lane rule as [`crate::display::lane_code`] gives it.
+/// What `IOCTL_REGS` returns: the window's address where the KX window reaches it (the widget number shifted left 24), or
+/// when `mapped` is set the pointer the OS mapped for it (the Octane's), and the lane rule as [`crate::display::lane_code`] gives it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RegsReply {
     pub base: u32,
     pub lane: u32,
+    pub mapped: u32,
 }
 
 impl RegsReply {

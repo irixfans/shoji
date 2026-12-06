@@ -2,6 +2,7 @@
 
 #![allow(dead_code, unused_unsafe)]
 
+use crate::names;
 use core::arch::asm;
 use core::mem::MaybeUninit;
 use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8};
@@ -96,23 +97,7 @@ const S_REMOTE_HUB: i64 = -30856; // 0x9200_0000_0180_0000: a node's Hub window,
 
 const IIO_ILCSR: u64 = 0x40_0128; // I/O interface link control: bit 10 link enable, bit 13 ready
 
-unsafe extern "C" {
-    fn fn_04010() -> u64;
-    fn fn_03fec() -> u64;
-    fn fn_5ad4c() -> u64;
-    fn fn_045bc(ticks: u64);
-    fn fn_56610(fmt: u64, a1: u64);
-    fn fn_57844(fmt: u64, a1: u64, a2: u64);
-    fn fn_5ad88(us: u64);
-    fn fn_05ea8(node: u64) -> u64;
-    fn fn_5485c(node: u64) -> u64;
-    fn fn_03fe0(a0: u64);
-    fn fn_26c1c(a0: u64, a1: u64) -> u64;
-    fn fn_26d3c(a0: u64) -> u64;
-    fn fn_26d78(a0: u64);
-    fn fn_37c68(base: u64, ctx: u64, flags: u64, a2: u64, a4: u64);
-    fn fn_5ac1c() -> u64;
-}
+
 
 /// 0x3ff8: the console's default baud rate.
 #[inline(never)]
@@ -151,16 +136,16 @@ pub unsafe extern "C" fn uart_init(base: u64, baud: i64) {
         let slot = slots.as_mut_ptr() as *mut i64;
         frame_pad(&mut slots);
         core::ptr::write_volatile(slot, baud);
-        fn_56610(pool_b!(31520), base);
-        let deadline = fn_5ad4c().wrapping_add(10000);
+        names::console_printf_locked(pool_b!(31520), base);
+        let deadline = names::usec_now().wrapping_add(10000);
         loop {
-            if rd8(base + 5) & 0x40 != 0 || fn_5ad4c() >= deadline {
+            if rd8(base + 5) & 0x40 != 0 || names::usec_now() >= deadline {
                 break;
             }
-            fn_045bc(200);
+            names::spin_delay(200);
         }
         wr8(base + 3, 0x80);
-        fn_045bc(200);
+        names::spin_delay(200);
         // (baud * 8 + 0x6fe5d5) / (baud * 16) as a 32-bit signed divide that traps on a zero divisor,
         // as SGI's compiler emitted it.
         let q: i64;
@@ -175,17 +160,17 @@ pub unsafe extern "C" fn uart_init(base: u64, baud: i64) {
             options(nomem, nostack)
         );
         wr8(base + 1, (q >> 8) as u8);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base, q as u8);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base + 7, 6);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base + 3, 3);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base + 1, 0);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base + 2, 1);
-        fn_045bc(200);
+        names::spin_delay(200);
         wr8(base + 2, 7);
         wr8(base + 4, 3);
     }
@@ -238,7 +223,7 @@ pub unsafe extern "C" fn ioc3_uart_read(base: u64, port: u64, who: u64) -> u64 {
         loop {
             let prev = v;
             let lsr = if port != 0 { lbu::<373>(regs) } else { lbu::<381>(regs) };
-            fn_5ad88(10);
+            names::delay_usec(10);
             v = prev + 1;
             if lsr & 1 != 0 {
                 timed_out = prev == 1000;
@@ -252,7 +237,7 @@ pub unsafe extern "C" fn ioc3_uart_read(base: u64, port: u64, who: u64) -> u64 {
         if timed_out {
             let letter: u64;
             core::arch::asm!("addiu {l}, {p}, 65", l = out(reg) letter, p = in(reg) port, options(pure, nomem, nostack));
-            fn_57844(pool_c!(8776), who, letter);
+            names::console_printf(pool_c!(8776), who, letter);
         }
         if port != 0 { lbu64::<368>(regs) } else { lbu64::<376>(regs) }
     }
@@ -274,10 +259,10 @@ pub unsafe extern "C" fn uart_putc(c: u64) -> i64 {
         } else {
             ch = c.wrapping_sub(256);
         }
-        let uart = fn_03fec();
-        let deadline = fn_5ad4c().wrapping_add(UART_WAIT);
+        let uart = names::get_f4();
+        let deadline = names::usec_now().wrapping_add(UART_WAIT);
         while rd8(uart + UART_LSR) & UART_THRE == 0 {
-            if deadline < fn_5ad4c() {
+            if deadline < names::usec_now() {
                 return -1;
             }
         }
@@ -293,14 +278,14 @@ pub unsafe extern "C" fn uart_putc(c: u64) -> i64 {
 #[unsafe(link_section = ".text.ovf.fn_3978c")]
 pub unsafe extern "C" fn read_junk_uart_byte(node: u64, allow: u64, out: u64) -> i64 {
     unsafe {
-        let start = fn_5ad4c();
-        if fn_05ea8(node) == 0 {
+        let start = names::usec_now();
+        if names::config_flag_slot_check(node) == 0 {
             return -11;
         }
         let nshift = node << 32;
-        let x1 = fn_5485c(node) & 0xf;
+        let x1 = names::node_slot_id(node) & 0xf;
         let e1 = rd64(gp_ptr::<GP_HUB_PI>() + PI_CPU_NUM + nshift).wrapping_add((x1 + x1) as u32 as u64).wrapping_add(222);
-        let x2 = fn_5485c(node) & 0xf;
+        let x2 = names::node_slot_id(node) & 0xf;
         let e2 = rd64(gp_ptr::<GP_HUB_PI>() + PI_CPU_NUM + nshift).wrapping_add((x2 + x2) as u32 as u64).wrapping_add(230);
         let deadline = start.wrapping_add(allow);
         let uart = gp_ptr::<GP_HUB_JUNK_UART>() + nshift;
@@ -311,13 +296,13 @@ pub unsafe extern "C" fn read_junk_uart_byte(node: u64, allow: u64, out: u64) ->
                     break;
                 }
             }
-            if deadline < fn_5ad4c() {
+            if deadline < names::usec_now() {
                 return -4;
             }
         }
         loop {
             if out != 0 {
-                wr64(out, fn_5ad4c());
+                wr64(out, names::usec_now());
             }
             let seen = loop {
                 if rd64(uart + JUNK_UART_STATUS) & 1 != 0 {
@@ -329,11 +314,11 @@ pub unsafe extern "C" fn read_junk_uart_byte(node: u64, allow: u64, out: u64) ->
                         break e2;
                     }
                 }
-                if deadline < fn_5ad4c() {
+                if deadline < names::usec_now() {
                     return -4;
                 }
             };
-            let stable_until = fn_5ad4c().wrapping_add(250);
+            let stable_until = names::usec_now().wrapping_add(250);
             loop {
                 if rd64(uart + JUNK_UART_STATUS) & 1 == 0 {
                     break;
@@ -341,7 +326,7 @@ pub unsafe extern "C" fn read_junk_uart_byte(node: u64, allow: u64, out: u64) ->
                 if rd64(uart) & 0xff != seen {
                     break;
                 }
-                let t = fn_5ad4c();
+                let t = names::usec_now();
                 if deadline < t {
                     return -4;
                 }
@@ -387,18 +372,18 @@ pub unsafe extern "C" fn program_ioc3_uart(base: u64) -> u64 {
 #[inline(never)]
 pub unsafe extern "C" fn ioc3_uart_setup(ctx: u64) -> u64 {
     unsafe {
-        fn_03fe0(rd64(ctx));
+        names::set_f4(rd64(ctx));
         let baud = rd16(ctx + 24) as i16 as i64 as u64;
         let regs = rd64(ctx + 16);
         let pool = slot!(S_POOL_A);
         crate::console::console_printf_locked((pool + 31544) as *const u8, regs + 40);
-        fn_26d78(ctx);
+        names::pci_enable_master(ctx);
         wr32(rd64(ctx + 16) + 40, 0x2_2e5e);
         crate::console::console_printf_locked((slot!(S_POOL_A) + 31576) as *const u8, rd32(rd64(ctx + 16) + 40));
         wr32(rd64(ctx + 16) + 60, 0);
         wr32(rd64(ctx + 16) + 52, 0x30_00c0);
-        let rate = if fn_26d3c(baud) != 0 { baud } else { 9600 };
-        fn_26c1c(rd64(ctx), rate)
+        let rate = if names::baud_rate_supported(baud) != 0 { baud } else { 9600 };
+        names::uart_init(rd64(ctx), rate)
     }
 }
 
@@ -413,12 +398,12 @@ pub unsafe extern "C" fn uart_attach(ctx: u64, flags: u64, a2: u64, _a3: u64, a4
         wr64(ctx + 40, 0);
         wr32(ctx + 28, 0);
         wr64(ctx, 0);
-        let base = (fn_5ac1c() << 32).wrapping_add(slot!(S_REMOTE_HUB));
+        let base = (names::node_number_5ac1c() << 32).wrapping_add(slot!(S_REMOTE_HUB));
         let ilcsr = rd64(base + IIO_ILCSR);
         if (ilcsr >> 12) & 2 == 0 || ((ilcsr << 53) as i64) >= 0 {
             return -1;
         }
-        fn_37c68(base, ctx, flags, a2, a4);
+        names::find_io_console(base, ctx, flags, a2, a4);
         if flags & 1 != 0 {
             crate::console::console_printf((slot!(S_POOL_C) + 19472) as *const u8, rd64(ctx));
         }

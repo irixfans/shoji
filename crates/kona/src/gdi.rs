@@ -4,7 +4,7 @@ use crate::attach::Pipe;
 use crate::lanes::Rule;
 use crate::tokens::{self as tk, Mode};
 use crate::wire::{Level, XFramer};
-use cmd_core::{Accounting, Flow, LaneRule, Stall, SyncPolicy, Writer};
+use cmd_core::{Accounting, LaneRule, Stall, SyncPolicy, Writer};
 use gdi_core::{Mirror, Rect};
 use mmio::Io;
 
@@ -55,11 +55,19 @@ pub struct Chip<B: Io + Stall> {
     /// `X_LOADPOS` is sent with the first push, or the first fill.
     pos_loaded: bool,
     sent_at_reset: u64,
+    on_dead: (fn(usize), usize),
 }
 
 impl<B: Io + Stall> Chip<B> {
     pub fn new(io: B, pipe: &Pipe, mode: Mode, width: i32, height: i32) -> Self {
-        Chip { io, acct: Accounting::new(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0 }
+        Chip { io, acct: Accounting::new(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0) }
+    }
+
+    /// Calls `f(ctx)` once, when a wait on the full command FIFO runs out and the pipe is given up: every later call draws
+    /// nothing. `ctx` is whatever `f` needs, since a display driver DLL may not have a `.bss` for a static.
+    pub fn on_dead(mut self, f: fn(usize), ctx: usize) -> Self {
+        self.on_dead = (f, ctx);
+        self
     }
 
     /// Finishes a command a bug check cut off, with the zero words it owes (the STOP path).
@@ -75,6 +83,9 @@ impl<B: Io + Stall> Chip<B> {
     fn ok(&mut self, r: Result<(), cmd_core::Error>) -> bool {
         if let Err(e) = r {
             self.fault = Some(Fault::Bus(e));
+            if e == cmd_core::Error::Timeout {
+                (self.on_dead.0)(self.on_dead.1);
+            }
         }
         r.is_ok()
     }
@@ -94,14 +105,7 @@ impl<B: Io + Stall> Chip<B> {
         let (w, b, acct) = (&mut self.writer, &mut self.io, &mut self.acct);
         let mut first = true;
         while left != 0 {
-            let flow = &mut w.flow;
-            let room = match w.wait.run(b, |b| Some(flow.free(b)).filter(|&f| f != 0)) {
-                Ok(f) => f.min(w.burst_limit).min(left),
-                Err(_) => {
-                    acct.dead = 1;
-                    return Err(Error::Timeout);
-                }
-            };
+            let room = w.poll(b, acct, 1)?.min(left);
             for _ in 0..room {
                 let v = words.next().unwrap_or(0);
                 w.lane.store32(b, w.port, v);

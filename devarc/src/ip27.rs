@@ -37,6 +37,9 @@ const VA_BRIDGE: u32 = 0xc200_0000;
 #[cfg(feature = "origin2000")]
 const VA_CARRIER: u32 = 0xc800_0000;
 const IOC3_DEV: u32 = 2;
+/// Where the first IOC3 card on the carrier's Bridge has its BAR0, clear of the RAD4's megabytes at 0x1060_0000.
+#[cfg(feature = "origin2000")]
+const CARRIER_IOC3_PCI: u32 = 0x1000_0000;
 const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
 const NVRAM: u32 = VA_BRIDGE + IOC3_WIN + 0x80000;
@@ -75,25 +78,31 @@ global_asm!(
     "  ori $9, $9, 0x80",
     "  mtc0 $9, $12",
     "  nop", "  nop", "  nop", "  nop",
-    "  lui $10, 0x9200",
-    "  dsll32 $10, $10, 0",
-    "  lui $11, 0x0100",
-    "  ori $11, $11, 0x20",
-    "  or $10, $10, $11",
-    "  ld $12, 0($10)",
-    "  move $14, $0",
+    "  lui $25, 0x9200",
+    "  dsll32 $25, $25, 0",
+    "  lui $10, 0x0100",
+    "  or $10, $10, $25",
+    "  ld $12, 0x20($10)",
+    // $24 is this processor's slice (PI_CPU_NUM, nonzero for slice B)
+    "  sltu $24, $0, $12",
     ".if {o2k}",
-    "  lui $11, 0x9200",
-    "  dsll32 $11, $11, 0",
-    "  lui $13, 0x0122",
-    "  ori $13, $13, 0x48",
-    "  or $11, $11, $13",
-    "  ld $13, 0($11)",
+    "  lui $11, 0x0122",
+    "  or $11, $11, $25",
+    "  ld $13, 0x48($11)",
     // a little-endian processor reads a Hub doubleword byte-swapped: the low byte is the top one
     "  dsrl32 $13, $13, 24",
     "  andi $13, $13, 7",
     "  xori $14, $13, 7",
     "  or $12, $12, $14",
+    // $24 becomes the restart block this processor takes: a node's slices, then the next node's (PI_CPU_PRESENT_B says
+    // whether a Hub has two). Only two nodes are numbered, and alike: a third node's processors would take node 1's blocks.
+    "  beqz $14, 9f",
+    "  ld $13, 0x48($10)",
+    "  dsrl32 $13, $13, 24",
+    "  andi $13, $13, 1",
+    "  addiu $13, $13, 1",
+    "  addu $24, $24, $13",
+    "9:",
     ".endif",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
@@ -135,7 +144,7 @@ global_asm!(
     "  j fw_main",
     "  nop",
     ".endif",
-    // Wait for the SPB's restart blocks, take the second, mark it ready and wait for the HAL to set
+    // Wait for the SPB's restart blocks, take the one for this processor's place ($24), mark it ready and wait for the HAL to set
     // ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the save area
     // and jumps there with interrupts off, in kernel mode with the FPU on.
     "secondary:",
@@ -173,26 +182,30 @@ global_asm!(
     "4:",
     ".endif",
     "  lui $9, 0xa000",
-    "  ori $9, $9, 0x1000",
-    "  lw $10, 0($9)",
+    "  lw $10, 0x1000($9)",
     "  lui $11, 0x5343",
     "  ori $11, $11, 0x5241",
     "  bne $10, $11, secondary",
-    "  nop",
-    "  lw $10, 12($9)",
+    "  lw $10, 0x100c($9)",
     "  beqz $10, secondary",
-    "  nop",
-    "  lw $10, 12($10)",
+    // The blocks are contiguous (`arcfw::restart::Blocks`) and the link in the block before this processor's (offset 12
+    // less 64) is set once this one is built. A restart leaves the SPB and the links stale until .bss is cleared and the
+    // blocks rebuilt, which loses a READY set meanwhile, so the whole check repeats until START and READY is set only
+    // while it is clear (a store over START would lose the HAL's).
+    "  sll $11, $24, 6",
+    "  addu $10, $10, $11",
+    "  lw $10, -52($10)",
     "  beqz $10, secondary",
     "  nop",
     "  lw $11, 28($10)",
+    "  andi $12, $11, 0x100",
+    "  bnez $12, 3f",
+    "  andi $12, $11, 0x40",
+    "  bnez $12, secondary",
     "  ori $11, $11, 0x40",
+    "  b secondary",
     "  sw $11, 28($10)",
-    "3: lw $11, 28($10)",
-    "  andi $11, $11, 0x100",
-    "  beqz $11, 3b",
-    "  nop",
-    "  lw $4, 40($10)",
+    "3: lw $4, 40($10)",
     "  lw $9, 44($10)",
     "  lui $8, 0x2000",
     "  mtc0 $8, $12",
@@ -600,7 +613,7 @@ fn find_kona() -> Option<kona::display::Config> {
         if !(is_xg(raw) || is_xg(raw.swap_bytes())) {
             continue;
         }
-        let mut kx = kona::kx::Kx { stall: stage_stall };
+        let mut kx = kona::kx::Kx { stall: stage_stall, now_us: None };
         let wait = cmd_core::Wait { polls: 5000, stall_us: 1 };
         match kona::bring_up(&mut kx, u64::from(widget) << 24, wait, 0, 4096) {
             Ok(p) => {
@@ -839,14 +852,15 @@ fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32) -> [u8; 72]
     b
 }
 
-/// Processors the HAL can start: slice B of this Hub, or the one on the Hub numbered 1 (two restart blocks).
+/// Processors the HAL can start, one restart block each: this Hub's slices and, when it answered, the Hub numbered 1's,
+/// taken to be fitted alike (a machine of unequal nodes or of three or more is not numbered).
 fn cpu_count() -> u32 {
     let slice_b = unsafe { hub_rd(VA_HUB + hub::pi::CPU_PRESENT_B as u32) } & 1 != 0;
     #[cfg(feature = "origin2000")]
-    let partner = *NODE1.m();
+    let nodes = 1 + u32::from(*NODE1.m());
     #[cfg(not(feature = "origin2000"))]
-    let partner = false;
-    1 + u32::from(slice_b || partner)
+    let nodes = 1;
+    nodes * (1 + u32::from(slice_b))
 }
 
 fn trim(id: &[u8]) -> &str {
@@ -945,6 +959,16 @@ fn boot() -> ! {
     let rad4 = bring_up_rad4(8, VA_BRIDGE, &slots, mask, IOC3_DEV as u8).map(|c| (c, 0));
     #[cfg(feature = "origin2000")]
     let rad4 = rad4.or_else(|| carrier.as_ref().and_then(|c| bring_up_rad4(c.widget, VA_CARRIER, &c.slots, c.mask, 0xff)).map(|c| (c, 1)));
+    // an IOC3 on the carrier gives the guest its keyboard, and ioc3kbd.sys never asks the HAL to place a BAR, so it is placed here
+    #[cfg(feature = "origin2000")]
+    for c in &carrier {
+        let cards = c.slots.iter().enumerate().filter(|(_, s)| s.present && s.vendor == 0x10a9 && s.device == 0x0003);
+        for (n, (d, _)) in cards.enumerate() {
+            let pci = CARRIER_IOC3_PCI + 0x20_0000 * n as u32;
+            bridge::pci::place_bar0(&mut mmio::Mmio, c.widget, d as u8, pci);
+            arcfw::p!("carrier IOC3 in slot {} at PCI {:#x}\n", d, pci);
+        }
+    }
 
     // the MediaIO's RAD1: BAR0 at a PCI megabyte of its own, as a PROM places it, so the HAL's packer cannot put it on another BAR
     for (d, s) in slots.iter().enumerate() {
@@ -1044,7 +1068,7 @@ fn boot() -> ! {
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     NVSTORE.m().load(&mut st.env);
-    fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
+    fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), NVSTORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
     } else if st.derive_setup(fw::plat(), NVSTORE.m()) {

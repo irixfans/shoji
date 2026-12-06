@@ -2,6 +2,7 @@
 
 #![allow(dead_code, unsafe_op_in_unsafe_fn, unused_unsafe)]
 
+use crate::names;
 use core::arch::asm;
 use core::mem::MaybeUninit;
 use core::ptr::read_volatile;
@@ -190,52 +191,7 @@ const MSG_LETTERS_TAIL: u64 = POOL_C + 9248;
 /// String base in flash (the gp table's second entry) and the lines these routines print.
 const POOL_C: u64 = 0xc000_0000_1fc6_dfe8;
 
-unsafe extern "C" {
-    fn fn_3f6b8(a0: u64, a1: u64, a2: u64, a3: u64) -> u64;
-    fn fn_3ff10(win: u64, cfg: u64, a2: u64, one: u64, a4: u64) -> u64;
-    fn fn_27b28(win: u64, cfg: u64) -> u64;
-    fn fn_3c674(win: u64, a1: u64, a2: u64, out: *mut u64) -> u64;
-    fn fn_55590(buf: *mut u64) -> u64;
-    fn fn_57844(fmt: u64, ...) -> i64;
-    fn fn_40368(win: u64, slot: u64, off: u64, widget: u64, out: u64, one: u64) -> i64;
-    #[link_name = "fn_3f6b8"]
-    fn fn_3f6b8_h(win: u64, a1: u64, slot: u64, a3: u64) -> u64;
-    fn fn_3f410(addr: u64) -> i64;
-    fn fn_27bdc(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64;
-    #[link_name = "fn_57844"]
-    fn printf(fmt: u64, ...) -> u64;
-    #[link_name = "fn_58a40"]
-    fn report_error(arg: u64, code: u64, text: u64) -> u64;
-    #[link_name = "fn_4667c"]
-    fn clear_buffer(buf: *mut u8, len: u64);
-    #[link_name = "fn_41990"]
-    fn nic_read_via_table(reg: u64, buf: *mut u8) -> u64;
-    #[link_name = "fn_41e5c"]
-    fn str_find(hay: u64, needle: u64) -> u64;
-    #[link_name = "fn_58b60"]
-    fn hwgraph_lookup(nasid: u64, path: u64, out: u64, arg: u64, flag: u64) -> i64;
-    #[link_name = "fn_27024"]
-    fn nvram_valid(base: u64, ctx: u64) -> u64;
-    #[link_name = "fn_3c674"]
-    fn nvram_read(base: u64, key: u64, len: u64, out: *mut u8) -> u64;
-    #[link_name = "fn_26e34"]
-    fn console_setting_parse(s: *const u8) -> u64;
-    #[link_name = "fn_04010"]
-    fn flash_config_nasid() -> u64;
-    #[link_name = "fn_46dc0"]
-    fn nasid_from_config(a: u64) -> i64;
-    #[link_name = "fn_55590"]
-    fn component_nasid(path: *const u8) -> u64;
-    #[link_name = "fn_549b8"]
-    fn current_console() -> u64;
-    #[link_name = "fn_2702c"]
-    fn console_widget(c: u64) -> u64;
-    #[link_name = "fn_419cc"]
-    fn console_slot_for(c: u64, widget: u64) -> u64;
-    fn fn_5ad88(us: u64);
-    #[link_name = "fn_57844"]
-    fn fn_57844_t(fmt: u64, ...) -> u64;
-}
+
 
 /// 0x2712c: resets the IOC3 at `base` and sets its serial control and general-purpose registers.
 #[inline(never)]
@@ -286,8 +242,8 @@ pub unsafe extern "C" fn ioc3_window_value(win: u64, cfg: u64) -> u64 {
     if rd32(cfg) == IOC3_ID {
         a0 = win + 0x80000;
     }
-    fn_3c674(a0, 663, 5, buf.as_mut_ptr() as *mut u64);
-    let v = fn_55590(buf.as_mut_ptr() as *mut u64);
+    names::copy_substring(a0, 663, 5, (buf.as_mut_ptr() as *mut u64 as *mut u8));
+    let v = names::parse_decimal((buf.as_mut_ptr() as *mut u64 as u64)) as u64;
     ((v << 48) as i64 >> 48) as u64
 }
 
@@ -301,7 +257,7 @@ pub unsafe extern "C" fn ioc3_window_value(win: u64, cfg: u64) -> u64 {
 pub unsafe extern "C" fn ioc3_console_probe(a0: u64, a1: u64, a2: u64, rec: u64, second: u64, a5: u64, a6: u64) {
     frame_pad!(6);
     let widget = (a0 >> 24) & 0xff;
-    fn_3f6b8(a0, a1, a2, a5);
+    names::pci_probe_slot(a0, a1, a2, a5);
     let word = (widget << 40) | (((a0 >> 32) & 0xff) << 48) | (a2 << 32);
     let dev = (word >> 32) & 0xff;
     let func = (word >> 39) & 1;
@@ -330,11 +286,11 @@ pub unsafe extern "C" fn ioc3_console_probe(a0: u64, a1: u64, a2: u64, rec: u64,
         wr32(second + 28, w as u32);
     }
     if rd64(rec) == 0 {
-        if fn_3ff10(win, cfg, a6, 1, a5) == 0 {
+        if names::is_console_device(win, cfg, a6, 1, a5) == 0 {
             return;
         }
         wr64(rec, read_volatile(uart.as_ptr()));
-        let v = fn_27b28(win, cfg);
+        let v = names::ioc3_window_value(win, cfg);
         wr16(rec + 26, 1);
         wr16(rec + 24, v as u16);
         let w = lw(cfg);
@@ -362,22 +318,22 @@ pub unsafe extern "C" fn find_ioc3(win: u64, a1: u64, a2: u64, a3: u64, a4: u64,
         let mut slot = 0u64;
         while slot != 8 {
             let mut id: u32 = 0;
-            if fn_40368(win, slot, 0, widget, &mut id as *mut u32 as u64, 1) != 0 {
+            if names::probe_device_id(win, slot, 0, widget, &mut id as *mut u32 as u64, 1) != 0 {
                 if verbose != 0 {
-                    fn_57844(S_GLC_PCIID!(), read_volatile(&id) as i32 as i64 as u64, slot);
+                    names::console_printf(S_GLC_PCIID!(), read_volatile(&id) as i32 as i64 as u64, slot);
                 }
                 if read_volatile(&id) == PCI_ID_IOC3 {
-                    fn_3f6b8_h(win, a1, slot, a4);
+                    names::pci_probe_slot(win, a1, slot, a4);
                     let off = if slot < 2 { 0x20_0000 * (1 + slot) } else { 0x40_0000 + (slot << 20) };
                     let addr = XKPHYS_UNCACHED + (nasid << 32) + (widget << 24) + off;
-                    if fn_3f410(addr) == 0 {
-                        return fn_27bdc(win, a1, slot, a2, a3, a4, a5);
+                    if (names::ioc3_nic_is_serial_card(addr) as i64) == 0 {
+                        return names::ioc3_console_probe(win, a1, slot, a2, a3, a4, a5);
                     }
                 }
             }
             slot += 1;
         }
-        fn_57844(S_NO_IOC3_WARN!())
+        (names::console_printf(S_NO_IOC3_WARN!()) as i64)
     }
 }
 
@@ -391,7 +347,7 @@ pub unsafe extern "C" fn check_letters(verbose: u64, go_on: u64, base: u64, inde
         let mut s0 = base.wrapping_add((((index as u32) << 8) as i32 as i64 as u64) << 3);
         let letter0 = (index as u32).wrapping_add(65) as i32 as i64 as u64;
         if verbose != 0 {
-            fn_57844_t(MSG_LETTERS_HEAD, id, letter0, s0.wrapping_add(1024));
+            names::console_printf(MSG_LETTERS_HEAD, id, letter0, s0.wrapping_add(1024));
         }
         let end = s0.wrapping_add(1008);
         let mut j: u32 = 0;
@@ -427,7 +383,7 @@ pub unsafe extern "C" fn check_letters(verbose: u64, go_on: u64, base: u64, inde
                 }
                 continue;
             }
-            fn_57844_t(MSG_LETTERS_BAD, id, letter0, expected, observed, j as u64);
+            names::console_printf(MSG_LETTERS_BAD, id, letter0, expected, observed, j as u64);
             if go_on == 0 {
                 break;
             }
@@ -445,7 +401,7 @@ pub unsafe extern "C" fn check_letters(verbose: u64, go_on: u64, base: u64, inde
             return 0;
         }
         if verbose != 0 {
-            fn_57844_t(MSG_LETTERS_TAIL, id, errs as u64, j as u64);
+            names::console_printf(MSG_LETTERS_TAIL, id, errs as u64, j as u64);
         }
         errs as u64
     }
@@ -474,7 +430,7 @@ pub unsafe extern "C" fn pulse_command_words(base: u64) {
     unsafe {
         wr32(base + 184, 0x8000_0000);
         wr32(base + 212, 0x8000_0000);
-        fn_5ad88(2);
+        names::delay_usec(2);
         wr32(base + 184, 1);
         wr32(base + 212, 1);
     }
@@ -525,10 +481,10 @@ pub unsafe extern "C" fn ioc3_check_and_enable(
                 return 52;
             }
             if verbose {
-                printf(FLASH + STR_FAILED);
+                names::console_printf(FLASH + STR_FAILED);
             }
-            printf(FLASH + STR_NO_IOC3_BASE, name);
-            report_error(name, 52, FLASH + STR_NO_IOC3_BASE_TAG);
+            names::console_printf(FLASH + STR_NO_IOC3_BASE, name);
+            names::report_diag_failure(name, 52, FLASH + STR_NO_IOC3_BASE_TAG);
             return 52;
         }
         let cfg = bridge + sll(slot, 12) + CFG_BASE;
@@ -537,10 +493,10 @@ pub unsafe extern "C" fn ioc3_check_and_enable(
                 return 52;
             }
             if verbose {
-                printf(FLASH + STR_FAILED);
+                names::console_printf(FLASH + STR_FAILED);
             }
-            printf(FLASH + STR_NOT_IOC3, name, lw_i(cfg));
-            report_error(name, 52, FLASH + STR_NOT_IOC3_TAG);
+            names::console_printf(FLASH + STR_NOT_IOC3, name, lw_i(cfg));
+            names::report_diag_failure(name, 52, FLASH + STR_NOT_IOC3_TAG);
             return 52;
         }
         if quiet != 0 {
@@ -550,7 +506,7 @@ pub unsafe extern "C" fn ioc3_check_and_enable(
         let bar = lw_i(cfg + CFG_BAR0);
         let want = sll(lw_i(dev + BRIDGE_DEVICE), 20);
         if bar != want || (lw_i(cfg + CFG_COMMAND) & 6) != 6 {
-            printf(FLASH + STR_FORCING_INIT, name);
+            names::console_printf(FLASH + STR_FORCING_INIT, name);
             let widget = sll((bridge >> 24) & 0xff, 4);
             wr32(dev + BRIDGE_DEVICE, (lw_i(dev + BRIDGE_DEVICE) & 0xffff_f000) as u32);
             let off = if (slot as i64) < 2 { sll(slot, 21) + 0x20_0000 } else { sll(slot, 20) + 0x40_0000 };
@@ -579,18 +535,18 @@ pub unsafe extern "C" fn ioc3_nic_is_serial_card(win: u64) -> u64 {
         let mut buf = || opaque(part.as_mut_ptr() as u64);
         wr32(win + IOC3_GPCR_S_i as u64, NIC_BIT as u32);
         let was_set = opaque(lw_i(win + IOC3_ONE_WIRE as u64) & NIC_BIT);
-        clear_buffer(buf() as *mut u8, 128);
-        let st = nic_read_via_table(win + IOC3_ONE_WIRE as u64, buf() as *mut u8);
+        names::bzero((buf() as *mut u8 as u64), 128);
+        let st = names::read_nic_text(win + IOC3_ONE_WIRE as u64, buf() as *mut u8);
         if was_set != 0 {
             wr32(win + IOC3_GPCR_C as u64, was_set as u32);
         }
         if st != 1 && st != 0 {
             return 0;
         }
-        if str_find(buf(), FLASH + STR_PART_1657) != 0 {
+        if names::find_text(buf(), FLASH + STR_PART_1657) != 0 {
             return 1;
         }
-        (str_find(buf(), FLASH + STR_PART_1664) != 0) as u64
+        (names::find_text(buf(), FLASH + STR_PART_1664) != 0) as u64
     }
 }
 
@@ -609,20 +565,20 @@ pub unsafe extern "C" fn is_console_device(
     unsafe {
         let paths = opaque(FLASH + PATH_BASE);
         let nasid = sext16((handle >> 32) & 0xff);
-        if hwgraph_lookup(nasid, paths + (PATH_BASEIO_A - PATH_BASE), 0, 0, 0) >= 0 {
+        if names::env_lookup(nasid, paths + (PATH_BASEIO_A - PATH_BASE), 0, 0, 0) >= 0 {
             return 1;
         }
         if lw_i(cfg) != PCI_ID_IOC3_i {
             return 0;
         }
         let nv = handle + 0x8_0000;
-        if nvram_valid(nv, ctx) == 0 {
-            printf(FLASH + STR_NVRAM_INVALID);
+        if names::always_true(nv, ctx) == 0 {
+            names::console_printf(FLASH + STR_NVRAM_INVALID);
             return 1;
         }
         let mut setting = MaybeUninit::<[u8; 176]>::uninit();
-        nvram_read(nv, 17, 128, setting.as_mut_ptr() as *mut u8);
-        let v = console_setting_parse(setting.as_ptr() as *const u8) as i64;
+        names::copy_substring(nv, 17, 128, setting.as_mut_ptr() as *mut u8);
+        let v = names::parse_slot_path(setting.as_ptr() as *const u8) as i64;
         let (module, slot);
         if v == 0 {
             return 1;
@@ -640,10 +596,10 @@ pub unsafe extern "C" fn is_console_device(
         let mut path = paths + (PATH_BASEIO_B - PATH_BASE);
         let mut skip_lookup = false;
         if lw_i(cw) == 0 {
-            let n = flash_config_nasid();
-            let r = nasid_from_config(n);
+            let n = names::get_f5();
+            let r = (names::read_text_byte(n) as i64);
             if r >= 0 {
-                s1 = r;
+                s1 = (r as i64);
                 skip_lookup = true;
             } else {
                 s1 = 0;
@@ -657,37 +613,37 @@ pub unsafe extern "C" fn is_console_device(
         let mut s1 = s1 as u64;
         if !skip_lookup {
             let mut found = MaybeUninit::<u64>::uninit();
-            hwgraph_lookup(nasid, path, found.as_mut_ptr() as u64, paths + (PATH_BASEIO_OUT - PATH_BASE), 0);
-            s1 = component_nasid(found.as_ptr() as *const u8);
+            names::env_lookup(nasid, path, found.as_mut_ptr() as u64, paths + (PATH_BASEIO_OUT - PATH_BASE), 0);
+            s1 = (names::parse_decimal((found.as_ptr() as *const u8 as u64)) as u64);
         }
         if s1 == 0 {
-            printf(strs + (STR_CONSOLE_MODULE - STR_BASE), nasid);
+            names::console_printf(strs + (STR_CONSOLE_MODULE - STR_BASE), nasid);
             return 1;
         }
-        let c = current_console();
-        let w = console_widget(c);
-        let slot_for = console_slot_for(w, (handle >> 24) & 0xff);
+        let c = names::local_slot_id();
+        let w = names::even_unless_5x(c);
+        let slot_for = names::crossbow_widget_to_slot(w, (handle >> 24) & 0xff);
         let diff = subu(sext16(s1), sext16(module));
         if diff == 0 {
             if sext16(slot_for & 0xf) == slot {
                 if verbose != 0 {
-                    printf(strs + (STR_CONSOLE_SLOT - STR_BASE), s1);
+                    names::console_printf(strs + (STR_CONSOLE_SLOT - STR_BASE), s1);
                 }
                 return 1;
             }
             if lw_i(cw) != 0 && slot == 25 {
                 if verbose != 0 {
-                    printf(strs + (STR_CONSOLE_MOTHERBOARD - STR_BASE), s1);
+                    names::console_printf(strs + (STR_CONSOLE_MOTHERBOARD - STR_BASE), s1);
                 }
                 return 1;
             }
             if report & 1 != 0 {
-                printf(strs + (STR_NOT_CONSOLE - STR_BASE), s1);
+                names::console_printf(strs + (STR_NOT_CONSOLE - STR_BASE), s1);
             }
             return 0;
         }
         if report & 1 != 0 {
-            printf(strs + (STR_NOT_CONSOLE - STR_BASE), s1, sext16(slot_for & 0xf));
+            names::console_printf(strs + (STR_NOT_CONSOLE - STR_BASE), s1, sext16(slot_for & 0xf));
         }
         0
     }
@@ -699,26 +655,7 @@ pub unsafe extern "C" fn is_console_device(
 #[unsafe(export_name = "rb_fn_27f88")]
 #[unsafe(link_section = ".text.ovf.fn_27f88")]
 pub unsafe extern "C" fn switch_console_to_ioc3() {
-    unsafe extern "C" {
-        #[link_name = "fn_5ac1c"]
-        fn fn_5ac1c_sc() -> u64;
-        #[link_name = "fn_27ddc"]
-        fn fn_27ddc_sc(node: u64) -> u64;
-        #[link_name = "fn_4667c"]
-        fn fn_4667c_sc(p: u64, n: u64);
-        #[link_name = "fn_373cc"]
-        fn fn_373cc_sc(widget: u64, class: u64, out: u64, a: u64, b: u64, c: u64);
-        #[link_name = "fn_549dc"]
-        fn fn_549dc_sc(dst: u64, src: u64, n: u64);
-        #[link_name = "fn_57844"]
-        fn fn_57844_sc(fmt: u64);
-        #[link_name = "fn_56a24"]
-        fn fn_56a24_sc(p: u64);
-        #[link_name = "fn_58b30"]
-        fn fn_58b30_sc(p: u64);
-        #[link_name = "fn_32740"]
-        fn fn_32740_sc(c: u64);
-    }
+
     const MASK: u64 = 0xff_ffff_ffff;
     const KERNEL_SPACE: u64 = 0x9600_0000_0000_0000;
     macro_rules! gp {
@@ -734,29 +671,29 @@ pub unsafe extern "C" fn switch_console_to_ioc3() {
         asm!("daddiu {r}, $sp, 0", r = out(reg) r, options(nomem, nostack, preserves_flags));
         r
     };
-    let n1 = fn_5ac1c_sc();
-    let n2 = fn_5ac1c_sc();
-    let n3 = fn_5ac1c_sc();
-    let n4 = fn_5ac1c_sc();
+    let n1 = names::node_number_5ac1c();
+    let n2 = names::node_number_5ac1c();
+    let n3 = names::node_number_5ac1c();
+    let n4 = names::node_number_5ac1c();
     let hub = |n: u64| KERNEL_SPACE.wrapping_add(n << 32);
     let mem1 = rd32((rd64((hub(n1) | 0x2000) + 0x48) & MASK | hub(n2)) + 0x10) as i32 as i64 as u64;
     let mem2 = rd64((hub(n3) | 0x2000) + 0x48) & MASK | hub(n4);
     let dest = mem1.wrapping_add(mem2);
-    let widget = fn_27ddc_sc(fn_5ac1c_sc());
+    let widget = names::find_baseio_widget(names::node_number_5ac1c());
     if widget == 0 {
-        fn_57844_sc(gp!("-32552") + 12080);
+        names::console_printf(gp!("-32552") + 12080);
         return;
     }
     core::hint::black_box(probe.as_mut_ptr());
-    fn_4667c_sc(sp0(), 56);
-    fn_373cc_sc(widget, 0x21, sp0(), 0, 2, 1);
+    names::bzero(sp0(), 56);
+    names::find_ioc3(widget, 0x21, sp0(), 0, 2, 1);
     if rd64(sp0()) == 0 {
-        fn_57844_sc(gp!("-32552") + 12096);
+        names::console_printf(gp!("-32552") + 12096);
         return;
     }
-    fn_549dc_sc(dest, sp0(), 56);
-    fn_57844_sc(gp!("-32552") + 12136);
-    fn_56a24_sc(dest);
-    fn_58b30_sc(gp!("-32536") + 168);
-    fn_32740_sc(10);
+    names::move_bytes(dest, sp0(), 56);
+    names::console_printf(gp!("-32552") + 12136);
+    names::ioc3_uart_setup(dest);
+    names::set_fp3_if_nonzero(gp!("-32536") + 168);
+    names::console_write(10);
 }

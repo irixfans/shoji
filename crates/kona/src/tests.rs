@@ -2,6 +2,7 @@ use crate::attach::{self, Error};
 use crate::lanes::Lanes;
 use crate::mapram;
 use crate::probe::{self, CANDIDATES, REPLY_OK};
+use crate::tokens as tk;
 use crate::wire::{owed, XFramer, PAD_WORD, WIRE};
 use crate::xg::{self, hip};
 use cmd_core::{Accounting, Flow, Framer, Stall, Wait};
@@ -23,12 +24,19 @@ struct Dev {
     /// The ARM answers only after the reset write that starts it.
     needs_arm: bool,
     armed: bool,
+    /// The ARM ignores its reset: nothing ever answers.
+    hung: bool,
     id: u32,
     config: u32,
     ctrl: u32,
     seen: u32,
     mbox: VecDeque<u32>,
     plain: BTreeMap<u64, u32>,
+    /// Every word stored to the command page, as the pipe decodes it.
+    cmd: Vec<u32>,
+    /// Bus reads, and microseconds the driver stalled.
+    reads: u32,
+    stalled: u32,
 }
 
 impl Dev {
@@ -38,17 +46,21 @@ impl Dev {
             need_sys_end: None,
             needs_arm: false,
             armed: false,
+            hung: false,
             id: 0x0c10_2555,
             config: 0,
             ctrl: 0,
             seen: 0,
             mbox: VecDeque::new(),
             plain: BTreeMap::new(),
+            cmd: Vec::new(),
+            reads: 0,
+            stalled: 0,
         }
     }
 
     fn sys_end_ok(&self) -> bool {
-        self.need_sys_end.map_or(true, |n| (self.ctrl & xg::SYS_END != 0) == n) && (!self.needs_arm || self.armed)
+        self.need_sys_end.map_or(true, |n| (self.ctrl & xg::SYS_END != 0) == n) && !self.hung && (!self.needs_arm || self.armed)
     }
 }
 
@@ -66,6 +78,7 @@ impl Dev {
 
 impl Io for Dev {
     fn io_read(&mut self, pa: u64, _bytes: u8) -> u64 {
+        self.reads += 1;
         let off = self.logical(pa);
         let v = if off == xg::WIDGET_ID {
             self.id
@@ -87,6 +100,7 @@ impl Io for Dev {
         } else if off == hip(host_reset::OFFSET) {
             self.armed |= v == 2;
         } else if off == xg::CMD_PAGE {
+            self.cmd.push(v);
             self.seen = match (self.seen, v) {
                 (0, 1) => 1,
                 (1, 9) => 2,
@@ -108,7 +122,9 @@ impl Io for Dev {
 }
 
 impl Stall for Dev {
-    fn stall_us(&mut self, _us: u32) {}
+    fn stall_us(&mut self, us: u32) {
+        self.stalled += us;
+    }
 }
 
 /// A recorder that can also stall, for the writer.
@@ -162,6 +178,53 @@ fn bring_up_starts_the_arm_and_retries_once() {
     assert_eq!(p.lanes, Lanes { lane: Lane::Reversed, sys_end: true });
     assert_eq!((p.revision, p.map_entries), (0, 8 << 15));
     assert!(d.armed);
+}
+
+/// A pipe whose ARM never answers the sync probe, not even after the reset write that starts it: the handshake the firmware
+/// polls (up to 0x0fffffff times, with no reset) never finishes, and the ARM hangs.
+#[test]
+fn bring_up_gives_up_on_a_pipe_that_never_answers_the_sync() {
+    let mut d = Dev::new(Lane::Reversed);
+    d.needs_arm = true;
+    d.hung = true;
+    assert_eq!(attach::bring_up(&mut d, BASE, WAIT, 0, u32::MAX), Err(Error::SyncTimeout));
+    // two passes over six candidates, each waiting twice (FIFO drained, then the reply), plus the identity reads
+    let polls = 2 * CANDIDATES.len() as u32 * 2 * WAIT.polls;
+    assert!(d.reads <= polls + 16, "{} bus reads", d.reads);
+    assert!(d.stalled <= polls * WAIT.stall_us, "{} us stalled", d.stalled);
+    assert!(d.cmd.len() <= 3 * 2 * CANDIDATES.len(), "{} words sent", d.cmd.len());
+}
+
+/// The attach stream sets display ID 0, the one the pixels carry, to direct colour and sends no display-ID table entry: the
+/// entry cannot express 24 planes and no kona page shows a direct-colour window needs it.
+#[test]
+fn bring_up_sets_display_id_zero_to_direct_colour_and_loads_no_table_entry() {
+    let mut d = Dev::new(Lane::Through);
+    attach::bring_up(&mut d, BASE, WAIT, 0, 64).unwrap();
+    let mode = tk::dispmode(tk::PIXEL_DISPLAY_ID, tk::MODE_DIRECT_COLOUR);
+    assert_eq!(mode, [0x1e6, 0, 0, 0x10]);
+    // the mode is the last thing sent, after the sync probe
+    assert!(d.cmd.ends_with(&mode), "no display-mode load at the end of the attach stream");
+    assert!(!d.cmd.contains(&0x132), "X_LOADXMAP_DID (0x132) was sent");
+}
+
+/// IRIX paints a window's display ID as a full-screen clip, a full-screen position, the ID-plane graphics context and boxes; ID 0 is
+/// value 0 under mask 0xfc, in the second foreground and mask words (kona `display-id-painting.md`, layout B).
+#[test]
+fn display_id_zero_is_painted_over_the_screen_as_irix_paints_a_window() {
+    let mut d = Dev::new(Lane::Through);
+    let pipe = attach::Pipe { base: BASE, lanes: Lanes::STRAIGHT, revision: 0, map_entries: 0 };
+    attach::paint_display_id(&mut d, &pipe, 1280, 1024).unwrap();
+    #[rustfmt::skip]
+    let want = [
+        0x12b, 1, 0, 0, 1280, 1024,
+        0x12a, 0, 0, 1280, 1024,
+        0x129, 0, 0, 0, 0, 0, 0xfc000, 0x8, 0x1, 0x0, 0x6, 0x0, 0x1, 0x1,
+        tk::BOX, 0, 1280 << 16 | 1024,
+    ];
+    assert_eq!(d.cmd, want);
+    // the worked values for another ID, from the same page: ID 5 is value 0x14
+    assert_eq!(tk::paint_gc(5)[2], 0x4800);
 }
 
 #[test]
@@ -235,7 +298,7 @@ fn map_ram_size_follows_the_classification_word() {
 #[test]
 fn wire_lengths_are_the_table_and_a_pixel_write_adds_its_pixels() {
     // payload counts from the design's table; a command's length on the wire adds its token word
-    let want = [13, 4, 5, 4, 2, 12, 2, 7, 4, 2, 1, 2];
+    let want = [13, 4, 5, 4, 2, 12, 2, 7, 4, 2, 1, 2, 3];
     for (e, n) in WIRE.iter().zip(want) {
         assert_eq!(XFramer::default().len(e.token), n + 1, "{}", e.name);
     }
@@ -245,6 +308,23 @@ fn wire_lengths_are_the_table_and_a_pixel_write_adds_its_pixels() {
     tokens.sort();
     tokens.dedup();
     assert_eq!(tokens.len(), WIRE.len());
+}
+
+/// The high edge of X_BOX and X_RECT is exclusive (kona `box-edge-rule.md`, software expectation): x + width, no minus
+/// one, and X_RECT's extent is unsigned halfwords.
+#[test]
+fn the_high_edge_of_a_box_and_a_rectangle_is_exclusive() {
+    assert_eq!(tk::fill_box(10, 20, 110, 70), [0x154, 10 << 16 | 20, 110 << 16 | 70]);
+    assert_eq!(tk::fill_rect(10, 20, 100, 50), [0x152, 10 << 16 | 20, 100 << 16 | 50]);
+    assert_eq!(tk::fill_rect(-3, -4, 5, 6), [0x152, 0xfffd_fffc, 5 << 16 | 6]);
+    assert_eq!(tk::fill_rect(0, 0, 70_000, 0x1_0000)[2], 0xffff_ffff, "an extent past a halfword saturates");
+    // the same pixels as a box and as a rectangle name the same high corner: origin plus extent
+    for (l, t, w, h) in [(0, 0, 1280, 1024), (7, 9, 293, 191), (-5, -6, 20, 30)] {
+        let (b, r) = (tk::fill_box(l, t, l + w as i32, t + h as i32), tk::fill_rect(l, t, w, h));
+        assert_eq!(b[1], r[1]);
+        assert_eq!(b[2], (((l + w as i32) as u32) << 16) | ((t + h as i32) as u32 & 0xffff));
+        assert_eq!(r[2], w << 16 | h);
+    }
 }
 
 #[test]
@@ -308,6 +388,7 @@ mod head {
     use crate::tokens::{self as tk, Mode};
     use gdi_core::{Chip as _, Glyph, Mirror, Point, Rect};
     use std::boxed::Box;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::vec;
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
@@ -700,6 +781,76 @@ mod head {
         assert_eq!(c.bus(), (words(&c).len() as u32, 0));
         c.bus_reset();
         assert_eq!(c.bus(), (0, 0));
+    }
+
+    /// A pipe whose FIFO has one word free until `busy_us` of virtual time have passed, then is empty. A bus read costs
+    /// 1 us and a stall its length.
+    struct Slow {
+        us: u64,
+        busy_us: u64,
+        cmd: Vec<u32>,
+    }
+
+    impl Slow {
+        fn new(busy_us: u64) -> Self {
+            Slow { us: 0, busy_us, cmd: Vec::new() }
+        }
+    }
+
+    impl Io for Slow {
+        fn io_read(&mut self, pa: u64, _bytes: u8) -> u64 {
+            self.us += 1;
+            assert_eq!(pa, LEVEL);
+            u64::from(self.us < self.busy_us) * (1023 << 1)
+        }
+        fn io_write(&mut self, pa: u64, _bytes: u8, v: u64) {
+            assert_eq!(pa, CMD);
+            self.cmd.push(v as u32);
+        }
+        fn sync(&mut self) {}
+    }
+
+    impl Stall for Slow {
+        fn stall_us(&mut self, us: u32) {
+            self.us += u64::from(us);
+        }
+        fn now_us(&mut self) -> Option<u64> {
+            Some(self.us)
+        }
+    }
+
+    /// The kernel waits out a full FIFO for as long as its watchdog allows, not for a fixed count of reads: a pipe
+    /// that stays busy for 50 ms (the poll count is about 10 ms) still gets every word.
+    #[test]
+    fn a_pipe_busy_past_the_poll_count_is_waited_for_not_dropped() {
+        let mut c = Chip::new(Slow::new(50_000), &pipe(), Mode::Rgb24, W, H);
+        let ok = c.fill(Rect::new(8, 16, 72, 80), 0x12_3456);
+        let mut want = Vec::new();
+        for part in [&tk::loadpos(W as u32, H as u32)[..], &tk::loadgc(Mode::Rgb24, Some(0x12_3456))[..], &tk::loadclip(8, 16, 72, 80)[..], &tk::fill_box(8, 16, 72, 80)[..]] {
+            want.extend_from_slice(part);
+        }
+        assert!(ok && c.fault.is_none(), "fill refused ({:?}) after {} of {} words, {} us", c.fault, c.io.cmd.len(), want.len(), c.io.us);
+        assert_eq!(c.io.cmd, want);
+    }
+
+    static DEAD: AtomicU32 = AtomicU32::new(0);
+
+    /// A pipe that never drains is given up on after the 60 s bound, with one report, and then left alone.
+    #[test]
+    fn a_pipe_that_never_drains_is_given_up_on_after_60_s_and_reported_once() {
+        let mut c = Chip::new(Slow::new(u64::MAX), &pipe(), Mode::Rgb24, W, H).on_dead(
+            |ctx| {
+                DEAD.fetch_add(ctx as u32, Ordering::Relaxed);
+            },
+            1,
+        );
+        assert!(!c.fill(Rect::new(0, 0, 8, 8), 1));
+        assert_eq!(c.fault, Some(crate::gdi::Fault::Bus(cmd_core::Error::Timeout)));
+        let us = c.io.us;
+        assert!((60_000_000..60_020_000).contains(&us), "gave up after {us} us");
+        assert!(c.io.cmd.is_empty());
+        assert!(!c.fill(Rect::new(0, 0, 8, 8), 1));
+        assert_eq!((c.io.us, DEAD.load(Ordering::Relaxed)), (us, 1));
     }
 }
 

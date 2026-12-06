@@ -129,6 +129,10 @@ pub trait Chip {
     fn merge_rows(&self) -> bool {
         false
     }
+    /// Stores the first words of a command and stops, as a bug check would; false when the head cannot. Test escape only.
+    fn cut_command(&mut self) -> bool {
+        false
+    }
     /// Register stores and loads so far, for a head that counts them.
     fn bus(&self) -> (u32, u32) {
         (0, 0)

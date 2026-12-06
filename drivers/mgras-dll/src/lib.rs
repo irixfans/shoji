@@ -1,6 +1,6 @@
 //! mgras.dll: the display driver of the IMPACT (MGRAS) board. `gdi-core` is the platform (a cached mirror of the screen
 //! and the `Drv*` entry points), `mgras::gdi` the head; this file asks the miniport (`mgras.sys`) for the board window
-//! and the byte-lane rule and reaches the board through the KX window.
+//! and the byte-lane rule and reaches the board through the KX window, or the window the miniport mapped on the Octane.
 #![no_std]
 #![no_builtins]
 
@@ -56,11 +56,13 @@ impl Driver for MgrasDriver {
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();
         let mut ret = 0u32;
-        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, 8, &mut ret) == 0;
+        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, core::mem::size_of::<RegsReply>() as u32, &mut ret) == 0;
         if !ok || r.base == 0 {
             return None;
         }
-        let gdi = Gdi::new(Kx { stall: no_stall }, r.base as u64, r.lane()?);
+        // a mapped window is addressed by offset, a KX window by the widget's address
+        let (kx, base) = if r.mapped != 0 { (Kx::new(no_stall, r.base as *mut u8), 0) } else { (Kx::new(no_stall, null_mut()), r.base as u64) };
+        let gdi = Gdi::new(kx, base, r.lane()?);
         #[cfg(feature = "punt")]
         return Some(Punt(gdi));
         #[cfg(not(feature = "punt"))]

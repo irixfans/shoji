@@ -1,5 +1,6 @@
 //! VideoPort miniport for the VPro (Odyssey) board, under stock `videoprt.sys` with our `odsy.dll` as the display driver.
-//! The firmware starts the board (microcode, command FIFO, scan-out); this driver finds it at the Octane2's widget 11, finds the
+//! The firmware starts the board (microcode, command FIFO, scan-out); this driver finds it where the stage's display node says
+//! (the Octane2's widget 11 when there is none), finds the
 //! byte-lane rule by the identity probe, sends the console driver's set-up words once, and offers the one mode the firmware
 //! scans out: 1280 x 1024 at 32 bits. A board found down is refused, so the HAL's serial console stays.
 //! The board has no host-addressable pixels, so there is no frame buffer to map; the display driver draws by command words.
@@ -26,6 +27,7 @@ extern "C" {
 }
 
 /// The Octane2's V12 at widget 11: the small window at physical 0x1b000000, the register window 0x410000 bytes (odsy `widget-placement.md`).
+/// Used when the loader's tree has no display node; a Fuel's is at 0x0d000000 and the node says so.
 const WIDGET_PHYS: u32 = 0x1b00_0000;
 const WINDOW_BYTES: u32 = 0x41_0000;
 const WIDTH: u32 = 1280;
@@ -75,14 +77,41 @@ impl Stall for Bus {
     }
 }
 
+struct Found(Option<odsy::display::Config>);
+
+/// Called by the video port with the display controller node's configuration data (the full resource descriptor).
+unsafe extern "C" fn query_display(
+    _e: vp::PVOID,
+    ctx: vp::PVOID,
+    ty: vp::VIDEO_DEVICE_DATA_TYPE,
+    _id: vp::PVOID,
+    _id_len: u32,
+    data: vp::PVOID,
+    len: u32,
+    _component: vp::PVOID,
+    _component_len: u32,
+) -> vp::VP_STATUS {
+    if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+    let found = &mut *(ctx as *mut Found);
+    if found.0.is_none() {
+        found.0 = odsy::display::Config::parse(core::slice::from_raw_parts(data as *const u8, len as usize));
+    }
+    if found.0.is_some() { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
+}
+
 unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::PWSTR, cfg: vp::PVIDEO_PORT_CONFIG_INFO, again: vp::PUCHAR) -> vp::VP_STATUS {
     *again = 0;
     let c = &mut *cfg;
     if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
+    let mut found = Found(None);
+    vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut found as *mut Found).cast());
+    let at = found.0.map_or(WIDGET_PHYS, |n| n.base);
     let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
-    range.RangeStart = phys(WIDGET_PHYS);
+    range.RangeStart = phys(at);
     range.RangeLength = WINDOW_BYTES;
     range.RangeVisible = 1;
     let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);

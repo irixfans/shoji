@@ -10,6 +10,8 @@ pub const IDENTIFIER: &str = "SGI-MGRAS";
 pub const VERSION: u32 = 1;
 /// Words in a version 1 block: version, widget, window address, window size, lane rule, width, height, bits a pixel.
 const WORDS: usize = 8;
+/// Physical address of widget 0's small window on the Octane: widget `n` is at this plus `n << 24`.
+const OCTANE_SMALL_WINDOWS: u32 = 0x1000_0000;
 /// The board decodes a 2 MiB window (inferred, gr4 `board-facts`).
 pub const WINDOW_BYTES: u32 = 2 << 20;
 
@@ -41,7 +43,8 @@ pub const fn lane_from_code(c: u32) -> Option<Lane> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
     pub widget: u32,
-    /// The window's address in the node's I/O space, where the HAL's `Io` reaches it: the widget's number shifted left 24.
+    /// The window's address where the HAL's `Io` reaches it: in the Origin's I/O space the widget's number shifted left 24, on the
+    /// Octane its small window's physical address ([`Config::octane`]).
     pub base: u32,
     pub size: u32,
     pub lane: Lane,
@@ -54,6 +57,16 @@ impl Config {
     /// The board at `widget` in the one mode this driver drives, 1280 x 1024 at 32 bits.
     pub const fn new(widget: u8, lane: Lane) -> Config {
         Config { widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, width: 1280, height: 1024, bits_per_pixel: 32 }
+    }
+
+    /// The board at `widget` of the Octane's Crossbow, whose small window for the widget is a physical address.
+    pub const fn octane(widget: u8, lane: Lane) -> Config {
+        Config { base: OCTANE_SMALL_WINDOWS + ((widget as u32) << 24), ..Config::new(widget, lane) }
+    }
+
+    /// Whether the window is the Octane's, which the OS maps (the Origin's is reached through the KX window).
+    pub const fn is_octane(&self) -> bool {
+        self.base >= OCTANE_SMALL_WINDOWS
     }
 
     pub const fn words(&self) -> [u32; WORDS] {
@@ -82,7 +95,7 @@ impl Config {
                         height: word(data, 6),
                         bits_per_pixel: word(data, 7),
                     };
-                    return (c.widget < 16 && c.base == c.widget << 24 && c.size >= WINDOW_BYTES && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0)
+                    return (c.widget < 16 && (c.base == c.widget << 24 || c.base == OCTANE_SMALL_WINDOWS + (c.widget << 24)) && c.size >= WINDOW_BYTES && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0)
                         .then_some(c);
                 }
             }
@@ -126,6 +139,18 @@ mod tests {
         let mut full = std::vec![0u8; FULL_PREFIX];
         full.extend(list(&c.words()));
         assert_eq!(Config::parse(&full), Some(c));
+    }
+
+    #[test]
+    fn an_octane_board_is_in_the_small_window_the_octane_gives_its_widget() {
+        let c = Config::octane(11, Lane::Reversed);
+        assert_eq!(c.base, 0x1b00_0000);
+        assert!(c.is_octane() && !Config::new(11, Lane::Reversed).is_octane());
+        assert_eq!(Config::parse_list(&list(&c.words())), Some(c));
+        // a window that follows neither machine's rule for the widget is refused
+        let mut w = Config::octane(11, Lane::Through).words();
+        w[2] = 0x1c00_0000;
+        assert_eq!(Config::parse_list(&list(&w)), None);
     }
 
     #[test]

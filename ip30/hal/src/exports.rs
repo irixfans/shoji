@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
 use crate::{clock, console, dma, entry, irq, reset, rtc};
-use hal_display::{font, loader, Console};
+use hal_display::{font, loader, Console, Head};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use mips_cpu::Cp0;
@@ -58,13 +58,13 @@ pub struct State {
     mem_packer: MemPacker,
     pub uart: Option<u64>,
     reset_display: *mut c_void,
-    /// The boot text on the V12, when the loader's tree describes one and gave a font.
-    screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
+    /// The boot text on the V12 or the IMPACT board, when the loader's tree describes one and gave a font.
+    screen: Option<Screen>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
 }
 
-/// The V12's FIFO waits are bounded by their poll counts, so the stall does nothing.
+/// The boards' FIFO waits are bounded by their poll counts, so the stall does nothing.
 pub struct Port;
 
 impl Io for Port {
@@ -81,6 +81,45 @@ impl Io for Port {
 
 impl odsy::Stall for Port {
     fn stall_us(&mut self, _us: u32) {}
+}
+
+/// HEART's widget number, the VPro board's host when it restarts the board.
+const HEART_WIDGET: u32 = 8;
+
+/// The text head of whichever board the loader's display node names.
+pub enum Screen {
+    Odsy(Console<'static, odsy::head::TextHead<Port>>),
+    Mgras(Console<'static, mgras::head::TextHead<Port>>),
+}
+
+macro_rules! screen {
+    ($s:expr, $c:ident => $e:expr) => {
+        match $s {
+            Screen::Odsy($c) => $e,
+            Screen::Mgras($c) => $e,
+        }
+    };
+}
+
+impl Screen {
+    fn size(&self) -> (u32, u32) {
+        screen!(self, c => c.size())
+    }
+    fn cursor(&self) -> (u32, u32) {
+        screen!(self, c => c.cursor())
+    }
+    fn set_cursor(&mut self, col: u32, row: u32) {
+        screen!(self, c => c.set_cursor(col, row))
+    }
+    fn write(&mut self, s: &[u8]) {
+        screen!(self, c => c.write(s))
+    }
+    fn reclaim(&mut self) -> Result<(), hal_display::Fault> {
+        screen!(self, c => c.reclaim())
+    }
+    fn driver_ran(&mut self) {
+        screen!(self, c => c.head().driver_ran())
+    }
 }
 
 static mut STATE: Option<State> = None;
@@ -227,20 +266,26 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
 }
 
 /// The boot text head the loader's display controller names, when the loader gave a font.
-unsafe fn open_screen(block: u32) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+unsafe fn open_screen(block: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
     let at = loader::font_address(&mem, block);
     if at == 0 {
         return None;
     }
     let mut cfg = [0u8; 128];
-    let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;
-    let d = odsy::display::Config::parse_list(&cfg[..n])?;
     // the resource's own size field, capped
     let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
-    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
-    let fifo = odsy::fifo::Fifo::standard(odsy::Window { base: d.base as u64, lane: d.lane });
-    Console::new(odsy::head::TextHead::new(Port, fifo, d.width, d.height), font, &mut *(&raw mut CELLS)).ok()
+    let font = || font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS));
+    if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut cfg) {
+        let d = mgras::display::Config::parse_list(&cfg[..n])?;
+        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height);
+        return Console::new(head, font()?, &mut *(&raw mut CELLS)).ok().map(Screen::Mgras);
+    }
+    let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    let d = odsy::display::Config::parse_list(&cfg[..n])?;
+    let win = odsy::Window { base: d.base as u64, lane: d.lane };
+    let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, HEART_WIDGET);
+    Console::new(head, font()?, &mut *(&raw mut CELLS)).ok().map(Screen::Odsy)
 }
 
 /// The Bridge small window of widget 15 through KSEG1: a device pointer is `0xa0000000 | physical`.
@@ -739,6 +784,7 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
                     let (cols, rows) = c.size();
                     reset(cols, rows);
                 }
+                c.driver_ran();
                 let _ = c.reclaim();
             }
             c.write(cstr(s));

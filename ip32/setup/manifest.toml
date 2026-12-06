@@ -1,0 +1,31 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WINDO2.DLL"
+source = "build:hal"
+
+[[file]]
+dest = "MIPS/I8042PRT.SYS"
+source = "build:kbd"
+replaces = true
+
+[[file]]
+dest = "$OEM$/TEXTMODE/CRIME.SYS"
+source = "build:crime.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/CRIME.DLL"
+source = "build:crime.dll"
+
+[[file]]
+dest = "MIPS/JAZZG364.SYS"
+source = "build:display"
+replaces = true

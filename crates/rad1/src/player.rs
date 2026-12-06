@@ -108,6 +108,9 @@ pub struct Player<B: Bus> {
     base: u64,
     paused: bool,
     volume: (u32, u32),
+    /// Refills that came after the engine had passed the last frame written, and the frames it played past it.
+    overruns: u32,
+    lost: u64,
     done: [Done; SLOTS],
     ndone: usize,
 }
@@ -135,6 +138,8 @@ impl<B: Bus> Player<B> {
             completed: 0,
             paused: false,
             volume: (u32::MAX, u32::MAX),
+            overruns: 0,
+            lost: 0,
             done: [Done { tag: 0, bytes: 0 }; SLOTS],
             ndone: 0,
         }
@@ -237,8 +242,15 @@ impl<B: Bus> Player<B> {
     /// Writes frames up to a lap, less the margin, past the engine's position `hw`.
     fn fill(&mut self, hw: u64) {
         if self.written < hw {
-            // the engine overtook the write point: what it played since was stale, and it is past repair
+            // the engine played the previous lap from `written` on, which cannot be undone: count it, then silence what it may
+            // have fetched already and go on with the data from where it stopped
+            self.overruns += 1;
+            self.lost += hw - self.written;
             self.written = hw;
+            for _ in 0..MARGIN {
+                self.chip.put_frame(self.written, 0, 0);
+                self.written += 1;
+            }
         }
         let align = self.fmt.align();
         let limit = hw + RING_FRAMES as u64 - MARGIN;
@@ -262,7 +274,7 @@ impl<B: Bus> Player<B> {
         }
     }
 
-    /// Stops writing buffer data: what is in the ring (under 46 ms) plays out and silence follows. The queue keeps its buffers.
+    /// Stops writing buffer data: what is in the ring (up to 186 ms) plays out and silence follows. The queue keeps its buffers.
     pub fn pause(&mut self) {
         self.paused = true;
     }
@@ -307,6 +319,14 @@ impl<B: Bus> Player<B> {
 
     pub fn has_done(&self) -> bool {
         self.ndone != 0
+    }
+
+    pub fn overruns(&self) -> u32 {
+        self.overruns
+    }
+
+    pub fn lost_frames(&self) -> u64 {
+        self.lost
     }
 
     pub fn is_idle(&self) -> bool {

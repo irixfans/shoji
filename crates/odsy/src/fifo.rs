@@ -72,6 +72,7 @@ impl Fifo {
             port: win.base + BOARD_CMD_FIFO_PORT as u64,
             burst_limit: BURST_WORDS,
             wait,
+            bound_us: 0,
             sync,
         };
         Fifo { writer, acct: Accounting::new() }
@@ -80,6 +81,11 @@ impl Fifo {
     /// The writer a driver starts with: one `sync` per burst and the one-second poll bound.
     pub fn standard(win: Window) -> Self {
         Fifo::new(win, SyncPolicy::PerBurst, WAIT)
+    }
+
+    /// Stores a command's first words and leaves it open, as a bug check would.
+    pub fn send_cut<B: Io + Stall>(&mut self, b: &mut B, words: &[u32]) -> Result<(), Error> {
+        self.writer.send_cut(b, &mut self.acct, words)
     }
 
     /// Sends a closed run of whole commands. A run that fails its framing check touches nothing.

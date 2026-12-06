@@ -141,9 +141,17 @@ def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
 
 
 def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
-           proof: bool = False) -> list[str]:
-    """Problems found, empty if the boot matches. A screen marked `proof = true` is checked only when the proof stage ran."""
+           proof: bool = False, keys: pathlib.Path | None = None) -> list[str]:
+    """Problems found, empty if the boot matches. A screen marked `proof = true` is checked only when the proof stage ran.
+    A check with `[install] keys = N` needs the key log (devarc's `.keys` file) and fails unless it holds N install-phase keys."""
     problems = []
+    if "install" in check:
+        if keys is None or not keys.exists():
+            problems.append("the check counts the keys sent during the install and there is no key log")
+        else:
+            sent = [l for l in keys.read_text().splitlines() if l.split()[1:2] == ["install"]]
+            if len(sent) != check["install"]["keys"]:
+                problems.append(f"{len(sent)} keys were sent during the install, check file has {check['install']['keys']}: {'; '.join(sent[:3])}")
     text = log.read_bytes().decode("latin-1").replace("\r", "")
     pos = 0
     for m in check.get("marker", []):
@@ -173,6 +181,15 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         want = s["sha256"] if isinstance(s["sha256"], list) else [s["sha256"]]
         if got not in want:
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")
+    for dd in check.get("differs", []) if proof else []:
+        crops = []
+        for name in (dd["a"], dd["b"]):
+            try:
+                crops.append(crop_hash(shots[name], dd["crop"]))
+            except (KeyError, OSError, ValueError) as e:
+                problems.append(f"differs {dd['a']} {dd['b']}: no screen {name}: {e}")
+        if len(crops) == 2 and crops[0] == crops[1]:
+            problems.append(f"differs {dd['a']} {dd['b']}: crop {dd['crop']} is the same in both screens ({crops[0]})")
     for b in check.get("blob", []):
         name = b["name"]
         if name not in (blobs or {}):
@@ -238,6 +255,11 @@ def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
         return f"gate {gates[name]} {seconds}" + (f" retry {label} 2 {keys}" if label else "")
 
     steps = [wait("desktop")]
+    click = check.get("click")
+    if click:
+        # the pointer goes to the first moves' corner and on to the button; the two shots must differ where the tip text is
+        steps += [wait(click["after"])] + [f"move {dx} {dy} 300" for dx, dy in click["moves"]]
+        steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
     for name in check.get("proof_dismiss", []):
         steps += [wait(name), "key esc", "wait 4", "key esc"]
     for command, name in (("control sysdm.cpl", "sysdm"), ("winmsd", "winmsd-version")):
@@ -268,15 +290,24 @@ def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> bool:
         sleep(3)
 
 
+def desktop_hash(path: str) -> str:
+    """Hash of the screen without its bottom strip, where the taskbar's clock ticks; a pointer drawn or moved changes it."""
+    w, h, rgb = read_image(pathlib.Path(path))
+    return hashlib.sha256(rgb[:w * (h - 30 if h > 120 else h) * 3]).hexdigest()
+
+
 def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep, clock=time.time) -> bool:
     """Runs the steps of `proof_script` one after the other on `drv`, which the emulator's launcher provides: `ext` (the
     format `screen` saves), `screen(path)`, `key(name)` and `type(text)`. The steps are `gate SPEC SECONDS [retry LABEL N
     [KEY,KEY]]`, which waits for that part of the screen and, when it never shows, sends the keys and starts again at
     `label LABEL` (N times in all) or else saves the screen to `failed` and ends the script; `label NAME`, `key NAME`,
-    `type TEXT`, `shot PATH` and `wait SECONDS`. True if every step ran."""
+    `type TEXT`, `shot PATH` and `wait SECONDS`; `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
+    screen (taskbar clock left out) has changed and then stopped changing, so a loaded host is waited for, not guessed at; `click` presses and
+    releases the left button.
+    True if every step ran."""
     steps = [s for s in script.split("|") if s]
     labels = {s.split(" ", 1)[1]: i for i, s in enumerate(steps) if s.startswith("label ")}
-    left, i = {}, 0
+    left, i, shot_hash = {}, 0, [""]
     with tempfile.TemporaryDirectory() as d:
         while i < len(steps):
             verb, _, arg = steps[i].partition(" ")
@@ -304,8 +335,37 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
                 drv.type(arg)
             elif verb == "shot":
                 drv.screen(arg)
+                shot_hash[0] = desktop_hash(arg)
             elif verb == "wait":
                 sleep(float(arg))
+            elif verb == "move" or verb == "change":
+                # `move DX DY SECONDS` sends a relative pointer move, `change SECONDS` waits after a click: both until the screen
+                # differs from how it was (the last `shot` for change) and then holds still for two polls
+                if verb == "move":
+                    dx, dy, cap = arg.split(" ")
+                    drv.screen(f"{d}/m.{drv.ext}")
+                    before = desktop_hash(f"{d}/m.{drv.ext}")
+                    drv.mouse(int(dx), int(dy))
+                else:
+                    cap, before = arg, shot_hash[0]
+                until, moved, last = min(deadline, clock() + float(cap)), False, before
+                while True:
+                    drv.screen(f"{d}/m.{drv.ext}")
+                    now_hash = desktop_hash(f"{d}/m.{drv.ext}")
+                    moved = moved or now_hash != before
+                    if moved and now_hash == last:
+                        break
+                    last = now_hash
+                    if clock() >= until:
+                        print(f"bootcheck: the screen did not change after `{steps[i - 1]}`, script ends; the screen is in {failed}", file=sys.stderr)
+                        drv.screen(failed)
+                        return False
+                    sleep(3)
+            elif verb == "click":
+                drv.button(1)
+                sleep(1)
+                drv.button(0)
+                sleep(KEY_GAP)
             elif verb != "label":
                 raise ValueError(f"unknown script step {steps[i - 1]!r}")
     return True
@@ -342,6 +402,10 @@ def bar2_report(runs, width=1280, height=1024, run_min=1_000_000):
     stores (one full-screen scan), the fills end at the first load after it, the copies at the store after the last load, and the text at the
     done bar. None if the trace holds no such image run followed by a load and the bar."""
     bar = ((height - 40 + 1) * width + width - 124) * 4
+    runs = list(runs)
+    # the trace holds the address the HAL placed the BAR at, so offsets are taken from the 16 MiB page the first run is in
+    base = runs[0][1] & ~0xff_ffff if runs else 0
+    runs = [(kind, off - base, n, first) for kind, off, n, first in runs]
     cum = [0, 0, 0, 0]
     t0 = t1 = t2 = t3 = None
     image = 0
@@ -731,6 +795,7 @@ def main() -> int:
     v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
     v.add_argument("--blob", action="append", default=[], metavar="NAME=FILE")
     v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
+    v.add_argument("--keys", type=pathlib.Path, help="the key log of the run, for a check with an [install] table")
     v.add_argument("--failed", action="append", default=[], metavar="STEP", help="a step run outside verify (audio) failed: the verdict is FAILED")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
@@ -865,7 +930,7 @@ def main() -> int:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
-    problems = verify(check, a.log, shots, blobs, a.proof) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+    problems = verify(check, a.log, shots, blobs, a.proof, a.keys) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
     print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")

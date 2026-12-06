@@ -112,7 +112,7 @@ impl Framer for Top8 {
 }
 
 fn writer(limit: u32, sync: SyncPolicy) -> Writer<Status, Top8, PassThrough> {
-    Writer { flow: Status, framer: Top8, lane: PassThrough, port: PORT, burst_limit: limit, wait: Wait { polls: 50, stall_us: 20 }, sync }
+    Writer { flow: Status, framer: Top8, lane: PassThrough, port: PORT, burst_limit: limit, wait: Wait { polls: 50, stall_us: 20 }, bound_us: 0, sync }
 }
 
 /// Commands of the given lengths, each word after the first numbered so a lost or moved word shows.
@@ -150,7 +150,7 @@ fn never_exceeds_the_flow_count() {
     for ns_per_word in [500, 2_000, 50_000] {
         let mut b = Board::new(ns_per_word);
         let mut a = Accounting::new();
-        let mut w = Writer { flow: Spy(Vec::new()), framer: Top8, lane: PassThrough, port: PORT, burst_limit: 1024, wait: Wait { polls: 50, stall_us: 20 }, sync: SyncPolicy::PerBurst };
+        let mut w = Writer { flow: Spy(Vec::new()), framer: Top8, lane: PassThrough, port: PORT, burst_limit: 1024, wait: Wait { polls: 50, stall_us: 20 }, bound_us: 0, sync: SyncPolicy::PerBurst };
         w.send(&mut b, &mut a, &words).unwrap();
         assert_eq!(b.overflows, 0);
         assert_eq!(b.stream, words);
@@ -230,6 +230,43 @@ fn gives_up_in_bounded_time() {
     assert_eq!(w.send(&mut b, &mut a, &words), Err(Error::Dead));
     assert_eq!(w.pad(&mut b, &mut a), Err(Error::Dead));
     assert_eq!(b.rec.ops.len(), before);
+}
+
+#[test]
+fn a_long_wait_counts_its_stalls_when_the_caller_has_no_clock() {
+    let mut b = Board::stuck(DEPTH);
+    let mut w = writer(1024, SyncPolicy::PerBurst);
+    w.bound_us = 10_000;
+    assert_eq!(w.send(&mut b, &mut Accounting::new(), &commands(&[3])), Err(Error::Timeout));
+    // 50 polls, then one every 20 us stall until 10 ms of stalls have passed, then a last one
+    let polls = b.rec.ops.iter().filter(|o| is_status_read(o)).count() as u32;
+    assert_eq!(polls, 50 + 10_000 / 20 + 1);
+}
+
+/// A clock that is at 0 when the long wait starts and far past any bound at its next look, as a descheduled host's is.
+struct Jump {
+    reads: u32,
+    looks: u32,
+}
+
+impl Stall for Jump {
+    fn stall_us(&mut self, _us: u32) {}
+    fn now_us(&mut self) -> Option<u64> {
+        self.looks += 1;
+        Some(if self.looks == 1 { 0 } else { 1_000_000_000 })
+    }
+}
+
+#[test]
+fn a_long_wait_whose_clock_jumps_past_the_bound_still_takes_room_that_came() {
+    let mut b = Jump { reads: 0, looks: 0 };
+    let wait = Wait { polls: 2, stall_us: 1 };
+    // room appears on the fourth read: two short polls, one in the long phase, and the last one after the bound
+    let got = wait.run_for(&mut b, 100, |b| {
+        b.reads += 1;
+        (b.reads == 4).then_some(b.reads)
+    });
+    assert_eq!(got, Ok(4));
 }
 
 #[test]
@@ -338,6 +375,20 @@ fn pad_of_a_closed_command_does_nothing() {
 }
 
 #[test]
+fn a_cut_command_stores_its_first_words_and_stays_open() {
+    let mut b = Board::new(1_000);
+    let mut a = Accounting::new();
+    let mut w = writer(8, SyncPolicy::PerBurst);
+    w.send_cut(&mut b, &mut a, &commands(&[5])[..2]).unwrap();
+    assert_eq!(b.stream, commands(&[5])[..2]);
+    assert_eq!((a.owed, a.first, a.burst_open), (3, 5 << 24, 0));
+    assert_eq!(w.send(&mut b, &mut a, &commands(&[1])), Err(Error::Open));
+    // a whole command, or no word at all, is not a cut
+    assert_eq!(w.send_cut(&mut b, &mut Accounting::new(), &commands(&[2])), Err(Error::BadCommand(0)));
+    assert_eq!(w.send_cut(&mut b, &mut Accounting::new(), &[]), Err(Error::Truncated(0)));
+}
+
+#[test]
 fn sync_policy_counts() {
     let words = commands(&LENS);
     let syncs = |b: &Board| b.rec.ops.iter().filter(|o| matches!(o, Op::Sync)).count();
@@ -360,7 +411,7 @@ fn sync_policy_counts() {
 fn lane_rule_picks_the_address() {
     let mut b = Board::new(1_000);
     let mut a = Accounting::new();
-    let mut w = Writer { flow: Status, framer: Top8, lane: AddrXor4, port: PORT, burst_limit: 8, wait: Wait { polls: 4, stall_us: 1 }, sync: SyncPolicy::PerBurst };
+    let mut w = Writer { flow: Status, framer: Top8, lane: AddrXor4, port: PORT, burst_limit: 8, wait: Wait { polls: 4, stall_us: 1 }, bound_us: 0, sync: SyncPolicy::PerBurst };
     w.send(&mut b, &mut a, &commands(&[1])).unwrap();
     assert_eq!(b.rec.io_writes(), vec![(PORT ^ 4, 4, 0x0100_0000)]);
 }

@@ -11,7 +11,6 @@ pub mod display;
 pub mod fifo;
 pub mod gdi;
 pub mod head;
-pub mod mapped;
 pub mod probe;
 pub mod setup;
 pub mod startup;
@@ -19,6 +18,7 @@ pub mod words;
 
 pub use cmd_core::Stall;
 pub use gdi::Gdi;
+pub use mmio::mapped;
 
 use mmio::{Io, Lane};
 

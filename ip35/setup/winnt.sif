@@ -10,6 +10,7 @@ TargetPath = WINNT
 OverwriteOemFilesOnUpgrade = no
 OemSkipEula = yes
 NoWaitAfterTextMode = 1
+NoWaitAfterGuiMode = 1
 ComputerType = "SGI Origin 300 (IP35) Multiprocessor", OEM
 
 [UserData]

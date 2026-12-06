@@ -40,6 +40,31 @@ unsafe fn announce(widget: u32) {
     HalDisplayString(line.as_ptr());
 }
 
+/// The serial line's account of why the pipe was refused, before the video port hands the display to the HAL.
+unsafe fn log_refusal(widget: u32, e: kona::Error) {
+    use kona::Error as E;
+    let why: &[u8] = match e {
+        E::NotKona(_) => b"identity register is not the pipe's",
+        E::Classification(_) => b"classification word is not a display pipe's",
+        E::SyncTimeout => b"engine sync probe timed out",
+        E::MapRam(_) => b"map RAM test failed",
+        E::Display(_) => b"display-ID load refused by the command FIFO",
+    };
+    let mut line = [0u8; 96];
+    let head = b"kona.sys: error: pipe at widget 00: ";
+    line[..head.len()].copy_from_slice(head);
+    line[32] = b'0' + (widget / 10 % 10) as u8;
+    line[33] = b'0' + (widget % 10) as u8;
+    line[head.len()..head.len() + why.len()].copy_from_slice(why);
+    line[head.len() + why.len()] = b'\n';
+    HalDisplayString(line.as_ptr());
+}
+
+/// Called once when the command FIFO stays full past the bound and the pipe is given up.
+fn log_fifo_dead(_: usize) {
+    unsafe { HalDisplayString(b"kona.sys: error: command FIFO still full after at least 60 s of stalls, drawing stopped\n\0".as_ptr()) }
+}
+
 fn stall(us: u32) {
     unsafe { vp::VideoPortStallExecution(us) }
 }
@@ -106,9 +131,20 @@ unsafe extern "C" fn find_adapter(
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
     // the stage attached to the pipe; do it again here, which checks the identity and the lane rule before anything is drawn
-    let mut kx = Kx { stall };
+    let mut kx = Kx { stall, now_us: None };
     let wait = Wait { polls: 5000, stall_us: 1 };
-    let Ok(pipe) = kona::bring_up(&mut kx, dc.base as u64, wait, 0, MAP_TEST_ENTRIES) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let pipe = match kona::bring_up(&mut kx, dc.base as u64, wait, 0, MAP_TEST_ENTRIES) {
+        Ok(p) => p,
+        Err(e) => {
+            log_refusal(dc.widget, e);
+            return vp::ERROR_DEV_NOT_EXIST as i32;
+        }
+    };
+
+    if let Err(e) = kona::attach::paint_display_id(&mut kx, &pipe, dc.width, dc.height) {
+        log_refusal(dc.widget, kona::Error::Display(e));
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
 
     c.NumEmulatorAccessEntries = 0;
     c.EmulatorAccessEntries = ptr::null_mut();
@@ -138,7 +174,7 @@ unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     let pipe = d.pipe.assume_init_ref();
     if !keep {
         let m = &MODES[0];
-        let mut chip = Chip::new(Kx { stall }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32);
+        let mut chip = Chip::new(Kx { stall, now_us: None }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32).on_dead(log_fifo_dead, 0);
         if !chip.fill(Rect::new(0, 0, m.width as i32, m.height as i32), 0) {
             return vp::ERROR_INVALID_PARAMETER as i32;
         }

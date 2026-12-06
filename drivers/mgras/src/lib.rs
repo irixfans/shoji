@@ -1,8 +1,8 @@
 //! VideoPort miniport for the IMPACT (MGRAS) board on an Origin 2000's XIO widget, under stock `videoprt.sys` with our
 //! `mgras.dll` as the display driver. The board has no host-addressable pixels, so the DLL draws through the command
 //! FIFO and this driver only finds the board, sets the mode and hands the DLL the register window. The chip logic is in
-//! `mgras`. The window is reached through the KX window (the HAL and the firmware stage do the same), since the HAL maps
-//! no XIO widget for a driver.
+//! `mgras`. On an Origin the window is reached through the KX window (the HAL and the firmware stage do the same), since the
+//! HAL maps no XIO widget for a driver; on the Octane the HAL does map the widget's small window, so the video port maps it.
 #![no_std]
 #![no_builtins]
 
@@ -46,6 +46,8 @@ fn stall(us: u32) {
 pub struct DevExt {
     cfg: MaybeUninit<Config>,
     fifo: MaybeUninit<Fifo>,
+    /// The Octane's mapped window, or null where the KX window reaches the board.
+    mapped: *mut u8,
     acct: Accounting,
     /// The set-up has run: the first mode set did it.
     started: bool,
@@ -105,8 +107,24 @@ unsafe extern "C" fn find_adapter(
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
     // the stage probed the board; look again before anything is written, and refuse a window that is not an IMPACT's
-    let mut kx = Kx { stall };
-    if !check_state(&mut kx, dc.lane, dc.base as u64).is_impact() {
+    let mut mapped: *mut u8 = ptr::null_mut();
+    if dc.is_octane() {
+        let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
+        range.RangeStart.QuadPart = dc.base as i64;
+        range.RangeLength = dc.size;
+        range.RangeVisible = 1;
+        let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);
+        if status != vp::NO_ERROR as i32 {
+            return status;
+        }
+        mapped = vp::VideoPortGetDeviceBase(e, range.RangeStart, range.RangeLength, 0).cast();
+        if mapped.is_null() {
+            return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+        }
+    }
+    let mut kx = Kx::new(stall, mapped);
+    let base = kx.base(&dc);
+    if !check_state(&mut kx, dc.lane, base).is_impact() {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
 
@@ -118,7 +136,8 @@ unsafe extern "C" fn find_adapter(
     c.VdmPhysicalVideoMemoryLength = 0;
 
     let d = ext(e);
-    d.fifo = MaybeUninit::new(Fifo::new(dc.base as u64, dc.lane));
+    d.fifo = MaybeUninit::new(Fifo::new(base, dc.lane));
+    d.mapped = mapped;
     d.cfg = MaybeUninit::new(dc);
     d.acct = Accounting::new();
     d.started = false;
@@ -138,7 +157,7 @@ unsafe extern "C" fn reset_hw(_e: vp::PVOID, _columns: u32, _rows: u32) -> vp::B
 /// Sets the board up on the first call, then clears the screen to black unless the caller keeps it.
 unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     let fifo = d.fifo.assume_init_ref();
-    let mut kx = Kx { stall };
+    let mut kx = Kx::new(stall, d.mapped);
     if !d.started {
         if start_desktop(&mut kx, fifo, &mut d.acct).is_err() {
             return vp::ERROR_INVALID_PARAMETER as i32;
@@ -176,8 +195,9 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 let cfg = d.cfg.assume_init_ref();
-                o.base = cfg.base;
+                o.base = if d.mapped.is_null() { cfg.base } else { d.mapped as u32 };
                 o.lane = mgras::display::lane_code(cfg.lane);
+                o.mapped = !d.mapped.is_null() as u32;
                 sb.Information = size_of::<RegsReply>() as u32;
                 ok
             }

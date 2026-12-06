@@ -104,7 +104,7 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     if pcr().Number == 0 {
         s.clock.tick(b);
     } else {
-        s.clock_b.tick(b);
+        s.clock_b[pcr().Number as usize - 1].tick(b);
     }
     #[cfg(any(feature = "tick-log", feature = "trace"))]
     {

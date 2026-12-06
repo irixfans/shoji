@@ -1,5 +1,5 @@
 name = "rad4-setup"
-about = """Origin 200 (QEMU origin200, a PsiTech RAD4 in slot 5) running NT 4.0 Setup the way origin200-setup does, with the RAD4 as the display: the tree names a G364 stand-in ahead of the RAD4, setupldr loads the CD copy of rad4.sys under the stand-in's name, and the OEM set (ip27/setup-rad4) installs rad4.sys as the display entry. It does not pass: text mode's kernel stops with STOP 0x2E (a data bus error, Hub error at 0x1004600) before Setup draws anything, so the run never reaches the installed system. It is in no required list; it exists so the failure is reproducible by name. No screen crops are recorded for 1280 x 1024 Setup yet."""
+about = """Origin 200 (QEMU origin200, a PsiTech RAD4 in slot 5) running NT 4.0 Setup the way origin200-setup does, with the RAD4 as the display: the tree names a G364 stand-in ahead of the RAD4, setupldr loads the CD copy of rad4.sys under the stand-in's name, and the OEM set (ip27/setup-rad4) installs rad4.sys as the display entry. GUI mode runs at 1280 x 1024 x 32 under the CD's framebuf.dll, Setup's closing dialog is answered, and the installed system reaches the logon dialog and the desktop. The HAL refuses stock vga.sys's legacy VGA port probe when no VGA card is fitted; before that the first boot of the installed system stopped with STOP 0x2E."""
 run = "tools/bootcheck/boot rad4-setup"
 
 [[marker]]
@@ -35,3 +35,26 @@ re = 'OrigiNT HAL \(IP27\)'
 
 [[marker]]
 re = 'ioc3kbd: ready'
+
+# the end of GUI mode: the first line of its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [470, 448, 260, 16]
+sha256 = "c33a44894c11cc08cbdc0e0b228e85b395b93dd24b230d108a115eaa6509aedf"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

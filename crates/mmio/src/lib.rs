@@ -5,7 +5,7 @@
 //! for host tests ([`rec::Recorder`], feature `rec`). No HAL issues a device load or store, a CACHE
 //! operation or a coprocessor 0 access itself.
 #![no_std]
-#![cfg_attr(all(target_arch = "mips", feature = "kx"), feature(asm_experimental_arch))]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 #[cfg(any(test, feature = "rec"))]
 extern crate std;
@@ -18,6 +18,7 @@ mod hw;
 pub use hw::Mmio;
 mod lane;
 pub use lane::Lane;
+pub mod mapped;
 #[cfg(any(test, feature = "rec"))]
 pub mod rec;
 

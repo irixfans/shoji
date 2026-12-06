@@ -50,10 +50,11 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 - K3: the byte order is found by the probe, and `Lanes` only moves the stores. A 32-bit pixel is the word `0x00RRGGBB` from NT's
   little-endian mirror, which the model draws as that colour (a 16 x 8 image write read back exactly); 8-bit pixels still pack first
   pixel in the high byte, which is inferred and has not run.
-- K15: coordinate conventions. A box's high corner is exclusive: on the model a box sent with high edges minus one left the last
-  row and column unpainted, as the kona note reads the fill path (`BOX_HIGH_EDGE_ADJUST` is 0). That is a model observation, not a
-  measurement. No y offset is added (the module's is the stereo eye offset, zero in mono, inferred). A clip rectangle is sent with
-  exclusive high edges, as the full-screen form `1, 0, 0, w, h` is; the push's destination is the x and y of two header words
-  (inferred), and a fill clips to its own rectangle because the platform hands the chip no clip.
+- K15: coordinate conventions. A box's high corner is exclusive, as is a rectangle's: `X_BOX` sends x + width and y + height
+  with no minus one, `X_RECT` sends x and y as signed halfwords and width and height as unsigned ones (kona `box-edge-rule.md`,
+  a software expectation, not a hardware measurement; the model agrees: a box sent with the corner minus one left the last row
+  and column unpainted). No y offset is added (the module's is the stereo eye offset, zero in mono, inferred). A clip rectangle
+  is sent with exclusive high edges, as the full-screen form `1, 0, 0, w, h` is; the push's destination is the x and y of two
+  header words (inferred), and a fill clips to its own rectangle because the platform hands the chip no clip.
 - The push is by FIFO only; the DMA form waits on pinned memory (open question 2). So a full-screen push is about 1.3 million stores.
 - `fill` and `push` do not drain the writer: `fence` is not implemented.

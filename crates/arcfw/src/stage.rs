@@ -608,8 +608,13 @@ impl Stage {
     /// partition, where `arcinst` puts it, and is kept in the store as `arcinst` would, since Setup reads it from there;
     /// the loader and `AutoLoad` are RAM only, Setup writes the boot variables it wants.
     pub fn derive_setup(&mut self, p: &mut dyn Platform, store: &mut dyn Store) -> bool {
-        if self.env.get(b"OSLOADER").is_some_and(|v| v.contains(&b'(')) {
-            return false;
+        // a loader the firmware was seeded with counts only while some disk still holds it; Setup's `new;old` boots `new`
+        let mut seeded = Buf::<160>::new();
+        if self.env.first(b"OSLOADER").is_some_and(|v| v.contains(&b'(') && seeded.write_str(core::str::from_utf8(v).unwrap_or("")).is_ok()) {
+            if let Ok(id) = self.open(p, seeded.as_bytes(), 0) {
+                self.close(id);
+                return false;
+            }
         }
         let mut path = Buf::<160>::new();
         let cd = (0..p.ndisks()).find(|&d| {

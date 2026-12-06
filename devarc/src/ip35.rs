@@ -125,6 +125,13 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 /// interface's presence registers, which say how many processors the node has.
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
+/// The Fuel's VPro board: widget 13's small window, one 16 MiB page of its own (the even page of a pair whose odd page is left invalid).
+#[cfg(feature = "vpro")]
+const VPRO_WIDGET: u8 = 13;
+#[cfg(feature = "vpro")]
+const VPRO_PHYS: u32 = (VPRO_WIDGET as u32) << 24;
+#[cfg(feature = "vpro")]
+const VA_VPRO: u32 = 0xc800_0000;
 /// A Tezro's second PIC at widget 11, mapped on its own so the widget need not pair with a neighbour.
 #[cfg(feature = "pic")]
 const SECOND_PHYS: u32 = (pic::SECOND_WIDGET as u32) << 24;
@@ -514,6 +521,10 @@ fn cpu_count() -> u32 {
 
 /// Where a device-space physical address is mapped: the two heads' small windows at `VA_HEAD_E`, a second PIC's at `VA_SECOND`.
 fn io_va(pa: u32) -> u32 {
+    #[cfg(feature = "vpro")]
+    if (VPRO_PHYS..VPRO_PHYS + (1 << 24)).contains(&pa) {
+        return pa - VPRO_PHYS + VA_VPRO;
+    }
     #[cfg(feature = "pic")]
     if (SECOND_PHYS..SECOND_PHYS + (1 << 24)).contains(&pa) {
         return pa - SECOND_PHYS + VA_SECOND;
@@ -548,6 +559,41 @@ impl Io for Bus {
     }
     fn sync(&mut self) {
         unsafe { asm!("sync", options(nostack)) };
+    }
+}
+
+#[cfg(feature = "vpro")]
+impl odsy::Stall for Bus {
+    fn stall_us(&mut self, us: u32) {
+        let ticks = us * (COUNT_HZ / 1_000_000);
+        let t0 = count();
+        while count().wrapping_sub(t0) < ticks {}
+    }
+}
+
+/// The start-up a boot PROM gives a graphics console, so the driver inherits a board that has a command FIFO and a scan-out;
+/// the board's display node for the HAL's console when it started.
+#[cfg(feature = "vpro")]
+fn start_vpro() -> Option<odsy::display::Config> {
+    use odsy::{probe, startup, Window};
+    let mut bus = Bus;
+    let lane = match probe::probe_lane(&mut bus, u64::from(VPRO_PHYS)) {
+        Ok(l) => l,
+        Err(e) => {
+            arcfw::p!("VPro: no board at widget {} ({:?})\n", VPRO_WIDGET, e);
+            return None;
+        }
+    };
+    let win = Window { base: u64::from(VPRO_PHYS), lane };
+    match startup::start(&mut bus, &win, BEDROCK_WIDGET, None) {
+        Ok(b) => {
+            arcfw::p!("VPro: rev {}, {} MB, lane {:?}; started without microcode or timing tables\n", b.revision, b.memory_mb, lane);
+            Some(odsy::display::Config::on_node(VPRO_WIDGET, lane))
+        }
+        Err(e) => {
+            arcfw::p!("VPro: start-up failed ({:?})\n", e);
+            None
+        }
     }
 }
 
@@ -865,6 +911,8 @@ fn setup_xbridge() {
     unsafe {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
         map_io_pair(1, VA_HUB, HUB_PHYS, 0);
+        #[cfg(feature = "vpro")]
+        map_io_pair(3, VA_VPRO, VPRO_PHYS, 0);
         hand_off_bridge(VA_HEAD_E);
         hand_off_bridge(VA_HEAD_F);
         // both heads' direct maps aim at the Bedrock's crossbar widget
@@ -1095,9 +1143,15 @@ fn boot() -> ! {
     #[cfg(feature = "pic")]
     let (found, nfound, mask, io_mask) = ip53::probe(plat);
 
+    // the display node the HAL draws its console from, when a started board is there
+    #[cfg(feature = "vpro")]
+    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, c.words()));
+    #[cfg(not(feature = "vpro"))]
+    let display: Option<(&str, [u32; 6])> = None;
+
     let st = fw::stage();
     st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
-    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga);
+    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, display);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -1132,7 +1186,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: bool) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: bool, display: Option<(&str, [u32; 6])>) {
     let t = &mut st.tree;
     t.assert_empty();
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
@@ -1155,7 +1209,13 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     // No serial controller node: its port is the stage's own virtual address, which the stock serial.sys Setup installs
     // maps as a physical one and takes a data bus error on (STOP 0x2E). The stage's console needs no node.
     let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };
-    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
+    let io_chip = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
+    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Octane stage's does; "G364" is Setup's stand-in
+    if let Some((id, words)) = display {
+        let mut disp = [0u8; 64];
+        let d = resource_list(&mut disp, &[], &words);
+        t.add_display(Some(io_chip), "G364", id, &disp[..d]).expect("tree");
+    }
     // videoprt asks a PCI display miniport only for buses with a PCI node, keyed by bus number
     #[cfg(feature = "pic")]
     let pci_buses = ip53::pci_buses(slot_mask, io_mask);

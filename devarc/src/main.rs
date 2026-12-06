@@ -11,6 +11,11 @@ compile_error!("the fuel and pic features are boards of the ip35 stage");
 #[cfg(all(feature = "fuel", feature = "pic"))]
 compile_error!("the fuel and pic boards are exclusive");
 
+#[cfg(all(feature = "impact", not(feature = "ip30")))]
+compile_error!("the impact feature is the Octane's: build it with ip30");
+#[cfg(all(feature = "impact", feature = "vpro"))]
+compile_error!("the impact and vpro boards are exclusive");
+
 #[cfg(not(any(feature = "ip27", feature = "ip22", feature = "ip35", feature = "ip30", feature = "o2", feature = "o2prom")))]
 compile_error!("select a machine feature: ip27, ip22, ip35, ip30, o2 or o2prom");
 #[cfg(all(feature = "ramdisk", not(any(feature = "o2", feature = "ip27", feature = "ip22"))))]

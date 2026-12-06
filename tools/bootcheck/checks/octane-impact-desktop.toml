@@ -1,0 +1,128 @@
+name = "octane-impact-desktop"
+about = """Octane (QEMU octane, an R10000 and 128 MiB) with an IMPACT SI board (QEMU's sgi-mgras at widget 11, the default graphics port) as the only display, otherwise as octane-desktop. The stage finds the board and describes it in the display node; mgras.sys maps its window and mgras.dll draws NT's logon screen and desktop through the board's command FIFO at 1280 x 1024 x 32, with no VGA card. The same miniport and display driver as origin2000-impact-desktop. QEMU's model needs no microcode or timing tables; a real board is not claimed."""
+run = "tools/bootcheck/boot octane-impact-desktop"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'IMPACT at widget 11: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule [A-Za-z0-9]+'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'mgras.sys: board at widget 11, 1280x1024x32'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
+[begin_logon]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [397, 361, 486, 62]
+sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+
+# the Run box from Ctrl+Esc, R: title and prompt (the box sits at the bottom left)
+[[proof]]
+name = "run"
+crop = [8, 818, 340, 60]
+sha256 = "4957a59a63537d6bfab53b309db2de90a3631bca862ab651c5ae4248d4b3845b"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [92, 92, 402, 76]
+sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+
+# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
+[[proof]]
+name = "winmsd-version"
+crop = [426, 356, 428, 22]
+sha256 = "6d4585d5809796094c74262b29526d90d646b8d0325f01fb1570079b5bd78d0b"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [426, 356, 428, 22]
+sha256 = "ee021c33462769b5eaf764beb934b0826ef366bbcd3abebbb6dea1795a9681d1"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 357, 200, 34]
+sha256 = "dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 392, 150, 15]
+sha256 = "6431832951f8eb20951791e4d2b7271abbe266310fbff25bf5533c0566aa1c4e"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 410, 200, 16]
+sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [458, 545, 220, 40]
+sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [558, 408, 150, 17]
+sha256 = "e64d3d4213dac94f148f236e11478e39bbd6143ffac05fddb481a918b9d07dba"
+
+# the HAL's name
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [558, 426, 150, 17]
+sha256 = "6566e47db86e4d5a51f5f18f47de5990b7749bdfbba43fdc3ed332157b9d120e"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [504, 607, 120, 16]
+sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"

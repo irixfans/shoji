@@ -232,6 +232,18 @@ pub fn translate<B: Io>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, 
     }
 }
 
+/// Whether `HalTranslateBusAddress` must refuse a PCI address because it is the legacy VGA decode (ports 0x3b0 to 0x3df and
+/// 0x1ce, memory 0xa0000 to 0xbffff) and no card on the bus is a VGA controller. Stock `vga.sys` probes those ports on any
+/// machine; with no card to decode them the Bridge's read ends in a bus error that bug-checks NT, where the Indy and the O2 answer
+/// "no such address".
+pub fn vga_absent<B: Io>(b: &mut B, s: &Slots, interface: u32, addr: u64, space: u32) -> bool {
+    let legacy = if space == SPACE_IO { (0x3b0..0x3e0).contains(&addr) || (0x1ce..0x1d0).contains(&addr) } else { (0xa_0000..0xc_0000).contains(&addr) };
+    // class 0x0300 is a VGA-compatible controller, 0x0001 the pre-class-code VGA
+    interface == PCI_BUS
+        && legacy
+        && !(0..crate::DEVICES as u32).any(|d| present(b, s, d, 0) && matches!(s.cfg32(b, d as u8, 8) >> 16, 0x0300 | 0x0001))
+}
+
 /// Packs I/O BAR sizes (powers of two up to a page) into the two pages of PCI I/O space starting
 /// at `base`, each aligned to its size, first fit. `None` if they do not fit: the caller logs and
 /// fails the assignment.
@@ -576,6 +588,17 @@ pub fn resource_list_len(a: &Assigned) -> usize {
     4 * (5 + 4 * (a.n_ports + a.n_mems + a.pin.is_some() as usize))
 }
 
+/// What firmware does for a card whose driver never asks the HAL for resources (an IOC3 under `ioc3kbd`): BAR0 at `pci`, memory
+/// decode and bus mastering on, and the device's window pointed at `pci`'s megabyte, so the HAL finds it already served.
+pub fn place_bar0<B: Io>(b: &mut B, widget: u8, device: u8, pci: u32) {
+    crate::set_cfg32(b, widget, device, 0x10, pci);
+    crate::set_cfg32(b, widget, device, CMD, 0x6);
+    let reg = crate::device(device);
+    let old = crate::bridge32(b, widget, reg);
+    let keep = old & !(crate::DEV_WINDOW_BASE | crate::DEV_MEMORY_SPACE);
+    crate::set_bridge32(b, widget, reg, keep | crate::DEV_MEMORY_SPACE | pci >> 20);
+}
+
 // The spike model swaps the Bridge's words, which these register values do not expect.
 #[cfg(all(test, not(feature = "spike-model")))]
 mod tests {
@@ -650,6 +673,22 @@ mod tests {
     }
 
     #[test]
+    fn a_placed_card_is_reached_through_its_window_with_no_further_writes() {
+        // the Origin 2000's carrier, widget 12: an IOC3 at device 2, BAR0 and decode as reset, window 2 at its reset base
+        const CR: u64 = 0x0c00_0000;
+        let mut r = Recorder::new();
+        r.regs.insert(CR + 0x200 + 8 * 2, 0x1800_0004);
+        place_bar0(&mut r, 12, 2, 0x1000_0000);
+        assert_eq!(r.regs[&(CR + 0x2_0000 + 2 * 0x1000 + 0x10)], 0x1000_0000);
+        assert_eq!(r.regs[&(CR + 0x2_0000 + 2 * 0x1000 + 4)], 0x6);
+        assert_eq!(r.regs[&(CR + 0x200 + 8 * 2)], 0x1800_1100, "memory space, megabyte 0x100, the other bits kept");
+        let mut w = Windows::from_bridge(&mut r, 12);
+        let n = r.ops.len();
+        assert_eq!(w.physical(&mut r, 0x1000_0000 + 0x8_0000, Space::Memory), Some(CR + 0x60_0000 + 0x8_0000));
+        assert_eq!(r.ops.len(), n, "the HAL finds the window the stage programmed");
+    }
+
+    #[test]
     fn windows_run_out() {
         let mut r = prom();
         let mut w = Windows::from_bridge(&mut r, 8);
@@ -674,6 +713,32 @@ mod tests {
         assert_eq!(t(&mut r, &mut w, 1, 0, 0, SPACE_IO), None);
         assert_eq!(t(&mut r, &mut w, 5, 0, 1 << 32, SPACE_MEMORY), None);
         assert!(r.tlb_writes().is_empty(), "the entries are written at start-up, never by a translation");
+    }
+
+    /// Slot 5 holding a card of PCI class `class` (the dword at offset 8 is class, subclass, interface, revision).
+    fn card_5(r: &mut Recorder, class: u32) {
+        r.regs.insert(CFG + 5 * 0x1000, 0x0104_12d1);
+        r.regs.insert(CFG + 5 * 0x1000 + 8, (class << 8).into());
+    }
+
+    #[test]
+    fn the_legacy_vga_ranges_are_refused_unless_a_vga_class_card_is_there() {
+        let s = Slots { present: 0b10_0111, ..P };
+        let refused = |r: &mut Recorder, a, sp| vga_absent(r, &s, 5, a, sp);
+        // a RAD4 is class 0x038000, a display controller that is not VGA
+        let mut r = prom();
+        card_5(&mut r, 0x03_8000);
+        for (a, sp) in [(0x3b0, SPACE_IO), (0x3df, SPACE_IO), (0x1ce, SPACE_IO), (0xa_0000, SPACE_MEMORY), (0xb_ffff, SPACE_MEMORY)] {
+            assert!(refused(&mut r, a, sp), "{a:#x} space {sp}");
+        }
+        // other addresses, the same numbers in the other space, and other interfaces are not the VGA's
+        assert!(!refused(&mut r, 0x3af, SPACE_IO) && !refused(&mut r, 0x3e0, SPACE_IO) && !refused(&mut r, 0xc_0000, SPACE_MEMORY));
+        assert!(!refused(&mut r, 0x3b0, SPACE_MEMORY) && !refused(&mut r, 0xa_0000, SPACE_IO));
+        assert!(!vga_absent(&mut r, &s, 1, 0x3b0, SPACE_IO));
+        // QEMU's VGA card is class 0x030000
+        let mut r = prom();
+        card_5(&mut r, 0x03_0000);
+        assert!(!refused(&mut r, 0x3b0, SPACE_IO) && !refused(&mut r, 0xa_0000, SPACE_MEMORY));
     }
 
     #[test]

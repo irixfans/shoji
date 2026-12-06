@@ -23,9 +23,10 @@ pub const DEVICE: u16 = 0x0005;
 /// BAR0 bytes the shipped drivers map.
 pub const BAR0_BYTES: u32 = 0x2000;
 
-/// The analog output ring: 2048 frames of two 32-bit words (46 ms at 44.1 kHz). It divides the position counter's 16384
-/// frames, so a ring offset is the position modulo this.
-pub const RING_FRAMES: u32 = 2048;
+/// The analog output ring: 8192 frames of two 32-bit words, 64 KiB (186 ms at 44.1 kHz). It is as long as the position counter
+/// lets an overrun be seen: the counter wraps at 16384 frames, so a refill later than that cannot be measured, and a ring of that
+/// length or more would leave no refill late enough to pass the write point and still be counted.
+pub const RING_FRAMES: u32 = 8192;
 pub const RING_BYTES: usize = RING_FRAMES as usize * 8;
 /// The analog input ring, after the output ring: 512 frames, the 4 KiB the engine is programmed with (the QEMU model refuses any other
 /// size for the Octane's input). It holds 11.6 ms at 44.1 kHz, which the 10 ms timer must keep up with.
@@ -380,6 +381,8 @@ impl<B: Bus> Chip<B> {
                 break;
             }
         }
+        // a count that restarted at zero would otherwise be measured from the old stream's last value
+        self.last = self.position();
     }
 
     /// Stops the output, reading the control register back twice as the shipped driver does.

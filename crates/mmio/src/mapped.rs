@@ -1,6 +1,6 @@
 //! The board's register window as a driver sees it once the OS has mapped it: a pointer to widget offset zero, uncached,
 //! so volatile accesses stay in order. Address `pa` of an [`mmio::Io`] call is the offset into the window (use `Window::base = 0`).
-use mmio::Io;
+use crate::Io;
 
 /// One `ld` or `sd` on the MIPS target: the display FIFO port takes 64-bit stores only, and two word stores would reach it as two.
 #[cfg(target_arch = "mips")]

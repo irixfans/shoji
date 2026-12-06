@@ -379,6 +379,32 @@ fn with_no_nt_system_setup_runs_from_the_cd_and_only_the_system_partition_is_sto
 }
 
 #[test]
+fn setup_replaces_a_seeded_nt_loader_that_no_disk_holds() {
+    let blank = mkfat(12, 200, 1, false, &[]);
+    let (mut st, mut p) = machine_on(mkdisk(&[&blank]), mkiso(&[("\\mips\\setupldr", &program())]));
+    st.env.set(b"OSLOADER", LOADER);
+    st.env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1)");
+    assert!(!st.derive_boot(&mut p, &mut Volatile), "both variables are already ARC paths");
+    assert!(st.derive_setup(&mut p, &mut Volatile));
+    assert_eq!(st.env.get(b"OSLOADER"), Some(&b"scsi(0)cdrom(4)fdisk(0)\\mips\\setupldr"[..]));
+    // a seeded loader that is on the disk is left alone
+    let (mut st, mut p) = machine();
+    st.env.set(b"OSLOADER", LOADER);
+    st.env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1)");
+    assert!(!st.derive_setup(&mut p, &mut Volatile));
+    assert_eq!(st.env.get(b"OSLOADER"), Some(LOADER));
+}
+
+#[test]
+fn setup_leaves_an_installed_system_whose_loader_variable_keeps_an_older_alternative() {
+    let (mut st, mut p) = machine();
+    st.env.set(b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe;sash");
+    st.env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1)");
+    assert!(!st.derive_setup(&mut p, &mut Volatile));
+    assert_eq!(st.env.first(b"OSLOADER"), Some(LOADER));
+}
+
+#[test]
 fn setup_does_not_start_over_an_installed_system_or_without_its_loader() {
     let (mut st, mut p) = machine();
     st.env.set(b"OSLOADER", b"sash");

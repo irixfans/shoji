@@ -1,0 +1,112 @@
+"""stage-build against a fake checkout and a fake `ctr` that runs the build scripts on the host."""
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+STAGE = HERE / "stage-build"
+# the files stage-build copies from WORK/out, less the ones the HAL and envtest builds write
+OUTPUTS = sorted(p for p in set(re.findall(r'"\$work/out/([^"]+)"', STAGE.read_text()))
+                 if p != "hal/hal.dll" and not p.startswith("envtest/"))
+
+CTR = r'''#!/bin/bash
+# fake ctr: WORK cmd...; /w/ and /src/ in the command point at the fake work directory and checkout
+work=$1; shift
+args=()
+for a in "$@"; do a=${a//\/w\//$work/}; args+=("${a//\/src\//$SRC/}"); done
+exec env W="$work" "${args[@]}"
+'''
+# writes OUTPUTS (as GEN) except the names in SKIP, then fails when FAIL is set
+DRIVER = r'''#!/bin/sh
+for f in $OUTPUTS; do
+  case " $SKIP " in *" $f "*) continue ;; esac
+  mkdir -p "$W/out/$(dirname "$f")"; echo "$GEN" > "$W/out/$f"
+done
+[ -z "${FAIL:-}" ] || { echo "error: could not compile mgras" >&2; exit 1; }
+'''
+HAL = r'''#!/bin/sh
+[ -z "${HALFAIL:-}" ] || { echo "error: hal" >&2; exit 1; }
+mkdir -p "$W/out/hal"; echo "$GEN" > "$W/out/hal/hal.dll"
+'''
+ENVTEST = r'''#!/bin/sh
+mkdir -p "$W/out/envtest"; for f in autochk.exe osmode.exe; do echo "$GEN" > "$W/out/envtest/$f"; done
+'''
+
+
+class StageBuild(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = pathlib.Path(self.tmp.name)
+        self.src, self.work, self.build = t / "src", t / "work", t / "build"
+        for rel, text in (("tools/toolchain/ctr", CTR), ("tools/buildcache/buildcache", "pass\n"),
+                          ("tools/bootcheck/envtest/build.sh", ENVTEST), ("drivers/aaa/build.sh", DRIVER),
+                          ("drivers/zzz/build.sh", '#!/bin/sh\ntouch "$W/zzz-ran"\n'), ("ip27/video/build.sh", "#!/bin/sh\n:\n")):
+            self.put(rel, text)
+        for port in ("ip27", "ip35", "ip30", "ip22", "ip32"):
+            self.put(port + "/build.sh", HAL)
+        shutil.copy(STAGE, self.src / "tools/bootcheck/stage-build")
+        (self.work / "kits").mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, rel, text):
+        p = self.src / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        p.chmod(0o755)
+
+    def stage(self, gen, **env):
+        e = dict(os.environ, SRC=str(self.src), GEN=gen, OUTPUTS=" ".join(OUTPUTS), **env)
+        return subprocess.run(["bash", str(self.src / "tools/bootcheck/stage-build"), str(self.work), str(self.build)],
+                              env=e, capture_output=True, text=True)
+
+    def staged(self, name):
+        p = self.build / "drivers" / name
+        return p.read_text().strip() if p.exists() else None
+
+    def test_a_good_build_stages_the_new_outputs(self):
+        self.assertEqual(self.stage("old").returncode, 0)
+        r = self.stage("new")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.staged("mgras.sys"), "new")
+        self.assertEqual((self.build / "hals/ip27.dll").read_text().strip(), "new")
+
+    def test_a_failed_driver_build_stops_the_stage_and_leaves_no_old_driver(self):
+        self.assertEqual(self.stage("old").returncode, 0)
+        r = self.stage("new", FAIL="1", SKIP="mgras.sys")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(self.staged("mgras.sys"))
+
+    def test_a_driver_that_fails_after_writing_its_outputs_stops_the_loop(self):
+        self.assertEqual(self.stage("old").returncode, 0)
+        (self.work / "zzz-ran").unlink()
+        r = self.stage("new", FAIL="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse((self.work / "zzz-ran").exists(), "a later driver build ran after the failure")
+        self.assertIn("a driver build failed, see %s/drivers.log" % self.build, r.stderr)
+        self.assertIn("could not compile", (self.build / "drivers.log").read_text())
+        self.assertIsNone(self.staged("mgras.sys"))
+
+    def test_a_build_that_writes_nothing_cannot_stage_the_previous_output(self):
+        self.assertEqual(self.stage("old").returncode, 0)
+        r = self.stage("new", SKIP="mgras.sys")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(self.staged("mgras.sys"))
+
+    def test_a_failed_hal_build_stops_the_stage_and_leaves_no_old_hal(self):
+        self.assertEqual(self.stage("old").returncode, 0)
+        r = self.stage("new", HALFAIL="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse((self.build / "hals/ip27.dll").exists())
+        self.assertIn("the ip27 HAL build failed, see %s/hal-ip27.log" % self.build, r.stderr)
+        self.assertFalse((self.build / "hal-ip35.log").exists(), "an old log was left")
+        self.assertFalse((self.build / "drivers.log").exists(), "an old log was left")
+
+
+if __name__ == "__main__":
+    unittest.main()

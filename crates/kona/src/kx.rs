@@ -7,6 +7,8 @@ use mmio::{Io, Mmio};
 pub struct Kx {
     /// Waits this many microseconds; the display driver has no clock and passes a no-op, leaving each wait bounded by its poll count.
     pub stall: fn(u32),
+    /// A microsecond clock if the caller has one; without it a long wait counts its stalls.
+    pub now_us: Option<fn() -> u64>,
 }
 
 impl Io for Kx {
@@ -24,5 +26,9 @@ impl Io for Kx {
 impl Stall for Kx {
     fn stall_us(&mut self, us: u32) {
         (self.stall)(us)
+    }
+
+    fn now_us(&mut self) -> Option<u64> {
+        self.now_us.map(|f| f())
     }
 }

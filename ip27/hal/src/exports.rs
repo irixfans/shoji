@@ -63,13 +63,13 @@ pub struct State {
     carrier: Option<CarrierBus>,
     pub enables: irq::Enables,
     pub clock: clock::Clock,
-    /// The second processor's own Count/Compare clock and IPI mask.
-    pub clock_b: clock::Clock,
-    enables_b: irq::Enables,
+    /// The other processors' own Count/Compare clocks and IPI masks, by NT processor number less one.
+    pub clock_b: [clock::Clock; irq::MAX_CPUS as usize - 1],
+    enables_b: [irq::Enables; irq::MAX_CPUS as usize - 1],
     stall_scale: u32,
-    b_ready: bool,
-    /// The node of the second processor when it is not on this node's Hub.
-    peer: Option<u8>,
+    b_ready: [bool; irq::MAX_CPUS as usize - 1],
+    /// Processors on a node's Hub, 1 or 2: NT numbers a node's slices before the next node's.
+    slices: u8,
     io_packer: IoPacker,
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
@@ -348,11 +348,11 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 }),
                 enables: irq::Enables::default(),
                 clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
-                clock_b: clock::Clock { interval: ph.cal.interval, compare: 0 },
-                enables_b: irq::Enables::default(),
+                clock_b: core::array::from_fn(|_| clock::Clock { interval: ph.cal.interval, compare: 0 }),
+                enables_b: [irq::Enables::default(); irq::MAX_CPUS as usize - 1],
                 stall_scale: ph.cal.stall_scale,
-                b_ready: false,
-                peer: None,
+                b_ready: [false; irq::MAX_CPUS as usize - 1],
+                slices: 1 + (hub::hub64(&mut b, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1) as u8,
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, ph.platform.bridge_widget),
@@ -419,27 +419,27 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     trace!("HAL: processor {} initialised\n", number);
 }
 
-/// The slice of its node's Hub that NT processor `number` is: the second processor is slice B
-/// of the first one's Hub, or slice A of another node's.
+/// The slice of its node's Hub that NT processor `number` is.
 pub unsafe fn slice_of(number: u8) -> u8 {
-    irq::target(number & 1, st().peer).1
+    irq::target(number, st().slices).1
 }
 
-/// The second processor's interrupts, once the kernel has finished with its PCR: the HAL's
+/// A secondary processor's interrupts, once the kernel has finished with its PCR: the HAL's
 /// entries in `InterruptRoutine`, the error routines, its IPI mask and its clock.
-unsafe fn secondary_ready() {
+unsafe fn secondary_ready(number: u8) {
     let mut b = Mmio;
     let s = st();
     let mut k = Kern;
     k.install_error_routines();
     k.install_interrupt_entries();
     at_high(|| {
-        let slice = slice_of(1);
-        s.enables_b.enable(&mut b, &s.platform, slice, irq::Source::Ipi(slice));
-        s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
-        s.b_ready = true;
+        let i = number as usize - 1;
+        let slice = slice_of(number);
+        s.enables_b[i].enable(&mut b, &s.platform, slice, irq::Source::Ipi(slice));
+        s.clock_b[i] = clock::Clock::arm(&mut b, s.clock.interval);
+        s.b_ready[i] = true;
     });
-    trace!("HAL: processor 1 takes interrupts\n");
+    trace!("HAL: processor {} takes interrupts\n", number);
 }
 
 #[no_mangle]
@@ -460,8 +460,9 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
 #[no_mangle]
 pub unsafe extern "C" fn HalProcessorIdle() {
     let mut b = Mmio;
-    if pcr().Number != 0 && !st().b_ready {
-        secondary_ready();
+    let n = pcr().Number as u8;
+    if n != 0 && !st().b_ready[n as usize - 1] {
+        secondary_ready(n);
     }
     let s = b.status();
     b.set_status(s | 1);
@@ -749,7 +750,10 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let big = |bus| s.big.filter(|_| s.big_bus == bus);
+    // no VGA card on the bus: stock vga.sys's port probe has nothing to answer it and would bus-error
+    let no_vga = bus_slots(s, bus_number).is_some_and(|p| at_high(|| pci::vga_absent(&mut Mmio, &p, interface, addr, *space)));
     let r = match (interface, bus_number, s.carrier.as_mut()) {
+        _ if no_vga => None,
         // the carrier's Bridge, PCI bus 1: translated as the first bus of its own wired page
         (5, 1, Some(c)) => {
             let (small, big) = (c.small, big(1));
@@ -927,29 +931,38 @@ pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
-    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8 & 1, st().peer);
+    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8, st().slices);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state: *mut c_void) -> u8 {
-    // the firmware parks a processor on its restart block (devarc's `secondary`); this takes the
-    // first block that is ready and not started, as the shipped multiprocessor HALs do
+    // The firmware parks each processor on the restart block of its place (devarc's `secondary`), a node's
+    // slices before the next node's. This starts the blocks in that order, so NT's processor n is `irq::target(n)`.
     const READY: u32 = 0x40;
     const START: u32 = 0x100;
     const SPB_RESTART_BLOCK: usize = 0x8000_1000 + 12;
     const CONTEXT_A0: usize = 160;
     const CONTEXT_FIR: usize = 284;
     const LOADER_PRCB: usize = 28;
-    // a Hub with no slice B has no second processor: the firmware left the other one on the node
-    // it numbered 1 (devarc's Origin 2000 stage)
-    if hub::hub64(&mut Mmio, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1 == 0 {
-        st().peer = Some(1);
-    }
+    /// Reads of a block's status to wait for a parked processor that has not marked itself ready: the stage's processors
+    /// are ready long before the kernel asks, so this only bounds a processor that never comes.
+    const READY_POLLS: u32 = 1 << 20;
     let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
     let mut number = 0u8;
     while !rb.is_null() {
-        let status = core::ptr::read_volatile(rb.add(7));
-        if status & READY != 0 && status & START == 0 {
+        // block 0 is the boot processor's; one read site keeps the volatile count at lint-mmio's baseline
+        let mut polls = 0;
+        let status = loop {
+            let status = core::ptr::read_volatile(rb.add(7));
+            if number == 0 || status & (START | READY) != 0 || polls == READY_POLLS {
+                break status;
+            }
+            polls += 1;
+        };
+        if number != 0 && status & START == 0 {
+            if status & READY == 0 {
+                return FALSE;
+            }
             let ctx = state as *const u8;
             core::ptr::write_volatile(rb.add(10), *(ctx.add(CONTEXT_A0) as *const u32));
             core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));
@@ -957,13 +970,26 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             *prcb.add(16) = number;
             *(prcb.add(24) as *mut u32) = rb as u32;
             core::ptr::write_volatile(rb.add(7), status | START);
-            trace!("HAL: starting processor {} at {:#x}\n", number, *(ctx.add(CONTEXT_FIR) as *const u32));
+            let (node, slice) = irq::target(number, st().slices);
+            say(format_args!(
+                "OrigiNT HAL (IP27): processor {} started on node {}, cpu {}\n",
+                number, node, (b'A' + slice) as char
+            ));
             return TRUE;
         }
         rb = core::ptr::read_volatile(rb.add(3)) as *mut u32;
         number += 1;
     }
     FALSE
+}
+
+/// One line on the console, whatever the build's trace setting.
+fn say(args: core::fmt::Arguments) {
+    if let Some(u) = state_opt().and_then(|s| s.uart) {
+        let mut t = crate::fault::Text::new();
+        let _ = core::fmt::Write::write_fmt(&mut t, args);
+        console::put_str(&mut Mmio, u, t.bytes());
+    }
 }
 
 /// The Hub real-time counter, shared by the node's CPUs, at 1.25 MHz.

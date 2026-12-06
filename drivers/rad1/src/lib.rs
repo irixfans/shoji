@@ -265,7 +265,14 @@ unsafe extern "system" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -
         return finish(irp, SUCCESS, 0, 0);
     }
     if fo == g().owner {
-        locked(|pl| pl.reset());
+        let (overruns, lost) = locked(|pl| {
+            pl.reset();
+            (pl.overruns(), pl.lost_frames())
+        });
+        if overruns != 0 {
+            say_hex(NAME, "refills late enough to replay old frames: ", Some(overruns));
+            say_hex(NAME, "frames replayed: ", Some(lost as u32));
+        }
         complete_done();
         g().owner = null_mut();
     }

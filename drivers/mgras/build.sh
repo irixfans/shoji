@@ -26,6 +26,6 @@ wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
 wine $LINKDIR/LINK32.EXE -out:mgras.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none mgras-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
 python3 -I $S/tools/toolchain/check-videoport.py mgras.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution \
+  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase \
   --allow hal.dll:HalDisplayString \
   --require VideoPortInitialize,VideoPortGetDeviceData

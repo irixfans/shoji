@@ -9,13 +9,33 @@ use core::ptr::null_mut;
 
 use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
-use kona::gdi::{Chip, RegsReply, IOCTL_REGS};
+use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
 use kona::kx::Kx;
 use kona::tokens::Mode;
 use nt_mem as _;
 
-/// The DLL has no clock; every wait on the FIFO is bounded by its poll count.
+/// The DLL cannot stall; a wait on the FIFO polls, and its long phase runs on [`now_us`].
 fn no_stall(_us: u32) {}
+
+/// Microseconds on the engine's performance counter.
+fn now_us() -> u64 {
+    let (mut count, mut freq) = (0i64, 0i64);
+    unsafe {
+        d::EngQueryPerformanceCounter(&mut count);
+        d::EngQueryPerformanceFrequency(&mut freq);
+    }
+    let (count, freq) = (count as u64, (freq as u64).max(1));
+    count / freq * 1_000_000 + count % freq * 1_000_000 / freq
+}
+
+/// One line for the serial console, through the miniport, when the FIFO stays full past the bound.
+fn say_fifo_dead(miniport: usize) {
+    let line = b"kona.dll: error: command FIFO still full after 60 s, drawing stopped\n\0";
+    let mut ret = 0u32;
+    unsafe {
+        d::EngDeviceIoControl(miniport as d::HANDLE, IOCTL_SAY, line.as_ptr() as *mut c_void, line.len() as u32, null_mut(), 0, &mut ret);
+    }
+}
 
 /// The chip with every hook turned down: each call is written from the mirror, as the accelerated build's screen must be.
 #[cfg(feature = "punt")]
@@ -60,7 +80,7 @@ impl Driver for KonaDriver {
         if !ok || r.base == 0 {
             return None;
         }
-        let chip = Chip::new(Kx { stall: no_stall }, &r.pipe()?, Mode::Rgb24, 1280, 1024);
+        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).on_dead(say_fifo_dead, hdriver as usize);
         #[cfg(feature = "punt")]
         return Some(Punt(chip));
         #[cfg(not(feature = "punt"))]

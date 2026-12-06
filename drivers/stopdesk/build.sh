@@ -10,7 +10,7 @@ export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=a
 sh $S/tools/toolchain/driver-objs.sh drivers stopdesk-app $OUT/stopdesk-build
 K32=CreateThread,ExitProcess,GetCommandLineA,Sleep,VirtualAlloc
 U32=GetAsyncKeyState,GetDC,SetCursorPos
-G32=CreateSolidBrush,GdiFlush,GetDeviceCaps,PatBlt,SelectObject,SetDIBitsToDevice
+G32=CreateSolidBrush,ExtEscape,GdiFlush,GetDeviceCaps,PatBlt,SelectObject,SetDIBitsToDevice
 NT=NtRaiseHardError,RtlAdjustPrivilege
 sh $S/tools/toolchain/winimp.sh $OUT/impstop kernel32:$K32 user32:$U32 gdi32:$G32 ntdll:$NT
 cd $OUT

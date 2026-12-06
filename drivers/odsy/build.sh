@@ -24,6 +24,6 @@ wine $LINKDIR/LINK32.EXE -out:odsy.sys -machine:mips -subsystem:native,4.00 -bas
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none odsy-build/objs/*.obj videoprt.lib hal.lib
 # the display FIFO port takes doubleword stores
 python3 -I $S/tools/toolchain/check-videoport.py odsy.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceBase,VideoPortVerifyAccessRanges,VideoPortStallExecution \
+  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceBase,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortStallExecution \
   --allow hal.dll:HalDisplayString \
   --require VideoPortInitialize,VideoPortGetDeviceBase

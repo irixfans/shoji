@@ -10,6 +10,8 @@ crate-type = ["rlib"]
 [features]
 # every call is written from the mirror: the screen the accelerated build's hash must equal
 punt = []
+# answers `ESC_CUT`, which leaves a command half-written on the board: `odsy-cut.dll`, for the STOP checks of a cut command
+cut-check = []
 
 [dependencies]
 odsy = { path = "../../crates/odsy" }

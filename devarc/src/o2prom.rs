@@ -60,8 +60,11 @@ fn interrupts_off() {
 
 struct PromDisk {
     unit: u32,
+    /// The sector size arcfw sees: 2048 for a CD, which the PROM's SCSI layer reads in 512-byte blocks.
     ss: u32,
     sectors: u64,
+    /// PROM blocks in one of `ss` bytes.
+    scale: u32,
 }
 
 impl Disk for PromDisk {
@@ -74,10 +77,11 @@ impl Disk for PromDisk {
     /// Through a bounce buffer in uncached RAM: the PROM's SCSI layer wants an aligned DMA buffer.
     fn read(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), u32> {
         let bounce = &mut BOUNCE.m().0;
-        let per = BOUNCE_BYTES / self.ss as usize * self.ss as usize;
-        let mut lba = lba as u32;
+        let block = (self.ss / self.scale) as usize;
+        let per = BOUNCE_BYTES / block * block;
+        let mut lba = lba as u32 * self.scale;
         for chunk in buf.chunks_mut(per) {
-            let blocks = (chunk.len() / self.ss as usize) as u32;
+            let blocks = (chunk.len() / block) as u32;
             if (svc().disk_read)(self.unit, lba, bounce.as_mut_ptr(), blocks) != 0 {
                 return Err(EIO);
             }
@@ -235,7 +239,8 @@ fn boot(s: &'static Services) -> u32 {
         let mut id = [0u8; 28];
         id.copy_from_slice(&d.id[..28]);
         *f = (d.controller as usize, d.target, if d.kind == 5 { 5 } else { 0 }, id, d.blocks.wrapping_sub(1), d.block_size);
-        plat.disks[i] = Some(PromDisk { unit: d.unit, ss: d.block_size, sectors: u64::from(d.blocks) });
+        let scale = if d.kind == 5 && d.block_size < 2048 { 2048 / d.block_size } else { 1 };
+        plat.disks[i] = Some(PromDisk { unit: d.unit, ss: d.block_size * scale, sectors: u64::from(d.blocks / scale), scale });
     }
     plat.ndisks = n;
 
@@ -264,17 +269,21 @@ fn boot(s: &'static Services) -> u32 {
     fw::install(1, s.general_vector, s.utlb_vector);
 
     let derived = st.derive_boot(fw::plat(), STORE.m());
+    // the PROM's seeded NT loader is on no disk yet: start Setup from the CD, as the reset-vector stage does
+    let setup = !derived && st.derive_setup(fw::plat(), STORE.m());
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     st.runtime_defaults(ci, co);
 
     // say nothing when there is no NT system, so the PROM's own boot goes on as it would have
-    let Some(path) = st.env.get(b"OSLOADER").filter(|p| p.contains(&b'(')) else { return DECLINED };
+    let Some(path) = st.env.first(b"OSLOADER").filter(|p| p.contains(&b'(')) else { return DECLINED };
     arcfw::p!("\narcfw: NT ARC layer in the PROM, CPU {}\n", o2tree::cpu_names(prid()).0);
     for f in &found[..n] {
         arcfw::p!("scsi({}) target {}: {} {} MiB, {}-byte blocks\n", f.0, f.1, trim(&f.3), (u64::from(f.4) + 1) * u64::from(f.5) >> 20, f.5);
     }
     if derived {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
+    } else if setup {
+        arcfw::p!("no NT system on disk: running Setup from the CD\n");
     }
     arcfw::p!("arcfw: executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
     let r = fw::boot(path);

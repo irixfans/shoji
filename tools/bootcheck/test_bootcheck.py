@@ -113,6 +113,33 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(len(self.run_log(log, [r"banner A", r"Version 4\.0"])), 1)
 
 
+class InstallKeysTest(unittest.TestCase):
+    """A check with `[install] keys = 0` fails when the key log shows a key sent during the install."""
+
+    def problems(self, keys, want=0):
+        check = {"name": "t", "install": {"keys": want}}
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_bytes(b"")
+            k = None
+            if keys is not None:
+                k = pathlib.Path(d) / "keys"
+                k.write_text(keys)
+            return bc.verify(check, log, {}, keys=k)
+
+    def test_no_install_key_passes_and_proof_keys_do_not_count(self):
+        self.assertEqual(self.problems(""), [])
+        self.assertEqual(self.problems("10.1 proof sendkey esc\n"), [])
+
+    def test_an_install_key_fails(self):
+        p = self.problems("9.5 install sendkey ret\n10.1 proof sendkey esc\n")
+        self.assertEqual(len(p), 1)
+        self.assertIn("1 keys were sent during the install", p[0])
+
+    def test_a_missing_key_log_fails(self):
+        self.assertEqual(self.problems(None), ["the check counts the keys sent during the install and there is no key log"])
+
+
 class CounterTest(unittest.TestCase):
     LOG = b"newport: phase=1 bus_writes=100\nnoise\nnewport: phase=2 bus_writes=250\n"
 
@@ -221,6 +248,15 @@ class FakeConsole:
     def type(self, text):
         self.sent.append("type " + text)
 
+    def mouse(self, dx, dy):
+        self.sent.append(f"mouse {dx} {dy}")
+        self.seen = max(self.seen, self.moved_at)
+
+    def button(self, mask):
+        self.sent.append(f"button {mask}")
+
+    moved_at = 0
+
 
 class ScriptTest(unittest.TestCase):
     RED, BLUE = (255, 0, 0), (0, 0, 255)
@@ -265,9 +301,54 @@ class ScriptTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertLess(drv.sent.count("open"), 10)
 
+    def test_a_pointer_move_waits_for_the_screen_to_change(self):
+        # the first two screens are the unmoved one: the move step takes one before it sends, then polls
+        drv = FakeConsole(self.RED, self.RED, self.RED, self.BLUE)
+        ok, failed, now = self.run_script("move 10 20 100|click|key done", drv)
+        self.assertEqual((ok, failed, drv.sent), (True, False, ["mouse 10 20", "button 1", "button 0", "done"]))
+        self.assertEqual(drv.seen, 5)
+
+    def test_a_click_is_followed_until_the_screen_changes_from_the_last_shot(self):
+        with tempfile.TemporaryDirectory() as d:
+            drv = FakeConsole(self.RED, self.RED, self.BLUE)
+            ok, failed, _ = self.run_script(f"shot {d}/a.ppm|click|change 100|shot {d}/b.ppm", drv)
+            self.assertEqual((ok, failed, drv.sent), (True, False, ["button 1", "button 0"]))
+            self.assertNotEqual((pathlib.Path(d) / "a.ppm").read_bytes(), (pathlib.Path(d) / "b.ppm").read_bytes())
+
+    def test_a_pointer_that_is_never_drawn_ends_the_script_with_the_screen_saved(self):
+        drv = FakeConsole(self.RED)
+        ok, failed, now = self.run_script("move 10 20 20|click", drv)
+        self.assertEqual((ok, failed, drv.sent), (False, True, ["mouse 10 20"]))
+        self.assertGreaterEqual(now, 20)
+
     def test_an_unknown_step_is_an_error(self):
         with self.assertRaises(ValueError):
             self.run_script("jump 3", FakeConsole(self.RED))
+
+
+class ClickTest(unittest.TestCase):
+    CHECK = {"name": "t", "click": {"after": "welcome", "moves": [[-600, -600], [342, 0]]}, "proof_dismiss": ["welcome"],
+             "screen": [{"shot": "desktop", "crop": [0, 0, 1, 1], "sha256": "aa"}], "proof": [{"name": n, "crop": [0, 0, 1, 1], "sha256": "bb"} for n in ("welcome", "run", "sysdm", "winmsd-version", "winmsd-system")]}
+
+    def test_the_proof_script_moves_the_pointer_clicks_and_takes_two_shots_before_the_dialog_is_closed(self):
+        steps = bc.proof_script(self.CHECK, "/o").split("|")
+        click = steps.index("click")
+        self.assertEqual([s for s in steps if s.startswith(("move", "shot /o/next", "click", "change"))],
+                         ["move -600 -600 300", "move 342 0 300", "shot /o/next-tip-before.ppm", "click", "change 300", "shot /o/next-tip-after.ppm"])
+        self.assertLess(click, steps.index("key esc"))
+
+    def test_a_tip_that_did_not_change_fails_the_check(self):
+        check = dict(self.CHECK, differs=[{"a": "next-tip-before", "b": "next-tip-after", "crop": [0, 0, 1, 1]}])
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_bytes(b"")
+            shots = {}
+            for name, rgb in (("next-tip-before", b"\1\2\3"), ("next-tip-after", b"\1\2\3")):
+                shots[name] = pathlib.Path(d) / name
+                shots[name].write_bytes(b"P6\n1 1\n255\n" + rgb)
+            self.assertEqual(len(bc.verify(dict(check, screen=[]), log, shots, proof=True)), 1)
+            shots["next-tip-after"].write_bytes(b"P6\n1 1\n255\n\4\5\6")
+            self.assertEqual(bc.verify(dict(check, screen=[]), log, shots, proof=True), [])
 
 
 class BlobTest(unittest.TestCase):
@@ -345,6 +426,11 @@ class Bar2Test(unittest.TestCase):
         r = bc.bar2_report(self.scene(), run_min=110)
         self.assertEqual(r["image_run"], 120)
         self.assertEqual(r["parts"], {"image": [0, 120, 0, 0], "fills": [0, 8, 0, 0], "copies": [8, 8, 0, 0], "text": [0, 6, 0, 1]})
+
+    def test_offsets_are_taken_from_the_bars_own_16_mib_page(self):
+        # QEMU traces the address the HAL placed BAR2 at (0x30000000), not an offset in the BAR
+        moved = [(k, o + 0x3000_0000, n, v) for k, o, n, v in self.scene()]
+        self.assertEqual(bc.bar2_report(moved, run_min=110), bc.bar2_report(self.scene(), run_min=110))
 
     def test_a_trace_without_the_bar_has_no_report(self):
         self.assertIsNone(bc.bar2_report(self.scene()[:-2], run_min=110))
@@ -1097,9 +1183,10 @@ class SetupDirTest(unittest.TestCase):
         self.assertNotEqual(digest("ip27/setup"), digest("ip27/setup-rad4"))
         self.assertIn("rad4.sys", (self.REPO / "ip27/setup-rad4/txtsetup.oem").read_text())
 
-    def test_rad4_setup_is_a_check_with_no_screens_and_in_no_required_list(self):
+    def test_rad4_setup_gates_on_the_three_setup_screens(self):
         check = bc.tomllib.loads((HERE / "checks/rad4-setup.toml").read_text())
-        self.assertEqual((check["run"], check.get("screen", [])), ("tools/bootcheck/boot rad4-setup", []))
+        self.assertEqual(check["run"], "tools/bootcheck/boot rad4-setup")
+        self.assertEqual([s["shot"] for s in check["screen"]], ["install-done", "logon-dialog", "desktop"])
         self.assertRegex(self.BOOT, r"(?m)^  rad4-setup\) card=\"-device psitech-rad4,addr=5\"")
 
     def test_the_origin_2000_checks_keep_their_own_sets(self):
@@ -1248,7 +1335,7 @@ class Origin350SerialTest(unittest.TestCase):
 class SetupDiskTest(unittest.TestCase):
     """`boot`'s setup_disk, run against a copy of the files its stamp reads and a `boot` that only records its calls."""
     CHECK, DIR = "indy-setup", "ip22"
-    FILES = ["ip22/setup/txtsetup.oem", "ip22/setup/winnt.sif", "tools/ntsetup/prepare", "tools/ntsetup/mkdisk.sh",
+    FILES = ["ip22/setup/txtsetup.oem", "ip22/setup/winnt.sif", "ip22/setup/manifest.toml", "tools/ntsetup/prepare", "tools/ntsetup/mkoem", "tools/ntsetup/mkdisk.sh",
              "tools/ntsetup/mkiso.sh", "tools/ntsetup/mklocalsrc.sh", "tools/ntsetup/checkdisplay", "tools/bootcheck/checks/indy-setup.toml"]
 
     def setUp(self):
@@ -1451,7 +1538,7 @@ class Origin200MpSetupDiskTest(SetupDiskTest):
     FILES = [f.replace("ip22/setup", "ip27/setup-vga-mp").replace("indy-setup", "origin200-mp-setup") for f in SetupDiskTest.FILES]
 
     def test_the_stamp_reads_the_real_answer_file_directory(self):
-        self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["txtsetup.oem", "winnt.sif"])
+        self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["manifest.toml", "txtsetup.oem", "winnt.sif"])
 
 
 class VerdictTest(unittest.TestCase):
@@ -1549,9 +1636,10 @@ class Origin200MpSetupTest(unittest.TestCase):
 
 
 class Origin2000DesktopOnSetupDiskTest(unittest.TestCase):
-    """The four Origin 2000 desktop checks take a refreshed copy of their Setup check's disk, with no INSTALLED."""
+    """The five Origin 2000 desktop checks take a refreshed copy of their Setup check's disk, with no INSTALLED."""
     CHECKS = {"origin2000-desktop": "origin2000-setup", "origin2000-prom-desktop": "origin2000-setup",
-              "origin2000-mp2-desktop": "origin2000-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-mp2-setup"}
+              "origin2000-mp2-desktop": "origin2000-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-mp2-setup",
+              "origin2000-mp4-desktop": "origin2000-mp2-setup"}
     BOOT = (HERE / "boot").read_text()
     BRANCH = re.search(r'^elif \[ "\$check" = origin200-desktop \].*?(?=^else$)', BOOT, re.S | re.M).group(0)
 
@@ -1631,6 +1719,9 @@ class Origin2000DesktopOnSetupDiskTest(unittest.TestCase):
             with self.subTest(check):
                 toml = bc.tomllib.loads((HERE / "checks" / f"{check}.toml").read_text())
                 self.assertIn(setup := self.CHECKS[check], toml["about"])
+                if "proof" not in toml:
+                    self.assertIn("proof stage", toml["about"])  # a check without the stage must say so
+                    continue
                 crops = {(p["name"], tuple(p["crop"])) for p in toml["proof"]}
                 self.assertEqual(crops & {("winmsd-version", (426, 290, 428, 88)), ("winmsd-system", (426, 290, 428, 88))}, set())
                 self.assertIn(("winmsd-version", (426, 310, 428, 68)), crops)
@@ -1692,6 +1783,33 @@ class BootFunctionTest(unittest.TestCase):
     def test_d_is_the_first_logical_drive_of_a_setup_disk(self):
         d = self.disk((6, 32), (5, 12288), ebr=32, ebr_at=12288)
         self.assertEqual(self.sh(f"d_offset {d}").stdout.strip(), str(12320 * 512))
+
+
+class NetworkChecksTest(unittest.TestCase):
+    """origin200-net and origin2000-net run the same ping test, on their own machines."""
+    BOOT = (HERE / "boot").read_text()
+
+    def case(self, check):
+        return re.search(r"^%s\) (.*?)(?=^\S[^\n]*\) |^[a-z0-9|-]+\) )" % check, self.BOOT, re.S | re.M).group(1)
+
+    def test_origin2000_net_is_the_one_node_origin_2000_with_the_origin_200_nets_wiring(self):
+        a, b = self.case("origin200-net"), self.case("origin2000-net")
+        self.assertIn("machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g", b)
+        self.assertNotIn("machine=", a)
+        for want in ("serial=net", "-nic tap,id=n0,ifname=tap0", "filter-dump", "display5,origin2000"):
+            self.assertIn(want, b)
+
+    def test_the_net_disk_keeps_the_display_mode_the_serial_branch_would_drop(self):
+        # without it first logon opens Display Properties and its Invalid Display Settings box, which take the typed ping
+        branch = re.search(r'if \[ "\$serial" = net \]; then\n(.*?)\n  fi', self.BOOT, re.S).group(1)
+        self.assertIn('"DISPLAY_MODE=800 600 16 60"', branch)
+
+    def test_origin2000_net_has_a_check_file_that_wants_ten_replies_both_ways(self):
+        a = tomllib.loads((CHECKS / "origin200-net.toml").read_text())
+        b = tomllib.loads((CHECKS / "origin2000-net.toml").read_text())
+        self.assertEqual(b["name"], "origin2000-net")
+        self.assertEqual(b["run"], "tools/bootcheck/boot origin2000-net")
+        self.assertEqual(b["blob"], a["blob"])
 
 
 if __name__ == "__main__":

@@ -24,6 +24,8 @@ const TAG: u32 = 0x6764_6943;
 pub const ESC_STATS: u32 = 0x1F01;
 pub const ESC_RESET: u32 = 0x1F02;
 pub const ESC_SAY: u32 = 0x1F03;
+/// Leaves a command half-written on the board, for a STOP check; answered only by a driver built with `Driver::CUT_ESCAPE`.
+pub const ESC_CUT: u32 = 0x1F04;
 const QUERYESCSUPPORT: u32 = 8;
 const PATCOPY: u32 = 0xF0F0;
 const SRCCOPY: u32 = 0xCCCC;
@@ -54,6 +56,8 @@ pub trait Driver {
     }
     /// Whether the DLL carries the OpenGL side: the pixel formats, `OPENGL_GETINFO` (answering `NAME`) and `OPENGL_CMD`.
     const GL: bool = false;
+    /// Whether `ESC_CUT` reaches the chip. Off in a shipping driver: it wedges the board's command stream on purpose.
+    const CUT_ESCAPE: bool = false;
     /// The head's pixel formats, in the order `DrvDescribePixelFormat` numbers them from 1.
     fn pixel_formats() -> &'static [PixelFormat] {
         glesc::CPU_ONLY
@@ -555,7 +559,7 @@ pub unsafe fn get_modes<D: Driver>(hdriver: d::HANDLE, cjsize: u32, pdm: *mut d:
 pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: *mut c_void, cjout: u32, pout: *mut c_void) -> u32 {
     let first = if cjin >= 4 && !pin.is_null() { read_volatile(pin as *const u32) } else { 0 };
     if esc == QUERYESCSUPPORT {
-        return (matches!(first, ESC_STATS | ESC_RESET | ESC_SAY) || (D::GL && matches!(first, glesc::wire::OPENGL_CMD | glesc::wire::OPENGL_GETINFO))) as u32;
+        return (matches!(first, ESC_STATS | ESC_RESET | ESC_SAY) || (D::CUT_ESCAPE && first == ESC_CUT) || (D::GL && matches!(first, glesc::wire::OPENGL_CMD | glesc::wire::OPENGL_GETINFO))) as u32;
     }
     let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
     if D::GL && (esc == glesc::wire::OPENGL_CMD || esc == glesc::wire::OPENGL_GETINFO) {
@@ -565,6 +569,9 @@ pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: 
         return (cjin != 0 && !pin.is_null() && ioctl((*p).hdriver, crate::IOCTL_SAY, pin, cjin, null_mut(), 0)) as u32;
     }
     let plat = (*p).plat.assume_init_mut();
+    if D::CUT_ESCAPE && esc == ESC_CUT {
+        return plat.chip.cut_command() as u32;
+    }
     if esc == ESC_STATS {
         plat.fence();
     }

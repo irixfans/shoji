@@ -30,7 +30,7 @@ const fn w(name: &'static str, token: u32, words: u32) -> WireLen {
 
 pub const PIX_WRITE: u32 = t::WINDOW_SYSTEM_PIXEL_WRITE;
 
-pub const WIRE: [WireLen; 12] = [
+pub const WIRE: [WireLen; 13] = [
     w("X_LOADGC", t::WINDOW_SYSTEM_GRAPHICS_CONTEXT_LOAD, 13),
     w("X_LOADPOS", t::WINDOW_SYSTEM_DRAWABLE_ORIGIN_SIZE_LOAD, 4),
     w("X_LOADCLIP", t::WINDOW_SYSTEM_CLIP_LOAD, 5),
@@ -43,6 +43,7 @@ pub const WIRE: [WireLen; 12] = [
     w("X_PIX_READ", t::WINDOW_SYSTEM_PIXEL_READ, 2),
     w("X_PIX_FINISH", t::WINDOW_SYSTEM_PIXEL_PATH_FINISH, 1),
     WireLen { name: "X_PIX_WRITE", token: PIX_WRITE, words: 2, pixels: true },
+    w("DISPMODE", t::SET_PER_DISPLAY_ID_MODE_BYTE, 3),
 ];
 
 /// Words a command still owes after `sent` of its words (the token counts) are out, or `None` for a token the table

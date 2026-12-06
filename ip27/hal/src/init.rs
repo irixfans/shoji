@@ -121,6 +121,11 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     } else {
         p
     };
+    if let Some(c) = p.carrier {
+        // a card behind the carrier DMAs through its own Bridge's direct map, and the HAL's logical addresses are the first's
+        let dm = bridge::bridge32(b, p.bridge_widget, bridge::DIRECT_MAP);
+        bridge::set_bridge32(b, c.widget, bridge::DIRECT_MAP, dm);
+    }
     let mut windows = Windows::from_bridge(b, p.bridge_widget);
     let carrier_windows = p.carrier.map(|c| Windows::from_bridge(b, c.widget));
     let bar0 = bridge::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
@@ -264,6 +269,18 @@ mod tests {
         assert_eq!(r.regs[&(BR + 0x80)] & 0x00f0_0000, 9 << 20, "the direct map names the Hub's port too");
         let dest = r.io_writes().iter().find(|w| w.0 == BR + 0x30 + 4 || w.0 == BR + 0x30).map(|w| w.2).unwrap();
         assert_eq!(dest >> 16 & 0xf, 9, "Bridge interrupt destination upper word carries the widget: {dest:#x}");
+    }
+
+    #[test]
+    fn the_carrier_bridge_dmas_to_the_hub_as_the_baseio_does() {
+        let auto = Platform { hub_widget: HUB_WIDGET_AUTO as u8, board: crate::platform::Board::Origin2000, carrier: Some(crate::platform::Carrier { widget: 12, present: 1 }), ..Platform::ORIGIN200 };
+        let mut r = deskside();
+        r.regs.insert(0x0c00_0020, 0x7f00_31ff);
+        // a Bridge's reset direct map: 512 MiB added, widget 0
+        r.regs.insert(0x0c00_0080, 0x0002_0000);
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &auto).ok().unwrap();
+        assert_eq!(r.regs[&0x0c00_0080], r.regs[&(BR + 0x80)], "one direct map for both Bridges: the logical addresses the HAL hands out are computed from the first's");
+        assert_eq!(r.regs[&0x0c00_0080] & 0x00f0_0000, 9 << 20);
     }
 
     #[test]

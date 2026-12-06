@@ -9,6 +9,8 @@ pub const BOX: u32 = t::FILL_BOXES;
 pub const PIX_SETUP: u32 = t::WINDOW_SYSTEM_PIXEL_PATH_SET_UP;
 pub const PIX_WRITE: u32 = t::WINDOW_SYSTEM_PIXEL_WRITE;
 pub const PIX_FINISH: u32 = t::WINDOW_SYSTEM_PIXEL_PATH_FINISH;
+pub const RECT: u32 = t::FILL_RECTANGLES;
+pub const DISPMODE: u32 = t::SET_PER_DISPLAY_ID_MODE_BYTE;
 
 /// Payload counts, observed (kona `command-cut-short.md` section 4, design 6.1).
 pub const LOADGC_WORDS: usize = 13;
@@ -16,14 +18,13 @@ pub const LOADPOS_WORDS: usize = 4;
 /// The rectangle count, then one rectangle.
 pub const LOADCLIP_WORDS: usize = 5;
 pub const BOX_WORDS: usize = 2;
+pub const RECT_WORDS: usize = 2;
+/// A drawable word (zero: none), the display ID, then the mode byte.
+pub const DISPMODE_WORDS: usize = 3;
 pub const PIX_SETUP_WORDS: usize = 7;
 /// The destination x and y; the pixels follow.
 pub const PIX_WRITE_HEAD_WORDS: usize = 2;
 pub const PIX_FINISH_WORDS: usize = 1;
-
-/// A box's high corner is exclusive: QEMU's model leaves the pixel at it unpainted (observed on the model, as the kona
-/// note reads the fill path; K15). Not a hardware measurement.
-pub const BOX_HIGH_EDGE_ADJUST: i32 = 0;
 
 /// The hardware pixel mode the pipe was set up in, which fixes the 13 graphics-context words and the push's set-up words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,9 +117,16 @@ const fn corner(x: i32, y: i32) -> u32 {
     ((x as u32) << 16) | (y as u32 & 0xffff)
 }
 
-/// `X_BOX` for the pixels `l..r` by `t..b`. No y offset is added: the module's is the stereo eye offset, zero in mono (inferred).
+/// `X_BOX` for the pixels `l..r` by `t..b`: the high corner goes as it is, outside the box (kona `box-edge-rule.md`). No y
+/// offset: the module's is the stereo eye offset, zero in mono (inferred).
 pub fn fill_box(l: i32, t: i32, r: i32, b: i32) -> [u32; 1 + BOX_WORDS] {
-    [BOX, corner(l, t), corner(r - BOX_HIGH_EDGE_ADJUST, b - BOX_HIGH_EDGE_ADJUST)]
+    [BOX, corner(l, t), corner(r, b)]
+}
+
+/// `X_RECT` for the pixels `x..x + w` by `y..y + h`: origin as signed halfwords, extent as unsigned ones, which saturate at
+/// a halfword, with no flag for the high edge (software expectation, kona `box-edge-rule.md`).
+pub fn fill_rect(x: i32, y: i32, w: u32, h: u32) -> [u32; 1 + RECT_WORDS] {
+    [RECT, corner(x, y), (w.min(0xffff) << 16) | h.min(0xffff)]
 }
 
 /// The two header words of `X_PIX_WRITE`, with the token: the destination x and y (inferred, K15).
@@ -139,4 +147,28 @@ pub const fn pixel_words(bytes: u32, w: u32, h: u32) -> u32 {
     let row = bytes * w;
     let padded = (row + 3) & !3;
     (h * padded - (padded - row) + 3) >> 2
+}
+
+/// The display ID our pixels carry: the write masks cover the colour planes only, so the ID planes keep their power-up value,
+/// taken as 0 (inferred: IRIX paints each window's ID, kona `display-id-painting.md`, and the power-up ID is not graded).
+pub const PIXEL_DISPLAY_ID: u32 = 0;
+
+/// The mode byte of a main-plane direct-colour window: bit 4 direct colour, bit 2 clear because it is set only for RGB below
+/// 24 bits (kona `command-table.md` section 7.4, `desktop-startup-packets.md`). What the frame manager does with it is unknown.
+pub const MODE_DIRECT_COLOUR: u32 = 0x10;
+
+/// `DISPMODE`: the mode byte of display ID `id`. The X server loads all 96 IDs itself, ID 0 as colour index (kona
+/// `desktop-startup-packets.md`, step 7); no power-up value is graded.
+pub fn dispmode(id: u32, mode: u32) -> [u32; 1 + DISPMODE_WORDS] {
+    [DISPMODE, 0, id, mode]
+}
+
+/// `X_LOADGC` that paints main-plane display ID `id` (0 to 62) as IRIX does: only the ID planes writable (mask `0xfc`), the ID in
+/// the second foreground and mask words (layout B, every board set but Reality's), words 6 to 12 fixed (kona `display-id-painting.md`).
+pub const fn paint_gc(id: u32) -> [u32; 1 + LOADGC_WORDS] {
+    debug_assert!(id <= 62);
+    let (v, m) = ((id << 2) & 0xfc, 0xfcu32);
+    let fg_l = ((v & 0xf) << 9) | ((v & 0xfff0) << 10);
+    let wmask1 = ((m >> 12) & 0xf) | ((m & 0xfff) << 12);
+    [LOADGC, 0, fg_l, 0, 0, 0, wmask1, 0x8, 0x1, 0x0, 0x6, 0x0, 0x1, 0x1]
 }

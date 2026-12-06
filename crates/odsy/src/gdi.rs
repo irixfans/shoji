@@ -127,6 +127,11 @@ impl<B: Io + Stall> Chip for Gdi<B> {
         out.finish().is_ok()
     }
 
+    fn cut_command(&mut self) -> bool {
+        // the colour word counts three operands; none follow
+        self.fifo.send_cut(&mut self.bus, &[crate::words::COLOR3UB]).is_ok()
+    }
+
     fn bus(&self) -> (u32, u32) {
         (self.writes, self.reads)
     }

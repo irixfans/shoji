@@ -1,0 +1,28 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
+source = "build:hal"
+installed = ["C:/os/winnt40/hal.dll"]
+
+[[file]]
+dest = "MIPS/I8042PRT.SYS"
+source = "build:kbd"
+replaces = true
+installed = ["D:/WINNT/system32/drivers/i8042prt.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"

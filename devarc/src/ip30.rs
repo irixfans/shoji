@@ -421,6 +421,28 @@ fn start_vpro() -> Option<odsy::display::Config> {
     }
 }
 
+/// An IMPACT board on one of the Crossbow's graphics ports (widgets 9 to 12): the first whose widget identification word (offset 4)
+/// names the IMPACT part and manufacturer, with the byte-lane rule that makes its identity word at offset 0 read as one. Reads only:
+/// the miniport sets the board up, as on the Origin 2000. The small window is physical `0x10000000 + (widget << 24)`, in KSEG1 here.
+#[cfg(feature = "impact")]
+fn find_impact() -> Option<mgras::display::Config> {
+    for widget in 9..13u32 {
+        let phys = 0x1000_0000 + (widget << 24);
+        let Some(raw) = guarded_read(0xa000_0000 | phys | 4) else { continue };
+        if !(mgras::Identity::decode(raw).is_impact() || mgras::Identity::decode(raw.swap_bytes()).is_impact()) {
+            continue;
+        }
+        match mgras::probe_lane(&mut mmio::Mmio, u64::from(phys)) {
+            Ok((lane, id)) => {
+                arcfw::p!("IMPACT at widget {}: identity {:#010x}, HQ revision {}, lane rule {:?}\n", widget, id.raw, id.hq_revision, lane);
+                return Some(mgras::display::Config::octane(widget as u8, lane));
+            }
+            Err(e) => arcfw::p!("IMPACT at widget {} (id word {:#010x}): no byte-lane rule fits its identity word ({:?})\n", widget, raw, e),
+        }
+    }
+    None
+}
+
 fn boot() -> ! {
     let plat = PLAT.m();
     unsafe {
@@ -446,10 +468,22 @@ fn boot() -> ! {
     }
 
     // the display node the HAL draws its console from, when a started board is there
+    let mut display_words = [0u32; 8];
+    #[allow(unused_mut)]
+    let mut display: Option<(&str, usize)> = None;
     #[cfg(feature = "vpro")]
-    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, c.words()));
-    #[cfg(not(feature = "vpro"))]
-    let display: Option<(&str, [u32; 6])> = None;
+    if let Some(c) = start_vpro() {
+        let w = c.words();
+        display_words[..w.len()].copy_from_slice(&w);
+        display = Some((odsy::display::IDENTIFIER, w.len()));
+    }
+    #[cfg(feature = "impact")]
+    if let Some(c) = find_impact() {
+        let w = c.words();
+        display_words.copy_from_slice(&w);
+        display = Some((mgras::display::IDENTIFIER, w.len()));
+    }
+    let display = display.map(|(id, n)| (id, &display_words[..n]));
 
     let slots = probe_slots();
     let mut mask = 0u32;
@@ -577,7 +611,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, display: Option<(&str, [u32; 6])>) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, display: Option<(&str, &[u32])>) {
     let t = &mut st.tree;
     let cfg = platform_config(slot_mask);
     let (ic, dc) = cache_keys();
@@ -605,7 +639,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do; "G364" is Setup's stand-in
     if let Some((id, words)) = display {
         let mut disp = [0u8; 64];
-        let d = resource_list(&mut disp, &[], &words);
+        let d = resource_list(&mut disp, &[], words);
         t.add_display(Some(ioc3), "G364", id, &disp[..d]).expect("tree");
     }
     t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");

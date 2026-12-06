@@ -62,6 +62,9 @@ DISK_AT = {"o2": 0xdfc000, "ip27": 0x4000000}  # RAMDISK_PHYS in the board files
 IP35_PROM_BYTES = 1476264
 
 
+PHASE = ["install"]  # "proof" once the proof stage's script runs
+
+
 def monitor(path, cmd):
     """One HMP command over the monitor socket; the guest's registers at exit."""
     import socket
@@ -70,6 +73,10 @@ def monitor(path, cmd):
     s.connect(path)
     s.recv(4096)
     s.sendall(cmd.encode() + b"\n")
+    if cmd.startswith("sendkey") and os.environ.get("DEVARC_KEYLOG"):
+        # the keys a check sends, by phase, so a zero-key install can be asserted from the log
+        with open(os.environ["DEVARC_KEYLOG"], "a") as f:
+            f.write(f"{time.time():.1f} {PHASE[0]} {cmd}\n")
     out = b""
     try:
         while b"(qemu)" not in out[len(cmd):]:
@@ -144,6 +151,12 @@ class Console:
             self.key(self.NAMES.get(c, c))
             time.sleep(self.gap)
 
+    def mouse(self, dx, dy):
+        monitor(self.mon, f"mouse_move {dx} {dy}")
+
+    def button(self, mask):
+        monitor(self.mon, f"mouse_button {mask}")
+
 
 def switch_little(mon):
     """Restart every CPU little-endian at the reset vector, then run: the stage in flash is
@@ -163,7 +176,7 @@ def switch_little(mon):
 
 
 RESTART_LINE = b"windo2 HAL: cold reset"
-STAGE_LINE = b"devarc: bring-up and diagnostics firmware"
+STAGE_LINES = (b"devarc: bring-up and diagnostics firmware", b"Running power-on diagnostics")  # the stage's start, or the rebuilt PROM's
 COLD_RESET_GRACE = 10  # wall seconds the model gets to restart the machine after the HAL's line
 LOG = None
 cold_deadline = None
@@ -175,7 +188,7 @@ def o2_cold_reset(mon):
     global cold_deadline
     log = open(LOG, "rb").read()
     asked = log.count(RESTART_LINE)
-    if asked == 0 or log.count(STAGE_LINE) > asked:  # no restart is outstanding: each request was followed by a stage start
+    if asked == 0 or sum(log.count(l) for l in STAGE_LINES) > asked:  # no restart is outstanding: each request was followed by a stage start
         cold_deadline = None
     elif cold_deadline is None:
         cold_deadline = time.time() + COLD_RESET_GRACE
@@ -379,6 +392,7 @@ def main():
                         monitor(mon, hmp)
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
+                    PHASE[0] = "proof"
                     bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
                 stop = os.environ.get("DEVARC_STOP_AFTER")
                 if os.environ.get("DEVARC_UNTIL_LOG"):
@@ -413,4 +427,5 @@ def main():
                 rec.encode()
 
 
-main()
+if __name__ == "__main__":
+    main()

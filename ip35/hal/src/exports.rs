@@ -13,6 +13,7 @@ use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
+use hal_display::{font, loader, Console, Head};
 use mips_cpu::Cp0;
 use mmio::Mmio;
 use mmio::Io;
@@ -74,7 +75,37 @@ pub struct State {
     reset_display: *mut c_void,
     /// What the stage published beyond the platform words: its environment page and its way back to IRIX.
     stage_words: Option<bootvars::StageWords>,
+    /// The VPro board the loader's display node names: its widget 16 MiB page is the HAL's second wired entry.
+    vpro: Option<odsy::display::Config>,
+    /// The boot text on the VPro, when the loader gave a font.
+    screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
+    /// False while a video driver has the display; the next text takes it back.
+    hal_owns_display: bool,
 }
+
+/// The VPro's FIFO waits are bounded by their poll counts, so the stall does nothing.
+pub struct Port;
+
+impl Io for Port {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        Mmio.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        Mmio.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {
+        Mmio.sync()
+    }
+}
+
+impl odsy::Stall for Port {
+    fn stall_us(&mut self, _us: u32) {}
+}
+
+/// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
+static mut GLYPHS: font::Rows = [[0; 16]; 256];
+/// The console's character cells: 24 KB of zeroes in the image's bss, not on the kernel stack.
+static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
 
 static mut STATE: Option<State> = None;
 
@@ -145,7 +176,11 @@ unsafe fn install_wired(s: &State, b: &mut Mmio) {
         } else {
             [Some(sw.small_window), Some(sw.small_window + wired::PAGE as u64)]
         };
-        wired::install(b, sw.va, &pages);
+        match s.vpro.as_ref() {
+            // a second pair: the board's widget page, then nothing
+            Some(v) => wired::install(b, sw.va, &[pages[0], pages[1], Some(u64::from(v.base)), None]),
+            None => wired::install(b, sw.va, &pages),
+        }
     }
 }
 
@@ -217,7 +252,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // every processor runs phase 1: the first reserves the range, each writes its own entry
         if s.small.is_none() {
             let widget = bedrock::widget_base(s.platform.bridge_widget);
-            match wired::reserve(&mut PtePool, widget) {
+            match wired::reserve_pairs(&mut PtePool, widget, if s.vpro.is_some() { 2 } else { 1 }) {
                 Some(va) => {
                     s.small = Some(SmallWindow { va, small_window: widget });
                     trace!("HAL: wired window at {:#x}\n", va);
@@ -259,14 +294,48 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 clock_bar: ph.uart.map(console::Uart::bar0),
                 reset_display: core::ptr::null_mut(),
                 stage_words: system_data(loader_block).and_then(bootvars::StageWords::from_resource_list),
+                vpro: display_config(loader_block as u32),
+                screen: open_screen(loader_block as u32),
+                hal_owns_display: true,
             });
+            let line = crate::banner::format(&ph.banner);
+            if let Some(c) = st().screen.as_mut() {
+                c.write(line.bytes());
+            }
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
-                console::put_str(&mut b, u, crate::banner::format(&ph.banner).bytes());
+                console::put_str(&mut b, u, line.bytes());
             }
         }
     }
     TRUE
+}
+
+/// The VPro board the loader's display controller node names, whether or not the loader gave a font.
+unsafe fn display_config(block: u32) -> Option<odsy::display::Config> {
+    let mem = |a: u32| *(a as *const u8);
+    let mut cfg = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    odsy::display::Config::parse_list(&cfg[..n])
+}
+
+/// The boot text head for that board, when the loader gave a font.
+/// The Bedrock's own widget number, the VPro board's host when it restarts the board.
+const BEDROCK_WIDGET: u32 = 0xa;
+
+unsafe fn open_screen(block: u32) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+    let mem = |a: u32| *(a as *const u8);
+    let at = loader::font_address(&mem, block);
+    if at == 0 {
+        return None;
+    }
+    let d = display_config(block)?;
+    // the resource's own size field, capped
+    let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    let win = odsy::Window { base: u64::from(d.base), lane: d.lane };
+    let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, BEDROCK_WIDGET);
+    Console::new(head, font, &mut *(&raw mut CELLS)).ok()
 }
 
 #[no_mangle]
@@ -528,6 +597,14 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let small = s.small;
+    // the VPro's widget page is the HAL's second wired entry: a pointer into it, address space 1, as a PCI window gives
+    if let (Some(v), Some(w), 0, 0) = (s.vpro.as_ref(), small, interface, bus_number) {
+        if let Some(p) = wired::pointer(w.va + wired::PAIR, 0, u64::from(v.base), addr) {
+            *space = 1;
+            *out = u64::from(p);
+            return TRUE;
+        }
+    }
     let r = at_high(|| match bus_number {
         // bus 1 is the IOC3 head, the second page of the wired pair; a PIC's head 1 is in the first
         1 => {
@@ -983,28 +1060,56 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     loop {}
 }
 
+/// Serialises the screen and the UART between processors; a stopped holder is taken over after a bounded wait.
+static DISPLAY_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
+/// Text goes to the head the loader described, if any, and always to the UART.
 #[no_mangle]
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     trace!("HAL: display on processor {}\n", pcr().Number);
-    if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
-        console::put_str(&mut Mmio, u, cstr(s));
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(state) = (*(&raw mut STATE)).as_mut() {
+        if let Some(c) = state.screen.as_mut() {
+            if !state.hal_owns_display {
+                state.hal_owns_display = true;
+                if !state.reset_display.is_null() {
+                    let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
+                    let (cols, rows) = c.size();
+                    reset(cols, rows);
+                }
+                c.head().driver_ran();
+                let _ = c.reclaim();
+            }
+            c.write(cstr(s));
+        }
+        if let Some(u) = state.uart {
+            console::put_str(&mut Mmio, u, cstr(s));
+        }
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
-    *w = 80;
-    *h = 25;
-    *col = 0;
-    *row = 0;
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    let (cols, rows, c, r) = match state_opt().and_then(|s| s.screen.as_ref()) {
+        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        None => (80, 25, 0, 0),
+    };
+    (*w, *h, *col, *row) = (cols, rows, c, r);
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalSetDisplayParameters(_columns: u32, _rows: u32) {}
+pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    if let Some(c) = state_opt().and_then(|s| s.screen.as_mut()) {
+        c.set_cursor(column, row);
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
+    st().hal_owns_display = false;
 }
 
 #[no_mangle]

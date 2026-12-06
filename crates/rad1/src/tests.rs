@@ -22,6 +22,8 @@ struct Fake {
     frames: Vec<(i16, i16)>,
     /// Whether the position moves after the enable (a dead engine does not).
     alive: bool,
+    /// Whether starting the channel puts the position back to zero (no source says if the engine does).
+    restart_at_zero: bool,
     /// The digital-only board plays its AES3 output (control `0x54`, position `0x24`, descriptor entry 3) in place of the analog one.
     aes: bool,
     /// The analog input: whether it runs and the frames it has stored (position `0x14`, control `0x4c`).
@@ -31,7 +33,7 @@ struct Fake {
 
 impl Fake {
     fn new(mem: *mut u8) -> Self {
-        Fake { regs: BTreeMap::new(), writes: Vec::new(), mem, wire: Some(Lanes::Native), running: false, count: 0, frames: Vec::new(), alive: true, aes: false, in_running: false, in_count: 0 }
+        Fake { regs: BTreeMap::new(), writes: Vec::new(), mem, wire: Some(Lanes::Native), running: false, count: 0, frames: Vec::new(), alive: true, restart_at_zero: false, aes: false, in_running: false, in_count: 0 }
     }
 
     fn reg(&self, r: u64) -> u32 {
@@ -95,6 +97,9 @@ impl Io for Fake {
         self.writes.push((pa, v));
         match pa {
             0x58 | 0x54 if (pa == 0x54) == self.aes => {
+                if v & 1 != 0 && !self.running && self.restart_at_zero {
+                    self.count = 0;
+                }
                 self.running = v & 1 != 0 && self.alive;
                 if v & 1 != 0 {
                     // the working descriptor and its link entry are written alike, with the channel's own tag
@@ -245,7 +250,7 @@ fn boards_come_from_the_revision_nibble() {
 #[test]
 fn descriptor_words_are_a_negative_count_of_128_byte_units_and_the_link() {
     assert_eq!(desc_ctrl(1, 4096), 0xffff_f008);
-    assert_eq!(desc_ctrl(1, RING_BYTES as u32), 0xffff_c008);
+    assert_eq!(desc_ctrl(1, RING_BYTES as u32), 0xffff_0008);
 }
 
 #[test]
@@ -396,6 +401,105 @@ fn the_position_counter_wraps_at_16384_frames_and_the_player_counts_past_it() {
     assert_eq!(p.played(), 20000);
 }
 
+/// The engine plays `gap` frames between two pumps, as it does while the timer's deferred routine is held off.
+fn late(p: &mut Player<Fake>, gap: u32) {
+    p.chip.bus().play(gap);
+    p.pump();
+}
+
+#[test]
+fn a_refill_a_whole_old_ring_late_replays_nothing() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(30000);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 120000) });
+    p.pump();
+    // one refill 2449 frames (55 ms) late: a lap and 401 frames of the old 2048-frame ring, whose first wrap replayed old frames
+    late(&mut p, 2449);
+    for (i, f) in p.chip.bus().frames.iter().enumerate() {
+        assert_eq!(*f, tone_frame(i), "frame {i} is the data in order, not the previous lap");
+    }
+    assert_eq!(p.overruns(), 0);
+}
+
+#[test]
+fn a_refill_later_than_the_ring_counts_the_lost_frames_and_resumes_after_silence() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(30000);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 120000) });
+    p.pump();
+    let written = RING_FRAMES as u64 - 32;
+    let gap = RING_FRAMES + 300;
+    late(&mut p, gap);
+    assert_eq!((p.overruns(), p.lost_frames()), (1, gap as u64 - written), "frames the engine played past the last one written");
+    let seen = p.chip.bus().frames.len();
+    run(&mut p, 441, 100, |p| p.chip.bus().frames.len() > seen + 3 * RING_FRAMES as usize);
+    let f = &p.chip.bus().frames;
+    // what the engine plays after the resync: silence over what it may have fetched already, then the data from where it left off
+    let after = &f[gap as usize..];
+    assert!(after[..32].iter().all(|&x| x == (0, 0)), "silence over the fetch-ahead");
+    for (i, x) in after[32..].iter().take(30000 - written as usize).enumerate() {
+        assert_eq!(*x, tone_frame(written as usize + i), "frame {i} after the silence");
+    }
+    assert_eq!(p.overruns(), 1);
+}
+
+#[test]
+fn a_refill_inside_the_ring_is_no_overrun() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(30000);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 120000) });
+    p.pump();
+    late(&mut p, RING_FRAMES - 40);
+    run(&mut p, 441, 100, |_| false);
+    assert_eq!((p.overruns(), p.lost_frames()), (0, 0));
+}
+
+#[test]
+fn no_buffer_completes_and_no_position_is_reported_before_the_engine_has_played_it() {
+    let mut p = rig();
+    p.chip.init();
+    let data = tone(2000);
+    for tag in 0..30 {
+        assert!(unsafe { p.submit(tag, data.as_ptr(), 8000) });
+    }
+    p.pump();
+    let (mut seed, mut done_frames) = (12345u32, 0u64);
+    // refills of every lateness the 14-bit counter can show, from nothing to just under its wrap
+    while p.chip.bus().running && !p.is_idle() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let gap = 1 + (seed >> 8) % 16383;
+        late(&mut p, gap);
+        let engine = p.chip.bus().count;
+        while let Some(d) = p.take_done() {
+            done_frames += d.bytes as u64 / 4;
+        }
+        assert!(done_frames <= engine, "{done_frames} frames completed with the engine at {engine}");
+        assert!(p.played() <= engine, "position {} with the engine at {engine}", p.played());
+    }
+    assert_eq!(done_frames, 60000);
+}
+
+#[test]
+fn a_second_stream_is_counted_from_where_the_engine_started_if_the_position_restarts_at_zero() {
+    let mut p = rig();
+    p.chip.init();
+    p.chip.bus().restart_at_zero = true;
+    let data = tone(30000);
+    assert!(unsafe { p.submit(1, data.as_ptr(), 20000) });
+    p.pump();
+    run(&mut p, 100, 100, |_| false);
+    assert!(!p.chip.bus().running && p.chip.bus().count > 4000, "the first stream ended with the position well along");
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 20000 }));
+    assert!(unsafe { p.submit(2, data.as_ptr(), 120000) });
+    p.pump();
+    late(&mut p, 441);
+    assert_eq!(p.take_done(), None, "only 441 of 30000 frames have played");
+    assert_eq!(p.played(), 5000 + 441);
+}
+
 #[test]
 fn an_empty_queue_while_the_engine_runs_on_plays_silence_not_old_data() {
     let mut p = rig();
@@ -430,27 +534,27 @@ fn reset_returns_every_buffer_with_what_played_and_zeroes_the_position() {
 fn pause_writes_silence_and_resume_goes_on_with_the_queue() {
     let mut p = rig();
     p.chip.init();
-    let a = tone(6000);
-    assert!(unsafe { p.submit(1, a.as_ptr(), 24000) });
+    let a = tone(20000);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 80000) });
     p.pump();
     p.chip.bus().play(1000);
     p.pump();
     p.pause();
-    // a lap later everything written before the pause has played and only silence follows it
-    for _ in 0..12 {
+    // within two laps everything written before the pause has played and only silence follows it
+    for _ in 0..2 * RING_FRAMES / 441 + 2 {
         p.chip.bus().play(441);
         p.pump();
     }
     let played_before = p.played();
-    assert!(played_before < 6000 && p.take_done().is_none(), "the buffer waits");
+    assert!(played_before < 20000 && p.take_done().is_none(), "the buffer waits");
     let silent_from = p.chip.bus().frames.len() - RING_FRAMES as usize;
     assert!(p.chip.bus().frames[silent_from..].iter().all(|&x| x == (0, 0)));
     p.resume();
     run(&mut p, 441, 200, |p| p.has_done());
-    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 24000 }));
+    assert_eq!(p.take_done(), Some(Done { tag: 1, bytes: 80000 }));
     let data: Vec<(i16, i16)> = p.chip.bus().frames.iter().copied().filter(|&x| x != (0, 0)).collect();
     // the tone's own zero crossings aside, the data came out whole and in order
-    let want: Vec<(i16, i16)> = (0..6000).map(tone_frame).filter(|&x| x != (0, 0)).collect();
+    let want: Vec<(i16, i16)> = (0..20000).map(tone_frame).filter(|&x| x != (0, 0)).collect();
     assert_eq!(data, want);
 }
 

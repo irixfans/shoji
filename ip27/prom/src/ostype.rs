@@ -248,13 +248,7 @@ mod board {
     use super::*;
     use crate::hw::{rd32, rd8, rd_hub, wr64, wr_hub};
 
-    unsafe extern "C" {
-        /// 0x03fec: the console UART's address, which the PROM keeps in a floating-point register.
-        #[link_name = "fn_03fec"]
-        fn console_uart() -> u64;
-        #[link_name = "fn_57844"]
-        fn printf(fmt: u64, ...) -> u64;
-    }
+
 
     const IO: u64 = 0x9200_0000_0000_0000;
     /// The node's boot flash through its local boot space, uncached; the PROM's own flash contexts use it.
@@ -292,7 +286,7 @@ mod board {
         #[inline(always)]
         fn nvram(&mut self, off: u32) -> Option<u8> {
             // The console is the base I/O's IOC3 (serial port A or B, 0x20000 into its 1 MiB window), whose Timekeeper is at +0x80000.
-            let uart = unsafe { console_uart() };
+            let uart = unsafe { names::get_f4() };
             if uart >> 56 != 0x92 || (uart & 0xf_ffff != 0x2_0178 && uart & 0xf_ffff != 0x2_0170) {
                 return None;
             }
@@ -312,7 +306,7 @@ mod board {
         }
         #[inline(always)]
         fn say(&mut self, text: &'static [u8]) {
-            unsafe { printf(text.as_ptr() as u64) };
+            unsafe { names::console_printf(text.as_ptr() as u64) };
         }
         #[inline(always)]
         fn halt_others(&mut self) {

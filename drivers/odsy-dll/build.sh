@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the toolchain image like drivers/crime/build.sh. Builds /w/out/odsy.dll, the display driver DLL
-# for stock win32k.sys, and /w/out/odsy-punt.dll (every call written from the mirror), and checks their shape.
+# for stock win32k.sys, and /w/out/odsy-punt.dll (every call written from the mirror) and /w/out/odsy-cut.dll (answers the cut-command test escape), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -33,3 +33,4 @@ build() { # NAME FEATURES
 }
 build odsy ""
 build odsy-punt punt
+build odsy-cut cut-check

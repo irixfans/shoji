@@ -4,15 +4,25 @@ use hal_display::{Fault, Head, Rgb};
 use mmio::Io;
 
 use crate::fifo::{Fifo, Stage};
+use crate::startup::start;
 use crate::words::{quad_fill, Sink};
-use cmd_core::Stall;
+use crate::{setup, Window};
+use cmd_core::{Accounting, Stall};
 
 /// Words collected before a send: a glyph is a few dozen quads, so most are one burst.
 const STAGE_WORDS: usize = 256;
 
+/// What taking the board back after a video driver needs: its window and the host's widget number.
+#[derive(Clone, Copy)]
+struct TakeBack {
+    win: Window,
+    master: u32,
+}
+
 pub struct TextHead<B: Io + Stall> {
     bus: B,
     fifo: Fifo,
+    takeback: Option<TakeBack>,
     stage: [u32; STAGE_WORDS],
     size: (u32, u32),
     back: u32,
@@ -26,7 +36,13 @@ fn pixel(c: Rgb) -> u32 {
 
 impl<B: Io + Stall> TextHead<B> {
     pub fn new(bus: B, fifo: Fifo, width: u32, height: u32) -> Self {
-        TextHead { bus, fifo, stage: [0; STAGE_WORDS], size: (width, height), back: 0, fore: 0 }
+        TextHead { bus, fifo, takeback: None, stage: [0; STAGE_WORDS], size: (width, height), back: 0, fore: 0 }
+    }
+
+    /// Lets [`Head::driver_ran`] reset and restart the board; `master` is the host's widget number.
+    pub fn with_takeback(mut self, win: Window, master: u32) -> Self {
+        self.takeback = Some(TakeBack { win, master });
+        self
     }
 
     #[cfg(test)]
@@ -89,5 +105,15 @@ impl<B: Io + Stall> Head for TextHead<B> {
 
     fn copy_up(&mut self, _y: u32, _w: u32, _h: u32, _by: u32) -> Result<bool, Fault> {
         Ok(false)
+    }
+
+    /// A driver may have stopped inside a command, and what the board does with one is unknown, so reset and restart it
+    /// (as IRIX's panic path does), without SGI's microcode and timing tables, which the HAL does not hold.
+    fn driver_ran(&mut self) {
+        let Some(t) = self.takeback else { return };
+        self.fifo.acct = Accounting::new();
+        if start(&mut self.bus, &t.win, t.master, None).is_err() || setup::run(&mut self.bus, &t.win, &mut self.fifo).is_err() {
+            self.fifo.acct.dead = 1;
+        }
     }
 }

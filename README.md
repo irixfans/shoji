@@ -60,6 +60,14 @@ NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, wit
 tools/build all                        # both; `tools/build --help` lists the single steps
 ```
 
+A landing runs `tools/build -w DIR $(tools/landing-steps/landing-steps
+origin/main)`: the steps of `check`, with each PROM step (`ip27prom`,
+`io6prom`, `ip30prom`, `ip35prom`, `ip24prom`) left out unless the change
+since the merge base, the working tree included, touches a file that PROM's
+build or differential reads, plus `images` when it touches a crate, a driver
+or a port's HAL. Every step runs when the diff cannot be computed or the build
+scripts changed.
+
 The kits are not in this repository. `images` unpacks them from the `NT_KITS`
 mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)
 that has them baked in. The x86 kits (WDK 7.1, the Server 2003 SP1 DDK and the XP, Windows 2000 and XP x64 media) are

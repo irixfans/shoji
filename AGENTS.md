@@ -9,7 +9,8 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
 - Work in a worktree made by Launcher's `tools/launcher worktree new NAME --repo shoji`,
   and release it with `tools/launcher release` when done.
 - Land on `main` directly; there are no pull requests. Rebase onto `origin/main`, run
-  `tools/build check` (and `tools/build images` for HAL or driver changes), and run the boot
+  `tools/build -w DIR $(tools/landing-steps/landing-steps origin/main)` (`check`'s steps, minus the PROM
+  differentials your change cannot reach, plus `images` for HAL, driver or crate changes), and run the boot
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
 - Give every `tools/build` run `-w DIR` in your own scratch directory. Without it the work
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
