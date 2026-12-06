@@ -507,10 +507,10 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 
 ### 6.2 A dual-boot check per machine with our PROM
 
-Only the O2 has a PROM that can host one: its dual-order image boots both ways ([notebook](../notebooks/windo2.md)), but no `o2-prom-dualboot` check is written. The others follow their PROM rebuild: IP27 after slice 6 and its little-endian build, the Indy after the IP24 rebuild, IP35 after its first slice, Octane never (no firmware path).
+Only the O2 has a PROM that can host one: its dual-order image boots both ways ([notebook](../notebooks/windo2.md)). The others follow their PROM rebuild: IP27 after slice 6 and its little-endian build, the Indy after the IP24 rebuild, IP35 after its first slice, Octane never (no firmware path).
 
-`o2-prom-dualboot` (planned), QEMU O2 branches with the R5000 module, two disks (an SGI-labelled disk with IRIX from Launcher's IRIX image builder, which this repository does not
-duplicate, and the NT disk that `o2-prom-setup` made) and optionally the CD:
+`o2-prom-dualboot` is written and covers the PROM's side of the O2, from images seeded with `os_type`, with the harness setting the module's byte order (an approximation the verdict prints). `os_type=nt` on a little-endian R5000 module boots the NT desktop and proof screens with no notice. `os_type=irix` on a big-endian module reaches the big-endian half's menu and command monitor with no notice, `printenv` reads `irix` and `setenv` refuses other text. `os_type=nt` on a big-endian module, and `os_type=irix` on a little-endian one with `AutoLoad=Yes`, each print the notice that names what to set on the module (the second before "Starting up the system"). No IRIX kernel boots, because no IRIX disk is on the bench, and the switch from `os_type` and the reset it implies are not done. The steps below are the fuller check that is not written (two disks, an SGI-labelled disk with IRIX from Launcher's IRIX image builder, which this repository does not
+duplicate, and the NT disk that `o2-prom-setup` made, and optionally the CD):
 
 1. Cold start with the module big-endian: the PROM menu, Start System, IRIX reaches its login banner on the serial console.
 2. Switch to NT. On the Indy and the Origins the check types `setenv osmode nt` at the command monitor; it resets, and `printenv osmode` must read `nt`. On the O2 in phase 1 the PROM records the

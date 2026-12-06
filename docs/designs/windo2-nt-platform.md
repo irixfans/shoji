@@ -340,7 +340,7 @@ magnum trace).
 
 | `HalReturnToFirmware` | Action |
 |---|---|
-| Restart, Reboot, interactive mode | flush the data cache, read-modify-write CRIME CPU interface control (`0xB4000008`) setting bit 11, the cold reset (CRIME 1.5 Table 5-9: established; Linux `ip32-reset.c` restarts the O2 this way: software expectation), and spin. Watchdog enable (bit 9) and the other control bits are preserved |
+| Restart, Reboot, interactive mode | flush the data cache, store the doubleword `0x800` alone to CRIME CPU interface control (`0xB4000008`), the cold reset (CRIME 1.5 Table 5-9: established; Linux and NetBSD restart the O2 this way: software expectation), and spin. The register is not read first: QEMU's model resets on exactly bit 11 and refuses bit 11 with any other bit, and whether a read-modify-write also resets on hardware is unknown. The store leaves the watchdog enable (bit 9) and the other writable control bits at 0, which a restart does not need |
 | Halt, power down | print the "safe to turn off" text and spin with interrupts off. The calendar clock has a power-off control that Linux's `ip32-reset.c` and its DS1685 driver use; the sequence is read from them when needed |
 
 

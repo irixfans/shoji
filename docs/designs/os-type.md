@@ -79,7 +79,7 @@ Each half runs the check once per start, at the first point the store can be rea
 |---|---|
 | IP27, IP35 | after I/O discovery: the Timekeeper sits on the I/O board's byte bus (IOC3 or IOC4 at `+0x80000`, **established** for the IP27 window, **approximation** for the IP35 parts in QEMU), so the check runs ahead of the menu, not at the reset vector |
 | Indy, Indigo2 | early in POST: the DS1386 and EEPROM hang off HPC3 (**inferred**) |
-| O2 | after `env_init`, which runs before the display chain (**established**, spec-fw-env) |
+| O2 | after `env_init` and the init chain (display, services, memory map) and the power-on message, just before autoboot (as built, `ip32/prom/firmware/src/start.rs`; the environment is readable from `env_init` on, **established**, spec-fw-env) |
 
 What it does:
 
@@ -127,7 +127,7 @@ Design, with the facts each route rests on. Every route writes `os_type` in NVRA
 ## 9. Order of work
 
 - **First: the Origins.** Their CPU PROM rebuilds are complete, so the ship-build row, the early check, the shortcuts and the override go into the IP27 and IP35 rebuilds, with the HAL's row writes.
-- **The O2.** Its rebuild is complete too. There the row only records the choice and prints the module instruction.
+- **The O2.** Its rebuild is complete too. There the row only records the choice and prints the module instruction. Built 2026-12-06 in the ship build of both byte orders and run on the model by `o2-prom-dualboot` ([windo2 notebook](../notebooks/windo2.md)); the check has no IRIX boot yet.
 - **The Indy and Indigo2** wait for their PROM rebuilds.
 - **The Octane** gets the one-line refusal.
 

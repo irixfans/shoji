@@ -10,7 +10,7 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Machine | Checks | Emulator | Firmware path | Result |
 |---|---|---|---|---|
 | Indy (IP24) | `indy-desktop`, `indy-restart`, `indy-setup` | iris, branch `indy/nt` | the stock PROM with a hook, then devarc (the stock-PROM route, built) | logon and desktop; a restart keeps a boot variable |
-| O2 (IP32) | `o2-prom-desktop`, `o2-r10000-prom-desktop` (primary); `o2-desktop` | QEMU O2 branches, `sgi-origami-o2-unified-20261122` | `o2-prom-desktop`: the little-endian PROM rebuild with the layer inside, on a module whose mode PROM selects little-endian (the primary route, R5000 and R10000). `o2-desktop`: devarc at reset (proving path, retiring) | logon, desktop, System Properties and winmsd |
+| O2 (IP32) | `o2-prom-desktop`, `o2-r10000-prom-desktop` (primary); `o2-desktop` | QEMU `sgi-origami` `0e2174a57e9` | `o2-prom-desktop`: the little-endian PROM rebuild with the layer inside, on a module whose mode PROM selects little-endian (the primary route, R5000 and R10000). `o2-desktop`: devarc at reset (proving path, retiring) | logon, desktop, System Properties and winmsd |
 | Origin 200 (IP27) | `origin200-desktop`, `origin200-mp-desktop` | QEMU `sgi-origami`, `fcb8415d77e` | devarc at reset (proving path). Through the stock PROM and the chain loader: `origin200-prom-desktop`, `origin200-mp-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop, one and two processors |
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
 | Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | devarc at reset (proving path). Through the stock PROM, the base I/O PROM and the chain loader: `origin2000-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop on a RAD4-KM in the XIO PCI carrier |
@@ -97,7 +97,7 @@ the Indigo2's INT2 beyond what the keyboard and disk need, a power-off return to
 The primary check is `o2-prom-desktop`. It boots the little-endian rebuild of SGI's PROM 4.18 with the NT ARC layer as a segment of
 its image, on QEMU's R5000 module, and ends logged on with System Properties and winmsd open: the PROM starts, waits five seconds for
 Esc, offers the boot to the layer, which reads the Jazz-made disk through the PROM's own SCSI layer and runs `osloader`. There is no
-separate ARC stage. `QEMU_O2` names the `qemu-system-mips64` binary built from the O2 branches, `sgi-origami-o2-unified-20261122`;
+separate ARC stage. `QEMU_O2` names the `qemu-system-mips64` binary, `sgi-origami` `0e2174a57e9` (the same as `QEMU`);
 `PROM_UNPACK` is promkit's unpack of SGI's PROM 4.18 (`promkit unpack ip32prom.image --out DIR`, sha256 `11230c35...`), whose bitmaps the
 rebuilt PROM's graphical console copies at build time.
 
@@ -109,7 +109,7 @@ QEMU_O2=/path/to/qemu-system-mips64 PROM_UNPACK=... WORK=... BUILD=... INSTALLED
 CPU module whose mode PROM stream says little-endian (R5000 stream bit 8 clear; the sdz-mods mode-PROM emulator is the public example of such
 a module). QEMU models that module as a launch property, `-cpu R5000,...,big-endian=off`, applied before the first instruction and
 never touched again: no monitor command, no `x-` switch, no restart hack on this route (`devarc/run-qemu.py` sets byte order by monitor only for the
-Origin and Octane boards; its O2 cold-reset stand-in is for the HAL's own reset line, which this check does not reach). That the byte order of an
+Origin and Octane boards). That the byte order of an
 R5000-family CPU comes from the module's stream and nothing software can change is established for the processor (VR5000 manual) and unknown for the O2
 module's wiring; that this module variant exists on the owner's module is inferred. What a little-endian CPU gets from CRIME, MACE and
 GBE is unknown, and the model's byte-address view of them is an approximation (see [authentic-firmware](designs/authentic-firmware.md), section 3.2).
