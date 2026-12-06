@@ -622,7 +622,7 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     match routine {
         RESTART | REBOOT | INTERACTIVE => {
-            // the line a bench waits for: QEMU's CRIME does not act on the cold-reset bit
+            // the marker line the boot checks look for before each restart
             for &c in b"\r\nwindo2 HAL: cold reset\r\n" {
                 kd::put_byte(&mut b, c);
             }

@@ -10,6 +10,13 @@ pub const MAX_CPUS: usize = 4;
 pub const BYTES: u32 = (WORDS * 4) as u32;
 pub const BOOT_STATUS: usize = 7;
 pub const READY: u32 = 0x40;
+/// ProcessorStart, which the HAL sets in a ready block to release its parked processor.
+pub const START: u32 = 0x100;
+
+/// Whether `p` can be a restart block's address: KSEG0 or KSEG1, doubleword aligned.
+pub fn block_address(p: u32) -> bool {
+    (0x8000_0000..0xc000_0000).contains(&p) && p % 8 == 0
+}
 pub const STARTED_AND_FINISHED: u32 = 0x3;
 
 /// Processor positions a node has: two interfaces, slots A and B.
@@ -31,6 +38,8 @@ pub fn rank(le_reads: [u64; POSITIONS], position: usize) -> usize {
     le_reads[..position].iter().filter(|&&r| present(r)).count()
 }
 
+/// 8-aligned so a restart can rewrite a block's id and status as one doubleword.
+#[repr(align(8))]
 pub struct Blocks {
     pub b: [[u32; WORDS]; MAX_CPUS],
     /// Guest address of `b`, set by `link`.
@@ -109,6 +118,20 @@ mod tests {
         r.boot_started(0);
         assert_eq!(r.b[0][BOOT_STATUS] & 3, 3);
         assert!(valid(&r.b[0]));
+    }
+
+    #[test]
+    fn a_block_pair_of_id_and_status_is_one_aligned_doubleword() {
+        assert_eq!(core::mem::align_of::<Blocks>(), 8);
+        assert_eq!(core::mem::offset_of!(Blocks, b), 0);
+        assert_eq!((6 * 4) % 8, 0, "ProcessorId is on a doubleword with BootStatus");
+        assert_eq!(BOOT_STATUS, 7);
+    }
+
+    #[test]
+    fn only_aligned_kernel_addresses_can_be_blocks() {
+        assert!(block_address(0xa000_2000) && block_address(0x8000_2040));
+        assert!(!block_address(0) && !block_address(0xa000_2004) && !block_address(0x0000_2000) && !block_address(0xc000_2000));
     }
 
     /// CPU_PRESENT as a little-endian processor reads it: bit 0 lands in the top byte.

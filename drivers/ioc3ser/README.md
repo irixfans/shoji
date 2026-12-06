@@ -12,7 +12,7 @@ Why not stock `serial.sys`: the IOC3's UART registers are at byte lanes the stoc
 replan's table says so). The design's section 5.3 still gives the stock driver as the verdict. That section predates this
 driver, and the notebook is the record.
 
-Design: polled. A 10 ms timer drains the receiver into a 4 KiB ring, and reads and writes sleep between polls; no interrupt
+Design: polled. A 10 ms timer and the reader thread's own drain, under one spin lock, fill a 4 KiB ring, and reads and writes sleep between polls; no interrupt
 is enabled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing
 `ioc3ser: loopback at 9600 bytes ok 00000100` and the same at 115200. The baud divisor comes from a 460.8 kbaud base, the
 rating the crate cites from SGI's manual. The model's UART clock is 22.1184 MHz; the real clock is unknown. On the

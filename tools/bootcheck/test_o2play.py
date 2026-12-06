@@ -72,3 +72,14 @@ class O2PlayArgsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R5000StrapNamesTest(unittest.TestCase):
+    def test_launchers_use_the_experimental_strap_property_names(self):
+        # QEMU renamed r5000-ec and r5000-ep to x-r5000-ec and x-r5000-ep; the old names abort the start
+        here = os.path.dirname(os.path.abspath(__file__))
+        for rel in ("../o2play", "../../devarc/run-qemu.py", "../../ip32/hello/run-qemu.py"):
+            with open(os.path.join(here, rel)) as f:
+                text = f.read()
+            self.assertIn("x-r5000-ec=", text, rel)
+            self.assertNotRegex(text, r"(?<!x-)r5000-e[cp]=", rel)

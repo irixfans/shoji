@@ -20,7 +20,7 @@ usage:
   bootcheck audio-dump CHECK.toml DUMP
 
 A check file stands in for a golden transcript. It lists marker lines the serial console must
-show, in order, and for each named screenshot the SHA-256 of a pixel crop. A `[[counter]]` is a number the guest printed: `re` has one group, `count` lines must match, and the group's values
+show, in order, an `[[absent]]` `re` it must not show anywhere, and for each named screenshot the SHA-256 of a pixel crop. A `[[counter]]` is a number the guest printed: `re` has one group, `count` lines must match, and the group's values
 must add up to at most `sum_max`. A named blob is bytes a host
 captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
 must match after `offset`. Images are PPM (QEMU's
@@ -134,10 +134,7 @@ def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
     x, y, cw, ch = crop
     if x < 0 or y < 0 or x + cw > w or y + ch > h:
         raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
-    m = hashlib.sha256()
-    for row in range(y, y + ch):
-        m.update(rgb[(row * w + x) * 3:(row * w + x + cw) * 3])
-    return m.hexdigest()
+    return crop_hash_of(w, rgb, crop)
 
 
 def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
@@ -160,6 +157,10 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             problems.append(f"marker not found after offset {pos}: {m['re']}")
             continue
         pos = found.end()
+    for a in check.get("absent", []):
+        found = re.compile(a["re"]).search(text)
+        if found:
+            problems.append(f"line that must not appear: {found.group(0)}")
     for c in check.get("counter", []):
         found = [int(n) for n in re.findall(c["re"], text)]
         if len(found) != c["count"]:
@@ -174,7 +175,7 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             problems.append(f"no screenshot named {name}")
             continue
         try:
-            got = crop_hash(shots[name], s["crop"])
+            got = crop_hash(shots[name], shift_crop(s["crop"], shot_offset(shots[name])))
         except (OSError, ValueError) as e:  # a stage that ended early saved no screen
             problems.append(f"screen {name}: {e}")
             continue
@@ -243,16 +244,20 @@ def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
     """The steps (see `run_script`) that show System Properties and Windows NT Diagnostics.
 
     Each dialog is waited for by a crop of its frame (`[[proof]]` entries, by name), so a slow guest stretches the run, and
-    a step whose screen never shows (a key the guest dropped) is tried again twice. The `proof_dismiss` screens (first-logon
-    boxes) get Esc first, and again after a pause (a box still loading drops the first key). Control Panel's applet is
-    opened with `control sysdm.cpl` because the bare name has no association; Diagnostics' System tab is Ctrl+Tab from the Version tab. The screens are saved as OUT/sysdm,
-    winmsd-version and winmsd-system.
+    a step whose screen never shows (a key the guest dropped) is tried again. The `proof_dismiss` screens (first-logon
+    boxes) get Esc first, and again after a pause (a box still loading drops the first key); then `quiet` waits for the
+    desktop to stop changing, since a box that pops up late takes the keys meant for the Run box. The Run box and the
+    dialog have a retry budget each, so a dialog that took its tries to open does not leave the Run box none. Control
+    Panel's applet is opened with `control sysdm.cpl` because the bare name has no association; Diagnostics' System tab is
+    Ctrl+Tab from the Version tab. An entry with `movable = true` may sit anywhere the guest's window cascade puts it: the
+    gate finds it and the shot records the offset (see `find_window`). The screens are saved as OUT/sysdm, winmsd-version
+    and winmsd-system.
     """
-    gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+    gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"] + ("+move" if g.get("movable") else "")
              for g in check.get("screen", []) + check.get("proof", []) if not g.get("proof")}
 
-    def wait(name, seconds=600, label=None, keys="esc,esc"):
-        return f"gate {gates[name]} {seconds}" + (f" retry {label} 2 {keys}" if label else "")
+    def wait(name, seconds=600, label=None, keys="esc,esc", tries=2):
+        return f"gate {gates[name]} {seconds}" + (f" retry {label} {tries} {keys}" if label else "")
 
     steps = [wait("desktop")]
     click = check.get("click")
@@ -262,31 +267,96 @@ def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
         steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
     for name in check.get("proof_dismiss", []):
         steps += [wait(name), "key esc", "wait 4", "key esc"]
+    steps.append("quiet 60")
     for command, name in (("control sysdm.cpl", "sysdm"), ("winmsd", "winmsd-version")):
-        steps += [f"label {name}", "key ctrl-esc", "key r", wait("run", 180, name), f"type {command}", "key ret",
-                  wait(name, 240, name), f"shot {out}/{name}.{ext}"]
+        steps += [f"label {name}", f"label {name}-run", "key ctrl-esc", "key r", wait("run", 120, f"{name}-run", tries=4),
+                  f"type {command}", "key ret", wait(name, 240, name), f"shot {out}/{name}.{ext}"]
         if name == "sysdm":
             steps.append("key esc")
     steps += ["label tab", "key ctrl-tab", wait("winmsd-system", 120, "tab", ""), f"shot {out}/winmsd-system.{ext}", "key ret"]
     return "|".join(steps)
 
 
+def shift_crop(crop: list[int], offset: tuple[int, int]) -> list[int]:
+    return [crop[0] + offset[0], crop[1] + offset[1], crop[2], crop[3]]
+
+
+def shot_offset(path: pathlib.Path) -> tuple[int, int]:
+    """Where the window of a screen was found against its usual place: the `dx dy` in PATH.offset, or (0, 0)."""
+    try:
+        dx, dy = (int(n) for n in pathlib.Path(str(path) + ".offset").read_text().split())
+        return dx, dy
+    except (OSError, ValueError):
+        return 0, 0
+
+
+def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
+    x, y, cw, ch = crop
+    m = hashlib.sha256()
+    for row in range(y, y + ch):
+        m.update(rgb[(row * w + x) * 3:(row * w + x + cw) * 3])
+    return m.hexdigest()
+
+
+TITLE_BAR = bytes((0, 0, 128)) * 40  # an active title bar in NT's standard scheme, 40 pixels of it
+SEARCH_SLACK = 8  # pixels either way from a title bar's corner: how far in a crop's corner may sit from it
+
+
+def find_window(rgb_image: tuple[int, int, bytes], crop: list[int], sha: str) -> tuple[int, int] | None:
+    """The (dx, dy) that moves `crop` onto a window with its digest, or None. A dialog opened from Control Panel lands where
+    the window cascade has got to, which depends on the boxes shown before it, so only its content is part of the check. Each
+    candidate comes from the top edge of an active title bar, tried within a few pixels of its corner, so no search runs over
+    the whole screen. The crop's corner is taken to sit near the window's title bar corner."""
+    w, h, rgb = rgb_image
+    x, y, cw, ch = crop
+    seen = set()
+    for row in range(h):
+        line = rgb[row * w * 3:(row + 1) * w * 3]
+        at = line.find(TITLE_BAR)
+        while at >= 0:
+            if at % 3:  # matched across pixel boundaries
+                at = line.find(TITLE_BAR, at + 1)
+                continue
+            bx = at // 3
+            above = rgb[((row - 1) * w + bx) * 3:((row - 1) * w + bx) * 3 + 3] if row else b""
+            if above != TITLE_BAR[:3]:  # the top row of the bar, not a lower one
+                for ty in range(row - SEARCH_SLACK, row + SEARCH_SLACK + 1):
+                    for tx in range(bx - SEARCH_SLACK, bx + SEARCH_SLACK + 1):
+                        if (tx, ty) in seen or tx < 0 or ty < 0 or tx + cw > w or ty + ch > h:
+                            continue
+                        seen.add((tx, ty))
+                        if crop_hash_of(w, rgb, [tx, ty, cw, ch]) == sha:
+                            return tx - x, ty - y
+            end = at
+            while end < len(line) and line[end:end + 3] == TITLE_BAR[:3]:
+                end += 3
+            at = line.find(TITLE_BAR, end)
+    return None
+
+
 KEY_GAP = 1.0  # seconds between keys: a loaded guest drops keys it has not read yet
 
 
-def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> bool:
-    """Polls the screen until the crop in `spec` (X+Y+W+H+SHA256) hashes to its digest, or `until` passes."""
-    x, y, w, h, sha = spec.split("+")
+def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> tuple[int, int] | None:
+    """Polls the screen until the crop in `spec` (X+Y+W+H+SHA256) hashes to its digest, or `until` passes. The offset of the
+    crop is returned ((0, 0) where it was meant to be), None if it never showed. A spec ending in `+move` also accepts the
+    window elsewhere (see `find_window`)."""
+    x, y, w, h, sha, *flags = spec.split("+")
+    crop = [int(x), int(y), int(w), int(h)]
     while True:
         drv.screen(tmp)
         try:
-            if crop_hash(pathlib.Path(tmp), [int(x), int(y), int(w), int(h)]) == sha:
+            image = read_image(pathlib.Path(tmp))
+            found = (0, 0) if crop[0] + crop[2] <= image[0] and crop[1] + crop[3] <= image[1] and crop_hash_of(image[0], image[2], crop) == sha else None
+            if found is None and "move" in flags:
+                found = find_window(image, crop, sha)
+            if found is not None:
                 sleep(2)  # let the window finish drawing
-                return True
+                return found
         except (OSError, ValueError, IndexError, struct.error, zlib.error):
             pass  # no screen yet, or one still being written
         if clock() >= until:
-            return False
+            return None
         sleep(3)
 
 
@@ -296,18 +366,38 @@ def desktop_hash(path: str) -> str:
     return hashlib.sha256(rgb[:w * (h - 30 if h > 120 else h) * 3]).hexdigest()
 
 
+def quiet(drv, seconds: float, until: float, tmp: str, sleep, clock) -> bool:
+    """Waits until the screen (taskbar clock left out) has held still for `seconds`, so a box that pops up late is on the screen
+    before the next key; False if `until` came first. A pointer or blinking caret that never stops ends it the same way."""
+    still_since, last = None, None
+    while True:
+        drv.screen(tmp)
+        try:
+            now_hash = desktop_hash(tmp)
+        except (OSError, ValueError, IndexError, struct.error, zlib.error):
+            now_hash = None
+        if now_hash is not None and now_hash == last:
+            if clock() - still_since >= seconds:
+                return True
+        else:
+            still_since, last = clock(), now_hash
+        if clock() >= until:
+            return False
+        sleep(3)
+
+
 def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep, clock=time.time) -> bool:
     """Runs the steps of `proof_script` one after the other on `drv`, which the emulator's launcher provides: `ext` (the
     format `screen` saves), `screen(path)`, `key(name)` and `type(text)`. The steps are `gate SPEC SECONDS [retry LABEL N
     [KEY,KEY]]`, which waits for that part of the screen and, when it never shows, sends the keys and starts again at
     `label LABEL` (N times in all) or else saves the screen to `failed` and ends the script; `label NAME`, `key NAME`,
-    `type TEXT`, `shot PATH` and `wait SECONDS`; `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
+    `type TEXT`, `shot PATH` (with PATH.offset when the gate before it found its window moved) and `wait SECONDS`; `quiet SECONDS` waits for the screen to hold still; `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
     screen (taskbar clock left out) has changed and then stopped changing, so a loaded host is waited for, not guessed at; `click` presses and
     releases the left button.
     True if every step ran."""
     steps = [s for s in script.split("|") if s]
     labels = {s.split(" ", 1)[1]: i for i, s in enumerate(steps) if s.startswith("label ")}
-    left, i, shot_hash = {}, 0, [""]
+    left, i, shot_hash, offset = {}, 0, [""], [(0, 0)]
     with tempfile.TemporaryDirectory() as d:
         while i < len(steps):
             verb, _, arg = steps[i].partition(" ")
@@ -315,7 +405,9 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
             if verb == "gate":
                 spec, cap, *retry = arg.split(" ")
                 retry = retry[1:]  # after the word "retry": LABEL N [KEYS]
-                if screen_shows(drv, spec, min(deadline, clock() + float(cap)), f"{d}/gate.{drv.ext}", sleep, clock):
+                found = screen_shows(drv, spec, min(deadline, clock() + float(cap)), f"{d}/gate.{drv.ext}", sleep, clock)
+                if found is not None:
+                    offset[0] = found
                     continue
                 if retry and left.setdefault(retry[0], int(retry[1])) > 0 and clock() < deadline:
                     left[retry[0]] -= 1
@@ -336,6 +428,13 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
             elif verb == "shot":
                 drv.screen(arg)
                 shot_hash[0] = desktop_hash(arg)
+                sidecar = pathlib.Path(arg + ".offset")
+                sidecar.unlink(missing_ok=True)
+                if offset[0] != (0, 0):
+                    sidecar.write_text("%d %d\n" % offset[0])
+                offset[0] = (0, 0)
+            elif verb == "quiet":
+                quiet(drv, float(arg), min(deadline, clock() + 600), f"{d}/q.{drv.ext}", sleep, clock)
             elif verb == "wait":
                 sleep(float(arg))
             elif verb == "move" or verb == "change":
@@ -797,6 +896,7 @@ def main() -> int:
     v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
     v.add_argument("--keys", type=pathlib.Path, help="the key log of the run, for a check with an [install] table")
     v.add_argument("--failed", action="append", default=[], metavar="STEP", help="a step run outside verify (audio) failed: the verdict is FAILED")
+    v.add_argument("--note-file", type=pathlib.Path, help="lines printed before the verdict (an approximation the harness made); they do not fail it")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
@@ -933,6 +1033,9 @@ def main() -> int:
     problems = verify(check, a.log, shots, blobs, a.proof, a.keys) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
+    for line in a.note_file.read_text().splitlines() if a.note_file else []:
+        if line.strip():
+            print(f"bootcheck: {check['name']}: note: {line}")
     print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")
     return 1 if problems else 0
 

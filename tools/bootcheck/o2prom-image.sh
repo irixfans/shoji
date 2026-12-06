@@ -5,6 +5,7 @@
 #   PROM_DUAL=1  the dual-order image: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
 #   PROM_VARIANT (default ship, with the boot art) or proof (no art, what the stock comparisons run) for every firmware build in the image
 #   PROM_CONSOLE (default d), PROM_AUTOLOAD (default Yes) and PROM_MONITOR (default l, 1024 x 768) are the boot variables seeded into the image
+#   PROM_OS_TYPE (default nt, the image boots NT) seeds os_type, which only the ship build knows
 o2prom_image() {
   : "${PROM_UNPACK:?}"
   case ${PROM_VARIANT:-ship} in ship | proof) ;; *) echo "o2prom_image: PROM_VARIANT must be ship or proof" >&2; exit 2 ;; esac
@@ -21,6 +22,7 @@ o2prom_image() {
   nt_env=(--env console=${PROM_CONSOLE:-d} --env AutoLoad=${PROM_AUTOLOAD:-Yes} --env monitor=${PROM_MONITOR:-l} --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)'
     --env 'OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe' --env 'OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)'
     --env 'OSLoadFilename=\WINNT' --env OSLoadOptions=)
+  [ "${PROM_VARIANT:-ship}" != ship ] || nt_env+=(--env os_type="${PROM_OS_TYPE:-nt}")
   if [ -n "${PROM_DUAL:-}" ]; then
     for crate in sloader post1; do
       fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mips-r5000-none "$out/prom/$crate-be" >"$out/prom-build-$crate-be.log" 2>&1 || { tail -20 "$out/prom-build-$crate-be.log"; exit 1; }

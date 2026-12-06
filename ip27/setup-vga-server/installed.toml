@@ -1,0 +1,21 @@
+# What the disk Setup makes from this directory must hold, for tools/ntsetup/checkinstall, beside the files the built manifest hashes.
+# SP1 is on the CD, so Setup installs it.
+csdversion = 0x100
+
+# our keyboard driver stands in for the stock one and starts at boot
+[[service]]
+name = "i8042prt"
+start = 1
+type = 1
+
+# the answer file's AdvServerType: a Workstation install writes WinNT here
+[[value]]
+hive = "system"
+key = "\\ControlSet001\\Control\\ProductOptions"
+name = "ProductType"
+expect = "ServerNT"
+
+# Setup deletes its local source when it finishes
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"

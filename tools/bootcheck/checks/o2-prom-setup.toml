@@ -1,8 +1,8 @@
 name = "o2-prom-setup"
-about = """O2 as o2-setup, started from the rebuilt PROM instead of the stage at the reset vector: the little-endian PROM with the NT ARC layer in its image runs Start System, finds no NT system on the disk and starts setupldr from the CD; then Setup runs unattended as o2-setup does, through its two restarts, to the logon dialog, the desktop and the proof screens. The harness still performs the CRIME cold reset itself."""
+about = """O2 as o2-setup, started from the rebuilt PROM instead of the stage at the reset vector: the little-endian PROM with the NT ARC layer in its image runs Start System, finds no NT system on the disk and starts setupldr from the CD; then Setup runs unattended as o2-setup does, through its two restarts, to the logon dialog, the desktop and the proof screens."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-setup"
 # QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
-# env write without it (STOP 0x2E at the flash). The CRIME cold reset is done by devarc/run-qemu.py until QEMU #2416 makes the model do it.
+# env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
 # first-logon box the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 

@@ -38,7 +38,7 @@ def main():
     qemu, flash = sys.argv[1:3]
     big = sys.argv[-1] == "big"
     cpu = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "big" else "R5000"
-    cpuarg = "R5000,r5000-ec=3,r5000-ep=5" if cpu == "R5000" else cpu
+    cpuarg = "R5000,x-r5000-ec=3,x-r5000-ep=5" if cpu == "R5000" else cpu
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
         qt, qmp, ser = f"{d}/qt", f"{d}/qmp", f"{d}/serial"
         p = subprocess.Popen([

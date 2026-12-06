@@ -15,7 +15,7 @@ mkdir -p "$OUT" "$DEF"
 sh $S/tools/toolchain/driver-objs.sh drivers $name $OUT/$name-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
-NT=IoCreateDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,MmMapIoSpace
+NT=IoCreateDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace
 HAL=HalGetBusData,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor
 { printf 'NAME ntoskrnl.exe\nEXPORTS\n'; echo $NT | tr , '\n'; } > $DEF/ntoskrnl.def
 { printf 'NAME hal.dll\nEXPORTS\n'; echo $HAL | tr , '\n'; } > $DEF/hal.def

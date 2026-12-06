@@ -125,6 +125,11 @@ pub fn setenv_command(argc: u32, argv: *mut *mut u8, _env: u32, _table: u32) -> 
         3 => (arg(argv, 1), arg(argv, 2), 0),
         _ => return 1,
     };
+    #[cfg(feature = "os-type")]
+    if same_case_blind(name, crate::os_type::NAME) && crate::os_type::parse(unsafe { core::ffi::CStr::from_ptr(value.cast()) }.to_bytes()).is_none() {
+        outside::print0(crate::os_type::MSG_REFUSED);
+        return 0;
+    }
     let result = env_set(name, value, mode);
     if result == READ_ONLY {
         outside::print1(FMT_READ_ONLY, name);
@@ -358,6 +363,7 @@ mod outside {
 }
 
 #[cfg(test)]
+#[cfg_attr(feature = "os-type", allow(dead_code))]
 mod tests {
     use super::*;
     use crate::env_core::ext::{WORLD, World};
@@ -521,6 +527,7 @@ mod tests {
         out
     }
 
+    #[cfg(not(feature = "os-type"))]
     #[test]
     fn the_dialogues_match_the_stock_routines() {
         let _g = LOCK.lock().unwrap();
@@ -530,5 +537,25 @@ mod tests {
             let first = got.lines().zip(STOCK.lines()).position(|(a, b)| a != b);
             panic!("transcript differs from the stock recording, first at line {first:?}:\n{got}");
         }
+    }
+
+    /// The ship build's `os_type`: setenv takes irix and nt, refuses the rest and leaves the stored value alone.
+    #[cfg(feature = "os-type")]
+    #[test]
+    fn setenv_os_type_takes_only_irix_and_nt() {
+        let _g = LOCK.lock().unwrap();
+        boot();
+        let printed = || WORLD.with(|w| std::mem::take(&mut w.borrow_mut().printed));
+        run(&step("set nt", Cmd::Set, &["setenv", "os_type", "NT"]));
+        assert!(printed().is_empty());
+        assert!(WORLD.with(|w| w.borrow().entries.iter().any(|e| e.eq_ignore_ascii_case(b"os_type=NT\0"))));
+        for bad in ["windows", "", "nt4", "irix1"] {
+            let step = Step { label: "bad", cmd: Cmd::Set, argv: Box::leak(Box::new(["setenv", "os_type", Box::leak(bad.to_string().into_boxed_str()) as &str])), open_rc: 0, flash_rc: 0 };
+            run(&step);
+            assert_eq!(printed(), ["os_type must be \"irix\" or \"nt\".\n"], "{bad:?}");
+        }
+        assert!(WORLD.with(|w| w.borrow().entries.iter().any(|e| e.eq_ignore_ascii_case(b"os_type=NT\0"))));
+        run(&step("reset", Cmd::Reset, &["resetenv"]));
+        assert!(WORLD.with(|w| w.borrow().entries.iter().any(|e| e.as_slice() == b"os_type=irix\0")));
     }
 }

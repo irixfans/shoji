@@ -1,0 +1,102 @@
+name = "origin2000-serial"
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO), uniprocessor kernel, Jazz-made disk, QEMU's VGA card in the BaseIO's slot 5, ioc3ser.sys in place of serial.sys on the BaseIO-G's IOC3, with its port B on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it, and fc says each copy is identical to the original. Port B is COM1; port A stays the HAL's console. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace, not by the transfer time."""
+run = "tools/bootcheck/boot origin2000-serial"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address'
+
+[[marker]]
+re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the BaseIO-G's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+
+# what the guest wrote to COM1, as the host's socket saw it: the pattern copied at 9600 baud, then at 115200, the marker that tells
+# the host NT is reading, the pattern NT stored from the host's 9600 copy sent back, the next marker, the 115200 copy, and last
+# fc's verdicts and dir. Those print as NT words them, so they come last and are matched loosely: no offset depends on them.
+# Each 4096-byte hash is of the pattern alone, not of the 64 KiB padded file the host sends: copy stops at the Ctrl-Z.
+[[blob]]
+name = "com1"
+offset = 0
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 4096
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 8192
+re = '^rxreadya\r\n'
+
+[[blob]]
+name = "com1"
+offset = 8202
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 12298
+re = '^rxreadyb\r\n'
+
+[[blob]]
+name = "com1"
+offset = 12308
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?is)no differences encountered.*no differences encountered'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx9600\.bin'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx115200\.bin'
+
+# the divisors the driver wrote to port B (the IOC3's UART clock 460800 / 9600 = 48 (0x30), 460800 / 115200 = 4) and the pre-divider 6
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x30'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x04'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 7 <- 0x06'

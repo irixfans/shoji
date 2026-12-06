@@ -75,9 +75,10 @@ name = "run"
 crop = [8, 816, 340, 60]
 sha256 = "b7c84927691d42bc5b20360cd5b9538fca4c1dc57d2574b76666cbf81b0a2b4b"
 
-# System Properties: title bar and tabs, General selected
+# System Properties: title bar and tabs, General selected. Its window sits where the guest's window cascade is, so the gate finds it
 [[proof]]
 name = "sysdm"
+movable = true
 crop = [133, 133, 402, 76]
 sha256 = "9aa9e9eec7b0803bef81345a82c21e9ea70d2c90e4045e71798207e5ef508a81"
 

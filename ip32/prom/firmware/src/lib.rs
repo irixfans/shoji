@@ -100,6 +100,8 @@ pub mod power_on_message;
 pub mod signals;
 pub mod timeout_timer;
 pub mod autoboot_check;
+#[cfg(feature = "os-type")]
+pub mod os_type;
 pub mod menu_loop;
 pub mod gui_toolkit;
 

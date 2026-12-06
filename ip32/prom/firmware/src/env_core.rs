@@ -66,8 +66,11 @@ const fn var(name: &'static [u8], value: Option<&'static [u8]>) -> Default {
     Default { name, value }
 }
 
+/// SGI's 26 known names, and the ship build's `os_type` after them.
+const DEFAULT_COUNT: usize = 26 + cfg!(feature = "os-type") as usize;
+
 /// The known variable names in SGI's order, 0x810552f4.
-pub(crate) static DEFAULTS: [Default; 26] = [
+pub(crate) static DEFAULTS: [Default; DEFAULT_COUNT] = [
     var(b"OSLoadOptions\0", None),
     var(b"SystemPartition\0", None),
     var(b"OSLoadPartition\0", None),
@@ -94,6 +97,8 @@ pub(crate) static DEFAULTS: [Default; 26] = [
     var(b"TimeZone\0", Some(b"PST8PDT\0")),
     var(b"netaddr\0", Some(b"192.0.2.1\0")),
     var(b"crt_option\0", Some(b"1\0")),
+    #[cfg(feature = "os-type")]
+    var(crate::os_type::NAME, Some(crate::os_type::DEFAULT)),
 ];
 
 /// What a lookup of a name with no default returns: an empty string.
@@ -660,6 +665,7 @@ pub(crate) mod ext {
 }
 
 #[cfg(test)]
+#[cfg_attr(feature = "os-type", allow(dead_code))]
 pub(crate) mod tests {
     use super::ext::*;
     use super::*;
@@ -702,6 +708,7 @@ pub(crate) mod tests {
         WORLD.with(|w| w.borrow().entries.iter().map(|e| String::from_utf8_lossy(&e[..e.len() - 1]).to_string()).collect())
     }
 
+    #[cfg(not(feature = "os-type"))]
     #[test]
     fn a_seeded_segment_loads_without_touching_the_flash() {
         let _g = LOCK.lock().unwrap();
@@ -721,6 +728,7 @@ pub(crate) mod tests {
         });
     }
 
+    #[cfg(not(feature = "os-type"))]
     #[test]
     fn missing_or_empty_segments_get_the_defaults_in_table_order() {
         let _g = LOCK.lock().unwrap();
@@ -753,7 +761,7 @@ pub(crate) mod tests {
             let saved: Vec<String> = saved.iter().map(|s| String::from_utf8_lossy(s).to_string()).collect();
             assert_eq!(saved[0], "AutoLoad=No");
             assert_eq!(saved.last().unwrap(), "console=g");
-            assert_eq!(saved.len(), 10);
+            assert_eq!(saved.len(), 10 + usize::from(cfg!(feature = "os-type")));
         });
         assert_eq!(get("mystery").as_deref(), Some("1"));
     }
@@ -804,6 +812,28 @@ pub(crate) mod tests {
         assert_eq!(cmp("console", "consoles=d"), None);
         assert_eq!(cmp("console", "conso"), None);
         assert_eq!(cmp("console=", "console=d"), Some(8));
+    }
+
+    /// The ship build's `os_type` row: irix by default, kept across a save, back to irix when unset.
+    #[cfg(feature = "os-type")]
+    #[test]
+    fn os_type_is_a_known_row_that_defaults_to_irix_and_survives_a_save() {
+        let _g = LOCK.lock().unwrap();
+        boot(None);
+        assert_eq!(get("os_type").as_deref(), Some("irix"));
+        WORLD.with(|w| assert_eq!(w.borrow().created[0].1.last().unwrap(), "os_type=irix"));
+        boot(Some(env_segment(&SEEDED)));
+        assert_eq!(get("OS_TYPE").as_deref(), Some("irix"));
+        assert_eq!(set("os_type", "nt", 0), 0);
+        assert_eq!(set("console", "g", 0), 0);
+        WORLD.with(|w| {
+            let w = w.borrow();
+            let saved: Vec<String> = w.updated[1].split(|&b| b == 0).take_while(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).to_string()).collect();
+            assert!(saved.contains(&"os_type=nt".to_string()), "{saved:?}");
+        });
+        assert_eq!(set("os_type", "", 0), 0);
+        assert_eq!(get("os_type"), None);
+        assert_eq!(unsafe { core::ffi::CStr::from_ptr(env_lookup(b"os_type\0".as_ptr()).cast()) }.to_str().unwrap(), "irix");
     }
 
     #[test]

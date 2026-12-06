@@ -25,5 +25,7 @@ shojiart = { path = "../../../crates/shojiart", features = ["host"] }
 arcfw = ["dep:arcfw"]
 # The badge on the graphical menu and the "SHOJI powered" line on the serial menu. Off (the proof build), the image is the stock comparison build.
 boot-art = ["dep:shojiart", "shojiart/data-section"]
+# `os_type`: a variable row, setenv's check of its value and the early check that names a disagreement with the running byte order.
+os-type = []
 # Keeps every routine of the Adaptec driver and of the second platform-file copy a symbol, so the comparisons can enter each one.
 fixture = []

@@ -112,6 +112,14 @@ class VerifyTest(unittest.TestCase):
         log = b"Version 4.0\nbanner A\n"
         self.assertEqual(len(self.run_log(log, [r"banner A", r"Version 4\.0"])), 1)
 
+    def test_an_absent_line_fails_the_check_wherever_it_appears(self):
+        check = {"name": "t", "absent": [{"re": r"notice: \w+"}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            for text, want in ((b"banner\n", 0), (b"banner\nnotice: nt\n", 1), (b"notice: nt\nbanner\n", 1)):
+                p.write_bytes(text)
+                self.assertEqual(len(bc.verify(check, p, {})), want, text)
+
 
 class InstallKeysTest(unittest.TestCase):
     """A check with `[install] keys = 0` fails when the key log shows a key sent during the install."""
@@ -324,6 +332,144 @@ class ScriptTest(unittest.TestCase):
     def test_an_unknown_step_is_an_error(self):
         with self.assertRaises(ValueError):
             self.run_script("jump 3", FakeConsole(self.RED))
+
+
+def window_screen(ox, oy, w=200, h=120, tweak=0):
+    """A grey screen with a 100 x 50 'window' at (ox, oy): an 80-pixel navy title bar over a patterned body."""
+    rgb = bytearray(bytes((192, 192, 192)) * (w * h))
+    for j in range(50):
+        for i in range(100):
+            if j < 18:
+                px = (0, 0, 128) if 2 <= i < 82 and j >= 2 else (192, 192, 192)
+            else:
+                px = ((i * 7 + j * 13 + tweak) % 251, (i * 3 + j) % 251, 40)
+            at = ((oy + j) * w + ox + i) * 3
+            rgb[at:at + 3] = bytes(px)
+    return w, h, bytes(rgb)
+
+
+class ImageConsole(FakeConsole):
+    """FakeConsole with screens of any size: each screen is (w, h, rgb), shown in turn and then the last."""
+
+    def screen(self, path):
+        w, h, rgb = self.screens[min(self.seen, len(self.screens) - 1)]
+        pathlib.Path(path).write_bytes(b"P6\n%d %d\n255\n" % (w, h) + rgb)
+        self.seen += 1
+
+
+class MovableWindowTest(unittest.TestCase):
+    WANT = [20, 20, 100, 50]
+
+    def sha(self, **kw):
+        w, h, rgb = window_screen(20, 20, **kw)
+        return bc.crop_hash_of(w, rgb, self.WANT)
+
+    def test_a_window_is_found_where_the_cascade_put_it(self):
+        self.assertEqual(bc.find_window(window_screen(20, 20), self.WANT, self.sha()), (0, 0))
+        self.assertEqual(bc.find_window(window_screen(63, 41), self.WANT, self.sha()), (43, 21))
+        self.assertEqual(bc.find_window(window_screen(5, 3), self.WANT, self.sha()), (-15, -17))
+
+    def test_a_window_with_other_content_or_none_is_not_found(self):
+        self.assertIsNone(bc.find_window(window_screen(63, 41, tweak=1), self.WANT, self.sha()))
+        w, h, rgb = window_screen(20, 20)
+        self.assertIsNone(bc.find_window((w, h, bytes((192, 192, 192)) * (w * h)), self.WANT, self.sha()))
+
+    def test_a_title_bar_matched_across_pixels_is_skipped(self):
+        w, h, rgb = 200, 120, bytearray(bytes((192, 192, 192)) * (200 * 120))
+        rgb[1:121] = bytes((0, 0, 128)) * 40  # starts one byte into a pixel: not a bar
+        self.assertIsNone(bc.find_window((w, h, bytes(rgb)), self.WANT, self.sha()))
+
+    def run_script(self, script, drv):
+        now = [0.0]
+        with tempfile.TemporaryDirectory() as d:
+            ok = bc.run_script(script.replace("OUT", d), drv, 1000, d + "/failed.ppm", lambda s: now.__setitem__(0, now[0] + s),
+                               lambda: now[0])
+            return ok, {f.name: f.read_text() for f in pathlib.Path(d).glob("*.offset")}
+
+    def test_a_movable_gate_passes_on_the_window_elsewhere_and_the_shot_records_where(self):
+        gate = "20+20+100+50+" + self.sha() + "+move"
+        ok, offsets = self.run_script(f"gate {gate} 30|shot OUT/s.ppm", ImageConsole(window_screen(63, 41)))
+        self.assertEqual((ok, offsets), (True, {"s.ppm.offset": "43 21\n"}))
+
+    def test_a_gate_without_move_still_wants_the_window_in_its_place(self):
+        gate = "20+20+100+50+" + self.sha()
+        ok, offsets = self.run_script(f"gate {gate} 10|shot OUT/s.ppm", ImageConsole(window_screen(63, 41)))
+        self.assertEqual((ok, offsets), (False, {}))
+
+    def test_a_window_in_its_place_leaves_no_offset_and_the_next_shot_forgets_the_last(self):
+        moved = "20+20+100+50+" + self.sha() + "+move"
+        drv = ImageConsole(window_screen(63, 41), window_screen(63, 41), window_screen(20, 20))
+        ok, offsets = self.run_script(f"gate {moved} 30|shot OUT/a.ppm|shot OUT/b.ppm|gate {moved} 30|shot OUT/c.ppm", drv)
+        self.assertEqual((ok, sorted(offsets)), (True, ["a.ppm.offset"]))
+
+    def test_verify_looks_for_the_crop_where_the_window_was_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "log").write_bytes(b"")
+            w, h, rgb = window_screen(63, 41)
+            (d / "sysdm.ppm").write_bytes(b"P6\n%d %d\n255\n" % (w, h) + rgb)
+            check = {"name": "t", "screen": [dict(shot="sysdm", proof=True, crop=[30, 30, 20, 10], sha256=bc.crop_hash_of(
+                window_screen(20, 20)[0], window_screen(20, 20)[2], [30, 30, 20, 10]))]}
+            self.assertEqual(len(bc.verify(check, d / "log", {"sysdm": d / "sysdm.ppm"}, proof=True)), 1)
+            (d / "sysdm.ppm.offset").write_text("43 21\n")
+            self.assertEqual(bc.verify(check, d / "log", {"sysdm": d / "sysdm.ppm"}, proof=True), [])
+
+    def test_a_movable_proof_entry_makes_a_movable_gate_and_only_that_one(self):
+        gate = lambda n, **kw: dict(name=n, crop=[1, 2, 3, 4], sha256=n, **kw)
+        check = dict(name="t", screen=[dict(shot="desktop", crop=[0, 9, 8, 7], sha256="desk")],
+                     proof=[gate(n, **({"movable": True} if n == "sysdm" else {})) for n in ("welcome", "run", "sysdm", "winmsd-version", "winmsd-system")],
+                     proof_dismiss=["welcome"])
+        steps = bc.proof_script(check, "/o").split("|")
+        self.assertEqual([s.split(" ")[1] for s in steps if s.startswith("gate") and s.split(" ")[1].endswith("+move")], ["1+2+3+4+sysdm+move"])
+
+
+class QuietTest(unittest.TestCase):
+    def run_quiet(self, drv, seconds, until):
+        now = [0.0]
+        with tempfile.TemporaryDirectory() as d:
+            ok = bc.quiet(drv, seconds, until, d + "/q.ppm", lambda s: now.__setitem__(0, now[0] + s), lambda: now[0])
+        return ok, now[0]
+
+    def test_it_waits_for_the_screen_to_hold_still(self):
+        drv = FakeConsole((1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0))
+        ok, now = self.run_quiet(drv, 9, 1000)
+        self.assertTrue(ok)
+        self.assertGreaterEqual(now, 3 * 3 + 9)  # three changes, then nine still seconds
+
+    def test_a_screen_that_never_settles_gives_up_at_the_cap(self):
+        class Flicker(FakeConsole):
+            def screen(self, path):
+                self.seen += 1
+                super().screen(path)
+                pathlib.Path(path).write_bytes(b"P6\n1 1\n255\n" + bytes((self.seen % 250, 0, 0)))
+
+        ok, now = self.run_quiet(Flicker((0, 0, 0)), 9, 30)
+        self.assertEqual(ok, False)
+        self.assertLess(now, 40)
+
+
+class ProofRetryTest(unittest.TestCase):
+    def test_the_run_box_and_the_dialog_keep_separate_retry_budgets(self):
+        gate = lambda n: dict(name=n, crop=[1, 2, 3, 4], sha256=n)
+        check = dict(name="t", screen=[dict(shot="desktop", crop=[0, 9, 8, 7], sha256="desk")],
+                     proof=[gate(n) for n in ("welcome", "run", "sysdm", "winmsd-version", "winmsd-system")], proof_dismiss=["welcome"])
+        steps = bc.proof_script(check, "/o").split("|")
+        run = next(s for s in steps if s.startswith("gate 1+2+3+4+run"))
+        dialog = next(s for s in steps if s.startswith("gate 1+2+3+4+sysdm"))
+        self.assertIn("retry sysdm-run 4 esc,esc", run)
+        self.assertIn("retry sysdm 2 esc,esc", dialog)
+        self.assertTrue(steps.index("label sysdm-run") < steps.index("key ctrl-esc"))
+        self.assertIn("quiet 60", steps[:steps.index("label sysdm")])
+
+    def test_an_opening_that_loses_its_keys_is_tried_four_times_before_the_dialog_gives_up(self):
+        drv = FakeConsole((255, 0, 0))
+        run_gate = "0+0+1+1+" + hashlib.sha256(bytes((0, 0, 255))).hexdigest()
+        now = [0.0]
+        with tempfile.TemporaryDirectory() as d:
+            ok = bc.run_script(f"label a|label a-run|key ctrl-esc|key r|gate {run_gate} 5 retry a-run 4 esc,esc|key done", drv, 1000,
+                               d + "/f.ppm", lambda s: now.__setitem__(0, now[0] + s), lambda: now[0])
+        self.assertFalse(ok)
+        self.assertEqual(drv.sent.count("ctrl-esc"), 5)
 
 
 class ClickTest(unittest.TestCase):
@@ -1042,6 +1188,29 @@ class Origin2000AudioBus1Test(unittest.TestCase):
         for k in ("audio", "screen", "begin_logon", "volume"):
             self.assertEqual(check[k], base[k], k)
 
+    def seq(self, script, toml="origin2000-audio-bus1"):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, "-I", str(HERE / "serialtest"), "seq", str(HERE / script), d, str(HERE / "checks" / f"{toml}.toml")],
+                               capture_output=True, text=True, env={"PATH": "/nonexistent"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [s.split(":", 1)[1].replace(d, "OUT") for s in r.stdout.strip().split("|")]
+
+    def test_the_add_in_ioc3_is_made_the_keyboard_before_the_first_key(self):
+        # sendkey goes to the first PS/2 keyboard QEMU has: the RAD4-KM's, earlier on the command line, unless the add-in's controller is activated
+        extra = self.fixture("origin2000-audio-bus1")[1]
+        ident = re.search(r"-device sgi-ioc3,\S*\bid=(\w+)", extra).group(1)
+        cmds = self.seq("origin2000-audio-bus1.script")
+        want = f"qom-set /machine/peripheral/{ident}/kbc activate-keyboard true"
+        self.assertEqual(cmds.count(want), 1, cmds[:3])
+        self.assertLess(cmds.index(want), next(i for i, c in enumerate(cmds) if c.startswith("sendkey")))
+
+    def test_the_bus1_script_plays_the_mediaio_checks_steps_after_its_own(self):
+        cmds = self.seq("origin2000-audio-bus1.script")
+        base = self.seq("origin2000-audio.script", "origin2000-audio")
+        self.assertEqual(cmds[1:], base)
+        self.assertFalse([c for c in base if c.startswith("qom-set")])
+        self.assertRegex(self.BOOT, r"(?m)^origin2000-audio-bus1\).*\n.* audio_script=origin2000-audio-bus1 ")
+
 
 class RecordTest(unittest.TestCase):
     R = dict(rate=48000, seconds=1.0, left_hz=1000, right_hz=2000, amplitude=16384, record_rate=22050, min_frames=2000, skip=500,
@@ -1133,6 +1302,34 @@ class Origin350MpTest(unittest.TestCase):
         for m in check["marker"]:
             re.compile(m["re"])
         self.assertIn("PerServer", (HERE / ".." / ".." / "ip35" / "setup-server" / "winnt.sif").read_text())
+
+    SERVER_ORIGINS = ["origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup",
+                      "origin200-server-desktop", "origin2000-server-desktop", "origin2000-mp4-server-desktop"]
+
+    def test_the_origin_200_and_2000_server_checks_are_wired_to_the_server_cd(self):
+        self.assertRegex(self.BOOT, r"origin200-server-setup\|origin2000-server-setup\|origin2000-mp2-server-setup\) echo \"\$NT_KITS/[^\"]*NTSVR40C\.iso\"")
+        for name in self.SERVER_ORIGINS:
+            check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+            self.assertEqual(check["run"], f"tools/bootcheck/boot {name}")
+            self.assertIn(name, self.BOOT)
+            for m in check["marker"]:
+                re.compile(m["re"])
+        for src in ("setup-server", "setup-vga-server", "setup-mp-server"):
+            self.assertIn("SERVERNT", (HERE / ".." / ".." / "ip27" / src / "winnt.sif").read_text())
+
+    def test_each_server_setup_check_builds_its_oem_tree_from_the_directory_it_installs_from(self):
+        # setup_dir() feeds mkoem and setup_src() names the answer files; the default branch is the Workstation tree
+        funcs = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", self.BOOT, re.S | re.M).group(0) for f in ("setup_dir", "setup_src"))
+        for name, src in (("origin200-server-setup", "ip27/setup-server"), ("origin2000-server-setup", "ip27/setup-vga-server"),
+                          ("origin2000-mp2-server-setup", "ip27/setup-mp-server")):
+            out = subprocess.run(["bash", "-c", f'repo=/r\n{funcs}\nsetup_dir "$1"; setup_src "$1"', "bash", name],
+                                 capture_output=True, text=True, check=True).stdout.split()
+            self.assertEqual(out, [f"/r/{src}", src], name)
+
+    def test_the_four_processor_origin_2000_server_check_expects_four(self):
+        res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / "origin2000-mp4-server-desktop.toml").read_text())["marker"]]
+        self.assertIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+        self.assertNotIn(r"2 System Processors \[[^]]*\] MultiProcessor Kernel", res)
 
 
 class PromVariantTest(unittest.TestCase):
@@ -1239,6 +1436,137 @@ class SerialtestTest(unittest.TestCase):
         self.assertEqual(got[0][4096], 0x1a)
         rx = (self.p / "b.rx").read_bytes()
         self.assertEqual(rx, (pat + b"rxreadya\r\n") + (pat + b"rxreadyb\r\n"))
+
+
+class Origin2000SerialTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+
+    def toml(self, name):
+        return tomllib.loads((CHECKS / f"{name}.toml").read_text())
+
+    def fixture(self, check):
+        start = self.BOOT.index("o2k_rad4km=")
+        end = self.BOOT.index('*) echo "boot: unknown check')
+        script = f'check={check}; out=/o; secs=1\n' + self.BOOT[start:end] + 'esac\necho "$machine|$qemu_extra|${serial:-}|$secs"'
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.strip().split("|")
+
+    def test_the_machine_is_the_one_node_origin_2000_with_the_peer_on_port_b(self):
+        machine, extra, serial, secs = self.fixture("origin2000-serial")
+        self.assertIn("origin2000,", machine)
+        self.assertIn("baseio-preset=io6g", machine)
+        self.assertEqual(serial, "peer")
+        self.assertEqual(self.fixture("origin200-serial")[2], "1")
+
+    def test_the_check_file_has_the_two_rounds_each_way_and_the_logon_screens_of_the_800x600_desktop(self):
+        c, e = self.toml("origin2000-serial"), self.toml("origin350-serial")
+        for m in c["marker"]:
+            re.compile(m["re"])
+        self.assertEqual([m["re"] for m in c["marker"]][1:], [m["re"] for m in self.toml("origin200-serial")["marker"]])
+        pat = [x for x in c["blob"] if x.get("length") == 4096]
+        self.assertEqual(len(pat), 4)
+        self.assertEqual({x["sha256"] for x in pat}, {hashlib.sha256(st.pattern()).hexdigest()})
+        for k in ("screen", "begin_logon"):
+            self.assertEqual(c[k], e[k], k)
+
+    def test_the_batch_file_runs_what_origin_350_types_and_every_wait_follows_a_read(self):
+        lines = st.batch().decode().split("\r\n")[:-1]
+        self.assertEqual(lines[0], "@echo off")
+        self.assertEqual([l for l in lines if l.startswith("echo rxready")],
+                         [r"echo rxreadya>com1&copy com1 d:\rx9600.bin", r"echo rxreadyb>com1&copy com1 d:\rx115200.bin"])
+        text = st.script("/o", CHECKS / "origin350-serial.toml", CHECKS / "origin350-prom-desktop.toml")
+        for l in lines[1:-1]:
+            if not l.startswith("ping"):
+                self.assertIn("type " + l, text)
+        # a round's padding must drain before the next round opens the port, and fc runs after both
+        pings = [i for i, l in enumerate(lines) if l.startswith("ping -n 250")]
+        self.assertEqual(len(pings), 2)
+        self.assertLess(pings[1], next(i for i, l in enumerate(lines) if l.startswith("fc ")))
+
+    def test_the_batch_script_waits_for_the_desktop_then_shoots_the_window_and_the_end(self):
+        text = st.batchscript("/o", CHECKS / "origin2000-serial.toml")
+        steps = text.split("|")
+        desk = next(g for g in self.toml("origin2000-serial")["screen"] if g["shot"] == "desktop")
+        self.assertEqual(steps[0], "gate " + "+".join(str(n) for n in desk["crop"]) + "+" + desk["sha256"] + " 900")
+        self.assertEqual([x for x in steps if x.startswith("shot")], ["shot /o/cmd.ppm", "shot /o/done.ppm"])
+        self.assertFalse([x for x in steps if x.split(" ")[0] in ("key", "type")])
+
+    def test_the_serial_run_goes_through_the_peer_and_gates_not_fixed_times(self):
+        start = self.BOOT.index('elif [ "$serial" = peer ]; then')
+        branch = self.BOOT[start:self.BOOT.index('elif [ -n "$serial" ]; then', start)]
+        self.assertIn('serialtest" peer', branch)
+        for var, env, gates in (("shots", "DEVARC_SHOTS", ("logon-dialog", "desktop")), ("keys", "DEVARC_INPUT", ("begin-logon", "logon-dialog"))):
+            line = next(l for l in branch.splitlines() if l.strip().startswith(var + "="))
+            for g in gates:
+                self.assertIn(f"$(gate {g})", line, var)
+            self.assertIn(f"{env}=${var}", branch)
+
+    def test_the_serial_disk_has_a_mode_the_vga_driver_offers(self):
+        # without one, Display Properties opens over the first keys (see the 2026-12-05 origin2000-net entry)
+        self.assertRegex(self.BOOT, r'PUT_FILES=/o/PAT\.BIN "DISPLAY_MODE=800 600 16 60"')
+        self.assertIn("RUN_EXE=/o/SERIAL.BAT", self.BOOT)
+
+
+class O2SerialTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+
+    def toml(self, name):
+        return tomllib.loads((CHECKS / f"{name}.toml").read_text())
+
+    def branch(self):
+        start = self.BOOT.index("elif [ $check = o2-serial ]; then")
+        return self.BOOT[start:self.BOOT.index("elif [ $check = o2-audio ]", start)]
+
+    def test_the_check_file_has_two_rounds_each_way_and_the_screens_of_the_o2_desktop(self):
+        c, a = self.toml("o2-serial"), self.toml("o2-audio")
+        for m in c["marker"]:
+            re.compile(m["re"])
+        self.assertIn("maceser: COM1 is the MACE's second UART", [m["re"] for m in c["marker"]])
+        pat = [x for x in c["blob"] if x.get("length") == 4096]
+        self.assertEqual(len(pat), 4)
+        self.assertEqual({x["sha256"] for x in pat}, {hashlib.sha256(st.pattern()).hexdigest()})
+        self.assertEqual(c["begin_logon"], a["begin_logon"])
+        self.assertEqual([x for x in c["screen"] if x["shot"] != "batch-done"], a["screen"])
+        self.assertEqual([x["shot"] for x in c["screen"]][-1], "batch-done")
+
+    def test_the_trace_pattern_needs_the_load_loopback_and_both_modes_twice(self):
+        (rx,) = [x["re"] for x in self.toml("o2-serial")["blob"] if x["name"] == "trace"]
+        line = lambda b: f"serial_update_parameters baudrate={b} parity='N' data=8 stop=1\n"
+        good = line(9600) + line(115200)
+        self.assertTrue(re.search(rx, good * 3))
+        self.assertFalse(re.search(rx, good * 2))
+        self.assertFalse(re.search(rx, line(9600) * 6))
+
+    def test_maceser_replaces_serial_sys_and_the_serial_service_stays_on(self):
+        self.assertIn("o2-serial) port=ip32 serial=peer ;;", self.BOOT)
+        self.assertIn("SERIAL_SYS=/o/maceser.sys PUT_FILES=/o/PAT.BIN RUN_EXE=/o/SERIAL.BAT", self.BOOT)
+        self.assertIn("$([ $check = o2-serial ] || echo DISABLE_SERVICES=Serial)", self.BOOT)
+        self.assertRegex(self.BOOT, r"\{ \[ \$check = o2-audio \] \|\| \[ \$check = o2-audio-install \] \|\| \[ \$check = o2-serial \]; \} && \[ -n \"\$\{PROM_UNPACK:-\}\" \] && stage=prom")
+
+    def test_the_batch_ends_green_and_the_run_waits_for_that_screen_not_a_time(self):
+        self.assertIn("color 2f", self.BOOT)
+        b = self.branch()
+        self.assertIn('DEVARC_SERIAL_B=chardev:sb', b)
+        self.assertIn('serialtest" peer', b)
+        self.assertIn("gate $(gate batch-done) $secs", b)
+        for var, env, gates in (("shots", "DEVARC_SHOTS", ("logon-dialog", "desktop")), ("keys", "DEVARC_INPUT", ("begin-logon", "logon-dialog"))):
+            line = next(l for l in b.splitlines() if l.strip().startswith(var + "="))
+            for g in gates:
+                self.assertIn(f"$(gate {g})", line, var)
+            self.assertIn(f"{env}=${var}", b)
+
+    def test_the_script_prefix_serialtest_gives_is_the_one_the_run_cuts_the_wait_from(self):
+        text = st.batchscript("/o", CHECKS / "o2-serial.toml")
+        cut = re.sub(r"\|wait [^|]*\|shot [^|]*$", "", text)
+        self.assertEqual(cut.split("|")[-1], "shot /o/cmd.ppm")
+        self.assertTrue(cut.startswith("gate 0+741+58+27+"))
+
+
+class StageBuildTest(unittest.TestCase):
+    def test_every_driver_boot_copies_from_the_build_is_staged(self):
+        # a driver missing here stops its check at the first cp, after the stage-build that was meant to prepare it
+        boot, stage = (HERE / "boot").read_text(), (HERE / "stage-build").read_text()
+        names = set(re.findall(r"\$BUILD/drivers/([A-Za-z0-9_.-]+)", boot))
+        self.assertEqual(sorted(n for n in names if n not in stage), [])
 
 
 class Origin350SerialTest(unittest.TestCase):
@@ -1563,6 +1891,14 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("bootcheck: t: audio", v.stdout)
         self.assertEqual(v.stdout.strip().splitlines()[-1], "bootcheck: t: FAILED")
 
+    def test_a_note_file_is_printed_before_the_verdict_and_does_not_fail_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            note = pathlib.Path(d) / "notes.txt"
+            note.write_text("APPROXIMATION: the harness set the byte order\n\n")
+            v = self.verify("--note-file", str(note))
+        self.assertEqual(v.returncode, 0)
+        self.assertEqual(v.stdout.strip().splitlines(), ["bootcheck: t: note: APPROXIMATION: the harness set the byte order", "bootcheck: t: ok"])
+
     def test_boot_hands_a_failed_audio_verdict_to_verify(self):
         self.assertRegex(self.BOOT, r'(?m)^\[ "\$\{audio_rc:-0\}" = 0 \] \|\| failed="--failed audio"$')
         self.assertRegex(self.BOOT, r'(?m)^"\$here/bootcheck" verify .* \$failed$')
@@ -1783,6 +2119,50 @@ class BootFunctionTest(unittest.TestCase):
     def test_d_is_the_first_logical_drive_of_a_setup_disk(self):
         d = self.disk((6, 32), (5, 12288), ebr=32, ebr_at=12288)
         self.assertEqual(self.sh(f"d_offset {d}").stdout.strip(), str(12320 * 512))
+
+
+class O2DualBootVerdictTest(unittest.TestCase):
+    """The verdict of each o2-prom-dualboot half fails on a missing or an unwanted os_type notice."""
+    NOTICE_NT = 'os_type is "nt" and this machine started in IRIX mode.\nset the CPU module for Windows NT (little-endian)\n'
+    NOTICE_IRIX = 'os_type is "irix" and this machine started in Windows NT mode.\nset the CPU module for IRIX (big-endian)\n'
+
+    def problems(self, name, text):
+        check = bc.tomllib.loads((CHECKS / f"{name}.toml").read_text())
+        check.pop("screen", None), check.pop("proof", None), check.pop("begin_logon", None), check.pop("differs", None)
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_text(text)
+            return bc.verify(check, log, {})
+
+    def test_a_mismatch_half_fails_without_the_notice(self):
+        for name, notice, tail in (("o2-prom-dualboot-mismatch", self.NOTICE_NT, "System Maintenance Menu\nOption? "),
+                                   ("o2-prom-dualboot-mismatch-autoload", self.NOTICE_IRIX, "Starting up the system\n")):
+            log = "Running power-on diagnostics\n"
+            self.assertEqual(self.problems(name, log + notice + tail), [], name)
+            self.assertTrue(self.problems(name, log + tail), name)
+
+    def test_the_autoload_notice_must_come_before_the_autoboot_starts(self):
+        name = "o2-prom-dualboot-mismatch-autoload"
+        self.assertTrue(self.problems(name, "Running power-on diagnostics\nStarting up the system\n" + self.NOTICE_IRIX))
+
+    def test_a_matching_half_fails_with_a_notice(self):
+        irix = "Running power-on diagnostics\nSystem Maintenance Menu\nCommand Monitor.\nos_type=irix\n"
+        irix += 'os_type must be "irix" or "nt".\nos_type=irix\n'
+        self.assertEqual(self.problems("o2-prom-dualboot-irix-half", irix), [])
+        self.assertTrue(self.problems("o2-prom-dualboot-irix-half", self.NOTICE_NT + irix))
+        nt = bc.tomllib.loads((CHECKS / "o2-prom-dualboot.toml").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            for text, want in (("Starting up the system\n", 0), (self.NOTICE_IRIX + "Starting up the system\n", 1)):
+                log.write_text(text)
+                self.assertEqual(len(bc.verify({"name": "t", "absent": nt["absent"]}, log, {})), want)
+
+    def test_every_half_has_its_own_check_file_and_the_boot_script_runs_it(self):
+        boot = (HERE / "boot").read_text()
+        for half in ("irix-half", "mismatch", "mismatch-autoload"):
+            self.assertTrue((CHECKS / f"o2-prom-dualboot-{half}.toml").exists())
+            self.assertIn(half, boot)
+        self.assertNotIn("nt-half", boot)
 
 
 class NetworkChecksTest(unittest.TestCase):

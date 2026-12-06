@@ -3,9 +3,8 @@
 //! register access through [`Chip`].
 #![no_std]
 #![no_builtins]
-#![feature(asm_experimental_arch)]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
-use core::arch::asm;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -80,6 +79,8 @@ struct PortExt {
     errors: AtomicU32,
     head: AtomicU32,
     tail: AtomicU32,
+    /// Held by whoever is between reading the receiver and pushing the byte.
+    rx_lock: UnsafeCell<u32>,
     ring: UnsafeCell<[u8; RING]>,
 }
 
@@ -108,6 +109,7 @@ extern "C" {
     fn IoCreateSymbolicLink(link: *const UnicodeString, target: *const UnicodeString) -> NtStatus;
     fn RtlWriteRegistryValue(rel: u32, path: *const u16, name: *const u16, ty: u32, data: *const c_void, len: u32) -> NtStatus;
     fn KeInitializeDpc(dpc: *mut c_void, routine: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void), ctx: *mut c_void);
+    fn KeInitializeSpinLock(lock: *mut u32);
     fn KeInitializeTimerEx(t: *mut c_void, ty: u32);
     fn KeSetTimerEx(t: *mut c_void, due: i64, period: i32, dpc: *mut c_void) -> u8;
     fn KeDelayExecutionThread(mode: i8, alertable: u8, interval: *const i64) -> NtStatus;
@@ -160,9 +162,14 @@ unsafe fn ext_of(dev: *mut c_void) -> &'static mut PortExt {
     &mut *(*(dev as *mut u8).add(DEV_EXTENSION).cast::<*mut PortExt>())
 }
 
-/// The NT target is single-threaded, so atomics are plain accesses: order the ring with a real `sync`.
+/// Atomics are plain accesses on the NT target: the ring is one producer (the drain, under `rx_lock`) and one consumer, ordered by `sync`.
 fn barrier() {
-    unsafe { asm!(".set push", ".set mips2", "sync", ".set pop", options(nostack)) }
+    #[cfg(target_arch = "mips")]
+    unsafe {
+        core::arch::asm!(".set push", ".set mips2", "sync", ".set pop", options(nostack))
+    }
+    #[cfg(not(target_arch = "mips"))]
+    core::sync::atomic::fence(Ordering::SeqCst);
 }
 
 fn ring_slot(e: &PortExt, i: u32) -> *mut u8 {
@@ -196,8 +203,15 @@ fn ring_len(e: &PortExt) -> u32 {
     e.head.load(Ordering::Relaxed).wrapping_sub(e.tail.load(Ordering::Relaxed))
 }
 
-/// Moves whatever the receiver holds into the ring, counting line errors and overruns.
+/// Moves whatever the receiver holds into the ring, counting line errors and overruns. From a thread, at DISPATCH_LEVEL so the
+/// timer's `poll` cannot slip in between a register read and the push.
 unsafe fn drain<C: Chip>(e: &PortExt) {
+    let old = lock::acquire(&mut *e.rx_lock.get());
+    drain_held::<C>(e);
+    lock::release(&mut *e.rx_lock.get(), old);
+}
+
+unsafe fn drain_held<C: Chip>(e: &PortExt) {
     let mut io = Mapped;
     for _ in 0..1024 {
         let lsr = C::line_status(&mut io);
@@ -229,7 +243,10 @@ unsafe fn drain<C: Chip>(e: &PortExt) {
 
 unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
     if !ctx.is_null() {
-        drain::<C>(&*(ctx as *const PortExt));
+        let e = &*(ctx as *const PortExt);
+        lock::acquire_at_dpc(&mut *e.rx_lock.get());
+        drain_held::<C>(e);
+        lock::release_at_dpc(&mut *e.rx_lock.get());
     }
 }
 
@@ -518,6 +535,7 @@ unsafe fn make_port(driver: *mut c_void) -> Result<*mut c_void, NtStatus> {
     // Win32 finds ports through this map
     RtlWriteRegistryValue(4, wstr!("SERIALCOMM"), wstr!("\\Device\\Serial0"), 1, wstr!("COM1").cast(), 10);
     let e = ext_of(dev);
+    KeInitializeSpinLock(e.rx_lock.get());
     e.baud = 9600;
     e.stop = 0;
     e.parity = 0;
@@ -603,3 +621,6 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     say(C::NAME, C::BANNER);
     SUCCESS
 }
+
+#[cfg(test)]
+mod tests;

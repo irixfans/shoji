@@ -1,0 +1,26 @@
+name = "o2-prom-dualboot-irix-half"
+about = """A half of o2-prom-dualboot with os_type=irix, so os_type and the module agree: the dual image, AutoLoad=No, a big-endian module the harness sets (an approximation), driven at the command monitor. There is no IRIX disk on the bench, so this checks the PROM, not an IRIX boot: the menu appears with no os_type notice, printenv reads irix, setenv refuses text that is not irix or nt, and the value is unchanged afterwards."""
+run = "tools/bootcheck/boot o2-prom-dualboot"   # run by boot itself
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'System Maintenance Menu'
+
+[[marker]]
+re = 'Command Monitor\.'
+
+[[marker]]
+re = 'os_type=irix'
+
+[[marker]]
+re = 'os_type must be "irix" or "nt"\.'
+
+# printenv again: the refused value left the stored one alone
+[[marker]]
+re = 'os_type=irix'
+
+# os_type and the module agree: no notice
+[[absent]]
+re = 'os_type is "'

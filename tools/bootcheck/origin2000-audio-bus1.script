@@ -1,0 +1,4 @@
+# Steps for origin2000-audio-bus1 (see serialtest seq). sendkey goes to the first PS/2 keyboard QEMU has, the RAD4-KM's (earlier on the command line),
+# so the carrier's add-in IOC3 (id cad, which ioc3kbd.sys drives) is made the active keyboard before the first key; then origin2000-audio's steps.
+0 hmp qom-set /machine/peripheral/cad/kbc activate-keyboard true
+0 include origin2000-audio.script

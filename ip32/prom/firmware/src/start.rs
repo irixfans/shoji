@@ -192,6 +192,8 @@ fn dispatch_start_reason(reason: u32) {
                 crate::audio_chime::av_volume_init(0);
             }
             if reason != 2 {
+                #[cfg(feature = "os-type")]
+                crate::os_type::early_check();
                 autoboot_check::autoboot_check();
             }
             menu_loop::maintenance_menu_loop();

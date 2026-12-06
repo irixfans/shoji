@@ -97,10 +97,14 @@
 #          network namespace: ping both ways, 10 echoes each; needs INSTALLED to be an install with TCP/IP, see README)
 #          origin2000-net (origin200-net's test on the one-node Origin 2000: the BaseIO-G's IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card in the BaseIO's slot 5; same INSTALLED)
 #          origin200-serial (the Origin 200 with ioc3ser.sys: a pattern file moved over COM1 both ways, by NT's mode and copy)
+#          origin2000-serial (the one-node Origin 2000 the same way, on the BaseIO-G's IOC3: port B is COM1)
 #          rad4-setup (origin200-setup with a RAD4 as the display instead of QEMU's VGA, from ip27/setup-rad4, at 1280 x 1024 x 32)
 #          origin200-setup, origin200-mp-setup, origin2000-setup, origin2000-mp2-setup (NT Setup itself on the Origin 200 and on the one-node and two-node Origin 2000, unattended: text mode,
 #          GUI mode and the first boot of what it installed to the desktop and the proof stage, through devarc; needs no
 #          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
+#          origin200-server-setup, origin2000-server-setup, origin2000-mp2-server-setup (those three Setup checks from the NT 4.0 Server CD with ip27/setup-server,
+#          setup-vga-server and setup-mp-server; checkinstall then requires ProductType ServerNT), origin200-server-desktop, origin2000-server-desktop and
+#          origin2000-mp4-server-desktop (the desktops on the disks they kept; the last boots the two-node disk on four processors)
 #          origin300-setup (NT Setup on the Origin 300 the same way, on two processors: the ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4),
 #          a Cad Duo is in the second slot and QEMU's VGA card in the third; needs QEMU an earlier change and an earlier change)
 #          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, crime.sys and crime.dll as an OEM display entry (the loader's stand-in is crime.sys as jazzg364.sys), macekbd.sys; needs QEMU_O2)
@@ -112,6 +116,8 @@
 #          o2-prom-desktop (the O2's primary check: the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its
 #          image, on the R5000 module, little-endian from power-on as a module variant: no separate ARC stage; needs PROM_UNPACK)
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
+#          o2-prom-dualboot (the dual-order PROM chosen by os_type: os_type=nt boots o2-prom-desktop's NT desktop on a little-endian module, os_type=irix
+#                reaches the big-endian half's menu on a big-endian one, which the harness sets from os_type, logged as an approximation; no IRIX disk is booted)
 #          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
 #          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else devarc)
 #          o2-audio-install (the O2 as o2-audio with no audio driver on the disk: D: holds an OEM driver disk, the Multimedia applet's Add button installs maceaud.sys and
@@ -122,6 +128,8 @@
 #          and hal2.dll from it, and the registry and files are read back from the disk image; INSTALL_DISK boots that disk through indy-audio)
 #          o2-net (the O2 with macenet.sys in place of the Jazz adapter's driver, on a tap device in a private network namespace:
 #          NT's ping writes to D:, the host pings the guest, both ten echoes; needs INSTALLED to have TCP/IP, see README; reads its disk through the stage)
+#          o2-serial (the O2 with maceser.sys as COM1, the MACE's second UART, on a host socket: SERIAL.BAT from the Run key moves a 4 KiB pattern file both ways at 9600 and
+#          115200 baud with NT's own mode and copy, fc compares the copies; PROM_UNPACK picks the PROM route, else devarc; needs INSTALLED)
 #   HAL    default: the port's hal.dll in $BUILD/hals (see below)
 # Environment (all absolute paths):
 #   WORK       scratch directory for outputs (made with tools/launcher scratch new); runs land in $WORK/boot/CHECK
@@ -130,12 +138,12 @@
 #   QEMU       qemu-system-mips64 for the Origin checks (the sgi-origami branch with the IP35 byte-order restart, QEMU an earlier change, and
 #              the XBridge little-endian mode, an earlier change, for origin300-stop7b)
 #              The Origin 200 and 2000 chain checks refuse a QEMU without an earlier change (the node flash's doubleword reading), which the sgi-origami branch has.
-#   QEMU_O2    for the O2 checks: a build of the O2 branches (sgi-origami-o2-unified-20261122, 738ace99c6e or later)
+#   QEMU_O2    for the O2 checks: the same sgi-origami build as QEMU (0e2174a57e9 or later; the O2 is on trunk)
 #   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch indy/nt)
 #   INSTALLED  raw image of the Jazz-made NT install (D: at sector 12320)
 #              (not needed by indy-desktop, indy-prom-desktop, o2-desktop, o2-prom-desktop, o2-r10000-prom-desktop, origin200-desktop, origin200-prom-desktop,
-#              origin200-mp-desktop, origin200-mp-prom-desktop, origin2000-desktop, origin2000-mp2-desktop, origin2000-prom-desktop and origin2000-mp2-prom-desktop:
-#              they boot the disk indy-setup, o2-setup, origin200-setup, origin200-mp-setup, origin2000-setup or origin2000-mp2-setup kept, see SETUP_DISKS)
+#              origin200-mp-desktop, origin200-mp-prom-desktop, origin2000-desktop, origin2000-mp2-desktop, origin2000-prom-desktop, origin2000-mp2-prom-desktop and the three *-server-desktop checks:
+#              they boot the disk indy-setup, o2-setup, origin200-setup, origin200-mp-setup, origin2000-setup, origin2000-mp2-setup or the matching *-server-setup kept, see SETUP_DISKS)
 #   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and stamp (default $WORK/setup-disks).
 #              The stamp covers the CD's hash, the machine's answer files and OEM set, tools/ntsetup's scripts and the check's toml, so a
 #              HAL or driver rebuild reuses the disk: tools/ntsetup/refresh puts them on a copy. Other stamps' disks are not removed.
@@ -158,6 +166,7 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
+#   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
 #                the rebuilt PROM's graphical console copies at build time
@@ -182,11 +191,14 @@ setup_dir() {
   origin2000-mp2-setup) echo "$repo/ip27/setup-mp" ;;
   origin300-setup) echo "$repo/ip35/setup" ;;
   origin300-server-setup) echo "$repo/ip35/setup-server" ;;
+  origin200-server-setup) echo "$repo/ip27/setup-server" ;;
+  origin2000-server-setup) echo "$repo/ip27/setup-vga-server" ;;
+  origin2000-mp2-server-setup) echo "$repo/ip27/setup-mp-server" ;;
   *) echo "$repo/ip27/setup" ;;
   esac
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup|o2-setup|o2-prom-setup|indy-setup|indy-desktop|indy-prom-desktop|o2-desktop|o2-prom-desktop|o2-r10000-prom-desktop|origin200-desktop|origin200-prom-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|origin2000-desktop|origin2000-impact-desktop|onyx2-desktop|onyx2-kona-desktop|origin2000-mp2-desktop|origin2000-mp4-desktop|origin2000-prom-desktop|origin2000-mp2-prom-desktop|origin350-prom-stage|origin300-switch|origin350-mp-prom-desktop-server|origin200-os-type) ;; *) : "${INSTALLED:?}" ;; esac
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|origin200-server-desktop|origin2000-server-desktop|origin2000-mp4-server-desktop|o2-setup|o2-prom-setup|indy-setup|indy-desktop|indy-prom-desktop|o2-desktop|o2-prom-desktop|o2-r10000-prom-desktop|o2-prom-dualboot|origin200-desktop|origin200-prom-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|origin2000-desktop|origin2000-impact-desktop|onyx2-desktop|onyx2-kona-desktop|origin2000-mp2-desktop|origin2000-mp4-desktop|origin2000-prom-desktop|origin2000-mp2-prom-desktop|origin350-prom-stage|origin300-switch|origin350-mp-prom-desktop-server|origin200-os-type) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
 if [ "${VIDEO:-0}" != 0 ]; then
@@ -242,6 +254,34 @@ install_check() {
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
+# o2-prom-dualboot is o2-prom-desktop on the dual image with os_type=nt, after its other runs. The harness picks the byte order (APPROXIMATION, noted in the verdict).
+dualboot=""
+case $check in o2-prom-dualboot)
+  toml=$check check=o2-prom-desktop dualboot=1
+  export PROM_DUAL=1 PROM_OS_TYPE=nt DEVARC_O2_BYTE_ORDER=little ;;
+esac
+# The other three runs, each its own image, none writing the flash (the model's AT29C040A fails a late byte write). Sets half_failed.
+# irix-half: os_type=irix on a big-endian module, driven at the monitor. mismatch: nt on it. mismatch-autoload: irix on a little-endian one, AutoLoad=Yes.
+dualboot_halves() {
+  local d half os_type autoload order script until
+  for half in irix-half mismatch mismatch-autoload; do
+    case $half in
+      irix-half) os_type=irix autoload=No order=big until="Command Monitor"
+        script='expect:Option? ;send:5;expect:> ;send:printenv os_type;expect:> #2;send:setenv os_type windows;expect:> #3;send:printenv os_type;expect:> #4;sleep:3' ;;
+      mismatch) os_type=nt autoload=No order=big until="set the CPU module for Windows NT" script="sleep:1" ;;
+      mismatch-autoload) os_type=irix autoload=Yes order=little until="Starting up the system" script="sleep:1" ;;
+    esac
+    d=$out/$half
+    mkdir -p "$d"
+    ( out=$d; export CTR_MOUNTS="-v $d:/o" PROM_OS_TYPE=$os_type PROM_AUTOLOAD=$autoload; . "$here/o2prom-image.sh"; o2prom_image ) || { half_failed="$half image build"; return; }
+    rm -f "$d/serial.log"
+    DEVARC_O2_BYTE_ORDER=$order DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="$until" EXPECT_SECS=300 DEVARC_PRELUDE="$script" \
+      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$d/prom.bin" - "$d/serial.log" 900 2>&1 | tee "$d/run.txt" | grep -v 'has no peer' || :
+    "$here/bootcheck" verify "$here/checks/o2-prom-dualboot-$half.toml" --log "$d/serial.log" || half_failed="${half_failed:+$half_failed, }$half markers"
+  done
+}
+half_failed=""
+[ -z "$dualboot" ] || dualboot_halves
 # the Origin 300's return check is origin300-prom-desktop with a program that restarts it into IRIX and back (its own check file)
 return_check=""
 case $check in origin300-return) check=origin300-prom-desktop; return_check=1 ;; esac
@@ -275,6 +315,9 @@ setup_src() {
   origin2000-mp2-setup) echo ip27/setup-mp ;;
   origin300-setup) echo ip35/setup ;;
   origin300-server-setup) echo ip35/setup-server ;;
+  origin200-server-setup) echo ip27/setup-server ;;
+  origin2000-server-setup) echo ip27/setup-vga-server ;;
+  origin2000-mp2-server-setup) echo ip27/setup-mp-server ;;
   o2-setup|o2-prom-setup) echo ip32/setup ;;
   indy-setup) echo ip22/setup ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
@@ -284,6 +327,7 @@ setup_src() {
 setup_cd() {
   case $1 in
   origin300-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
+  origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
   *) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" ;;
   esac
 }
@@ -337,7 +381,7 @@ refresh_files() {
   esac
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup)
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the proof stage
@@ -349,8 +393,8 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|or
   origin200-mp-setup) ssmp=2 ;;
   # not in any required list: text mode stops with STOP 0x2E (shared notebook, 2026-11-29)
   rad4-setup) card="-device psitech-rad4,addr=5" oemfiles="$out/rad4.sys $out/rad4.dll" displaysys=$out/rad4.sys ;;
-  origin2000-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
-  origin2000-mp2-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
+  origin2000-setup|origin2000-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
+  origin2000-mp2-setup|origin2000-mp2-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
   esac
   # the Origin 200 and 2000 read the disk and the CD through the Bridge's ISP1040 by the board's own SCSI bus and show the VGA card in slot 5; the Origin 300
   # has an ISP1040 option card in head E's first slot, the Cad Duo in the second and the bench VGA card in the third (as origin300-desktop)
@@ -399,7 +443,7 @@ esac
 
 if [ $check = o2-setup ] || [ $check = o2-prom-setup ]; then
   # Setup on the O2: the stage starts setupldr from the CD, text mode and GUI mode run unattended, and the guest restarts twice.
-  # QEMU's CRIME ignores the cold-reset bit until QEMU #2416 lands, so run-qemu.py resets the machine itself (a labelled stand-in).
+  # The HAL's lone 0x800 store to CRIME's control register restarts the model; the bench does not reset it.
   : "${QEMU_O2:?}"
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: o2-setup reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   flash=$out/devarc/flash-o2.bin
@@ -602,11 +646,11 @@ o2k_rad4km="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2
 wired=5
 secs=${SECS:-480} machine="" mp="" smp=1 mem=128M features="" serial="" display="" desktop=""
 case $check in
-origin200-desktop|origin200-prom-desktop|origin200-gdi-scene) port=ip27 features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
+origin200-desktop|origin200-server-desktop|origin200-prom-desktop|origin200-gdi-scene) port=ip27 features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
 origin2000-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
 origin200-mp-desktop|origin200-mp-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; mp=1 smp=2 ;;
-origin2000-desktop|origin2000-rad4-gdi-scene) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin2000-desktop|origin2000-server-desktop|origin2000-rad4-gdi-scene) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # the Onyx2 rack, one node: the BaseIO-G in IO1 as the Origin 2000's, and the InfiniteReality pipe in IO3 (widget 15) that the machine always fits
 onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -device sgi-kona,slot=io3,product=ir3"; display=""
@@ -620,14 +664,14 @@ origin2000-audio) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extr
   audio_global=sgi-rad1-audio.audiodev=snd0 machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # a RAD1 off PCI bus 0: the plain io6 BaseIO has no MediaIO at device 7, so the card in carrier device 1 is the first one rad1.sys finds; the
 # io6 has no PS/2 port, so the carrier's sgi-ioc3 (device 2) supplies the keyboard
-origin2000-audio-bus1) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km -device sgi-rad1-pci,bus=io2.0,addr=1 -device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
-  audio_global=sgi-rad1-pci.aes-audiodev=snd0 machine=origin2000,topology=origin2000-deskside,nodes=1 ;;
+origin2000-audio-bus1) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km -device sgi-rad1-pci,bus=io2.0,addr=1 -device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff,id=cad"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
+  audio_global=sgi-rad1-pci.aes-audiodev=snd0 audio_script=origin2000-audio-bus1 machine=origin2000,topology=origin2000-deskside,nodes=1 ;;
 origin200-audio) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -device sgi-rad1-pci,addr=4"; audio=1 secs=${SECS:-2400}
   audio_global=sgi-rad1-pci.aes-audiodev=snd0 machine=origin200 ;;
 origin2000-mp2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
 # two nodes of two processors each, the most the stage numbers (QEMU's deskside takes up to four nodes)
-origin2000-mp4-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin2000-mp4-desktop|origin2000-mp4-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=4 mem=256M ;;
 origin2000-mp2-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
@@ -635,6 +679,8 @@ origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA
 origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=1 secs=740 ;;
+origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5,vgamem_mb=1"; serial=peer secs=${SECS:-4000}
+  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin300-stop7b) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-150} ;;
 octane-stop7b) port=ip30 machine=octane mem=128M secs=${SECS:-150} ;;
 octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
@@ -678,6 +724,7 @@ o2-prom-desktop) port=ip32 ;;
 o2-net) port=ip32 ;;
 o2-audio) port=ip32 ;;
 o2-audio-install) port=ip32 desktop=1 audio=1 install=1 ;;
+o2-serial) port=ip32 serial=peer ;;
 o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32|o2-gl-scene|o2-stop) port=ip32 ;;
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
@@ -707,10 +754,10 @@ ramdisk=${RAMDISK:-0}
 export DEVARC_RAMDISK=$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")
 case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
 [ $check = o2-prom-desktop ] && stage=prom
-{ [ $check = o2-audio ] || [ $check = o2-audio-install ]; } && [ -n "${PROM_UNPACK:-}" ] && stage=prom
+{ [ $check = o2-audio ] || [ $check = o2-audio-install ] || [ $check = o2-serial ]; } && [ -n "${PROM_UNPACK:-}" ] && stage=prom
 case $stage in devarc) ;; chain|prom) ramdisk=0 ;; *) echo "boot: STAGE=$stage is not devarc" >&2; exit 2 ;; esac
 [ $port = ip35 ] || [ $port = ip30 ] && [ $ramdisk = 1 ] && { echo "boot: the $port board has no RAM-disk mode" >&2; exit 2; }
-case $check in indy-desktop|indy-prom-desktop|origin200-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|o2-desktop|o2-net|o2-audio|o2-audio-install|o2-gdi-scene-*|o2-gl-scene|o2-stop|origin2000-desktop|origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop|onyx2-desktop|onyx2-kona-desktop|onyx2-kona-gdi-scene|onyx2-kona-stop|origin2000-rad4-gdi-scene|origin2000-mp2-desktop|origin2000-mp4-desktop|origin2000-audio|origin2000-audio-bus1|origin200-audio) [ $ramdisk = 0 ] || { echo "boot: $check reads its disk through devarc (RAMDISK=0)" >&2; exit 2; } ;; esac
+case $check in indy-desktop|indy-prom-desktop|origin200-desktop|origin200-server-desktop|origin2000-server-desktop|origin2000-mp4-server-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|o2-desktop|o2-net|o2-audio|o2-audio-install|o2-serial|o2-gdi-scene-*|o2-gl-scene|o2-stop|origin2000-desktop|origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop|onyx2-desktop|onyx2-kona-desktop|onyx2-kona-gdi-scene|onyx2-kona-stop|origin2000-rad4-gdi-scene|origin2000-mp2-desktop|origin2000-mp4-desktop|origin2000-audio|origin2000-audio-bus1|origin200-audio) [ $ramdisk = 0 ] || { echo "boot: $check reads its disk through devarc (RAMDISK=0)" >&2; exit 2; } ;; esac
 if [ $stage = prom ]; then
   # the O2 PROM rebuilt little-endian with the NT ARC layer as a segment of its image (arcfw build option)
   . "$here/o2prom-image.sh"
@@ -874,9 +921,10 @@ elif [ $port = ip27 ]; then
   fi
   if [ -n "$serial" ]; then
     # ioc3ser.sys takes serial.sys's place, so the Serial service stays on; the pattern files go to D:
-    disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys SERIAL_SYS=/o/ioc3ser.sys PUT_FILES=/o/PAT.BIN "DISABLE_SERVICES=Ncr53c9x")
+    disk_env=(DISPLAY_SYS=/o/originfb.sys KBD_SYS=/o/ioc3kbd.sys SERIAL_SYS=/o/ioc3ser.sys PUT_FILES=/o/PAT.BIN "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=Ncr53c9x")
     cp "$BUILD/drivers/ioc3ser.sys" "$out/"
     "$here/serialtest" pattern "$out" >/dev/null
+    if [ "$serial" = peer ]; then "$here/serialtest" batch "$out"; disk_env+=(RUN_EXE=/o/SERIAL.BAT); fi
   fi
   if [ "$serial" = net ]; then
     # ioc3net.sys takes the Jazz adapter driver's place; COM1 carries the guest's ping output to the host
@@ -885,11 +933,11 @@ elif [ $port = ip27 ]; then
   fi
 elif [ $port = ip32 ]; then
   disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS "DISABLE_SERVICES=Ncr53c9x Serial")
-  case $check in o2-desktop|o2-net|o2-audio|o2-audio-install|o2-prom-desktop|o2-gdi-scene-*|o2-gl-scene|o2-stop)
+  case $check in o2-desktop|o2-net|o2-audio|o2-audio-install|o2-serial|o2-prom-desktop|o2-gdi-scene-*|o2-gl-scene|o2-stop)
     # the Jazz install's Ncr53c9x service has no hardware here (ignored), and the serial port driver stays off. crime.sys sets the
     # mode and crime.dll, our display driver, draws (the scene checks run 1280 x 1024 at 8, 16 and 32 bits, the others 1024 x 768 at 8)
     mode="1024 768 8 60"; case $check in o2-gdi-scene-*) mode="1280 1024 ${check##*-} 60" ;; o2-gl-scene) mode="1280 1024 32 60" ;; o2-stop) mode="1280 1024 8 60" ;; esac
-    disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS DISPLAY_SYS=/o/crime.sys DISPLAY_DLL=/o/crime.dll "DISPLAY_MODE=$mode" KBD_SYS=/o/macekbd.sys DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x)
+    disk_env=(MINIPORT=aic78xx MINIPORT_SYS=/o/AIC78XX.SYS DISPLAY_SYS=/o/crime.sys DISPLAY_DLL=/o/crime.dll "DISPLAY_MODE=$mode" KBD_SYS=/o/macekbd.sys $([ $check = o2-serial ] || echo DISABLE_SERVICES=Serial) IGNORE_SERVICES=Ncr53c9x)
     cp "$BUILD/drivers/crime.sys" "$BUILD/drivers/crime.dll" "$BUILD/drivers/macekbd.sys" "$out/"
     # PUNT=1 draws every call from the mirror (crime-punt.dll, which fits the driver name's 8 characters as crime.dll), the baseline for the store counts
     [ -z "${PUNT:-}" ] || cp "$BUILD/drivers/crime-punt.dll" "$out/crime.dll"
@@ -898,6 +946,15 @@ elif [ $port = ip32 ]; then
     [ $check != o2-gl-scene ] || { cp "$BUILD/tests/glscene.exe" "$BUILD/drivers/crimegl.dll" "$out/"; disk_env+=(RUN_EXE=/o/glscene.exe PUT_FILES=/o/crimegl.dll); }
     [ $check != o2-stop ] || { cp "$BUILD/tests/stopdesk.exe" "$out/"; disk_env+=(RUN_EXE=/o/stopdesk.exe RUN_ARGS=ack); } ;;
   esac
+  if [ $check = o2-serial ]; then
+    # maceser.sys takes serial.sys's place (the Serial service stays on); the pattern and the batch file are on D:. The batch ends with
+    # `color`, which turns its window green, and then holds the window open: the one screen state that says every step ran.
+    disk_env+=(SERIAL_SYS=/o/maceser.sys PUT_FILES=/o/PAT.BIN RUN_EXE=/o/SERIAL.BAT)
+    cp "$BUILD/drivers/maceser.sys" "$out/"
+    "$here/serialtest" pattern "$out" >/dev/null
+    "$here/serialtest" batch "$out"
+    printf 'color 2f\r\nping -n 100000 127.0.0.1>nul\r\n' >>"$out/SERIAL.BAT"
+  fi
   if [ $check = o2-net ]; then
     # macenet.sys takes the Jazz adapter driver's place on the internal bus (BusType 0) and the station address comes from the registry
     disk_env+=(NET_SYS=/o/macenet.sys NET_MAC=080069e10020 NET_BUSTYPE=0)
@@ -1001,12 +1058,18 @@ elif [ "$check" = origin2000-impact-desktop ]; then
   ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display mgras=/o/mgras.sys,/o/mgras.dll --mode 1280x1024x32@60 \
     >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
 elif [ "$check" = origin200-desktop ] || [ "$check" = origin200-prom-desktop ] || [ "$check" = origin2000-desktop ] || [ "$check" = origin2000-prom-desktop ] \
-     || [ "$check" = origin2000-mp2-desktop ] || [ "$check" = origin2000-mp2-prom-desktop ] || [ "$check" = origin2000-mp4-desktop ]; then
+     || [ "$check" = origin2000-mp2-desktop ] || [ "$check" = origin2000-mp2-prom-desktop ] || [ "$check" = origin2000-mp4-desktop ] \
+     || [ "$check" = origin200-server-desktop ] || [ "$check" = origin2000-server-desktop ] || [ "$check" = origin2000-mp4-server-desktop ]; then
   # a copy of the disk the matching Setup check made on QEMU's VGA, with this HAL, the keyboard driver (Setup's name for it is i8042prt.sys) and the RAD4 as the installed display
-  setup=origin200-setup; case $check in origin2000-mp2-*|origin2000-mp4-*) setup=origin2000-mp2-setup ;; origin2000-*) setup=origin2000-setup ;; esac
+  setup=origin200-setup; case $check in origin2000-mp4-server-*) setup=origin2000-mp2-server-setup ;; origin2000-mp2-*|origin2000-mp4-*) setup=origin2000-mp2-setup ;;
+    origin2000-server-*) setup=origin2000-server-setup ;; origin200-server-*) setup=origin200-server-setup ;; origin2000-*) setup=origin2000-setup ;; esac
   [ -z "${DISPLAY_MODE:-}" ] || { echo "boot: DISPLAY_MODE is set by the bigdisk path only; $check keeps the mode its Setup disk has" >&2; exit 2; }
   setup_disk $setup "$hal" >/dev/null
   mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
+  # a Server desktop first asserts the Server product on the disk it boots (the HAL and drivers differ from the built manifest's, so installed.toml only)
+  case $check in *-server-desktop) iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso
+    ctr python3 /src/tools/ntsetup/checkinstall /o/disk/big.img "/src/$(setup_src $setup)/installed.toml" >"$out/checkinstall.log" 2>&1 || { cat "$out/checkinstall.log"; exit 1; }
+    tail -1 "$out/checkinstall.log" ;; esac
   # the RAD4 draws under the CD's framebuf.dll, installed as rad4.dll as origin200-setup's OEM display entry does
   ctr sh -c "cd /tmp && 7z e -y $iso MIPS/FRAMEBUF.DL_ >/dev/null && 7z e -y FRAMEBUF.DL_ >/dev/null && cp framebuf.dll /o/rad4.dll" >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
   # the chained checks store the RAD4's own mode: Setup stored the VGA's, and first logon then opens "Invalid Display Settings" and Display Properties
@@ -1039,6 +1102,26 @@ if [ $port = ip32 ]; then
     LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 10\.77\.0\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
     "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
+  elif [ $check = o2-serial ]; then
+    # COM1 is the MACE's second UART, the second -serial backend: a host socket. The peer logs what NT writes and sends the pattern back
+    # when NT says it is reading. Every step waits for its screen; SECS only caps the run.
+    secs=${SECS:-4000}
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    flash=$out/devarc/flash-o2.bin
+    [ $stage != prom ] || flash=$out/prom.bin
+    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
+    keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+    # serialtest's batch script waits a fixed time at its end; ours waits for the green window instead
+    DEVARC_SCRIPT=$("$here/serialtest" batchscript "$out" "$here/checks/$toml.toml")
+    DEVARC_SCRIPT="${DEVARC_SCRIPT%|wait *|shot *}|gate $(gate batch-done) $secs|shot $out/done.ppm"; export DEVARC_SCRIPT
+    rm -f "$out/b.sock" "$out/b.rx" "$out/trace.txt"
+    python3 "$here/serialtest" peer "$out" $((secs + 60)) &
+    peer=$!
+    DEVARC_SERIAL_B=chardev:sb DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -D $out/trace.txt -trace enable=serial_update_parameters ${BOOT_QEMU_EXTRA:-}" \
+      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
+    kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --shot batch-done=$out/done.ppm --blob com1=$out/b.rx --blob trace=$out/trace.txt"
   elif [ $check = o2-audio ] || [ $check = o2-audio-install ]; then
     # QEMU's wav backend on the MACE (the machine sets no audiodev) at the codec's 48 kHz; quit by the monitor closes the file with its sizes.
     # -icount ties the codec's clock to the guest: on a loaded host the 10 ms ring runs dry between the interrupt and the DPC.
@@ -1236,7 +1319,7 @@ elif [ $port = ip27 ]; then
     rm -f "$out/audio.wav"
     DISK_SNAPSHOT=off QEMU_EXTRA="$qemu_extra -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=44100,out.channels=2 -global $audio_global ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
       DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 \
-      DEVARC_SEQ=$("$here/serialtest" seq "$here/origin2000-audio.script" "$out" "$here/checks/$toml.toml") \
+      DEVARC_SEQ=$("$here/serialtest" seq "$here/${audio_script:-origin2000-audio}.script" "$out" "$here/checks/$toml.toml") \
       sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     audio_rc=0
@@ -1247,6 +1330,21 @@ elif [ $port = ip27 ]; then
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
       "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
+  elif [ "$serial" = peer ]; then
+    # like origin350-serial, but the commands are a batch file from the Run key (typed ones lost keys on a loaded host); the peer on
+    # port B (COM1) sends the pattern back when NT says it is reading.
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    DEVARC_SCRIPT=$("$here/serialtest" batchscript "$out" "$here/checks/$toml.toml"); export DEVARC_SCRIPT
+    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
+    keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+    rm -f "$out/b.sock" "$out/b.rx" "$out/trace.txt"
+    python3 "$here/serialtest" peer "$out" $((secs + 60)) &
+    peer=$!
+    QEMU_EXTRA="$qemu_extra -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt" DEVARC_SERIAL_B=chardev:sb \
+      DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+      sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+    kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob trace=$out/trace.txt"
   elif [ -n "$serial" ]; then
     # only the divisor and pre-divider writes of the IOC3's UARTs are traced: the data would run to megabytes
     QEMU_EXTRA="$qemu_extra -trace sgi_ioc3_serial_write,file=$out/trace.txt" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
@@ -1398,6 +1496,14 @@ if [ -n "$os_type_check" ]; then
   # the Timekeeper file the run kept, as a big-endian PROM would read it: the byte the tool set and the checksum the PROM checks
   "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix >"$out/nvram.txt" || failed="$failed --failed nvram"
   cat "$out/nvram.txt"
+fi
+if [ -n "$dualboot" ]; then
+  [ -z "$half_failed" ] || { echo "o2-prom-dualboot: a half failed: $half_failed"; failed="$failed --failed half"; }
+  {
+    echo "APPROXIMATION: the harness chose the CPU's byte order in every half (DEVARC_O2_BYTE_ORDER). A real module's mode PROM sets the byte order and firmware cannot (no write path), so the PROM only records os_type; no mode-PROM emulator exists yet."
+    echo "No IRIX kernel booted: no IRIX disk is on the bench, so the big-endian half was checked at its menu and command monitor. The switch from os_type and the reset it implies are not done."
+  } >"$out/notes.txt"
+  failed="$failed --note-file $out/notes.txt"
 fi
 # shellcheck disable=SC2086
 "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs $failed

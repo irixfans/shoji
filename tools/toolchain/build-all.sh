@@ -120,6 +120,7 @@ in_firmware() {
   sh $TC/build.sh post1 mips-r5000-none $o/post1
   python3 $P/tools/check_post1.py $o/post1/post1.elf $o/post1/post1.bin $P/post1/src $OBJDUMP $NM
   sh $TC/test.sh firmware
+  sh $TC/test.sh firmware --features os-type
   sh $TC/build.sh firmware mips-r5000-none $o/firmware
   python3 $P/tools/check_firmware.py $o/firmware/firmware.elf $o/firmware/firmware.bin $P/firmware/src $OBJDUMP $NM
   # the same sources, little-endian

@@ -1,0 +1,15 @@
+name = "o2-prom-dualboot-mismatch-autoload"
+about = """A half of o2-prom-dualboot with os_type=irix on a little-endian module and AutoLoad=Yes: the notice that the module must be set big-endian comes before the autoboot says it is starting the system. The harness stops the run at that line."""
+run = "tools/bootcheck/boot o2-prom-dualboot"   # run by boot itself
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'os_type is "irix" and this machine started in Windows NT mode\.'
+
+[[marker]]
+re = 'set the CPU module for IRIX \(big-endian\)'
+
+[[marker]]
+re = 'Starting up the system'

@@ -25,6 +25,9 @@ With DEVARC_STAGE_INPUT=1 that second line is a socket too, so a prelude step `s
 DEVARC_MACHINE names another IP35 machine (`fuel,topology=fuel,nodes=1`); DEVARC_NVRAM=DIR adds the nvram0 and nvram0-clock stores
 that `qemu-sgi-machine-init` made in DIR, which the IO9 machines need, and the flash is then bound as a block node.
 
+On the o2 board, DEVARC_O2_BYTE_ORDER=big starts the CPU big-endian instead (the module's mode PROM would; see o2_byte_order), and
+DEVARC_PRELUDE drives the PROM's menu as above.
+
 DEVARC_HMP runs monitor commands at the end; DEVARC_SHOTS="SECONDS:PPM,..." takes screendumps on the way and
 DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those times. A time may carry a gate,
 "SECONDS@X+Y+W+H+SHA256:...": the event waits until that crop of the screen hashes to SHA256 (the digest
@@ -47,6 +50,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -55,7 +59,7 @@ import tempfile
 import threading
 import time
 
-O2_MODULES = {"r5000": ("r5000-200mhz-1mb", "R5000,r5000-ec=3,r5000-ep=5,big-endian=off"),
+O2_MODULES = {"r5000": ("r5000-200mhz-1mb", "R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off"),
               "r10000": ("r10000-195mhz-1mb", "R10000,big-endian=off")}
 DISK_AT = {"o2": 0xdfc000, "ip27": 0x4000000}  # RAMDISK_PHYS in the board files
 # The Origin 300 machine takes a PROM image of exactly this size (QEMU prom-image.rst).
@@ -63,6 +67,19 @@ IP35_PROM_BYTES = 1476264
 
 
 PHASE = ["install"]  # "proof" once the proof stage's script runs
+
+
+def o2_byte_order(cpu):
+    """The module's CPU string with the byte order DEVARC_O2_BYTE_ORDER names (little by default).
+    APPROXIMATION: a real module's mode PROM sets the order, not firmware; the line goes to stderr and the verdict repeats it."""
+    order = os.environ.get("DEVARC_O2_BYTE_ORDER", "little")
+    if order not in ("big", "little"):
+        raise SystemExit("run-qemu: DEVARC_O2_BYTE_ORDER is big or little")
+    if "big-endian=" not in cpu:
+        raise SystemExit(f"run-qemu: the O2 CPU string {cpu!r} has no big-endian= setting to set")
+    if os.environ.get("DEVARC_O2_BYTE_ORDER"):
+        print(f"run-qemu: APPROXIMATION: the harness starts the O2 CPU {order}-endian; a real module's mode PROM does that", file=sys.stderr)
+    return re.sub(r"big-endian=(on|off)", "big-endian=" + ("on" if order == "big" else "off"), cpu)
 
 
 def monitor(path, cmd):
@@ -175,40 +192,13 @@ def switch_little(mon):
     monitor(mon, "cont")
 
 
-RESTART_LINE = b"windo2 HAL: cold reset"
-STAGE_LINES = (b"devarc: bring-up and diagnostics firmware", b"Running power-on diagnostics")  # the stage's start, or the rebuilt PROM's
-COLD_RESET_GRACE = 10  # wall seconds the model gets to restart the machine after the HAL's line
-LOG = None
-cold_deadline = None
-
-
-def o2_cold_reset(mon):
-    """STAND-IN FOR A MODEL GAP: QEMU's CRIME ignores the cold-reset bit (fix b86d773cbce on o2-crime-reset-20261126, QEMU #2416).
-    Resets the machine if the stage has not started again COLD_RESET_GRACE seconds after the HAL's line. Delete when #2416 lands."""
-    global cold_deadline
-    log = open(LOG, "rb").read()
-    asked = log.count(RESTART_LINE)
-    if asked == 0 or sum(log.count(l) for l in STAGE_LINES) > asked:  # no restart is outstanding: each request was followed by a stage start
-        cold_deadline = None
-    elif cold_deadline is None:
-        cold_deadline = time.time() + COLD_RESET_GRACE
-    elif time.time() > cold_deadline:
-        print("run-qemu: WORKAROUND for a QEMU model gap: CRIME's cold-reset bit was ignored, so the machine is reset from the bench",
-              file=sys.stderr)
-        cold_deadline = None
-        monitor(mon, "system_reset")
-        monitor(mon, "cont")
-
-
 def idle(mon, board, seconds):
     """Sleeps. On the Origin boards it also puts the processors back little-endian after a restart the guest asked for:
     a Hub port reset brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code.
-    On the O2 it covers for the model's missing CRIME cold reset (`o2_cold_reset`)."""
+    The O2 restarts itself: the HAL's CRIME cold-reset store resets the model."""
     end = time.time() + seconds
     while end > time.time():
         time.sleep(min(end - time.time(), 0.3))
-        if board == "o2" and LOG and os.path.exists(LOG):
-            o2_cold_reset(mon)
         if board in ("ip27", "ip35") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
             print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
             switch_little(mon)
@@ -252,9 +242,7 @@ def prelude(conn, log, steps, mon, stage_path=None):
 
 
 def main():
-    global LOG
     board, qemu, flash, disk, log = sys.argv[1:6]
-    LOG = log
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
     cpu = sys.argv[7] if len(sys.argv) > 7 else None
     # "-" for a stage that reads its disk from the SCSI bus and has no RAM disk
@@ -272,7 +260,7 @@ def main():
                    "rom-pad-byte=238,rom-at29c040a-protection=disabled,"
                    "rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,"
                    f"emu-id=42,processor={module[0]}",
-                   "-cpu", cpu or module[1], "-m", "1G",
+                   "-cpu", cpu or o2_byte_order(module[1]), "-m", "1G",
                    "-accel", "tcg,thread=single"]
         elif board == "ip30":
             # the Octane's flash holds the stage at its reset vector; its RAM answers at physical 0 only with
@@ -322,7 +310,7 @@ def main():
                 cmd += ["-chardev", f"socket,id=u,path={d}/ser2,server=on,wait=off,logfile={log},logappend=on"]
             else:
                 cmd += ["-chardev", f"file,id=u,path={log},append=on"]
-        elif send or board == "ip27prom":
+        elif send or board == "ip27prom" or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
             cmd += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
         else:
             cmd += ["-chardev", f"file,id=u,path={log}"]
@@ -338,7 +326,7 @@ def main():
         try:
             if board in ("ip27", "ip35", "ip30"):
                 switch_little(mon)
-            if board in ("ip27prom", "ip35prom"):
+            if board in ("ip27prom", "ip35prom") or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
                 import socket
                 for _ in range(100):
                     if os.path.exists(f"{d}/ser"):

@@ -11,6 +11,8 @@ usage:
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
   serialtest seq SCRIPT OUTDIR CHECK   prints SCRIPT as the DEVARC_SEQ text devarc/run-qemu.py runs (the O2 has no port B)
   serialtest script OUTDIR CHECK PROOFS  prints the DEVARC_SCRIPT text origin350-serial types into NT (gates from CHECK and PROOFS)
+  serialtest batch OUTDIR              writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys)
+  serialtest batchscript OUTDIR CHECK  prints the DEVARC_SCRIPT text origin2000-serial runs: wait for the desktop, then for the batch to end
   serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends
                                        PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb)
 
@@ -75,11 +77,7 @@ def parse(script: pathlib.Path):
     return sorted(events), sorted(sends), sorted(runs)
 
 
-def seq(script, out, check):
-    """The script's lines as run-qemu.py steps: each line's time is a delay after the previous step ended, with an
-    optional @SCREEN naming a gate in CHECK (begin-logon, or a screen) that holds the step until it shows; typed
-    text goes a key at a time, and `host-run NAME COMMAND` starts COMMAND on the host."""
-    out = pathlib.Path(out).resolve()
+def steps_of(script, out, check):
     steps = []
     for line in pathlib.Path(script).read_text().splitlines():
         if not line or line.startswith("#"):
@@ -94,6 +92,10 @@ def seq(script, out, check):
             steps += [(t if i == 0 else f"{KEY_GAP}", "sendkey " + keyname(c)) for i, c in enumerate(arg)]
         elif kind == "key":
             steps.append((t, "sendkey " + arg))
+        elif kind == "hmp":
+            steps.append((t, arg))
+        elif kind == "include":
+            steps += steps_of(pathlib.Path(script).parent / arg, out, check)
         elif kind == "shot":
             steps.append((t, f"screendump {out}/{arg}.ppm"))
         elif kind == "host-run":
@@ -101,7 +103,13 @@ def seq(script, out, check):
             steps.append((t, f"host {out}/{name} {cmd}"))
         else:
             raise SystemExit(f"serialtest: unknown line {line!r}")
-    return "|".join(f"{t}:{h}" for t, h in steps)
+    return steps
+
+
+def seq(script, out, check):
+    """The script's lines as run-qemu.py steps: a delay after the previous step, optionally held by @SCREEN (a gate in CHECK); typed text
+    goes a key at a time, `hmp COMMAND` is a monitor command, `include FILE` plays a script beside this one, `host-run NAME COMMAND` runs on the host."""
+    return "|".join(f"{t}:{h}" for t, h in steps_of(script, pathlib.Path(out).resolve(), check))
 
 
 def script(out, check, proofs):
@@ -134,6 +142,28 @@ def script(out, check, proofs):
     command(r"dir d:\rx*.bin>com1", 25)
     steps.append(f"shot {out}/done.ppm")
     return "|".join(steps)
+
+
+def batch() -> bytes:
+    """The commands `script` types, as a batch file the Run key starts (a loaded host drops typed keys). `ping -n N` is a delay in guest
+    seconds that drains the driver's padding."""
+    out = ["@echo off"]
+    for rate in (9600, 115200):
+        out += [f"mode com1:{rate},n,8,1", r"copy d:\pat.bin com1"]
+    for rate, mark in ((9600, "a"), (115200, "b")):
+        out += [f"mode com1:{rate},n,8,1", rf"echo rxready{mark}>com1&copy com1 d:\rx{rate}.bin", rf"copy d:\rx{rate}.bin com1", "ping -n 250 127.0.0.1>nul"]
+    out += [rf"fc /b d:\rx{rate}.bin d:\pat.bin>com1" for rate in (9600, 115200)]
+    out += [r"dir d:\rx*.bin>com1", "echo done"]
+    return ("\r\n".join(out) + "\r\n").encode()
+
+
+def batchscript(out, check, wait=1800):
+    """Steps for run_script: the desktop shows, a screen of the batch's window, then `wait` seconds (over a thousand are needed on a
+    loaded host) and the screen again."""
+    t = tomllib.loads(pathlib.Path(check).read_text())
+    g = next(g for g in t["screen"] if g["shot"] == "desktop")
+    gate = "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+    return "|".join([f"gate {gate} 900", "wait 120", f"shot {out}/cmd.ppm", f"wait {wait}", f"shot {out}/done.ppm"])
 
 
 def peer(out, secs, delay=6.0):
@@ -277,6 +307,14 @@ def main() -> int:
         return 0
     if len(a) == 4 and a[0] == "script":
         print(script(*a[1:]))
+        return 0
+    if len(a) == 2 and a[0] == "batch":
+        d = pathlib.Path(a[1])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SERIAL.BAT").write_bytes(batch())
+        return 0
+    if len(a) == 3 and a[0] == "batchscript":
+        print(batchscript(*a[1:]))
         return 0
     if len(a) == 3 and a[0] == "peer":
         peer(a[1], float(a[2]))

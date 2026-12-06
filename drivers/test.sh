@@ -1,0 +1,4 @@
+#!/bin/sh
+# usage: test.sh [cargo test args]   See tools/toolchain/test-host.sh. The drivers build only for the NT target, so
+# the host tests are named by package; a driver with none stays out.
+exec sh /src/tools/toolchain/test-host.sh drivers -p serialport "$@"
