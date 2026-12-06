@@ -347,7 +347,7 @@ Built for all three boards: the Octane's board 12, the MediaIO's board 7 and the
   with 128-byte units, written to the working registers and to descriptor RAM entry 1 (the tag is the link). The engine wraps by itself. A frame is two 32-bit words with a
   24-bit sample, so the driver widens 16-bit samples (software expectation: the IRIX drivers and the Linux patch). Volume is applied to the samples in software: the gain
   register's mapping is unknown.
-- No interrupt means a timer. The driver uses a 10 ms periodic timer and a 16 KiB ring (2048 frames, 46 ms at 44.1 kHz; IRIX's 4 KiB would be 11 ms), and takes the
+- No interrupt means a timer. The driver uses a 10 ms periodic timer and a 64 KiB ring (8192 frames, 186 ms at 44.1 kHz; IRIX's 4 KiB would be 11 ms), and takes the
   progress from the position counter at `0x2c` with the status ring never started (the chips answer: position advances without it). The ring holds silence when the queue is empty, so the loop never
   replays old samples; the output stops once everything queued has played. The 14-bit counter wraps every 16384 frames, so the timer must see it more often than 371 ms.
 - Rates: exact divisions of the 176.4 kHz or 192 kHz master, 8 to 48 kHz, through clock generator 1 (`clockgen_load`, the master select at `0xb0`). The mapper does the rest. Fractional rates are not tried. Board 13's AES3 output follows no generator in the QEMU model ([octane notebook](../notebooks/octane.md), 2026-11-30).

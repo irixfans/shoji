@@ -395,6 +395,8 @@ state), repeated up to six times if the microcode check fails. A serial console 
 IRIX never finishes a cut command. The board's reaction to a command stopped between two stores is **unknown** (odsy checked every shipped
 route); a pad would rest on that unknown. The takeback is therefore the same as the bring-up from power-on, with bounded waits.
 
+**Built so far (2026-12-05).** The HAL does the restart itself: `TextHead::driver_ran` resets the board and runs `odsy::startup` and `odsy::setup` again, with no microcode and no timing tables (the HAL holds neither), and the miniport sets no `HwResetHw`. `octane2-vpro-stop-cut` and `fuel-vpro-stop-cut` leave a command half-written first (`odsy-cut.dll`'s test escape) and pass on the model. The context save and the slot 127 deselect are not used: the save needs a record address the HAL lacks. On a real board this restart draws nothing until the array and the timing are loaded; that and the stall (a no-op in the HAL, so the reset's pause is not waited) remain.
+
 **`HwResetHw`** (the callback the HAL stores) runs the whole of it:
 
 1. No locks, no allocation, no pageable code, interrupts off, other processors stopped. The microcode array is in non-paged memory (section 4.2).

@@ -35,7 +35,7 @@ Ratings are those of [graphics section 2](graphics.md#2-rules-and-sources): **es
 | shoji | `shoji` `4b57abc2` | [graphics](graphics.md), [big-iron-graphics](big-iron-graphics.md), the five family designs, [nt-opengl-icd-era](../research/nt-opengl-icd-era.md), [hal-boot-display](hal-boot-display.md) section "What later heads need", D-0003, D-0013 and D-0033 to D-0037 with the amendment, the [graphics notebook](../notebooks/graphics.md); the crates and drivers of section 15 |
 | cobalt | `cobalt` `ee393a3` (contains `630b409`, `4981b41` and the fix `add9b42`) | `software/windows/nt-opengl-icd.md` (shape, registration, entry points, command DMA, what carries over), `software/windows/opengl-escapes.md` (all), `devices/cobalt-graphics/nt-software.md` (start-up, commands), `devices/cobalt-graphics/family-comparison.md` sections 5 and 6 |
 | kudzu | `kudzu` `e185912` | `software/video/video-format-files.md` (answer, per-board table, container, non-SDB files, run-time reading) |
-| families | gr2 `5ebbaa1`, gr4 `origami-re` `ba189b7`, odsy `cbc235a0`, kona `8dd126a2`, psitech `08a2a1e` | through the family designs only, which cite them; no RE page of those repositories was opened for this page |
+| families | gr2 `5ebbaa1`, gr4 `origami-re` `ba189b7`, odsy `cbc235a0`, kona `c52b63b0`, psitech `08a2a1e` | through the family designs only, which cite them; no RE page of those repositories was opened for this page |
 | ICD kit | Microsoft, *OpenGL Installable Client Driver Reference Guide* 1.101 | through [nt-opengl-icd-era](../research/nt-opengl-icd-era.md); no indexed copy in the Library, so the guide itself was not reopened |
 
 Not opened: IRIX source, the RE repositories' source and decompiler trees, any SGI binary, leaked Windows source, the WRK. Exposure: the family designs restate facts some RE pages took from IRIX source; this page repeats only the facts those designs give in their own words (register offsets, word values, sequence order) and adds none.
@@ -330,7 +330,7 @@ One crate per RE repository, made by `tools/defs-pin` from the repository's `gen
 | `gr2-defs` | `hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475` | pinned at gr2 `ee7fe13` | the FIFO slot table (GR2-10, G6); RE3 register names and reset values |
 | `mgras-defs` | `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk` | pinned at gr4 `077eb45` | `vc3`, `cmap`: generated upstream, not copied (G6) |
 | `odsy-defs` | the odsy `generated/rust` crate | pinned at odsy `ed2b34b` | none named |
-| `kona-defs` | `hip`, `fm`, `xmap`, `voc`, `dac`, `dacidx`, `dispreq`, `query`, `token`, `words` | pinned at kona `ce3ae21` | XG, DG and GE: generated upstream, not copied; a map from `token.rs` names to the header names (K14) |
+| `kona-defs` | `hip`, `fm`, `xmap`, `voc`, `dac`, `dacidx`, `dispreq`, `query`, `token`, `words` | pinned at kona `c52b63b0` | XG, DG and GE: generated upstream, not copied; the token-name map is kona's `formats/token/format.toml` (K14), not copied |
 | `rad4-defs` | `rad4` | pinned at psitech `08a2a1e` | none named |
 
 Token and slot catalogues (Express slots, InfiniteReality tokens and wire lengths, IMPACT headers) are wanted as generated data in the same crates, so the validators and length tables of section 7 are pinned facts rather than hand-copied tables. That extends G6; it adds no new request.

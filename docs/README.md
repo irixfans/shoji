@@ -40,6 +40,7 @@
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
   - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens; badge 7 is built into the O2 PROM behind `boot-art`
 - [research/](research/): specifications, feasibility studies, reviews and spike results behind the designs.
+- [studies/](studies/): desk studies of what a family assumes and what a hardware run would have to show, such as [the Origin family's path to hardware](studies/origin-real-hardware.md).
 - Engineering notebooks, in [notebooks/](notebooks/README.md):
   - [windo2.md](notebooks/windo2.md): O2 (IP32)
   - [windy.md](notebooks/windy.md): Indy and Indigo2 on iris

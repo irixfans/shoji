@@ -501,7 +501,7 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 | `origin2000-mp2-setup` | two-node Origin 2000, QEMU | exists, passed 3 of 3 on 2026-11-28 | the answer file's computer id ends in `_mp` so Setup installs the multiprocessor kernel |
 | `indy-setup` | Indy, iris `indy/nt` | exists; three runs passed on 2026-11-28 with the display driver as an OEM entry (earlier: two runs passed and one hung at the restart, not diagnosed) | more repeats; retire the Indy's Jazz-made disk; the Setup disk refresh is not on `main` |
 | `o2-setup` | O2, QEMU O2 branches | exists; passed 2026-11-29 (8 bits, R5000 module) | repeats; Setup at 16 and 32 bits |
-| `o2-prom-setup` | O2, QEMU O2 branches | not written | adds the rebuilt PROM's Start System to `o2-setup` |
+| `o2-prom-setup` | O2, QEMU O2 branches | written 2026-12-04, passes 2026-12-05 with the layer's CD fallback (evidence wave5-land-20261205; the first try broke `origin2000-setup` and is being redone), and as it stands text-mode Setup copies files, then the restart runs `setupldr` again | adds the rebuilt PROM's Start System to `o2-setup` |
 | `octane-setup` | Octane, QEMU | not written | emulator-only; low priority |
 | `origin300-setup` | Origin 300, QEMU | exists, no recorded run | its processor and identifier crops copy the Origin 2000's and are expected to fail until it is recorded |
 
