@@ -204,9 +204,9 @@ levels are the DDK's: `NTDDK.H` for MIPS defines `IPI_LEVEL` 7, `POWER_LEVEL` 7,
 | IP0, IP1 | software | APC, DPC (kernel) | 1, 2 | 1 |
 | IP2 | pending bank 0 (levels 0 to 63) under this CPU's `PI_INT_MASK0` | every device interrupt from the Bridge | 3 | 1 |
 | IP3 | pending bank 1 (levels 64 to 127) under `PI_INT_MASK1` | IPIs | 7 (`IPI_LEVEL`) | 3 |
-| IP4, IP5 | real-time, profiling comparators | fallback clock; profile unused (exports stub) | 7 | 1, later |
+| IP4, IP5 | real-time, profiling comparators | fallback clock, unused | 7 | 1, later |
 | IP6 | Hub errors | log and bug-check | 7 | 1 |
-| IP7 | CP0 Count/Compare | system clock | 7 (choice; windo2 uses 7, NEC keeps IP7 at 8) | 1 |
+| IP7 | CP0 Count/Compare | system clock; on IP27 also the profile interrupt (section 4.5) | 7 (choice; windo2 uses 7, NEC keeps IP7 at 8) | 1 |
 
 IRQL must not decrease with the line number (the kernel takes the highest pending line: **inferred**; the shipped HAL tables
 are monotone). By windo2's rule (a line is masked at and below its own IRQL) `IrqlTable`, the Status mask bits left enabled
@@ -252,9 +252,14 @@ Ethernet from status AND shadow. Whether keyboard and UART interrupts use the Et
   `StallScaleFactor` comes from the same calibration. `KeQueryPerformanceCounter` is `PI_RT_COUNT`, shared by the node's
   CPUs, so it needs no per-CPU accumulator.
 
-- **Fallback and profile:** the Hub RT comparator on IP4 (`PI_RT_COMPARE_A/B` at `0x108`, `0x110`, pending cleared by a zero
-  write to `0x120`, enable at `0x140`) if Count/Compare fails to reach IP7 in a model. Profile exports succeed and do
-  nothing.
+- **Fallback:** the Hub RT comparator on IP4 (`PI_RT_COMPARE_A/B` at `0x108`, `0x110`, pending cleared by a zero
+  write to `0x120`, enable at `0x140`) if Count/Compare fails to reach IP7 in a model. Not implemented.
+
+- **Profile (IP27, `ProfileTime` only):** it shares Count/Compare with the clock rather than using the Hub's profiling
+  comparator. Compare is set to whichever deadline comes first, and an IP7 interrupt serves the clock, the profile or both, so
+  the profile runs at IRQL 7 inside the clock handler, not at `PROFILE_LEVEL` 8. `HalSetProfileInterval` takes 100 ns units, floors
+  them at 100 us and applies them at the next start. The CPU event-counter sources are not driven, and a profile on a second
+  processor (its own Compare) is untested. `origin200-profile` passed 2026-12-10, one run, QEMU `cf00f64c5de`, uniprocessor: 1975 hits in two seconds, none after the stop.
 
 ### 4.6 R10000 caches
 

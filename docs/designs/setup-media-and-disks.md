@@ -1,6 +1,6 @@
 # Setup, install media and disks: installing NT on an SGI machine, and sharing the machine with IRIX
 
-Status: design of 2026-11-25, brought up to date on 2026-11-30 against shoji `main` `9299e33b`, the notebooks and the [machine status pages](../status/README.md). Unattended Setup is built and has run in emulation on the Origin 200, Origin 2000, Indy and O2 (sections 2.1 and 6.1). The O2's dual-order image boots both ways ([notebook](../notebooks/windo2.md)) and the Origin 300 returns to IRIX through `osmode` ([status](../status/ip35-origin-300.md)). Not built or not recorded: the interactive route, the NT window, the dual-boot checks, and Setup on the Octane, Indigo2, Origin 300/350, Fuel and Tezro. Not independently reviewed. Every "observed" is a result in a notebook, a run of an emulator check, or a reading of the shipped NT 4.0 Workstation CD (build 1381, an archive.org copy of the retail disc, sha256 `56023bbc186c52ae…`; `SETUPLDR` sha256 `2b0b64ea87d69090…`, the same loader the earlier notes hash). Emulator results are results of that model, not of hardware. Names (the OEM disk's label, tag files, `ComputerType` strings) are placeholders until the owner names them.
+Status: design of 2026-11-25, brought up to date on 2026-11-30 against shoji `main` `9299e33b`, the notebooks and the [machine status pages](../status/README.md). Unattended Setup is built and has run in emulation on the Origin 200, Origin 2000, Indy and O2 (sections 2.1 and 6.1). The O2's dual-order image boots both ways ([notebook](../notebooks/windo2.md)) and the Origin 300 returns to IRIX through `OSMODE`, the interim page variable that [D-0039](../decisions/D-0039-os-type.md) replaces with `os_type` ([status](../status/ip35-origin-300.md)). Not built or not recorded: the interactive route, the NT window, the dual-boot checks, and Setup on the Octane, Indigo2, Origin 300/350, Fuel and Tezro. Not independently reviewed. Every "observed" is a result in a notebook, a run of an emulator check, or a reading of the shipped NT 4.0 Workstation CD (build 1381, an archive.org copy of the retail disc, sha256 `56023bbc186c52ae…`; `SETUPLDR` sha256 `2b0b64ea87d69090…`, the same loader the earlier notes hash). Emulator results are results of that model, not of hardware. Names (the OEM disk's label, tag files, `ComputerType` strings) are placeholders until the OEM CD builder chooses them in step 2 of the [install rework](../plans/program.md#the-install-rework); they are not waiting on the owner.
 
 Owner decisions in force ([D-0022](../decisions/D-0022-os-choice-is-the-latch.md), [D-0023](../decisions/D-0023-two-disks-baseline.md), [D-0024](../decisions/D-0024-sdz-mods-leveraged.md)): two disks are the baseline every machine supports; an NT disk inside the SGI volume header is the stretch goal (section 4.5), as a RAW partition now and a volume-directory file explored (4.5.10); the OS choice is sticky, set through the PROM's own `setenv`, and a live view of the byte-order latch, not a stored copy (section 5.1); on the O2, `setenv` starts the switch through an extended sdz-mods emulator ([authentic-firmware, section 11.8](authentic-firmware.md#118-o2-choosing-the-byte-order-from-the-running-machine)); the O2 and Indy PROM parts may be replaced. On the reflashable Origin and Onyx machines the user's control is a `boot ... nt` switch and a Return to IRIX menu item instead ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)), and the variable is named `osmode` ([D-0001](../decisions/D-0001-shoji-repository-and-port-names.md)).
 
@@ -123,6 +123,8 @@ One OEM tree per machine family, keyed to the ARC identifier (replan, kept). It 
 | `oemsetup.inf` and files | GUI mode "Have Disk" items: network adapters (`ioc3net`, `macenet`, `seeqhpc3`). A display is a `txtsetup.oem` entry instead (above); the GUI-mode display INF route installs nothing unattended | none written |
 | the tag file named by `[Disks]` | what Setup looks for when it asks for the disk | `\origint.tag`; whether it is checked in the preinstall path was never varied (unknown) |
 
+Superseded by [oem-driver-install, section 3.3](oem-driver-install.md#33-the-oem-setup-cd): the OEM Setup CD removes the stand-in `I8042PRT.SYS`, so the overwrite below is not the design.
+
 Two limits of today's set. The keyboard driver the loader needs is replaced on the CD copy (`I8042PRT.SYS` is overwritten) because the loader loads that file by
 name whatever the machine has; no OEM entry for it was tried (unknown). That is the one place the overlay changes a Microsoft file. The probe could also not tell
 whether `[Keyboard]` and `[Mouse]` entries are honoured from `$OEM$\TEXTMODE` (`[Display]` is not usable there, see section 1); only the HAL and the mass-storage driver were varied.
@@ -151,12 +153,16 @@ made from the user's disc stay private (screenshots and transcripts may be publi
 | D. Files carried in the PROM or stage image | nothing extra | either | rejected: flash is spent (IP27 has 8,752 free bytes; the O2's dual layout leaves about 156 KB) |
 | E. `WINNT32.EXE /b` staging from a running NT | a prior install | upgrades and reinstalls | the authentic upgrade route; useless on a blank disk |
 
+Form C is superseded by [oem-driver-install, section 3.3](oem-driver-install.md#33-the-oem-setup-cd): the stand-in files and the ARC layer's overlay of an OEM-only image are removed, and form B, with `TXTSETUP.SIF` extended, is the product's CD.
+
 The local source (`$WIN_NT$.~LS`, about 75 MB from the CD plus the OEM set) is the other half of the unattended route. Today a host tool writes it into the disk image.
 A user with a real disk needs the same image written to it. Staging it from the stage itself would mean a FAT write path and a format in `ntarc`, which has FAT readers only
 (`fat.rs` reads; the NVRAM and flash writers are separate): not designed here. Whether `SETUPLDR` started from the disk (a `$WIN_NT$.~BT` directory, as `winnt32 /b`
 arranges) would find `winnt.sif` and `$OEM$` without any CD overlay is the probe's own open question (unknown).
 
 ### 3.3 The authentic interactive route and what it would take
+
+Superseded by [oem-driver-install, section 3.3](oem-driver-install.md#33-the-oem-setup-cd): the OEM Setup CD removes the stand-in display and keyboard files and the virtual floppy, "neither is needed"; what follows is the earlier analysis.
 
 The shipped route needs a diskette twice, so it needs two things on an SGI machine:
 
@@ -459,6 +465,8 @@ do (README). So a lost NT set costs only non-default choices (multiple entries, 
 
 ### 5.1 The OS choice: one variable, sticky, set with `setenv`
 
+Superseded by [D-0039](../decisions/D-0039-os-type.md): the variable is `os_type`, a stored one-byte row that both halves check early, not a live view of the latch with a `setenv` hook. The passages below that say `osmode` are history; [os-type](os-type.md) is the design.
+
 Owner decision, 2026-11-26 ([authentic-firmware, section 11.6](authentic-firmware.md#116-decisions), item 5): the OS choice is sticky, is set through the PROM's regular commands as an environment variable, and the variable is a live view of the byte-order latch, not a stored copy. A one-shot choice would also break Setup, which restarts the machine after text mode and again after GUI mode and must come back the same way each time. A stored variable read at start-up by a small big-endian module was rejected: a stored copy can disagree with the latch after a lost write or a reflash, the Indy's NVRAM has no field for a new name (8 free bytes at offset 242, and whether IRIX keeps them is unknown), and the module would add code to the boot path. The variable is `osmode` with the values `irix` and `nt` ([D-0001](../decisions/D-0001-shoji-repository-and-port-names.md)).
 
 - **A view of the latch, not a stored copy.** Reading `osmode` returns what the platform's latch holds for the next cold reset; writing it calls the platform's latch writer and resets. There is no second
@@ -513,11 +521,11 @@ Only the O2 has a PROM that can host one: its dual-order image boots both ways (
 duplicate, and the NT disk that `o2-prom-setup` made, and optionally the CD):
 
 1. Cold start with the module big-endian: the PROM menu, Start System, IRIX reaches its login banner on the serial console.
-2. Switch to NT. On the Indy and the Origins the check types `setenv osmode nt` at the command monitor; it resets, and `printenv osmode` must read `nt`. On the O2 in phase 1 the PROM records the
+2. Switch to NT. On the Indy and the Origins the check types `setenv os_type nt` at the command monitor and resets; the early check in the PROM flips the byte order and restarts once, and `printenv os_type` must read `nt` ([D-0039](../decisions/D-0039-os-type.md), [os-type](os-type.md)). On the O2 in phase 1 the PROM records the
    request and prints the instruction without resetting (the check asserts both), so the harness sets the module's mode property and cold-resets, which is an approximation and is logged as one.
    In phase 2 the harness attaches the test double on serial port 2 and the same `setenv` does the select and the reset.
 3. The little-endian menu, Start System: NT's banner marker, then the desktop crop and the System Properties proof.
-4. In the little-endian build's monitor `setenv osmode irix` (the menu's "Start IRIX" does the same), then reset: the machine comes back to the big-endian build and IRIX reaches the login banner
+4. In the little-endian build's monitor `setenv os_type irix` (the menu's "Start IRIX" does the same), then reset: the machine comes back to the big-endian build and IRIX reaches the login banner
    again. A further cold start with no change must land in IRIX again: the choice is sticky.
 5. Assertions across the whole run: sector 0 of each disk is byte-identical at the start and end (the label disk after the NT session, the MBR disk after the IRIX session);
    SGI's `env` segment is equal before and after the NT session (the regression for NT overwriting IRIX's `OSLoader`); the NT set after step 3 is the one Setup left.

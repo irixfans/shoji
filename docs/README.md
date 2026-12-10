@@ -38,6 +38,7 @@
   - [graphics-shared.md](designs/graphics-shared.md): what every SGI head shares and what stays per head: `gdi-core`, the `gl-core` front end and back ends, the command layer, the ICD kernel half, firmware and format files, the STOP contract, tests, and the order for building all families at once
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware
+  - [baseio-prom-pipeline.md](designs/baseio-prom-pipeline.md): the base I/O PROM's monitor from the banner to the System Maintenance Menu: the image, the capture and the scoping decisions of 2026-11-24
   - [prom-boot-art.md](designs/prom-boot-art.md): options for an accent on the rebuilt PROMs' boot screens; badge 7 is built into the O2 PROM behind `boot-art`
 - [research/](research/): specifications, feasibility studies, reviews and spike results behind the designs.
 - [studies/](studies/): desk studies of what a family assumes and what a hardware run would have to show, such as [the Origin family's path to hardware](studies/origin-real-hardware.md).

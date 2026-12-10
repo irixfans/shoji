@@ -27,7 +27,8 @@ The audio design uses these names. Each machine with audio gets a working-audio 
 ## Links
 
 - [audio design](../designs/audio.md)
-- [program plan, W12](../plans/program.md#2-workstreams)
+- [program plan, shared work](../plans/program.md#2-shared-work) (the RAD1 audio row; the other chips' sound items are in each family's table)
+- [program plan, qualification](../plans/program.md#4-qualification) (the sound cells and checks)
 - [D-0028](D-0028-port-and-driver-names.md)
 
 ## Amendment 2026-11-28: one user-mode DLL per chip

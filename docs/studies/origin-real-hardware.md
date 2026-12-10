@@ -2,7 +2,7 @@
 
 Status: desk study, 2026-12-04. It covers the Origin 200 and Origin 2000 (IP27) and the Origin 300 and Origin 350 (IP35). Nothing here has run on a real machine, and nothing here runs one. It is the hardware half of the family's done line under [program plan section 1, item 8](../plans/program.md#1-when-a-machine-is-done): what the emulator assumed, what a hardware run would have to show, and the evidence for each assumption.
 
-Every test in this page is a proposal. The program requires the owner's agreement before any run on a physical machine. Each proposal names the unknown, the evidence tried, the smallest test and its precautions. Reads are read-only, skip read-to-clear, FIFO and index-write registers, and are saved verbatim before anything cites them. Proof files go in the evidence store ([program plan section 2.10](../plans/program.md#210-evidence)).
+Every test in this page is a proposal. The program requires the owner's agreement before any run on a physical machine. Each proposal names the unknown, the evidence tried, the smallest test and its precautions. Reads are read-only, skip read-to-clear, FIFO and index-write registers, and are saved verbatim before anything cites them. Proof files go in the evidence store ([program plan, lanes and landing](../plans/program.md#lanes-and-landing)).
 
 Ratings are copied from the designs that record each fact: established, observed, software expectation, inferred, approximation, unknown. "Observed" means seen on a QEMU model, and the designs say a model run shows what the model did, not the hardware. Where a design gives no rating, this page says so.
 
@@ -126,7 +126,7 @@ The IP35 family shares the Timekeeper ([os-type section 4](../designs/os-type.md
 
 - **Relied on by:** the same switch as F1. On the IP35 the word lives in the configuration record at flash `0x60`, with the word at `0x64` ([ip35-nt-platform section 2.1](../designs/ip35-nt-platform.md)).
 - **Rating:** the PROM loads the word from `0x64` and compares it, **established** within the PROM's addresses ([feasibility note section 1.2](../research/ip35-feasibility.md)). The home of the word and the only writers are **established** (PROM 6.210 and 6.211 read in full). That the Bedrock replays the word at a cold reset is **inferred**. No source held excludes a board strap ([ip35-nt-platform section 9, risk 1](../designs/ip35-nt-platform.md)). The IP35 part, two 8 MB parts by the patent and 16-bit, is **inferred**. The model's 128 sectors of 64 KiB per position are the model's layout, not a rating of the part ([chain-load section 3.3](../designs/chain-load.md)).
-- **Model-only fact.** QEMU overwrites flash bytes `0x60` to `0xaf` of the IP35 image with its own configuration record, so a little-endian IP35 PROM stops with `0xb4` at the mode-word check ([plan section 2.2, outside dependencies](../plans/program.md)). This is a model limit, not a hardware fact, and it is why the IP35 waits on a QEMU change.
+- **Model-only fact.** QEMU overwrites flash bytes `0x60` to `0xaf` of the IP35 image with its own configuration record at every start, except from a bound store on an Origin 350, Onyx 350 or Tezro profile (its manual page, `sgi-origami` `8d5905327e1`), so a little-endian IP35 PROM stops with `0xb4` at the mode-word check ([program plan section 3.3, outside blockers](../plans/program.md#33-ip35-origin-300-origin-350-fuel-tezro-onyx-350)). This is a model limit, not a hardware fact, and it is why the IP35 waits on a QEMU change.
 - **If the bits are strapped,** the stock PROM reports `0xb4` and disables the processor. A little-endian start is then impossible without a little-endian PROM of our own ([ip35-nt-platform section 2.1](../designs/ip35-nt-platform.md)).
 - **Test (proposal, H0 then H2).** The same as F1. The IP35 keeps a stock sector copy in its flash tail and on disk. A restore from either copy follows a finished switch. Neither recovers an interrupted erase ([chain-load rule 7](../designs/chain-load.md)), so an external programmer must be in hand.
 
@@ -158,20 +158,20 @@ The IP35 family shares the Timekeeper ([os-type section 4](../designs/os-type.md
 
 ### P6. Memory on the IP35 machines
 
-- **Relied on by:** the Origin 350 and Tezro memory rows ([plan section 2.6, package 9](../plans/program.md)). The banner shows one 256 MB bank where the model's configuration has more memory.
+- **Relied on by:** the Origin 350 and Tezro memory rows ([program plan, item E1](../plans/program.md#33-ip35-origin-300-origin-350-fuel-tezro-onyx-350)). The banner shows one 256 MB bank where the model's configuration has more memory.
 - **Rating:** the model's bank configuration is **observed**. The real DIMM layout and the Bedrock's bank reads are **unknown** in the designs.
 - **Test (proposal, H0, read-only).** The memory configuration read from the Bedrock's window, with the banner's count compared with what the board holds. Read only.
 
 ### P7. Headless operation and the serial console
 
-- **Relied on by:** the Origin 300 and Origin 350 have no display head in the product, and VGA is a test fixture only ([plan section 1, the machine table](../plans/program.md)).
+- **Relied on by:** the Origin 300 and Origin 350 have no display head in the product, and VGA is a test fixture only ([program plan section 1, what each machine must show](../plans/program.md#what-each-machine-must-show)).
 - **What a real machine may do differently:** nothing is shown on a monitor, so every check reads its result from the serial line. The serial path is the one F8 tests.
 - **Test (proposal, H3).** The serial transfer of F8 on the IP35 machine's serial port, with the same comparison.
 
 ### P8. Four processors
 
-- **Relied on by:** the Tezro and Onyx 350 four-processor rows ([plan section 2.8, package 2](../plans/program.md)), and the Origin 350's multiprocessor cell, which rests on the IP35 design's SMP stage ([ip35-nt-platform section 4.8](../designs/ip35-nt-platform.md)).
-- **Rating:** what the stock PROM leaves in the restart blocks on the PIC machines is **unknown** ([plan section 5, unknowns](../plans/program.md)). The Origin 350's cell takes its rating from the IP35 design's section.
+- **Relied on by:** the Tezro and Onyx 350 four-processor rows ([program plan, item E8](../plans/program.md#33-ip35-origin-300-origin-350-fuel-tezro-onyx-350)), and the Origin 350's multiprocessor cell, which rests on the IP35 design's SMP stage ([ip35-nt-platform section 4.8](../designs/ip35-nt-platform.md)).
+- **Rating:** what the stock PROM leaves in the restart blocks on the PIC machines is **unknown** ([program plan, unknowns](../plans/program.md#unknowns-that-are-not-the-owners)). The Origin 350's cell takes its rating from the IP35 design's section.
 - **Test (proposal, H5).** The F12 capture on the IP35's restart blocks, then the four-processor desktop check with the STOP count.
 
 ### P9. The ISP12160 on the Origin 350's IO9
@@ -198,7 +198,7 @@ The IP35 family shares the Timekeeper ([os-type section 4](../designs/os-type.md
 ## 4. Route per family
 
 - **Origin 200 (IP27, one node, up to two processors).** H0 on F1, F2, F4, F5, F6 and F7's config read. Then H1 to the menu, then H2 with an external programmer in hand, since a one-node erase has no software recovery. Then H3 with the RAD4 (F10), the ISP1040 (F9), IOC3 (F8), and H5 for two processors (F12).
-- **Origin 2000 (IP27, one to two nodes, up to two processors each).** The two-node machine is the natural first flash write, because node 1 can be reflashed from node 0 (F1). The head the program requires for this machine is the IMPACT SI, which the designs cover in [graphics-mgras](../designs/graphics-mgras.md) and which is outside this page, except that its assumptions wait on requests I1, I2, I6 and I7 (program section 2.4). The RAD4-KM and the carrier are F10. The carrier's add-in IOC3 and its STOP `0x2E` are unresolved on the model.
+- **Origin 2000 (IP27, one to two nodes, up to two processors each).** The two-node machine is the natural first flash write, because node 1 can be reflashed from node 0 (F1). The head the program requires for this machine is the IMPACT SI, which the designs cover in [graphics-mgras](../designs/graphics-mgras.md) and which is outside this page, except that its assumptions wait on requests I1, I2, I6 and I7 ([program plan, graphics heads](../plans/program.md#graphics-heads)). The RAD4-KM and the carrier are F10. The carrier's add-in IOC3 and its STOP `0x2E` are unresolved on the model.
 - **Origin 300 (IP35, two to four processors, headless).** H0 on the Timekeeper and the record (P1, F4, F5). H2 with both stock copies saved and an external programmer in hand, since the copies do not recover an interrupted erase. Then H3 on the PIC devices (P2, P4, P5), serial (P7), and H5 (P8).
 - **Origin 350 (IP35, four processors, headless).** The same as the Origin 300, plus the BCM5701 (P4) and the memory read (P6). The IP35 design says the owner's Origin 350 is out of reach until its section 2.1, the mode-word question, is settled ([ip35-nt-platform section 2.3](../designs/ip35-nt-platform.md)).
 
@@ -244,7 +244,7 @@ Notebooks: [origint](../notebooks/origint.md), 2026-12-04 entries for the os_typ
 
 Status: [features by machine](../status/features.md), its Origin rows.
 
-Plan: [program](../plans/program.md), sections 1, 2 and 5.
+Plan: [program](../plans/program.md), [section 1](../plans/program.md#1-when-a-machine-is-done), [section 3](../plans/program.md#3-families), [graphics heads](../plans/program.md#graphics-heads) and the [unknowns](../plans/program.md#unknowns-that-are-not-the-owners).
 
 Research: [halr98b reading](../research/halr98b-reading.md) (section 3.1), [provenance](../provenance.md).
 
