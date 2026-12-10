@@ -5,6 +5,7 @@
 # Environment (absolute paths):
 #   NT_CD  the NT 4.0 Workstation MIPS CD image
 #   SETUP  the directory with winnt.sif, txtsetup.oem and manifest.toml (default ip27/setup); tools/ntsetup/mkoem assembles the tree it lists
+#   BENCH  non-empty: a bench tree (mkoem build --bench), whose INF sets the Run value for D:\BENCH.BAT; the checks put their program and batch file on D: afterwards
 #   BUILD  the directory stage-build fills: each build:NAME in the manifest is the file NAME in BUILD/drivers, hals or tests
 # Kept for machines whose manifests still stand in for Microsoft's drivers (tools/bootcheck/boot passes them) and named by role, not by file:
 #   HAL    the machine's HAL (build:hal)
@@ -28,6 +29,7 @@ mkdir -p "$out/cd" "$out/lsw"
 # the OEM tree: text mode reads TEXTMODE from the CD (setupldr) and from the local source on D: (setupdd), the rest of $OEM$ from the local source only
 builds=()
 [ -z "${BUILD:-}" ] || builds+=(--build-dir "$BUILD")
+[ -z "${BENCH:-}" ] || builds+=(--bench)
 [ -z "${HAL:-}" ] || builds+=(--build "hal=$HAL")
 [ -z "${KBD:-}" ] || builds+=(--build "kbd=$KBD")
 [ -z "${DISPLAY_SYS:-}" ] || builds+=(--build "display=$DISPLAY_SYS")

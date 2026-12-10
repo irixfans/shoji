@@ -11,13 +11,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-loader = importlib.machinery.SourceFileLoader("refresh", str(HERE / "refresh"))
-refresh = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
-loader.exec_module(refresh)
+loader = importlib.machinery.SourceFileLoader("devrefresh", str(HERE / "devrefresh"))
+devrefresh = importlib.util.module_from_spec(importlib.util.spec_from_loader("devrefresh", loader))
+loader.exec_module(devrefresh)
 ENV = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}
 
 
@@ -116,12 +117,12 @@ class RefreshTest(unittest.TestCase):
 
     def run_refresh(self, *args):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, *args]), contextlib.redirect_stdout(out):
-            refresh.main()
+        with mock.patch.object(sys, "argv", ["devrefresh", self.disk, *args]), contextlib.redirect_stdout(out):
+            devrefresh.main()
         return out.getvalue()
 
     def test_partitions_come_from_the_tables(self):
-        self.assertEqual(refresh.partitions(self.disk), (32 * 512, 4128 * 512))
+        self.assertEqual(devrefresh.partitions(self.disk), (32 * 512, 4128 * 512))
 
     def test_hal_and_named_files_are_replaced_and_read_back(self):
         scsi = self.write("wd33c93.sys", b"new scsi")
@@ -132,8 +133,8 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(get(self.d, "WINNT/system32/newport.dll"), b"new dll")
         self.assertEqual(get(self.d, "WINNT/system32/drivers/other.sys"), b"untouched")
         self.assertIn(f"D:WINNT/system32/drivers/wd33c93.sys {sha(b'new scsi')[:16]}", out)
-        self.assertEqual(out.count("refresh:"), 3)
-        self.assertIsNone(refresh.attrs(self.d, "WINNT/system32/hal.dll"))
+        self.assertEqual(out.count("devrefresh:"), 3)
+        self.assertIsNone(devrefresh.attrs(self.d, "WINNT/system32/hal.dll"))
 
     def test_an_o2_shaped_list_replaces_the_keyboard_driver_under_its_installed_name(self):
         put(self.d, "WINNT/system32/drivers/crime.sys", b"old crime.sys")
@@ -145,20 +146,20 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(get(self.d, "WINNT/system32/drivers/crime.sys"), b"new crime.sys")
         self.assertEqual(get(self.d, "WINNT/system32/drivers/i8042prt.sys"), b"new kbd")
         self.assertEqual(get(self.d, "WINNT/system32/crime.dll"), b"new crime.dll")
-        self.assertEqual(out.count("refresh:"), 4)
+        self.assertEqual(out.count("devrefresh:"), 4)
         with self.assertRaisesRegex(SystemExit, "macekbd.sys is not installed"):
             self.run_refresh("--hal", self.hal, "--file", f"macekbd.sys={self.write('macekbd.sys', b'x')}")
 
     def test_a_hidden_system_read_only_hal_keeps_its_attributes(self):
         self.run_refresh("--hal", self.hal)
-        self.assertEqual(refresh.attrs(self.p1, "os/winnt40/hal.dll") & {"S", "H", "R"}, {"S", "H", "R"})
-        self.assertEqual(refresh.attrs(self.d, "WINNT/system32/newport.dll") & {"S", "H", "R"}, set())
+        self.assertEqual(devrefresh.attrs(self.p1, "os/winnt40/hal.dll") & {"S", "H", "R"}, {"S", "H", "R"})
+        self.assertEqual(devrefresh.attrs(self.d, "WINNT/system32/newport.dll") & {"S", "H", "R"}, set())
 
     def test_a_hal_on_d_is_replaced_too(self):
         put(self.d, "WINNT/system32/hal.dll", b"old hal d")
         out = self.run_refresh("--hal", self.hal)
         self.assertEqual(get(self.d, "WINNT/system32/hal.dll"), b"new hal " * 400)
-        self.assertEqual(out.count("refresh:"), 2)
+        self.assertEqual(out.count("devrefresh:"), 2)
 
     def test_a_file_setup_did_not_install_is_an_error(self):
         sys_file = self.write("missing.sys", b"x")
@@ -174,20 +175,95 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(get(self.d, "WINNT/system32/hal.dll"), b"old hal d")
 
     def test_attributes_that_cannot_be_restored_are_an_error(self):
-        real = refresh.mtool
+        real = devrefresh.mtool
 
         def fake(cmd, vol, *args, **kw):
             if cmd == "mattrib" and args[0].startswith("+"):
                 return mock.Mock(returncode=1, stderr=b"no")
             return real(cmd, vol, *args, **kw)
-        with mock.patch.object(refresh, "mtool", fake):
+        with mock.patch.object(devrefresh, "mtool", fake):
             with self.assertRaisesRegex(SystemExit, "cannot set attributes"):
                 self.run_refresh("--hal", self.hal)
 
     def test_a_write_that_reads_back_differently_is_an_error(self):
-        with mock.patch.object(refresh, "read", return_value=b"torn"):
+        with mock.patch.object(devrefresh, "read", return_value=b"torn"):
             with self.assertRaisesRegex(SystemExit, "reads back as"):
-                refresh.replace(self.d, "D", "WINNT/system32/newport.dll", self.hal)
+                devrefresh.replace(self.d, "D", "WINNT/system32/newport.dll", self.hal)
+
+
+class MarkingTest(unittest.TestCase):
+    """devrefresh leaves a disk that no check can pass as a recorded result."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = pathlib.Path(self.tmp.name)
+        self.disk = self.dir / "disk.raw"
+        self.p1, self.d = make_disk(str(self.disk))
+        for vol, dirs in ((self.p1, ("os", "os/winnt40")), (self.d, ("WINNT", "WINNT/system32", "WINNT/system32/drivers"))):
+            for name in dirs:
+                mt("mmd", vol, "::/" + name)
+        put(self.p1, "os/winnt40/hal.dll", b"old hal")
+        self.hal = self.dir / "hal.dll"
+        self.hal.write_bytes(b"new hal")
+
+    def run_dev(self, *args):
+        with mock.patch.object(sys, "argv", ["devrefresh", str(self.disk), *args]), contextlib.redirect_stdout(io.StringIO()):
+            devrefresh.main()
+
+    def prov(self):
+        return tomllib.loads((self.dir / "provenance.toml").read_text())
+
+    def test_the_disk_is_renamed_unrecorded_and_the_old_name_leads_to_it(self):
+        self.run_dev("--hal", str(self.hal))
+        self.assertTrue((self.dir / "disk.UNRECORDED.raw").is_file())
+        self.assertTrue(self.disk.is_symlink())
+        self.assertEqual(get(self.p1, "os/winnt40/hal.dll"), b"new hal")
+        self.assertEqual(self.disk.resolve(), (self.dir / "disk.UNRECORDED.raw").resolve())
+
+    def test_a_disk_with_no_provenance_gets_an_unrecorded_one_that_names_the_edit(self):
+        self.run_dev("--hal", str(self.hal))
+        prov = self.prov()
+        self.assertIs(prov["recorded"], False)
+        self.assertEqual(prov["unrecorded_reason"], "devrefresh: hal")
+        self.assertEqual([step["edit"] for step in prov["devrefresh"]], ["hal"])
+
+    def test_a_recorded_disks_provenance_keeps_its_key_and_inputs_and_stops_being_recorded(self):
+        (self.dir / "provenance.toml").write_text("# cache\nrecorded = true\nkey = \"abc\"\ncheckinstall = \"passed\"\ninputs = '''\nrecorded = x\nrecipe 1\n'''\n")
+        self.run_dev("--hal", str(self.hal))
+        prov = self.prov()
+        self.assertEqual((prov["recorded"], prov["key"], prov["checkinstall"], prov["inputs"]), (False, "abc", "passed", "recorded = x\nrecipe 1\n"))
+        self.assertTrue((self.dir / "provenance.toml").read_text().startswith("# cache\n"))
+
+    def test_a_second_run_keeps_the_name_and_adds_a_step(self):
+        self.run_dev("--hal", str(self.hal))
+        self.run_dev("--hal", str(self.hal))
+        self.assertEqual(sorted(p.name for p in self.dir.glob("disk*")), ["disk.UNRECORDED.raw", "disk.raw"])
+        self.assertEqual(len(self.prov()["devrefresh"]), 2)
+
+    def test_a_run_that_fails_midway_still_leaves_the_disk_unrecorded(self):
+        with self.assertRaisesRegex(SystemExit, "nothere.sys is not installed"):
+            self.run_dev("--file", f"nothere.sys={self.hal}")
+        self.assertIs(self.prov()["recorded"], False)
+        self.assertTrue((self.dir / "disk.UNRECORDED.raw").is_file())
+
+    def test_a_provenance_that_does_not_parse_stops_the_run_before_the_disk_changes(self):
+        (self.dir / "provenance.toml").write_text("recorded = [\n")
+        with self.assertRaisesRegex(SystemExit, "does not parse"):
+            self.run_dev("--hal", str(self.hal))
+        self.assertFalse(self.disk.is_symlink())
+        self.assertEqual(get(self.p1, "os/winnt40/hal.dll"), b"old hal")
+
+    def test_a_disk_reached_through_a_link_is_marked_where_it_really_is(self):
+        real = self.dir / "real"
+        real.mkdir()
+        (real / "disk.raw").write_bytes(self.disk.read_bytes())
+        link = self.dir / "link.img"
+        link.symlink_to("real/disk.raw")
+        self.disk = link
+        self.run_dev("--hal", str(self.hal))
+        self.assertTrue((real / "disk.UNRECORDED.raw").is_file())
+        self.assertEqual(link.resolve(), (real / "disk.UNRECORDED.raw").resolve())
+        self.assertIs(tomllib.loads((real / "provenance.toml").read_text())["recorded"], False)
 
 
 try:
@@ -220,8 +296,8 @@ class DisplayTest(unittest.TestCase):
 
     def run_refresh(self, *extra):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys},{self.dll}", *extra]), contextlib.redirect_stdout(out):
-            refresh.main()
+        with mock.patch.object(sys, "argv", ["devrefresh", self.disk, "--display", f"rad4={self.sys},{self.dll}", *extra]), contextlib.redirect_stdout(out):
+            devrefresh.main()
         return out.getvalue()
 
     def hive(self):
@@ -237,7 +313,7 @@ class DisplayTest(unittest.TestCase):
         out = self.run_refresh()
         self.assertEqual(get(self.d, "WINNT/system32/drivers/rad4.sys"), b"rad4 sys " * 50)
         self.assertEqual(get(self.d, "WINNT/system32/rad4.dll"), b"rad4 dll " * 50)
-        self.assertEqual(out.count("refresh:"), 3)
+        self.assertEqual(out.count("devrefresh:"), 3)
         r = self.checkdisplay()
         self.assertEqual((r.returncode, r.stdout), (0, "checkdisplay: rad4.sys and rad4.dll installed and in use\n"), r.stderr)
 
@@ -296,7 +372,7 @@ class DisplayTest(unittest.TestCase):
 
     def test_a_hive_attribute_set_survives(self):
         self.run_refresh()
-        self.assertEqual(refresh.attrs(self.d, "WINNT/system32/config/system") & {"R"}, {"R"})
+        self.assertEqual(devrefresh.attrs(self.d, "WINNT/system32/config/system") & {"R"}, {"R"})
 
     def test_a_disk_with_no_hive_is_an_error(self):
         mt("mattrib", self.d, "-r", "::/WINNT/system32/config/system")
@@ -305,21 +381,21 @@ class DisplayTest(unittest.TestCase):
             self.run_refresh()
 
     def test_a_display_with_a_comma_and_no_dll_is_an_error(self):
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys},"]):
+        with mock.patch.object(sys, "argv", ["devrefresh", self.disk, "--display", f"rad4={self.sys},"]):
             with self.assertRaisesRegex(SystemExit, "NAME=SYS"):
-                refresh.main()
+                devrefresh.main()
 
     def run_stock(self, *extra):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys}", *extra]), contextlib.redirect_stdout(out):
-            refresh.main()
+        with mock.patch.object(sys, "argv", ["devrefresh", self.disk, "--display", f"rad4={self.sys}", *extra]), contextlib.redirect_stdout(out):
+            devrefresh.main()
         return out.getvalue()
 
     def test_a_display_with_no_dll_runs_under_the_cds_framebuf_dll(self):
         put(self.d, "WINNT/system32/framebuf.dll", b"microsoft")
         out = self.run_stock()
         self.assertEqual(get(self.d, "WINNT/system32/drivers/rad4.sys"), b"rad4 sys " * 50)
-        self.assertEqual(out.count("refresh:"), 2)
+        self.assertEqual(out.count("devrefresh:"), 2)
         self.assertEqual(get(self.d, "WINNT/system32/framebuf.dll"), b"microsoft")
         with self.assertRaises(subprocess.CalledProcessError):
             mt("mdir", self.d, "-b", "::/WINNT/system32/rad4.dll")
@@ -349,7 +425,7 @@ def cells(data, sig):
 def dump(path, svc):
     """The values of ControlSet001\\Services\\SVC as {name: (type, data)}."""
     h = hivex.Hivex(str(path))
-    node = refresh.find(h, h.root(), "ControlSet001\\Services\\" + svc)
+    node = devrefresh.find(h, h.root(), "ControlSet001\\Services\\" + svc)
     return {h.value_key(v): h.value_value(v) for v in h.node_values(node)}
 
 

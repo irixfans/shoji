@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""usage: update begin BASE_DIR OUT_DIR --key K
+       update before DIR --driver NAME --form guest|layout --recipe FILE [--class C] --file DRIVE:/PATH...
+       update after DIR [MANIFEST.toml...]
+
+The recorded way to get a driver change onto a Setup-made disk without a new Setup run. The change itself is made by the driver's own install path, in the
+guest (the applet for the class, Have Disk on our INF) or, for a class with a passing equivalence test, by layout; this tool brings the disk, takes the
+files' hashes before and after, runs checkinstall's assertions and records each step in the provenance.toml of the derived disk.
+
+  begin   refuses a base the Setup-disk cache would refuse (setupcache verify) or one that is itself derived, copies BASE_DIR/disk.raw sparsely to
+          OUT_DIR/disk.raw and writes OUT_DIR/provenance.toml: `derived = true`, the base key and its inputs, `recorded = false` until a step passes.
+  before  notes the SHA-256 of each --file (drive C or D, a path on it; absent is empty) and the recipe (the INF, installer or manifest) the step uses.
+          A step by layout is refused unless its class has a passing equivalence test (LAYOUT_CLASSES): none has one yet.
+  after   run once the guest has stopped (or the layout was applied): hashes the files again, runs checkinstall's assertions against MANIFEST... and appends
+          an [[update]] table (driver, form, recipe hash, each file's hashes, the checkinstall result). `recorded` is true only when checkinstall passed.
+
+A derived disk is never a base for another `begin`, and the cache's `setupcache verify --derived DIR --key K` accepts it only with every step named and the last
+one passing. tools/ntsetup/devrefresh is the unrecorded shortcut."""
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+HERE = pathlib.Path(__file__).resolve().parent
+# Classes whose update by layout matched an update in the guest (identical checkinstall dumps), class -> evidence. Unknown: no class has been run in a guest yet.
+LAYOUT_CLASSES = {}
+FORMS = ("guest", "layout")
+
+
+def load_module(name):
+    loader = importlib.machinery.SourceFileLoader(name, str(HERE / name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def q(v):
+    return json.dumps(v)
+
+
+def file_hashes(disk, specs):
+    """{spec: SHA-256 or ''} for each DRIVE:/PATH on the disk, read with mtools."""
+    d = load_module("probecheck").Disk(str(disk))
+    out = {}
+    for spec in specs:
+        drive, _, path = spec.partition(":")
+        if drive not in ("C", "D") or not path.startswith("/"):
+            sys.exit(f"update: --file wants C:/PATH or D:/PATH, not {spec!r}")
+        data = d.cat(drive, path)
+        out[spec] = "" if data is None else hashlib.sha256(data).hexdigest()
+    return out
+
+
+def inspect_disk(disk, outdir, manifests):
+    """checkinstall's assertions on the disk, as setupcache inspect runs them; the status is 0 when they hold."""
+    return load_module("setupcache").inspect(disk, outdir, manifests)
+
+
+def begin(base_dir, out_dir, key):
+    sc = load_module("setupcache")
+    base = pathlib.Path(base_dir)
+    prov_path = base / "provenance.toml"
+    if prov_path.is_file():
+        try:
+            if tomllib.loads(prov_path.read_text()).get("derived"):
+                sys.exit(f"update: {base} is a derived disk, which is never a base")
+        except tomllib.TOMLDecodeError:
+            pass
+    why = sc.refusal(base_dir, key)
+    if why:
+        sys.exit(f"update: refused: {why}")
+    base_prov = tomllib.loads(prov_path.read_text())
+    out = pathlib.Path(out_dir)
+    if out.exists() and any(out.iterdir()):
+        sys.exit(f"update: {out} is not empty")
+    out.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["cp", "--sparse=always", str(base / "disk.raw"), str(out / "disk.raw")], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"update: cannot copy the base disk: {r.stderr.strip()}")
+    (out / "provenance.toml").write_text(
+        "# written by tools/ntsetup/update; a copy of a recorded Setup disk with recorded updates on it\n"
+        "recorded = false\n"
+        'unrecorded_reason = "no update step has passed checkinstall yet"\n'
+        "derived = true\n"
+        f"base_key = {q(key)}\n"
+        f"base_check = {q(base_prov.get('check', ''))}\n"
+        f"base_provenance_sha256 = {q(sc.sha256(prov_path.read_bytes()))}\n"
+        f"created = {q(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))}\n"
+        "inputs = '''\n" + base_prov["inputs"] + "'''\n")
+    print(f"update: {out}: derived from key {key}, no steps yet")
+
+
+def pending_path(d):
+    return pathlib.Path(d) / "update-pending.toml"
+
+
+def before(d, driver, form, recipe, cls, files):
+    d = pathlib.Path(d)
+    prov = d / "provenance.toml"
+    if not (d / "disk.raw").is_file() or not prov.is_file() or tomllib.loads(prov.read_text()).get("derived") is not True:
+        sys.exit(f"update: {d} is not a derived disk made by `update begin`")
+    if form == "layout" and cls not in LAYOUT_CLASSES:
+        sys.exit(f"update: refused: no update by layout for class {cls!r}: it needs an equivalence test (one disk updated in the guest, one by layout, identical "
+                 "checkinstall dumps), and none has passed; use the guest form")
+    if pending_path(d).exists():
+        sys.exit(f"update: {pending_path(d)} is a step that has not been finished with `update after`")
+    if not files:
+        sys.exit("update: --file names no file the update changes")
+    recipe_hash = hashlib.sha256(pathlib.Path(recipe).read_bytes()).hexdigest()
+    hashes = file_hashes(d / "disk.raw", files)
+    pending_path(d).write_text(
+        f"driver = {q(driver)}\nform = {q(form)}\nclass = {q(cls or '')}\nrecipe = {q(pathlib.Path(recipe).name)}\nrecipe_sha256 = {q(recipe_hash)}\n"
+        + "".join(f"[[file]]\nspec = {q(s)}\nbefore = {q(h)}\n" for s, h in hashes.items()))
+    print(f"update: {d}: step for {driver} ({form}) begun, {len(files)} files noted")
+
+
+def after(d, manifests):
+    d = pathlib.Path(d)
+    pend = pending_path(d)
+    if not pend.is_file():
+        sys.exit(f"update: {d} has no step begun with `update before`")
+    step = tomllib.loads(pend.read_text())
+    now = file_hashes(d / "disk.raw", [f["spec"] for f in step["file"]])
+    with tempfile.TemporaryDirectory() as t:
+        rc = inspect_disk(d / "disk.raw", t, manifests)
+        res = json.loads((pathlib.Path(t) / "checkinstall.json").read_text())
+        log = (pathlib.Path(t) / "checkinstall.log").read_text()
+    result = "passed" if rc == 0 and not res["failed"] else "failed"
+    files = ", ".join(f"{{ spec = {q(f['spec'])}, before = {q(f['before'])}, after = {q(now[f['spec']])} }}" for f in step["file"])
+    prov = d / "provenance.toml"
+    text = prov.read_text()
+    reason = f"checkinstall after the update of {step['driver']}: {res['failed']} of {res['assertions']} assertions failed"
+    text = re.sub(r"^unrecorded_reason = .*\n", "", re.sub(r"^recorded = .*\n", "", text, count=1, flags=re.M), count=1, flags=re.M)
+    head, _, rest = text.partition("\n")
+    text = head + "\n" + f"recorded = {'true' if result == 'passed' else 'false'}\n" + ("" if result == "passed" else f"unrecorded_reason = {q(reason)}\n") + rest
+    text = text.rstrip("\n") + (
+        f"\n\n[[update]]\ntime = {q(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))}\ndriver = {q(step['driver'])}\nform = {q(step['form'])}\n"
+        f"class = {q(step['class'])}\nrecipe = {q(step['recipe'])}\nrecipe_sha256 = {q(step['recipe_sha256'])}\n"
+        f"files = [{files}]\ncheckinstall = {q(result)}\ncheckinstall_assertions = {res['assertions']}\n")
+    new = tomllib.loads(text)
+    if new["recorded"] is not (result == "passed"):
+        sys.exit(f"update: could not write {prov}")
+    prov.write_text(text)
+    (d / "checkinstall.log").write_text(log)
+    pend.unlink()
+    changed = sum(f["before"] != now[f["spec"]] for f in step["file"])
+    print(f"update: {d}: {step['driver']} ({step['form']}): {changed} of {len(step['file'])} files changed, checkinstall {result}; "
+          + ("recorded" if result == "passed" else "NOT recorded"))
+    return result == "passed"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("begin")
+    b.add_argument("base")
+    b.add_argument("out")
+    b.add_argument("--key", required=True)
+    f = sub.add_parser("before")
+    f.add_argument("dir")
+    f.add_argument("--driver", required=True)
+    f.add_argument("--form", required=True, choices=FORMS)
+    f.add_argument("--recipe", required=True)
+    f.add_argument("--class", dest="cls")
+    f.add_argument("--file", action="append", default=[])
+    a = sub.add_parser("after")
+    a.add_argument("dir")
+    a.add_argument("manifests", nargs="*")
+    args = ap.parse_args(argv[1:])
+    if args.cmd == "begin":
+        begin(args.base, args.out, args.key)
+        return 0
+    if args.cmd == "before":
+        before(args.dir, args.driver, args.form, args.recipe, args.cls, args.file)
+        return 0
+    return 0 if after(args.dir, args.manifests) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

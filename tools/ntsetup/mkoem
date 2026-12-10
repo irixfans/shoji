@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """usage: mkoem build SRC OUT --cd NT.iso [--build NAME=PATH]... [--build-dir DIR]   assembles one machine's OEM tree from SRC/manifest.toml
-       mkoem lint SRC [--cd NT.iso]                checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
+       mkoem build ... --bench                      also puts bench/bench.inf in the tree and runs it from CMDLINES.TXT (made if SRC has none): a Run value for D:\\BENCH.BAT
+       mkoem lint SRC [--cd NT.iso] [--bench]      checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
        mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso [--tolerate PREFIX]...   checks the overlay CD is the user's CD plus the manifest
 
 SRC (ip35/setup, ...) holds committed text and a manifest.toml of `[[file]]` tables: `dest` (path from the CD root, 8.3, upper case), `source` (a file under
@@ -8,7 +9,9 @@ SRC, `build:NAME` for a binary, `drv:PATH` for a file under drivers/) and `insta
 file, which tools/ntsetup/checkinstall reads from the built manifest. `[[driver]]` tables declare a driver instead of its files: `name` (the service and
 file name), `class`, `sys` (and `dll`) as `build:NAME`, `files` (our INFs, `drv:NAME/oemsetup.inf`), `routes` (`text`: the CD's TXTSETUP.SIF, which
 tools/ntsetup/mktxtsetup extends; `unattended`: $OEM$) and the expected service `type`, `start` and `group`; a text-mode class adds the identifier its tree node
-reports and the entry's description (TEXT_FIELDS below lists them). `build:NAME` is found with --build, else under DIR/{drivers,hals,tests}.
+reports and the entry's description (TEXT_FIELDS below lists them). A keyboard `[[driver]]` with `stock = "i8042prt"` instead maps its `identifier`,
+`pointer_identifier` and `pointer_key` onto Microsoft's own entries for that service (copied from the CD's TXTSETUP.SIF; `stock_key` and `stock_pointer_key`
+name the retail line when several use it): no file, service or [Extenders.Load] line of ours, and no [[service]] in the built manifest. `build:NAME` is found with --build, else under DIR/{drivers,hals,tests}.
 Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
 `legacy_standins` lists the two stand-ins (I8042PRT.SYS, JAZZG364.SYS) that the machines not yet moved to their own drivers still lay over the CD.
 OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE), ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each
@@ -34,11 +37,16 @@ CLASSES = {"keyboard", "serial", "net", "display", "scsi", "audio"}
 ROUTES = {"text", "unattended"}
 # the fields a text-mode class needs on top of the common ones
 TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description")}
+# a `stock` driver maps our identifiers onto a Microsoft driver's own entries, so it carries none of these
+STOCK_FORBIDDEN = ("sys", "dll", "files", "type", "start", "group", "description", "pointer_description", "match")
 _spec = importlib.util.spec_from_file_location("sifedit", pathlib.Path(__file__).resolve().parent / "sifedit.py")
 sifedit = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sifedit)
 OEM = "$OEM$/"
 TEXTMODE = OEM + "TEXTMODE/"
+# the bench tree's INF: sets the Run value that starts D:\BENCH.BAT, so a check needs no hive edit to run its program
+BENCH_INF = pathlib.Path(__file__).resolve().parent / "bench" / "bench.inf"
+BENCH_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\BENCH.INF"'
 # winnt.sif sections and keys (design section 3.1); a name outside this list is a typo or a key nobody has tried
 SIF = {
     "data": {"msdosinitiated"},
@@ -134,8 +142,25 @@ def expand(d):
     return out
 
 
+def lint_stock(d):
+    """Problems with a `stock` driver: a text-mode keyboard map onto a Microsoft driver, with nothing of ours loaded or installed."""
+    n = d.get("name", "?")
+    bad = [f"driver {n}: {k} is missing" for k in ("name", "class", "routes", "identifier", "pointer_identifier", "pointer_key") if k not in d]
+    if "name" in d and not re.fullmatch(r"[a-z0-9_]{1,8}", n):
+        bad.append(f"driver {n}: the name is the entry key, so 1 to 8 lower-case letters, digits or _")
+    if d.get("class") != "keyboard":
+        bad.append(f"driver {n}: a stock driver is a keyboard map (class {d.get('class')!r})")
+    if d.get("routes") != ["text"]:
+        bad.append(f"driver {n}: a stock driver has the text route only (routes {d.get('routes')!r})")
+    bad += [f"driver {n}: a stock driver has no {k}; nothing of ours is installed" for k in STOCK_FORBIDDEN if k in d]
+    bad += [f"driver {n}: {k} is not a string" for k in ("stock", "stock_key", "stock_pointer_key") if k in d and not isinstance(d[k], str)]
+    return bad
+
+
 def lint_driver(d, drivers_dir):
     n = d.get("name", "?")
+    if d.get("stock"):
+        return lint_stock(d)
     bad = [f"driver {n}: {k} is missing" for k in ("name", "class", "sys", "routes", "type", "start", "group") if k not in d]
     if "name" in d and not re.fullmatch(r"[a-z0-9_]{1,8}", n):
         bad.append(f"driver {n}: the name is the service and file name, so 1 to 8 lower-case letters, digits or _")
@@ -173,9 +198,17 @@ def lint_driver(d, drivers_dir):
     return bad
 
 
-def lint(src, cd=None, drivers_dir=DRIVERS):
-    """Problems in SRC's tree, as text; an empty list is a clean tree. With CD (a Cd), also the names and identifiers the user's CD already has."""
+def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
+    """Problems in SRC's tree, as text; an empty list is a clean tree. With CD (a Cd), also the names and identifiers the user's CD already has.
+    With BENCH, the tree as `build --bench` makes it."""
     src, manifest = load(src)
+    cmdlines = None
+    if bench:
+        manifest, cmdlines = with_bench(src, manifest)
+
+    def text_of(s):
+        return cmdlines if s == "bench:cmdlines.txt" else BENCH_INF.read_text() if s == "bench:bench.inf" else (src / s).read_text()
+
     drivers = manifest.get("driver", [])
     legacy = set(manifest.get("legacy_standins", []))
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
@@ -209,6 +242,8 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
         if s.startswith("drv:"):
             if not (drivers_dir / s[4:]).is_file():
                 bad.append(f"{d}: source {s} is not a file under drivers/")
+        elif s.startswith("bench:"):
+            pass
         elif not s.startswith("build:") and not (src / s).is_file():
             bad.append(f"{d}: source {s} is not in {src}")
     if cd is not None:
@@ -220,7 +255,10 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
             elif cd.has_name(d.rpartition("/")[2]):
                 bad.append(f"{d} has the name of a Microsoft file on the CD")
         for d in drivers:
-            if d.get("name") in cd.services:
+            if d.get("stock"):
+                if d["stock"] not in cd.services:
+                    bad.append(f"driver {d['name']}: the stock service {d['stock']} is not on the CD")
+            elif d.get("name") in cd.services:
                 bad.append(f"driver {d['name']}: the service name is Microsoft's")
         bad += [f"identifier: {p}" for p in sifedit.retail_collisions(cd.sif, sound)] if cd.sif else []
     if SIF_DEST in dests and any("text" in d.get("routes", []) for d in drivers):
@@ -233,8 +271,8 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
     oem = next((s for s, d in by_src.items() if d == TEXTMODE + "TXTSETUP.OEM"), None)
     if not sif or not oem:
         return bad + ["the manifest needs MIPS/WINNT.SIF and $OEM$/TEXTMODE/TXTSETUP.OEM"]
-    answers = parse_ini((src / sif).read_text())
-    setup = parse_ini((src / oem).read_text())
+    answers = parse_ini(text_of(sif))
+    setup = parse_ini(text_of(oem))
     netsecs = network_sections(answers)
     for sec in answers:
         if sec in FREE or sec in netsecs:
@@ -277,17 +315,38 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
     cmd = next((s for s, d in by_src.items() if d == OEM + "CMDLINES.TXT"), None)
     autologon = False
     if cmd:
-        for m in re.finditer(r"\.\\([A-Za-z0-9_$]+\.[A-Za-z]+)", (src / cmd).read_text()):
+        for m in re.finditer(r"\.\\([A-Za-z0-9_$]+\.[A-Za-z]+)", text_of(cmd)):
             if m.group(1).lower() not in rest:
                 bad.append(f"cmdlines.txt: {m.group(1)} is not in the tree")
             elif m.group(1).lower().endswith(".inf"):
                 s = next(s for s, d in by_src.items() if d.lower() == OEM.lower() + m.group(1).lower())
-                autologon |= "autoadminlogon" in (src / s).read_text().lower()
+                autologon |= "autoadminlogon" in text_of(s).lower()
     elif any(r.endswith(".inf") and "/" not in r for r in rest):
         bad.append("INF files in $OEM$ need a CMDLINES.TXT to run them")
     if unquote(un.get("nowaitafterguimode")) == "1" and not autologon:
         bad.append("winnt.sif: NoWaitAfterGuiMode = 1 with no INF that sets AutoAdminLogon leaves Setup at Begin Logon")
     return bad
+
+
+def with_bench(src, manifest):
+    """(manifest, cmdlines text) for a bench tree: the manifest with BENCH.INF added and CMDLINES.TXT (the tree's, or a new one) as the second value says,
+    which is the tree's own text with the line that runs BENCH.INF after its last command."""
+    files = [dict(f) for f in manifest.get("file", [])]
+    cmd = next((f for f in files if f["dest"] == OEM + "CMDLINES.TXT"), None)
+    text = (src / cmd["source"]).read_bytes().decode("latin-1") if cmd else "[Commands]\n"
+    sections = [l.strip().lower() for l in text.splitlines() if l.strip().startswith("[")]
+    if sections != ["[commands]"]:
+        raise SystemExit(f"mkoem: --bench extends a CMDLINES.TXT that is one [Commands] section, not {sections}")
+    if "bench.inf" in text.lower():
+        raise SystemExit("mkoem: --bench: CMDLINES.TXT already runs a BENCH.INF")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    text = text.rstrip("\r\n") + eol + BENCH_RUN + eol
+    if cmd:
+        cmd["source"] = "bench:cmdlines.txt"
+    else:
+        files.append({"dest": OEM + "CMDLINES.TXT", "source": "bench:cmdlines.txt"})
+    files.append({"dest": OEM + "BENCH.INF", "source": "bench:bench.inf"})
+    return {**manifest, "file": files}, text
 
 
 def sha(path):
@@ -309,15 +368,19 @@ def resolve_builds(names, given, build_dir):
     return out
 
 
-def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS):
+def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=False):
     src, manifest = load(src)
-    problems = lint(src, cd, drivers_dir)
+    problems = lint(src, cd, drivers_dir, bench)
     if problems:
         raise SystemExit("mkoem: " + "\nmkoem: ".join(problems))
+    cmdlines = None
+    if bench:
+        manifest, cmdlines = with_bench(src, manifest)
     drivers = manifest.get("driver", [])
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
     builds = resolve_builds({f["source"][6:] for f in files if f["source"].startswith("build:")}, builds, build_dir)
     out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
     for d in ("cd", "textmode", "ls"):
         shutil.rmtree(out / d, ignore_errors=True)
     lines = ["# written by mkoem: the files this tree holds, from SRC and the build, with their SHA-256\n"]
@@ -325,7 +388,7 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS):
         lines.append(f"legacy_standins = {json.dumps(manifest['legacy_standins'])}\n")
     for d in drivers:
         lines.append("\n[[driver]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in d.items()))
-    for d in drivers:
+    for d in (d for d in drivers if not d.get("stock")):
         lines.append(f"\n[[service]]\nname = {json.dumps(d['name'])}\nstart = {d['start']}\ntype = {d['type']}\ngroup = {json.dumps(d['group'])}\n")
     for f in files:
         s = f["source"]
@@ -333,6 +396,11 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS):
             if s[6:] not in builds:
                 raise SystemExit(f"mkoem: {f['dest']} needs --build {s[6:]}=PATH")
             origin = pathlib.Path(builds[s[6:]])
+        elif s == "bench:bench.inf":
+            origin = BENCH_INF
+        elif s == "bench:cmdlines.txt":
+            origin = out / "cmdlines.bench.txt"
+            origin.write_bytes(cmdlines.encode("latin-1"))
         else:
             origin = (drivers_dir / s[4:]) if s.startswith("drv:") else src / s
         if not origin.is_file():
@@ -347,6 +415,7 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS):
             shutil.copyfile(origin, p)
         lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n'
                      + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
+    (out / "cmdlines.bench.txt").unlink(missing_ok=True)
     (out / "manifest.toml").write_text("".join(lines))
 
 
@@ -426,9 +495,11 @@ def main(argv):
     b.add_argument("--cd", required=True)
     b.add_argument("--build", action="append", default=[], metavar="NAME=PATH")
     b.add_argument("--build-dir")
+    b.add_argument("--bench", action="store_true")
     li = sub.add_parser("lint")
     li.add_argument("src")
     li.add_argument("--cd")
+    li.add_argument("--bench", action="store_true")
     v = sub.add_parser("verify")
     v.add_argument("manifest")
     v.add_argument("--cd", required=True)
@@ -436,10 +507,10 @@ def main(argv):
     v.add_argument("--tolerate", action="append", default=[], metavar="PREFIX")
     a = ap.parse_args(argv[1:])
     if a.cmd == "build":
-        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir)
+        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir, bench=a.bench)
         return 0
     if a.cmd == "lint":
-        bad = lint(a.src, Cd.from_iso(a.cd) if a.cd else None)
+        bad = lint(a.src, Cd.from_iso(a.cd) if a.cd else None, bench=a.bench)
     else:
         bad = verify(a.manifest, a.cd, a.overlay, a.tolerate)
     for p in bad:

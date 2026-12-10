@@ -145,5 +145,35 @@ class Main(unittest.TestCase):
         self.assertIn("checkinstall: FAIL service ioc3kbd Start", out.getvalue())
 
 
+class Unrecorded(unittest.TestCase):
+    def refused(self, name, provenance=None):
+        with tempfile.TemporaryDirectory() as t:
+            if provenance is not None:
+                pathlib.Path(t, "provenance.toml").write_text(provenance)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = checkinstall.main(["checkinstall", str(pathlib.Path(t, name)), "no-manifest.toml"])
+        return rc, out.getvalue()
+
+    def test_a_disk_named_unrecorded_is_refused_before_it_is_read(self):
+        rc, out = self.refused("disk.UNRECORDED.raw")
+        self.assertEqual((rc, out), (2, "checkinstall: refused: disk.UNRECORDED.raw is marked UNRECORDED\n"))
+
+    def test_a_disk_whose_provenance_says_recorded_false_is_refused(self):
+        rc, out = self.refused("disk.raw", "recorded = false\n")
+        self.assertEqual(rc, 2)
+        self.assertIn("says recorded = false", out)
+
+    def test_a_provenance_that_does_not_parse_refuses_the_disk(self):
+        self.assertEqual(self.refused("disk.raw", "recorded = [\n")[0], 2)
+
+    def test_a_recorded_disk_and_a_disk_with_no_provenance_are_not_refused(self):
+        for prov in ("recorded = true\n", None):
+            with tempfile.TemporaryDirectory() as t:
+                if prov:
+                    pathlib.Path(t, "provenance.toml").write_text(prov)
+                self.assertIsNone(checkinstall.unrecorded(pathlib.Path(t, "disk.raw")))
+
+
 if __name__ == "__main__":
     unittest.main()

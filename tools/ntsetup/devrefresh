@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Put a new HAL and driver files on a disk NT Setup made, without running Setup again.
+"""Put a new HAL and driver files on a disk NT Setup made, without running Setup again. A developer shortcut: the disk is marked unrecorded.
 
-usage: refresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS[,DLL] [--mode WxHxBITS@HZ]]
+usage: devrefresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS[,DLL] [--mode WxHxBITS@HZ]]
 
 The HAL replaces os/winnt40/hal.dll on partition 1 (and WINNT/system32/hal.dll on D: if Setup left one: the Indy's does not). Each
 --file replaces the file of that name wherever Setup installed it (D:'s WINNT/system32/drivers and WINNT/system32, partition 1's
@@ -15,10 +15,15 @@ service in groups Video, Video Init and Video Save (the stock VgaStart and VgaSa
 disk that already runs NAME is left as it is. --display NAME=SYS, with no DLL, is a miniport that the CD's own framebuf.dll draws
 under: only SYS is written, InstalledDisplayDrivers is framebuf, and the disk must already hold WINNT/system32/framebuf.dll (Setup puts it there). --mode also gives Device0 the DefaultSettings of that mode (the display's own, such as
 800x600x16@60, which Setup's stock VGA settings of 640 x 480 x 4 bits are not); without it the miniport's first mode applies. Needs the hivex Python binding, so run it in the toolchain image. Needs mtools and a stopped guest.
+
+A disk edited this way is not what Setup or a vendor update made. Before it writes anything devrefresh renames the disk to NAME.UNRECORDED.EXT (the old
+name stays as a link to it) and sets `recorded = false`, with the reason, in the provenance.toml beside it, creating one when there is none. A check that
+boots the disk ends `unrecorded`, `checkinstall` refuses it and the Setup-disk cache never offers it. tools/ntsetup/update is the recorded route.
 """
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -26,6 +31,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+import tomllib
 
 ENV = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}
 P1_HAL = "os/winnt40/hal.dll"
@@ -45,13 +52,47 @@ def partitions(disk):
         first = entries[0]
         ext = next((e for e in entries if e[2] in (5, 0xf, 0x85)), None)
         if first[2] == 0 or ext is None:
-            sys.exit(f"refresh: {disk} has no partition 1 and extended partition")
+            sys.exit(f"devrefresh: {disk} has no partition 1 and extended partition")
         f.seek(ext[4] * 512)
         ebr = f.read(512)
     logical = struct.unpack("<B3sB3sII", ebr[446:462])
     if logical[2] == 0:
-        sys.exit(f"refresh: {disk}'s extended partition has no logical drive")
+        sys.exit(f"devrefresh: {disk}'s extended partition has no logical drive")
     return first[4] * 512, (ext[4] + logical[4]) * 512
+
+
+def mark_unrecorded(disk, summary):
+    """Renames DISK to carry UNRECORDED (DISK stays as a link to it), writes recorded = false and why to the provenance.toml beside it, and returns the new path."""
+    path = pathlib.Path(disk)
+    real = path.resolve()
+    prov = real.with_name("provenance.toml")
+    old, head, rest = {}, "# written by tools/ntsetup/devrefresh; the disk was edited after Setup and is no recorded result", ""
+    if prov.is_file():
+        text = prov.read_text()
+        try:
+            old = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            sys.exit(f"devrefresh: {prov} does not parse: {e}")
+        text = re.sub(r"^unrecorded_reason = .*\n", "", re.sub(r"^recorded = .*\n", "", text, count=1, flags=re.M), count=1, flags=re.M)
+        head, rest = (text.split("\n", 1) + [""])[:2] if text.startswith("#") else ("", text)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    text = (head + "\n" if head else "") + f"recorded = false\nunrecorded_reason = {json.dumps('devrefresh: ' + summary)}\n" + rest
+    text = text.rstrip("\n") + f"\n\n[[devrefresh]]\ntime = {json.dumps(stamp)}\nedit = {json.dumps(summary)}\n"
+    new = tomllib.loads(text)
+    kept = {k: v for k, v in old.items() if k not in ("recorded", "unrecorded_reason", "devrefresh")}
+    if new.get("recorded") is not False or any(new.get(k) != v for k, v in kept.items()):
+        sys.exit(f"devrefresh: could not mark {prov}")
+    if "UNRECORDED" not in real.name:
+        marked = real.with_name(f"{real.stem}.UNRECORDED{real.suffix}")
+        if marked.exists():
+            sys.exit(f"devrefresh: {marked} is already there")
+        real.rename(marked)
+        if path.is_symlink():
+            path.unlink()
+        os.symlink(os.path.relpath(marked, path.parent), path)
+        real = marked
+    prov.write_text(text)
+    return str(real)
 
 
 def mtool(cmd, vol, *args, data=None):
@@ -68,14 +109,14 @@ def attrs(vol, path):
 def read(vol, path):
     p = mtool("mcopy", vol, "-n", "::/" + path, "-")
     if p.returncode:
-        sys.exit(f"refresh: cannot read {path}: {p.stderr.decode().strip()}")
+        sys.exit(f"devrefresh: cannot read {path}: {p.stderr.decode().strip()}")
     return p.stdout
 
 
 def set_attrs(vol, path, sign, held):
     p = mtool("mattrib", vol, *[f"{sign}{c.lower()}" for c in sorted(held)], "::/" + path)
     if p.returncode:
-        sys.exit(f"refresh: cannot set attributes of {path}: {p.stderr.decode().strip()}")
+        sys.exit(f"devrefresh: cannot set attributes of {path}: {p.stderr.decode().strip()}")
 
 
 def replace(vol, label, path, src):
@@ -84,16 +125,16 @@ def replace(vol, label, path, src):
         set_attrs(vol, path, "-", held)
     p = mtool("mcopy", vol, "-o", src, "::/" + path)
     if p.returncode:
-        sys.exit(f"refresh: cannot write {label}:{path}: {p.stderr.decode().strip()}")
+        sys.exit(f"devrefresh: cannot write {label}:{path}: {p.stderr.decode().strip()}")
     if held:
         set_attrs(vol, path, "+", held)
     want = hashlib.sha256(pathlib.Path(src).read_bytes()).hexdigest()
     got = hashlib.sha256(read(vol, path)).hexdigest()
     if got != want:
-        sys.exit(f"refresh: {label}:{path} reads back as {got}, not {want}")
+        sys.exit(f"devrefresh: {label}:{path} reads back as {got}, not {want}")
     if held and (attrs(vol, path) or set()) & {"R", "S", "H"} != held:
-        sys.exit(f"refresh: {label}:{path} lost its attributes")
-    print(f"refresh: {label}:{path} {want[:16]}")
+        sys.exit(f"devrefresh: {label}:{path} lost its attributes")
+    print(f"devrefresh: {label}:{path} {want[:16]}")
 
 
 def hits(d, p1, name):
@@ -136,7 +177,7 @@ def pending(h, name, mode=None, dll=None):
     """What the hive still lacks: ((key, value, type, data) to set, [other video-group services not yet disabled])."""
     svcs = find(h, h.root(), SERVICES + r"\Services")
     if not svcs:
-        sys.exit(f"refresh: the SYSTEM hive has no {SERVICES}\\Services")
+        sys.exit(f"devrefresh: the SYSTEM hive has no {SERVICES}\\Services")
     todo = []
     for key, val, typ, data in display_values(name, mode, dll):
         node = find(h, svcs, key)
@@ -169,20 +210,20 @@ def swap_display(path, name, mode=None, dll=None):
         h.node_set_value(node, {"key": val, "t": typ, "value": data})
     h.commit(None)
     del h
-    # hivexsh and hivex rewrite a value and grow the hive; an existing Start is flipped in place (see hivepatch.py), and hivex's lh lists become lf, which NT 4 reads
-    spec = importlib.util.spec_from_file_location("hivepatch", pathlib.Path(__file__).resolve().parents[2] / "ip27/guest/hivepatch.py")
-    hivepatch = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hivepatch)
+    # hivex grows the hive to rewrite a value, so an existing Start is flipped in place, and its lh lists become the lf NT 4 reads
+    spec = importlib.util.spec_from_file_location("hivelib", pathlib.Path(__file__).resolve().parent / "hivelib.py")
+    hivelib = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hivelib)
     buf = bytearray(pathlib.Path(path).read_bytes())
-    hivepatch.lh_to_lf(buf)
+    hivelib.lh_to_lf(buf)
     for svc in old:
-        hivepatch.set_dword(buf, f"\\{SERVICES}\\Services\\{svc}", "Start", 4)
+        hivelib.set_dword(buf, f"\\{SERVICES}\\Services\\{svc}", "Start", 4)
     pathlib.Path(path).write_bytes(buf)
     h = hivex.Hivex(path)
     left = pending(h, name, mode, dll)
     del h
     if left != ([], []):
-        sys.exit(f"refresh: the SYSTEM hive still lacks {left} after the edit")
+        sys.exit(f"devrefresh: the SYSTEM hive still lacks {left} after the edit")
     return True
 
 
@@ -192,7 +233,7 @@ STOCK_DLL = "framebuf"
 def set_display(d, p1, name, sys_path, dll_path, mode=None):
     """dll_path None: the miniport runs under the CD's framebuf.dll, which Setup already installed."""
     if dll_path is None and attrs(d, f"WINNT/system32/{STOCK_DLL}.dll") is None:
-        sys.exit(f"refresh: {name} draws under {STOCK_DLL}.dll, which is not in D:WINNT/system32")
+        sys.exit(f"devrefresh: {name} draws under {STOCK_DLL}.dll, which is not in D:WINNT/system32")
     for f, canon, src in ((f"{name}.sys", "WINNT/system32/drivers", sys_path), (f"{name}.dll", "WINNT/system32", dll_path)):
         if src is None:
             continue
@@ -202,14 +243,14 @@ def set_display(d, p1, name, sys_path, dll_path, mode=None):
         for vol, label, path in targets:
             replace(vol, label, path, src)
     if attrs(d, D_SYSTEM) is None:
-        sys.exit(f"refresh: {D_SYSTEM} is not on the disk")
+        sys.exit(f"devrefresh: {D_SYSTEM} is not on the disk")
     with tempfile.TemporaryDirectory() as tmp:
         hive = pathlib.Path(tmp, "system")
         hive.write_bytes(read(d, D_SYSTEM))
         if swap_display(str(hive), name, mode, STOCK_DLL if dll_path is None else None):
             replace(d, "D", D_SYSTEM, str(hive))
         else:
-            print(f"refresh: D:{D_SYSTEM} already runs {name}")
+            print(f"devrefresh: D:{D_SYSTEM} already runs {name}")
 
 
 def main():
@@ -221,41 +262,43 @@ def main():
     ap.add_argument("--mode", metavar="WxHxBITS@HZ")
     a = ap.parse_args()
     if not (a.hal or a.file or a.display):
-        sys.exit("refresh: nothing to do: give --hal, --file or --display")
+        sys.exit("devrefresh: nothing to do: give --hal, --file or --display")
     mode = None
     if a.mode:
         m = re.fullmatch(r"(\d+)x(\d+)x(\d+)@(\d+)", a.mode)
         if not m or not a.display:
-            sys.exit(f"refresh: --mode WxHxBITS@HZ goes with --display, not {a.mode!r}")
+            sys.exit(f"devrefresh: --mode WxHxBITS@HZ goes with --display, not {a.mode!r}")
         mode = tuple(int(g) for g in m.groups())
     display = None
     if a.display:
         name, _, rest = a.display.partition("=")
         sys_path, _, dll_path = rest.partition(",")
         if not name.isidentifier() or not sys_path or ("," in rest and not dll_path):
-            sys.exit(f"refresh: --display wants NAME=SYS[,DLL], not {a.display!r}")
+            sys.exit(f"devrefresh: --display wants NAME=SYS[,DLL], not {a.display!r}")
         display = (name, sys_path, dll_path or None, mode)
     files = []
     for spec in a.file:
         name, sep, path = spec.partition("=")
         if not sep or not name or not path:
-            sys.exit(f"refresh: --file wants NAME=PATH, not {spec!r}")
+            sys.exit(f"devrefresh: --file wants NAME=PATH, not {spec!r}")
         files.append((name, path))
     for path in ([a.hal] if a.hal else []) + [p for _, p in files] + ([p for p in display[1:3] if p] if display else []):
         if not os.path.isfile(path):
-            sys.exit(f"refresh: {path} is not a file")
+            sys.exit(f"devrefresh: {path} is not a file")
     o1, od = partitions(a.disk)
-    p1, d = f"{a.disk}@@{o1}", f"{a.disk}@@{od}"
+    summary = ", ".join((["hal"] if a.hal else []) + [n for n, _ in files] + ([f"display {display[0]}"] if display else []))
+    disk = mark_unrecorded(a.disk, summary)
+    p1, d = f"{disk}@@{o1}", f"{disk}@@{od}"
     if a.hal:
         if attrs(p1, P1_HAL) is None:
-            sys.exit(f"refresh: {P1_HAL} is not on the disk")
+            sys.exit(f"devrefresh: {P1_HAL} is not on the disk")
         replace(p1, "P1", P1_HAL, a.hal)
         if attrs(d, D_HAL) is not None:
             replace(d, "D", D_HAL, a.hal)
     for name, src in files:
         found = hits(d, p1, name)
         if not found:
-            sys.exit(f"refresh: {name} is not installed on the disk")
+            sys.exit(f"devrefresh: {name} is not installed on the disk")
         for vol, label, path in found:
             replace(vol, label, path, src)
     if display:

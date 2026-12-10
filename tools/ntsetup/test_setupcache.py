@@ -1,0 +1,245 @@
+import contextlib
+import hashlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import pathlib
+import tempfile
+import tomllib
+import unittest
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+loader = importlib.machinery.SourceFileLoader("setupcache", str(HERE / "setupcache"))
+sc = importlib.util.module_from_spec(importlib.util.spec_from_loader("setupcache", loader))
+loader.exec_module(sc)
+
+INPUTS = "recipe 1\ncd abc\n"
+
+
+def run(*argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = sc.main(["setupcache", *argv])
+    return rc, out.getvalue()
+
+
+class StageTest(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = pathlib.Path(t.name)
+        self.put("devarc/Cargo.toml", '[features]\nboard = ["dep:used"]\nother = ["dep:unused"]\nwith = ["board"]\n'
+                 '[dependencies]\nbase = { path = "../crates/base" }\nused = { path = "../crates/used", optional = true }\n'
+                 'unused = { path = "../crates/unused", optional = true }\n')
+        self.put("devarc/src/main.rs", "fn main() {}")
+        self.put("devarc/README.md", "docs")
+        self.put("devarc/test_x.py", "t")
+        self.put("devarc/target/junk", "junk")
+        for c in ("base", "used", "unused", "deep"):
+            self.put(f"crates/{c}/Cargo.toml", "[package]\nname = 'x'\n" + ('[dependencies]\ndeep = { path = "../deep" }\n' if c == "used" else ""))
+            self.put(f"crates/{c}/src/lib.rs", c)
+        self.put("prom/a.rs", "prom")
+
+    def put(self, name, text):
+        p = self.root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def stage(self, features="board", trees=()):
+        return sc.stage_hash(self.root, features.split(","), trees)
+
+    def test_a_source_of_the_stage_or_a_crate_it_uses_changes_the_hash(self):
+        a = self.stage()
+        for name in ("devarc/src/main.rs", "crates/base/src/lib.rs", "crates/used/src/lib.rs", "crates/deep/src/lib.rs"):
+            with self.subTest(name):
+                p = self.root / name
+                old = p.read_text()
+                p.write_text(old + "x")
+                self.assertNotEqual(self.stage(), a)
+                p.write_text(old)
+                self.assertEqual(self.stage(), a)
+
+    def test_what_the_features_leave_out_and_build_output_do_not(self):
+        a = self.stage()
+        for name in ("crates/unused/src/lib.rs", "devarc/README.md", "devarc/test_x.py", "devarc/target/junk"):
+            with self.subTest(name):
+                (self.root / name).write_text("changed")
+                self.assertEqual(self.stage(), a)
+
+    def test_a_feature_that_names_another_feature_reaches_its_crate_and_a_different_one_has_a_different_hash(self):
+        self.assertEqual(self.stage("with"), self.stage("board"))
+        self.assertNotEqual(self.stage("other"), self.stage("board"))
+
+    def test_an_extra_tree_is_an_input_and_a_missing_one_is_an_error(self):
+        a = self.stage(trees=["prom"])
+        (self.root / "prom/a.rs").write_text("changed")
+        self.assertNotEqual(self.stage(trees=["prom"]), a)
+        with self.assertRaises(SystemExit):
+            self.stage(trees=["nowhere"])
+
+    def test_the_real_devarc_has_a_hash_for_every_board(self):
+        root = HERE.parent.parent
+        hashes = {b: sc.stage_hash(root, [b]) for b in ("ip27", "o2", "ip22")}
+        self.assertEqual(len(set(hashes.values())), 3)
+
+
+class CachedDisk(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = pathlib.Path(t.name)
+        self.dir = self.root / "disk"
+        self.dir.mkdir()
+        (self.dir / "disk.raw").write_bytes(b"disk")
+        self.inputs = self.root / "inputs"
+        self.inputs.write_text(INPUTS)
+        self.key = sc.key_of(INPUTS)
+        self.ins = self.root / "ins"
+        self.ins.mkdir()
+        (self.ins / "setuplog.txt").write_bytes(b"setup log")
+        self.emu = self.root / "emu"
+        self.emu.write_bytes(b"emulator")
+
+    def inspected(self, failed=0, assertions=3):
+        (self.ins / "checkinstall.json").write_text(json.dumps({"assertions": assertions, "failed": failed}))
+        (self.ins / "checkinstall.log").write_text("checkinstall: log\n")
+
+    def record(self, **kw):
+        args = dict(key=self.key, check="indy-setup", inputs_file=self.inputs, inspected=self.ins, emulator=str(self.emu), args="-m 128M", wall=912)
+        args.update(kw)
+        return sc.record(self.dir, **args)
+
+    def prov(self):
+        return tomllib.loads((self.dir / "provenance.toml").read_text())
+
+
+class RecordTest(CachedDisk):
+    def test_a_passing_disk_is_recorded_with_what_the_design_lists(self):
+        self.inspected()
+        self.assertTrue(self.record())
+        p = self.prov()
+        self.assertIs(p["recorded"], True)
+        self.assertEqual((p["key"], p["check"], p["args"], p["wall_seconds"], p["checkinstall"], p["checkinstall_assertions"]),
+                         (self.key, "indy-setup", "-m 128M", 912, "passed", 3))
+        self.assertEqual(p["inputs"], INPUTS)
+        self.assertEqual(p["emulator_sha256"], hashlib.sha256(b"emulator").hexdigest())
+        self.assertEqual(p["setup_log_sha256"], hashlib.sha256(b"setup log").hexdigest())
+        self.assertEqual((self.dir / "setuplog.txt").read_bytes(), b"setup log")
+        self.assertEqual(sc.refusal(self.dir, self.key), None)
+
+    def test_a_failing_checkinstall_records_nothing_a_consumer_accepts(self):
+        self.inspected(failed=2)
+        self.assertFalse(self.record())
+        p = self.prov()
+        self.assertIs(p["recorded"], False)
+        self.assertEqual(p["checkinstall"], "failed")
+        self.assertIn("2 of 3", p["unrecorded_reason"])
+        self.assertIn("not recorded", sc.refusal(self.dir, self.key))
+
+    def test_no_checkinstall_result_is_not_a_pass(self):
+        self.assertFalse(self.record())
+        self.assertEqual(self.prov()["checkinstall"], "missing")
+        self.assertIsNotNone(sc.refusal(self.dir, self.key))
+
+    def test_inputs_that_do_not_hash_to_the_key_are_refused_at_record_time(self):
+        self.inspected()
+        with self.assertRaises(SystemExit):
+            self.record(key="0" * 16)
+
+
+class InspectTest(unittest.TestCase):
+    """inspect, with a disk that holds files in a dict (the real one needs mtools and hivexsh)."""
+    HAL = b"hal"
+
+    def run_inspect(self, files, manifest_text):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        root = pathlib.Path(t.name)
+        (root / "m.toml").write_text(manifest_text)
+
+        class Disk:
+            def __init__(self, path):
+                pass
+
+            def cat(self, drive, name):
+                return files.get((drive, name))
+
+            def walk(self, drive):
+                return [n for d, n in files if d == drive]
+
+        fake_pc = mock.Mock(Disk=Disk, hive_reader=mock.Mock(side_effect=AssertionError("no hive was asked for")))
+        real = sc.load_module
+        with mock.patch.object(sc, "load_module", lambda n: fake_pc if n == "probecheck" else real(n)), contextlib.redirect_stdout(io.StringIO()):
+            rc = sc.inspect("disk.raw", root / "out", [root / "m.toml"])
+        return rc, root / "out"
+
+    def manifest(self):
+        return f'[[file]]\ndrive = "D"\npath = "/WINNT/system32/hal.dll"\nsha256 = "{hashlib.sha256(self.HAL).hexdigest()}"\n'
+
+    def test_a_disk_that_holds_the_files_passes_and_its_setup_log_is_kept(self):
+        rc, out = self.run_inspect({("D", "/WINNT/system32/hal.dll"): self.HAL, ("D", "/WINNT/setuplog.txt"): b"log"}, self.manifest())
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads((out / "checkinstall.json").read_text()), {"assertions": 1, "failed": 0})
+        self.assertEqual((out / "setuplog.txt").read_bytes(), b"log")
+
+    def test_a_changed_file_fails_and_a_disk_with_no_log_leaves_none(self):
+        rc, out = self.run_inspect({("D", "/WINNT/system32/hal.dll"): b"other"}, self.manifest())
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads((out / "checkinstall.json").read_text())["failed"], 1)
+        self.assertFalse((out / "setuplog.txt").exists())
+
+
+class VerifyTest(CachedDisk):
+    def setUp(self):
+        super().setUp()
+        self.inspected()
+        self.record()
+
+    def refused(self, key=None):
+        return sc.refusal(self.dir, key or self.key)
+
+    def test_a_missing_or_empty_disk_is_refused(self):
+        (self.dir / "disk.raw").write_bytes(b"")
+        self.assertIn("missing", self.refused())
+        (self.dir / "disk.raw").unlink()
+        self.assertIn("missing", self.refused())
+
+    def test_a_disk_with_no_provenance_is_refused(self):
+        (self.dir / "provenance.toml").unlink()
+        self.assertIn("no provenance.toml", self.refused())
+
+    def test_an_unreadable_provenance_is_refused(self):
+        (self.dir / "provenance.toml").write_text("recorded = [")
+        self.assertIn("does not parse", self.refused())
+
+    def test_an_unrecorded_disk_is_refused_whatever_else_it_says(self):
+        p = self.dir / "provenance.toml"
+        p.write_text(p.read_text().replace("recorded = true", "recorded = false\nunrecorded_reason = \"devrefresh\""))
+        self.assertIn("devrefresh", self.refused())
+        p.write_text(p.read_text().replace("recorded = false", "recorded = 1"))
+        self.assertIn("not recorded", self.refused())
+
+    def test_another_key_is_refused(self):
+        self.assertIn("not " + "f" * 16, self.refused("f" * 16))
+
+    def test_edited_inputs_that_no_longer_hash_to_the_key_are_refused(self):
+        p = self.dir / "provenance.toml"
+        p.write_text(p.read_text().replace("cd abc", "cd abd"))
+        self.assertIn("do not hash", self.refused())
+
+    def test_a_checkinstall_that_did_not_pass_is_refused(self):
+        p = self.dir / "provenance.toml"
+        p.write_text(p.read_text().replace('checkinstall = "passed"', 'checkinstall = "failed"'))
+        self.assertIn("'failed'", self.refused())
+
+    def test_the_command_exits_nonzero_with_the_reason(self):
+        self.assertEqual(run("verify", str(self.dir), "--key", self.key)[0], 0)
+        rc, out = run("verify", str(self.dir), "--key", "f" * 16)
+        self.assertEqual(rc, 1)
+        self.assertIn("setupcache: refused:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

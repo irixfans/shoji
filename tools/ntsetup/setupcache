@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""usage: setupcache stage ROOT FEATURES [--tree PATH]...   The hash of what builds the ARC tree Setup sees: devarc's sources, the path-dependency crates FEATURES switch on, and each
+                                                  extra --tree (a PROM's sources, say), so a stage change is a new key.
+       setupcache inspect DISK.raw OUTDIR [MANIFEST.toml...]   In the toolchain image, on a Setup-made disk after the guest stopped: runs checkinstall's assertions and
+                                                  writes OUTDIR/checkinstall.log, OUTDIR/checkinstall.json (assertion count and result) and, when Setup left one, OUTDIR/setuplog.txt.
+       setupcache record DIR --key K --check NAME --inputs FILE --inspected OUTDIR [--emulator PATH] [--args TEXT] [--wall SECONDS] [--toml FILE]
+                                                  Writes DIR/provenance.toml for the disk DIR/disk.raw: the inputs the key hashes, the emulator and its arguments, the Setup
+                                                  log's hash, the run's wall time and checkinstall's result. recorded is true only when checkinstall passed.
+       setupcache verify DIR --key K [--derived]  Exits 0 only for a recorded, passing disk whose provenance carries this key and whose inputs hash to it. A missing disk or
+                                                  provenance, an unrecorded or failed disk and a key mismatch each print why and exit 1. A disk tools/ntsetup/update derived
+                                                  is refused unless --derived: it never serves as a Setup disk, and with --derived it must name every step, the last one passing.
+A Setup-made disk is the cache's: a consumer calls verify before it copies the disk and never writes the cached one."""
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import sys
+import tempfile
+import time
+import tomllib
+
+HERE = pathlib.Path(__file__).resolve().parent
+SKIP_DIRS = {"target", "__pycache__", ".git", "out"}
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def key_of(inputs_text):
+    """The disk's key: the first 16 hex digits of SHA-256 over the inputs' text, exactly as boot's setup_stamp hashes it."""
+    return sha256(inputs_text.encode())[:16]
+
+
+def tree_files(root, skip_tests=False):
+    """Every regular file under ROOT as a sorted list of relative paths, leaving out build output and caches."""
+    out = []
+    for p in sorted(pathlib.Path(root).rglob("*")):
+        rel = p.relative_to(root)
+        if p.is_file() and not (set(rel.parts[:-1]) & SKIP_DIRS) and not p.name.endswith(".pyc"):
+            if skip_tests and (p.name.startswith("test_") or p.name == "README.md"):
+                continue
+            out.append(rel.as_posix())
+    return out
+
+
+def cargo(path):
+    return tomllib.loads((pathlib.Path(path) / "Cargo.toml").read_text())
+
+
+def feature_deps(manifest, features):
+    """The dependency names the feature list switches on, following feature-to-feature and dep: entries."""
+    table = manifest.get("features", {})
+    seen, deps, todo = set(), set(), list(features)
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        for item in table.get(f, []):
+            if item.startswith("dep:"):
+                deps.add(item[4:])
+            elif "/" in item:
+                deps.add(item.split("/", 1)[0].rstrip("?"))
+            elif item in table:
+                todo.append(item)
+            else:
+                deps.add(item)
+        if f not in table and f in manifest.get("dependencies", {}):
+            deps.add(f)
+    return deps
+
+
+def crate_closure(dirs):
+    """The crate directories DIRS and every path dependency they name, whichever feature uses it (a crate's own optional dependencies are in)."""
+    seen, todo = {}, list(dirs)
+    while todo:
+        d = pathlib.Path(todo.pop()).resolve()
+        if d in seen:
+            continue
+        seen[d] = True
+        for dep in cargo(d).get("dependencies", {}).values():
+            if isinstance(dep, dict) and "path" in dep:
+                todo.append(d / dep["path"])
+    return sorted(seen)
+
+
+def stage_hash(root, features, trees=()):
+    root = pathlib.Path(root).resolve()
+    dev = root / "devarc"
+    man = cargo(dev)
+    deps = man.get("dependencies", {})
+    on = {n for n, d in deps.items() if isinstance(d, dict) and "path" in d and not d.get("optional")}
+    on |= feature_deps(man, [f for f in features if f])
+    crates = crate_closure([dev / deps[n]["path"] for n in sorted(on) if isinstance(deps.get(n), dict) and "path" in deps[n]])
+    lines = []
+    for base, skip in [(dev, True)] + [(c, False) for c in crates] + [(root / t, False) for t in trees]:
+        base = pathlib.Path(base)
+        if not base.is_dir():
+            raise SystemExit(f"setupcache: stage input {base} is missing")
+        for rel in tree_files(base, skip):
+            lines.append(f"{sha256((base / rel).read_bytes())}  {base.relative_to(root).as_posix()}/{rel}")
+    return sha256(("\n".join(sorted(lines)) + "\n").encode())
+
+
+def load_module(name):
+    loader = importlib.machinery.SourceFileLoader(name, str(HERE / name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def inspect(disk_path, outdir, manifests):
+    """checkinstall's assertions on the disk, and the Setup log it holds; the result goes to OUTDIR. Returns the exit status."""
+    ci, pc = load_module("checkinstall"), load_module("probecheck")
+    outdir = pathlib.Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    disk = pc.Disk(str(disk_path))
+    manifest = ci.merge(tomllib.loads(pathlib.Path(m).read_text()) for m in manifests)
+    lists = {}
+
+    def exists(d, p):
+        lists.setdefault(d, disk.walk(d))
+        return any(n.upper() == p.upper() or n.upper().startswith(p.upper() + "/") for n in lists[d])
+
+    results = []
+    with tempfile.TemporaryDirectory() as t:
+        reader = []
+
+        def hive(name, key):
+            if not reader:
+                reader.append(pc.hive_reader(disk, pathlib.Path(t))[0])
+            return reader[0](name, key)
+
+        results = ci.check(manifest, disk.cat, exists, hive)
+    log = [f"checkinstall: {'ok  ' if ok else 'FAIL'} {text}" for ok, text in results]
+    bad = sum(not ok for ok, _ in results)
+    log.append(f"checkinstall: {len(results) - bad} of {len(results)} assertions hold" + (f", {bad} FAILED" if bad else ""))
+    (outdir / "checkinstall.log").write_text("\n".join(log) + "\n")
+    (outdir / "checkinstall.json").write_text(json.dumps({"assertions": len(results), "failed": bad}) + "\n")
+    setuplog = disk.cat("D", "/WINNT/setuplog.txt")
+    if setuplog is not None:
+        (outdir / "setuplog.txt").write_bytes(setuplog)
+    print("\n".join(log))
+    return 1 if bad else 0
+
+
+def q(v):
+    return json.dumps(v)
+
+
+def record(dirpath, key, check, inputs_file, inspected, emulator="", args="", wall=None, toml_file=None):
+    """Writes DIR/provenance.toml. The disk stays where it is; recorded is false, with the reason, unless checkinstall passed."""
+    d = pathlib.Path(dirpath)
+    inputs = pathlib.Path(inputs_file).read_text()
+    if key_of(inputs) != key:
+        raise SystemExit(f"setupcache: the inputs file hashes to {key_of(inputs)}, not the key {key}")
+    ins = pathlib.Path(inspected)
+    res = json.loads((ins / "checkinstall.json").read_text()) if (ins / "checkinstall.json").is_file() else None
+    log = ins / "setuplog.txt"
+    emu_hash = ""
+    if emulator and pathlib.Path(emulator).is_file():
+        h = hashlib.sha256()
+        with open(emulator, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        emu_hash = h.hexdigest()
+    if res is None:
+        result, reason = "missing", "checkinstall did not run"
+    elif res["failed"]:
+        result, reason = "failed", f"checkinstall: {res['failed']} of {res['assertions']} assertions failed"
+    else:
+        result, reason = "passed", ""
+    if log.is_file():
+        (d / "setuplog.txt").write_bytes(log.read_bytes())
+    if (ins / "checkinstall.log").is_file():
+        (d / "checkinstall.log").write_bytes((ins / "checkinstall.log").read_bytes())
+    lines = [
+        "# written by tools/ntsetup/setupcache; the cache's record of how this disk was made\n",
+        f"recorded = {'true' if result == 'passed' else 'false'}\n",
+        f"unrecorded_reason = {q(reason)}\n" if reason else "",
+        f"key = {q(key)}\n",
+        f"check = {q(check)}\n",
+        f"created = {q(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))}\n",
+        f"emulator = {q(emulator)}\n",
+        f"emulator_sha256 = {q(emu_hash)}\n",
+        f"args = {q(args)}\n",
+        f"setup_log_sha256 = {q(sha256(log.read_bytes()) if log.is_file() else '')}\n",
+        f"wall_seconds = {int(wall) if wall is not None else -1}\n",
+        f"check_toml_sha256 = {q(sha256(pathlib.Path(toml_file).read_bytes()) if toml_file else '')}\n",
+        f"checkinstall = {q(result)}\n",
+        f"checkinstall_assertions = {res['assertions'] if res else 0}\n",
+        "inputs = '''\n" + inputs + "'''\n",
+    ]
+    (d / "provenance.toml").write_text("".join(lines))
+    return result == "passed"
+
+
+def refusal(dirpath, key, derived=False, layout=None):
+    """Why a consumer may not use DIR's disk for KEY, or None when it may. A disk `update` derived from a Setup disk is never a base: it passes only with derived=True."""
+    d = pathlib.Path(dirpath)
+    if not (d / "disk.raw").is_file() or (d / "disk.raw").stat().st_size == 0:
+        return f"{d}/disk.raw is missing"
+    p = d / "provenance.toml"
+    if not p.is_file():
+        return f"{d} has no provenance.toml"
+    try:
+        prov = tomllib.loads(p.read_text())
+    except tomllib.TOMLDecodeError as e:
+        return f"{p} does not parse: {e}"
+    if prov.get("recorded") is not True:
+        return f"{d} is not recorded" + (f" ({prov['unrecorded_reason']})" if prov.get("unrecorded_reason") else "")
+    if bool(prov.get("derived")) != derived:
+        return f"{d} is a derived disk, which is never a base" if prov.get("derived") else f"{d} is a Setup disk, not a derived one"
+    if prov.get("base_key" if derived else "key") != key:
+        return f"{d} is for key {prov.get('base_key' if derived else 'key')}, not {key}"
+    if "inputs" not in prov or key_of(prov["inputs"]) != key:
+        return f"{d}'s recorded inputs do not hash to its key"
+    if derived:
+        return derived_refusal(d, prov, load_module("update").LAYOUT_CLASSES if layout is None else layout)
+    if prov.get("checkinstall") != "passed":
+        return f"{d}'s checkinstall result is {prov.get('checkinstall')!r}, not 'passed'"
+    return None
+
+
+def derived_refusal(d, prov, layout):
+    """Why a derived disk's steps do not stand: none, one missing a field, one by layout for a class with no equivalence test, or a last step that failed."""
+    steps = prov.get("update") or []
+    if not steps:
+        return f"{d} names no update step"
+    for i, s in enumerate(steps, 1):
+        missing = [k for k in ("driver", "form", "recipe_sha256", "files", "checkinstall") if not s.get(k)]
+        if missing:
+            return f"{d}'s update step {i} lacks {', '.join(missing)}"
+        if s["form"] == "layout" and s.get("class") not in layout:
+            return f"{d}'s update step {i} is by layout for class {s.get('class')!r}, which has no passing equivalence test"
+    if steps[-1]["checkinstall"] != "passed":
+        return f"{d}'s last update step ended with checkinstall {steps[-1]['checkinstall']!r}, not 'passed'"
+    return None
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("stage")
+    s.add_argument("root")
+    s.add_argument("features")
+    s.add_argument("--tree", action="append", default=[])
+    i = sub.add_parser("inspect")
+    i.add_argument("disk")
+    i.add_argument("outdir")
+    i.add_argument("manifests", nargs="*")
+    r = sub.add_parser("record")
+    r.add_argument("dir")
+    r.add_argument("--key", required=True)
+    r.add_argument("--check", required=True)
+    r.add_argument("--inputs", required=True)
+    r.add_argument("--inspected", required=True)
+    r.add_argument("--emulator", default="")
+    r.add_argument("--args", default="")
+    r.add_argument("--wall", type=int)
+    r.add_argument("--toml")
+    v = sub.add_parser("verify")
+    v.add_argument("dir")
+    v.add_argument("--key", required=True)
+    v.add_argument("--derived", action="store_true", help="DIR is a disk `update` derived from the Setup disk of KEY, not the Setup disk itself")
+    a = ap.parse_args(argv[1:])
+    if a.cmd == "stage":
+        print(stage_hash(a.root, a.features.split(","), a.tree))
+        return 0
+    if a.cmd == "inspect":
+        return inspect(a.disk, a.outdir, a.manifests)
+    if a.cmd == "record":
+        ok = record(a.dir, a.key, a.check, a.inputs, a.inspected, a.emulator, a.args, a.wall, a.toml)
+        print(f"setupcache: {a.dir}: " + ("recorded" if ok else "NOT recorded (checkinstall did not pass)"))
+        return 0 if ok else 1
+    why = refusal(a.dir, a.key, a.derived)
+    if why:
+        print(f"setupcache: refused: {why}")
+        return 1
+    print(f"setupcache: {a.dir}: recorded, key {a.key}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

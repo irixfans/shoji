@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -207,6 +208,10 @@ class Drivers(Tree):
               'identifier = "SGI-IOC3-KEYB"\npointer_identifier = "SGI-IOC3M"\npointer_key = "ioc3ptr"\ndescription = "SGI IOC3 keyboard"\n'
               'pointer_description = "SGI IOC3 pointer"\n')
 
+    # the Indy's keyboard: our identifiers on the real 8042, mapped onto Microsoft's i8042prt entries
+    STOCK = ('\n[[driver]]\nname = "ioc2kbd"\nclass = "keyboard"\nroutes = ["text"]\nstock = "i8042prt"\n'
+             'identifier = "SGI-IOC2-KEYB"\npointer_identifier = "SGI-IOC2M"\npointer_key = "ioc2ptr"\n')
+
     def setUp(self):
         super().setUp()
         self.cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
@@ -256,6 +261,44 @@ class Drivers(Tree):
         got = sorted("$OEM$/" + str(p.relative_to(out / "cd" / "$OEM$")) for p in (out / "cd" / "$OEM$").rglob("*") if p.is_file() and "TEXTMODE" not in p.parts and "IOC3" in str(p))
         self.assertEqual(got, ["$OEM$/$$/SYSTEM32/DRIVERS/IOC3KBD.SYS", "$OEM$/$$/SYSTEM32/IOC3KBD.DLL", "$OEM$/IOC3KBD/OEMSETUP.INF"])
         self.assertTrue((out / "ls/IOC3KBD/OEMSETUP.INF").is_file())
+
+    def test_a_stock_keyboard_map_is_clean_and_installs_nothing_of_ours(self):
+        d = self.src(self.STOCK)
+        self.assertEqual(self.lint(d), [])
+        out = self.t / "o"
+        mkoem.build(d, out, self.builds(), self.cd, drivers_dir=self.drv)
+        built = mkoem.tomllib.loads((out / "manifest.toml").read_text())
+        self.assertEqual(built["driver"][0]["stock"], "i8042prt")
+        self.assertNotIn("service", built)
+        self.assertFalse(any("IOC2" in f["dest"].upper() for f in built["file"]))
+        self.assertFalse((out / "cd/MIPS/I8042PRT.SYS").exists())
+        self.assertEqual(sifedit.driver_lines(built["driver"], SYNTH_SIF)["Map.Keyboard"], ["ioc2kbd = SGI-IOC2-KEYB"])
+
+    def test_a_stock_keyboard_map_beside_a_driver_of_ours_keeps_the_service_list_to_ours(self):
+        out = self.t / "o"
+        mkoem.build(self.src(self.STOCK + self.DRIVER.replace("SGI-IOC3", "SGI-IOC4")), out, self.builds(), self.cd, drivers_dir=self.drv)
+        built = mkoem.tomllib.loads((out / "manifest.toml").read_text())
+        self.assertEqual([s["name"] for s in built["service"]], ["ioc3kbd"])
+
+    def test_lint_fails_on_a_stock_map_that_carries_a_driver_of_ours(self):
+        for extra, want in (('sys = "build:ioc3kbd.sys"\n', "sys"), ('start = 1\n', "start"), ('group = "Pointer Port"\n', "group"),
+                            ('description = "SGI IOC2 keyboard"\n', "description"), ('files = ["drv:ioc3kbd/oemsetup.inf"]\n', "files")):
+            self.assertIn(f"driver ioc2kbd: a stock driver has no {want}; nothing of ours is installed", self.lint(self.src(self.STOCK + extra)), want)
+
+    def test_lint_fails_on_a_wrong_stock_table(self):
+        for old, new, want in (
+            ('class = "keyboard"', 'class = "display"', "driver ioc2kbd: a stock driver is a keyboard map (class 'display')"),
+            ('["text"]', '["text", "unattended"]', "driver ioc2kbd: a stock driver has the text route only (routes ['text', 'unattended'])"),
+            ('pointer_key = "ioc2ptr"\n', "", "driver ioc2kbd: pointer_key is missing"),
+            ('name = "ioc2kbd"', 'name = "ioc2kbd_long"', "driver ioc2kbd_long: the name is the entry key, so 1 to 8 lower-case letters, digits or _"),
+            ('stock = "i8042prt"', 'stock = "kbdhid"', "driver ioc2kbd: the stock service kbdhid is not on the CD"),
+        ):
+            self.assertIn(want, self.lint(self.src(self.STOCK.replace(old, new))), want)
+
+    def test_lint_fails_on_a_stock_map_with_no_retail_entry_and_on_a_retail_identifier(self):
+        self.assertTrue(any("retail entries for service i8042prt" in p for p in self.lint(self.src(self.STOCK)) + mkoem.lint(
+            self.src(self.STOCK), mkoem.Cd(CD_PATHS, SYNTH_SIF.replace("i8042prt", "other")), self.drv)))
+        self.assertTrue(any("matches the retail pattern" in p for p in self.lint(self.src(self.STOCK.replace("SGI-IOC2-KEYB", "PCAT_ENHANCED")))))
 
     def test_lint_fails_on_a_stock_service_name(self):
         d = self.src(self.DRIVER.replace('name = "ioc3kbd"', 'name = "i8042prt"'))
@@ -389,6 +432,77 @@ class Build(Tree):
         text = (self.t / "o" / "manifest.toml").read_text()
         self.assertIn(mkoem.sha(self.t / "b-hal"), text)
         self.assertIn('dest = "MIPS/I8042PRT.SYS"', text)
+
+
+class Bench(Tree):
+    """`--bench` adds the INF that sets the Run value for D:\\BENCH.BAT, and the cmdlines.txt line that runs it, to any family's tree."""
+    RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\BENCH.INF"'
+
+    def built(self, src):
+        out = self.t / src.replace("/", "-")
+        mkoem.build(REPO / src, out, fake_builds(self.t, src), bench=True)
+        return out
+
+    def test_every_family_lints_clean_as_a_bench_tree(self):
+        for src in LAYOUTS:
+            self.assertEqual(mkoem.lint(REPO / src, bench=True), [], src)
+
+    def test_a_family_with_a_cmdlines_gets_one_more_line_in_its_own_line_endings(self):
+        out = self.built("ip35/setup")
+        own = (REPO / "ip35/setup/cmdlines.txt").read_bytes()
+        got = (out / "cd/$OEM$/CMDLINES.TXT").read_bytes()
+        self.assertTrue(own.endswith(b"\r\n") and got == own + self.RUN.encode() + b"\r\n")
+        self.assertEqual((out / "ls/CMDLINES.TXT").read_bytes(), got)
+
+    def test_a_family_with_none_gets_a_cmdlines_that_runs_only_the_bench_inf(self):
+        out = self.built("ip27/setup")
+        self.assertEqual((out / "cd/$OEM$/CMDLINES.TXT").read_text(), "[Commands]\n" + self.RUN + "\n")
+
+    def test_the_inf_is_in_both_trees_with_the_run_value_for_the_batch_file(self):
+        out = self.built("ip27/setup")
+        inf = (out / "ls/BENCH.INF").read_bytes()
+        self.assertEqual((out / "cd/$OEM$/BENCH.INF").read_bytes(), inf)
+        self.assertEqual(inf, (HERE / "bench/bench.inf").read_bytes())
+        text = inf.decode()
+        self.assertIn('HKLM,"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run","Bench",0,', text)
+        # the guard: a disk whose check left no batch file must not show a missing-file box at logon
+        self.assertIn("if exist D:\\BENCH.BAT call D:\\BENCH.BAT", text)
+
+    def test_the_built_manifest_hashes_both_new_files_and_the_derived_cmdlines(self):
+        out = self.built("ip35/setup")
+        m = tomllib.loads((out / "manifest.toml").read_text())
+        by = {f["dest"]: f["sha256"] for f in m["file"]}
+        self.assertEqual(by["$OEM$/BENCH.INF"], mkoem.sha(out / "cd/$OEM$/BENCH.INF"))
+        self.assertEqual(by["$OEM$/CMDLINES.TXT"], mkoem.sha(out / "cd/$OEM$/CMDLINES.TXT"))
+        self.assertNotEqual(by["$OEM$/CMDLINES.TXT"], mkoem.sha(REPO / "ip35/setup/cmdlines.txt"))
+        self.assertFalse((out / "cmdlines.bench.txt").exists())
+
+    def test_without_bench_the_tree_is_unchanged(self):
+        out = self.t / "plain"
+        mkoem.build(REPO / "ip35/setup", out, fake_builds(self.t, "ip35/setup"))
+        self.assertFalse((out / "cd/$OEM$/BENCH.INF").exists())
+        self.assertEqual((out / "cd/$OEM$/CMDLINES.TXT").read_bytes(), (REPO / "ip35/setup/cmdlines.txt").read_bytes())
+
+    def test_a_cmdlines_that_already_runs_a_bench_inf_or_has_other_sections_is_refused(self):
+        d = self.copy("ip35/setup")
+        (d / "cmdlines.txt").write_bytes(b"[Commands]\r\n\".\\BENCH.INF\"\r\n")
+        with self.assertRaises(SystemExit) as e:
+            mkoem.lint(d, bench=True)
+        self.assertIn("already runs", str(e.exception))
+        (d / "cmdlines.txt").write_bytes(b"[Commands]\r\n[Other]\r\n")
+        with self.assertRaises(SystemExit) as e:
+            mkoem.lint(d, bench=True)
+        self.assertIn("one [Commands] section", str(e.exception))
+
+    def test_a_tree_that_lists_a_bench_inf_of_its_own_is_a_duplicate(self):
+        d = self.copy("ip35/setup")
+        (d / "x.inf").write_bytes(b"x")
+        with open(d / "manifest.toml", "a") as f:
+            f.write('\n[[file]]\ndest = "$OEM$/BENCH.INF"\nsource = "x.inf"\n')
+        self.assertIn("$OEM$/BENCH.INF is listed twice", mkoem.lint(d, bench=True))
+
+    def test_the_command_line_takes_the_flag(self):
+        self.assertEqual(mkoem.main(["mkoem", "lint", str(REPO / "ip22/setup"), "--bench"]), 0)
 
 
 @unittest.skipUnless(XORRISO, "needs xorriso")
@@ -566,6 +680,25 @@ class DriverCd(CdFixture, Drivers):
         self.assertIn(b"ioc3kbd = ioc3kbd.sys,4\r\n", new)
         self.assertEqual(list(self.t.glob(".mkiso.*")), [])
 
+    def test_a_stock_keyboard_map_builds_a_cd_that_verifies_with_microsofts_driver_untouched(self):
+        d = self.src(self.STOCK)
+        mkoem.build(d, self.out, self.builds(), self.cd, drivers_dir=self.drv)
+        r = self.mkiso()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        got, was = mkoem.iso_files(self.new), mkoem.iso_files(self.iso)
+        self.assertEqual(sorted(p for p in was if got[p] != was[p]), ["MIPS/TXTSETUP.SIF"])
+        self.assertFalse(any("IOC2" in p for p in got))
+        new = mkoem.iso_read(self.new, "MIPS/TXTSETUP.SIF")
+        self.assertIn(b"ioc2kbd = SGI-IOC2-KEYB\r\n", new)
+        self.assertIn(b'ioc2ptr = "Mouse Port Mouse",files.i8042,i8042prt\r\n', new)
+        self.assertEqual(mkoem.iso_read(self.new, "MIPS/I8042PRT.SYS"), b"ms-I8042PRT.SYS")
+
+    def test_a_stock_map_whose_sif_lacks_the_lines_fails_verify(self):
+        mkoem.build(self.src(self.STOCK), self.t / "s", self.builds(), self.cd, drivers_dir=self.drv)
+        subprocess.run(["xorriso", "-indev", self.iso, "-outdev", self.t / "plain.iso", "-map", self.t / "s" / "cd", "/", "-commit"], check=True, capture_output=True)
+        self.assertEqual(mkoem.verify(self.t / "s" / "manifest.toml", self.iso, self.t / "plain.iso"),
+                         ["MIPS/TXTSETUP.SIF is not the CD's file plus exactly the manifest's driver lines"])
+
     def test_a_sif_without_the_drivers_lines_fails_the_check(self):
         subprocess.run(["xorriso", "-indev", self.iso, "-outdev", self.t / "plain.iso", "-map", self.out / "cd", "/", "-commit"], check=True, capture_output=True)
         bad = mkoem.verify(self.out / "manifest.toml", self.iso, self.t / "plain.iso")
@@ -634,6 +767,24 @@ class Prepare(Tree):
                           "MIPS/I8042PRT.SYS", "MIPS/WINNT.SIF"])
         ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$/TEXTMODE"], env=env, capture_output=True, text=True)
         self.assertIn("ORIGINT.DLL", ls.stdout.upper())
+
+    def test_bench_puts_the_inf_and_its_command_in_the_cd_and_the_local_source(self):
+        cd = self.t / "cd" / "MIPS"
+        cd.mkdir(parents=True)
+        (cd / "KBDUS.DLL").write_bytes(b"kbd")
+        (cd / "I8042PRT.SYS").write_bytes(b"ms")
+        iso = self.t / "nt.iso"
+        subprocess.run(["xorriso", "-outdev", iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
+        b = fake_builds(self.t, "ip27/setup")
+        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup"), "BENCH": "1"}
+        r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        on_cd = mkoem.iso_files(self.t / "m" / "setup.iso")
+        self.assertIn("$OEM$/BENCH.INF", on_cd)
+        self.assertIn("$OEM$/CMDLINES.TXT", on_cd)
+        ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$"], env=env, capture_output=True, text=True)
+        self.assertIn("BENCH.INF", ls.stdout.upper())
+        self.assertIn("CMDLINES.TXT", ls.stdout.upper())
 
 
 if __name__ == "__main__":

@@ -70,6 +70,47 @@ class Lines(unittest.TestCase):
         self.assertEqual(sifedit.driver_lines([{**KBD, "routes": ["unattended"]}]), {})
 
 
+STOCK = {"name": "ioc2kbd", "class": "keyboard", "routes": ["text"], "stock": "i8042prt", "identifier": "SGI-IOC2-KEYB", "pointer_identifier": "SGI-IOC2M",
+         "pointer_key": "ioc2ptr"}
+
+
+class Stock(unittest.TestCase):
+    """A keyboard map onto a Microsoft driver: our identifiers, the retail entries' own text, nothing of ours loaded."""
+
+    def test_adds_only_the_maps_and_copies_of_the_retail_entries(self):
+        add = sifedit.driver_lines([STOCK], SIF)
+        self.assertEqual(add, {
+            "Map.Keyboard": ["ioc2kbd = SGI-IOC2-KEYB"],
+            "Map.Mouse": ['ioc2ptr = "SGI-IOC2M"'],
+            "Keyboard": ['ioc2kbd = "XT, AT, or Enhanced Keyboard",files.i8042,i8042prt'],
+            "Mouse": ['ioc2ptr = "Mouse Port Mouse",files.i8042,i8042prt']})
+
+    def test_extended_keeps_every_line_and_loads_nothing_of_ours(self):
+        out = sifedit.extended(SIF.encode("latin-1"), [STOCK]).decode("latin-1")
+        self.assertTrue(sifedit.added_only(SIF, out))
+        self.assertIn("STANDARD = PCAT_ENHANCED\r\nioc2kbd = SGI-IOC2-KEYB\r\n", out)
+        self.assertEqual(out.count("[Extenders.Load]"), 1)
+        self.assertNotIn("ioc2kbd.sys", out)
+        self.assertNotIn("files.ioc2kbd", out)
+
+    def test_no_retail_entry_for_the_service_is_refused(self):
+        with self.assertRaises(ValueError):
+            sifedit.extended(SIF.encode("latin-1"), [{**STOCK, "stock": "kbdhid"}])
+
+    def test_two_retail_entries_need_a_named_key(self):
+        two = SIF.replace("[Keyboard]\r\n", '[Keyboard]\r\nenh = "Other",files.i8042,i8042prt\r\n')
+        self.assertIn("2 retail entries", sifedit.retail_collisions(two, [STOCK])[0])
+        add = sifedit.driver_lines([{**STOCK, "stock_key": "enh"}], two)
+        self.assertEqual(add["Keyboard"], ['ioc2kbd = "Other",files.i8042,i8042prt'])
+
+    def test_a_retail_identifier_or_key_still_collides(self):
+        self.assertTrue(sifedit.retail_collisions(SIF, [{**STOCK, "identifier": "pcat_enhanced"}]))
+        self.assertTrue(any("is a retail key" in b for b in sifedit.retail_collisions(SIF, [{**STOCK, "name": "standard"}])))
+
+    def test_clean_names_find_nothing(self):
+        self.assertEqual(sifedit.retail_collisions(SIF, [STOCK, KBD]), [])
+
+
 class Extended(unittest.TestCase):
     def test_original_lines_survive_and_ours_go_after_each_sections_last_entry(self):
         out = sifedit.extended(SIF.encode("latin-1"), [KBD, DISP]).decode("latin-1")

@@ -42,6 +42,22 @@ class Cli(unittest.TestCase):
         self.assertIn(b"pcmcia = pcmcia.sys,4\r\nioc3kbd = ioc3kbd.sys,4\r\n", out)
         self.assertTrue(out.endswith(b"\r\n\x1a"))
 
+    def test_a_stock_keyboard_map_adds_maps_and_retail_entry_copies_only(self):
+        (self.t / "m.toml").write_text('[[driver]]\nname = "ioc2kbd"\nclass = "keyboard"\nroutes = ["text"]\nstock = "i8042prt"\nidentifier = "SGI-IOC2-KEYB"\n'
+                                       'pointer_identifier = "SGI-IOC2M"\npointer_key = "ioc2ptr"\n')
+        self.assertEqual(self.run_cli(), 0)
+        out = (self.t / "out.sif").read_bytes()
+        self.assertTrue(sifedit.added_only(SIF.encode("latin-1"), out))
+        self.assertIn(b"STANDARD = PCAT_ENHANCED\r\nioc2kbd = SGI-IOC2-KEYB\r\n", out)
+        self.assertIn(b'ioc2ptr = "Mouse Port Mouse",files.i8042,i8042prt\r\n', out)
+        self.assertNotIn(b"ioc2kbd.sys", out)
+
+    def test_a_stock_map_with_no_retail_entry_fails_and_writes_nothing(self):
+        (self.t / "m.toml").write_text('[[driver]]\nname = "ioc2kbd"\nclass = "keyboard"\nroutes = ["text"]\nstock = "kbdhid"\nidentifier = "SGI-IOC2-KEYB"\n'
+                                       'pointer_identifier = "SGI-IOC2M"\npointer_key = "ioc2ptr"\n')
+        self.assertEqual(self.run_cli(), 1)
+        self.assertFalse((self.t / "out.sif").exists())
+
     def test_a_manifest_with_no_driver_copies_the_file(self):
         (self.t / "m.toml").write_text("")
         self.assertEqual(self.run_cli(), 0)

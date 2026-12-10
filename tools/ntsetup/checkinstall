@@ -3,7 +3,8 @@
 says Setup installed: each file by SHA-256, each service's Start, Type and Group, CSDVersion, named registry values, and that the listed leftovers
 (the local source) are gone. Needs mtools and hivexsh. The manifest is TOML: `csdversion`, and arrays of tables `file` (drive, path, sha256),
 `service` (name, start, type, group), `value` (hive, key, name, expect) and `absent` (drive, path). Several manifests are merged: tools/ntsetup/mkoem's
-built manifest adds each file's hash and, for a `file` with `installed` paths, one assertion for each."""
+built manifest adds each file's hash and, for a `file` with `installed` paths, one assertion for each. A disk tools/ntsetup/devrefresh edited (UNRECORDED in its name, or
+`recorded = false` in the provenance.toml beside it) is refused, because what it holds is no Setup result."""
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -73,7 +74,27 @@ def check(manifest, read, exists, hive):
     return out
 
 
+def unrecorded(disk):
+    """Why DISK is no recorded Setup result (a devrefresh disk), or None."""
+    real = pathlib.Path(disk).resolve()
+    if "UNRECORDED" in real.name:
+        return f"{real.name} is marked UNRECORDED"
+    prov = real.with_name("provenance.toml")
+    if prov.is_file():
+        try:
+            rec = tomllib.loads(prov.read_text()).get("recorded")
+        except tomllib.TOMLDecodeError as e:
+            return f"{prov} does not parse: {e}"
+        if rec is False:
+            return f"{prov} says recorded = false"
+    return None
+
+
 def main(argv):
+    why = unrecorded(argv[1])
+    if why:
+        print(f"checkinstall: refused: {why}")
+        return 2
     pc = probecheck()
     disk = pc.Disk(argv[1])
     manifest = merge(tomllib.loads(pathlib.Path(m).read_text()) for m in argv[2:])

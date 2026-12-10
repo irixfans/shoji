@@ -107,9 +107,22 @@ def quote(value, force=False):
     return f'"{value}"' if force or not re.fullmatch(r"[A-Za-z0-9_*\-]+", value) else value
 
 
-def driver_lines(drivers):
+def stock_entry(sif_text, sec, service, key=None):
+    """(key, value) of the retail [SEC] line whose last field is SERVICE, or the one called KEY. ValueError unless exactly one matches."""
+    found = []
+    for l in section_body(sif_text or "", sec) or []:
+        k, eq, v = l.partition("=")
+        if eq and (k.strip().lower() == key.lower() if key else v.rsplit(",", 1)[-1].strip().strip('"').lower() == service.lower()):
+            found.append((k.strip(), v.strip()))
+    if len(found) != 1:
+        raise ValueError(f"[{sec}] has {len(found)} retail entries for service {service}" + (f" and key {key}" if key else "") + "; name the one with stock_key")
+    return found[0]
+
+
+def driver_lines(drivers, sif_text=None):
     """{section: [lines]} that the text-mode [[driver]] tables add: the maps for their identifiers, the entries, the file lists and the loader's list.
-    The keyboard class is both keyboard and pointer (one service, as i8042prt is) and goes in [Extenders.Load] so the loader starts it."""
+    The keyboard class is both keyboard and pointer (one service, as i8042prt is) and goes in [Extenders.Load] so the loader starts it.
+    A `stock` driver adds only the maps and copies of the retail entries (read from SIF_TEXT) for that stock service: nothing of ours is loaded or installed."""
     add = {}
 
     def put(sec, line):
@@ -119,6 +132,12 @@ def driver_lines(drivers):
         if "text" not in d.get("routes", []):
             continue
         n, cls = d["name"], d["class"]
+        if d.get("stock"):
+            put("Map.Keyboard", f"{n} = {quote(d['identifier'])}")
+            put("Map.Mouse", f"{d['pointer_key']} = {quote(d['pointer_identifier'], True)}")
+            put("Keyboard", f"{n} = {stock_entry(sif_text, 'Keyboard', d['stock'], d.get('stock_key'))[1]}")
+            put("Mouse", f"{d['pointer_key']} = {stock_entry(sif_text, 'Mouse', d['stock'], d.get('stock_pointer_key'))[1]}")
+            continue
         files = f"files.{n}"
         put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,_x,4,1")
         if d.get("dll"):
@@ -166,7 +185,10 @@ def _clash(ours, retail):
 def retail_collisions(sif_text, drivers):
     """Problems between the text-mode drivers and the retail SIF: a map pattern one of its patterns matches (or ours match), a key or a file name it already has,
     and two drivers with one pattern."""
-    add = driver_lines(drivers)
+    try:
+        add = driver_lines(drivers, sif_text)
+    except ValueError as e:
+        return [str(e)]
     bad = []
     mine = _maps(add)
     for i, (sec, key, pat) in enumerate(mine):
@@ -194,4 +216,4 @@ def extended(sif, drivers):
     bad = retail_collisions(text, drivers)
     if bad:
         raise ValueError("; ".join(bad))
-    return extend(text, driver_lines(drivers)).encode("latin-1")
+    return extend(text, driver_lines(drivers, text)).encode("latin-1")
