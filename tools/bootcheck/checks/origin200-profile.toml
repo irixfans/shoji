@@ -1,0 +1,53 @@
+name = "origin200-profile"
+about = """Origin 200 (QEMU origin200, `origin200-desktop`'s machine and disk) and the profile interrupt: `proftest.exe`, a Win32 program of ours on D: and in the Run key, starts after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP27 HAL runs the profile interrupt on the processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin QEMU=.../qemu-system-mips64 SETUP_DISKS=... tools/bootcheck/boot origin200-profile"
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, as origin200-dump's: the program starts after it
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# proftest.txt on D:, read from the kept disk: every call answered, at least 1000 hits (a 1 ms interval over two seconds gives about 2000, so
+# this also tests the interval's units) and none after the stop
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'

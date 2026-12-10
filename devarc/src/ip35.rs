@@ -23,7 +23,7 @@ use crate::isp::{Isp, IspDisk, Rings};
 #[cfg(feature = "isp12160")]
 use crate::isp12160::{Chip, Mem, QDisk, Win};
 
-/// The Origin 300's way back to IRIX: the stage's menu entry and `OSMODE=irix` at a restart.
+/// The way back to IRIX: the stage's menu entry and `OSMODE=irix` at a restart.
 #[cfg(feature = "irix")]
 #[path = "ip35_irix.rs"]
 mod irix;
@@ -56,6 +56,8 @@ const NAME: &str =
 const COUNT_HZ: u32 = 250_000_000;
 /// The Bedrock memory configuration the reset code writes: bank 0 only, 256 MiB.
 const RAM_BYTES: u32 = 256 << 20;
+/// What the stage describes from the PROM's bank word: the KSEG0 and KSEG1 views reach 512 MiB, which is also what NT allocates below.
+const MAX_RAM_BYTES: u32 = 512 << 20;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = 0x60;
 const PERMANENT_PAGES: (u32, u32) = (2, 4);
@@ -102,6 +104,7 @@ const fn permanent(lo: u32, hi: u32) -> bool {
 // Checked when the stage is built: sorted, inside RAM, and the environment page, the staged image and the switch region
 // all sit in firmware-permanent descriptors that do not overlap.
 const _: () = {
+    assert!(RAM_BYTES <= MAX_RAM_BYTES && MAX_RAM_BYTES <= 512 << 20, "RAM is addressed through KSEG0 and KSEG1 only");
     let mut i = 0;
     while i < FIXED.1 {
         assert!(FIXED.0[i].0 < FIXED.0[i].1 && FIXED.0[i].1 <= RAM_BYTES >> 12, "a fixed descriptor is empty or past RAM");
@@ -125,13 +128,21 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 /// interface's presence registers, which say how many processors the node has.
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
-/// The Fuel's VPro board: widget 13's small window, one 16 MiB page of its own (the even page of a pair whose odd page is left invalid).
+/// The VPro's crossbar widget: 13 on the Fuel, 12 on the Tezro and Onyx 350 (chips platforms/ip35/graphics-widget-attach.md).
+/// Its small window is one 16 MiB page of its own, the even page of a pair whose odd page is left invalid.
 #[cfg(feature = "vpro")]
-const VPRO_WIDGET: u8 = 13;
+const VPRO_WIDGET: u8 = if cfg!(feature = "pic") { 12 } else { 13 };
 #[cfg(feature = "vpro")]
 const VPRO_PHYS: u32 = (VPRO_WIDGET as u32) << 24;
 #[cfg(feature = "vpro")]
 const VA_VPRO: u32 = 0xc800_0000;
+/// An Onyx 350's InfiniteReality4 pipe at widget 10, whose window the stage only reads to name it in a refusal.
+#[cfg(feature = "pic")]
+const IR4_WIDGET: u32 = 10;
+#[cfg(feature = "pic")]
+const IR4_PHYS: u32 = IR4_WIDGET << 24;
+#[cfg(feature = "pic")]
+const VA_IR4: u32 = 0xca00_0000;
 /// A Tezro's second PIC at widget 11, mapped on its own so the widget need not pair with a neighbour.
 #[cfg(feature = "pic")]
 const SECOND_PHYS: u32 = (pic::SECOND_WIDGET as u32) << 24;
@@ -146,8 +157,32 @@ const IOC3_WIN: u32 = 0x60_0000;
 const UART: u32 = VA_HEAD_F + IOC3_WIN + 0x20178; // byte registers, stride 1
 /// Where the first IOC3 card's BAR0 goes on head E, past the display's and the ISP1040s'.
 const IOC3_CARD_PCI: u32 = 0x1100_0000;
-/// The Bedrock's entry widget as the XBridge's packets name it (the model's host-widget default).
-const BEDROCK_WIDGET: u32 = 0xa;
+/// The Bedrock's I/O interface widget control register through the hub window (chips devices/bedrock_ii, `widget_control`):
+/// bits 3:0 are its own crossbar widget, the port the bridges' packets name.
+const II_WIDGET_CONTROL: u32 = 0x0140_0020;
+/// The widget `read_bedrock_widget` read and whether it can be the Bedrock's; zero, unread, is not usable.
+static BEDROCK: Global<(u32, bool)> = Global::new((0, false));
+
+fn bedrock_widget() -> u32 {
+    BEDROCK.m().0
+}
+
+/// Reads the Bedrock's widget through the mapped hub window. Below 8 is no crossbar port, and a bridge's own widget in `bridges`
+/// cannot be the Bedrock's; neither falls back to a default.
+fn read_bedrock_widget(bridges: &[u32]) {
+    let w = (unsafe { ld64(VA_HUB + (II_WIDGET_CONTROL - HUB_PHYS)) }.swap_bytes() & 0xf) as u32;
+    *BEDROCK.m() = (w, w >= 8 && !bridges.contains(&w));
+}
+
+/// Stops with the reason when the register gave no usable widget; the heads were left as the PROM had them.
+fn require_bedrock_widget() {
+    let (w, ok) = *BEDROCK.m();
+    if !ok {
+        arcfw::p!("Bedrock widget control register reads widget {:#x}: below 8 or a bridge's own, so no port; stopping\n", w);
+        loop {}
+    }
+}
+
 /// PCI class code of an OpenHCI controller (serial bus, USB, OpenHCI), and where its BAR0 goes on
 /// head F: a megabyte clear of the IOC3's.
 const CLASS_OHCI: u32 = 0x000c_0310;
@@ -163,6 +198,15 @@ const RETRY_HOLD: u32 = 4 << 16;
 const ISP12160_PCI: u32 = 0x1020_0000;
 /// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
 const IOC3_PIN: u32 = 0;
+/// The controller, keyboard and pointer identifiers of the board's own PS/2 chip, mapped by the `[[driver]]` table of its `ip35/setup-*`
+/// directory: the Fuel's IOC3 and the PIC boards' IOC4. The Origin 300 has none on board.
+const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "pic") {
+    Some(("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"))
+} else if cfg!(feature = "fuel") {
+    Some(("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"))
+} else {
+    None
+};
 
 // ---- reset, exceptions and the probe guard
 
@@ -577,6 +621,11 @@ impl odsy::Stall for Bus {
 fn start_vpro() -> Option<odsy::display::Config> {
     use odsy::{probe, startup, Window};
     let mut bus = Bus;
+    // A PIC board may have no VPro, and an empty crossbar port takes a bus error.
+    if guarded_read(io_va(VPRO_PHYS)).is_none() {
+        arcfw::p!("VPro: nothing answers at widget {}; no display node\n", VPRO_WIDGET);
+        return None;
+    }
     let lane = match probe::probe_lane(&mut bus, u64::from(VPRO_PHYS)) {
         Ok(l) => l,
         Err(e) => {
@@ -585,7 +634,7 @@ fn start_vpro() -> Option<odsy::display::Config> {
         }
     };
     let win = Window { base: u64::from(VPRO_PHYS), lane };
-    match startup::start(&mut bus, &win, BEDROCK_WIDGET, None) {
+    match startup::start(&mut bus, &win, bedrock_widget(), None) {
         Ok(b) => {
             arcfw::p!("VPro: rev {}, {} MB, lane {:?}; started without microcode or timing tables\n", b.revision, b.memory_mb, lane);
             Some(odsy::display::Config::on_node(VPRO_WIDGET, lane))
@@ -818,7 +867,7 @@ fn cache_keys() -> (u32, u32) {
 #[cfg(not(feature = "pic"))]
 fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
     let (page, entry) = hal_words();
-    let words: [u32; 20] = [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 4, BOARD_KIND, 14, 15, BEDROCK_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots, page, ENV_BYTES, entry];
+    let words: [u32; 20] = [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 4, BOARD_KIND, 14, 15, bedrock_widget(), 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots, page, ENV_BYTES, entry];
     let mut b = [0u8; 80];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
@@ -832,7 +881,7 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize) {
     let (page, entry) = hal_words();
     let block = pic::block::Block {
         widget: pic::WIDGET,
-        bedrock_widget: BEDROCK_WIDGET as u8,
+        bedrock_widget: bedrock_widget() as u8,
         nasid: 0,
         cpu_slices: 1,
         ioc4_pin: ip53::IOC4_PIN as u8,
@@ -911,13 +960,17 @@ fn setup_xbridge() {
     unsafe {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
         map_io_pair(1, VA_HUB, HUB_PHYS, 0);
+        // the Fuel's VPro is widget 13
+        read_bedrock_widget(if cfg!(feature = "vpro") { &[14, 15, 13] } else { &[14, 15] });
         #[cfg(feature = "vpro")]
         map_io_pair(3, VA_VPRO, VPRO_PHYS, 0);
         hand_off_bridge(VA_HEAD_E);
         hand_off_bridge(VA_HEAD_F);
-        // both heads' direct maps aim at the Bedrock's crossbar widget
-        bridge32(VA_HEAD_E, 0x80, BEDROCK_WIDGET << 20);
-        bridge32(VA_HEAD_F, 0x80, BEDROCK_WIDGET << 20);
+        // both heads' direct maps aim at the Bedrock's crossbar widget; `boot` stops before any DMA if there is none
+        if BEDROCK.m().1 {
+            bridge32(VA_HEAD_E, 0x80, bedrock_widget() << 20);
+            bridge32(VA_HEAD_F, 0x80, bedrock_widget() << 20);
+        }
         // the IO-8's IOC3 on head F: BAR0, memory and bus master, a device window, chip control, 8N1
         bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x10), 0x1000_0000);
         bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x04), 0x6);
@@ -1125,8 +1178,8 @@ fn boot() -> ! {
     #[cfg(feature = "chain")]
     if let Some(r) = saved_record() {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
-        // the PROM's memory configuration gives the size, up to what the stage addresses; one guarded read at its top checks it
-        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND).min(u64::from(RAM_BYTES)) as u32;
+        // the PROM's memory configuration gives the size, up to 512 MiB; one guarded read at its top checks it
+        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND).min(u64::from(MAX_RAM_BYTES)) as u32;
         if saved != 0 && guarded_read(0xa000_0000 + saved - 4).is_some() {
             plat.ram_bytes = saved;
             arcfw::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", saved >> 20);
@@ -1135,6 +1188,9 @@ fn boot() -> ! {
         }
     }
     arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
+    require_bedrock_widget();
+    #[cfg(not(feature = "pic"))]
+    arcfw::p!("Bedrock at widget {:#x} (read from its widget control register)\n", bedrock_widget());
     #[cfg(feature = "pic")]
     ip53::report();
 
@@ -1148,13 +1204,17 @@ fn boot() -> ! {
     let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, c.words()));
     #[cfg(not(feature = "vpro"))]
     let display: Option<(&str, [u32; 6])> = None;
+    #[cfg(feature = "pic")]
+    ip53::refuse_ir4();
 
     let st = fw::stage();
-    st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, ram_cap_pages: KSEG0_CAP_PAGES, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
     build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, display);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
+    // No `eaddr` here. Unknown: where the IP35 PROM keeps the IO board's station address (the L1 EEPROM record's layout, or the one-wire
+    // part). The HAL answers not-found rather than a made-up address.
     store().load(&mut st.env);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), store()) {
@@ -1224,13 +1284,20 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     for bus in (0..8).filter(|b| pci_buses >> b & 1 != 0) {
         t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
     }
+    if let Some((ctl, kb_id, mouse_id)) = ONBOARD_PS2 {
+        // The board's own PS/2 chip, under its multifunction adapter; same identifiers rule as the Cad Duo's below.
+        let kb = t.add(Some(io_chip), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, ctl, &[]).expect("tree");
+        t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, kb_id, &[]).expect("tree");
+        let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, ctl, &[]).expect("tree");
+        t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, mouse_id, &[]).expect("tree");
+    }
     if cad_duo {
-        // Named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them: Setup stops at a NULL string copying files without them.
+        // Our identifiers, mapped by the [[driver]] table of ip35/setup*: Setup stops at a NULL string copying files for an unmapped keyboard or pointer.
         let cad = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "IOC3", &[]).expect("tree");
         let kb = t.add(Some(cad), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-        t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+        t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-IOC3-KEYB", &[]).expect("tree");
         let mouse = t.add(Some(cad), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-        t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
+        t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-IOC3M", &[]).expect("tree");
     }
     if vga {
         // Named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a menu for a display it cannot identify.

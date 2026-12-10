@@ -1,7 +1,7 @@
 //! VideoPort miniport for the InfiniteReality (KONA) pipe on an Onyx2's XIO widget, under stock `videoprt.sys` with our
 //! `kona.dll` as the display driver. The pipe has no host-addressable pixels, so the DLL draws through the command
 //! FIFO and this driver only finds the pipe, attaches to it, clears the screen and hands the DLL the register window and what
-//! the attach found. The chip logic is in `kona`. The window is reached through the KX window (the HAL and the firmware
+//! the attach found, and finishes the command it left open at a bug check. The chip logic is in `kona`. The window is reached through the KX window (the HAL and the firmware
 //! stage do the same), since the HAL maps no XIO widget for a driver.
 #![no_std]
 #![no_builtins]
@@ -13,7 +13,9 @@ use core::ptr;
 use core::slice;
 
 use cmd_core::Wait;
+use gdi_core::stopblock::{self, Reply as StopReply, StopBlock, IOCTL_STOP_BLOCK};
 use gdi_core::{Chip as _, Rect};
+use kona::board::Kind;
 use kona::display::Config;
 use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
 use kona::kx::Kx;
@@ -24,6 +26,7 @@ use nt_bindings::videoport as vp;
 use nt_mem as _;
 use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
 
+mod fwfile;
 mod modes;
 use modes::MODES;
 
@@ -60,6 +63,66 @@ unsafe fn log_refusal(widget: u32, e: kona::Error) {
     HalDisplayString(line.as_ptr());
 }
 
+/// One serial line, assembled from parts that need no formatting machinery.
+unsafe fn say_line(parts: &[&str]) {
+    let mut line = [0u8; 128];
+    let mut n = 0;
+    for p in parts {
+        for b in p.bytes() {
+            if n < line.len() - 2 {
+                line[n] = b;
+                n += 1;
+            }
+        }
+    }
+    line[n] = b'\n';
+    HalDisplayString(line.as_ptr());
+}
+
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Unspecified => "not named by the attach reads",
+        Kind::Ir3 => "InfiniteReality3 (board set 5)",
+        Kind::Ir4 => "InfiniteReality4 (board set 6)",
+    }
+}
+
+/// Loads the firmware from the user's IRIX files, if the install has them. Absent or refused files leave the pipe in its
+/// textport; a read that fails mid-load leaves the ARM stalled, so that one fails the adapter.
+unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> bool {
+    use kona::fw::{Error, LoadError};
+    let mut dir = [0u16; fwfile::DIR_MAX];
+    let n = fwfile::directory(e, &mut dir);
+    let mut files = match fwfile::Set::open(&dir[..n]) {
+        Ok(f) => f,
+        Err(f) => {
+            say_line(&["kona.sys: firmware file ", f.name(), " not found, the pipe keeps its textport"]);
+            return true;
+        }
+    };
+    match kona::fw::load(kx, pipe, &mut files, kona::fw::Options::default()) {
+        Ok(()) => {
+            say_line(&["kona.sys: firmware loaded, ARM started"]);
+            true
+        }
+        Err(LoadError::Refused(er)) => {
+            let (what, f) = match er {
+                Error::Short(f) => ("is too short", Some(f)),
+                Error::Header(f) => ("has a header the loader does not know", Some(f)),
+                Error::Chunk(f) => ("has a malformed chunk list", Some(f)),
+                Error::Read(f) => ("could not be read", Some(f)),
+                Error::Layout => ("files do not fit the section directory", None),
+            };
+            say_line(&["kona.sys: error: firmware ", f.map_or("", |f| f.name()), if f.is_some() { " " } else { "" }, what, ", the pipe keeps its textport"]);
+            true
+        }
+        Err(LoadError::Aborted(_)) => {
+            say_line(&["kona.sys: error: firmware read failed mid-load, the ARM is stalled"]);
+            false
+        }
+    }
+}
+
 /// Called once when the command FIFO stays full past the bound and the pipe is given up.
 fn log_fifo_dead(_: usize) {
     unsafe { HalDisplayString(b"kona.sys: error: command FIFO still full after at least 60 s of stalls, drawing stopped\n\0".as_ptr()) }
@@ -69,9 +132,17 @@ fn stall(us: u32) {
     unsafe { vp::VideoPortStallExecution(us) }
 }
 
+/// Each wait of the take-back at a bug check: stalls of a microsecond with no clock, so about this long. A wait that runs out
+/// leaves the block dead and the HAL on its serial line.
+const TAKE_BACK_BOUND_US: u64 = 1_000_000;
+
 #[repr(C)]
 pub struct DevExt {
     pipe: MaybeUninit<Pipe>,
+    /// Room for the STOP block, which must start 8-aligned for the accounting in its tail; the port promises 4.
+    stop_mem: [u32; stopblock::BYTES / 4 + 1],
+    /// The block inside `stop_mem`, null until the pipe attached.
+    stop: *mut StopBlock,
 }
 
 /// The map RAM entries the attach tests: a full test of the 262144 takes minutes on QEMU's model, a bounded poll of KX accesses.
@@ -141,8 +212,21 @@ unsafe extern "C" fn find_adapter(
         }
     };
 
+    // IRIX's own two reads name the product; a node that claims another is not this pipe's, so draw nothing on it
+    let kind = kona::board::probe(&mut kx, &pipe);
+    if !kona::board::node_agrees(dc.kind, kind) {
+        say_line(&["kona.sys: error: the display node says ", kind_name(dc.kind), ", the pipe reads as ", kind_name(kind)]);
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+    say_line(&["kona.sys: board ", kind_name(kind)]);
+
     if let Err(e) = kona::attach::paint_display_id(&mut kx, &pipe, dc.width, dc.height) {
         log_refusal(dc.widget, kona::Error::Display(e));
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+
+    // last: a loaded ARM has no textport, so no textport token may follow
+    if !load_firmware(e, &mut kx, &pipe) {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
 
@@ -154,6 +238,10 @@ unsafe extern "C" fn find_adapter(
     c.VdmPhysicalVideoMemoryLength = 0;
 
     let d = ext(e);
+    let at = (d.stop_mem.as_mut_ptr() as usize + 7) & !7;
+    d.stop = at as *mut StopBlock;
+    // no head ids are assigned yet
+    d.stop.write(StopBlock { lane_rule: kona::display::lane_code(pipe.lanes.lane), ..StopBlock::new(0) });
     d.pipe = MaybeUninit::new(pipe);
     announce(dc.widget);
     vp::NO_ERROR as i32
@@ -163,9 +251,15 @@ unsafe extern "C" fn initialize(_e: vp::PVOID) -> vp::BOOLEAN {
     1
 }
 
-/// The HAL's hand-over for a bug check. The pipe is not taken back (the HAL has no head for it), so it reports that.
-unsafe extern "C" fn reset_hw(_e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
-    0
+/// The HAL's hand-over for a bug check: finishes the command kona.dll left open, or mops the pipe up if its count is lost. It
+/// takes no lock and every wait is bounded. False: the pipe could not be taken back.
+unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    let d = ext(e);
+    if d.stop.is_null() {
+        return 0;
+    }
+    let mut kx = Kx { stall, now_us: None };
+    kona::stop::take_back(&mut kx, d.pipe.assume_init_ref(), &mut *d.stop, TAKE_BACK_BOUND_US).is_ok() as vp::BOOLEAN
 }
 
 /// Unless the caller keeps the screen it is cleared to black. No start-up packet sequence
@@ -174,7 +268,7 @@ unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     let pipe = d.pipe.assume_init_ref();
     if !keep {
         let m = &MODES[0];
-        let mut chip = Chip::new(Kx { stall, now_us: None }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32).on_dead(log_fifo_dead, 0);
+        let mut chip = Chip::new(Kx { stall, now_us: None }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32).on_dead(log_fifo_dead, 0).with_stop(d.stop);
         if !chip.fill(Rect::new(0, 0, m.width as i32, m.height as i32), 0) {
             return vp::ERROR_INVALID_PARAMETER as i32;
         }
@@ -200,6 +294,14 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
         IOCTL_SAY => say(r),
+        IOCTL_STOP_BLOCK => match out_buf::<StopReply>(r) {
+            Some(o) => {
+                *o = StopReply { addr: d.stop as u32, len: stopblock::BYTES as u32 };
+                sb.Information = size_of::<StopReply>() as u32;
+                ok
+            }
+            None => too_small,
+        },
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 *o = RegsReply::of(d.pipe.assume_init_ref());

@@ -14,15 +14,28 @@ source = "build:hal"
 installed = ["C:/os/winnt40/hal.dll"]
 
 [[file]]
-dest = "MIPS/I8042PRT.SYS"
-source = "build:kbd"
-replaces = true
-installed = ["D:/WINNT/system32/drivers/i8042prt.sys"]
-
-[[file]]
 dest = "$OEM$/CMDLINES.TXT"
 source = "cmdlines.txt"
 
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"
+
+# The Cad Duo's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"

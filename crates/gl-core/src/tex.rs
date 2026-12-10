@@ -2,6 +2,7 @@
 use alloc::vec::Vec;
 
 use crate::consts::*;
+use crate::geom::{dirty as gdirty, PixelOp};
 use crate::gl::{Gl, MAX_TEX};
 use crate::raster::{dirty, Plane, Raster};
 
@@ -93,9 +94,11 @@ impl<R: Raster> Gl<R> {
         }
         self.textures[id].used = true;
         self.bound = id as u32;
+        self.gmark(gdirty::TEXTURE);
     }
 
     pub fn delete_textures(&mut self, ids: &[u32]) {
+        self.gmark(gdirty::TEXTURE);
         for &id in ids {
             if id == 0 || id as usize >= self.textures.len() {
                 continue;
@@ -134,6 +137,7 @@ impl<R: Raster> Gl<R> {
                 px.push(texel(format, p));
             }
         }
+        self.gmark(gdirty::TEXTURE);
         let t = &mut self.textures[self.bound as usize];
         t.used = true;
         t.w = w;
@@ -159,6 +163,7 @@ impl<R: Raster> Gl<R> {
             return;
         }
         let stride = row_bytes(width as u32, n, self.unpack_align);
+        self.gmark(gdirty::TEXTURE);
         let t = &mut self.textures[self.bound as usize];
         for j in 0..height as usize {
             for i in 0..width as usize {
@@ -172,6 +177,7 @@ impl<R: Raster> Gl<R> {
         if target != TEXTURE_2D {
             return self.err(INVALID_ENUM);
         }
+        self.gmark(gdirty::TEXTURE);
         let t = &mut self.textures[self.bound as usize];
         match (pname, v) {
             (TEXTURE_MIN_FILTER, NEAREST | LINEAR | 0x2700..=0x2703) => t.min = v,
@@ -186,7 +192,7 @@ impl<R: Raster> Gl<R> {
         match (target, pname, v) {
             (TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE | DECAL | REPLACE) => {
                 self.rs.tex_env = v;
-                self.dirty |= dirty::TEXENV;
+                self.mark(dirty::TEXENV);
             }
             // blend needs the environment colour, which is not kept
             _ => self.err(INVALID_ENUM),
@@ -216,6 +222,13 @@ impl<R: Raster> Gl<R> {
         let stride = row_bytes(w as u32, n, self.pack_align);
         if out.len() < stride * h as usize {
             return self.err(INVALID_VALUE);
+        }
+        if self.reads_from_board() {
+            let op = PixelOp::Read { x, y, w, h, format, ty, align: self.pack_align, out };
+            if !self.geom_pixels(op) {
+                self.err(INVALID_OPERATION);
+            }
+            return;
         }
         let mut row = alloc::vec![0u32; w as usize];
         for j in 0..h {

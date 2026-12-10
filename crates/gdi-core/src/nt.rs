@@ -595,6 +595,7 @@ pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: 
             o[26] = (*p).gl.presents;
             o[27] = (*p).gl.w * (*p).gl.h;
             o[28] = (*p).gl.ops;
+            o[29] = plat.chip.gl_triangles();
             core::ptr::copy_nonoverlapping(o.as_ptr() as *const u8, pout as *mut u8, 128);
             1
         }
@@ -630,6 +631,11 @@ unsafe fn opengl_escape<D: Driver>(p: *mut Pdev<D>, esc: u32, cjin: u32, pin: *m
     }
     let inb = core::slice::from_raw_parts(pin as *const u8, cjin as usize);
     let sub = u32::from_le_bytes([inb[0], inb[1], inb[2], inb[3]]);
+    if sub == glesc::wire::ENGINE {
+        let plat = (*p).plat.assume_init_mut();
+        let s = plat.screen();
+        return if plat.chip.gl_ready() { (s.right - s.left) as u32 | ((s.bottom - s.top) as u32) << 16 } else { 0 };
+    }
     if sub == glesc::wire::STREAM {
         return stream::<D>(&mut *p, &inb[glesc::wire::HEADER..]) as u32;
     }

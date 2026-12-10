@@ -22,6 +22,9 @@ std::thread_local! {
     static DISPATCH: Cell<bool> = const { Cell::new(false) };
     static PENDING: Cell<bool> = const { Cell::new(false) };
     static HELD: Cell<bool> = const { Cell::new(false) };
+    /// What the kernel stubs and the mock chip saw of `take_port`, in order.
+    pub(crate) static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    pub(crate) static MAP_OK: Cell<bool> = const { Cell::new(true) };
 }
 
 /// The timer fires: the DPC runs now at passive level, or after the raised IRQL drops.
@@ -78,13 +81,19 @@ extern "system" fn KeReleaseSpinLockFromDpcLevel(_lock: *mut u32) {
 }
 
 /// A 16550 that reads 0x00 from an empty receive buffer.
-struct Mock;
+pub(crate) struct Mock;
 
 impl Chip for Mock {
     const NAME: &'static str = "mock";
+    const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "";
+    const SCREEN: bool = false;
+    unsafe fn locate() -> Result<PortNode, NtStatus> {
+        Ok(PortNode { interface: 5, bus: 0, start: 0x1f39_8000, len: 8, memory: true })
+    }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
-        Err(UNSUCCESSFUL)
+        EVENTS.with_borrow_mut(|e| e.push("map"));
+        if MAP_OK.get() { Ok(core::ptr::NonNull::dangling().as_ptr()) } else { Err(UNSUCCESSFUL) }
     }
     fn divisor(_: u32) -> Option<u16> {
         None

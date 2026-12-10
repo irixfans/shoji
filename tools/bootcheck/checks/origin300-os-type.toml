@@ -1,5 +1,5 @@
 name = "origin300-os-type"
-about = """Origin 300 (QEMU origin300, `origin300-logon`'s machine and disk), and NT's way to set the byte-order mode: `osmode.exe`, in `autochk.exe`'s place, sets os_type=irix through HalSetEnvironmentVariable and restarts. The IP35 HAL keeps os_type as one byte at 0x7c00 of the Timekeeper NVRAM, reached with byte accesses at the address XOR 3, and keeps the table's checksum. The run's Timekeeper store is a file (`qemu-sgi-machine-init`'s, seeded by `bootcheck nvram-seed` with a valid table and the byte at nt), so the program's first report reads nt, the set and the read back say irix, and after the restart the second boot reads irix. The run ends on that line and QEMU quits through its monitor; `bootcheck nvram` then reads the file as a big-endian PROM would: byte 0x7c00 is 0 and the checksum is the one the table's rule gives. The stage here is the bring-up firmware, no PROM runs, so a stock PROM's acceptance of the table is not shown."""
+about = """Origin 300 (QEMU origin300, `origin300-desktop`'s machine and disk: a Cad Duo's PS/2 keyboard logs on), and NT's way to set the byte-order mode: a Run value starts `OSTYPE.BAT`, which runs `os_type.exe irix /y` (tools/os-type-nt, a Win32 console program) on the first logon and `os_type.exe` on the second. The IP35 HAL keeps os_type as one byte at 0x7c00 of the Timekeeper NVRAM, reached with byte accesses at the address XOR 3, and keeps the table's checksum. The run's Timekeeper store is a file (`qemu-sgi-machine-init`'s, seeded by `bootcheck nvram-seed` with a valid table and the byte at nt), so the tool's first read says nt, the set and the read back say irix, and after the restart the second logon reads irix. The tool's lines go to `D:\\OSTYPE.LOG`, which the check reads off the disk. The run ends a minute after the second logon and QEMU quits through its monitor; `bootcheck nvram` then reads the file as a big-endian PROM would: byte 0x7c00 is 0 and the checksum is the one the table's rule gives. No stock Microsoft file is replaced. The stage here is the bring-up firmware, no PROM runs, so a stock PROM's acceptance of the table is not shown."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 INSTALLED=... tools/bootcheck/boot origin300-os-type"
 
 [[marker]]
@@ -11,25 +11,11 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14,
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# the first boot: the Timekeeper store starts at nt, the program sets irix and restarts
+# the restart brings NT up a second time
 [[marker]]
-re = 'OSMODE: marker file status 00000000'
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-[[marker]]
-re = 'OSMODE: first boot, os_type=nt'
-
-[[marker]]
-re = 'OSMODE: set os_type=irix status 00000000'
-
-[[marker]]
-re = 'OSMODE: read back os_type=irix'
-
-[[marker]]
-re = 'OSMODE: restarting'
-
-# the second boot finds the marker file and reads the byte back through the HAL
-[[marker]]
-re = 'OSMODE: marker file status c0000035'
-
-[[marker]]
-re = 'OSMODE: second boot, os_type=irix'
+# what os_type.exe printed, from D:\OSTYPE.LOG: the first logon reads nt, sets irix, reads it back and restarts; the second logon reads irix
+[[blob]]
+name = "ostype"
+re = 'os_type was nt\s+os_type set irix, status 00000000\s+os_type reads back irix\s+restarting\s+os_type is irix\s*$'

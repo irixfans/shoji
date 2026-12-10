@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: install.sh STAGE...   Installs the build tools on a Debian host as root: the
 # Containerfile runs it, and so does CI on a stock runner image, so both build alike.
-#   base  git and node (CI actions run in the image), compilers, GNU MIPS binutils, unicorn (from PyPI), Rust nightly with rust-src and llvm-tools
+#   base  git and node (CI actions run in the image), compilers, GNU MIPS binutils, xorriso (the CD tests), unicorn (from PyPI), Rust nightly with rust-src and llvm-tools
 #   kits  Wine, 7z and hivex for the NT kits, and bindgen
 set -eu
 RUST_NIGHTLY=${RUST_NIGHTLY:-nightly-2026-10-27}
@@ -19,7 +19,7 @@ for stage in "$@"; do
   base)
     apt_install build-essential git nodejs curl ca-certificates python3 python3-pip python3-pefile \
       clang llvm lld libclang-dev binutils-multiarch binutils-mips-linux-gnu \
-      mtools dosfstools genisoimage
+      mtools dosfstools genisoimage xorriso
     # Pin and checksum are the ones Launcher's tools/build-env/Containerfile.iris uses.
     curl -fsSL -o /tmp/rustup-init \
       https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init

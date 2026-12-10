@@ -126,6 +126,8 @@ pub mod uart {
     /// 1.8432 MHz / 16 (software expectation: Linux's O2 platform code; the MACE manual's figure is not yet read).
     pub const BASE_BAUD: u32 = 115_200;
     pub const FIFO_DEPTH: usize = 16;
+    /// The span of one UART's eight registers, 0x100 apart, which `maceser` claims.
+    pub const PORT_LEN: u32 = 0x800;
 
     pub const fn reg(base: u64, n: u32) -> u64 {
         base + dev::BYTE_STRIDE * n as u64
@@ -320,6 +322,7 @@ pub mod ps2 {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use mmio::rec::{Op, Recorder};
 
@@ -358,6 +361,20 @@ mod tests {
         uart::set_baud(&mut r, dev::UART2, 12, 0x03);
         let w = |n: u64, v: u64| Op::IoWrite { pa: dev::UART2 + 0x100 * n, bytes: 1, v };
         assert_eq!(r.ops.as_slice(), [w(3, 0x83), w(0, 12), w(1, 0), w(3, 0x03)]);
+    }
+
+    #[test]
+    fn the_drivers_registers_are_inside_the_range_it_claims() {
+        let mut r = Recorder::new();
+        uart::set_baud(&mut r, dev::UART2, 4, 0x03);
+        uart::reset(&mut r, dev::UART2, 0x0b);
+        uart::set_modem_control(&mut r, dev::UART2, 0x0b);
+        uart::modem_status(&mut r, dev::UART2);
+        uart::line_status(&mut r, dev::UART2);
+        uart::put(&mut r, dev::UART2, 0);
+        uart::get(&mut r, dev::UART2);
+        let pas = r.io_reads().iter().map(|a| a.0).chain(r.io_writes().iter().map(|a| a.0)).collect::<std::vec::Vec<_>>();
+        assert!(pas.len() > 10 && pas.iter().all(|&pa| (dev::UART2..dev::UART2 + u64::from(uart::PORT_LEN)).contains(&pa)), "{pas:x?}");
     }
 
     #[test]

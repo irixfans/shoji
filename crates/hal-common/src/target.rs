@@ -3,6 +3,8 @@
 
 use core::ffi::c_void;
 
+use crate::resources::{self, list_words, Range, MAX_RANGES};
+
 /// The processor control region sits at a fixed address.
 pub const PCR_BASE: usize = 0xffff_f000;
 pub const IRQL_HIGH: u8 = 8;
@@ -21,15 +23,26 @@ pub struct UnicodeString {
 }
 
 /// Creates `RESOURCEMAP\Hardware Abstraction Layer\<name>`, which winmsd's System tab reads the
-/// HAL's name from. The lists are empty: the HAL does not report its resources yet.
+/// HAL's name from, with no resources reported.
 pub unsafe fn report_hal_name(name: &str) {
+    report_hal_resources(name, &[]);
+}
+
+/// As [`report_hal_name`], also reporting the ranges the HAL owns (raw and translated lists alike,
+/// as the ranges are CPU addresses). Returns false, reporting the name only, when there are more
+/// than [`MAX_RANGES`].
+pub unsafe fn report_hal_resources(name: &str, ranges: &[Range]) -> bool {
     let mut units = [0u16; 64];
     let n = crate::utf16_name(name, &mut units);
     let mut hal = UnicodeString { length: (2 * n) as u16, maximum_length: (2 * units.len()) as u16, buffer: units.as_mut_ptr() };
-    // A CM_RESOURCE_LIST with no full descriptors: its Count, 0.
-    let mut empty = [0u32; 1];
-    let list = empty.as_mut_ptr() as *mut c_void;
-    IoReportHalResourceUsage(&mut hal, list, list, 4);
+    let mut words = [0u32; list_words(MAX_RANGES)];
+    let (used, ok) = match resources::build(ranges, &mut words) {
+        Some(used) => (used, true),
+        None => (1, false), // too many ranges: the empty list, Count 0
+    };
+    let list = words.as_mut_ptr() as *mut c_void;
+    IoReportHalResourceUsage(&mut hal, list, list, (4 * used) as u32);
+    ok
 }
 
 /// Stops the machine. The kernel's `KeBugCheckEx` does not say it never returns.

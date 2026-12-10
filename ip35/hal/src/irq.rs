@@ -107,14 +107,19 @@ pub fn pin_device(pin: u8) -> u8 {
     pin
 }
 
-/// The HAL's copy of what it enabled: neither the Bridge nor the Hub mask is read back.
-#[derive(Default, Clone, Copy)]
-pub struct Enables {
+/// The pin-enable words of the heads. A head has one, whichever processor takes its pins, so the HAL keeps one too.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heads {
     pub bridge: u32,
     /// The onboard head's.
     pub io: u32,
     /// The second PIC's heads, buses 2 and 3.
     pub later: [u32; 2],
+}
+
+/// The HAL's copy of what it enabled for one processor: neither the Bridge nor the Hub mask is read back.
+#[derive(Default, Clone, Copy)]
+pub struct Enables {
     /// First-bank mask of this CPU.
     pub hub0: u64,
     /// Second-bank mask of this CPU (IPIs).
@@ -214,27 +219,27 @@ pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
 
 impl Enables {
     /// Enables the interprocessor interrupt of the processor at `at`, whose level is its slot's.
-    pub fn enable_ipi<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position) {
-        self.enable(b, p, at, Source::Ipi(at.slot()));
+    pub fn enable_ipi<B: Backend>(&mut self, heads: &mut Heads, b: &mut B, p: &Platform, at: Position) {
+        self.enable(heads, b, p, at, Source::Ipi(at.slot()));
     }
 
-    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position, s: Source) {
+    pub fn enable<B: Backend>(&mut self, heads: &mut Heads, b: &mut B, p: &Platform, at: Position, s: Source) {
         let (m0, m1) = named_masks(p, at);
         match s {
             Source::Pin(pin) => {
-                self.bridge |= 1 << pin;
-                set_head_enable(b, p, 0, self.bridge);
+                heads.bridge |= 1 << pin;
+                set_head_enable(b, p, 0, heads.bridge);
                 self.hub0 |= 1 << pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::IoPin(pin) => {
-                self.io |= 1 << pin;
-                set_head_enable(b, p, 1, self.io);
+                heads.io |= 1 << pin;
+                set_head_enable(b, p, 1, heads.io);
                 self.hub0 |= 1 << io_pin_level(pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::LaterPin(bus, pin) => {
-                let mask = &mut self.later[bus as usize & 1];
+                let mask = &mut heads.later[bus as usize & 1];
                 *mask |= 1 << pin;
                 set_head_enable(b, p, bus, *mask);
                 self.hub0 |= 1 << bus_pin_level(bus, pin);
@@ -247,25 +252,25 @@ impl Enables {
         }
     }
 
-    pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, at: Position, s: Source) {
+    pub fn disable<B: Backend>(&mut self, heads: &mut Heads, b: &mut B, p: &Platform, at: Position, s: Source) {
         let (m0, m1) = named_masks(p, at);
         match s {
             Source::Pin(pin) => {
                 self.hub0 &= !(1 << pin_level(pin));
                 bedrock::set_bedrock64(b, m0, self.hub0);
-                self.bridge &= !(1 << pin);
-                set_head_enable(b, p, 0, self.bridge);
+                heads.bridge &= !(1 << pin);
+                set_head_enable(b, p, 0, heads.bridge);
             }
             Source::IoPin(pin) => {
                 self.hub0 &= !(1 << io_pin_level(pin));
                 bedrock::set_bedrock64(b, m0, self.hub0);
-                self.io &= !(1 << pin);
-                set_head_enable(b, p, 1, self.io);
+                heads.io &= !(1 << pin);
+                set_head_enable(b, p, 1, heads.io);
             }
             Source::LaterPin(bus, pin) => {
                 self.hub0 &= !(1 << bus_pin_level(bus, pin));
                 bedrock::set_bedrock64(b, m0, self.hub0);
-                let mask = &mut self.later[bus as usize & 1];
+                let mask = &mut heads.later[bus as usize & 1];
                 *mask &= !(1 << pin);
                 set_head_enable(b, p, bus, *mask);
             }
@@ -273,6 +278,83 @@ impl Enables {
                 self.hub1 &= !(1 << c);
                 bedrock::set_bedrock64(b, m1, self.hub1);
             }
+        }
+    }
+}
+
+/// The processor interface whose pending bank the pins' packets reach (`destination`, `pic::irq::packet_address`).
+/// Unknown: whether a head's packets to the second interface's pending-modify register pend in that bank, so a
+/// processor of another interface is never given a device interrupt.
+pub const DEVICE_INTERFACE: u8 = 0;
+
+/// Levels a pin can raise: 16 to 47, the four heads of a two-PIC board.
+const PIN_LEVELS: usize = 32;
+const NOT_ASSIGNED: u8 = 0xff;
+
+/// The level a device source raises, none for an IPI.
+pub fn device_level(s: Source) -> Option<u8> {
+    match s {
+        Source::Ipi(_) => None,
+        _ => Some((vector(s) - VECTOR_BASE) as u8),
+    }
+}
+
+/// Whether NT processor `cpu` may take a device interrupt: the boot processor always (as before), and a later one
+/// only on the interface the pins' packets reach. `at` holds only this node's positions, so a processor of
+/// another node is never named.
+fn takes_device_levels(at: &[Position], cpu: usize) -> bool {
+    cpu == 0 || at.get(cpu).is_some_and(|p| p.interface() == DEVICE_INTERFACE)
+}
+
+/// Which processor serves each pin level. A level is given one processor and keeps it, since a pin enabled on
+/// two processors would run its handlers twice.
+#[derive(Clone, Copy)]
+pub struct Spread {
+    cpu: [u8; PIN_LEVELS],
+}
+
+impl Default for Spread {
+    fn default() -> Self {
+        Spread { cpu: [NOT_ASSIGNED; PIN_LEVELS] }
+    }
+}
+
+impl Spread {
+    fn slot(level: u8) -> Option<usize> {
+        (level as usize).checked_sub(pi::FIRST_PIN_LEVEL as usize).filter(|&i| i < PIN_LEVELS)
+    }
+
+    fn load(&self, cpu: u8) -> usize {
+        self.cpu.iter().filter(|&&c| c == cpu).count()
+    }
+
+    /// `HalGetInterruptVector`'s affinity for `level`: its processor if it has one, else the started processor
+    /// serving the fewest levels (the lowest on a tie). `started` has bit n set once processor n takes interrupts.
+    pub fn affinity(&mut self, level: u8, at: &[Position], started: u8) -> u32 {
+        let Some(i) = Self::slot(level) else { return 1 };
+        if self.cpu[i] == NOT_ASSIGNED {
+            let cpu = (0..MAX_CPUS as u8)
+                .filter(|&n| started >> n & 1 != 0 && takes_device_levels(at, n as usize))
+                .min_by_key(|&n| self.load(n))
+                .unwrap_or(0);
+            self.cpu[i] = cpu;
+        }
+        1 << self.cpu[i]
+    }
+
+    /// Whether processor `cpu` may enable `level`: a level nobody has yet becomes `cpu`'s, one that has a processor
+    /// is enabled there only.
+    pub fn admit(&mut self, level: u8, at: &[Position], cpu: usize) -> bool {
+        if !takes_device_levels(at, cpu) {
+            return false;
+        }
+        match Self::slot(level) {
+            Some(i) if self.cpu[i] == NOT_ASSIGNED => {
+                self.cpu[i] = cpu as u8;
+                true
+            }
+            Some(i) => self.cpu[i] as usize == cpu,
+            None => true,
         }
     }
 }
@@ -525,12 +607,13 @@ mod tests {
     fn a_pics_enables_are_doubleword_writes_to_its_own_head() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &PIC, Position(0), Source::Pin(2));
-        e.enable(&mut r, &PIC, Position(0), Source::IoPin(1));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &PIC, Position(0), Source::Pin(2));
+        e.enable(&mut h, &mut r, &PIC, Position(0), Source::IoPin(1));
         let w = r.io_writes();
         assert_eq!(w[0], (HEAD0 + 0x108, 8, 0b100));
         assert_eq!(w[2], (HEAD1 + 0x108, 8, 0b10));
-        e.disable(&mut r, &PIC, Position(0), Source::Pin(2));
+        e.disable(&mut h, &mut r, &PIC, Position(0), Source::Pin(2));
         assert_eq!(r.io_writes()[5], (HEAD0 + 0x108, 8, 0));
     }
 
@@ -597,14 +680,15 @@ mod tests {
     fn a_later_pins_enable_goes_to_its_own_head_and_its_own_hub_level() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &TWO, Position(0), Source::LaterPin(2, 2));
-        e.enable(&mut r, &TWO, Position(0), Source::LaterPin(3, 1));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &TWO, Position(0), Source::LaterPin(2, 2));
+        e.enable(&mut h, &mut r, &TWO, Position(0), Source::LaterPin(3, 1));
         let w = r.io_writes();
         assert_eq!(w[0], (HEAD2 + 0x108, 8, 0b100));
         assert_eq!(w[2], (HEAD3 + 0x108, 8, 0b10));
         assert_eq!(e.hub0, 1 << 34 | 1 << 41);
-        e.disable(&mut r, &TWO, Position(0), Source::LaterPin(2, 2));
-        assert_eq!((e.hub0, e.later), (1 << 41, [0, 0b10]));
+        e.disable(&mut h, &mut r, &TWO, Position(0), Source::LaterPin(2, 2));
+        assert_eq!((e.hub0, h.later), (1 << 41, [0, 0b10]));
         assert_eq!(*r.io_writes().last().unwrap(), (HEAD2 + 0x108, 8, 0));
     }
 
@@ -612,12 +696,13 @@ mod tests {
     fn four_processors_keep_their_own_masks_beside_a_second_pics_levels() {
         let mut r = Recorder::new();
         let mut e = [Enables::default(); MAX_CPUS];
+        let mut h = Heads::default();
         for n in 0..MAX_CPUS {
-            e[n].enable_ipi(&mut r, &TWO, Position(n as u8));
+            e[n].enable_ipi(&mut h, &mut r, &TWO, Position(n as u8));
         }
         for bus in 2..4 {
             for pin in 0..8 {
-                e[0].enable(&mut r, &TWO, Position(0), Source::LaterPin(bus, pin));
+                e[0].enable(&mut h, &mut r, &TWO, Position(0), Source::LaterPin(bus, pin));
             }
         }
         let mut pins = Recorder::new();
@@ -629,7 +714,7 @@ mod tests {
             assert_eq!(r.regs[&m1], (1u64 << (n & 1)).swap_bytes(), "processor {n}'s IPI mask is in its own slot");
             assert_eq!(r.regs.get(&m0).copied(), (n == 0).then(|| hub0.swap_bytes()), "only processor 0 takes device levels");
         }
-        assert_eq!(e[0].later, [0xff, 0xff]);
+        assert_eq!(h.later, [0xff, 0xff]);
         assert_eq!((r.regs[&(HEAD2 + 0x108)], r.regs[&(HEAD3 + 0x108)]), (0xff, 0xff));
         for (n, head) in [HEAD0, HEAD1, HEAD2, HEAD3].into_iter().enumerate() {
             assert_eq!(pins.regs[&(head + 0x130)] >> 48 & 0xff, 16 + 8 * n as u64, "head {n}'s first level");
@@ -637,16 +722,30 @@ mod tests {
     }
 
     #[test]
+    fn two_processors_enabling_pins_of_one_head_keep_each_others_enable_bits() {
+        let mut r = Recorder::new();
+        let mut h = Heads::default();
+        let mut e = [Enables::default(); 2];
+        e[0].enable(&mut h, &mut r, &P, Position(0), Source::Pin(1));
+        e[1].enable(&mut h, &mut r, &P, Position(1), Source::Pin(3));
+        assert_eq!(r.regs[&(E + 0x108)], 0b1010, "the head's word holds both processors' pins");
+        assert_eq!((e[0].hub0, e[1].hub0), (1 << 17, 1 << 19));
+        e[0].disable(&mut h, &mut r, &P, Position(0), Source::Pin(1));
+        assert_eq!(r.regs[&(E + 0x108)], 0b1000, "the other processor's pin stays enabled");
+    }
+
+    #[test]
     fn enabling_a_pin_sets_the_bridge_and_this_cpus_hub_mask() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, Position(0), Source::Pin(1));
-        e.enable(&mut r, &P, Position(0), Source::Pin(3));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &P, Position(0), Source::Pin(1));
+        e.enable(&mut h, &mut r, &P, Position(0), Source::Pin(3));
         let w = r.io_writes();
         assert_eq!(w[0], (E + 0x108, 4, 0b10));
         assert_eq!(w[1], (0x0180_00a8, 8, (1u64 << 17).swap_bytes()));
         assert_eq!(w[3], (0x0180_00a8, 8, ((1u64 << 17) | (1 << 19)).swap_bytes()));
-        e.disable(&mut r, &P, Position(0), Source::Pin(1));
+        e.disable(&mut h, &mut r, &P, Position(0), Source::Pin(1));
         let w = r.io_writes();
         assert_eq!(w[4], (0x0180_00a8, 8, (1u64 << 19).swap_bytes()), "the Hub bit goes first");
         assert_eq!(w[5], (E + 0x108, 4, 0b1000));
@@ -656,13 +755,14 @@ mod tests {
     fn enabling_an_onboard_pin_sets_the_second_heads_enable_and_its_own_hub_level() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, Position(0), Source::IoPin(1));
-        e.enable(&mut r, &P, Position(0), Source::Pin(1));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &P, Position(0), Source::IoPin(1));
+        e.enable(&mut h, &mut r, &P, Position(0), Source::Pin(1));
         let w = r.io_writes();
         assert_eq!(w[0], (0x0f00_0108, 4, 0b10));
         assert_eq!(w[1], (0x0180_00a8, 8, (1u64 << 25).swap_bytes()));
         assert_eq!(w[2], (E + 0x108, 4, 0b10), "the option head keeps its own enable word");
-        e.disable(&mut r, &P, Position(0), Source::IoPin(1));
+        e.disable(&mut h, &mut r, &P, Position(0), Source::IoPin(1));
         let w = r.io_writes();
         assert_eq!((w[4], w[5]), ((0x0180_00a8, 8, (1u64 << 17).swap_bytes()), (0x0f00_0108, 4, 0)));
     }
@@ -671,8 +771,9 @@ mod tests {
     fn a_slot_b_processor_uses_its_own_mask_registers_and_an_ipi_the_second_bank() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, Position(1), Source::Pin(0));
-        e.enable(&mut r, &P, Position(1), Source::Ipi(1));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &P, Position(1), Source::Pin(0));
+        e.enable(&mut h, &mut r, &P, Position(1), Source::Ipi(1));
         let w = r.io_writes();
         assert_eq!(w[1].0, 0x0180_00b8);
         assert_eq!(w[2], (0x0180_00c0, 8, 2u64.swap_bytes()));
@@ -682,7 +783,8 @@ mod tests {
     fn a_processor_on_the_second_interface_is_set_up_through_that_interfaces_registers() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, Position(2), Source::Ipi(0));
+        let mut h = Heads::default();
+        e.enable(&mut h, &mut r, &P, Position(2), Source::Ipi(0));
         assert_eq!(r.io_writes(), [(0x01a0_00b0, 8, 1u64.swap_bytes())]);
     }
 
@@ -778,13 +880,14 @@ mod tests {
     fn each_of_four_processors_masks_its_own_ipi_in_its_own_interface_and_slot() {
         let mut r = Recorder::new();
         let mut e = [Enables::default(); MAX_CPUS];
+        let mut h = Heads::default();
         for n in 0..MAX_CPUS {
-            e[n].enable_ipi(&mut r, &P, Position(n as u8));
+            e[n].enable_ipi(&mut h, &mut r, &P, Position(n as u8));
         }
         let w = r.io_writes();
         let bit = |slot: u64| (1u64 << slot).swap_bytes();
         assert_eq!(w, [(0x0180_00b0, 8, bit(0)), (0x0180_00c0, 8, bit(1)), (0x01a0_00b0, 8, bit(0)), (0x01a0_00c0, 8, bit(1))]);
-        assert!(e.iter().all(|e| e.hub0 == 0 && e.bridge == 0), "an IPI mask touches only the second bank");
+        assert!(e.iter().all(|e| e.hub0 == 0) && h == Heads::default(), "an IPI mask touches only the second bank");
     }
 
     #[test]
@@ -832,5 +935,88 @@ mod tests {
             r.regs.insert(0x0100_0020, u64::from(n).swap_bytes());
             assert_eq!(Position::of_this_cpu(&mut r), Position(n));
         }
+    }
+
+    fn spread_at(positions: [u8; MAX_CPUS]) -> [Position; MAX_CPUS] {
+        positions.map(Position)
+    }
+
+    #[test]
+    fn pin_levels_are_spread_over_the_started_processors_of_the_pins_interface() {
+        let at = spread_at([0, 1, 2, 3]);
+        let mut s = Spread::default();
+        let got: Vec<u32> = (16..22).map(|l| s.affinity(l, &at, 0b1111)).collect();
+        assert_eq!(got, [1, 2, 1, 2, 1, 2], "positions 2 and 3 are on the other interface and get none");
+    }
+
+    #[test]
+    fn a_level_keeps_its_processor_when_another_starts_later() {
+        let at = spread_at([0, 1, 2, 3]);
+        let mut s = Spread::default();
+        assert_eq!(s.affinity(16, &at, 0b0001), 1);
+        assert_eq!(s.affinity(17, &at, 0b0001), 1, "one processor started: it takes everything");
+        assert_eq!(s.affinity(18, &at, 0b0011), 2, "the second processor has nothing yet");
+        assert_eq!(s.affinity(16, &at, 0b0011), 1, "asked again, a level answers as before");
+        assert_eq!(s.affinity(18, &at, 0b0001), 2);
+    }
+
+    #[test]
+    fn an_origin_300s_second_processor_on_the_other_interface_gets_no_device_level() {
+        let at = spread_at([0, 2, 0, 0]);
+        let mut s = Spread::default();
+        for l in 16..24 {
+            assert_eq!(s.affinity(l, &at, 0b11), 1, "level {l}");
+        }
+        assert!(!s.admit(20, &at, 1), "processor 1 is refused a pin even when it asks");
+        assert!(s.admit(20, &at, 0));
+    }
+
+    #[test]
+    fn a_processor_not_started_is_never_chosen_and_an_empty_node_falls_back_to_the_boot_processor() {
+        let at = spread_at([0, 1, 2, 3]);
+        let mut s = Spread::default();
+        assert_eq!(s.affinity(16, &at, 0b0010), 2, "only processor 1 is up");
+        assert_eq!(Spread::default().affinity(16, &at, 0), 1);
+    }
+
+    #[test]
+    fn a_pin_is_enabled_only_on_the_processor_that_serves_it() {
+        let at = spread_at([0, 1, 0, 0]);
+        let mut s = Spread::default();
+        assert_eq!(s.affinity(17, &at, 0b11), 1);
+        assert_eq!(s.affinity(18, &at, 0b11), 2);
+        assert!(s.admit(17, &at, 0) && !s.admit(17, &at, 1));
+        assert!(s.admit(18, &at, 1) && !s.admit(18, &at, 0));
+        assert!(s.admit(19, &at, 1), "an unassigned level goes to the first processor that enables it");
+        assert!(!s.admit(19, &at, 0));
+    }
+
+    #[test]
+    fn the_levels_of_a_two_pic_board_are_all_spread() {
+        let at = spread_at([0, 1, 2, 3]);
+        let mut s = Spread::default();
+        for l in 16..48 {
+            s.affinity(l, &at, 0b0011);
+        }
+        assert_eq!((s.load(0), s.load(1)), (16, 16));
+        assert_eq!(s.affinity(48, &at, 0b0011), 1, "a level no pin raises is not recorded");
+    }
+
+    #[test]
+    fn device_sources_have_a_level_and_an_ipi_has_none() {
+        assert_eq!(device_level(Source::Pin(3)), Some(19));
+        assert_eq!(device_level(Source::IoPin(0)), Some(24));
+        assert_eq!(device_level(Source::LaterPin(3, 7)), Some(47));
+        assert_eq!(device_level(Source::Ipi(1)), None);
+    }
+
+    #[test]
+    fn a_node_with_presence_only_on_another_node_gives_no_processor() {
+        let mut r = Recorder::new();
+        for n in 0..4u8 {
+            r.regs.insert(bedrock::named(1, n >> 1, pi::CPU_PRESENT_A + 8 * u64::from(n & 1)), 1u64.swap_bytes());
+        }
+        let mut at = [Position(0); MAX_CPUS];
+        assert_eq!(assign_position(&mut r, 0, &mut at, 1), None, "another node's processors are never started");
     }
 }

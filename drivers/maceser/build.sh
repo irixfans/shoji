@@ -15,8 +15,8 @@ mkdir -p "$OUT" "$DEF"
 sh $S/tools/toolchain/driver-objs.sh drivers $name $OUT/$name-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
-NT=IoCreateDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace
-HAL=HalGetBusData,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor
+NT=IoQueryDeviceDescription,IoReportResourceUsage,IoCreateDevice,IoDeleteDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace,DbgPrint
+HAL=KdComPortInUse,HalGetBusData,HalTranslateBusAddress,KeStallExecutionProcessor
 { printf 'NAME ntoskrnl.exe\nEXPORTS\n'; echo $NT | tr , '\n'; } > $DEF/ntoskrnl.def
 { printf 'NAME hal.dll\nEXPORTS\n'; echo $HAL | tr , '\n'; } > $DEF/hal.def
 
@@ -30,4 +30,4 @@ wine $LINKDIR/LINK32.EXE -out:$name.sys -machine:mips -subsystem:native,4.00 -ba
 python3 -I $S/tools/toolchain/fixpe.py $name.sys
 python3 -I $S/tools/toolchain/check-videoport.py $name.sys \
   --allow ntoskrnl.exe:$NT --allow hal.dll:$HAL \
-  --require IoCreateDevice,IoCreateSymbolicLink,KeDelayExecutionThread,MmMapIoSpace
+  --require IoQueryDeviceDescription,IoReportResourceUsage,IoCreateDevice,IoCreateSymbolicLink,KeDelayExecutionThread,MmMapIoSpace

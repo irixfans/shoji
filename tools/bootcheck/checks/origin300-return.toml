@@ -1,5 +1,5 @@
 name = "origin300-return"
-about = """Origin 300 (QEMU origin300), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in origin300-prom-desktop, and back: NT's way to IRIX. A native program (`osmode.exe`, built from tools/bootcheck/envtest, in `autochk.exe`'s place) runs in the session manager's boot-time slot of every boot. It creates `\\SystemRoot\\osmode.done` as the first-boot marker and prints the NtCreateFile status; success means a first boot, a name collision a second one, anything else leaves the machine alone. On the first boot it sets OSMODE=irix through NT's system-environment calls (the HAL writes the stage's page in firmware-permanent RAM) and calls NtShutdownSystem(ShutdownReboot). The HAL sees OSMODE=irix at the restart, stops the other processor with an interprocessor interrupt, parks the rest, runs the stage's way back (flash sector 0 rewritten from the stock copy, from memory NT leaves alone), puts the XBridge heads back and resets the node: SGI's PROM must reach its menu again. `boot -f dksc(0,2,8)nt` commits the same record and layer, the stage runs again with a fresh environment (OSMODE absent) and NT boots to the logon dialog, the desktop and the proof screens. Proven by the 2026-11-29 run: the system volume takes the marker file and shutdown flushes it (the second boot's status is c0000035, a name collision). Were it not, the second boot would find no collision and restart into IRIX again, and the log's `marker file status` lines say why. The HAL says nothing when the second processor stops; a refusal (`the other processor did not stop`) is the only line. The screen and proof crops are origin300-prom-desktop's, taken after the second boot."""
+about = """Origin 300 (QEMU origin300), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in origin300-prom-desktop, and back: NT's way to IRIX. The first boot logs on, and a Run value starts a batch file (`OSTYPE.BAT` on the system volume) that creates `\\SystemRoot\\ostype.done` and runs `os_type.exe irix /y /stage`, the Win32 console program built from tools/os-type-nt. It enables the firmware-variable privilege and sets os_type=irix and OSMODE=irix through ntdll's system-environment calls (the HAL writes the Timekeeper byte and the stage's page in firmware-permanent RAM), and restarts through the shutdown call. Its lines are appended to `D:\\OSTYPE.LOG`, which the check reads off the disk after the run. The HAL sees OSMODE=irix at the restart, stops the other processor with an interprocessor interrupt, parks the rest, runs the stage's way back (flash sector 0 rewritten from the stock copy, from memory NT leaves alone), puts the XBridge heads back and resets the node: SGI's PROM must reach its menu again. `boot -f dksc(0,2,8)nt` commits the same record and layer, the stage runs again with a fresh environment (OSMODE absent), NT boots, the logon keys are typed again and the batch file finds its marker file, so the machine is left alone: the desktop and the proof screens are reached. Were the marker file not flushed by the first shutdown, the second boot would restart into IRIX again and the desktop would never show. No stock Microsoft file is replaced: `autochk.exe` on the disk is the CD's. The HAL says nothing when the second processor stops; a refusal (`the other processor did not stop`) is the only line. The screen and proof crops are origin300-prom-desktop's, taken after the second boot."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-return"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -25,18 +25,11 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14,
 [[marker]]
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
-# the first boot: the program finds no marker and no OSMODE, sets it and restarts
-[[marker]]
-re = 'OSMODE: marker file status 00000000'
-
-[[marker]]
-re = 'OSMODE: first boot, OSMODE absent'
-
-[[marker]]
-re = 'OSMODE: set OSMODE=irix status 00000000'
-
-[[marker]]
-re = 'OSMODE: read back OSMODE=irix'
+# the first boot logs on and the Run value's batch file finds no marker file: os_type.exe sets os_type and OSMODE (the stage's page) and restarts.
+# Its lines are in D:\OSTYPE.LOG, read after the run; the second boot's batch file leaves the machine alone, so the log ends at the restart
+[[blob]]
+name = "ostype"
+re = 'os_type was \w+\s+os_type set irix, status 00000000\s+os_type reads back irix\s+OSMODE set irix, status 00000000\s+restarting\s*$'
 
 # NT's restart reaches the HAL, which stops the other processor, rewrites sector 0 and resets the node
 [[marker]]
@@ -70,18 +63,12 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
-# the second boot: the drivers come up before the boot-time program, whose environment is fresh (OSMODE absent) and whose marker file is there
+# the second boot: the drivers come up, and the batch file finds its marker file and leaves the machine alone, so the logon below is reached
 [[marker]]
 re = 'usbohci: controller at bus address 10100000'
 
 [[marker]]
 re = 'usbohci: ready'
-
-[[marker]]
-re = 'OSMODE: marker file status c0000035'
-
-[[marker]]
-re = 'OSMODE: second boot, OSMODE absent'
 
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
 [[screen]]
@@ -100,11 +87,12 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
 
-# the Welcome box after the USB mouse clicked Next Tip: the pointer was slammed into the corner and moved onto the button
+# the Welcome box after the USB mouse clicked Next Tip. Not origin300-prom-desktop's hash: the first boot's logon already showed a tip,
+# so this one shows a later tip ("drag the program's icon...", not "The Shut Down command"). Inferred: the box advances its stored tip number.
 [[screen]]
 shot = "next-tip"
 crop = [172, 215, 330, 150]
-sha256 = "3dad7478d79e3dd5b98ba70e5eeab47db82a7f9b734d68e37d8444eca47bd330"
+sha256 = "e273e65d818b44eb3b0ef723e854d29a8ebcb949171dad1e28da31f3edf33b30"
 
 # first-logon Welcome box with its title bar active: Esc closes it
 [[proof]]

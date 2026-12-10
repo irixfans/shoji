@@ -157,6 +157,11 @@ impl Platform {
         Some(bridge::pci::Slots { widget, head: None, present: self.present(bus), skip: None, ioc3_device, ioc3_pin })
     }
 
+    /// The Bridge pin rule of PCI bus `bus`: the Fuel's option head has its own map, every other bus the default.
+    pub fn pin_rule(&self, bus: u32) -> fn(&bridge::pci::Slots, u8, u8) -> Option<u8> {
+        if self.board == Board::Fuel && bus == 0 { bridge::pci::fuel_head_e_pin } else { bridge::pci::interrupt_pin }
+    }
+
     /// The PCI head's slots, bus 0.
     pub fn slots(&self) -> bridge::pci::Slots {
         self.bus_slots(0).unwrap()
@@ -214,6 +219,23 @@ mod tests {
     fn the_fuel_block_names_the_fuel() {
         let p = Platform::parse(&[4, 5, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]).unwrap();
         assert_eq!((p.board, p.cpu_slices), (Board::Fuel, 1));
+    }
+
+    #[test]
+    fn the_fuels_head_e_routes_all_four_pins_of_devices_1_and_2() {
+        let fuel = Platform::parse(&[4, 5, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]).unwrap();
+        let pins = |p: &Platform, bus, dev| [1, 2, 3, 4].map(|i| p.pin_rule(bus as u32)(&p.bus_slots(bus).unwrap(), dev, i));
+        // INTA and INTC reach input d, INTB and INTD input d ^ 4 (OpenBSD's xbridge and Linux)
+        assert_eq!(pins(&fuel, 0, 1), [Some(1), Some(5), Some(1), Some(5)]);
+        assert_eq!(pins(&fuel, 0, 2), [Some(2), Some(6), Some(2), Some(6)]);
+        assert_eq!(pins(&fuel, 0, 3), [None; 4], "no map past device 2");
+        // each input is the NT vector of its bus level
+        for (pin, vector) in [(1, 0x31), (2, 0x32), (5, 0x35), (6, 0x36)] {
+            assert_eq!(crate::irq::from_bus_level(0, bridge::pci::bus_level(pin)).map(|v| v.0), Some(vector));
+        }
+        // the Origin 300's riser and the Fuel's onboard head keep their rule
+        assert_eq!(pins(&Platform::ORIGIN300, 0, 2), [Some(2), Some(6), None, None]);
+        assert_eq!(pins(&fuel, 1, 1), [Some(1), Some(5), None, None]);
     }
 
     const PIC: [u32; PIC_WORDS] = [5, 6, 15, 0xa, 0, 1, 0, 1, 0x0c, 0x06];

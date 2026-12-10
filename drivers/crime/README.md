@@ -15,7 +15,7 @@ with the pixel clock stopped first. The window type is I8, ARGB5 or RGB8 by dept
 red, green and blue at increasing addresses, as the display reads them, so a mirror in memory needs no per-pixel conversion.
 
 **Byte order.** The miniport reads the CRIME ID once (`crime::rule::init_at`) and every GBE register, tile-list word and engine register
-follows that rule; it fails to load when the ID matches neither. It hands the display driver the rule with the engine window and the tiles.
+follows that rule; it fails to load when the ID matches neither. It hands the display driver the rule with the engine window and the tiles. That is its only read at start-up. The full byte-rule probe (`crime::probe`: the ID, the engine status word, GBE's device ID) is a diagnostic: `IOCTL_PROBE` runs it each time the display driver's stats escape (`ESC_STATS`) is called. The escape is advertised by `QUERYESCSUPPORT` and not gated, so any `ExtEscape(0x1F01)` caller runs it: `glscene.exe` and `gdiscene.exe` do. The reads are the contract ones.
 
 **The shadow, for clients that draw into memory.** `crime.dll` never asks for a frame buffer, but NT Setup's text mode and GUI mode and the CD's `framebuf.dll`
 (which Setup installs beside this miniport) do (`IOCTL_VIDEO_MAP_VIDEO_MEMORY`); answering "not implemented" stops Setup with status `(0x5, 0xc0000002)`.
@@ -24,7 +24,7 @@ scans 16 bands (16 scan lines each) and pushes up to four changed bands into the
 only on that request, so a desktop under `crime.dll` is never overdrawn from the shadow. The shadow serves 8-bit modes whose frame fits the firmware's (1024x768 at most); the
 request is refused in the others. A mode set zeroes the shadow unless the caller says not to, and marks every band for a push. The pass-through rule's lanes are checked on the host only.
 
-**Private requests** (`crime::gdi`): `IOCTL_REGS` returns the engine window, the tile pool, the mode and the rule; `IOCTL_SAY` prints a line on
+**Private requests** (`crime::gdi`): `IOCTL_REGS` returns the engine window, the tile pool, the mode and the rule, and `IOCTL_PROBE` the diagnostic probe's five words; `IOCTL_SAY` prints a line on
 the HAL's console, the only channel `gdiscene.exe` has out of the guest. `HwResetHw` sets the firmware's mode back (from the display block the
 loader leaves) so the HAL's text draws where the display scans.
 

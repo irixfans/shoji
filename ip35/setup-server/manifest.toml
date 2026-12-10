@@ -12,7 +12,25 @@ source = "txtsetup.oem"
 dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
 source = "build:hal"
 
+# The Cad Duo's PS/2 keyboard and mouse, as in ip35/setup (inf/kbdport.inf sets the group).
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
 [[file]]
-dest = "MIPS/I8042PRT.SYS"
-source = "build:kbd"
-replaces = true
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"

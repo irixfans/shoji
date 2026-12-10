@@ -50,6 +50,12 @@ bindings; bindgen parses the headers as little-endian MIPS o32.
    with host layouts, so the assertions only run in the MIPS build.
 5. Add the subset's expected imports to the driver's image check.
 
+The `kernel` subset includes the file calls a driver loads firmware with
+(`ZwCreateFile`, `ZwReadFile`, `ZwQueryInformationFile`, `ZwClose`, `OBJECT_ATTRIBUTES`,
+`IO_STATUS_BLOCK`, `FILE_STANDARD_INFORMATION`); `kernel::InitializeObjectAttributes` is
+a function for the macro. `test.sh` checks their layouts against the DDK headers
+(`layout-probe.c`) and runs `tests/kernel_files.rs`, in the kits image.
+
 Macros do not survive bindgen: in the DDK's non-x86 builds `NdisQueryBuffer`,
 `NdisMEthIndicateReceive` and friends are macros over `MDL` and `NDIS_MINIPORT_BLOCK`
 fields, so a driver writes the same few lines itself. `NDIS_STATUS_*` are cast

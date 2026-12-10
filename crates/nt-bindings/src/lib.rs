@@ -34,6 +34,30 @@ pub mod videoport {
 #[cfg(feature = "kernel")]
 pub mod kernel {
     include!(concat!(env!("OUT_DIR"), "/kernel.rs"));
+
+    /// ntdef.h's `InitializeObjectAttributes` macro, which bindgen drops.
+    pub fn InitializeObjectAttributes(
+        p: &mut OBJECT_ATTRIBUTES,
+        name: *mut UNICODE_STRING,
+        attributes: ULONG,
+        root: HANDLE,
+        security_descriptor: PVOID,
+    ) {
+        p.Length = core::mem::size_of::<OBJECT_ATTRIBUTES>() as ULONG;
+        p.RootDirectory = root;
+        p.ObjectName = name;
+        p.Attributes = attributes;
+        p.SecurityDescriptor = security_descriptor;
+        p.SecurityQualityOfService = core::ptr::null_mut();
+    }
+
+    // NT's 32-bit layouts, checked against the DDK headers by layout-probe.c; the host's differ.
+    #[cfg(target_pointer_width = "32")]
+    const _: () = {
+        assert!(core::mem::size_of::<OBJECT_ATTRIBUTES>() == 24);
+        assert!(core::mem::size_of::<IO_STATUS_BLOCK>() == 8);
+        assert!(core::mem::size_of::<FILE_STANDARD_INFORMATION>() == 24);
+    };
 }
 
 #[cfg(feature = "hal")]

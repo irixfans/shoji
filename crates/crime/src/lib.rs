@@ -3,11 +3,14 @@
 #![cfg_attr(all(target_arch = "mips", feature = "nt"), feature(asm_experimental_arch))]
 
 pub mod gdi;
+pub mod probe;
 pub mod refresh;
+pub mod tri;
 #[cfg(all(target_arch = "mips", feature = "nt"))]
 pub mod nt_io;
 
-use mmio::Io;
+/// The register-access trait the probe and the tables are written against, for a driver that builds its own windows.
+pub use mmio::Io;
 
 pub const BASE: u64 = 0x1400_0000;
 pub const ID: u64 = BASE;

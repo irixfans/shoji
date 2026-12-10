@@ -106,7 +106,7 @@ partition 1, goes to the store because Setup reads it). `HalSetEnvironmentVariab
 `arcfw::env`, so the variables Setup sets are what the stage reads at the next restart, taking the first element of a `new;old` list.
 `partition(n)` numbers the primary partitions and then the logical drives of the extended partition, as NT does. On the Origin 200 the
 tree carries the IOC3's PS/2 keyboard (`PCAT_ENHANCED`) and mouse (`PS2 MOUSE`) and, for a PCI display card that is not a RAD4, a display
-controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`. The Origin 300's tree has no serial controller node, for the O2's reason below (observed: STOP 0x2E in `serial.sys` at the node's port).
+controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`. The Origin 300's Cad Duo keyboard and pointer nodes are named `SGI-IOC3-KEYB` and `SGI-IOC3M`, which the `[[driver]]` table of `ip35/setup` maps to `ioc3kbd`. Its tree has no serial controller node, for the O2's reason below (observed: STOP 0x2E in `serial.sys` at the node's port).
 
 The O2 and the Indy do the same when no disk holds an NT system and a CD holds `\mips\setupldr`. Three things differ. The O2's tree has no
 serial controller node: stock `serial.sys`, which Setup installs, reads a node's port as consecutive byte registers, and a MACE UART's are 256

@@ -3,9 +3,14 @@
 `usbohci.sys`: finds an OpenHCI controller by its PCI class (0c0310) on bus 0 or 1, turns on memory decode and bus
 mastering, maps BAR0, takes one page of common buffer from `HalGetAdapter` and `HalAllocateCommonBuffer`, hands the
 controller to `crates/ohci`, walks the bus with `crates/usb` and binds the boot keyboards and mice with `crates/usbhid`.
-`ps2port` supplies the port devices `\Device\KeyboardPort0` and `\Device\PointerPort0`, the class driver requests and the
-15 ms timer that carries the events to `kbdclass.sys` and `mouclass.sys`; it installs in `i8042prt.sys`'s place like
-`ioc3kbd.sys`. A shutdown notification puts the controller in USBRESET so it stops writing the frame number into memory.
+`ps2port` supplies the port devices (`\Device\KeyboardPort<m>` and `\Device\PointerPort<m>`, the first free `m`), the
+device-map entries naming the service `usbohci`, the class driver requests and the 15 ms timer that carries the events to
+`kbdclass.sys` and `mouclass.sys`. A shutdown notification puts the controller in USBRESET so it stops writing the frame
+number into memory.
+
+**Installation today.** `tools/bootcheck/boot` copies the image over `i8042prt.sys` on the test disk (`KBD_SYS`), as it
+does `ioc3kbd.sys`, so the service there is still `i8042prt` and the device map names a `usbohci` service key that the disk
+does not have. Installing it as its own `usbohci` service is the OEM driver install rework's job (not done yet).
 
 **Hardware.** The Origin 300 IO-8's Lucent OpenHCI (11c1:5802, head F device 5, PCI bus 1 for NT). Whether it serves the
 Fuel and the Tezro is not known. The NT ARC stage (`devarc/src/ip35.rs`) gives the controller its BAR0, enables

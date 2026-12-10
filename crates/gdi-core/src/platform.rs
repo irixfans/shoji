@@ -74,6 +74,17 @@ pub enum Owner {
     Context(u32),
 }
 
+/// One OpenGL triangle for a chip that draws them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlTri {
+    /// Per vertex: x, y in screen pixels as the engine samples them, then window depth 0.0 to 1.0.
+    pub xyz: [[f32; 3]; 3],
+    /// Per vertex: red, green, blue, alpha, 0.0 to 255.0.
+    pub rgba: [[f32; 4]; 3],
+    pub smooth: bool,
+    pub depth: bool,
+}
+
 /// What one head does. Everything but `push` is optional: a head that returns false for a call has drawn nothing
 /// it can vouch for, and the platform pushes the mirror's pixels instead.
 pub trait Chip {
@@ -124,6 +135,24 @@ pub trait Chip {
     /// Brackets a run of calls with nothing else touching the chip between them (an OpenGL span stream): a head may
     /// keep drawing state across them that it must not keep otherwise.
     fn batch(&mut self, _on: bool) {}
+    /// Whether the chip draws OpenGL triangles itself ([`Chip::gl_triangle`]): the ICD asks once, and sends a frame as engine
+    /// ops only when it is true and every primitive in the frame is one the chip takes.
+    fn gl_ready(&mut self) -> bool {
+        false
+    }
+    /// Names the screen position of the window the following GL ops draw in.
+    fn gl_window(&mut self, _origin: Point) {}
+    /// Clears the depth buffer under `r` (screen coordinates) to the 24-bit `value`.
+    fn gl_clear_depth(&mut self, _r: Rect, _value: u32) {}
+    /// Draws one triangle, vertices in screen coordinates as the engine samples them (y down, a pixel's centre at its integer corner), colours 0 to 255.
+    /// False: not drawn.
+    fn gl_triangle(&mut self, _t: &GlTri) -> bool {
+        false
+    }
+    /// Triangles [`Chip::gl_triangle`] has drawn.
+    fn gl_triangles(&self) -> u32 {
+        0
+    }
     /// Whether consecutive one-row pixel runs of one extent of an OpenGL span stream should reach `push` as one rectangle:
     /// for a head whose push costs a fixed set-up per call.
     fn merge_rows(&self) -> bool {

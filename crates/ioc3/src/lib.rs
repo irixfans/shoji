@@ -125,6 +125,8 @@ pub mod uart {
     /// Port B's UART: the one an operating system can take, port A being the console and debugger port.
     pub const PORT_B: u64 = UART_B;
     pub const PORT_A: u64 = UART_A;
+    /// The span of one port's byte registers, which `ioc3ser` claims.
+    pub const PORT_LEN: u32 = 8;
 
     const RBR_THR_DLL: u64 = 0;
     const IER_DLM: u64 = 1;
@@ -231,6 +233,7 @@ pub mod uart {
 
     #[cfg(test)]
     mod tests {
+        extern crate std;
         use super::*;
         use mmio::rec::Recorder;
 
@@ -280,6 +283,20 @@ pub mod uart {
             let mut r = Recorder::new();
             reset(&mut r, U, MCR_DTR | MCR_RTS | MCR_OUT2);
             assert_eq!(r.io_writes(), [(at(1), 1, 0), (at(2), 1, 7), (at(4), 1, 0x0b)]);
+        }
+
+        #[test]
+        fn the_drivers_registers_are_inside_the_range_it_claims() {
+            let mut r = Recorder::new();
+            set_baud(&mut r, U, 4, 0x03);
+            reset(&mut r, U, 0x0b);
+            set_modem_control(&mut r, U, 0x0b);
+            modem_status(&mut r, U);
+            line_status(&mut r, U);
+            put(&mut r, U, 0);
+            get(&mut r, U);
+            let pas = r.io_reads().iter().map(|a| a.0).chain(r.io_writes().iter().map(|a| a.0)).collect::<std::vec::Vec<_>>();
+            assert!(pas.len() > 10 && pas.iter().all(|&pa| (U..U + u64::from(PORT_LEN)).contains(&pa)), "{pas:x?}");
         }
     }
 }

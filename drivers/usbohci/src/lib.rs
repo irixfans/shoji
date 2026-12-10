@@ -3,10 +3,12 @@
 //! to `kbdclass.sys` and `mouclass.sys`. Polled, no interrupt connected.
 #![no_std]
 #![no_builtins]
-#![feature(asm_experimental_arch)]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
+#[cfg(target_arch = "mips")]
 use core::arch::asm;
 use core::ffi::c_void;
+#[cfg(not(test))]
 use core::panic::PanicInfo;
 use core::ptr::{null_mut, read_volatile, write_volatile};
 use mmio::Block;
@@ -81,7 +83,12 @@ impl Block for Mapped {
 
 /// Orders the cached stores into descriptor memory before the uncached store that starts the controller.
 fn barrier() {
-    unsafe { asm!(".set push", ".set mips2", "sync", ".set pop", options(nostack)) }
+    #[cfg(target_arch = "mips")]
+    unsafe {
+        asm!(".set push", ".set mips2", "sync", ".set pop", options(nostack))
+    }
+    #[cfg(not(target_arch = "mips"))]
+    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
 }
 
 /// The one common buffer: `va` is where the CPU sees it, `bus` what the controller is given.
@@ -211,6 +218,7 @@ struct Usb;
 
 impl Chip for Usb {
     const NAME: &'static str = NAME;
+    const SERVICE: &'static str = NAME;
     const PS2: bool = false;
     const SHUTDOWN: bool = true;
 
@@ -269,7 +277,20 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     ps2port::driver_entry::<Usb>(driver)
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
     loop {}
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec::Vec;
+
+    #[test]
+    fn the_device_map_names_the_service() {
+        let want: Vec<u16> = "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\usbohci".encode_utf16().collect();
+        assert_eq!(ps2port::device_map_data::<super::Usb>().units(), want);
+    }
 }

@@ -1,0 +1,69 @@
+name = "origin350-server-setup"
+about = """NT 4.0 Server (the Server RTM CD, MIPS) installed by Setup itself on the Origin 350 (QEMU origin350, four processors), unattended, from the CD behind the board's own ISP12160 (CD id 4, disk id 1) with a bench VGA card as the display, through the devarc stage. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (ip35/setup-origin350-server), a computer id ending in _mp, so the multiprocessor kernel is installed, our ql12160.sys as an OEM SCSI miniport under its own name (txtsetup.oem [scsi], selected by [MassStorageDrivers]; stock ql10wnt.sys does not claim the ISP12160), stock vga.sys on the bench card and our ioc4kbd.sys on the IOC4's keyboard and pointer nodes (mapped by the [[driver]] table; Microsoft's I8042PRT.SYS is untouched). The guest restarts twice and the installed system is logged on, with the Administrator password blank, after Ctrl+Alt+Delete and Return, to the desktop. After the run checkinstall reads the kept disk: the SYSTEM hive must say ProductType = ServerNT. Not yet run: tools/bootcheck/boot has no case for this check, and no guest has booted this answer file. The screen crops are origin300-setup's, not recorded on this machine, and there is no proof stage (its identifier and processor crops are the machine's own and are not taken). A pass would show the stage, the HAL and the model agreeing, not what the hardware does."""
+run = "tools/bootcheck/boot origin350-server-setup"
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 350 \(IP53\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '4 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [150, 176, 345, 16]
+sha256 = "da9a74f908952e1857c32aba9036fc4538deed52230a276a5cb95eb99db94e21"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"

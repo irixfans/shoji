@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{bootvars, clock, console, dma, entry, irix, irq, reset, rtc, smp};
+use crate::{bootvars, clock, console, dma, entry, graphics, irix, irq, reset, rtc, smp};
 use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -58,11 +58,17 @@ pub struct State {
     windows_later: Option<[Windows; 2]>,
     /// The wired small windows (PCI head, then IOC3 head) once phase 1 has reserved their virtual range.
     small: Option<SmallWindow>,
-    /// Per NT processor: its interrupt masks (device interrupts are enabled on processor 0 only).
+    /// Per NT processor: its interrupt masks. The heads' pin-enable words are shared, in `heads`.
     pub enables: [irq::Enables; MAX_CPUS],
+    pub heads: irq::Heads,
+    /// Which processor serves each device level.
+    spread: irq::Spread,
     /// Per NT processor Count/Compare clocks; a processor is started once its clock is armed.
     pub clocks: clock::Clocks,
     stall_scale: u32,
+    /// Count ticks per second as calibrated, and the profile interval in Count ticks that the next start uses.
+    count_rate: u32,
+    profile_ticks: u32,
     /// Where each NT processor sits on the node, from its CPU number register.
     at: [irq::Position; MAX_CPUS],
     io_packer: IoPacker,
@@ -70,6 +76,7 @@ pub struct State {
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
     pub uart: Option<console::Uart>,
+    uart_pci: Option<console::Pci>,
     /// Physical address of the console chip's memory BAR0, where the calendar clock is.
     clock_bar: Option<u64>,
     reset_display: *mut c_void,
@@ -141,6 +148,9 @@ fn geometry() -> Geometry {
     }
 }
 
+/// Serialises the interrupt enables: the heads' enable words are read and written by whichever processor connects.
+static IRQ_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
 /// Runs `f` at HIGH_LEVEL: the register sequences below must not be interleaved with interrupts.
 fn at_high<R>(f: impl FnOnce() -> R) -> R {
     unsafe {
@@ -169,18 +179,8 @@ impl wired::Reserve for PtePool {
 /// This processor's wired entries; the range must exist.
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
-        // one even-odd pair: the PCI head's small window, then the IOC3 head's, 16 MiB on. A PIC's two
-        // heads share one widget, so its pair has a second page only for a second PIC.
-        let pages = if s.platform.board.is_pic() {
-            pci::wired_pages(&s.platform.pics())
-        } else {
-            [Some(sw.small_window), Some(sw.small_window + wired::PAGE as u64)]
-        };
-        match s.vpro.as_ref() {
-            // a second pair: the board's widget page, then nothing
-            Some(v) => wired::install(b, sw.va, &[pages[0], pages[1], Some(u64::from(v.base)), None]),
-            None => wired::install(b, sw.va, &pages),
-        }
+        // pairs: the PCI heads' small windows, then the display's (see `graphics::pages`)
+        wired::install(b, sw.va, &graphics::pages(&s.platform, sw.small_window, s.vpro.as_ref()));
     }
 }
 
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // entries do not exist yet, and a line raised before they do is never cleared.
         if pcr().Number == 0 {
             s.clocks.arm(&mut b, 0);
-            s.enables[0].enable_ipi(&mut b, &s.platform, s.at[0]);
+            s.enables[0].enable_ipi(&mut s.heads, &mut b, &s.platform, s.at[0]);
         }
         return TRUE;
     }
@@ -280,8 +280,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 windows_later: ph.later_windows,
                 small: None,
                 enables: [irq::Enables::default(); MAX_CPUS],
+                heads: irq::Heads::default(),
+                spread: irq::Spread::default(),
                 clocks: clock::Clocks::new(ph.cal.interval),
                 stall_scale: ph.cal.stall_scale,
+                count_rate: ph.cal.rate,
+                profile_ticks: clock::profile_ticks(ph.cal.rate, clock::PROFILE_DEFAULT),
                 at: {
                     let mut at = [irq::Position(0); MAX_CPUS];
                     at[0] = irq::Position::of_this_cpu(&mut b);
@@ -291,11 +295,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
                 uart: ph.uart,
+                uart_pci: ph.uart_pci,
                 clock_bar: ph.uart.map(console::Uart::bar0),
                 reset_display: core::ptr::null_mut(),
                 stage_words: system_data(loader_block).and_then(bootvars::StageWords::from_resource_list),
-                vpro: display_config(loader_block as u32),
-                screen: open_screen(loader_block as u32),
+                vpro: display_config(loader_block as u32, &ph.platform),
+                screen: open_screen(loader_block as u32, &ph.platform),
                 hal_owns_display: true,
             });
             let line = crate::banner::format(&ph.banner);
@@ -306,35 +311,37 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 console::init(&mut b, u);
                 console::put_str(&mut b, u, line.bytes());
             }
+            if let (Some(u), Some(at)) = (ph.uart, ph.uart_pci) {
+                // the HAL prints and takes debugger input on this port, so stock Serial must skip it
+                *(&raw mut KdComPortInUse) = console::debugger_port(u, at);
+            }
         }
     }
     TRUE
 }
 
 /// The VPro board the loader's display controller node names, whether or not the loader gave a font.
-unsafe fn display_config(block: u32) -> Option<odsy::display::Config> {
+unsafe fn display_config(block: u32, platform: &Platform) -> Option<odsy::display::Config> {
     let mem = |a: u32| *(a as *const u8);
     let mut cfg = [0u8; 128];
     let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;
-    odsy::display::Config::parse_list(&cfg[..n])
+    odsy::display::Config::parse_list(&cfg[..n]).and_then(|c| graphics::accept(platform, c))
 }
 
-/// The boot text head for that board, when the loader gave a font.
-/// The Bedrock's own widget number, the VPro board's host when it restarts the board.
-const BEDROCK_WIDGET: u32 = 0xa;
-
-unsafe fn open_screen(block: u32) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+/// The boot text head for that board, when the loader gave a font. The Bedrock's own widget is the VPro board's host
+/// when it restarts the board.
+unsafe fn open_screen(block: u32, platform: &Platform) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
     let mem = |a: u32| *(a as *const u8);
     let at = loader::font_address(&mem, block);
     if at == 0 {
         return None;
     }
-    let d = display_config(block)?;
+    let d = display_config(block, platform)?;
     // the resource's own size field, capped
     let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
     let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
     let win = odsy::Window { base: u64::from(d.base), lane: d.lane };
-    let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, BEDROCK_WIDGET);
+    let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, u32::from(platform.bedrock_widget));
     Console::new(head, font, &mut *(&raw mut CELLS)).ok()
 }
 
@@ -372,7 +379,7 @@ unsafe fn secondary_ready(number: usize) {
     k.install_error_routines();
     k.install_interrupt_entries();
     at_high(|| {
-        s.enables[number].enable_ipi(&mut b, &s.platform, s.at[number]);
+        s.enables[number].enable_ipi(&mut s.heads, &mut b, &s.platform, s.at[number]);
         s.clocks.arm(&mut b, number);
     });
     trace!("HAL: processor {} takes interrupts\n", number);
@@ -390,7 +397,12 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
     let info = IoGetConfigurationInformation();
     (*info).AtDiskPrimaryAddressClaimed = TRUE;
     (*info).AtDiskSecondaryAddressClaimed = TRUE;
-    report_hal_name(crate::banner::NAME);
+    match state_opt().and_then(|s| Some(console::range(s.uart?, s.uart_pci?))) {
+        Some(port) => {
+            report_hal_resources(crate::banner::NAME, &[port]);
+        }
+        None => report_hal_name(crate::banner::NAME),
+    }
 }
 
 #[no_mangle]
@@ -573,7 +585,7 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
     let reg = st().direct_map;
     trace!("HAL: map transfer va {:#x} len {}\n", va as usize, *length);
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
-    match dma::map_run(&view, va as u32, *length).and_then(|(p, n)| dma::logical(p, reg).map(|l| (l, n))) {
+    match dma::transfer_run(&view, va as u32, *length, CRASH_DUMP).and_then(|(p, n)| dma::logical(p, reg).map(|l| (l, n))) {
         Some((logical, n)) => {
             *length = n;
             out.QuadPart = logical as i64;
@@ -583,8 +595,22 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
     out
 }
 
+/// Set when the crash dump path starts (its first call is for its registers): only a dump may map outside its MDL.
+static mut CRASH_DUMP: bool = false;
+
+/// The dump path's map registers: a non-NULL base within what the adapter reported, or NULL and zero. The direct map
+/// holds no state, so this takes no lock and touches nothing a frozen processor could hold.
 #[no_mangle]
-pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(_adapter: *mut c_void, _registers: *mut u32) -> *mut c_void {
+pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(adapter: *mut c_void, registers: *mut u32) -> *mut c_void {
+    CRASH_DUMP = true;
+    let a = adapter.cast::<dma::Adapter>();
+    if !a.is_null() {
+        if let Some(n) = dma::crash_dump_registers(&*a, *registers) {
+            *registers = n;
+            return (&raw mut MAP_REGISTER_BASE).cast();
+        }
+    }
+    *registers = 0;
     core::ptr::null_mut()
 }
 
@@ -702,7 +728,7 @@ pub unsafe extern "C" fn HalAssignSlotResources(
             None => return STATUS_INVALID_PARAMETER,
         },
     };
-    let r = at_high(|| pci::assign_slot(&mut Mmio, &p, w, None, &mut s.io_packer, &mut s.mem_packer, slot));
+    let r = at_high(|| pci::assign_slot_routed(&mut Mmio, &p, w, None, &mut s.io_packer, &mut s.mem_packer, slot, s.platform.pin_rule(bus)));
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {
         Ok(a) => a,
@@ -736,8 +762,12 @@ pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level:
     }
     match irq::from_bus_level(bus, level) {
         Some((v, i)) => {
+            let s = st();
             *irql = i;
-            *affinity = 1;
+            *affinity = at_high(|| {
+                let _lock = IRQ_LOCK.enter(hal_display::lock::SPINS);
+                s.spread.affinity((v - irq::VECTOR_BASE) as u8, &s.at, s.clocks.armed())
+            });
             v
         }
         None => 0,
@@ -750,8 +780,16 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
     let s = st();
     match irq::source_on(&s.platform, vector) {
         Some(src) => {
-            at_high(|| s.enables[0].enable(&mut Mmio, &s.platform, s.at[0], src));
-            TRUE
+            let n = pcr().Number as usize % MAX_CPUS;
+            at_high(|| {
+                let _lock = IRQ_LOCK.enter(hal_display::lock::SPINS);
+                // a device level is enabled on the one processor that serves it; anywhere else is refused
+                if irq::device_level(src).is_some_and(|l| !s.spread.admit(l, &s.at, n)) {
+                    return FALSE;
+                }
+                s.enables[n].enable(&mut s.heads, &mut Mmio, &s.platform, s.at[n], src);
+                TRUE
+            })
         }
         None => FALSE,
     }
@@ -761,7 +799,11 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
     let s = st();
     if let Some(src) = irq::source_on(&s.platform, vector) {
-        at_high(|| s.enables[0].disable(&mut Mmio, &s.platform, s.at[0], src));
+        let n = pcr().Number as usize % MAX_CPUS;
+        at_high(|| {
+            let _lock = IRQ_LOCK.enter(hal_display::lock::SPINS);
+            s.enables[n].disable(&mut s.heads, &mut Mmio, &s.platform, s.at[n], src)
+        });
     }
 }
 
@@ -770,16 +812,34 @@ pub unsafe extern "C" fn HalSetTimeIncrement(_increment: u32) -> u32 {
     hal_common::clock::TIME_INCREMENT
 }
 
+/// The interval applies from the next HalStartProfileInterrupt; a profile already running keeps its own.
 #[no_mangle]
 pub unsafe extern "C" fn HalSetProfileInterval(interval: u32) -> u32 {
-    interval
+    let s = st();
+    s.profile_ticks = clock::profile_ticks(s.count_rate, interval);
+    clock::profile_interval(s.count_rate, s.profile_ticks)
+}
+
+/// `ProfileTime` (KPROFILE_SOURCE 0) is the only source driven: the others are CPU event counters.
+const PROFILE_TIME: u32 = 0;
+
+/// The kernel runs these on each processor that profiles; Compare is that processor's own.
+#[no_mangle]
+pub unsafe extern "C" fn HalStartProfileInterrupt(source: u32) {
+    let s = st();
+    if source == PROFILE_TIME && s.profile_ticks != 0 {
+        let ticks = s.profile_ticks;
+        at_high(|| s.clocks.start_profile(&mut Mmio, pcr().Number as usize, ticks));
+    }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalStartProfileInterrupt(_source: u32) {}
-
-#[no_mangle]
-pub unsafe extern "C" fn HalStopProfileInterrupt(_source: u32) {}
+pub unsafe extern "C" fn HalStopProfileInterrupt(source: u32) {
+    if source == PROFILE_TIME {
+        let s = st();
+        at_high(|| s.clocks.stop_profile(&mut Mmio, pcr().Number as usize));
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
@@ -969,9 +1029,9 @@ unsafe fn say(s: &State, t: &str) {
     }
 }
 
-/// The stage's way back to IRIX, if this board has one.
+/// The stage's way back to IRIX, if its build has one.
 fn irix_entry(s: &State) -> Option<u32> {
-    s.stage_words.map(|w| w.irix_entry).filter(|&e| e != 0 && s.platform.board == crate::platform::Board::Origin300)
+    irix::service_entry(s.stage_words)
 }
 
 /// With `OSMODE=irix` in the stage's page: stop the other processor, run the stage's flash rewrite on processor 0, reset
@@ -1122,7 +1182,7 @@ pub unsafe extern "C" fn HalCallBios() -> u8 {
     FALSE
 }
 
-/// Set once something else has claimed the debugger's serial port (zero: none).
+/// The bus address of the port the HAL uses as the debugger's, which stock `Serial` skips (zero: none).
 #[no_mangle]
 pub static mut KdComPortInUse: u32 = 0;
 

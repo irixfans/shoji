@@ -9,9 +9,9 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 STAGE = HERE / "stage-build"
-# the files stage-build copies from WORK/out, less the ones the HAL and envtest builds write
+# the files stage-build copies from WORK/out, less the ones the HAL, envtest and os_type builds write
 OUTPUTS = sorted(p for p in set(re.findall(r'"\$work/out/([^"]+)"', STAGE.read_text()))
-                 if p != "hal/hal.dll" and not p.startswith("envtest/"))
+                 if p != "hal/hal.dll" and not p.startswith(("envtest/", "os-type-nt/")))
 
 CTR = r'''#!/bin/bash
 # fake ctr: WORK cmd...; /w/ and /src/ in the command point at the fake work directory and checkout
@@ -35,6 +35,10 @@ mkdir -p "$W/out/hal"; echo "$GEN" > "$W/out/hal/hal.dll"
 ENVTEST = r'''#!/bin/sh
 mkdir -p "$W/out/envtest"; for f in autochk.exe osmode.exe; do echo "$GEN" > "$W/out/envtest/$f"; done
 '''
+OSTYPE = r'''#!/bin/sh
+[ -z "${OSTYPEFAIL:-}" ] || { echo "error: os_type" >&2; exit 1; }
+mkdir -p "$W/out/os-type-nt"; echo "$GEN" > "$W/out/os-type-nt/os_type.exe"
+'''
 
 
 class StageBuild(unittest.TestCase):
@@ -43,7 +47,7 @@ class StageBuild(unittest.TestCase):
         t = pathlib.Path(self.tmp.name)
         self.src, self.work, self.build = t / "src", t / "work", t / "build"
         for rel, text in (("tools/toolchain/ctr", CTR), ("tools/buildcache/buildcache", "pass\n"),
-                          ("tools/bootcheck/envtest/build.sh", ENVTEST), ("drivers/aaa/build.sh", DRIVER),
+                          ("tools/bootcheck/envtest/build.sh", ENVTEST), ("tools/os-type-nt/build.sh", OSTYPE), ("drivers/aaa/build.sh", DRIVER),
                           ("drivers/zzz/build.sh", '#!/bin/sh\ntouch "$W/zzz-ran"\n'), ("ip27/video/build.sh", "#!/bin/sh\n:\n")):
             self.put(rel, text)
         for port in ("ip27", "ip35", "ip30", "ip22", "ip32"):
@@ -75,6 +79,17 @@ class StageBuild(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.staged("mgras.sys"), "new")
         self.assertEqual((self.build / "hals/ip27.dll").read_text().strip(), "new")
+
+    def test_os_type_is_staged_beside_the_other_test_programs(self):
+        r = self.stage("new")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.build / "tests/os_type.exe").read_text().strip(), "new")
+        self.assertEqual((self.build / "tests/autochk.exe").read_text().strip(), "new")
+
+    def test_a_failed_os_type_build_stops_the_stage(self):
+        r = self.stage("new", OSTYPEFAIL="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the os_type build failed, see %s/os-type.log" % self.build, r.stderr)
 
     def test_a_failed_driver_build_stops_the_stage_and_leaves_no_old_driver(self):
         self.assertEqual(self.stage("old").returncode, 0)

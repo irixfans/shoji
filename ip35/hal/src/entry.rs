@@ -55,6 +55,11 @@ unsafe fn ipi_interrupt(frame: *mut c_void) {
     hal_call_s8(KeIpiInterrupt as usize, frame as usize, 0, frame as usize);
 }
 
+/// `KeProfileInterrupt` saves floating-point state through s8 as `KeIpiInterrupt` does.
+unsafe fn profile_interrupt(frame: *mut c_void) {
+    hal_call_s8(KeProfileInterrupt as usize, frame as usize, 0, frame as usize);
+}
+
 /// IRQL 3: every device interrupt from the Bridge arrives on IP2. Each pending, enabled Hub level
 /// is a vector `0x20 + level`; the connected `KINTERRUPT`'s dispatch code is in
 /// `InterruptRoutine[vector]` and takes its own address as its argument.
@@ -105,7 +110,13 @@ static mut TICKS: u32 = 0;
 
 unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     let s = crate::exports::state();
-    s.clocks.tick(b, pcr().Number as usize);
+    let due = s.clocks.tick(b, pcr().Number as usize);
+    if due.profile {
+        profile_interrupt(frame);
+    }
+    if !due.clock {
+        return;
+    }
     #[cfg(any(feature = "tick-log", feature = "trace"))]
     {
         TICKS += 1;

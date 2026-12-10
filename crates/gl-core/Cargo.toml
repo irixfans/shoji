@@ -5,8 +5,13 @@ edition = "2021"
 description = "The shared OpenGL 1.1 implementation of our NT 4.0 installable client drivers: the state machine, the vertex pipeline and a CPU rasteriser into a colour and depth buffer; each head's ICD supplies how the finished pixels reach its board"
 
 [features]
-# the NT 4.0 user-mode ICD glue (Drv exports, dispatch table, escapes to the display DLL); only the ICD DLLs enable it
+# the NT 4.0 user-mode ICD glue (Drv exports, dispatch table, escapes to the display DLL), with the test hooks
+# (`glGetOrigamiStats`, `glOrigamiHardware`); only the ICD DLLs enable it
 nt = []
+# the same without the test hooks, unless `test-hooks` is on too: what a ship build enables
+nt-ship = []
+# the ICD's test aids: the `glGetOrigamiStats` and `glOrigamiHardware` extensions
+test-hooks = []
 
 [[bench]]
 name = "raster"

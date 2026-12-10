@@ -17,6 +17,13 @@ sh $S/tools/toolchain/test-host.sh . -p kona
 RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers kona-drv $OUT/kona-build
 
 cd $OUT
+# the file calls the firmware load makes, beyond the bindings'
+cat >> kernel.def <<'DEF'
+ZwCreateFile
+ZwReadFile
+ZwQueryInformationFile
+ZwClose
+DEF
 # LIB32 runs LINK32 by name, so the kit directory goes on the Wine PATH
 export WINEPATH=$(winepath -w $LINKDIR)
 wine LIB32.EXE -out:videoprt.lib -machine:mips -def:videoport.def
@@ -26,6 +33,7 @@ wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
 wine $LINKDIR/LINK32.EXE -out:kona.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none kona-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
 python3 -I $S/tools/toolchain/check-videoport.py kona.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution \
+  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortGetRegistryParameters \
+  --allow ntoskrnl.exe:ZwCreateFile,ZwReadFile,ZwQueryInformationFile,ZwClose \
   --allow hal.dll:HalDisplayString \
   --require VideoPortInitialize,VideoPortGetDeviceData

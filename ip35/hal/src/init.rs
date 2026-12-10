@@ -23,6 +23,9 @@ pub const FRAME_MASK: u32 = 0xf000;
 
 /// XBridge Device register swap bits: translated, direct and programmed (bits 20, 19, 13).
 const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
+/// The DMA swap bits alone, which the IOC3's device keeps: its DMA words are big-endian and only a
+/// word reversal at a little-endian bridge turns them into a byte stream (as ip27/hal does).
+const DEV_DMA_SWAPS: u32 = (1 << 20) | (1 << 19);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BugCheck {
@@ -39,6 +42,8 @@ pub const WHY_HUB_ERROR: u32 = 3;
 pub const WHY_DMA_RANGE: u32 = 4;
 /// A PIC head did not answer as one.
 pub const WHY_NOT_A_PIC: u32 = 7;
+/// The Bedrock's widget control register names no crossbar port a bridge could aim at; parameter 2 is the widget it read.
+pub const WHY_BEDROCK_WIDGET: u32 = 8;
 /// Phase 1 could not reserve the 64 MiB of system PTEs the wired window is cut from.
 pub const WHY_NO_WIRED_RANGE: u32 = 6;
 
@@ -67,21 +72,24 @@ pub struct Phase0 {
     /// A second PIC's two heads, PCI buses 2 and 3.
     pub later_windows: Option<[Windows; 2]>,
     pub uart: Option<console::Uart>,
+    /// Where NT's drivers see the console chip: its PCI bus and BAR0 bus address.
+    pub uart_pci: Option<console::Pci>,
     pub banner: crate::banner::Info,
 }
 
 /// One XBridge head must be in its default system mode (the firmware stage clears `SYS_END`), no
-/// device may swap bytes, and the direct map must name the Bedrock's crossbar widget. Returns the
+/// device may swap bytes but the IOC3's, which keeps the DMA swaps, and the direct map must name the Bedrock's crossbar widget. Returns the
 /// head's identification word.
-fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<u32, BugCheck> {
+fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8, ioc3_device: Option<u8>) -> Result<u32, BugCheck> {
     let id = bridge::bridge32(b, widget, bridge::ID);
     if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id });
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, widget, bridge::device(slot));
-        if old & DEV_SWAPS != 0 {
-            bridge::set_bridge32(b, widget, bridge::device(slot), old & !DEV_SWAPS);
+        let want = old & !DEV_SWAPS | if Some(slot) == ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        if want != old {
+            bridge::set_bridge32(b, widget, bridge::device(slot), want);
         }
     }
     let dm = bridge::bridge32(b, widget, bridge::DIRECT_MAP);
@@ -110,6 +118,21 @@ fn check_pic<B: Backend>(b: &mut B, p: &Platform) -> Result<u32, BugCheck> {
     Ok(first)
 }
 
+/// The Bedrock's I/O interface widget control register (chips devices/bedrock_ii, `widget_control`); bits 3:0 are its own crossbar widget.
+const II_WIDGET_CONTROL: u64 = bedrock::II + 0x20;
+
+/// The widget the Bedrock sits at, read from the hardware, so the bridges' direct maps and pin routes name the port the board really
+/// has. The block's word is only what the firmware stage read from the same register. A number below 8 is no crossbar port, and a
+/// bridge's own widget cannot be the Bedrock's; neither falls back to a default.
+fn bedrock_widget<B: Backend>(b: &mut B, p: &Platform) -> Result<u8, BugCheck> {
+    let w = (bedrock::bedrock64(b, II_WIDGET_CONTROL) & 0xf) as u8;
+    let bridges = [p.bridge_widget, p.io_widget, p.second_widget];
+    if w < 8 || bridges.contains(&w) {
+        return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BEDROCK_WIDGET, b: w as u32 });
+    }
+    Ok(w)
+}
+
 /// What every further processor needs of the mask: FrameMask is per processor, and a processor
 /// the HAL does not write it on enters kernel-written entries with the PTE's software bits.
 pub fn secondary<B: Backend>(b: &mut B) {
@@ -128,8 +151,9 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_error_routines();
     k.install_interrupt_entries();
 
+    let p = &Platform { bedrock_widget: bedrock_widget(b, p)?, ..*p };
     let mut later_windows = None;
-    let (bridge_id, windows, io_windows, uart) = if p.board.is_pic() {
+    let (bridge_id, windows, io_windows, uart, uart_pci) = if p.board.is_pic() {
         let id = check_pic(b, p)?;
         let mut windows = Windows::pic(pic::Head::new(p.bridge_widget, 0));
         let io_windows = Windows::pic(pic::Head::new(p.bridge_widget, 1));
@@ -137,15 +161,17 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         // the IOC4 is device `ioc3_device` of head 0, where the firmware put its BAR0
         let bar0 = p.slots().cfg32(b, p.ioc3_device, 0x10) & !0xf;
         let uart = console::uart_0(b, &mut windows, bar0);
-        (id, windows, io_windows, uart)
+        // head 0 of the first PIC is NT's bus 0
+        (id, windows, io_windows, uart, uart.map(|_| console::Pci { bus: 0, bar0 }))
     } else {
-        let id = check_head(b, p, p.bridge_widget)?;
-        check_head(b, p, p.io_widget)?;
+        let id = check_head(b, p, p.bridge_widget, None)?;
+        check_head(b, p, p.io_widget, Some(p.ioc3_device))?;
         let windows = Windows::from_bridge(b, p.bridge_widget);
         let mut io_windows = Windows::from_bridge(b, p.io_widget);
         let bar0 = bridge::cfg32(b, p.io_widget, p.ioc3_device, 0x10) & !0xf;
         let uart = console::uart_a(b, &mut io_windows, bar0);
-        (id, windows, io_windows, uart)
+        // the IOC3 head is NT's bus 1
+        (id, windows, io_windows, uart, uart.map(|_| console::Pci { bus: 1, bar0 }))
     };
     irq::quiesce(b, p, uart.and_then(console::Uart::ioc3_bar));
     irq::program_pins(b, p);
@@ -165,7 +191,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         cpu: (bedrock::bedrock64(b, bedrock::PI + pi::CPU_NUM) & 1) as u8,
         count_hz: cal.rate,
     };
-    Ok(Phase0 { platform: *p, cal, windows, io_windows, later_windows, uart, banner })
+    Ok(Phase0 { platform: *p, cal, windows, io_windows, later_windows, uart, uart_pci, banner })
 }
 
 #[cfg(test)]
@@ -232,7 +258,14 @@ mod tests {
         r.regs.insert(F + 0x200 + 16, 0x1800_1100);
         r.regs.insert(F + 0x2_0000 + 4 * 0x1000 + 0x10, 0x1000_0000);
         r.regs.insert(0x0140_0000, 0x2c11_006cu64.swap_bytes());
+        set_bedrock_widget(&mut r, 0xa);
         r
+    }
+
+    /// The widget control register as the firmware left it: the reset value's other bits, the widget in bits 3:0, byte-reversed as a
+    /// little-endian processor reads a Bedrock register.
+    fn set_bedrock_widget(r: &mut Recorder, widget: u64) {
+        r.regs.insert(II_WIDGET_CONTROL, (0x4010 | widget).swap_bytes());
     }
 
     const PIC_HEAD: [u64; 2] = [0x0f00_0000, 0x0f80_0000];
@@ -253,6 +286,7 @@ mod tests {
             r.regs.insert(head + 0x80, 0x0002_0000);
         }
         r.regs.insert(PIC_HEAD[1] + 0x208, 0x1800_1001 | 1 << 13);
+        set_bedrock_widget(&mut r, 0xa);
         r
     }
 
@@ -267,6 +301,7 @@ mod tests {
         r.regs.insert(PIC_HEAD[0] + 0x2_0000 + 0x1000 + 0x10, 0x1000_0000);
         let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).ok().unwrap();
         assert_eq!(ph.uart, Some(console::Uart::Ioc4(PIC_HEAD[0] + 0x60_0000 + 0x380)), "UART 0 in the first 1 MiB window");
+        assert_eq!(ph.uart_pci, Some(console::Pci { bus: 0, bar0: 0x1000_0000 }), "NT's bus 0, the BAR the firmware set");
         assert_eq!(r.regs[&(PIC_HEAD[0] + 0x210)] & 0x1fff, 0x1100, "Device(2): memory, PCI megabyte 0x100");
         assert_eq!((ph.banner.bridge, ph.banner.bridge_id), ("PIC", 0x3d10_2049));
         assert_eq!(r.regs[&(PIC_HEAD[1] + 0x208)], 0x1800_1001, "the swapper is cleared");
@@ -370,6 +405,7 @@ mod tests {
         assert_eq!(log[5], "stall 250");
         assert_eq!(&log[6..], ["dispatch 1", "increment 100000 10000", "coherency 7"]);
         assert_eq!(ph.uart, Some(console::Uart::Ioc3(F + 0x60_0000 + 0x2_0178)));
+        assert_eq!(ph.uart_pci, Some(console::Pci { bus: 1, bar0: 0x1000_0000 }), "the IOC3 head is NT's bus 1");
         assert!((ph.cal.rate as i64 - 250_000_000).abs() < 250_000);
     }
 
@@ -419,12 +455,63 @@ mod tests {
     }
 
     #[test]
+    fn the_ioc3_device_keeps_only_the_dma_swaps() {
+        let mut r = machine();
+        let ioc3 = F + 0x200 + 8 * u64::from(Platform::ORIGIN300.ioc3_device);
+        r.regs.insert(ioc3, (0x1800_1007 | DEV_SWAPS) as u64);
+        r.regs.insert(F + 0x200 + 8 * 3, (0x1800_1006 | DEV_SWAPS) as u64);
+        // the same slot number on head E is an option card, not the IOC3
+        r.regs.insert(E + 0x200 + 8 * u64::from(Platform::ORIGIN300.ioc3_device), (0x1800_1008 | DEV_SWAPS) as u64);
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
+        assert_eq!(r.regs[&ioc3], (0x1800_1007 | DEV_DMA_SWAPS) as u64);
+        assert_eq!(r.regs[&(F + 0x200 + 8 * 3)], 0x1800_1006, "another device on the IOC3 head loses its swaps");
+        assert_eq!(r.regs[&(E + 0x200 + 8 * 4)], 0x1800_1008, "head E has no IOC3");
+    }
+
+    #[test]
     fn both_direct_maps_name_the_bedrocks_crossbar_widget() {
         let mut r = machine();
         phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
         for head in [E, F] {
             assert_eq!(r.regs[&(head + 0x80)] & 0x00f0_0000, 0xa << 20);
         }
+    }
+
+    #[test]
+    fn the_bedrocks_widget_comes_from_its_register_not_the_block() {
+        // the block says 0xa (the default); the board's Bedrock is at 0xb
+        let mut r = machine();
+        set_bedrock_widget(&mut r, 0xb);
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
+        assert_eq!(ph.platform.bedrock_widget, 0xb);
+        for head in [E, F] {
+            assert_eq!(r.regs[&(head + 0x80)] & 0x00f0_0000, 0xb << 20);
+        }
+        let mut r = pic_machine();
+        set_bedrock_widget(&mut r, 0xb);
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).ok().unwrap();
+        assert_eq!(ph.platform.bedrock_widget, 0xb);
+        for head in PIC_HEAD {
+            assert_eq!(r.regs[&(head + 0x80)] & 0x00f0_0000, 0xb << 20);
+        }
+    }
+
+    #[test]
+    fn a_widget_below_8_or_a_bridges_own_stops_the_boot_before_any_head_is_written() {
+        for (widget, platform) in [(0u64, Platform::ORIGIN300), (7, Platform::ORIGIN300), (14, Platform::ORIGIN300), (15, PIC_PLATFORM), (11, TWO_PICS)] {
+            let mut r = if platform.board.is_pic() { two_pic_machine() } else { machine() };
+            set_bedrock_widget(&mut r, widget);
+            let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &platform).err().unwrap();
+            assert_eq!(e, BugCheck { code: HAL_BUGCHECK, a: WHY_BEDROCK_WIDGET, b: widget as u32 }, "widget {widget}");
+            assert!(r.ops.iter().all(|o| !matches!(o, Op::IoWrite { .. })), "widget {widget}: no register was written");
+        }
+    }
+
+    #[test]
+    fn widget_11_is_the_bedrocks_on_a_board_with_no_second_pic() {
+        let mut r = pic_machine();
+        set_bedrock_widget(&mut r, 0xb);
+        assert_eq!(phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &PIC_PLATFORM).ok().unwrap().platform.bedrock_widget, 0xb);
     }
 
     #[test]
@@ -449,11 +536,12 @@ mod tests {
         let at = irq::Position::of_this_cpu(&mut r);
         let mut clocks = crate::clock::Clocks::new(ph.cal.interval);
         let mut en = [irq::Enables::default(); irq::MAX_CPUS];
+        let mut heads = irq::Heads::default();
         clocks.arm(&mut r, 0);
-        en[0].enable_ipi(&mut r, &p, at);
+        en[0].enable_ipi(&mut heads, &mut r, &p, at);
         for src in [irq::Source::Pin(0), irq::Source::IoPin(0)] {
-            en[0].enable(&mut r, &p, at, src);
-            en[0].disable(&mut r, &p, at, src);
+            en[0].enable(&mut heads, &mut r, &p, at, src);
+            en[0].disable(&mut heads, &mut r, &p, at, src);
         }
         clocks.tick(&mut r, 0);
         let mut held = [irq::Position(0); irq::MAX_CPUS];

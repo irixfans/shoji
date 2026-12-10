@@ -25,6 +25,7 @@ cat > $DEF/ntoskrnl.def <<'DEFS'
 NAME ntoskrnl.exe
 EXPORTS
 IoCreateDevice
+IoDeleteDevice
 IofCompleteRequest
 RtlInitUnicodeString
 RtlWriteRegistryValue
@@ -52,6 +53,6 @@ wine $LINKDIR/LINK32.EXE -out:$name.sys -machine:mips -subsystem:native,4.00 -ba
   -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $name-build/objs/*.obj ntoskrnl.lib hal.lib
 python3 -I $S/tools/toolchain/fixpe.py $name.sys
 python3 -I $S/tools/toolchain/check-videoport.py $name.sys $sdflag \
-  --allow ntoskrnl.exe:IoCreateDevice,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,MmMapIoSpace,MmUnmapIoSpace \
+  --allow ntoskrnl.exe:IoCreateDevice,IoDeleteDevice,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,MmMapIoSpace,MmUnmapIoSpace \
   --allow hal.dll:HalGetBusData,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor \
   --require $need

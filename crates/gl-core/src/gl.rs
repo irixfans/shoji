@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::consts::*;
+use crate::geom::{dirty as gdirty, GeomLink, Route};
 use crate::math::{self, Mat, IDENTITY};
 use crate::raster::{dirty, CpuRaster, Raster, RasterState};
 use crate::tex::Texture;
@@ -18,7 +19,7 @@ pub(crate) struct Vtx {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Light {
+pub struct Light {
     pub on: bool,
     /// For a directional light, the unit direction and the unit half vector: the same at every vertex, so made once.
     pub dir: [f32; 3],
@@ -31,7 +32,7 @@ pub(crate) struct Light {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Material {
+pub struct Material {
     pub ambient: [f32; 4],
     pub diffuse: [f32; 4],
     pub specular: [f32; 4],
@@ -106,6 +107,9 @@ pub struct Gl<R: Raster = CpuRaster> {
     pub(crate) pack_align: u32,
 
     pub(crate) arrays: [Array; 4],
+
+    /// The geometry back end, when one is attached, and what the front end tracks for it.
+    pub(crate) geom: GeomLink,
 }
 
 fn light0(n: usize) -> Light {
@@ -170,6 +174,7 @@ impl<R: Raster> Gl<R> {
             unpack_align: 4,
             pack_align: 4,
             arrays: [Array::default(); 4],
+            geom: GeomLink::new(),
         };
         gl.textures[0].used = true;
         gl
@@ -183,7 +188,8 @@ impl<R: Raster> Gl<R> {
         self.raster.resize(w, h);
         self.viewport = [0, 0, w as i32, h as i32];
         self.rs.scissor = self.viewport;
-        self.dirty |= dirty::SCISSOR;
+        self.mark(dirty::SCISSOR);
+        self.gmark(gdirty::VIEWPORT);
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -197,11 +203,15 @@ impl<R: Raster> Gl<R> {
 
     /// Hands what was drawn to the back end (`glFlush`); `finish` waits for it (`glFinish`).
     pub fn flush(&mut self) {
-        self.raster.flush();
+        if !self.end_frame(false) {
+            self.raster.flush();
+        }
     }
 
     pub fn finish(&mut self) {
-        self.raster.finish();
+        if !self.end_frame(true) {
+            self.raster.finish();
+        }
     }
 
     /// Triangles, lines, points, fragments and clears since the context was made.
@@ -270,9 +280,13 @@ impl<R: Raster> Gl<R> {
         match self.matrix_mode {
             MODELVIEW => {
                 self.nm_ok = false;
+                self.geom.dirty |= gdirty::TRANSFORM;
                 Some(&mut self.mv)
             }
-            PROJECTION => Some(&mut self.proj),
+            PROJECTION => {
+                self.geom.dirty |= gdirty::TRANSFORM;
+                Some(&mut self.proj)
+            }
             // the texture matrix is not kept: texture coordinates go through unchanged
             _ => None,
         }
@@ -335,8 +349,12 @@ impl<R: Raster> Gl<R> {
             MODELVIEW => self.mv_stack.pop().map(|m| {
                 self.mv = m;
                 self.nm_ok = false;
+                self.geom.dirty |= gdirty::TRANSFORM;
             }),
-            PROJECTION => self.proj_stack.pop().map(|m| self.proj = m),
+            PROJECTION => self.proj_stack.pop().map(|m| {
+                self.proj = m;
+                self.geom.dirty |= gdirty::TRANSFORM;
+            }),
             _ => Some(()),
         };
         if popped.is_none() {
@@ -412,10 +430,12 @@ impl<R: Raster> Gl<R> {
             return self.err(INVALID_VALUE);
         }
         self.viewport = [x, y, w, h];
+        self.gmark(gdirty::VIEWPORT);
     }
 
     pub fn depth_range(&mut self, n: f32, f: f32) {
         self.depth_range = [math::clamp01(n), math::clamp01(f)];
+        self.gmark(gdirty::VIEWPORT);
     }
 
     pub fn scissor(&mut self, x: i32, y: i32, w: i32, h: i32) {
@@ -423,7 +443,7 @@ impl<R: Raster> Gl<R> {
             return self.err(INVALID_VALUE);
         }
         self.rs.scissor = [x, y, w, h];
-        self.dirty |= dirty::SCISSOR;
+        self.mark(dirty::SCISSOR);
     }
 
     fn set_cap(&mut self, cap: u32, on: bool) {
@@ -433,25 +453,40 @@ impl<R: Raster> Gl<R> {
         match cap {
             DEPTH_TEST => {
                 self.rs.depth_test = on;
-                self.dirty |= dirty::DEPTH;
+                self.mark(dirty::DEPTH);
             }
-            LIGHTING => self.lighting = on,
-            NORMALIZE => self.normalize = on,
-            COLOR_MATERIAL => self.color_material = on,
+            LIGHTING => {
+                self.lighting = on;
+                self.gmark(gdirty::LIGHTING);
+            }
+            NORMALIZE => {
+                self.normalize = on;
+                self.gmark(gdirty::LIGHTING);
+            }
+            COLOR_MATERIAL => {
+                self.color_material = on;
+                self.gmark(gdirty::MATERIAL);
+            }
             CULL_FACE => {
                 self.rs.cull = on;
-                self.dirty |= dirty::PRIMITIVE;
+                self.mark(dirty::PRIMITIVE);
             }
             BLEND => {
                 self.rs.blend = on;
-                self.dirty |= dirty::BLEND;
+                self.mark(dirty::BLEND);
             }
             SCISSOR_TEST => {
                 self.rs.scissor_test = on;
-                self.dirty |= dirty::SCISSOR;
+                self.mark(dirty::SCISSOR);
             }
-            TEXTURE_2D => self.tex2d = on,
-            c if (LIGHT0..LIGHT0 + MAX_LIGHTS_N as u32).contains(&c) => self.lights[(c - LIGHT0) as usize].on = on,
+            TEXTURE_2D => {
+                self.tex2d = on;
+                self.gmark(gdirty::TEXTURE);
+            }
+            c if (LIGHT0..LIGHT0 + MAX_LIGHTS_N as u32).contains(&c) => {
+                self.lights[(c - LIGHT0) as usize].on = on;
+                self.gmark(gdirty::LIGHTING);
+            }
             // dithering is not done
             0x0BD0 => {}
             _ => self.err(INVALID_ENUM),
@@ -487,7 +522,7 @@ impl<R: Raster> Gl<R> {
     pub fn depth_func(&mut self, f: u32) {
         if (NEVER..=ALWAYS).contains(&f) {
             self.rs.depth_func = f;
-            self.dirty |= dirty::DEPTH;
+            self.mark(dirty::DEPTH);
         } else {
             self.err(INVALID_ENUM);
         }
@@ -495,24 +530,24 @@ impl<R: Raster> Gl<R> {
 
     pub fn depth_mask(&mut self, on: bool) {
         self.rs.depth_mask = on;
-        self.dirty |= dirty::DEPTH;
+        self.mark(dirty::DEPTH);
     }
 
     pub fn clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
         self.rs.clear_color = [math::clamp01(r), math::clamp01(g), math::clamp01(b), math::clamp01(a)];
-        self.dirty |= dirty::CLEAR;
+        self.mark(dirty::CLEAR);
     }
 
     pub fn clear_depth(&mut self, d: f32) {
         self.rs.clear_depth = math::clamp01(d);
-        self.dirty |= dirty::CLEAR;
+        self.mark(dirty::CLEAR);
     }
 
     pub fn shade_model(&mut self, m: u32) {
         match m {
             FLAT | SMOOTH => {
                 self.rs.smooth = m == SMOOTH;
-                self.dirty |= dirty::PRIMITIVE;
+                self.mark(dirty::PRIMITIVE);
             }
             _ => self.err(INVALID_ENUM),
         }
@@ -521,7 +556,7 @@ impl<R: Raster> Gl<R> {
     pub fn cull_face(&mut self, m: u32) {
         if matches!(m, FRONT | BACK | FRONT_AND_BACK) {
             self.rs.cull_mode = m;
-            self.dirty |= dirty::PRIMITIVE;
+            self.mark(dirty::PRIMITIVE);
         } else {
             self.err(INVALID_ENUM);
         }
@@ -531,7 +566,7 @@ impl<R: Raster> Gl<R> {
         match m {
             CCW | CW => {
                 self.rs.front_ccw = m == CCW;
-                self.dirty |= dirty::PRIMITIVE;
+                self.mark(dirty::PRIMITIVE);
             }
             _ => self.err(INVALID_ENUM),
         }
@@ -540,7 +575,7 @@ impl<R: Raster> Gl<R> {
     pub fn blend_func(&mut self, s: u32, d: u32) {
         self.rs.blend_src = s;
         self.rs.blend_dst = d;
-        self.dirty |= dirty::BLEND;
+        self.mark(dirty::BLEND);
     }
 
     pub fn point_size(&mut self, s: f32) {
@@ -548,7 +583,7 @@ impl<R: Raster> Gl<R> {
             self.err(INVALID_VALUE);
         } else {
             self.rs.point_size = s;
-            self.dirty |= dirty::PRIMITIVE;
+            self.mark(dirty::PRIMITIVE);
         }
     }
 
@@ -565,9 +600,17 @@ impl<R: Raster> Gl<R> {
         } else {
             (0, 0, self.w as i32, self.h as i32)
         };
-        self.sync();
-        self.raster.clear(mask, [x0, y0, (x1 - x0).max(0), (y1 - y0).max(0)]);
-        self.stats.clears += 1;
+        let route = self.route_next();
+        if route.board() {
+            self.geom_clear(mask);
+        }
+        if route.cpu() {
+            self.sync();
+            self.raster.clear(mask, [x0, y0, (x1 - x0).max(0), (y1 - y0).max(0)]);
+        }
+        if route != Route::Drop {
+            self.stats.clears += 1;
+        }
     }
 
     // ---- current vertex attributes
@@ -591,6 +634,7 @@ impl<R: Raster> Gl<R> {
             return self.err(INVALID_ENUM);
         }
         let mv = self.mv;
+        self.geom.dirty |= gdirty::LIGHTING;
         let l = &mut self.lights[(light - LIGHT0) as usize];
         let four = |v: &[f32]| [v[0], v[1], v[2], v[3]];
         match pname {
@@ -612,6 +656,7 @@ impl<R: Raster> Gl<R> {
     }
 
     pub fn light_model(&mut self, pname: u32, v: &[f32]) {
+        self.gmark(gdirty::LIGHTING);
         match pname {
             LIGHT_MODEL_AMBIENT if v.len() >= 4 => self.model_ambient = [v[0], v[1], v[2], v[3]],
             // local viewer and two-sided lighting stay off
@@ -624,6 +669,7 @@ impl<R: Raster> Gl<R> {
         if !matches!(face, FRONT | BACK | FRONT_AND_BACK) {
             return self.err(INVALID_ENUM);
         }
+        self.geom.dirty |= gdirty::MATERIAL;
         let m = &mut self.mat;
         let four = |v: &[f32]| [v[0], v[1], v[2], v[3]];
         match pname {
@@ -651,6 +697,7 @@ impl<R: Raster> Gl<R> {
             return self.err(INVALID_ENUM);
         }
         self.cm_face_mode = mode;
+        self.gmark(gdirty::MATERIAL);
     }
 
     // ---- client arrays

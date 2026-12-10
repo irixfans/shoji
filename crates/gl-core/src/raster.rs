@@ -136,6 +136,14 @@ pub trait Sink {
     fn flush(&mut self, _color: &[u32], _w: usize) {}
     /// The window is now `h` rows high.
     fn resize(&mut self, _h: u32) {}
+    /// A `glClear` that cleared the colour to `color` and the depth to the 24-bit `depth`, when it did; `whole` is whether
+    /// it covered the window.
+    fn cleared_to(&mut self, _whole: bool, _color: Option<u32>, _depth: Option<u32>) {}
+    /// A triangle that survived culling, in window coordinates (row 0 at the bottom). `engine`: an engine could draw it as it
+    /// is (untextured, unblended, unscissored, depth LESS or off, inside the window); `flat` is the colour when not `smooth`.
+    fn triangle(&mut self, _engine: bool, _v: [&Win; 3], _flat: [f32; 4], _smooth: bool, _depth: bool) {}
+    /// A primitive only the CPU draws (a line or a point).
+    fn cpu_only(&mut self) {}
 }
 
 impl Sink for () {}
@@ -201,11 +209,13 @@ impl<S: Sink> Raster for CpuRaster<S> {
 
     #[inline]
     fn line(&mut self, tex: Option<&Texture>, a: &Win, b: &Win) {
+        self.sink.cpu_only();
         self.draw_line(tex, a, b);
     }
 
     #[inline]
     fn point(&mut self, tex: Option<&Texture>, p: &Win) {
+        self.sink.cpu_only();
         self.draw_point(tex, p);
     }
 
@@ -247,6 +257,8 @@ impl<S: Sink> Raster for CpuRaster<S> {
         if cb {
             self.sink.cleared(rect, col);
         }
+        let depth = (self.st.clear_depth * 16_777_215.0 + 0.5) as u32;
+        self.sink.cleared_to(rect == [0, 0, self.w as i32, self.h as i32], cb.then_some(col), db.then_some(depth.min(0xff_ffff)));
     }
 
     fn read(&self, plane: Plane, rect: [i32; 4], out: &mut [u32]) {
@@ -533,6 +545,13 @@ impl<S: Sink> CpuRaster<S> {
         if self.st.cull && ((self.st.cull_mode == FRONT_AND_BACK) || ((ccw == self.st.front_ccw) == (self.st.cull_mode == FRONT))) {
             return;
         }
+        let engine = {
+            let (w, h) = (self.w as f32, self.h as f32);
+            let inside = |v: &Win| v.x >= 0.0 && v.x <= w && v.y >= 0.0 && v.y <= h && v.z >= 0.0 && v.z <= 1.0;
+            let st = &self.st;
+            tex.is_none() && !st.blend && !st.scissor_test && (!st.depth_test || (st.depth_func == LESS && st.depth_mask)) && inside(a) && inside(b) && inside(c)
+        };
+        self.sink.triangle(engine, [a, b, c], flat, self.st.smooth, self.st.depth_test);
         let (mut b, mut c) = (b, c);
         if !ccw {
             core::mem::swap(&mut b, &mut c);

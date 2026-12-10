@@ -162,10 +162,12 @@ fn format_line(name: &str, text: &str, v: Option<u32>) -> [u8; 120] {
 
 /// The line on the HAL's console. For drivers that load before Win32: once a video driver owns the
 /// display, the HAL takes it back for the first line.
+#[inline]
 pub fn say_hex(name: &str, text: &str, v: Option<u32>) {
     unsafe { HalDisplayString(format_line(name, text, v).as_ptr()) }
 }
 
+#[inline]
 pub fn say(name: &str, text: &str) {
     say_hex(name, text, None);
 }
@@ -206,7 +208,9 @@ pub unsafe fn find_ioc3() -> Option<(u32, u32)> {
     None
 }
 
-/// Finds the IOC3, translates its BAR0 and maps `len` bytes of it; says why on failure.
+/// Finds the IOC3, translates its BAR0 and maps `len` bytes of it; says why on failure. Inline so that a driver that
+/// never calls it links no `HalDisplayString`.
+#[inline]
 pub unsafe fn map_ioc3(name: &str, len: u32) -> Result<*mut u8, NtStatus> {
     let Some((bus, bar)) = find_ioc3() else {
         say(name, "no IOC3");

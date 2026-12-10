@@ -1,7 +1,7 @@
 //! The InfiniteReality (KONA) pipe's XIO widget below the drivers: the byte-lane probe, the XG
-//! attach sequence, the map RAM test, the command writer with the finish rule for a cut command, and the head's
-//! image-write push and solid fills.
-//! No firmware lives here, so the pipe stays in its textport. Design:
+//! attach sequence, the map RAM test, the command writer with the finish rule for a cut command, the head's
+//! image-write push and solid fills, the take-back at a bug check (`stop`), the firmware load from the user's own IRIX files (`fw`; no firmware lives here, so
+//! without those files the pipe stays in its textport), and the InfiniteReality3 or 4 decision from the attach reads (`board`). Design:
 //! [graphics-kona](../../docs/designs/graphics-kona.md), step B. XG definitions are hand-written in
 //! `xg` until kona-defs covers them (request K14).
 #![no_std]
@@ -10,7 +10,9 @@
 extern crate std;
 
 pub mod attach;
+pub mod board;
 pub mod display;
+pub mod fw;
 pub mod gdi;
 pub mod head;
 #[cfg(all(target_arch = "mips", feature = "kx"))]
@@ -18,10 +20,15 @@ pub mod kx;
 pub mod lanes;
 pub mod mapram;
 pub mod probe;
+pub mod stop;
 pub mod tokens;
 pub mod wire;
 pub mod xg;
 
+#[cfg(test)]
+mod fwtests;
+#[cfg(test)]
+mod stoptests;
 #[cfg(test)]
 mod tests;
 

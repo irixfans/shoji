@@ -16,6 +16,14 @@ pub const HIP: u64 = 0x80_0000;
 /// The command FIFO page. K14
 pub const CMD_PAGE: u64 = 0xc1_0000;
 
+/// The host-interface kick register through the flow-controlled view, so a write reaches the interface in order with the
+/// command words (kona `devices/hip/HIP.h`, `KONA_HIP_KICK_OFFSET`: established usage, inferred identity). K14
+pub const KICK: u64 = 0xc0_0108;
+/// What the kick takes: `PRIV` marks the words after it as the kernel's, `FORCE` lets them cut into another stream (what it does
+/// inside the interface is unknown). K14
+pub const KICK_PRIV: u32 = 0x1_0000;
+pub const KICK_FORCE: u32 = 0x2_0000;
+
 /// Part and manufacturer of the pipe's widget. K14
 pub const PART: u32 = 0xc102;
 pub const MANUFACTURER: u32 = 0x2aa;

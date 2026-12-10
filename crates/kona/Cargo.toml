@@ -3,7 +3,7 @@ name = "kona"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "InfiniteReality (KONA) chip crate: the byte-lane probe, the XG attach sequence, the map RAM test, the command writer with its cut-command pad rule, and the display head's image-write push and solid fills, without firmware"
+description = "InfiniteReality (KONA) chip crate: the byte-lane probe, the XG attach sequence, the map RAM test, the command writer with its cut-command pad rule, the display head's image-write push and solid fills, and the firmware load from the user's own IRIX files"
 
 [features]
 # the pipe through the KX window, for the miniport and the display driver

@@ -18,7 +18,9 @@ use core::panic::PanicInfo;
 use core::ptr;
 use core::slice;
 
-use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, IOCTL_SAY, RE_BASE, RE_WINDOW};
+use crime::probe;
+use crime::tri::load_depth_table;
+use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, IOCTL_SAY, RE_BASE, RE_WINDOW};
 use crime::nt_io::{Pool, Window};
 use crime::refresh::{self, Refresher};
 use crime::rule::{self, Rule};
@@ -49,6 +51,26 @@ const CTRLSTAT: u32 = 0;
 /// The colour-map FIFO's fill count is its low six bits.
 const CMFIFO_FILL: u32 = 0x3f;
 
+/// The three register windows the probe reads, by physical address.
+struct Three([Window; 3]);
+
+impl Three {
+    fn at(&mut self, pa: u64) -> &mut Window {
+        let i = if pa >= gbe::display::REGS as u64 { 2 } else if pa >= RE_BASE { 1 } else { 0 };
+        &mut self.0[i]
+    }
+}
+
+impl crime::Io for Three {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        self.at(pa).io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.at(pa).io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {}
+}
+
 const fn most_tiles() -> u32 {
     let (mut i, mut most) = (0, 0);
     while i < MODE_COUNT {
@@ -61,8 +83,27 @@ const fn most_tiles() -> u32 {
     most
 }
 
-/// The tile list, then the largest mode's tiles, and a tile of slack to align the pool to 64 KiB.
-const POOL_TILES: u32 = 1 + most_tiles();
+/// A mode's depth buffer, 32 bits a pixel in tiles of 128 by 128 whatever the colour depth: its grid of tiles.
+const fn depth_grid(i: usize) -> (u32, u32) {
+    let f = mode::mode(i).format;
+    ((f.width + 127) / 128, (f.height + 127) / 128)
+}
+
+const fn most_depth_tiles() -> u32 {
+    let (mut i, mut most) = (0, 0);
+    while i < MODE_COUNT {
+        let (a, r) = depth_grid(i);
+        if a * r > most {
+            most = a * r;
+        }
+        i += 1;
+    }
+    most
+}
+
+/// The tile list, then the largest mode's tiles, the largest depth buffer's (80 for 1280 x 1024) and a tile of slack to align
+/// the pool to 64 KiB.
+const POOL_TILES: u32 = 1 + most_tiles() + most_depth_tiles();
 const POOL_BYTES: u32 = (POOL_TILES + 1) * TILE_BYTES;
 /// The largest mode's mirror: what GDI draws on, in memory the engine reads by DMA.
 const MIRROR_BYTES: u32 = most_mirror_bytes();
@@ -323,6 +364,19 @@ unsafe fn flush_mirror(d: &DevExt, off: u32, len: u32) -> bool {
     true
 }
 
+/// The byte-rule probe's readings (`crime::probe`): the ID's two words, the engine status word, GBE's ID and the verdict
+/// (0 none, 1 pass-through, 2 reversed). Only the diagnostic request runs it: start-up reads the CRIME ID and nothing else.
+unsafe fn run_probe(d: &DevExt) -> [u32; 5] {
+    let mut three = Three([Window { va: d.crime, pa_base: crime::BASE }, Window { va: d.engine, pa_base: RE_BASE }, Window { va: d.gbe, pa_base: gbe::display::REGS as u64 }]);
+    let pr = probe::run(&mut three, crime::BASE, RE_BASE, gbe::display::REGS as u64);
+    let verdict = match pr.rule() {
+        Some(Rule::PassThrough) => 1,
+        Some(Rule::Reversed) => 2,
+        None => 0,
+    };
+    [pr.id as u32, (pr.id >> 32) as u32, pr.status, pr.gbe, verdict]
+}
+
 unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     let d = ext(e);
     nk::KeInitializeSpinLock(&mut d.lock);
@@ -538,11 +592,20 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
                     rule: d.rule,
                     mirror: d.mirror as u32,
                     mirror_phys: d.mirror_phys,
+                    depth_first: most_tiles(),
                 };
                 sb.Information = size_of::<RegsReply>() as u32;
                 ok
             }
             Some(_) => invalid,
+            None => too_small,
+        },
+        IOCTL_PROBE => match out_buf::<[u32; 5]>(r) {
+            Some(o) => {
+                *o = run_probe(d);
+                sb.Information = size_of::<[u32; 5]>() as u32;
+                ok
+            }
             None => too_small,
         },
         IOCTL_FLUSH => match in_buf::<[u32; 2]>(r) {
@@ -587,6 +650,9 @@ unsafe fn set_mode(d: &mut DevExt, i: u32) -> vp::VP_STATUS {
     mode::program(&mut g, &m, d.pool_phys);
     let mut re = Window { va: d.engine, pa_base: RE_BASE };
     load_tile_table(&mut re, rule, &m, |t| d.tile_phys(t));
+    // group C holds the depth tiles after the colour pool's (software expectation: the shipped GL driver asks the kernel for slot 2; crime ce687c1)
+    let (across, rows) = depth_grid(i as usize);
+    load_depth_table(&mut re, rule, across, rows, |t| d.tile_phys(most_tiles() + t));
     d.mode = i;
     // a mode set under a mapped shadow loses the screen, so the shadow goes up again
     d.refresher.invalidate();

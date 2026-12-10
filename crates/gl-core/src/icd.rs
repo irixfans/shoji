@@ -4,6 +4,10 @@
 //! finished frame to the display DLL, which puts it on the screen at `SwapBuffers`.
 //!
 //! One context is current at a time (the table points at one `Gl`); contexts are not shared between threads or processes.
+//! A head whose board transforms and rasterises itself registers a [`GeometryHook`] from its `DllEntryPoint`; the hook attaches
+//! a [`crate::Geometry`] back end to each new context, and frames it draws never reach the CPU path or the frame transport.
+//! Frames it refuses, and every frame of a head with no hook, take the path below.
+//!
 //! Floating-point arguments use the o32 hard-float convention, so the DLL builds for the `mipsel-nt-user` target.
 //!
 //! Sources: Microsoft's *OpenGL Installable Client Driver Reference Guide* (the exports, `OPENGL_GETINFO`, the registry;
@@ -18,7 +22,7 @@ use core::ffi::c_void;
 
 use crate::consts::*;
 use crate::slots::{slot, SLOT_COUNT};
-use crate::span::SpanRaster;
+use crate::span::{visible_part, SpanRaster};
 use crate::Gl;
 
 extern "C" {
@@ -58,12 +62,28 @@ extern "Rust" {
     static GL_HEAD: HeadInfo;
 }
 
+/// Called for each new context with its window's DC and the context; it attaches a geometry back end
+/// ([`Gl::attach_geometry`]), or leaves the context to the CPU path, for instance when the board is not ready.
+pub type GeometryHook = unsafe fn(hdc: *mut c_void, gl: &mut Gl<SpanRaster>);
+
+/// The registered hook, as an address; `usize::MAX` for none, so the static is initialised data and not .bss.
+static mut GEOMETRY_HOOK: usize = usize::MAX;
+
+/// Registers the head's geometry hook; call it from `DllEntryPoint` before any context is created.
+pub fn register_geometry(hook: GeometryHook) {
+    // SAFETY: the DLL's entry point runs before any other thread of the process can call into the ICD
+    unsafe { core::ptr::write_volatile(core::ptr::addr_of_mut!(GEOMETRY_HOOK), hook as usize) }
+}
+
 const OPENGL_CMD: i32 = 0x1100;
 const SURFACE: u32 = 0x40;
 const PIXELS: u32 = 0x41;
 const STREAM: u32 = 0x42;
 /// `SURFACE`'s fifth word: the display driver draws the frame from span-stream ops and keeps no pixels.
 const SURFACE_STREAM: u32 = 1;
+/// Asks whether the display DLL's chip draws triangles itself; the escape returns the screen's size, width | height << 16, if it
+/// does, else 0.
+const ENGINE: u32 = 0x43;
 const HEADER: usize = 16;
 /// Pixels travel in escapes of at most this many bytes.
 const CHUNK: usize = 8192;
@@ -79,6 +99,12 @@ struct Ctx {
     /// Span-stream escapes sent, and frames the stream drew.
     streams: u32,
     drawn: u32,
+    /// Whether the display DLL's chip draws triangles (asked once at creation), whether the application allows it
+    /// (`glOrigamiHardware(2)`; off by default), and the frames and triangles that went to it.
+    engine: bool,
+    engine_allowed: bool,
+    eng_frames: u32,
+    eng_tris: u32,
 }
 
 /// Non-zero, so the statics are initialised data and not .bss, which the image check refuses.
@@ -129,18 +155,28 @@ unsafe fn geometry(hdc: *mut c_void) -> Option<(i32, i32, i32, i32)> {
 
 /// One `OPENGL_CMD`: the sub-escape in the header's first word (win32k fills in the rest), then the payload.
 unsafe fn escape(c: &mut Ctx, sub: u32, body: &[u8]) -> bool {
+    escape_ret(c, sub, body) > 0
+}
+
+/// [`escape`], returning the display DLL's answer.
+unsafe fn escape_ret(c: &mut Ctx, sub: u32, body: &[u8]) -> i32 {
     let mut b: Vec<u8> = Vec::with_capacity(HEADER + body.len());
     b.extend_from_slice(&sub.to_le_bytes());
     b.resize(HEADER, 0);
     b.extend_from_slice(body);
     c.escapes += 1;
-    ExtEscape(c.hdc, OPENGL_CMD, b.len() as i32, b.as_ptr(), 0, core::ptr::null_mut()) > 0
+    ExtEscape(c.hdc, OPENGL_CMD, b.len() as i32, b.as_ptr(), 0, core::ptr::null_mut())
 }
 
 /// Sends what was drawn since the last time to the display DLL: the span stream when the DLL draws spans, else the whole
 /// colour buffer, top row first. A DLL that does not take the stream gets the buffer, which the CPU rasteriser keeps whole.
-unsafe fn present(c: &mut Ctx) {
+unsafe fn present(c: &mut Ctx, wait: bool) {
     c.flushes += 1;
+    // a frame the geometry back end drew is on the board already: there is no CPU frame to send
+    if c.gl.end_frame(wait) {
+        c.seen = c.gl.stats_total();
+        return;
+    }
     let s = c.gl.stats_total();
     if s == c.seen {
         return;
@@ -157,7 +193,7 @@ unsafe fn present(c: &mut Ctx) {
     if c.gl.hw_enabled() {
         let mut stream_head = head.clone();
         stream_head.extend_from_slice(&SURFACE_STREAM.to_le_bytes());
-        if send_stream(c, &stream_head) {
+        if send_stream(c, &stream_head, [x, y, w, h]) {
             c.drawn += 1;
             c.seen = s;
             return;
@@ -168,11 +204,32 @@ unsafe fn present(c: &mut Ctx) {
     upload(c, &head, w, h, s);
 }
 
-unsafe fn send_stream(c: &mut Ctx, head: &[u8]) -> bool {
+unsafe fn send_stream(c: &mut Ctx, head: &[u8], win: [i32; 4]) -> bool {
     if !escape(c, SURFACE, head) {
         return false;
     }
     c.gl.hw_flush();
+    // a frame of nothing but triangles the chip takes goes as its ops, and its span ops are dropped; any other frame, spans
+    let tris = c.gl.hw_engine_triangles();
+    // the screen's size, asked each frame: triangles reach the engine only inside the window's part on the screen
+    let size = if c.engine && c.engine_allowed { escape_ret(c, ENGINE, &[]) } else { 0 };
+    let visible = if size > 0 { visible_part(win, (size & 0xffff, size >> 16)) } else { [0, 0, -1, -1] };
+    if let Some(mut ops) = c.gl.hw_take_engine(visible) {
+        while !ops.is_empty() {
+            let part = Gl::<SpanRaster>::hw_split(&mut ops, CHUNK / 4);
+            let mut b: Vec<u8> = Vec::with_capacity(part.len() * 4);
+            for w in &part {
+                b.extend_from_slice(&w.to_le_bytes());
+            }
+            if !escape(c, STREAM, &b) {
+                return false;
+            }
+            c.streams += 1;
+        }
+        c.eng_frames += 1;
+        c.eng_tris += tris;
+        return true;
+    }
     while c.gl.hw_pending() > 0 {
         let ops = c.gl.hw_take(CHUNK / 4);
         let mut b: Vec<u8> = Vec::with_capacity(ops.len() * 4);
@@ -228,8 +285,14 @@ pub unsafe extern "C" fn DrvSetCallbackProcs(_n: i32, _procs: *const c_void) {}
 
 unsafe fn create(hdc: *mut c_void) -> *mut c_void {
     let Some((_, _, w, h)) = geometry(hdc) else { return core::ptr::null_mut() };
-    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0 });
+    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0, engine: false, engine_allowed: false, eng_frames: 0, eng_tris: 0 });
     c.gl.hw_enable(true);
+    c.engine = escape(&mut c, ENGINE, &[]);
+    c.gl.hw_engine(c.engine && c.engine_allowed);
+    let hook = core::ptr::read_volatile(core::ptr::addr_of!(GEOMETRY_HOOK));
+    if hook != usize::MAX {
+        core::mem::transmute::<usize, GeometryHook>(hook)(hdc, &mut c.gl);
+    }
     Box::into_raw(c) as *mut c_void
 }
 
@@ -277,13 +340,14 @@ pub unsafe extern "C" fn DrvSetContext(hdc: *mut c_void, rc: *mut c_void, _set_p
             c.gl.resize(w as u32, h as u32);
         }
     }
+    c.gl.make_current(hdc);
     core::ptr::addr_of!(TABLE) as *const c_void
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn DrvReleaseContext(rc: *mut c_void) -> i32 {
     if CUR as *mut c_void == rc {
-        present(&mut *CUR);
+        present(&mut *CUR, false);
         CUR = usize::MAX as *mut Ctx;
     }
     1
@@ -324,41 +388,49 @@ pub unsafe extern "C" fn DrvSwapLayerBuffers(_hdc: *mut c_void, _planes: u32) ->
     0
 }
 
-/// Writes sixteen counters: escapes sent, frames uploaded, rows uploaded, flushes, then the pipeline's triangles, lines,
+/// Writes seventeen counters: escapes sent, frames uploaded, rows uploaded, flushes, then the pipeline's triangles, lines,
 /// points, fragments, clears and vertices, then the span stream's escapes, frames drawn by it, fills, pixel runs and the
-/// pixels in them. One of the extensions this driver has, found by `wglGetProcAddress("glGetOrigamiStats")`.
+/// pixels in them, then the frames sent as engine ops and the triangles in them. A test hook (features `nt` and `test-hooks`), found by `wglGetProcAddress("glGetOrigamiStats")`.
+#[cfg(any(feature = "nt", feature = "test-hooks"))]
 unsafe extern "C" fn stats(out: *mut u32) {
     if let Some(c) = cur() {
         let s = c.gl.stats_sum();
         let h = c.gl.hw_stats();
-        let v = [c.escapes, c.uploads, c.rows, c.flushes, s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices, c.streams, c.drawn, h.fills, h.runs, h.run_pixels];
+        let v = [c.escapes, c.uploads, c.rows, c.flushes, s.triangles, s.lines, s.points, s.fragments, s.clears, s.vertices, c.streams, c.drawn, h.fills, h.runs, h.run_pixels, c.eng_frames, c.eng_tris];
         for (i, x) in v.iter().enumerate() {
             out.add(i).write(*x);
         }
     }
 }
 
-/// `glOrigamiHardware(on)`: 0 sends whole frames as pixels, anything else sends span streams (the default). The next
-/// flush after a change repaints the whole window, so the two can be compared on one scene.
-unsafe extern "C" fn hardware(on: u32) {
+/// `glOrigamiHardware(mode)`, a test hook: 0 sends whole frames as pixels, 1 span streams only (the default), 2 also engine ops where the
+/// chip takes the frame: those leave the GDI mirror stale, so they are opt-in. The next flush repaints the whole window.
+#[cfg(any(feature = "nt", feature = "test-hooks"))]
+unsafe extern "C" fn hardware(mode: u32) {
     if let Some(c) = cur() {
-        c.gl.hw_enable(on != 0);
+        c.engine_allowed = mode > 1;
+        c.gl.hw_enable(mode != 0);
+        c.gl.hw_engine(c.engine && c.engine_allowed);
         c.seen = c.seen.wrapping_sub(1);
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn DrvGetProcAddress(name: *const u8) -> *const c_void {
-    fn is(name: *const u8, want: &[u8]) -> bool {
-        want.iter().enumerate().all(|(i, w)| unsafe { *name.add(i) } == *w)
+    #[cfg(any(feature = "nt", feature = "test-hooks"))]
+    {
+        fn is(name: *const u8, want: &[u8]) -> bool {
+            want.iter().enumerate().all(|(i, w)| unsafe { *name.add(i) } == *w)
+        }
+        if is(name, b"glGetOrigamiStats\0") {
+            return stats as *const c_void;
+        }
+        if is(name, b"glOrigamiHardware\0") {
+            return hardware as *const c_void;
+        }
     }
-    if is(name, b"glGetOrigamiStats\0") {
-        stats as *const c_void
-    } else if is(name, b"glOrigamiHardware\0") {
-        hardware as *const c_void
-    } else {
-        core::ptr::null()
-    }
+    let _ = name;
+    core::ptr::null()
 }
 
 // ---- the dispatch table
@@ -402,11 +474,13 @@ gl!(glBegin(m: u32) |g| g.begin(m));
 gl!(glEnd() |g| g.end());
 unsafe extern "C" fn glFlush() {
     if let Some(c) = cur() {
-        present(c);
+        present(c, false);
     }
 }
 unsafe extern "C" fn glFinish() {
-    glFlush()
+    if let Some(c) = cur() {
+        present(c, true);
+    }
 }
 gl!(glClear(m: u32) |g| g.clear(m));
 gl!(glClearColor(r: f32, g_: f32, b: f32, a: f32) |g| g.clear_color(r, g_, b, a));
@@ -580,4 +654,19 @@ unsafe fn fill_table() {
         glTexParameteriv, glTexParameterfv, glTexEnvi, glTexEnvf, glTexEnviv, glTexEnvfv, glPixelStorei, glPixelStoref, glReadPixels,
         glGetIntegerv, glGetFloatv, glVertexPointer, glNormalPointer, glColorPointer, glTexCoordPointer, glEnableClientState,
         glDisableClientState, glDrawArrays, glDrawElements, glArrayElement);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ship build (`nt-ship`) exports no stats or hardware-mode entry; the bench build does.
+    #[test]
+    fn the_test_hooks_are_found_only_when_built_in() {
+        let on = cfg!(any(feature = "nt", feature = "test-hooks"));
+        for name in [&b"glGetOrigamiStats\0"[..], b"glOrigamiHardware\0"] {
+            assert_eq!(!unsafe { DrvGetProcAddress(name.as_ptr()) }.is_null(), on);
+        }
+        assert!(unsafe { DrvGetProcAddress(b"glSomethingElse\0".as_ptr()) }.is_null());
+    }
 }

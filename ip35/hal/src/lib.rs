@@ -21,6 +21,7 @@ pub mod irix;
 pub mod banner;
 pub mod init;
 pub mod smp;
+pub mod graphics;
 
 #[cfg(target_os = "none")]
 mod entry;

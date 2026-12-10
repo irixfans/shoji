@@ -1,0 +1,20 @@
+[package]
+name = "os-type-nt"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "os_type.exe: a Win32 console program that sets the machine's os_type byte through the HAL and restarts, so the PROM boots IRIX or NT next"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nt-mem = { path = "../../crates/nt-mem" }
+
+# built for the NT target only, by build.sh; the host runs its tests with `cargo test`
+[workspace]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+codegen-units = 1

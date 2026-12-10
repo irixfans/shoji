@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: build.sh   Runs inside the toolchain image with the scratch dir at /w (see tools/toolchain/ctr),
-# the kits unpacked in /w/kits and this repository at /src. Builds /w/out/usbohci/usbohci.sys, which
-# stands in for i8042prt.sys, and checks its shape.
+# the kits unpacked in /w/kits and this repository at /src. Builds /w/out/usbohci/usbohci.sys, a port
+# driver under its own name (the boot checks still copy it over i8042prt.sys), and checks its shape.
 set -eu
 name=usbohci
 S=/src
@@ -15,7 +15,7 @@ mkdir -p "$OUT" "$DEF"
 sh $S/tools/toolchain/driver-objs.sh drivers $name $OUT/$name-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
-NT=IoCreateDevice,IofCompleteRequest,IoRegisterShutdownNotification,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,MmMapIoSpace
+NT=IoCreateDevice,IoDeleteDevice,IofCompleteRequest,IoRegisterShutdownNotification,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,MmMapIoSpace
 HAL=HalGetBusData,HalSetBusData,HalTranslateBusAddress,HalGetAdapter,HalAllocateCommonBuffer,HalDisplayString,KeStallExecutionProcessor
 { printf 'NAME ntoskrnl.exe\nEXPORTS\n'; echo $NT | tr , '\n'; } > $DEF/ntoskrnl.def
 { printf 'NAME hal.dll\nEXPORTS\n'; echo $HAL | tr , '\n'; } > $DEF/hal.def

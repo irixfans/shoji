@@ -137,6 +137,44 @@ def crop_hash(path: pathlib.Path, crop: list[int]) -> str:
     return crop_hash_of(w, rgb, crop)
 
 
+def crop_pixels(path: pathlib.Path, crop: list[int]) -> list[bytes]:
+    """The RGB triples of a crop, row by row."""
+    w, h, rgb = read_image(path)
+    x, y, cw, ch = crop
+    if x < 0 or y < 0 or x + cw > w or y + ch > h:
+        raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+    return [rgb[(y + j) * w * 3 + (x + i) * 3:][:3] for j in range(ch) for i in range(cw)]
+
+
+def similar_problems(path: pathlib.Path, s: dict) -> list[str]:
+    """Two crops of one screen that must show the same picture but for edge pixels: a pixel differs when any channel is more than
+    `delta` apart, and at most `max_percent` percent of the pixels may differ."""
+    a, b = crop_pixels(path, s["a"]), crop_pixels(path, s["b"])
+    if len(a) != len(b):
+        return [f"similar {s['shot']}: crops {s['a']} and {s['b']} differ in size"]
+    bad = sum(any(abs(p - q) > s["delta"] for p, q in zip(u, v)) for u, v in zip(a, b))
+    pct = 100.0 * bad / max(len(a), 1)
+    if pct > s["max_percent"]:
+        return [f"similar {s['shot']}: {bad} of {len(a)} pixels ({pct:.2f} percent) differ by more than {s['delta']} between {s['a']} and {s['b']}, check file allows {s['max_percent']} percent"]
+    return []
+
+
+def varied_problems(path: pathlib.Path, s: dict) -> list[str]:
+    """A crop that must hold more than one colour: a window the clear colour alone fills fails."""
+    if len(set(crop_pixels(path, s["crop"]))) < 3:
+        return [f"varied {s['shot']}: crop {s['crop']} holds fewer than three colours"]
+    return []
+
+
+def pixel_problems(path: pathlib.Path, s: dict) -> list[str]:
+    """One pixel that must be exactly `rgb`: a delta in `similar` hides a rounding that this pins."""
+    x, y = s["at"]
+    got = list(crop_pixels(path, [x, y, 1, 1])[0])
+    if got != s["rgb"]:
+        return [f"pixel {s['shot']} at {s['at']}: {got}, check file has {s['rgb']}"]
+    return []
+
+
 def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
            proof: bool = False, keys: pathlib.Path | None = None) -> list[str]:
     """Problems found, empty if the boot matches. A screen marked `proof = true` is checked only when the proof stage ran.
@@ -182,6 +220,30 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         want = s["sha256"] if isinstance(s["sha256"], list) else [s["sha256"]]
         if got not in want:
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")
+    for sim in check.get("similar", []):
+        if sim["shot"] not in shots:
+            problems.append(f"no screenshot named {sim['shot']}")
+            continue
+        try:
+            problems += similar_problems(shots[sim["shot"]], sim)
+        except (OSError, ValueError) as e:
+            problems.append(f"similar {sim['shot']}: {e}")
+    for px in check.get("pixel", []):
+        if px["shot"] not in shots:
+            problems.append(f"no screenshot named {px['shot']}")
+            continue
+        try:
+            problems += pixel_problems(shots[px["shot"]], px)
+        except (OSError, ValueError) as e:
+            problems.append(f"pixel {px['shot']}: {e}")
+    for var in check.get("varied", []):
+        if var["shot"] not in shots:
+            problems.append(f"no screenshot named {var['shot']}")
+            continue
+        try:
+            problems += varied_problems(shots[var["shot"]], var)
+        except (OSError, ValueError) as e:
+            problems.append(f"varied {var['shot']}: {e}")
     for dd in check.get("differs", []) if proof else []:
         crops = []
         for name in (dd["a"], dd["b"]):
@@ -633,6 +695,17 @@ def nvram_seed(img: bytes, mode: str, valid: bool = True) -> bytes:
     return bytes(out)
 
 
+SHA_LINE = re.compile(r"[0-9a-f]{64}  ")
+
+
+def autochk_problems(text: str) -> list[str]:
+    """Problems with `sha256sum disk-autochk.exe AUTOCHK.EXE` output: both lines must be hashes, and equal (an error line is not a hash)."""
+    lines = text.splitlines()[:2]
+    if len(lines) < 2 or not all(SHA_LINE.match(x) for x in lines):
+        return ["the disk's and the CD's autochk.exe were not both hashed"]
+    return [] if lines[0][:64] == lines[1][:64] else ["the disk's autochk.exe is not the CD's"]
+
+
 def audio_reference(a: dict) -> tuple[list[int], list[int]]:
     """The test signal of an `[audio]` table, a sample list a channel: `lead` frames of silence, a click of `click` frames at
     full scale on both channels, then a sine of `left_hz` on the left and `right_hz` on the right at `amplitude`, `seconds`
@@ -918,6 +991,8 @@ def main() -> int:
         nv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
         if name == "nvram-seed":
             nv.add_argument("--bare", action="store_true", help="set the byte only: the firmware that starts the table leaves it alone")
+    ac = sub.add_parser("autochk", help="check that a sha256sum of the disk's and the CD's autochk.exe shows the same hash twice")
+    ac.add_argument("sums", type=pathlib.Path)
     b2 = sub.add_parser("bar2", help="count a guest's accesses to the RAD4's BAR2 per part of gdiscene.exe's scene from bar2rle's runs")
     b2.add_argument("runs", type=pathlib.Path)
     b2.add_argument("--width", type=int, default=1280)
@@ -964,6 +1039,12 @@ def main() -> int:
         for line in report + problems:
             print(f"bootcheck: nvram: {line}")
         print(f"bootcheck: nvram: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
+    if a.cmd == "autochk":
+        problems = autochk_problems(a.sums.read_text(errors="replace"))
+        for line in problems:
+            print(f"bootcheck: autochk: {line}")
+        print(f"bootcheck: autochk: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
     if a.cmd == "nvram-seed":
         a.image.write_bytes(nvram_seed(a.image.read_bytes(), a.os_type, not a.bare))

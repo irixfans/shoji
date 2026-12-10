@@ -1,0 +1,8 @@
+[package]
+name = "proftest-app"
+version = "0.0.0"
+edition = "2021"
+description = "proftest.exe: a Win32 test program that profiles its own busy loop on ProfileTime and prints the hits the buckets took"
+
+[lib]
+crate-type = ["rlib"]

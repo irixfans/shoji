@@ -67,6 +67,9 @@ pub struct State {
     pub clock_b: [clock::Clock; irq::MAX_CPUS as usize - 1],
     enables_b: [irq::Enables; irq::MAX_CPUS as usize - 1],
     stall_scale: u32,
+    /// Count ticks per second as calibrated, and the profile interval in Count ticks that the next start uses.
+    count_rate: u32,
+    profile_ticks: u32,
     b_ready: [bool; irq::MAX_CPUS as usize - 1],
     /// Processors on a node's Hub, 1 or 2: NT numbers a node's slices before the next node's.
     slices: u8,
@@ -347,10 +350,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                     mem_packer: MemPacker::new(),
                 }),
                 enables: irq::Enables::default(),
-                clock: clock::Clock { interval: ph.cal.interval, compare: 0 },
-                clock_b: core::array::from_fn(|_| clock::Clock { interval: ph.cal.interval, compare: 0 }),
+                clock: clock::Clock::new(ph.cal.interval),
+                clock_b: core::array::from_fn(|_| clock::Clock::new(ph.cal.interval)),
                 enables_b: [irq::Enables::default(); irq::MAX_CPUS as usize - 1],
                 stall_scale: ph.cal.stall_scale,
+                count_rate: ph.cal.rate,
+                profile_ticks: clock::profile_ticks(ph.cal.rate, clock::PROFILE_DEFAULT),
                 b_ready: [false; irq::MAX_CPUS as usize - 1],
                 slices: 1 + (hub::hub64(&mut b, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1) as u8,
                 io_packer: IoPacker::new(pci::IO_BASE),
@@ -587,7 +592,7 @@ pub unsafe extern "C" fn HalFlushCommonBuffer() -> u8 {
 }
 
 const ADAPTERS: usize = 16;
-static mut ADAPTER_POOL: [dma::Adapter; ADAPTERS] = [const { dma::Adapter { magic: 0, map_registers: 0, held: (0, 0) } }; ADAPTERS];
+static mut ADAPTER_POOL: [dma::Adapter; ADAPTERS] = [const { dma::Adapter { magic: 0, map_registers: 0, held: (0, 0), dump: (0, 0) } }; ADAPTERS];
 /// The map registers (translation entries) and the requests waiting for them, under one lock.
 static mut REGISTERS: dma::Registers<Waiter> = dma::Registers::new();
 static mut MAP_LOCK: u32 = 0;
@@ -642,7 +647,7 @@ pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_regis
     let pool = &mut *(&raw mut ADAPTER_POOL);
     match pool.iter_mut().find(|a| a.magic == 0) {
         Some(a) => {
-            *a = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: n, held: (0, 0) };
+            *a = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: n, held: (0, 0), dump: (0, 0) };
             (a as *mut dma::Adapter).cast()
         }
         None => core::ptr::null_mut(),
@@ -724,7 +729,8 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, ba
     let first = token_base(base).filter(|&f| f < bridge::ATE_ENTRIES);
     let entries = first.map_or(0, |f| bridge::ATE_ENTRIES - f);
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
-    match dma::map(&view, va as u32, *length, reg, first.unwrap_or(0), entries) {
+    let map = if CRASH_DUMP { dma::map_crash_dump } else { dma::map };
+    match map(&view, va as u32, *length, reg, first.unwrap_or(0), entries) {
         Some(got) => {
             let (bridge_widget, hub_widget) = widgets();
             dma::write_entries(&mut Mmio, bridge_widget, hub_widget, &view, &got);
@@ -736,11 +742,26 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, ba
     out
 }
 
+/// Set when the crash dump path starts (its first call is for its registers): only a dump may map outside its MDL.
+static mut CRASH_DUMP: bool = false;
+
+/// The dump path's map registers. NT calls this inside the bug check, after "Beginning dump of physical memory", with the
+/// other processors frozen, so it takes no lock: a frozen processor may hold `MAP_LOCK` for good and spinning on it would hang the dump.
 #[no_mangle]
-pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(_adapter: *mut c_void, _registers: *mut u32) -> *mut c_void {
+pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(adapter: *mut c_void, registers: *mut u32) -> *mut c_void {
+    CRASH_DUMP = true;
+    let a = adapter.cast::<dma::Adapter>();
+    if !a.is_null() && (*a).magic == dma::ADAPTER_MAGIC {
+        if let Some((first, n)) = (*(&raw mut REGISTERS)).reserve_for_dump(&mut *a, *registers) {
+            *registers = n;
+            return base_token(first);
+        }
+    }
+    *registers = 0;
     core::ptr::null_mut()
 }
 
+/// Bytes left in a system DMA controller's transfer; the Origin has only bus masters and no such controller.
 #[no_mangle]
 pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
     0
@@ -916,15 +937,40 @@ pub unsafe extern "C" fn HalSetTimeIncrement(_increment: u32) -> u32 {
 }
 
 #[no_mangle]
+/// The interval applies from the next HalStartProfileInterrupt; a profile already running keeps its own.
 pub unsafe extern "C" fn HalSetProfileInterval(interval: u32) -> u32 {
-    interval
+    let s = st();
+    s.profile_ticks = clock::profile_ticks(s.count_rate, interval);
+    clock::profile_interval(s.count_rate, s.profile_ticks)
+}
+
+/// `ProfileTime` (KPROFILE_SOURCE 0) is the only source driven: the others are CPU event counters.
+const PROFILE_TIME: u32 = 0;
+
+/// The kernel runs these on each processor that profiles; Compare is that processor's own.
+fn this_clock(s: &mut State) -> &mut clock::Clock {
+    match pcr().Number as usize {
+        0 => &mut s.clock,
+        n => &mut s.clock_b[n - 1],
+    }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalStartProfileInterrupt(_source: u32) {}
+pub unsafe extern "C" fn HalStartProfileInterrupt(source: u32) {
+    let s = st();
+    if source == PROFILE_TIME && s.profile_ticks != 0 {
+        let ticks = s.profile_ticks;
+        at_high(|| this_clock(s).start_profile(&mut Mmio, ticks));
+    }
+}
 
 #[no_mangle]
-pub unsafe extern "C" fn HalStopProfileInterrupt(_source: u32) {}
+pub unsafe extern "C" fn HalStopProfileInterrupt(source: u32) {
+    if source == PROFILE_TIME {
+        let s = st();
+        at_high(|| this_clock(s).stop_profile(&mut Mmio));
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}

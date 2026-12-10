@@ -1,6 +1,6 @@
 # kona
 
-The InfiniteReality (KONA) pipe's XIO widget below the drivers, without firmware: the byte-lane probe, the XG attach
+The InfiniteReality (KONA) pipe's XIO widget below the drivers: the byte-lane probe, the XG attach
 sequence, the map RAM test, the command writer with the finish rule for a cut command, and the display head's
 image-write push and solid fills, and what the miniport and display driver need of it (the display node the stage writes, the KX window, the private request that hands the DLL what the attach found).
 Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the fill half of E.
@@ -13,6 +13,17 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 - `mapram`: `test` writes `0x10000000 | index` to every entry and reads it back; `entries` is the count from the classification word.
 - `wire`: the wire-length table (payload words after the token; a command's length adds the token), `owed` (the finish rule
   as data: the words a cut command still owes, written as `PAD_WORD` zeros and no more) and the writer's framing and flow status. `Writer::pad` is the STOP-time finish.
+- `stop`: the take-back at a bug check. The display driver's `Chip::with_stop` keeps the writer's `Accounting` (6 words) in the
+  tail of the shared STOP block, updated in place; `take_back` reads it and pads exactly the words the open command owes. If
+  the count is lost (never published, the dead flag set, or an open command the wire table cannot finish) it sends the
+  privileged mop-up packet (kick `0x30000`, token `0x1f8`, kick `0x10000`, `0x103`, kick 0) instead. Every wait is bounded; a
+  timeout leaves the block dead.
+- `fw`: the firmware load from the four files of the user's own IRIX install (`arm1.u`, `geif.u`, `ged1b.u`, `ge11.u`; none is
+  bundled). `plan` checks every file, lays the ten sections and the 56-word section directory out and reads each section through
+  once; `load` then writes IRIX's order: `HH_RESET` pulse, ARM access on, the sections, the directory last, `HH_TFIFO_HI` = 5,
+  ARM access off, `HH_ARM_UNSTALL`. A file that fails the checks leaves the pipe in its textport (`LoadError::Refused`, no
+  register written); a read that fails mid-load leaves the ARM stalled (`Aborted`). `Files` is the host's file access; the
+  miniport's is over `ZwCreateFile` in `drivers/kona`.
 - `xg`: hand-written XG layout, each constant flagged K14.
 - `tokens`: the words of the six commands a push sends and the three a fill sends, with the payload counts hard-coded from
   the design's table (kona-defs has none for host tokens) and the recorded 24-bit and 8-bit graphics-context and set-up words.
@@ -26,7 +37,8 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 
 - It has run against QEMU's `sgi-kona` model only (`onyx2-rack`, `product=ir3`; the rack refuses `ir2`): the stage attaches, the
   miniport attaches again and the DLL fills and pushes, in `onyx2-kona-desktop`. The probe passes on the model by construction and
-  proves nothing about silicon, and no firmware is loaded and no start-up packet sequence is sent (K1): the model draws from power-up.
+  proves nothing about silicon, and no start-up packet sequence is sent (K1): the model draws from power-up. The firmware load has run on host tests with
+  made-up files only.
 - The widget block follows the lane rule like the rest of the window. On the model a little-endian processor reads the identity
   word byte-reversed (lane `Reversed`), so `bring_up` reads it under each rule and every attach write goes through the rule.
   The design's "widget block is plain" was wrong for the model; what hardware does is K3.
@@ -45,6 +57,10 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 - No Windows NT boot of any Onyx2 topology exists, so the head is code-complete with host tests only: a model in the tests reads the
   word stream back into pixels, which shows the push and a fill agree with each other and the push reproduces the mirror, not that
   the pipe does.
+- The mop-up packet is inferred to work from inside a half command (kona `command-cut-short.md` section 4), needs the pipe-setup
+  packet to have been sent (the miniport sends none, K1), and the interface may read it as payload. The pad of a half image
+  write paints black into its own box; the HAL's STOP text then covers it. The 13-word template for the HAL's text head does
+  not fit beside the accounting in the block's 16-word tail; how the HAL learns it is open (graphics-shared S6).
 - K1: the start-up sequence that puts the pipe in the 24-bit or 8-bit pixel mode is unassembled, so `Mode` takes the recorded
   words on trust and nothing here sets the mode up.
 - K3: the byte order is found by the probe, and `Lanes` only moves the stores. A 32-bit pixel is the word `0x00RRGGBB` from NT's
@@ -58,3 +74,10 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   header words (inferred), and a fill clips to its own rectangle because the platform hands the chip no clip.
 - The push is by FIFO only; the DMA form waits on pinned memory (open question 2). So a full-screen push is about 1.3 million stores.
 - `fill` and `push` do not drain the writer: `fence` is not implemented.
+- The firmware load follows IRIX's order and the section table of kona `devices/hip` (graded established for 6.5.30m's files);
+  whether another release's files lay out the same is unknown, so a file whose header differs is refused. What holds the ARM
+  between the `HH_RESET` pulse and the unstall is unknown; what `SYS_END` does to the stores through `HH_ARM_DATA_INCR` is unknown
+  (each file word is stored as the number its big-endian bytes make, under the lane rule like any register); the directory's
+  record order across tags is the load order, which the ARM's search by tag does not depend on. IRIX's `KONA_VERIFYUCODE` read-back
+  is not done. The directory's `occmask` and flags words are IRIX's defaults (15, 0x82); the miniport does not read overrides.
+  After the load the textport is gone and nothing sends the start-up packets (K1), so a loaded pipe has no desktop yet.

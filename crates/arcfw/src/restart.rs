@@ -6,7 +6,8 @@ pub const SPB_KSEG0: u32 = 0x8000_1000;
 pub const SIGNATURE: u32 = 0x4254_5352;
 pub const WORDS: usize = 16;
 const HEADER_WORDS: usize = 10;
-pub const MAX_CPUS: usize = 4;
+/// QEMU's Origin 2000 and Onyx2 take up to eight processors.
+pub const MAX_CPUS: usize = 8;
 pub const BYTES: u32 = (WORDS * 4) as u32;
 pub const BOOT_STATUS: usize = 7;
 pub const READY: u32 = 0x40;
@@ -158,6 +159,30 @@ mod tests {
     }
 
     #[test]
+    fn eight_blocks_chain_and_the_last_ends_the_list() {
+        let mut r = Blocks::new();
+        r.link(0x1000);
+        assert_eq!(r.b.len(), 8);
+        for i in 0..MAX_CPUS {
+            r.chain(i, i as u32, false);
+        }
+        let mut at = r.addr(0);
+        for i in 0..MAX_CPUS {
+            assert_eq!(at, r.addr(i));
+            assert!(valid(&r.b[i]));
+            at = r.b[i][3];
+        }
+        assert_eq!(at, 0);
+        assert_eq!(r.addr(7), r.addr(0) + 7 * BYTES, "the blocks are contiguous, as the parking code indexes them");
+    }
+
+    #[test]
+    fn more_processors_than_a_node_has_positions_are_not_invented() {
+        assert_eq!(fitted([IN; POSITIONS]), POSITIONS as u32);
+        assert!(MAX_CPUS >= POSITIONS);
+    }
+
+    #[test]
     fn four_blocks_chain_in_order_and_each_parked_processor_readies_only_its_own() {
         let mut r = Blocks::new();
         r.link(0x1000);
@@ -176,7 +201,7 @@ mod tests {
         for p in [3, 1, 2] {
             r.b[rank(reads, p)][BOOT_STATUS] |= READY;
         }
-        let ready: std::vec::Vec<bool> = r.b.iter().map(|b| b[BOOT_STATUS] & READY != 0).collect();
+        let ready: std::vec::Vec<bool> = r.b[..4].iter().map(|b| b[BOOT_STATUS] & READY != 0).collect();
         assert_eq!(ready, [false, true, true, true]);
         r.boot_started(0);
         assert_eq!(r.b[0][BOOT_STATUS], STARTED_AND_FINISHED);

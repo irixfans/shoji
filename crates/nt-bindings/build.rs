@@ -67,6 +67,13 @@ const SUBSETS: &[Subset] = &[
             "KeInitializeDpc", "KeInitializeSpinLock", "KeInitializeTimerEx", "KeSetTimerEx",
             "KeCancelTimer", "KeAcquireSpinLock.*", "KeReleaseSpinLock.*", "KDPC", "KTIMER",
             "KSPIN_LOCK", "KIRQL", "TIMER_TYPE", "CM_.*", "CmResourceType.*",
+            // File reads from \SystemRoot (microcode loaders); InitializeObjectAttributes is a
+            // macro, so lib.rs has a function for it.
+            "Zw(CreateFile|ReadFile|Close|QueryInformationFile)", "OBJECT_ATTRIBUTES",
+            "IO_STATUS_BLOCK", "FILE_STANDARD_INFORMATION", "FILE_INFORMATION_CLASS",
+            "OBJ_(INHERIT|PERMANENT|EXCLUSIVE|CASE_INSENSITIVE|OPENIF)",
+            "FILE_(READ_DATA|READ_ATTRIBUTES|SHARE_READ|OPEN|NON_DIRECTORY_FILE|SYNCHRONOUS_IO_NONALERT|ATTRIBUTE_NORMAL)",
+            "SYNCHRONIZE",
         ],
         image: "ntoskrnl.exe",
     },

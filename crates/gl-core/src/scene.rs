@@ -252,6 +252,49 @@ pub fn draw<A: Api>(a: &mut A) {
     a.end();
 }
 
+/// Triangles only, for a board whose rendering engine draws them: untextured, unlit, Z-buffered, no culling, no lines. Two
+/// Gouraud triangles that pass through each other, a flat one in front of both and a small one behind them.
+pub fn draw_tris<A: Api>(a: &mut A) {
+    a.viewport(0, 0, WIDTH, HEIGHT);
+    a.clear_color(0.1, 0.1, 0.3, 1.0);
+    a.clear(DEPTH_BUFFER_BIT | COLOR_BUFFER_BIT);
+    a.matrix_mode(PROJECTION);
+    a.load_identity();
+    a.frustum(-1.0, 1.0, -0.75, 0.75, 2.0, 20.0);
+    a.matrix_mode(MODELVIEW);
+    a.load_identity();
+    a.enable(DEPTH_TEST);
+    a.depth_func(LESS);
+    a.shade_model(SMOOTH);
+    a.begin(TRIANGLES);
+    // the first leans away to the right, the second to the left, so they cross in the middle
+    a.color3(1.0, 0.1, 0.1);
+    a.vertex3(-1.8, -1.2, -4.0);
+    a.color3(0.1, 1.0, 0.1);
+    a.vertex3(1.6, -1.0, -7.0);
+    a.color3(0.1, 0.1, 1.0);
+    a.vertex3(0.2, 1.4, -5.5);
+    a.color3(1.0, 1.0, 0.1);
+    a.vertex3(1.8, -1.1, -4.0);
+    a.color3(0.1, 1.0, 1.0);
+    a.vertex3(-1.5, -0.9, -7.0);
+    a.color3(1.0, 0.1, 1.0);
+    a.vertex3(-0.2, 1.3, -5.5);
+    a.end();
+    a.shade_model(FLAT);
+    a.begin(TRIANGLES);
+    a.color3(0.9, 0.5, 0.1);
+    a.vertex3(-0.9, -0.2, -3.0);
+    a.vertex3(0.5, -0.5, -3.0);
+    a.vertex3(0.0, 0.5, -3.0);
+    // far behind everything
+    a.color3(1.0, 1.0, 1.0);
+    a.vertex3(-0.2, -1.3, -12.0);
+    a.vertex3(0.9, -1.3, -12.0);
+    a.vertex3(0.3, 0.4, -12.0);
+    a.end();
+}
+
 /// FNV-1a over the bytes, 64 bits.
 pub fn hash(bytes: impl Iterator<Item = u8>) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;

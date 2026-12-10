@@ -251,6 +251,7 @@ fn boot(s: &'static Services) -> u32 {
     let ram_pages = fw::plat().ram_map().ram_pages;
     st.layout = Layout {
         ram_pages,
+        ram_cap_pages: RAM_CAP_PAGES,
         fixed: [
             (0, 1, EXCEPTION_BLOCK),
             (1, 2, SYSTEM_PARAMETER_BLOCK),

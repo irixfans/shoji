@@ -371,6 +371,19 @@ pub fn interrupt_pin(s: &Slots, device: u8, int_pin: u8) -> Option<u8> {
     }
 }
 
+/// The Fuel's head E: devices 1 and 2 only, INTA and INTC at input d, INTB and INTD at d ^ 4 (OpenBSD's xbridge
+/// and Linux, a software expectation).
+pub fn fuel_head_e_pin(_: &Slots, device: u8, int_pin: u8) -> Option<u8> {
+    if !(1..=2).contains(&device) {
+        return None;
+    }
+    match int_pin {
+        1 | 3 => Some(device),
+        2 | 4 => Some(device ^ 4),
+        _ => None,
+    }
+}
+
 /// First-fit placement of I/O BARs in the two pages of PCI I/O space the wired pair covers.
 pub struct IoPacker {
     base: u32,
@@ -483,6 +496,13 @@ pub enum AssignError {
 /// writes the bus interrupt level (the Bridge pin plus one: miniports read level 0 as "no
 /// interrupt") into the Interrupt Line byte so every reader sees one value.
 pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, io: &mut IoPacker, mem: &mut MemPacker, slot: u32) -> Result<Assigned, AssignError> {
+    assign_slot_routed(b, s, w, big, io, mem, slot, interrupt_pin)
+}
+
+/// `assign_slot` with the board's own rule for the Bridge pin of a card's interrupt.
+pub fn assign_slot_routed<B: Io>(
+    b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, io: &mut IoPacker, mem: &mut MemPacker, slot: u32, route: fn(&Slots, u8, u8) -> Option<u8>,
+) -> Result<Assigned, AssignError> {
     let (device, function) = split_slot(slot);
     if !present(b, s, device, function) {
         return Err(AssignError::NoDevice);
@@ -527,7 +547,7 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, i
         i += if wide { 2 } else { 1 };
     }
     let int_pin = s.cfg32(b, dev, INTERRUPT_LINE) >> 8 & 0xff;
-    out.pin = interrupt_pin(s, dev, int_pin as u8);
+    out.pin = route(s, dev, int_pin as u8);
     if let Some(pin) = out.pin {
         let v = s.cfg32(b, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
         s.set_cfg32(b, dev, INTERRUPT_LINE, v);
@@ -855,6 +875,20 @@ mod tests {
         // decoding was off while the BARs were sized
         let cmd: Vec<u64> = r.io_writes().iter().filter(|w| w.0 == CFG + 4).map(|w| w.2).collect();
         assert_eq!(cmd.first(), Some(&0));
+    }
+
+    #[test]
+    fn assignment_takes_the_pin_from_the_rule_it_is_given() {
+        let mut r = prom();
+        isp(&mut r, 1);
+        let c = CFG + 0x1000;
+        r.regs.insert(c + 0x3c, 0x0000_0300 | 0x0f); // INTC
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot_routed(&mut r, &P, &w, None, &mut io, &mut mem, 1, fuel_head_e_pin).unwrap();
+        assert_eq!(a.pin, Some(1), "the rule maps INTC of device 1 to input 1; the default has no INTC");
+        assert_eq!(r.regs[&(c + 0x3c)] & 0xff, bus_level(1) as u64, "the Interrupt Line byte is that pin's level");
+        assert_eq!(interrupt_pin(&P, 1, 3), None);
     }
 
     #[test]

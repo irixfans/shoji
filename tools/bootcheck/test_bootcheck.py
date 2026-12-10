@@ -166,6 +166,60 @@ class CounterTest(unittest.TestCase):
         self.assertEqual(len(self.problems(3, 1000)), 1)
 
 
+class SimilarTest(unittest.TestCase):
+    """Two crops of one screen: the engine's window against the software window's."""
+
+    def shot(self, d, edit=None):
+        w, h = 8, 2
+        rgb = bytearray(b"\x10\x20\x30" * (w * h))
+        # the right crop starts at column 4: its pixel (0, 0) is at 4
+        for i in range(4 * 3):
+            rgb[i] = (i * 5) & 255
+            rgb[12 + i] = (i * 5) & 255
+        if edit:
+            edit(rgb)
+        path = pathlib.Path(d) / "s.ppm"
+        path.write_bytes(b"P6\n%d %d\n255\n" % (w, h) + bytes(rgb))
+        return path
+
+    def check(self, edit=None, delta=2, pct=10.0):
+        s = {"shot": "scene", "a": [0, 0, 4, 2], "b": [4, 0, 4, 2], "delta": delta, "max_percent": pct}
+        with tempfile.TemporaryDirectory() as d:
+            return bc.similar_problems(self.shot(d, edit), s)
+
+    def test_crops_that_agree_within_the_delta_pass(self):
+        self.assertEqual(self.check(), [])
+        # the pixels of crop b are the ones at column 4 on: a difference of 2 is within the delta
+
+    def test_a_pixel_over_the_delta_counts_and_too_many_fail(self):
+        def edit(r):
+            r[4 * 3] = (r[4 * 3] + 3) & 255
+        # one of eight pixels differs by 3: 12.5 percent
+        self.assertEqual(self.check(edit, pct=12.5), [])
+        self.assertEqual(len(self.check(edit, pct=12.4)), 1)
+
+    def test_a_crop_of_one_colour_is_not_varied(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "f.ppm"
+            path.write_bytes(b"P6\n4 2\n255\n" + b"\x01\x02\x03" * 8)
+            self.assertEqual(len(bc.varied_problems(path, {"shot": "x", "crop": [0, 0, 4, 2]})), 1)
+            path.write_bytes(b"P6\n4 2\n255\n" + bytes(range(24)))
+            self.assertEqual(bc.varied_problems(path, {"shot": "x", "crop": [0, 0, 4, 2]}), [])
+
+
+class PixelTest(unittest.TestCase):
+    def check(self, rgb):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "p.ppm"
+            path.write_bytes(b"P6\n2 1\n255\n" + bytes([1, 2, 3, 229, 127, 25]))
+            return bc.pixel_problems(path, {"shot": "x", "at": [1, 0], "rgb": rgb})
+
+    def test_a_pixel_must_match_exactly(self):
+        self.assertEqual(self.check([229, 127, 25]), [])
+        # one off in a channel is the rounding the delta of a similar entry would let through
+        self.assertEqual(len(self.check([229, 128, 25])), 1)
+
+
 class ProofTest(unittest.TestCase):
     def check(self, **extra):
         def gate(name):
@@ -934,11 +988,6 @@ Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
 2 System Processors [256 MB Memory] MultiProcessor Kernel
 usbohci: ready
-OSMODE: marker file status 00000000
-OSMODE: first boot, OSMODE absent (query c0000001, privilege 00000000)
-OSMODE: set OSMODE=irix status 00000000
-OSMODE: read back OSMODE=irix
-OSMODE: restarting
 HAL: OSMODE irix: restarting in IRIX
 HAL: return to IRIX: rewriting sector 0 from the stock copy
 HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
@@ -948,8 +997,6 @@ Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
 2 System Processors [256 MB Memory] MultiProcessor Kernel
 usbohci: controller at bus address 10100000
 usbohci: ready
-OSMODE: marker file status c0000035
-OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
 """
 
     def setUp(self):
@@ -967,21 +1014,55 @@ OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
     def test_the_program_and_hal_lines_in_the_order_they_are_printed_pass(self):
         self.assertEqual(self.problems(self.LOG), [])
 
-    def test_the_second_boots_report_comes_after_the_drivers_and_finds_no_variable(self):
-        swapped = self.LOG.replace(b"OSMODE: marker file status c0000035\nOSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)\n", b"")
-        swapped = swapped.replace(b"usbohci: controller", b"OSMODE: marker file status c0000035\nOSMODE: second boot, OSMODE absent\nusbohci: controller")
-        self.assertTrue(self.problems(swapped))
-        self.assertEqual(len(self.problems(self.LOG.replace(b"second boot, OSMODE absent", b"second boot, OSMODE=irix"))), 1)
+    TOOL = b"os_type was irix\r\nos_type set irix, status 00000000\r\nos_type reads back irix\r\nOSMODE set irix, status 00000000\r\nrestarting\r\n"
+
+    def blob_problems(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            p, b = pathlib.Path(d) / "log", pathlib.Path(d) / "ostype.log"
+            p.write_bytes(self.LOG)
+            b.write_bytes(text)
+            return bc.verify(dict(name="t", marker=[], blob=self.check["blob"]), p, {}, {"ostype": b})
+
+    def test_the_tools_log_with_both_variables_set_and_read_back_passes(self):
+        self.assertEqual(self.blob_problems(self.TOOL), [])
+        self.assertEqual(self.blob_problems(self.TOOL.replace(b"was irix", b"was nt")), [])
+
+    def test_a_log_that_is_missing_a_set_or_read_back_as_nt_fails(self):
+        for bad in (self.TOOL.replace(b"status 00000000\r\nos_type reads", b"status c000000d\r\nos_type reads"),
+                    self.TOOL.replace(b"reads back irix", b"reads back nt"),
+                    self.TOOL.replace(b"OSMODE set irix, status 00000000\r\n", b""),
+                    self.TOOL.replace(b"restarting\r\n", b""), b""):
+            self.assertTrue(self.blob_problems(bad), bad)
+
+    def test_a_second_boot_that_ran_the_tool_again_fails(self):
+        self.assertTrue(self.blob_problems(self.TOOL + b"os_type was irix\r\n"))
+
+    def test_no_boot_time_program_stands_in_for_autochk(self):
+        self.assertNotIn("OSMODE:", "".join(m["re"] for m in self.markers))
 
     def test_the_screens_are_origin300_prom_desktops(self):
         base = bc.tomllib.loads((HERE / "checks" / "origin300-prom-desktop.toml").read_text())
-        for k in ("screen", "proof", "begin_logon", "proof_dismiss"):
+        same = lambda c: [x for x in c["screen"] if x["shot"] != "next-tip"]
+        self.assertEqual(same(self.check), same(base))
+        for k in ("proof", "begin_logon", "proof_dismiss"):
             self.assertEqual(self.check[k], base[k], k)
+
+    def test_the_next_tip_is_the_second_one_because_the_first_boots_logon_showed_the_first(self):
+        base = bc.tomllib.loads((HERE / "checks" / "origin300-prom-desktop.toml").read_text())
+        tip = lambda c: next(x for x in c["screen"] if x["shot"] == "next-tip")
+        self.assertEqual(tip(self.check)["crop"], tip(base)["crop"])
+        self.assertNotEqual(tip(self.check)["sha256"], tip(base)["sha256"])
 
     def test_the_prelude_goes_back_to_the_menu_a_third_time(self):
         boot = (HERE / "boot").read_text()
         self.assertIn("origin300-return) check=origin300-prom-desktop; return_check=1", boot)
-        self.assertIn('prelude="$prelude;expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
+        self.assertIn('expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
+
+    def test_the_first_boot_logs_on_so_the_run_value_runs_and_the_tool_replaces_no_stock_file(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn('prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;', boot)
+        self.assertIn("RUN_EXE=/o/OSTYPE.BAT", boot)
+        self.assertNotIn("AUTOCHK=/o/os", boot)
 
 
 def nv_checksum(img):
@@ -1049,8 +1130,8 @@ class NvramTest(unittest.TestCase):
 
 
 class OsTypeCheckTest(unittest.TestCase):
-    LOG = b"""board Origin 300 (IP35), CPU R14000, RAM 256 MiB
-Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz
+    LOG = b"""board Origin 200 (IP27)
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 250016372 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
 OSMODE: marker file status 00000000
 OSMODE: first boot, OSMODE absent (query c0000001, privilege 00000000)
@@ -1064,37 +1145,135 @@ OSMODE: marker file status c0000035
 OSMODE: second boot, OSMODE absent (query c0000001, privilege 00000000)
 OSMODE: second boot, os_type=irix
 """
+    # os_type.exe's log on the Origin 300's D:, the evidence of that check
+    TOOL = (b"os_type was nt\r\nos_type set irix, status 00000000\r\nos_type reads back irix\r\nrestarting\r\n"
+            b"os_type is irix\r\n")
+    BANNERS = (b"board Origin 300 (IP35), CPU R14000, RAM 256 MiB\n"
+               b"Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz\n"
+               + b"Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).\n" * 2)
 
-    def problems(self, name, log):
+    def problems(self, name, log, blob=None):
         check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
         keep = [m for m in check["marker"] if not m["re"].startswith(("board ", "Sindows", "OrigiNT"))]
         with tempfile.TemporaryDirectory() as d:
-            p = pathlib.Path(d) / "log"
+            p, b = pathlib.Path(d) / "log", pathlib.Path(d) / "ostype.log"
             p.write_bytes(log)
-            return bc.verify(dict(name="t", marker=keep), p, {})
+            b.write_bytes(blob or b"")
+            return bc.verify(dict(name="t", marker=keep, blob=check.get("blob", [])), p, {}, {"ostype": b} if blob is not None else {})
 
-    def test_the_program_reads_nt_sets_irix_and_reads_irix_after_the_restart(self):
-        for name in ("origin300-os-type", "origin200-os-type"):
-            self.assertEqual(self.problems(name, self.LOG), [], name)
+    def test_the_origin_200_program_reads_nt_sets_irix_and_reads_irix_after_the_restart(self):
+        self.assertEqual(self.problems("origin200-os-type", self.LOG), [])
 
-    def test_a_start_that_reads_irix_or_a_second_boot_that_reads_nt_fails(self):
-        for name in ("origin300-os-type", "origin200-os-type"):
-            self.assertTrue(self.problems(name, self.LOG.replace(b"first boot, os_type=nt", b"first boot, os_type=irix")), name)
-            self.assertTrue(self.problems(name, self.LOG.replace(b"second boot, os_type=irix", b"second boot, os_type=nt")), name)
-            self.assertTrue(self.problems(name, self.LOG.replace(b"set os_type=irix status 00000000", b"set os_type=irix status c000000d")), name)
+    def test_an_origin_200_start_that_reads_irix_or_a_second_boot_that_reads_nt_fails(self):
+        name = "origin200-os-type"
+        self.assertTrue(self.problems(name, self.LOG.replace(b"first boot, os_type=nt", b"first boot, os_type=irix")), name)
+        self.assertTrue(self.problems(name, self.LOG.replace(b"second boot, os_type=irix", b"second boot, os_type=nt")), name)
+        self.assertTrue(self.problems(name, self.LOG.replace(b"set os_type=irix status 00000000", b"set os_type=irix status c000000d")), name)
 
-    def test_the_checks_are_wired_to_their_machines_and_end_on_the_second_boot(self):
+    def test_the_origin_300_tool_reads_nt_sets_irix_and_reads_irix_after_the_restart(self):
+        self.assertEqual(self.problems("origin300-os-type", self.BANNERS, self.TOOL), [])
+
+    def test_an_origin_300_start_that_reads_irix_a_second_logon_that_reads_nt_or_one_boot_fails(self):
+        name = "origin300-os-type"
+        for bad in (self.TOOL.replace(b"was nt", b"was irix"), self.TOOL.replace(b"is irix", b"is nt"), self.TOOL.replace(b"status 00000000", b"status c000000d"),
+                    self.TOOL.replace(b"os_type is irix\r\n", b""), b""):
+            self.assertTrue(self.problems(name, self.BANNERS, bad), bad)
+        self.assertTrue(self.problems(name, self.BANNERS.rsplit(b"Microsoft", 1)[0], self.TOOL))
+
+    def test_the_checks_are_wired_to_their_machines_and_origin_200_ends_on_the_second_boot(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin300-os-type) check=origin300-logon; return_check=1; os_type_check=1", boot)
+        self.assertIn("origin300-os-type) check=origin300-desktop; os_type_check=1; ostype_log=1", boot)
         self.assertIn("origin200-os-type) check=origin200-desktop; os_type_check=1", boot)
         self.assertIn("DEVARC_UNTIL_LOG='OSMODE: second boot, os_type=irix'", boot)
         self.assertIn('"$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix', boot)
+
+    def test_the_origin_300_checks_run_the_tool_from_a_run_value_and_replace_no_stock_file(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn('disk_env+=(RUN_EXE=/o/OSTYPE.BAT "PUT_FILES=/o/os_type.exe")', boot)
+        self.assertNotIn("AUTOCHK=/o/os", boot)
+        self.assertIn("--blob ostype=", boot)
 
     def test_the_check_needs_no_installed_disk_on_the_origin_200_only(self):
         text = (HERE / "boot").read_text()
         free = re.search(r'^case \$check in ([^)]*)\) ;; \*\) : "\$\{INSTALLED:\?\}"', text, re.M).group(1).split("|")
         self.assertIn("origin200-os-type", free)
         self.assertNotIn("origin300-os-type", free)
+
+
+class OriginDumpCheckTest(unittest.TestCase):
+    HEAD = b"""Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [128 MB Memory]
+ioc3kbd: ready
+"""
+    DUMP = HEAD + b"""STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Dumping physical memory to disk:   100
+Physical memory dump complete.
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [128 MB Memory]
+"""
+    def problems(self, name, log):
+        check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+        keep = [m for m in check["marker"] if not m["re"].startswith(("board ", "OrigiNT"))]
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "log"
+            p.write_bytes(log)
+            return bc.verify(dict(name="t", marker=keep), p, {})
+
+    def test_the_dump_check_wants_the_dump_to_finish_and_a_second_boot(self):
+        self.assertEqual(self.problems("origin200-dump", self.DUMP), [])
+        self.assertTrue(self.problems("origin200-dump", self.DUMP.replace(b"Physical memory dump complete.", b"")))
+        self.assertTrue(self.problems("origin200-dump", self.DUMP.rsplit(b"Microsoft", 1)[0]), "no second boot")
+
+    def test_boot_wires_it_to_origin200_desktop_and_needs_no_installed_disk(self):
+        text = (HERE / "boot").read_text()
+        self.assertIn("origin200-dump) check=origin200-desktop; dump_check=1", text)
+        free = re.search(r'^case \$check in ([^)]*)\) ;; \*\) : "\$\{INSTALLED:\?\}"', text, re.M).group(1).split("|")
+        self.assertIn("origin200-dump", free)
+
+    def test_the_dump_run_keeps_the_disk_and_boot_reads_the_dump_back(self):
+        text = (HERE / "boot").read_text()
+        self.assertIn("dump-dir=$out/dump-dir.txt", text)
+        self.assertIn("dump-head=$out/dump-head.bin", text)
+        self.assertIn("DISK_SNAPSHOT=off", text)
+
+
+class OriginProfileCheckTest(unittest.TestCase):
+    FILE = b"""PROFTEST: create status 00000000\r
+PROFTEST: start status 00000000\r
+PROFTEST: stop status 00000000\r
+PROFTEST: hits 1999\r
+PROFTEST: no hits after stop\r
+PROFTEST: done\r
+"""
+
+    def problems(self, data):
+        check = bc.tomllib.loads((HERE / "checks" / "origin200-profile.toml").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            log, f = pathlib.Path(d) / "log", pathlib.Path(d) / "b"
+            log.write_bytes(b"")
+            f.write_bytes(data)
+            return bc.verify(dict(name="t", blob=check["blob"]), log, {}, {"proftest": f})
+
+    def test_hits_and_none_after_the_stop_pass(self):
+        self.assertEqual(self.problems(self.FILE), [])
+
+    def test_no_hits_a_failed_create_hits_after_the_stop_or_no_file_fail(self):
+        self.assertTrue(self.problems(self.FILE.replace(b"hits 1999", b"hits 0")))
+        self.assertTrue(self.problems(self.FILE.replace(b"hits 1999", b"hits 999")), "1 ms intervals over two seconds give about 2000")
+        self.assertEqual(self.problems(self.FILE.replace(b"hits 1999", b"hits 1000")), [])
+        self.assertTrue(self.problems(self.FILE.replace(b"create status 00000000", b"create status c0000022")))
+        self.assertTrue(self.problems(self.FILE.replace(b"no hits after stop", b"hits after stop")))
+        self.assertTrue(self.problems(b"File not found - ::/proftest.txt\n"))
+
+    def test_boot_starts_the_program_from_the_run_key_and_waits_for_its_bar(self):
+        text = (HERE / "boot").read_text()
+        self.assertIn("origin200-profile) check=origin200-desktop; profile_check=1", text)
+        self.assertIn("exe=proftest.exe", text)
+        self.assertNotIn("autochk.exe=/o/proftest.exe", text)
+        self.assertIn("--blob proftest=$out/proftest.txt", text)
+        free = re.search(r'^case \$check in ([^)]*)\) ;; \*\) : "\$\{INSTALLED:\?\}"', text, re.M).group(1).split("|")
+        self.assertIn("origin200-profile", free)
 
 
 class TezroTwoPicTest(unittest.TestCase):
@@ -1152,6 +1331,14 @@ class TezroTwoPicTest(unittest.TestCase):
         base = bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())
         for k in ("screen", "proof", "begin_logon", "proof_dismiss"):
             self.assertEqual(self.check[k], base[k], k)
+
+class Onyx350VgaTest(unittest.TestCase):
+    def test_the_vga_is_in_head_1_since_qemus_usb_card_has_head_0s_device_2(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("onyx350-prom-desktop) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0", boot)
+        res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / "onyx350-prom-desktop.toml").read_text())["marker"]]
+        self.assertIn("PIC head 1 device 2: 1234:1111 class 030000", res)
+
 
 class Origin2000AudioBus1Test(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
@@ -1380,6 +1567,13 @@ class SetupDirTest(unittest.TestCase):
         self.assertNotEqual(digest("ip27/setup"), digest("ip27/setup-rad4"))
         self.assertIn("rad4.sys", (self.REPO / "ip27/setup-rad4/txtsetup.oem").read_text())
 
+    def test_the_microsoft_display_dll_is_never_shipped_under_another_name(self):
+        oem = (self.REPO / "ip27/setup-rad4/txtsetup.oem").read_text()
+        self.assertNotRegex(oem, r"(?m)^dll\s*=")
+        self.assertIn('InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"', oem)
+        self.assertNotIn("RAD4.DLL", (self.REPO / "ip27/setup-rad4/manifest.toml").read_text())
+        self.assertNotRegex(self.BOOT, r"cp\s+framebuf\.dll")
+
     def test_rad4_setup_gates_on_the_three_setup_screens(self):
         check = bc.tomllib.loads((HERE / "checks/rad4-setup.toml").read_text())
         self.assertEqual(check["run"], "tools/bootcheck/boot rad4-setup")
@@ -1409,8 +1603,10 @@ class SerialtestTest(unittest.TestCase):
         z = (self.p / "PATZ_64K.BIN").read_bytes()
         self.assertEqual((len(z), z[:4096], z[4096]), (65536, pat, 0x1a))
 
-    def test_peer_sends_the_padded_pattern_after_each_marker(self):
-        pat = st.pattern()
+    def test_peer_pads_only_while_the_guest_is_still_reading_so_nothing_is_left_in_flight(self):
+        # the guest reads slowly, takes `need` bytes (the stand-in for copy's buffer), then echoes the file back; the old
+        # one-shot 64 KiB send left tens of thousands of bytes to arrive during the next round
+        pat, need = st.pattern(), 3000
         (self.p / "PATZ_64K.BIN").write_bytes(pat + b"\x1a" + b"x" * (65536 - len(pat) - 1))
         srv = socket.socket(socket.AF_UNIX)
         srv.bind(str(self.p / "b.sock"))
@@ -1421,21 +1617,35 @@ class SerialtestTest(unittest.TestCase):
             c, _ = srv.accept()
             c.settimeout(20)
             for mark in (b"rxreadya\r\n", b"rxreadyb\r\n"):
-                c.sendall(pat + mark)
+                c.sendall(mark)
                 buf = b""
-                while len(buf) < 65536:
-                    buf += c.recv(65536)
+                while len(buf) < len(pat) + 1 + need:
+                    buf += c.recv(8)
+                    time.sleep(0.001)
+                c.sendall(pat)
+                c.settimeout(1.0)
+                try:
+                    while True:
+                        more = c.recv(65536)
+                        if not more:
+                            break
+                        buf += more
+                except socket.timeout:
+                    pass
+                c.settimeout(20)
                 got.append(buf)
             c.close()
 
         t = threading.Thread(target=guest)
         t.start()
-        st.peer(self.p, 6, delay=0.2)
+        st.peer(self.p, 12, delay=0.2)
         t.join()
-        self.assertEqual([len(g) for g in got], [65536, 65536])
-        self.assertEqual(got[0][4096], 0x1a)
+        for g in got:
+            self.assertEqual(g[:len(pat) + 1], pat + b"\x1a")
+            self.assertEqual(set(g[len(pat) + 1:]), {ord("x")})
+            self.assertLessEqual(len(g), len(pat) + 1 + need + 64)
         rx = (self.p / "b.rx").read_bytes()
-        self.assertEqual(rx, (pat + b"rxreadya\r\n") + (pat + b"rxreadyb\r\n"))
+        self.assertEqual(rx, (b"rxreadya\r\n" + pat) + (b"rxreadyb\r\n" + pat))
 
 
 class Origin2000SerialTest(unittest.TestCase):
@@ -1477,7 +1687,7 @@ class Origin2000SerialTest(unittest.TestCase):
         for l in lines[1:-1]:
             if not l.startswith("ping"):
                 self.assertIn("type " + l, text)
-        # a round's padding must drain before the next round opens the port, and fc runs after both
+        # the last padding bytes must arrive before the next round opens the port, and fc runs after both
         pings = [i for i, l in enumerate(lines) if l.startswith("ping -n 250")]
         self.assertEqual(len(pings), 2)
         self.assertLess(pings[1], next(i for i, l in enumerate(lines) if l.startswith("fc ")))
@@ -1520,7 +1730,7 @@ class O2SerialTest(unittest.TestCase):
         c, a = self.toml("o2-serial"), self.toml("o2-audio")
         for m in c["marker"]:
             re.compile(m["re"])
-        self.assertIn("maceser: COM1 is the MACE's second UART", [m["re"] for m in c["marker"]])
+        self.assertFalse([m for m in c["marker"] if "maceser:" in m["re"]])
         pat = [x for x in c["blob"] if x.get("length") == 4096]
         self.assertEqual(len(pat), 4)
         self.assertEqual({x["sha256"] for x in pat}, {hashlib.sha256(st.pattern()).hexdigest()})
@@ -1541,6 +1751,16 @@ class O2SerialTest(unittest.TestCase):
         self.assertIn("SERIAL_SYS=/o/maceser.sys PUT_FILES=/o/PAT.BIN RUN_EXE=/o/SERIAL.BAT", self.BOOT)
         self.assertIn("$([ $check = o2-serial ] || echo DISABLE_SERVICES=Serial)", self.BOOT)
         self.assertRegex(self.BOOT, r"\{ \[ \$check = o2-audio \] \|\| \[ \$check = o2-audio-install \] \|\| \[ \$check = o2-serial \]; \} && \[ -n \"\$\{PROM_UNPACK:-\}\" \] && stage=prom")
+
+    def test_maceser_stays_off_the_hal_console_because_serial_loads_after_win32(self):
+        # a HalDisplayString once a video driver owns the display makes the HAL take the screen back: the logon never shows
+        drivers = HERE.parent.parent / "drivers"
+        build = (drivers / "maceser" / "build.sh").read_text()
+        self.assertNotIn("HalDisplayString", build)
+        self.assertRegex(build, r"(?m)^NT=.*,DbgPrint$")
+        self.assertIn("const SCREEN: bool = false;", (drivers / "maceser" / "src" / "lib.rs").read_text())
+        for chip in ("ioc3ser", "ioc4ser"):
+            self.assertIn("const SCREEN: bool = true;", (drivers / chip / "src" / "lib.rs").read_text(), chip)
 
     def test_the_batch_ends_green_and_the_run_waits_for_that_screen_not_a_time(self):
         self.assertIn("color 2f", self.BOOT)
@@ -1663,8 +1883,8 @@ class Origin350SerialTest(unittest.TestCase):
 class SetupDiskTest(unittest.TestCase):
     """`boot`'s setup_disk, run against a copy of the files its stamp reads and a `boot` that only records its calls."""
     CHECK, DIR = "indy-setup", "ip22"
-    FILES = ["ip22/setup/txtsetup.oem", "ip22/setup/winnt.sif", "ip22/setup/manifest.toml", "tools/ntsetup/prepare", "tools/ntsetup/mkoem", "tools/ntsetup/mkdisk.sh",
-             "tools/ntsetup/mkiso.sh", "tools/ntsetup/mklocalsrc.sh", "tools/ntsetup/checkdisplay", "tools/bootcheck/checks/indy-setup.toml"]
+    FILES = ["ip22/setup/txtsetup.oem", "ip22/setup/winnt.sif", "ip22/setup/manifest.toml", "tools/ntsetup/prepare", "tools/ntsetup/mkoem", "tools/ntsetup/mktxtsetup", "tools/ntsetup/sifedit.py",
+             "tools/ntsetup/mkdisk.sh", "tools/ntsetup/mkiso.sh", "tools/ntsetup/mklocalsrc.sh", "tools/ntsetup/checkdisplay", "tools/bootcheck/checks/indy-setup.toml"]
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1717,6 +1937,22 @@ class SetupDiskTest(unittest.TestCase):
         (self.root / "kits/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso").write_text("another CD")
         self.setup_disk()
         self.assertEqual(len(self.runs()), len(self.FILES) + 2)
+
+    def test_a_driver_inf_the_manifest_names_and_a_subfolder_of_the_answer_files_are_inputs(self):
+        answers = pathlib.PurePath(self.FILES[0]).parent
+        self.put(f"{answers}/manifest.toml", 'source = "drv:ioc3kbd/oemsetup.inf"\n')
+        self.put(f"{answers}/inf/autologn.inf", "one")
+        self.put("drivers/ioc3kbd/oemsetup.inf", "one")
+        self.put("drivers/other/oemsetup.inf", "one")
+        self.assertEqual(self.setup_disk().returncode, 0)
+        for name, reruns in ((f"{answers}/inf/autologn.inf", 1), ("drivers/ioc3kbd/oemsetup.inf", 1), ("drivers/other/oemsetup.inf", 0)):
+            with self.subTest(name):
+                before = len(self.runs())
+                (self.root / name).write_text("changed " + name)
+                self.assertEqual(self.setup_disk().returncode, 0)
+                self.assertEqual(len(self.runs()) - before, reruns)
+        (self.root / "drivers/ioc3kbd/oemsetup.inf").unlink()
+        self.assertNotEqual(self.setup_disk().returncode, 0)
 
     def test_a_new_hal_or_driver_does_not_make_a_new_disk(self):
         self.put(f"build/hals/{self.DIR}.dll", "hal one")
@@ -1807,12 +2043,12 @@ class Origin200DesktopOnSetupDiskTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(log[0], "setup_disk origin200-setup /h.dll")
                 self.assertTrue(copied)
-                self.assertTrue(any("MIPS/FRAMEBUF.DL_" in l and "/o/rad4.dll" in l for l in log))
+                self.assertFalse(any("FRAMEBUF" in l.upper() or "rad4.dll" in l for l in log))
                 refresh = [l for l in log if "ntsetup/refresh" in l]
                 self.assertEqual(len(refresh), 1)
                 mode = " --mode 1280x1024x32@60" if check.endswith("-prom-desktop") else ""
                 self.assertEqual(refresh[0].split("refresh ", 1)[1],
-                                 "/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll" + mode)
+                                 "/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys" + mode)
 
     def test_a_display_mode_the_bigdisk_path_would_set_is_refused(self):
         r, log, _ = self.run_branch("origin200-prom-desktop", DISPLAY_MODE="800 600 16 60")
@@ -1999,8 +2235,9 @@ class Origin2000DesktopOnSetupDiskTest(unittest.TestCase):
                 self.assertTrue(copied)
                 refresh = [l for l in log if "ntsetup/refresh" in l]
                 self.assertEqual(len(refresh), 1)
-                self.assertIn("/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys,/o/rad4.dll", refresh[0])
-                self.assertTrue(any("MIPS/FRAMEBUF.DL_" in l and "/o/rad4.dll" in l for l in log))
+                self.assertIn("/o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display rad4=/o/rad4.sys", refresh[0])
+                self.assertNotIn("rad4.dll", refresh[0])
+                self.assertFalse(any("FRAMEBUF" in l.upper() for l in log))
 
     def test_a_display_mode_the_bigdisk_path_would_set_is_refused(self):
         r, log, _ = self.run_branch("origin2000-desktop", DISPLAY_MODE="800 600 16 60")
@@ -2063,6 +2300,39 @@ class Origin2000DesktopOnSetupDiskTest(unittest.TestCase):
                 self.assertIn(("winmsd-version", (426, 310, 428, 68)), crops)
                 version = [s for s in toml["screen"] if s["shot"] == "winmsd-version"]
                 self.assertEqual([s["crop"] for s in version], [[458, 545, 220, 34]])
+
+
+class AutochkCompareTest(unittest.TestCase):
+    """The os_type checks' proof that no stock file was replaced: sha256sum's two lines for the disk's and the CD's autochk.exe."""
+    H = "4c89b9247f0d3f41b817992179162cc3e2f3c8de00647235ce934d37863e20ed"
+    GOOD = f"{H}  disk-autochk.exe\n{H}  AUTOCHK.EXE\n"
+
+    def failed(self, text):
+        """What boot's own autochk line leaves in `failed` for this autochk.txt."""
+        line = next(x for x in (HERE / "boot").read_text().splitlines() if "bootcheck\" autochk" in x)
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "autochk.txt").write_text(text)
+            # The script's uv shebang is absent in the build container, so run it under this interpreter.
+            shim = pathlib.Path(d, "bootcheck")
+            shim.write_text(f'#!/bin/sh\nexec {sys.executable} {HERE / "bootcheck"} "$@"\n')
+            shim.chmod(0o755)
+            r = subprocess.run(["bash", "-c", f'here={d} out={d} failed=\n{line}\necho "[$failed]"'], capture_output=True, text=True, check=True)
+        return r.stdout.splitlines()[-1]
+
+    def test_the_same_hash_twice_passes(self):
+        self.assertEqual(bc.autochk_problems(self.GOOD), [])
+        self.assertEqual(self.failed(self.GOOD), "[]")
+
+    def test_different_hashes_or_a_missing_file_fail(self):
+        for bad in (self.GOOD.replace(self.H, "a" * 64, 1), f"Can't open ::/WINNT/system32/autochk.exe\n",
+                    f"sha256sum: AUTOCHK.EXE: No such file or directory\n{self.H}  disk-autochk.exe\n", ""):
+            self.assertTrue(bc.autochk_problems(bad), bad)
+            self.assertEqual(self.failed(bad), "[ --failed autochk]", bad)
+
+    def test_two_error_lines_that_share_a_first_word_fail(self):
+        for bad in ("mcopy: x\nmcopy: y\n", "7z: cannot\n7z: cannot2\n", f"mcopy: x\n{self.H}  AUTOCHK.EXE\n"):
+            self.assertTrue(bc.autochk_problems(bad), bad)
+            self.assertEqual(self.failed(bad), "[ --failed autochk]", bad)
 
 
 class BootFunctionTest(unittest.TestCase):

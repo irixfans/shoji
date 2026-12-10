@@ -10,6 +10,14 @@ use pic::{Config, Head};
 pub const IOC4_PIN: u32 = pic::irq::pin_of(ioc4::DEVICE, 0) as u32;
 use pic::cfg::{IOC4_BAR0, ISP12160_BAR1};
 const BAUD: u32 = 9600;
+/// The VPro's crossbar port, which cannot be the Bedrock's; zero without the board.
+#[cfg(feature = "vpro")]
+const VPRO_PORT: u32 = VPRO_WIDGET as u32;
+#[cfg(not(feature = "vpro"))]
+const VPRO_PORT: u32 = 0;
+/// The pipe's widget part and manufacturer (kona crates/kona-defs, the XG widget identification word).
+const XG_PART: u32 = 0xc102;
+const XG_MANUFACTURER: u32 = 0x2aa;
 
 /// What `setup` found, kept for `report`: zero is a bring-up that worked. All zero, so it lives in `.bss`.
 struct State {
@@ -67,12 +75,20 @@ pub fn setup() {
         map_io_pair(0, VA_HEAD_E, HEAD_E_PHYS, HEAD_F_PHYS);
         map_io_pair(1, VA_HUB, HUB_PHYS, 0);
         map_io_pair(2, VA_SECOND, SECOND_PHYS, 0);
+        #[cfg(feature = "vpro")]
+        map_io_pair(3, VA_VPRO, VPRO_PHYS, 0);
+        map_io_pair(4, VA_IR4, IR4_PHYS, 0);
     }
     let (st, mut bus) = (STATE.m(), Bus);
     st.second = answers_as_pic(pic::SECOND_WIDGET);
+    read_bedrock_widget(&[pic::WIDGET as u32, if st.second { pic::SECOND_WIDGET as u32 } else { 0 }, VPRO_PORT]);
+    // no usable widget: `boot` stops and says so before the heads' state matters
+    if !BEDROCK.m().1 {
+        return;
+    }
     let pics = pics();
     for n in 0..pics.buses() {
-        let c = Config { bus: n, bedrock_widget: BEDROCK_WIDGET as u8, dma_offset: 0 };
+        let c = Config { bus: n, bedrock_widget: bedrock_widget() as u8, dma_offset: 0 };
         let n = n as usize;
         match pics.head(n as u8).unwrap().bring_up(&mut bus, &c) {
             Ok(i) => {
@@ -114,12 +130,27 @@ pub fn report() {
             }
         }
     }
-    arcfw::p!("PIC at widget {}, Bedrock at widget {:#x} (assumed), IOC4 console at {:#x}\n", pic::WIDGET, BEDROCK_WIDGET, uart());
+    arcfw::p!("PIC at widget {}, Bedrock at widget {:#x} (read from its widget control register), IOC4 console at {:#x}\n", pic::WIDGET, bedrock_widget(), uart());
     if st.second {
         arcfw::p!("second PIC at widget {}: PCI buses 2 and 3\n", pic::SECOND_WIDGET);
     }
     if bad {
         loop {}
+    }
+}
+
+/// An Onyx 350's InfiniteReality4 pipe is port 10, free when the Bedrock is widget 11. Names it and publishes no display node.
+/// Unknown: what `hub_setup_prb(nasid, widget, 3, 2)` writes into the request-buffer entry, so the attach is not guessed.
+pub fn refuse_ir4() {
+    if bedrock_widget() != 11 {
+        return;
+    }
+    let Some(raw) = guarded_read(VA_IR4 + 4) else { return };
+    let is_xg = |id: u32| id >> 12 & 0xffff == XG_PART && id >> 1 & 0x7ff == XG_MANUFACTURER;
+    if is_xg(raw) || is_xg(raw.swap_bytes()) {
+        arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; its Bedrock set-up is not known\n", IR4_WIDGET, raw);
+    } else {
+        arcfw::p!("widget {} answers {:#010x}, which is not an InfiniteReality4 pipe\n", IR4_WIDGET, raw);
     }
 }
 
@@ -145,6 +176,10 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             let class = h.cfg_read32(&mut bus, dev, 0, 8) >> 8;
             masks[head as usize] |= 1 << dev;
             arcfw::p!("PIC head {} device {}: {:04x}:{:04x} class {:06x}\n", head, dev, id as u16, (id >> 16) as u16, class);
+            // a fitted display card is the Setup display: the tree names it for stock vga.sys, and the HAL assigns its BARs
+            if class >> 16 == 3 {
+                plat.vga = true;
+            }
             // the BCM5701's driver reads its BAR from configuration space, so it must be set before NT starts
             if head == 0 && id == 0x1645_14e4 {
                 h.place_bar(&mut bus, dev, pic::cfg::onboard_bar(id).unwrap());
@@ -162,4 +197,16 @@ pub fn probe(plat: &mut Ip35) -> Probed {
     STATE.m().second_present = [masks[2] as u8, masks[3] as u8];
     publish_disks(plat, &found, nfound);
     (found, nfound, masks[0], masks[1])
+}
+
+/// The way back to IRIX: every head the stage brought up returns to big-endian system mode, which the stock PROM expects.
+/// A head that was not brought up (a second PIC that did not answer) is left alone.
+#[cfg(feature = "irix")]
+pub fn restore_heads() {
+    let mut bus = Bus;
+    let pics = pics();
+    for head in (0..pics.buses()).filter_map(|n| pics.head(n)) {
+        let control = head.read(&mut bus, pic::CONTROL);
+        head.write(&mut bus, pic::CONTROL, control | pic::CONTROL_SYS_END);
+    }
 }

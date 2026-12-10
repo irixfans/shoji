@@ -19,6 +19,7 @@ extern "C" {
     pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
     pub fn KeUpdateRunTime(trap_frame: *mut c_void);
     pub fn KeIpiInterrupt(trap_frame: *mut c_void);
+    pub fn KeProfileInterrupt(trap_frame: *mut c_void);
     pub fn KeAcquireSpinLock(lock: *mut u32, old_irql: *mut u8);
     pub fn KeReleaseSpinLock(lock: *mut u32, new_irql: u8);
     pub fn MmAllocateContiguousMemory(bytes: u32, highest_acceptable: u64) -> *mut c_void;

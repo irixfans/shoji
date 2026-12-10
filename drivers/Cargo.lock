@@ -701,6 +701,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "proftest-app"
+version = "0.0.0"
+
+[[package]]
 name = "ps2"
 version = "0.0.0"
 

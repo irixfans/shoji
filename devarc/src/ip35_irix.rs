@@ -1,4 +1,4 @@
-//! The Origin 300's way back to IRIX: from the little-endian stage (`OSMODE=irix` at a restart, or the menu entry), which parks the
+//! The IP35 family's way back to IRIX: from the little-endian stage (`OSMODE=irix` at a restart, or the menu entry), which parks the
 //! other processors, rewrites flash sector 0 from the stock copy (D-0032) and resets the node into the stock PROM; and from NT, whose
 //! HAL stops the processors itself and calls `ip35_irix_entry` for the rewrite alone.
 use alloc::vec::Vec;
@@ -186,13 +186,18 @@ fn unpark(mask: u32) {
     }
 }
 
-/// Both XBridge heads back to big-endian system mode, as `hand_off_bridge` found them; a node reset leaves them little-endian
-/// and the stock PROM's I/O discovery stops. The stage's console, on head F, is gone after this.
+/// Every head back to big-endian system mode, as `hand_off_bridge` found them; a node reset leaves them little-endian and the stock
+/// PROM's I/O discovery stops. The stage's console is gone after this.
 fn restore_heads() {
-    const SYS_END: u32 = 1 << 9;
-    for head in [VA_HEAD_E, VA_HEAD_F] {
-        let control = (head + 0x20) as *mut u32;
-        unsafe { write_volatile(control, core::ptr::read_volatile(control) | SYS_END) };
+    #[cfg(feature = "pic")]
+    return super::ip53::restore_heads();
+    #[cfg(not(feature = "pic"))]
+    {
+        const SYS_END: u32 = 1 << 9;
+        for head in [VA_HEAD_E, VA_HEAD_F] {
+            let control = (head + 0x20) as *mut u32;
+            unsafe { write_volatile(control, core::ptr::read_volatile(control) | SYS_END) };
+        }
     }
 }
 

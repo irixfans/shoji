@@ -3,6 +3,8 @@
 //! direct map, whose offset the firmware set.
 use mmio::Backend;
 
+use crate::cache::KSEG0;
+
 /// Direct map register fields (Bridge spec Table 36): bit 17 adds 512 MiB when the offset is
 /// zero (it resets set); bits 16:0 are the RAM offset in 2 GiB units.
 const DIRECT_ADD_512MB: u32 = 1 << 17;
@@ -142,14 +144,34 @@ pub struct Mapped {
     pub pages: u32,
 }
 
+/// Unmapped cached memory is physically contiguous from `va` whatever an MDL says.
+fn unmapped_run(va: u32, want: u32) -> Option<(u64, u32)> {
+    const KSEG0_END: u64 = KSEG0 as u64 + (1 << 29);
+    let end = (va as u64 + want as u64).checked_sub(1)?;
+    (KSEG0 as u64..KSEG0_END).contains(&(va as u64)).then_some(())?;
+    (end < KSEG0_END).then(|| ((va - KSEG0) as u64, want))
+}
+
 /// Maps the run at `va`: through the direct map when the whole physical run is inside it, otherwise
 /// through translation entries from `first_entry`, `entries` of which the request holds. `None` when
-/// neither reaches (no entries left for it).
+/// neither reaches (no entries left for it, or `va` is not in the MDL).
 pub fn map(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry: u32, entries: u32) -> Option<Mapped> {
-    let (phys, run) = map_run(m, va, want)?;
+    map_with(m, va, want, direct_reg, first_entry, entries, false)
+}
+
+/// `map` for the crash dump path, whose sense request passes an MDL that does not describe `va`: an unmapped cached
+/// address outside the MDL is mapped by the address itself. Only a dump may do this; elsewhere it would hide an overrun.
+pub fn map_crash_dump(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry: u32, entries: u32) -> Option<Mapped> {
+    map_with(m, va, want, direct_reg, first_entry, entries, true)
+}
+
+fn map_with(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry: u32, entries: u32, dump: bool) -> Option<Mapped> {
+    let in_mdl = map_run(m, va, want);
+    let (phys, run) = in_mdl.or_else(|| unmapped_run(va, want).filter(|_| dump))?;
     if let (Some(l), Some(_)) = (logical(phys, direct_reg), logical(phys + run as u64 - 1, direct_reg)) {
         return Some(Mapped { pci: l, len: run, entries: None, pages: 0 });
     }
+    in_mdl?;
     let from_start = va.wrapping_sub(m.start_va);
     let (k0, off) = ((from_start / PAGE) as usize, from_start % PAGE);
     let room = entries.checked_sub(k0 as u32).filter(|&r| r > 0)?;
@@ -165,6 +187,25 @@ pub struct Adapter {
     pub map_registers: u32,
     /// Entries a `KeepObject` routine holds until `IoFreeAdapterChannel`: first entry and count.
     pub held: (u32, u32),
+    /// Entries the crash dump path reserved (first and count), kept for good.
+    pub dump: (u32, u32),
+}
+
+impl<T: Copy> Registers<T> {
+    /// Reserves up to `wanted` entries for the crash dump path, for good, and returns them as (first, count); the same run
+    /// again if the adapter already has one. `None` if there is no run left or the adapter allows none.
+    pub fn reserve_for_dump(&mut self, adapter: &mut Adapter, wanted: u32) -> Option<(u32, u32)> {
+        let n = wanted.min(adapter.map_registers);
+        if n == 0 {
+            return None;
+        }
+        if adapter.dump.1 != 0 {
+            return Some((adapter.dump.0, n.min(adapter.dump.1)));
+        }
+        let first = self.pool.alloc(n)?;
+        adapter.dump = (first, n);
+        Some((first, n))
+    }
 }
 
 pub const ADAPTER_MAGIC: u32 = 0x4f52_4144; // "ORAD"
@@ -204,6 +245,34 @@ mod tests {
         let m = mdl(0x10, 0x2000, &[0x100, 0x101, 0x102]);
         let got = map(&m, 0x0040_0010, 0x2000, 0, 0, 0).unwrap();
         assert_eq!(got, Mapped { pci: 0x8010_0010, len: 0x2000, entries: None, pages: 0 });
+    }
+
+    #[test]
+    fn outside_a_dump_an_address_the_mdl_does_not_cover_is_refused_even_in_unmapped_memory() {
+        // a driver that overruns its buffer must stop the machine, not DMA to whatever lies there
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(map(&m, 0x80a3_b000, 0x12, 0, 0, 0), None);
+    }
+
+    #[test]
+    fn in_a_dump_an_unmapped_address_the_mdl_does_not_cover_is_mapped_by_the_address_itself() {
+        // the dump path's sense request: an MDL left over from another buffer, and an address in another page
+        let m = mdl(0x8, 0x12, &[0x100]);
+        let got = map_crash_dump(&m, 0x80a3_b000, 0x12, 0, 0, 0).unwrap();
+        assert_eq!(got, Mapped { pci: 0x80a3_b000, len: 0x12, entries: None, pages: 0 });
+    }
+
+    #[test]
+    fn an_address_outside_the_mdl_that_is_not_unmapped_memory_is_refused() {
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(map_crash_dump(&m, 0x0050_0000, 0x12, 0, 0, 0), None);
+        assert_eq!(map_crash_dump(&m, 0xc000_1000, 0x12, 0, 0, 0), None, "mapped kernel space needs its MDL");
+    }
+
+    #[test]
+    fn an_unmapped_address_outside_the_direct_map_is_refused() {
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(map_crash_dump(&m, 0x80a3_b000, 0x12, (1 << 17) | 1, 0, 0), None);
     }
 
     #[test]
@@ -275,6 +344,48 @@ mod tests {
         assert_eq!(w[1].2, if bridge::ATE_STORE_REVERSED { e.swap_bytes() } else { e });
         clear_entries(&mut r, 8, 3, 2);
         assert_eq!(r.io_writes().len(), 4);
+    }
+
+    fn adapter(registers: u32) -> Adapter {
+        Adapter { magic: ADAPTER_MAGIC, map_registers: registers, held: (0, 0), dump: (0, 0) }
+    }
+
+    #[test]
+    fn the_dump_path_gets_a_run_no_request_is_given_afterwards() {
+        let mut r: Registers<u32> = Registers::new();
+        let mut a = adapter(16);
+        assert_eq!(r.reserve_for_dump(&mut a, 8), Some((0, 8)));
+        assert_eq!(r.request(4, 0), Request::Granted(8), "the reserved entries are not handed out again");
+        r.free(8, 4);
+        assert_eq!(r.request(128 - 8, 0), Request::Granted(8));
+    }
+
+    #[test]
+    fn the_dump_path_is_held_to_what_the_adapter_reported() {
+        let mut r: Registers<u32> = Registers::new();
+        let mut a = adapter(16);
+        assert_eq!(r.reserve_for_dump(&mut a, 64), Some((0, 16)));
+    }
+
+    #[test]
+    fn asking_again_returns_the_same_run() {
+        let mut r: Registers<u32> = Registers::new();
+        let mut a = adapter(16);
+        let first = r.reserve_for_dump(&mut a, 8);
+        assert_eq!(r.reserve_for_dump(&mut a, 8), first);
+        assert_eq!(r.reserve_for_dump(&mut a, 4), Some((0, 4)), "a smaller ask gets the front of it");
+        assert_eq!(r.request(1, 0), Request::Granted(8), "and nothing more was taken");
+    }
+
+    #[test]
+    fn the_dump_path_gets_nothing_when_no_run_is_free_or_none_was_asked() {
+        let mut r: Registers<u32> = Registers::new();
+        assert_eq!(r.request(125, 0), Request::Granted(0));
+        let mut a = adapter(16);
+        assert_eq!(r.reserve_for_dump(&mut a, 8), None);
+        assert_eq!(a.dump, (0, 0));
+        assert_eq!(r.reserve_for_dump(&mut a, 0), None);
+        assert_eq!(r.reserve_for_dump(&mut adapter(0), 8), None);
     }
 
     #[test]

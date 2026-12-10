@@ -1,5 +1,5 @@
 [workspace]
-members = ["ntglue", "serialport", "ioc3ser", "ioc4ser", "ps2port", "ioc3kbd", "ioc4kbd", "ioc3net", "bcm570x", "macenet", "macekbd", "maceser", "maceaud", "hal2", "rad1", "rad1-x86", "audioglue", "maceaud-dll", "hal2-dll", "rad1-dll", "rad1-dll-x86", "wd33c93", "seeq8003", "newport", "newport-dll", "gdiscene", "stopdesk", "audiotool", "glscene", "newport-gl", "crime", "crime-dll", "odsy", "odsy-dll", "crime-gl", "gr2-dll", "gr2-gl", "rad4", "mgras", "mgras-dll", "mgras-gl", "kona", "kona-dll", "usbohci", "ql12160"]
+members = ["ntglue", "serialport", "ioc3ser", "ioc4ser", "ps2port", "ioc3kbd", "ioc4kbd", "ioc3net", "bcm570x", "macenet", "macekbd", "maceser", "maceaud", "hal2", "rad1", "rad1-x86", "audioglue", "maceaud-dll", "hal2-dll", "rad1-dll", "rad1-dll-x86", "wd33c93", "seeq8003", "newport", "newport-dll", "gdiscene", "stopdesk", "proftest", "audiotool", "glscene", "newport-gl", "crime", "crime-dll", "odsy", "odsy-dll", "crime-gl", "gr2-dll", "gr2-gl", "rad4", "mgras", "mgras-dll", "mgras-gl", "kona", "kona-dll", "usbohci", "ql12160"]
 # the drivers build only for the NT target, through tools/toolchain/driver-objs.sh
 default-members = []
 resolver = "2"

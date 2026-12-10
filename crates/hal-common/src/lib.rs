@@ -9,6 +9,7 @@ pub mod clock;
 pub mod dma;
 pub mod image;
 pub mod private;
+pub mod resources;
 #[cfg(target_os = "none")]
 pub mod target;
 

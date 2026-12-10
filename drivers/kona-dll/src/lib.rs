@@ -1,6 +1,7 @@
 //! kona.dll: the display driver of the InfiniteReality (KONA) pipe. `gdi-core` is the platform (a cached mirror of the
 //! screen and the `Drv*` entry points), `kona::gdi` the head; this file asks the miniport (`kona.sys`) for the pipe window
-//! and what its attach found, and reaches the pipe through the KX window.
+//! and what its attach found, and reaches the pipe through the KX window. The writer's count of the command it has open
+//! lives in the miniport's STOP block, which the miniport reads at a bug check.
 #![no_std]
 #![no_builtins]
 
@@ -9,6 +10,7 @@ use core::ptr::null_mut;
 
 use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
+use gdi_core::stopblock::{Reply, StopBlock, IOCTL_STOP_BLOCK};
 use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
 use kona::kx::Kx;
 use kona::tokens::Mode;
@@ -62,6 +64,16 @@ type Board = Punt;
 #[cfg(not(feature = "punt"))]
 type Board = Chip<Kx>;
 
+/// The miniport's STOP block, null when it answers no block of this layout.
+unsafe fn stop_block(hdriver: d::HANDLE) -> *mut StopBlock {
+    let mut r = Reply::default();
+    let mut ret = 0u32;
+    if d::EngDeviceIoControl(hdriver, IOCTL_STOP_BLOCK, null_mut(), 0, &mut r as *mut _ as *mut c_void, core::mem::size_of::<Reply>() as u32, &mut ret) != 0 {
+        return null_mut();
+    }
+    StopBlock::at(r).unwrap_or(null_mut())
+}
+
 pub struct KonaDriver;
 
 impl Driver for KonaDriver {
@@ -80,7 +92,7 @@ impl Driver for KonaDriver {
         if !ok || r.base == 0 {
             return None;
         }
-        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).on_dead(say_fifo_dead, hdriver as usize);
+        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).on_dead(say_fifo_dead, hdriver as usize).with_stop(stop_block(hdriver));
         #[cfg(feature = "punt")]
         return Some(Punt(chip));
         #[cfg(not(feature = "punt"))]

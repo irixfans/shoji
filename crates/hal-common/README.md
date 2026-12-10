@@ -11,8 +11,10 @@ What every shoji HAL shares. It holds:
   that have no map registers.
 - `private`: the HAL's private interface for XIO display boards (link reset, widget DMA address, widget
   interrupt, post-driver record), each with a class number and a default that provides nothing.
+- `resources`: the CM_RESOURCE_LIST a HAL passes to `IoReportHalResourceUsage` for the ranges it owns (UART
+  blocks), built as words and unit tested.
 - `target` (bare-metal builds only): the processor control region address, a `KeBugCheckEx` wrapper,
-  a by-value `LARGE_INTEGER`, and the `stubs!` macro for exports not built yet.
+  `report_hal_name` and `report_hal_resources`, a by-value `LARGE_INTEGER`, and the `stubs!` macro for exports not built yet.
 
 ## Hardware
 

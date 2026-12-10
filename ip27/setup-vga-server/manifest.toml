@@ -1,4 +1,7 @@
 # What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+# Microsoft files this machine still replaces on the CD with a driver of ours. Delete the list once the machine's drivers
+# install under their own names; the builder accepts only these two stand-ins.
+legacy_standins = ["MIPS/I8042PRT.SYS"]
 
 [[file]]
 dest = "MIPS/WINNT.SIF"
@@ -16,5 +19,4 @@ installed = ["C:/os/winnt40/hal.dll"]
 [[file]]
 dest = "MIPS/I8042PRT.SYS"
 source = "build:kbd"
-replaces = true
 installed = ["D:/WINNT/system32/drivers/i8042prt.sys"]

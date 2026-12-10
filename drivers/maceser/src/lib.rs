@@ -16,12 +16,15 @@ struct Mace;
 
 impl Chip for Mace {
     const NAME: &'static str = "maceser";
+    const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "COM1 is the MACE's second UART";
+    // Serial is a Start=2 service: it loads after Win32, so no text on the HAL console.
+    const SCREEN: bool = false;
 
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         let p = MmMapIoSpace(dev::UART1 as i64, MAP_LEN, 0).cast::<u8>();
         if p.is_null() {
-            ntglue::say(Self::NAME, "cannot map the MACE UARTs");
+            ntglue::dbg(Self::NAME, "cannot map the MACE UARTs");
             return Err(UNSUCCESSFUL);
         }
         Ok(p)
@@ -52,6 +55,9 @@ impl Chip for Mace {
     }
     fn get(io: &mut Mapped) -> u8 {
         uart::get(io, PORT)
+    }
+    unsafe fn locate() -> Result<serialport::PortNode, NtStatus> {
+        Ok(serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: dev::UART2, len: uart::PORT_LEN, memory: true })
     }
 }
 

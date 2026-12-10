@@ -13,8 +13,9 @@ usage:
   serialtest script OUTDIR CHECK PROOFS  prints the DEVARC_SCRIPT text origin350-serial types into NT (gates from CHECK and PROOFS)
   serialtest batch OUTDIR              writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys)
   serialtest batchscript OUTDIR CHECK  prints the DEVARC_SCRIPT text origin2000-serial runs: wait for the desktop, then for the batch to end
-  serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends
-                                       PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb)
+  serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends the
+                                       pattern and Ctrl-Z of PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb),
+                                       then pads while the guest is still reading
 
 `run` starts ip27/guest/run.sh with the IOC3's port B on a unix socket, schedules the keystrokes and
 host sends SCRIPT lists ("SECONDS type TEXT", "SECONDS key NAME", "SECONDS shot NAME", "SECONDS host-send FILE",
@@ -41,6 +42,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 KEYS = {" ": "spc", "\n": "ret", ":": "shift-semicolon", "\\": "backslash", ".": "dot", ",": "comma", "-": "minus",
         "=": "equal", "/": "slash", "_": "shift-minus", ">": "shift-dot"}
 KEY_GAP = 0.7  # seconds between typed characters
+POLL = 0.02  # the peer's socket poll, so padding follows the guest closely
 
 
 def pattern() -> bytes:
@@ -135,7 +137,7 @@ def script(out, check, proofs):
         command(f"mode com1:{rate},n,8,1", 8)
         command(rf"echo rxready{mark}>com1&copy com1 d:\rx{rate}.bin", 240)
         command(rf"copy d:\rx{rate}.bin com1", 30)
-        # the padding the driver has not yet taken in must not reach the next round's copy
+        # floor for the last padding bytes
         steps.append("wait 250")
     for rate in (9600, 115200):
         command(rf"fc /b d:\rx{rate}.bin d:\pat.bin>com1", 30)
@@ -146,7 +148,7 @@ def script(out, check, proofs):
 
 def batch() -> bytes:
     """The commands `script` types, as a batch file the Run key starts (a loaded host drops typed keys). `ping -n N` is a delay in guest
-    seconds that drains the driver's padding."""
+    seconds for the last few padding bytes (see `peer`) to arrive."""
     out = ["@echo off"]
     for rate in (9600, 115200):
         out += [f"mode com1:{rate},n,8,1", r"copy d:\pat.bin com1"]
@@ -166,46 +168,58 @@ def batchscript(out, check, wait=1800):
     return "|".join([f"gate {gate} 900", "wait 120", f"shot {out}/cmd.ppm", f"wait {wait}", f"shot {out}/done.ppm"])
 
 
+PAD_CHUNK = 16
+
+
 def peer(out, secs, delay=6.0):
-    """Connects to OUTDIR/b.sock (QEMU listens) and keeps what the guest writes in OUTDIR/b.rx. After a marker line, `delay`
-    seconds later (NT's copy has opened the port by then) it sends PATZ_64K.BIN: the pattern, a Ctrl-Z and padding, because
-    copy reads a whole buffer (between 4 KiB and about 46 KiB, not measured) before it looks for the Ctrl-Z. What copy leaves
-    unread the driver's timer drains at a few hundred bytes a second, and the next round must not start until the guest has
-    taken the last of it from the socket, or the old padding would come before the new pattern."""
+    """Logs what the guest writes on OUTDIR/b.sock to b.rx; `delay` s after each marker line sends the pattern and Ctrl-Z, then
+    PAD_CHUNK padding bytes at a time while the guest keeps taking them, until it writes. Why: copy needs a full buffer before
+    it sees the Ctrl-Z, and padding still queued when copy ends lands ahead of the next round's pattern."""
     out = pathlib.Path(out).resolve()
     sock = out / "b.sock"
-    triggers = [[b"rxreadya", None], [b"rxreadyb", None]]
+    rounds = [{"mark": b"rxreadya\r\n"}, {"mark": b"rxreadyb\r\n"}]
     data = (out / "PATZ_64K.BIN").read_bytes()
+    head = data[:data.index(b"\x1a") + 1]
     buf = bytearray()
     end = time.time() + secs
     c = None
     with open(out / "b.rx", "wb") as rx, open(out / "b.stamps", "w") as stamps:
+        def stamp(text):
+            stamps.write(f"{time.time():.1f} {text}\n")
+            stamps.flush()
+
         while time.time() < end:
             if c is None:
                 try:
                     c = socket.socket(socket.AF_UNIX)
                     c.connect(str(sock))
-                    c.settimeout(0.5)
+                    c.settimeout(POLL)
                 except OSError:
                     c.close()
                     c = None
                     time.sleep(0.5)
                     continue
-            for t in triggers:
-                if t[1] is None and t[0] in buf:
-                    t[1] = time.time() + delay
-                    stamps.write(f"{time.time():.1f} marker {t[0].decode()}\n")
-                    stamps.flush()
-                if t[1] is not None and t[1] is not True and time.time() >= t[1]:
+            for r in rounds:
+                name = r["mark"].strip().decode()
+                if "due" not in r and r["mark"] in buf:
+                    r["due"], r["after"], r["padded"] = time.time() + delay, buf.index(r["mark"]) + len(r["mark"]), 0
+                    stamp(f"marker {name}")
+                elif "due" in r and "head" not in r and time.time() >= r["due"]:
                     if unsent(c):
-                        t[1] = time.time() + 1
+                        r["due"] = time.time() + 1
                         continue
                     c.settimeout(120)
-                    c.sendall(data)
-                    c.settimeout(0.5)
-                    t[1] = True
-                    stamps.write(f"{time.time():.1f} sent {len(data)}\n")
-                    stamps.flush()
+                    c.sendall(head)
+                    c.settimeout(POLL)
+                    r["head"] = True
+                    stamp(f"sent {len(head)}")
+                elif r.get("head") and "done" not in r:
+                    if len(buf) > r["after"]:
+                        r["done"] = True
+                        stamp(f"padded {r['padded']}")
+                    elif not unsent(c):
+                        c.sendall(b"x" * PAD_CHUNK)
+                        r["padded"] += PAD_CHUNK
             try:
                 d = c.recv(65536)
             except socket.timeout:
@@ -220,8 +234,7 @@ def peer(out, secs, delay=6.0):
             buf.extend(d)
             rx.write(d)
             rx.flush()
-            stamps.write(f"{time.time():.1f} rx {len(buf)}\n")
-            stamps.flush()
+            stamp(f"rx {len(buf)}")
 
 
 def unsent(c):

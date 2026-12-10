@@ -1,6 +1,7 @@
 //! DMA addresses (design 4.7). The Origin is cache coherent, so there is no cache work here
 //! (see `cache::DMA_COHERENCY`); Bridge maps PCI 0x8000_0000 and up to RAM through the 32-bit
 //! direct map, whose offset the firmware set.
+use crate::cache::KSEG0;
 use crate::platform::Platform;
 use mmio::Backend;
 
@@ -44,6 +45,26 @@ pub struct Adapter {
 
 pub const ADAPTER_MAGIC: u32 = 0x4f52_4144; // "ORAD"
 
+/// Map registers the crash dump path may use: no more than `HalGetAdapter` reported for the adapter, and none for an
+/// adapter that was never handed out. The direct map needs no entries, so this is bookkeeping for the kernel's dump driver.
+pub fn crash_dump_registers(a: &Adapter, wanted: u32) -> Option<u32> {
+    (a.magic == ADAPTER_MAGIC).then(|| wanted.min(a.map_registers)).filter(|&n| n != 0)
+}
+
+/// Unmapped cached memory is physically contiguous from `va` whatever an MDL says.
+fn unmapped_run(va: u32, want: u32) -> Option<(u64, u32)> {
+    const KSEG0_END: u64 = KSEG0 as u64 + (1 << 29);
+    let end = (va as u64 + want as u64).checked_sub(1)?;
+    (KSEG0 as u64..KSEG0_END).contains(&(va as u64)).then_some(())?;
+    (end < KSEG0_END).then(|| ((va - KSEG0) as u64, want))
+}
+
+/// `IoMapTransfer`'s run: the MDL's own, or in a crash dump (whose sense request passes an MDL that does not describe
+/// `va`) an unmapped cached address by itself. Elsewhere a miss stays a miss so an overrun is not turned into DMA.
+pub fn transfer_run(m: &Mdl, va: u32, want: u32, crash_dump: bool) -> Option<(u64, u32)> {
+    map_run(m, va, want).or_else(|| unmapped_run(va, want).filter(|_| crash_dump))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +89,56 @@ mod tests {
     fn a_nonzero_offset_replaces_the_512_mib() {
         assert_eq!(direct_base((1 << 17) | 1), 1 << 31);
         assert_eq!(logical(0x8000_1000, 1), Some(0x8000_1000));
+    }
+
+    fn adapter(registers: u32) -> Adapter {
+        Adapter { magic: ADAPTER_MAGIC, map_registers: registers }
+    }
+
+    #[test]
+    fn the_dump_path_is_held_to_the_registers_the_adapter_reported() {
+        assert_eq!(crash_dump_registers(&adapter(16), 8), Some(8));
+        assert_eq!(crash_dump_registers(&adapter(16), 64), Some(16));
+    }
+
+    #[test]
+    fn the_dump_path_gets_no_registers_from_an_adapter_never_handed_out() {
+        assert_eq!(crash_dump_registers(&adapter(0), 8), None);
+        assert_eq!(crash_dump_registers(&adapter(16), 0), None);
+        assert_eq!(crash_dump_registers(&Adapter { magic: 0, map_registers: 16 }, 8), None);
+    }
+
+    fn mdl(offset: u32, count: u32, pages: &[u32]) -> Mdl<'_> {
+        Mdl { start_va: 0x0040_0000, byte_offset: offset, byte_count: count, pages }
+    }
+
+    #[test]
+    fn outside_a_dump_an_address_the_mdl_does_not_cover_is_refused_even_in_unmapped_memory() {
+        // a driver that overruns its buffer must stop the machine, not DMA to whatever lies there
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(transfer_run(&m, 0x80a3_b000, 0x12, false), None);
+    }
+
+    #[test]
+    fn in_a_dump_an_unmapped_address_the_mdl_does_not_cover_is_mapped_by_the_address_itself() {
+        // the dump path's sense request: an MDL left over from another buffer, and an address in another page
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(transfer_run(&m, 0x80a3_b000, 0x12, true), Some((0x00a3_b000, 0x12)));
+    }
+
+    #[test]
+    fn a_dump_still_maps_an_address_the_mdl_does_cover_through_the_mdl() {
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(transfer_run(&m, 0x0040_0008, 0x12, true), Some((0x10_0008, 0x12)));
+    }
+
+    #[test]
+    fn an_address_outside_the_mdl_that_is_not_unmapped_memory_is_refused_in_a_dump() {
+        let m = mdl(0x8, 0x12, &[0x100]);
+        assert_eq!(transfer_run(&m, 0x0050_0000, 0x12, true), None);
+        assert_eq!(transfer_run(&m, 0xc000_1000, 0x12, true), None, "mapped kernel space needs its MDL");
+        assert_eq!(transfer_run(&m, 0xa000_1000, 0x12, true), None, "uncached space is not claimed either");
+        assert_eq!(transfer_run(&m, 0x9fff_fff8, 0x12, true), None, "a run may not leave KSEG0");
     }
 
     #[test]

@@ -23,7 +23,7 @@ pub mod nt;
 pub use bus::{Counted, Counting};
 pub use dirty::Dirty;
 pub use geom::{Point, Rect};
-pub use platform::{Chip, Glyph, Mirror, Owner, Platform, Pointer, Stats};
+pub use platform::{Chip, GlTri, Glyph, Mirror, Owner, Platform, Pointer, Stats};
 pub use stopblock::StopBlock;
 
 /// The private video request every head's miniport answers for its display driver: the input is a line of text, which the

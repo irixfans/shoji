@@ -1,4 +1,4 @@
-//! The serial port driver core behind `ioc3ser.sys` and `ioc4ser.sys`: one 16550 as COM1, installed as `serial.sys`.
+//! The serial port driver core behind `ioc3ser.sys`, `ioc4ser.sys` and `maceser.sys`: one 16550 as a COM port.
 //! Polled, no interrupts; the other port stays the HAL's console and debugger port. A chip supplies its mapping and
 //! register access through [`Chip`].
 #![no_std]
@@ -12,6 +12,10 @@ use core::ptr::{null_mut, read_volatile, write_volatile};
 use core::sync::atomic::{AtomicU32, Ordering};
 use mmio::Io;
 use ntglue::*;
+
+mod ports;
+pub use ports::{PortNode, INTERNAL, PCI_BUS};
+use ports::{first_free, numbered, unicode, Claim, Pick, NAME_CAP};
 
 const RING: usize = 4096;
 const POLL_MS: i32 = 10;
@@ -106,6 +110,7 @@ fn g() -> &'static mut Globals {
 
 extern "C" {
     fn IoCreateDevice(driver: *mut c_void, ext: u32, name: *const UnicodeString, ty: u32, chars: u32, excl: u8, out: *mut *mut c_void) -> NtStatus;
+    fn IoDeleteDevice(dev: *mut c_void);
     fn IoCreateSymbolicLink(link: *const UnicodeString, target: *const UnicodeString) -> NtStatus;
     fn RtlWriteRegistryValue(rel: u32, path: *const u16, name: *const u16, ty: u32, data: *const c_void, len: u32) -> NtStatus;
     fn KeInitializeDpc(dpc: *mut c_void, routine: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void), ctx: *mut c_void);
@@ -133,12 +138,21 @@ impl Io for Mapped {
     fn sync(&mut self) {}
 }
 
-/// One chip's 16550 as COM1: where it is mapped and how its registers are reached. The register functions are the
+/// One chip's 16550 as a COM port: where it is mapped and how its registers are reached. The register functions are the
 /// chip crate's, whose byte lanes and clocks differ.
 pub trait Chip {
     const NAME: &'static str;
+    /// The device is `\Device\<DEVICE_BASE><m>`, for the first `m` free.
+    const DEVICE_BASE: &'static str;
+    /// The HAL reports the port's range itself, so our claim of it overrides that conflict.
+    const HAL_REPORTED: bool = false;
     /// The last line `driver_entry` prints.
     const BANNER: &'static str;
+    /// Print on the HAL's text console (true) or through `DbgPrint` (false). A driver that loads after Win32 must not use
+    /// the console: the HAL takes the screen back from the video driver on the first line.
+    const SCREEN: bool;
+    /// Where the port is, without touching a register: used when no node lists it, and to find the node that does.
+    unsafe fn locate() -> Result<PortNode, NtStatus>;
     /// Finds the chip and maps the window the register functions index into; says why on failure.
     unsafe fn map() -> Result<*mut u8, NtStatus>;
     fn divisor(baud: u32) -> Option<u16>;
@@ -516,24 +530,28 @@ unsafe extern "C" fn dispatch_control<C: Chip>(dev: *mut c_void, irp: *mut c_voi
     }
 }
 
-unsafe fn make_port(driver: *mut c_void) -> Result<*mut c_void, NtStatus> {
-    let mut name = UnicodeString { length: 0, max: 0, buffer: null_mut() };
-    let mut link = UnicodeString { length: 0, max: 0, buffer: null_mut() };
-    RtlInitUnicodeString(&mut name, wstr!("\\Device\\Serial0"));
-    RtlInitUnicodeString(&mut link, wstr!("\\DosDevices\\COM1"));
+unsafe fn make_port<C: Chip>(driver: *mut c_void) -> Result<*mut c_void, NtStatus> {
+    let mut name = [0u16; NAME_CAP];
+    let mut name_len = 0;
     let mut dev: *mut c_void = null_mut();
-    let st = IoCreateDevice(driver, size_of::<PortExt>() as u32, &name, FILE_DEVICE_SERIAL_PORT, 0, 1, &mut dev);
-    if st != SUCCESS {
-        return Err(st);
-    }
+    first_free(0, |m| {
+        name_len = numbered(&["\\Device\\", C::DEVICE_BASE], m, &mut name);
+        IoCreateDevice(driver, size_of::<PortExt>() as u32, &unicode(&name, name_len), FILE_DEVICE_SERIAL_PORT, 0, 1, &mut dev)
+    })?;
     let p = dev as *mut u8;
     *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
-    let st = IoCreateSymbolicLink(&link, &name);
-    if st != SUCCESS {
-        return Err(st);
-    }
+    let mut link = [0u16; NAME_CAP];
+    let linked = first_free(1, |n| {
+        let len = numbered(&["\\DosDevices\\COM"], n, &mut link);
+        IoCreateSymbolicLink(&unicode(&link, len), &unicode(&name, name_len))
+    });
+    let Ok(com) = linked else {
+        IoDeleteDevice(dev);
+        return Err(linked.unwrap_err());
+    };
     // Win32 finds ports through this map
-    RtlWriteRegistryValue(4, wstr!("SERIALCOMM"), wstr!("\\Device\\Serial0"), 1, wstr!("COM1").cast(), 10);
+    let len = numbered(&["COM"], com, &mut link);
+    RtlWriteRegistryValue(4, wstr!("SERIALCOMM"), name.as_ptr(), 1, link.as_ptr().cast(), 2 * (len as u32 + 1));
     let e = ext_of(dev);
     KeInitializeSpinLock(e.rx_lock.get());
     e.baud = 9600;
@@ -580,9 +598,9 @@ unsafe fn self_test<C: Chip>(e: &mut PortExt) {
             }
             bad += (want.len() - n.min(want.len())) as u32;
         }
-        say_hex(C::NAME, if baud == 9600 { "loopback at 9600 bytes ok " } else { "loopback at 115200 bytes ok " }, Some(ok));
+        report::<C>(if baud == 9600 { "loopback at 9600 bytes ok " } else { "loopback at 115200 bytes ok " }, Some(ok));
         if bad != 0 {
-            say_hex(C::NAME, "loopback bad bytes ", Some(bad));
+            report::<C>("loopback bad bytes ", Some(bad));
         }
     }
     C::reset(&mut io, e.mcr);
@@ -590,11 +608,43 @@ unsafe fn self_test<C: Chip>(e: &mut PortExt) {
     apply_line::<C>(e);
 }
 
+fn report<C: Chip>(text: &str, v: Option<u32>) {
+    if C::SCREEN {
+        say_hex(C::NAME, text, v);
+    } else {
+        dbg_hex(C::NAME, text, v);
+    }
+}
+
+/// A load that fails after the claim gives the range back.
+unsafe fn unclaim(driver: *mut c_void, st: NtStatus) -> NtStatus {
+    let _ = ports::release(driver);
+    st
+}
+
+/// Finds, claims and maps the port. As stock Serial does, no register is touched before the port is known not to be the
+/// debugger's and is claimed; a map failure gives the claim back.
+unsafe fn take_port<C: Chip>(driver: *mut c_void) -> Result<(), NtStatus> {
+    let own = C::locate()?;
+    let node = match ports::pick(ports::nodes().as_slice(), own, ports::debugger_port()) {
+        Pick::Port(n) => n,
+        Pick::Debugger => {
+            report::<C>("the kernel debugger has the port", None);
+            return Err(NO_SUCH_DEVICE);
+        }
+    };
+    if let Err(st) = ports::claim_port(driver, &Claim::new(&node, C::HAL_REPORTED)) {
+        report::<C>("cannot claim the port, status ", Some(st as u32));
+        return Err(st);
+    }
+    g().regs = C::map().map_err(|st| unclaim(driver, st))?;
+    Ok(())
+}
+
 /// The chip crate's `DriverEntry` calls this.
 pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
-    match C::map() {
-        Ok(p) => g().regs = p,
-        Err(st) => return st,
+    if let Err(st) = take_port::<C>(driver) {
+        return st;
     }
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_create::<C> as *const () as usize;
@@ -603,11 +653,11 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     *mf.add(IRP_MJ_READ) = dispatch_read::<C> as *const () as usize;
     *mf.add(IRP_MJ_WRITE) = dispatch_write::<C> as *const () as usize;
     *mf.add(IRP_MJ_DEVICE_CONTROL) = dispatch_control::<C> as *const () as usize;
-    let dev = match make_port(driver) {
+    let dev = match make_port::<C>(driver) {
         Ok(d) => d,
         Err(st) => {
-            say_hex(C::NAME, "cannot create COM1, status ", Some(st as u32));
-            return st;
+            report::<C>("cannot create the port, status ", Some(st as u32));
+            return unclaim(driver, st);
         }
     };
     let e = ext_of(dev);
@@ -618,9 +668,11 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     KeInitializeDpc(d, poll::<C>, (e as *mut PortExt).cast());
     KeInitializeTimerEx(t, 0);
     KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
-    say(C::NAME, C::BANNER);
+    report::<C>(C::BANNER, None);
     SUCCESS
 }
 
+#[cfg(test)]
+mod port_tests;
 #[cfg(test)]
 mod tests;

@@ -4,13 +4,13 @@
 The second UART is COM1; the first stays the HAL's console and debugger port. The register functions are `mace::uart` in
 [`crates/mace`](../../crates/mace), host-tested; the driver body is the shared [`serialport`](../serialport) core.
 
-Serves the O2 (IP32) with a little-endian CPU. Not yet run in a guest.
+Serves the O2 (IP32) with a little-endian CPU. `o2-serial` runs it in a guest: it loads, the desktop comes up and the batch moves a 4 KiB file both ways at 9600 and 115200 baud. It reports through `DbgPrint`, not the HAL console: Serial is a Start=2 service, and a `HalDisplayString` after Win32 owns the display makes the HAL take the screen back.
 
 Why not stock `serial.sys`: it takes a controller node's port as consecutive byte registers, and the MACE UARTs' registers
 are 256 bytes apart (observed: STOP 0x2E at the third register in the 2026-11-25 Setup run).
 
 Design: polled, as [ioc3ser](../ioc3ser). On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200
-baud, printing `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200.
+baud and reports `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200 to the debugger. The check does not see those lines.
 
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 

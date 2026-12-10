@@ -19,8 +19,9 @@ extern crate std;
 extern crate self as gl_core;
 
 pub mod consts;
+pub mod geom;
 mod gl;
-#[cfg(feature = "nt")]
+#[cfg(any(feature = "nt", feature = "nt-ship"))]
 pub mod icd;
 pub mod math;
 mod pipe;
@@ -28,11 +29,14 @@ pub mod raster;
 pub mod span;
 mod tex;
 
-pub use gl::{Gl, Stats};
+pub use geom::{CpuPath, GeomState, GeomVertex, Geometry, PixelOp};
+pub use gl::{Gl, Light, Material, Stats};
 pub use raster::{CpuRaster, Raster, RasterState, Win};
 pub use tex::Texture;
 pub use math::Mat;
 pub mod scene;
 pub mod slots;
+#[cfg(test)]
+mod geomtests;
 #[cfg(test)]
 mod tests;

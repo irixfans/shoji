@@ -154,6 +154,7 @@ const RAM_PAGES: u32 = 2048;
 fn layout() -> Layout {
     Layout {
         ram_pages: RAM_PAGES,
+        ram_cap_pages: crate::memdesc::RAM_CAP_PAGES,
         fixed: [
             (0, 1, EXCEPTION_BLOCK),
             (1, 2, SYSTEM_PARAMETER_BLOCK),
@@ -458,6 +459,19 @@ fn the_config_tree_and_memory_list_are_reachable_by_address() {
     let first = st.mem.next(0);
     assert_ne!(first, 0);
     assert_eq!(st.mem.list()[0].typ, EXCEPTION_BLOCK);
+}
+
+#[test]
+fn the_layouts_ram_cap_limits_the_memory_list() {
+    let end = |l: Layout| {
+        let mut st = Stage::new(l);
+        st.link(0x8000_4000);
+        let d = *st.mem.list().last().unwrap();
+        d.base + d.pages
+    };
+    let big = |cap| Layout { ram_pages: 0x10_0000, ram_cap_pages: cap, ..layout() };
+    assert_eq!(end(big(crate::memdesc::RAM_CAP_PAGES)), crate::memdesc::RAM_CAP_PAGES);
+    assert_eq!(end(big(crate::memdesc::KSEG0_CAP_PAGES)), crate::memdesc::KSEG0_CAP_PAGES);
 }
 
 fn _unused(_: &mut dyn Disk, _: &mut dyn Platform) {}

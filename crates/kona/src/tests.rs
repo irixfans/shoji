@@ -597,14 +597,14 @@ mod head {
             let mut c = chip(mode, Some(n));
             let r = catch_unwind(AssertUnwindSafe(|| call(&mut c)));
             assert!(r.is_err() && r.unwrap_err().is::<Frozen>(), "cut {n}");
-            assert!(c.acct.is_open() || whole(&words(&c), pixels), "cut {n}");
+            assert!(c.accounting().is_open() || whole(&words(&c), pixels), "cut {n}");
             c.io.stores_left = None;
             c.pad().unwrap();
             let got = words(&c);
             assert_eq!(got[..n as usize], want[..n as usize], "cut {n}");
             assert!(got[n as usize..].iter().all(|&w| w == PAD_WORD), "cut {n}");
             assert!(whole(&got, pixels), "cut {n} leaves a partial command");
-            assert_eq!((c.acct.owed, c.acct.burst_open), (0, 0));
+            assert_eq!((c.accounting().owed, c.accounting().burst_open), (0, 0));
         }
     }
 

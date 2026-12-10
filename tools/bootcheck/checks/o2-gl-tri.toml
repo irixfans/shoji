@@ -1,0 +1,84 @@
+name = "o2-gl-tri"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage with no RAM disk, as o2-gl-scene (crime.sys sets GBE to 1280 x 1024 at 32 bits, crime.dll draws, our OpenGL installable client driver crimegl.dll beside glscene.exe on D:), run as `glscene.exe tri`: an untextured, unlit, Z-buffered scene of four triangles (two Gouraud, two flat; gl-core's `scene::draw_tris`) drawn in two windows, the first as a span stream (the software path: the CPU rasterises, the rendering engine fills and pushes) and the second as triangle ops for the rendering engine (crime.sys's depth tiles, translation group C, cleared by the engine's own rectangle; the triangles written by doubleword stores). The engine's window must match the software window's crop but for edge pixels (the `similar` entry), the engine's flat triangle must show its exact colour (the `pixel` entry), the engine's window must show the triangles (not the clear colour alone), the ICD must have sent one frame of four triangles as engine ops and the display driver must report four triangles drawn, and the spans window must report none, as must a third window that leaves the ICD's default alone (engine frames are opt-in). The byte-rule probe's readings (taken by crime.sys when the stats escape asks) are printed: on QEMU they show the model's convention, not the chip's."""
+run = "tools/bootcheck/boot o2-gl-tri"
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the display driver offers a device format twice, a context on each was made and the ICD answered
+[[marker]]
+re = 'gl tri renderer=Origami CRIME spans \(crimegl\)'
+
+# crime.sys's byte-rule probe (crime memory.md "A run-time test that decides it"), run when the stats escape asks and never at start-up, as read on QEMU's model: its words are the model's big-endian values seen byte-reversed by the little-endian driver (ID 0xa1 in the high word, status 0x1e in the low byte with the ring pointers above it (rd_ptr 17:12, wr_ptr 11:6, start 5:0; equal, an idle ring), GBE ID 0x666); the status word at +0x4000 is the only status read
+[[marker]]
+re = 'gl tri rule passthrough=0 id=0 id_hi=a1000000 status=[0-9a-f]*1e gbe=66060000 verdict=2'
+
+# the span window: no triangle reached the engine
+[[marker]]
+re = 'gl tri spans stores=\d+ eng_frames=0 eng_tris=0 icd_tris=4 chip_tris=0'
+
+# the engine window: one frame of four triangles as engine ops, four triangles drawn by the chip
+[[marker]]
+re = 'gl tri engine stores=\d+ eng_frames=1 eng_tris=4 icd_tris=4 chip_tris=4'
+
+# a window that never calls glOrigamiHardware: the ICD's default sends the frame as spans, since engine frames leave the GDI mirror stale
+[[marker]]
+re = 'gl tri default stores=\d+ eng_frames=0 eng_tris=0 icd_tris=4 chip_tris=0'
+
+# both windows' ICD frames are the same and there is no GL error
+[[marker]]
+re = 'gl tri frame hash=[0-9a-f]+ equal=1 error=0'
+
+# the engine's window against the software window's: measured on QEMU, 8 of 49152 pixels (0.016 percent) differ by more than 2 in a channel, the rest by 1; allow 0.05 percent
+[[similar]]
+shot = "scene"
+a = [100, 100, 256, 192]
+b = [400, 100, 256, 192]
+delta = 2
+max_percent = 0.05
+
+# the engine's flat triangle, one pixel well inside it, exactly: fgColor 0.9, 0.5, 0.1 of 255 is 229.5, 127.5, 25.5 and the driver truncates, so the model shows 229, 127, 25 where the software window's rounding shows 230, 128, 26 (the delta above hides that; the page does not document flat fgColor rounding)
+[[pixel]]
+shot = "scene"
+at = [516, 201]
+rgb = [229, 127, 25]
+
+# the engine's window is not the clear colour alone: some pixel in it differs from the corner pixel
+[[varied]]
+shot = "scene"
+crop = [400, 100, 256, 192]
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the white bar glscene.exe draws when both windows are done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"

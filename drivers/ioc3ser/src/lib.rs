@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use ioc3::uart;
-use ntglue::{map_ioc3, NtStatus};
+use ntglue::{find_ioc3, map_ioc3, say, NtStatus, NO_SUCH_DEVICE};
 use serialport::{Chip, Mapped};
 
 /// The UART registers are at 0x20170 and 0x20178 from the BAR.
@@ -16,8 +16,17 @@ struct Ioc3;
 
 impl Chip for Ioc3 {
     const NAME: &'static str = "ioc3ser";
+    const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "COM1 is the IOC3's port B";
+    const SCREEN: bool = true;
 
+    unsafe fn locate() -> Result<serialport::PortNode, NtStatus> {
+        let Some((bus, bar)) = find_ioc3() else {
+            say(Self::NAME, "no IOC3");
+            return Err(NO_SUCH_DEVICE);
+        };
+        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + PORT, len: uart::PORT_LEN, memory: true })
+    }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         map_ioc3(Self::NAME, MAP_LEN)
     }

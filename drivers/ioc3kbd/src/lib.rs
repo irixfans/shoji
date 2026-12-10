@@ -4,6 +4,7 @@
 #![no_builtins]
 
 use core::ffi::c_void;
+#[cfg(not(test))]
 use core::panic::PanicInfo;
 use core::ptr::{read_volatile, write_volatile};
 use mmio::Io;
@@ -97,6 +98,7 @@ impl Ioc3 {
 
 impl Chip for Ioc3 {
     const NAME: &'static str = NAME;
+    const SERVICE: &'static str = NAME;
 
     /// The first IOC3 whose keyboard port answers, else the first one found.
     unsafe fn map() -> NtStatus {
@@ -134,7 +136,20 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     ps2port::driver_entry::<Ioc3>(driver)
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
     loop {}
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec::Vec;
+
+    #[test]
+    fn the_device_map_names_the_service() {
+        let want: Vec<u16> = "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\ioc3kbd".encode_utf16().collect();
+        assert_eq!(ps2port::device_map_data::<super::Ioc3>().units(), want);
+    }
 }

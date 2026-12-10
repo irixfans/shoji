@@ -1,0 +1,19 @@
+; OEM set for text-mode Setup on the Tezro: the HAL under a computer id that selects the multiprocessor kernel, from a computer id ending in _mp, and the onboard ISP12160 as the SCSI miniport.
+[Disks]
+d1 = "SGI Tezro support disk", \sindows.tag, \
+
+[Defaults]
+computer = SGI_IP35_MP
+scsi = QL12160
+
+[Computer]
+SGI_IP35_MP = "SGI Tezro (IP53) Multiprocessor", SGI_IP35_MP
+
+[Files.computer.SGI_IP35_MP]
+hal = d1, sindows.dll
+
+[scsi]
+QL12160 = "SGI ISP12160 SCSI Controller", ql12160
+
+[Files.scsi.QL12160]
+driver = d1, ql12160.sys, ql12160

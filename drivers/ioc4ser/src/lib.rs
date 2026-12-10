@@ -36,8 +36,17 @@ struct Ioc4;
 
 impl Chip for Ioc4 {
     const NAME: &'static str = NAME;
+    const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "COM1 is the IOC4's UART 1";
+    const SCREEN: bool = true;
 
+    unsafe fn locate() -> Result<serialport::PortNode, NtStatus> {
+        let Some((bus, bar)) = find_bar() else {
+            say(NAME, "no IOC4");
+            return Err(NO_SUCH_DEVICE);
+        };
+        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + PORT, len: uart::PORT_LEN, memory: true })
+    }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         let Some((bus, bar)) = find_bar() else {
             say(NAME, "no IOC4");
@@ -56,7 +65,8 @@ impl Chip for Ioc4 {
             return Err(UNSUCCESSFUL);
         }
         say_hex(NAME, "IOC4 at bus address ", Some(bar));
-        // a 32-bit word at its plain offset (the byte lane applies to the UART only)
+        // 32-bit words at their plain offsets (the byte lane is the UART's). The clock bit and the pin word are chip-wide IOC4
+        // state outside the UART's node, so the claim leaves them out.
         let hz = uart::clock_hz(read_volatile(p.add(uart::MISC_CONTROL as usize).cast::<u32>()));
         *addr_of_mut!(CLOCK_HZ) = hz;
         say_hex(NAME, "UART clock Hz ", Some(hz));

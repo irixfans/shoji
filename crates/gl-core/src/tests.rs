@@ -427,3 +427,109 @@ fn a_back_end_hears_of_state_once_per_change_and_gets_window_space_triangles() {
     tri(&mut g);
     assert_eq!((g.raster.tris, g.raster.states), (3, std::vec![dirty::ALL, dirty::DEPTH]));
 }
+
+/// The whole scene window, on the screen.
+const WHOLE: [i32; 4] = [0, 0, scene::WIDTH, scene::HEIGHT];
+
+#[test]
+fn an_untextured_depth_tested_frame_is_offered_to_the_engine_as_a_clear_and_its_triangles() {
+    use crate::span::{op_len, ENG_CLEAR, ENG_TRI, NO_DEPTH};
+    let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+    g.hw_enable(true);
+    g.hw_engine(true);
+    scene::draw_tris(&mut g);
+    g.hw_flush();
+    let tris = g.stats_sum().triangles;
+    assert_eq!(g.hw_engine_triangles(), 4);
+    let ops = g.hw_take_engine(WHOLE).expect("every primitive is one the engine draws");
+    assert!(tris >= 4);
+    // the clear first (the clear colour, depth 1.0 as 24 bits), then the triangles in the order drawn
+    assert_eq!(ops[..3], [ENG_CLEAR, crate::raster::pack([0.1, 0.1, 0.3, 1.0]), 0xff_ffff]);
+    let (mut i, mut n) = (0, 0);
+    while i < ops.len() {
+        n += (ops[i] == ENG_TRI) as u32;
+        i += op_len(ops[i]);
+    }
+    assert_eq!((i, n), (ops.len(), 4));
+    assert_ne!(ops[2], NO_DEPTH);
+    // the frame is taken: the span ops went with it, and the next frame starts clean
+    assert_eq!(g.hw_pending(), 0);
+    assert!(g.hw_take_engine(WHOLE).is_none());
+}
+
+#[test]
+fn a_frame_with_any_primitive_the_engine_cannot_draw_goes_entirely_by_spans() {
+    // a line, a depth function the engine's ops do not carry, and the textured scene each spoil the frame
+    use crate::scene::Api;
+    let tris = |g: &mut Gl<crate::span::SpanRaster>| scene::draw_tris(g);
+    let frame = |extra: fn(&mut Gl<crate::span::SpanRaster>)| {
+        let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+        g.hw_enable(true);
+        g.hw_engine(true);
+        tris(&mut g);
+        extra(&mut g);
+        g.hw_flush();
+        let spans = g.hw_pending();
+        (g.hw_take_engine(WHOLE), spans)
+    };
+    let (ok, _) = frame(|_| {});
+    assert!(ok.is_some());
+    let (none, spans) = frame(|g| {
+        Api::begin(g, LINES);
+        g.vertex3(-0.5, -0.5, -3.0);
+        g.vertex3(0.5, 0.5, -3.0);
+        Api::end(g);
+    });
+    assert!(none.is_none() && spans > 0, "a line is the CPU's");
+    let (none, _) = frame(|g| {
+        g.depth_func(LEQUAL);
+        g.begin(TRIANGLES);
+        g.vertex3(-0.5, -0.5, -3.0);
+        g.vertex3(0.5, -0.5, -3.0);
+        g.vertex3(0.0, 0.5, -3.0);
+        g.end();
+    });
+    assert!(none.is_none(), "only LESS is an op");
+    let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+    g.hw_enable(true);
+    g.hw_engine(true);
+    scene::draw(&mut g);
+    g.hw_flush();
+    assert!(g.hw_take_engine(WHOLE).is_none(), "the lit, textured scene is the CPU's");
+    // with the engine off nothing is collected, and the spans are all there is
+    let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+    g.hw_enable(true);
+    scene::draw_tris(&mut g);
+    g.hw_flush();
+    assert!(g.hw_take_engine(WHOLE).is_none() && g.hw_pending() > 0);
+}
+
+#[test]
+fn a_frame_with_a_triangle_off_the_screen_goes_by_spans() {
+    let frame = |visible: [i32; 4]| {
+        let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+        g.hw_enable(true);
+        g.hw_engine(true);
+        scene::draw_tris(&mut g);
+        g.hw_flush();
+        (g.hw_take_engine(visible), g.hw_pending())
+    };
+    assert!(frame(WHOLE).0.is_some());
+    // the window's left half is off the screen, or all of it
+    let (ops, spans) = frame([scene::WIDTH / 2, 0, scene::WIDTH, scene::HEIGHT]);
+    assert!(ops.is_none() && spans > 0);
+    assert!(frame([0, 0, -1, -1]).0.is_none());
+}
+
+#[test]
+fn the_part_of_a_window_on_the_screen_is_in_window_coordinates_with_row_0_at_the_bottom() {
+    use crate::span::visible_part;
+    assert_eq!(visible_part([100, 100, 256, 192], (1280, 1024)), [0, 0, 256, 192]);
+    // 20 columns off the left and 10 rows off the top: GL rows 182 and up are the missing screen rows
+    assert_eq!(visible_part([-20, -10, 256, 192], (1280, 1024)), [20, 0, 256, 182]);
+    // 80 columns and 24 rows on the screen: the bottom 24 screen rows are GL rows 168 to 192
+    assert_eq!(visible_part([1200, 1000, 256, 192], (1280, 1024)), [0, 168, 80, 192]);
+    // none of it on the screen
+    let [l, b, r, t] = visible_part([1300, 0, 256, 192], (1280, 1024));
+    assert!(r < l || t < b);
+}

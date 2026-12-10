@@ -1,0 +1,9 @@
+; Text mode gives ioc4kbd the pointer entry's group. It replaces i8042prt, which sits in Keyboard Port, so put it there. Run from cmdlines.txt.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Kbdport.AddReg
+
+[Kbdport.AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Services\ioc4kbd","Group",0,"Keyboard Port"

@@ -2,10 +2,11 @@
 //! patterns, the pointer and the 8-bit palette are declined (K9, K10); the platform pushes those from the mirror.
 use crate::attach::Pipe;
 use crate::lanes::Rule;
+use crate::stop;
 use crate::tokens::{self as tk, Mode};
 use crate::wire::{Level, XFramer};
 use cmd_core::{Accounting, LaneRule, Stall, SyncPolicy, Writer};
-use gdi_core::{Mirror, Rect};
+use gdi_core::{stopblock, Mirror, Rect, StopBlock};
 use mmio::Io;
 
 /// The miniport's private request for the display driver: the pipe window and what the attach found.
@@ -45,8 +46,10 @@ pub enum Fault {
 
 pub struct Chip<B: Io + Stall> {
     pub io: B,
-    /// The open command, for the STOP block to embed.
-    pub acct: Accounting,
+    /// The open command, kept here until a STOP block takes over the count.
+    acct: Accounting,
+    /// The accounting in the STOP block's tail, updated in place by the writer.
+    live: *mut Accounting,
     pub fault: Option<Fault>,
     writer: Writer<Level, XFramer, Rule>,
     mode: Mode,
@@ -58,9 +61,43 @@ pub struct Chip<B: Io + Stall> {
     on_dead: (fn(usize), usize),
 }
 
+/// The accounting the writer updates: the block's when attached, else the chip's own.
+fn acct_of<'a>(live: *mut Accounting, own: &'a mut Accounting) -> &'a mut Accounting {
+    // SAFETY: `with_stop` vouched for the pointer
+    unsafe { live.as_mut() }.unwrap_or(own)
+}
+
 impl<B: Io + Stall> Chip<B> {
     pub fn new(io: B, pipe: &Pipe, mode: Mode, width: i32, height: i32) -> Self {
-        Chip { io, acct: Accounting::new(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0) }
+        Chip { io, acct: Accounting::new(), live: core::ptr::null_mut(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0) }
+    }
+
+    /// Keeps the writer's accounting in `block`'s tail, where a bug check reads it exact, and marks the block alive. A null,
+    /// misaligned or foreign block is left alone, and the take-back then counts the accounting as lost.
+    ///
+    /// # Safety
+    /// `block` is null or stays valid and writable for the chip's life, and nothing else writes its tail.
+    pub unsafe fn with_stop(mut self, block: *mut StopBlock) -> Self {
+        use core::ptr::{addr_of, addr_of_mut};
+        if block.is_null() || block as usize % core::mem::align_of::<Accounting>() != 0 || addr_of!((*block).version).read_volatile() != stopblock::VERSION {
+            return self;
+        }
+        if let Some(a) = stop::published(&*block) {
+            self.acct = a;
+        }
+        self.sent_at_reset = self.acct.sent;
+        let tail = addr_of_mut!((*block).tail) as *mut Accounting;
+        tail.write_volatile(self.acct);
+        addr_of_mut!((*block).tail_len).write_volatile(stop::ACCT_WORDS as u32);
+        addr_of_mut!((*block).state).write_volatile(stopblock::STATE_ALIVE);
+        self.live = tail;
+        self
+    }
+
+    /// The writer's accounting now.
+    pub fn accounting(&self) -> Accounting {
+        // SAFETY: `with_stop` vouched for the pointer
+        unsafe { self.live.as_ref() }.copied().unwrap_or(self.acct)
     }
 
     /// Calls `f(ctx)` once, when a wait on the full command FIFO runs out and the pipe is given up: every later call draws
@@ -72,11 +109,13 @@ impl<B: Io + Stall> Chip<B> {
 
     /// Finishes a command a bug check cut off, with the zero words it owes (the STOP path).
     pub fn pad(&mut self) -> Result<(), cmd_core::Error> {
-        self.writer.pad(&mut self.io, &mut self.acct)
+        let acct = acct_of(self.live, &mut self.acct);
+        self.writer.pad(&mut self.io, acct)
     }
 
     fn send(&mut self, words: &[u32]) -> bool {
-        let r = self.writer.send(&mut self.io, &mut self.acct, words);
+        let acct = acct_of(self.live, &mut self.acct);
+        let r = self.writer.send(&mut self.io, acct, words);
         self.ok(r)
     }
 
@@ -94,15 +133,16 @@ impl<B: Io + Stall> Chip<B> {
     /// refuses a command longer than that, which an image write usually is; the accounting stays exact per word.
     fn stream(&mut self, head: [u32; 3], pixels: impl Iterator<Item = u32>, count: u32) -> Result<(), cmd_core::Error> {
         use cmd_core::Error;
-        if self.acct.is_dead() {
+        let acct = acct_of(self.live, &mut self.acct);
+        if acct.is_dead() {
             return Err(Error::Dead);
         }
-        if self.acct.is_open() {
+        if acct.is_open() {
             return Err(Error::Open);
         }
         let mut words = head.into_iter().chain(pixels);
         let mut left = head.len() as u32 + count;
-        let (w, b, acct) = (&mut self.writer, &mut self.io, &mut self.acct);
+        let (w, b) = (&mut self.writer, &mut self.io);
         let mut first = true;
         while left != 0 {
             let room = w.poll(b, acct, 1)?.min(left);
@@ -214,7 +254,7 @@ impl<B: Io + Stall> gdi_core::Chip for Chip<B> {
     }
 
     fn bus(&self) -> (u32, u32) {
-        ((self.acct.sent - self.sent_at_reset) as u32, 0)
+        ((self.accounting().sent - self.sent_at_reset) as u32, 0)
     }
 
     fn bus_reset(&mut self) {

@@ -5,7 +5,7 @@
 //!
 //! Sources: the format is ours, defined by `gl-core`'s `span` module; the drawing is the chip's ([`Chip`]).
 use crate::glesc::{convert_row, wire, Format};
-use crate::{Chip, Platform, Rect};
+use crate::{Chip, GlTri, Platform, Point, Rect};
 
 /// A pixel run is converted this many pixels at a time.
 const PART: usize = 64;
@@ -27,6 +27,7 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
     plat.begin_board();
     plat.chip.batch(true);
     let merge = plat.chip.merge_rows();
+    plat.chip.gl_window(Point { x: win.left, y: win.top });
     let mut held = None;
     let mut done = 0u32;
     let mut i = 0;
@@ -44,6 +45,14 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
                 }
                 words
             }),
+            wire::ENG_CLEAR => {
+                release(plat, &mut held);
+                eng_clear(plat, win, clip, t, p, i)
+            }
+            wire::ENG_TRI => {
+                release(plat, &mut held);
+                eng_tri(plat, win, p, i)
+            }
             _ => None,
         };
         match ok {
@@ -82,6 +91,48 @@ fn fill<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, p: &
         plat.fill(r, u32::from_le_bytes(one));
     }
     Some(4)
+}
+
+/// A whole-window clear: the colour as a fill, the depth by the chip.
+fn eng_clear<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, p: &[u8], i: usize) -> Option<usize> {
+    let (rgba, depth) = (wire::word(p, i + 1)?, wire::word(p, i + 2)?);
+    release_clear(plat, win, clip, t, rgba);
+    if depth != wire::NO_DEPTH {
+        if let Some(r) = win.intersect(&clip) {
+            plat.chip.gl_clear_depth(r, depth & 0xff_ffff);
+        }
+    }
+    Some(wire::ENG_CLEAR_LEN)
+}
+
+fn release_clear<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, rgba: u32) {
+    let (w, h) = (win.right - win.left, win.bottom - win.top);
+    let body = [wire::SPAN_FILL, 0, (w as u32) | (h as u32) << 16, rgba];
+    let mut bytes = [0u8; 16];
+    for (k, v) in body.iter().enumerate() {
+        bytes[4 * k..4 * k + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fill(plat, win, clip, t, &bytes, 0);
+}
+
+/// IRIX takes 0.5 off both window biases in GL_RENDER mode, so a pixel centre at i + 0.5 reaches the engine as the integer i
+/// (crime `opengl.md`, "Coordinates"); the row is counted from the top.
+fn window_bias(win: Rect) -> (f32, f32) {
+    (win.left as f32 - 0.5, win.bottom as f32 - 0.5)
+}
+
+/// One triangle, its vertices from window coordinates (row 0 at the bottom) to the screen's through [`window_bias`].
+fn eng_tri<C: Chip>(plat: &mut Platform<C>, win: Rect, p: &[u8], i: usize) -> Option<usize> {
+    let flags = wire::word(p, i + 1)?;
+    let (bx, by) = window_bias(win);
+    let mut t = GlTri { xyz: [[0.0; 3]; 3], rgba: [[0.0; 4]; 3], smooth: flags & wire::ENG_SMOOTH != 0, depth: flags & wire::ENG_DEPTH != 0 };
+    for v in 0..3 {
+        let at = i + 2 + 7 * v;
+        let f = |k: usize| wire::word(p, at + k).map(f32::from_bits);
+        t.xyz[v] = [bx + f(0)?, by - f(1)?, f(2)?];
+        t.rgba[v] = [f(3)? * 255.0, f(4)? * 255.0, f(5)? * 255.0, f(6)? * 255.0];
+    }
+    plat.chip.gl_triangle(&t).then_some(wire::ENG_TRI_LEN)
 }
 
 /// Converts a run into the mirror. Returns its words and the row it covers on the screen, if any of it is visible.
@@ -257,6 +308,71 @@ mod tests {
         assert_eq!(run(&mut p, Rect::new(0, 0, 4, 2), &t, &s), Ok(1));
         assert_eq!(p.chip.0[1], Op::Fill(Rect::new(1, 0, 3, 1), 0x0030_2010));
         assert_eq!(&pix[4..12], [0x10, 0x20, 0x30, 0, 0x10, 0x20, 0x30, 0]);
+    }
+
+    /// A chip that draws triangles and keeps what it was given.
+    struct Eng {
+        fills: Vec<(Rect, u32)>,
+        depth: Vec<(Rect, u32)>,
+        tris: Vec<GlTri>,
+        windows: Vec<Point>,
+    }
+
+    impl Chip for Eng {
+        fn push(&mut self, _: &Mirror, _: Rect) {}
+        fn fill(&mut self, r: Rect, c: u32) -> bool {
+            self.fills.push((r, c));
+            true
+        }
+        fn gl_window(&mut self, origin: Point) {
+            self.windows.push(origin);
+        }
+        fn gl_clear_depth(&mut self, r: Rect, v: u32) {
+            self.depth.push((r, v));
+        }
+        fn gl_triangle(&mut self, t: &GlTri) -> bool {
+            self.tris.push(*t);
+            true
+        }
+    }
+
+    #[test]
+    fn engine_ops_clear_the_window_and_draw_triangles_in_screen_pixels_with_the_row_flipped_and_the_window_bias_half_pixel_off() {
+        let pix = [0u8; 4 * 16 * 16];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
+        let mut p = Platform::new(Eng { fills: Vec::new(), depth: Vec::new(), tris: Vec::new(), windows: Vec::new() }, m);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        // a window of 8 by 6 with its corner at (4, 2): row 0 of the window is screen row 7
+        let win = Rect::new(4, 2, 12, 8);
+        let mut w = vec![wire::ENG_CLEAR, 0xff30_2010, 0x00ab_cdef, wire::ENG_TRI, wire::ENG_SMOOTH | wire::ENG_DEPTH];
+        for (x, y, z, c) in [(1.5f32, 0.5f32, 0.25f32, [1.0f32, 0.0, 0.0, 1.0]), (6.5, 0.5, 0.5, [0.0, 1.0, 0.0, 1.0]), (3.5, 4.5, 0.75, [0.0, 0.0, 1.0, 0.5])] {
+            w.extend([x, y, z, c[0], c[1], c[2], c[3]].map(f32::to_bits));
+        }
+        assert_eq!(run(&mut p, win, &t, &words(&w)), Ok(2));
+        assert_eq!(p.chip.fills, [(win, 0x0030_2010)]);
+        assert_eq!(p.chip.depth, [(win, 0xab_cdef)]);
+        let tri = p.chip.tris[0];
+        // window (1.5, 0.5) is the centre of pixel (1, 0), screen (5, 7), which is the integer the engine samples
+        assert_eq!(tri.xyz, [[5.0, 7.0, 0.25], [10.0, 7.0, 0.5], [7.0, 3.0, 0.75]]);
+        // the chip is told where the window sits, for the offset that places its window-relative coordinates
+        assert_eq!(p.chip.windows, [Point { x: 4, y: 2 }]);
+        assert_eq!(tri.rgba[2], [0.0, 0.0, 255.0, 127.5]);
+        assert!(tri.smooth && tri.depth);
+    }
+
+    #[test]
+    fn a_chip_that_refuses_a_triangle_stops_the_stream_there() {
+        let pix = [0u8; 4 * 16 * 16];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
+        let mut p = Platform::new(Rec(Vec::new(), false), m);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let mut w = vec![wire::ENG_TRI, 0];
+        w.extend([0f32; 21].map(f32::to_bits));
+        assert_eq!(run(&mut p, Rect::new(0, 0, 8, 8), &t, &words(&w)), Err(Bad(0)));
+        // an op cut short is bad too
+        assert_eq!(run(&mut p, Rect::new(0, 0, 8, 8), &t, &words(&w[..10])), Err(Bad(0)));
     }
 
     /// Three rows of 4 pixels at x = 2 (rows 1 to 3), then one at x = 3, a fill, and one more row under the fill.

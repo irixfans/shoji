@@ -1,10 +1,12 @@
 //! `macekbd.sys`: the port driver core over the O2's MACE PS/2 ports, which take doubleword accesses.
 #![no_std]
 #![no_builtins]
-#![feature(asm_experimental_arch)]
+#![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
+#[cfg(target_arch = "mips")]
 use core::arch::asm;
 use core::ffi::c_void;
+#[cfg(not(test))]
 use core::panic::PanicInfo;
 use mmio::Io;
 use ps2port::{say, Chip, NtStatus, KeStallExecutionProcessor, SUCCESS, UNSUCCESSFUL};
@@ -20,6 +22,13 @@ impl Io for Mapped {
             return 0;
         }
         let (hi, lo): (u32, u32);
+        // the doubleword access is MIPS-only; a host test never reaches the registers
+        #[cfg(not(target_arch = "mips"))]
+        {
+            let _ = pa;
+            (hi, lo) = (0, 0);
+        }
+        #[cfg(target_arch = "mips")]
         unsafe {
             asm!(
                 ".set push", ".set noat", ".set mips3",
@@ -38,6 +47,9 @@ impl Io for Mapped {
             return;
         }
         let (hi, lo) = ((v >> 32) as u32, v as u32);
+        #[cfg(not(target_arch = "mips"))]
+        let _ = (pa, hi, lo);
+        #[cfg(target_arch = "mips")]
         unsafe {
             asm!(
                 ".set push", ".set noat", ".set mips3",
@@ -77,6 +89,7 @@ struct Mace;
 
 impl Chip for Mace {
     const NAME: &'static str = NAME;
+    const SERVICE: &'static str = NAME;
 
     unsafe fn map() -> NtStatus {
         if !detect_byte_order() {
@@ -105,7 +118,20 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     ps2port::driver_entry::<Mace>(driver)
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
     loop {}
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec::Vec;
+
+    #[test]
+    fn the_device_map_names_the_service() {
+        let want: Vec<u16> = "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\macekbd".encode_utf16().collect();
+        assert_eq!(ps2port::device_map_data::<super::Mace>().units(), want);
+    }
 }

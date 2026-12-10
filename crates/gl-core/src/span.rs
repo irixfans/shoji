@@ -14,10 +14,19 @@
 use alloc::vec::Vec;
 
 use crate::gl::Gl;
-use crate::raster::{CpuRaster, Raster, Sink};
+use crate::raster::{CpuRaster, Raster, Sink, Win};
 
 pub const FILL: u32 = 1;
 pub const RUN: u32 = 2;
+/// The engine ops (see `gdi-core`'s `glesc::wire`): a whole-window clear `[3, rgba, depth]` (depth `NO_DEPTH` for none) and a
+/// triangle `[4, flags, 3 * (x, y, z, r, g, b, a)]`, the floats as bits, x and y in window pixels with row 0 at the bottom.
+pub const ENG_CLEAR: u32 = 3;
+pub const ENG_TRI: u32 = 4;
+pub const NO_DEPTH: u32 = 0xffff_ffff;
+pub const ENG_SMOOTH: u32 = 1;
+pub const ENG_DEPTH: u32 = 2;
+/// The box before any triangle: nothing inside it.
+const EMPTY_BOX: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
 /// A flat stretch shorter than this stays inside the pixel run: a fill costs more stores than a few pixels do.
 const MIN_FLAT: usize = 8;
 /// A row with nothing written: `lo` above `hi`.
@@ -68,6 +77,39 @@ impl Gl<SpanRaster> {
 
     pub fn hw_enabled(&self) -> bool {
         self.raster.sink.is_some()
+    }
+
+    /// Lets the stream collect the ops of a triangle engine ([`Gl::hw_take_engine`]) beside the spans, or stops it.
+    pub fn hw_engine(&mut self, on: bool) {
+        if let Some(s) = &mut self.raster.sink {
+            s.set_engine(on);
+        }
+    }
+
+    /// The frame's engine ops if the engine takes every primitive and the triangles lie in `visible` ([`visible_part`]), and
+    /// the span ops are then dropped. Starts the next frame either way: call it once a frame, after [`Gl::hw_flush`].
+    pub fn hw_take_engine(&mut self, visible: [i32; 4]) -> Option<Vec<u32>> {
+        let ops = self.raster.sink.as_mut()?.end_frame(visible);
+        ops
+    }
+
+    /// The first engine ops of `ops` that fit in `max` words (always at least one), removed from it.
+    pub fn hw_split(ops: &mut Vec<u32>, max: usize) -> Vec<u32> {
+        let mut n = 0;
+        while n < ops.len() {
+            let w = op_len(ops[n]);
+            if n > 0 && n + w > max {
+                break;
+            }
+            n += w;
+        }
+        let rest = ops.split_off(n);
+        core::mem::replace(ops, rest)
+    }
+
+    /// Triangles in the engine ops of the frame being collected.
+    pub fn hw_engine_triangles(&self) -> u32 {
+        self.raster.sink.as_ref().map_or(0, |s| s.eng_tris)
     }
 
     /// Words waiting in the stream, not counting a row or rectangle still being collected.
@@ -122,6 +164,25 @@ impl Sink for Option<SpanStream> {
             s.set_height(h);
         }
     }
+
+    fn cleared_to(&mut self, whole: bool, color: Option<u32>, depth: Option<u32>) {
+        if let Some(s) = self {
+            s.eng_clear(whole, color, depth);
+        }
+    }
+
+    #[inline]
+    fn triangle(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: bool) {
+        if let Some(s) = self {
+            s.eng_tri(engine, v, flat, smooth, depth);
+        }
+    }
+
+    fn cpu_only(&mut self) {
+        if let Some(s) = self {
+            s.eng_ok = false;
+        }
+    }
 }
 
 pub struct SpanStream {
@@ -131,17 +192,85 @@ pub struct SpanStream {
     dirty: Vec<[i32; 2]>,
     rect: Option<Rect>,
     pub stats: StreamStats,
+    /// Engine ops of the frame so far, collected only while `eng_on`, and whether every primitive so far could go to the engine.
+    eng: Vec<u32>,
+    eng_on: bool,
+    eng_ok: bool,
+    /// Triangles in `eng`, and whether a clear of the depth buffer came first (a depth-tested triangle needs one).
+    pub eng_tris: u32,
+    eng_depth: bool,
+    /// The triangles' bounding box: left, bottom, right, top.
+    eng_box: [f32; 4],
 }
 
 impl SpanStream {
     pub fn new(h: u32) -> Self {
-        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default() }
+        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default(), eng: Vec::new(), eng_on: false, eng_ok: true, eng_tris: 0, eng_depth: false, eng_box: EMPTY_BOX }
     }
 
     pub fn set_height(&mut self, h: u32) {
         self.reset();
         self.h = h as i32;
         self.dirty = alloc::vec![CLEAN; h as usize];
+    }
+
+    fn set_engine(&mut self, on: bool) {
+        self.eng_on = on;
+        self.restart_engine();
+    }
+
+    fn restart_engine(&mut self) {
+        self.eng.clear();
+        self.eng_ok = true;
+        self.eng_tris = 0;
+        self.eng_depth = false;
+        self.eng_box = EMPTY_BOX;
+    }
+
+    fn eng_clear(&mut self, whole: bool, color: Option<u32>, depth: Option<u32>) {
+        if !self.eng_on {
+            return;
+        }
+        // a partial clear, or one of the depth alone, is not a clear the engine's ops can say
+        let Some(color) = color.filter(|_| whole) else {
+            self.eng_ok = false;
+            return;
+        };
+        self.eng.extend_from_slice(&[ENG_CLEAR, color, depth.unwrap_or(NO_DEPTH)]);
+        self.eng_depth |= depth.is_some();
+    }
+
+    fn eng_tri(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: bool) {
+        if !self.eng_on || !self.eng_ok {
+            return;
+        }
+        if !engine || (depth && !self.eng_depth) {
+            self.eng_ok = false;
+            return;
+        }
+        self.eng.extend_from_slice(&[ENG_TRI, smooth as u32 * ENG_SMOOTH | depth as u32 * ENG_DEPTH]);
+        for p in v {
+            let b = &mut self.eng_box;
+            *b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+            let c = if smooth { p.c } else { flat };
+            self.eng.extend_from_slice(&[p.x.to_bits(), p.y.to_bits(), p.z.to_bits(), c[0].to_bits(), c[1].to_bits(), c[2].to_bits(), c[3].to_bits()]);
+        }
+        self.eng_tris += 1;
+    }
+
+    /// Ends the frame's engine collection: its ops when the frame goes to the engine, and the span ops of the frame are dropped.
+    fn end_frame(&mut self, vis: [i32; 4]) -> Option<Vec<u32>> {
+        let b = self.eng_box;
+        let seen = b[0] >= vis[0] as f32 && b[1] >= vis[1] as f32 && b[2] <= vis[2] as f32 && b[3] <= vis[3] as f32;
+        let go = self.eng_on && self.eng_ok && self.eng_tris > 0 && seen;
+        let ops = core::mem::take(&mut self.eng);
+        self.restart_engine();
+        if go {
+            self.reset();
+            Some(ops)
+        } else {
+            None
+        }
     }
 
     /// Drops everything not yet taken.
@@ -281,11 +410,20 @@ fn pack(a: i32, b: i32) -> u32 {
     (a as u32 & 0xffff) | (b as u32) << 16
 }
 
+/// The part of a window on the screen, as [left, bottom, right, top] in window coordinates (row 0 at the bottom): `win` is the
+/// window's screen position and size (x, y, w, h), `screen` the screen's. Empty (right before left) when none of it shows.
+pub fn visible_part(win: [i32; 4], screen: (i32, i32)) -> [i32; 4] {
+    let [x, y, w, h] = win;
+    [x.max(0) - x, y + h - (y + h).min(screen.1), (x + w).min(screen.0) - x, y + h - y.max(0)]
+}
+
 /// Words in the op whose first word is `head`; a word that is no op counts as one so a walk always ends.
 pub fn op_len(head: u32) -> usize {
     match head & 0xff {
         FILL => 4,
         RUN => 2 + (head >> 8) as usize,
+        ENG_CLEAR => 3,
+        ENG_TRI => 2 + 3 * 7,
         _ => 1,
     }
 }

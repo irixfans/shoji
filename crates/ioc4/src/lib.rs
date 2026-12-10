@@ -82,6 +82,8 @@ pub mod uart {
     pub const fn transceiver_pin(n: u8) -> u64 {
         0x40 + 4 * (4 + n as u64)
     }
+    /// The span of one UART's byte registers, which `ioc4ser` claims.
+    pub const PORT_LEN: u32 = 8;
     pub const CLOCK_33: u32 = 33_333_333;
     pub const CLOCK_66: u32 = 66_666_667;
     pub const FIFO_DEPTH: usize = 16;
@@ -174,6 +176,7 @@ pub mod uart {
 
     #[cfg(test)]
     mod tests {
+        extern crate std;
         use super::*;
         use mmio::rec::Recorder;
 
@@ -242,6 +245,20 @@ pub mod uart {
             assert_eq!((line_status(&mut r, U), modem_status(&mut r, U), get(&mut r, U)), (0x61, 0x30, 0x5a));
             put(&mut r, U, 0x42);
             assert_eq!(r.io_writes(), [(at(0), 1, 0x42)]);
+        }
+
+        #[test]
+        fn the_drivers_registers_are_inside_the_range_it_claims() {
+            let mut r = Recorder::new();
+            set_baud(&mut r, U, 4, 0x03);
+            reset(&mut r, U, 0x0b);
+            set_modem_control(&mut r, U, 0x0b);
+            modem_status(&mut r, U);
+            line_status(&mut r, U);
+            put(&mut r, U, 0);
+            get(&mut r, U);
+            let pas = r.io_reads().iter().map(|a| a.0).chain(r.io_writes().iter().map(|a| a.0)).collect::<std::vec::Vec<_>>();
+            assert!(pas.len() > 10 && pas.iter().all(|&pa| (U..U + u64::from(PORT_LEN)).contains(&pa)), "{pas:x?}");
         }
     }
 }

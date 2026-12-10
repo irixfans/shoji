@@ -1,5 +1,5 @@
 name = "onyx350-prom-desktop"
-about = """Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 0's free device 2 (a bench display, in place of the XIO graphics, which has no NT path), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
+about = """Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -36,6 +36,9 @@ re = 'PIC head 0 device 3: 1077:1216 class 010000'
 
 [[marker]]
 re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1234:1111 class 030000'
 
 [[marker]]
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'

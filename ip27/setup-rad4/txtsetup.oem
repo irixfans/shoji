@@ -17,9 +17,8 @@ RAD4 = "PsiTech RAD4 (Origin 200)"
 
 [Files.display.RAD4]
 driver = d1, rad4.sys, rad4
-dll = d1, rad4.dll
 
-; rad4.dll is the CD's framebuf.dll under the OEM entry's name. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+; rad4.sys maps the card's frame buffer and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
 [Config.RAD4]
-value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "rad4"
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
 value = "Device0", VgaCompatible, REG_DWORD, 0

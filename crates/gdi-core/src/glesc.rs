@@ -23,6 +23,19 @@ pub mod wire {
     /// The span stream's op codes.
     pub const SPAN_FILL: u32 = 1;
     pub const SPAN_RUN: u32 = 2;
+    /// Whether the display driver's chip draws triangles itself: the escape returns the screen's width | height << 16, or 0 if not.
+    pub const ENGINE: u32 = 0x43;
+    /// Engine ops: `ENG_CLEAR` is (op, rgba, depth); `ENG_TRI` is (op, flags, then per vertex x, y, z in window coordinates with
+    /// row 0 at the bottom and r, g, b, a in 0 to 1, each the bits of an f32).
+    pub const ENG_CLEAR: u32 = 3;
+    pub const ENG_TRI: u32 = 4;
+    pub const ENG_CLEAR_LEN: usize = 3;
+    pub const ENG_TRI_LEN: usize = 2 + 3 * 7;
+    /// `ENG_TRI`'s flag bits.
+    pub const ENG_SMOOTH: u32 = 1;
+    pub const ENG_DEPTH: u32 = 2;
+    /// `ENG_CLEAR`'s depth word when only the colour is cleared.
+    pub const NO_DEPTH: u32 = 0xffff_ffff;
     /// Largest surface, in pixels.
     pub const MAX_PIXELS: u32 = 1 << 20;
 

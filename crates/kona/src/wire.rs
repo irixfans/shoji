@@ -54,6 +54,12 @@ pub fn owed(token: u32, sent: u32, pixels: u32) -> Option<u32> {
     Some(total.saturating_sub(sent))
 }
 
+/// Whether a command that began with `token` can owe `owed` words: it is in the table and the count is within its length,
+/// which a pixel write's has no fixed bound. A zero count always fits.
+pub fn owed_fits(token: u32, owed: u32) -> bool {
+    owed == 0 || WIRE.iter().find(|e| e.token == token).is_some_and(|e| e.pixels || owed <= e.words)
+}
+
 /// Frames commands by the table. A pixel write's length depends on its payload, so the caller sets
 /// `pixels` before sending one.
 #[derive(Clone, Copy, Debug, Default)]

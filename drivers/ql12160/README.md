@@ -10,6 +10,8 @@ and all 16 targets per bus are exposed, interrupt-driven: INTA of device N is he
 to 16 commands are in flight, 64 KiB transfers, scatter/gather with 32-bit bus addresses, auto request sense. The microcode is
 loaded in `HwInitialize`.
 
+Install: Setup takes it as an OEM SCSI entry, not as a replacement for `ql10wnt.sys`. `ip35/setup-origin350`, `-tezro`, `-onyx350` (each with a `-server` set) and `-fuel` carry `txtsetup.oem` `[scsi]` and `[Files.scsi.QL12160]` lines, and their `winnt.sif` selects it with `[MassStorageDrivers] = OEM`. Text mode copies `ql12160.sys` and makes service `ql12160` under its own name; no Setup run of these sets has happened yet, so the service's start value is expected to be boot (0), not observed.
+
 Build and check the image (kits unpacked in `$W/kits`, this checkout at `/src`):
 
 ```sh

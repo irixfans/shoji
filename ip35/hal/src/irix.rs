@@ -1,4 +1,4 @@
-//! The way back to IRIX from NT, the HAL's part (the Origin 300 only): which processors to stop and the register steps either
+//! The way back to IRIX from NT, the HAL's part (every IP35 board whose stage built the service): which processors to stop and the register steps either
 //! side of the stage's flash rewrite. The rewrite runs from the stage's layer, which sits in firmware-permanent memory.
 use crate::cache::Geometry;
 use crate::platform::Platform;
@@ -209,9 +209,25 @@ pub fn unpark<B: Backend>(b: &mut B, nasid: u8, mask: u8) {
     }
 }
 
-/// Both XBridge heads back to big-endian system mode, which the stage cleared for NT; the stock PROM's I/O discovery stops
-/// on a head that is not. The HAL's console is gone after this.
+/// The stage's service, if it built one: the block's entry word, which is zero when the stage has no way back. The flash
+/// layout is the family's one 6.210 image, so no board is excluded here; a part or stock copy the service does not
+/// recognise is refused by the service itself, before it erases anything.
+pub fn service_entry(words: Option<bootvars::StageWords>) -> Option<u32> {
+    words.map(|w| w.irix_entry).filter(|&e| e != 0)
+}
+
+/// Every head back to big-endian system mode, which the stage cleared for NT; the stock PROM's I/O discovery stops on a
+/// head that is not. An XBridge board has two heads at two widgets; a PIC board has two heads on each PIC (the second PIC's
+/// are buses 2 and 3). The HAL's console is gone after this.
 pub fn restore_heads<B: Backend>(b: &mut B, p: &Platform) {
+    if p.board.is_pic() {
+        // the sense of Control bit 9 is inferred (the PROM sets it, the SN2 PROM clears it), as `pic::Head::bring_up` assumes
+        for head in (0..p.buses()).filter_map(|bus| p.pics().head(bus)) {
+            let control = head.read(b, pic::CONTROL);
+            head.write(b, pic::CONTROL, control | pic::CONTROL_SYS_END);
+        }
+        return;
+    }
     for widget in [p.bridge_widget, p.io_widget] {
         let control = bridge::bridge32(b, widget, bridge::CONTROL);
         bridge::set_bridge32(b, widget, bridge::CONTROL, control | bridge::CONTROL_SYS_END);
@@ -300,6 +316,61 @@ mod tests {
         for w in [p.bridge_widget, p.io_widget] {
             assert_eq!(bridge::bridge32(&mut r, w, bridge::CONTROL), 0x0000_0240);
         }
+    }
+
+    fn pic_platform(words: &[u32]) -> Platform {
+        Platform::parse(words).unwrap()
+    }
+
+    #[test]
+    fn a_pic_boards_two_heads_go_back_to_big_endian_mode_and_nothing_else_changes() {
+        let mut r = Recorder::new();
+        let p = pic_platform(&[5, 6, 15, 0xa, 0, 1, 0, 1, 0x0c, 0x06]);
+        let heads = [pic::Head::new(15, 0), pic::Head::new(15, 1)];
+        for h in heads {
+            h.write(&mut r, pic::CONTROL, 0x0000_0040);
+        }
+        r.ops.clear();
+        restore_heads(&mut r, &p);
+        for h in heads {
+            assert_eq!(h.read(&mut r, pic::CONTROL), 0x0000_0240);
+        }
+        assert!(r.io_writes().iter().all(|w| w.0 >= bedrock::widget_base(15)), "no write outside the PIC's two heads");
+    }
+
+    #[test]
+    fn a_tezros_second_pic_goes_back_too_and_no_xbridge_widget_is_touched() {
+        let mut r = Recorder::new();
+        let p = pic_platform(&[6, 6, 15, 0xa, 0, 2, 0, 1, 0x1a, 0, 11, 0x06, 0x02]);
+        let heads = [(15, 0), (15, 1), (11, 0), (11, 1)].map(|(w, h)| pic::Head::new(w, h));
+        for h in heads {
+            h.write(&mut r, pic::CONTROL, 0x0000_0040);
+        }
+        r.ops.clear();
+        restore_heads(&mut r, &p);
+        for h in heads {
+            assert_eq!(h.read(&mut r, pic::CONTROL), 0x0000_0240, "widget {} head {}", h.widget, h.head);
+        }
+        assert_eq!(r.io_writes().len(), 4, "one Control write a head");
+    }
+
+    #[test]
+    fn a_pic_boards_restore_keeps_the_control_bits_it_does_not_own() {
+        let mut r = Recorder::new();
+        let p = pic_platform(&[5, 6, 15, 0xb, 0, 1, 0, 1, 0x0c, 0x06]);
+        let h = pic::Head::new(15, 1);
+        h.write(&mut r, pic::CONTROL, 0x0001_0000_0000_0000 | 0x0040_0000 | 0x30);
+        restore_heads(&mut r, &p);
+        assert_eq!(h.read(&mut r, pic::CONTROL), 0x0001_0000_0040_0230);
+    }
+
+    #[test]
+    fn the_stages_service_is_taken_on_every_board_that_has_one() {
+        use crate::bootvars::StageWords;
+        let w = |e| Some(StageWords { page: (0x3000, 0x1000), irix_entry: e });
+        assert_eq!(service_entry(w(0xa045_0100)), Some(0xa045_0100));
+        assert_eq!(service_entry(w(0)), None, "a stage built without the way back");
+        assert_eq!(service_entry(None), None, "no stage words at all");
     }
 
     /// A recorder whose RT counter advances 1 ms a read, so a one-second wait ends in about a thousand reads.

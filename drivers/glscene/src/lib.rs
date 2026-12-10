@@ -38,6 +38,7 @@ extern "C" {
     fn QueryPerformanceCounter(v: *mut i64) -> i32;
     fn QueryPerformanceFrequency(v: *mut i64) -> i32;
     fn ExitProcess(code: u32) -> !;
+    fn GetCommandLineA() -> *const u8;
 
     fn wglCreateContext(hdc: Hdc) -> Handle;
     fn wglMakeCurrent(hdc: Hdc, rc: Handle) -> i32;
@@ -96,6 +97,10 @@ const PFD_SUPPORT_OPENGL: u32 = 0x20;
 /// Where the window is: clear of the taskbar, the done bar and the pointer's parking place.
 const WIN_X: i32 = 100;
 const WIN_Y: i32 = 100;
+/// The triangle check's second window, to the right of the first.
+const TRI_GAP: i32 = 300;
+/// `tri_frame`'s mode for a window that leaves the ICD's default alone.
+const DEFAULT_MODE: u32 = u32::MAX;
 
 /// `opengl32`'s entry points as [`Api`], so the scene is the same code that the host tests render.
 struct Opengl32;
@@ -285,6 +290,119 @@ unsafe fn register_icd() {
     }
 }
 
+/// A window with a device pixel format and a GL context on it: (window, device context, context), or None.
+unsafe fn make_window(x: i32) -> Option<(Handle, Hdc, Handle)> {
+    let hwnd = CreateWindowExA(WS_EX_TOPMOST, b"STATIC\0".as_ptr(), b"\0".as_ptr(), WS_POPUP_VISIBLE, x, WIN_Y, scene::WIDTH, scene::HEIGHT, null_mut(), null_mut(), null_mut(), null_mut());
+    let hdc = GetDC(hwnd);
+    Sleep(1_000);
+    let mut pfd = [0u8; 40];
+    let n = DescribePixelFormat(hdc, 1, 40, pfd.as_mut_ptr());
+    for i in 1..=n {
+        DescribePixelFormat(hdc, i, 40, pfd.as_mut_ptr());
+        let flags = u32::from_le_bytes([pfd[4], pfd[5], pfd[6], pfd[7]]);
+        if flags & PFD_GENERIC_FORMAT == 0 && flags & PFD_DOUBLEBUFFER != 0 && flags & PFD_SUPPORT_OPENGL != 0 {
+            SetPixelFormat(hdc, i, pfd.as_ptr());
+            let rc = wglCreateContext(hdc);
+            return if rc.is_null() { None } else { Some((hwnd, hdc, rc)) };
+        }
+    }
+    None
+}
+
+/// Draws `scene::draw_tris` in the window whose context is current and swaps. Returns the display driver's counters and the
+/// ICD's, read after the frame, and the hash of the frame the ICD holds.
+unsafe fn tri_frame(screen: Hdc, hdc: Hdc, mode: u32) -> ([u32; 32], [u32; 32], u64) {
+    let set_hw = wglGetProcAddress(b"glOrigamiHardware\0".as_ptr());
+    if !set_hw.is_null() && mode != DEFAULT_MODE {
+        core::mem::transmute::<*const c_void, unsafe extern "C" fn(u32)>(set_hw)(mode);
+    }
+    ExtEscape(screen, ESC_RESET, 0, null(), 0, null_mut());
+    scene::draw_tris(&mut Opengl32);
+    glFinish();
+    SwapBuffers(hdc);
+    let mut d = [0u32; 32];
+    ExtEscape(screen, ESC_STATS, 0, null(), 128, d.as_mut_ptr() as *mut u8);
+    let mut i = [0u32; 32];
+    let g = wglGetProcAddress(b"glGetOrigamiStats\0".as_ptr());
+    if !g.is_null() {
+        core::mem::transmute::<*const c_void, unsafe extern "C" fn(*mut u32)>(g)(i.as_mut_ptr());
+    }
+    let (w, h) = (scene::WIDTH as usize, scene::HEIGHT as usize);
+    let px = VirtualAlloc(null_mut(), (w * h * 4) as u32, MEM_COMMIT_RESERVE, PAGE_READWRITE) as *mut u8;
+    glReadPixels(0, 0, w as i32, h as i32, RGBA, UNSIGNED_BYTE, px);
+    (d, i, scene::hash((0..w * h * 4).map(|k| *px.add(k))))
+}
+
+/// The triangle check: the same Z-buffered, untextured scene in two windows, the first as spans (the software path: the CPU
+/// rasterises) and the second as triangles for the display driver's rendering engine. The host compares the two crops.
+unsafe fn tri_main(screen: Hdc, cx: i32, cy: i32) -> ! {
+    let mut o = Out { buf: [0; 1280], n: 0, line: 0 };
+    let (Some(a), Some(b), Some(c)) = (make_window(WIN_X), make_window(WIN_X + TRI_GAP), make_window(WIN_X + 2 * TRI_GAP)) else {
+        o.s("gl tri no device pixel format");
+        say(screen, &mut o);
+        flush(screen, &mut o);
+        ExitProcess(1)
+    };
+    wglMakeCurrent(a.1, a.2);
+    o.s("gl tri renderer=");
+    o.cstr(glGetString(RENDERER));
+    say(screen, &mut o);
+    let (da, ia, ha) = tri_frame(screen, a.1, 1);
+    wglMakeCurrent(b.1, b.2);
+    let (db, ib, hb) = tri_frame(screen, b.1, 2);
+    // a third window that never calls glOrigamiHardware: its frame must go as spans
+    wglMakeCurrent(c.1, c.2);
+    let (dc, ic, _) = tri_frame(screen, c.1, DEFAULT_MODE);
+    let err = glGetError();
+
+    // the byte-rule probe's readings, taken by the miniport when the stats escape asks: the CRIME ID as two words, the engine status word, GBE's ID, the verdict
+    o.s("gl tri rule");
+    for (k, v) in ["passthrough", "id", "id_hi", "status", "gbe", "verdict"].iter().zip(&da[8..14]) {
+        o.s(" ");
+        o.s(k);
+        o.s("=");
+        o.num(*v as u64, 16);
+    }
+    say(screen, &mut o);
+    // ICD counters: 15 frames sent as engine ops, 16 triangles in them; the display driver's: 6 bus writes, 29 triangles drawn
+    for (name, d, i) in [("spans", &da, &ia), ("engine", &db, &ib), ("default", &dc, &ic)] {
+        o.s("gl tri ");
+        o.s(name);
+        o.kv("stores", d[6]);
+        o.kv("eng_frames", i[15]);
+        o.kv("eng_tris", i[16]);
+        o.kv("icd_tris", i[4]);
+        o.kv("chip_tris", d[29]);
+        say(screen, &mut o);
+    }
+    o.s("gl tri frame hash=");
+    o.num(ha, 16);
+    o.kv("equal", (ha == hb) as u32);
+    o.kv("error", err);
+    say(screen, &mut o);
+    // a white bar above the taskbar tells the host both windows are on the screen
+    let white = CreateSolidBrush(0xFF_FF_FF);
+    SelectObject(screen, white);
+    PatBlt(screen, cx - 124, cy - 39, 100, 10, PATCOPY);
+    GdiFlush();
+    Sleep(60_000);
+    flush(screen, &mut o);
+    wglMakeCurrent(null_mut(), null_mut());
+    ExitProcess(0)
+}
+
+/// Whether the command line says `tri`.
+unsafe fn wants_tri() -> bool {
+    let mut p = GetCommandLineA();
+    while *p != 0 {
+        if *p == b't' && *p.add(1) == b'r' && *p.add(2) == b'i' {
+            return true;
+        }
+        p = p.add(1);
+    }
+    false
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn start() -> ! {
     // let the logon finish and the shell's own painting settle before drawing on top of it
@@ -293,6 +411,9 @@ pub unsafe extern "C" fn start() -> ! {
     let screen = GetDC(null_mut());
     let (cx, cy) = (GetDeviceCaps(screen, 8), GetDeviceCaps(screen, 10));
     SetCursorPos(cx - 2, cy - 2);
+    if wants_tri() {
+        tri_main(screen, cx, cy);
+    }
     let hwnd = CreateWindowExA(WS_EX_TOPMOST, b"STATIC\0".as_ptr(), b"\0".as_ptr(), WS_POPUP_VISIBLE, WIN_X, WIN_Y, scene::WIDTH, scene::HEIGHT, null_mut(), null_mut(), null_mut(), null_mut());
     let hdc = GetDC(hwnd);
     Sleep(2_000);
@@ -377,7 +498,7 @@ pub unsafe extern "C" fn start() -> ! {
     let mut freq = 0i64;
     QueryPerformanceFrequency(&mut freq);
     let mut frame = [(0u32, 0u32, 0u32); 4];
-    let mut counters = ([0u32; 16], [0u32; 32]);
+    let mut counters = ([0u32; 32], [0u32; 32]);
     for (pass, f) in frame.iter_mut().enumerate() {
         if !set_hw.is_null() {
             core::mem::transmute::<*const c_void, unsafe extern "C" fn(u32)>(set_hw)((pass & 1) as u32);

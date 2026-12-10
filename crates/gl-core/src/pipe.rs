@@ -69,12 +69,21 @@ impl<R: Raster> Gl<R> {
         }
         self.begin_mode = Some(mode);
         self.verts.clear();
+        self.geom.route = self.route_next();
+        if self.geom.route.board() {
+            self.geom_begin(mode);
+        }
     }
 
     pub fn end(&mut self) {
         let Some(mode) = self.begin_mode.take() else { return self.err(INVALID_OPERATION) };
+        if self.geom.route.board() {
+            self.geom_end();
+        }
         let v = core::mem::take(&mut self.verts);
-        self.assemble(mode, &v);
+        if self.geom.route.cpu() {
+            self.assemble(mode, &v);
+        }
         self.verts = v;
         self.verts.clear();
     }
@@ -83,8 +92,13 @@ impl<R: Raster> Gl<R> {
         if self.begin_mode.is_none() {
             return self.err(INVALID_OPERATION);
         }
-        let v = self.transform([x, y, z, w]);
-        self.verts.push(v);
+        if self.geom.route.board() {
+            self.geom_vertex([x, y, z, w]);
+        }
+        if self.geom.route.cpu() {
+            let v = self.transform([x, y, z, w]);
+            self.verts.push(v);
+        }
         self.stats.vertices += 1;
     }
 

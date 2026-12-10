@@ -207,6 +207,24 @@ mod tests {
     }
 
     #[test]
+    fn the_stages_eaddr_is_answered_from_its_page_and_is_enoent_when_it_published_none() {
+        let mut page = vec![0u8; 0x1000];
+        let mut stage = Env::new();
+        stage.set(b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe");
+        let mut env = Env::new();
+        let mut out = [0xaau8; 18];
+        assert!(NvBlock { page: &mut page }.write(&stage));
+        assert_eq!(get(&mut page, &mut env, b"eaddr", &mut out), ENOENT, "a stage with no source publishes none");
+        stage.set(b"eaddr", b"08:00:69:12:34:56");
+        assert!(NvBlock { page: &mut page }.write(&stage));
+        assert!(!in_nvram(b"eaddr"), "the page, not the Timekeeper, holds it");
+        assert_eq!(get(&mut page, &mut env, b"eaddr", &mut out), ESUCCESS);
+        assert_eq!(&out, b"08:00:69:12:34:56\0");
+        let mut short = [0u8; 17];
+        assert_eq!(get(&mut page, &mut env, b"EADDR", &mut short), ENOMEM, "no room for the NUL");
+    }
+
+    #[test]
     fn a_name_with_an_equals_sign_or_a_value_the_page_cannot_hold_leaves_the_page_as_it_was() {
         let mut page = vec![0u8; 0x1000];
         let mut env = Env::new();

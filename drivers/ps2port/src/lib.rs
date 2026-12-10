@@ -1,5 +1,6 @@
 //! The port driver for a PS/2 keyboard and mouse controller without an 8042, in place of `i8042prt.sys`,
-//! with the controller left to a [`Chip`]. It makes `\Device\KeyboardPort0` and `\Device\PointerPort0`,
+//! with the controller left to a [`Chip`]. It makes `\Device\KeyboardPort<m>` and `\Device\PointerPort<m>`
+//! (the first free `m` of each) and names its own service in the device map,
 //! takes the class drivers' connect requests and, from a 15 ms timer, reads the two receive paths and
 //! calls the class service callbacks. Polled: no interrupt is enabled. A driver crate supplies the chip,
 //! `DriverEntry` and the panic handler.
@@ -19,6 +20,7 @@ pub const NO_SUCH_DEVICE: NtStatus = 0xc000_000eu32 as i32;
 const INVALID_DEVICE_REQUEST: NtStatus = 0xc000_0010u32 as i32;
 const BUFFER_TOO_SMALL: NtStatus = 0xc000_0023u32 as i32;
 const SHARING_VIOLATION: NtStatus = 0xc000_0043u32 as i32;
+const NAME_COLLISION: NtStatus = 0xc000_0035u32 as i32;
 
 // Offsets into the NT 4.0 structures (MIPS o32), from a clang probe of the DDK headers.
 const DRV_MAJOR_FUNCTION: usize = 56;
@@ -171,6 +173,7 @@ fn g() -> &'static mut Globals {
 extern "C" {
     fn IoCreateDevice(driver: *mut c_void, ext: u32, name: *const UnicodeString, ty: u32, chars: u32, excl: u8, out: *mut *mut c_void) -> NtStatus;
     fn IofCompleteRequest(irp: *mut c_void, boost: i8);
+    fn IoDeleteDevice(dev: *mut c_void);
     fn IoRegisterShutdownNotification(dev: *mut c_void) -> NtStatus;
     fn RtlInitUnicodeString(dst: *mut UnicodeString, src: *const u16);
     fn RtlWriteRegistryValue(rel: u32, path: *const u16, name: *const u16, ty: u32, data: *const c_void, len: u32) -> NtStatus;
@@ -255,6 +258,8 @@ const MOU_PORT: usize = 1;
 pub trait Chip {
     /// The driver's name, which prefixes its console lines.
     const NAME: &'static str;
+    /// The driver's service key name under `Services`, which the device map points at.
+    const SERVICE: &'static str;
     /// False for a chip whose devices are not PS/2 (USB): no device reset at start-up, and the
     /// poll takes [`Chip::events`] instead of [`Chip::recv`].
     const PS2: bool = true;
@@ -524,32 +529,123 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
     }
 }
 
-unsafe fn make_device(driver: *mut c_void, name: *const u16, mouse: bool) -> *mut c_void {
-    let mut u = UnicodeString { length: 0, max: 0, buffer: null_mut() };
-    RtlInitUnicodeString(&mut u, name);
-    let mut dev: *mut c_void = null_mut();
-    if IoCreateDevice(driver, size_of::<PortExt>() as u32, &u, FILE_DEVICE_8042_PORT, 0, 0, &mut dev) != SUCCESS {
-        return null_mut();
-    }
-    let p = dev as *mut u8;
-    *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
-    let e = &mut *(*p.add(DEV_EXTENSION).cast::<*mut PortExt>());
-    e.mouse = mouse;
-    e.enabled = false;
-    e.connect = ConnectData { class_device: null_mut(), class_service: 0 };
-    // clear DO_DEVICE_INITIALIZING (0x80)
-    *p.add(DEV_FLAGS).cast::<u32>() &= !0x80;
-    dev
+const NAME_CAP: usize = 96;
+
+/// A NUL-terminated UTF-16 name built on the stack from ASCII parts.
+pub struct WName {
+    buf: [u16; NAME_CAP],
+    len: usize,
 }
 
-unsafe fn device_map(key: *const u16, name: *const u16) {
-    // the class drivers count these values to learn how many ports there are
-    let path = wstr!("\\Registry\\Machine\\System\\CurrentControlSet\\Services\\i8042prt\\Parameters");
-    let mut n = 0;
-    while *path.add(n) != 0 {
-        n += 1;
+impl WName {
+    fn new(parts: &[&str]) -> WName {
+        let mut w = WName { buf: [0; NAME_CAP], len: 0 };
+        for &b in parts.iter().flat_map(|p| p.as_bytes()) {
+            w.push(b);
+        }
+        w
     }
-    RtlWriteRegistryValue(4, key, name, 1, path.cast(), (2 * n) as u32);
+
+    fn push(&mut self, b: u8) {
+        if self.len < self.buf.len() - 1 {
+            self.buf[self.len] = b as u16;
+            self.len += 1;
+        }
+    }
+
+    /// `prefix` and the decimal `unit`.
+    fn unit(prefix: &str, unit: u32) -> WName {
+        let mut w = WName::new(&[prefix]);
+        if unit >= 10 {
+            w.push(b'0' + (unit / 10 % 10) as u8);
+        }
+        w.push(b'0' + (unit % 10) as u8);
+        w
+    }
+
+    /// The characters, without the terminator.
+    pub fn units(&self) -> &[u16] {
+        &self.buf[..self.len]
+    }
+
+    fn as_ptr(&self) -> *const u16 {
+        self.buf.as_ptr()
+    }
+}
+
+/// How many `<prefix><m>` names are tried before giving up.
+const MAX_UNITS: u32 = 16;
+
+/// Calls `create` with `<prefix>0`, `<prefix>1`, ... until one is not taken, and returns what it made and the name.
+fn first_free<T>(prefix: &str, mut create: impl FnMut(&WName) -> Result<T, NtStatus>) -> Result<(T, WName), NtStatus> {
+    for m in 0..MAX_UNITS {
+        let name = WName::unit(prefix, m);
+        match create(&name) {
+            Ok(v) => return Ok((v, name)),
+            Err(NAME_COLLISION) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(NAME_COLLISION)
+}
+
+unsafe fn make_device(driver: *mut c_void, prefix: &str, mouse: bool) -> Result<(*mut c_void, WName), NtStatus> {
+    first_free(prefix, |name| {
+        let mut u = UnicodeString { length: 0, max: 0, buffer: null_mut() };
+        RtlInitUnicodeString(&mut u, name.as_ptr());
+        let mut dev: *mut c_void = null_mut();
+        match IoCreateDevice(driver, size_of::<PortExt>() as u32, &u, FILE_DEVICE_8042_PORT, 0, 0, &mut dev) {
+            SUCCESS => Ok(dev),
+            e => Err(e),
+        }
+    })
+    .map(|(dev, name)| {
+        let p = dev as *mut u8;
+        *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
+        let e = &mut *(*p.add(DEV_EXTENSION).cast::<*mut PortExt>());
+        e.mouse = mouse;
+        e.enabled = false;
+        e.connect = ConnectData { class_device: null_mut(), class_service: 0 };
+        // clear DO_DEVICE_INITIALIZING (0x80)
+        *p.add(DEV_FLAGS).cast::<u32>() &= !0x80;
+        (dev, name)
+    })
+}
+
+const SERVICES_KEY: &str = "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\";
+
+/// Fails the build of a chip whose `SERVICE` would not fit the device-map data.
+struct ServiceFits<C>(core::marker::PhantomData<C>);
+
+impl<C: Chip> ServiceFits<C> {
+    const OK: () = assert!(SERVICES_KEY.len() + C::SERVICE.len() < NAME_CAP, "SERVICE is too long for WName");
+}
+
+/// The device-map value data: the registry path of the driver's service key.
+pub fn device_map_data<C: Chip>() -> WName {
+    let () = ServiceFits::<C>::OK;
+    WName::new(&[SERVICES_KEY, C::SERVICE])
+}
+
+/// Both port devices; when the pointer one fails the keyboard one is deleted again and the failure says which it was.
+fn make_ports<T: Copy>(
+    mut make: impl FnMut(&str, bool) -> Result<(T, WName), NtStatus>,
+    mut delete: impl FnMut(T),
+) -> Result<((T, WName), (T, WName)), (&'static str, NtStatus)> {
+    let kbd = make("\\Device\\KeyboardPort", false).map_err(|e| ("cannot create the keyboard port device, status ", e))?;
+    match make("\\Device\\PointerPort", true) {
+        Ok(mou) => Ok((kbd, mou)),
+        Err(e) => {
+            delete(kbd.0);
+            Err(("cannot create the pointer port device, status ", e))
+        }
+    }
+}
+
+unsafe fn device_map<C: Chip>(key: *const u16, name: &WName) {
+    // the class drivers count these values to learn how many ports there are
+    let data = device_map_data::<C>();
+    RtlWriteRegistryValue(4, key, name.as_ptr(), 1, data.as_ptr().cast(), 2 * data.len as u32);
 }
 
 /// What a driver crate's `DriverEntry` calls.
@@ -572,17 +668,20 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
         *mf.add(IRP_MJ_SHUTDOWN) = dispatch_shutdown::<C> as *const () as usize;
     }
 
-    g().kbd_dev = make_device(driver, wstr!("\\Device\\KeyboardPort0"), false);
-    g().mou_dev = make_device(driver, wstr!("\\Device\\PointerPort0"), true);
-    if g().kbd_dev.is_null() || g().mou_dev.is_null() {
-        say(C::NAME, "cannot create the port devices");
-        return UNSUCCESSFUL;
-    }
+    let ((kbd, kbd_name), (mou, mou_name)) = match make_ports(|prefix, mouse| make_device(driver, prefix, mouse), |dev| IoDeleteDevice(dev)) {
+        Ok(ports) => ports,
+        Err((what, status)) => {
+            say_hex(C::NAME, what, Some(status as u32));
+            return status;
+        }
+    };
+    g().kbd_dev = kbd;
+    g().mou_dev = mou;
     if C::SHUTDOWN {
         IoRegisterShutdownNotification(g().kbd_dev);
     }
-    device_map(wstr!("KeyboardPort"), wstr!("\\Device\\KeyboardPort0"));
-    device_map(wstr!("PointerPort"), wstr!("\\Device\\PointerPort0"));
+    device_map::<C>(wstr!("KeyboardPort"), &kbd_name);
+    device_map::<C>(wstr!("PointerPort"), &mou_name);
 
     let (t, d) = (g().timer.0.as_mut_ptr().cast::<c_void>(), g().dpc.0.as_mut_ptr().cast::<c_void>());
     KeInitializeDpc(d, poll::<C>, null_mut());
@@ -591,3 +690,6 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     say(C::NAME, "ready");
     SUCCESS
 }
+
+#[cfg(test)]
+mod tests;

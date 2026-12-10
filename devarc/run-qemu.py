@@ -14,7 +14,8 @@ memory configuration, so a loader device would write into nothing. Pass "-" and 
 
 ip27prom is the Origin 200 as the chain loader boots it: FLASH.BIN is SGI's stock PROM payload, the machine runs from the
 reset vector with no byte-order property, and DEVARC_PRELUDE="STEP;STEP;..." drives the PROM's menu first. A STEP is
-`expect:TEXT` or `expect:TEXT#N` (wait for the console to show TEXT, N times), `send:TEXT` (type it and Enter) or `sleep:SECONDS`.
+`expect:TEXT` or `expect:TEXT#N` (wait for the console to show TEXT, N times), `send:TEXT` (type it and Enter), `sleep:SECONDS`,
+`gate:X+Y+W+H+SHA` (wait for that crop of the screen, as DEVARC_INPUT's gates do) or `key:NAME` (a monitor `sendkey`, to log on to NT between menus).
 The disks (the boot disk with the shim, the NT disk) are DEVARC_QEMU_ARGS. A little-endian restart comes from the node's
 flash, as the chain loader makes it, so the restart hack of the other Origin boards is off.
 
@@ -117,17 +118,18 @@ def crop_sha(path, x, y, w, h):
 
 
 def wait_screen(mon, board, gate, deadline, tmp):
-    """Polls the screen until the gate's crop matches or the deadline passes."""
+    """Polls the screen until the gate's crop matches (True) or the deadline passes (False)."""
     x, y, w, h, sha = gate.split("+")
     while time.time() < deadline:
         monitor(mon, "screendump " + tmp)
         try:
             if crop_sha(tmp, int(x), int(y), int(w), int(h)) == sha:
                 time.sleep(2)  # let the window finish drawing
-                return
+                return True
         except (OSError, ValueError, IndexError):
             pass
         idle(mon, board, 3)
+    return False
 
 
 def bootcheck():
@@ -213,8 +215,8 @@ def drain(conn):
         pass
 
 
-def prelude(conn, log, steps, mon, stage_path=None):
-    """The chain loader's PROM dialogue: wait for console text, type lines."""
+def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
+    """The chain loader's PROM dialogue: wait for console text, type lines, and (`gate:X+Y+W+H+SHA`, `key:NAME`) log on to NT between menus."""
     stage = None
     for step in steps.split(";"):
         kind, _, arg = step.partition(":")
@@ -229,6 +231,11 @@ def prelude(conn, log, steps, mon, stage_path=None):
                 stage.connect(stage_path)
                 threading.Thread(target=drain, args=(stage,), daemon=True).start()
             stage.sendall(arg.encode() + b"\r")
+        elif kind == "gate":
+            if not wait_screen(mon, board, arg, time.time() + float(os.environ.get("EXPECT_SECS", "600")), log + ".gate.ppm"):
+                raise SystemExit(f"run-qemu: the screen never showed {arg!r}")
+        elif kind == "key":
+            monitor(mon, "sendkey " + arg)
         elif kind == "expect":
             text, _, nth = arg.partition("#")  # TEXT#N waits for the Nth occurrence
             end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))
@@ -336,7 +343,7 @@ def main():
                 c.connect(f"{d}/ser")
                 # the PROM's L1 console stalls while a connected client does not read (the log has the text)
                 threading.Thread(target=drain, args=(c,), daemon=True).start()
-                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2")
+                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2", board)
             if send:
                 import socket
                 delay, text = send.split(":", 1)

@@ -154,6 +154,9 @@ pub enum Exit {
 /// Where the stage's firmware regions are, for the memory list.
 pub struct Layout {
     pub ram_pages: u32,
+    /// RAM past this page is not offered: `memdesc::RAM_CAP_PAGES`, or `KSEG0_CAP_PAGES` for a machine that describes more. Every
+    /// machine sets it; EMPTY holds zero so the static stays in .bss.
+    pub ram_cap_pages: u32,
     /// `(first page, end page, type)`, sorted: the exception and parameter pages, the stage's own
     /// code, data and stack, and what must outlive the boot.
     pub fixed: [(u32, u32, u32); 8],
@@ -163,7 +166,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub const EMPTY: Layout = Layout { ram_pages: 0, fixed: [(0, 0, 0); 8], nfixed: 0, extra: (0, 0) };
+    pub const EMPTY: Layout = Layout { ram_pages: 0, ram_cap_pages: 0, fixed: [(0, 0, 0); 8], nfixed: 0, extra: (0, 0) };
 }
 
 const SETUPLDR: &[u8] = b"\\mips\\setupldr";
@@ -231,7 +234,7 @@ impl Stage {
 
     fn rebuild_memory(&mut self) {
         let l = &self.layout;
-        self.mem.rebuild(l.ram_pages, &l.fixed[..l.nfixed], self.loaded, l.extra);
+        self.mem.rebuild(l.ram_pages, l.ram_cap_pages, &l.fixed[..l.nfixed], self.loaded, l.extra);
     }
 
     // ---- files
