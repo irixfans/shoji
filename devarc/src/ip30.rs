@@ -33,10 +33,19 @@ const PERMANENT_PAGES: (u32, u32) = (2, 4);
 const BRIDGE_PHYS: u32 = 0x1f00_0000;
 const VA_BRIDGE: u32 = 0xa000_0000 | BRIDGE_PHYS;
 const HEART_BANKS: u32 = 0xaff0_0020;
+/// HEART's processor ID register, which reads the number of the processor making the read, and its status word.
+const HEART_PRID: u32 = 0xaff5_0000;
+const HEART_STATUS: u32 = 0xaff0_0080;
 /// The IOC3 is device 2 of the onboard Bridge, reached through window 2.
 const IOC3_DEV: u32 = 2;
 const IOC3_WIN: u32 = 0x60_0000;
-const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
+/// The IOC3's BAR0 as a PCI address, and its UART blocks as offsets from it (crates/ioc3: port A is the console, B is the one
+/// `ioc3ser` takes). The tree's serial nodes carry BAR-relative addresses, which is what that driver compares and claims.
+const IOC3_BAR: u32 = 0x1000_0000;
+const UART_A_OFF: u32 = 0x2_0178;
+const UART_B_OFF: u32 = 0x2_0170;
+const UART_LEN: u32 = 8;
+const UART: u32 = VA_BRIDGE + IOC3_WIN + UART_A_OFF; // byte registers, stride 1
 /// HEART's Crossbow widget, which the Bridge's direct map and interrupt packets name.
 const HEART_WIDGET: u32 = 8;
 /// Bridge pin of the IOC3's SuperIO interrupt (Linux and OpenBSD, and the model's wiring).
@@ -59,6 +68,21 @@ global_asm!(
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",
+    // A processor whose HEART processor ID is not 0 parks instead of running the stage: the ID register reads as a
+    // big-endian doubleword, so a little-endian `ld` gets the number in the top byte. 64-bit loads need Status.KX.
+    // The banks below are written once, so this comes first. $24 becomes the restart block this processor takes.
+    "  .set mips3",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $10, {prid_hi}",
+    "  ld $12, 0($10)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  dsrl32 $24, $12, 24",
+    "  bnez $24, secondary",
+    "  nop",
+    "boot_processor:",
     // RAM answers at physical 0 only after HEART's four bank descriptors (32-bit words at 0x20)
     // carry the wrapped base: each valid one gets 0x1f0 added to its base, 9 bits in 32 MiB units.
     // A little-endian processor reads and writes these big-endian words byte-reversed. No RAM is
@@ -112,6 +136,40 @@ global_asm!(
     "  addiu $9, $9, 4",
     "4: j fw_main",
     "  nop",
+    // Wait for the SPB's restart blocks, take the one of this processor's number ($24), mark it ready and wait for the
+    // HAL to set ProcessorStart (bit 8 of BootStatus). It then loads a0 and the entry address from the save area and
+    // jumps there with interrupts off, in kernel mode with the FPU on. The blocks are contiguous (`arcfw::restart::Blocks`)
+    // and the link in the block before this one's (offset 12 less 64) is set once this one is built. A restart leaves the
+    // SPB and the links stale until .bss is cleared and the blocks rebuilt, which loses a READY set meanwhile, so the whole
+    // check repeats until START, and READY is set only while START is clear (a store over START would lose the HAL's).
+    "secondary:",
+    "  lui $9, 0xa000",
+    "  lw $10, 0x1000($9)",
+    "  lui $11, 0x5343",
+    "  ori $11, $11, 0x5241",
+    "  bne $10, $11, secondary",
+    "  lw $10, 0x100c($9)",
+    "  beqz $10, secondary",
+    "  sll $11, $24, 6",
+    "  addu $10, $10, $11",
+    "  lw $10, -52($10)",
+    "  beqz $10, secondary",
+    "  nop",
+    "  lw $11, 28($10)",
+    "  andi $12, $11, 0x100",
+    "  bnez $12, 3f",
+    "  andi $12, $11, 0x40",
+    "  bnez $12, secondary",
+    "  ori $11, $11, 0x40",
+    "  b secondary",
+    "  sw $11, 28($10)",
+    "3: lw $4, 40($10)",
+    "  lw $9, 44($10)",
+    "  lui $8, 0x2000",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $9",
+    "  nop",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
@@ -138,6 +196,19 @@ global_asm!(
     "6: j fw_exception",
     "  lui $29, 0xa005",
     ".text",
+    // heart_status() -> u64: HEART's status word through a 64-bit load, which needs Status.KX. It reads byte-reversed.
+    ".globl heart_status",
+    "heart_status:",
+    "  lui $8, {status}",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $10, {status_hi}",
+    "  ld $2, {status_lo}($10)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $31",
+    "  dsrl32 $3, $2, 0",
     ".globl probe_read",
     "probe_read:",
     "probe_lw:",
@@ -149,6 +220,9 @@ global_asm!(
     "  jr $31",
     "  li $3, 1",
     status = const STATUS_HI,
+    prid_hi = const HEART_PRID >> 16,
+    status_hi = const HEART_STATUS >> 16,
+    status_lo = const HEART_STATUS & 0xffff,
     banks_hi = const HEART_BANKS >> 16,
     banks_lo = const HEART_BANKS & 0xffff,
 );
@@ -156,6 +230,19 @@ global_asm!(
 unsafe extern "C" {
     /// A 32-bit load that survives a bus error: `(value, 0)`, or `(!0, 1)` when it faulted.
     fn probe_read(addr: u32) -> u64;
+    /// HEART's status word as a little-endian processor reads it.
+    fn heart_status() -> u64;
+}
+
+/// Processors HEART found: one present bit each in status bits 7:4 (software expectation: the PROM and the IRIX kernel
+/// read them), and the boot processor is always there.
+fn cpus_present(status: u64) -> u32 {
+    ((status >> 4) & 0xf).count_ones().max(1)
+}
+
+/// One restart block and one processor node for each.
+fn cpu_count() -> u32 {
+    cpus_present(unsafe { heart_status() }.swap_bytes())
 }
 
 /// A load at `addr`, `None` if the access takes a bus error.
@@ -206,10 +293,14 @@ unsafe fn bridge32(off: u32, v: u32) {
 /// slot offset 4, byte-swapped); once SYS_END is clear the model answers at the slot offset. Swap
 /// bits first, SYS_END last.
 unsafe fn hand_off_bridge() {
+    unsafe { hand_off_bridge_at(VA_BRIDGE) }
+}
+
+unsafe fn hand_off_bridge_at(base: u32) {
     const SYS_END: u32 = 1 << 9;
     const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
-    let rd = |at: u32| unsafe { read_volatile((VA_BRIDGE + at + 4) as *const u32).swap_bytes() };
-    let wr = |at: u32, v: u32| unsafe { write_volatile((VA_BRIDGE + at + 4) as *mut u32, v.swap_bytes()) };
+    let rd = |at: u32| unsafe { read_volatile((base + at + 4) as *const u32).swap_bytes() };
+    let wr = |at: u32, v: u32| unsafe { write_volatile((base + at + 4) as *mut u32, v.swap_bytes()) };
     for dev in 0..8 {
         let at = 0x200 + 8 * dev;
         let v = rd(at);
@@ -245,6 +336,66 @@ fn probe_slots() -> [Slot; 8] {
         *slot = Slot { present: true, vendor: id as u16, device: (id >> 16) as u16, class };
     }
     s
+}
+
+// ---- the PCI module and the PCI adapter
+
+/// The small window of Crossbow widget `w` through KSEG1.
+const fn widget_va(w: u32) -> u32 {
+    0xa000_0000 | 0x1000_0000 | w << 24
+}
+
+/// A Bridge or XBridge identification word: part 0xc002 / manufacturer 0x036, or 0xd002 / 0x024 (Linux `ip30-xtalk.c` takes either).
+fn is_bridge(id: u32) -> bool {
+    matches!((id >> 12 & 0xffff, id >> 1 & 0x7ff), (0xc002, 0x036) | (0xd002, 0x024))
+}
+
+/// The module's Crossbow port, and the device slots its Bridge is known to have (software slots 1 to 3); an adapter's is device 1.
+/// Devices 0 and 4 to 7 are unknown (chips `devices/octane-pci-module`): never read.
+const MODULE_WIDGET: u32 = 13;
+const MODULE_DEVICES: u32 = 0b1110;
+const ADAPTER_DEVICES: u32 = 0b0010;
+
+/// An expansion Bridge: its widget and the mask of device slots holding a card.
+#[derive(Clone, Copy)]
+struct Expansion {
+    widget: u32,
+    present: u32,
+}
+
+/// The Bridges on Crossbow ports 13 down to 9, at most two: the PCI module and a one-slot PCI adapter. Each is handed off as the
+/// onboard one is and given the direct map to HEART's wrapped bank; the HAL does the rest.
+fn probe_expansions() -> [Option<Expansion>; 2] {
+    let mut out = [None; 2];
+    let mut n = 0;
+    for widget in (9..=MODULE_WIDGET).rev() {
+        let base = widget_va(widget);
+        let Some(raw) = guarded_read(base + 4) else { continue };
+        // out of reset a Bridge is in big-endian system mode: its word at offset 4 reads byte-swapped
+        if !is_bridge(raw.swap_bytes()) {
+            continue;
+        }
+        if n == out.len() {
+            arcfw::p!("PCI Bridge at widget {} left alone: the HAL serves two expansions\n", widget);
+            continue;
+        }
+        unsafe {
+            hand_off_bridge_at(base);
+            write_volatile((base + 0x80) as *mut u32, HEART_WIDGET << 20 | DIRECT_OFFSET_WRAPPED);
+        }
+        let devices = if widget == MODULE_WIDGET { MODULE_DEVICES } else { ADAPTER_DEVICES };
+        let mut present = 0;
+        for d in (0..8).filter(|d| devices >> d & 1 != 0) {
+            let Some(id) = guarded_read(base + cfg(d, 0)) else { continue };
+            if id != 0xffff_ffff && id != 0 {
+                present |= 1 << d;
+                arcfw::p!("PCI bus {} (widget {}) slot {}: {:04x}:{:04x}\n", n + 1, widget, d, id as u16, (id >> 16) as u16);
+            }
+        }
+        out[n] = Some(Expansion { widget, present });
+        n += 1;
+    }
+    out
 }
 
 // ---- the platform
@@ -330,14 +481,29 @@ fn cache_keys() -> (u32, u32) {
 /// The platform block the HAL reads from the system node: a partial resource list with one
 /// device-specific descriptor holding these words: layout version 4, board kind (4, Octane), the
 /// onboard Bridge's widget, HEART's widget, CPU count, the IOC3's pin and device, and the mask of
-/// the Bridge's slots holding a card.
-fn platform_config(slots: u32) -> [u8; 56] {
-    let words: [u32; 14] = [0x0002_0001, 1, 0x0000_0005, 32, 0, 0, 4, BOARD_KIND, 15, HEART_WIDGET, 1, IOC3_PIN, IOC3_DEV, slots];
-    let mut b = [0u8; 56];
-    for (i, w) in words.iter().enumerate() {
+/// the Bridge's slots holding a card. With a PCI module or adapter it is version 5: a count of those Bridges after the
+/// eight words, then each one's widget and mask of occupied slots. Returns the list and its length in bytes.
+fn platform_config(slots: u32, cpus: u32, expansions: &[Option<Expansion>; 2]) -> ([u8; 76], usize) {
+    let n = expansions.iter().flatten().count();
+    let version = if n == 0 { 4 } else { 5 };
+    let mut words = [0u32; 19];
+    words[..14].copy_from_slice(&[0x0002_0001, 1, 0x0000_0005, 0, 0, 0, version, BOARD_KIND, 15, HEART_WIDGET, cpus, IOC3_PIN, IOC3_DEV, slots]);
+    let mut len = 14;
+    if n != 0 {
+        words[14] = n as u32;
+        for (i, e) in expansions.iter().flatten().enumerate() {
+            words[15 + 2 * i] = e.widget;
+            words[16 + 2 * i] = e.present;
+        }
+        len = 15 + 2 * n;
+    }
+    // the descriptor's data size: the words after its 6-word header
+    words[3] = 4 * (len as u32 - 6);
+    let mut b = [0u8; 76];
+    for (i, w) in words[..len].iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
-    b
+    (b, 4 * len)
 }
 
 /// Platform block board kind: 4 Octane or Octane2.
@@ -450,7 +616,7 @@ fn boot() -> ! {
         // the direct map: HEART's widget, offset the wrapped bank
         bridge32(0x80, HEART_WIDGET << 20 | DIRECT_OFFSET_WRAPPED);
         // the IOC3: BAR0, memory and bus master, a device window, chip control, 8N1
-        bridge32(cfg(IOC3_DEV, 0x10), 0x1000_0000);
+        bridge32(cfg(IOC3_DEV, 0x10), IOC3_BAR);
         bridge32(cfg(IOC3_DEV, 0x04), 0x6);
         bridge32(0x200 + 8 * IOC3_DEV, 0x1100);
         bridge32(IOC3_WIN + 0x28, 0x0007_ae5e);
@@ -462,6 +628,7 @@ fn boot() -> ! {
 
     *RAM.m() = ram_from_banks();
     arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat_ram() >> 20);
+    arcfw::p!("HEART: {} processor(s)\n", cpu_count());
     if guarded_read(0xa000_0000 + plat_ram().saturating_sub(4)).is_none() || plat_ram() < (16 << 20) {
         pr("no RAM answers where the bank descriptors say: x-heart-bank-wrap off?\n");
         loop {}
@@ -485,7 +652,9 @@ fn boot() -> ! {
     }
     let display = display.map(|(id, n)| (id, &display_words[..n]));
 
+    let expansions = probe_expansions();
     let slots = probe_slots();
+    let vga = slots.iter().any(|s| s.present && s.class >> 16 == 3);
     let mut mask = 0u32;
     for (d, s) in slots.iter().enumerate() {
         if s.present {
@@ -582,12 +751,12 @@ fn boot() -> ! {
         nfixed: 4,
         extra: (0, 0),
     };
-    build_tree(st, &found[..nfound], mask, display);
+    build_tree(st, &found[..nfound], mask, &expansions, display, vga);
 
     // the environment lives in RAM: the IP30 PROM keeps its own in the DS1687 NVRAM, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     STORE.m().load(&mut st.env);
-    fw::install(2, 0xbfc0_0380, 0xbfc0_0200);
+    fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), STORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
     }
@@ -612,9 +781,12 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, display: Option<(&str, &[u32])>) {
+fn build_tree(
+    st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, expansions: &[Option<Expansion>; 2], display: Option<(&str, &[u32])>, vga: bool,
+) {
     let t = &mut st.tree;
-    let cfg = platform_config(slot_mask);
+    let cpus = cpu_count();
+    let (cfg, cfg_len) = platform_config(slot_mask, cpus, expansions);
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",
@@ -628,22 +800,37 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         0x10 => "MIPS-R16000FPC",
         _ => "MIPS-R10000FPC",
     };
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP30", &cfg).expect("tree");
-    let cpu = t.add(Some(sys), PROCESSOR, CPU, 0, 0, name, &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_ICACHE, 0, ic, "", &[]).expect("tree");
-    t.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, dc, "", &[]).expect("tree");
-    t.add(Some(cpu), PROCESSOR, FPU, 0, 0, fpu, &[]).expect("tree");
-    let mut res = [0u8; 64];
-    let n = resource_list(&mut res, &[(1, [UART, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
+    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP30", &cfg[..cfg_len]).expect("tree");
+    t.add_cpus(sys, cpus, name, fpu, ic, dc).expect("tree");
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
-    t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART", &res[..n]).expect("tree");
-    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do; "G364" is Setup's stand-in
+    // Port A is the console and debugger port (the HAL's), B the one a serial driver takes. Both share the SuperIO interrupt.
+    for (key, off, flags) in [(0, UART_A_OFF, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT), (1, UART_B_OFF, INPUT | OUTPUT)] {
+        let mut res = [0u8; 64];
+        let n = resource_list(&mut res, &[(1, [IOC3_BAR + off, 0, UART_LEN]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
+        t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, flags, key, "IOC3-UART", &res[..n]).expect("tree");
+    }
+    // The IOC3's PS/2 ports, named for the OEM CD's [Map.Keyboard] and [Map.Mouse] lines: Setup stops at a NULL string copying files without them.
+    let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-IOC3-KEYB", &[]).expect("tree");
+    let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
+    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-IOC3M", &[]).expect("tree");
+    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do, under the head's own identifier
     if let Some((id, words)) = display {
         let mut disp = [0u8; 64];
         let d = resource_list(&mut disp, &[], words);
-        t.add_display(Some(ioc3), "G364", id, &disp[..d]).expect("tree");
+        t.add(Some(ioc3), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, id, &disp[..d]).expect("tree");
     }
-    t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
+    // one PCI node a bus, keyed by its number: the onboard Bridge, then the PCI module and the adapter, as the HAL numbers them
+    for bus in 0..1 + expansions.iter().flatten().count() as u32 {
+        t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
+    }
+    // a VGA card (QEMU's fixture; no Octane has one) is a real display: the retail identifier TXTSETUP.SIF maps to stock vga.sys
+    if vga && display.is_none() {
+        let mut data = [0u8; 48];
+        let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
+        let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP30-Internal Bus", &[]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
+    }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;

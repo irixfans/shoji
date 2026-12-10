@@ -2,6 +2,7 @@
 //! patterns, the pointer and the 8-bit palette are declined (K9, K10); the platform pushes those from the mirror.
 use crate::attach::Pipe;
 use crate::lanes::Rule;
+use crate::glwire;
 use crate::stop;
 use crate::tokens::{self as tk, Mode};
 use crate::wire::{Level, XFramer};
@@ -44,6 +45,14 @@ pub enum Fault {
     Format,
 }
 
+/// Why a GL run did not go out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlFault {
+    /// The run is not whole commands of the wire table; nothing was stored.
+    Bad(glwire::Bad),
+    Bus(cmd_core::Error),
+}
+
 pub struct Chip<B: Io + Stall> {
     pub io: B,
     /// The open command, kept here until a STOP block takes over the count.
@@ -59,6 +68,8 @@ pub struct Chip<B: Io + Stall> {
     pos_loaded: bool,
     sent_at_reset: u64,
     on_dead: (fn(usize), usize),
+    /// The kick register of the command port, where a privileged packet's framing goes.
+    kick: u64,
 }
 
 /// The accounting the writer updates: the block's when attached, else the chip's own.
@@ -69,7 +80,7 @@ fn acct_of<'a>(live: *mut Accounting, own: &'a mut Accounting) -> &'a mut Accoun
 
 impl<B: Io + Stall> Chip<B> {
     pub fn new(io: B, pipe: &Pipe, mode: Mode, width: i32, height: i32) -> Self {
-        Chip { io, acct: Accounting::new(), live: core::ptr::null_mut(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0) }
+        Chip { io, acct: Accounting::new(), live: core::ptr::null_mut(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0), kick: pipe.base + crate::xg::KICK }
     }
 
     /// Keeps the writer's accounting in `block`'s tail, where a bug check reads it exact, and marks the block alive. A null,
@@ -169,6 +180,65 @@ impl<B: Io + Stall> Chip<B> {
         Ok(())
     }
 
+    /// Writes a run of an ICD's GL commands, whole commands of the [`glwire`] table, to the command page; the run is checked
+    /// before any word is stored. Returns the number of commands.
+    pub fn gl_run(&mut self, words: &[u32]) -> Result<u32, GlFault> {
+        let n = glwire::check(words).map_err(GlFault::Bad)?;
+        self.fault = None;
+        let acct = acct_of(self.live, &mut self.acct);
+        match self.writer.send(&mut self.io, acct, words) {
+            Ok(()) => Ok(n as u32),
+            Err(e) => {
+                self.ok(Err(e));
+                Err(GlFault::Bus(e))
+            }
+        }
+    }
+
+    /// One privileged packet inside its kick sequence: 0x30000, token, 0x10000, payload, 0 (kona `swap-and-retrace-completion.md`).
+    /// Token and payload count as one command in the accounting.
+    pub fn privileged(&mut self, token: u32, payload: &[u32]) -> bool {
+        use crate::xg;
+        use cmd_core::{Error, LaneRule};
+        self.fault = None;
+        let kick = self.kick;
+        let acct = acct_of(self.live, &mut self.acct);
+        if acct.is_dead() || acct.is_open() {
+            self.fault = Some(Fault::Bus(if acct.is_dead() { Error::Dead } else { Error::Open }));
+            return false;
+        }
+        if let Err(e) = self.writer.poll(&mut self.io, acct, 1 + payload.len() as u32) {
+            self.ok(Err(e));
+            return false;
+        }
+        let (w, b) = (&mut self.writer, &mut self.io);
+        let kick_to = |b: &mut B, v: u32| {
+            w.lane.store32(b, kick, v);
+            b.sync();
+        };
+        kick_to(b, xg::KICK_PRIV | xg::KICK_FORCE);
+        let total = 1 + payload.len() as u32;
+        for (i, &v) in core::iter::once(&token).chain(payload).enumerate() {
+            if i == 1 {
+                kick_to(b, xg::KICK_PRIV);
+            }
+            w.lane.store32(b, w.port, v);
+            b.sync();
+            acct.sent += 1;
+            if i == 0 {
+                acct.first = v;
+            }
+            acct.owed = total - 1 - i as u32;
+            acct.burst_open = 1;
+        }
+        if payload.is_empty() {
+            kick_to(b, xg::KICK_PRIV);
+        }
+        acct.burst_open = 0;
+        kick_to(b, 0);
+        true
+    }
+
     fn load_pos(&mut self) -> bool {
         self.pos_loaded = true;
         self.send(&tk::loadpos(self.width as u32, self.height as u32))
@@ -259,5 +329,17 @@ impl<B: Io + Stall> gdi_core::Chip for Chip<B> {
 
     fn bus_reset(&mut self) {
         self.sent_at_reset = self.acct.sent;
+    }
+}
+
+/// The context switch runs its packets here. The pipe's deactivate event has no register the pages locate (the wait would poll
+/// the arm mailbox or an event page), so a wait is not done and the switch that needs one is refused.
+impl<B: Io + Stall> crate::glctx::Bus for Chip<B> {
+    fn packet(&mut self, token: u32, payload: &[u32]) -> bool {
+        self.privileged(token, payload)
+    }
+
+    fn wait(&mut self, _event: u32) -> bool {
+        false
     }
 }

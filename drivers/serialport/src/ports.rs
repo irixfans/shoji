@@ -120,28 +120,80 @@ pub fn pick(nodes: &[PortNode], own: PortNode, debugger: Option<u32>) -> Pick {
     }
 }
 
-/// The resource list `IoReportResourceUsage` takes for one port, and whether it may override a conflict.
+/// The most ports one driver claims and creates.
+pub const MAX_PORTS: usize = 8;
+/// The count, then per port a full descriptor: interface, bus, version, count and one four-word Port descriptor.
+const CLAIM_WORDS: usize = 1 + MAX_PORTS * 8;
+
+/// The resource list `IoReportResourceUsage` takes for a driver's ports, and whether it may override a conflict.
 pub struct Claim {
-    pub list: [u32; 9],
+    list: [u32; CLAIM_WORDS],
+    len: usize,
     pub override_conflict: bool,
 }
 
 impl Claim {
-    /// `hal_reported`: the HAL has already claimed the range, so a conflict with it is expected.
-    pub fn new(node: &PortNode, hal_reported: bool) -> Claim {
-        let flags = u32::from(!node.memory);
-        let list = [
-            1,
-            node.interface,
-            node.bus,
-            0x0001_0001,
-            1,
-            u32::from(CM_PORT) | SHARE_DRIVER_EXCLUSIVE << 8 | flags << 16,
-            node.start as u32,
-            (node.start >> 32) as u32,
-            node.len,
-        ];
-        Claim { list, override_conflict: hal_reported }
+    /// One full descriptor per node, as a node can sit on its own bus. `hal_reported`: the HAL has already claimed the
+    /// range, so a conflict with it is expected.
+    pub fn new(nodes: impl IntoIterator<Item = PortNode>, hal_reported: bool) -> Claim {
+        let mut c = Claim { list: [0; CLAIM_WORDS], len: 1, override_conflict: hal_reported };
+        for node in nodes.into_iter().take(MAX_PORTS) {
+            let flags = u32::from(!node.memory);
+            c.list[0] += 1;
+            c.push(&[
+                node.interface,
+                node.bus,
+                0x0001_0001,
+                1,
+                u32::from(CM_PORT) | SHARE_DRIVER_EXCLUSIVE << 8 | flags << 16,
+                node.start as u32,
+                (node.start >> 32) as u32,
+                node.len,
+            ]);
+        }
+        c
+    }
+
+    fn push(&mut self, words: &[u32]) {
+        for (slot, &w) in self.list.iter_mut().skip(self.len).zip(words) {
+            *slot = w;
+        }
+        self.len += words.len();
+    }
+
+    pub fn words(&self) -> &[u32] {
+        self.list.get(..self.len).unwrap_or(&[])
+    }
+}
+
+/// A port the driver goes on to create: the chip's index for it and the node claimed for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    pub index: usize,
+    pub node: PortNode,
+}
+
+/// The ports kept after the debugger's was left out, in the chip's order.
+pub struct Chosens {
+    list: [Chosen; MAX_PORTS],
+    n: usize,
+}
+
+impl Chosens {
+    pub fn new() -> Chosens {
+        let none = Chosen { index: 0, node: PortNode { interface: 0, bus: 0, start: 0, len: 0, memory: false } };
+        Chosens { list: [none; MAX_PORTS], n: 0 }
+    }
+
+    pub fn push(&mut self, c: Chosen) {
+        if let Some(slot) = self.list.get_mut(self.n) {
+            *slot = c;
+            self.n += 1;
+        }
+    }
+
+    pub fn as_slice(&self) -> &[Chosen] {
+        self.list.get(..self.n).unwrap_or(&[])
     }
 }
 
@@ -202,9 +254,10 @@ extern "C" {
     ) -> NtStatus;
 }
 
-/// Claims the port for the driver; an overlapping claim that is not overridden is an error.
-pub unsafe fn claim_port(driver: *mut c_void, claim: &Claim) -> Result<(), NtStatus> {
-    call(driver, claim.list.as_ptr(), 4 * claim.list.len() as u32, claim.override_conflict)
+/// Claims the ports for the driver in one report; an overlapping claim that is not overridden is an error.
+pub unsafe fn claim_ports(driver: *mut c_void, claim: &Claim) -> Result<(), NtStatus> {
+    let words = claim.words();
+    call(driver, words.as_ptr(), 4 * words.len() as u32, claim.override_conflict)
 }
 
 unsafe fn call(driver: *mut c_void, list: *const u32, len: u32, override_conflict: bool) -> Result<(), NtStatus> {

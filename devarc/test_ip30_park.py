@@ -1,0 +1,132 @@
+"""Host test for the Octane stage's parked processor: `python3 -m unittest test_ip30_park` in this directory.
+
+Runs the reset section of src/ip30.rs (its `global_asm!` text, from `_start` to the `jr $9` that leaves the park loop) in the
+interpreter of test_ip27_park.py: which restart block the second processor takes, that it never reaches the bank-descriptor
+write the boot processor makes once, and that a READY written before a restart's .bss clear is written again. HEART's processor
+ID register is read as a little-endian processor reads it (byte-reversed).
+
+Also checks the tree's two IOC3 serial nodes against crates/ioc3, as source text: the stage is not a host crate."""
+import pathlib
+import re
+import unittest
+
+import test_ip27_park as base
+
+SRC = pathlib.Path(__file__).resolve().parent / "src" / "ip30.rs"
+PRID = 0xAFF50000
+
+
+def program():
+    text = SRC.read_text()
+    body = text[text.index("global_asm!(") :]
+    lines = []
+    for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body):
+        s = s.replace("{status}", "0x2040").replace("{prid_hi}", "0xaff5").strip()
+        if not s.startswith((".set", ".section", ".globl")):
+            lines.append(s)
+        if s.startswith("jr $9") and "secondary:" in lines:
+            lines.append("nop")
+            break
+    # what follows boot_processor is the boot processor's own work: the interpreter stops there
+    cut = lines.index("boot_processor:")
+    end = lines.index("secondary:")
+    lines[cut + 1 : end] = ["lui $29, 0xa006"]
+    code, labels = [], {}
+    for ln in lines:
+        m = re.match(r"^(\d+|\w+):\s*(.*)$", ln)
+        if m:
+            labels.setdefault(m.group(1), []).append(len(code))
+            ln = m.group(2)
+        if ln:
+            code.append(ln)
+    return code, labels
+
+
+class Cpu(base.Cpu):
+    def __init__(self, number, mem, events=()):
+        self.code, self.labels = program()
+        self.hub, self.mem, self.events = {PRID: base.swap(number)}, mem, list(events)
+        self.r = [0] * 32
+        self.steps = 0
+
+
+class Park(unittest.TestCase):
+    def test_the_boot_processor_goes_on_to_the_stage(self):
+        mem = {}
+        base.spb(mem, 2)
+        self.assertEqual(Cpu(0, mem).run(), "boot")
+        self.assertEqual(base.ready_block(mem, 2), [], "it marks no block ready")
+
+    def test_the_second_processor_takes_block_1_and_never_reaches_the_boot_path(self):
+        mem = {}
+        base.spb(mem, 2)
+        start = lambda m: m.__setitem__(base.BLOCKS + 64 + 28, m[base.BLOCKS + 64 + 28] | 0x100)
+        cpu = Cpu(1, mem, [(3000, start)])
+        self.assertEqual(cpu.run(), "released")
+        self.assertEqual(base.ready_block(mem, 2), [1])
+
+    def test_a_processor_waits_while_the_boot_processor_has_built_no_blocks(self):
+        mem = {}
+        self.assertEqual(Cpu(1, mem).run(limit=500), "timeout")
+        self.assertEqual(mem, {}, "it writes nothing")
+
+    def test_a_ready_set_before_the_restart_clears_the_blocks_is_set_again(self):
+        blocks, mem = 2, {}
+        base.spb(mem, blocks)
+
+        def clear(m):
+            for i in range(blocks):
+                for w in range(16):
+                    m[base.BLOCKS + 64 * i + 4 * w] = 0
+
+        def rebuild(m):
+            fresh = {}
+            base.spb(fresh, blocks)
+            m.update({k: v for k, v in fresh.items() if k >= base.BLOCKS})
+
+        def hal(m):
+            if base.ready_block(m, blocks):
+                m[base.BLOCKS + 64 + 28] |= 0x100
+
+        cpu = Cpu(1, mem, [(200, clear), (400, rebuild)] + [(n, hal) for n in range(1000, 4000, 7)])
+        self.assertEqual(cpu.run(), "released")
+        self.assertEqual(base.ready_block(mem, blocks), [1])
+
+
+IOC3 = pathlib.Path(__file__).resolve().parent.parent / "crates" / "ioc3" / "src" / "lib.rs"
+
+
+def const(text, name):
+    return int(re.search(rf"const {name}: u\d+ = ([0-9a-fx_]+);", text).group(1).replace("_", ""), 0)
+
+
+class SerialNodes(unittest.TestCase):
+    """What `ioc3ser` compares and claims is the IOC3's BAR0 plus the port's offset, so the tree must say exactly that."""
+
+    src = SRC.read_text()
+
+    def test_the_offsets_and_length_are_the_ioc3_crates(self):
+        chip = IOC3.read_text()
+        self.assertEqual(const(self.src, "UART_A_OFF"), const(chip, "UART_A"))
+        self.assertEqual(const(self.src, "UART_B_OFF"), const(chip, "UART_B"))
+        self.assertEqual(const(self.src, "UART_LEN"), const(chip, "PORT_LEN"))
+
+    def test_the_bar_in_the_nodes_is_the_one_the_stage_programs(self):
+        bar = const(self.src, "IOC3_BAR")
+        self.assertIn("bridge32(cfg(IOC3_DEV, 0x10), IOC3_BAR);", self.src)
+        self.assertEqual(bar >> 20, 0x100, "the device window the stage sets (0x1100) serves this megabyte")
+        self.assertIn("0x1100", self.src)
+
+    def test_both_ports_are_listed_by_bar_relative_address_and_only_a_is_the_console(self):
+        loop = re.search(r"for \(key, off, flags\) in \[(.*?)\] \{(.*?)\n    \}", self.src, re.S)
+        self.assertIsNotNone(loop, "one loop lists the serial nodes")
+        ports = re.findall(r"\((\d), (UART_[AB]_OFF), ([^)]*)\)", loop.group(1))
+        self.assertEqual([(k, o) for k, o, _ in ports], [("0", "UART_A_OFF"), ("1", "UART_B_OFF")])
+        self.assertIn("CONSOLE_IN | CONSOLE_OUT", ports[0][2])
+        self.assertNotIn("CONSOLE", ports[1][2])
+        self.assertIn("[IOC3_BAR + off, 0, UART_LEN]", loop.group(2), "not a KSEG1 address")
+        self.assertIn("SERIAL_CONTROLLER", loop.group(2))
+
+
+if __name__ == "__main__":
+    unittest.main()

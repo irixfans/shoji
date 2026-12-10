@@ -5,6 +5,7 @@
 #![no_builtins]
 
 use core::ffi::c_void;
+use core::mem::size_of;
 use core::ptr::null_mut;
 
 use gdi_core::glesc::{self, PixelFormat};
@@ -12,6 +13,7 @@ use gdi_core::nt::{d, Driver};
 use gdi_core::Counted;
 use mmio::Block;
 use newport::gdi::{Accel, Gdi, RegsReply, IOCTL_REGS};
+use newport::Depth;
 use newport::rex3::Lanes;
 use nt_mem as _;
 
@@ -55,12 +57,14 @@ impl Driver for NewportDriver {
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();
         let mut ret = 0u32;
-        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, 8, &mut ret) == 0;
+        let ok = d::EngDeviceIoControl(hdriver, IOCTL_REGS, null_mut(), 0, &mut r as *mut _ as *mut c_void, size_of::<RegsReply>() as u32, &mut ret) == 0;
         if !ok || r.base == 0 {
             return None;
         }
         let lanes = if r.lanes == 1 { Lanes::Numeric } else { Lanes::Fixed };
-        let mut chip = Gdi::new(Counted::new(Window(r.base as *mut u8)), lanes, ACCEL);
+        // a depth this DLL does not know is refused rather than drawn in the wrong format
+        let depth = Depth::from_bits(r.bits)?;
+        let mut chip = Gdi::new(Counted::new(Window(r.base as *mut u8)), lanes, ACCEL).with_depth(depth);
         chip.read_board_revision();
         Some(chip)
     }

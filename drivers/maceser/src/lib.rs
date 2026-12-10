@@ -10,7 +10,13 @@ use serialport::{Chip, Mapped};
 
 /// The window starts at the first UART; a register's address is its offset from there.
 const MAP_LEN: u32 = 0x1_0000;
-const PORT: u64 = dev::UART2 - dev::UART1;
+
+/// The chip's ports in `Chip::locate` order, as register offsets; this driver offers the one.
+const PORTS_AT: [u64; 1] = [dev::UART2 - dev::UART1];
+
+fn at(io: &Mapped) -> u64 {
+    PORTS_AT.get(io.port()).copied().unwrap_or(PORTS_AT[0])
+}
 
 struct Mace;
 
@@ -36,27 +42,34 @@ impl Chip for Mace {
         uart::line_control(stop, parity, word)
     }
     fn set_baud(io: &mut Mapped, divisor: u16, lcr: u8) {
-        uart::set_baud(io, PORT, divisor, lcr)
+        let port = at(io);
+        uart::set_baud(io, port, divisor, lcr)
     }
     fn reset(io: &mut Mapped, mcr: u8) {
-        uart::reset(io, PORT, mcr)
+        let port = at(io);
+        uart::reset(io, port, mcr)
     }
     fn set_modem_control(io: &mut Mapped, mcr: u8) {
-        uart::set_modem_control(io, PORT, mcr)
+        let port = at(io);
+        uart::set_modem_control(io, port, mcr)
     }
     fn modem_status(io: &mut Mapped) -> u8 {
-        uart::modem_status(io, PORT)
+        let port = at(io);
+        uart::modem_status(io, port)
     }
     fn line_status(io: &mut Mapped) -> u8 {
-        uart::line_status(io, PORT)
+        let port = at(io);
+        uart::line_status(io, port)
     }
     fn put(io: &mut Mapped, c: u8) {
-        uart::put(io, PORT, c)
+        let port = at(io);
+        uart::put(io, port, c)
     }
     fn get(io: &mut Mapped) -> u8 {
-        uart::get(io, PORT)
+        let port = at(io);
+        uart::get(io, port)
     }
-    unsafe fn locate() -> Result<serialport::PortNode, NtStatus> {
+    unsafe fn locate(_port: usize) -> Result<serialport::PortNode, NtStatus> {
         Ok(serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: dev::UART2, len: uart::PORT_LEN, memory: true })
     }
 }

@@ -5,7 +5,7 @@ use crate::clock::{self, Calibration};
 use crate::console;
 use crate::irq;
 use bridge::pci::Windows;
-use crate::platform::Platform;
+use crate::platform::{Platform, MAX_EXPANSIONS};
 use mmio::Backend;
 
 pub const MISMATCHED_HAL: u32 = 0x79;
@@ -39,6 +39,8 @@ pub const WHY_BRIDGE_BIG_ENDIAN: u32 = 1;
 pub const WHY_CACHE_ERROR: u32 = 2;
 pub const WHY_HEART_ERROR: u32 = 3;
 pub const WHY_DMA_RANGE: u32 = 4;
+/// An expansion's Bridge is in big-endian system mode; parameter 2 is its widget.
+pub const WHY_EXPANSION_BIG_ENDIAN: u32 = 5;
 pub trait Kernel {
     fn prcb_major_version(&self) -> u16;
     fn set_tb_entries(&mut self, n: u32);
@@ -58,7 +60,11 @@ pub struct Phase0 {
     pub platform: Platform,
     pub cal: Calibration,
     pub windows: Windows,
+    /// The device windows of each expansion's Bridge, in `Platform::expansions` order.
+    pub expansion_windows: [Option<Windows>; MAX_EXPANSIONS],
     pub uart: Option<u64>,
+    /// The IOC3's BAR0 as the Bridge's configuration space holds it (a PCI address), 0 when never programmed.
+    pub ioc3_bar: u32,
     pub banner: crate::banner::Info,
 }
 
@@ -93,6 +99,10 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         bridge::set_bridge32(b, p.bridge_widget, bridge::DIRECT_MAP, want);
     }
     let mut windows = Windows::from_bridge(b, p.bridge_widget);
+    let mut expansion_windows = [None, None];
+    for (slot, e) in p.expansions.iter().flatten().enumerate() {
+        expansion_windows[slot] = Some(adopt_expansion(b, p, e.widget)?);
+    }
     let bar0 = bridge::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
     let uart = console::uart_a(b, &mut windows, bar0);
     let ioc3_bar = uart.map(|u| u - ioc3::UART_A);
@@ -111,7 +121,27 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         heart_id: heart::heart64(b, heart::WIDGET_ID) as u32,
         count_hz: cal.rate,
     };
-    Ok(Phase0 { platform: *p, cal, windows, uart, banner })
+    Ok(Phase0 { platform: *p, cal, windows, expansion_windows, uart, ioc3_bar: bar0, banner })
+}
+
+/// An expansion's Bridge gets what the onboard one does: it must be in default system mode, no device swaps bytes (no
+/// IOC3 sits there) and the direct map reaches HEART's widget, whose offset the stage set. Returns its device windows.
+fn adopt_expansion<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<Windows, BugCheck> {
+    if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
+        return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_EXPANSION_BIG_ENDIAN, b: widget as u32 });
+    }
+    for slot in 0..bridge::DEVICES {
+        let old = bridge::bridge32(b, widget, bridge::device(slot));
+        if old & DEV_SWAPS != 0 {
+            bridge::set_bridge32(b, widget, bridge::device(slot), old & !DEV_SWAPS);
+        }
+    }
+    let dm = bridge::bridge32(b, widget, bridge::DIRECT_MAP);
+    let want = dm & !bridge::DIRECT_WIDGET | (p.heart_widget as u32) << 20;
+    if dm != want {
+        bridge::set_bridge32(b, widget, bridge::DIRECT_MAP, want);
+    }
+    Ok(Windows::from_bridge(b, widget))
 }
 
 #[cfg(test)]
@@ -199,6 +229,7 @@ mod tests {
         assert_eq!(log[5], "stall 98", "a 97.5 MHz Count rounds up");
         assert_eq!(&log[6..], ["dispatch 1", "increment 100000 10000", "coherency 7"]);
         assert_eq!(ph.uart, Some(BR + 0x60_0000 + 0x2_0178));
+        assert_eq!(ph.ioc3_bar, 0x0860_0000, "the PCI address, not the window's");
         assert!((ph.cal.rate as i64 - 97_500_000).abs() < 100_000);
     }
 
@@ -269,5 +300,61 @@ mod tests {
         let mut k = Kern { major: 1, ..Default::default() };
         let ph = phase0(&mut r, &mut k, &Platform::OCTANE).ok().unwrap();
         assert_eq!((ph.banner.bridge_id, ph.banner.heart_id), (0x4c00_206d, 0x6c00_106d));
+    }
+
+    const MB: u64 = 0x1d00_0000;
+
+    /// The Octane with a PCI module: its Bridge as the stage left it, the direct map at the wrapped bank and a card behind the
+    /// window the firmware moved.
+    fn with_module() -> (Recorder, Platform) {
+        let mut r = machine();
+        r.regs.insert(MB, 0x4c00_206d);
+        r.regs.insert(MB + 0x20, 0x7f00_31ff);
+        r.regs.insert(MB + 0x80, 0x0080_0008);
+        for slot in 0..8u64 {
+            let base = [0x082u64, 0x084, 0x086, 5, 6, 7, 8, 9][slot as usize];
+            r.regs.insert(MB + 0x200 + 8 * slot, 0x1800_1000 | base);
+        }
+        let p = Platform { expansions: [Some(crate::platform::Expansion { widget: 13, present: 0b1110 }), None], ..Platform::OCTANE };
+        (r, p)
+    }
+
+    #[test]
+    fn an_expansions_bridge_is_checked_and_its_windows_read() {
+        let (mut r, p) = with_module();
+        r.regs.insert(MB + 0x200 + 8 * 3, 0x1800_1000 | 0x0a3);
+        let ph = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        let Some(Windows::Bridge(w)) = &ph.expansion_windows[0] else { panic!("the module's windows") };
+        assert_eq!((w.widget, w.w[3].base_mib, w.w[3].claimed, w.w[4].claimed), (13, 0x0a3, true, false));
+        assert!(ph.expansion_windows[1].is_none());
+        assert!(Platform::OCTANE.expansions.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_big_endian_expansion_stops_the_boot() {
+        let (mut r, p) = with_module();
+        r.regs.insert(MB + 0x20, 0x7f00_33ff);
+        let e = phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).err().unwrap();
+        assert_eq!(e, BugCheck { code: HAL_BUGCHECK, a: WHY_EXPANSION_BIG_ENDIAN, b: 13 });
+    }
+
+    #[test]
+    fn an_expansions_swap_bits_go_and_its_direct_map_names_heart() {
+        let (mut r, p) = with_module();
+        r.regs.insert(MB + 0x200 + 8 * 2, (0x1800_1084 | DEV_SWAPS) as u64);
+        r.regs.insert(MB + 0x80, 0x0010_0008);
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        assert_eq!(r.regs[&(MB + 0x200 + 8 * 2)], 0x1800_1084, "no device on the module swaps, an IOC3 there included");
+        assert_eq!(r.regs[&(MB + 0x80)], 0x0080_0008);
+        assert_eq!(r.regs[&(MB + 0x200)], 0x1800_1082, "an untouched register is not rewritten");
+    }
+
+    #[test]
+    fn an_expansions_interrupts_are_quiet_before_the_clock_is_calibrated() {
+        let (mut r, p) = with_module();
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        let first_count = r.ops.iter().position(|o| matches!(o, Op::IoRead { pa: 0x0ff2_0000, .. })).unwrap();
+        let quiet = r.ops.iter().position(|o| *o == Op::IoWrite { pa: MB + 0x108, bytes: 4, v: 0 }).unwrap();
+        assert!(quiet < first_count);
     }
 }

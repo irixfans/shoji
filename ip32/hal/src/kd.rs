@@ -3,6 +3,9 @@
 use crate::Backend;
 use mace::dev::{self, UART1};
 
+/// The UART the debugger drives, by physical address.
+pub const PORT: u64 = UART1;
+
 /// UART clock (software expectation: Linux's IP32 platform data; not re-checked here).
 pub const UART_CLOCK_HZ: u32 = 1_843_200;
 

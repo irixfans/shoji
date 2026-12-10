@@ -1,0 +1,27 @@
+# What the disk Setup makes from this directory must hold, for tools/ntsetup/checkinstall, beside the files the built manifest hashes.
+# SP1 is on the CD, so Setup installs it.
+csdversion = 0x100
+
+# our keyboard driver stands in for the stock one and starts at boot
+[[service]]
+name = "i8042prt"
+start = 1
+type = 1
+
+# the pipe's display miniport starts at system start in the Video group, as the OEM display entry makes it
+[[service]]
+name = "kona"
+start = 1
+type = 1
+
+# the autologon INF's user name stays after Winlogon clears AutoAdminLogon
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "DefaultUserName"
+expect = "Administrator"
+
+# Setup deletes its local source when it finishes
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"

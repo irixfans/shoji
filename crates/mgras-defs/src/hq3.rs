@@ -1,7 +1,7 @@
 // @generated from devices/hq3/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
-// defs-gen 4
-// input sha256 ee521a27af56f29bc85879f5dfd9c5e831b822dea69d08e218e68b1afd0b5c2c
+// defs-gen 5
+// input sha256 6fc8dd86574956abb31776adf292d0b63ae889538faf5d4af4db198f258ea23c
 // host interface and command processor registers for the Impact graphics subsystem
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
@@ -1056,11 +1056,26 @@ pub const TOKEN_CLIENT_POLYGON_STIPPLE_LOAD: u32 = 0x4e; // inferred
 pub const TOKEN_READBACK_BEGIN: u32 = 0x96; // established
 pub const TOKEN_READBACK_END: u32 = 0x97; // established
 pub const TOKEN_SECOND_TEXMODE: u32 = 0x5f; // established
+pub const TOKEN_START_GE_COUNT: u32 = 0xff; // established
 pub const TOKEN_TEX_BASE_WRITE: u32 = 0xeb; // established
 pub const TOKEN_TEX_READ_SETUP: u32 = 0xe5; // established
 pub const TOKEN_TEX_RESTORE_PREP: u32 = 0xe3; // established
 pub const TOKEN_TEX_WRITE_SETUP: u32 = 0xd8; // established
 pub const TOKEN_TRANSFER_DONE: u32 = 0xda; // established
+pub const UCODE_CONFIG_DEFAULT_GIO: u32 = 0x7e8c; // established
+pub const UCODE_CONFIG_DEFAULT_XIO: u32 = 0x108c; // established
+pub const UCODE_DISPATCH_SLOT_WORDS: u32 = 0x2; // inferred
+pub const UCODE_FORCE_STATUS_SET_GIO: u32 = 0x62000000; // established
+pub const UCODE_FORCE_STATUS_SET_XIO: u32 = 0xea000000; // established
+pub const UCODE_IMAGE_WORDS: u32 = 0x1400; // established
+pub const UCODE_LISTING_CONTEXT_BASE_OFFSET: u32 = 0x380; // established
+pub const UCODE_LISTING_CONTEXT_SIZE_OFFSET: u32 = 0x384; // established
+pub const UCODE_LISTING_READ_BYTES: u32 = 0x82c; // established
+pub const UCODE_RAM_OFFSET_GIO: u32 = 0x40000; // established
+pub const UCODE_RAM_OFFSET_XIO: u32 = 0x50000; // established
+pub const UCODE_RAM_WORDS: u32 = 0x1800; // inferred
+pub const UCODE_VERIFY_FLAG_WAIT: u32 = 0x40000; // established
+pub const UCODE_WORD_MASK: u32 = 0xffffff; // established
 
 #[cfg(test)]
 mod tests {

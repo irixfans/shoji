@@ -1,0 +1,95 @@
+//! `sccser.sys`: the serial port core over the Indy's and Indigo2's Zilog SCC, the IOC2's two channels. Its own service, not
+//! a stand-in for `serial.sys`: it reads the firmware's SerialController nodes, claims the ports before it touches a register
+//! and leaves out the one `*KdComPortInUse` names (the HAL's debug port, channel B), as stock `Serial` does.
+#![no_std]
+#![no_builtins]
+
+#[cfg(test)]
+extern crate std;
+
+use core::ffi::c_void;
+#[cfg(not(test))]
+use core::panic::PanicInfo;
+use core::ptr::read_volatile;
+use ntglue::{MmMapIoSpace, NtStatus, UNSUCCESSFUL};
+use serialport::{Chip, Mapped, PortNode, INTERNAL};
+use z85c30::ioc2 as scc;
+
+struct Scc;
+
+impl Chip for Scc {
+    const NAME: &'static str = "sccser";
+    const DEVICE_BASE: &'static str = "Serial";
+    const PORTS: usize = scc::PORTS;
+    // the SCC's transmit buffer holds one character
+    const TX_DEPTH: usize = 1;
+    const BANNER: &'static str = "SCC channels are COM ports (polled)";
+    // The service is Start 1 in group Base, which loads before Win32 takes the display.
+    const SCREEN: bool = true;
+
+    unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
+        Ok(PortNode { interface: INTERNAL, bus: 0, start: scc::port_start(port), len: scc::PORT_LEN, memory: true })
+    }
+    unsafe fn map() -> Result<*mut u8, NtStatus> {
+        let p = MmMapIoSpace(scc::WINDOW as i64, scc::WINDOW_LEN, 0).cast::<u8>();
+        if p.is_null() {
+            ntglue::dbg(Self::NAME, "cannot map the IOC2's SCC");
+            return Err(UNSUCCESSFUL);
+        }
+        // Unknown: the external clock's frequency, so a port on it is refused, not guessed at.
+        let Some(pclk) = scc::pclk_for(read_volatile(p.add(scc::DMA_SEL_AT))) else {
+            ntglue::dbg(Self::NAME, "the SCC clock is the external one, frequency unknown");
+            return Err(UNSUCCESSFUL);
+        };
+        scc::init(pclk);
+        Ok(p)
+    }
+    fn divisor(baud: u32) -> Option<u16> {
+        scc::divisor(baud)
+    }
+    fn line_control(stop: u8, parity: u8, word: u8) -> Option<u8> {
+        scc::line_control(stop, parity, word)
+    }
+    fn set_baud(io: &mut Mapped, divisor: u16, lcr: u8) {
+        let port = io.port();
+        scc::set_baud(io, port, divisor, lcr)
+    }
+    fn reset(io: &mut Mapped, mcr: u8) {
+        let port = io.port();
+        scc::reset(io, port, mcr)
+    }
+    fn set_modem_control(io: &mut Mapped, mcr: u8) {
+        let port = io.port();
+        scc::set_modem_control(io, port, mcr)
+    }
+    fn modem_status(io: &mut Mapped) -> u8 {
+        let port = io.port();
+        scc::modem_status(io, port)
+    }
+    fn line_status(io: &mut Mapped) -> u8 {
+        let port = io.port();
+        scc::line_status(io, port)
+    }
+    fn put(io: &mut Mapped, c: u8) {
+        let port = io.port();
+        scc::put(io, port, c)
+    }
+    fn get(io: &mut Mapped) -> u8 {
+        let port = io.port();
+        scc::get(io, port)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void) -> NtStatus {
+    serialport::driver_entry::<Scc>(driver)
+}
+
+#[cfg(not(test))]
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}
+
+#[cfg(test)]
+mod tests;

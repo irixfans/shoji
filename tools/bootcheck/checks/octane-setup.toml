@@ -1,0 +1,51 @@
+# No screen crops yet: the stage's first run of this check records them, and they are not borrowed from another machine's.
+name = "octane-setup"
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor. The first onboard ISP1040 holds the disk and the CD, and QEMU's VGA card in the onboard Bridge's slot 5 is the display (a fixture), which the stage names S3 for stock vga.sys. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup; the _MP id is in the same set and an answer file naming it installs the multiprocessor kernel), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog."""
+run = "tools/bootcheck/boot octane-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\([0-9]+\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Octane \(IP30\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\([0-9]+\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Octant HAL \(IP30\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\([0-9]+\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Octant HAL \(IP30\)'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: ready'

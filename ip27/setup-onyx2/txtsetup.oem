@@ -1,0 +1,25 @@
+; OEM set for text-mode Setup on the Onyx2: the HAL and the InfiniteReality (KONA) display miniport and DLL. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Onyx2 support disk", \origint.tag, \
+
+[Defaults]
+computer = SGI_IP27
+display = KONA
+
+[Computer]
+SGI_IP27 = "SGI Onyx2 (IP27)", SGI_IP27
+
+[Files.computer.SGI_IP27]
+hal = d1, origint.dll
+
+[Display]
+KONA = "SGI InfiniteReality (Onyx2)"
+
+[Files.display.KONA]
+driver = d1, kona.sys, kona
+dll = d1, kona.dll
+
+; kona.dll is our own display DLL. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.KONA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "kona"
+value = "Device0", VgaCompatible, REG_DWORD, 0

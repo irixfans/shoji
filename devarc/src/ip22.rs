@@ -23,6 +23,15 @@ use arcfw::stage::{Exit, Layout, Platform};
 use arcfw::status::*;
 use arcfw::tree::*;
 
+// Pure settings-block code, shared with the HAL's host tests; each board uses only one of its readers.
+#[allow(dead_code)]
+#[path = "../../ip22/hal/src/nvram.rs"]
+mod nvram;
+// The identifiers the tree reports, which the HAL and the OEM CD's manifest also name.
+#[allow(dead_code)]
+#[path = "../../ip22/hal/src/nodes.rs"]
+mod nodes;
+
 // The stub and the PROM hook share these values with the layer.
 #[cfg(feature = "ramdisk")]
 use chainload::ip22::RAMDISK_PHYS;
@@ -292,13 +301,24 @@ fn entry_state(cfg: u32) {
 }
 
 const MC_EEROM: u32 = 0xbfa0_0030;
+/// The Indigo2's settings EEPROM, a 93CS56 on the HPC3's miscellaneous register (physical 0x1fbb0008).
+#[cfg(feature = "indigo2")]
+const HPC3_EEPROM: u32 = 0xbfbb_0008;
+/// The Indy's settings block: battery RAM at physical 0x1fbe0100, one byte in each 32-bit word.
+#[cfg(not(feature = "indigo2"))]
+const BATTERY_RAM: u32 = 0xbfbe_0100;
 
 /// One word of the MC's CPU-config 93C56, read bit by bit (read only).
 fn eeprom_word(n: u32) -> u16 {
+    eeprom_read(MC_EEROM, n)
+}
+
+/// One word of the 93C56-style part behind the control register `reg` (read only).
+fn eeprom_read(reg: u32, n: u32) -> u16 {
     const CS: u32 = 1 << 1;
     const SK: u32 = 1 << 2;
     const SO: u32 = 1 << 3;
-    let wr = |v: u32| unsafe { write_volatile(MC_EEROM as *mut u32, v) };
+    let wr = |v: u32| unsafe { write_volatile(reg as *mut u32, v) };
     let send = |bit: u32| {
         let so = if bit != 0 { SO } else { 0 };
         wr(CS | so);
@@ -317,10 +337,31 @@ fn eeprom_word(n: u32) -> u16 {
     for _ in 0..16 {
         wr(CS | SK);
         wr(CS);
-        v = v << 1 | (unsafe { read_volatile(MC_EEROM as *const u32) } >> 4 & 1) as u16;
+        v = v << 1 | (unsafe { read_volatile(reg as *const u32) } >> 4 & 1) as u16;
     }
     wr(0);
     v
+}
+
+/// The PROM's settings block, where this machine keeps it: the Indigo2's EEPROM, 128 words, or the Indy's
+/// battery RAM, the low byte of each word (as the PROM's checksum reads it).
+fn settings_block() -> [u8; nvram::LEN] {
+    #[cfg(feature = "indigo2")]
+    {
+        let mut words = [0u16; nvram::LEN / 2];
+        for (n, w) in words.iter_mut().enumerate() {
+            *w = eeprom_read(HPC3_EEPROM, n as u32);
+        }
+        nvram::block_from_words(&words)
+    }
+    #[cfg(not(feature = "indigo2"))]
+    {
+        let mut b = [0u8; nvram::LEN];
+        for (n, x) in b.iter_mut().enumerate() {
+            *x = unsafe { read_volatile((BATTERY_RAM + 4 * n as u32) as *const u32) } as u8;
+        }
+        b
+    }
 }
 
 /// Count ticks per tick of 8254 counter 2 (1 MHz), over about 5 ms of Count.
@@ -646,7 +687,12 @@ fn boot() -> ! {
     if n != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
-    build_tree(st, &found[..n], [1, 0, cfg, w17, hid, BOOT_VARS_PHYS, BOOT_VARS_SIZE, RESTART_PHYS]);
+    let mac = nvram::station_address(&settings_block());
+    match mac {
+        Some(m) => arcfw::p!("[ip22] station address {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n", m[0], m[1], m[2], m[3], m[4], m[5]),
+        None => arcfw::p!("[ip22] settings block invalid or no station address: network node without one\n"),
+    }
+    build_tree(st, &found[..n], [1, 0, cfg, w17, hid, BOOT_VARS_PHYS, BOOT_VARS_SIZE, RESTART_PHYS], mac);
 
     // the environment: the NT block that survives a restart, else the seed the stub staged
     let nv = nv_store();
@@ -708,8 +754,9 @@ fn nv_restore(env: &mut Env) -> bool {
 const IO: u32 = INPUT | OUTPUT;
 
 /// The configuration tree, from what probing found. `words` are the HAL's platform words: version, board
-/// (0 Indy), Config, EEPROM word 17, scsihostid, boot-variable page and size, restart marker (physical).
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32)], words: [u32; 8]) {
+/// (0 Indy), Config, EEPROM word 17, scsihostid, boot-variable page and size, restart marker (physical). `mac` is the
+/// PROM's station address; the network node carries it only when the settings block was valid.
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32)], words: [u32; 8], mac: Option<[u8; 6]>) {
     let t = &mut st.tree;
     let mut cfgbytes = [0u8; 32];
     for (i, w) in words.iter().enumerate() {
@@ -746,11 +793,21 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     let mut kbd = [0u8; 56];
     let k = resource_list(&mut kbd, &[(1, [KBD_DATA, 0, 1]), (1, [KBD_CMD, 0, 1]), (2, [2, 4, 0])], &[]);
     let kc = t.add(Some(bus), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "pckbd", &kbd[..k]).expect("tree");
-    t.add(Some(kc), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+    t.add(Some(kc), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, nodes::KEYBOARD_ID, &[]).expect("tree");
     let pc = t.add(Some(bus), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "pcms", &kbd[..k]).expect("tree");
-    t.add(Some(pc), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
-    // No serial controller node: stock serial.sys, which Setup installs, drives a node's ports as an 8250, the SCC is not one, and it
-    // stopped the first boot of a Setup-made system (STOP 0x1E). The stage's console and the HAL's debug port need no node.
+    t.add(Some(pc), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, nodes::POINTER_ID, &[]).expect("tree");
+    // The Seeq's node: the miniport reads the address from its device-specific block, else from the registry.
+    let mut net = [0u8; 96];
+    let k = nvram::net_resources(&mut net, mac);
+    t.add(Some(bus), CONTROLLER, NETWORK_CONTROLLER, IO, 0, "SEEQ8003", &net[..k]).expect("tree");
+    // The SCC's channels; the HAL claims their ranges and the debugger's port so stock serial.sys leaves them alone (it stopped
+    // the first boot with STOP 0x1E on an unclaimed node). The Indigo2's INT2 layout is unknown, so only the Indy lists them.
+    #[cfg(not(feature = "indigo2"))]
+    for n in 0..nodes::SCC_PORTS.len() {
+        let mut ser = [0u8; 40];
+        let k = nodes::serial_resources(&mut ser, n);
+        t.add(Some(bus), CONTROLLER, SERIAL_CONTROLLER, IO, n as u32, nodes::SERIAL_NODE, &ser[..k]).expect("tree");
+    }
     // Display data: version, REX3 base, width, height, bits per pixel, bitplanes, the XMAP9 mode in use
     // (not read), shadow base and size. IoQueryDeviceDescription finds a controller only under the bus
     // adapter, as on the Jazz trace.
@@ -758,10 +815,10 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     {
         let mut disp = [0u8; 60];
         let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES]);
-        // Setup takes the first display controller and picks a driver by [Map.Display]: the frame-buffer entry "G364" names only a
-        // miniport and leaves the display driver to framebuf.dll. The miniport takes the first node's data, so it carries the same
-        // words, and the HAL finds the Newport node by its name.
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "G364", &disp[..d]).expect("tree");
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, newport::display::IDENTIFIER, &disp[..d]).expect("tree");
+        // Setup takes the first display controller and maps its identifier through the OEM CD's [Map.Display]. The miniport and the
+        // HAL read this node's data; no stand-in node goes ahead of it.
+        for (key, id) in nodes::DISPLAY_NODES.iter().enumerate() {
+            t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, key as u32, id, &disp[..d]).expect("tree");
+        }
     }
 }

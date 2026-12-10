@@ -6,6 +6,8 @@
 pub enum Board {
     Origin200,
     Origin2000,
+    /// An Origin 2000 with an InfiniteReality pipe on the Crossbow.
+    Onyx2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +61,7 @@ impl Platform {
         xio_boards: 0,
     };
 
-    /// Words: version, board kind (1 Origin 200, 2 Origin 2000), Bridge widget, Hub widget (or
+    /// Words: version, board kind (1 Origin 200, 2 Origin 2000, 3 Onyx2), Bridge widget, Hub widget (or
     /// `HUB_WIDGET_AUTO`), nasid,
     /// CPU slice count, IOC3 pin, IOC3 device, the mask of occupied device slots, and optionally the carrier's Bridge widget and
     /// slot mask, and then the mask of widgets holding other XIO boards (bit n for widget 8 + n). `None` when the block is short, of another version or names a value out of range, so a bad block is not half
@@ -71,6 +73,7 @@ impl Platform {
         let board = match w[1] {
             1 => Board::Origin200,
             2 => Board::Origin2000,
+            3 => Board::Onyx2,
             _ => return None,
         };
         let small = |v: u32, max: u32| (v <= max).then_some(v as u8);
@@ -154,6 +157,15 @@ mod tests {
     }
 
     #[test]
+    fn board_kind_3_is_an_onyx2_with_the_origin_2000s_base_io() {
+        let p = Platform::parse(&[2, 3, 8, 0xff, 0, 2, 4, 2, 0x24, 0, 0, 0x80]).unwrap();
+        assert_eq!((p.board, p.ioc3_pin, p.xio_boards), (Board::Onyx2, 4, 0x80));
+        assert_eq!(p.slots().skip, None, "only the Origin 200 has the placeholder slot");
+        let d = list(&[0x0002_0001, 1, 5, 48, 0, 0, 2, 3, 8, 0xff, 0, 1, 4, 2, 7, 0, 0, 0x80]);
+        assert_eq!(Platform::from_resource_list(&d).unwrap().board, Board::Onyx2);
+    }
+
+    #[test]
     fn a_block_may_name_a_carrier_bridge() {
         let p = Platform::parse(&[2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 12, 0x01]).unwrap();
         assert_eq!(p.carrier, Some(Carrier { widget: 12, present: 1 }));
@@ -173,7 +185,7 @@ mod tests {
     fn a_bad_block_is_refused_whole() {
         assert_eq!(Platform::parse(&[2, 1, 8]), None);
         assert_eq!(Platform::parse(&[1, 1, 8, 0, 0, 1, 3, 2, 7]), None, "the old layout");
-        assert_eq!(Platform::parse(&[2, 3, 8, 0, 0, 1, 3, 2, 7]), None, "no such board");
+        assert_eq!(Platform::parse(&[2, 4, 8, 0, 0, 1, 3, 2, 7]), None, "no such board");
         assert_eq!(Platform::parse(&[2, 1, 0, 0, 0, 1, 3, 2, 7]), None, "no Bridge widget");
         assert_eq!(Platform::parse(&[2, 1, 8, 0, 0, 3, 3, 2, 7]), None, "three CPU slices");
         assert_eq!(Platform::parse(&[2, 1, 8, 0, 0, 1, 8, 2, 7]), None, "pin out of range");

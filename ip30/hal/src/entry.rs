@@ -49,6 +49,17 @@ extern "C" {
     fn hal_call_s8(target: usize, a0: usize, a1: usize, frame: usize);
 }
 
+/// The kernel's interrupt dispatch leaves the trap frame in s8 and `KeIpiInterrupt` saves
+/// floating-point state through it; compiled HAL code reuses s8, so it is set for this call.
+unsafe fn ipi_interrupt(frame: *mut c_void) {
+    hal_call_s8(KeIpiInterrupt as usize, frame as usize, 0, frame as usize);
+}
+
+/// `KeProfileInterrupt` saves floating-point state through s8 as `KeIpiInterrupt` does.
+unsafe fn profile_interrupt(frame: *mut c_void) {
+    hal_call_s8(KeProfileInterrupt as usize, frame as usize, 0, frame as usize);
+}
+
 /// IRQL 3: every device interrupt from the Bridge arrives on IP2. Each pending, enabled HEART
 /// vector `v` is NT vector `0x20 + v`; the connected `KINTERRUPT`'s dispatch code is in
 /// `InterruptRoutine[vector]` and takes its own address as its argument.
@@ -69,7 +80,7 @@ pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     });
 }
 
-/// IRQL 7: the clock and HEART errors.
+/// IRQL 7: the clock, HEART errors and interprocessor interrupts.
 #[no_mangle]
 pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
     let mut b = Mmio;
@@ -77,6 +88,13 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
         match irq::high_source(b.cause()) {
             Some(irq::High::Clock) => clock_tick(&mut b, frame),
             Some(irq::High::HeartError) => heart_error(&mut b),
+            Some(irq::High::Ipi) => {
+                if irq::take_ipi(&mut b, pcr().Number as u8) {
+                    ipi_interrupt(frame);
+                } else {
+                    break;
+                }
+            }
             None => break,
         }
     }
@@ -87,7 +105,13 @@ static mut TICKS: u32 = 0;
 
 unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
     let s = crate::exports::state();
-    s.clock.tick(b);
+    let due = if pcr().Number == 0 { s.clock.tick(b) } else { s.clock_b.tick(b) };
+    if due.profile {
+        profile_interrupt(frame);
+    }
+    if !due.clock {
+        return;
+    }
     #[cfg(any(feature = "tick-log", feature = "trace"))]
     {
         TICKS += 1;
@@ -112,7 +136,11 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
             crate::console::put_str(b, u, t.bytes());
         }
     }
-    KeUpdateSystemTime(frame, hal_common::clock::TIME_INCREMENT);
+    if pcr().Number == 0 {
+        KeUpdateSystemTime(frame, hal_common::clock::TIME_INCREMENT);
+    } else {
+        KeUpdateRunTime(frame);
+    }
 }
 
 /// Prints what HEART's error registers say. The pending error vectors clear by writing them to the

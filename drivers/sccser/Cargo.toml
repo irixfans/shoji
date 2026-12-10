@@ -1,0 +1,15 @@
+[package]
+name = "sccser"
+version = "0.0.0"
+edition = "2021"
+description = "sccser.sys: serial port driver for the Indy's and Indigo2's Zilog SCC (the IOC2's two channels), its own service beside stock Serial"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }
+serialport = { path = "../serialport" }
+z85c30 = { path = "../../crates/z85c30" }

@@ -119,6 +119,7 @@ dependencies = [
  "mmio",
  "newport",
  "nt-bindings",
+ "z85c30",
 ]
 
 [[package]]
@@ -333,3 +334,10 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "z85c30"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]

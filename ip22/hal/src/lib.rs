@@ -11,11 +11,16 @@ pub mod banner;
 pub mod bootvars;
 pub mod bus;
 pub mod cache;
+pub mod cacheerr;
 pub mod clock;
+pub mod dma;
 pub mod fault;
 pub mod init;
 pub mod irq;
 pub mod isr;
+pub mod nodes;
+pub mod nvram;
+pub mod ostype;
 pub mod reset;
 pub mod selftest;
 
@@ -37,5 +42,31 @@ mod tests {
             let defined = src.contains(&std::format!("fn {n}(")) || src.contains(&std::format!("static mut {n}:")) || src.contains(&std::format!("    {n} = "));
             assert!(defined, "{n} is not defined in exports.rs");
         }
+    }
+
+    #[test]
+    fn no_export_is_left_as_a_stub_that_bug_checks() {
+        let src = include_str!("exports.rs");
+        assert!(!src.contains(&std::format!("{}!", "stubs")), "an export is a macro-made bug check");
+        assert!(src.contains("fn HalRequestIpi(_mask: u32) {}"), "one processor: the IPI export does nothing");
+    }
+
+    #[test]
+    fn the_beep_stays_false_until_a_beeper_path_is_documented() {
+        let src = include_str!("exports.rs");
+        assert!(src.contains("fn HalMakeBeep(_frequency: u32) -> u8 {\n    // Unknown:"));
+    }
+
+    #[test]
+    fn os_type_goes_to_the_battery_ram_and_not_to_the_ram_block() {
+        let src = include_str!("exports.rs");
+        assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::read("));
+        assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::write("));
+    }
+
+    #[test]
+    fn the_bus_data_exports_go_through_the_refusal() {
+        let src = include_str!("exports.rs");
+        assert_eq!(src.matches("bus::bus_data(ty, bus, slot, len)").count(), 4);
     }
 }

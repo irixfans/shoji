@@ -1,0 +1,37 @@
+; sccser, the serial driver for the Indy's and Indigo2's Zilog SCC, as its own service beside stock Serial. Run from
+; cmdlines.txt: rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Scc.Files
+
+[DefaultInstall.Services]
+AddService = sccser, 0x00000002, Scc.Service
+
+[DestinationDirs]
+Scc.Files = 12
+
+[Scc.Files]
+sccser.sys
+
+[SourceDisksNames]
+1 = "SGI serial drivers",,0
+
+[SourceDisksFiles]
+sccser.sys = 1
+
+[Scc.Service]
+ServiceType    = 1
+StartType      = 1
+ErrorControl   = 1
+ServiceBinary  = %12%\sccser.sys
+LoadOrderGroup = Base
+
+; Not part of DefaultInstall: keeps stock Serial from probing the SCC if it still touches a claimed port (probe D has not run).
+; InstallHinfSection DisableStockSerial 128 <path>\oemsetup.inf
+[DisableStockSerial]
+AddReg = Stock.Disable
+
+[Stock.Disable]
+HKLM,"System\CurrentControlSet\Services\Serial",Start,0x00010001,4

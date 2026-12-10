@@ -459,7 +459,7 @@ fn an_untextured_depth_tested_frame_is_offered_to_the_engine_as_a_clear_and_its_
 
 #[test]
 fn a_frame_with_any_primitive_the_engine_cannot_draw_goes_entirely_by_spans() {
-    // a line, a depth function the engine's ops do not carry, and the textured scene each spoil the frame
+    // a line, a blended triangle and the textured scene each spoil the frame
     use crate::scene::Api;
     let tris = |g: &mut Gl<crate::span::SpanRaster>| scene::draw_tris(g);
     let frame = |extra: fn(&mut Gl<crate::span::SpanRaster>)| {
@@ -482,14 +482,14 @@ fn a_frame_with_any_primitive_the_engine_cannot_draw_goes_entirely_by_spans() {
     });
     assert!(none.is_none() && spans > 0, "a line is the CPU's");
     let (none, _) = frame(|g| {
-        g.depth_func(LEQUAL);
+        g.enable(BLEND);
         g.begin(TRIANGLES);
         g.vertex3(-0.5, -0.5, -3.0);
         g.vertex3(0.5, -0.5, -3.0);
         g.vertex3(0.0, 0.5, -3.0);
         g.end();
     });
-    assert!(none.is_none(), "only LESS is an op");
+    assert!(none.is_none(), "a blended triangle is the CPU's");
     let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
     g.hw_enable(true);
     g.hw_engine(true);
@@ -502,6 +502,98 @@ fn a_frame_with_any_primitive_the_engine_cannot_draw_goes_entirely_by_spans() {
     scene::draw_tris(&mut g);
     g.hw_flush();
     assert!(g.hw_take_engine(WHOLE).is_none() && g.hw_pending() > 0);
+}
+
+/// The scene's viewport and projection, an identity model-view.
+fn view(g: &mut Gl<crate::span::SpanRaster>) {
+    g.viewport(0, 0, scene::WIDTH, scene::HEIGHT);
+    g.matrix_mode(PROJECTION);
+    g.load_identity();
+    g.frustum(-1.0, 1.0, -0.75, 0.75, 2.0, 20.0);
+    g.matrix_mode(MODELVIEW);
+    g.load_identity();
+}
+
+/// The flags word of each engine triangle in `ops`, in order.
+fn eng_tri_flags(ops: &[u32]) -> std::vec::Vec<u32> {
+    let (mut i, mut out) = (0, std::vec::Vec::new());
+    while i < ops.len() {
+        if ops[i] == crate::span::ENG_TRI {
+            out.push(ops[i + 1]);
+        }
+        i += crate::span::op_len(ops[i]);
+    }
+    out
+}
+
+#[test]
+fn each_depth_function_and_a_masked_depth_write_reach_the_engine_in_the_triangle_flags() {
+    use crate::scene::Api;
+    use crate::span::{ENG_DEPTH, ENG_DEPTH_FUNC_SHIFT, ENG_DEPTH_READ_ONLY, ENG_SMOOTH};
+    let tri = |g: &mut Gl<crate::span::SpanRaster>| {
+        g.begin(TRIANGLES);
+        g.vertex3(-0.5, -0.5, -3.0);
+        g.vertex3(0.5, -0.5, -3.0);
+        g.vertex3(0.0, 0.5, -3.0);
+        g.end();
+    };
+    let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+    g.hw_enable(true);
+    g.hw_engine(true);
+    g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
+    g.enable(DEPTH_TEST);
+    view(&mut g);
+    // NEVER (0x200) to ALWAYS (0x207), then LESS with the depth write off, then the test off
+    for f in NEVER..=ALWAYS {
+        g.depth_func(f);
+        tri(&mut g);
+    }
+    g.depth_func(LESS);
+    g.depth_mask(false);
+    tri(&mut g);
+    g.disable(DEPTH_TEST);
+    tri(&mut g);
+    g.hw_flush();
+    let ops = g.hw_take_engine(WHOLE).expect("every one of them is an engine triangle");
+    // smooth shading is GL's default
+    let mut want: std::vec::Vec<u32> = (0..8).map(|f| ENG_SMOOTH | ENG_DEPTH | f << ENG_DEPTH_FUNC_SHIFT).collect();
+    want.push(ENG_SMOOTH | ENG_DEPTH | 1 << ENG_DEPTH_FUNC_SHIFT | ENG_DEPTH_READ_ONLY);
+    want.push(ENG_SMOOTH);
+    assert_eq!(eng_tri_flags(&ops), want);
+}
+
+#[test]
+fn a_depth_clear_alone_over_the_window_is_an_op_that_lets_depth_tested_triangles_follow() {
+    use crate::scene::Api;
+    use crate::span::{ENG_CLEAR_DEPTH, ENG_TRI};
+    let frame = |mask: u32, rect_clear: bool| {
+        let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+        g.hw_enable(true);
+        g.hw_engine(true);
+        g.enable(DEPTH_TEST);
+        view(&mut g);
+        g.clear_depth(0.5);
+        if rect_clear {
+            g.enable(SCISSOR_TEST);
+            g.scissor(0, 0, 8, 8);
+        }
+        g.clear(mask);
+        g.disable(SCISSOR_TEST);
+        g.begin(TRIANGLES);
+        g.vertex3(-0.5, -0.5, -3.0);
+        g.vertex3(0.5, -0.5, -3.0);
+        g.vertex3(0.0, 0.5, -3.0);
+        g.end();
+        g.hw_flush();
+        g.hw_take_engine(WHOLE)
+    };
+    let ops = frame(DEPTH_BUFFER_BIT, false).expect("a whole-window depth clear is an op");
+    // 0.5 as 24 bits
+    assert_eq!(ops[..2], [ENG_CLEAR_DEPTH, 0x80_0000]);
+    assert_eq!(ops[2], ENG_TRI);
+    assert!(frame(DEPTH_BUFFER_BIT, true).is_none(), "a scissored clear is a partial one, which is the CPU's");
+    // depth-tested triangles without any clear of the depth stay the CPU's
+    assert!(frame(COLOR_BUFFER_BIT, false).is_none());
 }
 
 #[test]
@@ -532,4 +624,192 @@ fn the_part_of_a_window_on_the_screen_is_in_window_coordinates_with_row_0_at_the
     // none of it on the screen
     let [l, b, r, t] = visible_part([1300, 0, 256, 192], (1280, 1024));
     assert!(r < l || t < b);
+}
+
+/// One texture of `w` by `h` texels bound and enabled, texel i = `i + seed` in all four channels.
+fn texture(g: &mut Gl<crate::span::SpanRaster>, w: i32, h: i32, seed: u8) -> u32 {
+    let id = g.gen_textures(1)[0];
+    g.bind_texture(TEXTURE_2D, id);
+    let px: Vec<u8> = (0..(w * h) as usize * 4).map(|i| ((i / 4) as u8).wrapping_add(seed)).collect();
+    // SAFETY: `px` holds w * h RGBA pixels
+    unsafe { g.tex_image_2d(TEXTURE_2D, 0, w, h, 0, RGBA, UNSIGNED_BYTE, px.as_ptr()) };
+    g.enable(TEXTURE_2D);
+    id
+}
+
+/// A depth-tested triangle with texture coordinates, drawn with whatever texture is bound.
+fn tex_tri(g: &mut Gl<crate::span::SpanRaster>, z: f32) {
+    g.begin(TRIANGLES);
+    for (s, t, x, y) in [(0.0, 0.0, -0.5, -0.5), (1.0, 0.0, 0.5, -0.5), (0.5, 1.0, 0.0, 0.5)] {
+        g.tex_coord2(s, t);
+        g.vertex4(x, y, z, 1.0);
+    }
+    g.end();
+}
+
+/// A frame whose engine takes textures and has depth, with `draw` between the clear and the flush.
+fn tex_frame(on: bool, draw: impl FnOnce(&mut Gl<crate::span::SpanRaster>)) -> Option<Vec<u32>> {
+    let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
+    g.hw_enable(true);
+    g.hw_engine(true);
+    g.hw_engine_textures(on);
+    g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
+    g.enable(DEPTH_TEST);
+    view(&mut g);
+    draw(&mut g);
+    g.hw_flush();
+    g.hw_take_engine(WHOLE)
+}
+
+/// The head word and length of each op in `ops`.
+fn op_heads(ops: &[u32]) -> Vec<(u32, usize)> {
+    let (mut i, mut out) = (0, Vec::new());
+    while i < ops.len() {
+        out.push((ops[i] & 0xff, i));
+        i += crate::span::op_len(ops[i]);
+    }
+    assert_eq!(i, ops.len());
+    out
+}
+
+#[test]
+fn a_textured_frame_is_offered_to_the_engine_with_the_texture_its_rows_a_bind_and_s_t_and_1_over_w_per_vertex() {
+    use crate::span::*;
+    let ops = tex_frame(true, |g| {
+        texture(g, 16, 8, 0);
+        tex_tri(g, -3.0);
+    })
+    .expect("a texture the engine holds is no reason for the CPU");
+    let heads: Vec<u32> = op_heads(&ops).iter().map(|h| h.0).collect();
+    // the clear, the reset, the define, 8 rows, the bind, the triangle
+    let mut want = std::vec![ENG_CLEAR, ENG_TEX_RESET, ENG_TEX_DEFINE];
+    want.extend([ENG_TEX_ROW; 8]);
+    want.extend([ENG_TEX_BIND, ENG_TRI_TEX]);
+    assert_eq!(heads, want);
+    let at = |op: u32| op_heads(&ops).iter().find(|h| h.0 == op).unwrap().1;
+    let d = at(ENG_TEX_DEFINE);
+    assert_eq!(ops[d + 2], 16 | 8 << 16);
+    // row 3: its head carries the width, then the texture, the row and its 16 texels
+    let r = op_heads(&ops).iter().filter(|h| h.0 == ENG_TEX_ROW).nth(3).unwrap().1;
+    assert_eq!(ops[r], ENG_TEX_ROW | 16 << 8);
+    assert_eq!((ops[r + 1], ops[r + 2]), (ops[d + 1], 3));
+    assert_eq!(ops[r + 3], u32::from_ne_bytes([48, 48, 48, 48]));
+    // modulate, GL's defaults: nearest in a level to minify (NEAREST_MIPMAP_LINEAR), linear to magnify, repeat both ways
+    let b = at(ENG_TEX_BIND);
+    assert_eq!(ops[b + 1], ops[d + 1]);
+    assert_eq!(ops[b + 2], TEX_MAG_LINEAR | TEX_REPEAT_S | TEX_REPEAT_T);
+    // 3 vertices of x, y, z, r, g, b, a, s, t, 1/w: the first one's s and t are 0 and 1/w is 1 / 3 (eye distance)
+    let t = at(ENG_TRI_TEX);
+    let v0 = &ops[t + 2..t + 12];
+    assert_eq!((f32::from_bits(v0[7]), f32::from_bits(v0[8])), (0.0, 0.0));
+    assert!((f32::from_bits(v0[9]) - 1.0 / 3.0).abs() < 1e-4);
+    let v1 = &ops[t + 12..t + 22];
+    assert_eq!(f32::from_bits(v1[7]), 1.0);
+}
+
+#[test]
+fn a_texture_goes_up_once_a_frame_and_is_bound_again_only_when_it_or_its_params_change() {
+    use crate::span::*;
+    let ops = tex_frame(true, |g| {
+        let a = texture(g, 8, 8, 0);
+        tex_tri(g, -3.0);
+        tex_tri(g, -4.0);
+        let b = texture(g, 16, 16, 7);
+        tex_tri(g, -5.0);
+        g.bind_texture(TEXTURE_2D, a);
+        tex_tri(g, -6.0);
+        // the same texture with another filter is a new bind and no new rows
+        g.tex_parameter(TEXTURE_2D, TEXTURE_MAG_FILTER, NEAREST);
+        tex_tri(g, -7.0);
+        let _ = b;
+    })
+    .expect("two small textures");
+    let count = |op: u32| op_heads(&ops).iter().filter(|h| h.0 == op).count();
+    assert_eq!(count(ENG_TEX_RESET), 1);
+    assert_eq!(count(ENG_TEX_DEFINE), 2);
+    assert_eq!(count(ENG_TEX_ROW), 8 + 16);
+    assert_eq!(count(ENG_TRI_TEX), 5);
+    // a, (a again: none), b, a, a with another filter
+    assert_eq!(count(ENG_TEX_BIND), 4);
+}
+
+#[test]
+fn each_upload_of_a_texture_makes_it_a_new_one_to_the_engine() {
+    use crate::span::*;
+    let mut g = Gl::new_spans(8, 8, "test", "test");
+    let id = texture(&mut g, 8, 8, 0);
+    let uid = |g: &Gl<crate::span::SpanRaster>| g.textures[id as usize].uid;
+    let first = uid(&g);
+    assert_ne!(first, 0);
+    let px = [9u8; 4];
+    // SAFETY: one RGBA pixel
+    unsafe { g.tex_sub_image_2d(TEXTURE_2D, 0, 1, 1, 1, 1, RGBA, UNSIGNED_BYTE, px.as_ptr()) };
+    let second = uid(&g);
+    assert_ne!(second, first);
+    let other = texture(&mut g, 8, 8, 1);
+    assert!(g.textures[other as usize].uid > second);
+    let _ = ENG_TEX_BIND;
+}
+
+#[test]
+fn a_textured_frame_the_head_cannot_draw_goes_entirely_by_spans() {
+    // no textures on the head, a larger side under 8, and 33 textures
+    let tri = |g: &mut Gl<crate::span::SpanRaster>| tex_tri(g, -3.0);
+    assert!(tex_frame(false, |g| { texture(g, 16, 16, 0); tri(g) }).is_none(), "the head takes no textures");
+    assert!(tex_frame(true, |g| { texture(g, 4, 2, 0); tri(g) }).is_none(), "smaller than the 8 texels a tile is placed for");
+    assert!(tex_frame(true, |g| { texture(g, 8, 8, 0); tri(g) }).is_some());
+    // 32 distinct textures fill the pool and the 33rd does not fit
+    assert!(tex_frame(true, |g| { for i in 0..32 { texture(g, 8, 8, i); tri(g); } }).is_some());
+    assert!(tex_frame(true, |g| { for i in 0..33 { texture(g, 8, 8, i); tri(g); } }).is_none());
+}
+
+#[test]
+fn a_256_texel_square_takes_four_tiles_of_the_pool_and_eight_of_them_fill_it() {
+    let tri = |g: &mut Gl<crate::span::SpanRaster>| tex_tri(g, -3.0);
+    assert!(tex_frame(true, |g| { for i in 0..8 { texture(g, 256, 256, i); tri(g); } }).is_some());
+    assert!(tex_frame(true, |g| { for i in 0..9 { texture(g, 256, 256, i); tri(g); } }).is_none());
+}
+
+#[test]
+fn the_texture_functions_and_filters_map_to_the_engines_bind_params() {
+    use crate::span::*;
+    let params = |setup: &dyn Fn(&mut Gl<crate::span::SpanRaster>)| {
+        let ops = tex_frame(true, |g| {
+            texture(g, 8, 8, 0);
+            setup(g);
+            tex_tri(g, -3.0);
+        })
+        .unwrap();
+        let b = op_heads(&ops).iter().find(|h| h.0 == ENG_TEX_BIND).unwrap().1;
+        ops[b + 2]
+    };
+    let env = |m| move |g: &mut Gl<crate::span::SpanRaster>| g.tex_env(TEXTURE_ENV, TEXTURE_ENV_MODE, m);
+    assert_eq!(params(&env(DECAL)) >> TEX_FUNC_SHIFT, 1);
+    assert_eq!(params(&env(REPLACE)) >> TEX_FUNC_SHIFT, 3);
+    assert_eq!(params(&env(MODULATE)) >> TEX_FUNC_SHIFT, 0);
+    // the minify filters that sample the nearest texel of a level are not linear, those that blend four are
+    for (min, linear) in [(NEAREST, false), (LINEAR, true), (0x2700, false), (0x2701, true), (0x2702, false), (0x2703, true)] {
+        let p = tex_frame(true, |g| {
+            texture(g, 8, 8, 0);
+            g.tex_parameter(TEXTURE_2D, TEXTURE_MIN_FILTER, min);
+            tex_tri(g, -3.0);
+        })
+        .map(|ops| ops[op_heads(&ops).iter().find(|h| h.0 == ENG_TEX_BIND).unwrap().1 + 2]);
+        assert_eq!(p.unwrap() & TEX_MIN_LINEAR != 0, linear, "{min:#x}");
+    }
+    let clamp = params(&|g| {
+        g.tex_parameter(TEXTURE_2D, TEXTURE_WRAP_S, CLAMP);
+        g.tex_parameter(TEXTURE_2D, TEXTURE_MAG_FILTER, NEAREST);
+    });
+    assert_eq!(clamp & (TEX_REPEAT_S | TEX_REPEAT_T | TEX_MAG_LINEAR), TEX_REPEAT_T);
+}
+
+#[test]
+fn the_new_texture_ops_have_the_lengths_the_stream_reader_steps_by() {
+    use crate::span::*;
+    assert_eq!(op_len(ENG_TEX_RESET), 1);
+    assert_eq!(op_len(ENG_TEX_DEFINE), 3);
+    assert_eq!(op_len(ENG_TEX_BIND), 3);
+    assert_eq!(op_len(ENG_TEX_ROW | 64 << 8), 3 + 64);
+    assert_eq!(op_len(ENG_TRI_TEX), 32);
 }

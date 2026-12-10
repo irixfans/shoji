@@ -5,6 +5,7 @@
 pub mod gdi;
 pub mod probe;
 pub mod refresh;
+pub mod tex;
 pub mod tri;
 #[cfg(all(target_arch = "mips", feature = "nt"))]
 pub mod nt_io;

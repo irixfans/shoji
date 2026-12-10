@@ -1,0 +1,17 @@
+; OEM set for text-mode Setup on the Octane and Octane2: the HAL under two computer ids. winnt.sif's ComputerType picks one; the id
+; ending in _mp makes Setup install the multiprocessor kernel.
+[Disks]
+d1 = "SGI Octane support disk", \octant.tag, \
+
+[Defaults]
+computer = SGI_IP30
+
+[Computer]
+SGI_IP30 = "SGI Octane (IP30)", SGI_IP30
+SGI_IP30_MP = "SGI Octane (IP30) Multiprocessor", SGI_IP30_MP
+
+[Files.computer.SGI_IP30]
+hal = d1, octant.dll
+
+[Files.computer.SGI_IP30_MP]
+hal = d1, octant.dll

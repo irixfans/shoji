@@ -27,7 +27,7 @@ o2 = []
 # The O2's ARC layer inside the PROM image (ip32/prom, option arcfw): the PROM did the hardware set-up and serves console, disks and environment.
 o2prom = []
 # The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
-ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc"]
+ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc", "dep:z85c30", "dep:ds1386"]
 # With ip22: the Indigo2 (IP22) instead of the Indy: its name.
 indigo2 = []
 # With ip22: a display controller node for the Newport the iris run has (not headless).
@@ -59,6 +59,8 @@ mmio = { path = "../crates/mmio", default-features = false, optional = true }
 hpc3 = { path = "../crates/hpc3", optional = true }
 mc = { path = "../crates/mc", optional = true }
 wd33c93 = { path = "../crates/wd33c93", optional = true }
+z85c30 = { path = "../crates/z85c30", optional = true }
+ds1386 = { path = "../crates/ds1386", optional = true }
 newport = { path = "../crates/newport", optional = true }
 bridge = { path = "../crates/bridge", optional = true }
 hub = { path = "../crates/hub", optional = true }

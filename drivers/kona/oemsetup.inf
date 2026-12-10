@@ -1,0 +1,73 @@
+; The driver disk for the InfiniteReality (KONA) pipe: the miniport kona.sys, the display driver kona.dll and the OpenGL
+; client driver konagl.dll. Read by the Display applet's Have Disk (and runnable as DefaultInstall from an unattended
+; GUI-mode step). The setupapi form is the one NT 4.0's own DISPLAY.INF is in (probe B of docs/designs/oem-driver-install.md);
+; that the Display applet accepts this file has not been run. No firmware is on this disk: kona.sys reads the four ucode
+; files from the user's IRIX install at start-up (see README.md).
+[Version]
+Signature = "$Windows NT$"
+Class     = Display
+Provider  = %Provider%
+
+[Manufacturer]
+%Mfg% = Kona.Mfg
+
+[Kona.Mfg]
+%Kona.Desc% = Kona
+
+[Kona]
+CopyFiles = Kona.Sys, Kona.Dll, Kona.Icd
+AddReg    = Kona.Device, OpenGLDrivers
+
+[Kona.Services]
+AddService = kona, 0x00000002, Kona.Service
+
+[DefaultInstall]
+CopyFiles = Kona.Sys, Kona.Dll, Kona.Icd
+AddReg    = Kona.Device, OpenGLDrivers
+
+[DefaultInstall.Services]
+AddService = kona, 0x00000002, Kona.Service
+
+; 12 is system32\drivers (observed on probe C); 11 is system32
+[DestinationDirs]
+Kona.Sys = 12
+Kona.Dll = 11
+Kona.Icd = 11
+
+[Kona.Sys]
+kona.sys
+
+[Kona.Dll]
+kona.dll
+
+[Kona.Icd]
+konagl.dll
+
+[SourceDisksNames]
+1 = "InfiniteReality driver disk",,0
+
+[SourceDisksFiles]
+kona.sys   = 1
+kona.dll   = 1
+konagl.dll = 1
+
+[Kona.Service]
+ServiceType    = 1
+StartType      = 1
+ErrorControl   = 1
+ServiceBinary  = %12%\kona.sys
+LoadOrderGroup = Video
+
+; the display driver Win32 loads for the service's first device: 0x10000 is REG_MULTI_SZ, 0x10001 REG_DWORD
+[Kona.Device]
+HKLM,"SYSTEM\CurrentControlSet\Services\kona\Device0",InstalledDisplayDrivers,0x00010000,"kona"
+HKLM,"SYSTEM\CurrentControlSet\Services\kona\Device0",VgaCompatible,0x00010001,0
+
+; opengl32 finds the ICD by the display driver's name: kona = konagl
+[OpenGLDrivers]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",kona,0,"konagl"
+
+[Strings]
+Provider  = "Origami"
+Mfg       = "Origami"
+Kona.Desc = "SGI InfiniteReality (Onyx2)"

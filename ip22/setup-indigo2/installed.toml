@@ -1,0 +1,8 @@
+# What the disk Setup makes from this directory must hold besides the built manifest's files, for tools/ntsetup/checkinstall.
+
+# inf/newptgl.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "newport"
+expect = "newptgl"

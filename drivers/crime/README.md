@@ -28,6 +28,8 @@ request is refused in the others. A mode set zeroes the shadow unless the caller
 the HAL's console, the only channel `gdiscene.exe` has out of the guest. `HwResetHw` sets the firmware's mode back (from the display block the
 loader leaves) so the HAL's text draws where the display scans.
 
+**Install.** `oemsetup.inf` is the Display applet's INF (Display Type, Change, Have Disk): it copies `crime.sys`, `crime.dll` and the ICD `crimegl.dll`, makes the `crime` service (system start, group Video), writes `InstalledDisplayDrivers = crime` with `VgaCompatible = 0` and registers `OpenGLDrivers\crime = crimegl`. No Microsoft file is named. The layout is the one the NT 4.0 DDK's `videoinf.exe` writes; whether the applet reads the ICD sections without the install section naming them is unverified on a guest. `test_oemsetup.py` (`python3 -m unittest` here) checks this INF and Newport's against the sources.
+
 **Not done:** the hardware cursor (GBE's cursor registers are documented; the engine draws the pointer), the 1600x1024 flat panel, reading the
 user's format files, the STOP screen over a running desktop (checked only by hand), and the shadow at 16 and 32 bits or above 1024x768.
 

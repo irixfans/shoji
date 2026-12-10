@@ -16,6 +16,10 @@ use arcfw::tree::*;
 
 use crate::isp::{Isp, IspDisk, Rings};
 
+/// The IOC3 port nodes' resource list, one definition with the HAL's report of the same ranges.
+#[path = "../../ip27/hal/src/serial_nodes.rs"]
+mod serial_nodes;
+
 const NAME: &str = if cfg!(feature = "origin2000") { "Origin 2000 (IP27)" } else { "Origin 200 (IP27)" };
 /// CP0 Count runs at half the 180 MHz CPU clock in the model (measured against the Hub RT
 /// counter: 90.0 MHz).
@@ -41,6 +45,10 @@ const IOC3_DEV: u32 = 2;
 #[cfg(feature = "origin2000")]
 const CARRIER_IOC3_PCI: u32 = 0x1000_0000;
 const IOC3_WIN: u32 = 0x60_0000;
+/// Where the Bridge's own IOC3 has its BAR0 on PCI bus 0.
+const IOC3_PCI: u32 = 0x1000_0000;
+/// IOC3 cards the tree lists ports for: the Bridge's and the carrier's, as many as the HAL's report holds.
+const MAX_IOC3: usize = 4;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
 const NVRAM: u32 = VA_BRIDGE + IOC3_WIN + 0x80000;
 
@@ -95,7 +103,8 @@ global_asm!(
     "  xori $14, $13, 7",
     "  or $12, $12, $14",
     // $24 becomes the restart block this processor takes: a node's slices, then the next node's (PI_CPU_PRESENT_B says
-    // whether a Hub has two). Only two nodes are numbered, and alike: a third node's processors would take node 1's blocks.
+    // whether a Hub has two). Only node 1 is numbered; a further node's processors wait for a node number below and never
+    // take a block (unknown: the router routes that would let `number_partner` reach nodes 2 and 3).
     "  beqz $14, 9f",
     "  ld $13, 0x48($10)",
     "  dsrl32 $13, $13, 24",
@@ -533,8 +542,16 @@ const HUB_WIDGET: u32 = if cfg!(feature = "origin2000") { 0xff } else { 0 };
 const DMA_WIDGET: u32 = if cfg!(feature = "origin2000") { 9 } else { 0 };
 /// Bridge pin of the IOC3's interrupt: 3 on the Origin 200's system board, 4 on a BaseIO.
 const IOC3_PIN: u32 = if cfg!(feature = "origin2000") { 4 } else { 3 };
-/// Platform block board kind: 1 Origin 200, 2 Origin 2000.
-const BOARD_KIND: u32 = if cfg!(feature = "origin2000") { 2 } else { 1 };
+/// Platform block board kind: 1 Origin 200, 2 Origin 2000, 3 Onyx2 (an Origin 2000 whose Crossbow has an InfiniteReality pipe).
+const fn board_kind(pipe: bool) -> u32 {
+    if !cfg!(feature = "origin2000") {
+        1
+    } else if pipe {
+        3
+    } else {
+        2
+    }
+}
 
 const fn cfg(dev: u32, reg: u32) -> u32 {
     0x2_0000 + dev * 0x1000 + reg
@@ -842,9 +859,9 @@ fn cache_keys() -> (u32, u32) {
 /// The platform block the HAL reads from the system node: OrigiNT's platform words (version 2, board
 /// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card, the second Bridge's widget (0 for none)
 /// and its mask).
-fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32) -> [u8; 72] {
+fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool) -> [u8; 72] {
     let words: [u32; 18] =
-        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, BOARD_KIND, 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
+        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, board_kind(pipe), 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
     let mut b = [0u8; 72];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
@@ -853,14 +870,14 @@ fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32) -> [u8; 72]
 }
 
 /// Processors the HAL can start, one restart block each: this Hub's slices and, when it answered, the Hub numbered 1's,
-/// taken to be fitted alike (a machine of unequal nodes or of three or more is not numbered).
+/// taken to be fitted alike. Nodes 2 and 3 stay unnumbered (unknown: their router routes), so their processors get no block.
 fn cpu_count() -> u32 {
     let slice_b = unsafe { hub_rd(VA_HUB + hub::pi::CPU_PRESENT_B as u32) } & 1 != 0;
     #[cfg(feature = "origin2000")]
     let nodes = 1 + u32::from(*NODE1.m());
     #[cfg(not(feature = "origin2000"))]
     let nodes = 1;
-    nodes * (1 + u32::from(slice_b))
+    (nodes * (1 + u32::from(slice_b))).min(arcfw::restart::MAX_CPUS as u32)
 }
 
 fn trim(id: &[u8]) -> &str {
@@ -881,7 +898,7 @@ fn boot() -> ! {
         }
         hand_off_bridge(VA_BRIDGE);
         // the IOC3: BAR0, memory and bus master, its device window, chip control, 8N1
-        bridge32(cfg(IOC3_DEV, 0x10), 0x1000_0000);
+        bridge32(cfg(IOC3_DEV, 0x10), IOC3_PCI);
         bridge32(cfg(IOC3_DEV, 0x04), 0x6);
         bridge32(0x200 + 8 * IOC3_DEV, 0x1100);
         // direct map to the Hub; on an Origin 2000 the HAL fills in the Hub's widget
@@ -959,6 +976,11 @@ fn boot() -> ! {
     let rad4 = bring_up_rad4(8, VA_BRIDGE, &slots, mask, IOC3_DEV as u8).map(|c| (c, 0));
     #[cfg(feature = "origin2000")]
     let rad4 = rad4.or_else(|| carrier.as_ref().and_then(|c| bring_up_rad4(c.widget, VA_CARRIER, &c.slots, c.mask, 0xff)).map(|c| (c, 1)));
+    // each IOC3's (PCI bus, BAR0), for the serial nodes
+    let mut ioc3s = [(0u32, 0u32); MAX_IOC3];
+    ioc3s[0] = (0, IOC3_PCI);
+    #[allow(unused_mut)]
+    let mut nioc3 = 1;
     // an IOC3 on the carrier gives the guest its keyboard, and ioc3kbd.sys never asks the HAL to place a BAR, so it is placed here
     #[cfg(feature = "origin2000")]
     for c in &carrier {
@@ -967,6 +989,10 @@ fn boot() -> ! {
             let pci = CARRIER_IOC3_PCI + 0x20_0000 * n as u32;
             bridge::pci::place_bar0(&mut mmio::Mmio, c.widget, d as u8, pci);
             arcfw::p!("carrier IOC3 in slot {} at PCI {:#x}\n", d, pci);
+            if nioc3 < MAX_IOC3 {
+                ioc3s[nioc3] = (1, pci);
+                nioc3 += 1;
+            }
         }
     }
 
@@ -1064,7 +1090,7 @@ fn boot() -> ! {
     if nfound != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
-    build_tree(st, &found[..nfound], mask, carrier_words, rad4, pipe, mgras, &slots);
+    build_tree(st, &found[..nfound], mask, carrier_words, rad4, pipe, mgras, &slots, &ioc3s[..nioc3]);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -1120,11 +1146,11 @@ fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device:
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter. `rad4` is the display card's node data and the PCI bus it is on; a carrier's Bridge is a
 /// second `PCI` node (key 1), which is how videoprt comes to ask a miniport about bus 1.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, pipe: Option<kona::display::Config>, mgras: Option<mgras::display::Config>, slots: &[Slot; 8]) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, pipe: Option<kona::display::Config>, mgras: Option<mgras::display::Config>, slots: &[Slot; 8], ioc3s: &[(u32, u32)]) {
     let t = &mut st.tree;
     // widgets 8 to 15 as bits 0 to 7: the HAL's search for the Hub's port leaves an XIO board out
     let xio_boards = pipe.as_ref().map_or(0, |k| 1 << (k.widget - 8)) | mgras.as_ref().map_or(0, |m| 1 << (m.widget - 8));
-    let cfg = platform_config(slot_mask, carrier, xio_boards);
+    let cfg = platform_config(slot_mask, carrier, xio_boards, pipe.is_some());
     let (ic, dc) = cache_keys();
     let name = match prid() >> 8 & 0xff {
         0x0e => "MIPS-R12000",
@@ -1140,10 +1166,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
-    let mut res = [0u8; 64];
-    let n = resource_list(&mut res, &[(1, [0xc262_0178, 0, 0x1000]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
-    t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT, 0, "IOC3-UART", &res[..n]).expect("tree");
     // The keyboard and mouse on the IOC3's PS/2 ports, named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them:
     // Setup leaves a keyboard it cannot find without a driver key and stops at a NULL string when it copies files.
     let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
@@ -1192,5 +1215,21 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
             t.add(Some(c), PERIPHERAL, DISK_PERIPHERAL, INPUT | OUTPUT, 0, trim(&id), &[]).expect("tree")
         };
         t.set_disk(node, i);
+    }
+    // Every IOC3 port, under the PCI bus its card is on, as a PCI memory port at BAR0 + offset: the range `ioc3ser` claims and the
+    // HAL reports, and what HalTranslateBusAddress takes for that bus. The BaseIO's port A is the console. Unknown: the UART's clock
+    // and interrupt level, so no baud clock or interrupt is listed. Last, so a full tree costs ports and not a disk.
+    let mut next_key = [0u32; 2];
+    for &(bus, bar0) in ioc3s {
+        let Some(parent) = (if bus == 0 { Some(pci) } else { pci1 }) else { continue };
+        for (offset, console) in [(serial_nodes::PORT_A, bus == 0 && bar0 == IOC3_PCI), (serial_nodes::PORT_B, false)] {
+            let mut res = [0u8; serial_nodes::NODE_BYTES];
+            let n = serial_nodes::node_list(bar0, offset, &mut res);
+            let flags = INPUT | OUTPUT | if console { CONSOLE_IN | CONSOLE_OUT } else { 0 };
+            if t.add(Some(parent), CONTROLLER, SERIAL_CONTROLLER, flags, next_key[bus as usize % 2], "IOC3-UART", &res[..n]).is_none() {
+                arcfw::p!("tree full: no node for the IOC3 port at PCI {:#x}\n", bar0 + offset);
+            }
+            next_key[bus as usize % 2] += 1;
+        }
     }
 }

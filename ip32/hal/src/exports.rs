@@ -2,7 +2,7 @@
 //! panic stops the machine with `STUB_BUGCHECK`.
 use crate::cache::{self, Geometry, IoBuf};
 use crate::nt::*;
-use crate::{banner, bus, clock, cpu, dma, env, irq, kd, pci, reset, rtc};
+use crate::{banner, bus, clock, cpu, dma, ds2502, env, irq, kd, pci, poweroff, reset, rtc, serial};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use hal_display::{font, loader, Console};
@@ -32,24 +32,22 @@ fn panic(info: &PanicInfo) -> ! {
     bug_check(STUB_BUGCHECK, 0, line, 0, 0)
 }
 
-/// The cache sizes the kernel copied from the loader block. Before it has, the R5000's own.
+/// What the processor's PRId and Config say, with the primary cache sizes and policy the kernel copied from the loader
+/// block where it has them.
 fn geometry() -> Geometry {
     let p = pcr();
-    let g = Geometry {
-        d_size: p.FirstLevelDcacheSize,
-        d_line: p.FirstLevelDcacheFillSize,
-        i_size: p.FirstLevelIcacheSize,
-        i_line: p.FirstLevelIcacheFillSize,
-        pte_cache: p.AlignedCachePolicy,
-    };
-    if g.d_size == 0 || g.d_line == 0 || g.i_size == 0 || g.i_line == 0 {
-        Geometry { pte_cache: g.pte_cache, ..Geometry::R5000 }
-    } else {
-        g
+    let mut g = Geometry::probe(Mmio.prid(), Mmio.config());
+    g.pte_cache = p.AlignedCachePolicy;
+    if p.FirstLevelDcacheSize != 0 && p.FirstLevelDcacheFillSize != 0 && p.FirstLevelIcacheSize != 0 && p.FirstLevelIcacheFillSize != 0 {
+        g.d_size = p.FirstLevelDcacheSize;
+        g.d_line = p.FirstLevelDcacheFillSize;
+        g.i_size = p.FirstLevelIcacheSize;
+        g.i_line = p.FirstLevelIcacheFillSize;
     }
+    g
 }
 
-use crate::isr::{self, ENABLES, PERF, COUNT_RATE, CLOCK_INTERVAL};
+use crate::isr::{self, CLOCK, ENABLES, PERF, COUNT_RATE, CLOCK_INTERVAL, PROFILE_TICKS};
 static mut RESET_DISPLAY: *mut c_void = core::ptr::null_mut();
 
 type Screen = Console<'static, gbe::display::Display<Mmio>>;
@@ -113,6 +111,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     let p = pcr();
     p.IrqlMask = irq::irql_mask();
     p.IrqlTable = irq::irql_table();
+    crate::entry::install_cache_error_routine();
     (*HalDispatchTable).Version = 1;
     KeSetTimeIncrement(clock::TIME_INCREMENT, 10_000);
 
@@ -131,6 +130,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     }
     COUNT_RATE = if rate == 0 { clock::NOMINAL_COUNT_HZ } else { rate };
     CLOCK_INTERVAL = clock::interval_ticks(COUNT_RATE, clock::TIME_INCREMENT);
+    PROFILE_TICKS = clock::profile_ticks(COUNT_RATE, clock::PROFILE_DEFAULT);
     isr::install();
     // armed in phase 1; until then keep Compare from matching
     let now = b.count();
@@ -153,7 +153,8 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
     let info = IoGetConfigurationInformation();
     (*info).AtDiskPrimaryAddressClaimed = TRUE;
     (*info).AtDiskSecondaryAddressClaimed = TRUE;
-    hal_common::target::report_hal_name(banner::NAME);
+    // the UARTs are ours: stock Serial finds them claimed and skips them
+    hal_common::target::report_hal_resources(banner::NAME, &serial::uart_ranges());
 }
 
 #[no_mangle]
@@ -250,7 +251,7 @@ pub unsafe extern "C" fn HalFlushIoBuffers(mdl: *mut _MDL, read: u8, dma: u8) {
 #[no_mangle]
 pub unsafe extern "C" fn HalGetDmaAlignmentRequirement() -> u32 {
     trace!("dma_align");
-    geometry().d_line
+    geometry().dma_alignment()
 }
 
 /// Common buffers sit below 256 MiB, where CRIME and MACE leave RAM alone.
@@ -282,18 +283,20 @@ pub unsafe extern "C" fn HalFlushCommonBuffer() -> u8 {
     TRUE
 }
 
-/// Map registers reported to the driver: bookkeeping only, the hardware has none.
-const MAP_REGISTERS: u32 = 0x100;
-
-/// Only a bus master gets an adapter object, an opaque block of pool the kernel never reads.
+/// Only a bus master gets an adapter object, a pool block the kernel never reads.
 #[no_mangle]
 pub unsafe extern "C" fn HalGetAdapter(desc: *const _DEVICE_DESCRIPTION, map_registers: *mut u32) -> *mut c_void {
     trace!("get_adapter master={} sg={} len={:#x}", (*desc).Master, (*desc).ScatterGather, (*desc).MaximumLength);
     if (*desc).Master == 0 {
         return core::ptr::null_mut();
     }
-    *map_registers = MAP_REGISTERS;
-    ExAllocatePool(0, 16)
+    let a = ExAllocatePool(0, core::mem::size_of::<dma::Adapter>() as u32).cast::<dma::Adapter>();
+    if a.is_null() {
+        return core::ptr::null_mut();
+    }
+    a.write(dma::Adapter::new());
+    *map_registers = dma::MAP_REGISTERS;
+    a.cast()
 }
 
 type DriverControl = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
@@ -307,15 +310,25 @@ pub unsafe extern "C" fn HalAllocateAdapterChannel(adapter: *mut c_void, wcb: *m
     STATUS_SUCCESS
 }
 
+/// An `IoMapTransfer` that asks for memory outside its MDL is a driver bug: parameters are the address,
+/// the length asked for and the MDL's start and byte count.
+const DMA_RANGE_BUGCHECK: u32 = 0x5749_4e44;
+
 #[no_mangle]
 pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, current_va: u32, length: *mut u32, write_to_device: u8) -> LargeInt {
     let m = &*mdl;
-    let first = (((current_va & !4095) - (m.StartVa as u32 & !4095)) / 4096) as usize;
-    let r = dma::run(mdl_pages(mdl), first, current_va & 4095, *length);
+    let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    let Some(r) = dma::map(&view, current_va, *length, CRASH_DUMP) else {
+        bug_check(DMA_RANGE_BUGCHECK, current_va, *length, m.StartVa as u32, m.ByteCount)
+    };
     trace!("map_transfer va={:#x} len={:#x} -> {:#x}+{:#x} w={}", current_va, *length, r.phys, r.len, write_to_device);
     *length = r.len;
-    flush_range(mdl, current_va, r.len, write_to_device == 0, true);
-    LargeInt::from_u64(bus::dma_logical(r.phys as u64, mace::pci::DMA_VIEW_BASE))
+    if r.in_mdl {
+        flush_range(mdl, current_va, r.len, write_to_device == 0, true);
+    } else {
+        dma::flush_kseg0(&mut Mmio, &geometry(), current_va, r.len);
+    }
+    LargeInt::from_u64(bus::dma_logical(r.phys, mace::pci::DMA_VIEW_BASE))
 }
 
 #[no_mangle]
@@ -330,9 +343,25 @@ pub unsafe extern "C" fn IoFreeAdapterChannel(_adapter: *mut c_void) {}
 #[no_mangle]
 pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c_void, _registers: u32) {}
 
+/// Set when the crash dump path asks for its registers (inside the bug check): only a dump may map memory
+/// its MDL does not describe.
+static mut CRASH_DUMP: bool = false;
+/// The station address once the ID chip has been read.
+static mut EADDR: Option<[u8; 6]> = None;
+
+/// The dump path's map registers. The hardware has none, so the adapter itself is the base a later
+/// `IoMapTransfer` is given, and the count is the adapter's, held to what was asked. NULL and zero for
+/// a pointer that is not an adapter of ours.
 #[no_mangle]
-pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(_adapter: *mut c_void, _registers: *mut u32) -> *mut c_void {
-    core::ptr::null_mut()
+pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(adapter: *mut c_void, registers: *mut u32) -> *mut c_void {
+    let a = adapter.cast::<dma::Adapter>();
+    let n = dma::dump_registers(a.as_ref(), *registers);
+    *registers = n;
+    if n == 0 {
+        return core::ptr::null_mut();
+    }
+    CRASH_DUMP = true;
+    adapter
 }
 
 #[no_mangle]
@@ -487,16 +516,30 @@ pub unsafe extern "C" fn HalSetTimeIncrement(_increment: u32) -> u32 {
     clock::TIME_INCREMENT
 }
 
+/// The interval applies from the next `HalStartProfileInterrupt`; a profile already running keeps its own.
 #[no_mangle]
 pub unsafe extern "C" fn HalSetProfileInterval(interval: u32) -> u32 {
-    interval
+    PROFILE_TICKS = clock::profile_ticks(COUNT_RATE, interval);
+    clock::profile_interval(COUNT_RATE, PROFILE_TICKS)
+}
+
+/// `ProfileTime` (KPROFILE_SOURCE 0) is the only source driven: the others are CPU event counters.
+const PROFILE_TIME: u32 = 0;
+
+#[no_mangle]
+pub unsafe extern "C" fn HalStartProfileInterrupt(source: u32) {
+    if source == PROFILE_TIME && PROFILE_TICKS != 0 {
+        let ticks = PROFILE_TICKS;
+        at_high(|| (*(&raw mut CLOCK)).start_profile(&mut Mmio, ticks));
+    }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalStartProfileInterrupt(_source: u32) {}
-
-#[no_mangle]
-pub unsafe extern "C" fn HalStopProfileInterrupt(_source: u32) {}
+pub unsafe extern "C" fn HalStopProfileInterrupt(source: u32) {
+    if source == PROFILE_TIME {
+        at_high(|| (*(&raw mut CLOCK)).stop_profile(&mut Mmio));
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
@@ -567,6 +610,20 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
 pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
     let mut seg = [0u8; 1024];
     let n = cstr(name);
+    // The stock PROM forces eaddr from the ID chip, so the flash body does not hold it. Count is not
+    // calibrated before HalInitSystem, and the one-wire slots need it: no scale, no answer.
+    if ds2502::is_eaddr(n) && pcr().StallScaleFactor != 0 {
+        let mut b = Mmio;
+        let mut line = ds2502::IsaLine::new(&mut b, pcr().StallScaleFactor);
+        if let Some(t) = ds2502::eaddr_variable(&mut line, &mut *core::ptr::addr_of_mut!(EADDR)) {
+            if t.len() + 1 > length as usize {
+                return ENOMEM;
+            }
+            core::ptr::copy_nonoverlapping(t.as_ptr(), buffer, t.len());
+            *buffer.add(t.len()) = 0;
+            return ESUCCESS;
+        }
+    }
     at_high(|| {
         let mut b = Mmio;
         let len = match env::load(&mut b, &mut seg) {
@@ -616,6 +673,7 @@ unsafe fn cstr<'a>(p: *const u8) -> &'a [u8] {
 const RESTART: u32 = 2;
 const REBOOT: u32 = 3;
 const INTERACTIVE: u32 = 4;
+const POWER_DOWN: u32 = 1;
 
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
@@ -629,6 +687,13 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
             reset::cold_reset(&mut b, &geometry())
         }
         _ => {
+            if routine == POWER_DOWN {
+                b.set_status(0);
+                poweroff::power_off(&mut b, pcr().StallScaleFactor);
+                for &c in b"\r\n *** Power supply did not shut down ***" {
+                    kd::put_byte(&mut b, c);
+                }
+            }
             for &c in b"\r\nIt is now safe to turn off your computer.\r\n" {
                 kd::put_byte(&mut b, c);
             }
@@ -702,7 +767,7 @@ pub unsafe extern "C" fn HalCallBios() -> u8 {
     FALSE
 }
 
-/// Set once something else has claimed the debugger's serial port (zero: none).
+/// The physical address of the UART the kernel debugger initialised (zero: none), which stock Serial compares with its ports.
 #[no_mangle]
 pub static mut KdComPortInUse: u32 = 0;
 
@@ -711,6 +776,8 @@ pub unsafe extern "C" fn KdPortInitialize(params: *const u32, _loader_block: *mu
     if initialize != 0 {
         let baud = if params.is_null() || *params.add(1) == 0 { 19200 } else { *params.add(1) };
         kd::init(&mut Mmio, baud);
+        // stock Serial skips the port the debugger has
+        KdComPortInUse = serial::debugger_port();
     }
     TRUE
 }

@@ -14,16 +14,11 @@ pub use nt_bindings::winddi as d;
 use crate::glesc::{self, Format, PixelFormat, Storage};
 use crate::glstream;
 use crate::stopblock::{self, StopBlock};
-use crate::{Chip, Glyph, Mirror, Owner, Platform, Point, Pointer, Rect};
+use crate::{is_test_escape, Chip, Glyph, Mirror, Owner, Platform, Point, Pointer, Rect, ESC_RESET, ESC_SAY, ESC_STATS, TEST_HOOKS};
 
 /// The one OpenGL context there is until the kernel half has a context table.
 const GL_CONTEXT: u32 = 1;
 const TAG: u32 = 0x6764_6943;
-/// Private escapes, outside the OpenGL range 0x1100..0x11ff: the counters, resetting them, and a line of text for the
-/// serial line ([`crate::IOCTL_SAY`]).
-pub const ESC_STATS: u32 = 0x1F01;
-pub const ESC_RESET: u32 = 0x1F02;
-pub const ESC_SAY: u32 = 0x1F03;
 /// Leaves a command half-written on the board, for a STOP check; answered only by a driver built with `Driver::CUT_ESCAPE`.
 pub const ESC_CUT: u32 = 0x1F04;
 const QUERYESCSUPPORT: u32 = 8;
@@ -254,7 +249,10 @@ unsafe fn init_pdev<D: Driver>(p: &mut Pdev<D>, dm: *mut d::DEVMODEW, gi: &mut d
     c.RedGamma = 20000;
     c.GreenGamma = 20000;
     c.BlueGamma = 20000;
-    gi.ulPrimaryOrder = d::PRIMARY_ORDER_CBA;
+    gi.ulPrimaryOrder = match crate::primary_order(m.RedMask, m.BlueMask) {
+        crate::PrimaryOrder::Abc => d::PRIMARY_ORDER_ABC,
+        crate::PrimaryOrder::Cba => d::PRIMARY_ORDER_CBA,
+    };
     gi.ulHTPatternSize = d::HT_PATSIZE_4x4_M;
     gi.flHTFlags = d::HT_FLAG_ADDITIVE_PRIMS;
 
@@ -559,7 +557,10 @@ pub unsafe fn get_modes<D: Driver>(hdriver: d::HANDLE, cjsize: u32, pdm: *mut d:
 pub unsafe fn escape<D: Driver>(pso: *mut d::SURFOBJ, esc: u32, cjin: u32, pin: *mut c_void, cjout: u32, pout: *mut c_void) -> u32 {
     let first = if cjin >= 4 && !pin.is_null() { read_volatile(pin as *const u32) } else { 0 };
     if esc == QUERYESCSUPPORT {
-        return (matches!(first, ESC_STATS | ESC_RESET | ESC_SAY) || (D::CUT_ESCAPE && first == ESC_CUT) || (D::GL && matches!(first, glesc::wire::OPENGL_CMD | glesc::wire::OPENGL_GETINFO))) as u32;
+        return (is_test_escape(first) || (D::CUT_ESCAPE && first == ESC_CUT) || (D::GL && matches!(first, glesc::wire::OPENGL_CMD | glesc::wire::OPENGL_GETINFO))) as u32;
+    }
+    if !TEST_HOOKS && matches!(esc, ESC_STATS | ESC_RESET | ESC_SAY) {
+        return 0;
     }
     let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
     if D::GL && (esc == glesc::wire::OPENGL_CMD || esc == glesc::wire::OPENGL_GETINFO) {
@@ -635,6 +636,9 @@ unsafe fn opengl_escape<D: Driver>(p: *mut Pdev<D>, esc: u32, cjin: u32, pin: *m
         let plat = (*p).plat.assume_init_mut();
         let s = plat.screen();
         return if plat.chip.gl_ready() { (s.right - s.left) as u32 | ((s.bottom - s.top) as u32) << 16 } else { 0 };
+    }
+    if sub == glesc::wire::ENGINE_TEXTURES {
+        return (*p).plat.assume_init_mut().chip.gl_textures() as u32;
     }
     if sub == glesc::wire::STREAM {
         return stream::<D>(&mut *p, &inb[glesc::wire::HEADER..]) as u32;

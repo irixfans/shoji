@@ -10,6 +10,7 @@ pub mod dma;
 pub mod image;
 pub mod private;
 pub mod resources;
+pub mod restart;
 #[cfg(target_os = "none")]
 pub mod target;
 

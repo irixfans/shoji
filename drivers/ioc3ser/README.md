@@ -18,6 +18,8 @@ is enabled. On load it loops the transmitter back and sends 256 bytes at 9600 an
 rating the crate cites from SGI's manual. The model's UART clock is 22.1184 MHz; the real clock is unknown. On the
 little-endian Bridge the registers sit at address XOR 3 (measured on QEMU's branch; unknown on hardware).
 
+Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `ioc3ser.sys` to `system32\drivers` and makes the service `ioc3ser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. System start also makes the driver's `HalDisplayString` lines safe. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
+
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh

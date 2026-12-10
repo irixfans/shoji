@@ -123,6 +123,21 @@ pub trait Raster {
     fn take_stats(&mut self) -> RasterStats;
 }
 
+/// A depth-tested triangle's depth state: the comparison as GL's function less `GL_NEVER` (0 to 7) and whether a passing
+/// fragment writes its depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DepthTest {
+    pub func: u32,
+    pub write: bool,
+}
+
+/// The texture a triangle draws with and the environment function that applies it.
+#[derive(Clone, Copy)]
+pub struct TexUse<'a> {
+    pub tex: &'a Texture,
+    pub env: u32,
+}
+
 /// Where a CPU rasteriser wrote, for a back end that turns the writes into something else.
 pub trait Sink {
     /// One fragment written at window pixel (x, y), row 0 at the bottom.
@@ -140,8 +155,9 @@ pub trait Sink {
     /// it covered the window.
     fn cleared_to(&mut self, _whole: bool, _color: Option<u32>, _depth: Option<u32>) {}
     /// A triangle that survived culling, in window coordinates (row 0 at the bottom). `engine`: an engine could draw it as it
-    /// is (untextured, unblended, unscissored, depth LESS or off, inside the window); `flat` is the colour when not `smooth`.
-    fn triangle(&mut self, _engine: bool, _v: [&Win; 3], _flat: [f32; 4], _smooth: bool, _depth: bool) {}
+    /// is (unblended, unscissored, inside the window); `flat` is the colour when not `smooth`; `depth` is None when the depth
+    /// test is off; `tex` is the texture it is drawn with, if any.
+    fn triangle(&mut self, _engine: bool, _v: [&Win; 3], _flat: [f32; 4], _smooth: bool, _depth: Option<DepthTest>, _tex: Option<TexUse>) {}
     /// A primitive only the CPU draws (a line or a point).
     fn cpu_only(&mut self) {}
 }
@@ -549,9 +565,10 @@ impl<S: Sink> CpuRaster<S> {
             let (w, h) = (self.w as f32, self.h as f32);
             let inside = |v: &Win| v.x >= 0.0 && v.x <= w && v.y >= 0.0 && v.y <= h && v.z >= 0.0 && v.z <= 1.0;
             let st = &self.st;
-            tex.is_none() && !st.blend && !st.scissor_test && (!st.depth_test || (st.depth_func == LESS && st.depth_mask)) && inside(a) && inside(b) && inside(c)
+            !st.blend && !st.scissor_test && inside(a) && inside(b) && inside(c)
         };
-        self.sink.triangle(engine, [a, b, c], flat, self.st.smooth, self.st.depth_test);
+        let depth = self.st.depth_test.then_some(DepthTest { func: self.st.depth_func - NEVER, write: self.st.depth_mask });
+        self.sink.triangle(engine, [a, b, c], flat, self.st.smooth, depth, tex.map(|tex| TexUse { tex, env: self.st.tex_env }));
         let (mut b, mut c) = (b, c);
         if !ccw {
             core::mem::swap(&mut b, &mut c);

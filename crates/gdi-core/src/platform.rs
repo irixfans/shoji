@@ -83,6 +83,30 @@ pub struct GlTri {
     pub rgba: [[f32; 4]; 3],
     pub smooth: bool,
     pub depth: bool,
+    /// The depth comparison when `depth`: 0 NEVER, 1 LESS, 2 EQUAL, 3 LEQUAL, 4 GREATER, 5 NOTEQUAL, 6 GEQUAL, 7 ALWAYS (GL's enum less `GL_NEVER`).
+    pub depth_func: u32,
+    /// Whether a fragment that passes writes its depth (`glDepthMask`); only meaningful when `depth`.
+    pub depth_write: bool,
+    /// The texture coordinates s, t and the reciprocal clip w per vertex, when the triangle is drawn with the texture last bound.
+    pub tex: Option<[[f32; 3]; 3]>,
+}
+
+/// How the environment combines a texel with the fragment's colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlTexFunc {
+    Modulate,
+    Decal,
+    Replace,
+}
+
+/// How a bound texture is sampled and applied. Wrapping is repeat or clamp to the edge, and the filters are nearest or linear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlTexParams {
+    pub min_linear: bool,
+    pub mag_linear: bool,
+    pub repeat_s: bool,
+    pub repeat_t: bool,
+    pub func: GlTexFunc,
 }
 
 /// What one head does. Everything but `push` is optional: a head that returns false for a call has drawn nothing
@@ -147,6 +171,25 @@ pub trait Chip {
     /// Draws one triangle, vertices in screen coordinates as the engine samples them (y down, a pixel's centre at its integer corner), colours 0 to 255.
     /// False: not drawn.
     fn gl_triangle(&mut self, _t: &GlTri) -> bool {
+        false
+    }
+    /// Whether the head draws textured triangles: it holds textures the ops below define and draws [`GlTri`]s with `tex` set.
+    fn gl_textures(&self) -> bool {
+        false
+    }
+    /// Frees every texture the head holds; the first texture op of an OpenGL frame.
+    fn gl_tex_reset(&mut self) {}
+    /// Makes room for texture `id`, `w` by `h` texels, replacing one of the same id. False: no room or a size it cannot hold.
+    fn gl_tex_define(&mut self, _id: u32, _w: u32, _h: u32) -> bool {
+        false
+    }
+    /// Stores one row of texture `id`, row 0 on top, a texel a word with red in the low byte. False: no such texture or row.
+    fn gl_tex_row(&mut self, _id: u32, _row: u32, _texels: &[u32]) -> bool {
+        false
+    }
+    /// Makes `id` the texture [`GlTri::tex`] triangles draw with, sampled as `p` says. False: no such texture or a state the
+    /// head cannot draw.
+    fn gl_tex_bind(&mut self, _id: u32, _p: &GlTexParams) -> bool {
         false
     }
     /// Triangles [`Chip::gl_triangle`] has drawn.

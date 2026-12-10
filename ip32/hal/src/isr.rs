@@ -23,18 +23,43 @@ global_asm!(
     "  move $4, $30",
     "  j w2_line_isr",
     "  nop",
+    // w2_call_s8(target, a0, a1, frame): calls target(a0, a1) with $30 (s8) = frame.
+    ".globl w2_call_s8",
+    "w2_call_s8:",
+    "  addiu $29, $29, -32",
+    "  sw $31, 28($29)",
+    "  sw $30, 24($29)",
+    "  move $25, $4",
+    "  move $4, $5",
+    "  move $5, $6",
+    "  jalr $25",
+    "  move $30, $7",
+    "  lw $31, 28($29)",
+    "  lw $30, 24($29)",
+    "  jr $31",
+    "  addiu $29, $29, 32",
     ".set pop",
 );
 
 extern "C" {
     fn w2_clock_entry();
     fn w2_line_entry();
+    fn w2_call_s8(target: usize, a0: usize, a1: usize, frame: usize);
 }
 
-/// Count ticks per clock interrupt, the next Compare value and the measured Count rate.
+/// `KeProfileInterrupt` saves floating-point state through s8, where the kernel's dispatch left the trap
+/// frame; compiled HAL code reuses s8, so it is set for this call.
+unsafe fn profile_interrupt(frame: *mut c_void) {
+    w2_call_s8(KeProfileInterrupt as unsafe extern "C" fn(*mut c_void) as usize, frame as usize, 0, frame as usize);
+}
+
+/// Count ticks per clock interrupt and the measured Count rate.
 pub static mut CLOCK_INTERVAL: u32 = 0;
-pub static mut COMPARE: u32 = 0;
 pub static mut COUNT_RATE: u32 = 0;
+/// The system clock and the profile interrupt, which share Compare.
+pub static mut CLOCK: clock::Clock = clock::Clock::new(0);
+/// Count ticks the next `HalStartProfileInterrupt` runs at.
+pub static mut PROFILE_TICKS: u32 = 0;
 pub static mut PERF: clock::PerfCounter = clock::PerfCounter::new();
 pub static mut ENABLES: irq::Enables = irq::Enables { crime: 0, isa: 0 };
 #[cfg(feature = "tick-log")]
@@ -57,18 +82,20 @@ pub unsafe fn install() {
 
 /// Starts the clock: the first interrupt is one interval away.
 pub unsafe fn arm_clock() {
-    let mut b = Mmio;
-    COMPARE = b.count().wrapping_add(CLOCK_INTERVAL);
-    b.set_compare(COMPARE);
+    *(&raw mut CLOCK) = clock::Clock::arm(&mut Mmio, CLOCK_INTERVAL);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn w2_clock_isr(trap_frame: *mut c_void) {
     let mut b = Mmio;
-    let now = b.count();
-    COMPARE = clock::next_compare(COMPARE, CLOCK_INTERVAL, now);
-    b.set_compare(COMPARE);
-    (*(&raw mut PERF)).update(now);
+    let due = (*(&raw mut CLOCK)).tick(&mut b);
+    (*(&raw mut PERF)).update(b.count());
+    if due.profile {
+        profile_interrupt(trap_frame);
+    }
+    if !due.clock {
+        return;
+    }
     #[cfg(feature = "tick-log")]
     {
         TICKS += 1;

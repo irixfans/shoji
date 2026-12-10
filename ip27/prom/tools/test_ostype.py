@@ -1,18 +1,23 @@
-"""Run: python3 -m unittest test_ostype (from this directory). Builds each port's src/ostype.rs as a host test binary and runs it,
-and checks that the part above the board marker is one text in both ports."""
+"""Run: python3 -m unittest test_ostype (from this directory). Builds each port's src/ostype.rs, and the IP27's src/ostype_le.rs, as host
+test binaries and runs them, and checks that the part of ostype.rs above the board marker is one text in both ports."""
 import os
 import subprocess
 import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = {port: os.path.join(HERE, "..", "..", "..", port, "prom", "src", "ostype.rs") for port in ("ip27", "ip35")}
+def src(port, name):
+    return os.path.join(HERE, "..", "..", "..", port, "prom", "src", name)
+
+
+SRC = {port: src(port, "ostype.rs") for port in ("ip27", "ip35")}
+SRC_LE = {"ip27": src("ip27", "ostype_le.rs")}
 MARKER = "// ---- the board"
 
 
 class OsType(unittest.TestCase):
     def test_host_tests_of_each_port(self):
-        for port, path in SRC.items():
+        for port, path in {**{f"{p} ostype": v for p, v in SRC.items()}, **{f"{p} ostype_le": v for p, v in SRC_LE.items()}}.items():
             with self.subTest(port=port), tempfile.TemporaryDirectory() as d:
                 exe = os.path.join(d, "ostype-test")
                 subprocess.run(["rustc", "--edition", "2024", "--test", "-o", exe, path], check=True)

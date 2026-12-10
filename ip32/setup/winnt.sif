@@ -16,7 +16,7 @@ ComputerType = "SGI O2 (IP32)", OEM
 [MassStorageDrivers]
 "Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller" = RETAIL
 
-; setupldr still loads the CD copy of crime.sys as jazzg364.sys (see tools/ntsetup); this entry is what the installed system runs
+; the loader runs crime.sys from the driver table's TXTSETUP.SIF entry; this OEM entry is what the installed system runs
 [DisplayDrivers]
 "SGI O2 CRIME (GBE)" = OEM
 

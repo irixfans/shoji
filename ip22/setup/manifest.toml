@@ -1,7 +1,4 @@
 # What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
-# Microsoft files this machine still replaces on the CD with a driver of ours. Delete the list once the machine's drivers
-# install under their own names; the builder accepts only these two stand-ins.
-legacy_standins = ["MIPS/JAZZG364.SYS"]
 
 [[file]]
 dest = "MIPS/WINNT.SIF"
@@ -19,6 +16,7 @@ source = "build:hal"
 dest = "$OEM$/TEXTMODE/WD33C93.SYS"
 source = "build:wd33c93.sys"
 
+# txtsetup.oem still lists these two for its Device0 values; the [[driver]] table below puts the same files on the CD
 [[file]]
 dest = "$OEM$/TEXTMODE/NEWPORT.SYS"
 source = "build:newport.sys"
@@ -27,6 +25,41 @@ source = "build:newport.sys"
 dest = "$OEM$/TEXTMODE/NEWPORT.DLL"
 source = "build:newport.dll"
 
+# The loader maps the tree's Newport identifier to this entry through [Map.Display] and loads newport.sys itself, with no stand-in
+# at MIPS/JAZZG364.SYS. The group and type are what the miniport service is expected to get.
+[[driver]]
+name = "newport"
+class = "display"
+sys = "build:newport.sys"
+dll = "build:newport.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-NEWPORT"
+description = "SGI Newport display"
+
+# The OpenGL driver is not a service: the display driver's name is looked up in OpenGLDrivers (inf/newptgl.inf).
 [[file]]
-dest = "MIPS/JAZZG364.SYS"
-source = "build:display"
+dest = "$OEM$/$$/SYSTEM32/NEWPTGL.DLL"
+source = "build:newptgl.dll"
+installed = ["D:/WINNT/system32/newptgl.dll"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/NEWPTGL.INF"
+source = "inf/newptgl.inf"
+
+# The IOC's keyboard port is an 8042 interface that Microsoft's i8042prt serves, so the loader maps our identifiers onto its own
+# entries and nothing of ours is installed (tools/ntsetup/mkoem: `stock`).
+[[driver]]
+name = "ioc2kbd"
+class = "keyboard"
+routes = ["text"]
+stock = "i8042prt"
+identifier = "SGI-IOC2-KEYB"
+pointer_identifier = "SGI-IOC2M"
+pointer_key = "ioc2ptr"

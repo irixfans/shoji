@@ -7,6 +7,10 @@ description = "The shared platform of our NT 4.0 display driver DLLs: a cached m
 [features]
 # The win32k.sys glue: needs the NT DDK kit (nt-bindings), so only the DLL builds enable it.
 nt = ["dep:nt-bindings"]
+# The same glue for a ship build: the stats, reset and say escapes are not answered unless `test-hooks` is on too.
+nt-ship = ["dep:nt-bindings"]
+# The test aids: the stats, reset and say escapes (`nt` has them on already).
+test-hooks = []
 
 [dependencies]
 mmio = { path = "../mmio", default-features = false }

@@ -1,0 +1,41 @@
+[data]
+MsDosInitiated = "1"
+
+[Unattended]
+OemPreinstall = yes
+ConfirmHardware = no
+NtUpgrade = no
+Win31Upgrade = no
+TargetPath = WINNT
+OverwriteOemFilesOnUpgrade = no
+OemSkipEula = yes
+NoWaitAfterTextMode = 1
+ComputerType = "SGI O2 (IP32)", OEM
+
+; the media's [Map.SCSI] has no aic78xx entry, so the stock driver is asked for by name
+[MassStorageDrivers]
+"Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller" = RETAIL
+
+; the loader runs crime.sys from the driver table's TXTSETUP.SIF entry; this OEM entry is what the installed system runs
+[DisplayDrivers]
+"SGI O2 CRIME (GBE)" = OEM
+
+[UserData]
+FullName = "Probe"
+OrgName = "Probe"
+ComputerName = PROBE
+ProductId = "111-1111111"
+
+[GuiUnattended]
+TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
+OemSkipWelcome = 1
+OEMBlankAdminPassword = 1
+
+; Setup's own screens run at 640 x 480; the installed system runs crime.sys at 1024 x 768, 16 bits
+[Display]
+ConfigureAtLogon = 0
+BitsPerPel = 16
+XResolution = 1024
+YResolution = 768
+VRefresh = 60
+AutoConfirm = 1

@@ -11,7 +11,9 @@ pub const START: u64 = 1 << re::START_ALIAS_BIT;
 const DM_GL: u32 = 1 << 22;
 const DM_BYTES: u32 = 0xf << 3;
 const DM_SHADE: u32 = 1 << 16;
-const DM_DEPTH: u32 = 0x6;
+const DM_DEPTH_TEST: u32 = 1 << 2;
+const DM_DEPTH_MASK: u32 = 1 << 1;
+const DM_TEXTURE: u32 = 1 << 15;
 /// Window z runs 0 to 0x3fffffff and the register is that times 64: a 24-bit depth with 12 fraction bits.
 const WINDOW_Z_MAX: f32 = 0x3fff_ffff as f32;
 const DEPTH_SCALE: f32 = 64.0;
@@ -51,7 +53,7 @@ pub struct Store {
 pub struct Setup {
     pub draw_mode: u32,
     n: usize,
-    w: [Store; 20],
+    w: [Store; 28],
 }
 
 impl Setup {
@@ -109,12 +111,24 @@ fn byte(c: f32) -> u32 {
 struct Plane {
     at: [f32; 2],
     area: f32,
+    /// The same area from the integer terms, for the texture steppers' double precision.
+    area64: f64,
     start: usize,
 }
 
 impl Plane {
-    fn new(v: &[Vertex; 3], start: usize, area: f32) -> Plane {
-        Plane { at: [floor(v[start].x) - v[start].x, floor(v[start].y) - v[start].y], area, start }
+    fn new(v: &[Vertex; 3], start: usize, d: i64) -> Plane {
+        let at = [floor(v[start].x) - v[start].x, floor(v[start].y) - v[start].y];
+        Plane { at, area: d as f32 / 4096.0, area64: d as f64 / 4096.0, start }
+    }
+
+    /// [`Plane::solve`] in double precision.
+    fn solve64(&self, v: &[Vertex; 3], a: [f64; 3]) -> (f64, f64, f64) {
+        let (e1, e2) = ((v[1].x as f64 - v[0].x as f64, v[1].y as f64 - v[0].y as f64), (v[2].x as f64 - v[0].x as f64, v[2].y as f64 - v[0].y as f64));
+        let (da1, da2) = (a[1] - a[0], a[2] - a[0]);
+        let dx = (da1 * e2.1 - da2 * e1.1) / self.area64;
+        let dy = (da2 * e1.0 - da1 * e2.0) / self.area64;
+        (a[self.start] + dx * self.at[0] as f64 + dy * self.at[1] as f64, dx, dy)
     }
 
     /// (start, d/dx, d/dy) of `a`, the attribute at each vertex.
@@ -127,27 +141,79 @@ impl Plane {
     }
 }
 
-/// `DrawMode` for a triangle.
-pub const fn draw_mode(shading_smooth: bool, depth: bool) -> u32 {
-    DM_GL | DM_BYTES | if shading_smooth { DM_SHADE } else { 0 } | if depth { DM_DEPTH } else { 0 }
+/// What the engine does with depth for a triangle: nothing, test and write, or test only (`glDepthMask(GL_FALSE)`). The
+/// comparison is `Depth.func`, stored apart ([`depth_func_store`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZMode {
+    Off,
+    Write,
+    ReadOnly,
+}
+
+/// `DrawMode` for a triangle: depth test is bit 2 and depth write mask bit 1 (crime `CRIME_RE.h`, `DM_DEPTH_TEST` and `DM_DEPTH_MASK`).
+pub const fn draw_mode(shading_smooth: bool, z: ZMode) -> u32 {
+    let zbits = match z {
+        ZMode::Off => 0,
+        ZMode::Write => DM_DEPTH_TEST | DM_DEPTH_MASK,
+        ZMode::ReadOnly => DM_DEPTH_TEST,
+    };
+    DM_GL | DM_BYTES | if shading_smooth { DM_SHADE } else { 0 } | zbits
+}
+
+/// One vertex's texture coordinates as GL gives them, and `q`, the reciprocal of the clip-space w.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TexVertex {
+    pub s: f32,
+    pub t: f32,
+    pub q: f32,
+}
+
+/// A triangle's texture mapping: the three vertices' coordinates, in the order the vertices are given, and whether s and t
+/// repeat (the wrap mode of the bound texture).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TexMap {
+    pub v: [TexVertex; 3],
+    pub repeat: [bool; 2],
+}
+
+/// `DrawMode` for a textured triangle: a triangle's, with the texture bit.
+pub const fn draw_mode_textured(shading_smooth: bool, z: ZMode) -> u32 {
+    draw_mode(shading_smooth, z) | DM_TEXTURE
 }
 
 /// The stores for one triangle, or `None` when it has no area on the engine's 1/64 grid; the vertices are snapped first, so D
 /// and the starts are those of the points sent. Order and commit as crime `opengl.md`, "Driver first-slice facts" (24123b8).
-pub fn setup(v: &[Vertex; 3], shading: Shading, depth: bool) -> Option<Setup> {
+pub fn setup(v: &[Vertex; 3], shading: Shading, z: ZMode) -> Option<Setup> {
+    build(v, shading, z, None)
+}
+
+/// [`setup`] for a textured triangle: the shade and depth stores go out without committing, then the texture's, and the last
+/// of those, `Texture.Qs` through its start alias, commits (crime `CRIME_RE.h`, "Start alias"). `None` also for a vertex whose
+/// `q` is not positive and finite, or a coordinate that is not finite.
+pub fn setup_textured(v: &[Vertex; 3], tex: &TexMap, shading: Shading, z: ZMode) -> Option<Setup> {
+    build(v, shading, z, Some(tex))
+}
+
+fn build(v: &[Vertex; 3], shading: Shading, z: ZMode, tex: Option<&TexMap>) -> Option<Setup> {
+    let depth = z != ZMode::Off;
     if v.iter().any(|p| p.x.is_nan() || p.y.is_nan()) {
         return None;
     }
     let mut t = v.map(|p| Vertex { x: snap(p.x) as f32 / 64.0, y: snap(p.y) as f32 / 64.0, ..p });
+    // the texture coordinates follow their vertices through the sort
+    let mut order = [0usize, 1, 2];
     // strict less-than compares, so equal y keeps the order given
     if t[1].y < t[0].y {
         t.swap(0, 1);
+        order.swap(0, 1);
     }
     if t[2].y < t[1].y {
         t.swap(1, 2);
+        order.swap(1, 2);
     }
     if t[1].y < t[0].y {
         t.swap(0, 1);
+        order.swap(0, 1);
     }
     let g = |i: usize| (snap(t[i].x) as i64, snap(t[i].y) as i64);
     let ((x1, y1), (x2, y2), (x3, y3)) = (g(0), g(1), g(2));
@@ -161,9 +227,16 @@ pub fn setup(v: &[Vertex; 3], shading: Shading, depth: bool) -> Option<Setup> {
         (true, true) => (2, 0),
         (false, false) => (3, 0),
     };
-    let plane = Plane::new(&t, start, d as f32 / 4096.0);
+    let plane = Plane::new(&t, start, d);
+    let regs = match tex {
+        Some(m) => Some(tex_regs(&plane, &t, &order.map(|i| m.v[i]), m.repeat)?),
+        None => None,
+    };
+    // the last store of the shade and depth part commits unless the texture's follow
+    let go = if regs.is_some() { 0 } else { START };
     let smooth = matches!(shading, Shading::Smooth);
-    let mut s = Setup { draw_mode: draw_mode(smooth, depth), n: 0, w: [Store { off: 0, width: 4, v: 0 }; 20] };
+    let draw_mode = if regs.is_some() { draw_mode_textured(smooth, z) } else { draw_mode(smooth, z) };
+    let mut s = Setup { draw_mode, n: 0, w: [Store { off: 0, width: 4, v: 0 }; 28] };
     s.w32(re::primitive::OFFSET, re::PRIM_TRIANGLE | edge << re::primitive::edge::SHIFT);
     for (i, vx) in t.iter().enumerate() {
         s.w64(re::vertex_gl::OFFSET + 8 * i as u64, pair(gl_coord(vx.x), gl_coord(vx.y)));
@@ -183,7 +256,7 @@ pub fn setup(v: &[Vertex; 3], shading: Shading, depth: bool) -> Option<Setup> {
                 let zs = zplane(&mut s);
                 s.w64(re::depth_zs::OFFSET, zs);
             }
-            s.w32(re::fg_color::OFFSET | START, fg);
+            s.w32(re::fg_color::OFFSET | go, fg);
         }
         Shading::Smooth => {
             let mut st = [0u32; 3];
@@ -203,13 +276,105 @@ pub fn setup(v: &[Vertex; 3], shading: Shading, depth: bool) -> Option<Setup> {
             if depth {
                 let zs = zplane(&mut s);
                 s.w32(bs, st[2]);
-                s.w64(re::depth_zs::OFFSET | START, zs);
+                s.w64(re::depth_zs::OFFSET | go, zs);
             } else {
-                s.w32(bs | START, st[2]);
+                s.w32(bs | go, st[2]);
             }
         }
     }
+    if let Some(r) = regs {
+        // the flags go before the steppers, as the shipped span writers do
+        s.w32(re::tex_stflags::OFFSET, 0);
+        s.w64(re::tex_sqs::OFFSET, r.sq[0] as u64);
+        s.w64(re::tex_tqs::OFFSET, r.tq[0] as u64);
+        s.w64(re::tex_dsqdx::OFFSET, r.sq[1] as u64);
+        s.w64(re::tex_dsqdy::OFFSET, r.sq[2] as u64);
+        s.w64(re::tex_dtqdx::OFFSET, r.tq[1] as u64);
+        s.w64(re::tex_dtqdy::OFFSET, r.tq[2] as u64);
+        s.w32(re::tex_dqdx::OFFSET, r.q[1] as u32);
+        s.w32(re::tex_dqdy::OFFSET, r.q[2] as u32);
+        s.w32(re::tex_qs::OFFSET | START, r.q[0] as u32);
+    }
     Some(s)
+}
+
+/// s/w and t/w are stepped at 2^43 and 1/w at 2^29, the starts with 2048 added after truncation toward zero (crime
+/// `pixel-arithmetic.md`, "Coordinates reaching the filter").
+const ST_SCALE: f64 = (1u64 << 43) as f64;
+const Q_SCALE: f64 = (1u64 << 29) as f64;
+const START_HALF: i64 = 2048;
+/// The shipped driver leaves a coordinate unflagged while its vertex values of s/w lie between -8 and 6 (crime `memory.md`,
+/// "Texture.stflags"); these are that range, the room a start has beyond it (it is taken up to a pixel from its vertex), and
+/// the same for 1/w, whose register holds under 4.0 at its scale. The flag word, which the driver uses to reach further, is
+/// left zero: a triangle that needs more is scaled down instead.
+const ST_VERTEX_MAX: f64 = 6.0;
+const ST_START_MAX: f64 = 14.0;
+const Q_VERTEX_MAX: f64 = 2.0;
+const Q_START_MAX: f64 = 3.5;
+
+/// A stepper as its register holds it: the start, the x slope and the y slope.
+struct TexRegs {
+    sq: [i64; 3],
+    tq: [i64; 3],
+    q: [i32; 3],
+}
+
+fn abs64(x: f64) -> f64 {
+    if x < 0.0 {
+        -x
+    } else {
+        x
+    }
+}
+
+fn floor64(x: f64) -> f64 {
+    if abs64(x) >= 4_503_599_627_370_496.0 {
+        return x;
+    }
+    let i = x as i64 as f64;
+    if i > x {
+        i - 1.0
+    } else {
+        i
+    }
+}
+
+/// The texture steppers for the triangle `t` (sorted, snapped) whose vertices' coordinates are `m`, in that order.
+///
+/// A repeating coordinate is first moved down by a whole number of repeats until its smallest value lies in [1, 2), as the
+/// driver does: the index masks wrap it, so the picture is the same. The engine divides s/w by 1/w, so the three steppers
+/// can all be scaled by one power of two without changing the coordinate it computes; that is done only when a value would
+/// leave the room above, and is this crate's choice, not the driver's.
+fn tex_regs(plane: &Plane, t: &[Vertex; 3], m: &[TexVertex; 3], repeat: [bool; 2]) -> Option<TexRegs> {
+    let q = m.map(|p| p.q as f64);
+    let mut c = [m.map(|p| p.s as f64), m.map(|p| p.t as f64)];
+    if q.iter().chain(c[0].iter()).chain(c[1].iter()).any(|x| !x.is_finite()) || q.iter().any(|&x| x <= 0.0) {
+        return None;
+    }
+    for (k, cv) in c.iter_mut().enumerate() {
+        if repeat[k] {
+            let min = cv.iter().fold(f64::MAX, |a, &x| if x < a { x } else { a });
+            let n = floor64(min) - 1.0;
+            cv.iter_mut().for_each(|x| *x -= n);
+        }
+    }
+    let sq = plane.solve64(t, [c[0][0] * q[0], c[0][1] * q[1], c[0][2] * q[2]]);
+    let tq = plane.solve64(t, [c[1][0] * q[0], c[1][1] * q[1], c[1][2] * q[2]]);
+    let qq = plane.solve64(t, q);
+    let big = |a: [f64; 3]| a.iter().fold(0.0, |m, &x| if abs64(x) > m { abs64(x) } else { m });
+    let vertex = big([c[0][0] * q[0], c[0][1] * q[1], c[0][2] * q[2]]).max(big([c[1][0] * q[0], c[1][1] * q[1], c[1][2] * q[2]]));
+    let start = abs64(sq.0).max(abs64(tq.0));
+    let mut k = 1.0;
+    while k > 1e-12 && (vertex * k > ST_VERTEX_MAX || start * k > ST_START_MAX || big(q) * k > Q_VERTEX_MAX || abs64(qq.0) * k > Q_START_MAX) {
+        k *= 0.5;
+    }
+    let st = |v: f64| (v * k * ST_SCALE) as i64;
+    let q32 = |v: f64| (v * k * Q_SCALE) as i64;
+    Some(TexRegs {
+        sq: [st(sq.0) + START_HALF, st(sq.1), st(sq.2)],
+        tq: [st(tq.0) + START_HALF, st(tq.1), st(tq.2)],
+        q: [(q32(qq.0) + START_HALF) as i32, q32(qq.1) as i32, q32(qq.2) as i32],
+    })
 }
 
 /// Sends `s` to the engine, each store at its width.
@@ -341,7 +506,7 @@ mod tests {
     fn a_flat_triangle_is_primitive_three_sorted_vertex_pairs_and_the_colour_through_the_start_alias() {
         // given out of order: sorted by y they are (10, 20), (30, 20) and (10, 40.5)
         let t = [v(10.0, 40.5, 0.0, RED), v(10.0, 20.0, 0.0, RED), v(30.0, 20.0, 0.0, RED)];
-        let s = setup(&t, Shading::Flat([255.0, 128.0, 7.9, 255.0]), false).unwrap();
+        let s = setup(&t, Shading::Flat([255.0, 128.0, 7.9, 255.0]), ZMode::Off).unwrap();
         let bias = re::VTX_TRI_BASE;
         // x1 - x3 is zero and D is 410: edge type 0
         let want = [
@@ -361,7 +526,7 @@ mod tests {
     #[test]
     fn the_edge_type_follows_the_sign_of_x1_minus_x3_and_of_the_area_term_and_a_zero_area_draws_nothing() {
         // crime opengl.md "Triangle set-up": V1, V2, V3 sorted by y; one triangle for each row of the table
-        let prim = |t: [Vertex; 3]| setup(&t, Shading::Flat(RED), false).unwrap().stores()[0].v;
+        let prim = |t: [Vertex; 3]| setup(&t, Shading::Flat(RED), ZMode::Off).unwrap().stores()[0].v;
         let p = |x, y| v(x, y, 0.0, RED);
         // each triangle is given back to front, so the sort has to put it right
         assert_eq!(prim([p(10.0, 40.0), p(30.0, 30.0), p(10.0, 20.0)]), 0x0200_0000, "x1 - x3 = 0, D > 0");
@@ -369,7 +534,7 @@ mod tests {
         assert_eq!(prim([p(10.0, 20.0), p(10.0, 10.0), p(0.0, 0.0)]), 0x0202_0000, "x1 - x3 < 0, D > 0");
         assert_eq!(prim([p(0.0, 20.0), p(0.0, 10.0), p(10.0, 0.0)]), 0x0203_0000, "x1 - x3 > 0, D < 0");
         // collinear: D = 0
-        assert!(setup(&[p(0.0, 0.0), p(5.0, 5.0), p(10.0, 10.0)], Shading::Flat(RED), false).is_none());
+        assert!(setup(&[p(0.0, 0.0), p(5.0, 5.0), p(10.0, 10.0)], Shading::Flat(RED), ZMode::Off).is_none());
     }
 
     #[test]
@@ -377,7 +542,7 @@ mod tests {
         // edge type 2: V1 = (0.5, 0.5) red 255, then two black vertices; red falls 25.5 a pixel along x and the start is at the
         // corner (0, 0): 255 + 25.5 * 0.5 = 267.75, times 4096
         let t = [v(0.5, 0.5, 0.0, RED), v(10.5, 10.5, 0.0, BLACK), v(10.5, 20.5, 0.0, BLACK)];
-        let s = setup(&t, Shading::Smooth, false).unwrap();
+        let s = setup(&t, Shading::Smooth, ZMode::Off).unwrap();
         assert_eq!(s.stores()[0].v, 0x0202_0000);
         assert_eq!(s.stores().iter().find(|w| w.off == 0x20e0).unwrap().v as u32, 1_096_704);
     }
@@ -386,7 +551,7 @@ mod tests {
     fn a_gouraud_triangle_with_z_steps_red_across_x_and_depth_across_x_and_commits_through_the_zs_alias() {
         // red 0 to 255 along x over 16 pixels, z 0 to 0.5 along x; both flat along y
         let t = [v(0.0, 0.0, 0.0, BLACK), v(16.0, 0.0, 0.5, RED), v(0.0, 16.0, 0.0, BLACK)];
-        let s = setup(&t, Shading::Smooth, true).unwrap();
+        let s = setup(&t, Shading::Smooth, ZMode::Write).unwrap();
         assert_eq!(s.draw_mode, 0x0041_007e);
         assert_eq!(offs(&s), [0x2060, 0x2080, 0x2088, 0x2090, 0x20f0, 0x20f8, 0x20f4, 0x20fc, 0x20e0, 0x20e4, 0x2100, 0x2108, 0x21d0, 0x21d8, 0x20e8, 0x29c8]);
         let st = |o: u64| *s.stores().iter().find(|w| w.off == o).unwrap();
@@ -413,17 +578,17 @@ mod tests {
     fn the_commit_register_of_each_routine_is_the_last_store() {
         let t = [v(0.0, 0.0, 0.0, BLACK), v(16.0, 0.0, 0.5, RED), v(0.0, 16.0, 0.0, BLACK)];
         let last = |sh, z| *setup(&t, sh, z).unwrap().stores().last().unwrap();
-        assert_eq!((last(Shading::Flat(RED), false).off, last(Shading::Flat(RED), false).width), (0x28d0, 4));
-        assert_eq!((last(Shading::Flat(RED), true).off, last(Shading::Flat(RED), true).width), (0x28d0, 4));
-        assert_eq!(offs(&setup(&t, Shading::Flat(RED), true).unwrap()), [0x2060, 0x2080, 0x2088, 0x2090, 0x21d0, 0x21d8, 0x21c8, 0x28d0]);
-        assert_eq!(last(Shading::Smooth, false).off, 0x28e8);
-        assert_eq!(last(Shading::Smooth, true).off, 0x29c8);
+        assert_eq!((last(Shading::Flat(RED), ZMode::Off).off, last(Shading::Flat(RED), ZMode::Off).width), (0x28d0, 4));
+        assert_eq!((last(Shading::Flat(RED), ZMode::Write).off, last(Shading::Flat(RED), ZMode::Write).width), (0x28d0, 4));
+        assert_eq!(offs(&setup(&t, Shading::Flat(RED), ZMode::Write).unwrap()), [0x2060, 0x2080, 0x2088, 0x2090, 0x21d0, 0x21d8, 0x21c8, 0x28d0]);
+        assert_eq!(last(Shading::Smooth, ZMode::Off).off, 0x28e8);
+        assert_eq!(last(Shading::Smooth, ZMode::Write).off, 0x29c8);
     }
 
     #[test]
     fn the_shade_and_depth_starts_are_at_the_whole_pixel_corner_of_the_start_vertex() {
         let t = [v(10.5, 10.5, 0.0, BLACK), v(26.5, 10.5, 0.0, RED), v(10.5, 26.5, 0.0, BLACK)];
-        let s = setup(&t, Shading::Smooth, false).unwrap();
+        let s = setup(&t, Shading::Smooth, ZMode::Off).unwrap();
         // the start vertex is V3 (edge 0), black: 0.5 pixel left of it at 255/16 per pixel is -7.96875, times 4096, truncated
         let rs = s.stores().iter().find(|w| w.off == 0x20e0).unwrap().v;
         assert_eq!(rs as u32 as i32, -32640);
@@ -453,24 +618,24 @@ mod tests {
     #[test]
     fn a_triangle_with_no_area_is_not_drawn() {
         let t = [v(0.0, 0.0, 0.0, RED), v(5.0, 5.0, 0.0, RED), v(10.0, 10.0, 0.0, RED)];
-        assert_eq!(setup(&t, Shading::Smooth, true), None);
+        assert_eq!(setup(&t, Shading::Smooth, ZMode::Write), None);
     }
 
     #[test]
     fn a_sliver_with_no_area_on_the_engines_sixty_fourth_pixel_grid_is_not_drawn() {
         // the middle vertex is 0.004 off the line, less than half a 64th: the engine is sent three collinear points
         let t = [v(0.0, 0.0, 0.0, RED), v(100.0, 0.004, 0.0, RED), v(200.0, 0.0, 0.0, RED)];
-        assert_eq!(setup(&t, Shading::Flat(RED), false), None);
+        assert_eq!(setup(&t, Shading::Flat(RED), ZMode::Off), None);
         // one 64th off the line has area
         let t = [v(0.0, 0.0, 0.0, RED), v(100.0, 0.016, 0.0, RED), v(200.0, 0.0, 0.0, RED)];
-        assert!(setup(&t, Shading::Flat(RED), false).is_some());
+        assert!(setup(&t, Shading::Flat(RED), ZMode::Off).is_some());
     }
 
     #[test]
     fn the_start_is_taken_at_the_pixel_the_engine_sees_after_the_vertex_is_snapped() {
         // 9.999 is the engine's 10.0, whose whole-pixel corner is 10, not 9: the start vertex's red is the start as it stands
         let t = [v(9.999, 9.999, 0.0, RED), v(26.0, 26.0, 0.0, BLACK), v(26.0, 40.0, 0.0, BLACK)];
-        let s = setup(&t, Shading::Smooth, false).unwrap();
+        let s = setup(&t, Shading::Smooth, ZMode::Off).unwrap();
         assert_eq!(s.stores().iter().find(|w| w.off == 0x20e0).unwrap().v as u32, 255 * 4096);
     }
 
@@ -479,6 +644,23 @@ mod tests {
         // glDepthFunc(GL_LESS) is 1; glClearDepth(1.0) is 0xffffff
         assert_eq!(depth_func_store(1, DEPTH_CLEAR), (0x21c0, 0x0200_0000 | 0xff_ffff));
         assert_eq!(depth_func_store(0x1f, 0xff00_0001), (0x21c0, 7 << 25 | 1));
+    }
+
+    #[test]
+    fn the_depth_write_mask_is_drawmode_bit_1_and_the_depth_test_bit_2() {
+        let t = [v(0.0, 0.0, 0.0, BLACK), v(16.0, 0.0, 0.5, RED), v(0.0, 16.0, 0.0, BLACK)];
+        let (off, rw, rwrite) = (draw_mode(false, ZMode::Off), setup(&t, Shading::Flat(RED), ZMode::ReadOnly).unwrap(), setup(&t, Shading::Flat(RED), ZMode::Write).unwrap());
+        assert_eq!((off, rw.draw_mode, rwrite.draw_mode), (0x0040_0078, 0x0040_007c, 0x0040_007e));
+        // the stores are the same: the mask only changes whether a passing fragment writes its depth
+        assert_eq!(rw.stores(), rwrite.stores());
+        assert_eq!(draw_mode(true, ZMode::ReadOnly), 0x0041_007c);
+    }
+
+    #[test]
+    fn every_gl_depth_function_is_its_code_from_never_in_bits_27_to_25() {
+        // NEVER, LESS, EQUAL, LEQUAL, GREATER, NOTEQUAL, GEQUAL, ALWAYS are 0 to 7 (crime `pixel-arithmetic.md`, "The depth buffer and the test")
+        let words: std::vec::Vec<u32> = (0..8).map(|f| depth_func_store(f, DEPTH_CLEAR).1).collect();
+        assert_eq!(words, [0x00ff_ffff, 0x02ff_ffff, 0x04ff_ffff, 0x06ff_ffff, 0x08ff_ffff, 0x0aff_ffff, 0x0cff_ffff, 0x0eff_ffff]);
     }
 
     #[test]
@@ -494,5 +676,150 @@ mod tests {
         assert_eq!(f.log.len(), 8 * 4);
         assert_eq!(f.log[0], (0x1400, 8, 0x8300_8301_8302_8303));
         assert_eq!(f.log[2].2, 0x8308_8309_0000_0000);
+    }
+
+    fn tv(s: f32, t: f32, q: f32) -> TexVertex {
+        TexVertex { s, t, q }
+    }
+
+    /// V1 (0, 0), V2 (16, 0), V3 (0, 16): edge type 0 with the start at V3, whose corner is the vertex itself.
+    fn corner() -> [Vertex; 3] {
+        [v(0.0, 0.0, 0.0, BLACK), v(16.0, 0.0, 0.5, RED), v(0.0, 16.0, 0.0, BLACK)]
+    }
+
+    fn map(v: [TexVertex; 3], repeat: [bool; 2]) -> TexMap {
+        TexMap { v, repeat }
+    }
+
+    fn at(s: &Setup, off: u64) -> Store {
+        *s.stores().iter().find(|w| w.off == off).unwrap()
+    }
+
+    const TWO43: u64 = 1 << 43;
+
+    #[test]
+    fn a_textured_flat_triangle_sets_the_colour_without_committing_then_the_texture_and_commits_through_qs() {
+        // s runs 0 to 1 along x and t 0 to 1 along y over 16 pixels; q is 1 everywhere
+        let m = map([tv(0.0, 0.0, 1.0), tv(1.0, 0.0, 1.0), tv(0.0, 1.0, 1.0)], [false, false]);
+        let s = setup_textured(&corner(), &m, Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(offs(&s), [0x2060, 0x2080, 0x2088, 0x2090, 0x20d0, 0x2134, 0x2120, 0x2128, 0x2138, 0x2140, 0x2148, 0x2150, 0x2158, 0x215c, 0x2930]);
+        let widths: Vec<u8> = s.stores().iter().map(|w| w.width).collect();
+        assert_eq!(widths, [4, 8, 8, 8, 4, 4, 8, 8, 8, 8, 8, 8, 4, 4, 4]);
+        assert_eq!(s.draw_mode, 0x0040_8078, "the texture bit is DrawMode bit 15");
+        assert_eq!(at(&s, 0x2134).v, 0, "no coordinate is flagged");
+        // the start vertex V3 has s = 0 and t = 1; the starts carry the half-unit 2048
+        assert_eq!(at(&s, 0x2120).v, 2048);
+        assert_eq!(at(&s, 0x2128).v, TWO43 + 2048);
+        // one unit over 16 pixels: 2^43 / 16 along x for s and along y for t
+        assert_eq!((at(&s, 0x2138).v, at(&s, 0x2140).v), (TWO43 / 16, 0));
+        assert_eq!((at(&s, 0x2148).v, at(&s, 0x2150).v), (0, TWO43 / 16));
+        // 1/w is 2^29 with the half-unit and no slope
+        assert_eq!((at(&s, 0x2930).v, at(&s, 0x2158).v, at(&s, 0x215c).v), ((1 << 29) + 2048, 0, 0));
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            let log = run(&s, rule);
+            assert_eq!(log.len(), 15);
+            assert_eq!(log.iter().map(|w| w.2).collect::<Vec<_>>(), s.stores().iter().map(|w| w.v).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn only_the_last_store_of_a_textured_triangle_commits_whatever_the_shading_and_depth() {
+        let m = map([tv(0.0, 0.0, 1.0), tv(1.0, 0.0, 1.0), tv(0.0, 1.0, 1.0)], [true, true]);
+        for shading in [Shading::Flat(RED), Shading::Smooth] {
+            for z in [ZMode::Off, ZMode::Write, ZMode::ReadOnly] {
+                let s = setup_textured(&corner(), &m, shading, z).unwrap();
+                let go = s.stores().iter().map(|w| w.off & 0x800 != 0).collect::<Vec<_>>();
+                assert_eq!(go.iter().filter(|&&g| g).count(), 1, "{shading:?} {z:?}");
+                assert_eq!(s.stores().last().unwrap().off, 0x2930);
+                assert_eq!(s.draw_mode, draw_mode(matches!(shading, Shading::Smooth), z) | 1 << 15);
+            }
+        }
+        // the shade and depth stores are the untextured triangle's, less the commit
+        let plain = setup(&corner(), Shading::Smooth, ZMode::Write).unwrap();
+        let tex = setup_textured(&corner(), &m, Shading::Smooth, ZMode::Write).unwrap();
+        let strip = |s: &Setup| s.stores().iter().map(|w| (w.off & !0x800, w.width, w.v)).collect::<Vec<_>>();
+        assert_eq!(strip(&tex)[..strip(&plain).len()], strip(&plain)[..]);
+    }
+
+    #[test]
+    fn the_texture_coordinates_follow_their_vertices_through_the_sort() {
+        // three distinct rows, so the sort has to move them; every order of the same triangle gives the same stores
+        let p = [v(10.0, 2.0, 0.2, RED), v(30.0, 10.0, 0.4, BLACK), v(0.0, 20.0, 0.6, RED)];
+        let c = [tv(0.1, 0.9, 1.0), tv(0.6, 0.3, 0.5), tv(0.8, 0.5, 0.25)];
+        let want = setup_textured(&p, &map(c, [false, false]), Shading::Smooth, ZMode::Write).unwrap();
+        for order in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let (pp, cc) = (order.map(|i| p[i]), order.map(|i| c[i]));
+            let got = setup_textured(&pp, &map(cc, [false, false]), Shading::Smooth, ZMode::Write).unwrap();
+            assert_eq!(got.stores(), want.stores(), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn the_steppers_are_the_plane_through_the_three_vertices_in_perspective() {
+        // 1/w halves along x (1 at V1, 0.5 at V2) and s/w = s * q: s is 0, 1, 0 so s/w is 0, 0.5, 0
+        let m = map([tv(0.0, 0.0, 1.0), tv(1.0, 0.0, 0.5), tv(0.0, 0.0, 1.0)], [false, false]);
+        let s = setup_textured(&corner(), &m, Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&s, 0x2138).v as i64, (TWO43 / 32) as i64);
+        assert_eq!(at(&s, 0x2158).v as u32 as i32, -((1 << 29) / 32), "q falls by 0.5 over 16 pixels");
+        // the start vertex is V3: s/w = 0, 1/w = 1
+        assert_eq!(at(&s, 0x2120).v, 2048);
+        assert_eq!(at(&s, 0x2930).v, (1 << 29) + 2048);
+    }
+
+    #[test]
+    fn a_negative_slope_is_stored_as_a_twos_complement_doubleword_truncated_toward_zero() {
+        // s falls from 1 at V1 to 0 at V2 along x: slope -1/16, and the start vertex V3 has s = 1
+        let m = map([tv(1.0, 0.0, 1.0), tv(0.0, 0.0, 1.0), tv(1.0, 0.0, 1.0)], [false, false]);
+        let s = setup_textured(&corner(), &m, Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&s, 0x2138).v as i64, -((TWO43 / 16) as i64));
+        assert_eq!(at(&s, 0x2120).v, TWO43 + 2048);
+    }
+
+    #[test]
+    fn a_repeating_coordinate_is_moved_down_so_its_smallest_value_lies_between_one_and_two() {
+        // s is 5.5 everywhere: four repeats down is 1.5
+        let c = [tv(5.5, 0.0, 1.0); 3];
+        let rep = setup_textured(&corner(), &map(c, [true, false]), Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&rep, 0x2120).v, TWO43 + TWO43 / 2 + 2048);
+        // clamped it is left alone
+        let clamp = setup_textured(&corner(), &map(c, [false, false]), Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&clamp, 0x2120).v, 5 * TWO43 + TWO43 / 2 + 2048);
+        // a negative coordinate repeats too: -2.25 is 3 repeats up, 0.75 + 1 = 1.75
+        let neg = setup_textured(&corner(), &map([tv(-2.25, 0.0, 1.0); 3], [true, true]), Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&neg, 0x2120).v, TWO43 + TWO43 * 3 / 4 + 2048);
+    }
+
+    #[test]
+    fn values_outside_the_steppers_room_are_scaled_down_together_so_the_coordinate_they_divide_to_is_unchanged() {
+        // 1/w of 8 is past the register's room (under 4 at 2^29): all three are quartered, s/w = 4 becomes 1 and q becomes 2
+        let m = map([tv(0.5, 0.0, 8.0); 3], [false, false]);
+        let s = setup_textured(&corner(), &m, Shading::Flat(RED), ZMode::Off).unwrap();
+        assert_eq!(at(&s, 0x2120).v, TWO43 + 2048);
+        assert_eq!(at(&s, 0x2930).v, (1 << 30) + 2048);
+        // s / q is still 0.5 before the half-units
+        assert_eq!((at(&s, 0x2120).v - 2048) as f64 / TWO43 as f64 / (((at(&s, 0x2930).v - 2048) as f64) / (1u64 << 29) as f64), 0.5);
+        // a clamped coordinate far out of range is scaled too, not wrapped: s = 100 with q = 1 is 100 / 16 = 6.25 at 1/16
+        let far = setup_textured(&corner(), &map([tv(100.0, 0.0, 1.0); 3], [false, false]), Shading::Flat(RED), ZMode::Off).unwrap();
+        assert!((at(&far, 0x2120).v - 2048) as i64 <= (6.0 * TWO43 as f64) as i64);
+        assert!(at(&far, 0x2120).v > TWO43);
+    }
+
+    #[test]
+    fn a_vertex_with_no_positive_finite_reciprocal_w_or_a_coordinate_that_is_not_finite_draws_nothing() {
+        let ok = [tv(0.0, 0.0, 1.0); 3];
+        for bad in [tv(0.0, 0.0, 0.0), tv(0.0, 0.0, -1.0), tv(0.0, 0.0, f32::NAN), tv(0.0, 0.0, f32::INFINITY), tv(f32::NAN, 0.0, 1.0), tv(0.0, f32::INFINITY, 1.0)] {
+            for i in 0..3 {
+                let mut c = ok;
+                c[i] = bad;
+                assert_eq!(setup_textured(&corner(), &map(c, [false, false]), Shading::Flat(RED), ZMode::Off), None, "{bad:?} at {i}");
+            }
+        }
+        assert!(setup_textured(&corner(), &map(ok, [false, false]), Shading::Flat(RED), ZMode::Off).is_some());
+    }
+
+    #[test]
+    fn a_textured_triangle_with_no_area_is_not_drawn_either() {
+        let t = [v(0.0, 0.0, 0.0, RED), v(5.0, 5.0, 0.0, RED), v(10.0, 10.0, 0.0, RED)];
+        assert_eq!(setup_textured(&t, &map([tv(0.0, 0.0, 1.0); 3], [false, false]), Shading::Smooth, ZMode::Off), None);
     }
 }

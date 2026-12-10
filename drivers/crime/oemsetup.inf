@@ -1,0 +1,79 @@
+; Display applet INF for SGI O2 CRIME (GBE): Control Panel, Display, Settings, Display Type, Change, Have Disk, then the directory
+; this file is in. The layout follows what the NT 4.0 DDK's video INF generator (videoinf.exe) writes. Unverified on a guest: that the
+; applet reads the section names OpenGLDrivers and Files-DisplayOpenGLDrivers by themselves, so the install section names both.
+[Version]
+Signature="$CHICAGO$"
+Provider=%SGI%
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+
+[DestinationDirs]
+DefaultDestDir = 11
+crime.Miniport = 12 ; system32\drivers
+crime.Display = 11 ; system32
+Files-DisplayOpenGLDrivers = 11
+
+[Manufacturer]
+%SGI% = crime.Mfg
+
+[crime.Mfg]
+%CRIME_DESC% = crime
+
+[crime]
+CopyFiles = crime.Miniport, crime.Display, Files-DisplayOpenGLDrivers
+AddReg = OpenGLDrivers
+
+[crime.Miniport]
+crime.sys
+
+[crime.Display]
+crime.dll
+
+; the ICD is a file of ours beside the display driver's; nothing of Microsoft's is copied or replaced
+[Files-DisplayOpenGLDrivers]
+crimegl.dll
+
+[crime.Services]
+AddService = crime, 0x00000002, crime_Service_Inst, crime_EventLog_Inst
+
+[crime_Service_Inst]
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 1 ; SERVICE_SYSTEM_START
+ErrorControl   = 0 ; SERVICE_ERROR_IGNORE
+LoadOrderGroup = Video
+ServiceBinary  = %12%\crime.sys
+
+[crime_EventLog_Inst]
+AddReg = crime_EventLog_AddReg
+
+[crime_EventLog_AddReg]
+HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\crime.sys"
+HKR,,TypesSupported,0x00010001,7
+
+[crime.SoftwareSettings]
+AddReg = crime_SoftwareDeviceSettings
+
+[crime_SoftwareDeviceSettings]
+HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,crime
+HKR,,VgaCompatible,%REG_DWORD%,0
+
+; opengl32 finds the ICD by the value <display driver name> = <ICD name> here: OPENGL_GETINFO answers "crime"
+[OpenGLDrivers]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",crime,%REG_SZ%,"crimegl"
+
+[SourceDisksNames.mips]
+1 = %DiskId%,,,""
+
+[SourceDisksFiles]
+crime.sys = 1
+crime.dll = 1
+crimegl.dll = 1
+
+[Strings]
+REG_SZ       = 0x00000000
+REG_MULTI_SZ = 0x00010000
+REG_DWORD    = 0x00010001
+
+SGI          = "Silicon Graphics"
+DiskId       = "SGI O2 CRIME (GBE) display driver disk"
+CRIME_DESC = "SGI O2 CRIME (GBE)"

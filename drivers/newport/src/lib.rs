@@ -16,7 +16,7 @@ use core::ptr;
 use core::slice;
 
 use mmio::Block;
-use newport::{Newport, HEIGHT, WIDTH};
+use newport::{Depth, Newport, HEIGHT, WIDTH};
 use newport::config::{self as newport_cfg, DisplayConfig};
 use newport::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
 use newport::refresh::{Geometry, Refresher};
@@ -26,7 +26,7 @@ use nt_bindings::videoport as vp;
 use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
 
 mod modes;
-use modes::MODES;
+use modes::{index_of, table};
 
 const GEO: Geometry = Geometry::INDY;
 /// One refresher tick and what it may do: scanning reads the shadow uncached and pushing is one word write per pixel.
@@ -69,6 +69,8 @@ pub struct DevExt {
     refresher: MaybeUninit<Refresher>,
     /// The register window's kernel address, for the display driver.
     regs: *mut u8,
+    /// The board reports 24 planes ([`newport::board::Board::xl24`]), read once at start-up: it adds the 24-bit RGB mode.
+    xl24: bool,
     /// The shadow's physical base (0: the firmware left none), the refresher's mapping of it, and the pool copy of what was
     /// last pushed.
     shadow_phys: u32,
@@ -139,7 +141,7 @@ unsafe extern "C" fn find_adapter(
         (&mut found as *mut Found).cast(),
     );
     let Some(dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
-    // the one mode this miniport knows
+    // the firmware's mode, which every mode here shares the size of
     if dc.width != WIDTH || dc.height != HEIGHT || dc.bits_per_pixel != 8 {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
@@ -192,6 +194,8 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     nk::KeInitializeSpinLock(&mut d.lock);
     nk::KeInitializeTimerEx(&mut d.timer, nk::_TIMER_TYPE_NotificationTimer);
     nk::KeInitializeDpc(&mut d.dpc, Some(refresh_dpc), e);
+    // a board whose registers cannot be read offers the boot mode only; the mode set reports the lane failure itself
+    d.xl24 = d.nport.assume_init_mut().detect().map_or(false, |b| b.xl24());
     1
 }
 
@@ -236,7 +240,7 @@ unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BO
     d.running = false;
     let n = d.nport.assume_init_mut();
     let hidden = newport::vc2::set_cursor(&mut n.rex, false).is_ok();
-    (n.restore_console_palette().is_ok() && hidden) as vp::BOOLEAN
+    (n.restore_console().is_ok() && hidden) as vp::BOOLEAN
 }
 
 unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
@@ -246,30 +250,35 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
     sb.Information = 0;
     let too_small = vp::ERROR_INSUFFICIENT_BUFFER as i32;
     let ok = vp::NO_ERROR as i32;
+    let modes = table(d.xl24);
 
     sb.Status = match r.IoControlCode {
-        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => num_modes(r, &MODES),
-        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => avail_modes(r, &MODES),
-        vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => current_mode(r, &MODES[0]),
-        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match requested_mode(r, MODES.len()) {
+        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => num_modes(r, modes),
+        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => avail_modes(r, modes),
+        vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => current_mode(r, &modes[index_of(d.nport.assume_init_ref().depth) as usize]),
+        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match requested_mode(r, modes.len()) {
             Ok(m) => {
-                // zeroing a megabyte of uncached memory stays outside the lock
-                if !m.keep_memory && !d.shadow.is_null() {
+                let depth = Depth::from_bits(modes[m.index as usize].bits_per_pixel).unwrap_or(Depth::Ci8);
+                // the shadow is a colour-index frame; zeroing a megabyte of uncached memory stays outside the lock
+                if !m.keep_memory && !d.shadow.is_null() && depth == Depth::Ci8 {
                     vp::VideoPortZeroDeviceMemory(d.shadow.cast(), GEO.bytes() as u32);
                 }
-                locked(d, |d| set_mode(d))
+                locked(d, |d| set_mode(d, depth))
             }
             Err(st) => st,
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => locked(d, |d| {
             disarm(d);
-            let _ = d.nport.assume_init_mut().restore_console_palette();
+            let _ = d.nport.assume_init_mut().restore_console();
             ok
         }),
+        // a colour-index mode's palette: an RGB mode has none
+        vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS if d.nport.assume_init_ref().depth != Depth::Ci8 => vp::ERROR_INVALID_FUNCTION as i32,
         vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => locked(d, |d| set_colors(d, r)),
         // the refresher starts when a client takes the shadow, so a display driver that draws itself is never overdrawn
         vp::K_IOCTL_VIDEO_MAP_VIDEO_MEMORY => match (in_buf::<vp::VIDEO_MEMORY>(r), out_buf::<vp::VIDEO_MEMORY_INFORMATION>(r)) {
-            _ if d.shadow.is_null() => vp::ERROR_INVALID_FUNCTION as i32,
+            // the shadow is 8 bits a pixel, so only a colour-index mode has one
+            _ if d.shadow.is_null() || d.nport.assume_init_ref().depth != Depth::Ci8 => vp::ERROR_INVALID_FUNCTION as i32,
             (Some(req), Some(out)) => {
                 let mut len = GEO.bytes() as u32;
                 let mut in_io = 0u32;
@@ -301,6 +310,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(o) => {
                 o.base = d.regs as u32;
                 o.lanes = (d.nport.assume_init_ref().rex.lanes == Lanes::Numeric) as u32;
+                o.bits = d.nport.assume_init_ref().depth.bits_per_pixel();
                 sb.Information = size_of::<RegsReply>() as u32;
                 ok
             }
@@ -322,9 +332,13 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
 }
 
 /// The caller holds the lock.
-unsafe fn set_mode(d: &mut DevExt) -> vp::VP_STATUS {
-    match d.nport.assume_init_mut().set_mode() {
+unsafe fn set_mode(d: &mut DevExt, depth: Depth) -> vp::VP_STATUS {
+    match d.nport.assume_init_mut().set_mode_depth(depth) {
         Ok(()) => {
+            // an RGB mode has no shadow to push
+            if depth != Depth::Ci8 {
+                disarm(d);
+            }
             // a mode set under a mapped shadow loses the screen, so the shadow goes up again
             d.refresher.assume_init_mut().invalidate();
             vp::NO_ERROR as i32

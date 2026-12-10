@@ -157,3 +157,56 @@ global_asm!(
     "  nop",
     ".set pop",
 );
+
+// hal_call_s8(target, a0, a1, frame): calls target(a0, a1) with $30 (s8) = frame.
+global_asm!(
+    ".set push",
+    ".set noreorder",
+    ".text",
+    ".globl hal_call_s8",
+    "hal_call_s8:",
+    "  addiu $29, $29, -32",
+    "  sw $31, 28($29)",
+    "  sw $30, 24($29)",
+    "  move $25, $4",
+    "  move $4, $5",
+    "  move $5, $6",
+    "  jalr $25",
+    "  move $30, $7",
+    "  lw $30, 24($29)",
+    "  lw $31, 28($29)",
+    "  jr $31",
+    "  addiu $29, $29, 32",
+    ".set pop",
+);
+
+// The cache-error vector: the HAL's `KeSetCacheErrorRoutine` target. It runs uncached with ERL set and no
+// stack, so it saves three registers into the HAL's `HAL_CACHE_ERR_AREA`, moves the stack there and calls
+// the HAL's `hal_cache_error` through the uncached alias.
+global_asm!(
+    ".set push",
+    ".set noreorder",
+    ".set noat",
+    ".text",
+    ".globl hal_cache_error_vector",
+    "hal_cache_error_vector:",
+    "  lui $26, %hi(HAL_CACHE_ERR_AREA)",
+    "  addiu $26, $26, %lo(HAL_CACHE_ERR_AREA)",
+    "  lui $27, 0x2000",
+    "  or $26, $26, $27",
+    "  mfc0 $27, $30",
+    "  sw $27, 0($26)",
+    "  mfc0 $27, $27",
+    "  sw $27, 4($26)",
+    "  mfc0 $27, $12",
+    "  sw $27, 8($26)",
+    "  addiu $29, $26, 0x1ff0",
+    "  move $4, $26",
+    "  lui $27, %hi(hal_cache_error)",
+    "  addiu $27, $27, %lo(hal_cache_error)",
+    "  lui $26, 0x2000",
+    "  or $27, $27, $26",
+    "  jr $27",
+    "  nop",
+    ".set pop",
+);

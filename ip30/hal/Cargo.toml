@@ -21,6 +21,7 @@ heart = { path = "../../crates/heart" }
 bridge = { path = "../../crates/bridge", features = ["octane-map"] }
 ioc3 = { path = "../../crates/ioc3" }
 ds1687 = { path = "../../crates/ds1687" }
+arcfw = { path = "../../crates/arcfw", default-features = false }
 
 [dev-dependencies]
 mmio = { path = "../../crates/mmio", features = ["rec"] }

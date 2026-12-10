@@ -12,6 +12,8 @@ are 256 bytes apart (observed: STOP 0x2E at the third register in the 2026-11-25
 Design: polled, as [ioc3ser](../ioc3ser). On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200
 baud and reports `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200 to the debugger. The check does not see those lines.
 
+Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `maceser.sys` to `system32\drivers` and makes the service `maceser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. The driver still reports through `DbgPrint` only. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
+
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh

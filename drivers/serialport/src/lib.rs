@@ -14,11 +14,14 @@ use mmio::Io;
 use ntglue::*;
 
 mod ports;
-pub use ports::{PortNode, INTERNAL, PCI_BUS};
-use ports::{first_free, numbered, unicode, Claim, Pick, NAME_CAP};
+pub use ports::{PortNode, INTERNAL, MAX_PORTS, PCI_BUS};
+use ports::{first_free, numbered, unicode, Chosen, Chosens, Claim, Pick, NAME_CAP};
 
 const RING: usize = 4096;
 const POLL_MS: i32 = 10;
+const TX_SPIN_US: u32 = 100;
+/// How long a write may make no progress before it fails.
+const WRITE_STALL_US: u32 = 30_000_000;
 const FILE_DEVICE_SERIAL_PORT: u32 = 0x1b;
 pub const FIFO_DEPTH: usize = 16;
 pub const LSR_DATA_READY: u8 = 0x01;
@@ -67,9 +70,14 @@ const GET_DTRRTS: u32 = ctl(30);
 
 const PURGE_RXCLEAR: u32 = 8;
 
-/// The state of the one port, in the device extension (allocated zeroed by `IoCreateDevice`).
+/// The state of one port, in its device extension (allocated zeroed by `IoCreateDevice`).
 #[repr(C)]
 struct PortExt {
+    /// The chip's window and this port's index in it, which `Mapped` hands the register functions.
+    regs: *mut u8,
+    index: usize,
+    timer: Timer,
+    dpc: Dpc,
     baud: u32,
     lcr: u8,
     mcr: u8,
@@ -93,21 +101,6 @@ struct Timer([u8; 40]);
 #[repr(C, align(8))]
 struct Dpc([u8; 32]);
 
-/// In one static with a non-zero first word, so it lands in `.data`: the image check refuses `.bss`.
-struct Globals {
-    #[allow(dead_code)]
-    magic: u32,
-    regs: *mut u8,
-    timer: Timer,
-    dpc: Dpc,
-}
-
-static mut G: Globals = Globals { magic: 0x5345_5231, regs: null_mut(), timer: Timer([0; 40]), dpc: Dpc([0; 32]) };
-
-fn g() -> &'static mut Globals {
-    unsafe { &mut *core::ptr::addr_of_mut!(G) }
-}
-
 extern "C" {
     fn IoCreateDevice(driver: *mut c_void, ext: u32, name: *const UnicodeString, ty: u32, chars: u32, excl: u8, out: *mut *mut c_void) -> NtStatus;
     fn IoDeleteDevice(dev: *mut c_void);
@@ -120,19 +113,34 @@ extern "C" {
     fn KeDelayExecutionThread(mode: i8, alertable: u8, interval: *const i64) -> NtStatus;
 }
 
-/// Byte registers of the mapped window; a physical address handed to the chip code is an offset into it.
-pub struct Mapped;
+/// Byte registers of the mapped window, for one of the chip's ports; a physical address handed to the chip code is an
+/// offset into the window.
+pub struct Mapped {
+    regs: *mut u8,
+    port: usize,
+}
+
+impl Mapped {
+    fn of(e: &PortExt) -> Mapped {
+        Mapped { regs: e.regs, port: e.index }
+    }
+
+    /// Which of the chip's ports the access is for, from 0.
+    pub fn port(&self) -> usize {
+        self.port
+    }
+}
 
 impl Io for Mapped {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         if bytes != 1 {
             return 0;
         }
-        unsafe { read_volatile(g().regs.add(pa as usize)) as u64 }
+        unsafe { read_volatile(self.regs.add(pa as usize)) as u64 }
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
         if bytes == 1 {
-            unsafe { write_volatile(g().regs.add(pa as usize), v as u8) }
+            unsafe { write_volatile(self.regs.add(pa as usize), v as u8) }
         }
     }
     fn sync(&mut self) {}
@@ -146,14 +154,19 @@ pub trait Chip {
     const DEVICE_BASE: &'static str;
     /// The HAL reports the port's range itself, so our claim of it overrides that conflict.
     const HAL_REPORTED: bool = false;
+    /// How many ports the chip offers, at most [`MAX_PORTS`]; each is a COM port of its own.
+    const PORTS: usize = 1;
+    /// The most characters the chip takes between two looks at its transmit-empty flag: a 16550's FIFO, or one for a chip
+    /// with a single transmit buffer. A shallow chip is paced by spinning briefly, not by the 10 ms poll.
+    const TX_DEPTH: usize = FIFO_DEPTH;
     /// The last line `driver_entry` prints.
     const BANNER: &'static str;
     /// Print on the HAL's text console (true) or through `DbgPrint` (false). A driver that loads after Win32 must not use
     /// the console: the HAL takes the screen back from the video driver on the first line.
     const SCREEN: bool;
-    /// Where the port is, without touching a register: used when no node lists it, and to find the node that does.
-    unsafe fn locate() -> Result<PortNode, NtStatus>;
-    /// Finds the chip and maps the window the register functions index into; says why on failure.
+    /// Where port `port` is, without touching a register: used when no node lists it, and to find the node that does.
+    unsafe fn locate(port: usize) -> Result<PortNode, NtStatus>;
+    /// Finds the chip and maps the window the register functions of every port index into; says why on failure.
     unsafe fn map() -> Result<*mut u8, NtStatus>;
     fn divisor(baud: u32) -> Option<u16>;
     fn line_control(stop: u8, parity: u8, word: u8) -> Option<u8>;
@@ -170,6 +183,18 @@ pub trait Chip {
 unsafe fn nap() {
     let t: i64 = -(POLL_MS as i64) * 10_000;
     KeDelayExecutionThread(0, 0, &t);
+}
+
+/// Waits for the transmitter, and says for how many microseconds. A chip that takes one character at a time frees its
+/// buffer within a character time, far inside a poll period, so it is waited on by stalling.
+unsafe fn pause<C: Chip>() -> u32 {
+    if C::TX_DEPTH < FIFO_DEPTH {
+        KeStallExecutionProcessor(TX_SPIN_US);
+        TX_SPIN_US
+    } else {
+        nap();
+        POLL_MS as u32 * 1000
+    }
 }
 
 unsafe fn ext_of(dev: *mut c_void) -> &'static mut PortExt {
@@ -220,13 +245,20 @@ fn ring_len(e: &PortExt) -> u32 {
 /// Moves whatever the receiver holds into the ring, counting line errors and overruns. From a thread, at DISPATCH_LEVEL so the
 /// timer's `poll` cannot slip in between a register read and the push.
 unsafe fn drain<C: Chip>(e: &PortExt) {
+    locked(e, |_| drain_held::<C>(e));
+}
+
+/// Runs `f` with `rx_lock` held at DISPATCH_LEVEL. Every thread-side register access goes through here: the timer's DPC
+/// reads RBR and LSR, which a DLAB window, a FIFO clear or the read-to-clear LSR would corrupt.
+unsafe fn locked<R>(e: &PortExt, f: impl FnOnce(&mut Mapped) -> R) -> R {
     let old = lock::acquire(&mut *e.rx_lock.get());
-    drain_held::<C>(e);
+    let r = f(&mut Mapped::of(e));
     lock::release(&mut *e.rx_lock.get(), old);
+    r
 }
 
 unsafe fn drain_held<C: Chip>(e: &PortExt) {
-    let mut io = Mapped;
+    let mut io = Mapped::of(e);
     for _ in 0..1024 {
         let lsr = C::line_status(&mut io);
         if lsr & (LSR_OVERRUN | LSR_PARITY | LSR_FRAMING | LSR_BREAK) != 0 {
@@ -269,8 +301,17 @@ unsafe fn apply_line<C: Chip>(e: &mut PortExt) -> bool {
         return false;
     };
     e.lcr = l;
-    C::set_baud(&mut Mapped, d, l);
+    locked(e, |io| C::set_baud(io, d, l));
     true
+}
+
+/// The modem lines of a chip whose status registers share an index with the receiver's, so a read must not split the DPC's.
+unsafe fn modem_status<C: Chip>(e: &PortExt) -> u32 {
+    locked(e, |io| C::modem_status(io)) as u32
+}
+
+unsafe fn write_mcr<C: Chip>(e: &PortExt) {
+    locked(e, |io| C::set_modem_control(io, e.mcr));
 }
 
 unsafe fn dispatch_open_close(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
@@ -283,10 +324,16 @@ unsafe extern "C" fn dispatch_close(dev: *mut c_void, irp: *mut c_void) -> NtSta
 
 /// An opener gets no input from before it: the timer keeps draining the receiver while the port is closed.
 unsafe extern "C" fn dispatch_create<C: Chip>(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
-    let e = ext_of(dev);
-    while ring_pop(e).is_some() {}
-    C::reset(&mut Mapped, e.mcr);
+    open_port::<C>(ext_of(dev));
     complete(irp, SUCCESS, 0)
+}
+
+/// Flushes the ring and clears the chip under one hold, so the DPC cannot push a byte that the clear then discards.
+unsafe fn open_port<C: Chip>(e: &PortExt) {
+    locked(e, |io| {
+        while ring_pop(e).is_some() {}
+        C::reset(io, e.mcr);
+    });
 }
 
 unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
@@ -304,36 +351,43 @@ unsafe fn sysbuf(irp: *mut c_void) -> *mut u8 {
     *(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*mut u8>()
 }
 
+/// If the transmitter can take a burst, puts up to a FIFO's worth of `buf` into it and says how many; the LSR check and the
+/// puts share one hold.
+unsafe fn send_burst<C: Chip>(e: &PortExt, buf: &[u8]) -> Option<usize> {
+    locked(e, |io| {
+        if C::line_status(io) & LSR_THR_EMPTY == 0 {
+            return None;
+        }
+        let n = buf.len().min(C::TX_DEPTH);
+        for &b in &buf[..n] {
+            C::put(io, b);
+        }
+        Some(n)
+    })
+}
+
 /// Sends the buffer, sleeping while the transmitter is full; gives up after 30 s of no progress.
-unsafe extern "C" fn dispatch_write<C: Chip>(_dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "C" fn dispatch_write<C: Chip>(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+    let e: &PortExt = ext_of(dev);
     let len = *stack(irp).add(SL_LENGTH).cast::<u32>() as usize;
-    let buf = sysbuf(irp);
-    let mut io = Mapped;
+    let buf: &[u8] = if len == 0 { &[] } else { core::slice::from_raw_parts(sysbuf(irp), len) };
     let mut sent = 0;
     let mut stalled = 0;
     while sent < len {
-        if C::line_status(&mut io) & LSR_THR_EMPTY != 0 {
+        if let Some(n) = send_burst::<C>(e, &buf[sent..]) {
             stalled = 0;
-            for _ in 0..FIFO_DEPTH {
-                if sent == len {
-                    break;
-                }
-                C::put(&mut io, *buf.add(sent));
-                sent += 1;
-            }
+            sent += n;
         } else {
-            nap();
-            stalled += 1;
-            if stalled > 30_000 / POLL_MS {
+            stalled += pause::<C>();
+            if stalled > WRITE_STALL_US {
                 return complete(irp, IO_TIMEOUT, sent as u32);
             }
         }
     }
     // the write completes when the last character has left, as serial.sys's does
     let mut wait = 0;
-    while C::line_status(&mut io) & LSR_TX_EMPTY == 0 && wait < 30_000 / POLL_MS {
-        nap();
-        wait += 1;
+    while locked(e, |io| C::line_status(io)) & LSR_TX_EMPTY == 0 && wait < WRITE_STALL_US {
+        wait += pause::<C>();
     }
     complete(irp, SUCCESS, sent as u32)
 }
@@ -417,7 +471,6 @@ unsafe extern "C" fn dispatch_control<C: Chip>(dev: *mut c_void, irp: *mut c_voi
     let code = *sp.add(SL_CODE).cast::<u32>();
     let out_len = *sp.add(SL_LENGTH).cast::<u32>();
     let in_len = *sp.add(SL_IN_LEN).cast::<u32>();
-    let mut io = Mapped;
     match code {
         SET_BAUD_RATE => {
             let Some(b) = take::<u32>(irp, in_len) else { return complete(irp, BUFFER_TOO_SMALL, 0) };
@@ -474,14 +527,11 @@ unsafe extern "C" fn dispatch_control<C: Chip>(dev: *mut c_void, irp: *mut c_voi
             } else {
                 e.mcr &= !bit;
             }
-            C::set_modem_control(&mut io, e.mcr);
+            write_mcr::<C>(e);
             complete(irp, SUCCESS, 0)
         }
         GET_DTRRTS => put(irp, out_len, (e.mcr & 3) as u32),
-        GET_MODEMSTATUS => {
-            let m = C::modem_status(&mut io) as u32;
-            put(irp, out_len, m)
-        }
+        GET_MODEMSTATUS => put(irp, out_len, modem_status::<C>(e)),
         GET_WAIT_MASK => put(irp, out_len, e.wait_mask),
         SET_WAIT_MASK => match take::<u32>(irp, in_len) {
             Some(m) => {
@@ -530,7 +580,7 @@ unsafe extern "C" fn dispatch_control<C: Chip>(dev: *mut c_void, irp: *mut c_voi
     }
 }
 
-unsafe fn make_port<C: Chip>(driver: *mut c_void) -> Result<*mut c_void, NtStatus> {
+unsafe fn make_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize) -> Result<*mut c_void, NtStatus> {
     let mut name = [0u16; NAME_CAP];
     let mut name_len = 0;
     let mut dev: *mut c_void = null_mut();
@@ -553,6 +603,8 @@ unsafe fn make_port<C: Chip>(driver: *mut c_void) -> Result<*mut c_void, NtStatu
     let len = numbered(&["COM"], com, &mut link);
     RtlWriteRegistryValue(4, wstr!("SERIALCOMM"), name.as_ptr(), 1, link.as_ptr().cast(), 2 * (len as u32 + 1));
     let e = ext_of(dev);
+    e.regs = regs;
+    e.index = index;
     KeInitializeSpinLock(e.rx_lock.get());
     e.baud = 9600;
     e.stop = 0;
@@ -567,45 +619,59 @@ unsafe fn make_port<C: Chip>(driver: *mut c_void) -> Result<*mut c_void, NtStatu
 
 /// With the transmitter looped back to the receiver, sends 256 bytes at each rate and checks them.
 unsafe fn self_test<C: Chip>(e: &mut PortExt) {
-    let mut io = Mapped;
     for baud in [9600u32, 115_200] {
-        e.baud = baud;
-        apply_line::<C>(e);
-        C::reset(&mut io, MCR_LOOP | MCR_OUT2);
-        while ring_pop(e).is_some() {}
-        let (mut ok, mut bad) = (0u32, 0u32);
-        for block in 0..16u32 {
-            let mut want = [0u8; FIFO_DEPTH];
-            for (i, w) in want.iter_mut().enumerate() {
-                *w = (block as u8).wrapping_mul(16).wrapping_add(i as u8) ^ 0xa5;
-                C::put(&mut io, *w);
-            }
-            let mut n = 0;
-            for _ in 0..200 {
-                drain::<C>(e);
-                if ring_len(e) as usize >= want.len() {
-                    break;
+        match loopback_at::<C>(e, baud) {
+            Some((ok, bad)) => {
+                report::<C>(if baud == 9600 { "loopback at 9600 bytes ok " } else { "loopback at 115200 bytes ok " }, Some(ok));
+                if bad != 0 {
+                    report::<C>("loopback bad bytes ", Some(bad));
                 }
-                nap();
             }
-            while let Some(b) = ring_pop(e) {
-                if want.get(n) == Some(&b) {
-                    ok += 1;
-                } else {
-                    bad += 1;
-                }
-                n += 1;
-            }
-            bad += (want.len() - n.min(want.len())) as u32;
-        }
-        report::<C>(if baud == 9600 { "loopback at 9600 bytes ok " } else { "loopback at 115200 bytes ok " }, Some(ok));
-        if bad != 0 {
-            report::<C>("loopback bad bytes ", Some(bad));
+            None => report::<C>("loopback skipped, rate not supported ", Some(baud)),
         }
     }
-    C::reset(&mut io, e.mcr);
+    locked(e, |io| C::reset(io, e.mcr));
     e.baud = 9600;
     apply_line::<C>(e);
+}
+
+/// One rate of the loopback test: the bytes that came back right and wrong, or `None` when the chip cannot make the rate.
+/// The chip is sent `TX_DEPTH` bytes at a time and the test waits for them, so it never overruns a shallow chip.
+unsafe fn loopback_at<C: Chip>(e: &mut PortExt, baud: u32) -> Option<(u32, u32)> {
+    e.baud = baud;
+    if !apply_line::<C>(e) {
+        return None;
+    }
+    locked(e, |io| C::reset(io, MCR_LOOP | MCR_OUT2));
+    while ring_pop(e).is_some() {}
+    let (mut ok, mut bad) = (0u32, 0u32);
+    let step = C::TX_DEPTH.clamp(1, FIFO_DEPTH);
+    for block in 0..256 / step {
+        let mut want = [0u8; FIFO_DEPTH];
+        for (i, w) in want.iter_mut().take(step).enumerate() {
+            *w = ((block * step + i) as u8) ^ 0xa5;
+        }
+        let want = &want[..step];
+        locked(e, |io| want.iter().for_each(|&w| C::put(io, w)));
+        let mut n = 0;
+        for _ in 0..200 {
+            drain::<C>(e);
+            if ring_len(e) as usize >= want.len() {
+                break;
+            }
+            pause::<C>();
+        }
+        while let Some(b) = ring_pop(e) {
+            if want.get(n) == Some(&b) {
+                ok += 1;
+            } else {
+                bad += 1;
+            }
+            n += 1;
+        }
+        bad += (want.len() - n.min(want.len())) as u32;
+    }
+    Some((ok, bad))
 }
 
 fn report<C: Chip>(text: &str, v: Option<u32>) {
@@ -622,30 +688,55 @@ unsafe fn unclaim(driver: *mut c_void, st: NtStatus) -> NtStatus {
     st
 }
 
-/// Finds, claims and maps the port. As stock Serial does, no register is touched before the port is known not to be the
-/// debugger's and is claimed; a map failure gives the claim back.
-unsafe fn take_port<C: Chip>(driver: *mut c_void) -> Result<(), NtStatus> {
-    let own = C::locate()?;
-    let node = match ports::pick(ports::nodes().as_slice(), own, ports::debugger_port()) {
-        Pick::Port(n) => n,
-        Pick::Debugger => {
-            report::<C>("the kernel debugger has the port", None);
-            return Err(NO_SUCH_DEVICE);
+/// The chip's ports to create, in its order: each one's node, the debugger's own port left out.
+unsafe fn choose_ports<C: Chip>(found: &[PortNode], debugger: Option<u32>) -> Result<Chosens, NtStatus> {
+    const { assert!(C::PORTS >= 1 && C::PORTS <= MAX_PORTS) };
+    let mut chosen = Chosens::new();
+    for index in 0..C::PORTS {
+        match ports::pick(found, C::locate(index)?, debugger) {
+            Pick::Port(node) => chosen.push(Chosen { index, node }),
+            Pick::Debugger => report::<C>("the kernel debugger has port ", Some(index as u32)),
         }
-    };
-    if let Err(st) = ports::claim_port(driver, &Claim::new(&node, C::HAL_REPORTED)) {
-        report::<C>("cannot claim the port, status ", Some(st as u32));
+    }
+    if chosen.as_slice().is_empty() {
+        return Err(NO_SUCH_DEVICE);
+    }
+    Ok(chosen)
+}
+
+/// Finds, claims and maps the chip's ports. As stock Serial does, no register is touched before the ports are known not to be
+/// the debugger's and are claimed, in one report. A map failure gives the claim back.
+unsafe fn take_ports<C: Chip>(driver: *mut c_void) -> Result<(*mut u8, Chosens), NtStatus> {
+    let chosen = choose_ports::<C>(ports::nodes().as_slice(), ports::debugger_port())?;
+    let claim = Claim::new(chosen.as_slice().iter().map(|c| c.node), C::HAL_REPORTED);
+    if let Err(st) = ports::claim_ports(driver, &claim) {
+        report::<C>("cannot claim the ports, status ", Some(st as u32));
         return Err(st);
     }
-    g().regs = C::map().map_err(|st| unclaim(driver, st))?;
+    let regs = C::map().map_err(|st| unclaim(driver, st))?;
+    Ok((regs, chosen))
+}
+
+/// Brings one port up and starts its poll timer.
+unsafe fn start_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize) -> Result<(), NtStatus> {
+    let dev = make_port::<C>(driver, regs, index)?;
+    let e = ext_of(dev);
+    apply_line::<C>(e);
+    open_port::<C>(e);
+    self_test::<C>(e);
+    let (t, d) = (e.timer.0.as_mut_ptr().cast::<c_void>(), e.dpc.0.as_mut_ptr().cast::<c_void>());
+    KeInitializeDpc(d, poll::<C>, (e as *mut PortExt).cast());
+    KeInitializeTimerEx(t, 0);
+    KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
     Ok(())
 }
 
 /// The chip crate's `DriverEntry` calls this.
 pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
-    if let Err(st) = take_port::<C>(driver) {
-        return st;
-    }
+    let (regs, chosen) = match take_ports::<C>(driver) {
+        Ok(t) => t,
+        Err(st) => return st,
+    };
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_create::<C> as *const () as usize;
     *mf.add(IRP_MJ_CLOSE) = dispatch_close as *const () as usize;
@@ -653,25 +744,27 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     *mf.add(IRP_MJ_READ) = dispatch_read::<C> as *const () as usize;
     *mf.add(IRP_MJ_WRITE) = dispatch_write::<C> as *const () as usize;
     *mf.add(IRP_MJ_DEVICE_CONTROL) = dispatch_control::<C> as *const () as usize;
-    let dev = match make_port::<C>(driver) {
-        Ok(d) => d,
-        Err(st) => {
-            report::<C>("cannot create the port, status ", Some(st as u32));
-            return unclaim(driver, st);
+    let mut started = 0;
+    let mut failed = SUCCESS;
+    for c in chosen.as_slice() {
+        match start_port::<C>(driver, regs, c.index) {
+            Ok(()) => started += 1,
+            Err(st) => {
+                report::<C>("cannot create the port, status ", Some(st as u32));
+                failed = st;
+            }
         }
-    };
-    let e = ext_of(dev);
-    apply_line::<C>(e);
-    C::reset(&mut Mapped, e.mcr);
-    self_test::<C>(e);
-    let (t, d) = (g().timer.0.as_mut_ptr().cast::<c_void>(), g().dpc.0.as_mut_ptr().cast::<c_void>());
-    KeInitializeDpc(d, poll::<C>, (e as *mut PortExt).cast());
-    KeInitializeTimerEx(t, 0);
-    KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
+    }
+    // a port that failed keeps its claim while another one runs: the claim is one list for the driver
+    if started == 0 {
+        return unclaim(driver, failed);
+    }
     report::<C>(C::BANNER, None);
     SUCCESS
 }
 
+#[cfg(test)]
+mod infs;
 #[cfg(test)]
 mod port_tests;
 #[cfg(test)]

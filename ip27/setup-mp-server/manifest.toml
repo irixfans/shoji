@@ -20,3 +20,12 @@ installed = ["C:/os/winnt40/hal.dll"]
 dest = "MIPS/I8042PRT.SYS"
 source = "build:kbd"
 installed = ["D:/WINNT/system32/drivers/i8042prt.sys"]
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]

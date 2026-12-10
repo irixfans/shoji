@@ -1,0 +1,39 @@
+name = "indigo2-net"
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indigo2-desktop with seeq8003.sys on the HPC3's Seeq 8003 and TCP/IP at 192.0.2.1/24 on it, and the machine's Ethernet on the host side of a private network at 192.0.2.1, as the Origin 200 and O2 net checks do. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Unknown, so unchecked here: how iris attaches the Seeq to a host network, and the adapter description ipconfig prints for seeq8003 (it has no INF yet), so there is no adapter blob. seeq8003.sys has never run under NT."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-net"
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the stage's station address, read from the Indigo2's settings EEPROM (a block that fails its checksum gives the other line and no address)
+[[marker]]
+re = '\[ip22\] station address [0-9a-f]{2}(:[0-9a-f]{2}){5}'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[[blob]]
+name = "com1"
+re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'

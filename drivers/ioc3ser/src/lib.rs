@@ -10,7 +10,13 @@ use serialport::{Chip, Mapped};
 
 /// The UART registers are at 0x20170 and 0x20178 from the BAR.
 const MAP_LEN: u32 = 0x21000;
-const PORT: u64 = uart::PORT_B;
+
+/// The chip's ports in `Chip::locate` order, as register offsets; this driver offers the one.
+const PORTS_AT: [u64; 1] = [uart::PORT_B];
+
+fn at(io: &Mapped) -> u64 {
+    PORTS_AT.get(io.port()).copied().unwrap_or(PORTS_AT[0])
+}
 
 struct Ioc3;
 
@@ -20,12 +26,13 @@ impl Chip for Ioc3 {
     const BANNER: &'static str = "COM1 is the IOC3's port B";
     const SCREEN: bool = true;
 
-    unsafe fn locate() -> Result<serialport::PortNode, NtStatus> {
+    unsafe fn locate(port: usize) -> Result<serialport::PortNode, NtStatus> {
         let Some((bus, bar)) = find_ioc3() else {
             say(Self::NAME, "no IOC3");
             return Err(NO_SUCH_DEVICE);
         };
-        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + PORT, len: uart::PORT_LEN, memory: true })
+        let Some(&offset) = PORTS_AT.get(port) else { return Err(NO_SUCH_DEVICE) };
+        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + offset, len: uart::PORT_LEN, memory: true })
     }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         map_ioc3(Self::NAME, MAP_LEN)
@@ -37,25 +44,32 @@ impl Chip for Ioc3 {
         uart::line_control(stop, parity, word)
     }
     fn set_baud(io: &mut Mapped, divisor: u16, lcr: u8) {
-        uart::set_baud(io, PORT, divisor, lcr)
+        let port = at(io);
+        uart::set_baud(io, port, divisor, lcr)
     }
     fn reset(io: &mut Mapped, mcr: u8) {
-        uart::reset(io, PORT, mcr)
+        let port = at(io);
+        uart::reset(io, port, mcr)
     }
     fn set_modem_control(io: &mut Mapped, mcr: u8) {
-        uart::set_modem_control(io, PORT, mcr)
+        let port = at(io);
+        uart::set_modem_control(io, port, mcr)
     }
     fn modem_status(io: &mut Mapped) -> u8 {
-        uart::modem_status(io, PORT)
+        let port = at(io);
+        uart::modem_status(io, port)
     }
     fn line_status(io: &mut Mapped) -> u8 {
-        uart::line_status(io, PORT)
+        let port = at(io);
+        uart::line_status(io, port)
     }
     fn put(io: &mut Mapped, c: u8) {
-        uart::put(io, PORT, c)
+        let port = at(io);
+        uart::put(io, port, c)
     }
     fn get(io: &mut Mapped) -> u8 {
-        uart::get(io, PORT)
+        let port = at(io);
+        uart::get(io, port)
     }
 }
 

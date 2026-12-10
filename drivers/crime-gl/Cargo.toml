@@ -7,5 +7,9 @@ description = "crimegl.dll, the OpenGL installable client driver for the O2's CR
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# `glGetOrigamiStats` and `glOrigamiHardware`, found through `DrvGetProcAddress`; a ship build has neither
+test-hooks = ["gl-core/test-hooks"]
+
 [dependencies]
-gl-core = { path = "../../crates/gl-core", features = ["nt"] }
+gl-core = { path = "../../crates/gl-core", features = ["nt-ship"] }

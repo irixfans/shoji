@@ -1,5 +1,6 @@
 //! HEART interrupts (design 6). Device interrupts all arrive on Cause IP2 from HEART's level 0: a
-//! Bridge pin raises HEART vector `8 + pin`, NT vector `0x20 + vector`. The kernel dispatches on
+//! pin of the onboard Bridge raises HEART vector `8 + pin`, a pin of an expansion's Bridge a vector below 8
+//! (`Platform::expansion_vector`), NT vector `0x20 + vector`. The kernel dispatches on
 //! Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
 use heart::pi;
@@ -22,31 +23,58 @@ pub fn irql_table() -> [u8; 9] {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// Bridge interrupt pin 0 to 7.
+    /// Interrupt pin 0 to 7 of the onboard Bridge, PCI bus 0.
     Pin(u8),
+    /// Pin 0 to 7 of the Bridge of PCI bus 1 or 2, an expansion's.
+    Expansion(u8, u8),
 }
 
-pub fn vector(s: Source) -> u32 {
-    match s {
-        Source::Pin(p) => VECTOR_BASE + heart::pin_vector(p) as u32,
+impl Source {
+    /// The PCI bus whose Bridge raises it, and the pin.
+    fn bus_pin(self) -> (u8, u8) {
+        match self {
+            Source::Pin(pin) => (0, pin),
+            Source::Expansion(bus, pin) => (bus, pin),
+        }
     }
 }
 
-pub fn source_of_vector(v: u32) -> Option<Source> {
+/// The HEART vector of a source; `None` for an expansion pin no card can raise.
+fn heart_vector(p: &Platform, s: Source) -> Option<u8> {
+    match s {
+        Source::Pin(pin) => Some(heart::pin_vector(pin)),
+        Source::Expansion(bus, pin) => p.expansion_vector(bus, pin),
+    }
+}
+
+pub fn vector(p: &Platform, s: Source) -> Option<u32> {
+    heart_vector(p, s).map(|v| VECTOR_BASE + v as u32)
+}
+
+pub fn source_of_vector(p: &Platform, v: u32) -> Option<Source> {
     let heart_vector = u8::try_from(v.checked_sub(VECTOR_BASE)?).ok()?;
-    heart::vector_pin(heart_vector).map(Source::Pin)
+    match heart::vector_pin(heart_vector) {
+        Some(pin) => Some(Source::Pin(pin)),
+        None => p.expansion_source(heart_vector).map(|(bus, pin)| Source::Expansion(bus, pin)),
+    }
 }
 
 pub fn irql(s: Source) -> u8 {
     match s {
-        Source::Pin(_) => IRQL_DEVICE,
+        Source::Pin(_) | Source::Expansion(..) => IRQL_DEVICE,
     }
 }
 
-/// `HalGetInterruptVector` takes the bus level, which `HalAssignSlotResources` made the card's
-/// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports).
-pub fn from_bus_level(level: u32) -> Option<(u32, u8)> {
-    (1..=bridge::PINS as u32).contains(&level).then(|| (vector(Source::Pin(level as u8 - 1)), IRQL_DEVICE))
+/// `HalGetInterruptVector` takes the bus and the bus level, which `HalAssignSlotResources` made the card's
+/// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports). `None` for a bus the
+/// machine lacks or a pin no card on it can raise.
+pub fn from_bus_level(p: &Platform, bus: u32, level: u32) -> Option<(u32, u8)> {
+    if !(1..=bridge::PINS as u32).contains(&level) || bus >= p.buses() as u32 {
+        return None;
+    }
+    let pin = level as u8 - 1;
+    let source = if bus == 0 { Source::Pin(pin) } else { Source::Expansion(bus as u8, pin) };
+    vector(p, source).map(|v| (v, IRQL_DEVICE))
 }
 
 /// The device behind each pin, for the Bridge's read-buffer flushing: pins 0 to 2 and 5 to 7 are
@@ -55,28 +83,79 @@ pub fn pin_device(p: &Platform, pin: u8) -> u8 {
     if pin == p.ioc3_pin { p.ioc3_device } else { pin }
 }
 
+/// An expansion's pin `d` and `d ^ 4` both belong to device `d`, which is 1 to 3 there.
+fn expansion_pin_device(pin: u8) -> u8 {
+    pin & 3
+}
+
 /// The HAL's copy of what it enabled: neither the Bridge nor HEART's mask is read back.
 #[derive(Default, Clone, Copy)]
 pub struct Enables {
-    pub bridge: u32,
-    /// HEART's mask 0 as the HAL set it.
+    /// Interrupt Enable of each PCI bus's Bridge.
+    pub bridge: [u32; crate::platform::MAX_BUSES],
+    /// The device vectors in this processor's mask, as the HAL set them (the IRQL 3 demultiplexer serves only these).
     pub heart: u64,
+    /// This processor's own IPI bit.
+    pub ipi: u64,
 }
+
+/// Processors the HAL starts: the Octane has two at most.
+pub const MAX_CPUS: u8 = 2;
 
 fn heart_pi(reg: u64) -> u64 {
     heart::PI + reg
 }
 
+/// Processor `cpu`'s interrupt mask: one per processor, 8 bytes apart (software expectation: Linux `ip30-smp.c`).
+fn imr(cpu: u8) -> u64 {
+    pi::IMR0 + 8 * cpu as u64
+}
+
+/// Processor `cpu`'s interprocessor interrupt is pending bit 46 + `cpu`, level 2 so Cause IP4 (chips
+/// `platforms/ip30/dual-processor.md` G5, established for the IRIX kernel's mask arithmetic).
+fn ipi_vector(cpu: u8) -> u8 {
+    46 + cpu
+}
+
 /// Phase 0, before Status.IE is ever set: everything the firmware stage may have left armed is
 /// masked and cleared. IOC3 sources are masked at the card (`SIO_IEC`).
 pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
-    heart::set_heart64(b, heart_pi(pi::IMR0), 0);
-    bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, 0);
+    for cpu in 0..MAX_CPUS {
+        heart::set_heart64(b, heart_pi(imr(cpu)), 0);
+    }
+    for bus in 0..p.buses() {
+        bridge::set_bridge32(b, p.widget_of(bus).unwrap_or(p.bridge_widget), bridge::INT_ENABLE, 0);
+    }
     if let Some(bar) = ioc3_bar {
         mmio::write32(b, bar + ioc3::SIO_IEC, 0xffff_ffff);
     }
     // a vector we own that is already pending is stale
-    heart::set_heart64(b, heart_pi(pi::CLR_ISR), 0xff << heart::PIN_VECTOR_BASE);
+    heart::set_heart64(b, heart_pi(pi::CLR_ISR), p.owned_vectors());
+    heart::set_heart64(b, heart_pi(pi::CLR_ISR), ipi_bits(0b11));
+}
+
+/// The pending bits of the IPIs to the processors in `mask` (bit n is processor n).
+fn ipi_bits(mask: u32) -> u64 {
+    (0..MAX_CPUS).filter(|c| mask & (1 << c) != 0).fold(0, |bits, c| bits | 1 << ipi_vector(c))
+}
+
+/// Raises the IPI of each processor in `mask`: one store sets every bit.
+pub fn send_ipi<B: Backend>(b: &mut B, mask: u32) {
+    let bits = ipi_bits(mask);
+    if bits != 0 {
+        heart::set_heart64(b, heart_pi(pi::SET_ISR), bits);
+    }
+}
+
+/// Takes processor `cpu`'s IPI: true if its bit was pending, and then clears it before the request is served, so a
+/// request that arrives meanwhile raises the line again.
+pub fn take_ipi<B: Backend>(b: &mut B, cpu: u8) -> bool {
+    let bit = 1u64 << ipi_vector(cpu);
+    if heart::heart64(b, heart_pi(pi::ISR)) & bit == 0 {
+        return false;
+    }
+    heart::set_heart64(b, heart_pi(pi::CLR_ISR), bit);
+    true
 }
 
 /// The Bridge's interrupt destination: HEART's widget and the address of its interrupt packet
@@ -100,32 +179,63 @@ pub fn program_pins<B: Backend>(b: &mut B, p: &Platform) {
     }
     bridge::set_bridge32(b, p.bridge_widget, bridge::INT_DEVICE, devices);
     bridge::set_bridge32(b, p.bridge_widget, bridge::INT_MODE, 0xff);
+    for bus in 1..p.buses() {
+        program_expansion(b, p, bus, upper, lower);
+    }
+}
+
+/// The same for an expansion's Bridge, over the pins a card can raise: pins none can raise keep their reset state, since
+/// nothing enables them.
+fn program_expansion<B: Backend>(b: &mut B, p: &Platform, bus: u8, upper: u32, lower: u32) {
+    let widget = p.widget_of(bus).unwrap_or(p.bridge_widget);
+    bridge::set_bridge32(b, widget, bridge::INT_DEST_UPPER, upper);
+    bridge::set_bridge32(b, widget, bridge::INT_DEST_LOWER, lower);
+    let mut devices = 0u32;
+    for pin in 0..bridge::PINS {
+        if let Some(v) = p.expansion_vector(bus, pin) {
+            bridge::set_bridge32(b, widget, bridge::int_host(pin), v as u32);
+            devices |= (expansion_pin_device(pin) as u32 & 7) << (3 * pin);
+        }
+    }
+    bridge::set_bridge32(b, widget, bridge::INT_DEVICE, devices);
+    bridge::set_bridge32(b, widget, bridge::INT_MODE, 0xff);
 }
 
 impl Enables {
-    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) {
-        let Source::Pin(pin) = s;
-        self.bridge |= 1 << pin;
-        bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
-        self.heart |= 1 << heart::pin_vector(pin);
-        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart);
+    /// Enables a source at its Bridge, then in HEART's mask. False, and nothing written, for a pin no card can raise.
+    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) -> bool {
+        let (bus, pin) = s.bus_pin();
+        let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return false };
+        self.bridge[bus as usize] |= 1 << pin;
+        bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
+        self.heart |= 1 << v;
+        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart | self.ipi);
+        true
+    }
+
+    /// Arms processor `cpu`'s IPI in its own mask, beside the device bits the mask already holds.
+    pub fn enable_ipi<B: Backend>(&mut self, b: &mut B, cpu: u8) {
+        self.ipi = 1 << ipi_vector(cpu);
+        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart | self.ipi);
     }
 
     pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) {
-        let Source::Pin(pin) = s;
-        self.heart &= !(1 << heart::pin_vector(pin));
-        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart);
-        self.bridge &= !(1 << pin);
-        bridge::set_bridge32(b, p.bridge_widget, bridge::INT_ENABLE, self.bridge);
+        let (bus, pin) = s.bus_pin();
+        let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return };
+        self.heart &= !(1 << v);
+        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart | self.ipi);
+        self.bridge[bus as usize] &= !(1 << pin);
+        bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
     }
 }
 
-/// What the IRQL 7 slot serves, by Cause line: the clock on IP7 and a HEART error on IP6, in that
-/// order (HEART's timer on IP5 and its levels 1 and 2 on IP3 and IP4 are never enabled).
+/// What the IRQL 7 slot serves, by Cause line: the clock on IP7, a HEART error on IP6 and an interprocessor
+/// interrupt on IP4, in that order (HEART's timer on IP5 and its levels 1 and 3 on IP3 are never enabled).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum High {
     Clock,
     HeartError,
+    Ipi,
 }
 
 pub fn high_source(cause: u32) -> Option<High> {
@@ -133,6 +243,8 @@ pub fn high_source(cause: u32) -> Option<High> {
         Some(High::Clock)
     } else if cause & heart::cause_bit(4) != 0 {
         Some(High::HeartError)
+    } else if cause & heart::cause_bit(2) != 0 {
+        Some(High::Ipi)
     } else {
         None
     }
@@ -167,6 +279,7 @@ pub fn dispatch_level0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, 
 mod tests {
     use super::*;
     use std::vec::Vec;
+    use crate::platform::Expansion;
     use mmio::rec::Recorder;
 
     const P: Platform = Platform::OCTANE;
@@ -200,25 +313,126 @@ mod tests {
 
     #[test]
     fn pin_vector_arithmetic() {
-        assert_eq!(vector(Source::Pin(0)), 0x28);
-        assert_eq!(vector(Source::Pin(1)), 0x29);
-        assert_eq!(vector(Source::Pin(4)), 0x2c);
-        assert_eq!(vector(Source::Pin(7)), 0x2f);
+        assert_eq!(vector(&P, Source::Pin(0)), Some(0x28));
+        assert_eq!(vector(&P, Source::Pin(1)), Some(0x29));
+        assert_eq!(vector(&P, Source::Pin(4)), Some(0x2c));
+        assert_eq!(vector(&P, Source::Pin(7)), Some(0x2f));
         for pin in 0..8 {
-            assert_eq!(source_of_vector(vector(Source::Pin(pin))), Some(Source::Pin(pin)));
+            assert_eq!(source_of_vector(&P, vector(&P, Source::Pin(pin)).unwrap()), Some(Source::Pin(pin)));
         }
         for v in [0x00, 0x1f, 0x20, 0x27, 0x30, 0x60, 0x1_0028, 0xff] {
-            assert_eq!(source_of_vector(v), None, "{v:#x}");
+            assert_eq!(source_of_vector(&P, v), None, "{v:#x}");
         }
         assert_eq!(irql(Source::Pin(2)), 3);
     }
 
     #[test]
     fn bus_levels_are_pins() {
-        assert_eq!(from_bus_level(1), Some((0x28, 3)));
-        assert_eq!(from_bus_level(8), Some((0x2f, 3)));
-        assert_eq!(from_bus_level(0), None, "level 0 is no interrupt");
-        assert_eq!(from_bus_level(9), None);
+        assert_eq!(from_bus_level(&P, 0, 1), Some((0x28, 3)));
+        assert_eq!(from_bus_level(&P, 0, 8), Some((0x2f, 3)));
+        assert_eq!(from_bus_level(&P, 0, 0), None, "level 0 is no interrupt");
+        assert_eq!(from_bus_level(&P, 0, 9), None);
+        assert_eq!(from_bus_level(&P, 1, 2), None, "no bus 1 without an expansion");
+    }
+
+    /// The module (widget 13, cards in its three slots) and a one-slot adapter at widget 10.
+    const BOTH: Platform = Platform {
+        expansions: [Some(Expansion { widget: 13, present: 0b1110 }), Some(Expansion { widget: 10, present: 0b0010 })],
+        ..P
+    };
+    const MODULE: Platform = Platform { expansions: [BOTH.expansions[0], None], ..P };
+    const MB: u64 = 0x1d00_0000;
+    const AB: u64 = 0x1a00_0000;
+
+    #[test]
+    fn an_expansions_pins_take_the_vectors_below_the_onboard_bridges() {
+        // the module's devices 1 to 3 reach pins 1 2 3 (INTA) and 5 6 7 (INTB); the adapter's device 1 pins 1 and 5
+        let m = [(1, 0x20), (2, 0x21), (3, 0x22), (5, 0x23), (6, 0x24), (7, 0x25)];
+        for (pin, v) in m {
+            assert_eq!(vector(&BOTH, Source::Expansion(1, pin)), Some(v));
+            assert_eq!(source_of_vector(&BOTH, v), Some(Source::Expansion(1, pin)));
+        }
+        assert_eq!(vector(&BOTH, Source::Expansion(2, 1)), Some(0x26));
+        assert_eq!(vector(&BOTH, Source::Expansion(2, 5)), Some(0x27));
+        assert_eq!(source_of_vector(&BOTH, 0x27), Some(Source::Expansion(2, 5)));
+        for pin in [0, 4] {
+            assert_eq!(vector(&BOTH, Source::Expansion(1, pin)), None, "no card at device {pin}");
+        }
+        assert_eq!(vector(&BOTH, Source::Expansion(3, 1)), None, "no third expansion");
+        assert_eq!(vector(&P, Source::Expansion(1, 1)), None);
+        assert_eq!(irql(Source::Expansion(1, 1)), 3);
+        // the adapter alone is bus 1 and takes the first two vectors
+        let adapter = Platform { expansions: [BOTH.expansions[1], None], ..P };
+        assert_eq!(vector(&adapter, Source::Expansion(1, 5)), Some(0x21));
+    }
+
+    #[test]
+    fn a_bus_level_is_a_pin_on_the_bus_that_asked() {
+        assert_eq!(from_bus_level(&BOTH, 0, 2), Some((0x29, 3)), "bus 0 is as it was");
+        assert_eq!(from_bus_level(&BOTH, 1, 2), Some((0x20, 3)), "the module's INTA of slot 1");
+        assert_eq!(from_bus_level(&BOTH, 1, 6), Some((0x23, 3)), "INTB of slot 1");
+        assert_eq!(from_bus_level(&BOTH, 2, 2), Some((0x26, 3)));
+        assert_eq!(from_bus_level(&BOTH, 1, 1), None, "pin 0: device 0 is refused");
+        assert_eq!(from_bus_level(&BOTH, 1, 5), None, "pin 4: device 4 is refused");
+        assert_eq!(from_bus_level(&BOTH, 2, 3), None, "the adapter has no device 2");
+        assert_eq!(from_bus_level(&BOTH, 3, 2), None);
+        assert_eq!(from_bus_level(&MODULE, 2, 2), None);
+    }
+
+    #[test]
+    fn program_pins_routes_an_expansions_pins_to_its_own_vectors() {
+        let mut r = Recorder::new();
+        program_pins(&mut r, &MODULE);
+        let w = r.io_writes();
+        assert_eq!(w.len(), 12 + 2 + 6 + 2, "the onboard Bridge's twelve writes, then the module's");
+        let host = |pin: u8| MB + 0x130 + 8 * pin as u64;
+        assert_eq!(&w[12..14], [(MB + 0x30, 4, 0x8_0000), (MB + 0x38, 4, 0x80)], "the packet goes to HEART");
+        assert_eq!(&w[14..20], [(host(1), 4, 0), (host(2), 4, 1), (host(3), 4, 2), (host(5), 4, 3), (host(6), 4, 4), (host(7), 4, 5)]);
+        // pin n and n ^ 4 name device n
+        let devs = (1 << 3 | 2 << 6 | 3 << 9 | 1 << 15 | 2 << 18 | 3 << 21) as u64;
+        assert_eq!(w[20], (MB + 0x120, 4, devs));
+        assert_eq!(w[21], (MB + 0x118, 4, 0xff));
+    }
+
+    #[test]
+    fn an_expansion_pin_enables_its_own_bridge_and_heart_vector() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        assert!(e.enable(&mut r, &BOTH, Source::Expansion(1, 6)));
+        assert!(e.enable(&mut r, &BOTH, Source::Expansion(2, 1)));
+        assert!(e.enable(&mut r, &BOTH, Source::Pin(4)));
+        let w = r.io_writes();
+        assert_eq!(w[0], (MB + 0x108, 4, 1 << 6));
+        assert_eq!(w[1], (0x0ff1_0000, 8, (1u64 << 4).swap_bytes()));
+        assert_eq!(w[2], (AB + 0x108, 4, 1 << 1));
+        assert_eq!(w[3], (0x0ff1_0000, 8, ((1u64 << 4) | (1 << 6)).swap_bytes()));
+        assert_eq!(w[4], (BR + 0x108, 4, 1 << 4), "the onboard Bridge's enable is its own");
+        e.disable(&mut r, &BOTH, Source::Expansion(1, 6));
+        let w = r.io_writes();
+        assert_eq!(w[6], (0x0ff1_0000, 8, ((1u64 << 6) | (1 << 12)).swap_bytes()), "HEART's bit goes first");
+        assert_eq!(w[7], (MB + 0x108, 4, 0));
+        assert_eq!(e.heart, (1 << 6) | (1 << 12));
+    }
+
+    #[test]
+    fn a_pin_no_card_can_raise_is_not_enabled() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(1, 0)));
+        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(2, 1)));
+        e.disable(&mut r, &MODULE, Source::Expansion(1, 0));
+        assert!(r.io_writes().is_empty());
+        assert_eq!(e.heart, 0);
+    }
+
+    #[test]
+    fn quiesce_silences_the_expansions_and_clears_their_vectors() {
+        let mut r = Recorder::new();
+        quiesce(&mut r, &BOTH, None);
+        let w = r.io_writes();
+        assert!(w.contains(&(MB + 0x108, 4, 0)), "the module's pins off");
+        assert!(w.contains(&(AB + 0x108, 4, 0)), "the adapter's pins off");
+        assert!(w.contains(&(0x0ff1_0028, 8, 0xffffu64.swap_bytes())), "vectors 0 to 15 are the HAL's");
     }
 
     #[test]
@@ -315,10 +529,66 @@ mod tests {
     }
 
     #[test]
-    fn the_high_slot_serves_the_clock_first_then_heart_errors() {
-        assert_eq!(high_source(1 << 15 | 1 << 14), Some(High::Clock));
-        assert_eq!(high_source(1 << 14), Some(High::HeartError));
+    fn the_high_slot_serves_the_clock_first_then_heart_errors_then_an_ipi() {
+        assert_eq!(high_source(1 << 15 | 1 << 14 | 1 << 12), Some(High::Clock));
+        assert_eq!(high_source(1 << 14 | 1 << 12), Some(High::HeartError));
+        assert_eq!(high_source(1 << 12), Some(High::Ipi), "level 2 is IP4");
         assert_eq!(high_source(1 << 10 | 1 << 8), None);
-        assert_eq!(high_source(1 << 13 | 1 << 12 | 1 << 11), None, "levels 1 to 3 are never enabled");
+        assert_eq!(high_source(1 << 13 | 1 << 11), None, "levels 1 and 3 are never enabled");
+    }
+
+    #[test]
+    fn each_processor_has_its_own_mask_and_an_ipi_bit_on_level_2() {
+        assert_eq!((imr(0), imr(1)), (pi::IMR0, pi::IMR0 + 8));
+        assert_eq!((ipi_vector(0), ipi_vector(1)), (46, 47));
+        assert_eq!(heart::level_of(ipi_vector(1)), 2, "Cause IP4");
+    }
+
+    const IMR1: u64 = 0x0ff1_0008;
+    const SET: u64 = 0x0ff1_0020;
+    const CLR: u64 = 0x0ff1_0028;
+
+    #[test]
+    fn a_processors_ipi_is_armed_in_its_own_mask_beside_its_device_bits() {
+        let mut r = Recorder::new();
+        let mut e0 = Enables::default();
+        e0.enable_ipi(&mut r, 0);
+        e0.enable(&mut r, &P, Source::Pin(4));
+        let mut e1 = Enables::default();
+        e1.enable_ipi(&mut r, 1);
+        let w = r.io_writes();
+        assert_eq!(w[0], (0x0ff1_0000, 8, (1u64 << 46).swap_bytes()));
+        assert_eq!(w[2], (0x0ff1_0000, 8, ((1u64 << 46) | (1 << 12)).swap_bytes()), "a device enable keeps the IPI bit");
+        assert_eq!(w[3], (IMR1, 8, (1u64 << 47).swap_bytes()));
+        assert_eq!(e0.heart, 1 << 12, "the demultiplexer's set holds device bits only");
+    }
+
+    #[test]
+    fn an_ipi_request_sets_one_pending_bit_a_processor() {
+        let mut r = Recorder::new();
+        send_ipi(&mut r, 0b10);
+        send_ipi(&mut r, 0b11);
+        send_ipi(&mut r, 0b100);
+        send_ipi(&mut r, 0);
+        assert_eq!(r.io_writes(), [(SET, 8, (1u64 << 47).swap_bytes()), (SET, 8, (3u64 << 46).swap_bytes())]);
+    }
+
+    #[test]
+    fn taking_an_ipi_clears_this_processors_pending_bit_only_when_it_is_set() {
+        let mut r = Recorder::new();
+        r.regs.insert(ISR, (1u64 << 46).swap_bytes());
+        assert!(!take_ipi(&mut r, 1), "processor 0's bit is not processor 1's");
+        assert!(r.io_writes().is_empty());
+        assert!(take_ipi(&mut r, 0));
+        assert_eq!(r.io_writes(), [(CLR, 8, (1u64 << 46).swap_bytes())]);
+    }
+
+    #[test]
+    fn quiesce_masks_and_clears_both_processors() {
+        let mut r = Recorder::new();
+        quiesce(&mut r, &P, None);
+        let w = r.io_writes();
+        assert!(w.contains(&(IMR1, 8, 0)), "mask 1");
+        assert!(w.contains(&(CLR, 8, (3u64 << 46).swap_bytes())), "stale IPIs");
     }
 }

@@ -1,0 +1,15 @@
+[package]
+name = "z85c30"
+version = "0.0.0"
+edition = "2021"
+description = "The Zilog 85C30 SCC as the Indy and Indigo2 IOC2 carries it: indirect register access, channel setup, baud rate time constant, polled byte I/O and interrupt status, with a simulated chip for host tests"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", default-features = false, features = ["rec"] }
+
+[features]
+# The simulated chip ([`sim::Scc`]), for the host tests of the drivers that use this crate.
+sim = []

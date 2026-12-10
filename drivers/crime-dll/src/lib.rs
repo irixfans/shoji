@@ -62,7 +62,7 @@ impl Driver for CrimeDriver {
         }
         let window = Window { va: r.engine as *mut u8, pa_base: RE_BASE };
         let mem = Mem { pool: Pool(r.tiles as *mut u8), hdriver };
-        let chip = Gdi::new(window, mem, r.rule(), gbe::mode::mode(r.mode as usize), ACCEL).with_depth(r.depth_first);
+        let chip = Gdi::new(window, mem, r.rule(), gbe::mode::mode(r.mode as usize), ACCEL).with_depth(r.depth_first).with_textures(r.tiles_phys, r.tex_first, r.tex_count);
         Some(if r.mirror == 0 { chip } else { chip.with_mirror(MirrorMem { va: r.mirror as *mut u8, phys: r.mirror_phys }) })
     }
 

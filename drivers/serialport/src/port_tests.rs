@@ -54,22 +54,22 @@ fn parse_node_refuses_a_node_without_a_port_or_cut_short() {
 
 #[test]
 fn claim_lists_the_nodes_port_in_the_nodes_terms() {
-    let c = Claim::new(&NODE, false);
+    let c = Claim::new([NODE], false);
     // one list; interface and bus; version 1 revision 1, one descriptor; Port, driver exclusive, memory; start, length
-    assert_eq!(c.list, [1, 5, 1, 0x0001_0001, 1, 1 | 2 << 8, 0x1f39_8000, 0, 0x800]);
+    assert_eq!(c.words(), [1, 5, 1, 0x0001_0001, 1, 1 | 2 << 8, 0x1f39_8000, 0, 0x800]);
     assert!(!c.override_conflict);
 }
 
 #[test]
 fn claim_marks_an_io_range_and_splits_the_start() {
     let n = PortNode { interface: 1, bus: 0, start: 0x1_0000_0178, len: 8, memory: false };
-    assert_eq!(Claim::new(&n, false).list[5..], [1 | 2 << 8 | 1 << 16, 0x178, 1, 8]);
+    assert_eq!(Claim::new([n], false).words()[5..], [1 | 2 << 8 | 1 << 16, 0x178, 1, 8]);
 }
 
 #[test]
 fn claim_overrides_a_conflict_only_for_a_range_the_hal_reported() {
-    assert!(Claim::new(&NODE, true).override_conflict);
-    assert!(!Claim::new(&NODE, false).override_conflict);
+    assert!(Claim::new([NODE], true).override_conflict);
+    assert!(!Claim::new([NODE], false).override_conflict);
 }
 
 /// A KEY_VALUE_FULL_INFORMATION: title index, type, the data's offset and length, the name length, then the data at 24.
@@ -225,7 +225,7 @@ extern "C" fn IoReportResourceUsage(
 
 fn reported(claim: &Claim, answer: (NtStatus, u8)) -> Result<(), NtStatus> {
     ANSWER.set(answer);
-    unsafe { claim_port(core::ptr::null_mut(), claim) }
+    unsafe { claim_ports(core::ptr::null_mut(), claim) }
 }
 
 /// The report path's two sinks, the HAL console and `DbgPrint`; the tests only note that a line went out.
@@ -243,24 +243,24 @@ fn run_take(answer: (NtStatus, u8), map_ok: bool) -> (Result<(), NtStatus>, Vec<
     ANSWER.set(answer);
     crate::tests::MAP_OK.set(map_ok);
     crate::tests::EVENTS.take();
-    let r = unsafe { take_port::<crate::tests::Mock>(core::ptr::null_mut()) };
+    let r = unsafe { take_ports::<crate::tests::Mock>(core::ptr::null_mut()) }.map(|_| ());
     (r, crate::tests::EVENTS.take())
 }
 
 #[test]
-fn take_port_claims_before_it_maps() {
+fn take_ports_claims_before_it_maps() {
     assert_eq!(run_take((SUCCESS, 0), true), (Ok(()), std::vec!["claim", "map"]));
 }
 
 #[test]
-fn take_port_does_not_map_a_port_whose_claim_is_refused() {
+fn take_ports_does_not_map_a_port_whose_claim_is_refused() {
     let (r, events) = run_take((CONFLICTING_ADDRESSES, 1), true);
     assert_eq!(r, Err(CONFLICTING_ADDRESSES));
     assert_eq!(events, std::vec!["claim", "say"], "no map");
 }
 
 #[test]
-fn take_port_gives_the_claim_back_when_the_map_fails() {
+fn take_ports_gives_the_claim_back_when_the_map_fails() {
     let (r, events) = run_take((SUCCESS, 0), false);
     assert_eq!(r, Err(UNSUCCESSFUL));
     assert_eq!(events, std::vec!["claim", "map", "release"]);
@@ -268,25 +268,25 @@ fn take_port_gives_the_claim_back_when_the_map_fails() {
 }
 
 #[test]
-fn claim_port_passes_the_list_and_the_override_flag() {
-    assert_eq!(reported(&Claim::new(&NODE, false), (SUCCESS, 0)), Ok(()));
+fn claim_ports_passes_the_list_and_the_override_flag() {
+    assert_eq!(reported(&Claim::new([NODE], false), (SUCCESS, 0)), Ok(()));
     let (words, len, over) = SEEN.take().unwrap();
-    assert_eq!((words, len, over), (Claim::new(&NODE, false).list.to_vec(), 36, 0));
-    assert_eq!(reported(&Claim::new(&NODE, true), (SUCCESS, 0)), Ok(()));
+    assert_eq!((words, len, over), (Claim::new([NODE], false).words().to_vec(), 36, 0));
+    assert_eq!(reported(&Claim::new([NODE], true), (SUCCESS, 0)), Ok(()));
     assert_eq!(SEEN.take().unwrap().2, 1);
 }
 
 #[test]
-fn claim_port_refuses_a_port_whose_claim_conflicts() {
-    assert_eq!(reported(&Claim::new(&NODE, false), (CONFLICTING_ADDRESSES, 1)), Err(CONFLICTING_ADDRESSES));
+fn claim_ports_refuses_a_port_whose_claim_conflicts() {
+    assert_eq!(reported(&Claim::new([NODE], false), (CONFLICTING_ADDRESSES, 1)), Err(CONFLICTING_ADDRESSES));
     // a success status with the conflict flag set is still a conflict when nothing is overridden
-    assert_eq!(reported(&Claim::new(&NODE, false), (SUCCESS, 1)), Err(CONFLICTING_ADDRESSES));
-    assert_eq!(reported(&Claim::new(&NODE, false), (UNSUCCESSFUL, 0)), Err(UNSUCCESSFUL));
+    assert_eq!(reported(&Claim::new([NODE], false), (SUCCESS, 1)), Err(CONFLICTING_ADDRESSES));
+    assert_eq!(reported(&Claim::new([NODE], false), (UNSUCCESSFUL, 0)), Err(UNSUCCESSFUL));
 }
 
 #[test]
-fn claim_port_accepts_an_overridden_conflict() {
-    assert_eq!(reported(&Claim::new(&NODE, true), (SUCCESS, 1)), Ok(()));
+fn claim_ports_accepts_an_overridden_conflict() {
+    assert_eq!(reported(&Claim::new([NODE], true), (SUCCESS, 1)), Ok(()));
 }
 
 #[test]
@@ -349,4 +349,244 @@ fn numbered_builds_the_device_and_dos_names() {
     assert_eq!(text(&b, n), "COM0");
     let n = numbered(&["\\DosDevices\\", "COM"], 3, &mut b);
     assert_eq!(text(&b, n), "\\DosDevices\\COM3");
+}
+
+const SAME_BUS: [PortNode; 2] = [NODE, PortNode { start: 0x1f39_9000, len: 8, ..NODE }];
+
+#[test]
+fn claim_lists_every_port_in_one_resource_list() {
+    let c = Claim::new(SAME_BUS, false);
+    let port = |start: u32, len: u32| [5, 1, 0x0001_0001, 1, 1 | 2 << 8, start, 0, len];
+    let want: Vec<u32> = [2].into_iter().chain(port(0x1f39_8000, 0x800)).chain(port(0x1f39_9000, 8)).collect();
+    assert_eq!(c.words(), want);
+}
+
+#[test]
+fn claim_keeps_each_ports_own_interface_and_bus() {
+    let other = PortNode { interface: 0, bus: 0, ..SAME_BUS[1] };
+    let c = Claim::new([NODE, other], true);
+    assert_eq!(c.words()[0], 2);
+    assert_eq!((c.words()[1], c.words()[2]), (5, 1));
+    assert_eq!((c.words()[9], c.words()[10]), (0, 0));
+    assert!(c.override_conflict);
+}
+
+#[test]
+fn claim_ports_passes_the_whole_list_in_one_report() {
+    ANSWER.set((SUCCESS, 0));
+    crate::tests::EVENTS.take();
+    let claim = Claim::new(SAME_BUS, false);
+    assert_eq!(unsafe { claim_ports(core::ptr::null_mut(), &claim) }, Ok(()));
+    let (words, len, _) = SEEN.take().unwrap();
+    assert_eq!((words, len), (claim.words().to_vec(), 4 * 17));
+    assert_eq!(crate::tests::EVENTS.take(), ["claim"]);
+}
+
+fn start_of(c: &Chosens) -> Vec<(usize, u64)> {
+    c.as_slice().iter().map(|c| (c.index, c.node.start)).collect()
+}
+
+#[test]
+fn choose_ports_keeps_every_port_and_its_listed_node() {
+    let listed = PortNode { bus: 3, len: 0x20, start: 0x1f39_8008, ..NODE };
+    let c = unsafe { choose_ports::<crate::tests::Mock>(&[listed], None) }.unwrap();
+    assert_eq!(start_of(&c), [(0, 0x1f39_8000), (1, 0x1f39_8008)]);
+    assert_eq!(c.as_slice()[1].node, listed, "the node for port 1's range, not the chip's guess");
+    assert_eq!(c.as_slice()[0].node.bus, 0, "port 0 has no node, so the chip's own");
+}
+
+#[test]
+fn choose_ports_skips_only_the_debuggers_port() {
+    crate::tests::EVENTS.take();
+    let c = unsafe { choose_ports::<crate::tests::Mock>(&[], Some(0x1f39_8000)) }.unwrap();
+    assert_eq!(start_of(&c), [(1, 0x1f39_8008)]);
+    assert_eq!(crate::tests::EVENTS.take(), ["say"], "the skip is reported");
+    let c = unsafe { choose_ports::<crate::tests::Mock>(&[], Some(0x1f39_8008)) }.unwrap();
+    assert_eq!(start_of(&c), [(0, 0x1f39_8000)]);
+}
+
+/// The mock chip with only its first port.
+struct Single;
+
+impl Chip for Single {
+    const NAME: &'static str = "single";
+    const DEVICE_BASE: &'static str = "Serial";
+    const BANNER: &'static str = "";
+    const SCREEN: bool = false;
+    unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
+        crate::tests::Mock::locate(port)
+    }
+    unsafe fn map() -> Result<*mut u8, NtStatus> {
+        crate::tests::Mock::map()
+    }
+    fn divisor(b: u32) -> Option<u16> {
+        crate::tests::Mock::divisor(b)
+    }
+    fn line_control(s: u8, p: u8, w: u8) -> Option<u8> {
+        crate::tests::Mock::line_control(s, p, w)
+    }
+    fn set_baud(io: &mut Mapped, d: u16, l: u8) {
+        crate::tests::Mock::set_baud(io, d, l)
+    }
+    fn reset(io: &mut Mapped, m: u8) {
+        crate::tests::Mock::reset(io, m)
+    }
+    fn set_modem_control(io: &mut Mapped, m: u8) {
+        crate::tests::Mock::set_modem_control(io, m)
+    }
+    fn modem_status(io: &mut Mapped) -> u8 {
+        crate::tests::Mock::modem_status(io)
+    }
+    fn line_status(io: &mut Mapped) -> u8 {
+        crate::tests::Mock::line_status(io)
+    }
+    fn put(io: &mut Mapped, c: u8) {
+        crate::tests::Mock::put(io, c)
+    }
+    fn get(io: &mut Mapped) -> u8 {
+        crate::tests::Mock::get(io)
+    }
+}
+
+#[test]
+fn choose_ports_refuses_a_chip_whose_only_port_is_the_debuggers() {
+    let r = unsafe { choose_ports::<Single>(&[], Some(0x1f39_8000)) };
+    assert_eq!(r.err(), Some(NO_SUCH_DEVICE));
+}
+
+std::thread_local! {
+    /// `(device name, extension)` of each device made, and the names the object manager already has.
+    static DEVICES: RefCell<Vec<(std::string::String, *mut PortExt)>> = const { RefCell::new(Vec::new()) };
+    static TAKEN: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static LINKS: RefCell<Vec<(std::string::String, std::string::String)>> = const { RefCell::new(Vec::new()) };
+    static SERIALCOMM: RefCell<Vec<(std::string::String, std::string::String)>> = const { RefCell::new(Vec::new()) };
+    static TIMER_CTX: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
+    /// Device creation fails with `UNSUCCESSFUL` once this many have been made.
+    static MAKE_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
+}
+
+fn ustr(u: *const UnicodeString) -> std::string::String {
+    let u = unsafe { &*u };
+    std::string::String::from_utf16(unsafe { core::slice::from_raw_parts(u.buffer, u.length as usize / 2) }).unwrap()
+}
+
+fn wide(p: *const u16) -> std::string::String {
+    let n = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+    std::string::String::from_utf16(unsafe { core::slice::from_raw_parts(p, n) }).unwrap()
+}
+
+#[no_mangle]
+extern "C" fn IoCreateDevice(
+    _driver: *mut c_void,
+    ext: u32,
+    name: *const UnicodeString,
+    _ty: u32,
+    _chars: u32,
+    _excl: u8,
+    out: *mut *mut c_void,
+) -> NtStatus {
+    let name = ustr(name);
+    if DEVICES.with_borrow(|d| d.len()) >= MAKE_LIMIT.get() {
+        return UNSUCCESSFUL;
+    }
+    if TAKEN.with_borrow(|t| t.contains(&name.as_str())) || DEVICES.with_borrow(|d| d.iter().any(|(n, _)| *n == name)) {
+        return NAME_COLLISION;
+    }
+    let object = std::vec![0usize; 16].leak().as_mut_ptr().cast::<u8>();
+    let extension = std::vec![0u64; ext as usize / 8 + 1].leak().as_mut_ptr().cast::<PortExt>();
+    unsafe {
+        *object.add(DEV_EXTENSION).cast::<*mut PortExt>() = extension;
+        *out = object.cast();
+    }
+    DEVICES.with_borrow_mut(|d| d.push((name, extension)));
+    SUCCESS
+}
+#[no_mangle]
+extern "C" fn IoDeleteDevice(_dev: *mut c_void) {}
+#[no_mangle]
+extern "C" fn IoCreateSymbolicLink(link: *const UnicodeString, target: *const UnicodeString) -> NtStatus {
+    let link = ustr(link);
+    if LINKS.with_borrow(|l| l.iter().any(|(n, _)| *n == link)) {
+        return NAME_COLLISION;
+    }
+    LINKS.with_borrow_mut(|l| l.push((link, ustr(target))));
+    SUCCESS
+}
+#[no_mangle]
+extern "C" fn RtlWriteRegistryValue(_rel: u32, _path: *const u16, name: *const u16, _ty: u32, data: *const c_void, _len: u32) -> NtStatus {
+    SERIALCOMM.with_borrow_mut(|s| s.push((wide(name), wide(data.cast()))));
+    SUCCESS
+}
+#[no_mangle]
+extern "C" fn KeInitializeDpc(_dpc: *mut c_void, _routine: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void), ctx: *mut c_void) {
+    TIMER_CTX.with_borrow_mut(|t| t.push(ctx));
+}
+#[no_mangle]
+extern "C" fn KeInitializeSpinLock(_lock: *mut u32) {}
+#[no_mangle]
+extern "C" fn KeInitializeTimerEx(_t: *mut c_void, _ty: u32) {}
+#[no_mangle]
+extern "C" fn KeSetTimerEx(_t: *mut c_void, _due: i64, _period: i32, _dpc: *mut c_void) -> u8 {
+    0
+}
+#[no_mangle]
+extern "C" fn KeDelayExecutionThread(_mode: i8, _alertable: u8, _interval: *const i64) -> NtStatus {
+    crate::tests::NAPS.set(crate::tests::NAPS.get() + 1);
+    SUCCESS
+}
+#[no_mangle]
+extern "system" fn KeStallExecutionProcessor(_us: u32) {
+    crate::tests::STALLS.set(crate::tests::STALLS.get() + 1);
+}
+#[no_mangle]
+extern "system" fn IofCompleteRequest(_irp: *mut c_void, _boost: i8) {}
+
+fn run_entry(taken: &[&'static str], limit: usize) -> NtStatus {
+    DEVICES.take();
+    LINKS.take();
+    SERIALCOMM.take();
+    TIMER_CTX.take();
+    TAKEN.set(taken.to_vec());
+    MAKE_LIMIT.set(limit);
+    crate::tests::EVENTS.take();
+    ANSWER.set((SUCCESS, 0));
+    crate::tests::MAP_OK.set(true);
+    TREE.take();
+    let mut driver = std::vec![0usize; 64];
+    unsafe { driver_entry::<crate::tests::Mock>(driver.as_mut_ptr().cast()) }
+}
+
+#[test]
+fn driver_entry_makes_a_device_and_a_timer_for_each_port() {
+    assert_eq!(run_entry(&["\\Device\\Serial0"], usize::MAX), SUCCESS);
+    let devices = DEVICES.take();
+    assert_eq!(devices.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["\\Device\\Serial1", "\\Device\\Serial2"]);
+    assert_eq!(
+        LINKS.take(),
+        [("\\DosDevices\\COM1".into(), "\\Device\\Serial1".into()), ("\\DosDevices\\COM2".into(), "\\Device\\Serial2".into())]
+    );
+    assert_eq!(SERIALCOMM.take(), [("\\Device\\Serial1".into(), "COM1".into()), ("\\Device\\Serial2".into(), "COM2".into())]);
+    let exts: Vec<*mut PortExt> = devices.iter().map(|d| d.1).collect();
+    assert_eq!(unsafe { [(*exts[0]).index, (*exts[1]).index] }, [0, 1]);
+    assert_eq!(unsafe { (*exts[0]).regs == (*exts[1]).regs && !(*exts[0]).regs.is_null() }, true, "one window for both");
+    let ctx = TIMER_CTX.take();
+    assert_eq!(ctx, exts.iter().map(|e| e.cast::<c_void>()).collect::<Vec<_>>(), "each port polls its own extension");
+    let events = crate::tests::EVENTS.take();
+    assert_eq!(events.iter().filter(|e| **e == "claim").count(), 1, "one report for both ports");
+    assert!(!events.contains(&"release"));
+}
+
+#[test]
+fn driver_entry_keeps_the_claim_while_one_port_runs() {
+    assert_eq!(run_entry(&[], 1), SUCCESS);
+    assert_eq!(DEVICES.take().len(), 1);
+    assert!(!crate::tests::EVENTS.take().contains(&"release"));
+}
+
+#[test]
+fn driver_entry_gives_the_claim_back_when_no_port_could_be_made() {
+    assert_eq!(run_entry(&[], 0), UNSUCCESSFUL);
+    let events = crate::tests::EVENTS.take();
+    assert_eq!(events.iter().filter(|e| **e == "claim").count(), 1);
+    assert_eq!(events.iter().filter(|e| **e == "release").count(), 1);
 }

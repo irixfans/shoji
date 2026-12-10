@@ -5,8 +5,8 @@ use mmio::Io;
 
 use crate::{cmap_entry, Config, MAX_TILES, TILE_ROWS, TILE_ROW_BYTES};
 
-/// The display node's identifier.
-pub const IDENTIFIER: &str = "SGI-CRM, Rev B/C";
+/// The display node's identifier: ours, not the stock PROM's "SGI-CRM, Rev B", so Setup's `[Map.Display]` maps it to our driver.
+pub const IDENTIFIER: &str = "SGI-CRIME";
 
 /// GBE's registers on the internal bus. They are big-endian: the CPU's 32-bit access swaps the value.
 pub const REGS: u32 = 0x1600_0000;
@@ -185,6 +185,12 @@ mod tests {
     fn pixel(d: &mut Display<Bus>, x: u32, y: u32) -> u8 {
         let at = d.at(x, y);
         d.io.read8(at)
+    }
+
+    #[test]
+    fn the_identifier_is_ours_and_fits_the_loaders_buffer() {
+        assert_eq!(IDENTIFIER, "SGI-CRIME");
+        assert!(IDENTIFIER.len() < 32, "hal_display::loader reads an identifier into 32 bytes");
     }
 
     #[test]

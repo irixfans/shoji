@@ -60,7 +60,7 @@ pub fn owed_fits(token: u32, owed: u32) -> bool {
     owed == 0 || WIRE.iter().find(|e| e.token == token).is_some_and(|e| e.pixels || owed <= e.words)
 }
 
-/// Frames commands by the table. A pixel write's length depends on its payload, so the caller sets
+/// Frames commands by the table, then the GL tokens' ([`crate::glwire`]). A pixel write's length depends on its payload, so the caller sets
 /// `pixels` before sending one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct XFramer {
@@ -72,7 +72,8 @@ impl Framer for XFramer {
         match WIRE.iter().find(|e| e.token == first) {
             Some(e) if e.pixels => 1 + e.words + self.pixels,
             Some(e) => 1 + e.words,
-            None => 0,
+            // an ICD's GL commands go through the same writer
+            None => crate::glwire::command_len(first).unwrap_or(0) as u32,
         }
     }
 }

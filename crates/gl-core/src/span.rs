@@ -14,7 +14,8 @@
 use alloc::vec::Vec;
 
 use crate::gl::Gl;
-use crate::raster::{CpuRaster, Raster, Sink, Win};
+use crate::consts::*;
+use crate::raster::{CpuRaster, DepthTest, Raster, Sink, TexUse, Win};
 
 pub const FILL: u32 = 1;
 pub const RUN: u32 = 2;
@@ -22,9 +23,32 @@ pub const RUN: u32 = 2;
 /// triangle `[4, flags, 3 * (x, y, z, r, g, b, a)]`, the floats as bits, x and y in window pixels with row 0 at the bottom.
 pub const ENG_CLEAR: u32 = 3;
 pub const ENG_TRI: u32 = 4;
+/// A clear of the depth alone over the whole window: `[5, depth]`.
+pub const ENG_CLEAR_DEPTH: u32 = 5;
 pub const NO_DEPTH: u32 = 0xffff_ffff;
 pub const ENG_SMOOTH: u32 = 1;
 pub const ENG_DEPTH: u32 = 2;
+/// With `ENG_DEPTH`: the comparison (GL's function less `GL_NEVER`) in bits 4:2, and bit 5 when the depth is not written.
+pub const ENG_DEPTH_FUNC_SHIFT: u32 = 2;
+pub const ENG_DEPTH_READ_ONLY: u32 = 1 << 5;
+/// The texture ops: `[6]` resets the head's textures, `[7, uid, w | h << 16]` defines one, `[8 | w << 8, uid, row, texels]`
+/// is a row of it, `[9, uid, params]` binds it, and `[10, flags, 3 * (x, y, z, r, g, b, a, s, t, 1/w)]` is a triangle.
+pub const ENG_TEX_RESET: u32 = 6;
+pub const ENG_TEX_DEFINE: u32 = 7;
+pub const ENG_TEX_ROW: u32 = 8;
+pub const ENG_TEX_BIND: u32 = 9;
+pub const ENG_TRI_TEX: u32 = 10;
+/// `[9]`'s params: bits 0 and 1 linear minify and magnify, bits 2 and 3 repeat s and t, bits 5:4 the function (0 modulate,
+/// 1 decal, 3 replace).
+pub const TEX_MIN_LINEAR: u32 = 1;
+pub const TEX_MAG_LINEAR: u32 = 2;
+pub const TEX_REPEAT_S: u32 = 4;
+pub const TEX_REPEAT_T: u32 = 8;
+pub const TEX_FUNC_SHIFT: u32 = 4;
+/// The head's tiles for a frame's textures, 128 by 128 texels each (`crime::gdi::TEX_POOL_TILES` is the same number).
+pub const ENG_TEX_TILES: u32 = 32;
+/// Smallest larger side the head places.
+const ENG_TEX_MIN: u32 = 8;
 /// The box before any triangle: nothing inside it.
 const EMPTY_BOX: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
 /// A flat stretch shorter than this stays inside the pixel run: a fill costs more stores than a few pixels do.
@@ -83,6 +107,13 @@ impl Gl<SpanRaster> {
     pub fn hw_engine(&mut self, on: bool) {
         if let Some(s) = &mut self.raster.sink {
             s.set_engine(on);
+        }
+    }
+
+    /// Lets the engine ops carry textures, for a head that holds them; a frame with a textured triangle is the CPU's otherwise.
+    pub fn hw_engine_textures(&mut self, on: bool) {
+        if let Some(s) = &mut self.raster.sink {
+            s.eng_tex_on = on;
         }
     }
 
@@ -172,9 +203,9 @@ impl Sink for Option<SpanStream> {
     }
 
     #[inline]
-    fn triangle(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: bool) {
+    fn triangle(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>) {
         if let Some(s) = self {
-            s.eng_tri(engine, v, flat, smooth, depth);
+            s.eng_tri(engine, v, flat, smooth, depth, tex);
         }
     }
 
@@ -201,11 +232,17 @@ pub struct SpanStream {
     eng_depth: bool,
     /// The triangles' bounding box: left, bottom, right, top.
     eng_box: [f32; 4],
+    /// Whether the head takes textures; the textures sent this frame and the tiles they take; and the one last bound, as its
+    /// uid and params.
+    eng_tex_on: bool,
+    eng_tex: Vec<u32>,
+    eng_tex_tiles: u32,
+    eng_bound: Option<(u32, u32)>,
 }
 
 impl SpanStream {
     pub fn new(h: u32) -> Self {
-        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default(), eng: Vec::new(), eng_on: false, eng_ok: true, eng_tris: 0, eng_depth: false, eng_box: EMPTY_BOX }
+        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default(), eng: Vec::new(), eng_on: false, eng_ok: true, eng_tris: 0, eng_depth: false, eng_box: EMPTY_BOX, eng_tex_on: false, eng_tex: Vec::new(), eng_tex_tiles: 0, eng_bound: None }
     }
 
     pub fn set_height(&mut self, h: u32) {
@@ -225,37 +262,94 @@ impl SpanStream {
         self.eng_tris = 0;
         self.eng_depth = false;
         self.eng_box = EMPTY_BOX;
+        self.eng_tex.clear();
+        self.eng_tex_tiles = 0;
+        self.eng_bound = None;
     }
 
     fn eng_clear(&mut self, whole: bool, color: Option<u32>, depth: Option<u32>) {
         if !self.eng_on {
             return;
         }
-        // a partial clear, or one of the depth alone, is not a clear the engine's ops can say
-        let Some(color) = color.filter(|_| whole) else {
+        // a partial clear is not one the engine's ops can say
+        if !whole {
             self.eng_ok = false;
             return;
-        };
-        self.eng.extend_from_slice(&[ENG_CLEAR, color, depth.unwrap_or(NO_DEPTH)]);
+        }
+        match (color, depth) {
+            (Some(c), d) => self.eng.extend_from_slice(&[ENG_CLEAR, c, d.unwrap_or(NO_DEPTH)]),
+            (None, Some(d)) => self.eng.extend_from_slice(&[ENG_CLEAR_DEPTH, d]),
+            // no buffer was cleared (depth mask off): left to the CPU path, as before
+            (None, None) => self.eng_ok = false,
+        }
         self.eng_depth |= depth.is_some();
     }
 
-    fn eng_tri(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: bool) {
+    fn eng_tri(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>) {
         if !self.eng_on || !self.eng_ok {
             return;
         }
-        if !engine || (depth && !self.eng_depth) {
+        if !engine || (depth.is_some() && !self.eng_depth) || tex.map_or(false, |t| !self.eng_texture(t)) {
             self.eng_ok = false;
             return;
         }
-        self.eng.extend_from_slice(&[ENG_TRI, smooth as u32 * ENG_SMOOTH | depth as u32 * ENG_DEPTH]);
+        let z = depth.map_or(0, |d| ENG_DEPTH | d.func << ENG_DEPTH_FUNC_SHIFT | if d.write { 0 } else { ENG_DEPTH_READ_ONLY });
+        self.eng.extend_from_slice(&[if tex.is_some() { ENG_TRI_TEX } else { ENG_TRI }, smooth as u32 * ENG_SMOOTH | z]);
         for p in v {
             let b = &mut self.eng_box;
             *b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
             let c = if smooth { p.c } else { flat };
             self.eng.extend_from_slice(&[p.x.to_bits(), p.y.to_bits(), p.z.to_bits(), c[0].to_bits(), c[1].to_bits(), c[2].to_bits(), c[3].to_bits()]);
+            if tex.is_some() {
+                self.eng.extend_from_slice(&[p.t[0].to_bits(), p.t[1].to_bits(), p.iw.to_bits()]);
+            }
         }
         self.eng_tris += 1;
+    }
+
+    /// Adds the ops that make `u` the texture the next triangles use (reset, define and rows once a frame, bind on a change).
+    /// False, adding nothing, when the head cannot draw it: no textures, an unplaceable size, or past the frame's budget.
+    fn eng_texture(&mut self, u: TexUse) -> bool {
+        let t = u.tex;
+        let func = match u.env {
+            MODULATE => 0,
+            DECAL => 1,
+            REPLACE => 3,
+            _ => return false,
+        };
+        let (w, h) = (t.w, t.h);
+        let larger = w.max(h);
+        if !self.eng_tex_on || t.uid == 0 || (w * h) as usize != t.px.len() || larger < ENG_TEX_MIN || w > 256 || h > 256 {
+            return false;
+        }
+        if !self.eng_tex.contains(&t.uid) {
+            let tiles = w.div_ceil(128) * h.div_ceil(128);
+            if self.eng_tex_tiles + tiles > ENG_TEX_TILES || self.eng_tex.len() as u32 >= ENG_TEX_TILES {
+                return false;
+            }
+            if self.eng_tex.is_empty() {
+                self.eng.push(ENG_TEX_RESET);
+            }
+            self.eng.extend_from_slice(&[ENG_TEX_DEFINE, t.uid, w | h << 16]);
+            for (row, texels) in t.px.chunks(w as usize).enumerate() {
+                self.eng.extend_from_slice(&[ENG_TEX_ROW | w << 8, t.uid, row as u32]);
+                self.eng.extend_from_slice(texels);
+            }
+            self.eng_tex.push(t.uid);
+            self.eng_tex_tiles += tiles;
+        }
+        // only level 0 is kept, so the linear mipmap filters minify linearly from it
+        let min_linear = !matches!(t.min, NEAREST | 0x2700 | 0x2702);
+        let params = min_linear as u32 * TEX_MIN_LINEAR
+            | (t.mag == LINEAR) as u32 * TEX_MAG_LINEAR
+            | (t.wrap_s == REPEAT) as u32 * TEX_REPEAT_S
+            | (t.wrap_t == REPEAT) as u32 * TEX_REPEAT_T
+            | func << TEX_FUNC_SHIFT;
+        if self.eng_bound != Some((t.uid, params)) {
+            self.eng.extend_from_slice(&[ENG_TEX_BIND, t.uid, params]);
+            self.eng_bound = Some((t.uid, params));
+        }
+        true
     }
 
     /// Ends the frame's engine collection: its ops when the frame goes to the engine, and the span ops of the frame are dropped.
@@ -423,7 +517,11 @@ pub fn op_len(head: u32) -> usize {
         FILL => 4,
         RUN => 2 + (head >> 8) as usize,
         ENG_CLEAR => 3,
+        ENG_CLEAR_DEPTH => 2,
         ENG_TRI => 2 + 3 * 7,
+        ENG_TEX_DEFINE | ENG_TEX_BIND => 3,
+        ENG_TEX_ROW => 3 + (head >> 8) as usize,
+        ENG_TRI_TEX => 2 + 3 * 10,
         _ => 1,
     }
 }

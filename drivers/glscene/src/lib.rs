@@ -30,9 +30,6 @@ extern "C" {
     fn DescribePixelFormat(hdc: Hdc, i: i32, n: u32, pfd: *mut u8) -> i32;
     fn SetPixelFormat(hdc: Hdc, i: i32, pfd: *const u8) -> i32;
     fn SwapBuffers(hdc: Hdc) -> i32;
-    fn RegCreateKeyExA(key: isize, sub: *const u8, res: u32, class: *const u8, opt: u32, sam: u32, sa: *const c_void, out: *mut isize, disp: *mut u32) -> i32;
-    fn RegSetValueExA(key: isize, name: *const u8, res: u32, ty: u32, data: *const u8, n: u32) -> i32;
-    fn RegCloseKey(key: isize) -> i32;
     fn VirtualAlloc(addr: *mut c_void, size: u32, kind: u32, protect: u32) -> *mut c_void;
     fn Sleep(ms: u32);
     fn QueryPerformanceCounter(v: *mut i64) -> i32;
@@ -86,7 +83,6 @@ const PATCOPY: u32 = 0x00F0_0021;
 const ESC_STATS: i32 = 0x1F01;
 const ESC_RESET: i32 = 0x1F02;
 const ESC_SAY: i32 = 0x1F03;
-const HKLM: isize = 0x8000_0002u32 as i32 as isize;
 const MEM_COMMIT_RESERVE: u32 = 0x3000;
 const PAGE_READWRITE: u32 = 4;
 const WS_POPUP_VISIBLE: u32 = 0x8000_0000 | 0x1000_0000;
@@ -276,20 +272,6 @@ unsafe fn flush(screen: Hdc, o: &mut Out) {
     o.line = 0;
 }
 
-/// What the display driver's Win32 side needs registered: `OpenGLDrivers\newport = newptgl` and `crime = crimegl`, as the display
-/// applet's INF would write them; the one that names the running display driver is the one used. The hive cannot grow offline, so
-/// the program does it at run time.
-unsafe fn register_icd() {
-    let mut key = 0isize;
-    let mut disp = 0u32;
-    if RegCreateKeyExA(HKLM, b"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers\0".as_ptr(), 0, null(), 0, 0xF003F, null(), &mut key, &mut disp) == 0 {
-        RegSetValueExA(key, b"newport\0".as_ptr(), 0, 1, b"newptgl\0".as_ptr(), 8);
-        RegSetValueExA(key, b"crime\0".as_ptr(), 0, 1, b"crimegl\0".as_ptr(), 8);
-        RegSetValueExA(key, b"mgras\0".as_ptr(), 0, 1, b"mgrasgl\0".as_ptr(), 8);
-        RegCloseKey(key);
-    }
-}
-
 /// A window with a device pixel format and a GL context on it: (window, device context, context), or None.
 unsafe fn make_window(x: i32) -> Option<(Handle, Hdc, Handle)> {
     let hwnd = CreateWindowExA(WS_EX_TOPMOST, b"STATIC\0".as_ptr(), b"\0".as_ptr(), WS_POPUP_VISIBLE, x, WIN_Y, scene::WIDTH, scene::HEIGHT, null_mut(), null_mut(), null_mut(), null_mut());
@@ -407,7 +389,6 @@ unsafe fn wants_tri() -> bool {
 pub unsafe extern "C" fn start() -> ! {
     // let the logon finish and the shell's own painting settle before drawing on top of it
     Sleep(30_000);
-    register_icd();
     let screen = GetDC(null_mut());
     let (cx, cy) = (GetDeviceCaps(screen, 8), GetDeviceCaps(screen, 10));
     SetCursorPos(cx - 2, cy - 2);

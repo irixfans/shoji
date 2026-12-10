@@ -10,10 +10,12 @@ crate-type = ["rlib"]
 [features]
 # every call is written from the mirror: the baseline the accelerated build's store counts are measured against
 punt = []
+# the stats, reset and say escapes the bench checks read; a ship build answers none of them
+test-hooks = ["gdi-core/test-hooks"]
 
 [dependencies]
 crime = { path = "../../crates/crime", features = ["nt"] }
 gbe = { path = "../../crates/gbe" }
-gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+gdi-core = { path = "../../crates/gdi-core", features = ["nt-ship"] }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["winddi"] }
 nt-mem = { path = "../../crates/nt-mem" }

@@ -6,6 +6,8 @@ Serves the Origin 350 (and, by the same IO9, the Onyx 350 and Tezro) in NT's bus
 
 Design: polled, as [`ioc3ser`](../ioc3ser). A 10 ms timer drains the receiver into a 4 KiB ring, reads and writes sleep between polls, and no interrupt is enabled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing `ioc4ser: loopback at 9600 bytes ok 00000100` and the same at 115200. The UART clock is 66.67 MHz when bit 0 of the miscellaneous control word at BAR0 `+0x24` is set and 33.33 MHz when it is clear (OpenBSD's rule), and the divisor is IRIX's `(clock + 8 baud) / (16 baud)`, refused when it misses the rate by more than 1 percent. The driver prints the clock it chose. The byte registers sit at their address xor 3 (`ioc4::BYTE_LANE`, the rule R inference). Opening COM1 discards what arrived while it was closed (the timer drains the receiver at all times).
 
+Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `ioc4ser.sys` to `system32\drivers` and makes the service `ioc4ser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. System start also makes the driver's `HalDisplayString` lines safe. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
+
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
 ```sh

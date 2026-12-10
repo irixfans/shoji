@@ -57,9 +57,16 @@ pub mod drawmode1 {
     /// RGB or colour-index planes.
     pub const PLANES_RGB_CI: u32 = 1;
     pub const DRAW_DEPTH_8: u32 = 1 << 3;
+    pub const DRAW_DEPTH_24: u32 = 3 << 3;
     /// Several host pixels in one HOSTRW word: four at 8 bits, the first on top.
     pub const RWPACKED: u32 = 1 << 7;
     pub const HOST_DEPTH_8: u32 = 1 << 8;
+    /// A 32-bit host pixel: red in bits 7:0, then green, blue, alpha (REX3 specification 3.10).
+    pub const HOST_DEPTH_32: u32 = 3 << 8;
+    /// Dithering of 1 to 4-bit RGB and of colour index; 24-bit RGB is never dithered (REX3 specification 3.8.2).
+    pub const DITHER: u32 = 1 << 16;
+    /// Colour is RGB, not a colour index.
+    pub const RGBMODE: u32 = 1 << 15;
     pub const COMPARE_ALL: u32 = 7 << 12;
     pub const LOGICOP_SRC: u32 = 3 << 28;
 }

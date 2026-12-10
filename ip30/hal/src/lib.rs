@@ -9,12 +9,16 @@ extern crate std;
 
 pub mod cache;
 pub mod platform;
+pub mod buses;
 pub mod irq;
 pub mod clock;
 pub mod dma;
 pub mod rtc;
+pub mod bootvars;
+pub mod nic;
 pub mod fault;
 pub mod console;
+pub mod serial;
 pub mod reset;
 pub mod banner;
 pub mod init;

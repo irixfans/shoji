@@ -9,19 +9,21 @@ use mmio::Block;
 
 use crate::rex3::{drawmode0 as dm0, drawmode1 as dm1, reg, Lanes, Rex3, Timeout};
 use crate::vc2::{self, GLYPH_WORDS};
-use crate::{cmap, xmap9, HOST_DRAWMODE1};
+use crate::{cmap, xmap9, Depth, HOST_DRAWMODE1};
 
 /// The miniport's private request for the display driver: the register window's kernel address and the lane rule
 /// the mode set found. A video miniport passes a code of its own through as the display driver sends it.
 pub const IOCTL_REGS: u32 = 0x0023_2000;
 
-/// What `IOCTL_REGS` returns, as two words.
+/// What `IOCTL_REGS` returns, as three words.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RegsReply {
     pub base: u32,
     /// 1 for [`Lanes::Numeric`], else 0.
     pub lanes: u32,
+    /// Bits per pixel of the mode the miniport set ([`Depth::bits_per_pixel`]).
+    pub bits: u32,
 }
 
 /// A solid rectangle, a block copy: both the engine's block mode, set up by the end point.
@@ -66,6 +68,7 @@ pub struct Gdi<B: Block + Counting> {
     pub declined: u32,
     /// Colour map 0's revision register, once read.
     cmap_rev: Option<u8>,
+    depth: Depth,
 }
 
 impl<B: Block + Counting> Gdi<B> {
@@ -74,7 +77,17 @@ impl<B: Block + Counting> Gdi<B> {
         let mut rex = Rex3::new(b);
         rex.lanes = lanes;
         let cursor = Cursor { glyph: [0; GLYPH_WORDS], hot: Point::default(), at: None, loaded: false, shown: false };
-        Gdi { rex, accel, cursor, shapes: 0, moves: 0, declined: 0, cmap_rev: None }
+        Gdi { rex, accel, cursor, shapes: 0, moves: 0, declined: 0, cmap_rev: None, depth: Depth::Ci8 }
+    }
+
+    /// The mode set's depth. In 24-bit RGB only the fill stays on the engine (colour from `COLORI`, REX3 specification table 7);
+    /// the copy and stipple setup at draw depth 24 and the cursor's colours there are unknown, so those calls are written from the mirror.
+    pub fn with_depth(mut self, depth: Depth) -> Self {
+        self.depth = depth;
+        if depth != Depth::Ci8 {
+            self.accel = Accel { fill: self.accel.fill, ..Accel::NONE };
+        }
+        self
     }
 
     pub fn lanes(&self) -> Lanes {
@@ -157,15 +170,28 @@ impl<B: Block + Counting> Gdi<B> {
     /// The mirror's pixels of `r` through HOSTRW0, one pixel a word or, `packed`, four, the last word of a row padded with
     /// zero pixels: a segment never covers two block rows, so the chip drops what runs past the row (REX3 specification 3.5.4.1).
     fn host_rect(&mut self, m: &Mirror, r: Rect, packed: bool) {
+        let rgb = self.depth == Depth::Rgb24;
         let rex = &mut self.rex;
-        rex.state(reg::DRAWMODE1, if packed { HOST_DRAWMODE1 | dm1::RWPACKED } else { HOST_DRAWMODE1 });
+        let mode1 = if rgb {
+            self.depth.host_drawmode1()
+        } else if packed {
+            HOST_DRAWMODE1 | dm1::RWPACKED
+        } else {
+            HOST_DRAWMODE1
+        };
+        rex.state(reg::DRAWMODE1, mode1);
         rex.state(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::COLOR_HOST);
         rex.set(reg::XYSTARTI, xy(r.left, r.top));
         rex.set(reg::XYENDI, xy(r.right - 1, r.bottom - 1));
         rex.set(reg::SETUP, 0);
         for y in r.top..r.bottom {
             let row = m.row(y, r.left, r.right);
-            if packed {
+            if rgb {
+                // a 32-bit host pixel is numeric under every lane rule, red in the low byte as in the mirror
+                for p in row.chunks_exact(4) {
+                    rex.go(reg::HOSTRW0, u32::from_le_bytes([p[0], p[1], p[2], p[3]]));
+                }
+            } else if packed {
                 for q in row.chunks(4) {
                     let mut w = [0u8; 4];
                     w[..q.len()].copy_from_slice(q);
@@ -194,9 +220,9 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
+        rex.state(reg::DRAWMODE1, self.depth.host_drawmode1());
         rex.state(reg::DRAWMODE0, dm0::DRAW | BLOCK);
-        rex.state(reg::COLORI, color);
+        rex.state(reg::COLORI, self.depth.fill_color(color));
         rex.set(reg::XYSTARTI, xy(r.left, r.top));
         rex.go(reg::XYENDI, xy(r.right - 1, r.bottom - 1));
         true
@@ -439,6 +465,64 @@ mod tests {
         p.flush();
         let words: Vec<u32> = writes(&p.chip).iter().filter(|w| w.0 == reg::HOSTRW0 | 0x800).map(|w| w.1).collect();
         assert_eq!(words, [0x0403_0201]);
+    }
+
+    fn mirror32(w: i32, h: i32, pix: &[u32]) -> (Vec<u8>, Mirror) {
+        let bytes: Vec<u8> = pix.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let m = unsafe { Mirror::new(bytes.as_ptr(), 4 * w as isize, w, h, 4) };
+        (bytes, m)
+    }
+
+    #[test]
+    fn in_24_bit_rgb_a_push_sends_each_mirror_pixel_as_one_host_word_in_either_lane_rule() {
+        let pix: Vec<u32> = (0..16).map(|i| 0x0010_2030 + i * 0x0001_0101).collect();
+        for lanes in [Lanes::Fixed, Lanes::Numeric] {
+            let (_keep, m) = mirror32(4, 4, &pix);
+            let mut p = Platform::new(head(lanes, Accel { fill: false, ..Accel::ALL }).with_depth(Depth::Rgb24), m);
+            p.fill(Rect::new(1, 1, 3, 3), 0);
+            p.flush();
+            let w = writes(&p.chip);
+            let words: Vec<u32> = w.iter().filter(|w| w.0 == reg::HOSTRW0 | 0x800).map(|w| w.1).collect();
+            assert_eq!(words, [pix[5], pix[6], pix[9], pix[10]], "{lanes:?}");
+            assert_eq!(w.iter().filter(|w| w.0 == reg::DRAWMODE1).map(|w| w.1).collect::<Vec<_>>(), [0x3000_f319]);
+            assert!(w.contains(&(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::COLOR_HOST)));
+            assert!(w.contains(&(reg::XYSTARTI, 1 << 16 | 1)) && w.contains(&(reg::XYENDI, 2 << 16 | 2)));
+        }
+    }
+
+    #[test]
+    fn in_24_bit_rgb_a_fill_is_a_block_draw_of_the_packed_bgr_colour_in_rgb_mode_with_no_dither() {
+        let mut g = head(Lanes::Fixed, Accel::ALL).with_depth(Depth::Rgb24);
+        assert!(g.fill(Rect::new(10, 20, 74, 84), 0xff30_2010));
+        let w = writes(&g);
+        // RGBMODE is stored before the colour, which REX3 needs to take COLORI as RGB
+        let at = |r| w.iter().position(|x| x.0 == r).unwrap();
+        assert!(at(reg::DRAWMODE1) < at(reg::COLORI));
+        assert!(w.contains(&(reg::DRAWMODE1, 0x3000_f319)));
+        assert_eq!(w[at(reg::DRAWMODE1)].1 & dm1::DITHER, 0);
+        assert!(w.contains(&(reg::DRAWMODE0, BLOCK | dm0::DRAW)));
+        assert!(w.contains(&(reg::COLORI, 0x30_2010)));
+        assert!(w.contains(&(reg::XYSTARTI, 10 << 16 | 20)));
+        assert_eq!(w.last(), Some(&(reg::XYENDI | 0x800, 73 << 16 | 83)));
+        assert!(!w.iter().any(|x| x.0 == reg::HOSTRW0 || x.0 == reg::HOSTRW0 | 0x800));
+    }
+
+    #[test]
+    fn in_24_bit_rgb_a_fill_the_head_is_told_not_to_take_is_left_to_the_push() {
+        let mut g = head(Lanes::Fixed, Accel { fill: false, ..Accel::ALL }).with_depth(Depth::Rgb24);
+        assert!(!g.fill(Rect::new(0, 0, 8, 8), 1));
+        assert!(writes(&g).is_empty());
+    }
+
+    #[test]
+    fn in_24_bit_rgb_the_engine_is_never_asked_to_draw_what_the_head_cannot_vouch_for() {
+        let mut g = head(Lanes::Fixed, Accel::ALL).with_depth(Depth::Rgb24);
+        assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 16, 16)));
+        let bits = [0x80u8];
+        assert!(!g.glyphs(1, &mut [Glyph { x: 0, y: 0, w: 1, h: 1, pitch: 1, bits: &bits }].into_iter()));
+        assert!(!g.glyph_accel());
+        assert!(!g.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 5, y: 5 })));
+        assert!(writes(&g).is_empty());
     }
 
     /// 3 by 2: black, white, clear on the first row.

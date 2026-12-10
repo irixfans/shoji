@@ -34,6 +34,39 @@ pub mod wire {
     /// `ENG_TRI`'s flag bits.
     pub const ENG_SMOOTH: u32 = 1;
     pub const ENG_DEPTH: u32 = 2;
+    /// With `ENG_DEPTH`: the comparison in bits 4:2 (GL's function less `GL_NEVER`, 0 to 7), and bit 5 set when the depth is not written.
+    pub const ENG_DEPTH_FUNC_SHIFT: u32 = 2;
+    pub const ENG_DEPTH_FUNC_MASK: u32 = 7 << ENG_DEPTH_FUNC_SHIFT;
+    pub const ENG_DEPTH_READ_ONLY: u32 = 1 << 5;
+    /// Whether the chip also draws textured triangles from the texture ops below: the escape returns 1 or 0.
+    pub const ENGINE_TEXTURES: u32 = 0x44;
+    /// Texture ops. A frame that uses textures starts them with `ENG_TEX_RESET`, which frees every texture the chip holds; a
+    /// texture is then `ENG_TEX_DEFINE` (op, id, w | h << 16), one `ENG_TEX_ROW` for each of its rows (op | w << 8, id, row,
+    /// then w texels, red in the low byte, row 0 the top row of the image) and `ENG_TEX_BIND` (op, id, params) before the
+    /// triangles that use it. `ENG_TRI_TEX` is `ENG_TRI` with s, t and 1/w (the bits of an f32 each) after each vertex's colour.
+    pub const ENG_TEX_RESET: u32 = 6;
+    pub const ENG_TEX_DEFINE: u32 = 7;
+    pub const ENG_TEX_ROW: u32 = 8;
+    pub const ENG_TEX_BIND: u32 = 9;
+    pub const ENG_TRI_TEX: u32 = 10;
+    pub const ENG_TEX_RESET_LEN: usize = 1;
+    pub const ENG_TEX_DEFINE_LEN: usize = 3;
+    pub const ENG_TEX_ROW_HEAD: usize = 3;
+    pub const ENG_TEX_BIND_LEN: usize = 3;
+    pub const ENG_TRI_TEX_LEN: usize = 2 + 3 * 10;
+    /// The widest texture row an op may carry.
+    pub const ENG_TEX_MAX_ROW: usize = 256;
+    /// `ENG_TEX_BIND`'s params: bit 0 minification and bit 1 magnification linear (else nearest), bit 2 and bit 3 repeat s and t
+    /// (else clamp to the edge), and the environment function in bits 5:4 (0 modulate, 1 decal, 3 replace).
+    pub const TEX_MIN_LINEAR: u32 = 1;
+    pub const TEX_MAG_LINEAR: u32 = 2;
+    pub const TEX_REPEAT_S: u32 = 4;
+    pub const TEX_REPEAT_T: u32 = 8;
+    pub const TEX_FUNC_SHIFT: u32 = 4;
+    pub const TEX_FUNC_MASK: u32 = 3 << TEX_FUNC_SHIFT;
+    /// A clear of the depth alone over the whole window: (op, depth), the depth as in `ENG_CLEAR`.
+    pub const ENG_CLEAR_DEPTH: u32 = 5;
+    pub const ENG_CLEAR_DEPTH_LEN: usize = 2;
     /// `ENG_CLEAR`'s depth word when only the colour is cleared.
     pub const NO_DEPTH: u32 = 0xffff_ffff;
     /// Largest surface, in pixels.

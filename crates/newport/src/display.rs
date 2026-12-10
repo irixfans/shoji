@@ -5,8 +5,9 @@ use crate::{CONSOLE_PALETTE, HOST_DRAWMODE1, TOPSCAN_ROW0, XYWIN_BIAS};
 use hal_display::{Fault, Head, Rgb};
 use mmio::Block;
 
-/// The display node's identifier.
-pub const IDENTIFIER: &str = "Newport";
+/// The display node's identifier, in the `SGI-` family the other heads use. The one definition: the stage that writes the
+/// node and the HAL that looks it up both import it.
+pub const IDENTIFIER: &str = "SGI-NEWPORT";
 
 /// Colour-map entries of the text screen's two colours, in the 16-colour text palette.
 const BACKGROUND: u32 = 4;
@@ -128,6 +129,11 @@ mod tests {
 
     fn writes<'a>(c: &'a mut Console<'_, Display<Fake>>) -> &'a Vec<(u32, u32)> {
         &c.head().rex.b.0
+    }
+
+    #[test]
+    fn the_node_is_named_sgi_newport() {
+        assert_eq!(IDENTIFIER, "SGI-NEWPORT");
     }
 
     #[test]

@@ -3,12 +3,13 @@
 //! the CPU storing straight into the tiles (the push). Registers are `crime_defs::re`'s, generated from the crime repository;
 //! the byte order of every access is the rule the miniport read from the CRIME ID.
 pub use gdi_core::IOCTL_SAY;
-use gdi_core::{Chip, GlTri, Mirror, Point, Rect};
+use gdi_core::{Chip, GlTexFunc, GlTexParams, GlTri, Mirror, Point, Rect};
 use mmio::Io;
 
 use crate::rule::Rule;
+use crate::tex::{self, Func, Kind, Layout, Sampling, Wrap};
 use crate::tri;
-use crime_defs::re;
+use crime_defs::{mte, re};
 use gbe::mode::{Depth, Mode, TILE_BYTES};
 
 /// The rendering engine's register window on the internal bus: the tile table, the draw state and the status word are offsets from it.
@@ -40,6 +41,11 @@ pub struct RegsReply {
     pub mirror_phys: u32,
     /// The pool tile where the depth buffer's tiles start (the grid is `tri::depth_grid`), 0 for none.
     pub depth_first: u32,
+    /// The physical address of the pool's first tile (the tile `tiles` points at), which the engine's tables name.
+    pub tiles_phys: u32,
+    /// The pool tile where the texture tiles start, and how many there are (0 for none).
+    pub tex_first: u32,
+    pub tex_count: u32,
 }
 
 impl RegsReply {
@@ -63,6 +69,22 @@ pub trait TileMem {
     }
 }
 
+/// Pool tiles the miniport sets aside for textures, and the most textures a frame holds. An ICD that sends textures keeps a
+/// frame to this many tiles (`gl-core`'s `ENG_TEX_TILES` is the same number).
+pub const TEX_POOL_TILES: u32 = 32;
+const TEX_SLOTS: usize = TEX_POOL_TILES as usize;
+/// Every texture is stored as RGBA8: the ICD's texels are already expanded to four bytes, and the narrower texel kinds'
+/// expansion by the engine is not known.
+const TEX_KIND: Kind = Kind::Rgba8;
+
+/// A texture the head holds this frame: its id, where its tiles start in the texture area and how it is laid out.
+#[derive(Clone, Copy)]
+struct TexSlot {
+    id: u32,
+    first: u32,
+    layout: Layout,
+}
+
 /// What the head does itself. With none of it, every call is written from the mirror, which is correct and slow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accel {
@@ -70,11 +92,13 @@ pub struct Accel {
     pub copy: bool,
     /// Pushes by a transfer from the mirror, where the depth and the byte-order rule allow it.
     pub push: bool,
+    /// Fills and same-column copies by the memory transfer engine instead of the pixel pipeline.
+    pub mte: bool,
 }
 
 impl Accel {
-    pub const NONE: Accel = Accel { fill: false, copy: false, push: false };
-    pub const ALL: Accel = Accel { fill: true, copy: true, push: true };
+    pub const NONE: Accel = Accel { fill: false, copy: false, push: false, mte: false };
+    pub const ALL: Accel = Accel { fill: true, copy: true, push: true, mte: true };
 }
 
 /// `DrawMode` words shipped software writes: colour mask, logic operation and the four byte-mask bits, plus the transfer
@@ -114,6 +138,11 @@ pub struct Gdi<I: Io, M: TileMem> {
     draw: u32,
     /// Engine commands issued since the engine was last seen idle.
     busy: bool,
+    /// The transfer engine's mode as last written (the fill's depth or the copy's), and whether its byte mask and Y steps are set.
+    mte_mode: Option<u32>,
+    mte_set: bool,
+    /// An operation went to the transfer engine since its last flush.
+    mte_dirty: bool,
     /// The engine's source is the mirror's linear window and its step words are the push's, not the copy's.
     src_linear: bool,
     /// Bus stores since the last reset: engine register stores and the CPU's stores into the tiles.
@@ -124,19 +153,27 @@ pub struct Gdi<I: Io, M: TileMem> {
     tris: u32,
     /// The pool tile where the depth buffer's tiles start; 0 where the miniport allocated none.
     depth_first: u32,
-    /// Depth.func as last stored (0 until a depth-tested triangle stores it).
-    depth_func: u32,
+    /// Depth.func as last stored; None until a depth-tested triangle or a clear stores it.
+    depth_func: Option<u32>,
     /// Clear the depth buffer by CPU stores into its tiles, not by the engine's rectangle.
     cpu_depth_clear: bool,
     /// The screen position of the window GL ops draw in; `WinOffset` places the window-relative coordinates sent there.
     gl_origin: Point,
+    /// The physical address of pool tile 0, and where the texture tiles start in the pool and how many there are.
+    tiles_phys: u32,
+    tex_first: u32,
+    tex_count: u32,
+    /// The textures this frame holds, the tiles of the texture area used so far, and the one bound (its slot and how it is sampled).
+    tex: [Option<TexSlot>; TEX_SLOTS],
+    tex_used: u32,
+    tex_bound: Option<(usize, Sampling)>,
 }
 
 impl<I: Io, M: TileMem> Gdi<I, M> {
     /// `io` reaches the engine window at [`RE_BASE`], `mem` the tile pool the engine's table and GBE's list name, `mode` is
     /// the one set. Loads the draw state the fill and copy sequences assume.
     pub fn new(io: I, mem: M, rule: Rule, mode: Mode, accel: Accel) -> Self {
-        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, src_linear: false, writes: 0, reads: 0, tris: 0, depth_first: 0, depth_func: 0, cpu_depth_clear: false, gl_origin: Point::default() };
+        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None };
         g.init();
         g
     }
@@ -150,6 +187,13 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
     /// Tells the head where the miniport put the depth buffer's tiles (`RegsReply::depth_first`), so it can clear and use them.
     pub fn with_depth(mut self, first: u32) -> Self {
         self.depth_first = first;
+        self
+    }
+
+    /// Gives the head the miniport's texture area: `count` pool tiles from tile `first`, and the physical address of pool tile 0
+    /// (`RegsReply::tiles_phys`), which the texture table names.
+    pub fn with_textures(mut self, tiles_phys: u32, first: u32, count: u32) -> Self {
+        (self.tiles_phys, self.tex_first, self.tex_count) = (tiles_phys, first, count);
         self
     }
 
@@ -194,7 +238,7 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
     /// (`tri::clear_depth_stores`), then the draw mode and the depth function put back.
     fn depth_clear_engine(&mut self, r: Rect, value: u32) {
         self.tile_source();
-        let func = if self.depth_func == 0 { DEPTH_LESS } else { self.depth_func };
+        let func = self.depth_func.unwrap_or(DEPTH_LESS);
         let o = self.gl_origin;
         let (stores, n) = tri::clear_depth_stores([r.left - o.x, r.top - o.y, r.right - o.x, r.bottom - o.y], value, func, self.draw);
         self.gl_win_offset(true);
@@ -206,7 +250,7 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
             }
         }
         self.gl_win_offset(false);
-        self.depth_func = func;
+        self.depth_func = Some(func);
         self.commit();
     }
 
@@ -216,7 +260,8 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
 
     /// Whether a push can be a transfer from the mirror: 8 and 32-bit pixels are the mirror's bytes in the order the engine
     /// reads a linear buffer's, only when CRIME leaves a doubleword's bytes where the CPU stored them (inferred, crime
-    /// `de-2d-drawing.md`); a 16-bit pixel would need a halfword swap the engine cannot do.
+    /// `de-2d-drawing.md`); a 16-bit pixel would need a halfword swap the engine cannot do. A transfer-engine push from a
+    /// linear table into the tiles is unknown there: only host-to-host copies are documented, so the push stays the pixel transfer.
     fn engine_push(&self) -> bool {
         self.accel.push && self.mirror.is_some() && self.rule == Rule::Reversed && self.mode.depth != Depth::Bits16
     }
@@ -230,19 +275,39 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
         self.tris
     }
 
-    /// Draws one flat or Gouraud triangle, with Z when `depth`. A triangle with no area sends nothing and succeeds; false means
-    /// the engine is not asked to draw (or the mode is below 32 bits) and the caller keeps its CPU path.
-    pub fn gl_triangle(&mut self, v: &[tri::Vertex; 3], shading: tri::Shading, depth: bool) -> bool {
+    /// Draws one flat or Gouraud triangle, with Z as `z` says and compared by `func` (0 NEVER to 7 ALWAYS). A triangle with no
+    /// area sends nothing and succeeds; false means the engine is not asked to draw (or the mode is below 32 bits) and the
+    /// caller keeps its CPU path.
+    pub fn gl_triangle(&mut self, v: &[tri::Vertex; 3], shading: tri::Shading, z: tri::ZMode, func: u32) -> bool {
+        self.gl_triangle_with(v, None, shading, z, func)
+    }
+
+    /// [`Gdi::gl_triangle`] with the bound texture applied, the vertices' coordinates in the order of `v`. False when no
+    /// texture is bound, as well as the reasons above.
+    pub fn gl_triangle_textured(&mut self, v: &[tri::Vertex; 3], st: &[tri::TexVertex; 3], shading: tri::Shading, z: tri::ZMode, func: u32) -> bool {
+        let Some((_, p)) = self.tex_bound else { return false };
+        let map = tri::TexMap { v: *st, repeat: [p.wrap_s == Wrap::Repeat, p.wrap_t == Wrap::Repeat] };
+        self.gl_triangle_with(v, Some(&map), shading, z, func)
+    }
+
+    fn gl_triangle_with(&mut self, v: &[tri::Vertex; 3], tex: Option<&tri::TexMap>, shading: tri::Shading, z: tri::ZMode, func: u32) -> bool {
         if !self.accel.fill || self.mode.depth != Depth::Bits32 {
             return false;
         }
         let o = self.gl_origin;
         let local = v.map(|p| tri::Vertex { x: p.x - o.x as f32, y: p.y - o.y as f32, ..p });
-        let Some(s) = tri::setup(&local, shading, depth) else { return true };
+        let s = match tex {
+            Some(m) => tri::setup_textured(&local, m, shading, z),
+            None => tri::setup(&local, shading, z),
+        };
+        let Some(s) = s else { return true };
         self.tile_source();
-        if depth && self.depth_func != DEPTH_LESS {
-            self.w32(re::depth_func::OFFSET, DEPTH_LESS);
-            self.depth_func = DEPTH_LESS;
+        if z != tri::ZMode::Off {
+            let word = tri::depth_func_store(func, tri::DEPTH_CLEAR).1;
+            if self.depth_func != Some(word) {
+                self.w32(re::depth_func::OFFSET, word);
+                self.depth_func = Some(word);
+            }
         }
         self.set_draw(s.draw_mode);
         self.gl_win_offset(true);
@@ -259,7 +324,90 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
         true
     }
 
-    /// Loads both `WinOffset` words a GL draw needs, as IRIX does, or puts back the zeros the 2D drawing assumes (init writes them).
+    /// Whether the head has a texture area to draw textured triangles from.
+    pub fn textures(&self) -> bool {
+        self.accel.fill && self.mode.depth == Depth::Bits32 && self.depth_first != 0 && self.tex_count >= TEX_POOL_TILES
+    }
+
+    /// Frees every texture. The engine may still be reading the last frame's texels, so it is let go idle first.
+    pub fn tex_reset(&mut self) {
+        self.wait_idle();
+        self.tex = [None; TEX_SLOTS];
+        self.tex_used = 0;
+        self.tex_bound = None;
+    }
+
+    /// Makes room for texture `id`, `w` by `h` texels, in tiles after those already given out. False when the layout has no
+    /// place for the size or the area or the slots are full.
+    pub fn tex_define(&mut self, id: u32, w: u32, h: u32) -> bool {
+        let Some(layout) = Layout::new(TEX_KIND, w, h) else { return false };
+        let slot = self.tex.iter().position(|t| t.is_none());
+        let Some(slot) = slot.filter(|_| self.tex_used + layout.tiles() <= self.tex_count) else { return false };
+        // a texture of the same id is replaced: the new one is the one a bind finds
+        for t in self.tex.iter_mut().filter(|t| t.map_or(false, |t| t.id == id)) {
+            *t = None;
+        }
+        self.tex[slot] = Some(TexSlot { id, first: self.tex_used, layout });
+        self.tex_used += layout.tiles();
+        self.tex_bound = None;
+        true
+    }
+
+    fn tex_slot(&self, id: u32) -> Option<usize> {
+        self.tex.iter().position(|t| t.map_or(false, |t| t.id == id))
+    }
+
+    /// Stores row `row` of texture `id`, texels with red in the low byte, in the tiles' subtiled layout: a doubleword is two
+    /// texels of a row, stored so the engine finds the bytes of each big-endian word in order.
+    pub fn tex_row(&mut self, id: u32, row: u32, texels: &[u32]) -> bool {
+        let Some(slot) = self.tex_slot(id) else { return false };
+        let t = self.tex[slot].unwrap();
+        if texels.len() != t.layout.w as usize || row >= t.layout.h {
+            return false;
+        }
+        let per = (8 / TEX_KIND.bytes()) as usize;
+        for (g, group) in texels.chunks(per).enumerate() {
+            let mut b = [0u8; 8];
+            for (k, px) in group.iter().enumerate() {
+                let w = TEX_KIND.encode(px.to_le_bytes());
+                b[4 * k..4 * k + 4].copy_from_slice(&w.to_be_bytes());
+            }
+            let (j, off) = t.layout.locate((g * per) as u32, row);
+            let at = (self.tex_first + t.first + j) as usize * TILE_BYTES as usize + off as usize;
+            let (at, v) = self.rule.ram_store(at, &b);
+            self.mem.store(at, 8, v);
+            self.writes += 1;
+        }
+        true
+    }
+
+    /// Makes texture `id` the one textured triangles draw with: loads the texture table when it changed, then Texture.mode and
+    /// Texture.format. False for an id the head does not hold.
+    pub fn tex_bind(&mut self, id: u32, p: &GlTexParams) -> bool {
+        let Some(slot) = self.tex_slot(id) else { return false };
+        let t = self.tex[slot].unwrap();
+        let wrap = |r| if r { Wrap::Repeat } else { Wrap::Edge };
+        let func = match p.func {
+            GlTexFunc::Modulate => Func::Modulate,
+            GlTexFunc::Decal => Func::Decal,
+            GlTexFunc::Replace => Func::Replace,
+        };
+        let s = Sampling { min_linear: p.min_linear, mag_linear: p.mag_linear, wrap_s: wrap(p.repeat_s), wrap_t: wrap(p.repeat_t), func };
+        if self.tex_bound == Some((slot, s)) {
+            return true;
+        }
+        if self.tex_bound.map(|b| b.0) != Some(slot) {
+            let base = self.tiles_phys + (self.tex_first + t.first) * TILE_BYTES;
+            let regs = tex::tlb_image(&t.layout, |j| (base + j * TILE_BYTES) >> re::TLB_TILE_SHIFT);
+            tex::load_tlb(&mut self.io, self.rule, &regs);
+            self.writes += tex::TLB_REGS as u32 + 1;
+        }
+        self.w32(re::tex_mode::OFFSET, tex::mode_word(&t.layout, &s));
+        self.w64(re::tex_format::OFFSET, tex::format_word(&t.layout));
+        self.tex_bound = Some((slot, s));
+        true
+    }
+
     fn gl_win_offset(&mut self, gl: bool) {
         let v = if gl { tri::win_offset(self.gl_origin.x, self.gl_origin.y) } else { 0 };
         self.w32(re::winoffset_src::OFFSET, v);
@@ -320,6 +468,7 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
         if !self.busy {
             return;
         }
+        self.mte_flush();
         let idle = 1 << re::status::idle::SHIFT;
         let level = re::status::level::MASK << re::status::level::SHIFT;
         for _ in 0..IDLE_READS {
@@ -333,6 +482,46 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
 
     fn commit(&mut self) {
         self.busy = true;
+    }
+
+    /// The finish before an idle wait: a store of 0 to `MTE.flush` (crime `de-2d-drawing.md`, "Rules that apply to every
+    /// sequence"). What it adds to the commit order is unknown there.
+    fn mte_flush(&mut self) {
+        if self.mte_dirty {
+            self.mte_dirty = false;
+            self.w32(mte::flush::OFFSET, 0);
+        }
+    }
+
+    /// Sets the transfer engine's mode, and once its byte mask (every byte) and Y steps (down, one row), which the engine keeps.
+    fn mte_mode(&mut self, mode: u32) {
+        if !self.mte_set {
+            self.mte_set = true;
+            self.w32(mte::bytemask::OFFSET, 0xffff_ffff);
+            self.w32(mte::src_ystep::OFFSET, 1);
+            self.w32(mte::dst_ystep::OFFSET, 1);
+        }
+        if self.mte_mode != Some(mode) {
+            self.mte_mode = Some(mode);
+            self.w32(mte::mode::OFFSET, mode);
+        }
+    }
+
+    /// Commits an operation on columns `x0..x1` and rows `y0..y1` of the destination (and the source at `src`, a copy's) through
+    /// `MTE.dst1`'s start alias. Its columns are bytes whatever the pixel size, and the end is the last byte (crime `mte.md`, "Address word").
+    fn mte_go(&mut self, src: Option<Point>, x0: i32, x1: i32, y0: i32, y1: i32) {
+        let shift = self.mode.depth.bytes().trailing_zeros();
+        let addr = |x: u32, y: i32| mte::addr::byte_col::set(mte::addr::row::set(0, y as u32), x);
+        let (c0, c1) = ((x0 as u32) << shift, ((x1 as u32) << shift) - 1);
+        if let Some(s) = src {
+            let sc = (s.x as u32) << shift;
+            self.w32(mte::src0::OFFSET, addr(sc, s.y));
+            self.w32(mte::src1::OFFSET, addr(sc + (c1 - c0), s.y + y1 - 1 - y0));
+        }
+        self.w32(mte::dst0::OFFSET, addr(c0, y0));
+        self.w32(mte::dst1::OFFSET | GO as u64, addr(c1, y1 - 1));
+        self.mte_dirty = true;
+        self.commit();
     }
 
     /// Stores `src`, the mirror's bytes of one row segment, at byte offset `off` of the pool: in doublewords where the
@@ -431,11 +620,39 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         self.depth_clear(r, value);
     }
 
+    fn gl_textures(&self) -> bool {
+        self.textures()
+    }
+
+    fn gl_tex_reset(&mut self) {
+        self.tex_reset();
+    }
+
+    fn gl_tex_define(&mut self, id: u32, w: u32, h: u32) -> bool {
+        self.tex_define(id, w, h)
+    }
+
+    fn gl_tex_row(&mut self, id: u32, row: u32, texels: &[u32]) -> bool {
+        self.tex_row(id, row, texels)
+    }
+
+    fn gl_tex_bind(&mut self, id: u32, p: &GlTexParams) -> bool {
+        self.tex_bind(id, p)
+    }
+
     fn gl_triangle(&mut self, t: &GlTri) -> bool {
         let v = [0, 1, 2].map(|i| tri::Vertex { x: t.xyz[i][0], y: t.xyz[i][1], z: t.xyz[i][2], rgba: t.rgba[i] });
         // a flat triangle takes the colour of its last vertex, which is what the ICD gives all three
         let shading = if t.smooth { tri::Shading::Smooth } else { tri::Shading::Flat(t.rgba[2]) };
-        Gdi::gl_triangle(self, &v, shading, t.depth)
+        let z = match (t.depth, t.depth_write) {
+            (false, _) => tri::ZMode::Off,
+            (true, true) => tri::ZMode::Write,
+            (true, false) => tri::ZMode::ReadOnly,
+        };
+        match t.tex {
+            Some(c) => Gdi::gl_triangle_textured(self, &v, &c.map(|[s, t, q]| tri::TexVertex { s, t, q }), shading, z, t.depth_func),
+            None => Gdi::gl_triangle(self, &v, shading, z, t.depth_func),
+        }
     }
 
     fn gl_triangles(&self) -> u32 {
@@ -473,8 +690,15 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         if !self.accel.fill {
             return false;
         }
-        self.set_draw(DRAW_FILL);
         let c = self.colour(color);
+        if self.accel.mte {
+            // a clear into tiles A at the mode's depth; the colour is replicated across the word as the pipeline's is
+            self.mte_mode(mte::mode::depth::set(0, self.mode.depth.bytes() >> 1));
+            self.w32(mte::fg::OFFSET, c);
+            self.mte_go(None, r.left, r.right, r.top, r.bottom);
+            return true;
+        }
+        self.set_draw(DRAW_FILL);
         self.w32(re::fg_color::OFFSET, c);
         self.w32(re::primitive::OFFSET, RECT);
         self.w64(re::vertex_x::OFFSET | GO as u64, vertices(r.left, r.top, r.right - 1, r.bottom - 1));
@@ -485,6 +709,13 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
     fn copy(&mut self, src: Point, dst: Rect) -> bool {
         if !self.accel.copy {
             return false;
+        }
+        // Only equal columns are documented for a copy between tiles of one table (NetBSD's scroll and the kernel's swap); other
+        // column phases are unknown, and the platform never overlaps the rectangles.
+        if self.accel.mte && src.x == dst.left {
+            self.mte_mode(mte::mode::copy::set(0, 1));
+            self.mte_go(Some(src), dst.left, dst.right, dst.top, dst.bottom);
+            return true;
         }
         self.tile_source();
         self.set_draw(DRAW_COPY);
@@ -531,6 +762,9 @@ mod tests {
     use super::*;
     use std::vec;
     use std::vec::Vec;
+
+    /// The head with its fills and copies on the pixel pipeline, which the tests of that pipeline's sequences use.
+    const PIPE: Accel = Accel { mte: false, ..Accel::ALL };
 
     #[test]
     fn no_private_request_shares_a_code_with_another_or_with_the_shared_ones() {
@@ -633,7 +867,7 @@ mod tests {
     #[test]
     fn a_fill_is_a_colour_a_primitive_and_a_committed_vertex_pair_whatever_its_size() {
         for rule in [Rule::Reversed, Rule::PassThrough] {
-            let mut g = head(rule, 2 * 3 + 2, Accel::ALL);
+            let mut g = head(rule, 2 * 3 + 2, PIPE);
             g.bus_reset();
             g.io.log.clear();
             assert!(g.fill(Rect::new(100, 200, 164, 264), 0x00cc_8844));
@@ -648,17 +882,17 @@ mod tests {
 
     #[test]
     fn the_colour_is_replicated_across_the_word_at_the_narrow_depths() {
-        let mut g = head(Rule::Reversed, 0, Accel::ALL);
+        let mut g = head(Rule::Reversed, 0, PIPE);
         g.fill(Rect::new(0, 0, 4, 4), 0x1234_5a);
         assert_eq!(written(&g, re::fg_color::OFFSET), [0x5a5a_5a5a]);
-        let mut g = head(Rule::Reversed, 1, Accel::ALL);
+        let mut g = head(Rule::Reversed, 1, PIPE);
         g.fill(Rect::new(0, 0, 4, 4), 0x7fff);
         assert_eq!(written(&g, re::fg_color::OFFSET), [0x7fff_7fff]);
     }
 
     #[test]
     fn a_copy_names_the_source_pixel_under_the_first_vertex_and_changes_the_draw_mode_once() {
-        let mut g = head(Rule::PassThrough, 0, Accel::ALL);
+        let mut g = head(Rule::PassThrough, 0, PIPE);
         g.io.log.clear();
         assert!(g.copy(Point { x: 300, y: 400 }, Rect::new(10, 20, 74, 84)));
         assert!(g.copy(Point { x: 5, y: 6 }, Rect::new(100, 100, 164, 164)));
@@ -667,16 +901,126 @@ mod tests {
         assert_eq!(written(&g, re::vertex_x::OFFSET)[0], 10 << 48 | 20 << 32 | 73 << 16 | 83);
     }
 
+    /// Every store of the transfer engine's group (`+0x3000..`), the start alias folded out, as (offset, value).
+    fn mte_stores(g: &Gdi<Fake, Pool>) -> Vec<(u64, u64)> {
+        g.io.log.iter().filter(|w| (0x3000..0x4000).contains(&(w.0 & !(GO as u64)))).map(|w| (w.0 & !(GO as u64), w.2)).collect()
+    }
+
+    #[test]
+    fn a_fill_by_the_transfer_engine_clears_whole_bytes_in_byte_columns_after_a_one_time_set_up() {
+        // (mode index, depth field, bytes per pixel shift, mirror colour, the colour word the engine is given)
+        for (mode, depth, shift, c, word) in [(2 * 3, 0u64, 0u32, 0x1234_5a, 0x5a5a_5a5au64), (2 * 3 + 1, 1, 1, 0x7fff, 0x7fff_7fff), (2 * 3 + 2, 2, 2, 0x00cc_8844, 0x4488_cc00)] {
+            for rule in [Rule::Reversed, Rule::PassThrough] {
+                let mut g = head(rule, mode, Accel::ALL);
+                g.io.log.clear();
+                assert!(g.fill(Rect::new(100, 200, 164, 264), c));
+                let (c0, c1) = (100u64 << shift, (164u64 << shift) - 1);
+                // clear (bit 11 clear) into tiles A at the depth, every byte enabled, one row a step; the colour, the start, then the end
+                // through the start alias
+                assert_eq!(
+                    mte_stores(&g),
+                    [
+                        (mte::bytemask::OFFSET, 0xffff_ffff),
+                        (mte::src_ystep::OFFSET, 1),
+                        (mte::dst_ystep::OFFSET, 1),
+                        (mte::mode::OFFSET, depth << 8),
+                        (mte::fg::OFFSET, word),
+                        (mte::dst0::OFFSET, c0 << 16 | 200),
+                        (mte::dst1::OFFSET, c1 << 16 | 263),
+                    ],
+                    "{rule:?} mode {mode}"
+                );
+                assert_eq!(g.io.log.last().unwrap().0, mte::dst1::OFFSET | GO as u64, "the end word commits");
+                assert!(g.io.log.iter().all(|w| w.0 < 0x2000 || w.0 >= 0x3000), "the pixel pipeline's primitive and vertices stay unwritten");
+                // the second fill sets only what changed
+                g.io.log.clear();
+                assert!(g.fill(Rect::new(0, 0, 1, 1), c));
+                let regs: Vec<u64> = mte_stores(&g).iter().map(|w| w.0).collect();
+                assert_eq!(regs, [mte::fg::OFFSET, mte::dst0::OFFSET, mte::dst1::OFFSET]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_between_equal_columns_is_a_transfer_engine_copy_from_tiles_a_to_tiles_a() {
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            let mut g = head(rule, 2 * 3 + 2, Accel::ALL);
+            g.io.log.clear();
+            // 32 pixels wide at 4 bytes: columns 80 to 207 as bytes, from row 300 down to row 20
+            assert!(g.copy(Point { x: 20, y: 300 }, Rect::new(20, 20, 52, 60)));
+            assert_eq!(
+                mte_stores(&g),
+                [
+                    (mte::bytemask::OFFSET, 0xffff_ffff),
+                    (mte::src_ystep::OFFSET, 1),
+                    (mte::dst_ystep::OFFSET, 1),
+                    (mte::mode::OFFSET, 0x800),
+                    (mte::src0::OFFSET, 80 << 16 | 300),
+                    (mte::src1::OFFSET, 207 << 16 | 339),
+                    (mte::dst0::OFFSET, 80 << 16 | 20),
+                    (mte::dst1::OFFSET, 207 << 16 | 59),
+                ],
+                "{rule:?}"
+            );
+            assert_eq!(g.io.log.last().unwrap().0, mte::dst1::OFFSET | GO as u64);
+            assert!(g.io.log.iter().all(|w| w.0 < 0x2000 || w.0 >= 0x3000), "the pipeline's draw mode and source are untouched");
+        }
+    }
+
+    #[test]
+    fn a_copy_between_different_columns_stays_on_the_pixel_pipeline() {
+        let mut g = head(Rule::Reversed, 2 * 3 + 2, Accel::ALL);
+        g.io.log.clear();
+        assert!(g.copy(Point { x: 21, y: 300 }, Rect::new(20, 20, 52, 60)));
+        assert!(mte_stores(&g).is_empty());
+        assert_eq!(written(&g, re::xfer_src_addr::OFFSET), [21 << 16 | 300]);
+    }
+
+    #[test]
+    fn a_fill_and_a_copy_each_put_the_transfer_engines_mode_back_only_when_it_differs() {
+        let mut g = head(Rule::Reversed, 2 * 3 + 2, Accel::ALL);
+        g.fill(Rect::new(0, 0, 8, 8), 1);
+        g.io.log.clear();
+        g.copy(Point { x: 0, y: 64 }, Rect::new(0, 0, 8, 8));
+        g.fill(Rect::new(0, 0, 8, 8), 1);
+        g.copy(Point { x: 0, y: 64 }, Rect::new(0, 0, 8, 8));
+        let modes: Vec<u64> = mte_stores(&g).iter().filter(|w| w.0 == mte::mode::OFFSET).map(|w| w.1).collect();
+        assert_eq!(modes, [0x800, 2 << 8, 0x800]);
+    }
+
+    #[test]
+    fn the_transfer_engine_is_flushed_once_before_a_wait_for_idle_and_never_when_it_has_no_work() {
+        let mut g = head(Rule::Reversed, 2 * 3, Accel::ALL);
+        g.fill(Rect::new(0, 0, 8, 8), 1);
+        g.io.log.clear();
+        g.bus_reset();
+        let pix = vec![9u8; 1024 * 768];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 1024, 1024, 768, 1) };
+        g.push(&m, Rect::new(0, 0, 64, 1));
+        assert_eq!(mte_stores(&g), [(mte::flush::OFFSET, 0)]);
+        assert_eq!(g.bus(), (9, 1));
+        // idle again, so the next push waits for nothing and flushes nothing
+        g.io.log.clear();
+        g.push(&m, Rect::new(0, 1, 64, 2));
+        assert!(mte_stores(&g).is_empty());
+        // the pixel pipeline's work needs no flush
+        let mut p = head(Rule::Reversed, 2 * 3, PIPE);
+        p.fill(Rect::new(0, 0, 8, 8), 1);
+        p.io.log.clear();
+        p.push(&m, Rect::new(0, 0, 64, 1));
+        assert!(mte_stores(&p).is_empty());
+    }
+
     #[test]
     fn a_gl_triangle_stores_at_the_shipped_widths_after_one_draw_mode_and_depth_function_and_counts() {
-        use crate::tri::{Shading, Vertex};
+        use crate::tri::{Shading, Vertex, ZMode};
         let c = [255.0, 0.0, 0.0, 255.0];
         let t = [Vertex { x: 4.0, y: 4.0, z: 0.5, rgba: c }, Vertex { x: 20.0, y: 4.0, z: 0.5, rgba: c }, Vertex { x: 4.0, y: 20.0, z: 0.5, rgba: c }];
         for rule in [Rule::Reversed, Rule::PassThrough] {
             let mut g = head(rule, 2 * 3 + 2, Accel::ALL);
             g.io.log.clear();
-            assert!(g.gl_triangle(&t, Shading::Flat(c), true));
-            assert!(g.gl_triangle(&t, Shading::Flat(c), true));
+            assert!(g.gl_triangle(&t, Shading::Flat(c), ZMode::Write, 1));
+            assert!(g.gl_triangle(&t, Shading::Flat(c), ZMode::Write, 1));
             assert_eq!(g.triangles(), 2);
             let log = core::mem::take(&mut g.io.log);
             g.bus_reset();
@@ -701,16 +1045,62 @@ mod tests {
         }
         // a 16-bit mode and no acceleration are left to the CPU path
         let mut g = head(Rule::Reversed, 2 * 3 + 1, Accel::ALL);
-        assert!(!g.gl_triangle(&t, Shading::Smooth, true));
+        assert!(!g.gl_triangle(&t, Shading::Smooth, ZMode::Write, 1));
         let mut g = head(Rule::Reversed, 2 * 3 + 2, Accel::NONE);
-        assert!(!g.gl_triangle(&t, Shading::Smooth, true));
+        assert!(!g.gl_triangle(&t, Shading::Smooth, ZMode::Write, 1));
         assert_eq!(g.triangles(), 0);
+    }
+
+    fn z_tri(func: u32, write: bool) -> GlTri {
+        let c = [255.0, 0.0, 0.0, 255.0];
+        GlTri { xyz: [[4.0, 4.0, 0.5], [20.0, 4.0, 0.5], [4.0, 20.0, 0.5]], rgba: [c; 3], smooth: false, depth: true, depth_func: func, depth_write: write, tex: None }
+    }
+
+    #[test]
+    fn each_depth_function_is_stored_once_per_change_and_the_write_mask_is_the_draw_mode() {
+        let mut g = head(Rule::PassThrough, 2 * 3 + 2, Accel::ALL).with_depth(1000);
+        g.io.log.clear();
+        // NEVER to ALWAYS in turn, each one stored before its triangle, a repeat not stored again
+        for f in 0..8 {
+            assert!(Chip::gl_triangle(&mut g, &z_tri(f, true)));
+        }
+        assert!(Chip::gl_triangle(&mut g, &z_tri(7, true)));
+        let want: Vec<u64> = (0..8).map(|f| (f << 25 | 0xff_ffff) as u64).collect();
+        assert_eq!(written(&g, re::depth_func::OFFSET), want);
+        // test and write, then test only, then back: DrawMode follows the mask and is stored on a change only
+        g.io.log.clear();
+        for write in [false, false, true] {
+            assert!(Chip::gl_triangle(&mut g, &z_tri(7, write)));
+        }
+        assert_eq!(written(&g, re::drawmode::OFFSET), [0x0040_007c, 0x0040_007e]);
+        assert!(written(&g, re::depth_func::OFFSET).is_empty(), "the function did not change");
+        // a triangle with the test off stores no depth function and clears both depth bits
+        g.io.log.clear();
+        let mut off = z_tri(3, true);
+        off.depth = false;
+        assert!(Chip::gl_triangle(&mut g, &off));
+        assert!(written(&g, re::depth_func::OFFSET).is_empty());
+        assert_eq!(written(&g, re::drawmode::OFFSET), [0x0040_0078]);
+    }
+
+    #[test]
+    fn the_engine_depth_clear_puts_back_the_function_the_last_triangle_used() {
+        let mut g = head(Rule::PassThrough, 2 * 3 + 2, Accel::ALL).with_depth(1000);
+        assert!(Chip::gl_triangle(&mut g, &z_tri(6, true)));
+        g.io.log.clear();
+        g.gl_clear_depth(Rect::new(0, 0, 64, 64), 0xff_ffff);
+        // ALWAYS for the rectangle, then GEQUAL again
+        assert_eq!(written(&g, re::depth_func::OFFSET), [0x0e00_0000 | 6 << 25 | 0xff_ffff, 6 << 25 | 0xff_ffff]);
+        // and a triangle of the same function needs no new store
+        g.io.log.clear();
+        assert!(Chip::gl_triangle(&mut g, &z_tri(6, true)));
+        assert!(written(&g, re::depth_func::OFFSET).is_empty());
     }
 
     #[test]
     fn a_sliver_among_good_triangles_is_a_success_that_sends_nothing_and_is_not_counted() {
         let c = [255.0, 0.0, 0.0, 255.0];
-        let tri = |a: [f32; 2], b: [f32; 2], d: [f32; 2]| GlTri { xyz: [[a[0], a[1], 0.5], [b[0], b[1], 0.5], [d[0], d[1], 0.5]], rgba: [c; 3], smooth: false, depth: false };
+        let tri = |a: [f32; 2], b: [f32; 2], d: [f32; 2]| GlTri { xyz: [[a[0], a[1], 0.5], [b[0], b[1], 0.5], [d[0], d[1], 0.5]], rgba: [c; 3], smooth: false, depth: false, depth_func: 1, depth_write: true, tex: None };
         let good = tri([4.0, 4.0], [20.0, 4.0], [4.0, 20.0]);
         // 0.004 off the line, under half a 64th of a pixel
         let sliver = tri([0.0, 0.0], [100.0, 0.004], [200.0, 0.0]);
@@ -791,14 +1181,14 @@ mod tests {
 
     #[test]
     fn a_window_away_from_the_screen_origin_is_placed_by_winoffset_and_its_vertices_stay_window_relative() {
-        use crate::tri::{Shading, Vertex};
+        use crate::tri::{Shading, Vertex, ZMode};
         let c = [255.0, 0.0, 0.0, 255.0];
         // screen (260, 140), (276, 140), (260, 156) in a window whose top left is at (256, 128)
         let t = [Vertex { x: 260.0, y: 140.0, z: 0.5, rgba: c }, Vertex { x: 276.0, y: 140.0, z: 0.5, rgba: c }, Vertex { x: 260.0, y: 156.0, z: 0.5, rgba: c }];
         let mut g = head(Rule::PassThrough, 2 * 3 + 2, Accel::ALL).with_depth(1000);
         g.gl_window(Point { x: 256, y: 128 });
         g.io.log.clear();
-        assert!(g.gl_triangle(&t, Shading::Flat(c), false));
+        assert!(g.gl_triangle(&t, Shading::Flat(c), ZMode::Off, 1));
         for off in [re::winoffset_src::OFFSET, re::winoffset_dst::OFFSET] {
             assert_eq!(written(&g, off), [0xf100_f080, 0]);
         }
@@ -859,7 +1249,7 @@ mod tests {
 
     #[test]
     fn a_push_waits_for_the_engine_only_when_it_has_work_and_stores_dwords_where_it_can() {
-        let mut g = head(Rule::Reversed, 2 * 3, Accel::ALL);
+        let mut g = head(Rule::Reversed, 2 * 3, PIPE);
         g.fill(Rect::new(0, 0, 8, 8), 1);
         g.bus_reset();
         let pix = vec![9u8; 1024 * 768];
@@ -875,7 +1265,7 @@ mod tests {
     #[test]
     fn the_idle_wait_reads_the_status_word_in_place_under_either_rule() {
         for rule in [Rule::Reversed, Rule::PassThrough] {
-            let mut g = head(rule, 2 * 3, Accel::ALL);
+            let mut g = head(rule, 2 * 3, PIPE);
             g.fill(Rect::new(0, 0, 8, 8), 1);
             let pix = vec![9u8; 1024 * 768];
             let m = unsafe { Mirror::new(pix.as_ptr(), 1024, 1024, 768, 1) };
@@ -1013,6 +1403,10 @@ mod tests {
 
         /// A 1024 by 768 screen at `bits` per pixel with every acceleration on, the mirror in the chip's own memory.
         fn rig(rule: Rule, bits: usize) -> Rig {
+            rig_with(rule, bits, PIPE)
+        }
+
+        fn rig_with(rule: Rule, bits: usize, accel: Accel) -> Rig {
             let (mode, bpp) = match bits {
                 8 => (2 * 3, 1),
                 16 => (2 * 3 + 1, 2),
@@ -1023,7 +1417,7 @@ mod tests {
             let pool = Ram(vec![0; m.tile_count() as usize * TILE_BYTES as usize], log.clone());
             let mut pix = vec![0u8; W * H * bpp];
             let mem = MirrorMem { va: pix.as_mut_ptr(), phys: 0x0100_0000 };
-            let g = Gdi::new(Bus(rule, log.clone()), pool, rule, m, Accel::ALL).with_mirror(mem);
+            let g = Gdi::new(Bus(rule, log.clone()), pool, rule, m, accel).with_mirror(mem);
             let mirror = unsafe { Mirror::new(pix.as_ptr(), (W * bpp) as isize, W as i32, H as i32, bpp as u32) };
             log.borrow_mut().clear();
             Rig { plat: Platform::new(g, mirror), log, pix, bpp }
@@ -1145,6 +1539,19 @@ mod tests {
             }
         }
 
+        #[test]
+        fn a_span_fill_by_the_transfer_engine_gives_it_the_same_colour_word_and_the_rectangle_in_bytes() {
+            let mut r = rig_with(Rule::Reversed, 32, Accel::ALL);
+            let win = Rect::new(100, 50, 200, 150);
+            assert_eq!(r.stream(win, 32, &[wire::SPAN_FILL, 10 | 20 << 16, 30 | 8 << 16, 0xff00_0000 | 0x44 << 16 | 0x88 << 8 | 0xcc]), Ok(1));
+            let ev = r.events();
+            assert_eq!(regs(&ev, mte::fg::OFFSET), [0xcc88_4400]);
+            assert_eq!(regs(&ev, mte::dst0::OFFSET), [(110 * 4) << 16 | 70]);
+            assert_eq!(ev.last(), Some(&Ev::Reg(mte::dst1::OFFSET | GO as u64, ((140 * 4 - 1) << 16 | 77) as u64)), "the end commits last");
+            assert!(regs(&ev, re::vertex_x::OFFSET).is_empty());
+            assert_eq!((r.plat.stats.hw_fills, r.plat.stats.pushes), (1, 0));
+        }
+
         /// A run of `n` pixels at (10, 3) that the engine takes: the mirror is written back, then named by the transfer,
         /// whose commit is the last store before the wait for the engine.
         fn engine_run_case(bits: usize, n: usize) {
@@ -1251,5 +1658,182 @@ mod tests {
             let (each, merged) = rows_cost(32, 16, 16);
             assert_eq!((each, merged), ((0, 128, 0), (1, 14, 1)));
         }
+    }
+
+    /// A head over 1280 by 1024 at 32 bits with the depth tiles and a texture area after the colour tiles, as the miniport lays them out.
+    const TEX_AT: u32 = 0x0200_0000;
+
+    fn tex_head(rule: Rule) -> Gdi<Fake, Pool> {
+        let m = gbe::mode::mode(3 * 3 + 2);
+        let colour = m.tile_count();
+        let pool = Pool(vec![0; (colour + 80 + TEX_POOL_TILES) as usize * TILE_BYTES as usize], Vec::new());
+        Gdi::new(Fake { rule, log: Vec::new(), status: 1 << 28 }, pool, rule, m, Accel::ALL).with_depth(colour).with_textures(TEX_AT, colour + 80, TEX_POOL_TILES)
+    }
+
+    fn params() -> GlTexParams {
+        GlTexParams { min_linear: true, mag_linear: true, repeat_s: true, repeat_t: false, func: GlTexFunc::Modulate }
+    }
+
+    /// Defines texture `id` of `w` by `h` and fills it with `px(x, y)`.
+    fn texture(g: &mut Gdi<Fake, Pool>, id: u32, w: u32, h: u32, px: impl Fn(u32, u32) -> u32) {
+        assert!(g.gl_tex_define(id, w, h));
+        for y in 0..h {
+            let row: Vec<u32> = (0..w).map(|x| px(x, y)).collect();
+            assert!(g.gl_tex_row(id, y, &row));
+        }
+    }
+
+    #[test]
+    fn a_head_draws_textures_only_with_the_depth_tiles_the_texture_area_and_32_bit_pixels() {
+        assert!(tex_head(Rule::Reversed).gl_textures());
+        let m = gbe::mode::mode(3 * 3 + 2);
+        let plain = Gdi::new(Fake { rule: Rule::Reversed, log: Vec::new(), status: 1 << 28 }, Pool(vec![0; 4], Vec::new()), Rule::Reversed, m, Accel::ALL).with_depth(m.tile_count());
+        assert!(!plain.gl_textures(), "no texture area");
+        let small = tex_head(Rule::Reversed).with_textures(TEX_AT, 1, TEX_POOL_TILES - 1);
+        assert!(!small.gl_textures(), "an area under the budget the ICD keeps to");
+        assert!(!head(Rule::Reversed, 2 * 3 + 1, Accel::ALL).with_depth(1).with_textures(TEX_AT, 2, TEX_POOL_TILES).gl_textures());
+    }
+
+    #[test]
+    fn a_texel_is_stored_big_endian_at_its_subtiled_place_in_the_textures_own_tile_under_each_rule() {
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            let mut g = tex_head(rule);
+            let first = g.tex_first as usize;
+            // an 8 by 8 texture first, so the 256 by 256 one starts at the second texture tile
+            texture(&mut g, 1, 8, 8, |_, _| 0);
+            let px = |x: u32, y: u32| (x as u8 as u32) | (y as u8 as u32) << 8 | 0x40 << 16 | 0x80 << 24;
+            texture(&mut g, 2, 256, 256, px);
+            let shown = display(rule, &g.mem.0);
+            let l = Layout::new(Kind::Rgba8, 256, 256).unwrap();
+            for (x, y) in [(0, 0), (1, 0), (0, 1), (127, 0), (128, 0), (130, 129), (255, 255), (77, 200)] {
+                let (j, off) = l.locate(x, y);
+                let at = (first + 1 + j as usize) * TILE_BYTES as usize + off as usize;
+                // red, green, blue, alpha in byte order
+                assert_eq!(shown[at..at + 4], [x as u8, y as u8, 0x40, 0x80], "{rule:?} ({x}, {y})");
+            }
+            // the 8 by 8 texture's tile is untouched by the other's rows
+            assert!(shown[first * TILE_BYTES as usize..][..TILE_BYTES as usize].iter().all(|&b| b == 0));
+        }
+    }
+
+    #[test]
+    fn a_row_goes_in_doublewords_of_two_texels_and_a_one_texel_row_pads_the_second() {
+        let mut g = tex_head(Rule::Reversed);
+        let before = g.bus().0;
+        texture(&mut g, 1, 8, 8, |_, _| 0xffff_ffff);
+        assert_eq!(g.bus().0 - before, 8 * 4, "four doublewords a row");
+        texture(&mut g, 2, 1, 8, |_, y| y + 1);
+        let l = Layout::new(Kind::Rgba8, 1, 8).unwrap();
+        let (j, off) = l.locate(0, 3);
+        let at = (g.tex_first + 1 + j) as usize * TILE_BYTES as usize + off as usize;
+        assert_eq!(g.mem.0[at..at + 8], [4, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_bind_loads_the_texture_table_the_mode_and_the_format_and_a_repeat_bind_stores_nothing() {
+        let mut g = tex_head(Rule::PassThrough);
+        texture(&mut g, 1, 8, 8, |_, _| 0);
+        texture(&mut g, 7, 256, 128, |_, _| 0);
+        g.io.log.clear();
+        assert!(g.gl_tex_bind(7, &params()));
+        // 256 by 128 at 32 bits is two tiles across at slot 2: entries 80 and 81, in the texture area after the first texture's tile
+        let base = TEX_AT + (g.tex_first + 1) * TILE_BYTES;
+        let tiles = [(base >> 16) | 0x8000, ((base + 0x10000) >> 16) | 0x8000];
+        let table: Vec<_> = g.io.log.iter().filter(|w| w.0 >= 0x1600 && w.0 < 0x1700).collect();
+        assert_eq!(table.len(), 28);
+        assert_eq!(table[20].2, (tiles[0] as u64) << 48 | (tiles[1] as u64) << 32);
+        assert_eq!(table.iter().filter(|w| w.2 != 0).count(), 1);
+        assert_eq!(written(&g, 0x4008), [0], "the zero store after a table load");
+        // type 2, depth 2, mapLevel 2, maxLevel 8, min and mag linear, repeat s, clamp t, modulate
+        assert_eq!(written(&g, re::tex_mode::OFFSET), [1 << 24 | 2 << 20 | 2 << 18 | 2 << 14 | 8 << 10 | 1 << 7 | 1 << 6 | 1 << 4 | 2 << 2]);
+        assert_eq!(written(&g, re::tex_format::OFFSET), [2 << 44 | 3 << 40 | 8 << 36 | 7 << 32 | 0xfff << 16 | 0x7ff]);
+        // the same bind again is free; another filter rewrites the mode and not the table
+        g.io.log.clear();
+        assert!(g.gl_tex_bind(7, &params()));
+        assert!(g.io.log.is_empty());
+        assert!(g.gl_tex_bind(7, &GlTexParams { min_linear: false, func: GlTexFunc::Replace, ..params() }));
+        assert_eq!(g.io.log.len(), 2);
+        assert_eq!(written(&g, re::tex_mode::OFFSET).len(), 1);
+        // another texture loads its own table
+        g.io.log.clear();
+        assert!(g.gl_tex_bind(1, &params()));
+        assert_eq!(g.io.log.iter().filter(|w| w.0 >= 0x1600 && w.0 < 0x1700).count(), 28);
+    }
+
+    #[test]
+    fn a_textured_triangle_needs_a_bound_texture_sets_the_texture_bit_and_commits_through_qs_and_an_untextured_one_clears_the_bit() {
+        let c = [255.0, 255.0, 255.0, 255.0];
+        let tri = |tex| GlTri { xyz: [[4.0, 4.0, 0.5], [20.0, 4.0, 0.5], [4.0, 20.0, 0.5]], rgba: [c; 3], smooth: false, depth: false, depth_func: 1, depth_write: true, tex };
+        let st = Some([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]]);
+        let mut g = tex_head(Rule::Reversed);
+        assert!(!Chip::gl_triangle(&mut g, &tri(st)), "no texture is bound");
+        assert_eq!(g.triangles(), 0);
+        texture(&mut g, 3, 64, 64, |_, _| 0);
+        assert!(g.gl_tex_bind(3, &params()));
+        g.io.log.clear();
+        assert!(Chip::gl_triangle(&mut g, &tri(st)));
+        assert_eq!(written(&g, re::drawmode::OFFSET), [0x0040_8078]);
+        let last = g.io.log.iter().rposition(|w| w.0 == 0x2930).unwrap();
+        assert_eq!(last, g.io.log.len() - 3, "Qs commits, then the window offsets are put back");
+        assert_eq!(g.io.log[last].1, 4);
+        // an untextured triangle puts DrawMode back without the texture bit and commits through the colour
+        g.io.log.clear();
+        assert!(Chip::gl_triangle(&mut g, &tri(None)));
+        assert_eq!(written(&g, re::drawmode::OFFSET), [0x0040_0078]);
+        assert!(g.io.log.iter().all(|w| w.0 != 0x2930));
+        assert_eq!(g.triangles(), 2);
+    }
+
+    #[test]
+    fn the_texture_area_the_slots_and_the_sizes_the_table_covers_bound_what_a_frame_can_define() {
+        let mut g = tex_head(Rule::Reversed);
+        // 512 by 512 is 16 tiles: two fit in the area of 32 and a third does not
+        assert!(g.gl_tex_define(1, 512, 512));
+        assert!(g.gl_tex_define(2, 512, 512));
+        assert!(!g.gl_tex_define(3, 8, 8), "the area is full");
+        // a reset frees it, and the old ids with it
+        g.gl_tex_reset();
+        assert!(!g.gl_tex_bind(1, &params()));
+        assert!(g.gl_tex_define(3, 8, 8));
+        assert!(!g.gl_tex_define(4, 4, 4), "under 8 texels has no placement");
+        assert!(!g.gl_tex_define(4, 24, 8), "not a power of two");
+        assert!(!g.gl_tex_define(4, 2048, 8), "past 1024");
+        // as many one-tile textures as there are tiles, then no slot or tile is left
+        g.gl_tex_reset();
+        for id in 0..TEX_POOL_TILES {
+            assert!(g.gl_tex_define(id, 16, 16), "{id}");
+        }
+        assert!(!g.gl_tex_define(99, 16, 16));
+        // redefining an id leaves its old place unreachable, not both bound
+        g.gl_tex_reset();
+        assert!(g.gl_tex_define(5, 8, 8) && g.gl_tex_define(5, 16, 16));
+        assert_eq!(g.tex.iter().flatten().filter(|t| t.id == 5).count(), 1);
+        assert!(g.gl_tex_bind(5, &params()));
+        assert_eq!(g.tex[g.tex_bound.unwrap().0].unwrap().layout.w, 16);
+    }
+
+    #[test]
+    fn a_row_for_a_texture_the_head_does_not_hold_the_wrong_width_or_past_the_last_row_is_refused() {
+        let mut g = tex_head(Rule::Reversed);
+        assert!(!g.gl_tex_row(1, 0, &[0; 8]));
+        assert!(g.gl_tex_define(1, 8, 8));
+        assert!(!g.gl_tex_row(1, 0, &[0; 7]));
+        assert!(!g.gl_tex_row(1, 0, &[0; 16]));
+        assert!(!g.gl_tex_row(1, 8, &[0; 8]));
+        assert!(g.gl_tex_row(1, 7, &[0; 8]));
+        assert!(!g.gl_tex_bind(2, &params()));
+    }
+
+    #[test]
+    fn a_reset_lets_the_engine_go_idle_before_the_next_frames_texels_overwrite_the_last() {
+        let mut g = tex_head(Rule::Reversed);
+        texture(&mut g, 1, 8, 8, |_, _| 0);
+        assert!(g.gl_tex_bind(1, &params()));
+        let c = [255.0, 255.0, 255.0, 255.0];
+        let t = GlTri { xyz: [[4.0, 4.0, 0.5], [20.0, 4.0, 0.5], [4.0, 20.0, 0.5]], rgba: [c; 3], smooth: false, depth: false, depth_func: 1, depth_write: true, tex: Some([[0.0, 0.0, 1.0]; 3]) };
+        assert!(Chip::gl_triangle(&mut g, &t));
+        g.bus_reset();
+        g.gl_tex_reset();
+        assert!(g.bus().1 > 0, "the status word is read");
     }
 }

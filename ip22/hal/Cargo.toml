@@ -19,6 +19,7 @@ newport = { path = "../../crates/newport" }
 eeprom = { path = "../../crates/eeprom" }
 ds1386 = { path = "../../crates/ds1386" }
 ioc2 = { path = "../../crates/ioc2" }
+z85c30 = { path = "../../crates/z85c30" }
 mc = { path = "../../crates/mc" }
 mips-cpu = { path = "../../crates/mips-cpu" }
 mmio = { path = "../../crates/mmio", default-features = false }

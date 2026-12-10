@@ -1,0 +1,116 @@
+"""The O2's depth and Server answer directories differ from ip32/setup only in what their name says.
+
+Run from this directory: python3 -m unittest.
+"""
+import importlib.machinery
+import importlib.util
+import pathlib
+import re
+import sys
+import tomllib
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+IP32 = HERE.parent
+REPO = IP32.parent
+NTSETUP = REPO / "tools" / "ntsetup"
+sys.path.insert(0, str(NTSETUP))
+_loader = importlib.machinery.SourceFileLoader("mkoem", str(NTSETUP / "mkoem"))
+mkoem = importlib.util.module_from_spec(importlib.util.spec_from_loader("mkoem", _loader))
+_loader.exec_module(mkoem)
+from test_sifedit import SIF  # noqa: E402
+
+CD = mkoem.Cd(["MIPS/SETUPLDR", "MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS", "MIPS/KBDUS.DLL", "MIPS/TXTSETUP.SIF"], SIF)
+VARIANTS = {"setup-16": 16, "setup-32": 32, "setup-server": 8}
+SHARED = ("cmdlines.txt", "manifest.toml", "txtsetup.oem", "inf/kbdport.inf", "inf/opengl.inf")
+
+
+def sif(d):
+    """winnt.sif as {section: {key: value}}, comments dropped."""
+    out, sec = {}, None
+    for line in (d / "winnt.sif").read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("["):
+            sec = out.setdefault(line.strip("[]"), {})
+        else:
+            k, _, v = line.partition("=")
+            sec[k.strip()] = v.strip()
+    return out
+
+
+BASE = sif(HERE)
+
+
+def diff(a, b):
+    """(section, key): (a's value, b's value) wherever the two answer files disagree."""
+    out = {}
+    for s in a.keys() | b.keys():
+        for k in a.get(s, {}).keys() | b.get(s, {}).keys():
+            x, y = a.get(s, {}).get(k), b.get(s, {}).get(k)
+            if x != y:
+                out[(s, k)] = (x, y)
+    return out
+
+
+class Variants(unittest.TestCase):
+    def test_each_directory_lints_clean_against_the_cd(self):
+        for name in VARIANTS:
+            with self.subTest(name):
+                self.assertEqual(mkoem.lint(IP32 / name, CD), [])
+
+    def test_the_shared_files_are_ip32_setup_byte_for_byte(self):
+        for name in VARIANTS:
+            for f in SHARED:
+                with self.subTest(name=name, file=f):
+                    self.assertEqual((IP32 / name / f).read_bytes(), (HERE / f).read_bytes())
+
+    def test_depth_variants_change_only_the_depth(self):
+        for name, bits in (("setup-16", 16), ("setup-32", 32)):
+            with self.subTest(name):
+                self.assertEqual(diff(BASE, sif(IP32 / name)), {("Display", "BitsPerPel"): ("8", str(bits))})
+
+    def test_depths_are_modes_the_gbe_offers_at_that_size(self):
+        text = (REPO / "crates/gbe/src/mode.rs").read_text()
+        self.assertIn("DEPTHS: [Depth; 3] = [Depth::Bits8, Depth::Bits16, Depth::Bits32]", text)
+        self.assertIn("width: 1024, height: 768", text)
+        for name, bits in (("setup-16", 16), ("setup-32", 32)):
+            d = sif(IP32 / name)["Display"]
+            self.assertEqual((d["XResolution"], d["YResolution"], d["BitsPerPel"]), ("1024", "768", str(bits)))
+
+    def test_depth_variants_keep_ip32_setups_installed_checks(self):
+        for name in ("setup-16", "setup-32"):
+            self.assertEqual((IP32 / name / "installed.toml").read_bytes(), (HERE / "installed.toml").read_bytes())
+
+
+class Server(unittest.TestCase):
+    def test_the_server_file_adds_the_licence_and_the_product_and_names_its_computer(self):
+        want = {
+            ("LicenseFilePrintData", "AutoMode"): (None, "PerServer"),
+            ("LicenseFilePrintData", "AutoUsers"): (None, "10"),
+            ("GuiUnattended", "AdvServerType"): (None, "SERVERNT"),
+            ("UserData", "ComputerName"): ("PROBE", "PROBESRV"),
+        }
+        self.assertEqual(diff(BASE, sif(IP32 / "setup-server")), want)
+
+    def test_checkinstall_asks_for_the_server_product_and_nothing_else_is_dropped(self):
+        base = tomllib.loads((HERE / "installed.toml").read_text())
+        srv = tomllib.loads((IP32 / "setup-server" / "installed.toml").read_text())
+        self.assertIn({"hive": "system", "key": "\\ControlSet001\\Control\\ProductOptions", "name": "ProductType", "expect": "ServerNT"}, srv["value"])
+        for table in ("service", "absent", "value"):
+            for row in base[table]:
+                self.assertIn(row, srv[table])
+
+    def test_the_depth_variants_stay_workstation(self):
+        for name in ("setup-16", "setup-32"):
+            s = sif(IP32 / name)
+            self.assertNotIn("LicenseFilePrintData", s)
+            self.assertNotIn("AdvServerType", s["GuiUnattended"])
+
+    def test_the_server_file_stays_at_the_base_depth(self):
+        self.assertEqual(sif(IP32 / "setup-server")["Display"]["BitsPerPel"], str(VARIANTS["setup-server"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

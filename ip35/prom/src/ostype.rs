@@ -9,7 +9,7 @@ pub const TABLE_REV_AT: u32 = 0x0e;
 pub const TABLE_REV: u8 = 4;
 /// The node flash's mode word, whose bit 15 is set for a big-endian start; it is in the third byte, bit 7.
 pub const MODE_WORD_AT: u32 = 0x64;
-const MODE_BYTE_AT: u32 = MODE_WORD_AT + 2;
+pub const MODE_BYTE_AT: u32 = MODE_WORD_AT + 2;
 /// The credit byte's armed value; see `CREDIT`.
 pub const CREDIT_ARMED: u8 = 0x80;
 
@@ -30,14 +30,14 @@ pub enum Why {
     NotLatched,
     /// No byte of the image holds the program-only credit, so clearing bit 15 would break the PROM's byte sum.
     NoCredit,
-    /// A little-endian start that wants IRIX: the way back belongs to the little-endian half.
-    WrongWay,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Run,
     Switch,
+    /// A little-endian start that wants IRIX: the way back (`ostype_le`).
+    Back,
     Stop(Why),
 }
 
@@ -47,7 +47,7 @@ pub enum Action {
 pub const fn decide(want: OsType, running_big: bool, word_big: bool, credit: u8) -> Action {
     match (want, running_big) {
         (OsType::Irix, true) | (OsType::Nt, false) => Action::Run,
-        (OsType::Irix, false) => Action::Stop(Why::WrongWay),
+        (OsType::Irix, false) => Action::Back,
         (OsType::Nt, true) if !word_big => Action::Stop(Why::NotLatched),
         (OsType::Nt, true) if credit != CREDIT_ARMED => Action::Stop(Why::NoCredit),
         (OsType::Nt, true) => Action::Switch,
@@ -55,6 +55,7 @@ pub const fn decide(want: OsType, running_big: bool, word_big: bool, credit: u8)
 }
 
 /// Console lines, NUL-ended for the PROM's printf, kept in code pieces: `.rodata` lands past the end of the PROM's RAM copy.
+#[macro_export]
 macro_rules! text {
     ($name:ident, $s:expr) => {
         #[cfg_attr(not(test), unsafe(link_section = ".text.ovf.fn_05594.osdata"))]
@@ -64,7 +65,6 @@ macro_rules! text {
 text!(SWITCHING, b"os_type is \"nt\" and this machine started in IRIX mode.\nSwitching to Windows NT mode and restarting...\n\0");
 text!(NOT_LATCHED, b"os_type is \"nt\" but the last restart did not change the byte order: power off and on, or setenv os_type irix.\n\0");
 text!(NO_CREDIT, b"os_type is \"nt\" but this image has no program-only switch: staying in IRIX mode.\n\0");
-text!(WRONG_WAY, b"os_type is \"irix\" but this machine started in Windows NT mode: this half cannot switch back.\n\0");
 text!(FLASH_FAILED, b"os_type is \"nt\" but the flash write failed: staying in IRIX mode.\n\0");
 /// The credit: its top bit is in the image's byte sum (the overlay balances it) and goes with bit 15, so the sum stays zero.
 #[cfg_attr(not(test), unsafe(link_section = ".text.ovf.fn_05594.osdata"))]
@@ -73,13 +73,7 @@ pub static CREDIT: [u8; 4] = [CREDIT_ARMED, 0, 0, 0];
 impl Why {
     #[inline(always)]
     pub fn text(self) -> &'static [u8] {
-        if self == Why::NotLatched {
-            &NOT_LATCHED
-        } else if self == Why::NoCredit {
-            &NO_CREDIT
-        } else {
-            &WRONG_WAY
-        }
+        if self == Why::NotLatched { &NOT_LATCHED } else { &NO_CREDIT }
     }
 }
 
@@ -89,10 +83,19 @@ pub struct Part {
     pub wide: bool,
     pub unlock0: u32,
     pub unlock1: u32,
+    pub probe: Probe,
 }
 
-pub const IP27_PART: Part = Part { wide: false, unlock0: 0x5555, unlock1: 0x2aaa };
-pub const IP35_PART: Part = Part { wide: true, unlock0: 0x555, unlock1: 0x2aa };
+/// How the shipped PROMs identify the part (`nodeflash::install::Probe`).
+pub enum Probe {
+    /// Autoselect, with the manufacturer and device identifiers the IP27 PROM accepts.
+    Ids(&'static [(u16, u16)]),
+    /// A CFI query that names the AMD command set (IP35).
+    Cfi,
+}
+
+pub const IP27_PART: Part = Part { wide: false, unlock0: 0x5555, unlock1: 0x2aaa, probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]) };
+pub const IP35_PART: Part = Part { wide: true, unlock0: 0x555, unlock1: 0x2aa, probe: Probe::Cfi };
 
 /// The cycle-level access to the part: values carry one unit, and a read gives the unit as the part holds it.
 pub trait Bus {
@@ -112,7 +115,7 @@ const DQ5: u16 = 0x20;
 
 impl Part {
     #[inline(always)]
-    fn mask(&self) -> u16 {
+    pub fn mask(&self) -> u16 {
         if self.wide { 0xffff } else { 0xff }
     }
 }
@@ -129,13 +132,13 @@ pub fn read_byte<B: Bus>(b: &mut B, part: &Part, offset: u32) -> u8 {
 }
 
 #[inline(always)]
-fn reset<B: Bus>(b: &mut B) {
+pub fn reset<B: Bus>(b: &mut B) {
     b.write(0, 0xf0);
 }
 
-/// Waits until a read returns `want`; a set DQ5 with another read, or the time running out, is a failure.
+/// Waits until a read returns `want`; a set DQ5 with another read, or `timeout_us` running out, is a failure.
 #[inline(always)]
-fn poll<B: Bus>(b: &mut B, part: &Part, unit: u32, want: u16) -> Result<(), Error> {
+pub fn poll<B: Bus>(b: &mut B, part: &Part, unit: u32, want: u16, timeout_us: u32) -> Result<(), Error> {
     let mut waited = 0;
     loop {
         let v = b.read(unit) & part.mask();
@@ -145,13 +148,23 @@ fn poll<B: Bus>(b: &mut B, part: &Part, unit: u32, want: u16) -> Result<(), Erro
         if v & DQ5 != 0 && b.read(unit) & part.mask() == want {
             return Ok(());
         }
-        if v & DQ5 != 0 || waited >= PROGRAM_TIMEOUT_US {
+        if v & DQ5 != 0 || waited >= timeout_us {
             reset(b);
             return Err(Error::Timeout);
         }
         b.delay_us(1);
         waited += 1;
     }
+}
+
+/// One program cycle: the unlock, the unit, and the wait for it to read back as written.
+#[inline(always)]
+pub fn program_unit<B: Bus>(b: &mut B, part: &Part, unit: u32, want: u16) -> Result<(), Error> {
+    b.write(part.unlock0, 0xaa);
+    b.write(part.unlock1, 0x55);
+    b.write(part.unlock0, 0xa0);
+    b.write(unit, want);
+    poll(b, part, unit, want, PROGRAM_TIMEOUT_US)
 }
 
 /// Clears the top bit of the byte at `offset` (an even offset on a wide part, whose unit holds it as bit 15), as
@@ -162,11 +175,7 @@ fn clear_top_bit<B: Bus>(b: &mut B, part: &Part, offset: u32) -> Result<(), Erro
     let cur = b.read(unit) & part.mask();
     let want = cur & !bit;
     if want != cur {
-        b.write(part.unlock0, 0xaa);
-        b.write(part.unlock1, 0x55);
-        b.write(part.unlock0, 0xa0);
-        b.write(unit, want);
-        poll(b, part, unit, want)?;
+        program_unit(b, part, unit, want)?;
     }
     if b.read(unit) & part.mask() != want {
         return Err(Error::Verify);
@@ -195,6 +204,8 @@ pub trait Platform: Bus {
     fn halt_others(&mut self);
     /// Cold-resets the node. A board never comes back from it.
     fn reset(&mut self);
+    /// The way back to IRIX from a little-endian start, apart so a board can keep it in a piece of its own.
+    fn back(&mut self, part: &Part);
     /// The switch itself, apart so a board can keep it in a piece of its own.
     #[inline(always)]
     fn switch(&mut self, part: &Part)
@@ -238,6 +249,7 @@ pub fn early_check<P: Platform>(p: &mut P, part: &Part) {
         Action::Run => {}
         Action::Stop(why) => p.say(why.text()),
         Action::Switch => p.switch(part),
+        Action::Back => p.back(part),
     }
 }
 
@@ -262,6 +274,9 @@ mod board {
     const NI_PORT_RESET: u64 = HUB + 0x68_0008;
 
     pub struct Ip35;
+
+    // The Origin 300's way back is the little-endian stage's, not this PROM's.
+    text!(WRONG_WAY, b"os_type is \"irix\" but this machine started in Windows NT mode: this half cannot switch back.\n\0");
 
     impl Bus for Ip35 {
         /// A write is a 16-bit unit in a doubleword store at eight times the unit address, as the PROM's flash writer does.
@@ -323,6 +338,10 @@ mod board {
         #[inline(always)]
         fn switch(&mut self, _part: &Part) {
             flip();
+        }
+        #[inline(always)]
+        fn back(&mut self, _part: &Part) {
+            self.say(&WRONG_WAY);
         }
     }
 
@@ -426,11 +445,12 @@ mod tests {
         said: usize,
         halts: u32,
         resets: u32,
+        backs: u32,
     }
 
     impl Board {
         fn new(part: &Part, nv_byte: u8) -> Board {
-            Board { nor: Nor::new(part), nv_rev: Some(TABLE_REV), nv_byte, big: true, credit_at: 0x96, says: [None; 8], said: 0, halts: 0, resets: 0 }
+            Board { nor: Nor::new(part), nv_rev: Some(TABLE_REV), nv_byte, big: true, credit_at: 0x96, says: [None; 8], said: 0, halts: 0, resets: 0, backs: 0 }
         }
     }
 
@@ -474,6 +494,10 @@ mod tests {
         fn reset(&mut self) {
             self.resets += 1;
         }
+        #[inline(always)]
+        fn back(&mut self, _part: &Part) {
+            self.backs += 1;
+        }
     }
 
     const PARTS: [Part; 2] = [IP27_PART, IP35_PART];
@@ -499,7 +523,7 @@ mod tests {
         assert_eq!(decide(OsType::Nt, true, false, CREDIT_ARMED), Stop(Why::NotLatched));
         assert_eq!(decide(OsType::Nt, true, true, 0), Stop(Why::NoCredit));
         assert_eq!(decide(OsType::Nt, true, true, 0x7f), Stop(Why::NoCredit));
-        assert_eq!(decide(OsType::Irix, false, false, 0), Stop(Why::WrongWay));
+        assert_eq!(decide(OsType::Irix, false, false, 0), Back);
         // nothing but the one state switches, whatever the other inputs
         for (want, big, word, credit) in [(OsType::Irix, true, true, 0x80), (OsType::Irix, false, true, 0x80), (OsType::Nt, false, true, 0x80)] {
             assert_ne!(decide(want, big, word, credit), Switch);
@@ -581,19 +605,23 @@ mod tests {
     }
 
     #[test]
-    fn a_little_endian_start_that_wants_irix_is_left_to_the_other_half() {
+    fn a_little_endian_start_that_wants_irix_goes_to_the_way_back_and_writes_nothing_itself() {
         for part in &PARTS {
             let mut b = Board::new(part, 0);
             b.big = false;
             early_check(&mut b, part);
-            assert_eq!((b.nor.programs, b.resets, b.said), (0, 0, 1));
-            assert_eq!(b.says[0], Some(&WRONG_WAY[..]));
+            assert_eq!((b.nor.programs, b.resets, b.said, b.backs), (0, 0, 0, 1));
+            // a stored nt on a little-endian start is where it should be
+            let mut c = Board::new(part, 1);
+            c.big = false;
+            early_check(&mut c, part);
+            assert_eq!((c.nor.programs, c.resets, c.said, c.backs), (0, 0, 0, 0));
         }
     }
 
     #[test]
     fn every_line_ends_in_one_nul_and_the_credit_is_one_top_bit() {
-        for t in [&SWITCHING[..], &NOT_LATCHED[..], &NO_CREDIT[..], &WRONG_WAY[..], &FLASH_FAILED[..]] {
+        for t in [&SWITCHING[..], &NOT_LATCHED[..], &NO_CREDIT[..], &FLASH_FAILED[..]] {
             assert_eq!(t.iter().filter(|c| **c == 0).count(), 1);
             assert_eq!(t.last(), Some(&0));
             assert!(!t.contains(&b'%'));

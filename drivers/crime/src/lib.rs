@@ -19,8 +19,8 @@ use core::ptr;
 use core::slice;
 
 use crime::probe;
+use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, IOCTL_SAY, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
 use crime::tri::load_depth_table;
-use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, IOCTL_SAY, RE_BASE, RE_WINDOW};
 use crime::nt_io::{Pool, Window};
 use crime::refresh::{self, Refresher};
 use crime::rule::{self, Rule};
@@ -101,9 +101,9 @@ const fn most_depth_tiles() -> u32 {
     most
 }
 
-/// The tile list, then the largest mode's tiles, the largest depth buffer's (80 for 1280 x 1024) and a tile of slack to align
-/// the pool to 64 KiB.
-const POOL_TILES: u32 = 1 + most_tiles() + most_depth_tiles();
+/// The tile list, then the largest mode's tiles, the largest depth buffer's (80 for 1280 x 1024), the texture area and a tile
+/// of slack to align the pool to 64 KiB.
+const POOL_TILES: u32 = 1 + most_tiles() + most_depth_tiles() + TEX_POOL_TILES;
 const POOL_BYTES: u32 = (POOL_TILES + 1) * TILE_BYTES;
 /// The largest mode's mirror: what GDI draws on, in memory the engine reads by DMA.
 const MIRROR_BYTES: u32 = most_mirror_bytes();
@@ -593,6 +593,9 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
                     mirror: d.mirror as u32,
                     mirror_phys: d.mirror_phys,
                     depth_first: most_tiles(),
+                    tiles_phys: d.tile_phys(0),
+                    tex_first: most_tiles() + most_depth_tiles(),
+                    tex_count: TEX_POOL_TILES,
                 };
                 sb.Information = size_of::<RegsReply>() as u32;
                 ok

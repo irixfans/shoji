@@ -14,6 +14,9 @@ const CRS_REVISION: u32 = 6;
 /// The cursor's four colour-map entries start here ([`crate::xmap9::CURSOR_CMAP_MSB`] shifted left by 5); code 0 is transparent.
 pub const CURSOR_BASE: u16 = (crate::xmap9::CURSOR_CMAP_MSB as u16) << 5;
 
+/// RGB ramp 2 sits at colour-map addresses 0x1F00 to 0x1FFF, where NetBSD loads its 24-bit identity ramp.
+pub const RAMP2: u16 = 0x1f00;
+
 /// Colour map 0's revision register: bits 2:0 the map's revision, 6:4 the board revision, 7 an 8-bit board (above board revision 1).
 pub fn revision<B: Block>(r: &mut Rex3<B>) -> Result<u8, Timeout> {
     r.wait_backend_idle()?;
@@ -43,6 +46,15 @@ pub fn set_entry<B: Block>(r: &mut Rex3<B>, index: u16, rgb: [u8; 3]) -> Result<
         dcb::mode(dcb::CMAP_ALL, CRS_PALETTE, PROTOCOL | dcb::W3),
         (rgb[0] as u32) << 24 | (rgb[1] as u32) << 16 | (rgb[2] as u32) << 8,
     );
+    Ok(())
+}
+
+/// Loads ramp 2 with entry `i` = (i, i, i), so 24-bit pixels reach the DAC unchanged. How the map applies the ramp address
+/// to each channel is unknown (no colour map specification is held); NetBSD's expectation is all this rests on.
+pub fn load_identity_ramp<B: Block>(r: &mut Rex3<B>) -> Result<(), Timeout> {
+    for i in 0..=255u8 {
+        set_entry(r, RAMP2 + i as u16, [i; 3])?;
+    }
     Ok(())
 }
 

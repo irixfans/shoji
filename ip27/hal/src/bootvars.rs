@@ -39,11 +39,28 @@ pub fn get<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], out: &mut [
     }
     table(b, nvram).load(env);
     let Some(v) = env.get(name) else { return ENOENT };
+    copy_out(v, out)
+}
+
+fn copy_out(v: &[u8], out: &mut [u8]) -> u32 {
     let Some(room) = out.len().checked_sub(1) else { return ENOMEM };
     let n = v.len().min(room);
     out[..n].copy_from_slice(&v[..n]);
     out[n] = 0;
     if n < v.len() { ENOMEM } else { ESUCCESS }
+}
+
+/// The station address is not in the PROM's table: it comes from the IOC3's one-wire part ([`crate::onewire`]).
+pub fn is_eaddr(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"eaddr")
+}
+
+/// `eaddr`'s value as `xx:xx:xx:xx:xx:xx`; `ENOENT` when no part gave an address.
+pub fn eaddr(addr: Option<[u8; 6]>, out: &mut [u8]) -> u32 {
+    match addr {
+        Some(a) => copy_out(&crate::onewire::format(&a), out),
+        None => ENOENT,
+    }
 }
 
 pub fn set<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
@@ -102,6 +119,18 @@ mod tests {
         assert_eq!(set(&mut r, BASE, &mut env, b"LASTKNOWNGOOD", b"True"), ESUCCESS);
         assert_eq!(get_s(&mut r, &mut env, b"LASTKNOWNGOOD"), (ESUCCESS, b"True".to_vec()));
         assert_eq!(get_s(&mut r, &mut Env::new(), b"LASTKNOWNGOOD").0, ENOENT);
+    }
+
+    #[test]
+    fn eaddr_reads_as_colon_separated_hex_and_is_enoent_without_a_part() {
+        let mut out = [0xaau8; 20];
+        assert_eq!(eaddr(Some([0x08, 0, 0x69, 0x0c, 0x4c, 0x3b]), &mut out), ESUCCESS);
+        assert_eq!(&out[..18], b"08:00:69:0c:4c:3b\0");
+        assert_eq!(eaddr(None, &mut out), ENOENT);
+        let mut small = [0xffu8; 6];
+        assert_eq!(eaddr(Some([1; 6]), &mut small), ENOMEM);
+        assert_eq!(small, *b"01:01\0");
+        assert!(is_eaddr(b"EADDR") && is_eaddr(b"eaddr") && !is_eaddr(b"eaddr2"));
     }
 
     #[test]

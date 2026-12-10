@@ -66,7 +66,8 @@ unsafe fn profile_interrupt(frame: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     let s = crate::exports::state();
-    irq::dispatch_bank0(&mut Mmio, || s.enables.hub0, |vector| {
+    let cpu = pcr().Number as usize;
+    irq::dispatch_bank0(&mut Mmio, || s.enables[cpu].hub0, |vector| {
         #[cfg(feature = "trace")]
         if let Some(u) = s.uart {
             let mut t = fault::Text::new();
@@ -139,7 +140,7 @@ unsafe fn clock_tick(b: &mut Mmio, frame: *mut c_void) {
             let w = s.platform.bridge_widget;
             let mut t = fault::Text::new();
             let _ = core::fmt::Write::write_fmt(&mut t, format_args!("pend0 {:#x} mask0 {:#x} bridge status {:#x} enable {:#x}\n",
-                hub::hub64(b, hub::HUB_PI + hub::pi::INT_PEND0), s.enables.hub0,
+                hub::hub64(b, hub::HUB_PI + hub::pi::INT_PEND0), s.enables[pcr().Number as usize].hub0,
                 bridge::bridge32(b, w, bridge::INT_STATUS), bridge::bridge32(b, w, bridge::INT_ENABLE)));
             crate::console::put_str(b, u, t.bytes());
         }

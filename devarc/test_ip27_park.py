@@ -195,6 +195,16 @@ class Park(unittest.TestCase):
                     h = hub(cpu_num, slot, pb)
                     self.assertEqual(self.first_ready(1, h, 4), [want])
 
+    def test_a_node_that_was_never_numbered_takes_no_block(self):
+        # only node 1 is numbered; a further node's Hub still reads node 0 and its processors wait
+        h = hub(0, 6, 1)
+        h[0x01600000] = 0
+        mem = {}
+        spb(mem, 4)
+        cpu = Cpu(1, h, mem)
+        self.assertEqual(cpu.run(), "timeout")
+        self.assertEqual(ready_block(mem, 4), [])
+
     def test_the_origin_200_second_processor_takes_block_1(self):
         self.assertEqual(self.first_ready(0, hub(1, SLOT0, 1), 2), [1])
 

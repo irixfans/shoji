@@ -26,3 +26,12 @@ source = "build:rad4.sys"
 [[file]]
 dest = "MIPS/JAZZG364.SYS"
 source = "build:display"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]

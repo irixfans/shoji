@@ -298,6 +298,15 @@ name = "kona-defs"
 version = "0.0.0"
 
 [[package]]
+name = "kona-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+ "kona",
+ "kona-defs",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -639,5 +648,12 @@ name = "xbow"
 version = "0.0.0"
 dependencies = [
  "hub",
+ "mmio",
+]
+
+[[package]]
+name = "z85c30"
+version = "0.0.0"
+dependencies = [
  "mmio",
 ]

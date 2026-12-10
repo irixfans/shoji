@@ -1,0 +1,36 @@
+; ioc3ser, the serial driver for the IOC3's port B, as its own service beside stock Serial. Run from cmdlines.txt: rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Ioc3.Files
+
+[DefaultInstall.Services]
+AddService = ioc3ser, 0x00000002, Ioc3.Service
+
+[DestinationDirs]
+Ioc3.Files = 12
+
+[Ioc3.Files]
+ioc3ser.sys
+
+[SourceDisksNames]
+1 = "SGI serial drivers",,0
+
+[SourceDisksFiles]
+ioc3ser.sys = 1
+
+[Ioc3.Service]
+ServiceType    = 1
+StartType      = 1
+ErrorControl   = 1
+ServiceBinary  = %12%\ioc3ser.sys
+LoadOrderGroup = Base
+
+; Not part of DefaultInstall: keeps stock Serial from probing a port ioc3ser claims (probe D has not run).
+; InstallHinfSection DisableStockSerial 128 <path>\oemsetup.inf
+[DisableStockSerial]
+AddReg = Stock.Disable
+
+[Stock.Disable]
+HKLM,"System\CurrentControlSet\Services\Serial",Start,0x00010001,4

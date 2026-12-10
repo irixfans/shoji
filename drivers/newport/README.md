@@ -19,7 +19,7 @@ fixed list of names, and no doubleword store in the code.
 ## Design
 
 Newport has no host-addressable pixels, so the display driver draws through REX3 itself and the
-miniport does not touch pixels. It reports one mode (1280x1024, 8 bits, palette-driven) and sets it: it
+miniport does not touch pixels. It reports the boot mode (1280x1024, 8 bits, palette-driven) and, when the board reports 24 planes (`newport::board`, read once at `HwInitialize`: colour map revision and XMAP9 configuration agree), a second, 1280x1024 at 32 bits a pixel with masks `0x0000FF`, `0x00FF00`, `0xFF0000` (REX3's host pixel, red low). The boot mode stays first, so GDI's default and Setup's text mode are unchanged. It sets the chosen mode: it
 first finds which byte lanes REX3 reads from a word store (an XMAP9 read-back, as the newport repository's `devices/rex3/byte-lanes.md` describes;
 it refuses the mode when the read-back settles nothing rather than guess), then turns on the VC2 display, timing, display-ID and cursor
 functions (the timing tables stay the firmware's), clips off, and sets all 32 XMAP9 mode entries to colour index, 8 bits, gamma bypassed. The colour map
@@ -34,7 +34,11 @@ current mode, set mode, reset, colour registers, pointer capabilities: none, so 
 (`IOCTL_VIDEO_MAP_VIDEO_MEMORY`); answering it with "not implemented" stops Setup with status `(0x5, 0xc0000002)`. The miniport then maps the memory
 the firmware reserved for a shadow of the screen and arms a 33 ms timer whose DPC scans eight bands (16 scan lines each) and pushes up to two changed bands through
 REX3, a pixel a word (`newport::refresh`). The timer starts only on that request, so a desktop under `newport.dll` is never overdrawn from the shadow. A config block
-with no shadow of a frame leaves the request refused, as before.
+with no shadow of a frame leaves the request refused, as before, and so does any RGB mode: the shadow is an 8-bit frame, so the refresher is never armed there and `IOCTL_VIDEO_SET_COLOR_REGISTERS` is refused (an RGB mode has no palette). `IOCTL_REGS` also returns the mode's bits per pixel, which `newport.dll` uses to pick its depth.
+
+## Install
+
+`oemsetup.inf` is the Display applet's INF (Display Type, Change, Have Disk): it copies `newport.sys`, `newport.dll` and the ICD `newptgl.dll`, makes the `newport` service (system start, group Video), writes `InstalledDisplayDrivers = newport` with `VgaCompatible = 0` and registers `OpenGLDrivers\newport = newptgl`. No Microsoft file is named. The layout is the one the NT 4.0 DDK's `videoinf.exe` writes; whether the applet reads the ICD sections without the install section naming them is unverified on a guest. The checks are in [`drivers/crime/test_oemsetup.py`](../crime/test_oemsetup.py).
 
 ## What it reads
 
@@ -57,4 +61,5 @@ Unverified:
 
 - Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU: iris models the fixed-lane rule and the probe finds it there; no hardware has answered.
 - The by-value 64-bit arguments (`PHYSICAL_ADDRESS` to `VideoPortGetDeviceBase`) worked on this run, which does not say they are laid out as the shipped drivers' are.
+- The 24-bit mode has not been run on any board or guest. iris's Indy reports a board revision without a depth bit, so it offers the boot mode only. The 24-bit setup follows the newport repository's pages (XMAP9 table 3f, NetBSD's ramp 2 identity load); see `crates/newport` for what is unknown there.
 - The XMAP9 mode-write strobe is stretched for the slowest pixel clock, and the XMAP9 configuration register (8 or 24-bit system) is left as the firmware set it.

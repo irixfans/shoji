@@ -1,0 +1,36 @@
+; ioc4ser, the serial driver for the IOC4's UART 1, as its own service beside stock Serial. Run from cmdlines.txt: rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Ioc4.Files
+
+[DefaultInstall.Services]
+AddService = ioc4ser, 0x00000002, Ioc4.Service
+
+[DestinationDirs]
+Ioc4.Files = 12
+
+[Ioc4.Files]
+ioc4ser.sys
+
+[SourceDisksNames]
+1 = "SGI serial drivers",,0
+
+[SourceDisksFiles]
+ioc4ser.sys = 1
+
+[Ioc4.Service]
+ServiceType    = 1
+StartType      = 1
+ErrorControl   = 1
+ServiceBinary  = %12%\ioc4ser.sys
+LoadOrderGroup = Base
+
+; Not part of DefaultInstall: keeps stock Serial from probing a port ioc4ser claims (probe D has not run).
+; InstallHinfSection DisableStockSerial 128 <path>\oemsetup.inf
+[DisableStockSerial]
+AddReg = Stock.Disable
+
+[Stock.Disable]
+HKLM,"System\CurrentControlSet\Services\Serial",Start,0x00010001,4

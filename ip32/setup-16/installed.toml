@@ -1,0 +1,24 @@
+# What the disk Setup makes from this directory must hold, for tools/ntsetup/checkinstall, beside the files the built manifest hashes.
+
+# observed on the Origin 300 (same CD, same text-mode route): Setup leaves the stock keyboard service at Start 4 when ours is installed.
+# Not yet seen on the O2.
+[[service]]
+name = "i8042prt"
+start = 4
+
+# Setup copies no i8042prt.sys (observed on the Origin 300), and none of ours goes by that name
+[[absent]]
+drive = "D"
+path = "/WINNT/system32/drivers/i8042prt.sys"
+
+# Setup deletes its local source when it finishes (observed on the Origin 300)
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"
+
+# the ICD registration from inf/opengl.inf
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "crime"
+expect = "crimegl"

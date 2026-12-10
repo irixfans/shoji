@@ -87,6 +87,7 @@ in_tooling() {
   python3 -I /src/tools/defs-pin/defs-pin check
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   python3 -I /src/tools/toolchain/test_test_host.py
+  python3 -I /src/tools/toolchain/test_shared_target.py
   python3 -I /src/tools/toolchain/test_build_all.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)

@@ -9,6 +9,8 @@
 #![feature(asm_experimental_arch)]
 
 pub mod hw;
+#[cfg(feature = "os-type")]
+pub mod ostype;
 // One module per work package, named for the flash range it covers (see README.md).
 pub mod pk_a;
 pub mod pk_b;

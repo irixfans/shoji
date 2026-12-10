@@ -1,0 +1,36 @@
+; maceser, the serial driver for the O2's second MACE UART, as its own service beside stock Serial. Run from cmdlines.txt: rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Mace.Files
+
+[DefaultInstall.Services]
+AddService = maceser, 0x00000002, Mace.Service
+
+[DestinationDirs]
+Mace.Files = 12
+
+[Mace.Files]
+maceser.sys
+
+[SourceDisksNames]
+1 = "SGI serial drivers",,0
+
+[SourceDisksFiles]
+maceser.sys = 1
+
+[Mace.Service]
+ServiceType    = 1
+StartType      = 1
+ErrorControl   = 1
+ServiceBinary  = %12%\maceser.sys
+LoadOrderGroup = Base
+
+; Not part of DefaultInstall: keeps stock Serial from probing a port maceser claims (probe D has not run).
+; InstallHinfSection DisableStockSerial 128 <path>\oemsetup.inf
+[DisableStockSerial]
+AddReg = Stock.Disable
+
+[Stock.Disable]
+HKLM,"System\CurrentControlSet\Services\Serial",Start,0x00010001,4

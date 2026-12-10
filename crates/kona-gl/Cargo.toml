@@ -1,0 +1,13 @@
+[package]
+name = "kona-gl"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "The InfiniteReality (KONA) pipe as a gl-core back end: object-space vertices and changed state become the GL token words the pipe's firmware runs, which kona's display driver checks and writes to the command FIFO"
+
+[dependencies]
+gl-core = { path = "../gl-core" }
+kona-defs = { path = "../kona-defs" }
+
+[dev-dependencies]
+kona = { path = "../kona" }

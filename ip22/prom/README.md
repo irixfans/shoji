@@ -20,6 +20,7 @@ for that function, so code pointers the PROM stores and every `jal` into it stil
 | `slice3prog/` | slice 3's test program, our own code: the stock PROM loads it from a volume header and it prints one line through ARCS Write (`build.sh OUT` writes `OUT/slice3prog.elf`; unproven: slice 3 is not captured, [definition](slices.d/s3.txt)) |
 | `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `targets/mips-r4000-none.json` | 32-bit big-endian MIPS III, o32 |
+| `src/ostype.rs`, `tools/test_ostype.py` | the `os-type` feature's os_type check: the table byte and checksum, the EEPROM write and the restart; host tests, not hooked in (below) |
 | `build.sh` | builds `ip24prom.elf` in the toolchain image (`FEATURES=boot-art` for the badge switch) |
 | `../../tools/pack/funcmap.py --text`, `overlay.py --profile ip24`, `modmap.py`, `asmgen.py` | the function list, the overlay of the ELF onto the user's image, the module map, and the `naked_asm!` item for one function of the user's image (`asmgen.py IMAGE functions.txt OFFSET NAME`, run in the toolchain image) |
 | `../../tools/compare/scenario.py --machine indy`, `promtrace.py --machine indy` | the iris capture and the comparison |
@@ -44,6 +45,10 @@ The Indy runs only on iris, and the comparison needs iris's bus trace: `det/prom
 8254 and the DS1386 on the machine's instruction count, which is what makes two runs of one image identical. The build is the Launcher tool's
 `iris-build --src IRIS_TREE -- cargo build --release --bin iris --features ci_clock` (2 minutes 20 seconds from cold). `scenario.py` starts the machine parked (`--ci`), turns the trace on
 with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace after the console byte that completes the stop text.
+
+## os_type
+
+`build.sh --features os-type OUTDIR` compiles `src/ostype.rs` ([os-type](../../docs/designs/os-type.md)): the choice is byte 242 of the 256-byte settings table in the DS1386's battery RAM (one of the eight bytes the table lists as free; whether IRIX uses them is unknown), kept valid by the table's checksum, which the code recomputes after the write. For NT on a big-endian start it flips both byte-order bits of the CPU-board EEPROM's word 0 (mask `0x8400`, with a timeout the stock write wait lacks), reads them back, and stores `WR_ST` with `LITTLE` to CPUCTRL0 at the big-endian view `0xbfa00004`. It refuses an invalid table, a word 0 whose two bits disagree, and a restart that did not latch (word 0 already little-endian), and then writes nothing. Nothing calls it: the stock reset routine flips a little-endian start straight back, and there is no little-endian Indy PROM yet, so the feature's image is the stock one byte for byte. Unknown: whether `WR_ST` reloads the EEPROM and `LITTLE`, and the Indigo2's store (the HPC3's EEPROM, not the DS1386). Host tests: `python3 -m unittest test_ostype` in `tools/`.
 
 ## Work packages
 

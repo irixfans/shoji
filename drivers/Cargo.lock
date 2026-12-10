@@ -390,6 +390,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kona-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+ "kona-defs",
+]
+
+[[package]]
+name = "kona-gl-dll"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
+ "kona",
+ "kona-gl",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -830,6 +847,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
 
 [[package]]
+name = "sccser"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "nt-mem",
+ "ntglue",
+ "serialport",
+ "z85c30",
+]
+
+[[package]]
 name = "seeq8003"
 version = "0.0.0"
 dependencies = [
@@ -937,3 +965,10 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "z85c30"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]

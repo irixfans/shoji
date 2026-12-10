@@ -5,11 +5,19 @@ sequence, the map RAM test, the command writer with the finish rule for a cut co
 image-write push and solid fills, and what the miniport and display driver need of it (the display node the stage writes, the KX window, the private request that hands the DLL what the attach found).
 Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the fill half of E.
 
+- `lanes`: `Lanes` (the `mmio::Lane` rule and the `SYS_END` setting the probe chose) and `Rule`, the writer's store rule over it.
 - `probe`: `probe_lanes` sends the textport sync probe (`1, 9, 0`, reply `0x1234abcd`) under each of six candidates, IRIX's
-  `SYS_END` setting first and then cleared, each over the three `mmio::Lane` rules, and returns the first that answers.
+  `SYS_END` setting first and then cleared, each over the three `mmio::Lane` rules, those of the rule the identity word read under going first, and returns the first that answers.
   `None` means refuse the mode. `start_arm` is the ARM start from the EEPROM that `bring_up` runs before one retry.
-- `attach`: `bring_up` checks identity and classification, finds the lanes, runs `attach` (the four recorded writes, see
-  `steps`) and the map RAM test. `Pipe::writer` builds the `cmd-core` writer for the command page.
+- `attach`: `bring_up` checks identity (read under each lane rule) and classification (`SUBSYSTEM` must be 0), finds the lanes, runs `attach`
+  (the four recorded writes, see `steps`), the map RAM test and `load_display_ids`. `paint_display_id` then paints display ID 0 over the
+  screen. `Pipe::writer` builds the `cmd-core` writer for the command page.
+- `board`: `probe` makes IRIX's two reads through the display-bus port (selectors `0x8800` and `0x0b00`) and `classify` names the product,
+  `Kind::Ir3` (board set 5), `Kind::Ir4` (6) or `Unspecified` (anything else, which includes IR2, IR2E and Reality). `node_agrees` is the miniport's check
+  that a display node naming a board matches the read.
+- `display`: the display node the firmware stage writes and the miniport parses (`Config`, version 2; version 1 reads as an unspecified board).
+- `kx`: the pipe through the KX window, the access path the miniport and display driver use (feature `kx`, MIPS builds only).
+- `head`: `TextHead`, the pipe as the HAL's text head: solid boxes through `gdi::Chip`, which needs no firmware.
 - `mapram`: `test` writes `0x10000000 | index` to every entry and reads it back; `entries` is the count from the classification word.
 - `wire`: the wire-length table (payload words after the token; a command's length adds the token), `owed` (the finish rule
   as data: the words a cut command still owes, written as `PAD_WORD` zeros and no more) and the writer's framing and flow status. `Writer::pad` is the STOP-time finish.
@@ -32,9 +40,24 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   longer than the FIFO and `Writer::send` takes no command that long, with the accounting exact after every word so `pad` can
   finish it. `fill` sends `X_LOADGC`, `X_LOADCLIP`, `X_BOX` (and `X_LOADPOS` once, first). Copies, text, patterns, the pointer
   and the 8-bit palette are declined (K9, K10), so the platform pushes them.
+- `glwire`: the wire lengths of 128 GL tokens and `check`, which accepts a run only as whole commands of that table; privileged
+  tokens and the packed byte and short forms are not in it. `wire::XFramer` falls back to it, so the writer's cut-command rule covers GL commands.
+- `glctx`: the pipe's owner and the privileged packets of a GL context switch (deactivate and wait for event `0x101`, load or init,
+  clip, read-clip, bank, activate), planned as data and run over a `Bus`. Refuses where the pages are silent: no pinned save area or
+  return page, no way to wait for the event, an X token in a GL context, a switch back to the desktop.
+- `glsub`: the `CREATE` and `SUBMIT` sub-escapes the ICD sends and `Port`, which answers them over a `Chip` (1 done, -1 bad or given
+  up, 0 unsupported). `Chip::gl_run` writes a checked run; `Chip::privileged` frames a packet with the kicks.
 
 ## Gaps
 
+- The Onyx 3000 and Onyx 350 attach is not built: the widget window form (`0x9200000000000000 + (nasid << 33) + (widget << 24)`), the
+  Bedrock's credit rule for the widget control register, `hub_setup_prb` where a textport is active, and the interrupt words are documented
+  (chips `platforms/ip35/graphics-widget-attach.md`, kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`) but nothing here reads
+  them, so `attach` takes the control fields from its caller and `display` computes the window as `widget << 24`, the Onyx2's form. Which widget the
+  Onyx 3000's N-brick pipe sits on is unknown, and nothing attaches it. Per kona `ir4-against-ir3.md` the Onyx 350's IR4 has the same
+  registers and firmware as IR3; what this crate models of the difference is `board::Kind` (board set 6, texture code 6).
+- The display DLL does not route `CREATE` and `SUBMIT` to `Port` yet (gdi-core has no hook for a head's sub-escapes), and no pinned memory or
+  event wait exists for a second GL context: `Port` runs one context, the others answer unsupported.
 - It has run against QEMU's `sgi-kona` model only (`onyx2-rack`, `product=ir3`; the rack refuses `ir2`): the stage attaches, the
   miniport attaches again and the DLL fills and pushes, in `onyx2-kona-desktop`. The probe passes on the model by construction and
   proves nothing about silicon, and no start-up packet sequence is sent (K1): the model draws from power-up. The firmware load has run on host tests with

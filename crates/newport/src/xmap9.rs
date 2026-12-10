@@ -5,11 +5,15 @@ use mmio::Block;
 use crate::rex3::{dcb, reg, Lanes, Rex3, Timeout};
 
 pub mod crs {
+    pub const CONFIG: u32 = 0;
     pub const FIFO_AVAIL: u32 = 2;
     pub const CURSOR_CMAP_MSB: u32 = 3;
     pub const MODE_TABLE: u32 = 5;
     pub const MODE_ADDR: u32 = 7;
 }
+
+/// Configuration register bit 2: set on an 8-bit system, clear on a 24-bit one. The firmware writes it to match the depth it found.
+pub const CONFIG_8BIT_SYSTEM: u8 = 1 << 2;
 
 /// What IRIX writes to the cursor colour-map MSB: with the 2-bit cursor code it addresses colour-map entries 0x1CE0 to 0x1CE3.
 pub const CURSOR_CMAP_MSB: u8 = 0xe7;
@@ -20,6 +24,10 @@ pub const ENTRIES: u32 = 32;
 /// One entry: colour index, 8 bits per pixel, colour map base 0, gamma bypassed
 /// so the palette reaches the DAC unchanged.
 pub const MODE_CI8: u32 = 0x404;
+
+/// 24-bit RGB through colour-map ramp 2, gamma bypassed: pixel size 3 (bits 11:10), pixel mode 3 (bits 9:8), the same
+/// value NetBSD writes. Valid only on a 24-bit system (XMAP9 specification table 3d).
+pub const MODE_RGB24: u32 = 0xf04;
 
 /// Mode writes cross from the GIO clock to the pixel clock without an
 /// acknowledge, so the strobe is stretched for the slowest pixel clock.
@@ -35,6 +43,11 @@ pub fn write_reg<B: Block>(r: &mut Rex3<B>, slave: u32, crs: u32, v: u8) {
 
 pub fn read_reg<B: Block>(r: &mut Rex3<B>, slave: u32, crs: u32) -> u8 {
     (r.dcb_read(dcb::mode(slave, crs, READ_TIMING | dcb::W1)) >> 24) as u8
+}
+
+/// The configuration register of the first chip, as the firmware left it.
+pub fn read_config<B: Block>(r: &mut Rex3<B>) -> u8 {
+    read_reg(r, dcb::XMAP0, crs::CONFIG)
 }
 
 /// Wait until both chips have a free FIFO slot (0 means full).

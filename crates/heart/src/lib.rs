@@ -33,6 +33,11 @@ pub mod pi {
     pub const BANK0: u64 = 0x20;
     pub const BANKS: u32 = 4;
     pub const IMR0: u64 = 0x1_0000;
+    /// Processor `cpu`'s interrupt mask: one per processor, 8 bytes apart.
+    pub const fn imr(cpu: u8) -> u64 {
+        IMR0 + 8 * cpu as u64
+    }
+    pub const STATUS: u64 = 0x80;
     pub const SET_ISR: u64 = 0x1_0020;
     pub const CLR_ISR: u64 = 0x1_0028;
     pub const ISR: u64 = 0x1_0030;
@@ -44,6 +49,21 @@ pub mod pi {
     /// The 52-bit counter's rate (established for revision F, 12.5011 MHz measured; the model keeps 12.5 MHz).
     pub const COUNT_HZ: u64 = 12_500_000;
     pub const COUNT_MASK: u64 = (1 << 52) - 1;
+}
+
+/// Status bits 7:4 hold one present bit for each processor found (software expectation: the PROM and the
+/// IRIX kernel read them); a set disable bit leaves them set. The boot processor is always there.
+pub const fn cpus_present(status: u64) -> u8 {
+    let n = ((status >> 4) & 0xf).count_ones() as u8;
+    if n == 0 { 1 } else { n }
+}
+
+/// Processor `cpu`'s interprocessor interrupt is pending bit 46 + `cpu`, set through `pi::SET_ISR` and cleared through
+/// `pi::CLR_ISR` (software expectation: Linux `ip30-smp.c`, OpenBSD `xheartreg.h`, the IRIX kernel). Level 2, so IP4.
+pub const IPI_VECTOR_BASE: u8 = 46;
+
+pub const fn ipi_vector(cpu: u8) -> u8 {
+    IPI_VECTOR_BASE + cpu
 }
 
 /// HEART MODE bit that asks for a cold reset (software expectation: Linux `ip30-power.c`).
@@ -144,6 +164,22 @@ mod tests {
         }
         assert_eq!(vector_pin(7), None);
         assert_eq!(vector_pin(16), None);
+    }
+
+    #[test]
+    fn each_processor_has_its_own_mask_and_ipi_bit() {
+        assert_eq!((pi::imr(0), pi::imr(1)), (pi::IMR0, pi::IMR0 + 8));
+        assert_eq!((ipi_vector(0), ipi_vector(1)), (46, 47));
+        assert_eq!(level_of(ipi_vector(1)), 2, "an IPI is a level 2 bit, Cause IP4");
+    }
+
+    #[test]
+    fn the_processor_count_is_the_present_bits_of_status() {
+        assert_eq!(cpus_present(0x118), 1, "revision 4, one processor");
+        assert_eq!(cpus_present(0x8118), 1, "revision F, one processor");
+        assert_eq!(cpus_present(0x138), 2);
+        assert_eq!(cpus_present(0x8138), 2);
+        assert_eq!(cpus_present(0x100), 1, "the boot processor is always there");
     }
 
     #[test]

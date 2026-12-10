@@ -5,7 +5,7 @@
 //!
 //! Sources: the format is ours, defined by `gl-core`'s `span` module; the drawing is the chip's ([`Chip`]).
 use crate::glesc::{convert_row, wire, Format};
-use crate::{Chip, GlTri, Platform, Point, Rect};
+use crate::{Chip, GlTexFunc, GlTexParams, GlTri, Platform, Point, Rect};
 
 /// A pixel run is converted this many pixels at a time.
 const PART: usize = 64;
@@ -49,9 +49,31 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
                 release(plat, &mut held);
                 eng_clear(plat, win, clip, t, p, i)
             }
-            wire::ENG_TRI => {
+            wire::ENG_CLEAR_DEPTH => {
                 release(plat, &mut held);
-                eng_tri(plat, win, p, i)
+                eng_clear_depth(plat, win, clip, p, i)
+            }
+            wire::ENG_TRI | wire::ENG_TRI_TEX => {
+                release(plat, &mut held);
+                eng_tri(plat, win, p, i, head & 0xff == wire::ENG_TRI_TEX)
+            }
+            wire::ENG_TEX_RESET => {
+                release(plat, &mut held);
+                plat.chip.gl_tex_reset();
+                Some(wire::ENG_TEX_RESET_LEN)
+            }
+            wire::ENG_TEX_DEFINE => {
+                release(plat, &mut held);
+                let (id, wh) = (wire::word(p, i + 1), wire::word(p, i + 2));
+                id.zip(wh).filter(|&(id, wh)| plat.chip.gl_tex_define(id, wh & 0xffff, wh >> 16)).map(|_| wire::ENG_TEX_DEFINE_LEN)
+            }
+            wire::ENG_TEX_ROW => {
+                release(plat, &mut held);
+                eng_tex_row(plat, p, i, (head >> 8) as usize)
+            }
+            wire::ENG_TEX_BIND => {
+                release(plat, &mut held);
+                eng_tex_bind(plat, p, i)
             }
             _ => None,
         };
@@ -105,6 +127,15 @@ fn eng_clear<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target,
     Some(wire::ENG_CLEAR_LEN)
 }
 
+/// A whole-window clear of the depth buffer alone.
+fn eng_clear_depth<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, p: &[u8], i: usize) -> Option<usize> {
+    let depth = wire::word(p, i + 1)?;
+    if let Some(r) = win.intersect(&clip) {
+        plat.chip.gl_clear_depth(r, depth & 0xff_ffff);
+    }
+    Some(wire::ENG_CLEAR_DEPTH_LEN)
+}
+
 fn release_clear<C: Chip>(plat: &mut Platform<C>, win: Rect, clip: Rect, t: &Target, rgba: u32) {
     let (w, h) = (win.right - win.left, win.bottom - win.top);
     let body = [wire::SPAN_FILL, 0, (w as u32) | (h as u32) << 16, rgba];
@@ -121,18 +152,50 @@ fn window_bias(win: Rect) -> (f32, f32) {
     (win.left as f32 - 0.5, win.bottom as f32 - 0.5)
 }
 
-/// One triangle, its vertices from window coordinates (row 0 at the bottom) to the screen's through [`window_bias`].
-fn eng_tri<C: Chip>(plat: &mut Platform<C>, win: Rect, p: &[u8], i: usize) -> Option<usize> {
+/// One triangle, its vertices from window coordinates (row 0 at the bottom) to the screen's through [`window_bias`]. With
+/// `textured` each vertex also carries s, t and 1/w.
+fn eng_tri<C: Chip>(plat: &mut Platform<C>, win: Rect, p: &[u8], i: usize, textured: bool) -> Option<usize> {
     let flags = wire::word(p, i + 1)?;
     let (bx, by) = window_bias(win);
-    let mut t = GlTri { xyz: [[0.0; 3]; 3], rgba: [[0.0; 4]; 3], smooth: flags & wire::ENG_SMOOTH != 0, depth: flags & wire::ENG_DEPTH != 0 };
+    let per = if textured { 10 } else { 7 };
+    let mut t = GlTri { xyz: [[0.0; 3]; 3], rgba: [[0.0; 4]; 3], smooth: flags & wire::ENG_SMOOTH != 0, depth: flags & wire::ENG_DEPTH != 0, depth_func: (flags & wire::ENG_DEPTH_FUNC_MASK) >> wire::ENG_DEPTH_FUNC_SHIFT, depth_write: flags & wire::ENG_DEPTH_READ_ONLY == 0, tex: None };
+    let mut st = [[0.0f32; 3]; 3];
     for v in 0..3 {
-        let at = i + 2 + 7 * v;
+        let at = i + 2 + per * v;
         let f = |k: usize| wire::word(p, at + k).map(f32::from_bits);
         t.xyz[v] = [bx + f(0)?, by - f(1)?, f(2)?];
         t.rgba[v] = [f(3)? * 255.0, f(4)? * 255.0, f(5)? * 255.0, f(6)? * 255.0];
+        if textured {
+            st[v] = [f(7)?, f(8)?, f(9)?];
+        }
     }
-    plat.chip.gl_triangle(&t).then_some(wire::ENG_TRI_LEN)
+    t.tex = textured.then_some(st);
+    plat.chip.gl_triangle(&t).then_some(if textured { wire::ENG_TRI_TEX_LEN } else { wire::ENG_TRI_LEN })
+}
+
+/// One row of a texture: `n` texels after the id and the row number.
+fn eng_tex_row<C: Chip>(plat: &mut Platform<C>, p: &[u8], i: usize, n: usize) -> Option<usize> {
+    if n == 0 || n > wire::ENG_TEX_MAX_ROW {
+        return None;
+    }
+    let (id, row) = (wire::word(p, i + 1)?, wire::word(p, i + 2)?);
+    let mut texels = [0u32; wire::ENG_TEX_MAX_ROW];
+    for (k, t) in texels[..n].iter_mut().enumerate() {
+        *t = wire::word(p, i + wire::ENG_TEX_ROW_HEAD + k)?;
+    }
+    plat.chip.gl_tex_row(id, row, &texels[..n]).then_some(wire::ENG_TEX_ROW_HEAD + n)
+}
+
+fn eng_tex_bind<C: Chip>(plat: &mut Platform<C>, p: &[u8], i: usize) -> Option<usize> {
+    let (id, v) = (wire::word(p, i + 1)?, wire::word(p, i + 2)?);
+    let func = match (v & wire::TEX_FUNC_MASK) >> wire::TEX_FUNC_SHIFT {
+        0 => GlTexFunc::Modulate,
+        1 => GlTexFunc::Decal,
+        3 => GlTexFunc::Replace,
+        _ => return None,
+    };
+    let params = GlTexParams { min_linear: v & wire::TEX_MIN_LINEAR != 0, mag_linear: v & wire::TEX_MAG_LINEAR != 0, repeat_s: v & wire::TEX_REPEAT_S != 0, repeat_t: v & wire::TEX_REPEAT_T != 0, func };
+    plat.chip.gl_tex_bind(id, &params).then_some(wire::ENG_TEX_BIND_LEN)
 }
 
 /// Converts a run into the mirror. Returns its words and the row it covers on the screen, if any of it is visible.
@@ -362,6 +425,28 @@ mod tests {
     }
 
     #[test]
+    fn a_triangle_carries_its_depth_function_and_write_mask_and_a_depth_clear_reaches_the_chip_alone() {
+        let pix = [0u8; 4 * 16 * 16];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
+        let mut p = Platform::new(Eng { fills: Vec::new(), depth: Vec::new(), tris: Vec::new(), windows: Vec::new() }, m);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(0, 0, 8, 8);
+        let mut w = vec![wire::ENG_CLEAR_DEPTH, 0x80_0000];
+        for flags in [wire::ENG_DEPTH | 6 << wire::ENG_DEPTH_FUNC_SHIFT | wire::ENG_DEPTH_READ_ONLY, wire::ENG_DEPTH | 1 << wire::ENG_DEPTH_FUNC_SHIFT, 0] {
+            w.extend([wire::ENG_TRI, flags]);
+            w.extend([0f32; 21].map(f32::to_bits));
+        }
+        assert_eq!(run(&mut p, win, &t, &words(&w)), Ok(4));
+        assert_eq!(p.chip.depth, [(win, 0x80_0000)]);
+        assert!(p.chip.fills.is_empty(), "a depth clear paints no colour");
+        let d: Vec<_> = p.chip.tris.iter().map(|t| (t.depth, t.depth_func, t.depth_write)).collect();
+        assert_eq!(d, [(true, 6, false), (true, 1, true), (false, 0, true)]);
+        // a depth clear with its word missing is bad
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_CLEAR_DEPTH])), Err(Bad(0)));
+    }
+
+    #[test]
     fn a_chip_that_refuses_a_triangle_stops_the_stream_there() {
         let pix = [0u8; 4 * 16 * 16];
         let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
@@ -462,5 +547,133 @@ mod tests {
         assert_eq!(run(&mut p, Rect::new(0, 0, 16, 8), &t, &words(&w)), Err(Bad(2)));
         assert_eq!(p.chip.0[1], Op::Push(Rect::new(2, 1, 6, 3), vec![9; 8]));
         assert_eq!(p.chip.0.last(), Some(&Op::Batch(false)));
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Tx {
+        Reset,
+        Define(u32, u32, u32),
+        Row(u32, u32, Vec<u32>),
+        Bind(u32, GlTexParams),
+        Tri(GlTri),
+    }
+
+    /// A chip that takes textures and says what it was told; `refuse` makes it refuse a define.
+    struct TexRec {
+        log: Vec<Tx>,
+        refuse: bool,
+    }
+
+    impl Chip for TexRec {
+        fn push(&mut self, _: &Mirror, _: Rect) {}
+        fn gl_tex_reset(&mut self) {
+            self.log.push(Tx::Reset);
+        }
+        fn gl_tex_define(&mut self, id: u32, w: u32, h: u32) -> bool {
+            self.log.push(Tx::Define(id, w, h));
+            !self.refuse
+        }
+        fn gl_tex_row(&mut self, id: u32, row: u32, t: &[u32]) -> bool {
+            self.log.push(Tx::Row(id, row, t.to_vec()));
+            true
+        }
+        fn gl_tex_bind(&mut self, id: u32, p: &GlTexParams) -> bool {
+            self.log.push(Tx::Bind(id, *p));
+            true
+        }
+        fn gl_triangle(&mut self, t: &GlTri) -> bool {
+            self.log.push(Tx::Tri(*t));
+            true
+        }
+    }
+
+    fn tex_plat(refuse: bool) -> (Platform<TexRec>, [u8; 4 * 16 * 16]) {
+        let pix = [0u8; 4 * 16 * 16];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
+        (Platform::new(TexRec { log: Vec::new(), refuse }, m), pix)
+    }
+
+    fn tex_tri(flags: u32) -> Vec<u32> {
+        let mut w = vec![wire::ENG_TRI_TEX, flags];
+        for (x, y, st) in [(1.5f32, 0.5f32, [0.0f32, 0.0, 1.0]), (6.5, 0.5, [1.0, 0.0, 0.5]), (3.5, 4.5, [0.0, 2.0, 0.25])] {
+            w.extend([x, y, 0.5, 1.0, 0.5, 0.25, 1.0, st[0], st[1], st[2]].map(f32::to_bits));
+        }
+        w
+    }
+
+    #[test]
+    fn texture_ops_reach_the_chip_in_order_with_their_rows_parameters_and_coordinates() {
+        let (mut p, _pix) = tex_plat(false);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(4, 2, 12, 8);
+        // repeat both ways, linear magnification, decal
+        let params = wire::TEX_MAG_LINEAR | wire::TEX_REPEAT_S | wire::TEX_REPEAT_T | 1 << wire::TEX_FUNC_SHIFT;
+        let mut w = vec![wire::ENG_TEX_RESET, wire::ENG_TEX_DEFINE, 77, 4 | 2 << 16, wire::ENG_TEX_ROW | 4 << 8, 77, 0, 1, 2, 3, 4, wire::ENG_TEX_ROW | 4 << 8, 77, 1, 5, 6, 7, 8, wire::ENG_TEX_BIND, 77, params];
+        w.extend(tex_tri(wire::ENG_SMOOTH));
+        assert_eq!(run(&mut p, win, &t, &words(&w)), Ok(6));
+        let log = &p.chip.log;
+        assert_eq!(log[..4], [Tx::Reset, Tx::Define(77, 4, 2), Tx::Row(77, 0, vec![1, 2, 3, 4]), Tx::Row(77, 1, vec![5, 6, 7, 8])]);
+        assert_eq!(log[4], Tx::Bind(77, GlTexParams { min_linear: false, mag_linear: true, repeat_s: true, repeat_t: true, func: GlTexFunc::Decal }));
+        let Tx::Tri(tri) = &log[5] else { panic!("{log:?}") };
+        // the coordinates pass through untouched while the position is flipped and biased as for any triangle
+        assert_eq!(tri.tex, Some([[0.0, 0.0, 1.0], [1.0, 0.0, 0.5], [0.0, 2.0, 0.25]]));
+        assert_eq!(tri.xyz[0], [5.0, 7.0, 0.5]);
+        assert!(tri.smooth);
+        // an untextured triangle has none
+        let mut plain = vec![wire::ENG_TRI, 0];
+        plain.extend([0f32; 21].map(f32::to_bits));
+        assert_eq!(run(&mut p, win, &t, &words(&plain)), Ok(1));
+        assert_eq!(p.chip.log.iter().filter_map(|x| if let Tx::Tri(t) = x { Some(t.tex) } else { None }).last(), Some(None));
+    }
+
+    #[test]
+    fn each_environment_function_code_decodes_and_the_one_the_chip_has_no_use_for_stops_the_stream() {
+        let (mut p, _pix) = tex_plat(false);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(0, 0, 8, 8);
+        for (code, want) in [(0, GlTexFunc::Modulate), (1, GlTexFunc::Decal), (3, GlTexFunc::Replace)] {
+            assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_BIND, 1, code << wire::TEX_FUNC_SHIFT])), Ok(1));
+            assert!(matches!(p.chip.log.last(), Some(Tx::Bind(1, q)) if q.func == want && !q.min_linear && !q.repeat_s));
+        }
+        // 2 is BLEND, which the chip does not draw
+        let n = p.chip.log.len();
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_BIND, 1, 2 << wire::TEX_FUNC_SHIFT])), Err(Bad(0)));
+        assert_eq!(p.chip.log.len(), n);
+    }
+
+    #[test]
+    fn a_define_the_chip_refuses_a_row_too_wide_or_cut_short_and_a_textured_triangle_cut_short_are_bad() {
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(0, 0, 8, 8);
+        let (mut p, _pix) = tex_plat(true);
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_RESET, wire::ENG_TEX_DEFINE, 1, 8 | 8 << 16])), Err(Bad(1)));
+        let (mut p, _pix) = tex_plat(false);
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_DEFINE, 1])), Err(Bad(0)));
+        // four texels promised, three there
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_ROW | 4 << 8, 1, 0, 1, 2, 3])), Err(Bad(0)));
+        // a row wider than an op may carry, and an empty one
+        let mut wide = vec![wire::ENG_TEX_ROW | 257 << 8, 1, 0];
+        wide.extend([0u32; 257]);
+        assert_eq!(run(&mut p, win, &t, &words(&wide)), Err(Bad(0)));
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_ROW, 1, 0])), Err(Bad(0)));
+        let tri = tex_tri(0);
+        assert_eq!(run(&mut p, win, &t, &words(&tri[..tri.len() - 1])), Err(Bad(0)));
+        assert_eq!(run(&mut p, win, &t, &words(&tri)), Ok(1));
+    }
+
+    #[test]
+    fn a_chip_with_no_textures_stops_the_stream_at_each_texture_op() {
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(0, 0, 8, 8);
+        let pix = [0u8; 4 * 16 * 16];
+        let m = unsafe { Mirror::new(pix.as_ptr(), 16, 16, 64, 4) };
+        let mut none = Platform::new(Eng { fills: Vec::new(), depth: Vec::new(), tris: Vec::new(), windows: Vec::new() }, m);
+        assert_eq!(run(&mut none, win, &t, &words(&[wire::ENG_TEX_DEFINE, 1, 8 | 8 << 16])), Err(Bad(0)));
+        assert_eq!(run(&mut none, win, &t, &words(&[wire::ENG_TEX_ROW | 1 << 8, 1, 0, 0])), Err(Bad(0)));
+        assert_eq!(run(&mut none, win, &t, &words(&[wire::ENG_TEX_BIND, 1, 0])), Err(Bad(0)));
     }
 }

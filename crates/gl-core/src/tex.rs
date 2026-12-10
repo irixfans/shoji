@@ -21,10 +21,12 @@ pub struct Texture {
     pub mag: u32,
     pub wrap_s: u32,
     pub wrap_t: u32,
+    /// Names these texels: a new number each time they are stored, so a head that holds a copy knows when it is stale. 0 for none.
+    pub uid: u32,
 }
 
 /// What a primitive that is not textured is handed in place of a texture.
-pub(crate) static NO_TEXTURE: Texture = Texture { used: false, w: 0, h: 0, fw: 0.0, fh: 0.0, wlog: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT };
+pub(crate) static NO_TEXTURE: Texture = Texture { used: false, w: 0, h: 0, fw: 0.0, fh: 0.0, wlog: 0, px: Vec::new(), min: 0x2702, mag: LINEAR, wrap_s: REPEAT, wrap_t: REPEAT, uid: 0 };
 
 impl Default for Texture {
     fn default() -> Self {
@@ -79,6 +81,11 @@ impl<R: Raster> Gl<R> {
             ids.push(id as u32);
         }
         ids
+    }
+
+    fn next_tex_uid(&mut self) -> u32 {
+        self.tex_serial = self.tex_serial.checked_add(1).unwrap_or(1);
+        self.tex_serial
     }
 
     pub fn bind_texture(&mut self, target: u32, id: u32) {
@@ -138,7 +145,9 @@ impl<R: Raster> Gl<R> {
             }
         }
         self.gmark(gdirty::TEXTURE);
+        let uid = self.next_tex_uid();
         let t = &mut self.textures[self.bound as usize];
+        t.uid = uid;
         t.used = true;
         t.w = w;
         t.h = h;
@@ -164,7 +173,9 @@ impl<R: Raster> Gl<R> {
         }
         let stride = row_bytes(width as u32, n, self.unpack_align);
         self.gmark(gdirty::TEXTURE);
+        let uid = self.next_tex_uid();
         let t = &mut self.textures[self.bound as usize];
+        t.uid = uid;
         for j in 0..height as usize {
             for i in 0..width as usize {
                 let p = core::slice::from_raw_parts(data.add(j * stride + i * n), n);

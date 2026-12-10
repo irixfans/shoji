@@ -1,0 +1,69 @@
+name = "indigo2-gdi"
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indigo2-desktop but with our display driver DLL, newport.dll, in framebuf.dll's place, as indy-gdi-scene does on the Indy. gdiscene.exe starts at logon and draws a fixed GDI scene; the driver prints its register-access counts after each part. The scene's screen hash must be the one framebuf.dll gives and the register stores must stay under the Indy's bound; then the pointer is moved to two places and the screen saved at each. The scene and cursor hashes are indy-gdi-scene's, since the Newport board, miniport and DLL are the Indigo2's too; none has been measured on an Indigo2 (the hardware cursor's X origin in iris's Indigo2 profile is unchecked). iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-gdi"
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the driver's start-up note, which the program prints with the counters: the board revision and the planes the revision register gives (0 where it does not)
+[[marker]]
+re = 'gdi pointer shapes=\d+ moves=\d+ declined=\d+ board_rev=\d+ planes=\d+'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene area, above the taskbar and the done bar: the pixels framebuf.dll draws for the same calls
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "0c74504a7dfc7fc54c70a19e10847d55446f8375d2f5dba7e406bb29b6e0a91c"
+
+# register stores the driver made in each part (image, fills, copies, text), added up: 613,221 measured (the image part with
+# four pixels a word, 314,885); the build that writes every call from the mirror makes 11,136,025, and the one before packed
+# writes and the cursor made 1,600,869
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 650000
+
+# the bars gdiscene.exe draws once the pointer has settled at (400, 300) and then at (1000, 700); each shot is taken when its bar shows
+# (the first entry of a shot is the one the run waits for), and the 32 by 32 square at the pointer's hot spot holds the arrow.
+# The hardware cursor lands 3 pixels right of the position written (iris's X origin; GDI's own arrow would be at +0), so this
+# hash moves if iris changes that
+[[screen]]
+shot = "cursor1"
+crop = [1036, 985, 100, 10]
+sha256 = "180ffa3fd97ca1f2514c490571952011cf5a1f587d74534ab637b1c98c88b5ac"
+
+[[screen]]
+shot = "cursor1"
+crop = [400, 300, 32, 32]
+sha256 = "d013628d891e67b2700118888b4c58e9214e92ef125809596cae5d5391ded3d4"
+
+[[screen]]
+shot = "cursor2"
+crop = [916, 985, 100, 10]
+sha256 = "297a1eac0399dabd933c60adb58a906cfb70e29d94086283ffb4715979129b02"
+
+[[screen]]
+shot = "cursor2"
+crop = [1000, 700, 32, 32]
+sha256 = "c9b8d928069cbe37a7011c54136b2ca27d0d141e2e781110279293a28a5c319e"

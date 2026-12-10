@@ -103,6 +103,8 @@ pub struct Gl<R: Raster = CpuRaster> {
 
     pub(crate) textures: Vec<Texture>,
     pub(crate) bound: u32,
+    /// The last [`crate::tex::Texture::uid`] given out.
+    pub(crate) tex_serial: u32,
     pub(crate) unpack_align: u32,
     pub(crate) pack_align: u32,
 
@@ -171,6 +173,7 @@ impl<R: Raster> Gl<R> {
             verts: Vec::new(),
             textures: alloc::vec![Texture::default()],
             bound: 0,
+            tex_serial: 0,
             unpack_align: 4,
             pack_align: 4,
             arrays: [Array::default(); 4],

@@ -1,7 +1,4 @@
 # What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
-# Microsoft files this machine still replaces on the CD with a driver of ours. Delete the list once the machine's drivers
-# install under their own names; the builder accepts only these two stand-ins.
-legacy_standins = ["MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"]
 
 [[file]]
 dest = "MIPS/WINNT.SIF"
@@ -16,10 +13,6 @@ dest = "$OEM$/TEXTMODE/WINDO2.DLL"
 source = "build:hal"
 
 [[file]]
-dest = "MIPS/I8042PRT.SYS"
-source = "build:kbd"
-
-[[file]]
 dest = "$OEM$/TEXTMODE/CRIME.SYS"
 source = "build:crime.sys"
 
@@ -27,6 +20,49 @@ source = "build:crime.sys"
 dest = "$OEM$/TEXTMODE/CRIME.DLL"
 source = "build:crime.dll"
 
+# The GBE under its own identifier, which the stage's display node reports. The loader runs crime.sys from here, and the
+# OEM display entry in txtsetup.oem still writes Device0 for the installed system: whether a TXTSETUP.SIF entry can is untried.
+[[driver]]
+name = "crime"
+class = "display"
+sys = "build:crime.sys"
+dll = "build:crime.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-CRIME"
+description = "SGI CRIME display adapter"
+
+# The PS/2 keyboard and mouse on MACE. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "macekbd"
+class = "keyboard"
+sys = "build:macekbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-MACE-KEYB"
+description = "SGI MACE keyboard"
+pointer_identifier = "SGI-MACEM"
+pointer_key = "maceptr"
+pointer_description = "SGI MACE pointer"
+
 [[file]]
-dest = "MIPS/JAZZG364.SYS"
-source = "build:display"
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# The OpenGL ICD for crime. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/CRIMEGL.DLL"
+source = "build:crimegl.dll"
+installed = ["D:/WINNT/system32/crimegl.dll"]
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"

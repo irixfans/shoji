@@ -112,7 +112,20 @@ const SUBSETS: &[Subset] = &[
     },
 ];
 
+// rerun-if-changed is judged by mtime, which is no use in a cargo target shared by clones. Including the headers makes them
+// inputs of this script's own compile, which cargo checks by content (tools/toolchain/shared-target.sh).
+const TRACKED: &[&str] = &[
+    include_str!("subsets/hal.h"),
+    include_str!("subsets/kernel.h"),
+    include_str!("subsets/ndis.h"),
+    include_str!("subsets/scsiport.h"),
+    include_str!("subsets/videoport.h"),
+    include_str!("subsets/winddi.h"),
+    include_str!("subsets/stubs/ddraw.h"),
+];
+
 fn main() {
+    let _ = TRACKED;
     println!("cargo:rerun-if-env-changed=NT_DDK_FARM");
     println!("cargo:rerun-if-env-changed=NT_DDK_DEF_DIR");
     println!("cargo:rerun-if-changed=build.rs");

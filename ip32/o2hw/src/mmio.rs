@@ -9,6 +9,7 @@ extern "C" {
     fn o2hw_mfc0_status() -> u32;
     fn o2hw_mtc0_status(v: u32);
     fn o2hw_mfc0_prid() -> u32;
+    fn o2hw_mfc0_config() -> u32;
     fn o2hw_mfc0_wired() -> u32;
     fn o2hw_mtc0_wired(v: u32);
     fn o2hw_mfc0_entryhi() -> u32;
@@ -28,6 +29,13 @@ pub struct Mmio;
 /// The KSEG1 address of a physical address below 512 MiB.
 fn kseg1(pa: u64) -> u32 {
     0xa000_0000 | pa as u32
+}
+
+impl Mmio {
+    /// CP0 Config: the secondary cache's presence, enable and size.
+    pub fn config(&mut self) -> u32 {
+        unsafe { o2hw_mfc0_config() }
+    }
 }
 
 impl mmio::Io for Mmio {

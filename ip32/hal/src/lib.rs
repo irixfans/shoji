@@ -18,17 +18,23 @@ pub mod cache;
 pub mod clock;
 pub mod cpu;
 pub mod dma;
+pub mod ds2502;
 pub mod display;
 pub mod env;
+pub mod fault;
 pub mod irq;
 pub mod kd;
 pub mod pci;
+pub mod poweroff;
 pub mod reset;
 pub mod rtc;
+pub mod serial;
 
 #[cfg(target_os = "none")]
 #[macro_use]
 pub mod trace;
+#[cfg(target_os = "none")]
+mod entry;
 #[cfg(target_os = "none")]
 mod exports;
 #[cfg(target_os = "none")]

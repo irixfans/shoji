@@ -7,7 +7,7 @@ use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
-use crate::{bootvars, clock, console, dma, entry, irq, reset, rtc};
+use crate::{bootvars, clock, console, dma, entry, irq, onewire, reset, rtc};
 use hal_display::{font, loader, Console};
 use hal_display::linear::Linear;
 use mips_cpu::wired;
@@ -61,18 +61,20 @@ pub struct State {
     big_bus: u32,
     /// PCI bus 1, the Origin 2000's PCI carrier, when the platform has one.
     carrier: Option<CarrierBus>,
-    pub enables: irq::Enables,
+    /// What each NT processor unmasked in its Hub, by processor number.
+    pub enables: [irq::Enables; irq::MAX_CPUS as usize],
+    /// The Bridges' pin enables, one register each however many processors take the pins.
+    bridges: irq::Bridges,
     pub clock: clock::Clock,
     /// The other processors' own Count/Compare clocks and IPI masks, by NT processor number less one.
     pub clock_b: [clock::Clock; irq::MAX_CPUS as usize - 1],
-    enables_b: [irq::Enables; irq::MAX_CPUS as usize - 1],
     stall_scale: u32,
     /// Count ticks per second as calibrated, and the profile interval in Count ticks that the next start uses.
     count_rate: u32,
     profile_ticks: u32,
     b_ready: [bool; irq::MAX_CPUS as usize - 1],
-    /// Processors on a node's Hub, 1 or 2: NT numbers a node's slices before the next node's.
-    slices: u8,
+    /// Node and slice of each NT processor, from the stage's restart blocks.
+    cpus: crate::cpus::Cpus,
     io_packer: IoPacker,
     mem_packer: MemPacker,
     /// Bridge direct map register as the firmware left it.
@@ -328,11 +330,13 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // entries do not exist yet, and a line raised before they do is never cleared.
         if pcr().Number == 0 {
             s.clock = clock::Clock::arm(&mut b, s.clock.interval);
-            s.enables.enable(&mut b, &s.platform, 0, irq::Source::Ipi(0));
+            s.enables[0].enable_ipi(&mut b, 0);
         }
         return TRUE;
     }
     let platform = platform_from(loader_block);
+    let slices = 1 + (hub::hub64(&mut b, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1) as u8;
+    let cpus = crate::cpus::Cpus::from_blocks(&mut b, slices);
     match init::phase0(&mut b, &mut Kern, &platform) {
         Err(e) => bug_check(e.code, e.a, e.b, 0, 0),
         Ok(ph) => {
@@ -349,15 +353,15 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                     io_packer: IoPacker::new(pci::IO_BASE),
                     mem_packer: MemPacker::new(),
                 }),
-                enables: irq::Enables::default(),
+                enables: [irq::Enables::default(); irq::MAX_CPUS as usize],
+                bridges: irq::Bridges::default(),
                 clock: clock::Clock::new(ph.cal.interval),
                 clock_b: core::array::from_fn(|_| clock::Clock::new(ph.cal.interval)),
-                enables_b: [irq::Enables::default(); irq::MAX_CPUS as usize - 1],
                 stall_scale: ph.cal.stall_scale,
                 count_rate: ph.cal.rate,
                 profile_ticks: clock::profile_ticks(ph.cal.rate, clock::PROFILE_DEFAULT),
                 b_ready: [false; irq::MAX_CPUS as usize - 1],
-                slices: 1 + (hub::hub64(&mut b, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1) as u8,
+                cpus,
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 direct_map: dma::read_direct_map(&mut b, ph.platform.bridge_widget),
@@ -424,9 +428,9 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     trace!("HAL: processor {} initialised\n", number);
 }
 
-/// The slice of its node's Hub that NT processor `number` is.
+/// The slice of its node's Hub that NT processor `number` is; a processor the stage never chained is slice A.
 pub unsafe fn slice_of(number: u8) -> u8 {
-    irq::target(number, st().slices).1
+    st().cpus.place(number).map_or(0, |at| at.slice)
 }
 
 /// A secondary processor's interrupts, once the kernel has finished with its PCR: the HAL's
@@ -440,7 +444,7 @@ unsafe fn secondary_ready(number: u8) {
     at_high(|| {
         let i = number as usize - 1;
         let slice = slice_of(number);
-        s.enables_b[i].enable(&mut b, &s.platform, slice, irq::Source::Ipi(slice));
+        s.enables[number as usize].enable_ipi(&mut b, slice);
         s.clock_b[i] = clock::Clock::arm(&mut b, s.clock.interval);
         s.b_ready[i] = true;
     });
@@ -453,13 +457,49 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
 }
 
 /// No ISA bus, so no AT disk ports: their translation fails and the `atdisk.sys` that `setupldr` always loads would
-/// store through a NULL base. Claimed addresses make it skip its default probe.
+/// store through a NULL base. Claimed addresses make it skip its default probe. The IOC3 UART ranges are reported so
+/// a stock `Serial` that starts first finds them claimed, and the console port is the one `KdComPortInUse` names.
 #[no_mangle]
 pub unsafe extern "C" fn HalReportResourceUsage() {
     let info = IoGetConfigurationInformation();
     (*info).AtDiskPrimaryAddressClaimed = TRUE;
     (*info).AtDiskSecondaryAddressClaimed = TRUE;
-    report_hal_name(crate::banner::NAME);
+    let cards = ioc3_cards();
+    let mut ranges = [hal_common::resources::Range { interface_type: 0, bus_number: 0, space: hal_common::resources::Space::Memory, start: 0, length: 0 }; hal_common::resources::MAX_RANGES];
+    let n = crate::serial::ranges(cards.as_slice(), &mut ranges);
+    report_hal_resources(crate::banner::NAME, &ranges[..n]);
+    KdComPortInUse = crate::serial::debugger_port(cards.as_slice(), u32::from(st().platform.ioc3_device));
+}
+
+/// The IOC3s on the Bridges' PCI buses, read as `ioc3ser.sys` finds its card.
+struct Cards {
+    list: [crate::serial::Card; crate::serial::MAX_CARDS],
+    n: usize,
+}
+
+impl Cards {
+    fn as_slice(&self) -> &[crate::serial::Card] {
+        &self.list[..self.n]
+    }
+}
+
+unsafe fn ioc3_cards() -> Cards {
+    let mut c = Cards { list: [crate::serial::Card { bus: 0, device: 0, bar0: 0 }; crate::serial::MAX_CARDS], n: 0 };
+    for bus in 0..2 {
+        for device in 0..u32::from(bridge::DEVICES) {
+            let mut cfg = [0u32; 5];
+            if bus_data(PCI_CONFIGURATION, bus, device, cfg.as_mut_ptr().cast(), 0, 20, false) < 20 {
+                continue;
+            }
+            if let Some(card) = crate::serial::card(bus, device, &cfg) {
+                if let Some(slot) = c.list.get_mut(c.n) {
+                    *slot = card;
+                    c.n += 1;
+                }
+            }
+        }
+    }
+    c
 }
 
 #[no_mangle]
@@ -870,15 +910,11 @@ pub unsafe extern "C" fn HalAssignSlotResources(
         }
     };
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
-    let mut a = match r {
+    let a = match r {
         Ok(a) => a,
         Err(pci::AssignError::NoDevice) => return STATUS_NOT_FOUND,
         Err(pci::AssignError::DoesNotFit(_)) => return STATUS_INSUFFICIENT_RESOURCES,
     };
-    if bus == 1 {
-        // this HAL routes only the primary Bridge's interrupt pins
-        a.pin = None;
-    }
     let len = pci::resource_list_len(&a);
     let list = ExAllocatePool(PAGED_POOL, len as u32) as *mut u8;
     if list.is_null() {
@@ -896,38 +932,56 @@ pub unsafe extern "C" fn HalAdjustResourceList(_list: *mut *mut c_void) -> i32 {
 
 // ---- interrupts, clock and time ----
 
+/// Bit n set: NT processor n takes interrupts (the boot processor always does).
+fn running(s: &State) -> u32 {
+    s.b_ready.iter().enumerate().fold(1, |m, (i, &r)| m | (r as u32) << (i + 1))
+}
+
+/// Serialises the shared Bridge enables between processors; the Hub masks are each processor's own.
+static IRQ_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
+/// The indexes in `State::enables` of the Bridges' node's slices.
+fn node_cpus(s: &State) -> core::ops::Range<usize> {
+    s.cpus.node(s.platform.nasid)
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, _bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
+pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
     trace!("HAL: interrupt vector for level {} vector {}\n", level, _vector);
-    // HalAssignSlotResources reports the Bridge pin as both level and vector
-    match irq::from_bus_level(level) {
-        Some((v, i)) => {
-            *irql = i;
-            *affinity = 1;
-            v
-        }
-        None => 0,
-    }
+    // HalAssignSlotResources reports the Bridge pin as both level and vector; bus 1 is the carrier's Bridge
+    let s = st();
+    let Some((v, i)) = irq::from_bus_level(&s.platform, bus, level) else { return 0 };
+    let Some(cpu) = irq::source_on(&s.platform, v).and_then(|src| irq::device_cpu(&s.platform, &s.cpus, src, running(s))) else {
+        return 0;
+    };
+    *irql = i;
+    *affinity = 1 << cpu;
+    v
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: u32) -> u8 {
     trace!("HAL: enable vector {:#x}\n", vector);
-    match irq::source_of_vector(vector) {
-        Some(src) => {
-            let s = st();
-            at_high(|| s.enables.enable(&mut Mmio, &s.platform, 0, src));
-            TRUE
-        }
-        None => FALSE,
-    }
+    let s = st();
+    // a processor on another node cannot take the Bridges' interrupts: refuse rather than enable a level that never arrives
+    let (Some(src), Some(slice)) = (irq::source_on(&s.platform, vector), irq::device_slice(&s.platform, &s.cpus, pcr().Number as u8)) else {
+        return FALSE;
+    };
+    let _g = IRQ_LOCK.enter(hal_display::lock::SPINS);
+    let node = node_cpus(s);
+    at_high(|| irq::enable_pin(&mut Mmio, &s.platform, &mut s.bridges, &mut s.enables[node], slice, src));
+    TRUE
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
-    if let Some(src) = irq::source_of_vector(vector) {
-        let s = st();
-        at_high(|| s.enables.disable(&mut Mmio, &s.platform, 0, src));
+    let s = st();
+    if let Some(src) = irq::source_on(&s.platform, vector) {
+        let _g = IRQ_LOCK.enter(hal_display::lock::SPINS);
+        let node = node_cpus(s);
+        if let Some(node) = s.enables.get_mut(node) {
+            at_high(|| irq::disable_pin(&mut Mmio, &s.platform, &mut s.bridges, node, src));
+        }
     }
 }
 
@@ -977,13 +1031,13 @@ pub unsafe extern "C" fn HalCalibratePerformanceCounter(_number: *mut i32) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
-    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8, st().slices);
+    irq::send_ipi(&mut Mmio, mask, pcr().Number as u8, &st().cpus);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state: *mut c_void) -> u8 {
     // The firmware parks each processor on the restart block of its place (devarc's `secondary`), a node's
-    // slices before the next node's. This starts the blocks in that order, so NT's processor n is `irq::target(n)`.
+    // slices before the next node's. This starts the blocks in that order, so NT's processor n is `State::cpus`' n.
     const READY: u32 = 0x40;
     const START: u32 = 0x100;
     const SPB_RESTART_BLOCK: usize = 0x8000_1000 + 12;
@@ -1009,6 +1063,8 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             if status & READY == 0 {
                 return FALSE;
             }
+            // a block the stage's table does not place is not started: its node and slice are unknown
+            let Some(place) = st().cpus.place(number) else { return FALSE };
             let ctx = state as *const u8;
             core::ptr::write_volatile(rb.add(10), *(ctx.add(CONTEXT_A0) as *const u32));
             core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));
@@ -1016,10 +1072,9 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             *prcb.add(16) = number;
             *(prcb.add(24) as *mut u32) = rb as u32;
             core::ptr::write_volatile(rb.add(7), status | START);
-            let (node, slice) = irq::target(number, st().slices);
             say(format_args!(
                 "OrigiNT HAL (IP27): processor {} started on node {}, cpu {}\n",
-                number, node, (b'A' + slice) as char
+                number, place.nasid, (b'A' + place.slice) as char
             ));
             return TRUE;
         }
@@ -1099,10 +1154,19 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
 /// The RAM copy: names the PROM keeps no field for, and the working set of a get or set.
 static mut BOOT_ENV: arcfw::env::Env = arcfw::env::Env::new();
 
+/// The station address from the IOC3's one-wire part, read on the first `eaddr` request.
+static mut STATION: onewire::Station = onewire::Station::new();
+
 #[no_mangle]
 pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
     let Some(bar0) = st().ioc3_bar else { return bootvars::ENOENT };
     let out = core::slice::from_raw_parts_mut(buffer, length as usize);
+    if bootvars::is_eaddr(cstr(name)) {
+        let scale = st().stall_scale;
+        let a = at_high(|| (*(&raw mut STATION)).get(&mut Mmio, bar0, &mut |us| clock::stall(&mut Mmio, scale, us)));
+        trace!("HAL: get variable eaddr -> {:?}\n", a);
+        return bootvars::eaddr(a, out);
+    }
     let r = at_high(|| bootvars::get(&mut Mmio, bar0 + rtc::NVRAM, &mut *(&raw mut BOOT_ENV), cstr(name), out));
     trace!("HAL: get variable {:?} -> {}\n", core::str::from_utf8(cstr(name)), r);
     r

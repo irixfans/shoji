@@ -15,8 +15,10 @@ extern "C" {
     pub fn KeSwapIrql(new: u8) -> u8;
     pub fn ExAllocatePool(pool_type: u32, bytes: u32) -> *mut c_void;
     pub fn KeUpdateSystemTime(trap_frame: *mut c_void, increment: u32);
+    pub fn KeProfileInterrupt(trap_frame: *mut c_void);
     pub fn KeSetTimeIncrement(max: u32, min: u32);
     pub fn KeChangeColorPage(new: *mut c_void, old: *mut c_void, pfn: u32);
+    pub fn KeSetCacheErrorRoutine(routine: unsafe extern "C" fn());
     pub fn MmGetPhysicalAddress(va: *mut c_void) -> LargeInt;
     /// `highest` is the PHYSICAL_ADDRESS argument, passed in a2:a3 like any 64-bit value.
     pub fn MmAllocateContiguousMemory(bytes: u32, highest: u64) -> *mut c_void;

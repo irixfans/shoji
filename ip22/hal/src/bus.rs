@@ -10,6 +10,12 @@ pub fn translate(interface: u32, bus: u32, addr: u64, _space: u32) -> Option<(u6
     (interface == INTERNAL && bus == 0).then_some((addr, MEMORY_SPACE))
 }
 
+/// Bytes `HalGetBusData` and `HalSetBusData` move for any bus data type: none. Unknown: no source
+/// describes EISA or GIO configuration data here, so nothing is invented for either.
+pub fn bus_data(_bus_data_type: u32, _bus: u32, _slot: u32, _len: u32) -> u32 {
+    0
+}
+
 /// A DMA master's bus address for a physical page: the MC decodes it with the CPU's map, so
 /// they are the same (inferred; the design leaves RAM at base 0 against the alias unknown).
 pub fn dma_logical(phys: u64, len: u32) -> Option<u32> {
@@ -57,6 +63,14 @@ mod tests {
         assert_eq!(kseg0_of(0xa0e6_0000), 0x80e6_0000);
         assert_eq!(kseg_phys(0xa0e6_0490), 0x00e6_0490);
         assert_eq!(kseg_phys(0x80e6_0490), 0x00e6_0490);
+    }
+
+    #[test]
+    fn no_bus_data_type_moves_a_byte() {
+        // 1 is EisaConfiguration and 4 PCIConfiguration; 11 and 0x80 are past the DDK's list.
+        for ty in [0, 1, 2, 4, 10, 11, 0x80] {
+            assert_eq!(bus_data(ty, 0, 0, 256), 0, "type {ty}");
+        }
     }
 
     #[test]

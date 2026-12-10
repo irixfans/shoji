@@ -1,0 +1,79 @@
+; Display applet INF for SGI Newport (Indy): Control Panel, Display, Settings, Display Type, Change, Have Disk, then the directory
+; this file is in. The layout follows what the NT 4.0 DDK's video INF generator (videoinf.exe) writes. Unverified on a guest: that the
+; applet reads the section names OpenGLDrivers and Files-DisplayOpenGLDrivers by themselves, so the install section names both.
+[Version]
+Signature="$CHICAGO$"
+Provider=%SGI%
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+
+[DestinationDirs]
+DefaultDestDir = 11
+newport.Miniport = 12 ; system32\drivers
+newport.Display = 11 ; system32
+Files-DisplayOpenGLDrivers = 11
+
+[Manufacturer]
+%SGI% = newport.Mfg
+
+[newport.Mfg]
+%NEWPORT_DESC% = newport
+
+[newport]
+CopyFiles = newport.Miniport, newport.Display, Files-DisplayOpenGLDrivers
+AddReg = OpenGLDrivers
+
+[newport.Miniport]
+newport.sys
+
+[newport.Display]
+newport.dll
+
+; the ICD is a file of ours beside the display driver's; nothing of Microsoft's is copied or replaced
+[Files-DisplayOpenGLDrivers]
+newptgl.dll
+
+[newport.Services]
+AddService = newport, 0x00000002, newport_Service_Inst, newport_EventLog_Inst
+
+[newport_Service_Inst]
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 1 ; SERVICE_SYSTEM_START
+ErrorControl   = 0 ; SERVICE_ERROR_IGNORE
+LoadOrderGroup = Video
+ServiceBinary  = %12%\newport.sys
+
+[newport_EventLog_Inst]
+AddReg = newport_EventLog_AddReg
+
+[newport_EventLog_AddReg]
+HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\newport.sys"
+HKR,,TypesSupported,0x00010001,7
+
+[newport.SoftwareSettings]
+AddReg = newport_SoftwareDeviceSettings
+
+[newport_SoftwareDeviceSettings]
+HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,newport
+HKR,,VgaCompatible,%REG_DWORD%,0
+
+; opengl32 finds the ICD by the value <display driver name> = <ICD name> here: OPENGL_GETINFO answers "newport"
+[OpenGLDrivers]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",newport,%REG_SZ%,"newptgl"
+
+[SourceDisksNames.mips]
+1 = %DiskId%,,,""
+
+[SourceDisksFiles]
+newport.sys = 1
+newport.dll = 1
+newptgl.dll = 1
+
+[Strings]
+REG_SZ       = 0x00000000
+REG_MULTI_SZ = 0x00010000
+REG_DWORD    = 0x00010001
+
+SGI          = "Silicon Graphics"
+DiskId       = "SGI Newport (Indy) display driver disk"
+NEWPORT_DESC = "SGI Newport (Indy)"

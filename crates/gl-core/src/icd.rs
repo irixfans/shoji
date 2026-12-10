@@ -84,6 +84,8 @@ const SURFACE_STREAM: u32 = 1;
 /// Asks whether the display DLL's chip draws triangles itself; the escape returns the screen's size, width | height << 16, if it
 /// does, else 0.
 const ENGINE: u32 = 0x43;
+/// Asks whether that chip also holds textures for the frame; the escape returns 1 if so.
+const ENGINE_TEXTURES: u32 = 0x44;
 const HEADER: usize = 16;
 /// Pixels travel in escapes of at most this many bytes.
 const CHUNK: usize = 8192;
@@ -103,6 +105,8 @@ struct Ctx {
     /// (`glOrigamiHardware(2)`; off by default), and the frames and triangles that went to it.
     engine: bool,
     engine_allowed: bool,
+    /// Whether the chip holds textures (asked once at creation).
+    engine_tex: bool,
     eng_frames: u32,
     eng_tris: u32,
 }
@@ -285,10 +289,12 @@ pub unsafe extern "C" fn DrvSetCallbackProcs(_n: i32, _procs: *const c_void) {}
 
 unsafe fn create(hdc: *mut c_void) -> *mut c_void {
     let Some((_, _, w, h)) = geometry(hdc) else { return core::ptr::null_mut() };
-    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0, engine: false, engine_allowed: false, eng_frames: 0, eng_tris: 0 });
+    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0, engine: false, engine_allowed: false, engine_tex: false, eng_frames: 0, eng_tris: 0 });
     c.gl.hw_enable(true);
     c.engine = escape(&mut c, ENGINE, &[]);
+    c.engine_tex = c.engine && escape(&mut c, ENGINE_TEXTURES, &[]);
     c.gl.hw_engine(c.engine && c.engine_allowed);
+    c.gl.hw_engine_textures(c.engine_tex);
     let hook = core::ptr::read_volatile(core::ptr::addr_of!(GEOMETRY_HOOK));
     if hook != usize::MAX {
         core::mem::transmute::<usize, GeometryHook>(hook)(hdc, &mut c.gl);
@@ -411,6 +417,7 @@ unsafe extern "C" fn hardware(mode: u32) {
         c.engine_allowed = mode > 1;
         c.gl.hw_enable(mode != 0);
         c.gl.hw_engine(c.engine && c.engine_allowed);
+        c.gl.hw_engine_textures(c.engine_tex);
         c.seen = c.seen.wrapping_sub(1);
     }
 }

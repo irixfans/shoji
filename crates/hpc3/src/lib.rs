@@ -8,6 +8,9 @@ use mmio::Block;
 pub mod dma;
 pub mod enet;
 
+/// Where the first HPC3's register block sits in physical memory, on the Indy and the Indigo2.
+pub const PHYS: u32 = 0x1fb8_0000;
+
 /// 8-bit devices behind the HPC3 sit in bits 7:0 of a word. A little-endian
 /// byte access at word offset +0 reaches them (big-endian code uses +3).
 pub const LANE: u32 = 0;
