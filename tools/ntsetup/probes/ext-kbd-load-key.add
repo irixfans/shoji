@@ -1,0 +1,3 @@
+; Lines for TXTSETUP.SIF: a [Keyboard.Load] section in the form of the retail [Display.Load] (the left side is the map's key, as in [Map.Keyboard]). No platform's retail file has this section.
+[Keyboard.Load]
+ioc3kbd = ioc3kbd.sys

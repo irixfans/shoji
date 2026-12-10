@@ -1,7 +1,11 @@
 import importlib.machinery
 import importlib.util
 import pathlib
+import struct
+import subprocess
 import unittest
+from unittest import mock
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader("probecheck", str(HERE / "probecheck"))
@@ -9,11 +13,11 @@ probecheck = importlib.util.module_from_spec(importlib.util.spec_from_loader("pr
 loader.exec_module(probecheck)
 
 
-def run(files, hive=None):
-    """The verdicts for a disk holding FILES, a dict of (drive, path) to bytes."""
+def run(files, hive=None, keys=None):
+    """The verdicts for a disk holding FILES, a dict of (drive, path) to bytes; KEYS is {key: [subkeys]} for the SYSTEM hive."""
     read = lambda d, p: files.get((d, p))
     listing = lambda d: [p for (dd, p) in files if dd == d]
-    return {q: (v, ev) for q, v, ev in probecheck.verdicts(read, listing, lambda name, key: (hive or {}).get(key, {}))}
+    return {q: (v, ev) for q, v, ev in probecheck.verdicts(read, listing, lambda name, key: (hive or {}).get(key, {}), lambda name, key: (keys or {}).get(key, []))}
 
 
 class Verdicts(unittest.TestCase):
@@ -56,6 +60,69 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(v["$OEM$\\Net is copied somewhere that survives Setup"], ("yes", "PRBNET.TXT at C:/NETSTUFF/PRBNET.TXT"))
 
 
+class OemVerdicts(unittest.TestCase):
+    SVC = "\\ControlSet001\\Services"
+
+    def test_a_service_is_found_by_its_key_and_quotes_its_values(self):
+        v = run({}, {self.SVC + "\\prbq": {"Group": "Base", "Start": "dword:00000003"}}, {self.SVC: ["Prbq", "Serial"]})
+        self.assertEqual(v["service prbq is in the SYSTEM hive"], ("yes", "Group=Base, Start=dword:00000003"))
+        self.assertEqual(v["service Serial is in the SYSTEM hive"], ("yes", "no such key"))
+        self.assertEqual(v["service ioc3kbd is in the SYSTEM hive"][0], "no")
+
+    def test_a_driver_file_is_found_on_either_volume_whatever_its_case(self):
+        v = run({("D", "/WINNT/system32/drivers/IOC3KBD.SYS"): b"x"})
+        self.assertEqual(v["ioc3kbd.sys is on the disk"], ("yes", "D:/WINNT/system32/drivers/IOC3KBD.SYS"))
+        self.assertEqual(v["prbq.sys is on the disk"], ("no", "on neither volume"))
+
+
+class CompareCds(unittest.TestCase):
+    SRC = {"/MIPS/I8042PRT.SYS": (36272, "aa"), "/MIPS/TXTSETUP.SIF": (100, "bb"), "/MIPS/HAL.DLL": (5, "cc")}
+
+    def test_an_overlay_that_adds_and_extends_only_is_reported_as_such(self):
+        built = dict(self.SRC, **{"/MIPS/TXTSETUP.SIF": (120, "b2"), "/MIPS/IOC3KBD.SYS": (9, "dd")})
+        v = {q: (ok, ev) for q, ok, ev in probecheck.compare_cds(self.SRC, built)}
+        same = v["every Microsoft file is on the built CD with the same size and sha256"]
+        self.assertFalse(same[0])
+        self.assertIn("/MIPS/TXTSETUP.SIF", same[1])
+        self.assertTrue(v["the built CD adds files Microsoft's does not have"][0])
+        self.assertTrue(v["MIPS/I8042PRT.SYS on the built CD is Microsoft's own"][0])
+
+    def test_a_stand_in_at_the_keyboard_name_is_caught(self):
+        built = dict(self.SRC, **{"/MIPS/I8042PRT.SYS": (19968, "ee")})
+        v = {q: ok for q, ok, _ in probecheck.compare_cds(self.SRC, built)}
+        self.assertFalse(v["MIPS/I8042PRT.SYS on the built CD is Microsoft's own"])
+        self.assertFalse(v["every Microsoft file is on the built CD with the same size and sha256"])
+
+    def test_a_missing_file_is_caught(self):
+        built = {k: v for k, v in self.SRC.items() if k != "/MIPS/HAL.DLL"}
+        v = {q: (ok, ev) for q, ok, ev in probecheck.compare_cds(self.SRC, built)}
+        self.assertFalse(v["every Microsoft file is on the built CD with the same size and sha256"][0])
+
+
+class IsoHashes(unittest.TestCase):
+    def test_a_read_only_extraction_is_removed_again(self):
+        import os, stat, tempfile
+        made = []
+        real = subprocess.run
+
+        def fake(args, **kw):
+            if args[0] == "xorriso":
+                root = pathlib.Path(args[-1])
+                (root / "MIPS").mkdir(parents=True)
+                (root / "MIPS" / "A.SYS").write_bytes(b"x")
+                os.chmod(root / "MIPS", stat.S_IRUSR | stat.S_IXUSR)
+                made.append(root)
+                return None
+            return real(args, **kw)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            with mock.patch.object(probecheck.subprocess, "run", fake):
+                got = probecheck.iso_hashes("x.iso", scratch)
+            self.assertEqual(got["/MIPS/A.SYS"][0], 1)
+            self.assertFalse(made[0].exists())
+            self.assertEqual(list(pathlib.Path(scratch).iterdir()), [])
+
+
 class Values(unittest.TestCase):
     def test_strings_and_dwords_are_read_from_lsval(self):
         out = '"inf"="ran"\n"Show"=dword:00000000\n"blob"=hex(7):41,00\n"empty"=""\n'
@@ -72,6 +139,55 @@ class Snapshot(unittest.TestCase):
         read = lambda d, p: files.get((d, p))
         listing = lambda d: [p for (dd, p) in files if dd == d]
         self.assertEqual(probecheck.holders(read, listing, [b"ComputerName"]), ["C:/BOOT.INI", "D:/WINNT/SYSTEM32/$WINNT$.INF"])
+
+
+def cab(payload, name=b"X.INF"):
+    """A one-file MSZIP cabinet holding PAYLOAD, the way the CD's .IN_ files are laid out."""
+    comp = zlib.compressobj(9, zlib.DEFLATED, -15)
+    blk = b"CK" + comp.compress(payload) + comp.flush()
+    files = struct.pack("<IIHHHH", len(payload), 0, 0, 0, 0, 0) + name + b"\0"
+    files_off = 36 + 8
+    data_off = files_off + len(files)
+    header = b"MSCF" + struct.pack("<IIIIIBBHHHHH", 0, 0, 0, files_off, 0, 3, 1, 1, 1, 0, 0, 0)
+    folder = struct.pack("<IHH", data_off, 1, 1)
+    return header + folder + files + struct.pack("<IHH", 0, len(blk), len(payload)) + blk
+
+
+class CdVerdicts(unittest.TestCase):
+    SIF = b"[Map.Keyboard]\r\nSTANDARD = PCAT_ENHANCED\r\n[Keyboard]\r\nSTANDARD = \"x\",files.i8042,i8042prt\r\n[files.i8042]\r\ni8042prt.sys,4\r\n[KeysToAdd]\r\n  ControlSet, \"Services\\a\", Values.a\r\n[Values.a]\r\n  Group\r\n[Strings]\r\n[Strings]\r\n\x1a"
+
+    def cd(self, files):
+        return {q: (v, ev) for q, v, ev in probecheck.cd_verdicts(files.get, lambda prefix: [p for p in files if p.startswith(prefix)])}
+
+    def test_sections_and_a_quoted_line(self):
+        v = self.cd({"/MIPS/TXTSETUP.SIF": self.SIF})
+        self.assertEqual(v["TXTSETUP.SIF has a [Map.Keyboard] section"], ("yes", "1 entries, e.g. 'STANDARD = PCAT_ENHANCED'"))
+        self.assertEqual(v["TXTSETUP.SIF has a [Map.Mouse] section"], ("no", "absent"))
+        self.assertEqual(v["TXTSETUP.SIF has a [Keyboard.Load] section (a driver list for the loader's keyboard)"][0], "no")
+
+    def test_values_sections_that_name_only_are_told_from_ones_with_data(self):
+        self.assertEqual(self.cd({"/MIPS/TXTSETUP.SIF": self.SIF})["a [Values.*] section carries data (and not only value names)"][0], "no")
+        with_data = self.SIF.replace(b"  Group\r\n", b"  Group, REG_SZ, \"Base\"\r\n")
+        self.assertEqual(self.cd({"/MIPS/TXTSETUP.SIF": with_data})["a [Values.*] section carries data (and not only value names)"][0], "yes")
+
+    def test_repeated_headers_and_the_ctrl_z_are_noticed(self):
+        v = self.cd({"/MIPS/TXTSETUP.SIF": self.SIF})
+        self.assertEqual(v["TXTSETUP.SIF repeats a section header"], ("yes", "[strings]"))
+        self.assertEqual(v["TXTSETUP.SIF ends with Ctrl-Z"][0], "yes")
+
+    def test_inf_forms_are_told_apart(self):
+        net = b"[Identification]\r\n    OptionType = NetAdapter\r\n"
+        disp = b'[Version]\r\nSignature="$CHICAGO$"\r\nClass=Display\r\n[X]\r\nAddService = a,b,c\r\n'
+        v = self.cd({"/DRVLIB/NETCARD/X86/A/OEMSETUP.INF": net, "/DRVLIB/VIDEO/X86/B/B.INF": disp})
+        self.assertIn("script form, OptionType = NETADAPTER", v["DRVLIB\\NETCARD has INFs"][1])
+        self.assertIn("setupapi form, Signature = $CHICAGO$, Class = display, AddService", v["DRVLIB\\VIDEO has INFs"][1])
+
+    def test_a_cabinet_is_unpacked(self):
+        text = b"[Identification]\r\nOptionType = NetAdapter\r\n[PlatformsSupported]\r\n\"Jazz-Internal Bus\"\r\n"
+        self.assertEqual(probecheck.cab_member(cab(text)), text)
+        v = self.cd({"/MIPS/OEMNADE1.IN_": cab(text)})
+        self.assertEqual(v["the MIPS CD's adapter INF lists the Jazz internal bus"][0], "yes")
+        self.assertEqual(probecheck.cab_member(b"not a cab"), None)
 
 
 if __name__ == "__main__":

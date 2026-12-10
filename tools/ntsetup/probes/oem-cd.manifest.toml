@@ -1,0 +1,42 @@
+# The Origin 300's OEM tree with our keyboard as a driver of the OEM CD instead of a stand-in at I8042PRT.SYS (probe oem-cd: mkoem builds the
+# tree, mktxtsetup extends TXTSETUP.SIF). Sources are those of ip35/setup; build:NAME is found under $BUILD/drivers or hals.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
+source = "build:ip35.dll"
+installed = ["C:/os/winnt40/hal.dll"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"

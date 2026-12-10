@@ -304,10 +304,33 @@ class DisplayTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "config/system is not on the disk"):
             self.run_refresh()
 
-    def test_a_display_that_names_no_dll_is_an_error(self):
-        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys}"]):
-            with self.assertRaisesRegex(SystemExit, "NAME=SYS,DLL"):
+    def test_a_display_with_a_comma_and_no_dll_is_an_error(self):
+        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys},"]):
+            with self.assertRaisesRegex(SystemExit, "NAME=SYS"):
                 refresh.main()
+
+    def run_stock(self, *extra):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["refresh", self.disk, "--display", f"rad4={self.sys}", *extra]), contextlib.redirect_stdout(out):
+            refresh.main()
+        return out.getvalue()
+
+    def test_a_display_with_no_dll_runs_under_the_cds_framebuf_dll(self):
+        put(self.d, "WINNT/system32/framebuf.dll", b"microsoft")
+        out = self.run_stock()
+        self.assertEqual(get(self.d, "WINNT/system32/drivers/rad4.sys"), b"rad4 sys " * 50)
+        self.assertEqual(out.count("refresh:"), 2)
+        self.assertEqual(get(self.d, "WINNT/system32/framebuf.dll"), b"microsoft")
+        with self.assertRaises(subprocess.CalledProcessError):
+            mt("mdir", self.d, "-b", "::/WINNT/system32/rad4.dll")
+        self.assertEqual(dump(self.hive(), "rad4\\Device0")["InstalledDisplayDrivers"], (7, "framebuf\0\0".encode("utf-16le")))
+        r = subprocess.run([str(HERE / "checkdisplay"), self.disk, "rad4", "framebuf"], env=ENV, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "checkdisplay: rad4.sys and framebuf.dll installed and in use\n"), r.stderr)
+        self.assertIn("already runs rad4", self.run_stock())
+
+    def test_a_display_with_no_dll_needs_framebuf_dll_on_the_disk(self):
+        with self.assertRaisesRegex(SystemExit, "framebuf.dll, which is not in D:WINNT/system32"):
+            self.run_stock()
 
 
 def cells(data, sig):

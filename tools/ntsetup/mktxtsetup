@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""usage: mktxtsetup USER_TXTSETUP.SIF BUILT_MANIFEST OUT   Writes OUT: the user's TXTSETUP.SIF with the lines of the built manifest's text-mode [[driver]] tables
+inserted after the last entry of each section they belong to, every original line kept in its order and with the file's own line endings, and no
+section header repeated. Fails when a name or identifier of ours collides with a retail line, or when the result is not the original plus added lines.
+Reads and writes bytes; tools/ntsetup/sifedit.py has the section forms."""
+import importlib.util
+import pathlib
+import sys
+import tomllib
+
+_spec = importlib.util.spec_from_file_location("sifedit", pathlib.Path(__file__).resolve().parent / "sifedit.py")
+sifedit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sifedit)
+
+
+def make(sif, manifest_text):
+    """The extended file's bytes for the drivers in a built manifest's text."""
+    return sifedit.extended(sif, tomllib.loads(manifest_text).get("driver", []))
+
+
+def main(argv):
+    if len(argv) != 4:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    try:
+        out = make(pathlib.Path(argv[1]).read_bytes(), pathlib.Path(argv[2]).read_text())
+    except ValueError as e:
+        print(f"mktxtsetup: {e}", file=sys.stderr)
+        return 1
+    pathlib.Path(argv[3]).write_bytes(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,3 @@
+; Lines for TXTSETUP.SIF: ioc3kbd.sys in [Extenders.Load], the retail list of extra drivers the loader loads (it holds pcmcia = pcmcia.sys,4). No retail section lists a keyboard or port driver.
+[Extenders.Load]
+ioc3kbd = ioc3kbd.sys,4

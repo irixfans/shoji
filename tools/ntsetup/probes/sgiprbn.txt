@@ -1,0 +1,1 @@
+text mode copied this file because TXTSETUP.SIF lists it; DOSNET.INF does not

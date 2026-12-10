@@ -1,0 +1,14 @@
+; Lines for TXTSETUP.SIF: a keyboard and a pointer entry for ioc3kbd.sys under its own name, the identifiers of oem-kbd's stage in the maps.
+; The forms are the retail file's own for i8042prt (its [Map.Keyboard], [Map.Mouse], [Keyboard], [Mouse], [files.i8042] and the MIPS file list).
+[Map.Keyboard]
+ioc3kbd = SGI-IOC3-KEYB
+[Map.Mouse]
+ioc3ptr = "SGI-IOC3M"
+[Keyboard]
+ioc3kbd = "SGI IOC3 keyboard",files.ioc3kbd,ioc3kbd
+[Mouse]
+ioc3ptr = "SGI IOC3 pointer",files.ioc3kbd,ioc3kbd
+[SourceDisksFiles.mips]
+ioc3kbd.sys = 1,,,,,,_x,4,1
+[files.ioc3kbd]
+ioc3kbd.sys,4

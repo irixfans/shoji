@@ -1,0 +1,16 @@
+# What a disk the oem-cd probe made must hold besides the built manifest's files and services (for tools/ntsetup/checkinstall). SP1 is on the CD.
+csdversion = 0x100
+
+# Setup leaves the stock keyboard service off when ours is installed, and copies no i8042prt.sys
+[[service]]
+name = "i8042prt"
+start = 4
+
+[[absent]]
+drive = "D"
+path = "/WINNT/system32/drivers/i8042prt.sys"
+
+# Setup deletes its local source when it finishes
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"

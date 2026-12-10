@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""usage: mkoem build SRC OUT [--build NAME=PATH]...   assembles one machine's OEM tree from SRC/manifest.toml
-       mkoem lint SRC                              checks SRC's answer file, txtsetup.oem, cmdlines.txt and names
-       mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso   checks the overlay CD is the user's CD plus the manifest
+"""usage: mkoem build SRC OUT --cd NT.iso [--build NAME=PATH]... [--build-dir DIR]   assembles one machine's OEM tree from SRC/manifest.toml
+       mkoem lint SRC [--cd NT.iso]                checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
+       mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso [--tolerate PREFIX]...   checks the overlay CD is the user's CD plus the manifest
 
-SRC (ip35/setup, ...) holds committed text and a manifest.toml of `[[file]]` tables: `dest` (path from the CD root, 8.3, upper case),
-`source` (a file under SRC, or `build:NAME` for a binary given with --build), `replaces = true` for the only two Microsoft files
-we stand in for (MIPS/I8042PRT.SYS, MIPS/JAZZG364.SYS) and `installed`, the paths ("D:/WINNT/system32/hal.dll") where Setup leaves the file,
-which tools/ntsetup/checkinstall reads from the built manifest. OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE),
-ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each file's SHA-256. Needs xorriso for verify."""
+SRC (ip35/setup, ...) holds committed text and a manifest.toml of `[[file]]` tables: `dest` (path from the CD root, 8.3, upper case), `source` (a file under
+SRC, `build:NAME` for a binary, `drv:PATH` for a file under drivers/) and `installed`, the paths ("D:/WINNT/system32/hal.dll") where Setup leaves the
+file, which tools/ntsetup/checkinstall reads from the built manifest. `[[driver]]` tables declare a driver instead of its files: `name` (the service and
+file name), `class`, `sys` (and `dll`) as `build:NAME`, `files` (our INFs, `drv:NAME/oemsetup.inf`), `routes` (`text`: the CD's TXTSETUP.SIF, which
+tools/ntsetup/mktxtsetup extends; `unattended`: $OEM$) and the expected service `type`, `start` and `group`; a text-mode class adds the identifier its tree node
+reports and the entry's description (TEXT_FIELDS below lists them). `build:NAME` is found with --build, else under DIR/{drivers,hals,tests}.
+Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
+`legacy_standins` lists the two stand-ins (I8042PRT.SYS, JAZZG364.SYS) that the machines not yet moved to their own drivers still lay over the CD.
+OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE), ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each
+file's SHA-256, each driver's table and the services it expects. Needs xorriso for the CD checks."""
 import argparse
 import configparser
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
@@ -19,7 +25,18 @@ import subprocess
 import sys
 import tomllib
 
-STAND_INS = {"MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"}
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+DRIVERS = REPO / "drivers"
+SIF_DEST = "MIPS/TXTSETUP.SIF"
+# the only files a manifest may still lay over the CD; delete this and `legacy_standins` when the last manifest drops its list
+LEGACY_STANDINS = {"MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"}
+CLASSES = {"keyboard", "serial", "net", "display", "scsi", "audio"}
+ROUTES = {"text", "unattended"}
+# the fields a text-mode class needs on top of the common ones
+TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description")}
+_spec = importlib.util.spec_from_file_location("sifedit", pathlib.Path(__file__).resolve().parent / "sifedit.py")
+sifedit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sifedit)
 OEM = "$OEM$/"
 TEXTMODE = OEM + "TEXTMODE/"
 # winnt.sif sections and keys (design section 3.1); a name outside this list is a typo or a key nobody has tried
@@ -60,13 +77,106 @@ def short(part):
 
 def load(src):
     src = pathlib.Path(src)
-    return src, tomllib.loads((src / "manifest.toml").read_text()).get("file", [])
+    return src, tomllib.loads((src / "manifest.toml").read_text())
 
 
-def lint(src):
-    """Problems in SRC's tree, as text; an empty list is a clean tree."""
-    src, files = load(src)
-    bad = []
+class Cd:
+    """What lint reads of the user's CD: its paths, and its TXTSETUP.SIF as text."""
+
+    def __init__(self, paths, sif):
+        self.paths = {p.lstrip("/").upper() for p in paths}
+        self.sif = sif
+        # the MIPS tree's names (Setup's source for this platform) and the file list it was written for; other platforms' drivers on the CD are not on a MIPS target
+        self.names = {p.rsplit("/", 1)[-1].lower() for p in self.paths if p.startswith("MIPS/")}
+        self.names |= {k for sec in ("SourceDisksFiles", "SourceDisksFiles.mips") for k, _ in sifedit.pairs(sif, sec)}
+        self.services = {n.rsplit(".", 1)[0] for n in self.names if n.endswith((".sys", ".sy_"))}
+        self.services |= {k for sec, _ in sifedit.split_sections(sif) if sec and sec.lower().endswith(".load") for k, _ in sifedit.pairs(sif, sec)}
+
+    def has_name(self, base):
+        """Whether a file of that name is anywhere on the CD, as itself or as its compressed `.SY_` form."""
+        b = base.lower()
+        stem, dot, ext = b.rpartition(".")
+        return b in self.names or bool(dot and f"{stem}.{ext[:-1]}_" in self.names)
+
+    @classmethod
+    def from_iso(cls, iso):
+        index = iso_index(iso)
+        return cls(index, iso_read(iso, SIF_DEST).decode("latin-1") if SIF_DEST in index else "")
+
+
+def expand(d):
+    """The [[file]] tables a [[driver]] stands for: its files for each route, with `installed` on the first copy of each binary."""
+    n, up, routes = d.get("name", ""), d.get("name", "").upper(), d.get("routes", [])
+    out = []
+
+    def put(dest, source, installed=None):
+        out.append({"dest": dest, "source": source, **({"installed": [installed]} if installed else {}), "driver": n})
+
+    for key, ext, where, final in (("sys", "SYS", "SYSTEM32/DRIVERS", f"D:/WINNT/system32/drivers/{n}.sys"), ("dll", "DLL", "SYSTEM32", f"D:/WINNT/system32/{n}.dll")):
+        if d.get(key):
+            dests = (["MIPS"] if "text" in routes else []) + ([f"{OEM}$$/{where}"] if "unattended" in routes else [])
+            for i, base in enumerate(dests):
+                put(f"{base}/{up}.{ext}", d[key], final if i == 0 else None)
+    if "unattended" in routes:
+        for f in d.get("files", []):
+            put(f"{OEM}{up}/{f.rpartition('/')[2].upper()}", f)
+    return out
+
+
+def lint_driver(d, drivers_dir):
+    n = d.get("name", "?")
+    bad = [f"driver {n}: {k} is missing" for k in ("name", "class", "sys", "routes", "type", "start", "group") if k not in d]
+    if "name" in d and not re.fullmatch(r"[a-z0-9_]{1,8}", n):
+        bad.append(f"driver {n}: the name is the service and file name, so 1 to 8 lower-case letters, digits or _")
+    if d.get("class") not in CLASSES:
+        bad.append(f"driver {n}: class {d.get('class')!r} is not one of {', '.join(sorted(CLASSES))}")
+    routes = d.get("routes", [])
+    for r in routes:
+        if r not in ROUTES:
+            bad.append(f"driver {n}: route {r!r} is not built yet" if r == "applet" else f"driver {n}: route {r!r} is not one of {', '.join(sorted(ROUTES))}")
+    if "text" in routes and d.get("class") not in TEXT_FIELDS:
+        bad.append(f"driver {n}: class {d.get('class')} has no text-mode entry here (only {', '.join(sorted(TEXT_FIELDS))})")
+    for k in TEXT_FIELDS.get(d.get("class"), ()) if "text" in routes else ():
+        if not d.get(k):
+            bad.append(f"driver {n}: a text-mode {d['class']} driver needs {k}")
+    if d.get("match", "substring") not in ("substring", "exact"):
+        bad.append(f"driver {n}: match is substring or exact")
+    for k in ("sys", "dll"):
+        if k in d and not d[k].startswith("build:"):
+            bad.append(f"driver {n}: {k} is a binary, so build:NAME")
+    for k in ("type", "start"):
+        if k in d and not isinstance(d[k], int):
+            bad.append(f"driver {n}: {k} is a number")
+    if "unattended" in routes and not d.get("files"):
+        bad.append(f"driver {n}: the unattended route makes the service with an INF, so files lists it")
+    for f in d.get("files", []):
+        path = drivers_dir / f[4:] if f.startswith("drv:") else None
+        if path is None or not path.is_file():
+            bad.append(f"driver {n}: {f} is not a file under drivers/")
+        elif path.suffix.lower() == ".inf":
+            text = path.read_text(errors="replace").lower()
+            if f"{n}.sys" not in text:
+                bad.append(f"driver {n}: {f} does not name the file {n}.sys")
+            if not re.search(rf"(?<![\w.]){re.escape(n)}(?![\w.])", text):
+                bad.append(f"driver {n}: {f} does not name the service {n}")
+    return bad
+
+
+def lint(src, cd=None, drivers_dir=DRIVERS):
+    """Problems in SRC's tree, as text; an empty list is a clean tree. With CD (a Cd), also the names and identifiers the user's CD already has."""
+    src, manifest = load(src)
+    drivers = manifest.get("driver", [])
+    legacy = set(manifest.get("legacy_standins", []))
+    files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
+    bad = [f"legacy_standins: {p} is not one of {', '.join(sorted(LEGACY_STANDINS))}" for p in sorted(legacy - LEGACY_STANDINS)]
+    names = [d.get("name") for d in drivers]
+    bad += [f"driver {n} is listed twice" for n in sorted({n for n in names if names.count(n) > 1})]
+    sound = []
+    for d in drivers:
+        problems = lint_driver(d, drivers_dir)
+        bad += problems
+        if not problems and "text" in d["routes"]:
+            sound.append(d)
     dests = {}
     for f in files:
         d = f["dest"]
@@ -79,16 +189,31 @@ def lint(src):
             bad.append(f"{d} has a name that is not 8.3")
         if len(d) > 64:
             bad.append(f"{d} is {len(d)} characters; the DOS first phase takes 64")
-        if f.get("replaces") and d not in STAND_INS:
-            bad.append(f"{d} replaces a Microsoft file; only {', '.join(sorted(STAND_INS))} may")
-        if d in STAND_INS and not f.get("replaces"):
-            bad.append(f"{d} is on the CD: it needs replaces = true")
+        if "replaces" in f:
+            bad.append(f"{d}: `replaces` is gone; Microsoft's files are not replaced")
         s = f["source"]
         for i in f.get("installed", []):
             if not re.fullmatch(r"[CD]:/\S+", i):
                 bad.append(f"{d}: installed path {i!r} is not C:/... or D:/...")
-        if not s.startswith("build:") and not (src / s).is_file():
+        if s.startswith("drv:"):
+            if not (drivers_dir / s[4:]).is_file():
+                bad.append(f"{d}: source {s} is not a file under drivers/")
+        elif not s.startswith("build:") and not (src / s).is_file():
             bad.append(f"{d}: source {s} is not in {src}")
+    if cd is not None:
+        for d, f in dests.items():
+            if d in legacy or d == SIF_DEST:
+                continue
+            if d.upper() in cd.paths:
+                bad.append(f"{d} is a file on the CD; Microsoft's files are not replaced (only {SIF_DEST} is extended)")
+            elif cd.has_name(d.rpartition("/")[2]):
+                bad.append(f"{d} has the name of a Microsoft file on the CD")
+        for d in drivers:
+            if d.get("name") in cd.services:
+                bad.append(f"driver {d['name']}: the service name is Microsoft's")
+        bad += [f"identifier: {p}" for p in sifedit.retail_collisions(cd.sif, sound)] if cd.sif else []
+    if SIF_DEST in dests and any("text" in d.get("routes", []) for d in drivers):
+        bad.append(f"{SIF_DEST} is listed, and it is built from the [[driver]] tables")
     tm = {d[len(TEXTMODE):].lower() for d in dests if d.startswith(TEXTMODE)}
     if any("/" in t for t in tm):
         bad.append("TEXTMODE takes no subfolders")
@@ -157,15 +282,39 @@ def sha(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
-def build(src, out, builds):
-    src, files = load(src)
-    problems = lint(src)
+def resolve_builds(names, given, build_dir):
+    """{name: path} for every build:NAME. GIVEN (--build) wins, else the one file called NAME under BUILD_DIR/drivers, hals or tests."""
+    out = {}
+    for n in names:
+        if n in given:
+            out[n] = given[n]
+            continue
+        hits = [p for sub in ("drivers", "hals", "tests") if build_dir and (p := pathlib.Path(build_dir) / sub / n).is_file()]
+        if len(hits) > 1:
+            raise SystemExit(f"mkoem: build:{n} is in more than one of {build_dir}/drivers, hals and tests")
+        if hits:
+            out[n] = str(hits[0])
+    return out
+
+
+def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS):
+    src, manifest = load(src)
+    problems = lint(src, cd, drivers_dir)
     if problems:
         raise SystemExit("mkoem: " + "\nmkoem: ".join(problems))
+    drivers = manifest.get("driver", [])
+    files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
+    builds = resolve_builds({f["source"][6:] for f in files if f["source"].startswith("build:")}, builds, build_dir)
     out = pathlib.Path(out)
     for d in ("cd", "textmode", "ls"):
         shutil.rmtree(out / d, ignore_errors=True)
     lines = ["# written by mkoem: the files this tree holds, from SRC and the build, with their SHA-256\n"]
+    if manifest.get("legacy_standins"):
+        lines.append(f"legacy_standins = {json.dumps(manifest['legacy_standins'])}\n")
+    for d in drivers:
+        lines.append("\n[[driver]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in d.items()))
+    for d in drivers:
+        lines.append(f"\n[[service]]\nname = {json.dumps(d['name'])}\nstart = {d['start']}\ntype = {d['type']}\ngroup = {json.dumps(d['group'])}\n")
     for f in files:
         s = f["source"]
         if s.startswith("build:"):
@@ -173,7 +322,7 @@ def build(src, out, builds):
                 raise SystemExit(f"mkoem: {f['dest']} needs --build {s[6:]}=PATH")
             origin = pathlib.Path(builds[s[6:]])
         else:
-            origin = src / s
+            origin = (drivers_dir / s[4:]) if s.startswith("drv:") else src / s
         if not origin.is_file():
             raise SystemExit(f"mkoem: {origin} is missing")
         places = [out / "cd" / f["dest"]]
@@ -184,47 +333,75 @@ def build(src, out, builds):
         for p in places:
             p.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(origin, p)
-        lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n' + ("replaces = true\n" if f.get("replaces") else "")
+        lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n'
                      + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
     (out / "manifest.toml").write_text("".join(lines))
 
 
-def iso_files(iso):
-    """{PATH: SHA-256 of the file's data} for every file on ISO; xorriso lists the extents and the data is read straight from the image."""
+def iso_index(iso):
+    """{PATH: (lba, size)} for every file on ISO, from xorriso's extent report."""
     r = subprocess.run(["xorriso", "-indev", str(iso), "-find", "/", "-type", "f", "-exec", "report_lba"], capture_output=True, text=True, check=True)
     out = {}
-    with open(iso, "rb") as fh:
-        for line in r.stdout.splitlines():
-            m = re.match(r"File data lba:\s*\d+ ,\s*(\d+) ,\s*\d+ ,\s*(\d+) , '(.*)'$", line)
-            if m:
-                lba, size, path = int(m[1]), int(m[2]), m[3]
-                h = hashlib.sha256()
-                fh.seek(lba * 2048)
-                while size:
-                    chunk = fh.read(min(size, 1 << 20))
-                    h.update(chunk)
-                    size -= len(chunk)
-                out[path.lstrip("/").upper()] = h.hexdigest()
+    for line in r.stdout.splitlines():
+        m = re.match(r"File data lba:\s*\d+ ,\s*(\d+) ,\s*\d+ ,\s*(\d+) , '(.*)'$", line)
+        if m:
+            out[m[3].lstrip("/").upper()] = (int(m[1]), int(m[2]))
     return out
 
 
-def verify(manifest, cd, overlay):
-    """Problems with OVERLAY as the user's CD plus the manifest's files: no CD file gone or changed except a stand-in, nothing else added, each file as hashed."""
-    files = tomllib.loads(pathlib.Path(manifest).read_text())["file"]
+def iso_read(iso, path, index=None):
+    """The bytes of one file of ISO, read straight from the image."""
+    lba, size = (index or iso_index(iso))[path.upper()]
+    with open(iso, "rb") as fh:
+        fh.seek(lba * 2048)
+        return fh.read(size)
+
+
+def iso_files(iso):
+    """{PATH: SHA-256 of the file's data} for every file on ISO; the data is read straight from the image."""
+    out = {}
+    with open(iso, "rb") as fh:
+        for path, (lba, size) in iso_index(iso).items():
+            h = hashlib.sha256()
+            fh.seek(lba * 2048)
+            while size:
+                chunk = fh.read(min(size, 1 << 20))
+                h.update(chunk)
+                size -= len(chunk)
+            out[path] = h.hexdigest()
+    return out
+
+
+def verify(manifest, cd, overlay, tolerate=()):
+    """Problems with OVERLAY as the user's CD plus the manifest's files. Every Microsoft file is as on the CD, except TXTSETUP.SIF, which is the CD's
+    lines plus the manifest's drivers' lines and nothing else; nothing is added that the manifest does not list. A new file under a TOLERATE prefix (a probe's own $OEM$ tree) is not held to the manifest."""
+    m = tomllib.loads(pathlib.Path(manifest).read_text())
+    ours, legacy = {f["dest"]: f for f in m.get("file", [])}, set(m.get("legacy_standins", []))
     before, after = iso_files(cd), iso_files(overlay)
-    ours = {f["dest"]: f for f in files}
-    bad = [f"{p} is on the CD and not in the overlay" for p in sorted(before) if p not in after]
-    bad += [f"{p} was added and is not in the manifest" for p in sorted(after) if p not in before and p not in ours]
-    bad += [f"{p} is a Microsoft file and differs from the CD's" for p in sorted(before) if p in after and p not in ours and after[p] != before[p]]
+    bad = [f"legacy_standins: {p} is not one of {', '.join(sorted(LEGACY_STANDINS))}" for p in sorted(legacy - LEGACY_STANDINS)]
+    free = lambda p: p.startswith(tuple(tolerate)) and p not in before
+    bad += [f"{p} is on the CD and not in the overlay" for p in sorted(before) if p not in after]
+    bad += [f"{p} was added and is not in the manifest" for p in sorted(after) if p not in before and p not in ours and not free(p)]
+    bad += [f"{p} is a Microsoft file and differs from the CD's" for p in sorted(before) if p in after and p not in ours and p != SIF_DEST and after[p] != before[p]]
     for d, f in ours.items():
-        if f.get("replaces") and d not in before:
-            bad.append(f"{d} replaces a file that is not on the CD")
-        if not f.get("replaces") and d in before:
+        if d in before and d != SIF_DEST and d not in legacy:
             bad.append(f"{d} is on the CD and is not a stand-in")
         if d not in after:
             bad.append(f"{d} is missing from the overlay")
-        elif after[d] != f["sha256"]:
+        elif after[d] != f["sha256"] and not free(d):
             bad.append(f"{d} on the overlay differs from the manifest's hash")
+    if SIF_DEST in before and SIF_DEST in after:
+        old, new = iso_read(cd, SIF_DEST), iso_read(overlay, SIF_DEST)
+        if not sifedit.added_only(old, new):
+            bad.append(f"{SIF_DEST} differs from the CD's by more than inserted lines")
+        elif SIF_DEST not in ours:
+            try:
+                want = sifedit.extended(old, m.get("driver", []))
+            except ValueError as e:
+                bad.append(f"{SIF_DEST}: {e}")
+            else:
+                if new != want:
+                    bad.append(f"{SIF_DEST} is not the CD's file plus exactly the manifest's driver lines")
     return bad
 
 
@@ -234,21 +411,25 @@ def main(argv):
     b = sub.add_parser("build")
     b.add_argument("src")
     b.add_argument("out")
+    b.add_argument("--cd", required=True)
     b.add_argument("--build", action="append", default=[], metavar="NAME=PATH")
+    b.add_argument("--build-dir")
     li = sub.add_parser("lint")
     li.add_argument("src")
+    li.add_argument("--cd")
     v = sub.add_parser("verify")
     v.add_argument("manifest")
     v.add_argument("--cd", required=True)
     v.add_argument("--overlay", required=True)
+    v.add_argument("--tolerate", action="append", default=[], metavar="PREFIX")
     a = ap.parse_args(argv[1:])
     if a.cmd == "build":
-        build(a.src, a.out, dict(x.split("=", 1) for x in a.build))
+        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir)
         return 0
     if a.cmd == "lint":
-        bad = lint(a.src)
+        bad = lint(a.src, Cd.from_iso(a.cd) if a.cd else None)
     else:
-        bad = verify(a.manifest, a.cd, a.overlay)
+        bad = verify(a.manifest, a.cd, a.overlay, a.tolerate)
     for p in bad:
         print(f"mkoem: {p}", file=sys.stderr)
     print(f"mkoem: {a.cmd}: " + (f"{len(bad)} problems" if bad else "ok"))

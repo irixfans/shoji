@@ -15,6 +15,13 @@ Everything is our own text. The NT CD and what Setup writes from it are Microsof
 | `zerokey.sif` | the Origin 300 answer file plus `NoWaitAfterGuiMode = 1` |
 | `tree-welcome/` | `tree-zerokey` plus an INF that writes `HKCU` (the Welcome box's `Tips\Show`) |
 | `origin300.manifest.toml` | a manifest for `checkinstall`: what a disk the Origin 300 Setup check made must hold |
+| `ext-kbd-load-key.add`, `ext-kbd-load-id.add`, `ext-mouse-load.add`, `ext-extender.add` | one extra loader section each, added on top of `ext-kbd.add` by `ext2` (a keyboard load list under the map's key, under the identifier, a mouse load list, and the retail `[Extenders.Load]`) |
+| `ext-kbd.add`, `ext-disp.add`, `ext-n.add`, `ext-keys.add` | lines `oemprobe.py extend` inserts into the CD's `TXTSETUP.SIF`: our keyboard and pointer entries, a display entry, a file only that list names, a service key in `[KeysToAdd]` |
+| `txtsetup-kbd.oem`, `kbd-oem-sif.add`, `txtsetup-q.oem`, `txtsetup-q-bare.oem` | the OEM-disk forms of the same questions: a keyboard entry with `[KeyboardDrivers]` in the answer file, and a computer entry carrying a `driver =` line with and without `[Config]` lines |
+| `tree-svc-addreg/`, `tree-svc-addservice/` | `cmdlines.txt` and an INF that copy a driver file and make its service key (`AddReg`, then `AddService`) |
+| `oem-cd.manifest.toml`, `oem-cd.installed.toml` | the Origin 300's OEM tree with a `[[driver]]` table for `ioc3kbd` (group `Keyboard Port`, set by `inf/kbdport.inf`) and no stand-in, which `probe oem-cd` builds with `mkoem`, `mktxtsetup` and `mkiso.sh` (the OEM CD builder), and what `checkinstall` then asserts on the disk besides the built manifest's file and service |
+| `oemprobe.py`, `test_oemprobe.py` | the text and byte edits the OEM probes make (extend a SIF by inserted lines only, rename a stage identifier, edit a manifest, give a driver table's SIF lines, count a log's lines by phase) and their host tests (`python3 test_oemprobe.py`, which also builds, lints and verifies every probe's CD tree offline with `xorriso`) |
+| `ioc3net-eaddr.patch` | the throwaway `ioc3net` change that asks the HAL for `eaddr` and uses the answer as its station address, so a capture shows it; apply, build, revert, never commit |
 
 Run one through the slot queue, with the test bench's inputs (`tools/bootcheck/README.md`, "Running a proof") and a `BUILD` that holds
 `hals/ip35.dll` and `drivers/ioc3kbd.sys`:
@@ -23,6 +30,11 @@ Run one through the slot queue, with the test bench's inputs (`tools/bootcheck/R
 WORK=$W/work BUILD=$W/build tools/bootslot/bootslot tools/ntsetup/probe tree
 ```
 
+The OEM-install probes (the design's section 10) are cases of the same script: `oem-stock`, `oem-kbd`, `oem-kbd-unmapped`, `oem-kbd-standin`,
+`oem-kbd-standin-unmapped`, `oem-kbd-oem`, `oem-kbd-load-key`, `oem-kbd-load-id`, `oem-mouse-load`, `oem-kbd-extender`, `oem-disp-unmapped`, `oem-disp-ext`, `oem-fileN`, `svc-addreg`, `svc-addservice`, `q-oem`, `q-oem-bare`, `q-keys` and `oem-cd` (the header of `probe` says what each changes; `oem-cd` is the one that uses the builder, not a hand-edited manifest).
+`probecheck --cd NT.iso` reads the user's CD for probe B and prints one line per question; it keeps only section names and short quotes.
+`probecheck --compare NT.iso BUILT.iso` hashes every file of both CDs; `mkiso.sh` already checks each CD it builds (every Microsoft file but `TXTSETUP.SIF` byte-identical, `TXTSETUP.SIF` plus inserted lines only), and `probe` also calls the compare and keeps its lines in `verdicts.txt`.
+
 `probe` records every run (`probe.log`, `NAME.mp4`, `NAME.srt`), compares the serial log and the screens with `origin300-setup`, and for the
 probes that install runs `probecheck` on the disk: one `probe NAME: question: yes|no (evidence)` line each. Host tests:
-`python3 -m unittest test_probecheck test_oemtree` in `tools/ntsetup`.
+`python3 -m unittest test_probecheck test_oemtree` in `tools/ntsetup`, and `python3 test_oemprobe.py` in this directory.

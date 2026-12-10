@@ -2,8 +2,13 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import pathlib
+import contextlib
+import io
+import os
+import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -115,6 +120,29 @@ class ServerAnswerDirs(unittest.TestCase):
             sif = (HERE / "../.." / d / "winnt.sif").read_text()
             self.assertIn("AdvServerType = SERVERNT", sif, d)
             self.assertIn("[LicenseFilePrintData]", sif, d)
+
+
+class Main(unittest.TestCase):
+    def test_a_disk_with_no_hives_fails_the_service_assertion_rather_than_crashing(self):
+        class Empty:
+            def __init__(self, path):
+                pass
+
+            def cat(self, drive, name):
+                return None
+
+            def walk(self, drive):
+                return []
+
+        pc = load("probecheck")
+        with mock.patch.object(pc, "Disk", Empty), mock.patch.object(checkinstall, "probecheck", lambda: pc), tempfile.NamedTemporaryFile("w", suffix=".toml", dir=os.environ.get("TMPDIR")) as m:
+            m.write('[[service]]\nname = "ioc3kbd"\nstart = 1\n')
+            m.flush()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = checkinstall.main(["checkinstall", "disk.raw", m.name])
+        self.assertEqual(rc, 1)
+        self.assertIn("checkinstall: FAIL service ioc3kbd Start", out.getvalue())
 
 
 if __name__ == "__main__":

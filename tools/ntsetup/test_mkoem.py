@@ -1,7 +1,9 @@
+import hashlib
 import importlib.machinery
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +15,16 @@ loader = importlib.machinery.SourceFileLoader("mkoem", str(HERE / "mkoem"))
 mkoem = importlib.util.module_from_spec(importlib.util.spec_from_loader("mkoem", loader))
 loader.exec_module(mkoem)
 XORRISO = shutil.which("xorriso")
+loader = importlib.machinery.SourceFileLoader("checkinstall", str(HERE / "checkinstall"))
+checkinstall = importlib.util.module_from_spec(importlib.util.spec_from_loader("checkinstall", loader))
+loader.exec_module(checkinstall)
+from test_sifedit import SIF as SYNTH_SIF, sifedit  # noqa: E402
+
+# the CD's paths, as lint reads them, and what the machines that still stand in for Microsoft's drivers lay over it
+CD_PATHS = ["MIPS/SETUPLDR", "MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS", "MIPS/KBDUS.DLL", "MIPS/TXTSETUP.SIF", "DRVLIB/STORAGE/RETIRED/X86/WD33C93.SYS"]
+LEGACY_DIRS = set(["ip22/setup", "ip32/setup", "ip27/setup", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-rad4",
+                   "ip27/setup-server", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-vga-server"])
+INF = "[Version]\nSignature=\"$Windows NT$\"\n[Add]\nCopyFiles=Files\nAddService=ioc3kbd,,Svc\n[Files]\nioc3kbd.sys\n"
 
 # what each family's answer file asks for, as `prepare` laid it over the CD before the manifests: the HAL and OEM files in TEXTMODE, the keyboard
 # driver and the display stand-in in \MIPS
@@ -20,11 +32,12 @@ LAYOUTS = {
     "ip22/setup": ["WINDY.DLL", "WD33C93.SYS", "NEWPORT.SYS", "NEWPORT.DLL"],
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
     "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL"], "ip27/setup-vga-mp": ["ORIGINT.DLL"], "ip27/setup-mp": ["ORIGINT.DLL"],
-    "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4.DLL"],
+    "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS"],
     "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
-EXTRA = {"ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT"]}
+EXTRA = {"ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
+         "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 STAND = {"ip22/setup": ["JAZZG364.SYS"], "ip32/setup": ["I8042PRT.SYS", "JAZZG364.SYS"], "ip27/setup-rad4": ["I8042PRT.SYS", "JAZZG364.SYS"]}
 
 
@@ -86,14 +99,16 @@ class Lint(Tree):
         self.edit(d, "winnt.sif", "[UserData]", "[OemBootFiles]\nsindows.dll\nmissing.dll\n\n[UserData]")
         self.assertEqual(mkoem.lint(d), ["winnt.sif: [OemBootFiles] missing.dll is not in TEXTMODE"])
 
-    def test_name_not_8_3_and_a_microsoft_file_replaced(self):
+    def test_name_not_8_3(self):
         d = self.copy()
         self.edit(d, "manifest.toml", "TEXTMODE/SINDOWS.DLL", "TEXTMODE/SINDOWSXY.DLL")
         self.assertTrue(any("has a name that is not 8.3" in p for p in mkoem.lint(d)))
+
+    def test_the_replaces_flag_is_gone(self):
         d = self.copy()
         with open(d / "manifest.toml", "a") as f:
-            f.write('\n[[file]]\ndest = "MIPS/SETUPLDR"\nsource = "winnt.sif"\nreplaces = true\n')
-        self.assertTrue(any("MIPS/SETUPLDR replaces a Microsoft file" in p for p in mkoem.lint(d)))
+            f.write('\n[[file]]\ndest = "MIPS/OTHER.SYS"\nsource = "txtsetup.oem"\nreplaces = true\n')
+        self.assertIn("MIPS/OTHER.SYS: `replaces` is gone; Microsoft's files are not replaced", mkoem.lint(d))
 
     def test_the_system_root_folder_is_a_legal_name(self):
         d = self.copy()
@@ -109,16 +124,233 @@ class Lint(Tree):
         self.assertTrue(any("characters; the DOS first phase takes 64" in p for p in mkoem.lint(d)))
 
     def test_cmdlines_names_an_inf_the_tree_lacks(self):
-        d = self.copy()
+        d = self.copy("ip27/setup")
         (d / "cmdlines.txt").write_text('[Commands]\r\n"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\GONE.INF"\r\n')
         with open(d / "manifest.toml", "a") as f:
             f.write('\n[[file]]\ndest = "$OEM$/CMDLINES.TXT"\nsource = "cmdlines.txt"\n')
         self.assertEqual(mkoem.lint(d), ["cmdlines.txt: GONE.INF is not in the tree"])
 
     def test_no_wait_after_gui_mode_needs_the_autologon(self):
-        d = self.copy()
+        d = self.copy("ip27/setup")
         self.edit(d, "winnt.sif", "NoWaitAfterTextMode = 1", "NoWaitAfterTextMode = 1\nNoWaitAfterGuiMode = 1")
         self.assertEqual(mkoem.lint(d), ["winnt.sif: NoWaitAfterGuiMode = 1 with no INF that sets AutoAdminLogon leaves Setup at Begin Logon"])
+
+
+class CdLint(Tree):
+    """With the CD's names, lint fails on a Microsoft file's path or name and on a stand-in the manifest does not declare."""
+
+    def setUp(self):
+        super().setUp()
+        self.cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+
+    def add(self, d, dest):
+        (d / "x.bin").write_bytes(b"x")
+        with open(d / "manifest.toml", "a") as f:
+            f.write(f'\n[[file]]\ndest = "{dest}"\nsource = "x.bin"\n')
+
+    def test_every_committed_family_is_clean_against_a_cd(self):
+        for src in LAYOUTS:
+            self.assertEqual(mkoem.lint(REPO / src, self.cd), [], src)
+
+    def test_a_stand_in_needs_the_legacy_list(self):
+        d = self.copy("ip27/setup")
+        self.edit(d, "manifest.toml", 'legacy_standins = ["MIPS/I8042PRT.SYS"]\n', "")
+        self.assertEqual(mkoem.lint(d, self.cd), ["MIPS/I8042PRT.SYS is a file on the CD; Microsoft's files are not replaced (only MIPS/TXTSETUP.SIF is extended)"])
+
+    def test_the_legacy_list_may_name_only_the_two_stand_ins(self):
+        d = self.copy("ip27/setup")
+        self.edit(d, "manifest.toml", 'legacy_standins = ["MIPS/I8042PRT.SYS"]', 'legacy_standins = ["MIPS/I8042PRT.SYS", "MIPS/KBDUS.DLL"]')
+        self.assertEqual(mkoem.lint(d, self.cd), ["legacy_standins: MIPS/KBDUS.DLL is not one of MIPS/I8042PRT.SYS, MIPS/JAZZG364.SYS"])
+
+    def test_a_microsoft_file_name_in_another_folder(self):
+        d = self.copy()
+        self.add(d, "$OEM$/KBDUS.DLL")
+        self.assertEqual(mkoem.lint(d, self.cd), ["$OEM$/KBDUS.DLL has the name of a Microsoft file on the CD"])
+
+    def test_the_compressed_form_counts(self):
+        cd = mkoem.Cd(["MIPS/OLD.SY_"], "")
+        d = self.copy()
+        self.add(d, "MIPS/OLD.SYS")
+        self.assertIn("MIPS/OLD.SYS has the name of a Microsoft file on the CD", mkoem.lint(d, cd))
+
+    def test_a_file_the_sif_lists_counts_though_the_cd_lacks_it(self):
+        d = self.copy()
+        self.add(d, "MIPS/OLD.SYS")
+        self.assertEqual(mkoem.lint(d, self.cd), ["MIPS/OLD.SYS has the name of a Microsoft file on the CD"])
+
+    def test_another_platforms_file_is_not_a_name_on_this_one(self):
+        d = self.copy()
+        self.add(d, "$OEM$/TEXTMODE/WD33C93.SYS")
+        self.assertEqual(mkoem.lint(d, self.cd), [])
+
+
+class Drivers(Tree):
+    """A [[driver]] table stands for its files, its service and its TXTSETUP.SIF lines."""
+
+    DRIVER = ('\n[[driver]]\nname = "ioc3kbd"\nclass = "keyboard"\nsys = "build:ioc3kbd.sys"\nroutes = ["text"]\ntype = 1\nstart = 1\ngroup = "Pointer Port"\n'
+              'identifier = "SGI-IOC3-KEYB"\npointer_identifier = "SGI-IOC3M"\npointer_key = "ioc3ptr"\ndescription = "SGI IOC3 keyboard"\n'
+              'pointer_description = "SGI IOC3 pointer"\n')
+
+    def setUp(self):
+        super().setUp()
+        self.cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.drv = self.t / "drivers"
+        (self.drv / "ioc3kbd").mkdir(parents=True)
+        (self.drv / "ioc3kbd" / "oemsetup.inf").write_text(INF)
+        (self.drv / "ioc3kbd" / "setup.cmd").write_text("rem")
+
+    def src(self, driver=None):
+        """ip35/setup with this class's driver table (or DRIVER given) in place of its own."""
+        d = self.copy("ip35/setup")
+        text = (d / "manifest.toml").read_text()
+        kept = "".join(b for b in re.split(r"(?m)^(?=\[\[)", text) if not b.startswith("[[driver]]"))
+        (d / "manifest.toml").write_text(kept + (self.DRIVER if driver is None else driver))
+        return d
+
+    def lint(self, d):
+        return mkoem.lint(d, self.cd, self.drv)
+
+    def builds(self):
+        b = fake_builds(self.t, "ip35/setup")
+        (self.t / "b-ioc3kbd.sys").write_bytes(b"ours")
+        return {**b, "ioc3kbd.sys": str(self.t / "b-ioc3kbd.sys")}
+
+    def test_a_driver_with_no_boot_edit_is_clean(self):
+        self.assertEqual(self.lint(self.src()), [])
+
+    def test_the_text_route_puts_the_driver_on_the_cd_under_its_own_name(self):
+        out = self.t / "o"
+        mkoem.build(self.src(), out, self.builds(), self.cd, drivers_dir=self.drv)
+        self.assertEqual((out / "cd/MIPS/IOC3KBD.SYS").read_bytes(), b"ours")
+        self.assertFalse((out / "cd/MIPS/I8042PRT.SYS").exists())
+        self.assertFalse((out / "cd/MIPS/TXTSETUP.SIF").exists())
+
+    def test_the_built_manifest_lists_the_service_and_where_setup_leaves_the_file(self):
+        out = self.t / "o"
+        mkoem.build(self.src(), out, self.builds(), self.cd, drivers_dir=self.drv)
+        merged = checkinstall.merge([mkoem.tomllib.loads((out / "manifest.toml").read_text())])
+        self.assertIn({"name": "ioc3kbd", "start": 1, "type": 1, "group": "Pointer Port"}, merged["service"])
+        self.assertIn({"drive": "D", "path": "/WINNT/system32/drivers/ioc3kbd.sys", "sha256": mkoem.sha(self.t / "b-ioc3kbd.sys")}, merged["file"])
+        self.assertEqual(mkoem.tomllib.loads((out / "manifest.toml").read_text())["driver"][0]["identifier"], "SGI-IOC3-KEYB")
+
+    def test_the_unattended_route_puts_the_files_in_the_oem_tree(self):
+        d = self.src(self.DRIVER.replace('["text"]', '["unattended"]\nfiles = ["drv:ioc3kbd/oemsetup.inf"]\ndll = "build:ioc3kbd.sys"'))
+        out = self.t / "o"
+        mkoem.build(d, out, self.builds(), self.cd, drivers_dir=self.drv)
+        got = sorted("$OEM$/" + str(p.relative_to(out / "cd" / "$OEM$")) for p in (out / "cd" / "$OEM$").rglob("*") if p.is_file() and "TEXTMODE" not in p.parts and "IOC3" in str(p))
+        self.assertEqual(got, ["$OEM$/$$/SYSTEM32/DRIVERS/IOC3KBD.SYS", "$OEM$/$$/SYSTEM32/IOC3KBD.DLL", "$OEM$/IOC3KBD/OEMSETUP.INF"])
+        self.assertTrue((out / "ls/IOC3KBD/OEMSETUP.INF").is_file())
+
+    def test_lint_fails_on_a_stock_service_name(self):
+        d = self.src(self.DRIVER.replace('name = "ioc3kbd"', 'name = "i8042prt"'))
+        self.assertIn("driver i8042prt: the service name is Microsoft's", self.lint(d))
+
+    def test_lint_fails_on_an_identifier_a_retail_pattern_matches(self):
+        d = self.src(self.DRIVER.replace("SGI-IOC3-KEYB", "PCAT_ENHANCED"))
+        self.assertTrue(any(p.startswith("identifier: [map.keyboard]") and "matches the retail pattern" in p for p in self.lint(d)))
+
+    def test_lint_fails_on_a_display_identifier_with_a_retail_substring_in_it(self):
+        d = self.src(self.DRIVER.replace("keyboard", "display").replace("SGI-IOC3-KEYB", "SGI-S3-X"))
+        self.assertTrue(any("matches the retail pattern s3 = '*S3'" in p for p in self.lint(d)))
+
+    def test_lint_fails_on_a_text_driver_and_a_listed_sif(self):
+        d = self.src()
+        with open(d / "manifest.toml", "a") as f:
+            f.write('\n[[file]]\ndest = "MIPS/TXTSETUP.SIF"\nsource = "txtsetup.oem"\n')
+        self.assertIn("MIPS/TXTSETUP.SIF is listed, and it is built from the [[driver]] tables", self.lint(d))
+
+    def test_lint_fails_on_a_driver_table_that_is_wrong(self):
+        for old, new, want in (
+            ('class = "keyboard"', 'class = "toaster"', "driver ioc3kbd: class 'toaster' is not one of audio, display, keyboard, net, scsi, serial"),
+            ('["text"]', '["applet"]', "driver ioc3kbd: route 'applet' is not built yet"),
+            ('class = "keyboard"', 'class = "serial"', "driver ioc3kbd: class serial has no text-mode entry here (only display, keyboard)"),
+            ('pointer_key = "ioc3ptr"\n', "", "driver ioc3kbd: a text-mode keyboard driver needs pointer_key"),
+            ('group = "Pointer Port"\n', "", "driver ioc3kbd: group is missing"),
+            ('name = "ioc3kbd"', 'name = "ioc3kbd_long"', "driver ioc3kbd_long: the name is the service and file name, so 1 to 8 lower-case letters, digits or _"),
+            ('sys = "build:ioc3kbd.sys"', 'sys = "ioc3kbd.sys"', "driver ioc3kbd: sys is a binary, so build:NAME"),
+            ('["text"]', '["unattended"]', "driver ioc3kbd: the unattended route makes the service with an INF, so files lists it"),
+        ):
+            self.assertIn(want, self.lint(self.src(self.DRIVER.replace(old, new))), want)
+
+    def test_lint_fails_on_an_inf_that_lacks_the_service(self):
+        d = self.src(self.DRIVER.replace('["text"]', '["text", "unattended"]\nfiles = ["drv:ioc3kbd/oemsetup.inf"]'))
+        (self.drv / "ioc3kbd" / "oemsetup.inf").write_text("[Files]\nioc3kbd.sys\n")
+        self.assertEqual(self.lint(d), ["driver ioc3kbd: drv:ioc3kbd/oemsetup.inf does not name the service ioc3kbd"])
+        (self.drv / "ioc3kbd" / "oemsetup.inf").write_text("[Svc]\nAddService = ioc3kbd\n")
+        self.assertEqual(self.lint(d), ["driver ioc3kbd: drv:ioc3kbd/oemsetup.inf does not name the file ioc3kbd.sys"])
+
+    def test_lint_fails_on_a_missing_driver_file_and_a_twice_listed_driver(self):
+        d = self.src(self.DRIVER.replace('["text"]', '["text", "unattended"]\nfiles = ["drv:ioc3kbd/gone.inf"]') + self.DRIVER)
+        bad = self.lint(d)
+        self.assertIn("driver ioc3kbd: drv:ioc3kbd/gone.inf is not a file under drivers/", bad)
+        self.assertIn("driver ioc3kbd is listed twice", bad)
+
+    def test_build_dir_finds_a_name_and_an_explicit_path_wins(self):
+        bd = self.t / "bd"
+        for sub in ("drivers", "hals", "tests"):
+            (bd / sub).mkdir(parents=True)
+        (bd / "drivers" / "a.sys").write_bytes(b"1")
+        (bd / "hals" / "ip35.dll").write_bytes(b"2")
+        self.assertEqual(mkoem.resolve_builds({"a.sys", "ip35.dll", "nope.sys", "given"}, {"given": "/x"}, bd),
+                         {"a.sys": str(bd / "drivers/a.sys"), "ip35.dll": str(bd / "hals/ip35.dll"), "given": "/x"})
+        (bd / "tests" / "a.sys").write_bytes(b"3")
+        with self.assertRaises(SystemExit):
+            mkoem.resolve_builds({"a.sys"}, {}, bd)
+
+    def test_a_driver_binary_found_in_the_build_dir_builds(self):
+        bd = self.t / "bd"
+        (bd / "drivers").mkdir(parents=True)
+        (bd / "drivers" / "ioc3kbd.sys").write_bytes(b"from the build dir")
+        builds = {k: v for k, v in self.builds().items() if k != "ioc3kbd.sys"}
+        mkoem.build(self.src(), self.t / "o", builds, self.cd, bd, self.drv)
+        self.assertEqual((self.t / "o/cd/MIPS/IOC3KBD.SYS").read_bytes(), b"from the build dir")
+
+    def test_the_legacy_list_reaches_the_built_manifest(self):
+        out = self.t / "o"
+        mkoem.build(REPO / "ip27/setup", out, fake_builds(self.t, "ip27/setup"), self.cd)
+        self.assertEqual(mkoem.tomllib.loads((out / "manifest.toml").read_text())["legacy_standins"], ["MIPS/I8042PRT.SYS"])
+
+
+class Legacy(unittest.TestCase):
+    def test_the_stand_ins_are_only_where_they_were(self):
+        found = {str(p.parent.relative_to(REPO)) for p in REPO.glob("ip*/setup*/manifest.toml") if "legacy_standins" in p.read_text()}
+        self.assertEqual(found, LEGACY_DIRS)
+        for d in found:
+            self.assertLessEqual(set(mkoem.load(REPO / d)[1]["legacy_standins"]), mkoem.LEGACY_STANDINS)
+
+    def test_the_builder_has_no_stand_in_list_of_its_own(self):
+        text = (HERE / "mkoem").read_text()
+        self.assertNotIn("STAND_INS", text)
+        self.assertNotIn('f.get("replaces")', text)
+
+
+class Ip35Keyboard(unittest.TestCase):
+    """The Origin 300 names its keyboard and pointer for the driver table, not for Microsoft's i8042prt."""
+
+    def test_the_tree_reports_the_identifiers_the_driver_table_maps(self):
+        tree = (REPO / "devarc/src/ip35.rs").read_text()
+        for d in ("ip35/setup", "ip35/setup-server"):
+            m = mkoem.load(REPO / d)[1]
+            self.assertNotIn("legacy_standins", m, d)
+            self.assertEqual([x["name"] for x in m["driver"]], ["ioc3kbd"], d)
+            for ident in (m["driver"][0]["identifier"], m["driver"][0]["pointer_identifier"]):
+                self.assertIn(f'"{ident}"', tree, d)
+        for retail in ("PCAT_ENHANCED", "PS2 MOUSE"):
+            self.assertNotIn(retail, tree)
+
+    def test_an_inf_moves_the_service_to_keyboard_port(self):
+        for d in ("ip35/setup", "ip35/setup-server"):
+            m = mkoem.load(REPO / d)[1]
+            self.assertEqual(m["driver"][0]["group"], "Keyboard Port", d)
+            self.assertIn("KBDPORT.INF", (REPO / d / "cmdlines.txt").read_text().upper(), d)
+            inf = (REPO / d / "inf/kbdport.inf").read_text()
+            self.assertIn('Services\\ioc3kbd","Group",0,"Keyboard Port"', inf, d)
+            self.assertIn({"dest": "$OEM$/KBDPORT.INF", "source": "inf/kbdport.inf"}, m["file"], d)
+
+    def test_no_i8042prt_file_is_ours(self):
+        for d in ("ip35/setup", "ip35/setup-server"):
+            m = mkoem.load(REPO / d)[1]
+            self.assertFalse([f for f in m.get("file", []) if "I8042PRT" in f["dest"].upper() or "i8042prt" in "".join(f.get("installed", []))], d)
 
 
 class Build(Tree):
@@ -128,7 +360,7 @@ class Build(Tree):
             mkoem.build(REPO / src, out, fake_builds(self.t, src))
             got = sorted(str(p.relative_to(out / "cd")) for p in (out / "cd").rglob("*") if p.is_file())
             want = sorted(["MIPS/WINNT.SIF", "$OEM$/TEXTMODE/TXTSETUP.OEM"] + ["$OEM$/TEXTMODE/" + n for n in tm]
-                          + EXTRA.get(src, []) + ["MIPS/" + n for n in (STAND.get(src) or (["I8042PRT.SYS"] if src.startswith(("ip27", "ip35")) else []))])
+                          + EXTRA.get(src, []) + ["MIPS/" + n for n in (STAND.get(src) or (["I8042PRT.SYS"] if src.startswith("ip27") else []))])
             self.assertEqual(got, want, src)
             self.assertEqual(sorted(p.name for p in (out / "textmode").iterdir()), sorted(["TXTSETUP.OEM"] + tm), src)
 
@@ -137,7 +369,7 @@ class Build(Tree):
             mkoem.build(REPO / "ip35/setup", self.t / "o", {})
 
     def test_manifest_has_each_hash(self):
-        mkoem.build(REPO / "ip35/setup", self.t / "o", fake_builds(self.t, "ip35/setup"))
+        mkoem.build(REPO / "ip27/setup", self.t / "o", fake_builds(self.t, "ip27/setup"))
         text = (self.t / "o" / "manifest.toml").read_text()
         self.assertIn(mkoem.sha(self.t / "b-hal"), text)
         self.assertIn('dest = "MIPS/I8042PRT.SYS"', text)
@@ -153,9 +385,10 @@ class Overlay(Tree):
         (cd / "MIPS").mkdir(parents=True)
         for n in ("SETUPLDR", "I8042PRT.SYS", "JAZZG364.SYS", "KBDUS.DLL"):
             (cd / "MIPS" / n).write_bytes(b"ms-" + n.encode())
+        (cd / "MIPS" / "TXTSETUP.SIF").write_bytes(SYNTH_SIF.encode("latin-1"))
         self.iso = self.t / "nt.iso"
         self.xorriso("-outdev", self.iso, "-map", cd, "/", "-commit")
-        mkoem.build(REPO / "ip35/setup", self.t / "o", fake_builds(self.t, "ip35/setup"))
+        mkoem.build(REPO / "ip27/setup", self.t / "o", fake_builds(self.t, "ip27/setup"))
         self.over = self.t / "setup.iso"
         self.overlay(self.t / "o" / "cd")
 
@@ -190,11 +423,173 @@ class Overlay(Tree):
         self.xorriso("-indev", self.iso, "-outdev", self.over, "-rm", "/MIPS/SETUPLDR", "--", "-map", self.t / "o" / "cd", "/", "-commit")
         self.assertEqual(self.verify(), ["MIPS/SETUPLDR is on the CD and not in the overlay"])
 
+    def test_a_legacy_list_naming_another_microsoft_file_fails(self):
+        stage = self.t / "o" / "cd"
+        (stage / "MIPS" / "KBDUS.DLL").write_bytes(b"ours")
+        self.overlay(stage)
+        m = self.t / "o" / "manifest.toml"
+        m.write_text(m.read_text().replace('legacy_standins = ["MIPS/I8042PRT.SYS"]', 'legacy_standins = ["MIPS/I8042PRT.SYS", "MIPS/KBDUS.DLL"]')
+                     + '\n[[file]]\ndest = "MIPS/KBDUS.DLL"\nsource = "x.bin"\nsha256 = "%s"\n' % hashlib.sha256(b"ours").hexdigest())
+        self.assertEqual(self.verify(), ["legacy_standins: MIPS/KBDUS.DLL is not one of MIPS/I8042PRT.SYS, MIPS/JAZZG364.SYS"])
+
     def test_a_stand_in_that_is_not_ours_fails(self):
         stage = self.t / "o" / "cd"
         (stage / "MIPS" / "I8042PRT.SYS").write_bytes(b"other")
         self.overlay(stage)
         self.assertEqual(self.verify(), ["MIPS/I8042PRT.SYS on the overlay differs from the manifest's hash"])
+
+
+class CdFixture:
+    """A small CD of Microsoft's names, the CD built over it, and mkiso.sh run on it."""
+
+    def make_cd(self):
+        cd = self.t / "cd" / "MIPS"
+        cd.mkdir(parents=True)
+        for n in ("SETUPLDR", "I8042PRT.SYS", "KBDUS.DLL"):
+            (cd / n).write_bytes(b"ms-" + n.encode())
+        (cd / "TXTSETUP.SIF").write_bytes(SYNTH_SIF.encode("latin-1"))
+        self.iso = self.t / "nt.iso"
+        subprocess.run(["xorriso", "-outdev", self.iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
+        self.cd = mkoem.Cd.from_iso(self.iso)
+        self.out = self.t / "o"
+        self.env = {**os.environ, "NT_CD": str(self.iso)}
+
+    def mkiso(self, *extra, stage=None):
+        self.new = self.t / "new.iso"
+        return subprocess.run(["sh", HERE / "mkiso.sh", self.new, stage or self.out / "cd", self.out / "manifest.toml", *extra], env=self.env, capture_output=True, text=True)
+
+
+@unittest.skipUnless(XORRISO, "needs xorriso")
+class MkIso(CdFixture, Tree):
+    """mkiso.sh builds the CD and checks it against Microsoft's on every build."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_cd()
+        mkoem.build(REPO / "ip27/setup", self.out, fake_builds(self.t, "ip27/setup"), self.cd)
+
+    def test_iso_index_and_read_give_the_files_bytes(self):
+        self.assertEqual(mkoem.iso_read(self.iso, "MIPS/KBDUS.DLL"), b"ms-KBDUS.DLL")
+        self.assertIn("MIPS/TXTSETUP.SIF", mkoem.iso_index(self.iso))
+
+    def test_a_clean_build_verifies_and_leaves_no_scratch(self):
+        r = self.mkiso()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("mkoem: verify: ok", r.stdout)
+        self.assertEqual(list(self.t.glob(".mkiso.*")), [])
+
+    def test_a_hand_extended_sif_the_manifest_does_not_list_is_refused(self):
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "MIPS" / "TXTSETUP.SIF").write_bytes(sifedit.extend(SYNTH_SIF, {"Map.Keyboard": ["ours = SGI-X"]}).encode("latin-1"))
+        r = self.mkiso(stage=stage)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("MIPS/TXTSETUP.SIF is not the CD's file plus exactly the manifest's driver lines", r.stderr)
+        self.assertFalse(self.new.exists())
+
+    def test_a_changed_microsoft_file_in_the_stage_removes_the_cd(self):
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "MIPS" / "KBDUS.DLL").write_bytes(b"ours")
+        r = self.mkiso(stage=stage)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("MIPS/KBDUS.DLL is a Microsoft file and differs from the CD's", r.stderr)
+        self.assertFalse(self.new.exists())
+
+    def test_a_sif_that_changes_a_line_fails_the_check(self):
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "MIPS" / "TXTSETUP.SIF").write_bytes(SYNTH_SIF.replace("g364     = *G364", "g364     = *G365").encode("latin-1"))
+        subprocess.run(["xorriso", "-indev", self.iso, "-outdev", self.t / "bad.iso", "-map", stage, "/", "-commit"], check=True, capture_output=True)
+        bad = mkoem.verify(self.out / "manifest.toml", self.iso, self.t / "bad.iso")
+        self.assertIn("MIPS/TXTSETUP.SIF differs from the CD's by more than inserted lines", bad)
+
+    def test_an_extra_tree_needs_its_prefix_tolerated(self):
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "$OEM$" / "PROBE.TXT").write_bytes(b"p")
+        self.assertIn("$OEM$/PROBE.TXT was added and is not in the manifest", self.mkiso(stage=stage).stderr)
+        self.assertEqual(self.mkiso("$OEM$/", stage=stage).returncode, 0)
+
+    def test_a_tolerated_tree_may_replace_a_manifest_file_but_not_a_microsoft_one(self):
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "$OEM$" / "TEXTMODE" / "TXTSETUP.OEM").write_bytes(b"[Disks]\r\n")
+        (stage / "MIPS" / "KBDUS.DLL").write_bytes(b"ours")
+        self.assertIn("$OEM$/TEXTMODE/TXTSETUP.OEM on the overlay differs from the manifest's hash", self.mkiso(stage=stage).stderr)
+        r = self.mkiso("$OEM$/", "MIPS/", stage=stage)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual([l for l in r.stderr.splitlines() if "problems" not in l], ["mkoem: MIPS/KBDUS.DLL is a Microsoft file and differs from the CD's"])
+
+    def test_no_manifest_keeps_the_plain_overlay(self):
+        new = self.t / "plain.iso"
+        r = subprocess.run(["sh", HERE / "mkiso.sh", new, self.out / "cd"], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(mkoem.iso_read(new, "MIPS/TXTSETUP.SIF"), SYNTH_SIF.encode("latin-1"))
+
+
+@unittest.skipUnless(XORRISO, "needs xorriso")
+class DriverCd(CdFixture, Drivers):
+    """The CD built from a driver manifest: TXTSETUP.SIF extended, every other Microsoft file as it was."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_cd()
+        mkoem.build(self.src(), self.out, self.builds(), self.cd, drivers_dir=self.drv)
+
+    def test_the_cd_has_our_driver_and_the_extended_sif_and_verifies(self):
+        r = self.mkiso()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("mkoem: verify: ok", r.stdout)
+        got, was = mkoem.iso_files(self.new), mkoem.iso_files(self.iso)
+        self.assertEqual(sorted(p for p in got if p not in was), ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/TEXTMODE/SINDOWS.DLL", "$OEM$/TEXTMODE/TXTSETUP.OEM",
+                                                                   "MIPS/IOC3KBD.SYS", "MIPS/WINNT.SIF"])
+        self.assertEqual(sorted(p for p in was if got[p] != was[p]), ["MIPS/TXTSETUP.SIF"])
+        new = mkoem.iso_read(self.new, "MIPS/TXTSETUP.SIF")
+        self.assertTrue(sifedit.added_only(mkoem.iso_read(self.iso, "MIPS/TXTSETUP.SIF"), new))
+        self.assertIn(b"ioc3kbd = ioc3kbd.sys,4\r\n", new)
+        self.assertEqual(list(self.t.glob(".mkiso.*")), [])
+
+    def test_a_sif_without_the_drivers_lines_fails_the_check(self):
+        subprocess.run(["xorriso", "-indev", self.iso, "-outdev", self.t / "plain.iso", "-map", self.out / "cd", "/", "-commit"], check=True, capture_output=True)
+        bad = mkoem.verify(self.out / "manifest.toml", self.iso, self.t / "plain.iso")
+        self.assertEqual(bad, ["MIPS/TXTSETUP.SIF is not the CD's file plus exactly the manifest's driver lines"])
+
+    def test_an_extra_inserted_line_fails_the_check(self):
+        sif = sifedit.extended(mkoem.iso_read(self.iso, "MIPS/TXTSETUP.SIF"), mkoem.load(self.src())[1]["driver"])
+        stage = self.t / "stage"
+        shutil.copytree(self.out / "cd", stage)
+        (stage / "MIPS" / "TXTSETUP.SIF").write_bytes(sif.replace(b"[Keyboard]\r\n", b"[Keyboard]\r\nsmuggled = 1\r\n", 1))
+        self.assertIn(b"smuggled", (stage / "MIPS" / "TXTSETUP.SIF").read_bytes())
+        subprocess.run(["xorriso", "-indev", self.iso, "-outdev", self.t / "extra.iso", "-map", stage, "/", "-commit"], check=True, capture_output=True)
+        self.assertEqual(mkoem.verify(self.out / "manifest.toml", self.iso, self.t / "extra.iso"), ["MIPS/TXTSETUP.SIF is not the CD's file plus exactly the manifest's driver lines"])
+
+    @unittest.skipUnless(shutil.which("mcopy"), "needs mtools")
+    def test_prepare_takes_build_names_from_the_build_dir_and_extends_the_sif(self):
+        d = self.src()
+        (d / "manifest.toml").write_text((d / "manifest.toml").read_text().replace("build:hal", "build:ip35.dll"))
+        bd = self.t / "bd"
+        (bd / "drivers").mkdir(parents=True)
+        (bd / "hals").mkdir()
+        (bd / "drivers" / "ioc3kbd.sys").write_bytes(b"ours")
+        (bd / "hals" / "ip35.dll").write_bytes(b"hal")
+        env = {**self.env, "MTOOLS_SKIP_CHECK": "1", "SETUP": str(d), "BUILD": str(bd)}
+        r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(b"ioc3kbd = ioc3kbd.sys,4", mkoem.iso_read(self.t / "m" / "setup.iso", "MIPS/TXTSETUP.SIF"))
+        self.assertEqual(mkoem.iso_read(self.t / "m" / "setup.iso", "MIPS/I8042PRT.SYS"), b"ms-I8042PRT.SYS")
+        # the local source holds what the CD does, so text mode finds the driver and the extended file there
+        ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/MIPS"], env=env, capture_output=True, text=True)
+        self.assertIn("IOC3KBD.SYS", ls.stdout.upper())
+
+    def test_prepare_refuses_a_driver_named_like_a_microsoft_file(self):
+        d = self.src(self.DRIVER.replace('name = "ioc3kbd"', 'name = "i8042prt"'))
+        env = {**self.env, "SETUP": str(d), "HAL": str(self.t / "b-hal"), "BUILD": str(self.t)}
+        r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("MIPS/I8042PRT.SYS is a file on the CD", r.stderr)
+        self.assertFalse((self.t / "m" / "setup.iso").exists())
+
 
 
 @unittest.skipUnless(XORRISO and shutil.which("mcopy"), "needs xorriso and mtools")
@@ -208,14 +603,14 @@ class Prepare(Tree):
         (cd / "I8042PRT.SYS").write_bytes(b"ms")
         iso = self.t / "nt.iso"
         subprocess.run(["xorriso", "-outdev", iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
-        b = fake_builds(self.t, "ip35/setup")
-        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "SETUP": str(REPO / "ip35/setup")}
+        b = fake_builds(self.t, "ip27/setup")
+        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "SETUP": str(REPO / "ip27/setup")}
         r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(p for p in mkoem.iso_files(self.t / "m" / "setup.iso") if "/" in p and "KBDUS" not in p),
-                         ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/TEXTMODE/SINDOWS.DLL", "$OEM$/TEXTMODE/TXTSETUP.OEM", "MIPS/I8042PRT.SYS", "MIPS/WINNT.SIF"])
+                         ["$OEM$/TEXTMODE/ORIGINT.DLL", "$OEM$/TEXTMODE/TXTSETUP.OEM", "MIPS/I8042PRT.SYS", "MIPS/WINNT.SIF"])
         ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$/TEXTMODE"], env=env, capture_output=True, text=True)
-        self.assertIn("SINDOWS.DLL", ls.stdout.upper())
+        self.assertIn("ORIGINT.DLL", ls.stdout.upper())
 
 
 if __name__ == "__main__":

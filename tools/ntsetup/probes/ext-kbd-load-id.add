@@ -1,0 +1,3 @@
+; Lines for TXTSETUP.SIF: [Keyboard.Load] again, with the stage's keyboard identifier on the left instead of the map's key.
+[Keyboard.Load]
+SGI-IOC3-KEYB = ioc3kbd.sys

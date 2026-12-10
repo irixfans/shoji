@@ -84,7 +84,8 @@ def main(argv):
         return any(n.upper() == p.upper() or n.upper().startswith(p.upper() + "/") for n in lists[d])
 
     with tempfile.TemporaryDirectory(dir=None) as t:
-        results = check(manifest, disk.cat, exists, pc.hive_reader(disk, pathlib.Path(t)))
+        hive, _ = pc.hive_reader(disk, pathlib.Path(t))
+        results = check(manifest, disk.cat, exists, hive)
     for ok, text in results:
         print(f"checkinstall: {'ok  ' if ok else 'FAIL'} {text}")
     bad = sum(not ok for ok, _ in results)

@@ -1,0 +1,5 @@
+; Lines for TXTSETUP.SIF: a text file in the list Setup always copies ([files.vga]), named nowhere else (DOSNET.INF is untouched).
+[files.vga]
+sgiprbn.txt,2
+[SourceDisksFiles.mips]
+sgiprbn.txt = 1,,,,,,,2,0,0

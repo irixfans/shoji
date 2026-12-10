@@ -1,0 +1,3 @@
+; Lines for TXTSETUP.SIF: a [Mouse.Load] section in the same form. No platform's retail file has this section.
+[Mouse.Load]
+ioc3ptr = ioc3kbd.sys

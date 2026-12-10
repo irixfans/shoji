@@ -1,0 +1,22 @@
+; The Origin 300's OEM set plus a keyboard entry for ioc3kbd.sys under its own name, which winnt.sif selects with [KeyboardDrivers].
+[Disks]
+d1 = "SGI Origin 300 support disk", \sindows.tag, \
+
+[Defaults]
+computer = SGI_IP35_MP
+keyboard = ioc3kbd
+
+[Computer]
+SGI_IP35_MP = "SGI Origin 300 (IP35) Multiprocessor", SGI_IP35_MP
+
+[Keyboard]
+ioc3kbd = "SGI IOC3 keyboard", ioc3kbd
+
+[Files.computer.SGI_IP35_MP]
+hal = d1, sindows.dll
+
+[Files.keyboard.ioc3kbd]
+driver = d1, ioc3kbd.sys, ioc3kbd
+
+[Config.ioc3kbd]
+value = "", Group, REG_SZ, "Keyboard Port"

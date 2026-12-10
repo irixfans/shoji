@@ -8,6 +8,28 @@
 #   nowait-only       probes/zerokey.sif with no OEM tree: no autologon entry, no key sent
 #   welcome           zerokey plus an INF that writes HKCU, to see whether the new user's Welcome box stays away
 #   clone[-N] DISK    boots a copy of a disk (no CD) and sends the keys Setup then needs, or none with CLONE_KEYS=0
+# The OEM-install probes (docs/designs/oem-driver-install.md, section 10), each one change from the one before it named:
+#   oem-stock         the CD as Microsoft made it, no keyboard driver of ours, the retail identifiers (what the loader does with a Microsoft i8042prt.sys and no 8042)
+#   oem-kbd           probe A: TXTSETUP.SIF extended with a keyboard and pointer entry for ioc3kbd.sys under its own name, our identifiers in [Map.Keyboard]
+#                     and [Map.Mouse], and the stage reporting them
+#   oem-kbd-unmapped  the same CD, the stage reporting identifiers no map knows
+#   oem-kbd-standin   oem-kbd with the stand-in i8042prt.sys back on the CD, so text mode can find a keyboard and reach the map (the retail loader loads that name)
+#   oem-kbd-standin-unmapped   the same with identifiers no map knows
+#   oem-disp-unmapped the stand-in keyboard and retail identifiers the stage had before the OEM CD builder, and the display node called XY instead of S3, which no map knows
+#   oem-disp-ext      the same with XY in [Map.Display], [Display.Load] and [Display] (vga.sys under our identifier)
+#   oem-fileN         probe N: the control, plus a file that only TXTSETUP.SIF lists (not DOSNET.INF) in the always-copied list
+#   oem-kbd-load-key  oem-kbd plus a [Keyboard.Load] section naming ioc3kbd.sys under the map's key (the form of the retail [Display.Load])
+#   oem-kbd-load-id   oem-kbd plus [Keyboard.Load] with the stage's identifier on the left
+#   oem-mouse-load    oem-kbd plus a [Mouse.Load] section
+#   oem-kbd-extender  oem-kbd plus ioc3kbd.sys in [Extenders.Load], the retail list of extra loader drivers
+#   oem-kbd-oem       no stand-in, retail identifiers and ioc3kbd.sys given as an OEM keyboard entry in txtsetup.oem, selected by [KeyboardDrivers] in winnt.sif
+#   svc-addreg        probe C: the control, plus an INF from cmdlines.txt that CopyFiles a .sys and AddRegs its service key
+#   svc-addservice    probe C: the same with AddService
+#   q-oem             probe Q: the control, plus a txtsetup.oem computer entry with a driver = line and [Config] lines for Group, Start and Type
+#   q-oem-bare        q-oem without the [Config] lines: the service Setup makes from the driver line alone
+#   q-keys            probe Q: the control, plus a [KeysToAdd] line and a [Values.*] section for a new service in the extended TXTSETUP.SIF
+#   oem-cd            the oem-kbd-extender CD, built from a manifest with a [[driver]] table (probes/oem-cd.manifest.toml) by mkoem, mktxtsetup and mkiso.sh, which
+#                     checks it against Microsoft's CD; checkinstall then reads the disk against the built manifest. No stand-in, no hand-edited file
 # Environment as `boot` (absolute paths): WORK, BUILD (hals/ip35.dll, drivers/ioc3kbd.sys), QEMU, NT_KITS; SECS (default 1800); VIDEO=0 turns the
 # recording off. Run it through tools/bootslot/bootslot. Leaves $WORK/probe/NAME/{serial.log,verdicts.txt,NAME.mp4,...} and the disk in media/.
 set -eu
@@ -26,6 +48,9 @@ export CTR_MOUNTS="-v $out:/o"
 if [ "${VIDEO:-1}" != 0 ]; then export DEVARC_VIDEO="$out/$name" DEVARC_VIDEO_FPS="${VIDEO_FPS:-2}" DEVARC_VIDEO_ARGS="--keep-frames ${VIDEO_ARGS:-}"; else unset DEVARC_VIDEO; fi
 
 sif=$repo/ip35/setup/winnt.sif cdtree="" lstree="" keys=3 snaps=0 prepare=1
+# OEM probe knobs over ip35/setup's manifest: ext/drop/add/txtoem/svc edit the CD, kbdid/ptrid/dispid rename the stage's nodes,
+# nodriver/withdrv/standin let a probe that lists its own TXTSETUP.SIF drop, prepend or stand in for the [[driver]] table.
+ext="" ext2="" txtoem="" kbdid="" ptrid="" dispid="" svc="" sifadd="" drop=() add=() watch="ioc3kbd:" manifest="" installed="" nodriver="" withdrv="" standin=""
 case $name in
 control) ;;
 tree) sif=$here/probes/oembootfiles.sif cdtree=$here/probes/tree-cd lstree=$here/probes/tree-ls snaps=2 ;;
@@ -33,6 +58,25 @@ bootfiles-missing) sif=$here/probes/oembootfiles-missing.sif ;;
 zerokey | zerokey-*) sif=$here/probes/zerokey.sif lstree=$here/probes/tree-zerokey keys=0 ;;
 nowait-only) sif=$here/probes/zerokey.sif keys=0 ;;
 welcome) sif=$here/probes/zerokey.sif lstree=$here/probes/tree-welcome keys=0 ;;
+oem-stock) sif=$repo/ip35/setup/winnt.sif keys=0 snaps=1 nodriver=1 kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" ;;
+oem-kbd) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-kbd-load-key) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-kbd-load-key.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-kbd-load-id) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-kbd-load-id.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-mouse-load) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-mouse-load.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-kbd-extender) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-extender.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-kbd-standin) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/I8042PRT.SYS=build:kbd) ;;
+oem-kbd-standin-unmapped) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-NOMAP-KEY ptrid=SGI-NOMAP nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/I8042PRT.SYS=build:kbd) ;;
+oem-kbd-unmapped) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-NOMAP-KEY ptrid=SGI-NOMAP nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-disp-unmapped) keys=0 snaps=1 dispid=XY kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 standin=1 add=(MIPS/I8042PRT.SYS=build:kbd) ;;
+oem-disp-ext) keys=0 snaps=1 ext=$here/probes/ext-disp.add dispid=XY kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/I8042PRT.SYS=build:kbd) ;;
+oem-fileN) keys=0 snaps=1 ext=$here/probes/ext-n.add nodriver=1 withdrv=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/SGIPRBN.TXT=sgiprbn.txt) ;;
+oem-kbd-oem) keys=0 snaps=1 txtoem=$here/probes/txtsetup-kbd.oem sifadd=$here/probes/kbd-oem-sif.add kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 add=('$OEM$/TEXTMODE/IOC3KBD.SYS=build:kbd') ;;
+svc-addreg) keys=0 svc=$here/probes/tree-svc-addreg ;;
+svc-addservice) keys=0 svc=$here/probes/tree-svc-addservice ;;
+q-oem) keys=0 snaps=1 txtoem=$here/probes/txtsetup-q.oem add=('$OEM$/TEXTMODE/PRBQ.SYS=build:kbd') ;;
+q-oem-bare) keys=0 snaps=1 txtoem=$here/probes/txtsetup-q-bare.oem add=('$OEM$/TEXTMODE/PRBQ.SYS=build:kbd') ;;
+q-keys) keys=0 snaps=1 ext=$here/probes/ext-keys.add nodriver=1 withdrv=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
+oem-cd) keys=0 snaps=1 kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M manifest=$here/probes/oem-cd.manifest.toml installed=$here/probes/oem-cd.installed.toml ;;
 clone | clone-*) [ -s "$snapshot" ] || { echo "probe: clone needs the disk's path" >&2; exit 2; }; prepare=0 keys=${CLONE_KEYS:-3} ;;
 *) echo "probe: unknown probe $name" >&2; exit 2 ;;
 esac
@@ -52,11 +96,34 @@ fi
 gate() { "$bc/bootcheck" gate "$bc/checks/origin300-setup.toml" "$1"; }
 
 ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh ip35 /o/devarc >"$out/devarc-build.log" 2>&1 || { tail -20 "$out/devarc-build.log"; exit 1; }
+# the stage names the keyboard and pointer nodes SGI-IOC3-KEYB and SGI-IOC3M; a probe that wants others renames them in the built image (same length, found once)
+if [ -n "$kbdid" ] && [ "$kbdid" != SGI-IOC3-KEYB ]; then
+  python3 -I "$here/probes/oemprobe.py" retag "$out/devarc/flash-ip35.bin" SGI-IOC3-KEYB "$kbdid"
+  python3 -I "$here/probes/oemprobe.py" retag "$out/devarc/flash-ip35.bin" SGI-IOC3M "$ptrid"
+fi
+[ -z "$dispid" ] || python3 -I "$here/probes/oemprobe.py" retag "$out/devarc/flash-ip35.bin" S3 "$dispid"
+nt_cd=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 mkdir -p "$out/setup"
-cp "$repo/ip35/setup/txtsetup.oem" "$out/setup/"; cp "$sif" "$out/setup/winnt.sif"
+cp -R "$repo/ip35/setup"/. "$out/setup/"; cp "$sif" "$out/setup/winnt.sif"
+[ -z "$txtoem" ] || cp "$txtoem" "$out/setup/txtsetup.oem"
+[ -z "$sifadd" ] || cat "$sifadd" >>"$out/setup/winnt.sif"
+if [ -n "$ext" ]; then
+  [ -z "$withdrv" ] || { python3 -I "$here/probes/oemprobe.py" driverlines "$repo/ip35/setup/manifest.toml" "$out/drv.add"; cat "$out/drv.add" "$ext" >"$out/ext.add"; ext=$out/ext.add; }
+  [ -z "$ext2" ] || { cat "$ext" "$ext2" >"$out/ext.add"; ext=$out/ext.add; }
+  xorriso -osirrox on -indev "$nt_cd" -extract /MIPS/TXTSETUP.SIF "$out/txtsetup.cd" >/dev/null 2>&1; chmod u+w "$out/txtsetup.cd"
+  python3 -I "$here/probes/oemprobe.py" extend "$out/txtsetup.cd" "$ext" "$out/setup/txtsetup.sif"
+fi
+[ ! -f "$here/probes/sgiprbn.txt" ] || cp "$here/probes/sgiprbn.txt" "$out/setup/"
+margs=(); for d in "${drop[@]}"; do margs+=(--drop "$d"); done; for a in "${add[@]}"; do margs+=(--add "$a"); done
+[ -z "$nodriver" ] || margs+=(--no-driver)
+[ -z "$standin" ] || margs+=(--legacy MIPS/I8042PRT.SYS)
+python3 -I "$here/probes/oemprobe.py" manifest "${manifest:-$repo/ip35/setup/manifest.toml}" "$out/setup/manifest.toml" "${margs[@]}"
+# a manifest edited by hand is no longer the overlay `prepare` verifies against the CD, and verify is skipped when an OEM tree is named
+if [ -n "$ext" ]; then cdtree=$out/cdtree; mkdir -p "$cdtree"; fi
+if [ -n "$svc" ]; then lstree=$out/lstree; mkdir -p "$lstree"; cp -R "$svc"/. "$lstree/"; cp "$BUILD/drivers/ioc3kbd.sys" "$lstree/PRBSVC.SYS"; fi
 mkdir -p "$out/media"
 if [ $prepare = 1 ]; then
-  NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=$BUILD/hals/ip35.dll HAL_NAME=sindows.dll KBD=$BUILD/drivers/ioc3kbd.sys SETUP=$out/setup \
+  NT_CD=$nt_cd HAL=$BUILD/hals/ip35.dll KBD=$BUILD/drivers/ioc3kbd.sys SETUP=$out/setup \
     OEM_TREE_CD=$cdtree OEM_TREE_LS=$lstree "$here/prepare" "$out/media" >"$out/prepare.log" 2>&1 || { tail -20 "$out/prepare.log"; exit 1; }
   cdargs="-drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=isp0.0,scsi-id=4,drive=c0"
 else
@@ -64,11 +131,12 @@ else
 fi
 export TMPDIR=$WORK/tmp
 secs=${SECS:-1800}
-shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
-inputs="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
-shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
 if [ $keys = 0 ]; then
   shots="563@$(gate desktop):$out/desktop.ppm"; inputs=""; shotargs="--shot desktop=$out/desktop.ppm"
+else
+  shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
+  inputs="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
+  shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
 fi
 
 # a copy of the disk at the Nth line that shows the loader reading the installed system's osloader: text mode is done at the first, GUI mode at the second
@@ -88,15 +156,29 @@ DEVARC_MACHINE=origin300 DEVARC_MEM=512M DEVARC_SMP=2 DEVARC_SHOTS=$shots DEVARC
 # shellcheck disable=SC2086
 "$bc/bootcheck" verify "$toml" --log "$out/serial.log" $shotargs | tee "$out/verify.txt" || :
 ctr python3 -I /src/tools/ntsetup/probecheck /o/media/disk.raw /o/disk-files | sed "s/^probe:/probe $name:/" | tee "$out/verdicts.txt"
+# the guest's own lines by phase (text mode, GUI mode, the installed system), and the disk when text mode ended
+python3 -I "$here/probes/oemprobe.py" phases "$out/serial.log" "$watch" | sed "s/^/probe $name: /" | tee -a "$out/verdicts.txt"
+# the CD is checked by mkiso.sh as it is built; this reads it the way the earlier probes did, with the compare lines kept in verdicts.txt
+[ $prepare = 0 ] || python3 -I "$here/probecheck" --compare "$nt_cd" "$out/media/setup.iso" "$out" | sed "s/^probe:/probe $name:/" | tee -a "$out/verdicts.txt"
+# a manifest built from [[driver]] tables names the files and services the disk must hold
+[ -z "$installed" ] || ctr python3 -I /src/tools/ntsetup/checkinstall /o/media/disk.raw /o/media/oem/manifest.toml "/src/${installed#"$repo"/}" | tee "$out/checkinstall.txt" | sed "s/^checkinstall:/probe $name: checkinstall:/" | tee -a "$out/verdicts.txt"
+for n in $(seq 1 $snaps); do
+  [ -s "$out/snapshot-osloader-$n.raw" ] && ctr python3 -I /src/tools/ntsetup/probecheck --snapshot "/o/snapshot-osloader-$n.raw" "/o/snapshot-$n" | sed "s/^probe/probe $name/" | tee -a "$out/verdicts.txt"
+done
 # the closing dialog's crop (the check's install-done screen) in each frame the recording kept: a hit proves the scan can see it, no hit that the dialog never showed
+# (the check no longer has that screen once the install needs no key, so the scan runs only while it does)
 if [ -d "$out/$name.frames" ]; then
-  want=$(gate install-done); read -r _ _ _ _ sha <<<"${want//+/ }"; crop=$(echo "$want" | awk -F+ '{print $1","$2","$3","$4}')
-  [ -n "$crop" ] || crop=150,176,345,16
-  hits=0 total=0
-  for f in "$out/$name.frames"/*.png "$out/$name.frames"/*.ppm; do
-    [ -e "$f" ] || continue
-    total=$((total + 1)); [ "$("$bc/bootcheck" hash "$f" "$crop" 2>/dev/null)" != "$sha" ] || hits=$((hits + 1))
-  done
-  echo "probe $name: closing dialog in $hits of $total kept frames (crop $crop)" | tee -a "$out/probe.log"
+  if want=$(gate install-done 2>/dev/null); then
+    read -r _ _ _ _ sha <<<"${want//+/ }"; crop=$(echo "$want" | awk -F+ '{print $1","$2","$3","$4}')
+    [ -n "$crop" ] || crop=150,176,345,16
+    hits=0 total=0
+    for f in "$out/$name.frames"/*.png "$out/$name.frames"/*.ppm; do
+      [ -e "$f" ] || continue
+      total=$((total + 1)); [ "$("$bc/bootcheck" hash "$f" "$crop" 2>/dev/null)" != "$sha" ] || hits=$((hits + 1))
+    done
+    echo "probe $name: closing dialog in $hits of $total kept frames (crop $crop)" | tee -a "$out/probe.log"
+  fi
+  # the last screen the run showed: where a run that stopped on a Setup message stopped
+  last=$(ls "$out/$name.frames"/*.png 2>/dev/null | tail -1); [ -z "$last" ] || cp "$last" "$out/final-screen.png"
   mv "$out/$name.frames/index.tsv" "$out/$name.index.tsv" 2>/dev/null || :; rm -rf "$out/$name.frames"
 fi

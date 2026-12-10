@@ -1,0 +1,26 @@
+; probe C: copy a driver file and make its service key with AddReg
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Prb.Files
+AddReg = Prb.AddReg
+
+[DestinationDirs]
+Prb.Files = 12
+
+[Prb.Files]
+prbsvc.sys
+
+[SourceDisksNames]
+1 = "probe",,0
+
+[SourceDisksFiles]
+prbsvc.sys = 1
+
+[Prb.AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Services\prbsvc","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\prbsvc","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\prbsvc","ErrorControl",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\prbsvc","Group",0,"Base"
+HKLM,"SYSTEM\CurrentControlSet\Services\prbsvc","ImagePath",0x00020000,"System32\drivers\prbsvc.sys"

@@ -1,0 +1,8 @@
+; Lines for TXTSETUP.SIF: a service key and its values, in the retail file's own forms ([KeysToAdd] names the key and a [Values.*] section;
+; a section line of `Name, TYPE, data` carries data, as the retail [Values.EventLog.NetLogon] does).
+[KeysToAdd]
+  ControlSet, "Services\prbq2", Values.prbq2
+[Values.prbq2]
+  Group, REG_SZ, "Base"
+  Start, REG_DWORD, 00000003
+  Type, REG_DWORD, 00000001

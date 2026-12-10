@@ -1,0 +1,7 @@
+; Lines for TXTSETUP.SIF: the retail S3 display entry (vga.sys) again under an identifier of our own, for oem-disp-ext's stage.
+[Map.Display]
+xy = *XY
+[Display.Load]
+xy = vga.sys
+[Display]
+xy = "SGI probe display",files.video
