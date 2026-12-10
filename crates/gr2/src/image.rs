@@ -53,6 +53,10 @@ impl Kind {
 pub enum Release {
     Irix53,
     Irix65,
+    /// The console pair inside the Indigo, Indy and Indigo2 kernels' `gr2_tpucode.o`: no `RECTCOPY`.
+    KernelConsole,
+    /// The console pair inside the Indy and Indigo2 PROMs: carries `RECTCOPY`.
+    PromConsole,
 }
 
 /// A full image the checker accepts, by length and SHA-256.
@@ -76,6 +80,15 @@ pub const KNOWN: [Known; 4] = [
     Known { kind: Kind::Ge7, release: Release::Irix53, size: 608390, sha256: d("a9703e817e5de24054b07b44d97afa5d3bc4ee44af97433244a7e6a98be4fc15") },
 ];
 
+/// The console images of the IRIX 6.5 kernel and of the IP22 and IP24 PROMs, cut out as the gr2 repository's
+/// `platforms/express/console-microcode-ip22.md` describes. A pair comes from one source.
+pub const CONSOLE_KNOWN: [Known; 4] = [
+    Known { kind: Kind::Hq2, release: Release::KernelConsole, size: 3552, sha256: d("71842d493447797ca17fb7a2a87b0476251eada21fd277a08b8131e2ffcf2f22") },
+    Known { kind: Kind::Ge7, release: Release::KernelConsole, size: 9142, sha256: d("913f8480dd977c44f075fe34c241de41c8992daeadf89d32f83d1ed643a136fa") },
+    Known { kind: Kind::Hq2, release: Release::PromConsole, size: 3762, sha256: d("51ee313776cc6fea646c24e7c3e934ba50f1fd8794dbcaa21d3d0b007558482c") },
+    Known { kind: Kind::Ge7, release: Release::PromConsole, size: 10286, sha256: d("0867b4cb28a4aa9984320dc73317208b805b425f0c19a77fe116e5bb6a94f1d9") },
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Short,
@@ -90,7 +103,7 @@ pub enum Error {
     /// No listed image of this kind has this length.
     NotListed { size: usize },
     HashMismatch,
-    /// The two images are from different releases.
+    /// The two images are from different releases (or console sources).
     MixedReleases,
 }
 
@@ -214,9 +227,9 @@ impl<'k> Checker<'k> {
     }
 }
 
-/// A console image: structure only, until the extraction recipe names their hashes (request GR2-1).
-pub fn console(kind: Kind, data: &[u8]) -> Result<Image<'_>, Error> {
-    Image::parse(kind, data)
+/// A console pair the user supplied, checked against [`CONSOLE_KNOWN`]; the source says whether it has `RECTCOPY`.
+pub fn console_pair<'a>(hq2: &'a [u8], ge7: &'a [u8]) -> Result<(Image<'a>, Image<'a>, Release), Error> {
+    Checker::new(&CONSOLE_KNOWN).pair(hq2, ge7)
 }
 
 #[cfg(test)]
@@ -332,9 +345,15 @@ mod tests {
     }
 
     #[test]
-    fn a_console_image_needs_only_its_structure() {
-        let img = build(Kind::Hq2, &hq2_recs());
-        assert_eq!(console(Kind::Hq2, &img).unwrap().records, 3);
-        assert!(console(Kind::Ge7, &img).is_err());
+    fn the_console_list_has_a_kernel_pair_and_a_prom_pair() {
+        let of = |r| CONSOLE_KNOWN.iter().filter(|k| k.release == r).map(|k| (k.kind, k.size)).collect::<std::vec::Vec<_>>();
+        assert_eq!(of(Release::KernelConsole), [(Kind::Hq2, 3552), (Kind::Ge7, 9142)]);
+        assert_eq!(of(Release::PromConsole), [(Kind::Hq2, 3762), (Kind::Ge7, 10286)]);
+    }
+
+    #[test]
+    fn an_unlisted_console_image_is_refused_even_when_well_formed() {
+        let (h, g) = (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()));
+        assert_eq!(console_pair(&h, &g).err(), Some(Error::NotListed { size: h.len() }));
     }
 }

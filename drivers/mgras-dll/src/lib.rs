@@ -62,7 +62,7 @@ impl Driver for MgrasDriver {
         }
         // a mapped window is addressed by offset, a KX window by the widget's address
         let (kx, base) = if r.mapped != 0 { (Kx::new(no_stall, r.base as *mut u8), 0) } else { (Kx::new(no_stall, null_mut()), r.base as u64) };
-        let gdi = Gdi::new(kx, base, r.lane()?);
+        let gdi = Gdi::for_host(kx, r.host()?, base, r.lane()?);
         #[cfg(feature = "punt")]
         return Some(Punt(gdi));
         #[cfg(not(feature = "punt"))]

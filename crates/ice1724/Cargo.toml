@@ -1,0 +1,5 @@
+[package]
+name = "ice1724"
+version = "0.0.0"
+edition = "2021"
+description = "The IC Ensemble ICE1724 (Envy24HT) audio controller of the DMediaPro DM8 PCI audio option: configuration, sample rate, the two AKM converters on its GPIO pins and the interleaved playback and stereo record engines, host-tested"

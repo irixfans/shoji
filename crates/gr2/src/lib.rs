@@ -1,18 +1,23 @@
 //! The Express (GR2) board for the Indigo, Indigo2 and Indy XZ: the probe, the microcode image checker and
 //! loaders, and the bring-up sequence as data over `gr2-defs`. No SGI microcode lives here; the checker takes
-//! the user's files. Boards of revision 4 and up are refused until their start-up is read (see the README).
-//! The console token encoders, the FIFO writer and the 2D head (`gdi`) are the display driver's side.
+//! the user's files. The console token encoders, the FIFO writer and the 2D head (`gdi`) are the display driver's
+//! side, and the text head (`text`) the HAL's.
 #![no_std]
 
 #[cfg(test)]
 extern crate std;
 
 pub mod bringup;
+pub mod display;
 pub mod fifo;
 pub mod gdi;
 pub mod image;
 pub mod load;
+pub mod loader;
+pub mod palette;
 pub mod probe;
+pub mod text;
+pub mod timing;
 pub mod token;
 
 #[cfg(test)]

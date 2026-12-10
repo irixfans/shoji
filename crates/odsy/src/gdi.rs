@@ -1,6 +1,7 @@
-//! The VPro head of a display driver DLL. Two calls reach the board: a solid fill is a quad, and a push is the PIO pixel
-//! write in cells at most [`PUSH_CELL_WIDTH`] pixels wide. Everything else punts, so the platform pushes the mirror's pixels. The mirror is
-//! 32-bit, red in bits 7:0, which is the board's own order.
+//! The VPro head of a display driver DLL. Three calls reach the board: a solid fill is a quad, a screen-to-screen copy
+//! of blocks that do not overlap is the board's copy, and a push is the PIO pixel write in cells at most [`PUSH_CELL_WIDTH`]
+//! pixels wide. Everything else punts, so the platform pushes the mirror's pixels. The mirror is 32-bit, red in bits 7:0,
+//! which is the board's own order.
 pub use gdi_core::IOCTL_SAY;
 
 /// The miniport's private request for the board window and the byte-lane rule.
@@ -30,11 +31,13 @@ pub const fn lane_from_code(c: u32) -> Option<mmio::Lane> {
         _ => None,
     }
 }
-use gdi_core::{Chip, Mirror, Rect};
+use gdi_core::{Chip, GlTri, Mirror, Point, Rect};
 use mmio::Io;
 
 use crate::fifo::{Fifo, Stage, BURST_WORDS};
-use crate::words::{pio_cell, quad_fill, Cell};
+use crate::probe::microcode_ready;
+use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell};
+use crate::Window;
 use cmd_core::{Accounting, Stall};
 
 /// A push cell's width. The public driver sends cells up to 16 wide, but QEMU's model reads a 14-pixel burst as 13 (a bench
@@ -77,11 +80,25 @@ pub struct Gdi<B> {
     stage: [u32; BURST_WORDS as usize],
     writes: u32,
     reads: u32,
+    /// The register window, for the microcode check OpenGL asks first; without it the board draws no triangles.
+    win: Option<Window>,
+    tris: u32,
+}
+
+/// A colour channel 0.0 to 255.0 as the byte nearest it (NaN is 0).
+fn channel(c: f32) -> u8 {
+    (c + 0.5) as u8
 }
 
 impl<B: Io + Stall> Gdi<B> {
     pub fn new(bus: B, fifo: Fifo) -> Self {
-        Gdi { bus, fifo, stage: [0; BURST_WORDS as usize], writes: 0, reads: 0 }
+        Gdi { bus, fifo, stage: [0; BURST_WORDS as usize], writes: 0, reads: 0, win: None, tris: 0 }
+    }
+
+    /// Lets the head say whether the microcode is loaded ([`Chip::gl_ready`]).
+    pub fn with_window(mut self, win: Window) -> Self {
+        self.win = Some(win);
+        self
     }
 
     /// The words sent so far and the command left open, for the STOP block.
@@ -125,6 +142,49 @@ impl<B: Io + Stall> Chip for Gdi<B> {
         let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
         quad_fill(&mut out, r.left, r.top, r.width(), r.height(), color);
         out.finish().is_ok()
+    }
+
+    fn copy(&mut self, src: Point, dst: Rect) -> bool {
+        if dst.is_empty() {
+            return true;
+        }
+        // 16-bit operand fields; an overlapping copy's result on the board is unknown, so it is pushed
+        let from = dst.offset(src.x - dst.left, src.y - dst.top);
+        let in_field = |v: i32| (0..=0xffff).contains(&v);
+        if ![from.left, from.top, dst.left, dst.top].iter().all(|&v| in_field(v)) || from.intersect(&dst).is_some() {
+            return false;
+        }
+        if self.fifo.acct.is_dead() {
+            return false;
+        }
+        let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
+        let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
+        rect_copy(&mut out, from.left as u32, from.top as u32, dst.width(), dst.height(), dst.left as u32, dst.top as u32);
+        out.finish().is_ok()
+    }
+
+    fn gl_ready(&mut self) -> bool {
+        // the engine takes triangles only on the state the console set up, so the one gate is the loaded microcode
+        let Some(win) = self.win else { return false };
+        !self.fifo.acct.is_dead() && microcode_ready(&mut self.bus, &win)
+    }
+
+    fn gl_triangle(&mut self, t: &GlTri) -> bool {
+        // unknown: the depth scale the board's z buffer takes, so a depth-tested triangle is refused and the ICD sends pixels
+        if t.depth || self.fifo.acct.is_dead() || !t.xyz.iter().flatten().all(|v| v.is_finite()) {
+            return false;
+        }
+        let rgb = t.rgba.map(|c| [channel(c[0]), channel(c[1]), channel(c[2])]);
+        let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
+        let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
+        triangle(&mut out, t.xyz, rgb);
+        let ok = out.finish().is_ok();
+        self.tris += ok as u32;
+        ok
+    }
+
+    fn gl_triangles(&self) -> u32 {
+        self.tris
     }
 
     fn cut_command(&mut self) -> bool {

@@ -401,7 +401,7 @@ mod start_tests {
     fn run(lane: Lane) -> Vec<Op> {
         let mut b = board(lane);
         let mut acct = Accounting::new();
-        start_desktop(&mut b, &Fifo::new(BASE, lane), &mut acct).unwrap();
+        start_desktop(&mut b, &Fifo::new(BASE, lane), &mut acct, 1).unwrap();
         b.0.ops.into_iter().filter(|o| !matches!(o, Op::IoRead { .. } | Op::Sync | Op::Nops(_))).collect()
     }
 
@@ -449,7 +449,7 @@ mod start_tests {
         let mut b = board(Lane::Through);
         b.0.regs.insert(PENDING, 0);
         let mut acct = Accounting::new();
-        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct), Err(Error::Timeout));
+        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct, 1), Err(StartError::Board(Error::Timeout)));
         assert_eq!(acct.sent, 0);
         assert!(!b.0.ops.iter().any(|o| matches!(o, Op::IoWrite { pa, bytes: 8, .. } if *pa == BASE + 0x20400)));
     }
@@ -459,7 +459,7 @@ mod start_tests {
         let mut b = board(Lane::Through);
         b.0.regs.insert(FIFO_STATUS, 0xff);
         let mut acct = Accounting::new();
-        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct), Err(Error::Timeout));
+        assert_eq!(start_desktop(&mut b, &Fifo::new(BASE, Lane::Through), &mut acct, 1), Err(StartError::Board(Error::Timeout)));
         assert!(acct.is_dead());
     }
 }

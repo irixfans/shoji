@@ -2,12 +2,44 @@
 //! `RECTI2D`, every other call is declined and pushed from the mirror as runs. y runs from the top for both
 //! tokens (inferred); no cursor, glyph runs or copy until the console `RECTCOPY` and cursor colours are known.
 use crate::fifo::Fifo;
-use crate::probe::{probe, Board, ProbeError, Unsupported};
+use crate::probe::{attach, Board, ProbeError};
 use crate::token::{color, recti2d, Cmd};
 use crate::Window;
 use cmd_core::{Error, Stall};
 use gdi_core::{Chip as GdiChip, Mirror, Rect};
-use mmio::Io;
+use mmio::{Io, Lane};
+
+/// The miniport's private request for the display driver: the board window and the lane rule the miniport probed.
+pub const IOCTL_REGS: u32 = 0x0023_2000;
+pub use gdi_core::IOCTL_SAY;
+
+/// What `IOCTL_REGS` returns: the window's kernel address and the lane rule (0 through, 1 xor 4, 2 reversed).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegsReply {
+    pub base: u32,
+    pub lane: u32,
+}
+
+impl RegsReply {
+    pub const fn new(base: u32, lane: Lane) -> Self {
+        let lane = match lane {
+            Lane::Through => 0,
+            Lane::Xor4 => 1,
+            Lane::Reversed => 2,
+        };
+        RegsReply { base, lane }
+    }
+
+    pub fn lane(&self) -> Option<Lane> {
+        match self.lane {
+            0 => Some(Lane::Through),
+            1 => Some(Lane::Xor4),
+            2 => Some(Lane::Reversed),
+            _ => None,
+        }
+    }
+}
 
 /// Commands one `send` carries: eight runs.
 const BATCH: usize = 16;
@@ -24,19 +56,16 @@ pub struct Chip<B> {
 }
 
 impl<B: Io + Stall> Chip<B> {
-    /// Refuses a board of revision 4 or later, as `probe` does: its start-up and tokens are unread.
-    pub fn new(b: B, win: Window, board: &Board) -> Result<Self, Unsupported> {
-        if board.revision >= 4 {
-            return Err(Unsupported::Revision { revision: board.revision });
-        }
+    /// The console token set is the same pair on every board the probe accepts, so nothing here depends on the revision.
+    pub fn new(b: B, win: Window, board: &Board) -> Self {
         let screen = Rect::new(0, 0, board.width as i32, board.height as i32);
-        Ok(Chip { b, fifo: Fifo::new(win.base, win.lane), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0 })
+        Chip { b, fifo: Fifo::new(win.base, win.lane), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0 }
     }
 
-    /// Probes the board at `win`, then takes it.
+    /// Reads the board at `win` without storing to it, then takes it: the HAL or the miniport started it already.
     pub fn open(mut b: B, win: Window) -> Result<Self, ProbeError> {
-        let board = probe(&win, &mut b)?;
-        Self::new(b, win, &board).map_err(ProbeError::Unsupported)
+        let board = attach(&win, &mut b)?;
+        Ok(Self::new(b, win, &board))
     }
 
     pub fn fault(&self) -> Option<Error> {

@@ -1,0 +1,70 @@
+; SGI Express (GR2) display driver disk. NT 4.0's Display applet reads it: Display, Settings, Display Type, Change, Have Disk, then this directory.
+; Layout follows the NT 4.0 DDK's video INF generator (videoinf.exe). Not yet run on a guest: the applet's reading of it is unprobed.
+[Version]
+Signature="$CHICAGO$"
+Provider=%Mfg%
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+
+[DestinationDirs]
+DefaultDestDir = 11
+gr2.Miniport = 12
+gr2.Display = 11
+Files-DisplayOpenGLDrivers = 11
+
+[Manufacturer]
+%Mfg% = gr2.Mfg
+
+[gr2.Mfg]
+%gr2Desc% = gr2
+
+[gr2]
+CopyFiles = gr2.Miniport, gr2.Display, Files-DisplayOpenGLDrivers
+AddReg = gr2.SoftwareSettings, OpenGLDrivers
+AddService = gr2, 0x00000002, gr2_Service_Inst, gr2_EventLog_Inst
+
+[gr2.Miniport]
+gr2.sys
+
+[gr2.Display]
+gr2.dll
+
+[gr2_Service_Inst]
+ServiceType = 1
+StartType = 1
+ErrorControl = 0
+LoadOrderGroup = Video
+ServiceBinary = %12%\gr2.sys
+
+[gr2_EventLog_Inst]
+AddReg = gr2_EventLog_AddReg
+
+[gr2_EventLog_AddReg]
+HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\gr2.sys"
+HKR,,TypesSupported,0x00010001,7
+
+[gr2.SoftwareSettings]
+HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,gr2
+HKR,,VgaCompatible,%REG_DWORD%,0
+; opengl32 finds the ICD by this value: <display driver name> = <ICD name>, under the OpenGLDrivers key.
+[OpenGLDrivers]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",gr2,%REG_SZ%,gr2gl
+
+[Files-DisplayOpenGLDrivers]
+gr2gl.dll
+
+[SourceDisksNames.mips]
+1 = %DiskId%,,,""
+
+[SourceDisksFiles]
+gr2.sys = 1
+gr2.dll = 1
+gr2gl.dll = 1
+
+[Strings]
+REG_SZ = 0x00000000
+REG_MULTI_SZ = 0x00010000
+REG_DWORD = 0x00010001
+Mfg = "Shoji"
+DiskId = "SGI Express graphics driver disk"
+gr2Desc = "SGI Express graphics"

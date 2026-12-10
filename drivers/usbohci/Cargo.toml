@@ -8,6 +8,7 @@ description = "usbohci.sys: OpenHCI USB host controller driver with the USB core
 crate-type = ["rlib"]
 
 [dependencies]
+ehci = { path = "../../crates/ehci" }
 mmio = { path = "../../crates/mmio", default-features = false }
 nt-mem = { path = "../../crates/nt-mem" }
 ohci = { path = "../../crates/ohci" }

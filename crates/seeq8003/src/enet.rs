@@ -510,9 +510,8 @@ impl<B: RegBlock, M: Shared> Nic<B, M> {
             self.stats.collisions += 1;
         }
         if self.edlc {
-            // writing the control register without and then with the count
-            // enable clears the Seeq's collision counters
-            self.regs.seeq_write(sreg::TX, tx_cmd::BANK2);
+            // 0 then 1 on the count enable clears the Seeq's collision counters; bank 2 is
+            // still selected from init, and a transmit command write here would drop its enables
             self.regs.seeq_write(sreg::CONTROL, control::DEFAULT & !control::COLLISION_COUNT);
             self.regs.seeq_write(sreg::CONTROL, control::DEFAULT);
         }

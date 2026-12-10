@@ -1,0 +1,11 @@
+[package]
+name = "odsy-gl"
+version = "0.0.0"
+edition = "2021"
+description = "odsygl.dll, the OpenGL installable client driver for the VPro (Odyssey) board: gl-core's CPU rasteriser, its pixels sent to odsy.dll as a span stream"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+gl-core = { path = "../../crates/gl-core", features = ["nt"] }

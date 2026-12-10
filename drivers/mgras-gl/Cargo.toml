@@ -9,3 +9,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 gl-core = { path = "../../crates/gl-core", features = ["nt"] }
+mgras = { path = "../../crates/mgras" }

@@ -7,6 +7,7 @@ use mmio::{Io, Lane};
 
 use crate::display::lane_from_code;
 use crate::fifo::Fifo;
+use crate::layout::Host;
 use crate::packet::{fill, Block, Op};
 
 /// The miniport's private request for the display driver: the board window and the lane rule the stage found.
@@ -14,18 +15,24 @@ pub const IOCTL_REGS: u32 = 0x0023_2000;
 pub use gdi_core::IOCTL_SAY;
 
 /// What `IOCTL_REGS` returns: the window's address where the KX window reaches it (the widget number shifted left 24), or
-/// when `mapped` is set the pointer the OS mapped for it (the Octane's), and the lane rule as [`crate::display::lane_code`] gives it.
+/// when `mapped` is set the pointer the OS mapped for it (the Octane's and the Indigo2's), the lane rule as [`crate::display::lane_code`]
+/// gives it and the host as [`Host::code`] gives it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RegsReply {
     pub base: u32,
     pub lane: u32,
     pub mapped: u32,
+    pub host: u32,
 }
 
 impl RegsReply {
     pub fn lane(&self) -> Option<Lane> {
         lane_from_code(self.lane)
+    }
+
+    pub fn host(&self) -> Option<Host> {
+        Host::from_code(self.host)
     }
 }
 
@@ -65,7 +72,11 @@ pub struct Gdi<B: Io + Stall> {
 impl<B: Io + Stall> Gdi<B> {
     /// `base` is the board window's physical address and `lane` the rule the attach probe found.
     pub fn new(bus: B, base: u64, lane: Lane) -> Self {
-        Gdi { bus: Tally { inner: bus, writes: 0, reads: 0 }, fifo: Fifo::new(base, lane), acct: Accounting::new() }
+        Self::for_host(bus, Host::Xio, base, lane)
+    }
+
+    pub fn for_host(bus: B, host: Host, base: u64, lane: Lane) -> Self {
+        Gdi { bus: Tally { inner: bus, writes: 0, reads: 0 }, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new() }
     }
 
     #[cfg(test)]

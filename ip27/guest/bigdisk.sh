@@ -22,7 +22,7 @@
 # (leave Serial out of DISABLE_SERVICES).
 # NET_SYS=file installs that NDIS miniport in place of sonic.sys, the driver of the Jazz adapter that the
 # install's network setup left in the hive (service Sonic, adapter Sonic1, with TCP/IP bound to it); NET_MAC=12 hex digits
-# sets that adapter's NetworkAddress, for a miniport that cannot read its station address from the chip. NET_SYS also
+# sets that adapter's NetworkAddress, the user's override of the machine's own station address; no check sets it except an override test. NET_SYS also
 # sets the adapter's BusType to NET_BUSTYPE (default 5, PCI, as a PCI adapter's key has): ndis.sys's mapping routine failed before it
 # reached the HAL when the key had no bus type. A miniport on the internal bus (macenet) asks for 0.
 # Without NET_SYS a network install's Sonic service (no hardware here) gets ErrorControl 0, as IGNORE_SERVICES does.

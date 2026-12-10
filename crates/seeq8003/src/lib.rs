@@ -4,6 +4,11 @@
 //! with the HPC3's Ethernet channels is [`enet`].
 #![no_std]
 
+#[cfg(test)]
+mod enet_tests;
+#[cfg(test)]
+mod station_tests;
+
 pub mod enet;
 pub mod enet_cfg;
 

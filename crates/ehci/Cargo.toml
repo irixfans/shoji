@@ -1,0 +1,13 @@
+[package]
+name = "ehci"
+version = "0.0.0"
+edition = "2021"
+description = "EHCI USB 2.0 host controller (the NEC uPD720101's 1033:00e0 function): registers, schedules, root ports and transfers behind the USB core's host controller trait, plus the port hand-off to the OpenHCI companions"
+
+[dependencies]
+mmio = { path = "../mmio", default-features = false }
+usb = { path = "../usb" }
+
+[dev-dependencies]
+usb = { path = "../usb", features = ["sim"] }
+usbhid = { path = "../usbhid" }

@@ -18,13 +18,13 @@ enum Hook {
 }
 
 std::thread_local! {
-    static FIFO: RefCell<VecDeque<u8>> = const { RefCell::new(VecDeque::new()) };
+    pub(crate) static FIFO: RefCell<VecDeque<u8>> = const { RefCell::new(VecDeque::new()) };
     /// The second port's receiver; `FIFO` is the first's.
     static FIFO1: RefCell<VecDeque<u8>> = const { RefCell::new(VecDeque::new()) };
     /// The port index each register access of the mock carried, in order.
     static ACCESSED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static HOOK: Cell<Hook> = const { Cell::new(Hook::Off) };
-    static EXT: Cell<*const PortExt> = const { Cell::new(null_mut()) };
+    pub(crate) static EXT: Cell<*const PortExt> = const { Cell::new(null_mut()) };
     static DISPATCH: Cell<bool> = const { Cell::new(false) };
     static PENDING: Cell<bool> = const { Cell::new(false) };
     static HELD: Cell<bool> = const { Cell::new(false) };
@@ -41,6 +41,17 @@ std::thread_local! {
     /// What the kernel stubs and the mock chip saw of `take_port`, in order.
     pub(crate) static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     pub(crate) static MAP_OK: Cell<bool> = const { Cell::new(true) };
+    /// Inside `KeSynchronizeExecution`, and whether an interrupt is connected, which makes every register access need it.
+    pub(crate) static SYNC: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static CONNECTED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the mock port is asking for service, and what the interrupt hooks were called for, in order.
+    pub(crate) static ASKING: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static IRQ_LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A connected port's registers are only touched with its interrupt routine held off.
+fn guard(what: &str) {
+    assert!(!CONNECTED.get() || SYNC.get(), "{what} outside KeSynchronizeExecution");
 }
 
 /// The timer fires: the DPC runs now at passive level, or after the raised IRQL drops.
@@ -109,10 +120,11 @@ impl Chip for Mock {
     const NAME: &'static str = "mock";
     const DEVICE_BASE: &'static str = "Serial";
     const PORTS: usize = 2;
+    const INTERRUPTS: bool = true;
     const BANNER: &'static str = "";
     const SCREEN: bool = false;
     unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
-        Ok(PortNode { interface: 5, bus: 0, start: 0x1f39_8000 + 8 * port as u64, len: 8, memory: true })
+        Ok(PortNode { interface: 5, bus: 0, start: 0x1f39_8000 + 8 * port as u64, len: 8, memory: true, irq: None })
     }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         EVENTS.with_borrow_mut(|e| e.push("map"));
@@ -126,25 +138,30 @@ impl Chip for Mock {
     }
     fn set_baud(_: &mut Mapped, _: u16, _: u8) {
         assert!(HELD.get(), "DLAB window without rx_lock");
+        guard("DLAB window");
         DLAB.set(true);
         hit(Hook::InOp);
         DLAB.set(false);
     }
     fn reset(io: &mut Mapped, _: u8) {
         assert!(HELD.get(), "FIFO clear without rx_lock");
+        guard("FIFO clear");
         hit(Hook::InOp);
         fifo_of(io).with_borrow_mut(|f| f.clear());
     }
     fn set_modem_control(_: &mut Mapped, _: u8) {
         assert!(HELD.get(), "MCR write without rx_lock");
+        guard("MCR write");
         hit(Hook::InOp);
     }
     fn modem_status(_: &mut Mapped) -> u8 {
         assert!(HELD.get(), "MSR read without rx_lock");
+        guard("MSR read");
         0x30
     }
     fn line_status(io: &mut Mapped) -> u8 {
         assert!(HELD.get(), "LSR read without rx_lock");
+        guard("LSR read");
         RUN.set(0);
         let lsr = LSR_THR_EMPTY | LSR_TX_EMPTY | fifo_of(io).with_borrow(|f| !f.is_empty() as u8 * LSR_DATA_READY);
         hit(Hook::AfterLsr);
@@ -152,6 +169,7 @@ impl Chip for Mock {
     }
     fn put(_: &mut Mapped, c: u8) {
         assert!(HELD.get(), "THR write without rx_lock");
+        guard("THR write");
         SENT.with_borrow_mut(|s| s.push(c));
         RUN.set(RUN.get() + 1);
         MAX_RUN.set(MAX_RUN.get().max(RUN.get()));
@@ -162,10 +180,23 @@ impl Chip for Mock {
     }
     fn get(io: &mut Mapped) -> u8 {
         assert!(HELD.get(), "RBR read without rx_lock");
+        guard("RBR read");
         assert!(!DLAB.get(), "RBR read with DLAB set");
         let b = fifo_of(io).with_borrow_mut(|f| f.pop_front()).expect("RBR read of an empty FIFO");
         hit(Hook::AfterGet);
         b
+    }
+    fn interrupt_pending(_: &mut Mapped) -> bool {
+        assert!(!HELD.get(), "the interrupt routine took rx_lock");
+        ASKING.get()
+    }
+    fn mask_interrupt(_: &mut Mapped) {
+        assert!(!HELD.get(), "the interrupt routine took rx_lock");
+        IRQ_LOG.with_borrow_mut(|l| l.push("mask"));
+    }
+    fn enable_interrupt(_: &mut Mapped) {
+        assert!(SYNC.get(), "enable outside KeSynchronizeExecution");
+        IRQ_LOG.with_borrow_mut(|l| l.push("enable"));
     }
 }
 

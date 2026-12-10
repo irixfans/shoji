@@ -1,0 +1,16 @@
+[package]
+name = "usbehci"
+version = "0.0.0"
+edition = "2021"
+description = "usbehci.sys: EHCI USB 2.0 host controller driver for the NEC uPD720101's EHCI function with the USB core, hubs and HID boot keyboard and mouse, presented to kbdclass.sys and mouclass.sys as a port driver"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ehci = { path = "../../crates/ehci" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-mem = { path = "../../crates/nt-mem" }
+ps2port = { path = "../ps2port" }
+usb = { path = "../../crates/usb" }
+usbhid = { path = "../../crates/usbhid" }

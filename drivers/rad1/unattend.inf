@@ -1,0 +1,40 @@
+; The unattended form of oemsetup.inf: Setup runs it from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\UNATTEND.INF)
+; and leaves what the Multimedia applet's Add button plus rad1.dll's DRV_INSTALL leave: both files, the rad1 service and the Drivers32 values.
+; SGI RAD1 audio (Octane, Origin 2000 MediaIO, PCI board). Drivers32 wave, aux and mixer are overwritten, so the stock mmdrv.dll no longer opens a second wave device.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Audio.Sys, Audio.Dll
+AddReg = Audio.Service, Audio.Drivers32
+
+[DestinationDirs]
+Audio.Sys = 12
+Audio.Dll = 11
+
+[Audio.Sys]
+rad1.sys
+
+[Audio.Dll]
+rad1.dll
+
+[SourceDisksNames]
+1 = "SGI audio drivers",,0
+
+[SourceDisksFiles]
+rad1.sys = 1
+rad1.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 1 normal, group Base: the values audioglue's DRV_INSTALL gives CreateServiceW.
+[Audio.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","ErrorControl",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","Group",0,"Base"
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","DisplayName",0,"rad1"
+HKLM,"SYSTEM\CurrentControlSet\Services\rad1","ImagePath",0x00020000,"System32\drivers\rad1.sys"
+
+[Audio.Drivers32]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","wave",0,"rad1.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","aux",0,"rad1.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","mixer",0,"rad1.dll"

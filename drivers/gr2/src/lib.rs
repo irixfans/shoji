@@ -1,0 +1,337 @@
+//! VideoPort miniport for the Express (GR2) board of the Indy and Indigo2, under stock `videoprt.sys` with our `gr2.dll` as the
+//! display driver. The board has no host-addressable pixels, so the DLL draws through the command FIFO and this driver finds the
+//! board, answers the mode and palette requests and hands the DLL the register window. The chip logic is in `gr2`.
+//!
+//! The HAL's text head starts the board before this driver loads (the reset it needs lives in the HAL), so a board that is not in
+//! the console-microcode state is refused. This driver never resets or restarts the board.
+#![no_std]
+#![no_builtins]
+
+use core::ffi::c_void;
+use core::mem::{size_of, MaybeUninit};
+use core::panic::PanicInfo;
+use core::ptr;
+use core::slice;
+
+use cmd_core::Stall;
+use gr2::display::{Config, WINDOW_BYTES};
+use gr2::fifo::Fifo;
+use gr2::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
+use gr2::loader::IOCTL_CHECK_UCODE;
+use gr2::probe::{attach, probe_lane, Board};
+use gr2::timing::Rate;
+use gr2::token::{color, recti2d};
+use gr2::{palette, Window};
+use gr2_defs::{ge7, hq2};
+use mmio::{Io, Lane};
+use nt_bindings::kernel as nk;
+use nt_bindings::videoport as vp;
+use nt_mem as _;
+use port_core::modes::Mode;
+use port_core::nt::{avail_modes, current_mode, num_modes, out_buf, requested_mode, say};
+
+mod modes;
+mod ucode;
+use modes::{MODE_60, MODE_72};
+
+extern "C" {
+    fn HalDisplayString(s: *const u8);
+}
+
+/// The shared word the text start sets to 1 when the console microcode is running.
+const CONSOLE_RUNNING: u32 = 1;
+
+/// One line on the serial console when the board is found, for the boot check to wait on. It goes out before the video port hands
+/// the display to the HAL: a later print would use up the HAL's take-back at a bug check.
+unsafe fn announce() {
+    HalDisplayString(b"gr2.sys: board found, 1280x1024x8\n\0".as_ptr());
+}
+
+/// The board through the mapping `VideoPortGetDeviceBase` made, uncached: the chip crate's "physical" addresses are kernel
+/// addresses here.
+struct Mapped;
+
+impl Io for Mapped {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        let p = pa as usize as *mut u8;
+        unsafe {
+            match bytes {
+                1 => p.read_volatile() as u64,
+                2 => p.cast::<u16>().read_volatile() as u64,
+                4 => p.cast::<u32>().read_volatile() as u64,
+                _ => p.cast::<u32>().read_volatile() as u64 | (p.add(4).cast::<u32>().read_volatile() as u64) << 32,
+            }
+        }
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        let p = pa as usize as *mut u8;
+        unsafe {
+            match bytes {
+                1 => p.write_volatile(v as u8),
+                2 => p.cast::<u16>().write_volatile(v as u16),
+                4 => p.cast::<u32>().write_volatile(v as u32),
+                _ => {
+                    p.cast::<u32>().write_volatile(v as u32);
+                    p.add(4).cast::<u32>().write_volatile((v >> 32) as u32);
+                }
+            }
+        }
+    }
+    fn sync(&mut self) {
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Stall for Mapped {
+    fn stall_us(&mut self, us: u32) {
+        unsafe { vp::VideoPortStallExecution(us) }
+    }
+}
+
+#[repr(C)]
+pub struct DevExt {
+    win: MaybeUninit<Window>,
+    fifo: MaybeUninit<Fifo>,
+    board: MaybeUninit<Board>,
+    /// The monitor code picked the 72 Hz set.
+    hz72: bool,
+}
+
+unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
+    &mut *(p as *mut DevExt)
+}
+
+fn mode_of(d: &DevExt) -> &'static Mode {
+    if d.hz72 {
+        &MODE_72
+    } else {
+        &MODE_60
+    }
+}
+
+struct Found(Option<Config>);
+
+/// Called by the video port with the display controller node's configuration data: the registry's full resource descriptor,
+/// whose device-specific block is the firmware stage's ([`gr2::display`]).
+unsafe extern "C" fn query_display(
+    _e: vp::PVOID,
+    ctx: vp::PVOID,
+    ty: vp::VIDEO_DEVICE_DATA_TYPE,
+    _id: vp::PVOID,
+    _id_len: u32,
+    data: vp::PVOID,
+    len: u32,
+    _component: vp::PVOID,
+    _component_len: u32,
+) -> vp::VP_STATUS {
+    if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+    let found = &mut *(ctx as *mut Found);
+    if found.0.is_none() {
+        found.0 = Config::parse(slice::from_raw_parts(data as *const u8, len as usize));
+    }
+    if found.0.is_some() {
+        vp::NO_ERROR as i32
+    } else {
+        vp::ERROR_INVALID_PARAMETER as i32
+    }
+}
+
+fn phys(lo: u32) -> vp::PHYSICAL_ADDRESS {
+    let mut p: vp::PHYSICAL_ADDRESS = unsafe { core::mem::zeroed() };
+    p.QuadPart = lo as i64;
+    p
+}
+
+unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::PWSTR, cfg: vp::PVIDEO_PORT_CONFIG_INFO, again: vp::PUCHAR) -> vp::VP_STATUS {
+    *again = 0;
+    let c = &mut *cfg;
+    if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+
+    let mut found = Found(None);
+    vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut found as *mut Found).cast());
+    let Some(dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    // the one mode this miniport knows
+    if dc.width != MODE_60.width || dc.height != MODE_60.height {
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+
+    let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
+    range.RangeStart = phys(dc.base);
+    range.RangeLength = WINDOW_BYTES;
+    range.RangeVisible = 1;
+    let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);
+    if status != vp::NO_ERROR as i32 {
+        return status;
+    }
+    c.NumEmulatorAccessEntries = 0;
+    c.EmulatorAccessEntries = ptr::null_mut();
+    c.EmulatorAccessEntriesContext = 0;
+    c.HardwareStateSize = 0;
+    c.VdmPhysicalVideoMemoryAddress.QuadPart = 0;
+    c.VdmPhysicalVideoMemoryLength = 0;
+    let mapped = vp::VideoPortGetDeviceBase(e, range.RangeStart, range.RangeLength, 0);
+    if mapped.is_null() {
+        return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+    }
+    let base = mapped as usize as u64;
+
+    // nothing is written until the probe word reads back and the HAL's start has run
+    let mut io = Mapped;
+    let through = Window { base, lane: Lane::Through };
+    if through.rd(&mut io, hq2::probe_word::OFFSET) != hq2::PROBE_WORD || through.rd(&mut io, ge7::ucode_ready::OFFSET) != CONSOLE_RUNNING {
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+    // the byte ports need the lane rule, and no rule that settles one stops the start (request GR2-9)
+    let Some(lane) = probe_lane(base, &mut io) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let win = Window { base, lane };
+    let Ok(board) = attach(&win, &mut io) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let Some(rate) = Rate::for_monitor(board.monitor) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+
+    let d = ext(e);
+    d.win = MaybeUninit::new(win);
+    d.fifo = MaybeUninit::new(Fifo::new(base, lane));
+    d.board = MaybeUninit::new(board);
+    d.hz72 = rate == Rate::Hz72;
+    announce();
+    vp::NO_ERROR as i32
+}
+
+unsafe extern "C" fn initialize(_e: vp::PVOID) -> vp::BOOLEAN {
+    1
+}
+
+/// The HAL's hand-over for a bug check. The board is not taken back here: the HAL's text head restarts it, so this reports that it
+/// did nothing.
+unsafe extern "C" fn reset_hw(_e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    0
+}
+
+/// Clears the screen to colour 0 unless the caller keeps it. The board is already in the mode the HAL started it in.
+unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
+    if keep {
+        return vp::NO_ERROR as i32;
+    }
+    let m = mode_of(d);
+    let mut io = Mapped;
+    let cmds = [color(0), recti2d(0, 0, (m.width - 1) as u16, (m.height - 1) as u16)];
+    match d.fifo.assume_init_mut().send(&mut io, &cmds) {
+        Ok(()) => vp::NO_ERROR as i32,
+        Err(_) => vp::ERROR_INVALID_PARAMETER as i32,
+    }
+}
+
+unsafe fn set_colors(d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET) -> vp::VP_STATUS {
+    // a VIDEO_CLUT: two USHORTs (count, first), then four bytes an entry
+    let head = 4usize;
+    if (r.InputBufferLength as usize) < head || r.InputBuffer.is_null() {
+        return vp::ERROR_INSUFFICIENT_BUFFER as i32;
+    }
+    let base = r.InputBuffer as *const u8;
+    let n = u16::from_le_bytes([base.read(), base.add(1).read()]) as usize;
+    let first = u16::from_le_bytes([base.add(2).read(), base.add(3).read()]) as usize;
+    if (r.InputBufferLength as usize) < head + 4 * n {
+        return vp::ERROR_INSUFFICIENT_BUFFER as i32;
+    }
+    let rgb = (0..n).map(|i| {
+        let e = base.add(head + 4 * i);
+        [e.read(), e.add(1).read(), e.add(2).read()]
+    });
+    match palette::load(d.win.assume_init_ref(), &mut Mapped, first, rgb) {
+        Ok(()) => vp::NO_ERROR as i32,
+        Err(_) => vp::ERROR_INVALID_PARAMETER as i32,
+    }
+}
+
+unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
+    let d = ext(e);
+    let r = &*rp;
+    let sb = &mut *r.StatusBlock;
+    sb.Information = 0;
+    let too_small = vp::ERROR_INSUFFICIENT_BUFFER as i32;
+    let ok = vp::NO_ERROR as i32;
+    let mode = mode_of(d);
+
+    sb.Status = match r.IoControlCode {
+        vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => num_modes(r, slice::from_ref(mode)),
+        vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => avail_modes(r, slice::from_ref(mode)),
+        vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => current_mode(r, mode),
+        vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match requested_mode(r, 1) {
+            Ok(m) => set_mode(d, m.keep_memory),
+            Err(st) => st,
+        },
+        vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => set_colors(d, r),
+        IOCTL_SAY => say(r),
+        IOCTL_CHECK_UCODE => ucode::handle(r, sb),
+        IOCTL_REGS => match out_buf::<RegsReply>(r) {
+            Some(o) => {
+                let win = d.win.assume_init_ref();
+                *o = RegsReply::new(win.base as u32, win.lane);
+                sb.Information = size_of::<RegsReply>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        // none reported: gr2.dll declines the pointer, so the engine draws it into the mirror
+        vp::K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES => match out_buf::<vp::VIDEO_POINTER_CAPABILITIES>(r) {
+            Some(p) => {
+                *p = core::mem::zeroed();
+                sb.Information = size_of::<vp::VIDEO_POINTER_CAPABILITIES>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        // no frame buffer to map, and the rest: the display driver uses its defaults
+        _ => vp::ERROR_INVALID_FUNCTION as i32,
+    };
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void) -> u32 {
+    let mut hw: vp::VIDEO_HW_INITIALIZATION_DATA = core::mem::zeroed();
+    hw.HwInitDataSize = size_of::<vp::VIDEO_HW_INITIALIZATION_DATA>() as u32;
+    hw.AdapterInterfaceType = vp::_INTERFACE_TYPE_Internal;
+    hw.HwFindAdapter = Some(find_adapter);
+    hw.HwInitialize = Some(initialize);
+    hw.HwInterrupt = None;
+    hw.HwStartIO = Some(start_io);
+    hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;
+    hw.HwResetHw = Some(reset_hw);
+    vp::VideoPortInitialize(driver, registry, &mut hw, ptr::null_mut())
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}
+
+// Layouts from clang's view of the DDK headers, for the MIPS build.
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use core::mem::offset_of;
+    assert!(size_of::<vp::VIDEO_MODE_INFORMATION>() == 80);
+    assert!(size_of::<vp::VIDEO_PORT_CONFIG_INFO>() == 72);
+    assert!(offset_of!(vp::VIDEO_PORT_CONFIG_INFO, NumEmulatorAccessEntries) == 24);
+    assert!(offset_of!(vp::VIDEO_PORT_CONFIG_INFO, HardwareStateSize) == 52);
+    assert!(size_of::<vp::VIDEO_HW_INITIALIZATION_DATA>() == 40);
+    assert!(offset_of!(vp::VIDEO_HW_INITIALIZATION_DATA, HwStartIO) == 20);
+    assert!(offset_of!(vp::VIDEO_HW_INITIALIZATION_DATA, HwDeviceExtensionSize) == 24);
+    assert!(size_of::<vp::VIDEO_REQUEST_PACKET>() == 24);
+    assert!(offset_of!(vp::VIDEO_REQUEST_PACKET, OutputBuffer) == 16);
+    assert!(size_of::<vp::STATUS_BLOCK>() == 8);
+    assert!(size_of::<vp::VIDEO_ACCESS_RANGE>() == 16);
+    assert!(size_of::<vp::VIDEO_NUM_MODES>() == 8);
+    assert!(size_of::<vp::VIDEO_CLUT>() == 8);
+    assert!(offset_of!(vp::VIDEO_CLUT, LookupTable) == 4);
+    assert!(size_of::<vp::VIDEO_POINTER_CAPABILITIES>() == 20);
+    // the resource list layout `gr2::display` reads
+    assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == gr2::display::DESC);
+    assert!(offset_of!(nk::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == gr2::display::HEADER);
+    assert!(offset_of!(nk::CM_FULL_RESOURCE_DESCRIPTOR, PartialResourceList) == gr2::display::FULL_PREFIX);
+    assert!(nk::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as u8 == gr2::display::TYPE_DEVICE_SPECIFIC);
+};

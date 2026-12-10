@@ -356,6 +356,16 @@ fn a_chip_with_no_address_and_none_given_is_refused() {
 }
 
 #[test]
+fn every_refusal_has_its_own_reason_for_the_log() {
+    let all = [InitError::Unaligned, InitError::Engine, InitError::NoAddress];
+    for (i, e) in all.iter().enumerate() {
+        assert!(!e.reason().is_empty());
+        assert!(all[..i].iter().all(|o| o.reason() != e.reason()));
+    }
+    assert!(InitError::NoAddress.reason().contains("NetworkAddress"));
+}
+
+#[test]
 fn reset_follows_the_driver_order_and_leaves_the_swap_words() {
     let r = rig();
     let log = &r.nic.io.log;

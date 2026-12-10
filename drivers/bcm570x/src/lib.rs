@@ -1,8 +1,9 @@
 //! NDIS 3.0 miniport for the BCM5701's Ethernet MAC on the IO9. The rings, the PHY and the interrupt
 //! latch are in `bcm570x`; the request answers in `ndis-eth`; this is the NDIS glue. The PIC machines
 //! are cache coherent, so the ring block is ordinary memory. Send copies into a ring buffer and completes
-//! at once; receive indicates from the ring buffer. One adapter. The station address is the chip's, from
-//! the boot code's registers, unless the `NetworkAddress` registry value gives one.
+//! at once; receive indicates from the ring buffer. One adapter. The station address is the
+//! `NetworkAddress` registry value if there is one, else the chip's, from the boot code's registers;
+//! with neither the adapter does not start and logs why.
 #![no_std]
 #![no_builtins]
 
@@ -13,6 +14,7 @@ use core::ptr::{self, addr_of_mut, read_volatile, write_volatile};
 
 use bcm570x::{Block, Bus, Nic, DEVICE_ID, SHARED_ALIGN, SHARED_BYTES, VENDOR};
 use mmio::Io;
+use ndis_eth::addr;
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings, HEADER, MAX_FRAME};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
@@ -216,20 +218,34 @@ fn status(k: impl Into<i64>) -> nd::NDIS_STATUS {
 
 const OK: nd::NDIS_STATUS = 0;
 
-/// The `NetworkAddress` registry value.
-unsafe fn registry_mac(cfg: nd::NDIS_HANDLE) -> Option<[u8; 6]> {
+/// The `NetworkAddress` registry value's bytes and length. An unreadable or malformed value looks
+/// absent: `NdisReadNetworkAddress` has one failure status for both (unknown which it reports).
+unsafe fn registry_value(cfg: nd::NDIS_HANDLE) -> Option<([u8; 16], usize)> {
     let mut st: nd::NDIS_STATUS = OK;
     let mut h: nd::NDIS_HANDLE = ptr::null_mut();
     nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
     if st != OK {
         return None;
     }
-    let mut addr: *mut c_void = ptr::null_mut();
+    let mut a: *mut c_void = ptr::null_mut();
     let mut len = 0u32;
-    nd::NdisReadNetworkAddress(&mut st, &mut addr, &mut len, h);
-    let mac = if st == OK && len == 6 && !addr.is_null() { Some(*(addr as *const [u8; 6])) } else { None };
+    nd::NdisReadNetworkAddress(&mut st, &mut a, &mut len, h);
+    let mut v = ([0u8; 16], len as usize);
+    let found = st == OK && !a.is_null();
+    if found {
+        // a length over 16 is never a station address, so what is kept need not hold it all
+        let n = v.1.min(16);
+        v.0[..n].copy_from_slice(core::slice::from_raw_parts(a as *const u8, n));
+    }
     nd::NdisCloseConfiguration(h);
-    mac
+    found.then_some(v)
+}
+
+/// The override, if the key has one: a bad value is refused with its reason, not replaced by the
+/// chip's address. `Ok(None)` means read the chip's.
+unsafe fn registry_mac(cfg: nd::NDIS_HANDLE) -> Result<Option<addr::Mac>, addr::Refusal> {
+    let Some((b, n)) = registry_value(cfg) else { return Ok(None) };
+    addr::resolve(Some(&b[..n.min(16)]), None).map(|(m, _)| Some(m))
 }
 
 /// The slot holding the BCM5701 on bus 0 (the PIC's head 0), its BAR0 and its command register.
@@ -280,7 +296,13 @@ unsafe extern "C" fn mp_initialize(
     let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
-    let mac = registry_mac(cfg);
+    let mac = match registry_mac(cfg) {
+        Ok(m) => m,
+        Err(e) => {
+            dbg(NAME, e.reason());
+            return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
+        }
+    };
     let Some((slot, bar, command)) = find_nic() else {
         dbg(NAME, "no BCM5701");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
@@ -324,9 +346,13 @@ unsafe extern "C" fn mp_initialize(
     let blk = Block { va: shared_va.cast::<u8>().add(skew as usize), bus: low(shared_pa) + skew };
 
     let io = Mapped { base: regs.cast(), bus: 0, slot };
-    let Ok(nic) = Nic::new(io, blk, mac) else {
-        release(true);
-        return status(nd::K_NDIS_STATUS_RESOURCES);
+    let nic = match Nic::new(io, blk, mac) {
+        Ok(n) => n,
+        Err(e) => {
+            dbg(NAME, e.reason());
+            release(true);
+            return status(nd::K_NDIS_STATUS_RESOURCES);
+        }
     };
     (ctx as *mut Adapter).write(Adapter {
         handle,
@@ -357,6 +383,7 @@ unsafe extern "C" fn mp_initialize(
         nd::NdisMDeregisterAdapterShutdownHandler(handle);
         nd::NdisMDeregisterInterrupt(&mut a.interrupt);
         release(true);
+        dbg(NAME, e.reason());
         dbg_hex(NAME, "chip init failed ", Some(e as u32));
         return status(nd::K_NDIS_STATUS_HARD_ERRORS);
     }

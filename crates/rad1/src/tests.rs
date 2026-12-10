@@ -873,6 +873,49 @@ fn board_13_on_bus_3_is_found_past_buses_1_and_2_whose_slots_are_all_empty() {
     assert!(probes <= 4 * SLOTS_PER_BUS, "{probes} probes, bounded by 32 slots a bus");
 }
 
+/// A PIC board's HAL (Origin 350, Tezro): four buses, each answering only configuration devices 1 to 4, so device 0 of every
+/// bus is an empty slot (two bytes, vendor 0xffff) and buses 4 up do not exist (zero). The IOC4 sits on bus 0 device 2.
+fn pic_fabric(cards: &'static [(u32, u32)]) -> impl FnMut(u32, u32, &mut [u32; 64]) -> usize {
+    move |bus, slot, cfg| {
+        if bus > 3 {
+            return 0;
+        }
+        cfg[0] = 0xffff;
+        if cards.contains(&(bus, slot)) {
+            cfg[0] = VENDOR as u32 | (DEVICE as u32) << 16;
+            cfg[2] = 0x0780_00d0;
+            return 256;
+        }
+        if (bus, slot) == (0, 2) {
+            cfg[0] = 0x10a9 | 0x100a << 16;
+            return 256;
+        }
+        2
+    }
+}
+
+#[test]
+fn a_pic_board_with_slot_0_empty_on_every_bus_finds_the_card_on_bus_1_first() {
+    assert_eq!(find_on_buses(pic_fabric(&[(1, 3), (3, 1)])), Some((1, 3, 0xd0)));
+}
+
+#[test]
+fn a_pic_board_finds_a_card_on_bus_3_when_buses_0_to_2_have_none() {
+    assert_eq!(find_on_buses(pic_fabric(&[(3, 1)])), Some((3, 1, 0xd0)));
+}
+
+#[test]
+fn a_pic_board_with_no_card_probes_four_buses_and_the_first_missing_one() {
+    let mut probes = 0;
+    let mut inner = pic_fabric(&[]);
+    let get = |bus, slot, cfg: &mut [u32; 64]| {
+        probes += 1;
+        inner(bus, slot, cfg)
+    };
+    assert_eq!(find_on_buses(get), None);
+    assert_eq!(probes, 4 * SLOTS_PER_BUS as usize + 1);
+}
+
 /// Unverified against the NT 4.0 DDK, which the Library does not hold: the scan ends at a bus whose slot 0 returns nothing,
 /// even if a later slot of that bus has the card.
 #[test]

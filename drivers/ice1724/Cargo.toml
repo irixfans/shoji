@@ -1,0 +1,13 @@
+[package]
+name = "ice1724-drv"
+version = "0.0.0"
+edition = "2021"
+description = "ice1724.sys: NT 4.0 wave driver for the ICE1724 (Envy24HT) audio controller of the DMediaPro DM8 PCI audio option"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ice1724 = { path = "../../crates/ice1724" }
+nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

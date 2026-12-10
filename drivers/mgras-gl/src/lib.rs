@@ -2,13 +2,23 @@
 //! `Drv*` exports); this file names the head, gives the DLL an allocator and the few C library functions the compiler calls.
 //! The CPU does the geometry and the raster; the pixels it writes go to `mgras.dll` through `ExtEscape` as a span stream, which
 //! the board's solid fills draw. No GL token or microcode is used: the board's own OpenGL path waits on the design's requests I1, I2, I6 and I7.
-#![no_std]
-#![no_builtins]
+// a host test binary has std, a panic handler and a C library of its own
+#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(test), no_builtins)]
+
+extern crate alloc;
+
+pub mod board;
+#[cfg(test)]
+mod board_tests;
 
 use core::ffi::c_void;
 
-use gl_core::icd::{HeadInfo, ProcessHeap};
+use gl_core::icd::HeadInfo;
+#[cfg(not(test))]
+use gl_core::icd::ProcessHeap;
 
+#[cfg(not(test))]
 #[global_allocator]
 static HEAP: ProcessHeap = ProcessHeap;
 
@@ -17,9 +27,11 @@ pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami 
 
 // What rustc's final link would add for `alloc`: the build stops at objects, so the two symbols are defined here under
 // the names the pinned nightly mangles them to (a toolchain bump shows as two undefined externals at link time).
+#[cfg(not(test))]
 #[export_name = "_RNvCsSpIW33BCx0_7___rustc35___rust_no_alloc_shim_is_unstable_v2"]
 pub extern "C" fn no_alloc_shim_is_unstable() {}
 
+#[cfg(not(test))]
 #[export_name = "_RNvCsSpIW33BCx0_7___rustc26___rust_alloc_error_handler"]
 pub extern "C" fn alloc_error_handler(_size: usize, _align: usize) -> ! {
     loop {}
@@ -31,6 +43,7 @@ pub unsafe extern "system" fn DllEntryPoint(_h: *mut c_void, _reason: u32, _r: *
 }
 
 // No C runtime is linked: the compiler's block copies and fills call these.
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn memcpy(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void {
     for i in 0..n {
@@ -39,6 +52,7 @@ pub unsafe extern "C" fn memcpy(dst: *mut c_void, src: *const c_void, n: usize) 
     dst
 }
 
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn memmove(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void {
     let (d, s) = (dst as *mut u8, src as *const u8);
@@ -54,6 +68,7 @@ pub unsafe extern "C" fn memmove(dst: *mut c_void, src: *const c_void, n: usize)
     dst
 }
 
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn memset(dst: *mut c_void, c: i32, n: usize) -> *mut c_void {
     for i in 0..n {
@@ -62,6 +77,7 @@ pub unsafe extern "C" fn memset(dst: *mut c_void, c: i32, n: usize) -> *mut c_vo
     dst
 }
 
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn memcmp(a: *const c_void, b: *const c_void, n: usize) -> i32 {
     for i in 0..n {
@@ -73,11 +89,13 @@ pub unsafe extern "C" fn memcmp(a: *const c_void, b: *const c_void, n: usize) ->
     0
 }
 
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn bcmp(a: *const c_void, b: *const c_void, n: usize) -> i32 {
     memcmp(a, b, n)
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}

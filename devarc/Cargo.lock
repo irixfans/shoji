@@ -69,6 +69,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "file-core"
+version = "0.0.0"
+
+[[package]]
 name = "gdi-core"
 version = "0.0.0"
 dependencies = [
@@ -173,6 +177,7 @@ name = "odsy"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "file-core",
  "gdi-core",
  "hal-display",
  "mmio",

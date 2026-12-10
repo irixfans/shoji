@@ -690,7 +690,6 @@ fn service_clears_the_80c03_collision_counters() {
     assert_eq!(
         w,
         [
-            (sreg::TX, tx_cmd::BANK2),
             (sreg::CONTROL, control::DEFAULT & !control::COLLISION_COUNT),
             (sreg::CONTROL, control::DEFAULT)
         ]

@@ -11,6 +11,7 @@ const SET_FEATURE: u8 = 3;
 const SET_ADDRESS: u8 = 5;
 const GET_DESCRIPTOR: u8 = 6;
 const SET_CONFIGURATION: u8 = 9;
+const HID_SET_REPORT: u8 = 0x09;
 const HID_SET_IDLE: u8 = 0x0a;
 const HID_SET_PROTOCOL: u8 = 0x0b;
 
@@ -90,6 +91,17 @@ impl Setup {
     /// HID SET_PROTOCOL: 0 is the boot protocol.
     pub fn hid_set_protocol(interface: u8, protocol: u8) -> Setup {
         Setup { request_type: TYPE_CLASS | RECIP_INTERFACE, request: HID_SET_PROTOCOL, value: protocol as u16, index: interface as u16, length: 0 }
+    }
+
+    /// HID SET_REPORT (HID 1.11 section 7.2.2) of `len` bytes; `report_type` is 1 input, 2 output or 3 feature.
+    pub fn hid_set_report(interface: u8, report_type: u8, report_id: u8, len: u16) -> Setup {
+        Setup {
+            request_type: TYPE_CLASS | RECIP_INTERFACE,
+            request: HID_SET_REPORT,
+            value: (report_type as u16) << 8 | report_id as u16,
+            index: interface as u16,
+            length: len,
+        }
     }
 
     /// HID SET_IDLE: a duration of 0 reports only on change.

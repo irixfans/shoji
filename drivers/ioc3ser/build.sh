@@ -15,8 +15,8 @@ mkdir -p "$OUT" "$DEF"
 sh $S/tools/toolchain/driver-objs.sh drivers $name $OUT/$name-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
-NT=IoQueryDeviceDescription,IoReportResourceUsage,IoCreateDevice,IoDeleteDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace
-HAL=KdComPortInUse,HalGetBusData,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor
+NT=IoQueryDeviceDescription,IoReportResourceUsage,IoCreateDevice,IoDeleteDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,RtlWriteRegistryValue,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeDelayExecutionThread,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace,KeSynchronizeExecution,KeInsertQueueDpc,IoConnectInterrupt
+HAL=KdComPortInUse,HalGetBusData,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor,HalGetInterruptVector
 { printf 'NAME ntoskrnl.exe\nEXPORTS\n'; echo $NT | tr , '\n'; } > $DEF/ntoskrnl.def
 { printf 'NAME hal.dll\nEXPORTS\n'; echo $HAL | tr , '\n'; } > $DEF/hal.def
 

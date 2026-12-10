@@ -1,0 +1,40 @@
+; The unattended form of oemsetup.inf: Setup runs it from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\UNATTEND.INF)
+; and leaves what the Multimedia applet's Add button plus hal2.dll's DRV_INSTALL leave: both files, the hal2 service and the Drivers32 values.
+; SGI Indy audio (HAL2). Drivers32 wave, aux and mixer are overwritten, so the stock mmdrv.dll no longer opens a second wave device.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Audio.Sys, Audio.Dll
+AddReg = Audio.Service, Audio.Drivers32
+
+[DestinationDirs]
+Audio.Sys = 12
+Audio.Dll = 11
+
+[Audio.Sys]
+hal2.sys
+
+[Audio.Dll]
+hal2.dll
+
+[SourceDisksNames]
+1 = "SGI audio drivers",,0
+
+[SourceDisksFiles]
+hal2.sys = 1
+hal2.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 1 normal, group Base: the values audioglue's DRV_INSTALL gives CreateServiceW.
+[Audio.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","ErrorControl",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","Group",0,"Base"
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","DisplayName",0,"hal2"
+HKLM,"SYSTEM\CurrentControlSet\Services\hal2","ImagePath",0x00020000,"System32\drivers\hal2.sys"
+
+[Audio.Drivers32]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","wave",0,"hal2.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","aux",0,"hal2.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","mixer",0,"hal2.dll"

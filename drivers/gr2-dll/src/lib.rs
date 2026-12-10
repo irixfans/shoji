@@ -10,33 +10,10 @@ use core::ptr::null_mut;
 use cmd_core::Stall;
 use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
-use gr2::gdi::Chip;
+use gr2::gdi::{Chip, RegsReply, IOCTL_REGS};
 use gr2::Window;
-use mmio::{Io, Lane};
+use mmio::Io;
 use nt_mem as _;
-
-/// The request that returns [`RegsReply`]; the miniport answers it once it exists.
-pub const IOCTL_REGS: u32 = 0x0023_2000;
-
-/// What `IOCTL_REGS` returns: the window's kernel address, and the lane rule the miniport's probe found
-/// (0 through, 1 xor 4, 2 reversed).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RegsReply {
-    pub base: u32,
-    pub lane: u32,
-}
-
-impl RegsReply {
-    pub fn lane(&self) -> Option<Lane> {
-        match self.lane {
-            0 => Some(Lane::Through),
-            1 => Some(Lane::Xor4),
-            2 => Some(Lane::Reversed),
-            _ => None,
-        }
-    }
-}
 
 /// The board through the mapping the miniport made, uncached: the chip's "physical" addresses are kernel addresses here.
 pub struct Mapped;

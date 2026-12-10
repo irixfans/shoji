@@ -14,9 +14,9 @@ pub mod req;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 
-pub use bus::{Bus, Device, MAX_DEVICES};
+pub use bus::{mask_has, root_changed, Bus, Device, Rescan, MAX_DEVICES};
 pub use desc::{Config, DeviceDescriptor, Endpoint, Interface};
-pub use hc::{Error, HostController, PipeId, Poll, PortStatus, Speed, Target};
+pub use hc::{Error, HostController, PipeId, Poll, PortStatus, Speed, Target, Tt};
 pub use req::Setup;
 
 #[cfg(test)]

@@ -20,6 +20,13 @@ acknowledges the cause; the work is in `MiniportHandleInterrupt`. The hang check
 
 Needs: the HAL sets the IOC3 slot's DMA swap bits (see `ip27/hal/src/init.rs`), the adapter's registry key has
 `BusType` 5 (`NdisMMapIoSpace` failed without a bus type in the key; the Jazz adapter's 0 was not tried) and a
-`NetworkAddress` value: the station address is the chip's one-wire part, which is not read yet.
+`NetworkAddress` value is optional. The station address is the first that applies of: the `NetworkAddress` value (the
+user's override, refused if malformed rather than replaced), the PROM's `eaddr` through `HalGetEnvironmentVariable`, the
+chip's one-wire part (`ioc3-eth`'s `onewire`) and a 6-byte device-specific block in the node's resources. With none the
+adapter does not start and says why on the debug port. Unknown: whether the HAL returns `eaddr` on the Origin 200 (on the
+probe stage it returned not-found) and whether the stage's node carries a block; the one-wire read has only run against
+a software part built from Linux's `sgi_w1` and `w1_ds250x` drivers.
+
+Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `ioc3net.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for PCI, `BusType` 5; it never writes `NetworkAddress`. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.
 
 Run: `tools/bootcheck/boot origin200-net` (a Jazz-made install with TCP/IP, see the bootcheck README) pings both ways.

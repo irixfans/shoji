@@ -16,23 +16,28 @@ use cmd_core::Stall;
 use mmio::Io;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
+use odsy::display::Found;
 use odsy::fifo::Fifo;
 use odsy::gdi::{lane_code, RegsReply, IOCTL_REGS, IOCTL_SAY};
 use odsy::mapped::Mapped;
+use odsy::modeset::{set_mode, ClockPart, ClockPort, NoClockPort};
 use odsy::probe::{microcode_ready, probe, probe_lane};
+use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
 
 extern "C" {
     fn HalDisplayString(s: *const u8);
 }
 
-/// The Octane2's V12 at widget 11: the small window at physical 0x1b000000, the register window 0x410000 bytes (odsy `widget-placement.md`).
-/// Used when the loader's tree has no display node; a Fuel's is at 0x0d000000 and the node says so.
-const WIDGET_PHYS: u32 = 0x1b00_0000;
+/// The register window, 0x410000 bytes at the widget's base (OpenBSD maps this; IRIX 0x401000). Where the base is comes from the loader's
+/// display node: the Octane2's 0x1b000000 when there is none, a Fuel's 0x0d000000, a Tezro's 0x0c000000 (odsy `widget-placement.md`).
 const WINDOW_BYTES: u32 = 0x41_0000;
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 1024;
 const REFRESH_HZ: u32 = 60;
+
+/// The registry value `tools/odsy-modes` writes under the service's `Device0` key: the modes beyond the firmware's.
+const MODES_VALUE: [u16; 10] = [b'O' as u16, b'd' as u16, b's' as u16, b'y' as u16, b'M' as u16, b'o' as u16, b'd' as u16, b'e' as u16, b's' as u16, 0];
 
 #[repr(C)]
 pub struct DevExt {
@@ -40,6 +45,11 @@ pub struct DevExt {
     lane: u32,
     /// Whether the mode was set.
     mode_set: u32,
+    /// The mode set: its index (0 is the firmware's, then the registry's settable modes in order), size and rate.
+    cur_index: u32,
+    cur_width: u32,
+    cur_height: u32,
+    cur_hz: u32,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -77,7 +87,11 @@ impl Stall for Bus {
     }
 }
 
-struct Found(Option<odsy::display::Config>);
+/// What the video port's walk of the display node found: whether a node was there, and its parsed form.
+struct Node {
+    seen: bool,
+    config: Option<odsy::display::Config>,
+}
 
 /// Called by the video port with the display controller node's configuration data (the full resource descriptor).
 unsafe extern "C" fn query_display(
@@ -94,11 +108,12 @@ unsafe extern "C" fn query_display(
     if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
-    let found = &mut *(ctx as *mut Found);
-    if found.0.is_none() {
-        found.0 = odsy::display::Config::parse(core::slice::from_raw_parts(data as *const u8, len as usize));
+    let found = &mut *(ctx as *mut Node);
+    found.seen = true;
+    if found.config.is_none() {
+        found.config = odsy::display::Config::parse(core::slice::from_raw_parts(data as *const u8, len as usize));
     }
-    if found.0.is_some() { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
+    if found.config.is_some() { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
 }
 
 unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::PWSTR, cfg: vp::PVIDEO_PORT_CONFIG_INFO, again: vp::PUCHAR) -> vp::VP_STATUS {
@@ -107,9 +122,15 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
-    let mut found = Found(None);
-    vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut found as *mut Found).cast());
-    let at = found.0.map_or(WIDGET_PHYS, |n| n.base);
+    let mut node = Node { seen: false, config: None };
+    vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut node as *mut Node).cast());
+    let found = match (node.config, node.seen) {
+        (Some(c), _) => Found::Node(c),
+        (None, true) => Found::Rejected,
+        (None, false) => Found::Nothing,
+    };
+    // a node at a widget no host places the board at is not answered with a look at the Octane2's
+    let Some(at) = found.base() else { return vp::ERROR_DEV_NOT_EXIST as i32 };
     let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
     range.RangeStart = phys(at);
     range.RangeLength = WINDOW_BYTES;
@@ -139,7 +160,67 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     }
     d.lane = lane_code(lane);
     d.mode_set = 0;
+    set_firmware_mode(d);
     vp::NO_ERROR as i32
+}
+
+fn set_firmware_mode(d: &mut DevExt) {
+    d.cur_index = 0;
+    d.cur_width = WIDTH;
+    d.cur_height = HEIGHT;
+    d.cur_hz = REFRESH_HZ;
+}
+
+unsafe extern "C" fn read_modes(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
+    let visit = &mut *(ctx as *mut &mut dyn FnMut(&[u8]));
+    visit(core::slice::from_raw_parts(data as *const u8, len as usize));
+    vp::NO_ERROR as i32
+}
+
+/// Calls `each(k, mode)` for the k-th registry mode the board can be set to, in order. The value is only valid inside the call.
+/// Nothing is read while the clock port cannot program the clock, because no mode could be set.
+unsafe fn registry_modes(e: vp::PVOID, mut each: impl FnMut(u32, &Mode)) {
+    if !<NoClockPort as ClockPort>::PROGRAMMABLE {
+        return;
+    }
+    let mut visit = |data: &[u8]| {
+        let Ok(modes) = Modes::parse(data) else { return };
+        let mut k = 0;
+        for i in 0..modes.len() {
+            if let Ok(m) = modes.get(i) {
+                if m.check().is_ok() {
+                    each(k, &m);
+                    k += 1;
+                }
+            }
+        }
+    };
+    let mut dyn_visit: &mut dyn FnMut(&[u8]) = &mut visit;
+    vp::VideoPortGetRegistryParameters(e, MODES_VALUE.as_ptr() as vp::PWSTR, 0, Some(read_modes), (&mut dyn_visit as *mut &mut dyn FnMut(&[u8])).cast());
+}
+
+/// Sets registry mode `k` and records it as current; false when there is none or the board refused it.
+unsafe fn set_registry_mode(e: vp::PVOID, k: u32) -> bool {
+    let d = ext(e);
+    let (base, lane) = (d.base, d.lane);
+    let Some(lane) = odsy::gdi::lane_from_code(lane) else { return false };
+    let mut done = None;
+    registry_modes(e, |i, m| {
+        if i == k {
+            let mut bus = Bus(Mapped(base));
+            let win = Window { base: 0, lane };
+            // unknown: which clock part the board carries (the board record's variant word); no port exists to use it yet
+            if set_mode(&mut bus, &win, m, ClockPart::Pll26, &mut NoClockPort).is_ok() {
+                done = Some((m.width(), m.height(), m.hz));
+            }
+        }
+    });
+    let Some((w, h, hz)) = done else { return false };
+    d.cur_index = k + 1;
+    d.cur_width = w;
+    d.cur_height = h;
+    d.cur_hz = hz;
+    true
 }
 
 /// The console driver's set-up words, once, over the state the firmware left.
@@ -152,15 +233,15 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     setup::run(&mut bus, &win, &mut fifo).is_ok() as vp::BOOLEAN
 }
 
-fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION) {
+fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION, index: u32, width: u32, height: u32, hz: u32) {
     m.Length = size_of::<vp::VIDEO_MODE_INFORMATION>() as u32;
-    m.ModeIndex = 0;
-    m.VisScreenWidth = WIDTH;
-    m.VisScreenHeight = HEIGHT;
-    m.ScreenStride = WIDTH * 4;
+    m.ModeIndex = index;
+    m.VisScreenWidth = width;
+    m.VisScreenHeight = height;
+    m.ScreenStride = width * 4;
     m.NumberOfPlanes = 1;
     m.BitsPerPlane = 32;
-    m.Frequency = REFRESH_HZ;
+    m.Frequency = hz;
     m.XMillimeter = 320;
     m.YMillimeter = 256;
     m.AttributeFlags = vp::VIDEO_MODE_COLOR | vp::VIDEO_MODE_GRAPHICS | vp::VIDEO_MODE_NO_OFF_SCREEN;
@@ -171,8 +252,8 @@ fn mode_info(m: &mut vp::VIDEO_MODE_INFORMATION) {
     m.RedMask = 0x0000_00ff;
     m.GreenMask = 0x0000_ff00;
     m.BlueMask = 0x00ff_0000;
-    m.VideoMemoryBitmapWidth = WIDTH;
-    m.VideoMemoryBitmapHeight = HEIGHT;
+    m.VideoMemoryBitmapWidth = width;
+    m.VideoMemoryBitmapHeight = height;
     m.DriverSpecificAttributeFlags = 0;
 }
 
@@ -206,7 +287,9 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
     sb.Status = match r.IoControlCode {
         vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => match out_buf::<vp::VIDEO_NUM_MODES>(r) {
             Some(n) => {
-                n.NumModes = 1;
+                let mut count = 1;
+                registry_modes(e, |_, _| count += 1);
+                n.NumModes = count;
                 n.ModeInformationLength = one as u32;
                 sb.Information = size_of::<vp::VIDEO_NUM_MODES>() as u32;
                 ok
@@ -214,25 +297,39 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             None => too_small,
         },
         vp::K_IOCTL_VIDEO_QUERY_AVAIL_MODES => match out_buf::<vp::VIDEO_MODE_INFORMATION>(r) {
-            Some(m) => {
-                mode_info(m);
-                sb.Information = one as u32;
+            Some(first) => {
+                mode_info(first, 0, WIDTH, HEIGHT, REFRESH_HZ);
+                let room = r.OutputBufferLength as usize / one;
+                let base = first as *mut vp::VIDEO_MODE_INFORMATION;
+                let mut written = 1;
+                registry_modes(e, |k, m| {
+                    if (k as usize) + 1 < room {
+                        mode_info(&mut *base.add(k as usize + 1), k + 1, m.width(), m.height(), m.hz);
+                        written += 1;
+                    }
+                });
+                sb.Information = (written * one) as u32;
                 ok
             }
             None => too_small,
         },
         vp::K_IOCTL_VIDEO_QUERY_CURRENT_MODE => match out_buf::<vp::VIDEO_MODE_INFORMATION>(r) {
             Some(m) if d.mode_set != 0 => {
-                mode_info(m);
+                mode_info(m, d.cur_index, d.cur_width, d.cur_height, d.cur_hz);
                 sb.Information = one as u32;
                 ok
             }
             Some(_) => invalid,
             None => too_small,
         },
-        // the firmware's scan-out is the only mode, so setting it changes nothing on the board
+        // index 0 is the firmware's scan-out, which changes nothing on the board; the others are the registry's
         vp::K_IOCTL_VIDEO_SET_CURRENT_MODE => match in_buf::<vp::VIDEO_MODE>(r) {
             Some(m) if m.RequestedMode & keep == 0 => {
+                set_firmware_mode(d);
+                d.mode_set = 1;
+                ok
+            }
+            Some(m) if set_registry_mode(e, (m.RequestedMode & keep) - 1) => {
                 d.mode_set = 1;
                 ok
             }
@@ -280,6 +377,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
     hw.AdapterInterfaceType = vp::_INTERFACE_TYPE_Internal;
     hw.HwFindAdapter = Some(find_adapter);
     hw.HwInitialize = Some(initialize);
+    // unknown: the host's vector and target for the board's five sources (the HAL has no crossbar interrupt allocator), so none is taken
     hw.HwInterrupt = None;
     hw.HwStartIO = Some(start_io);
     hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;

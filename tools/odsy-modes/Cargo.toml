@@ -1,0 +1,13 @@
+[package]
+name = "odsy-modes"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Host tool: converts the user's VPro .vfo video-format files into the registry value odsy.sys reads its extra modes from"
+
+[dependencies]
+odsy = { path = "../../crates/odsy" }
+file-core = { path = "../../crates/file-core" }
+
+# built and tested on the host by test.sh
+[workspace]

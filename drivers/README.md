@@ -31,13 +31,15 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `ioc3kbd` | `ioc3kbd.sys` | IOC3 PS/2 block (Origin 200, 2000; a Cad Duo card in the Origin 300's option slot, since the IO-8 has no PS/2 ports; takes the first IOC3 on bus 0 or 1 whose keyboard answers) | keyboard and mouse port driver |
 | `ioc4kbd` | `ioc4kbd.sys` | the IOC4's PS/2 block (Origin 350, Onyx 350, Tezro; the IO9's IOC4 is bus 0) ([README](ioc4kbd/README.md)) | keyboard and mouse port driver |
 | `macekbd` | `macekbd.sys` | MACE PS/2 ports (O2) | keyboard and mouse port driver |
-| `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out and in ([README](maceaud/README.md)) | NT 4.0 wave device driver |
-| `hal2` | `hal2.sys` | HAL2 audio chip (Indy), wave out ([README](hal2/README.md)) | NT 4.0 wave device driver |
-| `rad1` | `rad1.sys` | the RAD1 audio ASIC on the Octane's base board (board 12), wave out and in, timer-driven since the chip has no interrupt ([README](rad1/README.md)) | NT 4.0 wave device driver |
-| `maceaud-dll` | `maceaud.dll` | the user-mode audio client for `maceaud.sys`: wave out, wave in, aux and the mixer in one DLL, in place of `mmdrv.dll` and the mixer DLL; its `DRV_INSTALL` creates the `maceaud` service. Written, not yet proven ([README](maceaud/README.md)) | user-mode audio driver DLL for `winmm.dll` |
-| `hal2-dll` | `hal2.dll` | the same for `hal2.sys` (Indy); creates the `hal2` service. Written, not yet proven ([README](hal2/README.md)) | user-mode audio driver DLL for `winmm.dll` |
-| `rad1-dll` | `rad1.dll` | the same for `rad1.sys` (Octane, the Origin 2000's MediaIO, the PCI board); creates the `rad1` service. Written, not yet proven ([README](rad1/README.md)) | user-mode audio driver DLL for `winmm.dll` |
-| `audioglue` | none | the Win32 half the three audio DLLs share: `Sys` over `kernel32` (overlapped transfers on one completion port), `DriverProc` and the service creation; the message logic is the [`sgiaudio`](../crates/sgiaudio/README.md) crate. Its `build.sh` links the three DLLs | |
+| `maceaud` | `maceaud.sys` | the MACE audio interface and AD1843 codec (O2), wave out and in. Proven on QEMU's O2 by `o2-audio` (playback, volume and recording against the source WAV, 2026-12-04, [notebook](../docs/notebooks/origint.md)) ([README](maceaud/README.md)) | NT 4.0 wave device driver |
+| `hal2` | `hal2.sys` | HAL2 audio chip (Indy), wave out proven on iris's Indy by `indy-audio` (every source frame equal, then the volume pass, 2026-12-04, [notebook](../docs/notebooks/origint.md)); wave in written, host-tested, not run on a guest ([README](hal2/README.md)) | NT 4.0 wave device driver |
+| `rad1` | `rad1.sys` | the RAD1 audio ASIC on the Octane's base board (board 12), wave out and in, timer-driven since the chip has no interrupt. Proven on QEMU's Octane by `octane-audio` (playback, volume and recording, 2026-12-04, [notebook](../docs/notebooks/origint.md)) ([README](rad1/README.md)) | NT 4.0 wave device driver |
+| `ice1724` | `ice1724.sys` | the ICE1724 audio controller of the DMediaPro DM8 PCI option (Tezro), wave out and in, timer-driven since the chip has no interrupt. Written and built, not yet run in a guest ([README](ice1724/README.md)) | NT 4.0 wave device driver |
+| `maceaud-dll` | `maceaud.dll` | the user-mode audio client for `maceaud.sys`: wave out, wave in, aux and the mixer in one DLL, in place of `mmdrv.dll` and the mixer DLL; its `DRV_INSTALL` creates the `maceaud` service. Proven by `o2-audio` (mixer volume) and `o2-audio-install` (the applet's Add, `installcheck: ok`) on QEMU's O2 ([README](maceaud/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `hal2-dll` | `hal2.dll` | the same for `hal2.sys` (Indy); creates the `hal2` service. Proven by `indy-audio` and `indy-audio-install` on iris ([README](hal2/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `rad1-dll` | `rad1.dll` | the same for `rad1.sys` (Octane, the Origin 2000's MediaIO, the PCI board); creates the `rad1` service. Proven by `octane-audio` and `octane-audio-install` on QEMU's Octane ([README](rad1/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `ice1724-dll` | `ice1724.dll` | the same for `ice1724.sys`; creates the `ice1724` service. Written, not yet proven ([README](ice1724/README.md)) | user-mode audio driver DLL for `winmm.dll` |
+| `audioglue` | none | the Win32 half the audio DLLs share: `Sys` over `kernel32` (overlapped transfers on one completion port), `DriverProc` and the service creation; the message logic is the [`sgiaudio`](../crates/sgiaudio/README.md) crate. Its `build.sh` links the three older DLLs; `ice1724-dll` has its own | |
 | `audiotool` | `audiotool.exe` | the audio boot checks' guest program: sets the master volume through the mixer API and writes what each call answered to D: ([README](audiotool/README.md)) | Win32 test program |
 | `ioc3net` | `ioc3net.sys` | the IOC3's Ethernet MAC (Origin 200, 2000), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
 | `macenet` | `macenet.sys` | the MACE Ethernet MAC-110 (O2), in place of `sonic.sys` on a Jazz-made install | NDIS 3.0 miniport |
@@ -48,11 +50,13 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `serialport` | none | the serial port driver core `ioc3ser` and `ioc4ser` share; a [`Chip`](serialport/src/lib.rs) supplies the mapping and the register functions ([README](serialport/README.md)) | |
 | `ps2port` | none | the port driver core the three above share (PS/2 chips or, for `usbohci`, USB events); a [`Chip`](ps2port/src/lib.rs) supplies the registers | |
 
+"Proven" in the audio rows means a passing boot check on an emulator, not hardware, and every audio driver is installed unattended by the `unattend.inf` in its directory (a setupapi INF run from `cmdlines.txt`; [design](../docs/designs/oem-driver-install.md#37-sound)).
+
 `ntglue` is what the IOC3 drivers share: console lines, status codes, IRP offsets, and finding and mapping the IOC3 through the HAL.
 `ioc3ser` and `ioc4ser` are polled (a 10 ms timer drains the receiver into a 4 KB ring; reads and writes sleep between polls; no interrupt is enabled) and
 leave the other port to the HAL as the console and debugger port. Each runs a loopback test of both rates when it loads; `tools/bootcheck/boot origin200-serial`
 moves a pattern file over COM1 with NT's own `mode` and `copy` under `ioc3ser`, and the Origin 350 and Tezro desktop checks wait for `ioc4ser`'s loopback lines.
 
-Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `mace-audio`, `rad1`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
+Chip register logic lives in `crates/` (`gdi-core` for the display DLLs' platform, `gl-core` for the OpenGL drivers', `ioc3::ps2`, `mace::ps2`, `mace-eth`, `mace-audio`, `rad1`, `ice1724`, `ioc3-eth`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `gbe`) and is tested on the host
 against a recording backend; these crates hold only the NT glue. `ip27/video` (`originfb.sys`, for QEMU's
 Bochs VGA card) stays with the Origin port as a test fixture: no SGI machine has that card.

@@ -1,5 +1,5 @@
-//! The board probe and the byte-lane probe. The probe follows the kernel's order: ports, engine probe,
-//! HQ2 program counter, GE7 revision, then the monitor test.
+//! The board probe and the byte-lane probe. The probe follows the kernel's order: ports, the I2C probe (revision 4
+//! and up), engine probe, HQ2 program counter, GE7 revision, then the monitor test.
 use crate::Window;
 use gr2_defs::{clock, ge7, hq2, xmap5};
 use mmio::{Io, Lane};
@@ -16,7 +16,10 @@ pub const fn xmap5_chip(n: u64) -> u64 {
     0x6c100 + 0x20 * n
 }
 
-/// What the board says it is. Revisions below 4 only.
+/// XMAP5-side I2C controller probe byte, behind which an Indy or Indigo2 flat-panel adapter sits (ip22-startup).
+const I2C_PROBE: u64 = 0x6c1e0;
+
+/// What the board says it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Board {
     pub revision: u8,
@@ -31,7 +34,7 @@ pub struct Board {
     pub engines: u8,
     /// GE7 revision field, bits 7:5 of the revision word's low byte.
     pub ge_rev: u8,
-    /// The INIT token's operand: 0 below revision 4.
+    /// The INIT token's operand, from the board revision ([`init_class`]).
     pub class: u8,
     pub width: u16,
     pub height: u16,
@@ -39,8 +42,12 @@ pub struct Board {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unsupported {
-    /// Revision 4 and up: its start-up, clock and class are unread (request GR2-2).
-    Revision { revision: u8 },
+    /// Monitor code 14 has no built-in timing: the vendor kernel loads none and the timing then comes from a user
+    /// file, whose handling is unknown here.
+    Monitor { code: u8 },
+    /// The I2C probe answered, so a flat-panel adapter may sit on the board; its panel ID, clock and timing
+    /// sets are not implemented.
+    FlatPanel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,9 +63,27 @@ pub enum ProbeError {
     Unsupported(Unsupported),
 }
 
-/// Probes the board at `win`. The caller guards the window against a bus error when the slot is empty;
-/// nothing is written to the board before the probe word reads back.
+/// Probes the board at `win`: the port decode of [`attach`] plus the I2C probe, the engine probe and the GE7
+/// revision, which store to the board. The caller guards the window against a bus error when the slot is empty;
+/// nothing is written to the board before the probe word reads back, and a refused board is not written to beyond
+/// the I2C byte.
 pub fn probe<B: Io>(win: &Window, b: &mut B) -> Result<Board, ProbeError> {
+    let mut board = decode(win, b, true)?;
+    board.engines = engines(win, b);
+    win.rd(b, hq2::hq_gepc::OFFSET);
+    win.wr(b, ge7::revision::OFFSET, 0);
+    board.ge_rev = ((win.rd(b, ge7::revision::OFFSET) & 0xff) >> 5) as u8;
+    Ok(board)
+}
+
+/// What a board that is already running says about itself, from port reads alone. The engine probe stores to the
+/// geometry-engine slots and the revision probe stores to GE7, which a started board may be using (unknown), so
+/// `engines` and `ge_rev` are 0 here, and the I2C probe is skipped because the start refused such a board.
+pub fn attach<B: Io>(win: &Window, b: &mut B) -> Result<Board, ProbeError> {
+    decode(win, b, false)
+}
+
+fn decode<B: Io>(win: &Window, b: &mut B, i2c: bool) -> Result<Board, ProbeError> {
     if win.rd(b, hq2::probe_word::OFFSET) != hq2::PROBE_WORD {
         return Err(ProbeError::NoBoard);
     }
@@ -67,32 +92,58 @@ pub fn probe<B: Io>(win: &Window, b: &mut B) -> Result<Board, ProbeError> {
     if revision == 0 {
         return Err(ProbeError::BadRevision);
     }
-    if revision >= 4 {
-        return Err(ProbeError::Unsupported(Unsupported::Revision { revision }));
-    }
     let p1 = win.port_rd(b, clock::port1::OFFSET);
     let p2 = win.port_rd(b, clock::port2::OFFSET);
     let p3 = win.port_rd(b, clock::port3::OFFSET);
-    let backend = (!p2 & 0xc) >> 2;
-    if backend == 0 {
+    let late = revision >= 4;
+    // revision 4 and up: back-end revision `port1 & 3` (3 fails), monitor `port0 >> 4`, depth and Z from port1
+    let backend = if late { p1 & 3 } else { (!p2 & 0xc) >> 2 };
+    if if late { backend == 3 } else { backend == 0 } {
         return Err(ProbeError::BadBackend);
     }
-    let engines = engines(win, b);
-    win.rd(b, hq2::hq_gepc::OFFSET);
-    win.wr(b, ge7::revision::OFFSET, 0);
-    let ge_rev = ((win.rd(b, ge7::revision::OFFSET) & 0xff) >> 5) as u8;
-    let monitor = (p1 & 1) | (p2 & 3) << 1;
+    if late && i2c && i2c_answers(win, b) {
+        return Err(ProbeError::Unsupported(Unsupported::FlatPanel));
+    }
+    let monitor = if late { p0 >> 4 } else { (p1 & 1) | (p2 & 3) << 1 };
     let slot = |n: u32| (p3 >> (2 * n)) & 3 != 3;
-    let planes = match (slot(0), slot(1), slot(2)) {
-        (true, true, true) => 24,
-        (true, true, false) => 16,
-        _ => 8,
+    let (planes, z) = if late {
+        (if p1 & 0x10 != 0 { 24 } else { 8 }, p1 & 0x20 != 0)
+    } else {
+        (
+            match (slot(0), slot(1), slot(2)) {
+                (true, true, true) => 24,
+                (true, true, false) => 16,
+                _ => 8,
+            },
+            (p1 >> 2) & 3 != 3,
+        )
     };
-    let (width, height) = if monitor == 6 { (1024, 768) } else { (1280, 1024) };
     if monitor == 6 {
         return Err(ProbeError::MonitorRefused);
     }
-    Ok(Board { revision, backend, monitor, planes, z: (p1 >> 2) & 3 != 3, engines, ge_rev, class: 0, width, height })
+    if late && monitor == 14 {
+        return Err(ProbeError::Unsupported(Unsupported::Monitor { code: monitor }));
+    }
+    Ok(Board { revision, backend, monitor, planes, z, engines: 0, ge_rev: 0, class: init_class(revision), width: 1280, height: 1024 })
+}
+
+/// The `INIT` token's class word by board revision: 0 below 4, 1 for 4 and 9 to 11, 2 for 5 to 8 and 12 up.
+pub const fn init_class(revision: u8) -> u8 {
+    match revision {
+        0..=3 => 0,
+        4 | 9..=11 => 1,
+        _ => 2,
+    }
+}
+
+/// The kernel's I2C probe: 0x00, 0x55 then 0xaa to one byte, the last two read back. A board with no I2C
+/// controller does not hold the values; whether a plain board answers at all is unknown (ip22-startup).
+fn i2c_answers<B: Io>(win: &Window, b: &mut B) -> bool {
+    win.port_wr(b, I2C_PROBE, 0x00);
+    [0x55, 0xaa].into_iter().all(|v| {
+        win.port_wr(b, I2C_PROBE, v);
+        win.port_rd(b, I2C_PROBE) == v
+    })
 }
 
 /// Slot 0 is taken as present; slots 1 to 7 each store five words and read them back, and the count is the
@@ -143,12 +194,15 @@ mod tests {
         ge: u64,
         ram: BTreeMap<u64, u32>,
         log: std::vec::Vec<(bool, u64, u64)>,
+        /// An I2C controller whose probe byte holds what is stored.
+        i2c: bool,
+        i2c_byte: u64,
     }
 
     impl Model {
         fn new(ports: [u8; 4], ge: u64) -> Self {
             let m: BTreeMap<u64, u8> = [0x6c000, 0x6c004, 0x6c008, 0x6c00c].into_iter().zip(ports).collect();
-            Model { ports: m, ge, ram: BTreeMap::new(), log: std::vec::Vec::new() }
+            Model { ports: m, ge, ram: BTreeMap::new(), log: std::vec::Vec::new(), i2c: false, i2c_byte: 0 }
         }
         fn slot_present(&self, pa: u64) -> bool {
             pa >= GE_SLOT_BASE + GE_SLOT_STRIDE && pa < GE_SLOT_BASE + self.ge * GE_SLOT_STRIDE
@@ -160,6 +214,9 @@ mod tests {
             self.log.push((false, pa, 0));
             if pa == 0x6a07c {
                 return 0xdead_beef;
+            }
+            if pa == 0x6c1e0 {
+                return if self.i2c { self.i2c_byte } else { 0 };
             }
             if let Some(p) = self.ports.get(&pa) {
                 return (*p as u64) << 24;
@@ -174,6 +231,9 @@ mod tests {
         }
         fn io_write(&mut self, pa: u64, _bytes: u8, v: u64) {
             self.log.push((true, pa, v));
+            if pa == 0x6c1e0 {
+                self.i2c_byte = v;
+            }
             if self.slot_present(pa) {
                 self.ram.insert(pa, v as u32);
             }
@@ -221,12 +281,75 @@ mod tests {
         assert_eq!(probe(&WIN, &mut Model::new([0xdd, 0x04, 0x37, 0x15], 1)).err(), Some(ProbeError::MonitorRefused));
     }
 
+    /// An Indy or Indigo2 board: port 0 holds the monitor code in bits 7:4 and the inverted revision below.
+    fn late(rev: u8, monitor: u8, p1: u8) -> Model {
+        Model::new([monitor << 4 | (!rev & 0xf), p1, 0, 0], 2)
+    }
+
     #[test]
-    fn revision_4_returns_unsupported_after_reading_port0_only() {
-        let mut m = Model::new([!4u8 & 0xf | 0x10, 0, 0, 0], 1);
-        assert_eq!(probe(&WIN, &mut m).err(), Some(ProbeError::Unsupported(Unsupported::Revision { revision: 4 })));
-        assert!(m.log.iter().all(|e| !e.0), "no store reaches the board");
-        assert_eq!(m.log.len(), 2);
+    fn a_revision_4_board_decodes_port0_for_monitor_and_port1_for_depth_z_and_backend() {
+        let b = probe(&WIN, &mut late(4, 3, 0x32)).unwrap();
+        assert_eq!((b.revision, b.monitor, b.backend, b.planes, b.z, b.class), (4, 3, 2, 24, true, 1));
+        let b = probe(&WIN, &mut late(6, 1, 0x01)).unwrap();
+        assert_eq!((b.monitor, b.backend, b.planes, b.z, b.class), (1, 1, 8, false, 2));
+        assert_eq!((b.width, b.height), (1280, 1024));
+    }
+
+    #[test]
+    fn the_init_class_follows_the_revision_table() {
+        let got: std::vec::Vec<u8> = (0..16).map(init_class).collect();
+        assert_eq!(got, [0, 0, 0, 0, 1, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn revision_4_refuses_backend_3_monitor_6_and_monitor_14() {
+        assert_eq!(probe(&WIN, &mut late(4, 0, 0x33)).err(), Some(ProbeError::BadBackend));
+        assert_eq!(probe(&WIN, &mut late(4, 6, 0x32)).err(), Some(ProbeError::MonitorRefused));
+        assert_eq!(probe(&WIN, &mut late(4, 14, 0x32)).err(), Some(ProbeError::Unsupported(Unsupported::Monitor { code: 14 })));
+    }
+
+    #[test]
+    fn a_board_whose_i2c_byte_holds_values_is_refused_as_a_flat_panel_before_any_engine_store() {
+        let mut m = late(4, 0, 0x32);
+        m.i2c = true;
+        assert_eq!(probe(&WIN, &mut m).err(), Some(ProbeError::Unsupported(Unsupported::FlatPanel)));
+        assert!(m.log.iter().filter(|e| e.0).all(|e| e.1 == 0x6c1e0), "only the I2C byte is stored");
+        // with no I2C controller the first read-back fails, the probe stops there and the board probes through
+        let mut plain = late(4, 0, 0x32);
+        probe(&WIN, &mut plain).unwrap();
+        assert_eq!(plain.log.iter().filter(|e| e.1 == 0x6c1e0 && e.0).count(), 2);
+    }
+
+    #[test]
+    fn attaching_to_a_running_board_reads_the_ports_and_stores_nothing() {
+        for ports in [[0xdd, 0x04, 0x34, 0x15], [0x0b, 0x32, 0, 0]] {
+            let mut m = Model::new(ports, 2);
+            let b = attach(&WIN, &mut m).unwrap();
+            assert_eq!((b.engines, b.ge_rev), (0, 0));
+            assert!(m.log.iter().all(|e| !e.0), "{ports:x?}: no store reaches the board");
+            // everything else matches a full probe of the same board
+            let full = probe(&WIN, &mut Model::new(ports, 2)).unwrap();
+            assert_eq!((b.revision, b.backend, b.monitor, b.planes, b.z, b.class), (full.revision, full.backend, full.monitor, full.planes, full.z, full.class));
+        }
+        assert_eq!(attach(&WIN, &mut Model::new([0xff, 0, 0x34, 0], 1)).err(), Some(ProbeError::BadRevision));
+        // a flat-panel board was refused at start, so attach does not run the I2C probe
+        let mut m = late(4, 0, 0x32);
+        m.i2c = true;
+        assert!(attach(&WIN, &mut m).is_ok());
+    }
+
+    #[test]
+    fn a_refused_monitor_code_is_refused_before_the_engine_probe_stores() {
+        let mut m = late(4, 14, 0x32);
+        assert_eq!(probe(&WIN, &mut m).err(), Some(ProbeError::Unsupported(Unsupported::Monitor { code: 14 })));
+        assert!(m.log.iter().filter(|e| e.0).all(|e| e.1 == 0x6c1e0));
+    }
+
+    #[test]
+    fn an_indigo_board_never_touches_the_i2c_byte() {
+        let mut m = Model::new([0xdd, 0x04, 0x34, 0x15], 1);
+        probe(&WIN, &mut m).unwrap();
+        assert!(m.log.iter().all(|e| e.1 != 0x6c1e0));
     }
 
     /// A byte port that only the true rule reaches: the model decodes raw accesses as `truth` issues them.

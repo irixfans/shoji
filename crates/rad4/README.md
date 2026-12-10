@@ -17,8 +17,8 @@ The PsiTech RAD4 display card: the mode table (13 modes, 32 bits a pixel), the t
 
 **Boot text.** `display` is the board as a boot text head: the display node's data (`SGI-RAD4`, the frame buffer's address in the Hub's I/O space and the mode), the frame buffer as a `hal_display::linear::Surface`, and `IoBus`, which lets the firmware stage run `start` through the KX window. The Origin 200's HAL draws its blue boot text through it ([design](../../docs/designs/hal-boot-display.md)); `BOOT_MODE` is the mode the stage programs and `rad4.sys` returns to for a bug check.
 
-**Display driver head.** `gdi` is the board as a `gdi-core` `Chip`: a CPU push of dirty rectangles to the 32-bit frame buffer, every other call punted, a `Path::Punt` reference that never stores, separate BAR2 load and store counters, and the STOP rule (the boot mode's registers written again, the plane mask opened, no board reset). There is no display DLL crate yet ([design](../../docs/designs/graphics-rad4.md)).
+**Display driver head.** `gdi` is the board as a `gdi-core` `Chip`: a CPU push of dirty rectangles to the 32-bit frame buffer, every other call punted, a `Path::Punt` reference that never stores, separate BAR2 load and store counters, and the STOP rule (the boot mode's registers written again, the plane mask opened, no board reset). `gdi::Window` is the frame buffer mapping a DLL stores through, refusing every other access. [`drivers/rad4disp-dll`](../../drivers/rad4disp-dll) is the DLL ([design](../../docs/designs/graphics-rad4.md)).
 
-**Build and test.** `tools/build -w DIR check` runs the 19 host tests.
+**Build and test.** `tools/build -w DIR check` runs the 24 host tests.
 
 **Design and notes.** [OrigiNT design](../../docs/designs/origint-nt-platform.md), sections 4.8 and 5.5. Notebook: [origint](../../docs/notebooks/origint.md), 2026-11-24.

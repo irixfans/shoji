@@ -357,3 +357,73 @@ mod gdi_head {
         assert_eq!(r.writes, [(2, bar2::PLANE_MASK, 0x00ff_ffff)]);
     }
 }
+
+mod window {
+    use super::*;
+    use crate::gdi::{mode_index, Gdi, Path, Window};
+    use gdi_core::{Chip, Mirror, Rect};
+    use std::vec;
+
+    /// A frame buffer's worth of words with sentinel values around the part a test writes.
+    fn fb() -> Vec<u32> {
+        vec![0x5a5a_5a5a; (FB_LEN / 4) as usize]
+    }
+
+    #[test]
+    fn a_word_store_lands_at_its_offset_and_a_load_reads_it_back() {
+        let mut m = fb();
+        let mut w = unsafe { Window::new(m.as_mut_ptr().cast()) };
+        w.bar2_write(0x1000, 0xdead_beef);
+        w.bar2_write(FB_LEN - 4, 0x1234_5678);
+        assert_eq!(w.bar2_read(0x1000), 0xdead_beef);
+        assert_eq!(w.bar2_read(FB_LEN - 4), 0x1234_5678);
+        assert_eq!(w.refused(), 0);
+        drop(w);
+        assert_eq!((m[0x400], m[m.len() - 1], m[0x401]), (0xdead_beef, 0x1234_5678, 0x5a5a_5a5a));
+    }
+
+    #[test]
+    fn registers_and_offsets_past_the_mapping_are_refused_not_forwarded() {
+        let mut m = fb();
+        let mut w = unsafe { Window::new(m.as_mut_ptr().cast()) };
+        // the plane mask and board control sit above the frame buffer in BAR2; BAR0 is not mapped for the DLL
+        w.bar2_write(bar2::PLANE_MASK, 0);
+        w.bar2_write(bar2::BOARD_CONTROL, 0);
+        w.bar2_write(FB_LEN, 1);
+        w.bar2_write(FB_LEN - 2, 1);
+        w.bar2_write(0x1002, 1);
+        w.bar0_write(bar0::LOCAL_BUS, 0);
+        assert_eq!(w.bar2_read(bar2::PLANE_MASK), !0);
+        assert_eq!(w.bar0_read(bar0::EEPROM_CTL), !0);
+        assert_eq!(w.refused(), 8);
+        drop(w);
+        assert!(m.iter().all(|&x| x == 0x5a5a_5a5a));
+    }
+
+    #[test]
+    fn the_head_pushes_through_the_window_and_counts_stores() {
+        let (mut m, mode) = (fb(), 7); // 640 x 480
+        let px: Vec<u8> = (0..640 * 480u32).flat_map(|i| (i | 0xaa00_0000).to_le_bytes()).collect();
+        let mirror = unsafe { Mirror::new(px.as_ptr(), 2560, 640, 480, 4) };
+        let mut g = Gdi::new(unsafe { Window::new(m.as_mut_ptr().cast()) }, mode, Path::Push);
+        g.push(&mirror, Rect::new(2, 3, 4, 4));
+        assert_eq!((g.bus(), g.board().refused()), ((2, 0), 0));
+        drop(g);
+        let at = 3 * 640 + 2;
+        assert_eq!(&m[at..at + 3], &[at as u32 | 0xaa00_0000, at as u32 + 1 | 0xaa00_0000, 0x5a5a_5a5a]);
+    }
+
+    #[test]
+    fn the_largest_mode_fits_the_mapping() {
+        assert!(MODES.iter().all(|m| m.bytes() <= FB_LEN));
+    }
+
+    #[test]
+    fn the_miniports_current_mode_must_be_one_of_ours_at_its_own_size_and_32_bits() {
+        assert_eq!(mode_index(0, 1280, 1024, 32), Some(0));
+        assert_eq!(mode_index(11, 1920, 1080, 32), Some(11));
+        assert_eq!(mode_index(13, 1280, 1024, 32), None);
+        assert_eq!(mode_index(0, 1024, 768, 32), None);
+        assert_eq!(mode_index(0, 1280, 1024, 16), None);
+    }
+}

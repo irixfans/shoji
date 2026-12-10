@@ -147,6 +147,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ehci"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+ "usb",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -202,6 +210,7 @@ dependencies = [
  "file-core",
  "gdi-core",
  "gr2-defs",
+ "hal-display",
  "mmio",
 ]
 
@@ -219,6 +228,19 @@ dependencies = [
  "mmio",
  "nt-bindings",
  "nt-mem",
+]
+
+[[package]]
+name = "gr2-drv"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gr2",
+ "gr2-defs",
+ "mmio",
+ "nt-bindings",
+ "nt-mem",
+ "port-core",
 ]
 
 [[package]]
@@ -261,6 +283,26 @@ name = "hpc3"
 version = "0.0.0"
 dependencies = [
  "mmio",
+]
+
+[[package]]
+name = "ice1724"
+version = "0.0.0"
+
+[[package]]
+name = "ice1724-dll"
+version = "0.0.0"
+dependencies = [
+ "audioglue",
+]
+
+[[package]]
+name = "ice1724-drv"
+version = "0.0.0"
+dependencies = [
+ "ice1724",
+ "nt-mem",
+ "ntglue",
 ]
 
 [[package]]
@@ -555,6 +597,7 @@ name = "mgras-gl"
 version = "0.0.0"
 dependencies = [
  "gl-core",
+ "mgras",
 ]
 
 [[package]]
@@ -650,6 +693,7 @@ name = "odsy"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "file-core",
  "gdi-core",
  "hal-display",
  "mmio",
@@ -681,6 +725,13 @@ dependencies = [
  "nt-bindings",
  "nt-mem",
  "odsy",
+]
+
+[[package]]
+name = "odsy-gl"
+version = "0.0.0"
+dependencies = [
+ "gl-core",
 ]
 
 [[package]]
@@ -812,6 +863,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rad4disp-dll"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+ "nt-bindings",
+ "nt-mem",
+ "rad4",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -875,6 +936,7 @@ dependencies = [
  "ndis-eth",
  "nt-bindings",
  "nt-mem",
+ "ntglue",
  "seeq8003",
 ]
 
@@ -923,6 +985,18 @@ name = "usb"
 version = "0.0.0"
 
 [[package]]
+name = "usbehci"
+version = "0.0.0"
+dependencies = [
+ "ehci",
+ "mmio",
+ "nt-mem",
+ "ps2port",
+ "usb",
+ "usbhid",
+]
+
+[[package]]
 name = "usbhid"
 version = "0.0.0"
 dependencies = [
@@ -933,6 +1007,7 @@ dependencies = [
 name = "usbohci"
 version = "0.0.0"
 dependencies = [
+ "ehci",
  "mmio",
  "nt-mem",
  "ohci",

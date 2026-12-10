@@ -1,5 +1,5 @@
-//! An OpenHCI 1.0a host controller driven by polling. The controller is reached through
-//! [`mmio::Block`] and its descriptors live in one DMA [`Pool`] the driver allocates from the
+//! An OpenHCI 1.0a host controller driven by polling; its interrupt only wakes the poll sooner
+//! ([`Ohci::irq_claim`]). The controller is reached through [`mmio::Block`] and its descriptors live in one DMA [`Pool`] the driver allocates from the
 //! HAL; the control list carries every control transfer one at a time and a few interrupt
 //! pipes ride the periodic list. [`Ohci`] implements [`usb::HostController`], so the USB core
 //! and the class crates run unchanged over it.
@@ -32,6 +32,9 @@ pub trait Pool {
     /// The address the controller uses for offset 0 (a PCI bus address). 256-byte aligned.
     fn bus_base(&self) -> u32;
 }
+
+/// Interrupt sources the driver enables: the done queue write-back only. Root hub status change comes with hot-plug.
+const IRQ_SOURCES: u32 = INT_WDH;
 
 /// Bytes of pool memory the controller layout uses.
 pub const POOL_BYTES: u32 = 0x600;
@@ -92,6 +95,12 @@ pub struct Ohci<B: Block, P: Pool> {
     /// The root hub still switches power for all ports at once.
     ganged: bool,
     pipes: [Option<Pipe>; MAX_PIPES],
+}
+
+/// An OpenHCI root port only ever holds a full or low speed device; a high speed target, or one behind a
+/// high speed hub's translator, belongs to an EHCI.
+fn full_or_low_speed(t: &Target) -> bool {
+    t.speed != Speed::High && t.tt.is_none()
 }
 
 fn td_cc(dword0: u32) -> u32 {
@@ -176,8 +185,31 @@ impl<B: Block, P: Pool> Ohci<B, P> {
         Ok(())
     }
 
+    /// Turns the controller's interrupt on (OpenHCI 7.1.5).
+    pub fn irq_enable(&mut self) {
+        self.regs.write32(INTERRUPT_ENABLE, INT_MIE | IRQ_SOURCES);
+    }
+
+    /// At device IRQL: true when an enabled source is pending. Clears the master enable and leaves
+    /// HcInterruptStatus alone, so the done queue stays unacknowledged until the poll has read it.
+    pub fn irq_claim(&mut self) -> bool {
+        let enabled = self.regs.read32(INTERRUPT_ENABLE);
+        if enabled & INT_MIE == 0 || self.regs.read32(INTERRUPT_STATUS) & enabled & IRQ_SOURCES == 0 {
+            return false;
+        }
+        self.regs.write32(INTERRUPT_DISABLE, INT_MIE);
+        true
+    }
+
+    /// Acknowledges a pending done-queue write-back. The poll does it before reading the TDs; a
+    /// caller with nothing to poll does it so a level interrupt cannot stay asserted.
+    pub fn irq_ack(&mut self) {
+        self.ack_done();
+    }
+
     /// Stops the controller: no list is walked and no DMA happens after this returns.
     pub fn stop(&mut self) {
+        self.regs.write32(INTERRUPT_DISABLE, INT_ALL);
         self.regs.write32(CONTROL, 0);
         self.regs.write32(COMMAND_STATUS, CMD_HCR);
         self.regs.stall_us(10);
@@ -236,7 +268,7 @@ impl<B: Block, P: Pool> Ohci<B, P> {
 
     fn control_xfer(&mut self, t: Target, s: &Setup, data: &mut [u8]) -> Result<usize, Error> {
         let n = data.len();
-        if n > CONTROL_DATA_MAX {
+        if n > CONTROL_DATA_MAX || !full_or_low_speed(&t) {
             return Err(Error::Unsupported);
         }
         let inbound = s.is_in();
@@ -356,6 +388,10 @@ impl<B: Block, P: Pool> HostController for Ohci<B, P> {
         self.regs.stall_us(us);
     }
 
+    fn frame_number(&mut self) -> u16 {
+        self.regs.read32(FM_NUMBER) as u16
+    }
+
     fn root_ports(&mut self) -> u8 {
         self.ports
     }
@@ -439,6 +475,9 @@ impl<B: Block, P: Pool> HostController for Ohci<B, P> {
     }
 
     fn open_interrupt(&mut self, t: Target, _interval_ms: u8) -> Result<PipeId, Error> {
+        if !full_or_low_speed(&t) {
+            return Err(Error::Unsupported);
+        }
         let i = self.pipes.iter().position(Option::is_none).ok_or(Error::Unsupported)?;
         let len = (t.max_packet as usize).min(PIPE_BUF) as u8;
         self.pipes[i] = Some(Pipe { next: 0, len });

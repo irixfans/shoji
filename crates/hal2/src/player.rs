@@ -35,6 +35,29 @@ impl Format {
         let l = sample(0);
         (l, if self.channels == 2 { sample(1) } else { l })
     }
+
+    /// Writes a frame at `p` in this format: 8-bit samples unsigned, 16-bit signed little-endian, a mono frame the mean of the
+    /// two sides.
+    ///
+    /// # Safety
+    /// `p` points at `align()` writable bytes.
+    pub(crate) unsafe fn store(&self, p: *mut u8, l: i16, r: i16) {
+        let put = |i: usize, s: i16| {
+            if self.bits == 8 {
+                *p.add(i) = ((s >> 8) + 128) as u8;
+            } else {
+                let b = s.to_le_bytes();
+                *p.add(2 * i) = b[0];
+                *p.add(2 * i + 1) = b[1];
+            }
+        };
+        if self.channels == 2 {
+            put(0, l);
+            put(1, r);
+        } else {
+            put(0, ((l as i32 + r as i32) / 2) as i16);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

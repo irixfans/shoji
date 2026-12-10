@@ -14,3 +14,4 @@ ndis-eth = { path = "../../crates/ndis-eth" }
 seeq8003 = { path = "../../crates/seeq8003" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["ndis", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }
+ntglue = { path = "../ntglue" }

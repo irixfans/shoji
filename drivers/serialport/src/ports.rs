@@ -10,6 +10,7 @@ pub const PCI_BUS: u32 = 5;
 pub const CONFLICTING_ADDRESSES: NtStatus = 0xc000_0018u32 as i32;
 pub const NAME_COLLISION: NtStatus = 0xc000_0035u32 as i32;
 const CM_PORT: u8 = 1;
+const CM_INTERRUPT: u8 = 2;
 const CM_DEVICE_SPECIFIC: u8 = 5;
 const SHARE_DRIVER_EXCLUSIVE: u32 = 2;
 const SERIAL_CONTROLLER: u32 = 17;
@@ -30,27 +31,47 @@ pub struct PortNode {
     pub len: u32,
     /// The Port descriptor's memory flag: a register window, not I/O ports.
     pub memory: bool,
+    /// The node's Interrupt descriptor; none while the tree gives no vector, which keeps the port polled.
+    pub irq: Option<Irq>,
 }
 
-/// The first Port descriptor of a node's configuration data (a full resource descriptor), on the bus the query found it under.
+/// An Interrupt descriptor as `HalGetInterruptVector` takes it: the bus-relative level and vector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Irq {
+    pub level: u32,
+    pub vector: u32,
+    /// The descriptor's latched flag; a level-sensitive interrupt is otherwise.
+    pub latched: bool,
+}
+
+/// The first Port and first Interrupt descriptor of a node's configuration data (a full resource descriptor), on the bus the
+/// query found them under. A node with no Port descriptor is no port.
 pub fn parse_node(interface: u32, bus: u32, data: &[u8]) -> Option<PortNode> {
     let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?));
     // after the node's own interface and bus: the list's version and revision, the count, then 16-byte descriptors
     let mut at = 16;
+    let mut port = None;
+    let mut irq = None;
     for _ in 0..word(12)? {
-        let head = word(at)?;
+        // data cut short after the port still leaves the port
+        let Some(head) = word(at) else { break };
         match head as u8 {
-            CM_PORT => {
-                let len = word(at + 12)?;
-                let start = u64::from(word(at + 4)?) | u64::from(word(at + 8)?) << 32;
-                return Some(PortNode { interface, bus, start, len, memory: head >> 16 & 1 == 0 });
+            CM_PORT if port.is_none() => {
+                let (lo, hi, len) = (word(at + 4)?, word(at + 8)?, word(at + 12)?);
+                port = Some((u64::from(lo) | u64::from(hi) << 32, len, head >> 16 & 1 == 0));
+                at += 16;
+            }
+            CM_INTERRUPT if irq.is_none() => {
+                irq = Some(Irq { level: word(at + 4)?, vector: word(at + 8)?, latched: head >> 16 & 1 == 1 });
+                at += 16;
             }
             // DeviceSpecific data follows its descriptor
             CM_DEVICE_SPECIFIC => at = at.checked_add(16)?.checked_add(word(at + 4)? as usize)?,
             _ => at = at.checked_add(16)?,
         }
     }
-    None
+    let (start, len, memory) = port?;
+    Some(PortNode { interface, bus, start, len, memory, irq })
 }
 
 /// ControllerInformation is the identifier, the configuration data, then the component information: a node's ports are in slot 1.
@@ -181,7 +202,7 @@ pub struct Chosens {
 
 impl Chosens {
     pub fn new() -> Chosens {
-        let none = Chosen { index: 0, node: PortNode { interface: 0, bus: 0, start: 0, len: 0, memory: false } };
+        let none = Chosen { index: 0, node: PortNode { interface: 0, bus: 0, start: 0, len: 0, memory: false, irq: None } };
         Chosens { list: [none; MAX_PORTS], n: 0 }
     }
 
@@ -205,7 +226,7 @@ pub struct Nodes {
 
 impl Nodes {
     pub fn new() -> Nodes {
-        Nodes { list: [PortNode { interface: 0, bus: 0, start: 0, len: 0, memory: false }; MAX_NODES], n: 0 }
+        Nodes { list: [PortNode { interface: 0, bus: 0, start: 0, len: 0, memory: false, irq: None }; MAX_NODES], n: 0 }
     }
 
     pub fn as_slice(&self) -> &[PortNode] {

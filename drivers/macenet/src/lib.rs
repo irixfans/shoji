@@ -1,11 +1,13 @@
 //! NDIS 3.0 miniport for the O2's MACE Ethernet MAC, on the MACE's internal bus. The chip logic is in
-//! `mace-eth`, the request answers in `ndis-eth`; this is the NDIS glue (see the README). One adapter;
-//! the station address comes from the `NetworkAddress` registry value.
+//! `mace-eth`, the request answers in `ndis-eth`; this is the NDIS glue (see the README). One adapter.
+//! The station address is the `NetworkAddress` registry value if there is one, else the PROM's
+//! `eaddr` through the HAL, else the node's device-specific data; with none the adapter does not start.
 #![no_std]
 #![no_builtins]
 #![feature(asm_experimental_arch)]
 
 use core::arch::asm;
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
@@ -13,10 +15,15 @@ use core::ptr::{self, addr_of_mut};
 
 use mace_eth::{Block, Bus, Nic, SHARED_ALIGN, SHARED_BYTES};
 use mmio::Io;
+use ndis_eth::addr::{self, Mac, Source};
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings, HEADER, MAX_FRAME};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
 use ntglue::{dbg, dbg_hex};
+
+extern "C" {
+    fn HalGetEnvironmentVariable(var: *const u8, len: u16, buf: *mut u8) -> u32;
+}
 
 const NAME: &str = "macenet";
 
@@ -212,20 +219,79 @@ fn status(k: impl Into<i64>) -> nd::NDIS_STATUS {
 
 const OK: nd::NDIS_STATUS = 0;
 
-/// The `NetworkAddress` registry value.
-unsafe fn registry_mac(cfg: nd::NDIS_HANDLE) -> Option<[u8; 6]> {
+/// The `NetworkAddress` registry value's bytes and length. An unreadable or malformed value looks
+/// absent: `NdisReadNetworkAddress` has one failure status for both (unknown which it reports).
+unsafe fn registry_value(cfg: nd::NDIS_HANDLE) -> Option<([u8; 16], usize)> {
     let mut st: nd::NDIS_STATUS = OK;
     let mut h: nd::NDIS_HANDLE = ptr::null_mut();
     nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
     if st != OK {
         return None;
     }
-    let mut addr: *mut c_void = ptr::null_mut();
+    let mut a: *mut c_void = ptr::null_mut();
     let mut len = 0u32;
-    nd::NdisReadNetworkAddress(&mut st, &mut addr, &mut len, h);
-    let mac = if st == OK && len == 6 && !addr.is_null() { Some(*(addr as *const [u8; 6])) } else { None };
+    nd::NdisReadNetworkAddress(&mut st, &mut a, &mut len, h);
+    let mut v = ([0u8; 16], len as usize);
+    let found = st == OK && !a.is_null();
+    if found {
+        // a length over 16 is never a station address, so what is kept need not hold it all
+        let n = v.1.min(16);
+        v.0[..n].copy_from_slice(core::slice::from_raw_parts(a as *const u8, n));
+    }
     nd::NdisCloseConfiguration(h);
-    mac
+    found.then_some(v)
+}
+
+/// The PROM's `eaddr` through the HAL; `None` when the HAL has none (unknown whether the O2's HAL
+/// can: the stock PROM keeps `eaddr` out of the flash body the HAL reads).
+unsafe fn eaddr() -> Option<Mac> {
+    let mut text = [0u8; 32];
+    if HalGetEnvironmentVariable(b"eaddr\0".as_ptr(), 31, text.as_mut_ptr()) != 0 {
+        return None;
+    }
+    let n = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    addr::parse(&text[..n])
+}
+
+/// A 6-byte device-specific block in the adapter's resources, if the node has one.
+unsafe fn node_address(cfg: nd::NDIS_HANDLE) -> Option<Mac> {
+    let mut buf = [0u32; 64];
+    let mut len = size_of::<[u32; 64]>() as u32;
+    let mut st: nd::NDIS_STATUS = OK;
+    nd::NdisMQueryAdapterResources(&mut st, cfg, buf.as_mut_ptr().cast(), &mut len);
+    if st != OK {
+        return None;
+    }
+    let n = (len as usize).min(size_of::<[u32; 64]>());
+    addr::from_resource_list(core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n))
+}
+
+/// The station address, in the order registry override, PROM `eaddr`, the node's data; a source is
+/// only read when the ones before it gave nothing usable. The source used, or why not, is logged.
+unsafe fn station_address(cfg: nd::NDIS_HANDLE) -> Result<Mac, addr::Refusal> {
+    let registry = registry_value(cfg);
+    let from = Cell::new("");
+    let mut hal = || {
+        let a = eaddr();
+        if a.is_some() {
+            from.set("the PROM's eaddr");
+        }
+        a
+    };
+    let mut node = || {
+        let a = node_address(cfg);
+        if a.is_some() {
+            from.set("the node's data");
+        }
+        a
+    };
+    let r = addr::pick(registry.as_ref().map(|(b, n)| &b[..(*n).min(16)]), &mut [&mut hal, &mut node]);
+    match &r {
+        Ok((_, Source::Registry)) => dbg(NAME, "station address from NetworkAddress"),
+        Ok((_, Source::Machine)) => dbg(NAME, from.get()),
+        Err(e) => dbg(NAME, e.reason()),
+    }
+    r.map(|(m, _)| m)
 }
 
 fn phys(lo: u32) -> nd::NDIS_PHYSICAL_ADDRESS {
@@ -275,8 +341,7 @@ unsafe extern "C" fn mp_initialize(
     let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfaceInternal);
 
-    let Some(mac) = registry_mac(cfg) else {
-        dbg(NAME, "no NetworkAddress in the registry");
+    let Ok(mac) = station_address(cfg) else {
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
     if !detect_byte_order(handle) {
@@ -614,6 +679,7 @@ const _: () = {
     assert!(ndis_eth::filter::ALL_MULTICAST == nd::NDIS_PACKET_TYPE_ALL_MULTICAST);
     assert!(ndis_eth::filter::BROADCAST == nd::NDIS_PACKET_TYPE_BROADCAST);
     assert!(ndis_eth::filter::PROMISCUOUS == nd::NDIS_PACKET_TYPE_PROMISCUOUS);
+    assert!(addr::TYPE_DEVICE_SPECIFIC as i32 == nd::_CM_RESOURCE_TYPE_CmResourceTypeDeviceSpecific as i32);
 };
 
 // Layouts checked against clang's for the same headers (mipsel o32); the host build has host layouts,
@@ -635,4 +701,9 @@ const _: () = {
     assert!(offset_of!(nd::MDL, MdlFlags) == 6);
     assert!(offset_of!(nd::MDL, MappedSystemVa) == 12);
     assert!(offset_of!(nd::MDL, ByteCount) == 20);
+    // the resource list layout `addr::from_resource_list` reads
+    assert!(size_of::<nd::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == addr::LIST_DESC);
+    assert!(offset_of!(nd::CM_PARTIAL_RESOURCE_LIST, Count) == 4);
+    assert!(offset_of!(nd::CM_PARTIAL_RESOURCE_LIST, PartialDescriptors) == addr::LIST_HEADER);
+    assert!(offset_of!(nd::CM_PARTIAL_RESOURCE_DESCRIPTOR, u) == 4);
 };

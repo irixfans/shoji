@@ -1,15 +1,19 @@
-//! The words of a solid quad fill and of a PIO pixel cell, in the order the public OpenBSD console driver sends them
-//! (its fill, and the glyph path with the cell's own fill left out). Every chunk handed to a [`Sink`] is whole commands,
+//! The words of a solid quad fill, a screen-to-screen copy and a PIO pixel cell, in the order the public OpenBSD console
+//! driver sends them (its fill, its copy, and the glyph path with the cell's own fill left out). Every chunk handed to a [`Sink`] is whole commands,
 //! so a sink may send between chunks. Pixels are 32-bit, red in bits 7:0, as that driver draws them.
-use odsy_defs::buzz::{CMD_FLUSH, CMD_PAD, CMD_PATH_SELECT, CMD_PRIM_BEGIN, CMD_PRIM_END, CMD_RECT_COPY, CMD_WAIT};
+use odsy_defs::buzz::{CMD_DMA_PRELUDE, CMD_FLUSH, CMD_PAD, CMD_PATH_SELECT, CMD_PRIM_BEGIN, CMD_PRIM_END, CMD_RECT_COPY, CMD_WAIT, OP_COPY};
 use odsy_defs::buzz::{BLK_PIO_PIXELS, SLOT15_TEN_OPERAND_WORD, SYNC_WAIT_FIRST, SYNC_WAIT_SECOND};
 
 /// Vertex2 with integer x and y, two operands.
 pub const VERTEX2I: u32 = 0x8080_c800;
 /// Colour3 with unsigned bytes, three operands.
 pub const COLOR3UB: u32 = 0xc580_cc08;
+/// Vertex3 with float x, y and z, three operands.
+pub const VERTEX3F: u32 = 0x8080_cc03;
 /// The primitive-begin operand for quads.
 pub const QUADS: u32 = 7;
+/// The primitive-begin operand for triangles.
+pub const TRIANGLES: u32 = 4;
 /// Primitive-begin operand for the destination box of a pixel write.
 const PIXEL_BOX: u32 = 10;
 /// Sequencer register 0x29 selects the microcode entry the destination box reaches (0x12f); the second form puts it back.
@@ -31,6 +35,15 @@ pub const CELL_WIDTH_MAX: u32 = 16;
 const BLOCK_005: u32 = 0x2400;
 const BLOCK_005_DEFAULT: u32 = 0x2000;
 const COPY_MODE: u32 = 2;
+
+/// The operand of the block that precedes a copy (OpenBSD's value; what its bits select is unknown).
+const COPY_PRELUDE: u32 = 0x0012_0000;
+/// The copy's eight operands that do not move with the rectangle: both base words, and the source description, the
+/// destination description and the destination control. The values are OpenBSD's, which sends them for every copy.
+const COPY_BASE: u32 = 0x2000;
+const COPY_SRC_DESC: u32 = 0x8050_2050;
+const COPY_DST_DESC: u32 = 0x8222_3042;
+const COPY_DST_CTRL: u32 = 0x3222_204b;
 
 pub const QUICK_SETTLE: [u32; 4] = [CMD_WAIT, SYNC_WAIT_FIRST, CMD_PAD, CMD_PAD];
 pub const FULL_SETTLE: [u32; 15] = [
@@ -94,6 +107,23 @@ pub fn quad_fill<S: Sink>(s: &mut S, x: i32, y: i32, w: u32, h: u32, colour: u32
     s.put(b.done());
 }
 
+/// Words of a triangle: begin, three colours and vertices, end, then the quick settle.
+pub const TRIANGLE_WORDS: usize = 2 + 3 * 8 + 1 + 4;
+
+/// One triangle: per vertex a colour (three bytes, red first) then the float position (x, y, z in the pixel units of the
+/// quad's integer corners), one chunk. libGLcore sends the same begin, attribute, position and end words for a triangle; the
+/// depth scale z reaches the board by is unknown, so the caller leaves depth testing off.
+pub fn triangle<S: Sink>(s: &mut S, xyz: [[f32; 3]; 3], rgb: [[u8; 3]; 3]) {
+    let mut b = Buf::<TRIANGLE_WORDS>::new();
+    b.extend(&[CMD_PRIM_BEGIN, TRIANGLES]);
+    for (p, c) in xyz.iter().zip(rgb.iter()) {
+        b.extend(&[COLOR3UB, c[0] as u32, c[1] as u32, c[2] as u32, VERTEX3F, p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]);
+    }
+    b.push(CMD_PRIM_END);
+    b.extend(&QUICK_SETTLE);
+    s.put(b.done());
+}
+
 /// One cell of pixels: `w` (1 to [`CELL_WIDTH_MAX`]) columns and `h` rows at (`x`, `y`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
@@ -138,5 +168,19 @@ pub fn pio_cell<S: Sink>(s: &mut S, c: Cell, mut row: impl FnMut(u32, &mut [u32]
     b.extend(&QUICK_SETTLE);
     b.extend(&[SEQ_ENTRY_DEFAULT, CMD_RECT_COPY, 0, 0, 0, 0, 0, CMD_PATH_SELECT, BLOCK_005_DEFAULT]);
     b.extend(&FULL_SETTLE);
+    s.put(b.done());
+}
+
+/// Words of a copy: the prelude block, the eight-operand copy block, then the quick settle.
+pub const COPY_WORDS: usize = 2 + 9 + 4;
+
+/// Copies the `w` x `h` block at (`sx`, `sy`) to (`dx`, `dy`), one chunk. Coordinates are 16-bit fields of the operands; the
+/// caller keeps them in range and the two blocks apart (what the board does with overlap is unknown).
+pub fn rect_copy<S: Sink>(s: &mut S, sx: u32, sy: u32, w: u32, h: u32, dx: u32, dy: u32) {
+    let xy = |x: u32, y: u32| (x & 0xffff) | (y & 0xffff) << 16;
+    let mut b = Buf::<COPY_WORDS>::new();
+    b.extend(&[CMD_DMA_PRELUDE, COPY_PRELUDE, OP_COPY, COPY_BASE, xy(sx, sy), COPY_SRC_DESC, xy(w, h)]);
+    b.extend(&[COPY_DST_DESC, COPY_BASE, xy(dx, dy), COPY_DST_CTRL]);
+    b.extend(&QUICK_SETTLE);
     s.put(b.done());
 }

@@ -2,7 +2,9 @@
 //! with the controller left to a [`Chip`]. It makes `\Device\KeyboardPort<m>` and `\Device\PointerPort<m>`
 //! (the first free `m` of each) and names its own service in the device map,
 //! takes the class drivers' connect requests and, from a 15 ms timer, reads the two receive paths and
-//! calls the class service callbacks. Polled: no interrupt is enabled. A driver crate supplies the chip,
+//! calls the class service callbacks. A chip that names an interrupt source ([`Chip::irq_source`]) also
+//! has it connected, the interrupt routine masks the chip and queues the same deferred routine, and the
+//! timer stays as the repeat clock and a net for a lost interrupt. A driver crate supplies the chip,
 //! `DriverEntry` and the panic handler.
 #![no_std]
 #![no_builtins]
@@ -23,6 +25,7 @@ const SHARING_VIOLATION: NtStatus = 0xc000_0043u32 as i32;
 const NAME_COLLISION: NtStatus = 0xc000_0035u32 as i32;
 
 // Offsets into the NT 4.0 structures (MIPS o32), from a clang probe of the DDK headers.
+const DRV_UNLOAD: usize = 52;
 const DRV_MAJOR_FUNCTION: usize = 56;
 const DEV_EXTENSION: usize = 40;
 const DEV_FLAGS: usize = 28;
@@ -63,6 +66,12 @@ const M_DISCONNECT: u32 = ctl(MOU, 0x100, 3);
 const M_ENABLE: u32 = ctl(MOU, 0x200, 3);
 const M_DISABLE: u32 = ctl(MOU, 0x400, 3);
 const M_QUERY_ATTRIBUTES: u32 = ctl(MOU, 0, 0);
+
+/// The typematic limits [`K_QUERY_ATTRIBUTES`] reports: repeats per second and the delay before the first one.
+const TYPEMATIC_RATE_MIN: u16 = 2;
+const TYPEMATIC_RATE_MAX: u16 = 30;
+const TYPEMATIC_DELAY_MIN: u16 = 250;
+const TYPEMATIC_DELAY_MAX: u16 = 1000;
 
 const KEY_BREAK: u16 = 1;
 const KEY_E0: u16 = 2;
@@ -153,6 +162,17 @@ struct Globals {
     mou_dev: *mut c_void,
     translator: Option<ps2::Translator>,
     mouse: MouseState,
+    /// What the class driver last set: lock LEDs (`KEYBOARD_*_LOCK_ON`), repeats per second and
+    /// the delay before the first one in milliseconds. A chip that drives them reads these.
+    indicators: u16,
+    rate: u16,
+    delay: u16,
+    interrupt: *mut c_void,
+    irq_masked: bool,
+    /// Set by an unload: the interrupt and deferred routines then do nothing more.
+    unloading: bool,
+    kbd_name: WName,
+    mou_name: WName,
 }
 
 static mut G: Globals = Globals {
@@ -164,6 +184,14 @@ static mut G: Globals = Globals {
     mou_dev: null_mut(),
     translator: None,
     mouse: MouseState { bytes: [0; 3], n: 0, buttons: 0 },
+    indicators: 0,
+    rate: TYPEMATIC_RATE_MAX,
+    delay: TYPEMATIC_DELAY_MIN,
+    interrupt: null_mut(),
+    irq_masked: false,
+    unloading: false,
+    kbd_name: WName::EMPTY,
+    mou_name: WName::EMPTY,
 };
 
 fn g() -> &'static mut Globals {
@@ -180,6 +208,19 @@ extern "C" {
     fn KeInitializeDpc(dpc: *mut c_void, routine: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void), ctx: *mut c_void);
     fn KeInitializeTimerEx(t: *mut c_void, ty: u32);
     fn KeSetTimerEx(t: *mut c_void, due: i64, period: i32, dpc: *mut c_void) -> u8;
+    fn KeInsertQueueDpc(dpc: *mut c_void, a: *mut c_void, b: *mut c_void) -> u8;
+    fn KeCancelTimer(t: *mut c_void) -> u8;
+    fn KeRemoveQueueDpc(dpc: *mut c_void) -> u8;
+    fn KeDelayExecutionThread(mode: i8, alertable: u8, interval: *mut i64) -> NtStatus;
+    fn IoDisconnectInterrupt(object: *mut c_void);
+    fn IoUnregisterShutdownNotification(dev: *mut c_void);
+    fn RtlDeleteRegistryValue(rel: u32, path: *const u16, name: *const u16) -> NtStatus;
+    fn KeSynchronizeExecution(interrupt: *mut c_void, routine: unsafe extern "C" fn(*mut c_void) -> u8, ctx: *mut c_void) -> u8;
+    fn IoConnectInterrupt(
+        object: *mut *mut c_void, isr: unsafe extern "C" fn(*mut c_void, *mut c_void) -> u8, ctx: *mut c_void, lock: *mut c_void, vector: u32, irql: u8,
+        sync_irql: u8, mode: u32, share: u8, affinity: u32, floating: u8,
+    ) -> NtStatus;
+    fn HalGetInterruptVector(iface: u32, bus: u32, level: u32, vector: u32, irql: *mut u8, affinity: *mut u32) -> u32;
     pub fn KeStallExecutionProcessor(us: u32);
     pub fn MmMapIoSpace(pa: i64, len: u32, cache: u8) -> *mut c_void;
     pub fn MmUnmapIoSpace(va: *mut c_void, len: u32);
@@ -250,9 +291,49 @@ pub fn set_regs(p: *mut u8) {
     g().regs = p;
 }
 
+/// The lock LEDs the class driver last set, as `KEYBOARD_*_LOCK_ON` bits (scroll 1, num 2, caps 4). A
+/// non-PS/2 chip reads this from its events pass and sends them to its keyboards.
+pub fn indicators() -> u16 {
+    unsafe { read_volatile(&g().indicators) }
+}
+
+/// The typematic rate (repeats per second) and delay (milliseconds) the class driver last set, which are
+/// within the limits the port reports. A chip whose keyboards do not repeat on their own uses them.
+pub fn typematic() -> (u16, u16) {
+    unsafe { (read_volatile(&g().rate), read_volatile(&g().delay)) }
+}
+
+/// An `IOCTL_KEYBOARD_SET_INDICATORS` buffer (`KEYBOARD_INDICATOR_PARAMETERS`: unit, flags): the flags.
+fn parse_indicators(buf: &[u8]) -> Result<u16, NtStatus> {
+    match buf {
+        [_, _, f0, f1, ..] => Ok(u16::from_le_bytes([*f0, *f1])),
+        _ => Err(INVALID_PARAMETER),
+    }
+}
+
+/// An `IOCTL_KEYBOARD_SET_TYPEMATIC` buffer (`KEYBOARD_TYPEMATIC_PARAMETERS`: unit, rate, delay): the
+/// rate and delay, refused outside the limits the port reports.
+fn parse_typematic(buf: &[u8]) -> Result<(u16, u16), NtStatus> {
+    let [_, _, r0, r1, d0, d1, ..] = *buf else { return Err(INVALID_PARAMETER) };
+    let (rate, delay) = (u16::from_le_bytes([r0, r1]), u16::from_le_bytes([d0, d1]));
+    if !(TYPEMATIC_RATE_MIN..=TYPEMATIC_RATE_MAX).contains(&rate) || !(TYPEMATIC_DELAY_MIN..=TYPEMATIC_DELAY_MAX).contains(&delay) {
+        return Err(INVALID_PARAMETER);
+    }
+    Ok((rate, delay))
+}
+
 /// The two PS/2 ports, as a [`Chip`] numbers them.
 const KBD_PORT: usize = 0;
 const MOU_PORT: usize = 1;
+
+/// What `HalGetInterruptVector` is asked for a chip's interrupt: the bus type, bus number, bus interrupt level and vector.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IrqSource {
+    pub interface: u32,
+    pub bus: u32,
+    pub level: u32,
+    pub vector: u32,
+}
 
 /// The controller behind the two ports. `map` finds and maps its registers and enables the ports.
 pub trait Chip {
@@ -273,7 +354,30 @@ pub trait Chip {
     }
     /// Key and pointer events a non-PS/2 chip has collected, oldest first.
     unsafe fn events(_key: &mut dyn FnMut(Key), _mouse: &mut dyn FnMut(Pointer)) {}
+    /// True for a chip whose driver may be unloaded: [`Chip::wait_idle`], [`Chip::shutdown`] and
+    /// [`Chip::release`] then leave nothing running or mapped.
+    const UNLOAD: bool = false;
+    /// Stops the chip: no DMA and no interrupt after this returns. Also what a shutdown notification runs.
     unsafe fn shutdown() {}
+    /// At unload, once the timer and deferred routine are stopped: returns when nothing the chip
+    /// queued for another thread is still running.
+    unsafe fn wait_idle() {}
+    /// At unload, after the chip is stopped and its interrupt disconnected: frees what `map` took.
+    unsafe fn release() {}
+    /// The chip's interrupt, read once `map` has run; `None` keeps the port polled. An interrupt that
+    /// cannot be connected leaves it polled too.
+    unsafe fn irq_source() -> Option<IrqSource> {
+        None
+    }
+    /// At device IRQL: true when the chip raised the interrupt, after masking its source so a level
+    /// interrupt does not refire before the deferred routine has emptied the receive paths. Must not
+    /// read the data registers.
+    unsafe fn isr() -> bool {
+        false
+    }
+    /// Unmasks the chip's interrupt source. Called with the interrupt held off, after the connect and
+    /// after each deferred pass that followed [`Chip::isr`].
+    unsafe fn irq_enable() {}
 }
 
 /// A key event as the keyboard class driver wants it: scan code set 1, the 0xe0 prefix as a flag.
@@ -345,7 +449,99 @@ unsafe fn ext_of(dev: *mut c_void) -> &'static mut PortExt {
     &mut *(*(dev as *mut u8).add(DEV_EXTENSION).cast::<*mut PortExt>())
 }
 
+/// A vector the HAL gave for an [`IrqSource`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Vector {
+    vector: u32,
+    irql: u8,
+    affinity: u32,
+}
+
+/// Why an interrupt was not connected.
+#[derive(PartialEq, Eq, Debug)]
+enum IrqFail {
+    NoVector,
+    Connect(NtStatus),
+}
+
+/// Looks up and connects a chip's interrupt; `translate` is the HAL's vector lookup (`None` for vector 0)
+/// and `connect` the shared, level-sensitive connect.
+fn connect_irq(src: &IrqSource, translate: impl FnOnce(&IrqSource) -> Option<Vector>, connect: impl FnOnce(&Vector) -> Result<(), NtStatus>) -> Result<(), IrqFail> {
+    let v = translate(src).ok_or(IrqFail::NoVector)?;
+    connect(&v).map_err(IrqFail::Connect)
+}
+
+/// The interrupt routine's body: a claimed interrupt leaves the source masked, remembered in `masked`.
+unsafe fn irq_service<C: Chip>(masked: &mut bool) -> bool {
+    if !C::isr() {
+        return false;
+    }
+    *masked = true;
+    true
+}
+
+/// Unmasks the source if the interrupt routine masked it; runs with the interrupt held off.
+unsafe fn irq_rearm<C: Chip>(masked: &mut bool) {
+    if *masked {
+        *masked = false;
+        C::irq_enable();
+    }
+}
+
+unsafe extern "C" fn isr<C: Chip>(_int: *mut c_void, _ctx: *mut c_void) -> u8 {
+    if !irq_service::<C>(&mut g().irq_masked) {
+        return 0;
+    }
+    // claimed and masked, but no deferred routine may start once the unload has removed it
+    if read_volatile(&g().unloading) {
+        return 1;
+    }
+    KeInsertQueueDpc(g().dpc.0.as_mut_ptr().cast(), null_mut(), null_mut());
+    1
+}
+
+unsafe extern "C" fn rearm_locked<C: Chip>(_ctx: *mut c_void) -> u8 {
+    irq_rearm::<C>(&mut g().irq_masked);
+    1
+}
+
+unsafe extern "C" fn enable_locked<C: Chip>(_ctx: *mut c_void) -> u8 {
+    C::irq_enable();
+    1
+}
+
+unsafe fn connect_chip_irq<C: Chip>() {
+    let Some(src) = C::irq_source() else { return };
+    let r = connect_irq(
+        &src,
+        |s| {
+            let (mut irql, mut affinity) = (0u8, 0u32);
+            match HalGetInterruptVector(s.interface, s.bus, s.level, s.vector, &mut irql, &mut affinity) {
+                0 => None,
+                vector => Some(Vector { vector, irql, affinity }),
+            }
+        },
+        |v| match IoConnectInterrupt(&mut g().interrupt, isr::<C>, null_mut(), null_mut(), v.vector, v.irql, v.irql, 0, 1, v.affinity, 0) {
+            SUCCESS => Ok(()),
+            e => {
+                g().interrupt = null_mut();
+                Err(e)
+            }
+        },
+    );
+    match r {
+        Ok(()) => {
+            KeSynchronizeExecution(g().interrupt, enable_locked::<C>, null_mut());
+        }
+        Err(IrqFail::NoVector) => say(C::NAME, "no interrupt vector, polling"),
+        Err(IrqFail::Connect(e)) => say_hex(C::NAME, "cannot connect the interrupt, polling, status ", Some(e as u32)),
+    }
+}
+
 unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
+    if read_volatile(&g().unloading) {
+        return;
+    }
     // keyboard: set 2 bytes to set 1 key events
     let (c, k) = C::recv(KBD_PORT);
     let mut keys = [KeyData { unit: 0, make: 0, flags: 0, reserved: 0, extra: 0 }; 24];
@@ -439,6 +635,9 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
             svc(e.connect.class_device, moves.as_mut_ptr(), moves.as_mut_ptr().add(nm), &mut consumed);
         }
     }
+    if g().irq_masked && !g().interrupt.is_null() {
+        KeSynchronizeExecution(g().interrupt, rearm_locked::<C>, null_mut());
+    }
 }
 
 unsafe fn complete(irp: *mut c_void, status: NtStatus, info: u32) -> NtStatus {
@@ -505,11 +704,11 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
                 keys_total: 101,
                 queue_len: 100 * size_of::<KeyData>() as u32,
                 min_unit: 0,
-                min_rate: 2,
-                min_delay: 250,
+                min_rate: TYPEMATIC_RATE_MIN,
+                min_delay: TYPEMATIC_DELAY_MIN,
                 max_unit: 0,
-                max_rate: 30,
-                max_delay: 1000,
+                max_rate: TYPEMATIC_RATE_MAX,
+                max_delay: TYPEMATIC_DELAY_MAX,
             },
         ),
         K_QUERY_TRANSLATION => {
@@ -521,9 +720,33 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
             *(*(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*mut [u16; 7]>()) = T;
             complete(irp, SUCCESS, size_of::<[u16; 7]>() as u32)
         }
-        K_QUERY_INDICATORS => out_struct(irp, out_len, [0u16; 2]),
-        K_QUERY_TYPEMATIC => out_struct(irp, out_len, [0u16, 30, 250]),
-        K_SET_INDICATORS | K_SET_TYPEMATIC => complete(irp, SUCCESS, 0),
+        K_QUERY_INDICATORS => out_struct(irp, out_len, [0u16, indicators()]),
+        K_QUERY_TYPEMATIC => {
+            let (rate, delay) = typematic();
+            out_struct(irp, out_len, [0u16, rate, delay])
+        }
+        K_SET_INDICATORS | K_SET_TYPEMATIC => {
+            let p = *(irp as *mut u8).add(IRP_SYSTEM_BUFFER).cast::<*const u8>();
+            let buf = if p.is_null() { &[] } else { core::slice::from_raw_parts(p, in_len as usize) };
+            if code == K_SET_INDICATORS {
+                match parse_indicators(buf) {
+                    Ok(f) => {
+                        write_volatile(&mut g().indicators, f);
+                        complete(irp, SUCCESS, 0)
+                    }
+                    Err(e) => complete(irp, e, 0),
+                }
+            } else {
+                match parse_typematic(buf) {
+                    Ok((rate, delay)) => {
+                        write_volatile(&mut g().rate, rate);
+                        write_volatile(&mut g().delay, delay);
+                        complete(irp, SUCCESS, 0)
+                    }
+                    Err(e) => complete(irp, e, 0),
+                }
+            }
+        }
         M_QUERY_ATTRIBUTES => out_struct(irp, out_len, MouseAttributes { id: 2, buttons: 2, sample_rate: 60, queue_len: 100 * size_of::<MouseData>() as u32 }),
         _ => complete(irp, INVALID_DEVICE_REQUEST, 0),
     }
@@ -538,6 +761,8 @@ pub struct WName {
 }
 
 impl WName {
+    const EMPTY: WName = WName { buf: [0; NAME_CAP], len: 0 };
+
     fn new(parts: &[&str]) -> WName {
         let mut w = WName { buf: [0; NAME_CAP], len: 0 };
         for &b in parts.iter().flat_map(|p| p.as_bytes()) {
@@ -648,6 +873,105 @@ unsafe fn device_map<C: Chip>(key: *const u16, name: &WName) {
     RtlWriteRegistryValue(4, key, name.as_ptr(), 1, data.as_ptr().cast(), 2 * data.len as u32);
 }
 
+/// Sleeps at PASSIVE_LEVEL for about `ms` milliseconds. Inline, so a driver that never calls it does not import the kernel routine.
+#[inline]
+pub unsafe fn sleep_ms(ms: u32) {
+    let mut interval = -(ms as i64) * 10_000;
+    KeDelayExecutionThread(0, 0, &mut interval);
+}
+
+/// What an unload does, in the order that keeps a routine from running on freed state. Each step
+/// leaves the next one's precondition: after `stop_polling` nothing queues the deferred routine or
+/// the chip's own work, after `stop_chip` no interrupt arrives, after `disconnect_interrupt` the
+/// interrupt routine cannot run.
+trait Teardown {
+    /// Cancels the timer, removes the deferred routine and lets one already running finish.
+    fn stop_polling(&mut self);
+    fn wait_chip_idle(&mut self);
+    fn stop_chip(&mut self);
+    fn disconnect_interrupt(&mut self);
+    fn release_chip(&mut self);
+    /// The port devices, their device-map values and the shutdown notification.
+    fn delete_devices(&mut self);
+}
+
+fn unload(t: &mut impl Teardown) {
+    t.stop_polling();
+    t.wait_chip_idle();
+    t.stop_chip();
+    t.disconnect_interrupt();
+    t.release_chip();
+    t.delete_devices();
+}
+
+struct NtTeardown<C>(core::marker::PhantomData<C>);
+
+unsafe extern "C" fn stop_chip_locked<C: Chip>(_ctx: *mut c_void) -> u8 {
+    C::shutdown();
+    1
+}
+
+impl<C: Chip> Teardown for NtTeardown<C> {
+    fn stop_polling(&mut self) {
+        unsafe {
+            write_volatile(&mut g().unloading, true);
+            KeCancelTimer(g().timer.0.as_mut_ptr().cast());
+            KeRemoveQueueDpc(g().dpc.0.as_mut_ptr().cast());
+            // NT 4.0 has no way to wait for a running deferred routine; it takes microseconds
+            sleep_ms(100);
+        }
+    }
+
+    fn wait_chip_idle(&mut self) {
+        unsafe { C::wait_idle() }
+    }
+
+    fn stop_chip(&mut self) {
+        unsafe {
+            match g().interrupt {
+                i if i.is_null() => C::shutdown(),
+                i => {
+                    KeSynchronizeExecution(i, stop_chip_locked::<C>, null_mut());
+                }
+            }
+        }
+    }
+
+    fn disconnect_interrupt(&mut self) {
+        unsafe {
+            if !g().interrupt.is_null() {
+                IoDisconnectInterrupt(g().interrupt);
+                g().interrupt = null_mut();
+            }
+        }
+    }
+
+    fn release_chip(&mut self) {
+        unsafe { C::release() }
+    }
+
+    fn delete_devices(&mut self) {
+        unsafe {
+            if C::SHUTDOWN {
+                IoUnregisterShutdownNotification(g().kbd_dev);
+            }
+            RtlDeleteRegistryValue(4, wstr!("KeyboardPort"), g().kbd_name.as_ptr());
+            RtlDeleteRegistryValue(4, wstr!("PointerPort"), g().mou_name.as_ptr());
+            IoDeleteDevice(g().kbd_dev);
+            IoDeleteDevice(g().mou_dev);
+            g().kbd_dev = null_mut();
+            g().mou_dev = null_mut();
+        }
+    }
+}
+
+/// The I/O manager calls this only when no file object is open on either port device, so no class
+/// driver is still connected.
+unsafe extern "C" fn driver_unload<C: Chip>(_driver: *mut c_void) {
+    unload(&mut NtTeardown::<C>(core::marker::PhantomData));
+    say(C::NAME, "unloaded");
+}
+
 /// What a driver crate's `DriverEntry` calls.
 pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     let st = C::map();
@@ -667,6 +991,9 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     if C::SHUTDOWN {
         *mf.add(IRP_MJ_SHUTDOWN) = dispatch_shutdown::<C> as *const () as usize;
     }
+    if C::UNLOAD {
+        *driver.cast::<u8>().add(DRV_UNLOAD).cast::<usize>() = driver_unload::<C> as *const () as usize;
+    }
 
     let ((kbd, kbd_name), (mou, mou_name)) = match make_ports(|prefix, mouse| make_device(driver, prefix, mouse), |dev| IoDeleteDevice(dev)) {
         Ok(ports) => ports,
@@ -677,15 +1004,18 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     };
     g().kbd_dev = kbd;
     g().mou_dev = mou;
+    g().kbd_name = kbd_name;
+    g().mou_name = mou_name;
     if C::SHUTDOWN {
         IoRegisterShutdownNotification(g().kbd_dev);
     }
-    device_map::<C>(wstr!("KeyboardPort"), &kbd_name);
-    device_map::<C>(wstr!("PointerPort"), &mou_name);
+    device_map::<C>(wstr!("KeyboardPort"), &g().kbd_name);
+    device_map::<C>(wstr!("PointerPort"), &g().mou_name);
 
     let (t, d) = (g().timer.0.as_mut_ptr().cast::<c_void>(), g().dpc.0.as_mut_ptr().cast::<c_void>());
     KeInitializeDpc(d, poll::<C>, null_mut());
     KeInitializeTimerEx(t, 0);
+    connect_chip_irq::<C>();
     KeSetTimerEx(t, -150_000, 15, d);
     say(C::NAME, "ready");
     SUCCESS

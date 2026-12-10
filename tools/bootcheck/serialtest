@@ -11,7 +11,8 @@ usage:
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
   serialtest seq SCRIPT OUTDIR CHECK   prints SCRIPT as the DEVARC_SEQ text devarc/run-qemu.py runs (the O2 has no port B)
   serialtest script OUTDIR CHECK PROOFS  prints the DEVARC_SCRIPT text origin350-serial types into NT (gates from CHECK and PROOFS)
-  serialtest batch OUTDIR              writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys)
+  serialtest batch OUTDIR              writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys; the COM name
+                                      comes from HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM, COM1 if that has none)
   serialtest batchscript OUTDIR CHECK  prints the DEVARC_SCRIPT text origin2000-serial runs: wait for the desktop, then for the batch to end
   serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends the
                                        pattern and Ctrl-Z of PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb),
@@ -146,16 +147,31 @@ def script(out, check, proofs):
     return "|".join(steps)
 
 
-def batch() -> bytes:
+SERIALCOMM_KEY = r"HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\SERIALCOMM"
+SERIALCOMM_DUMP = r"d:\sercom.reg"
+
+
+def lookup() -> list[str]:
+    """Batch lines that leave the lowest COM name under SERIALCOMM in %P%, COM1 if the lookup finds nothing. Plain `for` and findstr
+    only: the exported line is `"\\Device\\Serial0"="COM1"`, and the loop counts down so the lowest match is the last assignment."""
+    names = " ".join(f"COM{n}" for n in range(9, 0, -1))
+    return ["set P=COM1", f'start /wait regedit /e {SERIALCOMM_DUMP} "{SERIALCOMM_KEY}"',
+            rf'for %%c in ({names}) do findstr /i /r /c:"=.%%c.$" {SERIALCOMM_DUMP} >nul && set P=%%c']
+
+
+def batch(port="com1") -> bytes:
     """The commands `script` types, as a batch file the Run key starts (a loaded host drops typed keys). `ping -n N` is a delay in guest
-    seconds for the last few padding bytes (see `peer`) to arrive."""
-    out = ["@echo off"]
+    seconds for the last few padding bytes (see `peer`) to arrive. `port` "SERIALCOMM" reads the COM name from the registry instead of
+    assuming COM1."""
+    look = port == "SERIALCOMM"
+    com = "%P%" if look else port
+    out = ["@echo off"] + (lookup() if look else [])
     for rate in (9600, 115200):
-        out += [f"mode com1:{rate},n,8,1", r"copy d:\pat.bin com1"]
+        out += [f"mode {com}:{rate},n,8,1", rf"copy d:\pat.bin {com}"]
     for rate, mark in ((9600, "a"), (115200, "b")):
-        out += [f"mode com1:{rate},n,8,1", rf"echo rxready{mark}>com1&copy com1 d:\rx{rate}.bin", rf"copy d:\rx{rate}.bin com1", "ping -n 250 127.0.0.1>nul"]
-    out += [rf"fc /b d:\rx{rate}.bin d:\pat.bin>com1" for rate in (9600, 115200)]
-    out += [r"dir d:\rx*.bin>com1", "echo done"]
+        out += [f"mode {com}:{rate},n,8,1", rf"echo rxready{mark}>{com}&copy {com} d:\rx{rate}.bin", rf"copy d:\rx{rate}.bin {com}", "ping -n 250 127.0.0.1>nul"]
+    out += [rf"fc /b d:\rx{rate}.bin d:\pat.bin>{com}" for rate in (9600, 115200)]
+    out += [rf"dir d:\rx*.bin>{com}", "echo done"]
     return ("\r\n".join(out) + "\r\n").encode()
 
 
@@ -324,7 +340,7 @@ def main() -> int:
     if len(a) == 2 and a[0] == "batch":
         d = pathlib.Path(a[1])
         d.mkdir(parents=True, exist_ok=True)
-        (d / "SERIAL.BAT").write_bytes(batch())
+        (d / "SERIAL.BAT").write_bytes(batch("SERIALCOMM"))
         return 0
     if len(a) == 3 and a[0] == "batchscript":
         print(batchscript(*a[1:]))

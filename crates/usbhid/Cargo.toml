@@ -6,3 +6,6 @@ description = "USB HID boot keyboard and mouse for the NT 4.0 drivers: report pa
 
 [dependencies]
 usb = { path = "../usb" }
+
+[dev-dependencies]
+usb = { path = "../usb", features = ["sim"] }

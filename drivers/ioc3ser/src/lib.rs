@@ -32,7 +32,7 @@ impl Chip for Ioc3 {
             return Err(NO_SUCH_DEVICE);
         };
         let Some(&offset) = PORTS_AT.get(port) else { return Err(NO_SUCH_DEVICE) };
-        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + offset, len: uart::PORT_LEN, memory: true })
+        Ok(serialport::PortNode { interface: serialport::PCI_BUS, bus, start: u64::from(bar) + offset, len: uart::PORT_LEN, memory: true, irq: None })
     }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         map_ioc3(Self::NAME, MAP_LEN)

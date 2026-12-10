@@ -11,9 +11,12 @@ pub mod display;
 pub mod fifo;
 pub mod gdi;
 pub mod head;
+pub mod modeset;
 pub mod probe;
 pub mod setup;
 pub mod startup;
+pub mod timing;
+pub mod ucode;
 pub mod words;
 
 pub use cmd_core::Stall;

@@ -4,7 +4,65 @@
 pub use gdi_core::IOCTL_SAY;
 use gdi_core::{Chip, Mirror, Rect};
 
-use crate::{open_mask, program_mode, Bus, BOOT_MODE, DEFAULT_SYNC, MODES};
+use crate::{open_mask, program_mode, Bus, BOOT_MODE, DEFAULT_SYNC, FB_LEN, MODES};
+
+/// The index of the mode the miniport reports as current, if it is a mode of [`MODES`] with that size at 32 bits a pixel.
+/// A mismatch means the miniport is not ours, and the DLL then declines the board.
+pub fn mode_index(index: u32, width: u32, height: u32, bits: u32) -> Option<usize> {
+    let m = MODES.get(index as usize)?;
+    (bits == 32 && m.width == width && m.height == height).then_some(index as usize)
+}
+
+/// The frame buffer as `MAP_VIDEO_MEMORY` maps it: the bottom [`FB_LEN`] bytes of BAR2. The bus interface and the board
+/// registers are the miniport's, so every other access is refused and counted, never forwarded.
+pub struct Window {
+    base: *mut u8,
+    refused: u32,
+}
+
+impl Window {
+    /// # Safety
+    /// `base` addresses [`FB_LEN`] bytes of mapped frame buffer that stay mapped while the window is used.
+    pub unsafe fn new(base: *mut u8) -> Self {
+        Window { base, refused: 0 }
+    }
+
+    /// Accesses that fell outside the mapped frame buffer.
+    pub fn refused(&self) -> u32 {
+        self.refused
+    }
+
+    fn word(&mut self, off: u32) -> Option<*mut u32> {
+        // a word store must lie wholly inside the mapping
+        if off % 4 != 0 || off > FB_LEN - 4 {
+            self.refused = self.refused.wrapping_add(1);
+            return None;
+        }
+        // SAFETY: `off` is inside the mapping `new` was promised
+        Some(unsafe { self.base.add(off as usize) }.cast())
+    }
+}
+
+impl Bus for Window {
+    fn bar0_read(&mut self, _: u32) -> u32 {
+        self.refused = self.refused.wrapping_add(1);
+        !0
+    }
+    fn bar0_write(&mut self, _: u32, _: u32) {
+        self.refused = self.refused.wrapping_add(1);
+    }
+    fn bar2_read(&mut self, off: u32) -> u32 {
+        // all ones is what an unclaimed PCI read returns
+        // SAFETY: `word` only returns addresses inside the mapping
+        self.word(off).map_or(!0, |p| unsafe { p.read_volatile() })
+    }
+    fn bar2_write(&mut self, off: u32, v: u32) {
+        if let Some(p) = self.word(off) {
+            // SAFETY: as for the read
+            unsafe { p.write_volatile(v) }
+        }
+    }
+}
 
 /// How a push reaches the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +122,11 @@ impl<B: Bus> Gdi<B> {
     /// The hand-back for a bug check: see [`stop`]. The mode afterwards is the boot mode.
     pub fn stop(&mut self) {
         self.mode = stop(&mut self.bus, self.mode);
+    }
+
+    /// The bus the pushes go through, for the counters it keeps itself.
+    pub fn board(&self) -> &B {
+        &self.bus.bus
     }
 
     pub fn into_bus(self) -> B {

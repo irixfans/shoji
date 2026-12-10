@@ -1,0 +1,40 @@
+; The unattended form of oemsetup.inf: Setup runs it from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\UNATTEND.INF)
+; and leaves what the Multimedia applet's Add button plus maceaud.dll's DRV_INSTALL leave: both files, the maceaud service and the Drivers32 values.
+; SGI O2 audio (MACE, AD1843). Drivers32 wave, aux and mixer are overwritten, so the stock mmdrv.dll no longer opens a second wave device.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Audio.Sys, Audio.Dll
+AddReg = Audio.Service, Audio.Drivers32
+
+[DestinationDirs]
+Audio.Sys = 12
+Audio.Dll = 11
+
+[Audio.Sys]
+maceaud.sys
+
+[Audio.Dll]
+maceaud.dll
+
+[SourceDisksNames]
+1 = "SGI audio drivers",,0
+
+[SourceDisksFiles]
+maceaud.sys = 1
+maceaud.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 1 normal, group Base: the values audioglue's DRV_INSTALL gives CreateServiceW.
+[Audio.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","ErrorControl",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","Group",0,"Base"
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","DisplayName",0,"maceaud"
+HKLM,"SYSTEM\CurrentControlSet\Services\maceaud","ImagePath",0x00020000,"System32\drivers\maceaud.sys"
+
+[Audio.Drivers32]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","wave",0,"maceaud.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","aux",0,"maceaud.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32","mixer",0,"maceaud.dll"

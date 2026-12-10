@@ -2,7 +2,7 @@
 //! into a framebuffer and counts every store to the FIFO window.
 use crate::fifo::Fifo;
 use crate::gdi::Chip;
-use crate::probe::{Board, ProbeError, Unsupported};
+use crate::probe::Board;
 use crate::token::{color, recti2d, slot_addr, DATA_PORT};
 use crate::Window;
 use cmd_core::{Error, Stall, Wait};
@@ -103,7 +103,7 @@ const WIN: Window = Window { base: 0, lane: Lane::Through };
 
 fn chip(rig: Rig) -> Chip<Rig> {
     let board = rig.board();
-    Chip::new(rig, WIN, &board).unwrap()
+    Chip::new(rig, WIN, &board)
 }
 
 fn mirror(w: usize, h: usize, pix: &[u8]) -> Mirror {
@@ -315,25 +315,24 @@ fn a_store_follows_the_probed_lane_rule() {
 }
 
 #[test]
-fn a_revision_4_board_is_refused_before_anything_is_stored() {
+fn a_revision_4_board_opens_without_a_store_to_the_board() {
     let mut rig = Rig::new(64, 48);
-    let mut board = rig.board();
-    board.revision = 4;
-    assert_eq!(Chip::new(Rig::new(64, 48), WIN, &board).err(), Some(Unsupported::Revision { revision: 4 }));
-    // the same through the probe: port 0 reads ~4 & 0xf in its low nibble
-    rig.ports.insert(0x6c000, 0xf0 | (!4u32 & 0xf));
-    let err = Chip::open(rig, WIN).err();
-    assert_eq!(err, Some(ProbeError::Unsupported(Unsupported::Revision { revision: 4 })));
+    // port 0: monitor code 0 in bits 7:4, ~4 below; port 1: back end 2, 24 planes, Z
+    for (pa, v) in [(0x6c000, 0x0b), (0x6c004, 0x32), (0x6c008, 0), (0x6c00c, 0)] {
+        rig.ports.insert(pa, v);
+    }
+    let c = Chip::open(rig, WIN).ok().unwrap();
+    assert_eq!((c.stores(), c.b.other_writes), (0, 0));
 }
 
 #[test]
-fn an_indigo_board_opens_through_the_probe() {
+fn an_indigo_board_opens_without_a_store_to_the_board() {
     let mut rig = Rig::new(64, 48);
     for (pa, v) in [(0x6c000, 0xdd), (0x6c004, 0x04), (0x6c008, 0x34), (0x6c00c, 0x15)] {
         rig.ports.insert(pa, v);
     }
     let c = Chip::open(rig, WIN).ok().unwrap();
-    assert_eq!(c.stores(), 0);
+    assert_eq!((c.stores(), c.b.other_writes), (0, 0));
 }
 
 /// The recording double as a board: it answers every status read with an empty FIFO.
@@ -378,7 +377,7 @@ fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
         put(x, 9, p);
     }
     let board = Board { revision: 2, backend: 2, monitor: 0, planes: 8, z: false, engines: 1, ge_rev: 0, class: 0, width: 16, height: 12 };
-    let chip = Chip::new(Recording(mmio::rec::Recorder::new()), WIN, &board).unwrap();
+    let chip = Chip::new(Recording(mmio::rec::Recorder::new()), WIN, &board);
     let mut p = Platform::new(chip, mirror(16, 12, &pix));
 
     p.fill(Rect::new(0, 0, 2, 2), 0x100);
@@ -399,4 +398,14 @@ fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
     assert_eq!((p.stats.hw_fills, p.stats.hw_copies, p.stats.hw_text_runs, p.stats.pushes), (0, 0, 0, 3));
     assert_eq!(p.chip.bus().0, 30);
     assert!(p.chip.fault().is_none());
+}
+
+#[test]
+fn the_registers_reply_round_trips_each_lane_rule_and_refuses_an_unknown_code() {
+    use crate::gdi::RegsReply;
+    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+        assert_eq!(RegsReply::new(0xbf00_0000, lane).lane(), Some(lane));
+    }
+    assert_eq!(RegsReply { base: 0, lane: 3 }.lane(), None);
+    assert_eq!(core::mem::size_of::<RegsReply>(), 8);
 }

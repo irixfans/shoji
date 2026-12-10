@@ -1,0 +1,30 @@
+# odsy-modes
+
+Converts the user's VPro (Odyssey) `.vfo` video-format files, from their IRIX media's `usr/gfx/ucode/ODSY/vof/`, into the value
+[`odsy.sys`](../../drivers/odsy/README.md) reads its extra modes from. The miniport cannot read files, so disk preparation writes
+the value to the registry as `REG_BINARY` `OdsyModes` under the service's `Device0` key.
+
+```sh
+odsy-modes -o modes.bin /path/to/vof/1280x1024_72.vfo /path/to/vof/1024x768_60.vfo
+odsy-modes --hex FILE.vfo...      # the same value as hex on stdout
+```
+
+Each file's result goes to stderr: converted with its size and rate, or refused with the reason. Exit 0 when at least one file
+converted (`--strict`: when all did), 1 otherwise. At most 32 modes go into one value.
+
+**What is converted.** The 320-byte structure IRIX's board manager loads, filled from the file's symbols by the table in odsy's
+`devices/display/README.md` ("The 320-byte structure builder in the X module"), with the frame and line tables inline. The value
+format and what is refused are [`odsy::timing`](../../crates/odsy/src/timing.rs)'s, so the tool refuses what the miniport would.
+Of the shipped ODSY directory that leaves the formats up to 1280 x 1024 without stereo or dual-head flags (18 of 71 files). Refused:
+
+- stereo and `2@` dual-head formats (they need board state the driver does not set up);
+- formats larger than 1280 x 1024 (the scan-out surfaces and the drawable pitch are sized for that);
+- any file whose structure would need a word nothing published gives a value to. Words 260, 292 and 304 come from the pixel clock
+  by constants and a divider search odsy has not published, so the tool leaves them zero and the miniport refuses a record that
+  has them set.
+
+**Host tests.** In the toolchain image:
+
+```sh
+tools/toolchain/ctr $W sh /src/tools/odsy-modes/test.sh
+```

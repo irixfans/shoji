@@ -1,0 +1,4 @@
+# Copied unchanged from chips, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
+repo chips
+commit e6d0131fc80f24ff38ca1f3166f2bec7f6a1d58b
+sha256 9fe8c0f0449fe83aefafdbb4f40cc871f7a0817b6975488297dd5a742dc74513 ice1724.rs

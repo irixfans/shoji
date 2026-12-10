@@ -1,9 +1,9 @@
 use crate::fifo::{Fifo, Frame, BURST_WORDS, STATUS0_LOW_WATER};
 use crate::probe::{microcode_ready, probe, probe_lane, ProbeError};
-use crate::words::{pio_cell, quad_fill, Cell, Sink};
+use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell, Sink, COPY_WORDS, TRIANGLE_WORDS};
 use crate::{Gdi, Window};
 use cmd_core::{Error, Framer, Stall, SyncPolicy, Wait};
-use gdi_core::{Chip, Mirror, Point, Rect};
+use gdi_core::{Chip, GlTri, Mirror, Point, Rect};
 use mmio::rec::{Op, Recorder};
 use mmio::{Io, Lane};
 use std::vec;
@@ -80,6 +80,7 @@ fn data(text: &str) -> Vec<u32> {
 }
 
 const QUAD: &str = include_str!("../tests/data/quad_fill.txt");
+const COPY: &str = include_str!("../tests/data/rect_copy.txt");
 const CELL_3X2: &str = include_str!("../tests/data/pio_cell_3x2.txt");
 const CELL_16X1: &str = include_str!("../tests/data/pio_cell_16x1.txt");
 
@@ -176,6 +177,14 @@ fn the_quad_fill_words_equal_the_public_drivers_sequence() {
 }
 
 #[test]
+fn the_copy_words_equal_the_public_drivers_sequence() {
+    let mut v = Vec::new();
+    rect_copy(&mut v, 10, 20, 30, 40, 100, 200);
+    assert_eq!(v, data(COPY));
+    assert_eq!(v.len(), COPY_WORDS);
+}
+
+#[test]
 fn the_pio_cell_words_equal_the_public_drivers_sequence() {
     assert_eq!(cell_words(Cell { x: 32, y: 48, w: 3, h: 2 }, |r, i| 0x0010_0000 | r << 8 | i), data(CELL_3X2));
     assert_eq!(cell_words(Cell { x: 0, y: 0, w: 16, h: 1 }, |_, i| 0x0020_0000 | i), data(CELL_16X1));
@@ -183,7 +192,7 @@ fn the_pio_cell_words_equal_the_public_drivers_sequence() {
 
 #[test]
 fn every_data_stream_frames_into_whole_commands() {
-    for text in [QUAD, CELL_3X2, CELL_16X1] {
+    for text in [QUAD, COPY, CELL_3X2, CELL_16X1] {
         let w = data(text);
         let mut at = 0;
         while at < w.len() {
@@ -399,12 +408,138 @@ fn a_push_of_a_mirror_that_is_not_32_bit_draws_nothing() {
 }
 
 #[test]
+fn the_head_copies_apart_blocks_with_the_boards_copy() {
+    let mut g = gdi(Board::ready());
+    assert!(g.copy(Point { x: 10, y: 20 }, Rect::new(100, 200, 130, 240)));
+    assert_eq!(g.bus.stored(), data(COPY));
+    assert_eq!((g.bus.status_reads(), g.bus.syncs()), (1, 1));
+}
+
+#[test]
+fn a_copy_that_overlaps_or_leaves_the_operand_fields_is_left_to_the_push() {
+    let mut g = gdi(Board::ready());
+    // overlapping in x only, then in y only, then a corner touch that is apart
+    assert!(!g.copy(Point { x: 4, y: 0 }, Rect::new(0, 0, 8, 8)));
+    assert!(!g.copy(Point { x: 0, y: 4 }, Rect::new(0, 0, 8, 8)));
+    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(0, 0, 8, 8)));
+    // a source or destination outside 16 bits cannot be named
+    assert!(!g.copy(Point { x: -1, y: 0 }, Rect::new(10, 10, 18, 18)));
+    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(0x1_0000, 0, 0x1_0008, 8)));
+    assert!(g.bus.rec.ops.is_empty());
+    assert!(g.copy(Point { x: 8, y: 8 }, Rect::new(0, 0, 8, 8)));
+    assert_eq!(g.bus.stored().len(), COPY_WORDS);
+}
+
+#[test]
+fn an_empty_copy_draws_nothing_and_a_dead_board_cannot_copy() {
+    let mut g = gdi(Board::ready());
+    assert!(g.copy(Point { x: 0, y: 0 }, Rect::new(30, 30, 30, 40)));
+    assert!(g.bus.rec.ops.is_empty());
+    let mut g = gdi(Board::new());
+    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(30, 30, 40, 40)));
+    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(30, 30, 40, 40)));
+}
+
+#[test]
 fn everything_else_punts() {
     let mut g = gdi(Board::ready());
-    assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(10, 10, 20, 20)));
     assert!(!g.glyph_accel());
     assert!(!g.set_pointer(None, Point { x: 0, y: 0 }, None));
     assert!(g.bus.rec.ops.is_empty());
+}
+
+// ---- OpenGL triangles
+
+const READY_WORD: u64 = BASE + 0x201594;
+
+fn gl_gdi(b: Board) -> Gdi<Board> {
+    gdi(b).with_window(window(Lane::Through))
+}
+
+fn gl_tri(depth: bool) -> GlTri {
+    GlTri {
+        xyz: [[10.0, 20.5, 0.25], [90.0, 20.5, 0.5], [50.0, 70.0, 0.75]],
+        rgba: [[255.0, 0.0, 127.5, 255.0], [0.4, 254.6, 300.0, 255.0], [-3.0, 128.0, 64.0, 255.0]],
+        smooth: true,
+        depth,
+        depth_func: 1,
+        depth_write: true,
+        tex: None,
+    }
+}
+
+#[test]
+fn a_triangle_is_begin_four_a_colour_and_a_float_position_per_vertex_and_end() {
+    let mut w = Vec::new();
+    triangle(&mut w, [[1.0, 2.0, 0.5], [3.0, 4.0, 0.0], [5.0, 6.0, 1.0]], [[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
+    let want = [
+        0x14400, 4, 0xc580_cc08, 1, 2, 3, 0x8080_cc03, 0x3f80_0000, 0x4000_0000, 0x3f00_0000, 0xc580_cc08, 4, 5, 6, 0x8080_cc03, 0x4040_0000,
+        0x4080_0000, 0, 0xc580_cc08, 7, 8, 9, 0x8080_cc03, 0x40a0_0000, 0x40c0_0000, 0x3f80_0000, 0x14001,
+        // the quick settle
+        0x10443, 0xfa, 0x10046, 0x10046,
+    ];
+    assert_eq!(w, want);
+    assert_eq!(w.len(), TRIANGLE_WORDS);
+    let mut at = 0;
+    while at < w.len() {
+        at += Frame.len(w[at]) as usize;
+    }
+    assert_eq!(at, w.len(), "whole commands");
+}
+
+#[test]
+fn the_head_draws_a_triangle_with_rounded_clamped_colours_and_counts_it() {
+    let mut g = gl_gdi(Board::ready());
+    assert!(g.gl_triangle(&gl_tri(false)));
+    let mut want = Vec::new();
+    triangle(&mut want, gl_tri(false).xyz, [[255, 0, 128], [0, 255, 255], [0, 128, 64]]);
+    assert_eq!(g.bus.stored(), want);
+    assert_eq!(g.gl_triangles(), 1);
+    assert!(g.gl_triangle(&gl_tri(false)));
+    assert_eq!(g.gl_triangles(), 2);
+}
+
+#[test]
+fn a_depth_tested_or_non_finite_triangle_is_refused_and_touches_nothing() {
+    let mut g = gl_gdi(Board::ready());
+    assert!(!g.gl_triangle(&gl_tri(true)));
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut t = gl_tri(false);
+        t.xyz[1][2] = bad;
+        assert!(!g.gl_triangle(&t));
+    }
+    assert!(g.bus.rec.ops.is_empty());
+    assert_eq!(g.gl_triangles(), 0);
+}
+
+#[test]
+fn a_triangle_on_a_dead_board_is_refused_and_not_counted() {
+    let mut g = gl_gdi(Board::new());
+    assert!(!g.gl_triangle(&gl_tri(false)));
+    assert!(!g.gl_triangle(&gl_tri(false)));
+    assert_eq!(g.gl_triangles(), 0);
+}
+
+#[test]
+fn opengl_asks_for_the_engine_only_once_the_microcode_ready_word_reads() {
+    let mut b = Board::ready();
+    let mut g = gl_gdi(Board::ready());
+    assert!(!g.gl_ready(), "no ready word");
+    g.bus.rec.regs.insert(READY_WORD, 0x003d_0045);
+    assert!(!g.gl_ready(), "a wrong ready word");
+    g.bus.rec.regs.insert(READY_WORD, 0x003d_0046);
+    assert!(g.gl_ready());
+    // a head given no window cannot read the word, so it never offers the engine
+    b.rec.regs.insert(READY_WORD, 0x003d_0046);
+    assert!(!gdi(b).gl_ready());
+}
+
+#[test]
+fn a_dead_board_is_not_ready_for_opengl_whatever_it_reads() {
+    let mut g = gl_gdi(Board::new());
+    g.bus.rec.regs.insert(READY_WORD, 0x003d_0046);
+    assert!(!g.fill(Rect::new(0, 0, 4, 4), 1));
+    assert!(!g.gl_ready());
 }
 
 // ---- start-up and driver set-up

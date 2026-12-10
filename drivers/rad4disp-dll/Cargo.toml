@@ -1,0 +1,18 @@
+[package]
+name = "rad4disp-dll"
+version = "0.0.0"
+edition = "2021"
+description = "rad4disp.dll, the display driver for the PsiTech RAD4: gdi-core's platform over the CPU-push head of the rad4 crate, under stock win32k.sys and rad4.sys"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+# nothing is ever stored to the board: the screen the pushing build's hash must equal
+punt = []
+
+[dependencies]
+gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+rad4 = { path = "../../crates/rad4" }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["winddi"] }
+nt-mem = { path = "../../crates/nt-mem" }

@@ -15,21 +15,24 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/seeq8003/build.sh
 ```
 
 It ends with `tools/toolchain/check-ndis.py`: machine `0x166`, native subsystem, relocations,
-no `.bss`, and imports from `ndis.sys` and `hal.dll` only, from a fixed
+no `.bss`, and imports from `ndis.sys`, `hal.dll` and `DbgPrint`, from a fixed
 list of names.
 
 Design: NDIS 3.0 characteristics (NT 4.0 takes them, and every NDIS call is an
 export rather than a header macro). The HPC3 channels and the Seeq are mapped
-with `NdisMMapIoSpace`; the 16-entry receive and transmit rings and their
+with `NdisMMapIoSpace`; `NdisMAllocateMapRegisters` makes NDIS create the DMA
+adapter (shared memory fails without it) and is freed on halt and on every
+failed start; the 16-entry receive and transmit rings and their
 buffers are one uncached `NdisMAllocateSharedMemory` block (the NT 4.0 headers
 make `NdisMUpdateSharedMemory` an empty macro, so there is nothing to flush).
 Transmit copies the packet into a ring buffer and completes it at once;
 receive indicates from the ring buffer with the whole frame as lookahead and
 hands the buffer back after the indication. The interrupt handler clears the
 HPC3 interrupt with `clrint` and latches the cause; the work is in
-`MiniportHandleInterrupt`. Station address: a 6-byte device-specific block in
-the network node's resources, else the `NetworkAddress` registry value, else
-the miniport does not start.
+`MiniportHandleInterrupt`. Station address: the `NetworkAddress` registry value (the user's
+override, refused if malformed rather than replaced), else a 6-byte device-specific block in the
+network node's resources, else the miniport does not start. It logs which applied, or why none
+did, on the debug port (`DbgPrint`).
 
 Scope: one adapter, no link-state detection (the media always reads
 connected), multicast takes the Seeq's all-multicast mode and leaves the list
@@ -48,3 +51,5 @@ runs: the by-value 64-bit arguments of `NdisMMapIoSpace` and
 `NdisMAllocateSharedMemory`, that `NdisMQueryAdapterResources` returns the
 node's device-specific block, that `TransferData` is only called during the
 indication, and the MAC option bits.
+
+Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `seeq8003.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for `"Jazz-Internal Bus"`, `BusType` 0; it never writes `NetworkAddress`. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.

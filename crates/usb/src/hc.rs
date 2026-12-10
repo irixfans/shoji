@@ -5,6 +5,8 @@
 pub enum Speed {
     Low,
     Full,
+    /// 480 Mb/s: only an EHCI root port or a high speed hub's port reports it.
+    High,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,15 @@ pub enum Error {
     NoSlot,
 }
 
+/// The transaction translator a full or low speed device sits behind when the bus runs at high speed:
+/// the address of the high speed hub that holds it and the number of that hub's port the device (or the
+/// full speed hub leading to it) hangs from (USB 2.0 section 11.14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tt {
+    pub hub: u8,
+    pub port: u8,
+}
+
 /// Where a transfer goes: a device address, its speed and one endpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
@@ -33,6 +44,9 @@ pub struct Target {
     /// Endpoint number without the direction bit.
     pub endpoint: u8,
     pub max_packet: u16,
+    /// Set for a full or low speed device behind a high speed hub; `None` on a root port and for a device
+    /// that is itself high speed. A controller that cannot split transactions refuses a target that has it.
+    pub tt: Option<Tt>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +74,9 @@ pub enum Poll {
 
 pub trait HostController {
     fn stall_us(&mut self, us: u32);
+    /// A free-running count of 1 ms frames that wraps at 65536: the clock a class driver times key
+    /// repeat by. The controller's own frame counter, so it needs no kernel clock.
+    fn frame_number(&mut self) -> u16;
 
     /// The root hub: its port count and a port's status, power and reset. Ports count from 1.
     fn root_ports(&mut self) -> u8;

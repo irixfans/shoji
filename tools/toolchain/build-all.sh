@@ -77,9 +77,10 @@ in_tooling() {
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/ntsetup && python3 -m unittest test_refresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem)
+  (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_hivelib test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build)
+  python3 -I /src/tools/bootcheck/bootcheck lint
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)

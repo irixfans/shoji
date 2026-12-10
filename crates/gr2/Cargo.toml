@@ -11,6 +11,7 @@ mmio = { path = "../mmio", default-features = false }
 file-core = { path = "../file-core" }
 cmd-core = { path = "../cmd-core" }
 gdi-core = { path = "../gdi-core" }
+hal-display = { path = "../hal-display" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", default-features = false, features = ["rec"] }

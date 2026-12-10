@@ -5,6 +5,10 @@ sets the boot protocol and idle 0, opens the interrupt IN pipe and turns the eig
 three-byte mouse report into events. Keys leave as scan code set 1 (with the 0xe0 prefix as a flag), which is what
 NT's keyboard class driver takes, from a usage table covering the 101-key block, the keypad and the modifiers.
 
+**Hot-plug.** `Hid::rescan` runs the bus rescans, `unbind`s the pipes of the devices that left and binds what arrived; `bind`
+skips an interface already bound. A removed keyboard or mouse cannot report that its keys came up, so `unbind` queues the
+releases and the next `poll` delivers them, which keeps a key from sticking in the class driver.
+
 **Hardware.** Any USB boot keyboard or mouse; the Origin 300's IO-8 keyboard and mouse through `ohci`.
 
 **Sources.** Device Class Definition for HID 1.11 (appendices B, C and E and section 7.2) and HID Usage Tables 1.12 (table 12,

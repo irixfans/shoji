@@ -89,10 +89,10 @@ fn an_address_nothing_answers_to_times_out_and_the_next_transfer_still_works() {
     let mut r = rig(keyboard_and_mouse());
     let mut bus = Bus::new();
     bus.scan_root(&mut r.hc);
-    let t = Target { addr: 99, speed: Speed::Full, endpoint: 0, max_packet: 8 };
+    let t = Target { addr: 99, speed: Speed::Full, endpoint: 0, max_packet: 8, tt: None };
     let mut b = [0u8; 18];
     assert_eq!(r.hc.control(t, &Setup::get_descriptor(1, 0, 18), &mut b), Err(Error::Timeout));
-    let t = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8 };
+    let t = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8, tt: None };
     assert_eq!(r.hc.control(t, &Setup::get_descriptor(1, 0, 18), &mut b), Ok(18));
     assert_eq!(b[1], 1);
 }
@@ -101,7 +101,7 @@ fn an_address_nothing_answers_to_times_out_and_the_next_transfer_still_works() {
 fn a_request_the_device_refuses_comes_back_as_a_stall_and_the_ed_recovers() {
     let mut r = rig(keyboard_and_mouse());
     Bus::new().scan_root(&mut r.hc);
-    let t = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8 };
+    let t = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8, tt: None };
     let mut b = [0u8; 8];
     assert_eq!(r.hc.control(t, &Setup::get_descriptor(3, 0, 8), &mut b), Err(Error::Stall));
     assert_eq!(r.hc.control(t, &Setup::get_descriptor(1, 0, 8), &mut b), Ok(8));
@@ -112,7 +112,7 @@ fn a_request_the_device_refuses_comes_back_as_a_stall_and_the_ed_recovers() {
 fn a_low_speed_device_addressed_as_full_speed_does_not_answer() {
     let mut r = rig(keyboard_and_mouse());
     Bus::new().scan_root(&mut r.hc);
-    let t = Target { addr: 1, speed: Speed::Full, endpoint: 0, max_packet: 8 };
+    let t = Target { addr: 1, speed: Speed::Full, endpoint: 0, max_packet: 8, tt: None };
     let mut b = [0u8; 8];
     assert_eq!(r.hc.control(t, &Setup::get_descriptor(1, 0, 8), &mut b), Err(Error::Timeout));
 }
@@ -288,4 +288,128 @@ fn an_interrupt_pipe_is_visited_every_frame_so_any_binterval_is_met() {
         frames(&mut r, 1);
         assert_eq!(report_keys(&mut hid, &mut r.hc).1.len(), 1, "report {i} within one frame");
     }
+}
+
+fn line(r: &Rig) -> bool {
+    r.sim.0.borrow().irq_line()
+}
+
+#[test]
+fn the_controller_starts_with_every_interrupt_off_and_the_frame_ticks_do_not_raise_one() {
+    let (mut r, _hid) = bound(keyboard_and_mouse());
+    assert_eq!(r.sim.0.borrow().int_enable, 0);
+    frames(&mut r, 5);
+    assert!(!line(&r));
+    assert!(!r.hc.irq_claim(), "a controller that raised nothing is not claimed");
+}
+
+#[test]
+fn enabling_sets_the_master_bit_and_the_done_queue_source_only() {
+    let mut r = rig(keyboard_and_mouse());
+    r.hc.irq_enable();
+    assert_eq!(r.sim.0.borrow().int_enable, INT_MIE | INT_WDH);
+    // the start of frame fires every millisecond and must not be an interrupt source
+    frames(&mut r, 5);
+    assert!(!line(&r));
+    assert!(!r.hc.irq_claim());
+}
+
+#[test]
+fn a_completed_report_raises_the_interrupt_and_the_claim_masks_it_without_acknowledging() {
+    let (mut r, _hid) = bound(keyboard_and_mouse());
+    r.hc.irq_enable();
+    press(&r, 0, &[0, 0, 5, 0, 0, 0, 0, 0]);
+    frames(&mut r, 20);
+    assert!(line(&r));
+    assert!(r.hc.irq_claim());
+    let s = r.sim.0.borrow();
+    assert!(!s.irq_line(), "the line drops once the master enable is cleared");
+    assert_eq!(s.int_enable, INT_WDH, "only the master enable was cleared");
+    assert_ne!(s.int_status & INT_WDH, 0, "the done queue is left for the poll to acknowledge");
+}
+
+#[test]
+fn the_poll_acknowledges_and_rearming_does_not_refire() {
+    let (mut r, mut hid) = bound(keyboard_and_mouse());
+    r.hc.irq_enable();
+    press(&r, 0, &[0, 0, 5, 0, 0, 0, 0, 0]);
+    frames(&mut r, 20);
+    assert!(r.hc.irq_claim());
+    r.hc.irq_ack();
+    let (keys, _) = report_keys(&mut hid, &mut r.hc);
+    assert_eq!(keys.len(), 1);
+    r.hc.irq_enable();
+    assert!(!line(&r), "the done queue was acknowledged before the unmask");
+    // the next report interrupts again
+    press(&r, 0, &[0, 0, 0, 0, 0, 0, 0, 0]);
+    frames(&mut r, 20);
+    assert!(line(&r));
+}
+
+#[test]
+fn a_claim_needs_the_master_enable_even_with_a_source_pending() {
+    let (mut r, _hid) = bound(keyboard_and_mouse());
+    r.hc.irq_enable();
+    press(&r, 0, &[0, 0, 5, 0, 0, 0, 0, 0]);
+    frames(&mut r, 20);
+    assert!(r.hc.irq_claim());
+    assert!(!r.hc.irq_claim(), "already masked: a shared line's other device is not ours");
+}
+
+#[test]
+fn acknowledging_clears_a_pending_done_queue_so_the_line_falls() {
+    let (mut r, _hid) = bound(keyboard_and_mouse());
+    r.hc.irq_enable();
+    press(&r, 0, &[0, 0, 5, 0, 0, 0, 0, 0]);
+    frames(&mut r, 20);
+    assert!(line(&r));
+    r.hc.irq_ack();
+    assert!(!line(&r));
+}
+
+#[test]
+fn stop_turns_every_interrupt_off() {
+    let mut r = rig(keyboard_and_mouse());
+    r.hc.irq_enable();
+    r.hc.stop();
+    assert_eq!(r.sim.0.borrow().int_enable, 0);
+}
+
+#[test]
+fn the_frame_number_follows_the_controllers_counter_and_wraps_at_65536() {
+    let mut r = rig(keyboard_and_mouse());
+    let start = r.hc.frame_number();
+    frames(&mut r, 100);
+    assert_eq!(r.hc.frame_number().wrapping_sub(start), 100, "one count per millisecond frame");
+    frames(&mut r, 65_536);
+    assert_eq!(r.hc.frame_number().wrapping_sub(start), 100, "a full turn is back where it was");
+}
+
+#[test]
+fn a_keyboards_leds_cross_the_control_pipe_as_an_output_report_with_a_data_stage() {
+    let (mut r, mut hid) = bound(keyboard_and_mouse());
+    hid.set_leds(usbhid::LED_CAPS_LOCK | usbhid::LED_NUM_LOCK);
+    hid.sync_leds(&mut r.hc);
+    let s = r.sim.0.borrow();
+    let Some(Dev::Keyboard(k)) = s.topo.root[0].node.as_ref().map(|n| &n.dev) else { unreachable!() };
+    assert_eq!(k.set_reports, [[0b011]]);
+    drop(s);
+    clean(&r);
+}
+
+#[test]
+fn a_high_speed_target_or_one_behind_a_translator_is_refused_untouched() {
+    let mut r = rig(keyboard_and_mouse());
+    Bus::new().scan_root(&mut r.hc);
+    let mut b = [0u8; 8];
+    let high = Target { addr: 1, speed: Speed::High, endpoint: 0, max_packet: 64, tt: None };
+    let split = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8, tt: Some(usb::Tt { hub: 2, port: 1 }) };
+    for t in [high, split] {
+        assert_eq!(r.hc.control(t, &Setup::get_descriptor(1, 0, 8), &mut b), Err(Error::Unsupported));
+        assert_eq!(r.hc.open_interrupt(t, 10), Err(Error::Unsupported));
+    }
+    assert!(r.hc.pipes.iter().all(Option::is_none));
+    let low = Target { addr: 1, speed: Speed::Low, endpoint: 0, max_packet: 8, tt: None };
+    assert_eq!(r.hc.control(low, &Setup::get_descriptor(1, 0, 8), &mut b), Ok(8));
+    clean(&r);
 }

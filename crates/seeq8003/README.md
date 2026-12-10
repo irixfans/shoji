@@ -19,7 +19,8 @@ scans, but the note does not say which copy the page citations came from.
 
 Chips reading repository: the commit the windy design pins (`07d75a13`). The pages were not re-read for this README.
 
-**Build and test.** The crate has no tests of its own. Its code runs under the host tests of `ip22hw`
+**Build and test.** The crate's own tests (`station_tests.rs`) cover the station address order, the registry
+value before the node's block. The rest of its code runs under the host tests of `ip22hw`
 (`tests_enet.rs` and `tests_enet_cfg.rs`):
 
 ```sh

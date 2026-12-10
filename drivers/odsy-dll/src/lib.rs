@@ -9,6 +9,7 @@ use core::mem::size_of;
 use core::ptr::null_mut;
 
 use cmd_core::Stall;
+use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
 #[cfg(feature = "punt")]
 use gdi_core::Chip as _;
@@ -66,6 +67,12 @@ impl Driver for OdsyDriver {
     type Chip = Board;
     const NAME: &'static str = "odsy";
     const CUT_ESCAPE: bool = cfg!(feature = "cut-check");
+    const GL: bool = true;
+
+    /// The CPU path's one format; the board's own (single-buffered, no depth, 10/10/10/2) are not built.
+    fn pixel_formats() -> &'static [PixelFormat] {
+        glesc::CPU_ONLY
+    }
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {
         let mut r = RegsReply::default();
@@ -76,7 +83,7 @@ impl Driver for OdsyDriver {
             return None;
         }
         let win = Window { base: 0, lane };
-        let gdi = Gdi::new(Bus(Mapped(r.base as *mut u8)), Fifo::standard(win));
+        let gdi = Gdi::new(Bus(Mapped(r.base as *mut u8)), Fifo::standard(win)).with_window(win);
         #[cfg(feature = "punt")]
         return Some(Punt(gdi));
         #[cfg(not(feature = "punt"))]

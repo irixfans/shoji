@@ -5,12 +5,14 @@ use cmd_core::{Accounting, Error, Stall, Timeout};
 use mgras_defs::mgras::{
     HQ_CTXSW_START_OFFSET, HQ_CTXSW_START_VALUE, HQ_CTXSW_WAIT_MASK, HQ_CTXSW_WAIT_OFFSET, HQ_FIFO_CTL0_OFFSET, HQ_FIFO_CTL2_OFFSET, HQ_FIFO_CTL3_OFFSET,
     HQ_FIFO_LOWATER_OFFSET, HQ_INTR_PENDING_CLEAR_OFFSET, HQ_INTR_SRC_CTX_ACK1, HQ_INTR_SRC_CTX_ACK2, HQ_INTR_STATUS_OFFSET, PP1_SELECT_ADDR,
-    VC3_REG_CURS_CONTROL, VC3_REG_DISPLAY_CONTROL, WINDOW_MODE_MAIN_ADDR, XMAP_INDEX_ADDR,
+    RSS_RE_SELECT_PIO_ADDR, VC3_REG_CURS_CONTROL, VC3_REG_DISPLAY_CONTROL, WINDOW_MODE_MAIN_ADDR, XMAP_INDEX_ADDR,
 };
+use mgras_defs::mgras::pp1_config;
 use mgras_defs::re4;
 use mmio::{Io, Lane};
 
 use crate::fifo::Fifo;
+use crate::layout::Host;
 use crate::packet::packet;
 
 /// The HQ4 FIFO threshold words the public driver writes, as offset and value: command high water, low water and delay,
@@ -60,13 +62,41 @@ pub const RASTER_STATE: [(u64, u32); 8] = [
     (re4::window_origin::OFFSET, 0x03ff_0000),
 ];
 
+/// The XMAP data port under index 0, which holds the pixel processors' configuration word (gr4 `two-re`). The kernel's final value for it,
+/// with the raster engine count less one in bits 21:20 (established, every writer it lists).
+const XMAP_CONFIG_ADDR: u32 = 0x71d00;
+const XMAP_CONFIG: u32 = 0x0008_073f;
+/// The raster select value that reaches both engines; the kernel leaves it there after its per-engine loops (established). The write goes
+/// through the programmed I/O window the diagnostic uses for it (address inferred); the packet path to that register is not established.
+const SELECT_BOTH_ENGINES: u32 = 4;
+
 /// The XMAP main mode of window 0 the public driver writes: a 24-bit RGB format (format field 4, colour map block 29).
 pub const MAIN_MODE_RGB: u32 = 0x0000_07a4;
 
+/// Why the set-up did not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// Nothing was written: the board is on a GIO slot, whose set-up is not known (the HQ3 thresholds the kernel programs and its
+    /// context-switch protocol are not documented), or its raster engine count is none the set-up handles (one or two).
+    Unsupported,
+    /// The FIFO writer or a wait gave up; the board is marked dead where the accounting says so.
+    Board(Error),
+}
+
+impl From<Error> for StartError {
+    fn from(e: Error) -> StartError {
+        StartError::Board(e)
+    }
+}
+
 /// Sets the board up for 24-bit RGB drawing at the default window: FIFO thresholds, the cursor off, the raster state, then
-/// the XMAP's PP1 select, index 0 and main mode. The packets go through the bounded FIFO writer, so a board that stops
-/// draining ends the call with its error and the board marked dead.
-pub fn start_desktop<B: Io + Stall>(b: &mut B, fifo: &Fifo, acct: &mut Accounting) -> Result<(), Error> {
+/// the XMAP's PP1 select, index 0 and main mode. On a two-engine board both raster engines are selected before the raster state
+/// and the pixel processors are told the count. `re_count` is the board's, from [`crate::Variant`]. The packets go through the bounded FIFO
+/// writer, so a board that stops draining ends the call with its error and the board marked dead.
+pub fn start_desktop<B: Io + Stall>(b: &mut B, fifo: &Fifo, acct: &mut Accounting, re_count: u32) -> Result<(), StartError> {
+    if fifo.host != Host::Xio || !matches!(re_count, 1 | 2) {
+        return Err(StartError::Unsupported);
+    }
     let (base, lane) = (fifo.base, fifo.lane);
     for (off, v) in FIFO_THRESHOLDS {
         lane.write32(b, base + off as u64, v);
@@ -74,10 +104,17 @@ pub fn start_desktop<B: Io + Stall>(b: &mut B, fifo: &Fifo, acct: &mut Accountin
     lane.write32(b, base + VC3_INDEX_DATA_OFFSET as u64, VC3_CURSOR_OFF);
     b.sync();
     select_default_context(b, fifo)?;
+    if re_count == 2 {
+        lane.write32(b, base + RSS_RE_SELECT_PIO_ADDR as u64, SELECT_BOTH_ENGINES);
+        b.sync();
+    }
     let packets: [u64; 8] = core::array::from_fn(|i| packet(RASTER_STATE[i].0, RASTER_STATE[i].1, false));
     fifo.send(b, acct, &packets)?;
     byte(b, lane, base + PP1_SELECT_ADDR as u64, 0x01);
     byte(b, lane, base + XMAP_INDEX_ADDR as u64, 0x00);
+    if re_count == 2 {
+        lane.write32(b, base + XMAP_CONFIG_ADDR as u64, pp1_config::re_count_less_one::set(XMAP_CONFIG, re_count - 1));
+    }
     lane.write32(b, base + WINDOW_MODE_MAIN_ADDR as u64, MAIN_MODE_RGB);
     lane.write32(b, base + VC3_INDEX_DATA_OFFSET as u64, VC3_DISPLAY_ON);
     b.sync();

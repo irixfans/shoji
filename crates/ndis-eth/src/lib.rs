@@ -6,7 +6,11 @@
 #[cfg(test)]
 extern crate std;
 #[cfg(test)]
+mod addr_tests;
+#[cfg(test)]
 mod tests;
+
+pub mod addr;
 
 pub const HEADER: usize = 14;
 pub const MAX_FRAME: usize = 1514;

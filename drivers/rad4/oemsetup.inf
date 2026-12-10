@@ -1,0 +1,62 @@
+; PsiTech RAD4 display driver disk. NT 4.0's Display applet reads it: Display, Settings, Display Type, Change, Have Disk, then this directory.
+; Layout follows the NT 4.0 DDK's video INF generator (videoinf.exe). Not yet run on a guest: the applet's reading of it is unprobed.
+[Version]
+Signature="$CHICAGO$"
+Provider=%Mfg%
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+
+[DestinationDirs]
+DefaultDestDir = 11
+rad4.Miniport = 12
+rad4.Display = 11
+
+[Manufacturer]
+%Mfg% = rad4.Mfg
+
+[rad4.Mfg]
+%rad4Desc% = rad4
+
+[rad4]
+CopyFiles = rad4.Miniport, rad4.Display
+AddReg = rad4.SoftwareSettings
+AddService = rad4, 0x00000002, rad4_Service_Inst, rad4_EventLog_Inst
+
+[rad4.Miniport]
+rad4.sys
+
+[rad4.Display]
+rad4disp.dll
+
+[rad4_Service_Inst]
+ServiceType = 1
+StartType = 1
+ErrorControl = 0
+LoadOrderGroup = Video
+ServiceBinary = %12%\rad4.sys
+
+[rad4_EventLog_Inst]
+AddReg = rad4_EventLog_AddReg
+
+[rad4_EventLog_AddReg]
+HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\rad4.sys"
+HKR,,TypesSupported,0x00010001,7
+
+[rad4.SoftwareSettings]
+HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,rad4disp
+HKR,,VgaCompatible,%REG_DWORD%,0
+
+[SourceDisksNames.mips]
+1 = %DiskId%,,,""
+
+[SourceDisksFiles]
+rad4.sys = 1
+rad4disp.dll = 1
+
+[Strings]
+REG_SZ = 0x00000000
+REG_MULTI_SZ = 0x00010000
+REG_DWORD = 0x00010001
+Mfg = "Shoji"
+DiskId = "PsiTech RAD4 driver disk"
+rad4Desc = "PsiTech RAD4 graphics"

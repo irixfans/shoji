@@ -24,6 +24,11 @@ struct Fake {
     /// Byte offset of the buffer pointer in the ring.
     at: u32,
     running: bool,
+    /// Channel 1: the byte offset of its buffer pointer in the record ring, whether it runs, and a configuration word that
+    /// does not stick.
+    rec_at: u32,
+    rec_running: bool,
+    refuse_rec_cfg: bool,
 }
 
 impl Fake {
@@ -42,6 +47,31 @@ impl Fake {
             layout,
             at: 0,
             running: false,
+            rec_at: 0,
+            rec_running: false,
+            refuse_rec_cfg: false,
+        }
+    }
+
+    /// The codec delivers `frames` to channel 1, which stores them if it runs and its receive port is on.
+    fn feed(&mut self, frames: &[(i16, i16)]) {
+        for &(l, r) in frames {
+            if !self.rec_running || self.port(DMA_PORT_EN) & PORT_CODEC_RX == 0 {
+                return;
+            }
+            let little = self.regs.get(&REC_CTRL).copied().unwrap_or(0) & CTRL_LITTLE != 0;
+            let put = |off: u32, w: u32| unsafe {
+                let p = self.mem.add(REC_RING_AT + off as usize).cast::<u32>();
+                core::ptr::write_volatile(p, if little { w } else { w.swap_bytes() });
+            };
+            match self.layout {
+                Layout::Words => {
+                    put(self.rec_at, ((l as i32) << 8) as u32);
+                    put(self.rec_at + 4, ((r as i32) << 8) as u32);
+                }
+                Layout::Packed => put(self.rec_at, (r as u16 as u32) << 16 | l as u16 as u32),
+            }
+            self.rec_at = (self.rec_at + self.layout.frame_bytes()) % RING_BYTES as u32;
         }
     }
 
@@ -92,6 +122,7 @@ impl Io for Fake {
                 self.regs.get(&ISR).copied().unwrap_or(0) & !ISR_BUSY | busy as u32
             }
             PBUS_BP => BUS + 4096 + self.at,
+            REC_BP => BUS + REC_RING_AT as u32 + self.rec_at,
             p if (IDR..IDR + 0x40).contains(&p) => self.idr[((p - IDR) / 0x10) as usize] as u32,
             p => self.regs.get(&p).copied().unwrap_or(0),
         };
@@ -125,6 +156,17 @@ impl Io for Fake {
                 }
                 self.regs.insert(pa, v);
             }
+            REC_CTRL => {
+                if v & CTRL_ACT_LD != 0 {
+                    self.rec_running = v & CTRL_ACT != 0;
+                    if self.rec_running {
+                        assert!(v & CTRL_RECEIVE != 0, "channel 1 is a receive channel");
+                        self.rec_at = 0;
+                    }
+                }
+                self.regs.insert(pa, v);
+            }
+            CFGDMA_REC if self.refuse_rec_cfg => {}
             p => {
                 self.regs.insert(p, v);
             }
@@ -474,4 +516,232 @@ fn the_queue_refuses_partial_frames_and_a_full_queue() {
         assert!(unsafe { r.p.submit(t, d.as_ptr(), 4) });
     }
     assert!(!unsafe { r.p.submit(99, d.as_ptr(), 4) });
+}
+
+fn recorder_rig(layout: Layout) -> (Rig, Recorder) {
+    let mut r = rig(layout);
+    r.p.chip.init().unwrap();
+    (r, Recorder::new())
+}
+
+/// The codec delivers `frames`, `chunk` at a time, with the driver's timer between.
+fn record(r: &mut Rig, rec: &mut Recorder, frames: &[(i16, i16)], chunk: usize) {
+    for c in frames.chunks(chunk) {
+        fake(r).feed(c);
+        rec.pump(&mut r.p.chip);
+    }
+}
+
+/// Queues a buffer of `frames` 16-bit stereo frames; its bytes stay in `keep`.
+fn queue(rec: &mut Recorder, keep: &mut Vec<Vec<u8>>, tag: usize, frames: usize) {
+    keep.push(vec![0xee; frames * 4]);
+    let b = keep.last_mut().unwrap();
+    assert!(unsafe { rec.submit(tag, b.as_mut_ptr(), b.len() as u32) });
+}
+
+fn frames_of(b: &[u8]) -> Vec<(i16, i16)> {
+    b.chunks(4).map(|f| (i16::from_le_bytes([f[0], f[1]]), i16::from_le_bytes([f[2], f[3]]))).collect()
+}
+
+fn recorded(rec: &mut Recorder) -> Vec<Done> {
+    std::iter::from_fn(|| rec.take_done()).collect()
+}
+
+#[test]
+fn init_gives_codec_b_its_own_generator_and_a_rate_change_leaves_the_output_clock_alone() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let f = fake(&mut r);
+    assert!(f.ind_log.contains(&(BRES_C1 + 0x100, 0, 0)) && f.ind_log.contains(&(BRES_C2 + 0x100, 0, 0xffff)), "generator 2 at 48 kHz");
+    f.ind_log.clear();
+    assert!(rec.set_format(&mut r.p.chip, Format { channels: 2, bits: 16, rate: 44100 }));
+    assert_eq!(fake(&mut r).ind_log, [(0x2208, 0, 0xffff), (0x2204, 1, 0), (0x2208, 1, 0xffff)]);
+    assert!(!rec.set_format(&mut r.p.chip, Format { channels: 2, bits: 16, rate: 3000 }));
+    assert_eq!(rec.format().rate, 44100);
+}
+
+#[test]
+fn codec_b_starts_on_channel_1_in_the_documented_order_with_its_own_looping_ring() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    fake(&mut r).ops.clear();
+    fake(&mut r).ind_log.clear();
+    assert!(rec.start(&mut r.p.chip));
+    let f = fake(&mut r);
+    let pos = |pred: &dyn Fn(&(u64, u32)) -> bool| f.ops.iter().position(|o| pred(o)).unwrap();
+    let cfg = pos(&|o| o.0 == CFGDMA_REC);
+    let drv = pos(&|o| o.0 == IAR && o.1 == DMA_DRV as u32);
+    let dp = pos(&|o| o.0 == REC_DP);
+    let ctrl = f.ops.iter().rposition(|o| o.0 == REC_CTRL).unwrap();
+    assert_eq!(f.ops[cfg].1, CFGDMA_16BIT);
+    assert_eq!(f.ops[dp].1, BUS + REC_DESCS_AT as u32);
+    assert_eq!(f.ops[ctrl].1, CTRL_RECEIVE | CTRL_REAL_TIME | CTRL_ACT_LD | CTRL_ACT | CTRL_LITTLE | 16 << 24 | 9 << 16 | 16 << 8);
+    assert!(cfg < drv && drv < dp && dp < ctrl);
+    assert_eq!(f.ind_log[1..3], [(ADC_C2, 0, 0), (ADC_C1, 1 | 2 << 3 | 2 << 8, 0)], "no gain, unmuted; channel 1, generator 2, stereo");
+    assert_eq!(f.port(DMA_DRV), 2);
+    assert_eq!(f.port(DMA_PORT_EN) & PORT_CODEC_RX, PORT_CODEC_RX, "the port opens after the channel starts");
+    let d = |i: usize| (0..4).map(|k| unsafe { core::ptr::read_volatile(f.mem.add(REC_DESCS_AT).cast::<u32>().add(i * 4 + k)) }).collect::<Vec<_>>();
+    for i in 0..DESCS {
+        let next = BUS + REC_DESCS_AT as u32 + (i as u32 + 1) % DESCS as u32 * 16;
+        assert_eq!(d(i), [BUS + REC_RING_AT as u32 + i as u32 * 4096, 4096, next, 0], "descriptor {i}");
+    }
+}
+
+#[test]
+fn a_configuration_word_that_does_not_stick_leaves_the_recording_stopped() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    fake(&mut r).refuse_rec_cfg = true;
+    assert!(!rec.start(&mut r.p.chip));
+    assert!(!rec.is_started());
+    let f = fake(&mut r);
+    assert!(!f.rec_running && f.port(DMA_PORT_EN) & PORT_CODEC_RX == 0);
+}
+
+#[test]
+fn both_layouts_record_what_the_codec_delivers_exactly_across_ring_laps() {
+    for layout in [Layout::Words, Layout::Packed] {
+        let (mut r, mut rec) = recorder_rig(layout);
+        let mut keep = Vec::new();
+        // three buffers of 12000 frames: more than the ring holds, in a ring of 8192 or 16384 frames
+        for tag in 1..=3 {
+            queue(&mut rec, &mut keep, tag, 12000);
+        }
+        assert!(rec.start(&mut r.p.chip));
+        let src = ramp(11, 36000);
+        record(&mut r, &mut rec, &src, 480);
+        let got: Vec<_> = keep.iter().flat_map(|b| frames_of(b)).collect();
+        assert_eq!(got, src, "{layout:?}");
+        assert_eq!(recorded(&mut rec), (1..=3).map(|tag| Done { tag, bytes: 12000 * 4 }).collect::<Vec<_>>());
+        assert_eq!(rec.bytes(), 36000 * 4);
+    }
+}
+
+#[test]
+fn a_buffer_completes_only_when_the_channel_has_stored_all_of_it() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 1000);
+    queue(&mut rec, &mut keep, 2, 1000);
+    rec.start(&mut r.p.chip);
+    let src = ramp(3, 2000);
+    record(&mut r, &mut rec, &src[..999], 100);
+    assert!(recorded(&mut rec).is_empty());
+    record(&mut r, &mut rec, &src[999..1000], 1);
+    assert_eq!(recorded(&mut rec), [Done { tag: 1, bytes: 4000 }]);
+    record(&mut r, &mut rec, &src[1000..], 100);
+    assert_eq!(recorded(&mut rec), [Done { tag: 2, bytes: 4000 }]);
+}
+
+#[test]
+fn frames_that_arrive_with_no_buffer_queued_are_dropped() {
+    let (mut r, mut rec) = recorder_rig(Layout::Packed);
+    rec.start(&mut r.p.chip);
+    let src = ramp(1, 600);
+    record(&mut r, &mut rec, &src[..300], 100);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 300);
+    record(&mut r, &mut rec, &src[300..], 100);
+    assert_eq!(frames_of(&keep[0]), src[300..]);
+}
+
+#[test]
+fn stop_returns_the_partly_filled_buffer_and_keeps_the_rest_queued() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 1000);
+    queue(&mut rec, &mut keep, 2, 1000);
+    rec.start(&mut r.p.chip);
+    let src = ramp(9, 400);
+    // the frames stored since the last poll are taken by the stop itself
+    fake(&mut r).feed(&src);
+    rec.stop(&mut r.p.chip);
+    assert_eq!(recorded(&mut rec), [Done { tag: 1, bytes: 1600 }]);
+    assert_eq!(frames_of(&keep[0])[..400], src[..]);
+    assert!(!fake(&mut r).rec_running && !rec.is_started());
+    assert!(!rec.is_idle(), "the second buffer stays queued");
+    // a second run starts from the first frame again
+    assert!(rec.start(&mut r.p.chip));
+    record(&mut r, &mut rec, &ramp(50, 1000), 250);
+    assert_eq!(recorded(&mut rec), [Done { tag: 2, bytes: 4000 }]);
+    assert_eq!(frames_of(&keep[1]), ramp(50, 1000));
+}
+
+#[test]
+fn reset_returns_every_buffer_with_what_it_holds_and_zeroes_the_position() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 100);
+    queue(&mut rec, &mut keep, 2, 100);
+    queue(&mut rec, &mut keep, 3, 100);
+    rec.start(&mut r.p.chip);
+    record(&mut r, &mut rec, &ramp(1, 130), 130);
+    rec.reset(&mut r.p.chip);
+    assert_eq!(recorded(&mut rec), [Done { tag: 1, bytes: 400 }, Done { tag: 2, bytes: 120 }, Done { tag: 3, bytes: 0 }]);
+    assert_eq!(rec.bytes(), 0);
+    assert!(rec.is_idle() && !fake(&mut r).rec_running);
+}
+
+#[test]
+fn eight_bit_and_mono_buffers_take_the_stereo_frames_narrowed() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    assert!(rec.set_format(&mut r.p.chip, Format { channels: 1, bits: 8, rate: 22050 }));
+    let mut buf = [0u8; 4];
+    assert!(unsafe { rec.submit(1, buf.as_mut_ptr(), 4) });
+    rec.start(&mut r.p.chip);
+    record(&mut r, &mut rec, &[(0, 0), (127 << 8, 127 << 8), (-128 << 8, -128 << 8), (512, 0)], 4);
+    assert_eq!(buf, [128, 255, 0, 129], "a mono frame is the mean of the two sides");
+    assert!(!rec.set_format(&mut r.p.chip, Format { channels: 2, bits: 16, rate: 44100 }), "not while recording");
+}
+
+#[test]
+fn a_queue_refuses_partial_frames_a_full_queue_and_a_format_change_with_buffers_queued() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut d = [0u8; 8];
+    assert!(!unsafe { rec.submit(1, d.as_mut_ptr(), 3) });
+    for t in 0..SLOTS {
+        assert!(unsafe { rec.submit(t, d.as_mut_ptr(), 4) });
+    }
+    assert!(!unsafe { rec.submit(99, d.as_mut_ptr(), 4) });
+    assert!(!rec.set_format(&mut r.p.chip, Format { channels: 2, bits: 16, rate: 11025 }));
+}
+
+#[test]
+fn recording_and_playing_together_keep_both_channels_ports_and_clocks() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let (mut keep, mut out) = (Vec::new(), Vec::new());
+    assert!(rec.set_format(&mut r.p.chip, Format { channels: 2, bits: 16, rate: 44100 }));
+    queue(&mut rec, &mut keep, 1, 3000);
+    assert!(r.p.set_format(Format { channels: 2, bits: 16, rate: 22050 }));
+    submit(&mut r, &mut out, 1, &ramp(0, 3000));
+    r.p.pump();
+    rec.start(&mut r.p.chip);
+    let f = fake(&mut r);
+    assert_eq!(f.port(DMA_DRV), 3, "channels 0 and 1 are both driven");
+    assert_eq!(f.port(DMA_PORT_EN) & (PORT_CODEC_TX | PORT_CODEC_RX), PORT_CODEC_TX | PORT_CODEC_RX);
+    assert_eq!((f.port(BRES_C1), f.port(BRES_C1 + 0x100)), (1, 1), "generator 1 on the 44.1 kHz master at half rate; generator 2 full");
+    assert_eq!(f.ind.get(&(BRES_C2)).copied(), Some((1, 0xfffe)));
+    assert_eq!(f.ind.get(&(BRES_C2 + 0x100)).copied(), Some((1, 0xffff)));
+    // the codec's input and output run at once
+    let src = ramp(77, 3000);
+    for _ in 0..6 {
+        fake(&mut r).step(500);
+        r.p.pump();
+    }
+    record(&mut r, &mut rec, &src, 500);
+    assert_eq!(frames_of(&keep[0]), src);
+    assert_eq!(fake(&mut r).out[..3000], ramp(0, 3000)[..]);
+    // the output stopping leaves the input's port and drive bit alone
+    r.p.reset();
+    let f = fake(&mut r);
+    assert_eq!(f.port(DMA_PORT_EN) & PORT_CODEC_RX, PORT_CODEC_RX);
+    assert_eq!(f.port(DMA_DRV), 3);
+}
+
+#[test]
+fn a_buffer_pointer_outside_the_ring_is_not_read() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 100);
+    rec.start(&mut r.p.chip);
+    fake(&mut r).rec_at = RING_BYTES as u32 + 8;
+    rec.pump(&mut r.p.chip);
+    assert!(!rec.has_done() && rec.bytes() == 0);
 }

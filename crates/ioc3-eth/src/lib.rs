@@ -10,8 +10,12 @@ use core::ptr::{read_volatile, write_volatile};
 use mmio::Io;
 use ndis_eth::{filter, Counters};
 
+pub mod onewire;
+
 /// Register offsets from the card's memory BAR0.
 pub mod reg {
+    /// MicroLAN control: one write is one timed one-wire slot.
+    pub const MLAN: u64 = 0x30;
     pub const GPCR_S: u64 = 0x34;
     pub const GPPR5: u64 = 0x54;
     pub const MCR: u64 = 0xf0;
@@ -632,5 +636,7 @@ impl<B: Bus> Nic<B> {
     }
 }
 
+#[cfg(test)]
+mod onewire_tests;
 #[cfg(test)]
 mod tests;

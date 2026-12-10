@@ -1,9 +1,11 @@
-//! The text-mode start as data: the order the vendor kernel and PROM start a board below revision 4, one
-//! entry per store or small run of stores, executed by [`text_start`]. Values that depend on the board or on
-//! the user's files are [`Val`]s and [`Data`]; everything else is a number from the gr2 repository's pages.
+//! The text-mode start as data: the order the vendor kernel and PROM start a board, one entry per store or small
+//! run of stores, executed by [`text_start`]. The clock load is the one part that differs by revision (a 17-byte table
+//! below 4, a 56-bit serial word from 4 up); the rest is shared. Values that depend on the board or on the user's
+//! files are [`Val`]s and [`Data`]; everything else is a number from the gr2 repository's pages.
 use crate::image::Image;
 use crate::load;
 use crate::probe::{xmap5_chip, Board, Unsupported};
+use crate::timing::Rate;
 use crate::Window;
 use cmd_core::{Stall, Wait};
 use gr2_defs::{bt457, clock, ge7, hq2, vc1_express as vc1, xmap5};
@@ -27,8 +29,10 @@ pub enum Val {
     Width,
     WidthM1,
     HeightM1,
-    /// Clock select: 2 for monitor code 1, else 1.
+    /// Clock select below revision 4: 2 for monitor code 1, else 1.
     ClockSel,
+    /// `port0` from revision 4 up: 7, or 0x47 on a second graphics board (`Data::second_board`).
+    Port0Late,
     /// VC1 frame table pointer: 0x800 below 1026 wide, else 0x900.
     FrameTable,
     /// End of VC1's display-ID table: 0xb00 plus two bytes a line.
@@ -53,8 +57,12 @@ pub enum Op {
     Delay(u32),
     /// One of VC1's internal registers: `addrhi` 0, `addrlo` = register, then `command`.
     Vc1Reg(u8, Val),
-    /// The user's clock bytes, one store each to the clock data port.
+    /// The 17 clock bytes, one store each to the clock data port.
     ClockBytes,
+    /// The seven clock bytes as 56 single-bit stores, least significant bit first, the last with bit 1 also set.
+    ClockBits56,
+    /// VC1's display-ID tables: a line table address for every line, then the two default line tables.
+    DisplayIds,
     /// The user's VC1 SRAM images (timing, display IDs).
     Vc1Loads,
     /// A Bt457 window's start-up: read mask, blink mask, command, test, identity ramp, overlay entries.
@@ -64,19 +72,23 @@ pub enum Op {
     Repeat(u32, &'static [Op]),
 }
 
-/// A block of half-words for VC1 SRAM at byte address `addr`.
+/// A block for VC1 SRAM at byte address `addr`: big-endian half-words, as the timing file holds them.
 #[derive(Clone, Copy, Debug)]
 pub struct Vc1Load<'a> {
     pub addr: u16,
-    pub data: &'a [u16],
+    pub data: &'a [u8],
 }
 
 /// The data a start needs that is not ours to carry: the user's microcode, timing images and clock bytes.
 #[derive(Clone, Copy)]
 pub struct Data<'a> {
-    /// The 17 clock command bytes (the page's table is in [`CLOCK_BELOW_4`]).
+    /// The 17 clock command bytes below revision 4 ([`CLOCK_BELOW_4`]), or the seven of revision 4 and up
+    /// ([`crate::timing::Rate::clock7`]).
     pub clock: &'a [u8],
+    /// The timing file's blocks ([`crate::timing::Timing::loads`]).
     pub vc1: &'a [Vc1Load<'a>],
+    /// Another graphics board is live ahead of this one in the kernel's board table, which `port0` records from revision 4.
+    pub second_board: bool,
     pub hq2: &'a Image<'a>,
     pub ge7: &'a Image<'a>,
 }
@@ -87,25 +99,29 @@ pub const CLOCK_BELOW_4: [u8; 17] = [0xc4, 0x0f, 0x15, 0x20, 0x30, 0x4c, 0x50, 0
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Unsupported(Unsupported),
-    /// The clock bytes are not the 17 the protocol sends.
+    /// The clock bytes are not the 17 (below revision 4) or seven (from 4 up) the protocol sends.
     Clock { len: usize },
     Load(load::Error),
     /// A poll ran out on this port.
     Timeout { off: u64 },
 }
 
+/// VC1 SRAM: the display-ID table (a half-word a line) and the two default line tables it points at.
+const DID_TABLE: u16 = 0xb00;
+const DID_LINE: u16 = 0x1400;
+const DID_LINE_LAST: u16 = 0x1404;
 pub const BT457: [u64; 3] = [0x6c0a0, 0x6c0c0, 0x6c0e0];
-const XMAP_ALL: u64 = 0x6c1a0;
+pub(crate) const XMAP_ALL: u64 = 0x6c1a0;
 const FIFO: u64 = hq2::fifo_window::OFFSET;
 /// FIFO addresses of the console tokens and the data port.
 const INIT: u64 = FIFO + 0x644;
 const COLOR: u64 = FIFO + 0x648;
 const SBOXFI: u64 = FIFO + 0x654;
 const DATA_PORT: u64 = FIFO + 0x77c;
-const XMAP_STATUS: u64 = xmap5_chip(0) + xmap5::fifostatus::OFFSET;
-const CLUT: u64 = XMAP_ALL + xmap5::clut::OFFSET;
-const ADDRLO: u64 = XMAP_ALL + xmap5::addrlo::OFFSET;
-const ADDRHI: u64 = XMAP_ALL + xmap5::addrhi::OFFSET;
+pub(crate) const XMAP_STATUS: u64 = xmap5_chip(0) + xmap5::fifostatus::OFFSET;
+pub(crate) const CLUT: u64 = XMAP_ALL + xmap5::clut::OFFSET;
+pub(crate) const ADDRLO: u64 = XMAP_ALL + xmap5::addrlo::OFFSET;
+pub(crate) const ADDRHI: u64 = XMAP_ALL + xmap5::addrhi::OFFSET;
 
 use Op::*;
 use Val::Lit;
@@ -115,7 +131,8 @@ use Val::Lit;
 const TEXT_COLOURS: [u8; 24] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 255, 255, 0, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255];
 
 const CLUT_BLOCK: &[Op] = &[
-    WaitPort { off: XMAP_STATUS, mask: 2, want: 0, polls: 10_000, stall_us: 1 },
+    // status bit 1 set means the FIFO has room for a burst (an idle chip reads 0x02)
+    WaitPort { off: XMAP_STATUS, mask: 2, want: 2, polls: 10_000, stall_us: 1 },
     PortFill { off: CLUT, value: 0, count: 256 * 3 },
 ];
 
@@ -128,14 +145,18 @@ const UNBLANK: &[Op] = &[
     Port(BT457[2] + bt457::ctrl::OFFSET, Lit(0xff)),
 ];
 
-/// Reset, clock, back-end registers, the six HQ2 words, the console images, the start and the first
-/// tokens, the unblank and the ready word. Rated in the README: established for the stores, inferred where noted.
-pub const TEXT_START: &[Op] = &[
-    Reset,
-    Port(clock::port0::OFFSET, Val::ClockSel),
-    Port(clock::port1::OFFSET, Lit(0)),
-    ClockBytes,
-    Port(clock::port1::OFFSET, Lit(0x40)),
+/// The graphics reset, which comes before the clock on every revision.
+const START_HEAD: &[Op] = &[Reset];
+
+/// The clock start below revision 4: select, 17 bytes, load.
+const CLOCK_BELOW_4_OPS: &[Op] = &[Port(clock::port0::OFFSET, Val::ClockSel), Port(clock::port1::OFFSET, Lit(0)), ClockBytes, Port(clock::port1::OFFSET, Lit(0x40))];
+
+/// The clock start from revision 4 up: select, 56 bits, 3 us, then `port1` 0 and 1 (devices/clock, ip22-startup).
+const CLOCK_4_UP_OPS: &[Op] = &[Port(clock::port0::OFFSET, Val::Port0Late), ClockBits56, Delay(3), Port(clock::port1::OFFSET, Lit(0)), Port(clock::port1::OFFSET, Lit(1))];
+
+/// The back-end registers, the six HQ2 words, the console images, the start and the first tokens, the unblank
+/// and the ready word. Rated in the README: established for the stores, inferred where noted.
+pub const START_TAIL: &[Op] = &[
     LatchPulse,
     Dac(BT457[0]),
     Dac(BT457[1]),
@@ -148,6 +169,7 @@ pub const TEXT_START: &[Op] = &[
     Port16(vc1::sram::OFFSET, Val::Width),
     Vc1Loads,
     Vc1Reg(0, Val::FrameTable),
+    DisplayIds,
     Vc1Reg(0x14, Lit(0)),
     Vc1Reg(0x40, Lit(0xb00)),
     Vc1Reg(0x42, Val::DidEnd),
@@ -198,7 +220,7 @@ pub const TEXT_START: &[Op] = &[
     Word(ge7::ucode_ready::OFFSET, Lit(1)),
 ];
 
-fn val(v: Val, board: &Board) -> u32 {
+fn val(v: Val, board: &Board, data: &Data<'_>) -> u32 {
     match v {
         Lit(x) => x,
         Val::NumGe => board.engines as u32 | if board.engines == 8 { 0x10 } else { 0 },
@@ -211,6 +233,13 @@ fn val(v: Val, board: &Board) -> u32 {
                 2
             } else {
                 1
+            }
+        }
+        Val::Port0Late => {
+            if data.second_board {
+                0x47
+            } else {
+                7
             }
         }
         Val::FrameTable => {
@@ -242,9 +271,9 @@ impl Run<'_> {
             match *op {
                 Reset => b.graphics_reset(),
                 LatchPulse => b.retrace_latch_pulse(),
-                Word(off, v) => win.wr(b, off, val(v, board)),
-                Port(off, v) => win.port_wr(b, off, val(v, board) as u8),
-                Port16(off, v) => win.port16_wr(b, off, val(v, board) as u16),
+                Word(off, v) => win.wr(b, off, val(v, board, self.data)),
+                Port(off, v) => win.port_wr(b, off, val(v, board, self.data) as u8),
+                Port16(off, v) => win.port16_wr(b, off, val(v, board, self.data) as u16),
                 PortBytes(off, bytes) => bytes.iter().for_each(|&x| win.port_wr(b, off, x)),
                 PortFill { off, value, count } => (0..count).for_each(|_| win.port_wr(b, off, value)),
                 WaitPort { off, mask, want, polls, stall_us } => {
@@ -253,13 +282,28 @@ impl Run<'_> {
                 Delay(us) => b.stall_us(us),
                 Vc1Reg(r, v) => {
                     self.vc1_addr(b, r as u16);
-                    win.port16_wr(b, vc1::command::OFFSET, val(v, board) as u16);
+                    win.port16_wr(b, vc1::command::OFFSET, val(v, board, self.data) as u16);
                 }
                 ClockBytes => self.data.clock.iter().for_each(|&x| win.port_wr(b, clock::data::OFFSET, x)),
+                ClockBits56 => {
+                    let last = self.data.clock.len() * 8 - 1;
+                    for (i, bit) in self.data.clock.iter().flat_map(|&x| (0..8).map(move |k| x >> k & 1)).enumerate() {
+                        win.port_wr(b, clock::data::OFFSET, bit | if i == last { 2 } else { 0 });
+                    }
+                }
                 Vc1Loads => {
                     for l in self.data.vc1 {
                         self.vc1_addr(b, l.addr);
-                        l.data.iter().for_each(|&h| win.port16_wr(b, vc1::sram::OFFSET, h));
+                        l.data.chunks_exact(2).for_each(|h| win.port16_wr(b, vc1::sram::OFFSET, u16::from_be_bytes([h[0], h[1]])));
+                    }
+                }
+                DisplayIds => {
+                    let h = board.height as u32;
+                    self.vc1_addr(b, DID_TABLE);
+                    (0..h).for_each(|y| win.port16_wr(b, vc1::sram::OFFSET, if y + 1 == h { DID_LINE_LAST } else { DID_LINE }));
+                    for (addr, words) in [(DID_LINE, &[1u16, 0][..]), (DID_LINE_LAST, &[5, 0, 0, 0, 0, 0][..])] {
+                        self.vc1_addr(b, addr);
+                        words.iter().for_each(|&w| win.port16_wr(b, vc1::sram::OFFSET, w));
                     }
                 }
                 Dac(base) => {
@@ -289,16 +333,21 @@ impl Run<'_> {
     }
 }
 
-/// Starts a board below revision 4 in text mode. Refuses before any access when the board is revision 4
-/// or up, or the clock bytes are not 17.
+/// Starts a board in text mode. Refuses before any access when the clock bytes are not the count the board's
+/// revision takes, or the monitor code has no timing set.
 pub fn text_start<B: Bus>(win: &Window, b: &mut B, board: &Board, data: &Data<'_>) -> Result<(), Error> {
-    if board.revision >= 4 {
-        return Err(Error::Unsupported(Unsupported::Revision { revision: board.revision }));
-    }
-    if data.clock.len() != CLOCK_BELOW_4.len() {
+    let late = board.revision >= 4;
+    let want = if late { 7 } else { CLOCK_BELOW_4.len() };
+    if data.clock.len() != want {
         return Err(Error::Clock { len: data.clock.len() });
     }
-    Run { win, board, data }.ops(b, TEXT_START)
+    if Rate::for_monitor(board.monitor).is_none() {
+        return Err(Error::Unsupported(Unsupported::Monitor { code: board.monitor }));
+    }
+    let run = Run { win, board, data };
+    run.ops(b, START_HEAD)?;
+    run.ops(b, if late { CLOCK_4_UP_OPS } else { CLOCK_BELOW_4_OPS })?;
+    run.ops(b, START_TAIL)
 }
 
 #[cfg(test)]
@@ -328,7 +377,9 @@ mod tests {
     impl Io for Rig {
         fn io_read(&mut self, pa: u64, _: u8) -> u64 {
             self.ev.push(Ev::R(pa));
-            self.regs.get(&pa).copied().unwrap_or_else(|| self.b.load(pa) as u64)
+            // an idle XMAP5 reads busy clear, room for a burst set, in the first lane of either byte order
+            let idle = if pa == 0x6c11c { 0x0200_0002 } else { self.b.load(pa) as u64 };
+            self.regs.get(&pa).copied().unwrap_or(idle)
         }
         fn io_write(&mut self, pa: u64, _: u8, v: u64) {
             self.ev.push(Ev::W(pa, v));
@@ -356,6 +407,10 @@ mod tests {
         Board { revision: 2, backend: 1, monitor, planes: 24, z: true, engines, ge_rev: 2, class: 0, width: 1280, height: 1024 }
     }
 
+    fn board4(engines: u8, monitor: u8, revision: u8) -> Board {
+        Board { revision, backend: 2, monitor, planes: 24, z: true, engines, ge_rev: 2, class: crate::probe::init_class(revision), width: 1280, height: 1024 }
+    }
+
     fn w(e: &mut Vec<Ev>, pa: u64, v: u32) {
         e.push(Ev::W(pa, v as u64));
     }
@@ -374,14 +429,32 @@ mod tests {
         p16(e, 0x6c040, v);
     }
 
-    /// The text start written out from the gr2 pages' prose, loops and all, in the order they give.
-    fn expected(ge: u8, monitor: u8, clock: &[u8], vc1: &[(u16, &[u16])], loaded: &[Vec<Ev>; 2]) -> Vec<Ev> {
+    /// The text start written out from the gr2 pages' prose, loops and all, in the order they give. `class` is the INIT
+    /// operand; `late` is the clock protocol of revision 4 and up, with `second` choosing its `port0` value.
+    fn expected(ge: u8, monitor: u8, clock: &[u8], vc1: &[(u16, &[u16])], loaded: &[Vec<Ev>; 2], late: Option<bool>, class: u32) -> Vec<Ev> {
         let mut e = Vec::new();
         e.push(Ev::Reset);
-        p8(&mut e, 0x6c000, if monitor == 1 { 2 } else { 1 });
-        p8(&mut e, 0x6c004, 0);
-        clock.iter().for_each(|&c| p8(&mut e, 0x6c020, c));
-        p8(&mut e, 0x6c004, 0x40);
+        match late {
+            None => {
+                p8(&mut e, 0x6c000, if monitor == 1 { 2 } else { 1 });
+                p8(&mut e, 0x6c004, 0);
+                clock.iter().for_each(|&c| p8(&mut e, 0x6c020, c));
+                p8(&mut e, 0x6c004, 0x40);
+            }
+            Some(second) => {
+                p8(&mut e, 0x6c000, if second { 0x47 } else { 7 });
+                // 56 single-bit stores, byte by byte and low bit first; bit 1 joins only the very last
+                for (i, c) in clock.iter().enumerate() {
+                    for k in 0..8 {
+                        let last = i == 6 && k == 7;
+                        p8(&mut e, 0x6c020, (c >> k & 1) | if last { 2 } else { 0 });
+                    }
+                }
+                e.push(Ev::Delay(3));
+                p8(&mut e, 0x6c004, 0);
+                p8(&mut e, 0x6c004, 1);
+            }
+        }
         e.push(Ev::Latch);
         for base in [0x6c0a0u64, 0x6c0c0, 0x6c0e0] {
             for (a, c) in [(4, 0), (5, 0), (6, 0xc1), (7, 0)] {
@@ -405,6 +478,15 @@ mod tests {
             d.iter().for_each(|&h| p16(&mut e, 0x6c048, h));
         }
         vc1reg(&mut e, 0, 0x900);
+        // display IDs: a line table address per line, the last one different, then the two default line tables
+        p8(&mut e, 0x6c054, 0x0b);
+        p8(&mut e, 0x6c050, 0);
+        (0..1024).for_each(|y| p16(&mut e, 0x6c048, if y == 1023 { 0x1404 } else { 0x1400 }));
+        for (a, d) in [(0x1400u16, &[1u16, 0][..]), (0x1404, &[5, 0, 0, 0, 0, 0][..])] {
+            p8(&mut e, 0x6c054, (a >> 8) as u8);
+            p8(&mut e, 0x6c050, a as u8);
+            d.iter().for_each(|&h| p16(&mut e, 0x6c048, h));
+        }
         for (r, v) in [(0x14, 0), (0x40, 0xb00), (0x42, 0xb00 + 2048), (0x44, 0xff04), (0x60, 0)] {
             vc1reg(&mut e, r, v);
         }
@@ -439,7 +521,7 @@ mod tests {
         e.extend_from_slice(&loaded[1]);
         w(&mut e, 0x6a070, 0);
         w(&mut e, 0x6a078, 0);
-        w(&mut e, 0x40644, 0);
+        w(&mut e, 0x40644, class);
         e.push(Ev::Delay(9));
         w(&mut e, 0x40648, 0);
         w(&mut e, 0x40654, 0);
@@ -464,27 +546,67 @@ mod tests {
         [a.ev, b.ev]
     }
 
+    fn parsed() -> (std::vec::Vec<u8>, std::vec::Vec<u8>) {
+        (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()))
+    }
+
+    const WIN: Window = Window { base: 0, lane: Lane::Through };
+
+    /// Big-endian bytes of two half-words, and the half-words they should reach the port as.
+    const IMAGE: [u8; 4] = [0x12, 0x34, 0xab, 0xcd];
+    const IMAGE_HW: [u16; 2] = [0x1234, 0xabcd];
+
     #[test]
     fn the_text_start_records_the_pages_sequence_word_for_word() {
-        let (hr, gr) = (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()));
+        let (hr, gr) = parsed();
         let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
-        let images = [0x1234u16, 0xabcd];
-        let vc = [Vc1Load { addr: 0x0800, data: &images }, Vc1Load { addr: 0x0b00, data: &images[..1] }];
-        let d = Data { clock: &CLOCK_BELOW_4, vc1: &vc, hq2: &hq, ge7: &ge };
+        let vc = [Vc1Load { addr: 0x0800, data: &IMAGE }, Vc1Load { addr: 0x0400, data: &IMAGE[..2] }];
+        let d = Data { clock: &CLOCK_BELOW_4, vc1: &vc, second_board: false, hq2: &hq, ge7: &ge };
         for (engines, monitor) in [(2u8, 0u8), (8, 1)] {
             let mut rig = Rig::default();
-            text_start(&Window { base: 0, lane: Lane::Through }, &mut rig, &board(engines, monitor), &d).unwrap();
-            let want = expected(engines, monitor, &CLOCK_BELOW_4, &[(0x0800, &images), (0x0b00, &images[..1])], &loads(&hq, &ge));
+            text_start(&WIN, &mut rig, &board(engines, monitor), &d).unwrap();
+            let want = expected(engines, monitor, &CLOCK_BELOW_4, &[(0x0800, &IMAGE_HW), (0x0400, &IMAGE_HW[..1])], &loads(&hq, &ge), None, 0);
             assert_eq!(rig.ev.len(), want.len());
             assert!(rig.ev == want, "first difference at {:?}", rig.ev.iter().zip(&want).position(|(a, b)| a != b));
         }
     }
 
     #[test]
-    fn a_reversed_lane_swaps_every_port_value_and_leaves_word_stores_alone() {
-        let (hr, gr) = (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()));
+    fn a_revision_4_start_sends_the_56_bit_clock_word_and_the_revisions_class() {
+        let (hr, gr) = parsed();
         let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
-        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], hq2: &hq, ge7: &ge };
+        let vc = [Vc1Load { addr: 0x0800, data: &IMAGE }];
+        // revision, monitor code, clock set, second board, class
+        for (rev, monitor, clock, second, class) in [(4u8, 0u8, crate::timing::CLOCK7_60, false, 1u32), (6, 1, crate::timing::CLOCK7_72, true, 2), (10, 9, crate::timing::CLOCK7_72, false, 1)] {
+            let d = Data { clock: &clock, vc1: &vc, second_board: second, hq2: &hq, ge7: &ge };
+            let mut rig = Rig::default();
+            text_start(&WIN, &mut rig, &board4(2, monitor, rev), &d).unwrap();
+            let want = expected(2, monitor, &clock, &[(0x0800, &IMAGE_HW)], &loads(&hq, &ge), Some(second), class);
+            assert_eq!(rig.ev.len(), want.len());
+            assert!(rig.ev == want, "revision {rev}: first difference at {:?}", rig.ev.iter().zip(&want).position(|(a, b)| a != b));
+        }
+    }
+
+    #[test]
+    fn the_clock_word_is_the_bytes_least_significant_bit_first_with_bit_1_on_the_last_store() {
+        let (hr, gr) = parsed();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let d = Data { clock: &crate::timing::CLOCK7_72, vc1: &[], second_board: false, hq2: &hq, ge7: &ge };
+        let mut rig = Rig::default();
+        text_start(&WIN, &mut rig, &board4(1, 1, 4), &d).unwrap();
+        let bits: Vec<u8> = rig.ev.iter().filter_map(|e| if let Ev::W(0x6c020, v) = e { Some((v >> 24) as u8) } else { None }).collect();
+        assert_eq!(bits.len(), 56);
+        // byte 3 is 0x04: its only set bit is bit 2, stored 32 + 2 stores in
+        assert_eq!(bits[24..32], [0, 0, 1, 0, 0, 0, 0, 0]);
+        // the last byte is 0x06: bits 1 and 2 set, and the final store carries bit 1 on top of its own 0
+        assert_eq!(bits[48..56], [0, 1, 1, 0, 0, 0, 0, 2]);
+    }
+
+    #[test]
+    fn a_reversed_lane_swaps_every_port_value_and_leaves_word_stores_alone() {
+        let (hr, gr) = parsed();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], second_board: false, hq2: &hq, ge7: &ge };
         let (mut a, mut b) = (Rig::default(), Rig::default());
         text_start(&Window { base: 0, lane: Lane::Through }, &mut a, &board(1, 0), &d).unwrap();
         text_start(&Window { base: 0, lane: Lane::Reversed }, &mut b, &board(1, 0), &d).unwrap();
@@ -494,29 +616,43 @@ mod tests {
     }
 
     #[test]
-    fn revision_4_is_refused_before_any_access() {
-        let (hr, gr) = (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()));
+    fn a_wrong_clock_length_or_a_monitor_without_timing_is_refused_before_any_access() {
+        let (hr, gr) = parsed();
         let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
-        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], hq2: &hq, ge7: &ge };
+        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], second_board: false, hq2: &hq, ge7: &ge };
         let mut rig = Rig::default();
-        let mut bd = board(1, 0);
-        bd.revision = 4;
-        let win = Window { base: 0, lane: Lane::Through };
-        assert_eq!(text_start(&win, &mut rig, &bd, &d), Err(Error::Unsupported(Unsupported::Revision { revision: 4 })));
-        assert!(rig.ev.is_empty());
         let short = Data { clock: &CLOCK_BELOW_4[..16], ..d };
-        assert_eq!(text_start(&win, &mut rig, &board(1, 0), &short), Err(Error::Clock { len: 16 }));
+        assert_eq!(text_start(&WIN, &mut rig, &board(1, 0), &short), Err(Error::Clock { len: 16 }));
+        // seventeen bytes are not the revision 4 word
+        assert_eq!(text_start(&WIN, &mut rig, &board4(1, 0, 4), &d), Err(Error::Clock { len: 17 }));
+        for code in [6, 14] {
+            let seven = Data { clock: &crate::timing::CLOCK7_60, ..d };
+            assert_eq!(text_start(&WIN, &mut rig, &board4(1, code, 4), &seven), Err(Error::Unsupported(Unsupported::Monitor { code })));
+        }
         assert!(rig.ev.is_empty());
     }
 
     #[test]
-    fn a_stuck_colour_table_poll_times_out_on_its_port() {
+    fn a_colour_table_fifo_that_never_has_room_stops_the_start_before_the_microcode() {
         let (hr, gr) = (build(Kind::Hq2, &hq2_recs()), build(Kind::Ge7, &ge7_recs()));
         let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
-        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], hq2: &hq, ge7: &ge };
+        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], second_board: false, hq2: &hq, ge7: &ge };
+        let mut rig = Rig::default();
+        // busy clear but bit 1 clear: no room
+        rig.regs.insert(0x6c11c, 0);
+        let r = text_start(&Window { base: 0, lane: Lane::Through }, &mut rig, &board(1, 0), &d);
+        assert_eq!(r, Err(Error::Timeout { off: 0x6c11c }));
+        assert!(!rig.ev.iter().any(|e| matches!(e, Ev::W(0x60000..=0x6a07f, _))), "no microcode store");
+    }
+
+    #[test]
+    fn a_stuck_colour_table_poll_times_out_on_its_port() {
+        let (hr, gr) = parsed();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let d = Data { clock: &CLOCK_BELOW_4, vc1: &[], second_board: false, hq2: &hq, ge7: &ge };
         let mut rig = Rig::default();
         rig.regs.insert(0x6c11c, 0xffff_ffff);
-        let r = text_start(&Window { base: 0, lane: Lane::Through }, &mut rig, &board(1, 0), &d);
+        let r = text_start(&WIN, &mut rig, &board(1, 0), &d);
         assert_eq!(r, Err(Error::Timeout { off: 0x6c11c }));
     }
 }

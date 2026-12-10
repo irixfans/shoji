@@ -6,6 +6,12 @@ What an NDIS 3.0 Ethernet miniport answers to query and set requests, independen
 reports whether the filter changed, so the receiver can follow it. The driver maps the DDK's OID
 numbers and enum values in, so this crate holds none of them.
 
+`addr` picks the station address: the registry `NetworkAddress` override if the key has one, else the
+machine's own address, else a refusal with a loggable reason. It rejects zero, broadcast and
+multicast addresses, and parses the PROM's `xx:xx:xx:xx:xx:xx` text. A registry value that is present
+but unusable is refused, not replaced by the machine's address. `pick` is that order over a driver's
+machine sources; `ioc3net`, `macenet` and `seeq8003` follow it, `bcm570x` reads the chip after its reset.
+
 ## Hardware
 
 - IOC3 Ethernet on the Origin boards: [`crates/ioc3-eth`](../ioc3-eth) and the `ioc3net` driver.
@@ -16,6 +22,9 @@ numbers and enum values in, so this crate holds none of them.
 The packet filter bits and the OID set are NDIS 3.0, as the crate names them. The crate's comment
 says the driver asserts the filter bits against the DDK's values. That check is in the driver, not
 here. The IOC3 driver's sources are in the [origint notebook](../../docs/notebooks/origint.md).
+
+`addr::first_machine` asks a driver's machine sources in order and stops at the first valid address, and
+`addr::from_resource_list` reads a 6-byte device-specific block from the list `NdisMQueryAdapterResources` returns.
 
 ## Build and test
 

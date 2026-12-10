@@ -6,6 +6,8 @@ S=/src
 LINKDIR=/w/kits/win32sdk35/MSTOOLS/BIN/I386
 OUT=/w/out
 mkdir -p $OUT
+# the board back end's host tests
+sh $S/tools/toolchain/test-host.sh drivers -p mgras-gl
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always"
 # every export is a root: ldmembers keeps only what the roots reach
 ICD=DrvCopyContext,DrvCreateContext,DrvCreateLayerContext,DrvDeleteContext,DrvDescribeLayerPlane,DrvGetLayerPaletteEntries,DrvGetProcAddress,DrvRealizeLayerPalette,DrvReleaseContext,DrvSetCallbackProcs,DrvSetContext,DrvSetLayerPaletteEntries,DrvShareLists,DrvSwapLayerBuffers,DrvValidateVersion

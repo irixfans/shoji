@@ -70,7 +70,7 @@ impl Chip for Mace {
         uart::get(io, port)
     }
     unsafe fn locate(_port: usize) -> Result<serialport::PortNode, NtStatus> {
-        Ok(serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: dev::UART2, len: uart::PORT_LEN, memory: true })
+        Ok(serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: dev::UART2, len: uart::PORT_LEN, memory: true, irq: None })
     }
 }
 

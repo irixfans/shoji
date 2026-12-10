@@ -6,7 +6,7 @@ the display driver DLL links. `no_std`, over `mmio::Io`, tested on the recording
 `mgras-defs`.
 
 Every packet is a numeric register write (a software expectation from the public driver and gr4's
-`2d-transactions` page). gr4 defines no GL command tokens yet, so none is encoded. Nothing here initialises
+`2d-transactions` page). The GL command stream is separate (see below). Nothing here initialises
 the board; `check_state` only reads.
 
 What is assumed, not known:
@@ -23,6 +23,50 @@ Model gaps (from the QEMU `sgi-mgras` manual page, not run): the model reads FIF
 the poll-timeout path and the open-command report cannot be exercised on it; it takes only the console fill
 and glyph rows, so the burst and block pixel writes would be logged unimplemented; whether it answers the busy
 word at `0x020200` was not checked.
+
+## Host layouts
+
+`Host` picks the register layout: an XIO widget (Octane, Origin; HQ4) or an Indigo2 GIO64 slot (HQ3). The display node's version 2 block
+carries it (`Config::words_host`; a version 1 block is an XIO board); `Config::indigo2` names a board at `0x1f000000` or `0x1f400000`.
+On a GIO board the crate takes packets at the user command port `0x70080`, reads the FIFO level as the low seven bits of `0x70004`,
+idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word the IRIX kernel's probe tests. The pairing is gr4's
+`interrupts-and-hq3-group.md`, mostly inferred. Refused, because not known: the HQ3 set-up (`start_desktop` returns `Unsupported`
+and the miniport leaves such a board alone) and the GIO microcode load. Assumed: the FIFO limit `0x40` (the IP28 transport code's bound; the value
+the kernel programs is unknown) and that the numeric packet form is the HQ3 one (those routines return packet constants of that framing).
+
+## Board variants
+
+`read_variant` decodes the two board-version words into product, engine counts and TRAMs per path (gr4 `board-identity.md`, inferred). On a
+two-engine board (SSI, MXI and kin) `start_desktop` selects both raster engines and tells the pixel processors the count before the raster
+state, as the IRIX kernel does (`two-re.md`). What a one-engine board needs of that is unknown, so nothing is written for it.
+
+## Microcode load
+
+`ucode`, `download` and `loader` put the host-interface and GE11 programs on an Octane or Origin board from the user's own IRIX files
+(`usr/gfx/ucode`, its `MGRAS/` listings kept in place), as gr4's `microcode-download` page describes the kernel and `gfxinit` doing it.
+Nothing is bundled. `loader::load_ucode` reads the board's product and engine count, picks and reads the three files, checks sizes and the
+listing header, and only then stores: the host-interface RAM with a read-back, each engine's program and start stores, then the stall
+bit cleared. A refusal before that writes nothing.
+
+Not known, so not written: the GE read-back check (which words each of the kernel's two passes reads, from which port), so engines load
+unverified and the reply says so; the engine revision, which IRIX gets from a probe program this crate lacks, so the caller names it; whether
+the board runs the host-interface program from word 0 on the start; whether the numeric packet path still works under it; and the
+Indigo2's GIO microcode RAM, which is refused.
+
+## GL command stream
+
+`token` encodes the words the IRIX OpenGL client stores to the board's command port, from gr4 `software/opengl/gl-commands.md` and
+`icd-sequences.md`: context opener, matrices, viewport and scissor, depth, cull and shade state, lights, material, clear, primitive begin and
+end, vertex, colour and normal attributes, flush, swap, the format and buffer words and a geometry-engine table load. `frame_len` and `check`
+walk a stream by its own framing. `Fifo::send_stream` sends one to the command window as 32-bit stores (XIO: `0x120400`, the kernel's window;
+GIO: the user FIFO `0x70080`), polling the FIFO level before each burst.
+
+Every word is a software expectation (what the shipped client sends), not a board measurement. Not encoded because the page does not give the
+words or their meaning: the blend function, texture state and images, fog, polygon offset, stencil, the `0x9f04` and `0x9e00` visual words, the
+contents and destinations of the five geometry-engine tables, and the per-context image. Open: whether `0x120400` is the FIFO the packets reach
+at `0x20400` (gr4 `two-re.md`), so a caller that mixes the two should wait for idle between them; how many FIFO entries a 32-bit store takes (one
+is assumed, the cautious reading); and the swap's second half (the buffer-select write at retrace), which is not done here.
+The back end that drives this from OpenGL calls is `drivers/mgras-gl`'s `board`.
 
 ## Product, revision, sources, build and test
 

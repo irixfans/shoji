@@ -6,7 +6,8 @@
 """Compare a boot against a named check file.
 
 usage:
-  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]... [--proof]
+  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]... [--proof] [--provenance FILE]
+  bootcheck lint [--boot FILE] [CHECK.toml]...
   bootcheck hash IMAGE x,y,w,h
   bootcheck gate CHECK.toml SHOT      (SHOT: a screen, or begin-logon)
   bootcheck proof CHECK.toml OUTDIR [ppm|png]
@@ -29,11 +30,12 @@ Properties and Windows NT Diagnostics on the desktop and saves a screen of each 
 entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `nvram` reads an Origin Timekeeper image a run left
 and checks the table's checksum and the `os_type` byte (see `nvram_problems`); `nvram-seed` writes a valid table with that byte into one. `audio-make` writes the test WAV the
 `[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
-`audio_problems`).
+`audio_problems`). `lint` fails a check file that names `devrefresh`, the unrecorded developer shortcut, and a `boot` with more devrefresh calls than `LEGACY_BOOT_DEVREFRESH` (see `lint_problems`). A run on a Setup disk whose provenance (`--provenance`, or BOOTCHECK_PROVENANCE, which boot's `setup_disk` exports) says `recorded = false` ends `unrecorded` and exits 3, never `ok` (see `verdict`).
 """
 import argparse
 import hashlib
 import math
+import os
 import pathlib
 import re
 import struct
@@ -958,6 +960,60 @@ def capture_problems(check: dict, capture: bytes) -> tuple[list[str], list[str]]
     return problems, report
 
 
+EXIT_UNRECORDED = 3
+
+
+def provenance_state(path):
+    """(recorded, problems) for a Setup disk's provenance.toml: only `recorded = true` is recorded, `false` is an unrecorded disk, anything else a problem."""
+    try:
+        prov = tomllib.loads(pathlib.Path(path).read_text())
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        return False, [f"{path}: no readable provenance ({e})"]
+    if not isinstance(prov.get("recorded"), bool):
+        return False, [f"{path}: `recorded` is not true or false"]
+    return prov["recorded"], []
+
+
+def verdict(problems, recorded=True):
+    """(word, exit status) of a check. A check on a disk the cache did not record ends `unrecorded`, never `ok`, and exits with its own status."""
+    if problems:
+        return "FAILED", 1
+    return ("ok", 0) if recorded else ("unrecorded", EXIT_UNRECORDED)
+
+
+# boot's branches that still patch a Setup disk with tools/ntsetup/devrefresh, until each check runs on a disk Setup made; a new call fails lint, and removing one lowers this
+LEGACY_BOOT_DEVREFRESH = 6
+DEVREFRESH_CALL = re.compile(r"python3 (?:-I )?\S*ntsetup/devrefresh\b")
+
+
+# the station address comes from the machine; only a check named NAME-address-override may set the registry value, and boot only on a line marked so
+NETADDR = re.compile(r"\b(NET_MAC|NetworkAddress)\b")
+NETADDR_OVERRIDE_SUFFIX = "-address-override"
+NETADDR_OVERRIDE_MARK = "# netaddr-override"
+RTC_PIN = re.compile(r"-rtc\s+base=")
+
+
+def lint_problems(check_files, boot_text):
+    """Problems for the check files (a name -> text map) and boot's text: a check that names devrefresh, a station address set by a check that is not an override test or by boot, a pinned guest clock, and more devrefresh calls in boot than the ceiling."""
+    problems = []
+    for name, text in sorted(check_files.items()):
+        override = pathlib.PurePath(name).stem.endswith(NETADDR_OVERRIDE_SUFFIX)
+        for n, line in enumerate(text.splitlines(), 1):
+            if re.search(r"\bdevrefresh\b", line):
+                problems.append(f"{name}:{n}: names devrefresh, which leaves an unrecorded disk; a check runs on a disk Setup or a recorded update made")
+            if NETADDR.search(line) and not override:
+                problems.append(f"{name}:{n}: sets a station address; the machine supplies it, and only a check named *{NETADDR_OVERRIDE_SUFFIX} tests the registry override")
+    for n, line in enumerate(boot_text.splitlines(), 1):
+        if re.search(r"\bNET_MAC=", line) and not line.lstrip().startswith("#") and NETADDR_OVERRIDE_MARK not in line:
+            problems.append(f"boot:{n}: sets NET_MAC, an invented station address; the machine supplies it (an override test's line ends with `{NETADDR_OVERRIDE_MARK}`)")
+        if RTC_PIN.search(line) and not line.lstrip().startswith("#"):
+            problems.append(f"boot:{n}: pins the guest clock with -rtc base=; the one Invalid System Time report did not reproduce on a pinned clock (docs/notebooks/ip35.md)")
+    calls = [n for n, line in enumerate(boot_text.splitlines(), 1) if DEVREFRESH_CALL.search(line)]
+    if len(calls) > LEGACY_BOOT_DEVREFRESH:
+        problems.append(f"boot calls devrefresh on {len(calls)} lines ({', '.join(map(str, calls))}), more than the {LEGACY_BOOT_DEVREFRESH} it had: a new branch goes through a Setup disk or `update`")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -969,7 +1025,12 @@ def main() -> int:
     v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
     v.add_argument("--keys", type=pathlib.Path, help="the key log of the run, for a check with an [install] table")
     v.add_argument("--failed", action="append", default=[], metavar="STEP", help="a step run outside verify (audio) failed: the verdict is FAILED")
+    v.add_argument("--provenance", type=pathlib.Path, default=os.environ.get("BOOTCHECK_PROVENANCE"), metavar="FILE",
+                   help="the provenance.toml of the Setup disk the run booted (boot's setup_disk exports it as BOOTCHECK_PROVENANCE): a disk it does not record cannot end ok")
     v.add_argument("--note-file", type=pathlib.Path, help="lines printed before the verdict (an approximation the harness made); they do not fail it")
+    li = sub.add_parser("lint", help="fail a check file that names devrefresh or a station address, and a boot with new devrefresh calls, an invented NET_MAC or a pinned clock")
+    li.add_argument("checks", nargs="*", type=pathlib.Path, help="check files (default: every file in checks/)")
+    li.add_argument("--boot", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent / "boot")
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
@@ -1022,6 +1083,13 @@ def main() -> int:
     c.add_argument("src", type=pathlib.Path)
     c.add_argument("dst", type=pathlib.Path)
     a = ap.parse_args()
+    if a.cmd == "lint":
+        files = a.checks or sorted((pathlib.Path(__file__).resolve().parent / "checks").glob("*.toml"))
+        problems = lint_problems({str(f): f.read_text() for f in files}, a.boot.read_text())
+        for line in problems:
+            print(f"bootcheck: lint: {line}")
+        print(f"bootcheck: lint: {'FAILED' if problems else 'ok'} ({len(files)} check files)")
+        return 1 if problems else 0
     if a.cmd == "png":
         write_png(a.dst, *read_image(a.src))
         return 0
@@ -1112,13 +1180,20 @@ def main() -> int:
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
     problems = verify(check, a.log, shots, blobs, a.proof, a.keys) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+    recorded = True
+    if a.provenance:
+        recorded, more = provenance_state(a.provenance)
+        problems += more
+        if not recorded and not more:
+            print(f"bootcheck: {check['name']}: note: the disk is not recorded ({a.provenance})")
     for p in problems:
         print(f"bootcheck: {check['name']}: {p}")
     for line in a.note_file.read_text().splitlines() if a.note_file else []:
         if line.strip():
             print(f"bootcheck: {check['name']}: note: {line}")
-    print(f"bootcheck: {check['name']}: {'FAILED' if problems else 'ok'}")
-    return 1 if problems else 0
+    word, rc = verdict(problems, recorded)
+    print(f"bootcheck: {check['name']}: {word}")
+    return rc
 
 
 if __name__ == "__main__":

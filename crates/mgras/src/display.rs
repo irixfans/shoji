@@ -1,15 +1,25 @@
 //! The display node the firmware stage writes for a board it found, as the video port hands it to the miniport:
 //! the widget, where its window is reached, the byte-lane rule the stage's probe picked and the mode the board
-//! is driven in.
+//! is driven in. A version 2 block adds the host the board sits in (XIO widget or Indigo2 GIO slot), which picks its register layout.
 use mmio::Lane;
+
+use crate::layout::Host;
 
 /// The display node's identifier.
 pub const IDENTIFIER: &str = "SGI-MGRAS";
 
-/// Version of the device-specific block this parser reads.
+/// Version of the device-specific block with no host word, which always describes an XIO board.
 pub const VERSION: u32 = 1;
+/// The version that adds the host code as its last word.
+pub const VERSION_HOST: u32 = 2;
 /// Words in a version 1 block: version, widget, window address, window size, lane rule, width, height, bits a pixel.
 const WORDS: usize = 8;
+/// A version 2 block has the host code after those.
+const WORDS_HOST: usize = 9;
+/// Physical address of an Indigo2's GIO graphics slot (board 0) and of its second slot (board 1) (established, IP22 and IP28 board tables).
+const GIO_BOARDS: [u32; 2] = [0x1f00_0000, 0x1f40_0000];
+/// What the kernel maps of a GIO board's window; whether it decodes more is unknown (gr4 `indigo2-second-board.md`).
+pub const GIO_WINDOW_BYTES: u32 = 1 << 20;
 /// Physical address of widget 0's small window on the Octane: widget `n` is at this plus `n << 24`.
 const OCTANE_SMALL_WINDOWS: u32 = 0x1000_0000;
 /// The board decodes a 2 MiB window (inferred, gr4 `board-facts`).
@@ -40,8 +50,10 @@ pub const fn lane_from_code(c: u32) -> Option<Lane> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    pub host: Host,
+    /// The XIO widget number, or on a GIO board the board number: 0 for the graphics slot, 1 for the second slot.
     pub widget: u32,
     /// The window's address where the HAL's `Io` reaches it: in the Origin's I/O space the widget's number shifted left 24, on the
     /// Octane its small window's physical address ([`Config::octane`]).
@@ -56,7 +68,7 @@ pub struct Config {
 impl Config {
     /// The board at `widget` in the one mode this driver drives, 1280 x 1024 at 32 bits.
     pub const fn new(widget: u8, lane: Lane) -> Config {
-        Config { widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, width: 1280, height: 1024, bits_per_pixel: 32 }
+        Config { host: Host::Xio, widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, width: 1280, height: 1024, bits_per_pixel: 32 }
     }
 
     /// The board at `widget` of the Octane's Crossbow, whose small window for the widget is a physical address.
@@ -64,13 +76,38 @@ impl Config {
         Config { base: OCTANE_SMALL_WINDOWS + ((widget as u32) << 24), ..Config::new(widget, lane) }
     }
 
-    /// Whether the window is the Octane's, which the OS maps (the Origin's is reached through the KX window).
-    pub const fn is_octane(&self) -> bool {
-        self.base >= OCTANE_SMALL_WINDOWS
+    /// The Indigo2's board number `board` (0 or 1, any other is clamped to 1), at its GIO slot's physical address.
+    pub const fn indigo2(board: u8, lane: Lane) -> Config {
+        let board = if board == 0 { 0 } else { 1 };
+        Config { host: Host::Gio, widget: board as u32, base: GIO_BOARDS[board as usize], size: GIO_WINDOW_BYTES, ..Config::new(0, lane) }
     }
 
+    /// Whether the window is the Octane's, which the OS maps (the Origin's is reached through the KX window).
+    pub const fn is_octane(&self) -> bool {
+        matches!(self.host, Host::Xio) && self.base >= OCTANE_SMALL_WINDOWS
+    }
+
+    /// Whether the OS maps the window for the driver (the Octane's and the Indigo2's), rather than the KX window reaching it.
+    pub const fn is_mapped(&self) -> bool {
+        self.is_octane() || matches!(self.host, Host::Gio)
+    }
+
+    /// The version 1 block, which has no host word and so describes an XIO board only; [`Config::words_host`] describes any.
     pub const fn words(&self) -> [u32; WORDS] {
         [VERSION, self.widget, self.base, self.size, lane_code(self.lane), self.width, self.height, self.bits_per_pixel]
+    }
+
+    pub const fn words_host(&self) -> [u32; WORDS_HOST] {
+        let w = self.words();
+        [VERSION_HOST, w[1], w[2], w[3], w[4], w[5], w[6], w[7], self.host.code()]
+    }
+
+    /// Whether the address, window size and widget agree with each other for the host.
+    const fn window_ok(&self) -> bool {
+        match self.host {
+            Host::Xio => self.widget < 16 && (self.base == self.widget << 24 || self.base == OCTANE_SMALL_WINDOWS + (self.widget << 24)) && self.size >= WINDOW_BYTES,
+            Host::Gio => self.widget < 2 && self.base == GIO_BOARDS[self.widget as usize] && self.size >= GIO_WINDOW_BYTES,
+        }
     }
 
     /// The first version 1 device-specific block of a bare NT resource list (as the loader block holds it) that describes a
@@ -85,8 +122,16 @@ impl Config {
             if d[0] == TYPE_DEVICE_SPECIFIC {
                 extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
                 let data = list.get(at + DESC..at + DESC + extra)?;
-                if data.len() >= WORDS * 4 && word(data, 0) == VERSION {
+                let version = if data.len() >= 4 { word(data, 0) } else { 0 };
+                let host = match version {
+                    VERSION if data.len() >= WORDS * 4 => Some(Host::Xio),
+                    VERSION_HOST if data.len() >= WORDS_HOST * 4 => Host::from_code(word(data, 8)),
+                    _ => None,
+                };
+                // an unreadable block, or a host this driver does not know, is skipped like another version
+                if let Some(host) = host {
                     let c = Config {
+                        host,
                         widget: word(data, 1),
                         base: word(data, 2),
                         size: word(data, 3),
@@ -95,8 +140,7 @@ impl Config {
                         height: word(data, 6),
                         bits_per_pixel: word(data, 7),
                     };
-                    return (c.widget < 16 && (c.base == c.widget << 24 || c.base == OCTANE_SMALL_WINDOWS + (c.widget << 24)) && c.size >= WINDOW_BYTES && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0)
-                        .then_some(c);
+                    return (c.window_ok() && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0).then_some(c);
                 }
             }
             at += DESC + extra;
@@ -150,6 +194,47 @@ mod tests {
         // a window that follows neither machine's rule for the widget is refused
         let mut w = Config::octane(11, Lane::Through).words();
         w[2] = 0x1c00_0000;
+        assert_eq!(Config::parse_list(&list(&w)), None);
+    }
+
+    #[test]
+    fn an_indigo2_board_round_trips_through_a_version_2_block_and_a_version_1_block_cannot_describe_it() {
+        for board in [0, 1] {
+            let c = Config::indigo2(board, Lane::Through);
+            assert_eq!((c.host, c.widget, c.base), (Host::Gio, board as u32, [0x1f00_0000, 0x1f40_0000][board as usize]));
+            assert!(c.is_mapped() && !c.is_octane());
+            assert_eq!(Config::parse_list(&list(&c.words_host())), Some(c));
+            // no host word: read as an XIO board, whose widget and window rules the GIO address breaks
+            assert_eq!(Config::parse_list(&list(&c.words())), None);
+        }
+    }
+
+    #[test]
+    fn an_xio_board_reads_the_same_from_either_version() {
+        for c in [Config::new(11, Lane::Xor4), Config::octane(11, Lane::Through)] {
+            assert_eq!(Config::parse_list(&list(&c.words_host())), Some(c));
+            assert_eq!(Config::parse_list(&list(&c.words())), Some(c));
+        }
+        assert!(!Config::new(11, Lane::Through).is_mapped() && Config::octane(11, Lane::Through).is_mapped());
+    }
+
+    #[test]
+    fn a_version_2_block_with_an_unknown_host_or_a_short_one_or_the_wrong_window_is_refused() {
+        let ok = Config::indigo2(0, Lane::Through).words_host();
+        for (i, v) in [(8, 2), (1, 2), (2, 0x1f40_0000), (2, 0x1f00_0000 + (1 << 24)), (3, 0x1000)] {
+            let mut w = ok;
+            w[i] = v;
+            assert_eq!(Config::parse_list(&list(&w)), None, "word {i} = {v:#x}");
+        }
+        assert_eq!(Config::parse_list(&list(&ok[..8])), None, "short");
+    }
+
+    #[test]
+    fn a_gio_window_needs_only_what_the_kernel_maps() {
+        let mut w = Config::indigo2(0, Lane::Through).words_host();
+        w[3] = GIO_WINDOW_BYTES;
+        assert!(Config::parse_list(&list(&w)).is_some());
+        w[3] = GIO_WINDOW_BYTES - 1;
         assert_eq!(Config::parse_list(&list(&w)), None);
     }
 

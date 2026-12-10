@@ -37,6 +37,9 @@ pub const CMD_OCR: u32 = 1 << 3;
 // HcInterruptStatus and HcInterruptEnable/Disable
 pub const INT_WDH: u32 = 1 << 1;
 pub const INT_SF: u32 = 1 << 2;
+pub const INT_RHSC: u32 = 1 << 6;
+/// HcInterruptEnable and HcInterruptDisable only: MasterInterruptEnable.
+pub const INT_MIE: u32 = 1 << 31;
 pub const INT_ALL: u32 = 0xc000_007f;
 
 // HcRhDescriptorA: NumberDownstreamPorts, PowerSwitchingMode (per port when set), NoPowerSwitching and

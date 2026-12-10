@@ -19,8 +19,14 @@ from the cluster with the whole frame as lookahead. The interrupt handler latche
 receive and transmit interrupts off, which follow a condition and would fire again at once; `MiniportHandleInterrupt` does the work and
 switches them on. The hang check polls the PHY for speed and duplex.
 
-Needs: the adapter's registry key has `BusType` 0 (the Jazz adapter's own) and a `NetworkAddress` value (`bigdisk.sh` with `NET_SYS`,
-`NET_MAC` and `NET_BUSTYPE=0`): the station address is not read from the PROM yet. Descriptors are read and written as big-endian by byte
+Needs: the adapter's registry key has `BusType` 0 (the Jazz adapter's own; `bigdisk.sh` with `NET_SYS` and `NET_BUSTYPE=0`). A
+`NetworkAddress` value is optional. The station address is the first that applies of: the `NetworkAddress` value (the user's
+override, refused if malformed rather than replaced), the PROM's `eaddr` through `HalGetEnvironmentVariable`, and a 6-byte
+device-specific block in the node's resources. With none the adapter does not start and says why on the debug port. Unknown:
+whether the HAL returns `eaddr` (the stock PROM keeps it out of the flash body the HAL reads) and whether the stage's node
+carries a block; the ID chip itself is not read here. Descriptors are read and written as big-endian by byte
 address, which is an approximation for a little-endian CPU (no source says how the O2 shows them to one).
+
+Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `macenet.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for `"Jazz-Internal Bus"`, `BusType` 0; it never writes `NetworkAddress`. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.
 
 Run: `tools/bootcheck/boot o2-net` (a Jazz-made install with TCP/IP, see the bootcheck README) pings both ways.

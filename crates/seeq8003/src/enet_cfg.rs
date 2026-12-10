@@ -6,6 +6,12 @@ pub const DESC: usize = 16;
 pub const TYPE_INTERRUPT: u8 = 2;
 pub const TYPE_MEMORY: u8 = 3;
 pub const TYPE_DEVICE_SPECIFIC: u8 = 5;
+/// What the Indy carries, used where its configuration tree has nothing: the HPC3 Ethernet channels
+/// and the Seeq (HPC3 at 0x1fb80000), and local interrupt 0 bit 3 (HPC3 sheet, "Role").
+pub const DEFAULT_CHANNELS: (u32, u32) = (0x1fb9_4000, 0x4000);
+pub const DEFAULT_CHIP: (u32, u32) = (0x1fbd_4000, 0x100);
+pub const DEFAULT_IRQ: (u32, u32) = (0, 3);
+
 /// The HPC3 channel window is 0x4000 long, the Seeq's 0x100.
 const CHANNEL_WINDOW_MIN: u32 = 0x3000;
 
@@ -61,4 +67,27 @@ pub fn parse(list: &[u8]) -> Resources {
         at += DESC + extra;
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hpc3::Layout;
+
+    const HPC3: u32 = 0x1fb8_0000;
+
+    #[test]
+    fn the_defaults_are_where_the_register_layout_puts_the_windows() {
+        assert_eq!(DEFAULT_CHANNELS.0, HPC3 + Layout::ENET.dma);
+        assert_eq!(DEFAULT_CHIP.0, HPC3 + Layout::ENET.wd);
+        // the transmit control register is the last one the channel window must reach
+        assert!(DEFAULT_CHANNELS.1 >= 0x2000 + 0x1004 + 4);
+        // register 7 at the lane, one register per word
+        assert!(DEFAULT_CHIP.1 >= 7 * 4 + 1);
+    }
+
+    #[test]
+    fn the_default_interrupt_is_local_0_bit_3() {
+        assert_eq!(DEFAULT_IRQ, (0, 3));
+    }
 }

@@ -15,14 +15,16 @@ use core::slice;
 use cmd_core::Accounting;
 use mgras::display::Config;
 use mgras::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
+use mgras::loader::IOCTL_LOAD_UCODE;
 use mgras::kx::Kx;
-use mgras::{check_state, fill, start_desktop, Block, Fifo, Op};
+use mgras::{check_state_on, fill, read_variant, start_desktop, Block, Fifo, Host, Op};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
 use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
 
 mod modes;
+mod ucode;
 use modes::MODES;
 
 extern "C" {
@@ -46,11 +48,15 @@ fn stall(us: u32) {
 pub struct DevExt {
     cfg: MaybeUninit<Config>,
     fifo: MaybeUninit<Fifo>,
-    /// The Octane's mapped window, or null where the KX window reaches the board.
+    /// The Octane's or Indigo2's mapped window, or null where the KX window reaches the board.
     mapped: *mut u8,
+    /// Raster engines on the board, from its version words.
+    re_count: u32,
     acct: Accounting,
     /// The set-up has run: the first mode set did it.
     started: bool,
+    /// The microcode load ran and the host-interface program was started.
+    ucode_loaded: bool,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -106,9 +112,13 @@ unsafe extern "C" fn find_adapter(
     if dc.width != mode.width || dc.height != mode.height || dc.bits_per_pixel != mode.bits_per_pixel {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
+    // unknown: the HQ3 set-up an Indigo2 board needs, so the board is found and left alone
+    if dc.host == Host::Gio {
+        return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
     // the stage probed the board; look again before anything is written, and refuse a window that is not an IMPACT's
     let mut mapped: *mut u8 = ptr::null_mut();
-    if dc.is_octane() {
+    if dc.is_mapped() {
         let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
         range.RangeStart.QuadPart = dc.base as i64;
         range.RangeLength = dc.size;
@@ -124,9 +134,10 @@ unsafe extern "C" fn find_adapter(
     }
     let mut kx = Kx::new(stall, mapped);
     let base = kx.base(&dc);
-    if !check_state(&mut kx, dc.lane, base).is_impact() {
+    if !check_state_on(&mut kx, dc.host, dc.lane, base).is_impact() {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
+    let Ok(variant) = read_variant(&mut kx, dc.host, dc.lane, base) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
 
     c.NumEmulatorAccessEntries = 0;
     c.EmulatorAccessEntries = ptr::null_mut();
@@ -136,11 +147,13 @@ unsafe extern "C" fn find_adapter(
     c.VdmPhysicalVideoMemoryLength = 0;
 
     let d = ext(e);
-    d.fifo = MaybeUninit::new(Fifo::new(base, dc.lane));
+    d.fifo = MaybeUninit::new(Fifo::for_host(dc.host, base, dc.lane));
     d.mapped = mapped;
+    d.re_count = variant.re_count;
     d.cfg = MaybeUninit::new(dc);
     d.acct = Accounting::new();
     d.started = false;
+    d.ucode_loaded = false;
     announce(d.cfg.assume_init_ref().widget);
     vp::NO_ERROR as i32
 }
@@ -159,7 +172,7 @@ unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     let fifo = d.fifo.assume_init_ref();
     let mut kx = Kx::new(stall, d.mapped);
     if !d.started {
-        if start_desktop(&mut kx, fifo, &mut d.acct).is_err() {
+        if start_desktop(&mut kx, fifo, &mut d.acct, d.re_count).is_err() {
             return vp::ERROR_INVALID_PARAMETER as i32;
         }
         d.started = true;
@@ -192,12 +205,14 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
         IOCTL_SAY => say(r),
+        IOCTL_LOAD_UCODE => ucode::handle(d, r, sb),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 let cfg = d.cfg.assume_init_ref();
                 o.base = if d.mapped.is_null() { cfg.base } else { d.mapped as u32 };
                 o.lane = mgras::display::lane_code(cfg.lane);
                 o.mapped = !d.mapped.is_null() as u32;
+                o.host = cfg.host.code();
                 sb.Information = size_of::<RegsReply>() as u32;
                 ok
             }

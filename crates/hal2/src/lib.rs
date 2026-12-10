@@ -1,14 +1,17 @@
 //! HAL2, the audio chip of the Indy (IP24) and Indigo2 (IP22), and the HPC3 peripheral-bus DMA channel 0 that feeds its
-//! codec A. [`Hal2`] is the chip and the channel: bring-up, the clock generators, one looping playback ring. [`Player`] is
-//! the queue of buffers a wave driver gives it. Registers are 32-bit words at physical addresses, in the CPU's order
+//! codec A, and channel 1 that carries codec B's input. [`Hal2`] is the chip and the channels: bring-up, the clock generators,
+//! one looping playback ring and one looping record ring. [`Player`] is the queue of buffers a wave-out driver gives it and
+//! [`Recorder`] the queue a wave-in driver gets filled. Registers are 32-bit words at physical addresses, in the CPU's order
 //! (HPC3 words are not byte-order sensitive); see the README for what each fact rests on.
 #![no_std]
 
 mod player;
+mod record;
 
 pub use player::{Done, Format, Player, SLOTS};
+pub use record::Recorder;
 
-use core::ptr::write_volatile;
+use core::ptr::{read_volatile, write_volatile};
 
 use mmio::Io;
 
@@ -19,10 +22,15 @@ pub const WINDOW: u32 = 0x5e000;
 const PBUS_BP: u64 = HPC3;
 const PBUS_DP: u64 = HPC3 + 4;
 const PBUS_CTRL: u64 = HPC3 + 0x1000;
+/// PBUS channel 1, which carries codec B (the ADC): the channels sit 0x2000 apart.
+const REC_BP: u64 = HPC3 + 0x2000;
+const REC_DP: u64 = HPC3 + 0x2004;
+const REC_CTRL: u64 = HPC3 + 0x3000;
 /// Descriptor byte order, shared by every channel; the HAL sets it for a little-endian CPU and the driver only checks it.
 const GIO_MISC: u64 = HPC3 + 0x30004;
 const MISC_DES_LITTLE: u32 = 1 << 1;
 const CFGDMA: u64 = HPC3 + 0x5c000;
+const CFGDMA_REC: u64 = CFGDMA + 0x200;
 const CFGPIO: u64 = HPC3 + 0x5d000;
 const PIO: u64 = HPC3 + 0x58000;
 
@@ -45,22 +53,34 @@ const DMA_END: u16 = 0x9108;
 const DMA_DRV: u16 = 0x910c;
 const DAC_C1: u16 = 0x1404;
 const DAC_C2: u16 = 0x1408;
+const ADC_C1: u16 = 0x1504;
+const ADC_C2: u16 = 0x1508;
+/// Generator 1's pair; generator n is at +0x100 (n - 1).
 const BRES_C1: u16 = 0x2104;
 const BRES_C2: u16 = 0x2108;
+const BRES_STRIDE: u16 = 0x100;
+const PORT_CODEC_RX: u16 = 1 << 4;
 const PORT_CODEC_TX: u16 = 1 << 3;
 
 /// PBUS channel 0 carries codec A, and generator 1 clocks it (the two public drivers' choice; the generator is software's pick).
 const CHANNEL: u16 = 0;
 const GENERATOR: u16 = 1;
 const STEREO: u16 = 2;
+/// Codec B on PBUS channel 1, clocked by generator 2 so a recording keeps its own rate beside a playing stream (the shipped
+/// kernel driver gives the ADC a generator of its own, and Linux the same one).
+const REC_CHANNEL: u16 = 1;
+const REC_GENERATOR: u16 = 2;
 
 /// PBUS DMA control word (write layout).
+const CTRL_RECEIVE: u32 = 1 << 2;
 const CTRL_LITTLE: u32 = 1 << 1;
 const CTRL_ACT: u32 = 1 << 4;
 const CTRL_ACT_LD: u32 = 1 << 5;
 const CTRL_REAL_TIME: u32 = 1 << 6;
 /// The shipped kernel driver's FIFO rows and highwater for channel 0.
 const CTRL_FIFO: u32 = 8 << 24 | 1 << 16 | 16 << 8;
+/// And for channel 1: rows 9 to 16, highwater 16.
+const CTRL_FIFO_REC: u32 = 16 << 24 | 9 << 16 | 16 << 8;
 
 /// `cfgdma` word of channel 0: 16-bit device (the HPC3 specification, the shipped driver and the PROM) or 8-bit (Linux, NetBSD).
 pub const CFGDMA_16BIT: u32 = 0x0824_8844;
@@ -80,8 +100,10 @@ pub const RING_BYTES: usize = 64 * 1024;
 const BLOCK_BYTES: u32 = 4096;
 const DESCS: usize = RING_BYTES / BLOCK_BYTES as usize;
 const DESC_BYTES: u32 = 16;
-/// What the common buffer holds: the descriptor page, then the ring. Page aligned.
-pub const SHARED_BYTES: usize = 4096 + RING_BYTES;
+/// What the common buffer holds: the playback descriptor page and ring, then the record descriptor page and ring. Page aligned.
+const REC_DESCS_AT: usize = 4096 + RING_BYTES;
+const REC_RING_AT: usize = REC_DESCS_AT + 4096;
+pub const SHARED_BYTES: usize = REC_RING_AT + RING_BYTES;
 pub const SHARED_ALIGN: usize = 4096;
 /// Frames left unwritten ahead of the chip's read point, so a write never meets the block it is fetching.
 const MARGIN: u32 = 256;
@@ -181,13 +203,15 @@ pub struct Hal2<B: Bus> {
     blk: Block,
     layout: Layout,
     volume: (u32, u32),
+    /// What `dma_drv` holds: the PBUS channels the chip may request service for.
+    drive: u16,
     /// A busy wait ran out; nothing the chip did after it is trusted.
     fault: bool,
 }
 
 impl<B: Bus> Hal2<B> {
     pub fn new(io: B, blk: Block, layout: Layout) -> Self {
-        Hal2 { io, blk, layout, volume: (u32::MAX, u32::MAX), fault: false }
+        Hal2 { io, blk, layout, volume: (u32::MAX, u32::MAX), drive: 0, fault: false }
     }
 
     pub fn bus(&mut self) -> &mut B {
@@ -230,9 +254,14 @@ impl<B: Bus> Hal2<B> {
         (self.io.read32(IDR) as u16, self.io.read32(IDR + 0x10) as u16)
     }
 
-    fn port_enable(&mut self, on: bool) {
+    fn port_enable(&mut self, port: u16, on: bool) {
         let (v, _) = self.ind_read(DMA_PORT_EN);
-        self.ind_write(DMA_PORT_EN, if on { v | PORT_CODEC_TX } else { v & !PORT_CODEC_TX }, 0);
+        self.ind_write(DMA_PORT_EN, if on { v | port } else { v & !port }, 0);
+    }
+
+    fn drive_channel(&mut self, channel: u16) {
+        self.drive |= 1 << channel;
+        self.ind_write(DMA_DRV, self.drive, 0);
     }
 
     // ---- bring-up ----
@@ -261,6 +290,7 @@ impl<B: Bus> Hal2<B> {
         self.ind_write(DMA_PORT_EN, 0, 0);
         self.ind_write(DMA_END, 0, 0);
         self.ind_write(DMA_DRV, 0, 0);
+        self.drive = 0;
         // attenuation 0 on both sides, digital outputs and mute clear
         self.ind_write(DAC_C2, 0, 0);
         self.ind_write(DAC_C1, CHANNEL | GENERATOR << 3 | STEREO << 8, 0);
@@ -268,6 +298,7 @@ impl<B: Bus> Hal2<B> {
             return Err(InitError::Stuck);
         }
         self.set_rate(RATE_MAX);
+        self.set_rate_in(RATE_MAX);
         // the registers' scale is unknown, so they stay at full and the volume is applied to the samples
         self.io.write32(VOL_LEFT, 0xff);
         self.io.write32(VOL_RIGHT, 0xff);
@@ -284,13 +315,24 @@ impl<B: Bus> Hal2<B> {
         Rate::for_hz(hz).is_some()
     }
 
-    /// Programs generator 1 for `hz`: stopped, master selected, then the new increment and modulus (the shipped driver's order).
+    /// Programs generator 1, the output's, for `hz`: stopped, master selected, then the new increment and modulus (the shipped
+    /// driver's order).
     pub fn set_rate(&mut self, hz: u32) -> bool {
+        self.program_generator(1, hz)
+    }
+
+    /// The same for generator 2, which clocks codec B.
+    pub fn set_rate_in(&mut self, hz: u32) -> bool {
+        self.program_generator(REC_GENERATOR, hz)
+    }
+
+    fn program_generator(&mut self, generator: u16, hz: u32) -> bool {
         let Some(r) = Rate::for_hz(hz) else { return false };
-        self.ind_write(BRES_C2, 0, 0xffff);
-        self.ind_write(BRES_C1, (MASTERS[0] != r.master) as u16, 0);
+        let at = (generator - 1) * BRES_STRIDE;
+        self.ind_write(BRES_C2 + at, 0, 0xffff);
+        self.ind_write(BRES_C1 + at, (MASTERS[0] != r.master) as u16, 0);
         let w = r.word();
-        self.ind_write(BRES_C2, w as u16, (w >> 16) as u16);
+        self.ind_write(BRES_C2 + at, w as u16, (w >> 16) as u16);
         true
     }
 
@@ -348,10 +390,11 @@ impl<B: Bus> Hal2<B> {
         (off < RING_BYTES as u32).then(|| off / self.layout.frame_bytes())
     }
 
-    fn write_descriptors(&mut self) {
-        let (ring, descs) = (self.blk.bus + 4096, self.blk.bus);
+    /// A looping chain of `DESCS` descriptors at byte `desc_at` of the common buffer, over the ring at byte `ring_at`.
+    fn write_descriptors(&mut self, desc_at: usize, ring_at: usize) {
+        let (ring, descs) = (self.blk.bus + ring_at as u32, self.blk.bus + desc_at as u32);
         for i in 0..DESCS as u32 {
-            let d = self.blk.va.cast::<u32>();
+            let d = unsafe { self.blk.va.add(desc_at) }.cast::<u32>();
             let at = (i * DESC_BYTES / 4) as usize;
             unsafe {
                 write_volatile(d.add(at), ring + i * BLOCK_BYTES);
@@ -366,9 +409,9 @@ impl<B: Bus> Hal2<B> {
     /// codec's port disabled, the descriptors written, the channel started and the port enabled, in NetBSD's order.
     pub fn start(&mut self) {
         self.io.write32(PBUS_CTRL, CTRL_ACT_LD);
-        self.port_enable(false);
-        self.write_descriptors();
-        self.ind_write(DMA_DRV, 1 << CHANNEL, 0);
+        self.port_enable(PORT_CODEC_TX, false);
+        self.write_descriptors(0, 4096);
+        self.drive_channel(CHANNEL);
         self.io.write32(PBUS_DP, self.blk.bus);
         self.io.sync();
         // the channel's byte order follows the CPU (HPC3: a driver sets it to its CPU's order); the port's own bit stays clear
@@ -380,14 +423,78 @@ impl<B: Bus> Hal2<B> {
             }
             self.io.stall_us(5);
         }
-        self.port_enable(true);
+        self.port_enable(PORT_CODEC_TX, true);
     }
-
 
     /// Stops the channel and the codec's port.
     pub fn stop(&mut self) {
         self.io.write32(PBUS_CTRL, CTRL_ACT_LD);
-        self.port_enable(false);
+        self.port_enable(PORT_CODEC_TX, false);
+    }
+
+    // ---- codec B and its record ring ----
+
+    fn rec_ring_at(&self, byte: usize) -> *mut u32 {
+        unsafe { self.blk.va.add(REC_RING_AT + byte).cast::<u32>() }
+    }
+
+    /// One stereo frame at record ring frame `at`, as the chip stored it. Each sample sits where `put` puts it for output:
+    /// nothing held says the receive direction differs (README, "Unknown").
+    pub fn get(&self, at: u32) -> (i16, i16) {
+        let off = (at % self.ring_frames()) as usize * self.layout.frame_bytes() as usize;
+        unsafe {
+            match self.layout {
+                Layout::Words => (
+                    (read_volatile(self.rec_ring_at(off)) >> 8) as u16 as i16,
+                    (read_volatile(self.rec_ring_at(off + 4)) >> 8) as u16 as i16,
+                ),
+                Layout::Packed => {
+                    let w = read_volatile(self.rec_ring_at(off));
+                    (w as u16 as i16, (w >> 16) as u16 as i16)
+                }
+            }
+        }
+    }
+
+    /// The record ring frame the channel has stored up to, from its buffer pointer; `None` outside the ring.
+    pub fn rec_point(&mut self) -> Option<u32> {
+        let off = self.io.read32(REC_BP).wrapping_sub(self.blk.bus + REC_RING_AT as u32);
+        (off < RING_BYTES as u32).then(|| off / self.layout.frame_bytes())
+    }
+
+    /// Starts codec B storing into the record ring from its first block, in `start`'s order. False when the channel's
+    /// configuration word did not stick. Input gain 0, unmuted, select 0 (which jack that is: unknown).
+    pub fn start_in(&mut self) -> bool {
+        self.io.write32(REC_CTRL, CTRL_ACT_LD);
+        self.port_enable(PORT_CODEC_RX, false);
+        let want = self.layout.cfgdma();
+        self.io.write32(CFGDMA_REC, want);
+        self.io.sync();
+        if self.io.read32(CFGDMA_REC) != want {
+            return false;
+        }
+        self.ind_write(ADC_C2, 0, 0);
+        self.ind_write(ADC_C1, REC_CHANNEL | REC_GENERATOR << 3 | STEREO << 8, 0);
+        self.write_descriptors(REC_DESCS_AT, REC_RING_AT);
+        self.drive_channel(REC_CHANNEL);
+        self.io.write32(REC_DP, self.blk.bus + REC_DESCS_AT as u32);
+        self.io.sync();
+        self.io.write32(REC_CTRL, CTRL_RECEIVE | CTRL_REAL_TIME | CTRL_ACT_LD | CTRL_ACT | CTRL_LITTLE | CTRL_FIFO_REC);
+        // the buffer pointer still shows the last run until the channel has loaded its first descriptor
+        for _ in 0..2000 {
+            if matches!(self.rec_point(), Some(f) if f < 64) {
+                break;
+            }
+            self.io.stall_us(5);
+        }
+        self.port_enable(PORT_CODEC_RX, true);
+        true
+    }
+
+    /// Stops the channel and codec B's port; whether its FIFO is written out first is unknown (README).
+    pub fn stop_in(&mut self) {
+        self.io.write32(REC_CTRL, CTRL_ACT_LD);
+        self.port_enable(PORT_CODEC_RX, false);
     }
 }
 

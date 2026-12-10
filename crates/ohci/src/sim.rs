@@ -62,6 +62,7 @@ pub struct State {
     pub control: u32,
     pub cmd_clf: bool,
     pub int_status: u32,
+    pub int_enable: u32,
     pub hcca: u32,
     pub control_head: u32,
     pub fm_interval: u32,
@@ -101,6 +102,7 @@ impl Sim {
             control: 0,
             cmd_clf: false,
             int_status: 0,
+            int_enable: 0,
             hcca: 0,
             control_head: 0,
             fm_interval: FRAME_INTERVAL,
@@ -197,6 +199,7 @@ impl State {
             CONTROL => self.control | if self.smm_owned { CTRL_IR } else { 0 },
             COMMAND_STATUS => self.cmd_clf as u32 * CMD_CLF,
             INTERRUPT_STATUS => self.int_status,
+            INTERRUPT_ENABLE | INTERRUPT_DISABLE => self.int_enable,
             HCCA => self.hcca,
             CONTROL_HEAD_ED => self.control_head,
             FM_INTERVAL => self.fm_interval,
@@ -234,6 +237,8 @@ impl State {
                 }
             }
             INTERRUPT_STATUS => self.int_status &= !v,
+            INTERRUPT_ENABLE => self.int_enable |= v & INT_ALL,
+            INTERRUPT_DISABLE => self.int_enable &= !v,
             HCCA => {
                 assert_eq!(v & 0xff, 0, "HCCA must be 256-byte aligned");
                 self.hcca = v;
@@ -281,6 +286,11 @@ impl State {
             }
             _ => {}
         }
+    }
+
+    /// The level on the controller's interrupt pin (OpenHCI 7.1.5): master enable set and an enabled source pending.
+    pub fn irq_line(&self) -> bool {
+        self.int_enable & INT_MIE != 0 && self.int_status & self.int_enable & !INT_MIE != 0
     }
 
     fn advance(&mut self, us: u32) {

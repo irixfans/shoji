@@ -1,10 +1,13 @@
 //! NDIS 3.0 miniport for the Seeq 8003 behind the Indy's HPC3 Ethernet DMA. The
 //! ring, interrupt and request logic is in `seeq8003` and `hpc3`; this is the NDIS glue. The
 //! rings are uncached shared memory, so nothing is flushed; send copies and
-//! completes at once, receive indicates from the ring buffer. One adapter.
+//! completes at once, receive indicates from the ring buffer. One adapter. The station address is the
+//! `NetworkAddress` registry value if there is one, else the network node's 6-byte device-specific
+//! block; with neither the adapter does not start.
 #![no_std]
 #![no_builtins]
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
@@ -12,18 +15,18 @@ use core::ptr::{self, addr_of_mut};
 
 use hpc3::{Layout, Regs};
 use mmio::Block as RegBlock;
+use ndis_eth::addr::{self, Mac, Source};
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings};
-use seeq8003::enet::{self, Block, Nic, Rx, Shared, HEADER, MAX_FRAME, RING, SHARED_BYTES, SLOT};
+use seeq8003::enet::{Block, Nic, Rx, Shared, HEADER, MAX_FRAME, RING, SHARED_BYTES, SLOT};
 use seeq8003::enet_cfg;
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
+use ntglue::dbg;
 
 mod abi;
 
-/// What the Indy's configuration tree carries; used where it carries nothing.
-const CHANNELS: (u32, u32) = (0x1fb9_4000, 0x4000);
-const CHIP: (u32, u32) = (0x1fbd_4000, 0x100);
-const IRQ: (u32, u32) = (0, 3);
+const NAME: &str = "seeq8003";
+
 /// HPC3 offsets the windows start at, for `RegBlock`'s block-relative offsets.
 const CHANNELS_BASE: u32 = Layout::ENET.dma;
 const CHIP_BASE: u32 = Layout::ENET.wd;
@@ -216,7 +219,8 @@ struct Found {
     channels: (u32, u32),
     chip: (u32, u32),
     irq: (u32, u32),
-    mac: Option<[u8; 6]>,
+    /// The node's station address block, which comes after the registry override.
+    node_mac: Option<Mac>,
 }
 
 unsafe fn find_resources(cfg: nd::NDIS_HANDLE) -> Found {
@@ -227,27 +231,54 @@ unsafe fn find_resources(cfg: nd::NDIS_HANDLE) -> Found {
     let bytes = core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), if st == OK { len as usize } else { 0 });
     let r = enet_cfg::parse(bytes);
     Found {
-        channels: r.channels.unwrap_or(CHANNELS),
-        chip: r.chip.unwrap_or(CHIP),
-        irq: r.irq.unwrap_or(IRQ),
-        mac: r.mac.or_else(|| registry_mac(cfg)),
+        channels: r.channels.unwrap_or(enet_cfg::DEFAULT_CHANNELS),
+        chip: r.chip.unwrap_or(enet_cfg::DEFAULT_CHIP),
+        irq: r.irq.unwrap_or(enet_cfg::DEFAULT_IRQ),
+        node_mac: r.mac,
     }
 }
 
-/// The `NetworkAddress` registry value, if the tree had no station address.
-unsafe fn registry_mac(cfg: nd::NDIS_HANDLE) -> Option<[u8; 6]> {
+/// The `NetworkAddress` registry value's bytes and length. An unreadable or malformed value looks
+/// absent: `NdisReadNetworkAddress` has one failure status for both (unknown which it reports).
+unsafe fn registry_value(cfg: nd::NDIS_HANDLE) -> Option<([u8; 16], usize)> {
     let mut st: nd::NDIS_STATUS = OK;
     let mut h: nd::NDIS_HANDLE = ptr::null_mut();
     nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
     if st != OK {
         return None;
     }
-    let mut addr: *mut c_void = ptr::null_mut();
+    let mut a: *mut c_void = ptr::null_mut();
     let mut len = 0u32;
-    nd::NdisReadNetworkAddress(&mut st, &mut addr, &mut len, h);
-    let mac = if st == OK && len == 6 && !addr.is_null() { Some(*(addr as *const [u8; 6])) } else { None };
+    nd::NdisReadNetworkAddress(&mut st, &mut a, &mut len, h);
+    let mut v = ([0u8; 16], len as usize);
+    let found = st == OK && !a.is_null();
+    if found {
+        // a length over 16 is never a station address, so what is kept need not hold it all
+        let n = v.1.min(16);
+        v.0[..n].copy_from_slice(core::slice::from_raw_parts(a as *const u8, n));
+    }
     nd::NdisCloseConfiguration(h);
-    mac
+    found.then_some(v)
+}
+
+/// The station address: the registry override, else the node's block (the PROM's NVRAM address, put
+/// there by the stage; unknown whether it does). The source used, or why not, is logged.
+unsafe fn station_address(cfg: nd::NDIS_HANDLE, node_mac: Option<Mac>) -> Result<Mac, addr::Refusal> {
+    let registry = registry_value(cfg);
+    let from = Cell::new("");
+    let mut node = || {
+        if node_mac.is_some() {
+            from.set("the node's data");
+        }
+        node_mac
+    };
+    let r = addr::pick(registry.as_ref().map(|(b, n)| &b[..(*n).min(16)]), &mut [&mut node]);
+    match &r {
+        Ok((_, Source::Registry)) => dbg(NAME, "station address from NetworkAddress"),
+        Ok((_, Source::Machine)) => dbg(NAME, from.get()),
+        Err(e) => dbg(NAME, e.reason()),
+    }
+    r.map(|(m, _)| m)
 }
 
 unsafe extern "C" fn mp_initialize(
@@ -268,7 +299,7 @@ unsafe extern "C" fn mp_initialize(
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfaceInternal);
 
     let found = find_resources(cfg);
-    let Some(mac) = found.mac else {
+    let Ok(mac) = station_address(cfg, found.node_mac) else {
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
 
@@ -282,6 +313,15 @@ unsafe extern "C" fn mp_initialize(
         return status(nd::K_NDIS_STATUS_RESOURCES);
     }
 
+    // NDIS makes the DMA adapter only when a bus master asks for map registers, and shared memory
+    // fails without it; none are used (the rings are one common buffer), so one frame's worth will do
+    if nd::NdisMAllocateMapRegisters(handle, 0, 1, 1, MAX_FRAME as u32) != OK {
+        nd::NdisMUnmapIoSpace(handle, chip, found.chip.1);
+        nd::NdisMUnmapIoSpace(handle, chan, found.channels.1);
+        dbg(NAME, "no DMA adapter");
+        return status(nd::K_NDIS_STATUS_RESOURCES);
+    }
+
     // one page more than the rings need, so the block can start on a page
     let shared_len = SHARED_BYTES as u32 + 4096;
     let mut shared_va: *mut c_void = ptr::null_mut();
@@ -291,6 +331,7 @@ unsafe extern "C" fn mp_initialize(
         if shared {
             nd::NdisMFreeSharedMemory(handle, shared_len, 0, shared_va, shared_pa);
         }
+        nd::NdisMFreeMapRegisters(handle);
         nd::NdisMUnmapIoSpace(handle, chip, found.chip.1);
         nd::NdisMUnmapIoSpace(handle, chan, found.channels.1);
     };
@@ -352,6 +393,7 @@ unsafe extern "C" fn mp_halt(ctx: nd::NDIS_HANDLE) {
     nd::NdisMDeregisterAdapterShutdownHandler(a.handle);
     nd::NdisMDeregisterInterrupt(&mut a.interrupt);
     nd::NdisMFreeSharedMemory(a.handle, a.shared_len, 0, a.shared_va, a.shared_pa);
+    nd::NdisMFreeMapRegisters(a.handle);
     nd::NdisMUnmapIoSpace(a.handle, a.chip.va, a.chip.len);
     nd::NdisMUnmapIoSpace(a.handle, a.chan.va, a.chan.len);
     LIVE = false;

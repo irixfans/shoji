@@ -28,7 +28,7 @@ impl Chip for Scc {
     const SCREEN: bool = true;
 
     unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
-        Ok(PortNode { interface: INTERNAL, bus: 0, start: scc::port_start(port), len: scc::PORT_LEN, memory: true })
+        Ok(PortNode { interface: INTERNAL, bus: 0, start: scc::port_start(port), len: scc::PORT_LEN, memory: true, irq: None })
     }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         let p = MmMapIoSpace(scc::WINDOW as i64, scc::WINDOW_LEN, 0).cast::<u8>();

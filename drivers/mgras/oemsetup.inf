@@ -1,0 +1,70 @@
+; SGI IMPACT display driver disk. NT 4.0's Display applet reads it: Display, Settings, Display Type, Change, Have Disk, then this directory.
+; Layout follows the NT 4.0 DDK's video INF generator (videoinf.exe). Not yet run on a guest: the applet's reading of it is unprobed.
+[Version]
+Signature="$CHICAGO$"
+Provider=%Mfg%
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+
+[DestinationDirs]
+DefaultDestDir = 11
+mgras.Miniport = 12
+mgras.Display = 11
+Files-DisplayOpenGLDrivers = 11
+
+[Manufacturer]
+%Mfg% = mgras.Mfg
+
+[mgras.Mfg]
+%mgrasDesc% = mgras
+
+[mgras]
+CopyFiles = mgras.Miniport, mgras.Display, Files-DisplayOpenGLDrivers
+AddReg = mgras.SoftwareSettings, OpenGLDrivers
+AddService = mgras, 0x00000002, mgras_Service_Inst, mgras_EventLog_Inst
+
+[mgras.Miniport]
+mgras.sys
+
+[mgras.Display]
+mgras.dll
+
+[mgras_Service_Inst]
+ServiceType = 1
+StartType = 1
+ErrorControl = 0
+LoadOrderGroup = Video
+ServiceBinary = %12%\mgras.sys
+
+[mgras_EventLog_Inst]
+AddReg = mgras_EventLog_AddReg
+
+[mgras_EventLog_AddReg]
+HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\mgras.sys"
+HKR,,TypesSupported,0x00010001,7
+
+[mgras.SoftwareSettings]
+HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,mgras
+HKR,,VgaCompatible,%REG_DWORD%,0
+; opengl32 finds the ICD by this value: <display driver name> = <ICD name>, under the OpenGLDrivers key.
+[OpenGLDrivers]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",mgras,%REG_SZ%,mgrasgl
+
+[Files-DisplayOpenGLDrivers]
+mgrasgl.dll
+
+[SourceDisksNames.mips]
+1 = %DiskId%,,,""
+
+[SourceDisksFiles]
+mgras.sys = 1
+mgras.dll = 1
+mgrasgl.dll = 1
+
+[Strings]
+REG_SZ = 0x00000000
+REG_MULTI_SZ = 0x00010000
+REG_DWORD = 0x00010001
+Mfg = "Shoji"
+DiskId = "SGI IMPACT graphics driver disk"
+mgrasDesc = "SGI IMPACT graphics"

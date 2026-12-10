@@ -4,6 +4,7 @@ use hal_display::{Fault, Head, Rgb};
 use mmio::{Io, Lane};
 
 use crate::fifo::Fifo;
+use crate::layout::Host;
 use crate::packet::{fill, Block, Op};
 
 pub struct TextHead<B: Io + Stall> {
@@ -23,7 +24,11 @@ fn pixel(c: Rgb) -> u32 {
 impl<B: Io + Stall> TextHead<B> {
     /// `base` is the window's address where `bus` reaches it, `lane` the rule the stage's probe found.
     pub fn new(bus: B, base: u64, lane: Lane, width: u32, height: u32) -> Self {
-        TextHead { bus, fifo: Fifo::new(base, lane), acct: Accounting::new(), size: (width, height), back: 0, fore: 0 }
+        Self::for_host(bus, Host::Xio, base, lane, width, height)
+    }
+
+    pub fn for_host(bus: B, host: Host, base: u64, lane: Lane, width: u32, height: u32) -> Self {
+        TextHead { bus, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new(), size: (width, height), back: 0, fore: 0 }
     }
 
     #[cfg(test)]

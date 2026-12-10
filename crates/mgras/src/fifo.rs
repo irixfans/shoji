@@ -2,8 +2,9 @@
 //! bounded and the command left open on a cut counted exactly as `cmd-core` counts it. A packet is the unit
 //! the accounting counts (the board takes one 64-bit store per command), so `owed` is packets, not 32-bit words.
 use cmd_core::{Accounting, Error, Flow, Stall, SyncPolicy, Timeout, Wait};
-use mgras_defs::mgras::{HQ4_NORMAL_FIFO_OFFSET, HQ_GL_DMA_STATUS_OFFSET, HQ_GL_DMA_STATUS_WAIT_MASK, HQ_GL_STATUS_OFFSET, HQ_GL_STATUS_PIPE_IDLE, HQ_FIFO_STATUS_OFFSET};
 use mmio::{Io, Lane};
+
+use crate::layout::{Host, Layout};
 
 /// The command FIFO's high threshold the public driver programs: the writer sends while the level is below it
 /// (software expectation; the FIFO's depth is not known).
@@ -17,11 +18,12 @@ pub const WAIT: Wait = Wait { polls: 1000, stall_us: 10 };
 pub struct LevelFlow {
     pub lane: Lane,
     pub status: u64,
+    pub layout: Layout,
 }
 
 impl Flow for LevelFlow {
     fn free<B: Io>(&mut self, b: &mut B) -> u32 {
-        FLOW_HIGH.saturating_sub(self.lane.read32(b, self.status) & 0xff)
+        self.layout.fifo_high.saturating_sub(self.lane.read32(b, self.status) & self.layout.fifo_level_mask)
     }
 }
 
@@ -44,11 +46,21 @@ pub struct Fifo {
     pub wait: Wait,
     pub burst: u32,
     pub sync: SyncPolicy,
+    pub host: Host,
 }
 
 impl Fifo {
+    /// A board on an XIO widget, the Octane's and the Origin's.
     pub const fn new(base: u64, lane: Lane) -> Fifo {
-        Fifo { base, lane, wait: WAIT, burst: BURST, sync: SyncPolicy::PerBurst }
+        Fifo::for_host(Host::Xio, base, lane)
+    }
+
+    pub const fn for_host(host: Host, base: u64, lane: Lane) -> Fifo {
+        Fifo { base, lane, wait: WAIT, burst: BURST, sync: SyncPolicy::PerBurst, host }
+    }
+
+    pub const fn layout(&self) -> Layout {
+        self.host.layout()
     }
 
     /// Sends one command: its staged packets, then the one that executes. Refuses on a dead board or while an
@@ -60,7 +72,7 @@ impl Fifo {
         if acct.is_open() {
             return Err(Error::Open);
         }
-        let port = self.base + HQ4_NORMAL_FIFO_OFFSET as u64;
+        let port = self.base + self.layout().fifo_port as u64;
         let mut at = 0;
         while at < cmd.len() {
             let room = (self.poll(b, acct)? as usize).min(self.burst.max(1) as usize).min(cmd.len() - at);
@@ -86,8 +98,9 @@ impl Fifo {
         Ok(())
     }
 
-    fn poll<B: Io + Stall>(&self, b: &mut B, acct: &mut Accounting) -> Result<u32, Error> {
-        let mut flow = LevelFlow { lane: self.lane, status: self.base + HQ_FIFO_STATUS_OFFSET as u64 };
+    pub(crate) fn poll<B: Io + Stall>(&self, b: &mut B, acct: &mut Accounting) -> Result<u32, Error> {
+        let l = self.layout();
+        let mut flow = LevelFlow { lane: self.lane, status: self.base + l.fifo_status as u64, layout: l };
         self.wait.run(b, |b| Some(flow.free(b)).filter(|&f| f != 0)).map_err(|Timeout| {
             acct.dead = 1;
             Error::Timeout
@@ -97,10 +110,10 @@ impl Fifo {
     /// Waits, each stage bounded, for the FIFO to read empty, then the status word's idle bit, then the busy
     /// word to clear. A FIFO that reads empty is not a finished primitive, which is why the last two follow.
     pub fn wait_idle<B: Io + Stall>(&self, b: &mut B) -> Result<(), NotIdle> {
-        let lane = self.lane;
+        let (lane, l) = (self.lane, self.layout());
         let at = |off: u32| self.base + off as u64;
-        self.wait.run(b, |b| (lane.read32(b, at(HQ_FIFO_STATUS_OFFSET)) & 0xff == 0).then_some(())).map_err(|_| NotIdle::Fifo)?;
-        self.wait.run(b, |b| (lane.read32(b, at(HQ_GL_STATUS_OFFSET)) & HQ_GL_STATUS_PIPE_IDLE != 0).then_some(())).map_err(|_| NotIdle::Status)?;
-        self.wait.run(b, |b| (lane.read32(b, at(HQ_GL_DMA_STATUS_OFFSET)) & HQ_GL_DMA_STATUS_WAIT_MASK == 0).then_some(())).map_err(|_| NotIdle::Busy)
+        self.wait.run(b, |b| (lane.read32(b, at(l.fifo_status)) & l.fifo_level_mask == 0).then_some(())).map_err(|_| NotIdle::Fifo)?;
+        self.wait.run(b, |b| (lane.read32(b, at(l.status)) & l.status_idle != 0).then_some(())).map_err(|_| NotIdle::Status)?;
+        self.wait.run(b, |b| (lane.read32(b, at(l.dma_status)) & l.dma_wait_mask == 0).then_some(())).map_err(|_| NotIdle::Busy)
     }
 }

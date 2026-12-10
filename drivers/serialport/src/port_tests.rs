@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use std::cell::{Cell, RefCell};
 use std::vec::Vec;
 
-const NODE: PortNode = PortNode { interface: 5, bus: 1, start: 0x1f39_8000, len: 0x800, memory: true };
+const NODE: PortNode = PortNode { interface: 5, bus: 1, start: 0x1f39_8000, len: 0x800, memory: true, irq: None };
 
 /// A CM_FULL_RESOURCE_DESCRIPTOR: interface, bus, version and revision, the count and the descriptors.
 fn node_data(descs: &[[u32; 4]]) -> Vec<u8> {
@@ -62,7 +62,7 @@ fn claim_lists_the_nodes_port_in_the_nodes_terms() {
 
 #[test]
 fn claim_marks_an_io_range_and_splits_the_start() {
-    let n = PortNode { interface: 1, bus: 0, start: 0x1_0000_0178, len: 8, memory: false };
+    let n = PortNode { interface: 1, bus: 0, start: 0x1_0000_0178, len: 8, memory: false, irq: None };
     assert_eq!(Claim::new([n], false).words()[5..], [1 | 2 << 8 | 1 << 16, 0x178, 1, 8]);
 }
 
@@ -291,7 +291,7 @@ fn claim_ports_accepts_an_overridden_conflict() {
 
 #[test]
 fn pick_uses_the_node_listed_for_the_chips_range() {
-    let own = PortNode { interface: 0, bus: 0, start: 0x1f39_8000, len: 8, memory: true };
+    let own = PortNode { interface: 0, bus: 0, start: 0x1f39_8000, len: 8, memory: true, irq: None };
     let Pick::Port(p) = pick(&[PortNode { start: 0x1000, ..NODE }, NODE], own, None) else { panic!("skipped") };
     assert_eq!(p, NODE);
 }
@@ -406,7 +406,7 @@ fn choose_ports_skips_only_the_debuggers_port() {
 }
 
 /// The mock chip with only its first port.
-struct Single;
+pub(crate) struct Single;
 
 impl Chip for Single {
     const NAME: &'static str = "single";
@@ -526,7 +526,8 @@ extern "C" fn KeInitializeSpinLock(_lock: *mut u32) {}
 #[no_mangle]
 extern "C" fn KeInitializeTimerEx(_t: *mut c_void, _ty: u32) {}
 #[no_mangle]
-extern "C" fn KeSetTimerEx(_t: *mut c_void, _due: i64, _period: i32, _dpc: *mut c_void) -> u8 {
+extern "C" fn KeSetTimerEx(_t: *mut c_void, _due: i64, period: i32, _dpc: *mut c_void) -> u8 {
+    crate::irq_tests::PERIODS.with_borrow_mut(|p| p.push(period));
     0
 }
 #[no_mangle]

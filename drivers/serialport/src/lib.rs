@@ -1,6 +1,7 @@
 //! The serial port driver core behind `ioc3ser.sys`, `ioc4ser.sys` and `maceser.sys`: one 16550 as a COM port.
-//! Polled, no interrupts; the other port stays the HAL's console and debugger port. A chip supplies its mapping and
-//! register access through [`Chip`].
+//! Polled by default; a port whose firmware node gives an interrupt, on a chip that supports it, takes the receiver's
+//! interrupt too. The other port stays the HAL's console and debugger port. A chip supplies its mapping and register
+//! access through [`Chip`].
 #![no_std]
 #![no_builtins]
 #![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
@@ -14,11 +15,13 @@ use mmio::Io;
 use ntglue::*;
 
 mod ports;
-pub use ports::{PortNode, INTERNAL, MAX_PORTS, PCI_BUS};
+pub use ports::{Irq, PortNode, INTERNAL, MAX_PORTS, PCI_BUS};
 use ports::{first_free, numbered, unicode, Chosen, Chosens, Claim, Pick, NAME_CAP};
 
 const RING: usize = 4096;
 const POLL_MS: i32 = 10;
+/// The timer's period once the interrupt is connected: it only catches a receiver the interrupt missed.
+const BACKSTOP_MS: i32 = 100;
 const TX_SPIN_US: u32 = 100;
 /// How long a write may make no progress before it fails.
 const WRITE_STALL_US: u32 = 30_000_000;
@@ -78,6 +81,8 @@ struct PortExt {
     index: usize,
     timer: Timer,
     dpc: Dpc,
+    /// The connected interrupt object; null while the port is polled.
+    interrupt: *mut c_void,
     baud: u32,
     lcr: u8,
     mcr: u8,
@@ -110,8 +115,17 @@ extern "C" {
     fn KeInitializeSpinLock(lock: *mut u32);
     fn KeInitializeTimerEx(t: *mut c_void, ty: u32);
     fn KeSetTimerEx(t: *mut c_void, due: i64, period: i32, dpc: *mut c_void) -> u8;
+    fn KeInsertQueueDpc(dpc: *mut c_void, a: *mut c_void, b: *mut c_void) -> u8;
+    fn IoConnectInterrupt(
+        object: *mut *mut c_void, isr: Isr, ctx: *mut c_void, lock: *mut c_void, vector: u32, irql: u8, sync_irql: u8, mode: u32, share: u8,
+        affinity: u32, floating: u8,
+    ) -> NtStatus;
+    fn KeSynchronizeExecution(interrupt: *mut c_void, routine: unsafe extern "C" fn(*mut c_void) -> u8, ctx: *mut c_void) -> u8;
+    fn HalGetInterruptVector(iface: u32, bus: u32, level: u32, vector: u32, irql: *mut u8, affinity: *mut u32) -> u32;
     fn KeDelayExecutionThread(mode: i8, alertable: u8, interval: *const i64) -> NtStatus;
 }
+
+type Isr = unsafe extern "C" fn(*mut c_void, *mut c_void) -> u8;
 
 /// Byte registers of the mapped window, for one of the chip's ports; a physical address handed to the chip code is an
 /// offset into the window.
@@ -159,6 +173,9 @@ pub trait Chip {
     /// The most characters the chip takes between two looks at its transmit-empty flag: a 16550's FIFO, or one for a chip
     /// with a single transmit buffer. A shallow chip is paced by spinning briefly, not by the 10 ms poll.
     const TX_DEPTH: usize = FIFO_DEPTH;
+    /// The chip implements `interrupt_pending`, `mask_interrupt` and `enable_interrupt`, so a port with a vector may use it.
+    /// Without it the port stays polled whatever the node says.
+    const INTERRUPTS: bool = false;
     /// The last line `driver_entry` prints.
     const BANNER: &'static str;
     /// Print on the HAL's text console (true) or through `DbgPrint` (false). A driver that loads after Win32 must not use
@@ -177,6 +194,15 @@ pub trait Chip {
     fn line_status(io: &mut Mapped) -> u8;
     fn put(io: &mut Mapped, c: u8);
     fn get(io: &mut Mapped) -> u8;
+    /// Whether this port is asking for service, read without clearing it; the interrupt routine's "is it mine". Unknown for
+    /// every chip so far, so the default is never.
+    fn interrupt_pending(_io: &mut Mapped) -> bool {
+        false
+    }
+    /// Silences the port's receive interrupt so its level drops until `enable_interrupt`. The interrupt routine calls it.
+    fn mask_interrupt(_io: &mut Mapped) {}
+    /// Turns the receive interrupt on, after the deferred routine has drained the receiver.
+    fn enable_interrupt(_io: &mut Mapped) {}
 }
 
 /// Sleeps one poll period; returns false when the wait itself failed.
@@ -252,9 +278,31 @@ unsafe fn drain<C: Chip>(e: &PortExt) {
 /// reads RBR and LSR, which a DLAB window, a FIFO clear or the read-to-clear LSR would corrupt.
 unsafe fn locked<R>(e: &PortExt, f: impl FnOnce(&mut Mapped) -> R) -> R {
     let old = lock::acquire(&mut *e.rx_lock.get());
-    let r = f(&mut Mapped::of(e));
+    let r = synchronized(e, || f(&mut Mapped::of(e)));
     lock::release(&mut *e.rx_lock.get(), old);
     r
+}
+
+/// Runs `f` with the port's interrupt routine held off when the port has one: it masks the same registers, and a
+/// DLAB window or an indexed chip's pointer write must not be split by it. A polled port just runs `f`.
+unsafe fn synchronized<F: FnOnce() -> R, R>(e: &PortExt, f: F) -> R {
+    struct Call<F, R> {
+        f: Option<F>,
+        r: Option<R>,
+    }
+    unsafe extern "C" fn run<F: FnOnce() -> R, R>(c: *mut c_void) -> u8 {
+        let c = &mut *c.cast::<Call<F, R>>();
+        if let Some(f) = c.f.take() {
+            c.r = Some(f());
+        }
+        1
+    }
+    if e.interrupt.is_null() {
+        return f();
+    }
+    let mut call = Call { f: Some(f), r: None };
+    KeSynchronizeExecution(e.interrupt, run::<F, R>, (&mut call as *mut Call<F, R>).cast());
+    call.r.unwrap_unchecked()
 }
 
 unsafe fn drain_held<C: Chip>(e: &PortExt) {
@@ -291,9 +339,27 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, ctx: *mut c_void, _a: *mut
     if !ctx.is_null() {
         let e = &*(ctx as *const PortExt);
         lock::acquire_at_dpc(&mut *e.rx_lock.get());
-        drain_held::<C>(e);
+        // the interrupt routine left the source masked; the drain is what lets it fire again
+        synchronized(e, || {
+            drain_held::<C>(e);
+            if !e.interrupt.is_null() {
+                C::enable_interrupt(&mut Mapped::of(e));
+            }
+        });
         lock::release_at_dpc(&mut *e.rx_lock.get());
     }
+}
+
+/// The interrupt routine: if the port is asking, silences it and leaves the draining to the deferred routine.
+unsafe extern "C" fn isr<C: Chip>(_interrupt: *mut c_void, ctx: *mut c_void) -> u8 {
+    let e = &*(ctx as *const PortExt);
+    let mut io = Mapped::of(e);
+    if !C::interrupt_pending(&mut io) {
+        return 0;
+    }
+    C::mask_interrupt(&mut io);
+    KeInsertQueueDpc(e.dpc.0.as_ptr().cast_mut().cast(), null_mut(), null_mut());
+    1
 }
 
 unsafe fn apply_line<C: Chip>(e: &mut PortExt) -> bool {
@@ -333,6 +399,10 @@ unsafe fn open_port<C: Chip>(e: &PortExt) {
     locked(e, |io| {
         while ring_pop(e).is_some() {}
         C::reset(io, e.mcr);
+        // a reset may have cleared the interrupt enable
+        if !e.interrupt.is_null() {
+            C::enable_interrupt(io);
+        }
     });
 }
 
@@ -717,17 +787,50 @@ unsafe fn take_ports<C: Chip>(driver: *mut c_void) -> Result<(*mut u8, Chosens),
     Ok((regs, chosen))
 }
 
-/// Brings one port up and starts its poll timer.
-unsafe fn start_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize) -> Result<(), NtStatus> {
+/// Initialises the port's deferred routine and timer, connects its interrupt when the node gives one and the chip can use it,
+/// and starts the timer: the poll itself, or with the interrupt only a backstop for a missed one. Says whether the port is
+/// interrupt driven.
+unsafe fn arm_port<C: Chip>(e: &mut PortExt, node: &PortNode) -> bool {
+    let (t, d) = (e.timer.0.as_mut_ptr().cast::<c_void>(), e.dpc.0.as_mut_ptr().cast::<c_void>());
+    KeInitializeDpc(d, poll::<C>, (e as *mut PortExt).cast());
+    KeInitializeTimerEx(t, 0);
+    let connected = C::INTERRUPTS && node.irq.is_some_and(|irq| connect_interrupt::<C>(e, node, irq));
+    let period = if connected { BACKSTOP_MS } else { POLL_MS };
+    KeSetTimerEx(t, -(period as i64) * 10_000, period, d);
+    if connected {
+        locked(e, |io| C::enable_interrupt(io));
+    }
+    connected
+}
+
+/// Asks the HAL for the node's vector and connects the interrupt routine; any failure leaves the port polled.
+unsafe fn connect_interrupt<C: Chip>(e: &mut PortExt, node: &PortNode, irq: Irq) -> bool {
+    let (mut irql, mut affinity) = (0u8, 0u32);
+    let vector = HalGetInterruptVector(node.interface, node.bus, irq.level, irq.vector, &mut irql, &mut affinity);
+    if vector == 0 {
+        report::<C>("no interrupt vector, polling port ", Some(e.index as u32));
+        return false;
+    }
+    // a level-sensitive vector may be shared with the chip's other functions; a latched one may not
+    let (mode, share) = if irq.latched { (1, 0) } else { (0, 1) };
+    let ctx = (e as *mut PortExt).cast();
+    let st = IoConnectInterrupt(&mut e.interrupt, isr::<C>, ctx, null_mut(), vector, irql, irql, mode, share, affinity, 0);
+    if st != SUCCESS {
+        e.interrupt = null_mut();
+        report::<C>("cannot connect the interrupt, polling, status ", Some(st as u32));
+        return false;
+    }
+    true
+}
+
+/// Brings one port up and starts its timer, and its interrupt where it has one.
+unsafe fn start_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize, node: &PortNode) -> Result<(), NtStatus> {
     let dev = make_port::<C>(driver, regs, index)?;
     let e = ext_of(dev);
     apply_line::<C>(e);
     open_port::<C>(e);
     self_test::<C>(e);
-    let (t, d) = (e.timer.0.as_mut_ptr().cast::<c_void>(), e.dpc.0.as_mut_ptr().cast::<c_void>());
-    KeInitializeDpc(d, poll::<C>, (e as *mut PortExt).cast());
-    KeInitializeTimerEx(t, 0);
-    KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
+    arm_port::<C>(e, node);
     Ok(())
 }
 
@@ -747,7 +850,7 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     let mut started = 0;
     let mut failed = SUCCESS;
     for c in chosen.as_slice() {
-        match start_port::<C>(driver, regs, c.index) {
+        match start_port::<C>(driver, regs, c.index, &c.node) {
             Ok(()) => started += 1,
             Err(st) => {
                 report::<C>("cannot create the port, status ", Some(st as u32));
@@ -765,6 +868,8 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
 
 #[cfg(test)]
 mod infs;
+#[cfg(test)]
+mod irq_tests;
 #[cfg(test)]
 mod port_tests;
 #[cfg(test)]

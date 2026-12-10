@@ -1,0 +1,17 @@
+[package]
+name = "gr2-drv"
+version = "0.0.0"
+edition = "2021"
+description = "VideoPort miniport (gr2.sys) for the Express (GR2) graphics of the Indy and Indigo2: mode, palette and the register window for gr2.dll"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+cmd-core = { path = "../../crates/cmd-core" }
+gr2 = { path = "../../crates/gr2" }
+gr2-defs = { path = "../../crates/gr2-defs" }
+mmio = { path = "../../crates/mmio", default-features = false }
+nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
+nt-mem = { path = "../../crates/nt-mem" }
+port-core = { path = "../../crates/port-core", features = ["nt"] }

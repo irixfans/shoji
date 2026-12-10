@@ -1,10 +1,11 @@
 #!/bin/bash
-# usage: boot [--video] CHECK [HAL.DLL]   Boots one machine from a Jazz-made NT disk with the current HAL and drivers,
+# usage: boot [--video] [--rebuild] CHECK [HAL.DLL]   Boots one machine from a Jazz-made NT disk with the current HAL and drivers,
 # and compares the serial console and screenshots with tools/bootcheck/checks/CHECK.toml.
 #   --video   (or VIDEO=1) records the screen and the serial console of the whole run as $WORK/boot/CHECK/CHECK.mp4 with its
 #             subtitle track and CHECK.json (tools/bootcheck/videorec, README.md "Recording a boot"); VIDEO_FPS sets the frames a second
 #             (default 2) and VIDEO_ARGS the encoder's options (`--codec vp9`, `--serial-lines 0`). A Setup check that setup_disk
 #             runs for a desktop check is recorded the same way, under its own directory.
+#   --rebuild (or SETUP_REBUILD=1)  a desktop check makes a new Setup disk (setup_disk) in place of the kept one for the same key; the kept one stays beside it
 #   CHECK  one of origin200-desktop origin200-prom-desktop origin2000-prom-desktop origin200-mp-prom-desktop origin2000-mp2-prom-desktop (the same desktops reached through SGI's stock PROM and the chain loader) origin200-mp-desktop origin2000-desktop origin2000-mp2-desktop indy-desktop
 #          origin300-stop7b (the Origin 300: the kernel banner and STOP 0x7B with ql10wnt switched off)
 #          origin300-logon (the Origin 300 booting from its ISP1040 to the logon screen on QEMU's VGA card; needs QEMU an earlier change)
@@ -149,9 +150,10 @@
 #              (not needed by indy-desktop, indy-prom-desktop, o2-desktop, o2-prom-desktop, o2-r10000-prom-desktop, origin200-desktop, origin200-prom-desktop,
 #              origin200-mp-desktop, origin200-mp-prom-desktop, origin2000-desktop, origin2000-mp2-desktop, origin2000-prom-desktop, origin2000-mp2-prom-desktop and the three *-server-desktop checks:
 #              they boot the disk indy-setup, o2-setup, origin200-setup, origin200-mp-setup, origin2000-setup, origin2000-mp2-setup or the matching *-server-setup kept, see SETUP_DISKS)
-#   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and stamp (default $WORK/setup-disks).
-#              The stamp covers the CD's hash, the machine's answer files and OEM set, tools/ntsetup's scripts and the check's toml, so a
-#              HAL or driver rebuild reuses the disk: tools/ntsetup/refresh puts them on a copy. Other stamps' disks are not removed.
+#   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and key (default $WORK/setup-disks) with disk.raw,
+#              provenance.toml and the Setup log. The key covers the CD's hash, the answer files and OEM set with the HAL and drivers they name, the machine profile,
+#              the stage's sources and tools/ntsetup's scripts (not the check's toml, which only decides pass or fail), so a HAL or driver rebuild is a new Setup run.
+#              A disk without a passing, recorded provenance for its key is refused. Other keys' disks are not removed.
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
 #   STAGE  devarc (the default): the bring-up firmware, which reads the NT disk through the ISP1040, ISP12160, WD33C93A or AIC-7880.
 #          chain (origin200-prom-desktop, origin2000-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
@@ -182,7 +184,10 @@
 # Runs the existing launchers (ip27/guest/bigdisk.sh, devarc/build.sh, devarc/run-qemu.py, ip22/run-iris.sh)
 # in the toolchain image where they need it. Leave TMPDIR unset for them: it makes wine segfault.
 set -eu
-[ "${1:-}" != --video ] || { export VIDEO=1; shift; }
+while :; do
+  case ${1:-} in --video) export VIDEO=1 ;; --rebuild) SETUP_REBUILD=1 ;; *) break ;; esac
+  shift
+done
 check=$1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -206,6 +211,9 @@ setup_dir() {
 case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-server-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|origin200-server-desktop|origin2000-server-desktop|origin2000-mp4-server-desktop|o2-setup|o2-prom-setup|indy-setup|indy-desktop|indy-prom-desktop|o2-desktop|o2-prom-desktop|o2-r10000-prom-desktop|o2-prom-dualboot|origin200-desktop|origin200-prom-desktop|origin200-mp-desktop|origin200-mp-prom-desktop|origin2000-desktop|origin2000-impact-desktop|onyx2-desktop|onyx2-kona-desktop|origin2000-mp2-desktop|origin2000-mp4-desktop|origin2000-prom-desktop|origin2000-mp2-prom-desktop|origin350-prom-stage|origin300-switch|origin350-mp-prom-desktop-server|origin200-os-type|origin200-dump|origin200-profile) ;; *) : "${INSTALLED:?}" ;; esac
 out=$WORK/boot/$check
 mkdir -p "$out"
+# a screen an earlier run left must not satisfy this run's check; the kept disks and stores stay
+clear_screens() { rm -f "$1"/*.ppm "$1"/*.png "$1"/devarc/*.ppm "$1"/devarc/*.png; }
+clear_screens "$out"
 if [ "${VIDEO:-0}" != 0 ]; then
   export DEVARC_VIDEO="$out/$check" DEVARC_VIDEO_FPS="${VIDEO_FPS:-2}" DEVARC_VIDEO_ARGS="${VIDEO_ARGS:-}"
 else
@@ -362,41 +370,136 @@ cd_hash() {
   fi
   cut -d' ' -f1 "$root/cd-$key"
 }
-setup_stamp() {
-  local dir iso_hash files toml
-  dir=$(setup_src "$1") || return 1
-  # one step each: in a single pipeline a missing input would only warn and shrink the stamp
-  iso_hash=$(cd_hash "$1") || return 1
-  # the answer-file directory with its subfolders, the drivers/ files its manifest names (drv:), and the tools that build the CD
-  files=$(cd "$repo" && { find "$dir" -type f | sort; grep -o '"drv:[^"]*"' "$dir/manifest.toml" | sed 's|^"drv:|drivers/|; s|"$||' | sort -u
-    printf '%s\n' tools/ntsetup/{prepare,mkoem,mktxtsetup,sifedit.py,mkdisk.sh,mkiso.sh,mklocalsrc.sh,checkdisplay}; } | xargs sha256sum) || return 1
-  toml=$(cd "$here/checks" && sha256sum "$1.toml") || return 1
-  printf '%s\n' "$iso_hash" "$files" "$toml" | sha256sum | cut -c1-16
+# The machine a Setup check runs on, as eval-able assignments the ip27 and ip35 branch reads and the key hashes (`stage` is the devarc feature list).
+# The o2 and indy lines only describe what their branches start with strings of their own.
+setup_profile() {
+  local port=ip27 board=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M isp="" scsi="bus=scsi.0" card="-device VGA,romfile=,addr=5,vgamem_mb=1" extra="" stage
+  case $1 in
+  origin200-mp-setup) ssmp=2 ;;
+  # not in any required list: text mode stops with STOP 0x2E (shared notebook, 2026-11-29)
+  rad4-setup) card="-device psitech-rad4,addr=5" ;;
+  origin2000-setup|origin2000-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
+  origin2000-mp2-setup|origin2000-mp2-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
+  # the Origin 300: the ISP1040 option card in head E's first slot holds the disk (id 1) and the CD (id 4), the Cad Duo is in the second and the bench VGA card in the third
+  origin300-setup|origin300-server-setup)
+    port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M
+    isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
+    card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" ;;
+  o2-setup|o2-prom-setup)
+    port=ip32 board=o2 machine=o2 ssmp=1 smem="" isp="-drive if=none,id=d0,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" scsi="-device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0"
+    card="" extra="${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" ;;
+  indy-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
+  esac
+  stage=$board$nfeatures
+  [ $1 != o2-prom-setup ] || stage=o2prom
+  printf '%s=%q\n' port "$port" board "$board" machine "$machine" nfeatures "$nfeatures" ssmp "$ssmp" smem "$smem" isp "$isp" scsi "$scsi" card "$card" extra "$extra" stage "$stage"
 }
-# `setup_disk SETUP_CHECK HAL` prints the path of the disk a desktop check boots: the one SETUP_CHECK kept (its media/disk.raw), made again only when
-# the stamp of its inputs is new. The HAL and the driver files are no input; tools/ntsetup/refresh puts them on a copy. Also sets $setup_disk_path.
+# the machine's own HAL when the caller names none
+setup_default_hal() {
+  case $1 in
+  origin300-*) echo "$BUILD/hals/ip35.dll" ;;
+  o2-*) echo "$BUILD/hals/ip32.dll" ;;
+  indy-*) echo "$BUILD/hals/ip22.dll" ;;
+  *) echo "$BUILD/hals/ip27.dll" ;;
+  esac
+}
+# The file a manifest's build:NAME is in check $1's run ($2 is the HAL): what the branches hand prepare as HAL, KBD, DISPLAY_SYS and OEM_FILES.
+# Fails for a file that is missing.
+setup_build_file() {
+  local f
+  case $3 in
+  hal) f=${2:-$(setup_default_hal "$1")} ;;
+  kbd) case $1 in o2-*) f=$BUILD/drivers/macekbd.sys ;; *) f=$BUILD/drivers/ioc3kbd.sys ;; esac ;;
+  display) case $1 in rad4-setup) f=$BUILD/drivers/rad4.sys ;; o2-*) f=$BUILD/drivers/crime.sys ;; indy-*) f=$BUILD/drivers/newport.sys ;; *) return 1 ;; esac ;;
+  *) f=$(ls -d "$BUILD/drivers/$3" "$BUILD/hals/$3" "$BUILD/tests/$3" 2>/dev/null | head -1) ;;
+  esac
+  [ -f "$f" ] || return 1
+  echo "$f"
+}
+# The lines the disk's key hashes (docs/designs/oem-driver-install.md, section 6.2); bump the recipe line when those rules change.
+setup_inputs() {
+  local dir iso_hash files built name f h profile stage trees=() extra=""
+  dir=$(setup_src "$1") || return 1
+  [ -f "$repo/$dir/manifest.toml" ] || { echo "boot: $dir/manifest.toml is missing" >&2; return 1; }
+  # one step each: in a single pipeline a missing input would only warn and shrink the key
+  iso_hash=$(cd_hash "$1") || return 1
+  # the answer-file directory with its subfolders and the drivers/ files its manifest names (drv:), and the tools that build the CD and judge the disk
+  files=$(cd "$repo" && { find "$dir" -type f | sort; grep -o '"drv:[^"]*"' "$repo/$dir/manifest.toml" | sed 's|^"drv:|drivers/|; s|"$||' | sort -u
+    printf '%s\n' tools/ntsetup/{prepare,mkoem,mktxtsetup,sifedit.py,mkdisk.sh,mkiso.sh,mklocalsrc.sh,checkdisplay,checkinstall,probecheck}; } | xargs sha256sum) || return 1
+  # the built files: the HAL and the drivers the manifest names from the build, which a new Setup run installs
+  built=""
+  for name in $(grep -o '"build:[^"]*"' "$repo/$dir/manifest.toml" | sed 's|^"build:||; s|"$||' | sort -u); do
+    f=$(setup_build_file "$1" "${2:-}" "$name") || { echo "boot: $1's manifest names build:$name, which is not in $BUILD" >&2; return 1; }
+    if [ -z "$f" ]; then built="${built}build:$name made from the CD"$'\n'; else h=$(sha256sum "$f") || return 1; built="${built}build:$name ${h%% *}"$'\n'; fi
+  done
+  profile=$(setup_profile "$1") || return 1
+  stage=$(eval "$profile"; echo "$stage")
+  if [ "$1" = o2-prom-setup ]; then trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
+    # SGI's firmware segment the image copies from is an input too
+    [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1
+  fi
+  h=$(python3 -I "$repo/tools/ntsetup/setupcache" stage "$repo" "$stage" "${trees[@]}") || return 1
+  printf '%s\n' "recipe 1" "cd $iso_hash" "$files" "${built%$'\n'}" "profile" "$profile" "stage $stage $h"
+  [ -z "$extra" ] || printf '%s\n' "$extra"
+}
+# the emulator a Setup check runs on, for the record only: --rebuild makes a disk after an emulator change
+setup_emulator() {
+  case $1 in
+  indy-*) echo "${IRIS:-}/iris" ;;
+  o2-*) echo "${QEMU_O2:-}" ;;
+  *) echo "${QEMU:-}" ;;
+  esac
+}
+# checkinstall's assertions on a Setup check's kept disk and the Setup log it holds, read in the toolchain image into the directory $2
+setup_inspect() {
+  local manifests=(/s/media/oem/manifest.toml)
+  [ ! -f "$repo/$(setup_src "$1")/installed.toml" ] || manifests+=("/src/$(setup_src "$1")/installed.toml")
+  mkdir -p "$WORK/ctr-$1/home" "$2"
+  CTR_MOUNTS="-v $WORK/boot/$1:/s:ro -v $2:/i" env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$1" python3 -I /src/tools/ntsetup/setupcache inspect /s/media/disk.raw /i "${manifests[@]}"
+}
+# `setup_disk [--rebuild] SETUP_CHECK HAL` prints the path of the cached disk a desktop check copies, running the Setup check only for a new key or --rebuild.
+# A disk the cache cannot vouch for (setupcache verify) is refused; sets $setup_disk_path and exports BOOTCHECK_PROVENANCE for `bootcheck verify`.
 setup_disk() {
-  local root=${SETUP_DISKS:-$WORK/setup-disks} stamp dir
+  local rebuild=${SETUP_REBUILD:-0} root=${SETUP_DISKS:-$WORK/setup-disks} key dir inputs why t0 wall tool="$repo/tools/ntsetup/setupcache"
+  [ "${1:-}" != --rebuild ] || { rebuild=1; shift; }
   mkdir -p "$root"
-  stamp=$(setup_stamp "$1") || return 1
-  dir=$root/$1-$stamp
+  inputs=$(setup_inputs "$1" "${2:-}") || return 1
+  key=$(printf '%s\n' "$inputs" | sha256sum | cut -c1-16)
+  dir=$root/$1-$key
   exec {setup_lock}>"$root/.lock-$1"
   flock "$setup_lock"
-  if [ -s "$dir/disk.raw" ]; then
+  if [ "$rebuild" = 0 ] && why=$(python3 -I "$tool" verify "$dir" --key "$key"); then
     echo "boot: kept $1 disk $dir" >&2
   else
-    echo "boot: running $1 for a disk (inputs $stamp)" >&2
-    "$here/boot" "$1" "$2" >&2 {setup_lock}>&- || { exec {setup_lock}>&-; echo "boot: $1 failed" >&2; return 1; }
-    mkdir -p "$dir"
-    cp --sparse=always "$WORK/boot/$1/media/disk.raw" "$dir/disk.raw.part" && mv "$dir/disk.raw.part" "$dir/disk.raw" || { exec {setup_lock}>&-; return 1; }
+    # a disk the cache refuses stays beside the new one for whoever wants to see why
+    if [ -e "$dir" ]; then
+      [ "$rebuild" != 0 ] || echo "boot: $dir is not used: ${why#setupcache: refused: }" >&2
+      mv "$dir" "$dir.replaced-$(date +%s)-$$" || { exec {setup_lock}>&-; return 1; }
+    fi
+    echo "boot: running $1 for a disk (key $key)" >&2
+    t0=$(date +%s)
+    env -u BOOTCHECK_PROVENANCE "$here/boot" "$1" "${2:-}" >&2 {setup_lock}>&- || { exec {setup_lock}>&-; echo "boot: $1 failed" >&2; return 1; }
+    wall=$(( $(date +%s) - t0 ))
+    rm -rf "$dir.part"
+    mkdir -p "$dir.part" && printf '%s\n' "$inputs" >"$dir.part/inputs.txt" \
+      && cp --sparse=always "$WORK/boot/$1/media/disk.raw" "$dir.part/disk.raw.part" && mv "$dir.part/disk.raw.part" "$dir.part/disk.raw" || { exec {setup_lock}>&-; return 1; }
+    setup_inspect "$1" "$dir.part/inspect" >&2 || echo "boot: checkinstall did not pass on $1's disk" >&2
+    python3 -I "$tool" record "$dir.part" --key "$key" --check "$1" --inputs "$dir.part/inputs.txt" --inspected "$dir.part/inspect" \
+      --emulator "$(setup_emulator "$1")" --args "$(setup_profile "$1" | tr '\n' ' ')" --wall "$wall" --toml "$here/checks/$1.toml" >&2 \
+      || { mv "$dir.part" "$dir"; exec {setup_lock}>&-; echo "boot: $1's disk was not recorded (see $dir/provenance.toml)" >&2; return 1; }
+    rm -rf "$dir.part/inspect" "$dir.part/inputs.txt"
+    mv "$dir.part" "$dir" || { exec {setup_lock}>&-; return 1; }
+    SETUP_REBUILD=0
   fi
   exec {setup_lock}>&-
+  python3 -I "$tool" verify "$dir" --key "$key" >&2 || { echo "boot: refusing the $1 disk" >&2; return 1; }
   setup_disk_path=$dir/disk.raw
+  export BOOTCHECK_PROVENANCE=$dir/provenance.toml
   echo "$setup_disk_path"
 }
-# NAME=PATH (inside the container) for each file tools/ntsetup/refresh puts on a copy of CHECK's Setup disk, NAME being what Setup installed it as
+# NAME=PATH (inside the container) for each file tools/ntsetup/devrefresh puts on a copy of CHECK's Setup disk, NAME being what Setup installed it as
 # (the O2's keyboard driver goes in as i8042prt.sys, see tools/ntsetup/prepare)
-refresh_files() {
+devrefresh_files() {
   case $1 in
   indy-*) printf '%s\n' "wd33c93.sys=/o/wd33c93.sys" "newport.sys=/o/newport.sys" "newport.dll=/o/newport.dll" ;;
   o2-*) printf '%s\n' "crime.sys=/o/crime.sys" "crime.dll=/o/crime.dll" "i8042prt.sys=/o/macekbd.sys" ;;
@@ -410,24 +513,12 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|origin2000-setup|or
   # installed system, logged on, then the proof stage
   : "${QEMU:?}"
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
-  vga="-device VGA,romfile=,addr=5,vgamem_mb=1"
-  port=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M oemset=$(setup_dir $check) card=$vga oemfiles="" displaysys=""
-  case $check in
-  origin200-mp-setup) ssmp=2 ;;
-  # not in any required list: text mode stops with STOP 0x2E (shared notebook, 2026-11-29)
-  rad4-setup) card="-device psitech-rad4,addr=5" oemfiles="$out/rad4.sys" displaysys=$out/rad4.sys ;;
-  origin2000-setup|origin2000-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
-  origin2000-mp2-setup|origin2000-mp2-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
-  esac
   # the Origin 200 and 2000 read the disk and the CD through the Bridge's ISP1040 by the board's own SCSI bus and show the VGA card in slot 5; the Origin 300
-  # has an ISP1040 option card in head E's first slot, the Cad Duo in the second and the bench VGA card in the third (as origin300-desktop)
-  board=ip27 hal=${2:-$BUILD/hals/ip27.dll}
-  scsi="bus=scsi.0" isp=""
-  if [ $check = origin300-setup ] || [ $check = origin300-server-setup ]; then
-    port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M oemset=$(setup_dir $check) hal=${2:-$BUILD/hals/ip35.dll}
-    isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
-    card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" oemfiles="" displaysys=""
-  fi
+  # has an ISP1040 option card in head E's first slot, the Cad Duo in the second and the bench VGA card in the third (as origin300-desktop): setup_profile
+  eval "$(setup_profile $check)"
+  oemset=$(setup_dir $check) oemfiles="" displaysys="" hal=${2:-$(setup_default_hal $check)}
+  # the RAD4 draws under the CD's framebuf.dll (below); its Setup check has the OEM display entry
+  [ $check != rad4-setup ] || { oemfiles="$out/rad4.sys" displaysys=$out/rad4.sys; }
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   if [ -n "$displaysys" ]; then
@@ -568,12 +659,13 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     if [ $check = origin350-mp-prom-desktop-server ]; then
       # the NT 4.0 Server install origin300-server-setup made (INSTALLED_SERVER in the bench), with this HAL and the Origin 350's drivers: the ISP12160
       # miniport goes in the ISP1040 miniport's boot-start service, the keyboard and serial drivers under the stock names, and originfb is the display,
-      # in its one mode (Setup's own setting is the stock VGA's 640 x 480 x 4 bits, which refresh does not carry over)
+      # in its one mode (Setup's own setting is the stock VGA's 640 x 480 x 4 bits, which devrefresh does not carry over)
       : "${INSTALLED_SERVER:?}"
       mkdir -p "$out/disk"; cp --sparse=always "$INSTALLED_SERVER" "$out/disk/big.img"
-      ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc4kbd.sys --file serial.sys=/o/ioc4ser.sys \
+      ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc4kbd.sys --file serial.sys=/o/ioc4ser.sys \
           --file ql10wnt.sys=/o/ql12160.sys --display originfb=/o/originfb.sys --mode 800x600x16@60 >"$out/disk-build.log" 2>&1 \
         || { tail -20 "$out/disk-build.log"; exit 1; }
+        export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
     else
     ctr env "${kbd_env[@]}" MINIPORT=ql12160 MINIPORT_SYS=/o/ql12160.sys DISPLAY_SYS=/o/originfb.sys "DISPLAY_MODE=800 600 16 60" "DISABLE_SERVICES=$services" \
       sh /src/ip27/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \
@@ -590,8 +682,6 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
-    # the guest clock is fixed to mid-day: in the host's midnight hour NT opened an Invalid System Time box (see the ip35 notebook)
-    nt_disk="$nt_disk -rtc base=2026-11-25T11:30:00,clock=vm"
     [ $check = origin350-net ] || proof_stage
   fi
   netns=() seq=""
@@ -719,7 +809,7 @@ octane-audio) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 des
 octane-audio-install) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1 install=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1" ;;
 origin300-usb) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} display=1 usb=1 mp=1
-  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse -rtc base=2026-11-25T11:30:00,clock=vm" ;;
+  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse" ;;
 origin300-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1
   qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
 origin300-mp-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1 kbd=1 mp=1
@@ -729,13 +819,13 @@ origin300-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} 
   # VGA card (a bench display) sits in device 3, which the real riser does not have
   qemu_extra="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" ;;
 origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-1500} display=1 usb=1 mp=1
-  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse -rtc base=2026-11-25T11:30:00,clock=vm" ;;
+  qemu_extra="-device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse" ;;
 fuel-vpro-desktop|fuel-vpro-stop|fuel-vpro-stop-cut) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1800} display=1 kbd=1 desktop=1 vpro=1
   # no -vga none and no VGA fixture: the V12 at the Fuel's graphics connector (widget 13) is the only display; the run's -nodefaults leaves the slot empty without it
-  qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12 -rtc base=2026-11-25T11:30:00,clock=vm" ;;
+  qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12" ;;
 fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
-  qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -rtc base=2026-11-25T11:30:00,clock=vm" ;;
+  qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
 indy-desktop|indy-restart|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio|indy-prom-desktop) port=ip22 features=",newport" ;;
 indy-audio-install) port=ip22 features=",newport" install=1 ;;
 indigo2-desktop|indigo2-prom-desktop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
@@ -950,8 +1040,9 @@ elif [ $port = ip27 ]; then
     if [ "$serial" = peer ]; then "$here/serialtest" batch "$out"; disk_env+=(RUN_EXE=/o/SERIAL.BAT); fi
   fi
   if [ "$serial" = net ]; then
-    # ioc3net.sys takes the Jazz adapter driver's place; COM1 carries the guest's ping output to the host
-    disk_env+=(NET_SYS=/o/ioc3net.sys NET_MAC=080069e10000 "DISPLAY_MODE=800 600 16 60")
+    # ioc3net.sys takes the Jazz adapter driver's place; COM1 carries the guest's ping output to the host.
+    # Unknown: the machine's own station address is not read yet, so the miniport refuses to start until it is; no address is invented here.
+    disk_env+=(NET_SYS=/o/ioc3net.sys "DISPLAY_MODE=800 600 16 60")
     cp "$BUILD/drivers/ioc3net.sys" "$out/"
   fi
 elif [ $port = ip32 ]; then
@@ -981,8 +1072,9 @@ elif [ $port = ip32 ]; then
     printf 'color 2f\r\nping -n 100000 127.0.0.1>nul\r\n' >>"$out/SERIAL.BAT"
   fi
   if [ $check = o2-net ]; then
-    # macenet.sys takes the Jazz adapter driver's place on the internal bus (BusType 0) and the station address comes from the registry
-    disk_env+=(NET_SYS=/o/macenet.sys NET_MAC=080069e10020 NET_BUSTYPE=0)
+    # macenet.sys takes the Jazz adapter driver's place on the internal bus (BusType 0).
+    # Unknown: the machine's own station address is not read yet, so the miniport refuses to start until it is; no address is invented here.
+    disk_env+=(NET_SYS=/o/macenet.sys NET_BUSTYPE=0)
     cp "$BUILD/drivers/macenet.sys" "$out/"
   fi
   if [ $check = o2-audio ]; then
@@ -1050,38 +1142,42 @@ elif [ $check = origin200-mp-desktop ] || [ $check = origin200-mp-prom-desktop ]
   # a copy of the disk the two-processor Origin 200's Setup check made (stock vga.sys), with this HAL and keyboard driver on it
   [ -z "${REF:-}" ] || { echo "boot: REF=1 needs a Jazz-made INSTALLED disk, which $check no longer takes" >&2; exit 2; }
   setup_disk origin200-mp-setup "$hal" >/dev/null
-  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
-  ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys >"$out/refresh.log" 2>&1 \
-    || { tail -20 "$out/refresh.log"; exit 1; }
+  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"; cp "${setup_disk_path%/*}/provenance.toml" "$out/disk/"
+  ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys >"$out/devrefresh.log" 2>&1 \
+    || { tail -20 "$out/devrefresh.log"; exit 1; }
+  export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
 elif [ $check = indy-desktop ] || [ $check = indy-prom-desktop ] || [ $check = o2-desktop ] || [ $check = o2-prom-desktop ]; then
   # a copy of the disk the machine's Setup check made, with this HAL and these drivers on it
   [ -z "${REF:-}" ] || { echo "boot: REF=1 needs a Jazz-made INSTALLED disk, which $check no longer takes" >&2; exit 2; }
   setup_check=${check%%-*}-setup
   setup_disk "$setup_check" "$hal" >/dev/null
-  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
-  refresh_args=(); for f in $(refresh_files "$check"); do refresh_args+=(--file "$f"); done
-  ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll "${refresh_args[@]}" >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
+  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"; cp "${setup_disk_path%/*}/provenance.toml" "$out/disk/"
+  refresh_args=(); for f in $(devrefresh_files "$check"); do refresh_args+=(--file "$f"); done
+  ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll "${refresh_args[@]}" >"$out/devrefresh.log" 2>&1 || { tail -20 "$out/devrefresh.log"; exit 1; }
+  export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
 elif [ "$check" = onyx2-desktop ] || [ "$check" = onyx2-kona-desktop ]; then
   # a copy of the disk origin2000-setup made on QEMU's VGA, with this HAL and the keyboard driver; onyx2-kona-desktop also puts kona.sys with our kona.dll in as the installed display
   [ -z "${DISPLAY_MODE:-}" ] || { echo "boot: DISPLAY_MODE is set by the bigdisk path only; $check keeps the mode its Setup disk has" >&2; exit 2; }
   setup_disk origin2000-setup "$hal" >/dev/null
-  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
+  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"; cp "${setup_disk_path%/*}/provenance.toml" "$out/disk/"
   refresh_args=(--file i8042prt.sys=/o/ioc3kbd.sys)
   if [ "$check" = onyx2-kona-desktop ]; then
     cp "$BUILD/drivers/kona.sys" "$BUILD/drivers/${KONA_DLL:-kona}.dll" "$out/"
     [ "${KONA_DLL:-kona}" = kona ] || mv "$out/${KONA_DLL}.dll" "$out/kona.dll"
     refresh_args=(--file i8042prt.sys=/o/ioc3kbd.sys --display kona=/o/kona.sys,/o/kona.dll --mode 1280x1024x32@60)
   fi
-  ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll "${refresh_args[@]}" >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
+  ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll "${refresh_args[@]}" >"$out/devrefresh.log" 2>&1 || { tail -20 "$out/devrefresh.log"; exit 1; }
+  export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
 elif [ "$check" = origin2000-impact-desktop ]; then
   # a copy of the disk origin2000-setup made on QEMU's VGA, with this HAL, the keyboard driver and mgras.sys with our mgras.dll as the installed display
   [ -z "${DISPLAY_MODE:-}" ] || { echo "boot: DISPLAY_MODE is set by the bigdisk path only; $check keeps the mode its Setup disk has" >&2; exit 2; }
   setup_disk origin2000-setup "$hal" >/dev/null
-  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
+  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"; cp "${setup_disk_path%/*}/provenance.toml" "$out/disk/"
   cp "$BUILD/drivers/mgras.sys" "$BUILD/drivers/${MGRAS_DLL:-mgras}.dll" "$out/"
   [ "${MGRAS_DLL:-mgras}" = mgras ] || mv "$out/${MGRAS_DLL}.dll" "$out/mgras.dll"
-  ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display mgras=/o/mgras.sys,/o/mgras.dll --mode 1280x1024x32@60 \
-    >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
+  ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys --display mgras=/o/mgras.sys,/o/mgras.dll --mode 1280x1024x32@60 \
+    >"$out/devrefresh.log" 2>&1 || { tail -20 "$out/devrefresh.log"; exit 1; }
+  export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
 elif [ "$check" = origin200-desktop ] || [ "$check" = origin200-prom-desktop ] || [ "$check" = origin2000-desktop ] || [ "$check" = origin2000-prom-desktop ] \
      || [ "$check" = origin2000-mp2-desktop ] || [ "$check" = origin2000-mp2-prom-desktop ] || [ "$check" = origin2000-mp4-desktop ] \
      || [ "$check" = origin200-server-desktop ] || [ "$check" = origin2000-server-desktop ] || [ "$check" = origin2000-mp4-server-desktop ]; then
@@ -1090,7 +1186,7 @@ elif [ "$check" = origin200-desktop ] || [ "$check" = origin200-prom-desktop ] |
     origin2000-server-*) setup=origin2000-server-setup ;; origin200-server-*) setup=origin200-server-setup ;; origin2000-*) setup=origin2000-setup ;; esac
   [ -z "${DISPLAY_MODE:-}" ] || { echo "boot: DISPLAY_MODE is set by the bigdisk path only; $check keeps the mode its Setup disk has" >&2; exit 2; }
   setup_disk $setup "$hal" >/dev/null
-  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"
+  mkdir -p "$out/disk"; cp --sparse=always "$setup_disk_path" "$out/disk/big.img"; cp "${setup_disk_path%/*}/provenance.toml" "$out/disk/"
   # a Server desktop first asserts the Server product on the disk it boots (the HAL and drivers differ from the built manifest's, so installed.toml only)
   case $check in *-server-desktop) iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso
     ctr python3 /src/tools/ntsetup/checkinstall /o/disk/big.img "/src/$(setup_src $setup)/installed.toml" >"$out/checkinstall.log" 2>&1 || { cat "$out/checkinstall.log"; exit 1; }
@@ -1100,14 +1196,15 @@ elif [ "$check" = origin200-desktop ] || [ "$check" = origin200-prom-desktop ] |
   mode=(); case $check in *-prom-desktop) mode=(--mode 1280x1024x32@60) ;; esac
   # the os_type check also puts the switch tool where the session manager runs autochk.exe
   tool=(); [ -z "$os_type_check" ] || { cp "$BUILD/tests/osmode.exe" "$out/"; tool=(--file autochk.exe=/o/osmode.exe); }
-  ctr python3 /src/tools/ntsetup/refresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys "${tool[@]}" --display rad4=/o/rad4.sys "${mode[@]}" \
-    >"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
+  ctr python3 /src/tools/ntsetup/devrefresh /o/disk/big.img --hal /o/hal.dll --file i8042prt.sys=/o/ioc3kbd.sys "${tool[@]}" --display rad4=/o/rad4.sys "${mode[@]}" \
+    >"$out/devrefresh.log" 2>&1 || { tail -20 "$out/devrefresh.log"; exit 1; }
+  export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"  # the disk is now devrefresh's, unrecorded
   if [ -n "$dump_check$profile_check" ]; then
     # the Run key starts our own program on D: after logon: stopdesk.exe, which raises its hard error a minute later (Setup's disk has the dump and the automatic restart off: switched on in
     # place), or proftest.exe
     exe=stopdesk.exe crash=crash; [ -z "$profile_check" ] || { exe=proftest.exe crash=; }
     cp "$BUILD/tests/$exe" "$out/"
-    ctr python3 -I /src/tools/bootcheck/exedisk "/o/disk/big.img@@$(d_offset)" /src/ip27/guest/hivepatch.py $exe $crash >>"$out/refresh.log" 2>&1 || { tail -20 "$out/refresh.log"; exit 1; }
+    ctr python3 -I /src/tools/bootcheck/exedisk "/o/disk/big.img@@$(d_offset)" /src/ip27/guest/hivepatch.py $exe $crash >>"$out/devrefresh.log" 2>&1 || { tail -20 "$out/devrefresh.log"; exit 1; }
   fi
 else
 ctr env "${disk_env[@]}" ${mp:+KERNEL_MP=1} sh /src/ip27/guest/bigdisk.sh /installed.raw $iso /o/hal.dll /o/disk >"$out/disk-build.log" 2>&1 \

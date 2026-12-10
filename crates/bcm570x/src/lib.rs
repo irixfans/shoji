@@ -318,6 +318,17 @@ pub enum InitError {
     NoAddress,
 }
 
+impl InitError {
+    /// What the driver logs when the adapter does not start.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            InitError::Unaligned => "the ring block is not aligned",
+            InitError::Engine => "the chip's buffer engine did not start",
+            InitError::NoAddress => "no NetworkAddress and the chip's address registers hold no unicast address",
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum TxError {
     TooLong,
