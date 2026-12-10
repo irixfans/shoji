@@ -66,6 +66,17 @@ def parse_ini(text):
     return out
 
 
+def network_sections(answers):
+    """[Network] and the sections it names, with the parameter sections their entries name: NT's network setup reads their keys, not this table."""
+    names = {"network"}
+    for key in ("installadapters", "installprotocols", "installservices"):
+        sec = unquote(answers.get("network", {}).get(key)).lower()
+        if sec in answers:
+            names.add(sec)
+            names |= {unquote(v.split(",")[0]).lower() for v in answers[sec].values()}
+    return names
+
+
 def unquote(v):
     return (v or "").strip().strip('"')
 
@@ -224,8 +235,9 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
         return bad + ["the manifest needs MIPS/WINNT.SIF and $OEM$/TEXTMODE/TXTSETUP.OEM"]
     answers = parse_ini((src / sif).read_text())
     setup = parse_ini((src / oem).read_text())
+    netsecs = network_sections(answers)
     for sec in answers:
-        if sec in FREE or sec in ("network", "protocolssection", "tcparameters"):
+        if sec in FREE or sec in netsecs:
             continue
         if sec not in SIF:
             bad.append(f"winnt.sif: section [{sec}] is not in the key list")
@@ -271,7 +283,7 @@ def lint(src, cd=None, drivers_dir=DRIVERS):
             elif m.group(1).lower().endswith(".inf"):
                 s = next(s for s, d in by_src.items() if d.lower() == OEM.lower() + m.group(1).lower())
                 autologon |= "autoadminlogon" in (src / s).read_text().lower()
-    elif any(r.endswith(".inf") for r in rest):
+    elif any(r.endswith(".inf") and "/" not in r for r in rest):
         bad.append("INF files in $OEM$ need a CMDLINES.TXT to run them")
     if unquote(un.get("nowaitafterguimode")) == "1" and not autologon:
         bad.append("winnt.sif: NoWaitAfterGuiMode = 1 with no INF that sets AutoAdminLogon leaves Setup at Begin Logon")

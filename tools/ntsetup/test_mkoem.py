@@ -22,7 +22,7 @@ from test_sifedit import SIF as SYNTH_SIF, sifedit  # noqa: E402
 
 # the CD's paths, as lint reads them, and what the machines that still stand in for Microsoft's drivers lay over it
 CD_PATHS = ["MIPS/SETUPLDR", "MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS", "MIPS/KBDUS.DLL", "MIPS/TXTSETUP.SIF", "DRVLIB/STORAGE/RETIRED/X86/WD33C93.SYS"]
-LEGACY_DIRS = set(["ip22/setup", "ip32/setup", "ip27/setup", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-rad4",
+LEGACY_DIRS = set(["ip27/setup", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-onyx2", "ip27/setup-rad4",
                    "ip27/setup-server", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-vga-server"])
 INF = "[Version]\nSignature=\"$Windows NT$\"\n[Add]\nCopyFiles=Files\nAddService=ioc3kbd,,Svc\n[Files]\nioc3kbd.sys\n"
 
@@ -32,13 +32,18 @@ LAYOUTS = {
     "ip22/setup": ["WINDY.DLL", "WD33C93.SYS", "NEWPORT.SYS", "NEWPORT.DLL"],
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
     "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL"], "ip27/setup-vga-mp": ["ORIGINT.DLL"], "ip27/setup-mp": ["ORIGINT.DLL"],
-    "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS"],
+    "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS"], "ip27/setup-onyx2": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
     "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
-EXTRA = {"ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
+NET = ["$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF"]
+EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT"] + NET,
+         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS"],
+         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS"],
+         "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
-STAND = {"ip22/setup": ["JAZZG364.SYS"], "ip32/setup": ["I8042PRT.SYS", "JAZZG364.SYS"], "ip27/setup-rad4": ["I8042PRT.SYS", "JAZZG364.SYS"]}
+EXTRA.update({d: NET for d in LAYOUTS if d.startswith("ip27/") and d != "ip27/setup-onyx2"})
+STAND = {"ip27/setup-rad4": ["I8042PRT.SYS", "JAZZG364.SYS"], "ip27/setup-onyx2": ["I8042PRT.SYS", "JAZZG364.SYS"]}
 
 
 def fake_builds(tmp, src):
@@ -129,6 +134,17 @@ class Lint(Tree):
         with open(d / "manifest.toml", "a") as f:
             f.write('\n[[file]]\ndest = "$OEM$/CMDLINES.TXT"\nsource = "cmdlines.txt"\n')
         self.assertEqual(mkoem.lint(d), ["cmdlines.txt: GONE.INF is not in the tree"])
+
+    def test_the_sections_network_names_are_free_and_an_unnamed_one_is_not(self):
+        d = self.copy("ip27/setup")
+        self.assertEqual(mkoem.lint(d), [])
+        self.edit(d, "winnt.sif", "[ProtocolsSection]", "[Stray]\nKey = 1\n\n[ProtocolsSection]")
+        self.assertEqual(mkoem.lint(d), ["winnt.sif: section [stray] is not in the key list"])
+
+    def test_an_adapter_inf_under_net_needs_no_cmdlines(self):
+        d = self.copy("ip27/setup")
+        self.assertIn("$OEM$/NET/IOC3NET/OEMSETUP.INF", (d / "manifest.toml").read_text())
+        self.assertEqual(mkoem.lint(d), [])
 
     def test_no_wait_after_gui_mode_needs_the_autologon(self):
         d = self.copy("ip27/setup")
@@ -596,6 +612,12 @@ class DriverCd(CdFixture, Drivers):
 class Prepare(Tree):
     """prepare lays the manifest's files over the CD, checks the overlay and stages the local source."""
 
+    def drivers_dir(self, b):
+        """A build directory whose drivers/ holds the adapter driver the Origin 200 trees take from the build."""
+        (self.t / "drivers").mkdir(exist_ok=True)
+        shutil.copy(b["ioc3net.sys"], self.t / "drivers" / "ioc3net.sys")
+        return str(self.t)
+
     def test_overlay_cd_and_local_source(self):
         cd = self.t / "cd" / "MIPS"
         cd.mkdir(parents=True)
@@ -604,11 +626,12 @@ class Prepare(Tree):
         iso = self.t / "nt.iso"
         subprocess.run(["xorriso", "-outdev", iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
         b = fake_builds(self.t, "ip27/setup")
-        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "SETUP": str(REPO / "ip27/setup")}
+        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup")}
         r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(p for p in mkoem.iso_files(self.t / "m" / "setup.iso") if "/" in p and "KBDUS" not in p),
-                         ["$OEM$/TEXTMODE/ORIGINT.DLL", "$OEM$/TEXTMODE/TXTSETUP.OEM", "MIPS/I8042PRT.SYS", "MIPS/WINNT.SIF"])
+                         ["$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF", "$OEM$/TEXTMODE/ORIGINT.DLL", "$OEM$/TEXTMODE/TXTSETUP.OEM",
+                          "MIPS/I8042PRT.SYS", "MIPS/WINNT.SIF"])
         ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$/TEXTMODE"], env=env, capture_output=True, text=True)
         self.assertIn("ORIGINT.DLL", ls.stdout.upper())
 

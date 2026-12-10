@@ -1,7 +1,6 @@
 # lint-mmio: tolerated hits per file and kind; only ever shrinks. Run lint-mmio --update-baseline
 ip30/hal/src/entry.rs asm 2
 ip30/hal/src/entry.rs volatile 1
-ip30/hal/src/exports.rs address 1
 ip35/hal/src/bootvars.rs address 1
 ip35/hal/src/cache.rs address 2
 ip35/hal/src/dma.rs address 1
