@@ -31,7 +31,7 @@ That is how EHCI, UHCI or a different class driver slot in later without touchin
 | `crates/usbhid` | boot protocol binding, keyboard and mouse report parsing, HID usage to set 1 | report tables, and end to end through the controller simulation |
 | `crates/ehci` | EHCI controller for the NEC uPD720101's high speed function: legacy hand-off, schedules, control and interrupt transfers, split transactions | a software EHCI in the crate's tests; never run on a guest |
 | `drivers/usbohci` | `usbohci.sys`: finds the controller, maps it, builds the pool, runs the bus walk, feeds `ps2port` | boot check `origin300-usb` (refused until the stage names the USB nodes) |
-| `drivers/usbehci` | `usbehci.sys`: the same for the EHCI function; must start after `usbohci.sys` | none: `onyx350-usb` is refused for want of the function's BAR size and HCCPARAMS |
+| `drivers/usbehci` | `usbehci.sys`: the same for the EHCI function; must start after `usbohci.sys` | boot check `onyx350-usb` (the NEC card's BAR size 256 B, HCCPARAMS `0x0000e806` and a clear configure flag are the model's, rated inferred; never run on a guest) |
 
 ## 2. Binary names (ruling 2: device name in 8.3 form; the owner named `usbohci.sys` on 2026-11-26)
 

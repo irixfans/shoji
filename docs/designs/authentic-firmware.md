@@ -207,8 +207,8 @@ MACE's ISA bus and UARTs out of reset and the UART's 8N1 set-up, the AIC-7880 st
 program, so `src/aic.rs` and the OpenBSD sequencer table are not in the layer), the target scan, the GBE bring-up
 (`src/gbe.rs` is not in the layer), and the flash programming routine that ran from RAM. What the layer keeps, because NT's
 contract needs it and the PROM does not leave it: the ARC parameter block, firmware vector, tree, memory list and environment
-in NT's byte order (the PROM's tables stay as SGI laid them out), all the RAM the eight banks hold offered to NT in two runs (`crimeram::split`; on main, not run in a guest), an I/O window
-and bus mastering for each AIC-7880 (the HAL's slot assignment expects it) and the controllers put back in reset after the last
+in NT's byte order (the PROM's tables stay as SGI laid them out), all the RAM the eight banks hold offered to NT in two runs (`crimeram::split`; on main, not run in a guest), the PROM's own base
+registers and command for each AIC-7880 (memory base `0x80001000` or `0x80002000`, I/O base unassigned, command `0x46`; the HAL assigns the I/O port) and the controllers put back in reset after the last
 read, which NT's driver waits for.
 
 **What the layer calls in the PROM instead of its own** (a table of C functions the PROM passes in, `crates/arcfw/src/promsvc.rs`):

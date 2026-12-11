@@ -304,7 +304,7 @@ expectation: chips MACE page); the status half of the command register is masked
 `HalGetInterruptVector(PCIBus, ...)` come from the table in 3.4, not the Interrupt Line register.
 
 **`HalAssignSlotResources`** is on the milestone 5 path: `scsiport` calls it for both on-board controllers. It reads the
-configuration header, takes the firmware's BARs as they are, and returns a resource list with a translated port range per
+configuration header, takes the firmware's BARs as they are (an I/O BAR the PROM left at its all-ones probe, as it does on both controllers, is assigned from `0x1000` up; the firmware's cache line size `0x20` and latency `0x10` stay), and returns a resource list with a translated port range per
 I/O BAR, a memory range per memory BAR and one interrupt (vector and IRQL from the table). It sets I/O, memory and
 bus-master enable in the command register if the firmware left any off.
 

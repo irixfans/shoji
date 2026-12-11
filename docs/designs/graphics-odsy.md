@@ -5,7 +5,7 @@ writer, the quad fill and PIO cell words, the console driver's set-up words and 
 `odsy.sys` and `odsy.dll` ([drivers/odsy](../../drivers/odsy/README.md), [drivers/odsy-dll](../../drivers/odsy-dll/README.md)) take the board as the firmware left it and
 draw NT 4.0 on it at 1280 x 1024 x 32, every call but the fill punting to the PIO cell push: `octane2-vpro-desktop` reaches a logged-in desktop on QEMU's V12
 ([graphics notebook](../notebooks/graphics.md#2026-12-04-nt-40-reaches-a-desktop-on-a-v12-octane2-vpro-desktop)). The firmware's part is the bench stage's, without
-SGI's microcode or timing tables (section 4.2). `odsygl.dll`, the takeback, `.vfo` modes and every IP35 host do not exist. `fuel-prom-desktop` still runs
+SGI's microcode or timing tables (section 4.2). `odsygl.dll`, the takeback and every IP35 host do not exist. `.vfo` modes are built (the two-wire clock port included) and never set on a board or the model. `fuel-prom-desktop` still runs
 on QEMU's VGA card ([notebook](../notebooks/graphics.md#2026-11-29-which-emulator-boots-nt-40-with-each-heads-board-present)).
 It details step 12 of [graphics section 8](graphics.md#8-order-of-work-and-proofs) for VPro
 (the V6, V8, V10 and V12 boards of the Octane2, Fuel, Tezro and Onyx 350) and answers the part of
@@ -171,6 +171,8 @@ failure, after a reset. QEMU's model recognises that nine-store sequence by matc
 and will accept either rule if both are wired; the probe's test on QEMU is that a wrong rule is refused.
 
 ### 4.4 Interrupts and the retrace
+
+**IP35 allocation (written, not run in a guest).** The stage's display node (version 2) carries the Bedrock's allocation: levels 10 to 14 (the kernel keeps 0 to 9, so a node's first five requests get these; **software expectation**), each source's message addressed to `PI_INT_PEND_MOD` of the node (`0x0000_8000_0180_0090 + (nasid << 39)`, **established** from the allocator code), the host widget as target, and the flags source's level (11) and vector (0x2b) as the video port's interrupt. The HAL maps levels 10 to 14 to vectors 0x2a to 0x2e and drops the Hub bit itself before the handler runs, because what clears a routed source at the Bedrock is **unknown**. Which enable bit and header group belong to which of the DMA, retrace and software-sync sources is **inferred** (counts only), so those three stay disabled.
 
 The first version enables none. The five sources are routed by the host at attach (a vector and a target per source, one address pair per group) and need the HAL's XIO interrupt allocation for the Octane (HEART) and IP35
 (Bedrock): unknown, request V12. Needed later for: swap at retrace (flag 3), DMA completion (source 2, the tag is polled meanwhile),
@@ -536,7 +538,7 @@ Each step builds only what the one before proved. Bench: QEMU octane2 then fuel.
 
 - Steps 1 to 3: built for the quad fill and the non-overlapping copy (`odsy::gdi`); the state generation is not built. Step 2's check `octane2-vpro-gdi-scene` exists (screen hash against the all-punting build `ODSY_DLL=odsy-punt`) and has never run on the Setup disk.
 - Step 4: the HAL head's takeback (`driver_ran`, `with_takeback` in `odsy::head`, called by the Octane2 HAL at a bug check) is built. The checks `octane2-vpro-stop`, `octane2-vpro-stop-cut`, `fuel-vpro-stop` and `fuel-vpro-stop-cut` exist, unrun.
-- Step 5: `tools/odsy-modes` converts the user's `.vfo` files into the registry value `odsy::timing` reads, and `odsy::modeset::set_mode` follows the board manager's order. No second mode has been set on a board or the model.
+- Step 5: `tools/odsy-modes` converts the user's `.vfo` files into the registry value `odsy::timing` reads, and `odsy::modeset::set_mode` follows the board manager's order with the clock part written over the two-wire controller (`odsy::i2c`, odsy 43cb44d5 `devices/pbj/i2c-controller.md`). The miniport offers every mode the converter accepts. No second mode has been set on a board or the model; the controller sequence is tested against a fake. The digital-output board's writes are in the crate but the miniport does not select that part (its fitted flag has no known source, and two of its helpers are unpublished).
 - Step 7: `odsygl.dll` (`drivers/odsy-gl`) is `gl-core` with the board's own triangle path for untextured, unblended, depth-off triangles once the microcode-ready word reads `0x003d0046`; a depth-tested frame goes as pixels because the depth scale is unknown. Steps 8 to 10 and 12 are not built.
 - Step 11: the Fuel, Tezro and Onyx 350 checks `fuel-vpro-desktop`, `fuel-vpro-setup`, `tezro-vpro-up-setup` and `onyx350-vpro-up-setup` exist, unrun.
 
@@ -566,7 +568,7 @@ The new shared pieces VPro asked for here are designed in [graphics-shared](grap
 - Where the microcode array and the display timing tables come from on a bench with no PROM: both are SGI's bytes, never committed, and the stage skips them.
   `irixfw` copies the array to `System32\ucode\buzz_ucode.bin`, and `odsy.sys` loads it with `odsy::ucode::load` when our own stage started the board (the display node is
   there); the path is the driver's own because no shipped binary names a registry value. A boot PROM's board already has its program, so a board with no node is not reloaded.
-  The HAL's takeback still restarts without the array (the miniport does not hand it over); the timing needs the `.vfo` reader (step 5).
+  The miniport keeps the checked array in non-paged memory and hands it to the HAL through `HalSetDisplayMicrocode`, a private export of the Octane and IP35 HALs (`hal-extra.def`), so the HAL's takeback loads it; the timing needs the `.vfo` reader (step 5).
 - How many pixels one PIO burst may carry: the public driver sends bursts of 14, and QEMU's model draws a 14-pixel burst short by its last pixel (a bench run,
   notebook 2026-12-04), so the head pushes cells of 12. Whether a board takes 14 is unknown.
 - Whether QEMU's `sgi-odyssey` is faithful in any of the above. It is an approximation in the context switch port, save record, fence layout,

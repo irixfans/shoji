@@ -158,7 +158,7 @@ leaves it busy for 400 to 800 microseconds and then powered down until software 
 | Ring and codec programming order | software expectation | OpenBSD `sys/arch/sgi/dev/mavb.c` (BSD, read). Linux `sound/mips/sgio2audio.c` and `ad1843.c`, as the QEMU pages cite them (not read) |
 | DAC1 analog gain code 8 is 0 dB, code 0 is +12 dB, 1.5 dB a step to code 63 | established | AD1843 data sheet rev 0 p. 34 |
 | How a little-endian CPU sees the ring words and the 64-bit registers | approximation | As `macenet`: ring words are written big-endian by byte address, registers go through `read64` and `write64` ([windo2 section 3.1](windo2-nt-platform.md)) |
-| Which of the AD1843's analog outputs the O2's connectors use | unknown | The data sheet does not say and the OpenBSD driver unmutes the headphone and mono outputs together |
+| Which of the AD1843's analog outputs the O2's connectors use | inferred | DAC1 feeds the side headphone socket, the internal speaker and the side RCA line out; DAC2 the rear 3.5 mm line out (chips `devices/mace_audio` 8dc968f6, from the codec's block diagram and IRIX's port names; no board schematic) |
 
 #### Our RE repositories
 
@@ -190,7 +190,7 @@ The public iris tree has no such file.
 - Playback: the DPC copies each pended wave buffer into the output-1 ring, widening 16-bit samples into bits 23:8 of 32-bit
   words, and tops the ring up on each 25 percent threshold. Underrun sends zeros, which the specification says the interface
   does by itself.
-- Recording (built, 2026-11-28): the capture channel's ring (ring ID 0) with the codec's ADC format fields set to signed 16-bit, clock generator 1 for the rate and the half-full threshold as a second interrupt (MACE ISA bit 2) that only queues the DPC, which empties the ring into the buffers `waveInAddBuffer` queued. The ADC source select stays at the reset value (line): which codec input the O2's connectors use is unknown (table above), and the model's one host input feeds whichever the select names.
+- Recording (built, 2026-11-28): the capture channel's ring (ring ID 0) with the codec's ADC format fields set to signed 16-bit, clock generator 2 (the one IRIX gives both ADCs) for the rate and the half-full threshold as a second interrupt (MACE ISA bit 2) that only queues the DPC, which empties the ring into the buffers `waveInAddBuffer` queued. The ADC source select stays at the reset value (line): which codec input the O2's connectors use is unknown (table above), and the model's one host input feeds whichever the select names.
 
 #### From the HAL
 
