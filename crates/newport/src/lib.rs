@@ -11,10 +11,12 @@ mod tests_rgb24;
 
 pub mod board;
 pub mod cmap;
+pub mod colour;
 pub mod config;
 pub mod depth;
 pub mod display;
 pub mod gdi;
+pub mod probe;
 pub mod refresh;
 pub mod rex3;
 pub mod vc2;
@@ -56,19 +58,28 @@ pub struct Newport<B: Block> {
     pub rex: Rex3<B>,
     /// The depth the last successful mode set left the display in.
     pub depth: Depth,
+    /// What [`Newport::detect_for`] found, for the mode set to check against.
+    pub board: Option<board::Board>,
 }
 
 impl<B: Block> Newport<B> {
     pub fn new(b: B) -> Self {
-        Newport { rex: Rex3::new(b), depth: Depth::Ci8 }
+        Newport { rex: Rex3::new(b), depth: Depth::Ci8, board: None }
     }
 
     /// Finds the lane rule and reads the board's registers, so the caller knows which depths to offer.
     pub fn detect(&mut self) -> Result<board::Board, SetModeError> {
+        self.detect_for(false)
+    }
+
+    /// The same, with the kernel's planes test and, on an Indigo2, its board-revision read ([`board::detect`]).
+    pub fn detect_for(&mut self, indigo2: bool) -> Result<board::Board, SetModeError> {
         let r = &mut self.rex;
         r.wait_backend_idle()?;
         r.lanes = xmap9::probe_lanes(r)?.ok_or(SetModeError::Lanes)?;
-        Ok(board::probe(r)?)
+        let b = board::detect(r, indigo2)?;
+        self.board = Some(b);
+        Ok(b)
     }
 
     /// 1280x1024, 8-bit colour index. The timing tables stay the firmware's. Finds the lane rule first, because
@@ -83,8 +94,14 @@ impl<B: Block> Newport<B> {
         r.wait_graphics_idle()?;
         r.wait_backend_idle()?;
         r.lanes = xmap9::probe_lanes(r)?.ok_or(SetModeError::Lanes)?;
-        if depth == Depth::Rgb24 && !board::probe(r)?.xl24() {
-            return Err(SetModeError::NoRgb24);
+        if depth == Depth::Rgb24 {
+            let b = match self.board {
+                Some(b) => b,
+                None => board::probe(r)?,
+            };
+            if !b.xl24() {
+                return Err(SetModeError::NoRgb24);
+            }
         }
         vc2::enable_video(r);
         r.set(reg::CLIPMODE, rex3::CLIPMODE_OFF);

@@ -1,5 +1,5 @@
 name = "octane2-vpro-gdi-scene"
-about = """octane2-vpro-desktop plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (ODSY_DLL=odsy-punt) and the board stores odsy.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
+about = """Boots the disk octane2-setup made (ip30/setup-octane2: the V12's OEM display entry, odsy.sys and odsy.dll) and kept, as Setup left it. Never run on that disk: the description below is what the check did on the Jazz-made disk it replaced, and its screen crops are unverified until a run confirms them. octane2-vpro-desktop plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (ODSY_DLL=odsy-punt) and the board stores odsy.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
 run = "tools/bootcheck/boot octane2-vpro-gdi-scene"
 
 [[marker]]

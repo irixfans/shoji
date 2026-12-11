@@ -1,5 +1,5 @@
 name = "origin200-mp-desktop"
-about = """Origin 200, NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe) on two processors, booting the disk its own Setup check (origin200-mp-setup) made, kept and refreshed with this HAL and ioc3kbd.sys (tools/ntsetup/refresh). The display is QEMU's VGA card under stock vga.sys, 640 x 480, as that Setup left it. Never booted on that disk: the screen hashes come from origin200-mp-setup, which are themselves borrowed and unverified."""
+about = """Origin 200, NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe) on two processors, booting the disk its own Setup check (origin200-mp-setup) made, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys). The display is QEMU's VGA card under stock vga.sys, 640 x 480, as that Setup left it. Never booted on that disk: the screen hashes come from origin200-mp-setup, which are themselves borrowed and unverified."""
 run = "tools/bootcheck/boot origin200-mp-desktop"   # no INSTALLED: the first run makes the disk through origin200-mp-setup, later runs reuse it
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

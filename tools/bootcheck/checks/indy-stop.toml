@@ -1,5 +1,5 @@
 name = "indy-stop"
-about = """Indy (iris indy_ip24, R4400SC) as indy-desktop, plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windy HAL takes the display back from newport.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved a minute later."""
+about = """Indy (iris indy_ip24, R4400SC) as indy-desktop, plus stopdesk.exe from the bench INF's Run value. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windy HAL takes the display back from newport.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved a minute later."""
 run = "tools/bootcheck/boot indy-stop"
 
 [[marker]]

@@ -1,5 +1,5 @@
 name = "o2-audio"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, maceaud.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
+about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk an audio-install check left (its provenance.toml beside it): the audio driver, maceaud, is installed in the guest by the Multimedia applet, which o2-audio-install drives, and no answer set installs it. The description below is what the check did before, on a Jazz-made disk. O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys and maceaud.sys, and QEMU's wav audiodev on the MACE (`-audiodev wav,...` with `-global sgi-mace.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, maceaud.dll and maceaud.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-audio"
 
 [[marker]]
@@ -29,21 +29,24 @@ tone_share = 0.999
 length = [-1.5, 2.5]
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [[screen]]
 shot = "logon-dialog"
-crop = [320, 184, 384, 100]
+crop = [448, 270, 384, 100]
 sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
 
 # the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [[screen]]
 shot = "desktop"
-crop = [0, 741, 58, 27]
+crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [begin_logon]
-crop = [352, 220, 320, 112]
-sha256 = "1ba4f47fb5cea9d4fadfc720c13f4cb455863fdaa0549bfde77ef360456b7e98"
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
 
 # the master volume the guest sets through the mixer API (audiotool mix): maceaud.sys writes DAC1's analog gain code 8 + (65535 - v) * 56 / 65536 (1.5 dB

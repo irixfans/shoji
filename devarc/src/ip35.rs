@@ -51,13 +51,44 @@ mod ip53;
 
 const NAME: &str =
     if cfg!(feature = "pic") { "IP53 (Origin 350, Tezro)" } else if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
-/// Placeholder: half the 500 MHz R14000 the model's mode word names. The HAL measures the rate
-/// against the Bedrock's real-time counter.
-const COUNT_HZ: u32 = 250_000_000;
+/// The CPU's Count rate in Hz, measured against the Bedrock's real-time counter once the hub window is mapped (`calibrate_count`).
+static COUNT_RATE: Global<u32> = Global::new(0);
+
+fn count_hz() -> u32 {
+    *COUNT_RATE.m()
+}
+
+/// The stage's own reads of the two clocks `bedrock::rate` compares; the RT register is byte-reversed to a little-endian processor.
+struct StageClocks;
+
+impl bedrock::rate::Clocks for StageClocks {
+    fn rt_ticks(&mut self) -> u64 {
+        let at = VA_HUB + (bedrock::PI + bedrock::pi::RT_COUNT) as u32 - HUB_PHYS;
+        unsafe { ld64(at) }.swap_bytes() & bedrock::rate::RT_MASK
+    }
+    fn count_ticks(&mut self) -> u32 {
+        count()
+    }
+}
+
+/// Measures the Count rate for the stage's delays and timeouts. A counter that does not run leaves nothing to time with, so the stage
+/// stops and says so instead of guessing a rate.
+fn calibrate_count() {
+    let rate = bedrock::rate::measure_count_rate(&mut StageClocks);
+    *COUNT_RATE.m() = rate;
+    if rate == 0 {
+        arcfw::p!("Count rate not measured: the Bedrock's real-time counter does not run; stopping\n");
+        loop {}
+    }
+    arcfw::p!("Count clock {} Hz, measured against the Bedrock's real-time counter\n", rate);
+}
 /// The Bedrock memory configuration the reset code writes: bank 0 only, 256 MiB.
 const RAM_BYTES: u32 = 256 << 20;
-/// What the stage describes from the PROM's bank word: the KSEG0 and KSEG1 views reach 512 MiB, which is also what NT allocates below.
-const MAX_RAM_BYTES: u32 = 512 << 20;
+/// What the stage's own pointers reach: the KSEG0 and KSEG1 views cover 512 MiB. RAM past it is described to NT but read through xkphys.
+const KSEG_BYTES: u32 = 512 << 20;
+/// A node's local memory is the 8 GiB below its `nasid << 33`.
+#[cfg(feature = "chain")]
+const NODE_RAM_BYTES: u64 = 8 << 30;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = 0x60;
 const PERMANENT_PAGES: (u32, u32) = (2, 4);
@@ -104,7 +135,7 @@ const fn permanent(lo: u32, hi: u32) -> bool {
 // Checked when the stage is built: sorted, inside RAM, and the environment page, the staged image and the switch region
 // all sit in firmware-permanent descriptors that do not overlap.
 const _: () = {
-    assert!(RAM_BYTES <= MAX_RAM_BYTES && MAX_RAM_BYTES <= 512 << 20, "RAM is addressed through KSEG0 and KSEG1 only");
+    assert!(RAM_BYTES <= KSEG_BYTES, "the reset code's RAM is addressed through KSEG0 and KSEG1");
     let mut i = 0;
     while i < FIXED.1 {
         assert!(FIXED.0[i].0 < FIXED.0[i].1 && FIXED.0[i].1 <= RAM_BYTES >> 12, "a fixed descriptor is empty or past RAM");
@@ -406,11 +437,19 @@ global_asm!(
     "  nop",
     "  lui $27, %hi(probe_ld)",
     "  addiu $27, $27, %lo(probe_ld)",
+    "  beq $26, $27, 7f",
+    "  nop",
+    "  lui $27, %hi(probe_xk_lw)",
+    "  addiu $27, $27, %lo(probe_xk_lw)",
     "  bne $26, $27, 6f",
+    "  nop",
+    "  lui $26, %hi(probe_xk_fail)",
+    "  addiu $26, $26, %lo(probe_xk_fail)",
+    "  b 8f",
     "  nop",
     "7: lui $26, %hi(probe_fail)",
     "  addiu $26, $26, %lo(probe_fail)",
-    "  mtc0 $26, $14",
+    "8: mtc0 $26, $14",
     "  nop", "  nop",
     "  eret",
     "  nop",
@@ -438,6 +477,32 @@ global_asm!(
     "  li $2, -1",
     "  jr $31",
     "  li $3, 1",
+    // a word load through a 64-bit address (a0 high, a1 low) with Status.KX on; $8 keeps Status for both ways out
+    ".globl probe_read_xk",
+    "probe_read_xk:",
+    "  .set push",
+    "  .set mips3",
+    "  mfc0 $8, $12",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  dsll32 $10, $4, 0",
+    "  dsll32 $11, $5, 0",
+    "  dsrl32 $11, $11, 0",
+    "  or $10, $10, $11",
+    "probe_xk_lw:",
+    "  lw $2, 0($10)",
+    "  .set pop",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $31",
+    "  move $3, $0",
+    "probe_xk_fail:",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  li $2, -1",
+    "  jr $31",
+    "  li $3, 1",
     status = const STATUS_HI,
     chain = const CHAIN,
     park_delay = const PARK_DELAY,
@@ -447,6 +512,9 @@ global_asm!(
 unsafe extern "C" {
     /// A 32-bit load that survives a bus error: `(value, 0)`, or `(!0, 1)` when it faulted.
     fn probe_read(addr: u32) -> u64;
+    /// The same through a 64-bit address, the high and low words given, with Status.KX on around it.
+    #[cfg(feature = "chain")]
+    fn probe_read_xk(hi: u32, lo: u32) -> u64;
     #[cfg(feature = "pic")]
     fn probe_read64(addr: u32, out: *mut u64) -> u32;
 }
@@ -456,6 +524,18 @@ unsafe extern "C" {
 fn guarded_read64(addr: u32) -> Option<u64> {
     let mut v = 0u64;
     (unsafe { probe_read64(addr, &mut v) } == 0).then_some(v)
+}
+
+/// Whether the last word of the first `bytes` of RAM reads: through KSEG1 while that is in reach, else through xkphys.
+#[cfg(feature = "chain")]
+fn top_answers(bytes: u64) -> bool {
+    let at = bytes - 4;
+    if bytes <= u64::from(KSEG_BYTES) {
+        return guarded_read(0xa000_0000 + at as u32).is_some();
+    }
+    // xkphys, uncached (CCA 2): 0x9000_0000_0000_0000 plus the physical address
+    let r = unsafe { probe_read_xk(0x9000_0000 | (at >> 32) as u32, at as u32) };
+    (r >> 32) as u32 == 0
 }
 
 /// A load at `addr`, `None` if the access takes a bus error.
@@ -609,7 +689,7 @@ impl Io for Bus {
 #[cfg(feature = "vpro")]
 impl odsy::Stall for Bus {
     fn stall_us(&mut self, us: u32) {
-        let ticks = us * (COUNT_HZ / 1_000_000);
+        let ticks = us * (count_hz() / 1_000_000);
         let t0 = count();
         while count().wrapping_sub(t0) < ticks {}
     }
@@ -707,7 +787,9 @@ fn probe_slots(va: u32) -> [Slot; 8] {
 struct Ip35 {
     last: u32,
     ticks: u64,
+    /// The RAM the stage's own pointers reach (KSEG0 and KSEG1), and every page NT is offered.
     ram_bytes: u32,
+    ram_pages: u32,
     disks: [Dev; 8],
     ndisks: usize,
     /// An IOC3 card (a Cad Duo) and a display card sit in head E's slots: the tree names their devices for Setup.
@@ -751,7 +833,7 @@ impl Disk for Dev {
     }
 }
 
-static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: false });
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: false });
 static STORE: Global<Option<NvBlock<'static>>> = Global::new(None);
 
 fn store() -> &'static mut NvBlock<'static> {
@@ -803,7 +885,7 @@ impl Platform for Ip35 {
         let now = count();
         self.ticks += u64::from(now.wrapping_sub(self.last));
         self.last = now;
-        self.ticks / (u64::from(COUNT_HZ) / 1000)
+        self.ticks / (u64::from(count_hz()) / 1000)
     }
     fn ndisks(&self) -> usize {
         self.ndisks
@@ -812,7 +894,7 @@ impl Platform for Ip35 {
         &mut self.disks[i]
     }
     fn ram_map(&mut self) -> RamMap {
-        RamMap { ram_pages: self.ram_bytes >> 12, extra_first: 0, extra_pages: 0 }
+        RamMap { ram_pages: self.ram_pages, extra_first: 0, extra_pages: 0 }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
         (u64::from(phys) + u64::from(len) <= u64::from(self.ram_bytes))
@@ -875,9 +957,9 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
     (b, 80)
 }
 
-/// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, then the HAL's three words.
+/// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, version 7 with its PCI-to-PCI bridge, then the HAL's three words.
 #[cfg(feature = "pic")]
-fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize) {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 100], usize) {
     let (page, entry) = hal_words();
     let block = pic::block::Block {
         widget: pic::WIDGET,
@@ -888,13 +970,14 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize) {
         ioc4_device: ioc4::DEVICE,
         present: [slots as u8, io_slots as u8],
         second: ip53::second(),
+        behind: ip53::behind(),
     };
     let (w, n) = block.words();
-    let mut words = [0u32; 6 + pic::block::WORDS_2 + 3];
+    let mut words = [0u32; 6 + pic::block::WORDS_3 + 3];
     words[..6].copy_from_slice(&[0x0002_0001, 1, 0x0000_0005, 4 * (n as u32 + 3), 0, 0]);
     words[6..6 + n].copy_from_slice(&w[..n]);
     words[6 + n..9 + n].copy_from_slice(&[page, ENV_BYTES, entry]);
-    let mut b = [0u8; 88];
+    let mut b = [0u8; 100];
     for (i, w) in words[..9 + n].iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -989,7 +1072,7 @@ type Probed = (Probed0, usize, u32, u32);
 #[cfg(feature = "isp12160")]
 fn start_onboard(win: u32, found: &mut Probed0, nfound: &mut usize) -> bool {
     let mem: &'static mut Mem = unsafe { &mut *(ONBOARD_MEM.m() as *mut Mem) };
-    let w = Win { regs: win, ticks_us: COUNT_HZ / 1_000_000, count };
+    let w = Win { regs: win, ticks_us: count_hz() / 1_000_000, count };
     let Some(chip) = Chip::start(w, mem) else { return false };
     let chip = ONBOARD.m().write(chip);
     *ONBOARD_UP.m() = true;
@@ -1161,6 +1244,7 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
 fn boot() -> ! {
     let plat = PLAT.m();
     plat.ram_bytes = RAM_BYTES;
+    plat.ram_pages = RAM_BYTES >> 12;
     #[cfg(feature = "chain")]
     install_vectors();
     #[cfg(not(feature = "pic"))]
@@ -1178,17 +1262,24 @@ fn boot() -> ! {
     #[cfg(feature = "chain")]
     if let Some(r) = saved_record() {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
-        // the PROM's memory configuration gives the size, up to 512 MiB; one guarded read at its top checks it
-        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND).min(u64::from(MAX_RAM_BYTES)) as u32;
-        if saved != 0 && guarded_read(0xa000_0000 + saved - 4).is_some() {
-            plat.ram_bytes = saved;
-            arcfw::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", saved >> 20);
+        // the PROM's memory configuration gives the size, up to the node's 8 GiB; one guarded read at its top checks it
+        let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND);
+        let answered = core::cell::Cell::new(false);
+        let bytes = described_ram(saved, NODE_RAM_BYTES, u64::from(plat.ram_bytes), |top| {
+            answered.set(top_answers(top));
+            answered.get()
+        });
+        if answered.get() {
+            arcfw::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", bytes >> 20);
         } else {
-            arcfw::p!("RAM: the PROM's memory configuration gives {} MiB and its top does not answer; keeping {} MiB\n", saved >> 20, plat.ram_bytes >> 20);
+            arcfw::p!("RAM: the PROM's memory configuration gives {} MiB and its top does not answer; keeping {} MiB\n", saved >> 20, bytes >> 20);
         }
+        plat.ram_pages = (bytes >> 12) as u32;
+        plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
     }
-    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_pages >> 8);
     require_bedrock_widget();
+    calibrate_count();
     #[cfg(not(feature = "pic"))]
     arcfw::p!("Bedrock at widget {:#x} (read from its widget control register)\n", bedrock_widget());
     #[cfg(feature = "pic")]
@@ -1208,13 +1299,13 @@ fn boot() -> ! {
     ip53::refuse_ir4();
 
     let st = fw::stage();
-    st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, ram_cap_pages: KSEG0_CAP_PAGES, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
     build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, display);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
-    // No `eaddr` here. Unknown: where the IP35 PROM keeps the IO board's station address (the L1 EEPROM record's layout, or the one-wire
-    // part). The HAL answers not-found rather than a made-up address.
+    // No `eaddr` here. Unknown: the byte layout of the IO8 board area the L1 serves on request 6, whether the IO8 has a one-wire part, and
+    // how the Fuel derives its address from the serial number (L1 request 8). The HAL answers not-found rather than a made-up address.
     store().load(&mut st.env);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), store()) {
@@ -1266,8 +1357,8 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
-    // No serial controller node: its port is the stage's own virtual address, which the stock serial.sys Setup installs
-    // maps as a physical one and takes a data bus error on (STOP 0x2E). The stage's console needs no node.
+    // No node for the stage's console port: its address is the stage's own virtual one, which the stock serial.sys Setup installs
+    // maps as a physical one and takes a data bus error on (STOP 0x2E). The PIC boards' UART 1 has one, below, at its bus address.
     let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };
     let io_chip = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
     // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Octane stage's does; "G364" is Setup's stand-in
@@ -1282,7 +1373,14 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     #[cfg(not(feature = "pic"))]
     let pci_buses = 1u8;
     for bus in (0..8).filter(|b| pci_buses >> b & 1 != 0) {
-        t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
+        let _pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
+        // The IOC4's UART 1, the port `ioc4ser` takes, with its interrupt. UART 0 is the stage's console and has no node.
+        #[cfg(feature = "pic")]
+        if bus == 0 {
+            let mut res = [0u8; 40];
+            let n = ip53::uart_node(&mut res);
+            t.add(Some(_pci), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT, 0, "IOC4-UART", &res[..n]).expect("tree");
+        }
     }
     if let Some((ctl, kb_id, mouse_id)) = ONBOARD_PS2 {
         // The board's own PS/2 chip, under its multifunction adapter; same identifiers rule as the Cad Duo's below.

@@ -16,7 +16,9 @@ use core::slice;
 use cmd_core::Stall;
 use gr2::display::{Config, WINDOW_BYTES};
 use gr2::fifo::Fifo;
-use gr2::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
+use gr2::gdi::{RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use gr2::gdi::IOCTL_SAY;
 use gr2::loader::IOCTL_CHECK_UCODE;
 use gr2::probe::{attach, probe_lane, Board};
 use gr2::timing::Rate;
@@ -28,7 +30,9 @@ use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
 use port_core::modes::Mode;
-use port_core::nt::{avail_modes, current_mode, num_modes, out_buf, requested_mode, say};
+use port_core::nt::{avail_modes, current_mode, num_modes, out_buf, requested_mode};
+#[cfg(feature = "test-hooks")]
+use port_core::nt::say;
 
 mod modes;
 mod ucode;
@@ -265,6 +269,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
         vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => set_colors(d, r),
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
         IOCTL_CHECK_UCODE => ucode::handle(r, sb),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {

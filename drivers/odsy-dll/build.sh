@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs inside the toolchain image like drivers/crime/build.sh. Builds /w/out/odsy.dll, the display driver DLL
-# for stock win32k.sys, and /w/out/odsy-punt.dll (every call written from the mirror) and /w/out/odsy-cut.dll (answers the cut-command test escape), and checks their shape.
+# for stock win32k.sys (the ship build: it answers no test escape), /w/out/odsy-bench.dll (with the test escapes), /w/out/odsy-punt.dll (every
+# call written from the mirror, with them) and /w/out/odsy-cut.dll (answers the cut-command test escape, with them), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -32,5 +33,8 @@ build() { # NAME FEATURES
   python3 -I $S/tools/toolchain/check-videoport.py $1.dll --allow-sd --allow win32k.sys:$ALLOWED --require EngCreateBitmap
 }
 build odsy ""
-build odsy-punt punt
-build odsy-cut cut-check
+build odsy-bench test-hooks
+build odsy-punt punt,test-hooks
+build odsy-cut cut-check,test-hooks
+# the feature must change the image, or the bench checks would read a build that answers nothing
+if cmp -s odsy.dll odsy-bench.dll; then echo "odsy-bench.dll equals the ship build" >&2; exit 1; fi

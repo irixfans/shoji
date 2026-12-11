@@ -6,7 +6,8 @@ The IOC4 on the IO9 of the Origin 350, Onyx 350 and Tezro (configuration device 
 
 **Unsure.**
 - The byte lane is rule R's inference: a byte register is at its address xor 3 (`BYTE_LANE`). SGI's Linux on a little-endian Itanium lays the UART out as IRIX's with each group of four bytes reversed, which fits; no source measures it on a little-endian MIPS host. QEMU's IOC4 keeps the plain offset without an earlier change (the model's gap P3); with it the model uses the same rule.
-- The console keeps the divisor the firmware set. The serial driver needs the UART's input clock. IRIX and the PROM take it from the PIC's Control bits 5:4 and never read the IOC4's `+0x24`; `ioc4::uart::clock_hz` follows OpenBSD's bit 0 of `+0x24` (set means 66.67 MHz), which the HAL's platform block does not yet make unnecessary. Whether bit 0 is set on a 66 MHz bus on hardware is unknown.
+- The console keeps the divisor the firmware set. The serial driver needs the UART's input clock, which IRIX and the PROM take from the PIC's Control bits 5:4; the driver does not read them and assumes 66.67 MHz (`ioc4::uart::CLOCK_66`, an inference from the boards' bus speed), so a 33.33 MHz board runs at twice the baud asked. It does not read the IOC4's `+0x24` word, which neither IRIX nor the PROM reads.
+- The serial interrupt bits: the UART's pass-through is bit 6 of its byte in the serial status, enable-set (`+0x10`) and enable-clear (`+0x18`) words (inferred from OpenBSD); the pending test is the 16550's own IIR.
 
 **Sources.** The chips repository's `devices/ioc4` pages (`byte-lanes.md`, `uart-clock.md`, the register inventory; the divisor rule and the transceiver pins) at `c09ef8ec`; OpenBSD `iof.c` and `com_iof.c` for the UART offsets. The structure follows the `ioc3` crate's console.
 

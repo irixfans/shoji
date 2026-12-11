@@ -503,3 +503,36 @@ fn a_board_that_never_drains_is_a_fault_not_a_hang() {
     assert_eq!(h.fill(0, 0, 8, 8), Err(hal_display::Fault));
     assert_eq!(h.fill(70_000, 0, 8, 8), Err(hal_display::Fault));
 }
+
+#[test]
+fn gl_tokens_are_refused_until_the_microcode_runs_then_go_to_the_gl_port_whole_commands_only() {
+    let mut g = gdi();
+    assert!(!g.gl_tokens(&[0x3600]), "level A: nothing is stored");
+    assert!(g.bus_inner().0.io_writes().is_empty());
+    g.set_microcode_loaded(true);
+    assert!(g.gl_tokens(&[0x3310, 1, 2, 3, 4, 0x3600]));
+    let w: Vec<u64> = g.bus_inner().0.io_writes().iter().map(|&(_, bytes, v)| {
+        assert_eq!(bytes, 4);
+        v
+    }).collect();
+    assert_eq!(w, [0x3310, 1, 2, 3, 4, 0x3600]);
+    // a command cut short is refused before its first store
+    assert!(!g.gl_tokens(&[0x3310, 1, 2]));
+    assert_eq!(g.bus_inner().0.io_writes().len(), 6);
+    g.set_microcode_loaded(false);
+    assert!(!g.gl_tokens(&[0x3600]));
+}
+
+#[test]
+fn the_info_query_answers_one_word_of_the_state_and_other_sub_escapes_are_not_the_heads() {
+    use crate::loader::{LoadReply, UcodeState};
+    let mut g = gdi();
+    let q = |g: &mut Gdi<Bus>, i: u32| g.gl_escape(0x60, &i.to_le_bytes());
+    assert_eq!(q(&mut g, 0), Some(0), "nothing runs before the miniport says so");
+    let reply = LoadReply { engines: 2, ge_revision: 3, tables: [1, 2, 3, 4, 5], ..LoadReply::default() };
+    g.set_microcode(&UcodeState::after(&reply, &[]));
+    assert_eq!((q(&mut g, 0), q(&mut g, 1), q(&mut g, 2), q(&mut g, 6)), (Some(1), Some(2), Some(1), Some(5)));
+    assert_eq!(q(&mut g, 7 + 468), Some(-1));
+    assert_eq!(g.gl_escape(0x61, &[0; 4]), None);
+    assert_eq!(g.gl_escape(0x60, &[0; 3]), None, "a short body is not a query");
+}

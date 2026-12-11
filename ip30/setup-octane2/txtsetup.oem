@@ -1,0 +1,25 @@
+; OEM set for text-mode Setup on the Octane2: the HAL and the SGI VPro display miniport and DLL. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \octant.tag, \
+
+[Defaults]
+computer = SGI_IP30
+display = ODSY
+
+[Computer]
+SGI_IP30 = "SGI Octane2 (IP30)", SGI_IP30
+
+[Files.computer.SGI_IP30]
+hal = d1, octant.dll
+
+[Display]
+ODSY = "SGI VPro (Octane2)"
+
+[Files.display.ODSY]
+driver = d1, odsy.sys, odsy
+dll = d1, odsy.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.ODSY]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "odsy"
+value = "Device0", VgaCompatible, REG_DWORD, 0

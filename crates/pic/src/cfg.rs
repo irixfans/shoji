@@ -80,3 +80,27 @@ impl Head {
         self.cfg_write32(b, device, 0, 0x04, 0x6);
     }
 }
+
+/// Type-1 cycles: the window for the bus and device the selector names, with the register at the same function and register offsets as
+/// a type-0 device's window (OpenBSD's `xbridge.c`).
+pub const CFG1: u64 = 0x2_8000;
+/// The selector: bus in bits 23:16, device in bits 15:11.
+pub const CFG1_SELECT: u64 = 0xc8;
+
+pub const fn select(bus: u8, device: u8) -> u64 {
+    (bus as u64) << 16 | (device as u64) << 11
+}
+
+impl Head {
+    /// A dword of function `func`, register `reg` of `device` on the bus behind a bridge. The selector and the access are two cycles:
+    /// the caller keeps other type-1 users out between them.
+    pub fn cfg1_read32<B: Io>(self, b: &mut B, bus: u8, device: u8, func: u8, reg: u16) -> u32 {
+        self.write(b, CFG1_SELECT, select(bus, device));
+        b.io_read(self.base() + CFG1 + func as u64 * 0x100 + (reg & !3) as u64, 4) as u32
+    }
+
+    pub fn cfg1_write32<B: Io>(self, b: &mut B, bus: u8, device: u8, func: u8, reg: u16, v: u32) {
+        self.write(b, CFG1_SELECT, select(bus, device));
+        b.io_write(self.base() + CFG1 + func as u64 * 0x100 + (reg & !3) as u64, 4, v as u64);
+    }
+}

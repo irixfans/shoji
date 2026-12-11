@@ -11,7 +11,9 @@ use core::ptr::null_mut;
 use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
 use gdi_core::stopblock::{Reply, StopBlock, IOCTL_STOP_BLOCK};
-use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
+use kona::gdi::{Chip, GlChip, RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use kona::gdi::IOCTL_SAY;
 use kona::kx::Kx;
 use kona::tokens::Mode;
 use nt_mem as _;
@@ -30,7 +32,9 @@ fn now_us() -> u64 {
     count / freq * 1_000_000 + count % freq * 1_000_000 / freq
 }
 
-/// One line for the serial console, through the miniport, when the FIFO stays full past the bound.
+/// One line for the serial console, through the miniport, when the FIFO stays full past the bound. A bench aid: a ship miniport has no
+/// `IOCTL_SAY`, and the STOP block still tells the bug check the writer died.
+#[cfg(feature = "test-hooks")]
 fn say_fifo_dead(miniport: usize) {
     let line = b"kona.dll: error: command FIFO still full after 60 s, drawing stopped\n\0";
     let mut ret = 0u32;
@@ -62,7 +66,10 @@ impl gdi_core::Chip for Punt {
 #[cfg(feature = "punt")]
 type Board = Punt;
 #[cfg(not(feature = "punt"))]
-type Board = Chip<Kx>;
+type Board = GlChip<Kx>;
+
+/// Pool tag of the GL sub-escape server, "Kgls".
+const PORT_TAG: u32 = 0x736c_674b;
 
 /// The miniport's STOP block, null when it answers no block of this layout.
 unsafe fn stop_block(hdriver: d::HANDLE) -> *mut StopBlock {
@@ -92,11 +99,21 @@ impl Driver for KonaDriver {
         if !ok || r.base == 0 {
             return None;
         }
-        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).on_dead(say_fifo_dead, hdriver as usize).with_stop(stop_block(hdriver));
+        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).with_stop(stop_block(hdriver));
+        #[cfg(feature = "test-hooks")]
+        let chip = chip.on_dead(say_fifo_dead, hdriver as usize);
         #[cfg(feature = "punt")]
         return Some(Punt(chip));
+        // the GL context server is 8 KB: built in place in pool memory, never on the kernel stack
         #[cfg(not(feature = "punt"))]
-        Some(chip)
+        {
+            let port = d::EngAllocMem(d::FL_ZERO_MEMORY, core::mem::size_of::<kona::glsub::Port>() as u32, PORT_TAG) as *mut kona::glsub::Port;
+            if port.is_null() {
+                return None;
+            }
+            kona::glsub::Port::init_zeroed(port);
+            Some(GlChip::new(chip, port))
+        }
     }
 
     /// Pipe stores and reads since the last reset of the count.

@@ -7,7 +7,7 @@
 //! - `table` has the entry points the kona command map grades established, and which of them this crate encodes.
 //!
 //! What is refused, with the pipe's own state left alone: texturing (the frame goes to the CPU path), a point size other than 1 (points dropped
-//! and counted), factors the sender rejects, the packed byte and short forms, and the integer forms of `glTexGen` and `glColorTableParameter`.
+//! and counted), factors the sender rejects and the packed byte and short forms.
 #![no_std]
 
 extern crate alloc;

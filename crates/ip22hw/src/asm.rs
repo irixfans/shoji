@@ -181,7 +181,7 @@ global_asm!(
 );
 
 // The cache-error vector: the HAL's `KeSetCacheErrorRoutine` target. It runs uncached with ERL set and no
-// stack, so it saves three registers into the HAL's `HAL_CACHE_ERR_AREA`, moves the stack there and calls
+// stack, so it saves four registers (ErrorEPC, CacheErr, Status, PRId) into the HAL's `HAL_CACHE_ERR_AREA`, moves the stack there and calls
 // the HAL's `hal_cache_error` through the uncached alias.
 global_asm!(
     ".set push",
@@ -200,6 +200,8 @@ global_asm!(
     "  sw $27, 4($26)",
     "  mfc0 $27, $12",
     "  sw $27, 8($26)",
+    "  mfc0 $27, $15",
+    "  sw $27, 12($26)",
     "  addiu $29, $26, 0x1ff0",
     "  move $4, $26",
     "  lui $27, %hi(hal_cache_error)",

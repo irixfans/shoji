@@ -343,3 +343,41 @@ impl<B: Io + Stall> crate::glctx::Bus for Chip<B> {
         false
     }
 }
+
+/// The chip with the GL sub-escape server beside it: `CREATE`, `SUBMIT` and `DELETE` of [`crate::glsub`] reach the pipe through
+/// `gl_escape`. The port is 8 KB, so the display driver allocates it and builds it in place with [`crate::glsub::Port::init_zeroed`].
+pub struct GlChip<B: Io + Stall> {
+    pub chip: Chip<B>,
+    port: *mut crate::glsub::Port,
+}
+
+impl<B: Io + Stall> GlChip<B> {
+    /// # Safety
+    /// `port` must point at an initialised `Port` that outlives the chip and that nothing else uses.
+    pub unsafe fn new(chip: Chip<B>, port: *mut crate::glsub::Port) -> Self {
+        GlChip { chip, port }
+    }
+}
+
+impl<B: Io + Stall> gdi_core::Chip for GlChip<B> {
+    fn push(&mut self, m: &Mirror, r: Rect) {
+        self.chip.push(m, r)
+    }
+
+    fn fill(&mut self, r: Rect, color: u32) -> bool {
+        self.chip.fill(r, color)
+    }
+
+    fn gl_escape(&mut self, sub: u32, body: &[u8]) -> Option<i32> {
+        // SAFETY: `new`'s contract
+        unsafe { (*self.port).escape(&mut self.chip, sub, body) }
+    }
+
+    fn bus(&self) -> (u32, u32) {
+        gdi_core::Chip::bus(&self.chip)
+    }
+
+    fn bus_reset(&mut self) {
+        gdi_core::Chip::bus_reset(&mut self.chip)
+    }
+}

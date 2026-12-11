@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the toolchain image like drivers/mgras/build.sh. Builds /w/out/mgras.dll, the display driver DLL
-# for stock win32k.sys, and /w/out/mgras-punt.dll (every call written from the mirror), and checks their shape.
+# for stock win32k.sys (the ship build: it answers no test escape), /w/out/mgras-bench.dll (with the test escapes) and /w/out/mgras-punt.dll (every call written from the mirror, with the test escapes), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -32,4 +32,7 @@ build() { # NAME FEATURES
   python3 -I $S/tools/toolchain/check-videoport.py $1.dll --allow-sd --allow win32k.sys:$ALLOWED --require EngCreateBitmap
 }
 build mgras ""
-build mgras-punt punt
+build mgras-bench test-hooks
+build mgras-punt punt,test-hooks
+# the feature must change the image, or the bench checks would read a build that answers nothing
+if cmp -s mgras.dll mgras-bench.dll; then echo "mgras-bench.dll equals the ship build" >&2; exit 1; fi

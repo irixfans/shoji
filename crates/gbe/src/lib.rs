@@ -5,7 +5,7 @@
 pub mod display;
 pub mod mode;
 
-/// Pixel order inside one GBE fetch (unknown on hardware).
+/// Pixel order inside one GBE fetch: software expectation (Linux's linear frame buffer works on O2s), not measured.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PixelOrder {
     LeftmostAtLowAddress,

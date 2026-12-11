@@ -15,7 +15,7 @@ Ioc4.Files = 12
 ioc4ser.sys
 
 [SourceDisksNames]
-1 = "SGI serial drivers",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 ioc4ser.sys = 1

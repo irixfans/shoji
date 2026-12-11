@@ -12,24 +12,28 @@ debug port, when the HAL sets it), claims the rest in one `IoReportResourceUsage
 **Ports.** Channel B (command `0x1fbd9830`, data `+4`) is first, so COM1 when the debugger does not hold it; channel A
 (`0x1fbd9838`) is second. Each claims eight bytes. Where no node lists a port the claim uses these ranges.
 
-**Clock.** The baud time constant needs the SCC's input clock. The driver reads the IOC2 clock select (DMA_SEL, bits 5:4,
-`0x1fbd9868`) once at load and takes 10 MHz or 6.67 MHz from it. The external setting is refused (the load fails): its
-frequency is unknown. A rate the generator cannot make within 3% is refused with an invalid-parameter status, so at 10 MHz
-115200 and 57600 do not work and 9600, 19200 and 38400 do. The load-time loopback test reports `loopback skipped, rate not
-supported` for 115200 rather than passing at a rate it never set.
+**Clock.** The baud time constant comes from a 3.672 MHz input, the figure the Indigo's PROM, IRIX and Linux's IP22 driver all use
+for the baud generator, which they leave on its RTxC source. The IOC2's clock select (DMA_SEL, bits 5:4) moves PCLK, not that
+input, so the driver neither reads it nor refuses an external setting. Whether the input arrives on RTxC or on PCLK is unknown. A
+rate the generator cannot make within 3% is refused with an invalid-parameter status, so 115200 does not work (and 57600 is
+0.4% off at a time constant of 0) while 9600, 19200 and 38400 do. The load-time loopback test reports `loopback skipped, rate
+not supported` for 115200 rather than passing at a rate it never set.
 
-**Polled, and that loses data.** The core polls every 10 ms and the SCC holds three received characters, so a receive burst of
-more than three characters inside one poll interval is lost, which at 9600 baud is any sustained input. Output is paced one
-character at a time and keeps up. The fix is an interrupt-driven receive path, which needs the tree to list the SCC's vector;
-the current trees list no serial node at all.
+**Interrupts.** The tree's SerialController nodes list the SCC's interrupt (the IOC2's mappable interrupt 0 bit 5 behind local interrupt
+0 bit 7, which the HAL's `HalGetInterruptVector` turns into one vector). Both channels connect that vector, shared, and each asks
+its own channel's RR0 (a character waiting) whether it is the one, so the shared RR3 and its pointer are never touched. The driver
+sets the master interrupt enable (WR9 bit 3, which the PROM leaves off), ends any interrupt under service and enables received
+characters (WR1); the interrupt routine silences the channel (WR1 clear) and the deferred routine drains the receiver and enables
+it again. There is no WR2 vector: the IOC2 routes the line without an acknowledge cycle, as IRIX's driver uses it. A port whose
+interrupt never announces input falls back to the 10 ms poll after three backstop ticks, and a node with no interrupt stays
+polled. The SCC holds three received characters, so a polled port loses a burst of more than three inside one poll interval.
 
 **Install.** [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt`: `rundll32 setupapi,InstallHinfSection
 DefaultInstall 128 <path>\oemsetup.inf` copies `sccser.sys` to `system32\drivers` and makes the service
 (the same shape as `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot). The `DisableStockSerial` section
 sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and is for probe D's outcome.
 
-**Unknown, and not guessed.** The SCC's real clock on an Indy (the IOC specification's 10 MHz default against the 3.672 MHz
-Linux and the Indigo's code use); whether the HAL reports the UART ranges and sets `KdComPortInUse`; the register reset
+**Unknown, and not guessed.** Whether the HAL reports the UART ranges and sets `KdComPortInUse`; the register reset
 values; whether the connector wires DSR or the ring indicator (both read clear); whether the byte lane is the word's lowest
 byte on a little-endian CPU, as the IOC specification's addresses say (untried). Mark and space parity are refused: the SCC has
 no mode for them.

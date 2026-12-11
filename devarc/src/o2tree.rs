@@ -5,8 +5,26 @@ use arcfw::tree::*;
 /// MACE UART A: registers 256 bytes apart.
 pub const UART: u32 = 0xbf39_0000;
 
-/// The UARTs' physical addresses (mace::dev::UART1, UART2), eight registers 256 bytes apart, and the clock (mace::uart::BASE_BAUD x 16).
+/// The DS1685 in the MACE ISA window: register n at 256 * n, and the byte lane inside the doubleword is the
+/// HAL's (software expectation; the model decodes the register from the offset alone).
+const RTC: u32 = 0xbf3a_0000;
+
+pub struct Clock;
+
+impl arcfw::ds1685::Regs for Clock {
+    fn read(&mut self, n: u8) -> u8 {
+        unsafe { core::ptr::read_volatile((RTC + 0x100 * u32::from(n) + 7) as *const u8) }
+    }
+    fn write(&mut self, n: u8, v: u8) {
+        unsafe { core::ptr::write_volatile((RTC + 0x100 * u32::from(n) + 7) as *mut u8, v) }
+    }
+}
+
+/// The UARTs' physical addresses (mace::dev::UART1, UART2), eight registers 256 bytes apart, and the clock the HAL's debug
+/// port divides (1.8432 MHz; the chip's own base is 114583 baud, 0.5 percent from 115200).
 const UART_PHYS: [u32; 2] = [0x1f39_0000, 0x1f39_8000];
+/// The HAL's interrupt level for each UART: 32 plus its MACE ISA status bit (20 and 26), which the HAL takes as a bus level.
+const UART_LEVEL: [u32; 2] = [32 + 20, 32 + 26];
 const UART_LEN: u32 = 0x800;
 const UART_CLOCK: u32 = 1_843_200;
 
@@ -73,11 +91,11 @@ pub fn build(st: &mut arcfw::stage::Stage, found: &[Found], prid: u32, display: 
         t.set_disk(node, i);
     }
     let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP32-Internal Bus", &[]).expect("tree");
-    // The two 16550s, named as the stock PROM names them. Listed only because the HAL reports both ranges and sets
-    // KdComPortInUse (ip32/hal serial.rs), so stock serial.sys skips them. Their interrupt is unknown: no descriptor.
+    // The two 16550s, named as the stock PROM names them. The HAL reports both ranges and sets KdComPortInUse (ip32/hal
+    // serial.rs), so stock serial.sys skips them; maceser takes the second port's interrupt from here.
     for (key, base) in UART_PHYS.iter().enumerate() {
         let mut res = [0u8; 64];
-        let n = resource_list(&mut res, &[(1, [*base, 0, UART_LEN])], &[0x0002_0001, UART_CLOCK]);
+        let n = resource_list(&mut res, &[(1, [*base, 0, UART_LEN]), (2, [UART_LEVEL[key], UART_LEVEL[key], 0])], &[0x0002_0001, UART_CLOCK]);
         t.add(Some(bus), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT, key as u32, "MACE-16550", &res[..n]).expect("tree");
     }
     // display data: version, size, depth, tile list, entry view, shadow

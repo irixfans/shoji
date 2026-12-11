@@ -643,6 +643,12 @@ unsafe fn opengl_escape<D: Driver>(p: *mut Pdev<D>, esc: u32, cjin: u32, pin: *m
     if sub == glesc::wire::STREAM {
         return stream::<D>(&mut *p, &inb[glesc::wire::HEADER..]) as u32;
     }
+    if sub == glesc::wire::TOKENS {
+        return (*p).plat.assume_init_mut().gl_tokens(GL_CONTEXT, &inb[glesc::wire::HEADER..]) as u32;
+    }
+    if let Some(v) = (*p).plat.assume_init_mut().gl_head(GL_CONTEXT, sub, &inb[glesc::wire::HEADER..]) {
+        return v as u32;
+    }
     let mut pool = Pool { px: &mut (*p).gl_px, n: &mut (*p).gl_n };
     (*p).gl.command(&mut pool, sub, &inb[glesc::wire::HEADER..]) as u32
 }

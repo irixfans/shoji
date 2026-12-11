@@ -110,7 +110,7 @@ mod tests {
         ranges(&[card], &mut out);
         for (range, offset) in out[..2].iter().zip([PORT_A, PORT_B]) {
             let mut b = [0u8; crate::serial_nodes::NODE_BYTES];
-            crate::serial_nodes::node_list(card.bar0, offset, &mut b);
+            crate::serial_nodes::node_list(card.bar0, offset, 4, &mut b);
             let start = u32::from_le_bytes(b[12..16].try_into().unwrap());
             let len = u32::from_le_bytes(b[20..24].try_into().unwrap());
             assert_eq!((u64::from(start), len), (range.start, range.length));

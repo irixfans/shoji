@@ -7,6 +7,10 @@ description = "VideoPort miniport (newport.sys) for the Indy's Newport graphics,
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# answers IOCTL_SAY, which the bench display DLL uses to print on the debug port; the ship driver does not
+test-hooks = []
+
 [dependencies]
 newport = { path = "../../crates/newport" }
 mmio = { path = "../../crates/mmio", default-features = false }

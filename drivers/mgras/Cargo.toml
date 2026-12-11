@@ -7,6 +7,10 @@ description = "VideoPort miniport (mgras.sys) for the IMPACT (MGRAS) graphics bo
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# answers `IOCTL_SAY`, the display driver's console line for the bench checks; a ship miniport does not
+test-hooks = []
+
 [dependencies]
 cmd-core = { path = "../../crates/cmd-core" }
 mgras = { path = "../../crates/mgras", features = ["kx"] }

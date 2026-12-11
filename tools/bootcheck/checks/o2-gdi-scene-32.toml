@@ -1,5 +1,5 @@
 name = "o2-gdi-scene-32"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) under the NT ARC stage with no RAM disk, as o2-desktop, but with crime.sys setting GBE to 1280 x 1024 at 32 bits itself (not the PROM's 1024 x 768) and our display driver crime.dll in framebuf.dll's place. gdiscene.exe starts at logon and draws a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text); the driver prints its store counts after each part. The scene's screen hash is the one the all-punting build (PUNT=1) gives, and the stores, printed on the serial line, must stay under a bound far below the all-punting build's."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) under the NT ARC stage with no RAM disk, as o2-desktop, but with crime.sys setting GBE to 1280 x 1024 at 32 bits itself (not the PROM's 1024 x 768) and our display driver crime.dll in framebuf.dll's place. gdiscene.exe starts at logon and draws a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text); the driver prints its store counts after each part. The scene's screen hash is the one the all-punting build (PUNT=1) gives, and the stores, printed on the serial line, must stay under a bound far below the all-punting build's."""
 run = "tools/bootcheck/boot o2-gdi-scene-32"
 
 [[marker]]

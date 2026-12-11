@@ -54,22 +54,15 @@ fn parse_node_refuses_a_node_without_a_port_or_cut_short() {
 
 #[test]
 fn claim_lists_the_nodes_port_in_the_nodes_terms() {
-    let c = Claim::new([NODE], false);
+    let c = Claim::new([NODE]);
     // one list; interface and bus; version 1 revision 1, one descriptor; Port, driver exclusive, memory; start, length
     assert_eq!(c.words(), [1, 5, 1, 0x0001_0001, 1, 1 | 2 << 8, 0x1f39_8000, 0, 0x800]);
-    assert!(!c.override_conflict);
 }
 
 #[test]
 fn claim_marks_an_io_range_and_splits_the_start() {
     let n = PortNode { interface: 1, bus: 0, start: 0x1_0000_0178, len: 8, memory: false, irq: None };
-    assert_eq!(Claim::new([n], false).words()[5..], [1 | 2 << 8 | 1 << 16, 0x178, 1, 8]);
-}
-
-#[test]
-fn claim_overrides_a_conflict_only_for_a_range_the_hal_reported() {
-    assert!(Claim::new([NODE], true).override_conflict);
-    assert!(!Claim::new([NODE], false).override_conflict);
+    assert_eq!(Claim::new([n]).words()[5..], [1 | 2 << 8 | 1 << 16, 0x178, 1, 8]);
 }
 
 /// A KEY_VALUE_FULL_INFORMATION: title index, type, the data's offset and length, the name length, then the data at 24.
@@ -223,7 +216,7 @@ extern "C" fn IoReportResourceUsage(
     st
 }
 
-fn reported(claim: &Claim, answer: (NtStatus, u8)) -> Result<(), NtStatus> {
+fn reported(claim: &Claim, answer: (NtStatus, u8)) -> Result<bool, NtStatus> {
     ANSWER.set(answer);
     unsafe { claim_ports(core::ptr::null_mut(), claim) }
 }
@@ -268,25 +261,29 @@ fn take_ports_gives_the_claim_back_when_the_map_fails() {
 }
 
 #[test]
-fn claim_ports_passes_the_list_and_the_override_flag() {
-    assert_eq!(reported(&Claim::new([NODE], false), (SUCCESS, 0)), Ok(()));
-    let (words, len, over) = SEEN.take().unwrap();
-    assert_eq!((words, len, over), (Claim::new([NODE], false).words().to_vec(), 36, 0));
-    assert_eq!(reported(&Claim::new([NODE], true), (SUCCESS, 0)), Ok(()));
-    assert_eq!(SEEN.take().unwrap().2, 1);
+fn claim_ports_passes_the_list_and_always_overrides() {
+    let claim = Claim::new([NODE]);
+    assert_eq!(reported(&claim, (SUCCESS, 0)), Ok(false));
+    assert_eq!(SEEN.take().unwrap(), (claim.words().to_vec(), 36, 1));
 }
 
 #[test]
-fn claim_ports_refuses_a_port_whose_claim_conflicts() {
-    assert_eq!(reported(&Claim::new([NODE], false), (CONFLICTING_ADDRESSES, 1)), Err(CONFLICTING_ADDRESSES));
-    // a success status with the conflict flag set is still a conflict when nothing is overridden
-    assert_eq!(reported(&Claim::new([NODE], false), (SUCCESS, 1)), Err(CONFLICTING_ADDRESSES));
-    assert_eq!(reported(&Claim::new([NODE], false), (UNSUCCESSFUL, 0)), Err(UNSUCCESSFUL));
+fn claim_ports_overrides_the_hals_claim_and_says_it_overlapped() {
+    // the kernel flags the HAL's report of the same range; the claim still stands
+    assert_eq!(reported(&Claim::new([NODE]), (SUCCESS, 1)), Ok(true));
 }
 
 #[test]
-fn claim_ports_accepts_an_overridden_conflict() {
-    assert_eq!(reported(&Claim::new([NODE], true), (SUCCESS, 1)), Ok(()));
+fn claim_ports_refuses_only_what_the_kernel_refuses() {
+    assert_eq!(reported(&Claim::new([NODE]), (CONFLICTING_ADDRESSES, 1)), Err(CONFLICTING_ADDRESSES));
+    assert_eq!(reported(&Claim::new([NODE]), (UNSUCCESSFUL, 0)), Err(UNSUCCESSFUL));
+}
+
+#[test]
+fn take_ports_goes_on_when_the_hal_already_holds_the_range() {
+    let (r, events) = run_take((SUCCESS, 1), true);
+    assert_eq!(r, Ok(()));
+    assert_eq!(events, std::vec!["claim", "say", "map"], "the overlap is reported, then the ports are mapped");
 }
 
 #[test]
@@ -355,7 +352,7 @@ const SAME_BUS: [PortNode; 2] = [NODE, PortNode { start: 0x1f39_9000, len: 8, ..
 
 #[test]
 fn claim_lists_every_port_in_one_resource_list() {
-    let c = Claim::new(SAME_BUS, false);
+    let c = Claim::new(SAME_BUS);
     let port = |start: u32, len: u32| [5, 1, 0x0001_0001, 1, 1 | 2 << 8, start, 0, len];
     let want: Vec<u32> = [2].into_iter().chain(port(0x1f39_8000, 0x800)).chain(port(0x1f39_9000, 8)).collect();
     assert_eq!(c.words(), want);
@@ -364,19 +361,18 @@ fn claim_lists_every_port_in_one_resource_list() {
 #[test]
 fn claim_keeps_each_ports_own_interface_and_bus() {
     let other = PortNode { interface: 0, bus: 0, ..SAME_BUS[1] };
-    let c = Claim::new([NODE, other], true);
+    let c = Claim::new([NODE, other]);
     assert_eq!(c.words()[0], 2);
     assert_eq!((c.words()[1], c.words()[2]), (5, 1));
     assert_eq!((c.words()[9], c.words()[10]), (0, 0));
-    assert!(c.override_conflict);
 }
 
 #[test]
 fn claim_ports_passes_the_whole_list_in_one_report() {
     ANSWER.set((SUCCESS, 0));
     crate::tests::EVENTS.take();
-    let claim = Claim::new(SAME_BUS, false);
-    assert_eq!(unsafe { claim_ports(core::ptr::null_mut(), &claim) }, Ok(()));
+    let claim = Claim::new(SAME_BUS);
+    assert_eq!(unsafe { claim_ports(core::ptr::null_mut(), &claim) }, Ok(false));
     let (words, len, _) = SEEN.take().unwrap();
     assert_eq!((words, len), (claim.words().to_vec(), 4 * 17));
     assert_eq!(crate::tests::EVENTS.take(), ["claim"]);

@@ -1,2 +1,3 @@
 [Commands]
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\NEWPTGL.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\SCCSER\OEMSETUP.INF"

@@ -360,6 +360,35 @@ fn init_enables_interrupts_and_the_80c03_control_register() {
 }
 
 #[test]
+fn the_control_byte_is_the_one_irix_loads() {
+    assert_eq!(control::DEFAULT, 0x37);
+    assert_eq!(control::DEFAULT | control::MULTICAST_HASH, 0x3f);
+}
+
+#[test]
+fn the_frame_gap_follows_the_irix_formula() {
+    use seeq8003::frame_gap;
+    assert_eq!(frame_gap(0), 0);
+    assert_eq!(frame_gap(-5), 0);
+    // g = (10 * 1 + 8) / 16 = 1; (-1 << 4) & 0xff
+    assert_eq!(frame_gap(1), 0xf0);
+    // g = (10 * 8 + 8) / 16 = 5
+    assert_eq!(frame_gap(8), 0xb0);
+    // 24 is the tunable's top and gives exactly 15; larger values clamp there
+    assert_eq!(frame_gap(24), 0x10);
+    assert_eq!(frame_gap(1000), 0x10);
+}
+
+#[test]
+fn init_writes_the_gap_for_the_configured_delay() {
+    let mut r = rig_with(true, |_| {});
+    r.nic.set_gap_us(8);
+    r.nic.init().unwrap();
+    let log = r.log.borrow();
+    assert!(log.contains(&Ev::Seeq(sreg::FRAME_GAP, 0xb0)));
+}
+
+#[test]
 fn init_on_an_8003_skips_the_control_register() {
     let mut r = rig_with(false, |_| {});
     r.nic.init().unwrap();

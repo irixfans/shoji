@@ -6,3 +6,9 @@ hive = "software"
 key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
 name = "newport"
 expect = "newptgl"
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "sccser"
+start = 1
+type = 1

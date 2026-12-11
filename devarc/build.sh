@@ -28,9 +28,9 @@ tgt=mipsel-devarc-none
 feat=$board
 [ "$board" = ip27chain ] && feat=ip27,chain
 if [ "$board" = ip35chain ]; then
-  feat=ip35,chain
-  # the way back to IRIX is the Origin 300's alone: the Fuel and the PIC machines share its flash layout but have not run it
-  case "${FEATURES:-}" in *fuel* | *pic*) ;; *) feat=$feat,irix; export DEVARC_MAP=$out/devarc.map ;; esac
+  # every IP35 board shares the 6.210 flash layout, so every stage image carries the way back to IRIX
+  feat=ip35,chain,irix
+  export DEVARC_MAP=$out/devarc.map
 fi
 cargo build --release --features "$feat${FEATURES:-}" --target $tgt.json
 elf=$out/target/$tgt/release/devarc

@@ -16,7 +16,7 @@ Scc.Files = 12
 sccser.sys
 
 [SourceDisksNames]
-1 = "SGI serial drivers",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 sccser.sys = 1

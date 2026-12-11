@@ -1,7 +1,7 @@
 ; OEM set for text-mode Setup on the Indigo2 (the same HAL and drivers as ip22/setup): the HAL, the WD33C93A SCSI miniport and the Newport display miniport and DLL. Setup names each by winnt.sif.
 ; The SCSI service key keeps its six-character name: a seven-character one stops the Indy with STOP 0x1E.
 [Disks]
-d1 = "SGI Indigo2 support disk", \windy.tag, \
+d1 = "SGI Windows NT Drivers", \windy.tag, \
 
 [Defaults]
 scsi = WDHPC3

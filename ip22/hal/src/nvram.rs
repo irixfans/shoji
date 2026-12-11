@@ -8,7 +8,7 @@
 //! the Indigo2 keeps it in the HPC3's 93CS56, 128 words, high byte first (Linux `ip22_nvram_read`).
 
 pub const LEN: usize = 256;
-/// The Indy's battery RAM holds the block one byte per 32-bit word from here (a byte access at word offset +0).
+/// The Indy's battery RAM holds the block one byte per 32-bit word from here (read and written as words, as the PROM does).
 pub const BATTERY_RAM: u32 = ds1386::RTC + 0x100;
 /// Offset of the Ethernet address in the block.
 pub const MAC_OFFSET: usize = 250;

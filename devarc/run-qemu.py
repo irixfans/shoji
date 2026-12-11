@@ -51,6 +51,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import os
+import pathlib
 import re
 import shlex
 import shutil
@@ -81,6 +82,35 @@ def o2_byte_order(cpu):
     if os.environ.get("DEVARC_O2_BYTE_ORDER"):
         print(f"run-qemu: APPROXIMATION: the harness starts the O2 CPU {order}-endian; a real module's mode PROM does that", file=sys.stderr)
     return re.sub(r"big-endian=(on|off)", "big-endian=" + ("on" if order == "big" else "off"), cpu)
+
+
+# The Octane's boot flash is 1 MiB; its flash PDS is the last 64 KiB block, so a stage bound there must end below it.
+IP30_FLASH_BYTES = 1 << 20
+IP30_PDS_START = IP30_FLASH_BYTES - (64 << 10)
+
+
+def ip30_command(qemu, flash, d, cpu=None):
+    """The QEMU command for the Octane or Octane2 stage. The processor count is DEVARC_SMP (one by default; a -smp in DEVARC_QEMU_ARGS wins).
+    The stage is `-bios` (a ROM, which a flash write cannot program) unless DEVARC_IP30_PFLASH is set: then a 1 MiB copy of it, erased
+    above the stage, is the machine's own boot flash (`node0-flash`), so the HAL's flash PDS writes reach a part and the next run starts fresh."""
+    machine = os.environ.get("DEVARC_MACHINE", "octane") + ",x-heart-bank-wrap=on"
+    cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M")]
+    if "-smp" not in os.environ.get("DEVARC_QEMU_ARGS", "").split():
+        cmd += ["-smp", os.environ.get("DEVARC_SMP", "1")]
+    if os.environ.get("DEVARC_IP30_PFLASH"):
+        image = pathlib.Path(flash).read_bytes()
+        if len(image) > IP30_PDS_START:
+            raise SystemExit(f"run-qemu: the stage is {len(image)} bytes; the flash PDS block starts at {IP30_PDS_START}")
+        with open(f"{d}/flash.raw", "wb") as f:
+            f.write(image.ljust(IP30_FLASH_BYTES, b"\xff"))
+        cmd[2] += ",node0-flash=flash"
+        cmd += ["-blockdev", f"driver=file,filename={d}/flash.raw,node-name=flash"]
+    else:
+        cmd += ["-bios", flash]
+    cmd.append("-S")
+    if cpu:
+        cmd += ["-cpu", cpu]
+    return cmd
 
 
 def monitor(path, cmd):
@@ -272,10 +302,7 @@ def main():
         elif board == "ip30":
             # the Octane's flash holds the stage at its reset vector; its RAM answers at physical 0 only with
             # the emulator-only bank wrap, and the CPU restarts little-endian into the stage
-            cmd = [qemu, "-M", os.environ.get("DEVARC_MACHINE", "octane") + ",x-heart-bank-wrap=on",
-                   "-m", os.environ.get("DEVARC_MEM", "128M"), "-bios", flash, "-S"]
-            if cpu:
-                cmd += ["-cpu", cpu]
+            cmd = ip30_command(qemu, flash, d, cpu)
         elif board == "ip35prom":
             # the board's own flash, no -bios: the machine builds its node and IO8 identity records itself.
             # The run works on a copy, which the guest's programs and erases change and the next run does not see.

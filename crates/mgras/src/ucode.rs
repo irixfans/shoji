@@ -1,16 +1,18 @@
 //! Which of the user's IRIX microcode files an IMPACT board takes and the checks a file passes before anything is written to the
 //! board (gr4 `software/kernel/microcode-download.md`). Holds none of SGI's bytes.
+use mgras_defs::ge11::{UCODE_IMAGE_LINES, UCODE_LINE_BYTES, UCODE_START_TRIM, UCODE_START_TRIM_REV_ABOVE_2};
+use mgras_defs::hq3::{UCODE_IMAGE_WORDS, UCODE_LISTING_CONTEXT_BASE_OFFSET, UCODE_LISTING_CONTEXT_SIZE_OFFSET, UCODE_LISTING_READ_BYTES};
 use mgras_defs::mgras::bdvers2;
 use mmio::{Io, Lane};
 
 /// Every shipped host-interface image: 5,120 big-endian words, 24 bits of each used (established).
-pub const HQ_IMAGE_BYTES: usize = 20_480;
+pub const HQ_IMAGE_BYTES: usize = UCODE_IMAGE_WORDS as usize * 4;
 /// Every shipped GE11 image: 0xE800 twelve-byte lines (established).
-pub const GE_IMAGE_LINES: usize = 0xE800;
-pub const GE_LINE_BYTES: usize = 12;
+pub const GE_IMAGE_LINES: usize = UCODE_IMAGE_LINES as usize;
+pub const GE_LINE_BYTES: usize = UCODE_LINE_BYTES as usize;
 pub const GE_IMAGE_BYTES: usize = GE_IMAGE_LINES * GE_LINE_BYTES;
 /// What the loader reads of the `.u` listing: 11 header words and the 512-entry token table (established).
-pub const LISTING_HEADER_BYTES: usize = 11 * 4 + 512 * 4;
+pub const LISTING_HEADER_BYTES: usize = UCODE_LISTING_READ_BYTES as usize;
 
 /// The board-version word that carries the product and the GE count, as an offset into the board window (inferred: the
 /// kernel's window arithmetic puts the board registers 0x10000 into the aperture, not measured).
@@ -19,14 +21,15 @@ pub const BDVERS2_OFFSET: u32 = 0x72488;
 /// The listing's first word, read the same in three builds (retools `hq_ucode_disasm.py`).
 const LISTING_TAG: u32 = 0x0003_0003;
 /// Token-table entries the loader reads for context sizing, as byte offsets into the listing: 44 + 4 * entry 213 and 214.
-const CONTEXT_BASE_AT: usize = 896;
-const CONTEXT_SIZE_AT: usize = 900;
+const CONTEXT_BASE_AT: usize = UCODE_LISTING_CONTEXT_BASE_OFFSET as usize;
+const CONTEXT_SIZE_AT: usize = UCODE_LISTING_CONTEXT_SIZE_OFFSET as usize;
+/// The destination words of the five geometry-engine table loads, as byte offsets into the listing: 44 + 4 * entries 194, 195, 245, 246
+/// and 247 (gr4 `software/ucode/microcode-files.md`, established for the offsets and values; what a value addresses is inferred).
+const TABLE_DEST_AT: [usize; 5] = [820, 824, 1024, 1028, 1032];
 /// The end of the host-interface data space the context count is computed against (gfxinit's `glContextMax`).
 const CONTEXT_SPACE_END: u32 = 0xc000;
 
 /// The trim word the GE start writes, and the one for an engine revision above 2 (established; its meaning is unknown).
-const GE_TRIM: u32 = 0x9b61;
-const GE_TRIM_REV_ABOVE_2: u32 = 0x493;
 
 /// Why a request was refused or what stopped it. The value is what `LoadReply` carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +61,8 @@ pub enum Outcome {
     Timeout = 17,
     OutOfMemory = 18,
     WrongIrql = 19,
+    /// The revision-probe program is not the file the loader was written against (wrong size or digest).
+    ProbeProgram = 20,
 }
 
 /// The board's own words, as `read_info` takes them.
@@ -119,7 +124,7 @@ pub const fn known_revision(word: u32) -> Option<u32> {
 }
 
 pub const fn ge_trim(ge_revision: u32) -> u32 {
-    if ge_revision > 2 { GE_TRIM_REV_ABOVE_2 } else { GE_TRIM }
+    if ge_revision > 2 { UCODE_START_TRIM_REV_ABOVE_2 } else { UCODE_START_TRIM }
 }
 
 /// A host-interface image that passed the size check, as the words the RAM takes.
@@ -148,6 +153,10 @@ impl<'a> HqImage<'a> {
 pub struct GeImage<'a>(&'a [u8]);
 
 impl<'a> GeImage<'a> {
+    pub(crate) fn bytes(&self) -> &'a [u8] {
+        self.0
+    }
+
     pub fn parse(bytes: &'a [u8]) -> Result<Self, Outcome> {
         if bytes.len() != GE_IMAGE_BYTES {
             return Err(Outcome::GeImageSize);
@@ -160,10 +169,54 @@ impl<'a> GeImage<'a> {
 
     /// Each 12-byte line as its three words in file order (the order they are stored in).
     pub fn lines(&self) -> impl Iterator<Item = [u32; 3]> + 'a {
-        self.0.chunks_exact(GE_LINE_BYTES).map(|l| {
-            let w = |i: usize| u32::from_be_bytes([l[i], l[i + 1], l[i + 2], l[i + 3]]);
-            [w(0), w(4), w(8)]
-        })
+        ge_lines(self.0)
+    }
+}
+
+pub(crate) fn ge_lines(bytes: &[u8]) -> impl Iterator<Item = [u32; 3]> + '_ {
+    bytes.chunks_exact(GE_LINE_BYTES).map(|l| {
+        let w = |i: usize| u32::from_be_bytes([l[i], l[i + 1], l[i + 2], l[i + 3]]);
+        [w(0), w(4), w(8)]
+    })
+}
+
+/// The client library's constant table for the three 156-word table loads: big-endian words, SGI's, so the install step copies it from
+/// the user's media (as `gltable.bin`) and only these bytes are accepted (gr4 `software/opengl/gl-commands.md`, established).
+pub const BLOCKS_BYTES: usize = 3 * 156 * 4;
+/// SHA-256 of the 1,872 bytes in the IRIX 6.5.0 `IP28GR432` OpenGL library (file offset 0x1bf9d0). Their content is SGI's and is not
+/// bundled; the install step copies them from the user's media and the loader accepts only these bytes.
+pub const BLOCKS_SHA256: [u8; 32] = [
+    0x73, 0x62, 0x03, 0xfa, 0x5b, 0x26, 0x41, 0xc4, 0xdc, 0xb0, 0x0a, 0x46, 0x1f, 0xdd, 0xc6, 0x69,
+    0xd5, 0xf1, 0x58, 0xd5, 0x16, 0x0b, 0x71, 0x28, 0x49, 0x69, 0xdd, 0x09, 0xa8, 0xdd, 0xb8, 0x01,
+];
+
+/// The revision probe's program: 64 lines, SGI's, so the user's copy is checked against this digest and never bundled (gr4
+/// `software/kernel/microcode-download.md`, established; the bytes are identical across the 6.5.22 and 6.5.30 objects).
+pub const PROBE_BYTES: usize = 0x300;
+pub const PROBE_SHA256: [u8; 32] = [
+    0xcd, 0xc4, 0x47, 0xa0, 0xc7, 0x59, 0x06, 0x50, 0x91, 0xa0, 0xd5, 0xf8, 0x5e, 0xa0, 0x27, 0xf4,
+    0x72, 0xa1, 0xd5, 0x82, 0x6b, 0x28, 0x03, 0xf6, 0xc7, 0x8c, 0xea, 0x97, 0x09, 0xb1, 0xb0, 0xc1,
+];
+
+/// A probe program that passed the size and digest check.
+#[derive(Clone, Copy, Debug)]
+pub struct ProbeProgram<'a>(&'a [u8]);
+
+impl<'a> ProbeProgram<'a> {
+    pub(crate) fn bytes(&self) -> &'a [u8] {
+        self.0
+    }
+
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, Outcome> {
+        Self::parse_with(bytes, &PROBE_SHA256)
+    }
+
+    /// `parse` against another digest, so a host test can use a synthetic program.
+    pub fn parse_with(bytes: &'a [u8], digest: &[u8; 32]) -> Result<Self, Outcome> {
+        if bytes.len() != PROBE_BYTES || &file_core::sha256::sha256(bytes) != digest {
+            return Err(Outcome::ProbeProgram);
+        }
+        Ok(ProbeProgram(bytes))
     }
 }
 
@@ -174,6 +227,8 @@ pub struct Listing {
     pub context_base: u32,
     pub context_size: u32,
     pub contexts: u32,
+    /// Where the 128-word table, the 256-word table and the three 156-word blocks go; zero if the listing leaves one unset.
+    pub tables: [u32; 5],
 }
 
 impl Listing {
@@ -194,7 +249,7 @@ impl Listing {
         if contexts == 0 {
             return Err(Outcome::ListingContext);
         }
-        Ok(Listing { context_base, context_size, contexts })
+        Ok(Listing { context_base, context_size, contexts, tables: TABLE_DEST_AT.map(word) })
     }
 }
 

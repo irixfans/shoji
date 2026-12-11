@@ -1,6 +1,6 @@
 name = "origin350-mp-prom-desktop-server"
-about = """The Origin 350 of origin350-mp-prom-desktop (QEMU origin350, four processors, 2 GiB, the stock IP35 PROM 6.210, the chain loader, NT's multiprocessor kernel) booting an NT 4.0 Server install, which runs four processors where Workstation stops at two (its Session Manager key has LicensedProcessors 2). The disk is the one origin300-server-setup made (INSTALLED_SERVER in the bench): a copy with this tree's HAL, ioc4kbd.sys as i8042prt.sys, ioc4ser.sys as serial.sys, ql12160.sys as ql10wnt.sys (the ISP1040 miniport's boot-start service) and originfb as the installed display, put on by tools/ntsetup/refresh with 800 x 600 x 16 at 60 Hz as its DefaultSettings (originfb's one mode; Setup's own setting is the stock VGA's 640 x 480 x 4 bits). The stage describes the four fitted positions as four processor nodes and four restart blocks, our HAL starts the three NT asks for through them, and the banner reads 4. A pass shows the stage, the HAL and the model agreeing on four started processors, not what the hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
-run = "INSTALLED_SERVER=.../server.raw IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop-server"
+about = """The Origin 350 of origin350-mp-prom-desktop (QEMU origin350, four processors, 2 GiB, the stock IP35 PROM 6.210, the chain loader, NT's multiprocessor kernel) booting an NT 4.0 Server install, which runs four processors where Workstation stops at two (its Session Manager key has LicensedProcessors 2). The disk is the one origin350-server-setup made, kept and booted as Setup left it: this tree's HAL, ql12160.sys as an OEM SCSI entry, ioc4kbd.sys under its own name and the stock VGA at Setup's 640 x 480 x 4 bits (no INSTALLED_SERVER). The stage describes the four fitted positions as four processor nodes and four restart blocks, our HAL starts the three NT asks for through them, and the banner reads 4. A pass shows the stage, the HAL and the model agreeing on four started processors, not what the hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop-server"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 
@@ -26,7 +26,7 @@ re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
 re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
 
 [[marker]]
-re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
 
 [[marker]]
 re = 'PIC head 0 device 1: 10a9:100a class 0b4000'

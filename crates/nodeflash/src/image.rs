@@ -99,6 +99,20 @@ mod tests {
         s
     }
 
+    /// The word a real Fuel prints from `flash -f` (800 MHz, 200 MHz bus, 4 MB cache): the PROM's cold reset replays it from the record at
+    /// 0x64, so clearing bit 15 must leave every other bit as the part has it.
+    #[test]
+    fn the_fuels_observed_mode_word_reads_big_endian_and_commits_with_only_bit_15_cleared() {
+        let mut s = stock_sector();
+        put_be32(&mut s, MODE_WORD, 0x549b_af85);
+        arm_commit(&mut s, 0);
+        assert!(is_big_endian(&s) && commit_ready(&s));
+        commit_little_endian(&mut s);
+        assert_eq!(mode_word(&s), 0x549b_2f85);
+        assert!(!is_big_endian(&s));
+        assert_eq!(byte_sum(&s), 0);
+    }
+
     #[test]
     fn commit_keeps_the_sum_and_needs_no_erase() {
         let mut s = stock_sector();

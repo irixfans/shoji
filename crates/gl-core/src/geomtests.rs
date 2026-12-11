@@ -18,6 +18,7 @@ enum Ev {
     Current(*mut core::ffi::c_void, [i32; 4], bool),
     Flush,
     Finish,
+    Delete,
 }
 
 #[derive(Default)]
@@ -34,6 +35,12 @@ struct Shared {
 struct Rec(Rc<Shared>);
 
 impl Geometry for Rec {
+    fn allows(&self, name: &str) -> bool {
+        name != "glTexImage2D"
+    }
+    fn delete(&mut self) {
+        self.0.log.borrow_mut().push(Ev::Delete);
+    }
     fn can(&self, _: &GeomState) -> bool {
         self.0.asked.set(self.0.asked.get() + 1);
         self.0.can.get()
@@ -359,4 +366,18 @@ fn without_a_back_end_nothing_changes_and_a_detached_one_stops_hearing() {
     ortho(&mut b);
     tri(&mut b);
     assert_eq!((drawn(&b), take(&sh)), (true, std::vec![]));
+}
+
+#[test]
+fn the_back_end_names_the_entry_points_it_takes_and_hears_of_the_context_going_once() {
+    let (mut g, sh) = board(CpuPath::Skip);
+    assert!(g.has_geometry() && g.allows("glVertex3f") && !g.allows("glTexImage2D"));
+    let plain = Gl::new(16, 16, "test", "test");
+    assert!(!plain.has_geometry() && plain.allows("glTexImage2D"), "no back end takes everything");
+    assert!(g.detach_geometry().is_some());
+    assert!(g.allows("glTexImage2D"), "a detached back end no longer masks");
+    assert_eq!(take(&sh), std::vec![], "detaching is not deleting");
+    let (g, sh) = board(CpuPath::Skip);
+    drop(g);
+    assert_eq!(take(&sh), [Ev::Delete]);
 }

@@ -1,5 +1,5 @@
 name = "fuel-vpro-stop-cut"
-about = """fuel-vpro-stop with odsy-cut.dll: just before the hard error stopdesk.exe (with ack and cut) has the display driver store the header of a three-operand colour command into the V12's command FIFO and none of its operands, so the board is left holding half a command. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen must still draw, the same crop as fuel-vpro-stop: the HAL resets the board and starts it again before it draws."""
+about = """Boots the disk fuel-vpro-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): the HAL, ql12160.sys, ioc3kbd.sys, ioc3ser.sys, odsy.sys, odsy.dll and odsygl.dll all come from that Setup. What follows is what the check did on a Jazz-made disk, where the display driver files were copied in by hand; the display is now whatever the Setup disk installed. fuel-vpro-stop with odsy-cut.dll: just before the hard error stopdesk.exe (with ack and cut) has the display driver store the header of a three-operand colour command into the V12's command FIFO and none of its operands, so the board is left holding half a command. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen must still draw, the same crop as fuel-vpro-stop: the HAL resets the board and starts it again before it draws."""
 run = "tools/bootcheck/boot fuel-vpro-stop-cut"
 
 [[marker]]

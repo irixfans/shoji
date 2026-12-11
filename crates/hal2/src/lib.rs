@@ -75,6 +75,10 @@ const REC_GENERATOR: u16 = 2;
 const CTRL_RECEIVE: u32 = 1 << 2;
 const CTRL_LITTLE: u32 = 1 << 1;
 const CTRL_ACT: u32 = 1 << 4;
+/// Receive channels only: drain the FIFO to memory through the descriptors, then the channel deactivates itself.
+const CTRL_FLUSH: u32 = 1 << 3;
+/// The read layout of the control word: the channel-active flag (bit 0 is the interrupt flag).
+const CTRL_ACTIVE_READ: u32 = 1 << 1;
 const CTRL_ACT_LD: u32 = 1 << 5;
 const CTRL_REAL_TIME: u32 = 1 << 6;
 /// The shipped kernel driver's FIFO rows and highwater for channel 0.
@@ -207,11 +211,13 @@ pub struct Hal2<B: Bus> {
     drive: u16,
     /// A busy wait ran out; nothing the chip did after it is trusted.
     fault: bool,
+    /// Codec B input gain, 4 bits a side.
+    gain: (u8, u8),
 }
 
 impl<B: Bus> Hal2<B> {
     pub fn new(io: B, blk: Block, layout: Layout) -> Self {
-        Hal2 { io, blk, layout, volume: (u32::MAX, u32::MAX), drive: 0, fault: false }
+        Hal2 { io, blk, layout, volume: (u32::MAX, u32::MAX), drive: 0, fault: false, gain: (0, 0) }
     }
 
     pub fn bus(&mut self) -> &mut B {
@@ -304,6 +310,25 @@ impl<B: Bus> Hal2<B> {
         self.io.write32(VOL_RIGHT, 0xff);
         self.volume = (u32::MAX, u32::MAX);
         Ok(rev as u16)
+    }
+
+    /// Codec B input gain, 0 to 15 a side (4-bit fields of `adc_c2`; larger values are cut to 15); takes effect at once
+    /// once the input has been started, else at the next `start_in`.
+    pub fn set_input_gain(&mut self, left: u8, right: u8) {
+        self.gain = (left.min(15), right.min(15));
+        if self.drive & 1 << REC_CHANNEL != 0 {
+            self.write_adc_c2();
+        }
+    }
+
+    pub fn input_gain(&self) -> (u8, u8) {
+        self.gain
+    }
+
+    /// `adc_c2`: left gain 7:4, right gain 3:0, both input selects clear (select 0 is the microphone, inferred), unmuted.
+    fn write_adc_c2(&mut self) {
+        let w = (self.gain.0 as u16) << 4 | self.gain.1 as u16;
+        self.ind_write(ADC_C2, w, 0);
     }
 
     /// Whether the HAL set the descriptor byte order for a little-endian CPU, which the descriptors here assume.
@@ -473,7 +498,7 @@ impl<B: Bus> Hal2<B> {
         if self.io.read32(CFGDMA_REC) != want {
             return false;
         }
-        self.ind_write(ADC_C2, 0, 0);
+        self.write_adc_c2();
         self.ind_write(ADC_C1, REC_CHANNEL | REC_GENERATOR << 3 | STEREO << 8, 0);
         self.write_descriptors(REC_DESCS_AT, REC_RING_AT);
         self.drive_channel(REC_CHANNEL);
@@ -491,10 +516,19 @@ impl<B: Bus> Hal2<B> {
         true
     }
 
-    /// Stops the channel and codec B's port; whether its FIFO is written out first is unknown (README).
+    /// Stops codec B's input: the codec's port closes, the flush bit has the channel write what its FIFO holds into the ring and
+    /// deactivate, and clearing `ch_act` aborts a channel that has not finished after 10 ms (HPC3 specification 2.2).
     pub fn stop_in(&mut self) {
-        self.io.write32(REC_CTRL, CTRL_ACT_LD);
         self.port_enable(PORT_CODEC_RX, false);
+        // ch_act_ld stays clear so only the flush bit changes
+        self.io.write32(REC_CTRL, CTRL_RECEIVE | CTRL_REAL_TIME | CTRL_FLUSH | CTRL_LITTLE | CTRL_FIFO_REC);
+        for _ in 0..2000 {
+            if self.io.read32(REC_CTRL) & CTRL_ACTIVE_READ == 0 {
+                break;
+            }
+            self.io.stall_us(5);
+        }
+        self.io.write32(REC_CTRL, CTRL_ACT_LD);
     }
 }
 

@@ -25,10 +25,12 @@ cp -r /src/$port /w/b
 cd /w/b
 # one codegen unit per function so the rlibs hold one object each, for ldmembers
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=10000
-rm -rf "$CARGO_TARGET_DIR/mipsel-nt-coff"
+# nt-bindings then writes its .def files into its OUT_DIR, which cargo keeps; they are copied out below
+def_dir=${NT_DDK_DEF_DIR:-}; unset NT_DDK_DEF_DIR
 cargo rustc -p "$what" ${FEATURES:+--features "$FEATURES"} --release --target $T/mipsel-nt-coff.json \
-  -Zbuild-std=core -Zjson-target-spec -- --emit obj
-rlibs=$(ls /w/target/mipsel-nt-coff/release/build/*/*/out/lib*.rlib)
+  -Zbuild-std=core -Zjson-target-spec --message-format=json-render-diagnostics -- --emit obj > "$OUT/cargo.json"
+[ -z "$def_dir" ] || python3 -I $T/cargo-outputs.py defs "$def_dir" < "$OUT/cargo.json" > /dev/null
+rlibs=$(python3 -I $T/cargo-outputs.py rlibs "$CARGO_TARGET_DIR/mipsel-nt-coff" < "$OUT/cargo.json")
 case $what in
 hal) sed -n '3,$s/^ *//p' /w/crates/hal-common/hal.def > "$OUT/roots.txt" ;;
 smoke) echo DriverEntry > "$OUT/roots.txt" ;;
@@ -36,6 +38,7 @@ esac
 
 # LINK32 cannot read Rust archives: pull the members the image needs out of the rlibs
 python3 -I $T/ldmembers.py "$OUT/objs" "$OUT/roots.txt" $rlibs > "$OUT/imports.txt"
+rm -f "$OUT/cargo.json"
 python3 -I $T/mkpdata.py "$OUT/pdata.obj" "$OUT"/objs/*.obj
 
 # import library from a .def (the DDK's .lib files are not usable, see the toolchain notes)

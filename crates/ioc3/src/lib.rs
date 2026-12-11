@@ -119,7 +119,7 @@ mod tests {
 /// The 16550 behind each serial port, by programmed I/O, with its registers at the address XOR 3
 /// ([`SUPERIO_BYTE_XOR`]). The 460.8 kbaud base is SGI's manual's rating for these ports.
 pub mod uart {
-    use super::{SUPERIO_BYTE_XOR, UART_A, UART_B};
+    use super::{SIO_IES, SUPERIO_BYTE_XOR, UART_A, UART_B};
     use mmio::Io;
 
     /// Port B's UART: the one an operating system can take, port A being the console and debugger port.
@@ -231,6 +231,48 @@ pub mod uart {
         b.read8(r(uart, RBR_THR_DLL))
     }
 
+    /// IER: received data available (with the 16550's character timeout) and receiver line status.
+    pub const IER_RX: u8 = 0x05;
+    /// SIO_IR bit that follows a port's 16550 interrupt line: a level, so there is nothing to acknowledge in the IOC3.
+    const fn line_bit(port: u64) -> u32 {
+        if port == UART_A { 1 << 6 } else { 1 << 15 }
+    }
+    /// The port's SSCR, whose bit 28 makes the port use its DMA ring instead of the 16550's registers.
+    const fn sscr(port: u64) -> u64 {
+        if port == UART_A { 0xb8 } else { 0xd4 }
+    }
+    const SSCR_DMA_ENABLE: u32 = 1 << 28;
+    /// How long IRIX lets the port settle after dropping its DMA enable.
+    pub const DMA_SETTLE_US: u32 = 1000;
+
+    /// Turns the port's DMA ring off, as a driver using the 16550 directly must; true when it was on and the caller should
+    /// wait [`DMA_SETTLE_US`]. These take the card's BAR0 in the accessor's space and the port's offset from it.
+    pub fn stop_dma<B: Io>(b: &mut B, bar: u64, port: u64) -> bool {
+        let at = bar + sscr(port);
+        let v = b.read32(at);
+        if v & SSCR_DMA_ENABLE == 0 {
+            return false;
+        }
+        b.write32(at, v & !SSCR_DMA_ENABLE);
+        true
+    }
+
+    /// The port's 16550 is asking for service: IIR bit 0 clear. Reading it clears nothing for the receiver's causes.
+    pub fn interrupt_pending<B: Io>(b: &mut B, bar: u64, port: u64) -> bool {
+        b.read8(r(bar + port, IIR_FCR)) & 1 == 0
+    }
+
+    /// Lets the port's interrupt line through to the card's pin, then takes the receiver's interrupts. SIO_IES only sets bits.
+    pub fn enable_rx_interrupt<B: Io>(b: &mut B, bar: u64, port: u64) {
+        b.write32(bar + SIO_IES, line_bit(port));
+        b.write8(r(bar + port, IER_DLM), IER_RX);
+    }
+
+    /// Silences the port at its 16550, which drops the line; the card's enable stays set.
+    pub fn disable_interrupts<B: Io>(b: &mut B, bar: u64, port: u64) {
+        b.write8(r(bar + port, IER_DLM), 0);
+    }
+
     #[cfg(test)]
     mod tests {
         extern crate std;
@@ -283,6 +325,55 @@ pub mod uart {
             let mut r = Recorder::new();
             reset(&mut r, U, MCR_DTR | MCR_RTS | MCR_OUT2);
             assert_eq!(r.io_writes(), [(at(1), 1, 0), (at(2), 1, 7), (at(4), 1, 0x0b)]);
+        }
+
+        const BAR: u64 = 0x0860_0000;
+
+        #[test]
+        fn the_receive_interrupt_opens_the_cards_pass_through_bit_then_the_16550s() {
+            let mut r = Recorder::new();
+            enable_rx_interrupt(&mut r, BAR, PORT_B);
+            enable_rx_interrupt(&mut r, BAR, PORT_A);
+            assert_eq!(
+                r.io_writes(),
+                [(BAR + 0x20, 4, 0x8000), (r_at(PORT_B, 1), 1, 5), (BAR + 0x20, 4, 0x40), (r_at(PORT_A, 1), 1, 5)],
+                "port B is SIO_IR bit 15 and port A bit 6, set through SIO_IES; IER takes data and line status"
+            );
+        }
+
+        fn r_at(port: u64, n: u64) -> u64 {
+            r(BAR + port, n)
+        }
+
+        #[test]
+        fn silencing_the_port_clears_only_its_16550_enable() {
+            let mut r = Recorder::new();
+            disable_interrupts(&mut r, BAR, PORT_B);
+            assert_eq!(r.io_writes(), [(at(1), 1, 0)]);
+        }
+
+        #[test]
+        fn the_16550_is_pending_when_iir_bit_0_is_clear() {
+            let mut r = Recorder::new();
+            r.regs.insert(at(2), 0xc1);
+            assert!(!interrupt_pending(&mut r, BAR, PORT_B));
+            r.regs.insert(at(2), 0xc4);
+            assert!(interrupt_pending(&mut r, BAR, PORT_B));
+        }
+
+        #[test]
+        fn a_port_in_dma_mode_is_taken_out_of_it_and_a_polled_one_is_left_alone() {
+            let mut r = Recorder::new();
+            r.regs.insert(BAR + 0xd4, 0x1000_0123);
+            assert!(stop_dma(&mut r, BAR, PORT_B), "bit 28 was set");
+            assert_eq!(r.io_writes(), [(BAR + 0xd4, 4, 0x123)], "only bit 28 changes");
+            r.regs.insert(BAR + 0xd4, 0x123);
+            let before = r.io_writes().len();
+            assert!(!stop_dma(&mut r, BAR, PORT_B));
+            assert_eq!(r.io_writes().len(), before, "nothing to write when the bit is already clear");
+            r.regs.insert(BAR + 0xb8, 0x1000_0000);
+            assert!(stop_dma(&mut r, BAR, PORT_A));
+            assert_eq!(r.io_writes().last(), Some(&(BAR + 0xb8, 4, 0)));
         }
 
         #[test]

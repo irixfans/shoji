@@ -40,7 +40,8 @@ unsafe impl Sync for Shared {}
 #[link_section = ".data"]
 static STATE: Shared = Shared(UnsafeCell::new(Globals { magic: 0x5343_4331, pclk_hz: 0, ports: [None, None] }));
 
-/// The PCLK the clock select value names, or `None` for the external clock, whose frequency is unknown.
+/// The PCLK the clock select value names, or `None` for the external clock, whose frequency is unknown. The baud generator
+/// does not use it (see `PCLK_INDIGO_HZ`).
 pub fn pclk_for(dma_sel: u8) -> Option<u32> {
     crate::ioc2_pclk_hz(dma_sel)
 }
@@ -78,6 +79,18 @@ pub fn set_baud<H: Io>(h: &mut H, port: usize, tc: u16, lcr: u8) {
 
 pub fn reset<H: Io>(h: &mut H, port: usize, mcr: u8) {
     with(port, |c| c.reset(h, mcr))
+}
+
+pub fn interrupt_pending<H: Io>(h: &mut H, port: usize) -> bool {
+    with(port, |c| c.interrupt_pending(h))
+}
+
+pub fn enable_rx_interrupt<H: Io>(h: &mut H, port: usize) {
+    with(port, |c| c.enable_rx_interrupt(h))
+}
+
+pub fn disable_interrupts<H: Io>(h: &mut H, port: usize) {
+    with(port, |c| c.disable_interrupts(h))
 }
 
 pub fn set_modem_control<H: Io>(h: &mut H, port: usize, mcr: u8) {

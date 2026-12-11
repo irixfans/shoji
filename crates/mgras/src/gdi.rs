@@ -8,6 +8,7 @@ use mmio::{Io, Lane};
 use crate::display::lane_from_code;
 use crate::fifo::Fifo;
 use crate::layout::Host;
+use crate::loader::{UcodeState, HEAD_INFO};
 use crate::packet::{fill, Block, Op};
 
 /// The miniport's private request for the display driver: the board window and the lane rule the stage found.
@@ -67,6 +68,8 @@ pub struct Gdi<B: Io + Stall> {
     bus: Tally<B>,
     fifo: Fifo,
     acct: Accounting,
+    microcode: bool,
+    state: UcodeState,
 }
 
 impl<B: Io + Stall> Gdi<B> {
@@ -76,7 +79,19 @@ impl<B: Io + Stall> Gdi<B> {
     }
 
     pub fn for_host(bus: B, host: Host, base: u64, lane: Lane) -> Self {
-        Gdi { bus: Tally { inner: bus, writes: 0, reads: 0 }, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new() }
+        Gdi { bus: Tally { inner: bus, writes: 0, reads: 0 }, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new(), microcode: false, state: UcodeState::NONE }
+    }
+
+    /// The miniport reports the host-interface microcode loaded and started: GL tokens are taken from now on, and the ICD's information
+    /// query answers from `state`.
+    pub fn set_microcode(&mut self, state: &UcodeState) {
+        self.microcode = state.loaded != 0;
+        self.state = *state;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_microcode_loaded(&mut self, loaded: bool) {
+        self.microcode = loaded;
     }
 
     #[cfg(test)]
@@ -130,6 +145,21 @@ impl<B: Io + Stall> Chip for Gdi<B> {
 
     fn fill(&mut self, r: Rect, color: u32) -> bool {
         block(r).is_some_and(|b| self.fill_block(b, color))
+    }
+
+    /// Whole GL commands to the board's own GL port. Refused until the host-interface microcode has been loaded and started: IRIX never
+    /// sends a token before it, and what the board does with one at level A is unknown.
+    fn gl_tokens(&mut self, words: &[u32]) -> bool {
+        self.microcode && self.fifo.send_stream(&mut self.bus, &mut self.acct, words).is_ok()
+    }
+
+    /// The head's information query: `body` is the word's index, the answer is [`UcodeState::word`] or -1 past the end.
+    fn gl_escape(&mut self, sub: u32, body: &[u8]) -> Option<i32> {
+        if sub != HEAD_INFO {
+            return None;
+        }
+        let index = u32::from_le_bytes(body.get(..4)?.try_into().ok()?);
+        Some(self.state.word(index).map_or(-1, |w| w as i32))
     }
 
     fn bus(&self) -> (u32, u32) {

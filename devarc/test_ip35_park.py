@@ -47,5 +47,52 @@ class Park(unittest.TestCase):
             self.assertTrue(sr & KX, f"{ln!r} runs with Status {sr:#x}, KX clear")
 
 
+def xk_probe_asm(text):
+    lines = [m.group(1) for m in re.finditer(r'^\s*"\s*([^"]*?)\s*",\s*$', text, re.M)]
+    start = lines.index("probe_read_xk:")
+    return lines[start:lines.index("probe_xk_fail:", start)]
+
+
+class XkphysProbe(unittest.TestCase):
+    """The load that checks RAM past 512 MiB goes through a 64-bit address, so it needs KX, and a bus error in it must come back."""
+
+    def test_its_64_bit_instructions_run_with_kx_set_and_status_is_put_back_on_both_ways_out(self):
+        text = SRC.read_text()
+        body = xk_probe_asm(text)
+        wide = status_at_wide_instructions(body, 0x2000_0000, 0x2000_0000)
+        self.assertTrue(wide)
+        for ln, sr in wide:
+            self.assertTrue(sr & KX, f"{ln!r} runs with Status {sr:#x}, KX clear")
+        after = [ln for ln in body[body.index("probe_xk_lw:"):] if ln.startswith("mtc0")]
+        self.assertEqual(after, ["mtc0 $8, $12"], "the normal way out restores Status")
+        tail = text[text.index('"probe_xk_fail:"'):]
+        self.assertIn('"  mtc0 $8, $12"', tail[:200], "the fault way out restores it too")
+
+    def test_the_exception_handler_resumes_a_fault_at_the_load_in_the_probes_fail_path(self):
+        text = SRC.read_text()
+        handler = text[text.index('"  mfc0 $26, $14"'):text.index('".globl probe_read"')]
+        self.assertIn("%hi(probe_xk_lw)", handler)
+        self.assertIn("%lo(probe_xk_fail)", handler)
+
+
+class IrixInEveryImage(unittest.TestCase):
+    HERE = pathlib.Path(__file__).resolve().parent
+
+    def test_no_guard_refuses_the_way_back_to_irix_with_the_fuel_or_pic_boards(self):
+        main = (self.HERE / "src" / "main.rs").read_text()
+        guards = [m for m in re.findall(r'#\[cfg\(all\(feature = "irix".*?\n[^\n]*compile_error![^\n]*', main, re.S)]
+        for g in guards:
+            self.assertNotIn("fuel", g)
+            self.assertNotIn("pic", g)
+
+    def test_the_ip35_chain_build_always_includes_irix_and_its_closure_check(self):
+        build = (self.HERE / "build.sh").read_text()
+        i = build.index('if [ "$board" = ip35chain ]; then')
+        block = build[i:build.index("\nfi\n", i)]
+        self.assertIn("feat=ip35,chain,irix", block)
+        self.assertNotIn("case", block)
+        self.assertIn("DEVARC_MAP", block)
+
+
 if __name__ == "__main__":
     unittest.main()

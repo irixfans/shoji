@@ -114,6 +114,8 @@ struct Ctx {
 /// Non-zero, so the statics are initialised data and not .bss, which the image check refuses.
 static mut CUR: *mut Ctx = usize::MAX as *mut Ctx;
 static mut TABLE_PENDING: u32 = 1;
+/// 1 while the table holds every entry, 0 once a context's mask stubbed some. Non-zero to start, so it is initialised data and not .bss.
+static mut TABLE_PLAIN: u32 = 1;
 static mut TABLE: Table = Table { size: SLOT_COUNT as u32, procs: [Some(nop); SLOT_COUNT] };
 
 type Proc = Option<unsafe extern "C" fn()>;
@@ -333,13 +335,16 @@ pub unsafe extern "C" fn DrvSetContext(hdc: *mut c_void, rc: *mut c_void, _set_p
     if rc.is_null() {
         return core::ptr::null();
     }
-    // volatile: LLVM would otherwise shrink a flag that only goes 1 to 0 into a zero-initialised byte, which is .bss
-    if core::ptr::read_volatile(core::ptr::addr_of!(TABLE_PENDING)) != 0 {
-        fill_table();
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(TABLE_PENDING), 0);
-    }
     CUR = rc as *mut Ctx;
     let c = &mut *CUR;
+    // volatile: LLVM would otherwise shrink a flag that only goes 1 to 0 into a zero-initialised byte, which is .bss
+    let pending = core::ptr::read_volatile(core::ptr::addr_of!(TABLE_PENDING)) != 0;
+    // the table is the process's: a context with a mask stubs its slots, and the next one without gets them back
+    if pending || c.gl.has_geometry() || core::ptr::read_volatile(core::ptr::addr_of!(TABLE_PLAIN)) == 0 {
+        fill_table();
+        apply_mask(&c.gl);
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TABLE_PENDING), 0);
+    }
     c.hdc = hdc;
     if let Some((_, _, w, h)) = geometry(hdc) {
         if (w as u32, h as u32) != c.gl.size() {
@@ -644,6 +649,20 @@ macro_rules! table {
         $( const _: usize = slot(stringify!($name)); )*
         $( $t[slot(stringify!($name))] = Some(core::mem::transmute::<*const (), unsafe extern "C" fn()>($name as *const ())); )*
     };
+}
+
+/// Points the slots the context's back end does not take at the stub that raises `GL_INVALID_OPERATION`.
+unsafe fn apply_mask(gl: &Gl<SpanRaster>) {
+    let t = &mut (*core::ptr::addr_of_mut!(TABLE)).procs;
+    let mask = crate::slots::mask(|n| gl.allows(n));
+    let mut plain = 1;
+    for (p, ok) in t.iter_mut().zip(mask) {
+        if !ok {
+            *p = Some(nop);
+            plain = 0;
+        }
+    }
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(TABLE_PLAIN), plain);
 }
 
 unsafe fn fill_table() {

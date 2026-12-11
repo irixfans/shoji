@@ -4,7 +4,10 @@ import itertools
 import os
 import pathlib
 import re
+import stat
 import subprocess
+import tempfile
+import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "build-all.sh"
@@ -105,6 +108,114 @@ class Ip27FreeLayoutIsMain(unittest.TestCase):
     def test_a_broken_sgi_layout_build_fails_its_step(self):
         rc, _ = run_step("27", step="in_ip27prom_sgi", fail="--layout sgi")
         self.assertNotEqual(rc, 0)
+
+
+# A container engine that runs nothing: `run` finds the work directory and the job in its arguments, leaves files in the job's out/, takes
+# FAKE_SLEEP seconds and fails for the jobs FAKE_FAIL names. Every start and end goes to FAKE_LOG.
+FAKE_ENGINE = r"""#!/bin/sh
+case $1 in image | build) exit 0 ;; esac
+prev=
+for a in "$@"; do
+  case $prev in -v) case $a in *:/w) w=${a%:/w} ;; esac ;; esac
+  prev=$a
+  job=$a
+done
+echo "start $job $(date +%s.%N)" >> "$FAKE_LOG"
+mkdir -p "$w/out"
+echo "$job" > "$w/out/shared.txt"
+echo "$job" > "$w/out/$(echo "$job" | tr ':' '_').txt"
+echo "== $job"
+sleep "${FAKE_SLEEP:-0.5}"
+echo "end $job $(date +%s.%N)" >> "$FAKE_LOG"
+case " ${FAKE_FAIL:-} " in *" $job "*) echo "-- $job FAILED"; exit 1 ;; esac
+echo "-- $job ok"
+"""
+
+
+class HostJobs(unittest.TestCase):
+    """The host side of build-all.sh: jobs in containers of their own, a bounded number at a time."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        engine = self.tmp / "engine"
+        engine.write_text(FAKE_ENGINE)
+        engine.chmod(engine.stat().st_mode | stat.S_IXUSR)
+        self.engine, self.log, self.work = engine, self.tmp / "log", self.tmp / "work"
+
+    def build(self, *args, cache=True, **env):
+        env = {**os.environ, "CONTAINER_ENGINE": str(self.engine), "FAKE_LOG": str(self.log), "SHOJI_CACHE": str(self.tmp / "cache") if cache else "off",
+               "SHOJI_JOBS": "", **env}
+        env.pop("SHOJI_NATIVE", None)   # the toolchain image sets it, and the host side is what runs here
+        self.log.write_text("")
+        done = subprocess.run(["bash", str(SCRIPT), "-w", str(self.work), *args], env=env, capture_output=True, text=True, timeout=120)
+        return done.returncode, done.stdout + done.stderr
+
+    def spans(self):
+        times = {}
+        for line in self.log.read_text().splitlines():
+            what, job, t = line.split()
+            times.setdefault(job, {})[what] = float(t)
+        return times
+
+    def most_at_once(self):
+        events = sorted([(t["start"], 1) for t in self.spans().values()] + [(t["end"], -1) for t in self.spans().values()])
+        now = best = 0
+        for _, d in events:
+            now += d
+            best = max(best, now)
+        return best
+
+    def test_jobs_run_together_up_to_the_limit(self):
+        rc, out = self.build("-j", "3", "tooling", "host-tests", "firmware", "devarc", "ip24prom", "io6prom")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.most_at_once(), 3)
+        rc, out = self.build("-j", "1", "tooling", "host-tests", "firmware")
+        self.assertEqual((rc, self.most_at_once()), (0, 1), out)
+
+    def test_a_failed_job_leaves_the_rest_running_and_fails_the_build(self):
+        rc, out = self.build("-j", "2", "tooling", "host-tests", "firmware", FAKE_FAIL="host-tests")
+        self.assertEqual(rc, 1)
+        self.assertEqual(set(self.spans()), {"tooling", "host-tests", "firmware"})
+        self.assertIn("FAILED: host-tests", out)
+        self.assertNotIn("all steps ok", out)
+        self.assertRegex(out, r"host-tests +FAILED +\d+s")
+        self.assertRegex(out, r"tooling +ok +\d+s")
+
+    def test_each_job_has_a_log_of_its_own_and_the_summary_gives_each_wall_time(self):
+        rc, out = self.build("-j", "2", "tooling", "firmware", FAKE_SLEEP="1")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.work / "logs" / "tooling.log").read_text().split(), ["==", "tooling", "--", "tooling", "ok"])
+        self.assertIn("all steps ok", out.splitlines()[-1])
+        for job in ("tooling", "firmware"):
+            self.assertRegex(out, r"%s +ok +[1-9]\d*s" % job)
+        self.assertRegex(out, r"wall time \d+s")
+
+    def test_a_rebuild_in_the_same_work_directory_waits_for_its_jobs_not_the_last_builds_finish_marks(self):
+        self.assertEqual(self.build("-j", "2", "tooling", "firmware", FAKE_SLEEP="1")[0], 0)
+        rc, out = self.build("-j", "2", "tooling", "firmware", FAKE_SLEEP="1")
+        self.assertEqual(rc, 0, out)
+        for job in ("tooling", "firmware"):
+            self.assertRegex(out, r"%s +ok +[1-9]\d*s" % job)
+
+    def test_the_images_of_hals_and_drivers_are_jobs_and_their_outputs_merge_in_order(self):
+        rc, out = self.build("-j", "4", "hals", "drivers", FAKE_SLEEP="0.1")
+        self.assertEqual(rc, 0, out)
+        jobs = set(self.spans())
+        self.assertTrue({"hals:ip32", "hals:ip27", "hals:smoke", "drivers:bcm570x", "drivers:video", "drivers:envtest"} <= jobs, jobs)
+        self.assertNotIn("hals", jobs)
+        # the same name in many jobs' out/ ends as the last job's, as when they ran in turn; nothing else is left behind
+        self.assertEqual((self.work / "out" / "shared.txt").read_text().strip(), "drivers:envtest")
+        self.assertTrue((self.work / "out" / "hals_ip32.txt").exists())
+        self.assertFalse((self.work / "jobs").exists())
+
+    def test_without_the_cache_the_steps_run_in_turn_in_the_work_directory(self):
+        rc, out = self.build("-j", "4", "tooling", "firmware", "hals", cache=False)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.most_at_once(), 1)
+        self.assertIn("hals", self.spans())
+        self.assertFalse((self.work / "jobs").exists())
+        self.assertTrue((self.work / "out" / "tooling.txt").exists())
 
 
 if __name__ == "__main__":

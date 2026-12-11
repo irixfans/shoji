@@ -14,7 +14,7 @@ pub struct Info {
 }
 
 pub struct Line {
-    buf: [u8; 160],
+    buf: [u8; 200],
     len: usize,
 }
 
@@ -29,7 +29,7 @@ impl Write for Line {
 
 impl Line {
     pub const fn new() -> Line {
-        Line { buf: [0; 160], len: 0 }
+        Line { buf: [0; 200], len: 0 }
     }
 
     pub fn bytes(&self) -> &[u8] {

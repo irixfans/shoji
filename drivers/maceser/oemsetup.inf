@@ -15,7 +15,7 @@ Mace.Files = 12
 maceser.sys
 
 [SourceDisksNames]
-1 = "SGI serial drivers",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 maceser.sys = 1

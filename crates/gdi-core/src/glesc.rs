@@ -64,6 +64,16 @@ pub mod wire {
     pub const TEX_REPEAT_T: u32 = 8;
     pub const TEX_FUNC_SHIFT: u32 = 4;
     pub const TEX_FUNC_MASK: u32 = 3 << TEX_FUNC_SHIFT;
+    /// Command words for a board that runs the GL stream itself (IMPACT): the body is the words, little-endian, whole commands
+    /// only, at most `MAX_TOKEN_WORDS`. The escape returns 1 when the chip took them and -1 when it refused them.
+    pub const TOKENS: u32 = 0x45;
+    pub const MAX_TOKEN_WORDS: usize = 1024;
+    /// A head's own sub-escapes (create a context, submit a run) are numbered from here to `HEAD_LAST`; the head's chip answers them.
+    pub const HEAD_FIRST: u32 = 0x60;
+    pub const HEAD_LAST: u32 = 0xff;
+    /// The answers of `TOKENS` and of the head sub-escapes that follow SGI's: done, a bad argument or a given-up board.
+    pub const DONE: i32 = 1;
+    pub const BAD: i32 = -1;
     /// A clear of the depth alone over the whole window: (op, depth), the depth as in `ENG_CLEAR`.
     pub const ENG_CLEAR_DEPTH: u32 = 5;
     pub const ENG_CLEAR_DEPTH_LEN: usize = 2;

@@ -22,6 +22,8 @@ enum Ev {
     /// Engine, data (false) or address (true) port, value, and the engine-select field of the configuration word at the time.
     Port(u32, bool, u32, u32),
     Stall(u32),
+    /// A read of the probe's first or second answer word.
+    Answer(u32),
 }
 
 struct Board {
@@ -36,11 +38,13 @@ struct Board {
     corrupt: Option<usize>,
     reads_of_other: Vec<u32>,
     bdvers2: u32,
+    /// What the probe's answer word reads.
+    answer: u32,
 }
 
 impl Board {
     fn new(lane: Lane, config: u32) -> Board {
-        Board { lane, config, gio: 0x765b_900f, ram: vec![0; 6144], log: Vec::new(), busy: 0, busy_polls: 2, stuck: false, corrupt: None, reads_of_other: Vec::new(), bdvers2: 3 << 29 | 2 << 24 }
+        Board { lane, config, gio: 0x765b_900f, ram: vec![0; 6144], log: Vec::new(), busy: 0, busy_polls: 2, stuck: false, corrupt: None, reads_of_other: Vec::new(), bdvers2: 3 << 29 | 2 << 24, answer: 0 }
     }
 
     fn off(&self, pa: u64, bytes: u8) -> u32 {
@@ -60,6 +64,14 @@ impl Io for Board {
             CONFIG => self.config,
             GIO => self.gio,
             0x72488 => self.bdvers2,
+            0x28000 => {
+                self.log.push(Ev::Answer(0));
+                0
+            }
+            0x28004 => {
+                self.log.push(Ev::Answer(1));
+                self.answer
+            }
             SYNC => {
                 if self.stuck || self.busy > 0 {
                     self.busy = self.busy.saturating_sub(1);
@@ -274,6 +286,9 @@ fn listing_file(base: u32, size: u32) -> Vec<u8> {
     v[..4].copy_from_slice(&0x0003_0003u32.to_be_bytes());
     v[896..900].copy_from_slice(&base.to_be_bytes());
     v[900..904].copy_from_slice(&size.to_be_bytes());
+    for (at, w) in [(820, 0x6c0u32), (824, 0x740), (1024, 0x943), (1028, 0x9df), (1032, 0xa7b)] {
+        v[at..at + 4].copy_from_slice(&w.to_be_bytes());
+    }
     v
 }
 
@@ -291,9 +306,9 @@ fn request(rev: u32) -> Request {
 }
 
 fn go(b: &mut Board, fs: &mut Fs, rev: u32) -> LoadReply {
-    let (mut hq, mut ge, mut li) = (vec![0u8; HQ_BUFFER_BYTES], vec![0u8; GE_BUFFER_BYTES], vec![0u8; LISTING_BUFFER_BYTES]);
+    let (mut hq, mut ge, mut li, mut pr, mut bl) = (vec![0u8; HQ_BUFFER_BYTES], vec![0u8; GE_BUFFER_BYTES], vec![0u8; LISTING_BUFFER_BYTES], vec![0u8; PROBE_BUFFER_BYTES], vec![0u8; BLOCKS_BUFFER_BYTES]);
     let lane = b.lane;
-    load_ucode(b, lane, BASE, fs, Buffers { hq: &mut hq, ge: &mut ge, listing: &mut li }, &request(rev))
+    load_ucode(b, lane, BASE, fs, Buffers { hq: &mut hq, ge: &mut ge, listing: &mut li, probe: &mut pr, blocks: &mut bl }, &request(rev))
 }
 
 const HQ4: Names = Names { ge11: "ge11_revB_HQ4.bin", hq: "hq3_revB_HQ4.bin", listing: "MGRAS/hq3_revB_HQ4.u" };
@@ -306,10 +321,10 @@ fn an_octane_board_loads_from_the_files_its_product_names_and_the_program_is_sta
         let r = go(&mut b, &mut f, 2);
         assert_eq!(
             r,
-            LoadReply { outcome: 0, hq_words: 5120, ge_lines: 0xE800, context_base: 0xb27, context_size: 0x1833, contexts: 7, ..LoadReply::default() },
+            LoadReply { outcome: 0, hq_words: 5120, ge_lines: 0xE800, context_base: 0xb27, context_size: 0x1833, contexts: 7, tables: [0x6c0, 0x740, 0x943, 0x9df, 0xa7b], ge_revision: 2, engines: 2, ..LoadReply::default() },
             "{lane:?}"
         );
-        assert_eq!(f.asked, ["\\SystemRoot\\ucode\\hq3_revB_HQ4.bin", "\\SystemRoot\\ucode\\ge11_revB_HQ4.bin", "\\SystemRoot\\ucode\\MGRAS\\hq3_revB_HQ4.u"]);
+        assert_eq!(f.asked, ["\\SystemRoot\\ucode\\hq3_revB_HQ4.bin", "\\SystemRoot\\ucode\\ge11_revB_HQ4.bin", "\\SystemRoot\\ucode\\MGRAS\\hq3_revB_HQ4.u", "\\SystemRoot\\ucode\\gltable.bin"]);
         assert_eq!(b.config, (0x108c | 2) & !8, "started");
         assert_eq!(ports_of(&b, 1).len(), ports_of(&b, 0).len());
     }
@@ -322,7 +337,7 @@ fn a_solid_impact_board_with_a_revision_2_engine_takes_the_rev_b_files() {
     let names = Names { ge11: "ge11_revB.bin", hq: "hq3_revB.bin", listing: "MGRAS/hq3_revB.u" };
     let mut f = fs(names);
     assert_eq!(go(&mut b, &mut f, 2).outcome, 0);
-    assert_eq!(f.asked.len(), 3);
+    assert_eq!(f.asked.len(), 4, "the three files, then the optional table file");
     assert_eq!(ports_of(&b, 0)[ports_of(&b, 0).len() - 3], (false, 0x9b61));
 }
 
@@ -354,7 +369,7 @@ fn nothing_is_written_when_the_board_the_revision_a_file_or_the_request_is_refus
         let mut f = fs(HQ4);
         let r = go(&mut b, &mut f, unknown);
         none(r, Outcome::GeRevisionUnknown, &b);
-        assert!(f.asked.is_empty(), "no file is opened for a board that is refused");
+        assert_eq!(f.asked, ["\\SystemRoot\\ucode\\gevers.bin"], "only the probe program is asked for, and it is not there");
     }
 }
 
@@ -432,4 +447,130 @@ fn a_request_round_trips_and_a_bad_one_is_refused() {
     v[0..4].copy_from_slice(&1u32.to_le_bytes());
     v[8..12].copy_from_slice(&(2 * (MAX_DIR_CHARS as u32 + 1)).to_le_bytes());
     assert_eq!(Request::parse(&v).unwrap_err(), Outcome::BadRequest, "directory too long");
+}
+
+fn probe_file() -> Vec<u8> {
+    (0..PROBE_BYTES).map(|i| (i * 13 + 7) as u8).collect()
+}
+
+fn probe(lane: Lane, ge_count: u32, answer: u32, tweak: impl FnOnce(&mut Board)) -> (Board, Option<u32>) {
+    let file = probe_file();
+    let p = ProbeProgram::parse_with(&file, &file_core::sha256::sha256(&file)).unwrap();
+    let mut b = Board::new(lane, 0x108c);
+    b.answer = answer;
+    tweak(&mut b);
+    let r = probe_revision(&mut b, lane, BASE, ge_count, &p);
+    (b, r)
+}
+
+#[test]
+fn the_probe_runs_its_64_lines_with_the_first_trim_then_waits_13_us_and_reads_the_low_byte_of_the_second_word() {
+    for lane in LANES {
+        let (b, r) = probe(lane, 1, 0xabcd_0003, |_| {});
+        assert_eq!(r, Some(3), "{lane:?}");
+        let p = ports_of(&b, 0);
+        // address, 64 lines of three words, line 0 again, the three start pairs
+        assert_eq!(p.len(), 1 + 64 * 3 + 1 + 3 + 6);
+        assert_eq!(p[p.len() - 4..p.len() - 2], [(true, 0x4_0018), (false, 0x9b61)]);
+        let at = b.log.iter().position(|e| *e == Ev::Stall(13)).unwrap();
+        assert_eq!(b.log[at + 1..at + 3], [Ev::Answer(0), Ev::Answer(1)]);
+        assert!(b.log[..at].iter().all(|e| !matches!(e, Ev::Answer(_))));
+        assert_eq!((b.config, b.gio), (0x108c, 0x765b_900f), "the words are put back");
+    }
+}
+
+#[test]
+fn a_failed_probe_leaves_the_revision_unknown() {
+    // the 0xff IRIX stores, and a sync FIFO that never empties
+    assert_eq!(probe(Lane::Through, 1, 0x0000_00ff, |_| {}).1, None);
+    assert_eq!(probe(Lane::Through, 1, 0x0000_0002, |b| b.stuck = true).1, None);
+}
+
+#[test]
+fn a_probe_on_a_two_engine_board_runs_on_both() {
+    let (b, r) = probe(Lane::Through, 2, 2, |_| {});
+    assert_eq!(r, Some(2));
+    assert_eq!(ports_of(&b, 0).len(), ports_of(&b, 1).len());
+}
+
+#[test]
+fn a_probe_file_of_the_wrong_size_or_digest_is_refused() {
+    let file = probe_file();
+    assert!(ProbeProgram::parse(&file).is_err(), "the real digest is SGI's file's");
+    assert!(ProbeProgram::parse_with(&file[..PROBE_BYTES - 1], &file_core::sha256::sha256(&file)).is_err());
+    let mut other = file.clone();
+    other[5] ^= 1;
+    assert!(ProbeProgram::parse_with(&other, &file_core::sha256::sha256(&file)).is_err());
+}
+
+fn go_with_probe(b: &mut Board, fs: &mut Fs, digest: &[u8; 32]) -> LoadReply {
+    go_with(b, fs, Digests { probe: *digest, blocks: [0; 32] })
+}
+
+fn go_with(b: &mut Board, fs: &mut Fs, digests: Digests) -> LoadReply {
+    let (mut hq, mut ge, mut li, mut pr, mut bl) = (vec![0u8; HQ_BUFFER_BYTES], vec![0u8; GE_BUFFER_BYTES], vec![0u8; LISTING_BUFFER_BYTES], vec![0u8; PROBE_BUFFER_BYTES], vec![0u8; BLOCKS_BUFFER_BYTES]);
+    let lane = b.lane;
+    load_ucode_with(b, lane, BASE, fs, Buffers { hq: &mut hq, ge: &mut ge, listing: &mut li, probe: &mut pr, blocks: &mut bl }, &request(u32::MAX), &digests)
+}
+
+#[test]
+fn an_unknown_revision_is_probed_and_the_files_are_chosen_for_what_it_reads() {
+    // a one-engine, one-raster-engine first-generation board: revision 2 picks the rev B files, revision 1 the first
+    for (rev, names) in [(2u32, Names { ge11: "ge11_revB.bin", hq: "hq3_revB.bin", listing: "MGRAS/hq3_revB.u" }), (1, Names { ge11: "ge11.bin", hq: "hq3.bin", listing: "MGRAS/hq3.u" })] {
+        let mut b = Board::new(Lane::Through, 0x108c);
+        b.bdvers2 = 1 << 29 | 1 << 24;
+        b.answer = rev;
+        let mut f = fs(names);
+        f.files.push(("\\SystemRoot\\ucode\\gevers.bin".into(), probe_file()));
+        let r = go_with_probe(&mut b, &mut f, &file_core::sha256::sha256(&probe_file()));
+        assert_eq!((r.outcome, r.ge_revision), (0, rev));
+        assert_eq!(f.asked[0], "\\SystemRoot\\ucode\\gevers.bin");
+        assert!(f.asked[1].ends_with(names.hq), "{:?}", f.asked);
+    }
+}
+
+#[test]
+fn a_probe_file_that_is_not_the_one_the_loader_knows_leaves_the_revision_unknown_and_the_board_untouched() {
+    let mut b = Board::new(Lane::Through, 0x108c);
+    let mut f = fs(HQ4);
+    f.files.push(("\\SystemRoot\\ucode\\gevers.bin".into(), probe_file()));
+    let r = go(&mut b, &mut f, u32::MAX);
+    assert_eq!(r, LoadReply::refused(Outcome::GeRevisionUnknown));
+    assert!(b.log.is_empty(), "nothing was stored to the board");
+}
+
+#[test]
+fn the_librarys_table_file_is_read_after_the_checks_and_noted_in_the_reply_only_at_its_digest() {
+    let table: Vec<u8> = (0..BLOCKS_BYTES).map(|i| (i * 5 + 3) as u8).collect();
+    let probe = probe_file();
+    for (digest, ok) in [(file_core::sha256::sha256(&table), 1u32), ([9; 32], 0)] {
+        let mut b = Board::new(Lane::Through, 0x108c);
+        b.answer = 2;
+        let mut f = fs(HQ4);
+        f.files.push(("\\SystemRoot\\ucode\\gevers.bin".into(), probe.clone()));
+        f.files.push(("\\SystemRoot\\ucode\\gltable.bin".into(), table.clone()));
+        let r = go_with(&mut b, &mut f, Digests { probe: file_core::sha256::sha256(&probe), blocks: digest });
+        assert_eq!((r.outcome, r.blocks_ok), (0, ok));
+    }
+    // no table file: the load still happens
+    let mut b = Board::new(Lane::Through, 0x108c);
+    let mut f = fs(HQ4);
+    let r = go(&mut b, &mut f, 2);
+    assert_eq!((r.outcome, r.blocks_ok), (0, 0));
+}
+
+#[test]
+fn a_loaded_state_answers_its_words_in_order_and_an_unloaded_one_says_nothing_is_running() {
+    let reply = LoadReply { outcome: 0, engines: 2, ge_revision: 3, tables: [10, 11, 12, 13, 14], blocks_ok: 1, ..LoadReply::default() };
+    let table: Vec<u8> = (0..BLOCKS_BYTES).map(|i| i as u8).collect();
+    let st = UcodeState::after(&reply, &table);
+    assert_eq!((0..7).map(|i| st.word(i).unwrap()).collect::<Vec<_>>(), [3, 2, 10, 11, 12, 13, 14]);
+    assert_eq!(st.word(7), Some(0x0001_0203));
+    assert_eq!(st.word(7 + 467), Some(u32::from_be_bytes([0x4c, 0x4d, 0x4e, 0x4f])));
+    assert_eq!(st.word(7 + 468), None);
+    // the table is kept only when the load found it whole
+    let no_table = UcodeState::after(&LoadReply { blocks_ok: 0, ..reply }, &table);
+    assert_eq!((no_table.word(0), no_table.blocks), (Some(1), [0; BLOCKS_BYTES]));
+    assert_eq!(UcodeState::after(&LoadReply::refused(Outcome::Timeout), &table), UcodeState::NONE);
+    assert_eq!(UcodeState::NONE.word(0), Some(0));
 }

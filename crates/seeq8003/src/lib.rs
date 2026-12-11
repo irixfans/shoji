@@ -77,9 +77,22 @@ pub mod control {
     pub const COLLISION_COUNT: u8 = 0x01;
     pub const ALL_COLLISIONS: u8 = 0x02;
     pub const SQE_FLAG: u8 = 0x04;
+    /// Receive multicast through the hash filter; IRIX adds it only when it uses the hash.
+    pub const MULTICAST_HASH: u8 = 0x08;
     pub const SHORT_FRAMES: u8 = 0x10;
     pub const CARRIER: u8 = 0x20;
+    /// 0x37, the byte IRIX's Indy driver loads.
     pub const DEFAULT: u8 = COLLISION_COUNT | ALL_COLLISIONS | SQE_FLAG | SHORT_FRAMES | CARRIER;
+}
+
+/// Frame-gap register (bank 2, register 2) for an extra gap in microseconds: the high nibble is the
+/// negated count of 1.6 us steps, as IRIX's `seeq_init` writes it (the unit is inferred).
+pub fn frame_gap(ipg_us: i32) -> u8 {
+    if ipg_us <= 0 {
+        return 0;
+    }
+    let g = ((10 * ipg_us as i64 + 8) / 16).min(15) as u8;
+    0u8.wrapping_sub(g) << 4
 }
 
 /// The chip's registers through the HPC3's PIO window.

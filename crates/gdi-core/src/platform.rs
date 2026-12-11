@@ -192,6 +192,14 @@ pub trait Chip {
     fn gl_tex_bind(&mut self, _id: u32, _p: &GlTexParams) -> bool {
         false
     }
+    /// Whole GL commands for a board that runs the stream itself (the `TOKENS` escape). False: the board refused or stopped taking them.
+    fn gl_tokens(&mut self, _words: &[u32]) -> bool {
+        false
+    }
+    /// A head's own OpenGL sub-escape, numbered `HEAD_FIRST` to `HEAD_LAST`: `body` follows the header. None: not one of the head's.
+    fn gl_escape(&mut self, _sub: u32, _body: &[u8]) -> Option<i32> {
+        None
+    }
     /// Triangles [`Chip::gl_triangle`] has drawn.
     fn gl_triangles(&self) -> u32 {
         0
@@ -264,6 +272,37 @@ impl<C: Chip> Platform<C> {
             let from = core::mem::replace(&mut self.owner, to);
             self.chip.owner_changed(from, to);
         }
+    }
+
+    /// The `TOKENS` escape: `body` is little-endian words, which go to the chip as a context's run. A body that is not whole words or is over
+    /// `MAX_TOKEN_WORDS` is refused untouched, so a board never sees half a command from a bad caller.
+    pub fn gl_tokens(&mut self, ctx: u32, body: &[u8]) -> i32 {
+        use crate::glesc::wire;
+        let n = body.len() / 4;
+        if body.len() % 4 != 0 || n > wire::MAX_TOKEN_WORDS {
+            return wire::BAD;
+        }
+        let mut words = [0u32; wire::MAX_TOKEN_WORDS];
+        for (w, b) in words.iter_mut().zip(body.chunks_exact(4)) {
+            *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        self.set_owner(Owner::Context(ctx));
+        if self.board(|c| c.gl_tokens(&words[..n])) {
+            wire::DONE
+        } else {
+            wire::BAD
+        }
+    }
+
+    /// A sub-escape in the head's own range goes to its chip, with the board bracketed as for any other write; None for one outside the
+    /// range or one the chip does not answer.
+    pub fn gl_head(&mut self, ctx: u32, sub: u32, body: &[u8]) -> Option<i32> {
+        use crate::glesc::wire;
+        if !(wire::HEAD_FIRST..=wire::HEAD_LAST).contains(&sub) {
+            return None;
+        }
+        self.set_owner(Owner::Context(ctx));
+        self.board(|c| c.gl_escape(sub, body))
     }
 
     /// Waits for the chip's queued work.
@@ -545,6 +584,75 @@ mod tests {
         assert_eq!(unsafe { core::ptr::addr_of!(b.mid_command).read_volatile() }, 1, "still inside the outer one");
         p.end_board();
         assert_eq!(unsafe { core::ptr::addr_of!(b.mid_command).read_volatile() }, 0);
+    }
+
+    /// A chip that takes tokens and one head sub-escape, and notes what it was given.
+    struct Head {
+        words: Vec<u32>,
+        take: bool,
+        subs: Vec<(u32, usize)>,
+        owners: Vec<(Owner, Owner)>,
+    }
+
+    impl Chip for Head {
+        fn push(&mut self, _: &Mirror, _: Rect) {}
+        fn owner_changed(&mut self, from: Owner, to: Owner) {
+            self.owners.push((from, to));
+        }
+        fn gl_tokens(&mut self, words: &[u32]) -> bool {
+            self.words.extend_from_slice(words);
+            self.take
+        }
+        fn gl_escape(&mut self, sub: u32, body: &[u8]) -> Option<i32> {
+            self.subs.push((sub, body.len()));
+            (sub == 0x61).then_some(7)
+        }
+    }
+
+    fn head(take: bool) -> Platform<Head> {
+        static PIXELS: [u8; 16] = [0; 16];
+        let m = unsafe { Mirror::new(PIXELS.as_ptr(), 4, 4, 4, 1) };
+        Platform::new(Head { words: Vec::new(), take, subs: Vec::new(), owners: Vec::new() }, m)
+    }
+
+    fn le(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn token_words_reach_the_chip_whole_and_in_order_and_the_context_takes_the_board() {
+        let mut p = head(true);
+        assert_eq!(p.gl_tokens(1, &le(&[0x600, 0x8204, 0xdead_beef])), 1);
+        assert_eq!(p.chip.words, [0x600, 0x8204, 0xdead_beef]);
+        assert_eq!(p.chip.owners, [(Owner::Desktop, Owner::Context(1))]);
+        assert_eq!(p.gl_tokens(1, &le(&[1])), 1);
+        assert_eq!(p.chip.owners.len(), 1, "the same owner twice is one change");
+    }
+
+    #[test]
+    fn a_body_that_is_not_whole_words_or_is_too_long_never_reaches_the_chip() {
+        let mut p = head(true);
+        assert_eq!(p.gl_tokens(1, &[1, 2, 3]), -1);
+        let long = le(&[0; 1025]);
+        assert_eq!(p.gl_tokens(1, &long), -1);
+        assert!(p.chip.words.is_empty() && p.chip.owners.is_empty());
+        assert_eq!(p.gl_tokens(1, &le(&[0; 1024])), 1, "the limit itself is allowed");
+    }
+
+    #[test]
+    fn a_chip_that_refuses_the_words_answers_bad() {
+        let mut p = head(false);
+        assert_eq!(p.gl_tokens(1, &le(&[5])), -1);
+    }
+
+    #[test]
+    fn only_the_heads_own_range_reaches_its_chip() {
+        let mut p = head(true);
+        assert_eq!(p.gl_head(1, 0x61, &[0; 12]), Some(7));
+        assert_eq!(p.gl_head(1, 0x62, &[]), None, "in the range, not the chip's");
+        assert_eq!(p.gl_head(1, 0x45, &[]), None);
+        assert_eq!(p.gl_head(1, 0x100, &[]), None);
+        assert_eq!(p.chip.subs, [(0x61, 12), (0x62, 0)]);
     }
 
     #[test]

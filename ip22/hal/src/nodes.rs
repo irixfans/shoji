@@ -18,14 +18,18 @@ pub const DISPLAY_NODES: [&str; 1] = [NEWPORT_DISPLAY];
 /// data at +4, each an 8-byte window (IOC 4.1, `crates/ioc2` `SCC_B_CMD`).
 pub const SCC_PORTS: [u32; 2] = [z85c30::IOC2_B_CMD as u32, z85c30::IOC2_A_CMD as u32];
 pub const SCC_LEN: u32 = 8;
-/// One INT3 mappable bit serves both channels: ARC level 2, vector 5.
+/// One INT3 mappable bit serves both channels: ARC level 2, vector 5, which is mappable-0 bit 5 behind local 0 bit 7 on IP2. IRIX
+/// registers vector 21 (group 2 bit 5) and no write-register-2 vector (chips devices/int2, software expectation).
 const SCC_INTERRUPT: [u32; 3] = [2, 5, 0];
+/// The Z85C30's baud-rate input, 3.672 MHz, as IRIX and the Indigo's PROM use it: TC = (clock + 16 baud) / (32 baud) - 2 at x16.
+/// Whether it reaches the chip's PCLK pin or RTxC is unknown (chips devices/z85c30; Linux ip22zilog also uses 3.672 MHz).
+pub const SCC_BAUD_CLOCK: u32 = 3_672_000;
 pub const SERIAL_NODE: &str = "scc";
 
 /// The resource list of channel `n`'s SerialController node: the port as the tree gives every on-board register (a memory-space
-/// Port descriptor) and the interrupt. No BaudClock block: the Z85C30's input clock on the Indy is unknown.
+/// Port descriptor), the interrupt and the `CM_SERIAL_DEVICE_DATA` block: version 0 and [`SCC_BAUD_CLOCK`].
 pub fn serial_resources(out: &mut [u8], n: usize) -> usize {
-    arcfw::tree::resource_list(out, &[(1, [SCC_PORTS[n], 0, SCC_LEN]), (2, SCC_INTERRUPT)], &[])
+    arcfw::tree::resource_list(out, &[(1, [SCC_PORTS[n], 0, SCC_LEN]), (2, SCC_INTERRUPT)], &[0, SCC_BAUD_CLOCK])
 }
 
 /// Words of [`serial_report`]'s list.
@@ -156,17 +160,26 @@ mod tests {
     }
 
     #[test]
-    fn a_serial_node_lists_its_port_and_the_shared_interrupt() {
+    fn a_serial_node_lists_its_port_the_shared_interrupt_and_the_baud_clock() {
         for (n, start) in SCC_PORTS.iter().enumerate() {
             let mut b = [0u8; 64];
             let len = serial_resources(&mut b, n);
-            // version 1 revision 2, two descriptors of 16 bytes
-            assert_eq!(len, 8 + 2 * 16);
+            // version 1 revision 2, two descriptors of 16 bytes and the device data's descriptor and 8 bytes
+            assert_eq!(len, 8 + 2 * 16 + 16 + 8);
             let w = words(&b[..len]);
-            assert_eq!(w[..2], [0x0002_0001, 2]);
+            assert_eq!(w[..2], [0x0002_0001, 3]);
             assert_eq!(w[2..6], [1 | 1 << 8, *start, 0, 8], "Port, memory space, 8 bytes");
             assert_eq!(w[6..10], [2 | 1 << 8, 2, 5, 0], "Interrupt level 2 vector 5");
+            // the device-specific descriptor (type 5, 8 bytes), then version 0 and the baud clock
+            assert_eq!(w[10..14], [5 | 1 << 8, 8, 0, 0]);
+            assert_eq!(w[14..], [0, 3_672_000], "BaudClock");
         }
+    }
+
+    /// The tree's vector reaches the serial source the INT3 code enables: mappable-0 bit 5.
+    #[test]
+    fn the_nodes_interrupt_is_the_enabled_serial_source() {
+        assert_eq!(crate::irq::get_vector(0, SCC_INTERRUPT[0], SCC_INTERRUPT[1]), Some((0x35, 3)));
     }
 
     #[test]

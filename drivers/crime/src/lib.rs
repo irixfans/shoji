@@ -653,9 +653,10 @@ unsafe fn set_mode(d: &mut DevExt, i: u32) -> vp::VP_STATUS {
     mode::program(&mut g, &m, d.pool_phys);
     let mut re = Window { va: d.engine, pa_base: RE_BASE };
     load_tile_table(&mut re, rule, &m, |t| d.tile_phys(t));
-    // group C holds the depth tiles after the colour pool's (software expectation: the shipped GL driver asks the kernel for slot 2; crime ce687c1)
+    // group C holds the depth tiles after the colour pool's (software expectation: the shipped GL driver asks the kernel for slot 2; crime 2698e9eb)
     let (across, rows) = depth_grid(i as usize);
-    load_depth_table(&mut re, rule, across, rows, |t| d.tile_phys(most_tiles() + t));
+    let fits = load_depth_table(&mut re, rule, across, rows, |t| d.tile_phys(most_tiles() + t));
+    debug_assert!(fits, "the depth grid fits the 16 by 16 table in every mode");
     d.mode = i;
     // a mode set under a mapped shadow loses the screen, so the shadow goes up again
     d.refresher.invalidate();

@@ -73,6 +73,9 @@ pub struct State {
     at: [irq::Position; MAX_CPUS],
     io_packer: IoPacker,
     mem_packer: MemPacker,
+    /// The same for the bus behind a bridge, inside the bridge's own windows.
+    behind_io: IoPacker,
+    behind_mem: MemPacker,
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
     pub uart: Option<console::Uart>,
@@ -150,6 +153,8 @@ fn geometry() -> Geometry {
 
 /// Serialises the interrupt enables: the heads' enable words are read and written by whichever processor connects.
 static IRQ_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+/// A type-1 configuration cycle is two accesses, the selector and the data, so two processors must not interleave them.
+static CFG1_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
 
 /// Runs `f` at HIGH_LEVEL: the register sequences below must not be interleaved with interrupts.
 fn at_high<R>(f: impl FnOnce() -> R) -> R {
@@ -293,6 +298,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 },
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
+                behind_io: IoPacker::new(pic::behind::IO_BASE),
+                behind_mem: MemPacker::within(pic::behind::MEM_BASE, pic::behind::MEM_LIMIT),
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
                 uart: ph.uart,
                 uart_pci: ph.uart_pci,
@@ -631,6 +638,8 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
             return TRUE;
         }
     }
+    // the bus behind a bridge is reached through its head's windows: head 0's
+    let bus_number = if s.platform.secondary_bus() == Some(bus_number as u8) { 0 } else { bus_number };
     let r = at_high(|| match bus_number {
         // bus 1 is the IOC3 head, the second page of the wired pair; a PIC's head 1 is in the first
         1 => {
@@ -672,6 +681,7 @@ unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, 
     let s = st();
     let Some(p) = u8::try_from(bus).ok().and_then(|bus| s.platform.bus_slots(bus)) else { return 0 };
     let n = at_high(|| {
+        let _lock = CFG1_LOCK.enter(hal_display::lock::SPINS);
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
         } else {
@@ -715,20 +725,25 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     bus_type: u32, bus: u32, slot: u32, resources: *mut *mut c_void,
 ) -> i32 {
     let s = st();
-    // an XBridge board's bus 1 is the IOC3 head, whose cards the HAL does not assign
-    if bus_type != 5 || !s.platform.assignable_bus(bus) {
+    // the IOC3 on an XBridge board's bus 1 is set up by the stage and the HAL, not assigned to a driver
+    if bus_type != 5 || !s.platform.assignable_slot(bus, slot) {
         return STATUS_INVALID_PARAMETER;
     }
     let Some(p) = s.platform.bus_slots(bus as u8) else { return STATUS_INVALID_PARAMETER };
+    let behind = s.platform.secondary_bus() == Some(bus as u8);
     let w = match bus {
-        0 => &s.windows,
+        _ if behind || bus == 0 => &s.windows,
         1 => &s.windows_io,
         _ => match s.windows_later.as_ref() {
             Some(w) => &w[bus as usize & 1],
             None => return STATUS_INVALID_PARAMETER,
         },
     };
-    let r = at_high(|| pci::assign_slot_routed(&mut Mmio, &p, w, None, &mut s.io_packer, &mut s.mem_packer, slot, s.platform.pin_rule(bus)));
+    let (io, mem) = if behind { (&mut s.behind_io, &mut s.behind_mem) } else { (&mut s.io_packer, &mut s.mem_packer) };
+    let r = at_high(|| {
+        let _lock = CFG1_LOCK.enter(hal_display::lock::SPINS);
+        pci::assign_slot_routed(&mut Mmio, &p, w, None, io, mem, slot, s.platform.pin_rule(bus))
+    });
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {
         Ok(a) => a,
@@ -757,6 +772,8 @@ pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level:
     trace!("HAL: interrupt vector for bus {} level {} vector {}\n", bus, level, _vector);
     // HalAssignSlotResources reports the Bridge pin as both level and vector
     let p = &st().platform;
+    // the bus behind a bridge raises its head's pins: head 0's
+    let bus = if p.secondary_bus() == Some(bus as u8) { 0 } else { bus };
     if p.board.is_pic() && (2..4).contains(&bus) && bus >= p.buses() as u32 {
         return 0;
     }

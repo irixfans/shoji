@@ -18,6 +18,25 @@ use arcfw::tree::*;
 use crate::isp::{Isp, IspDisk, Rings};
 
 const NAME: &str = "Octane (IP30)";
+
+// The identifiers of the stock 6.5.30 PROM's configuration tree (chips `platforms/ip30/prom-arcs-tree.md`, established from the image), as far
+// as NT's tree has a place for them. The PROM's class and type numbers are SGI's own enumeration, not NT's, so only the strings carry over.
+const ID_ROOT: &str = "SGI-IP30";
+const ID_HEART: &str = "heart";
+const ID_IOC3: &str = "ioc3";
+const ID_SERIAL: &str = "IP30 tty";
+const ID_KEYBOARD: &str = "pckbd";
+const ID_POINTER: &str = "pcms";
+/// The onboard Bridge's widget is named by the "Name:" field of the Bridge's one-wire part; the system board's is IP30 (inferred: the PROM's
+/// power-on test compares it with `Name:IP30`). An expansion's Bridge reports a name nobody has captured, so its node has no identifier.
+const ID_ONBOARD_WIDGET: &str = "IP30";
+/// What NT's setup finds in the PROM's names, and the PROM leaves unnamed: the keyboard and pointer peripherals carry no identifier on a real
+/// Octane, and text-mode Setup stops at a NULL one. These are ours, and `ioc3kbd` is mapped to them.
+const ID_KEYBOARD_PERIPHERAL: &str = "SGI-IOC3-KEYB";
+const ID_POINTER_PERIPHERAL: &str = "SGI-IOC3M";
+/// The PROM's SCSI adapter is `QLISP1040`, which the CD's `[Map.SCSI]` (`*QL10WNT`) does not match, so the stage keeps the name that selects the
+/// stock ql10wnt.sys until a guest shows Setup taking an added map line for the PROM's name.
+const ID_SCSI: &str = "QL10WNT";
 /// CP0 Count runs at half the processor clock: 97.5 MHz on the Octane's 195 MHz R10000, 180 MHz on the
 /// Octane2's 360 MHz R12000. The HAL measures the rate against HEART's counter.
 const COUNT_HZ: u32 = 97_500_000;
@@ -350,6 +369,18 @@ fn is_bridge(id: u32) -> bool {
     matches!((id >> 12 & 0xffff, id >> 1 & 0x7ff), (0xc002, 0x036) | (0xd002, 0x024))
 }
 
+/// The XIO slots' Crossbow widgets, highest widget first (chips `platforms/ip30/xio-slots.md`, established by five SGI installation guides): A (upper left)
+/// is 12, B 11, D 10 and C 9; the PCI module is 13 and widget 14 is unassigned. A double-slot board reports at its first slot's widget (inferred for SSI and SSE).
+const XIO_SLOTS: [(&str, u32); 4] = [("XIO slot A", 12), ("XIO slot B", 11), ("XIO slot D", 10), ("XIO slot C", 9)];
+
+/// What sits behind Crossbow widget `w`'s port, for the console log.
+fn port_name(w: u32) -> &'static str {
+    if w == MODULE_WIDGET {
+        return "the PCI module";
+    }
+    XIO_SLOTS.iter().find(|s| s.1 == w).map_or("an unassigned port", |s| s.0)
+}
+
 /// The module's Crossbow port, and the device slots its Bridge is known to have (software slots 1 to 3); an adapter's is device 1.
 /// Devices 0 and 4 to 7 are unknown (chips `devices/octane-pci-module`): never read.
 const MODULE_WIDGET: u32 = 13;
@@ -376,7 +407,7 @@ fn probe_expansions() -> [Option<Expansion>; 2] {
             continue;
         }
         if n == out.len() {
-            arcfw::p!("PCI Bridge at widget {} left alone: the HAL serves two expansions\n", widget);
+            arcfw::p!("PCI Bridge at widget {} ({}) left alone: the HAL serves two expansions\n", widget, port_name(widget));
             continue;
         }
         unsafe {
@@ -389,7 +420,7 @@ fn probe_expansions() -> [Option<Expansion>; 2] {
             let Some(id) = guarded_read(base + cfg(d, 0)) else { continue };
             if id != 0xffff_ffff && id != 0 {
                 present |= 1 << d;
-                arcfw::p!("PCI bus {} (widget {}) slot {}: {:04x}:{:04x}\n", n + 1, widget, d, id as u16, (id >> 16) as u16);
+                arcfw::p!("PCI bus {} (widget {}, {}) slot {}: {:04x}:{:04x}\n", n + 1, widget, port_name(widget), d, id as u16, (id >> 16) as u16);
             }
         }
         out[n] = Some(Expansion { widget, present });
@@ -468,6 +499,16 @@ fn cpu_name() -> &'static str {
         0x0f => "R14000",
         0x10 => "R16000",
         _ => "unknown",
+    }
+}
+
+/// The processor and floating-point identifiers the PROM builds from the implementation field of PRId (bits 15:8): `0x0e` is an R12000, `0x0f`
+/// an R14000, and any other part keeps the R10000 strings (chips `prom-arcs-tree.md`: it overwrites byte 7 of the template with '2' or '4').
+fn cpu_ids(implementation: u32) -> (&'static str, &'static str) {
+    match implementation {
+        0x0e => ("MIPS-R12000", "MIPS-R12010FPC"),
+        0x0f => ("MIPS-R14000", "MIPS-R14010FPC"),
+        _ => ("MIPS-R10000", "MIPS-R10010FPC"),
     }
 }
 
@@ -587,12 +628,12 @@ fn start_vpro() -> Option<odsy::display::Config> {
     }
 }
 
-/// An IMPACT board on one of the Crossbow's graphics ports (widgets 9 to 12): the first whose widget identification word (offset 4)
+/// An IMPACT board on one of the Crossbow's graphics ports (widgets 12 down to 9, slots A, B, D, C, so a primary in A wins over a second head): the first whose widget identification word (offset 4)
 /// names the IMPACT part and manufacturer, with the byte-lane rule that makes its identity word at offset 0 read as one. Reads only:
 /// the miniport sets the board up, as on the Origin 2000. The small window is physical `0x10000000 + (widget << 24)`, in KSEG1 here.
 #[cfg(feature = "impact")]
 fn find_impact() -> Option<mgras::display::Config> {
-    for widget in 9..13u32 {
+    for (_, widget) in XIO_SLOTS {
         let phys = 0x1000_0000 + (widget << 24);
         let Some(raw) = guarded_read(0xa000_0000 | phys | 4) else { continue };
         if !(mgras::Identity::decode(raw).is_impact() || mgras::Identity::decode(raw.swap_bytes()).is_impact()) {
@@ -788,32 +829,21 @@ fn build_tree(
     let cpus = cpu_count();
     let (cfg, cfg_len) = platform_config(slot_mask, cpus, expansions);
     let (ic, dc) = cache_keys();
-    let name = match prid() >> 8 & 0xff {
-        0x0e => "MIPS-R12000",
-        0x0f => "MIPS-R14000",
-        0x10 => "MIPS-R16000",
-        _ => "MIPS-R10000",
-    };
-    let fpu = match prid() >> 8 & 0xff {
-        0x0e => "MIPS-R12000FPC",
-        0x0f => "MIPS-R14000FPC",
-        0x10 => "MIPS-R16000FPC",
-        _ => "MIPS-R10000FPC",
-    };
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP30", &cfg[..cfg_len]).expect("tree");
+    let (name, fpu) = cpu_ids(prid() >> 8 & 0xff);
+    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, ID_ROOT, &cfg[..cfg_len]).expect("tree");
     t.add_cpus(sys, cpus, name, fpu, ic, dc).expect("tree");
-    let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
-    // Port A is the console and debugger port (the HAL's), B the one a serial driver takes. Both share the SuperIO interrupt.
+    let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, ID_IOC3, &[]).expect("tree");
+    // Port A is the console and debugger port (the HAL's), B the one a serial driver takes. Both share the SuperIO interrupt, at the bus level NT sees for its Bridge pin (the pin plus one).
     for (key, off, flags) in [(0, UART_A_OFF, INPUT | OUTPUT | CONSOLE_IN | CONSOLE_OUT), (1, UART_B_OFF, INPUT | OUTPUT)] {
         let mut res = [0u8; 64];
-        let n = resource_list(&mut res, &[(1, [IOC3_BAR + off, 0, UART_LEN]), (2, [4, 0x19, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
-        t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, flags, key, "IOC3-UART", &res[..n]).expect("tree");
+        let n = resource_list(&mut res, &[(1, [IOC3_BAR + off, 0, UART_LEN]), (2, [IOC3_PIN + 1, IOC3_PIN + 1, 0xffff_ffff])], &[0x0002_0001, 0x0040_9980]);
+        t.add(Some(ioc3), CONTROLLER, SERIAL_CONTROLLER, flags, key, ID_SERIAL, &res[..n]).expect("tree");
     }
-    // The IOC3's PS/2 ports, named for the OEM CD's [Map.Keyboard] and [Map.Mouse] lines: Setup stops at a NULL string copying files without them.
-    let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-IOC3-KEYB", &[]).expect("tree");
-    let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-IOC3M", &[]).expect("tree");
+    // The IOC3's PS/2 ports: the PROM's controller names, and peripheral names for the OEM CD's [Map.Keyboard] and [Map.Mouse] lines (Setup stops at a NULL string copying files without them).
+    let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, ID_KEYBOARD, &[]).expect("tree");
+    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, ID_KEYBOARD_PERIPHERAL, &[]).expect("tree");
+    let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, ID_POINTER, &[]).expect("tree");
+    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, ID_POINTER_PERIPHERAL, &[]).expect("tree");
     // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do, under the head's own identifier
     if let Some((id, words)) = display {
         let mut disp = [0u8; 64];
@@ -824,18 +854,24 @@ fn build_tree(
     for bus in 0..1 + expansions.iter().flatten().count() as u32 {
         t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
     }
-    // a VGA card (QEMU's fixture; no Octane has one) is a real display: the retail identifier TXTSETUP.SIF maps to stock vga.sys
+    // HEART and the widgets behind it, as the PROM lists them: the onboard Bridge's and each expansion's, keyed by Crossbow widget number. They
+    // come after the nodes NT's drivers count from, so those keep their registry numbers.
+    let heart = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, ID_HEART, &[]).expect("tree");
+    let onboard = t.add(Some(heart), ADAPTER, MULTI_ADAPTER, 0, 15, ID_ONBOARD_WIDGET, &[]).expect("tree");
+    for e in expansions.iter().flatten() {
+        t.add(Some(heart), ADAPTER, MULTI_ADAPTER, 0, e.widget, "", &[]).expect("tree");
+    }
+    // a VGA card (QEMU's fixture; no Octane has one) is a real display: the retail identifier TXTSETUP.SIF maps to stock vga.sys. It sits behind the onboard Bridge.
     if vga && display.is_none() {
         let mut data = [0u8; 48];
         let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
-        let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP30-Internal Bus", &[]).expect("tree");
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
+        t.add(Some(onboard), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
     }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;
         if card_node[card] == usize::MAX {
-            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, "QL10WNT", &[]).expect("tree");
+            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, ID_SCSI, &[]).expect("tree");
         }
         let parent = card_node[card];
         let node = if typ == 5 {

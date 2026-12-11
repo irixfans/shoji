@@ -118,8 +118,18 @@ fn listing(base: u32, size: u32) -> Vec<u8> {
 #[test]
 fn the_listing_header_gives_the_context_area_gr4_records_for_the_hq4_and_debug_builds() {
     // gr4 microcode-download.md: 0xb27 and 0x1833 give 7 contexts, 0xc31 and 0x1a58 give 6
-    assert_eq!(Listing::parse(&listing(0xb27, 0x1833)), Ok(Listing { context_base: 0xb27, context_size: 0x1833, contexts: 7 }));
+    assert_eq!(Listing::parse(&listing(0xb27, 0x1833)), Ok(Listing { context_base: 0xb27, context_size: 0x1833, contexts: 7, tables: [0; 5] }));
     assert_eq!(Listing::parse(&listing(0xc31, 0x1a58)).unwrap().contexts, 6);
+}
+
+#[test]
+fn the_listing_gives_the_five_table_destinations_from_its_entries_194_195_245_246_and_247() {
+    // gr4 microcode-files.md, hq3_revB_HQ4.u row
+    let mut l = listing(0xb27, 0x1833);
+    for (at, v) in [(820, 0x6c0u32), (824, 0x740), (1024, 0x943), (1028, 0x9df), (1032, 0xa7b)] {
+        l[at..at + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    assert_eq!(Listing::parse(&l).unwrap().tables, [0x6c0, 0x740, 0x943, 0x9df, 0xa7b]);
 }
 
 #[test]

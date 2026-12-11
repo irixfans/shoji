@@ -66,6 +66,35 @@ pub const fn ipi_vector(cpu: u8) -> u8 {
     IPI_VECTOR_BASE + cpu
 }
 
+/// Processor `cpu`'s debugger-stop vector is 42 + `cpu` (level 2), armed with its IPI, bus-error and exception vectors in that processor's own
+/// mask (established: the IRIX kernel's per-processor mask set-up; chips `platforms/ip30/dual-processor.md` G5, G7).
+pub const DEBUGGER_VECTOR_BASE: u8 = 42;
+
+pub const fn debugger_vector(cpu: u8) -> u8 {
+    DEBUGGER_VECTOR_BASE + cpu
+}
+
+/// Processor `cpu`'s bus-error vector is 59 + `cpu` (level 4, Cause IP6; same sources as the debugger vector).
+pub const BUS_ERROR_VECTOR_BASE: u8 = 59;
+
+pub const fn bus_error_vector(cpu: u8) -> u8 {
+    BUS_ERROR_VECTOR_BASE + cpu
+}
+
+/// The HEART exception vector, armed in every processor's mask.
+pub const EXC_VECTOR: u8 = 63;
+
+/// A Crossbow widget's error vector is `51 + ((widget + 7) & 7)`: widgets 9 to 15 give 51 to 57, widget 0 gives 58 (established: the IRIX kernel's
+/// `do_heart_intr_alloc`, as chips `devices/octane-pci-module` records it).
+pub const fn widget_error_vector(widget: u8) -> u8 {
+    51 + ((widget + 7) & 7)
+}
+
+/// The pending bit of vector `v`.
+pub const fn bit(v: u8) -> u64 {
+    1 << v
+}
+
 /// HEART MODE bit that asks for a cold reset (software expectation: Linux `ip30-power.c`).
 pub const MODE_COLD_RESET: u64 = 1 << 23;
 
@@ -171,6 +200,25 @@ mod tests {
         assert_eq!((pi::imr(0), pi::imr(1)), (pi::IMR0, pi::IMR0 + 8));
         assert_eq!((ipi_vector(0), ipi_vector(1)), (46, 47));
         assert_eq!(level_of(ipi_vector(1)), 2, "an IPI is a level 2 bit, Cause IP4");
+    }
+
+    #[test]
+    fn the_per_processor_vectors_follow_the_chips_page() {
+        assert_eq!((debugger_vector(0), debugger_vector(1)), (42, 43));
+        assert_eq!((bus_error_vector(0), bus_error_vector(1)), (59, 60));
+        assert_eq!(EXC_VECTOR, 63);
+        for cpu in 0..2 {
+            assert_eq!(level_of(debugger_vector(cpu)), 2, "Cause IP4, with the IPI");
+            assert_eq!(level_of(bus_error_vector(cpu)), 4, "Cause IP6");
+        }
+        assert_eq!(bit(ipi_vector(1)), 1 << 47);
+    }
+
+    #[test]
+    fn a_widgets_error_vector_wraps_with_heart_on_58() {
+        assert_eq!([9, 10, 13, 15].map(widget_error_vector), [51, 52, 55, 57]);
+        assert_eq!(widget_error_vector(0), 58, "the Crossbow's own widget");
+        assert!((9..=15).all(|w| level_of(widget_error_vector(w)) == 4));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 name = "origin200-desktop"
-about = """Origin 200 (QEMU origin200), uniprocessor kernel, the disk its Setup check (origin200-setup) made on QEMU's VGA, kept and refreshed with this HAL, ioc3kbd.sys and rad4.sys under the CD's own framebuf.dll as the installed display (tools/ntsetup/refresh --display; no INSTALLED), rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
+about = """Origin 200 (QEMU origin200), uniprocessor kernel, the disk its Setup check (rad4-setup) made with the RAD4 as the display, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh), rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
 run = "tools/bootcheck/boot origin200-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

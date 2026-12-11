@@ -18,12 +18,16 @@ use core::slice;
 use mmio::Block;
 use newport::{Depth, Newport, HEIGHT, WIDTH};
 use newport::config::{self as newport_cfg, DisplayConfig};
-use newport::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
+use newport::gdi::{RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use newport::gdi::IOCTL_SAY;
 use newport::refresh::{Geometry, Refresher};
 use newport::rex3::{self, Lanes};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
-use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
+use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode};
+#[cfg(feature = "test-hooks")]
+use port_core::nt::say;
 
 mod modes;
 use modes::{index_of, table};
@@ -71,6 +75,8 @@ pub struct DevExt {
     regs: *mut u8,
     /// The board reports 24 planes ([`newport::board::Board::xl24`]), read once at start-up: it adds the 24-bit RGB mode.
     xl24: bool,
+    /// The firmware's display node says this is an Indigo2: its board test and revision read differ.
+    indigo2: bool,
     /// The shadow's physical base (0: the firmware left none), the refresher's mapping of it, and the pool copy of what was
     /// last pushed.
     shadow_phys: u32,
@@ -176,6 +182,7 @@ unsafe extern "C" fn find_adapter(
     d.nport = MaybeUninit::new(Newport::new(Window(regs.cast())));
     d.refresher = MaybeUninit::new(Refresher::new(GEO));
     d.regs = regs.cast();
+    d.indigo2 = dc.indigo2;
     if has_shadow {
         let shadow = vp::VideoPortGetDeviceBase(e, ranges[1].RangeStart, ranges[1].RangeLength, 0);
         let copy = nk::ExAllocatePool(nk::_POOL_TYPE_NonPagedPool, GEO.bytes() as u32);
@@ -195,7 +202,8 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     nk::KeInitializeTimerEx(&mut d.timer, nk::_TIMER_TYPE_NotificationTimer);
     nk::KeInitializeDpc(&mut d.dpc, Some(refresh_dpc), e);
     // a board whose registers cannot be read offers the boot mode only; the mode set reports the lane failure itself
-    d.xl24 = d.nport.assume_init_mut().detect().map_or(false, |b| b.xl24());
+    let indigo2 = d.indigo2;
+    d.xl24 = d.nport.assume_init_mut().detect_for(indigo2).map_or(false, |b| b.xl24());
     1
 }
 
@@ -305,6 +313,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => vp::VideoPortUnmapMemory(e, m.RequestedVirtualAddress, ptr::null_mut()),
             None => too_small,
         },
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {

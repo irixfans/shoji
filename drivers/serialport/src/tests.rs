@@ -47,6 +47,8 @@ std::thread_local! {
     /// Whether the mock port is asking for service, and what the interrupt hooks were called for, in order.
     pub(crate) static ASKING: Cell<bool> = const { Cell::new(false) };
     pub(crate) static IRQ_LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    /// Error bits the next LSR read returns, which clears them as the chip does.
+    static LSR_ERRORS: Cell<u8> = const { Cell::new(0) };
 }
 
 /// A connected port's registers are only touched with its interrupt routine held off.
@@ -163,7 +165,7 @@ impl Chip for Mock {
         assert!(HELD.get(), "LSR read without rx_lock");
         guard("LSR read");
         RUN.set(0);
-        let lsr = LSR_THR_EMPTY | LSR_TX_EMPTY | fifo_of(io).with_borrow(|f| !f.is_empty() as u8 * LSR_DATA_READY);
+        let lsr = LSR_THR_EMPTY | LSR_TX_EMPTY | LSR_ERRORS.take() | fifo_of(io).with_borrow(|f| !f.is_empty() as u8 * LSR_DATA_READY);
         hit(Hook::AfterLsr);
         lsr
     }
@@ -191,7 +193,8 @@ impl Chip for Mock {
         ASKING.get()
     }
     fn mask_interrupt(_: &mut Mapped) {
-        assert!(!HELD.get(), "the interrupt routine took rx_lock");
+        // the interrupt routine holds no lock; the deferred routine masks inside the synchronisation, under rx_lock
+        assert!(SYNC.get() || !HELD.get(), "the interrupt routine took rx_lock");
         IRQ_LOG.with_borrow_mut(|l| l.push("mask"));
     }
     fn enable_interrupt(_: &mut Mapped) {
@@ -414,4 +417,29 @@ fn the_loopback_test_sends_one_byte_at_a_time_to_a_one_buffer_chip() {
 fn the_loopback_test_skips_a_rate_the_chip_refuses() {
     let (r, sent) = loopback::<Shallow>(115_200);
     assert_eq!((r, sent), (None, 0), "no byte is sent at a rate that was never set");
+}
+
+#[test]
+fn the_write_path_keeps_the_line_errors_its_status_reads_clear() {
+    let e = new_ext();
+    LSR_ERRORS.set(LSR_OVERRUN | LSR_FRAMING);
+    assert_eq!(unsafe { send_burst::<Mock>(&e, &[1]) }, Some(1));
+    assert_eq!(e.errors.load(Ordering::Relaxed), 4 | 2);
+    LSR_ERRORS.set(LSR_PARITY);
+    assert!(unsafe { tx_empty::<Mock>(&e) });
+    assert_eq!(e.errors.load(Ordering::Relaxed), 4 | 2 | 0x10, "kept beside the earlier ones");
+    LSR_ERRORS.set(LSR_BREAK);
+    unsafe { drain::<Mock>(&e) };
+    assert_eq!(e.errors.swap(0, Ordering::Relaxed), 4 | 2 | 0x10 | 1);
+}
+
+#[test]
+fn mapped_takes_32_bit_accesses_at_their_offsets() {
+    let mut w = [0u32; 4];
+    let e = ext_for(0, w.as_mut_ptr().cast());
+    let mut io = Mapped::of(&e);
+    io.io_write(8, 4, 0x8000_0040);
+    assert_eq!(w, [0, 0, 0x8000_0040, 0]);
+    assert_eq!(io.io_read(8, 4), 0x8000_0040);
+    assert_eq!(io.io_read(8, 2), 0, "other widths are not register accesses");
 }

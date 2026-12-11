@@ -7,7 +7,9 @@ pub use hal_common::dma::{map_registers, map_run, Mdl, PAGE};
 
 /// First address of KSEG0, the unmapped cached window.
 const KSEG0: u32 = 0x8000_0000;
-/// The HAL keeps DMA inside the low 256 MiB (design 3.7). Unknown: whether the view reaches RAM above it.
+/// KSEG0 reaches RAM only through the low alias, the first 256 MiB: a crash dump's unmapped cached address above it is not RAM.
+/// The DMA view is not the limit: MACE reaches all 1 GiB ([spec] table 3-4, chips `mace-base.md`), so an MDL page above
+/// 256 MiB maps through `bus::dma_logical`.
 const DMA_LIMIT: u64 = 0x1000_0000;
 
 /// Map registers reported to the driver: bookkeeping only, the hardware has none.

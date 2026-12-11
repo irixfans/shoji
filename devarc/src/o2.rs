@@ -5,6 +5,7 @@
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
+use arcfw::crimeram::{self, FULL_WINDOW};
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Flash, O2Env, Store};
@@ -22,7 +23,7 @@ const NAME: &str = "O2 (IP32)";
 /// Where the emulator's loader device puts the RAM disk (`run-qemu.py`'s DISK_AT).
 #[cfg(feature = "ramdisk")]
 const RAMDISK_PHYS: u32 = 0x00df_c000;
-/// Eight 128 MiB banks are programmed, as the PROM leaves them; the stage hands NT the first 128 MiB.
+/// The first bank, where the stage keeps its framebuffer shadow, the RAM disk and its load area.
 pub const RAM_BYTES: u32 = 128 << 20;
 /// CP0 Count runs at half the 195 MHz CPU clock in the model.
 const COUNT_HZ: u32 = 97_500_000;
@@ -33,7 +34,6 @@ const PERMANENT_PAGES: (u32, u32) = (2, 4);
 const CRIME_ID: u32 = 0xb400_0000;
 /// Bank 0 to 7 controls, eight bytes apart.
 const CRIME_BANKS: u32 = 0xb400_0208;
-const BANK_128M: u64 = 0x100;
 const MACE_ISA: u32 = 0xbf31_0000; // bit 0 of the ring base holds the ISA bus, and the UARTs, in reset
 const MACE_ISA_MISC: u32 = MACE_ISA + 0x08;
 const FLASH_WRITE: u64 = 1;
@@ -157,23 +157,95 @@ unsafe fn reg_ld(addr: u32) -> u64 {
 
 // ---- hand-off to the HAL: memory banks, the ISA bus out of reset
 
-/// The PROM's final programming for eight 128 MiB banks: bank n takes the 64 Mbit geometry and
-/// selector 4n, so bank n decodes at n * 128 MiB. Until a control is written the model answers only
-/// 32 MiB at 0, so this runs before anything else uses RAM.
-fn program_banks() {
-    for n in 0..8u32 {
-        unsafe { reg_sd(CRIME_BANKS + 8 * n, BANK_128M | u64::from(4 * n)) }
+/// Programs the eight bank controls; until a control is written the model answers only 32 MiB at 0, so
+/// this runs before anything else uses RAM.
+fn program_banks(controls: &[u64; 8]) {
+    for (n, &c) in controls.iter().enumerate() {
+        unsafe { reg_sd(CRIME_BANKS + 8 * n as u32, c) }
     }
 }
 
-/// The controls read back as written, and RAM answers at the ends of banks 0 and 1. Banks 2 and up
-/// sit above 256 MiB, where CRIME and MACE take the low addresses; only the window at 0x40000000
-/// reaches them.
-fn memory_ok() -> bool {
-    const PATTERN: u64 = 0x0123_4567_89ab_cdef;
+fn read_banks() -> [u64; 8] {
+    core::array::from_fn(|n| unsafe { reg_ld(CRIME_BANKS + 8 * n as u32) })
+}
+
+/// A doubleword of the full window at 0x40000000, which holds all of RAM (KSEG0 reaches 256 MiB): through
+/// uncached xkphys, with Status.KX set only around the access.
+unsafe fn window_ld(off: u32) -> u64 {
+    let (hi, lo): (u32, u32);
     unsafe {
-        (0..8u32).all(|n| reg_ld(CRIME_BANKS + 8 * n) == BANK_128M | u64::from(4 * n))
-            && [0xa000_0000u32, 0xa7ff_fff8, 0xa800_0000, 0xafff_fff8].into_iter().all(|a| {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "mfc0 {st}, $12",
+            "ori {t}, {st}, 0x80",
+            "mtc0 {t}, $12",
+            "nop", "nop", "nop", "nop",
+            "lui {a}, 0x9000",
+            "dsll32 {a}, {a}, 0",
+            "daddu {a}, {a}, {p}",
+            "ld {t}, 0({a})",
+            "mtc0 {st}, $12",
+            "nop", "nop", "nop", "nop",
+            "dsra32 {hi}, {t}, 0",
+            "sll {lo}, {t}, 0",
+            ".set pop",
+            p = in(reg) FULL_WINDOW as u32 + off,
+            st = out(reg) _, t = out(reg) _, a = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+            options(nostack),
+        );
+    }
+    (u64::from(hi) << 32) | u64::from(lo)
+}
+
+unsafe fn window_sd(off: u32, v: u64) {
+    let (hi, lo) = ((v >> 32) as u32, v as u32);
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "mfc0 {st}, $12",
+            "ori {t}, {st}, 0x80",
+            "mtc0 {t}, $12",
+            "nop", "nop", "nop", "nop",
+            "lui {a}, 0x9000",
+            "dsll32 {a}, {a}, 0",
+            "daddu {a}, {a}, {p}",
+            "dsll32 {t}, {hi}, 0",
+            "dsll32 {u}, {lo}, 0",
+            "dsrl32 {u}, {u}, 0",
+            "or {t}, {t}, {u}",
+            "sd {t}, 0({a})",
+            "mtc0 {st}, $12",
+            "nop", "nop", "nop", "nop",
+            ".set pop",
+            p = in(reg) FULL_WINDOW as u32 + off, hi = in(reg) hi, lo = in(reg) lo,
+            st = out(reg) _, t = out(reg) _, u = out(reg) _, a = out(reg) _,
+            options(nostack),
+        );
+    }
+}
+
+/// Whether bank `n`, programmed as 128 MiB, holds distinct data at the four offsets the PROM tests. An
+/// empty bank reads zero in the model, and a 32 MiB part repeats and overwrites its own patterns.
+fn bank_answers(n: usize) -> bool {
+    const OFFSETS: [u32; 4] = [0, (32 << 20) - 8, 32 << 20, (128 << 20) - 8];
+    let base = n as u32 * (128 << 20);
+    let key = |i: usize| 0x0123_4567_89ab_cdef_u64 ^ ((n as u64) << 56) ^ ((i as u64 + 1) << 48);
+    unsafe {
+        for (i, o) in OFFSETS.into_iter().enumerate() {
+            window_sd(base + o, key(i));
+        }
+        OFFSETS.into_iter().enumerate().all(|(i, o)| window_ld(base + o) == key(i))
+    }
+}
+
+/// The controls read back as `expected` and RAM answers at the ends of the first (and, past 128 MiB, the
+/// second) bank; the full window, which reaches the rest, is probed by `bank_answers`.
+fn memory_ok(expected: &[u64; 8], total: u64) -> bool {
+    const PATTERN: u64 = 0x0123_4567_89ab_cdef;
+    let ends: &[u32] = if total > u64::from(RAM_BYTES) { &[0xa000_0000, 0xa7ff_fff8, 0xa800_0000, 0xafff_fff8] } else { &[0xa000_0000, 0xa7ff_fff8] };
+    unsafe {
+        read_banks() == *expected
+            && ends.iter().all(|&a| {
                 sd64(a, PATTERN ^ u64::from(a));
                 ld64(a) == PATTERN ^ u64::from(a)
             })
@@ -310,9 +382,11 @@ struct O2 {
     ticks: u64,
     disks: [Option<AicDisk>; 8],
     ndisks: usize,
+    /// All the RAM the bank controls describe.
+    ram_bytes: u64,
 }
 
-static PLAT: Global<O2> = Global::new(O2 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0 });
+static PLAT: Global<O2> = Global::new(O2 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0, ram_bytes: 0 });
 static STORE: Global<O2Env<BootFlash>> = Global::new(O2Env { f: BootFlash });
 static SHARED: Global<[Shared; 2]> = Global::new([Shared::new(), Shared::new()]);
 static AICS: Global<[Option<Aic>; 2]> = Global::new([None, None]);
@@ -351,10 +425,11 @@ impl Platform for O2 {
         self.disks[i].as_mut().expect("a probed disk")
     }
     fn ram_map(&mut self) -> RamMap {
-        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+        let s = crimeram::split(self.ram_bytes);
+        RamMap { ram_pages: s.low_pages, extra_first: s.extra_first, extra_pages: s.extra_pages }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
-        (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
+        (u64::from(phys) + u64::from(len) <= self.ram_bytes.min(crimeram::LOW_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
     /// The loaders flush the caches once before they enter the kernel. The part is left reset, as
@@ -363,6 +438,9 @@ impl Platform for O2 {
         for a in AICS.m().iter_mut().flatten() {
             a.quiesce();
         }
+    }
+    fn rtc(&mut self) -> Option<arcfw::stage::Time> {
+        arcfw::ds1685::read_time(&mut o2tree::Clock)
     }
     fn exit(&mut self, why: Exit) -> ! {
         arcfw::p!("[arc] {:?}: halted\n", why);
@@ -373,7 +451,11 @@ impl Platform for O2 {
 fn boot() -> ! {
     let plat = PLAT.m();
     load_ramtext();
-    program_banks();
+    // Program all eight 128 MiB banks to test each, then leave the empty ones as copies of bank 0.
+    program_banks(&crimeram::controls_for(8));
+    let controls = crimeram::controls_for(crimeram::present_banks(bank_answers));
+    program_banks(&controls);
+    plat.ram_bytes = crimeram::total_bytes(&read_banks());
     unsafe {
         reg_sd(MACE_ISA, 0);
         write_volatile(reg(3) as *mut u8, 0x03); // 8N1
@@ -381,7 +463,7 @@ fn boot() -> ! {
     plat.last = count();
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
-    arcfw::p!("board {}, CPU {}, RAM {} MiB{}\n", NAME, o2tree::cpu_names(prid()).0, RAM_BYTES >> 20, if memory_ok() { "" } else { " (does not read back)" });
+    arcfw::p!("board {}, CPU {}, RAM {} MiB{}\n", NAME, o2tree::cpu_names(prid()).0, plat.ram_bytes >> 20, if memory_ok(&controls, plat.ram_bytes) { "" } else { " (does not read back)" });
     arcfw::p!("CRIME id {:#x}\n", unsafe { reg_ld(CRIME_ID) } & 0xff);
 
     // The two AIC-7880s: an I/O window and bus mastering, then every target answering INQUIRY. An
@@ -445,7 +527,8 @@ fn boot() -> ! {
     plat.ndisks = nfound;
 
     let st = fw::stage();
-    let ram_pages = fw::plat().ram_map().ram_pages;
+    let ram = fw::plat().ram_map();
+    let ram_pages = ram.ram_pages;
     st.layout = Layout {
         ram_pages,
         ram_cap_pages: RAM_CAP_PAGES,
@@ -454,13 +537,13 @@ fn boot() -> ! {
             (1, 2, SYSTEM_PARAMETER_BLOCK),
             (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
             (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
-            ((RAM_BYTES - gbe::SHADOW_RESERVE) >> 12, ram_pages, FIRMWARE_PERMANENT),
+            ((RAM_BYTES - gbe::SHADOW_RESERVE) >> 12, RAM_BYTES >> 12, FIRMWARE_PERMANENT),
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
         ],
         nfixed: 5,
-        extra: (0, 0),
+        extra: (ram.extra_first, ram.extra_pages),
     };
     #[cfg(feature = "ramdisk")]
     if nfound != 0 {

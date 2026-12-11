@@ -177,3 +177,11 @@ fn a_slice_sink_fills_from_the_front() {
     }
     assert_eq!(buf, [0x600, 0x8c04, 1]);
 }
+
+#[test]
+fn the_texture_bracket_words_are_one_operand_each() {
+    assert_eq!(words(|e| second_texmode(e, 0)), [0x5f04, 0]);
+    assert_eq!(words(|e| second_texmode(e, 0xe0100)), [0x5f04, 0xe0100]);
+    assert_eq!(words(|e| texture_base_write(e, 0)), [0xeb04, 0]);
+    assert_eq!(check(&words(|e| texture_base_write(e, 0))), Ok(()));
+}

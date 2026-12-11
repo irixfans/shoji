@@ -2,10 +2,11 @@
 //! file, and leaves stock Serial alone unless the optional section is run.
 extern crate std;
 
-const INFS: [(&str, &str); 3] = [
+const INFS: [(&str, &str); 4] = [
     ("ioc3ser", include_str!("../../ioc3ser/oemsetup.inf")),
     ("ioc4ser", include_str!("../../ioc4ser/oemsetup.inf")),
     ("maceser", include_str!("../../maceser/oemsetup.inf")),
+    ("sccser", include_str!("../../sccser/oemsetup.inf")),
 ];
 
 fn has(inf: &str, line: &str) -> bool {
@@ -33,12 +34,19 @@ fn each_install_file_makes_a_system_start_service_in_group_base_for_its_own_file
 }
 
 #[test]
+fn each_install_file_names_the_one_driver_disk_of_the_family() {
+    for (n, inf) in INFS {
+        assert!(has(inf, "1 = \"SGI Windows NT Drivers\",,0"), "{n}: the OEM disk label");
+    }
+}
+
+#[test]
 fn no_install_file_names_another_drivers_file_or_service() {
     for (n, inf) in INFS {
         for (other, _) in INFS.iter().filter(|(o, _)| *o != n) {
             assert!(!inf.contains(other), "{n} names {other}");
         }
-        assert!(!inf.contains("serial.sys") && !inf.contains("sccser"), "{n} names a stock or other file");
+        assert!(!inf.contains("serial.sys") && (n == "sccser" || !inf.contains("sccser")), "{n} names a stock or other file");
     }
 }
 

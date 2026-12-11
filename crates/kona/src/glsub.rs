@@ -14,6 +14,8 @@ use mmio::Io;
 pub const CREATE: u32 = 0x60;
 /// Runs a submit: `ctx`, `flags`, the word count, then the words, each little-endian.
 pub const SUBMIT: u32 = 0x61;
+/// Frees a context: the body is its id. Refused for the one the pipe runs (see `Owner::delete`).
+pub const DELETE: u32 = 0x62;
 /// `flags`: the run ends in a `glFinish`; the server sends it like any other command and does not wait for the pipe (the return
 /// page the reply needs is not built).
 pub const FLAG_FINISH: u32 = 1;
@@ -92,6 +94,14 @@ impl Server {
         id
     }
 
+    /// `DELETE`: forgets a context so its slot can be used again.
+    pub fn delete(&mut self, id: u32) -> i32 {
+        match self.owner.delete(id) {
+            Ok(()) => DONE,
+            Err(_) => BAD,
+        }
+    }
+
     /// `SUBMIT`: checks the run, switches the context in if it is not the one the pipe runs, writes the run.
     pub fn submit<B: Io + Stall>(&mut self, chip: &mut Chip<B>, s: &Submit, words: &mut [u32], window: &Window, resume: Option<Resume>) -> i32 {
         self.submits += 1;
@@ -151,7 +161,23 @@ impl Port {
                 Some(s) => self.server.submit(chip, &s, &mut self.words, &self.window, self.resume),
                 None => BAD,
             }),
+            DELETE => Some(match le(body, 0) {
+                Some(id) if body.len() == 4 => self.server.delete(id),
+                _ => BAD,
+            }),
             _ => None,
         }
+    }
+
+    /// A port built in place at `p`, which holds zeroed memory the size of a `Port`: the words buffer is 8 KB, too much to build on a
+    /// kernel stack and move.
+    ///
+    /// # Safety
+    /// `p` must be valid, aligned, zero-filled storage for a `Port`.
+    pub unsafe fn init_zeroed(p: *mut Port) {
+        core::ptr::addr_of_mut!((*p).server).write(Server::default());
+        (*p).server.owner.power_up_only = true;
+        core::ptr::addr_of_mut!((*p).window).write(Window::default());
+        core::ptr::addr_of_mut!((*p).resume).write(None);
     }
 }

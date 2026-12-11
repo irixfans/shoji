@@ -1,5 +1,5 @@
 name = "onyx2-kona-stop"
-about = """onyx2-kona-gdi-scene's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the pipe through its command FIFO by kona's text head, must replace the desktop.""" 
+about = """onyx2-kona-gdi-scene's machine with stopdesk.exe (with ack) started from D:\\BENCH.BAT by the bench INF's Run value: after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the pipe through its command FIFO by kona's text head, must replace the desktop.""" 
 run = "tools/bootcheck/boot onyx2-kona-stop"
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'

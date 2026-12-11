@@ -11,10 +11,15 @@ T=/src/tools/toolchain
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=10000
 . $T/shared-target.sh
 shared_target /w/target-nt-$pkg "/src/$port/Cargo.lock" release "${TARGET:-mipsel-nt-coff}"
-rm -rf "$CARGO_TARGET_DIR/${TARGET:-mipsel-nt-coff}" "$out/objs"
+rm -rf "$out/objs"
 mkdir -p "$out/objs"
-(cd /src/$port && cargo rustc -p "$pkg" ${feat:+--features "$feat"} --release --target $T/${TARGET:-mipsel-nt-coff}.json \
-  -Zbuild-std=${BUILD_STD:-core} -Zjson-target-spec -- --emit obj)
+spec=$T/${TARGET:-mipsel-nt-coff}.json
+# nt-bindings then writes its .def files into its OUT_DIR, which cargo keeps; they are copied out below
+def_dir=${NT_DDK_DEF_DIR:-}; unset NT_DDK_DEF_DIR
+(cd /src/$port && cargo rustc -p "$pkg" ${feat:+--features "$feat"} --release --target $spec \
+  -Zbuild-std=${BUILD_STD:-core} -Zjson-target-spec --message-format=json-render-diagnostics -- --emit obj > "$out/cargo.json")
+[ -z "$def_dir" ] || python3 -I $T/cargo-outputs.py defs "$def_dir" < "$out/cargo.json" > /dev/null
 echo "${ROOT:-DriverEntry}" > "$out/roots.txt"
 python3 -I $T/ldmembers.py "$out/objs" "$out/roots.txt" \
-  $(ls "$CARGO_TARGET_DIR"/${TARGET:-mipsel-nt-coff}/release/build/*/*/out/lib*.rlib) > "$out/imports.txt"
+  $(python3 -I $T/cargo-outputs.py rlibs "$CARGO_TARGET_DIR/${TARGET:-mipsel-nt-coff}" < "$out/cargo.json") > "$out/imports.txt"
+rm -f "$out/cargo.json"

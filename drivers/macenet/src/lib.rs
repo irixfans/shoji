@@ -242,8 +242,8 @@ unsafe fn registry_value(cfg: nd::NDIS_HANDLE) -> Option<([u8; 16], usize)> {
     found.then_some(v)
 }
 
-/// The PROM's `eaddr` through the HAL; `None` when the HAL has none (unknown whether the O2's HAL
-/// can: the stock PROM keeps `eaddr` out of the flash body the HAL reads).
+/// The PROM's `eaddr` through the HAL, which reads the board's DS2502 ID chip as the stock PROM does
+/// (the flash body has no `eaddr`); `None` when the chip does not answer.
 unsafe fn eaddr() -> Option<Mac> {
     let mut text = [0u8; 32];
     if HalGetEnvironmentVariable(b"eaddr\0".as_ptr(), 31, text.as_mut_ptr()) != 0 {

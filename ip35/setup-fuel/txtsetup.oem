@@ -1,6 +1,6 @@
 ; OEM set for text-mode Setup on the Fuel: the HAL under a computer id that selects the uniprocessor kernel, from a computer id without the _mp ending, and the onboard ISP12160 as the SCSI miniport.
 [Disks]
-d1 = "SGI Fuel support disk", \sindows.tag, \
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
 
 [Defaults]
 computer = SGI_IP35

@@ -1,5 +1,5 @@
 name = "indigo2-desktop"
-about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport), Jazz-made disk, our WD33C93A miniport, newport.sys and newport.dll, through SGI's stock IP22 5.3 Rev E PROM, the 25-word hook as a modified chip carries it (`--prom-patch`), the big-endian stub and the NT ARC layer. Reaches the logon dialog and the desktop at 1280x1024x8, then System Properties and winmsd with the HAL row. iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt). Always the ntarc stage."""
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport), the disk indigo2-setup made (our WD33C93A miniport, newport.sys and newport.dll installed by Setup), through SGI's stock IP22 5.3 Rev E PROM, the 25-word hook as a modified chip carries it (`--prom-patch`), the big-endian stub and the NT ARC layer. Reaches the logon dialog and the desktop at 1280x1024x8, then System Properties and winmsd with the HAL row. iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt). Always the ntarc stage."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

@@ -29,3 +29,9 @@ hive = "system"
 key = "\\ControlSet001\\Control\\ProductOptions"
 name = "ProductType"
 expect = "ServerNT"
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "maceser"
+start = 1
+type = 1

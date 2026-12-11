@@ -114,9 +114,13 @@ class Icd(unittest.TestCase):
         self.assertEqual(icd["installed"], ["D:/WINNT/system32/crimegl.dll"])
         self.assertIn("$OEM$/OPENGL.INF", files)
 
-    def test_cmdlines_runs_both_infs(self):
+    def test_cmdlines_runs_both_infs_and_the_serial_drivers(self):
         text = (HERE / "cmdlines.txt").read_text()
-        self.assertEqual(re.findall(r"\\(\w+\.INF)", text), ["KBDPORT.INF", "OPENGL.INF"])
+        self.assertEqual(re.findall(r"\.\\(\w+\.INF)", text), ["KBDPORT.INF", "OPENGL.INF"])
+        self.assertIn("128 .\\MACESER\\OEMSETUP.INF", text)
+        files = {f["dest"]: f for f in MANIFEST["file"]}
+        self.assertEqual(files["$OEM$/MACESER/MACESER.SYS"]["installed"], ["D:/WINNT/system32/drivers/maceser.sys"])
+        self.assertEqual(files["$OEM$/MACESER/OEMSETUP.INF"]["source"], "drv:maceser/oemsetup.inf")
 
     def test_checkinstall_reads_the_registration_back(self):
         installed = tomllib.loads((HERE / "installed.toml").read_text())

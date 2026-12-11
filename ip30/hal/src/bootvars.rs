@@ -1,8 +1,9 @@
 //! `HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` over the Octane PROM's environment in the DS1687's 242 battery-backed
-//! bytes, the store the PROM reads at start (layout revision 7, chips `platforms/ip30/prom-environment.md` at e6d0131f). The six
-//! variables the PROM keeps in its flash PDS (the load variables NT's Setup writes) cannot be written from here and are refused. A name
-//! no field exists for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) lives in RAM until restart.
-use crate::nic;
+//! bytes, the store the PROM reads at start (layout revision 7, chips `platforms/ip30/prom-environment.md`). The six variables the PROM keeps
+//! in its flash PDS (the load variables NT's Setup writes) go through `pds` to the boot flash, with the PROM's own write sequence; a machine
+//! whose flash does not identify as the PROM's refuses them. A name no field exists for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) lives in RAM
+//! until restart.
+use crate::{nic, pds};
 use arcfw::env::Env;
 use ds1687::{ADDRESS_PORT, DATA_PORT};
 use mmio::Io;
@@ -62,7 +63,7 @@ const ROWS: &[Row] = &[
     row("uncachedprom", 120, 1),
 ];
 
-/// Kept in the PROM's flash PDS, whose write sequence is unknown here.
+/// Kept in the PROM's flash PDS.
 const FLASH_PDS: &[&str] = &["OSLoadOptions", "SystemPartition", "OSLoadPartition", "OSLoader", "OSLoadFilename", "fastfan"];
 
 fn is(name: &[u8], s: &str) -> bool {
@@ -117,8 +118,7 @@ impl Image {
         let room = if r.len == 1 { 1 } else { r.len - 1 };
         let mut buf = [0u8; 1];
         let value = match r.name {
-            // the PROM replaces an invalid rate with a default; its list of valid rates is unknown
-            "dbaud" => return Err(EROFS),
+            "dbaud" => dbaud(value)?,
             "AutoLoad" => match value.first().map(u8::to_ascii_uppercase) {
                 None => &[][..],
                 Some(c @ (b'Y' | b'N')) => {
@@ -139,6 +139,22 @@ impl Image {
         f[..value.len()].copy_from_slice(value);
         Ok(())
     }
+}
+
+/// The rates `dbaud` accepts (chips `prom-environment.md`: the table at 0xc73e8 of the 6.5.30 image); 57600 and 115200 are not among them.
+const BAUDS: [(u32, &[u8]); 8] = [(110, b"110"), (300, b"300"), (1200, b"1200"), (2400, b"2400"), (4800, b"4800"), (9600, b"9600"), (19200, b"19200"), (38400, b"38400")];
+
+/// What the PROM stores for a `dbaud` text: a listed rate as it is, any other number as `9600` (it prints "Invalid baud rate, setting dbaud to
+/// 9600"), and no number or 0 is refused (what its parser makes of malformed text is unknown; a parse of 0 returns without storing).
+fn dbaud(value: &[u8]) -> Result<&'static [u8], u32> {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return Err(EINVAL);
+    }
+    let n = value.iter().fold(0u32, |n, d| n.saturating_mul(10).saturating_add((d - b'0') as u32));
+    if n == 0 {
+        return Err(EINVAL);
+    }
+    Ok(BAUDS.iter().find(|r| r.0 == n).map_or(b"9600", |r| r.1))
 }
 
 /// The ports as the PROM drives them: an address latch and a data port, Control A's bank bit around the extended RAM.
@@ -219,7 +235,7 @@ fn give(v: &[u8], out: &mut [u8]) -> u32 {
 }
 
 /// `stall` waits the given microseconds, for the one-wire part `eaddr` reads.
-pub fn get<B: Io>(b: &mut B, bar0: u64, env: &Env, name: &[u8], out: &mut [u8], stall: &mut impl FnMut(u32)) -> u32 {
+pub fn get<B: Io>(b: &mut B, bar0: u64, widget: u8, env: &Env, name: &[u8], out: &mut [u8], stall: &mut impl FnMut(u32)) -> u32 {
     match classify(name) {
         Kind::Nvram(r) => {
             let img = Bus { b, bar0 }.read_image();
@@ -236,12 +252,17 @@ pub fn get<B: Io>(b: &mut B, bar0: u64, env: &Env, name: &[u8], out: &mut [u8], 
             Ok(mac) => give(&nic::format(&mac), out),
             Err(_) => EIO,
         },
-        Kind::Flash | Kind::OsType => ENOENT,
+        Kind::Flash => {
+            let mut buf = [0u8; 128];
+            let hit = pds::with_flash(b, widget, |f| pds::get(f, name, &mut buf)).flatten();
+            hit.map_or(ENOENT, |(from, to)| give(&buf[from..to], out))
+        }
+        Kind::OsType => ENOENT,
         Kind::Ram => env.get(name).map_or(ENOENT, |v| give(v, out)),
     }
 }
 
-pub fn set<B: Io>(b: &mut B, bar0: u64, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
+pub fn set<B: Io>(b: &mut B, bar0: u64, widget: u8, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
     if name.is_empty() || name.contains(&b'=') {
         return EINVAL;
     }
@@ -259,9 +280,33 @@ pub fn set<B: Io>(b: &mut B, bar0: u64, env: &mut Env, name: &[u8], value: &[u8]
             bus.write_changes(&old, &new);
             ESUCCESS
         }
-        Kind::Flash | Kind::Eaddr | Kind::OsType => EROFS,
+        Kind::Flash => set_flash(b, bar0, widget, name, value),
+        Kind::Eaddr | Kind::OsType => EROFS,
         Kind::Ram => {
             if env.set(name, value) { ESUCCESS } else { ENOMEM }
+        }
+    }
+}
+
+/// A PDS variable: written to the boot flash, and the NVRAM's count of PDS erases follows when the block was erased. `EROFS` when the flash does
+/// not identify as the PROM's part.
+fn set_flash<B: Io>(b: &mut B, bar0: u64, widget: u8, name: &[u8], value: &[u8]) -> u32 {
+    const ERASES: usize = 112;
+    let old = Bus { b, bar0 }.read_image();
+    let count = if old.valid() { u32::from_be_bytes(old.0[ERASES..ERASES + 4].try_into().unwrap()) } else { 0 };
+    let done = pds::with_flash(b, widget, |f| pds::set(f, name, value, count));
+    match done {
+        None => EROFS,
+        Some(Err(pds::Error::TooBig)) => ENOMEM,
+        Some(Err(_)) => EIO,
+        Some(Ok(erased)) => {
+            // the count is the PROM's own bookkeeping, kept right only while the store is one it would accept
+            if let (Some(c), true) = (erased, old.valid()) {
+                let mut new = Image(old.0);
+                new.0[ERASES..ERASES + 4].copy_from_slice(&c.to_be_bytes());
+                Bus { b, bar0 }.write_changes(&old, &new);
+            }
+            ESUCCESS
         }
     }
 }
@@ -272,6 +317,7 @@ mod tests {
     use std::vec::Vec;
 
     const BAR0: u64 = 0x1f60_0000;
+    const WIDGET: u8 = 15;
 
     /// The chip behind the two ports: 128 direct registers, 128 extended bytes behind 0x50 and 0x53, Control A's bank bit, and a
     /// log of every data write.
@@ -385,12 +431,12 @@ mod tests {
 
     fn get_s(c: &mut Chip, env: &Env, name: &[u8]) -> (u32, Vec<u8>) {
         let mut out = [0xaau8; 40];
-        let s = get(c, BAR0, env, name, &mut out, &mut |_| {});
+        let s = get(c, BAR0, WIDGET, env, name, &mut out, &mut |_| {});
         (s, out.iter().take_while(|&&b| b != 0 && b != 0xaa).copied().collect())
     }
 
     fn set_s(c: &mut Chip, name: &[u8], value: &[u8]) -> u32 {
-        set(c, BAR0, &mut Env::new(), name, value)
+        set(c, BAR0, WIDGET, &mut Env::new(), name, value)
     }
 
     fn valid(c: &Chip) -> bool {
@@ -515,7 +561,6 @@ mod tests {
         assert_eq!(set_s(&mut c, b"nogfxkbd", b"2"), EINVAL);
         assert_eq!(set_s(&mut c, b"volume", b"loud"), EINVAL);
         assert_eq!(set_s(&mut c, b"volume", b""), EINVAL);
-        assert_eq!(set_s(&mut c, b"dbaud", b"19200"), EROFS, "its list of valid rates is not known");
         assert_eq!(set_s(&mut c, b"console", b"dd"), ENOMEM, "a field holds its text and a NUL");
         assert_eq!(set_s(&mut c, b"diskless", b"10"), ENOMEM, "a one-byte field holds one byte");
         assert_eq!(set_s(&mut c, b"netaddr", b"1234567890.1234567890"), ENOMEM);
@@ -536,9 +581,9 @@ mod tests {
     fn a_small_buffer_cuts_the_value() {
         let mut c = chip();
         let mut out = [0xffu8; 4];
-        assert_eq!(get(&mut c, BAR0, &Env::new(), b"netaddr", &mut out, &mut |_| {}), ENOMEM);
+        assert_eq!(get(&mut c, BAR0, WIDGET, &Env::new(), b"netaddr", &mut out, &mut |_| {}), ENOMEM);
         assert_eq!(out, *b"192\0");
-        assert_eq!(get(&mut c, BAR0, &Env::new(), b"netaddr", &mut [], &mut |_| {}), ENOMEM);
+        assert_eq!(get(&mut c, BAR0, WIDGET, &Env::new(), b"netaddr", &mut [], &mut |_| {}), ENOMEM);
     }
 
     #[test]
@@ -562,15 +607,105 @@ mod tests {
         }
     }
 
-    #[test]
-    fn flash_variables_are_refused_without_touching_the_chip() {
-        let mut env = Env::new();
-        let mut out = [0u8; 16];
-        for n in ["OSLoader", "osloadoptions", "SystemPartition", "OSLOADPARTITION", "OSLoadFilename", "fastfan"] {
-            assert_eq!(set(&mut Untouched, BAR0, &mut env, n.as_bytes(), b"x"), EROFS, "{n}");
-            assert_eq!(get(&mut Untouched, BAR0, &env, n.as_bytes(), &mut out, &mut |_| {}), ENOENT, "{n}");
+    /// The board a flash variable touches: the DS1687's two ports and, for everything else, the boot flash and the Bridge's control word.
+    struct Board {
+        chip: Chip,
+        flash: crate::pds::tests::Sim,
+    }
+
+    impl Io for Board {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            if (BAR0..BAR0 + 0x10_0000).contains(&pa) { self.chip.io_read(pa, bytes) } else { self.flash.io_read(pa, bytes) }
         }
-        assert!(env.get(b"OSLoader").is_none(), "and not kept in RAM as if stored");
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            if (BAR0..BAR0 + 0x10_0000).contains(&pa) { self.chip.io_write(pa, bytes, v) } else { self.flash.io_write(pa, bytes, v) }
+        }
+        fn sync(&mut self) {}
+    }
+
+    fn board() -> Board {
+        Board { chip: chip(), flash: crate::pds::tests::Sim::new(0x1fc0_0000) }
+    }
+
+    fn setb(bd: &mut Board, name: &str, value: &str) -> u32 {
+        set(bd, BAR0, WIDGET, &mut Env::new(), name.as_bytes(), value.as_bytes())
+    }
+
+    fn getb(bd: &mut Board, name: &str) -> (u32, Vec<u8>) {
+        let mut out = [0xaau8; 140];
+        let s = get(bd, BAR0, WIDGET, &Env::new(), name.as_bytes(), &mut out, &mut |_| {});
+        (s, out.iter().take_while(|&&b| b != 0 && b != 0xaa).copied().collect())
+    }
+
+    #[test]
+    fn the_load_variables_go_to_the_flash_and_read_back_in_any_case() {
+        let mut bd = board();
+        for (n, v) in [("OSLoader", "scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"), ("OSLoadOptions", "nodebug"), ("fastfan", "1")] {
+            assert_eq!(setb(&mut bd, n, v), ESUCCESS, "{n}");
+            assert_eq!(getb(&mut bd, &n.to_uppercase()), (ESUCCESS, v.as_bytes().to_vec()), "{n}");
+        }
+        assert_eq!(getb(&mut bd, "SystemPartition").0, ENOENT);
+        assert!(bd.flash.programs > 0);
+        assert!(valid(&bd.chip), "the NVRAM store is still one the PROM accepts");
+        assert_eq!(getb(&mut bd, "console"), (ESUCCESS, b"g".to_vec()), "NVRAM variables are not in the flash");
+    }
+
+    #[test]
+    fn the_first_pds_write_counts_the_erase_in_the_nvram_the_way_the_prom_does() {
+        let mut bd = board();
+        let at = 112;
+        bd.chip.load(&{
+            let mut img = Image(bd.chip.image());
+            img.0[at..at + 4].copy_from_slice(&5u32.to_be_bytes());
+            img.0[SUM_OFF] = img.checksum();
+            img.0
+        });
+        assert_eq!(setb(&mut bd, "fastfan", "1"), ESUCCESS);
+        let img = bd.chip.image();
+        assert_eq!(&img[at..at + 4], &6u32.to_be_bytes());
+        assert!(Image(img).valid());
+        assert_eq!(&bd.flash.bytes(4, 4), &6u32.to_be_bytes(), "the header carries the same count");
+    }
+
+    #[test]
+    fn a_flash_that_does_not_identify_refuses_the_write_and_reads_as_unset() {
+        let mut bd = board();
+        bd.flash.id = (0, 0);
+        assert_eq!(setb(&mut bd, "OSLoader", "x"), EROFS);
+        assert_eq!(getb(&mut bd, "OSLoader").0, ENOENT);
+        assert_eq!(bd.flash.programs + bd.flash.erases, 0);
+        assert!(bd.chip.log.iter().all(|w| w.0 == CONTROL_A || w.0 == EXT_INDEX), "the NVRAM is untouched");
+    }
+
+    #[test]
+    fn a_failing_flash_is_an_io_error_and_an_entry_too_long_is_no_memory() {
+        let mut bd = board();
+        bd.flash.fail_program = Some(0x90);
+        assert_eq!(setb(&mut bd, "OSLoader", "x"), EIO);
+        let mut bd = board();
+        assert_eq!(setb(&mut bd, "OSLoader", &"x".repeat(130)), ENOMEM);
+    }
+
+    #[test]
+    fn dbaud_keeps_a_listed_rate_replaces_any_other_number_with_9600_and_refuses_what_is_not_one() {
+        let mut c = chip();
+        for r in ["110", "300", "1200", "2400", "4800", "9600", "19200", "38400"] {
+            assert_eq!(set_s(&mut c, b"dbaud", r.as_bytes()), ESUCCESS, "{r}");
+            assert_eq!(get_s(&mut c, &Env::new(), b"dbaud"), (ESUCCESS, r.as_bytes().to_vec()));
+        }
+        for r in ["57600", "115200", "1", "4294967296", "99999999999999999999"] {
+            assert_eq!(set_s(&mut c, b"dbaud", b"19200"), ESUCCESS);
+            assert_eq!(set_s(&mut c, b"dbaud", r.as_bytes()), ESUCCESS, "{r}");
+            assert_eq!(get_s(&mut c, &Env::new(), b"dbaud").1, b"9600", "{r} is replaced as the PROM does");
+        }
+        assert_eq!(set_s(&mut c, b"dbaud", b"019200"), ESUCCESS);
+        assert_eq!(get_s(&mut c, &Env::new(), b"dbaud").1, b"19200", "the number, not the text, is compared");
+        let before = c.image();
+        for r in ["", "0", "fast", "96 00", "-1", "9600x"] {
+            assert_eq!(set_s(&mut c, b"dbaud", r.as_bytes()), EINVAL, "{r:?}");
+        }
+        assert_eq!(c.image(), before);
+        assert!(valid(&c));
     }
 
     #[test]
@@ -578,29 +713,29 @@ mod tests {
         let mut env = Env::new();
         let mut out = [0u8; 16];
         for n in ["eaddr", "os_type", "OS_TYPE"] {
-            assert_eq!(set(&mut Untouched, BAR0, &mut env, n.as_bytes(), b"nt"), EROFS, "{n}");
+            assert_eq!(set(&mut Untouched, BAR0, WIDGET, &mut env, n.as_bytes(), b"nt"), EROFS, "{n}");
             if n == "eaddr" {
                 continue;
             }
-            assert_eq!(get(&mut Untouched, BAR0, &env, n.as_bytes(), &mut out, &mut |_| {}), ENOENT, "{n}");
+            assert_eq!(get(&mut Untouched, BAR0, WIDGET, &env, n.as_bytes(), &mut out, &mut |_| {}), ENOENT, "{n}");
         }
     }
 
     #[test]
     fn a_name_with_no_field_is_kept_in_ram_for_this_boot_only() {
         let mut env = Env::new();
-        assert_eq!(set(&mut Untouched, BAR0, &mut env, b"LASTKNOWNGOOD", b"True"), ESUCCESS);
+        assert_eq!(set(&mut Untouched, BAR0, WIDGET, &mut env, b"LASTKNOWNGOOD", b"True"), ESUCCESS);
         let mut out = [0u8; 16];
-        assert_eq!(get(&mut Untouched, BAR0, &env, b"lastknowngood", &mut out, &mut |_| {}), ESUCCESS);
+        assert_eq!(get(&mut Untouched, BAR0, WIDGET, &env, b"lastknowngood", &mut out, &mut |_| {}), ESUCCESS);
         assert_eq!(&out[..5], b"True\0");
-        assert_eq!(get(&mut Untouched, BAR0, &Env::new(), b"LASTKNOWNGOOD", &mut out, &mut |_| {}), ENOENT);
+        assert_eq!(get(&mut Untouched, BAR0, WIDGET, &Env::new(), b"LASTKNOWNGOOD", &mut out, &mut |_| {}), ENOENT);
     }
 
     #[test]
     fn an_empty_name_or_one_with_an_equals_sign_is_invalid() {
         let mut env = Env::new();
-        assert_eq!(set(&mut Untouched, BAR0, &mut env, b"", b"1"), EINVAL);
-        assert_eq!(set(&mut Untouched, BAR0, &mut env, b"A=B", b"1"), EINVAL);
+        assert_eq!(set(&mut Untouched, BAR0, WIDGET, &mut env, b"", b"1"), EINVAL);
+        assert_eq!(set(&mut Untouched, BAR0, WIDGET, &mut env, b"A=B", b"1"), EINVAL);
     }
 
     #[test]
@@ -608,7 +743,7 @@ mod tests {
         use crate::nic::tests::{page_for, Part};
         let mut p = Part::new(page_for([0x08, 0x00, 0x69, 0x0e, 0x9a, 0x12]));
         let mut out = [0xaau8; 18];
-        assert_eq!(get(&mut p, BAR0, &Env::new(), b"EADDR", &mut out, &mut |_| {}), ESUCCESS);
+        assert_eq!(get(&mut p, BAR0, WIDGET, &Env::new(), b"EADDR", &mut out, &mut |_| {}), ESUCCESS);
         assert_eq!(&out, b"08:00:69:0e:9a:12\0");
     }
 
@@ -618,7 +753,7 @@ mod tests {
         let mut p = Part::new(page_for([8, 0, 0x69, 1, 2, 3]));
         p.present = false;
         let mut out = [0xaau8; 18];
-        assert_eq!(get(&mut p, BAR0, &Env::new(), b"eaddr", &mut out, &mut |_| {}), EIO);
+        assert_eq!(get(&mut p, BAR0, WIDGET, &Env::new(), b"eaddr", &mut out, &mut |_| {}), EIO);
         assert_eq!(out, [0xaau8; 18], "nothing is written for the caller to mistake for an address");
     }
 
@@ -626,6 +761,6 @@ mod tests {
     fn eaddr_in_a_short_buffer_is_truncated_as_every_other_variable() {
         use crate::nic::tests::{page_for, Part};
         let mut p = Part::new(page_for([8, 0, 0x69, 1, 2, 3]));
-        assert_eq!(get(&mut p, BAR0, &Env::new(), b"eaddr", &mut [0u8; 8], &mut |_| {}), ENOMEM);
+        assert_eq!(get(&mut p, BAR0, WIDGET, &Env::new(), b"eaddr", &mut [0u8; 8], &mut |_| {}), ENOMEM);
     }
 }

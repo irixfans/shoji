@@ -167,8 +167,11 @@ pub fn clear<E: Emit + ?Sized>(e: &mut E, mask: u32) {
     put(e, t::CLEAR_SELECTED_BUFFERS, &[mask]);
 }
 
+/// Each component is clamped to 0.0 up to 1.0 before it is stored, and a NaN goes through (inferred: the ceiling is the float the library
+/// sets at context creation, which the readings only ever set to 1.0).
 pub fn clear_color<E: Emit + ?Sized>(e: &mut E, c: [f32; 4]) {
-    floats(e, t::SET_COLOUR_CLEAR_VALUE, &[], &c);
+    let clamp = |v: f32| if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v };
+    floats(e, t::SET_COLOUR_CLEAR_VALUE, &[], &c.map(clamp));
 }
 
 pub fn clear_depth<E: Emit + ?Sized>(e: &mut E, d: f64) {
@@ -222,4 +225,45 @@ pub fn finish<E: Emit + ?Sized>(e: &mut E) {
 /// The buffer configuration token and its ten payload words, which the caller supplies.
 pub fn buffer_config<E: Emit + ?Sized>(e: &mut E, words: &[u32; 10]) {
     put(e, t::CONFIGURE_FRAME_BUFFER_LAYOUT, words);
+}
+
+/// `glTexGeni`: the mode word goes out as the integer the caller gave, then six zeros (token 0x14, nine words).
+pub fn texgen_mode<E: Emit + ?Sized>(e: &mut E, coord: u32, mode: i32) {
+    put(e, t::TEXTURE_COORDINATE_GENERATION_014, &[coord, MODE_NAME, mode as u32, 0, 0, 0, 0, 0, 0]);
+}
+
+/// The texgen parameter that carries a mode.
+const MODE_NAME: u32 = 0x2500;
+
+/// `glTexGeniv`: the mode name takes its first integer unchanged; the plane names send their integers through an exact int-to-float
+/// conversion with no scaling, four of them for `GL_OBJECT_PLANE`, `GL_EYE_PLANE` and the two point forms, seven for the two line forms,
+/// zero-padded to seven words. False (nothing written) for another name or a short vector. Established for the mode word and
+/// the four-integer forms by the library's readings; the seven-integer forms are inferred from the sibling code.
+pub fn texgen_iv<E: Emit + ?Sized>(e: &mut E, coord: u32, name: u32, v: &[i32]) -> bool {
+    let n = match name {
+        MODE_NAME => {
+            let Some(&m) = v.first() else { return false };
+            texgen_mode(e, coord, m);
+            return true;
+        }
+        0x2501 | 0x2502 | 0x81f4 | 0x81f5 => 4,
+        0x81f6 | 0x81f7 => 7,
+        _ => return false,
+    };
+    if v.len() < n {
+        return false;
+    }
+    e.word(t::TEXTURE_COORDINATE_GENERATION_014);
+    e.word(coord);
+    e.word(name);
+    for i in 0..7 {
+        e.word(if i < n { (v[i] as f32).to_bits() } else { 0 });
+    }
+    true
+}
+
+/// `glColorTableParameteriv`: the four integers go through an exact int-to-float conversion with no scaling or normalisation, in the
+/// words the float form uses (token 0xeb; established from the sender's reading).
+pub fn color_table_parameter_iv<E: Emit + ?Sized>(e: &mut E, target: u32, pname: u32, v: [i32; 4]) {
+    floats(e, t::SET_COLOUR_TABLE_PARAMETERS, &[target, pname], &v.map(|i| i as f32));
 }

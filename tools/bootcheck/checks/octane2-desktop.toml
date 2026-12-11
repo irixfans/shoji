@@ -1,5 +1,5 @@
 name = "octane2-desktop"
-about = """Octane2 (QEMU octane2 with the emulator-only bank wrap and a little-endian restart: an R12000, 256 MiB of which HEART's registers leave 255 MiB), otherwise as octane-desktop."""
+about = """Octane2 (QEMU octane2 with the emulator-only bank wrap and a little-endian restart: an R12000, 256 MiB of which HEART's registers leave 255 MiB), booting the disk octane2-setup made, otherwise as octane-desktop. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
 run = "tools/bootcheck/boot octane2-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

@@ -634,8 +634,9 @@ fn find_kona() -> Option<kona::display::Config> {
         let wait = cmd_core::Wait { polls: 5000, stall_us: 1 };
         match kona::bring_up(&mut kx, u64::from(widget) << 24, wait, 0, 4096) {
             Ok(p) => {
-                arcfw::p!("InfiniteReality at widget {}: revision {}, lane rule {:?}, SYS_END {}, {} map RAM entries\n", widget, p.revision, p.lanes.lane, p.lanes.sys_end, p.map_entries);
-                return Some(kona::display::Config::new(widget as u8, p.lanes.lane, p.lanes.sys_end));
+                let kind = kona::board::probe(&mut kx, &p);
+                arcfw::p!("InfiniteReality at widget {}: revision {}, lane rule {:?}, SYS_END {}, {} map RAM entries, board kind {}\n", widget, p.revision, p.lanes.lane, p.lanes.sys_end, p.map_entries, kind.code());
+                return Some(kona::display::Config::new(widget as u8, p.lanes.lane, p.lanes.sys_end).with_kind(kind));
             }
             Err(e) => arcfw::p!("InfiniteReality at widget {} (id word {:#010x}): attach failed: {:?}\n", widget, raw, e),
         }
@@ -976,9 +977,10 @@ fn boot() -> ! {
     let rad4 = bring_up_rad4(8, VA_BRIDGE, &slots, mask, IOC3_DEV as u8).map(|c| (c, 0));
     #[cfg(feature = "origin2000")]
     let rad4 = rad4.or_else(|| carrier.as_ref().and_then(|c| bring_up_rad4(c.widget, VA_CARRIER, &c.slots, c.mask, 0xff)).map(|c| (c, 1)));
-    // each IOC3's (PCI bus, BAR0), for the serial nodes
-    let mut ioc3s = [(0u32, 0u32); MAX_IOC3];
-    ioc3s[0] = (0, IOC3_PCI);
+    // each IOC3's (PCI bus, BAR0, interrupt level), for the serial nodes: the Bridge pin plus one, as HalAssignSlotResources
+    // gives a card (the BaseIO's SuperIO pin; INTA at the device number for a card on the carrier)
+    let mut ioc3s = [(0u32, 0u32, 0u32); MAX_IOC3];
+    ioc3s[0] = (0, IOC3_PCI, bridge::pci::bus_level(IOC3_PIN as u8));
     #[allow(unused_mut)]
     let mut nioc3 = 1;
     // an IOC3 on the carrier gives the guest its keyboard, and ioc3kbd.sys never asks the HAL to place a BAR, so it is placed here
@@ -990,7 +992,7 @@ fn boot() -> ! {
             bridge::pci::place_bar0(&mut mmio::Mmio, c.widget, d as u8, pci);
             arcfw::p!("carrier IOC3 in slot {} at PCI {:#x}\n", d, pci);
             if nioc3 < MAX_IOC3 {
-                ioc3s[nioc3] = (1, pci);
+                ioc3s[nioc3] = (1, pci, bridge::pci::bus_level(d as u8));
                 nioc3 += 1;
             }
         }
@@ -1146,7 +1148,7 @@ fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device:
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter. `rad4` is the display card's node data and the PCI bus it is on; a carrier's Bridge is a
 /// second `PCI` node (key 1), which is how videoprt comes to ask a miniport about bus 1.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, pipe: Option<kona::display::Config>, mgras: Option<mgras::display::Config>, slots: &[Slot; 8], ioc3s: &[(u32, u32)]) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, carrier: (u32, u32), rad4: Option<(rad4::display::Config, u32)>, pipe: Option<kona::display::Config>, mgras: Option<mgras::display::Config>, slots: &[Slot; 8], ioc3s: &[(u32, u32, u32)]) {
     let t = &mut st.tree;
     // widgets 8 to 15 as bits 0 to 7: the HAL's search for the Hub's port leaves an XIO board out
     let xio_boards = pipe.as_ref().map_or(0, |k| 1 << (k.widget - 8)) | mgras.as_ref().map_or(0, |m| 1 << (m.widget - 8));
@@ -1217,14 +1219,14 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         t.set_disk(node, i);
     }
     // Every IOC3 port, under the PCI bus its card is on, as a PCI memory port at BAR0 + offset: the range `ioc3ser` claims and the
-    // HAL reports, and what HalTranslateBusAddress takes for that bus. The BaseIO's port A is the console. Unknown: the UART's clock
-    // and interrupt level, so no baud clock or interrupt is listed. Last, so a full tree costs ports and not a disk.
+    // HAL reports, and what HalTranslateBusAddress takes for that bus, with the card's interrupt. The BaseIO's port A is the console.
+    // Unknown: the UART's clock, so no baud clock is listed. Last, so a full tree costs ports and not a disk.
     let mut next_key = [0u32; 2];
-    for &(bus, bar0) in ioc3s {
+    for &(bus, bar0, level) in ioc3s {
         let Some(parent) = (if bus == 0 { Some(pci) } else { pci1 }) else { continue };
         for (offset, console) in [(serial_nodes::PORT_A, bus == 0 && bar0 == IOC3_PCI), (serial_nodes::PORT_B, false)] {
             let mut res = [0u8; serial_nodes::NODE_BYTES];
-            let n = serial_nodes::node_list(bar0, offset, &mut res);
+            let n = serial_nodes::node_list(bar0, offset, level, &mut res);
             let flags = INPUT | OUTPUT | if console { CONSOLE_IN | CONSOLE_OUT } else { 0 };
             if t.add(Some(parent), CONTROLLER, SERIAL_CONTROLLER, flags, next_key[bus as usize % 2], "IOC3-UART", &res[..n]).is_none() {
                 arcfw::p!("tree full: no node for the IOC3 port at PCI {:#x}\n", bar0 + offset);

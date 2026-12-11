@@ -340,15 +340,14 @@ fn what_the_ports_do_not_encode_is_refused() {
     assert!(table::allowed("glBegin"));
     assert!(!table::allowed("glColor3ub"), "packed");
     assert!(!table::allowed("glVertex2s"), "packed");
-    assert!(!table::allowed("glTexGeni"), "integer conversion unknown");
-    assert!(!table::allowed("glColorTableParameteriv"));
+    assert!(table::allowed("glTexGeni"), "the integer conversion is known");
+    assert!(table::allowed("glColorTableParameteriv"));
     assert!(!table::allowed("glDrawPixels"), "not in the map");
     assert!(!table::allowed("glNewList"), "located only");
-    assert_eq!(table::find("glTexGeni").map(|e| e.kind()), Some(Kind::IntegerForm));
+    assert_eq!(table::find("glTexGeni").map(|e| e.kind()), Some(Kind::Encoded));
     assert_eq!(table::find("glColor4b").map(|e| e.kind()), Some(Kind::Packed));
     let packed = table::ESTABLISHED.iter().filter(|e| e.kind() == Kind::Packed).count();
-    let ints = table::ESTABLISHED.iter().filter(|e| e.kind() == Kind::IntegerForm).count();
-    assert_eq!((packed, ints), (38, 3));
+    assert_eq!(packed, 38);
 }
 
 #[test]
@@ -366,4 +365,51 @@ fn the_privileged_tokens_never_come_out_of_the_encoders() {
         assert!(t < 0x1d0, "{t:#x}");
         at += glwire::command_len(t).unwrap();
     }
+}
+
+fn words(f: impl FnOnce(&mut Vec<u32>) -> bool) -> (bool, Vec<u32>) {
+    let mut v = Vec::new();
+    let ok = f(&mut v);
+    (ok, v)
+}
+
+#[test]
+fn texgen_sends_the_mode_as_an_integer_and_the_plane_integers_as_exact_floats() {
+    let (_, w) = words(|v| {
+        token::texgen_mode(v, 0x2000, 0x2400);
+        true
+    });
+    assert_eq!(w, [0x14, 0x2000, 0x2500, 0x2400, 0, 0, 0, 0, 0, 0]);
+    let (ok, w) = words(|v| token::texgen_iv(v, 0x2001, 0x2501, &[1, -2, 3, 4]));
+    assert!(ok);
+    assert_eq!(w, [0x14, 0x2001, 0x2501, 1.0f32.to_bits(), (-2.0f32).to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits(), 0, 0, 0]);
+    let (ok, w) = words(|v| token::texgen_iv(v, 0x2000, 0x81f6, &[1, 2, 3, 4, 5, 6, 7]));
+    assert!(ok);
+    assert_eq!((w.len(), w[9]), (10, 7.0f32.to_bits()));
+    // the mode name takes its first integer unchanged; a short vector or another name writes nothing
+    let (ok, w) = words(|v| token::texgen_iv(v, 0x2000, 0x2500, &[0x2400]));
+    assert!(ok && w[3] == 0x2400);
+    for (name, v) in [(0x2501u32, &[1, 2, 3][..]), (0x81f6, &[1, 2, 3, 4]), (0x1234, &[1, 2, 3, 4]), (0x2500, &[])] {
+        let (ok, w) = words(|e| token::texgen_iv(e, 0x2000, name, v));
+        assert!(!ok && w.is_empty(), "{name:#x}");
+    }
+}
+
+#[test]
+fn a_colour_table_parameter_from_integers_is_the_float_form_of_the_same_numbers() {
+    let (_, w) = words(|v| {
+        token::color_table_parameter_iv(v, 0x8000, 0x80d6, [2, -1, 0, 100]);
+        true
+    });
+    assert_eq!(w, [0xeb, 0x8000, 0x80d6, 2.0f32.to_bits(), (-1.0f32).to_bits(), 0, 100.0f32.to_bits()]);
+    assert!(glwire::check(&w).is_ok());
+    assert!(glwire::check(&words(|v| token::texgen_iv(v, 0x2000, 0x2501, &[1, 2, 3, 4])).1).is_ok());
+}
+
+#[test]
+fn a_clear_colour_is_clamped_to_zero_and_one_and_a_nan_goes_through() {
+    let mut w = Vec::new();
+    token::clear_color(&mut w, [-0.5, 2.0, 0.25, f32::NAN]);
+    assert_eq!(w[..4], [0x1d, 0, 1.0f32.to_bits(), 0.25f32.to_bits()]);
+    assert!(f32::from_bits(w[4]).is_nan());
 }

@@ -9,6 +9,13 @@ use pic::{Config, Head};
 /// The IOC4's INTA pin.
 pub const IOC4_PIN: u32 = pic::irq::pin_of(ioc4::DEVICE, 0) as u32;
 use pic::cfg::{IOC4_BAR0, ISP12160_BAR1};
+
+/// The resource list of the SerialController node for the IOC4's UART 1, which `ioc4ser` takes: a memory port at its bus address
+/// and the interrupt with the bus level the HAL translates (the INTA pin plus one). Returns the bytes used.
+pub fn uart_node(out: &mut [u8; 40]) -> usize {
+    let level = IOC4_PIN + 1;
+    resource_list(out, &[(1, [IOC4_BAR0 + ioc4::uart(1) as u32, 0, ioc4::uart::PORT_LEN]), (2, [level, level, 0])], &[])
+}
 const BAUD: u32 = 9600;
 /// The VPro's crossbar port, which cannot be the Bedrock's; zero without the board.
 #[cfg(feature = "vpro")]
@@ -31,6 +38,9 @@ struct State {
     pcix: [bool; BUSES],
     /// The second PIC's occupied-device masks, filled by `probe`.
     second_present: [u8; 2],
+    /// A PCI-to-PCI bridge `probe` found on head 0: its device (0: none) and the mask of devices that answered behind it.
+    bridge: u8,
+    behind_present: u16,
 }
 
 /// PCI buses of the most PICs a board has.
@@ -41,7 +51,7 @@ const BUSES: usize = pic::pics::MAX * pic::HEADS as usize;
 static WINDOWS: Global<core::mem::MaybeUninit<Windows>> = Global::new(core::mem::MaybeUninit::zeroed());
 
 static STATE: Global<State> =
-    Global::new(State { uart: 0, second: false, err: [0; BUSES], raw: [0; BUSES], id: [0; BUSES], speed: [0; BUSES], pcix: [false; BUSES], second_present: [0; 2] });
+    Global::new(State { uart: 0, second: false, err: [0; BUSES], raw: [0; BUSES], id: [0; BUSES], speed: [0; BUSES], pcix: [false; BUSES], second_present: [0; 2], bridge: 0, behind_present: 0 });
 
 /// The console's UART, through head 0's window; the register lane is `reg`'s.
 pub fn uart() -> u32 {
@@ -61,6 +71,12 @@ fn pics() -> pic::Pics {
 pub fn second() -> Option<pic::block::Second> {
     let st = STATE.m();
     st.second.then_some(pic::block::Second { widget: pic::SECOND_WIDGET, present: st.second_present })
+}
+
+/// The bridge on head 0 and the bus behind it, for the platform block; `None` when `probe` found no bridge or nothing behind it.
+pub fn behind() -> Option<pic::behind::Behind> {
+    let st = STATE.m();
+    pic::behind::Behind::new(st.bridge, pic::behind::SECONDARY_BUS, st.behind_present)
 }
 
 /// Whether `widget` answers with a PIC's identity word (in either byte order). An empty widget reads zero or takes a bus error.
@@ -180,6 +196,11 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             if class >> 16 == 3 {
                 plat.vga = true;
             }
+            // a PCI-to-PCI bridge (the Tezro's PCI2050 at device 2) is numbered and opened, then the bus behind it is read
+            if head == 0 && id == pic::behind::ID && class >> 8 == 0x0604 {
+                h.program_bridge(&mut bus, dev);
+                probe_behind(h, dev);
+            }
             // the BCM5701's driver reads its BAR from configuration space, so it must be set before NT starts
             if head == 0 && id == 0x1645_14e4 {
                 h.place_bar(&mut bus, dev, pic::cfg::onboard_bar(id).unwrap());
@@ -197,6 +218,18 @@ pub fn probe(plat: &mut Ip35) -> Probed {
     STATE.m().second_present = [masks[2] as u8, masks[3] as u8];
     publish_disks(plat, &found, nfound);
     (found, nfound, masks[0], masks[1])
+}
+
+/// Reads devices 0 to 15 behind the bridge at `bridge` through the head's type-1 window and records the ones that answer.
+fn probe_behind(h: Head, bridge: u8) {
+    let (st, mut bus) = (STATE.m(), Bus);
+    st.bridge = bridge;
+    for dev in 0..pic::behind::DEVICES {
+        h.write(&mut bus, pic::cfg::CFG1_SELECT, pic::cfg::select(pic::behind::SECONDARY_BUS, dev));
+        let Some(id) = guarded_read(va(h.base() + pic::cfg::CFG1)).filter(|&id| id != 0xffff_ffff && id != 0) else { continue };
+        st.behind_present |= 1 << dev;
+        arcfw::p!("PCI2050 at head 0 device {}, bus {} device {}: {:04x}:{:04x}\n", bridge, pic::behind::SECONDARY_BUS, dev, id as u16, (id >> 16) as u16);
+    }
 }
 
 /// The way back to IRIX: every head the stage brought up returns to big-endian system mode, which the stock PROM expects.

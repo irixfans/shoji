@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the toolchain image like drivers/newport-dll/build.sh. Builds /w/out/gr2.dll, the display driver DLL
-# for stock win32k.sys, and checks its shape.
+# for stock win32k.sys (the ship build: it answers no test escape) and /w/out/gr2-bench.dll (with the test escapes), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -32,3 +32,6 @@ build() { # NAME FEATURES
   python3 -I $S/tools/toolchain/check-videoport.py $1.dll --allow win32k.sys:$ALLOWED --require EngCreateBitmap
 }
 build gr2 ""
+build gr2-bench test-hooks
+# the feature must change the image, or the bench checks would read a build that answers nothing
+if cmp -s gr2.dll gr2-bench.dll; then echo "gr2-bench.dll equals the ship build" >&2; exit 1; fi

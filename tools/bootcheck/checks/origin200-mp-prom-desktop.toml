@@ -1,5 +1,5 @@
 name = "origin200-mp-prom-desktop"
-about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. QEMU's VGA card is the display and the disk is the one origin200-mp-setup made, kept and refreshed, as origin200-mp-desktop. Never booted on that disk: the screen hashes come from origin200-mp-setup, which are themselves borrowed and unverified."""
+about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. QEMU's VGA card is the display and the disk is the one origin200-mp-setup made, kept and booted as Setup left it, as origin200-mp-desktop. Never booted on that disk: the screen hashes come from origin200-mp-setup, which are themselves borrowed and unverified."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-mp-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

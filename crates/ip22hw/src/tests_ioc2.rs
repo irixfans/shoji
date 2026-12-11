@@ -40,6 +40,61 @@ mod ioc {
 
 }
 
+mod beeper {
+    use crate::rec::Recorder;
+    use ioc2::beeper::*;
+
+    #[test]
+    fn the_divisor_is_the_timer_clock_over_the_pitch() {
+        assert_eq!(divisor(1000), Some(1193));
+        assert_eq!(divisor(440), Some(2711));
+        assert_eq!(divisor(0), None);
+        // IRIX caps the pitch at 12500 Hz
+        assert_eq!(divisor(20_000), divisor(12_500));
+        assert_eq!(divisor(37), Some(32243));
+        // below 19 Hz the divisor leaves 16 bits
+        assert_eq!(divisor(18), None);
+        assert_eq!(divisor(19), Some(62789));
+    }
+
+    #[test]
+    fn the_lane_flips_as_the_other_byte_devices_do() {
+        assert_eq!(PROBE_ADDR, 0x8_0040);
+        assert_eq!(port_addr(PORT_COUNTER2), 0x8_0041);
+        assert_eq!(port_addr(PORT_SPEAKER), 0x8_0062);
+    }
+
+    #[test]
+    fn init_selects_counter_2_and_opens_the_gate_keeping_the_other_bits() {
+        let mut r = Recorder::new();
+        r.set(8, port_addr(PORT_SPEAKER), 0x30);
+        init(&mut r);
+        assert_eq!(r.writes8(), [(port_addr(PORT_CONTROL), 0xb6), (port_addr(PORT_SPEAKER), 0x31)]);
+    }
+
+    #[test]
+    fn a_tone_loads_the_divisor_low_then_high_and_turns_the_speaker_on() {
+        let mut r = Recorder::new();
+        r.set(8, port_addr(PORT_SPEAKER), SPEAKER_GATE as u32);
+        assert!(tone(&mut r, 1000));
+        assert_eq!(
+            r.writes8(),
+            [(port_addr(PORT_COUNTER2), 0xa9), (port_addr(PORT_COUNTER2), 0x04), (port_addr(PORT_SPEAKER), 0x03)]
+        );
+    }
+
+    #[test]
+    fn zero_silences_and_a_pitch_out_of_range_is_refused_untouched() {
+        let mut r = Recorder::new();
+        r.set(8, port_addr(PORT_SPEAKER), 0x03);
+        assert!(tone(&mut r, 0));
+        assert_eq!(r.writes8(), [(port_addr(PORT_SPEAKER), 0x01)]);
+        let mut r = Recorder::new();
+        assert!(!tone(&mut r, 5));
+        assert!(r.writes8().is_empty());
+    }
+}
+
 mod int3 {
     #[cfg(test)]
     mod tests {

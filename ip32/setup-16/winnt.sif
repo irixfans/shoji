@@ -31,11 +31,11 @@ TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
 OemSkipWelcome = 1
 OEMBlankAdminPassword = 1
 
-; Setup's own screens run at 640 x 480; the installed system runs crime.sys at 1024 x 768, 16 bits
+; Setup's own screens run at 640 x 480; the installed system runs crime.sys at 1280 x 1024, 16 bits
 [Display]
 ConfigureAtLogon = 0
 BitsPerPel = 16
-XResolution = 1024
-YResolution = 768
+XResolution = 1280
+YResolution = 1024
 VRefresh = 60
 AutoConfirm = 1

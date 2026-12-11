@@ -74,10 +74,10 @@ class Variants(unittest.TestCase):
     def test_depths_are_modes_the_gbe_offers_at_that_size(self):
         text = (REPO / "crates/gbe/src/mode.rs").read_text()
         self.assertIn("DEPTHS: [Depth; 3] = [Depth::Bits8, Depth::Bits16, Depth::Bits32]", text)
-        self.assertIn("width: 1024, height: 768", text)
+        self.assertIn("width: 1280, height: 1024", text)
         for name, bits in (("setup-16", 16), ("setup-32", 32)):
             d = sif(IP32 / name)["Display"]
-            self.assertEqual((d["XResolution"], d["YResolution"], d["BitsPerPel"]), ("1024", "768", str(bits)))
+            self.assertEqual((d["XResolution"], d["YResolution"], d["BitsPerPel"]), ("1280", "1024", str(bits)))
 
     def test_depth_variants_keep_ip32_setups_installed_checks(self):
         for name in ("setup-16", "setup-32"):
@@ -107,6 +107,13 @@ class Server(unittest.TestCase):
             s = sif(IP32 / name)
             self.assertNotIn("LicenseFilePrintData", s)
             self.assertNotIn("AdvServerType", s["GuiUnattended"])
+
+    def test_every_answer_file_asks_for_the_scene_checks_mode(self):
+        # the drawing and OpenGL checks are written for 1280 x 1024; no 1024 x 768 set is left
+        for d in (HERE, *(IP32 / n for n in VARIANTS)):
+            with self.subTest(d.name):
+                disp = sif(d)["Display"]
+                self.assertEqual((disp["XResolution"], disp["YResolution"]), ("1280", "1024"))
 
     def test_the_server_file_stays_at_the_base_depth(self):
         self.assertEqual(sif(IP32 / "setup-server")["Display"]["BitsPerPel"], str(VARIANTS["setup-server"]))

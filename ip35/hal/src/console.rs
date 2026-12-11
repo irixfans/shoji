@@ -49,7 +49,7 @@ fn console_port(u: Uart) -> (u32, u32) {
 }
 
 /// The range `HalReportResourceUsage` reports: the port the HAL itself drives, in the terms the serial drivers claim theirs (PCI bus,
-/// bus address, memory space). Not reported: the port `ioc3ser` or `ioc4ser` takes, which would need their `HAL_REPORTED` set.
+/// bus address, memory space). Not reported: the port `ioc3ser` or `ioc4ser` takes.
 /// Unknown: whether stock `Serial`'s conflict test compares those terms (design probe P).
 pub fn range(u: Uart, at: Pci) -> Range {
     let (off, length) = console_port(u);
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_reported_port_is_not_the_one_the_serial_drivers_claim() {
-        // ioc3ser claims port B and ioc4ser UART 1; their claims do not override a HAL conflict
+        // ioc3ser claims port B and ioc4ser UART 1, which the HAL must not report: the HAL's report is for the console port only
         assert_ne!(range(Uart::Ioc3(0), Pci { bus: 1, bar0: 0 }).start, ioc3::uart::PORT_B);
         assert_ne!(range(Uart::Ioc4(0), Pci { bus: 0, bar0: 0 }).start, ioc4::uart(1));
     }

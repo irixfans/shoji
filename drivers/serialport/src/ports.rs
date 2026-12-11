@@ -146,18 +146,16 @@ pub const MAX_PORTS: usize = 8;
 /// The count, then per port a full descriptor: interface, bus, version, count and one four-word Port descriptor.
 const CLAIM_WORDS: usize = 1 + MAX_PORTS * 8;
 
-/// The resource list `IoReportResourceUsage` takes for a driver's ports, and whether it may override a conflict.
+/// The resource list `IoReportResourceUsage` takes for a driver's ports.
 pub struct Claim {
     list: [u32; CLAIM_WORDS],
     len: usize,
-    pub override_conflict: bool,
 }
 
 impl Claim {
-    /// One full descriptor per node, as a node can sit on its own bus. `hal_reported`: the HAL has already claimed the
-    /// range, so a conflict with it is expected.
-    pub fn new(nodes: impl IntoIterator<Item = PortNode>, hal_reported: bool) -> Claim {
-        let mut c = Claim { list: [0; CLAIM_WORDS], len: 1, override_conflict: hal_reported };
+    /// One full descriptor per node, as a node can sit on its own bus.
+    pub fn new(nodes: impl IntoIterator<Item = PortNode>) -> Claim {
+        let mut c = Claim { list: [0; CLAIM_WORDS], len: 1 };
         for node in nodes.into_iter().take(MAX_PORTS) {
             let flags = u32::from(!node.memory);
             c.list[0] += 1;
@@ -275,13 +273,14 @@ extern "C" {
     ) -> NtStatus;
 }
 
-/// Claims the ports for the driver in one report; an overlapping claim that is not overridden is an error.
-pub unsafe fn claim_ports(driver: *mut c_void, claim: &Claim) -> Result<(), NtStatus> {
+/// Claims the ports for the driver in one report and says whether it overlapped an earlier claim. The HAL reports every UART
+/// range it knows, ours included, so an overlap is overridden: the kernel's own conflict test is untested (design probe P).
+pub unsafe fn claim_ports(driver: *mut c_void, claim: &Claim) -> Result<bool, NtStatus> {
     let words = claim.words();
-    call(driver, words.as_ptr(), 4 * words.len() as u32, claim.override_conflict)
+    call(driver, words.as_ptr(), 4 * words.len() as u32, true)
 }
 
-unsafe fn call(driver: *mut c_void, list: *const u32, len: u32, override_conflict: bool) -> Result<(), NtStatus> {
+unsafe fn call(driver: *mut c_void, list: *const u32, len: u32, override_conflict: bool) -> Result<bool, NtStatus> {
     let mut class = UnicodeString { length: 0, max: 0, buffer: null() };
     RtlInitUnicodeString(&mut class, wstr!("LOADED SERIAL DRIVER RESOURCES"));
     let mut conflict = 0u8;
@@ -291,14 +290,14 @@ unsafe fn call(driver: *mut c_void, list: *const u32, len: u32, override_conflic
     } else if conflict != 0 && !override_conflict {
         Err(CONFLICTING_ADDRESSES)
     } else {
-        Ok(())
+        Ok(conflict != 0)
     }
 }
 
 /// Gives back the driver's claim by reporting an empty resource list (a list count of 0).
 pub unsafe fn release(driver: *mut c_void) -> Result<(), NtStatus> {
     let none = 0u32;
-    call(driver, &none, 4, false)
+    call(driver, &none, 4, false).map(|_| ())
 }
 
 /// Calls `make(n)` for `first`, `first + 1`, ... until it does not report a name collision.

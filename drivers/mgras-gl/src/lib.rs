@@ -1,7 +1,8 @@
 //! mgrasgl.dll: the IMPACT board's OpenGL ICD. `gl-core` is the whole of it (the OpenGL state machine, the CPU rasteriser and the
 //! `Drv*` exports); this file names the head, gives the DLL an allocator and the few C library functions the compiler calls.
 //! The CPU does the geometry and the raster; the pixels it writes go to `mgras.dll` through `ExtEscape` as a span stream, which
-//! the board's solid fills draw. No GL token or microcode is used: the board's own OpenGL path waits on the design's requests I1, I2, I6 and I7.
+//! the board's solid fills draw. With the host-interface microcode running the context also sends its GL tokens (`dll`), which the screen
+//! does not depend on: the board's own frames wait on the design's requests I1, I2, I6 and I7.
 // a host test binary has std, a panic handler and a C library of its own
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_builtins)]
@@ -9,6 +10,10 @@
 extern crate alloc;
 
 pub mod board;
+#[cfg(not(test))]
+mod dll;
+pub mod submit;
+pub mod tables;
 #[cfg(test)]
 mod board_tests;
 
@@ -38,7 +43,14 @@ pub extern "C" fn alloc_error_handler(_size: usize, _align: usize) -> ! {
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn DllEntryPoint(_h: *mut c_void, _reason: u32, _r: *mut c_void) -> i32 {
+pub unsafe extern "system" fn DllEntryPoint(_h: *mut c_void, reason: u32, _r: *mut c_void) -> i32 {
+    // DLL_PROCESS_ATTACH
+    #[cfg(not(test))]
+    if reason == 1 {
+        gl_core::icd::register_geometry(dll::attach);
+    }
+    #[cfg(test)]
+    let _ = reason;
     1
 }
 

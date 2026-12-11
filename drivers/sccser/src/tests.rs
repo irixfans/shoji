@@ -32,3 +32,18 @@ fn the_install_file_makes_a_system_start_service_in_group_base_for_this_file() {
     let default = inf.split("[DisableStockSerial]").next().unwrap();
     assert!(!default.contains("Services\\Serial"));
 }
+
+#[test]
+fn the_baud_clock_is_the_3_672_mhz_the_prom_and_irix_use_whatever_the_ioc2_selects() {
+    scc::init(BAUD_CLOCK_HZ);
+    assert_eq!(BAUD_CLOCK_HZ, 3_672_000);
+    assert_eq!(Scc::divisor(9600), Some(10));
+    assert_eq!(Scc::divisor(38_400), Some(1));
+    assert_eq!(Scc::divisor(115_200), None, "3.672 MHz cannot make it");
+}
+
+#[test]
+fn the_receiver_interrupts_and_the_tree_gives_the_vector() {
+    assert!(Scc::INTERRUPTS);
+    assert!(unsafe { Scc::locate(0).unwrap() }.irq.is_none(), "an interrupt comes from the firmware node, never from here");
+}

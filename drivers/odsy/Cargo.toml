@@ -7,6 +7,10 @@ description = "VideoPort miniport (odsy.sys) for the VPro (Odyssey) board: takes
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# answers `IOCTL_SAY`, the display driver's console line for the bench checks; a ship miniport does not
+test-hooks = []
+
 [dependencies]
 odsy = { path = "../../crates/odsy" }
 mmio = { path = "../../crates/mmio", default-features = false }

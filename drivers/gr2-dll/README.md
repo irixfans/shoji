@@ -12,4 +12,4 @@ then attaches to the board without writing to it.
 [`crates/gr2`](../../crates/gr2/src/tests.rs) drives the head through `gdi-core`'s `Driver` path against a recording board model.
 
 **OpenGL.** `GL` is on with `glesc::CPU_ONLY`, the one pixel format, for [`gr2gl.dll`](../gr2-gl).
-`tools/build drivers` (or `build.sh` in the toolchain image) makes `gr2.dll` and checks that it imports only the engine calls the platform makes.
+`tools/build drivers` (or `build.sh` in the toolchain image) makes `gr2.dll`, the ship build (it answers no test escape), and `gr2-bench.dll`, the same with the stats, reset and say escapes (`test-hooks`), and checks that they import only the engine calls the platform makes.

@@ -19,7 +19,7 @@ use arcfw::disk::Disk;
 use arcfw::env::{Env, NvBlock, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
-use arcfw::stage::{Exit, Layout, Platform};
+use arcfw::stage::{Exit, Layout, Platform, Time};
 use arcfw::status::*;
 use arcfw::tree::*;
 
@@ -58,7 +58,8 @@ const SHADOW_RESERVE: u32 = 2 << 20;
 #[cfg(not(feature = "newport"))]
 const SHADOW_RESERVE: u32 = 0;
 const SHADOW_PHYS: u32 = RAM_BYTES - SHADOW_RESERVE;
-/// The R4400SC's secondary cache, 1 MiB in the iris model; the line comes from Config.SB.
+/// The R4400SC's secondary cache, 1 MiB in the iris model (approximation: no document gives the module's size); the line comes
+/// from Config.SB. The R4600, R4700 and R5000 size theirs from EEPROM word 17, which the HAL decodes.
 const SC_BYTES: u32 = 1 << 20;
 /// Config.SC set means no secondary cache.
 const SC: u32 = 1 << 17;
@@ -514,6 +515,22 @@ struct Ip22 {
 static PLAT: Global<Ip22> = Global::new(Ip22 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0 });
 static NV: Global<Option<NvBlock<'static>>> = Global::new(None);
 
+/// Device registers by KSEG1 word, the only width the DS1386's lanes are known to take (the PROM's `lw` and `sw`).
+struct Words;
+impl mmio::Io for Words {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        assert_eq!(bytes, 4, "word registers only");
+        u64::from(unsafe { read_volatile(kseg1(pa as u32) as *const u32) })
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        assert_eq!(bytes, 4, "word registers only");
+        unsafe { write_volatile(kseg1(pa as u32) as *mut u32, v as u32) }
+    }
+    fn sync(&mut self) {
+        unsafe { asm!("sync", options(nostack)) };
+    }
+}
+
 impl Platform for Ip22 {
     fn put(&mut self, b: u8) {
         unsafe {
@@ -553,6 +570,10 @@ impl Platform for Ip22 {
     /// stored through KSEG0 is what the kernel runs.
     fn flush_caches(&mut self) {
         flush_caches();
+    }
+    fn rtc(&mut self) -> Option<Time> {
+        let t = ds1386::read_time(&mut Words)?;
+        Some(Time { year: t.year, month: u16::from(t.month), day: u16::from(t.day), hour: u16::from(t.hour), minute: u16::from(t.minute), second: u16::from(t.second) })
     }
     fn exit(&mut self, why: Exit) -> ! {
         arcfw::p!("[arc] {:?}\n", why);
@@ -804,17 +825,17 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     // the first boot with STOP 0x1E on an unclaimed node). The Indigo2's INT2 layout is unknown, so only the Indy lists them.
     #[cfg(not(feature = "indigo2"))]
     for n in 0..nodes::SCC_PORTS.len() {
-        let mut ser = [0u8; 40];
+        let mut ser = [0u8; 72];
         let k = nodes::serial_resources(&mut ser, n);
         t.add(Some(bus), CONTROLLER, SERIAL_CONTROLLER, IO, n as u32, nodes::SERIAL_NODE, &ser[..k]).expect("tree");
     }
     // Display data: version, REX3 base, width, height, bits per pixel, bitplanes, the XMAP9 mode in use
-    // (not read), shadow base and size. IoQueryDeviceDescription finds a controller only under the bus
+    // (not read), shadow base and size, and 1 on an Indigo2. IoQueryDeviceDescription finds a controller only under the bus
     // adapter, as on the Jazz trace.
     #[cfg(feature = "newport")]
     {
-        let mut disp = [0u8; 60];
-        let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES]);
+        let mut disp = [0u8; 64];
+        let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES, cfg!(feature = "indigo2") as u32]);
         // Setup takes the first display controller and maps its identifier through the OEM CD's [Map.Display]. The miniport and the
         // HAL read this node's data; no stand-in node goes ahead of it.
         for (key, id) in nodes::DISPLAY_NODES.iter().enumerate() {

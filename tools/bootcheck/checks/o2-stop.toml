@@ -1,5 +1,5 @@
 name = "o2-stop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB) as o2-gdi-scene-8 (crime.sys at 1280 x 1024 x 8, our display driver crime.dll), plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windo2 HAL takes the display back from crime.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved forty seconds later."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) as o2-gdi-scene-8 (crime.sys at 1280 x 1024 x 8, our display driver crime.dll), plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windo2 HAL takes the display back from crime.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved forty seconds later."""
 run = "tools/bootcheck/boot o2-stop"
 
 [[marker]]

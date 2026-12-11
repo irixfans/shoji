@@ -16,6 +16,7 @@ pub mod dma;
 pub mod rtc;
 pub mod bootvars;
 pub mod nic;
+pub mod pds;
 pub mod fault;
 pub mod console;
 pub mod serial;

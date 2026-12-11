@@ -3,11 +3,7 @@ name = "envtest"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "A native NT program the Indy restart check runs in place of autochk.exe: reads and sets one boot variable through the kernel's system-environment calls"
-
-[features]
-# The Origin 300 return check's program: sets OSMODE=irix and restarts on the first boot, and reports on the second.
-osmode = []
+description = "envtest.exe: a Win32 console program the Indy restart check starts from a Run value; reads and sets one boot variable through the kernel's system-environment calls"
 
 [lib]
 crate-type = ["rlib"]
@@ -15,7 +11,7 @@ crate-type = ["rlib"]
 [dependencies]
 nt-mem = { path = "../../../crates/nt-mem" }
 
-# built for the NT target only, by build.sh
+# built for the NT target only, by build.sh; the host runs its tests with `cargo test`
 [workspace]
 
 [profile.release]

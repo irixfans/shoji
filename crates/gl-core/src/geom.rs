@@ -91,6 +91,13 @@ pub trait Geometry {
     /// `glFlush` and `glFinish` ended a board frame; `finish` waits until the board is done.
     fn flush(&mut self);
     fn finish(&mut self);
+    /// Whether the board takes the entry point `name` (`glVertex3f`): `DrvSetContext` points every other slot of the dispatch table at a stub
+    /// that raises `GL_INVALID_OPERATION` while this context is current. The default takes every one.
+    fn allows(&self, _name: &str) -> bool {
+        true
+    }
+    /// The context is being deleted (`DrvDeleteContext`): give back what the board holds for it. Called once, before the back end is dropped.
+    fn delete(&mut self) {}
 }
 
 /// Whether the CPU vertex pipeline and rasteriser keep running beside an attached back end.
@@ -148,6 +155,14 @@ pub(crate) struct GeomLink {
     pub refused: u32,
 }
 
+impl Drop for GeomLink {
+    fn drop(&mut self) {
+        if let Some(b) = self.be.as_mut() {
+            b.delete();
+        }
+    }
+}
+
 impl GeomLink {
     pub(crate) fn new() -> Self {
         GeomLink { be: None, cpu: CpuPath::Skip, frame: Frame::Idle, fresh: true, route: Route::Cpu, dirty: dirty::ALL, can: false, refused: 0 }
@@ -169,6 +184,16 @@ impl<R: crate::raster::Raster> crate::gl::Gl<R> {
         self.geom.frame = Frame::Idle;
         self.geom.fresh = true;
         self.geom.be.take()
+    }
+
+    /// Whether a back end is attached.
+    pub fn has_geometry(&self) -> bool {
+        self.geom.be.is_some()
+    }
+
+    /// Whether the attached back end takes the entry point `name`; true with none attached.
+    pub fn allows(&self, name: &str) -> bool {
+        self.geom.be.as_ref().is_none_or(|b| b.allows(name))
     }
 
     /// Whether the latest frame was drawn by the back end.

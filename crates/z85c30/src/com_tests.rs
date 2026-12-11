@@ -165,3 +165,40 @@ fn put_writes_the_channel_s_own_data_port_one_byte_at_a_time() {
     assert_eq!(s.sent(false), b"b");
     assert_eq!(s.sent(true), b"");
 }
+
+#[test]
+fn the_receive_interrupt_follows_the_channels_own_character_and_drops_when_it_is_read() {
+    let (mut s, mut c) = up(true, 9600);
+    assert!(!c.interrupt_pending(&mut s));
+    c.enable_rx_interrupt(&mut s);
+    assert_eq!(s.wr(true, 9), 0x08, "master enable");
+    assert_eq!(s.wr(true, 1), 0x10, "received characters, nothing else");
+    assert!(!s.irq());
+    s.inject_rx(true, b'q', 0);
+    assert!(c.interrupt_pending(&mut s) && s.irq());
+    // the other channel is not this one's business
+    s.inject_rx(false, b'z', 0);
+    let mut b = Com::new(Scc::IOC2.b, PCLK);
+    assert!(b.interrupt_pending(&mut s), "channel B has its own character");
+    c.disable_interrupts(&mut s);
+    assert!(!s.irq(), "the channel's sources are off");
+    assert_eq!(s.wr(true, 9), 0x08, "the master enable stays for the other channel");
+    assert_eq!(c.get(&mut s), b'q');
+    assert!(!c.interrupt_pending(&mut s));
+}
+
+#[test]
+fn setting_the_rate_keeps_the_receive_interrupt_on() {
+    let (mut s, mut c) = up(true, 9600);
+    c.enable_rx_interrupt(&mut s);
+    c.set_baud(&mut s, divisor(PCLK, 19_200).unwrap(), line_control(0, 0, 8).unwrap());
+    assert_eq!(s.wr(true, 1), 0x10);
+    assert!(s.baud(true).is_some());
+}
+
+#[test]
+fn enabling_the_interrupt_ends_the_one_under_service() {
+    let (mut s, mut c) = up(true, 9600);
+    c.enable_rx_interrupt(&mut s);
+    assert_eq!(s.ius_resets, 1);
+}

@@ -26,6 +26,8 @@ const R5000_PAGE_INVALIDATE_S: u8 = 0x17;
 const R5K_SE: u32 = 1 << 12;
 const R5K_SC_ABSENT: u32 = 1 << 17;
 const R5K_SS_SHIFT: u32 = 20;
+/// SS code 3: no secondary cache.
+const R5K_SS_NONE: u32 = 3;
 /// R10000 Config: SS size code and SB line bit (chips r10000_identity, from Linux).
 const R10K_SS_SHIFT: u32 = 16;
 const R10K_SB: u32 = 1 << 13;
@@ -59,19 +61,20 @@ impl Geometry {
         Geometry { cpu: Cpu::R5000, d_size: 32 * 1024, d_line: 32, i_size: 32 * 1024, i_line: 32, s_size: 0, s_line: 0, pte_cache: 3 << 3 };
 
     /// R10000 family: 32 KiB two-way primaries with 32-byte data and 64-byte instruction lines, and a secondary cache.
+    /// K0 stays 3 as the PROM leaves it on every CPU; only IRIX writes 5 (chips `prom-r5000.md`, crime `r5000.md`), so the
+    /// mapped pages the HAL flushes through take the same attribute.
     pub const fn r10000(s_size: u32, s_line: u32) -> Geometry {
         Geometry { cpu: Cpu::R10000, d_size: 32 * 1024, d_line: 32, i_size: 32 * 1024, i_line: 64, s_size, s_line, pte_cache: 3 << 3 }
     }
 
-    /// What PRId and Config say. An R5000's secondary cache counts only while Config.SE is set (the firmware leaves it
-    /// undefined or clear; a disabled cache holds nothing to maintain). Config.SS code 3 is unknown (chips r5000 page): it
-    /// is swept as 2 MiB, the largest known size, which can only repeat sets, never miss one that the code-0 to 2 sizes cover.
+    /// What PRId and Config say. An R5000's secondary cache counts only while Config.SE is set; Config.SS code 3 is
+    /// "none" (NEC VR5000 manual table 6-12, established).
     pub fn probe(prid: u32, config: u32) -> Geometry {
         if is_r10000_family(prid) {
             Geometry::r10000(512 * 1024 << ((config >> R10K_SS_SHIFT) & 7), if config & R10K_SB != 0 { 128 } else { 64 })
-        } else if config & R5K_SC_ABSENT == 0 && config & R5K_SE != 0 {
+        } else if config & R5K_SC_ABSENT == 0 && config & R5K_SE != 0 && (config >> R5K_SS_SHIFT) & 3 != R5K_SS_NONE {
             let code = (config >> R5K_SS_SHIFT) & 3;
-            Geometry { s_size: 512 * 1024 << code.min(2), s_line: 32, ..Geometry::R5000 }
+            Geometry { s_size: 512 * 1024 << code, s_line: 32, ..Geometry::R5000 }
         } else {
             Geometry::R5000
         }
@@ -190,8 +193,8 @@ fn with_page<B: Backend, R>(b: &mut B, g: &Geometry, color: u32, pfn: u32, f: im
 }
 
 /// The R5000 secondary page holding frame `pfn`, by its KSEG0 address: Linux issues the page operation on KSEG0 and
-/// whether the index is virtual or physical is unknown (chips r5000 page), so the address that is both is used. RAM
-/// below 512 MiB only; the HAL keeps NT inside the first 256 MiB.
+/// whether the index is virtual or physical is unknown (chips r5000 page), so the address that is both is used. It is an
+/// index operation, so only the bits below the cache size matter: a frame above 512 MiB keeps those bits.
 fn invalidate_r5000_secondary_page<B: Backend>(b: &mut B, g: &Geometry, pfn: u32, len: u32) {
     if g.cpu == Cpu::R5000 && g.s_size != 0 && len != 0 {
         quiet(b, |b| b.cache(R5000_PAGE_INVALIDATE_S, KSEG0 | ((pfn << 12) & KSEG_PAGE_MASK)));
@@ -509,10 +512,10 @@ mod tests {
         assert_eq!(Geometry::probe(0x2321, R5K_SC_ON & !(1 << 12)), Geometry::R5000);
         // SC set means absent, whatever SE says
         assert_eq!(Geometry::probe(0x2321, R5K_SC_ON | (1 << 17)), Geometry::R5000);
-        // size codes 0 and 2 are 512 KiB and 2 MiB; the unresolved code 3 is swept as the largest known
+        // size codes 0 and 2 are 512 KiB and 2 MiB; code 3 is no secondary cache, even with SC clear and SE set
         assert_eq!(Geometry::probe(0x2321, 1 << 12).s_size, 512 << 10);
         assert_eq!(Geometry::probe(0x2321, 1 << 12 | 2 << 20).s_size, 2 << 20);
-        assert_eq!(Geometry::probe(0x2321, 1 << 12 | 3 << 20).s_size, 2 << 20);
+        assert_eq!(Geometry::probe(0x2321, 1 << 12 | 3 << 20), Geometry::R5000);
     }
 
     #[test]
@@ -555,6 +558,17 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_in_the_full_window_gets_the_page_operation_at_its_own_index() {
+        // RAM above 256 MiB sits at 0x4000_0000 + offset; the secondary cache index is the low bits, which the address keeps
+        let mut r = Recorder::new();
+        flush_dcache_page(&mut r, &GS, 0x2000, 0x5_0123, PAGE);
+        let (op, addr) = *ops(&r).last().unwrap();
+        assert_eq!(op, 0x17);
+        assert_eq!(addr & 0xe000_0000, KSEG0);
+        assert_eq!(addr & (GS.s_size - 1), 0x5012_3000 & (GS.s_size - 1));
+    }
+
+    #[test]
     fn the_instruction_purge_never_touches_the_secondary_cache() {
         let mut r = Recorder::new();
         purge_icache_page(&mut r, &GS, 0, 9, PAGE);
@@ -582,6 +596,13 @@ mod tests {
 
     const R10K_SC_1M_128: u32 = (1 << 16) | (1 << 13);
     const G10: Geometry = Geometry::r10000(1 << 20, 128);
+
+    #[test]
+    fn the_r10000_maps_pages_with_the_k0_attribute_the_prom_leaves() {
+        // K0 = 3, cacheable noncoherent, on both modules; EntryLo carries it in bits 5:3
+        assert_eq!(Geometry::r10000(1 << 20, 64).pte_cache, 3 << 3);
+        assert_eq!(Geometry::r10000(1 << 20, 64).pte_cache, Geometry::R5000.pte_cache);
+    }
 
     #[test]
     fn the_r10000_secondary_size_and_line_come_from_config() {

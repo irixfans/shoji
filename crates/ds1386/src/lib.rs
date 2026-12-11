@@ -1,5 +1,6 @@
 //! Dallas DS1386 (Indy) and DS1286 (Indigo2) real-time clock: the same 14 registers, BCD, one
-//! register per word, byte access (DS1386 datasheet; design 4.8).
+//! register per word. The CPU reads and writes each as a 32-bit word with the byte in bits 7:0, as the
+//! stock PROM and the IRIX kernel do (chips platforms/ip22/prom-environment.md, devices/ds1286).
 #![no_std]
 
 use mmio::Io;
@@ -84,16 +85,24 @@ pub fn weekday(year: u16, month: u8, day: u8) -> u8 {
 
 /// The seconds register alone, for a tick log: no freeze, so it can be read from an interrupt.
 pub fn seconds<H: Io>(h: &mut H) -> Option<u8> {
-    unbcd(h.read8(reg(SECONDS)))
+    unbcd(get(h, SECONDS))
+}
+
+fn get<H: Io>(h: &mut H, n: u32) -> u8 {
+    h.read32(reg(n)) as u8
+}
+
+fn put<H: Io>(h: &mut H, n: u32, v: u8) {
+    h.write32(reg(n), v as u32);
 }
 
 /// Reads the clock; `None` when a register is not valid BCD (a dead battery reads as garbage).
 pub fn read_time<H: Io>(h: &mut H) -> Option<Time> {
-    let cmd = h.read8(reg(COMMAND));
-    h.write8(reg(COMMAND), cmd | CMD_FREEZE);
-    let r = |h: &mut H, n| h.read8(reg(n));
+    let cmd = get(h, COMMAND);
+    put(h, COMMAND, cmd | CMD_FREEZE);
+    let r = |h: &mut H, n| get(h, n);
     let (s, mi, ho, da, mo, ye) = (r(h, SECONDS), r(h, MINUTES), r(h, HOURS), r(h, DATE), r(h, MONTH), r(h, YEAR));
-    h.write8(reg(COMMAND), cmd);
+    put(h, COMMAND, cmd);
     let t = Time {
         year: decode_year(ye)?,
         month: unbcd(mo & 0x1f)?,
@@ -108,15 +117,15 @@ pub fn read_time<H: Io>(h: &mut H) -> Option<Time> {
 /// Sets the clock in 24-hour mode; false when the year does not fit the register.
 pub fn write_time<H: Io>(h: &mut H, t: &Time) -> bool {
     let Some(ye) = encode_year(t.year) else { return false };
-    let cmd = h.read8(reg(COMMAND));
-    h.write8(reg(COMMAND), cmd | CMD_FREEZE);
-    h.write8(reg(SECONDS), bcd(t.second));
-    h.write8(reg(MINUTES), bcd(t.minute));
-    h.write8(reg(HOURS), bcd(t.hour));
-    h.write8(reg(DAY), weekday(t.year, t.month, t.day) + 1);
-    h.write8(reg(DATE), bcd(t.day));
-    h.write8(reg(MONTH), bcd(t.month));
-    h.write8(reg(YEAR), ye);
-    h.write8(reg(COMMAND), cmd);
+    let cmd = get(h, COMMAND);
+    put(h, COMMAND, cmd | CMD_FREEZE);
+    put(h, SECONDS, bcd(t.second));
+    put(h, MINUTES, bcd(t.minute));
+    put(h, HOURS, bcd(t.hour));
+    put(h, DAY, weekday(t.year, t.month, t.day) + 1);
+    put(h, DATE, bcd(t.day));
+    put(h, MONTH, bcd(t.month));
+    put(h, YEAR, ye);
+    put(h, COMMAND, cmd);
     true
 }

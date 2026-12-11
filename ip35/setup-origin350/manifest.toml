@@ -45,3 +45,23 @@ source = "inf/kbdport.inf"
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"
+
+# The IO9's BCM5701, an adapter INF the Network applet reads; winnt.sif's [Network] installs it from here.
+[[file]]
+dest = "$OEM$/NET/BCM570X/OEMSETUP.INF"
+source = "drv:bcm570x/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/BCM570X/BCM570X.SYS"
+source = "build:bcm570x.sys"
+installed = ["D:/WINNT/system32/drivers/bcm570x.sys"]
+
+# The IOC4's UART 1 as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC4SER/OEMSETUP.INF"
+source = "drv:ioc4ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC4SER/IOC4SER.SYS"
+source = "build:ioc4ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc4ser.sys"]

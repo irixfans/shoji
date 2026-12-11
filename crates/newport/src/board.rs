@@ -3,24 +3,32 @@
 
 use mmio::Block;
 use crate::rex3::{Rex3, Timeout};
-use crate::{cmap, xmap9};
+use crate::{cmap, probe, xmap9};
 
-/// Two registers the firmware set: colour map 0's revision and XMAP9 chip 0's configuration.
+/// Two registers the firmware set, and what the kernel's two further board tests found when they ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Board {
     pub cmap_revision: u8,
     pub xmap_config: u8,
+    /// The planes the 12-bit write-and-read test found, when it ran ([`probe::depth`]).
+    pub probed_planes: Option<u8>,
+    /// An Indigo2's board revision, from display-bus device 0xA ([`probe::indigo2_revision`]).
+    pub indigo2_revision: Option<u8>,
 }
 
 impl Board {
-    pub fn board_revision(&self) -> u8 {
-        cmap::board_revision(self.cmap_revision)
+    pub const fn new(cmap_revision: u8, xmap_config: u8) -> Board {
+        Board { cmap_revision, xmap_config, probed_planes: None, indigo2_revision: None }
     }
 
-    /// 8 or 24 where the colour map revision says; None on board revisions 0 and 1, which the PROM tells apart by a
-    /// 12-bit write-and-read test that is not built.
+    pub fn board_revision(&self) -> u8 {
+        self.indigo2_revision.unwrap_or(cmap::board_revision(self.cmap_revision))
+    }
+
+    /// 8 or 24: the write-and-read test's answer when it ran, else the colour map's depth bit; None on board revisions 0 and
+    /// 1, whose register carries no bit, until the test has run.
     pub fn planes(&self) -> Option<u8> {
-        cmap::planes(self.cmap_revision)
+        self.probed_planes.or_else(|| cmap::planes(self.cmap_revision))
     }
 
     /// XMAP9 was configured as an 8-bit system.
@@ -35,17 +43,30 @@ impl Board {
     }
 }
 
-/// Reads the board's registers. The byte lanes must be settled first ([`xmap9::probe_lanes`]).
+/// Reads the board's registers, with no test of the planes. The byte lanes must be settled first ([`xmap9::probe_lanes`]).
 pub fn probe<B: Block>(r: &mut Rex3<B>) -> Result<Board, Timeout> {
     let cmap_revision = cmap::revision(r)?;
     r.wait_backend_idle()?;
-    Ok(Board { cmap_revision, xmap_config: xmap9::read_config(r) })
+    Ok(Board::new(cmap_revision, xmap9::read_config(r)))
+}
+
+/// The same, then the planes the way the kernel's `fbdepth` finds them: an Indigo2 always runs the write-and-read test (and
+/// takes its board revision from device 0xA), an Indy only when the colour map's board revision is below 2.
+pub fn detect<B: Block>(r: &mut Rex3<B>, indigo2: bool) -> Result<Board, Timeout> {
+    let mut b = probe(r)?;
+    if indigo2 {
+        b.indigo2_revision = Some(probe::indigo2_revision(r)?);
+    }
+    if indigo2 || b.planes().is_none() {
+        b.probed_planes = Some(probe::depth(r)?);
+    }
+    Ok(b)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rex3::{dcb, reg, Lanes};
+    use crate::rex3::{self, dcb, reg, Lanes};
 
     /// REX3 with the two registers behind its display bus, in the lanes it models.
     struct Fake {
@@ -87,23 +108,90 @@ mod tests {
             let mut r = Rex3::new(Fake { lanes, cmap_rev: 0x32, xmap_cfg: 0x01, mode: 0 });
             r.lanes = lanes;
             let b = probe(&mut r).unwrap();
-            assert_eq!(b, Board { cmap_revision: 0x32, xmap_config: 0x01 });
+            assert_eq!(b, Board::new(0x32, 0x01));
             assert!(b.xl24());
         }
     }
 
     const fn board(cmap_revision: u8, xmap_config: u8) -> Board {
-        Board { cmap_revision, xmap_config }
+        Board::new(cmap_revision, xmap_config)
     }
 
     #[test]
     fn a_24_plane_board_needs_the_colour_map_and_the_xmap_to_agree() {
-        // board revision 3, bit 7 clear: 24 planes; configuration with bit 2 clear
         assert!(board(0x32, 0x01).xl24());
         assert!(board(0x22, 0x03).xl24());
         assert!(!board(0x32, 0x05).xl24(), "the firmware configured an 8-bit system");
         assert!(!board(0xb2, 0x01).xl24(), "the colour map says 8 planes");
         assert_eq!(board(0xb2, 0x05).planes(), Some(8));
+    }
+
+    /// A Fake with the colour map and XMAP9 registers and the host port of the write-and-read test.
+    struct Probed {
+        inner: Fake,
+        kept: u32,
+        host: u32,
+        indigo2_byte: u8,
+    }
+
+    impl Block for Probed {
+        fn read8(&mut self, _: u32) -> u8 {
+            0
+        }
+        fn write8(&mut self, _: u32, _: u8) {}
+        fn read32(&mut self, off: u32) -> u32 {
+            if off == reg::DCBDATA0 && self.inner.mode >> 7 & 0xf == 0xa {
+                return (self.indigo2_byte as u32) << 24;
+            }
+            if off == reg::HOSTRW0 | rex3::GO {
+                return self.host & self.kept;
+            }
+            self.inner.read32(off)
+        }
+        fn write32(&mut self, off: u32, v: u32) {
+            if off == reg::HOSTRW0 | rex3::GO {
+                self.host = v;
+            }
+            self.inner.write32(off, v);
+        }
+        fn sync(&mut self) {}
+        fn stall_us(&mut self, _: u32) {}
+    }
+
+    fn probed(cmap_rev: u8, kept: u32, indigo2_byte: u8) -> Rex3<Probed> {
+        Rex3::new(Probed { inner: Fake { lanes: Lanes::Fixed, cmap_rev, xmap_cfg: 0x01, mode: 0 }, kept, host: 0, indigo2_byte })
+    }
+
+    #[test]
+    fn a_board_of_revision_0_or_1_is_told_apart_by_the_write_and_read_test() {
+        for rev in [0x02u8, 0x92] {
+            let b = detect(&mut probed(rev, 0x0fff_0fff, 0), false).unwrap();
+            assert_eq!((b.planes(), b.xl24()), (Some(24), true), "{rev:#x}");
+            let b = detect(&mut probed(rev, 0x00ff_00ff, 0), false).unwrap();
+            assert_eq!((b.planes(), b.xl24()), (Some(8), false), "{rev:#x}");
+        }
+    }
+
+    #[test]
+    fn an_indy_board_with_a_depth_bit_runs_no_test() {
+        // revision 3 says 24 and the host port would say 8: the register wins, as in the kernel
+        let b = detect(&mut probed(0x32, 0, 0), false).unwrap();
+        assert_eq!((b.planes(), b.probed_planes, b.indigo2_revision), (Some(24), None, None));
+    }
+
+    #[test]
+    fn an_indigo2_always_runs_the_test_and_takes_its_revision_from_device_a() {
+        // the colour map says 8 planes (0xb2) but the test sees 24: the test is the Indigo2's answer
+        let b = detect(&mut probed(0xb2, 0x0fff_0fff, 0xe0), true).unwrap();
+        assert_eq!((b.planes(), b.board_revision(), b.indigo2_revision), (Some(24), 1, Some(1)));
+        let b = detect(&mut probed(0x32, 0x00ff_00ff, 0x00), true).unwrap();
+        assert_eq!((b.planes(), b.board_revision()), (Some(8), 2));
+    }
+
+    #[test]
+    fn a_board_that_was_never_tested_keeps_its_unknown_planes() {
+        assert_eq!(board(0x92, 0).planes(), None);
+        assert_eq!(Board { probed_planes: Some(24), ..board(0x92, 0) }.planes(), Some(24));
     }
 
     #[test]

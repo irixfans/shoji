@@ -1,0 +1,37 @@
+# What the disk Setup makes from this directory must hold, for tools/ntsetup/checkinstall, beside the files the built manifest hashes.
+# SP1 is on the CD, so Setup installs it.
+csdversion = 0x100
+
+# observed with ioc3kbd and expected the same with usbohci: Setup leaves the stock keyboard service at Start 4 when ours is installed
+[[service]]
+name = "i8042prt"
+start = 4
+
+# Setup copies no i8042prt.sys, and none of ours goes by that name
+[[absent]]
+drive = "D"
+path = "/WINNT/system32/drivers/i8042prt.sys"
+
+# the autologon INF's user name stays after Winlogon clears AutoAdminLogon
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "DefaultUserName"
+expect = "Administrator"
+
+# Setup deletes its local source when it finishes
+[[absent]]
+drive = "D"
+path = "/$WIN_NT$.~LS"
+
+# the USB driver is a boot-time system driver (group Keyboard Port) of its own
+[[service]]
+name = "usbohci"
+start = 1
+type = 1
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "ioc3ser"
+start = 1
+type = 1

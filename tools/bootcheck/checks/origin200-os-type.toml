@@ -1,5 +1,5 @@
 name = "origin200-os-type"
-about = """Origin 200 (QEMU origin200, `origin200-desktop`'s machine and disk, the RAD4 on its own), and NT's way to set the byte-order mode: `osmode.exe`, put in `autochk.exe`'s place on the copy of Setup's disk, sets os_type=irix through HalSetEnvironmentVariable and restarts. The IP27 HAL keeps os_type as one byte at 0x7c00 of the Timekeeper NVRAM, written through the path it writes the PROM's table rows by, and updates the table's checksum. The run's Timekeeper store is a file (`qemu-sgi-machine-init`'s, seeded by `bootcheck nvram-seed --bare` with the byte at nt; the stage starts the table, as a PROM does, and leaves the byte alone). The stage and the HAL reach the window's bytes at the address XOR 3, as the clock's are, so that a big-endian reader finds the table (before 2026-12-04 they used the plain address, and a big-endian reader saw the text of every variable byte-swapped within its word and a checksum that failed its rule), so the program's first report reads nt, the set and the read back say irix, and after the restart the second boot reads irix. The run ends on that line and QEMU quits through its monitor; `bootcheck nvram` then reads the file as a big-endian PROM would: byte 0x7c00 is 0 and the checksum is the one the table's rule gives. The stage is the bring-up firmware, no PROM runs, so a stock PROM's acceptance of the table is not shown."""
+about = """Origin 200 (QEMU origin200, `origin200-desktop`'s machine and Setup disk, the RAD4 on its own), and NT's way to set the byte-order mode: the Setup disk's bench INF makes a Run value that starts `D:\\BENCH.BAT`, which runs `os_type.exe irix /y` (tools/os-type-nt, a Win32 console program, copied to D: with the batch file) on the first logon and `os_type.exe` on the second, through HalSetEnvironmentVariable. The IP27 HAL keeps os_type as one byte at 0x7c00 of the Timekeeper NVRAM, written through the path it writes the PROM's table rows by, and updates the table's checksum. The run's Timekeeper store is a file (`qemu-sgi-machine-init`'s, seeded by `bootcheck nvram-seed --bare` with the byte at nt; the stage starts the table, as a PROM does, and leaves the byte alone). The stage and the HAL reach the window's bytes at the address XOR 3, as the clock's are, so that a big-endian reader finds the table (before 2026-12-04 they used the plain address, and a big-endian reader saw the text of every variable byte-swapped within its word and a checksum that failed its rule), so the tool's first read says nt, the set and the read back say irix, and after the restart the second logon reads irix. The tool's lines go to `D:\\OSTYPE.LOG`, which the check reads off the disk. The run ends a minute after the second logon and QEMU quits through its monitor; `bootcheck nvram` then reads the file as a big-endian PROM would: byte 0x7c00 is 0 and the checksum is the one the table's rule gives. No stock Microsoft file is replaced. The stage is the bring-up firmware, no PROM runs, so a stock PROM's acceptance of the table is not shown."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin QEMU=.../qemu-system-mips64 SETUP_DISKS=... tools/bootcheck/boot origin200-os-type"
 
 [[marker]]
@@ -11,25 +11,11 @@ re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# the first boot: the Timekeeper store starts at nt, the program sets irix and restarts
+# the restart brings NT up a second time
 [[marker]]
-re = 'OSMODE: marker file status 00000000'
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-[[marker]]
-re = 'OSMODE: first boot, os_type=nt'
-
-[[marker]]
-re = 'OSMODE: set os_type=irix status 00000000'
-
-[[marker]]
-re = 'OSMODE: read back os_type=irix'
-
-[[marker]]
-re = 'OSMODE: restarting'
-
-# the second boot finds the marker file and reads the byte back through the HAL
-[[marker]]
-re = 'OSMODE: marker file status c0000035'
-
-[[marker]]
-re = 'OSMODE: second boot, os_type=irix'
+# what os_type.exe printed, from D:\OSTYPE.LOG: the first logon reads nt, sets irix, reads it back and restarts; the second logon reads irix
+[[blob]]
+name = "ostype"
+re = 'os_type was nt\s+os_type set irix, status 00000000\s+os_type reads back irix\s+restarting\s+os_type is irix\s*$'

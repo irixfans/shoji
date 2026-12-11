@@ -8,9 +8,17 @@ pub const FIRMWARE_PERMANENT: u32 = 6;
 
 /// What a machine offers by default: the first 256 MiB of RAM.
 pub const RAM_CAP_PAGES: u32 = 256 << 8;
-/// The most NT can use through KSEG0 (512 MiB); RAM above it is unknown ground and never offered.
+/// The pages KSEG0 reaches (512 MiB). A machine that describes more passes its whole RAM as the cap; a free block is
+/// still cut here.
 pub const KSEG0_CAP_PAGES: u32 = 512 << 8;
 const MAX: usize = 24;
+
+/// The RAM a stage describes: the size a PROM's memory configuration gives (`saved`, in bytes, cut to `limit` and to whole pages) when
+/// the last word of it reads back (`top_answers`), else `fallback`. A size that does not answer is never offered.
+pub fn described_ram(saved: u64, limit: u64, fallback: u64, top_answers: impl FnOnce(u64) -> bool) -> u64 {
+    let saved = saved.min(limit) & !0xfff;
+    if saved != 0 && top_answers(saved) { saved } else { fallback }
+}
 
 /// MEMORY_DESCRIPTOR: type, base page, page count (4 KiB pages).
 #[repr(C)]
@@ -64,7 +72,12 @@ impl MemMap {
         }
     }
 
+    /// Free memory, cut at the KSEG0 boundary so no descriptor spans the physical pages the loaders reach through KSEG0 and those past them.
     fn free(&mut self, lo: u32, hi: u32, loaded: Option<(u32, u32)>) {
+        if lo < KSEG0_CAP_PAGES && hi > KSEG0_CAP_PAGES {
+            self.free(lo, KSEG0_CAP_PAGES, loaded);
+            return self.free(KSEG0_CAP_PAGES, hi, loaded);
+        }
         match loaded {
             Some((a, b)) if a < hi && b > lo => {
                 let (a, b) = (a.max(lo), b.min(hi));
@@ -146,6 +159,50 @@ mod tests {
         m.rebuild(0x10_0000, RAM_CAP_PAGES, &FIXED[..3], None, (0, 0));
         let last = m.list().last().unwrap();
         assert_eq!(last.base + last.pages, RAM_CAP_PAGES, "the default cap is unchanged");
+    }
+
+    #[test]
+    fn ram_above_the_kseg0_boundary_is_all_described_in_a_block_of_its_own() {
+        let mut m = MemMap::new();
+        // 8 GiB, everything offered
+        m.rebuild(8 << 18, 8 << 18, &FIXED[..3], None, (0, 0));
+        assert_eq!(m.list().len(), 5);
+        assert_eq!(m.list()[3], Desc { typ: FREE_MEMORY, base: 0x60, pages: KSEG0_CAP_PAGES - 0x60 });
+        assert_eq!(m.list()[4], Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES, pages: (8 << 18) - KSEG0_CAP_PAGES });
+        assert!(m.list().iter().all(|d| d.base >= KSEG0_CAP_PAGES || d.base + d.pages <= KSEG0_CAP_PAGES), "nothing spans the boundary");
+    }
+
+    #[test]
+    fn a_loaded_program_below_the_boundary_still_splits_its_block_and_the_upper_block_is_whole() {
+        let mut m = MemMap::new();
+        m.rebuild(1 << 20, 1 << 20, &FIXED[..3], Some((0x600, 0x700)), (0, 0));
+        let t: [(u32, u32, u32); 4] = core::array::from_fn(|i| (m.list()[3 + i].typ, m.list()[3 + i].base, m.list()[3 + i].pages));
+        assert_eq!(t, [(FREE_MEMORY, 0x60, 0x600 - 0x60), (LOADED_PROGRAM, 0x600, 0x100), (FREE_MEMORY, 0x700, KSEG0_CAP_PAGES - 0x700), (FREE_MEMORY, KSEG0_CAP_PAGES, (1 << 20) - KSEG0_CAP_PAGES)]);
+        assert_eq!(m.list().len(), 7);
+    }
+
+    #[test]
+    fn a_fixed_region_ending_at_the_boundary_leaves_the_upper_block_unsplit() {
+        let mut m = MemMap::new();
+        m.rebuild(1 << 20, 1 << 20, &[(0, 1, EXCEPTION_BLOCK), (KSEG0_CAP_PAGES - 1, KSEG0_CAP_PAGES, FIRMWARE_PERMANENT)], None, (0, 0));
+        assert_eq!(m.list().len(), 4);
+        assert_eq!(m.list()[3], Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES, pages: (1 << 20) - KSEG0_CAP_PAGES });
+    }
+
+    #[test]
+    fn the_described_ram_is_the_proms_size_up_to_the_limit_when_its_top_answers() {
+        let gib = 1u64 << 30;
+        let asked = core::cell::Cell::new(0);
+        assert_eq!(described_ram(8 * gib, 8 * gib, 256 << 20, |top| { asked.set(top); true }), 8 * gib);
+        assert_eq!(asked.get(), 8 * gib, "the check reads the top of what it would offer");
+        assert_eq!(described_ram(16 * gib, 8 * gib, 256 << 20, |_| true), 8 * gib, "past the limit is cut");
+        assert_eq!(described_ram(0x1234_5678, 8 * gib, 256 << 20, |_| true), 0x1234_5000, "whole pages");
+    }
+
+    #[test]
+    fn a_size_whose_top_does_not_answer_or_that_is_zero_gives_the_fallback() {
+        assert_eq!(described_ram(2 << 30, 8 << 30, 256 << 20, |_| false), 256 << 20);
+        assert_eq!(described_ram(0, 8 << 30, 256 << 20, |_| panic!("nothing to check")), 256 << 20);
     }
 
     #[test]

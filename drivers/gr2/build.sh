@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs inside the toolchain image like drivers/newport/build.sh. Builds /w/out/gr2.sys and checks its shape.
+# Runs inside the toolchain image like drivers/newport/build.sh. Builds /w/out/gr2.sys, the ship driver (no IOCTL_SAY), and
+# /w/out/gr2-bench.sys, the same with it (`test-hooks`), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -13,9 +14,12 @@ export NT_DDK_FARM=/w/farm NT_DDK_DEF_DIR=$OUT CARGO_TARGET_DIR=/w/target-nt
 # the chip crate's host tests
 sh $S/tools/toolchain/test-host.sh . -p gr2
 
-# one object per function, so let non-generic functions inline into the driver (else core's fmt comes along)
-RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers gr2-drv $OUT/gr2-build
-
+objs() { # NAME FEATURES
+  # one object per function, so let non-generic functions inline into the driver (else core's fmt comes along)
+  RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers gr2-drv $OUT/$1-build "$2"
+}
+objs gr2 ""
+# the definitions the libraries below are made from are written while the crates build
 cd $OUT
 # LIB32 runs LINK32 by name, so the kit directory goes on the Wine PATH
 export WINEPATH=$(winepath -w $LINKDIR)
@@ -25,10 +29,17 @@ grep -q ZwCreateFile kernel.def || printf 'ZwCreateFile\nZwReadFile\nZwClose\n' 
 wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
 printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
 wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
-wine $LINKDIR/LINK32.EXE -out:gr2.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none gr2-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
-python3 -I $S/tools/toolchain/check-videoport.py gr2.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortGetCurrentIrql \
-  --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose \
-  --allow hal.dll:HalDisplayString \
-  --require VideoPortInitialize,VideoPortGetDeviceData
+link() { # NAME
+  wine $LINKDIR/LINK32.EXE -out:$1.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
+    -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $1-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
+  python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
+    --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortGetCurrentIrql \
+    --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose \
+    --allow hal.dll:HalDisplayString \
+    --require VideoPortInitialize,VideoPortGetDeviceData
+}
+link gr2
+objs gr2-bench test-hooks
+link gr2-bench
+# the feature must change the image, or the bench checks would read a driver that answers nothing
+if cmp -s gr2.sys gr2-bench.sys; then echo "gr2-bench.sys equals the ship build" >&2; exit 1; fi

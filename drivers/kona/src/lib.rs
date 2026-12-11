@@ -17,14 +17,18 @@ use gdi_core::stopblock::{self, Reply as StopReply, StopBlock, IOCTL_STOP_BLOCK}
 use gdi_core::{Chip as _, Rect};
 use kona::board::Kind;
 use kona::display::Config;
-use kona::gdi::{Chip, RegsReply, IOCTL_REGS, IOCTL_SAY};
+use kona::gdi::{Chip, RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use kona::gdi::IOCTL_SAY;
 use kona::kx::Kx;
 use kona::tokens::Mode as PixelMode;
 use kona::Pipe;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
+use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode};
+#[cfg(feature = "test-hooks")]
+use port_core::nt::say;
 
 mod fwfile;
 mod modes;
@@ -293,6 +297,8 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Err(st) => st,
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        // the display driver's console line is a bench aid: a ship miniport does not take it
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
         IOCTL_STOP_BLOCK => match out_buf::<StopReply>(r) {
             Some(o) => {

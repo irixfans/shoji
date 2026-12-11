@@ -26,6 +26,7 @@ impl Chip for Mace {
     const BANNER: &'static str = "COM1 is the MACE's second UART";
     // Serial is a Start=2 service: it loads after Win32, so no text on the HAL console.
     const SCREEN: bool = false;
+    const INTERRUPTS: bool = true;
 
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         let p = MmMapIoSpace(dev::UART1 as i64, MAP_LEN, 0).cast::<u8>();
@@ -68,6 +69,18 @@ impl Chip for Mace {
     fn get(io: &mut Mapped) -> u8 {
         let port = at(io);
         uart::get(io, port)
+    }
+    fn interrupt_pending(io: &mut Mapped) -> bool {
+        let port = at(io);
+        uart::interrupt_pending(io, port)
+    }
+    fn mask_interrupt(io: &mut Mapped) {
+        let port = at(io);
+        uart::disable_interrupts(io, port)
+    }
+    fn enable_interrupt(io: &mut Mapped) {
+        let port = at(io);
+        uart::enable_rx_interrupt(io, port)
     }
     unsafe fn locate(_port: usize) -> Result<serialport::PortNode, NtStatus> {
         Ok(serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: dev::UART2, len: uart::PORT_LEN, memory: true, irq: None })

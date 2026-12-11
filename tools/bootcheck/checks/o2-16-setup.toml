@@ -1,0 +1,73 @@
+name = "o2-16-setup"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) running NT 4.0 Setup through the NT ARC stage as o2-setup does, with ip32/setup-16's answer set (the installed system at 1280 x 1024 and 16 bits) from the Workstation CD. The disk it leaves is the one o2-gdi-scene-16 and its desktop checks boot. The proof stage is not run: this check keeps only the install, the Begin Logon box, the Logon Information dialog and the Start button, whose crops are measured by o2-gdi-scene-16 at 1280 x 1024 and 16 bits."""
+run = "tools/bootcheck/boot o2-16-setup"
+# QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
+# env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+# the stage sizes RAM from CRIME's bank controls and hands NT all of it (the O2 runs with 1 GiB)
+[[marker]]
+re = 'RAM 1024 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI O2 \(IP32\)\)'
+
+# text mode's kernel and its restart
+[[marker]]
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'windo2 HAL: cold reset'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'windo2 HAL: cold reset'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# measured with o2-setup's closing dialog (Setup's GUI runs at the stand-in's mode whatever the answer file's)
+# the end of GUI mode: the Restart Computer button of its closing dialog (Setup's GUI runs at 640 x 480, the first mode crime.sys offers)
+[[screen]]
+shot = "install-done"
+crop = [270, 262, 100, 64]
+sha256 = "4451d07195278e690d731dcbc4accffb630a5f1f29857bb4422786b3302e4306"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 and 16 bits by o2-gdi-scene-16 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "de9525753438d1d20ac285ed0f6471a0208996ddf69e92849048fa71c2b87b4e"
+
+# the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 and 16 bits by o2-gdi-scene-16 (the same crop and hash)
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "8ad59283861cc35ddb20d9c5c5d169b959326ad15c9418a3a8037b7f22f51ed8"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 and 16 bits by o2-gdi-scene-16 (the same crop and hash)
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "13287d04233216cfec63ca8c31b4ff2bc911be84b85e65c183c43d2334b6f541"

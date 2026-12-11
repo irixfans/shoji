@@ -3,7 +3,7 @@
 //! a payload byte count (bit 31 clear), or an inline block's byte count and offset (bit 31 set). Left out: what the pages do not give (see the README).
 use mgras_defs::hq3::{
     CFIFO_CMD_CLEAR_COLOUR, CFIFO_CMD_CLEAR_DEPTH, CFIFO_CMD_CONTEXT_CONFIG, CFIFO_CMD_CONTEXT_OPEN, CFIFO_CMD_FLUSH, CFIFO_CMD_GE_TABLE_LOAD,
-    CFIFO_CMD_INIT_FORMAT_VALUES, CFIFO_CMD_INIT_RGB_CONTEXT, CFIFO_CMD_SCHEDULE_SWAP, CFIFO_CMD_SCISSOR, CFIFO_CMD_SCISSOR_TEST_ENABLE, CFIFO_CMD_VIEWPORT,
+    CFIFO_CMD_INIT_FORMAT_VALUES, CFIFO_CMD_INIT_RGB_CONTEXT, CFIFO_CMD_SCHEDULE_SWAP, CFIFO_CMD_SCISSOR, CFIFO_CMD_SCISSOR_TEST_ENABLE, CFIFO_CMD_VIEWPORT, TOKEN_SECOND_TEXMODE, TOKEN_TEX_BASE_WRITE,
 };
 
 /// Where a stream's words go.
@@ -174,6 +174,20 @@ pub fn table_load<E: Emit + ?Sized>(e: &mut E, dest: u32, data: &[u32]) {
         e.word(w);
     }
     e.word(0);
+}
+
+// ---- texture bracketing
+
+/// The second texture-mode word (`0x5f`, one operand): the client sends 0 three times around each texture load, and `0xe0100` or 0 when
+/// an enable or disable switches texturing. What the board does with it is inferred to be "a second texture-mode word, cleared during a
+/// load" (gr4 `devices/hq3/HQ3.h`, `registers.md`).
+pub fn second_texmode<E: Emit + ?Sized>(e: &mut E, word: u32) {
+    put(e, TOKEN_SECOND_TEXMODE, &[word]);
+}
+
+/// The texture base write (`0xeb`, one operand): the client sends 0 twice before every texture load. Its meaning is unknown.
+pub fn texture_base_write<E: Emit + ?Sized>(e: &mut E, word: u32) {
+    put(e, TOKEN_TEX_BASE_WRITE, &[word]);
 }
 
 // ---- matrices

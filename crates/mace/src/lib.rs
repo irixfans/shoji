@@ -113,6 +113,8 @@ pub mod uart {
     const MCR: u32 = 4;
     const LSR: u32 = 5;
     const MSR: u32 = 6;
+    /// With the divisor latch open, the scratch position holds the clock prescaler and the infrared select (bit 7).
+    const SCR_PRESCALER: u32 = 7;
 
     pub const LSR_DATA_READY: u8 = 0x01;
     pub const LSR_OVERRUN: u8 = 0x02;
@@ -123,8 +125,15 @@ pub mod uart {
     pub const LSR_TX_EMPTY: u8 = 0x40;
     pub const LCR_DLAB: u8 = 0x80;
     pub const FCR_ENABLE_CLEAR: u8 = 0x07;
-    /// 1.8432 MHz / 16 (software expectation: Linux's O2 platform code; the MACE manual's figure is not yet read).
-    pub const BASE_BAUD: u32 = 115_200;
+    /// The chip's clock input to the UART prescaler (MACE specification, printed page 126: "a 22 MHz input").
+    pub const INPUT_HZ: u32 = 22_000_000;
+    /// The prescaler value the driver writes: twice the divide wanted, in steps of a half (page 126). 0x18, a divide of 12, is
+    /// what the PROM leaves there (inferred), giving 1.833 MHz; infrared select, bit 7, stays clear.
+    pub const PRESCALER: u8 = 0x18;
+    /// The baud rate a divisor of 1 gives: the input over the prescaler's divide and the 16x sampling clock.
+    pub const BASE_BAUD: u32 = INPUT_HZ / (PRESCALER as u32 / 2) / 16;
+    /// IER: received data available (which includes the 16550's character timeout) and receiver line status.
+    pub const IER_RX: u8 = 0x05;
     pub const FIFO_DEPTH: usize = 16;
     /// The span of one UART's eight registers, 0x100 apart, which `maceser` claims.
     pub const PORT_LEN: u32 = 0x800;
@@ -133,12 +142,15 @@ pub mod uart {
         base + dev::BYTE_STRIDE * n as u64
     }
 
-    /// The divisor for `baud`, rounded to nearest; `None` outside what the latch holds.
+    /// The divisor for `baud`, rounded to nearest; `None` outside what the latch holds or more than 3 percent from the request
+    /// (the base rate itself is 0.5 percent under 115200, so a bound of the base rate would refuse the usual top rate).
     pub fn divisor(baud: u32) -> Option<u16> {
-        if baud == 0 || baud > BASE_BAUD {
+        if baud == 0 {
             return None;
         }
-        u16::try_from((BASE_BAUD + baud / 2) / baud).ok().filter(|&d| d != 0)
+        let d = u16::try_from((BASE_BAUD + baud / 2) / baud).ok().filter(|&d| d != 0)?;
+        let got = BASE_BAUD / u32::from(d);
+        (got.abs_diff(baud) * 100 <= baud * 3).then_some(d)
     }
 
     /// The line control register for NT's stop bits (0 one, 1 one and a half, 2 two), parity (0 none, 1 odd, 2 even,
@@ -161,9 +173,11 @@ pub mod uart {
         Some(w | s | p)
     }
 
-    /// Opens the latch, sets the divisor, and closes it on `lcr`.
+    /// Opens the latch, sets the prescaler and the divisor, and closes it on `lcr`. The prescaler is set here because the
+    /// divisor only means something against a known clock.
     pub fn set_baud<B: Io>(b: &mut B, base: u64, divisor: u16, lcr: u8) {
         b.write8(reg(base, LCR), lcr | LCR_DLAB);
+        b.write8(reg(base, SCR_PRESCALER), PRESCALER);
         b.write8(reg(base, RBR_THR_DLL), divisor as u8);
         b.write8(reg(base, IER_DLM), (divisor >> 8) as u8);
         b.write8(reg(base, LCR), lcr);
@@ -194,6 +208,22 @@ pub mod uart {
 
     pub fn get<B: Io>(b: &mut B, base: u64) -> u8 {
         b.read8(reg(base, RBR_THR_DLL))
+    }
+
+    /// The port is asking for service: the 16550's IIR bit 0 is clear. Reading it clears nothing for these causes (a line
+    /// status interrupt clears on the LSR read, received data when the FIFO drops below its trigger).
+    pub fn interrupt_pending<B: Io>(b: &mut B, base: u64) -> bool {
+        b.read8(reg(base, IIR_FCR)) & 1 == 0
+    }
+
+    /// Takes the receiver's interrupts. MCR bit 3 (OUT2) gates the line on a PC 16550 and is the external interrupt enable on
+    /// the TI part this port may be (inferred); whether it gates here is unknown, so `reset`'s MCR keeps it set, as Linux does.
+    pub fn enable_rx_interrupt<B: Io>(b: &mut B, base: u64) {
+        b.write8(reg(base, IER_DLM), IER_RX);
+    }
+
+    pub fn disable_interrupts<B: Io>(b: &mut B, base: u64) {
+        b.write8(reg(base, IER_DLM), 0);
     }
 }
 
@@ -341,11 +371,20 @@ mod tests {
     }
 
     #[test]
-    fn uart_divisors_come_from_the_1_8432_mhz_clock() {
+    fn uart_divisors_come_from_the_22_mhz_input_through_the_prescaler() {
+        // 22 MHz / 12 / 16: the PROM's 0x18 prescaler, not a 1.8432 MHz crystal
+        assert_eq!(uart::BASE_BAUD, 114_583);
         assert_eq!(uart::divisor(115_200), Some(1));
         assert_eq!(uart::divisor(9600), Some(12));
         assert_eq!(uart::divisor(0), None);
         assert_eq!(uart::divisor(230_400), None);
+        assert_eq!(uart::divisor(128_000), None, "10 percent off is not a rate");
+        // every rate NT's tools use lands within a percent of the request
+        for baud in [1200u32, 2400, 4800, 9600, 19_200, 38_400, 57_600, 115_200] {
+            let d = u32::from(uart::divisor(baud).unwrap());
+            let got = uart::BASE_BAUD / d;
+            assert!(got.abs_diff(baud) * 100 <= baud, "{baud}: {got}");
+        }
     }
 
     #[test]
@@ -360,7 +399,23 @@ mod tests {
         let mut r = Recorder::new();
         uart::set_baud(&mut r, dev::UART2, 12, 0x03);
         let w = |n: u64, v: u64| Op::IoWrite { pa: dev::UART2 + 0x100 * n, bytes: 1, v };
-        assert_eq!(r.ops.as_slice(), [w(3, 0x83), w(0, 12), w(1, 0), w(3, 0x03)]);
+        // the prescaler goes to register 7 while the latch is open, before the divisor it scales
+        assert_eq!(r.ops.as_slice(), [w(3, 0x83), w(7, 0x18), w(0, 12), w(1, 0), w(3, 0x03)]);
+    }
+
+    #[test]
+    fn uart_interrupts_use_the_16550s_own_enable_and_identification_registers() {
+        let mut r = Recorder::new();
+        let at = |n: u64| dev::UART2 + 0x100 * n;
+        uart::enable_rx_interrupt(&mut r, dev::UART2);
+        uart::disable_interrupts(&mut r, dev::UART2);
+        let w = |n: u64, v: u64| Op::IoWrite { pa: at(n), bytes: 1, v };
+        assert_eq!(r.ops.as_slice(), [w(1, 0x05), w(1, 0)], "received data and line status; nothing for the transmitter");
+        // IIR bit 0 set means nothing is pending
+        r.regs.insert(at(2), 0xc1);
+        assert!(!uart::interrupt_pending(&mut r, dev::UART2));
+        r.regs.insert(at(2), 0xc4);
+        assert!(uart::interrupt_pending(&mut r, dev::UART2));
     }
 
     #[test]

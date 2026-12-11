@@ -12,7 +12,7 @@ pub const TYPE_DEVICE_SPECIFIC: u8 = 5;
 pub const FULL_PREFIX: usize = 8;
 /// Version of the device-specific block this parser reads.
 pub const VERSION: u32 = 1;
-/// Words in a version 1 block.
+/// Words in a version 1 block; a tenth, the board kind, is optional.
 const WORDS: usize = 9;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,6 +27,8 @@ pub struct DisplayConfig {
     /// Physical base and length of the firmware's reserved shadow memory; 0 if none.
     pub shadow_base: u32,
     pub shadow_size: u32,
+    /// The firmware says this is an Indigo2 (an optional tenth word of 1); its absence means an Indy.
+    pub indigo2: bool,
 }
 
 fn word(b: &[u8], i: usize) -> u32 {
@@ -59,6 +61,7 @@ pub fn parse_list(list: &[u8]) -> Option<DisplayConfig> {
                     xmap_mode: word(data, 6),
                     shadow_base: word(data, 7),
                     shadow_size: word(data, 8),
+                    indigo2: data.len() >= (WORDS + 1) * 4 && word(data, 9) == 1,
                 });
             }
         }

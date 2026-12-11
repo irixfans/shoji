@@ -20,18 +20,27 @@ This HAL began as a copy of `ip27/hal`, the Origin 200's, with the Hub and the w
 
 ## Setup
 
-`setup/` is the answer set for unattended NT 4.0 Setup, in the shape of `ip35/setup`: the HAL as `OCTANT.DLL` under the OEM computer ids
-`SGI_IP30` and `SGI_IP30_MP` (`winnt.sif` picks the uniprocessor one), and `ioc3kbd` installed from the CD under its own name for the nodes the stage
-names `SGI-IOC3-KEYB` and `SGI-IOC3M`. The stage's tree carries no stand-in: a started IMPACT or VPro head is a node under its own identifier
-(`SGI-MGRAS`, `SGI-ODSY`), and QEMU's VGA fixture is the retail `S3` for stock `vga.sys`. Setup has an entry for the VGA fixture only; the heads have none
-yet, and no guest has run this set. The checks are `octane-setup` and `octane2-setup`; `tools/bootcheck/boot` has no case for them (nor for `octane-mp-desktop`) yet.
+Four answer sets for unattended NT 4.0 Setup, in the shape of `ip35/setup-*`. Each installs the HAL as `OCTANT.DLL` under an OEM computer id
+(`SGI_IP30`, or `SGI_IP30_MP` in `setup-vga-mp`, whose `_mp` ending makes Setup install the multiprocessor kernel), `ioc3kbd` under its own name for the nodes the stage
+names `SGI-IOC3-KEYB` and `SGI-IOC3M`, the IOC3 Ethernet from `$OEM$\NET` (no station address: the driver reads the IOC3's one-wire part), `ioc3ser` for port B
+and `rad1` through the drivers' own INFs run from `cmdlines.txt`. The OEM disk is "SGI Windows NT Drivers" with the one tag file `octant.tag`.
+
+| Directory | Machine and display | Checks |
+|---|---|---|
+| `setup` | the Octane under its IMPACT SI board (`mgras`, 1280 x 1024 x 32); the stage names the head `SGI-MGRAS` | `octane-setup` |
+| `setup-octane2` | the Octane2 ("SGI Octane2 (IP30)") under its V12 (`odsy`); `SGI-ODSY` | `octane2-setup` |
+| `setup-vga` | either machine with QEMU's VGA card in Bridge slot 5, which the stage names `S3` for stock `vga.sys` (a fixture no Octane has) | `octane-vga-setup`, `octane2-vga-setup` |
+| `setup-vga-mp` | the fixture on two processors, computer id `SGI_IP30_MP` | `octane-vga-mp-setup` |
+
+No guest has run these sets. The serial and audio INFs were written for the unattended route and have not been through Setup anywhere. The Octane2 has the one HAL and its own product name only in `setup-octane2`;
+the fixture sets say "SGI Octane (IP30)" on both machines. `tools/bootcheck/boot` maps each desktop check to the Setup check made under its display.
 
 ## Build and test
 
 ```sh
 tools/toolchain/ctr $W sh /src/ip30/test.sh          # host unit tests
 tools/toolchain/ctr $W sh /src/ip30/build.sh hal     # $W/out/hal/hal.dll
-(cd ip30/setup && python3 -m unittest test_setup)    # the answer set
+(cd ip30/setup && python3 -m unittest test_setup)    # the four answer sets
 ```
 
 ## What it covers
@@ -47,12 +56,12 @@ show rarely and for which no HAL cause was found.
 ## What it does not cover yet
 
 - Restart: the HAL sets HEART's cold-reset bit as Linux does (software expectation) and QEMU's model resets the machine on it (qemu `8b351c25dc7`). What a real cold reset restarts, and whether IRIX's reboot uses the bit, are unknown. Not run. `HalReturnToFirmware` restarts for Restart, Reboot and InteractiveMode and halts (the shutdown line, then Status 0) for the rest.
-- First-boot protection of the serial ports is untried. The stage lists both IOC3 UARTs as serial nodes at BAR0-relative addresses (A the console, B the one `ioc3ser` takes), the HAL reports both ranges and stores port A in `KdComPortInUse` when the kernel debugger initialises it, but no guest has shown what stock `Serial` does with them (design probe P). `ioc3ser` claims port B without an override, so installing it on the Octane needs its `HAL_REPORTED` set; Setup does not install it here.
+- First-boot protection of the serial ports is untried. The stage lists both IOC3 UARTs as serial nodes at BAR0-relative addresses (A the console, B the one `ioc3ser` takes), the HAL reports both ranges and stores port A in `KdComPortInUse` when the kernel debugger initialises it, but no guest has shown what stock `Serial` does with them (design probe P). `ioc3ser` claims port B over the HAL's report and says so; Setup installs it in group Base, ahead of stock `Serial`.
 - HEART's other interrupt levels and the timer on IP5.
 - A boot disk or a display on the PCI module or the adapter: the stage finds their Bridges and cards but sets nothing
   up on them (the ISP1040 boot disk and the display fixture are the onboard Bridge's, the fixture being QEMU's VGA card
   in its slot 5, which no Octane has). The module is PCI bus 1 (widget 13, slots 1 to 3 as devices 1 to 3, inferred) and
   a one-slot adapter (widgets 9 to 12, device 1) the next bus; whether devices 0 and 4 to 7 answer is unknown, so a card
   there is refused. At most two expansions. Host-tested only: no guest has run a card behind either.
-- Boot variables in the flash PDS (`OSLoader`, `OSLoadFilename`, `OSLoadPartition`, `OSLoadOptions`, `SystemPartition`, `fastfan`): the flash write sequence is unknown, so the HAL refuses them. `dbaud` (the PROM's valid-rate list is unread) and `os_type` are refused too. `eaddr` reads the IOC3's one-wire ID part (Skip ROM, Read Memory at 0, CRC-8 and the page's CRC-16 checked, two tries) and is read-only; a part that does not answer gives an I/O error. Whether the stock PROM spells the variable `xx:xx:xx:xx:xx:xx` is unknown here (the O2 PROM does).
-- The IOC3's Ethernet, graphics boards (ImpactSR, VPro), audio.
+- Boot variables in the flash PDS (`OSLoader`, `OSLoadFilename`, `OSLoadPartition`, `OSLoadOptions`, `SystemPartition`, `fastfan`): `pds.rs` follows the PROM's sequence (status read, block erase, word program, restore to array mode) on the last 64 KiB block of the 1 MiB boot flash, with the Bridge's flash write enable and a compacting rewrite when the block fills. A part whose identity read does not answer as an Intel-style device is refused, so a run with `-bios` (a ROM) cannot write: `DEVARC_IP30_PFLASH` gives a run a flash node of its own, and Setup runs set it. The sequence is the one chips `platforms/ip30/prom-environment.md` describes and has run only against a simulated part. `dbaud` takes the PROM's eight rates and replaces any other number with 9600 (the PROM's rule, read in its listing); `os_type` is refused. `eaddr` is read-only and comes from the IOC3's one-wire bus: Search ROM finds the Ethernet part among the three responders (the front plane and the power supply answer too), Match ROM addresses it, Read Memory reads the page, and the CRC-8 and the page's CRC-16 are checked, two tries; a part that does not answer gives an I/O error.
+- No guest has run the IOC3 Ethernet, the graphics boards (IMPACT, VPro) or audio from a Setup-made disk; the checks that would (`octane-net`, `octane-serial`) have no case in `boot` yet.

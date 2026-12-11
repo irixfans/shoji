@@ -903,10 +903,28 @@ pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     bug_check(HAL_BUGCHECK, 0x101, 0, 0, 0);
 }
 
+/// The Indigo2's EISA-space timer: 0 not probed yet, 1 answered, 2 absent.
+static mut BEEPER: u8 = 0;
+
+/// Only the Indigo2 has a bell (a counter in EISA I/O space, used only if its probe answers); the Indy's is unknown.
 #[no_mangle]
-pub unsafe extern "C" fn HalMakeBeep(_frequency: u32) -> u8 {
-    // Unknown: no documented beeper path on the IOC2 or the HPC3, so no sound is made.
-    FALSE
+pub unsafe extern "C" fn HalMakeBeep(frequency: u32) -> u8 {
+    if board_now() != Board::Indigo2 {
+        return FALSE;
+    }
+    at_high(|| {
+        let state = &mut *(&raw mut BEEPER);
+        if *state == 0 {
+            (*(&raw mut PROBE)).begin();
+            Mmio.read8(ioc2::beeper::PROBE_ADDR);
+            let faulted = (*(&raw mut PROBE)).end();
+            *state = if faulted { 2 } else { 1 };
+            if !faulted {
+                ioc2::beeper::init(&mut Mmio);
+            }
+        }
+        (*state == 1 && ioc2::beeper::tone(&mut Mmio, frequency)) as u8
+    })
 }
 
 #[no_mangle]

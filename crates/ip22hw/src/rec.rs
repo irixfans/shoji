@@ -132,6 +132,10 @@ impl Recorder {
 }
 
 fn check8(addr: u32) {
+    // EISA I/O ports are consecutive bytes, not one register per word
+    if (ioc2::beeper::EISA_IO..ioc2::beeper::EISA_IO + 0x1_0000).contains(&addr) {
+        return;
+    }
     assert_eq!(addr & 3, 0, "8-bit register {addr:#x} must be accessed at word offset +0");
 }
 

@@ -14,14 +14,18 @@ use core::slice;
 
 use cmd_core::Accounting;
 use mgras::display::Config;
-use mgras::gdi::{RegsReply, IOCTL_REGS, IOCTL_SAY};
-use mgras::loader::IOCTL_LOAD_UCODE;
+use mgras::gdi::{RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use mgras::gdi::IOCTL_SAY;
+use mgras::loader::{UcodeState, IOCTL_LOAD_UCODE, IOCTL_UCODE_STATE};
 use mgras::kx::Kx;
 use mgras::{check_state_on, fill, read_variant, start_desktop, Block, Fifo, Host, Op};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode, say};
+use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode};
+#[cfg(feature = "test-hooks")]
+use port_core::nt::say;
 
 mod modes;
 mod ucode;
@@ -57,6 +61,10 @@ pub struct DevExt {
     started: bool,
     /// The microcode load ran and the host-interface program was started.
     ucode_loaded: bool,
+    /// What the load left, for `IOCTL_UCODE_STATE`.
+    ucode_state: UcodeState,
+    /// The first state query has tried the load.
+    autoload_tried: bool,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -154,6 +162,8 @@ unsafe extern "C" fn find_adapter(
     d.acct = Accounting::new();
     d.started = false;
     d.ucode_loaded = false;
+    d.ucode_state = UcodeState::NONE;
+    d.autoload_tried = false;
     announce(d.cfg.assume_init_ref().widget);
     vp::NO_ERROR as i32
 }
@@ -204,8 +214,11 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Err(st) => st,
         },
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        // the display driver's console line is a bench aid: a ship miniport does not take it
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
         IOCTL_LOAD_UCODE => ucode::handle(d, r, sb),
+        IOCTL_UCODE_STATE => ucode::state(e, d, r, sb),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 let cfg = d.cfg.assume_init_ref();

@@ -1,5 +1,5 @@
 name = "fuel-vpro-stop"
-about = """fuel-vpro-desktop's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop."""
+about = """Boots the disk fuel-vpro-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): the HAL, ql12160.sys, ioc3kbd.sys, ioc3ser.sys, odsy.sys, odsy.dll and odsygl.dll all come from that Setup. What follows is what the check did on a Jazz-made disk, where the display driver files were copied in by hand; the display is now whatever the Setup disk installed. fuel-vpro-desktop's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop."""
 run = "tools/bootcheck/boot fuel-vpro-stop"
 
 [[marker]]

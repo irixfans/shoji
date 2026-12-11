@@ -120,8 +120,8 @@ impl BridgeWindows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub widget: u8,
-    /// `Some(n)`: head `n` of the PIC at `widget`, whose configuration devices 1 to 4 answer; `None`: an XBridge.
-    pub head: Option<u8>,
+    /// `Some`: a head of the PIC at `widget`, whose configuration devices 1 to 4 answer, or the bus behind a bridge on one; `None`: an XBridge.
+    pub head: Option<PicBus>,
     /// Bit n set: a card sits in device slot n. The firmware stage probes; the HAL must not, since
     /// an empty slot's configuration read ends in a bus error that NT 4.0's R10000 kernel path
     /// turns into a bug check.
@@ -133,26 +133,49 @@ pub struct Slots {
     pub ioc3_pin: u8,
 }
 
+/// Where a PIC board's slots are: a head, and when they are the bus behind a PCI-to-PCI bridge on it, that bridge. Those devices are reached
+/// by type-1 cycles through the head and answer by the bridge's mask (devices 0 to 15), not `Slots::present`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PicBus {
+    pub head: u8,
+    pub behind: Option<pic::behind::Behind>,
+}
+
+impl PicBus {
+    pub const fn head(head: u8) -> PicBus {
+        PicBus { head, behind: None }
+    }
+}
+
 impl Slots {
     /// PCI bus `bus` of a PIC board, `present` marking its occupied devices. No device is the IOC4: it is on bus 0 and an interrupt on a
     /// PIC head never takes the IOC3 rule.
     pub fn pic_bus(pics: &pic::Pics, bus: u8, present: u8) -> Option<Slots> {
         let head = pics.head(bus)?;
-        Some(Slots { widget: head.widget, head: Some(head.head), present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
+        Some(Slots { widget: head.widget, head: Some(PicBus::head(head.head)), present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
+    }
+
+    /// The bus behind `behind`'s bridge on head `head` of the PIC board.
+    pub fn pic_behind(pics: &pic::Pics, head: u8, behind: pic::behind::Behind) -> Option<Slots> {
+        let h = pics.head(head)?;
+        let bus = Some(PicBus { head: h.head, behind: Some(behind) });
+        Some(Slots { widget: h.widget, head: bus, present: 0, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
     }
 
     /// A configuration dword of `device`, function 0.
     pub fn cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16) -> u32 {
         match self.head {
             None => crate::cfg32(b, self.widget, device, reg),
-            Some(h) => pic::Head::new(self.widget, h).cfg_read32(b, device, 0, reg),
+            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_read32(b, device, 0, reg),
+            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_read32(b, x.bus, device, 0, reg),
         }
     }
 
     pub fn set_cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16, v: u32) {
         match self.head {
             None => crate::set_cfg32(b, self.widget, device, reg, v),
-            Some(h) => pic::Head::new(self.widget, h).cfg_write32(b, device, 0, reg, v),
+            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_write32(b, device, 0, reg, v),
+            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_write32(b, x.bus, device, 0, reg, v),
         }
     }
 }
@@ -278,7 +301,11 @@ pub fn split_slot(slot: u32) -> (u32, u32) {
 /// slot it did not mark (its configuration read would end in a bus error). Function 0 only: the function stride is not in the
 /// Bridge text read (design 4.8), so other functions answer as absent.
 fn present<B: Io>(b: &mut B, s: &Slots, device: u32, function: u32) -> bool {
-    if function != 0 || device >= crate::DEVICES as u32 || s.present & (1 << device) == 0 || s.skip == Some(device as u8) {
+    let marked = match s.head {
+        Some(PicBus { behind: Some(x), .. }) => device < pic::behind::DEVICES as u32 && x.answers(device as u8),
+        _ => device < crate::DEVICES as u32 && s.present & (1 << device) != 0,
+    };
+    if function != 0 || !marked || s.skip == Some(device as u8) {
         return false;
     }
     s.cfg32(b, device as u8, 0) as u16 != INVALID_VENDOR
@@ -357,6 +384,10 @@ const COMMAND_ENABLE: u32 = 0x7;
 /// with bit 2 flipped (OpenBSD, software expectation); the IOC3's SuperIO pin belongs to it.
 /// INTC and INTD are not routed here: `None`.
 pub fn interrupt_pin(s: &Slots, device: u8, int_pin: u8) -> Option<u8> {
+    if let Some(PicBus { behind: Some(x), .. }) = s.head {
+        // the bridge passes the pin on as INT(x + device) mod 4 of its own device
+        return (x.answers(device) && (1..=4).contains(&int_pin)).then(|| pic::behind::pin_of(x.bridge, device, int_pin - 1));
+    }
     if s.head.is_some() {
         // a PIC routes all four, and the IOC4 has no pin of its own
         return (pic::cfg::answers(device) && (1..=4).contains(&int_pin)).then(|| pic::irq::pin_of(device, int_pin - 1));
@@ -413,13 +444,19 @@ impl IoPacker {
 /// Bump allocator for PCI memory BARs the firmware did not place, one megabyte window each.
 pub struct MemPacker {
     next: u32,
+    /// The last address it may hand out; a bridge's window ends there.
+    limit: u32,
 }
 
 pub const MEM_BASE: u32 = 0x0c00_0000;
 
 impl MemPacker {
     pub const fn new() -> MemPacker {
-        MemPacker { next: MEM_BASE }
+        MemPacker::within(MEM_BASE, u32::MAX)
+    }
+    /// A packer for the range `base` to `limit` inclusive.
+    pub const fn within(base: u32, limit: u32) -> MemPacker {
+        MemPacker { next: base, limit }
     }
     pub fn place(&mut self, size: u32) -> Option<u32> {
         if !size.is_power_of_two() || size > 1 << 20 {
@@ -428,6 +465,9 @@ impl MemPacker {
         let at = self.next.div_ceil(size) * size;
         // a range may not straddle a megabyte: it needs one window
         let at = if at >> 20 != (at + size - 1) >> 20 { (at + size) & !(size - 1) } else { at };
+        if at.checked_add(size - 1)? > self.limit {
+            return None;
+        }
         self.next = at + size;
         Some(at)
     }
@@ -1032,7 +1072,7 @@ mod tests {
 
     const HEAD: pic::Head = pic::Head::new(15, 1);
     const HEAD_BASE: u64 = 0x0f00_0000 + 0x80_0000;
-    const PIC_P: Slots = Slots { widget: 15, head: Some(1), present: 0b0_1010, skip: None, ioc3_device: 0xff, ioc3_pin: 0 };
+    const PIC_P: Slots = Slots { widget: 15, head: Some(PicBus::head(1)), present: 0b0_1010, skip: None, ioc3_device: 0xff, ioc3_pin: 0 };
 
     /// An ISP12160-like card at configuration device 3: I/O BAR0 (256 bytes), memory BAR1 (4 KiB), INTA.
     fn pic_card(r: &mut Recorder) {
@@ -1091,13 +1131,79 @@ mod tests {
         assert_eq!(a, Some((0xc400_0000 + 0x80_0000 + 0x60_0000 + 0x40, 1)), "a 1 MiB window in the head's own 8 MiB");
         assert_eq!(r.regs[&(HEAD_BASE + 0x200 + 8 * 2)], 0x0a0, "Device(2): the I/O megabyte");
     }
+    // ---- the bus behind a PCI-to-PCI bridge on head 0 ----
+
+    const H0: u64 = 0x0f00_0000;
+    const ONE: pic::Pics = pic::Pics::new(15, None);
+
+    fn behind() -> Slots {
+        Slots::pic_behind(&ONE, 0, pic::behind::Behind::new(2, 16, 0b100).unwrap()).unwrap()
+    }
+
+    /// An ICE1724-like card at secondary device 2: four I/O BARs (16, 16, 16 and 64 bytes), INTA.
+    fn ice_card(r: &mut Recorder) {
+        let c = H0 + pic::cfg::CFG1;
+        r.regs.insert(c, 0x1724_1412);
+        for reg in [0x10, 0x14, 0x18] {
+            r.regs.insert(c + reg, 1);
+            r.masked.insert(c + reg, (0xffff_fff0, 1));
+        }
+        r.regs.insert(c + 0x1c, 1);
+        r.masked.insert(c + 0x1c, (0xffff_ffc0, 1));
+        r.regs.insert(c + 0x3c, 0x0100);
+    }
+
+    #[test]
+    fn the_bus_behind_a_bridge_is_read_by_type_1_cycles_and_only_for_the_devices_that_answered() {
+        let mut r = Recorder::new();
+        ice_card(&mut r);
+        let s = behind();
+        let mut b = [0u8; 4];
+        assert_eq!(config_read(&mut r, &s, 2, 0, &mut b), 4);
+        assert_eq!(b, [0x12, 0x14, 0x24, 0x17]);
+        assert!(r.io_writes().contains(&(H0 + pic::cfg::CFG1_SELECT, 8, 0x0010_1000)), "bus 16, device 2");
+        assert!(r.io_reads().iter().all(|&(pa, bytes)| bytes == 8 || pa >= H0 + pic::cfg::CFG1), "no type-0 cycle");
+        let n = r.ops.len();
+        assert_eq!(config_read(&mut r, &s, 3, 0, &mut b), 2, "device 3 did not answer");
+        assert_eq!(config_read(&mut r, &s, 2 | 1 << 5, 0, &mut b), 2, "function 1 is not read");
+        assert_eq!(config_read(&mut r, &s, 16, 0, &mut b), 2, "no IDSEL 16");
+        assert_eq!(r.ops.len(), n);
+    }
+
+    #[test]
+    fn assignment_behind_a_bridge_places_the_bars_in_the_bridges_windows_and_swizzles_the_pin() {
+        let mut r = Recorder::new();
+        ice_card(&mut r);
+        let w = Windows::pic(pic::Head::new(15, 0));
+        let (mut io, mut mem) = (IoPacker::new(pic::behind::IO_BASE), MemPacker::within(pic::behind::MEM_BASE, pic::behind::MEM_LIMIT));
+        let a = assign_slot(&mut r, &behind(), &w, None, &mut io, &mut mem, 2).unwrap();
+        let at = pic::behind::IO_BASE;
+        assert_eq!(a.ports[..4], [(at, 16), (at + 16, 16), (at + 32, 16), (at + 64, 64)]);
+        // INTA of device 2 is INTC of the bridge at device 2: slot 1's pin 1, bus level 2
+        assert_eq!(a.pin, Some(1));
+        let c = H0 + pic::cfg::CFG1;
+        assert_eq!(r.regs[&(c + 0x3c)] & 0xff, 2);
+        assert_eq!(r.regs[&(c + 4)] & 7, 7);
+        assert!(a.ports[..4].iter().all(|&(p, n)| p >= pic::behind::IO_BASE && p + n - 1 <= pic::behind::IO_LIMIT));
+    }
+
+    #[test]
+    fn the_bridges_ranges_are_clear_of_the_heads_own_and_the_memory_one_ends_at_its_limit() {
+        assert!(pic::behind::IO_BASE >= IO_BASE + 2 * PAGE, "the head's two I/O pages come first");
+        assert!(pic::behind::MEM_BASE >= MEM_BASE + ((pic::window::WINDOWS as u32) << 20), "a megabyte for each of the head's windows");
+        let mut mem = MemPacker::within(pic::behind::MEM_BASE, pic::behind::MEM_LIMIT);
+        assert_eq!(mem.place(0x1000), Some(pic::behind::MEM_BASE));
+        assert_eq!(mem.place(1 << 20), None, "the second megabyte is past the bridge's window");
+        assert_eq!(MemPacker::new().place(0x1000), Some(MEM_BASE), "the head's packer is as it was");
+    }
+
     // ---- a board with two PICs ----
 
     const TWO: pic::Pics = pic::Pics::new(15, Some(11));
 
     #[test]
     fn each_bus_of_a_two_pic_board_is_one_head_and_none_is_the_ioc4() {
-        let at = |bus| Slots::pic_bus(&TWO, bus, 0b0_0110).map(|s| (s.widget, s.head, s.ioc3_device));
+        let at = |bus| Slots::pic_bus(&TWO, bus, 0b0_0110).map(|s| (s.widget, s.head.map(|h| h.head), s.ioc3_device));
         assert_eq!([0, 1, 2, 3].map(at), [Some((15, Some(0), 0xff)), Some((15, Some(1), 0xff)), Some((11, Some(0), 0xff)), Some((11, Some(1), 0xff))]);
         assert_eq!(at(4), None);
         assert_eq!(Slots::pic_bus(&pic::Pics::new(15, None), 2, 0), None);

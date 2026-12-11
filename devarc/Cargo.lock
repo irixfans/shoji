@@ -39,6 +39,7 @@ name = "devarc"
 version = "0.0.0"
 dependencies = [
  "arcfw",
+ "bedrock",
  "bridge",
  "chainload",
  "cmd-core",
@@ -138,6 +139,7 @@ name = "mgras"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "file-core",
  "gdi-core",
  "hal-display",
  "mgras-defs",

@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::panic::PanicInfo;
 use ioc3::uart;
-use ntglue::{find_ioc3, map_ioc3, say, NtStatus, NO_SUCH_DEVICE};
+use ntglue::{find_ioc3, map_ioc3, say, KeStallExecutionProcessor, NtStatus, NO_SUCH_DEVICE};
 use serialport::{Chip, Mapped};
 
 /// The UART registers are at 0x20170 and 0x20178 from the BAR.
@@ -25,7 +25,20 @@ impl Chip for Ioc3 {
     const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "COM1 is the IOC3's port B";
     const SCREEN: bool = true;
+    const INTERRUPTS: bool = true;
 
+    fn interrupt_pending(io: &mut Mapped) -> bool {
+        let port = at(io);
+        uart::interrupt_pending(io, 0, port)
+    }
+    fn mask_interrupt(io: &mut Mapped) {
+        let port = at(io);
+        uart::disable_interrupts(io, 0, port)
+    }
+    fn enable_interrupt(io: &mut Mapped) {
+        let port = at(io);
+        uart::enable_rx_interrupt(io, 0, port)
+    }
     unsafe fn locate(port: usize) -> Result<serialport::PortNode, NtStatus> {
         let Some((bus, bar)) = find_ioc3() else {
             say(Self::NAME, "no IOC3");
@@ -49,6 +62,10 @@ impl Chip for Ioc3 {
     }
     fn reset(io: &mut Mapped, mcr: u8) {
         let port = at(io);
+        // The mapping starts at BAR0. A port the firmware left in DMA mode does not answer its 16550's interrupt.
+        if uart::stop_dma(io, 0, port) {
+            unsafe { KeStallExecutionProcessor(uart::DMA_SETTLE_US) };
+        }
         uart::reset(io, port, mcr)
     }
     fn set_modem_control(io: &mut Mapped, mcr: u8) {

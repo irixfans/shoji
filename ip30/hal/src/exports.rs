@@ -839,7 +839,7 @@ static mut BOOT_ENV: arcfw::env::Env = arcfw::env::Env::new();
 pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16, buffer: *mut u8) -> u32 {
     let Some(bar0) = st().uart.map(|u| u - ioc3::UART_A) else { return bootvars::ENOENT };
     let out = core::slice::from_raw_parts_mut(buffer, length as usize);
-    let r = at_high(|| bootvars::get(&mut Mmio, bar0, &*(&raw const BOOT_ENV), cstr(name), out, &mut |us| clock::stall(&mut Mmio, pcr().StallScaleFactor, us)));
+    let r = at_high(|| bootvars::get(&mut Mmio, bar0, st().platform.bridge_widget, &*(&raw const BOOT_ENV), cstr(name), out, &mut |us| clock::stall(&mut Mmio, pcr().StallScaleFactor, us)));
     trace!("HAL: get variable {:?} -> {}\n", core::str::from_utf8(cstr(name)), r);
     r
 }
@@ -847,7 +847,7 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
 #[no_mangle]
 pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
     let Some(bar0) = st().uart.map(|u| u - ioc3::UART_A) else { return bootvars::EIO };
-    let r = at_high(|| bootvars::set(&mut Mmio, bar0, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
+    let r = at_high(|| bootvars::set(&mut Mmio, bar0, st().platform.bridge_widget, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
     trace!("HAL: set variable {:?} = {:?} -> {}\n", core::str::from_utf8(cstr(name)), core::str::from_utf8(cstr(value)), r);
     r
 }

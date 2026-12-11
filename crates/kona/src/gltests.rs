@@ -383,3 +383,45 @@ fn a_failed_submit_does_not_count_its_commands() {
     assert_eq!(srv.submit(&mut c, &Submit::parse(&other).unwrap(), &mut buf, &window(), None), glsub::UNSUPPORTED);
     assert_eq!(srv.commands, 1);
 }
+
+#[test]
+fn a_deleted_context_frees_its_slot_and_the_one_the_pipe_runs_is_refused() {
+    let mut port = glsub::Port::default();
+    let mut c = chip();
+    let run = [0xd2, 0];
+    let ids: Vec<i32> = (0..glsub::CONTEXTS).map(|_| port.escape(&mut c, glsub::CREATE, &[]).unwrap()).collect();
+    assert!(ids.iter().all(|&i| i > 0));
+    assert_eq!(port.escape(&mut c, glsub::CREATE, &[]), Some(0), "the table is full");
+    let del = |p: &mut glsub::Port, c: &mut _, id: i32| p.escape(c, glsub::DELETE, &(id as u32).to_le_bytes());
+    assert_eq!(del(&mut port, &mut c, ids[3]), Some(glsub::DONE));
+    assert!(port.escape(&mut c, glsub::CREATE, &[]).unwrap() > 0, "the freed slot is used again");
+    // the context the pipe runs cannot be freed under it
+    assert_eq!(port.escape(&mut c, glsub::SUBMIT, &body(ids[0] as u32, 0, &run)), Some(glsub::DONE));
+    assert_eq!(del(&mut port, &mut c, ids[0]), Some(glsub::BAD));
+    assert_eq!(port.escape(&mut c, glsub::DELETE, &[1, 0]), Some(glsub::BAD), "a short body");
+}
+
+#[test]
+fn a_port_built_in_place_behaves_as_the_default_one() {
+    // SAFETY: zeroed storage for a Port, which lives for the test
+    let mut raw = std::boxed::Box::<core::mem::MaybeUninit<glsub::Port>>::new(core::mem::MaybeUninit::zeroed());
+    unsafe { glsub::Port::init_zeroed(raw.as_mut_ptr()) };
+    let port = unsafe { &mut *raw.as_mut_ptr() };
+    let mut c = chip();
+    let id = port.escape(&mut c, glsub::CREATE, &[]).unwrap();
+    assert_eq!(id, 1);
+    assert_eq!(port.escape(&mut c, glsub::SUBMIT, &body(id as u32, 0, &[0xd2, 0])), Some(glsub::DONE));
+}
+
+#[test]
+fn the_chip_with_a_port_answers_the_head_sub_escapes_and_draws_as_before() {
+    use gdi_core::Chip as _;
+    let mut raw = std::boxed::Box::<core::mem::MaybeUninit<glsub::Port>>::new(core::mem::MaybeUninit::zeroed());
+    unsafe { glsub::Port::init_zeroed(raw.as_mut_ptr()) };
+    let mut g = unsafe { crate::gdi::GlChip::new(chip(), raw.as_mut_ptr()) };
+    assert_eq!(g.gl_escape(0x42, &[]), None);
+    let id = g.gl_escape(glsub::CREATE, &[]).unwrap();
+    assert_eq!(g.gl_escape(glsub::SUBMIT, &body(id as u32, 0, &[0xd2, 0])), Some(glsub::DONE));
+    assert_eq!(cmd(&g.chip), [0xd2, 0]);
+    assert!(g.fill(gdi_core::Rect::new(0, 0, 2, 2), 1));
+}

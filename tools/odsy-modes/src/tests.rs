@@ -244,3 +244,17 @@ fn more_than_the_cap_is_an_error_and_a_run_reports_each_file() {
     let o = run(&[("b.vfo".into(), build(&with("FormatInfo_DualHead", V::Int(1))))]);
     assert!(o.value.is_none() && !o.all_ok);
 }
+
+#[test]
+fn the_inf_sets_the_modes_value_as_binary_under_the_miniports_key_in_short_lines() {
+    let value: Vec<u8> = (0..70u8).collect();
+    let t = inf(&value);
+    assert!(t.contains("HKLM,\"SYSTEM\\CurrentControlSet\\Services\\odsy\\Device0\",OdsyModes,0x00000001,\\\n"), "{t}");
+    assert!(t.contains("[DefaultInstall]\nAddReg = OdsyModes.AddReg"));
+    // every byte appears once, in order, 32 to a line
+    let hex: Vec<&str> = t.lines().filter(|l| l.starts_with("  ")).collect();
+    assert_eq!(hex.len(), 3);
+    let flat: Vec<u8> = hex.iter().flat_map(|l| l.trim().trim_end_matches(',').trim_end_matches('\\').trim_end_matches(',').split(',').map(|b| u8::from_str_radix(b, 16).unwrap())).collect();
+    assert_eq!(flat, value);
+    assert!(hex.iter().all(|l| l.len() < 120));
+}

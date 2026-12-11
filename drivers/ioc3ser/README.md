@@ -1,6 +1,6 @@
 # ioc3ser
 
-`ioc3ser.sys`, the serial port driver for the IOC3's port B, installed as `serial.sys` in place of the stock driver. Port
+`ioc3ser.sys`, the serial port driver for the IOC3's port B, installed under its own file and service name beside stock `Serial`. Port
 B is COM1; port A stays with the HAL as the console and debugger port. The UART logic (divisors, line control, the
 byte-lane rule) is in the `ioc3::uart` module of [`crates/ioc3`](../../crates/ioc3), host-tested; the driver body is the shared
 [`serialport`](../serialport) core, and this crate finds the IOC3 and supplies its register access, with the shared pieces from
@@ -12,8 +12,13 @@ Why not stock `serial.sys`: the IOC3's UART registers are at byte lanes the stoc
 replan's table says so). The design's section 5.3 still gives the stock driver as the verdict. That section predates this
 driver, and the notebook is the record.
 
-Design: polled. A 10 ms timer and the reader thread's own drain, under one spin lock, fill a 4 KiB ring, and reads and writes sleep between polls; no interrupt
-is enabled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing
+Design: interrupt driven through the core in [serialport](../serialport), as [maceser](../maceser). The tree gives the port's
+interrupt as the Bridge pin plus one (the IOC3's SuperIO pin on the Origin 200 and Octane, the card's INTA at its device number on
+the Origin 2000's carrier). On open the driver takes the port out of DMA mode (SSCR bit 28 clear, then a 1 ms settle), sets the
+port's pass-through bit in SIO_IES (bit 6 for port A, bit 15 for port B) and enables the 16550's received-data and line-status
+interrupts; pending is the 16550's IIR bit 0. The pass-through is a level, so the card has nothing to acknowledge. A port whose
+interrupt never announces input falls back to a 10 ms poll after three backstop ticks, and a tree without the descriptor stays
+polled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing
 `ioc3ser: loopback at 9600 bytes ok 00000100` and the same at 115200. The baud divisor comes from a 460.8 kbaud base, the
 rating the crate cites from SGI's manual. The model's UART clock is 22.1184 MHz; the real clock is unknown. On the
 little-endian Bridge the registers sit at address XOR 3 (measured on QEMU's branch; unknown on hardware).
@@ -33,7 +38,7 @@ Sources: the 16550-compatible register set as the design and the crate state it;
 reverse-engineering repository's IOC3 page (software expectation, commit not pinned here); the 460.8 kbaud rating from
 SGI's manual, as the crate cites it.
 
-Unsure: whether the IOC3's serial path interrupts on hardware (this driver is polled); the byte-lane rule on hardware;
+Unsure: whether the IOC3's serial interrupt reaches the Bridge pin the tree names on hardware (the SIO_IR/SIO_IES bits and the SSCR step are from the shipped IRIX routines, established; the pin is a software expectation); the byte-lane rule on hardware;
 stock `serial.sys` at run time with a returned address space; the Origin 2000's port B.
 
 See the [Origin notebook](../../docs/notebooks/origint.md) and the [shared notebook](../../docs/notebooks/shared.md)

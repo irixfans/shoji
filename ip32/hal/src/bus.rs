@@ -33,9 +33,27 @@ pub fn kseg_phys(addr: u32) -> u64 {
     (addr & (u32::MAX >> 3)) as u64
 }
 
-/// A bus-master address for RAM at `phys` (below 256 MiB): physical plus the DMA view.
-pub fn dma_logical(phys: u64, view_base: u32) -> u64 {
-    phys + view_base as u64
+/// RAM above the low alias (the first 256 MiB) is listed at the full window: 0x4000_0000 plus the decode offset
+/// (crime `devices/re/memory.md` "Where memory sits").
+const LOW_ALIAS_BYTES: u64 = 0x1000_0000;
+const FULL_WINDOW: u64 = 0x4000_0000;
+const FULL_WINDOW_BYTES: u64 = 0x4000_0000;
+
+/// Where RAM at CPU physical address `phys` sits in the memory controller's decode, or `None` for an address that is not RAM.
+pub fn ram_offset(phys: u64) -> Option<u64> {
+    if phys < LOW_ALIAS_BYTES {
+        Some(phys)
+    } else if (FULL_WINDOW..FULL_WINDOW + FULL_WINDOW_BYTES).contains(&phys) {
+        Some(phys - FULL_WINDOW)
+    } else {
+        None
+    }
+}
+
+/// A bus-master address for RAM at `phys`: the RAM offset in the DMA view. MACE's view reaches the whole gigabyte
+/// ([spec] table 3-4), so RAM above 256 MiB needs no bounce buffer.
+pub fn dma_logical(phys: u64, view_base: u32) -> Option<u64> {
+    ram_offset(phys).map(|o| o + view_base as u64)
 }
 
 #[cfg(test)]
@@ -77,12 +95,30 @@ mod tests {
     #[test]
     fn a_bus_master_address_is_the_ram_offset_in_the_view_that_keeps_byte_addresses() {
         // measured on the model: through 0x4000_0000 a byte read of a^0 returned byte a^3
-        assert_eq!(dma_logical(0x0241_1b00, mace::pci::DMA_VIEW_BASE), 0x0241_1b00);
+        assert_eq!(dma_logical(0x0241_1b00, mace::pci::DMA_VIEW_BASE), Some(0x0241_1b00));
     }
 
     #[test]
     fn dma_addresses_add_the_view() {
-        assert_eq!(dma_logical(0x0010_0000, 0x4000_0000), 0x4010_0000);
-        assert_eq!(dma_logical(0x0010_0000, 0), 0x0010_0000);
+        assert_eq!(dma_logical(0x0010_0000, 0x4000_0000), Some(0x4010_0000));
+        assert_eq!(dma_logical(0x0010_0000, 0), Some(0x0010_0000));
+    }
+
+    #[test]
+    fn ram_above_the_low_alias_is_reached_at_its_offset_through_the_full_window() {
+        // 256 MiB into RAM is physical 0x5000_0000: the DMA view takes the offset, not the CPU address
+        assert_eq!(dma_logical(0x5000_0000, 0), Some(0x1000_0000));
+        assert_eq!(dma_logical(0x7fff_f000, 0), Some(0x3fff_f000));
+        assert_eq!(dma_logical(0x5000_0000, 0x4000_0000), Some(0x5000_0000));
+        assert_eq!(ram_offset(0x0fff_ffff), Some(0x0fff_ffff));
+        assert_eq!(ram_offset(0x4000_0000), Some(0));
+    }
+
+    #[test]
+    fn an_address_that_is_not_ram_has_no_bus_master_address() {
+        // the gap between the low alias and the full window is CRIME and MACE, and the no-ECC alias is not given to NT
+        for a in [0x1000_0000u64, 0x1400_0000, 0x1f31_0000, 0x3fff_ffff, 0x8000_0000, 0x2_0000_0000] {
+            assert_eq!(dma_logical(a, 0), None, "{a:#x}");
+        }
     }
 }

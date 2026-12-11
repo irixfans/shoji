@@ -1,0 +1,52 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
+source = "build:hal"
+installed = ["C:/os/winnt40/hal.dll"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+# The IO-8's OpenHCI controller and the USB keyboard and mouse on it, under the service usbohci. The stage describes the pair as SGI-USB-KEYB and
+# SGI-USBM. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "usbohci"
+class = "keyboard"
+sys = "build:usbohci.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-USB-KEYB"
+description = "SGI USB keyboard"
+pointer_identifier = "SGI-USBM"
+pointer_key = "usbptr"
+pointer_description = "SGI USB pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# The IO-8's IOC3 serial port as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]

@@ -10,7 +10,7 @@ use hpc3::Regs;
 use mmio::Block as RegBlock;
 use hpc3::dma::{BCNT, EOX, EOXP, RX_OWN, TXD, TX_QUEUED, XIE};
 use hpc3::enet::{self as hpc, ctrl, pair, reg as hreg, reset, RX, TX};
-use crate::{control, reg as sreg, rx_cmd, rx_stat, tx_cmd, tx_stat, SeeqRegs};
+use crate::{control, frame_gap, reg as sreg, rx_cmd, rx_stat, tx_cmd, tx_stat, SeeqRegs};
 
 pub const RING: usize = 16;
 /// One descriptor per 128 bytes so a flush of one never touches a neighbour.
@@ -136,6 +136,8 @@ pub struct Nic<B: RegBlock, M: Shared> {
     blk: Block,
     mac: [u8; 6],
     edlc: bool,
+    /// Extra inter-packet gap in microseconds; 0 is IRIX's default.
+    ipg_us: i32,
     rx_mode: u8,
     /// Next receive descriptor to look at, how many were handed out since the
     /// last recycle, and which one carries the end-of-ring mark.
@@ -171,6 +173,7 @@ impl<B: RegBlock, M: Shared> Nic<B, M> {
             blk,
             mac,
             edlc: false,
+            ipg_us: 0,
             rx_mode: rx_cmd::MATCH_BROADCAST,
             rx_next: 0,
             rx_held: 0,
@@ -182,6 +185,11 @@ impl<B: RegBlock, M: Shared> Nic<B, M> {
             hang_mark: None,
             stats: Stats::default(),
         })
+    }
+
+    /// Set the extra inter-packet gap used by the next `init`.
+    pub fn set_gap_us(&mut self, us: i32) {
+        self.ipg_us = us;
     }
 
     pub fn mac(&self) -> [u8; 6] {
@@ -256,7 +264,7 @@ impl<B: RegBlock, M: Shared> Nic<B, M> {
         if self.edlc {
             self.regs.seeq_write(sreg::TX, tx_cmd::INT_ALL | tx_cmd::BANK2);
             self.regs.seeq_write(sreg::CONTROL, control::DEFAULT);
-            self.regs.seeq_write(sreg::FRAME_GAP, 0);
+            self.regs.seeq_write(sreg::FRAME_GAP, frame_gap(self.ipg_us));
         } else {
             self.regs.seeq_write(sreg::TX, tx_cmd::INT_ALL);
         }

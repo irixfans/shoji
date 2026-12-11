@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the Octane with two processors and QEMU's VGA card as the display (a fixture): the HAL under a computer id that ends in _mp, so Setup installs the multiprocessor kernel. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \octant.tag, \
+
+[Defaults]
+computer = SGI_IP30_MP
+
+[Computer]
+SGI_IP30_MP = "SGI Octane (IP30) Multiprocessor", SGI_IP30_MP
+
+[Files.computer.SGI_IP30_MP]
+hal = d1, octant.dll

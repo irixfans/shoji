@@ -76,8 +76,9 @@ pub const MAIN_MODE_RGB: u32 = 0x0000_07a4;
 /// Why the set-up did not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartError {
-    /// Nothing was written: the board is on a GIO slot, whose set-up is not known (the HQ3 thresholds the kernel programs and its
-    /// context-switch protocol are not documented), or its raster engine count is none the set-up handles (one or two).
+    /// Nothing was written: the board is on a GIO slot, or its raster engine count is none the set-up handles (one or two). The GIO
+    /// start-up is refused because its HQ3 endian bits, packet framing and board revision source are unknown (gr4), though the values
+    /// the kernel writes are not: hq_config 0x7e8c with the engine count, gio_config 0x765b900f.
     Unsupported,
     /// The FIFO writer or a wait gave up; the board is marked dead where the accounting says so.
     Board(Error),

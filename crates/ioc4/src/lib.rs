@@ -76,16 +76,18 @@ pub mod uart {
     use super::{BYTE_LANE, IER_DLM, LCR, LSR, THR_RBR};
     use mmio::Io;
 
-    /// The miscellaneous control word, from BAR0: bit 0 set means a 66.67 MHz UART clock (OpenBSD's rule).
-    pub const MISC_CONTROL: u64 = 0x24;
     /// The pin word that selects UART `n`'s transceiver: pins 4 to 7, 32-bit words from `0x40`; 0 is RS-232, 1 RS-422.
     pub const fn transceiver_pin(n: u8) -> u64 {
         0x40 + 4 * (4 + n as u64)
     }
     /// The span of one UART's byte registers, which `ioc4ser` claims.
     pub const PORT_LEN: u32 = 8;
-    pub const CLOCK_33: u32 = 33_333_333;
+    /// The UART input clock the driver assumes. IRIX takes it from the PIC's speed field (33.33 or 66.67 MHz) and this driver
+    /// does not read that, so 66.67 MHz is an inference from the boards' bus speed; the divisor is wrong by half on a 33.33
+    /// MHz board. Unknown.
     pub const CLOCK_66: u32 = 66_666_667;
+    #[cfg(test)]
+    const CLOCK_33: u32 = 33_333_333;
     pub const FIFO_DEPTH: usize = 16;
     pub const LSR_DATA_READY: u8 = 0x01;
     pub const LSR_OVERRUN: u8 = 0x02;
@@ -103,11 +105,6 @@ pub mod uart {
     const MSR: u64 = 6 ^ BYTE_LANE;
     const LCR_DLAB: u8 = 0x80;
     const FCR_ENABLE_CLEAR: u8 = 0x07;
-
-    /// The UART input clock a miscellaneous control word selects.
-    pub fn clock_hz(misc: u32) -> u32 {
-        if misc & 1 != 0 { CLOCK_66 } else { CLOCK_33 }
-    }
 
     /// IRIX's divisor, `(clock + 8 baud) / (16 baud)`; refused, as IRIX does, when the rate it gives is more
     /// than 1 percent from the request.
@@ -174,6 +171,32 @@ pub mod uart {
         b.read8(uart + THR_RBR)
     }
 
+    /// Serial interrupt status, enable set and enable clear, from BAR0: the bits are levels, so there is nothing to acknowledge
+    /// in the IOC4. A UART's own byte is bits 8n to 8n+7; bit 6 of it follows the 16550's interrupt line (inferred from OpenBSD).
+    pub const SIO_IES: u64 = 0x10;
+    pub const SIO_IEC: u64 = 0x18;
+    const fn line_bit(n: u8) -> u32 {
+        0x40 << (8 * n as u32)
+    }
+    /// IER: received data available (with the character timeout) and receiver line status.
+    pub const IER_RX: u8 = 0x05;
+
+    /// The 16550 of UART `n` is asking for service: IIR bit 0 clear. `bar` is BAR0 in the accessor's space.
+    pub fn interrupt_pending<B: Io>(b: &mut B, bar: u64, n: u8) -> bool {
+        b.read8(bar + super::uart(n) + IIR_FCR) & 1 == 0
+    }
+
+    /// Lets the UART's line through the chip, then takes the receiver's interrupts. SIO_IES only sets bits.
+    pub fn enable_rx_interrupt<B: Io>(b: &mut B, bar: u64, n: u8) {
+        b.write32(bar + SIO_IES, line_bit(n));
+        b.write8(bar + super::uart(n) + IER_DLM, IER_RX);
+    }
+
+    /// Silences the UART at its 16550, which drops the line; the chip's enable stays set.
+    pub fn disable_interrupts<B: Io>(b: &mut B, bar: u64, n: u8) {
+        b.write8(bar + super::uart(n) + IER_DLM, 0);
+    }
+
     #[cfg(test)]
     mod tests {
         extern crate std;
@@ -192,8 +215,40 @@ pub mod uart {
         }
 
         #[test]
-        fn the_clock_follows_bit_0_of_the_miscellaneous_word() {
-            assert_eq!([clock_hz(0), clock_hz(1), clock_hz(0xf)], [CLOCK_33, CLOCK_66, CLOCK_66]);
+        fn the_assumed_clock_is_the_66_mhz_one_and_the_chip_is_never_asked() {
+            assert_eq!(CLOCK_66, 66_666_667);
+            assert_eq!(divisor(CLOCK_66, 115_200), Some(36));
+        }
+
+        const BAR: u64 = 0x0f20_0000;
+
+        #[test]
+        fn each_uarts_pass_through_bit_is_bit_6_of_its_byte_in_the_serial_enable_set() {
+            let mut r = Recorder::new();
+            for n in 0..4 {
+                enable_rx_interrupt(&mut r, BAR, n);
+            }
+            let sets: std::vec::Vec<_> = r.io_writes().iter().filter(|w| w.1 == 4).map(|w| (w.0, w.2)).collect();
+            assert_eq!(sets, [(BAR + 0x10, 0x40), (BAR + 0x10, 0x4000), (BAR + 0x10, 0x40_0000), (BAR + 0x10, 0x4000_0000)]);
+        }
+
+        #[test]
+        fn the_receive_interrupt_takes_data_and_line_status_at_the_ier_lane() {
+            let mut r = Recorder::new();
+            enable_rx_interrupt(&mut r, BAR, 1);
+            disable_interrupts(&mut r, BAR, 1);
+            let ier = BAR + super::super::uart(1) + (1 ^ BYTE_LANE);
+            assert_eq!(r.io_writes(), [(BAR + 0x10, 4, 0x4000), (ier, 1, 5), (ier, 1, 0)]);
+        }
+
+        #[test]
+        fn the_16550_is_pending_when_iir_bit_0_is_clear() {
+            let mut r = Recorder::new();
+            let iir = BAR + super::super::uart(1) + (2 ^ BYTE_LANE);
+            r.regs.insert(iir, 0xc1);
+            assert!(!interrupt_pending(&mut r, BAR, 1));
+            r.regs.insert(iir, 0xc4);
+            assert!(interrupt_pending(&mut r, BAR, 1));
         }
 
         #[test]

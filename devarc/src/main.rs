@@ -21,9 +21,7 @@ compile_error!("select a machine feature: ip27, ip22, ip35, ip30, o2 or o2prom")
 #[cfg(all(feature = "ramdisk", not(any(feature = "o2", feature = "ip27", feature = "ip22"))))]
 compile_error!("the RAM-disk mode is for the o2, ip27 and ip22 boards");
 #[cfg(all(feature = "irix", not(feature = "ip35")))]
-compile_error!("the way back to IRIX is the Origin 300's: build it with ip35");
-#[cfg(all(feature = "irix", any(feature = "fuel", feature = "pic")))]
-compile_error!("the way back to IRIX has run on the Origin 300 only, not the Fuel or the PIC machines");
+compile_error!("the way back to IRIX is the IP35 family's: build it with ip35");
 #[cfg(all(feature = "ramdisk", feature = "chain"))]
 compile_error!("the chain loader stages no RAM disk");
 // at most one machine: the features are pairwise exclusive

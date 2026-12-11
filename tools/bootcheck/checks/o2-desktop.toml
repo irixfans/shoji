@@ -1,5 +1,5 @@
 name = "o2-desktop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 128 MiB), under the NT ARC stage with no RAM disk: it reads the disk its own Setup check (o2-setup) made, kept and refreshed with this HAL, crime.sys, crime.dll and macekbd.sys (tools/ntsetup/refresh), on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys. Reaches the logon dialog and the desktop."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB), under the NT ARC stage with no RAM disk: it reads the disk its own Setup check (o2-setup) made, kept and booted as Setup left it (the disk's key covers this HAL, crime.sys, crime.dll and macekbd.sys; no INSTALLED, no refresh), on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys. Reaches the logon dialog and the desktop."""
 run = "tools/bootcheck/boot o2-desktop"   # no INSTALLED: the first run makes the disk through o2-setup, later runs reuse it
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -9,6 +9,10 @@ re = 'devarc: bring-up and diagnostics firmware'
 
 [[marker]]
 re = 'board O2 \(IP32\)'
+
+# the stage sizes RAM from CRIME's bank controls and hands NT all of it (the O2 runs with 1 GiB)
+[[marker]]
+re = 'RAM 1024 MiB'
 
 [[marker]]
 re = 'scsi\(0\) target 1: '
@@ -32,32 +36,37 @@ re = '1 System Processor \['
 re = 'macekbd: ready'
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [[screen]]
 shot = "logon-dialog"
-crop = [320, 184, 384, 100]
+crop = [448, 270, 384, 100]
 sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
 
 # the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [[screen]]
 shot = "desktop"
-crop = [0, 741, 58, 27]
+crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [begin_logon]
-crop = [352, 220, 320, 112]
-sha256 = "1ba4f47fb5cea9d4fadfc720c13f4cb455863fdaa0549bfde77ef360456b7e98"
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
 # first-logon Welcome box with its title bar active: Esc closes it
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[proof]]
 name = "welcome"
-crop = [269, 233, 486, 62]
+crop = [397, 361, 486, 62]
 sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
 
 # the Run box from Ctrl+Esc, R: title and prompt
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[proof]]
 name = "run"
-crop = [8, 560, 340, 60]
+crop = [8, 816, 340, 60]
 sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
 
 # System Properties: title bar and tabs, General selected
@@ -67,15 +76,17 @@ crop = [92, 92, 402, 76]
 sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
 
 # Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[proof]]
 name = "winmsd-version"
-crop = [298, 182, 428, 68]
+crop = [426, 310, 428, 68]
 sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
 
 # Windows NT Diagnostics with the System tab selected
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[proof]]
 name = "winmsd-system"
-crop = [298, 182, 428, 68]
+crop = [426, 310, 428, 68]
 sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
 
 # System Properties, Computer: the label and the processor
@@ -92,38 +103,35 @@ proof = true
 crop = [312, 392, 45, 15]
 sha256 = "2559bf773940589b72ac6c88bca63849dad9bab1af5000e9e9df44a9cbc028dd"
 
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 410, 200, 16]
-sha256 = "b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be"
-
 # the build and the kernel type (uniprocessor or multiprocessor)
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [330, 417, 220, 34]
+crop = [458, 545, 220, 34]
 sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier's first eight characters
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [430, 280, 46, 17]
+crop = [558, 408, 46, 17]
 sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
 
 # the HAL's name
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [430, 298, 100, 17]
+crop = [558, 426, 100, 17]
 sha256 = "82faa587b1a0cfe075da0fa254200c7cdf4328f38f28f0146d59286ee47cfcb2"
 
 # the first processor
+# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
 [[screen]]
 shot = "winmsd-system"
 proof = true
-crop = [376, 479, 120, 16]
+crop = [504, 607, 120, 16]
 sha256 = "96a4fe3acabc04c5e60396b550317880367500590993d556cafd6e8e6574430d"
 

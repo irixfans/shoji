@@ -10,11 +10,22 @@ mod tests {
     #[test]
     fn the_seconds_register_reads_alone_as_bcd() {
         let mut r = Recorder::new();
-        r.set(8, rtc_reg(1), 0x59);
+        r.set(32, rtc_reg(1), 0x59);
         assert_eq!(seconds(&mut r), Some(59));
-        r.set(8, rtc_reg(1), 0x5a);
+        r.set(32, rtc_reg(1), 0x5a);
         assert_eq!(seconds(&mut r), None);
         assert_eq!(r.ops.len(), 2, "no freeze: one read each");
+    }
+
+    #[test]
+    fn registers_are_32_bit_words_with_the_byte_in_the_low_lane() {
+        let mut r = Recorder::new();
+        // the bus may leave junk above bit 7 of a word read
+        r.set(32, rtc_reg(1), 0xdead_be59);
+        assert_eq!(seconds(&mut r), Some(59));
+        assert!(write_time(&mut r, &Time { year: 2024, month: 2, day: 29, hour: 7, minute: 5, second: 9 }));
+        assert!(r.writes32().iter().all(|&(a, v)| a >= RTC && v <= 0xff));
+        assert!(r.writes8().is_empty());
     }
 
     #[test]
@@ -31,18 +42,18 @@ mod tests {
 
     fn set_clock(r: &mut Recorder, regs: [(u32, u8); 6]) {
         for (n, v) in regs {
-            r.set(8, rtc_reg(n), v as u32);
+            r.set(32, rtc_reg(n), v as u32);
         }
     }
 
     #[test]
-    fn the_clock_is_read_by_byte_with_the_user_copies_frozen() {
+    fn the_clock_is_read_by_word_with_the_user_copies_frozen() {
         let mut r = Recorder::new();
         set_clock(&mut r, [(1, 0x59), (2, 0x30), (4, 0x23), (8, 0x31), (9, 0x12), (10, 0x84)]);
-        r.set(8, rtc_reg(11), 0x01);
+        r.set(32, rtc_reg(11), 0x01);
         let t = read_time(&mut r).unwrap();
         assert_eq!(t, Time { year: 2024, month: 12, day: 31, hour: 23, minute: 30, second: 59 });
-        assert_eq!(r.writes8(), [(rtc_reg(11), 0x81), (rtc_reg(11), 0x01)]);
+        assert_eq!(r.writes32(), [(rtc_reg(11), 0x81), (rtc_reg(11), 0x01)]);
     }
 
     #[test]
@@ -50,9 +61,9 @@ mod tests {
         let mut r = Recorder::new();
         set_clock(&mut r, [(1, 0), (2, 0), (4, 0x40 | 0x20 | 0x12), (8, 1), (9, 1), (10, 0x00)]);
         assert_eq!(read_time(&mut r).unwrap().hour, 12);
-        r.set(8, rtc_reg(4), 0x40 | 0x12);
+        r.set(32, rtc_reg(4), 0x40 | 0x12);
         assert_eq!(read_time(&mut r).unwrap().hour, 0);
-        r.set(8, rtc_reg(2), 0xff);
+        r.set(32, rtc_reg(2), 0xff);
         assert!(read_time(&mut r).is_none());
     }
 
@@ -61,7 +72,7 @@ mod tests {
         let mut r = Recorder::new();
         let t = Time { year: 2024, month: 2, day: 29, hour: 7, minute: 5, second: 9 };
         assert!(write_time(&mut r, &t));
-        let w = r.writes8();
+        let w = r.writes32();
         assert!(w.contains(&(rtc_reg(1), 0x09)) && w.contains(&(rtc_reg(4), 0x07)) && w.contains(&(rtc_reg(10), 0x84)));
         // 29 Feb 2024 was a Thursday: day register 5 with Sunday as 1
         assert!(w.contains(&(rtc_reg(6), 5)));

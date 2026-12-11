@@ -1,17 +1,25 @@
-; OEM set for text-mode Setup on the Octane and Octane2: the HAL under two computer ids. winnt.sif's ComputerType picks one; the id
-; ending in _mp makes Setup install the multiprocessor kernel.
+; OEM set for text-mode Setup on the Octane: the HAL and the SGI IMPACT display miniport and DLL. Setup names each by winnt.sif.
 [Disks]
-d1 = "SGI Octane support disk", \octant.tag, \
+d1 = "SGI Windows NT Drivers", \octant.tag, \
 
 [Defaults]
 computer = SGI_IP30
+display = MGRAS
 
 [Computer]
 SGI_IP30 = "SGI Octane (IP30)", SGI_IP30
-SGI_IP30_MP = "SGI Octane (IP30) Multiprocessor", SGI_IP30_MP
 
 [Files.computer.SGI_IP30]
 hal = d1, octant.dll
 
-[Files.computer.SGI_IP30_MP]
-hal = d1, octant.dll
+[Display]
+MGRAS = "SGI IMPACT (Octane)"
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0

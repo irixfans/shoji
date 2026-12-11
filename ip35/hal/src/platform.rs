@@ -41,6 +41,8 @@ pub struct Platform {
     /// A Tezro's second PIC: its widget (0: none) and the occupied-device masks of its heads, PCI buses 2 and 3.
     pub second_widget: u8,
     pub second_present: [u8; 2],
+    /// A bridge on the first PIC's head 0 (a Tezro's PCI2050) and the bus behind it, which NT sees as the bus after the heads.
+    pub behind: Option<pic::behind::Behind>,
 }
 
 pub const VERSION: u32 = 4;
@@ -52,6 +54,9 @@ pub const PIC_WORDS: usize = pic::block::WORDS;
 /// The same with a second PIC.
 pub const PIC2_VERSION: u32 = pic::block::VERSION_2;
 pub const PIC2_WORDS: usize = pic::block::WORDS_2;
+/// The same with a bridge.
+pub const PIC3_VERSION: u32 = pic::block::VERSION_3;
+pub const PIC3_WORDS: usize = pic::block::WORDS_3;
 
 impl Platform {
     pub const ORIGIN300: Platform = Platform {
@@ -67,6 +72,7 @@ impl Platform {
         io_present: 0b0001_0000,
         second_widget: 0,
         second_present: [0; 2],
+        behind: None,
     };
 
     /// Words: version, board kind (3 Origin 300, 5 Fuel), PCI head widget, IOC3 head widget, Bedrock
@@ -75,7 +81,7 @@ impl Platform {
     /// range, so a bad block is not half used.
     pub fn parse(w: &[u32]) -> Option<Platform> {
         let small = |v: u32, max: u32| (v <= max).then_some(v as u8);
-        if matches!(w.first(), Some(&PIC_VERSION | &PIC2_VERSION)) {
+        if matches!(w.first(), Some(&PIC_VERSION | &PIC2_VERSION | &PIC3_VERSION)) {
             let b = pic::block::Block::decode(w)?;
             let second = b.second.unwrap_or(pic::block::Second { widget: 0, present: [0; 2] });
             return Some(Platform {
@@ -91,6 +97,7 @@ impl Platform {
                 io_present: b.present[1],
                 second_widget: second.widget,
                 second_present: second.present,
+                behind: b.behind,
             });
         }
         if w.len() < WORDS || w[0] != VERSION {
@@ -115,6 +122,7 @@ impl Platform {
             io_present: small(w[10], 0xff)?,
             second_widget: 0,
             second_present: [0; 2],
+            behind: None,
         })
     }
 }
@@ -125,14 +133,27 @@ impl Platform {
         pic::Pics::new(self.bridge_widget, (self.second_widget != 0).then_some(self.second_widget))
     }
 
-    /// PCI buses NT sees: the heads of the PICs on a PIC board, else the two XBridge heads.
+    /// PCI heads NT sees: the heads of the PICs on a PIC board, else the two XBridge heads.
     pub fn buses(&self) -> u8 {
         if self.board.is_pic() { self.pics().buses() } else { 2 }
     }
 
-    /// Whether `HalAssignSlotResources` serves PCI bus `bus`: every PIC head, but an XBridge board's bus 1 is the IOC3 head.
+    /// The NT bus number of the bus behind the bridge: the first one after the heads, so a driver that scans buses upward from 0
+    /// reaches it before the first bus number that does not exist.
+    pub fn secondary_bus(&self) -> Option<u8> {
+        self.behind.map(|_| self.buses())
+    }
+
+    /// Whether `HalAssignSlotResources` serves PCI bus `bus`: both heads of an XBridge board, every PIC head and the bus behind its bridge.
     pub fn assignable_bus(&self, bus: u32) -> bool {
-        bus == 0 || (self.board.is_pic() && bus < self.buses() as u32)
+        bus < self.buses() as u32 || self.secondary_bus().is_some_and(|s| s as u32 == bus)
+    }
+
+    /// Whether the card in `slot` of `bus` may be assigned: the IOC3 on an XBridge board's bus 1 is set up by the stage and the HAL, so a
+    /// driver asking for its resources is refused as before. PIC boards' IOC4 is on head 0 as an ordinary device.
+    pub fn assignable_slot(&self, bus: u32, slot: u32) -> bool {
+        let ioc3 = !self.board.is_pic() && bus == 1 && (slot & 31) as u8 == self.ioc3_device;
+        self.assignable_bus(bus) && !ioc3
     }
 
     /// The occupied-device mask of PCI bus `bus`.
@@ -144,8 +165,11 @@ impl Platform {
         }
     }
 
-    /// PCI bus `bus`'s slots as the PCI code sees them; `None` for a bus the board lacks. Only an XBridge board's bus 1 names the IOC3.
+    /// PCI bus `bus`'s slots as the PCI code sees them (a head's, or the bus behind the bridge); `None` for a bus the board lacks. Only an XBridge board's bus 1 names the IOC3.
     pub fn bus_slots(&self, bus: u8) -> Option<bridge::pci::Slots> {
+        if let (Some(x), Some(_)) = (self.behind, self.secondary_bus().filter(|&s| s == bus)) {
+            return bridge::pci::Slots::pic_behind(&self.pics(), 0, x);
+        }
         if bus >= self.buses() {
             return None;
         }
@@ -193,11 +217,11 @@ impl Platform {
         if size < 4 * PIC_WORDS.min(WORDS) || data.len() < 24 + size {
             return None;
         }
-        let mut w = [0u32; PIC2_WORDS];
+        let mut w = [0u32; PIC3_WORDS];
         for (i, v) in w.iter_mut().enumerate().take(size / 4) {
             *v = word(6 + i)?;
         }
-        Platform::parse(&w[..(size / 4).min(PIC2_WORDS)])
+        Platform::parse(&w[..(size / 4).min(PIC3_WORDS)])
     }
 }
 
@@ -251,18 +275,43 @@ mod tests {
     #[test]
     fn a_pic_boards_two_buses_are_its_two_heads_and_an_xbridge_boards_have_none() {
         let p = Platform::parse(&PIC).unwrap();
-        assert_eq!((p.slots().head, p.io_slots().head), (Some(0), Some(1)));
+        assert_eq!((p.slots().head.map(|h| h.head), p.io_slots().head.map(|h| h.head)), (Some(0), Some(1)));
         assert_eq!((p.slots().widget, p.io_slots().widget), (15, 15));
         assert_eq!((Platform::ORIGIN300.slots().head, Platform::ORIGIN300.io_slots().head), (None, None));
     }
 
     #[test]
-    fn a_pic_boards_every_head_takes_slot_resources_but_an_xbridge_boards_bus_1_does_not() {
+    fn a_pic_boards_every_head_takes_slot_resources_and_so_does_an_xbridge_boards_bus_1_but_not_for_its_ioc3() {
         let one = Platform::parse(&PIC).unwrap();
         assert_eq!([0, 1, 2].map(|b| one.assignable_bus(b)), [true, true, false]);
         let two = Platform::parse(&TWO_PICS).unwrap();
         assert_eq!([0, 1, 2, 3, 4].map(|b| two.assignable_bus(b)), [true, true, true, true, false]);
-        assert_eq!([0, 1, 2].map(|b| Platform::ORIGIN300.assignable_bus(b)), [true, false, false]);
+        assert_eq!([0, 1, 2].map(|b| Platform::ORIGIN300.assignable_bus(b)), [true, true, false]);
+        // device 4 of head F is the IOC3; its neighbours, a disk and the USB card, are cards like any other
+        assert_eq!([1, 4, 5].map(|d| Platform::ORIGIN300.assignable_slot(1, d)), [true, false, true]);
+        assert_eq!(Platform::ORIGIN300.assignable_slot(0, 4), true, "head E has no IOC3");
+        assert_eq!(one.assignable_slot(1, 1), true, "a PIC board's head 1 has no IOC3 rule");
+    }
+
+    /// The Origin 300's USB card at device 5 of head F, which polls for want of an interrupt: assignment places its BAR and writes the
+    /// Interrupt Line byte as the bus level of XBridge input 5, which `HalGetInterruptVector` turns back into that input's vector.
+    #[test]
+    fn the_usb_card_on_head_f_gets_its_bar_and_the_pin_plus_one_as_its_interrupt_line() {
+        use mmio::rec::Recorder;
+        let p = Platform { io_present: 0b0011_0000, ..Platform::ORIGIN300 };
+        let s = p.bus_slots(1).unwrap();
+        let mut r = Recorder::new();
+        let at = |reg: u16| bridge::cfg_addr(s.widget, 5, 0, reg);
+        r.regs.insert(at(0), 0x0035_1033);
+        r.regs.insert(at(0x10), 0);
+        r.masked.insert(at(0x10), (0xffff_f000, 0));
+        r.regs.insert(at(0x3c), 0x0100);
+        let w = bridge::pci::Windows::from_bridge(&mut r, s.widget);
+        let (mut io, mut mem) = (bridge::pci::IoPacker::new(bridge::pci::IO_BASE), bridge::pci::MemPacker::new());
+        let a = bridge::pci::assign_slot_routed(&mut r, &s, &w, None, &mut io, &mut mem, 5, p.pin_rule(1)).unwrap();
+        assert_eq!((a.mems[0].1, a.pin), (0x1000, Some(5)));
+        assert_eq!(bridge::cfg32(&mut r, s.widget, 5, 0x3c) & 0xff, 6, "pin 5 plus one");
+        assert_eq!(crate::irq::from_bus_level(1, 6).map(|v| v.0), Some(crate::irq::vector(crate::irq::Source::IoPin(5))));
     }
 
     #[test]
@@ -322,7 +371,7 @@ mod tests {
     #[test]
     fn each_pic_bus_has_its_own_slots_and_the_ioc4_is_on_none_of_them() {
         let p = Platform::parse(&TWO_PICS).unwrap();
-        let at = |bus| p.bus_slots(bus).map(|s| (s.widget, s.head, s.present, s.ioc3_device));
+        let at = |bus| p.bus_slots(bus).map(|s| (s.widget, s.head.map(|h| h.head), s.present, s.ioc3_device));
         assert_eq!(at(0), Some((15, Some(0), 0x1a, 0xff)));
         assert_eq!(at(1), Some((15, Some(1), 0, 0xff)), "head 1 holds no IOC4, so its device 1 is a card");
         assert_eq!(at(2), Some((11, Some(0), 0x06, 0xff)));
@@ -382,6 +431,79 @@ mod tests {
         let d = list(&[0x0002_0001, 1, 5, 40, 0, 0, 5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0]);
         let p = Platform::from_resource_list(&d).unwrap();
         assert_eq!((p.board, p.bridge_widget, p.ioc3_pin, p.ioc3_device, p.pci_present, p.io_present), (Board::Origin350, 15, 0, 1, 0x1a, 0));
+    }
+
+    /// A Tezro's one-PIC block with the PCI2050 at device 2 of head 0 and the audio chip at secondary device 2, as the stage writes it.
+    fn tezro_words() -> std::vec::Vec<u32> {
+        let block = pic::block::Block {
+            widget: 15,
+            bedrock_widget: 0xa,
+            nasid: 0,
+            cpu_slices: 1,
+            ioc4_pin: 0,
+            ioc4_device: 1,
+            present: [0x16, 0],
+            second: None,
+            behind: pic::behind::Behind::new(2, 16, 0b100),
+        };
+        let (w, n) = block.words();
+        let mut words = std::vec![0x0002_0001, 1, 5, 4 * (n as u32 + 3), 0, 0];
+        words.extend_from_slice(&w[..n]);
+        words.extend_from_slice(&[0x1000, 4096, 0x8000_0000]);
+        words
+    }
+
+    #[test]
+    fn the_bus_behind_the_bridge_is_the_first_one_after_the_heads() {
+        let p = Platform::from_resource_list(&list(&tezro_words())).unwrap();
+        assert_eq!((p.buses(), p.secondary_bus()), (2, Some(2)), "the heads are 0 and 1");
+        assert_eq!([0, 1, 2, 3].map(|b| p.assignable_bus(b)), [true, true, true, false]);
+        let s = p.bus_slots(2).unwrap();
+        assert_eq!((s.widget, s.head.map(|h| h.head), s.head.and_then(|h| h.behind).map(|x| (x.bridge, x.bus, x.present))), (15, Some(0), Some((2, 16, 0b100))));
+        assert_eq!(p.bus_slots(3), None);
+        let none = Platform::parse(&PIC).unwrap();
+        assert_eq!((none.secondary_bus(), none.assignable_bus(2), none.bus_slots(2)), (None, false, None));
+    }
+
+    #[test]
+    fn a_second_pic_pushes_the_bus_behind_the_bridge_past_its_heads() {
+        let mut w = tezro_words();
+        let mut block = pic::block::Block::decode(&w[6..22]).unwrap();
+        block.second = Some(pic::block::Second { widget: 11, present: [0x06, 0x02] });
+        let (words, n) = block.words();
+        w.splice(6..22, words[..n].iter().copied());
+        let p = Platform::parse(&w[6..6 + n]).unwrap();
+        assert_eq!((p.buses(), p.secondary_bus(), p.second_widget), (4, Some(4), 11));
+        assert_eq!(p.bus_slots(4).and_then(|s| s.head).and_then(|h| h.behind).map(|x| x.bus), Some(16));
+        assert_eq!(p.bus_slots(3).and_then(|s| s.head).map(|h| (h.head, h.behind)), Some((1, None)), "bus 3 is still the second PIC's head 1");
+    }
+
+    /// What the NT driver's bus scan sees through the HAL's own configuration path: the card is found on the bus after the heads, and the
+    /// scan ends on the bus after that, as `ice1724::find_on_buses` needs (slot 0 of a bus that does not exist returns nothing).
+    #[test]
+    fn a_bus_scan_through_the_hal_reaches_the_card_behind_the_bridge() {
+        use mmio::rec::Recorder;
+        let p = Platform::from_resource_list(&list(&tezro_words())).unwrap();
+        let mut r = Recorder::new();
+        let head0 = pic::Head::new(15, 0).base();
+        r.regs.insert(head0 + pic::cfg::offset(2, 0, 0), 0xac28_104c);
+        r.regs.insert(head0 + pic::cfg::CFG1, 0x1724_1412);
+        let mut found = None;
+        let mut ended = None;
+        for bus in 0..8u32 {
+            let Some(s) = p.bus_slots(bus as u8) else {
+                ended = Some(bus);
+                break;
+            };
+            for slot in 0..32 {
+                let mut b = [0u8; 4];
+                let n = bridge::pci::config_read(&mut r, &s, slot, 0, &mut b);
+                if n == 4 && u32::from_le_bytes(b) == 0x1724_1412 {
+                    found = Some((bus, slot));
+                }
+            }
+        }
+        assert_eq!((found, ended), (Some((2, 2)), Some(3)));
     }
 
     #[test]

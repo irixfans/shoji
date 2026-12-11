@@ -1,6 +1,6 @@
 # No screen crops yet: the stage's first run of this check records them, and they are not borrowed from another machine's.
 name = "octane-setup"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor. The first onboard ISP1040 holds the disk and the CD, and QEMU's VGA card in the onboard Bridge's slot 5 is the display (a fixture), which the stage names S3 for stock vga.sys. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup; the _MP id is in the same set and an answer file naming it installs the multiprocessor kernel), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor, under the Octane's own graphics: an IMPACT SI board (QEMU's sgi-mgras at widget 11) is the only display, the stage starts it and names its node SGI-MGRAS, and no VGA card is fitted. The first onboard ISP1040 holds the disk and the CD. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, and mgras.sys under its own identifier, then copies the files and writes the boot variables to the flash PDS; GUI mode installs ioc3net.sys from $OEM$ NET folder, ioc3ser.sys and rad1.sys from the OEM tree and sets the board's mode, 1280 x 1024 x 32; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog. Never run: no screen crops, and the install INFs of the serial and audio drivers have not been through a guest."""
 run = "tools/bootcheck/boot octane-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
@@ -9,6 +9,10 @@ keys = 0
 
 [[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+# the stage finds the board and starts it, as the PROM's graphics console install does
+[[marker]]
+re = 'IMPACT at widget 11: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule [A-Za-z0-9]+'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'

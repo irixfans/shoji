@@ -228,15 +228,11 @@ pub enum Kind {
     Encoded,
     /// A byte, short or unsigned form; refused (the stored word count is in dispute).
     Packed,
-    /// `glTexGeni` and `glColorTableParameteriv`: the sender converts the integers, how is unknown. Refused.
-    IntegerForm,
 }
 
 impl Entry {
     pub fn kind(&self) -> Kind {
         match self.name {
-            // unknown: whether the sender widens the integer to a float or a double before it stores
-            "glTexGeni" | "glColorTableParameteriv" | "glColorTableParameterivSGI" => Kind::IntegerForm,
             _ if self.packed => Kind::Packed,
             _ => Kind::Encoded,
         }

@@ -6,7 +6,7 @@ use core::ptr::null_mut;
 use core::slice;
 
 use mgras::kx::Kx;
-use mgras::loader::{load_ucode, Buffers, Files, LoadReply, Request, GE_BUFFER_BYTES, HQ_BUFFER_BYTES, LISTING_BUFFER_BYTES};
+use mgras::loader::{load_ucode, Buffers, Files, LoadReply, Request, UcodeState, BLOCKS_BUFFER_BYTES, GE_BUFFER_BYTES, HQ_BUFFER_BYTES, LISTING_BUFFER_BYTES, MAX_DIR_CHARS, PROBE_BUFFER_BYTES};
 use mgras::ucode::Outcome;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
@@ -149,13 +149,16 @@ unsafe fn run(d: &mut DevExt, req: &Request) -> LoadReply {
     if d.acct.is_open() || d.acct.is_dead() {
         return LoadReply::refused(Outcome::BoardBusy);
     }
-    let (Some(hq), Some(ge), Some(listing)) = (Pool::new(HQ_BUFFER_BYTES), Pool::new(GE_BUFFER_BYTES), Pool::new(LISTING_BUFFER_BYTES)) else {
+    let (Some(hq), Some(ge), Some(listing), Some(probe), Some(blocks)) =
+        (Pool::new(HQ_BUFFER_BYTES), Pool::new(GE_BUFFER_BYTES), Pool::new(LISTING_BUFFER_BYTES), Pool::new(PROBE_BUFFER_BYTES), Pool::new(BLOCKS_BUFFER_BYTES))
+    else {
         return LoadReply::refused(Outcome::OutOfMemory);
     };
     let fifo = d.fifo.assume_init_ref();
     let mut kx = Kx::new(stall, d.mapped);
-    let reply = load_ucode(&mut kx, fifo.lane, fifo.base, &mut NtFiles, Buffers { hq: hq.bytes(), ge: ge.bytes(), listing: listing.bytes() }, req);
+    let reply = load_ucode(&mut kx, fifo.lane, fifo.base, &mut NtFiles, Buffers { hq: hq.bytes(), ge: ge.bytes(), listing: listing.bytes(), probe: probe.bytes(), blocks: blocks.bytes() }, req);
     d.ucode_loaded = reply.outcome == Outcome::Loaded as u32;
+    d.ucode_state.set_after(&reply, blocks.bytes());
     reply
 }
 
@@ -177,3 +180,66 @@ const _: () = {
     assert!(size_of::<ObjectAttributes>() == 24);
     assert!(size_of::<IoStatusBlock>() == 8);
 };
+
+/// The service key's value naming the microcode directory, and where disk preparation puts the files when it is absent.
+const DIR_VALUE: [u16; 19] = widen(b"MicrocodeDirectory\0");
+const DEFAULT_DIR: &[u8] = b"\\SystemRoot\\System32\\ucode";
+
+const fn widen<const N: usize>(s: &[u8; N]) -> [u16; N] {
+    let mut o = [0u16; N];
+    let mut i = 0;
+    while i < N {
+        o[i] = s[i] as u16;
+        i += 1;
+    }
+    o
+}
+
+struct DirBuf {
+    buf: [u16; MAX_DIR_CHARS],
+    n: usize,
+}
+
+unsafe extern "C" fn dir_callback(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
+    let d = &mut *(ctx as *mut DirBuf);
+    let src = data as *const u16;
+    let mut n = 0;
+    while n < (len as usize / 2).min(MAX_DIR_CHARS) && src.add(n).read_unaligned() != 0 {
+        d.buf[n] = src.add(n).read_unaligned();
+        n += 1;
+    }
+    d.n = n;
+    vp::NO_ERROR as i32
+}
+
+/// The load the display driver's first state query triggers: the files are the user's, copied at install, and the directory comes from the
+/// registry or the default. Once only: a refusal is read back in the state and a second try would find the same files.
+unsafe fn autoload(e: vp::PVOID, d: &mut DevExt) {
+    if d.autoload_tried {
+        return;
+    }
+    d.autoload_tried = true;
+    let mut dir = DirBuf { buf: [0; MAX_DIR_CHARS], n: 0 };
+    let mut name = DIR_VALUE;
+    vp::VideoPortGetRegistryParameters(e, name.as_mut_ptr(), 0, Some(dir_callback), (&mut dir as *mut DirBuf).cast());
+    if dir.n == 0 {
+        for (o, c) in dir.buf.iter_mut().zip(DEFAULT_DIR) {
+            *o = *c as u16;
+        }
+        dir.n = DEFAULT_DIR.len();
+    }
+    let mut raw = [0u8; 12 + 2 * MAX_DIR_CHARS];
+    let Some(n) = Request::encode(&dir.buf[..dir.n], u32::MAX, &mut raw) else { return };
+    if let Ok(req) = Request::parse(&raw[..n]) {
+        run(d, &req);
+    }
+}
+
+/// `IOCTL_UCODE_STATE`: what is running, for the display driver. The first query loads the microcode.
+pub unsafe fn state(e: vp::PVOID, d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET, sb: &mut vp::STATUS_BLOCK) -> vp::VP_STATUS {
+    let Some(out) = out_buf::<UcodeState>(r) else { return vp::ERROR_INSUFFICIENT_BUFFER as i32 };
+    autoload(e, d);
+    *out = d.ucode_state;
+    sb.Information = size_of::<UcodeState>() as u32;
+    vp::NO_ERROR as i32
+}

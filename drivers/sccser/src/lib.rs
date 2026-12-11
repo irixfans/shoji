@@ -10,10 +10,13 @@ extern crate std;
 use core::ffi::c_void;
 #[cfg(not(test))]
 use core::panic::PanicInfo;
-use core::ptr::read_volatile;
 use ntglue::{MmMapIoSpace, NtStatus, UNSUCCESSFUL};
 use serialport::{Chip, Mapped, PortNode, INTERNAL};
 use z85c30::ioc2 as scc;
+
+/// The baud generator's input: what the PROM and IRIX compute their time constants from. The IOC2's clock select moves PCLK,
+/// which the generator, left on its RTxC source as they leave it, does not use.
+const BAUD_CLOCK_HZ: u32 = z85c30::PCLK_INDIGO_HZ;
 
 struct Scc;
 
@@ -23,10 +26,23 @@ impl Chip for Scc {
     const PORTS: usize = scc::PORTS;
     // the SCC's transmit buffer holds one character
     const TX_DEPTH: usize = 1;
-    const BANNER: &'static str = "SCC channels are COM ports (polled)";
+    const BANNER: &'static str = "SCC channels are COM ports";
+    const INTERRUPTS: bool = true;
     // The service is Start 1 in group Base, which loads before Win32 takes the display.
     const SCREEN: bool = true;
 
+    fn interrupt_pending(io: &mut Mapped) -> bool {
+        let port = io.port();
+        scc::interrupt_pending(io, port)
+    }
+    fn mask_interrupt(io: &mut Mapped) {
+        let port = io.port();
+        scc::disable_interrupts(io, port)
+    }
+    fn enable_interrupt(io: &mut Mapped) {
+        let port = io.port();
+        scc::enable_rx_interrupt(io, port)
+    }
     unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
         Ok(PortNode { interface: INTERNAL, bus: 0, start: scc::port_start(port), len: scc::PORT_LEN, memory: true, irq: None })
     }
@@ -36,12 +52,7 @@ impl Chip for Scc {
             ntglue::dbg(Self::NAME, "cannot map the IOC2's SCC");
             return Err(UNSUCCESSFUL);
         }
-        // Unknown: the external clock's frequency, so a port on it is refused, not guessed at.
-        let Some(pclk) = scc::pclk_for(read_volatile(p.add(scc::DMA_SEL_AT))) else {
-            ntglue::dbg(Self::NAME, "the SCC clock is the external one, frequency unknown");
-            return Err(UNSUCCESSFUL);
-        };
-        scc::init(pclk);
+        scc::init(BAUD_CLOCK_HZ);
         Ok(p)
     }
     fn divisor(baud: u32) -> Option<u16> {

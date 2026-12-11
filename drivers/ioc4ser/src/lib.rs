@@ -5,7 +5,7 @@
 
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
+use core::ptr::write_volatile;
 use ioc4::uart;
 use ntglue::{say, say_hex, HalGetBusData, HalTranslateBusAddress, MmMapIoSpace, NtStatus, NO_SUCH_DEVICE, UNSUCCESSFUL};
 use serialport::{Chip, Mapped};
@@ -13,9 +13,6 @@ use serialport::{Chip, Mapped};
 const NAME: &str = "ioc4ser";
 /// UART 1 and the miscellaneous control word are in the first page of BAR0.
 const MAP_LEN: u32 = 0x1000;
-
-/// In `.data` (a non-zero start), as the image check refuses `.bss`; set by `map` from the chip's clock bit.
-static mut CLOCK_HZ: u32 = uart::CLOCK_66;
 
 /// The first IOC4 in bus order, as its PCI bus and memory BAR0 as a bus address.
 unsafe fn find_bar() -> Option<(u32, u32)> {
@@ -31,8 +28,9 @@ unsafe fn find_bar() -> Option<(u32, u32)> {
     None
 }
 
-/// The chip's ports in `Chip::locate` order, as register offsets; this driver offers the one.
-const PORTS_AT: [u64; 1] = [ioc4::uart(1)];
+/// The UART this driver offers, and its register offset: the chip's ports in `Chip::locate` order.
+const UART: u8 = 1;
+const PORTS_AT: [u64; 1] = [ioc4::uart(UART)];
 
 fn at(io: &Mapped) -> u64 {
     PORTS_AT.get(io.port()).copied().unwrap_or(PORTS_AT[0])
@@ -45,7 +43,17 @@ impl Chip for Ioc4 {
     const DEVICE_BASE: &'static str = "Serial";
     const BANNER: &'static str = "COM1 is the IOC4's UART 1";
     const SCREEN: bool = true;
+    const INTERRUPTS: bool = true;
 
+    fn interrupt_pending(io: &mut Mapped) -> bool {
+        uart::interrupt_pending(io, 0, UART)
+    }
+    fn mask_interrupt(io: &mut Mapped) {
+        uart::disable_interrupts(io, 0, UART)
+    }
+    fn enable_interrupt(io: &mut Mapped) {
+        uart::enable_rx_interrupt(io, 0, UART)
+    }
     unsafe fn locate(port: usize) -> Result<serialport::PortNode, NtStatus> {
         let Some((bus, bar)) = find_bar() else {
             say(NAME, "no IOC4");
@@ -72,17 +80,13 @@ impl Chip for Ioc4 {
             return Err(UNSUCCESSFUL);
         }
         say_hex(NAME, "IOC4 at bus address ", Some(bar));
-        // 32-bit words at their plain offsets (the byte lane is the UART's). The clock bit and the pin word are chip-wide IOC4
-        // state outside the UART's node, so the claim leaves them out.
-        let hz = uart::clock_hz(read_volatile(p.add(uart::MISC_CONTROL as usize).cast::<u32>()));
-        *addr_of_mut!(CLOCK_HZ) = hz;
-        say_hex(NAME, "UART clock Hz ", Some(hz));
-        // RS-232, as the PROM leaves it and IRIX sets it
-        write_volatile(p.add(uart::transceiver_pin(1) as usize).cast::<u32>(), 0);
+        // RS-232, as the PROM leaves it and IRIX sets it: a 32-bit word at its plain offset (the byte lane is the UART's), chip-wide
+        // IOC4 state outside the UART's node, so the claim leaves it out.
+        write_volatile(p.add(uart::transceiver_pin(UART) as usize).cast::<u32>(), 0);
         Ok(p)
     }
     fn divisor(baud: u32) -> Option<u16> {
-        uart::divisor(unsafe { *addr_of!(CLOCK_HZ) }, baud)
+        uart::divisor(uart::CLOCK_66, baud)
     }
     fn line_control(stop: u8, parity: u8, word: u8) -> Option<u8> {
         uart::line_control(stop, parity, word)

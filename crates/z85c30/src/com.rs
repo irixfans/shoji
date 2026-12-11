@@ -94,6 +94,25 @@ impl Com {
         self.set_modem_control(h, mcr);
     }
 
+    /// The channel has a received character waiting, which is what its interrupt follows. RR0 has no side effects, and
+    /// reading the channel's own keeps the shared RR3 and its pointer out of it.
+    pub fn interrupt_pending<H: Io>(&mut self, h: &mut H) -> bool {
+        self.port.ch.rx_ready(h)
+    }
+
+    /// Takes the receiver's interrupts: the master enable (chip-wide, the PROM leaves it off), a reset of the highest
+    /// interrupt under service (the last step of an interrupt, software expectation), then every received character.
+    pub fn enable_rx_interrupt<H: Io>(&mut self, h: &mut H) {
+        self.port.ch.write_reg(h, wr::MASTER, WR9_MIE);
+        self.port.ch.command(h, cmd::RESET_IUS);
+        self.port.set_interrupts(h, true, false, 0);
+    }
+
+    /// Silences the channel's sources, which drops its interrupt; the master enable stays.
+    pub fn disable_interrupts<H: Io>(&mut self, h: &mut H) {
+        self.port.set_interrupts(h, false, false, 0);
+    }
+
     pub fn set_modem_control<H: Io>(&mut self, h: &mut H, mcr: u8) {
         self.port.set_dtr(h, mcr & MCR_DTR != 0);
         self.port.set_rts(h, mcr & MCR_RTS != 0);

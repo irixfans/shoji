@@ -1,5 +1,5 @@
 name = "onyx2-kona-gdi-scene"
-about = """onyx2-kona-desktop's machine (one-node Onyx2 rack, the pipe in XIO slot 3, no VGA card) on INSTALLED's disk (kona.sys in the Magnum miniport's place, kona.dll in framebuf.dll's), plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (KONA_DLL=kona-punt) and the pipe stores kona.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
+about = """onyx2-kona-desktop's machine (one-node Onyx2 rack, the pipe in XIO slot 3, no VGA card) on the disk onyx2-setup made (kona.sys and kona.dll as the display Setup installed), plus gdiscene.exe, which the bench INF's Run value starts from D:\\BENCH.BAT: the scene's screen hash must equal the all-punting build's (KONA_DLL=kona-punt) and the pipe stores kona.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
 run = "tools/bootcheck/boot onyx2-kona-gdi-scene"
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'

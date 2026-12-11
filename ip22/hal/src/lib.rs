@@ -52,9 +52,10 @@ mod tests {
     }
 
     #[test]
-    fn the_beep_stays_false_until_a_beeper_path_is_documented() {
+    fn the_beep_is_probed_and_refused_off_the_indigo2() {
         let src = include_str!("exports.rs");
-        assert!(src.contains("fn HalMakeBeep(_frequency: u32) -> u8 {\n    // Unknown:"));
+        assert!(src.contains("if board_now() != Board::Indigo2 {\n        return FALSE;"));
+        assert!(src.contains("Mmio.read8(ioc2::beeper::PROBE_ADDR)"));
     }
 
     #[test]

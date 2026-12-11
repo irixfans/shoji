@@ -1,5 +1,7 @@
 //! The PIC boards' platform block, the words the firmware stage puts on the ARC system node for the HAL. Version 5 names one PIC and
-//! version 6 adds a second (a Tezro's two- and four-processor board, widget 11). Both sides use this one encoder and decoder.
+//! version 6 adds a second (a Tezro's two- and four-processor board, widget 11), and version 7 a PCI-to-PCI bridge on head 0 (a
+//! Tezro's PCI2050). Both sides use this one encoder and decoder.
+use crate::behind::Behind;
 use crate::{PINS, SLOTS};
 
 /// The board kind word of every PIC board.
@@ -10,6 +12,9 @@ pub const WORDS: usize = 10;
 /// Version 5's words, then the second PIC's widget (0: none) and the occupied-device masks of its two heads.
 pub const VERSION_2: u32 = 6;
 pub const WORDS_2: usize = 13;
+/// Version 6's words, then the bridge's device on head 0, the bus behind it and the mask of secondary devices that answered.
+pub const VERSION_3: u32 = 7;
+pub const WORDS_3: usize = 16;
 
 /// Devices 1 to 4 answer; bit 0 is the PIC itself.
 const MASK: u32 = 0x1e;
@@ -30,14 +35,19 @@ pub struct Block {
     pub ioc4_device: u8,
     pub present: [u8; 2],
     pub second: Option<Second>,
+    pub behind: Option<Behind>,
 }
 
 impl Block {
-    /// The block's words and how many are used: version 5 without a second PIC, version 6 with one.
-    pub fn words(&self) -> ([u32; WORDS_2], usize) {
-        let mut w = [0u32; WORDS_2];
+    /// The block's words and how many are used: version 5 without a second PIC, version 6 with one, version 7 with a bridge.
+    pub fn words(&self) -> ([u32; WORDS_3], usize) {
+        let mut w = [0u32; WORDS_3];
         let first = [
-            if self.second.is_some() { VERSION_2 } else { VERSION },
+            match (self.behind, self.second) {
+                (Some(_), _) => VERSION_3,
+                (None, Some(_)) => VERSION_2,
+                (None, None) => VERSION,
+            },
             KIND,
             self.widget as u32,
             self.bedrock_widget as u32,
@@ -49,9 +59,14 @@ impl Block {
             self.present[1] as u32,
         ];
         w[..WORDS].copy_from_slice(&first);
-        let Some(s) = self.second else { return (w, WORDS) };
-        w[WORDS..].copy_from_slice(&[s.widget as u32, s.present[0] as u32, s.present[1] as u32]);
-        (w, WORDS_2)
+        let (second, tail) = match self.second {
+            Some(s) => ([s.widget as u32, s.present[0] as u32, s.present[1] as u32], WORDS_2),
+            None => ([0; 3], WORDS),
+        };
+        w[WORDS..WORDS_2].copy_from_slice(&second);
+        let Some(x) = self.behind else { return (w, tail) };
+        w[WORDS_2..].copy_from_slice(&[x.bridge as u32, x.bus as u32, x.present as u32]);
+        (w, WORDS_3)
     }
 
     /// `None` for a short block, another version or kind, or a value out of range, so a bad block is not half used.
@@ -61,7 +76,12 @@ impl Block {
         let second = match w.first()? {
             &VERSION if w.len() >= WORDS => None,
             &VERSION_2 if w.len() >= WORDS_2 => Some(w),
+            &VERSION_3 if w.len() >= WORDS_3 => Some(w),
             _ => return None,
+        };
+        let behind = match w[0] {
+            VERSION_3 => Some(Behind::new(small(w[13], 15)?, small(w[14], 255)?, u16::try_from(w[15]).ok()?)?),
+            _ => None,
         };
         if w[1] != KIND {
             return None;
@@ -85,6 +105,7 @@ impl Block {
             ioc4_device: small(w[7], SLOTS as u32).filter(|&v| v != 0)?,
             present: [mask(w[8])?, mask(w[9])?],
             second,
+            behind,
         })
     }
 }

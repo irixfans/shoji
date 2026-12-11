@@ -7,6 +7,12 @@ description = "mgrasgl.dll, the OpenGL installable client driver for the IMPACT 
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# `glGetOrigamiStats` and `glOrigamiHardware`, found through `DrvGetProcAddress`; a ship build has neither
+test-hooks = ["gl-core/test-hooks"]
+
 [dependencies]
-gl-core = { path = "../../crates/gl-core", features = ["nt"] }
+file-core = { path = "../../crates/file-core" }
+gdi-core = { path = "../../crates/gdi-core" }
+gl-core = { path = "../../crates/gl-core", features = ["nt-ship"] }
 mgras = { path = "../../crates/mgras" }

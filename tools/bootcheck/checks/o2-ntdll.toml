@@ -1,5 +1,5 @@
 name = "o2-ntdll"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU), Jazz-made disk on the first AIC-7880 with stock aic78xx.sys as the boot miniport. The kernel reads SystemRoot from that disk and Win32 starts, then stops for want of a display driver (the O2's GBE miniport is not on this branch yet). The stop is a Win32 start-up failure, so ntdll.dll has loaded; the serial console does not name it (inferred). This becomes o2-desktop once the O2 shows a desktop."""
+about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs nothing: it expects Win32 to stop for want of a display driver, which every Setup disk has. The description below is what the check did before, on a Jazz-made disk. O2 (QEMU o2, R5000 module, little-endian CPU), Jazz-made disk on the first AIC-7880 with stock aic78xx.sys as the boot miniport. The kernel reads SystemRoot from that disk and Win32 starts, then stops for want of a display driver (the O2's GBE miniport is not on this branch yet). The stop is a Win32 start-up failure, so ntdll.dll has loaded; the serial console does not name it (inferred). This becomes o2-desktop once the O2 shows a desktop."""
 run = "tools/bootcheck/boot o2-ntdll"
 
 [[marker]]

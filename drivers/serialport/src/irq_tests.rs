@@ -271,3 +271,53 @@ fn opening_a_connected_port_enables_the_source_again_after_the_fifo_clear() {
     unsafe { open_port::<Mock>(&e) };
     assert_eq!(IRQ_LOG.take(), ["enable"]);
 }
+
+fn timer_tick(e: &PortExt) {
+    unsafe { poll::<Mock>(null_mut(), (e as *const PortExt).cast_mut().cast(), null_mut(), null_mut()) };
+}
+
+#[test]
+fn a_port_whose_interrupt_never_announces_input_is_polled_after_three_ticks() {
+    let (e, _) = armed(Some(LEVEL), 0x61);
+    IRQ_LOG.take();
+    PERIODS.take();
+    for n in 1..=3 {
+        super::tests::FIFO.with_borrow_mut(|f| f.push_back(n));
+        timer_tick(&e);
+    }
+    assert_eq!(IRQ_LOG.take(), ["enable", "enable", "mask"], "the third tick leaves the source masked");
+    assert_eq!(PERIODS.take(), [POLL_MS], "back to the poll period");
+    assert_eq!(core::iter::from_fn(|| ring_pop(&e)).collect::<Vec<_>>(), [1, 2, 3], "no byte is lost");
+    ASKING.set(true);
+    assert_eq!(unsafe { isr::<Mock>(null_mut(), (&*e as *const PortExt).cast_mut().cast()) }, 0, "it no longer takes the interrupt");
+    timer_tick(&e);
+    assert!(IRQ_LOG.take().is_empty(), "and the source stays off");
+}
+
+#[test]
+fn an_interrupt_that_announces_input_keeps_the_port_interrupt_driven() {
+    let (e, _) = armed(Some(LEVEL), 0x61);
+    let tick = |n| {
+        super::tests::FIFO.with_borrow_mut(|f| f.push_back(n));
+        timer_tick(&e);
+    };
+    tick(1);
+    tick(2);
+    ASKING.set(true);
+    super::tests::FIFO.with_borrow_mut(|f| f.push_back(3));
+    assert_eq!(unsafe { isr::<Mock>(null_mut(), (&*e as *const PortExt).cast_mut().cast()) }, 1);
+    timer_tick(&e);
+    tick(4);
+    tick(5);
+    assert_eq!(e.irq_dead.load(Ordering::Relaxed), 0, "the announced drain cleared the count");
+    assert_eq!(core::iter::from_fn(|| ring_pop(&e)).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_backstop_tick_with_nothing_to_read_is_not_a_miss() {
+    let (e, _) = armed(Some(LEVEL), 0x61);
+    for _ in 0..10 {
+        timer_tick(&e);
+    }
+    assert_eq!(e.irq_dead.load(Ordering::Relaxed), 0);
+}

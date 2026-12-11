@@ -374,8 +374,18 @@ fn display_config_is_read_from_the_device_specific_block() {
             xmap_mode: 0x404,
             shadow_base: 0x0100_0000,
             shadow_size: 0x14_0000,
+            indigo2: false,
         })
     );
+}
+
+#[test]
+fn a_tenth_word_of_1_marks_an_indigo2_and_anything_else_an_indy() {
+    for (tail, want) in [(&[1u32][..], true), (&[0], false), (&[2], false), (&[], false)] {
+        let words: Vec<u32> = DISPLAY.iter().chain(tail).copied().collect();
+        let cfg = newport_cfg::parse(&full(&[(5, block(&words))])).unwrap();
+        assert_eq!(cfg.indigo2, want, "{tail:?}");
+    }
 }
 
 #[test]

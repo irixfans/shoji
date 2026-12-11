@@ -3,6 +3,7 @@
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
 
+use arcfw::crimeram;
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Env, Store};
@@ -14,8 +15,8 @@ use arcfw::status::EIO;
 
 use crate::o2tree::{self, trim, Found};
 
-/// The stage hands NT the first 128 MiB, as the stand-alone stage does.
-const RAM_BYTES: u32 = 128 << 20;
+/// Bank 0 control; the PROM has sized and programmed the eight banks by the time the layer runs.
+const CRIME_BANKS: u32 = 0xb400_0208;
 /// CP0 Count runs at half the 195 MHz CPU clock in the model.
 const COUNT_HZ: u32 = 97_500_000;
 /// The layer's data is in uncached RAM above the PROM's heap (physical 0x1400000); the display's shadow frame follows at 0x1500000.
@@ -97,9 +98,28 @@ struct O2Prom {
     ticks: u64,
     disks: [Option<PromDisk>; MAX_DISKS],
     ndisks: usize,
+    /// All the RAM the PROM's bank controls describe.
+    ram_bytes: u64,
 }
 
-static PLAT: Global<O2Prom> = Global::new(O2Prom { last: 0, ticks: 0, disks: [const { None }; MAX_DISKS], ndisks: 0 });
+static PLAT: Global<O2Prom> = Global::new(O2Prom { last: 0, ticks: 0, disks: [const { None }; MAX_DISKS], ndisks: 0, ram_bytes: 0 });
+
+/// A CRIME register: a doubleword load, in the registers' big-endian order.
+fn crime_reg(addr: u32) -> u64 {
+    let (hi, lo): (u32, u32);
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "ld {t}, 0({a})",
+            "dsra32 {hi}, {t}, 0",
+            "sll {lo}, {t}, 0",
+            ".set pop",
+            a = in(reg) addr, t = out(reg) _, hi = out(reg) hi, lo = out(reg) lo,
+            options(nostack),
+        );
+    }
+    ((u64::from(hi) << 32) | u64::from(lo)).swap_bytes()
+}
 
 impl Platform for O2Prom {
     fn put(&mut self, b: u8) {
@@ -122,10 +142,11 @@ impl Platform for O2Prom {
         self.disks[i].as_mut().expect("a probed disk")
     }
     fn ram_map(&mut self) -> RamMap {
-        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+        let s = crimeram::split(self.ram_bytes);
+        RamMap { ram_pages: s.low_pages, extra_first: s.extra_first, extra_pages: s.extra_pages }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
-        (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
+        (u64::from(phys) + u64::from(len) <= self.ram_bytes.min(crimeram::LOW_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
     /// The loaders flush the caches once before they enter the kernel, after their last read. The SCSI
@@ -135,6 +156,9 @@ impl Platform for O2Prom {
         (svc().quiesce_scsi)();
         assign_scsi_windows();
         (svc().flush_caches)();
+    }
+    fn rtc(&mut self) -> Option<arcfw::stage::Time> {
+        arcfw::ds1685::read_time(&mut o2tree::Clock)
     }
     fn exit(&mut self, why: Exit) -> ! {
         let code = match why {
@@ -227,6 +251,7 @@ pub extern "C" fn layer_entry(services: *const Services) -> u32 {
 fn boot(s: &'static Services) -> u32 {
     let plat = PLAT.m();
     plat.last = count();
+    plat.ram_bytes = crimeram::total_bytes(&core::array::from_fn(|n| crime_reg(CRIME_BANKS + 8 * n as u32)));
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
 
     let mut found: [Found; MAX_DISKS] = [(0, 0, 0, [0; 28], 0, 0); MAX_DISKS];
@@ -248,7 +273,8 @@ fn boot(s: &'static Services) -> u32 {
     (s.display)(&mut disp);
 
     let st = fw::stage();
-    let ram_pages = fw::plat().ram_map().ram_pages;
+    let ram = fw::plat().ram_map();
+    let ram_pages = ram.ram_pages;
     st.layout = Layout {
         ram_pages,
         ram_cap_pages: RAM_CAP_PAGES,
@@ -263,7 +289,7 @@ fn boot(s: &'static Services) -> u32 {
             (0, 0, 0),
         ],
         nfixed: 3,
-        extra: (0, 0),
+        extra: (ram.extra_first, ram.extra_pages),
     };
     o2tree::build(st, &found[..n], prid(), &[1, disp.width, disp.height, 8, disp.list_phys, 0, SHADOW_PHYS, disp.width * disp.height]);
     STORE.m().load(&mut st.env);

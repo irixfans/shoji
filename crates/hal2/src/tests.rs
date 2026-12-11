@@ -29,6 +29,11 @@ struct Fake {
     rec_at: u32,
     rec_running: bool,
     refuse_rec_cfg: bool,
+    /// Reads of channel 1's control word that still show it active after a flush; `None` is a flush that never finishes.
+    flush_polls: Option<u32>,
+    flushing: bool,
+    /// Frames the channel's FIFO holds, written out by a flush but lost by an abort.
+    fifo: Vec<(i16, i16)>,
 }
 
 impl Fake {
@@ -50,6 +55,9 @@ impl Fake {
             rec_at: 0,
             rec_running: false,
             refuse_rec_cfg: false,
+            flush_polls: Some(0),
+            flushing: false,
+            fifo: Vec::new(),
         }
     }
 
@@ -59,6 +67,13 @@ impl Fake {
             if !self.rec_running || self.port(DMA_PORT_EN) & PORT_CODEC_RX == 0 {
                 return;
             }
+            self.store(&[(l, r)]);
+        }
+    }
+
+    /// The channel writes frames into the record ring at its pointer.
+    fn store(&mut self, frames: &[(i16, i16)]) {
+        for &(l, r) in frames {
             let little = self.regs.get(&REC_CTRL).copied().unwrap_or(0) & CTRL_LITTLE != 0;
             let put = |off: u32, w: u32| unsafe {
                 let p = self.mem.add(REC_RING_AT + off as usize).cast::<u32>();
@@ -123,6 +138,21 @@ impl Io for Fake {
             }
             PBUS_BP => BUS + 4096 + self.at,
             REC_BP => BUS + REC_RING_AT as u32 + self.rec_at,
+            REC_CTRL => {
+                if self.flushing {
+                    match self.flush_polls {
+                        Some(0) => {
+                            let fifo = std::mem::take(&mut self.fifo);
+                            self.rec_running = false;
+                            self.flushing = false;
+                            self.store(&fifo);
+                        }
+                        Some(n) => self.flush_polls = Some(n - 1),
+                        None => {}
+                    }
+                }
+                self.rec_running as u32 * CTRL_ACTIVE_READ
+            }
             p if (IDR..IDR + 0x40).contains(&p) => self.idr[((p - IDR) / 0x10) as usize] as u32,
             p => self.regs.get(&p).copied().unwrap_or(0),
         };
@@ -157,7 +187,11 @@ impl Io for Fake {
                 self.regs.insert(pa, v);
             }
             REC_CTRL => {
+                if v & CTRL_FLUSH != 0 && self.rec_running {
+                    self.flushing = true;
+                }
                 if v & CTRL_ACT_LD != 0 {
+                    self.flushing = false;
                     self.rec_running = v & CTRL_ACT != 0;
                     if self.rec_running {
                         assert!(v & CTRL_RECEIVE != 0, "channel 1 is a receive channel");
@@ -744,4 +778,55 @@ fn a_buffer_pointer_outside_the_ring_is_not_read() {
     fake(&mut r).rec_at = RING_BYTES as u32 + 8;
     rec.pump(&mut r.p.chip);
     assert!(!rec.has_done() && rec.bytes() == 0);
+}
+
+#[test]
+fn stop_flushes_the_fifo_into_the_ring_before_the_channel_goes() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 1000);
+    rec.start(&mut r.p.chip);
+    let src = ramp(5, 300);
+    fake(&mut r).feed(&src[..200]);
+    // the last 100 frames are still in the channel's FIFO
+    fake(&mut r).fifo = src[200..].to_vec();
+    fake(&mut r).flush_polls = Some(3);
+    fake(&mut r).ops.clear();
+    rec.stop(&mut r.p.chip);
+    let f = fake(&mut r);
+    let ctrl: Vec<u32> = f.ops.iter().filter(|o| o.0 == REC_CTRL).map(|o| o.1).collect();
+    assert_eq!(ctrl[0] & (CTRL_FLUSH | CTRL_ACT_LD | CTRL_ACT), CTRL_FLUSH, "flush alone, ch_act_ld clear");
+    assert_eq!(ctrl[0] & CTRL_RECEIVE, CTRL_RECEIVE);
+    assert_eq!(*ctrl.last().unwrap(), CTRL_ACT_LD, "then the channel is cleared");
+    assert_eq!(recorded(&mut rec), [Done { tag: 1, bytes: 1200 }]);
+    assert_eq!(frames_of(&keep[0])[..300], src[..]);
+}
+
+#[test]
+fn a_flush_that_never_finishes_is_aborted_and_the_fifo_is_lost() {
+    let (mut r, mut rec) = recorder_rig(Layout::Packed);
+    let mut keep = Vec::new();
+    queue(&mut rec, &mut keep, 1, 1000);
+    rec.start(&mut r.p.chip);
+    let src = ramp(7, 100);
+    fake(&mut r).feed(&src[..60]);
+    fake(&mut r).fifo = src[60..].to_vec();
+    fake(&mut r).flush_polls = None;
+    rec.stop(&mut r.p.chip);
+    let f = fake(&mut r);
+    assert!(!f.rec_running && f.port(DMA_PORT_EN) & PORT_CODEC_RX == 0);
+    assert_eq!(f.regs[&REC_CTRL], CTRL_ACT_LD);
+    assert_eq!(recorded(&mut rec), [Done { tag: 1, bytes: 240 }]);
+}
+
+#[test]
+fn the_input_gain_is_four_bits_a_side_with_the_selects_clear() {
+    let (mut r, mut rec) = recorder_rig(Layout::Words);
+    r.p.chip.set_input_gain(9, 200);
+    assert_eq!(r.p.chip.input_gain(), (9, 15));
+    assert!(rec.start(&mut r.p.chip));
+    assert_eq!(fake(&mut r).ind_log.iter().rev().find(|e| e.0 == ADC_C2), Some(&(ADC_C2, 0x9f, 0)));
+    // a change while recording is written at once
+    r.p.chip.set_input_gain(1, 2);
+    assert_eq!(fake(&mut r).ind_log.last(), Some(&(ADC_C2, 0x12, 0)));
 }

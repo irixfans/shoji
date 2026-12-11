@@ -18,13 +18,16 @@ use nt_bindings::videoport as vp;
 use nt_mem as _;
 use odsy::display::Found;
 use odsy::fifo::Fifo;
-use odsy::gdi::{lane_code, RegsReply, IOCTL_REGS, IOCTL_SAY};
+use odsy::gdi::{lane_code, RegsReply, IOCTL_REGS};
+#[cfg(feature = "test-hooks")]
+use odsy::gdi::IOCTL_SAY;
 use odsy::mapped::Mapped;
 use odsy::modeset::{set_mode, ClockPart, ClockPort, NoClockPort};
 use odsy::probe::{microcode_ready, probe, probe_lane};
 use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
 
+#[cfg(feature = "test-hooks")]
 extern "C" {
     fn HalDisplayString(s: *const u8);
 }
@@ -339,6 +342,8 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
         // 32 bits a pixel: no colour map
         vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => ok,
+        // the display driver's console line is a bench aid: a ship miniport does not take it
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => {
             // the display driver's line for the serial console; the HAL takes the screen to print it
             let mut line = [0u8; 128];

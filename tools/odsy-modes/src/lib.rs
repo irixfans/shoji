@@ -206,6 +206,25 @@ pub struct Outcome {
     pub all_ok: bool,
 }
 
+/// The registry key `odsy.sys` reads `OdsyModes` from: its service's `Device0` key.
+const SERVICE_KEY: &str = "SYSTEM\\CurrentControlSet\\Services\\odsy\\Device0";
+
+/// An INF that writes `value` as the `OdsyModes` REG_BINARY value, for the OEM tree to run from `CMDLINES.TXT` like the bench INF
+/// (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\ODSYMODE.INF`). The bytes are continued over lines of 32 so none
+/// is long; whether setup takes a value this size in this form is unprobed.
+pub fn inf(value: &[u8]) -> String {
+    let mut s = String::from(
+        "; Written by tools/odsy-modes from the user's .vfo files. Run from CMDLINES.TXT.\n[Version]\nSignature = \"$Windows NT$\"\n\n[DefaultInstall]\nAddReg = OdsyModes.AddReg\n\n[OdsyModes.AddReg]\n",
+    );
+    s.push_str(&format!("HKLM,\"{SERVICE_KEY}\",OdsyModes,0x00000001"));
+    for chunk in value.chunks(32) {
+        s.push_str(",\\\n  ");
+        s.push_str(&chunk.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(","));
+    }
+    s.push('\n');
+    s
+}
+
 pub fn run(files: &[(String, Vec<u8>)]) -> Outcome {
     let mut modes = Vec::new();
     let mut report = Vec::new();

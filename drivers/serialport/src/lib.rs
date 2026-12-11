@@ -22,6 +22,9 @@ const RING: usize = 4096;
 const POLL_MS: i32 = 10;
 /// The timer's period once the interrupt is connected: it only catches a receiver the interrupt missed.
 const BACKSTOP_MS: i32 = 100;
+/// Backstop ticks in a row that drained input no interrupt had announced: the port's interrupt is taken to be wired
+/// somewhere else, and the port is polled from then on.
+const MISSED_LIMIT: u32 = 3;
 const TX_SPIN_US: u32 = 100;
 /// How long a write may make no progress before it fails.
 const WRITE_STALL_US: u32 = 30_000_000;
@@ -83,6 +86,12 @@ struct PortExt {
     dpc: Dpc,
     /// The connected interrupt object; null while the port is polled.
     interrupt: *mut c_void,
+    /// Set by the interrupt routine, taken by the deferred routine: this drain was asked for by an interrupt.
+    irq_seen: AtomicU32,
+    /// Backstop ticks in a row that found input no interrupt had announced.
+    missed: AtomicU32,
+    /// Non-zero once the interrupt has been given up on and the port is polled.
+    irq_dead: AtomicU32,
     baud: u32,
     lcr: u8,
     mcr: u8,
@@ -147,14 +156,21 @@ impl Mapped {
 
 impl Io for Mapped {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
-        if bytes != 1 {
-            return 0;
+        unsafe {
+            match bytes {
+                1 => read_volatile(self.regs.add(pa as usize)) as u64,
+                4 => read_volatile(self.regs.add(pa as usize).cast::<u32>()) as u64,
+                _ => 0,
+            }
         }
-        unsafe { read_volatile(self.regs.add(pa as usize)) as u64 }
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
-        if bytes == 1 {
-            unsafe { write_volatile(self.regs.add(pa as usize), v as u8) }
+        unsafe {
+            match bytes {
+                1 => write_volatile(self.regs.add(pa as usize), v as u8),
+                4 => write_volatile(self.regs.add(pa as usize).cast::<u32>(), v as u32),
+                _ => {}
+            }
         }
     }
     fn sync(&mut self) {}
@@ -166,8 +182,6 @@ pub trait Chip {
     const NAME: &'static str;
     /// The device is `\Device\<DEVICE_BASE><m>`, for the first `m` free.
     const DEVICE_BASE: &'static str;
-    /// The HAL reports the port's range itself, so our claim of it overrides that conflict.
-    const HAL_REPORTED: bool = false;
     /// How many ports the chip offers, at most [`MAX_PORTS`]; each is a COM port of its own.
     const PORTS: usize = 1;
     /// The most characters the chip takes between two looks at its transmit-empty flag: a 16550's FIFO, or one for a chip
@@ -305,59 +319,100 @@ unsafe fn synchronized<F: FnOnce() -> R, R>(e: &PortExt, f: F) -> R {
     call.r.unwrap_unchecked()
 }
 
-unsafe fn drain_held<C: Chip>(e: &PortExt) {
+/// Keeps the error bits of a line status for GET_COMMSTATUS. Every LSR read clears them in the chip, so each read must come here.
+fn note_line_errors(e: &PortExt, lsr: u8) {
+    let mut bits = 0;
+    if lsr & LSR_BREAK != 0 {
+        bits |= 1;
+    }
+    if lsr & LSR_FRAMING != 0 {
+        bits |= 2;
+    }
+    if lsr & LSR_OVERRUN != 0 {
+        bits |= 4;
+    }
+    if lsr & LSR_PARITY != 0 {
+        bits |= 0x10;
+    }
+    if bits != 0 {
+        e.errors.fetch_or(bits, Ordering::Relaxed);
+    }
+}
+
+/// Whether the port is taking its receiver's interrupt: connected, and not given up on.
+fn irq_live(e: &PortExt) -> bool {
+    !e.interrupt.is_null() && e.irq_dead.load(Ordering::Relaxed) == 0
+}
+
+/// Moves the receiver's bytes into the ring, and says how many.
+unsafe fn drain_held<C: Chip>(e: &PortExt) -> u32 {
     let mut io = Mapped::of(e);
+    let mut got = 0;
     for _ in 0..1024 {
         let lsr = C::line_status(&mut io);
-        if lsr & (LSR_OVERRUN | LSR_PARITY | LSR_FRAMING | LSR_BREAK) != 0 {
-            let mut bits = 0;
-            if lsr & LSR_BREAK != 0 {
-                bits |= 1;
-            }
-            if lsr & LSR_FRAMING != 0 {
-                bits |= 2;
-            }
-            if lsr & LSR_OVERRUN != 0 {
-                bits |= 4;
-            }
-            if lsr & LSR_PARITY != 0 {
-                bits |= 0x10;
-            }
-            e.errors.fetch_or(bits, Ordering::Relaxed);
-        }
+        note_line_errors(e, lsr);
         if lsr & LSR_DATA_READY == 0 {
             break;
         }
         let b = C::get(&mut io);
+        got += 1;
         if !ring_push(e, b) {
             e.errors.fetch_or(8, Ordering::Relaxed);
         }
     }
+    got
 }
 
 unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
     if !ctx.is_null() {
         let e = &*(ctx as *const PortExt);
         lock::acquire_at_dpc(&mut *e.rx_lock.get());
+        let announced = e.irq_seen.swap(0, Ordering::Relaxed) != 0;
         // the interrupt routine left the source masked; the drain is what lets it fire again
+        let mut give_up = false;
         synchronized(e, || {
-            drain_held::<C>(e);
-            if !e.interrupt.is_null() {
-                C::enable_interrupt(&mut Mapped::of(e));
+            let got = drain_held::<C>(e);
+            if irq_live(e) {
+                give_up = !announced && got > 0 && e.missed.fetch_add(1, Ordering::Relaxed) + 1 >= MISSED_LIMIT;
+                if announced {
+                    e.missed.store(0, Ordering::Relaxed);
+                }
+                let mut io = Mapped::of(e);
+                if give_up {
+                    C::mask_interrupt(&mut io);
+                } else {
+                    C::enable_interrupt(&mut io);
+                }
             }
         });
         lock::release_at_dpc(&mut *e.rx_lock.get());
+        if give_up {
+            abandon_interrupt::<C>(e);
+        }
     }
+}
+
+/// The port's interrupt has not once announced input the backstop found, so it is not wired where the tree said: the source
+/// stays masked and the timer goes back to the poll period.
+unsafe fn abandon_interrupt<C: Chip>(e: &PortExt) {
+    e.irq_dead.store(1, Ordering::Relaxed);
+    let (t, d) = (e.timer.0.as_ptr().cast_mut().cast::<c_void>(), e.dpc.0.as_ptr().cast_mut().cast::<c_void>());
+    KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
+    dbg_hex(C::NAME, "no interrupt arrived for received input, polling port ", Some(e.index as u32));
 }
 
 /// The interrupt routine: if the port is asking, silences it and leaves the draining to the deferred routine.
 unsafe extern "C" fn isr<C: Chip>(_interrupt: *mut c_void, ctx: *mut c_void) -> u8 {
     let e = &*(ctx as *const PortExt);
+    if e.irq_dead.load(Ordering::Relaxed) != 0 {
+        return 0;
+    }
     let mut io = Mapped::of(e);
     if !C::interrupt_pending(&mut io) {
         return 0;
     }
     C::mask_interrupt(&mut io);
+    e.irq_seen.store(1, Ordering::Relaxed);
     KeInsertQueueDpc(e.dpc.0.as_ptr().cast_mut().cast(), null_mut(), null_mut());
     1
 }
@@ -400,7 +455,7 @@ unsafe fn open_port<C: Chip>(e: &PortExt) {
         while ring_pop(e).is_some() {}
         C::reset(io, e.mcr);
         // a reset may have cleared the interrupt enable
-        if !e.interrupt.is_null() {
+        if irq_live(e) {
             C::enable_interrupt(io);
         }
     });
@@ -425,7 +480,9 @@ unsafe fn sysbuf(irp: *mut c_void) -> *mut u8 {
 /// puts share one hold.
 unsafe fn send_burst<C: Chip>(e: &PortExt, buf: &[u8]) -> Option<usize> {
     locked(e, |io| {
-        if C::line_status(io) & LSR_THR_EMPTY == 0 {
+        let lsr = C::line_status(io);
+        note_line_errors(e, lsr);
+        if lsr & LSR_THR_EMPTY == 0 {
             return None;
         }
         let n = buf.len().min(C::TX_DEPTH);
@@ -433,6 +490,14 @@ unsafe fn send_burst<C: Chip>(e: &PortExt, buf: &[u8]) -> Option<usize> {
             C::put(io, b);
         }
         Some(n)
+    })
+}
+
+unsafe fn tx_empty<C: Chip>(e: &PortExt) -> bool {
+    locked(e, |io| {
+        let lsr = C::line_status(io);
+        note_line_errors(e, lsr);
+        lsr & LSR_TX_EMPTY != 0
     })
 }
 
@@ -456,7 +521,7 @@ unsafe extern "C" fn dispatch_write<C: Chip>(dev: *mut c_void, irp: *mut c_void)
     }
     // the write completes when the last character has left, as serial.sys's does
     let mut wait = 0;
-    while locked(e, |io| C::line_status(io)) & LSR_TX_EMPTY == 0 && wait < WRITE_STALL_US {
+    while !tx_empty::<C>(e) && wait < WRITE_STALL_US {
         wait += pause::<C>();
     }
     complete(irp, SUCCESS, sent as u32)
@@ -778,10 +843,14 @@ unsafe fn choose_ports<C: Chip>(found: &[PortNode], debugger: Option<u32>) -> Re
 /// the debugger's and are claimed, in one report. A map failure gives the claim back.
 unsafe fn take_ports<C: Chip>(driver: *mut c_void) -> Result<(*mut u8, Chosens), NtStatus> {
     let chosen = choose_ports::<C>(ports::nodes().as_slice(), ports::debugger_port())?;
-    let claim = Claim::new(chosen.as_slice().iter().map(|c| c.node), C::HAL_REPORTED);
-    if let Err(st) = ports::claim_ports(driver, &claim) {
-        report::<C>("cannot claim the ports, status ", Some(st as u32));
-        return Err(st);
+    let claim = Claim::new(chosen.as_slice().iter().map(|c| c.node));
+    match ports::claim_ports(driver, &claim) {
+        Ok(true) => report::<C>("the ports were claimed already, by the HAL", None),
+        Ok(false) => {}
+        Err(st) => {
+            report::<C>("cannot claim the ports, status ", Some(st as u32));
+            return Err(st);
+        }
     }
     let regs = C::map().map_err(|st| unclaim(driver, st))?;
     Ok((regs, chosen))

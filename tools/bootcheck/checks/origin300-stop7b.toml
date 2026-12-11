@@ -1,5 +1,5 @@
 name = "origin300-stop7b"
-about = """Origin 300 (QEMU origin300 with a little-endian restart), uniprocessor kernel, Jazz-made disk read through an ISP1040 option card in XBridge head E by the NT ARC stage, the IP35 HAL, ql10wnt switched off. The kernel starts and stops at 0x7B with C0000034 (object name not found): the boot device's ARC name has no driver behind it. Replaced by an Origin 300 desktop check once head E's interrupts reach the Bedrock."""
+about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs nothing: it expects STOP 0x7B with the boot-start SCSI driver switched off, which a disk Setup made does not have. The description below is what the check did before, on a Jazz-made disk. Origin 300 (QEMU origin300 with a little-endian restart), uniprocessor kernel, Jazz-made disk read through an ISP1040 option card in XBridge head E by the NT ARC stage, the IP35 HAL, ql10wnt switched off. The kernel starts and stops at 0x7B with C0000034 (object name not found): the boot device's ARC name has no driver behind it. Replaced by an Origin 300 desktop check once head E's interrupts reach the Bedrock."""
 run = "tools/bootcheck/boot origin300-stop7b"
 
 [[marker]]

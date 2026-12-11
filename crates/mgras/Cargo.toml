@@ -10,6 +10,7 @@ kx = ["mmio/kx"]
 
 [dependencies]
 cmd-core = { path = "../cmd-core" }
+file-core = { path = "../file-core" }
 gdi-core = { path = "../gdi-core" }
 hal-display = { path = "../hal-display" }
 mgras-defs = { path = "../mgras-defs" }

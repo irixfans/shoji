@@ -16,11 +16,21 @@ pub const GO: u32 = 0x800;
 pub mod reg {
     pub const DRAWMODE1: u32 = 0x0000;
     pub const DRAWMODE0: u32 = 0x0004;
+    pub const COLORBACK: u32 = 0x0018;
+    pub const COLORVRAM: u32 = 0x001c;
     pub const ZPATTERN: u32 = 0x0014;
     pub const SETUP: u32 = 0x0030;
     pub const XYMOVE: u32 = 0x0114;
     pub const XYSTARTI: u32 = 0x0150;
     pub const XYENDI: u32 = 0x0154;
+    pub const COLORRED: u32 = 0x0200;
+    pub const COLORALPHA: u32 = 0x0204;
+    pub const COLORGRN: u32 = 0x0208;
+    pub const COLORBLUE: u32 = 0x020c;
+    pub const SLOPERED: u32 = 0x0210;
+    pub const SLOPEALPHA: u32 = 0x0214;
+    pub const SLOPEGRN: u32 = 0x0218;
+    pub const SLOPEBLUE: u32 = 0x021c;
     pub const WRMASK: u32 = 0x0220;
     pub const COLORI: u32 = 0x0224;
     pub const HOSTRW0: u32 = 0x0230;
@@ -29,6 +39,8 @@ pub mod reg {
     pub const TOPSCAN: u32 = 0x1320;
     pub const XYWIN: u32 = 0x1324;
     pub const CLIPMODE: u32 = 0x1328;
+    /// Board configuration; bit 20 is the VRAM type (inferred: Linux and NetBSD name it, nothing reads it).
+    pub const CONFIG: u32 = 0x1330;
     /// Reads do not clear the interrupt bits, unlike `STATUS` at 0x1338.
     pub const USER_STATUS: u32 = 0x133c;
 }
@@ -41,6 +53,8 @@ pub mod status {
 }
 
 pub mod drawmode0 {
+    /// Host reads of the frame buffer (`HOSTRW`).
+    pub const READ: u32 = 1;
     pub const DRAW: u32 = 2;
     pub const SCR2SCR: u32 = 3;
     pub const BLOCK: u32 = 1 << 2;
@@ -70,6 +84,9 @@ pub mod drawmode1 {
     pub const COMPARE_ALL: u32 = 7 << 12;
     pub const LOGICOP_SRC: u32 = 3 << 28;
 }
+
+/// `CONFIG` bit 20, `FB_TYPE`: the kernel assumes non-TI VRAM and clears it when a fast clear does not read back.
+pub const CONFIG_FB_TYPE: u32 = 1 << 20;
 
 /// CLIPMODE with no screen masks and CID checking off (CIDMATCH = 0xf).
 pub const CLIPMODE_OFF: u32 = 0xf << 9;

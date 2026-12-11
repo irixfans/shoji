@@ -1,5 +1,5 @@
 name = "onyx350-prom-desktop"
-about = """Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
+about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-prom-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
@@ -26,7 +26,7 @@ re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
 re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
 
 [[marker]]
-re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
 
 [[marker]]
 re = 'PIC head 0 device 1: 10a9:100a class 0b4000'

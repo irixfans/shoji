@@ -83,9 +83,27 @@ pub const fn slot(name: &str) -> usize {
     panic!("not an OpenGL 1.1 dispatch slot")
 }
 
+/// For each slot, whether `allow` takes the entry point of that name.
+pub fn mask(allow: impl Fn(&str) -> bool) -> [bool; SLOT_COUNT] {
+    let mut m = [true; SLOT_COUNT];
+    for (m, name) in m.iter_mut().zip(SLOTS.iter()) {
+        *m = allow(name);
+    }
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mask_follows_the_slot_names() {
+        let m = mask(|n| n.starts_with("glVertex3"));
+        assert!(m[slot("glVertex3f")] && m[slot("glVertex3dv")]);
+        assert!(!m[slot("glVertex2f")] && !m[slot("glBegin")]);
+        assert_eq!(m.iter().filter(|&&b| b).count(), 8, "glVertex3 d, dv, f, fv, i, iv, s, sv");
+        assert!(mask(|_| true).iter().all(|&b| b));
+    }
 
     #[test]
     fn the_table_has_336_distinct_names_in_the_known_places() {

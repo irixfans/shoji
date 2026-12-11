@@ -11,6 +11,7 @@ use gdi_core::glesc::{self, PixelFormat};
 use gdi_core::nt::{d, Driver};
 use mgras::gdi::{Gdi, RegsReply, IOCTL_REGS};
 use mgras::kx::Kx;
+use mgras::loader::{UcodeState, IOCTL_UCODE_STATE};
 use nt_mem as _;
 
 /// The DLL has no clock; every wait on the FIFO is bounded by its poll count.
@@ -41,6 +42,9 @@ type Board = Punt;
 #[cfg(not(feature = "punt"))]
 type Board = Gdi<Kx>;
 
+/// Pool tag of the miniport's state answer, 1.9 KB that does not belong on a kernel stack: "Mgst".
+const STATE_TAG: u32 = 0x7473_674d;
+
 pub struct MgrasDriver;
 
 impl Driver for MgrasDriver {
@@ -62,7 +66,17 @@ impl Driver for MgrasDriver {
         }
         // a mapped window is addressed by offset, a KX window by the widget's address
         let (kx, base) = if r.mapped != 0 { (Kx::new(no_stall, r.base as *mut u8), 0) } else { (Kx::new(no_stall, null_mut()), r.base as u64) };
-        let gdi = Gdi::for_host(kx, r.host()?, base, r.lane()?);
+        let mut gdi = Gdi::for_host(kx, r.host()?, base, r.lane()?);
+        // the miniport loads the user's microcode on this first query; a miniport without the request leaves the state as "nothing runs"
+        let st = d::EngAllocMem(d::FL_ZERO_MEMORY, core::mem::size_of::<UcodeState>() as u32, STATE_TAG) as *mut UcodeState;
+        if !st.is_null() {
+            let mut got = 0u32;
+            let asked = d::EngDeviceIoControl(hdriver, IOCTL_UCODE_STATE, null_mut(), 0, st.cast(), core::mem::size_of::<UcodeState>() as u32, &mut got) == 0;
+            if asked && got as usize == core::mem::size_of::<UcodeState>() {
+                gdi.set_microcode(&*st);
+            }
+            d::EngFreeMem(st.cast());
+        }
         #[cfg(feature = "punt")]
         return Some(Punt(gdi));
         #[cfg(not(feature = "punt"))]

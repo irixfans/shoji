@@ -66,3 +66,13 @@ installed = ["D:/WINNT/system32/crimegl.dll"]
 [[file]]
 dest = "$OEM$/OPENGL.INF"
 source = "inf/opengl.inf"
+
+# The O2's second MACE UART as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/MACESER/OEMSETUP.INF"
+source = "drv:maceser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/MACESER/MACESER.SYS"
+source = "build:maceser.sys"
+installed = ["D:/WINNT/system32/drivers/maceser.sys"]

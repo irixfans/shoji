@@ -1,6 +1,6 @@
 # No screen crops yet: the stage's first run of this check records them, and they are not borrowed from another machine's.
 name = "octane2-setup"
-about = """Octane (QEMU octane2 with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor, an R12000 and 256 MiB of which HEART's registers leave 255 MiB. The first onboard ISP1040 holds the disk and the CD, and QEMU's VGA card in the onboard Bridge's slot 5 is the display (a fixture), which the stage names S3 for stock vga.sys. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup; the _MP id is in the same set and an answer file naming it installs the multiprocessor kernel), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog."""
+about = """Octane2 (QEMU octane2 with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor, an R12000 and 256 MiB of which HEART's registers leave 255 MiB, under the Octane2's own graphics: a V12 (QEMU's sgi-odyssey at widget 11) is the only display, the stage starts it and names its node SGI-ODSY, and no VGA card is fitted. The first onboard ISP1040 holds the disk and the CD. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup-octane2), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, and odsy.sys under its own identifier, then copies the files and writes the boot variables to the flash PDS; GUI mode installs ioc3net.sys from $OEM$ NET folder, ioc3ser.sys and rad1.sys from the OEM tree and sets the board's mode, 1280 x 1024 x 32; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog. Never run: no screen crops, and the install INFs of the serial and audio drivers have not been through a guest."""
 run = "tools/bootcheck/boot octane2-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
@@ -10,6 +10,10 @@ keys = 0
 [[marker]]
 re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
 
+# the stage finds the board and starts it, as the PROM's graphics console install does
+[[marker]]
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
@@ -18,7 +22,7 @@ re = 'executing scsi\(0\)cdrom\([0-9]+\)fdisk\(0\)\\mips\\setupldr'
 
 # the OEM HAL, named by the answer file's ComputerType
 [[marker]]
-re = 'Setup is loading files \(SGI Octane \(IP30\)\)'
+re = 'Setup is loading files \(SGI Octane2 \(IP30\)\)'
 
 # text mode's kernel
 [[marker]]

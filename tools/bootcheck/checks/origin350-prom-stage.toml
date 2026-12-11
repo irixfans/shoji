@@ -24,7 +24,7 @@ re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
 re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
 
 [[marker]]
-re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
 
 [[marker]]
 re = 'PIC head 0 device 1: 10a9:100a class 0b4000'

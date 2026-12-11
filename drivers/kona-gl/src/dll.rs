@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use gl_core::icd::{register_geometry, HeadInfo, ProcessHeap};
 use gl_core::span::SpanRaster;
 use gl_core::{CpuPath, GeomState, GeomVertex, Geometry, Gl, PixelOp};
-use kona::glsub::{CREATE, DONE, SUBMIT};
+use kona::glsub::{CREATE, DELETE, DONE, SUBMIT};
 use kona_gl::{Buffers, Config, Handle, TokenGeometry};
 
 use crate::submit::bodies;
@@ -98,6 +98,13 @@ impl Geometry for Board {
     fn finish(&mut self) {
         self.be.finish();
         self.submit();
+    }
+
+    /// The display driver keeps 16 contexts; one that is not freed is lost to the process that made it.
+    fn delete(&mut self) {
+        if self.ctx != 0 {
+            unsafe { self.escape(DELETE, &self.ctx.to_le_bytes()) };
+        }
     }
 }
 

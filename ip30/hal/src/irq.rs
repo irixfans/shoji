@@ -3,7 +3,8 @@
 //! (`Platform::expansion_vector`), NT vector `0x20 + vector`. The kernel dispatches on
 //! Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
-use heart::pi;
+use heart::pi::{self, imr};
+use heart::ipi_vector;
 use mmio::Backend;
 
 /// IRQL of Cause line IP0..IP7 (NTDDK.H: `IPI_LEVEL` 7, `SYNCH_LEVEL` 6; the clock level is a
@@ -106,17 +107,6 @@ fn heart_pi(reg: u64) -> u64 {
     heart::PI + reg
 }
 
-/// Processor `cpu`'s interrupt mask: one per processor, 8 bytes apart (software expectation: Linux `ip30-smp.c`).
-fn imr(cpu: u8) -> u64 {
-    pi::IMR0 + 8 * cpu as u64
-}
-
-/// Processor `cpu`'s interprocessor interrupt is pending bit 46 + `cpu`, level 2 so Cause IP4 (chips
-/// `platforms/ip30/dual-processor.md` G5, established for the IRIX kernel's mask arithmetic).
-fn ipi_vector(cpu: u8) -> u8 {
-    46 + cpu
-}
-
 /// Phase 0, before Status.IE is ever set: everything the firmware stage may have left armed is
 /// masked and cleared. IOC3 sources are masked at the card (`SIO_IEC`).
 pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
@@ -209,7 +199,7 @@ impl Enables {
         self.bridge[bus as usize] |= 1 << pin;
         bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
         self.heart |= 1 << v;
-        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart | self.ipi);
+        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.ipi);
         true
     }
 
@@ -223,7 +213,7 @@ impl Enables {
         let (bus, pin) = s.bus_pin();
         let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return };
         self.heart &= !(1 << v);
-        heart::set_heart64(b, heart_pi(pi::IMR0), self.heart | self.ipi);
+        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.ipi);
         self.bridge[bus as usize] &= !(1 << pin);
         bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
     }

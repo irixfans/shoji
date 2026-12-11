@@ -1,5 +1,5 @@
 name = "octane-desktop"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 and booted by ql10wnt, originfb on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Ctrl+Alt+Delete and Return reach the desktop."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt, the stock VGA driver on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Ctrl+Alt+Delete and Return reach the desktop. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
 run = "tools/bootcheck/boot octane-desktop"
 # first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]

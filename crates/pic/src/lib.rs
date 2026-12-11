@@ -9,6 +9,7 @@ extern crate std;
 
 use mmio::Io;
 
+pub mod behind;
 pub mod block;
 pub mod cfg;
 pub mod dma;

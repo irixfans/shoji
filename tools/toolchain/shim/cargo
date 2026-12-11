@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""cargo for the build steps: tools/toolchain/ctr and build-all.sh put this directory first on PATH. A call that is not a -Zbuild-std build
+with a target spec and a target directory runs the real cargo unchanged. Such a build first gets the standard library and the build-script
+crates an earlier one kept in the build cache (tools/buildcache/buildcache units), so cargo finds them fresh instead of compiling them
+again, and keeps its own for the next. Cargo still checks every unit it reuses."""
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+BUILDCACHE = os.path.join(HERE, "..", "..", "buildcache", "buildcache")
+PROFILE_DIRS = {"dev": "debug", "test": "debug", "bench": "release"}
+
+
+def real_cargo(environ):
+    path = os.pathsep.join(p for p in environ.get("PATH", "").split(os.pathsep) if os.path.realpath(p or ".") != HERE)
+    return shutil.which("cargo", path=path)
+
+
+def parse(args, environ):
+    """(target directory, target spec, profile directory name, -Zbuild-std crates) of a build-std call, else None."""
+    std = spec = target_dir = None
+    profile = "debug"
+    rest = iter(args)
+    for a in rest:
+        if a == "--":
+            break
+        if a == "-Z" or a == "--target" or a == "--profile" or a == "--target-dir":
+            value = next(rest, "")
+            a = ("-Z" + value) if a == "-Z" else f"{a}={value}"
+        if a.startswith("-Zbuild-std"):
+            std = a.partition("=")[2]
+        elif a.startswith("--target="):
+            spec = a.partition("=")[2]
+        elif a.startswith("--target-dir="):
+            target_dir = a.partition("=")[2]
+        elif a in ("--release", "-r"):
+            profile = "release"
+        elif a.startswith("--profile="):
+            profile = PROFILE_DIRS.get(a.partition("=")[2], a.partition("=")[2])
+    target_dir = target_dir or environ.get("CARGO_TARGET_DIR")
+    return (target_dir, spec, profile, std) if std is not None and spec and target_dir else None
+
+
+def units(action, call):
+    target_dir, spec, profile, std = call
+    subprocess.run([sys.executable, "-I", BUILDCACHE, "units", action, os.path.abspath(target_dir), spec, profile, *([std] if std else [])], check=False)
+
+
+def main(args, environ=os.environ):
+    cargo = real_cargo(environ)
+    if cargo is None:
+        sys.exit("cargo: not found")
+    call = parse(args, environ) if environ.get("SHOJI_CACHE") else None
+    if call is None:
+        os.execv(cargo, [cargo, *args])
+    # the units are only fresh to a cargo that judges them by content, like the shared targets' builds do
+    os.environ.update(CARGO_UNSTABLE_CHECKSUM_FRESHNESS="true", CARGO_BUILD_FINGERPRINT="content")
+    units("seed", call)
+    child = subprocess.Popen([cargo, *args])
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda s, _: child.send_signal(s))
+    rc = child.wait()
+    if rc == 0:
+        units("keep", call)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

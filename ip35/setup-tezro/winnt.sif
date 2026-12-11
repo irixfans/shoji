@@ -34,3 +34,27 @@ XResolution = 800
 YResolution = 600
 VRefresh = 60
 AutoConfirm = 1
+
+; The IO9's BCM5701 from $OEM$\NET\BCM570X; no NetworkAddress, the driver reads the chip's own. Key names follow KB Q155197; no MIPS Setup run has bound an NDIS miniport from this yet.
+[Network]
+InstallAdapters = BCMAdapters
+InstallProtocols = ProtocolsSection
+JoinWorkgroup = WORKGROUP
+
+[BCMAdapters]
+bcm570x = BCMNetParams, \$OEM$\NET\BCM570X
+
+; the BCM5701 is on PIC head 0, PCI bus 0 (INTERFACE_TYPE 5); the INF writes the same BusType and BusNumber
+[BCMNetParams]
+!AutoNetInterfaceType = 5
+!AutoNetBusNumber = 0
+
+[ProtocolsSection]
+TC = TCParameters
+
+; the bench's fixed address: bootcheck's tap device is 192.0.2.1/24
+[TCParameters]
+DHCP = no
+IPAddress = 192.0.2.1
+Subnet = 255.255.255.0
+Gateway = 192.0.2.1

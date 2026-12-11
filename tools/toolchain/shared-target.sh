@@ -4,6 +4,7 @@
 # freshness by file content: clones check out the same /src path at different times, so mtimes say nothing about sources.
 shared_target() {
   CARGO_TARGET_DIR=$1; export CARGO_TARGET_DIR
+  export CARGO_UNSTABLE_CHECKSUM_FRESHNESS=true CARGO_BUILD_FINGERPRINT=content
   [ -n "${SHOJI_CACHE:-}" ] || return 0
   found=$(python3 -I "${SHOJI_SRC:-/src}/tools/buildcache/buildcache" target "$@" 2>/dev/null) || found=
   [ -n "$found" ] || return 0
@@ -15,5 +16,4 @@ EOT
   mkdir -p "$target"
   [ -L "$1" ] || rm -rf "$1"
   ln -sfn "$target" "$1"
-  export CARGO_UNSTABLE_CHECKSUM_FRESHNESS=true CARGO_BUILD_FINGERPRINT=content
 }

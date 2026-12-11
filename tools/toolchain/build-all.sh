@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: build-all.sh [-w WORK_DIR] [STEP...]   Runs every suite and builds and checks every image,
+# usage: build-all.sh [-w WORK_DIR] [-j JOBS] [STEP...]   Runs every suite and builds and checks every image,
 # in the toolchain image, and exits non-zero if any step fails (the rest still run).
 #   check    host tests, firmware, devarc, loader-x86 and drivers-x86 builds and checks: needs no kits (hals-x86 runs when the
 #            x86 kits and media are there, else prints "skipped: kits missing" and passes; drivers-x86 skips only its
@@ -17,6 +17,9 @@
 # under TMPDIR. What does not depend on the task (cargo home, kits, the Wine prefix, the shared cargo targets of /w/target*) is kept
 # in a shared cache that tools/buildcache/buildcache describes: SHOJI_CACHE names it, "off" turns it off.
 # With SHOJI_NATIVE set (the images, CI) the steps run in place.
+# On the host with the cache on, each step (and each HAL and driver image of `hals` and `drivers`) is a job in a container and work directory of its
+# own, up to -j N at a time (SHOJI_JOBS, default a quarter of the CPUs, at most 8). A job's log is WORK_DIR/logs/JOB.log, printed when it ends, and its
+# out/ is merged into WORK_DIR/out when all have. The summary gives each job's wall time. Without the cache the steps run one after the other in WORK_DIR.
 # `ip27prom-sgi`, in no group, builds the IP27 CPU PROM at SGI's addresses (build.sh --layout sgi) for reference; the free layout is the main build.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios;
 # IP27PROM_MUTATION=skip or a comma list of offsets scopes its mutation test for a package build
@@ -38,10 +41,12 @@ KITS_X86="wdk71 ddk03 xpsp3 w2ksp4 xp64sp2"
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
 
 work=
+jobs_max=${SHOJI_JOBS:-}
 steps=()
 while [ $# -gt 0 ]; do
   case $1 in
   -w) work=$2; shift 2 ;;
+  -j) jobs_max=$2; shift 2 ;;
   -h | --help) usage ;;
   check) steps+=($CHECK); shift ;;
   images) steps+=($IMAGES); shift ;;
@@ -51,10 +56,12 @@ while [ $# -gt 0 ]; do
 done
 [ ${#steps[@]} -gt 0 ] || steps=($CHECK $IMAGES)
 for s in "${steps[@]}"; do
-  case " $CHECK $IMAGES $REFERENCE $IA64 image kits-image ia64-image " in *" $s "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
+  case " $CHECK $IMAGES $REFERENCE $IA64 image kits-image ia64-image " in *" ${s%%:*} "*) ;; *) echo "build-all: unknown step $s" >&2; usage 2 >&2 ;; esac
 done
 
 needs_kits() { case " $IMAGES " in *" $1 "*) return 0 ;; esac; return 1; }
+# the image steps link under Wine, the others need no prefix
+needs_wine() { case " $IMAGES $IA64 " in *" $1 "*) return 0 ;; esac; return 1; }
 
 # ---- steps, run inside the toolchain image with the checkout at /src and the work directory at /w
 
@@ -77,10 +84,12 @@ in_tooling() {
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_hivelib test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update)
+  (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_hivelib test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build)
+  (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   python3 -I /src/tools/bootcheck/bootcheck lint
+  (cd /src/devarc && python3 -m unittest test_ip35_park)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)
@@ -89,11 +98,11 @@ in_tooling() {
   (cd /src/tools/buildcache && python3 -m unittest test_buildcache)
   python3 -I /src/tools/toolchain/test_test_host.py
   python3 -I /src/tools/toolchain/test_shared_target.py
+  python3 -I /src/tools/toolchain/test_cargo_units.py
   python3 -I /src/tools/toolchain/test_build_all.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
-  (cd /src/ip27/guest && python3 -m unittest test_hivepatch)
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd $P/tools && python3 -m unittest test_alt_copy_qemu)
   (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness test_discover)
@@ -246,6 +255,9 @@ in_devarc() {
   sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
   sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain
   FEATURES=,pic sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic
+  FEATURES=,pic,vpro sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic-vpro
+  FEATURES=,fuel sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-fuel
+  FEATURES=,fuel,vpro sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-fuel-vpro
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
   python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt /w/out/devarc-ip22/prom-patch-indigo2.txt
@@ -311,19 +323,24 @@ in_drivers_x86() {
   sh /src/tools/toolchain/build-drivers-x86.sh /w/out/drivers-x86
 }
 
+# hals and drivers take one image (a port, or a driver's directory name, or `smoke`) as an argument, and build every one without it
 in_hals() {
   kits_ready
   for pre in /src/*/prebuild.sh; do
     port=$(basename "$(dirname "$pre")")
+    [ -z "${1:-}" ] || [ "$1" = "$port" ] || continue
     sh /src/$port/build.sh hal
     python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
   done
-  sh /src/ip32/build.sh smoke
+  if [ -z "${1:-}" ] || [ "$1" = smoke ]; then sh /src/ip32/build.sh smoke; fi
 }
 
 in_drivers() {
   kits_ready
-  for b in /src/drivers/*/build.sh /src/ip27/video/build.sh /src/tools/bootcheck/envtest/build.sh; do sh "$b"; done
+  for b in /src/drivers/*/build.sh /src/ip27/video/build.sh /src/tools/bootcheck/envtest/build.sh; do
+    [ -z "${1:-}" ] || [ "$1" = "$(basename "$(dirname "$b")")" ] || continue
+    sh "$b"
+  done
 }
 
 # the first drivers, C and Rust, and the spike HAL
@@ -372,13 +389,16 @@ in_ia64_drv() {
 }
 
 failed=()
+# a step is `name`, or `name:image` for the one image of hals or drivers
 run_steps() {
   for s in "$@"; do
     echo "== $s"
-    ( set -e; "in_${s//-/_}" )
+    start=$SECONDS name=${s%%:*} arg=
+    case $s in *:*) arg=${s#*:} ;; esac
+    ( set -e; "in_${name//-/_}" $arg )
     rc=$?
     [ $rc -ne 0 ] || [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC prefix publish /w/prefix
-    if [ $rc -eq 0 ]; then echo "-- $s ok"; else echo "-- $s FAILED ($rc)"; failed+=("$s"); fi
+    if [ $rc -eq 0 ]; then echo "-- $s ok ($((SECONDS - start))s)"; else echo "-- $s FAILED ($rc, $((SECONDS - start))s)"; failed+=("$s"); fi
   done
   if [ ${#failed[@]} -gt 0 ]; then echo "FAILED: ${failed[*]}"; exit 1; fi
 }
@@ -389,6 +409,7 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
   [ -e /src ] || ln -s "$repo" /src
   [ -e /w ] || ln -s "$(cd "$work" && pwd)" /w
   mkdir -p -m 700 /tmp/xdg
+  export PATH=$here/shim:$PATH  # cargo reuses the standard library compiled by earlier builds (tools/toolchain/shim/cargo)
   mkdir -p /w/home /w/prefix
   export WINEPREFIX=/w/prefix HOME=/w/home XDG_RUNTIME_DIR=/tmp/xdg CARGO_HOME=/w/cargo-home
   if [ -n "${SHOJI_CACHE:-}" ]; then
@@ -398,7 +419,9 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
       exec 8>"$home/../users.lock"  # shared while this build runs, so a trim elsewhere leaves the cargo home alone
       flock -s 8
     fi
-    python3 -I $BC prefix seed /w/prefix
+    for s in "${steps[@]}"; do
+      if needs_wine "${s%%:*}"; then python3 -I $BC prefix seed /w/prefix; break; fi
+    done
   fi
   ( run_steps "${steps[@]}" )
   rc=$?
@@ -449,16 +472,46 @@ done
 [ ${#todo[@]} -gt 0 ] || exit 0
 "$engine" image exists "$toolchain" || build_toolchain || die "image build failed"
 
+# The jobs: every step, and with the cache on every image of hals and drivers, each in a container and work directory of its own so that
+# they can run together. Without the cache they share WORK_DIR, one after the other.
+cache=$(python3 -I "$here/../buildcache/buildcache" path 2>/dev/null) || cache=
+private=0
+[ -z "$cache" ] || private=1
+if [ -z "$jobs_max" ]; then
+  jobs_max=$(( $(nproc) / 4 ))
+  [ "$jobs_max" -le 8 ] || jobs_max=8
+fi
+[ "$jobs_max" -ge 1 ] 2>/dev/null || die "-j wants a number of jobs, not '$jobs_max'"
+[ $private = 1 ] || jobs_max=1
+joblist=()
 for s in "${todo[@]}"; do
-  if [ "${s#ia64-}" != "$s" ]; then
-    "$engine" image exists "$ia64_image" || build_ia64 || { echo "-- $s FAILED: no ia64 image"; failed+=("$s"); continue; }
+  case $s:$private in
+  hals:1) for pre in "$repo"/*/prebuild.sh; do joblist+=("hals:$(basename "$(dirname "$pre")")"); done; joblist+=(hals:smoke) ;;
+  drivers:1) for b in "$repo"/drivers/*/build.sh "$repo"/ip27/video/build.sh "$repo"/tools/bootcheck/envtest/build.sh; do joblist+=("drivers:$(basename "$(dirname "$b")")"); done ;;
+  *) joblist+=("$s") ;;
+  esac
+done
+
+# the IA-64 image once, before jobs that run together would each build it
+for s in "${todo[@]}"; do
+  case $s in ia64-*) "$engine" image exists "$ia64_image" || build_ia64 || true; break ;; esac
+done
+
+# the container image a job runs in; nothing when there is none to run it in
+image_for() {
+  local base=${1%%:*}
+  if [ "${base#ia64-}" != "$base" ]; then
+    "$engine" image exists "$ia64_image" || { echo "-- $1 FAILED: no ia64 image"; return 1; }
     img=$ia64_image
-  elif ! needs_kits "$s"; then img=$toolchain
+  elif ! needs_kits "$base"; then img=$toolchain
   elif [ -n "${NT_KITS:-}" ]; then img=$toolchain
   else
-    "$engine" image exists "$kits_image" || { echo "-- $s FAILED: no kits (set NT_KITS or build the kits image)"; failed+=("$s"); continue; }
+    "$engine" image exists "$kits_image" || { echo "-- $1 FAILED: no kits (set NT_KITS or build the kits image)"; return 1; }
     img=$kits_image
   fi
+}
+
+payload_mounts() {
   mounts=${CTR_MOUNTS:-}
   [ -z "${IP27PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP27PROM_PAYLOAD:/ip27prom.bin:ro -e IP27PROM_PAYLOAD=/ip27prom.bin"
   [ -z "${IP27PROM_MUTATION:-}" ] || mounts="$mounts -e IP27PROM_MUTATION=$IP27PROM_MUTATION"
@@ -466,7 +519,114 @@ for s in "${todo[@]}"; do
   [ -z "${IP30PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP30PROM_PAYLOAD:/ip30prom.bin:ro -e IP30PROM_PAYLOAD=/ip30prom.bin"
   [ -z "${IP35PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP35PROM_PAYLOAD:/ip35prom.bin:ro -e IP35PROM_PAYLOAD=/ip35prom.bin"
   [ -z "${IP24PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP24PROM_PAYLOAD:/ip24prom.bin:ro -e IP24PROM_PAYLOAD=/ip24prom.bin"
-  CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$work" bash /src/tools/toolchain/build-all.sh -w /w "$s" || failed+=("$s")
+}
+
+logs=$work/logs
+mkdir -p "$logs"
+rm -f "$logs"/*.done "$logs"/*.start  # a job is over only when this run says so
+job_name() { echo "${1//[:\/]/_}"; }
+
+# usage: run_job JOB STREAM   Runs JOB in its container: its log is $logs/NAME.log, and $logs/NAME.done holds the exit code and the end time
+# when it is over. With STREAM the output also goes to the terminal as it comes.
+run_job() {
+  local job=$1 stream=$2 name img mounts jobdir=$work rc
+  name=$(job_name "$job")
+  date +%s > "$logs/$name.start"
+  if [ $private = 1 ]; then jobdir=$work/jobs/$name; rm -rf "$jobdir"; mkdir -p "$jobdir"; fi
+  if image_for "$job" > "$logs/$name.log"; then
+    payload_mounts
+    if [ -n "$stream" ]; then
+      CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" 2>&1 | tee -a "$logs/$name.log"
+      rc=${PIPESTATUS[0]}
+    else
+      CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" >> "$logs/$name.log" 2>&1
+      rc=$?
+    fi
+  else
+    rc=1
+    [ -z "$stream" ] || cat "$logs/$name.log"
+  fi
+  echo "$rc $(date +%s)" > "$logs/$name.done"
+}
+
+# a job's log, once it is over
+report_job() {
+  local name rc end began; name=$(job_name "$1")
+  read -r rc end < "$logs/$name.done"
+  read -r began < "$logs/$name.start"
+  results[$1]="$rc $((end - began))"
+  if [ "$jobs_max" -gt 1 ]; then cat "$logs/$name.log"; fi
+  echo "++ $1 $([ "$rc" = 0 ] && echo ok || echo FAILED) in $((end - began))s"
+  [ "$rc" = 0 ] || failed+=("$1")
+}
+
+# Moves the finished jobs out of `running` and reports them. A job that died without saying so (killed) is failed.
+reap_jobs() {
+  local r still=()
+  for r in "${running[@]}"; do
+    if [ ! -e "$logs/$(job_name "$r").done" ] && ! kill -0 "${pids[$r]}" 2>/dev/null; then echo "137 $(date +%s)" > "$logs/$(job_name "$r").done"; fi
+    if [ -e "$logs/$(job_name "$r").done" ]; then report_job "$r"; else still+=("$r"); fi
+  done
+  running=("${still[@]}")
+}
+
+# what is not worth waiting for last: the longest steps start first
+HEAVY="ip35prom ip27prom devarc firmware host-tests tooling"
+ordered=()
+for h in $HEAVY; do for j in "${joblist[@]}"; do [ "$j" != "$h" ] || ordered+=("$j"); done; done
+for j in "${joblist[@]}"; do case " $HEAVY " in *" $j "*) ;; *) ordered+=("$j") ;; esac; done
+
+declare -A results
+declare -A pids
+# stop only the jobs this run started: each one's container client, then the subshell around it
+trap 'for p in "${pids[@]}"; do pkill -TERM -P "$p"; kill "$p"; done 2>/dev/null; wait; exit 130' INT TERM
+began_all=$SECONDS
+echo "jobs: ${#joblist[@]}, at most $jobs_max at a time, logs in $logs"
+if [ "$jobs_max" -eq 1 ]; then
+  for j in "${ordered[@]}"; do run_job "$j" stream; report_job "$j"; done
+else
+  running=()
+  for j in "${ordered[@]}"; do
+    while [ ${#running[@]} -ge "$jobs_max" ]; do
+      wait -n || true
+      reap_jobs
+    done
+    echo "++ $j started"
+    run_job "$j" "" &
+    pids[$j]=$!
+    running+=("$j")
+  done
+  while [ ${#running[@]} -gt 0 ]; do
+    wait -n || true
+    reap_jobs
+  done
+fi
+
+# each job's out/ goes into WORK_DIR/out in the order given, so a later image's file of the same name wins as it did when they ran in turn
+if [ $private = 1 ]; then
+  merge_out() {
+    local src=$1 dst=$2 e b
+    mkdir -p "$dst"
+    for e in "$src"/* "$src"/.[!.]*; do
+      [ -e "$e" ] || [ -L "$e" ] || continue
+      b=${e##*/}
+      if [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$dst/$b" ] && [ ! -L "$dst/$b" ]; then merge_out "$e" "$dst/$b"
+      else rm -rf "$dst/$b"; mv "$e" "$dst/$b"; fi
+    done
+  }
+  for j in "${joblist[@]}"; do
+    name=$(job_name "$j")
+    [ ! -d "$work/jobs/$name/out" ] || merge_out "$work/jobs/$name/out" "$work/out"
+    [ "${results[$j]%% *}" != 0 ] || rm -rf "$work/jobs/$name"  # a failed job's directory stays for its log's paths
+  done
+  rmdir "$work/jobs" 2>/dev/null || true
+fi
+
+echo "== summary"
+for j in "${joblist[@]}"; do
+  read -r rc secs <<< "${results[$j]:-1 0}"
+  printf '  %-28s %-7s %5ss\n' "$j" "$([ "$rc" = 0 ] && echo ok || echo FAILED)" "$secs"
 done
+echo "  wall time $((SECONDS - began_all))s, load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
 [ ${#failed[@]} -eq 0 ] || { echo "FAILED: ${failed[*]}"; exit 1; }
 echo "all steps ok"

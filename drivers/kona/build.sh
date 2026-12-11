@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs inside the toolchain image like drivers/newport/build.sh. Builds /w/out/kona.sys and checks its shape.
+# Runs inside the toolchain image like drivers/newport/build.sh. Builds /w/out/kona.sys (the ship build: it answers no IOCTL_SAY) and
+# /w/out/kona-bench.sys (with it, for the bench checks), and checks their shape.
 set -eu
 S=/src
 K=/w/kits
@@ -13,27 +14,30 @@ export NT_DDK_FARM=/w/farm NT_DDK_DEF_DIR=$OUT CARGO_TARGET_DIR=/w/target-nt
 # the chip crate's host tests
 sh $S/tools/toolchain/test-host.sh . -p kona
 
-# one object per function, so let non-generic functions inline into the driver (else core's fmt comes along)
-RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers kona-drv $OUT/kona-build
-
 cd $OUT
-# the file calls the firmware load makes, beyond the bindings'
-cat >> kernel.def <<'DEF'
-ZwCreateFile
-ZwReadFile
-ZwQueryInformationFile
-ZwClose
-DEF
-# LIB32 runs LINK32 by name, so the kit directory goes on the Wine PATH
-export WINEPATH=$(winepath -w $LINKDIR)
-wine LIB32.EXE -out:videoprt.lib -machine:mips -def:videoport.def
-wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
-printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
-wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
-wine $LINKDIR/LINK32.EXE -out:kona.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-  -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none kona-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
-python3 -I $S/tools/toolchain/check-videoport.py kona.sys --allow-sd \
-  --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortGetRegistryParameters \
-  --allow ntoskrnl.exe:ZwCreateFile,ZwReadFile,ZwQueryInformationFile,ZwClose \
-  --allow hal.dll:HalDisplayString \
-  --require VideoPortInitialize,VideoPortGetDeviceData
+libs() {
+  # the file calls the firmware load makes, beyond the bindings'
+  grep -q ZwCreateFile kernel.def || printf 'ZwCreateFile\nZwReadFile\nZwQueryInformationFile\nZwClose\n' >> kernel.def
+  # LIB32 runs LINK32 by name, so the kit directory goes on the Wine PATH
+  export WINEPATH=$(winepath -w $LINKDIR)
+  wine LIB32.EXE -out:videoprt.lib -machine:mips -def:videoport.def
+  wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
+  printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
+  wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
+}
+build() { # NAME FEATURES
+  # one object per function, so let non-generic functions inline into the driver (else core's fmt comes along)
+  RUSTFLAGS="-Zcross-crate-inline-threshold=always" sh $S/tools/toolchain/driver-objs.sh drivers kona-drv $OUT/$1-build "$2"
+  libs
+  wine $LINKDIR/LINK32.EXE -out:$1.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
+    -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $1-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
+  python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
+    --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortGetRegistryParameters \
+    --allow ntoskrnl.exe:ZwCreateFile,ZwReadFile,ZwQueryInformationFile,ZwClose \
+    --allow hal.dll:HalDisplayString \
+    --require VideoPortInitialize,VideoPortGetDeviceData
+}
+build kona ""
+build kona-bench test-hooks
+# the feature must change the image, or the bench checks would read a build that answers nothing
+if cmp -s kona.sys kona-bench.sys; then echo "kona-bench.sys equals the ship build" >&2; exit 1; fi

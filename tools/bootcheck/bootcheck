@@ -981,8 +981,8 @@ def verdict(problems, recorded=True):
     return ("ok", 0) if recorded else ("unrecorded", EXIT_UNRECORDED)
 
 
-# boot's branches that still patch a Setup disk with tools/ntsetup/devrefresh, until each check runs on a disk Setup made; a new call fails lint, and removing one lowers this
-LEGACY_BOOT_DEVREFRESH = 6
+# boot patches no Setup disk with tools/ntsetup/devrefresh any more: every check runs on a disk Setup made, so a call in boot fails lint
+LEGACY_BOOT_DEVREFRESH = 0
 DEVREFRESH_CALL = re.compile(r"python3 (?:-I )?\S*ntsetup/devrefresh\b")
 
 

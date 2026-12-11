@@ -11,8 +11,9 @@ a `hal_display::Head` over the tile list the stage's display node names, drawing
 (background index 0, foreground index 1, loaded by `reset`) and leaving the shadow and the refresher to the miniport. `parse_list`
 reads the node's data as the loader holds it, without the video port's prefix.
 
-Unsure: the pixel order inside a 32-bit pixel (the head's pixels are bytes, so it follows the same one value). `PIXEL_ORDER` holds the one value the code uses, and it is unknown
-on hardware. The GBE specification leaves the order not fully stated (design, GBE spec pages 13 and 14).
+Unsure: the pixel order inside a fetch (the head's pixels are bytes, so it follows the same one value). `PIXEL_ORDER` holds the one value the code uses: leftmost pixel at the lowest
+address, each pixel big-endian, a software expectation read from Linux's frame buffer, not measured. The GBE specification's own wording (pages 13 and 14) read strictly would put it at the highest
+address; crime `devices/gbe/gbe.md`, "Tile and pixel layout by depth" (2026-11-27) gives the reading.
 
 **Hardware.** GBE on the O2 (IP32). The windo2 design cites the GBE 1.1 specification. The crate names no
 revision.

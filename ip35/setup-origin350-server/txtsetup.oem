@@ -1,6 +1,6 @@
 ; OEM set for text-mode Setup on the Origin 350: the HAL under a computer id that selects the multiprocessor kernel, from a computer id ending in _mp, and the onboard ISP12160 as the SCSI miniport.
 [Disks]
-d1 = "SGI Origin 350 support disk", \sindows.tag, \
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
 
 [Defaults]
 computer = SGI_IP35_MP

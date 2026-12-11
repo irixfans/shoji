@@ -7,6 +7,10 @@ description = "VideoPort miniport (gr2.sys) for the Express (GR2) graphics of th
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# answers IOCTL_SAY, which the bench display DLL uses to print on the debug port; the ship driver does not
+test-hooks = []
+
 [dependencies]
 cmd-core = { path = "../../crates/cmd-core" }
 gr2 = { path = "../../crates/gr2" }

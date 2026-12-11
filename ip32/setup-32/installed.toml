@@ -22,3 +22,9 @@ hive = "software"
 key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
 name = "crime"
 expect = "crimegl"
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "maceser"
+start = 1
+type = 1

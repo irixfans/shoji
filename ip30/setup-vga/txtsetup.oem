@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the Octane and the Octane2 with QEMU's VGA card as the display (a fixture): the HAL. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \octant.tag, \
+
+[Defaults]
+computer = SGI_IP30
+
+[Computer]
+SGI_IP30 = "SGI Octane (IP30)", SGI_IP30
+
+[Files.computer.SGI_IP30]
+hal = d1, octant.dll

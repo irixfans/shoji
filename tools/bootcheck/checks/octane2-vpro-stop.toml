@@ -1,5 +1,5 @@
 name = "octane2-vpro-stop"
-about = """octane2-vpro-desktop's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop."""
+about = """Boots the disk octane2-setup made (ip30/setup-octane2: the V12's OEM display entry, odsy.sys and odsy.dll) and kept, as Setup left it. Never run on that disk: the description below is what the check did on the Jazz-made disk it replaced, and its screen crops are unverified until a run confirms them. octane2-vpro-desktop's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop."""
 run = "tools/bootcheck/boot octane2-vpro-stop"
 
 [[marker]]

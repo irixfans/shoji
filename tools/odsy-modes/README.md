@@ -7,7 +7,12 @@ the value to the registry as `REG_BINARY` `OdsyModes` under the service's `Devic
 ```sh
 odsy-modes -o modes.bin /path/to/vof/1280x1024_72.vfo /path/to/vof/1024x768_60.vfo
 odsy-modes --hex FILE.vfo...      # the same value as hex on stdout
+odsy-modes --inf ODSYMODE.INF /path/to/vof/*.vfo   # an INF that sets the value
 ```
+
+`--inf` is the install path: put `ODSYMODE.INF` in the OEM tree's `$OEM$` and run it from `CMDLINES.TXT` as the bench INF is
+(`rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ODSYMODE.INF`). It writes `OdsyModes` as a `REG_BINARY` with the
+bytes continued over lines of 32. Not run on a guest: whether setup takes a value this size from an INF is unprobed.
 
 Each file's result goes to stderr: converted with its size and rate, or refused with the reason. Exit 0 when at least one file
 converted (`--strict`: when all did), 1 otherwise. At most 32 modes go into one value.

@@ -1,5 +1,5 @@
 name = "origin350-serial"
-about = """Origin 350 (QEMU origin350, uniprocessor kernel, 2 GiB, an earlier change's little-endian PIC mode), reached as origin350-prom-desktop is, with ioc4ser.sys in serial.sys's place and the IOC4's UART 1 (COM1) on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. The model does not pace its transmitter, so a transfer takes a fraction of a second at either rate, and the QEMU trace can show only that the divisors were written, not that mode changed the rate. The UART clock is the model's 33.33 MHz, an approximation, so the divisors are 217 and 18."""
+about = """Boots the disk origin350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. It installs ioc4ser.sys from the answer file. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Origin 350 (QEMU origin350, uniprocessor kernel, 2 GiB, an earlier change's little-endian PIC mode), reached as origin350-prom-desktop is, with ioc4ser.sys in serial.sys's place and the IOC4's UART 1 (COM1) on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. The model does not pace its transmitter, so a transfer takes a fraction of a second at either rate, and the QEMU trace can show only that the divisors were written, not that mode changed the rate. The UART clock is the model's 33.33 MHz, an approximation, so the divisors are 217 and 18."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-serial"
 
 [[marker]]
@@ -24,7 +24,7 @@ re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
 re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
 
 [[marker]]
-re = 'PIC at widget 15, Bedrock at widget 0xa \(assumed\), IOC4 console at 0xc3600380'
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
 
 [[marker]]
 re = 'PIC head 0 device 1: 10a9:100a class 0b4000'

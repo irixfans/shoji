@@ -32,9 +32,9 @@ pub const IOC2_DMA_SEL: u64 = 0x1fbd_9868;
 pub const PCLK_IOC2_INTERNAL_HZ: u32 = 10_000_000;
 /// IOC2 "6.67 MHz internal clock", as the specification rounds it.
 pub const PCLK_IOC2_INTERNAL_ALT_HZ: u32 = 6_670_000;
-/// What the Indigo's PROM and IRIX driver compute their time constants from, and what Linux's
-/// IP22 driver uses (chips `devices/z85c30/README.md`). Unknown whether an Indy's PCLK is this
-/// or the IOC2 select's 10 MHz; the two disagree and no capture settles it.
+/// The baud generator's input, from the Indigo's PROM, the IRIX driver and Linux's IP22 driver (chips
+/// `devices/z85c30`); the generator is left on its RTxC source (WR14 bit 1 clear), as they leave it, so the IOC2's PCLK select
+/// does not set the baud. Whether the input arrives on RTxC or PCLK is unknown.
 pub const PCLK_INDIGO_HZ: u32 = 3_672_000;
 
 /// The PCLK frequency a DMA_SEL value selects, or None for the external clock (values 2 and 3),
@@ -276,8 +276,8 @@ impl Port {
         self.pclk_hz
     }
 
-    /// Programs a whole channel: x16 clock, character format, baud generator on PCLK, receiver and
-    /// transmitter on, interrupts off, modem outputs as last set. The order is the PROM's and
+    /// Programs a whole channel: x16 clock, character format, baud generator, receiver and
+    /// transmitter on, interrupt selects and modem outputs as last set. The order is the PROM's and
     /// IRIX's: generator off, mode, receive and transmit parameters, clocks, time constant,
     /// generator on, then the receiver and transmitter enables (chips registers.toml wr3 to wr14).
     pub fn configure<H: Io>(&mut self, h: &mut H, c: &Config) -> Result<(), Error> {
@@ -299,8 +299,6 @@ impl Port {
             Parity::Even => 3,
         };
         let ch = self.ch;
-        self.wr1 = 0;
-        self.wr15 = 0;
         self.wr5 = (self.wr5 & (WR5_DTR | WR5_RTS)) | (bits << 5);
         ch.write_reg(h, wr::CTRL, 0);
         ch.write_reg(h, wr::MODE, WR4_X16 | stop | parity);

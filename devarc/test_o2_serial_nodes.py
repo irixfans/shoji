@@ -31,11 +31,16 @@ class SerialNodeTests(unittest.TestCase):
     def test_each_uart_is_a_serial_controller_named_as_the_stock_prom_names_it(self):
         self.assertIn('SERIAL_CONTROLLER, INPUT | OUTPUT, key as u32, "MACE-16550"', TREE)
 
-    def test_the_node_carries_a_port_and_the_clock_but_no_interrupt_that_nobody_knows(self):
+    def test_the_node_carries_a_port_the_clock_and_the_uarts_isa_interrupt(self):
         call = re.search(r"resource_list\(&mut res, ([^;]+)\);", TREE).group(1)
         self.assertIn("(1, [*base, 0, UART_LEN])", call)
-        self.assertNotIn("(2,", call)
+        self.assertIn("(2, [UART_LEVEL[key], UART_LEVEL[key], 0])", call)
         self.assertEqual(const(TREE, "UART_CLOCK"), "1_843_200")
+
+    def test_the_interrupt_levels_are_the_hals_bus_levels_for_isa_bits_20_and_26(self):
+        # HalGetInterruptVector reads levels 32..63 as MACE ISA bits 0..31 (ip32/hal irq.rs from_bus_level)
+        self.assertEqual(const(TREE, "UART_LEVEL"), "[32 + 20, 32 + 26]")
+        self.assertIn("32..=63 => Source::Isa((level - 32) as u8)", (ROOT / "ip32/hal/src/irq.rs").read_text())
 
     def test_the_hal_reports_the_ranges_and_sets_the_debuggers_port(self):
         self.assertIn("report_hal_resources(banner::NAME, &serial::uart_ranges())", EXPORTS)

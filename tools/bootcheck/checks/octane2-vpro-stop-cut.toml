@@ -1,5 +1,5 @@
 name = "octane2-vpro-stop-cut"
-about = """octane2-vpro-stop with odsy-cut.dll: just before the hard error stopdesk.exe (with ack and cut) has the display driver store the header of a three-operand colour command into the V12's command FIFO and none of its operands, so the board is left holding half a command. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen must still draw, the same crop as octane2-vpro-stop: the HAL resets the board and starts it again before it draws."""
+about = """Boots the disk octane2-setup made (ip30/setup-octane2: the V12's OEM display entry, odsy.sys and odsy.dll) and kept, as Setup left it. Never run on that disk: the description below is what the check did on the Jazz-made disk it replaced, and its screen crops are unverified until a run confirms them. octane2-vpro-stop with odsy-cut.dll: just before the hard error stopdesk.exe (with ack and cut) has the display driver store the header of a three-operand colour command into the V12's command FIFO and none of its operands, so the board is left holding half a command. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen must still draw, the same crop as octane2-vpro-stop: the HAL resets the board and starts it again before it draws."""
 run = "tools/bootcheck/boot octane2-vpro-stop-cut"
 
 [[marker]]

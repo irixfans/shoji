@@ -466,9 +466,10 @@ fn the_second_pics_heads_come_up_on_their_own_buses() {
 }
 
 mod block_tests {
+    use crate::behind::Behind;
     use crate::block::*;
 
-    const ONE: Block = Block { widget: 15, bedrock_widget: 0xa, nasid: 0, cpu_slices: 1, ioc4_pin: 0, ioc4_device: 1, present: [0x1a, 0], second: None };
+    const ONE: Block = Block { widget: 15, bedrock_widget: 0xa, nasid: 0, cpu_slices: 1, ioc4_pin: 0, ioc4_device: 1, present: [0x1a, 0], second: None, behind: None };
     const TWO: Block = Block { second: Some(Second { widget: 11, present: [0x06, 0x02] }), cpu_slices: 2, ..ONE };
 
     #[test]
@@ -501,6 +502,35 @@ mod block_tests {
     }
 
     #[test]
+    fn a_bridge_makes_it_version_7_with_or_without_a_second_pic() {
+        let x = Behind::new(2, 16, 0b100).unwrap();
+        for (block, second) in [(Block { behind: Some(x), ..ONE }, None), (Block { behind: Some(x), ..TWO }, TWO.second)] {
+            let (w, n) = block.words();
+            assert_eq!((w[0], n, w[13..16].to_vec()), (7, WORDS_3, [2, 16, 0b100].to_vec()));
+            assert_eq!(Block::decode(&w[..n]), Some(block));
+            assert_eq!(Block::decode(&w[..n]).unwrap().second, second);
+        }
+        assert_eq!(ONE.words().1, WORDS, "no bridge, no second PIC: still version 5");
+        assert_eq!(TWO.words().1, WORDS_2, "a second PIC alone: still version 6");
+    }
+
+    #[test]
+    fn a_bad_bridge_refuses_the_whole_block() {
+        let with = |i: usize, v: u32| {
+            let mut w = Block { behind: Behind::new(2, 16, 0b100), ..ONE }.words().0;
+            w[i] = v;
+            Block::decode(&w)
+        };
+        assert_eq!(Block::decode(&Block { behind: Behind::new(2, 16, 4), ..ONE }.words().0[..15]), None, "short");
+        assert_eq!(with(13, 0), None, "device 0 is the PIC");
+        assert_eq!(with(13, 5), None);
+        assert_eq!(with(14, 0), None, "the head's own bus");
+        assert_eq!(with(14, 256), None);
+        assert_eq!(with(15, 0), None, "nothing behind it");
+        assert_eq!(with(15, 0x1_0000), None, "a mask wider than the 16 devices");
+    }
+
+    #[test]
     fn a_bad_second_pic_refuses_the_whole_block() {
         let with = |i: usize, v: u32| {
             let mut w = TWO.words().0;
@@ -514,6 +544,6 @@ mod block_tests {
         assert_eq!(with(11, 0x01), None, "a card in device 0");
         assert_eq!(with(12, 0x20), None, "a card in device 5");
         assert_eq!(with(1, 3), None, "an XBridge kind");
-        assert_eq!(with(0, 7), None, "a version that does not exist");
+        assert_eq!(with(0, 8), None, "a version that does not exist");
     }
 }

@@ -29,3 +29,9 @@ expect = "Administrator"
 [[absent]]
 drive = "D"
 path = "/$WIN_NT$.~LS"
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "ioc3ser"
+start = 1
+type = 1

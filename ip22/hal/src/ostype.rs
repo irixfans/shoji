@@ -20,7 +20,7 @@ fn byte_addr(n: usize) -> u32 {
 fn read_block<B: Io>(b: &mut B) -> [u8; LEN] {
     let mut blk = [0u8; LEN];
     for (n, x) in blk.iter_mut().enumerate() {
-        *x = b.read8(byte_addr(n));
+        *x = b.read32(byte_addr(n)) as u8;
     }
     blk
 }
@@ -62,10 +62,10 @@ pub fn write<B: Io>(b: &mut B, board: Board, value: &[u8]) -> u32 {
     }
     blk[OFFSET] = mode;
     blk[0] = nvram::checksum(&blk);
-    b.write8(byte_addr(OFFSET), mode);
-    b.write8(byte_addr(0), blk[0]);
+    b.write32(byte_addr(OFFSET), mode as u32);
+    b.write32(byte_addr(0), blk[0] as u32);
     b.sync();
-    if b.read8(byte_addr(OFFSET)) == mode && b.read8(byte_addr(0)) == blk[0] { ESUCCESS } else { EIO }
+    if b.read32(byte_addr(OFFSET)) as u8 == mode && b.read32(byte_addr(0)) as u8 == blk[0] { ESUCCESS } else { EIO }
 }
 
 #[cfg(test)]
@@ -73,7 +73,7 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
-    /// Battery RAM on the host: the block's bytes at one per word, reads and writes by byte at word offset +0.
+    /// Battery RAM on the host: the block's bytes at one per word, reads and writes by 32-bit word, the byte in bits 7:0.
     struct Batt {
         blk: [u8; LEN],
         keeps: bool,
@@ -90,18 +90,18 @@ mod tests {
         }
         fn index(pa: u64) -> usize {
             let off = pa as u32 - BATTERY_RAM;
-            assert_eq!(off & 3, 0, "8-bit device: byte access at word offset +0");
+            assert_eq!(off & 3, 0, "one byte per word");
             (off / 4) as usize
         }
     }
 
     impl Io for Batt {
         fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
-            assert_eq!(bytes, 1);
+            assert_eq!(bytes, 4);
             u64::from(self.blk[Batt::index(pa)])
         }
         fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
-            assert_eq!(bytes, 1);
+            assert_eq!(bytes, 4);
             let i = Batt::index(pa);
             self.writes.push(i);
             if self.keeps {

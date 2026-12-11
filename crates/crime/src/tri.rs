@@ -428,7 +428,8 @@ pub fn depth_func_store(func: u32, clear: u32) -> (u64, u32) {
     (re::depth_func::OFFSET, (func & 7) << 25 | clear & 0xff_ffff)
 }
 
-/// A depth/stencil pixel as the engine keeps it: stencil in bits 31:24, depth in 23:0, big-endian by byte address.
+/// A depth/stencil pixel as the engine keeps it, in a buffer of its own: stencil in bits 31:24, depth in 23:0 (inferred from the
+/// specification's figure, crime 2698e9eb), big-endian by byte address.
 pub const DEPTH_CLEAR: u32 = 0x00ff_ffff;
 
 /// The little-endian integer to store at an 8-byte-aligned offset of a depth tile to leave two pixels of `word`.
@@ -442,8 +443,15 @@ pub fn depth_grid(width: u32, height: u32) -> (u32, u32) {
     (width.div_ceil(128), height.div_ceil(128))
 }
 
-/// Loads translation group C, the depth buffer's, with `tiles` (physical addresses) of a `across` by `rows` tile grid.
-pub fn load_depth_table<I: Io>(io: &mut I, rule: Rule, across: u32, rows: u32, tile_phys: impl Fn(u32) -> u32) {
+/// The engine's translation tables hold 16 tiles a row and 16 rows, 256 entries (established, crime 2698e9eb).
+pub const TABLE_SIDE: u32 = 16;
+
+/// Loads translation group C, the depth buffer's (the driver's choice, a software expectation: no register names the group), with
+/// `tile_phys` of a `across` by `rows` tile grid. A grid beyond the table's 16 by 16 stores nothing and returns `false`.
+pub fn load_depth_table<I: Io>(io: &mut I, rule: Rule, across: u32, rows: u32, tile_phys: impl Fn(u32) -> u32) -> bool {
+    if across > TABLE_SIDE || rows > TABLE_SIDE {
+        return false;
+    }
     for ty in 0..rows {
         for g in 0..4 {
             let entry = |tx: u32| if tx < across { re::tlbtile::valid::set(0, 1) | tile_phys(ty * across + tx) >> re::TLB_TILE_SHIFT } else { 0 };
@@ -451,6 +459,7 @@ pub fn load_depth_table<I: Io>(io: &mut I, rule: Rule, across: u32, rows: u32, t
             rule.write64(io, RE_BASE + re::tlb_fb_c::OFFSET + 8 * (4 * ty + g) as u64, v);
         }
     }
+    true
 }
 
 #[cfg(test)]
@@ -672,10 +681,31 @@ mod tests {
     #[test]
     fn the_depth_table_is_translation_group_c() {
         let mut f = Fake { rule: Rule::PassThrough, log: Vec::new() };
-        load_depth_table(&mut f, Rule::PassThrough, 10, 8, |t| 0x0300_0000 + t * 0x10000);
+        assert!(load_depth_table(&mut f, Rule::PassThrough, 10, 8, |t| 0x0300_0000 + t * 0x10000));
         assert_eq!(f.log.len(), 8 * 4);
         assert_eq!(f.log[0], (0x1400, 8, 0x8300_8301_8302_8303));
         assert_eq!(f.log[2].2, 0x8308_8309_0000_0000);
+    }
+
+    #[test]
+    fn a_depth_grid_wider_or_taller_than_the_table_is_refused_without_a_store() {
+        for (across, rows) in [(17, 1), (1, 17), (32, 32)] {
+            let mut f = Fake { rule: Rule::PassThrough, log: Vec::new() };
+            assert!(!load_depth_table(&mut f, Rule::PassThrough, across, rows, |t| t << 16), "{across} by {rows}");
+            assert!(f.log.is_empty());
+        }
+        let mut f = Fake { rule: Rule::PassThrough, log: Vec::new() };
+        assert!(load_depth_table(&mut f, Rule::PassThrough, 16, 16, |t| t << 16), "the whole table fits");
+        assert_eq!(f.log.len(), 16 * 4);
+    }
+
+    #[test]
+    fn every_mode_the_miniport_offers_has_a_depth_grid_the_table_holds() {
+        for i in 0..gbe::mode::MODE_COUNT {
+            let f = gbe::mode::mode(i).format;
+            let (across, rows) = depth_grid(f.width, f.height);
+            assert!(across <= TABLE_SIDE && rows <= TABLE_SIDE, "mode {i}: {} by {}", f.width, f.height);
+        }
     }
 
     fn tv(s: f32, t: f32, q: f32) -> TexVertex {

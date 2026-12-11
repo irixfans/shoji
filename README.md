@@ -77,10 +77,16 @@ private registry (`.forge/workflows/kits.yml`).
 
 Builds share a cache for what does not depend on the task: the cargo home, unpacked kits, a Wine prefix
 and the cargo targets of the HAL, driver and host-test builds, which `/w/target*` links to (one per toolchain, lock
-file, profile and triple; a build holds its target's lock, and a new one removes all but the 64 most recently used). Set `SHOJI_CACHE=DIR` (on the same
+file, profile and triple; a build holds its target's lock, and a new one removes all but the 160 most recently used), and the
+compiled standard library and build-script crates, which `tools/toolchain/shim/cargo` copies into each new target of a `-Zbuild-std` build. Set `SHOJI_CACHE=DIR` (on the same
 filesystem as the work directories), or let it default to `<throwaway-root>/cache/shoji` when Launcher names a
 throwaway root; `SHOJI_CACHE=off` turns it off. Entries unused for 7 days go, then the oldest beyond 20 GiB
 ([`tools/buildcache`](tools/buildcache/buildcache)).
+
+With the cache on, `tools/build` runs each step, and each HAL and driver image of `hals` and `drivers`, as a job in a container and work
+directory of its own, `-j N` at a time (`SHOJI_JOBS`; by default a quarter of the CPUs, at most 8). Each job's log is `DIR/logs/JOB.log`,
+and the summary at the end gives every job's wall time. The differential scenarios of the PROM steps run on `IP27PROM_JOBS` worker
+processes (by default one per CPU, at most 16).
 
 `tools/pack` puts PROM segments back into a flash image and `tools/compare` captures and compares what a
 PROM does to QEMU's O2. `tools/toolchain` builds MIPS PE images on x86. No x86-hosted Microsoft MIPS

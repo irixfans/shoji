@@ -24,9 +24,9 @@ first finds which byte lanes REX3 reads from a word store (an XMAP9 read-back, a
 it refuses the mode when the read-back settles nothing rather than guess), then turns on the VC2 display, timing, display-ID and cursor
 functions (the timing tables stay the firmware's), clips off, and sets all 32 XMAP9 mode entries to colour index, 8 bits, gamma bypassed. The colour map
 takes `IOCTL_VIDEO_SET_COLOR_REGISTERS` at 8 bits per channel. The standard requests `win32k.sys` sends are answered (number of modes, available and
-current mode, set mode, reset, colour registers, pointer capabilities: none, so the engine draws the cursor into the mirror). Two private requests
-(`newport::gdi`): `IOCTL_REGS` returns the register window's kernel address and the lane rule, and `IOCTL_SAY` puts a line of text on the HAL's console
-(the HAL takes the screen to print it), the one way a test program's counts leave the guest.
+current mode, set mode, reset, colour registers, pointer capabilities: none, so the engine draws the cursor into the mirror). One private request
+(`newport::gdi`) is always answered: `IOCTL_REGS` returns the register window's kernel address and the lane rule. `newport-bench.sys` (`test-hooks`) also answers `IOCTL_SAY`,
+which puts a line of text on the HAL's console (the HAL takes the screen to print it), the one way a test program's counts leave the guest; `newport.sys` does not.
 
 `HwResetHw` is the HAL's hand-over for a bug check: it stops the refresher and reloads the 16 console colours, taking no lock.
 

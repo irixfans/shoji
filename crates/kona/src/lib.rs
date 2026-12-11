@@ -19,6 +19,7 @@ pub mod glctx;
 pub mod glsub;
 pub mod glwire;
 pub mod head;
+pub mod hub;
 #[cfg(all(target_arch = "mips", feature = "kx"))]
 pub mod kx;
 pub mod lanes;

@@ -7,6 +7,8 @@ extern crate std;
 
 use mmio::Backend;
 
+pub mod rate;
+
 /// A little-endian CPU reads a 64-bit Bedrock register byte-reversed in the model; hardware
 /// probably preserves the doubleword (inferred, R10000 lane rule). Swap until that is settled.
 pub const REG_SWAP: bool = true;

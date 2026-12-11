@@ -14,7 +14,9 @@ use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
 use nodeflash::driver::{Little, Window};
 use nodeflash::install;
 
-use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, SWITCH_BYTES, SWITCH_PHYS, VA_HEAD_E, VA_HEAD_F, VA_HUB};
+use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, SWITCH_BYTES, SWITCH_PHYS, VA_HUB};
+#[cfg(not(feature = "pic"))]
+use super::{VA_HEAD_E, VA_HEAD_F};
 
 const PI_CPU_NUM: u32 = 0x20;
 const CPU_PRESENT_A: u32 = 0x40;

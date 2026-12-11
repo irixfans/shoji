@@ -269,7 +269,11 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
         return core::ptr::null_mut();
     }
     cache::sweep_dcache_range(&mut Mmio, &geometry(), k0, len);
-    *logical = LargeInt::from_u64(bus::dma_logical(bus::kseg_phys(k0), mace::pci::DMA_VIEW_BASE));
+    let Some(bus_address) = bus::dma_logical(bus::kseg_phys(k0), mace::pci::DMA_VIEW_BASE) else {
+        MmFreeContiguousMemory(k0 as *mut c_void);
+        return core::ptr::null_mut();
+    };
+    *logical = LargeInt::from_u64(bus_address);
     bus::kseg1_alias(k0) as *mut c_void
 }
 
@@ -328,7 +332,10 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
     } else {
         dma::flush_kseg0(&mut Mmio, &geometry(), current_va, r.len);
     }
-    LargeInt::from_u64(bus::dma_logical(r.phys, mace::pci::DMA_VIEW_BASE))
+    let Some(bus_address) = bus::dma_logical(r.phys, mace::pci::DMA_VIEW_BASE) else {
+        bug_check(DMA_RANGE_BUGCHECK, current_va, *length, m.StartVa as u32, m.ByteCount)
+    };
+    LargeInt::from_u64(bus_address)
 }
 
 #[no_mangle]

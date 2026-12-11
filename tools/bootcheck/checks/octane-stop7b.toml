@@ -1,5 +1,5 @@
 name = "octane-stop7b"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 by the NT ARC stage, the IP30 HAL, ql10wnt switched off. The kernel starts and stops at 0x7B with C0000034 (object name not found): the boot device's ARC name has no driver behind it."""
+about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs nothing: it expects STOP 0x7B with the boot-start SCSI driver switched off, which a disk Setup made does not have. The description below is what the check did before, on a Jazz-made disk. Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, Jazz-made disk read through the first onboard ISP1040 by the NT ARC stage, the IP30 HAL, ql10wnt switched off. The kernel starts and stops at 0x7B with C0000034 (object name not found): the boot device's ARC name has no driver behind it."""
 run = "tools/bootcheck/boot octane-stop7b"
 
 [[marker]]

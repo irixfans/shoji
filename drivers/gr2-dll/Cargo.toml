@@ -7,8 +7,12 @@ description = "gr2.dll, the display driver for the Express (GR2) graphics of the
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# the stats, reset and say escapes the bench checks read; a ship build answers none of them
+test-hooks = ["gdi-core/test-hooks"]
+
 [dependencies]
-gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+gdi-core = { path = "../../crates/gdi-core", features = ["nt-ship"] }
 gr2 = { path = "../../crates/gr2" }
 cmd-core = { path = "../../crates/cmd-core" }
 mmio = { path = "../../crates/mmio", default-features = false }
