@@ -100,7 +100,7 @@ upper half of each 64 KiB tile's address) and draws 8-bit colour indices into th
 the shadow frame and the refresher belong to `gbe.sys` and are not touched. `reset` sets window mode 0 to 8-bit colour
 index, loads colour-map entries 0 (background) and 1 (foreground) with the miniport's FIFO wait, and clears. A pixel is a
 byte at `(tile base) + (y mod 128) * 512 + (x mod 512)`, leftmost pixel at the lowest address; the pixel order inside a
-256-bit fetch is the one open point and `gbe::PIXEL_ORDER` is the only place it lives (unknown on hardware). `gbe.sys`'s
+256-bit fetch is a software expectation (Linux's linear frame buffer works on O2s; crime `devices/gbe/gbe.md`, "Tile and pixel layout by depth" (2026-11-27)), not measured, and `gbe::PIXEL_ORDER` is the only place it lives. `gbe.sys`'s
 `HwResetHw` stops its refresher without a lock or a wait, so a STOP after logon is not overwritten by a stale shadow.
 
 ## What the kernel asks of the geometry
@@ -187,4 +187,4 @@ takes `BOOT_SCREEN` (seconds) for screen dumps of the boot text.
 - The identifiers real SGI firmware reports for these controllers.
 - Two processors drawing at once: the lock is host-tested and the HALs take it, but no run made two processors interleave, and
   its wait bound (2^26 tries, on the order of a second) was chosen, not measured.
-- The GBE's pixel order inside a fetch, and whether a real O2 leaves the same tile list and window mode that the stage writes.
+- Whether a real O2 leaves the same tile list and window mode that the stage writes.

@@ -53,13 +53,14 @@ and stores, which MIPS II lacks. The unavoidable hand-written assembly lives in 
 operations, `ld`/`sd` helpers under `.set mips3`, TLB writes and the interrupt entry stubs ([3.4](#3-4-interrupt-routing)).
 
 Out of scope: SMP (the three multiprocessor exports are stubs), R12000, VICE, video
-in/out, USB, the parallel port, power management, RAM above 256 MiB.
+in/out, USB, the parallel port, power management.
 
 ## 2. The O2 as NT sees it
 
 | Physical | KSEG1 | What | Access |
 |---|---|---|---|
-| `0x00000000`, 256 MiB | n/a | low RAM alias, the only RAM NT uses at first | cached via KSEG0 |
+| `0x00000000`, 256 MiB | n/a | low RAM alias | cached via KSEG0 |
+| `0x50000000`, up to 768 MiB | n/a | RAM above the low alias: the full window at `0x40000000` plus the RAM offset, which only a TLB mapping reaches; the stage describes it as one free block | mapped |
 | `0x14000000` | `0xB4000000` | CRIME CPU interface, memory control | aligned 64-bit only |
 | `0x16000000` | `0xB6000000` | GBE | 32-bit |
 | `0x18000000`, 32 MiB | `0xB8000000` | PCI low I/O | byte to 32-bit |
@@ -263,8 +264,8 @@ found (chips R5000 page).
 
 MACE accepts PCI bus-master addresses in the low 2 GiB: `0x00000000-0x3fffffff` and `0x40000000-0x7fffffff` are two views
 of the same RAM offset, one byte-swapped and one native for sub-64-bit transfers (established: MACE pp.157-160, CRIME
-pp.47-52). NT stays inside the low 256 MiB, so a page's CPU physical address equals its RAM offset and the PCI address is
-`offset + view`. A little-endian CPU and a little-endian PCI device agree on byte addresses, so the view that preserves
+pp.47-52). A page in the low 256 MiB has a CPU physical address equal to its RAM offset; one above it is at `0x40000000` plus the
+offset, so the HAL takes the offset from either (`bus::ram_offset`) and the PCI address is `offset + view`, which reaches all 1 GiB. A little-endian CPU and a little-endian PCI device agree on byte addresses, so the view that preserves
 them is right. The spec calls it the native view at `0x40000000`; the QEMU model reverses the two roles, an approximation
 in its MACE page. `PCI_DMA_VIEW_BASE` is the one constant. Measured on the model (stock aic78xx.sys, notebook entry of 2026-11-23): the
 `0x40000000` view reverses the bytes of byte accesses, so the sequencer's in-queue byte read back as the wrong one,
@@ -273,7 +274,7 @@ while view 0 keeps them, and the constant is 0. On hardware it is unknown.
 `HalGetAdapter(DeviceDescription)`: a 32-bit scatter/gather bus master (the AIC-7880 through `scsiport`) gets
 `IoMapTransfer` returning, per contiguous physical run, `physical + view` and the length. Hardware has no map registers,
 so the reported count is bookkeeping and `HalAllocateAdapterChannel` calls the driver's routine at once. Any other master
-and all slave DMA return NULL; nothing in the first stages asks. Common buffers are uncached, contiguous, below 256 MiB,
+and all slave DMA return NULL; nothing in the first stages asks. Common buffers are uncached, contiguous, below 256 MiB (KSEG1 reaches no more),
 logical address physical plus view. Unknown: that the kernel flushes cached lines before the first uncached use; the smoke
 driver tests it with a pattern.
 
@@ -325,8 +326,9 @@ The shared console, the `Head` trait a GBE backend implements and the node-to-ba
   `+0x56` and `+0x58` directly (observed). So `osloader` hands the HAL the in-memory FNT resource, not the `.FON` file,
   and the windo2 HAL parses the same structure. The font is the 8x16 `vgaoem.fon`; none ships with the HAL.
 - **Pixel order.** Within one 256-bit fetch pixels are "big endian with the least significant word leftmost"; the byte
-  order inside a 32-bit pixel is not fully stated (GBE spec p.13-14). Unknown; isolated in `tile_addr` and `put_pixel` and
-  settled by a hardware frame dump. The model fixes one order and the same code is tested against it.
+  order inside a 32-bit pixel is not fully stated (GBE spec p.13-14). Software expectation, not measured: the leftmost pixel at the lowest
+  address, each pixel big-endian (crime `devices/gbe/gbe.md`, "Tile and pixel layout by depth" (2026-11-27)). Isolated in `tile_addr` and `put_pixel`; a hardware frame dump would
+  measure it. The model fixes the same order and the code is tested against it.
 - **Hand-over.** `HalAcquireDisplayOwnership` stores the video port's reset callback (`videoprt.sys` imports it;
   observed). On bug-check `HalDisplayString` calls it to return the miniport to the firmware's mode before drawing the
   blue screen.
@@ -516,7 +518,7 @@ development runs on four loops that need no setup:
 | Need | From: F firmware, Q QEMU's O2 model | First needed (milestone) |
 |---|---|---|
 | Start at the flash vector little-endian with K0 = 3, SE clear, caches invalid, TLB initialised, interrupts quiet (CRIME enable, MACE ISA mask, RTC enables zero; DMA and watchdog off); System Parameter Block at `0x1000`, vector length at least `0x8c`, the call set of [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) section 3 with ARC numbers, console ids 0 and 1 open | F | 2 |
-| RAM described from page 0, first 256 MiB only, a free block for the loader at 6 MiB, page 0 and the SPB reserved, tile list and shadow region firmware-permanent; configuration tree with ARC numbering and the strings in 6.2, FPU and both primary caches, no secondary cache; `GetTime` with a full year | F | 2 |
+| RAM described from page 0 up to 256 MiB, then the rest as one free block at page `0x50000`, sized from CRIME's bank controls; a free block for the loader at 6 MiB, page 0 and the SPB reserved, tile list and shadow region firmware-permanent; configuration tree with ARC numbering and the strings in 6.2, FPU and both primary caches, no secondary cache; `GetTime` read from the DS1685 with a full year | F | 2 |
 | `partition(0)` is the whole MBR disk; byte-granular `Read` and `Seek`; `cdrom(n)fdisk(0)` with 2048-byte sectors; FAT and ISO 9660 readers; run `osloader` and `setupldr` as little-endian ECOFF at their link address; GBE running at 640x480 or larger with the declared tile list; console with 8-bit CSI, SGR colours 30-37 and 40-47 and `0x9b` function keys | F | 2, 4 |
 | PCI: BARs at `0x80000000` and up, I/O, memory and bus master enabled on both SCSI controllers, line size and latency set, no error left pending | F | 5 |
 | Flash `env` format unchanged, NT's names accepted, `argv` and `envp` built from them; leave physical `0x400` alone; accept a cold reset | F | 5, 6 |
@@ -582,7 +584,7 @@ through the bridge model, read at every width), the DMA view (a bus-master write
 error). They pass in QEMU by construction; the owner runs the same tests on hardware.
 
 **Later**, each needing its own plan: the Ethernet miniport (an ARP request and reply in QEMU's network dump), serial, a
-hardware cursor and DID overlays, secondary cache enable, profile through a MACE timer, RAM above 256 MiB, a diskette
+hardware cursor and DID overlays, secondary cache enable, profile through a MACE timer, a diskette
 route for OEM drivers, and trials on the owner's O2 (each needs the owner's agreement and a proposal).
 
 ## 8. Risks and unknowns
@@ -594,7 +596,7 @@ route for OEM drivers, and trials on the owner's O2 (each needs the owner's agre
 | 3 | Count/Compare reaches IP7 only with mode bit 11 clear; the CRIME revision on the R5000 board (error offsets, bit 11 reset, line map) | unknown | no clock; bus-error decode; restart; IRQL order | the module's mode stream, a CRIME ID read |
 | 4 | NT's generic R4000 path on the R5000 (EntryLo reserved bits, `LLAddr`, 64-bit operations in 32-bit mode) | unknown | early crash | first boot on a model that enforces it |
 | 5 | What `setupdd.sys` needs beyond kernel, HAL display, keyboard and disk | settled in QEMU: `o2-setup` completes with these drivers ([O2 status](../status/ip32-o2.md)); hardware unknown | extra driver or HAL export | a Setup run on hardware |
-| 6 | GBE pixel order; shadow pass cost | unknown | wrong colours; slow screen | frame dump; the milestone 4 measurement |
+| 6 | GBE pixel order; shadow pass cost | pixel order a software expectation (not measured); pass cost unknown | wrong colours; slow screen | frame dump; the milestone 4 measurement |
 | 7 | `TXTSETUP.SIF` grammar and the other files that name files | settled in QEMU: `o2-setup` installs from the CD `tools/ntsetup` makes | Setup does not install | a Setup run on hardware |
 | 8 | QEMU is coherent; the secondary cache is off | limitation; choice | a missing flush is invisible | recording-backend tests; hardware |
 
