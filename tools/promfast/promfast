@@ -860,7 +860,7 @@ def cmd_scen(args):
 def scen_in_image(args):
     """Runs inside the image: load FILE, keep the scenarios it creates (or the NAMEs among them), and hand them to run.py."""
     import importlib.util
-    d = "/src/tools/ip27prom-diff"
+    d = "/src/tools/promdiff"
     sys.path.insert(0, d)
     import harness as H
     H.use_profile(args.port)

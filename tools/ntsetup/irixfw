@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""usage: irixfw MEDIA OUT   Copies the graphics microcode the drivers read from the user's IRIX media into an OEM tree.
+"""usage: irixfw MEDIA OUT [VH]   Copies the graphics microcode the drivers read from the user's IRIX media into an OEM tree.
 MEDIA is the unpacked IRIX install media (the tree with usr/ and var/), OUT the tree to lay over the installed system: files land under
-OUT/$$/System32 (KONA) and OUT/$$/System32/ucode (IMPACT). SGI's files are the user's and are never bundled; the digests below are the
-only part of them kept here. Exit 0 when something was copied, 1 when nothing was found, 2 for a bad argument."""
+OUT/$$/System32 (KONA) and OUT/$$/System32/ucode (IMPACT and VPro). With VH, the Express board's console microcode and VC1 timing files (gr2hq2,
+gr2ge7, gr2t60, gr2t72) are written there for the Indy and Indigo2 disk's volume header, where the stub stages them for the HAL. SGI's files
+are the user's and are never bundled; the digests below are the only part of them kept here. Exit 0 when something was copied, 1 when
+nothing was found, 2 for a bad argument."""
 import hashlib
 import os
 import sys
@@ -11,8 +13,16 @@ HQ_BYTES = 5120 * 4
 GE_BYTES = 0xE800 * 12
 PROBE_BYTES = 0x300
 PROBE_SHA256 = "cdc447a0c759065091a0d5f85ea027f472a1d5826b2803f6c78cea9709b1b0c1"
+TIMING_BYTES = 2176
 TABLE_BYTES = 3 * 156 * 4
 TABLE_SHA256 = "736203fa5b2641c4dcb00a461fddc669d5f158d5160b71284969dd09a8ddb801"
+# VPro: the kernel's microcode array (the symbol `buzz_ucode` in the board's kernel archive, of which the load sends the first 24576 bytes,
+# 2048 records) and the library image `buzz_xform.bin`. Both are found by SHA-256; the kernel names the array by its symbol alone.
+ARRAY_BYTES = 27196
+ARRAY_SHA256 = "9955bc1bad614a4d28bc3a56914b2037cb1ab45bcb7e8bc2432d9d31804d9133"
+ARRAY_PREFIX = bytes.fromhex("04a400000120c00000080000")  # the first record
+XFORM_BYTES = 33528
+XFORM_SHA256 = "a0201d88cf23752cd35ac60c25f2c1b05cfab3253e5991db09006bd1b85b0375"
 # where the table sits in the IRIX 6.5.0 IP28GR432 library; other builds are found by scanning
 TABLE_OFFSET = 0x1BF9D0
 
@@ -20,6 +30,17 @@ IMPACT_BIN = {"ge11.bin": GE_BYTES, "ge11_revB.bin": GE_BYTES, "ge11_revB_HQ4.bi
               "hq3.bin": HQ_BYTES, "hq3_revB.bin": HQ_BYTES, "hq3_revB_HQ4.bin": HQ_BYTES}
 IMPACT_LISTINGS = ["hq3.u", "hq3_revB.u", "hq3_revB_HQ4.u"]
 KONA_FILES = ["arm1.u", "geif.u", "ged1b.u", "ge11.u"]
+# The Express console pair is two data images in the kernel's gr2_tpucode.o inside gr2.a (gr2 repo, platforms/express/console-microcode-ip22.md):
+# found by magic and SHA-256 because their offset differs between releases. Volume-header name, magic, size, SHA-256.
+EXPRESS_IMAGES = [
+    ("gr2hq2", b"\x96\x5e", 3552, "71842d493447797ca17fb7a2a87b0476251eada21fd277a08b8131e2ffcf2f22"),
+    ("gr2ge7", b"\x96\x6e", 9142, "913f8480dd977c44f075fe34c241de41c8992daeadf89d32f83d1ed643a136fa"),
+]
+# usr/gfx/ucode/GR2/vof/60hz.u and 72hz.u, 2176 bytes each (the same gr2 repo's references/binaries.md)
+EXPRESS_TIMING = [
+    ("gr2t60", "60hz.u", "db48eeccd7e72ceeefe6ab43b72b92ba67c3369ef552d96e805571a0242e67a9"),
+    ("gr2t72", "72hz.u", "69f93081cc88ed103b889a5457d4b96ec9d45cc559a6367b3c8f175b455f7273"),
+]
 
 
 def find(root, name, under=None):
@@ -34,15 +55,29 @@ def find(root, name, under=None):
     return None
 
 
-def window(path, size, digest, offset=None, step=4):
-    """The `size` bytes of `path` whose SHA-256 is `digest`: at `offset` first, else at any `step`-aligned offset."""
+def window(path, size, digest, offset=None, step=4, magic=None):
+    """The `size` bytes of `path` whose SHA-256 is `digest`: at `offset` first, else at any `step`-aligned offset (that starts with `magic`, if given)."""
     with open(path, "rb") as f:
         data = f.read()
     if offset is not None and hashlib.sha256(data[offset:offset + size]).hexdigest() == digest:
         return data[offset:offset + size]
     for at in range(0, len(data) - size + 1, step):
+        if magic and not data.startswith(magic, at):
+            continue
         if hashlib.sha256(data[at:at + size]).hexdigest() == digest:
             return data[at:at + size]
+    return None
+
+
+def array_in(path, size=ARRAY_BYTES, digest=ARRAY_SHA256, prefix=ARRAY_PREFIX):
+    """The array in `path`: the `size` bytes with `digest` at an occurrence of its first record."""
+    with open(path, "rb") as f:
+        data = f.read()
+    at = data.find(prefix)
+    while at >= 0:
+        if hashlib.sha256(data[at:at + size]).hexdigest() == digest:
+            return data[at:at + size]
+        at = data.find(prefix, at + 1)
     return None
 
 
@@ -61,7 +96,7 @@ def put(out, rel, data, report):
     report.append("copied  " + rel)
 
 
-def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256):
+def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY_BYTES, ARRAY_SHA256, ARRAY_PREFIX), xform=(XFORM_BYTES, XFORM_SHA256)):
     report = []
     ucode = "usr/gfx/ucode"
     for name, size in IMPACT_BIN.items():
@@ -92,6 +127,21 @@ def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256):
             put(out, "ucode/" + name, data, report)
         else:
             report.append("missing " + name)
+    vpro_array = vpro_xform = None
+    for d, _, files in sorted(os.walk(media)):
+        for n in sorted(files):
+            p = os.path.join(d, n)
+            if vpro_array is None and (n.startswith("odyssey") or n.startswith("odsy")):
+                vpro_array = array_in(p, *array)
+            if vpro_xform is None and n == "buzz_xform.bin":
+                data = read(p)
+                if len(data) == xform[0] and hashlib.sha256(data).hexdigest() == xform[1]:
+                    vpro_xform = data
+    for name, data in (("buzz_ucode.bin", vpro_array), ("buzz_xform.bin", vpro_xform)):
+        if data:
+            put(out, "ucode/" + name, data, report)
+        else:
+            report.append("missing " + name)
     for name in KONA_FILES:
         src = find(media, name, ucode)
         data = read(src)
@@ -102,11 +152,47 @@ def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256):
     return report
 
 
+def all_files(root, name, under=None):
+    """Every file called `name` below root, the ones below `under` first."""
+    first = []
+    if under and os.path.isdir(os.path.join(root, under)):
+        first = [os.path.join(d, name) for d, _, files in sorted(os.walk(os.path.join(root, under))) if name in files]
+    rest = [os.path.join(d, name) for d, _, files in sorted(os.walk(root)) if name in files]
+    return first + [p for p in rest if p not in first]
+
+
+def express(media, vh, report, images=EXPRESS_IMAGES, timing=EXPRESS_TIMING):
+    """The Express console pair and the two timing files, each written to `vh` under its volume-header name only when its
+    SHA-256 is the one the gr2 repository records: the driver archive's own images are the user's, and a changed build is not ours to guess at."""
+    os.makedirs(vh, exist_ok=True)
+    archives = all_files(media, "gr2.a", "usr/cpu/sysgen/IP22boot")
+    for name, magic, size, digest in images:
+        data = next((d for d in (window(a, size, digest, magic=magic) for a in archives) if d), None)
+        if data:
+            write(os.path.join(vh, name), data, name, report)
+        else:
+            report.append("missing " + name + " (the console image in gr2.a" + ("" if archives else ", no gr2.a found") + ")")
+    for name, src_name, digest in timing:
+        data = read(find(media, src_name, "usr/gfx/ucode/GR2/vof"))
+        if len(data) == TIMING_BYTES and hashlib.sha256(data).hexdigest() == digest:
+            write(os.path.join(vh, name), data, name, report)
+        else:
+            report.append("missing " + name + (" (not the file the gr2 repository records)" if data else ""))
+
+
+def write(path, data, name, report):
+    with open(path, "wb") as f:
+        f.write(data)
+    report.append("copied  " + name)
+
+
 def main(argv):
-    if len(argv) != 3 or not os.path.isdir(argv[1]):
+    if len(argv) not in (3, 4) or not os.path.isdir(argv[1]):
         print(__doc__, file=sys.stderr)
         return 2
     report = run(argv[1], argv[2])
+    if len(argv) == 4:
+        express(argv[1], argv[3], report)
     print("\n".join(report))
     return 0 if any(r.startswith("copied") for r in report) else 1
 

@@ -2,7 +2,8 @@
 """The tools/build steps a landing must run for what changed since BASE, on one line:
 tools/build -w DIR $(tools/landing-steps/landing-steps [-C DIR] origin/main). The steps are build-all.sh's `check` set; a PROM
 step stays only when a changed file is one it reads (trace-opens lists them), `images` joins when a HAL, driver or crate
-changed, and every step runs when the diff cannot be computed or the build itself changed."""
+changed, and every step runs when the diff cannot be computed or the build itself changed. A PROM step that stays runs its
+differential scenarios too: tools/build defaults each *PROM_PAYLOAD to the test bench's image, so the command needs no environment."""
 import re
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 EVERYTHING = ("tools/build", "tools/toolchain/", "tools/buildcache/", "tools/landing-steps/")
 
 # What every PROM step runs besides its own sources: the free-link packer and the differential.
-SHARED = ("tools/pack/", "tools/ip27prom-diff/")
+SHARED = ("tools/pack/", "tools/promdiff/")
 # The IP27 target specs are borrowed by the other CPU PROMs' build.sh scripts.
 TARGETS = "ip27/prom/targets/"
 INPUTS = {
@@ -21,6 +22,7 @@ INPUTS = {
     "ip30prom": ("ip30/prom/", TARGETS) + SHARED,
     "ip35prom": ("ip35/prom/", TARGETS, "ip27/prom/tools/ovf_layout.py") + SHARED,
     "ip24prom": ("ip22/prom/",) + SHARED,
+    "ip32prom": ("ip32/prom/", "ip32/toolchain/", "ip32/targets/", "ip32/Cargo.toml", "ip32/Cargo.lock") + SHARED,
 }
 
 # The HAL, driver and spike images build from the crates, the drivers, each port's directory and the root manifests.

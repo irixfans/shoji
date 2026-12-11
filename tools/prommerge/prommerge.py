@@ -21,7 +21,7 @@ PORTS = {
     "ip35": dict(
         lists={
             "ip35/prom/src/lib.rs": (re.compile(r"pub mod (\w+);\s*"), "//"),
-            "tools/ip27prom-diff/scenarios_ip35.py": (re.compile(r"import (scenarios_ip35_\w+)\s*(#.*)?"), "#"),
+            "tools/promdiff/scenarios_ip35.py": (re.compile(r"import (scenarios_ip35_\w+)\s*(#.*)?"), "#"),
         },
         tsv="ip35/prom/subsystems.tsv",
         hand="ip35/prom/hand.txt",
@@ -29,7 +29,7 @@ PORTS = {
     "ip27": dict(
         lists={
             "ip27/prom/src/lib.rs": (re.compile(r"pub mod (\w+);\s*"), "//"),
-            "tools/ip27prom-diff/scenarios.py": (re.compile(r"import (scenarios_\w+)\s*(#.*)?"), "#"),
+            "tools/promdiff/scenarios.py": (re.compile(r"import (scenarios_\w+)\s*(#.*)?"), "#"),
         },
         tsv="ip27/prom/subsystems.tsv",
         hand=None,

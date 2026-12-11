@@ -83,12 +83,15 @@ class DiffTests(unittest.TestCase):
                            ("ip24prom", "ip22/prom/src/lib.rs")):
             self.assertEqual(self.steps_after(path), want(step), path)
 
+    def test_the_o2_prom_runs_for_its_own_sources_and_the_ip32_workspace_images_with_it(self):
+        self.assertEqual(self.steps_after("ip32/prom/sloader/src/lib.rs"), want("ip32prom", images=True))
+
     def test_a_prom_source_change_asks_for_no_image(self):
         self.assertNotIn("hals", self.steps_after("ip27/prom/src/main.rs"))
 
     def test_the_packer_and_the_diff_harness_run_every_prom(self):
         every = want(*landing.INPUTS)
-        for f in ("tools/pack/freelink.py", "tools/ip27prom-diff/harness.py"):
+        for f in ("tools/pack/freelink.py", "tools/promdiff/harness.py"):
             self.assertEqual(self.steps_after(f), every, f)
 
     def test_the_ip27_target_specs_and_overlay_tool_reach_the_proms_that_borrow_them(self):
@@ -205,6 +208,7 @@ class InputTests(unittest.TestCase):
         "io6prom": (("in_io6prom",), ("ip27/baseio/build.sh",)),
         "ip30prom": (("in_ip30prom",), ("ip30/prom/build.sh",)),
         "ip24prom": (("in_ip24prom",), ("ip22/prom/build.sh",)),
+        "ip32prom": (("in_ip32prom",), ()),
     }
     traced = ("ip27prom", "ip35prom")
 
@@ -219,16 +223,18 @@ class InputTests(unittest.TestCase):
         text = (ROOT / "tools/toolchain/build-all.sh").read_text()
         for step, (funcs, scripts) in self.steps.items():
             paths = script_paths(text, funcs, scripts)
-            self.assertIn("tools/ip27prom-diff/run.py" if step not in self.traced else "tools/pack/freelink.py", paths)
+            self.assertIn("tools/promdiff/run.py" if step not in self.traced else "tools/pack/freelink.py", paths)
             for p in paths:
                 self.assertTrue(self.inputs(step, p), f"{step} names {p}, which landing-steps would not run it for")
 
     def test_the_target_spec_the_other_build_scripts_copy_is_an_input(self):
         for step, script, ref in (("io6prom", "ip27/baseio/build.sh", "/../prom/targets/mips64-r10000-none"),
-                                  ("ip30prom", "ip30/prom/build.sh", "ip27/prom/targets/mips64-r10000-none"),
+                                  ("ip30prom", "ip30/prom/build.sh", "ip27/prom/targets/$target.json"),
                                   ("ip35prom", "ip35/prom/build.sh", "ip27/prom/targets/$json")):
             self.assertIn(ref, (ROOT / script).read_text())
             self.assertTrue(self.inputs(step, "ip27/prom/targets/mips64-r10000-none.json"), step)
+        # the little-endian Octane build copies the little-endian spec
+        self.assertTrue(self.inputs("ip30prom", "ip27/prom/targets/mips64el-r10000-none.json"))
 
     def test_every_file_a_traced_build_opened_is_an_input(self):
         d = os.environ.get("LANDING_STEPS_OPENED")
@@ -239,7 +245,7 @@ class InputTests(unittest.TestCase):
             opened = (Path(d) / f"{step}.opened").read_text().split()
             files = [p for p in opened if p in tracked]
             self.assertIn(f"{step[:4]}/prom/build.sh", files)
-            self.assertIn("tools/ip27prom-diff/run.py", files)
+            self.assertIn("tools/promdiff/run.py", files)
             missed = [p for p in files if not self.inputs(step, p) and not landing.matches(p, landing.EVERYTHING)]
             self.assertEqual(missed, [], f"{step} opened files landing-steps would not run it for")
 

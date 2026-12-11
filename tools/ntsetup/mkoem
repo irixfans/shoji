@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """usage: mkoem build SRC OUT --cd NT.iso [--build NAME=PATH]... [--build-dir DIR]   assembles one machine's OEM tree from SRC/manifest.toml
+       mkoem build ... --sysbench                   with --bench, also puts bench/sysbench.inf in the tree and runs it from CMDLINES.TXT: a Run value for %SystemRoot%\\SYSBENCH.BAT
        mkoem build ... --crash-dump                 with --bench, also puts bench/dumpon.inf in the tree and runs it from CMDLINES.TXT: the crash dump and automatic restart on
        mkoem build ... --bench                      also puts bench/bench.inf in the tree and runs it from CMDLINES.TXT (made if SRC has none): a Run value for D:\\BENCH.BAT
        mkoem lint SRC [--cd NT.iso] [--bench]      checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
@@ -55,6 +56,9 @@ BENCH_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\BENCH.I
 # the crash-dump check's INF: turns the crash dump and the automatic restart on, which Setup leaves off, so no hive is edited afterwards
 CRASHDUMP_INF = pathlib.Path(__file__).resolve().parent / "bench" / "dumpon.inf"
 CRASHDUMP_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\DUMPON.INF"'
+# the INF of a check whose disk letters shift (an option card's disk ahead of the system disk's): the Run value for %SystemRoot%\SYSBENCH.BAT
+SYSBENCH_INF = pathlib.Path(__file__).resolve().parent / "bench" / "sysbench.inf"
+SYSBENCH_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\SYSBENCH.INF"'
 # winnt.sif sections and keys (design section 3.1); a name outside this list is a typo or a key nobody has tried
 SIF = {
     "data": {"msdosinitiated"},
@@ -209,18 +213,18 @@ def lint_driver(d, drivers_dir):
     return bad
 
 
-def lint(src, cd=None, drivers_dir=DRIVERS, bench=False, crashdump=False):
+def lint(src, cd=None, drivers_dir=DRIVERS, bench=False, crashdump=False, sysbench=False):
     """Problems in SRC's tree, as text; an empty list is a clean tree. With CD (a Cd), also the names and identifiers the user's CD already has.
     With BENCH, the tree as `build --bench` makes it."""
     src, manifest = load(src)
     cmdlines = None
     if bench:
-        manifest, cmdlines = with_bench(src, manifest, crashdump)
+        manifest, cmdlines = with_bench(src, manifest, crashdump, sysbench)
     manifest, tag = with_tag(src, manifest)
 
     def text_of(s):
         return (cmdlines if s == "bench:cmdlines.txt" else BENCH_INF.read_text() if s == "bench:bench.inf" else CRASHDUMP_INF.read_text() if s == "bench:dumpon.inf"
-                else tag if s == "tag:oem" else (src / s).read_text())
+                else SYSBENCH_INF.read_text() if s == "bench:sysbench.inf" else tag if s == "tag:oem" else (src / s).read_text())
 
     drivers = manifest.get("driver", [])
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
@@ -384,9 +388,9 @@ def lint_disks(setup, family):
     return bad
 
 
-def with_bench(src, manifest, crashdump=False):
+def with_bench(src, manifest, crashdump=False, sysbench=False):
     """(manifest, cmdlines text) for a bench tree: the manifest with BENCH.INF added and CMDLINES.TXT (the tree's, or a new one) as the second value says,
-    which is the tree's own text with the line that runs BENCH.INF after its last command. With CRASHDUMP, DUMPON.INF is added and run after it."""
+    which is the tree's own text with the line that runs BENCH.INF after its last command. With CRASHDUMP, DUMPON.INF is added and run after it, and with SYSBENCH, SYSBENCH.INF."""
     files = [dict(f) for f in manifest.get("file", [])]
     cmd = next((f for f in files if f["dest"] == OEM + "CMDLINES.TXT"), None)
     text = (src / cmd["source"]).read_bytes().decode("latin-1") if cmd else "[Commands]\n"
@@ -396,7 +400,7 @@ def with_bench(src, manifest, crashdump=False):
     if "bench.inf" in text.lower():
         raise SystemExit("mkoem: --bench: CMDLINES.TXT already runs a BENCH.INF")
     eol = "\r\n" if "\r\n" in text else "\n"
-    text = text.rstrip("\r\n") + eol + BENCH_RUN + eol + (CRASHDUMP_RUN + eol if crashdump else "")
+    text = text.rstrip("\r\n") + eol + BENCH_RUN + eol + (CRASHDUMP_RUN + eol if crashdump else "") + (SYSBENCH_RUN + eol if sysbench else "")
     if cmd:
         cmd["source"] = "bench:cmdlines.txt"
     else:
@@ -404,6 +408,8 @@ def with_bench(src, manifest, crashdump=False):
     files.append({"dest": OEM + "BENCH.INF", "source": "bench:bench.inf"})
     if crashdump:
         files.append({"dest": OEM + "DUMPON.INF", "source": "bench:dumpon.inf"})
+    if sysbench:
+        files.append({"dest": OEM + "SYSBENCH.INF", "source": "bench:sysbench.inf"})
     return {**manifest, "file": files}, text
 
 
@@ -426,14 +432,14 @@ def resolve_builds(names, given, build_dir):
     return out
 
 
-def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=False, crashdump=False):
+def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=False, crashdump=False, sysbench=False):
     src, manifest = load(src)
-    problems = lint(src, cd, drivers_dir, bench, crashdump)
+    problems = lint(src, cd, drivers_dir, bench, crashdump, sysbench)
     if problems:
         raise SystemExit("mkoem: " + "\nmkoem: ".join(problems))
     cmdlines = None
     if bench:
-        manifest, cmdlines = with_bench(src, manifest, crashdump)
+        manifest, cmdlines = with_bench(src, manifest, crashdump, sysbench)
     manifest, tag = with_tag(src, manifest)
     drivers = manifest.get("driver", [])
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
@@ -457,6 +463,8 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
             origin = BENCH_INF
         elif s == "bench:dumpon.inf":
             origin = CRASHDUMP_INF
+        elif s == "bench:sysbench.inf":
+            origin = SYSBENCH_INF
         elif s == "bench:cmdlines.txt":
             origin = out / "cmdlines.bench.txt"
             origin.write_bytes(cmdlines.encode("latin-1"))
@@ -560,6 +568,7 @@ def main(argv):
     b.add_argument("--build-dir")
     b.add_argument("--bench", action="store_true")
     b.add_argument("--crash-dump", action="store_true", help="with --bench: the crash dump and the automatic restart on, set by an INF")
+    b.add_argument("--sysbench", action="store_true", help="with --bench: also the Run value for %%SystemRoot%%\\SYSBENCH.BAT, for a check whose drive letters shift")
     li = sub.add_parser("lint")
     li.add_argument("src")
     li.add_argument("--cd")
@@ -573,7 +582,9 @@ def main(argv):
     if a.cmd == "build":
         if a.crash_dump and not a.bench:
             ap.error("--crash-dump needs --bench")
-        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir, bench=a.bench, crashdump=a.crash_dump)
+        if a.sysbench and not a.bench:
+            ap.error("--sysbench needs --bench")
+        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir, bench=a.bench, crashdump=a.crash_dump, sysbench=a.sysbench)
         return 0
     if a.cmd == "lint":
         bad = lint(a.src, Cd.from_iso(a.cd) if a.cd else None, bench=a.bench)

@@ -7,6 +7,7 @@
 #   SETUP  the directory with winnt.sif, txtsetup.oem and manifest.toml (default ip27/setup); tools/ntsetup/mkoem assembles the tree it lists
 #   BENCH  non-empty: a bench tree (mkoem build --bench), whose INF sets the Run value for D:\BENCH.BAT; the checks put their program and batch file on D: afterwards
 #   CRASHDUMP  non-empty (with BENCH): the tree also runs bench/dumpon.inf, which turns the crash dump and automatic restart on (mkoem build --crash-dump)
+#   SYSBENCH  non-empty (with BENCH): the tree also runs bench/sysbench.inf, the Run value for %SystemRoot%\SYSBENCH.BAT (mkoem build --sysbench)
 #   BUILD  the directory stage-build fills: each build:NAME in the manifest is the file NAME in BUILD/drivers, hals or tests
 # Named by role, not by file (tools/bootcheck/boot passes them):
 #   HAL    the machine's HAL (build:hal)
@@ -30,6 +31,7 @@ builds=()
 [ -z "${BUILD:-}" ] || builds+=(--build-dir "$BUILD")
 [ -z "${BENCH:-}" ] || builds+=(--bench)
 [ -z "${CRASHDUMP:-}" ] || builds+=(--crash-dump)
+[ -z "${SYSBENCH:-}" ] || builds+=(--sysbench)
 [ -z "${HAL:-}" ] || builds+=(--build "hal=$HAL")
 for f in ${OEM_FILES:-}; do builds+=(--build "$(basename "$f")=$f"); done
 python3 -I "$here/mkoem" build "$setup" "$out/oem" --cd "$NT_CD" "${builds[@]}"

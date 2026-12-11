@@ -9,6 +9,7 @@ import os
 import struct
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock
 
@@ -76,12 +77,19 @@ class WorkerTests(unittest.TestCase):
     class Fake:
         """A session whose check and mutations answer from the scenario's name, as the real ones do from its run."""
 
+        fresh = {}
+        load_stock = keep_stock = lambda *a: None
+        uid = lambda self, scn: scn.name
+
         def check(self, scn):
             tr = H.Trace([], 0, {}, [], len(scn.name), None, folded=1)
             return H.Outcome(scn, "pass" if len(scn.name) % 2 else "identical", [scn.name], 0, tr, tr)
 
-        def mutations(self, scn):
-            return [H.Outcome(scn, "diverge" if (scn.function + at) % 3 else "pass", at=at) for at in range(4)]
+        def mutation_sites(self, scn):
+            return list(range(4))
+
+        def mutation(self, scn, at):
+            return H.Outcome(scn, "diverge" if (scn.function + at) % 3 else "pass", at=at)
         mutation_report = H.Session.mutation_report if H else None
 
     SCENARIOS = [H.Scenario("s" * n, 0x100 * (n % 5)) for n in range(1, 40)] if H else []
@@ -248,6 +256,19 @@ class EngineTests(unittest.TestCase):
         img = image((0, w), (0x300, [li(2, 0x77), JR_RA, NOP]))
         t = H.run_one(img, H.Scenario("t", 0), {0: "fn_0"})
         self.assertEqual((t.ret, t.error), (0x77, None))
+
+    def test_a_finished_run_gives_its_emulator_back_at_once(self):
+        import gc
+        import unicorn
+        gc.collect()
+        gc.disable()        # the collector would hide the cycle Unicorn's callbacks make
+        try:
+            before = {id(o) for o in gc.get_objects() if isinstance(o, unicorn.Uc)}
+            self.run_fn([li(2, 1), JR_RA, NOP])
+            ours = [o for o in gc.get_objects() if isinstance(o, unicorn.Uc) and id(o) not in before]
+            self.assertTrue(all(not o._Uc__finalizer.alive for o in ours))
+        finally:
+            gc.enable()
 
     def test_a_loop_that_never_ends_is_reported(self):
         t = self.run_fn([BEQ(0, 0, -1), NOP], budget=500)
@@ -593,6 +614,264 @@ class Io6Profile(unittest.TestCase):
         self.assertEqual((hex(H.KSEG1), hex(H.FLASH_PA), H.FLASH, H.IMAGE_RAM), ("0xffffffffa1c00000", "0x1c00000", 0x400000, True))
 
 
+@unittest.skipIf(H is None, "needs unicorn")
+class ShipInsertTests(unittest.TestCase):
+    """A ship build makes calls SGI's PROM does not: the declared ones, in the declared number, are set aside and nothing else is."""
+    INSERT = ("CALL early()", 2)
+    EARLY = ("CALL", "early")
+
+    def trace(self, *events):
+        return H.Trace(list(events), 0, {}, [], 0, None)
+
+    def test_the_declared_insertion_is_taken_out_where_the_runs_part(self):
+        stock = self.trace(("MT", 1, 0, 1), ("MT", 1, 0, 2))
+        ours = self.trace(("MT", 1, 0, 1), self.EARLY, self.EARLY, ("MT", 1, 0, 2))
+        self.assertEqual(H.without_inserts(ours, stock, self.INSERT).events, stock.events)
+        self.assertEqual(H.without_inserts(self.trace(("MT", 1, 0, 1), ("MT", 1, 0, 2), self.EARLY, self.EARLY), stock, self.INSERT).events, stock.events)
+
+    def test_another_number_of_calls_or_another_event_is_left_in(self):
+        stock = self.trace(("MT", 1, 0, 1), ("MT", 1, 0, 2))
+        for ours in (self.trace(("MT", 1, 0, 1), self.EARLY, ("MT", 1, 0, 2)), self.trace(("MT", 1, 0, 1), self.EARLY, self.EARLY, self.EARLY, ("MT", 1, 0, 2)),
+                     self.trace(("MT", 1, 0, 1), ("MT", 1, 0, 9), ("MT", 1, 0, 2))):
+            with self.subTest(ours=ours.events):
+                self.assertEqual(H.without_inserts(ours, stock, self.INSERT).events, ours.events)
+
+    def test_a_ship_build_passes_with_its_insertion_and_a_plain_build_diverges_on_it(self):
+        words = [li(2, 5), JR_RA, NOP]
+        ours = H.Scenario("t", 0)
+        stock_trace = H.run_one(image((0, words)), ours, {0: "fn_0"})
+        extra = H.Trace([("CALL", "early"), ("CALL", "early")] + stock_trace.events, stock_trace.ret, stock_trace.saved, stock_trace.out, 0, None)
+        with unittest.mock.patch.object(H, "run_one", lambda *a, **k: extra):
+            ship = H.check(ours, image((0, words)), image((0, words)), {0: "fn_0"}, {0: 12}, stock=stock_trace, insert=("CALL early()", 2))
+            plain = H.check(ours, image((0, words)), image((0, words)), {0: "fn_0"}, {0: 12}, stock=stock_trace)
+        self.assertEqual((ship.status, plain.status), ("identical", "diverge"))
+
+    def test_only_the_ship_build_is_taken_for_one(self):
+        self.assertTrue(H.is_ship(b"..8ip27prom6ostype6CREDIT.."))
+        self.assertFalse(H.is_ship(b"..8ip27prom4boot.."))
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class ModelReadTests(unittest.TestCase):
+    """Model.read takes whole runs of bytes when it can; it must agree with reading one byte at a time, at every edge."""
+
+    @staticmethod
+    def one_at_a_time(m, ea, n):
+        out = bytearray()
+        for i in range(n):
+            a = ea + i
+            off = H.flash_offset(a)
+            if off is not None and not (H.IMAGE_RAM and (a >> 12) in m.pages):
+                out.append(m.flash[off] if off < len(m.flash) else 0 if H.IMAGE_RAM else 0xFF)
+            else:
+                out.append(m.page(a >> 12)[a & 0xFFF])
+        return bytes(out)
+
+    def edges(self):
+        for base in H.FLASH_ALIASES[:3]:
+            for at in (0, 1, 0xFF8, 0xFFF, 0x1000, H.FLASH - 0x10, H.FLASH - 1, H.FLASH, H.FLASH + 0xFFF):
+                yield base + at - 4
+        yield 0xFFFFFFFF80000FF8
+        yield 0xFFFFFFFF80001000
+
+    def test_read_matches_the_byte_loop_on_flash_ram_and_the_edges_between(self):
+        for profile in ("ip27", "io6"):
+            H.use_profile(profile)
+            self.addCleanup(H.use_profile, "ip27")
+            flash = bytes((i * 7 + 3) & 0xFF for i in range(0x3000))        # shorter than the window: reads past its end are erased flash, or zero in RAM
+            for fill in (0, 5):
+                for written in (False, True):
+                    m = H.Model(H.Scenario("t", 0, fill=fill, ram=[(0xFFFFFFFF80000000, 0xFFFFFFFF80002000)]), flash)
+                    if written:
+                        m.write(H.KSEG1 + 0x1008, b"\xaa\xbb\xcc")
+                        m.write(0xFFFFFFFF80000FFE, b"\x11\x22\x33\x44")
+                    for ea in self.edges():
+                        for n in (1, 2, 4, 8, 16, 0x20):
+                            self.assertEqual(m.read(ea, n), self.one_at_a_time(m, ea, n), (profile, fill, written, hex(ea), n))
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class StockCacheTests(unittest.TestCase):
+    """SGI's side of a scenario is run once and kept: the cache gives back what a run gives, and a different image, scenario or code is a different entry."""
+    FUNCTIONS = "00000000 20 fn_0\n00000100 20 other\n00000200 20 data_tab\n"
+    WORDS = [ADDU(2, 4, 5), JR_RA, NOP]
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="stock-cache-")
+        self.addCleanup(self.dir.cleanup)
+        self.cache = os.path.join(self.dir.name, "cache")
+        os.makedirs(self.cache)
+        env = unittest.mock.patch.dict(os.environ, {"SHOJI_CACHE": self.cache, "IP27PROM_JOBS": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def session(self, payload=None, words=None):
+        def path(name, content):
+            p = os.path.join(self.dir.name, name)
+            with open(p, "wb") as f:
+                f.write(content if isinstance(content, bytes) else content.encode())
+            return p
+        words = words or self.WORDS
+        sections = [(".text.fn_00000", H.KSEG1, struct.pack("<%dI" % len(words), *words))]
+        return H.Session(path("p.bin", payload or image((0, self.WORDS))), path("e.elf", elf_le(sections)), path("f.txt", self.FUNCTIONS),
+                         os.path.join(self.dir.name, "h.bin"))
+
+    def scenarios(self, n=3):
+        return [H.Scenario("s%d" % i, 0, args=(i, 4)) for i in range(n)]
+
+    def stock_runs(self, session):
+        """The scenario names run on SGI's image, and the patch that records them."""
+        calls = []
+        real = H.run_one
+
+        def counting(img, scn, *a, **kw):
+            if img is session.stock:
+                calls.append(scn.name)
+            return real(img, scn, *a, **kw)
+        return calls, unittest.mock.patch.object(H, "run_one", counting)
+
+    def test_a_second_run_takes_SGIs_traces_from_the_cache_and_comes_out_the_same(self):
+        scns = self.scenarios()
+        first = self.session()
+        calls, patch = self.stock_runs(first)
+        with patch:
+            a = H.check_all(first, scns)
+        self.assertEqual(calls, ["s0", "s1", "s2"])
+        second = self.session()
+        calls, patch = self.stock_runs(second)
+        with patch:
+            b = H.check_all(second, scns)
+        self.assertEqual(calls, [])
+        self.assertEqual([(o.status, o.detail, o.stock, o.ours) for o in a], [(o.status, o.detail, o.stock, o.ours) for o in b])
+        self.assertEqual([o.status for o in b], ["identical"] * 3)
+
+    def test_a_cache_directory_that_cannot_be_written_is_a_miss_not_a_failure(self):
+        with unittest.mock.patch.dict(os.environ, {"SHOJI_CACHE": "/proc/no-such-cache"}):
+            got = H.check_all(self.session(), self.scenarios())
+        self.assertEqual([o.status for o in got], ["identical"] * 3)
+
+    def test_a_worker_keeps_no_trace_it_has_handed_back(self):
+        scns, session, held = self.scenarios(), self.session(), []
+
+        def serial(fn, items, jobs=None, chunk=None):
+            out = []
+            for x in items:
+                out.append(fn(x))
+                held.append(len(session.stock_traces))
+            return out
+        with unittest.mock.patch.object(H, "pmap", serial):
+            H.check_all(session, scns)
+        self.assertEqual(held, [0, 0, 0])
+        self.assertEqual(len(session.stock_traces), 3)      # the parent has them all once the workers are done
+
+    def test_scenarios_that_share_a_name_keep_a_trace_each(self):
+        scns = [H.Scenario("dup", 0, args=(1, 2)), H.Scenario("dup", 0, args=(5, 6)), H.Scenario("other", 0, args=(1, 1))]
+        H.check_all(self.session(), scns)
+        second = self.session()
+        calls, patch = self.stock_runs(second)
+        with patch:
+            got = H.check_all(second, scns)
+        self.assertEqual((calls, [o.stock.insns for o in got], [o.status for o in got]), ([], [3, 3, 3], ["identical"] * 3))
+        self.assertEqual([second.stock_trace(s).ret for s in scns], [3, 11, 2])
+
+    def test_a_different_image_or_scenario_set_is_a_different_entry(self):
+        scns = self.scenarios()
+        H.check_all(self.session(), scns)
+        for what, session, others in (("image", self.session(payload=image((0, self.WORDS), (0x300, [1]))), scns), ("scenarios", self.session(), scns[:2])):
+            calls, patch = self.stock_runs(session)
+            with patch:
+                H.check_all(session, others)
+            self.assertEqual(len(calls), len(others), what)
+
+    def test_the_rebuilds_side_is_never_cached_so_changed_code_over_cached_traces_still_diverges(self):
+        scns = self.scenarios()
+        H.check_all(self.session(), scns)
+        bad = self.session(words=[ADDU(2, 4, 4), JR_RA, NOP])
+        calls, patch = self.stock_runs(bad)
+        with patch:
+            got = H.check_all(bad, scns)
+        self.assertEqual(calls, [])
+        self.assertEqual([o.status for o in got], ["diverge"] * 3)
+
+    def test_the_key_names_the_image_the_scenarios_the_functions_and_the_code_that_runs_them(self):
+        fn = os.path.join(self.dir.name, "f.txt")
+        with open(fn, "w") as f:
+            f.write(self.FUNCTIONS)
+        code = os.path.join(self.dir.name, "code")
+        os.makedirs(code)
+        with open(os.path.join(code, "scenarios_x.py"), "w") as f:
+            f.write("A = 1\n")
+        fake = types.SimpleNamespace(__file__=os.path.join(code, "scenarios_x.py"))
+
+        def key(payload=b"p", names=("a",), functions=None, **env):
+            with unittest.mock.patch.dict(sys.modules, {"scenarios_x": fake}), unittest.mock.patch.dict(os.environ, env):
+                return H.stock_cache_key("ip35", payload, functions or fn, list(names), here=code)
+        base = key()
+        self.assertEqual(base, key())
+        self.assertNotEqual(base, key(payload=b"q"))
+        self.assertNotEqual(base, key(names=("a", "b")))
+        self.assertNotEqual(base, key(IP24_SEED_POOL="3"))
+        other = os.path.join(self.dir.name, "g.txt")
+        with open(other, "w") as f:
+            f.write(self.FUNCTIONS + "00000300 20 more\n")
+        self.assertNotEqual(base, key(functions=other))
+        with open(os.path.join(code, "scenarios_x.py"), "w") as f:
+            f.write("A = 2\n")
+        self.assertNotEqual(base, key())
+
+    def test_a_run_with_the_cache_off_or_missing_keeps_nothing_and_still_runs(self):
+        scns = self.scenarios(2)
+        for env in ({"IP27PROM_STOCK_CACHE": "off"}, {"SHOJI_CACHE": "off"}):
+            with unittest.mock.patch.dict(os.environ, env):
+                s = self.session()
+                calls, patch = self.stock_runs(s)
+                with patch:
+                    got = H.check_all(s, scns)
+                self.assertEqual((calls, len(got)), (["s0", "s1"], 2))
+        self.assertEqual(os.listdir(self.cache), [])
+
+    def test_a_torn_entry_is_a_miss(self):
+        scns = self.scenarios(2)
+        H.check_all(self.session(), scns)
+        torn = [os.path.join(root, f) for root, _, files in os.walk(self.cache) for f in files if f == "stock.pkl"]
+        self.assertEqual(len(torn), 1)
+        with open(torn[0], "wb") as w:
+            w.write(b"torn")
+        s = self.session()
+        calls, patch = self.stock_runs(s)
+        with patch:
+            H.check_all(s, scns)
+        self.assertEqual(calls, ["s0", "s1"])
+
+    def test_each_mutation_of_a_scenario_reuses_its_one_stock_run(self):
+        s = self.session(words=[i_(0x09, 4, 2, 5), JR_RA, NOP])        # addiu v0, a0, 5: one immediate to change
+        scn = H.Scenario("m", 0, args=(1, 2))
+        calls, patch = self.stock_runs(s)
+        with patch:
+            self.assertEqual(len(s.mutations(scn)), 1)
+            self.assertEqual(len(s.mutations(scn)), 1)
+        self.assertEqual(calls, ["m"])
+
+    def test_the_mutation_report_counts_every_immediate_of_a_scenario_whatever_the_number_of_workers(self):
+        words = [i_(0x09, 4, 2, 5), i_(0x0D, 2, 2, 3), i_(0x0F, 0, 3, 7), i_(0x0C, 2, 2, 0xFF), i_(0x0A, 2, 3, 9), i_(0x09, 29, 29, -16), JR_RA, NOP]
+        scns = [H.Scenario("a", 0, args=(1, 2)), H.Scenario("b", 0, args=(3, 4))]
+        reports = []
+        for jobs in ("1", "4"):
+            with unittest.mock.patch.dict(os.environ, {"IP27PROM_JOBS": jobs}):
+                s = self.session(words=words)
+                reports.append(s.mutation_report(scns))
+        self.assertEqual(reports[0], reports[1])
+        # five immediates change (the stack pointer's adjustment stays), and the one-at-a-time list agrees
+        s = self.session(words=words)
+        self.assertEqual(len(s.mutation_sites(scns[0])), 5)
+        self.assertEqual(reports[0], {0: (5, sum(o.status == "diverge" for o in s.mutations(scns[0])))})
+
+    def test_two_scenarios_of_the_same_name_in_one_session_do_not_share_a_trace(self):
+        s = self.session()
+        a, b = H.Scenario("same", 0, args=(1, 2)), H.Scenario("same", 0, args=(5, 6))
+        self.assertEqual((s.stock_trace(a).ret, s.stock_trace(b).ret), (3, 11))
+
+
 class PayloadTests(unittest.TestCase):
     """The scenarios against the user's payload and the rebuilt ELF."""
 
@@ -604,7 +883,7 @@ class PayloadTests(unittest.TestCase):
             raise unittest.SkipTest("needs IP27PROM_PAYLOAD (promkit's segments/ip27prom.bin) and IP27PROM_ELF (ip27/prom/build.sh)")
         import scenarios
         cls.scn = scenarios
-        cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")
+        cls.work = tempfile.TemporaryDirectory(prefix="promdiff-")
         cls.addClassCleanup(cls.work.cleanup)
         # the ELF is the free layout's (build.sh's default) unless IP27PROM_LAYOUT=sgi says it is the reference one
         cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"), os.environ.get("IP27PROM_LAYOUT", "free") == "free")
@@ -644,7 +923,7 @@ class LittleEndianPayloadTests(unittest.TestCase):
             raise unittest.SkipTest("needs IP27PROM_PAYLOAD, IP27PROM_LE_ELF (a little-endian ip27prom.elf) and IP27PROM_LE_FUNCTIONS (hex offsets, comma separated)")
         import scenarios
         cls.scn = scenarios
-        cls.work = tempfile.TemporaryDirectory(prefix="ip27prom-diff-")
+        cls.work = tempfile.TemporaryDirectory(prefix="promdiff-")
         cls.addClassCleanup(cls.work.cleanup)
         cls.session = H.Session(cls.payload, cls.elf, FUNCTIONS, os.path.join(cls.work.name, "hybrid.bin"))
 

@@ -1,0 +1,11 @@
+; Sysbench trees only (mkoem build --bench --sysbench). Starts %SystemRoot%\SYSBENCH.BAT at every logon when a check has put one there, for a disk
+; whose drive letters shift (an option card's disk takes letters ahead of the system disk's, so D:\BENCH.BAT is not found). The guard keeps a disk
+; with no batch file from showing a "cannot find the file" box. Run from cmdlines.txt after BENCH.INF.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = SysBench.AddReg
+
+[SysBench.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Run","BenchSys",0,"cmd /c if exist %SystemRoot%\SYSBENCH.BAT call %SystemRoot%\SYSBENCH.BAT"

@@ -18,6 +18,7 @@ Only the user's payload carries SGI's bytes; nothing of SGI's is stored here. Ne
 """
 import bisect
 import dataclasses
+import functools
 import os
 import struct
 import sys
@@ -30,6 +31,8 @@ from unicorn import UC_ARCH_MIPS, UC_HOOK_CODE, UC_MODE_BIG_ENDIAN, UC_MODE_LITT
 M64 = (1 << 64) - 1
 FLASH = 0x100000
 PROFILE = "ip27"
+HOME = 0                              # o32 argument home area above the entry sp (not compared)
+SAVED_PATTERN = 0x5A5A000000000000    # what callee-saved registers hold at entry (OR the register number); 32-bit code reloads only the low word
 KSEG1 = 0xFFFFFFFFBFC00000
 FLASH_PA = 0x1FC00000                 # where the image sits in the physical map the run maps
 IMAGE_RAM = False                     # the image is a program loaded to RAM (the base I/O PROM): it is written, not read-only
@@ -39,6 +42,7 @@ SENTINEL = KSEG1 + FLASH - 0x10
 SCRATCH = 0xFFFFFFFF80001000          # a window Unicorn really maps; accesses are redirected into it
 SCRATCH_PHYS = 0x1000
 CODE_LIMIT = 0x400000                 # a little-endian rebuild's code may run past the flash up to here: a `j` reaches no further from the boot window
+TCG_BUFFER = 1 << 20                  # Unicorn's translated-code buffer: a run executes a few thousand instructions; a full buffer is flushed and refilled
 STACK_TOP = 0xFFFFFFFF80F00000
 STACK_SIZE = 0x100000
 FRAME_SPAN = 0x4000                  # stores below the entry sp by less than this are the stack-frame class
@@ -68,11 +72,14 @@ class HarnessError(Exception):
 
 def use_profile(name):
     """Pick the PROM the harness runs: ip27 or ip30 (a 1 MiB flash), ip35 (the 4 MiB boot window, which holds
-    the 1.4 MB IP35 payload), ip24 (the Indy and Indigo2's 512 KiB, 32-bit code) or io6 (the base I/O monitor, a program
-    in RAM). tools/pack/overlay.py takes the same name."""
-    global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM
+    the 1.4 MB IP35 payload), ip24 (the Indy and Indigo2's 512 KiB, 32-bit code), ip32 (the O2's 512 KiB, 32-bit code, laid out
+    by o2image.py rather than overlay.py) or io6 (the base I/O monitor, a program in RAM). tools/pack/overlay.py takes the
+    same name for the others."""
+    global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM, SAVED_PATTERN, HOME
     PROFILE = name
-    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000, "io6": 0x400000}[name]
+    HOME = 16 if name.startswith("ip32") else 0
+    SAVED_PATTERN = 0x5A5A0000 if name.startswith("ip32") else 0x5A5A000000000000     # the O2's 32-bit code saves and reloads 32 bits
+    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000, "ip32": 0x80000, "ip32fw": 0x60000, "io6": 0x400000}[name]
     FLASH_PA, KSEG1, IMAGE_RAM = 0x1FC00000, 0xFFFFFFFFBFC00000, False
     FLASH_ALIASES = (KSEG1, 0xFFFFFFFF9FC00000, 0xC00000001FC00000, 0x900000001FC00000, 0x980000001FC00000)
     if name == "io6":
@@ -80,7 +87,11 @@ def use_profile(name):
         # code runs at the same physical address through KSEG1, which keeps the low 28 bits a `jal` takes from its own address.
         FLASH_PA, KSEG1, IMAGE_RAM = 0x01C00000, 0xFFFFFFFFA1C00000, True
         FLASH_ALIASES = (KSEG1, 0xFFFFFFFF81C00000, 0xC000000011C00000, 0x9000000001C00000, 0x9800000001C00000)
+    if name == "ip32fw":                # the O2's firmware segment, run from RAM where its code is linked
+        FLASH_PA, KSEG1, IMAGE_RAM = 0x01000000, 0xFFFFFFFF81000000, True
+        FLASH_ALIASES = (KSEG1, 0xFFFFFFFFA1000000)
     SENTINEL = KSEG1 + FLASH - 0x10
+    flash_offset.cache_clear()
 
 
 def sext(v, bits):
@@ -88,10 +99,14 @@ def sext(v, bits):
     return v - (1 << bits) if v >> (bits - 1) else v
 
 
+REGS = tuple(getattr(mc, "UC_MIPS_REG_%d" % n) for n in range(32))
+
+
 def reg(n):
-    return getattr(mc, "UC_MIPS_REG_%d" % n)
+    return REGS[n]
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def flash_offset(ea):
     for base in FLASH_ALIASES:
         if 0 <= ea - base < FLASH:
@@ -138,6 +153,8 @@ class Scenario:
     cp0_keep: tuple = ()                # (register, select) keys whose scripted list a write does not replace: a probe that clears a tag and reads it back
     entry: int = 0                      # flash offset to start at when that is not the function's first word (an entry point inside it)
     fill: int = 0                       # a seed: RAM nobody wrote reads back as seeded words (mostly 0, 1 and small, some random) instead of zeros
+    ours_args: Optional[tuple] = None   # the rebuild's arguments when its signature is not SGI's (a length for a terminator); None: `args`
+    wordpatch: tuple = ()               # (lo, hi, old, new): each word `old` in the flash range lo..hi becomes `new` in both images (a wait shortened alike)
 
 
 class Model:
@@ -176,6 +193,13 @@ class Model:
         return any(lo <= ea < hi for lo, hi in self.windows) or IMAGE_RAM and flash_offset(ea) is not None
 
     def read(self, ea, n):
+        last = ea + n - 1
+        if n > 0 and ea >> 12 == last >> 12:            # inside one page, which is all RAM or all flash, unless the image reads past its end
+            off = flash_offset(ea)
+            if off is None:
+                return bytes(self.page(ea >> 12)[ea & 0xFFF:(last & 0xFFF) + 1])
+            if not (IMAGE_RAM and ea >> 12 in self.pages) and flash_offset(last) == off + n - 1 and off + n <= len(self.flash):
+                return bytes(self.flash[off:off + n])
         out = bytearray()
         for i in range(n):
             a = ea + i
@@ -235,16 +259,19 @@ class Machine:
         self.stack_lo = STACK_TOP - FRAME_SPAN
         self.nullify = False
         mu = self.mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | (UC_MODE_LITTLE_ENDIAN if little else UC_MODE_BIG_ENDIAN))
+        if TCG_BUFFER:
+            mu.ctl_set_tcg_buffer_size(TCG_BUFFER)      # the default is 1 GiB, whose mapping took 1 to 40 ms of every run
         mu.ctl_set_cpu_model(mc.UC_CPU_MIPS64_VR5432)       # MIPS IV: the PROM uses movz, movn and the R10000's FP moves
         span = max(FLASH, (len(image) + 0xFFF) & ~0xFFF)
         mu.mem_map(FLASH_PA, span)
         mu.mem_map(SCRATCH_PHYS, 0x1000)
         # Unicorn's flash is not written again (stores go to the scratch window), so fetches read this copy of it: a Unicorn call per instruction was a quarter of the CPU time
         self.code = bytearray(image) + bytes(span - len(image))
-        for off, st in stubs.items():
-            if off in nowrite if nowrite is not None else off + 4 == scn.function or off + 4 in scn.real:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
+        stub_code, code, under_test = struct.pack(self.E + "II", 0x03E00008, 0), self.code, {scn.function, *scn.real}     # jr ra; nop
+        for off in stubs:
+            if off in nowrite if nowrite is not None else off + 4 in under_test:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
                 continue
-            self.code[off:off + 8] = struct.pack(self.E + "II", 0x03E00008, 0)     # jr ra; nop
+            code[off:off + 8] = stub_code
         mu.mem_write(FLASH_PA, bytes(self.code))
         # KX for the 64-bit address forms, CU1 and FR for the PROM's use of $f0 as scratch.
         mu.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x20000000 | (1 << 26) | 0x80)
@@ -422,7 +449,7 @@ class Machine:
         raw = v.to_bytes(n, "little" if self.little else "big")    # the bytes at ea, in address order
         v = int.from_bytes(raw, "big")                              # logged as a big-endian CPU would move them
         if ram:
-            if self.stack_lo <= ea < self.sp0:
+            if self.stack_lo <= ea < self.sp0 + HOME:
                 self.folded += 1
             else:
                 self.log("W", ea, n, v)
@@ -442,7 +469,7 @@ class Machine:
     def _after_unaligned(self, name, ea, before, rs):
         after = bytes(self.mu.mem_read(SCRATCH_PHYS, 8))
         if after != before:
-            if self.stack_lo <= ea < self.sp0:
+            if self.stack_lo <= ea < self.sp0 + HOME:
                 self.folded += 1
             else:
                 self.log("W", ea, name, after.hex())
@@ -470,6 +497,8 @@ class Machine:
                 keep = self.mu.reg_read(mc.UC_MIPS_REG_CP0_STATUS) if rd == 12 else 0
                 self.w(rt, keep)
                 self.pend.append(lambda: self.w(rt, old))
+        elif rs >= 16 and (w & 0x3F) == 1:                 # tlbr: the EntryHi/Lo reads that follow come from the script
+            self.log("TLBR")
         elif rs >= 16 and (w & 0x3F) == 2:                 # tlbwi
             self.log("TLBWI")
         elif rs >= 16 and (w & 0x3F) == 6:                  # tlbwr
@@ -497,7 +526,7 @@ class Machine:
         self.w(29, sp)
         self.w(31, SENTINEL)
         for n in SAVED_REGS[:-3]:
-            self.w(n, 0x5A5A000000000000 | n)
+            self.w(n, SAVED_PATTERN | n)
         self.w(28, 0x1234000000000000)
         self.w(30, 0x7777000000000030)
         for k, v in self.scn.regs.items():
@@ -532,26 +561,33 @@ class Trace:
     folded: int = 0             # stores into the stack-frame class, left out of `events`
 
 
+_STUB_BASE = {}
+
+
 def stub_table(scn, functions):
     """Every function start but the one under test and the `real` ones is a stub, as is each other address
     the scenario names (a function pointer it passes in)."""
-    table = {}
-    for off in sorted(set(functions) | set(scn.stubs)):
-        if off == scn.function or off in scn.real:
-            continue
-        s = scn.stubs.get(off, 0)
+    held = _STUB_BASE.get(id(functions))
+    if held is None or held[0] is not functions:      # the stubs no scenario names are the same for every run on these functions
+        held = _STUB_BASE[id(functions)] = (functions, {off: Stub(0, 4, functions[off]) for off in sorted(functions)})
+    table = dict(held[1])
+    for off, s in scn.stubs.items():
         if not isinstance(s, Stub):
             s = Stub(ret=s)
         table[off] = Stub(s.ret, s.args, s.name or functions.get(off, "fn_%05x" % off), s.view, s.stop, s.quiet)
-    return table
+    for off in (scn.function, *scn.real):
+        table.pop(off, None)
+    return table if scn.stubs.keys() <= held[1].keys() else dict(sorted(table.items()))
 
 
 class Placement:
     """Where a free link put our code: `start` maps SGI's function offsets to our section starts and `reserved` is the
     footprint (at least a stub's 8 bytes) of each section, as sorted (lo, hi)."""
 
-    def __init__(self, start, reserved, sizes, lengths=None):
-        self.start, self.reserved, self.fns, self.size = start, sorted(reserved), sorted(sizes), sizes
+    def __init__(self, start, reserved, sizes, lengths=None, strict=False):
+        """`strict`: the rebuild is laid out as its own (the O2's), so an SGI function it has no counterpart of is not stubbed
+        where the rebuild has code at that address."""
+        self.start, self.reserved, self.fns, self.size, self.strict = start, sorted(reserved), sorted(sizes), sizes, strict
         self.inverse = sorted((o, o + (lengths or {}).get(f, 0), f) for f, o in start.items())
 
     def ours(self, off):
@@ -598,7 +634,7 @@ class Placement:
                 return v
             c = mv(~v & M64)
             return mv(v) if mv(v) != v else ~c & M64 if c != ~v & M64 else v
-        return dataclasses.replace(scn, init=init, patch=patch, args=tuple(mv(a) for a in scn.args),
+        return dataclasses.replace(scn, init=init, patch=patch, args=tuple(mv(a) for a in (scn.args if scn.ours_args is None else scn.ours_args)),
                                    regs={k: mv(v) for k, v in scn.regs.items()},
                                    dev={a: dev(v) for a, v in scn.dev.items()})
 
@@ -657,6 +693,9 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     stub and the code under test are at our addresses, and each stub is also at SGI's, which a scenario may pass as a pointer."""
     if place:
         scn = place.ours_scenario(scn)
+    if scn.wordpatch:
+        image = patch_words(image, scn.wordpatch)
+        data = None if data is None else patch_words(data, scn.wordpatch)
     if scn.patch:
         data = bytearray(image if data is None else data)       # a patch is data: a flag word, not an instruction
         for off, b in ((place.ours(o), b) for o, b in scn.patch) if place else scn.patch:
@@ -669,6 +708,8 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
         moved, nowrite, canon = {}, set(), {}
         for off, st in stubs.items():
             to = place.ours(off)
+            if place.strict and to == off and off not in place.start and off not in scn.stubs and place.covered(off, off + 8):
+                continue                # SGI's function with no counterpart: the rebuild's own code is there
             if to + 4 == place.ours(scn.entry or scn.function) or to + 4 in {place.ours(r) for r in scn.real}:
                 nowrite.add(to)         # a 4-byte function's stub would overwrite the first word of the code that follows it
             moved[to] = st
@@ -687,7 +728,20 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
     saved = {n: v for n, v in saved.items() if n != 29}
-    return Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded)
+    t = Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded)
+    m.mu._Uc__finalizer()        # Unicorn's callbacks keep the emulator in a cycle until the next collection; close it now (16 workers held gigabytes)
+    m.model = m.code = None
+    return t
+
+
+def patch_words(image, patches):
+    """`image` with each (lo, hi, old, new) of `patches` applied: the big-endian words equal to `old` in lo..hi become `new`."""
+    out = bytearray(image)
+    for lo, hi, old, new in patches:
+        for at in range(lo, min(hi, len(out)) & ~3, 4):
+            if struct.unpack_from(">I", out, at)[0] == old:
+                struct.pack_into(">I", out, at, new)
+    return bytes(out)
 
 
 def fmt(e):
@@ -902,12 +956,38 @@ def reached(scn, trace):
     return [r for r in scn.reach if not any(hit(r, e) for e in trace.events)]
 
 
-def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=None, place=None):
+# What a ship build (os-type) adds to a run that SGI's PROM does not make: the events, as fmt prints them, and how many in a row.
+# The early check reads the node flash twice before the stock start-up goes on.
+SHIP_INSERTS = {"ip27": ("CALL fn_03fec()", 2)}
+
+
+def is_ship(elf):
+    """Whether an ELF is a ship build: only that build links the os_type check's module."""
+    return b"6ostype" in elf
+
+
+def without_inserts(ours, stock, insert):
+    """`ours` less the declared insertion wherever it first departs from `stock`, repeatedly; the trace unchanged when something
+    else departs there. The insertion is `count` events in a row, never fewer and never in the middle of a run of others."""
+    text, count = insert
+    ev = list(ours.events)
+    while True:
+        i = next((k for k in range(min(len(ev), len(stock.events))) if ev[k] != stock.events[k]), None)
+        if i is None:
+            i = len(stock.events)
+        run = ev[i:i + count + 1]
+        if len(run) < count or any(fmt(e) != text for e in run[:count]) or len(run) > count and fmt(run[count]) == text:
+            return dataclasses.replace(ours, events=ev)
+        del ev[i:i + count]
+
+
+def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=None, place=None, stock=None, insert=None):
     """Compare SGI's run of `scn` with the rebuild's. With `ours_data`, the rebuild is little-endian: `ours_img`
-    is its code and `ours_data` the flash by address; SGI's side stays big-endian. With `place`, `ours_img` is a free link."""
+    is its code and `ours_data` the flash by address; SGI's side stays big-endian. With `place`, `ours_img` is a free link.
+    `stock` is SGI's trace of `scn` when it is already known. `insert` is a ship build's declared insertion (SHIP_INSERTS), set aside."""
     little = ours_data is not None
     off, size = scn.function, sizes[scn.function]
-    a = run_one(stock_img, scn, functions)
+    a = stock or run_one(stock_img, scn, functions)
     if rebuilt is not None and off not in rebuilt:      # still prove that the scenario takes its path on SGI's bytes
         miss = reached(scn, a) if not a.error else ["stock run failed: " + a.error]
         if miss:
@@ -920,6 +1000,10 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
     if miss:
         return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a, b)
     diff = compare(a, b)
+    if diff and insert and not b.error:
+        extra = without_inserts(b, a, insert)
+        if len(extra.events) < len(b.events) and not compare(a, extra):
+            diff = []
     expect = scn.expect_divergence
     if diff and expect:
         return Outcome(scn, "documented", diff, a, b)
@@ -948,9 +1032,10 @@ def _work(i):
     return fn(items[i])
 
 
-def pmap(fn, items, jobs=None):
+def pmap(fn, items, jobs=None, chunk=None):
     """[fn(x) for x in items], over forked workers that share the session and the scenarios as they are now. The results travel back
-    by pickle, so they must be small; a scenario (it holds functions) cannot."""
+    by pickle, so they must be small; a scenario (it holds functions) cannot. Workers take `chunk` items at a time from one queue, so a few
+    long items cannot leave the rest of the workers idle behind a fixed share."""
     import multiprocessing
     global _WORK
     jobs = default_jobs() if jobs is None else jobs
@@ -959,7 +1044,7 @@ def pmap(fn, items, jobs=None):
     _WORK = (fn, items)
     try:
         with multiprocessing.get_context("fork").Pool(min(jobs, len(items))) as pool:
-            return pool.map(_work, range(len(items)), chunksize=max(1, len(items) // (jobs * 8)))
+            return pool.map(_work, range(len(items)), chunksize=chunk or max(1, len(items) // (jobs * 64)))
     finally:
         _WORK = None
 
@@ -972,11 +1057,21 @@ class Counts:
 
 
 def check_all(session, scenarios, jobs=None):
-    """session.check of each scenario, in order, over worker processes: the outcomes with each trace cut down to its Counts."""
+    """session.check of each scenario, in order, over worker processes: the outcomes with each trace cut down to its Counts.
+    SGI's traces come from the stock cache when it has them, and what the workers had to run is kept for the next run."""
+    session.load_stock(scenarios)
+
     def one(scn):
         o = session.check(scn)
-        return o.status, o.detail, o.at, o.stock and Counts(o.stock.insns, o.stock.folded), o.ours and Counts(o.ours.insns, o.ours.folded)
-    return [Outcome(scn, *r) for scn, r in zip(scenarios, pmap(one, scenarios, jobs))]
+        uid = session.uid(scn)
+        fresh = session.fresh.pop(uid, None)
+        if fresh:        # keep_stock has it; a worker holding every trace it ran needs gigabytes
+            session.stock_traces.pop(uid, None)
+            session.ran.pop(uid, None)
+        return (o.status, o.detail, o.at, o.stock and Counts(o.stock.insns, o.stock.folded), o.ours and Counts(o.ours.insns, o.ours.folded), fresh)
+    results = pmap(one, scenarios, jobs)
+    session.keep_stock(scenarios, [r[5] for r in results])
+    return [Outcome(scn, *r[:5]) for scn, r in zip(scenarios, results)]
 
 
 def load_sizes(path):
@@ -990,6 +1085,93 @@ def load_sizes(path):
     return sizes
 
 
+STOCK_CACHE_KIND = "promdiff-stock"
+STOCK_CACHE_FORMAT = "1"
+
+
+def stock_cache_key(profile, payload, functions_path, names, here=None):
+    """What SGI's side of a run depends on: the image, the scenarios and the code that runs them, and the emulator. The sources of the
+    modules loaded from this directory stand for the scenarios (they import one another's helpers), so any edit to one is a new key."""
+    import hashlib
+    import unicorn
+    here = os.path.realpath(here or os.path.dirname(os.path.abspath(__file__)))
+    h = hashlib.sha256()
+    for part in (STOCK_CACHE_FORMAT, profile, unicorn.__version__, "%d.%d" % sys.version_info[:2], hashlib.sha256(payload).hexdigest(), "\n".join(names)):
+        h.update(part.encode() + b"\0")
+    with open(functions_path, "rb") as f:
+        h.update(f.read() + b"\0")
+    for k in sorted(k for k in os.environ if k.startswith("IP24_")):
+        h.update(("%s=%s\0" % (k, os.environ[k])).encode())
+    files = {}
+    for m in list(sys.modules.values()):
+        path = getattr(m, "__file__", None)
+        if path and os.path.realpath(path).startswith(here + os.sep) and not os.path.basename(path).startswith("test_") and os.path.basename(path) != "run.py":
+            files[os.path.basename(path)] = path
+    for name, path in sorted(files.items()):
+        with open(path, "rb") as f:
+            h.update(name.encode() + b"\0" + f.read() + b"\0")
+    return h.hexdigest()
+
+
+def _buildcache():
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buildcache", "buildcache")
+    loader = importlib.machinery.SourceFileLoader("buildcache", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("buildcache", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class StockCache:
+    """SGI's traces, one file per key in the shared build cache (tools/buildcache): SGI's bytes never change, so a run of a scenario
+    on them is the same every time. IP27PROM_STOCK_CACHE=off, or a build without a cache, runs them every time."""
+
+    def __init__(self, directory=None):
+        self.bc = None
+        if os.environ.get("IP27PROM_STOCK_CACHE") != "off":
+            try:
+                self.bc = _buildcache()
+                self.dir = directory if directory is not None else self.bc.cache_dir()
+            except Exception:
+                self.dir = None
+            if not self.dir:
+                self.bc = None
+
+    def load(self, key):
+        import pickle
+        if not self.bc:
+            return None
+        payload = self.bc.find(self.dir, STOCK_CACHE_KIND, key)
+        try:
+            with open(payload / "stock.pkl", "rb") as f:
+                traces = pickle.load(f)
+        except Exception:        # a missing, torn or foreign entry is a miss
+            return None
+        self.bc.touch(self.dir, STOCK_CACHE_KIND, key)
+        return traces
+
+    def save(self, key, traces):
+        import pickle
+        import shutil
+        import tempfile
+        if not self.bc:
+            return
+        kind = os.path.join(self.dir, STOCK_CACHE_KIND)
+        stage = None
+        try:
+            os.makedirs(kind, exist_ok=True)
+            stage = tempfile.mkdtemp(prefix=".stage-", dir=kind)
+            with open(os.path.join(stage, "stock.pkl"), "wb") as f:
+                pickle.dump(traces, f, protocol=pickle.HIGHEST_PROTOCOL)
+            self.bc.publish(self.dir, STOCK_CACHE_KIND, key, stage, move=True)
+        except Exception:        # the cache is only a speed-up
+            pass
+        finally:
+            if stage:
+                shutil.rmtree(stage, ignore_errors=True)
+
+
 IMM_OPS = {0x09, 0x19, 0x0D, 0x0C, 0x0E, 0x0A, 0x0B, 0x0F}      # addiu daddiu ori andi xori slti sltiu lui
 
 
@@ -1000,10 +1182,21 @@ class Session:
         """With `free`, the ELF is a free link (build.sh --layout free): the image is tools/pack/freelink.py's, with SGI's
         data, our code where the link put it and every code pointer rewritten, and each scenario runs on it."""
         self.place = None
+        self.functions_path = functions_path
+        self.stock_traces = {}              # scenario name -> SGI's trace, from the cache or from a run in this process
+        self.fresh = {}                     # the ones this process ran, for the cache
+        self.ran = {}                       # name -> the scenario that this process ran it for: a trace is only reused for that object
+        self.stock_key = None
+        self.uid_of = {}                    # id of a scenario -> its name in the cache
+        if PROFILE in ("ip32", "ip32fw"):
+            self.o2(payload_path, elf_path, functions_path)
+            return
         with open(payload_path, "rb") as f:
             self.stock = f.read()
         with open(elf_path, "rb") as f:
-            _, self.little = elf_sections(f.read())
+            raw = f.read()
+        _, self.little = elf_sections(raw)
+        self.insert = SHIP_INSERTS.get(PROFILE) if is_ship(raw) else None
         self.functions = load_functions(functions_path)
         self.sizes = load_sizes(functions_path)
         self.rebuilt = rebuilt_offsets(elf_path)
@@ -1022,6 +1215,24 @@ class Session:
                 lo, hi, off = (int(x, 16) for x in line.split())
                 self.ovf[off] = (lo, hi)
 
+    def o2(self, unpack, build, functions_path):
+        """The O2: `unpack` is promkit's unpack of SGI's image and `build` the directory of the rebuilt stages (o2image.py)."""
+        import o2image
+        self.little = False
+        self.insert = None
+        self.functions = load_functions(functions_path)
+        self.sizes = load_sizes(functions_path)
+        if PROFILE == "ip32fw":
+            self.stock, self.ours = o2image.fw_images(unpack, build)
+            start, reserved, lengths = o2image.fw_placement(build, self.sizes)
+        else:
+            self.stock, self.ours, stages = o2image.images(unpack, build)
+            start, reserved, lengths = o2image.placement(build, stages, self.sizes)
+        self.rebuilt = set(start)
+        self.ovf = {fn: (to, to + lengths[fn]) for fn, to in start.items()}
+        self.ours_data = None
+        self.place = Placement(start, reserved, self.sizes, lengths, strict=True)
+
     def free_link(self, elf_path, functions_path):
         if self.little:
             raise HarnessError("a free link is run big-endian: the little-endian image waits for the flash reading")
@@ -1037,32 +1248,79 @@ class Session:
         self.place = Placement({fn: s.off for fn, s in mains.items()}, [(s.off, max(s.end, s.off + 8)) for s in freelink.text_sections(secs)], self.sizes,
                               {fn: len(s.data) for fn, s in mains.items()})
 
+    def uids(self, scenarios):
+        """A name for each scenario that no other in the list has: a repeated name takes the count of its occurrences."""
+        seen, out = {}, []
+        for scn in scenarios:
+            seen[scn.name] = n = seen.get(scn.name, 0) + 1
+            out.append(scn.name if n == 1 else "%s#%d" % (scn.name, n))
+        return out
+
+    def uid(self, scn):
+        return self.uid_of.get(id(scn), scn.name)
+
+    def load_stock(self, scenarios):
+        """Fetch SGI's traces for exactly these scenarios from the stock cache, when it has them."""
+        names = self.uids(scenarios)
+        self.uid_of = {id(scn): n for scn, n in zip(scenarios, names)}
+        self.stock_key = stock_cache_key(PROFILE, self.stock, self.functions_path, names)
+        got = StockCache().load(self.stock_key)
+        if got and set(got) == set(names):
+            self.stock_traces.update(got)
+
+    def keep_stock(self, scenarios, fresh):
+        """Merge the traces workers ran and, when the cache lacked some, keep the whole set under the key load_stock made."""
+        ran = [t for t in fresh if t is not None]
+        for name, trace in ran:
+            self.stock_traces[name] = trace
+        names = [self.uid(scn) for scn in scenarios]
+        if ran and self.stock_key and all(n in self.stock_traces for n in names):
+            StockCache().save(self.stock_key, {n: self.stock_traces[n] for n in names})
+
+    def stock_trace(self, scn):
+        """SGI's trace of `scn`: known already, or run once here."""
+        name = self.uid(scn)
+        t = self.stock_traces.get(name)
+        if t is None or self.ran.get(name, scn) is not scn:
+            t = self.stock_traces[name] = run_one(self.stock, scn, self.functions)
+            self.ran[name] = scn
+            self.fresh[name] = (name, dataclasses.replace(t, pcs=frozenset()))
+        return t
+
     def check(self, scn):
         if self.little and scn.entry and scn.function in self.ovf:
             raise HarnessError("%s starts inside fn_%05x, which the little-endian build moved" % (scn.name, scn.function))
-        return check(scn, self.stock, self.ours, self.functions, self.sizes, self.rebuilt, self.ours_data, self.place)
+        return check(scn, self.stock, self.ours, self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert)
 
-    def mutations(self, scn):
-        """Check `scn` against copies of the rebuilt image with one immediate of the function changed in turn
-        (stack-pointer adjustments are left alone); each outcome is a divergence when the scenario sees the change."""
+    def mutation_sites(self, scn):
+        """The flash offsets of the immediates of `scn`'s function that a mutation changes (stack-pointer adjustments are left alone)."""
         off, size = scn.function, self.sizes[scn.function]
         if off not in self.rebuilt:
             return []
-        out = []
         lo, hi = self.ovf.get(off, (off, off + size))
+        e = "<" if self.little else ">"
+        out = []
         for at in range(lo, hi, 4):
-            e = "<" if self.little else ">"
             w = struct.unpack(e + "I", self.ours[at:at + 4])[0]
             op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
-            if op not in IMM_OPS or (rs == 29 and rt == 29) or w & 0xFFFF == 0xFFFF:
-                continue
-            m = bytearray(self.ours)
-            m[at:at + 4] = struct.pack(e + "I", (w & ~0xFFFF) | ((w + 1) & 0xFFFF))
-            o = check(scn, self.stock, bytes(m), self.functions, self.sizes, self.rebuilt, self.ours_data, self.place)
-            o.detail = ["imm at %#x" % at] + o.detail
-            o.at = at
-            out.append(o)
+            if op in IMM_OPS and not (rs == 29 and rt == 29) and w & 0xFFFF != 0xFFFF:
+                out.append(at)
         return out
+
+    def mutation(self, scn, at):
+        """Check `scn` against a copy of the rebuilt image with the immediate at `at` changed; a divergence means the scenario sees the change."""
+        e = "<" if self.little else ">"
+        w = struct.unpack(e + "I", self.ours[at:at + 4])[0]
+        m = bytearray(self.ours)
+        m[at:at + 4] = struct.pack(e + "I", (w & ~0xFFFF) | ((w + 1) & 0xFFFF))
+        o = check(scn, self.stock, bytes(m), self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert)
+        o.detail = ["imm at %#x" % at] + o.detail
+        o.at = at
+        return o
+
+    def mutations(self, scn):
+        """Check `scn` against copies of the rebuilt image with one immediate of the function changed in turn."""
+        return [self.mutation(scn, at) for at in self.mutation_sites(scn)]
 
     def unreached(self, scenarios):
         """{function offset: [flash offsets of its instructions no scenario's stock run executed]}, over the scenarios given."""
@@ -1073,12 +1331,23 @@ class Session:
 
     def mutation_report(self, scenarios, only=None):
         """{function offset: (immediates changed, immediates some scenario noticed)} over the scenarios given,
-        limited to the offsets in `only` when it is given."""
+        limited to the offsets in `only` when it is given. Each immediate of each scenario is a task of its own, so one slow
+        scenario's mutations spread over the workers."""
         scenarios = [scn for scn in scenarios if only is None or scn.function in only]
-        caught = pmap(lambda scn: [(o.at, o.status in ("diverge", "documented")) for o in self.mutations(scn)], scenarios)
+        self.load_stock(scenarios)
+        tasks = [(i, at) for i, scn in enumerate(scenarios) for at in self.mutation_sites(scn)]
+
+        def one(task):
+            i, at = task
+            scn = scenarios[i]
+            o = self.mutation(scn, at)
+            return o.status in ("diverge", "documented"), self.fresh.pop(self.uid(scn), None)
+        done = pmap(one, tasks, chunk=max(1, len(tasks) // (default_jobs() * 256)))
+        self.keep_stock(scenarios, [t[1] for t in done])
         seen = {}
-        for scn, found in zip(scenarios, caught):
-            tried = seen.setdefault(scn.function, {})
-            for at, hit in found:
-                tried[at] = tried.get(at, False) or hit
+        for scn in scenarios:
+            seen.setdefault(scn.function, {})
+        for (i, at), (hit, _) in zip(tasks, done):
+            tried = seen[scenarios[i].function]
+            tried[at] = tried.get(at, False) or hit
         return {f: (len(t), sum(t.values())) for f, t in seen.items()}

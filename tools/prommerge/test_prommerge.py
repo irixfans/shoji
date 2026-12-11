@@ -6,7 +6,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "prommerge.py")
 LIB = "ip35/prom/src/lib.rs"
-SCEN = "tools/ip27prom-diff/scenarios_ip35.py"
+SCEN = "tools/promdiff/scenarios_ip35.py"
 TSV = "ip35/prom/subsystems.tsv"
 HAND = "ip35/prom/hand.txt"
 ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")

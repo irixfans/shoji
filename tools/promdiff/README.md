@@ -1,4 +1,4 @@
-# IP27 PROM differential harness
+# PROM differential harness
 
 Runs one function of SGI's IP27 CPU PROM and the rebuild's version of it on the same synthetic inputs and compares what
 they do. `run.py --machine io6` does the same for the base I/O PROM monitor (`ip27/baseio`, scenarios in `scenarios_io6.py`): its image is
@@ -16,12 +16,39 @@ not compared, because a rebuild's frame and call sites differ by design, but cou
 | `harness.py` | the machine model, `Scenario`, `Stub`, comparison and the mutation check; the little-endian overlay (`hybrid_le`) |
 | `scenarios.py` | one or more scenarios per work package, each naming the unverified path it drives |
 | `discover.py` | finds the scenario files by name: `scenarios_ip27_*.py` and the early lettered files for the IP27, `scenarios_ip35_*.py` for the IP35. A new file in either pattern needs no registry line |
+| `o2image.py`, `scenarios_ip32.py`, `test_o2.py` | the O2 profile: its flash images and placement, its scenarios, and engine tests on hand-encoded code (see below) |
 | `run.py` | `run.py PAYLOAD ELF [--only TEXT] [-v] [--events] [--mutate] [--report] [--cover]` |
 | `test_harness.py` | engine tests on hand-encoded code, then every scenario and a mutation check against the user's files |
 | `test_discover.py` | a new file is found and counted; no scenario file is left unfound |
 
 The scenario tests skip without `IP27PROM_PAYLOAD` and `IP27PROM_ELF`; the engine tests need only unicorn. `IP27PROM_ELF` is the free layout's (`build.sh`'s default); `IP27PROM_LAYOUT=sgi` says it is `build.sh --layout sgi`'s. In the toolchain
 image, `IP27PROM_PAYLOAD=/path/ip27prom.bin tools/build check` runs the scenarios against the ELF the `ip27prom` step builds.
+
+## Payloads
+
+`tools/build` hands each machine's scenarios the user's image through an environment variable and, when the variable is not set,
+the file of that name in Launcher's test bench (`TESTBENCH`, default `/path/to/nvme/origami/testbench`). The images are SGI's and never
+committed; `SHA256SUMS` and a README in each bench directory say where each came from.
+
+| Machine | Variable | Bench file | What it is |
+|---|---|---|---|
+| `ip27` | `IP27PROM_PAYLOAD` | `ip27/ip27prom.payload.bin` | promkit's `segments/ip27prom.bin` of the 6.156 image |
+| `io6` | `IO6PROM_PAYLOAD` | `ip27/io6prom.elf` | the monitor nested in that payload: `tools/pack/baseio.py extract ip27prom.payload.bin io6prom.elf` |
+| `ip30` | `IP30PROM_PAYLOAD` | `ip30/ip30prom.payload.bin` | promkit's `segments/image.bin` of the 4.17 `IP30prom.bin` (the image itself, one flat segment) |
+| `ip35` | `IP35PROM_PAYLOAD` | `ip35/ip35prom.payload.bin` | promkit's `segments/ip35prom.bin` of the 6.210 image |
+| `ip24` | `IP24PROM_PAYLOAD` | `ip24/ip24prom-5.3revB10.bin` | the Indy's 512 KiB 5.3 revision B10 chip image |
+| `ip32` | `IP32PROM_PAYLOAD` | `ip32/prom-unpack` | promkit's unpack of the O2's 4.18 `ip32prom.image`: the directory with `ip32prom.image.prom.json` and `segments/` |
+
+The base I/O card's `io6prom.img` (773,406-byte monitor from `baseio.py extract io6prom.img`) is a different build of the monitor: the
+`io6` scenarios address the nested one and fail every stock run on the card's.
+
+## Speed
+
+SGI's side of a scenario never changes, so `check_all` and `mutation_report` keep it: one file per machine profile, image, scenario list,
+functions file, emulator version and harness and scenario source, in the shared build cache (`tools/buildcache`, kind `promdiff-stock`; a
+run with `SHOJI_CACHE=off`, or `IP27PROM_STOCK_CACHE=off`, runs it every time). Only the rebuild's side is run on a hit, which halves a
+repeat run; an edit to the harness or any scenario file, or another image, fills a new entry. `IP27PROM_JOBS` workers take scenarios (and,
+in the mutation test, changed immediates) from one queue; the default is one per CPU, at most 16.
 
 A scenario ends as:
 
@@ -79,3 +106,47 @@ Limits. A callee stub that takes pointers into the caller's frame must log throu
 frame layout differs. A stub is the scenario author's claim about the callee's effects; `quiet` stubs are
 not logged at all. Unaligned device accesses, `tlbr`, `tlbp`, `syscall` and `break` are not modelled and raise
 a harness error; `eret` ends the run with all 32 registers logged. Timing is not compared: instruction counts differ, and the PROM's counter-timed waits are scripted.
+
+## The O2 (ip32)
+
+`run.py --machine ip32 PAYLOAD BUILD` runs the O2's first-stage loader and `post1` scenarios (`scenarios_ip32.py`) against SGI's 4.18 segments, and
+`--machine ip32fw` its firmware's (`scenarios_ip32fw.py`, `ip32/prom/firmware-functions.txt`).
+PAYLOAD is promkit's unpack of `ip32prom.image` (the directory, or its `ip32prom.image.prom.json`) and BUILD the directory the
+`ip32prom` step builds the stages into (`sloader/sloader.elf` and `.bin`, then `post1/`). The other machines' rebuilds keep SGI's function
+boundaries, so a function is swapped in place. The O2's is idiomatic Rust that each stage links as one unit, so `o2image.py` instead packs
+SGI's flash image once as it is and once with the rebuilt stages laid over it (`tools/pack/pack.py`), and reads
+`ip32/prom/*/address-map.txt` and the ELF's symbols (`nm -C`, from the toolchain image) into a Placement: the offset of a function of
+`ip32/prom/functions.txt` goes to the address of the item the map names for it. A range whose item was inlined (the segment finder's
+`find_checked` and `body_ok`, the serial loader's `recover`) has no counterpart and is not run on the rebuild's side; scenarios reach
+it through the routine that holds it. The same harness rules apply, with these for the O2:
+
+- A scenario that enters a rebuilt item may give `ours_args` when the compiler's signature is not SGI's: the finder's `find_segment` takes
+  the name and its length where SGI's takes a terminated string, and `header_ok` takes the window's alignment where SGI's takes the window.
+  Both are what the pinned toolchain makes of the source, so a scenario that stops matching after a compiler change shows as a divergence.
+- SGI's routines that nothing lists in `functions.txt` (the string routines inside the finder) run as SGI's code. A listed routine with no
+  counterpart in the rebuild is not stubbed where the rebuild has its own code.
+- The 16 bytes at the entry sp are o32's argument home area, which each compiler spills differently: they are not compared. Callee-saved
+  registers start with 32-bit patterns, since 32-bit code reloads only the low word. `wordpatch` shortens a wait (`dsll32 a2,a2,0`) in both images.
+- Little-endian builds and PROM 4.8 are not run: the image of a little-endian dual flash is another layout, and SGI's 4.8 segment is not on the bench.
+
+The loader's scenarios are the five ARCS routines (byte for byte SGI's), the segment finder on 13 generated windows (`next_segment`,
+`header_ok`, `find_segment`), the reset sequence on each CPU family (cold, soft reset, warm start and its wait, the firmware's re-entry for
+each start reason, the four vectors) with the stack builder and cache initialisation run as code on both sides, and `loader_main` over
+the real flash with segments damaged, copied and missing, ending at the recovery loader's first UART read. `post1` has its leaf routines:
+`mem::unmap_bank` (the TLB reads and writes, with SGI's one-instruction CP0 helpers run as code), `mte::wait_fifo` (the engine's queue
+wait) and its cache and TLB set-up on each CPU family and cache size. The `post1_main` path stays with the older harness below.
+
+The firmware segment runs from RAM at `0x81000000`, so `ip32fw` lays both segments out at their run-time addresses by the regions of the
+payload's json (the rebuild keeps SGI's chunk addresses and lengths) and places items from `firmware/address-map.d` and the ELF
+(`BUILD/firmware/firmware.elf`). `ip32/prom/firmware-functions.txt` lists the routines the scenarios enter; any other routine runs as
+SGI's code. Buffers live outside the image, since the rebuild's data is not where SGI's is. Covered: `libc_string_mem` (`memmove`,
+`memset_zero`, `to_upper_via_table`, `strcasecmp`, `strncasecmp`), `setjmp` and `longjmp`, and `add_64` (stores only: the rebuild's
+compiled code leaves no result, which all four callers ignore). Not comparable yet: the string table's routines, which the compiler
+specialised to the environment table's address, and every routine that reads or writes a global the scenario cannot place on both sides.
+The firmware's other modules are replayed by the recorders under `ip32/prom/firmware/tests/record/` and the module tests.
+
+What the O2's own harnesses still carry: `ip32/prom/tools/post1_harness.py` and `post1_scenarios.py` (the whole `post1` segment against a
+scripted board with the stack page's cache and RAM images, TLB-mapped banks that wrap and fault injection; `post1/tests/harness-fixtures.json`
+holds the recorded answers); `tools/asm_scenarios.py`, `record_segment.py` and the 4.8 fixtures for PROM 4.8's loader; the serial
+recovery loader's recorded unit tests; and the firmware modules' recorders under `ip32/prom/firmware/tests/record/`. The 4.18 loader's
+`asm-fixtures.json` is retired: the scenarios above cover its cases against SGI's segment.

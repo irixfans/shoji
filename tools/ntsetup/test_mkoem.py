@@ -542,6 +542,19 @@ class Bench(Tree):
         self.assertEqual(mkoem.lint(REPO / "ip35/setup", bench=True, crashdump=True), [])
         self.assertIn('dest = "$OEM$/DUMPON.INF"', (out / "manifest.toml").read_text())
 
+    def test_sysbench_adds_the_run_value_for_the_batch_file_in_the_system_directory_and_the_line_that_runs_it(self):
+        out = self.t / "sys"
+        mkoem.build(REPO / "ip35/setup-fuel", out, fake_builds(self.t, "ip35/setup-fuel"), bench=True, sysbench=True)
+        got = (out / "cd/$OEM$/CMDLINES.TXT").read_text()
+        self.assertEqual(got.splitlines()[-2:], [self.RUN, '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\SYSBENCH.INF"'])
+        inf = (out / "ls/SYSBENCH.INF").read_text()
+        # %SystemRoot% is expanded by cmd, not Setup, so the value does not depend on the system volume's drive letter; the guard keeps a missing file quiet
+        self.assertIn('"BenchSys",0,"cmd /c if exist %SystemRoot%\\SYSBENCH.BAT call %SystemRoot%\\SYSBENCH.BAT"', inf)
+        self.assertNotIn("D:", inf.split("[SysBench.AddReg]")[1])
+        self.assertEqual(mkoem.lint(REPO / "ip35/setup-fuel", bench=True, sysbench=True), [])
+        self.assertIn('dest = "$OEM$/SYSBENCH.INF"', (out / "manifest.toml").read_text())
+        self.assertFalse((self.built("ip35/setup-fuel") / "cd/$OEM$/SYSBENCH.INF").exists())
+
     def test_a_bench_tree_without_crash_dump_has_no_crash_inf(self):
         self.assertFalse((self.built("ip35/setup") / "cd/$OEM$/DUMPON.INF").exists())
 

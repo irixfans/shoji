@@ -14,6 +14,10 @@ PROBE = bytes((i * 13 + 7) & 255 for i in range(irixfw.PROBE_BYTES))
 TABLE = bytes((i * 5 + 3) & 255 for i in range(irixfw.TABLE_BYTES))
 
 
+ARRAY = irixfw.ARRAY_PREFIX + bytes((i * 11 + 5) & 255 for i in range(irixfw.ARRAY_BYTES - len(irixfw.ARRAY_PREFIX)))
+XFORM = bytes((i * 3 + 1) & 255 for i in range(irixfw.XFORM_BYTES))
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -33,13 +37,16 @@ def media(root):
         put(root, "usr/gfx/ucode/KONA/" + n, n.encode())
     put(root, "var/sysgen/boot/mgras.a", b"junk" * 50 + PROBE + b"tail")
     put(root, "usr/lib32/libGL.so", b"\xaa" * 4096 + TABLE + b"\xbb" * 100)
+    # a decoy at the prefix first, then the real array inside the board's kernel archive
+    put(root, "var/sysgen/boot/odyssey.a", b"!<arch>" + irixfw.ARRAY_PREFIX + b"decoy" * 20 + b"\x00" * 7 + ARRAY + b"tail")
+    put(root, "usr/gfx/ucode/ODSY/buzz_xform.bin", XFORM)
 
 
 class Irixfw(unittest.TestCase):
     def run_tool(self, build):
         with tempfile.TemporaryDirectory() as m, tempfile.TemporaryDirectory() as o:
             build(m)
-            rep = irixfw.run(m, o, sha(PROBE), sha(TABLE))
+            rep = irixfw.run(m, o, sha(PROBE), sha(TABLE), (len(ARRAY), sha(ARRAY), irixfw.ARRAY_PREFIX), (len(XFORM), sha(XFORM)))
             files = sorted(str(p.relative_to(o)) for p in pathlib.Path(o).rglob("*") if p.is_file())
             data = {f: (pathlib.Path(o) / f).read_bytes() for f in files}
             return rep, files, data
@@ -52,7 +59,9 @@ class Irixfw(unittest.TestCase):
         self.assertIn("$$/System32/arm1.u", files)
         self.assertEqual(data["$$/System32/ucode/gevers.bin"], PROBE)
         self.assertEqual(data["$$/System32/ucode/gltable.bin"], TABLE)
-        self.assertEqual(len(files), 6 + 3 + 2 + 4)
+        self.assertEqual(data["$$/System32/ucode/buzz_ucode.bin"], ARRAY)
+        self.assertEqual(data["$$/System32/ucode/buzz_xform.bin"], XFORM)
+        self.assertEqual(len(files), 6 + 3 + 2 + 2 + 4)
 
     def test_the_table_is_found_off_its_known_offset_and_a_wrong_one_is_not_copied(self):
         rep, files, data = self.run_tool(media)
@@ -75,6 +84,23 @@ class Irixfw(unittest.TestCase):
         self.assertIn("missing ge11.bin (wrong size)", rep)
         self.assertNotIn("$$/System32/ucode/hq3.bin", files)
 
+    def test_a_vpro_image_with_another_digest_is_not_copied(self):
+        def other(root):
+            media(root)
+            put(root, "var/sysgen/boot/odyssey.a", irixfw.ARRAY_PREFIX + b"\x00" * (len(ARRAY) - len(irixfw.ARRAY_PREFIX)))
+            put(root, "usr/gfx/ucode/ODSY/buzz_xform.bin", XFORM[:-1] + b"\x00")
+        rep, files, _ = self.run_tool(other)
+        self.assertIn("missing buzz_ucode.bin", rep)
+        self.assertIn("missing buzz_xform.bin", rep)
+        self.assertNotIn("$$/System32/ucode/buzz_ucode.bin", files)
+        self.assertNotIn("$$/System32/ucode/buzz_xform.bin", files)
+
+    def test_the_real_digests_are_the_published_ones_and_the_prefix_is_the_first_record(self):
+        self.assertTrue(irixfw.ARRAY_SHA256.startswith("9955bc1b") and irixfw.ARRAY_SHA256.endswith("9133"))
+        self.assertTrue(irixfw.XFORM_SHA256.startswith("a0201d88"))
+        self.assertEqual(irixfw.ARRAY_PREFIX.hex(), "04a400000120c00000080000")
+        self.assertEqual((irixfw.ARRAY_BYTES, irixfw.XFORM_BYTES), (27196, 33528))
+
     def test_an_empty_media_copies_nothing_and_says_what_is_missing(self):
         rep, files, _ = self.run_tool(lambda root: None)
         self.assertEqual(files, [])
@@ -84,3 +110,49 @@ class Irixfw(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HQ = b"\x96\x5e" + bytes((i * 3 + 1) & 255 for i in range(3550))
+GE = b"\x96\x6e" + bytes((i * 7 + 2) & 255 for i in range(9140))
+T60 = bytes((i * 11) & 255 for i in range(irixfw.TIMING_BYTES))
+T72 = bytes((i * 13 + 5) & 255 for i in range(irixfw.TIMING_BYTES))
+IMAGES = [("gr2hq2", b"\x96\x5e", len(HQ), sha(HQ)), ("gr2ge7", b"\x96\x6e", len(GE), sha(GE))]
+TIMING = [("gr2t60", "60hz.u", sha(T60)), ("gr2t72", "72hz.u", sha(T72))]
+
+
+def express_media(root):
+    # the pair sits at different 4-aligned offsets in two archives, as the IP20 and IP22 builds place it
+    put(root, "usr/cpu/sysgen/IP22boot/gr2.a", b"!<arch>\n" + b"\xaa" * 1020 + GE + b"\x00" * 6 + HQ + b"tail")
+    put(root, "usr/gfx/ucode/GR2/vof/60hz.u", T60)
+    put(root, "usr/gfx/ucode/GR2/vof/72hz.u", T72)
+
+
+class Express(unittest.TestCase):
+    def cut(self, build):
+        with tempfile.TemporaryDirectory() as m, tempfile.TemporaryDirectory() as o:
+            build(m)
+            rep = []
+            irixfw.express(m, o, rep, IMAGES, TIMING)
+            return rep, {p.name: p.read_bytes() for p in pathlib.Path(o).iterdir()}
+
+    def test_the_console_pair_and_both_timing_files_are_cut_under_their_volume_header_names(self):
+        rep, files = self.cut(express_media)
+        self.assertEqual(files, {"gr2hq2": HQ, "gr2ge7": GE, "gr2t60": T60, "gr2t72": T72})
+        self.assertFalse([r for r in rep if r.startswith("missing")], rep)
+
+    def test_a_pair_that_is_not_the_recorded_build_is_left_out_and_named(self):
+        def other(root):
+            express_media(root)
+            put(root, "usr/cpu/sysgen/IP22boot/gr2.a", b"!<arch>\n" + GE[:-1] + b"\x01" + b"\x00" * 6 + HQ)
+        rep, files = self.cut(other)
+        self.assertEqual(sorted(files), ["gr2hq2", "gr2t60", "gr2t72"])
+        self.assertIn("missing gr2ge7 (the console image in gr2.a)", rep)
+
+    def test_a_timing_file_with_other_bytes_is_refused_and_no_archive_is_said(self):
+        def other(root):
+            put(root, "usr/gfx/ucode/GR2/vof/60hz.u", T60[:-1] + b"\x00")
+        rep, files = self.cut(other)
+        self.assertEqual(files, {})
+        self.assertIn("missing gr2t60 (not the file the gr2 repository records)", rep)
+        self.assertIn("missing gr2t72", rep)
+        self.assertIn("missing gr2hq2 (the console image in gr2.a, no gr2.a found)", rep)

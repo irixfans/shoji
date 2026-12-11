@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the PROM differential scenarios: SGI's function against the rebuild's on the same inputs.
 
-    run.py [--machine ip27|ip30|ip35|ip24|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate] [--cover] [--report] [--free]
+    run.py [--machine ip27|ip30|ip35|ip24|ip32|ip32fw|io6] PAYLOAD ELF [--only TEXT] [-v] [--mutate] [--cover] [--report] [--free]
 
 An ELF of either byte order is accepted: a little-endian one runs on a little-endian CPU against SGI's big-endian code and is
 compared by byte address (harness.py).
@@ -26,6 +26,8 @@ FUNCTIONS = {"ip27": os.path.join(HERE, "..", "..", "ip27", "prom", "functions.t
              "ip30": os.path.join(HERE, "..", "..", "ip30", "prom", "functions.txt"),
              "ip35": os.path.join(HERE, "..", "..", "ip35", "prom", "functions.txt"),
              "ip24": os.path.join(HERE, "..", "..", "ip22", "prom", "functions.txt"),
+             "ip32": os.path.join(HERE, "..", "..", "ip32", "prom", "functions.txt"),
+             "ip32fw": os.path.join(HERE, "..", "..", "ip32", "prom", "firmware-functions.txt"),
              "io6": os.path.join(HERE, "..", "..", "ip27", "baseio", "functions.txt")}
 
 
@@ -45,8 +47,8 @@ def main(argv):
     wanted = (lambda n: n.startswith(a.only[1:])) if a.only.startswith("^") else (lambda n: a.only in n)
     H.use_profile(a.machine)
     # The scenario modules register themselves on import, so the machine's own are imported after the profile is set.
-    scenarios = __import__({"ip27": "scenarios", "ip30": "scenarios_ip30", "ip35": "scenarios_ip35", "ip24": "scenarios_ip24", "io6": "scenarios_io6"}[a.machine])
-    with tempfile.TemporaryDirectory(prefix="ip27prom-diff-") as d:
+    scenarios = __import__({"ip27": "scenarios", "ip30": "scenarios_ip30", "ip35": "scenarios_ip35", "ip24": "scenarios_ip24", "ip32": "scenarios_ip32", "ip32fw": "scenarios_ip32fw", "io6": "scenarios_io6"}[a.machine])
+    with tempfile.TemporaryDirectory(prefix="promdiff-") as d:
         s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"), a.free)
         if s.little:
             print("little-endian ELF: the rebuild runs on a little-endian CPU, compared with SGI's big-endian run by byte address")

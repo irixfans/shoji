@@ -16,8 +16,8 @@ sys.path.insert(0, HERE)
 import discover  # noqa: E402
 
 # Registries and the machines that keep their own list.
-OTHERS = {"scenarios", "scenarios_ip35", "scenarios_ip30", "scenarios_io6", "scenarios_ip24"}
-OTHER_PREFIXES = ("scenarios_ip24_",)
+OTHERS = {"scenarios", "scenarios_ip35", "scenarios_ip30", "scenarios_io6", "scenarios_ip24", "scenarios_ip32", "scenarios_ip32fw"}
+OTHER_PREFIXES = ("scenarios_ip24_", "scenarios_ip32_", "scenarios_ip32fw_")
 
 COUNT = """
 import sys

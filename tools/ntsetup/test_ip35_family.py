@@ -252,11 +252,24 @@ class Vpro(unittest.TestCase):
         self.assertIn("TAGFILE = sgiodsy", inf)
 
 
+class IocNet(unittest.TestCase):
+    def test_the_ioc3_sets_install_ioc3net_on_the_onboard_head_f_bus(self):
+        # the IOC3 sits on head F, PCI bus 1; the INF's own default is bus 0
+        for d in ("ip35/setup-fuel", "ip35/setup-origin300-usb"):
+            a = answers(d)
+            self.assertEqual(a["network"]["installadapters"], "IOC3Adapters", d)
+            self.assertEqual(a["ioc3netparams"]["!autonetbusnumber"], "1", d)
+            self.assertEqual(a["ioc3netparams"]["!autonetinterfacetype"], "5", d)
+            self.assertNotIn("networkaddress", {k.lower() for sec in a.values() for k in sec}, d)
+            files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+            self.assertEqual(files["$OEM$/NET/IOC3NET/IOC3NET.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc3net.sys"], d)
+
+
 class Built(Tree):
     def test_the_built_tree_holds_the_hal_the_miniport_and_our_keyboard_and_no_stock_name(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d, (_, chip, _) in DIRS.items():
-            names = {"hal", "ql12160.sys", f"{chip}kbd.sys"} | ({"bcm570x.sys", "ioc4ser.sys"} if chip == "ioc4" else {"ioc3ser.sys"})
+            names = {"hal", "ql12160.sys", f"{chip}kbd.sys"} | ({"bcm570x.sys", "ioc4ser.sys"} if chip == "ioc4" else {"ioc3ser.sys", "ioc3net.sys"})
             builds = {}
             for n in names:
                 (self.t / f"b-{d.replace('/', '-')}-{n}").write_bytes(n.encode())
@@ -269,6 +282,9 @@ class Built(Tree):
             self.assertIn(f"MIPS/{chip.upper()}KBD.SYS", got, d)
             if chip == "ioc4":
                 for want in ("$OEM$/NET/BCM570X/OEMSETUP.INF", "$OEM$/NET/BCM570X/BCM570X.SYS", "$OEM$/IOC4SER/OEMSETUP.INF", "$OEM$/IOC4SER/IOC4SER.SYS"):
+                    self.assertIn(want, got, d)
+            else:
+                for want in ("$OEM$/NET/IOC3NET/OEMSETUP.INF", "$OEM$/NET/IOC3NET/IOC3NET.SYS"):
                     self.assertIn(want, got, d)
             self.assertNotIn("MIPS/I8042PRT.SYS", got, d)
             merged = tomllib.loads((out / "manifest.toml").read_text())
